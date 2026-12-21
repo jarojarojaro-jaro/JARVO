@@ -1,6 +1,8 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowcy`: rozmówcy panelu w silniku (jarvo-rdzen `hq_rozmowcy`).
 
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
 use jarvo_rdzen::hq_rozmowcy::{
@@ -131,6 +133,21 @@ impl BladOtoczenia for BladPy {
 
 fn bp(py: Python<'_>, e: PyErr) -> BladPy {
     BladPy::nowy(py, e)
+}
+
+/// Zajmuje zamek serwisu; gdy trzyma go inny wątek w wywołaniu Pythona, oddaje GIL na chwilę,
+/// żeby tamten mógł dokończyć, i sprawdza sygnały (Ctrl+C daje KeyboardInterrupt).
+fn zajmij<'a, T>(py: Python<'_>, m: &'a Mutex<T>) -> PyResult<MutexGuard<'a, T>> {
+    loop {
+        match m.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                py.detach(|| std::thread::sleep(Duration::from_micros(100)));
+                py.check_signals()?;
+            }
+        }
+    }
 }
 
 fn int_py<'py>(py: Python<'py>, i: i64) -> Bound<'py, PyAny> {
@@ -854,6 +871,11 @@ impl<'py> Otoczenie for Kontekst<'py> {
     }
 
     fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<String, Self::Blad> {
+        let py = self.py;
+        if let Some(f) = self.nadpisanie("do_rozmowy") {
+            let wynik = f.bind(py).call1((rap.do_bound(py),)).map_err(|e| bp(py, e))?;
+            return napis_obiektu(py, &wynik);
+        }
         do_rozmowy_w_kontekscie(self, rap)
     }
 
@@ -1004,7 +1026,7 @@ fn do_rozmowy_w_kontekscie(ot: &Kontekst<'_>, rap: &ObiektPy) -> Result<String, 
         zbior.contains(rodzaj_obj.clone())
     }
     .map_err(|e| bp(py, e))?;
-    let tylko_decyzje = !zawiera;
+    let tylko_decyzje = zawiera;
     let blad_obj = rap_b.call_method1("get", ("blad",)).map_err(|e| bp(py, e))?;
     let blad = prawda_obiektu(py, &blad_obj)?;
     let mut wzorce = WzorcePy {
@@ -1049,7 +1071,7 @@ fn pary_mappingu(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<(String, ObiektPy)>>
 
 #[pyclass(module = "jarvo.jarvo_rdzen.hq_rozmowcy", name = "Serwis", dict)]
 struct SerwisPy {
-    rdzen: rdzen::Serwis<ObiektPy>,
+    rdzen: Mutex<rdzen::Serwis<ObiektPy>>,
 }
 
 #[pymethods]
@@ -1102,149 +1124,180 @@ impl SerwisPy {
             zegar: ObiektPy::z_py(zegar),
             puste_wpisy: puste,
         });
-        Ok(SerwisPy { rdzen })
+        Ok(SerwisPy {
+            rdzen: Mutex::new(rdzen),
+        })
     }
 
     #[getter(db)]
-    fn get_db(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.db.do_py(py)
+    fn get_db(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.db.do_py(py))
     }
 
     #[setter(db)]
-    fn set_db(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.db = ObiektPy::z_bound(value.clone());
+    fn set_db(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.db = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(agenci)]
-    fn get_agenci(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.agenci.do_py(py)
+    fn get_agenci(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.agenci.do_py(py))
     }
 
     #[setter(agenci)]
-    fn set_agenci(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.agenci = ObiektPy::z_bound(value.clone());
+    fn set_agenci(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.agenci = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(hub)]
-    fn get_hub(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.hub.do_py(py)
+    fn get_hub(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.hub.do_py(py))
     }
 
     #[setter(hub)]
-    fn set_hub(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.hub = ObiektPy::z_bound(value.clone());
+    fn set_hub(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.hub = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(dane)]
     fn get_dane(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        Ok(sciezka_py(py, &self.rdzen.dane)?.unbind())
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(sciezka_py(py, &r.dane)?.unbind())
     }
 
     #[setter(dane)]
-    fn set_dane(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let py = value.py();
+    fn set_dane(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
         let path_obj = py.import("pathlib")?.getattr("Path")?.call1((value,))?;
-        self.rdzen.dane = sciezka_z(&path_obj)?;
+        r.dane = sciezka_z(&path_obj)?;
         Ok(())
     }
 
     #[getter(omp)]
-    fn get_omp(&self, py: Python<'_>) -> Py<PyAny> {
-        match &self.rdzen.omp {
+    fn get_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(match &r.omp {
             Some(o) => o.do_py(py),
             None => py.None(),
-        }
+        })
     }
 
     #[setter(omp)]
-    fn set_omp(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.omp = if value.is_none() {
+    fn set_omp(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.omp = if value.is_none() {
             None
         } else {
             Some(ObiektPy::z_bound(value.clone()))
         };
+        Ok(())
     }
 
     #[getter(czytnik)]
-    fn get_czytnik(&self, py: Python<'_>) -> Py<PyAny> {
-        match &self.rdzen.czytnik {
+    fn get_czytnik(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(match &r.czytnik {
             Some(o) => o.do_py(py),
             None => py.None(),
-        }
+        })
     }
 
     #[setter(czytnik)]
-    fn set_czytnik(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.czytnik = if value.is_none() {
+    fn set_czytnik(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.czytnik = if value.is_none() {
             None
         } else {
             Some(ObiektPy::z_bound(value.clone()))
         };
+        Ok(())
     }
 
     #[getter(czytnik_omp)]
-    fn get_czytnik_omp(&self, py: Python<'_>) -> Py<PyAny> {
-        match &self.rdzen.czytnik_omp {
+    fn get_czytnik_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(match &r.czytnik_omp {
             Some(o) => o.do_py(py),
             None => py.None(),
-        }
+        })
     }
 
     #[setter(czytnik_omp)]
-    fn set_czytnik_omp(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.czytnik_omp = if value.is_none() {
+    fn set_czytnik_omp(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.czytnik_omp = if value.is_none() {
             None
         } else {
             Some(ObiektPy::z_bound(value.clone()))
         };
+        Ok(())
     }
 
     #[getter(log)]
-    fn get_log(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.log.do_py(py)
+    fn get_log(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.log.do_py(py))
     }
 
     #[setter(log)]
-    fn set_log(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.log = ObiektPy::z_bound(value.clone());
+    fn set_log(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.log = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(zegar)]
-    fn get_zegar(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.zegar.do_py(py)
+    fn get_zegar(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.zegar.do_py(py))
     }
 
     #[setter(zegar)]
-    fn set_zegar(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.zegar = ObiektPy::z_bound(value.clone());
+    fn set_zegar(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.zegar = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(podagenci)]
-    fn get_podagenci(&self, py: Python<'_>) -> Py<PyAny> {
-        match &self.rdzen.podagenci {
+    fn get_podagenci(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(match &r.podagenci {
             Some(o) => o.do_py(py),
             None => py.None(),
-        }
+        })
     }
 
     #[setter(podagenci)]
-    fn set_podagenci(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.podagenci = if value.is_none() {
+    fn set_podagenci(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.podagenci = if value.is_none() {
             None
         } else {
             Some(ObiektPy::z_bound(value.clone()))
         };
+        Ok(())
     }
 
     #[getter(watki)]
     fn get_watki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
         let f = py.import("builtins")?.getattr("frozenset")?;
-        let lista = PyList::new(py, self.rdzen.watki.iter().map(|s| s.as_str()))?;
+        let lista = PyList::new(py, r.watki.iter().map(|s| s.as_str()))?;
         Ok(f.call1((lista,))?.unbind())
     }
 
     #[setter(watki)]
-    fn set_watki(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn set_watki(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let mut wynik = Vec::new();
         for el in value.try_iter()? {
             let s = el?.str()?.to_string_lossy().into_owned();
@@ -1252,48 +1305,55 @@ impl SerwisPy {
                 wynik.push(s);
             }
         }
-        self.rdzen.watki = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.watki = wynik;
         Ok(())
     }
 
     #[getter(_lista)]
     fn get_lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        lista_do_py(py, self.rdzen._lista.clone())
+        let r = zajmij(py, &self.rdzen)?;
+        lista_do_py(py, r._lista.clone())
     }
 
     #[setter(_lista)]
-    fn set_lista(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn set_lista(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let mut wynik = Vec::new();
         for el in value.try_iter()? {
             wynik.push(ObiektPy::z_bound(el?));
         }
-        self.rdzen._lista = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._lista = wynik;
         Ok(())
     }
 
     #[getter(_stany)]
     fn get_stany(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
         let d = PyDict::new(py);
-        for (k, v) in &self.rdzen._stany {
+        for (k, v) in &r._stany {
             d.set_item(k.as_str(), v.do_bound(py))?;
         }
         Ok(d.into_any().unbind())
     }
 
     #[setter(_stany)]
-    fn set_stany(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.rdzen._stany = pary_mappingu(value)?;
+    fn set_stany(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let wynik = pary_mappingu(value)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._stany = wynik;
         Ok(())
     }
 
     #[getter(_powiadomione)]
     fn get_powiadomione(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let s = PySet::new(py, self.rdzen._powiadomione.iter().map(|s| s.as_str()))?;
+        let r = zajmij(py, &self.rdzen)?;
+        let s = PySet::new(py, r._powiadomione.iter().map(|s| s.as_str()))?;
         Ok(s.into_any().unbind())
     }
 
     #[setter(_powiadomione)]
-    fn set_powiadomione(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn set_powiadomione(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let mut wynik = Vec::new();
         for el in value.try_iter()? {
             let s = el?.str()?.to_string_lossy().into_owned();
@@ -1301,65 +1361,78 @@ impl SerwisPy {
                 wynik.push(s);
             }
         }
-        self.rdzen._powiadomione = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._powiadomione = wynik;
         Ok(())
     }
 
     #[getter(_sync_at)]
-    fn get_sync_at(&self) -> f64 {
-        self.rdzen._sync_at
+    fn get_sync_at(&self, py: Python<'_>) -> PyResult<f64> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r._sync_at)
     }
 
     #[setter(_sync_at)]
-    fn set_sync_at(&mut self, value: f64) {
-        self.rdzen._sync_at = value;
+    fn set_sync_at(&self, py: Python<'_>, value: f64) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._sync_at = value;
+        Ok(())
     }
 
     #[getter(_wpisy)]
-    fn get_wpisy(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen._wpisy.do_py(py)
+    fn get_wpisy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r._wpisy.do_py(py))
     }
 
     #[setter(_wpisy)]
-    fn set_wpisy(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen._wpisy = ObiektPy::z_bound(value.clone());
+    fn set_wpisy(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._wpisy = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(_wpisy_syg)]
     fn get_wpisy_syg(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        Ok(syg_konfiguracji_do_py(py, self.rdzen._wpisy_syg.as_ref())?.unbind())
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(syg_konfiguracji_do_py(py, r._wpisy_syg.as_ref())?.unbind())
     }
 
     #[setter(_wpisy_syg)]
-    fn set_wpisy_syg(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        if value.is_none() {
-            self.rdzen._wpisy_syg = None;
+    fn set_wpisy_syg(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let syg = if value.is_none() {
+            None
         } else {
             let (ino, mtime_ns, size) = value.extract::<(u64, i64, i64)>()?;
-            self.rdzen._wpisy_syg = Some(SygKonfiguracji { ino, mtime_ns, size });
-        }
+            Some(SygKonfiguracji { ino, mtime_ns, size })
+        };
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._wpisy_syg = syg;
         Ok(())
     }
 
     #[getter(_cele_omp)]
     fn get_cele_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        lista_do_py(py, self.rdzen._cele_omp.clone())
+        let r = zajmij(py, &self.rdzen)?;
+        lista_do_py(py, r._cele_omp.clone())
     }
 
     #[setter(_cele_omp)]
-    fn set_cele_omp(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn set_cele_omp(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let mut wynik = Vec::new();
         for el in value.try_iter()? {
             wynik.push(ObiektPy::z_bound(el?));
         }
-        self.rdzen._cele_omp = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._cele_omp = wynik;
         Ok(())
     }
 
     #[getter(_sesje_pliki)]
     fn get_sesje_pliki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
         let d = PyDict::new(py);
-        for (k, (syg, plik)) in &self.rdzen._sesje_pliki {
+        for (k, (syg, plik)) in &r._sesje_pliki {
             let syg_obj = syg_katalogu_do_py(py, syg.as_ref())?;
             let wartosc = PyTuple::new(py, vec![syg_obj, plik.do_bound(py)])?;
             d.set_item(k.as_str(), wartosc)?;
@@ -1368,8 +1441,7 @@ impl SerwisPy {
     }
 
     #[setter(_sesje_pliki)]
-    fn set_sesje_pliki(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let py = value.py();
+    fn set_sesje_pliki(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let pary = pary_mappingu(value)?;
         let mut wynik = Vec::new();
         for (klucz, wartosc) in pary {
@@ -1384,29 +1456,34 @@ impl SerwisPy {
             let plik = ObiektPy::z_bound(w.get_item(1)?);
             wynik.push((klucz, (syg, plik)));
         }
-        self.rdzen._sesje_pliki = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._sesje_pliki = wynik;
         Ok(())
     }
 
     #[getter(_tury)]
     fn get_tury(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
         let d = PyDict::new(py);
-        for (k, v) in &self.rdzen._tury {
+        for (k, v) in &r._tury {
             d.set_item(k.as_str(), v.do_bound(py))?;
         }
         Ok(d.into_any().unbind())
     }
 
     #[setter(_tury)]
-    fn set_tury(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.rdzen._tury = pary_mappingu(value)?;
+    fn set_tury(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let wynik = pary_mappingu(value)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._tury = wynik;
         Ok(())
     }
 
     #[getter(_pliki)]
     fn get_pliki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
         let d = PyDict::new(py);
-        for (k, (syg, n)) in &self.rdzen._pliki {
+        for (k, (syg, n)) in &r._pliki {
             let syg_obj = syg_pliku_do_py(py, syg.as_ref())?;
             let n_obj = match n {
                 Some(n) => int_py(py, *n),
@@ -1419,8 +1496,7 @@ impl SerwisPy {
     }
 
     #[setter(_pliki)]
-    fn set_pliki(&mut self, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let py = value.py();
+    fn set_pliki(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let pary = pary_mappingu(value)?;
         let mut wynik = Vec::new();
         for (klucz, wartosc) in pary {
@@ -1445,84 +1521,97 @@ impl SerwisPy {
             };
             wynik.push((klucz, (syg, n)));
         }
-        self.rdzen._pliki = wynik;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r._pliki = wynik;
         Ok(())
     }
 
-    fn konfiguracja(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn konfiguracja(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let lista = self.rdzen.konfiguracja(&mut ot).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let lista = serwis.konfiguracja(&mut ot).map_err(|e| e.err)?;
         lista_do_py(py, lista)
     }
 
-    fn synchronizuj(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn synchronizuj(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let wynik = self.rdzen.synchronizuj(&mut ot).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let wynik = serwis.synchronizuj(&mut ot).map_err(|e| e.err)?;
         Ok(wynik.do_py(py))
     }
 
-    fn lista(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let lista = self.rdzen.lista(&mut ot).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let lista = serwis.lista(&mut ot).map_err(|e| e.err)?;
         lista_do_py(py, lista)
     }
 
-    fn raporty(&mut self, py: Python<'_>, raporty: &Bound<'_, PyAny>) -> PyResult<i64> {
+    fn raporty(&self, py: Python<'_>, raporty: &Bound<'_, PyAny>) -> PyResult<i64> {
         let mut ot = Kontekst::nowy(py)?;
         let rap = ObiektPy::z_bound(raporty.clone());
-        self.rdzen.raporty(&mut ot, &rap).map_err(|e| e.err)
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        serwis.raporty(&mut ot, &rap).map_err(|e| e.err)
     }
 
     #[pyo3(signature = (tylko_omp = false))]
-    fn stany(&mut self, py: Python<'_>, tylko_omp: bool) -> PyResult<Py<PyAny>> {
+    fn stany(&self, py: Python<'_>, tylko_omp: bool) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let lista = self.rdzen.stany(&mut ot, tylko_omp).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let lista = serwis.stany(&mut ot, tylko_omp).map_err(|e| e.err)?;
         lista_do_py(py, lista)
     }
 
     fn tury_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        lista_do_py(py, self.rdzen.tury_omp())
+        let serwis = zajmij(py, &self.rdzen)?;
+        lista_do_py(py, serwis.tury_omp())
     }
 
-    fn wpisy_omp(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn wpisy_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let wpisy = self.rdzen.wpisy_omp(&mut ot).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let wpisy = serwis.wpisy_omp(&mut ot).map_err(|e| e.err)?;
         Ok(wpisy.do_py(py))
     }
 
-    fn _plik_sesji(&mut self, py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn _plik_sesji(&self, py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
         let w = ObiektPy::z_bound(w.clone());
-        let plik = self.rdzen.plik_sesji(&mut ot, &w).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let plik = serwis.plik_sesji(&mut ot, &w).map_err(|e| e.err)?;
         Ok(plik.do_py(py))
     }
 
-    fn sygnatura_omp(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn sygnatura_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
-        let syg = self.rdzen.sygnatura_omp(&mut ot).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let syg = serwis.sygnatura_omp(&mut ot).map_err(|e| e.err)?;
         Ok(syg.do_py(py))
     }
 
-    fn _stan_hermes(&mut self, py: Python<'_>, r: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn _stan_hermes(&self, py: Python<'_>, r: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
         let r = ObiektPy::z_bound(r.clone());
-        let st = self.rdzen.stan_hermes(&mut ot, &r).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let st = serwis.stan_hermes(&mut ot, &r).map_err(|e| e.err)?;
         Ok(st.do_py(py))
     }
 
-    fn _stan_omp(&mut self, py: Python<'_>, r: &Bound<'_, PyAny>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn _stan_omp(&self, py: Python<'_>, r: &Bound<'_, PyAny>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
         let r = ObiektPy::z_bound(r.clone());
         let wpisy = ObiektPy::z_bound(wpisy.clone());
-        let st = self.rdzen.stan_omp(&mut ot, &r, &wpisy).map_err(|e| e.err)?;
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        let st = serwis.stan_omp(&mut ot, &r, &wpisy).map_err(|e| e.err)?;
         Ok(st.do_py(py))
     }
 
-    fn _os_omp(&mut self, py: Python<'_>, r: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn _os_omp(&self, py: Python<'_>, r: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<()> {
         let mut ot = Kontekst::nowy(py)?;
         let r = ObiektPy::z_bound(r.clone());
         let w = ObiektPy::z_bound(w.clone());
-        self.rdzen.os_omp(&mut ot, &r, &w).map_err(|e| e.err)
+        let mut serwis = zajmij(py, &self.rdzen)?;
+        serwis.os_omp(&mut ot, &r, &w).map_err(|e| e.err)
     }
 }
 
