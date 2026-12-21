@@ -16,8 +16,9 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest;
-use crate::przenosne::nowe_linie;
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
+use crate::fundament::tekst::linie;
+use crate::przenosne::{Zamek, nowe_linie, zapisz_platformowo, zapisz_tekst, zajety};
 use crate::system;
 
 pub const PLIK_KONFIGURACJI: &str = "sesje.json";
@@ -266,24 +267,9 @@ impl Wywolania for BrakZaleznosci {
     }
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-fn str_py(v: &Value) -> String {
-    manifest::tekst_pythona(v)
-}
-
 fn str_or_empty(v: Option<&Value>) -> String {
     match v {
-        Some(x) if truthy(x) => str_py(x),
+        Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => String::new(),
     }
 }
@@ -389,36 +375,6 @@ fn parsuj_zmienna_linie(linia: &str) -> Option<(String, String)> {
     Some((nazwa, wartosc.to_owned()))
 }
 
-fn splitlines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut start = 0usize;
-    let mut poprzedni_cr = false;
-    for (i, z) in s.char_indices() {
-        if poprzedni_cr {
-            poprzedni_cr = false;
-            if z == '\n' {
-                start = i + z.len_utf8();
-                continue;
-            }
-        }
-        let granica = matches!(
-            z,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if granica {
-            wynik.push(&s[start..i]);
-            start = i + z.len_utf8();
-            if z == '\r' {
-                poprzedni_cr = true;
-            }
-        }
-    }
-    if start < s.len() {
-        wynik.push(&s[start..]);
-    }
-    wynik
-}
-
 fn splitlines_bytes(dane: &[u8]) -> Vec<&[u8]> {
     let mut wynik = Vec::new();
     let mut start = 0usize;
@@ -439,112 +395,6 @@ fn splitlines_bytes(dane: &[u8]) -> Vec<&[u8]> {
         wynik.push(&dane[start..]);
     }
     wynik
-}
-
-fn napis_json(s: &str, ascii: bool) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z if ascii && (z as u32) > 0x7f => {
-                let kod = z as u32;
-                if kod <= 0xffff {
-                    wynik.push_str(&format!("\\u{kod:04x}"));
-                } else {
-                    let kod = kod - 0x10000;
-                    let wysoki = 0xd800 + (kod >> 10);
-                    let niski = 0xdc00 + (kod & 0x3ff);
-                    wynik.push_str(&format!("\\u{wysoki:04x}\\u{niski:04x}"));
-                }
-            }
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn wartosc_json(v: &Value, poziom: usize, ascii: bool, wciecie: Option<usize>) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => manifest::tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s, ascii),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            match wciecie {
-                None => format!(
-                    "[{}]",
-                    lista
-                        .iter()
-                        .map(|x| wartosc_json(x, poziom, ascii, None))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-                Some(krok) => {
-                    let w = " ".repeat(krok * (poziom + 1));
-                    let konc = " ".repeat(krok * poziom);
-                    let elementy: Vec<String> = lista
-                        .iter()
-                        .map(|x| format!("{w}{}", wartosc_json(x, poziom + 1, ascii, Some(krok))))
-                        .collect();
-                    format!("[\n{}\n{konc}]", elementy.join(",\n"))
-                }
-            }
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            match wciecie {
-                None => format!(
-                    "{{{}}}",
-                    mapa.iter()
-                        .map(|(k, x)| format!("{}: {}", napis_json(k, ascii), wartosc_json(x, poziom, ascii, None)))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-                Some(krok) => {
-                    let w = " ".repeat(krok * (poziom + 1));
-                    let konc = " ".repeat(krok * poziom);
-                    let elementy: Vec<String> = mapa
-                        .iter()
-                        .map(|(k, x)| {
-                            format!(
-                                "{w}{}: {}",
-                                napis_json(k, ascii),
-                                wartosc_json(x, poziom + 1, ascii, Some(krok))
-                            )
-                        })
-                        .collect();
-                    format!("{{\n{}\n{konc}}}", elementy.join(",\n"))
-                }
-            }
-        }
-    }
-}
-
-fn dumps_py_indent(v: &Value, indent: usize) -> String {
-    wartosc_json(v, 0, false, Some(indent))
-}
-
-fn dumps_py_kompakt(v: &Value, ascii: bool) -> String {
-    wartosc_json(v, 0, ascii, None)
 }
 
 fn path_string(p: &Path) -> String {
@@ -1050,14 +900,14 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
         return Ok(None);
     }
     let nazwa = match surowy_obj.get("nazwa") {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => klucz.to_owned(),
     };
     let mut w = Wpis::nowy(klucz, nazwa);
     w.opis = str_or_empty(panel.get("opis"));
     w.czat = str_or_empty(surowy_obj.get("czat"));
     w.watek = str_or_empty(surowy_obj.get("watek"));
-    w.potwierdzenia = panel.get("potwierdzenia").is_some_and(truthy);
+    w.potwierdzenia = panel.get("potwierdzenia").is_some_and(prawdziwa);
     let domyslna_kolejnosc = Value::from(99);
     let kolejnosc_val = panel.get("kolejnosc").unwrap_or(&domyslna_kolejnosc);
     match int_z_value(kolejnosc_val) {
@@ -1067,7 +917,7 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
     if w.blad.is_empty() {
         let zamykaj_val = panel.get("zamykaj_bezczynna_min");
         let zamykaj = match zamykaj_val {
-            Some(v) if truthy(v) => float_z_value(v),
+            Some(v) if prawdziwa(v) => float_z_value(v),
             _ => Some(0.0),
         };
         match zamykaj {
@@ -1076,16 +926,16 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
         }
     }
     let mut omp_arg = Vec::new();
-    if let Some(v) = panel.get("omp_arg").filter(|v| truthy(v)) {
+    if let Some(v) = panel.get("omp_arg").filter(|v| prawdziwa(v)) {
         for element in iteruj(v)? {
             if matches!(element, Value::String(_) | Value::Number(_) | Value::Bool(_)) {
-                omp_arg.push(arg(&str_py(&element)));
+                omp_arg.push(arg(&tekst_pythona(&element)));
             }
         }
     }
     w.omp_arg = omp_arg;
     let mut pobierz = Vec::new();
-    if let Some(v) = panel.get("pobierz_linki").filter(|v| truthy(v)) {
+    if let Some(v) = panel.get("pobierz_linki").filter(|v| prawdziwa(v)) {
         for element in iteruj(v)? {
             if let Value::String(s) = element {
                 pobierz.push(program_narzedzi(&arg(&s))?);
@@ -1094,7 +944,7 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
     }
     w.pobierz_linki = pobierz;
     let mut przed = Vec::new();
-    if let Some(v) = panel.get("przed_tura").filter(|v| truthy(v)) {
+    if let Some(v) = panel.get("przed_tura").filter(|v| prawdziwa(v)) {
         for element in iteruj(v)? {
             if let Value::String(s) = element {
                 przed.push(arg(&s));
@@ -1103,7 +953,7 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
     }
     w.przed_tura = przed;
     let mut na_start = Vec::new();
-    if let Some(v) = panel.get("na_start").filter(|v| truthy(v)) {
+    if let Some(v) = panel.get("na_start").filter(|v| prawdziwa(v)) {
         for element in iteruj(v)? {
             if let Value::String(s) = element {
                 na_start.push(arg(&s));
@@ -1129,7 +979,7 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
                 continue;
             }
             let opis = match d_obj.get("opis") {
-                Some(v) if truthy(v) => str_py(v),
+                Some(v) if prawdziwa(v) => tekst_pythona(v),
                 _ => n.clone(),
             };
             let opis: String = opis.chars().take(200).collect();
@@ -1173,7 +1023,7 @@ pub fn wpis_z(klucz: &str, surowy: &Value, dom: Option<&Path>, z: &dyn Wywolania
     let sesje_tekst = str_or_empty(panel.get("sesje"));
     w.sesje = z.bezpieczna(&sesje_tekst, dom)?;
     let cwd_tekst = match panel.get("cwd") {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => "~".to_owned(),
     };
     let cwd_rozwin = system::rozwin_dom_os(OsStr::new(&cwd_tekst));
@@ -1257,7 +1107,7 @@ pub fn env_sekretow(w: &Wpis) -> Vec<(String, String)> {
         let Ok(tekst) = wczytaj_tekst(plik) else {
             continue;
         };
-        for linia in splitlines_py(&tekst) {
+        for linia in linie(&tekst) {
             let Some((zmienna, mut wartosc)) = parsuj_zmienna_linie(linia) else {
                 continue;
             };
@@ -1348,25 +1198,7 @@ pub fn program_omp() -> Result<Option<String>, Blad> {
     Ok(program_omp_z(env.as_deref(), which.as_deref(), &dom))
 }
 
-#[cfg(unix)]
-fn flok_nieb(plik: &File) -> io::Result<bool> {
-    use std::os::unix::io::AsRawFd;
-    // SAFETY: deskryptor otwartego pliku.
-    let r = unsafe { libc::flock(plik.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    if r == 0 {
-        // SAFETY: deskryptor otwartego pliku.
-        let _ = unsafe { libc::flock(plik.as_raw_fd(), libc::LOCK_UN) };
-        return Ok(false);
-    }
-    let e = io::Error::last_os_error();
-    if e.kind() == io::ErrorKind::WouldBlock {
-        Ok(true)
-    } else {
-        Err(e)
-    }
-}
-
-/// Próbny flock (bez czekania): True, gdy blokadę trzyma terminal albo tura skrzynki.
+/// Próbny zamek (bez czekania): True, gdy blokadę trzyma terminal albo tura skrzynki.
 pub fn blokada_zajeta(w: &Wpis) -> Result<bool, Blad> {
     if !cfg!(unix) {
         return Ok(false);
@@ -1375,19 +1207,11 @@ pub fn blokada_zajeta(w: &Wpis) -> Result<bool, Blad> {
     if !exists(&p) {
         return Ok(false);
     }
-    let plik = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(&p)
-        .map_err(|e| Blad::systemu(e, &p))?;
-    #[cfg(unix)]
-    {
-        flok_nieb(&plik).map_err(|e| Blad::systemu(e, &p))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = plik;
-        Ok(false)
+    let zamek = Zamek::new(&p, false);
+    match zamek.zajmij(&mut || Ok(())) {
+        Ok(_blokada) => Ok(false),
+        Err(e) if zajety(&e) => Ok(true),
+        Err(e) => Err(e),
     }
 }
 
@@ -1453,10 +1277,10 @@ pub fn dzierzawa(
                         Some(Value::Array(held)) => {
                             let mut jest = false;
                             for h in held {
-                                if !truthy(h) {
+                                if !prawdziwa(h) {
                                     continue;
                                 }
-                                let s = str_py(h);
+                                let s = tekst_pythona(h);
                                 if s.starts_with(&w.sesja) || w.sesja.starts_with(&s) {
                                     jest = true;
                                     break;
@@ -1464,7 +1288,7 @@ pub fn dzierzawa(
                             }
                             Some(jest)
                         }
-                        Some(v) if !truthy(v) => Some(false),
+                        Some(v) if !prawdziwa(v) => Some(false),
                         None => Some(false),
                         _ => None,
                     },
@@ -1519,19 +1343,8 @@ pub fn zapisz_stan(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value,
 
 /// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez plik tymczasowy.
 pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
-    let plik = system::pathlib(plik.as_os_str());
-    let rodzic = plik.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
-    let nazwa = plik
-        .file_name()
-        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "empty name"))?
-        .to_string_lossy();
-    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", std::process::id()));
-    let tekst = format!("{}\n", dumps_py_indent(dane, 1));
-    let tekst = tekst_linii_platformy(&tekst);
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-    zamien(&tmp, &plik).map_err(|e| Blad::systemu2(e, &tmp, &plik))?;
-    Ok(())
+    let tekst = format!("{}\n", dumps(dane, false, false, Some(1)));
+    zapisz_platformowo(plik, &tekst)
 }
 
 /// Czy proces o tym PID-zie działa (Unix: kill 0; Windows: OpenProcess).
@@ -1715,7 +1528,7 @@ pub fn sygnal_z_nazwa(
     wolajacy: &str,
     z: &dyn Wywolania,
 ) -> Result<bool, Blad> {
-    let pid_tekst = str_py(pid);
+    let pid_tekst = tekst_pythona(pid);
     let linia = format!(
         "sygnał {nazwa} dla omp {pid_tekst} od {kto} (pid {}: {wolajacy}): {dlaczego}",
         std::process::id()
@@ -1942,7 +1755,7 @@ pub fn terminal_w_tle(pid: &Value, przerwanie: Przerwanie<'_>) -> Result<bool, B
     let Some(tmux) = tmux else {
         return Ok(false);
     };
-    if !truthy(pid) {
+    if !prawdziwa(pid) {
         return Ok(false);
     }
     let argv: Vec<OsString> = vec![
@@ -2029,7 +1842,7 @@ pub fn model_skrzynki(w: &Wpis) -> Result<String, Blad> {
         return Ok(String::new());
     };
     Ok(match mapa.get("model") {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
     })
 }
@@ -2054,7 +1867,7 @@ pub fn opcje_skrzynki(w: &Wpis) -> Result<Value, Blad> {
     let d = wybor_skrzynki(w)?;
     let mapa = d.as_object();
     let m = match mapa.and_then(|m| m.get("myslenie")) {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
     };
     let f = mapa.and_then(|m| m.get("fast"));
@@ -2088,7 +1901,7 @@ pub fn ustaw_opcje_skrzynki(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Resu
     };
     if let Some(v) = zm_map.get("myslenie") {
         let m = match v {
-            x if truthy(x) => str_py(x),
+            x if prawdziwa(x) => tekst_pythona(x),
             _ => String::new(),
         };
         if !m.is_empty() && !MYSLENIE.contains(&m.as_str()) {
@@ -2320,7 +2133,7 @@ pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
     };
     let typ = e.get("type").and_then(Value::as_str);
     let czas = match e.get("timestamp") {
-        Some(v) => epoka(&str_py(v)),
+        Some(v) => epoka(&tekst_pythona(v)),
         None => epoka("None"),
     };
     match typ {
@@ -2352,8 +2165,8 @@ pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
             s.wynik.fast_czas = czas;
         }
         Some("model_change") => {
-            if let Some(model) = e.get("model").filter(|v| truthy(v)) {
-                s.wynik.model = str_py(model);
+            if let Some(model) = e.get("model").filter(|v| prawdziwa(v)) {
+                s.wynik.model = tekst_pythona(model);
                 s.wynik.dostawca = String::new();
             }
         }
@@ -2696,7 +2509,7 @@ pub fn obce_tury(w: &Wpis) -> Result<Vec<Value>, Blad> {
         Err(e) => return Err(e),
     };
     let mut wynik = Vec::new();
-    for linia in splitlines_py(&tekst) {
+    for linia in linie(&tekst) {
         if let Ok(Value::Object(d)) = serde_json::from_str::<Value>(linia) {
             wynik.push(Value::Object(d));
         }
@@ -2798,7 +2611,7 @@ pub fn stan(w: &Wpis, teraz_monotonic: f64, przerwanie: Przerwanie<'_>, z: &dyn 
             for k in ["id", "pid", "start", "klucze", "sama"] {
                 t.insert(k.to_owned(), tura_obj.get(k).cloned().unwrap_or(Value::Null));
             }
-            if let Some(silnik) = tura_obj.get("silnik").filter(|v| truthy(v)) {
+            if let Some(silnik) = tura_obj.get("silnik").filter(|v| prawdziwa(v)) {
                 t.insert("silnik".to_owned(), silnik.clone());
             }
             wynik.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
@@ -2809,7 +2622,7 @@ pub fn stan(w: &Wpis, teraz_monotonic: f64, przerwanie: Przerwanie<'_>, z: &dyn 
     let limit = s.get("limit").and_then(Value::as_object).filter(|m| !m.is_empty());
     if let Some(lim) = limit {
         let do_val = match lim.get("do") {
-            Some(v) if truthy(v) => float_z_value(v),
+            Some(v) if prawdziwa(v) => float_z_value(v),
             _ => Some(0.0),
         };
         let do_f = match do_val {
@@ -2916,7 +2729,7 @@ pub fn w_tle(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
         let null = Value::Null;
         if z.zyje(mapa.get("pid").unwrap_or(&null)) {
             let opis = match mapa.get("opis") {
-                Some(v) if truthy(v) => str_py(v),
+                Some(v) if prawdziwa(v) => tekst_pythona(v),
                 _ => "praca w tle".to_owned(),
             };
             let opis: String = opis.chars().take(120).collect();
@@ -2954,15 +2767,15 @@ pub fn pomocnicy(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
             continue;
         }
         let nazwa = match pom.get("nazwa") {
-            Some(v) if truthy(v) => str_py(v),
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
             _ => match d.get("opis") {
-                Some(v) if truthy(v) => str_py(v),
+                Some(v) if prawdziwa(v) => tekst_pythona(v),
                 _ => "pomocnik".to_owned(),
             },
         };
         let nazwa: String = nazwa.chars().take(60).collect();
         let narzedzie = match pom.get("narzedzie") {
-            Some(v) if truthy(v) => str_py(v),
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
             _ => String::new(),
         };
         let narzedzie: String = narzedzie.chars().take(40).collect();
@@ -2977,11 +2790,11 @@ pub fn pomocnicy(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
         widok.insert("narzedzie".to_owned(), Value::String(narzedzie));
         widok.insert("od".to_owned(), od);
         widok.insert("koniec".to_owned(), Value::Null);
-        if let Some(model) = pom.get("model").filter(|v| truthy(v)) {
-            let model: String = str_py(model).chars().take(80).collect();
+        if let Some(model) = pom.get("model").filter(|v| prawdziwa(v)) {
+            let model: String = tekst_pythona(model).chars().take(80).collect();
             widok.insert("model".to_owned(), Value::String(model));
-            if let Some(poziom) = pom.get("poziom").filter(|v| truthy(v)) {
-                let poziom: String = str_py(poziom).chars().take(20).collect();
+            if let Some(poziom) = pom.get("poziom").filter(|v| prawdziwa(v)) {
+                let poziom: String = tekst_pythona(poziom).chars().take(20).collect();
                 widok.insert("poziom".to_owned(), Value::String(poziom));
             }
         }
@@ -3081,7 +2894,7 @@ pub fn tura_trwa(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
     };
     if let Some(t) = tura {
         let null = Value::Null;
-        if t.get("silnik").is_some_and(truthy) {
+        if t.get("silnik").is_some_and(prawdziwa) {
             return Ok(false);
         }
         return Ok(z.zyje(t.get("pid").unwrap_or(&null)) && z.proces_skrzynki(w, Some(&s))?.is_some());
@@ -3125,7 +2938,7 @@ pub fn wycofaj(w: &Wpis, klucz: &str, z: &dyn Wywolania) -> Result<bool, Blad> {
         let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
             return Ok(false);
         };
-        if d.get("wlaczony").is_some_and(truthy) {
+        if d.get("wlaczony").is_some_and(prawdziwa) {
             return Ok(false);
         }
         let t = z.czytaj_stan(w)?;
@@ -3220,7 +3033,7 @@ pub fn przebieg(
         Some(Value::Object(m)) => m,
         _ => Map::new(),
     };
-    if d.get("wlaczony").is_some_and(truthy) {
+    if d.get("wlaczony").is_some_and(prawdziwa) {
         wynik.insert("stan".to_owned(), Value::String("wlaczony".to_owned()));
         wynik.insert("tura".to_owned(), d.get("wlaczony").cloned().unwrap_or(Value::Null));
         wynik.insert(
@@ -3245,13 +3058,13 @@ pub fn przebieg(
         } else {
             wynik.insert("stan".to_owned(), Value::String("kolejka".to_owned()));
             wynik.insert("terminal".to_owned(), Value::Bool(stan_str == "terminal"));
-            let start = stan_str == "pracuje" && !s.get("tura").is_some_and(truthy);
+            let start = stan_str == "pracuje" && !s.get("tura").is_some_and(prawdziwa);
             wynik.insert("start".to_owned(), Value::Bool(start));
         }
         return Ok(Value::Object(wynik));
     }
     if gdzie == "zrobione" {
-        let stan_str = if d.get("zatrzymana").is_some_and(truthy) {
+        let stan_str = if d.get("zatrzymana").is_some_and(prawdziwa) {
             "zatrzymane"
         } else {
             "gotowe"
@@ -3267,7 +3080,7 @@ pub fn przebieg(
     wynik.insert("stan".to_owned(), Value::String("blad".to_owned()));
     wynik.insert("tura".to_owned(), d.get("tura").cloned().unwrap_or(Value::Null));
     let blad = match d.get("blad") {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
     };
     let blad: String = if blad.chars().count() > 300 {
@@ -3392,7 +3205,7 @@ pub fn zatrzymaj(
     let tura_val = s.get("tura");
     let tura = match tura_val {
         Some(Value::Object(m)) if !m.is_empty() => m.clone(),
-        Some(v) if truthy(v) => return Ok(false),
+        Some(v) if prawdziwa(v) => return Ok(false),
         _ => Map::new(),
     };
     let Some(Value::Array(klucze)) = tura.get("klucze") else {
@@ -3419,7 +3232,7 @@ pub fn zatrzymaj(
     }
     let null = Value::Null;
     let pid = tura.get("pid").unwrap_or(&null);
-    if !truthy(pid) {
+    if !prawdziwa(pid) {
         return Ok(false);
     }
     if !z.zyje(pid) {
@@ -3431,41 +3244,23 @@ pub fn zatrzymaj(
     }
     let skrzynka = skrzynka_path(w)?;
     let cel = skrzynka.join(PLIK_ZATRZYMAJ);
-    let nazwa = cel
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| PLIK_ZATRZYMAJ.to_owned());
-    let tmp = cel.with_file_name(format!(".{nazwa}.{}.tmp", token_hex(8)));
-    let wynik_zapisu = (|| -> Result<(), Blad> {
-        let mut plik = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(|e| Blad::systemu(e, &tmp))?;
-        let mut d = Map::new();
-        d.insert("id".to_owned(), Value::String(ident.clone()));
-        d.insert(
-            "pliki".to_owned(),
-            tura.get("pliki").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
-        );
-        d.insert(
-            "klucze".to_owned(),
-            tura.get("klucze").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
-        );
-        let tekst = dumps_py_kompakt(&Value::Object(d), true);
-        plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-        plik.sync_all().map_err(|e| Blad::systemu(e, &tmp))?;
-        drop(plik);
-        zamien(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))?;
-        Ok(())
-    })();
-    let _ = unlink_brak(&tmp);
-    wynik_zapisu?;
+    let mut d = Map::new();
+    d.insert("id".to_owned(), Value::String(ident.clone()));
+    d.insert(
+        "pliki".to_owned(),
+        tura.get("pliki").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+    );
+    d.insert(
+        "klucze".to_owned(),
+        tura.get("klucze").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
+    );
+    let tekst = dumps(&Value::Object(d), true, false, None);
+    zapisz_tekst(&cel, &tekst, None)?;
     if z.proces_skrzynki(w, Some(&s))?.is_some() {
         return Ok(true);
     }
     let id_tekst = match tura.get("id") {
-        Some(v) if truthy(v) => str_py(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => "?".to_owned(),
     };
     z.sygnal(
@@ -3486,7 +3281,7 @@ pub fn nowa_tura() -> String {
 /// Plik budzika w nowe/ bez .json.
 pub fn obudz(w: &Wpis) -> Result<(), Blad> {
     let p = katalog_skrzynki(w, "nowe")?.join(BUDZIK);
-    let tekst = manifest::tekst_pythona(&Value::from(teraz_epoch()));
+    let tekst = tekst_pythona(&Value::from(teraz_epoch()));
     fs::write(&p, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &p))
 }
 
@@ -3634,8 +3429,8 @@ pub fn komenda(
         return Ok(Value::Object(m));
     }
     let arg = match argumenty {
-        Value::Array(a) => a.iter().map(str_py).collect::<Vec<_>>().join(" "),
-        v if truthy(v) => str_py(v),
+        Value::Array(a) => a.iter().map(tekst_pythona).collect::<Vec<_>>().join(" "),
+        v if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
     };
     let arg_trim: String = system::py_strip(&arg).chars().take(4000).collect();
@@ -3700,7 +3495,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         };
         if gotowa {
             let mut w_wynik = Map::new();
-            let blad_val = d.get("blad").filter(|v| truthy(v)).cloned();
+            let blad_val = d.get("blad").filter(|v| prawdziwa(v)).cloned();
             w_wynik.insert(
                 "stan".to_owned(),
                 Value::String(if blad_val.is_some() { "blad" } else { "gotowe" }.to_owned()),
@@ -3710,7 +3505,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
                 "blad".to_owned(),
                 blad_val
                     .as_ref()
-                    .map(|v| Value::String(str_py(v)))
+                    .map(|v| Value::String(tekst_pythona(v)))
                     .unwrap_or(Value::Null),
             );
             if let Some(Value::Object(k)) = d.get("kompresja") {
@@ -3819,7 +3614,7 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
     if let Some(p) = p {
         for k in ["wejscie", "wyjscie", "cache_odczyt", "cache_zapis", "koszt"] {
             let stara_val = match wynik.get(k) {
-                Some(v) if truthy(v) => v.clone(),
+                Some(v) if prawdziwa(v) => v.clone(),
                 _ => Value::from(0),
             };
             let Some(stara) = float_z_value(&stara_val) else {
@@ -3840,10 +3635,10 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
                 6,
             )),
         );
-        if let Some(Value::Object(k)) = p.get("kompresja").filter(|v| truthy(v)) {
+        if let Some(Value::Object(k)) = p.get("kompresja").filter(|v| prawdziwa(v)) {
             wynik.insert("kompresja".to_owned(), Value::Object(k.clone()));
             let czas_k = k.get("czas").and_then(float_z_value).unwrap_or(0.0);
-            let po_truthy = k.get("po").is_some_and(truthy);
+            let po_truthy = k.get("po").is_some_and(prawdziwa);
             if czas_k > t_zapisu && po_truthy {
                 wynik.insert(
                     "kontekst".to_owned(),
@@ -3903,7 +3698,7 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
     };
     wynik.insert("fast".to_owned(), fast);
     let okno = match wynik.get("okno") {
-        Some(v) if truthy(v) => match int_z_value(v) {
+        Some(v) if prawdziwa(v) => match int_z_value(v) {
             Some(x) => x,
             None => return puste(),
         },
@@ -3911,7 +3706,7 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
     };
     let procent = if okno != 0 {
         let kontekst = match wynik.get("kontekst") {
-            Some(v) if truthy(v) => match int_z_value(v) {
+            Some(v) if prawdziwa(v) => match int_z_value(v) {
                 Some(x) => x,
                 None => return puste(),
             },
@@ -3967,7 +3762,7 @@ pub fn stan_z_value(v: &Value) -> StanSesji {
             w.myslenie_czas = m.get("myslenie_czas").and_then(float_z_value).unwrap_or(0.0);
             w.fast_sesji = m.get("fast_sesji").and_then(Value::as_bool);
             w.fast_czas = m.get("fast_czas").and_then(float_z_value).unwrap_or(0.0);
-            w.kompresja = m.get("kompresja").filter(|x| truthy(x)).cloned();
+            w.kompresja = m.get("kompresja").filter(|x| prawdziwa(x)).cloned();
             w
         }
         _ => WynikSesji::puste(),
@@ -3991,7 +3786,7 @@ pub fn stan_z_value(v: &Value) -> StanSesji {
         for (k, v) in m {
             if let Value::Array(a) = v {
                 let kt = a.first().and_then(int_z_value).unwrap_or(0);
-                let z = a.get(1).filter(|x| truthy(x)).cloned();
+                let z = a.get(1).filter(|x| prawdziwa(x)).cloned();
                 galaz.insert(k.clone(), (kt, z));
             }
         }
@@ -4091,7 +3886,7 @@ fn uzupelnij_z_pliku(
     };
     let okno = if zapis.get("model").and_then(Value::as_str) == Some(model_nazwa.as_str()) {
         match zapis.get("okno") {
-            Some(v) if truthy(v) => match int_z_value(v) {
+            Some(v) if prawdziwa(v) => match int_z_value(v) {
                 Some(x) => x,
                 None => return false,
             },

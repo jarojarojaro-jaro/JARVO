@@ -10,10 +10,10 @@ use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
 use pyo3::exceptions::{PyAttributeError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
-use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{prawdziwa_sciezka, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Sesje omp jako rozmówcy panelu: wpisy z sesje.json, skrzynka, blokada, dzierżawa, stan, ogon tury; \
                         logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_omp_sesje.rs).";
@@ -27,48 +27,6 @@ const NAZWY_NADPISAN: [&str; 7] = [
     "proces_tury",
     "wyslij",
 ];
-
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            let klucz = if let Ok(s) = k.cast::<PyString>() {
-                s.to_string_lossy().into_owned()
-            } else {
-                k.str()?.to_string_lossy().into_owned()
-            };
-            mapa.insert(klucz, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
 
 fn lista_stringow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut wynik = Vec::new();
@@ -97,9 +55,6 @@ fn str_obiektu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
 }
 
-fn opcjonalny_path(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
-    obj.filter(|o| !o.is_none()).map(sciezka_z).transpose()
-}
 
 fn opcjonalny_obj(obj: Option<&Bound<'_, PyAny>>) -> Option<Py<PyAny>> {
     obj.filter(|o| !o.is_none()).map(|o| o.clone().unbind())
@@ -1095,18 +1050,13 @@ where
     T: Send,
     F: FnOnce(&dyn Wywolania, Przerwanie<'_>) -> Result<T, Blad> + Send,
 {
-    let mut przerwanie_py: Option<PyErr> = None;
+    let mut zapamietany: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let z = rdzen::BrakZaleznosci;
-        let mut przerwanie = || {
-            Python::attach(|py| py.check_signals()).map_err(|e| {
-                przerwanie_py = Some(e);
-                io::Error::from(io::ErrorKind::Interrupted)
-            })
-        };
+        let mut przerwanie = przerwanie_py(&mut zapamietany);
         f(&z, &mut przerwanie)
     });
-    match (wynik, przerwanie_py) {
+    match (wynik, zapamietany) {
         (Ok(v), _) => Ok(v),
         (Err(_), Some(e)) => Err(e),
         (Err(b), None) => Err(wyjatek(py, b)),
@@ -1231,7 +1181,7 @@ fn bezpieczna<'py>(
     dom: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let surowa_s = str_or_empty(Some(surowa))?;
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     match rdzen::bezpieczna(&surowa_s, dom_p.as_deref()) {
         Ok(Some(p)) => sciezka_py(py, &p).map(Some),
         Ok(None) => Ok(None),
@@ -1258,7 +1208,7 @@ fn wpis_z<'py>(
     dom: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Option<Bound<'py, WpisPy>>> {
     let surowy_val = wartosc_py(surowy)?;
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     let wynik = z_kontekstem(py, None, |k, _p| rdzen::wpis_z(klucz, &surowy_val, dom_p.as_deref(), k))?;
     match wynik {
         Some(w) => {
@@ -1273,7 +1223,7 @@ fn wpis_z<'py>(
 #[pyo3(signature = (panel, dom=None))]
 fn _sekrety_z(py: Python<'_>, panel: &Bound<'_, PyAny>, dom: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
     let panel_val = wartosc_py(panel)?;
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     let wynik = z_kontekstem(py, None, |k, _p| rdzen::sekrety_z(&panel_val, dom_p.as_deref(), k))?;
     dict_sekretow(py, &wynik)
 }
@@ -1281,7 +1231,7 @@ fn _sekrety_z(py: Python<'_>, panel: &Bound<'_, PyAny>, dom: Option<&Bound<'_, P
 #[pyfunction]
 #[pyo3(signature = (w, dom=None))]
 fn odswiez_sekrety(py: Python<'_>, w: &Bound<'_, PyAny>, dom: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     let mut rdzen_w = wpis_rdzen(w)?;
     let zmienione = z_kontekstem(py, Some(w.clone().unbind()), |k, _p| {
         rdzen::odswiez_sekrety(&mut rdzen_w, dom_p.as_deref(), k)
@@ -1333,7 +1283,7 @@ fn wpisy<'py>(
     dom: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let dane_p = sciezka_z(dane)?;
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     let lista = z_kontekstem(py, None, |k, _p| rdzen::wpisy(&dane_p, dom_p.as_deref(), k))?;
     let d = PyDict::new(py);
     for (klucz, w) in lista {
@@ -1351,7 +1301,7 @@ fn rozmowcy<'py>(
     dom: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let dane_p = sciezka_z(dane)?;
-    let dom_p = opcjonalny_path(dom)?;
+    let dom_p = prawdziwa_sciezka(dom)?;
     let lista = z_kontekstem(py, None, |k, _p| rdzen::rozmowcy(&dane_p, dom_p.as_deref(), k))?;
     lista_wartosci(py, &lista)
 }
