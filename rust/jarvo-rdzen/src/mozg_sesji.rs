@@ -11,8 +11,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,7 +19,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
+use crate::fundament::proces;
+use crate::fundament::sciezka::{rodzic_pathlib, wzgledna, zlacz as zlacz_pathlib};
+use crate::fundament::tekst::linie as linie_pythona;
 use crate::otoczenie::Otoczenie;
 use crate::przenosne;
 use crate::sciezki;
@@ -251,98 +253,6 @@ fn zlep_slowa(s: &str) -> String {
     system::py_split(s).collect::<Vec<_>>().join(" ")
 }
 
-fn zaokraglij(x: f64, miejsca: i32) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    let skala = 10f64.powi(miejsca);
-    (x * skala).round_ties_even() / skala
-}
-
-/// Pythonowe `str.splitlines()` (także `\v`, `\f`, `\x1c`..`\x1e`, `\x85`, `\u2028`, `\u2029`; `\r\n` to jedna granica).
-pub fn linie_pythona(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut start = 0usize;
-    let mut i = 0usize;
-    let b = s.as_bytes();
-    while i < b.len() {
-        let c = s[i..].chars().next().unwrap_or('\0');
-        let granica = matches!(
-            c,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if granica {
-            wynik.push(&s[start..i]);
-            let dl = c.len_utf8();
-            if c == '\r' && b.get(i + 1) == Some(&b'\n') {
-                i += 2;
-            } else {
-                i += dl;
-            }
-            start = i;
-        } else {
-            i += c.len_utf8();
-        }
-    }
-    if start < s.len() {
-        wynik.push(&s[start..]);
-    }
-    wynik
-}
-
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if sciezki::WINDOWS { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
-fn zlacz_pathlib(a: &Path, b: &Path) -> PathBuf {
-    let mut wynik = a.to_path_buf();
-    wynik.push(b);
-    system::pathlib(wynik.as_os_str())
-}
-
-/// `p.relative_to(przodek)` leksykalnie (jak `PurePath.relative_to`); błąd `ValueError` z tym samym komunikatem.
-fn wzgledna(p: &Path, przodek: &Path) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let przodek = system::pathlib(przodek.as_os_str());
-    if przodek == Path::new(".") {
-        return Ok(p);
-    }
-    let sep = if sciezki::WINDOWS { b'\\' } else { b'/' };
-    let bp = system::bajty(p.as_os_str());
-    let ba = system::bajty(przodek.as_os_str());
-    if bp == ba {
-        return Ok(PathBuf::from("."));
-    }
-    if bp.starts_with(ba) {
-        let reszta = &bp[ba.len()..];
-        if ba.last() == Some(&sep) {
-            if !reszta.is_empty() {
-                return Ok(PathBuf::from(system::z_bajtow(reszta.to_vec())));
-            }
-        } else if reszta.first() == Some(&sep) && reszta.len() > 1 {
-            return Ok(PathBuf::from(system::z_bajtow(reszta[1..].to_vec())));
-        }
-    }
-    Err(Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        format!(
-            "{} is not in the subpath of {}",
-            system::repr_napisu(&p.to_string_lossy()),
-            system::repr_napisu(&przodek.to_string_lossy())
-        ),
-    ))
-}
-
 fn jest_wzgledna(p: &Path, przodek: &Path) -> bool {
     wzgledna(p, przodek).is_ok()
 }
@@ -398,41 +308,15 @@ fn czytaj_tekst_utf8_zastepca<E>(p: &Path, przerwanie: &mut dyn FnMut() -> Resul
 }
 
 /// Zapis tekstu jak `Path.write_text(..., encoding="utf-8", newline="\n")`: bez tłumaczenia końców linii.
-fn zapisz_tekst_lf(p: &Path, tekst: &str) -> Result<(), Blad> {
-    let p = system::pathlib(p.as_os_str());
-    fs::write(&p, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &p))
-}
-
-/// Zapis tekstu jak `Path.write_text(..., encoding="utf-8")` z domyślnym newline=None (Windows tłumaczy LF na CRLF).
-fn zapisz_tekst_platforma(p: &Path, tekst: &str) -> Result<(), Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let dane = if sciezki::WINDOWS {
-        tekst.replace('\n', "\r\n")
-    } else {
-        tekst.to_owned()
-    };
-    fs::write(&p, dane.as_bytes()).map_err(|e| Blad::systemu(e, &p))
-}
-
-/// `_zapisz_tekst`: zapis przez plik tymczasowy z pidem, zachowanie praw starego pliku, podmiana.
 pub fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let katalog = rodzic_pathlib(&p);
-    fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
-    let nazwa = system::nazwa(&p);
-    let nazwa_tekst = nazwa.to_string_lossy();
-    let tmp_nazwa = format!(".{}.{}.tmp", nazwa_tekst, std::process::id());
-    let tmp = zlacz_pathlib(&katalog, Path::new(&tmp_nazwa));
-    zapisz_tekst_lf(&tmp, tekst)?;
     #[cfg(unix)]
-    {
+    let tryb = {
         use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = fs::metadata(&p) {
-            let tryb = meta.permissions().mode() & 0o7777;
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(tryb));
-        }
-    }
-    fs::rename(&tmp, &p).map_err(|e| Blad::systemu2(e, &tmp, &p))
+        fs::metadata(p).ok().map(|m| m.permissions().mode() & 0o7777)
+    };
+    #[cfg(windows)]
+    let tryb = None;
+    przenosne::zapisz_tekst(p, tekst, tryb)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -626,160 +510,8 @@ fn czas_pliku_epoch(p: &Path) -> Result<i64, Blad> {
     }
 }
 
-fn pisz_napis_json(s: &str, ensure_ascii: bool, out: &mut String) {
-    out.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c if ensure_ascii && (c as u32) > 0x7f => {
-                let kod = c as u32;
-                if kod <= 0xffff {
-                    out.push_str(&format!("\\u{kod:04x}"));
-                } else {
-                    let k = kod - 0x10000;
-                    out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xd800 + (k >> 10), 0xdc00 + (k & 0x3ff)));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-fn pisz_json(v: &Value, ensure_ascii: bool, sort_keys: bool, indent: Option<usize>, poziom: usize, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(_) => out.push_str(&tekst_pythona(v)),
-        Value::String(s) => pisz_napis_json(s, ensure_ascii, out),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                out.push_str("[]");
-                return;
-            }
-            out.push('[');
-            for (i, x) in lista.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if let Some(ind) = indent {
-                    out.push('\n');
-                    out.push_str(&" ".repeat(ind * (poziom + 1)));
-                } else if i > 0 {
-                    out.push(' ');
-                }
-                pisz_json(x, ensure_ascii, sort_keys, indent, poziom + 1, out);
-            }
-            if let Some(ind) = indent {
-                out.push('\n');
-                out.push_str(&" ".repeat(ind * poziom));
-            }
-            out.push(']');
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                out.push_str("{}");
-                return;
-            }
-            let mut klucze: Vec<&String> = mapa.keys().collect();
-            if sort_keys {
-                klucze.sort();
-            }
-            out.push('{');
-            for (i, k) in klucze.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if let Some(ind) = indent {
-                    out.push('\n');
-                    out.push_str(&" ".repeat(ind * (poziom + 1)));
-                } else if i > 0 {
-                    out.push(' ');
-                }
-                pisz_napis_json(k.as_str(), ensure_ascii, out);
-                out.push_str(": ");
-                if let Some(wartosc) = mapa.get(k.as_str()) {
-                    pisz_json(wartosc, ensure_ascii, sort_keys, indent, poziom + 1, out);
-                }
-            }
-            if let Some(ind) = indent {
-                out.push('\n');
-                out.push_str(&" ".repeat(ind * poziom));
-            }
-            out.push('}');
-        }
-    }
-}
-
-/// `json.dumps(v, ensure_ascii=..., sort_keys=..., indent=...)` z Pythona.
-pub fn json_dumps_pythona(v: &Value, ensure_ascii: bool, sort_keys: bool, indent: Option<usize>) -> String {
-    let mut out = String::new();
-    pisz_json(v, ensure_ascii, sort_keys, indent, 0, &mut out);
-    out
-}
-
 fn jest_cyfra(c: char) -> bool {
     c.is_numeric()
-}
-
-fn parsuj_int_py(s: &str) -> Result<i64, Blad> {
-    let t = system::py_strip(s);
-    if t.is_empty() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-        ));
-    }
-    let (znak, reszta) = if let Some(r) = t.strip_prefix('-') {
-        (-1i64, r)
-    } else if let Some(r) = t.strip_prefix('+') {
-        (1i64, r)
-    } else {
-        (1i64, t)
-    };
-    if reszta.is_empty() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-        ));
-    }
-    let znaki: Vec<char> = reszta.chars().collect();
-    let mut wartosc: i128 = 0;
-    let mut poprzednia_cyfra = false;
-    for (i, &c) in znaki.iter().enumerate() {
-        if c == '_' {
-            if !poprzednia_cyfra || !znaki.get(i + 1).is_some_and(|d| d.is_ascii_digit()) {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-                ));
-            }
-            poprzednia_cyfra = false;
-            continue;
-        }
-        let Some(cyfra) = c.to_digit(10).filter(|_| c.is_ascii_digit()) else {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-            ));
-        };
-        wartosc = wartosc * 10 + i128::from(cyfra);
-        poprzednia_cyfra = true;
-    }
-    let wartosc = wartosc * i128::from(znak);
-    i64::try_from(wartosc).map_err(|_| {
-        Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-        )
-    })
 }
 
 fn na_int(v: &Value) -> Result<i64, Blad> {
@@ -812,46 +544,16 @@ fn na_int(v: &Value) -> Result<i64, Blad> {
                 Err(Blad::komunikat(Rodzaj::ZlaWartosc, "invalid int"))
             }
         }
-        Value::String(s) => parsuj_int_py(s),
+        Value::String(s) => parsuj(s).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
+            )
+        }),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!(
                 "int() argument must be a string, a bytes-like object or a real number, not '{}'",
-                typ_pythona(inne)
-            ),
-        )),
-    }
-}
-
-fn parsuj_float_py(s: &str) -> Result<f64, Blad> {
-    let t = system::py_strip(s);
-    let bez = t.replace('_', "");
-    let maly = bez.to_ascii_lowercase();
-    let wynik = match maly.as_str() {
-        "inf" | "+inf" | "infinity" | "+infinity" => Ok(f64::INFINITY),
-        "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
-        "nan" | "+nan" | "-nan" => Ok(f64::NAN),
-        _ => bez.parse::<f64>(),
-    };
-    wynik.map_err(|_| {
-        Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("could not convert string to float: {}", system::repr_napisu(s)),
-        )
-    })
-}
-
-fn na_float(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "invalid float")),
-        Value::String(s) => parsuj_float_py(s),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "float() argument must be a string or a real number, not '{}'",
                 typ_pythona(inne)
             ),
         )),
@@ -867,7 +569,7 @@ fn liczba_int(d: &Value, nazwa: &str, domyslna: i64) -> Result<i64, Blad> {
 fn liczba_float(d: &Value, nazwa: &str, domyslna: f64) -> Result<f64, Blad> {
     let dom = Number::from_f64(domyslna).map_or(Value::Null, Value::Number);
     let wartosc = pobierz_lub(d, nazwa, &dom)?;
-    Ok(na_float(wartosc).unwrap_or(domyslna))
+    Ok(float_json(wartosc).unwrap_or(domyslna))
 }
 
 fn dla_kazdego_elementu(v: &Value, mut f: impl FnMut(&Value) -> Result<(), Blad>) -> Result<(), Blad> {
@@ -1643,15 +1345,8 @@ pub fn czekajace(cfg: &Konfig) -> Map<String, Value> {
 
 /// `_zapisz_czekajace`: zapis słownika linków czekających przez plik tymczasowy.
 pub fn zapisz_czekajace(cfg: &Konfig, d: &Value) -> Result<(), Blad> {
-    fs::create_dir_all(&cfg.stan).map_err(|e| Blad::systemu(e, &cfg.stan))?;
-    let tmp = zlacz_pathlib(
-        &cfg.stan,
-        Path::new(&format!(".{}.{}.tmp", CZEKAJACE, std::process::id())),
-    );
-    let tekst = format!("{}\n", json_dumps_pythona(d, false, false, Some(1)));
-    zapisz_tekst_platforma(&tmp, &tekst)?;
-    let cel = zlacz_pathlib(&cfg.stan, Path::new(CZEKAJACE));
-    fs::rename(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))
+    let tekst = format!("{}\n", dumps(d, false, false, Some(1)));
+    przenosne::zapisz_platformowo(&cfg.stan.join(CZEKAJACE), &tekst)
 }
 
 /// `_blokada`: blokada rejestru i linków czekających. Na Linuksie i macOS `flock` (czekanie przerywalne sygnałem),
@@ -2182,12 +1877,12 @@ pub fn dziennik(cfg: &Konfig, wpis: &Value) {
                 &linie[..]
             };
             let nowy = format!("{}\n", wybrane.join("\n"));
-            if zapisz_tekst_platforma(&p, &nowy).is_err() {
+            if przenosne::zapisz_platformowo(&p, &nowy).is_err() {
                 return;
             }
         }
     }
-    let linia = format!("{}\n", json_dumps_pythona(wpis, false, false, None));
+    let linia = format!("{}\n", dumps(wpis, false, false, None));
     let Ok(mut plik) = fs::OpenOptions::new().create(true).append(true).open(&p) else {
         return;
     };
@@ -2213,165 +1908,19 @@ enum WynikProcesu<E> {
     Przerwany(E),
 }
 
-/// Kończy proces potomny razem z jego potomkami (grupa procesów na Unix, drzewo przez `taskkill` na Windows).
-fn zakoncz_proces(dziecko: &mut Child) {
-    #[cfg(unix)]
-    {
-        let pid = dziecko.id() as i32;
-        // SAFETY: pid to nasz proces potomny w nowej grupie procesów.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-        let _ = dziecko.kill();
-        let _ = dziecko.wait();
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let system_root = std::env::var_os("SystemRoot")
-            .filter(|w| !w.is_empty())
-            .unwrap_or_else(|| std::ffi::OsString::from(r"C:\Windows"));
-        let taskkill = PathBuf::from(system_root).join("System32").join("taskkill.exe");
-        let pid = dziecko.id().to_string();
-        let _ = Command::new(taskkill)
-            .arg("/PID")
-            .arg(pid)
-            .arg("/T")
-            .arg("/F")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
-            .status();
-        let _ = dziecko.kill();
-        let _ = dziecko.wait();
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = dziecko.kill();
-        let _ = dziecko.wait();
-    }
-}
-
-fn czytaj_strumien_procesu<R: Read + Send + 'static>(
-    mut strumien: R,
-    bufor: Arc<Mutex<Vec<u8>>>,
-    gotowe: Arc<AtomicBool>,
-) {
-    let mut porcja = [0u8; PORCJA_ODCZYTU];
-    loop {
-        match strumien.read(&mut porcja) {
-            Ok(0) => break,
-            Ok(n) => {
-                let mut dane = bufor.lock().unwrap_or_else(|e| e.into_inner());
-                dane.extend_from_slice(&porcja[..n]);
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
-    }
-    gotowe.store(true, Ordering::Release);
-}
-
-/// Dołącza tylko wątki, które skończyły czytać (nie blokuje się na trzymanym potoku).
-fn dolacz_gotowe_watki(
-    czytaj_out: thread::JoinHandle<()>,
-    out_gotowe: &AtomicBool,
-    czytaj_err: thread::JoinHandle<()>,
-    err_gotowe: &AtomicBool,
-) {
-    if out_gotowe.load(Ordering::Acquire) {
-        let _ = czytaj_out.join();
-    }
-    if err_gotowe.load(Ordering::Acquire) {
-        let _ = czytaj_err.join();
-    }
-}
-
 fn uruchom_proces<E>(
     program: &str,
     argumenty: &[String],
     limit: Duration,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> WynikProcesu<E> {
-    let mut polecenie = Command::new(program);
-    polecenie.args(argumenty);
-    polecenie.stdin(Stdio::null());
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        polecenie.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(przenosne::flagi_tla());
-    }
-    let mut dziecko = match polecenie.spawn() {
-        Ok(d) => d,
-        Err(_) => return WynikProcesu::BladStartu,
-    };
-    let Some(stdout) = dziecko.stdout.take() else {
-        zakoncz_proces(&mut dziecko);
-        return WynikProcesu::BladStartu;
-    };
-    let Some(stderr) = dziecko.stderr.take() else {
-        zakoncz_proces(&mut dziecko);
-        return WynikProcesu::BladStartu;
-    };
-    let out_buf = Arc::new(Mutex::new(Vec::new()));
-    let err_buf = Arc::new(Mutex::new(Vec::new()));
-    let out_gotowe = Arc::new(AtomicBool::new(false));
-    let err_gotowe = Arc::new(AtomicBool::new(false));
-    let czytaj_out = {
-        let bufor = Arc::clone(&out_buf);
-        let gotowe = Arc::clone(&out_gotowe);
-        thread::spawn(move || czytaj_strumien_procesu(stdout, bufor, gotowe))
-    };
-    let czytaj_err = {
-        let bufor = Arc::clone(&err_buf);
-        let gotowe = Arc::clone(&err_gotowe);
-        thread::spawn(move || czytaj_strumien_procesu(stderr, bufor, gotowe))
-    };
-    let start = Instant::now();
-    let mut dziecko_zakonczone = false;
-    loop {
-        let out_ok = out_gotowe.load(Ordering::Acquire);
-        let err_ok = err_gotowe.load(Ordering::Acquire);
-        let potok_zakonczony = out_ok && err_ok;
-        if let Err(e) = przerwanie() {
-            let wszystko_gotowe = dziecko_zakonczone && potok_zakonczony;
-            if !wszystko_gotowe {
-                zakoncz_proces(&mut dziecko);
-            }
-            dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
-            return WynikProcesu::Przerwany(e);
-        }
-        if !dziecko_zakonczone {
-            match dziecko.try_wait() {
-                Ok(Some(_)) => dziecko_zakonczone = true,
-                Ok(None) => {}
-                Err(_) => {
-                    zakoncz_proces(&mut dziecko);
-                    dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
-                    return WynikProcesu::BladStartu;
-                }
-            }
-        }
-        if dziecko_zakonczone && potok_zakonczony {
-            let _ = czytaj_out.join();
-            let _ = czytaj_err.join();
-            let dane = out_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            return WynikProcesu::Zakonczony(dane);
-        }
-        if start.elapsed() >= limit {
-            zakoncz_proces(&mut dziecko);
-            dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
-            return WynikProcesu::Timeout;
-        }
-        thread::sleep(Duration::from_millis(10));
+    let mut cmd = Command::new(program);
+    cmd.args(argumenty).stdin(Stdio::null());
+    match proces::wynik(&mut cmd, limit, false, None, przerwanie, &mut proces::spij) {
+        Ok(Ok(Some(w))) => WynikProcesu::Zakonczony(w.stdout),
+        Ok(Ok(None)) => WynikProcesu::Timeout,
+        Ok(Err(_)) => WynikProcesu::BladStartu,
+        Err(e) => WynikProcesu::Przerwany(e),
     }
 }
 
@@ -2800,7 +2349,7 @@ pub fn graf<W: Wiedza>(w: &W, ix: &mut W::Indeks) -> Result<Value, W::Blad> {
 /// `zapisz_graf`: zapis grafu do `cfg.graf`, gdy treść się zmieniła; `true` = zapisano.
 pub fn zapisz_graf<W: Wiedza>(w: &W, cfg: &Konfig, ix: &mut W::Indeks) -> Result<bool, W::Blad> {
     let g = graf(w, ix)?;
-    let tekst = json_dumps_pythona(&g, false, true, None);
+    let tekst = dumps(&g, false, true, None);
     let Some(cel) = cfg.graf.as_deref() else {
         return Err(W::Blad::from(Blad::komunikat(
             Rodzaj::BrakAtrybutu,

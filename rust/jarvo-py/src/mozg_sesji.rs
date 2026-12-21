@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use jarvo_rdzen::manifest::prawdziwa;
+use jarvo_rdzen::fundament::json::prawdziwa;
 use jarvo_rdzen::mozg_sesji::{self as rdzen, Konfig, OpcjePrzypomnienia, Wiedza, WierszPliku};
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki;

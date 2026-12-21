@@ -1,7 +1,6 @@
 //! Wiązanie `jarvo.przenosne`: przenośne prymitywy plików (jarvo-rdzen `przenosne`).
 
 use std::ffi::{CString, OsString};
-use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -118,14 +117,7 @@ impl Zamek {
         let zamek = slf.get().rdzen.clone();
         let mut przerwanie: Option<PyErr> = None;
         // czekanie bez GIL; sygnał (Ctrl+C) sprawdza Python, jak fcntl.flock i time.sleep
-        let wynik = py.detach(|| {
-            zamek.zajmij(&mut || {
-                Python::attach(|py| py.check_signals()).map_err(|e| {
-                    przerwanie = Some(e);
-                    io::Error::from(io::ErrorKind::Interrupted)
-                })
-            })
-        });
+        let wynik = py.detach(|| zamek.zajmij(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
         let blokada = match (wynik, przerwanie) {
             (Ok(b), _) => b,
             (Err(_), Some(e)) => return Err(e),
