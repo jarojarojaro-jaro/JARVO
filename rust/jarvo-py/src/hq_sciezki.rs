@@ -3,36 +3,27 @@
 use std::ffi::OsString;
 
 use jarvo_rdzen::hq_sciezki as rdzen;
+use jarvo_rdzen::system;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
 
-use crate::wspolne::{otoczenie, py_wynik, sciezka_py, sciezka_z};
+use crate::wspolne::{otoczenie, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Ścieżki danych floty w HQ (docs/NATYWNIE.md W05, W12; bliźniak przeglądarki: \
                         hq/web/src/07-sciezki.js): alias /opt/data, korzeń natywny, wzorzec ścieżek w tekście; \
                         logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_sciezki.rs).";
 
-/// `str(obiekt)` jako napis Rusta.
-fn tekst_obiektu(obiekt: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(obiekt.str()?.to_string_lossy().into_owned())
-}
-
-/// `os.name` bieżącego procesu Pythona.
-fn nazwa_os(py: Python<'_>) -> PyResult<String> {
-    py.import("os")?.getattr("name")?.extract::<String>()
-}
-
-/// `sys.platform` bieżącego procesu Pythona.
-fn platforma_systemu(py: Python<'_>) -> PyResult<String> {
-    py.import("sys")?.getattr("platform")?.extract::<String>()
+/// Napis Pythona z `OsString` bez straty bajtów (kodek ścieżek Pythona, surrogateescape na Unixie).
+fn napis<'py>(py: Python<'py>, tekst: OsString) -> PyResult<Bound<'py, PyString>> {
+    Ok(tekst.into_pyobject(py)?)
 }
 
 /// Domyślny katalog danych w układzie natywnym (`<dane>`).
 #[pyfunction]
 fn domyslne_dane<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let env = otoczenie(py, None, &rdzen::ZMIENNE, false)?;
-    let os_name = nazwa_os(py)?;
-    let platform = platforma_systemu(py)?;
-    let wynik = py_wynik(py, rdzen::domyslne_dane(&env, &os_name, &platform))?;
+    let os_name = if cfg!(windows) { "nt" } else { "posix" };
+    let wynik = py_wynik(py, rdzen::domyslne_dane(&env, os_name, system::SYS_PLATFORM))?;
     sciezka_py(py, &wynik)
 }
 
@@ -40,56 +31,67 @@ fn domyslne_dane<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 #[pyfunction]
 #[pyo3(signature = (home=None))]
 fn korzen_danych<'py>(py: Python<'py>, home: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let home: Option<OsString> = home
-        .map(|home| sciezka_z(home).map(|p| p.into_os_string()))
-        .transpose()?;
+    let home: Option<OsString> = match home {
+        Some(home) if !home.is_none() => Some(sciezka_z(home)?.into_os_string()),
+        _ => None,
+    };
     let env = otoczenie(py, None, &rdzen::ZMIENNE, false)?;
-    let os_name = nazwa_os(py)?;
-    let platform = platforma_systemu(py)?;
-    let wynik = py_wynik(py, rdzen::korzen_danych(home.as_deref(), &env, &os_name, &platform))?;
+    let os_name = if cfg!(windows) { "nt" } else { "posix" };
+    let wynik = py_wynik(py, rdzen::korzen_danych(home.as_deref(), &env, os_name, system::SYS_PLATFORM))?;
     sciezka_py(py, &wynik)
 }
 
 /// Korzeń jako napis z „/” bez końcowego (C:/Users/x/dane, /opt/data).
 #[pyfunction]
-fn jako_tekst(korzen: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = tekst_obiektu(korzen)?;
-    Ok(rdzen::jako_tekst(&tekst))
+fn jako_tekst<'py>(py: Python<'py>, korzen: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
+    let korzen = prawdziwy_napis(Some(korzen))?.unwrap_or_default();
+    napis(py, rdzen::jako_tekst(&korzen))
 }
 
 /// Czy korzeń ma literę dysku.
 #[pyfunction]
 fn z_dyskiem(korzen: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let tekst = tekst_obiektu(korzen)?;
-    Ok(rdzen::z_dyskiem(&tekst))
+    let korzen = prawdziwy_napis(Some(korzen))?.unwrap_or_default();
+    Ok(rdzen::z_dyskiem(&korzen))
 }
 
 /// Wyrażenie faktycznego korzenia bez separatora na końcu; None, gdy korzeń to alias.
 #[pyfunction]
-fn _zrodlo(korzen: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
-    let tekst = tekst_obiektu(korzen)?;
-    Ok(rdzen::zrodlo(&tekst))
+fn _zrodlo<'py>(py: Python<'py>, korzen: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyString>>> {
+    let korzen = prawdziwy_napis(Some(korzen))?.unwrap_or_default();
+    match rdzen::zrodlo(&korzen) {
+        Some(z) => Ok(Some(napis(py, z)?)),
+        None => Ok(None),
+    }
 }
 
 /// Ścieżki danych w tekście jako skompilowane wyrażenie `re.Pattern`.
 #[pyfunction]
 #[pyo3(signature = (reszta, korzen=None))]
-fn wzorzec<'py>(py: Python<'py>, reszta: &str, korzen: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let korzen = korzen.map(tekst_obiektu).transpose()?;
-    let wzor = rdzen::wzorzec(reszta, korzen.as_deref());
-    py.import("re")?.call_method1("compile", (wzor.as_str(),))
+fn wzorzec<'py>(
+    py: Python<'py>,
+    reszta: &Bound<'py, PyAny>,
+    korzen: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let reszta = reszta.extract::<OsString>()?;
+    let korzen = match korzen {
+        Some(korzen) if !korzen.is_none() => Some(prawdziwy_napis(Some(korzen))?.unwrap_or_default()),
+        _ => None,
+    };
+    let wzor = rdzen::wzorzec(&reszta, korzen.as_deref());
+    py.import("re")?.call_method1("compile", (napis(py, wzor)?,))
 }
 
 /// Ścieżka z tekstu albo z przeglądarki jako ścieżka na tym komputerze.
 #[pyfunction]
-fn na_dysk(raw: &Bound<'_, PyAny>, korzen: &Bound<'_, PyAny>) -> PyResult<String> {
-    let raw = if raw.is_truthy()? {
-        tekst_obiektu(raw)?
-    } else {
-        String::new()
-    };
-    let korzen = tekst_obiektu(korzen)?;
-    Ok(rdzen::na_dysk(&raw, &korzen))
+fn na_dysk<'py>(
+    py: Python<'py>,
+    raw: &Bound<'py, PyAny>,
+    korzen: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyString>> {
+    let raw = prawdziwy_napis(Some(raw))?.unwrap_or_default();
+    let korzen = prawdziwy_napis(Some(korzen))?.unwrap_or_default();
+    napis(py, rdzen::na_dysk(&raw, &korzen))
 }
 
 /// Wypełnia podmoduł `hq_sciezki`.
