@@ -1965,7 +1965,10 @@ mod testy {
         let strumien = Strumien::z_gniazda(a, Some(0.05)).unwrap();
         let mut przerwanie = bez_przerwania;
         let blad = strumien.recv(10, &mut przerwanie).unwrap_err();
-        assert_eq!(blad.zrodlo_systemu().map(io::Error::kind), Some(io::ErrorKind::TimedOut));
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::TimedOut)
+        );
         assert!(strumien.ustaw_timeout(Some(-1.0)).is_err());
         strumien.ustaw_timeout(None).unwrap();
         strumien.shutdown(libc::SHUT_WR).unwrap();
