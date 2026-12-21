@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use flate2::read::GzDecoder;
@@ -1269,14 +1269,19 @@ pub fn systemowy_core(nazwa: &str, windows: bool, env: &HashMap<String, String>)
         return p.is_file().then(|| tekst_sciezki(&p));
     }
     let path = env.get("PATH").cloned().unwrap_or_default();
-    let czesci: Vec<String> = path.split(':').map(str::to_owned).collect();
-    let mut katalogi = crate::hermes::jawne(&czesci);
+    let mut katalogi: Vec<String> = Vec::new();
+    for k in path.split(':') {
+        if system::isabs(OsStr::new(k)) && !katalogi.iter().any(|x| x == k) {
+            katalogi.push(k.to_owned());
+        }
+    }
     for k in ["/usr/sbin", "/sbin", "/usr/bin", "/bin"] {
         if !katalogi.iter().any(|x| x == k) {
             katalogi.push(k.to_owned());
         }
     }
-    crate::hermes::szukaj(nazwa, &katalogi).ok().flatten()
+    let polaczone = katalogi.join(":");
+    system::ktory(OsStr::new(nazwa), Some(OsStr::new(&polaczone))).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// `port_zajety(port, czas=0.3)`.
@@ -1471,21 +1476,368 @@ fn czas_http(czas: f64) -> Duration {
     }
 }
 
-fn czytaj_odpowiedz(odp: ureq::Response, maks: usize) -> Vec<u8> {
-    let gzip = odp
-        .header("content-encoding")
-        .is_some_and(|v| v.split(',').any(|x| x.trim().eq_ignore_ascii_case("gzip")));
-    let mut dane = Vec::new();
-    let mut czytnik = odp.into_reader().take(maks as u64);
-    let _ = czytnik.read_to_end(&mut dane);
-    if gzip {
-        let mut dek = Vec::new();
-        let mut gz = GzDecoder::new(&dane[..]).take(maks as u64);
-        if gz.read_to_end(&mut dek).is_ok() {
-            dane = dek;
+const LIMIT_HTTP: usize = 1 << 20;
+const KROK_HTTP: Duration = Duration::from_millis(50);
+
+#[allow(deprecated)]
+fn dostawca_ring_http() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+static TLS_HTTP: LazyLock<Option<Arc<rustls::ClientConfig>>> = LazyLock::new(|| {
+    let mut korzenie = rustls::RootCertStore::empty();
+    let wynik = rustls_native_certs::load_native_certs();
+    let _ = korzenie.add_parsable_certificates(wynik.certs);
+    korzenie.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let budowniczy = rustls::ClientConfig::builder_with_provider(Arc::new(dostawca_ring_http()))
+        .with_protocol_versions(&[&rustls::version::TLS12, &rustls::version::TLS13])
+        .ok()?;
+    Some(Arc::new(
+        budowniczy.with_root_certificates(korzenie).with_no_client_auth(),
+    ))
+});
+
+fn tls_http() -> Option<Arc<rustls::ClientConfig>> {
+    (*TLS_HTTP).clone()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StanIo {
+    Dane(usize),
+    Koniec,
+    Blad,
+}
+
+enum Strumien {
+    Http(TcpStream),
+    Tls {
+        gniazdo: TcpStream,
+        polaczenie: rustls::ClientConnection,
+    },
+}
+
+fn wyslij_http(
+    gniazdo: &mut TcpStream,
+    dane: &[u8],
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<bool, BladI> {
+    let mut pozostalo = dane;
+    while !pozostalo.is_empty() {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        match gniazdo.write(pozostalo) {
+            Ok(0) => return Ok(false),
+            Ok(n) => pozostalo = &pozostalo[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return Ok(false),
         }
     }
-    dane
+    Ok(true)
+}
+
+fn czytaj_http(
+    gniazdo: &mut TcpStream,
+    bufor: &mut [u8],
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<StanIo, BladI> {
+    loop {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(StanIo::Blad);
+        }
+        match gniazdo.read(bufor) {
+            Ok(0) => return Ok(StanIo::Koniec),
+            Ok(n) => return Ok(StanIo::Dane(n)),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return Ok(StanIo::Blad),
+        }
+    }
+}
+
+fn wyslij_tls(
+    polaczenie: &mut rustls::ClientConnection,
+    gniazdo: &mut TcpStream,
+    dane: &[u8],
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<bool, BladI> {
+    let mut pozostalo = dane;
+    while !pozostalo.is_empty() {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        let zapis = {
+            let mut pisarz = polaczenie.writer();
+            pisarz.write(pozostalo)
+        };
+        match zapis {
+            Ok(0) => return Ok(false),
+            Ok(n) => pozostalo = &pozostalo[n..],
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(_) => return Ok(false),
+        }
+        while polaczenie.wants_write() {
+            przerwanie_do_blad(przerwanie)?;
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            match polaczenie.write_tls(gniazdo) {
+                Ok(0) => return Ok(false),
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    przerwanie_do_blad(przerwanie)?;
+                }
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+                Err(_) => return Ok(false),
+            }
+        }
+    }
+    while polaczenie.wants_write() {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        match polaczenie.write_tls(gniazdo) {
+            Ok(0) => return Ok(false),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
+fn czytaj_tls(
+    polaczenie: &mut rustls::ClientConnection,
+    gniazdo: &mut TcpStream,
+    bufor: &mut [u8],
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<StanIo, BladI> {
+    loop {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(StanIo::Blad);
+        }
+        match polaczenie.reader().read(bufor) {
+            Ok(0) => return Ok(StanIo::Koniec),
+            Ok(n) => return Ok(StanIo::Dane(n)),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(StanIo::Koniec),
+            Err(_) => return Ok(StanIo::Blad),
+        }
+        match polaczenie.read_tls(gniazdo) {
+            Ok(0) => return Ok(StanIo::Koniec),
+            Ok(_) => {
+                if polaczenie.process_new_packets().is_err() {
+                    return Ok(StanIo::Blad);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return Ok(StanIo::Blad),
+        }
+    }
+}
+
+impl Strumien {
+    fn wyslij(
+        &mut self,
+        dane: &[u8],
+        deadline: Instant,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<bool, BladI> {
+        match self {
+            Strumien::Http(gniazdo) => wyslij_http(gniazdo, dane, deadline, przerwanie),
+            Strumien::Tls { gniazdo, polaczenie } => wyslij_tls(polaczenie, gniazdo, dane, deadline, przerwanie),
+        }
+    }
+
+    fn czytaj(
+        &mut self,
+        bufor: &mut [u8],
+        deadline: Instant,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<StanIo, BladI> {
+        match self {
+            Strumien::Http(gniazdo) => czytaj_http(gniazdo, bufor, deadline, przerwanie),
+            Strumien::Tls { gniazdo, polaczenie } => {
+                czytaj_tls(polaczenie, gniazdo, bufor, deadline, przerwanie)
+            }
+        }
+    }
+}
+
+fn tls_polacz(
+    mut gniazdo: TcpStream,
+    nazwa: rustls::pki_types::ServerName<'static>,
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Option<Strumien>, BladI> {
+    let Some(konfig) = tls_http() else {
+        return Ok(None);
+    };
+    let Ok(mut polaczenie) = rustls::ClientConnection::new(konfig, nazwa) else {
+        return Ok(None);
+    };
+    loop {
+        przerwanie_do_blad(przerwanie)?;
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        while polaczenie.wants_write() {
+            match polaczenie.write_tls(&mut gniazdo) {
+                Ok(0) => return Ok(None),
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    przerwanie_do_blad(przerwanie)?;
+                }
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    przerwanie_do_blad(przerwanie)?;
+                    if Instant::now() >= deadline {
+                        return Ok(None);
+                    }
+                }
+                Err(_) => return Ok(None),
+            }
+        }
+        if !polaczenie.is_handshaking() {
+            return Ok(Some(Strumien::Tls { gniazdo, polaczenie }));
+        }
+        match polaczenie.read_tls(&mut gniazdo) {
+            Ok(0) => return Ok(None),
+            Ok(_) => {
+                if polaczenie.process_new_packets().is_err() {
+                    return Ok(None);
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return Ok(None),
+        }
+    }
+}
+
+fn polacz_http(
+    url: &url::Url,
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Option<Strumien>, BladI> {
+    let Some(host) = url.host() else {
+        return Ok(None);
+    };
+    let Some(port) = url.port_or_known_default() else {
+        return Ok(None);
+    };
+    let adresy: Vec<SocketAddr> = match &host {
+        url::Host::Domain(d) => match (*d, port).to_socket_addrs() {
+            Ok(a) => a.collect(),
+            Err(_) => return Ok(None),
+        },
+        url::Host::Ipv4(ip) => vec![SocketAddr::new(std::net::IpAddr::V4(*ip), port)],
+        url::Host::Ipv6(ip) => vec![SocketAddr::new(std::net::IpAddr::V6(*ip), port)],
+    };
+    if adresy.is_empty() {
+        return Ok(None);
+    }
+    let mut gniazdo: Option<TcpStream> = None;
+    for addr in adresy {
+        let mut krok = KROK_HTTP;
+        loop {
+            przerwanie_do_blad(przerwanie)?;
+            let zostalo = deadline.saturating_duration_since(Instant::now());
+            if zostalo.is_zero() {
+                return Ok(None);
+            }
+            let proba = zostalo.min(krok);
+            match TcpStream::connect_timeout(&addr, proba) {
+                Ok(s) => {
+                    gniazdo = Some(s);
+                    break;
+                }
+                Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Ok(None);
+                    }
+                    krok = (krok * 2).min(Duration::from_millis(500));
+                }
+                Err(_) => break,
+            }
+        }
+        if gniazdo.is_some() {
+            break;
+        }
+    }
+    let Some(gniazdo) = gniazdo else {
+        return Ok(None);
+    };
+    let _ = gniazdo.set_read_timeout(Some(KROK_HTTP));
+    let _ = gniazdo.set_write_timeout(Some(KROK_HTTP));
+    if url.scheme() == "https" {
+        let nazwa_tekst = match &host {
+            url::Host::Domain(d) => (*d).to_owned(),
+            url::Host::Ipv4(ip) => ip.to_string(),
+            url::Host::Ipv6(ip) => ip.to_string(),
+        };
+        let Ok(nazwa) = rustls::pki_types::ServerName::try_from(nazwa_tekst) else {
+            return Ok(None);
+        };
+        return tls_polacz(gniazdo, nazwa, deadline, przerwanie);
+    }
+    Ok(Some(Strumien::Http(gniazdo)))
+}
+
+fn naglowek_hosta(url: &url::Url) -> Option<String> {
+    let host = url.host()?;
+    let port = url.port_or_known_default()?;
+    let domyslny = match url.scheme() {
+        "http" => 80,
+        "https" => 443,
+        _ => return None,
+    };
+    let baza = match host {
+        url::Host::Domain(d) => d.to_owned(),
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => format!("[{ip}]"),
+    };
+    Some(if port == domyslny {
+        baza
+    } else {
+        format!("{baza}:{port}")
+    })
+}
+
+fn sciezka_http(url: &url::Url) -> String {
+    let mut sciezka = url.path().to_owned();
+    if sciezka.is_empty() {
+        sciezka.push('/');
+    }
+    if let Some(q) = url.query() {
+        sciezka.push('?');
+        sciezka.push_str(q);
+    }
+    sciezka
 }
 
 fn json_z_bajtow(dane: &[u8]) -> Option<Value> {
@@ -1493,33 +1845,321 @@ fn json_z_bajtow(dane: &[u8]) -> Option<Value> {
     serde_json::from_str(tekst).ok()
 }
 
-fn zapytaj_http_ureq(url: &str, limit: Duration) -> Option<(i64, Vec<u8>)> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(limit)
-        .timeout_read(limit)
-        .timeout_write(limit)
-        .redirects(10)
-        .build();
-    let zadanie = agent
-        .get(url)
-        .set("User-Agent", "jarvo")
-        .set("Accept", "application/json");
-    match zadanie.call() {
-        Ok(odp) => {
-            let kod = i64::from(odp.status());
-            Some((kod, czytaj_odpowiedz(odp, 1 << 20)))
+fn parse_status(linia: &[u8]) -> Option<u16> {
+    let tekst = std::str::from_utf8(linia).ok()?;
+    let mut czesci = tekst.split_whitespace();
+    let wersja = czesci.next()?;
+    if !wersja.starts_with("HTTP/") {
+        return None;
+    }
+    let kod = czesci.next()?;
+    if kod.len() != 3 || !kod.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    kod.parse::<u16>().ok()
+}
+
+enum Linia {
+    Dana(Vec<u8>),
+    Koniec,
+    Blad,
+}
+
+struct BuforHttp<'a> {
+    strumien: Strumien,
+    bufor: Vec<u8>,
+    poczatek: usize,
+    deadline: Instant,
+    przerwanie: &'a mut dyn FnMut() -> io::Result<()>,
+}
+
+impl<'a> BuforHttp<'a> {
+    fn nowy(
+        strumien: Strumien,
+        deadline: Instant,
+        przerwanie: &'a mut dyn FnMut() -> io::Result<()>,
+    ) -> Self {
+        Self {
+            strumien,
+            bufor: Vec::new(),
+            poczatek: 0,
+            deadline,
+            przerwanie,
         }
-        Err(ureq::Error::Status(kod, odp)) => Some((i64::from(kod), czytaj_odpowiedz(odp, 1 << 20))),
-        Err(_) => None,
+    }
+
+    fn zuzyj(&mut self, n: usize) {
+        self.poczatek += n;
+        if self.poczatek > 8192 && self.poczatek * 2 >= self.bufor.len() {
+            self.bufor.drain(..self.poczatek);
+            self.poczatek = 0;
+        }
+    }
+
+    fn wyslij(&mut self, dane: &[u8]) -> Result<bool, BladI> {
+        let Self {
+            strumien,
+            deadline,
+            przerwanie,
+            ..
+        } = self;
+        strumien.wyslij(dane, *deadline, &mut **przerwanie)
+    }
+
+    fn linia(&mut self, maks: usize) -> Result<Linia, BladI> {
+        loop {
+            if let Some(pos) = self.bufor[self.poczatek..].iter().position(|&b| b == b'\n') {
+                let mut linia = self.bufor[self.poczatek..self.poczatek + pos].to_vec();
+                if linia.last() == Some(&b'\r') {
+                    linia.pop();
+                }
+                self.zuzyj(pos + 1);
+                return Ok(Linia::Dana(linia));
+            }
+            if self.bufor.len() - self.poczatek > maks {
+                return Ok(Linia::Blad);
+            }
+            let mut tmp = [0u8; 8192];
+            let stan = self
+                .strumien
+                .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+            match stan {
+                StanIo::Dane(n) => self.bufor.extend_from_slice(&tmp[..n]),
+                StanIo::Koniec => {
+                    if self.bufor.len() > self.poczatek {
+                        let mut linia = self.bufor[self.poczatek..].to_vec();
+                        self.poczatek = self.bufor.len();
+                        if linia.last() == Some(&b'\r') {
+                            linia.pop();
+                        }
+                        return Ok(Linia::Dana(linia));
+                    }
+                    return Ok(Linia::Koniec);
+                }
+                StanIo::Blad => return Ok(Linia::Blad),
+            }
+        }
+    }
+
+    fn dokladnie(&mut self, n: usize) -> Result<Option<Vec<u8>>, BladI> {
+        let mut wynik = Vec::with_capacity(n.min(LIMIT_HTTP));
+        let mut pozostalo = n;
+        while pozostalo > 0 {
+            if self.bufor.len() == self.poczatek {
+                let mut tmp = [0u8; 8192];
+                let stan = self
+                    .strumien
+                    .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+                match stan {
+                    StanIo::Dane(k) => self.bufor.extend_from_slice(&tmp[..k]),
+                    StanIo::Koniec => return Ok(Some(wynik)),
+                    StanIo::Blad => return Ok(None),
+                }
+            }
+            let dostepne = self.bufor.len() - self.poczatek;
+            let bierz = dostepne.min(pozostalo);
+            wynik.extend_from_slice(&self.bufor[self.poczatek..self.poczatek + bierz]);
+            self.zuzyj(bierz);
+            pozostalo -= bierz;
+        }
+        Ok(Some(wynik))
+    }
+
+    fn do_konca(&mut self, maks: usize) -> Result<Option<Vec<u8>>, BladI> {
+        let mut wynik = Vec::new();
+        loop {
+            if wynik.len() >= maks {
+                break;
+            }
+            if self.bufor.len() == self.poczatek {
+                let mut tmp = [0u8; 8192];
+                let stan = self
+                    .strumien
+                    .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+                match stan {
+                    StanIo::Dane(k) => self.bufor.extend_from_slice(&tmp[..k]),
+                    StanIo::Koniec => break,
+                    StanIo::Blad => return Ok(None),
+                }
+            }
+            let dostepne = self.bufor.len() - self.poczatek;
+            let bierz = dostepne.min(maks - wynik.len());
+            wynik.extend_from_slice(&self.bufor[self.poczatek..self.poczatek + bierz]);
+            self.zuzyj(bierz);
+        }
+        Ok(Some(wynik))
+    }
+
+    fn chunked(&mut self, maks: usize) -> Result<Option<Vec<u8>>, BladI> {
+        let mut wynik = Vec::new();
+        loop {
+            let linia = match self.linia(4096)? {
+                Linia::Dana(l) => l,
+                Linia::Koniec => return Ok(Some(wynik)),
+                Linia::Blad => return Ok(None),
+            };
+            let tekst = match std::str::from_utf8(&linia) {
+                Ok(t) => t.trim(),
+                Err(_) => return Ok(None),
+            };
+            let rozmiar_txt = tekst.split(';').next().unwrap_or("").trim();
+            let Ok(rozmiar) = usize::from_str_radix(rozmiar_txt, 16) else {
+                return Ok(None);
+            };
+            if rozmiar == 0 {
+                loop {
+                    match self.linia(65536)? {
+                        Linia::Dana(l) if l.is_empty() => break,
+                        Linia::Dana(_) => continue,
+                        Linia::Koniec | Linia::Blad => break,
+                    }
+                }
+                return Ok(Some(wynik));
+            }
+            let bierz = rozmiar.min(maks.saturating_sub(wynik.len()));
+            if bierz > 0 {
+                let Some(d) = self.dokladnie(bierz)? else {
+                    return Ok(None);
+                };
+                wynik.extend_from_slice(&d);
+            }
+            if wynik.len() >= maks {
+                return Ok(Some(wynik));
+            }
+            if bierz < rozmiar {
+                return Ok(None);
+            }
+            match self.dokladnie(2)? {
+                Some(d) if d.len() == 2 => {}
+                _ => return Ok(None),
+            }
+        }
     }
 }
 
-fn zapytaj_http_w_tle(url: &str, limit: Duration) -> Option<(i64, Option<Value>)> {
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return None;
+fn zapytaj_http_raz(
+    url: &url::Url,
+    deadline: Instant,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Option<(i64, Option<Value>, Option<String>)>, BladI> {
+    let Some(host_naglowek) = naglowek_hosta(url) else {
+        return Ok(None);
+    };
+    let Some(strumien) = polacz_http(url, deadline, przerwanie)? else {
+        return Ok(None);
+    };
+    let mut bufor = BuforHttp::nowy(strumien, deadline, przerwanie);
+    let sciezka = sciezka_http(url);
+    let zadanie = format!(
+        "GET {sciezka} HTTP/1.1\r\nHost: {host_naglowek}\r\nUser-Agent: jarvo\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+    );
+    if !bufor.wyslij(zadanie.as_bytes())? {
+        return Ok(None);
     }
-    let (kod, dane) = zapytaj_http_ureq(url, limit)?;
-    Some((kod, json_z_bajtow(&dane)))
+    let linia = match bufor.linia(65536)? {
+        Linia::Dana(l) => l,
+        Linia::Koniec | Linia::Blad => return Ok(None),
+    };
+    let status = match parse_status(&linia) {
+        Some(s) => s,
+        None => return Ok(Some((0, None, None))),
+    };
+    let mut naglowki: HashMap<String, String> = HashMap::new();
+    let mut ostatni_klucz: Option<String> = None;
+    let mut rozmiar_naglowkow = 0usize;
+    loop {
+        let linia = match bufor.linia(65536)? {
+            Linia::Dana(l) => l,
+            Linia::Koniec => return Ok(Some((0, None, None))),
+            Linia::Blad => return Ok(None),
+        };
+        if linia.is_empty() {
+            break;
+        }
+        rozmiar_naglowkow += linia.len();
+        if rozmiar_naglowkow > 256 * 1024 {
+            return Ok(Some((0, None, None)));
+        }
+        if linia.first().is_some_and(|b| *b == b' ' || *b == b'\t') {
+            let wartosc = String::from_utf8_lossy(&linia).trim().to_owned();
+            if let Some(k) = &ostatni_klucz
+                && let Some(v) = naglowki.get_mut(k)
+            {
+                v.push(' ');
+                v.push_str(&wartosc);
+                continue;
+            }
+            return Ok(Some((0, None, None)));
+        }
+        let Some(pos) = linia.iter().position(|&b| b == b':') else {
+            return Ok(Some((0, None, None)));
+        };
+        let klucz = String::from_utf8_lossy(&linia[..pos]).trim().to_ascii_lowercase();
+        if klucz.is_empty() {
+            return Ok(Some((0, None, None)));
+        }
+        let wartosc = String::from_utf8_lossy(&linia[pos + 1..]).trim().to_owned();
+        naglowki
+            .entry(klucz.clone())
+            .and_modify(|v| {
+                v.push_str(", ");
+                v.push_str(&wartosc);
+            })
+            .or_insert(wartosc);
+        ostatni_klucz = Some(klucz);
+    }
+    let lokalizacja = naglowki
+        .get("location")
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty());
+    if matches!(status, 301 | 302 | 303 | 307 | 308)
+        && let Some(l) = lokalizacja
+    {
+        return Ok(Some((i64::from(status), None, Some(l))));
+    }
+    let chunked = naglowki
+        .get("transfer-encoding")
+        .is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("chunked")));
+    let dlugosc = match naglowki.get("content-length") {
+        Some(v) => match v.trim().parse::<usize>() {
+            Ok(n) => Some(n),
+            Err(_) => return Ok(None),
+        },
+        None => None,
+    };
+    let cialo_wynik = if chunked {
+        bufor.chunked(LIMIT_HTTP)?
+    } else if let Some(n) = dlugosc {
+        let bierz = n.min(LIMIT_HTTP);
+        if bierz == 0 {
+            Some(Vec::new())
+        } else {
+            bufor.dokladnie(bierz)?
+        }
+    } else {
+        bufor.do_konca(LIMIT_HTTP)?
+    };
+    let Some(cialo) = cialo_wynik else {
+        if status >= 400 {
+            return Ok(Some((i64::from(status), None, None)));
+        }
+        return Ok(None);
+    };
+    let gzip = naglowki
+        .get("content-encoding")
+        .is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("gzip")));
+    let dane = if gzip {
+        let mut dek = Vec::new();
+        let mut gz = GzDecoder::new(&cialo[..]).take(LIMIT_HTTP as u64);
+        if gz.read_to_end(&mut dek).is_ok() {
+            dek
+        } else {
+            cialo
+        }
+    } else {
+        cialo
+    };
+    Ok(Some((i64::from(status), json_z_bajtow(&dane), None)))
 }
 
 /// `zapytaj_http(url, czas=2.0)`: GET na tym komputerze, bez proxy z ustawień systemu; (kod HTTP, treść JSON albo
@@ -1531,24 +2171,36 @@ pub fn zapytaj_http_core(
 ) -> Result<Option<(i64, Option<Value>)>, BladI> {
     przerwanie_do_blad(przerwanie)?;
     let limit = czas_http(czas);
-    let (tx, rx) = mpsc::channel();
-    let url_w = url.to_owned();
-    std::thread::spawn(move || {
-        let _ = tx.send(zapytaj_http_w_tle(&url_w, limit));
-    });
-    let koniec = Instant::now() + limit;
-    loop {
-        przerwanie_do_blad(przerwanie)?;
-        match rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(wynik) => return Ok(wynik),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                if Instant::now() >= koniec {
-                    return Ok(None);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
-        }
+    let teraz = Instant::now();
+    let deadline = teraz.checked_add(limit).unwrap_or(teraz + Duration::from_secs(60));
+    let mut url = match url::Url::parse(url) {
+        Ok(u) => u,
+        Err(_) => return Ok(None),
+    };
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return Ok(None);
     }
+    for _ in 0..=10 {
+        przerwanie_do_blad(przerwanie)?;
+        let wynik = zapytaj_http_raz(&url, deadline, przerwanie)?;
+        let Some((kod, tresc, przekierowanie)) = wynik else {
+            return Ok(None);
+        };
+        if let Some(lokalizacja) = przekierowanie {
+            let mut nastepny = match url.join(&lokalizacja) {
+                Ok(u) => u,
+                Err(_) => return Ok(None),
+            };
+            nastepny.set_fragment(None);
+            if nastepny.scheme() != "http" && nastepny.scheme() != "https" {
+                return Ok(None);
+            }
+            url = nastepny;
+            continue;
+        }
+        return Ok(Some((kod, tresc)));
+    }
+    Ok(None)
 }
 
 // --------------------------------------------------------------------------- dyski, miejsce i systemy plików
@@ -4998,7 +5650,7 @@ impl Stan {
         let chat = if self.u.dane.join("profiles").join("jarvo").is_dir() {
             "jarvo chat"
         } else {
-            "jarvo chat --profil default"
+            "jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)"
         };
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
@@ -5823,7 +6475,7 @@ impl Stan {
 
     pub fn program_narzedzia(&self, nazwa: &str, program: &str, windows: bool) -> Result<Option<PathBuf>, BladI> {
         let wpis = match pobierz(&self.narz, nazwa) {
-            Some(w) if obiekt(w).is_some() => w,
+            Some(w) if prawdziwa(w) => w,
             _ => return Ok(None),
         };
         let nazwy: Vec<String> = if windows {
@@ -5831,15 +6483,13 @@ impl Stan {
         } else {
             vec![program.to_owned()]
         };
-        if let Some(bin) = pobierz(wpis, "bin").and_then(Value::as_array) {
+        if let Some(bin) = pobierz(wpis, "bin").filter(|v| prawdziwa(v)).and_then(Value::as_array) {
             for katalog in bin {
-                let katalog = PathBuf::from(tekst_pythona(katalog));
-                if !system::isabs(katalog.as_os_str()) {
-                    continue;
-                }
+                let katalog = tekst_pythona(katalog);
                 for n in &nazwy {
-                    if let Some(p) = crate::hermes::szukaj(n.as_str(), &[tekst_sciezki(&katalog)])? {
-                        return Ok(Some(system::pathlib(Path::new(&p).as_os_str())));
+                    let p = system::pathlib(Path::new(&katalog).join(n).as_os_str());
+                    if p.is_file() {
+                        return Ok(Some(p));
                     }
                 }
             }
@@ -5884,7 +6534,7 @@ impl Stan {
             return Ok(system::pathlib(Path::new(&git).as_os_str()));
         }
         let rada = if windows {
-            "Na razie potrzebny jest Git for Windows w PATH (https://git-scm.com/download/win)."
+            "Na razie potrzebny jest Git for Windows w PATH (https://git-scm.com/download/win); własny Git for Windows z sumą (wpis w vendor/natywne.yaml) instalator podłączy w etapie E4 (decyzja I05)."
         } else if MACOS {
             "Zainstaluj narzędzia wiersza poleceń Xcode: xcode-select --install."
         } else {
@@ -6171,6 +6821,13 @@ impl Stan {
         }
         zmiany.extend(self.manimgx(swiat)?);
         let bin = self.u.bin_floty();
+        for nazwa in ["agent-browser.exe", "agent-browser"] {
+            let stary = bin.join(nazwa);
+            if stary.is_file() {
+                przenosne::usun_plik(&stary).map_err(|e| BladI::from(Blad::systemu(e, &stary)))?;
+                zmiany.push(format!("-{nazwa}"));
+            }
+        }
         self.podlog(
             &format!(
                 "programy floty w {}: {}",
