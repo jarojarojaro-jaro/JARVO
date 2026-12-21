@@ -56,6 +56,14 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::Pobieranie => crate::pobieracz::BladPobierania::new_err(tekst),
             Rodzaj::BadZip => wyjatek_biblioteki(py, "zipfile", "BadZipFile", tekst),
             Rodzaj::Tar => wyjatek_biblioteki(py, "tarfile", "ReadError", tekst),
+            Rodzaj::Tesseract => crate::tesseract::BladTesseracta::new_err(tekst),
+            Rodzaj::Hermes => match py.import("jarvo.hermes").and_then(|m| m.getattr("BladHermesa")) {
+                Ok(typ) => match typ.call1((tekst.as_str(),)) {
+                    Ok(wyjatek) => PyErr::from_value(wyjatek),
+                    Err(e) => e,
+                },
+                Err(_) => PyRuntimeError::new_err(tekst),
+            },
         },
         Blad::Utf8 {
             bajty,

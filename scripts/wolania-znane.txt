@@ -395,6 +395,7 @@ get_osfhandle
 get_outputs
 get_pid
 get_pixels
+get_platform
 get_rowstride
 get_running_loop
 get_size

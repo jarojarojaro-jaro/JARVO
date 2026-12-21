@@ -40,6 +40,10 @@ pub enum Rodzaj {
     BadZip,
     /// `tarfile.ReadError`: złe archiwum tar albo błąd kompresji.
     Tar,
+    /// `tesseract.BladTesseracta`: Tesseract się nie zainstalował (komunikat po polsku).
+    Tesseract,
+    /// `hermes.BladHermesa`: nie udało się uruchomić programu strumienia (tesseract woła _strumien).
+    Hermes,
 }
 
 /// Błąd operacji rdzenia.
