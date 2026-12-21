@@ -90,7 +90,7 @@ pub(crate) fn z_json_zmiany<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'
     }
 }
 
-/// Wartość Pythona jako JSON dla szczegółów wpisu (Path -> str, krotki -> listy).
+/// Wartość Pythona jako JSON dla szczegółów wpisu (str, int, dict, Path -> str).
 pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(s) = obj.cast::<PyString>() {
         return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));

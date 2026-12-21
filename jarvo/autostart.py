@@ -5,7 +5,7 @@ rust/jarvo-py/src/autostart.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.autostart import (CO_ILE, DOMYSLNE, ETYKIETA, JEDNOSTKA, KLUCZ_RUN, LAUNCHCTL, LIMIT_ZATRZYMANIA,  # noqa: F401
                                     NAZWA_ZMIENNEJ, NS, OPOZNIENIE, POCZATEK_CYKLU, PRZERWA_LAUNCHCTL, SYSTEMY,
-                                    WYNIK_DZIALA, WYZWALACZE, WZOR_NAZWA_ZMIENNEJ, XDG, ZNACZNIK, BladAutostartu,
+                                    WYNIK_DZIALA, WYZWALACZE, XDG, ZNACZNIK, BladAutostartu,
                                     czytaj_xml as _czytaj_xml, etykieta_agenta, jednostka_systemd, nazwa_jednostki,
                                     nazwa_zadania, plist_agenta, przyrostek as _przyrostek, schtasks as _schtasks,
                                     sid as _sid, stan, system_biezacy, systemctl as _systemctl, uid as _uid,
