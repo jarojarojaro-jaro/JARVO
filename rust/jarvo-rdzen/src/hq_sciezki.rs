@@ -52,11 +52,7 @@ fn dysk_match(s: &str) -> bool {
 fn pathlib_as_posix(s: &str) -> String {
     let p = system::pathlib(OsStr::new(s));
     let tekst = p.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        tekst.replace('\\', "/")
-    } else {
-        tekst
-    }
+    if cfg!(windows) { tekst.replace('\\', "/") } else { tekst }
 }
 
 /// Korzeń jako napis z „/” bez końcowego (C:/Users/x/dane, /opt/data); ścieżka z literą dysku także na Linuksie
@@ -272,10 +268,7 @@ mod testy {
         let t = Katalog::nowy();
         let root = t.sciezka().join("j");
         let baza = t.sciezka().join("local");
-        let env = slownik([
-            ("JARVO_ROOT", root.as_os_str()),
-            ("LOCALAPPDATA", baza.as_os_str()),
-        ]);
+        let env = slownik([("JARVO_ROOT", root.as_os_str()), ("LOCALAPPDATA", baza.as_os_str())]);
         assert_eq!(
             domyslne_dane(&env, "nt", "win32").unwrap(),
             system::pathlib(root.join("dane").as_os_str())
@@ -302,7 +295,12 @@ mod testy {
         assert_eq!(
             domyslne_dane(&env, "nt", "win32").unwrap(),
             system::pathlib(
-                profil.join("AppData").join("Local").join("Jarvo").join("dane").as_os_str()
+                profil
+                    .join("AppData")
+                    .join("Local")
+                    .join("Jarvo")
+                    .join("dane")
+                    .as_os_str()
             )
         );
         let xdg = t.sciezka().join("xdg");
@@ -348,10 +346,7 @@ mod testy {
         let env = slownik([("HERMES_HOME", dom.as_os_str())]);
         assert_eq!(korzen_danych(None, &env, "posix", "linux").unwrap(), korzen);
         let root = t.sciezka().join("j");
-        let env = slownik([
-            ("JARVO_ROOT", root.as_os_str()),
-            ("HERMES_HOME", OsStr::new("")),
-        ]);
+        let env = slownik([("JARVO_ROOT", root.as_os_str()), ("HERMES_HOME", OsStr::new(""))]);
         assert_eq!(
             korzen_danych(None, &env, "posix", "linux").unwrap(),
             system::pathlib(root.join("dane").as_os_str())
@@ -387,10 +382,7 @@ mod testy {
             zrodlo("C:\\Users\\Michał Żółć\\AppData\\Local\\Jarvo\\dane").unwrap(),
             r"(?:[Cc]:|/[Cc])[\\/]Users[\\/]Michał\ Żółć[\\/]AppData[\\/]Local[\\/]Jarvo[\\/]dane"
         );
-        assert_eq!(
-            zrodlo("d:/x.y/z+w").unwrap(),
-            r"(?:[Dd]:|/[Dd])[\\/]x\.y[\\/]z\+w"
-        );
+        assert_eq!(zrodlo("d:/x.y/z+w").unwrap(), r"(?:[Dd]:|/[Dd])[\\/]x\.y[\\/]z\+w");
         assert_eq!(zrodlo("/home/ola/.jarvo/dane").unwrap(), r"/home/ola/\.jarvo/dane");
         assert_eq!(zrodlo("/").unwrap(), "");
         assert_eq!(zrodlo("").unwrap(), r"/\.");
@@ -420,14 +412,8 @@ mod testy {
     fn na_dysk_alias_git_bash_i_reszta() {
         let win = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
         assert_eq!(na_dysk("/opt/data/jarvo/x", "/opt/data"), "/opt/data/jarvo/x");
-        assert_eq!(
-            na_dysk("/c/Users/ja/x.png", "C:/Users/ja/dane"),
-            "C:/Users/ja/x.png"
-        );
-        assert_eq!(
-            na_dysk("/c/Users/ja/x.png", "/home/ja/dane"),
-            "/c/Users/ja/x.png"
-        );
+        assert_eq!(na_dysk("/c/Users/ja/x.png", "C:/Users/ja/dane"), "C:/Users/ja/x.png");
+        assert_eq!(na_dysk("/c/Users/ja/x.png", "/home/ja/dane"), "/c/Users/ja/x.png");
         assert_eq!(
             na_dysk("/opt/data/jarvo/inbox/a.png", win),
             format!("{win}/jarvo/inbox/a.png")
