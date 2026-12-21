@@ -41,6 +41,7 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Flota => crate::flota::BladFloty::new_err(tekst),
             Rodzaj::Nadzorca => crate::nadzorca::BladNadzorcy::new_err(tekst),
             Rodzaj::NadzorcaJuzDziala => crate::nadzorca::NadzorcaJuzDziala::new_err(tekst),
             Rodzaj::NadzorcaNieDziala => crate::nadzorca::NadzorcaNieDziala::new_err(tekst),

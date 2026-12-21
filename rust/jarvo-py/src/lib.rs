@@ -12,6 +12,7 @@ mod bin_floty;
 mod chrome;
 mod cli;
 mod dodatki;
+mod flota;
 mod hermes;
 mod instalator;
 mod lekki_profil;
@@ -82,5 +83,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "aktualizacja", aktualizacja::OPIS, aktualizacja::wypelnij)?;
     wspolne::podmodul(m, "local_ai", local_ai::OPIS, local_ai::wypelnij)?;
     wspolne::podmodul(m, "nadzorca", nadzorca::OPIS, nadzorca::wypelnij)?;
+    wspolne::podmodul(m, "flota", flota::OPIS, flota::wypelnij)?;
     Ok(())
 }

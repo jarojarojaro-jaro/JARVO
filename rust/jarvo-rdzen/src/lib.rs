@@ -12,6 +12,7 @@ pub mod blad;
 pub mod chrome;
 pub mod cli;
 pub mod dodatki;
+pub mod flota;
 pub mod fundament;
 pub mod hermes;
 pub mod instalator;
