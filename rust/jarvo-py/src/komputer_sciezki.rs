@@ -778,7 +778,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let threading = py.import("threading")?;
     m.add("threading", threading.clone().into_any())?;
     let lock = threading.call_method0("Lock")?;
-    m.add("_LOCK", &lock)?;
+    m.add("_LOCK", lock)?;
     m.add("json", py.import("json")?.into_any())?;
     m.add("os", py.import("os")?.into_any())?;
     m.add("time", py.import("time")?.into_any())?;
