@@ -37,6 +37,95 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 
 use super::{bajty, nt, z_bajtow};
 
+/// Proces powstał w CREATE_SUSPENDED, więc żaden potomek nie może uciec przed przypisaniem do zadania.
+pub fn uruchom_w_zadaniu(proces: &std::process::Child) -> io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    // SAFETY: uchwyty są sprawdzone przed przejęciem własności, wpis ma rozmiar struktury Win32.
+    unsafe {
+        let job = CreateJobObjectW(ptr::null(), ptr::null());
+        if job.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let job = OwnedHandle::from_raw_handle(job);
+        wynik(AssignProcessToJobObject(job.as_raw_handle(), proces.as_raw_handle()))?;
+        let lista = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if lista == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let lista = OwnedHandle::from_raw_handle(lista);
+        let mut wpis = THREADENTRY32::default();
+        wpis.dwSize = mem::size_of::<THREADENTRY32>() as u32;
+        wynik(Thread32First(lista.as_raw_handle(), &mut wpis))?;
+        while wpis.th32OwnerProcessID != proces.id() {
+            wpis.dwSize = mem::size_of::<THREADENTRY32>() as u32;
+            wynik(Thread32Next(lista.as_raw_handle(), &mut wpis))?;
+        }
+        let watek = OpenThread(THREAD_SUSPEND_RESUME, 0, wpis.th32ThreadID);
+        if watek.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let watek = OwnedHandle::from_raw_handle(watek);
+        if ResumeThread(watek.as_raw_handle()) == u32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+}
+
+/// Chroniona DACL z jedną regułą dla SID bieżącego procesu, niezależnie od zmiennych powłoki.
+pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        EXPLICIT_ACCESS_W, SE_FILE_OBJECT, SET_ACCESS, SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID,
+        TRUSTEE_IS_USER,
+    };
+    use windows_sys::Win32::Security::{
+        DACL_SECURITY_INFORMATION, GetTokenInformation, PROTECTED_DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        TOKEN_QUERY, TOKEN_USER, TokenUser,
+    };
+    use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
+    use windows_sys::Win32::System::Threading::OpenProcessToken;
+
+    // SAFETY: token, bufor słów wyrównany dla TOKEN_USER i SID żyją do końca ustawiania ACL.
+    unsafe {
+        let mut token = ptr::null_mut();
+        wynik(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token))?;
+        let token = OwnedHandle::from_raw_handle(token);
+        let mut n = 0;
+        GetTokenInformation(token.as_raw_handle(), TokenUser, ptr::null_mut(), 0, &mut n);
+        let mut bufor = vec![0usize; (n as usize).div_ceil(mem::size_of::<usize>())];
+        let dane = bufor.as_mut_ptr().cast();
+        wynik(GetTokenInformation(token.as_raw_handle(), TokenUser, dane, n, &mut n))?;
+        let mut wpis = EXPLICIT_ACCESS_W::default();
+        wpis.grfAccessMode = SET_ACCESS;
+        wpis.grfAccessPermissions = FILE_ALL_ACCESS;
+        if katalog {
+            wpis.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+        }
+        wpis.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        wpis.Trustee.TrusteeType = TRUSTEE_IS_USER;
+        wpis.Trustee.ptstrName = (*dane.cast::<TOKEN_USER>()).User.Sid.cast();
+        let mut acl = ptr::null_mut();
+        let kod = SetEntriesInAclW(1, &wpis, ptr::null(), &mut acl);
+        if kod != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(kod as i32));
+        }
+        let kod = SetNamedSecurityInfoW(
+            szeroki(p.as_os_str()).as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            ptr::null_mut(), ptr::null_mut(), acl, ptr::null(),
+        );
+        LocalFree(acl.cast());
+        if kod == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(kod as i32)) }
+    }
+}
+
 /// Napis szeroki zakończony zerem.
 fn szeroki(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(Some(0)).collect()
