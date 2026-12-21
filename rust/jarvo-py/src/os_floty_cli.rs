@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::fundament::sciezka::rodzic_pathlib;
 use jarvo_rdzen::os_floty_cli as rdzen;
 use jarvo_rdzen::os_floty_cli::{
     ArgumentyFlota, ArgumentyStop, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
@@ -93,12 +94,19 @@ impl Wyjscie<BladWywolania> for WyjsciePy<'_> {
     }
 }
 
+fn atrybut_prawdy(a: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<bool> {
+    match a.getattr(nazwa) {
+        Ok(v) => v.is_truthy(),
+        Err(e) if e.is_instance_of::<PyAttributeError>(a.py()) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn argumenty_stop(a: &Bound<'_, PyAny>) -> PyResult<ArgumentyStop> {
-    let json = a.getattr("json").map_or(Ok(false), |v| v.is_truthy())?;
     Ok(ArgumentyStop {
         zadanie: a.getattr("zadanie")?.extract()?,
         powod: a.getattr("powod")?.extract()?,
-        json,
+        json: atrybut_prawdy(a, "json")?,
     })
 }
 
@@ -174,9 +182,9 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
         Ok(wynik.unbind())
     }
 
-    fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i32, BladWywolania> {
+    fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i64, BladWywolania> {
         let py = self.py;
-        let proba = (|| -> PyResult<i32> {
+        let proba = (|| -> PyResult<i64> {
             let hermes = py.import("jarvo.hermes")?;
             let elementy: Vec<&str> = std::iter::once(checkout)
                 .chain(argumenty.iter().map(String::as_str))
@@ -189,7 +197,7 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
             kwargs.set_item("env", env.bind(py))?;
             kwargs.set_item("cwd", checkout)?;
             let r = self.uruchom.call((argv,), Some(&kwargs))?;
-            Ok(r.getattr("returncode")?.extract::<i32>().unwrap_or(-1))
+            Ok(r.getattr("returncode")?.extract::<i64>().unwrap_or(-1))
         })();
         match proba {
             Ok(kod) => Ok(kod),
@@ -210,38 +218,38 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
 }
 
 fn tekst_atrybutu(a: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<Option<String>> {
-    if let Ok(v) = a.getattr(nazwa)
-        && v.is_truthy()?
-    {
-        return Ok(Some(v.extract()?));
+    match a.getattr(nazwa) {
+        Ok(v) if v.is_truthy()? => Ok(Some(v.extract()?)),
+        Ok(_) => Ok(None),
+        Err(e) if e.is_instance_of::<PyAttributeError>(a.py()) => Ok(None),
+        Err(e) => Err(e),
     }
-    Ok(None)
 }
 
 fn argumenty_flota(a: &Bound<'_, PyAny>) -> PyResult<ArgumentyFlota> {
-    let tryb = match a
-        .getattr("flota_polecenie")
-        .ok()
-        .and_then(|v| v.extract::<Option<String>>().ok())
-        .flatten()
-        .as_deref()
-    {
+    let polecenie = match a.getattr("flota_polecenie") {
+        Ok(v) => v.extract::<String>().ok(),
+        Err(e) if e.is_instance_of::<PyAttributeError>(a.py()) => None,
+        Err(e) => return Err(e),
+    };
+    let tryb = match polecenie.as_deref() {
         Some("stop") => TrybFloty::Stop,
         Some("os") => TrybFloty::Os,
         _ => TrybFloty::Inny,
     };
     let szukaj = match a.getattr("szukaj") {
         Ok(v) if !v.is_none() => Some(v.extract()?),
-        _ => None,
+        Ok(_) => None,
+        Err(e) if e.is_instance_of::<PyAttributeError>(a.py()) => None,
+        Err(e) => return Err(e),
     };
-    let json = a.getattr("json").map_or(Ok(false), |v| v.is_truthy())?;
     Ok(ArgumentyFlota {
         tryb,
         pelne: tekst_atrybutu(a, "pelne")?,
         szukaj,
         dzien: tekst_atrybutu(a, "dzien")?,
         agent: tekst_atrybutu(a, "agent")?,
-        json,
+        json: atrybut_prawdy(a, "json")?,
     })
 }
 
@@ -322,14 +330,6 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     }
 }
 
-/// `_REPO / "hq" / "plugin" / "os_floty.py"` z `jarvo.__file__` (`Path(__file__).resolve().parents[1]`).
-fn repo_root(py: Python<'_>) -> PyResult<PathBuf> {
-    let plik = sciezka_z(&py.import("jarvo")?.getattr("__file__")?)?;
-    let plik = system::realpath(plik.as_os_str()).unwrap_or_else(|_| system::pathlib(plik.as_os_str()));
-    let repo = plik.parent().and_then(Path::parent).unwrap_or_else(|| Path::new(""));
-    Ok(system::pathlib(repo.as_os_str()))
-}
-
 /// `hq/plugin/os_floty.py` (jedna funkcja ładowania wtyczki HQ z pliku, jak `_modul_hq`).
 fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let nazwa = "jarvo_os_floty";
@@ -338,7 +338,10 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     if !istniejacy.is_none() {
         return Ok(istniejacy.unbind());
     }
-    let repo = repo_root(py)?;
+    let plik_pakietu = sciezka_z(&py.import("jarvo")?.getattr("__file__")?)?;
+    let plik_pakietu = system::realpath(plik_pakietu.as_os_str())
+        .unwrap_or_else(|_| system::pathlib(plik_pakietu.as_os_str()));
+    let repo = rodzic_pathlib(&rodzic_pathlib(&plik_pakietu));
     let plik = sciezka_py(py, &rdzen::sciezka_wtyczki(&repo))?;
     let util = py.import("importlib.util")?;
     let spec = util.getattr("spec_from_file_location")?.call1((nazwa, plik))?;
