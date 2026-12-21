@@ -373,11 +373,8 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
                 None => false,
             })
         };
-        let pred_opt = if przem.is_some() {
-            Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, BladWywolania>)
-        } else {
-            None
-        };
+        let pred_opt: Option<rdzen::PrzemilczFn<'_, BladWywolania>> =
+            if przem.is_some() { Some(&mut pred) } else { None };
         let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
         rdzen::strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma, &mut sprawdz)
     }
@@ -394,7 +391,18 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         let ma = self.ma_konsole()?;
         let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
         let mut sen = |s: f64| sen_py(py, s);
-        rdzen::wywolaj(argv, env, cwd, opis, czas, ma, &mut sprawdz, &mut sen)
+        rdzen::wywolaj(
+            argv,
+            env,
+            cwd,
+            opis,
+            czas,
+            rdzen::Sterowanie {
+                ma_konsole: ma,
+                sprawdz: &mut sprawdz,
+                sen: &mut sen,
+            },
+        )
     }
 
     fn usun_drzewo(&mut self, p: &Path) -> Result<(), BladWywolania> {
@@ -705,11 +713,8 @@ fn _strumien(
         let w = f.call1((linia,)).map_err(BladWywolania)?;
         w.is_truthy().map_err(BladWywolania)
     };
-    let pred_opt = if przem_obj.is_some() {
-        Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, BladWywolania>)
-    } else {
-        None
-    };
+    let pred_opt: Option<rdzen::PrzemilczFn<'_, BladWywolania>> =
+        if przem_obj.is_some() { Some(&mut pred) } else { None };
     let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
     rdzen::strumien_z_predykatem(&argv, &cwd, &env, &mut log_cb, pred_opt, ma, &mut sprawdz).map_err(|e| e.0)
 }
@@ -731,7 +736,19 @@ fn _wywolaj<'py>(
     let ma = ma_konsole_py(py)?;
     let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
     let mut sen = |s: f64| sen_py(py, s);
-    let w = rdzen::wywolaj(&argv_v, &env_v, &cwd_v, opis, czas, ma, &mut sprawdz, &mut sen).map_err(|e| e.0)?;
+    let w = rdzen::wywolaj(
+        &argv_v,
+        &env_v,
+        &cwd_v,
+        opis,
+        czas,
+        rdzen::Sterowanie {
+            ma_konsole: ma,
+            sprawdz: &mut sprawdz,
+            sen: &mut sen,
+        },
+    )
+    .map_err(|e| e.0)?;
     let subprocess = py.import("subprocess")?;
     let klasa = subprocess.getattr("CompletedProcess")?;
     let args_list = PyList::new(py, argv_v.iter().map(|s| PyString::new(py, s)))?;
@@ -828,11 +845,8 @@ fn _git_z_sieci(
         };
         f.call0().map(|_| ()).map_err(BladWywolania)
     };
-    let przed_opt = if przed_obj.is_some() {
-        Some(&mut przed as &mut dyn FnMut(&mut dyn Operacje<BladWywolania>) -> Result<(), BladWywolania>)
-    } else {
-        None
-    };
+    let przed_opt: Option<rdzen::PrzedProbaFn<'_, BladWywolania>> =
+        if przed_obj.is_some() { Some(&mut przed) } else { None };
     rdzen::git_z_sieci(&argv, &cwd, &env, &mut log_cb, co, przed_opt, &mut op).map_err(|e| e.0)
 }
 
@@ -948,6 +962,8 @@ fn _dopisz_sciezke(
 }
 
 /// Kroki pm: pieczęć, pm install, dodatki, .pth i sprzątanie zbędnych środowisk.
+// 8 argumentów: py_token PyO3 plus 7 parametrów oryginalnej sygnatury Pythona.
+#[allow(clippy::too_many_arguments)]
 #[pyfunction]
 #[pyo3(signature = (u, docelowy, commit, wersja, dodatki, *, python, log))]
 fn _zaleznosci<'py>(
@@ -966,8 +982,17 @@ fn _zaleznosci<'py>(
     let mut op = nowe_operacje(py, Some(log), Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    let venv =
-        rdzen::zaleznosci(&u_r, &docelowy, commit, wersja, &dodatki, python, &mut log_cb, &mut op).map_err(|e| e.0)?;
+    let venv = rdzen::zaleznosci(rdzen::Zaleznosci {
+        u: &u_r,
+        docelowy: &docelowy,
+        commit,
+        wersja,
+        dodatki: &dodatki,
+        python,
+        log: &mut log_cb,
+        op: &mut op,
+    })
+    .map_err(|e| e.0)?;
     sciezka_py(py, &venv)
 }
 

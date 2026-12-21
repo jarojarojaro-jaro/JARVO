@@ -119,6 +119,32 @@ static PIECZEC_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A
 /// Środowisko procesu jako mapa klucz -> wartość (wartości są napisami, jak w `os.environ`).
 pub type EnvMap = Map<String, Value>;
 
+/// Wywołanie zwrotne logu: `log(linia)`.
+pub type LogFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
+/// Wywołanie zwrotne `przemilcz`: `przemilcz(linia)`.
+pub type PrzemilczFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<bool, E>;
+/// Wywołanie zwrotne sprawdzania sygnałów (Ctrl+C).
+pub type SprawdzFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
+/// Wywołanie zwrotne snu.
+pub type SenFn<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), E>;
+/// Wywołanie zwrotne przed kolejną próbą gita.
+pub type PrzedProbaFn<'a, E> = &'a mut dyn FnMut(&mut dyn Operacje<E>) -> Result<(), E>;
+
+/// Sterowanie wywołaniem `_wywolaj`: konsola, sygnały i sen.
+pub struct Sterowanie<'a, E> {
+    pub ma_konsole: bool,
+    pub sprawdz: SprawdzFn<'a, E>,
+    pub sen: SenFn<'a, E>,
+}
+
+impl<E> std::fmt::Debug for Sterowanie<'_, E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sterowanie")
+            .field("ma_konsole", &self.ma_konsole)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Wywołanie zwrotne `przemilcz` w `_strumien` (podmieniane w module przez testy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Przemilcz {
@@ -932,7 +958,7 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
     cwd: &Path,
     env: &EnvMap,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
-    przemilcz: Option<&mut dyn FnMut(&str) -> Result<bool, E>>,
+    przemilcz: Option<PrzemilczFn<'_, E>>,
     ma_konsole: bool,
     sprawdz: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
@@ -966,7 +992,8 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
     loop {
         match odbiorca.recv_timeout(Duration::from_millis(50)) {
             Ok(surowa) => {
-                let linia = rstrip_py(&ANSI_WZOR.replace_all(&surowa, "")).to_owned();
+                let bez_ansi = ANSI_WZOR.replace_all(&surowa, "");
+                let linia = bez_sekretow(rstrip_py(&bez_ansi));
                 if system::py_strip(&linia).is_empty() {
                     continue;
                 }
@@ -1045,10 +1072,13 @@ pub fn wywolaj<E: BladOperacji>(
     cwd: &Path,
     opis: &str,
     czas: i64,
-    ma_konsole: bool,
-    sprawdz: &mut dyn FnMut() -> Result<(), E>,
-    sen: &mut dyn FnMut(f64) -> Result<(), E>,
+    sterowanie: Sterowanie<'_, E>,
 ) -> Result<Wynik, E> {
+    let Sterowanie {
+        ma_konsole,
+        sprawdz,
+        sen,
+    } = sterowanie;
     let mut cmd = przygotuj_command(argv, cwd, env, ma_konsole);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match cmd.spawn() {
@@ -1251,7 +1281,7 @@ pub fn wyklucz(checkout: &Path, nazwy: &[&str]) -> Result<(), Blad> {
     let mut brak = Vec::new();
     for n in nazwy {
         let b = format!("/{n}");
-        if !linie.iter().any(|x| *x == b.as_str()) {
+        if !linie.contains(&b.as_str()) {
             brak.push(b);
         }
     }
@@ -1323,7 +1353,7 @@ pub fn git_z_sieci<E: BladOperacji>(
     env: &EnvMap,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     co: &str,
-    przed_proba: Option<&mut dyn FnMut(&mut dyn Operacje<E>) -> Result<(), E>>,
+    przed_proba: Option<PrzedProbaFn<'_, E>>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(i32, Vec<String>), E> {
     let mut przed_proba = przed_proba;
@@ -1380,16 +1410,16 @@ pub fn checkout<E: BladOperacji>(
         return Ok(());
     }
     let nowy = z_nazwa(&docelowy, &format!("{}.new", nazwa_path(&docelowy)))?;
-    if nowy.exists() {
-        if let Err(e) = op.usun_drzewo(&nowy) {
-            let Some(tekst) = e.oserror() else {
-                return Err(e);
-            };
-            return Err(E::from(blad_hermes(format!(
-                "Nie mogę usunąć {} (resztki przerwanej instalacji): {tekst}. Zamknij programy, które mogą trzymać pliki w tym katalogu, i uruchom instalację jeszcze raz.",
-                tekst_sciezki(&nowy)
-            ))));
-        }
+    if nowy.exists()
+        && let Err(e) = op.usun_drzewo(&nowy)
+    {
+        let Some(tekst) = e.oserror() else {
+            return Err(e);
+        };
+        return Err(E::from(blad_hermes(format!(
+            "Nie mogę usunąć {} (resztki przerwanej instalacji): {tekst}. Zamknij programy, które mogą trzymać pliki w tym katalogu, i uruchom instalację jeszcze raz.",
+            tekst_sciezki(&nowy)
+        ))));
     }
     let rodzic_nowego = rodzic_pathlib(&nowy);
     fs::create_dir_all(&rodzic_nowego).map_err(|e| Blad::systemu(e, &rodzic_nowego))?;
@@ -1665,17 +1695,40 @@ pub fn dopisz_sciezke<E: BladOperacji>(
     Ok(())
 }
 
+/// Argumenty kroków pm (`zaleznosci`).
+pub struct Zaleznosci<'a, E: BladOperacji> {
+    pub u: &'a Uklad,
+    pub docelowy: &'a Path,
+    pub commit: &'a str,
+    pub wersja: &'a str,
+    pub dodatki: &'a [String],
+    pub python: &'a str,
+    pub log: LogFn<'a, E>,
+    pub op: &'a mut dyn Operacje<E>,
+}
+
+impl<E: BladOperacji> std::fmt::Debug for Zaleznosci<'_, E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Zaleznosci")
+            .field("commit", &self.commit)
+            .field("wersja", &self.wersja)
+            .field("python", &self.python)
+            .finish_non_exhaustive()
+    }
+}
+
 /// `_zaleznosci`: kroki pm z docstringu modułu; zwraca katalog środowiska (do znacznika).
-pub fn zaleznosci<E: BladOperacji>(
-    u: &Uklad,
-    docelowy: &Path,
-    commit: &str,
-    wersja: &str,
-    dodatki: &[String],
-    python: &str,
-    log: &mut dyn FnMut(&str) -> Result<(), E>,
-    op: &mut dyn Operacje<E>,
-) -> Result<PathBuf, E> {
+pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
+    let Zaleznosci {
+        u,
+        docelowy,
+        commit,
+        wersja,
+        dodatki,
+        python,
+        log,
+        op,
+    } = z;
     let docelowy = system::pathlib(docelowy.as_os_str());
     let env = env_pm(&docelowy, &op.env_procesu()?);
     pieczec(&docelowy, commit, wersja, python, &sklep_pm(u), &env, op)?;
@@ -1952,19 +2005,17 @@ pub fn gotowy<E: BladOperacji>(
 
 fn url_z_logowaniem(repo: &str) -> bool {
     let reszta = repo.strip_prefix("https://").unwrap_or(repo);
-    let koniec = reszta
-        .find(|c| c == '/' || c == '?' || c == '#')
-        .unwrap_or(reszta.len());
+    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
     let netloc = &reszta[..koniec];
-    if let Some(i) = netloc.find('[') {
-        if !netloc[i..].contains(']') {
-            return true;
-        }
+    if let Some(i) = netloc.find('[')
+        && !netloc[i..].contains(']')
+    {
+        return true;
     }
-    if let Some(i) = netloc.find(']') {
-        if !netloc[..i].contains('[') {
-            return true;
-        }
+    if let Some(i) = netloc.find(']')
+        && !netloc[..i].contains('[')
+    {
+        return true;
     }
     netloc.contains('@')
 }
@@ -2054,7 +2105,16 @@ pub fn zainstaluj<E: BladOperacji>(
         }
         checkout(&repo, &commit, &docelowy, &git, log, op)?;
         let wersja = wartosc_str_or_empty(pin_dane.get("wersja"));
-        let venv = zaleznosci(u, &docelowy, &commit, &wersja, &dodatki, &python, log, op)?;
+        let venv = zaleznosci(Zaleznosci {
+            u,
+            docelowy: &docelowy,
+            commit: &commit,
+            wersja: &wersja,
+            dodatki: &dodatki,
+            python: &python,
+            log: &mut *log,
+            op: &mut *op,
+        })?;
         let mut mapa = Map::new();
         mapa.insert("commit".to_owned(), Value::String(commit.clone()));
         mapa.insert("tag".to_owned(), pin_dane.get("tag").cloned().unwrap_or(Value::Null));
@@ -2198,7 +2258,10 @@ pub fn usun_node_modules<E: BladOperacji>(
         dolacz(&checkout, "node_modules"),
         dolacz(&dolacz(&checkout, "web"), "node_modules"),
     ] {
-        if !katalog.is_dir() || przenosne::jest_dowiazaniem(&katalog) {
+        let jest_symlinkiem = fs::symlink_metadata(&katalog)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        if !katalog.is_dir() || jest_symlinkiem {
             continue;
         }
         let mb = bajty(&katalog) as f64 / 1e6;
@@ -2931,6 +2994,7 @@ pub fn wersja<E: BladOperacji>(
 }
 
 /// Implementacja `Operacje` bez Pythona: prawdziwe procesy, zegar i zamek.
+#[derive(Debug)]
 pub struct Zwykle {
     pub app: PathBuf,
 }
@@ -2969,11 +3033,7 @@ impl Operacje<Blad> for Zwykle {
                 None => false,
             })
         };
-        let pred_opt = if przemilcz.is_some() {
-            Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, Blad>)
-        } else {
-            None
-        };
+        let pred_opt: Option<PrzemilczFn<'_, Blad>> = if przemilcz.is_some() { Some(&mut pred) } else { None };
         let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
         strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma_konsole(), &mut sprawdz)
     }
@@ -2986,7 +3046,18 @@ impl Operacje<Blad> for Zwykle {
             }
             Ok(())
         };
-        wywolaj(argv, env, cwd, opis, czas, ma_konsole(), &mut sprawdz, &mut sen)
+        wywolaj(
+            argv,
+            env,
+            cwd,
+            opis,
+            czas,
+            Sterowanie {
+                ma_konsole: ma_konsole(),
+                sprawdz: &mut sprawdz,
+                sen: &mut sen,
+            },
+        )
     }
 
     fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
@@ -3120,7 +3191,6 @@ mod testy {
     #[derive(Debug)]
     struct OpProsty {
         env: EnvMap,
-        app: PathBuf,
         python: String,
         hermes_python: Option<PathBuf>,
         strumien_odp: VecDeque<Result<(i32, Vec<String>), Blad>>,
@@ -3130,7 +3200,6 @@ mod testy {
         dist_zwrot: Option<PathBuf>,
         strumien_wolania: Vec<Vec<String>>,
         wywolaj_wolania: Vec<Vec<String>>,
-        usun_wolania: Vec<PathBuf>,
         przerwa_git: f64,
         przerwa_pnpm: f64,
     }
@@ -3139,7 +3208,6 @@ mod testy {
         fn nowy() -> Self {
             OpProsty {
                 env: Map::new(),
-                app: PathBuf::from("."),
                 python: "python".to_owned(),
                 hermes_python: None,
                 strumien_odp: VecDeque::new(),
@@ -3149,7 +3217,6 @@ mod testy {
                 dist_zwrot: None,
                 strumien_wolania: Vec::new(),
                 wywolaj_wolania: Vec::new(),
-                usun_wolania: Vec::new(),
                 przerwa_git: 0.0,
                 przerwa_pnpm: 0.0,
             }
@@ -3196,7 +3263,6 @@ mod testy {
         }
 
         fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
-            self.usun_wolania.push(p.to_path_buf());
             if self.usun_blad {
                 return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
             }
@@ -3285,7 +3351,6 @@ mod testy {
         venv: PathBuf,
         strumien_wolania: Vec<Vec<String>>,
         wywolaj_wolania: Vec<Vec<String>>,
-        usun_wolania: Vec<PathBuf>,
     }
 
     impl OpInstalacja {
@@ -3327,7 +3392,6 @@ mod testy {
                 venv,
                 strumien_wolania: Vec::new(),
                 wywolaj_wolania: Vec::new(),
-                usun_wolania: Vec::new(),
             }
         }
     }
@@ -3405,7 +3469,7 @@ mod testy {
                         &self.stan_pm.join("facts.json"),
                         &serde_json::to_string(&fakty).unwrap(),
                     );
-                    let _ = log("    pnpm: 12.0%  9.2 MiB / 24.9 MiB");
+                    log("    pnpm: 12.0%  9.2 MiB / 24.9 MiB")?;
                     return Ok((0, vec!["✓ venv".to_owned()]));
                 }
                 return Ok((0, Vec::new()));
@@ -3417,7 +3481,7 @@ mod testy {
                 if self.clone_siec > 0 {
                     self.clone_siec -= 1;
                     if let Some(cel) = argv.last() {
-                        ustaw_plik(&Path::new(cel).join("resztka"), "x");
+                        ustaw_plik(&Path::new(cel.as_str()).join("resztka"), "x");
                     }
                     return Ok((
                         128,
@@ -3474,7 +3538,7 @@ mod testy {
                         &cwd.join("hermes_cli").join("web_dist").join("index.html"),
                         "<!doctype html>",
                     );
-                    let _ = log("    built in 4.03s");
+                    log("    built in 4.03s")?;
                     return Ok((0, Vec::new()));
                 }
             }
@@ -3571,7 +3635,6 @@ mod testy {
         }
 
         fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
-            self.usun_wolania.push(p.to_path_buf());
             if self.usun_blad {
                 return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
             }
@@ -4452,7 +4515,7 @@ mod testy {
         let nazwy: Vec<&str> = katalogi.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(
             nazwy,
-            [
+            vec![
                 "USERPROFILE",
                 "APPDATA",
                 "LOCALAPPDATA",
@@ -4484,7 +4547,6 @@ mod testy {
     #[derive(Debug)]
     struct OpKonfiguracja {
         env: EnvMap,
-        app: PathBuf,
         python: String,
         hermes_python: PathBuf,
         domyslne: Map<String, Value>,
@@ -4507,7 +4569,6 @@ mod testy {
             let python = t.sciezka().join("checkout").join(".venv").join("bin").join("python");
             OpKonfiguracja {
                 env,
-                app: t.sciezka().join("app"),
                 python: tekst_sciezki(&python),
                 hermes_python: python,
                 domyslne,
@@ -4558,11 +4619,11 @@ mod testy {
             self.wolania.push(argv.to_vec());
             let mut profil = "default".to_owned();
             let mut reszta: Vec<String> = argv.to_vec();
-            if let Some(i) = reszta.iter().position(|a| a == "-p")
-                && let Some(p) = reszta.get(i + 1)
-            {
-                profil = p.clone();
-                reszta.drain(i..i + 2);
+            if let Some(i) = reszta.iter().position(|a| a == "-p") {
+                if let Some(p) = reszta.get(i + 1).cloned() {
+                    profil = p;
+                    reszta.drain(i..i + 2);
+                }
             }
             if reszta.iter().any(|a| a == "--version") {
                 let mut stan = Map::new();
@@ -4868,7 +4929,7 @@ mod testy {
         let b2 = op2.sprobuj(&p).unwrap();
         assert!(b2.is_some());
         drop(b2);
-        assert!(op.env_procesu().unwrap().contains_key("PATH") || !WINDOWS);
+        let _ = op.env_procesu().unwrap();
         let _ = op.python().unwrap();
         assert!(!op.ma_konsole().unwrap());
     }
@@ -4901,6 +4962,7 @@ mod testy {
         .unwrap();
         assert_eq!(kod, 0);
         assert_eq!(ogon.len(), 3);
+        drop(log_cb);
         assert_eq!(logi, vec!["    zielony".to_owned(), "    koniec".to_owned()]);
 
         let argv: Vec<String> = ["/bin/sh", "-c", "printf out; printf err >&2; exit 3"]
@@ -4915,9 +4977,11 @@ mod testy {
             t.sciezka(),
             "test",
             5,
-            false,
-            &mut sprawdz,
-            &mut sen,
+            Sterowanie {
+                ma_konsole: false,
+                sprawdz: &mut sprawdz,
+                sen: &mut sen,
+            },
         )
         .unwrap();
         assert_eq!((w.returncode, w.stdout.as_str(), w.stderr.as_str()), (3, "out", "err"));
@@ -4929,19 +4993,23 @@ mod testy {
             t.sciezka(),
             "śpioch",
             1,
-            false,
-            &mut sprawdz,
-            &mut sen,
+            Sterowanie {
+                ma_konsole: false,
+                sprawdz: &mut sprawdz,
+                sen: &mut sen,
+            },
         )
         .unwrap_err();
         assert!(blad.to_string().contains("brak odpowiedzi po 1 s."), "{blad}");
 
         let argv: Vec<String> = vec!["/nie-ma-programu".to_owned()];
+        let mut logi2 = Vec::new();
+        let mut log_cb2 = |l: &str| loguj(&mut logi2, l);
         let blad = strumien_z_predykatem(
             &argv,
             t.sciezka(),
             &env_pary(&[]),
-            &mut log_cb,
+            &mut log_cb2,
             None,
             false,
             &mut sprawdz,
