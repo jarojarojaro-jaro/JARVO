@@ -655,11 +655,11 @@ fn py_tekst_z_ref(v: ValueRef<'_>) -> rusqlite::Result<String> {
         ValueRef::Null => String::new(),
         ValueRef::Integer(0) => String::new(),
         ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(f) if f == 0.0 => String::new(),
+        ValueRef::Real(0.0) => String::new(),
         ValueRef::Real(f) => py_float(f),
-        ValueRef::Text(b) if b.is_empty() => String::new(),
+        ValueRef::Text([]) => String::new(),
         ValueRef::Text(b) => tekst_utf8(b)?,
-        ValueRef::Blob(b) if b.is_empty() => String::new(),
+        ValueRef::Blob([]) => String::new(),
         ValueRef::Blob(b) => repr_bajtow(b),
     })
 }

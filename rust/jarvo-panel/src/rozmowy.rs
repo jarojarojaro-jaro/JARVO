@@ -228,44 +228,6 @@ fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-#[derive(Debug)]
-enum LimitBlad {
-    Parsing,
-    Size,
-}
-
-/// Pydantic v2: napis bez białych znaków na brzegach, opcjonalny znak, cyfry ASCII (bez podkreśleń);
-/// zbyt duża liczba jest poprawna i przycinana do 1..50 jak w trasie (0 daje 50).
-fn parsuj_limit(s: &str) -> Result<i64, LimitBlad> {
-    let t = s.trim();
-    if t.len() > 4300 {
-        return Err(LimitBlad::Size);
-    }
-    let b = t.as_bytes();
-    let (neg, cyfry) = match b.first().copied() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    if cyfry.is_empty() || !cyfry.bytes().all(|c| c.is_ascii_digit()) {
-        return Err(LimitBlad::Parsing);
-    }
-    if cyfry.bytes().all(|c| c == b'0') {
-        return Ok(50);
-    }
-    if neg {
-        return Ok(1);
-    }
-    let mut wartosc = 0i64;
-    for c in cyfry.bytes() {
-        wartosc = wartosc * 10 + i64::from(c - b'0');
-        if wartosc >= 50 {
-            return Ok(50);
-        }
-    }
-    Ok(wartosc)
-}
-
 fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
     let mut element = Map::new();
     element.insert("type".to_owned(), Value::String(typ.to_owned()));
@@ -785,22 +747,10 @@ async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
     let pary = pary_zapytania(request.uri().query());
     let limit = match parametr(&pary, "limit") {
         None => 50,
-        Some(s) => match parsuj_limit(s) {
-            Ok(v) => v,
-            Err(LimitBlad::Parsing) => {
-                return blad_pydantic(
-                    "int_parsing",
-                    "Input should be a valid integer, unable to parse string as an integer",
-                    s,
-                );
-            }
-            Err(LimitBlad::Size) => {
-                return blad_pydantic(
-                    "int_parsing_size",
-                    "Unable to parse input into integer. The input is too long.",
-                    s,
-                );
-            }
+        Some(s) => match crate::parsuj_int_pydantic(s) {
+            Ok(v) if v == 0 => 50,
+            Ok(v) => v.clamp(1, 50),
+            Err(blad) => return blad_pydantic(blad.typ(), blad.komunikat(), s),
         },
     };
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {

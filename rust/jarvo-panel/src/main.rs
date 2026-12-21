@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Request, State};
+use axum::extract::{OriginalUri, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
@@ -201,41 +201,56 @@ async fn nie_znaleziono() -> Response {
     odpowiedz_json(404, &json!({"detail": "Not Found"}))
 }
 
-async fn wymagaj_csrf(req: Request, next: Next) -> Response {
-    if powod_odmowy(req.method().as_str(), req.headers()) {
+async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {
+    if let Some(powod) = powod_odmowy(req.method().as_str(), req.headers()) {
+        let skad = naglowek(req.headers(), "sec-fetch-site")
+            .map(Cow::into_owned)
+            .unwrap_or_else(|| "-".to_owned());
+        eprintln!(
+            "{}",
+            linia_odmowy_csrf(req.method().as_str(), uri.path(), &powod, &skad)
+        );
         return odpowiedz_csrf();
     }
     next.run(req).await
 }
 
+fn linia_odmowy_csrf(metoda: &str, sciezka: &str, powod: &str, sec_fetch_site: &str) -> String {
+    format!(
+        "jarvo: odrzucony zapis (csrf) {metoda} {sciezka}: {powod} (sec-fetch-site={sec_fetch_site})"
+    )
+}
+
 /// Reguły `ochrona.powod_odmowy` dla zapisu (POST, PUT, PATCH, DELETE): Sec-Fetch-Site, Origin wobec Host,
-/// X-Jarvo-Request: 1 i Content-Type JSON. `true` = zapis odrzucony.
-fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> bool {
+/// X-Jarvo-Request: 1 i Content-Type JSON. `None` = zapis dozwolony, `Some(powod)` = krótki powód do dziennika.
+fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> Option<String> {
     if !METODY_ZAPISU.iter().any(|&m| metoda.eq_ignore_ascii_case(m)) {
-        return false;
+        return None;
     }
     let wlasny = naglowek(naglowki, "x-jarvo-request").is_some_and(|v| v.trim() == "1");
     if let Some(skad) = naglowek(naglowki, "sec-fetch-site") {
         if !skad.trim().eq_ignore_ascii_case("same-origin") {
-            return true;
+            return Some(format!("sec-fetch-site={skad}"));
         }
     } else if let Some(origin) = naglowek(naglowki, "origin") {
         let host = naglowek(naglowki, "host");
         if !origin_zgadza_sie(origin.as_ref(), host.as_deref().unwrap_or("")) {
-            return true;
+            let przyciete: String = origin.chars().take(80).collect();
+            return Some(format!("origin={przyciete}"));
         }
     } else if !wlasny {
-        return true;
+        return Some("brak Origin i Sec-Fetch-Site".to_owned());
     }
     if !wlasny {
         let typ_h = naglowek(naglowki, "content-type");
         let typ = typ_h.as_deref().unwrap_or("");
-        let typ = typ.split(';').next().unwrap_or("").trim();
-        if !typ.eq_ignore_ascii_case("application/json") {
-            return true;
+        let typ = typ.split(';').next().unwrap_or("").trim().to_lowercase();
+        if typ != "application/json" {
+            let pokaz = if typ.is_empty() { "brak" } else { typ.as_str() };
+            return Some(format!("content-type={pokaz}"));
         }
     }
-    false
+    None
 }
 
 fn naglowek<'a>(naglowki: &'a HeaderMap, nazwa: &str) -> Option<Cow<'a, str>> {
@@ -343,6 +358,158 @@ pub(crate) fn odpowiedz_json(status: u16, wartosc: &serde_json::Value) -> Respon
     odp
 }
 
+/// Wynik parsowania liczby całkowitej z zapytania w regułach pydantic-core 2.50.4 (`str_as_int`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BladInt {
+    Parsing,
+    Size,
+}
+
+impl BladInt {
+    pub(crate) fn typ(self) -> &'static str {
+        match self {
+            Self::Parsing => "int_parsing",
+            Self::Size => "int_parsing_size",
+        }
+    }
+
+    pub(crate) fn komunikat(self) -> &'static str {
+        match self {
+            Self::Parsing => "Input should be a valid integer, unable to parse string as an integer",
+            Self::Size => "Unable to parse input string as an integer, exceeded maximum size",
+        }
+    }
+}
+
+enum BladNumberInt {
+    Invalid,
+    OutOfRange,
+}
+
+fn strip_underscores(s: &str) -> Option<String> {
+    if s.starts_with('_') || s.ends_with('_') || !s.contains('_') || s.contains("__") {
+        None
+    } else {
+        Some(s.replace('_', ""))
+    }
+}
+
+fn strip_leading_zeros(s: &str) -> Option<&str> {
+    let mut char_iter = s.char_indices();
+    match char_iter.next() {
+        Some((_, '0')) => {}
+        Some((_, c)) if ('1'..='9').contains(&c) || c == '-' => return Some(s),
+        _ => return None,
+    }
+    for (i, c) in char_iter {
+        match c {
+            '0' | '_' => {}
+            '1'..='9' | '-' => return Some(&s[i..]),
+            '.' => return Some(&s[(i - 1)..]),
+            _ => return None,
+        }
+    }
+    Some(&s[s.len() - 1..])
+}
+
+fn clean_int_str(mut s: &str) -> Option<String> {
+    let len_before = s.len();
+    s = s.trim();
+    if let Some(suffix) = s.strip_prefix('+') {
+        if suffix.starts_with('-') {
+            return None;
+        }
+        s = suffix;
+    }
+    let mut is_negative = false;
+    if let Some(suffix) = s.strip_prefix('-') {
+        if suffix.starts_with('-') || suffix.starts_with('+') {
+            return None;
+        }
+        is_negative = true;
+        s = suffix;
+    }
+    s = strip_leading_zeros(s)?;
+    if let Some(i) = s.find('.') {
+        let decimal_part = &s[i + 1..];
+        if !decimal_part.is_empty() && decimal_part.chars().all(|c| c == '0') {
+            s = &s[..i];
+        }
+    }
+    if let Some(str_stripped) = strip_underscores(s) {
+        return Some(if is_negative {
+            format!("-{str_stripped}")
+        } else {
+            str_stripped
+        });
+    }
+    if len_before == s.len() {
+        return None;
+    }
+    Some(if is_negative {
+        format!("-{s}")
+    } else {
+        s.to_owned()
+    })
+}
+
+/// `NumberInt::try_from` z jiter 0.18: ścisły JSON-owy int (opcjonalny `-`, cyfry ASCII, bez wiodących
+/// zer), ponad 4300 cyfr daje `OutOfRange`; wynik nasycony do i64.
+fn parsuj_number_int(b: &[u8]) -> Result<i64, BladNumberInt> {
+    let pierwszy = *b.first().ok_or(BladNumberInt::Invalid)?;
+    let (neg, start) = if pierwszy == b'-' {
+        (true, 1usize)
+    } else {
+        (false, 0usize)
+    };
+    let cyfra = *b.get(start).ok_or(BladNumberInt::Invalid)?;
+    if cyfra == b'0' {
+        return if start + 1 == b.len() {
+            Ok(0)
+        } else {
+            Err(BladNumberInt::Invalid)
+        };
+    }
+    if !(b'1'..=b'9').contains(&cyfra) {
+        return Err(BladNumberInt::Invalid);
+    }
+    let mut koniec = start;
+    while koniec < b.len() && b[koniec].is_ascii_digit() {
+        koniec += 1;
+    }
+    if koniec - start > 4300 {
+        return Err(BladNumberInt::OutOfRange);
+    }
+    if koniec != b.len() {
+        return Err(BladNumberInt::Invalid);
+    }
+    let mut wartosc: i64 = 0;
+    for &c in &b[start..koniec] {
+        let d = i64::from(c - b'0');
+        let Some(nowa) = wartosc.checked_mul(10).and_then(|v| v.checked_add(d)) else {
+            return Ok(if neg { i64::MIN } else { i64::MAX });
+        };
+        wartosc = nowa;
+    }
+    Ok(if neg { -wartosc } else { wartosc })
+}
+
+/// `str_as_int` z pydantic-core 2.50.4 (jiter 0.18) 1:1: najpierw ścisły JSON-owy int (błąd za długiej
+/// liczby to `Size`), potem `clean_int_str` (białe znaki, `+`, wiodące zera, `.0+`, podkreślenia) z
+/// każdym błędem jako `Parsing`. Wynik nasycony do i64 (trasy przycinają do zakresu).
+pub(crate) fn parsuj_int_pydantic(tekst: &str) -> Result<i64, BladInt> {
+    match parsuj_number_int(tekst.as_bytes()) {
+        Ok(v) => return Ok(v),
+        Err(BladNumberInt::OutOfRange) => return Err(BladInt::Size),
+        Err(BladNumberInt::Invalid) => {}
+    }
+    if let Some(cleaned) = clean_int_str(tekst) {
+        parsuj_number_int(cleaned.as_bytes()).map_err(|_| BladInt::Parsing)
+    } else {
+        Err(BladInt::Parsing)
+    }
+}
+
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -419,7 +586,9 @@ mod testy {
 
     #[test]
     fn csrf_macierz_regul() {
-        let przypadki: &[(&str, &[(&str, &str)], bool)] = &[
+        type Para<'a> = (&'a str, &'a str);
+        type Przypadek<'a> = (&'a str, &'a [Para<'a>], bool);
+        let przypadki: &[Przypadek<'_>] = &[
             (
                 "POST",
                 &[
@@ -751,7 +920,11 @@ mod testy {
         ];
         for &(metoda, pary, odrzucone) in przypadki {
             let nag = naglowki(pary);
-            assert_eq!(powod_odmowy(metoda, &nag), odrzucone, "{metoda} {pary:?}");
+            assert_eq!(
+                powod_odmowy(metoda, &nag).is_some(),
+                odrzucone,
+                "{metoda} {pary:?}"
+            );
         }
     }
 
@@ -762,7 +935,150 @@ mod testy {
             HeaderName::from_static("sec-fetch-site"),
             HeaderValue::from_bytes(&[0xff]).unwrap(),
         );
-        assert!(powod_odmowy("POST", &nag));
+        assert!(powod_odmowy("POST", &nag).is_some());
+    }
+
+    #[test]
+    fn csrf_powody_odmowy() {
+        assert_eq!(
+            powod_odmowy("GET", &naglowki(&[("sec-fetch-site", "cross-site")])),
+            None
+        );
+        assert_eq!(
+            powod_odmowy(
+                "POST",
+                &naglowki(&[
+                    ("sec-fetch-site", "cross-site"),
+                    ("content-type", "application/json"),
+                ])
+            ),
+            Some("sec-fetch-site=cross-site".to_owned())
+        );
+        assert_eq!(
+            powod_odmowy("POST", &naglowki(&[])),
+            Some("brak Origin i Sec-Fetch-Site".to_owned())
+        );
+        assert_eq!(
+            powod_odmowy(
+                "POST",
+                &naglowki(&[
+                    ("origin", "http://localhost:9120"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ])
+            ),
+            Some("origin=http://localhost:9120".to_owned())
+        );
+        assert_eq!(
+            powod_odmowy(
+                "POST",
+                &naglowki(&[
+                    ("sec-fetch-site", "same-origin"),
+                    ("content-type", "Text/Plain; charset=utf-8"),
+                ])
+            ),
+            Some("content-type=text/plain".to_owned())
+        );
+        assert_eq!(
+            powod_odmowy("POST", &naglowki(&[("sec-fetch-site", "same-origin")])),
+            Some("content-type=brak".to_owned())
+        );
+        let dlugi = format!("http://localhost:9119/{}", "a".repeat(100));
+        assert_eq!(
+            powod_odmowy(
+                "POST",
+                &naglowki(&[
+                    ("origin", dlugi.as_str()),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ])
+            ),
+            Some(format!("origin={}", dlugi.chars().take(80).collect::<String>()))
+        );
+    }
+
+    #[test]
+    fn linia_odmowy_csrf_jak_w_ochronie() {
+        assert_eq!(
+            linia_odmowy_csrf(
+                "POST",
+                "/api/plugins/jarvo-hq/flota/os/k:t_5b554892/odwolaj",
+                "sec-fetch-site=cross-site",
+                "cross-site"
+            ),
+            concat!(
+                "jarvo: odrzucony zapis (csrf) POST ",
+                "/api/plugins/jarvo-hq/flota/os/k:t_5b554892/odwolaj: ",
+                "sec-fetch-site=cross-site (sec-fetch-site=cross-site)"
+            )
+        );
+        assert_eq!(
+            linia_odmowy_csrf(
+                "POST",
+                "/api/plugins/jarvo-hq/flota/os/k:t_5b554892/odwolaj",
+                "brak Origin i Sec-Fetch-Site",
+                "-"
+            ),
+            concat!(
+                "jarvo: odrzucony zapis (csrf) POST ",
+                "/api/plugins/jarvo-hq/flota/os/k:t_5b554892/odwolaj: ",
+                "brak Origin i Sec-Fetch-Site (sec-fetch-site=-)"
+            )
+        );
+    }
+
+    #[test]
+    fn parsuj_int_pydantic_jak_pydantic() {
+        for (tekst, oczekiwane) in [
+            ("1", 1),
+            ("1.0", 1),
+            ("1_0", 10),
+            ("1_000_000", 1_000_000),
+            ("0.000", 0),
+            ("000.000", 0),
+            ("0_000", 0),
+            ("  +04_2.0 ", 42),
+            ("-00042_000", -42_000),
+            ("9223372036854775807", i64::MAX),
+            ("-9223372036854775808", i64::MIN),
+        ] {
+            assert_eq!(parsuj_int_pydantic(tekst), Ok(oczekiwane), "{tekst:?}");
+        }
+        let olbrzymi = "9".repeat(4300);
+        assert_eq!(parsuj_int_pydantic(&olbrzymi), Ok(i64::MAX));
+        assert_eq!(parsuj_int_pydantic(&format!("-{olbrzymi}")), Ok(i64::MIN));
+        for zly in [
+            "",
+            " ",
+            ".000",
+            "1.",
+            "1.0001",
+            "42_",
+            "_1",
+            "1__0",
+            "+-1",
+            "++1",
+            "-0-001",
+            "0e0",
+            "nan",
+            "  _042.0 ",
+        ] {
+            assert_eq!(parsuj_int_pydantic(zly), Err(BladInt::Parsing), "{zly:?}");
+        }
+        let za_dlugi = "1".repeat(4301);
+        assert_eq!(parsuj_int_pydantic(&za_dlugi), Err(BladInt::Size));
+        assert_eq!(
+            parsuj_int_pydantic(&format!("-{za_dlugi}")),
+            Err(BladInt::Size)
+        );
+        assert_eq!(
+            parsuj_int_pydantic(&format!("{za_dlugi}.0")),
+            Err(BladInt::Size)
+        );
+        assert_eq!(
+            parsuj_int_pydantic(&format!(" {za_dlugi}")),
+            Err(BladInt::Parsing)
+        );
     }
 
     #[test]

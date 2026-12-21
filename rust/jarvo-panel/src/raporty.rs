@@ -381,8 +381,8 @@ struct Wiersz {
     streszczenie: Value,
 }
 
-/// Archiwum raportów rutyn w `<jarvo>/state/raporty.db` (Archiwum z raporty.py). `nowe` ma domyślne `utajnij`
-/// tożsamościowe jak konstruktor Pythona; `archiwum(home)` podłącza `crate::utajnij` jak `plugin_api.py`.
+/// Archiwum raportów rutyn w `<jarvo>/state/raporty.db` (Archiwum z raporty.py). `archiwum(home)` podłącza
+/// `crate::utajnij` jak `plugin_api.py`.
 pub(crate) struct Archiwum {
     dane: PathBuf,
     plik: PathBuf,
@@ -401,10 +401,6 @@ impl fmt::Debug for Archiwum {
 }
 
 impl Archiwum {
-    pub(crate) fn nowe(dane: PathBuf, plik: PathBuf) -> Self {
-        Self::z_parametrami(dane, plik, str::to_owned, czas_teraz)
-    }
-
     pub(crate) fn z_parametrami<U, Z>(dane: PathBuf, plik: PathBuf, utajnij: U, zegar: Z) -> Self
     where
         U: Fn(&str) -> String + Send + Sync + 'static,
@@ -793,10 +789,7 @@ impl Archiwum {
     /// Wątek tła silnika: zbiera co RUNDA_S; zwraca {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
     /// `po_nowych` dostaje pełne nowe raporty (z profilem i treścią): silnik wpisuje je do wątków rozmówców;
     /// `true` = wpisane (usuwa `do_rozmow`), `false` = ponów w następnej rundzie.
-    pub(crate) fn runda(
-        &self,
-        po_nowych: Option<&mut dyn FnMut(&[Value]) -> bool>,
-    ) -> Result<Option<Value>, BladArchiwum> {
+    pub(crate) fn runda(&self, po_nowych: PoNowych<'_>) -> Result<Option<Value>, BladArchiwum> {
         let teraz = self.zegar();
         {
             let mut wewn = self.blokada();
@@ -1262,7 +1255,8 @@ fn parametry_zapytania(query: Option<&str>) -> HashMap<String, String> {
 
 const MSG_MISSING: &str = "Field required";
 const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
-const MSG_INT: &str = "Input should be a valid integer, unable to parse string as an integer";
+
+type PoNowych<'a> = Option<&'a mut dyn FnMut(&[Value]) -> bool>;
 
 fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
     let mut m = Map::new();
@@ -1362,31 +1356,6 @@ fn float_python(v: &Value) -> Option<f64> {
     }
 }
 
-/// Liczba całkowita z zapytania w regułach pydantic v2; wynik nasycony do i64 (trasa i tak przycina 1..100).
-fn parsuj_int_pydantic(tekst: &str) -> Option<i64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let mut i = 0;
-    let neg = b[0] == b'-';
-    if neg || b[0] == b'+' {
-        i = 1;
-    }
-    if i >= b.len() {
-        return None;
-    }
-    let mut wartosc = 0i64;
-    for &c in &b[i..] {
-        if !c.is_ascii_digit() {
-            return None;
-        }
-        wartosc = wartosc.saturating_mul(10).saturating_add(i64::from(c - b'0'));
-    }
-    Some(if neg { wartosc.saturating_neg() } else { wartosc })
-}
-
 fn odczytaj_float_obowiazkowy(parametry: &HashMap<String, String>, pole: &str, bledy: &mut Vec<Value>) -> Option<f64> {
     match parametry.get(pole) {
         None => {
@@ -1424,10 +1393,16 @@ fn odczytaj_int_domyslny(
 ) -> i64 {
     match parametry.get(pole) {
         None => domyslny,
-        Some(s) => match parsuj_int_pydantic(s) {
-            Some(v) => v,
-            None => {
-                blad_pola(bledy, "int_parsing", pole, MSG_INT, Value::String(s.clone()));
+        Some(s) => match crate::parsuj_int_pydantic(s) {
+            Ok(v) => v,
+            Err(blad) => {
+                blad_pola(
+                    bledy,
+                    blad.typ(),
+                    pole,
+                    blad.komunikat(),
+                    Value::String(s.clone()),
+                );
                 domyslny
             }
         },
