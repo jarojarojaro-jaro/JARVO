@@ -265,6 +265,23 @@ def test_przyrost_koniec_i_historia(swiat):
     assert zmiany["p:p5"]["stan"] == "w_toku" and zmiany["p:p5"]["zmieniono_at"] == T0 + 3720
 
 
+def test_zamyka_otwarty_wpis_telegrama(swiat):
+    s = swiat
+    id_ = f"t:jarvo-lowca:TG1:{int(T0)}"
+    s.z._zapisz(s.z._wpis(id_=id_, rodzaj="telegram", agent="jarvo-lowca", zlecil="JARO", kanal="telegram",
+                          stan="w_toku", start_at=T0, prompt="Sprawdź pocztę", zasoby=["telefon:second"]))
+    s.z._ustaw_znak(f"tg:{id_}", 10)
+    s.z._baza().commit()
+    s.zegar[0] += 86400
+    assert [w["id"] for w in s.z.zbierz() if w["id"].startswith("t:")] == [id_]
+    w = _w(s, id_)
+    assert (w["stan"], w["koniec_at"], w["prompt"], w["zasoby"]) == (
+        "gotowe", s.zegar[0], "Sprawdź pocztę", ["telefon:second"])
+    assert not s.z._znak(f"tg:{id_}")
+    s.zegar[0] += 60
+    assert not any(w["id"].startswith("t:") for w in s.z.zbierz())
+
+
 def test_omp_tura_zgubiona_konczy_wpis(swiat):
     s = swiat
     s.z.zbierz()

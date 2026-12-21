@@ -534,6 +534,14 @@ class Zbieracz:
             self._zmienione = {}
             self._runda_wersje = {}
             db = self._baza()
+            if "t:" not in self._stan_zrodel:
+                for stary in self._otwarte("t:"):
+                    if stary["stan"] == "w_toku":
+                        self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "gotowe",
+                                      "koniec_at": teraz}, stary, stary_znany=True)
+                        db.execute("DELETE FROM stan WHERE klucz = ?", (f"tg:{stary['id']}",))
+                db.commit()
+                self._stan_zrodel["t:"] = True
             for nazwa, zrodlo in (("przebiegi", self._przebiegi), ("karty", self._karty), ("rutyny", self._rutyny),
                                   ("omp", self._omp), ("zasoby", self._zasoby)):
                 self._do_zatwierdzenia = []
