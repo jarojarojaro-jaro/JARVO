@@ -26,7 +26,23 @@ ZBIORY = ("roboczy", "odlozony")
 ODLOZONY_CO = 4                      # co czwarty scenariusz (wg skrótu id) trafia do zbioru odłożonego
 KANAREK_RE = re.compile(r"^JARVO-KANAREK-[0-9a-f]{12}$")
 REMIS = 0.05                         # różnica wyniku scenariusza poniżej tego progu = remis w teście znaków
-ENV_HOSTA = Path(os.environ.get("HERMES_HOME") or Path.home() / ".jarvo" / "dane") / ".env"   # klucz sędziego i kuźni
+
+
+def katalog_danych(env: dict | None = None) -> Path:
+    """Katalog danych tej instalacji: HERMES_HOME, a bez niego <dane> z jarvo/sciezki.py."""
+    e = os.environ if env is None else env
+    hh = e.get("HERMES_HOME")
+    if hh:
+        return Path(hh).expanduser()
+    import sys
+    repo = str(Path(__file__).resolve().parent.parent)
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from jarvo import sciezki
+    return sciezki.uklad(dict(e)).dane
+
+
+ENV_HOSTA = katalog_danych() / ".env"   # klucz sędziego i kuźni
 BUILD = Path(os.environ.get("JARVO_BUILD_DIR") or Path(__file__).resolve().parent.parent / "build")     # build floty
 
 

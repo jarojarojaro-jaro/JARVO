@@ -32,3 +32,21 @@ def test_dry_run_lists_all(capsys, monkeypatch):
     out = capsys.readouterr().out
     total = sum(len(fl.load_yaml(p)["scenarios"]) for p in (REPO / "evals").glob("*/scenarios.yaml"))
     assert out.strip().endswith(f"{total} scenariuszy")
+
+
+def test_blokada_produkcji_patrzy_na_katalog_danych(tmp_path, monkeypatch, capsys):
+    import evalslib as ev
+    from jarvo import sciezki
+
+    dane = tmp_path / "dane"
+    dane.mkdir()
+    monkeypatch.delenv("JARVO_EVAL_ALLOW_PROD", raising=False)
+    monkeypatch.setenv("HERMES_HOME", str(dane))
+    assert ev.katalog_danych() == dane
+    assert evals.main(["--dry-run"]) == 0
+    (dane / "gateway.pid").write_text("1234", encoding="utf-8")
+    assert evals.main(["--dry-run"]) == 2
+    assert "produkcję" in capsys.readouterr().out
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "root"))
+    assert ev.katalog_danych() == sciezki.uklad().dane

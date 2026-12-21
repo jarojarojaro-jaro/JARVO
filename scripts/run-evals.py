@@ -10,7 +10,7 @@ Dla każdego scenariusza (i każdego powtórzenia):
   1. zapis stanu tablicy (lista kart) przed,
   2. `hermes -p <agent> chat -q <input> --oneshot -Q --format stream-json` (odpowiedź + wywołania narzędzi),
   3. różnica tablicy (utworzone karty, assignee) → sprawdzenia deterministyczne `check` i kanarki,
-  4. ocena LLM-sędziego (OpenRouter, OPENROUTER_API_KEY ze środowiska albo z /opt/data/.env)
+  4. ocena LLM-sędziego (OpenRouter, OPENROUTER_API_KEY ze środowiska albo z <katalog danych>/.env)
      wobec expect.should / should_not → PASS/FAIL;
      sędzia z `fleet.yaml` → `evals.judges`, pierwszy z innej rodziny niż model agenta,
   5. sprzątanie: archiwizacja kart utworzonych przez scenariusz.
@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.powtorzenia <= 10:
         ap.error("--powtorzenia: 1–10")
 
-    if os.environ.get("JARVO_EVAL_ALLOW_PROD") != "1" and Path("/opt/data/gateway.pid").exists():
+    if os.environ.get("JARVO_EVAL_ALLOW_PROD") != "1" and (ev.katalog_danych() / "gateway.pid").exists():
         print("Wygląda na produkcję (działa gateway z dispatcherem). Uruchamiaj evals na stagingu "
               "albo ustaw JARVO_EVAL_ALLOW_PROD=1, jeśli wiesz, co robisz.")
         return 2
