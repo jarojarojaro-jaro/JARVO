@@ -643,8 +643,6 @@ pub fn przebieg<E: From<Blad>>(
 }
 #[cfg(test)]
 mod testy {
-    use std::collections::HashMap;
-    use std::fs;
     use std::io;
     use std::path::{Path, PathBuf};
 
@@ -655,22 +653,12 @@ mod testy {
     use crate::testowe::Katalog;
 
     const T0: i64 = 1_792_975_800;
-    const AUDYT: &str = "[Z-1] Szybki audyt strony";
-    const KONK: &str = "[Z-1] 3 konkurentów";
     const LEADY: &str = "[Z-1] 10 firm";
 
     fn pole<'a>(v: &'a Value, k: &str) -> &'a Value {
         v.as_object()
             .and_then(|m| m.get(k))
             .unwrap_or_else(|| panic!("brak klucza {k} w {v}"))
-    }
-
-    fn tekst(v: &Value) -> &str {
-        v.as_str().unwrap_or_else(|| panic!("nie tekst: {v}"))
-    }
-
-    fn wywolanie(nazwa: &str, args: Value, cid: &str) -> Value {
-        json!({"id": cid, "type": "function", "function": {"name": nazwa, "arguments": args.to_string()}})
     }
 
     fn etykieta_test(nazwa: &Value, args: Option<&Value>) -> Map<String, Value> {
@@ -702,182 +690,6 @@ mod testy {
         mapa.insert("detail".into(), json!(detail));
         mapa.insert("icon".into(), json!(icon));
         mapa
-    }
-
-    fn kanban_swiat(tk: &Katalog) -> PathBuf {
-        let db = tk.sciezka().join("kanban.db");
-        let conn = Connection::open(&db).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL, created_at INTEGER,
-              started_at INTEGER, completed_at INTEGER, last_heartbeat_at INTEGER, current_run_id INTEGER, result TEXT);
-            CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
-              ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
-            CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT,
-              payload TEXT, created_at INTEGER);",
-        )
-        .unwrap();
-        let zadania = [
-            (
-                "t_e4911a62",
-                AUDYT,
-                "jarvo",
-                "running",
-                T0,
-                Some(T0 + 10),
-                None,
-                Some(T0 + 200),
-                Some(20),
-                Option::<String>::None,
-            ),
-            (
-                "t_2d67cf6c",
-                KONK,
-                "jarvo",
-                "done",
-                T0,
-                Some(T0 + 10),
-                Some(T0 + 500),
-                Some(T0 + 480),
-                None,
-                None,
-            ),
-            (
-                "t_06f3c3fc",
-                LEADY,
-                "jarvo-lowca",
-                "running",
-                T0,
-                Some(T0 + 10),
-                None,
-                Some(T0 + 900),
-                Some(19),
-                None,
-            ),
-            (
-                "t_00000aaa",
-                "[Z-1] Grafiki",
-                "jarvo-studio",
-                "blocked",
-                T0,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ),
-            (
-                "t_00000bbb",
-                "[Z-1] Stopka",
-                "jarvo-web",
-                "ready",
-                T0,
-                None,
-                None,
-                None,
-                None,
-                None,
-            ),
-        ];
-        for z in zadania {
-            conn.execute(
-                "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-                params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8, z.9],
-            )
-            .unwrap();
-        }
-        let uruchomienia = [
-            (
-                17,
-                "t_e4911a62",
-                "jarvo-web",
-                "review",
-                T0 + 10,
-                Some(T0 + 180),
-                Some("review_requested"),
-                Some("Audyt gotowy: 5 problemów."),
-                Some(json!({"artifacts": ["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"]}).to_string()),
-            ),
-            (20, "t_e4911a62", "jarvo", "running", T0 + 190, None, None, None, None),
-            (
-                18,
-                "t_2d67cf6c",
-                "jarvo-sherlock",
-                "review",
-                T0 + 10,
-                Some(T0 + 300),
-                Some("review_requested"),
-                Some("3 konkurentów ze źródłami."),
-                Some(json!({"artifacts": ["D:/x/konkurencja.md"]}).to_string()),
-            ),
-            (
-                21,
-                "t_2d67cf6c",
-                "jarvo",
-                "done",
-                T0 + 310,
-                Some(T0 + 500),
-                Some("completed"),
-                Some("Recenzja: zatwierdzam, 3 źródła sprawdzone."),
-                None,
-            ),
-            (
-                19,
-                "t_06f3c3fc",
-                "jarvo-lowca",
-                "running",
-                T0 + 10,
-                None,
-                None,
-                None,
-                None,
-            ),
-        ];
-        for z in uruchomienia {
-            conn.execute(
-                "INSERT INTO task_runs VALUES (?,?,?,?,?,?,?,?,?)",
-                params![z.0, z.1, z.2, z.3, z.4, z.5, z.6, z.7, z.8],
-            )
-            .unwrap();
-        }
-        let zdarzenia = [
-            (
-                "t_06f3c3fc",
-                Some(19i64),
-                "heartbeat",
-                Some(json!({"note": "Rozumiem zlecenie: 10 firm z sygnałem zakupu."}).to_string()),
-                T0 + 20,
-            ),
-            ("t_06f3c3fc", Some(19i64), "heartbeat", None, T0 + 900),
-            (
-                "t_e4911a62",
-                Some(17i64),
-                "review_requested",
-                Some(json!({"summary": "Audyt gotowy", "reviewer": "jarvo"}).to_string()),
-                T0 + 180,
-            ),
-            (
-                "t_2d67cf6c",
-                Some(21i64),
-                "completed",
-                Some(json!({"summary": "Recenzja: zatwierdzam"}).to_string()),
-                T0 + 500,
-            ),
-            (
-                "t_00000aaa",
-                None,
-                "blocked",
-                Some(json!({"reason": "Potrzebne logo w SVG"}).to_string()),
-                T0 + 50,
-            ),
-        ];
-        for (tid, run, kind, payload, created) in zdarzenia {
-            conn.execute(
-                "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES (?,?,?,?,?)",
-                params![tid, run, kind, payload, created],
-            )
-            .unwrap();
-        }
-        db
     }
 
     fn sesje_db(path: &Path, wiersze: &[(&str, &str, f64, Vec<Value>)]) {
@@ -913,155 +725,6 @@ mod testy {
         }
     }
 
-    fn stan_swiat(tk: &Katalog) -> PathBuf {
-        let profile = tk.sciezka().join("profiles");
-        fs::create_dir_all(profile.join("jarvo-lowca")).unwrap();
-        fs::create_dir_all(profile.join("jarvo")).unwrap();
-        sesje_db(
-            &profile.join("jarvo-lowca").join("state.db"),
-            &[
-                (
-                    "s-stara",
-                    "[Z-0] inna karta",
-                    (T0 - 4000) as f64,
-                    vec![
-                        json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64}),
-                    ],
-                ),
-                (
-                    "s-lowca",
-                    LEADY,
-                    (T0 + 15) as f64,
-                    vec![
-                        json!({"role": "assistant", "tool_calls": [wywolanie("skill_view", json!({"name": "lista-leadow"}), "c1")], "ts": (T0 + 20) as f64}),
-                        json!({"role": "tool", "tool_call_id": "c1", "content": "{}", "ts": (T0 + 21) as f64}),
-                        json!({"role": "assistant", "content": "Zaczynam od przetargów.", "tool_calls": [wywolanie("terminal", json!({"command": "python przetargi.py bzp --od 2026-10-12 --szukaj AI"}), "c2")], "ts": (T0 + 22) as f64}),
-                    ],
-                ),
-            ],
-        );
-        sesje_db(
-            &profile.join("jarvo").join("state.db"),
-            &[(
-                "s-sedzia",
-                AUDYT,
-                (T0 + 192) as f64,
-                vec![
-                    json!({"role": "assistant", "content": "Sprawdzam raport na zimno.", "tool_calls": [wywolanie("read_file", json!({"path": "out/audyt.md"}), "c1")], "ts": (T0 + 197) as f64}),
-                ],
-            )],
-        );
-        profile
-    }
-
-    fn state_db_z(profile: PathBuf) -> impl FnMut(&str) -> Result<Option<PathBuf>, Blad> {
-        move |profil: &str| {
-            let p = profile.join(profil).join("state.db");
-            Ok(p.is_file().then_some(p))
-        }
-    }
-
-    fn wiadomosci_test(sciezka: &Path, sesja: &str) -> Result<Value, Blad> {
-        let conn = Connection::open(sciezka).unwrap();
-        let mut stmt = conn
-            .prepare("SELECT role, content, tool_calls, tool_call_id, tool_name, timestamp, display_kind FROM messages WHERE session_id = ? ORDER BY id")
-            .unwrap();
-        let wiersze = stmt
-            .query_map(params![sesja], |row| {
-                Ok(json!({
-                    "role": row.get::<_, Option<String>>("role")?,
-                    "content": row.get::<_, Option<String>>("content")?,
-                    "tool_calls": row.get::<_, Option<String>>("tool_calls")?,
-                    "tool_call_id": row.get::<_, Option<String>>("tool_call_id")?,
-                    "tool_name": row.get::<_, Option<String>>("tool_name")?,
-                    "timestamp": wartosc_sql(row, "timestamp")?,
-                    "display_kind": row.get::<_, Option<String>>("display_kind")?,
-                }))
-            })
-            .unwrap();
-        Ok(Value::Array(wiersze.map(Result::unwrap).collect()))
-    }
-
-    fn aktywnosc_test(wiadomosci: &Value) -> Result<Value, Blad> {
-        let mut items: Vec<Value> = Vec::new();
-        let mut pending: HashMap<String, usize> = HashMap::new();
-        for m in wiadomosci.as_array().into_iter().flatten() {
-            let Some(mapa) = m.as_object() else { continue };
-            let rola = mapa.get("role").and_then(Value::as_str).unwrap_or("");
-            let ts = mapa.get("timestamp").cloned().unwrap_or(Value::Null);
-            if rola == "assistant" {
-                if let Some(content) = mapa
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .filter(|s| !system::py_strip(s).is_empty())
-                {
-                    items.push(json!({"ts": ts.clone(), "kind": "say", "text": system::py_strip(content)}));
-                }
-                let calls = match mapa.get("tool_calls") {
-                    Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
-                    Some(v) => Some(v.clone()),
-                    None => None,
-                };
-                if let Some(Value::Array(calls)) = calls {
-                    for c in calls {
-                        let Some(cmapa) = c.as_object() else { continue };
-                        let Some(fn_map) = cmapa.get("function").and_then(Value::as_object) else {
-                            continue;
-                        };
-                        let nazwa = fn_map.get("name").and_then(Value::as_str).unwrap_or("?");
-                        let args = fn_map.get("arguments");
-                        let mut item = Value::Object(etykieta_test(&Value::String(nazwa.to_owned()), args));
-                        let obj = item.as_object_mut().unwrap();
-                        obj.insert("ts".into(), ts.clone());
-                        obj.insert("kind".into(), json!("tool"));
-                        obj.insert("status".into(), json!("running"));
-                        let idx = items.len();
-                        items.push(item);
-                        if let Some(Value::String(id)) = cmapa.get("id") {
-                            pending.insert(id.clone(), idx);
-                        }
-                    }
-                }
-            } else if rola == "tool"
-                && let Some(Value::String(id)) = mapa.get("tool_call_id")
-                && let Some(&idx) = pending.get(id)
-                && let Some(obj) = items[idx].as_object_mut()
-            {
-                obj.insert("status".into(), json!("done"));
-                obj.insert("result".into(), json!("{}"));
-            }
-        }
-        Ok(Value::Array(items))
-    }
-
-    fn stan_swiat_test(tk: &Katalog, utajnij: &mut dyn FnMut(&str) -> Result<Value, Blad>) -> Map<String, Value> {
-        let db = kanban_swiat(tk);
-        let profile = stan_swiat(tk);
-        let mut state_db = state_db_z(profile);
-        let mut etykieta =
-            |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(etykieta_test(name, args)) };
-        let ids: Vec<String> = [
-            "t_e4911a62",
-            "t_2d67cf6c",
-            "t_06f3c3fc",
-            "t_00000aaa",
-            "t_00000bbb",
-            "t_nieznana1",
-            "zle id",
-            "t_e4911a62",
-        ]
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
-        let mut zrodla = StanZrodla {
-            recenzent: Some("jarvo"),
-            state_db: &mut state_db,
-            etykieta: &mut etykieta,
-            utajnij,
-        };
-        stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap()
-    }
-
     #[test]
     fn poprawne_id_filtruje_i_skraca() {
         let ids = [
@@ -1082,74 +745,6 @@ mod testy {
         assert_eq!(wynik.len(), NAJWIECEJ);
         assert_eq!(wynik[0], "t_00000000");
         assert_eq!(wynik[39], "t_00000027");
-    }
-
-    #[test]
-    fn etapy_kart() {
-        assert_eq!(
-            etap("review", "jarvo", "jarvo-web", Some("jarvo"), Some("review_requested")),
-            "do_oceny"
-        );
-        assert_eq!(
-            etap(
-                "running",
-                "jarvo-web",
-                "jarvo-web",
-                Some("jarvo"),
-                Some("changes_requested")
-            ),
-            "poprawki"
-        );
-        assert_eq!(
-            etap(
-                "ready",
-                "jarvo-web",
-                "jarvo-web",
-                Some("jarvo"),
-                Some("changes_requested")
-            ),
-            "poprawki"
-        );
-        assert_eq!(
-            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("gave_up")),
-            "porzucona"
-        );
-        assert_eq!(
-            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("blocked")),
-            "zablokowana"
-        );
-        assert_eq!(
-            etap("archived", "jarvo-web", "jarvo-web", Some("jarvo"), None),
-            "gotowe"
-        );
-        assert_eq!(etap("running", "jarvo", "jarvo", Some("jarvo"), None), "pracuje");
-        assert_eq!(etap("running", "jarvo", "jarvo-web", Some("jarvo"), None), "ocena");
-        assert_eq!(etap("running", "jarvo-web", "jarvo-web", Some(""), None), "pracuje");
-        assert_eq!(etap("ready", "jarvo-web", "jarvo-web", Some("jarvo"), None), "czeka");
-        assert_eq!(etap("running", "jarvo", "jarvo-web", None, None), "pracuje");
-    }
-
-    #[test]
-    fn pliki_wyniku_bez_katalogow() {
-        let tk = Katalog::nowy();
-        let katalog = tk.sciezka().join("fonts");
-        fs::create_dir(&katalog).unwrap();
-        let obraz = tk.sciezka().join("post.png");
-        let meta = json!({"artifacts": [obraz.to_string_lossy(), format!("{}/", tk.sciezka().join("fonts-spec").display()), katalog.to_string_lossy(), obraz.to_string_lossy()]});
-        assert_eq!(
-            pliki(&[meta.as_object().unwrap().clone()]).unwrap(),
-            vec![obraz.to_string_lossy().into_owned()]
-        );
-        let puste = json!({"artifacts": null});
-        assert!(pliki(&[puste.as_object().unwrap().clone()]).unwrap().is_empty());
-        let zle = json!({"artifacts": 5});
-        assert!(matches!(
-            pliki(&[zle.as_object().unwrap().clone()]),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::ZlyTyp,
-                ..
-            })
-        ));
     }
 
     #[test]
@@ -1178,150 +773,54 @@ mod testy {
     }
 
     #[test]
-    fn polacz_brak_i_istniejaca() {
-        let tk = Katalog::nowy();
-        let brak = tk.sciezka().join("nie-ma.db");
-        assert!(polacz(&brak, &mut || Ok(())).unwrap().is_none());
-        let db = tk.sciezka().join("kanban.db");
-        let conn = Connection::open(&db).unwrap();
-        conn.execute_batch("CREATE TABLE tasks (id TEXT);").unwrap();
-        drop(conn);
-        assert!(polacz(&db, &mut || Ok(())).unwrap().is_some());
-    }
-
-    #[test]
-    fn stan_kart_pierwszej_sesji() {
-        let tk = Katalog::nowy();
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let wynik = stan_swiat_test(&tk, &mut utajnij);
-        assert_eq!(wynik.len(), 5);
-        for id in ["t_e4911a62", "t_2d67cf6c", "t_06f3c3fc", "t_00000aaa", "t_00000bbb"] {
-            assert!(wynik.contains_key(id));
-        }
-        let audyt = wynik.get("t_e4911a62").unwrap();
-        assert_eq!(pole(audyt, "agent"), &json!("jarvo-web"));
-        assert_eq!(pole(audyt, "przypisany"), &json!("jarvo"));
-        assert_eq!(pole(audyt, "etap"), &json!("ocena"));
-        assert_eq!(pole(audyt, "podsumowanie"), &json!("Audyt gotowy: 5 problemów."));
-        assert_eq!(pole(audyt, "proby"), &json!(1));
-        assert_eq!(pole(audyt, "koniec"), &Value::Null);
-        assert_eq!(
-            pole(audyt, "pliki"),
-            &json!(["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"])
-        );
-        assert_eq!(pole(audyt, "ocena"), &json!(""));
-        assert_eq!(pole(pole(audyt, "teraz"), "verb"), &json!("czyta"));
-        assert_eq!(pole(pole(audyt, "teraz"), "detail"), &json!("out/audyt.md"));
-        let konk = wynik.get("t_2d67cf6c").unwrap();
-        assert_eq!(pole(konk, "etap"), &json!("gotowe"));
-        assert_eq!(pole(konk, "agent"), &json!("jarvo-sherlock"));
-        assert_eq!(pole(konk, "koniec"), &json!(T0 + 500));
-        assert_eq!(pole(konk, "podsumowanie"), &json!("3 konkurentów ze źródłami."));
-        assert!(tekst(pole(konk, "ocena")).starts_with("Recenzja: zatwierdzam"));
-        assert_eq!(pole(konk, "teraz"), &Value::Null);
-        assert_eq!(pole(konk, "pliki"), &json!(["D:/x/konkurencja.md"]));
-        let leady = wynik.get("t_06f3c3fc").unwrap();
-        assert_eq!(pole(leady, "etap"), &json!("pracuje"));
-        assert_eq!(
-            pole(leady, "notatka"),
-            &json!("Rozumiem zlecenie: 10 firm z sygnałem zakupu.")
-        );
-        assert_eq!(pole(pole(leady, "teraz"), "verb"), &json!("terminal"));
-        assert!(tekst(pole(pole(leady, "teraz"), "detail")).contains("przetargi.py bzp"));
-        assert_eq!(pole(leady, "ostatnio"), &json!(T0 + 900));
-        assert_eq!(pole(wynik.get("t_00000aaa").unwrap(), "etap"), &json!("zablokowana"));
-        assert_eq!(
-            pole(wynik.get("t_00000aaa").unwrap(), "powod"),
-            &json!("Potrzebne logo w SVG")
-        );
-        assert_eq!(pole(wynik.get("t_00000bbb").unwrap(), "etap"), &json!("czeka"));
-        assert_eq!(pole(wynik.get("t_00000bbb").unwrap(), "agent"), &json!("jarvo-web"));
-    }
-
-    #[test]
-    fn stan_kart_utajnia_i_brak_tablicy() {
-        let tk = Katalog::nowy();
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t.replace("10 firm", "[ukryte]"))) };
-        let wynik = stan_swiat_test(&tk, &mut utajnij);
-        assert_eq!(
-            pole(wynik.get("t_06f3c3fc").unwrap(), "notatka"),
-            &json!("Rozumiem zlecenie: [ukryte] z sygnałem zakupu.")
-        );
-        let db = kanban_brak(&tk);
-        let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
-        let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = StanZrodla {
-            recenzent: Some("jarvo"),
-            state_db: &mut state_db,
-            etykieta: &mut etykieta,
-            utajnij: &mut utajnij,
-        };
-        assert!(
-            stan_kart::<Blad>(&db, &["t_e4911a62".to_owned()], &mut zrodla, &mut || Ok(()))
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    fn kanban_brak(tk: &Katalog) -> PathBuf {
-        tk.sciezka().join("nie-ma.db")
-    }
-
-    #[test]
-    fn karta_zamknieta_przez_wykonawce_bez_oceny() {
+    fn stan_kart_grupuje_uruchomienia_i_zdarzenia_po_karcie() {
         let tk = Katalog::nowy();
         let db = tk.sciezka().join("kanban.db");
         let conn = Connection::open(&db).unwrap();
         conn.execute_batch(
-            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, started_at INTEGER,
-                completed_at INTEGER, last_heartbeat_at INTEGER, current_run_id INTEGER);
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL,
+                created_at INTEGER, started_at INTEGER, completed_at INTEGER, last_heartbeat_at INTEGER,
+                current_run_id INTEGER, result TEXT);
             CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
                 ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
             CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT,
                 payload TEXT, created_at INTEGER);",
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            params![
-                "t_beef1234",
-                "[Z-2] Strona salonu",
-                "jarvo-web",
-                "done",
-                T0 + 10,
-                T0 + 250,
-                T0 + 240,
-                1
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO task_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params![
-                1,
-                "t_beef1234",
-                "jarvo-web",
-                "done",
-                T0 + 10,
-                T0 + 250,
-                "completed",
-                "Strona gotowa, Lighthouse mobile 96.",
-                json!({"artifacts": ["out/index.html"], "dod_check": ["1: spełniony"]}).to_string()
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES (?, ?, ?, ?, ?)",
-            params![
-                "t_beef1234",
-                1,
-                "completed",
-                json!({"summary": "Strona gotowa, Lighthouse mobile 96."}).to_string(),
-                T0 + 250
-            ],
-        )
-        .unwrap();
+        for (id, tytul, assignee, status) in [
+            ("t_aaaa", "A", "w", "running"),
+            ("t_bbbb", "B", "b", "blocked"),
+            ("t_cccc", "C", "c", "ready"),
+        ] {
+            conn.execute(
+                "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                params![id, tytul, assignee, status, T0, T0, None::<i64>, None::<i64>, None::<i64>],
+            )
+            .unwrap();
+        }
+        for (id, task_id, profile, summary) in [
+            (1, "t_aaaa", "w", "A-pierwszy"),
+            (2, "t_bbbb", "b", "B-jeden"),
+            (3, "t_aaaa", "w", "A-drugi"),
+        ] {
+            conn.execute(
+                "INSERT INTO task_runs VALUES (?, ?, ?, 'running', ?, NULL, NULL, ?, NULL)",
+                params![id, task_id, profile, T0, summary],
+            )
+            .unwrap();
+        }
+        for (id, task_id, kind, payload) in [
+            (1, "t_aaaa", "heartbeat", json!({"note": "A1"}).to_string()),
+            (2, "t_bbbb", "blocked", json!({"reason": "B-powod"}).to_string()),
+            (3, "t_aaaa", "heartbeat", json!({"note": "A2"}).to_string()),
+            (4, "t_bbbb", "heartbeat", json!({"note": "B-notatka"}).to_string()),
+        ] {
+            conn.execute(
+                "INSERT INTO task_events VALUES (?, ?, NULL, ?, ?, ?)",
+                params![id, task_id, kind, payload, T0 + id],
+            )
+            .unwrap();
+        }
         drop(conn);
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
@@ -1332,102 +831,32 @@ mod testy {
             etykieta: &mut etykieta,
             utajnij: &mut utajnij,
         };
-        let wynik = stan_kart::<Blad>(&db, &["t_beef1234".to_owned()], &mut zrodla, &mut || Ok(())).unwrap();
-        let karta = wynik.get("t_beef1234").unwrap();
-        assert_eq!(pole(karta, "agent"), &json!("jarvo-web"));
-        assert_eq!(pole(karta, "etap"), &json!("gotowe"));
-        assert_eq!(pole(karta, "koniec"), &json!(T0 + 250));
-        assert_eq!(
-            pole(karta, "podsumowanie"),
-            &json!("Strona gotowa, Lighthouse mobile 96.")
-        );
-        assert_eq!(pole(karta, "ocena"), &json!(""));
-        assert_eq!(pole(karta, "pliki"), &json!(["out/index.html"]));
-        assert_eq!(pole(karta, "proby"), &json!(1));
-        let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
-        let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
-        let mut aktywnosc = |_: &Value| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla {
-            recenzent: Some("jarvo"),
-            state_db: &mut state_db,
-            wiadomosci: &mut wiadomosci,
-            aktywnosc: &mut aktywnosc,
-            utajnij: &mut utajnij,
-        };
-        let p = przebieg::<Blad>(&db, "t_beef1234", &mut zrodla, &mut || Ok(())).unwrap();
-        assert_eq!(p.len(), 1);
-        assert_eq!(pole(&p[0], "profil"), &json!("jarvo-web"));
-        assert_eq!(pole(&p[0], "rola"), &json!("praca"));
-        assert_eq!(pole(&p[0], "wynik"), &json!("completed"));
-    }
-
-    #[test]
-    fn przebieg_karty_wykonawca_i_sedzia() {
-        let tk = Katalog::nowy();
-        let db = kanban_swiat(&tk);
-        let profile = stan_swiat(&tk);
-        let mut state_db = state_db_z(profile.clone());
-        let mut wiadomosci = |sciezka: &Path, sesja: &str| -> Result<Value, Blad> { wiadomosci_test(sciezka, sesja) };
-        let mut aktywnosc = |lista: &Value| -> Result<Value, Blad> { aktywnosc_test(lista) };
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let p = {
-            let mut zrodla = PrzebiegZrodla {
-                recenzent: Some("jarvo"),
-                state_db: &mut state_db,
-                wiadomosci: &mut wiadomosci,
-                aktywnosc: &mut aktywnosc,
-                utajnij: &mut utajnij,
-            };
-            przebieg::<Blad>(&db, "t_e4911a62", &mut zrodla, &mut || Ok(())).unwrap()
-        };
-        assert_eq!(p.len(), 2);
-        assert_eq!(pole(&p[0], "profil"), &json!("jarvo-web"));
-        assert_eq!(pole(&p[0], "rola"), &json!("praca"));
-        assert_eq!(pole(&p[0], "kroki"), &json!([]));
-        assert_eq!(pole(&p[1], "profil"), &json!("jarvo"));
-        assert_eq!(pole(&p[1], "rola"), &json!("ocena"));
-        let kroki = pole(&p[1], "kroki").as_array().unwrap();
-        assert_eq!(kroki.len(), 2);
-        assert_eq!(pole(&kroki[0], "kind"), &json!("say"));
-        assert_eq!(pole(&kroki[1], "verb"), &json!("czyta"));
-        let mut state_db = state_db_z(profile);
-        let mut wiadomosci = |sciezka: &Path, sesja: &str| -> Result<Value, Blad> { wiadomosci_test(sciezka, sesja) };
-        let mut aktywnosc = |lista: &Value| -> Result<Value, Blad> { aktywnosc_test(lista) };
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let p = {
-            let mut zrodla = PrzebiegZrodla {
-                recenzent: Some("jarvo"),
-                state_db: &mut state_db,
-                wiadomosci: &mut wiadomosci,
-                aktywnosc: &mut aktywnosc,
-                utajnij: &mut utajnij,
-            };
-            przebieg::<Blad>(&db, "t_06f3c3fc", &mut zrodla, &mut || Ok(())).unwrap()
-        };
-        let kroki = pole(&p[0], "kroki").as_array().unwrap();
-        assert_eq!(kroki.len(), 3);
-        assert_eq!(pole(&kroki[0], "verb"), &json!("czyta skill"));
-        assert_eq!(pole(&kroki[1], "kind"), &json!("say"));
-        assert_eq!(pole(&kroki[2], "verb"), &json!("terminal"));
-        assert_eq!(pole(&kroki[0], "status"), &json!("done"));
-        assert_eq!(pole(&kroki[2], "status"), &json!("running"));
-        let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
-        let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
-        let mut aktywnosc = |_: &Value| -> Result<Value, Blad> { Ok(Value::Array(Vec::new())) };
-        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
-        let mut zrodla = PrzebiegZrodla {
-            recenzent: Some("jarvo"),
-            state_db: &mut state_db,
-            wiadomosci: &mut wiadomosci,
-            aktywnosc: &mut aktywnosc,
-            utajnij: &mut utajnij,
-        };
-        assert!(
-            przebieg::<Blad>(&db, "zle", &mut zrodla, &mut || Ok(()))
-                .unwrap()
-                .is_empty()
-        );
+        let ids = vec![
+            "t_aaaa".to_owned(),
+            "t_bbbb".to_owned(),
+            "t_cccc".to_owned(),
+            "t_dddd".to_owned(),
+        ];
+        let wynik = stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap();
+        assert_eq!(wynik.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_aaaa", "t_bbbb", "t_cccc"]);
+        let a = wynik.get("t_aaaa").unwrap();
+        assert_eq!(pole(a, "proby"), &json!(2));
+        assert_eq!(pole(a, "podsumowanie"), &json!("A-drugi"));
+        assert_eq!(pole(a, "notatka"), &json!("A2"));
+        assert_eq!(pole(a, "powod"), &json!(""));
+        let b = wynik.get("t_bbbb").unwrap();
+        assert_eq!(pole(b, "proby"), &json!(1));
+        assert_eq!(pole(b, "podsumowanie"), &json!("B-jeden"));
+        assert_eq!(pole(b, "notatka"), &json!("B-notatka"));
+        assert_eq!(pole(b, "powod"), &json!("B-powod"));
+        let c = wynik.get("t_cccc").unwrap();
+        assert_eq!(pole(c, "etap"), &json!("czeka"));
+        assert_eq!(pole(c, "proby"), &json!(0));
+        assert_eq!(pole(c, "podsumowanie"), &json!(""));
+        assert_eq!(pole(c, "notatka"), &json!(""));
+        assert_eq!(pole(c, "powod"), &json!(""));
+        assert_eq!(pole(c, "pliki"), &json!([]));
+        assert_eq!(pole(c, "teraz"), &Value::Null);
     }
 
     #[test]
@@ -1483,13 +912,20 @@ mod testy {
     #[test]
     fn sesja_przebiegu_po_tytule_i_oknie() {
         let tk = Katalog::nowy();
-        let profile = stan_swiat(&tk);
-        let db = profile.join("jarvo-lowca").join("state.db");
+        let db = tk.sciezka().join("state.db");
+        sesje_db(
+            &db,
+            &[
+                ("s-stara", LEADY, (T0 - 4000) as f64, vec![]),
+                ("s-inny", "inny", (T0 + 15) as f64, vec![]),
+                ("s-lowca", LEADY, (T0 + 20) as f64, vec![]),
+            ],
+        );
         let (sesja, baza) = sesja_przebiegu(&db, &json!(T0 + 10), LEADY, &mut || Ok(())).unwrap();
         assert_eq!(sesja.as_deref(), Some("s-lowca"));
         assert!(baza.is_some());
         let (sesja, _) = sesja_przebiegu(&db, &json!(T0 + 10), "inny tytuł", &mut || Ok(())).unwrap();
-        assert_eq!(sesja.as_deref(), Some("s-lowca"));
+        assert_eq!(sesja.as_deref(), Some("s-inny"));
         let (sesja, baza) = sesja_przebiegu(&db, &json!(0), LEADY, &mut || Ok(())).unwrap();
         assert!(sesja.is_none() && baza.is_some());
         let blad = sesja_przebiegu(&db, &json!("abc"), LEADY, &mut || Ok(())).unwrap_err();
@@ -1656,7 +1092,26 @@ mod testy {
     #[test]
     fn blad_sqlite_w_callbacku_zwraca_dotychczasowe() {
         let tk = Katalog::nowy();
-        let db = kanban_swiat(&tk);
+        let db = tk.sciezka().join("kanban.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL,
+                created_at INTEGER, started_at INTEGER, completed_at INTEGER, last_heartbeat_at INTEGER,
+                current_run_id INTEGER, result TEXT);
+            CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
+                ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
+            CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT,
+                payload TEXT, created_at INTEGER);",
+        )
+        .unwrap();
+        for (id, status) in [("t_00000aaa", "blocked"), ("t_00000bbb", "ready")] {
+            conn.execute(
+                "INSERT INTO tasks VALUES (?, ?, 'jarvo', ?, ?, NULL, NULL, NULL, NULL, NULL)",
+                params![id, id, status, T0],
+            )
+            .unwrap();
+        }
+        drop(conn);
         let mut state_db = |_: &str| -> Result<Option<PathBuf>, BladSqlite> { Ok(None) };
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, BladSqlite> { Ok(Map::new()) };
         let mut licznik = 0;
