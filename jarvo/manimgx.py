@@ -1,9 +1,7 @@
 """ManimGX w Jarvie natywnie: program `manimgx` z instalacją przy pierwszym użyciu (docs/NATYWNIE.md M04, etap E11).
 
-Odpowiednik nakładki sh z obrazu (infra/bin/manimgx); tu, a nie w infra/bin, bo jest tylko dla instalacji natywnej
-(infra/bin trafia do obrazu i do jego klucza). Skille Wideografa wołają `manimgx inspect|render …`
-(profiles/jarvo-wideo/skills/wideo/film-z-kodu/references/manimgx.md). W obrazie venv /opt/jarvo/venvs/manimgx
-przychodzi z dodatkiem obrazu `manim` (JARVO_EXTRAS). Natywnie venv `manimgx` z manifestu (vendor/natywne.yaml,
+Skille Wideografa wołają `manimgx inspect|render …`
+(profiles/jarvo-wideo/skills/wideo/film-z-kodu/references/manimgx.md). Venv `manimgx` z manifestu (vendor/natywne.yaml,
 `kiedy: przy-uzyciu`: ManimGX 0.1.1 na Pythonie 3.13 z locka infra/python/requirements-manimgx.txt z sumami sha256)
 instaluje jarvo/przy_uzyciu.py, z postępem na stderr (ok. 85 MB pobrania na Windows, 64 MB na macOS, ok. 230 MB na
 dysku; próba na Windows 11: 12 s), ale dopiero za zgodą (docs/NATYWNIE.md c3 pkt 9: „z paskiem i pytaniem”): w
@@ -11,9 +9,8 @@ terminalu właściciela pierwsze wywołanie pyta „Pobrać teraz? [t/N]”, a p
 znaczniki jak w jarvo/srodowisko.py) albo wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować:
 agent pyta właściciela w rozmowie i za jego zgodą woła `manimgx --jarvo-zainstaluj`. Także `--version` przed
 instalacją niczego nie pobiera. Potem program przekazuje argumenty do `Scripts\\manimgx.exe` (macOS i Linux:
-bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx` (układy tekstu i kroje, jak
-/opt/data/jarvo/cache/manimgx w obrazie), i zwraca jego kod wyjścia. Katalog pliku z `render -o` zakłada przed
-renderem (ManimGX sam tego nie robi).
+bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx`, i zwraca jego kod wyjścia. Katalog pliku
+z `render -o` zakłada przed renderem (ManimGX sam tego nie robi).
 
 Program w `<program>/bin-floty` zakłada `zainstaluj(bin_floty, python)` (krok „Programy floty” instalatora, Python
 3.13 z instalacji): na Windows `manimgx.exe` = launcher distlib z koła pip tego Pythona, wiersz #! i ten moduł w zipie
@@ -152,8 +149,8 @@ def znajdz(env: dict, instaluj: bool = False) -> Path:
 
 
 def katalog_cache(env: dict) -> Path:
-    """MANIMGX_CACHE_DIR: z otoczenia, `<dane>/jarvo/cache/manimgx` (JARVO_DATA_DIR albo instalacja), w obrazie
-    zapisywalny /opt/data/jarvo, w ostateczności ~/.cache/manimgx."""
+    """MANIMGX_CACHE_DIR: z otoczenia, `<dane>/jarvo/cache/manimgx` (JARVO_DATA_DIR albo instalacja), w ostateczności
+    ~/.cache/manimgx."""
     if env.get("MANIMGX_CACHE_DIR"):
         return Path(env["MANIMGX_CACHE_DIR"])
     if env.get("JARVO_DATA_DIR"):
@@ -161,8 +158,6 @@ def katalog_cache(env: dict) -> Path:
     _pu, u = przy_uzyciu(env)
     if u is not None:
         return u.jarvo_dane / "cache" / "manimgx"
-    if Path("/opt/data/jarvo").is_dir() and os.access("/opt/data/jarvo", os.W_OK):
-        return Path("/opt/data/jarvo/cache/manimgx")
     return Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "manimgx"
 
 
