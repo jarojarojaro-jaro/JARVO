@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 async-stream = "0.3"
 axum = "0.8"
+base64 = "0.22"
 chrono = "0.4"
 getrandom = "0.2"
 bzip2 = "0.6"
