@@ -269,6 +269,28 @@ def test_adb_bez_ekranu_albo_bez_ciala_przechodzi(cialo, polecenie):
     assert hak("terminal", command=polecenie) is None
 
 
+@pytest.mark.parametrize("polecenie, telefon", [
+    ("cd /home/jaro/dev/PHONEUSE; HOME=/home/jaro PHONEUSE_PHONE=third /x/mcp-venv/bin/python tools/body.py tap 24", "third"),
+    ('PHONEUSE_PHONE=third python tools/body.py screen | grep -E "CheckBox|Continue"', "third"),
+    ("for p in first second third; do PHONEUSE_PHONE=$p python3 /home/jaro/dev/PHONEUSE/tools/body.py ping; done", "first"),
+    ("python3 body.py open https://nexus.fireworks.ai", "first"),      # bez nazwy: pierwszy telefon profilu
+])
+def test_cialo_phoneuse_z_terminala_blokowane(cialo, polecenie, telefon):
+    """21.12 Jarvo w długiej rozmowie sterował telefonem przez `tools/body.py` w terminalu (ponad 76 poleceń),
+    choć miał 12 narzędzi `mcp__phone__*`: bez bramki, paragonu i podglądu telefonu w panelu."""
+    w = hak("terminal", command=polecenie)
+    assert zablokowane(w) and f'phone="{telefon}"' in w["message"] and "mcp__phone__task" in w["message"]
+
+
+@pytest.mark.parametrize("polecenie", [
+    "sed -n 1,110p /home/jaro/dev/PHONEUSE/tools/body.py",          # czytanie pliku to nie sterowanie
+    "grep -n 'def tap' tools/body.py",
+    "ls -la tools/body.py && git log --oneline -3 -- tools/body.py",
+])
+def test_czytanie_pliku_ciala_przechodzi(cialo, polecenie):
+    assert hak("terminal", command=polecenie) is None
+
+
 def test_adb_ekranu_w_execute_code_blokowany(cialo):
     kod = 'import subprocess\nsubprocess.run(["adb", "-s", "127.0.0.1:5555", "shell", "input", "tap", "1", "2"])'
     assert zablokowane(hak("execute_code", code=kod))

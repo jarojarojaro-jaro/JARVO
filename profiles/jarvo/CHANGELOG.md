@@ -7,6 +7,7 @@
 - Panel w sieci przyjmuje klucz jednorazowy sam, a złe klucze z jednego adresu ogranicza do 10 na minutę.
 - Rutyny ze skryptem uruchamiają go na Pythonie środowiska Hermesa, do którego instalacja prowadzi dowiązaniem `venv` w katalogu Hermesa.
 - Polecenie `jarvo-model` i poczekalnia lekcji znajdują Pythona Hermesa 1.0.8.
+- Agent z narzędziami telefonu steruje telefonem przez `mcp__phone__*`; sterownik `body.py` w terminalu dostaje odmowę z radą.
 - Pasek podagentów Operatora i Kernela pokazuje też pomocników uruchomionych innym narzędziem, z modelem i poziomem myślenia.
 - Obraz dla VPS bierze Chromium z obrazu Hermesa 1.0.8.
 - Rozmowa, której sesja pochodzi z tematu Telegrama, dostaje w panelu własną sesję Hermesa, a sesja tematu zostaje w historii rozmowy.
