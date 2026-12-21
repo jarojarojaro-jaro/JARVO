@@ -129,8 +129,8 @@ pub fn adres(root: &Path, nazwa: &str) -> Result<String, Blad> {
     let uid = uid_uzytkownika();
     let mut ostatni = p;
     for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
-        let katalog = system::pathlib(&baza.join(format!("jarvo-{uid}-{s}-k")));
-        let p2 = system::pathlib(&katalog.join(format!("{nazwa}.sock")));
+        let katalog = system::pathlib(baza.join(format!("jarvo-{uid}-{s}-k")).as_os_str());
+        let p2 = system::pathlib(katalog.join(format!("{nazwa}.sock")).as_os_str());
         if dlugosc_bajtow_sciezki(&p2) <= MAKS_GNIAZDA {
             return Ok(tekst_sciezki(&p2));
         }

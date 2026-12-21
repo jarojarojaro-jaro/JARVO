@@ -6,16 +6,12 @@ use std::sync::{Arc, Mutex};
 #[cfg(unix)]
 use std::time::Duration;
 
-use jarvo_rdzen::komputer_kanal as rdzen;
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::komputer_kanal as rdzen;
 use pyo3::buffer::PyBuffer;
-use pyo3::exceptions::{
-    PyBrokenPipeError, PyException, PyOSError, PyTimeoutError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyBrokenPipeError, PyException, PyOSError, PyTimeoutError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple,
-};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
@@ -208,12 +204,7 @@ impl Strumien {
 }
 
 /// Tworzy wątek Pythona z funkcją celu; `args` to krotka argumentów.
-fn nowy_watek(
-    py: Python<'_>,
-    target: Bound<'_, PyAny>,
-    args: Bound<'_, PyTuple>,
-    nazwa: &str,
-) -> PyResult<Py<PyAny>> {
+fn nowy_watek(py: Python<'_>, target: Bound<'_, PyAny>, args: Bound<'_, PyTuple>, nazwa: &str) -> PyResult<Py<PyAny>> {
     let kwargs = PyDict::new(py);
     kwargs.set_item("target", target)?;
     kwargs.set_item("args", args)?;
@@ -380,13 +371,8 @@ impl Serwer {
     fn _nowa_instancja(&self, py: Python<'_>, pierwsza: bool) -> PyResult<isize> {
         #[cfg(windows)]
         {
-            let dacl = self
-                .dacl_rdzen
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
-            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref())
-                .map_err(|b| wyjatek(py, b))
+            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref()).map_err(|b| wyjatek(py, b))
         }
         #[cfg(not(windows))]
         {
@@ -420,19 +406,10 @@ impl Serwer {
             let stop = self.stop_ustawione(py)?;
             self.stop_atomic.store(stop, Ordering::Relaxed);
             let adres = self.adres.clone();
-            let dacl = self
-                .dacl_rdzen
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let stop_atomic = Arc::clone(&self.stop_atomic);
             match z_przerwaniem_wynik(py, |p| {
-                Ok(rdzen::instancja_z_ponowieniem(
-                    &adres,
-                    dacl.as_deref(),
-                    &stop_atomic,
-                    p,
-                ))
+                Ok(rdzen::instancja_z_ponowieniem(&adres, dacl.as_deref(), &stop_atomic, p))
             }) {
                 Ok(Ok(v)) => Ok(v),
                 Ok(Err(_)) => Ok(None),
@@ -469,17 +446,11 @@ impl Serwer {
                     }
                     Some(true) => {
                         let nastepny = slf.get()._instancja_z_ponowieniem(py)?;
-                        let strumien = Py::new(
-                            py,
-                            Strumien {
-                                rdzen: rdzen::Strumien::z_potoku(uchwyt, None),
-                            },
-                        )?;
+                        let strumien = Py::new(py, Strumien { rdzen: rdzen::Strumien::z_potoku(uchwyt, None) })?;
                         let obsluz = slf.getattr("_obsluz")?;
                         let arg = strumien.into_bound(py).into_any();
                         let args = PyTuple::new(py, [arg])?;
-                        let watek =
-                            nowy_watek(py, obsluz, args, &format!("kanal-{nazwa}-klient"))?;
+                        let watek = nowy_watek(py, obsluz, args, &format!("kanal-{nazwa}-klient"))?;
                         watek.bind(py).call_method0("start")?;
                         biezacy = nastepny;
                     }
@@ -510,10 +481,7 @@ impl Serwer {
                 }
                 let gniazdo = {
                     let s = slf.get();
-                    s.gniazdo
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone()
+                    s.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).clone()
                 };
                 let Some(gniazdo) = gniazdo else {
                     return Ok(());
@@ -524,9 +492,7 @@ impl Serwer {
                         if stop.bind(py).call_method0("is_set")?.is_truthy()? {
                             return Ok(());
                         }
-                        match z_przerwaniem_wynik(py, |p| {
-                            rdzen::spij(Duration::from_millis(50), p)
-                        }) {
+                        match z_przerwaniem_wynik(py, |p| rdzen::spij(Duration::from_millis(50), p)) {
                             Ok(Ok(())) => {}
                             Ok(Err(b)) => return Err(wyjatek(py, b)),
                             Err(e) => return Err(e),
@@ -534,17 +500,11 @@ impl Serwer {
                     }
                     Ok(Ok(None)) => continue,
                     Ok(Ok(Some(strumien))) => {
-                        let py_strumien = Py::new(
-                            py,
-                            Strumien {
-                                rdzen: strumien,
-                            },
-                        )?;
+                        let py_strumien = Py::new(py, Strumien { rdzen: strumien })?;
                         let obsluz = slf.getattr("_obsluz")?;
                         let arg = py_strumien.into_bound(py).into_any();
                         let args = PyTuple::new(py, [arg])?;
-                        let watek =
-                            nowy_watek(py, obsluz, args, &format!("kanal-{nazwa}-klient"))?;
+                        let watek = nowy_watek(py, obsluz, args, &format!("kanal-{nazwa}-klient"))?;
                         watek.bind(py).call_method0("start")?;
                     }
                 }
@@ -577,22 +537,13 @@ impl Serwer {
         self.stop.bind(py).call_method0("set")?;
         #[cfg(windows)]
         self.stop_atomic.store(true, Ordering::Relaxed);
-        let watek = self
-            .watek
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|w| w.clone_ref(py));
+        let watek = self.watek.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.clone_ref(py));
         if let Some(watek) = watek {
             watek.bind(py).call_method1("join", (3.0,))?;
         }
         #[cfg(unix)]
         {
-            let gniazdo = self
-                .gniazdo
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+            let gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).take();
             drop(gniazdo);
             if self.gniazdo_utworzone.load(Ordering::Relaxed) {
                 rdzen::usun_gniazdo(&self.adres);
@@ -600,11 +551,7 @@ impl Serwer {
         }
         #[cfg(windows)]
         {
-            let dacl = self
-                .dacl_rdzen
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).take();
             drop(dacl);
         }
         Ok(())
