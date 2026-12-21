@@ -127,11 +127,7 @@ pub enum WynikOkna {
 }
 
 /// Wywołanie bieżącej `uruchom_okno(argv, **kw)` (funkcja publiczna modułu, podmieniana w testach).
-pub fn uruchom_okno<S: Sasiad>(
-    s: &mut S,
-    argv: &[String],
-    kw: &OknoKw,
-) -> Result<WynikOkna, BladOkna<S::Blad>> {
+pub fn uruchom_okno<S: Sasiad>(s: &mut S, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<S::Blad>> {
     s.uruchom_okno(argv, kw)
 }
 
@@ -296,6 +292,7 @@ fn klucze_adb() -> Vec<String> {
     KLUCZE_ADB.iter().map(|s| (*s).to_owned()).collect()
 }
 
+#[cfg(test)]
 fn wartosci_rowne(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Object(ma), Value::Object(mb)) => {
@@ -332,13 +329,7 @@ fn wypisz<S: Sasiad>(s: &mut S, gdzie: Wyjscie, tekst: &str) -> Result<(), S::Bl
     s.wypisz(gdzie, tekst, "\n", false)
 }
 
-fn wypisz_do<S: Sasiad>(
-    s: &mut S,
-    gdzie: Wyjscie,
-    tekst: &str,
-    koniec: &str,
-    flush: bool,
-) -> Result<(), S::Blad> {
+fn wypisz_do<S: Sasiad>(s: &mut S, gdzie: Wyjscie, tekst: &str, koniec: &str, flush: bool) -> Result<(), S::Blad> {
     s.wypisz(gdzie, tekst, koniec, flush)
 }
 
@@ -550,7 +541,8 @@ fn dni_od_1970(rok: i64, mies: i64, dzien: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-fn data_na_epoke(
+#[derive(Clone, Copy)]
+struct DataCzas {
     rok: i64,
     mies: i64,
     dzien: i64,
@@ -559,7 +551,19 @@ fn data_na_epoke(
     sek: i64,
     mik: i64,
     offset_s: Option<i64>,
-) -> Option<f64> {
+}
+
+fn data_na_epoke(c: DataCzas) -> Option<f64> {
+    let DataCzas {
+        rok,
+        mies,
+        dzien,
+        godz,
+        min,
+        sek,
+        mik,
+        offset_s,
+    } = c;
     if !(1..=9999).contains(&rok) || !(1..=12).contains(&mies) {
         return None;
     }
@@ -586,7 +590,11 @@ fn data_na_epoke(
                 tm.tm_isdst = -1;
                 // SAFETY: mktime dostaje poprawna lokalna strukture tm.
                 let wynik = unsafe { libc::mktime(&mut tm) };
-                if wynik != -1 { wynik as i64 } else { dni * 86400 + godz * 3600 + min * 60 + sek }
+                if wynik != -1 {
+                    wynik as i64
+                } else {
+                    dni * 86400 + godz * 3600 + min * 60 + sek
+                }
             }
             #[cfg(not(unix))]
             {
@@ -599,7 +607,7 @@ fn data_na_epoke(
 
 /// `datetime.fromisoformat(s).timestamp()` w zakresie zapisów dziennika zmian hosta.
 fn iso_epoch(s: &str) -> Option<f64> {
-    let tekst = s.replace('Z', "+00:00").replace('z', "+00:00");
+    let tekst = s.replace(['Z', 'z'], "+00:00");
     let b = tekst.as_bytes();
     let mut i = 0usize;
     let rok = pobierz_liczbe(b, &mut i, 4)?;
@@ -614,7 +622,16 @@ fn iso_epoch(s: &str) -> Option<f64> {
     i += 1;
     let dzien = pobierz_liczbe(b, &mut i, 2)?;
     if i == b.len() {
-        return data_na_epoke(rok, mies, dzien, 0, 0, 0, 0, None);
+        return data_na_epoke(DataCzas {
+            rok,
+            mies,
+            dzien,
+            godz: 0,
+            min: 0,
+            sek: 0,
+            mik: 0,
+            offset_s: None,
+        });
     }
     if b.get(i) != Some(&b'T') && b.get(i) != Some(&b' ') {
         return None;
@@ -643,12 +660,7 @@ fn iso_epoch(s: &str) -> Option<f64> {
             let cyfry = &b[start..i];
             let mut wart = 0i64;
             for k in 0..6 {
-                wart = wart * 10
-                    + if k < cyfry.len() {
-                        i64::from(cyfry[k] - b'0')
-                    } else {
-                        0
-                    };
+                wart = wart * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
             }
             mik = wart;
         }
@@ -682,7 +694,16 @@ fn iso_epoch(s: &str) -> Option<f64> {
     if i != b.len() {
         return None;
     }
-    data_na_epoke(rok, mies, dzien, godz, min, sek, mik, offset_s)
+    data_na_epoke(DataCzas {
+        rok,
+        mies,
+        dzien,
+        godz,
+        min,
+        sek,
+        mik,
+        offset_s,
+    })
 }
 
 fn mtime(p: &Path) -> Result<f64, Blad> {
@@ -723,7 +744,12 @@ impl Tymczasowy {
             let numer = LICZNIK_TYMCZASOWY.fetch_add(1, Ordering::Relaxed);
             let nazwa = format!("jarvo-adb-{}-{numer}.tmp", std::process::id());
             let sciezka = katalog.join(nazwa);
-            match OpenOptions::new().read(true).write(true).create_new(true).open(&sciezka) {
+            match OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&sciezka)
+            {
                 Ok(plik) => {
                     #[cfg(unix)]
                     {
@@ -882,9 +908,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
         }
         let mut bufor = vec![0u16; 32768];
         // SAFETY: SHGetFolderPathW wypelnia podany bufor sciezka konta.
-        let kod = unsafe {
-            SHGetFolderPathW(null_mut(), 0x28, null_mut(), 0, bufor.as_mut_ptr())
-        };
+        let kod = unsafe { SHGetFolderPathW(null_mut(), 0x28, null_mut(), 0, bufor.as_mut_ptr()) };
         if kod != 0 {
             return None;
         }
@@ -901,15 +925,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
         let mut wynik: *mut libc::passwd = std::ptr::null_mut();
         let mut bufor: Vec<libc::c_char> = vec![0; 16384];
         // SAFETY: getpwuid_r dostaje poprawne wskazniki na strukture i bufor.
-        let kod = unsafe {
-            libc::getpwuid_r(
-                libc::getuid(),
-                &mut wpis,
-                bufor.as_mut_ptr(),
-                bufor.len(),
-                &mut wynik,
-            )
-        };
+        let kod = unsafe { libc::getpwuid_r(libc::getuid(), &mut wpis, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
         if kod != 0 || wynik.is_null() || wpis.pw_dir.is_null() {
             return None;
         }
@@ -926,11 +942,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
 
 /// HOME serwera adb Jarva na POSIX: `<stan>/adb-dom`; Windows: None.
 pub fn dom_adb(u: &Uklad) -> Option<PathBuf> {
-    if WINDOWS {
-        None
-    } else {
-        Some(zlacz(&u.stan, "adb-dom"))
-    }
+    if WINDOWS { None } else { Some(zlacz(&u.stan, "adb-dom")) }
 }
 
 /// Katalog klucza serwera adb Jarva: POSIX `<stan>/adb-dom/.android`, Windows katalog konta.
@@ -974,11 +986,7 @@ pub fn _w_korzeniu(p: &Path, u: &Uklad) -> Result<bool, Blad> {
 }
 
 /// Pliki adb poza katalogiem Jarva, które polecenie adb może założyć albo zmienić, z wpisem w dzienniku PRZED zmianą.
-pub fn slady_przed<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-    nazwy: &[String],
-) -> Result<Vec<(PathBuf, String)>, S::Blad> {
+pub fn slady_przed<S: Sasiad>(s: &mut S, u: &Uklad, nazwy: &[String]) -> Result<Vec<(PathBuf, String)>, S::Blad> {
     let Some(k) = s.katalog_klucza(u)? else {
         return Ok(Vec::new());
     };
@@ -1004,10 +1012,7 @@ pub fn slady_przed<S: Sasiad>(
             continue;
         };
         if let Some(Value::String(sciezka)) = szczegoly.get("sciezka") {
-            let suma = szczegoly
-                .get("sha256")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let suma = szczegoly.get("sha256").and_then(Value::as_str).map(str::to_owned);
             nasze.insert(sciezka.clone(), suma);
         }
     }
@@ -1032,11 +1037,7 @@ pub fn slady_przed<S: Sasiad>(
 }
 
 /// Po poleceniu adb: wpis z prawdziwą sumą pliku, wpis OCZEKUJE bez pliku znika.
-pub fn slady_po<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-    przed: &[(PathBuf, String)],
-) -> Result<Vec<PathBuf>, S::Blad> {
+pub fn slady_po<S: Sasiad>(s: &mut S, u: &Uklad, przed: &[(PathBuf, String)]) -> Result<Vec<PathBuf>, S::Blad> {
     if przed.is_empty() {
         return Ok(Vec::new());
     }
@@ -1232,13 +1233,13 @@ pub fn uruchom_adb(
                 break;
             }
             Ok(None) => {
-                if let Some(limit) = deadline {
-                    if Instant::now() >= limit {
-                        let _ = dziecko.kill();
-                        let _ = dziecko.wait();
-                        timeout = true;
-                        break;
-                    }
+                if let Some(limit) = deadline
+                    && Instant::now() >= limit
+                {
+                    let _ = dziecko.kill();
+                    let _ = dziecko.wait();
+                    timeout = true;
+                    break;
                 }
                 thread::sleep(Duration::from_millis(10));
             }
@@ -1373,11 +1374,7 @@ pub fn urzadzenia(tekst: &str) -> Vec<Value> {
             Value::Null
         } else {
             let m = model_raw.replace('_', " ");
-            if m.is_empty() {
-                Value::Null
-            } else {
-                Value::String(m)
-            }
+            if m.is_empty() { Value::Null } else { Value::String(m) }
         };
         let usb = cechy.iter().any(|(k, _)| k == "usb");
         let transport = cechy
@@ -1423,11 +1420,7 @@ pub fn lista_urzadzen<S: Sasiad>(
 }
 
 /// (serial, powód): wskazany, jedyny gotowy albo poprzedni, gdy wciąż jest gotowy.
-pub fn wybierz(
-    lista: &[Value],
-    chce: Option<&str>,
-    poprzedni: Option<&str>,
-) -> Result<(Option<String>, String), Blad> {
+pub fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> Result<(Option<String>, String), Blad> {
     let mut gotowe = Vec::new();
     let mut seriale = Vec::new();
     for d in lista {
@@ -1446,10 +1439,10 @@ pub fn wybierz(
     if gotowe.len() == 1 {
         return Ok((Some(gotowe[0].clone()), "jedyne gotowe".to_owned()));
     }
-    if let Some(poprzedni) = poprzedni.filter(|s| !s.is_empty()) {
-        if gotowe.iter().any(|s| s == poprzedni) {
-            return Ok((Some(poprzedni.to_owned()), "wybrane wcześniej".to_owned()));
-        }
+    if let Some(poprzedni) = poprzedni.filter(|s| !s.is_empty())
+        && gotowe.iter().any(|s| s == poprzedni)
+    {
+        return Ok((Some(poprzedni.to_owned()), "wybrane wcześniej".to_owned()));
     }
     if gotowe.is_empty() {
         return Ok((None, "brak gotowego urządzenia".to_owned()));
@@ -1533,10 +1526,7 @@ pub fn _urzadzenie_floty<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Option<S::Ur
 }
 
 /// {numer urządzenia: opisy ustawień} z `<stan>/android-przywroc.json`.
-pub fn zalegle_przywrocenia<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-) -> Result<Vec<(String, Vec<String>)>, S::Blad> {
+pub fn zalegle_przywrocenia<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Vec<(String, Vec<String>)>, S::Blad> {
     let dane = srodowisko::wczytaj_json(&zlacz(&u.stan, PRZYWROCENIA));
     let Some(mapa) = dane.as_object() else {
         return Ok(Vec::new());
@@ -1621,11 +1611,7 @@ pub fn przywroc_zalegle<S: Sasiad>(
 }
 
 /// Kod 1 z komunikatem, gdy polecenie wywołał proces Jarva, a nie właściciel.
-pub fn _odmowa_floty<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-    co: &str,
-) -> Result<Option<i32>, S::Blad> {
+pub fn _odmowa_floty<S: Sasiad>(s: &mut S, u: &Uklad, co: &str) -> Result<Option<i32>, S::Blad> {
     let env = env_value(&s.env_os()?);
     let znak = srodowisko::proces_floty(&env, &u.dane).map_err(S::Blad::from)?;
     let Some(znak) = znak else {
@@ -1642,11 +1628,7 @@ pub fn _odmowa_floty<S: Sasiad>(
 }
 
 /// Tekst licencji Android SDK Platform-Tools.
-pub fn tekst_licencji<S: Sasiad>(
-    s: &mut S,
-    app: Option<&Path>,
-    u: Option<&Uklad>,
-) -> Result<String, S::Blad> {
+pub fn tekst_licencji<S: Sasiad>(s: &mut S, app: Option<&Path>, u: Option<&Uklad>) -> Result<String, S::Blad> {
     let mb = if app.is_some() || u.is_some() {
         let wybrana = match app {
             Some(a) => a.to_path_buf(),
@@ -1669,11 +1651,7 @@ pub fn tekst_licencji<S: Sasiad>(
 }
 
 /// Zgoda właściciela na licencję SDK przed pierwszym pobraniem.
-pub fn zgoda_na_licencje<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-    akceptuje_licencje: bool,
-) -> Result<bool, S::Blad> {
+pub fn zgoda_na_licencje<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<bool, S::Blad> {
     let mut st = match stan_androida(u) {
         Value::Object(m) => m,
         _ => Map::new(),
@@ -1707,13 +1685,7 @@ pub fn zgoda_na_licencje<S: Sasiad>(
             )?;
             return Ok(false);
         }
-        wypisz_do(
-            s,
-            Wyjscie::Podane,
-            "Akceptujesz tę licencję? [t/N] ",
-            "",
-            true,
-        )?;
+        wypisz_do(s, Wyjscie::Podane, "Akceptujesz tę licencję? [t/N] ", "", true)?;
         let odp = s.czytaj_wejscie()?;
         let odp = system::py_strip(&odp).to_lowercase();
         if !matches!(odp.as_str(), "t" | "tak" | "y" | "yes") {
@@ -1746,11 +1718,7 @@ pub fn _bez_instalacji<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<i32, S::Blad> 
 }
 
 /// Zapewnia adb: gotowy z instalacji, adb z systemu na Linux arm64 albo pobranie po zgodzie na licencję.
-pub fn _zapewnij_adb<S: Sasiad>(
-    s: &mut S,
-    u: &Uklad,
-    akceptuje_licencje: bool,
-) -> Result<Option<PathBuf>, S::Blad> {
+pub fn _zapewnij_adb<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<Option<PathBuf>, S::Blad> {
     if let Some(p) = s.adb(u)? {
         return Ok(Some(p));
     }
@@ -1809,9 +1777,9 @@ fn serial_poprawny(s: &str) -> bool {
     if b.is_empty() || b.len() > 128 || !b[0].is_ascii_alphanumeric() {
         return false;
     }
-    b[1..].iter().all(|c| {
-        c.is_ascii_alphanumeric() || matches!(*c, b'.' | b'_' | b':' | b'-' | b'[' | b']' | b'%')
-    })
+    b[1..]
+        .iter()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(*c, b'.' | b'_' | b':' | b'-' | b'[' | b']' | b'%'))
 }
 
 fn kod_poprawny(s: &str) -> bool {
@@ -1878,22 +1846,13 @@ pub fn polecenie_on<S: Sasiad>(
     _katalogi_adb(u).map_err(S::Blad::from)?;
     dokoncz_slady(s, u)?;
     let przed = slady_przed(s, u, &klucze_adb())?;
-    let (kod, tekst_adb) = s.uruchom_adb(
-        &program_tekst,
-        &["start-server".to_owned()],
-        &env,
-        CZAS_ADB,
-        przerwanie,
-    )?;
+    let (kod, tekst_adb) = s.uruchom_adb(&program_tekst, &["start-server".to_owned()], &env, CZAS_ADB, przerwanie)?;
     slady_po(s, u, &przed)?;
     if kod != 0 {
         wypisz(
             s,
             Wyjscie::Stderr,
-            &format!(
-                "BŁĄD: serwer adb nie wstał (kod {kod}): {}",
-                ostatnie(&tekst_adb, 300)
-            ),
+            &format!("BŁĄD: serwer adb nie wstał (kod {kod}): {}", ostatnie(&tekst_adb, 300)),
         )?;
         return Ok(1);
     }
@@ -1901,13 +1860,7 @@ pub fn polecenie_on<S: Sasiad>(
     if let Some(paruj) = a.paruj.as_deref().filter(|x| !x.is_empty()) {
         let mut kodp = a.kod.clone().filter(|x| !x.is_empty());
         if kodp.is_none() && s.terminal_stdin()? {
-            wypisz_do(
-                s,
-                Wyjscie::Stdout,
-                "Kod parowania z telefonu (6 cyfr): ",
-                "",
-                true,
-            )?;
+            wypisz_do(s, Wyjscie::Stdout, "Kod parowania z telefonu (6 cyfr): ", "", true)?;
             let linia = s.czytaj_stdin()?;
             kodp = Some(system::py_strip(&linia).to_owned());
         }
@@ -1940,10 +1893,7 @@ pub fn polecenie_on<S: Sasiad>(
             wypisz(
                 s,
                 Wyjscie::Stderr,
-                &format!(
-                    "BŁĄD: parowanie z {paruj} się nie udało: {}",
-                    ostatnie(&tekst, 300)
-                ),
+                &format!("BŁĄD: parowanie z {paruj} się nie udało: {}", ostatnie(&tekst, 300)),
             )?;
             return Ok(1);
         }
@@ -1974,13 +1924,7 @@ pub fn polecenie_on<S: Sasiad>(
         st.insert("wifi".to_owned(), Value::String(wifi.to_owned()));
     } else if let Some(wifi) = st.get("wifi").filter(|v| manifest::prawdziwa(v)) {
         let wifi = tekst_wartosci(Some(wifi));
-        s.uruchom_adb(
-            &program_tekst,
-            &["connect".to_owned(), wifi],
-            &env,
-            20.0,
-            przerwanie,
-        )?;
+        s.uruchom_adb(&program_tekst, &["connect".to_owned(), wifi], &env, 20.0, przerwanie)?;
     }
     let (lista, blad) = lista_urzadzen(s, &program_tekst, &env, przerwanie)?;
     if let Some(blad) = blad {
@@ -2025,17 +1969,12 @@ pub fn polecenie_on<S: Sasiad>(
         return Ok(2);
     }
     let stare: Vec<String> = match st.get("telefon_testowy") {
-        Some(Value::Array(lista)) => lista
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect(),
+        Some(Value::Array(lista)) => lista.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
         Some(Value::String(s)) => s.chars().map(|c| c.to_string()).collect(),
         Some(Value::Object(m)) => m.keys().cloned().collect(),
         _ => Vec::new(),
     };
-    let jest_w_starej = serial
-        .as_ref()
-        .is_some_and(|s| stare.iter().any(|x| x == s));
+    let jest_w_starej = serial.as_ref().is_some_and(|s| stare.iter().any(|x| x == s));
     let mut testowe: Vec<String> = stare
         .iter()
         .filter(|x| match serial.as_deref() {
@@ -2164,13 +2103,7 @@ pub fn polecenie_off<S: Sasiad>(
         if !zalegle.is_empty() {
             if let Some(wifi) = st.get("wifi").filter(|v| manifest::prawdziwa(v)) {
                 let wifi = tekst_wartosci(Some(wifi));
-                s.uruchom_adb(
-                    &tekst(&program),
-                    &["connect".to_owned(), wifi],
-                    &env,
-                    20.0,
-                    przerwanie,
-                )?;
+                s.uruchom_adb(&tekst(&program), &["connect".to_owned(), wifi], &env, 20.0, przerwanie)?;
             }
             zostaly = przywroc_zalegle(s, u, &program, &env, None)?;
         }
@@ -2185,13 +2118,7 @@ pub fn polecenie_off<S: Sasiad>(
             )?;
         }
         if !a.zostaw_adb {
-            s.uruchom_adb(
-                &tekst(&program),
-                &["kill-server".to_owned()],
-                &env,
-                20.0,
-                przerwanie,
-            )?;
+            s.uruchom_adb(&tekst(&program), &["kill-server".to_owned()], &env, 20.0, przerwanie)?;
         }
     }
     st.insert("wlaczony".to_owned(), Value::Bool(false));
@@ -2283,8 +2210,12 @@ pub fn polecenie_ekran<S: Sasiad>(
     let program_tekst = tekst(&program);
     let (lista, blad) = lista_urzadzen(s, &program_tekst, &env, przerwanie)?;
     slady_po(s, u, &przed)?;
-    let (serial, powod) = wybierz(&lista, a.urzadzenie.as_deref(), st.get("serial").and_then(Value::as_str))
-        .map_err(S::Blad::from)?;
+    let (serial, powod) = wybierz(
+        &lista,
+        a.urzadzenie.as_deref(),
+        st.get("serial").and_then(Value::as_str),
+    )
+    .map_err(S::Blad::from)?;
     if blad.is_some() || serial.is_none() {
         let przyczyna = blad.unwrap_or(powod);
         wypisz(
@@ -2363,11 +2294,7 @@ pub fn polecenie_ekran<S: Sasiad>(
             return Ok(1);
         }
         Err(BladOkna::OSError(msg)) => {
-            wypisz(
-                s,
-                Wyjscie::Stderr,
-                &format!("BŁĄD: nie uruchomię scrcpy ({msg})"),
-            )?;
+            wypisz(s, Wyjscie::Stderr, &format!("BŁĄD: nie uruchomię scrcpy ({msg})"))?;
             return Ok(1);
         }
         Err(BladOkna::Inny(e)) => return Err(e),
@@ -2430,50 +2357,29 @@ pub fn opis_stanu<S: Sasiad>(
     };
     let telefon_testowy = lista_z_value(st.get("telefon_testowy")).map_err(S::Blad::from)?;
     let mut mb = Map::new();
-    mb.insert(
-        PLATFORM_TOOLS.to_owned(),
-        mb_value(s.rozmiar_mb(&app, PLATFORM_TOOLS)?),
-    );
+    mb.insert(PLATFORM_TOOLS.to_owned(), mb_value(s.rozmiar_mb(&app, PLATFORM_TOOLS)?));
     mb.insert(SCRCPY.to_owned(), mb_value(s.rozmiar_mb(&app, SCRCPY)?));
     let zalegle = zalegle_przywrocenia(s, u)?;
     let mut zalegle_map = Map::new();
     for (serial, opisy) in zalegle {
-        zalegle_map.insert(
-            serial,
-            Value::Array(opisy.into_iter().map(Value::String).collect()),
-        );
+        zalegle_map.insert(serial, Value::Array(opisy.into_iter().map(Value::String).collect()));
     }
     let mut wynik = Map::new();
     wynik.insert("platforma".to_owned(), Value::String(platforma));
     wynik.insert(
         "adb".to_owned(),
-        program
-            .as_ref()
-            .map(|p| Value::String(tekst(p)))
-            .unwrap_or(Value::Null),
+        program.as_ref().map(|p| Value::String(tekst(p))).unwrap_or(Value::Null),
     );
     wynik.insert("adb_wersja".to_owned(), adb_wersja);
     wynik.insert("licencja_sdk".to_owned(), licencja);
-    wynik.insert(
-        "wlaczony".to_owned(),
-        Value::Bool(prawda(st.get("wlaczony"))),
-    );
-    wynik.insert(
-        "serial".to_owned(),
-        st.get("serial").cloned().unwrap_or(Value::Null),
-    );
-    wynik.insert(
-        "wifi".to_owned(),
-        st.get("wifi").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("wlaczony".to_owned(), Value::Bool(prawda(st.get("wlaczony"))));
+    wynik.insert("serial".to_owned(), st.get("serial").cloned().unwrap_or(Value::Null));
+    wynik.insert("wifi".to_owned(), st.get("wifi").cloned().unwrap_or(Value::Null));
     wynik.insert("telefon_testowy".to_owned(), Value::Array(telefon_testowy));
     wynik.insert("urzadzenia".to_owned(), Value::Null);
     wynik.insert(
         "scrcpy".to_owned(),
-        ekran
-            .as_ref()
-            .map(|p| Value::String(tekst(p)))
-            .unwrap_or(Value::Null),
+        ekran.as_ref().map(|p| Value::String(tekst(p))).unwrap_or(Value::Null),
     );
     wynik.insert("pobranie_mb".to_owned(), Value::Object(mb));
     wynik.insert(
@@ -2493,10 +2399,7 @@ pub fn opis_stanu<S: Sasiad>(
         let (lista, blad) = lista_urzadzen(s, &tekst(program), &env, przerwanie)?;
         slady_po(s, u, &przed)?;
         wynik.insert("urzadzenia".to_owned(), Value::Array(lista));
-        wynik.insert(
-            "blad_adb".to_owned(),
-            blad.map(Value::String).unwrap_or(Value::Null),
-        );
+        wynik.insert("blad_adb".to_owned(), blad.map(Value::String).unwrap_or(Value::Null));
     }
     Ok(Value::Object(wynik))
 }
@@ -2530,11 +2433,7 @@ pub fn polecenie_status<S: Sasiad>(
     } else {
         "jeszcze nie włączony (jarvo android on)"
     };
-    wypisz(
-        s,
-        Wyjscie::Stdout,
-        &format!("Telefon testowy Twórcy aplikacji: {opis}"),
-    )?;
+    wypisz(s, Wyjscie::Stdout, &format!("Telefon testowy Twórcy aplikacji: {opis}"))?;
     let mb = stan.get("pobranie_mb").and_then(Value::as_object);
     let mb_wartosc = |nazwa: &str| -> String {
         match mb.and_then(|m| m.get(nazwa)) {
@@ -2580,11 +2479,7 @@ pub fn polecenie_status<S: Sasiad>(
                 } else {
                     ""
                 };
-                wypisz(
-                    s,
-                    Wyjscie::Stdout,
-                    &format!("  {opis_d}{flota}{testowy}"),
-                )?;
+                wypisz(s, Wyjscie::Stdout, &format!("  {opis_d}{flota}{testowy}"))?;
             }
         } else {
             let blad = napis_prawdziwy(stan.get("blad_adb"))
@@ -2601,12 +2496,7 @@ pub fn polecenie_status<S: Sasiad>(
         for (serial, opisy) in zalegle {
             let opisy = opisy
                 .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                })
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
                 .unwrap_or_default();
             wypisz(
                 s,
@@ -2901,11 +2791,7 @@ mod testy {
             Ok(self.gotowe.get(nazwa).cloned())
         }
 
-        fn program_narzedzia(
-            &mut self,
-            _wpis: Option<&Value>,
-            nazwa: &str,
-        ) -> Result<Option<PathBuf>, Blad> {
+        fn program_narzedzia(&mut self, _wpis: Option<&Value>, nazwa: &str) -> Result<Option<PathBuf>, Blad> {
             Ok(self.programy.get(nazwa).cloned().flatten())
         }
 
@@ -3040,16 +2926,11 @@ mod testy {
             przerwanie: &mut dyn FnMut() -> io::Result<()>,
         ) -> Result<(i32, String), Blad> {
             przerwanie().map_err(Blad::bez_sciezki)?;
-            self.wywolania_adb
-                .push((program.to_owned(), argv.to_vec(), czas));
+            self.wywolania_adb.push((program.to_owned(), argv.to_vec(), czas));
             Ok(self.odpowiedzi_adb.pop_front().unwrap_or_default())
         }
 
-        fn uruchom_okno(
-            &mut self,
-            argv: &[String],
-            kw: &OknoKw,
-        ) -> Result<WynikOkna, BladOkna<Blad>> {
+        fn uruchom_okno(&mut self, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<Blad>> {
             self.okno_wywolania.push((argv.to_vec(), kw.clone()));
             Ok(self.okno_wynik.take().unwrap_or(Ok(WynikOkna::Czeka)))
         }
@@ -3089,7 +2970,10 @@ mod testy {
     #[test]
     fn wynik_teraz_sha() {
         let w = _wynik("telefon (adb)", "ok", "opis", "");
-        assert_eq!(w, json!({"nazwa": "telefon (adb)", "stan": "ok", "opis": "opis", "rada": ""}));
+        assert_eq!(
+            w,
+            json!({"nazwa": "telefon (adb)", "stan": "ok", "opis": "opis", "rada": ""})
+        );
         let teraz = _teraz();
         assert_eq!(teraz.len(), 19);
         let b = teraz.as_bytes();
@@ -3138,8 +3022,7 @@ mod testy {
         a.platforma = "linux-x64".to_owned();
         assert_eq!(adb(&mut a, &u).unwrap(), None);
         a.gotowe.insert(SCRCPY.to_owned(), json!({"katalog": "/s"}));
-        a.programy
-            .insert(SCRCPY.to_owned(), Some(PathBuf::from("/s/scrcpy")));
+        a.programy.insert(SCRCPY.to_owned(), Some(PathBuf::from("/s/scrcpy")));
         assert_eq!(scrcpy(&mut a, &u).unwrap(), Some(PathBuf::from("/s/scrcpy")));
         a.programy.insert(SCRCPY.to_owned(), None);
         assert_eq!(scrcpy(&mut a, &u).unwrap(), None);
@@ -3197,16 +3080,12 @@ mod testy {
         let wynik = slady_przed(&mut a, &u, &klucze_adb()).unwrap();
         assert_eq!(wynik.len(), 2);
         assert!(wynik.iter().all(|(_, s)| s == OCZEKUJE));
-        assert!(a.journal.iter().any(|w| {
-            w["rodzaj"] == json!("katalog") && w["szczegoly"]["sciezka"] == json!(tekst(&klucze))
-        }));
-        assert_eq!(
+        assert!(
             a.journal
                 .iter()
-                .filter(|w| w["rodzaj"] == json!("plik"))
-                .count(),
-            2
+                .any(|w| { w["rodzaj"] == json!("katalog") && w["szczegoly"]["sciezka"] == json!(tekst(&klucze)) })
         );
+        assert_eq!(a.journal.iter().filter(|w| w["rodzaj"] == json!("plik")).count(), 2);
 
         let mut b = atrapa(&t);
         b.katalog_klucza = Some(klucze.clone());
@@ -3286,23 +3165,19 @@ mod testy {
             json!({"sciezka": tekst(&p), "sha256": "inna"}),
         ));
         dokoncz_slady(&mut a, &u).unwrap();
-        let pliki: Vec<&Value> = a
-            .journal
-            .iter()
-            .filter(|w| w["rodzaj"] == json!("plik"))
-            .collect();
-        assert!(pliki.iter().any(|w| {
-            w["szczegoly"]["sciezka"] == json!(tekst(&p))
-                && w["szczegoly"]["sha256"] == json!(suma)
-        }));
+        let pliki: Vec<&Value> = a.journal.iter().filter(|w| w["rodzaj"] == json!("plik")).collect();
+        assert!(
+            pliki
+                .iter()
+                .any(|w| { w["szczegoly"]["sciezka"] == json!(tekst(&p)) && w["szczegoly"]["sha256"] == json!(suma) })
+        );
         assert!(!pliki.iter().any(|w| w["szczegoly"]["sha256"] == json!(OCZEKUJE)));
-        assert!(pliki
-            .iter()
-            .any(|w| w["szczegoly"]["sciezka"] == json!(tekst(&p))
-                && w["szczegoly"]["sha256"] == json!("inna")));
-        assert!(!pliki
-            .iter()
-            .any(|w| w["szczegoly"]["sciezka"] == json!(tekst(&p2))));
+        assert!(
+            pliki
+                .iter()
+                .any(|w| w["szczegoly"]["sciezka"] == json!(tekst(&p)) && w["szczegoly"]["sha256"] == json!("inna"))
+        );
+        assert!(!pliki.iter().any(|w| w["szczegoly"]["sciezka"] == json!(tekst(&p2))));
     }
 
     #[test]
@@ -3314,10 +3189,8 @@ mod testy {
         let log_tekst = tekst(&log);
         let dom_tekst = tekst(&zlacz(&u.stan, "adb-dom"));
         assert_eq!(log, zlacz(&u.logi, "adb.log"));
-        a.gotowe.insert(
-            PLATFORM_TOOLS.to_owned(),
-            json!({"env": {"ADB_MDNS": "0", "X": "Y"}}),
-        );
+        a.gotowe
+            .insert(PLATFORM_TOOLS.to_owned(), json!({"env": {"ADB_MDNS": "0", "X": "Y"}}));
         let klucz = t.sciezka().join("dom").join(".android").join("adbkey");
         plik(&klucz, "k");
         a.klucz = Some(klucz.clone());
@@ -3330,17 +3203,10 @@ mod testy {
         let mapa: HashMap<&str, &str> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         assert_eq!(mapa.get("ADB_MDNS").copied(), Some("0"));
         assert_eq!(mapa.get("X").copied(), Some("Y"));
-        assert_eq!(
-            mapa.get("ANDROID_ADB_LOG_PATH").copied(),
-            Some(log_tekst.as_str())
-        );
+        assert_eq!(mapa.get("ANDROID_ADB_LOG_PATH").copied(), Some(log_tekst.as_str()));
         assert_eq!(
             mapa.get("HOME").copied(),
-            if WINDOWS {
-                None
-            } else {
-                Some(dom_tekst.as_str())
-            }
+            if WINDOWS { None } else { Some(dom_tekst.as_str()) }
         );
         let vendor = format!("inny{PATHSEP}{}", tekst(&klucz));
         assert_eq!(mapa.get("ADB_VENDOR_KEYS").copied(), Some(vendor.as_str()));
@@ -3369,14 +3235,7 @@ mod testy {
     #[test]
     fn uruchom_adb_bledy_i_wyjscie() {
         let mut bez = || -> io::Result<()> { Ok(()) };
-        let (kod, tekst) = uruchom_adb(
-            "jarvo-nie-ma-takiego-programu-xyz",
-            &[],
-            &[],
-            1.0,
-            &mut bez,
-        )
-        .unwrap();
+        let (kod, tekst) = uruchom_adb("jarvo-nie-ma-takiego-programu-xyz", &[], &[], 1.0, &mut bez).unwrap();
         assert_eq!(kod, 127);
         assert!(tekst.starts_with("nie uruchomię "));
         #[cfg(unix)]
@@ -3386,23 +3245,20 @@ mod testy {
             let skrypt = t.sciezka().join("adb");
             plik(&skrypt, "#!/bin/sh\nprintf 'A\\r\\nB\\n'\n");
             fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
-            let (kod, tekst) = uruchom_adb(&tekst(&skrypt), &[], &[], 5.0, &mut bez).unwrap();
+            let (kod, wyjscie) = uruchom_adb(&tekst(&skrypt), &[], &[], 5.0, &mut bez).unwrap();
             assert_eq!(kod, 0);
-            assert_eq!(tekst, "A\nB");
+            assert_eq!(wyjscie, "A\nB");
             let srodowisko = vec![("X".to_owned(), "żółć".to_owned())];
             plik(&skrypt, "#!/bin/sh\nprintf '%s' \"$X\"\n");
-            let (kod, tekst) =
-                uruchom_adb(&tekst(&skrypt), &[], &srodowisko, 5.0, &mut bez).unwrap();
+            let (kod, wyjscie) = uruchom_adb(&tekst(&skrypt), &[], &srodowisko, 5.0, &mut bez).unwrap();
             assert_eq!(kod, 0);
-            assert_eq!(tekst, "żółć");
+            assert_eq!(wyjscie, "żółć");
             plik(&skrypt, "#!/bin/sh\nprintf 'x'\nexec sleep 5\n");
             let (kod, _) = uruchom_adb(&tekst(&skrypt), &[], &[], 0.05, &mut bez).unwrap();
             assert_eq!(kod, 124);
             plik(&skrypt, "#!/bin/sh\nexec sleep 5\n");
-            let mut przerwanie =
-                || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
-            let blad =
-                uruchom_adb(&tekst(&skrypt), &[], &[], 5.0, &mut przerwanie).unwrap_err();
+            let mut przerwanie = || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
+            let blad = uruchom_adb(&tekst(&skrypt), &[], &[], 5.0, &mut przerwanie).unwrap_err();
             assert_eq!(
                 blad.zrodlo_systemu().map(io::Error::kind),
                 Some(io::ErrorKind::Interrupted)
@@ -3419,11 +3275,17 @@ mod testy {
             0,
             "Android Debug Bridge version 1.0.41\nVersion 37.0.1-15733141\nInstalled as adb",
         );
-        assert_eq!(wersja_adb(&mut a, "/x/adb", &[], &mut || Ok(())).unwrap(), Some("37.0.1".to_owned()));
+        assert_eq!(
+            wersja_adb(&mut a, "/x/adb", &[], &mut || Ok(())).unwrap(),
+            Some("37.0.1".to_owned())
+        );
         assert_eq!(a.wywolania_adb[0].1, vec!["version".to_owned()]);
         assert_eq!(a.wywolania_adb[0].2, 20.0);
         odpowiedz(&mut a, 0, "nic");
-        assert_eq!(wersja_adb(&mut a, "/x/adb", &[], &mut || Ok(())).unwrap(), Some("?".to_owned()));
+        assert_eq!(
+            wersja_adb(&mut a, "/x/adb", &[], &mut || Ok(())).unwrap(),
+            Some("?".to_owned())
+        );
         odpowiedz(&mut a, 1, "Version 37");
         assert_eq!(wersja_adb(&mut a, "/x/adb", &[], &mut || Ok(())).unwrap(), None);
     }
@@ -3432,10 +3294,7 @@ mod testy {
     fn urzadzenia_i_opis() {
         let lista = urzadzenia(URZADZENIA);
         assert_eq!(lista.len(), 4);
-        let d: HashMap<String, Value> = lista
-            .iter()
-            .map(|x| (napis(x, "serial"), x.clone()))
-            .collect();
+        let d: HashMap<String, Value> = lista.iter().map(|x| (napis(x, "serial"), x.clone())).collect();
         assert_eq!(
             d["R58M123ABC"],
             json!({"serial": "R58M123ABC", "stan": "device", "model": "SM A515F", "usb": true, "transport": "3"})
@@ -3530,9 +3389,15 @@ mod testy {
             ]
         );
         odpowiedz(&mut a, 1, "14");
-        assert_eq!(_android_wersja(&mut a, "/x/adb", "R58", &[], &mut || Ok(())).unwrap(), None);
+        assert_eq!(
+            _android_wersja(&mut a, "/x/adb", "R58", &[], &mut || Ok(())).unwrap(),
+            None
+        );
         odpowiedz(&mut a, 0, "  \n");
-        assert_eq!(_android_wersja(&mut a, "/x/adb", "R58", &[], &mut || Ok(())).unwrap(), None);
+        assert_eq!(
+            _android_wersja(&mut a, "/x/adb", "R58", &[], &mut || Ok(())).unwrap(),
+            None
+        );
 
         let u = a.u.clone();
         assert!(_urzadzenie_floty(&mut a, &u).unwrap().is_none());
@@ -3561,10 +3426,8 @@ mod testy {
         let mut ur = AtrapaUrzadzenie::default();
         ur.znane.insert("font_scale".to_owned());
         ur.znane.insert("noc".to_owned());
-        ur.opisy.insert(
-            "font_scale".to_owned(),
-            "rozmiar czcionki (było: 1.15)".to_owned(),
-        );
+        ur.opisy
+            .insert("font_scale".to_owned(), "rozmiar czcionki (było: 1.15)".to_owned());
         ur.opisy.insert("noc".to_owned(), "tryb ciemny (było: auto)".to_owned());
         a.urzadzenie = Some(ur.clone());
         let zalegle = zalegle_przywrocenia(&mut a, &u).unwrap();
@@ -3580,25 +3443,19 @@ mod testy {
         ur2.nie = vec!["tryb ciemny (było: auto)".to_owned()];
         a.urzadzenie = Some(ur2);
         let widoczne_r58: HashSet<String> = HashSet::from(["R58".to_owned()]);
-        let zostaly =
-            przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_r58)).unwrap();
+        let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_r58)).unwrap();
         assert_eq!(zostaly, vec!["tryb ciemny (było: auto)".to_owned()]);
         assert!(a.stdout.contains("Przywróciłem ustawienia R58"));
         assert!(a.stderr.contains("Na telefonie zostały ustawienia"));
         let (ile_wywolan, pierwszy_serial, pierwszy_program) = {
             let wywolania = a.urzadzenie.as_ref().unwrap().wywolania.borrow();
-            (
-                wywolania.len(),
-                wywolania[0].0.clone(),
-                wywolania[0].1.clone(),
-            )
+            (wywolania.len(), wywolania[0].0.clone(), wywolania[0].1.clone())
         };
         assert_eq!(ile_wywolan, 1);
         assert_eq!(pierwszy_serial, "R58");
         assert_eq!(pierwszy_program, "/x/adb");
         let widoczne_b: HashSet<String> = HashSet::from(["B".to_owned()]);
-        let zostaly =
-            przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_b)).unwrap();
+        let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_b)).unwrap();
         assert!(zostaly.contains(&"rozmiar czcionki (było: 1.15)".to_owned()));
         assert!(zostaly.contains(&"tryb ciemny (było: auto)".to_owned()));
         a.urzadzenie = None;
@@ -3606,7 +3463,11 @@ mod testy {
         assert_eq!(zostaly.len(), 2);
         let _ = fs::remove_file(zlacz(&u.stan, PRZYWROCENIA));
         assert!(zalegle_przywrocenia(&mut a, &u).unwrap().is_empty());
-        assert!(przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], None).unwrap().is_empty());
+        assert!(
+            przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], None)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3629,7 +3490,11 @@ mod testy {
         assert!(tekst_l.contains("8.4 MB"));
         assert!(tekst_l.contains(LICENCJA_URL));
         a.rozmiary.insert(PLATFORM_TOOLS.to_owned(), Some(0.0));
-        assert!(tekst_licencji(&mut a, Some(Path::new("/app")), None).unwrap().contains("ok. 8 MB"));
+        assert!(
+            tekst_licencji(&mut a, Some(Path::new("/app")), None)
+                .unwrap()
+                .contains("ok. 8 MB")
+        );
         a.rozmiary.insert(PLATFORM_TOOLS.to_owned(), None);
         assert!(tekst_licencji(&mut a, None, None).unwrap().contains("ok. 8 MB"));
         a.rozmiary.insert(PLATFORM_TOOLS.to_owned(), Some(9.0));
@@ -3779,7 +3644,11 @@ mod testy {
             telefon_prywatny: true,
             ..ArgOn::default()
         };
-        assert_eq_2(polecenie_on(&mut c, &uc, &arg, &mut || Ok(())).unwrap(), &c.stderr, "naraz");
+        assert_eq_2(
+            polecenie_on(&mut c, &uc, &arg, &mut || Ok(())).unwrap(),
+            &c.stderr,
+            "naraz",
+        );
 
         let mut d = atrapa(&t);
         let ud = d.u.clone();
@@ -3918,20 +3787,13 @@ mod testy {
         assert_eq!(st["wifi"], json!("192.168.1.20:37123"));
         assert_eq!(st["serial"], json!("192.168.1.20:37123"));
         assert!(b.stdout.contains("Sparowano z 192.168.1.20:41234"));
-        let wywolania: Vec<Vec<String>> = b
-            .wywolania_adb
-            .iter()
-            .map(|(_, argv, _)| argv.clone())
-            .collect();
+        let wywolania: Vec<Vec<String>> = b.wywolania_adb.iter().map(|(_, argv, _)| argv.clone()).collect();
         assert!(wywolania.contains(&vec![
             "pair".to_owned(),
             "192.168.1.20:41234".to_owned(),
             "123456".to_owned()
         ]));
-        assert!(wywolania.contains(&vec![
-            "connect".to_owned(),
-            "192.168.1.20:37123".to_owned()
-        ]));
+        assert!(wywolania.contains(&vec!["connect".to_owned(), "192.168.1.20:37123".to_owned()]));
 
         let mut c = atrapa(&t);
         let uc = c.u.clone();
@@ -3972,7 +3834,10 @@ mod testy {
         let mut a = atrapa(&t);
         let u = a.u.clone();
         a.natywnie = false;
-        assert_eq!(polecenie_off(&mut a, &u, &ArgOff::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_off(&mut a, &u, &ArgOff::default(), &mut || Ok(())).unwrap(),
+            1
+        );
 
         let mut b = atrapa(&t);
         let ub = b.u.clone();
@@ -3985,30 +3850,30 @@ mod testy {
         odpowiedz(&mut b, 0, "");
         odpowiedz(&mut b, 0, "");
         odpowiedz(&mut b, 0, "");
-        assert_eq!(polecenie_off(&mut b, &ub, &ArgOff::default(), &mut || Ok(())).unwrap(), 0);
+        assert_eq!(
+            polecenie_off(&mut b, &ub, &ArgOff::default(), &mut || Ok(())).unwrap(),
+            0
+        );
         let argv: Vec<Vec<String>> = b.wywolania_adb.iter().map(|(_, v, _)| v.clone()).collect();
         assert_eq!(argv[0], vec!["start-server".to_owned()]);
-        assert_eq!(
-            argv[1],
-            vec!["disconnect".to_owned(), "192.168.1.20:37123".to_owned()]
-        );
+        assert_eq!(argv[1], vec!["disconnect".to_owned(), "192.168.1.20:37123".to_owned()]);
         assert_eq!(argv[2], vec!["kill-server".to_owned()]);
         assert_eq!(stan_androida(&ub)["wlaczony"], json!(false));
 
         let mut c = atrapa(&t);
         let uc = c.u.clone();
-        zapisz_stan(
-            &uc,
-            &json!({"wlaczony": true, "wifi": "192.168.1.20:37123"}),
-        )
-        .unwrap();
+        zapisz_stan(&uc, &json!({"wlaczony": true, "wifi": "192.168.1.20:37123"})).unwrap();
         c.adb = Some(PathBuf::from("/x/adb"));
         odpowiedz(&mut c, 0, "");
         odpowiedz(&mut c, 0, "");
         odpowiedz(&mut c, 0, "");
         let arg = ArgOff { zostaw_adb: true };
         assert_eq!(polecenie_off(&mut c, &uc, &arg, &mut || Ok(())).unwrap(), 0);
-        assert!(!c.wywolania_adb.iter().any(|(_, v, _)| v == &vec!["kill-server".to_owned()]));
+        assert!(
+            !c.wywolania_adb
+                .iter()
+                .any(|(_, v, _)| v == &vec!["kill-server".to_owned()])
+        );
 
         let mut d = atrapa(&t);
         let ud = d.u.clone();
@@ -4025,7 +3890,10 @@ mod testy {
         d.adb = Some(PathBuf::from("/x/adb"));
         odpowiedz(&mut d, 0, "");
         odpowiedz(&mut d, 0, "");
-        assert_eq!(polecenie_off(&mut d, &ud, &ArgOff::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_off(&mut d, &ud, &ArgOff::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(d.stderr.contains("Na telefonie zostały"));
         assert_eq!(stan_androida(&ud)["wlaczony"], json!(false));
     }
@@ -4043,18 +3911,27 @@ mod testy {
         let mut a = atrapa(&t);
         let u = a.u.clone();
         a.natywnie = false;
-        assert_eq!(polecenie_ekran(&mut a, &u, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut a, &u, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
 
         let mut b = atrapa(&t);
         let ub = b.u.clone();
         b.env_os = klucz_tekst("HERMES_KANBAN_TASK");
-        assert_eq!(polecenie_ekran(&mut b, &ub, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut b, &ub, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(b.stderr.contains("Okno z ekranem telefonu otwiera tylko właściciel"));
 
         let mut c = atrapa(&t);
         let uc = c.u.clone();
         zapisz_stan(&uc, &json!({"wlaczony": false})).unwrap();
-        assert_eq!(polecenie_ekran(&mut c, &uc, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut c, &uc, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(c.stderr.contains("Telefon testowy jest wyłączony"));
 
         let mut d = atrapa(&t);
@@ -4073,7 +3950,10 @@ mod testy {
         zapisz_stan(&ue, &json!({"wlaczony": true, "serial": "R58"})).unwrap();
         e.adb = Some(PathBuf::from("/x/adb"));
         e.platforma = "linux-arm64".to_owned();
-        assert_eq!(polecenie_ekran(&mut e, &ue, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut e, &ue, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(e.stderr.contains("scrcpy nie ma wydania na Linux arm64"));
 
         let mut f = atrapa(&t);
@@ -4082,7 +3962,10 @@ mod testy {
         f.adb = Some(PathBuf::from("/x/adb"));
         f.platforma = "windows-x64".to_owned();
         f.terminal_wejscie = false;
-        assert_eq!(polecenie_ekran(&mut f, &uf, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut f, &uf, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(f.stdout.contains("licencji"));
 
         let mut g = atrapa(&t);
@@ -4160,7 +4043,10 @@ mod testy {
             "List of devices attached\nR58 device model:SM_A515F\n",
             WynikOkna::Zakonczyl(3),
         );
-        assert_eq!(polecenie_ekran(&mut j, &uj, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut j, &uj, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(j.stderr.contains("scrcpy zakończył się od razu (kod 3)"));
         assert!(j.stderr.contains("scrcpy.log"));
 
@@ -4171,14 +4057,20 @@ mod testy {
         k.scrcpy = Some(PathBuf::from("/x/scrcpy/scrcpy"));
         odpowiedz(&mut k, 0, "List of devices attached\nR58 device\n");
         k.okno_wynik = Some(Err(BladOkna::OSError("brak".to_owned())));
-        assert_eq!(polecenie_ekran(&mut k, &uk, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut k, &uk, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(k.stderr.contains("nie uruchomię scrcpy (brak)"));
 
         let mut l = atrapa(&t);
         let ul = l.u.clone();
         zapisz_stan(&ul, &json!({"wlaczony": true, "serial": null})).unwrap();
         ekran_sukces(&mut l, "List of devices attached\n", WynikOkna::Czeka);
-        assert_eq!(polecenie_ekran(&mut l, &ul, &ArgEkran::default(), &mut || Ok(())).unwrap(), 1);
+        assert_eq!(
+            polecenie_ekran(&mut l, &ul, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
         assert!(l.stderr.contains("brak gotowego urządzenia"));
     }
 
@@ -4267,10 +4159,7 @@ mod testy {
         let ub = b.u.clone();
         b.platforma = "windows-x64".to_owned();
         let w = sprawdzenia_test(&mut b, &ub).unwrap();
-        let mapa: HashMap<String, Value> = w
-            .into_iter()
-            .map(|x| (napis(&x, "nazwa"), x))
-            .collect();
+        let mapa: HashMap<String, Value> = w.into_iter().map(|x| (napis(&x, "nazwa"), x)).collect();
         assert_eq!(mapa["telefon (adb)"]["stan"], json!("ok"));
         assert!(napis(&mapa["telefon (adb)"], "opis").contains("jarvo android on"));
         assert_eq!(mapa["ekran telefonu"]["stan"], json!("ok"));
@@ -4278,10 +4167,7 @@ mod testy {
 
         zapisz_stan(&ub, &json!({"wlaczony": true})).unwrap();
         let w = sprawdzenia_test(&mut b, &ub).unwrap();
-        let mapa: HashMap<String, Value> = w
-            .into_iter()
-            .map(|x| (napis(&x, "nazwa"), x))
-            .collect();
+        let mapa: HashMap<String, Value> = w.into_iter().map(|x| (napis(&x, "nazwa"), x)).collect();
         assert_eq!(mapa["telefon (adb)"]["stan"], json!("uwaga"));
         assert!(napis(&mapa["telefon (adb)"], "opis").contains("brak adb"));
 
@@ -4290,7 +4176,10 @@ mod testy {
         let uc = c.u.clone();
         c.platforma = "linux-arm64".to_owned();
         let w = sprawdzenia_test(&mut c, &uc).unwrap();
-        assert!(w.iter().any(|x| napis(x, "opis").contains("nie ma wydania na Linux arm64")));
+        assert!(
+            w.iter()
+                .any(|x| napis(x, "opis").contains("nie ma wydania na Linux arm64"))
+        );
 
         let td = Katalog::nowy();
         let mut d = atrapa(&td);
@@ -4298,10 +4187,7 @@ mod testy {
         d.adb = Some(PathBuf::from("/x/adb"));
         odpowiedz(&mut d, 0, "Version 37.0.1-15733141");
         let w = sprawdzenia_test(&mut d, &ud).unwrap();
-        let mapa: HashMap<String, Value> = w
-            .into_iter()
-            .map(|x| (napis(&x, "nazwa"), x))
-            .collect();
+        let mapa: HashMap<String, Value> = w.into_iter().map(|x| (napis(&x, "nazwa"), x)).collect();
         assert_eq!(mapa["telefon (adb)"]["stan"], json!("ok"));
         assert!(napis(&mapa["telefon (adb)"], "opis").contains("37.0.1"));
         assert_eq!(d.wywolania_adb.len(), 1);
@@ -4310,17 +4196,15 @@ mod testy {
         zapisz_stan(&ud, &json!({"wlaczony": true, "serial": "R58"})).unwrap();
         odpowiedz(&mut d, 0, "Version 37.0.1-15733141");
         let w = sprawdzenia_test(&mut d, &ud).unwrap();
-        let mapa: HashMap<String, Value> = w
-            .into_iter()
-            .map(|x| (napis(&x, "nazwa"), x))
-            .collect();
+        let mapa: HashMap<String, Value> = w.into_iter().map(|x| (napis(&x, "nazwa"), x)).collect();
         assert!(napis(&mapa["telefon (adb)"], "opis").contains(", urządzenie R58"));
 
         odpowiedz(&mut d, 1, "");
         let w = sprawdzenia_test(&mut d, &ud).unwrap();
-        assert!(w
-            .iter()
-            .any(|x| napis(x, "stan") == "uwaga" && napis(x, "opis").contains("się nie uruchamia")));
+        assert!(
+            w.iter()
+                .any(|x| napis(x, "stan") == "uwaga" && napis(x, "opis").contains("się nie uruchamia"))
+        );
 
         plik(
             &zlacz(&ud.stan, PRZYWROCENIA),
@@ -4328,15 +4212,13 @@ mod testy {
         );
         let mut ur = AtrapaUrzadzenie::default();
         ur.znane.insert("font_scale".to_owned());
-        ur.opisy.insert("font_scale".to_owned(), "rozmiar czcionki (było: 1.15)".to_owned());
+        ur.opisy
+            .insert("font_scale".to_owned(), "rozmiar czcionki (było: 1.15)".to_owned());
         d.urzadzenie = Some(ur);
         d.scrcpy = Some(PathBuf::from("/x/scrcpy"));
         odpowiedz(&mut d, 0, "Version 37.0.1-15733141");
         let w = sprawdzenia_test(&mut d, &ud).unwrap();
-        let mapa: HashMap<String, Value> = w
-            .into_iter()
-            .map(|x| (napis(&x, "nazwa"), x))
-            .collect();
+        let mapa: HashMap<String, Value> = w.into_iter().map(|x| (napis(&x, "nazwa"), x)).collect();
         assert_eq!(mapa["ustawienia telefonu"]["stan"], json!("uwaga"));
         assert!(napis(&mapa["ustawienia telefonu"], "opis").contains("rozmiar czcionki"));
         assert!(napis(&mapa["ustawienia telefonu"], "rada").contains("jarvo android off"));

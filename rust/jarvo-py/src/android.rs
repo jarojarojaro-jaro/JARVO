@@ -4,12 +4,10 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::android as rdzen;
 use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::Blad;
-use pyo3::exceptions::{
-    PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
@@ -264,20 +262,14 @@ impl<'py> PySasiad<'py> {
         self.py.import("sys")?.getattr("stdin")
     }
 
-    fn uruchom_okno_wywolaj(
-        &self,
-        argv: &[String],
-        kw: &rdzen::OknoKw,
-    ) -> PyResult<Result<rdzen::WynikOkna, String>> {
+    fn uruchom_okno_wywolaj(&self, argv: &[String], kw: &rdzen::OknoKw) -> PyResult<Result<rdzen::WynikOkna, String>> {
         let py = self.py;
         let (f, _) = funkcja_modulu(py, "uruchom_okno")?;
         let subprocess = py.import("subprocess")?;
         let argv_list = PyList::new(py, argv)?;
         let proc = {
             let builtins = py.import("builtins")?;
-            let log_plik = builtins
-                .getattr("open")?
-                .call1((sciezka_py(py, &kw.log)?, "ab"))?;
+            let log_plik = builtins.getattr("open")?.call1((sciezka_py(py, &kw.log)?, "ab"))?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("stdin", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("stdout", &log_plik)?;
@@ -349,11 +341,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         }
     }
 
-    fn program_narzedzia(
-        &mut self,
-        wpis: Option<&Value>,
-        nazwa: &str,
-    ) -> Result<Option<PathBuf>, BladWywolania> {
+    fn program_narzedzia(&mut self, wpis: Option<&Value>, nazwa: &str) -> Result<Option<PathBuf>, BladWywolania> {
         let py = self.py;
         let przy = self.przy_uzyciu()?;
         let wpis_py = match wpis {
@@ -368,11 +356,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         }
     }
 
-    fn narzedzie(
-        &mut self,
-        _u: &Uklad,
-        nazwa: &str,
-    ) -> Result<Value, rdzen::BladNarzedzia<BladWywolania>> {
+    fn narzedzie(&mut self, _u: &Uklad, nazwa: &str) -> Result<Value, rdzen::BladNarzedzia<BladWywolania>> {
         let u = self.u_py().map_err(rdzen::BladNarzedzia::Inny)?;
         let py = self.py;
         let przy = match self.przy_uzyciu() {
@@ -402,9 +386,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
                 };
                 if e.is_instance(py, &typ) {
                     match e.value(py).str() {
-                        Ok(s) => Err(rdzen::BladNarzedzia::PrzyUzyciu(
-                            s.to_string_lossy().into_owned(),
-                        )),
+                        Ok(s) => Err(rdzen::BladNarzedzia::PrzyUzyciu(s.to_string_lossy().into_owned())),
                         Err(e2) => Err(rdzen::BladNarzedzia::Inny(BladWywolania(e2))),
                     }
                 } else {
@@ -417,9 +399,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
     fn rozmiar_mb(&mut self, app: &Path, nazwa: &str) -> Result<Option<f64>, BladWywolania> {
         let py = self.py;
         let przy = self.przy_uzyciu()?;
-        let w = przy
-            .getattr("rozmiar_mb")?
-            .call1((sciezka_py(py, app)?, nazwa))?;
+        let w = przy.getattr("rozmiar_mb")?.call1((sciezka_py(py, app)?, nazwa))?;
         if w.is_none() {
             Ok(None)
         } else {
@@ -453,13 +433,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         Ok(self.czytaj_linie(&obj)?)
     }
 
-    fn wypisz(
-        &mut self,
-        gdzie: rdzen::Wyjscie,
-        tekst: &str,
-        koniec: &str,
-        flush: bool,
-    ) -> Result<(), BladWywolania> {
+    fn wypisz(&mut self, gdzie: rdzen::Wyjscie, tekst: &str, koniec: &str, flush: bool) -> Result<(), BladWywolania> {
         let py = self.py;
         let sys = py.import("sys")?;
         let file = match gdzie {
@@ -476,9 +450,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         if flush {
             kwargs.set_item("flush", true)?;
         }
-        py.import("builtins")?
-            .getattr("print")?
-            .call((tekst,), Some(&kwargs))?;
+        py.import("builtins")?.getattr("print")?.call((tekst,), Some(&kwargs))?;
         Ok(())
     }
 
@@ -488,10 +460,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         Ok(uklad_z(&w)?)
     }
 
-    fn urzadzenie_floty(
-        &mut self,
-        _u: &Uklad,
-    ) -> Result<Option<Self::Urzadzenie>, BladWywolania> {
+    fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, BladWywolania> {
         let u = self.u_py()?;
         let modul = zaladuj_urzadzenie(self.py, &u)?;
         Ok(modul.map(|modul| UrzadzeniePy { modul }))
@@ -521,20 +490,13 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         Ok(wynik)
     }
 
-    fn dopisz(
-        &mut self,
-        _u: &Uklad,
-        rodzaj: &str,
-        szczegoly: &Value,
-    ) -> Result<Value, BladWywolania> {
+    fn dopisz(&mut self, _u: &Uklad, rodzaj: &str, szczegoly: &Value) -> Result<Value, BladWywolania> {
         let py = self.py;
         let u = self.u_py()?;
         let zmiany = self.zmiany_hosta()?;
         let szczeg_py = z_json(py, szczegoly)?;
         let kwargs = szczeg_py.cast::<PyDict>()?.clone();
-        let w = zmiany
-            .getattr("dopisz")?
-            .call((u, rodzaj), Some(&kwargs))?;
+        let w = zmiany.getattr("dopisz")?.call((u, rodzaj), Some(&kwargs))?;
         Ok(wartosc_py(&w)?)
     }
 
@@ -549,20 +511,13 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         Ok(wynik)
     }
 
-    fn zapomnij(
-        &mut self,
-        _u: &Uklad,
-        rodzaj: &str,
-        szczegoly: &Value,
-    ) -> Result<i64, BladWywolania> {
+    fn zapomnij(&mut self, _u: &Uklad, rodzaj: &str, szczegoly: &Value) -> Result<i64, BladWywolania> {
         let py = self.py;
         let u = self.u_py()?;
         let zmiany = self.zmiany_hosta()?;
         let szczeg_py = z_json(py, szczegoly)?;
         let kwargs = szczeg_py.cast::<PyDict>()?.clone();
-        let w = zmiany
-            .getattr("zapomnij")?
-            .call((u, rodzaj), Some(&kwargs))?;
+        let w = zmiany.getattr("zapomnij")?.call((u, rodzaj), Some(&kwargs))?;
         Ok(w.extract::<i64>()?)
     }
 
@@ -575,9 +530,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
     fn krotka_sciezka(&mut self, p: &Path) -> Result<PathBuf, BladWywolania> {
         let py = self.py;
         let sciezki = py.import("jarvo.sciezki")?;
-        let w = sciezki
-            .getattr("krotka_sciezka")?
-            .call1((sciezka_py(py, p)?,))?;
+        let w = sciezki.getattr("krotka_sciezka")?.call1((sciezka_py(py, p)?,))?;
         Ok(sciezka_z(&w)?)
     }
 
@@ -665,8 +618,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         let py = self.py;
         let (f, podmieniona) = funkcja_modulu(py, "uruchom_adb")?;
         if !podmieniona {
-            return rdzen::uruchom_adb(program, argv, env, czas, przerwanie)
-                .map_err(BladWywolania::from);
+            return rdzen::uruchom_adb(program, argv, env, czas, przerwanie).map_err(BladWywolania::from);
         }
         let argv_py = PyList::new(py, argv)?;
         let env_py = slownik_z_par(py, env)?;
@@ -694,19 +646,13 @@ struct UrzadzeniePy<'py> {
 impl<'py> rdzen::UrzadzenieFloty<BladWywolania> for UrzadzeniePy<'py> {
     fn znany(&mut self, wpis: &Value) -> Result<bool, BladWywolania> {
         let py = self.modul.py();
-        let w = self
-            .modul
-            .getattr("_znany")?
-            .call1((z_json(py, wpis)?,))?;
+        let w = self.modul.getattr("_znany")?.call1((z_json(py, wpis)?,))?;
         Ok(w.is_truthy()?)
     }
 
     fn opis(&mut self, wpis: &Value) -> Result<String, BladWywolania> {
         let py = self.modul.py();
-        let w = self
-            .modul
-            .getattr("opis")?
-            .call1((z_json(py, wpis)?,))?;
+        let w = self.modul.getattr("opis")?.call1((z_json(py, wpis)?,))?;
         Ok(tekst_py(&w)?)
     }
 
@@ -721,14 +667,8 @@ impl<'py> rdzen::UrzadzenieFloty<BladWywolania> for UrzadzeniePy<'py> {
         let kwargs = PyDict::new(py);
         kwargs.set_item("korzen", sciezka_py(py, korzen)?)?;
         kwargs.set_item("env", slownik_z_par(py, env)?)?;
-        let adb = self
-            .modul
-            .getattr("Adb")?
-            .call((serial, program), Some(&kwargs))?;
-        let w = self
-            .modul
-            .getattr("przywroc_zalegle")?
-            .call1((adb,))?;
+        let adb = self.modul.getattr("Adb")?.call((serial, program), Some(&kwargs))?;
+        let w = self.modul.getattr("przywroc_zalegle")?.call1((adb,))?;
         let para = w.cast::<PyTuple>()?;
         let przywrocone: Vec<String> = para.get_item(0)?.extract()?;
         let nie: Vec<String> = para.get_item(1)?.extract()?;
@@ -736,10 +676,7 @@ impl<'py> rdzen::UrzadzenieFloty<BladWywolania> for UrzadzeniePy<'py> {
     }
 }
 
-fn zaladuj_urzadzenie<'py>(
-    py: Python<'py>,
-    u_py: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn zaladuj_urzadzenie<'py>(py: Python<'py>, u_py: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let przy = py.import("jarvo.przy_uzyciu")?;
     let app = przy.getattr("app_instalacji")?.call1((u_py,))?;
     let app = sciezka_z(&app)?;
@@ -755,9 +692,7 @@ fn zaladuj_urzadzenie<'py>(
     let spec = importlib_util
         .getattr("spec_from_file_location")?
         .call1(("jarvo_urzadzenie_floty", sciezka_py(py, &p)?))?;
-    let modul = importlib_util
-        .getattr("module_from_spec")?
-        .call1((&spec,))?;
+    let modul = importlib_util.getattr("module_from_spec")?.call1((&spec,))?;
     spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
     Ok(Some(modul))
 }
@@ -780,13 +715,7 @@ fn pusta_krotka() -> Py<PyAny> {
 
 #[pyfunction]
 #[pyo3(signature = (nazwa, stan, opis, rada=""))]
-fn _wynik<'py>(
-    py: Python<'py>,
-    nazwa: &str,
-    stan: &str,
-    opis: &str,
-    rada: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _wynik<'py>(py: Python<'py>, nazwa: &str, stan: &str, opis: &str, rada: &str) -> PyResult<Bound<'py, PyAny>> {
     z_json(py, &rdzen::_wynik(nazwa, stan, opis, rada))
 }
 
@@ -862,11 +791,7 @@ fn _w_korzeniu(py: Python<'_>, p: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> Py
 
 #[pyfunction]
 #[pyo3(signature = (u, nazwy=domyslne_nazwy()))]
-fn slady_przed<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    nazwy: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn slady_przed<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, nazwy: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let mut lista = Vec::new();
     for x in nazwy.try_iter()? {
@@ -881,11 +806,7 @@ fn slady_przed<'py>(
 }
 
 #[pyfunction]
-fn slady_po<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    przed: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
+fn slady_po<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, przed: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let mut pary = Vec::new();
     for para in przed.call_method0("items")?.try_iter()? {
@@ -897,10 +818,7 @@ fn slady_po<'py>(
     let wynik = rdzen::slady_po(&mut sasiad, &u, &pary).map_err(|e| e.0)?;
     let lista = PyList::new(
         py,
-        wynik
-            .iter()
-            .map(|p| sciezka_py(py, p))
-            .collect::<PyResult<Vec<_>>>()?,
+        wynik.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
     )?;
     Ok(lista)
 }
@@ -964,11 +882,7 @@ fn uruchom_adb<'py>(
 }
 
 #[pyfunction]
-fn wersja_adb(
-    py: Python<'_>,
-    program: &Bound<'_, PyAny>,
-    env: &Bound<'_, PyAny>,
-) -> PyResult<Option<String>> {
+fn wersja_adb(py: Python<'_>, program: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     let mut sasiad = PySasiad::nowy(py, None);
     let program = tekst_py(program)?;
     let env = pary_slownika(env)?;
@@ -983,13 +897,7 @@ fn wersja_adb(
 #[pyfunction]
 fn urzadzenia<'py>(py: Python<'py>, tekst: &str) -> PyResult<Bound<'py, PyList>> {
     let lista = rdzen::urzadzenia(tekst);
-    PyList::new(
-        py,
-        lista
-            .iter()
-            .map(|v| z_json(py, v))
-            .collect::<PyResult<Vec<_>>>()?,
-    )
+    PyList::new(py, lista.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)
 }
 
 #[pyfunction]
@@ -1007,13 +915,7 @@ fn lista_urzadzen<'py>(
         rdzen::lista_urzadzen(&mut sasiad, &program, &env, &mut przerwanie)
     };
     let (lista, blad) = z_wynikiem(wynik, &mut sygnaly)?;
-    let lista = PyList::new(
-        py,
-        lista
-            .iter()
-            .map(|v| z_json(py, v))
-            .collect::<PyResult<Vec<_>>>()?,
-    )?;
+    let lista = PyList::new(py, lista.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)?;
     Ok((lista, blad))
 }
 
@@ -1031,10 +933,7 @@ fn wybierz(
     }
     let chce = opcjonalny_napis(chce)?;
     let poprzedni = opcjonalny_napis(poprzedni)?;
-    py_wynik(
-        py,
-        rdzen::wybierz(&wartosci, chce.as_deref(), poprzedni.as_deref()),
-    )
+    py_wynik(py, rdzen::wybierz(&wartosci, chce.as_deref(), poprzedni.as_deref()))
 }
 
 #[pyfunction]
@@ -1062,19 +961,13 @@ fn _android_wersja(
 }
 
 #[pyfunction]
-fn _urzadzenie_floty<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _urzadzenie_floty<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let _ = uklad_z(u)?;
     zaladuj_urzadzenie(py, u)
 }
 
 #[pyfunction]
-fn zalegle_przywrocenia<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn zalegle_przywrocenia<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let zalegle = rdzen::zalegle_przywrocenia(&mut sasiad, &u).map_err(|e| e.0)?;
     let dict = PyDict::new(py);
@@ -1110,22 +1003,14 @@ fn przywroc_zalegle(
 }
 
 #[pyfunction]
-fn _odmowa_floty(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    co: &str,
-) -> PyResult<Option<i32>> {
+fn _odmowa_floty(py: Python<'_>, u: &Bound<'_, PyAny>, co: &str) -> PyResult<Option<i32>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     rdzen::_odmowa_floty(&mut sasiad, &u, co).map_err(|e| e.0)
 }
 
 #[pyfunction]
 #[pyo3(signature = (app=None, u=None))]
-fn tekst_licencji(
-    py: Python<'_>,
-    app: Option<&Bound<'_, PyAny>>,
-    u: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
+fn tekst_licencji(py: Python<'_>, app: Option<&Bound<'_, PyAny>>, u: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let app = match app {
         Some(a) if a.is_truthy()? => Some(sciezka_z(a)?),
         _ => None,
@@ -1277,10 +1162,7 @@ fn polecenie_ekran(
 }
 
 #[pyfunction]
-fn opis_stanu<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn opis_stanu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let mut sygnaly = Sygnaly::nowe();
     let wynik = {
@@ -1326,13 +1208,7 @@ fn sprawdzenia<'py>(
         rdzen::sprawdzenia(&mut sasiad, &u, &mut przerwanie)
     };
     let wyniki = z_wynikiem(wynik, &mut sygnaly)?;
-    PyList::new(
-        py,
-        wyniki
-            .iter()
-            .map(|v| z_json(py, v))
-            .collect::<PyResult<Vec<_>>>()?,
-    )
+    PyList::new(py, wyniki.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)
 }
 
 fn dodaj_parser<'py>(
@@ -1350,11 +1226,7 @@ fn dodaj_parser<'py>(
     rodzic.call_method("add_parser", (nazwa,), Some(&kw))
 }
 
-fn dodaj_arg_store_true(
-    parser: &Bound<'_, PyAny>,
-    flaga: &str,
-    help: Option<&str>,
-) -> PyResult<()> {
+fn dodaj_arg_store_true(parser: &Bound<'_, PyAny>, flaga: &str, help: Option<&str>) -> PyResult<()> {
     let kw = PyDict::new(parser.py());
     kw.set_item("action", "store_true")?;
     if let Some(help) = help {
@@ -1364,12 +1236,7 @@ fn dodaj_arg_store_true(
     Ok(())
 }
 
-fn dodaj_arg_wartosc(
-    parser: &Bound<'_, PyAny>,
-    flaga: &str,
-    metavar: &str,
-    help: &str,
-) -> PyResult<()> {
+fn dodaj_arg_wartosc(parser: &Bound<'_, PyAny>, flaga: &str, metavar: &str, help: &str) -> PyResult<()> {
     let kw = PyDict::new(parser.py());
     kw.set_item("metavar", metavar)?;
     kw.set_item("help", help)?;
@@ -1387,11 +1254,7 @@ fn dodaj_arg_rozmiar(parser: &Bound<'_, PyAny>) -> PyResult<()> {
     Ok(())
 }
 
-fn ustaw_domyslne(
-    parser: &Bound<'_, PyAny>,
-    funkcja: &Bound<'_, PyAny>,
-    json: Option<bool>,
-) -> PyResult<()> {
+fn ustaw_domyslne(parser: &Bound<'_, PyAny>, funkcja: &Bound<'_, PyAny>, json: Option<bool>) -> PyResult<()> {
     let kw = PyDict::new(parser.py());
     kw.set_item("funkcja", funkcja)?;
     if let Some(j) = json {
@@ -1485,24 +1348,9 @@ fn dodaj_polecenia_impl(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> 
         Some("bez zatrzymania serwera adb (np. dla Android Studio)"),
     )?;
     ustaw_domyslne(&k, &polecenie_off, None)?;
-    let k = dodaj_parser(
-        py,
-        &t,
-        "ekran",
-        "ekran telefonu w osobnym oknie (scrcpy)",
-        None,
-    )?;
-    dodaj_arg_wartosc(
-        &k,
-        "--urzadzenie",
-        "SERIAL",
-        "inne urządzenie niż urządzenie floty",
-    )?;
-    dodaj_arg_store_true(
-        &k,
-        "--bez-dzwieku",
-        Some("bez przekazywania dźwięku z telefonu"),
-    )?;
+    let k = dodaj_parser(py, &t, "ekran", "ekran telefonu w osobnym oknie (scrcpy)", None)?;
+    dodaj_arg_wartosc(&k, "--urzadzenie", "SERIAL", "inne urządzenie niż urządzenie floty")?;
+    dodaj_arg_store_true(&k, "--bez-dzwieku", Some("bez przekazywania dźwięku z telefonu"))?;
     dodaj_arg_rozmiar(&k)?;
     let suppress = argparse.getattr("SUPPRESS")?;
     let suppress_str = suppress.extract::<String>()?;
