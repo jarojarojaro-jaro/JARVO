@@ -1617,7 +1617,7 @@ def test_narzedzia_npm_floty_krok_instalatora_i_drugi_przebieg(tmp_path, stanowi
     assert potrzeby["cache npm narzędzi floty"].zostaje == 0 and potrzeby["cache npm narzędzi floty"].gdzie == u.cache
     dom = tmp_path / "dom-hf"
     (dom / ".hyperframes").mkdir(parents=True)                         # był przed Jarvem: zostaje bez wpisu
-    monkeypatch.setattr(instalator.Path, "home", staticmethod(lambda: dom))
+    monkeypatch.setenv("USERPROFILE" if WINDOWS else "HOME", str(dom))
     assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
     katalogi = [w["szczegoly"] for w in s["zmiany"].lista if w["rodzaj"] == "katalog"]
     assert katalogi == [{"sciezka": str(dom / ".cache" / "hyperframes"),
