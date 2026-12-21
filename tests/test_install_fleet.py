@@ -708,8 +708,12 @@ def test_opcje_prawdziwego_build_py():
     assert not any(o.startswith("--opt") for o in znane)
 
 
-def test_argumenty_namespace_kontenera_jak_install_fleet_sh():
+def test_argumenty_namespace_domyslne_z_ukladu_natywnego(tmp_path, monkeypatch):
+    from jarvo import sciezki
+
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "root"))
+    u = sciezki.uklad()
     a = install_fleet.parser().parse_args([])
     assert isinstance(a, argparse.Namespace)
-    assert (a.dane, a.build, a.sekrety) == ("/opt/data", "/opt/jarvo/build", "/opt/jarvo/secrets")
-    assert not a.natywnie and not a.bez_sekretow                                  # kontener: profile z --alias
+    assert (a.dane, a.build, a.sekrety) == (str(u.dane), str(u.build), None)
+    assert not a.natywnie and not a.bez_sekretow

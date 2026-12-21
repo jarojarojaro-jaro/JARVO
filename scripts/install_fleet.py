@@ -90,7 +90,7 @@ if str(SKRYPTY) not in sys.path:
     sys.path.insert(0, str(SKRYPTY))                # pomocnicy (merge_env, share_keys…) i fleetlib
 if str(SKRYPTY.parent) not in sys.path:
     sys.path.append(str(SKRYPTY.parent))            # pakiet jarvo (zapis atomowy, chron) na końcu: niczego nie zasłoni
-from jarvo import przenosne  # noqa: E402
+from jarvo import przenosne, sciezki  # noqa: E402
 
 WINDOWS = os.name == "nt"
 ORKIESTRATOR = "jarvo"
@@ -454,7 +454,7 @@ class Flota:
         self.dane = Path(a.dane).absolute()
         self.build = Path(a.build).absolute()
         self.repo = Path(a.repo).absolute()
-        self.sekrety = None if a.bez_sekretow else Path(a.sekrety)
+        self.sekrety = None if (a.bez_sekretow or not a.sekrety) else Path(a.sekrety)
         self.narzedzia = Path(a.narzedzia).absolute() if a.narzedzia else self.dane / "jarvo" / "narzedzia"
         self.hermes_python = str(a.hermes_python or sys.executable)
         self.pierwsza, self.wznow, self.natywnie = a.first_run, a.resume_cron, a.natywnie
@@ -1155,12 +1155,13 @@ class Flota:
 
 
 def parser() -> argparse.ArgumentParser:
+    u = sciezki.uklad()
     ap = argparse.ArgumentParser(description="Instalacja albo aktualizacja floty Jarva z buildu "
                                              "(docs/NATYWNIE.md S07).")
-    ap.add_argument("--dane", default="/opt/data", help="HERMES_HOME instalacji (kontener: /opt/data)")
-    ap.add_argument("--build", default="/opt/jarvo/build", help="wynik scripts/build.py (kontener: /opt/jarvo/build)")
+    ap.add_argument("--dane", default=str(u.dane), help="HERMES_HOME instalacji (domyślnie układ natywny)")
+    ap.add_argument("--build", default=str(u.build), help="wynik scripts/build.py (domyślnie układ natywny)")
     ap.add_argument("--repo", default=str(SKRYPTY.parent), help="kod Jarva (domyślnie repo tego skryptu)")
-    ap.add_argument("--sekrety", default="/opt/jarvo/secrets", help="host.env i <agent>.env (kontener)")
+    ap.add_argument("--sekrety", default=None, help="opcjonalny katalog sekretów (host.env i <agent>.env)")
     ap.add_argument("--bez-sekretow", action="store_true", help="bez katalogu sekretów (natywnie są w .env w <dane>)")
     ap.add_argument("--narzedzia", default=None,
                     help="narzędzia floty instalowane w locie (kontener <dane>/jarvo/narzedzia, natywnie "
