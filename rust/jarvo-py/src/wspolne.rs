@@ -41,6 +41,13 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Autostart => crate::autostart::BladAutostartu::new_err(tekst),
+            Rodzaj::Programy => crate::bin_floty::BladProgramow::new_err(tekst),
+            Rodzaj::Model => crate::modele::BladModelu::new_err(tekst),
+            Rodzaj::Python => PyRuntimeError::new_err(tekst),
+            Rodzaj::LokalnyInstalator => crate::lokalny_instalator::wyjatek_instalatora(py, &tekst),
+            Rodzaj::Sieci => crate::panel_siec::BladSieci::new_err(tekst),
+            Rodzaj::Indeks => pyo3::exceptions::PyIndexError::new_err(tekst),
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
             Rodzaj::PlikIstnieje => PyFileExistsError::new_err(tekst),
