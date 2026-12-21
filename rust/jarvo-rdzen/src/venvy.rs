@@ -384,10 +384,7 @@ pub fn sha256(p: &Path) -> Result<String, Blad> {
 }
 
 /// SHA-256 pliku z przerwaniem sprawdzanym po każdej przeczytanej porcji.
-pub fn sha256_z_przerwaniem(
-    p: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, Blad> {
+pub fn sha256_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     let mut plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
     let mut h = Sha256::nowy();
     let mut bufor = vec![0u8; 1 << 16];
@@ -588,10 +585,7 @@ pub fn usun(p: &Path) -> Result<(), Blad> {
 }
 
 /// Jak `usun`, z przerwaniem sprawdzanym przy każdym wpisie usuwanego drzewa.
-pub fn usun_z_przerwaniem(
-    p: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), Blad> {
+pub fn usun_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     let meta = fs::symlink_metadata(p).map_err(|e| Blad::systemu(e, p))?;
     if meta.file_type().is_symlink() {
         return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
@@ -864,10 +858,7 @@ fn kod_status(status: ExitStatus) -> i32 {
     }
 }
 
-fn czekaj_na_dziecko(
-    child: &mut Child,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<ExitStatus, Blad> {
+fn czekaj_na_dziecko(child: &mut Child, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<ExitStatus, Blad> {
     let mut ostatnie_przerwanie = None;
     loop {
         match child.try_wait() {
