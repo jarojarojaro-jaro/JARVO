@@ -1,8 +1,14 @@
 //! Serwer panelu Jarva w Ruście (Axum) na pętli zwrotnej: wspólny styk HTTP wtyczki `jarvo-hq` i ochrona jak w
-//! FastAPI (`404`, `405`, kolejność i bajty JSON) oraz `ochrona.py` (CSRF zapisu). Trasy grupy `karty` są w `karty.rs`.
+//! FastAPI (`404`, `405`, kolejność i bajty JSON) oraz `ochrona.py` (CSRF zapisu i odczytu). Trasy grup `karty`,
+//! `raporty`, `os_floty`, `rozmowy` i `strumien` są w osobnych plikach.
 
 mod karty;
+mod os_floty;
+mod raporty;
+mod rozmowy;
+mod strumien;
 
+use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +29,8 @@ const PORT_DOMYSLNY: u16 = 9121;
 const KLUCZ_MIN: usize = 32;
 const UKRYTE: &str = "[ukryte]";
 const METODY_ZAPISU: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
+const CSRF_ODCZYT_PL: &str = "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.";
+const CSRF_ODCZYT_EN: &str = "Read refused: the request did not come from the Jarvo dashboard.";
 
 #[tokio::main]
 async fn main() {
@@ -40,14 +48,15 @@ async fn uruchom() -> Result<(), String> {
         .await
         .map_err(|e| format!("nie można nasłuchiwać na 127.0.0.1:{port}: {e}"))?;
     let adres = nasluch.local_addr().map_err(|e| format!("adres nasłuchu: {e}"))?;
-    let aplikacja = aplikacja(home, Arc::new(klucz));
+    let hub = strumien::Hub::default();
+    let aplikacja = aplikacja(home, Arc::new(klucz), hub.clone());
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
         wyjscie.flush().map_err(|e| format!("stdout: {e}"))?;
     }
     axum::serve(nasluch, aplikacja)
-        .with_graceful_shutdown(czekaj_na_eof())
+        .with_graceful_shutdown(czekaj_na_eof(hub))
         .await
         .map_err(|e| format!("serwer: {e}"))?;
     Ok(())
@@ -87,7 +96,7 @@ fn port_z_otoczenia() -> Result<u16, String> {
     }
 }
 
-async fn czekaj_na_eof() {
+async fn czekaj_na_eof(hub: strumien::Hub) {
     let mut stdin = tokio::io::stdin();
     let mut bufor = [0u8; 1024];
     while let Ok(n) = stdin.read(&mut bufor).await {
@@ -95,11 +104,17 @@ async fn czekaj_na_eof() {
             break;
         }
     }
+    hub.zamknij_wszystkie();
 }
 
-fn aplikacja(home: PathBuf, klucz: Arc<String>) -> Router {
+fn aplikacja(home: PathBuf, klucz: Arc<String>, hub: strumien::Hub) -> Router {
+    let hq = karty::router(home.clone())
+        .merge(raporty::router(home.clone(), hub.clone()))
+        .merge(os_floty::router(home.clone()))
+        .merge(rozmowy::router(home, hub.clone()))
+        .merge(strumien::router(hub));
     let trasy = Router::new()
-        .nest(PREFIX_WTYCZKI, karty::router(home))
+        .nest(PREFIX_WTYCZKI, hq)
         .fallback(nie_znaleziono)
         .route_layer(middleware::from_fn(wymagaj_csrf));
     Router::new()
@@ -108,9 +123,8 @@ fn aplikacja(home: PathBuf, klucz: Arc<String>) -> Router {
 }
 
 async fn brama(State(klucz): State<Arc<String>>, mut req: Request, next: Next) -> Response {
-    let podany = req.headers().get("x-jarvo-panel").map(|v| v.as_bytes());
-    if !podany.is_some_and(|p| rowne(p, klucz.as_bytes())) {
-        return odpowiedz_json(401, &json!({"detail": "Unauthenticated"}));
+    if let Some(odmowa) = odmowa_autoryzacji(req.headers(), klucz.as_bytes()) {
+        return odmowa;
     }
     if *req.method() == Method::HEAD {
         *req.method_mut() = Method::from_bytes(b"JARVO-HEAD").expect("metoda sondy");
@@ -126,6 +140,15 @@ async fn brama(State(klucz): State<Arc<String>>, mut req: Request, next: Next) -
         }
     }
     odp
+}
+
+fn odmowa_autoryzacji(naglowki: &HeaderMap, klucz: &[u8]) -> Option<Response> {
+    let podany = naglowki.get("x-jarvo-panel").map(HeaderValue::as_bytes);
+    if podany.is_some_and(|p| rowne(p, klucz)) {
+        None
+    } else {
+        Some(odpowiedz_json(401, &json!({"detail": "Unauthenticated"})))
+    }
 }
 
 fn rowne(a: &[u8], b: &[u8]) -> bool {
@@ -197,14 +220,16 @@ fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> bool {
             return true;
         }
     } else if let Some(origin) = naglowek(naglowki, "origin") {
-        if !origin_zgadza_sie(origin, naglowek(naglowki, "host").unwrap_or("")) {
+        let host = naglowek(naglowki, "host");
+        if !origin_zgadza_sie(origin.as_ref(), host.as_deref().unwrap_or("")) {
             return true;
         }
     } else if !wlasny {
         return true;
     }
     if !wlasny {
-        let typ = naglowek(naglowki, "content-type").unwrap_or("");
+        let typ_h = naglowek(naglowki, "content-type");
+        let typ = typ_h.as_deref().unwrap_or("");
         let typ = typ.split(';').next().unwrap_or("").trim();
         if !typ.eq_ignore_ascii_case("application/json") {
             return true;
@@ -213,8 +238,11 @@ fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> bool {
     false
 }
 
-fn naglowek<'a>(naglowki: &'a HeaderMap, nazwa: &str) -> Option<&'a str> {
-    naglowki.get(nazwa).map(|v| v.to_str().unwrap_or(""))
+fn naglowek<'a>(naglowki: &'a HeaderMap, nazwa: &str) -> Option<Cow<'a, str>> {
+    naglowki.get(nazwa).map(|v| match v.to_str() {
+        Ok(s) => Cow::Borrowed(s),
+        Err(_) => Cow::Owned(v.as_bytes().iter().map(|&b| b as char).collect()),
+    })
 }
 
 fn origin_zgadza_sie(origin: &str, host: &str) -> bool {
@@ -235,6 +263,20 @@ fn odpowiedz_csrf() -> Response {
         "Odmowa zapisu: żądanie nie przyszło z panelu Jarvo.",
         "Write refused: the request did not come from the Jarvo dashboard.",
     )
+}
+
+/// `tylko_ta_strona` z `trasy_rozmow.py`: odczyt tylko z karty panelu albo wpisany adres (`Sec-Fetch-Site` inne niż
+/// `same-origin`/`none` = 403 `csrf`; brak i pusta wartość przechodzą).
+pub(crate) fn odmowa_odczytu(naglowki: &HeaderMap) -> Option<Response> {
+    let skad_h = naglowek(naglowki, "sec-fetch-site");
+    let skad = jarvo_rdzen::system::py_strip(skad_h.as_deref().unwrap_or(""));
+    if !skad.is_empty()
+        && !skad.eq_ignore_ascii_case("same-origin")
+        && !skad.eq_ignore_ascii_case("none")
+    {
+        return Some(blad(403, "csrf", CSRF_ODCZYT_PL, CSRF_ODCZYT_EN));
+    }
+    None
 }
 
 /// `blad(status, kod, komunikat, komunikat_en)` z `trasy_rozmow.py`: `{"blad": {"kod", "komunikat", "komunikat_en"}}`.
@@ -302,4 +344,527 @@ pub(crate) fn odpowiedz_json(status: u16, wartosc: &serde_json::Value) -> Respon
     let mut odp = Response::new(Body::empty());
     ustaw_json(&mut odp, status, wartosc);
     odp
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use axum::body::to_bytes;
+    use axum::http::HeaderName;
+
+    fn naglowki(pary: &[(&str, &str)]) -> HeaderMap {
+        let mut mapa = HeaderMap::new();
+        for (nazwa, wartosc) in pary {
+            mapa.insert(
+                HeaderName::from_bytes(nazwa.as_bytes()).unwrap(),
+                HeaderValue::from_bytes(wartosc.as_bytes()).unwrap(),
+            );
+        }
+        mapa
+    }
+
+    #[test]
+    fn autoryzacja_klucz_panelu() {
+        let klucz = b"0123456789abcdef0123456789abcdef";
+        let ok = naglowki(&[("x-jarvo-panel", "0123456789abcdef0123456789abcdef")]);
+        assert!(odmowa_autoryzacji(&ok, klucz).is_none());
+        for zly in [
+            "",
+            "0123456789abcdef0123456789abcdee",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            " 0123456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdef ",
+        ] {
+            let nag = naglowki(&[("x-jarvo-panel", zly)]);
+            let odp = odmowa_autoryzacji(&nag, klucz).expect("zły klucz ma dać 401");
+            assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{zly:?}");
+        }
+        let brak = naglowki(&[]);
+        assert_eq!(
+            odmowa_autoryzacji(&brak, klucz).unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[test]
+    fn autoryzacja_nieutf8_odrzucona() {
+        let mut nag = HeaderMap::new();
+        nag.insert(
+            HeaderName::from_static("x-jarvo-panel"),
+            HeaderValue::from_bytes(&[0xff]).unwrap(),
+        );
+        let odp = odmowa_autoryzacji(&nag, b"0123456789abcdef0123456789abcdef").unwrap();
+        assert_eq!(odp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[test]
+    fn rowne_porownuje_bajty() {
+        assert!(rowne(b"abc", b"abc"));
+        assert!(rowne(b"", b""));
+        assert!(!rowne(b"abc", b"abd"));
+        assert!(!rowne(b"abc", b"ab"));
+        assert!(!rowne(b"\xff", b"\xfe"));
+    }
+
+    #[tokio::test]
+    async fn odmowa_autoryzacji_ma_401_json() {
+        let brak = naglowki(&[]);
+        let odp = odmowa_autoryzacji(&brak, b"klucz").unwrap();
+        assert_eq!(odp.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            odp.headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap()
+                .as_bytes(),
+            b"application/json"
+        );
+        let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&cialo[..], r#"{"detail":"Unauthenticated"}"#.as_bytes());
+    }
+
+    #[test]
+    fn csrf_macierz_regul() {
+        let przypadki: &[(&str, &[(&str, &str)], bool)] = &[
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "cross-site"),
+                    ("origin", "https://zla.example"),
+                    ("content-type", "text/plain"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-site"),
+                    ("origin", "http://localhost:9120"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "text/plain"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-site"),
+                    ("origin", "http://localhost:9120"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                    ("x-jarvo-request", "1"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "cross-site"),
+                    ("origin", "null"),
+                    ("content-type", "text/plain"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "null"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9120"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "text/plain"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://LOCALHOST:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "https://jarvo.example"),
+                    ("host", "jarvo.example"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "ftp://localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            ("POST", &[], true),
+            ("POST", &[("content-type", "application/json")], true),
+            ("POST", &[("x-jarvo-request", "1")], false),
+            (
+                "POST",
+                &[
+                    ("x-jarvo-request", "0"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-origin"),
+                    ("content-type", "application/json; charset=utf-8"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-origin"),
+                    ("content-type", "multipart/form-data; boundary=x"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-origin"),
+                    ("content-type", "application/octet-stream"),
+                    ("x-jarvo-request", "1"),
+                ],
+                false,
+            ),
+            (
+                "PUT",
+                &[
+                    ("sec-fetch-site", "same-site"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            ("DELETE", &[], true),
+            ("PATCH", &[("x-jarvo-request", "1")], false),
+            ("GET", &[("sec-fetch-site", "cross-site")], false),
+            ("HEAD", &[], false),
+            ("OPTIONS", &[("origin", "http://localhost:9120")], false),
+            ("POST", &[("sec-fetch-site", "")], true),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "  same-origin  "),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "SAME-ORIGIN"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            ("POST", &[("x-jarvo-request", " 1 ")], false),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119/panel?x=1#frag"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119.evil"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", " localhost:9119 "),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-origin"),
+                    ("origin", "http://evil"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "HTTP://LOCALHOST:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://"),
+                    ("host", ""),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "APPLICATION/JSON"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("x-jarvo-request", "1"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://evil"),
+                    ("host", "localhost:9119"),
+                    ("x-jarvo-request", "1"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "null"),
+                    ("host", "localhost:9119"),
+                    ("x-jarvo-request", "1"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-site"),
+                    ("origin", "http://localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                    ("x-jarvo-request", "1"),
+                ],
+                true,
+            ),
+            (
+                "post",
+                &[
+                    ("sec-fetch-site", "cross-site"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("x-jarvo-request", "1"),
+                    ("content-type", "text/plain"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "same-origin"),
+                    ("content-type", "application/json;charset=utf-8"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("sec-fetch-site", "cross-site"),
+                    ("content-type", "application/json"),
+                    ("x-jarvo-request", "1"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "https://jarvo.example"),
+                    ("host", "JARVO.EXAMPLE"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119/"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                false,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://user@localhost:9119"),
+                    ("host", "localhost:9119"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", "localhost:9119/evil"),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+            (
+                "POST",
+                &[
+                    ("origin", "http://localhost:9119"),
+                    ("host", ""),
+                    ("content-type", "application/json"),
+                ],
+                true,
+            ),
+        ];
+        for &(metoda, pary, odrzucone) in przypadki {
+            let nag = naglowki(pary);
+            assert_eq!(powod_odmowy(metoda, &nag), odrzucone, "{metoda} {pary:?}");
+        }
+    }
+
+    #[test]
+    fn csrf_nieutf8_sec_fetch_site_odrzucone() {
+        let mut nag = HeaderMap::new();
+        nag.insert(
+            HeaderName::from_static("sec-fetch-site"),
+            HeaderValue::from_bytes(&[0xff]).unwrap(),
+        );
+        assert!(powod_odmowy("POST", &nag));
+    }
+
+    #[test]
+    fn odczyt_tylko_z_tej_strony() {
+        for (wartosc, dozwolony) in [
+            (None, true),
+            (Some(""), true),
+            (Some("   "), true),
+            (Some("same-origin"), true),
+            (Some(" SAME-ORIGIN "), true),
+            (Some("none"), true),
+            (Some(" NONE "), true),
+            (Some("same-site"), false),
+            (Some("cross-site"), false),
+            (Some("cross-site "), false),
+            (Some("none-extra"), false),
+        ] {
+            let nag = match wartosc {
+                Some(v) => naglowki(&[("sec-fetch-site", v)]),
+                None => HeaderMap::new(),
+            };
+            let odp = odmowa_odczytu(&nag);
+            assert_eq!(odp.is_none(), dozwolony, "{wartosc:?}");
+            if let Some(odp) = odp {
+                assert_eq!(odp.status(), StatusCode::FORBIDDEN);
+            }
+        }
+    }
+
+    #[test]
+    fn odczyt_nieutf8_to_obce_pochodzenie() {
+        let mut nag = HeaderMap::new();
+        nag.insert(
+            HeaderName::from_static("sec-fetch-site"),
+            HeaderValue::from_bytes(&[0xff]).unwrap(),
+        );
+        assert_eq!(odmowa_odczytu(&nag).unwrap().status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn csrf_odpowiedz_403_json() {
+        let odp = odpowiedz_csrf();
+        assert_eq!(odp.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            odp.headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap()
+                .as_bytes(),
+            b"application/json"
+        );
+        let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+        let oczekiwane = concat!(
+            "{\"blad\":{\"kod\":\"csrf\",\"komunikat\":",
+            "\"Odmowa zapisu: żądanie nie przyszło z panelu Jarvo.\",",
+            "\"komunikat_en\":\"Write refused: the request did not come from the Jarvo dashboard.\"}}"
+        );
+        assert_eq!(&cialo[..], oczekiwane.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn odczyt_csrf_ma_403_json() {
+        let nag = naglowki(&[("sec-fetch-site", "cross-site")]);
+        let odp = odmowa_odczytu(&nag).unwrap();
+        assert_eq!(odp.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            odp.headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .unwrap()
+                .as_bytes(),
+            b"application/json"
+        );
+        let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+        let oczekiwane = concat!(
+            "{\"blad\":{\"kod\":\"csrf\",\"komunikat\":",
+            "\"Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.\",",
+            "\"komunikat_en\":\"Read refused: the request did not come from the Jarvo dashboard.\"}}"
+        );
+        assert_eq!(&cialo[..], oczekiwane.as_bytes());
+    }
 }
