@@ -10,17 +10,17 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("hq", "plugin"):
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.hq_hq_core import (ACTIVITY_LIMIT, ATTACH_MARK, HUASHU_ROOT, JARVO_DIR,  # noqa: F401
-                                          JARVO_JS_ROOT, KIND_BY_EXT, KROJE_ROOT, LIB_ROOT, LINKS_FILE,
-                                          LINKS_MAX, LINK_TTL, MALARZ_ROOT, OPEN, PREVIEW_KANBAN, SITE_DIRS,
-                                          SILNIKJAVA_ROOT, TASK_COLS, TEKSTOWE, TOOL_LABELS, TOOL_VERBS_EN,
-                                          TYPY_MIME, UPLOAD_MAX, ZAREZERWOWANE, HOME, Roots, _TU,
-                                          activity_from_messages, compose_message, decisions, file_entry,
-                                          lib_file, link_for, link_root, links_load, load_fleet,
-                                          polecenie_folderu, read_board, read_session_messages,
-                                          safe_path, safe_upload_name, site_file, site_root, tool_label,
-                                          typ_pliku, upload_target, sciezki, przenosne,
+from jarvo.jarvo_rdzen import hq_hq_core as _hq_hq_core
+from jarvo.jarvo_rdzen.hq_hq_core import (ACTIVITY_LIMIT, ATTACH_MARK, KIND_BY_EXT, LINKS_MAX,  # noqa: F401
+                                          LINK_TTL, OPEN, PREVIEW_KANBAN, PREVIEW_ROOTS, SITE_DIRS,
+                                          TASK_COLS, TEKSTOWE, TOOL_LABELS, TOOL_VERBS_EN, TYPY_MIME,
+                                          UPLOAD_MAX, ZAREZERWOWANE, Roots, activity_from_messages,
+                                          compose_message, decisions, file_entry, lib_file, link_for,
+                                          link_root, links_load, load_fleet, polecenie_folderu,
+                                          read_board, read_session_messages, safe_path, safe_upload_name,
+                                          site_file, site_root, tool_label, typ_pliku, upload_target,
                                           polacz_ro as _connect_ro, czy_wewnatrz as _within)
+_hq_hq_core.powiaz_wtyczke(globals())
 
 # tests/test_prompt_hermesa.py czyta stałą z AST bez importu modułu (ta sama wartość co w rdzeniu)
 PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")
