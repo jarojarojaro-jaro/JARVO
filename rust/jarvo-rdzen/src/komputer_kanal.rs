@@ -986,8 +986,7 @@ pub fn zapytaj(
         }
     };
     let odp = if linia.is_empty() { b"{}".to_vec() } else { linia };
-    let wartosc = parsuj_json(&odp)
-        .ok_or_else(|| blad_kanalu("Komputer odpowiedział nie po JSON-owemu."))?;
+    let wartosc = parsuj_json(&odp).ok_or_else(|| blad_kanalu("Komputer odpowiedział nie po JSON-owemu."))?;
     if wartosc.is_object() {
         Ok(wartosc)
     } else {
@@ -1006,9 +1005,9 @@ mod potoki {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA,
-        ERROR_OPERATION_ABORTED, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
-        ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
-        WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+        ERROR_OPERATION_ABORTED, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+        ERROR_SEM_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_FAILED, WAIT_OBJECT_0,
+        WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenUser};
     use windows_sys::Win32::Storage::FileSystem::{
@@ -1076,7 +1075,10 @@ mod potoki {
     }
 
     fn timeout_potoku() -> Blad {
-        Blad::bez_sciezki(io::Error::new(io::ErrorKind::TimedOut, "kanał Komputera: brak danych w terminie"))
+        Blad::bez_sciezki(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "kanał Komputera: brak danych w terminie",
+        ))
     }
 
     #[derive(Debug)]
