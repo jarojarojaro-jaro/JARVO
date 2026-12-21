@@ -12,10 +12,6 @@ if _app and _app not in _sys.path:
 from jarvo.jarvo_rdzen.hq_czytnik_omp import (LINIA_MAKS, NARZEDZIA_KOMPUTERA, NARZEDZIE_PULPITU,  # noqa: E402,F401
                                               NARZEDZIE_TELEFONU, SCHEMAT_WYMAGANY, SZCZEGOLY_PAMIEC,
                                               WERSJE, WSTEP_DOPISKU, ZNACZNIK_LINKOW, ZNACZNIK_ODDAJ,
-                                              ZNACZNIK_TAK, _DZIALANIE, _HEREDOC, _KLUCZ, _LINKI,
-                                              _NAGLOWEK, _NAZWA_TELEFONU, _ODDAJ, _OPIS_ARGUMENTOW,
-                                              _PAMIEC, _SZCZEGOLY, _czytaj, _liczba, _linia, _roznica_ms,
-                                              _skrot, _tekst, _tekst_wyniku, _za_cudzyslowem, _z_panelu,
-                                              argumenty_urzadzenia, bez_powtorki, bloki_obwiedni,
-                                              nr_liscia, odpowiedzi, opis_kroku, os_sesji, szczegoly,
-                                              tekst_oddania, teksty_oddania, zapomnij)
+                                              ZNACZNIK_TAK, _SZCZEGOLY, argumenty_urzadzenia, bez_powtorki,
+                                              bloki_obwiedni, nr_liscia, odpowiedzi, opis_kroku, os_sesji,
+                                              szczegoly, tekst_oddania, teksty_oddania, zapomnij)
