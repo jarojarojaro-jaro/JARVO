@@ -1,5 +1,6 @@
 //! Wspólne operacje CLI, instalatora i panelu, niezależne od interpretera i profili.
 
+mod drzewo;
 pub mod json;
 pub mod proces;
 pub mod sciezka;
@@ -12,6 +13,7 @@ use std::io;
 use std::time::Duration;
 
 use crate::Blad;
+pub use drzewo::{Prawa, usun_drzewo};
 
 pub const KROK_PRZERWANIA: Duration = Duration::from_millis(100);
 
