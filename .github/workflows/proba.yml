@@ -1,5 +1,5 @@
 # Próby Rusta na maszynach GitHuba: gałęzie proba/** (praca w toku). Bez wydań i bez sekretów, tylko odczyt repo.
-#   1. kod: clippy i cargo test na Linuksie, Windows i macOS,
+#   1. kod: clippy i cargo test na trzech systemach, na Windows i macOS także import i pytest instalacji natywnej,
 #   2. modul: moduł natywny dla Pythona, budowa do prób bez LTO (pełną buduje rdzen.yml),
 #   3. testy: pytest w czterech częściach na tym module.
 # Nowy push na tę samą gałąź przerywa poprzednią próbę.
@@ -20,6 +20,10 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+  PYTHONUTF8: "1"
 
 jobs:
   kod:
@@ -36,6 +40,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: runner.os != 'Linux'
+        with:
+          python-version: "3.13"
       - uses: actions/cache@v4
         with:
           path: |
@@ -50,14 +58,26 @@ jobs:
       - name: Testy Rusta
         if: ${{ !cancelled() }}
         run: cargo test --workspace --no-fail-fast
+      - name: Budowa i import modułu natywnego
+        if: runner.os != 'Linux'
+        working-directory: .
+        shell: bash
+        run: |
+          python -m pip install "maturin>=1.16,<2" -r requirements-dev.txt
+          python scripts/rdzen.py zbuduj -- --locked
+          python -I -c "import sys; sys.path.insert(0, '.'); from jarvo import jarvo_rdzen, sciezki, przenosne; print(jarvo_rdzen.__file__, sciezki.platforma())"
+      - name: Testy instalacji natywnej, plików i ścieżek
+        if: runner.os != 'Linux'
+        working-directory: .
+        shell: bash
+        run: |
+          # W tym drzewie testy przenosne i sciezki są w test_natywne.py.
+          shopt -s nullglob
+          python -m pytest -q -rfE -p no:cacheprovider tests/test_natywne.py tests/test_natywne_*.py tests/test_przenosne*.py tests/test_sciezki*.py
 
   modul:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
     steps:
       - uses: actions/checkout@v4
         with:
