@@ -66,8 +66,9 @@ fn dane_wyjscia<'py>(py: Python<'py>, dane: Option<&[u8]>) -> PyResult<Bound<'py
     match dane {
         None => Ok(py.None().into_bound(py)),
         Some(b) if cfg!(windows) => {
-            let tekst = jarvo_rdzen::przenosne::nowe_linie(&String::from_utf8_lossy(b));
-            Ok(PyString::new(py, &tekst).into_any())
+            let lossy = String::from_utf8_lossy(b);
+            let tekst = jarvo_rdzen::przenosne::nowe_linie(&lossy);
+            Ok(PyString::new(py, tekst.as_ref()).into_any())
         }
         Some(b) => Ok(PyBytes::new(py, b).into_any()),
     }
@@ -113,7 +114,7 @@ impl rdzen::BladOperacji for BladWywolania {
     }
 
     fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self {
-        BladWywolania(Python::attach(|py| {
+        let wyjatek = Python::attach(|py| -> PyResult<PyErr> {
             let klasa = py.import("subprocess")?.getattr("TimeoutExpired")?;
             let cmd = PyList::new(py, argv.iter().map(String::as_str))?;
             let kw = PyDict::new(py);
@@ -121,7 +122,10 @@ impl rdzen::BladOperacji for BladWywolania {
             kw.set_item("stderr", dane_wyjscia(py, stderr)?)?;
             let wyjatek = klasa.call((cmd, czas), Some(&kw))?;
             Ok(PyErr::from_value(wyjatek))
-        }))
+        });
+        BladWywolania(match wyjatek {
+            Ok(e) | Err(e) => e,
+        })
     }
 }
 

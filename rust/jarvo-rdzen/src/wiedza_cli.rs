@@ -1959,9 +1959,8 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
     }
     let mut lint = wczytaj_json(&zlacz(&stan_skarbca(u), "wiedza-lint.json"));
     if !prawdziwa(&lint) {
-        static WZOR: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"Notatek: (\d+) · błędy: (\d+) · ostrzeżenia: (\d+)").unwrap()
-        });
+        static WZOR: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"Notatek: (\d+) · błędy: (\d+) · ostrzeżenia: (\d+)").unwrap());
         static WZOR_DATY: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?m)^# Lint skarbca \((\d{4}-\d{2}-\d{2})\)").unwrap());
         let naglowek = match fs::read(zlacz(&skarbiec(u), "LINT.md")) {
@@ -3181,10 +3180,7 @@ mod testy {
         let t = Katalog::nowy();
         let link = t.sciezka().join("zerwany-link");
         std::os::unix::fs::symlink(t.sciezka().join("nie-ma"), &link).unwrap();
-        assert_eq!(
-            najdluzsza_sciezka(t.sciezka()),
-            tekst_sciezki(&link).chars().count()
-        );
+        assert_eq!(najdluzsza_sciezka(t.sciezka()), tekst_sciezki(&link).chars().count());
     }
 
     #[test]
@@ -3322,15 +3318,8 @@ mod testy {
         ];
         let przerwanie = || Ok::<(), BladTimeout>(());
         let start = std::time::Instant::now();
-        let blad = uruchom_hermesa_z_limitem(
-            &argv,
-            &json!({}),
-            None,
-            Duration::from_millis(300),
-            0.3,
-            &przerwanie,
-        )
-        .unwrap_err();
+        let wynik = uruchom_hermesa_z_limitem(&argv, &json!({}), None, Duration::from_millis(300), 0.3, &przerwanie);
+        let blad = wynik.unwrap_err();
         assert!(start.elapsed() < Duration::from_secs(3));
         assert_eq!(blad.cmd, argv);
         assert_eq!(blad.timeout, 0.3);
