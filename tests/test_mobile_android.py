@@ -245,7 +245,7 @@ def test_on_wlacza_i_wybiera_jedyne_urzadzenie(inst, monkeypatch, capsys):
     assert all(x["mdns"] == "0" for x in w)                    # bez szukania telefonów w sieci lokalnej
     assert all(x["log"] == str(inst.u.logi / "adb.log") for x in w)   # log serwera w logach Jarva, nie w TEMP
     out = capsys.readouterr().out
-    assert "Android 14" in out and "jarvo android ekran" in out and "9122" in out
+    assert "Android 14" in out and "jarvo android ekran" in out and "scrcpy" in out
     assert "przywracają" in out and "--telefon-testowy" in out and "telefon testowy, nie prywatny" in out
 
 
@@ -424,7 +424,7 @@ def test_doctor_telefon_opcjonalny(inst, monkeypatch):
     monkeypatch.setattr(android.sciezki, "platforma", lambda: "windows-x64")
     w = {x["nazwa"]: x for x in android.sprawdzenia(inst.u)}
     assert w["telefon (adb)"]["stan"] == "ok" and "jarvo android on" in w["telefon (adb)"]["opis"]
-    assert w["ekran telefonu"]["stan"] == "ok" and "9122" in w["ekran telefonu"]["opis"]
+    assert w["ekran telefonu"]["stan"] == "ok" and "scrcpy" in w["ekran telefonu"]["opis"]
     android.zapisz_stan(inst.u, {"wlaczony": True})
     assert {x["nazwa"]: x for x in android.sprawdzenia(inst.u)}["telefon (adb)"]["stan"] == "uwaga"
     monkeypatch.setattr(android, "adb", lambda _u: inst.adb)
@@ -579,14 +579,12 @@ def test_test_na_zywo_bez_instalacji_kod_2_i_zle_argumenty(tmp_path, capsys):
         zywo.main(["--wyniki", str(tmp_path / "w"), "--punkty", "adb,nie-ma"])
 
 
-def test_urzadzenie_w_kontenerze_bez_zmian(monkeypatch, tmp_path):
+def test_urzadzenie_bez_instalacji_bez_domyslnego_kontenera(monkeypatch, tmp_path):
     monkeypatch.delenv("JARVO_ROOT", raising=False)
     monkeypatch.delenv("JARVO_ANDROID_ADB", raising=False)
     monkeypatch.delenv("JARVO_ADB", raising=False)
     adb = ur.Adb()
-    assert adb.korzen is None and adb.serial == "jarvo-android:5555" and adb.adb == "adb" and adb.env is None
-    assert ur.urzadzenie_testowe(adb) == {"jednorazowe": True, "przez_siec": False,
-                                          "dlaczego": "urządzenie floty w kontenerze"}
+    assert adb.korzen is None and adb.serial is None and adb.adb == "adb" and adb.env is None
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))                             # bez current.json: nie instalacja
     assert ur.Adb().korzen is None
 

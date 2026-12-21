@@ -87,16 +87,16 @@ tools:
     autonomy: A0
     notes: "zrzuty.cjs: iPhone 17 Pro Max (1320×2868) i Pixel 9, jasny i ciemny; kontrole konsoli, przewijania, celów dotyku i axe-core."
   - name: adb
-    source: https://developer.android.com/tools/adb (obraz pakiet Debiana adb; natywnie Android SDK Platform-Tools)
-    license: "Apache-2.0 (adb z AOSP); natywnie paczka Google na Android SDK License (akceptacja właściciela)"
+    source: https://developer.android.com/tools/adb (Android SDK Platform-Tools)
+    license: "Apache-2.0 (adb z AOSP); paczka Google na Android SDK License (akceptacja właściciela)"
     version: see-infra
-    install: {method: apt, spec: "obraz: pakiet Debiana adb; natywnie: vendor/natywne.yaml (platform-tools r37.0.3 z dl.google.com, przy pierwszym użyciu: jarvo android on po akceptacji licencji Google; Linux arm64: adb z systemu)"}
+    install: {method: image, spec: "vendor/natywne.yaml (platform-tools r37.0.3 z dl.google.com, przy pierwszym użyciu: jarvo android on po akceptacji licencji Google; Linux arm64: adb z systemu)"}
     integration: skill-script
     used_by_skills: [bramka-aplikacji]
     healthcheck: "adb version"
     autonomy: A1
     optional: true
-    notes: "urzadzenie.py: telefon testowy floty. Obraz: jarvo android on (emulator Google przy KVM albo Redroid) w sieci jarvo-net, port adb nigdy publicznie, ekran dla właściciela jarvo_link.py --android. Natywnie: telefon właściciela przez USB albo Wi-Fi (adb pair/connect na adres podany wprost, ADB_MDNS=0) albo emulator Android Studio; stan i urządzenie z <stan>/android.json (jarvo android on|off), ekran w oknie scrcpy (jarvo android ekran), podgląd w HQ wyłączony (I24: jarvo_link.py --android kod 3). Testy wrogie i tryb demo zrzutów: każda zmieniona wartość zapisana przed zmianą w <stan>/android-przywroc.json, przywrócona i sprawdzona po teście (kod 4 + urzadzenie.py przywroc, gdy telefon zniknął w trakcie); pm clear tylko na emulatorze albo telefonie testowym (jarvo android on --telefon-testowy). Serwer adb z logiem w <logi>/adb.log, na macOS i Linuksie z HOME <stan>/adb-dom."
+    notes: "urzadzenie.py: telefon właściciela przez USB albo Wi-Fi (adb pair/connect na adres podany wprost, ADB_MDNS=0) albo emulator Android Studio; stan i urządzenie z <stan>/android.json (jarvo android on|off), ekran w oknie scrcpy (jarvo android ekran). Testy wrogie i tryb demo zrzutów: każda zmieniona wartość zapisana przed zmianą w <stan>/android-przywroc.json, przywrócona i sprawdzona po teście (kod 4 + urzadzenie.py przywroc, gdy telefon zniknął w trakcie); pm clear tylko na emulatorze albo telefonie testowym (jarvo android on --telefon-testowy). Serwer adb z logiem w <logi>/adb.log, na macOS i Linuksie z HOME <stan>/adb-dom."
   - name: github-actions-macos
     source: https://github.com/actions/runner-images (macos-26)
     license: usługa GitHub (minuty macOS)

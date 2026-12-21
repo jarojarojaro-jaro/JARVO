@@ -794,31 +794,27 @@ def api_natywnie(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(dane))
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
     monkeypatch.setenv("JARVO_PREVIEW_PORT", str(port))
-    monkeypatch.setenv("JARVO_ANDROID_SCREEN_PORT", str(_wolny_port()))
     monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
-    for zmienna in ("JARVO_PREVIEW_BIND", "JARVO_PREVIEW_URL", "JARVO_ANDROID_SCREEN_UPSTREAM", "JARVO_DATA_DIR"):
+    for zmienna in ("JARVO_PREVIEW_BIND", "JARVO_PREVIEW_URL", "JARVO_DATA_DIR"):
         monkeypatch.delenv(zmienna, raising=False)
-    for modul in ("jarvo_hq_preview_state", "jarvo_hq_screen_state"):
-        monkeypatch.delitem(sys.modules, modul, raising=False)
+    monkeypatch.delitem(sys.modules, "jarvo_hq_preview_state", raising=False)
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_natywnie")
     yield api, dane, port
-    for stan in (api._preview, api._screen):
-        srv = getattr(stan, "server", None)
-        if srv is not None:
-            srv.shutdown()
-            srv.server_close()
+    srv = getattr(api._preview, "server", None)
+    if srv is not None:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_podglad_natywnie_tylko_na_127_i_bez_proxy_ekranu(api_natywnie):
-    """W10: natywnie (każdy system) podgląd słucha tylko na 127.0.0.1, preview.json podaje 127.0.0.1 (localhost bywa
-    najpierw ::1), a proxy ekranu telefonu (ws-scrcpy) bez jawnego celu nie startuje."""
+    """W10: natywnie (każdy system) podgląd słucha tylko na 127.0.0.1, a preview.json podaje 127.0.0.1 (localhost bywa
+    najpierw ::1)."""
     import urllib.request
     api, dane, port = api_natywnie
     assert api.NATYWNIE and api.PREVIEW_BIND == "127.0.0.1"
     assert api._preview.server.server_address[0] == "127.0.0.1" and api._port_podgladu() == port
     info = json.loads((dane / "jarvo" / "state" / "preview.json").read_text(encoding="utf-8"))
     assert info["url"] == f"http://127.0.0.1:{port}" and info["port"] == port
-    assert getattr(api._screen, "server", None) is None and "scrcpy" in api._screen.error
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/_jarvo/most.js", timeout=10) as r:   # noqa: S310
         assert r.headers["Content-Type"] == "text/javascript; charset=utf-8"
 
