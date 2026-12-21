@@ -153,10 +153,10 @@ fn rutyna<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bo
 /// Pierwsza linia tekstu (do 200 znaków domyślnie), z przycinaniem do `limit`.
 #[pyfunction]
 #[pyo3(signature = (tekst, limit=domyslny_limit()))]
-fn _pierwsza_linia(tekst: &Bound<'_, PyAny>, limit: &Bound<'_, PyAny>) -> PyResult<String> {
+fn _pierwsza_linia(tekst: &Bound<'_, PyAny>, limit: Py<PyAny>) -> PyResult<String> {
     let py = tekst.py();
     let tekst = napis_or_pusty(tekst)?;
-    let limit = limit_z_py(py, limit)?;
+    let limit = limit_z_py(py, limit.bind(py))?;
     Ok(rdzen::pierwsza_linia(&tekst, limit))
 }
 
@@ -174,17 +174,18 @@ fn _pierwsza_linia(tekst: &Bound<'_, PyAny>, limit: &Bound<'_, PyAny>) -> PyResu
 fn formatuj_budzenie(
     task_id: &Bound<'_, PyAny>,
     zdarzenia: &Bound<'_, PyAny>,
-    title: &Bound<'_, PyAny>,
-    assignee: &Bound<'_, PyAny>,
-    board: &Bound<'_, PyAny>,
-    task_result: &Bound<'_, PyAny>,
+    title: Py<PyAny>,
+    assignee: Py<PyAny>,
+    board: Py<PyAny>,
+    task_result: Py<PyAny>,
 ) -> PyResult<String> {
+    let py = task_id.py();
     let task_id = task_id.str()?.to_string_lossy().into_owned();
     let zdarzenia = zdarzenia_z_py(zdarzenia)?;
-    let title = opcjonalny_napis(title)?;
-    let assignee = opcjonalny_napis(assignee)?;
-    let board = opcjonalny_napis(board)?;
-    let task_result = opcjonalny_napis(task_result)?;
+    let title = opcjonalny_napis(title.bind(py))?;
+    let assignee = opcjonalny_napis(assignee.bind(py))?;
+    let board = opcjonalny_napis(board.bind(py))?;
+    let task_result = opcjonalny_napis(task_result.bind(py))?;
     Ok(rdzen::formatuj_budzenie(
         &task_id,
         &zdarzenia,
@@ -233,12 +234,13 @@ fn zbierz_budzenia<'py>(
     py: Python<'py>,
     kanban_db: &Bound<'py, PyAny>,
     kursory: Option<&Bound<'py, PyAny>>,
-    board: &Bound<'py, PyAny>,
+    board: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let kanban_db = sciezka_z(kanban_db)?;
+    let board_obiekt = board.clone_ref(py);
+    let board = board.bind(py);
     let board_tekst = board.str()?.to_string_lossy().into_owned();
     let board_format = opcjonalny_napis(board)?;
-    let board_obiekt = board.clone().unbind();
     let kursory = match kursory {
         Some(k) if k.is_truthy()? => Some(k.clone().unbind()),
         _ => None,

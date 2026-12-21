@@ -867,6 +867,7 @@ pub fn zbierz_budzenia<E>(
     let conn = ponawiaj(przerwanie, || {
         Connection::open_with_flags(&prawdziwa, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(BladBudzenia::from)
     })?;
+    conn.busy_timeout(Duration::ZERO).map_err(BladBudzenia::from)?;
     ponawiaj(przerwanie, || conn.execute_batch("BEGIN").map_err(BladBudzenia::from))?;
 
     let istnieje = ponawiaj(przerwanie, || -> Result<bool, BladBudzenia<E>> {
