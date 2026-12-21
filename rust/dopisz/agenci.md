@@ -16,8 +16,6 @@ mod agenci;
 
 ## rust/jarvo-rdzen/Cargo.toml
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-unicode-general-category = "0.6"
-unicode-normalization = "0.1"
 
 ## rust/jarvo-py/Cargo.toml
 

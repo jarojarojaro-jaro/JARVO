@@ -15,15 +15,13 @@ use std::sync::LazyLock;
 use chrono::{Local, TimeZone};
 use regex::Regex;
 use serde_json::{Map, Value};
-use unicode_general_category::{GeneralCategory, get_general_category};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::tekst_pythona;
-use crate::mozg_sesji::json_dumps_pythona;
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json};
+use crate::fundament::tekst::linie;
+pub use crate::fundament::tekst::zloz;
 use crate::przenosne::{self, Kodowanie};
 use crate::sciezki::Uklad;
-use crate::srodowisko;
 use crate::system;
 
 /// Katalog agentów właściciela w `<dane>/jarvo`.
@@ -265,20 +263,6 @@ fn nazwy_val(nazwy: &[String]) -> Value {
 }
 
 /// „Future Doze!” → „future-doze” (litery i cyfry ASCII, myślnik między słowami, najwyżej 30 znaków).
-pub fn zloz(s: &str) -> String {
-    let bez: String = s
-        .nfkd()
-        .filter(|c| {
-            !matches!(
-                get_general_category(*c),
-                GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark | GeneralCategory::EnclosingMark
-            )
-        })
-        .collect();
-    bez.replace('ł', "l").replace('Ł', "L").to_lowercase()
-}
-
-/// „Future Doze!” → „future-doze” (litery i cyfry ASCII, myślnik między słowami, najwyżej 30 znaków).
 pub fn slug(nazwa: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
     let zlozona = zloz(nazwa);
@@ -297,8 +281,8 @@ pub fn lista(u: &Uklad) -> Vec<Value> {
     let Ok(tekst) = przenosne::czytaj_tekst(&sciezka_w(u, &[KATALOG, "fleet.yaml"]), Kodowanie::Utf8, 10) else {
         return Vec::new();
     };
-    let tresc = tekst
-        .lines()
+    let tresc = linie(&tekst)
+        .into_iter()
         .filter(|x| !system::py_strip(x).starts_with('#'))
         .collect::<Vec<_>>()
         .join("\n");
@@ -323,7 +307,7 @@ fn dodaj_klucze(slowa: &mut HashSet<String>, wpis: &Map<String, Value>, klucze: 
 
 /// Nazwy, uchwyty i aliasy floty z ostatniego buildu (fleet.json panelu) i agentów właściciela, złożone (zloz).
 pub fn zajete(u: &Uklad) -> HashSet<String> {
-    let flota = srodowisko::wczytaj_json(
+    let flota = wczytaj_json(
         &u.build
             .join("plugins")
             .join("jarvo-hq")
@@ -448,17 +432,14 @@ pub fn nowy<E>(
     agenci.push(wpis.clone());
     let mut obj = Map::new();
     obj.insert("agents".into(), Value::Array(agenci));
-    let tresc = format!(
-        "{NAGLOWEK}{}\n",
-        json_dumps_pythona(&Value::Object(obj), false, false, Some(1))
-    );
+    let tresc = format!("{NAGLOWEK}{}\n", dumps(&Value::Object(obj), false, false, Some(1)));
     przenosne::zapisz_atomowo(&kat.join("fleet.yaml"), tresc.as_bytes(), None, 20).map_err(BladNowego::Rdzen)?;
     Ok(wpis)
 }
 
 /// Ostatnie wdrożenie: {stan: czeka|wdraza|gotowe|blad, agenci, at, opis} albo {} (nic nie zlecono).
 pub fn stan(u: &Uklad) -> Value {
-    let d = srodowisko::wczytaj_json(&sciezka_w(u, &STAN));
+    let d = wczytaj_json(&sciezka_w(u, &STAN));
     let Value::Object(mut mapa) = d else {
         return Value::Object(Map::new());
     };
@@ -479,10 +460,7 @@ pub fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Result<Valu
         mapa.insert((*klucz).to_owned(), wartosc.clone());
     }
     mapa.insert("at".into(), Value::from(teraz));
-    let tekst = format!(
-        "{}\n",
-        json_dumps_pythona(&Value::Object(mapa.clone()), false, false, Some(1))
-    );
+    let tekst = format!("{}\n", dumps(&Value::Object(mapa.clone()), false, false, Some(1)));
     przenosne::zapisz_atomowo(&sciezka_w(u, &STAN), tekst.as_bytes(), None, 20)?;
     Ok(Value::Object(mapa))
 }
@@ -825,7 +803,7 @@ pub fn polecenie_nowy<E: From<Blad>>(
         }
         Err(BladNowego::Wywolanie(e)) => return Err(e),
     };
-    let pole = |klucz: &str| wpis.get(klucz).and_then(Value::as_str).unwrap_or("None");
+    let pole = |klucz: &str| wpis.get(klucz).map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
     let (tytul, uchwyt, profil) = (pole("title"), pole("handle"), pole("name"));
     let katalog_tekst = tekst_sciezki(&katalog(u));
     let tekst = format!("Zapisany agent {tytul} (@{uchwyt}, profil {profil}) w {katalog_tekst}.");
@@ -852,30 +830,28 @@ pub fn polecenie_lista<E: From<Blad>>(
         obj.insert("agenci".into(), Value::Array(agenci));
         obj.insert("wdrozenie".into(), s);
         obj.insert("prosba".into(), Value::Bool(prosba(u)));
-        wypisz(&json_dumps_pythona(&Value::Object(obj), false, false, Some(1)))?;
+        wypisz(&dumps(&Value::Object(obj), false, false, Some(1)))?;
         return Ok(0);
     }
     if agenci.is_empty() {
         wypisz("Nie masz jeszcze własnych agentów. Nowy: jarvo agent nowy --nazwa NAZWA --rola \"opis roli\".")?;
     }
     for x in &agenci {
-        let p = |klucz: &str| x.get(klucz).and_then(Value::as_str).unwrap_or("None");
+        let pole = |klucz: &str| x.get(klucz).map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
         wypisz(&format!(
             "- {} (@{}, {}): {}",
-            p("title"),
-            p("handle"),
-            p("name"),
-            p("rola")
+            pole("title"),
+            pole("handle"),
+            pole("name"),
+            pole("rola")
         ))?;
     }
-    if s.as_object().is_some_and(|m| !m.is_empty()) {
-        let stan_tekst = s.get("stan").and_then(Value::as_str).unwrap_or("None");
-        let opis = s
-            .get("opis")
-            .and_then(Value::as_str)
-            .filter(|o| !o.is_empty())
-            .map(|o| format!(" ({o})"))
-            .unwrap_or_default();
+    if prawdziwa(&s) {
+        let stan_tekst = s.get("stan").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
+        let opis = match s.get("opis") {
+            Some(v) if prawdziwa(v) => format!(" ({})", tekst_pythona(v)),
+            _ => String::new(),
+        };
         wypisz(&format!("Wdrożenie: {stan_tekst}{opis}."))?;
     }
     Ok(0)
