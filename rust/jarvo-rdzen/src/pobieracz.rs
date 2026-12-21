@@ -270,9 +270,7 @@ enum WynikProby {
     Transport(String),
 }
 
-fn reborrow_postep<'b, 'a, E>(
-    p: &'b mut Option<&'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>>,
-) -> Option<Postep<'b, E>> {
+fn reborrow_postep<'b, E>(p: &'b mut Option<Postep<'_, E>>) -> Option<Postep<'b, E>> {
     let f = p.as_mut()?;
     Some(&mut **f)
 }
@@ -455,10 +453,7 @@ pub fn pobierz<E: From<Blad>>(
             zadanie = zadanie.set("Range", &format!("bytes={mam}-"));
         }
         let wynik_proby = match zadanie.call() {
-            Ok(odp) => match strumien(odp, mam, &czesc, &mut kontekst) {
-                Ok(w) => w,
-                Err(e) => return Err(e),
-            },
+            Ok(odp) => strumien(odp, mam, &czesc, &mut kontekst)?,
             Err(ureq::Error::Status(kod, _)) => WynikProby::Http(kod),
             Err(inne) => WynikProby::Transport(skroc(&inne.to_string(), 200)),
         };
@@ -1280,12 +1275,13 @@ fn unquote(s: &str) -> String {
         }
     };
     while i < bajty.len() {
-        if bajty[i] == b'%' && i + 2 < bajty.len() {
-            if let (Some(a), Some(b)) = (hex_cyfra(bajty[i + 1]), hex_cyfra(bajty[i + 2])) {
-                wynik.push((a << 4) | b);
-                i += 3;
-                continue;
-            }
+        if bajty[i] == b'%'
+            && i + 2 < bajty.len()
+            && let (Some(a), Some(b)) = (hex_cyfra(bajty[i + 1]), hex_cyfra(bajty[i + 2]))
+        {
+            wynik.push((a << 4) | b);
+            i += 3;
+            continue;
         }
         wynik.push(bajty[i]);
         i += 1;
@@ -1421,7 +1417,7 @@ pub fn zainstaluj<E: From<Blad>>(
     if let Err(e) = wynik {
         match usun_drzewo(&nowy) {
             Ok(()) => {}
-            Err(c) if matches!(c, Blad::System { .. }) => {}
+            Err(Blad::System { .. }) => {}
             Err(c) => return Err(E::from(c)),
         }
         return Err(E::from(e));
@@ -1440,7 +1436,7 @@ pub fn zainstaluj<E: From<Blad>>(
         zamien(&docelowy, &stary, 12).map_err(E::from)?;
         match usun_drzewo(&stary) {
             Ok(()) => {}
-            Err(c) if matches!(c, Blad::System { .. }) => {}
+            Err(Blad::System { .. }) => {}
             Err(c) => return Err(E::from(c)),
         }
     }
@@ -1483,8 +1479,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
                 None => Ok(()),
             }
         };
-        let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), E>> =
-            if ma_postep { Some(&mut cb) } else { None };
+        let postep_arg: Option<Postep<'_, E>> = if ma_postep { Some(&mut cb) } else { None };
         pobierz(
             &p.url,
             &cel,
