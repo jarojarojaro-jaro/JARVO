@@ -246,6 +246,25 @@ fn profil_py<'py>(py: Python<'py>, p: &Profil) -> PyResult<Bound<'py, PyAny>> {
     klasa.bind(py).call((), Some(&nazwane))
 }
 
+fn slad_wyjatku(py: Python<'_>, e: &PyErr) -> Option<String> {
+    let tb = py.import("traceback").ok()?;
+    let typ = e.get_type(py);
+    let wartosc = e.value(py);
+    let tb_obj: Bound<'_, PyAny> = match e.traceback(py) {
+        Some(t) => t.into_any(),
+        None => py.None().into_bound(py),
+    };
+    let lista = tb
+        .call_method1("format_exception", (typ, wartosc.clone(), tb_obj))
+        .ok()?;
+    let mut wynik = String::new();
+    for x in lista.try_iter().ok()? {
+        let x = x.ok()?;
+        wynik.push_str(&x.str().ok()?.to_string_lossy());
+    }
+    Some(wynik)
+}
+
 fn timeout_expired(py: Python<'_>, argv: &[String], czas: f64) -> PyErr {
     let wynik = (|| -> PyResult<PyErr> {
         let typ = py.import("subprocess")?.getattr("TimeoutExpired")?;
@@ -320,6 +339,7 @@ struct Adapter<'py> {
     ot: Bound<'py, PyAny>,
     log_py: Option<Bound<'py, PyAny>>,
     blad: RefCell<Option<PyErr>>,
+    slad_txt: RefCell<Option<String>>,
 }
 
 impl<'py> Adapter<'py> {
@@ -329,6 +349,7 @@ impl<'py> Adapter<'py> {
             ot,
             log_py,
             blad: RefCell::new(None),
+            slad_txt: RefCell::new(None),
         }
     }
 
@@ -338,6 +359,7 @@ impl<'py> Adapter<'py> {
             *self.blad.borrow_mut() = Some(e);
             return BladI::Obcy;
         }
+        let slad = slad_wyjatku(py, &e);
         let typ = e
             .get_type(py)
             .name()
@@ -364,7 +386,19 @@ impl<'py> Adapter<'py> {
             }
         });
         *self.blad.borrow_mut() = Some(e);
+        *self.slad_txt.borrow_mut() = slad;
         BladI::Wyjatek { typ, kategoria, tekst }
+    }
+
+    fn slad_bledu(&self, blad: &BladI) -> String {
+        if let Some(t) = self.slad_txt.borrow_mut().take() {
+            return t;
+        }
+        format!(
+            "Traceback (most recent call last):\n  {}: {}\n",
+            blad.typ_py(),
+            blad.tekst()
+        )
     }
 
     fn zapisz(&self, e: PyErr) -> BladI {
@@ -388,13 +422,7 @@ impl<'py> Adapter<'py> {
     }
 
     fn dom(&self) -> Result<PathBuf, BladI> {
-        let p = self
-            .py
-            .import("pathlib")
-            .and_then(|m| m.getattr("Path"))
-            .and_then(|p| p.call_method0("home"))
-            .map_err(|e| self.zapisz(e))?;
-        sciezka_z(&p).map_err(|e| self.zapisz(e))
+        system::dom().map_err(BladI::from)
     }
 
     fn windows(&self) -> bool {
@@ -870,7 +898,7 @@ impl<'py> Swiat for Adapter<'py> {
         Adapter::aktywne_tury(self, u)
     }
     fn slad(&self, blad: &BladI) -> String {
-        format!("Traceback (most recent call last):\n  {}\n", blad.tekst())
+        Adapter::slad_bledu(self, blad)
     }
     fn modul_ma_funkcje(&self, modul: &str, nazwa: &str) -> Result<bool, BladI> {
         Adapter::modul_ma_funkcje(self, modul, nazwa)
@@ -3408,32 +3436,22 @@ fn _inst_log(slf: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
     let Some(u) = attr_opc(slf, "u")? else {
         return Ok(());
     };
-    let logi = u.getattr("logi")?;
-    if !logi.call_method0("is_dir")?.is_truthy()? {
+    let logi = sciezka_z(&u.getattr("logi")?)?;
+    if !logi.is_dir() {
         return Ok(());
     }
-    let wynik: PyResult<()> = (|| {
-        let plik = logi.call_method1("joinpath", ("instalacja.log",))?;
-        let open = py.import("builtins")?.getattr("open")?;
-        let f = open.call1((plik, "a"))?;
-        let time = py.import("time")?;
-        let ts = time.call_method1("strftime", ("%Y-%m-%d %H:%M:%S",))?;
-        let ts = ts.str()?.to_string_lossy().into_owned();
-        let mut tekst_pliku = String::new();
-        for item in bufor.try_iter()? {
-            let item = item?;
-            tekst_pliku.push_str(&format!("{ts} {}\n", item.str()?.to_string_lossy()));
-        }
-        f.call_method1("write", (tekst_pliku,))?;
-        f.call_method0("close")?;
-        bufor.call_method0("clear")?;
-        Ok(())
-    })();
-    match wynik {
-        Ok(()) => Ok(()),
-        Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(()),
-        Err(e) => Err(e),
+    let time = py.import("time")?;
+    let ts = time.call_method1("strftime", ("%Y-%m-%d %H:%M:%S",))?;
+    let ts = ts.str()?.to_string_lossy().into_owned();
+    let mut tekst_pliku = String::new();
+    for item in bufor.try_iter()? {
+        let item = item?;
+        tekst_pliku.push_str(&format!("{ts} {}\n", item.str()?.to_string_lossy()));
     }
+    if rdzen::dopisz_dziennik(&logi, &tekst_pliku).is_ok() {
+        bufor.call_method0("clear")?;
+    }
+    Ok(())
 }
 
 #[pyfunction]
@@ -3457,9 +3475,9 @@ fn _inst_inicjuj(
     bez_path: bool,
     platforma: Option<&str>,
 ) -> PyResult<()> {
-    let os = py.import("os")?;
-    let abspath = os.getattr("path")?.getattr("abspath")?.call1((app,))?;
-    let app = sciezka_z(&abspath)?;
+    let app = sciezka_z(app)?;
+    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let app = system::pathlib(app.as_os_str());
     let app_py = sciezka_py(py, &app)?;
     slf.setattr("u", Bound::clone(u))?;
     slf.setattr("app", app_py)?;
@@ -3574,9 +3592,15 @@ fn _inst_metoda(
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
                 stan.zatrzymaj(&powod, &adapter, &mut przerwanie).map(|_| py.None())
             }
-            "_slad" => stan
-                .slad(&adapter, &mut log_c, &BladI::Instalator("błąd instalacji".to_owned()))
-                .map(|_| py.None()),
+            "_slad" => {
+                let tekst = py
+                    .import("traceback")
+                    .and_then(|t| t.call_method0("format_exc"))
+                    .and_then(|v| v.str())
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .map_err(|e| adapter_blad_z(&adapter, e))?;
+                stan.slad_tekst(&tekst).map(|_| py.None())
+            }
             "_polecenia" => stan.polecenia(&adapter).map(|s| str_py(py, &s)),
             "_pod_zamkiem" => {
                 let zamek = wymagany_arg(args, kwargs, 0, "zamek")
