@@ -1143,8 +1143,10 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     s2.dom = app.clone();
     assert_eq!(katalog_aplikacji_z(&u, &s2).unwrap(), app);
     let argv = polecenie_jarva(&u, &["serwis".into()], false, Some(&env), &s2).unwrap();
-    assert_eq!(argv[1..4], ["-I", "-X", "utf8"]);
-    assert!(argv.last().unwrap() == "serwis");
+    assert_eq!(argv[1], "-I");
+    assert_eq!(argv[2], "-X");
+    assert_eq!(argv[3], "utf8");
+    assert_eq!(argv.last().unwrap(), "serwis");
     assert!(argv.iter().any(|a| a == "--korzen"));
 }
 
