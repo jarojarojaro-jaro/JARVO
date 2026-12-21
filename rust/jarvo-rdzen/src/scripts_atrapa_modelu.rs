@@ -102,7 +102,7 @@ impl Plan {
 }
 
 /// Funkcja odpowiedzi serwera: wiadomości i model na plan.
-pub type Odpowiadacz = dyn Fn(&[Value], &str) -> Plan + Send + Sync;
+pub type Odpowiadacz = dyn Fn(&[Value], &str) -> Result<Plan, Blad> + Send + Sync;
 
 fn pole<'a>(wiadomosc: &'a Value, klucz: &str) -> Option<&'a Value> {
     wiadomosc.as_object().and_then(|m| m.get(klucz))
@@ -268,7 +268,7 @@ fn kawalki_planu(plan: &Plan) -> Result<(Vec<String>, f64), Blad> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Argumenty {
     pub host: String,
-    pub port: u16,
+    pub port: i64,
     pub dziennik: Option<String>,
     pub odpowiedzi: Option<String>,
 }
@@ -292,7 +292,7 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
     let usage = zawin_uzycie(prog);
     let pomoc = pomoc_argumentow(prog);
     let mut host = "127.0.0.1".to_owned();
-    let mut port = 9199u16;
+    let mut port = 9199i64;
     let mut dziennik = None;
     let mut odpowiedzi = None;
     let mut i = 1;
@@ -309,9 +309,9 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
                 Err(e) => return e,
             },
             "--port" => match wez_wartosc_argumentu(argv, &mut i, nazwa, wartosc, &usage, prog) {
-                Ok(w) => match w.parse::<u16>() {
-                    Ok(p) => port = p,
-                    Err(_) => {
+                Ok(w) => match parsuj_port(&w) {
+                    Some(p) => port = p,
+                    None => {
                         return WynikArgumentow::Blad(format!(
                             "{usage}\n{prog}: error: argument --port: invalid int value: '{w}'\n"
                         ));
@@ -449,11 +449,163 @@ fn wez_wartosc_argumentu(
     }
 }
 
+/// Port spoza zakresu jak `socket.bind()` w Pythonie: komunikat `OverflowError`.
+pub const BLAD_PORTU: &str = "bind(): port must be 0-65535.";
+
+/// Zamienia port z `--port` (albo `Serwer`) na `u16` z zakresu `0..=65535`.
+pub fn sprawdz_port(port: i64) -> Result<u16, &'static str> {
+    if (0..=65535).contains(&port) {
+        Ok(port as u16)
+    } else {
+        Err(BLAD_PORTU)
+    }
+}
+
+/// `int()` Pythona dla argumentu `--port`: znak, cyfry i podkreślenia między cyframi.
+fn parsuj_port(tekst: &str) -> Option<i64> {
+    let s = tekst.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let (znak, cyfry) = match s.as_bytes()[0] {
+        b'+' => (1i128, &s[1..]),
+        b'-' => (-1i128, &s[1..]),
+        _ => (1i128, s),
+    };
+    if cyfry.is_empty() {
+        return None;
+    }
+    let mut wynik = 0i128;
+    let mut poprzednia_cyfra = false;
+    let mut jakakolwiek = false;
+    for c in cyfry.chars() {
+        if c == '_' {
+            if !poprzednia_cyfra {
+                return None;
+            }
+            poprzednia_cyfra = false;
+            continue;
+        }
+        let cyfra = c.to_digit(10)? as i128;
+        wynik = wynik.saturating_mul(10).saturating_add(cyfra);
+        poprzednia_cyfra = true;
+        jakakolwiek = true;
+    }
+    if !jakakolwiek || !poprzednia_cyfra {
+        return None;
+    }
+    let wynik = wynik.saturating_mul(znak);
+    Some(wynik.clamp(i64::MIN as i128, i64::MAX as i128) as i64)
+}
+
+fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
+    let poczatek_wiersza: usize = tekst
+        .split_inclusive('\n')
+        .take(wiersz.saturating_sub(1))
+        .map(str::len)
+        .sum::<usize>()
+        .min(tekst.len());
+    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
+    while !tekst.is_char_boundary(bajt) {
+        bajt -= 1;
+    }
+    tekst[..bajt].chars().count()
+}
+
+fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
+    let mut w_napisie = false;
+    let mut start = 0;
+    let mut ucieczka = false;
+    for (i, c) in tekst.chars().enumerate() {
+        if w_napisie {
+            if ucieczka {
+                ucieczka = false;
+            } else if c == '\\' {
+                ucieczka = true;
+            } else if c == '"' {
+                w_napisie = false;
+            }
+        } else if c == '"' {
+            w_napisie = true;
+            start = i;
+        }
+    }
+    if w_napisie {
+        start
+    } else {
+        tekst.chars().count().saturating_sub(1)
+    }
+}
+
+fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
+    let pelny = e.to_string();
+    let ogon = format!(" at line {} column {}", e.line(), e.column());
+    let kod = pelny.strip_suffix(&ogon).unwrap_or(&pelny);
+    let koniec = tekst.chars().count();
+    let pozycja = pozycja_bledu(tekst, e.line(), e.column());
+    let ostatni = tekst.trim_end().chars().last();
+    let (komunikat, pozycja): (String, usize) = match kod {
+        "expected value" | "expected ident" | "invalid number" | "number out of range" => {
+            ("Expecting value".to_owned(), pozycja)
+        }
+        "key must be a string" | "expected `\"`" => {
+            ("Expecting property name enclosed in double quotes".to_owned(), pozycja)
+        }
+        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pozycja),
+        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pozycja),
+        "trailing characters" => ("Extra data".to_owned(), pozycja),
+        "trailing comma" => {
+            let znak = tekst.chars().nth(pozycja);
+            let komunikat = match znak {
+                Some(']') => "Illegal trailing comma before end of array",
+                _ => "Illegal trailing comma before end of object",
+            };
+            (komunikat.to_owned(), pozycja)
+        }
+        "invalid escape" => ("Invalid \\escape".to_owned(), pozycja),
+        "control character (\\u0000-\\u001F) found while parsing a string" => {
+            ("Invalid control character at".to_owned(), pozycja)
+        }
+        "EOF while parsing a string" => {
+            ("Unterminated string starting at".to_owned(), poczatek_niedomknietego_napisu(tekst))
+        }
+        "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
+        "EOF while parsing a list" => {
+            let komunikat = match ostatni {
+                Some('[' | ',') => "Expecting value",
+                _ => "Expecting ',' delimiter",
+            };
+            (komunikat.to_owned(), koniec)
+        }
+        "EOF while parsing an object" => {
+            let komunikat = match ostatni {
+                Some('{') | Some(',') => "Expecting property name enclosed in double quotes",
+                Some(':') => "Expecting value",
+                Some('"') => "Expecting ':' delimiter",
+                _ => "Expecting ',' delimiter",
+            };
+            (komunikat.to_owned(), koniec)
+        }
+        _ => (kod.to_owned(), pozycja),
+    };
+    Blad::Json {
+        komunikat,
+        dokument: tekst.to_owned(),
+        pozycja,
+    }
+}
+
 /// Gotowe odpowiedzi z pliku JSON (`--odpowiedzi`): fragment wiadomości → odpowiedź (tylko słownik).
 pub fn wczytaj_odpowiedzi(sciezka: &Path) -> Result<Vec<(String, String)>, Blad> {
     let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 10)?;
-    let dane: Value = serde_json::from_str(&tekst)
-        .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, format!("zły JSON w odpowiedziach: {e}")))?;
+    if tekst.starts_with('\u{feff}') {
+        return Err(Blad::Json {
+            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
+            dokument: tekst,
+            pozycja: 0,
+        });
+    }
+    let dane: Value = serde_json::from_str(&tekst).map_err(|e| blad_json_pythona(e, &tekst))?;
     let mut wynik = Vec::new();
     if let Value::Object(mapa) = dane {
         for (klucz, wartosc) in mapa {
@@ -544,11 +696,53 @@ fn przerwany_klient(blad: &io::Error) -> bool {
     matches!(blad.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset)
 }
 
-fn wyslij_json<W: Write>(wyjscie: &mut W, kod: u16, dane: &Value) -> Result<bool, Blad> {
+fn format_daty(sekundy: u64) -> String {
+    const DNI: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const MIESIACE: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let dni = (sekundy / 86_400) as i64;
+    let reszta = sekundy % 86_400;
+    let godzina = reszta / 3600;
+    let minuta = (reszta % 3600) / 60;
+    let sekunda = reszta % 60;
+    let weekday = ((dni + 3).rem_euclid(7)) as usize;
+    let z = dni + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{}, {:02} {} {:04} {:02}:{:02}:{:02} GMT",
+        DNI[weekday],
+        d,
+        MIESIACE[(m - 1) as usize],
+        y,
+        godzina,
+        minuta,
+        sekunda
+    )
+}
+
+fn naglowek_daty() -> String {
+    let sekundy = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format_daty(sekundy)
+}
+
+fn wyslij_json<W: Write>(wyjscie: &mut W, kod: u16, dane: &Value, naglowek_serwera: &str) -> Result<bool, Blad> {
     let cialo = dumps(dane, false, false, None);
     let naglowki = format!(
-        "HTTP/1.1 {kod} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "HTTP/1.1 {kod} {}\r\nServer: {naglowek_serwera}\r\nDate: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
         powod(kod),
+        naglowek_daty(),
         cialo.len()
     );
     let wynik = wyjscie
@@ -677,10 +871,13 @@ fn wyslij_strumien<W: Write>(
     ident: &str,
     model: &str,
     plan: &Plan,
+    naglowek_serwera: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
-    let naglowki =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
+    let naglowki = format!(
+        "HTTP/1.1 200 OK\r\nServer: {naglowek_serwera}\r\nDate: {}\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        naglowek_daty()
+    );
     let wynik = wyjscie.write_all(naglowki.as_bytes()).and_then(|_| wyjscie.flush());
     match wynik {
         Ok(()) => {}
@@ -797,6 +994,7 @@ fn obsluz_polaczenie(
     strumien: TcpStream,
     dziennik: Option<&Path>,
     odpowiedz: &Odpowiadacz,
+    naglowek_serwera: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
     let czytnik = strumien.try_clone().map_err(Blad::bez_sciezki)?;
@@ -854,7 +1052,7 @@ fn obsluz_polaczenie(
             } else {
                 (blad_nie_ma(), 404)
             };
-            if !wyslij_json(&mut wyjscie, kod, &dane)? {
+            if !wyslij_json(&mut wyjscie, kod, &dane, naglowek_serwera)? {
                 return Ok(());
             }
         } else if metoda == "POST" {
@@ -862,7 +1060,7 @@ fn obsluz_polaczenie(
                 let zapytanie = match parsuj_cialo(&cialo) {
                     Some(z) => z,
                     None => {
-                        if !wyslij_json(&mut wyjscie, 400, &blad_zly_json())? {
+                        if !wyslij_json(&mut wyjscie, 400, &blad_zly_json(), naglowek_serwera)? {
                             return Ok(());
                         }
                         if zamknij {
@@ -885,9 +1083,9 @@ fn obsluz_polaczenie(
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
-                let plan = odpowiedz(&wiadomosci, &model);
+                let plan = odpowiedz(&wiadomosci, &model)?;
                 if plan.blad() {
-                    if !wyslij_json(&mut wyjscie, 500, &blad_celowy())? {
+                    if !wyslij_json(&mut wyjscie, 500, &blad_celowy(), naglowek_serwera)? {
                         return Ok(());
                     }
                     if zamknij {
@@ -901,17 +1099,17 @@ fn obsluz_polaczenie(
                     .and_then(|m| m.get("stream"))
                     .is_some_and(prawdziwa);
                 if strumien {
-                    wyslij_strumien(&mut wyjscie, &ident, &model, &plan, przerwanie)?;
+                    wyslij_strumien(&mut wyjscie, &ident, &model, &plan, naglowek_serwera, przerwanie)?;
                     break;
                 }
                 let dane = cala(&ident, &model, &plan);
-                if !wyslij_json(&mut wyjscie, 200, &dane)? {
+                if !wyslij_json(&mut wyjscie, 200, &dane, naglowek_serwera)? {
                     return Ok(());
                 }
-            } else if !wyslij_json(&mut wyjscie, 404, &blad_nie_ma())? {
+            } else if !wyslij_json(&mut wyjscie, 404, &blad_nie_ma(), naglowek_serwera)? {
                 return Ok(());
             }
-        } else if !wyslij_json(&mut wyjscie, 404, &blad_nie_ma())? {
+        } else if !wyslij_json(&mut wyjscie, 404, &blad_nie_ma(), naglowek_serwera)? {
             return Ok(());
         }
         if zamknij {
@@ -927,6 +1125,7 @@ pub struct Serwer {
     adres: (String, u16),
     dziennik: Option<PathBuf>,
     odpowiedz: Arc<Odpowiadacz>,
+    naglowek_serwera: String,
     stop: Arc<AtomicBool>,
     pracuje: Mutex<bool>,
     koniec: Condvar,
@@ -944,6 +1143,17 @@ impl std::fmt::Debug for Serwer {
 impl Serwer {
     /// Otwiera gniazdo na `host:port` (port 0 = wolny port systemu) i przygotowuje serwer.
     pub fn nowy(host: &str, port: u16, dziennik: Option<PathBuf>, odpowiedz: Arc<Odpowiadacz>) -> Result<Self, Blad> {
+        Self::nowy_z_serwerem(host, port, dziennik, odpowiedz, "BaseHTTP/0.6")
+    }
+
+    /// Jak `nowy`, z jawnym nagłówkiem `Server` (jak `BaseHTTPRequestHandler.version_string()`).
+    pub fn nowy_z_serwerem(
+        host: &str,
+        port: u16,
+        dziennik: Option<PathBuf>,
+        odpowiedz: Arc<Odpowiadacz>,
+        naglowek_serwera: &str,
+    ) -> Result<Self, Blad> {
         let host_bind = if host.is_empty() { "0.0.0.0" } else { host };
         let gniazdo = TcpListener::bind((host_bind, port)).map_err(Blad::bez_sciezki)?;
         gniazdo.set_nonblocking(true).map_err(Blad::bez_sciezki)?;
@@ -953,6 +1163,7 @@ impl Serwer {
             adres: (lokalny.ip().to_string(), lokalny.port()),
             dziennik,
             odpowiedz,
+            naglowek_serwera: naglowek_serwera.to_owned(),
             stop: Arc::new(AtomicBool::new(false)),
             pracuje: Mutex::new(false),
             koniec: Condvar::new(),
@@ -994,6 +1205,7 @@ impl Serwer {
                     let _ = strumien.set_nonblocking(false);
                     let dziennik = self.dziennik.clone();
                     let odpowiedz = Arc::clone(&self.odpowiedz);
+                    let naglowek_serwera = self.naglowek_serwera.clone();
                     let stop = Arc::clone(&self.stop);
                     thread::spawn(move || {
                         let mut przerwanie_watku = || {
@@ -1003,7 +1215,13 @@ impl Serwer {
                                 Ok(())
                             }
                         };
-                        let _ = obsluz_polaczenie(strumien, dziennik.as_deref(), &*odpowiedz, &mut przerwanie_watku);
+                        let _ = obsluz_polaczenie(
+                            strumien,
+                            dziennik.as_deref(),
+                            &*odpowiedz,
+                            &naglowek_serwera,
+                            &mut przerwanie_watku,
+                        );
                     });
                 }
                 Some(Err(e)) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -1145,7 +1363,14 @@ mod testy {
         let mut wyjscie = Vec::new();
         let start = Instant::now();
         let mut przerwanie = || Err(io::Error::new(io::ErrorKind::Interrupted, "stop"));
-        let wynik = wyslij_strumien(&mut wyjscie, "atrapa-12345678", "m", &plan, &mut przerwanie);
+        let wynik = wyslij_strumien(
+            &mut wyjscie,
+            "atrapa-12345678",
+            "m",
+            &plan,
+            "BaseHTTP/0.6",
+            &mut przerwanie,
+        );
         let blad = wynik.unwrap_err();
         assert_eq!(
             blad.zrodlo_systemu().map(io::Error::kind),
@@ -1161,10 +1386,12 @@ mod testy {
     fn serwer_blad_json_dziennik_i_zamkniecie() {
         let katalog = Katalog::nowy();
         let dziennik = katalog.sciezka().join("atrapa.jsonl");
-        let odpowiedz = Arc::new(|_: &[Value], _: &str| Plan::TekstWolno {
-            tekst: "ok".to_owned(),
-            wolno: false,
-            wolno_s: None,
+        let odpowiedz = Arc::new(|_: &[Value], _: &str| {
+            Ok(Plan::TekstWolno {
+                tekst: "ok".to_owned(),
+                wolno: false,
+                wolno_s: None,
+            })
         });
         let serwer = Arc::new(Serwer::nowy("127.0.0.1", 0, Some(dziennik.clone()), odpowiedz).unwrap());
         let port = serwer.adres().1;
@@ -1176,6 +1403,8 @@ mod testy {
         polaczenie.write_all(zapytanie).unwrap();
         let odpowiedz_tekst = czytaj_http(&mut polaczenie);
         assert!(odpowiedz_tekst.starts_with("HTTP/1.1 400 Bad Request"));
+        assert!(odpowiedz_tekst.contains("Server: BaseHTTP/0.6"));
+        assert!(odpowiedz_tekst.contains("Date: "));
         assert!(odpowiedz_tekst.contains("zły JSON"));
         assert!(!dziennik.exists());
         let cialo = r#"{"model":"m","_sciezka":"stara","messages":[]}"#;
@@ -1241,6 +1470,14 @@ mod testy {
             WynikArgumentow::Blad(tekst) => assert!(tekst.contains("expected one argument")),
             inne => panic!("oczekiwano błędu, jest {inne:?}"),
         }
+        match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--port".to_owned(), "70000".to_owned()]) {
+            WynikArgumentow::Uruchom(a) => assert_eq!(a.port, 70000),
+            inne => panic!("oczekiwano uruchomienia, jest {inne:?}"),
+        }
+        assert_eq!(sprawdz_port(-1), Err(BLAD_PORTU));
+        assert_eq!(sprawdz_port(70000), Err(BLAD_PORTU));
+        assert_eq!(sprawdz_port(0), Ok(0));
+        assert_eq!(format_daty(0), "Thu, 01 Jan 1970 00:00:00 GMT");
         let katalog = Katalog::nowy();
         let plik = katalog.sciezka().join("o.json");
         assert!(wczytaj_odpowiedzi(&katalog.sciezka().join("brak.json")).is_err());
@@ -1252,12 +1489,14 @@ mod testy {
         std::fs::write(&plik, "[1, 2]").unwrap();
         assert!(wczytaj_odpowiedzi(&plik).unwrap().is_empty());
         std::fs::write(&plik, "{zle").unwrap();
-        assert!(matches!(
-            wczytaj_odpowiedzi(&plik),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                ..
-            })
-        ));
+        match wczytaj_odpowiedzi(&plik) {
+            Err(Blad::Json {
+                komunikat, pozycja, ..
+            }) => {
+                assert_eq!(komunikat, "Expecting property name enclosed in double quotes");
+                assert_eq!(pozycja, 1);
+            }
+            inne => panic!("oczekiwano błędu JSON, jest {inne:?}"),
+        }
     }
 }
