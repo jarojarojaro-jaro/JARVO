@@ -477,11 +477,7 @@ fn status_z_teczki(tekst: &str) -> Option<String> {
 }
 
 /// Linki, które już były: teczki tematów pobocznych (ze statusem) i notatki albo szkice skarbca z tym adresem.
-pub fn znane(
-    urle: &[String],
-    hermes_home: Option<&Path>,
-    env: &HashMap<String, OsString>,
-) -> Result<Value, Blad> {
+pub fn znane(urle: &[String], hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Result<Value, Blad> {
     let korzen_jarva = zlacz(&korzen(hermes_home, env), "jarvo");
     let misje = match env.zmienna("JARVO_MISSIONS_DIR") {
         Some(w) => system::pathlib(&w),
@@ -605,8 +601,7 @@ struct Rdzen<'a> {
 
 impl Zaleznosci for Rdzen<'_> {
     fn skrypt(&mut self, hermes_home: Option<&Path>) -> Result<Option<OsString>, Blad> {
-        Ok(skrypt(self.here, hermes_home, self.env)
-            .map(|p| OsString::from(tekst_sciezki(&p))))
+        Ok(skrypt(self.here, hermes_home, self.env).map(|p| OsString::from(tekst_sciezki(&p))))
     }
 
     fn python_narzedzi(&mut self) -> Result<OsString, Blad> {
@@ -898,10 +893,7 @@ pub fn obsluz_z<Z: Zaleznosci>(
     }
     argv.push(OsString::from("-o"));
     let korzen_jarva = zlacz(&korzen(wejscie.hermes_home, wejscie.env), "jarvo");
-    let katalog = zlacz_wiele(
-        &zlacz_wiele(&korzen_jarva, &["workspaces"]),
-        &["jarvo", "linki"],
-    );
+    let katalog = zlacz_wiele(&zlacz_wiele(&korzen_jarva, &["workspaces"]), &["jarvo", "linki"]);
     argv.push(OsString::from(tekst_sciezki(&katalog)));
     if wejscie.wideo {
         argv.push(OsString::from("--wideo"));
@@ -909,11 +901,7 @@ pub fn obsluz_z<Z: Zaleznosci>(
     if wejscie.transkrypcja {
         argv.push(OsString::from("--transkrypcja"));
     }
-    let czas = if film {
-        ustawienia.czas_filmu
-    } else {
-        ustawienia.czas
-    };
+    let czas = if film { ustawienia.czas_filmu } else { ustawienia.czas };
     let wynik = match uruchom_proces(&argv, wejscie.pelne_env, Duration::from_secs(czas), przerwanie) {
         Ok(wynik) => wynik,
         Err(BladUruchomienia::LimitCzasu) => {
@@ -924,10 +912,7 @@ pub fn obsluz_z<Z: Zaleznosci>(
         Err(BladUruchomienia::Uruchomienie(e)) => {
             let program = argv.first().map(PathBuf::from).unwrap_or_default();
             let tekst = Blad::systemu(e, &program).to_string();
-            return Ok(blad(&format!(
-                "Nie uruchomię {}: {tekst}",
-                ustawienia.skrypt
-            )));
+            return Ok(blad(&format!("Nie uruchomię {}: {tekst}", ustawienia.skrypt)));
         }
         Err(BladUruchomienia::Przerwanie(e)) => return Err(Blad::bez_sciezki(e)),
         Err(BladUruchomienia::Inny(blad_rdzenia)) => return Err(blad_rdzenia),
@@ -954,17 +939,16 @@ pub fn obsluz_z<Z: Zaleznosci>(
     } else {
         &linki_wyniku
     };
-    let juz = z.znane(urle_znane, wejscie.hermes_home).unwrap_or(Value::Array(Vec::new()));
+    let juz = z
+        .znane(urle_znane, wejscie.hermes_home)
+        .unwrap_or(Value::Array(Vec::new()));
 
     if prawdziwa(&juz) {
         wynik_json = match wynik_json {
             Value::Object(mapa) => {
                 let mut nowy = Map::new();
                 nowy.insert("znane".to_owned(), juz);
-                nowy.insert(
-                    "znane_uwaga".to_owned(),
-                    Value::String(ZNANE_UWAGA.to_owned()),
-                );
+                nowy.insert("znane_uwaga".to_owned(), Value::String(ZNANE_UWAGA.to_owned()));
                 for (k, v) in mapa {
                     nowy.insert(k, v);
                 }
@@ -976,18 +960,13 @@ pub fn obsluz_z<Z: Zaleznosci>(
     let tekst = dumps_json(&wynik_json, ",", ":");
     if tekst.chars().count() > ustawienia.max_wyniku {
         let obciete: String = tekst.chars().take(ustawienia.max_wyniku).collect();
-        return Ok(format!(
-            "{obciete}…[ucięte: za dużo treści naraz; podaj mniej linków]"
-        ));
+        return Ok(format!("{obciete}…[ucięte: za dużo treści naraz; podaj mniej linków]"));
     }
     Ok(tekst)
 }
 
 /// Handler narzędzia: walidacja, skrypt w osobnym procesie, zwięzły JSON.
-pub fn obsluz(
-    wejscie: &Wejscie<'_>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, Blad> {
+pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     let ustawienia = Ustawienia::default();
     let mut z = Rdzen {
         here: wejscie.here,
@@ -1051,12 +1030,7 @@ mod testy {
     fn skrypt_wybor_i_kolejnosc() {
         let t = Katalog::nowy();
         let here = t.sciezka().join("wiedza").join("plugin");
-        let repo_skrypt = t
-            .sciezka()
-            .join("profiles")
-            .join("jarvo")
-            .join("scripts")
-            .join(SKRYPT);
+        let repo_skrypt = t.sciezka().join("profiles").join("jarvo").join("scripts").join(SKRYPT);
         fs::create_dir_all(repo_skrypt.parent().unwrap()).unwrap();
         fs::write(&repo_skrypt, b"x").unwrap();
         let env = pary(&[]);
@@ -1069,11 +1043,7 @@ mod testy {
         assert_eq!(skrypt(&here, Some(&home), &env), Some(profil.clone()));
 
         let repo2 = t.sciezka().join("repo2");
-        let repo2_skrypt = repo2
-            .join("profiles")
-            .join("jarvo")
-            .join("scripts")
-            .join(SKRYPT);
+        let repo2_skrypt = repo2.join("profiles").join("jarvo").join("scripts").join(SKRYPT);
         fs::create_dir_all(repo2_skrypt.parent().unwrap()).unwrap();
         fs::write(&repo2_skrypt, b"x").unwrap();
         let repo2_tekst = tekst_sciezki(&repo2);
@@ -1114,10 +1084,7 @@ mod testy {
             blad("Podaj co najmniej jeden link w `linki`."),
             "{\"error\": \"Podaj co najmniej jeden link w `linki`.\"}"
         );
-        assert_eq!(
-            blad("ż\t\"\\\u{01}"),
-            "{\"error\": \"ż\\t\\\"\\\\\\u0001\"}"
-        );
+        assert_eq!(blad("ż\t\"\\\u{01}"), "{\"error\": \"ż\\t\\\"\\\\\\u0001\"}");
     }
 
     #[test]
@@ -1134,10 +1101,7 @@ mod testy {
             klucz_linku("https://mobile.twitter.com/a/status/1#x"),
             "x.com/a/status/1"
         );
-        assert_eq!(
-            klucz_linku("  https://www.example.com/a/?q=1#frag/  "),
-            "example.com/a"
-        );
+        assert_eq!(klucz_linku("  https://www.example.com/a/?q=1#frag/  "), "example.com/a");
         assert_eq!(klucz_linku("http://fxtwitter.com/a/status/7/"), "x.com/a/status/7");
         assert_eq!(klucz_linku("https://vxtwitter.com/a"), "x.com/a");
         assert_eq!(klucz_linku("zwykły tekst"), "zwykły tekst");
@@ -1156,7 +1120,8 @@ mod testy {
         assert_eq!(status_z_teczki("status   \nfoo"), Some("foo".to_owned()));
         assert_eq!(status_z_teczki("***status: b"), Some("b".to_owned()));
         assert_eq!(status_z_teczki("status::*  foo"), Some("foo".to_owned()));
-        assert_eq!(status_z_teczki("brak statusu"), None);
+        assert_eq!(status_z_teczki("brak statusu"), Some("u".to_owned()));
+        assert_eq!(status_z_teczki("brak wpisu"), None);
     }
 
     #[test]
@@ -1179,24 +1144,12 @@ mod testy {
             "---\nzrodlo: \"https://x.com/laanlabs/status/21202\"\n---\n# Tani LiDAR\n",
         )
         .unwrap();
-        let zrobione = dane
-            .join("jarvo")
-            .join("knowledge")
-            .join("skrzynka")
-            .join("zrobione");
+        let zrobione = dane.join("jarvo").join("knowledge").join("skrzynka").join("zrobione");
         fs::create_dir_all(&zrobione).unwrap();
-        fs::write(
-            zrobione.join("stary szkic.md"),
-            "https://x.com/laanlabs/status/21202",
-        )
-        .unwrap();
+        fs::write(zrobione.join("stary szkic.md"), "https://x.com/laanlabs/status/21202").unwrap();
         let zrodla = dane.join("jarvo").join("knowledge").join("zrodla");
         fs::create_dir_all(&zrodla).unwrap();
-        fs::write(
-            zrodla.join("zrodlo.md"),
-            "https://x.com/laanlabs/status/21202",
-        )
-        .unwrap();
+        fs::write(zrodla.join("zrodlo.md"), "https://x.com/laanlabs/status/21202").unwrap();
 
         let env = pary(&[]);
         let urle = vec!["https://twitter.com/laanlabs/status/21202?s=52".to_owned()];
@@ -1221,19 +1174,10 @@ mod testy {
         let notatki = dane.join("jarvo").join("knowledge");
         fs::create_dir_all(&notatki).unwrap();
         for i in 0..7 {
-            fs::write(
-                notatki.join(format!("n{i}.md")),
-                "https://x.com/a/status/12345",
-            )
-            .unwrap();
+            fs::write(notatki.join(format!("n{i}.md")), "https://x.com/a/status/12345").unwrap();
         }
         let env = pary(&[]);
-        let wynik = znane(
-            &["https://x.com/a/status/12345".to_owned()],
-            Some(&home),
-            &env,
-        )
-        .unwrap();
+        let wynik = znane(&["https://x.com/a/status/12345".to_owned()], Some(&home), &env).unwrap();
         assert_eq!(wynik[0]["notatki"].as_array().unwrap().len(), 5);
     }
 
@@ -1316,10 +1260,7 @@ mod testy {
             &zlacz(&korzen(Some(&home), &env), "jarvo"),
             &["workspaces", "jarvo", "linki"],
         ));
-        assert_eq!(
-            v["args"],
-            format!("https://x.com/a/status/1 -o {katalog}")
-        );
+        assert_eq!(v["args"], format!("https://x.com/a/status/1 -o {katalog}"));
     }
 
     #[cfg(unix)]
@@ -1341,11 +1282,7 @@ mod testy {
         .unwrap();
         let notatki = dane.join("jarvo").join("knowledge").join("podmioty");
         fs::create_dir_all(&notatki).unwrap();
-        fs::write(
-            notatki.join("tani lidar.md"),
-            "https://x.com/laanlabs/status/21202",
-        )
-        .unwrap();
+        fs::write(notatki.join("tani lidar.md"), "https://x.com/laanlabs/status/21202").unwrap();
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
@@ -1371,10 +1308,7 @@ mod testy {
     fn obsluz_blad_skryptu_kod_i_stderr() {
         let t = Katalog::nowy();
         let home = t.sciezka().join("dane").join("profiles").join("jarvo");
-        skrypt_sh(
-            &home,
-            "#!/bin/sh\necho 'Traceback: boom' >&2\nexit 3\n",
-        );
+        skrypt_sh(&home, "#!/bin/sh\necho 'Traceback: boom' >&2\nexit 3\n");
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
@@ -1425,10 +1359,7 @@ mod testy {
         let env_path = std::env::var_os("PATH").unwrap_or_else(|| OsString::from("/usr/bin:/bin"));
         let sleep = przenosne::program(OsStr::new("sleep"), Some(env_path.as_os_str())).unwrap();
         let argv = vec![sleep, OsString::from("5")];
-        let env = vec![(
-            OsString::from("PATH"),
-            OsString::from("/usr/bin:/bin:/usr/local/bin"),
-        )];
+        let env = vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin:/usr/local/bin"))];
         let start = Instant::now();
         let wynik = uruchom_proces(&argv, &env, Duration::from_millis(80), &mut || Ok(()));
         assert!(matches!(wynik, Err(BladUruchomienia::LimitCzasu)));

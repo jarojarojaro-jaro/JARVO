@@ -375,9 +375,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
             };
         }
         let wynik = rdzen::skrypt_o_nazwie(self.here, hermes_home, self.env, self.skrypt_nazwa);
-        Ok(wynik.map(|p| {
-            OsString::from(system::pathlib(p.as_os_str()).to_string_lossy().into_owned())
-        }))
+        Ok(wynik.map(|p| OsString::from(system::pathlib(p.as_os_str()).to_string_lossy().into_owned())))
     }
 
     fn python_narzedzi(&mut self) -> Result<OsString, jarvo_rdzen::Blad> {
@@ -397,11 +395,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
         Ok(rdzen::python_narzedzi(self.env, self.wyjscie))
     }
 
-    fn znane(
-        &mut self,
-        urle: &[String],
-        hermes_home: Option<&Path>,
-    ) -> Result<Value, jarvo_rdzen::Blad> {
+    fn znane(&mut self, urle: &[String], hermes_home: Option<&Path>) -> Result<Value, jarvo_rdzen::Blad> {
         if let Some(f) = &self.znane_py {
             let wynik = Python::attach(|py| -> Result<Value, PyErr> {
                 let arg = self.hermes_arg(py);
@@ -428,10 +422,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
 /// Skrypt profilu (wdrożenie) albo z repo (wtyczka uruchomiona z checkoutu, testy).
 #[pyfunction]
 #[pyo3(signature = (hermes_home))]
-fn skrypt<'py>(
-    py: Python<'py>,
-    hermes_home: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn skrypt<'py>(py: Python<'py>, hermes_home: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let modul = znajdz_modul_linki(py)?;
     let here = here_z_modulu(py, modul.as_ref())?;
     let hm = sciezka_hermesa(hermes_home)?;
@@ -444,10 +435,7 @@ fn skrypt<'py>(
 /// Korzeń danych floty: `HERMES_HOME` profilu albo katalog sam (`parent.parent` dla `profiles/<agent>`).
 #[pyfunction]
 #[pyo3(signature = (hermes_home))]
-fn _korzen<'py>(
-    py: Python<'py>,
-    hermes_home: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _korzen<'py>(py: Python<'py>, hermes_home: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     let hm = sciezka_hermesa(hermes_home)?;
     let env = otoczenie(py, None, &["HERMES_HOME"], false)?;
     let wynik = rdzen::korzen(hm.as_deref(), &env);
@@ -527,9 +515,7 @@ fn obsluz(
         return Ok(blad);
     }
     let wideo = args.call_method1("get", ("wideo",))?.is_truthy()?;
-    let transkrypcja = args
-        .call_method1("get", ("transkrypcja",))?
-        .is_truthy()?;
+    let transkrypcja = args.call_method1("get", ("transkrypcja",))?.is_truthy()?;
     let hermes_home_py = hermes_home.map(|o| o.clone().unbind());
     let hm_path = sciezka_hermesa(hermes_home)?;
     let hm_env = napis_hermesa(hermes_home)?;
