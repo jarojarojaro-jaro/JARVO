@@ -831,7 +831,7 @@ impl Zaleznosci for KontekstPy {
         przerwanie: &mut rdzen::Przerwanie<'_>,
     ) -> Result<(i32, Vec<u8>), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        let wynik = Python::attach(|py| -> PyResult<(i32, Vec<u8>)> {
+        let wynik = Python::attach(|py| -> Result<(i32, Vec<u8>), BladAkt> {
             let subprocess = py.import("subprocess").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item(
