@@ -749,7 +749,8 @@ struct KoniecWdrozenia {
 }
 
 fn wdroz_glowny<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z) -> Result<KoniecWdrozenia, BladTry<Z::Blad>> {
-    z.zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))]).map_err(BladTry::Wyjatek)?;
+    z.zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))])
+        .map_err(BladTry::Wyjatek)?;
     let wynik = z.wdroz_flote(u).map_err(|b| match b {
         BladFlote::Wyjatek(e) => BladTry::Wyjatek(e),
         BladFlote::Przerwanie(e) => BladTry::Przerwanie(e),
@@ -1990,7 +1991,7 @@ mod testy {
                 "autonomy_max",
                 "hq_room",
                 "en",
-                "utworzony",
+                "utworzony"
             ]
         );
         let en_klucze: Vec<&str> = wpis["en"].as_object().unwrap().keys().map(String::as_str).collect();

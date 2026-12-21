@@ -3,7 +3,7 @@
 use std::io;
 use std::path::Path;
 
-use jarvo_rdzen::agenci::{self as rdzen, BladWywolania as _};
+use jarvo_rdzen::agenci as rdzen;
 use pyo3::exceptions::{PyException, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -475,7 +475,9 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     ) -> Result<serde_json::Value, rdzen::BladNowego<Self::Blad>> {
         let wynik: PyResult<WynikNowego> = Python::attach(|py| {
             let modul = modul_agenci(py)?;
-            let wywolanie = modul.getattr("nowy")?.call1((self.u_py.clone_ref(py), nazwa, rola, instrukcja));
+            let wywolanie = modul
+                .getattr("nowy")?
+                .call1((self.u_py.clone_ref(py), nazwa, rola, instrukcja));
             match wywolanie {
                 Ok(obiekt) => Ok(Ok(wartosc_py(&obiekt)?)),
                 Err(err) => {
@@ -506,7 +508,10 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     fn zlec_wdrozenie(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let modul = modul_agenci(py)?;
-            modul.getattr("zlec_wdrozenie")?.call1((self.u_py.clone_ref(py),)).map(|_| ())
+            modul
+                .getattr("zlec_wdrozenie")?
+                .call1((self.u_py.clone_ref(py),))
+                .map(|_| ())
         })
         .map_err(BladWywolania)
     }
