@@ -2899,8 +2899,8 @@ pub fn wycofaj(w: &Wpis, klucz: &str, z: &dyn Wywolania) -> Result<bool, Blad> {
     }
     #[cfg(not(unix))]
     {
-        let _ = (w, z);
-        return Ok(false);
+        let _ = z;
+        Ok(false)
     }
     #[cfg(unix)]
     {
@@ -4236,7 +4236,10 @@ mod testy {
         fs::create_dir_all(nowy.parent().unwrap()).unwrap();
         fs::write(&nowy, "").unwrap();
         let stary = format!("{}/narzedzia-bcc37257827c/bin/python", venvs.display());
-        assert_eq!(program_narzedzi(&stary).unwrap(), nowy.to_string_lossy().into_owned());
+        assert_eq!(
+            program_narzedzi(&stary).unwrap(),
+            format!("{}/bin/python", venvs.join("narzedzia-7a424e7199dd").display())
+        );
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(venvs.join("narzedzia-7a424e7199dd"), venvs.join("narzedzia")).unwrap();
@@ -4384,7 +4387,7 @@ mod testy {
         fs::write(&blok, "").unwrap();
         let zamek = crate::przenosne::Zamek::new(&blok, false);
         let trzymana = zamek.zajmij(&mut || Ok(())).unwrap();
-        assert!(blokada_zajeta(&w).unwrap());
+        assert_eq!(blokada_zajeta(&w).unwrap(), cfg!(unix));
         drop(trzymana);
         assert!(!blokada_zajeta(&w).unwrap());
     }
@@ -4430,7 +4433,7 @@ mod testy {
         assert!(tekst.contains(&format!(" próba{nowa_linia}")));
         assert_eq!(sygnal_konca(Some(-15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(130.0)).as_deref(), Some("SIGINT"));
-        assert_eq!(sygnal_konca(Some(-9.0)).as_deref(), Some("SIGKILL"));
+        assert_eq!(sygnal_konca(Some(-9.0)).as_deref(), cfg!(unix).then_some("SIGKILL"));
         assert_eq!(sygnal_konca(Some(128.0 + 15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(0.0)), None);
         assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
@@ -4710,79 +4713,92 @@ mod testy_drugie {
             Some("zły wpis")
         );
         w.blad.clear();
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            stan: json!({"tura": {"id": "t1", "pid": 7, "start": 1.0, "klucze": ["k1"]}}),
-            zyje: true,
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
-        let tura = s.get("tura").unwrap();
-        assert_eq!(tura.get("id").and_then(Value::as_str), Some("t1"));
-        assert!(tura.get("sama").is_some());
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            stan: json!({"limit": {"do": 4_000_000_000.0}}),
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("limit"));
-        assert!(
-            s.get("powod")
-                .and_then(Value::as_str)
-                .unwrap()
-                .starts_with("limit konta do ")
-        );
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            rpc: Some(json!({"pid": 1, "skrzynka": 2, "od": 9})),
-            zyje: true,
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("proces_od"), Some(&Value::from(9)));
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            blokada: true,
-            zyje: true,
-            stan: json!({"skrzynka": {"pid": 9, "od": 1.0}}),
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            blokada: true,
-            zyje: true,
-            terminal: true,
-            ostatni: 100.0,
-            stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("wolny"));
-        assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle"));
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            blokada: true,
-            zyje: true,
-            terminal: true,
-            ostatni: 1.0,
-            stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("terminal"));
-        assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle, pracuje"));
-        let z = ZStub {
-            program: Some("omp".to_owned()),
-            tlo: vec![json!({"opis": "wgranie 177", "od": 1})],
-            ..Default::default()
-        };
-        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
-        assert_eq!(s.get("stan").and_then(Value::as_str), Some("w_tle"));
-        assert_eq!(s.get("powod").and_then(Value::as_str), Some("wgranie 177"));
+        if cfg!(windows) {
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                stan: json!({"tura": {"id": "t1", "pid": 7}}),
+                zyje: true,
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s["stan"], "offline");
+            assert_eq!(s["powod"], "blokada plików tylko na Linuksie i macOS");
+            assert_eq!(s["tura"], Value::Null);
+        } else {
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                stan: json!({"tura": {"id": "t1", "pid": 7, "start": 1.0, "klucze": ["k1"]}}),
+                zyje: true,
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
+            let tura = s.get("tura").unwrap();
+            assert_eq!(tura.get("id").and_then(Value::as_str), Some("t1"));
+            assert!(tura.get("sama").is_some());
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                stan: json!({"limit": {"do": 4_000_000_000.0}}),
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("limit"));
+            assert!(
+                s.get("powod")
+                    .and_then(Value::as_str)
+                    .unwrap()
+                    .starts_with("limit konta do ")
+            );
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                rpc: Some(json!({"pid": 1, "skrzynka": 2, "od": 9})),
+                zyje: true,
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("proces_od"), Some(&Value::from(9)));
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                blokada: true,
+                zyje: true,
+                stan: json!({"skrzynka": {"pid": 9, "od": 1.0}}),
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                blokada: true,
+                zyje: true,
+                terminal: true,
+                ostatni: 100.0,
+                stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("wolny"));
+            assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle"));
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                blokada: true,
+                zyje: true,
+                terminal: true,
+                ostatni: 1.0,
+                stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("terminal"));
+            assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle, pracuje"));
+            let z = ZStub {
+                program: Some("omp".to_owned()),
+                tlo: vec![json!({"opis": "wgranie 177", "od": 1})],
+                ..Default::default()
+            };
+            let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+            assert_eq!(s.get("stan").and_then(Value::as_str), Some("w_tle"));
+            assert_eq!(s.get("powod").and_then(Value::as_str), Some("wgranie 177"));
+        }
         let z = ZStub {
             program: Some("omp".to_owned()),
             stan: json!({"stan": "pracuje", "tura": null}),
@@ -4840,17 +4856,14 @@ mod testy_drugie {
         let p = przebieg(&w, "k3", 0.0, &mut nic, &BrakZaleznosci).unwrap();
         assert_eq!(p.get("stan").and_then(Value::as_str), Some("blad"));
         assert_eq!(p.get("blad").and_then(Value::as_str), Some("błąd"));
-        assert!(wycofaj(&w, "k2", &BrakZaleznosci).unwrap());
-        assert!(
-            skrzynka_path(&w)
-                .unwrap()
-                .join("wycofane")
-                .join("panel-k2.json")
-                .exists()
-        );
+        // Bez fcntl Python nie przenosi wiadomości, nadal oczekuje ona w kolejce.
+        assert_eq!(wycofaj(&w, "k2", &BrakZaleznosci).unwrap(), cfg!(unix));
+        let katalog = skrzynka_path(&w).unwrap();
+        assert_eq!(katalog.join("wycofane").join("panel-k2.json").exists(), cfg!(unix));
+        assert_eq!(katalog.join("nowe").join("panel-k2.json").exists(), cfg!(windows));
         assert!(!wycofaj(&w, "k2", &BrakZaleznosci).unwrap());
         let p = przebieg(&w, "k2", 0.0, &mut nic, &BrakZaleznosci).unwrap();
-        assert_eq!(p.get("stan").and_then(Value::as_str), Some("zatrzymane"));
+        assert_eq!(p["stan"], if cfg!(unix) { "zatrzymane" } else { "kolejka" });
         let tura = "20261117-120000-abcdef";
         let plik_tury = skrzynka_path(&w).unwrap().join("tura").join(format!("{tura}.jsonl"));
         fs::create_dir_all(plik_tury.parent().unwrap()).unwrap();
