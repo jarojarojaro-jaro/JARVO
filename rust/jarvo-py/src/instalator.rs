@@ -405,8 +405,8 @@ impl<'py> Adapter<'py> {
     fn slad_bledu(&self, blad: &BladI) -> String {
         if let Some(s) = self.slad_txt.borrow_mut().take()
             && let BladI::Wyjatek { typ, tekst, .. } = blad
-            && &s.typ == typ
-            && &s.tekst == tekst
+            && s.typ.as_str() == typ.as_str()
+            && s.tekst.as_str() == tekst.as_str()
         {
             return s.slad;
         }
@@ -3501,7 +3501,8 @@ fn _inst_inicjuj(
     platforma: Option<&str>,
 ) -> PyResult<()> {
     let app = sciezka_z(app)?;
-    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let app = system::abspath(app.as_os_str())
+        .map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
     let app = system::pathlib(app.as_os_str());
     let app_py = sciezka_py(py, &app)?;
     slf.setattr("u", Bound::clone(u))?;
