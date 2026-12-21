@@ -956,20 +956,22 @@ pub fn obsluz_z<Z: Zaleznosci>(
     };
     let juz = z.znane(urle_znane, wejscie.hermes_home).unwrap_or(Value::Array(Vec::new()));
 
-    if prawdziwa(&juz) && matches!(wynik_json, Value::Object(_)) {
-        let Value::Object(mapa) = wynik_json else {
-            unreachable!();
+    if prawdziwa(&juz) {
+        wynik_json = match wynik_json {
+            Value::Object(mapa) => {
+                let mut nowy = Map::new();
+                nowy.insert("znane".to_owned(), juz);
+                nowy.insert(
+                    "znane_uwaga".to_owned(),
+                    Value::String(ZNANE_UWAGA.to_owned()),
+                );
+                for (k, v) in mapa {
+                    nowy.insert(k, v);
+                }
+                Value::Object(nowy)
+            }
+            inne => inne,
         };
-        let mut nowy = Map::new();
-        nowy.insert("znane".to_owned(), juz);
-        nowy.insert(
-            "znane_uwaga".to_owned(),
-            Value::String(ZNANE_UWAGA.to_owned()),
-        );
-        for (k, v) in mapa {
-            nowy.insert(k, v);
-        }
-        wynik_json = Value::Object(nowy);
     }
     let tekst = dumps_json(&wynik_json, ",", ":");
     if tekst.chars().count() > ustawienia.max_wyniku {
@@ -1037,7 +1039,7 @@ mod testy {
         let inny = t.sciezka().join("dom");
         assert_eq!(korzen(Some(&inny), &env), inny);
         let home_tekst = tekst_sciezki(&home);
-        let env2 = pary(&[("HERMES_HOME", &home_tekst)]);
+        let env2 = pary(&[("HERMES_HOME", home_tekst.as_str())]);
         assert_eq!(korzen(None, &env2), t.sciezka());
         let pusty = pary(&[]);
         assert_eq!(korzen(None, &pusty), PathBuf::from("."));
@@ -1075,7 +1077,7 @@ mod testy {
         fs::create_dir_all(repo2_skrypt.parent().unwrap()).unwrap();
         fs::write(&repo2_skrypt, b"x").unwrap();
         let repo2_tekst = tekst_sciezki(&repo2);
-        let env2 = pary(&[("JARVO_REPO", &repo2_tekst)]);
+        let env2 = pary(&[("JARVO_REPO", repo2_tekst.as_str())]);
         let here2 = t.sciezka().join("inne").join("plugin");
         assert_eq!(skrypt(&here2, None, &env2), Some(repo2_skrypt));
 
@@ -1089,7 +1091,7 @@ mod testy {
         let plik = t.sciezka().join("python");
         fs::write(&plik, b"x").unwrap();
         let p = tekst_sciezki(&plik);
-        let env = pary(&[("JARVO_TOOLS_PYTHON", &p)]);
+        let env = pary(&[("JARVO_TOOLS_PYTHON", p.as_str())]);
         assert_eq!(
             python_narzedzi(&env, OsStr::new("/usr/bin/python3")),
             OsString::from(&p)
@@ -1240,7 +1242,7 @@ mod testy {
         let t = Katalog::nowy();
         let here = t.sciezka();
         let env = pary(&[]);
-        let pelne = Vec::new();
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsStr::new("python");
         let puste = wejscie(Vec::new(), &here, None, &env, &pelne, wyjscie);
         assert_eq!(
@@ -1261,7 +1263,7 @@ mod testy {
         let here = t.sciezka().join("wiedza").join("plugin");
         let home = t.sciezka().join("dane").join("profiles").join("jarvo");
         let env = pary(&[]);
-        let pelne = Vec::new();
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsStr::new("python");
         let w = wejscie(
             vec!["https://e.pl".to_owned()],
@@ -1296,7 +1298,7 @@ mod testy {
         );
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
-        let pelne = vec![];
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
         let w = wejscie(
             vec!["https://x.com/a/status/1".to_owned()],
@@ -1346,7 +1348,7 @@ mod testy {
         .unwrap();
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
-        let pelne = vec![];
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
         let w = wejscie(
             vec!["https://twitter.com/laanlabs/status/21202?s=52".to_owned()],
@@ -1375,7 +1377,7 @@ mod testy {
         );
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
-        let pelne = vec![];
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
         let w = wejscie(
             vec!["https://e.pl".to_owned()],
@@ -1400,7 +1402,7 @@ mod testy {
         fs::write(&skrypt, b"x").unwrap();
         let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[]);
-        let pelne = vec![];
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = t.sciezka().join("nie-ma-programu");
         let w = wejscie(
             vec!["https://e.pl".to_owned()],
@@ -1449,7 +1451,8 @@ mod testy {
     fn uruchom_proces_blad_spawnu() {
         let t = Katalog::nowy();
         let argv = vec![t.sciezka().join("nie-ma").into_os_string()];
-        let wynik = uruchom_proces(&argv, &[], Duration::from_secs(1), &mut || Ok(()));
+        let pelne: Vec<(OsString, OsString)> = Vec::new();
+        let wynik = uruchom_proces(&argv, &pelne, Duration::from_secs(1), &mut || Ok(()));
         assert!(matches!(wynik, Err(BladUruchomienia::Uruchomienie(_))));
     }
 }

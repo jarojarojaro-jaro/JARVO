@@ -250,7 +250,7 @@ fn linki_z_argumentow(py: Python<'_>, args: &Bound<'_, PyAny>) -> PyResult<Vec<S
     for element in kandydaci {
         let tekst = element.str()?;
         let tekst = tekst.to_string_lossy();
-        let oczyszczony = system::py_strip(tekst.as_ref());
+        let oczyszczony = system::py_strip(&tekst);
         if !oczyszczony.is_empty() {
             wynik.push(oczyszczony.to_owned());
         }
