@@ -1380,14 +1380,12 @@ impl PolaczenieWinObj {
 
     fn poll(&self, py: Python<'_>, timeout: f64) -> PyResult<bool> {
         let p = self.p.clone();
-        py.detach(move || p.poll(timeout))
-            .map_err(|b| bladpol_do_py(py, b))
+        py.detach(move || p.poll(timeout)).map_err(|b| bladpol_do_py(py, b))
     }
 
     fn close(&self, py: Python<'_>) -> PyResult<()> {
         let p = self.p.clone();
-        py.detach(move || p.close())
-            .map_err(|b| bladpol_do_py(py, b))
+        py.detach(move || p.close()).map_err(|b| bladpol_do_py(py, b))
     }
 }
 

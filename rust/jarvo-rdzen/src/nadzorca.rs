@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::wczytaj_json;
 use crate::fundament::proces;
 use crate::przenosne::{self, Kodowanie, Zamek};
 use crate::sciezki::{LINUX, MACOS, Uklad, WINDOWS};
@@ -489,8 +490,8 @@ pub mod potoki {
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_PIPE_BUSY,
-        ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-        LocalFree, WAIT_OBJECT_0,
+        ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
@@ -591,11 +592,7 @@ pub mod potoki {
         }
         // SAFETY: uchwyt i OVERLAPPED są poprawne, odczyt wyniku nie zmienia pamięci.
         let ok = unsafe { GetOverlappedResult(handle, ov as *const OVERLAPPED, &mut bajty, 1) };
-        if ok != 0 {
-            (bajty, 0)
-        } else {
-            (bajty, last_error())
-        }
+        if ok != 0 { (bajty, 0) } else { (bajty, last_error()) }
     }
 
     /// Połączenie przez potok w trybie komunikatów (zgodne z multiprocessing.connection.PipeConnection).
@@ -669,16 +666,7 @@ pub mod potoki {
             let mut dostepne = 0u32;
             let mut zostalo = 0u32;
             // SAFETY: pyta tylko o rozmiar pozostałej części komunikatu.
-            let ok = unsafe {
-                PeekNamedPipe(
-                    handle,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    &mut dostepne,
-                    &mut zostalo,
-                )
-            };
+            let ok = unsafe { PeekNamedPipe(handle, ptr::null_mut(), 0, ptr::null_mut(), &mut dostepne, &mut zostalo) };
             if ok == 0 {
                 let kod = last_error();
                 if kod == ERROR_BROKEN_PIPE {
@@ -715,16 +703,8 @@ pub mod potoki {
                 let mut dostepne = 0u32;
                 let mut zostalo = 0u32;
                 // SAFETY: pyta tylko o stan potoku, bez bufora.
-                let ok = unsafe {
-                    PeekNamedPipe(
-                        handle,
-                        ptr::null_mut(),
-                        0,
-                        ptr::null_mut(),
-                        &mut dostepne,
-                        &mut zostalo,
-                    )
-                };
+                let ok =
+                    unsafe { PeekNamedPipe(handle, ptr::null_mut(), 0, ptr::null_mut(), &mut dostepne, &mut zostalo) };
                 if ok == 0 {
                     let kod = last_error();
                     if kod == ERROR_BROKEN_PIPE || kod == ERROR_NO_DATA {
@@ -876,7 +856,9 @@ pub mod potoki {
             drop(uchwyty);
             let sd = {
                 let mut g = self.sd.lock().unwrap_or_else(|e| e.into_inner());
-                mem::replace(&mut *g, 0)
+                let sd = *g;
+                *g = 0;
+                sd
             };
             if sd != 0 {
                 // SAFETY: deskryptor pochodzi z ConvertStringSecurityDescriptor... i nie był zwalniany.
@@ -889,11 +871,12 @@ pub mod potoki {
 
     impl Drop for PotokWlasciciela {
         fn drop(&mut self) {
-            let sd = self
-                .sd
-                .lock()
-                .map(|mut g| mem::replace(&mut *g, 0))
-                .unwrap_or(0);
+            let sd = {
+                let mut g = self.sd.lock().unwrap_or_else(|e| e.into_inner());
+                let sd = *g;
+                *g = 0;
+                sd
+            };
             if sd != 0 {
                 // SAFETY: deskryptor pochodzi z ConvertStringSecurityDescriptor... i nie był zwalniany.
                 unsafe {
@@ -915,7 +898,7 @@ pub mod potoki {
             if pozostalo.is_zero() {
                 return Err(BladPol::Ose("potok nadzorcy zajęty".to_owned()));
             }
-            let ms = (pozostalo.as_millis().min(1000) as u64).max(1) as u32;
+            let ms = (pozostalo.as_millis().min(100) as u64).max(1) as u32;
             // SAFETY: nazwa potoku zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
             if ok == 0 {
@@ -1369,9 +1352,7 @@ impl Dziennik for DziennikPlik {
             use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
             opcje.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
         }
-        let plik = opcje
-            .open(&self.sciezka)
-            .map_err(|e| Blad::systemu(e, &self.sciezka))?;
+        let plik = opcje.open(&self.sciezka).map_err(|e| Blad::systemu(e, &self.sciezka))?;
         plik.set_len(0).map_err(|e| Blad::systemu(e, &self.sciezka))?;
         Ok(true)
     }
@@ -2823,7 +2804,7 @@ pub fn brama_gotowa(dane: &Path) -> bool {
 
 /// `_powod_bramy`: powód zatrzymania z gateway_state.json bez tokenów.
 pub fn powod_bramy(dane: &Path) -> Option<String> {
-    let dane_json = srodowisko::wczytaj_json(&dane.join("gateway_state.json"));
+    let dane_json = wczytaj_json(&dane.join("gateway_state.json"));
     let powod = dane_json.get("exit_reason").filter(|v| jest_prawdziwa(v));
     powod.map(|v| {
         let tekst = bez_sekretow(&tekst_pythona(v));
@@ -2922,7 +2903,7 @@ pub fn zatrzymany(u: &Uklad) -> bool {
 
 /// `_komunikat_zatrzymany(u)`.
 pub fn komunikat_zatrzymany(u: &Uklad) -> String {
-    let z = srodowisko::wczytaj_json(&plik_zatrzymania(u));
+    let z = wczytaj_json(&plik_zatrzymania(u));
     let mapa = z.as_object();
     let opis: Vec<String> = ["powod", "kiedy"]
         .iter()
@@ -2945,7 +2926,7 @@ pub fn komunikat_zatrzymany(u: &Uklad) -> String {
 
 /// Ostatni zapisany stan nadzorcy z polami `dziala` i `zatrzymanie`.
 pub fn stan_z_pliku(u: &Uklad) -> Value {
-    let dane = srodowisko::wczytaj_json(&u.stan.join("nadzorca.json"));
+    let dane = wczytaj_json(&u.stan.join("nadzorca.json"));
     let Some(mapa) = dane.as_object() else {
         return Value::Object(Map::new());
     };
@@ -2961,7 +2942,7 @@ pub fn stan_z_pliku(u: &Uklad) -> Value {
         stan != Some("zatrzymany") && odcisk.is_some_and(|o| !o.is_empty()) && odcisk_procesu(pid).as_deref() == odcisk;
     wynik.insert("dziala".to_owned(), Value::Bool(dziala));
     let zatrzymanie = if zatrzymany(u) {
-        let z = srodowisko::wczytaj_json(&plik_zatrzymania(u));
+        let z = wczytaj_json(&plik_zatrzymania(u));
         if jest_prawdziwa(&z) {
             z
         } else {
@@ -2978,7 +2959,7 @@ pub fn stan_z_pliku(u: &Uklad) -> Value {
 
 /// `_komunikat_juz_dziala(u)`.
 pub fn komunikat_juz_dziala(u: &Uklad) -> String {
-    let dane = srodowisko::wczytaj_json(&u.stan.join("nadzorca.json"));
+    let dane = wczytaj_json(&u.stan.join("nadzorca.json"));
     let n = dane.get("nadzorca").and_then(Value::as_object);
     let pid = n.and_then(|m| m.get("pid")).filter(|v| jest_prawdziwa(v));
     let pid = pid.map(|v| format!(" (pid {})", tekst_pythona(v))).unwrap_or_default();
@@ -4725,7 +4706,7 @@ impl Nadzorca {
     }
 
     fn posprzataj_po_poprzednim(&self, stany: &[Stan], przerwanie: &dyn Przerwanie) -> Result<(), Blad> {
-        let stary = srodowisko::wczytaj_json(&self.ster.plik_stanu);
+        let stary = wczytaj_json(&self.ster.plik_stanu);
         let Some(stare_uslugi) = stary.get("uslugi").and_then(Value::as_object) else {
             return Ok(());
         };
@@ -5221,11 +5202,7 @@ enum Akcja {
 
 enum WynikParsowania {
     Akcja(Akcja),
-    Wyjscie {
-        tekst: String,
-        blad: bool,
-        kod: i32,
-    },
+    Wyjscie { tekst: String, blad: bool, kod: i32 },
 }
 
 /// Wynik `main`: kod wyjścia i informacja, czy argparse zakończył przez SystemExit.
@@ -5247,15 +5224,8 @@ fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
 
 fn blad_argparse(z: &dyn GlowneZaleznosci, wiadomosc: &str) -> String {
     let szablon = z.tlumacz("%(prog)s: error: %(message)s\n");
-    let linia = szablon
-        .replace("%(prog)s", PROGRAM)
-        .replace("%(message)s", wiadomosc);
-    format!(
-        "{}{}\n{}",
-        z.tlumacz("usage: "),
-        UZYCIE,
-        linia.trim_end_matches('\n')
-    )
+    let linia = szablon.replace("%(prog)s", PROGRAM).replace("%(message)s", wiadomosc);
+    format!("{}{}\n{}", z.tlumacz("usage: "), UZYCIE, linia.trim_end_matches('\n'))
 }
 
 fn wiadomosc_argumentu(z: &dyn GlowneZaleznosci, nazwa: &str, wiadomosc: &str) -> String {
@@ -5279,11 +5249,7 @@ fn dopasuj_dluga(opcja: &str) -> Result<&'static str, Vec<&'static str>> {
     if let Some(dokladna) = DLUGIE.iter().find(|o| **o == opcja) {
         return Ok(dokladna);
     }
-    let pasujace: Vec<&'static str> = DLUGIE
-        .iter()
-        .copied()
-        .filter(|o| o.starts_with(opcja))
-        .collect();
+    let pasujace: Vec<&'static str> = DLUGIE.iter().copied().filter(|o| o.starts_with(opcja)).collect();
     match pasujace.len() {
         1 => Ok(pasujace[0]),
         0 => Err(Vec::new()),
@@ -5384,8 +5350,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
                         w.clone()
                     }
                     _ => {
-                        let wiadomosc =
-                            wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
+                        let wiadomosc = wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
                         return WynikParsowania::Wyjscie {
                             tekst: blad_argparse(z, &wiadomosc),
                             blad: true,
