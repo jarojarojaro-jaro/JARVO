@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::io;
-use std::path::PathBuf;
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_karty as rdzen;
@@ -425,17 +424,17 @@ fn _pliki<'py>(py: Python<'py>, metadane: &Bound<'py, PyTuple>) -> PyResult<Vec<
         wynik.is_truthy().map_err(|e| k.blad(e))
     };
     for m in metadane.iter() {
-        let get = m.getattr("get").map_err(|e| k.blad(e))?;
-        let artefakty = get.call1(("artifacts",)).map_err(|e| k.blad(e))?;
-        if !artefakty.is_truthy().map_err(|e| k.blad(e))? {
+        let get = m.getattr("get").map_err(|e| k.blad(e).do_pyerr())?;
+        let artefakty = get.call1(("artifacts",)).map_err(|e| k.blad(e).do_pyerr())?;
+        if !artefakty.is_truthy().map_err(|e| k.blad(e).do_pyerr())? {
             continue;
         }
-        for p in artefakty.try_iter().map_err(|e| k.blad(e))? {
-            let p = p.map_err(|e| k.blad(e))?;
+        for p in artefakty.try_iter().map_err(|e| k.blad(e).do_pyerr())? {
+            let p = p.map_err(|e| k.blad(e).do_pyerr())?;
             if p.cast::<PyString>().is_err() {
                 continue;
             }
-            let strip = p.call_method0("strip").map_err(|e| k.blad(e))?;
+            let strip = p.call_method0("strip").map_err(|e| k.blad(e).do_pyerr())?;
             let Ok(s) = strip.cast::<PyString>() else {
                 let typ = strip
                     .get_type()

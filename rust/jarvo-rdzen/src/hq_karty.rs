@@ -113,10 +113,7 @@ impl Slownik {
     }
 
     pub fn get_mut(&mut self, klucz: &str) -> Option<&mut Wartosc> {
-        self.pary
-            .iter_mut()
-            .find(|(k, _)| k.rowna_tekst(klucz))
-            .map(|(_, v)| v)
+        self.pary.iter_mut().find(|(k, _)| k.rowna_tekst(klucz)).map(|(_, v)| v)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Wartosc, &Wartosc)> {
@@ -403,10 +400,7 @@ impl Wartosc {
     pub fn iter_python(&self) -> Result<Vec<Wartosc>, Blad> {
         match self {
             Wartosc::Lista(v) | Wartosc::Krotka(v) => Ok(v.clone()),
-            Wartosc::Tekst(s) => Ok(s
-                .chars()
-                .map(|z| Wartosc::Tekst(z.to_string()))
-                .collect()),
+            Wartosc::Tekst(s) => Ok(s.chars().map(|z| Wartosc::Tekst(z.to_string())).collect()),
             Wartosc::Bajty(b) => Ok(b.iter().map(|x| Wartosc::Calkowita(*x as i64)).collect()),
             Wartosc::Slownik(m) => Ok(m.pary.iter().map(|(k, _)| k.clone()).collect()),
             inne => Err(Blad::komunikat(
@@ -424,24 +418,20 @@ impl Wartosc {
             Wartosc::DuzaCalkowita(s) => match s.parse::<i64>() {
                 Ok(i) => SqlValue::Integer(i),
                 Err(_) => {
-                    return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                        io::Error::new(
-                            io::ErrorKind::InvalidInput,
-                            "Python int too large to convert to SQLite INTEGER",
-                        ),
-                    )));
+                    return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "Python int too large to convert to SQLite INTEGER",
+                    ))));
                 }
             },
             Wartosc::Zmienna(f) => SqlValue::Real(*f),
             Wartosc::Tekst(s) => SqlValue::Text(s.clone()),
             Wartosc::Bajty(b) => SqlValue::Blob(b.clone()),
             inne => {
-                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("type '{}' is not supported", inne.typ_pythona()),
-                    ),
-                )));
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("type '{}' is not supported", inne.typ_pythona()),
+                ))));
             }
         })
     }
