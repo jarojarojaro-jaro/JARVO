@@ -1963,9 +1963,7 @@ fn migruj_hq_sessions<'py>(
         }
         _ => {
             let fleet_path = match fleet_json {
-                Some(f) if !f.is_none() && f.is_truthy()? => {
-                    system::pathlib(sciezka_z(f)?.as_os_str())
-                }
+                Some(f) if !f.is_none() && f.is_truthy()? => system::pathlib(sciezka_z(f)?.as_os_str()),
                 _ => {
                     let plik = match stan_d.get_item("__file__")? {
                         Some(v) if !v.is_none() => sciezka_z(&v)?,

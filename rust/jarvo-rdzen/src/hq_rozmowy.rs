@@ -4022,7 +4022,10 @@ impl BladSqlite {
 }
 
 fn blad_zamknietej() -> BladSqlite {
-    BladSqlite(Blad::komunikat(Rodzaj::SqliteBaza, "Cannot operate on a closed database."))
+    BladSqlite(Blad::komunikat(
+        Rodzaj::SqliteBaza,
+        "Cannot operate on a closed database.",
+    ))
 }
 
 /// Adapter bazy SQLite w rdzeniu (rusqlite): te same operacje co `Baza` w wiązaniu PyO3.
