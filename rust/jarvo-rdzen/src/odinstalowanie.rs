@@ -225,6 +225,7 @@ pub trait Sasiedzi {
     fn czytaj_path_uzytkownika(&self, ot: &mut dyn Otoczenie) -> Result<Option<String>, BladOd>;
     fn klucz_path(&self, wpis: &str) -> Result<String, BladOd>;
     fn python_w_korzeniu(&self, u: &Uklad) -> Result<Option<PathBuf>, BladOd>;
+    fn dom(&self) -> Result<PathBuf, BladOd>;
 }
 
 /// Otoczenie jako mapa wartości z JSON albo słownika Pythona (`env.get(nazwa)`).
@@ -2124,7 +2125,7 @@ pub fn stara_instalacja(
     env: Option<&Map<String, Value>>,
     s: &dyn Sasiedzi,
 ) -> Result<Option<String>, BladOd> {
-    let dom = system::dom().map_err(BladOd::Blad)?;
+    let dom = s.dom()?;
     stara_instalacja_z(u, env, &dom, s)
 }
 
@@ -2249,7 +2250,7 @@ fn plik_polecenia_posix_z(
 
 /// ~/.local/bin/jarvo, jeśli to nasze polecenie dla TEGO korzenia.
 pub fn plik_polecenia_posix(u: &Uklad, s: &dyn Sasiedzi) -> Result<Option<PathBuf>, BladOd> {
-    let dom = system::dom().map_err(BladOd::Blad)?;
+    let dom = s.dom()?;
     plik_polecenia_posix_z(u, &dom, s)
 }
 
@@ -2400,8 +2401,9 @@ fn skan_sladow_z(
             );
         }
     }
+    let dom = s.dom()?;
     if !WINDOWS {
-        if let Some(cel) = plik_polecenia_posix(u, s)? {
+        if let Some(cel) = plik_polecenia_posix_z(u, &dom, s)? {
             slad(
                 &mut slady,
                 "polecenie",
@@ -2436,7 +2438,7 @@ fn skan_sladow_z(
         }
         if znaleziono {
             let env = ot.env()?;
-            if stara_instalacja(u, Some(&env), s)?.is_some() {
+            if stara_instalacja_z(u, Some(&env), &dom, s)?.is_some() {
                 zostaje(
                     &mut celowo,
                     "PATH",
@@ -2551,7 +2553,7 @@ fn skan_sladow_z(
         );
     }
     let env = ot.env()?;
-    if let Some(stara) = stara_instalacja(u, Some(&env), s)? {
+    if let Some(stara) = stara_instalacja_z(u, Some(&env), &dom, s)? {
         zostaje(
             &mut celowo,
             "stara instalacja",
@@ -2907,7 +2909,7 @@ impl<'a> Przebieg<'a> {
 
     pub fn uruchom(&mut self) -> Result<i32, BladOd> {
         let u = self.stan.u.clone();
-        if let Some(powod) = zly_korzen(&u)? {
+        if let Some(powod) = zly_korzen_z(&u, &self.s.dom()?)? {
             let tekst = format!(
                 "BŁĄD: {powod}: tu niczego nie usuwam (JARVO_ROOT wskazuje zły katalog?)."
             );
@@ -3591,7 +3593,7 @@ pub fn odinstaluj_z(
     let env = ot.env()?;
     let u = uklad_instalacji_z(u, &env, s)?;
     let u = s.bezwzgledny(&u)?;
-    let dom = system::dom().map_err(BladOd::Blad)?;
+    let dom = s.dom()?;
     let mut stan = Stan::nowy(u, opcje.wszystko, opcje.tak);
     let kod = {
         let mut przebieg = Przebieg::nowy(&mut stan, ot, z, s, log, przerwanie);
@@ -3617,4 +3619,983 @@ pub fn polecenie_z(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, Map<String, Value>), BladOd> {
     odinstaluj_z(u, ot, z, s, log, opcje, przerwanie)
+}
+
+#[cfg(test)]
+mod testy {
+    use std::collections::VecDeque;
+    use std::ffi::OsString;
+    use std::process::Command;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::otoczenie::slownik;
+    use crate::testowe::Katalog;
+
+    struct FakeOtoczenie {
+        env: Map<String, Value>,
+    }
+
+    impl Otoczenie for FakeOtoczenie {
+        fn env(&self) -> Result<Map<String, Value>, BladOd> {
+            Ok(self.env.clone())
+        }
+
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    struct FakeZaplecze {
+        procesy: Vec<Proces>,
+        zakonczone: Option<Vec<Proces>>,
+        odpowiedzi: VecDeque<String>,
+        terminal: bool,
+        aplikacje: Option<Map<String, Value>>,
+        klucz: bool,
+        usun_klucz: bool,
+        pid: i32,
+    }
+
+    impl Default for FakeZaplecze {
+        fn default() -> Self {
+            FakeZaplecze {
+                procesy: Vec::new(),
+                zakonczone: None,
+                odpowiedzi: VecDeque::new(),
+                terminal: true,
+                aplikacje: None,
+                klucz: false,
+                usun_klucz: true,
+                pid: 100,
+            }
+        }
+    }
+
+    impl Zaplecze for FakeZaplecze {
+        fn procesy(&mut self) -> Result<Vec<Proces>, BladOd> {
+            Ok(self.procesy.clone())
+        }
+
+        fn zakoncz(&mut self, _lista: &[Proces]) -> Result<Vec<Proces>, BladOd> {
+            Ok(self.zakonczone.clone().unwrap_or_default())
+        }
+
+        fn odlacz(&mut self, _argv: &[String], _cwd: Option<&Path>) -> Result<i32, BladOd> {
+            Ok(4321)
+        }
+
+        fn pytaj(&mut self, _tekst: &str) -> Result<String, BladOd> {
+            Ok(self.odpowiedzi.pop_front().unwrap_or_else(|| "n".to_owned()))
+        }
+
+        fn terminal(&mut self) -> Result<bool, BladOd> {
+            Ok(self.terminal)
+        }
+
+        fn wykonaj(&mut self, _argv: &[String]) -> Result<(i32, String), BladOd> {
+            Ok((0, String::new()))
+        }
+
+        fn aplikacje(&mut self, _nazwa: &str) -> Result<Option<Map<String, Value>>, BladOd> {
+            Ok(self.aplikacje.clone())
+        }
+
+        fn usun_aplikacje(&mut self, _nazwa: &str) -> Result<(), BladOd> {
+            Ok(())
+        }
+
+        fn klucz_jest(&mut self) -> Result<bool, BladOd> {
+            Ok(self.klucz)
+        }
+
+        fn usun_klucz(&mut self) -> Result<bool, BladOd> {
+            Ok(self.usun_klucz)
+        }
+
+        fn sesja(&mut self, _pid: i32) -> Result<Option<i32>, BladOd> {
+            Ok(Some(1))
+        }
+
+        fn pid(&mut self) -> Result<i32, BladOd> {
+            Ok(self.pid)
+        }
+
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    struct FakeSasiedzi {
+        korzen_domyslny: bool,
+        znacznik: String,
+        korzen_polecenia: Option<String>,
+        wpisy: Vec<Value>,
+        cofnij: Vec<Value>,
+        autostart: Map<String, Value>,
+        stan_autostartu: Result<Map<String, Value>, (String, String, bool)>,
+        stan_serwisu: (Option<Value>, String),
+        path_uzytkownika: Option<String>,
+        python: Option<PathBuf>,
+        dom: PathBuf,
+    }
+
+    impl Default for FakeSasiedzi {
+        fn default() -> Self {
+            FakeSasiedzi {
+                korzen_domyslny: true,
+                znacznik: "Jarvo natywnie (jarvo instaluj)".to_owned(),
+                korzen_polecenia: None,
+                wpisy: Vec::new(),
+                cofnij: Vec::new(),
+                autostart: Map::new(),
+                stan_autostartu: Ok(Map::new()),
+                stan_serwisu: (None, String::new()),
+                path_uzytkownika: None,
+                python: None,
+                dom: std::env::temp_dir(),
+            }
+        }
+    }
+
+    impl Sasiedzi for FakeSasiedzi {
+        fn korzen_domyslny(&self, _u: &Uklad, _env: &Map<String, Value>) -> Result<bool, BladOd> {
+            Ok(self.korzen_domyslny)
+        }
+
+        fn bezwzgledny(&self, u: &Uklad) -> Result<Uklad, BladOd> {
+            Ok(u.clone())
+        }
+
+        fn z_katalogiem_biezacym(
+            &self,
+            _katalog: &Path,
+            f: &mut dyn FnMut() -> Result<i32, BladOd>,
+        ) -> Result<i32, BladOd> {
+            f()
+        }
+
+        fn oznacz_zatrzymanie(&self, _u: &Uklad, _ot: &mut dyn Otoczenie, _powod: &str) -> Result<(), BladOd> {
+            Ok(())
+        }
+
+        fn stan_serwisu(
+            &self,
+            _u: &Uklad,
+            _ot: &mut dyn Otoczenie,
+        ) -> Result<(Option<Value>, String), BladOd> {
+            Ok(self.stan_serwisu.clone())
+        }
+
+        fn zatrzymaj_serwis(
+            &self,
+            _u: &Uklad,
+            _ot: &mut dyn Otoczenie,
+            _powod: &str,
+        ) -> Result<bool, BladOd> {
+            Ok(true)
+        }
+
+        fn stan_autostartu(
+            &self,
+            _u: &Uklad,
+            _ot: &mut dyn Otoczenie,
+            _z: &mut dyn Zaplecze,
+        ) -> Result<Map<String, Value>, BladOd> {
+            match &self.stan_autostartu {
+                Ok(m) => Ok(m.clone()),
+                Err((typ, tekst, import_error)) => Err(BladOd::Wywolanie(Wywolanie {
+                    typ: typ.clone(),
+                    tekst: tekst.clone(),
+                    import_error: *import_error,
+                    blad_instalacji: false,
+                    blad_autostartu: false,
+                    oserror: false,
+                })),
+            }
+        }
+
+        fn autostart_wylacz(
+            &self,
+            _u: &Uklad,
+            _ot: &mut dyn Otoczenie,
+            _z: &mut dyn Zaplecze,
+        ) -> Result<Map<String, Value>, BladOd> {
+            Ok(self.autostart.clone())
+        }
+
+        fn wpisy_zmian_hosta(&self, _u: &Uklad) -> Result<Vec<Value>, BladOd> {
+            Ok(self.wpisy.clone())
+        }
+
+        fn zapomnij_plik(&self, _u: &Uklad, _szczegoly: &Map<String, Value>) -> Result<usize, BladOd> {
+            Ok(0)
+        }
+
+        fn cofnij_zmiany(
+            &self,
+            _u: &Uklad,
+            _ot: &mut dyn Otoczenie,
+            _z: &mut dyn Zaplecze,
+            _log: &mut dyn FnMut(&str) -> Result<(), BladOd>,
+        ) -> Result<Vec<Value>, BladOd> {
+            Ok(self.cofnij.clone())
+        }
+
+        fn korzen_polecenia(&self, _tekst: &str) -> Result<Option<String>, BladOd> {
+            Ok(self.korzen_polecenia.clone())
+        }
+
+        fn znacznik(&self) -> Result<String, BladOd> {
+            Ok(self.znacznik.clone())
+        }
+
+        fn czytaj_path_uzytkownika(&self, _ot: &mut dyn Otoczenie) -> Result<Option<String>, BladOd> {
+            Ok(self.path_uzytkownika.clone())
+        }
+
+        fn klucz_path(&self, wpis: &str) -> Result<String, BladOd> {
+            Ok(wpis
+                .trim()
+                .trim_matches('"')
+                .replace('/', "\\")
+                .trim_end_matches('\\')
+                .to_lowercase())
+        }
+
+        fn python_w_korzeniu(&self, _u: &Uklad) -> Result<Option<PathBuf>, BladOd> {
+            Ok(self.python.clone())
+        }
+
+        fn dom(&self) -> Result<PathBuf, BladOd> {
+            Ok(self.dom.clone())
+        }
+    }
+
+    fn uklad_tmp(k: &Katalog) -> Uklad {
+        sciezki::uklad(&slownik([("JARVO_ROOT", k.sciezka().join("j").as_os_str())])).unwrap()
+    }
+
+    fn noop() -> impl FnMut() -> io::Result<()> {
+        || Ok(())
+    }
+
+    #[test]
+    fn proces_opis_i_przodkowie() {
+        let p = Proces {
+            pid: 1,
+            rodzic: 0,
+            program: r"C:\Program Files\python.exe".to_owned(),
+            polecenie: String::new(),
+            start: None,
+        };
+        assert_eq!(p.opis(), "python.exe (PID 1)");
+        let pusty = Proces {
+            pid: 2,
+            rodzic: 0,
+            program: String::new(),
+            polecenie: String::new(),
+            start: None,
+        };
+        assert_eq!(pusty.opis(), "? (PID 2)");
+        let lista = vec![
+            Proces { pid: 1, rodzic: 0, program: "a".into(), polecenie: String::new(), start: None },
+            Proces { pid: 2, rodzic: 1, program: "b".into(), polecenie: String::new(), start: None },
+            Proces { pid: 3, rodzic: 2, program: "c".into(), polecenie: String::new(), start: None },
+        ];
+        assert_eq!(przodkowie(3, &lista), HashSet::from([1, 2]));
+        let cykl = vec![
+            Proces { pid: 1, rodzic: 2, program: "a".into(), polecenie: String::new(), start: None },
+            Proces { pid: 2, rodzic: 1, program: "b".into(), polecenie: String::new(), start: None },
+        ];
+        assert_eq!(przodkowie(1, &cykl), HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn zawiera_sciezke_i_w_katalogu_granice() {
+        let k = Katalog::nowy();
+        let baza = k.sciezka().join("Jarvo");
+        assert!(zawiera_sciezke(
+            &format!("\"{}\" uninstall", baza.join("bin").join("jarvo.cmd").to_string_lossy()),
+            &baza
+        ));
+        assert!(zawiera_sciezke(
+            &format!("python {}", baza.to_string_lossy()),
+            &baza
+        ));
+        let obcy = k.sciezka().join("JarvoTest").join("x.py");
+        assert!(!zawiera_sciezke(&format!("python {}", obcy.to_string_lossy()), &baza));
+        assert!(w_katalogu(
+            baza.join("program").join("python.exe").to_string_lossy().as_ref(),
+            &baza
+        ));
+        assert!(!w_katalogu(
+            obcy.to_string_lossy().as_ref(),
+            &baza
+        ));
+    }
+
+    #[test]
+    fn procesy_jarva_dzieci_i_wspominajace() {
+        let k = Katalog::nowy();
+        let root = k.sciezka().join("j");
+        let pyw = root.join("program").join("narzedzia").join("python3");
+        let lista = vec![
+            Proces {
+                pid: 200,
+                rodzic: 1,
+                program: pyw.to_string_lossy().into_owned(),
+                polecenie: format!("{} start.py serwis", pyw.to_string_lossy()),
+                start: Some(1000),
+            },
+            Proces {
+                pid: 201,
+                rodzic: 200,
+                program: "/bin/cmd".to_owned(),
+                polecenie: "cmd /c dir".to_owned(),
+                start: Some(2000),
+            },
+            Proces {
+                pid: 202,
+                rodzic: 200,
+                program: "/bin/inny".to_owned(),
+                polecenie: "stary PID rodzica".to_owned(),
+                start: Some(10),
+            },
+            Proces {
+                pid: 300,
+                rodzic: 1,
+                program: "/usr/bin/code".to_owned(),
+                polecenie: format!("code {}", root.to_string_lossy()),
+                start: None,
+            },
+            Proces {
+                pid: 400,
+                rodzic: 1,
+                program: "/usr/bin/inny".to_owned(),
+                polecenie: "bez związku".to_owned(),
+                start: None,
+            },
+        ];
+        let pomin = HashSet::from([100]);
+        let (do_zamkniecia, wspominajace) = procesy_jarva(&root, &lista, &pomin);
+        assert_eq!(
+            do_zamkniecia.iter().map(|p| p.pid).collect::<Vec<_>>(),
+            vec![200, 201]
+        );
+        assert_eq!(
+            wspominajace.iter().map(|p| p.pid).collect::<Vec<_>>(),
+            vec![300]
+        );
+    }
+
+    #[test]
+    fn uzywaja_filtruje_pomin_i_sciezki() {
+        let k = Katalog::nowy();
+        let root = k.sciezka().join("j");
+        let lista = vec![
+            Proces {
+                pid: 1,
+                rodzic: 0,
+                program: root.join("program").join("python").to_string_lossy().into_owned(),
+                polecenie: String::new(),
+                start: None,
+            },
+            Proces {
+                pid: 2,
+                rodzic: 0,
+                program: "/usr/bin/python".to_owned(),
+                polecenie: format!("python {} start.py", root.to_string_lossy()),
+                start: None,
+            },
+            Proces {
+                pid: 3,
+                rodzic: 0,
+                program: root.join("program").join("python").to_string_lossy().into_owned(),
+                polecenie: String::new(),
+                start: None,
+            },
+            Proces {
+                pid: 4,
+                rodzic: 0,
+                program: "/usr/bin/inny".to_owned(),
+                polecenie: "inny".to_owned(),
+                start: None,
+            },
+        ];
+        let pomin = HashSet::from([3]);
+        let wynik = uzywaja(&root, &lista, &pomin);
+        assert_eq!(wynik.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![1, 2]);
+    }
+
+    #[test]
+    fn usun_drzewo_tylko_do_odczytu_i_pomin() {
+        let k = Katalog::nowy();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir_all(drzewo.join("a").join("b")).unwrap();
+        fs::write(drzewo.join("a").join("b").join("ro.txt"), "x").unwrap();
+        let mut prawa = fs::metadata(drzewo.join("a").join("b").join("ro.txt"))
+            .unwrap()
+            .permissions();
+        prawa.set_readonly(true);
+        fs::set_permissions(drzewo.join("a").join("b").join("ro.txt"), prawa).unwrap();
+        fs::create_dir_all(drzewo.join("zostaje").join("c")).unwrap();
+        fs::write(drzewo.join("zostaje").join("c").join("plik"), "x").unwrap();
+        let mut bledy = Vec::new();
+        let pomin = vec![drzewo.join("zostaje")];
+        let wynik = usun_drzewo_z(&drzewo, &mut bledy, &pomin, &mut noop()).unwrap();
+        assert!(!wynik && bledy.is_empty());
+        assert!(!drzewo.join("a").exists());
+        assert!(drzewo.join("zostaje").join("c").join("plik").is_file());
+        let wynik = usun_drzewo_z(&drzewo, &mut bledy, &[], &mut noop()).unwrap();
+        assert!(wynik && bledy.is_empty());
+        assert!(!drzewo.exists());
+        assert!(usun_drzewo_z(&k.sciezka().join("nie-ma"), &mut bledy, &[], &mut noop()).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usun_drzewo_nie_wchodzi_w_dowiazanie() {
+        use std::os::unix::fs::symlink;
+        let k = Katalog::nowy();
+        let cel = k.sciezka().join("cel");
+        fs::create_dir_all(&cel).unwrap();
+        fs::write(cel.join("cudzy.txt"), "zostaje").unwrap();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir_all(&drzewo).unwrap();
+        symlink(&cel, drzewo.join("link")).unwrap();
+        let mut bledy = Vec::new();
+        assert!(usun_drzewo_z(&drzewo, &mut bledy, &[], &mut noop()).unwrap());
+        assert!(cel.join("cudzy.txt").is_file());
+    }
+
+    #[test]
+    fn rozmiar_liczy_pliki_bez_dowiazan_i_limitu() {
+        let k = Katalog::nowy();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir_all(drzewo.join("pod")).unwrap();
+        fs::write(drzewo.join("a"), b"abc").unwrap();
+        fs::write(drzewo.join("pod").join("b"), b"12345").unwrap();
+        assert_eq!(rozmiar_z(&drzewo, 0), 0);
+        assert_eq!(rozmiar_z(&drzewo, 500_000), 8);
+    }
+
+    #[test]
+    fn ps_napis_polecenie_runonce_i_skrypt() {
+        assert_eq!(ps_napis("O'Brien"), "'O''Brien'");
+        for z in ['\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'] {
+            let tekst = format!("O{z}Brien");
+            assert_eq!(ps_napis(&tekst), format!("'O{z}{z}Brien'"));
+        }
+        let p = polecenie_runonce(
+            r"D:\Jarvo\program",
+            Some(r"D:\Jarvo\program\current.json"),
+            Some(r"D:\Jarvo"),
+        );
+        assert_eq!(
+            p,
+            r#"cmd.exe /c if not exist "D:\Jarvo\program\current.json" (rmdir /s /q "D:\Jarvo\program" & rmdir "D:\Jarvo" 2>nul)"#
+        );
+        assert_eq!(
+            polecenie_runonce(r"C:\T\jarvo-usun-1", None, None),
+            r#"cmd.exe /c rmdir /s /q "C:\T\jarvo-usun-1""#
+        );
+        let skrypt = skrypt_sprzatania(
+            &[1, 2],
+            &["C:/Jarvo O'Brien/program".to_owned()],
+            "C:/Jarvo O'Brien",
+            true,
+            60,
+            true,
+            None,
+        );
+        assert!(!skrypt.contains('"'));
+        assert!(skrypt.contains("O''Brien"));
+        assert!(skrypt.contains("RunOnce"));
+        assert!(skrypt.contains("[char]34"));
+        assert!(skrypt.contains("GetTempPath"));
+        assert!(skrypt.contains("Move-Item"));
+        let skrypt = skrypt_sprzatania(
+            &[1],
+            &[r"D:\Jarvo\program".to_owned()],
+            r"D:\Jarvo",
+            true,
+            60,
+            true,
+            Some(r"D:\Jarvo\program\current.json"),
+        );
+        assert!(skrypt.contains(
+            r"'D:\Jarvo\program' = 'cmd.exe /c if not exist |D:\Jarvo\program\current.json|"
+        ));
+        assert!(!skrypt.contains('"'));
+        assert!(skrypt.contains("$warunkowe[$s].Replace('|', $q)"));
+        let argv = argv_sprzatania("skrypt");
+        assert_eq!(argv.len(), 8);
+        assert_eq!(argv.last().map(String::as_str), Some("skrypt"));
+        assert!(argv[0].to_lowercase().ends_with("powershell.exe"));
+        assert!(rada_klucza().contains(MAGAZYN_KLUCZA));
+    }
+
+    #[test]
+    fn uklad_instalacji_env_podprocesu_i_zly_korzen() {
+        let k = Katalog::nowy();
+        let root = k.sciezka().join("j");
+        let env = json!({
+            "JARVO_ROOT": root.to_string_lossy(),
+            "XDG_DATA_HOME": k.sciezka().join("xdg-data").to_string_lossy(),
+            "XDG_STATE_HOME": k.sciezka().join("xdg-state").to_string_lossy(),
+            "XDG_CACHE_HOME": k.sciezka().join("xdg-cache").to_string_lossy(),
+            "JARVO_TOKEN": "tajne",
+            "jarvo_token": "drugie",
+            "JARVO_REF": "v1",
+            "PATH": "/bin",
+        });
+        let env: Map<String, Value> = env.as_object().unwrap().clone();
+        let u = sciezki::uklad(&EnvWartosci(&env)).unwrap();
+        let s = FakeSasiedzi::default();
+        let bez = {
+            let mut m = env.clone();
+            m.remove("JARVO_ROOT");
+            sciezki::uklad(&EnvWartosci(&m)).unwrap()
+        };
+        assert_eq!(uklad_instalacji_z(&u, &env, &s).unwrap(), bez);
+        let s_inny = FakeSasiedzi {
+            korzen_domyslny: false,
+            ..FakeSasiedzi::default()
+        };
+        assert_eq!(uklad_instalacji_z(&u, &env, &s_inny).unwrap(), u);
+        let e = env_podprocesu_z(&u, &env, &s).unwrap();
+        assert!(!e.contains_key("JARVO_TOKEN"));
+        assert!(!e.contains_key("jarvo_token"));
+        assert!(!e.contains_key("JARVO_REF"));
+        assert!(!e.contains_key("JARVO_ROOT"));
+        assert_eq!(e.get("PATH"), Some(&json!("/bin")));
+        let e = env_podprocesu_z(&u, &env, &s_inny).unwrap();
+        assert!(e.contains_key("JARVO_ROOT"));
+        let dom = k.sciezka().join("dom");
+        fs::create_dir_all(&dom).unwrap();
+        assert_eq_option(zly_korzen_z(&u, &dom).unwrap(), None);
+        let korzen = Uklad {
+            root: PathBuf::from("/"),
+            ..u.clone()
+        };
+        assert!(zly_korzen_z(&korzen, &dom).unwrap().unwrap().contains("katalog główny dysku"));
+        assert!(zly_korzen_z(&u, &u.root.join("podkatalog")).unwrap().is_some());
+        assert!(!zainstalowane(&u));
+        fs::create_dir_all(&u.program).unwrap();
+        fs::write(u.program.join("current.json"), "{}").unwrap();
+        assert!(zainstalowane(&u));
+        fs::remove_file(u.program.join("current.json")).unwrap();
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(u.stan.join("narzedzia.json"), "{}").unwrap();
+        assert!(zainstalowane(&u));
+    }
+
+    fn assert_eq_option<T: PartialEq + fmt::Debug>(a: T, b: T) {
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn skan_sladow_i_stan_autostartu() {
+        let k = Katalog::nowy();
+        let u = uklad_tmp(&k);
+        for d in [&u.program, &u.stan, &u.root, &u.logi, &u.cache, &u.build, &u.dane] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(u.program.join("current.json"), "{}").unwrap();
+        fs::write(u.dane.join("config.yaml"), "x").unwrap();
+        fs::write(u.root.join("obce.txt"), "x").unwrap();
+        let mut ot = FakeOtoczenie { env: Map::new() };
+        let mut z = FakeZaplecze {
+            procesy: vec![Proces {
+                pid: 77,
+                rodzic: 1,
+                program: u.root.join("program").join("python").to_string_lossy().into_owned(),
+                polecenie: "python".to_owned(),
+                start: None,
+            }],
+            ..FakeZaplecze::default()
+        };
+        let mut auto = Map::new();
+        auto.insert("mechanizm".to_owned(), json!("harmonogram"));
+        auto.insert("nasz".to_owned(), json!(true));
+        auto.insert("nazwa".to_owned(), json!("Jarvo-test"));
+        auto.insert("opis".to_owned(), json!("włączony"));
+        let s = FakeSasiedzi {
+            stan_autostartu: Ok(auto),
+            dom: k.sciezka().join("dom"),
+            ..FakeSasiedzi::default()
+        };
+        let pomin = HashSet::from([100]);
+        let wynik = skan_sladow(
+            &u,
+            &mut ot,
+            &mut z,
+            &s,
+            true,
+            &[],
+            &[],
+            &[],
+            &pomin,
+            Some(false),
+            None,
+        )
+        .unwrap();
+        let slady = wynik["slady"].as_array().unwrap();
+        let rodzaje: Vec<&str> = slady.iter().filter_map(|s| s["rodzaj"].as_str()).collect();
+        assert!(rodzaje.contains(&"katalog"));
+        assert!(rodzaje.contains(&"proces"));
+        assert!(rodzaje.contains(&"autostart"));
+        let celowo = wynik["celowo"].as_array().unwrap();
+        let rodzaje_c: Vec<&str> = celowo.iter().filter_map(|c| c["rodzaj"].as_str()).collect();
+        assert!(rodzaje_c.contains(&"dane"));
+        assert!(rodzaje_c.contains(&"obce pliki"));
+        let auto = stan_autostartu_z(&u, &mut ot, &mut z, &s).unwrap();
+        assert_eq!(auto["mechanizm"], json!("harmonogram"));
+        let s_blad = FakeSasiedzi {
+            stan_autostartu: Err(("ImportError".to_owned(), "brak".to_owned(), true)),
+            dom: k.sciezka().join("dom"),
+            ..FakeSasiedzi::default()
+        };
+        let auto = stan_autostartu_z(&u, &mut ot, &mut z, &s_blad).unwrap();
+        assert_eq!(auto["sprawdzony"], json!(false));
+        assert!(auto["powod"].as_str().unwrap().starts_with("ImportError: "));
+    }
+
+    #[test]
+    fn odinstaluj_bez_danych_i_z_danymi() {
+        for wszystko in [false, true] {
+            let k = Katalog::nowy();
+            let u = uklad_tmp(&k);
+            for d in [&u.program, &u.stan, &u.root, &u.logi, &u.cache, &u.build, &u.dane] {
+                fs::create_dir_all(d).unwrap();
+            }
+            fs::write(u.program.join("current.json"), "{}").unwrap();
+            fs::write(u.stan.join("narzedzia.json"), "{}").unwrap();
+            fs::write(u.dane.join("config.yaml"), "x").unwrap();
+            let mut ot = FakeOtoczenie { env: Map::new() };
+            let mut z = FakeZaplecze::default();
+            let s = FakeSasiedzi {
+                dom: k.sciezka().join("dom"),
+                ..FakeSasiedzi::default()
+            };
+            let mut log = |_t: &str| Ok(());
+            let (kod, raport) = odinstaluj_z(
+                &u,
+                &mut ot,
+                &mut z,
+                &s,
+                &mut log,
+                Opcje {
+                    wszystko,
+                    tak: true,
+                },
+                &mut noop(),
+            )
+            .unwrap();
+            assert_eq!(kod, 0, "{raport:?}");
+            assert_eq!(raport["wynik"], json!("odinstalowane"));
+            for k in [&u.program, &u.stan, &u.logi, &u.cache, &u.build] {
+                assert!(!k.exists(), "{}", k.to_string_lossy());
+            }
+            assert!(!u.root.join("bin").exists());
+            if wszystko {
+                assert_eq!(raport["dane_usuniete"], json!(true));
+                assert!(!u.dane.exists());
+                assert!(!u.root.exists());
+                assert!(raport["celowo"].as_array().unwrap().is_empty());
+            } else {
+                assert_eq!(raport["dane_usuniete"], json!(false));
+                assert!(u.dane.join("config.yaml").is_file());
+                assert!(u.root.is_dir());
+                let celowo = raport["celowo"].as_array().unwrap();
+                assert!(celowo.iter().any(|c| c["rodzaj"] == "dane"));
+            }
+        }
+    }
+
+    #[test]
+    fn odinstalowanie_odmowa_bez_terminala() {
+        let k = Katalog::nowy();
+        let u = uklad_tmp(&k);
+        fs::create_dir_all(&u.program).unwrap();
+        fs::write(u.program.join("current.json"), "{}").unwrap();
+        let mut ot = FakeOtoczenie { env: Map::new() };
+        let mut z = FakeZaplecze {
+            terminal: false,
+            ..FakeZaplecze::default()
+        };
+        let s = FakeSasiedzi {
+            dom: k.sciezka().join("dom"),
+            ..FakeSasiedzi::default()
+        };
+        let mut logi = Vec::new();
+        let mut log = |t: &str| {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let (kod, raport) = odinstaluj_z(
+            &u,
+            &mut ot,
+            &mut z,
+            &s,
+            &mut log,
+            Opcje::default(),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 1);
+        assert_eq!(raport["wynik"], json!("odmowa"));
+        assert!(logi.iter().any(|l| l.contains("--yes")));
+        assert!(u.program.join("current.json").is_file());
+    }
+
+    #[test]
+    fn pytaj_tak_i_polecenie_z() {
+        struct PytanieTest {
+            wypisane: String,
+            odpowiedz: String,
+        }
+        impl Pytanie for PytanieTest {
+            fn wypisz(&mut self, tekst: &str) {
+                self.wypisane.push_str(tekst);
+            }
+            fn czytaj(&mut self) -> String {
+                self.odpowiedz.clone()
+            }
+        }
+        let mut p = PytanieTest {
+            wypisane: String::new(),
+            odpowiedz: "tak\r\n".to_owned(),
+        };
+        assert_eq!(pytaj_z("Pytanie? ", &mut p), "tak");
+        assert_eq!(p.wypisane, "Pytanie? ");
+        assert!(czy_tak(Some(" TAK ")));
+        assert!(czy_tak(Some("y")));
+        assert!(!czy_tak(Some("nie")));
+        assert!(!czy_tak(None));
+        let k = Katalog::nowy();
+        let u = uklad_tmp(&k);
+        let mut ot = FakeOtoczenie { env: Map::new() };
+        let mut z = FakeZaplecze::default();
+        let s = FakeSasiedzi {
+            dom: k.sciezka().join("dom"),
+            ..FakeSasiedzi::default()
+        };
+        let mut log = |_t: &str| Ok(());
+        let (kod, raport) = polecenie_z(
+            &u,
+            &mut ot,
+            &mut z,
+            &s,
+            &mut log,
+            Opcje::default(),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 0);
+        assert_eq!(raport["wynik"], json!("brak instalacji"));
+    }
+
+    #[test]
+    fn plik_polecenia_i_python_w_korzeniu() {
+        let k = Katalog::nowy();
+        let u = uklad_tmp(&k);
+        let dom = k.sciezka().join("dom");
+        let bin = dom.join(".local").join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let cel = bin.join("jarvo");
+        fs::write(
+            &cel,
+            format!(
+                "#!/bin/sh\n# Jarvo natywnie (jarvo instaluj)\n--korzen {}\n",
+                u.root.to_string_lossy()
+            ),
+        )
+        .unwrap();
+        let s = FakeSasiedzi {
+            korzen_polecenia: Some(u.root.to_string_lossy().into_owned()),
+            dom: dom.clone(),
+            ..FakeSasiedzi::default()
+        };
+        assert_eq!(plik_polecenia_posix_z(&u, &dom, &s).unwrap(), Some(cel.clone()));
+        let s_inny = FakeSasiedzi {
+            korzen_polecenia: Some(k.sciezka().join("inny").to_string_lossy().into_owned()),
+            dom: dom.clone(),
+            ..FakeSasiedzi::default()
+        };
+        assert_eq!(plik_polecenia_posix_z(&u, &dom, &s_inny).unwrap(), None);
+        fs::write(&cel, "nie nasze").unwrap();
+        assert_eq!(plik_polecenia_posix_z(&u, &dom, &s).unwrap(), None);
+
+        let py = u.root.join("program").join("py").join("python.exe");
+        let wynik = python_w_korzeniu_z(
+            &u,
+            py.parent().unwrap().to_string_lossy().as_ref(),
+            py.to_string_lossy().as_ref(),
+        )
+        .unwrap();
+        assert_eq!(wynik, Some(py.parent().unwrap().to_path_buf()));
+        let obcy = k.sciezka().join("obcy").join("python.exe");
+        assert_eq!(
+            python_w_korzeniu_z(
+                &u,
+                obcy.parent().unwrap().to_string_lossy().as_ref(),
+                obcy.to_string_lossy().as_ref()
+            )
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            python_w_korzeniu_z(&u, u.root.to_string_lossy().as_ref(), u.root.to_string_lossy().as_ref())
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn inna_i_stara_instalacja() {
+        let k = Katalog::nowy();
+        let root = k.sciezka().join("j");
+        let xdg = k.sciezka().join("xdg");
+        let env = json!({
+            "XDG_DATA_HOME": xdg.to_string_lossy(),
+            "XDG_STATE_HOME": k.sciezka().join("xdg-state").to_string_lossy(),
+            "XDG_CACHE_HOME": k.sciezka().join("xdg-cache").to_string_lossy(),
+        });
+        let env: Map<String, Value> = env.as_object().unwrap().clone();
+        let mut env_root = Map::new();
+        env_root.insert("JARVO_ROOT".to_owned(), Value::String(root.to_string_lossy().into_owned()));
+        let u = sciezki::uklad(&EnvWartosci(&env_root)).unwrap();
+        let dom = k.sciezka().join("dom");
+        fs::create_dir_all(&dom).unwrap();
+        let s = FakeSasiedzi {
+            korzen_domyslny: false,
+            dom: dom.clone(),
+            ..FakeSasiedzi::default()
+        };
+        assert_eq!(inna_instalacja_z(&u, &env, &s).unwrap(), None);
+        let domyslny = sciezki::uklad(&EnvWartosci(&env)).unwrap();
+        fs::create_dir_all(&domyslny.program).unwrap();
+        fs::write(domyslny.program.join("current.json"), "{}").unwrap();
+        let wynik = inna_instalacja_z(&u, &env, &s).unwrap();
+        assert!(wynik.unwrap().starts_with("instalacja Jarva w "));
+        let s_domyslny = FakeSasiedzi {
+            korzen_domyslny: true,
+            dom: dom.clone(),
+            ..FakeSasiedzi::default()
+        };
+        assert_eq!(inna_instalacja_z(&u, &env, &s_domyslny).unwrap(), None);
+        assert_eq!(stara_instalacja_z(&u, None, &dom, &s).unwrap(), None);
+        fs::create_dir_all(dom.join("jarvo-local")).unwrap();
+        let stara = stara_instalacja_z(&u, None, &dom, &s).unwrap().unwrap();
+        assert!(stara.contains("Dockerem"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn sesja_aplikacje_i_magazyn_poza_windows() {
+        assert_eq!(sesja_procesu(1), None);
+        assert_eq!(wpis_aplikacji("Jarvo"), None);
+        assert!(usun_wpis_aplikacji("Jarvo").is_ok());
+        assert_eq!(klucz_github_jest_z(&mut noop()).unwrap(), false);
+        #[cfg(target_os = "linux")]
+        if system::ktory(
+            OsStr::new("secret-tool"),
+            Some(OsStr::new("/usr/bin:/bin:/usr/local/bin")),
+        )
+        .is_none()
+        {
+            assert!(usun_klucz_github_z(&mut noop()).unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn procesy_zyje_zakoncz_strumien_przechwyc_i_odlaczony() {
+        let moj_pid = std::process::id() as i32;
+        let lista = procesy_z(&mut noop()).unwrap();
+        let ja = lista.iter().find(|p| p.pid == moj_pid);
+        assert!(ja.is_some(), "brak bieżącego procesu na liście");
+        assert!(zyje_z(moj_pid, &mut noop()).unwrap());
+
+        let mut dziecko = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 30")
+            .spawn()
+            .unwrap();
+        let pid = dziecko.id() as i32;
+        assert!(zyje_z(pid, &mut noop()).unwrap());
+        let proces = Proces {
+            pid,
+            rodzic: 0,
+            program: "/bin/sh".to_owned(),
+            polecenie: "sleep 30".to_owned(),
+            start: None,
+        };
+        let zostale = zakoncz_z(&[proces], 2.0, &mut noop()).unwrap();
+        assert!(zostale.is_empty());
+        assert!(!zyje_z(pid, &mut noop()).unwrap());
+        let _ = dziecko.wait();
+
+        let mut env = Map::new();
+        let (kod, tekst) = przechwyc_z(
+            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("printf out; exit 5")],
+            &env,
+            None,
+            5.0,
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!((kod, tekst.as_str()), (5, "out"));
+        let (kod, tekst) = przechwyc_z(
+            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("sleep 5")],
+            &env,
+            None,
+            0.2,
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!((kod, tekst.as_str()), (124, ""));
+        let (kod, tekst) = przechwyc_z(
+            &[OsString::from("/nie-ma-takiego-programu")],
+            &env,
+            None,
+            5.0,
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 126);
+        assert!(!tekst.is_empty());
+        env.insert("LC_ALL".to_owned(), json!("C"));
+        let mut linie = Vec::new();
+        let mut log = |t: &str| {
+            linie.push(t.to_owned());
+            Ok(())
+        };
+        let kod = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf 'a\\nb\\n'; printf 'err\\n' >&2; exit 3"),
+            ],
+            &env,
+            None,
+            &mut log,
+            Some(5.0),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 3);
+        assert!(linie.iter().any(|l| l == "a"));
+        assert!(linie.iter().any(|l| l == "b"));
+        assert!(linie.iter().any(|l| l == "err"));
+        let pid = uruchom_odlaczony_z(
+            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("exit 0")],
+            None,
+        )
+        .unwrap();
+        assert!(pid > 0);
+    }
 }
