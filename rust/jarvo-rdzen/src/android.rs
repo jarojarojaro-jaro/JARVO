@@ -1108,16 +1108,16 @@ fn cywilny_z_epoki(sekundy: i64) -> (i64, i64, i64, i64, i64, i64) {
     (rok, m, d, reszta / 3600, (reszta % 3600) / 60, reszta % 60)
 }
 
-fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
-    if *i + ile > b.len() {
+fn pobierz_liczbe(z: &[char], i: &mut usize, ile: usize) -> Option<i64> {
+    if *i + ile > z.len() {
         return None;
     }
     let mut wart = 0i64;
-    for &c in &b[*i..*i + ile] {
+    for &c in &z[*i..*i + ile] {
         if !c.is_ascii_digit() {
             return None;
         }
-        wart = wart * 10 + i64::from(c - b'0');
+        wart = wart * 10 + i64::from(c as u32 - u32::from('0'));
     }
     *i += ile;
     Some(wart)
@@ -1151,15 +1151,56 @@ struct DataCzas {
     min: i64,
     sek: i64,
     mik: i64,
-    offset_s: Option<i64>,
+    offset_s: Option<f64>,
+}
+
+#[cfg(windows)]
+fn lokalna_na_utc_windows(rok: i64, mies: i64, dzien: i64, godz: i64, min: i64, sek: i64) -> Option<i64> {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    #[link(name = "kernel32")]
+    // SAFETY: deklaracja funkcji systemowej kernel32 o ustalonym ABI i sygnaturze.
+    unsafe extern "system" {
+        fn TzSpecificLocalTimeToSystemTime(
+            lpTimeZoneInformation: *const std::ffi::c_void,
+            lpLocalTime: *const SYSTEMTIME,
+            lpUniversalTime: *mut SYSTEMTIME,
+        ) -> i32;
+    }
+    let lokalny = SYSTEMTIME {
+        wYear: rok as u16,
+        wMonth: mies as u16,
+        wDayOfWeek: 0,
+        wDay: dzien as u16,
+        wHour: godz as u16,
+        wMinute: min as u16,
+        wSecond: sek as u16,
+        wMilliseconds: 0,
+    };
+    // SAFETY: zero to poprawna wartosc struktury SYSTEMTIME przed wypelnieniem.
+    let mut uniwersalny: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: funkcja wypelnia podana strukture dla podanego czasu lokalnego.
+    if unsafe { TzSpecificLocalTimeToSystemTime(std::ptr::null(), &lokalny, &mut uniwersalny) } == 0 {
+        return None;
+    }
+    let dni = dni_od_1970(
+        uniwersalny.wYear as i64,
+        uniwersalny.wMonth as i64,
+        uniwersalny.wDay as i64,
+    );
+    Some(
+        dni * 86400
+            + uniwersalny.wHour as i64 * 3600
+            + uniwersalny.wMinute as i64 * 60
+            + uniwersalny.wSecond as i64,
+    )
 }
 
 fn data_na_epoke(c: DataCzas) -> Option<f64> {
     let DataCzas {
-        rok,
-        mies,
-        dzien,
-        godz,
+        mut rok,
+        mut mies,
+        mut dzien,
+        mut godz,
         min,
         sek,
         mik,
@@ -1171,12 +1212,33 @@ fn data_na_epoke(c: DataCzas) -> Option<f64> {
     if dzien < 1 || dzien > dni_w_miesiacu(rok, mies) {
         return None;
     }
-    if !(0..=23).contains(&godz) || !(0..=59).contains(&min) || !(0..=59).contains(&sek) {
+    if !(0..=59).contains(&min) || !(0..=59).contains(&sek) || !(0..=999_999).contains(&mik) {
+        return None;
+    }
+    if godz == 24 {
+        if min != 0 || sek != 0 || mik != 0 {
+            return None;
+        }
+        godz = 0;
+        dzien += 1;
+        if dzien > dni_w_miesiacu(rok, mies) {
+            dzien = 1;
+            mies += 1;
+            if mies > 12 {
+                mies = 1;
+                rok += 1;
+            }
+        }
+        if rok > 9999 {
+            return None;
+        }
+    } else if !(0..=23).contains(&godz) {
         return None;
     }
     let dni = dni_od_1970(rok, mies, dzien);
+    let czas_dnia = godz * 3600 + min * 60 + sek;
     let sekundy = match offset_s {
-        Some(offset) => dni * 86400 + godz * 3600 + min * 60 + sek - offset,
+        Some(offset) => dni as f64 * 86400.0 + czas_dnia as f64 - offset,
         None => {
             #[cfg(unix)]
             {
@@ -1192,37 +1254,45 @@ fn data_na_epoke(c: DataCzas) -> Option<f64> {
                 // SAFETY: mktime dostaje poprawna lokalna strukture tm.
                 let wynik = unsafe { libc::mktime(&mut tm) };
                 if wynik != -1 {
-                    wynik as i64
+                    wynik as f64
                 } else {
-                    dni * 86400 + godz * 3600 + min * 60 + sek
+                    dni as f64 * 86400.0 + czas_dnia as f64
                 }
             }
-            #[cfg(not(unix))]
+            #[cfg(windows)]
             {
-                dni * 86400 + godz * 3600 + min * 60 + sek
+                lokalna_na_utc_windows(rok, mies, dzien, godz, min, sek)
+                    .map_or_else(|| dni as f64 * 86400.0 + czas_dnia as f64, |s| s as f64)
+            }
+            #[cfg(not(any(unix, windows)))]
+            {
+                dni as f64 * 86400.0 + czas_dnia as f64
             }
         }
     };
-    Some(sekundy as f64 + mik as f64 / 1_000_000.0)
+    Some(sekundy + mik as f64 / 1_000_000.0)
 }
 
-/// `datetime.fromisoformat(s).timestamp()` w zakresie zapisów dziennika zmian hosta.
+/// `datetime.fromisoformat(s).timestamp()` dla formatów ISO 8601 przyjmowanych przez Pythona 3.11+.
 fn iso_epoch(s: &str) -> Option<f64> {
-    let tekst = s.replace(['Z', 'z'], "+00:00");
-    let b = tekst.as_bytes();
+    let znaki: Vec<char> = s.chars().collect();
     let mut i = 0usize;
-    let rok = pobierz_liczbe(b, &mut i, 4)?;
-    if b.get(i) != Some(&b'-') {
-        return None;
-    }
-    i += 1;
-    let mies = pobierz_liczbe(b, &mut i, 2)?;
-    if b.get(i) != Some(&b'-') {
-        return None;
-    }
-    i += 1;
-    let dzien = pobierz_liczbe(b, &mut i, 2)?;
-    if i == b.len() {
+    let rok = pobierz_liczbe(&znaki, &mut i, 4)?;
+    let (mies, dzien) = if znaki.get(i) == Some(&'-') {
+        i += 1;
+        let m = pobierz_liczbe(&znaki, &mut i, 2)?;
+        if znaki.get(i) != Some(&'-') {
+            return None;
+        }
+        i += 1;
+        let d = pobierz_liczbe(&znaki, &mut i, 2)?;
+        (m, d)
+    } else {
+        let m = pobierz_liczbe(&znaki, &mut i, 2)?;
+        let d = pobierz_liczbe(&znaki, &mut i, 2)?;
+        (m, d)
+    };
+    if i == znaki.len() {
         return data_na_epoke(DataCzas {
             rok,
             mies,
@@ -1234,65 +1304,122 @@ fn iso_epoch(s: &str) -> Option<f64> {
             offset_s: None,
         });
     }
-    if b.get(i) != Some(&b'T') && b.get(i) != Some(&b' ') {
-        return None;
-    }
-    i += 1;
-    let godz = pobierz_liczbe(b, &mut i, 2)?;
-    if b.get(i) != Some(&b':') {
-        return None;
-    }
-    i += 1;
-    let min = pobierz_liczbe(b, &mut i, 2)?;
-    let mut sek = 0;
-    let mut mik = 0;
-    if b.get(i) == Some(&b':') {
+    i += 1; // separator daty i czasu: w Pythonie 3.11+ dowolny pojedynczy znak
+    let godz = pobierz_liczbe(&znaki, &mut i, 2)?;
+    let mut rozszerzony = false;
+    let mut ma_minuty = false;
+    let mut min = 0i64;
+    if znaki.get(i) == Some(&':') {
+        rozszerzony = true;
         i += 1;
-        sek = pobierz_liczbe(b, &mut i, 2)?;
-        if matches!(b.get(i), Some(b'.') | Some(b',')) {
+        min = pobierz_liczbe(&znaki, &mut i, 2)?;
+        ma_minuty = true;
+    } else if matches!(znaki.get(i), Some('0'..='9')) {
+        min = pobierz_liczbe(&znaki, &mut i, 2)?;
+        ma_minuty = true;
+    } else if matches!(znaki.get(i), Some('.' | ',')) {
+        return None;
+    }
+    let mut ma_sekundy = false;
+    let mut sek = 0i64;
+    let mut mik = 0i64;
+    if ma_minuty {
+        if znaki.get(i) == Some(&':') {
+            i += 1;
+            sek = pobierz_liczbe(&znaki, &mut i, 2)?;
+            ma_sekundy = true;
+        } else if !rozszerzony && matches!(znaki.get(i), Some('0'..='9')) {
+            sek = pobierz_liczbe(&znaki, &mut i, 2)?;
+            ma_sekundy = true;
+        }
+        if matches!(znaki.get(i), Some('.' | ',')) {
+            if !ma_sekundy {
+                return None;
+            }
             i += 1;
             let start = i;
-            while i < b.len() && b[i].is_ascii_digit() {
+            while i < znaki.len() && znaki[i].is_ascii_digit() {
                 i += 1;
             }
             if i == start {
                 return None;
             }
-            let cyfry = &b[start..i];
-            let mut wart = 0i64;
             for k in 0..6 {
-                wart = wart * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
+                mik = mik * 10
+                    + if start + k < i {
+                        i64::from(znaki[start + k] as u32 - u32::from('0'))
+                    } else {
+                        0
+                    };
             }
-            mik = wart;
         }
     }
-    let mut offset_s: Option<i64> = None;
-    if i < b.len() {
-        match b[i] {
-            b'Z' | b'z' => {
+    let mut offset_s: Option<f64> = None;
+    if i < znaki.len() {
+        match znaki[i] {
+            'Z' => {
                 i += 1;
-                offset_s = Some(0);
+                offset_s = Some(0.0);
             }
-            c @ (b'+' | b'-') => {
-                let znak = if c == b'+' { 1 } else { -1 };
+            c @ ('+' | '-') => {
+                let znak = if c == '+' { 1.0 } else { -1.0 };
                 i += 1;
-                let h = pobierz_liczbe(b, &mut i, 2)?;
-                let mut m = 0;
-                if b.get(i) == Some(&b':') {
+                let h = pobierz_liczbe(&znaki, &mut i, 2)?;
+                let mut m = 0i64;
+                let mut s_off = 0i64;
+                let mut ma_s_off = false;
+                let mut mik_off = 0i64;
+                if znaki.get(i) == Some(&':') {
                     i += 1;
-                    m = pobierz_liczbe(b, &mut i, 2)?;
-                } else if i + 2 <= b.len() && b[i].is_ascii_digit() && b[i + 1].is_ascii_digit() {
-                    m = pobierz_liczbe(b, &mut i, 2)?;
+                    m = pobierz_liczbe(&znaki, &mut i, 2)?;
+                    if znaki.get(i) == Some(&':') {
+                        i += 1;
+                        s_off = pobierz_liczbe(&znaki, &mut i, 2)?;
+                        ma_s_off = true;
+                    }
+                } else if i + 2 <= znaki.len()
+                    && znaki[i].is_ascii_digit()
+                    && znaki[i + 1].is_ascii_digit()
+                {
+                    m = pobierz_liczbe(&znaki, &mut i, 2)?;
+                    if i + 2 <= znaki.len()
+                        && znaki[i].is_ascii_digit()
+                        && znaki[i + 1].is_ascii_digit()
+                    {
+                        s_off = pobierz_liczbe(&znaki, &mut i, 2)?;
+                        ma_s_off = true;
+                    }
                 }
-                if h > 23 || m > 59 {
+                if matches!(znaki.get(i), Some('.' | ',')) {
+                    if !ma_s_off {
+                        return None;
+                    }
+                    i += 1;
+                    let start = i;
+                    while i < znaki.len() && znaki[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    if i == start {
+                        return None;
+                    }
+                    for k in 0..6 {
+                        mik_off = mik_off * 10
+                            + if start + k < i {
+                                i64::from(znaki[start + k] as u32 - u32::from('0'))
+                            } else {
+                                0
+                            };
+                    }
+                }
+                if h > 23 || m > 59 || s_off > 59 {
                     return None;
                 }
-                offset_s = Some(znak * (h * 3600 + m * 60));
+                offset_s = Some(znak * ((h * 3600 + m * 60 + s_off) as f64 + mik_off as f64 / 1_000_000.0));
             }
             _ => return None,
         }
     }
-    if i != b.len() {
+    if i != znaki.len() {
         return None;
     }
     data_na_epoke(DataCzas {
@@ -3787,6 +3914,26 @@ mod testy {
         assert!(parsuj_json("{zly").is_none());
         assert!(parsuj_json("[1,]").is_none());
         assert!(parsuj_json("01").is_none());
+    }
+
+    #[test]
+    fn iso_epoch_jak_python() {
+        assert_eq!(iso_epoch("2020-01-02T03:04:05Z"), Some(1577934245.0));
+        assert_eq!(iso_epoch("2020-01-02T03:04:05+02:00"), Some(1577927045.0));
+        assert_eq!(iso_epoch("2020-01-02T03:04:05+0230"), Some(1577927045.0));
+        assert_eq!(iso_epoch("20200102T030405Z"), Some(1577934245.0));
+        assert_eq!(iso_epoch("2020-01-02 03:04:05,5Z"), Some(1577934245.5));
+        assert_eq!(iso_epoch("2020-01-02X03:04:05Z"), Some(1577934245.0));
+        assert_eq!(iso_epoch("2020-01-01T24:00Z"), Some(1577923200.0));
+        assert_eq!(iso_epoch("2020-01-02T03:04:05+02:30:15.5"), Some(1577925229.5));
+        assert_eq!(iso_epoch("2020-01-02T03:04:05.1234567Z"), Some(1577934245.123456));
+        assert!(iso_epoch("2020-01-02T03:04:05z").is_none());
+        assert!(iso_epoch("2020-01-02T03:04.5").is_none());
+        assert!(iso_epoch("2020-01-02T12.5").is_none());
+        assert!(iso_epoch("2020-01-02T24:00:01").is_none());
+        assert!(iso_epoch("2020-02-30").is_none());
+        let lokalny = iso_epoch("2020-01-02T03:04:05").unwrap();
+        assert!(lokalny.is_finite());
     }
 
     #[test]
