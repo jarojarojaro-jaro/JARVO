@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-rdzen"
-description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome, środowisko procesów, Tesseract, pobieracz, mózg sesji, straż sesji omp, ManimGX"
+description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome, środowisko procesów, Tesseract, pobieracz, mózg sesji, straż sesji omp, ManimGX, venvy, Hermes, sprzątanie po zadaniach"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,8 @@ publish.workspace = true
 bzip2.workspace = true
 flate2.workspace = true
 liblzma.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 serde_json.workspace = true
