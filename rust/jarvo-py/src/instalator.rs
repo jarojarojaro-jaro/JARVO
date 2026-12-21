@@ -172,19 +172,18 @@ fn wolumin_py<'py>(py: Python<'py>, w: &Wolumin) -> PyResult<Bound<'py, PyAny>> 
         .ok_or_else(|| PyRuntimeError::new_err("jarvo_rdzen.instalator bez klasy Wolumin"))?;
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let opcje = frozenset.call1((PyTuple::new(py, w.opcje.iter().map(String::as_str))?,))?;
-    klasa.bind(py).call1((w.urzadzenie.as_str(), w.punkt.as_str(), w.typ.as_str(), opcje))
+    klasa
+        .bind(py)
+        .call1((w.urzadzenie.as_str(), w.punkt.as_str(), w.typ.as_str(), opcje))
 }
 
 fn potrzeba_py<'py>(py: Python<'py>, p: &rdzen::Potrzeba) -> PyResult<Bound<'py, PyAny>> {
     let klasa = POTRZEBA
         .get(py)
         .ok_or_else(|| PyRuntimeError::new_err("jarvo_rdzen.instalator bez klasy Potrzeba"))?;
-    klasa.bind(py).call1((
-        p.opis.as_str(),
-        sciezka_py(py, &p.gdzie)?,
-        p.szczyt,
-        p.zostaje,
-    ))
+    klasa
+        .bind(py)
+        .call1((p.opis.as_str(), sciezka_py(py, &p.gdzie)?, p.szczyt, p.zostaje))
 }
 
 fn profil_z(obj: &Bound<'_, PyAny>) -> PyResult<Profil> {
@@ -300,7 +299,7 @@ fn wywolaj_py<'py>(
                 }
             }
             if !ma_var_kw {
-                let mut przefiltrowane = PyDict::new(py);
+                let przefiltrowane = PyDict::new(py);
                 for (k, v) in nazwane.iter() {
                     let klucz = k.str()?.to_string_lossy().into_owned();
                     if parametry.contains(&klucz)? {
@@ -365,11 +364,7 @@ impl<'py> Adapter<'py> {
             }
         });
         *self.blad.borrow_mut() = Some(e);
-        BladI::Wyjatek {
-            typ,
-            kategoria,
-            tekst,
-        }
+        BladI::Wyjatek { typ, kategoria, tekst }
     }
 
     fn zapisz(&self, e: PyErr) -> BladI {
@@ -402,9 +397,7 @@ impl<'py> Adapter<'py> {
     }
 
     fn modul_publiczny(&self, nazwa: &str) -> Result<Bound<'py, PyAny>, BladI> {
-        self.py
-            .import(&format!("jarvo.{nazwa}"))
-            .map_err(|e| self.zapisz(e))
+        self.py.import(&format!("jarvo.{nazwa}")).map_err(|e| self.zapisz(e))
     }
 
     fn modul_instalatora(&self) -> Option<Bound<'py, PyAny>> {
@@ -475,7 +468,9 @@ impl<'py> Adapter<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(wynik.str().map_err(|e| self.zapisz(e))?.to_string_lossy().into_owned()));
+            return Ok(Some(
+                wynik.str().map_err(|e| self.zapisz(e))?.to_string_lossy().into_owned(),
+            ));
         }
         let env = zmienne_os(self.py).map_err(|e| self.zapisz(e))?;
         let mapa: HashMap<String, String> = env.into_iter().collect();
@@ -517,7 +512,9 @@ impl<'py> Adapter<'py> {
         if wynik.is_none() {
             Ok(None)
         } else {
-            Ok(Some(wynik.str().map_err(|e| self.zapisz(e))?.to_string_lossy().into_owned()))
+            Ok(Some(
+                wynik.str().map_err(|e| self.zapisz(e))?.to_string_lossy().into_owned(),
+            ))
         }
     }
 
@@ -579,7 +576,11 @@ impl<'py> Adapter<'py> {
         if wynik.is_none() {
             return Ok(None);
         }
-        let pid = wynik.get_item(0).map_err(|e| self.zapisz(e))?.extract::<i64>().map_err(|e| self.zapisz(e))?;
+        let pid = wynik
+            .get_item(0)
+            .map_err(|e| self.zapisz(e))?
+            .extract::<i64>()
+            .map_err(|e| self.zapisz(e))?;
         let nazwa = wynik.get_item(1).map_err(|e| self.zapisz(e))?;
         let nazwa = nazwa.str().map_err(|e| self.zapisz(e))?.to_string_lossy().into_owned();
         Ok(Some((pid, nazwa)))
@@ -678,14 +679,6 @@ impl<'py> Adapter<'py> {
         }
         Ok(d)
     }
-
-    fn log_wywolaj(&self, log: Option<&Bound<'py, PyAny>>, tekst: &str) -> Result<(), BladI> {
-        if let Some(log) = log {
-            log.call1((tekst,)).map(|_| ()).map_err(|e| self.zapisz(e))
-        } else {
-            Ok(())
-        }
-    }
 }
 
 struct NodeFlotyPy {
@@ -725,11 +718,7 @@ impl NodeFlotyPy {
                 Kategoria::Inny
             };
             *self.blad.borrow_mut() = Some(e);
-            BladI::Wyjatek {
-                typ,
-                kategoria,
-                tekst,
-            }
+            BladI::Wyjatek { typ, kategoria, tekst }
         })
     }
 }
@@ -805,8 +794,14 @@ impl rdzen::NodeFloty for NodeFlotyPy {
             )
             .map_err(|e| self.zapisz(e))?;
             kw.set_item("bin_ffmpeg", bin).map_err(|e| self.zapisz(e))?;
-            kw.set_item("log", self.log_py.as_ref().map(|l| l.clone_ref(py)).unwrap_or_else(|| py.None()))
-                .map_err(|e| self.zapisz(e))?;
+            kw.set_item(
+                "log",
+                self.log_py
+                    .as_ref()
+                    .map(|l| l.clone_ref(py))
+                    .unwrap_or_else(|| py.None()),
+            )
+            .map_err(|e| self.zapisz(e))?;
             let wynik = f.call(&args, Some(&kw)).map_err(|e| self.zapisz(e))?;
             let spis = wynik.get_item(0).map_err(|e| self.zapisz(e))?;
             let zmiana = wynik.get_item(1).map_err(|e| self.zapisz(e))?;
@@ -976,9 +971,7 @@ impl<'py> Swiat for Adapter<'py> {
     fn nadzorca_stop(&self, u: &Uklad, czekaj: f64, powod: &str) -> Result<(), BladI> {
         let m = self.modul_ot("nadzorca")?;
         let u_py = self.u_py(u)?;
-        let k = m
-            .call_method1("polacz", (u_py,))
-            .map_err(|e| self.zapisz(e))?;
+        let k = m.call_method1("polacz", (u_py,)).map_err(|e| self.zapisz(e))?;
         let f = k.getattr("stop").map_err(|e| self.zapisz(e))?;
         let args = PyTuple::new(self.py, Vec::<Bound<'py, PyAny>>::new()).map_err(|e| self.zapisz(e))?;
         let kw = PyDict::new(self.py);
@@ -991,12 +984,9 @@ impl<'py> Swiat for Adapter<'py> {
     fn nadzorca_restart(&self, u: &Uklad, nazwa: &str) -> Result<(), BladI> {
         let m = self.modul_ot("nadzorca")?;
         let u_py = self.u_py(u)?;
-        let k = m
-            .call_method1("polacz", (u_py,))
-            .map_err(|e| self.zapisz(e))?;
+        let k = m.call_method1("polacz", (u_py,)).map_err(|e| self.zapisz(e))?;
         let f = k.getattr("restart").map_err(|e| self.zapisz(e))?;
-        let args = PyTuple::new(self.py, vec![PyString::new(self.py, nazwa).into_any()])
-            .map_err(|e| self.zapisz(e))?;
+        let args = PyTuple::new(self.py, vec![PyString::new(self.py, nazwa).into_any()]).map_err(|e| self.zapisz(e))?;
         wywolaj_py(self.py, &f, &args, None)
             .map(|_| ())
             .map_err(|e| self.zapisz(e))
@@ -1020,8 +1010,7 @@ impl<'py> Swiat for Adapter<'py> {
             .get_type::<PyDict>()
             .call1((baza,))
             .map_err(|e| self.zapisz(e))?;
-        slownik_z_dict(d.cast::<PyDict>().map_err(|e| self.zapisz(e))?)
-            .map_err(|e| self.zapisz(e))
+        slownik_z_dict(d.cast::<PyDict>().map_err(|e| self.zapisz(e))?).map_err(|e| self.zapisz(e))
     }
     fn autostart_wlacz(
         &self,
@@ -1150,10 +1139,7 @@ impl<'py> Swiat for Adapter<'py> {
         let f = m.getattr("sprzatnij_cache").map_err(|e| self.zapisz(e))?;
         let args = PyTuple::new(
             self.py,
-            vec![
-                self.u_py(u)?,
-                sciezka_py(self.py, uv).map_err(|e| self.zapisz(e))?,
-            ],
+            vec![self.u_py(u)?, sciezka_py(self.py, uv).map_err(|e| self.zapisz(e))?],
         )
         .map_err(|e| self.zapisz(e))?;
         let kw = PyDict::new(self.py);
@@ -1190,11 +1176,17 @@ impl<'py> Swiat for Adapter<'py> {
     fn venvy_miejsce(&self, wpis: &Value, platforma: &str) -> Result<(i64, i64), BladI> {
         let m = self.modul_publiczny("venvy")?;
         let f = m.getattr("miejsce").map_err(|e| self.zapisz(e))?;
-        let wynik = f
-            .call1((self.wpis_py(wpis)?, platforma))
+        let wynik = f.call1((self.wpis_py(wpis)?, platforma)).map_err(|e| self.zapisz(e))?;
+        let a = wynik
+            .get_item(0)
+            .map_err(|e| self.zapisz(e))?
+            .extract::<i64>()
             .map_err(|e| self.zapisz(e))?;
-        let a = wynik.get_item(0).map_err(|e| self.zapisz(e))?.extract::<i64>().map_err(|e| self.zapisz(e))?;
-        let b = wynik.get_item(1).map_err(|e| self.zapisz(e))?.extract::<i64>().map_err(|e| self.zapisz(e))?;
+        let b = wynik
+            .get_item(1)
+            .map_err(|e| self.zapisz(e))?
+            .extract::<i64>()
+            .map_err(|e| self.zapisz(e))?;
         Ok((a, b))
     }
     fn modele_zainstaluj(&self, nazwa: &str, wpis: &Value, katalog: &Path) -> Result<(Value, bool), BladI> {
@@ -1261,10 +1253,7 @@ impl<'py> Swiat for Adapter<'py> {
         let f = m.getattr("zainstaluj").map_err(|e| self.zapisz(e))?;
         let args = PyTuple::new(
             self.py,
-            vec![
-                self.u_py(u)?,
-                sciezka_py(self.py, app).map_err(|e| self.zapisz(e))?,
-            ],
+            vec![self.u_py(u)?, sciezka_py(self.py, app).map_err(|e| self.zapisz(e))?],
         )
         .map_err(|e| self.zapisz(e))?;
         let kw = PyDict::new(self.py);
@@ -1300,7 +1289,11 @@ impl<'py> Swiat for Adapter<'py> {
                 sciezka_py(self.py, tessdata).map_err(|e| self.zapisz(e))?,
             ))
             .map_err(|e| self.zapisz(e))?;
-        let ok = wynik.get_item(0).map_err(|e| self.zapisz(e))?.is_truthy().map_err(|e| self.zapisz(e))?;
+        let ok = wynik
+            .get_item(0)
+            .map_err(|e| self.zapisz(e))?
+            .is_truthy()
+            .map_err(|e| self.zapisz(e))?;
         let opis = wynik.get_item(1).map_err(|e| self.zapisz(e))?;
         Ok((ok, klucz_py(&opis).map_err(|e| self.zapisz(e))?))
     }
@@ -1331,8 +1324,11 @@ impl<'py> Swiat for Adapter<'py> {
         let f = m.getattr("przygotuj").map_err(|e| self.zapisz(e))?;
         let args = PyTuple::new(self.py, vec![self.u_py(u)?]).map_err(|e| self.zapisz(e))?;
         let kw = PyDict::new(self.py);
-        kw.set_item("venv_python", sciezka_py(self.py, venv_python).map_err(|e| self.zapisz(e))?)
-            .map_err(|e| self.zapisz(e))?;
+        kw.set_item(
+            "venv_python",
+            sciezka_py(self.py, venv_python).map_err(|e| self.zapisz(e))?,
+        )
+        .map_err(|e| self.zapisz(e))?;
         let uv_obj = match uv {
             Some(p) => sciezka_py(self.py, p).map_err(|e| self.zapisz(e))?,
             None => self.py.None().into_bound(self.py),
@@ -1501,13 +1497,7 @@ impl<'py> Swiat for Adapter<'py> {
             .map_err(|e| self.zapisz(e))?;
         sciezka_z(&wynik).map_err(|e| self.zapisz(e))
     }
-    fn zmiany_zapisz_plik(
-        &self,
-        u: &Uklad,
-        sciezka: &Path,
-        tresc: &[u8],
-        tryb: Option<u32>,
-    ) -> Result<bool, BladI> {
+    fn zmiany_zapisz_plik(&self, u: &Uklad, sciezka: &Path, tresc: &[u8], tryb: Option<u32>) -> Result<bool, BladI> {
         let m = self.modul_ot("zmiany_hosta")?;
         let f = m.getattr("zapisz_plik").map_err(|e| self.zapisz(e))?;
         let tryb_obj = match tryb {
@@ -1529,10 +1519,7 @@ impl<'py> Swiat for Adapter<'py> {
         let f = m.getattr("dodaj_do_path").map_err(|e| self.zapisz(e))?;
         let args = PyTuple::new(
             self.py,
-            vec![
-                self.u_py(u)?,
-                sciezka_py(self.py, katalog).map_err(|e| self.zapisz(e))?,
-            ],
+            vec![self.u_py(u)?, sciezka_py(self.py, katalog).map_err(|e| self.zapisz(e))?],
         )
         .map_err(|e| self.zapisz(e))?;
         let kw = PyDict::new(self.py);
@@ -1688,8 +1675,7 @@ fn py_wynik_ad<T>(
 }
 
 fn f64_py(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
-    obj.extract::<f64>()
-        .or_else(|_| obj.extract::<i64>().map(|i| i as f64))
+    obj.extract::<f64>().or_else(|_| obj.extract::<i64>().map(|i| i as f64))
 }
 
 fn env_map_z(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<HashMap<String, String>>> {
@@ -1731,11 +1717,7 @@ fn systemowy(py: Python<'_>, nazwa: &str) -> PyResult<Option<String>> {
 }
 
 #[pyfunction]
-fn program_bezwzgledny(
-    py: Python<'_>,
-    ot: &Bound<'_, PyAny>,
-    nazwa: &str,
-) -> PyResult<Option<String>> {
+fn program_bezwzgledny(py: Python<'_>, ot: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<Option<String>> {
     let adapter = Adapter::nowy(py, ot.clone(), None);
     let slot = RefCell::new(None);
     let wynik = adapter.program(nazwa);
@@ -1761,12 +1743,7 @@ fn _uruchom(py: Python<'_>, argv: &Bound<'_, PyAny>, czas: f64) -> PyResult<Py<P
     let wyj = py_wynik_i(py, wynik, &slot)?;
     let subprocess = py.import("subprocess")?;
     let klasa = subprocess.getattr("CompletedProcess")?;
-    let obj = klasa.call1((
-        PyTuple::new(py, &argv_lista)?,
-        wyj.kod,
-        wyj.stdout,
-        wyj.stderr,
-    ))?;
+    let obj = klasa.call1((PyTuple::new(py, &argv_lista)?, wyj.kod, wyj.stdout, wyj.stderr))?;
     Ok(obj.unbind())
 }
 
@@ -1822,11 +1799,7 @@ fn kto_slucha(py: Python<'_>, port: i64) -> PyResult<Option<String>> {
 
 #[pyfunction]
 #[pyo3(signature = (url, czas=2.0))]
-fn zapytaj_http<'py>(
-    py: Python<'py>,
-    url: &str,
-    czas: f64,
-) -> PyResult<Option<(i64, Option<Bound<'py, PyAny>>)>> {
+fn zapytaj_http<'py>(py: Python<'py>, url: &str, czas: f64) -> PyResult<Option<(i64, Option<Bound<'py, PyAny>>)>> {
     let slot = RefCell::new(None);
     let wynik = {
         let mut przerwanie = || match py.check_signals() {
@@ -1899,18 +1872,12 @@ fn _bez_ucieczek(tekst: &str) -> String {
 
 #[pyfunction]
 fn woluminy_linux<'py>(py: Python<'py>, tekst: &str) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    rdzen::woluminy_linux(tekst)
-        .iter()
-        .map(|w| wolumin_py(py, w))
-        .collect()
+    rdzen::woluminy_linux(tekst).iter().map(|w| wolumin_py(py, w)).collect()
 }
 
 #[pyfunction]
 fn woluminy_macos<'py>(py: Python<'py>, tekst: &str) -> PyResult<Vec<Bound<'py, PyAny>>> {
-    rdzen::woluminy_macos(tekst)
-        .iter()
-        .map(|w| wolumin_py(py, w))
-        .collect()
+    rdzen::woluminy_macos(tekst).iter().map(|w| wolumin_py(py, w)).collect()
 }
 
 #[pyfunction]
@@ -1949,11 +1916,7 @@ fn _woluminy<'py>(py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
 }
 
 #[pyfunction]
-fn wolumin_posix<'py>(
-    py: Python<'py>,
-    sciezka: &Bound<'py, PyAny>,
-    woluminy: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn wolumin_posix(sciezka: &Bound<'_, PyAny>, woluminy: &Bound<'_, PyAny>) -> PyResult<Option<Bound<'_, PyAny>>> {
     let p = sciezka_z(sciezka)?;
     let mut oryginaly = Vec::new();
     let mut rdzenie = Vec::new();
@@ -1976,10 +1939,16 @@ fn _kernel32(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let lpcwstr = wintypes.getattr("LPCWSTR")?.into_any();
     let lpwstr = wintypes.getattr("LPWSTR")?.into_any();
     let dword = wintypes.getattr("DWORD")?.into_any();
-    let wsk = ctypes.getattr("POINTER")?.call1((wintypes.getattr("DWORD")?,))?.into_any();
+    let wsk = ctypes
+        .getattr("POINTER")?
+        .call1((wintypes.getattr("DWORD")?,))?
+        .into_any();
     let c_int = ctypes.getattr("c_int")?.into_any();
     let f = k32.getattr("GetVolumePathNameW")?;
-    f.setattr("argtypes", PyTuple::new(py, [lpcwstr.clone(), lpwstr.clone(), dword.clone()])?)?;
+    f.setattr(
+        "argtypes",
+        PyTuple::new(py, [lpcwstr.clone(), lpwstr.clone(), dword.clone()])?,
+    )?;
     f.setattr("restype", c_int.clone())?;
     let f = k32.getattr("GetDriveTypeW")?;
     f.setattr("argtypes", PyTuple::new(py, [lpcwstr.clone()])?)?;
@@ -2057,13 +2026,7 @@ fn dyski_lokalne<'py>(py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
     };
     let wynik = {
         let mut systemowy = |n: &str| adapter.systemowy(n);
-        rdzen::dyski_lokalne_core(
-            adapter.windows(),
-            macos_dyn(py),
-            rdzen::SYSTEM,
-            &dom,
-            &mut systemowy,
-        )
+        rdzen::dyski_lokalne_core(adapter.windows(), macos_dyn(py), rdzen::SYSTEM, &dom, &mut systemowy)
     };
     let lista = py_wynik_ad(py, wynik, &adapter, &slot)?;
     lista.iter().map(|p| sciezka_py(py, p)).collect()
@@ -2263,7 +2226,11 @@ fn wartosc_ustawienia(
 
 #[pyfunction]
 fn lista_dodatkow(tekst: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    let tekst = if tekst.is_truthy()? { klucz_py(tekst)? } else { String::new() };
+    let tekst = if tekst.is_truthy()? {
+        klucz_py(tekst)?
+    } else {
+        String::new()
+    };
     Ok(rdzen::lista_dodatkow(&tekst))
 }
 
@@ -2395,11 +2362,7 @@ fn stan_serwisu<'py>(
 }
 
 #[pyfunction]
-fn stan_autostartu<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    ot: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn stan_autostartu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, ot: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_arg(u)?;
     let adapter = Adapter::nowy(py, ot.clone(), None);
     let slot = RefCell::new(None);
@@ -2431,11 +2394,7 @@ fn bledy_autostartu<'py>(py: Python<'py>, auto: &Bound<'py, PyAny>) -> PyResult<
 }
 
 #[pyfunction]
-fn stan_panelu(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<(String, String)> {
+fn stan_panelu(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
     let u = uklad_arg(u)?;
     let adapter = Adapter::nowy(py, ot.clone(), None);
     let slot = RefCell::new(None);
@@ -2453,12 +2412,7 @@ fn stan_panelu(
 }
 
 #[pyfunction]
-fn opis_obcego_portu(
-    py: Python<'_>,
-    port: i64,
-    opis: &str,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<String> {
+fn opis_obcego_portu(py: Python<'_>, port: i64, opis: &str, ot: &Bound<'_, PyAny>) -> PyResult<String> {
     let adapter = Adapter::nowy(py, ot.clone(), None);
     let slot = RefCell::new(None);
     let wynik = {
@@ -2475,11 +2429,7 @@ fn opis_obcego_portu(
 }
 
 #[pyfunction]
-fn usluga_nadzorcy<'py>(
-    py: Python<'py>,
-    stan: Option<&Bound<'py, PyAny>>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn usluga_nadzorcy<'py>(py: Python<'py>, stan: Option<&Bound<'py, PyAny>>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let stan = opcjonalny_slownik(stan)?;
     let wynik = rdzen::usluga_nadzorcy(stan.as_ref(), nazwa);
     z_json(py, &wynik)
@@ -2540,9 +2490,7 @@ fn czekaj_na_tury(
                 .map_err(|e| adapter_blad_z(&adapter, e))
         };
         let mut zegar_c = || -> Result<f64, BladI> {
-            let v = zegar_obj
-                .call0()
-                .map_err(|e| adapter_blad_z(&adapter, e))?;
+            let v = zegar_obj.call0().map_err(|e| adapter_blad_z(&adapter, e))?;
             f64_py(&v).map_err(|e| adapter_blad_z(&adapter, e))
         };
         let mut przerwanie = || match py.check_signals() {
@@ -2580,9 +2528,7 @@ fn czekaj_na_panel(
     let slot = RefCell::new(None);
     let wynik = {
         let mut log_c = |tekst: &str| -> Result<(), BladI> {
-            log.call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| adapter_blad_z(&adapter, e))
+            log.call1((tekst,)).map(|_| ()).map_err(|e| adapter_blad_z(&adapter, e))
         };
         let mut przerwanie = || match py.check_signals() {
             Ok(()) => Ok(()),
@@ -2597,11 +2543,7 @@ fn czekaj_na_panel(
 }
 
 #[pyfunction]
-fn _funkcja_nadzorcy<'py>(
-    py: Python<'py>,
-    ot: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _funkcja_nadzorcy<'py>(py: Python<'py>, ot: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     let modul = match ot.getattr("modul")?.call1(("nadzorca",)) {
         Ok(m) => m,
         Err(e) if e.is_instance_of::<PyImportError>(py) => return Ok(None),
@@ -2617,12 +2559,7 @@ fn _funkcja_nadzorcy<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (u, ot, powod=""))]
-fn oznacz_zatrzymanie(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-    powod: &str,
-) -> PyResult<bool> {
+fn oznacz_zatrzymanie(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>, powod: &str) -> PyResult<bool> {
     let u = uklad_arg(u)?;
     let adapter = Adapter::nowy(py, ot.clone(), None);
     let slot = RefCell::new(None);
@@ -2653,9 +2590,7 @@ fn _nadzorca_zyje(py: Python<'_>, u: &Bound<'_, PyAny>, nadzorca: &Bound<'_, PyA
     let u_py = u.clone();
     let wynik = match nadzorca.call_method1("stan_z_pliku", (u_py,)) {
         Ok(v) => v,
-        Err(e)
-            if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) =>
-        {
+        Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) => {
             return Err(e);
         }
         Err(_) => return Ok(false),
@@ -2718,10 +2653,7 @@ fn uruchom_serwis(
     let wynik = {
         let mut log_c = |tekst: &str| -> Result<(), BladI> {
             match log {
-                Some(l) if !l.is_none() => l
-                    .call1((tekst,))
-                    .map(|_| ())
-                    .map_err(|e| adapter_blad_z(&adapter, e)),
+                Some(l) if !l.is_none() => l.call1((tekst,)).map(|_| ()).map_err(|e| adapter_blad_z(&adapter, e)),
                 _ => Ok(()),
             }
         };
@@ -2790,22 +2722,14 @@ fn korzen_polecenia(tekst: &str) -> Option<String> {
 }
 
 #[pyfunction]
-fn plik_rc<'py>(
-    py: Python<'py>,
-    dom: &Bound<'py, PyAny>,
-    powloka: &str,
-    macos: bool,
-) -> PyResult<Bound<'py, PyAny>> {
+fn plik_rc<'py>(py: Python<'py>, dom: &Bound<'py, PyAny>, powloka: &str, macos: bool) -> PyResult<Bound<'py, PyAny>> {
     let dom = sciezka_z(dom)?;
     let p = rdzen::plik_rc(&dom, powloka, macos);
     sciezka_py(py, &p)
 }
 
 #[pyfunction]
-fn katalog_aliasow<'py>(
-    py: Python<'py>,
-    env: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn katalog_aliasow<'py>(py: Python<'py>, env: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let map: HashMap<String, String> = pary_str(env, false)?.into_iter().collect();
     let wynik = rdzen::katalog_aliasow(&map, windows_dyn(py));
     let p = py_wynik_i(py, wynik, &RefCell::new(None))?;
@@ -2868,20 +2792,13 @@ fn rozpakowane(wpis: &Bound<'_, PyAny>) -> PyResult<i64> {
 }
 
 #[pyfunction]
-fn modul_kodu<'py>(
-    py: Python<'py>,
-    plik: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn modul_kodu<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let plik = sciezka_z(plik)?;
     modul_kodu_impl(py, &plik, nazwa)
 }
 
 #[pyfunction]
-fn modul_node_floty<'py>(
-    py: Python<'py>,
-    app: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn modul_node_floty<'py>(py: Python<'py>, app: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let app = sciezka_z(app)?;
     let katalog = app.join("infra").join("node");
     if !(katalog.join("node_floty.py").is_file() && katalog.join("package-lock.json").is_file()) {
@@ -2910,15 +2827,7 @@ fn potrzebne_miejsce<'py>(
     };
     let adapter = adapter_z(py, None, None)?;
     let slot = RefCell::new(None);
-    let wynik = rdzen::potrzebne_miejsce(
-        &u,
-        &app,
-        platforma,
-        wszystko,
-        profil.as_ref(),
-        hermes_i_flota,
-        &adapter,
-    );
+    let wynik = rdzen::potrzebne_miejsce(&u, &app, platforma, wszystko, profil.as_ref(), hermes_i_flota, &adapter);
     let lista = py_wynik_ad(py, wynik, &adapter, &slot)?;
     lista.iter().map(|p| potrzeba_py(py, p)).collect()
 }
@@ -3158,11 +3067,7 @@ fn usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
 
 #[pyfunction]
 #[pyo3(signature = (katalog, zostaw=None))]
-fn usun_zawartosc(
-    py: Python<'_>,
-    katalog: &Bound<'_, PyAny>,
-    zostaw: Option<&Bound<'_, PyAny>>,
-) -> PyResult<i64> {
+fn usun_zawartosc(py: Python<'_>, katalog: &Bound<'_, PyAny>, zostaw: Option<&Bound<'_, PyAny>>) -> PyResult<i64> {
     let katalog = sciezka_z(katalog)?;
     let types = py.import("types")?;
     let ns = types.getattr("SimpleNamespace")?;
@@ -3176,7 +3081,8 @@ fn usun_zawartosc(
                 return Ok(false);
             }
             let kw = PyDict::new(py);
-            kw.set_item("name", wpis.nazwa.clone()).map_err(|e| adapter_blad_z(&adapter, e))?;
+            kw.set_item("name", wpis.nazwa.clone())
+                .map_err(|e| adapter_blad_z(&adapter, e))?;
             kw.set_item("path", wpis.sciezka.to_string_lossy().into_owned())
                 .map_err(|e| adapter_blad_z(&adapter, e))?;
             let obj = ns.call((), Some(&kw)).map_err(|e| adapter_blad_z(&adapter, e))?;
@@ -3203,9 +3109,7 @@ fn sprzatnij_pobrane(
     let slot = RefCell::new(None);
     let wynik = {
         let mut log_c = |tekst: &str| -> Result<(), BladI> {
-            log.call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| adapter_blad_z(&adapter, e))
+            log.call1((tekst,)).map(|_| ()).map_err(|e| adapter_blad_z(&adapter, e))
         };
         let mut przerwanie = || match py.check_signals() {
             Ok(()) => Ok(()),
@@ -3328,22 +3232,13 @@ fn wymagany_arg<'py>(
     idx: usize,
     nazwa: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    arg_py(args, kwargs, idx, nazwa)?
-        .ok_or_else(|| PyTypeError::new_err(format!("brak argumentu {nazwa}")))
+    arg_py(args, kwargs, idx, nazwa)?.ok_or_else(|| PyTypeError::new_err(format!("brak argumentu {nazwa}")))
 }
 
 fn pyerr_blad(py: Python<'_>, e: BladI, adapter: &Adapter<'_>, slot: &RefCell<Option<PyErr>>) -> PyErr {
-    py_wynik_ad::<()>(py, Err(e), adapter, slot).err().unwrap_or_else(|| PyRuntimeError::new_err("błąd"))
-}
-
-fn bool_py(py: Python<'_>, b: bool) -> Py<PyAny> {
-    PyBool::new(py, b).to_owned().unbind().into_any()
-}
-
-fn int_py(py: Python<'_>, i: i64) -> Py<PyAny> {
-    i.into_pyobject(py)
-        .map(|v| v.unbind().into_any())
-        .unwrap_or_else(|_| py.None())
+    py_wynik_ad::<()>(py, Err(e), adapter, slot)
+        .err()
+        .unwrap_or_else(|| PyRuntimeError::new_err("błąd"))
 }
 
 fn str_py(py: Python<'_>, s: &str) -> Py<PyAny> {
@@ -3665,9 +3560,7 @@ fn _inst_metoda(
                 stan.zatrzymaj(&powod, &adapter, &mut przerwanie).map(|_| py.None())
             }
             "_slad" => stan.slad(&adapter, &mut log_c).map(|_| py.None()),
-            "_polecenia" => stan
-                .polecenia(&adapter)
-                .map(|s| str_py(py, &s)),
+            "_polecenia" => stan.polecenia(&adapter).map(|s| str_py(py, &s)),
             "_pod_zamkiem" => {
                 let zamek = wymagany_arg(args, kwargs, 0, "zamek")
                     .and_then(|v| klucz_py(&v))
@@ -3675,8 +3568,7 @@ fn _inst_metoda(
                 let katalog = wymagany_arg(args, kwargs, 1, "katalog")
                     .and_then(|v| sciezka_z(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .pod_zamkiem(&zamek, &katalog, &adapter, &mut log_c)
+                stan.pod_zamkiem(&zamek, &katalog, &adapter, &mut log_c)
                     .map(|_| py.None())
             }
             "_funkcja" => (|| -> PyResult<Py<PyAny>> {
@@ -3732,15 +3624,16 @@ fn _inst_metoda(
             "wersja_jarva" => stan.wersja_jarva(&adapter, &mut log_c).map(|_| py.None()),
             "_bin_narzedzia" => {
                 let n = wymagany_arg_str(args, kwargs, 0, "nazwa", &adapter)?;
-                stan
-                    .bin_narzedzia(&n, adapter.windows())
-                    .and_then(|p| sciezka_py(py, &p).map(|b| b.unbind()).map_err(|e| adapter_blad_z(&adapter, e)))
+                stan.bin_narzedzia(&n, adapter.windows()).and_then(|p| {
+                    sciezka_py(py, &p)
+                        .map(|b| b.unbind())
+                        .map_err(|e| adapter_blad_z(&adapter, e))
+                })
             }
             "_program_narzedzia" => {
                 let n = wymagany_arg_str(args, kwargs, 0, "nazwa", &adapter)?;
                 let prog = wymagany_arg_str(args, kwargs, 1, "program", &adapter)?;
-                stan
-                    .program_narzedzia(&n, &prog, adapter.windows())
+                stan.program_narzedzia(&n, &prog, adapter.windows())
                     .and_then(|p| match p {
                         Some(p) => sciezka_py(py, &p)
                             .map(|b| b.unbind())
@@ -3748,20 +3641,28 @@ fn _inst_metoda(
                         None => Ok(py.None()),
                     })
             }
-            "_git" => stan
-                .git(&adapter, &mut log_c)
-                .and_then(|p| sciezka_py(py, &p).map(|b| b.unbind()).map_err(|e| adapter_blad_z(&adapter, e))),
+            "_git" => stan.git(&adapter, &mut log_c).and_then(|p| {
+                sciezka_py(py, &p)
+                    .map(|b| b.unbind())
+                    .map_err(|e| adapter_blad_z(&adapter, e))
+            }),
             "hermes" => stan.hermes(&adapter, &mut log_c).map(|_| py.None()),
-            "_checkout" => stan
-                .checkout()
-                .and_then(|p| sciezka_py(py, &p).map(|b| b.unbind()).map_err(|e| adapter_blad_z(&adapter, e))),
+            "_checkout" => stan.checkout().and_then(|p| {
+                sciezka_py(py, &p)
+                    .map(|b| b.unbind())
+                    .map_err(|e| adapter_blad_z(&adapter, e))
+            }),
             "front" => stan.front(&adapter, &mut log_c).map(|_| py.None()),
-            "_narz" => stan
-                .narz(&adapter)
-                .and_then(|v| z_json(py, &v).map(|b| b.unbind()).map_err(|e| adapter_blad_z(&adapter, e))),
-            "_env" => stan
-                .env_instalacji(&adapter)
-                .and_then(|v| z_json(py, &v).map(|b| b.unbind()).map_err(|e| adapter_blad_z(&adapter, e))),
+            "_narz" => stan.narz(&adapter).and_then(|v| {
+                z_json(py, &v)
+                    .map(|b| b.unbind())
+                    .map_err(|e| adapter_blad_z(&adapter, e))
+            }),
+            "_env" => stan.env_instalacji(&adapter).and_then(|v| {
+                z_json(py, &v)
+                    .map(|b| b.unbind())
+                    .map_err(|e| adapter_blad_z(&adapter, e))
+            }),
             "konfiguracja" => stan.konfiguracja(&adapter, &mut log_c).map(|_| py.None()),
             "klucz_api" => stan.klucz_api(&adapter, &mut log_c).map(|_| py.None()),
             "przelaczenie" => stan
@@ -3771,19 +3672,17 @@ fn _inst_metoda(
                 let biez = wymagany_arg(args, kwargs, 0, "biez")
                     .and_then(|v| slownik_py(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .stale_sciezki(&biez, &adapter, &mut log_c)
-                    .map(|_| py.None())
+                stan.stale_sciezki(&biez, &adapter, &mut log_c).map(|_| py.None())
             }
             "zapis_srodowiska" => stan.zapis_srodowiska(&adapter, &mut log_c).map(|_| py.None()),
             "programy_floty" => stan.programy_floty(&adapter, &mut log_c).map(|_| py.None()),
-            "_manimgx" => stan.manimgx(&adapter).and_then(|lista| {
-                list_py(py, lista).map_err(|e| adapter_blad_z(&adapter, e))
-            }),
+            "_manimgx" => stan
+                .manimgx(&adapter)
+                .and_then(|lista| list_py(py, lista).map_err(|e| adapter_blad_z(&adapter, e))),
             "flota" => stan.flota(&adapter, &mut log_c).map(|_| py.None()),
-            "uslugi_floty" => stan.uslugi_floty(&adapter).and_then(|lista| {
-                list_py(py, lista).map_err(|e| adapter_blad_z(&adapter, e))
-            }),
+            "uslugi_floty" => stan
+                .uslugi_floty(&adapter)
+                .and_then(|lista| list_py(py, lista).map_err(|e| adapter_blad_z(&adapter, e))),
             "polecenie" => stan.polecenie(&adapter, &mut log_c).map(|_| py.None()),
             "polecenie_windows" => {
                 let katalog = wymagany_arg(args, kwargs, 0, "katalog")
@@ -3798,8 +3697,7 @@ fn _inst_metoda(
                 let korzen = wymagany_arg(args, kwargs, 3, "korzen")
                     .and_then(|v| lista_napisow_py(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .polecenie_windows(&katalog, &python, &start, &korzen, &adapter, &mut log_c)
+                stan.polecenie_windows(&katalog, &python, &start, &korzen, &adapter, &mut log_c)
                     .map(|_| py.None())
             }
             "polecenie_posix" => {
@@ -3815,8 +3713,7 @@ fn _inst_metoda(
                 let korzen = wymagany_arg(args, kwargs, 3, "korzen")
                     .and_then(|v| lista_napisow_py(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .polecenie_posix(&dom, &python, &start, &korzen, &adapter, &mut log_c)
+                stan.polecenie_posix(&dom, &python, &start, &korzen, &adapter, &mut log_c)
                     .map(|_| py.None())
             }
             "wlacz_autostart" => stan
@@ -3826,13 +3723,10 @@ fn _inst_metoda(
                 let argv = wymagany_arg(args, kwargs, 1, "argv")
                     .and_then(|v| lista_napisow_py(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .przeladuj_agenta(&argv, &adapter, &mut log_c, &mut przerwanie)
+                stan.przeladuj_agenta(&argv, &adapter, &mut log_c, &mut przerwanie)
                     .map(|_| py.None())
             }
-            "serwis" => stan
-                .serwis(&adapter, &mut log_c, &mut przerwanie)
-                .map(|_| py.None()),
+            "serwis" => stan.serwis(&adapter, &mut log_c, &mut przerwanie).map(|_| py.None()),
             "_restart_uslug" => {
                 let stan_val = wymagany_arg(args, kwargs, 0, "stan")
                     .and_then(|v| slownik_py(&v))
@@ -3840,8 +3734,7 @@ fn _inst_metoda(
                 let uslugi = wymagany_arg(args, kwargs, 1, "uslugi")
                     .and_then(|v| lista_napisow_py(&v))
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
-                stan
-                    .restart_uslug(&stan_val, &uslugi, &adapter, &mut log_c, &mut przerwanie)
+                stan.restart_uslug(&stan_val, &uslugi, &adapter, &mut log_c, &mut przerwanie)
                     .map(|_| py.None())
             }
             "_czekaj_na_tury" => stan
@@ -3970,29 +3863,19 @@ fn instaluj(
         Some(p) => kw.set_item("platforma", p)?,
         None => kw.set_item("platforma", py.None())?,
     }
-    let inst = klasa
-        .bind(py)
-        .call((u_py, app_py, ot, log_obj), Some(&kw))?;
+    let inst = klasa.bind(py).call((u_py, app_py, ot, log_obj), Some(&kw))?;
     let app_katalog = sciezka_z(&inst.getattr("app")?)?;
     let os = py.import("os")?;
     let stary = os.call_method0("getcwd").ok().and_then(|v| sciezka_z(&v).ok());
-    let zmieniony = os
-        .call_method1("chdir", (sciezka_py(py, &app_katalog)?,))
-        .is_ok();
+    let zmieniony = os.call_method1("chdir", (sciezka_py(py, &app_katalog)?,)).is_ok();
     let wynik = inst.call_method0("uruchom").and_then(|v| v.extract::<i32>());
-    if zmieniony
-        && let Some(stary) = stary
-    {
+    if zmieniony && let Some(stary) = stary {
         let _ = os.call_method1("chdir", (sciezka_py(py, &stary)?,));
     }
     wynik
 }
 
-fn frozenset_py<'py>(
-    py: Python<'py>,
-    frozenset: &Bound<'py, PyAny>,
-    items: &[&str],
-) -> PyResult<Bound<'py, PyAny>> {
+fn frozenset_py<'py>(py: Python<'py>, frozenset: &Bound<'py, PyAny>, items: &[&str]) -> PyResult<Bound<'py, PyAny>> {
     frozenset.call1((PyTuple::new(py, items)?,))
 }
 
@@ -4153,10 +4036,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for (k, lista) in rdzen::KATALOGI_HYPERFRAMES {
         let element = PyTuple::new(
             py,
-            vec![
-                PyString::new(py, k).into_any(),
-                PyList::new(py, lista)?.into_any(),
-            ],
+            vec![PyString::new(py, k).into_any(), PyList::new(py, lista)?.into_any()],
         )?;
         hf.push(element);
     }
@@ -4199,25 +4079,124 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         };
     }
     dodaj!(
-        modul, wywolaj, systemowy, program_bezwzgledny, _uruchom, port_zajety, _sluchacz_proc, sluchacz,
-        kto_slucha, zapytaj_http, uruchom_w_tle, istniejacy, wolne_miejsce, dysk, punkt_dysku, _bez_ucieczek,
-        woluminy_linux, woluminy_macos, bez_ochrony, polecany, _woluminy, wolumin_posix, _kernel32,
-        wolumin_windows, wolumin, _dyski_windows, dyski_lokalne, _klucz, ten_sam_katalog, bezwzgledny,
-        korzen_domyslny, korzen_nieosobny, python_jarva, katalog_aplikacji, argumenty_korzenia, polecenie_jarva,
-        port_poprawny, port_panelu, adres_panelu, czytaj_env, ustaw_w_env, port_api, klucz_api_dobry,
-        narzedzia_instalacji, ustawienia, wartosc_ustawienia, lista_dodatkow, jest_lekka, _profil_nazwa,
-        _profil_dozwolone, _profil_ustawienia, _tesseract_w_kodzie, klucze_czesci, braki_dodatkow,
-        profil_instalacji, env_floty, stan_serwisu, stan_autostartu, bledy_autostartu, stan_panelu,
-        opis_obcego_portu, usluga_nadzorcy, aktywne_tury, czekaj_na_tury, czekaj_na_panel, _funkcja_nadzorcy,
-        oznacz_zatrzymanie, zdejmij_zatrzymanie, zatrzymanie, _nadzorca_zyje, zatrzymaj_serwis, przytnij_log,
-        uruchom_serwis, head_gita, wersja_aplikacji, tresc_jarvo_cmd, tresc_jarvo_sh, korzen_polecenia, plik_rc,
-        katalog_aliasow, kiedy_dziala_path, obca_instalacja, rada_autostartu, gb, _tekst_pliku, _do_instalacji,
-        rozpakowane, modul_kodu, modul_node_floty, potrzebne_miejsce, miejsce_przy_uzyciu, bilans_dyskow,
-        inne_dyski, polecenie_instalacji, _gdzie_indziej, komunikat_braku_miejsca, komunikat_dysku_bez_ochrony,
-        rozmiar_katalogu, _w_korzeniu, usun_drzewo, usun_zawartosc, sprzatnij_pobrane, zajete_miejsce,
-        opis_zajetego, sprawdz_miejsce, _pasek, _zapisz_jesli_inne, _json, _inst_log, _inst_podlog,
-        _inst_inicjuj, _inst_nazwy_krokow, _inst_wykonaj_krok, _inst_uruchom, _inst_metoda, _katalog_biezacy,
-        wypisz, instaluj,
+        modul,
+        wywolaj,
+        systemowy,
+        program_bezwzgledny,
+        _uruchom,
+        port_zajety,
+        _sluchacz_proc,
+        sluchacz,
+        kto_slucha,
+        zapytaj_http,
+        uruchom_w_tle,
+        istniejacy,
+        wolne_miejsce,
+        dysk,
+        punkt_dysku,
+        _bez_ucieczek,
+        woluminy_linux,
+        woluminy_macos,
+        bez_ochrony,
+        polecany,
+        _woluminy,
+        wolumin_posix,
+        _kernel32,
+        wolumin_windows,
+        wolumin,
+        _dyski_windows,
+        dyski_lokalne,
+        _klucz,
+        ten_sam_katalog,
+        bezwzgledny,
+        korzen_domyslny,
+        korzen_nieosobny,
+        python_jarva,
+        katalog_aplikacji,
+        argumenty_korzenia,
+        polecenie_jarva,
+        port_poprawny,
+        port_panelu,
+        adres_panelu,
+        czytaj_env,
+        ustaw_w_env,
+        port_api,
+        klucz_api_dobry,
+        narzedzia_instalacji,
+        ustawienia,
+        wartosc_ustawienia,
+        lista_dodatkow,
+        jest_lekka,
+        _profil_nazwa,
+        _profil_dozwolone,
+        _profil_ustawienia,
+        _tesseract_w_kodzie,
+        klucze_czesci,
+        braki_dodatkow,
+        profil_instalacji,
+        env_floty,
+        stan_serwisu,
+        stan_autostartu,
+        bledy_autostartu,
+        stan_panelu,
+        opis_obcego_portu,
+        usluga_nadzorcy,
+        aktywne_tury,
+        czekaj_na_tury,
+        czekaj_na_panel,
+        _funkcja_nadzorcy,
+        oznacz_zatrzymanie,
+        zdejmij_zatrzymanie,
+        zatrzymanie,
+        _nadzorca_zyje,
+        zatrzymaj_serwis,
+        przytnij_log,
+        uruchom_serwis,
+        head_gita,
+        wersja_aplikacji,
+        tresc_jarvo_cmd,
+        tresc_jarvo_sh,
+        korzen_polecenia,
+        plik_rc,
+        katalog_aliasow,
+        kiedy_dziala_path,
+        obca_instalacja,
+        rada_autostartu,
+        gb,
+        _tekst_pliku,
+        _do_instalacji,
+        rozpakowane,
+        modul_kodu,
+        modul_node_floty,
+        potrzebne_miejsce,
+        miejsce_przy_uzyciu,
+        bilans_dyskow,
+        inne_dyski,
+        polecenie_instalacji,
+        _gdzie_indziej,
+        komunikat_braku_miejsca,
+        komunikat_dysku_bez_ochrony,
+        rozmiar_katalogu,
+        _w_korzeniu,
+        usun_drzewo,
+        usun_zawartosc,
+        sprzatnij_pobrane,
+        zajete_miejsce,
+        opis_zajetego,
+        sprawdz_miejsce,
+        _pasek,
+        _zapisz_jesli_inne,
+        _json,
+        _inst_log,
+        _inst_podlog,
+        _inst_inicjuj,
+        _inst_nazwy_krokow,
+        _inst_wykonaj_krok,
+        _inst_uruchom,
+        _inst_metoda,
+        _katalog_biezacy,
+        wypisz,
+        instaluj,
     );
 
     // klasy Pythona
@@ -4231,9 +4210,24 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     glob.set_item("time", py.import("time")?)?;
     glob.set_item("przenosne_program", py.import("jarvo.przenosne")?.getattr("program")?)?;
     for nazwa in [
-        "modul", "wywolaj", "uruchom_w_tle", "zapytaj_http", "sluchacz", "wolne_miejsce", "dysk", "wolumin",
-        "dyski_lokalne", "_profil_nazwa", "_profil_dozwolone", "_profil_ustawienia", "_inst_inicjuj",
-        "_inst_log", "_inst_podlog", "_inst_nazwy_krokow", "_inst_wykonaj_krok", "_inst_uruchom",
+        "modul",
+        "wywolaj",
+        "uruchom_w_tle",
+        "zapytaj_http",
+        "sluchacz",
+        "wolne_miejsce",
+        "dysk",
+        "wolumin",
+        "dyski_lokalne",
+        "_profil_nazwa",
+        "_profil_dozwolone",
+        "_profil_ustawienia",
+        "_inst_inicjuj",
+        "_inst_log",
+        "_inst_podlog",
+        "_inst_nazwy_krokow",
+        "_inst_wykonaj_krok",
+        "_inst_uruchom",
         "_inst_metoda",
     ] {
         glob.set_item(nazwa, m.getattr(nazwa)?)?;
