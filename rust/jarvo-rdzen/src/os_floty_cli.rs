@@ -1346,10 +1346,39 @@ mod testy {
         );
         let d = json!({
             "dzien": "2026-11-28",
-            "dni": ["2026-11-28", "2026-11-27", "2026-11-26", "2026-11-25", "2026-11-24", "2026-11-23", "2026-11-22", "2026-11-21"],
+            "dni": [
+                "2026-11-28",
+                "2026-11-27",
+                "2026-11-26",
+                "2026-11-25",
+                "2026-11-24",
+                "2026-11-23",
+                "2026-11-22",
+                "2026-11-21"
+            ],
             "zadania": [
-                {"id": "p:p1", "stan": "w_toku", "agent": "jarvo", "zlecil": "JARO", "kanal": "panel", "tytul": "Pierwsze", "start_at": 1000.0, "koniec_at": null, "zasoby": []},
-                {"id": "p:p2", "stan": "gotowe", "agent": "op", "zlecil": "JARO", "kanal": "panel", "tytul": "Drugie", "start_at": 1100.0, "koniec_at": 1120.0, "zasoby": []}
+                {
+                    "id": "p:p1",
+                    "stan": "w_toku",
+                    "agent": "jarvo",
+                    "zlecil": "JARO",
+                    "kanal": "panel",
+                    "tytul": "Pierwsze",
+                    "start_at": 1000.0,
+                    "koniec_at": null,
+                    "zasoby": []
+                },
+                {
+                    "id": "p:p2",
+                    "stan": "gotowe",
+                    "agent": "op",
+                    "zlecil": "JARO",
+                    "kanal": "panel",
+                    "tytul": "Drugie",
+                    "start_at": 1100.0,
+                    "koniec_at": 1120.0,
+                    "zasoby": []
+                }
             ]
         });
         let wynik = tekst_dnia(&d, &stany_domyslne(), &mut zegar).unwrap();
