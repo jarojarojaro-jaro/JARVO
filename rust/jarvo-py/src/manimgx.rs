@@ -910,7 +910,9 @@ fn _maszyna_pe<'py>(py: Python<'py>, exe: &Bound<'py, PyAny>) -> PyResult<u16> {
 #[pyfunction]
 fn launcher_windows<'py>(py: Python<'py>, python: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
-    let wynik = z_przerwaniem(py, |przerwanie| rdzen::launcher_windows_z_przerwaniem(&python, przerwanie))?;
+    let wynik = z_przerwaniem(py, |przerwanie| {
+        rdzen::launcher_windows_z_przerwaniem(&python, przerwanie)
+    })?;
     Ok(PyBytes::new(py, &wynik))
 }
 
@@ -930,7 +932,9 @@ fn program<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
     let kod = bajty(kod)?;
-    let wynik = z_przerwaniem(py, |przerwanie| rdzen::program_z_przerwaniem(&python, &kod, windows, opis, przerwanie))?;
+    let wynik = z_przerwaniem(py, |przerwanie| {
+        rdzen::program_z_przerwaniem(&python, &kod, windows, opis, przerwanie)
+    })?;
     Ok(PyBytes::new(py, &wynik))
 }
 
@@ -938,7 +942,9 @@ fn program<'py>(
 fn _zapisz<'py>(py: Python<'py>, cel: &Bound<'py, PyAny>, tresc: &Bound<'py, PyAny>, tryb: u32) -> PyResult<bool> {
     let cel = sciezka_z(cel)?;
     let tresc = bajty(tresc)?;
-    z_przerwaniem(py, |przerwanie| rdzen::zapisz_program_z_przerwaniem(&cel, &tresc, tryb, przerwanie))
+    z_przerwaniem(py, |przerwanie| {
+        rdzen::zapisz_program_z_przerwaniem(&cel, &tresc, tryb, przerwanie)
+    })
 }
 
 fn zrodlo_manimgx(py: Python<'_>) -> PyResult<PathBuf> {
