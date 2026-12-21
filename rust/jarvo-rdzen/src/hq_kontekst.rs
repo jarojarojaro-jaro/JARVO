@@ -399,7 +399,12 @@ pub trait Utajnij {
     fn schowaj(&mut self, tekst: &str) -> Result<String, Self::Blad>;
 }
 
-fn ponownie<'a, B>(u: &'a mut Option<&mut dyn Utajnij<Blad = B>>) -> Option<&'a mut dyn Utajnij<Blad = B>> {
+fn ponownie<'a, 'b, B>(
+    u: &'a mut Option<&'b mut dyn Utajnij<Blad = B>>,
+) -> Option<&'a mut dyn Utajnij<Blad = B>>
+where
+    'b: 'a,
+{
     u.as_mut().map(|x| &mut **x)
 }
 

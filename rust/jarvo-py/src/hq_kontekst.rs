@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use jarvo_rdzen::hq_kontekst as rdzen;
 use jarvo_rdzen::hq_kontekst::{Obiekty, Utajnij};
-use pyo3::prelude::*;
 use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 
@@ -120,10 +120,7 @@ fn modul_sasiada(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
     let plik = plik_wtyczki(py)?;
     let sciezka = plik.with_file_name(format!("{nazwa}.py"));
     let importlib_util = py.import("importlib.util")?;
-    let spec = importlib_util.call_method1(
-        "spec_from_file_location",
-        (klucz.as_str(), sciezka_py(py, &sciezka)?),
-    )?;
+    let spec = importlib_util.call_method1("spec_from_file_location", (klucz.as_str(), sciezka_py(py, &sciezka)?))?;
     let modul = importlib_util.call_method1("module_from_spec", (spec.clone(),))?;
     modules.set_item(klucz.as_str(), modul.clone())?;
     spec.getattr("loader")?.call_method1("exec_module", (modul.clone(),))?;
@@ -202,12 +199,7 @@ impl<'py> Obiekty for Kontekst<'py> {
         o.call_method1("get", (klucz,))
     }
 
-    fn get_dom(
-        &mut self,
-        o: &Bound<'py, PyAny>,
-        klucz: &str,
-        dom: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    fn get_dom(&mut self, o: &Bound<'py, PyAny>, klucz: &str, dom: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         o.call_method1("get", (klucz, dom.clone()))
     }
 
@@ -313,13 +305,18 @@ fn przytnij(tekst: &Bound<'_, PyAny>, maks: i64) -> PyResult<String> {
 fn _czas_warszawy(py: Python<'_>, ts: f64) -> PyResult<Py<PyAny>> {
     let c = rdzen::czas_warszawy(ts);
     let datetime = py.import("datetime")?;
-    let delta = datetime
-        .getattr("timedelta")?
-        .call1((0, c.offset_godzin * 3600))?;
+    let delta = datetime.getattr("timedelta")?.call1((0, c.offset_godzin * 3600))?;
     let tz = datetime.getattr("timezone")?.call1((delta,))?;
-    let wynik = datetime
-        .getattr("datetime")?
-        .call1((c.rok, c.miesiac, c.dzien, c.godzina, c.minuta, c.sekunda, c.mikrosekunda, tz))?;
+    let wynik = datetime.getattr("datetime")?.call1((
+        c.rok,
+        c.miesiac,
+        c.dzien,
+        c.godzina,
+        c.minuta,
+        c.sekunda,
+        c.mikrosekunda,
+        tz,
+    ))?;
     Ok(wynik.unbind())
 }
 
