@@ -1856,9 +1856,7 @@ fn aktualizuj_rdzen(
         po_kartach,
     };
     let mut d = KontekstPy { magazyn_py: None };
-    let mut p = uruchom_z_przerwaniem(py, |_pr| {
-        rdzen::przebieg_nowy(&mut d, u_norm, log, Some(mag), opcje)
-    })?;
+    let mut p = uruchom_z_przerwaniem(py, |_pr| rdzen::przebieg_nowy(&mut d, u_norm, log, Some(mag), opcje))?;
     let mut z_a = PyZaplecze::nowy(z_obj);
     uruchom_z_przerwaniem(py, |pr| {
         let mut k = Kontekst {

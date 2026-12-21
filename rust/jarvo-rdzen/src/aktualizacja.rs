@@ -3949,10 +3949,9 @@ fn sprawdz_wersje(
     klucz: Option<&str>,
     ref_jawny: Option<&str>,
     updater_pid: Option<i32>,
-    wynik: Option<&mut Map<String, Value>>,
+    mut wynik: Option<&mut Map<String, Value>>,
 ) -> Result<WynikSprawdzenia, BladSprawdzenia> {
-    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr))
-        .map_err(BladSprawdzenia::Poczatek)?;
+    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr)).map_err(BladSprawdzenia::Poczatek)?;
     if ref_jawny.is_some_and(|x| !x.is_empty()) {
         zapamietaj_ref(ctx, u, r).map_err(BladSprawdzenia::Dalszy)?;
     }
@@ -3970,8 +3969,7 @@ fn sprawdz_wersje(
     let (behind, zmiany, pelna) = if aktualne {
         (0i64, Vec::new(), true)
     } else {
-        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr))
-            .map_err(BladSprawdzenia::Dalszy)?
+        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr)).map_err(BladSprawdzenia::Dalszy)?
     };
     if let Some(w) = wynik {
         w.insert("behind".into(), Value::from(behind));
