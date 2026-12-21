@@ -243,8 +243,11 @@ pub trait Sasiad {
         program: &str,
         env: &[(String, String)],
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Vec<Value>, Option<String>), Self::Blad> {
-        lista_urzadzen(self, program, env, przerwanie)
+    ) -> Result<(Vec<Value>, Option<String>), Self::Blad>
+    where
+        Self: Sized,
+    {
+        crate::android::lista_urzadzen(self, program, env, przerwanie)
     }
 }
 
@@ -440,7 +443,10 @@ impl KluczJson {
     }
 
     fn jest_liczba(&self) -> bool {
-        matches!(self, KluczJson::Logiczna(_) | KluczJson::Calkowita(_) | KluczJson::Zmiennoprzecinkowa(_))
+        matches!(
+            self,
+            KluczJson::Logiczna(_) | KluczJson::Calkowita(_) | KluczJson::Zmiennoprzecinkowa(_)
+        )
     }
 
     fn porownaj(&self, inny: &KluczJson) -> Result<Ordering, Blad> {
@@ -450,7 +456,11 @@ impl KluczJson {
             (a, b) if a.jest_liczba() && b.jest_liczba() => Ok(porownaj_liczby_kluczy(a, b)),
             (a, b) => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!("'<' not supported between instances of '{}' and '{}'", a.typ_pythona(), b.typ_pythona()),
+                format!(
+                    "'<' not supported between instances of '{}' and '{}'",
+                    a.typ_pythona(),
+                    b.typ_pythona()
+                ),
             )),
         }
     }
@@ -502,7 +512,10 @@ impl Json {
                 } else if let Ok(u) = s.parse::<u64>() {
                     Value::Number(u.into())
                 } else {
-                    s.parse::<f64>().ok().and_then(Number::from_f64).map_or(Value::Null, Value::Number)
+                    match s.parse::<f64>() {
+                        Ok(f) => Number::from_f64(f).map_or(Value::Null, Value::Number),
+                        Err(_) => Value::Null,
+                    }
                 }
             }
             Json::Zmiennoprzecinkowa(f) => Number::from_f64(*f).map_or(Value::Null, Value::Number),
@@ -665,7 +678,10 @@ fn napis_float(x: f64) -> String {
             "Infinity".to_owned()
         }
     } else {
-        Number::from_f64(x).map_or_else(|| x.to_string(), |n| manifest::tekst_pythona(&Value::Number(n)))
+        match Number::from_f64(x) {
+            Some(n) => manifest::tekst_pythona(&Value::Number(n)),
+            None => x.to_string(),
+        }
     }
 }
 
@@ -1018,7 +1034,9 @@ impl ParserJson {
                         return None;
                     }
                     let wartosc = self.wartosc(glebokosc + 1)?;
-                    let pozycja = wpisy.iter().position(|(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz));
+                    let pozycja = wpisy
+                        .iter()
+                        .position(|(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz));
                     if let Some(indeks) = pozycja {
                         wpisy[indeks].1 = wartosc;
                     } else {
@@ -1140,7 +1158,11 @@ fn lokalna_na_utc_windows(rok: i64, mies: i64, dzien: i64, godz: i64, min: i64, 
     if unsafe { TzSpecificLocalTimeToSystemTime(std::ptr::null(), &lokalny, &mut uniwersalny) } == 0 {
         return None;
     }
-    let dni = dni_od_1970(uniwersalny.wYear as i64, uniwersalny.wMonth as i64, uniwersalny.wDay as i64);
+    let dni = dni_od_1970(
+        uniwersalny.wYear as i64,
+        uniwersalny.wMonth as i64,
+        uniwersalny.wDay as i64,
+    );
     Some(
         dni * 86400
             + uniwersalny.wHour as i64 * 3600
@@ -1227,6 +1249,23 @@ fn data_na_epoke(c: DataCzas) -> Option<f64> {
     Some(sekundy + mik as f64 / 1_000_000.0)
 }
 
+fn iso_mikrosekundy(znaki: &[char], start: usize, koniec: usize) -> i64 {
+    let mut wart = 0i64;
+    let mut ile = 0usize;
+    for &z in &znaki[start..koniec] {
+        if ile == 6 {
+            break;
+        }
+        wart = wart * 10 + i64::from(z as u32 - u32::from('0'));
+        ile += 1;
+    }
+    while ile < 6 {
+        wart *= 10;
+        ile += 1;
+    }
+    wart
+}
+
 /// `datetime.fromisoformat(s).timestamp()` dla formatów ISO 8601 przyjmowanych przez Pythona 3.11+.
 fn iso_epoch(s: &str) -> Option<f64> {
     let znaki: Vec<char> = s.chars().collect();
@@ -1298,14 +1337,7 @@ fn iso_epoch(s: &str) -> Option<f64> {
             if i == start {
                 return None;
             }
-            for k in 0..6 {
-                mik = mik * 10
-                    + if start + k < i {
-                        i64::from(znaki[start + k] as u32 - u32::from('0'))
-                    } else {
-                        0
-                    };
-            }
+            mik = iso_mikrosekundy(&znaki, start, i);
         }
     }
     let mut offset_s: Option<f64> = None;
@@ -1356,14 +1388,7 @@ fn iso_epoch(s: &str) -> Option<f64> {
                     if i == start {
                         return None;
                     }
-                    for k in 0..6 {
-                        mik_off = mik_off * 10
-                            + if start + k < i {
-                                i64::from(znaki[start + k] as u32 - u32::from('0'))
-                            } else {
-                                0
-                            };
-                    }
+                    mik_off = iso_mikrosekundy(&znaki, start, i);
                 }
                 if h > 23 || m > 59 || s_off > 59 {
                     return None;
@@ -3771,7 +3796,7 @@ mod testy {
             if let Some(wynik) = self.lista_urzadzen_wynik.clone() {
                 return Ok(wynik);
             }
-            lista_urzadzen(self, program, env, przerwanie)
+            crate::android::lista_urzadzen(self, program, env, przerwanie)
         }
     }
 
@@ -4341,7 +4366,8 @@ mod testy {
         assert!(adres_poprawny("192.168.1.20:١٢٣٤٥"));
         assert!(adres_poprawny("192.168.1.20:１２３"));
         assert!(adres_poprawny("[::1]:5555"));
-        assert!(adres_poprawny("[fe80::1%eth0]:٥٥٥٥"));
+        assert!(adres_poprawny("[fe80::1%25]:٥٥٥٥"));
+        assert!(!adres_poprawny("[fe80::1%eth0]:٥٥٥٥"));
         assert!(adres_poprawny("host:1\n"));
         assert!(!adres_poprawny("host:"));
         assert!(!adres_poprawny("host:123456"));
