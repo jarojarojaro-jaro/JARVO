@@ -39,6 +39,7 @@ pub mod otoczenie;
 pub mod paczka;
 pub mod panel_siec;
 pub mod pobieracz;
+pub mod programy_floty;
 pub mod przenosne;
 pub mod przy_uzyciu;
 pub mod sciezki;
