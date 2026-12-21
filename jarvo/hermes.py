@@ -554,15 +554,33 @@ def _env_pm(checkout: Path) -> dict[str, str]:
     _ustaw(env, "HERMES_HOME", str(dom_pm(checkout)))
     _ustaw(env, "PYTHONUTF8", "1")                      # wyjście pm w UTF-8 także na Windows (konsola cp1252)
     _ustaw(env, "PYTHONIOENCODING", "utf-8")
-    if WINDOWS:
-        # pm woła pnpm i uv: ich zamki i cache z %LOCALAPPDATA% (pnpm-dir-locks, pnpm-store-operation-locks)
-        # zostawały po odinstalowaniu, więc leżą w katalogu Hermesa
-        _ustaw(env, "LOCALAPPDATA", str(dom_pm(checkout) / "localappdata"))
     return env
 
 
+ZAMKI_PNPM = ("pnpm-dir-locks", "pnpm-store-operation-locks")
+
+
+@contextlib.contextmanager
+def _zamki_pnpm():
+    """pnpm na Windows zakłada w %LOCALAPPDATA% właściciela katalogi zamków (ZAMKI_PNPM) i bierze to miejsce z systemu,
+    nie ze zmiennej procesu, więc katalog zamków, którego przed naszym wywołaniem nie było, po nim usuwamy: komputer
+    po odinstalowaniu Jarva jest jak przed instalacją. Katalog z czymkolwiek poza plikami `.lock` zostaje."""
+    baza = Path(os.environ.get("LOCALAPPDATA") or "") if WINDOWS else None
+    nowe = [baza / n for n in ZAMKI_PNPM if not (baza / n).exists()] if baza and baza.is_dir() else []
+    try:
+        yield
+    finally:
+        for k in nowe:
+            try:
+                if k.is_dir() and all(p.is_file() and p.suffix == ".lock" for p in k.iterdir()):
+                    shutil.rmtree(k)
+            except OSError:
+                pass                                    # zamek trzyma jeszcze inny pnpm właściciela: zostaje
+
+
 def _pm(python: str, argumenty: list[str], *, opis: str, checkout: Path, env: dict, log) -> None:
-    kod, ogon = _strumien([python, "-m", "pm.cli", *argumenty], cwd=checkout, env=env, log=log)
+    with _zamki_pnpm():
+        kod, ogon = _strumien([python, "-m", "pm.cli", *argumenty], cwd=checkout, env=env, log=log)
     if kod:
         raise BladHermesa(f"Hermes: `{opis}` nie przeszedł (kod {kod}). Menedżer Hermesa sprawdza sumy z pm/lock.json "
                           "i uv.lock i niczego nie instaluje w zastępstwie. Ostatnie linie:\n" + _koncowka(*ogon))
@@ -763,10 +781,6 @@ def _env_pnpm(u: Uklad, checkout: Path) -> tuple[str, dict[str, str]]:
     _ustaw(env, "PATH", os.pathsep.join([zmienne["PATH"], stara]).rstrip(os.pathsep))
     for klucz, katalog in (("XDG_DATA_HOME", "dane"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "stan")):
         _ustaw(env, klucz, str(u.cache / "pnpm" / katalog))
-    if WINDOWS:
-        # pnpm na Windows trzyma zamki sklepu w %LOCALAPPDATA% (pnpm-dir-locks, pnpm-store-operation-locks), które
-        # zostawały po odinstalowaniu: w katalogu Jarva
-        _ustaw(env, "LOCALAPPDATA", str(u.cache / "pnpm" / "localappdata"))
     _ustaw(env, "NO_COLOR", "1")
     _ustaw(env, "CI", "1")                              # bez pytań pnpm (np. o usunięcie node_modules)
     pnpm = _szukaj("pnpm", _jawne(zmienne["PATH"].split(os.pathsep)))
@@ -850,6 +864,7 @@ def web_dist(u: Uklad, checkout: Path, *, log: Callable[[str], None] = print, ja
             zamek.close()                               # dist_jarva bierze ten sam zamek
             return dist_jarva(u, dist, log=log) if jarva else dist
         (checkout / ZNACZNIK_WEB).unlink(missing_ok=True)
+        zamek.enter_context(_zamki_pnpm())
         pnpm, env = _env_pnpm(u, checkout)
         log("Hermes: zależności frontu (pnpm install z pnpm-lock.yaml, bez skryptów instalacyjnych)…")
         for proba in range(1, PROBY_PNPM + 1):
