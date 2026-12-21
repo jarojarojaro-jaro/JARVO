@@ -207,3 +207,10 @@ def test_zdanie_bledu_bez_myslnikow_i_ucietego_stosu():
     slad_uciety = 'Traceback (most recent call last):\n  File "/x/cron/scheduler.py", line 10, in run'
     uciety = rc.do_rozmowy({"rodzaj": "brief", "nazwa": "Brief", "blad": True, "tekst": slad_uciety})
     assert uciety == "Brief: nie zrobiłem jej." and "File" not in uciety and "Traceback" not in uciety
+
+
+def test_agent_nakladki_bez_marki_jest_rozmowca():
+    """Agent prywatnej nakładki bez marki (np. Hacker) stoi na liście rozmówców tak samo jak agent biznesowy."""
+    lista = [{"name": "jarvo", "nazwa": "Jarvo"}, {"name": "jarvo-web", "nazwa": "Web"},
+             {"name": "jarvo-hacker", "nazwa": "Hacker", "prywatny": True}]
+    assert [r["profil"] for r in ag.rozmowcy_floty(lista)] == ["jarvo", "jarvo-hacker"]

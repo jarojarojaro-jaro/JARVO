@@ -430,7 +430,7 @@ def fleet_json(fleet: fl.Fleet | None = None) -> dict:
             "handle": a.handle, "aliasy": a.aliasy,   # uchwyt @… i złożone aliasy wzmianki (hq/plugin/wzmianki.py)
             "description": a.description, "model_tier": a.model_tier, "model": fleet.model_agenta(a)[1],
             "delegation_tier": a.delegation_tier,
-            "autonomy_max": a.autonomy_max, "wlasny": bool(a.wlasny), "marka": a.marka or "",
+            "autonomy_max": a.autonomy_max, "wlasny": bool(a.wlasny), "marka": a.marka or "", "prywatny": bool(a.root),
             "skills": sorted(fl.skill_names(a.dir / "skills").keys()),
             "vendored": len(fl.skille_z_locka(lock, a.name)),
             "personality": personality(soul),
