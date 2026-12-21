@@ -99,9 +99,9 @@ fn lista_z<'py>(py: Python<'py>, lista: Vec<Value>) -> PyResult<Bound<'py, PyLis
     Ok(out)
 }
 
-fn z_przerwaniem<T>(
+fn z_przerwaniem<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladHq>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladHq> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| f(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
@@ -492,8 +492,10 @@ fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, no
             .and_then(|w| w.extract::<String>())
             .map_err(zblad)
     };
-    let mut sygnal_cb = crate::wspolne::przerwanie_py(&mut przerwanie);
-    let wynik = rdzen::link_for(&p, &r, now, ttl, &mut token, &mut sygnal_cb);
+    let wynik = {
+        let mut sygnal_cb = crate::wspolne::przerwanie_py(&mut przerwanie);
+        rdzen::link_for(&p, &r, now, ttl, &mut token, &mut sygnal_cb)
+    };
     if let Some(e) = przerwanie {
         return Err(e);
     }

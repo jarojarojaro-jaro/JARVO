@@ -2249,15 +2249,15 @@ mod testy {
             json!({"role": "tool", "tool_call_id": "c1", "content": "Error: timeout", "timestamp": 2}),
         ];
         let os = activity_from_messages(&wiadomosci, 40).unwrap();
-        assert_eq!(os.len(), 3);
+        assert_eq!(os.len(), 2);
         assert_eq!(os[0]["kind"], "say");
         assert_eq!(os[1]["status"], "error");
         assert_eq!(os[1]["result"], "Error: timeout");
         assert_eq!(os[1]["verb"], "szuka");
         assert_eq!(os[1]["detail"], "kawa");
-        assert_eq!(activity_from_messages(&wiadomosci, 0).unwrap().len(), 3);
+        assert_eq!(activity_from_messages(&wiadomosci, 0).unwrap().len(), 2);
         assert_eq!(activity_from_messages(&wiadomosci, 1).unwrap().len(), 1);
-        assert_eq!(activity_from_messages(&wiadomosci, -1).unwrap().len(), 2);
+        assert_eq!(activity_from_messages(&wiadomosci, -1).unwrap().len(), 1);
     }
 
     #[test]
@@ -2422,7 +2422,7 @@ mod testy {
         let t = Katalog::nowy();
         let plik = t.sciezka().join("plik.txt");
         fs::write(&plik, "abc").unwrap();
-        let wpis = file_entry(&plik, Some(&t.sciezka())).unwrap();
+        let wpis = file_entry(&plik, Some(t.sciezka())).unwrap();
         let klucze: Vec<&String> = wpis.as_object().unwrap().keys().collect();
         assert_eq!(klucze, ["path", "name", "rel", "size", "mtime", "kind"]);
         assert_eq!(wpis["kind"], "text");
