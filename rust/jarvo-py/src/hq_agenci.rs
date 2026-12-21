@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use jarvo_rdzen::hq_agenci as rdzen;
 use jarvo_rdzen::hq_agenci::Otoczenie;
@@ -74,6 +75,19 @@ impl std::fmt::Debug for BladPy {
 impl From<PyErr> for BladPy {
     fn from(e: PyErr) -> Self {
         BladPy(e)
+    }
+}
+
+fn zajmij<'a, T>(py: Python<'_>, m: &'a Mutex<T>) -> PyResult<MutexGuard<'a, T>> {
+    loop {
+        match m.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                py.detach(|| std::thread::sleep(Duration::from_micros(100)));
+                py.check_signals()?;
+            }
+        }
     }
 }
 
@@ -671,7 +685,7 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, korzen_danych: &Bound
 /// Lista agentów z pamięcią po mtime obu plików.
 #[pyclass(module = "jarvo.jarvo_rdzen.hq_agenci", name = "Agenci", dict, subclass)]
 struct AgenciPy {
-    rdzen: rdzen::Agenci<ObiektPy>,
+    rdzen: Mutex<rdzen::Agenci<ObiektPy>>,
     wrapper: Option<Py<PyAny>>,
 }
 
@@ -696,133 +710,151 @@ impl AgenciPy {
         let pusta = ObiektPy::z_bound(PyList::empty(py).into_any());
         let wrapper = znajdz_wrapper(py)?;
         Ok(AgenciPy {
-            rdzen: rdzen::Agenci::nowy(fleet_pb, agenci_pb, ObiektPy::z_py(e2e), pusta),
+            rdzen: Mutex::new(rdzen::Agenci::nowy(fleet_pb, agenci_pb, ObiektPy::z_py(e2e), pusta)),
             wrapper,
         })
     }
 
     #[pyo3(name = "_mtime")]
     fn mtime(&self, py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<i64> {
+        let rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        self.rdzen
-            .mtime(&mut ot, &ObiektPy::z_bound(p.clone()))
-            .map_err(|e| e.0)
+        rdzen.mtime(&mut ot, &ObiektPy::z_bound(p.clone())).map_err(|e| e.0)
     }
 
     /// Flota, a z `JARVO_E2E=1` także agenci testowi.
-    fn lista(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        let wynik = self.rdzen.lista(&mut ot).map_err(|e| e.0)?;
+        let wynik = rdzen.lista(&mut ot).map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
-    fn nazwy(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn nazwy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        let wynik = self.rdzen.nazwy(&mut ot).map_err(|e| e.0)?;
+        let wynik = rdzen.nazwy(&mut ot).map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
-    fn agent(&mut self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn agent(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        let wynik = self
-            .rdzen
+        let wynik = rdzen
             .agent(&mut ot, &ObiektPy::z_bound(nazwa.clone()))
             .map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
-    fn profil(&mut self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    fn profil(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        let wynik = self
-            .rdzen
+        let wynik = rdzen
             .profil(&mut ot, &ObiektPy::z_bound(nazwa.clone()))
             .map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
-    fn recenzent(&mut self, py: Python<'_>) -> PyResult<String> {
+    fn recenzent(&self, py: Python<'_>) -> PyResult<String> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        self.rdzen.recenzent(&mut ot).map_err(|e| e.0)
+        rdzen.recenzent(&mut ot).map_err(|e| e.0)
     }
 
-    fn nazwy_wyswietlane(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+    fn nazwy_wyswietlane(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        let wynik = self.rdzen.nazwy_wyswietlane(&mut ot).map_err(|e| e.0)?;
+        let wynik = rdzen.nazwy_wyswietlane(&mut ot).map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
-    fn moze_koordynowac(&mut self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<bool> {
+    fn moze_koordynowac(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<bool> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
-        self.rdzen
+        rdzen
             .moze_koordynowac(&mut ot, &ObiektPy::z_bound(nazwa.clone()))
             .map_err(|e| e.0)
     }
 
     #[pyo3(signature = (wpisy_sesji=None))]
-    fn rozmowcy(&mut self, py: Python<'_>, wpisy_sesji: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+    fn rozmowcy(&self, py: Python<'_>, wpisy_sesji: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
         let mut ot = self.kontekst(py);
         let wpisy = wpisy_sesji.map(|w| ObiektPy::z_bound(w.clone()));
-        let wynik = self.rdzen.rozmowcy(&mut ot, wpisy.as_ref()).map_err(|e| e.0)?;
+        let wynik = rdzen.rozmowcy(&mut ot, wpisy.as_ref()).map_err(|e| e.0)?;
         Ok(wynik.do_py(py))
     }
 
     #[getter(fleet_json)]
     fn get_fleet_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        Ok(sciezka_py(py, &self.rdzen.fleet_json)?.unbind())
+        let rdzen = zajmij(py, &self.rdzen)?;
+        Ok(sciezka_py(py, &rdzen.fleet_json)?.unbind())
     }
 
     #[setter(fleet_json)]
-    fn set_fleet_json(&mut self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.rdzen.fleet_json = sciezka_path(py, value)?;
+    fn set_fleet_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
+        rdzen.fleet_json = sciezka_path(py, value)?;
         Ok(())
     }
 
     #[getter(agenci_json)]
     fn get_agenci_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        Ok(sciezka_py(py, &self.rdzen.agenci_json)?.unbind())
+        let rdzen = zajmij(py, &self.rdzen)?;
+        Ok(sciezka_py(py, &rdzen.agenci_json)?.unbind())
     }
 
     #[setter(agenci_json)]
-    fn set_agenci_json(&mut self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.rdzen.agenci_json = sciezka_path(py, value)?;
+    fn set_agenci_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
+        rdzen.agenci_json = sciezka_path(py, value)?;
         Ok(())
     }
 
     #[getter(e2e)]
-    fn get_e2e(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.e2e.do_py(py)
+    fn get_e2e(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let rdzen = zajmij(py, &self.rdzen)?;
+        Ok(rdzen.e2e.do_py(py))
     }
 
     #[setter(e2e)]
-    fn set_e2e(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.e2e = ObiektPy::z_bound(value.clone());
+    fn set_e2e(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
+        rdzen.e2e = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 
     #[getter(_klucz)]
-    fn get_klucz(&self, py: Python<'_>) -> Py<PyAny> {
-        match &self.rdzen.klucz {
+    fn get_klucz(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let rdzen = zajmij(py, &self.rdzen)?;
+        Ok(match &rdzen.klucz {
             Some(k) => k.do_py(py),
             None => py.None(),
-        }
+        })
     }
 
     #[setter(_klucz)]
-    fn set_klucz(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.klucz = if value.is_none() {
+    fn set_klucz(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
+        rdzen.klucz = if value.is_none() {
             None
         } else {
             Some(ObiektPy::z_bound(value.clone()))
         };
+        Ok(())
     }
 
     #[getter(_lista)]
-    fn get_lista(&self, py: Python<'_>) -> Py<PyAny> {
-        self.rdzen.lista.do_py(py)
+    fn get_lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let rdzen = zajmij(py, &self.rdzen)?;
+        Ok(rdzen.lista.do_py(py))
     }
 
     #[setter(_lista)]
-    fn set_lista(&mut self, value: &Bound<'_, PyAny>) {
-        self.rdzen.lista = ObiektPy::z_bound(value.clone());
+    fn set_lista(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut rdzen = zajmij(py, &self.rdzen)?;
+        rdzen.lista = ObiektPy::z_bound(value.clone());
+        Ok(())
     }
 }
 
