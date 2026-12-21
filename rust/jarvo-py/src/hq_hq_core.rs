@@ -428,8 +428,8 @@ fn file_entry<'py>(
 
 /// `lib_file(rel, ...)`: plik biblioteki spod node_modules narzędzi albo modułów Wideografa.
 #[pyfunction]
-#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma 7 parametrów: rel i 6 opcjonalnych ścieżek.
 #[pyo3(signature = (rel, root=None, jarvo_root=None, kroje_root=None, huashu_root=None, silnikjava_root=None, malarz_root=None))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma 7 parametrów: rel i 6 opcjonalnych ścieżek.
 fn lib_file<'py>(
     py: Python<'py>,
     rel: &str,
