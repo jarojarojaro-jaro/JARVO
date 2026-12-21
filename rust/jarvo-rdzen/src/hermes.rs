@@ -40,6 +40,8 @@ pub const STAN_PM: &str = "from pm.environments import install_state_dir; from p
 pub const ZNACZNIK_WEB: &str = ".jarvo-web-dist.json";
 /// Co znika z checkoutu po checkoucie (jak w obrazie Hermesa bez .git).
 pub const ODCHUDZANIE: [&str; 3] = [".git", "website", "tests"];
+/// Katalogi zamków pnpm w %LOCALAPPDATA%, które pnpm zakłada mimo zmiennej procesu.
+pub const ZAMKI_PNPM: [&str; 2] = ["pnpm-dir-locks", "pnpm-store-operation-locks"];
 /// Liczba prób pnpm install frontu przy przerwaniu sieci.
 pub const PROBY_PNPM: i32 = 3;
 /// Przerwa przed kolejną próbą pnpm (sekundy).
@@ -123,8 +125,8 @@ pub type EnvMap = Map<String, Value>;
 pub type LogFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 /// Wywołanie zwrotne `przemilcz`: `przemilcz(linia)`.
 pub type PrzemilczFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<bool, E>;
-/// Wywołanie zwrotne sprawdzania sygnałów (Ctrl+C).
-pub type SprawdzFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
+/// Wywołanie zwrotne przerwania (Ctrl+C): błąd kończy czekanie.
+pub type PrzerwanieFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
 /// Wywołanie zwrotne snu.
 pub type SenFn<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), E>;
 /// Wywołanie zwrotne przed kolejną próbą gita.
@@ -133,7 +135,7 @@ pub type PrzedProbaFn<'a, E> = &'a mut dyn FnMut(&mut dyn Operacje<E>) -> Result
 /// Sterowanie wywołaniem `_wywolaj`: konsola, sygnały i sen.
 pub struct Sterowanie<'a, E> {
     pub ma_konsole: bool,
-    pub sprawdz: SprawdzFn<'a, E>,
+    pub przerwanie: PrzerwanieFn<'a, E>,
     pub sen: SenFn<'a, E>,
 }
 
@@ -226,10 +228,12 @@ pub trait Operacje<E: BladOperacji> {
     fn przerwa_git_s(&mut self) -> Result<f64, E>;
     /// `PRZERWA_PNPM_S` z modułu.
     fn przerwa_pnpm_s(&mut self) -> Result<f64, E>;
-    /// `time.sleep(sekundy)`.
-    fn spij(&mut self, sekundy: f64) -> Result<(), E>;
-    /// Sprawdza sygnały Pythona (Ctrl+C) albo nic w czystym Ruście.
-    fn sprawdz_przerwanie(&mut self) -> Result<(), E>;
+    /// `time.sleep(sekundy)` przerywalny: `przerwanie` wołane co najwyżej co 100 ms.
+    fn spij(&mut self, sekundy: f64, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E>;
+    /// `WINDOWS` modułu (podmieniane w testach).
+    fn windows(&mut self) -> Result<bool, E> {
+        Ok(WINDOWS)
+    }
     /// `srodowisko.hermes_python(checkout)`.
     fn hermes_python(&mut self, checkout: &Path) -> Result<PathBuf, E>;
     /// `sys.executable`.
@@ -850,7 +854,7 @@ fn czytaj_linie(mut strumien: impl Read, nadawca: mpsc::Sender<String>) {
 fn czekaj_na_dziecko<E: BladOperacji>(
     child: &mut Child,
     limit: Option<Duration>,
-    sprawdz: &mut dyn FnMut() -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     sen: &mut dyn FnMut(f64) -> Result<(), E>,
 ) -> Result<Option<i32>, E> {
     let koniec = limit.map(|d| Instant::now() + d);
@@ -865,7 +869,7 @@ fn czekaj_na_dziecko<E: BladOperacji>(
         {
             return Ok(None);
         }
-        sprawdz()?;
+        przerwanie()?;
         sen(0.02)?;
     }
 }
@@ -960,7 +964,7 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przemilcz: Option<PrzemilczFn<'_, E>>,
     ma_konsole: bool,
-    sprawdz: &mut dyn FnMut() -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
     let mut cmd = przygotuj_command(argv, cwd, env, ma_konsole);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -1024,13 +1028,13 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
                     blad = Some(e);
                     break;
                 }
-                if let Err(e) = sprawdz() {
+                if let Err(e) = przerwanie() {
                     blad = Some(e);
                     break;
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if let Err(e) = sprawdz() {
+                if let Err(e) = przerwanie() {
                     blad = Some(e);
                     break;
                 }
@@ -1050,7 +1054,7 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
         }
         Ok(())
     };
-    let kod = match czekaj_na_dziecko(&mut child, None, sprawdz, &mut sen) {
+    let kod = match czekaj_na_dziecko(&mut child, None, przerwanie, &mut sen) {
         Ok(Some(kod)) => kod,
         Ok(None) => 0,
         Err(e) => {
@@ -1076,7 +1080,7 @@ pub fn wywolaj<E: BladOperacji>(
 ) -> Result<Wynik, E> {
     let Sterowanie {
         ma_konsole,
-        sprawdz,
+        przerwanie,
         sen,
     } = sterowanie;
     let mut cmd = przygotuj_command(argv, cwd, env, ma_konsole);
@@ -1102,7 +1106,7 @@ pub fn wywolaj<E: BladOperacji>(
         dane
     });
     let limit = Some(Duration::from_secs(if czas > 0 { czas as u64 } else { 0 }));
-    match czekaj_na_dziecko(&mut child, limit, sprawdz, sen) {
+    match czekaj_na_dziecko(&mut child, limit, przerwanie, sen) {
         Ok(Some(kod)) => {
             let d_out = h_out.join().unwrap_or_default();
             let d_err = h_err.join().unwrap_or_default();
@@ -1241,7 +1245,12 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
 }
 
 /// `_przenies`: zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
-pub fn przenies(z: &Path, na: &Path, proby: i64) -> Result<(), Blad> {
+pub fn przenies<E: BladOperacji>(
+    z: &Path,
+    na: &Path,
+    proby: i64,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(), E> {
     let z = system::pathlib(z.as_os_str());
     let na = system::pathlib(na.as_os_str());
     let nazwa_na = nazwa_path(&na);
@@ -1251,14 +1260,22 @@ pub fn przenies(z: &Path, na: &Path, proby: i64) -> Result<(), Blad> {
             Err(e) if system::odmowa_dostepu(&e) => {
                 if !WINDOWS || i == proby - 1 {
                     let tekst = Blad::systemu2(e, &z, &na).to_string();
-                    return Err(blad_hermes(format!(
+                    return Err(E::from(blad_hermes(format!(
                         "Nie mogę zmienić nazwy {} na {nazwa_na}: {tekst}. Zamknij programy, które mogą trzymać pliki w tym katalogu, i uruchom instalację jeszcze raz.",
                         tekst_sciezki(&z)
-                    )));
+                    ))));
                 }
-                thread::sleep(Duration::from_millis(250));
+                let koniec = Instant::now() + Duration::from_millis(250);
+                loop {
+                    przerwanie()?;
+                    let teraz = Instant::now();
+                    if teraz >= koniec {
+                        break;
+                    }
+                    thread::sleep((koniec - teraz).min(Duration::from_millis(100)));
+                }
             }
-            Err(e) => return Err(Blad::systemu2(e, &z, &na)),
+            Err(e) => return Err(E::from(Blad::systemu2(e, &z, &na))),
         }
     }
     Ok(())
@@ -1346,16 +1363,24 @@ pub fn odchudz<E: BladOperacji>(katalog: &Path, commit: &str, op: &mut dyn Opera
     Ok(())
 }
 
+/// Polecenie gita do sieci (`_git_z_sieci`).
+#[derive(Debug)]
+pub struct PolecenieGita<'a> {
+    pub argv: &'a [String],
+    pub cwd: &'a Path,
+    pub env: &'a EnvMap,
+    pub co: &'a str,
+}
+
 /// `_git_z_sieci`: polecenie gita, które idzie do sieci; przerwane przez sieć (SIEC_GIT) dostaje kolejną próbę.
 pub fn git_z_sieci<E: BladOperacji>(
-    argv: &[String],
-    cwd: &Path,
-    env: &EnvMap,
+    polecenie: PolecenieGita<'_>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
-    co: &str,
     przed_proba: Option<PrzedProbaFn<'_, E>>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(i32, Vec<String>), E> {
+    let PolecenieGita { argv, cwd, env, co } = polecenie;
     let mut przed_proba = przed_proba;
     for proba in 1..=PROBY_GIT {
         let (kod, ogon) = op.strumien(argv, cwd, env, log, None)?;
@@ -1368,7 +1393,7 @@ pub fn git_z_sieci<E: BladOperacji>(
             "Hermes: {co} przerwany przez sieć, próba {} z {PROBY_GIT} za {czekaj:.0} s…",
             proba + 1
         ))?;
-        op.spij(czekaj)?;
+        op.spij(czekaj, &mut *przerwanie)?;
         if let Some(cb) = przed_proba.as_mut() {
             cb(op)?;
         }
@@ -1383,6 +1408,7 @@ pub fn checkout<E: BladOperacji>(
     docelowy: &Path,
     git: &str,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(), E> {
     let docelowy = system::pathlib(docelowy.as_os_str());
@@ -1451,7 +1477,18 @@ pub fn checkout<E: BladOperacji>(
         }
         Ok(())
     };
-    let (kod, ogon) = git_z_sieci(&argv, &rodzic_nowego, &env, log, "git clone", Some(&mut przed), op)?;
+    let (kod, ogon) = git_z_sieci(
+        PolecenieGita {
+            argv: &argv,
+            cwd: &rodzic_nowego,
+            env: &env,
+            co: "git clone",
+        },
+        log,
+        Some(&mut przed),
+        &mut *przerwanie,
+        op,
+    )?;
     if kod != 0 {
         return Err(E::from(blad_hermes(format!(
             "git clone {} nie przeszedł (kod {kod}):\n{}",
@@ -1475,7 +1512,18 @@ pub fn checkout<E: BladOperacji>(
                 .iter()
                 .map(|s| (*s).to_owned()),
         );
-        let (kod, ogon) = git_z_sieci(&argv_fetch, &nowy, &env, log, "git fetch", None, op)?;
+        let (kod, ogon) = git_z_sieci(
+            PolecenieGita {
+                argv: &argv_fetch,
+                cwd: &nowy,
+                env: &env,
+                co: "git fetch",
+            },
+            log,
+            None,
+            &mut *przerwanie,
+            op,
+        )?;
         if kod != 0 {
             return Err(E::from(blad_hermes(format!(
                 "Commitu {} nie ma w {} (git fetch: kod {kod}):\n{}",
@@ -1492,7 +1540,18 @@ pub fn checkout<E: BladOperacji>(
     let mut argv_checkout = vec![git.to_owned()];
     argv_checkout.extend(GIT_C.iter().map(|s| (*s).to_owned()));
     argv_checkout.extend(["checkout", commit].iter().map(|s| (*s).to_owned()));
-    let (kod, ogon) = git_z_sieci(&argv_checkout, &nowy, &env, log, "git checkout", None, op)?;
+    let (kod, ogon) = git_z_sieci(
+        PolecenieGita {
+            argv: &argv_checkout,
+            cwd: &nowy,
+            env: &env,
+            co: "git checkout",
+        },
+        log,
+        None,
+        &mut *przerwanie,
+        op,
+    )?;
     if kod != 0 {
         return Err(E::from(blad_hermes(format!(
             "git checkout {} nie przeszedł (kod {kod}):\n{}",
@@ -1511,7 +1570,7 @@ pub fn checkout<E: BladOperacji>(
         ))));
     }
     odchudz(&nowy, commit, op)?;
-    przenies(&nowy, &docelowy, 40)?;
+    przenies::<E>(&nowy, &docelowy, 40, &mut *przerwanie)?;
     Ok(())
 }
 
@@ -1531,14 +1590,59 @@ pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
     ustaw(&mut wynik, "HERMES_HOME", &tekst_sciezki(&dom_pm(checkout)));
     ustaw(&mut wynik, "PYTHONUTF8", "1");
     ustaw(&mut wynik, "PYTHONIOENCODING", "utf-8");
-    if WINDOWS {
-        ustaw(
-            &mut wynik,
-            "LOCALAPPDATA",
-            &tekst_sciezki(&dolacz(&dom_pm(checkout), "localappdata")),
-        );
-    }
     wynik
+}
+
+/// Katalogi zamków pnpm w %LOCALAPPDATA%, których przed naszym wywołaniem nie było.
+pub fn zamki_pnpm_nowe(env: &EnvMap, windows: bool) -> Vec<PathBuf> {
+    if !windows {
+        return Vec::new();
+    }
+    let baza = system::pathlib(Path::new(&zmienna(env, "LOCALAPPDATA")).as_os_str());
+    if !baza.is_dir() {
+        return Vec::new();
+    }
+    let mut nowe = Vec::new();
+    for nazwa in ZAMKI_PNPM {
+        let k = dolacz(&baza, nazwa);
+        if !k.exists() {
+            nowe.push(k);
+        }
+    }
+    nowe
+}
+
+/// Usuwa katalogi zamków pnpm, które mają same pliki `.lock`; resztę i błędy (np. trzymany zamek) zostawia.
+pub fn zamki_pnpm_usun(nowe: &[PathBuf]) {
+    for k in nowe {
+        let k = system::pathlib(k.as_os_str());
+        if !k.is_dir() {
+            continue;
+        }
+        let wpisy = match fs::read_dir(&k) {
+            Ok(w) => w,
+            Err(_) => continue,
+        };
+        let mut tylko_lock = true;
+        for w in wpisy {
+            let Ok(w) = w else {
+                tylko_lock = false;
+                break;
+            };
+            let p = w.path();
+            let ok = match fs::metadata(&p) {
+                Ok(m) => m.is_file() && p.extension() == Some(OsStr::new("lock")),
+                Err(_) => false,
+            };
+            if !ok {
+                tylko_lock = false;
+                break;
+            }
+        }
+        if tylko_lock {
+            let _ = usun_drzewo(&k);
+        }
+    }
 }
 
 /// `_pm`: krok menedżera Hermesa (pm.cli) z sumami z locków.
@@ -1553,7 +1657,14 @@ pub fn pm<E: BladOperacji>(
 ) -> Result<(), E> {
     let mut argv = vec![python.to_owned(), "-m".to_owned(), "pm.cli".to_owned()];
     argv.extend(argumenty.iter().cloned());
-    let (kod, ogon) = op.strumien(&argv, checkout, env, log, None)?;
+    let nowe = if op.windows()? {
+        zamki_pnpm_nowe(&op.env_procesu()?, true)
+    } else {
+        Vec::new()
+    };
+    let wynik = op.strumien(&argv, checkout, env, log, None);
+    zamki_pnpm_usun(&nowe);
+    let (kod, ogon) = wynik?;
     if kod != 0 {
         return Err(E::from(blad_hermes(format!(
             "Hermes: `{opis}` nie przeszedł (kod {kod}). Menedżer Hermesa sprawdza sumy z pm/lock.json i uv.lock i niczego nie instaluje w zastępstwie. Ostatnie linie:\n{}",
@@ -2083,6 +2194,7 @@ pub fn zainstaluj<E: BladOperacji>(
     git_arg: Option<&str>,
     python_arg: Option<&str>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<PathBuf, E> {
     let (commit, repo, dodatki, tag) = pin(pin_dane)?;
@@ -2103,7 +2215,7 @@ pub fn zainstaluj<E: BladOperacji>(
         if gotowy(&docelowy, &commit, &dodatki, op)? {
             return Ok(docelowy);
         }
-        checkout(&repo, &commit, &docelowy, &git, log, op)?;
+        checkout(&repo, &commit, &docelowy, &git, log, &mut *przerwanie, op)?;
         let wersja = wartosc_str_or_empty(pin_dane.get("wersja"));
         let venv = zaleznosci(Zaleznosci {
             u,
@@ -2209,13 +2321,6 @@ pub fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operac
             &tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), katalog)),
         );
     }
-    if WINDOWS {
-        ustaw(
-            &mut env,
-            "LOCALAPPDATA",
-            &tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), "localappdata")),
-        );
-    }
     ustaw(&mut env, "NO_COLOR", "1");
     ustaw(&mut env, "CI", "1");
     let katalogi: Vec<String> = path_pm.split(sep).map(|s| s.to_owned()).collect();
@@ -2290,6 +2395,7 @@ pub fn web_dist<E: BladOperacji>(
     checkout: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     jarva: bool,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<PathBuf, E> {
     let checkout = system::pathlib(checkout.as_os_str());
@@ -2355,64 +2461,74 @@ pub fn web_dist<E: BladOperacji>(
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(E::from(Blad::systemu(e, &znacznik_web))),
         }
-        let (pnpm, env) = env_pnpm(u, &checkout, op)?;
-        log("Hermes: zależności frontu (pnpm install z pnpm-lock.yaml, bez skryptów instalacyjnych)…")?;
-        let mut proba = 1;
-        let (kod, ogon) = loop {
-            let argv = vec![
-                pnpm.clone(),
-                "install".to_owned(),
-                "--frozen-lockfile".to_owned(),
-                "--ignore-scripts".to_owned(),
-                "--filter".to_owned(),
-                "web...".to_owned(),
-                "--store-dir".to_owned(),
-                tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), "sklep")),
-            ];
-            let (k, o) = op.strumien(&argv, &checkout, &env, log, None)?;
-            if k == 0 || proba == PROBY_PNPM || !o.iter().any(|x| SIEC_PNPM.is_match(x)) {
-                break (k, o);
-            }
-            let przerwa = op.przerwa_pnpm_s()?;
-            let czekaj = przerwa * proba as f64;
-            log(&format!(
-                "Hermes: pnpm install przerwany przez sieć, próba {} z {PROBY_PNPM} za {czekaj:.0} s…",
-                proba + 1
-            ))?;
-            op.spij(czekaj)?;
-            proba += 1;
+        let nowe = if op.windows()? {
+            zamki_pnpm_nowe(&op.env_procesu()?, true)
+        } else {
+            Vec::new()
         };
-        if kod != 0 {
-            return Err(E::from(blad_hermes(format!(
-                "pnpm install w {} nie przeszedł (kod {kod}):\n{}",
-                tekst_sciezki(&checkout),
-                koncowka_ogon(&ogon)
-            ))));
-        }
-        log("Hermes: budowa frontu (pnpm --filter web build)…")?;
-        let argv_build = vec![pnpm, "--filter".to_owned(), "web".to_owned(), "build".to_owned()];
-        let (kod, ogon) = op.strumien(&argv_build, &checkout, &env, log, Some(Przemilcz::Vite))?;
-        if kod != 0 {
-            return Err(E::from(blad_hermes(format!(
-                "pnpm --filter web build w {} nie przeszedł (kod {kod}):\n{}",
-                tekst_sciezki(&checkout),
-                koncowka_ogon(&ogon)
-            ))));
-        }
-        let index = dolacz(&dist, "index.html");
-        if !index.is_file() {
-            return Err(E::from(blad_hermes(format!(
-                "pnpm --filter web build skończył się bez błędu, ale nie ma {}.",
-                tekst_sciezki(&index)
-            ))));
-        }
-        wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB])?;
-        let mut mapa = Map::new();
-        mapa.insert("commit".to_owned(), Value::String(commit.clone()));
-        mapa.insert("zbudowano".to_owned(), Value::String(teraz()));
-        let tekst = format!("{}\n", dumps_json(&Value::Object(mapa), 2, true));
-        przenosne::zapisz_atomowo(&dolacz(&checkout, ZNACZNIK_WEB), tekst.as_bytes(), None, 20)?;
-        usun_node_modules(&checkout, log, op)?;
+        let wynik_budowy = (|| -> Result<(), E> {
+            let (pnpm, env) = env_pnpm(u, &checkout, op)?;
+            log("Hermes: zależności frontu (pnpm install z pnpm-lock.yaml, bez skryptów instalacyjnych)…")?;
+            let mut proba = 1;
+            let (kod, ogon) = loop {
+                let argv = vec![
+                    pnpm.clone(),
+                    "install".to_owned(),
+                    "--frozen-lockfile".to_owned(),
+                    "--ignore-scripts".to_owned(),
+                    "--filter".to_owned(),
+                    "web...".to_owned(),
+                    "--store-dir".to_owned(),
+                    tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), "sklep")),
+                ];
+                let (k, o) = op.strumien(&argv, &checkout, &env, log, None)?;
+                if k == 0 || proba == PROBY_PNPM || !o.iter().any(|x| SIEC_PNPM.is_match(x)) {
+                    break (k, o);
+                }
+                let przerwa = op.przerwa_pnpm_s()?;
+                let czekaj = przerwa * proba as f64;
+                log(&format!(
+                    "Hermes: pnpm install przerwany przez sieć, próba {} z {PROBY_PNPM} za {czekaj:.0} s…",
+                    proba + 1
+                ))?;
+                op.spij(czekaj, &mut *przerwanie)?;
+                proba += 1;
+            };
+            if kod != 0 {
+                return Err(E::from(blad_hermes(format!(
+                    "pnpm install w {} nie przeszedł (kod {kod}):\n{}",
+                    tekst_sciezki(&checkout),
+                    koncowka_ogon(&ogon)
+                ))));
+            }
+            log("Hermes: budowa frontu (pnpm --filter web build)…")?;
+            let argv_build = vec![pnpm, "--filter".to_owned(), "web".to_owned(), "build".to_owned()];
+            let (kod, ogon) = op.strumien(&argv_build, &checkout, &env, log, Some(Przemilcz::Vite))?;
+            if kod != 0 {
+                return Err(E::from(blad_hermes(format!(
+                    "pnpm --filter web build w {} nie przeszedł (kod {kod}):\n{}",
+                    tekst_sciezki(&checkout),
+                    koncowka_ogon(&ogon)
+                ))));
+            }
+            let index = dolacz(&dist, "index.html");
+            if !index.is_file() {
+                return Err(E::from(blad_hermes(format!(
+                    "pnpm --filter web build skończył się bez błędu, ale nie ma {}.",
+                    tekst_sciezki(&index)
+                ))));
+            }
+            wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB])?;
+            let mut mapa = Map::new();
+            mapa.insert("commit".to_owned(), Value::String(commit.clone()));
+            mapa.insert("zbudowano".to_owned(), Value::String(teraz()));
+            let tekst = format!("{}\n", dumps_json(&Value::Object(mapa), 2, true));
+            przenosne::zapisz_atomowo(&dolacz(&checkout, ZNACZNIK_WEB), tekst.as_bytes(), None, 20)?;
+            usun_node_modules(&checkout, log, op)?;
+            Ok(())
+        })();
+        zamki_pnpm_usun(&nowe);
+        wynik_budowy?;
         drop(_blokada);
         Ok(None)
     })()?;
@@ -2525,6 +2641,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
     dist: &Path,
     brand: Option<&Path>,
     app: &Path,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
 ) -> Result<PathBuf, E> {
@@ -2601,7 +2718,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
             ))?;
             return Ok(Some(dist.clone()));
         }
-        przenies(&nowy, &docelowy, 40)?;
+        przenies::<E>(&nowy, &docelowy, 40, &mut *przerwanie)?;
         let mut mapa = Map::new();
         mapa.insert("skrot".to_owned(), Value::String(skrot.clone()));
         mapa.insert("zrodlo".to_owned(), Value::String(tekst_sciezki(&dist)));
@@ -3034,12 +3151,12 @@ impl Operacje<Blad> for Zwykle {
             })
         };
         let pred_opt: Option<PrzemilczFn<'_, Blad>> = if przemilcz.is_some() { Some(&mut pred) } else { None };
-        let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
-        strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma_konsole(), &mut sprawdz)
+        let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
+        strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma_konsole(), &mut przerwanie)
     }
 
     fn wywolaj(&mut self, argv: &[String], env: &EnvMap, cwd: &Path, opis: &str, czas: i64) -> Result<Wynik, Blad> {
-        let mut sprawdz = || -> Result<(), Blad> { Ok(()) };
+        let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
         let mut sen = |s: f64| -> Result<(), Blad> {
             if s > 0.0 && s.is_finite() {
                 thread::sleep(Duration::from_secs_f64(s));
@@ -3054,7 +3171,7 @@ impl Operacje<Blad> for Zwykle {
             czas,
             Sterowanie {
                 ma_konsole: ma_konsole(),
-                sprawdz: &mut sprawdz,
+                przerwanie: &mut przerwanie,
                 sen: &mut sen,
             },
         )
@@ -3076,7 +3193,8 @@ impl Operacje<Blad> for Zwykle {
         log: &mut dyn FnMut(&str) -> Result<(), Blad>,
     ) -> Result<PathBuf, Blad> {
         let mut op = Zwykle { app: self.app.clone() };
-        dist_jarva_core(u, dist, brand, &self.app, &mut op, log)
+        let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
+        dist_jarva_core(u, dist, brand, &self.app, &mut przerwanie, &mut op, log)
     }
 
     fn ma_konsole(&mut self) -> Result<bool, Blad> {
@@ -3091,15 +3209,19 @@ impl Operacje<Blad> for Zwykle {
         Ok(PRZERWA_PNPM_S)
     }
 
-    fn spij(&mut self, sekundy: f64) -> Result<(), Blad> {
-        if sekundy > 0.0 && sekundy.is_finite() {
-            thread::sleep(Duration::from_secs_f64(sekundy));
+    fn spij(&mut self, sekundy: f64, przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
+        if sekundy <= 0.0 || !sekundy.is_finite() {
+            return Ok(());
         }
-        Ok(())
-    }
-
-    fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
-        Ok(())
+        let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
+        loop {
+            przerwanie()?;
+            let teraz = Instant::now();
+            if teraz >= koniec {
+                return Ok(());
+            }
+            thread::sleep((koniec - teraz).min(Duration::from_millis(100)));
+        }
     }
 
     fn hermes_python(&mut self, checkout: &Path) -> Result<PathBuf, Blad> {
@@ -3186,6 +3308,10 @@ mod testy {
 
     fn zamek_nic() -> impl FnMut() -> io::Result<()> {
         || -> io::Result<()> { Ok(()) }
+    }
+
+    fn przerwanie_nic() -> impl FnMut() -> Result<(), Blad> {
+        || -> Result<(), Blad> { Ok(()) }
     }
 
     #[derive(Debug)]
@@ -3298,11 +3424,7 @@ mod testy {
             Ok(self.przerwa_pnpm)
         }
 
-        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
-            Ok(())
-        }
-
-        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+        fn spij(&mut self, _sekundy: f64, _przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
             Ok(())
         }
 
@@ -3667,11 +3789,7 @@ mod testy {
             Ok(0.0)
         }
 
-        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
-            Ok(())
-        }
-
-        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+        fn spij(&mut self, _sekundy: f64, _przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
             Ok(())
         }
 
@@ -3868,7 +3986,7 @@ mod testy {
         let z = t.sciezka().join("stary");
         let na = t.sciezka().join("nowy");
         fs::create_dir_all(&z).unwrap();
-        przenies(&z, &na, 2).unwrap();
+        przenies::<Blad>(&z, &na, 2, &mut przerwanie_nic()).unwrap();
         assert!(na.is_dir() && !z.exists());
 
         let checkout = t.sciezka().join("checkout");
@@ -3922,6 +4040,26 @@ mod testy {
             }
         }
         assert!(ep.get("HERMES_HOME").is_some());
+        assert_eq!(ep.get("LOCALAPPDATA"), env.get("LOCALAPPDATA"));
+    }
+
+    #[test]
+    fn zamki_pnpm_w_localappdata_znikaja_po_naszym_wywołaniu() {
+        let t = Katalog::nowy();
+        let lad = t.sciezka().join("lad");
+        ustaw_plik(&lad.join("pnpm-store-operation-locks").join("all-stores.lock"), "");
+        let env = env_pary(&[("LOCALAPPDATA", &tekst_sciezki(&lad))]);
+        let nowe = zamki_pnpm_nowe(&env, true);
+        assert_eq!(nowe, vec![lad.join("pnpm-dir-locks")]);
+        ustaw_plik(&lad.join("pnpm-dir-locks").join("abc.lock"), "");
+        zamki_pnpm_usun(&nowe);
+        assert!(!lad.join("pnpm-dir-locks").exists());
+        assert!(lad.join("pnpm-store-operation-locks").join("all-stores.lock").is_file());
+        let nowe = zamki_pnpm_nowe(&env, true);
+        ustaw_plik(&lad.join("pnpm-dir-locks").join("notatka.txt"), "cudze");
+        zamki_pnpm_usun(&nowe);
+        assert!(lad.join("pnpm-dir-locks").join("notatka.txt").is_file());
+        assert!(zamki_pnpm_nowe(&env, false).is_empty());
     }
 
     #[test]
@@ -4072,7 +4210,16 @@ mod testy {
         let mut logi = Vec::new();
         let checkout = {
             let mut log_cb = |l: &str| loguj(&mut logi, l);
-            zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap()
+            zainstaluj(
+                &u,
+                &pin_dobry(),
+                Some(&git),
+                Some(&python),
+                &mut log_cb,
+                &mut przerwanie_nic(),
+                &mut op,
+            )
+            .unwrap()
         };
         assert_eq!(checkout, u.program.join("hermes").join(&COMMIT[..12]));
         assert!(checkout.is_dir());
@@ -4123,7 +4270,16 @@ mod testy {
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         assert_eq!(
-            zainstaluj(&u, &pin_dobry(), None, Some(&python), &mut log_cb, &mut op).unwrap(),
+            zainstaluj(
+                &u,
+                &pin_dobry(),
+                None,
+                Some(&python),
+                &mut log_cb,
+                &mut przerwanie_nic(),
+                &mut op,
+            )
+            .unwrap(),
             checkout
         );
         assert!(op.strumien_wolania.is_empty() && op.wywolaj_wolania.is_empty());
@@ -4134,7 +4290,16 @@ mod testy {
         op.strumien_wolania.clear();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        zainstaluj(&u, &pin2, Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        zainstaluj(
+            &u,
+            &pin2,
+            Some(&git),
+            Some(&python),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op,
+        )
+        .unwrap();
         assert!(!op.strumien_wolania.iter().any(|a| a.iter().any(|x| x == "clone")));
         assert!(
             op.strumien_wolania
@@ -4155,7 +4320,16 @@ mod testy {
         pin.insert("dodatki".to_owned(), json!(["all", "messaging", "google-chat", "ddgs"]));
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let checkout = zainstaluj(&u, &pin, Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        let checkout = zainstaluj(
+            &u,
+            &pin,
+            Some(&git),
+            Some(&python),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op,
+        )
+        .unwrap();
         assert!(logi.iter().any(|l| l.contains("pominięte (google-chat)")), "{logi:?}");
         let extra_argv: Vec<Vec<String>> = op
             .strumien_wolania
@@ -4185,7 +4359,16 @@ mod testy {
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         let mut zly = pin_dobry();
         zly.insert("commit".to_owned(), json!("f97608f"));
-        let blad = zainstaluj(&u2, &zly, Some(&git2), Some(&python2), &mut log_cb, &mut op2).unwrap_err();
+        let blad = zainstaluj(
+            &u2,
+            &zly,
+            Some(&git2),
+            Some(&python2),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op2,
+        )
+        .unwrap_err();
         assert!(blad.to_string().contains("pełnym SHA"));
         assert!(op2.strumien_wolania.is_empty() && op2.wywolaj_wolania.is_empty());
 
@@ -4195,7 +4378,16 @@ mod testy {
         let git3 = op3.git.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = zainstaluj(&u2, &pin_dobry(), Some(&git3), Some(&python3), &mut log_cb, &mut op3).unwrap_err();
+        let blad = zainstaluj(
+            &u2,
+            &pin_dobry(),
+            Some(&git3),
+            Some(&python3),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op3,
+        )
+        .unwrap_err();
         let tekst = blad.to_string();
         assert!(
             tekst.contains("`pm install` nie przeszedł")
@@ -4219,7 +4411,16 @@ mod testy {
         let git = op.git.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap_err();
+        let blad = zainstaluj(
+            &u,
+            &pin_dobry(),
+            Some(&git),
+            Some(&python),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op,
+        )
+        .unwrap_err();
         assert!(blad.to_string().contains("resztki przerwanej instalacji"));
         assert!(op.strumien_wolania.is_empty());
 
@@ -4231,7 +4432,16 @@ mod testy {
         let git = op.git.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap_err();
+        let blad = zainstaluj(
+            &u,
+            &pin_dobry(),
+            Some(&git),
+            Some(&python),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op,
+        )
+        .unwrap_err();
         assert!(
             blad.to_string().contains("nie instaluję kodu innego niż przypięty"),
             "{blad}"
@@ -4247,7 +4457,16 @@ mod testy {
         let git = op.git.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let checkout = zainstaluj(&u, &pin_dobry(), Some(&git), Some(&python), &mut log_cb, &mut op).unwrap();
+        let checkout = zainstaluj(
+            &u,
+            &pin_dobry(),
+            Some(&git),
+            Some(&python),
+            &mut log_cb,
+            &mut przerwanie_nic(),
+            &mut op,
+        )
+        .unwrap();
         assert!(checkout.is_dir());
         assert_eq!(
             op.strumien_wolania
@@ -4284,6 +4503,7 @@ mod testy {
             &docelowy,
             &git,
             &mut log_cb,
+            &mut przerwanie_nic(),
             &mut op,
         )
         .unwrap_err();
@@ -4298,6 +4518,7 @@ mod testy {
             &docelowy,
             &git,
             &mut log_cb,
+            &mut przerwanie_nic(),
             &mut op,
         )
         .unwrap_err();
@@ -4311,6 +4532,7 @@ mod testy {
             &docelowy,
             &git,
             &mut log_cb,
+            &mut przerwanie_nic(),
             &mut op,
         )
         .unwrap_err();
@@ -4330,7 +4552,7 @@ mod testy {
         let mut op = OpInstalacja::nowy(&t);
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let dist = web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap();
+        let dist = web_dist(&u, &checkout, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap();
         assert_eq!(dist, checkout.join("hermes_cli").join("web_dist"));
         assert!(dist.join("index.html").is_file());
         let marker: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK_WEB)).unwrap()).unwrap();
@@ -4344,7 +4566,10 @@ mod testy {
         op.wywolaj_wolania.clear();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        assert_eq!(web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap(), dist);
+        assert_eq!(
+            web_dist(&u, &checkout, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap(),
+            dist
+        );
         assert!(op.strumien_wolania.is_empty() && op.wywolaj_wolania.is_empty());
 
         fs::remove_file(checkout.join(ZNACZNIK_WEB)).unwrap();
@@ -4352,7 +4577,7 @@ mod testy {
         op.strumien_wolania.clear();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap();
+        web_dist(&u, &checkout, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap();
         let instalacje = op
             .strumien_wolania
             .iter()
@@ -4365,7 +4590,7 @@ mod testy {
         op.pnpm_blad = true;
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = web_dist(&u, &checkout, &mut log_cb, false, &mut op).unwrap_err();
+        let blad = web_dist(&u, &checkout, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap_err();
         assert!(blad.to_string().contains("ERR_PNPM_UNSUPPORTED_ENGINE"), "{blad}");
         assert!(!checkout.join(ZNACZNIK_WEB).exists());
 
@@ -4373,7 +4598,7 @@ mod testy {
         fs::create_dir_all(&pusty).unwrap();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = web_dist(&u, &pusty, &mut log_cb, false, &mut op).unwrap_err();
+        let blad = web_dist(&u, &pusty, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap_err();
         assert!(blad.to_string().contains("najpierw zainstaluj"), "{blad}");
     }
 
@@ -4432,7 +4657,16 @@ mod testy {
         let app = op.app.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let wynik = dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap();
+        let wynik = dist_jarva_core(
+            &u,
+            &zrodlo,
+            Some(&brand),
+            &app,
+            &mut przerwanie_nic(),
+            &mut op,
+            &mut log_cb,
+        )
+        .unwrap();
         assert_eq!(wynik.parent(), Some(u.program.join("web-dist").as_path()));
         assert_eq!(wynik.file_name().unwrap().to_string_lossy().len(), 16);
         assert!(
@@ -4461,7 +4695,16 @@ mod testy {
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         assert_eq!(
-            dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap(),
+            dist_jarva_core(
+                &u,
+                &zrodlo,
+                Some(&brand),
+                &app,
+                &mut przerwanie_nic(),
+                &mut op,
+                &mut log_cb
+            )
+            .unwrap(),
             wynik
         );
         assert!(op.strumien_wolania.is_empty());
@@ -4473,7 +4716,16 @@ mod testy {
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         assert_eq!(
-            dist_jarva_core(&u, &zrodlo, Some(&brand), &app, &mut op, &mut log_cb).unwrap(),
+            dist_jarva_core(
+                &u,
+                &zrodlo,
+                Some(&brand),
+                &app,
+                &mut przerwanie_nic(),
+                &mut op,
+                &mut log_cb
+            )
+            .unwrap(),
             zrodlo
         );
         assert!(logi.iter().any(|l| l.contains("UWAGA") && l.contains("Update Hermes")));
@@ -4481,7 +4733,16 @@ mod testy {
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         assert_eq!(
-            dist_jarva_core(&u, &zrodlo, Some(&pusta), &app, &mut op, &mut log_cb).unwrap(),
+            dist_jarva_core(
+                &u,
+                &zrodlo,
+                Some(&pusta),
+                &app,
+                &mut przerwanie_nic(),
+                &mut op,
+                &mut log_cb
+            )
+            .unwrap(),
             zrodlo
         );
         assert!(logi.last().unwrap().contains("UWAGA"));
@@ -4746,11 +5007,7 @@ mod testy {
             Ok(0.0)
         }
 
-        fn spij(&mut self, _sekundy: f64) -> Result<(), Blad> {
-            Ok(())
-        }
-
-        fn sprawdz_przerwanie(&mut self) -> Result<(), Blad> {
+        fn spij(&mut self, _sekundy: f64, _przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
             Ok(())
         }
 
@@ -4979,7 +5236,7 @@ mod testy {
             5,
             Sterowanie {
                 ma_konsole: false,
-                sprawdz: &mut sprawdz,
+                przerwanie: &mut sprawdz,
                 sen: &mut sen,
             },
         )
@@ -4995,7 +5252,7 @@ mod testy {
             1,
             Sterowanie {
                 ma_konsole: false,
-                sprawdz: &mut sprawdz,
+                przerwanie: &mut sprawdz,
                 sen: &mut sen,
             },
         )
@@ -5061,5 +5318,38 @@ mod testy {
         let przed = fs::read_to_string(&puls).unwrap_or_default();
         thread::sleep(Duration::from_millis(300));
         assert_eq!(fs::read_to_string(&puls).unwrap_or_default(), przed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przerwanie_konczy_czekanie_na_dlugi_proces_w_mniej_niz_sekunde() {
+        let t = Katalog::nowy();
+        let argv: Vec<String> = ["/bin/sh", "-c", "sleep 120"].iter().map(|s| (*s).to_owned()).collect();
+        let start = Instant::now();
+        let mut przerwano = false;
+        let mut przerwanie = || -> Result<(), Blad> {
+            if start.elapsed() >= Duration::from_millis(100) {
+                przerwano = true;
+                Err(Blad::komunikat(Rodzaj::System, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut log_cb = |_linia: &str| -> Result<(), Blad> { Ok(()) };
+        let wynik = strumien_z_predykatem(
+            &argv,
+            t.sciezka(),
+            &env_pary(&[]),
+            &mut log_cb,
+            None,
+            false,
+            &mut przerwanie,
+        );
+        assert!(wynik.is_err() && przerwano);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "czekanie trwało {:?}",
+            start.elapsed()
+        );
     }
 }

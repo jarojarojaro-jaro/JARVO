@@ -894,3 +894,22 @@ def test_powloka_windows_w_git_bash_widza_programy_natywne(tmp_path):
     assert w.returncode == 0, w.stderr
     widziane = json.loads(w.stdout.strip().splitlines()[-1])
     assert widziane == {k: str(v) for k, v in hermes._dom_windows(dom).items()}
+
+
+def test_zamki_pnpm_w_localappdata_znikaja_po_naszym_wywolaniu(tmp_path, monkeypatch):
+    """Windows: pnpm zakłada w %LOCALAPPDATA% katalogi zamków mimo zmiennej procesu; nasz, którego wcześniej nie było,
+    znika po wywołaniu, a katalog właściciela (był wcześniej) i katalog z innymi plikami zostają."""
+    lad = tmp_path / "lad"
+    (lad / "pnpm-store-operation-locks").mkdir(parents=True)          # był przed nami: pnpm właściciela
+    (lad / "pnpm-store-operation-locks" / "all-stores.lock").write_text("", encoding="utf-8")
+    monkeypatch.setattr(hermes, "WINDOWS", True)
+    monkeypatch.setenv("LOCALAPPDATA", str(lad))
+    with hermes._zamki_pnpm():
+        (lad / "pnpm-dir-locks").mkdir()
+        (lad / "pnpm-dir-locks" / "abc.lock").write_text("", encoding="utf-8")
+    assert not (lad / "pnpm-dir-locks").exists()
+    assert (lad / "pnpm-store-operation-locks" / "all-stores.lock").is_file()
+    with hermes._zamki_pnpm():
+        (lad / "pnpm-dir-locks").mkdir()
+        (lad / "pnpm-dir-locks" / "notatka.txt").write_text("cudze", encoding="utf-8")
+    assert (lad / "pnpm-dir-locks" / "notatka.txt").is_file()

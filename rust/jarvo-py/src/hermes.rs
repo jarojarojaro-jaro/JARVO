@@ -2,8 +2,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jarvo_rdzen::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
 use jarvo_rdzen::przenosne::{Blokada, Zamek};
@@ -50,6 +51,37 @@ impl BladOperacji for BladWywolania {
             }
         })
     }
+}
+
+/// Menedżer kontekstu `_zamki_pnpm`: katalogi zamków pnpm utworzone w trakcie wywołania.
+#[pyclass(module = "jarvo.hermes", name = "_ZamkiPnpm", frozen)]
+struct ZamkiPnpm {
+    nowe: Mutex<Vec<PathBuf>>,
+}
+
+#[pymethods]
+impl ZamkiPnpm {
+    fn __enter__(slf: Bound<'_, Self>) -> PyResult<Bound<'_, Self>> {
+        let py = slf.py();
+        let nowe = rdzen::zamki_pnpm_nowe(&env_procesu_py(py)?, windows_py(py)?);
+        *slf.get().nowe.lock().unwrap_or_else(|e| e.into_inner()) = nowe;
+        Ok(slf)
+    }
+
+    #[pyo3(signature = (*_wyjatek))]
+    fn __exit__(&self, _wyjatek: &Bound<'_, PyTuple>) -> PyResult<()> {
+        let nowe = std::mem::take(&mut *self.nowe.lock().unwrap_or_else(|e| e.into_inner()));
+        rdzen::zamki_pnpm_usun(&nowe);
+        Ok(())
+    }
+}
+
+/// Menedżer kontekstu: katalogi zamków pnpm w %LOCALAPPDATA%, których przed wejściem nie było, znikają po wyjściu.
+#[pyfunction]
+fn _zamki_pnpm() -> PyResult<ZamkiPnpm> {
+    Ok(ZamkiPnpm {
+        nowe: Mutex::new(Vec::new()),
+    })
 }
 
 fn klucz_tekst(obj: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -221,6 +253,10 @@ fn attr_publiczny<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAn
     modul_natywny_hermes(py)?.getattr(nazwa)
 }
 
+fn windows_py(py: Python<'_>) -> PyResult<bool> {
+    attr_publiczny(py, "WINDOWS")?.is_truthy()
+}
+
 fn attr_srodowiska<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     if let Ok(m) = modul_z_listy(
         py,
@@ -290,10 +326,19 @@ fn ma_konsole_py(py: Python<'_>) -> PyResult<bool> {
 }
 
 fn sen_py(py: Python<'_>, sekundy: f64) -> Result<(), BladWywolania> {
-    if sekundy > 0.0 && sekundy.is_finite() {
-        py.detach(|| thread::sleep(Duration::from_secs_f64(sekundy)));
+    if sekundy <= 0.0 || !sekundy.is_finite() {
+        return Ok(());
     }
-    Ok(())
+    let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
+    loop {
+        py.check_signals().map_err(BladWywolania)?;
+        let teraz = Instant::now();
+        if teraz >= koniec {
+            return Ok(());
+        }
+        let krok = (koniec - teraz).min(Duration::from_millis(100));
+        py.detach(|| thread::sleep(krok));
+    }
 }
 
 struct OperacjePy<'py> {
@@ -374,8 +419,8 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         };
         let pred_opt: Option<rdzen::PrzemilczFn<'_, BladWywolania>> =
             if przem.is_some() { Some(&mut pred) } else { None };
-        let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
-        rdzen::strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma, &mut sprawdz)
+        let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
+        rdzen::strumien_z_predykatem(argv, cwd, env, log, pred_opt, ma, &mut przerwanie)
     }
 
     fn wywolaj(
@@ -388,7 +433,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
     ) -> Result<Wynik, BladWywolania> {
         let py = self.py;
         let ma = self.ma_konsole()?;
-        let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
+        let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
         let mut sen = |s: f64| sen_py(py, s);
         rdzen::wywolaj(
             argv,
@@ -398,7 +443,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
             czas,
             rdzen::Sterowanie {
                 ma_konsole: ma,
-                sprawdz: &mut sprawdz,
+                przerwanie: &mut przerwanie,
                 sen: &mut sen,
             },
         )
@@ -464,8 +509,9 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         let log_obj = self.log_py.clone_ref(py);
         let app = self.app.clone();
         let mut op = self.kopia();
+        let mut przerwanie = || py.check_signals().map_err(BladWywolania);
         let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-        rdzen::dist_jarva_core(u, dist, brand, &app, &mut op, &mut log_cb)
+        rdzen::dist_jarva_core(u, dist, brand, &app, &mut przerwanie, &mut op, &mut log_cb)
     }
 
     fn ma_konsole(&mut self) -> Result<bool, BladWywolania> {
@@ -484,12 +530,29 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
             .map_err(BladWywolania)
     }
 
-    fn spij(&mut self, sekundy: f64) -> Result<(), BladWywolania> {
-        sen_py(self.py, sekundy)
+    fn spij(
+        &mut self,
+        sekundy: f64,
+        przerwanie: &mut dyn FnMut() -> Result<(), BladWywolania>,
+    ) -> Result<(), BladWywolania> {
+        if sekundy <= 0.0 || !sekundy.is_finite() {
+            return Ok(());
+        }
+        let py = self.py;
+        let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
+        loop {
+            przerwanie()?;
+            let teraz = Instant::now();
+            if teraz >= koniec {
+                return Ok(());
+            }
+            let krok = (koniec - teraz).min(Duration::from_millis(100));
+            py.detach(|| thread::sleep(krok));
+        }
     }
 
-    fn sprawdz_przerwanie(&mut self) -> Result<(), BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)
+    fn windows(&mut self) -> Result<bool, BladWywolania> {
+        windows_py(self.py).map_err(BladWywolania)
     }
 
     fn hermes_python(&mut self, checkout: &Path) -> Result<PathBuf, BladWywolania> {
@@ -508,19 +571,19 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
 
     fn zajmij(&mut self, sciezka: &Path) -> Result<Blokada, BladWywolania> {
         let py = self.py;
-        loop {
-            let proba = py.detach(|| {
-                let mut nic = || -> io::Result<()> { Ok(()) };
-                Zamek::new(sciezka, false).zajmij(&mut nic)
-            });
-            match proba {
-                Ok(b) => return Ok(b),
-                Err(e) if rdzen::zajety(&e) => {
-                    py.check_signals().map_err(BladWywolania)?;
-                    py.detach(|| thread::sleep(Duration::from_millis(10)));
-                }
-                Err(e) => return Err(BladWywolania(wyjatek(py, e))),
-            }
+        let mut przerwanie: Option<PyErr> = None;
+        let wynik = py.detach(|| {
+            Zamek::new(sciezka, true).zajmij(&mut || {
+                Python::attach(|py| py.check_signals()).map_err(|e| {
+                    przerwanie = Some(e);
+                    io::Error::from(io::ErrorKind::Interrupted)
+                })
+            })
+        });
+        match (wynik, przerwanie) {
+            (Ok(b), _) => Ok(b),
+            (Err(_), Some(e)) => Err(BladWywolania(e)),
+            (Err(b), None) => Err(BladWywolania(wyjatek(py, b))),
         }
     }
 
@@ -715,8 +778,8 @@ fn _strumien(
     };
     let pred_opt: Option<rdzen::PrzemilczFn<'_, BladWywolania>> =
         if przem_obj.is_some() { Some(&mut pred) } else { None };
-    let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
-    rdzen::strumien_z_predykatem(&argv, &cwd, &env, &mut log_cb, pred_opt, ma, &mut sprawdz).map_err(|e| e.0)
+    let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
+    rdzen::strumien_z_predykatem(&argv, &cwd, &env, &mut log_cb, pred_opt, ma, &mut przerwanie).map_err(|e| e.0)
 }
 
 /// Krótkie wywołanie z przechwyconym wyjściem i limitem czasu (subprocess.CompletedProcess).
@@ -734,7 +797,7 @@ fn _wywolaj<'py>(
     let env_v = env_z_py(env)?;
     let cwd_v = sciezka_z(cwd)?;
     let ma = ma_konsole_py(py)?;
-    let mut sprawdz = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
+    let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
     let mut sen = |s: f64| sen_py(py, s);
     let w = rdzen::wywolaj(
         &argv_v,
@@ -744,7 +807,7 @@ fn _wywolaj<'py>(
         czas,
         rdzen::Sterowanie {
             ma_konsole: ma,
-            sprawdz: &mut sprawdz,
+            przerwanie: &mut przerwanie,
             sen: &mut sen,
         },
     )
@@ -778,11 +841,12 @@ fn _usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
 
 /// Zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
 #[pyfunction]
-#[pyo3(signature = (z, na, proby=40))]
-fn _przenies(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, proby: i64) -> PyResult<()> {
+#[pyo3(signature = (z, r#do, proby=40))]
+fn _przenies(py: Python<'_>, z: &Bound<'_, PyAny>, r#do: &Bound<'_, PyAny>, proby: i64) -> PyResult<()> {
     let z = sciezka_z(z)?;
-    let na = sciezka_z(na)?;
-    py_wynik(py, rdzen::przenies(&z, &na, proby))
+    let do_celu = sciezka_z(r#do)?;
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::przenies::<BladWywolania>(&z, &do_celu, proby, &mut przerwanie).map_err(|e| e.0)
 }
 
 /// Znaczniki Jarva w `.git/info/exclude`.
@@ -847,7 +911,20 @@ fn _git_z_sieci(
     };
     let przed_opt: Option<rdzen::PrzedProbaFn<'_, BladWywolania>> =
         if przed_obj.is_some() { Some(&mut przed) } else { None };
-    rdzen::git_z_sieci(&argv, &cwd, &env, &mut log_cb, co, przed_opt, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::git_z_sieci(
+        rdzen::PolecenieGita {
+            argv: &argv,
+            cwd: &cwd,
+            env: &env,
+            co,
+        },
+        &mut log_cb,
+        przed_opt,
+        &mut przerwanie,
+        &mut op,
+    )
+    .map_err(|e| e.0)
 }
 
 /// Checkout przypiętego commitu w `<docelowy>.new` i podmiana nazwy po kontroli HEAD.
@@ -865,7 +942,8 @@ fn _checkout(
     let mut op = nowe_operacje(py, Some(log), None)?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    rdzen::checkout(repo, commit, &docelowy, git, &mut log_cb, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::checkout(repo, commit, &docelowy, git, &mut log_cb, &mut przerwanie, &mut op).map_err(|e| e.0)
 }
 
 /// Katalog stanu pm dla checkoutu: jego rodzic.
@@ -1055,8 +1133,17 @@ fn zainstaluj<'py>(
     let mut op = nowe_operacje(py, log, Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    let wynik =
-        rdzen::zainstaluj(&u_r, &pin, git_s.as_deref(), python_s.as_deref(), &mut log_cb, &mut op).map_err(|e| e.0)?;
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    let wynik = rdzen::zainstaluj(
+        &u_r,
+        &pin,
+        git_s.as_deref(),
+        python_s.as_deref(),
+        &mut log_cb,
+        &mut przerwanie,
+        &mut op,
+    )
+    .map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -1119,7 +1206,8 @@ fn web_dist<'py>(
     let mut op = nowe_operacje(py, log, Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    let wynik = rdzen::web_dist(&u_r, &checkout, &mut log_cb, jarva, &mut op).map_err(|e| e.0)?;
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    let wynik = rdzen::web_dist(&u_r, &checkout, &mut log_cb, jarva, &mut przerwanie, &mut op).map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -1156,8 +1244,18 @@ fn dist_jarva<'py>(
     let mut op = nowe_operacje(py, log, Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let app = op.app.clone();
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    let wynik = rdzen::dist_jarva_core(&u_r, &dist, brand.as_deref(), &app, &mut op, &mut log_cb).map_err(|e| e.0)?;
+    let wynik = rdzen::dist_jarva_core(
+        &u_r,
+        &dist,
+        brand.as_deref(),
+        &app,
+        &mut przerwanie,
+        &mut op,
+        &mut log_cb,
+    )
+    .map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -1322,6 +1420,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_STAN_PM", rdzen::STAN_PM)?;
     m.add("ZNACZNIK_WEB", rdzen::ZNACZNIK_WEB)?;
     m.add("ODCHUDZANIE", PyTuple::new(py, rdzen::ODCHUDZANIE)?)?;
+    m.add("ZAMKI_PNPM", PyTuple::new(py, rdzen::ZAMKI_PNPM)?)?;
     m.add("PROBY_PNPM", rdzen::PROBY_PNPM)?;
     m.add("PRZERWA_PNPM_S", rdzen::PRZERWA_PNPM_S)?;
     m.add("PROBY_GIT", rdzen::PROBY_GIT)?;
@@ -1368,6 +1467,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("_WERSJA", re.call_method1("compile", (rdzen::WZOR_WERSJA,))?)?;
     m.add("_ZAMEK_WHICH", py.import("threading")?.call_method0("Lock")?)?;
+    m.add_class::<ZamkiPnpm>()?;
+    m.add_function(wrap_pyfunction!(_zamki_pnpm, m)?)?;
     m.add_function(wrap_pyfunction!(argv_hermesa, m)?)?;
     m.add_function(wrap_pyfunction!(katalog_checkoutu, m)?)?;
     m.add_function(wrap_pyfunction!(skrot_srodowiska, m)?)?;
