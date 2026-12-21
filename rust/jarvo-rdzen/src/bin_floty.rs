@@ -664,7 +664,7 @@ where
     for nazwa in &stale.wszystkie {
         let plik_nazwa = nazwa_pliku_z(nazwa, stale.windows);
         let p = zlacz(&bin_dir, &plik_nazwa);
-        if !chce.iter().any(|x| *x == nazwa.as_str()) && p.is_file() {
+        if !chce.contains(&nazwa.as_str()) && p.is_file() {
             fs::remove_file(&p).map_err(|e| E::from(Blad::systemu(e, &p)))?;
             zmiany.push(format!("-{plik_nazwa}"));
         }

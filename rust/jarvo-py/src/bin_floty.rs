@@ -127,7 +127,7 @@ fn stale_z(py: Python<'_>) -> PyResult<rdzen::Stale> {
 /// pakietu.
 fn zrodlo_sciezka(py: Python<'_>) -> PyResult<PathBuf> {
     let domyslna = domyslne_zrodlo(py)?;
-    odczytaj_z_modulow(py, "ZRODLO", domyslna, |w| sciezka_z(w))
+    odczytaj_z_modulow(py, "ZRODLO", domyslna, sciezka_z)
 }
 
 /// Sąsiedzi z Pythona: dane `jarvo.programy_floty`, `jarvo.hermes._strumien` i `jarvo.venvy.env_uv`.
