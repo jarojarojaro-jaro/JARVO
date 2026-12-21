@@ -1,35 +1,73 @@
 //! Wiązanie `wiedza/plugin/styl.py`: styl odpowiedzi floty (jarvo-rdzen `wiedza_styl`).
 
 use jarvo_rdzen::wiedza_styl as rdzen;
-use pyo3::exceptions::PyAttributeError;
+use pyo3::exceptions::{PyAttributeError, PyRuntimeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyDict, PyString, PyTuple};
 
 pub const OPIS: &str = "Styl odpowiedzi floty: bez myślników, zadania z listy nazywamy zadaniami, a karty płatnicze \
                         kartami; logika w jarvo-rdzen (rust/jarvo-rdzen/src/wiedza_styl.rs).";
 
+fn blad_silnika(blad: rdzen::BladWzorca) -> PyErr {
+    PyRuntimeError::new_err(format!("błąd silnika wzorca: {blad}"))
+}
+
+/// Wynik funkcji rdzenia jako obiekt Pythona; bez zmiany oddaje oryginalny argument.
+fn wynik_napisu<'py>(
+    tekst: &Bound<'py, PyAny>,
+    wejscie: &str,
+    wynik: String,
+) -> PyResult<Bound<'py, PyAny>> {
+    if wynik.as_str() == wejscie {
+        return Ok(tekst.clone());
+    }
+    Ok(PyString::new(tekst.py(), &wynik).into_any())
+}
+
 /// Tekst odpowiedzi bez myślników poza blokami kodu (trzy backticki) i fragmentami `kodu`.
 #[pyfunction]
-fn bez_myslnikow(tekst: &str) -> String {
-    rdzen::bez_myslnikow(tekst)
+fn bez_myslnikow<'py>(tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if !tekst.is_truthy()? {
+        return Ok(tekst.clone());
+    }
+    let wejscie: String = tekst.extract()?;
+    let wynik = rdzen::bez_myslnikow(&wejscie).map_err(blad_silnika)?;
+    wynik_napisu(tekst, &wejscie, wynik)
 }
 
 /// Tekst odpowiedzi z „zadaniem” zamiast „karty” poza blokami kodu (trzy backticki), `kodem` i adresami URL.
 #[pyfunction]
-fn bez_karty(tekst: &str) -> String {
-    rdzen::bez_karty(tekst)
+fn bez_karty<'py>(tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if !tekst.is_truthy()? {
+        return Ok(tekst.clone());
+    }
+    let wejscie: String = tekst.extract()?;
+    let wynik = rdzen::bez_karty(&wejscie).map_err(blad_silnika)?;
+    wynik_napisu(tekst, &wejscie, wynik)
 }
 
 /// Odpowiedź zaczęta od „Jestem, <imię właściciela>” mówi wprost „Jestem tutaj, <imię>”.
 #[pyfunction]
-fn powitanie_bez_imienia(tekst: &str, imie: &str) -> String {
-    rdzen::powitanie_bez_imienia(tekst, imie)
+fn powitanie_bez_imienia<'py>(
+    tekst: &Bound<'py, PyAny>,
+    imie: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if !tekst.is_truthy()? {
+        return Ok(tekst.clone());
+    }
+    if !imie.is_truthy()? {
+        return Ok(tekst.clone());
+    }
+    let wejscie: String = tekst.extract()?;
+    let imie_napis: String = imie.extract()?;
+    let wynik = rdzen::powitanie_bez_imienia(&wejscie, &imie_napis).map_err(blad_silnika)?;
+    wynik_napisu(tekst, &wejscie, wynik)
 }
 
 /// Jeden wiersz poza blokiem kodu; fragmenty `kodu` i adresy URL bez zmian.
 #[pyfunction]
-fn _wiersz(w: &str) -> String {
-    rdzen::wiersz(w)
+fn _wiersz(w: &str) -> PyResult<String> {
+    rdzen::wiersz(w).map_err(blad_silnika)
 }
 
 /// Pierwszy znak `slowo` wielką literą, gdy `wzor` zaczyna się wielką literą.
