@@ -267,13 +267,14 @@ pub enum BladCzytnika<E> {
     Inny(E),
 }
 
-/// Sesja czytnika z tożsamością listy wierszy.
+/// Sesja czytnika z tożsamością listy wierszy i tożsamościami samych wierszy.
 #[derive(Debug, Clone)]
 pub struct SesjaLinii<K> {
     pub sesja_id: Value,
     pub stan: Value,
     pub wiersze: Vec<Value>,
     pub id_wierszy: Option<K>,
+    pub wiersze_id: Vec<usize>,
 }
 
 /// Linia czytnika (lista sesji).
@@ -288,12 +289,13 @@ impl<K> Default for Linia<K> {
     }
 }
 
-/// Sesja w pamięci pozycji: identyfikator listy wierszy (tylko gdy niepusta).
+/// Sesja w pamięci pozycji: identyfikator listy wierszy (tylko gdy niepusta) i tożsamości wierszy.
 #[derive(Debug, Clone)]
 pub struct SesjaCache<K> {
     pub sesja_id: Value,
     pub stan: Value,
     pub id_wierszy: Option<K>,
+    pub wiersze_id: Vec<usize>,
 }
 
 impl<K: Clone> SesjaCache<K> {
@@ -302,6 +304,7 @@ impl<K: Clone> SesjaCache<K> {
             sesja_id: s.sesja_id.clone(),
             stan: s.stan.clone(),
             id_wierszy: s.id_wierszy.clone(),
+            wiersze_id: s.wiersze_id.clone(),
         }
     }
 }
@@ -373,6 +376,21 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
     }
 }
 
+/// Ślad wznowienia liczenia pozycji od ogona: granica w linii czytnika i stan liczników.
+#[derive(Debug, Clone)]
+pub struct Wznow {
+    pub si: usize,
+    pub j: usize,
+    pub i: i64,
+    pub out: usize,
+    pub biezacy: Option<Value>,
+    pub od_ponownie: Option<i64>,
+    pub skompaktowane: i64,
+    pub ts: f64,
+    pub licznik: HashMap<String, i64>,
+    pub wywolania: HashSet<String>,
+}
+
 /// Wpis pamięci pozycji członka.
 #[derive(Debug, Clone)]
 pub struct WpisCache<K> {
@@ -383,6 +401,7 @@ pub struct WpisCache<K> {
     pub linia: Vec<SesjaCache<K>>,
     pub pozycje: Vec<Pozycja>,
     pub inf: Value,
+    pub wznow: Option<Wznow>,
 }
 
 /// Pamięć pozycji członków (LRU, najwyżej `PAMIEC_CZLONKOW` wpisów).
@@ -402,14 +421,12 @@ impl<K: Clone> PamiecCzlonkow<K> {
         PamiecCzlonkow::default()
     }
 
-    pub fn wez(&mut self, slot: &(String, String, String)) -> Option<&WpisCache<K>> {
+    pub fn zabierz(&mut self, slot: &(String, String, String)) -> Option<WpisCache<K>> {
         let i = self
             .wpisy
             .iter()
             .position(|(w, a, r, _)| w == &slot.0 && a == &slot.1 && r == &slot.2)?;
-        let wpis = self.wpisy.remove(i);
-        self.wpisy.push(wpis);
-        self.wpisy.last().map(|x| &x.3)
+        Some(self.wpisy.remove(i).3)
     }
 
     pub fn zapisz(&mut self, slot: (String, String, String), wpis: WpisCache<K>) {
@@ -585,6 +602,10 @@ pub trait Kontekst: Sized {
     }
 
     fn linie_niezmienne(&self) -> bool {
+        false
+    }
+
+    fn wiersze_niezmienne(&self) -> bool {
         false
     }
 
@@ -1282,20 +1303,46 @@ fn tryb_biezacego(przebiegi: &[Value], wpisy_id: &WpisyId<'_>, biezacy: Option<u
     pole(w, "tryb").cloned()
 }
 
-fn ma_wartosc_steer<C: Kontekst>(c: &mut C, tresc: &str, dopisane: &[String]) -> Result<bool, C::Blad> {
-    for d in dopisane {
-        if c.dopisek_w_steerze(tresc, d)? {
-            return Ok(true);
-        }
+/// Błąd liczenia członka: błąd kontekstu albo ogon dotyka kroku sprzed granicy wznowienia.
+enum BladCzlonka<E> {
+    Kontekst(E),
+    BezWznowienia,
+}
+
+impl<E: From<Blad>> From<Blad> for BladCzlonka<E> {
+    fn from(b: Blad) -> Self {
+        BladCzlonka::Kontekst(E::from(b))
     }
-    Ok(false)
+}
+
+/// Stan przed wierszem, od którego można wznowić liczenie od ogona.
+#[derive(Debug, Clone)]
+struct Punkt {
+    si: usize,
+    j: usize,
+    i: i64,
+    out: usize,
+    biezacy: Option<Value>,
+    od_ponownie: Option<i64>,
+    skompaktowane: i64,
+    ts: f64,
+    dziennik: usize,
+    znane: usize,
+}
+
+fn id_biezacego_opt(przebiegi: &[Value], biezacy: Option<usize>) -> Option<Value> {
+    biezacy
+        .and_then(|i| pole(&przebiegi[i], "id").cloned())
+        .filter(|v| !v.is_null())
 }
 
 /// `_czlonek`: pozycje jednego członka i informacje do kursora.
-pub fn czlonek<C: Kontekst>(
+fn czlonek_wewnatrz<C: Kontekst>(
     c: &mut C,
     wejscie: CzlonekWejscie<'_, C::Klucz>,
-) -> Result<(Vec<Pozycja>, Value), C::Blad> {
+    wznow: Option<&Wznow>,
+    buduj_slad: bool,
+) -> Result<(Vec<Pozycja>, Value, Option<Wznow>), BladCzlonka<C::Blad>> {
     let CzlonekWejscie {
         agent,
         rola,
@@ -1361,7 +1408,39 @@ pub fn czlonek<C: Kontekst>(
     let mut skompaktowane: i64 = 0;
     let mut ostatni_ts: f64 = 0.0;
     let mut przekazania: HashMap<String, usize> = HashMap::new();
-    for s in &linia.sesje {
+    let mut punkt: Option<Punkt> = None;
+    let mut dziennik: Vec<String> = Vec::new();
+    let mut znane: Vec<String> = Vec::new();
+    let mut stare_id: HashSet<String> = HashSet::new();
+    if let Some(w) = wznow {
+        i = w.i;
+        od_ponownie = w.od_ponownie;
+        skompaktowane = w.skompaktowane;
+        ostatni_ts = w.ts;
+        if let Some(id_w) = &w.biezacy {
+            let mut znaleziony = None;
+            for &idx in &nasze {
+                let id_p = pole(&przebiegi[idx], "id")
+                    .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
+                if id_p == id_w {
+                    znaleziony = Some(idx);
+                    break;
+                }
+            }
+            if znaleziony.is_none() {
+                return Err(BladCzlonka::BezWznowienia);
+            }
+            biezacy = znaleziony;
+        }
+        licznik_krokow = w.licznik.clone();
+        stare_id = w.wywolania.clone();
+    }
+    for (si, s) in linia.sesje.iter().enumerate() {
+        if let Some(w) = wznow
+            && si < w.si
+        {
+            continue;
+        }
         if matches!(&s.stan, Value::String(st) if st == "brak_sesji") {
             let pola = vec![
                 (
@@ -1381,7 +1460,25 @@ pub fn czlonek<C: Kontekst>(
             i += 1;
             continue;
         }
-        for m in &s.wiersze {
+        let start_j = match wznow {
+            Some(w) if si == w.si => w.j,
+            _ => 0,
+        };
+        for (j, m) in s.wiersze.iter().enumerate().skip(start_j) {
+            if grupa_idx.is_none() {
+                punkt = Some(Punkt {
+                    si,
+                    j,
+                    i,
+                    out: out.len(),
+                    biezacy: id_biezacego_opt(przebiegi, biezacy),
+                    od_ponownie,
+                    skompaktowane,
+                    ts: ostatni_ts,
+                    dziennik: dziennik.len(),
+                    znane: znane.len(),
+                });
+            }
             let idx = i;
             i += 1;
             let ts_row = pole(m, "ts");
@@ -1411,6 +1508,9 @@ pub fn czlonek<C: Kontekst>(
             }
             if rola_m == Value::String("tool".to_owned()) {
                 let tcid = pole(m, "tool_call_id").map(tekst_lub_pusty_val).unwrap_or_default();
+                if stare_id.contains(&tcid) {
+                    return Err(BladCzlonka::BezWznowienia);
+                }
                 if let Some(&(out_i, krok_i)) = kroki_wywolan.get(&tcid) {
                     let blad = blad_narzedzia(&tresc);
                     let podglad_tresci = poczatek_znakow(&tresc, PRZED_PODGLADEM);
@@ -1439,10 +1539,19 @@ pub fn czlonek<C: Kontekst>(
             if rola_m == Value::String("user".to_owned()) {
                 grupa_idx = None;
                 if rodzaj == Value::String("steer".to_owned()) {
-                    if ma_wartosc_steer(c, &tresc, &dopisane)? {
+                    let mut nasz_steer = false;
+                    for d in &dopisane {
+                        if c.dopisek_w_steerze(&tresc, d)
+                            .map_err(BladCzlonka::Kontekst)?
+                        {
+                            nasz_steer = true;
+                            break;
+                        }
+                    }
+                    if nasz_steer {
                         continue;
                     }
-                    let tekst_steera = c.tekst_steera(&tresc)?;
+                    let tekst_steera = c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?;
                     let mut pola: Vec<(String, Value)> = vec![
                         ("id".to_owned(), Value::String(klucz)),
                         ("rodzaj".to_owned(), Value::String("dopisano".to_owned())),
@@ -1552,7 +1661,7 @@ pub fn czlonek<C: Kontekst>(
                         od_ponownie = Some(idx);
                     }
                     if pole(&przebiegi[n], "zrodlo") == Some(&Value::String("system".to_owned()))
-                        && let Some(b) = c.parsuj_budzenie(&tresc)?
+                        && let Some(b) = c.parsuj_budzenie(&tresc).map_err(BladCzlonka::Kontekst)?
                         && prawdziwa(&b)
                     {
                         let mut pola: Vec<(String, Value)> = vec![
@@ -1576,9 +1685,13 @@ pub fn czlonek<C: Kontekst>(
                     continue;
                 }
                 biezacy = None;
-                let b = c.parsuj_budzenie(&tresc)?;
+                let b = c.parsuj_budzenie(&tresc).map_err(BladCzlonka::Kontekst)?;
                 let b_prawda = b.as_ref().is_some_and(prawdziwa);
-                let r = if b_prawda { None } else { c.rutyna_budzenie(&tresc)? };
+                let r = if b_prawda {
+                    None
+                } else {
+                    c.rutyna_budzenie(&tresc).map_err(BladCzlonka::Kontekst)?
+                };
                 let r_prawda = r.as_ref().is_some_and(prawdziwa);
                 if b_prawda {
                     let b = b.unwrap_or(Value::Null);
@@ -1607,7 +1720,8 @@ pub fn czlonek<C: Kontekst>(
                     let nazwa_r = pole(&r, "nazwa")
                         .cloned()
                         .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "nazwa"))?;
-                    let pliki_wynik = pliki(c, &tekst_pythona(&tekst_r), plik)?;
+                    let pliki_wynik = pliki(c, &tekst_pythona(&tekst_r), plik)
+                        .map_err(BladCzlonka::Kontekst)?;
                     let (pliki_val, pliki_krotka) = pliki_wynik.do_wartosci();
                     let mut pola: Vec<(String, Value)> = vec![
                         ("id".to_owned(), Value::String(klucz)),
@@ -1714,7 +1828,7 @@ pub fn czlonek<C: Kontekst>(
                 )?);
                 pola.push(("tekst".to_owned(), Value::String(tresc.clone())));
                 let mut poz = pozycja(pola);
-                if let Some(b) = c.blad_tury(&tresc)? {
+                if let Some(b) = c.blad_tury(&tresc).map_err(BladCzlonka::Kontekst)? {
                     poz.ustaw("blad", b);
                 }
                 out.push(poz);
@@ -1772,13 +1886,16 @@ pub fn czlonek<C: Kontekst>(
                     }
                     let nazwa = nazwa_narzedzia(tc);
                     let args_dane = args(tc);
-                    let e = c.etykieta(&nazwa, &args_dane)?;
+                    let e = c
+                        .etykieta(&nazwa, &args_dane)
+                        .map_err(BladCzlonka::Kontekst)?;
                     let klucz_przebiegu = biezacy
                         .and_then(|b| pole(&przebiegi[b], "id"))
                         .map(tekst_lub_pusty_val)
                         .unwrap_or_default();
                     let n = licznik_krokow.get(&klucz_przebiegu).copied().unwrap_or(0);
-                    licznik_krokow.insert(klucz_przebiegu, n + 1);
+                    licznik_krokow.insert(klucz_przebiegu.clone(), n + 1);
+                    dziennik.push(klucz_przebiegu);
                     let mut czas = Value::Null;
                     if n >= 0 && (n as usize) < zapisane.len() {
                         let zap = &zapisane[n as usize];
@@ -1809,7 +1926,10 @@ pub fn czlonek<C: Kontekst>(
                         ("podglad", Value::String(String::new())),
                         ("ref", ref_wartosc.map(Value::String).unwrap_or(Value::Null)),
                     ]);
-                    if let Some(u) = c.argumenty_urzadzenia(&nazwa, &args_dane)? {
+                    if let Some(u) = c
+                        .argumenty_urzadzenia(&nazwa, &args_dane)
+                        .map_err(BladCzlonka::Kontekst)?
+                    {
                         ustaw(&mut krok, "args", u);
                     }
                     let g_idx = grupa_idx.ok_or_else(|| Blad::komunikat(Rodzaj::Nieosiagalne, "brak grupy kroków"))?;
@@ -1824,6 +1944,7 @@ pub fn czlonek<C: Kontekst>(
                     if prawdziwa(&id_tc) {
                         let id_s = tekst_pythona(&id_tc);
                         kroki_wywolan.insert(id_s.clone(), (g_idx, idx_kroki));
+                        znane.push(id_s);
                     }
                     if nazwa == "kanban_create" {
                         let tytul = pole(&args_dane, "title").map(tekst_lub_pusty_val).unwrap_or_default();
@@ -1881,7 +2002,7 @@ pub fn czlonek<C: Kontekst>(
                         "tryb".to_owned(),
                         tryb_biezacego(przebiegi, wpisy_id, biezacy).unwrap_or(Value::Null),
                     ));
-                    let pliki_wynik = pliki(c, &tresc, plik)?;
+                    let pliki_wynik = pliki(c, &tresc, plik).map_err(BladCzlonka::Kontekst)?;
                     let (pliki_val, pliki_krotka) = pliki_wynik.do_wartosci();
                     pola.push(("pliki".to_owned(), pliki_val));
                     out.push(Pozycja::z_polami(pola, pliki_krotka));
@@ -1909,7 +2030,7 @@ pub fn czlonek<C: Kontekst>(
                     "tryb".to_owned(),
                     tryb_biezacego(przebiegi, wpisy_id, biezacy).unwrap_or(Value::Null),
                 ));
-                let pliki_wynik = pliki(c, &tresc, plik)?;
+                let pliki_wynik = pliki(c, &tresc, plik).map_err(BladCzlonka::Kontekst)?;
                 let (pliki_val, pliki_krotka) = pliki_wynik.do_wartosci();
                 pola.push(("pliki".to_owned(), pliki_val));
                 out.push(Pozycja::z_polami(pola, pliki_krotka));
@@ -1923,25 +2044,204 @@ pub fn czlonek<C: Kontekst>(
             Some(o) => o.min(grupa_i),
         });
     }
+    if grupa_idx.is_none() {
+        punkt = None;
+        if let Some(last) = linia.sesje.last()
+            && !matches!(&last.stan, Value::String(st) if st == "brak_sesji")
+        {
+            punkt = Some(Punkt {
+                si: linia.sesje.len() - 1,
+                j: last.wiersze.len(),
+                i,
+                out: out.len(),
+                biezacy: id_biezacego_opt(przebiegi, biezacy),
+                od_ponownie,
+                skompaktowane,
+                ts: ostatni_ts,
+                dziennik: dziennik.len(),
+                znane: znane.len(),
+            });
+        }
+    }
+    let slad = if buduj_slad {
+        punkt.map(|p| {
+            let mut licznik = wznow.map(|w| w.licznik.clone()).unwrap_or_default();
+            for kl in dziennik.iter().take(p.dziennik) {
+                *licznik.entry(kl.clone()).or_insert(0) += 1;
+            }
+            let mut wywolania = stare_id;
+            for id in znane.iter().take(p.znane) {
+                wywolania.insert(id.clone());
+            }
+            Wznow {
+                si: p.si,
+                j: p.j,
+                i: p.i,
+                out: p.out + wznow.map(|w| w.out).unwrap_or(0),
+                biezacy: p.biezacy,
+                od_ponownie: p.od_ponownie,
+                skompaktowane: p.skompaktowane,
+                ts: p.ts,
+                licznik,
+                wywolania,
+            }
+        })
+    } else {
+        None
+    };
     let inf = wartosc_z_par(vec![
         ("koniec", Value::from(i)),
         ("od_ponownie", od_ponownie.map(Value::from).unwrap_or(Value::Null)),
         ("skompaktowane", Value::from(skompaktowane)),
     ]);
-    Ok((out, inf))
+    Ok((out, inf, slad))
 }
 
-/// `_ta_sama_linia(stara, linia)`: czy linia czytnika jest ta sama co zapamiętana.
-fn ta_sama_linia<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> bool {
-    if stara.len() != linia.sesje.len() {
+/// `_czlonek` bez wznowienia.
+pub fn czlonek<C: Kontekst>(
+    c: &mut C,
+    wejscie: CzlonekWejscie<'_, C::Klucz>,
+) -> Result<(Vec<Pozycja>, Value), C::Blad> {
+    match czlonek_wewnatrz(c, wejscie, None, false) {
+        Ok((out, inf, _)) => Ok((out, inf)),
+        Err(BladCzlonka::Kontekst(e)) => Err(e),
+        Err(BladCzlonka::BezWznowienia) => {
+            Err(Blad::komunikat(Rodzaj::Nieosiagalne, "wznowienie bez wznowienia").into())
+        }
+    }
+}
+
+fn ta_sama_sesje<K: PartialEq>(stara: &[SesjaCache<K>], nowe: &[SesjaLinii<K>]) -> bool {
+    if stara.len() != nowe.len() {
         return false;
     }
-    for (old, s) in stara.iter().zip(linia.sesje.iter()) {
+    for (old, s) in stara.iter().zip(nowe.iter()) {
         if old.sesja_id != s.sesja_id || old.stan != s.stan || old.id_wierszy != s.id_wierszy {
             return false;
         }
     }
     true
+}
+
+/// `_ta_sama_linia(stara, linia)`: czy linia czytnika jest ta sama co zapamiętana.
+fn ta_sama_linia<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> bool {
+    ta_sama_sesje(stara, &linia.sesje)
+}
+
+/// `_tylko_dopisek(stara, linia)`: te same sesje, a ostatnia ma stare wiersze na początku i nowe na końcu.
+fn tylko_dopisek<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> bool {
+    if linia.sesje.is_empty() || stara.len() != linia.sesje.len() {
+        return false;
+    }
+    let (old, s) = match (stara.last(), linia.sesje.last()) {
+        (Some(o), Some(s)) => (o, s),
+        _ => return false,
+    };
+    if !ta_sama_sesje(&stara[..stara.len() - 1], &linia.sesje[..linia.sesje.len() - 1]) {
+        return false;
+    }
+    if old.sesja_id != s.sesja_id {
+        return false;
+    }
+    if !matches!(&old.stan, Value::String(st) if st == "ok")
+        || !matches!(&s.stan, Value::String(st) if st == "ok")
+    {
+        return false;
+    }
+    if s.wiersze.len() <= old.wiersze_id.len() {
+        return false;
+    }
+    old.wiersze_id
+        .iter()
+        .zip(s.wiersze_id.iter())
+        .all(|(a, b)| a == b)
+}
+
+fn apply_nadpisz(pozycje: &mut [Pozycja], nadpisz: Option<&Value>) {
+    if let Some(Value::Object(n)) = nadpisz
+        && !n.is_empty()
+    {
+        for p in pozycje.iter_mut() {
+            for (k, v) in n {
+                p.ustaw(k, v.clone());
+            }
+        }
+    }
+}
+
+/// `_ogon`: sam ogon, gdy linia różni się od zapamiętanej tylko dopiskiem; inaczej całość.
+#[allow(clippy::too_many_arguments)]
+fn ogon<C: Kontekst>(
+    c: &mut C,
+    stary: Option<&WpisCache<C::Klucz>>,
+    agent: &str,
+    rola: &str,
+    linia: &Linia<C::Klucz>,
+    przebiegi: &[Value],
+    wpisy_id: &WpisyId<'_>,
+    wpisy_lista: &[Value],
+    obiekty: &[C::Klucz; 3],
+    wartosci: &[Value; 2],
+    nadpisz: Option<&Value>,
+    import_: bool,
+    zrodlo_obcej: Option<&str>,
+) -> Result<(Vec<Pozycja>, Value, Option<Wznow>), C::Blad> {
+    let w = stary.and_then(|j| j.wznow.as_ref());
+    let mozliwy = w.is_some()
+        && c.wiersze_niezmienne()
+        && stary.is_some_and(|j| {
+            j.obiekty.as_slice() == obiekty.as_slice()
+                && j.wartosci.as_slice() == wartosci.as_slice()
+                && j.przebiegi.as_slice() == przebiegi
+                && j.wpisy.as_slice() == wpisy_lista
+                && tylko_dopisek(&j.linia, linia)
+        });
+    if mozliwy
+        && let Some(w) = w
+    {
+        let wejscie = CzlonekWejscie {
+            agent,
+            rola,
+            linia,
+            przebiegi,
+            wpisy_id,
+            import_,
+            zrodlo_obcej,
+            plik: PlikArg::Odlozone,
+        };
+        match czlonek_wewnatrz(c, wejscie, Some(w), true) {
+            Ok((mut ogon, inf, slad)) => {
+                apply_nadpisz(&mut ogon, nadpisz);
+                let stara_pozycje = stary.map(|j| j.pozycje.as_slice()).unwrap_or(&[]);
+                let pref = w.out.min(stara_pozycje.len());
+                let mut wynik = Vec::with_capacity(pref + ogon.len());
+                wynik.extend_from_slice(&stara_pozycje[..pref]);
+                wynik.extend(ogon);
+                return Ok((wynik, inf, slad));
+            }
+            Err(BladCzlonka::BezWznowienia) => {}
+            Err(BladCzlonka::Kontekst(e)) => return Err(e),
+        }
+    }
+    let wejscie = CzlonekWejscie {
+        agent,
+        rola,
+        linia,
+        przebiegi,
+        wpisy_id,
+        import_,
+        zrodlo_obcej,
+        plik: PlikArg::Odlozone,
+    };
+    let (mut pozycje, inf, slad) = match czlonek_wewnatrz(c, wejscie, None, true) {
+        Ok(v) => v,
+        Err(BladCzlonka::Kontekst(e)) => return Err(e),
+        Err(BladCzlonka::BezWznowienia) => {
+            return Err(Blad::komunikat(Rodzaj::Nieosiagalne, "wznowienie bez wznowienia").into());
+        }
+    };
+    apply_nadpisz(&mut pozycje, nadpisz);
+    Ok((pozycje, inf, slad))
 }
 
 /// `_wydanie(agent, rola, ...)`: wynik `_czlonek` z pamięci procesu, gdy dane wejściowe są te same.
@@ -1960,17 +2260,6 @@ pub fn wydanie<C: Kontekst>(
     import_: bool,
     zrodlo_obcej: Option<&str>,
 ) -> Result<(Vec<Pozycja>, Value), C::Blad> {
-    let apply_nadpisz = |pozycje: &mut Vec<Pozycja>| {
-        if let Some(Value::Object(n)) = nadpisz
-            && !n.is_empty()
-        {
-            for p in pozycje.iter_mut() {
-                for (k, v) in n {
-                    p.ustaw(k, v.clone());
-                }
-            }
-        }
-    };
     if !c.linie_niezmienne() {
         let wejscie = CzlonekWejscie {
             agent,
@@ -1983,7 +2272,7 @@ pub fn wydanie<C: Kontekst>(
             plik: PlikArg::Odlozone,
         };
         let (mut pozycje, inf) = czlonek(c, wejscie)?;
-        apply_nadpisz(&mut pozycje);
+        apply_nadpisz(&mut pozycje, nadpisz);
         return Ok((pozycje, inf));
     }
     let slot = (wid.to_owned(), agent.to_owned(), rola.to_owned());
@@ -1992,44 +2281,66 @@ pub fn wydanie<C: Kontekst>(
         Value::Bool(import_),
         zrodlo_obcej.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
     ];
-    {
+    let mut stary = {
         let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
-        if let Some(j) = guard.wez(&slot)
-            && j.obiekty == obiekty
-            && j.wartosci == wartosci
+        guard.zabierz(&slot)
+    };
+    let zgodny = stary.as_ref().is_some_and(|j| {
+        j.obiekty == obiekty
+            && j.wartosci.as_slice() == wartosci.as_slice()
             && ta_sama_linia(&j.linia, linia)
             && j.przebiegi.as_slice() == przebiegi
             && j.wpisy.as_slice() == wpisy_lista
+    });
+    if zgodny
+        && let Some(j) = stary.take()
+    {
+        let wynik = (j.pozycje.clone(), j.inf.clone());
         {
-            return Ok((j.pozycje.clone(), j.inf.clone()));
+            let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
+            guard.zapisz(slot.clone(), j);
         }
+        return Ok(wynik);
     }
-    let wejscie = CzlonekWejscie {
+    match ogon(
+        c,
+        stary.as_ref(),
         agent,
         rola,
         linia,
         przebiegi,
         wpisy_id,
+        wpisy_lista,
+        &obiekty,
+        &wartosci,
+        nadpisz,
         import_,
         zrodlo_obcej,
-        plik: PlikArg::Odlozone,
-    };
-    let (mut pozycje, inf) = czlonek(c, wejscie)?;
-    apply_nadpisz(&mut pozycje);
-    let nowy = WpisCache {
-        obiekty,
-        wartosci,
-        przebiegi: przebiegi.to_vec(),
-        wpisy: wpisy_lista.to_vec(),
-        linia: linia.sesje.iter().map(SesjaCache::z_linii).collect(),
-        pozycje: pozycje.clone(),
-        inf: inf.clone(),
-    };
-    {
-        let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
-        guard.zapisz(slot, nowy);
+    ) {
+        Ok((pozycje, inf, slad)) => {
+            let nowy = WpisCache {
+                obiekty,
+                wartosci,
+                przebiegi: przebiegi.to_vec(),
+                wpisy: wpisy_lista.to_vec(),
+                linia: linia.sesje.iter().map(SesjaCache::z_linii).collect(),
+                pozycje: pozycje.clone(),
+                inf: inf.clone(),
+                wznow: slad,
+            };
+            {
+                let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
+                guard.zapisz(slot, nowy);
+            }
+            Ok((pozycje, inf))
+        }
+        Err(e) => {
+            if let Some(j) = stary {
+                let _ = zablokuj(&pamieci.czlonkowie, c).map(|mut guard| guard.zapisz(slot, j));
+            }
+            Err(e)
+        }
     }
-    Ok((pozycje, inf))
 }
 
 /// `pozycje_omp(r, os_, utajnij, tury, dopisane)`: oś sesji omp jako pozycje osi.
@@ -3607,6 +3918,7 @@ mod testy {
                 stan: json!("ok"),
                 wiersze,
                 id_wierszy: Some(7),
+                wiersze_id: vec![1, 2, 3, 4],
             }],
         };
         let wejscie = CzlonekWejscie {
