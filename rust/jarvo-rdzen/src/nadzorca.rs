@@ -5189,7 +5189,8 @@ pub trait GlowneZaleznosci: Send + Sync {
 }
 
 const PROGRAM: &str = "jarvo serwis";
-const UZYCIE: &str = "jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]";
+const OPIS: &str = "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i stan dla `jarvo status`.";
+const UZYCIE_CZESCI: [&str; 5] = ["[-h]", "[--status |", "--restart USLUGA |", "--stop |", "--wznow]"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Akcja {
@@ -5212,26 +5213,245 @@ pub struct WynikMain {
     pub wyjscie: bool,
 }
 
+fn dlugosc(tekst: &str) -> usize {
+    tekst.chars().count()
+}
+
+fn biale_ascii(znak: char) -> bool {
+    matches!(znak, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+fn normalizuj_tekst(tekst: &str) -> String {
+    let mut wynik = String::with_capacity(tekst.len());
+    let mut spacja = false;
+    for znak in tekst.chars() {
+        if biale_ascii(znak) {
+            spacja = true;
+            continue;
+        }
+        if spacja && !wynik.is_empty() {
+            wynik.push(' ');
+        }
+        spacja = false;
+        wynik.push(znak);
+    }
+    wynik
+}
+
+/// Zawijanie tekstu jak `textwrap.wrap` (spacje, dzielenie zbyt długich słów), ze wcięciami linii.
+fn zawijaj(tekst: &str, szerokosc: usize, pierwsze: &str, kolejne: &str) -> Vec<String> {
+    let tekst = normalizuj_tekst(tekst);
+    if tekst.is_empty() {
+        return Vec::new();
+    }
+    let mut kawalki: Vec<String> = Vec::new();
+    for (i, slowo) in tekst.split(' ').enumerate() {
+        if i > 0 {
+            kawalki.push(" ".to_owned());
+        }
+        kawalki.push(slowo.to_owned());
+    }
+    kawalki.reverse();
+    let mut linie = Vec::new();
+    while !kawalki.is_empty() {
+        let mut linia: Vec<String> = Vec::new();
+        let mut dlugosc_linii = 0usize;
+        let wciecie = if linie.is_empty() { pierwsze } else { kolejne };
+        let szerokosc_linii = szerokosc.saturating_sub(dlugosc(wciecie));
+        if !linie.is_empty() && kawalki.last().is_some_and(|k| k.trim().is_empty()) {
+            kawalki.pop();
+        }
+        while let Some(kawalek) = kawalki.last() {
+            let l = dlugosc(kawalek);
+            if dlugosc_linii + l <= szerokosc_linii {
+                if let Some(kawalek) = kawalki.pop() {
+                    linia.push(kawalek);
+                }
+                dlugosc_linii += l;
+            } else {
+                break;
+            }
+        }
+        if let Some(kawalek) = kawalki.last()
+            && dlugosc(kawalek) > szerokosc_linii
+        {
+            let miejsce = if szerokosc_linii < 1 {
+                1
+            } else {
+                szerokosc_linii.saturating_sub(dlugosc_linii)
+            };
+            if miejsce > 0
+                && let Some(kawalek) = kawalki.pop()
+            {
+                let podzial = kawalek
+                    .char_indices()
+                    .nth(miejsce)
+                    .map(|(i, _)| i)
+                    .unwrap_or(kawalek.len());
+                let (poczatek, reszta) = kawalek.split_at(podzial);
+                linia.push(poczatek.to_owned());
+                if !reszta.is_empty() {
+                    kawalki.push(reszta.to_owned());
+                }
+            }
+        }
+        if linia.last().is_some_and(|k| k.trim().is_empty()) {
+            linia.pop();
+        }
+        if !linia.is_empty() {
+            linie.push(format!("{wciecie}{}", linia.join("")));
+        }
+    }
+    linie
+}
+
+fn linie_uzycia(czesci: &[&str], wciecie: &str, prefiks: Option<&str>, text_width: usize) -> Vec<String> {
+    let mut linie = Vec::new();
+    let mut linia: Vec<&str> = Vec::new();
+    let dl_wciecia = dlugosc(wciecie) as isize;
+    let mut dl_linii = match prefiks {
+        Some(p) => dlugosc(p) as isize - 1,
+        None => dl_wciecia - 1,
+    };
+    for czesc in czesci {
+        let dl_czesci = dlugosc(czesc) as isize;
+        if dl_linii + 1 + dl_czesci > text_width as isize && !linia.is_empty() {
+            linie.push(format!("{wciecie}{}", linia.join(" ")));
+            linia.clear();
+            dl_linii = dl_wciecia - 1;
+        }
+        linia.push(czesc);
+        dl_linii += dl_czesci + 1;
+    }
+    if !linia.is_empty() {
+        linie.push(format!("{wciecie}{}", linia.join(" ")));
+    }
+    if prefiks.is_some()
+        && let Some(pierwsza) = linie.first()
+    {
+        linie[0] = pierwsza.chars().skip(dlugosc(wciecie)).collect();
+    }
+    linie
+}
+
+fn szerokosc_terminala() -> usize {
+    match std::env::var("COLUMNS") {
+        Ok(wartosc) => match wartosc.trim().parse::<i64>() {
+            Ok(kolumny) if kolumny > 0 => kolumny as usize,
+            _ => 80,
+        },
+        Err(_) => 80,
+    }
+}
+
+fn uzycie_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
+    let prefiks = z.tlumacz("usage: ");
+    let szerokosc = kolumny.saturating_sub(2);
+    let pelne = format!("{PROGRAM} {}", UZYCIE_CZESCI.join(" "));
+    if dlugosc(&prefiks) + dlugosc(&pelne) <= szerokosc {
+        return format!("{prefiks}{pelne}");
+    }
+    let dl_prefiksu = dlugosc(&prefiks) as isize;
+    let dl_programu = dlugosc(PROGRAM) as isize;
+    let linie = if (dl_prefiksu + dl_programu) * 4 <= (szerokosc as isize) * 3 {
+        let wciecie = " ".repeat((dl_prefiksu + dl_programu + 1) as usize);
+        let mut czesci: Vec<&str> = vec![PROGRAM];
+        czesci.extend_from_slice(&UZYCIE_CZESCI);
+        linie_uzycia(&czesci, &wciecie, Some(&prefiks), szerokosc)
+    } else {
+        let wciecie = " ".repeat(dl_prefiksu as usize);
+        let mut linie = linie_uzycia(&UZYCIE_CZESCI, &wciecie, None, szerokosc);
+        linie.insert(0, PROGRAM.to_owned());
+        linie
+    };
+    format!("{prefiks}{}", linie.join("\n"))
+}
+
+fn formatuj_akcje(z: &dyn GlowneZaleznosci, szerokosc: usize) -> String {
+    let akcje = [
+        ("-h, --help", z.tlumacz("show this help message and exit")),
+        ("--status", "stan działającego nadzorcy (JSON)".to_owned()),
+        (
+            "--restart USLUGA",
+            "uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)".to_owned(),
+        ),
+        (
+            "--stop",
+            "zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich, aż do `jarvo up`".to_owned(),
+        ),
+        (
+            "--wznow",
+            "zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom nadzorcę".to_owned(),
+        ),
+    ];
+    let action_max_length = akcje
+        .iter()
+        .map(|(naglowek, _)| dlugosc(naglowek) + 2)
+        .max()
+        .unwrap_or(0);
+    let max_help_position = (szerokosc as isize - 20).max(4).min(24) as usize;
+    let help_position = (action_max_length + 2).min(max_help_position);
+    let help_width = szerokosc.saturating_sub(help_position).max(11);
+    let action_width = help_position.saturating_sub(4);
+    let mut wynik = String::new();
+    for (naglowek, opis) in akcje {
+        let dl_naglowka = dlugosc(naglowek);
+        let wciecie_pierwsze;
+        if dl_naglowka <= action_width {
+            wynik.push_str("  ");
+            wynik.push_str(naglowek);
+            wynik.push_str(&" ".repeat(action_width - dl_naglowka));
+            wynik.push_str("  ");
+            wciecie_pierwsze = 0;
+        } else {
+            wynik.push_str("  ");
+            wynik.push_str(naglowek);
+            wynik.push('\n');
+            wciecie_pierwsze = help_position;
+        }
+        let linie = zawijaj(opis, help_width, "", "");
+        if let Some((pierwsza, reszta)) = linie.split_first() {
+            wynik.push_str(&" ".repeat(wciecie_pierwsze));
+            wynik.push_str(pierwsza);
+            wynik.push('\n');
+            for linia in reszta {
+                wynik.push_str(&" ".repeat(help_position));
+                wynik.push_str(linia);
+                wynik.push('\n');
+            }
+        }
+    }
+    wynik
+}
+
+fn pomoc_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
+    let szerokosc = kolumny.saturating_sub(2);
+    let usage = uzycie_tekst(z, kolumny);
+    let opis = zawijaj(OPIS, szerokosc.max(11), "", "").join("\n");
+    let akcje = formatuj_akcje(z, szerokosc);
+    format!("{usage}\n\n{opis}\n\n{}:\n{akcje}", z.tlumacz("options"))
+}
+
 fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
-    format!(
-        "{}{}\n\nNadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva,\nrestart po awarii, logi i stan dla `jarvo status`.\n\n{}:\n  -h, --help        {}\n  --status          stan działającego nadzorcy (JSON)\n  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer,\n                    aktualizacje, wektory)\n  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n                    aż do `jarvo up`\n  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n                    nadzorcę",
-        z.tlumacz("usage: "),
-        UZYCIE,
-        z.tlumacz("options"),
-        z.tlumacz("show this help message and exit")
-    )
+    pomoc_tekst(z, szerokosc_terminala())
 }
 
 fn blad_argparse(z: &dyn GlowneZaleznosci, wiadomosc: &str) -> String {
+    let usage = uzycie_tekst(z, szerokosc_terminala());
     let szablon = z.tlumacz("%(prog)s: error: %(message)s\n");
     let linia = szablon.replace("%(prog)s", PROGRAM).replace("%(message)s", wiadomosc);
-    format!("{}{}\n{}", z.tlumacz("usage: "), UZYCIE, linia.trim_end_matches('\n'))
+    format!("{usage}\n{}", linia.trim_end_matches('\n'))
 }
 
 fn wiadomosc_argumentu(z: &dyn GlowneZaleznosci, nazwa: &str, wiadomosc: &str) -> String {
     z.tlumacz("argument %(argument_name)s: %(message)s")
         .replace("%(argument_name)s", nazwa)
         .replace("%(message)s", wiadomosc)
+}
+
+fn wiadomosc_ignorowanego_argumentu(z: &dyn GlowneZaleznosci, wartosc: &str) -> String {
+    z.tlumacz("ignored explicit argument %r")
+        .replace("%r", &system::repr_napisu(wartosc))
 }
 
 fn wyglada_na_opcje(arg: &str) -> bool {
@@ -5278,7 +5498,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
             let wiadomosc = wiadomosc_argumentu(
                 z,
                 "-h/--help",
-                &format!("ignored explicit argument {}", system::repr_napisu(w)),
+                &wiadomosc_ignorowanego_argumentu(z, w),
             );
             return WynikParsowania::Wyjscie {
                 tekst: blad_argparse(z, &wiadomosc),
@@ -5325,7 +5545,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
                 let wiadomosc = wiadomosc_argumentu(
                     z,
                     "-h/--help",
-                    &format!("ignored explicit argument {}", system::repr_napisu(w)),
+                    &wiadomosc_ignorowanego_argumentu(z, w),
                 );
                 return WynikParsowania::Wyjscie {
                     tekst: blad_argparse(z, &wiadomosc),
@@ -5342,11 +5562,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
         if opcja != "--restart"
             && let Some(w) = wartosc_wprost
         {
-            let wiadomosc = wiadomosc_argumentu(
-                z,
-                opcja,
-                &format!("ignored explicit argument {}", system::repr_napisu(w)),
-            );
+            let wiadomosc = wiadomosc_argumentu(z, opcja, &wiadomosc_ignorowanego_argumentu(z, w));
             return WynikParsowania::Wyjscie {
                 tekst: blad_argparse(z, &wiadomosc),
                 blad: true,
@@ -5377,7 +5593,8 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
         if let Some(poprzednia) = grupa
             && poprzednia != opcja
         {
-            let wiadomosc = format!("argument {opcja}: not allowed with argument {poprzednia}");
+            let powod = z.tlumacz("not allowed with argument %s").replace("%s", poprzednia);
+            let wiadomosc = wiadomosc_argumentu(z, opcja, &powod);
             return WynikParsowania::Wyjscie {
                 tekst: blad_argparse(z, &wiadomosc),
                 blad: true,
@@ -5964,6 +6181,17 @@ mod testy {
         oznacz_zatrzymanie(&u, "jarvo down").unwrap();
         assert!(komunikat_zatrzymany(&u).contains("jarvo up"));
         assert!(komunikat_zatrzymany(&u).contains("--wznow"));
+    }
+
+    #[test]
+    fn dziennik_rotacja_przy_zajetej_kopii_zostawia_plik() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("x.log");
+        napisz(&p, &"a".repeat(150));
+        fs::create_dir_all(p.with_file_name("x.log.1")).unwrap();
+        let d = DziennikPlik::nowy(&p, 100, 1);
+        assert!(d.rotuj(false).is_err());
+        assert_eq!(fs::read(&p).unwrap(), vec![b'a'; 150]);
     }
 
     #[test]
@@ -6768,5 +6996,46 @@ mod testy {
             WynikParsowania::Akcja(Akcja::Restart(wartosc)) => assert_eq!(wartosc, "-5"),
             _ => panic!("oczekiwano restartu"),
         }
+    }
+
+    #[test]
+    fn pomoc_zawija_wedlug_kolumn() {
+        let t = Katalog::nowy();
+        let glowne = GlowneTest {
+            u: uklad_t(&t),
+            polacz: Err(blad_nie_dziala("brak")),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(None),
+        };
+        let waska = pomoc_tekst(&glowne, 40);
+        assert!(waska.starts_with("usage: jarvo serwis [-h] [--status |\n                     --restart USLUGA |\n                     --stop | --wznow]\n\n"));
+        assert!(waska.contains("  --restart USLUGA\n                  uruchom usługę\n"));
+        let szeroka = pomoc_tekst(&glowne, 100);
+        assert!(szeroka.contains("restart po awarii, logi i stan dla `jarvo status`.\n"));
+        assert!(szeroka.contains(
+            "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)\n"
+        ));
+        assert_eq!(
+            pomoc_tekst(&glowne, 80),
+            concat!(
+                "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]\n",
+                "\n",
+                "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva,\n",
+                "restart po awarii, logi i stan dla `jarvo status`.\n",
+                "\n",
+                "options:\n",
+                "  -h, --help        show this help message and exit\n",
+                "  --status          stan działającego nadzorcy (JSON)\n",
+                "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer,\n",
+                "                    aktualizacje, wektory)\n",
+                "  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n",
+                "                    aż do `jarvo up`\n",
+                "  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n",
+                "                    nadzorcę\n",
+            )
+        );
+        assert_eq!(uzycie_tekst(&glowne, 40).lines().count(), 3);
+        assert_eq!(uzycie_tekst(&glowne, 100), "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]");
     }
 }
