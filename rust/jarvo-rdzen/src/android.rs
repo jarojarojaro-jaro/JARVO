@@ -652,11 +652,7 @@ fn porownaj_calkowita_float(calkowita: &str, f: f64) -> Ordering {
     };
     let wynik = if wartosc == Ordering::Equal {
         if ulamek_f {
-            if ujemna_c {
-                Ordering::Greater
-            } else {
-                Ordering::Less
-            }
+            Ordering::Less
         } else {
             Ordering::Equal
         }
