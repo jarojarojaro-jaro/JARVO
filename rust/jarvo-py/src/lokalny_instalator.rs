@@ -1983,7 +1983,7 @@ fn _waliduj_czlon_hf(wartosc: &str, wzor: &Bound<'_, PyAny>) -> PyResult<bool> {
     if wartosc.is_empty() || wartosc == "." || wartosc == ".." || wartosc.contains("..") {
         return Ok(false);
     }
-    Ok(wzor.call_method1("fullmatch", (wartosc,))?.is_truthy()?)
+    wzor.call_method1("fullmatch", (wartosc,))?.is_truthy()
 }
 
 #[pyfunction]
