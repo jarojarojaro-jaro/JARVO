@@ -658,6 +658,7 @@ class Okno:
         self.okno_przegl: int | None = None         # okno przeglądarki z tą kartą (Browser.getWindowForTarget)
         self.mysz: tuple[float, float] | None = None  # ostatnie położenie kursora w karcie (droga_myszy)
         self.siec: dict[str, float] = {}            # żądania fetch/XHR/dokumentu w toku (requestId -> chwila startu)
+        self.niewczytane: set[tuple] = set()        # (sesja, backendNodeId) ramek niewczytanych w ostatnim odczycie
 
 
 class Sterownik:
@@ -1417,6 +1418,7 @@ class Sterownik:
                     wl = self.b.wyslij("DOM.getFrameOwner", {"frameId": r["ramka"]}, sesja_rodzica, czas=5)
                 except cdp.BladCDP:
                     continue
+                r["wlasciciel"] = (sesja_rodzica, wl.get("backendNodeId"))
                 w = s["wezly"].get(wl.get("backendNodeId"))
                 if not w or not w.get("bounds"):
                     continue
@@ -1433,6 +1435,20 @@ class Sterownik:
         return wynik
 
     def _elementy(self, okno: Okno, zasloniete: bool = True) -> tuple[list[dict], dict, dict]:
+        """DOM i dostępność ramki mogą pochodzić z dwóch kolejnych dokumentów. Ponawiamy tylko niespójny odczyt.
+        Ramka, która nie wczytała się mimo czekania (loading=lazy, zablokowana reklama), nie wstrzymuje następnych
+        odczytów, dopóki się nie wczyta: zostaje oznaczona i bez celu."""
+        koniec = time.monotonic() + 1.0
+        while True:
+            elementy, mapa, info = self._odczytaj_elementy(okno, zasloniete)
+            nowe = info["niewczytane"] - okno.niewczytane
+            if not nowe or time.monotonic() >= koniec:
+                okno.niewczytane = info["niewczytane"]
+                info["nowe_niewczytane"] = bool(nowe)
+                return elementy, mapa, info
+            time.sleep(0.05)
+
+    def _odczytaj_elementy(self, okno: Okno, zasloniete: bool) -> tuple[list[dict], dict, dict]:
         """Elementy migawki w kolejności dla agenta, mapa numer -> (sesja, backendNodeId, frameId) i podsumowanie
         {"poza": ile poza widokiem, "zasloniete": ile pominiętych, "przewiniecie": (x, y) strony, "wszystkie":
         pasek i każdy element drzewa po numerze, także przykryte (stan do paragonu)}. `zasloniete=False`: bez
@@ -1468,16 +1484,13 @@ class Sterownik:
                 if j is not None and j < len(s["dokumenty"]):
                     wlasciciele[(sesja, bid)] = s["dokumenty"][j]["ramka"]
         for r in ramki:
-            if r.get("oopif"):
-                for sesja_rodzica in snapy:
-                    if sesja_rodzica == r["sesja"]:
-                        continue
-                    try:
-                        wl = self.b.wyslij("DOM.getFrameOwner", {"frameId": r["ramka"]}, sesja_rodzica, czas=5)
-                        wlasciciele[(sesja_rodzica, wl.get("backendNodeId"))] = r["ramka"]
-                        break
-                    except cdp.BladCDP:
-                        continue
+            if "wlasciciel" in r:
+                wlasciciele[r["wlasciciel"]] = r["ramka"]
+
+        # Jeden odczyt właściciela dla przesunięcia i drzewa. Ponowne pytanie po odczycie AX
+        # mogłoby doczepić nową ramkę do geometrii poprzedniego dokumentu.
+        puste = {d["ramka"] for s in snapy.values() for d in s["dokumenty"] if d.get("url") in PUSTE_ADRESY}
+        niewczytane: set[tuple] = set()
 
         sesja_wlasciciela: dict[str, tuple] = {}    # sesja ramki OOPIF -> (sesja rodzica, backendNodeId iframe)
         for (sesja_rodzica, wbid), fid in wlasciciele.items():
@@ -1578,6 +1591,7 @@ class Sterownik:
             w_snap = snapy.get(sesja, {}).get("wezly", {}).get(bid) or {}
             typ = str((w_snap.get("atr") or {}).get("type") or "").lower()
             rola = rola_zasad(r_cdp, typ)
+            fid = wlasciciele.get((sesja, bid))
             if rola == "document web" and rodzic is not None:
                 rola = "document frame"
             nazwa = _napis((wezel.get("name") or {}).get("value"))
@@ -1617,6 +1631,13 @@ class Sterownik:
                 if rodzic is not None:
                     el["parent_index"] = rodzic         # pozycja w `surowe`; numer nadawany po przejściu
                 prost = prostokat(sesja, bid)
+                if rola == "internal frame":
+                    src = (w_snap.get("atr") or {}).get("src", "")
+                    if not drzewa.get(fid) or (fid in puste and src not in PUSTE_ADRESY):
+                        niewczytane.add((sesja, bid))
+                        fid = None
+                elif ramka != glowna and rola in INTERAKTYWNE and not prost:
+                    niewczytane.add((sesja, bid))
                 if prost:
                     k = okno.skala
                     el["frame"] = {"x": round(prost[0] * k), "y": round(prost[1] * k), "w": round(prost[2] * k),
@@ -1637,7 +1658,6 @@ class Sterownik:
                                "prost": prost})
                 glebokosc += 1
             # zawartość ramki pod jej właścicielem (iframe)
-            fid = wlasciciele.get((sesja, bid))
             if fid and fid not in odwiedzone_ramki and fid in drzewa and drzewa[fid]:
                 odwiedzone_ramki.add(fid)
                 wezly = drzewa[fid]
@@ -1689,9 +1709,14 @@ class Sterownik:
         mapa: dict[int, tuple] = {0: ("pasek", None, None)}
         for s in warstwy + widok + poza:
             elementy.append(s["el"])
-            mapa[s["el"]["element_index"]] = s["cel"]
+            cel = s["cel"]
+            if niewczytane and cel[:2] in niewczytane:
+                s["el"].setdefault("states", []).append("unloaded")
+                cel = (cel[0], None, cel[2])  # bez celu: zasady odmawiają, także przy set_value
+            mapa[s["el"]["element_index"]] = cel
         d0 = (snapy.get(okno.sesja, {}).get("dokumenty") or [{"przewiniecie": (0, 0)}])[0]
         return elementy, mapa, {"poza": len(poza), "zasloniete": len(pominiete), "przewiniecie": d0["przewiniecie"],
+                                "niewczytane": niewczytane,
                                 "wszystkie": [elementy[0]] + [surowe[i]["el"] for i in kolejnosc]}
 
     def _zasloniete(self, okno: Okno, snapy: dict, przes: dict, sesja_wlasciciela: dict, surowe: list[dict],
@@ -2032,6 +2057,8 @@ class Sterownik:
                                  "To nie jest dowód odmowy banku ani braku obciążenia. Sprawdź historię transakcji "
                                  "i blokady środków. Dopiero po wykluczeniu obciążenia wróć do aktualnej oferty "
                                  "i sprawdź warunki zakupu.")
+            if info["nowe_niewczytane"]:
+                sc["warning"] = (sc.get("warning", "") + " Ramka jeszcze niewczytana. Odśwież stan przed działaniem.").strip()
         wybor = okno.wybor_wlasciciela
         if wybor and time.monotonic() - wybor["czas"] < 300:
             sc["file_chooser"] = {"mode": wybor.get("tryb"),
@@ -2361,6 +2388,8 @@ class Sterownik:
                     return None
                 sesja, lx, ly = okno.ramki[fid], lx - pud[0], ly - pud[1]
                 continue
+            if opis.get("nodeName") in ("IFRAME", "FRAME"):
+                return None  # nie znamy rzeczywistego celu po drugiej stronie ramki
             return sesja, bid, t.get("frameId")
         return None
 
