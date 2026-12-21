@@ -484,8 +484,14 @@ mod testy {
         assert_eq!(WartoscSql::Integer(0).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Real(0.0).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Real(-0.0).albo_pusta(), WartoscSql::Text(String::new()));
-        assert_eq!(WartoscSql::Text(String::new()).albo_pusta(), WartoscSql::Text(String::new()));
-        assert_eq!(WartoscSql::Blob(Vec::new()).albo_pusta(), WartoscSql::Text(String::new()));
+        assert_eq!(
+            WartoscSql::Text(String::new()).albo_pusta(),
+            WartoscSql::Text(String::new())
+        );
+        assert_eq!(
+            WartoscSql::Blob(Vec::new()).albo_pusta(),
+            WartoscSql::Text(String::new())
+        );
         assert_eq!(WartoscSql::Integer(7).albo_pusta(), WartoscSql::Integer(7));
         assert_eq!(WartoscSql::Text("x".into()).albo_pusta(), WartoscSql::Text("x".into()));
         assert_eq!(WartoscSql::Blob(vec![1]).albo_pusta(), WartoscSql::Blob(vec![1]));
@@ -693,9 +699,7 @@ mod testy {
         let dane = WartoscJson::Object(vec![("a".into(), WartoscJson::Int(1))]);
         zapisz(&cel, &dane, 0, &mut || Ok(())).unwrap();
         assert_eq!(fs::read_to_string(&cel).unwrap(), "stare");
-        let tmp = t
-            .sciezka()
-            .join(format!(".praca.json.{}.tmp", std::process::id()));
+        let tmp = t.sciezka().join(format!(".praca.json.{}.tmp", std::process::id()));
         assert_eq!(fs::read_to_string(tmp).unwrap(), "{\"a\": 1}");
     }
 }
