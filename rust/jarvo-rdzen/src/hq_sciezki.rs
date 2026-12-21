@@ -6,10 +6,11 @@
 //! `wzorzec` znajduje ścieżki danych w tekście (wiadomości agentów, blok kontekstu): /opt/data/… i faktyczny korzeń.
 //! Korzeń z literą dysku: litera dowolnej wielkości, separatory „/” i „\” (też mieszane), zapis Git Bash (/c/Users/…);
 //! spacje tylko w samym korzeniu (np. w nazwie użytkownika), dalej ścieżka biegnie do pierwszego znaku spoza `reszta`.
-//! Czyste funkcje (korzeń zawsze podany wprost, bez pamięci między wywołaniami); testy: tests/test_hq_core.py,
+//! Czyste funkcje (korzeń zawsze podany wprost, bez pamięci między wywołaniami); bajty nazw spoza UTF-8 zostają bez
+//! zmian (surrogateescape Pythona przechodzi przez PyO3 jako `OsString`). Testy: tests/test_hq_core.py,
 //! tests/test_kontekst.py, tests/test_scalanie.py.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::blad::Blad;
@@ -26,147 +27,144 @@ pub const WZOR_DYSKU: &str = r"^([A-Za-z]):(?:[\\/]|$)";
 pub const WZOR_GIT_BASH: &str = r"^/([A-Za-z])(?=/|$)";
 
 /// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
-pub const ZMIENNE: [&str; 5] = [
-    "HERMES_HOME",
-    "JARVO_ROOT",
-    "LOCALAPPDATA",
-    "USERPROFILE",
-    "XDG_DATA_HOME",
-];
+pub const ZMIENNE: [&str; 5] = ["HERMES_HOME", "JARVO_ROOT", "LOCALAPPDATA", "USERPROFILE", "XDG_DATA_HOME"];
 
-/// `re.match` wzoru `^([A-Za-z]):(?:[\\/]|$)` z uwzględnieniem `$` przed końcową nową linią.
-fn dysk_match(s: &str) -> bool {
-    let b = s.as_bytes();
+/// `re.match` wzoru `^([A-Za-z]):(?:[\\/]|$)` na bajtach, z `$` przed końcową nową linią.
+fn dysk_match(b: &[u8]) -> bool {
     if b.len() < 2 || !b[0].is_ascii_alphabetic() || b[1] != b':' {
         return false;
     }
     match b.get(2).copied() {
-        None => true,
-        Some(b'/') | Some(b'\\') => true,
+        None | Some(b'/') | Some(b'\\') => true,
         Some(b'\n') => b.len() == 3,
         _ => false,
     }
 }
 
-/// `Path(s).as_posix()` na ścieżce napisu (na Windows zamienia `\` na `/`).
-fn pathlib_as_posix(s: &str) -> String {
-    let p = system::pathlib(OsStr::new(s));
-    let tekst = p.to_string_lossy().into_owned();
-    if cfg!(windows) { tekst.replace('\\', "/") } else { tekst }
+/// `re.escape` z Pythona 3.13 na bajtach: escapuje tylko znaki specjalne wyrażeń regularnych i trybu rozszerzonego.
+fn re_escape(s: &[u8]) -> Vec<u8> {
+    const SPECJALNE: &[u8] = b"()[]{}?*+-|^$\\.&~# \t\n\r\x0b\x0c";
+    let mut wynik = Vec::with_capacity(s.len());
+    for &z in s {
+        if SPECJALNE.contains(&z) {
+            wynik.push(b'\\');
+        }
+        wynik.push(z);
+    }
+    wynik
 }
 
 /// Korzeń jako napis z „/” bez końcowego (C:/Users/x/dane, /opt/data); ścieżka z literą dysku także na Linuksie
-/// (testy) jest ścieżką Windows.
-pub fn jako_tekst(korzen: &str) -> String {
-    let s = if dysk_match(korzen) {
-        korzen.replace('\\', "/")
+/// (testy) jest ścieżką Windows. Bajty spoza UTF-8 zostają bez zmian.
+pub fn jako_tekst(korzen: &OsStr) -> OsString {
+    let b = system::bajty(korzen);
+    let s: Vec<u8> = if dysk_match(b) {
+        b.iter().map(|&z| if z == b'\\' { b'/' } else { z }).collect()
     } else {
-        pathlib_as_posix(korzen)
+        let p = system::pathlib(korzen);
+        let pb = system::bajty(p.as_os_str());
+        if cfg!(windows) {
+            pb.iter().map(|&z| if z == b'\\' { b'/' } else { z }).collect()
+        } else {
+            pb.to_vec()
+        }
     };
-    let wynik = s.trim_end_matches('/');
-    if wynik.is_empty() {
-        "/".to_owned()
-    } else {
-        wynik.to_owned()
-    }
+    let koniec = s.iter().rposition(|&z| z != b'/').map_or(0, |i| i + 1);
+    if koniec == 0 { OsString::from("/") } else { system::z_bajtow(s[..koniec].to_vec()) }
 }
 
 /// Czy korzeń ma literę dysku.
-pub fn z_dyskiem(korzen: &str) -> bool {
-    dysk_match(&jako_tekst(korzen))
-}
-
-/// `re.escape` z Pythona 3.13: escapuje tylko znaki specjalne wyrażeń regularnych i trybu rozszerzonego.
-fn re_escape(s: &str) -> String {
-    const SPECJALNE: &str = "()[]{}?*+-|^$\\.&~# \t\n\r\u{0b}\u{0c}";
-    let mut wynik = String::with_capacity(s.len());
-    for c in s.chars() {
-        if SPECJALNE.contains(c) {
-            wynik.push('\\');
-        }
-        wynik.push(c);
-    }
-    wynik
+pub fn z_dyskiem(korzen: &OsStr) -> bool {
+    let s = jako_tekst(korzen);
+    dysk_match(system::bajty(&s))
 }
 
 /// Wyrażenie faktycznego korzenia bez separatora na końcu; None, gdy korzeń to alias.
-pub fn zrodlo(korzen: &str) -> Option<String> {
+pub fn zrodlo(korzen: &OsStr) -> Option<OsString> {
     let s = jako_tekst(korzen);
-    if s == ALIAS {
+    let b = system::bajty(&s);
+    if b == ALIAS.as_bytes() {
         return None;
     }
-    let czesci: Vec<&str> = s.split('/').filter(|c| !c.is_empty()).collect();
-    if z_dyskiem(&s) {
-        let litera = czesci.first().and_then(|c| c.chars().next())?;
+    let czesci: Vec<&[u8]> = b.split(|&z| z == b'/').filter(|c| !c.is_empty()).collect();
+    let mut wynik = Vec::new();
+    if dysk_match(b) {
+        let litera = *czesci.first()?.first()? as char;
         let gora = litera.to_ascii_uppercase();
         let dol = litera.to_ascii_lowercase();
-        let mut wynik = format!("(?:[{gora}{dol}]:|/[{gora}{dol}])");
+        wynik.extend_from_slice(format!("(?:[{gora}{dol}]:|/[{gora}{dol}])").as_bytes());
         for c in czesci.iter().skip(1) {
-            wynik.push_str(r"[\\/]");
-            wynik.push_str(&re_escape(c));
+            wynik.extend_from_slice(b"[\\/]");
+            wynik.extend(re_escape(c));
         }
-        Some(wynik)
     } else {
-        let mut wynik = String::new();
         for c in czesci {
-            wynik.push('/');
-            wynik.push_str(&re_escape(c));
+            wynik.push(b'/');
+            wynik.extend(re_escape(c));
         }
-        Some(wynik)
     }
+    Some(system::z_bajtow(wynik))
 }
 
 /// Wyrażenie ścieżek danych w tekście: `/opt/data/` + `reszta`, a przy innym korzeniu najpierw `<korzeń>/` + `reszta`.
-pub fn wzorzec(reszta: &str, korzen: Option<&str>) -> String {
-    let mut alternatywy = vec![format!("{}/{reszta}", re_escape(ALIAS))];
+pub fn wzorzec(reszta: &OsStr, korzen: Option<&OsStr>) -> OsString {
+    let mut alias = re_escape(ALIAS.as_bytes());
+    alias.push(b'/');
+    alias.extend_from_slice(system::bajty(reszta));
+    let mut alternatywy = vec![alias];
     if let Some(korzen) = korzen
         && let Some(z) = zrodlo(korzen).filter(|z| !z.is_empty())
     {
-        let separator = if z_dyskiem(korzen) { r"[\\/]" } else { "/" };
-        alternatywy.insert(0, format!("{z}{separator}{reszta}"));
+        let separator: &[u8] = if z_dyskiem(korzen) { b"[\\/]" } else { b"/" };
+        let mut pierwsza = system::bajty(&z).to_vec();
+        pierwsza.extend_from_slice(separator);
+        pierwsza.extend_from_slice(system::bajty(reszta));
+        alternatywy.insert(0, pierwsza);
     }
-    let mut wynik = String::new();
+    let mut wynik = Vec::new();
     for (i, alternatywa) in alternatywy.iter().enumerate() {
         if i > 0 {
-            wynik.push('|');
+            wynik.push(b'|');
         }
-        wynik.push_str("(?:");
-        wynik.push_str(alternatywa);
-        wynik.push(')');
+        wynik.extend_from_slice(b"(?:");
+        wynik.extend_from_slice(alternatywa);
+        wynik.push(b')');
     }
-    wynik
+    system::z_bajtow(wynik)
 }
 
 /// Litera zapisu Git Bash `/c...`, gdy tekst pasuje do `^/([A-Za-z])(?=/|$)`.
-fn git_bash_litera(s: &str) -> Option<char> {
-    let b = s.as_bytes();
-    if b.len() < 2 || b[0] != b'/' || !b[1].is_ascii_alphabetic() {
+fn git_bash_litera(s: &[u8]) -> Option<u8> {
+    if s.len() < 2 || s[0] != b'/' || !s[1].is_ascii_alphabetic() {
         return None;
     }
-    match b.get(2).copied() {
-        None => Some(b[1] as char),
-        Some(b'/') => Some(b[1] as char),
-        Some(b'\n') if b.len() == 3 => Some(b[1] as char),
+    match s.get(2).copied() {
+        None | Some(b'/') => Some(s[1]),
+        Some(b'\n') if s.len() == 3 => Some(s[1]),
         _ => None,
     }
 }
 
 /// Ścieżka z tekstu albo z przeglądarki jako ścieżka na tym komputerze: /opt/data/… pod faktycznym korzeniem
 /// (stare rozmowy), zapis Git Bash /c/… jako C:/… (tylko przy korzeniu z literą dysku); inna bez zmian.
-pub fn na_dysk(raw: &str, korzen: &str) -> String {
-    let s = raw;
+pub fn na_dysk(raw: &OsStr, korzen: &OsStr) -> OsString {
+    let s = system::bajty(raw);
     let k = jako_tekst(korzen);
-    if k != ALIAS && (s == ALIAS || s.starts_with("/opt/data/")) {
-        return format!("{k}{}", s.get(ALIAS.len()..).unwrap_or(""));
+    let kb = system::bajty(&k);
+    if kb != ALIAS.as_bytes() && (s == ALIAS.as_bytes() || s.starts_with(b"/opt/data/")) {
+        let mut wynik = kb.to_vec();
+        wynik.extend_from_slice(&s[ALIAS.len()..]);
+        return system::z_bajtow(wynik);
     }
-    if z_dyskiem(&k)
+    if dysk_match(kb)
         && let Some(litera) = git_bash_litera(s)
     {
-        let reszta = s.get(2..).unwrap_or("");
-        let reszta = if reszta.is_empty() { "/" } else { reszta };
-        return format!("{}:{reszta}", litera.to_ascii_uppercase());
+        let mut wynik = vec![litera.to_ascii_uppercase(), b':'];
+        let reszta = &s[2..];
+        if reszta.is_empty() { wynik.push(b'/'); } else { wynik.extend_from_slice(reszta); }
+        return system::z_bajtow(wynik);
     }
-    s.to_owned()
+    raw.to_os_string()
 }
 
 /// Domyślny katalog danych w układzie natywnym (`<dane>`).
@@ -199,37 +197,6 @@ pub fn domyslne_dane<O: Otoczenie + ?Sized>(env: &O, os_name: &str, platform: &s
     Ok(system::pathlib(wynik.as_os_str()))
 }
 
-/// `Path(p).name` z pathlib: ostatni element, `..` zostaje, dla korzenia i `.` puste.
-fn nazwa_path(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if cfg!(windows) { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if cfg!(windows) && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
-/// `Path(p).parent` z pathlib: `"."` dla samej nazwy i dla `.`, korzeń dla korzenia.
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if cfg!(windows) { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
 /// Korzeń danych Hermesa (HERMES_HOME, domyślnie układ natywny). Wykonawca karty działa z HERMES_HOME profilu
 /// (`<korzeń>/profiles/<agent>`), a dane floty leżą w `<korzeń>/jarvo`.
 pub fn korzen_danych<O: Otoczenie + ?Sized>(
@@ -246,9 +213,9 @@ pub fn korzen_danych<O: Otoczenie + ?Sized>(
         },
     };
     let h = system::pathlib(raw.as_os_str());
-    let rodzic = rodzic_pathlib(&h);
-    if nazwa_path(&rodzic) == "profiles" {
-        Ok(rodzic_pathlib(&rodzic))
+    let rodzic = system::pathlib(system::dirname(h.as_os_str()).as_os_str());
+    if system::nazwa(&rodzic) == OsStr::new("profiles") {
+        Ok(system::pathlib(system::dirname(rodzic.as_os_str()).as_os_str()))
     } else {
         Ok(h)
     }
@@ -260,175 +227,80 @@ mod testy {
     use std::ffi::OsString;
 
     use super::*;
+    use crate::blad::Rodzaj;
     use crate::otoczenie::slownik;
     use crate::testowe::Katalog;
 
     #[test]
-    fn domyslne_dane_z_jarvo_root_i_platform() {
+    fn domyslne_dane_i_korzen_danych() {
         let t = Katalog::nowy();
         let root = t.sciezka().join("j");
         let baza = t.sciezka().join("local");
-        let env = slownik([("JARVO_ROOT", root.as_os_str()), ("LOCALAPPDATA", baza.as_os_str())]);
+        let env = slownik([("JARVO_ROOT", root.as_os_str())]);
         assert_eq!(
             domyslne_dane(&env, "nt", "win32").unwrap(),
             system::pathlib(root.join("dane").as_os_str())
         );
-        let dom = system::dom().unwrap();
-        let z_tilda = slownik([("JARVO_ROOT", OsStr::new("~"))]);
-        assert_eq!(
-            domyslne_dane(&z_tilda, "posix", "linux").unwrap(),
-            system::pathlib(dom.join("dane").as_os_str())
-        );
-    }
-
-    #[test]
-    fn domyslne_dane_windows_darwin_i_linux() {
-        let t = Katalog::nowy();
-        let baza = t.sciezka().join("local");
         let env = slownik([("LOCALAPPDATA", baza.as_os_str())]);
         assert_eq!(
             domyslne_dane(&env, "nt", "win32").unwrap(),
             system::pathlib(baza.join("Jarvo").join("dane").as_os_str())
         );
-        let profil = t.sciezka().join("profil");
-        let env = slownik([("USERPROFILE", profil.as_os_str())]);
-        assert_eq!(
-            domyslne_dane(&env, "nt", "win32").unwrap(),
-            system::pathlib(
-                profil
-                    .join("AppData")
-                    .join("Local")
-                    .join("Jarvo")
-                    .join("dane")
-                    .as_os_str()
-            )
-        );
-        let xdg = t.sciezka().join("xdg");
-        let env = slownik([("XDG_DATA_HOME", xdg.as_os_str())]);
+        let env = slownik([("XDG_DATA_HOME", baza.as_os_str())]);
         assert_eq!(
             domyslne_dane(&env, "posix", "linux").unwrap(),
-            system::pathlib(xdg.join("jarvo").join("dane").as_os_str())
+            system::pathlib(baza.join("jarvo").join("dane").as_os_str())
         );
-        let dom = system::dom().unwrap();
         let puste = HashMap::<String, OsString>::new();
+        let dom = system::dom().unwrap();
         assert_eq!(
             domyslne_dane(&puste, "posix", "darwin").unwrap(),
             system::pathlib(dom.join(".jarvo").join("dane").as_os_str())
         );
-        assert_eq!(
-            domyslne_dane(&puste, "posix", "linux").unwrap(),
-            system::pathlib(dom.join(".local").join("share").join("jarvo").join("dane").as_os_str())
-        );
-    }
-
-    #[test]
-    fn korzen_danych_obcina_profil_i_czyta_hermes_home() {
-        let t = Katalog::nowy();
-        let dom = system::pathlib(Path::new("/x/dane/profiles/jarvo-web").as_os_str());
-        let korzen = system::pathlib(Path::new("/x/dane").as_os_str());
-        let puste = HashMap::<String, OsString>::new();
-        assert_eq!(
-            korzen_danych(Some(dom.as_os_str()), &puste, "posix", "linux").unwrap(),
-            korzen
-        );
-        assert_eq!(
-            korzen_danych(Some(OsStr::new("/x/dane/jarvo-web")), &puste, "posix", "linux").unwrap(),
-            system::pathlib(Path::new("/x/dane/jarvo-web").as_os_str())
-        );
+        let env = slownik([("HERMES_HOME", OsStr::new("/x/dane/profiles/jarvo"))]);
+        assert_eq!(korzen_danych(None, &env, "posix", "linux").unwrap(), PathBuf::from("/x/dane"));
         assert_eq!(
             korzen_danych(Some(OsStr::new("profiles/jarvo")), &puste, "posix", "linux").unwrap(),
             PathBuf::from(".")
         );
-        assert_eq!(
-            korzen_danych(Some(OsStr::new("")), &puste, "posix", "linux").unwrap(),
-            PathBuf::from(".")
-        );
-        let env = slownik([("HERMES_HOME", dom.as_os_str())]);
-        assert_eq!(korzen_danych(None, &env, "posix", "linux").unwrap(), korzen);
-        let root = t.sciezka().join("j");
-        let env = slownik([("JARVO_ROOT", root.as_os_str()), ("HERMES_HOME", OsStr::new(""))]);
-        assert_eq!(
-            korzen_danych(None, &env, "posix", "linux").unwrap(),
-            system::pathlib(root.join("dane").as_os_str())
-        );
     }
 
     #[test]
-    fn jako_tekst_i_z_dyskiem() {
-        assert_eq!(jako_tekst("C:\\x\\dane\\"), "C:/x/dane");
-        assert_eq!(jako_tekst("C:/"), "C:");
-        assert_eq!(jako_tekst("C://x//y/"), "C://x//y");
-        assert_eq!(jako_tekst("/opt/data/"), "/opt/data");
-        assert_eq!(jako_tekst("./a//b/"), "a/b");
-        assert_eq!(jako_tekst(""), ".");
-        assert_eq!(jako_tekst("/"), "/");
-        assert!(z_dyskiem("C:/x"));
-        assert!(z_dyskiem("c:\\x"));
-        assert!(z_dyskiem("C:"));
-        assert!(z_dyskiem("C:\n"));
-        assert!(!z_dyskiem("C:\n\n"));
-        assert!(!z_dyskiem("C:x"));
-        assert!(!z_dyskiem("/opt/data"));
-        assert!(!z_dyskiem("CC:/x"));
-        assert!(!z_dyskiem("/c/x"));
-        assert!(!z_dyskiem(""));
+    fn nieznany_uzytkownik_i_krawedzie_nazw() {
+        let env = slownik([("JARVO_ROOT", OsStr::new("~uzytkownik-ktorego-nie-ma-123"))]);
+        let blad = domyslne_dane(&env, "posix", "linux").unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat { rodzaj: Rodzaj::BrakDomu, ref tekst }
+                if tekst == "Could not determine home directory."
+        ));
+        assert!(z_dyskiem(OsStr::new("C:\n")));
+        assert!(!z_dyskiem(OsStr::new("C:\n\n")));
+        assert_eq!(na_dysk(OsStr::new("/c\n"), OsStr::new("C:/x")), OsString::from("C:\n"));
+        assert_eq!(na_dysk(OsStr::new("/c?"), OsStr::new("C:/x")), OsString::from("/c?"));
+        assert_eq!(zrodlo(OsStr::new("")), Some(OsString::from(r"/\.")));
+        assert_eq!(zrodlo(OsStr::new("/")), Some(OsString::new()));
+        assert_eq!(wzorzec(OsStr::new("x"), Some(OsStr::new("/"))), OsString::from("(?:/opt/data/x)"));
     }
 
+    #[cfg(unix)]
     #[test]
-    fn zrodlo_alias_dysk_i_posix() {
-        assert_eq!(zrodlo("/opt/data"), None);
-        assert_eq!(zrodlo("/opt/data/"), None);
-        assert_eq!(
-            zrodlo("C:\\Users\\Michał Żółć\\AppData\\Local\\Jarvo\\dane").unwrap(),
-            r"(?:[Cc]:|/[Cc])[\\/]Users[\\/]Michał\ Żółć[\\/]AppData[\\/]Local[\\/]Jarvo[\\/]dane"
-        );
-        assert_eq!(zrodlo("d:/x.y/z+w").unwrap(), r"(?:[Dd]:|/[Dd])[\\/]x\.y[\\/]z\+w");
-        assert_eq!(zrodlo("/home/ola/.jarvo/dane").unwrap(), r"/home/ola/\.jarvo/dane");
-        assert_eq!(zrodlo("/").unwrap(), "");
-        assert_eq!(zrodlo("").unwrap(), r"/\.");
-    }
-
-    #[test]
-    fn wzorzec_alias_i_korzen_natywny() {
-        let reszta = r#"[^\s,;\"'<>()\[\]{}]+"#;
-        assert_eq!(wzorzec(reszta, Some("/opt/data")), format!("(?:/opt/data/{reszta})"));
-        assert_eq!(wzorzec(reszta, None), wzorzec(reszta, Some("/opt/data/")));
-        let win = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
-        let oczekiwany = format!(
-            "(?:{}[\\\\/]{reszta})|(?:/opt/data/{reszta})",
-            r"(?:[Cc]:|/[Cc])[\\/]Users[\\/]Michał\ Żółć[\\/]AppData[\\/]Local[\\/]Jarvo[\\/]dane"
-        );
-        assert_eq!(wzorzec(reszta, Some(win)), oczekiwany);
-        let win_backslash = win.replace('/', "\\");
-        assert_eq!(wzorzec(reszta, Some(win_backslash.as_str())), oczekiwany);
-        assert_eq!(
-            wzorzec(reszta, Some("/home/ola/.jarvo/dane")),
-            format!(r"(?:/home/ola/\.jarvo/dane/{reszta})|(?:/opt/data/{reszta})")
-        );
-        assert_eq!(wzorzec(reszta, Some("/")), format!("(?:/opt/data/{reszta})"));
-    }
-
-    #[test]
-    fn na_dysk_alias_git_bash_i_reszta() {
-        let win = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
-        assert_eq!(na_dysk("/opt/data/jarvo/x", "/opt/data"), "/opt/data/jarvo/x");
-        assert_eq!(na_dysk("/c/Users/ja/x.png", "C:/Users/ja/dane"), "C:/Users/ja/x.png");
-        assert_eq!(na_dysk("/c/Users/ja/x.png", "/home/ja/dane"), "/c/Users/ja/x.png");
-        assert_eq!(
-            na_dysk("/opt/data/jarvo/inbox/a.png", win),
-            format!("{win}/jarvo/inbox/a.png")
-        );
-        assert_eq!(na_dysk("/opt/database/x", win), "/opt/database/x");
-        assert_eq!(na_dysk("C:/x", win), "C:/x");
-        assert_eq!(na_dysk("", win), "");
-        assert_eq!(na_dysk("/opt/data", win), win);
-        assert_eq!(na_dysk("/c", win), "C:/");
-        assert_eq!(na_dysk("/C/x", win), "C:/x");
-        assert_eq!(na_dysk("/c?", win), "/c?");
-        assert_eq!(na_dysk("/c\n", win), "C:\n");
-        assert_eq!(
-            na_dysk("/opt/data/jarvo/x", "C:\\Users\\a\\dane"),
-            "C:/Users/a/dane/jarvo/x"
-        );
+    fn zachowuje_bajty_spoza_utf8() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let korzen = OsStr::from_bytes(b"/home/u\xff/dane");
+        let raw = OsStr::from_bytes(b"/opt/data/jarvo/\xfe.png");
+        assert_eq!(na_dysk(raw, korzen).into_vec(), b"/home/u\xff/dane/jarvo/\xfe.png");
+        assert_eq!(jako_tekst(OsStr::from_bytes(b"/a/\xff//")).into_vec(), b"/a/\xff");
+        let wzor = wzorzec(OsStr::new("x"), Some(korzen));
+        assert_eq!(wzor.into_vec(), b"(?:/home/u\xff/dane/x)|(?:/opt/data/x)");
+        let puste = HashMap::<String, OsString>::new();
+        let p = korzen_danych(
+            Some(OsStr::from_bytes(b"/home/u\xff/dane/profiles/jarvo")),
+            &puste,
+            "posix",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(p.as_os_str().as_bytes(), b"/home/u\xff/dane");
     }
 }
