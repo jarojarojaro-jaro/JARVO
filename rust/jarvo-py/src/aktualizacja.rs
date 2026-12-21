@@ -13,9 +13,7 @@ use jarvo_rdzen::aktualizacja::{
     WspolneRef, Wywolanie, ZadanieHttp, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
-use pyo3::exceptions::{
-    PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError,
-};
+use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
@@ -82,11 +80,7 @@ fn czy_archiwum(py: Python<'_>, e: &PyErr) -> bool {
         return true;
     }
     let wartosc = e.value(py);
-    for (modul, nazwa) in [
-        ("tarfile", "TarError"),
-        ("zlib", "error"),
-        ("gzip", "BadGzipFile"),
-    ] {
+    for (modul, nazwa) in [("tarfile", "TarError"), ("zlib", "error"), ("gzip", "BadGzipFile")] {
         if let Ok(m) = py.import(modul) {
             if let Ok(klasa) = m.getattr(nazwa) {
                 if wartosc.is_instance(&klasa).unwrap_or(false) {
@@ -730,8 +724,11 @@ impl Zaleznosci for KontekstPy {
     fn spij(&mut self, sekundy: f64, przerwanie: &mut rdzen::Przerwanie<'_>) -> Result<(), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         Python::attach(|py| {
-            py.import("time")
-                .and_then(|m| m.call_method1("sleep", (sekundy,)))
+            let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let f = m
+                .getattr("_spij")
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            f.call1((sekundy,))
                 .map(|_| ())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
         })?;

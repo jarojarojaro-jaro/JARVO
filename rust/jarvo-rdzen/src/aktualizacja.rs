@@ -5,12 +5,11 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
@@ -851,7 +850,7 @@ fn glob_skladnik(nazwa: &str, wzor: &str) -> bool {
             if dopasuj(n, &w[1..]) {
                 return true;
             }
-            if let Some((&pierwszy, reszta)) = n.split_first() {
+            if let Some((_, reszta)) = n.split_first() {
                 return dopasuj(reszta, w);
             }
             false
@@ -997,7 +996,7 @@ pub fn dobry_ref_pub(r: &str) -> bool {
 
 /// Ref aktualizacji: --ref, JARVO_REF, nowszy z `.jarvo-ref` i zapamietanego --ref, inaczej `stabilna`.
 pub fn ustal_ref(
-    ctx: &mut Kontekst<'_>,
+    _ctx: &mut Kontekst<'_>,
     u: &Uklad,
     env: &Map<String, Value>,
     jawny: Option<&str>,
@@ -1143,7 +1142,8 @@ pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String
                 }
             };
             if ok_prawa {
-                let dane = fs::read(&plik).map_err(bez_sciezki)?;
+                let dane = fs::read(&plik)
+                    .map_err(|e| BladAkt::Blad(Blad::systemu(e, &plik)))?;
                 let tekst = String::from_utf8(dane).map_err(|e| {
                     let bajty = e.as_bytes().to_vec();
                     BladAkt::Blad(Blad::utf8(&bajty, e.utf8_error()))
@@ -3437,7 +3437,7 @@ pub fn przebieg_start_pulsu(p: &mut Przebieg) {
                 .join("\n");
             let pola = mapa_z_par(vec![
                 ("state", Value::String("updating".into())),
-                ("beat", Value::from(default_teraz())),
+                ("beat", Value::from(domyslny_teraz())),
                 ("log", Value::String(log)),
             ]);
             zapisz_panel_wewnetrzny(&u, &pola);
@@ -3973,7 +3973,7 @@ pub fn przebieg_doctor_po(
     przed: Option<&Value>,
 ) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt> {
     let env = ot.env()?;
-    let rozgrzewka = env_float(&env, "JARVO_UPDATE_ROZGRZEWKA", CZAS_ROZGRZEWKA)?;
+    let rozgrzewka = env_float(&env, "JARVO_UPDATE_ROZGRZEWKA", CZAS_ROZGRZEWKI)?;
     let koniec = ot.zegar()? + rozgrzewka;
     loop {
         let po = przebieg_doctor(p, ctx, ot, z, app, "po aktualizacji")?;
@@ -5379,7 +5379,7 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
     use serde_json::json;
-    use std::collections::VecDeque;
+    use std::collections::{HashMap, VecDeque};
 
     struct TestO {
         env: Map<String, Value>,
@@ -6231,9 +6231,10 @@ mod testy {
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
         let mut d = TestD::nowy();
         let mut pr = || Ok(());
-        let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), BladAkt> {
-            logi.push(t.to_owned());
+        let logi = Rc::new(RefCell::new(Vec::new()));
+        let logi2 = Rc::clone(&logi);
+        let mut log = move |t: &str| -> Result<(), BladAkt> {
+            logi2.borrow_mut().push(t.to_owned());
             Ok(())
         };
         let mut ctx = Kontekst {
@@ -6243,11 +6244,11 @@ mod testy {
         let cel = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
         assert!(cel.join("jarvo").join("start.py").is_file());
         assert!(!cel.join(".git").exists());
-        let logi_przed = logi.len();
+        let logi_przed = logi.borrow().len();
         let cel2 = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
         assert_eq!(cel, cel2);
-        assert!(logi.len() > logi_przed);
-        assert!(logi.iter().any(|l| l.contains("już jest")));
+        assert!(logi.borrow().len() > logi_przed);
+        assert!(logi.borrow().iter().any(|l| l.contains("już jest")));
 
         let puste = u.program.join("puste");
         fs::create_dir_all(&puste).unwrap();
