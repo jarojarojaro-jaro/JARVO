@@ -85,13 +85,7 @@ fn zbierz_katalog(
         if let Ok(meta) = fs::symlink_metadata(&dziecko)
             && meta.file_type().is_dir()
         {
-            zbierz_katalog(
-                prefiks,
-                &dziecko,
-                &wzgledna_dziecka,
-                wynik,
-                &mut *przerwanie,
-            )?;
+            zbierz_katalog(prefiks, &dziecko, &wzgledna_dziecka, wynik, &mut *przerwanie)?;
         }
     }
     Ok(())
@@ -167,11 +161,7 @@ fn tekst_pomocy(prog: &str) -> String {
 }
 
 fn blad_argumentow(prog: &str, komunikat: impl AsRef<str>) -> WynikMain {
-    WynikMain::BladArgumentow(format!(
-        "{}\n{prog}: error: {}",
-        linia_usage(prog),
-        komunikat.as_ref()
-    ))
+    WynikMain::BladArgumentow(format!("{}\n{prog}: error: {}", linia_usage(prog), komunikat.as_ref()))
 }
 
 fn dopasuj_dluga(nazwa: &str) -> Option<&'static str> {
@@ -229,10 +219,7 @@ pub fn main_z_przerwaniem(
             i += 1;
             continue;
         }
-        if argument == "-h"
-            || argument == "--help"
-            || (argument.starts_with("-h") && !argument.starts_with("--"))
-        {
+        if argument == "-h" || argument == "--help" || (argument.starts_with("-h") && !argument.starts_with("--")) {
             return Ok(WynikMain::Pomoc(tekst_pomocy(&prog)));
         }
         if let Some(reszta) = argument.strip_prefix("--") {
@@ -260,10 +247,7 @@ pub fn main_z_przerwaniem(
                         sprawdz = Some(argv[i + 1].clone());
                         i += 1;
                     } else {
-                        return Ok(blad_argumentow(
-                            &prog,
-                            "argument --sprawdz: expected one argument",
-                        ));
+                        return Ok(blad_argumentow(&prog, "argument --sprawdz: expected one argument"));
                     }
                 }
                 _ => extras.push(argument.clone()),
@@ -280,10 +264,7 @@ pub fn main_z_przerwaniem(
         i += 1;
     }
     if sciezki.is_empty() {
-        return Ok(blad_argumentow(
-            &prog,
-            "the following arguments are required: sciezki",
-        ));
+        return Ok(blad_argumentow(&prog, "the following arguments are required: sciezki"));
     }
     if !extras.is_empty() {
         return Ok(blad_argumentow(
@@ -293,11 +274,7 @@ pub fn main_z_przerwaniem(
     }
     let (wynik, n) = odcisk_z_przerwaniem(&sciezki, &mut *przerwanie)?;
     if let Some(wzor) = sprawdz.filter(|wzor| !wzor.is_empty()) {
-        let porownanie: String = system::py_strip(&wzor)
-            .to_lowercase()
-            .chars()
-            .take(DLUGOSC)
-            .collect();
+        let porownanie: String = system::py_strip(&wzor).to_lowercase().chars().take(DLUGOSC).collect();
         if wynik == porownanie {
             return Ok(WynikMain::Kod {
                 tekst: format!("✓ odcisk {wynik} zgodny ze zgodą ({n} plików)"),
@@ -305,9 +282,7 @@ pub fn main_z_przerwaniem(
             });
         }
         return Ok(WynikMain::Kod {
-            tekst: format!(
-                "✗ odcisk {wynik} ≠ {wzor} ze zgody: pliki zmieniły się po zgodzie, potrzebna nowa zgoda"
-            ),
+            tekst: format!("✗ odcisk {wynik} ≠ {wzor} ze zgody: pliki zmieniły się po zgodzie, potrzebna nowa zgoda"),
             kod: 1,
         });
     }
@@ -395,7 +370,7 @@ mod testy {
     fn brak_sciezki_daje_systemexit() {
         let t = Katalog::nowy();
         let brak = t.sciezka().join("nie-ma");
-        let blad = pliki(&[brak.clone()]).unwrap_err();
+        let blad = pliki(std::slice::from_ref(&brak)).unwrap_err();
         match blad {
             Blad::Komunikat {
                 rodzaj: Rodzaj::SystemExit,
@@ -452,7 +427,7 @@ mod testy {
         fs::create_dir(&root).unwrap();
         symlink(real.join("f.txt"), root.join("linkfile")).unwrap();
         symlink(&real, root.join("linkdir")).unwrap();
-        let wynik = pliki(&[root.clone()]).unwrap();
+        let wynik = pliki(std::slice::from_ref(&root)).unwrap();
         let rel: Vec<&str> = wynik.iter().map(|(r, _)| r.as_str()).collect();
         assert_eq!(rel, ["root/linkfile"]);
         // katalog-korzeń będący dowiązaniem jest czytany, jak Path.rglob na dowiązaniu
