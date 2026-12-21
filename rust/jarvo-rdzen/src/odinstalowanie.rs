@@ -3357,8 +3357,9 @@ impl<'a> Przebieg<'a> {
             }
         }
         let dane_zostaly = u.dane.exists();
+        let dane_usuniete = self.stan.usun_dane && !dane_zostaly;
         if let Some(Value::Bool(v)) = self.stan.raport.get_mut("dane_usuniete") {
-            *v = self.stan.usun_dane && !dane_zostaly;
+            *v = dane_usuniete;
         }
         if LINUX {
             if let Some(k) = u.logi.parent() {
@@ -3564,10 +3565,14 @@ impl<'a> Przebieg<'a> {
         self.stan
             .raport
             .insert("kod".to_owned(), Value::from(kod));
-        self.stan.raport.insert(
-            "bledy".to_owned(),
-            Value::Array(self.stan.bledy.iter().cloned().map(Value::String).collect()),
-        );
+        let bledy: Vec<Value> = self
+            .stan
+            .bledy
+            .iter()
+            .cloned()
+            .map(Value::String)
+            .collect();
+        self.stan.raport.insert("bledy".to_owned(), Value::Array(bledy));
         for linia in tekst.lines() {
             (self.log)(linia)?;
         }
