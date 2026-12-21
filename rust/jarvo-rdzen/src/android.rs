@@ -477,7 +477,10 @@ struct Tymczasowy {
 
 impl Tymczasowy {
     fn nowy() -> Result<Self, Blad> {
-        let katalog = std::env::temp_dir();
+        Self::w_katalogu(&std::env::temp_dir())
+    }
+
+    fn w_katalogu(katalog: &Path) -> Result<Self, Blad> {
         for _ in 0..100 {
             let numer = LICZNIK_TYMCZASOWY.fetch_add(1, KolejnoscAtomowa::Relaxed);
             let nazwa = format!("jarvo-adb-{}-{numer}.tmp", std::process::id());
@@ -489,23 +492,34 @@ impl Tymczasowy {
                 use std::os::unix::fs::OpenOptionsExt;
                 opcje.mode(0o600).custom_flags(libc::O_NOFOLLOW);
             }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                // FILE_FLAG_DELETE_ON_CLOSE (O_TEMPORARY): plik znika po zamknięciu ostatniego uchwytu.
+                opcje.custom_flags(0x0400_0000);
+            }
             match opcje.open(&sciezka) {
                 Ok(plik) => {
-                    #[cfg(windows)]
-                    if let Err(e) = przenosne::chron(&sciezka, Some(false)) {
-                        drop(plik);
-                        let _ = fs::remove_file(&sciezka);
-                        return Err(e);
-                    }
                     #[cfg(unix)]
                     {
-                        let _ = fs::remove_file(&sciezka);
+                        if let Err(e) = fs::remove_file(&sciezka) {
+                            drop(plik);
+                            let _ = fs::remove_file(&sciezka);
+                            return Err(Blad::systemu(e, &sciezka));
+                        }
                         return Ok(Tymczasowy {
                             plik: Some(plik),
                             sciezka: None,
                         });
                     }
-                    #[cfg(not(unix))]
+                    #[cfg(windows)]
+                    {
+                        return Ok(Tymczasowy {
+                            plik: Some(plik),
+                            sciezka: None,
+                        });
+                    }
+                    #[cfg(not(any(unix, windows)))]
                     {
                         return Ok(Tymczasowy {
                             plik: Some(plik),
@@ -869,12 +883,11 @@ pub fn plik_logu_adb<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<PathBuf, S::Blad
     Ok(zlacz(&logi, "adb.log"))
 }
 
-/// Katalog logu i HOME adb na POSIX (tylko właściciel).
+/// Katalog logu i HOME adb na POSIX.
 pub fn _katalogi_adb(u: &Uklad) -> Result<(), Blad> {
     fs::create_dir_all(&u.logi).map_err(|e| Blad::systemu(e, &u.logi))?;
     if let Some(dom) = dom_adb(u) {
         fs::create_dir_all(&dom).map_err(|e| Blad::systemu(e, &dom))?;
-        przenosne::chron(&dom, Some(true))?;
     }
     Ok(())
 }
@@ -2643,7 +2656,26 @@ mod testy {
     }
 
     #[test]
-    fn katalogi_adb_prywatne_i_env() {
+    fn plik_tymczasowy_prywatny_i_odlaczony() {
+        let t = Katalog::nowy();
+        let katalog = t.sciezka().join("tmp");
+        fs::create_dir_all(&katalog).unwrap();
+        let tym = Tymczasowy::w_katalogu(&katalog).unwrap();
+        assert!(tym.plik.is_some());
+        assert!(tym.sciezka.is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                tym.plik.as_ref().unwrap().metadata().unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+            assert_eq!(fs::read_dir(&katalog).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn katalogi_adb_i_env() {
         let t = Katalog::nowy();
         let mut a = atrapa(&t);
         let u = a.u.clone();
@@ -2655,7 +2687,9 @@ mod testy {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                assert_eq!(fs::metadata(&dom).unwrap().permissions().mode() & 0o777, 0o700);
+                fs::set_permissions(&dom, fs::Permissions::from_mode(0o755)).unwrap();
+                _katalogi_adb(&u).unwrap();
+                assert_eq!(fs::metadata(&dom).unwrap().permissions().mode() & 0o777, 0o755);
             }
         }
         let klucz = t.sciezka().join("dom").join(".android").join("adbkey");
