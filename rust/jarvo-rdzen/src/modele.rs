@@ -221,7 +221,9 @@ fn porownaj_int_float(calkowita: i128, zmiennoprzecinkowa: f64) -> bool {
     if !zmiennoprzecinkowa.is_finite() || zmiennoprzecinkowa.fract() != 0.0 {
         return false;
     }
-    if zmiennoprzecinkowa < i128::MIN as f64 || zmiennoprzecinkowa > i128::MAX as f64 {
+    let min = i128::MIN as f64;
+    let max = i128::MAX as f64;
+    if !(min..=max).contains(&zmiennoprzecinkowa) {
         return false;
     }
     calkowita == zmiennoprzecinkowa as i128
@@ -625,6 +627,18 @@ mod testy {
         assert_eq!(ZMIENNE.len(), 5);
         assert_eq!(ZMIENNE[0], ("matcha-pl", "JARVO_TTS_MATCHA_DIR"));
         assert_eq!(ZMIENNE[4], ("fonty-noto-emoji", "JARVO_FONTY_NOTO_EMOJI"));
+    }
+
+    #[test]
+    fn kwalifikuje_tylko_instalacja() {
+        assert!(kwalifikuje(&json!({"kiedy": "instalacja"})).unwrap());
+        assert!(kwalifikuje(&json!({})).unwrap());
+        assert!(kwalifikuje(&json!({"kiedy": ""})).unwrap());
+        assert!(kwalifikuje(&json!({"kiedy": null})).unwrap());
+        assert!(!kwalifikuje(&json!({"kiedy": "przy-uzyciu"})).unwrap());
+        assert!(!kwalifikuje(&json!({"kiedy": 1})).unwrap());
+        assert!(!kwalifikuje(&json!([])).unwrap());
+        assert!(!kwalifikuje(&json!("x")).unwrap());
     }
 
     #[test]
