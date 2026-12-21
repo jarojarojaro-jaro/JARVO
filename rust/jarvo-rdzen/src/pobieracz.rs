@@ -16,7 +16,7 @@ use tar::EntryType;
 use zip::HasZipMetadata;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::przenosne::{self, czytaj_tekst, Kodowanie};
+use crate::przenosne::{self, Kodowanie, czytaj_tekst};
 use crate::system;
 
 /// Rozmiar kawałka czytanego z sieci i z pliku.
@@ -182,12 +182,7 @@ struct Pasek<'a, E> {
 }
 
 impl<'a, E: From<Blad>> Pasek<'a, E> {
-    fn nowy(
-        nazwa: String,
-        razem: Option<i64>,
-        start: i64,
-        wyjscie: &'a mut dyn Wyjscie<E>,
-    ) -> Result<Self, E> {
+    fn nowy(nazwa: String, razem: Option<i64>, start: i64, wyjscie: &'a mut dyn Wyjscie<E>) -> Result<Self, E> {
         let tty = wyjscie.isatty()?;
         Ok(Pasek {
             nazwa,
@@ -205,16 +200,14 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
     fn dodaj(&mut self, n: i64) -> Result<(), E> {
         self.mam += n;
         let teraz = Instant::now();
-        if self.tty {
-            if let Some(ostatni) = self.ostatni {
-                if teraz.duration_since(ostatni).as_secs_f64() < 0.2 {
-                    return Ok(());
-                }
-            }
+        if self.tty
+            && self
+                .ostatni
+                .is_some_and(|o| teraz.duration_since(o).as_secs_f64() < 0.2)
+        {
+            return Ok(());
         }
-        let proc = self
-            .razem
-            .map(|r| ((self.mam as f64) * 100.0 / (r as f64)) as i64);
+        let proc = self.razem.map(|r| ((self.mam as f64) * 100.0 / (r as f64)) as i64);
         if !self.tty && proc.is_none_or(|p| p < self.ostatni_proc + 10) {
             return Ok(());
         }
@@ -227,8 +220,7 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
 
     fn pisz(&mut self, koniec: bool) -> Result<(), E> {
         let mb = self.mam as f64 / 1e6;
-        let szybkosc =
-            (self.mam - self.start) as f64 / 1e6 / self.t0.elapsed().as_secs_f64().max(1e-6);
+        let szybkosc = (self.mam - self.start) as f64 / 1e6 / self.t0.elapsed().as_secs_f64().max(1e-6);
         let tekst = if let Some(razem) = self.razem {
             format!(
                 "  {}: {:3}%  {:7.1}/{:.1} MB  {:5.1} MB/s",
@@ -264,12 +256,12 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
     }
 }
 
-struct Kontekst<'a, E> {
+struct Kontekst<'w, 'p, E> {
     rozmiar: Option<i64>,
     nazwa: String,
     pasek: bool,
-    wyjscie: &'a mut dyn Wyjscie<E>,
-    postep: Option<Postep<'a, E>>,
+    wyjscie: &'w mut dyn Wyjscie<E>,
+    postep: Option<Postep<'p, E>>,
 }
 
 enum WynikProby {
@@ -278,24 +270,12 @@ enum WynikProby {
     Transport(String),
 }
 
-fn reborrow_postep<'b, 'a, E>(
-    p: &'b mut Option<&'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>>,
-) -> Option<&'b mut dyn FnMut(i64, i64, &str) -> Result<(), E>> {
-    match p {
-        Some(f) => Some(&mut **f),
-        None => None,
-    }
-}
-
 fn parse_int_py(s: &str) -> Result<i64, Blad> {
     let t = system::py_strip(s);
     t.parse::<i64>().map_err(|_| {
         Blad::komunikat(
             Rodzaj::ZlaWartosc,
-            format!(
-                "invalid literal for int() with base 10: {}",
-                system::repr_napisu(s)
-            ),
+            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
         )
     })
 }
@@ -308,36 +288,35 @@ fn strumien<E: From<Blad>>(
     odp: ureq::Response,
     mut mam: i64,
     czesc: &Path,
-    kontekst: &mut Kontekst<'_, E>,
+    kontekst: &mut Kontekst<'_, '_, E>,
 ) -> Result<WynikProby, E> {
+    let Kontekst {
+        rozmiar,
+        nazwa,
+        pasek,
+        wyjscie,
+        postep,
+    } = kontekst;
     if mam != 0 && odp.status() != 206 {
         mam = 0;
     }
     let dlugosc = match odp.header("Content-Length") {
-        Some(h) if !h.is_empty() => match parse_int_py(h) {
-            Ok(v) => v,
-            Err(b) => return Ok(WynikProby::Transport(blad_transportu(b))),
-        },
+        Some(h) if !h.is_empty() => parse_int_py(h).map_err(E::from)?,
         _ => 0,
     };
-    let razem = kontekst.rozmiar.or_else(|| {
+    let razem = (*rozmiar).or_else(|| {
         let r = dlugosc + mam;
         (r != 0).then_some(r)
     });
-    let nazwa = kontekst.nazwa.clone();
-    let mut pasek_obj = if kontekst.pasek {
-        Some(Pasek::nowy(
-            nazwa.clone(),
-            razem,
-            mam,
-            &mut *kontekst.wyjscie,
-        )?)
+    let nazwa = (*nazwa).clone();
+    let mut pasek_obj = if *pasek {
+        Some(Pasek::nowy(nazwa.clone(), razem, mam, &mut **wyjscie)?)
     } else {
         None
     };
     let mut bylo = mam;
     let mut ostatni_cb: Option<Instant> = None;
-    if let Some(cb) = kontekst.postep.as_deref_mut() {
+    if let Some(cb) = postep.as_deref_mut() {
         cb(bylo, razem.unwrap_or(0), &nazwa)?;
     }
     let mut opcje = OpenOptions::new();
@@ -350,9 +329,7 @@ fn strumien<E: From<Blad>>(
     let mut plik = match opcje.open(czesc) {
         Ok(p) => p,
         Err(e) => {
-            return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(
-                e, czesc,
-            ))));
+            return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(e, czesc))));
         }
     };
     let mut reader = odp.into_reader();
@@ -366,20 +343,15 @@ fn strumien<E: From<Blad>>(
             break;
         }
         if let Err(e) = plik.write_all(&bufor[..n]) {
-            return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(
-                e, czesc,
-            ))));
+            return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(e, czesc))));
         }
         bylo += n as i64;
         if let Some(p) = pasek_obj.as_mut() {
             p.dodaj(n as i64)?;
         }
-        if let Some(cb) = kontekst.postep.as_deref_mut() {
+        if let Some(cb) = postep.as_deref_mut() {
             let teraz = Instant::now();
-            let wyslij = match ostatni_cb {
-                None => true,
-                Some(o) => teraz.duration_since(o).as_secs_f64() >= 0.25,
-            };
+            let wyslij = ostatni_cb.is_none_or(|o| teraz.duration_since(o).as_secs_f64() >= 0.25);
             if wyslij {
                 ostatni_cb = Some(teraz);
                 cb(bylo, razem.unwrap_or(0), &nazwa)?;
@@ -390,7 +362,7 @@ fn strumien<E: From<Blad>>(
     if let Some(p) = pasek_obj.as_mut() {
         p.koniec()?;
     }
-    if let Some(cb) = kontekst.postep.as_deref_mut() {
+    if let Some(cb) = postep.as_deref_mut() {
         cb(bylo, razem.unwrap_or(bylo), &nazwa)?;
     }
     Ok(WynikProby::Udalo)
@@ -404,7 +376,7 @@ pub fn pobierz<E: From<Blad>>(
     rozmiar: Option<i64>,
     opcje: &OpcjePobierania<'_>,
     wyjscie: &mut dyn Wyjscie<E>,
-    postep: Option<Postep<'_, E>>,
+    mut postep: Option<Postep<'_, E>>,
 ) -> Result<PathBuf, E> {
     let cel = system::pathlib(cel.as_os_str());
     let sha256 = system::py_strip(&sha256.to_lowercase()).to_owned();
@@ -419,32 +391,24 @@ pub fn pobierz<E: From<Blad>>(
             "{etykieta}: w manifeście brak pełnej sumy sha256"
         ))));
     }
-    if !(url.starts_with("https://")
-        || url.starts_with("http://127.0.0.1:")
-        || url.starts_with("http://localhost:"))
-    {
+    if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")) {
         return Err(E::from(blad_pobierania(format!(
             "{etykieta}: tylko adresy https (dostałem {}…)",
             pierwsze(url, 40)
         ))));
     }
     if cel.is_file() && sha256_pliku(&cel).map_err(E::from)? == sha256 {
-        if let Some(cb) = postep {
+        if let Some(cb) = postep.as_deref_mut() {
             let rozm = match rozmiar {
                 Some(r) => r,
-                None => cel
-                    .metadata()
-                    .map_err(|e| E::from(Blad::systemu(e, &cel)))?
-                    .len() as i64,
+                None => cel.metadata().map_err(|e| E::from(Blad::systemu(e, &cel)))?.len() as i64,
             };
             cb(rozm, rozm, &etykieta)?;
         }
         return Ok(cel);
     }
-    if let Some(rodzic) = cel.parent() {
-        if !rodzic.as_os_str().is_empty() {
-            fs::create_dir_all(rodzic).map_err(|e| E::from(Blad::systemu(e, rodzic)))?;
-        }
+    if let Some(rodzic) = cel.parent().filter(|r| !r.as_os_str().is_empty()) {
+        fs::create_dir_all(rodzic).map_err(|e| E::from(Blad::systemu(e, rodzic)))?;
     }
     let mut nazwa_czesci = system::nazwa(&cel).to_os_string();
     nazwa_czesci.push(".czesc");
@@ -452,7 +416,9 @@ pub fn pobierz<E: From<Blad>>(
     let mut ostatni_blad = String::new();
     let mut sukces = false;
     let agent = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(60))
+        .timeout_connect(Duration::from_secs(60))
+        .timeout_read(Duration::from_secs(60))
+        .timeout_write(Duration::from_secs(60))
         .redirects(10)
         .build();
     let mut kontekst = Kontekst {
@@ -470,11 +436,9 @@ pub fn pobierz<E: From<Blad>>(
         } else {
             0
         };
-        if let Some(r) = rozmiar {
-            if mam > r {
-                fs::remove_file(&czesc).map_err(|e| E::from(Blad::systemu(e, &czesc)))?;
-                mam = 0;
-            }
+        if rozmiar.is_some_and(|r| mam > r) {
+            fs::remove_file(&czesc).map_err(|e| E::from(Blad::systemu(e, &czesc)))?;
+            mam = 0;
         }
         let mut zadanie = agent.get(url).set("User-Agent", AGENT);
         for (klucz, wartosc) in opcje.naglowki {
@@ -577,10 +541,8 @@ pub fn w_srodku(katalog: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
     let katalog = system::pathlib(katalog.as_os_str());
     let polaczona = system::join(katalog.as_os_str(), std::ffi::OsStr::new(nazwa));
     let cel = system::realpath(polaczona.as_os_str()).map_err(|e| Blad::systemu(e, &polaczona))?;
-    if cel != katalog && !cel.parents().any(|p| p == katalog) {
-        return Err(blad_pobierania(format!(
-            "archiwum próbuje pisać poza katalog: {nazwa}"
-        )));
+    if cel != katalog && !cel.ancestors().any(|p| p == katalog) {
+        return Err(blad_pobierania(format!("archiwum próbuje pisać poza katalog: {nazwa}")));
     }
     Ok(cel)
 }
@@ -670,9 +632,10 @@ fn usun_drzewo_wew(p: &Path) -> Result<(), Blad> {
             }
         };
         if meta.file_type().is_symlink() || przenosne::jest_dowiazaniem(&sciezka) {
-            if let Err(e) = przenosne::usun_dowiazanie(&sciezka) {
+            let wynik = przenosne::usun_dowiazanie(&sciezka);
+            if wynik.is_err() {
                 popraw_prawa(&sciezka);
-                przenosne::usun_dowiazanie(&sciezka).map_err(|_| e)?;
+                przenosne::usun_dowiazanie(&sciezka)?;
             }
         } else if meta.is_dir() {
             usun_drzewo_wew(&sciezka)?;
@@ -695,9 +658,7 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
     }
     if !meta.is_dir() {
         // rmtree na pliku: Python woła scandir, czyli NotADirectoryError z nazwą pliku
-        return fs::read_dir(&p)
-            .map(|_| ())
-            .map_err(|e| Blad::systemu(e, &p));
+        return fs::read_dir(&p).map(|_| ()).map_err(|e| Blad::systemu(e, &p));
     }
     usun_drzewo_wew(&p)?;
     usun_z_ponowieniem(&p, true)
@@ -706,11 +667,7 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
 fn ustaw_czasy_pliku(plik: &File, meta: &fs::Metadata) -> io::Result<()> {
     let dostep = meta.accessed()?;
     let modyfikacja = meta.modified()?;
-    plik.set_times(
-        fs::FileTimes::new()
-            .set_accessed(dostep)
-            .set_modified(modyfikacja),
-    )
+    plik.set_times(fs::FileTimes::new().set_accessed(dostep).set_modified(modyfikacja))
 }
 
 fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
@@ -777,14 +734,9 @@ fn kopiuj_cele(dowiazania: &[(PathBuf, PathBuf)], katalogi: bool) -> Result<(), 
 
 fn przytnij(n: &str, usun_poziom: i64) -> Option<String> {
     let podmienione = n.replace('\\', "/");
-    let czesci: Vec<&str> = podmienione
-        .split('/')
-        .filter(|c| !c.is_empty() && *c != ".")
-        .collect();
+    let czesci: Vec<&str> = podmienione.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     let start = if usun_poziom >= 0 {
-        usize::try_from(usun_poziom)
-            .unwrap_or(usize::MAX)
-            .min(czesci.len())
+        usize::try_from(usun_poziom).unwrap_or(usize::MAX).min(czesci.len())
     } else {
         let a = usize::try_from(usun_poziom.unsigned_abs()).unwrap_or(usize::MAX);
         czesci.len().saturating_sub(a)
@@ -839,16 +791,13 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             if n == 0 {
                 break;
             }
-            wyjscie
-                .write_all(&bufor[..n])
-                .map_err(|e| Blad::systemu(e, &cel))?;
+            wyjscie.write_all(&bufor[..n]).map_err(|e| Blad::systemu(e, &cel))?;
         }
         drop(wyjscie);
         #[cfg(unix)]
         if (tryb & 0o777) != 0 {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&cel, fs::Permissions::from_mode(tryb & 0o755))
-                .map_err(|e| Blad::systemu(e, &cel))?;
+            fs::set_permissions(&cel, fs::Permissions::from_mode(tryb & 0o755)).map_err(|e| Blad::systemu(e, &cel))?;
         }
         #[cfg(not(unix))]
         let _ = tryb;
@@ -860,16 +809,15 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
         let polaczone = system::join(rodzic.as_os_str(), std::ffi::OsStr::new(&tekst));
         let docelowy = system::normpath(polaczone.as_os_str());
         if system::py_strip(&tekst).is_empty() || tekst.contains('\0') {
-            return Err(blad_pobierania(format!(
-                "archiwum: dowiązanie {rel} bez celu"
-            )));
+            return Err(blad_pobierania(format!("archiwum: dowiązanie {rel} bez celu")));
         }
         if tekst.starts_with('/') || tekst.contains(':') || !wewnatrz(katalog, &docelowy)? {
             return Err(blad_pobierania(format!(
                 "archiwum: dowiązanie {rel} → {tekst} wskazuje poza katalog"
             )));
         }
-        if cfg!(windows) {
+        #[cfg(windows)]
+        {
             kopie.push((cel.clone(), docelowy));
             continue;
         }
@@ -881,21 +829,16 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
                     "archiwum: dowiązanie {rel} zastępuje inny wpis"
                 )));
             }
-            std::os::unix::fs::symlink(&tekst, cel).map_err(|e| Blad::systemu(e, cel))?;
-        }
-        #[cfg(windows)]
-        {
-            let _ = (&cel, &docelowy);
+            std::os::unix::fs::symlink(tekst.as_str(), cel).map_err(|e| Blad::systemu(e, cel))?;
         }
     }
-    if !cfg!(windows) {
-        for (cel, rel, tekst) in &dowiazania {
-            let prawdziwy = system::realpath(cel.as_os_str()).map_err(Blad::bez_sciezki)?;
-            if !wewnatrz(katalog, &prawdziwy)? {
-                return Err(blad_pobierania(format!(
-                    "archiwum: dowiązanie {rel} → {tekst} wskazuje poza katalog"
-                )));
-            }
+    #[cfg(unix)]
+    for (cel, rel, tekst) in &dowiazania {
+        let prawdziwy = system::realpath(cel.as_os_str()).map_err(Blad::bez_sciezki)?;
+        if !wewnatrz(katalog, &prawdziwy)? {
+            return Err(blad_pobierania(format!(
+                "archiwum: dowiązanie {rel} → {tekst} wskazuje poza katalog"
+            )));
         }
     }
     kopiuj_cele(&kopie, true)
@@ -930,11 +873,9 @@ fn posix_normpath(p: &str) -> String {
             continue;
         }
         if c == ".." {
-            if let Some(ostatni) = czesci.last() {
-                if *ostatni != ".." {
-                    czesci.pop();
-                    continue;
-                }
+            if czesci.last().is_some_and(|o| *o != "..") {
+                czesci.pop();
+                continue;
             }
             if !absolutna {
                 czesci.push(c);
@@ -967,9 +908,9 @@ fn otworz_tar(plik: File) -> io::Result<Box<dyn Read>> {
     let mut magic = [0u8; 6];
     let n = plik.read(&mut magic)?;
     plik.seek(SeekFrom::Start(0))?;
-    if n >= 2 && magic[..2] == [0x1f, 0x8b] {
+    if n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b {
         Ok(Box::new(flate2::read::MultiGzDecoder::new(plik)))
-    } else if n >= 3 && &magic[..3] == b"BZh" {
+    } else if n >= 3 && magic[0] == b'B' && magic[1] == b'Z' && magic[2] == b'h' {
         Ok(Box::new(bzip2::read::MultiBzDecoder::new(plik)))
     } else if n >= 6 && magic == [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00] {
         Ok(Box::new(liblzma::read::XzDecoder::new_multi_decoder(plik)))
@@ -1002,13 +943,13 @@ fn filtruj_tar(
     } else {
         nazwa
     };
-    if system::isabs(std::ffi::OsStr::new(&name)) {
+    if system::isabs(std::ffi::OsStr::new(name.as_str())) {
         return Err(blad_pobierania(format!(
             "archiwum: member {} has an absolute path",
             system::repr_napisu(&name)
         )));
     }
-    let polaczona = system::join(dest.as_os_str(), std::ffi::OsStr::new(&name));
+    let polaczona = system::join(dest.as_os_str(), std::ffi::OsStr::new(name.as_str()));
     let target_sciezka = system::realpath(polaczona.as_os_str()).map_err(Blad::bez_sciezki)?;
     if !w_dest(dest, &target_sciezka) {
         return Err(blad_pobierania(format!(
@@ -1017,10 +958,7 @@ fn filtruj_tar(
             system::repr_napisu(&target_sciezka.to_string_lossy())
         )));
     }
-    let jest_reg = matches!(
-        typ,
-        EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse
-    );
+    let jest_reg = matches!(typ, EntryType::Regular | EntryType::Continuous | EntryType::GNUSparse);
     let jest_lnk = typ == EntryType::Link;
     let jest_sym = typ == EntryType::Symlink;
     let jest_dir = typ == EntryType::Directory;
@@ -1041,7 +979,7 @@ fn filtruj_tar(
     };
     let mut linkname = linkname_org;
     if jest_lnk || jest_sym {
-        if system::isabs(std::ffi::OsStr::new(&linkname)) {
+        if system::isabs(std::ffi::OsStr::new(linkname.as_str())) {
             return Err(blad_pobierania(format!(
                 "archiwum: {} is a link to an absolute path",
                 system::repr_napisu(&name)
@@ -1054,10 +992,10 @@ fn filtruj_tar(
                 system::repr_napisu(&target_sciezka.to_string_lossy())
             )));
         }
-        let znormalizowany = system::normpath(std::ffi::OsStr::new(&linkname));
+        let znormalizowany = system::normpath(std::ffi::OsStr::new(linkname.as_str()));
         linkname = znormalizowany.to_string_lossy().into_owned();
         let link_target = if jest_sym {
-            let dir = Path::new(&name)
+            let dir = Path::new(name.as_str())
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_default();
@@ -1066,9 +1004,9 @@ fn filtruj_tar(
             } else {
                 system::join(dest.as_os_str(), dir.as_os_str())
             };
-            system::join(baza.as_os_str(), std::ffi::OsStr::new(&linkname))
+            system::join(baza.as_os_str(), std::ffi::OsStr::new(linkname.as_str()))
         } else {
-            system::join(dest.as_os_str(), std::ffi::OsStr::new(&linkname))
+            system::join(dest.as_os_str(), std::ffi::OsStr::new(linkname.as_str()))
         };
         let link_target = system::realpath(link_target.as_os_str()).map_err(Blad::bez_sciezki)?;
         if !w_dest(dest, &link_target) {
@@ -1118,11 +1056,7 @@ fn ustaw_czasy_sciezki(p: &Path, mtime: u64) -> io::Result<()> {
         }
         OpenOptions::new().write(true).open(p)?
     };
-    plik.set_times(
-        fs::FileTimes::new()
-            .set_accessed(czas)
-            .set_modified(czas),
-    )
+    plik.set_times(fs::FileTimes::new().set_accessed(czas).set_modified(czas))
 }
 
 fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(), Blad> {
@@ -1149,14 +1083,11 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             };
             linkname = cel_linku;
         } else if typ == EntryType::Symlink && cfg!(windows) {
-            let docelowy = posix_normpath(&posix_join(
-                posix_dirname(&rel),
-                &linkname.replace('\\', "/"),
-            ));
+            let docelowy = posix_normpath(&posix_join(posix_dirname(&rel), &linkname.replace('\\', "/")));
             if wzgledna(&docelowy) && wzgledna(&rel) {
                 kopie.push((
                     w_srodku(katalog, &rel)?,
-                    system::join(katalog.as_os_str(), std::ffi::OsStr::new(&docelowy)),
+                    system::join(katalog.as_os_str(), std::ffi::OsStr::new(docelowy.as_str())),
                 ));
             }
             continue;
@@ -1164,11 +1095,9 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
         let mode = wpis.header().mode().map_err(blad_tar)?;
         let mtime = wpis.header().mtime().map_err(blad_tar)?;
         let czlon = filtruj_tar(rel, linkname, typ, mode, katalog)?;
-        let cel = system::join(katalog.as_os_str(), std::ffi::OsStr::new(&czlon.nazwa));
-        if let Some(rodzic) = cel.parent() {
-            if !rodzic.as_os_str().is_empty() && !rodzic.exists() {
-                utworz_katalogi(rodzic)?;
-            }
+        let cel = system::join(katalog.as_os_str(), std::ffi::OsStr::new(czlon.nazwa.as_str()));
+        if let Some(rodzic) = cel.parent().filter(|r| !r.as_os_str().is_empty() && !r.exists()) {
+            utworz_katalogi(rodzic)?;
         }
         if matches!(
             czlon.typ,
@@ -1197,7 +1126,7 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             }
             katalogi.push((cel, mtime));
         } else if czlon.typ == EntryType::Link {
-            let zrodlo = system::join(katalog.as_os_str(), std::ffi::OsStr::new(&czlon.linkname));
+            let zrodlo = system::join(katalog.as_os_str(), std::ffi::OsStr::new(czlon.linkname.as_str()));
             if !zrodlo.exists() {
                 return Err(Blad::komunikat(
                     Rodzaj::BrakKlucza,
@@ -1225,8 +1154,7 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
                 if fs::symlink_metadata(&cel).is_ok() {
                     usun_plik_os(&cel).map_err(|e| Blad::systemu(e, &cel))?;
                 }
-                std::os::unix::fs::symlink(&czlon.linkname, &cel)
-                    .map_err(|e| Blad::systemu(e, &cel))?;
+                std::os::unix::fs::symlink(czlon.linkname.as_str(), &cel).map_err(|e| Blad::systemu(e, &cel))?;
             }
             #[cfg(windows)]
             {
@@ -1236,10 +1164,8 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
     }
     katalogi.sort_by(|a, b| b.0.cmp(&a.0));
     for (sciezka, mtime) in katalogi {
-        if let Ok(meta) = fs::symlink_metadata(&sciezka) {
-            if meta.is_dir() {
-                let _ = ustaw_czasy_sciezki(&sciezka, mtime);
-            }
+        if fs::symlink_metadata(&sciezka).is_ok_and(|m| m.is_dir()) {
+            let _ = ustaw_czasy_sciezki(&sciezka, mtime);
         }
     }
     kopiuj_cele(&kopie, false)
@@ -1260,9 +1186,7 @@ pub fn rozpakuj(
     utworz_katalogi(&katalog)?;
     match format {
         "zip" => rozpakuj_zip(&archiwum, &katalog, usun_poziom),
-        "tar.gz" | "tgz" | "tar.xz" | "tar.bz2" | "tar" => {
-            rozpakuj_tar(&archiwum, &katalog, usun_poziom)
-        }
+        "tar.gz" | "tgz" | "tar.xz" | "tar.bz2" | "tar" => rozpakuj_tar(&archiwum, &katalog, usun_poziom),
         "plik" => {
             let nazwa_pliku = match nazwa.filter(|n| !n.is_empty()) {
                 Some(n) => n.to_owned(),
@@ -1273,14 +1197,11 @@ pub fn rozpakuj(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&cel, fs::Permissions::from_mode(0o755))
-                    .map_err(|e| Blad::systemu(e, &cel))?;
+                fs::set_permissions(&cel, fs::Permissions::from_mode(0o755)).map_err(|e| Blad::systemu(e, &cel))?;
             }
             Ok(())
         }
-        inne => Err(blad_pobierania(format!(
-            "nieznany format archiwum: {inne}"
-        ))),
+        inne => Err(blad_pobierania(format!("nieznany format archiwum: {inne}"))),
     }
 }
 
@@ -1294,8 +1215,7 @@ pub fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad
     }
     let p = katalog.join(rel);
     let rodzic = p.parent().map(Path::to_path_buf).unwrap_or_default();
-    let rodzic_resolved =
-        system::realpath(rodzic.as_os_str()).map_err(|e| Blad::systemu(e, &rodzic))?;
+    let rodzic_resolved = system::realpath(rodzic.as_os_str()).map_err(|e| Blad::systemu(e, &rodzic))?;
     if !wewnatrz(katalog, &rodzic_resolved)? {
         return Err(blad_pobierania(format!(
             "{pole}: {rel} wychodzi poza katalog narzędzia"
@@ -1306,46 +1226,32 @@ pub fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad
 
 /// Kroki z manifestu po rozpakowaniu: najpierw `usun` (zbędne programy, np. sqlite3 z błędem WAL-reset
 /// w platform-tools), potem `zmien_nazwe` (np. exiftool(-k).exe → exiftool.exe). Brak pliku = błąd manifestu.
-pub fn po_rozpakowaniu(
-    katalog: &Path,
-    usun: &[String],
-    zmien_nazwe: &[(String, String)],
-) -> Result<(), Blad> {
+pub fn po_rozpakowaniu(katalog: &Path, usun: &[String], zmien_nazwe: &[(String, String)]) -> Result<(), Blad> {
     let katalog = system::realpath(katalog.as_os_str()).map_err(|e| Blad::systemu(e, katalog))?;
     for rel in usun {
         let p = w_katalogu(&katalog, rel, "usun")?;
         let meta = fs::symlink_metadata(&p).ok();
-        let jest_link = meta
-            .as_ref()
-            .is_some_and(|m| m.file_type().is_symlink());
+        let jest_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
         let jest_katalog = meta.as_ref().is_some_and(fs::Metadata::is_dir);
         if jest_link || p.is_file() {
             usun_plik_os(&p).map_err(|e| Blad::systemu(e, &p))?;
         } else if jest_katalog {
             usun_drzewo(&p)?;
         } else {
-            return Err(blad_pobierania(format!(
-                "usun: nie ma {rel} w archiwum"
-            )));
+            return Err(blad_pobierania(format!("usun: nie ma {rel} w archiwum")));
         }
     }
     for (stara, nowa) in zmien_nazwe {
         let z = w_katalogu(&katalog, stara, "zmien_nazwe")?;
         let na = w_katalogu(&katalog, nowa, "zmien_nazwe")?;
         if fs::symlink_metadata(&z).is_err() && !z.exists() {
-            return Err(blad_pobierania(format!(
-                "zmien_nazwe: nie ma {stara} w archiwum"
-            )));
+            return Err(blad_pobierania(format!("zmien_nazwe: nie ma {stara} w archiwum")));
         }
         if fs::symlink_metadata(&na).is_ok() || na.exists() {
-            return Err(blad_pobierania(format!(
-                "zmien_nazwe: {nowa} już jest w archiwum"
-            )));
+            return Err(blad_pobierania(format!("zmien_nazwe: {nowa} już jest w archiwum")));
         }
-        if let Some(rodzic) = na.parent() {
-            if !rodzic.as_os_str().is_empty() {
-                utworz_katalogi(rodzic)?;
-            }
+        if let Some(rodzic) = na.parent().filter(|r| !r.as_os_str().is_empty()) {
+            utworz_katalogi(rodzic)?;
         }
         zamien_os(&z, &na).map_err(|e| Blad::systemu2(e, &z, &na))?;
     }
@@ -1389,10 +1295,7 @@ pub fn nazwa_z_adresu(url: &str) -> String {
 
 /// Krótka nazwa katalogu wersji: bez dopisku budowy po „+” (3.13.17+20261021 → 3.13.17).
 pub fn katalog_wersji(wersja: &str) -> String {
-    wersja
-        .split_once('+')
-        .map_or(wersja, |(przed, _)| przed)
-        .to_owned()
+    wersja.split_once('+').map_or(wersja, |(przed, _)| przed).to_owned()
 }
 
 /// `os.replace` z ponowieniem: na Windows antywirus (Defender) przez kilka sekund trzyma świeżo rozpakowane pliki,
@@ -1429,11 +1332,9 @@ pub fn zamien_ponawiaj<E: From<Blad>>(
 /// `os.replace` z ponowieniem na Windows (domyślne wywołanie systemu).
 pub fn zamien(z: &Path, na: &Path, prob: i64) -> Result<(), Blad> {
     let windows = cfg!(windows);
-    let mut podmien = |z: &Path, na: &Path| -> Result<(), Blad> {
-        zamien_os(z, na).map_err(|e| Blad::systemu2(e, z, na))
-    };
-    let mut odmowa =
-        |b: &Blad| -> bool { b.zrodlo_systemu().is_some_and(system::odmowa_dostepu) };
+    let mut podmien =
+        |z: &Path, na: &Path| -> Result<(), Blad> { zamien_os(z, na).map_err(|e| Blad::systemu2(e, z, na)) };
+    let mut odmowa = |b: &Blad| -> bool { b.zrodlo_systemu().is_some_and(system::odmowa_dostepu) };
     let mut czekaj = |s: f64| -> Result<(), Blad> {
         std::thread::sleep(Duration::from_secs_f64(s));
         Ok(())
@@ -1461,18 +1362,16 @@ pub fn zainstaluj<E: From<Blad>>(
 ) -> Result<PathBuf, E> {
     let katalog_narzedzi = system::pathlib(katalog_narzedzi.as_os_str());
     let pobrane = system::pathlib(pobrane.as_os_str());
-    let docelowy = katalog_narzedzi
-        .join(nazwa)
-        .join(katalog_wersji(wersja));
+    let docelowy = katalog_narzedzi.join(nazwa).join(katalog_wersji(wersja));
     let znacznik = docelowy.join(".jarvo-suma");
     let pasek = opcje.pasek;
     let usun_archiwum = opcje.usun_archiwum;
     let wyjscie = &mut *opcje.wyjscie;
-    let postep = &mut opcje.postep;
+    let mut postep = opcje.postep.take();
     if znacznik.is_file() {
         let tekst = czytaj_tekst(&znacznik, Kodowanie::Utf8, 10).map_err(E::from)?;
         if system::py_strip(&tekst) == plik.sha256 {
-            if let Some(cb) = reborrow_postep(&mut *postep) {
+            if let Some(cb) = postep.as_deref_mut() {
                 let rozm = plik.rozmiar.unwrap_or(0);
                 cb(rozm, rozm, &format!("{nazwa} {wersja}"))?;
             }
@@ -1497,7 +1396,7 @@ pub fn zainstaluj<E: From<Blad>>(
             pasek,
         },
         &mut *wyjscie,
-        reborrow_postep(&mut *postep),
+        postep.as_deref_mut(),
     )?;
     let mut nazwa_nowego = system::nazwa(&docelowy).to_os_string();
     nazwa_nowego.push(".new");
@@ -1505,11 +1404,7 @@ pub fn zainstaluj<E: From<Blad>>(
     if nowy.exists() {
         usun_drzewo(&nowy).map_err(E::from)?;
     }
-    let format = plik
-        .format
-        .as_deref()
-        .filter(|f| !f.is_empty())
-        .unwrap_or("zip");
+    let format = plik.format.as_deref().filter(|f| !f.is_empty()).unwrap_or("zip");
     let wynik = (|| -> Result<(), Blad> {
         rozpakuj(&archiwum, &nowy, format, plik.usun_poziom, Some(&nazwa_pliku))?;
         po_rozpakowaniu(&nowy, &plik.usun, &plik.zmien_nazwe)
@@ -1534,10 +1429,10 @@ pub fn zainstaluj<E: From<Blad>>(
         nazwa_starego.push(format!(".stary-{}", czas_unix()));
         let stary = docelowy.with_file_name(nazwa_starego);
         zamien(&docelowy, &stary, 12).map_err(E::from)?;
-        if let Err(c) = usun_drzewo(&stary) {
-            if !matches!(c, Blad::System { .. }) {
-                return Err(E::from(c));
-            }
+        match usun_drzewo(&stary) {
+            Ok(()) => {}
+            Err(c) if matches!(c, Blad::System { .. }) => {}
+            Err(c) => return Err(E::from(c)),
         }
     }
     zamien(&nowy, &docelowy, 12).map_err(E::from)?;
@@ -1565,7 +1460,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
         .fold(0_i64, |a, p| a.saturating_add(p.rozmiar.unwrap_or(0)));
     let pasek = opcje.pasek;
     let wyjscie = &mut *opcje.wyjscie;
-    let postep = &mut opcje.postep;
+    let mut postep = opcje.postep.take();
     let mut przed = 0_i64;
     for p in &model.pliki {
         let cel = w_srodku(&baza, &p.cel).map_err(E::from)?;
@@ -1574,24 +1469,13 @@ pub fn zainstaluj_model<E: From<Blad>>(
         let b = przed;
         let ma_postep = postep.is_some();
         let mut cb = |mam: i64, r: i64, nm: &str| -> Result<(), E> {
-            match reborrow_postep(&mut *postep) {
-                Some(f) => f(
-                    b + mam,
-                    if razem_wszystkie != 0 {
-                        razem_wszystkie
-                    } else {
-                        b + r
-                    },
-                    nm,
-                ),
+            match postep.as_deref_mut() {
+                Some(f) => f(b + mam, if razem_wszystkie != 0 { razem_wszystkie } else { b + r }, nm),
                 None => Ok(()),
             }
         };
-        let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), E>> = if ma_postep {
-            Some(&mut cb)
-        } else {
-            None
-        };
+        let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), E>> =
+            if ma_postep { Some(&mut cb) } else { None };
         pobierz(
             &p.url,
             &cel,
@@ -1609,9 +1493,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
         przed = przed.saturating_add(if rozm != 0 {
             rozm
         } else if cel.is_file() {
-            fs::metadata(&cel)
-                .map(|m| m.len() as i64)
-                .unwrap_or(0)
+            fs::metadata(&cel).map(|m| m.len() as i64).unwrap_or(0)
         } else {
             0
         });
@@ -1667,10 +1549,7 @@ mod testy {
 
     impl Serwer {
         fn nowy(pliki: &[(&str, &[u8])]) -> Self {
-            let lista: HashMap<String, Vec<u8>> = pliki
-                .iter()
-                .map(|(n, d)| ((*n).to_owned(), d.to_vec()))
-                .collect();
+            let lista: HashMap<String, Vec<u8>> = pliki.iter().map(|(n, d)| ((*n).to_owned(), d.to_vec())).collect();
             let pliki = Arc::new(Mutex::new(lista));
             let zapytania = Arc::new(AtomicUsize::new(0));
             let stop = Arc::new(AtomicBool::new(false));
@@ -1800,13 +1679,7 @@ mod testy {
         b.append_data(&mut h, nazwa, dane).unwrap();
     }
 
-    fn dodaj_tar_link(
-        b: &mut tar::Builder<Vec<u8>>,
-        nazwa: &str,
-        cel: &str,
-        typ: EntryType,
-        mode: u32,
-    ) {
+    fn dodaj_tar_link(b: &mut tar::Builder<Vec<u8>>, nazwa: &str, cel: &str, typ: EntryType, mode: u32) {
         let mut h = tar::Header::new_gnu();
         h.set_entry_type(typ);
         h.set_size(0);
@@ -1836,10 +1709,7 @@ mod testy {
     #[test]
     fn nazwa_z_adresu_i_katalog_wersji() {
         let adres = "https://x/a/cpython-3.13.17%2B20261021-x.tar.gz?y=1";
-        assert_eq!(
-            nazwa_z_adresu(adres),
-            "cpython-3.13.17+20261021-x.tar.gz"
-        );
+        assert_eq!(nazwa_z_adresu(adres), "cpython-3.13.17+20261021-x.tar.gz");
         assert_eq!(nazwa_z_adresu("https://x/a/agent%2Bb"), "agent+b");
         assert_eq!(nazwa_z_adresu("https://x/a\\b?q=1"), "b");
         assert_eq!(katalog_wersji("3.13.17+20261021"), "3.13.17");
@@ -2052,18 +1922,8 @@ mod testy {
         assert!(!t.sciezka().join("poza.txt").exists());
         let plik = t.sciezka().join("jq-windows-amd64.exe");
         fs::write(&plik, b"MZ").unwrap();
-        rozpakuj(
-            &plik,
-            &t.sciezka().join("plik"),
-            "plik",
-            0,
-            Some("jq.exe"),
-        )
-        .unwrap();
-        assert_eq!(
-            fs::read(t.sciezka().join("plik").join("jq.exe")).unwrap(),
-            b"MZ"
-        );
+        rozpakuj(&plik, &t.sciezka().join("plik"), "plik", 0, Some("jq.exe")).unwrap();
+        assert_eq!(fs::read(t.sciezka().join("plik").join("jq.exe")).unwrap(), b"MZ");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -2089,11 +1949,8 @@ mod testy {
             let mut zip = zip::ZipWriter::new(plik);
             let opt = zip::write::SimpleFileOptions::default();
             let link = zip::write::SimpleFileOptions::default();
-            zip.start_file(
-                "qpdf-12/lib/libqpdf.so.30.4.2",
-                opt.unix_permissions(0o777),
-            )
-            .unwrap();
+            zip.start_file("qpdf-12/lib/libqpdf.so.30.4.2", opt.unix_permissions(0o777))
+                .unwrap();
             zip.write_all(b"biblioteka").unwrap();
             zip.add_symlink("qpdf-12/lib/libqpdf.so.30", "libqpdf.so.30.4.2", link)
                 .unwrap();
@@ -2102,12 +1959,9 @@ mod testy {
             zip.write_all(b"pandoc").unwrap();
             zip.add_symlink("qpdf-12/bin/pandoc-server", "pandoc-lua", link)
                 .unwrap();
-            zip.add_symlink("qpdf-12/bin/pandoc-lua", "pandoc", link)
-                .unwrap();
-            zip.add_symlink("qpdf-12/share/doc", "../lib", link)
-                .unwrap();
-            zip.start_file("qpdf-12/README", opt.unix_permissions(0o644))
-                .unwrap();
+            zip.add_symlink("qpdf-12/bin/pandoc-lua", "pandoc", link).unwrap();
+            zip.add_symlink("qpdf-12/share/doc", "../lib", link).unwrap();
+            zip.start_file("qpdf-12/README", opt.unix_permissions(0o644)).unwrap();
             zip.write_all(b"r").unwrap();
             zip.finish().unwrap();
         }
@@ -2182,20 +2036,18 @@ mod testy {
             zip.finish().unwrap();
         }
         let kat_petli = t.sciezka().join("r-petla");
-        rozpakuj(&petla, &kat_petli, "zip", 1, None).unwrap();
-        #[cfg(unix)]
-        assert_eq!(
-            fs::read_link(kat_petli.join("k").join("petla")).unwrap(),
-            PathBuf::from(".")
-        );
-        let blad = kopiuj_cele(
-            &[(
-                kat_petli.join("k").join("petla2"),
-                kat_petli.join("k"),
-            )],
-            true,
-        )
-        .unwrap_err();
+        if cfg!(windows) {
+            let blad = rozpakuj(&petla, &kat_petli, "zip", 1, None).unwrap_err();
+            assert!(blad.to_string().contains("pętla"));
+        } else {
+            rozpakuj(&petla, &kat_petli, "zip", 1, None).unwrap();
+            #[cfg(unix)]
+            assert_eq!(
+                fs::read_link(kat_petli.join("k").join("petla")).unwrap(),
+                PathBuf::from(".")
+            );
+        }
+        let blad = kopiuj_cele(&[(kat_petli.join("k").join("petla2"), kat_petli.join("k"))], true).unwrap_err();
         assert!(blad.to_string().contains("pętla"));
     }
 
@@ -2279,19 +2131,9 @@ mod testy {
         let blad = po_rozpakowaniu(&k, &["../poza".to_owned()], &[]).unwrap_err();
         assert!(blad.to_string().contains("ścieżką względną"));
         fs::write(k.join("fastboot.exe"), b"f").unwrap();
-        let blad = po_rozpakowaniu(
-            &k,
-            &[],
-            &[("exiftool.exe".to_owned(), "fastboot.exe".to_owned())],
-        )
-        .unwrap_err();
+        let blad = po_rozpakowaniu(&k, &[], &[("exiftool.exe".to_owned(), "fastboot.exe".to_owned())]).unwrap_err();
         assert!(blad.to_string().contains("fastboot.exe już jest"));
-        let blad = po_rozpakowaniu(
-            &k,
-            &[],
-            &[("nie-ma".to_owned(), "x".to_owned())],
-        )
-        .unwrap_err();
+        let blad = po_rozpakowaniu(&k, &[], &[("nie-ma".to_owned(), "x".to_owned())]).unwrap_err();
         assert!(blad.to_string().contains("zmien_nazwe: nie ma nie-ma"));
         let blad = w_katalogu(&k, "C:/x", "pole").unwrap_err();
         assert!(blad.to_string().contains("ścieżką względną"));
@@ -2361,10 +2203,7 @@ mod testy {
         );
         assert_eq!(proby2, 1);
         let mut podmien3 = |_: &Path, _: &Path| -> Result<(), Blad> {
-            Err(Blad::systemu(
-                io::Error::from(io::ErrorKind::NotFound),
-                Path::new("a"),
-            ))
+            Err(Blad::systemu(io::Error::from(io::ErrorKind::NotFound), Path::new("a")))
         };
         assert!(
             zamien_ponawiaj(
@@ -2402,11 +2241,7 @@ mod testy {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(
-                k.join("a").join("b").join("plik"),
-                fs::Permissions::from_mode(0o400),
-            )
-            .unwrap();
+            fs::set_permissions(k.join("a").join("b").join("plik"), fs::Permissions::from_mode(0o400)).unwrap();
         }
         usun_drzewo(&k).unwrap();
         assert!(!k.exists());
@@ -2416,7 +2251,7 @@ mod testy {
         #[cfg(unix)]
         assert_eq!(
             blad.zrodlo_systemu().map(|e| e.raw_os_error()),
-            Some(20),
+            Some(Some(20)),
             "{blad}"
         );
         #[cfg(windows)]
@@ -2493,9 +2328,11 @@ mod testy {
             .unwrap(),
             kat
         );
-        assert!(fs::read_dir(t.sciezka().join("n").join("uv")).unwrap().all(|w| {
-            !w.unwrap().file_name().to_string_lossy().ends_with(".new")
-        }));
+        assert!(
+            fs::read_dir(t.sciezka().join("n").join("uv"))
+                .unwrap()
+                .all(|w| { !w.unwrap().file_name().to_string_lossy().ends_with(".new") })
+        );
     }
 
     #[test]
@@ -2578,14 +2415,8 @@ mod testy {
             rozmiar: Some(dane.len() as i64),
             format: Some("zip".to_owned()),
             usun_poziom: 1,
-            zmien_nazwe: vec![(
-                "exiftool(-k).exe".to_owned(),
-                "exiftool.exe".to_owned(),
-            )],
-            usun: vec![
-                "sqlite3.exe".to_owned(),
-                "lib64".to_owned(),
-            ],
+            zmien_nazwe: vec![("exiftool(-k).exe".to_owned(), "exiftool.exe".to_owned())],
+            usun: vec!["sqlite3.exe".to_owned(), "lib64".to_owned()],
             ..WpisPliku::default()
         };
         let kat3 = zainstaluj(
@@ -2679,13 +2510,9 @@ mod testy {
             usun_archiwum: false,
             postep: None,
         };
-        let kat = zainstaluj_model("glos", &model, &t.sciezka().join("models"), &mut opcje)
-            .unwrap();
+        let kat = zainstaluj_model("glos", &model, &t.sciezka().join("models"), &mut opcje).unwrap();
         assert_eq!(kat, t.sciezka().join("models").join("glos"));
-        assert_eq!(
-            fs::read(kat.join("meski").join("w.onnx")).unwrap(),
-            tresc
-        );
+        assert_eq!(fs::read(kat.join("meski").join("w.onnx")).unwrap(), tresc);
         let zly = Model {
             katalog: "glos".to_owned(),
             pliki: vec![PlikModelu {
@@ -2695,8 +2522,7 @@ mod testy {
                 rozmiar: Some(tresc.len() as i64),
             }],
         };
-        let blad = zainstaluj_model("glos", &zly, &t.sciezka().join("models"), &mut opcje)
-            .unwrap_err();
+        let blad = zainstaluj_model("glos", &zly, &t.sciezka().join("models"), &mut opcje).unwrap_err();
         assert!(blad.to_string().contains("poza katalog"));
         assert!(!t.sciezka().join("models").join("poza.onnx").exists());
     }
@@ -2748,6 +2574,7 @@ mod testy {
         assert!(blad.to_string().contains("poza katalog"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn usun_plik_po_rozpakowaniu_linku() {
         let t = Katalog::nowy();

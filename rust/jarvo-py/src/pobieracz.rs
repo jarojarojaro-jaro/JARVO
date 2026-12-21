@@ -3,12 +3,12 @@
 
 use std::path::Path;
 
-use jarvo_rdzen::pobieracz as rdzen;
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::pobieracz as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyPermissionError, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, BladWywolania};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Pobieranie narzędzi z przypiętą sumą sha256 (docs/NATYWNIE.md, c3 i L03): pasek postępu, \
                         wznawianie, suma przed rozpakowaniem, bezpieczne archiwa zip i tar, kroki manifestu po \
@@ -69,10 +69,7 @@ impl rdzen::Wyjscie<BladWywolania> for PyWyjscie<'_> {
                 return Err(BladWywolania(e));
             }
         };
-        isatty
-            .call0()
-            .and_then(|w| w.is_truthy())
-            .map_err(BladWywolania)
+        isatty.call0().and_then(|w| w.is_truthy()).map_err(BladWywolania)
     }
 
     fn pisz(&mut self, tekst: &str) -> Result<(), BladWywolania> {
@@ -85,10 +82,7 @@ impl rdzen::Wyjscie<BladWywolania> for PyWyjscie<'_> {
 
     fn oproznij(&mut self) -> Result<(), BladWywolania> {
         let obiekt = self.obiekt()?;
-        obiekt
-            .call_method0("flush")
-            .map(|_| ())
-            .map_err(BladWywolania)
+        obiekt.call_method0("flush").map(|_| ()).map_err(BladWywolania)
     }
 }
 
@@ -243,24 +237,20 @@ fn pobierz<'py>(
     let postep_obiekt = postep.filter(|f| !f.is_none());
     let mut cb = postep_obiekt.map(|f| {
         move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa))
-                .map(|_| ())
-                .map_err(BladWywolania)
+            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> =
-        match cb.as_mut() {
-            Some(f) => Some(f),
-            None => None,
-        };
+    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
+        Some(f) => Some(f),
+        None => None,
+    };
     let opcje = rdzen::OpcjePobierania {
         nazwa: nazwa.as_deref(),
         naglowki: &naglowki,
         proby,
         pasek,
     };
-    let wynik = rdzen::pobierz(url, &cel, sha256, rozmiar, &opcje, &mut wyj, postep_arg)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::pobierz(url, &cel, sha256, rozmiar, &opcje, &mut wyj, postep_arg).map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -313,12 +303,7 @@ fn katalog_wersji(wersja: &str) -> String {
 /// `os.replace` z ponowieniem na Windows (test podmienia `os.replace`, `os.name` i `time.sleep`).
 #[pyfunction]
 #[pyo3(signature = (z, na, prob=12))]
-fn _zamien(
-    py: Python<'_>,
-    z: &Bound<'_, PyAny>,
-    na: &Bound<'_, PyAny>,
-    prob: i64,
-) -> PyResult<()> {
+fn _zamien(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, prob: i64) -> PyResult<()> {
     let z = sciezka_z(z)?;
     let na = sciezka_z(na)?;
     let os = py.import("os")?;
@@ -335,15 +320,10 @@ fn _zamien(
             .map(|_| ())
             .map_err(BladWywolania)
     };
-    let mut odmowa =
-        |e: &BladWywolania| -> bool { e.0.is_instance_of::<PyPermissionError>(py) };
-    let mut czekaj = |s: f64| -> Result<(), BladWywolania> {
-        czas.call_method1("sleep", (s,))
-            .map(|_| ())
-            .map_err(BladWywolania)
-    };
-    rdzen::zamien_ponawiaj(&z, &na, prob, windows, &mut podmien, &mut odmowa, &mut czekaj)
-        .map_err(|e| e.0)
+    let mut odmowa = |e: &BladWywolania| -> bool { e.0.is_instance_of::<PyPermissionError>(py) };
+    let mut czekaj =
+        |s: f64| -> Result<(), BladWywolania> { czas.call_method1("sleep", (s,)).map(|_| ()).map_err(BladWywolania) };
+    rdzen::zamien_ponawiaj(&z, &na, prob, windows, &mut podmien, &mut odmowa, &mut czekaj).map_err(|e| e.0)
 }
 
 /// Narzędzie z wpisu manifestu do `katalog_narzedzi/nazwa/<wersja bez dopisku budowy>`.
@@ -368,31 +348,20 @@ fn zainstaluj<'py>(
     let postep_obiekt = postep.filter(|f| !f.is_none());
     let mut cb = postep_obiekt.map(|f| {
         move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa))
-                .map(|_| ())
-                .map_err(BladWywolania)
+            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> =
-        match cb.as_mut() {
-            Some(f) => Some(f),
-            None => None,
-        };
+    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
+        Some(f) => Some(f),
+        None => None,
+    };
     let mut opcje = rdzen::OpcjeInstalacji {
         pasek,
         wyjscie: &mut wyj,
         usun_archiwum,
         postep: postep_arg,
     };
-    let wynik = rdzen::zainstaluj(
-        nazwa,
-        wersja,
-        &wpis,
-        &katalog_narzedzi,
-        &pobrane,
-        &mut opcje,
-    )
-    .map_err(|e| e.0)?;
+    let wynik = rdzen::zainstaluj(nazwa, wersja, &wpis, &katalog_narzedzi, &pobrane, &mut opcje).map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -414,24 +383,20 @@ fn zainstaluj_model<'py>(
     let postep_obiekt = postep.filter(|f| !f.is_none());
     let mut cb = postep_obiekt.map(|f| {
         move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa))
-                .map(|_| ())
-                .map_err(BladWywolania)
+            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> =
-        match cb.as_mut() {
-            Some(f) => Some(f),
-            None => None,
-        };
+    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
+        Some(f) => Some(f),
+        None => None,
+    };
     let mut opcje = rdzen::OpcjeInstalacji {
         pasek,
         wyjscie: &mut wyj,
         usun_archiwum: false,
         postep: postep_arg,
     };
-    let wynik = rdzen::zainstaluj_model(nazwa, &model, &katalog_modeli, &mut opcje)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::zainstaluj_model(nazwa, &model, &katalog_modeli, &mut opcje).map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -451,11 +416,7 @@ fn _w_srodku<'py>(
 
 /// Czy ścieżka leży w katalogu (bez względu na wielkość liter na Windows).
 #[pyfunction]
-fn _wewnatrz(
-    py: Python<'_>,
-    katalog: &Bound<'_, PyAny>,
-    sciezka: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _wewnatrz(py: Python<'_>, katalog: &Bound<'_, PyAny>, sciezka: &Bound<'_, PyAny>) -> PyResult<bool> {
     let katalog = sciezka_z(katalog)?;
     let sciezka = sciezka_z(sciezka)?;
     py_wynik(py, rdzen::wewnatrz(&katalog, &sciezka))
