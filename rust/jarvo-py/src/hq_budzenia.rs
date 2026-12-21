@@ -14,6 +14,9 @@ pub const OPIS: &str = "Wiersze budzenia kanbana w sesji członka wątku (docs/H
                         formatowanie wiadomości budzenia, raport rutyny, zdarzenia api_server z kanban.db; logika \
                         w jarvo-rdzen (rust/jarvo-rdzen/src/hq_budzenia.rs).";
 
+type WynikFormatowania = (Py<PyAny>, Vec<Py<PyAny>>);
+type ZwrotFormatowania = Result<WynikFormatowania, BladBudzenia<BladWywolania>>;
+
 fn domyslny_pusty() -> Py<PyAny> {
     Python::attach(|py| PyString::new(py, "").into_any().unbind())
 }
@@ -119,7 +122,8 @@ fn parsuj<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bo
     let modul = modul_budzenia(py)?;
     let tekst_obj = str_or_pusty(py, tekst)?;
     let tekst = tekst_obj.bind(py);
-    let m = modul.getattr("WZOR")?.call_method1("match", (tekst,))?;
+    let dopasuj = modul.getattr("WZOR")?.getattr("match")?;
+    let m = dopasuj.call1((tekst,))?;
     if !m.is_truthy()? {
         return Ok(None);
     }
@@ -147,16 +151,14 @@ fn parsuj<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bo
     out.set_item("tytul", tytul)?;
     out.set_item("wykonawca", wykonawca)?;
     out.set_item("tablica", tablica)?;
-    let w = modul
-        .getattr("WYNIK")?
-        .call_method1("search", (tekst, m.call_method0("end")?))?;
+    let wyszukaj = modul.getattr("WYNIK")?.getattr("search")?;
+    let w = wyszukaj.call1((tekst, m.call_method0("end")?))?;
     if w.is_truthy()? {
         let wynik = w.call_method1("group", (1,))?.call_method0("strip")?;
         out.set_item("wynik", wynik)?;
     }
-    let u = modul
-        .getattr("UWAGI")?
-        .call_method1("search", (tekst, m.call_method0("end")?))?;
+    let wyszukaj = modul.getattr("UWAGI")?.getattr("search")?;
+    let u = wyszukaj.call1((tekst, m.call_method0("end")?))?;
     if u.is_truthy()? {
         let uwagi = u.call_method1("group", (1,))?.call_method0("strip")?;
         out.set_item("uwagi", uwagi)?;
@@ -168,8 +170,9 @@ fn parsuj<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bo
 #[pyfunction]
 fn rutyna<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
     let modul = modul_budzenia(py)?;
+    let dopasuj = modul.getattr("RUTYNA")?.getattr("match")?;
     let pierwszy = str_or_pusty(py, tekst)?;
-    let m = modul.getattr("RUTYNA")?.call_method1("match", (pierwszy.bind(py),))?;
+    let m = dopasuj.call1((pierwszy.bind(py),))?;
     if !m.is_truthy()? {
         return Ok(None);
     }
@@ -224,8 +227,7 @@ fn formatuj_budzenie<'py>(
     let contains = py.import("operator")?.getattr("contains")?;
     let rodzaje = py.import("builtins")?.getattr("set")?.call0()?;
 
-    let mut iter1 = zdarzenia.try_iter()?;
-    while let Some(element) = iter1.next() {
+    for element in zdarzenia.try_iter()? {
         let e = element?;
         let kind1 = e.call_method1("get", ("kind",))?;
         let s1 = str_or_pusty(py, &kind1)?;
@@ -261,8 +263,7 @@ fn formatuj_budzenie<'py>(
 
     let mut wynik = PyString::new(py, "").into_any().unbind();
     let mut uwagi = PyString::new(py, "").into_any().unbind();
-    let mut iter2 = zdarzenia.try_iter()?;
-    while let Some(element) = iter2.next() {
+    for element in zdarzenia.try_iter()? {
         let e = element?;
         let payload1 = e.call_method1("get", ("payload",))?;
         let payload = if payload1.is_instance_of::<PyDict>() {
@@ -360,7 +361,10 @@ fn sql_do_py<'py>(py: Python<'py>, wartosc: &rdzen::SqlWartosc) -> PyResult<Boun
         rdzen::SqlWartosc::Null => py.None().into_bound(py),
         rdzen::SqlWartosc::Integer(i) => PyInt::new(py, *i).into_any(),
         rdzen::SqlWartosc::Real(f) => PyFloat::new(py, *f).into_any(),
-        rdzen::SqlWartosc::Tekst(bajty) => PyString::new(py, &String::from_utf8_lossy(bajty)).into_any(),
+        rdzen::SqlWartosc::Tekst(bajty) => {
+            let tekst = String::from_utf8_lossy(bajty);
+            PyString::new(py, tekst.as_ref()).into_any()
+        }
         rdzen::SqlWartosc::Blob(bajty) => PyBytes::new(py, bajty).into_any(),
     })
 }
@@ -538,8 +542,8 @@ fn zbierz_budzenia<'py>(
         let mut formatuj = |task_id: &str,
                             zdarzenia: &[rdzen::ZdarzenieDane<Py<PyAny>>],
                             zadanie: Option<&rdzen::ZadanieDane>|
-         -> Result<(Py<PyAny>, Vec<Py<PyAny>>), BladBudzenia<BladWywolania>> {
-            Python::attach(|py| -> PyResult<(Py<PyAny>, Vec<Py<PyAny>>)> {
+         -> ZwrotFormatowania {
+            Python::attach(|py| -> PyResult<WynikFormatowania> {
                 let modul = modul_budzenia(py)?;
                 let funkcja = modul.getattr("formatuj_budzenie")?;
                 let lista = PyList::empty(py);

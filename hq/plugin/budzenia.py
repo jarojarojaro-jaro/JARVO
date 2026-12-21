@@ -15,17 +15,20 @@ from jarvo.jarvo_rdzen.hq_budzenia import (OPIS_ZDARZENIA, RUTYNA, STATUSY, STAT
                                            formatuj_budzenie, json, parsuj, re, rutyna, sqlite3, zbierz_budzenia)
 
 
+_NAZWY_NATYWNE = frozenset(_hq_budzenia.__dict__)
+
+
 class _ModulBudzenia(type(_sys)):
     """Moduł wtyczki dzieli podmieniane stałe i funkcje z modułem natywnym (monkeypatch jak w Pythonie)."""
 
     def __setattr__(self, nazwa, wartosc):
         super().__setattr__(nazwa, wartosc)
-        if hasattr(_hq_budzenia, nazwa):
+        if nazwa in _NAZWY_NATYWNE:
             setattr(_hq_budzenia, nazwa, wartosc)
 
     def __delattr__(self, nazwa):
         super().__delattr__(nazwa)
-        if hasattr(_hq_budzenia, nazwa):
+        if nazwa in _NAZWY_NATYWNE and hasattr(_hq_budzenia, nazwa):
             delattr(_hq_budzenia, nazwa)
 
 

@@ -750,30 +750,15 @@ impl SqlWartosc {
 }
 
 /// Tekst błędu CPython dla niepoprawnego UTF-8 w kolumnie SQLite: C-string kończy się na pierwszym zerze,
-/// a każdy bajt spoza poprawnej sekwencji UTF-8 zastępuje U+FFFD (jak `surrogateescape` z zamianą surogatów).
+/// a każdy bajt od 0x80 w górę zastępuje U+FFFD (sprawdzone na Pythonie 3.12 i 3.14).
 fn tekst_nieutf8(bajty: &[u8]) -> String {
     let koniec = bajty.iter().position(|&b| b == 0).unwrap_or(bajty.len());
-    let bajty = &bajty[..koniec];
     let mut wynik = String::new();
-    let mut i = 0;
-    while i < bajty.len() {
-        match std::str::from_utf8(&bajty[i..]) {
-            Ok(reszta) => {
-                wynik.push_str(reszta);
-                break;
-            }
-            Err(blad) => {
-                let poprawnych = blad.valid_up_to();
-                if poprawnych > 0 {
-                    if let Ok(czesc) = std::str::from_utf8(&bajty[i..i + poprawnych]) {
-                        wynik.push_str(czesc);
-                    }
-                    i += poprawnych;
-                } else {
-                    wynik.push('\u{FFFD}');
-                    i += 1;
-                }
-            }
+    for &bajt in &bajty[..koniec] {
+        if bajt < 0x80 {
+            wynik.push(bajt as char);
+        } else {
+            wynik.push('\u{FFFD}');
         }
     }
     wynik
@@ -1837,6 +1822,13 @@ mod testy {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(tekst, "Could not decode to UTF-8 column 'payload' with text '\u{FFFD}'");
+        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu::<()>("payload", b"ok \xc3\xa9 \xff") else {
+            panic!("oczekiwano bledu SQLite");
+        };
+        assert_eq!(
+            tekst,
+            "Could not decode to UTF-8 column 'payload' with text 'ok \u{FFFD}\u{FFFD} \u{FFFD}'"
+        );
     }
 
     #[test]
