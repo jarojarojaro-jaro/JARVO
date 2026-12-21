@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::nadzorca as rdzen;
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
-use pyo3::exceptions::{PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PyTimeoutError, PyValueError};
+use pyo3::exceptions::{
+    PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PySystemExit, PyTimeoutError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
@@ -374,7 +376,7 @@ impl rdzen::Sluchacz for SluchaczPy {
                 .getattr("dacl")
                 .ok()
                 .and_then(|v| v.is_truthy().ok())
-                .unwrap_or(true)
+                .unwrap_or(false)
         })
     }
 }
@@ -472,20 +474,16 @@ fn uruchom_popen_py<'py>(
     plik: Option<&Bound<'py, PyAny>>,
     breakaway: &AtomicBool,
     log: &dyn Fn(&str),
-) -> Result<Py<PyAny>, rdzen::BladProcesu> {
-    let sub = subprocess_modul(py).map_err(|e| rdzen::BladProcesu::Inny(err_str(py, &e)))?;
-    let popen = sub
-        .getattr("Popen")
-        .map_err(|e| rdzen::BladProcesu::Inny(err_str(py, &e)))?;
-    let args = PyTuple::new(py, [argv.clone()]).map_err(|e| rdzen::BladProcesu::Inny(err_str(py, &e)))?;
+) -> PyResult<Py<PyAny>> {
+    let sub = subprocess_modul(py)?;
+    let popen = sub.getattr("Popen")?;
+    let args = PyTuple::new(py, [argv.clone()])?;
     let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'py, PyAny>> {
         let kwargs = zbuduj_kwargs_popen(py, cwd, env, plik, !WINDOWS, flagi)?;
         popen.call(args.clone(), Some(&kwargs))
     };
     if !WINDOWS {
-        return wywolaj(None)
-            .map(Bound::unbind)
-            .map_err(|e| klasyfikuj_blad_procesu(py, e));
+        return wywolaj(None).map(Bound::unbind);
     }
     let flagi = rdzen::CREATE_NO_WINDOW | rdzen::CREATE_NEW_PROCESS_GROUP;
     if breakaway.load(Ordering::Acquire) {
@@ -497,14 +495,12 @@ fn uruchom_popen_py<'py>(
                     log("nadzorca: job rodzica nie pozwala na CREATE_BREAKAWAY_FROM_JOB, startuję bez tej flagi");
                     return Ok(p.unbind());
                 }
-                Err(e2) => return Err(klasyfikuj_blad_procesu(py, e2)),
+                Err(e2) => return Err(e2),
             },
-            Err(e) => return Err(klasyfikuj_blad_procesu(py, e)),
+            Err(e) => return Err(e),
         }
     }
-    wywolaj(Some(flagi))
-        .map(Bound::unbind)
-        .map_err(|e| klasyfikuj_blad_procesu(py, e))
+    wywolaj(Some(flagi)).map(Bound::unbind)
 }
 
 fn klasyfikuj_blad_procesu(py: Python<'_>, e: PyErr) -> rdzen::BladProcesu {
@@ -555,7 +551,8 @@ impl rdzen::Procesy for PySasiedzi {
                 Some(plik_bound),
                 breakaway,
                 log,
-            );
+            )
+            .map_err(|e| klasyfikuj_blad_procesu(py, e));
             let _ = plik_bound.call_method0("close");
             wynik.map(|obj| Box::new(ProcesPy { obj }) as Box<dyn rdzen::Proces>)
         })
@@ -1020,46 +1017,7 @@ impl rdzen::Sasiedzi for PySasiedzi {
     }
 
     fn znacznik_planowanego_stopu(&self, python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad> {
-        if pidy.is_empty() {
-            return Ok(());
-        }
-        Python::attach(|py| {
-            let sub = subprocess_modul(py).map_err(|e| self.blad_tekstu(py, e))?;
-            let run = sub.getattr("run").map_err(|e| self.blad_tekstu(py, e))?;
-            let argv = PyList::new(
-                py,
-                [
-                    python.to_string_lossy().into_owned(),
-                    "-m".to_owned(),
-                    "gateway.systemd_stop_mark".to_owned(),
-                    pidy[0].to_string(),
-                ],
-            )
-            .map_err(|e| self.blad_tekstu(py, e))?;
-            let kwargs = PyDict::new(py);
-            kwargs
-                .set_item("env", dict_z_par(py, env).map_err(|e| self.blad_tekstu(py, e))?)
-                .map_err(|e| self.blad_tekstu(py, e))?;
-            kwargs
-                .set_item("stdin", sub.getattr("DEVNULL").map_err(|e| self.blad_tekstu(py, e))?)
-                .map_err(|e| self.blad_tekstu(py, e))?;
-            kwargs
-                .set_item("stdout", sub.getattr("DEVNULL").map_err(|e| self.blad_tekstu(py, e))?)
-                .map_err(|e| self.blad_tekstu(py, e))?;
-            kwargs
-                .set_item("stderr", sub.getattr("DEVNULL").map_err(|e| self.blad_tekstu(py, e))?)
-                .map_err(|e| self.blad_tekstu(py, e))?;
-            kwargs.set_item("timeout", 30).map_err(|e| self.blad_tekstu(py, e))?;
-            if WINDOWS {
-                kwargs
-                    .set_item("creationflags", rdzen::CREATE_NO_WINDOW)
-                    .map_err(|e| self.blad_tekstu(py, e))?;
-            }
-            let args = PyTuple::new(py, [argv]).map_err(|e| self.blad_tekstu(py, e))?;
-            run.call(args, Some(&kwargs))
-                .map(|_| ())
-                .map_err(|e| self.blad_tekstu(py, e))
-        })
+        rdzen::uruchom_znacznik_stopu(python, env, pidy)
     }
 
     fn srodowisko_jarva(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
@@ -1111,20 +1069,16 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
         przerwanie: &dyn rdzen::Przerwanie,
     ) -> Result<Box<dyn rdzen::Polaczenie>, rdzen::BladPol> {
         if rodzina == "AF_PIPE" {
-            return Python::attach(|py| {
-                let winapi = py.import("_winapi").map_err(|e| py_do_bladpol(py, e))?;
-                let connection = py
-                    .import("multiprocessing.connection")
-                    .map_err(|e| py_do_bladpol(py, e))?;
-                let h = winapi
-                    .call_method1("CreateFile", (adres,))
-                    .map_err(|e| py_do_bladpol(py, e))?;
-                let pc = connection
-                    .getattr("PipeConnection")
-                    .and_then(|f| f.call1((h,)))
-                    .map_err(|e| py_do_bladpol(py, e))?;
-                Ok(Box::new(PolaczeniePy { obj: pc.unbind() }) as Box<dyn rdzen::Polaczenie>)
-            });
+            #[cfg(windows)]
+            {
+                return rdzen::potoki::polacz(adres, limit, przerwanie)
+                    .map(|p| Box::new(p) as Box<dyn rdzen::Polaczenie>);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (adres, limit, przerwanie);
+                return Err(rdzen::BladPol::Ose("AF_PIPE jest tylko na Windows".to_owned()));
+            }
         }
         Python::attach(|py| {
             let socket_mod = py.import("socket").map_err(|e| py_do_bladpol(py, e))?;
@@ -1303,7 +1257,7 @@ struct DziennikObj {
     sciezka: PathBuf,
     maks: u64,
     kopie: u32,
-    plik: rdzen::DziennikPlik,
+    plik: Arc<rdzen::DziennikPlik>,
 }
 
 #[pymethods]
@@ -1318,7 +1272,7 @@ impl DziennikObj {
             sciezka: p.clone(),
             maks,
             kopie,
-            plik: rdzen::DziennikPlik::nowy(&p, maks, kopie),
+            plik: Arc::new(rdzen::DziennikPlik::nowy(&p, maks, kopie)),
         })
     }
 
@@ -1338,21 +1292,10 @@ impl DziennikObj {
     }
 
     fn otworz(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        if let Some(katalog) = self.sciezka.parent()
-            && !katalog.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(katalog).map_err(|e| wyjatek(py, Blad::systemu(e, katalog)))?;
-        }
-        let mut opcje = std::fs::OpenOptions::new();
-        opcje.write(true).create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600);
-        }
-        let plik = opcje
-            .open(&self.sciezka)
-            .map_err(|e| wyjatek(py, Blad::systemu(e, &self.sciezka)))?;
+        let sciezka = self.sciezka.clone();
+        let plik = py
+            .detach(move || rdzen::otworz_plik_logu(&sciezka))
+            .map_err(|b| wyjatek(py, b))?;
         let os = py.import("os")?;
         #[cfg(unix)]
         {
@@ -1374,15 +1317,77 @@ impl DziennikObj {
         }
     }
 
-    fn dopisz(&self, tekst: &str) {
-        use rdzen::Dziennik as _;
-        self.plik.dopisz(tekst);
+    fn dopisz(&self, py: Python<'_>, tekst: &str) {
+        let plik = self.plik.clone();
+        let tekst = tekst.to_owned();
+        py.detach(move || {
+            use rdzen::Dziennik as _;
+            plik.dopisz(&tekst);
+        });
     }
 
     #[pyo3(signature = (wymus=false))]
     fn rotuj(&self, py: Python<'_>, wymus: bool) -> PyResult<bool> {
-        use rdzen::Dziennik as _;
-        self.plik.rotuj(wymus).map_err(|b| wyjatek(py, b))
+        let plik = self.plik.clone();
+        let wynik = py.detach(move || {
+            use rdzen::Dziennik as _;
+            plik.rotuj(wymus)
+        });
+        wynik.map_err(|b| wyjatek(py, b))
+    }
+}
+
+#[cfg(windows)]
+#[pyclass(module = "jarvo.nadzorca", name = "_PotokPolaczenie")]
+struct PolaczenieWinObj {
+    p: rdzen::potoki::Potok,
+}
+
+#[cfg(windows)]
+fn bladpol_do_py(py: Python<'_>, b: rdzen::BladPol) -> PyErr {
+    match b {
+        rdzen::BladPol::Timeout => PyTimeoutError::new_err("kanał nadzorcy: brak odpowiedzi w terminie"),
+        rdzen::BladPol::Uwierzytelnienie => PyPermissionError::new_err("uwierzytelnienie kanału"),
+        rdzen::BladPol::Eof => PyEOFError::new_err("koniec kanału"),
+        rdzen::BladPol::Ose(m) => PyOSError::new_err(m),
+        rdzen::BladPol::Wartosc(m) => PyValueError::new_err(m),
+        rdzen::BladPol::Inny(m) => PyRuntimeError::new_err(m),
+    }
+}
+
+#[cfg(windows)]
+#[pymethods]
+impl PolaczenieWinObj {
+    fn send_bytes(&self, py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<()> {
+        let bajty = if let Ok(b) = dane.cast::<PyBytes>() {
+            b.as_bytes().to_vec()
+        } else {
+            dane.extract::<Vec<u8>>()?
+        };
+        let p = self.p.clone();
+        py.detach(move || p.send_bytes(&bajty))
+            .map_err(|b| bladpol_do_py(py, b))
+    }
+
+    #[pyo3(signature = (maks=None))]
+    fn recv_bytes(&self, py: Python<'_>, maks: Option<usize>) -> PyResult<Py<PyAny>> {
+        let p = self.p.clone();
+        let dane = py
+            .detach(move || p.recv_bytes(maks))
+            .map_err(|b| bladpol_do_py(py, b))?;
+        Ok(PyBytes::new(py, &dane).into_any().unbind())
+    }
+
+    fn poll(&self, py: Python<'_>, timeout: f64) -> PyResult<bool> {
+        let p = self.p.clone();
+        py.detach(move || p.poll(timeout))
+            .map_err(|b| bladpol_do_py(py, b))
+    }
+
+    fn close(&self, py: Python<'_>) -> PyResult<()> {
+        let p = self.p.clone();
+        py.detach(move || p.close())
+            .map_err(|b| bladpol_do_py(py, b))
     }
 }
 
@@ -1390,7 +1395,9 @@ impl DziennikObj {
 struct SluchaczObj {
     adres: String,
     gniazdo: Mutex<Option<Py<PyAny>>>,
-    potok: Mutex<Option<Py<PyAny>>>,
+    #[cfg(windows)]
+    potok: Mutex<Option<Arc<rdzen::potoki::PotokWlasciciela>>>,
+    #[cfg(windows)]
     dacl: bool,
 }
 
@@ -1399,14 +1406,22 @@ impl SluchaczObj {
     #[new]
     fn new(py: Python<'_>, adres: String, rodzina: String) -> PyResult<Self> {
         if rodzina == "AF_PIPE" {
-            let conn = py.import("multiprocessing.connection")?;
-            let potok = conn.getattr("PipeListener")?.call1((adres.as_str(),))?;
-            return Ok(SluchaczObj {
-                adres,
-                gniazdo: Mutex::new(None),
-                potok: Mutex::new(Some(potok.unbind())),
-                dacl: true,
-            });
+            #[cfg(windows)]
+            {
+                let potok = rdzen::potoki::PotokWlasciciela::nowy(&adres).map_err(|b| wyjatek(py, b))?;
+                let dacl = potok.dacl();
+                return Ok(SluchaczObj {
+                    adres,
+                    gniazdo: Mutex::new(None),
+                    potok: Mutex::new(Some(Arc::new(potok))),
+                    dacl,
+                });
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (py, adres, rodzina);
+                return Err(PyOSError::new_err("AF_PIPE jest tylko na Windows"));
+            }
         }
         let socket_mod = py.import("socket")?;
         let os = py.import("os")?;
@@ -1429,7 +1444,9 @@ impl SluchaczObj {
         Ok(SluchaczObj {
             adres,
             gniazdo: Mutex::new(Some(s.unbind())),
+            #[cfg(windows)]
             potok: Mutex::new(None),
+            #[cfg(windows)]
             dacl: true,
         })
     }
@@ -1441,7 +1458,14 @@ impl SluchaczObj {
 
     #[getter]
     fn dacl(&self) -> bool {
-        self.dacl
+        #[cfg(windows)]
+        {
+            self.dacl
+        }
+        #[cfg(not(windows))]
+        {
+            true
+        }
     }
 
     fn accept(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -1454,10 +1478,21 @@ impl SluchaczObj {
             let c = conn.getattr("Connection")?.call1((fd,))?;
             return Ok(c.unbind());
         }
-        if let Some(p) = self.potok.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            return Ok(p.bind(py).call_method0("accept")?.unbind());
+        #[cfg(windows)]
+        {
+            let potok = self
+                .potok
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+                .ok_or_else(|| PyRuntimeError::new_err("słuchacz kanału zamknięty"))?;
+            let wynik = py.detach(move || potok.accept()).map_err(|b| wyjatek(py, b))?;
+            return Ok(Py::new(py, PolaczenieWinObj { p: wynik })?.into_any());
         }
-        Err(PyRuntimeError::new_err("słuchacz kanału zamknięty"))
+        #[cfg(not(windows))]
+        {
+            Err(PyRuntimeError::new_err("słuchacz kanału zamknięty"))
+        }
     }
 
     fn close(&self, py: Python<'_>) -> PyResult<()> {
@@ -1466,8 +1501,11 @@ impl SluchaczObj {
             let os = py.import("os")?;
             let _ = os.call_method1("unlink", (self.adres.as_str(),));
         }
-        if let Some(p) = self.potok.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = p.bind(py).call_method0("close");
+        #[cfg(windows)]
+        {
+            if let Some(p) = self.potok.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                p.close();
+            }
         }
         Ok(())
     }
@@ -2336,32 +2374,16 @@ impl NadzorcaObj {
         let u_obj = s.getattr("u")?;
         let argv = u_obj.getattr("argv")?;
         let cwd = u_obj.getattr("cwd")?;
-        let sub = subprocess_modul(py)?;
-        let popen = sub.getattr("Popen")?;
-        let args = PyTuple::new(py, [argv])?;
-        let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'py, PyAny>> {
-            let kwargs = zbuduj_kwargs_popen(py, Some(&cwd), Some(env), Some(plik), !WINDOWS, flagi)?;
-            popen.call(args.clone(), Some(&kwargs))
-        };
-        if !WINDOWS {
-            return Ok(wywolaj(None)?.unbind());
-        }
-        let flagi = rdzen::CREATE_NO_WINDOW | rdzen::CREATE_NEW_PROCESS_GROUP;
-        if self.rdzen.breakaway() {
-            match wywolaj(Some(flagi | rdzen::CREATE_BREAKAWAY_FROM_JOB)) {
-                Ok(p) => Ok(p.unbind()),
-                Err(e) if e.is_instance_of::<PyPermissionError>(py) => {
-                    let p = wywolaj(Some(flagi))?;
-                    self.rdzen.ustaw_breakaway(false);
-                    self.rdzen
-                        .log("nadzorca: job rodzica nie pozwala na CREATE_BREAKAWAY_FROM_JOB, startuję bez tej flagi");
-                    Ok(p.unbind())
-                }
-                Err(e) => Err(e),
-            }
-        } else {
-            Ok(wywolaj(Some(flagi))?.unbind())
-        }
+        let log = |tekst: &str| self.rdzen.log(tekst);
+        uruchom_popen_py(
+            py,
+            &argv,
+            Some(&cwd),
+            Some(env),
+            Some(plik),
+            self.rdzen.breakaway_atomic(),
+            &log,
+        )
     }
 
     #[getter]
@@ -2713,6 +2735,16 @@ impl rdzen::GlowneZaleznosci for GlownePy {
     fn uruchom_serwis(&self, u: &Uklad, env: &[(String, String)], uslugi: Vec<rdzen::Usluga>) -> Result<i32, Blad> {
         Python::attach(|py| self.uruchom_serwis_py(py, u, env, uslugi))
     }
+
+    fn tlumacz(&self, tekst: &str) -> String {
+        Python::attach(|py| {
+            py.import("argparse")
+                .and_then(|m| m.getattr("_"))
+                .and_then(|f| f.call1((tekst,)))
+                .and_then(|v| v.extract::<String>())
+                .unwrap_or_else(|_| tekst.to_owned())
+        })
+    }
 }
 
 impl GlownePy {
@@ -2889,11 +2921,14 @@ fn main(py: Python<'_>, argv: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
     let z = PySasiedzi::nowy();
     let glowne = GlownePy { z: z.clone() };
     let syg = Sygnaty::nowy();
-    let wynik = rdzen::main(&args, &glowne, &syg);
+    let wynik = rdzen::main_z_wynikiem(&args, &glowne, &syg);
     if let Some(err) = syg.zabierz(py) {
         return Err(err);
     }
-    Ok(wynik)
+    if wynik.wyjscie {
+        return Err(PySystemExit::new_err(wynik.kod));
+    }
+    Ok(wynik.kod)
 }
 
 #[pyfunction]
@@ -3087,13 +3122,14 @@ fn uslugi_jarva(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) ->
 }
 
 #[pyfunction]
-fn _odcisk(pid: Option<i64>) -> Option<String> {
-    rdzen::odcisk_procesu(pid)
+fn _odcisk(py: Python<'_>, pid: Option<i64>) -> Option<String> {
+    py.detach(|| rdzen::odcisk_procesu(pid))
 }
 
 #[pyfunction]
 fn _odcisk_bsd(py: Python<'_>, pid: i64) -> PyResult<Py<PyAny>> {
-    match rdzen::odcisk_bsd(pid) {
+    let wynik = py.detach(|| rdzen::odcisk_bsd(pid));
+    match wynik {
         rdzen::WynikOdcisk::Napis(s) => Ok(PyString::new(py, &s).into_any().unbind()),
         rdzen::WynikOdcisk::Brak => Ok(py.None()),
         rdzen::WynikOdcisk::Niedostepne => Ok(PyBool::new(py, false).to_owned().into_any().unbind()),
@@ -3101,46 +3137,47 @@ fn _odcisk_bsd(py: Python<'_>, pid: i64) -> PyResult<Py<PyAny>> {
 }
 
 #[pyfunction]
-fn _odcisk_ps(pid: i64) -> Option<String> {
-    rdzen::odcisk_ps(pid)
+fn _odcisk_ps(py: Python<'_>, pid: i64) -> Option<String> {
+    py.detach(|| rdzen::odcisk_ps(pid))
 }
 
 #[pyfunction]
-fn _nazwa_procesu(pid: i64) -> Option<String> {
-    rdzen::nazwa_procesu(pid)
+fn _nazwa_procesu(py: Python<'_>, pid: i64) -> Option<String> {
+    py.detach(|| rdzen::nazwa_procesu(pid))
 }
 
 #[pyfunction]
-fn dzieci(pid: i64) -> Vec<(i64, String)> {
-    rdzen::dzieci(pid)
+fn dzieci(py: Python<'_>, pid: i64) -> Vec<(i64, String)> {
+    py.detach(|| rdzen::dzieci(pid))
 }
 
 #[pyfunction]
 #[pyo3(signature = (pid, odcisk=None))]
-fn _zabij_pid(pid: i64, odcisk: Option<String>) -> bool {
-    rdzen::zabij_pid(pid, odcisk.as_deref())
+fn _zabij_pid(py: Python<'_>, pid: i64, odcisk: Option<String>) -> bool {
+    py.detach(move || rdzen::zabij_pid(pid, odcisk.as_deref()))
 }
 
 #[pyfunction]
-fn _lagodnie(pid: i64) -> bool {
-    rdzen::lagodnie(pid)
+fn _lagodnie(py: Python<'_>, pid: i64) -> bool {
+    py.detach(|| rdzen::lagodnie(pid))
 }
 
 #[pyfunction]
-fn _skrot(sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
+fn _skrot(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(sciezka)?;
-    Ok(rdzen::skrot_sciezki(&p))
+    Ok(py.detach(move || rdzen::skrot_sciezki(&p)))
 }
 
 #[pyfunction]
-fn adres_kanalu(u: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
+fn adres_kanalu(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
     let u = uklad_z(u)?;
-    Ok(rdzen::adres_kanalu(&u))
+    Ok(py.detach(move || rdzen::adres_kanalu(&u)))
 }
 
 #[pyfunction]
-fn potok_bramy(dane: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(rdzen::potok_bramy(&sciezka_z(dane)?))
+fn potok_bramy(py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<String> {
+    let p = sciezka_z(dane)?;
+    Ok(py.detach(move || rdzen::potok_bramy(&p)))
 }
 
 #[pyfunction]
@@ -3163,8 +3200,9 @@ fn zapytaj_brame(py: Python<'_>, dane: &Bound<'_, PyAny>, polecenie: &str, limit
 }
 
 #[pyfunction]
-fn port_api_bramy(dane: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
-    Ok(rdzen::port_api_bramy(&sciezka_z(dane)?))
+fn port_api_bramy(py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    let p = sciezka_z(dane)?;
+    Ok(py.detach(move || rdzen::port_api_bramy(&p)))
 }
 
 #[pyfunction]
@@ -3219,51 +3257,12 @@ fn panel_gotowy(py: Python<'_>, adres: &str, dane: &Bound<'_, PyAny>, limit: f64
 }
 
 #[pyfunction]
-fn _bez_sekretow(tekst: &str) -> String {
-    rdzen::bez_sekretow(tekst)
-}
-
-#[pyfunction]
-fn _powod_bramy(dane: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
-    Ok(rdzen::powod_bramy(&sciezka_z(dane)?))
-}
-
-#[pyfunction]
-fn _port_panelu(env: &Bound<'_, PyAny>) -> PyResult<i64> {
-    let pary = pary_z_obj(env)?;
-    rdzen::port_panelu(&pary).map_err(|b| Python::attach(|py| wyjatek(py, b)))
-}
-
-#[pyfunction]
-fn _iso(t: Option<f64>) -> Option<String> {
-    rdzen::iso(t)
-}
-
-#[pyfunction]
-fn _kod_tekst(kod: i32) -> String {
-    rdzen::kod_tekst(kod)
-}
-
-#[pyfunction]
-fn _opis_wlasciciela(pid: Option<i64>, nazwa: Option<String>) -> String {
-    rdzen::opis_wlasciciela(pid, nazwa.as_deref())
-}
-
-#[pyfunction]
-fn _ta_sama_sciezka(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let a = sciezka_z(a)?;
-    let b = sciezka_z(b)?;
-    Ok(rdzen::ta_sama_sciezka(
-        a.to_string_lossy().as_ref(),
-        b.to_string_lossy().as_ref(),
-    ))
-}
-
-#[pyfunction]
 #[pyo3(signature = (u, powod=""))]
 fn oznacz_zatrzymanie(py: Python<'_>, u: &Bound<'_, PyAny>, powod: &str) -> PyResult<()> {
     let u = uklad_z(u)?;
-    rdzen::oznacz_zatrzymanie(&u, powod).map_err(|b| wyjatek(py, b))
+    let powod = powod.to_owned();
+    py.detach(move || rdzen::oznacz_zatrzymanie(&u, &powod))
+        .map_err(|b| wyjatek(py, b))
 }
 
 #[pyfunction]
@@ -3281,46 +3280,16 @@ fn zdejmij_zatrzymanie(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn zatrzymany(u: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn zatrzymany(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
-    Ok(rdzen::zatrzymany(&u))
+    Ok(py.detach(move || rdzen::zatrzymany(&u)))
 }
 
 #[pyfunction]
 fn stan_z_pliku(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let u = uklad_z(u)?;
-    let v = rdzen::stan_z_pliku(&u);
+    let v = py.detach(move || rdzen::stan_z_pliku(&u));
     Ok(z_json(py, &v)?.unbind())
-}
-
-#[pyfunction]
-fn _komunikat_zatrzymany(u: &Bound<'_, PyAny>) -> PyResult<String> {
-    let u = uklad_z(u)?;
-    Ok(rdzen::komunikat_zatrzymany(&u))
-}
-
-#[pyfunction]
-fn _komunikat_juz_dziala(u: &Bound<'_, PyAny>) -> PyResult<String> {
-    let u = uklad_z(u)?;
-    Ok(rdzen::komunikat_juz_dziala(&u))
-}
-
-#[pyfunction]
-#[pyo3(signature = (checkout, *argumenty))]
-fn _argv_hermesa(py: Python<'_>, checkout: &Bound<'_, PyAny>, argumenty: &Bound<'_, PyTuple>) -> PyResult<Vec<String>> {
-    let checkout = sciezka_z(checkout)?;
-    let argumenty = str_lista(argumenty.as_any())?;
-    let z = PySasiedzi::nowy();
-    match rdzen::Sasiedzi::argv_hermesa(z.as_ref(), &checkout, &argumenty) {
-        Ok(w) => Ok(w),
-        Err(b) => {
-            if let Some(err) = z.zabierz(py) {
-                Err(err)
-            } else {
-                Err(wyjatek(py, b))
-            }
-        }
-    }
 }
 
 /// Wypełnia podmoduł `nadzorca`.
@@ -3344,56 +3313,11 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("WATKI_WEKTOROW", rdzen::WATKI_WEKTOROW)?;
     m.add("CZAS_ZATRZYMANIA", rdzen::CZAS_ZATRZYMANIA)?;
     m.add("ZNACZNIK_ZATRZYMANIA", rdzen::ZNACZNIK_ZATRZYMANIA)?;
-    m.add("_CREATE_NO_WINDOW", rdzen::CREATE_NO_WINDOW)?;
-    m.add("_CREATE_NEW_PROCESS_GROUP", rdzen::CREATE_NEW_PROCESS_GROUP)?;
-    m.add("_CREATE_BREAKAWAY_FROM_JOB", rdzen::CREATE_BREAKAWAY_FROM_JOB)?;
-    m.add("_MAKS_GNIAZDA", rdzen::MAKS_GNIAZDA)?;
-    m.add("_MAKS_WIADOMOSCI", rdzen::MAKS_WIADOMOSCI)?;
-    m.add("_LIMIT_ROZMOWY", rdzen::LIMIT_ROZMOWY)?;
-    m.add("_TAKT_KANALU", rdzen::TAKT_KANALU)?;
-    m.add("_KOD_CTRL_BREAK", rdzen::KOD_CTRL_BREAK)?;
 
-    for (nazwa, modul) in [
-        ("argparse", "argparse"),
-        ("hashlib", "hashlib"),
-        ("json", "json"),
-        ("os", "os"),
-        ("queue", "queue"),
-        ("re", "re"),
-        ("secrets", "secrets"),
-        ("shutil", "shutil"),
-        ("signal", "signal"),
-        ("socket", "socket"),
-        ("stat", "stat"),
-        ("struct", "struct"),
-        ("subprocess", "subprocess"),
-        ("sys", "sys"),
-        ("tempfile", "tempfile"),
-        ("threading", "threading"),
-        ("time", "time"),
-    ] {
-        if let Ok(md) = py.import(modul) {
-            m.add(nazwa, md)?;
-        }
-    }
-    let _ = py.import("http.client");
-    m.add("http", py.import("http")?)?;
-    let _ = py.import("urllib.error");
-    let _ = py.import("urllib.request");
-    m.add("urllib", py.import("urllib")?)?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    m.add("Callable", py.import("typing")?.getattr("Callable")?)?;
-    m.add("dataclass", py.import("dataclasses")?.getattr("dataclass")?)?;
-    let datetime = py.import("datetime")?;
-    m.add("datetime", datetime.getattr("datetime")?)?;
-    m.add("timezone", datetime.getattr("timezone")?)?;
-    m.add("partial", py.import("functools")?.getattr("partial")?)?;
-    m.add("connection", py.import("multiprocessing.connection")?)?;
     let moduly = py.import("sys")?.getattr("modules")?;
     let nazwa = m.name()?.to_string_lossy().into_owned();
     let prefiks = nazwa.strip_suffix(".nadzorca").unwrap_or(&nazwa).to_owned();
     m.add("przenosne", moduly.get_item(format!("{prefiks}.przenosne"))?)?;
-    m.add("sprzatanie_kart", py.import("jarvo.sprzatanie_kart")?)?;
     m.add("srodowisko", moduly.get_item(format!("{prefiks}.srodowisko"))?)?;
     let sciezki = moduly.get_item(format!("{prefiks}.sciezki"))?;
     m.add("LINUX", sciezki.getattr("LINUX")?)?;
@@ -3402,19 +3326,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BladUkladu", sciezki.getattr("BladUkladu")?)?;
     m.add("Uklad", sciezki.getattr("Uklad")?)?;
     m.add("uklad", sciezki.getattr("uklad")?)?;
-    if WINDOWS {
-        m.add("ctypes", py.import("ctypes")?)?;
-        m.add("msvcrt", py.import("msvcrt")?)?;
-        m.add("wintypes", py.import("ctypes.wintypes")?)?;
+    #[cfg(windows)]
+    {
+        m.add_function(wrap_pyfunction!(_sid_uzytkownika, m)?)?;
     }
-    let re = py.import("re")?;
-    m.add(
-        "_SEKRETY",
-        re.call_method1(
-            "compile",
-            (r"\b\d{6,}:[A-Za-z0-9_-]{25,}|\b(?:sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{12,}|[A-Za-z0-9_-]{32,}",),
-        )?,
-    )?;
     m.add("BladNadzorcy", py.get_type::<BladNadzorcy>())?;
     m.add("NadzorcaJuzDziala", py.get_type::<NadzorcaJuzDziala>())?;
     m.add("NadzorcaNieDziala", py.get_type::<NadzorcaNieDziala>())?;
@@ -3452,19 +3367,15 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(http_gotowa, m)?)?;
     m.add_function(wrap_pyfunction!(wlasciciel_portu, m)?)?;
     m.add_function(wrap_pyfunction!(panel_gotowy, m)?)?;
-    m.add_function(wrap_pyfunction!(_bez_sekretow, m)?)?;
-    m.add_function(wrap_pyfunction!(_powod_bramy, m)?)?;
-    m.add_function(wrap_pyfunction!(_port_panelu, m)?)?;
-    m.add_function(wrap_pyfunction!(_iso, m)?)?;
-    m.add_function(wrap_pyfunction!(_kod_tekst, m)?)?;
-    m.add_function(wrap_pyfunction!(_opis_wlasciciela, m)?)?;
-    m.add_function(wrap_pyfunction!(_ta_sama_sciezka, m)?)?;
     m.add_function(wrap_pyfunction!(oznacz_zatrzymanie, m)?)?;
     m.add_function(wrap_pyfunction!(zdejmij_zatrzymanie, m)?)?;
     m.add_function(wrap_pyfunction!(zatrzymany, m)?)?;
     m.add_function(wrap_pyfunction!(stan_z_pliku, m)?)?;
-    m.add_function(wrap_pyfunction!(_komunikat_zatrzymany, m)?)?;
-    m.add_function(wrap_pyfunction!(_komunikat_juz_dziala, m)?)?;
-    m.add_function(wrap_pyfunction!(_argv_hermesa, m)?)?;
     Ok(())
+}
+
+#[cfg(windows)]
+#[pyfunction]
+fn _sid_uzytkownika(py: Python<'_>) -> Option<String> {
+    py.detach(|| rdzen::sid_uzytkownika())
 }
