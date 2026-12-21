@@ -402,14 +402,8 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
             .getattr("zatrzymaj_karte")
             .and_then(|f| f.call((karta,), Some(&kwargs)))
             .map_err(BladWywolania)?;
-        let zatrzymane: Vec<String> = wynik
-            .get_item(0)
-            .and_then(|v| v.extract())
-            .map_err(BladWywolania)?;
-        let zywe: Vec<String> = wynik
-            .get_item(1)
-            .and_then(|v| v.extract())
-            .map_err(BladWywolania)?;
+        let zatrzymane: Vec<String> = wynik.get_item(0).and_then(|v| v.extract()).map_err(BladWywolania)?;
+        let zywe: Vec<String> = wynik.get_item(1).and_then(|v| v.extract()).map_err(BladWywolania)?;
         Ok((zatrzymane, zywe))
     }
 }
@@ -489,9 +483,7 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     fn polecenie_stop(&mut self) -> Result<i64, BladWywolania> {
         let py = self.py;
         let funkcja = wartosc_modulu(py, "polecenie_stop").map_err(BladWywolania)?;
-        let wynik = funkcja
-            .call1((&self.u, &self.a, &self.ot))
-            .map_err(BladWywolania)?;
+        let wynik = funkcja.call1((&self.u, &self.a, &self.ot)).map_err(BladWywolania)?;
         wynik.extract::<i64>().map_err(BladWywolania)
     }
 
@@ -512,7 +504,7 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
 
     fn wpis(&mut self, plik: &Path, id: &Value) -> Result<Option<Value>, BladWywolania> {
         let py = self.py;
-        let plugin = self.plugin().map_err(BladWywolania)?;
+        let plugin = self.plugin()?;
         let plugin = plugin.bind(py);
         let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
         let id = z_json(py, id).map_err(BladWywolania)?;
@@ -529,7 +521,7 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
 
     fn slowa_frazy(&mut self, fraza: &Value) -> Result<bool, BladWywolania> {
         let py = self.py;
-        let plugin = self.plugin().map_err(BladWywolania)?;
+        let plugin = self.plugin()?;
         let plugin = plugin.bind(py);
         let fraza = z_json(py, fraza).map_err(BladWywolania)?;
         let wynik = plugin
@@ -539,14 +531,9 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
         wynik.is_truthy().map_err(BladWywolania)
     }
 
-    fn szukaj(
-        &mut self,
-        plik: &Path,
-        q: &Value,
-        agent: Option<&Value>,
-    ) -> Result<Value, BladWywolania> {
+    fn szukaj(&mut self, plik: &Path, q: &Value, agent: Option<&Value>) -> Result<Value, BladWywolania> {
         let py = self.py;
-        let plugin = self.plugin().map_err(BladWywolania)?;
+        let plugin = self.plugin()?;
         let plugin = plugin.bind(py);
         let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
         let q = z_json(py, q).map_err(BladWywolania)?;
@@ -563,7 +550,7 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
 
     fn dzien_ok(&mut self, dzien: &Value) -> Result<bool, BladWywolania> {
         let py = self.py;
-        let plugin = self.plugin().map_err(BladWywolania)?;
+        let plugin = self.plugin()?;
         let plugin = plugin.bind(py);
         let dzien = z_json(py, dzien).map_err(BladWywolania)?;
         let wzor = plugin.getattr("DZIEN_RE").map_err(BladWywolania)?;
@@ -571,14 +558,9 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
         wynik.is_truthy().map_err(BladWywolania)
     }
 
-    fn lista(
-        &mut self,
-        plik: &Path,
-        dzien: Option<&Value>,
-        agent: Option<&Value>,
-    ) -> Result<Value, BladWywolania> {
+    fn lista(&mut self, plik: &Path, dzien: Option<&Value>, agent: Option<&Value>) -> Result<Value, BladWywolania> {
         let py = self.py;
-        let plugin = self.plugin().map_err(BladWywolania)?;
+        let plugin = self.plugin()?;
         let plugin = plugin.bind(py);
         let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
         let dzien = match dzien {
@@ -765,11 +747,7 @@ fn polecenie_flota(
     rdzen::polecenie_flota(&mut argumenty, &mut zaleznosci, &mut wyjscie, &mut zegar, &stany).map_err(|e| e.0)
 }
 
-fn dodaj_argumenty(
-    py: Python<'_>,
-    parser: &Bound<'_, PyAny>,
-    argumenty: &[rdzen::SpecArgumentu],
-) -> PyResult<()> {
+fn dodaj_argumenty(py: Python<'_>, parser: &Bound<'_, PyAny>, argumenty: &[rdzen::SpecArgumentu]) -> PyResult<()> {
     for arg in argumenty {
         let kwargs = PyDict::new(py);
         if let Some(metavar) = arg.metavar {

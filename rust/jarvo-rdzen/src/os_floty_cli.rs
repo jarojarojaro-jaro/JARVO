@@ -351,7 +351,7 @@ pub fn trafien(n: i64) -> String {
     }
     let m10 = n.rem_euclid(10);
     let m100 = n.rem_euclid(100);
-    if matches!(m10, 2 | 3 | 4) && !matches!(m100, 12 | 13 | 14) {
+    if matches!(m10, 2..=4) && !matches!(m100, 12..=14) {
         format!("{n} trafienia")
     } else {
         format!("{n} trafień")
