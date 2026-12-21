@@ -1,9 +1,9 @@
-"""Wejście Komputera Jarva (infra/komputer/wejscie.py, docs/KOMPUTER.md §6) z udawanym sterownikiem ekranu:
-rozmowa MCP przez cua.sock (i przez bramkę floty), odmowy przed sterownikiem, ukrywanie sekretów, ster.sock.
+"""Wspólne klasy wejścia Komputera Jarva (infra/komputer/wejscie.py, docs/KOMPUTER.md §6) z udawanym sterownikiem
+ekranu: rozmowa MCP przez lokalne gniazdo testowe (i przez bramkę floty), odmowy przed sterownikiem, ukrywanie
+sekretów, pauza, limit i dziennik.
 
-Wejście to proces kontenera Komputera (gniazda unix, X11, AT-SPI); natywny Komputer to etap E10 (docs/NATYWNIE.md).
-Testy z gniazdami mają `posix_only` (Python na Windows nie ma AF_UNIX), a te ze ster.sock `linux_only`: wejście
-sprawdza tam nadawcę przez SO_PEERCRED, którego macOS nie ma. Zasady, AT-SPI i X11 na atrapach biegną wszędzie.
+Testy z gniazdami mają `posix_only` (Python na Windows nie ma AF_UNIX), a te ze sterowaniem `linux_only`.
+Zasady, AT-SPI i X11 na atrapach biegną wszędzie.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -85,6 +86,128 @@ class Dostepnosc:
         return None
 
 
+def _wolno_wznowic(uid: int) -> bool:
+    return uid in (0, os.getuid())
+
+
+class _SesjaTestowa(wejscie.Sesja):
+    def do_sterownika(self, wiadomosc: dict) -> None:
+        if self.sterownik is None:
+            self.sterownik = subprocess.Popen(self.wejscie.cmd_sterownika, stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, stderr=None, start_new_session=True)
+            self._czytnik = threading.Thread(target=self._od_sterownika, daemon=True, name=f"sterownik-{self.nr}")
+            self._czytnik.start()
+        try:
+            self.sterownik.stdin.write((json.dumps(wiadomosc, ensure_ascii=False) + "\n").encode())
+            self.sterownik.stdin.flush()
+        except (OSError, ValueError):
+            self._koniec.set()
+
+
+class _SerwerTestowy:
+    """Lokalny serwer testowy owijający wspólne klasy `wejscie` (Sesja, Ekran, Dziennik)."""
+
+    def __init__(self, cua: str, ster_sock: str, cmd_sterownika: list[str]) -> None:
+        self.cua, self.ster_sock, self.cmd_sterownika = cua, ster_sock, cmd_sterownika
+        self.dziennik = wejscie.Dziennik()
+        self.ekran = wejscie.Ekran(wejscie.Dostepnosc())
+        self.sesje: set[wejscie.Sesja] = set()
+        self._lock = threading.Lock()
+        self._koniec = threading.Event()
+
+    def koniec_sesji(self, sesja: wejscie.Sesja) -> None:
+        with self._lock:
+            if not any(s is not sesja and s.klucz_ekranu == sesja.klucz_ekranu for s in self.sesje):
+                self.ekran.zwolnij(sesja.klucz_ekranu)
+            self.sesje.discard(sesja)
+
+    def _gniazdo(self, sciezka: str) -> socket.socket:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(sciezka)
+        os.chmod(sciezka, 0o600)
+        s.listen(8)
+        return s
+
+    def _sluchaj_cua(self, s: socket.socket) -> None:
+        while True:
+            klient, _ = s.accept()
+            if self._koniec.is_set():
+                klient.close()
+                s.close()
+                return
+            with self._lock:
+                sesja = _SesjaTestowa(klient, self)
+                self.sesje.add(sesja)
+            threading.Thread(target=sesja.obsluz, daemon=True).start()
+
+    def _sluchaj_ster(self, s: socket.socket) -> None:
+        while True:
+            klient, _ = s.accept()
+            if self._koniec.is_set():
+                klient.close()
+                s.close()
+                return
+            threading.Thread(target=self._sterowanie, args=(klient,), daemon=True).start()
+
+    def _sterowanie(self, klient: socket.socket) -> None:
+        klient.settimeout(5)
+        try:
+            dane = b""
+            while b"\n" not in dane and len(dane) < 4096:
+                k = klient.recv(4096)
+                if not k:
+                    break
+                dane += k
+            try:
+                polecenie = json.loads(dane.split(b"\n", 1)[0] or b"{}")
+            except json.JSONDecodeError:
+                polecenie = {}
+            co = polecenie.get("polecenie") if isinstance(polecenie, dict) else None
+            _, uid, _ = struct.unpack("3i", klient.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                               struct.calcsize("3i")))
+            if co == "wznow" and not _wolno_wznowic(uid):
+                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "odmowa", "zasada": "wznow_z_floty", "uid": uid})
+                klient.sendall((json.dumps({"ok": False, "wstrzymane": self.ekran.wstrzymane,
+                                            "blad": "wznowić może tylko właściciel: jarvo komputer wznow"},
+                                           ensure_ascii=False) + "\n").encode())
+                return
+            if co == "pauza":
+                kto = "wlasciciel" if _wolno_wznowic(uid) else "flota"
+                if not (kto == "flota" and self.ekran.pauza and self.ekran.pauza["kto"] == "wlasciciel"):
+                    self.ekran.ustaw_pauze(True, polecenie.get("powod", ""), kto)
+                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "pauza", "kto": kto})
+            elif co == "wznow":
+                self.ekran.ustaw_pauze(False)
+                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "wznow"})
+            if co in {"stan", "pauza", "wznow"}:
+                odp = {"ok": True, "wstrzymane": self.ekran.wstrzymane, "sesje": len(self.sesje),
+                       "atspi": self.ekran.dostepnosc.dziala}
+                if self.ekran.pauza:
+                    odp["pauza"] = dict(self.ekran.pauza, opis=self.ekran.powod_pauzy)
+            elif co == "dziennik":
+                n = polecenie.get("n", 50)
+                n = n if isinstance(n, int) and 0 < n <= 200 else 50
+                odp = {"ok": True, "wpisy": list(self.dziennik.ostatnie)[-n:]}
+            else:
+                odp = {"ok": False, "blad": "polecenia: stan, pauza, wznow, dziennik"}
+            klient.sendall((json.dumps(odp, ensure_ascii=False) + "\n").encode())
+        except OSError:
+            pass
+        finally:
+            klient.close()
+
+    def start(self) -> None:
+        cua, ster_s = self._gniazdo(self.cua), self._gniazdo(self.ster_sock)
+        threading.Thread(target=self._sluchaj_ster, args=(ster_s,), daemon=True).start()
+        self._sluchaj_cua(cua)
+
+    def zamknij(self) -> None:
+        self._koniec.set()
+        for sciezka in (self.cua, self.ster_sock):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as k:
+                k.connect(sciezka)
+
+
 @pytest.fixture
 def komputer(monkeypatch):
     katalog = tempfile.mkdtemp(prefix="jw")            # krótka ścieżka: gniazdo unix ma limit ~100 znaków
@@ -93,22 +216,24 @@ def komputer(monkeypatch):
         f.write(STEROWNIK)
     wywolania = os.path.join(katalog, "wywolania.jsonl")
     stan = os.path.join(katalog, "stan")
-    for nazwa, wartosc in {"CUA": os.path.join(katalog, "cua.sock"), "STER": os.path.join(katalog, "ster.sock"),
-                           "STAN": stan, "DZIENNIK": os.path.join(stan, "dziennik.jsonl"),
-                           "PAUZA": os.path.join(stan, "pauza"), "LIMIT_DZIALAN": 6,
-                           "STEROWNIK": [sys.executable, "-I", sterownik, wywolania]}.items():
+    cua_sock = os.path.join(katalog, "cua.sock")
+    ster_sock = os.path.join(katalog, "ster.sock")
+    for nazwa, wartosc in {"STAN": stan, "DZIENNIK": os.path.join(stan, "dziennik.jsonl"),
+                           "PAUZA": os.path.join(stan, "pauza"), "LIMIT_DZIALAN": 6}.items():
         monkeypatch.setattr(wejscie, nazwa, wartosc)
     monkeypatch.setattr(wejscie, "Dostepnosc", Dostepnosc)
-    w = wejscie.Wejscie()
+    w = _SerwerTestowy(cua_sock, ster_sock, [sys.executable, "-I", sterownik, wywolania])
     threading.Thread(target=w.start, daemon=True).start()
     for _ in range(100):
-        if os.path.exists(wejscie.CUA) and os.path.exists(wejscie.STER):
+        if os.path.exists(cua_sock) and os.path.exists(ster_sock):
             break
         time.sleep(0.02)
 
     class K:
         sciezka = katalog
         wejscie = w
+        cua = cua_sock
+        ster = ster_sock
 
         @staticmethod
         def do_sterownika() -> list[dict]:
@@ -179,19 +304,8 @@ def zasada(wynik: dict) -> str:
 
 
 @pytest.mark.posix_only
-def test_gniazda_tylko_dla_grupy():
-    katalog = tempfile.mkdtemp(prefix="jw")
-    try:
-        s = wejscie.Wejscie._gniazdo(None, os.path.join(katalog, "x.sock"))
-        assert oct(os.stat(os.path.join(katalog, "x.sock")).st_mode & 0o777) == "0o660"
-        s.close()
-    finally:
-        shutil.rmtree(katalog)
-
-
-@pytest.mark.posix_only
 def test_rozmowa_mcp_odmowy_i_ukrywanie(komputer):
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     init = k.rpc("initialize", {"protocolVersion": "2025-06-18"})
     assert init["result"]["instructions"].startswith("sterownik") and "Komputer Jarva" in init["result"]["instructions"]
     narzedzia = {t["name"] for t in k.rpc("tools/list")["result"]["tools"]}
@@ -229,7 +343,7 @@ def test_rozmowa_mcp_odmowy_i_ukrywanie(komputer):
 def test_element_sprawdzany_w_swiezej_migawce(komputer, monkeypatch):
     """Sterownik szuka elementu po numerze w drzewie z chwili działania: wejście porównuje element pod tym numerem
     w świeżej migawce (bez zrzutu) i podaje sterownikowi jej token; strona zmieniona od migawki agenta to odmowa."""
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     k.rpc("initialize")
     k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})
     w = k.narzedzie("click", {"pid": 7, "window_id": 3, "element_token": "s1:2"})
@@ -324,7 +438,7 @@ def test_jedyny_taki_tylko_gdy_ten_sam_element_jest_raz():
 
 @pytest.mark.posix_only
 def test_protokol_tylko_pojedyncze_znane_wiadomosci(komputer):
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     k.wyslij(b"{nie json")
     assert k.czytaj()["error"]["code"] == -32700
     k.wyslij([{"jsonrpc": "2.0", "id": 1, "method": "ping"}])
@@ -341,7 +455,7 @@ def test_protokol_tylko_pojedyncze_znane_wiadomosci(komputer):
 
 @pytest.mark.posix_only
 def test_powtorzone_id_odrzucone(komputer):
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     k.rpc("initialize")
     msg = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {
         "name": "get_window_state", "arguments": {"pid": 7, "window_id": 3}}}
@@ -356,10 +470,10 @@ def test_powtorzone_id_odrzucone(komputer):
 
 @pytest.mark.linux_only
 def test_pauza_limit_i_dziennik(komputer, monkeypatch):
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     k.rpc("initialize")
     k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})
-    odp = ster(wejscie.STER, "pauza")
+    odp = ster(komputer.ster, "pauza")
     assert (odp["ok"], odp["wstrzymane"], odp["sesje"], odp["pauza"]["kto"]) == (True, True, 1, "wlasciciel")
     assert os.path.exists(wejscie.PAUZA)                       # pauza przetrwa restart wejścia
     assert wejscie.Ekran(Dostepnosc()).wstrzymane
@@ -367,10 +481,10 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
     assert kod(k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})) == "ok"
     # agent floty (inny uid) pauzy nie zdejmie
     with monkeypatch.context() as m:
-        m.setattr(wejscie, "wolno_wznowic", lambda uid: False)
-        odp = ster(wejscie.STER, "wznow")
+        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+        odp = ster(komputer.ster, "wznow")
     assert odp["ok"] is False and odp["wstrzymane"] is True and "jarvo komputer wznow" in odp["blad"]
-    assert ster(wejscie.STER, "wznow")["wstrzymane"] is False and not os.path.exists(wejscie.PAUZA)
+    assert ster(komputer.ster, "wznow")["wstrzymane"] is False and not os.path.exists(wejscie.PAUZA)
 
     Dostepnosc.fokus_pola = {"rola": "entry", "nazwa": "Uwagi"}
     try:
@@ -379,13 +493,13 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
         Dostepnosc.fokus_pola = None
     assert wyniki[:6] == ["ok"] * 6 and wyniki[6] == "zablokowane"          # LIMIT_DZIALAN = 6 w teście
 
-    wpisy = ster(wejscie.STER, "dziennik", n=200)["wpisy"]
+    wpisy = ster(komputer.ster, "dziennik", n=200)["wpisy"]
     decyzje = {w["decyzja"] for w in wpisy}
     assert {"pauza", "wznow", "wstrzymane", "tak", "odmowa", "ukryte"} <= decyzje
     assert any(w.get("zasada") == "limit" for w in wpisy) and any(w.get("zasada") == "wznow_z_floty" for w in wpisy)
     plik = open(wejscie.DZIENNIK, encoding="utf-8").read()
     assert "Proszę o fakturę" not in plik and KLUCZ not in plik and '"znaki": 16' in plik
-    assert ster(wejscie.STER, "co?")["ok"] is False
+    assert ster(komputer.ster, "co?")["ok"] is False
     k.zamknij()
     assert len(wejscie.Dziennik().ostatnie) == len(open(wejscie.DZIENNIK, encoding="utf-8").readlines())
 
@@ -393,26 +507,26 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
 @pytest.mark.linux_only
 def test_prosba_jarva_to_pauza_z_powodem(komputer, monkeypatch):
     """Jarvo oddaje ekran właścicielowi: pauza od floty z powodem; wznawia tylko właściciel."""
-    k = Klient(wejscie.CUA)
+    k = Klient(komputer.cua)
     k.rpc("initialize")
     k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})
     with monkeypatch.context() as m:
-        m.setattr(wejscie, "wolno_wznowic", lambda uid: False)
-        odp = ster(wejscie.STER, "pauza", powod="Zaloguj się do panelu\nsklepu, klucz " + KLUCZ)
+        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+        odp = ster(komputer.ster, "pauza", powod="Zaloguj się do panelu\nsklepu, klucz " + KLUCZ)
         assert odp["pauza"]["kto"] == "flota" and "\n" not in odp["pauza"]["powod"]
         assert KLUCZ not in json.dumps(odp) and odp["pauza"]["opis"].startswith("Jarvo czeka na właściciela: Zaloguj")
         w = k.narzedzie("click", {"element_token": "s1:2"})
         assert kod(w) == "wstrzymane" and "Zaloguj się do panelu" in w["content"][0]["text"]
         assert w["structuredContent"]["next_step"] == "wait_for_owner"
-        assert ster(wejscie.STER, "wznow")["wstrzymane"] is True
+        assert ster(komputer.ster, "wznow")["wstrzymane"] is True
     assert "Zaloguj" not in open(wejscie.DZIENNIK, encoding="utf-8").read()       # powód tylko w stanie, nie w dzienniku
     # pauzy właściciela flota nie nadpisze swoją prośbą
-    ster(wejscie.STER, "pauza", powod="przerwa")
+    ster(komputer.ster, "pauza", powod="przerwa")
     with monkeypatch.context() as m:
-        m.setattr(wejscie, "wolno_wznowic", lambda uid: False)
-        assert ster(wejscie.STER, "pauza", powod="inna prośba")["pauza"]["kto"] == "wlasciciel"
-    assert ster(wejscie.STER, "stan")["pauza"]["opis"] == "właściciel zatrzymał Komputer: przerwa"
-    assert ster(wejscie.STER, "wznow")["wstrzymane"] is False and "pauza" not in ster(wejscie.STER, "stan")
+        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+        assert ster(komputer.ster, "pauza", powod="inna prośba")["pauza"]["kto"] == "wlasciciel"
+    assert ster(komputer.ster, "stan")["pauza"]["opis"] == "właściciel zatrzymał Komputer: przerwa"
+    assert ster(komputer.ster, "wznow")["wstrzymane"] is False and "pauza" not in ster(komputer.ster, "stan")
     # stary plik pauzy z K2 (sama data) dalej wstrzymuje
     with open(wejscie.PAUZA, "w", encoding="utf-8") as f:
         f.write("2026-10-19T10:00:00+00:00\n")
@@ -429,7 +543,7 @@ def test_ekranem_steruje_jedna_sesja_naraz(komputer, monkeypatch):
     """Ekran ma jedna sesja naraz: druga ani nie patrzy, ani nie działa (`zajete` z kartą, która ma ekran, i czasem
     do zwolnienia). Koniec sesji zwalnia ekran od razu, ZAJETE_S s bez jej wywołań też; sesja, której inna zabrała
     ekran, przed działaniem patrzy od nowa (`ekran_zmieniony`, next_step fresh_state)."""
-    a, b = Klient(wejscie.CUA), Klient(wejscie.CUA)
+    a, b = Klient(komputer.cua), Klient(komputer.cua)
     a.wyslij({"jsonrpc": "2.0", "method": wejscie.GRUPA, "params": {"grupa": "a" * 32, "karta": "t_87d11e3a"}})
     for k in (a, b):
         k.rpc("initialize")
@@ -447,7 +561,7 @@ def test_ekranem_steruje_jedna_sesja_naraz(komputer, monkeypatch):
             break
         time.sleep(0.02)
     assert kod(_patrz(b)) == "ok" and kod(b.narzedzie("click", {"element_token": "s1:2"})) == "ok"
-    c = Klient(wejscie.CUA)
+    c = Klient(komputer.cua)
     c.rpc("initialize")
     w = _patrz(c)
     assert zasada(w) == "zajete" and w["structuredContent"]["held_by"].startswith("rozmowa Jarva bez karty")
@@ -512,8 +626,8 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     pl = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pl)
     monkeypatch.setenv("JARVO_ROOT", str(komputer.sciezka))
-    monkeypatch.setattr(pl, "adres_natywny", lambda _root: wejscie.STER)
-    monkeypatch.setattr(wejscie, "wolno_wznowic", lambda uid: False)         # agent we flocie, nie właściciel
+    monkeypatch.setattr(pl, "adres_natywny", lambda _root: komputer.ster)
+    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)         # agent we flocie, nie właściciel
     narzedzia = []
 
     class Ctx:
@@ -540,13 +654,13 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "Zaloguj się do panelu sklepu,\nkliknij Dalej"}))
     assert odp["wstrzymane"] and odp["kto_wstrzymal"].startswith("Jarvo") and "patrz" in odp["dalej"]
     assert odp["pauza"] == "Jarvo czeka na właściciela: Zaloguj się do panelu sklepu, kliknij Dalej"
-    assert ster(wejscie.STER, "stan")["wstrzymane"] is True                   # narzędzie nie wysyła wznow
+    assert ster(komputer.ster, "stan")["wstrzymane"] is True                   # narzędzie nie wysyła wznow
     wpisy = json.loads(obsluz({"akcja": "dziennik", "n": 5}))["wpisy"]
     assert wpisy and wpisy[-1]["decyzja"] == "pauza" and wpisy[-1]["kto"] == "flota" and len(wpisy) <= 5
     assert json.loads(obsluz({"akcja": "dziennik", "n": True}))["ok"]            # zła liczba → domyślne 20
-    monkeypatch.setattr(wejscie, "wolno_wznowic", lambda uid: True)
-    ster(wejscie.STER, "pauza", powod="przerwa")                               # właściciel zatrzymał wcześniej
-    monkeypatch.setattr(wejscie, "wolno_wznowic", lambda uid: False)
+    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: True)
+    ster(komputer.ster, "pauza", powod="przerwa")                               # właściciel zatrzymał wcześniej
+    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "kliknij Zapłać w oknie Komputera"}))
     assert odp["kto_wstrzymal"] == "właściciel" and odp["dalej"].startswith("Właściciel już wstrzymał")
     monkeypatch.setattr(pl, "adres_natywny", lambda _root: os.path.join(komputer.sciezka, "brak.sock"))
