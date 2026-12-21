@@ -135,8 +135,9 @@ def test_local_ai_zapisz_chroni_extra_body_lekkiego_i_stan_pomija_lekki(tmp_path
         return list(klucze)
 
     monkeypatch.setattr(telefon, "ustaw_w_profilach", _atrapa_ustaw)
-    w = local_ai._zapisz(u, {"wlaczony": True, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1"},
-                         {"qwen3-1-7b": {"context_length": 65536}})
+    monkeypatch.setattr(telefon, "restart_bramy_gdy_wolno", lambda _u: ("odłożony", "test"))
+    w = local_ai.wlacz(u, "http://127.0.0.1:8080/v1", nazwa="Local AI",
+                       lista={"qwen3-1-7b": {"context_length": 65536}})
     assert "jarvo" in wywolane
     assert lekki_profil.PROFIL not in wywolane
     assert lekki_profil.PROFIL not in w["agenci"]
