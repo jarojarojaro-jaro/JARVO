@@ -35,9 +35,6 @@ pub const CZAS_POLECENIA: f64 = 30.0;
 type Uchwyt = isize;
 const UCHWYT_ZAMKNIETY: Uchwyt = -1;
 
-/// Wywołanie po zamknięciu potoku (w wiązaniu ustawia `threading.Event`).
-pub type Zamkniecie = Arc<dyn Fn() + Send + Sync>;
-
 /// Błąd polecenia CDP: odrzucone polecenie, zamknięty potok, odłączony cel albo przerwane czekanie.
 #[derive(Debug)]
 pub enum BladCdp {
@@ -75,7 +72,7 @@ pub trait Sluchacz: Send + Sync {
 
 /// Stan wpisu oczekującego na odpowiedź.
 #[derive(Debug, Clone)]
-pub enum StanWpisu {
+enum StanWpisu {
     Czeka,
     Wiadomosc(Value),
     Odlaczona,
@@ -115,7 +112,6 @@ struct Stan {
     fds: Mutex<(Uchwyt, Uchwyt)>,
     proces: Mutex<Option<Arc<Proces>>>,
     next_id: AtomicU64,
-    on_close: Option<Zamkniecie>,
 }
 
 fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -143,9 +139,10 @@ fn zablokuj_przerywalnie<'a, T>(
 fn termin(timeout: Option<f64>) -> Option<Instant> {
     match timeout {
         None => None,
-        Some(t) if t.is_nan() || t == f64::INFINITY => None,
-        Some(t) if t == f64::NEG_INFINITY || t <= 0.0 => Some(Instant::now()),
-        Some(t) => Instant::now().checked_add(Duration::from_secs_f64(t)),
+        Some(t) if t <= 0.0 => Some(Instant::now()),
+        Some(t) => Duration::try_from_secs_f64(t)
+            .ok()
+            .and_then(|d| Instant::now().checked_add(d)),
     }
 }
 
@@ -457,16 +454,7 @@ impl Proces {
 /// Kopia deskryptora o numerze >= 10 (z CLOEXEC), żeby dup2 na 3 i 4 zawsze tworzył nowy deskryptor.
 #[cfg(unix)]
 pub fn wyzej(fd: i32) -> Result<i32, io::Error> {
-    // SAFETY: fcntl na ważnym deskryptorze; F_DUPFD_CLOEXEC tworzy nowy deskryptor.
-    let nowy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 10) };
-    if nowy < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: zamykamy stary deskryptor po utworzeniu kopii.
-    unsafe {
-        libc::close(fd);
-    }
-    Ok(nowy)
+    Ok(wyzej_fd(Fd::nowy(fd))?.oddaj())
 }
 
 /// CLOEXEC na każdym deskryptorze >= 3 tego procesu (PEP 446 zostawia własne, ale odziedziczone od rodzica mogą
@@ -1228,6 +1216,12 @@ pub struct Przegladarka {
     stan: Arc<Stan>,
 }
 
+impl Default for Przegladarka {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl fmt::Debug for Przegladarka {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Przegladarka")
@@ -1235,7 +1229,7 @@ impl fmt::Debug for Przegladarka {
 }
 
 impl Przegladarka {
-    pub fn new(on_close: Option<Zamkniecie>) -> Self {
+    pub fn new() -> Self {
         Przegladarka {
             stan: Arc::new(Stan {
                 koniec: Mutex::new(false),
@@ -1247,7 +1241,6 @@ impl Przegladarka {
                 fds: Mutex::new((UCHWYT_ZAMKNIETY, UCHWYT_ZAMKNIETY)),
                 proces: Mutex::new(None),
                 next_id: AtomicU64::new(1),
-                on_close,
             }),
         }
     }
@@ -1262,22 +1255,6 @@ impl Przegladarka {
 
     pub fn proces(&self) -> Option<Arc<Proces>> {
         zablokuj(&self.stan.proces).clone()
-    }
-
-    pub fn czyt(&self) -> Uchwyt {
-        zablokuj(&self.stan.fds).0
-    }
-
-    pub fn pisz(&self) -> Uchwyt {
-        zablokuj(&self.stan.fds).1
-    }
-
-    pub fn ustaw_czyt(&self, fd: Uchwyt) {
-        zablokuj(&self.stan.fds).0 = fd;
-    }
-
-    pub fn ustaw_pisz(&self, fd: Uchwyt) {
-        zablokuj(&self.stan.fds).1 = fd;
     }
 
     /// Uruchamia przeglądarkę (opcjonalnie przez `opakowanie`) i wątki czytnika i zdarzeń.
@@ -1408,7 +1385,7 @@ impl Przegladarka {
         }
     }
 
-    pub fn zapisz(&self, dane: &[u8], przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), io::Error> {
+    fn zapisz(&self, dane: &[u8], przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), io::Error> {
         let _blokada = zablokuj_przerywalnie(&self.stan.lock_pisz, przerwanie)?;
         let mut zostalo = dane;
         while !zostalo.is_empty() {
@@ -1433,7 +1410,7 @@ impl Przegladarka {
         self.nadaj_z_ident(ident, metoda, params, sesja, przerwanie)
     }
 
-    pub fn nadaj_z_ident(
+    fn nadaj_z_ident(
         &self,
         ident: u64,
         metoda: &str,
@@ -1490,8 +1467,7 @@ impl Przegladarka {
         czas: Option<f64>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Value, BladCdp> {
-        let ident = self.stan.next_id.fetch_add(1, Ordering::Relaxed);
-        let oczekiwanie = self.nadaj_z_ident(ident, metoda, params, sesja, przerwanie)?;
+        let oczekiwanie = self.nadaj(metoda, params, sesja, przerwanie)?;
         oczekiwanie.wynik(czas.unwrap_or(CZAS_POLECENIA), przerwanie)
     }
 
@@ -1560,37 +1536,6 @@ impl Przegladarka {
         proces.poll().map_err(blad_z_procesu)
     }
 
-    /// Odpowiedź po już ustawionym zdarzeniu `gotowe` (dla `_odbierz`).
-    pub fn odbierz_po_gotowym(&self, ident: u64, metoda: &str) -> Result<Value, BladCdp> {
-        let usuniete = zablokuj(&self.stan.czeka).remove(&ident);
-        let odp = match usuniete {
-            Some(w) => zablokuj(&w.stan).clone(),
-            None => StanWpisu::Zamknieta,
-        };
-        match odp {
-            StanWpisu::Wiadomosc(msg) => wynik_z_wiadomosci(&msg, metoda),
-            StanWpisu::Odlaczona => Err(BladCdp::KoniecCelu {
-                metoda: metoda.to_owned(),
-                tekst: "cel zamknięty (sesja odłączona przed odpowiedzią)".to_owned(),
-            }),
-            StanWpisu::Czeka | StanWpisu::Zamknieta => Err(BladCdp::KoniecPrzegladarki {
-                metoda: metoda.to_owned(),
-                tekst: "przeglądarka zakończyła pracę".to_owned(),
-            }),
-        }
-    }
-
-    pub fn usun_oczekiwanie(&self, ident: u64) {
-        zablokuj(&self.stan.czeka).remove(&ident);
-    }
-
-    pub fn wpisy_czekania(&self) -> Vec<(u64, Option<Value>, StanWpisu)> {
-        let mapa = zablokuj(&self.stan.czeka);
-        mapa.iter()
-            .map(|(id, w)| (*id, w.sesja.clone(), zablokuj(&w.stan).clone()))
-            .collect()
-    }
-
     pub fn oczekiwanie_dla(&self, ident: u64, metoda: &str) -> Oczekiwanie {
         let wpis = zablokuj(&self.stan.czeka)
             .get(&ident)
@@ -1607,76 +1552,12 @@ impl Przegladarka {
 
     /// Wiadomość z potoku (linia bez NUL): odpowiedź po `id` albo zdarzenie.
     pub fn wiadomosc_z_bajtow(&self, linia: &[u8]) {
-        let Ok(wartosc) = serde_json::from_slice::<Value>(linia) else {
-            return;
-        };
-        let Value::Object(mapa) = wartosc else {
-            return;
-        };
-        if let Some(id_val) = mapa.get("id") {
-            let wpis = id_val
-                .as_u64()
-                .and_then(|id| zablokuj(&self.stan.czeka).get(&id).cloned());
-            if let Some(wpis) = wpis {
-                let mut stan = zablokuj(&wpis.stan);
-                *stan = StanWpisu::Wiadomosc(Value::Object(mapa));
-                wpis.cv.notify_all();
-            }
-            return;
-        }
-        let Some(metoda) = mapa.get("method").and_then(Value::as_str) else {
-            return;
-        };
-        let params = match mapa.get("params") {
-            Some(v) if prawdziwa(v) => v.clone(),
-            _ => Value::Object(Map::new()),
-        };
-        if let ("Target.detachedFromTarget", Some(sesja)) = (
-            metoda,
-            params
-                .as_object()
-                .and_then(|p| p.get("sessionId"))
-                .filter(|s| prawdziwa(s)),
-        ) {
-            self.odlaczona_z_value(sesja);
-        }
-        let sesja = match mapa.get("sessionId") {
-            Some(v) if !v.is_null() => Some(v.clone()),
-            _ => None,
-        };
-        let zdarzenie = Zdarzenie {
-            metoda: metoda.to_owned(),
-            params,
-            sesja,
-        };
-        let mut kolejka = zablokuj(&self.stan.zdarzenia);
-        kolejka.push_back(Some(zdarzenie));
-        self.stan.zdarzenia_cv.notify_all();
+        wiadomosc_w_stanie(&self.stan, linia);
     }
 
     /// Polecenia odłączonej sesji kończą się od razu (KoniecCelu).
     pub fn odlaczona_z_value(&self, sesja: &Value) {
-        let wpisy: Vec<Arc<Wpis>> = zablokuj(&self.stan.czeka).values().cloned().collect();
-        for wpis in wpisy {
-            if wpis.sesja.as_ref() != Some(sesja) {
-                continue;
-            }
-            let mut stan = zablokuj(&wpis.stan);
-            if matches!(*stan, StanWpisu::Czeka) {
-                *stan = StanWpisu::Odlaczona;
-                wpis.cv.notify_all();
-            }
-        }
-    }
-
-    /// Czytnik w bieżącym wątku (dla prywatnej metody `_czytaj`).
-    pub fn czytaj_w_tym_watku(&self) {
-        czytaj_loop(self.stan.clone());
-    }
-
-    /// Rozsyłanie zdarzeń w bieżącym wątku (dla prywatnej metody `_rozsylaj`).
-    pub fn rozsylaj_w_tym_watku(&self) {
-        rozsylaj_loop(self.stan.clone());
+        odlaczona_w_stanie(&self.stan, sesja);
     }
 }
 
@@ -1877,9 +1758,6 @@ fn odlaczona_w_stanie(stan: &Arc<Stan>, sesja: &Value) {
 
 fn zakoncz_stan(stan: &Arc<Stan>) {
     *zablokuj(&stan.koniec) = true;
-    if let Some(cb) = &stan.on_close {
-        cb();
-    }
     let wpisy: Vec<Arc<Wpis>> = zablokuj(&stan.czeka).values().cloned().collect();
     for wpis in wpisy {
         let mut s = zablokuj(&wpis.stan);
@@ -1996,7 +1874,7 @@ while True:
 
     fn start_atrapy(katalog: &Katalog) -> (Przegladarka, PathBuf) {
         let program = atrapa(katalog);
-        let p = Przegladarka::new(None);
+        let p = Przegladarka::new();
         let env: Vec<(String, String)> = std::env::vars().collect();
         let argumenty = vec![
             "--remote-debugging-pipe".to_owned(),
@@ -2150,28 +2028,13 @@ while True:
 
     #[test]
     fn protokol_bez_procesu_i_pomocnicze() {
-        let p = Przegladarka::new(None);
+        let p = Przegladarka::new();
         assert!(!p.koniec());
         assert_eq!(p.pid(), None);
         assert!(p.proces().is_none());
-        assert_eq!(p.czyt(), UCHWYT_ZAMKNIETY);
-        assert_eq!(p.pisz(), UCHWYT_ZAMKNIETY);
-        p.ustaw_czyt(7);
-        p.ustaw_pisz(8);
-        assert_eq!(p.czyt(), 7);
-        assert_eq!(p.pisz(), 8);
         p.wiadomosc_z_bajtow(b"to nie json");
         p.wiadomosc_z_bajtow(b"[]");
         p.odlaczona_z_value(&json!("S1"));
-        assert!(p.wpisy_czekania().is_empty());
-        p.usun_oczekiwanie(99);
-        match p.odbierz_po_gotowym(99, "X") {
-            Err(BladCdp::KoniecPrzegladarki { metoda, tekst }) => {
-                assert_eq!(metoda, "X");
-                assert_eq!(tekst, "przeglądarka zakończyła pracę");
-            }
-            inne => panic!("oczekiwano KoniecPrzegladarki, jest {inne:?}"),
-        }
         let o = p.oczekiwanie_dla(1, "X");
         assert_eq!(o.metoda(), "X");
         assert_eq!(o.ident(), 1);
