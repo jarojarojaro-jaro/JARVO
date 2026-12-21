@@ -386,6 +386,8 @@ pub fn uruchom_domyslnie(
         use std::os::windows::process::CommandExt;
         polecenie.creation_flags(0x0800_0000);
     }
+    drop(pisarz);
+    drop(pisarz2);
     let mut proces = match polecenie.spawn() {
         Ok(p) => p,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -396,6 +398,7 @@ pub fn uruchom_domyslnie(
             return Ok((126, format!("{}: {opis}", argv[0])));
         }
     };
+    drop(polecenie);
     let mut czytnik = strumien_z_pipe(&czytnik).map_err(Blad::bez_sciezki)?;
     let (nadawca, odbiorca) = std::sync::mpsc::channel();
     thread::spawn(move || {

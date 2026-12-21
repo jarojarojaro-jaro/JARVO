@@ -339,7 +339,7 @@ fn cofnij<'py>(
     log: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
-    let rodzaje = rodzaje
+    let rodzaje: Option<Vec<String>> = rodzaje
         .filter(|r| !r.is_none())
         .map(|r| -> PyResult<_> { r.try_iter()?.map(|x| napis_py_do_rdzen(&x?)).collect() })
         .transpose()?;
