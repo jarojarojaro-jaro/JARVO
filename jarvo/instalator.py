@@ -60,7 +60,7 @@ z paskiem i nazwą kroku:
   18. serwis: zdjęty znacznik zatrzymania i start mechanizmem autostartu, gdy działa (IgnoreNew trzyma jedną kopię),
       inaczej `jarvo serwis` w tle z otoczeniem bez sekretów; działający serwis startuje od nowa, gdy ten przebieg
       zmienił current.json, ustawienia, klucz API, środowisko procesów (nadzorca trzyma je od swojego startu) albo
-      definicję autostartu; gdy zmieniła się tylko flota, nadzorca restartuje bramę albo panel (jak install-fleet.sh),
+      definicję autostartu; gdy zmieniła się tylko flota, nadzorca restartuje bramę albo panel,
   19. czekanie na NASZ panel: /api/status z hermes_home = `<dane>` (port 9119 może trzymać stara flota z WSL albo
       prywatny Hermes właściciela; wtedy od razu komunikat, kto trzyma port); serwis, który nie działa, albo panel
       w postoju to błąd od razu, bez czekania na limit. Panel, który wstał po instalacji floty, potwierdza jej

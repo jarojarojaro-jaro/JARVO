@@ -373,8 +373,7 @@ narzedzia:
   # które je czytają; fonts/groups.json, readBy): ok. 2,2 GB z 2,6 GB po rozpakowaniu. Linux czyta L, LM, LMW, LW,
   # a biblioteka camoufox 0.5.6 daje fontconfigowi cały katalog fonts/, więc na Linuksie usuwamy M, MW i W (fonty
   # macOS i Windows, 1,24 GB): przeglądarka nie widzi ich nawet jako zapasowych glifów (1,38 GB na dysku).
-  # Windows arm64: build x86_64 w emulacji (tylko Windows 11). Paczki Windows i macOS zostają w całości (fonty innych
-  # systemów; w obrazie pomijane): czy pomijać je natywnie, decyduje właściciel.
+  # Windows arm64: build x86_64 w emulacji (tylko Windows 11). Paczki Windows i macOS zostają w całości.
   camoufox:
     zrodlo: camoufox
     wersja: "159.0-beta.49"
@@ -1406,7 +1405,7 @@ modele:
         sha256: cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a
         rozmiar: 4396
 
-  # Noto Color Emoji 2.051 (tag v2.051, ta sama wersja co fonts-noto-color-emoji w obrazie): CBDT (bitmapy PNG),
+  # Noto Color Emoji 2.051 (tag v2.051): CBDT (bitmapy PNG),
   # dla Chromium i fontconfig; libass emoji nie rysuje (film.py ostrzega).
   fonty-noto-emoji:
     zrodlo: noto-emoji

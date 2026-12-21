@@ -26,7 +26,7 @@
 Restartu nie robimy: robi go nadzorca. `uslugi_do_restartu(wynik)` daje nazwy usług nadzorcy ("brama", "panel")
 dla `nadzorca.polacz(u).restart(nazwa)`, a po restarcie albo pierwszym starcie panelu ten, kto go zrobił, woła
 `potwierdz_restart_panelu(u, wynik["odcisk_panelu"])`: następna instalacja nie zleci wtedy restartu panelu bez zmian
-we wtyczkach (ten sam znacznik co w install-fleet.sh).
+we wtyczkach.
 
 Środowisko obu kroków to `env` (zwykle srodowisko.srodowisko(u)) bez zmiennych obcych (PYTHONPATH, cudzy venv,
 HERMES_YOLO_MODE…), z HERMES_HOME = `<dane>`, JARVO_HERMES_PYTHON (build crona) i wyjściem w UTF-8. Polecenia
@@ -427,7 +427,7 @@ def uslugi_do_restartu(wynik: dict) -> list[str]:
 
 def potwierdz_restart_panelu(u: Uklad, odcisk: str) -> bool:
     """Po restarcie (albo pierwszym starcie) panelu: zapis odcisku wtyczek, z którymi wstał (`<dane>/plugins/
-    .odcisk-panelu`, jak install-fleet.sh). True = zapisano; pusty odcisk (brak wtyczek panelu) niczego nie zapisuje."""
+    .odcisk-panelu`). True = zapisano; pusty odcisk (brak wtyczek panelu) niczego nie zapisuje."""
     odcisk = str(odcisk or "").strip()
     if not re.fullmatch(r"[0-9a-f]{16}", odcisk):
         return False
