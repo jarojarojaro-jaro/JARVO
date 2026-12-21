@@ -6,6 +6,7 @@ use jarvo_rdzen::os_floty_cli as rdzen;
 use jarvo_rdzen::os_floty_cli::{
     ArgumentyFlota, ArgumentyStop, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
 };
+use jarvo_rdzen::system;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -160,9 +161,17 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
     }
 
     fn srodowisko(&mut self) -> Result<Self::Env, BladWywolania> {
-        Ok(wartosc_modulu(self.py, "_srodowisko")?
-            .call1((&self.u, &self.ot))?
-            .unbind())
+        let py = self.py;
+        let env = match self.ot.getattr("env") {
+            Ok(v) => v,
+            Err(e) if e.is_instance_of::<PyAttributeError>(py) => py.None().into_bound(py),
+            Err(e) => return Err(e.into()),
+        };
+        let wynik = py
+            .import("jarvo.srodowisko")?
+            .getattr("srodowisko")?
+            .call1((&self.u, env))?;
+        Ok(wynik.unbind())
     }
 
     fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i32, BladWywolania> {
@@ -260,13 +269,13 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     }
 
     fn os_floty(&mut self) -> Result<(), BladWywolania> {
-        self.plugin = Some(wartosc_modulu(self.py, "_os_floty")?.call0()?.unbind());
+        self.plugin = Some(os_floty_native(self.py)?);
         Ok(())
     }
 
     fn plik_bazy(&mut self) -> Result<PathBuf, BladWywolania> {
-        let w = wartosc_modulu(self.py, "plik_bazy")?.call1((&self.u,))?;
-        Ok(sciezka_z(&w)?)
+        let dane = sciezka_z(&self.u.getattr("jarvo_dane")?)?;
+        Ok(rdzen::plik_bazy(&dane))
     }
 
     fn wpis(&mut self, plik: &Path, id: &str) -> Result<Option<Value>, BladWywolania> {
@@ -313,6 +322,15 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     }
 }
 
+/// `_REPO / "hq" / "plugin" / "os_floty.py"` z `jarvo.__file__` (`Path(__file__).resolve().parents[1]`).
+fn repo_root(py: Python<'_>) -> PyResult<PathBuf> {
+    let plik = sciezka_z(&py.import("jarvo")?.getattr("__file__")?)?;
+    let plik = system::realpath(plik.as_os_str()).unwrap_or_else(|_| system::pathlib(plik.as_os_str()));
+    let repo = plik.parent().and_then(Path::parent).unwrap_or_else(|| Path::new(""));
+    Ok(system::pathlib(repo.as_os_str()))
+}
+
+/// `hq/plugin/os_floty.py` (jedna funkcja ładowania wtyczki HQ z pliku, jak `_modul_hq`).
 fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let nazwa = "jarvo_os_floty";
     let modules = py.import("sys")?.getattr("modules")?;
@@ -320,7 +338,7 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     if !istniejacy.is_none() {
         return Ok(istniejacy.unbind());
     }
-    let repo = sciezka_z(&wartosc_modulu(py, "_REPO")?)?;
+    let repo = repo_root(py)?;
     let plik = sciezka_py(py, &rdzen::sciezka_wtyczki(&repo))?;
     let util = py.import("importlib.util")?;
     let spec = util.getattr("spec_from_file_location")?.call1((nazwa, plik))?;
@@ -330,33 +348,11 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(modules.call_method1("get", (nazwa,))?.unbind())
 }
 
-/// `hq/plugin/os_floty.py` (jedna funkcja ładowania wtyczki HQ z pliku, jak `_modul_hq`).
-#[pyfunction]
-fn _os_floty(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    os_floty_native(py)
-}
-
 /// `u.jarvo_dane / "state" / "os-floty.db"`.
 #[pyfunction]
 fn plik_bazy<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let dane = sciezka_z(&u.getattr("jarvo_dane")?)?;
     sciezka_py(py, &rdzen::plik_bazy(&dane))
-}
-
-/// `_godz(ts)`: `%H:%M` czasu lokalnego albo pusty napis dla wartości fałszywej.
-#[pyfunction]
-fn _godz(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
-    let t = ts.is_truthy()?.then(|| ts.extract::<f64>()).transpose()?;
-    let mut zegar = ZegarPy { py };
-    rdzen::godz(t, &mut zegar).map_err(|e| e.0)
-}
-
-/// `_data(ts)`: `%Y-%m-%d %H:%M:%S` czasu lokalnego albo `-` dla wartości fałszywej.
-#[pyfunction]
-fn _data(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
-    let t = ts.is_truthy()?.then(|| ts.extract::<f64>()).transpose()?;
-    let mut zegar = ZegarPy { py };
-    rdzen::data(t, &mut zegar).map_err(|e| e.0)
 }
 
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
@@ -373,12 +369,6 @@ fn tekst_dnia(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<String> {
     rdzen::tekst_dnia(&wartosc_py(d)?, &mut zegar).map_err(|e| e.0)
 }
 
-/// `_trafien(n)`: `1 trafienie`, `2 trafienia` (bez 12–14), reszta `trafień`.
-#[pyfunction]
-fn _trafien(n: i64) -> String {
-    rdzen::trafien(n)
-}
-
 /// Trafienia szukania od najnowszego: dzień przed linią, pod nią fragment promptu albo wyniku.
 #[pyfunction]
 fn tekst_szukania(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -391,20 +381,6 @@ fn tekst_szukania(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<String> {
 fn tekst_wpisu(py: Python<'_>, z: &Bound<'_, PyAny>) -> PyResult<String> {
     let mut zegar = ZegarPy { py };
     rdzen::tekst_wpisu(&wartosc_py(z)?, &mut zegar).map_err(|e| e.0)
-}
-
-/// `srodowisko.srodowisko(u, getattr(ot, "env", None))`.
-#[pyfunction]
-fn _srodowisko(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let env = py
-        .import("builtins")?
-        .getattr("getattr")?
-        .call1((ot, "env", py.None()))?;
-    Ok(py
-        .import("jarvo.srodowisko")?
-        .getattr("srodowisko")?
-        .call1((u, env))?
-        .unbind())
 }
 
 /// `jarvo flota stop [--json] <zadanie> <powód>`: sprawdza argumenty, woła `odwolaj` i wypisuje wynik.
@@ -582,25 +558,11 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         stany.set_item(klucz, wartosc)?;
     }
     m.add("STANY", stany)?;
-    let jarvo = py.import("jarvo")?;
-    let repo = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((jarvo.getattr("__file__")?,))?
-        .call_method0("resolve")?
-        .getattr("parents")?
-        .get_item(1)?;
-    m.add("_REPO", repo)?;
-    m.add_function(wrap_pyfunction!(_os_floty, m)?)?;
     m.add_function(wrap_pyfunction!(plik_bazy, m)?)?;
-    m.add_function(wrap_pyfunction!(_godz, m)?)?;
-    m.add_function(wrap_pyfunction!(_data, m)?)?;
     m.add_function(wrap_pyfunction!(linia, m)?)?;
     m.add_function(wrap_pyfunction!(tekst_dnia, m)?)?;
-    m.add_function(wrap_pyfunction!(_trafien, m)?)?;
     m.add_function(wrap_pyfunction!(tekst_szukania, m)?)?;
     m.add_function(wrap_pyfunction!(tekst_wpisu, m)?)?;
-    m.add_function(wrap_pyfunction!(_srodowisko, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie_stop, m)?)?;
     m.add_function(wrap_pyfunction!(odwolaj, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie_flota, m)?)?;
