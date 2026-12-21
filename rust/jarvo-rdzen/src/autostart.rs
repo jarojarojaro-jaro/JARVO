@@ -2451,7 +2451,10 @@ pub fn linux_wlacz<E: From<Blad>>(
     zmiany_hosta::dopisz::<E>(u, "autostart-linux", Value::Object(szczegoly), przerwanie)?;
     let tresc_bajty = zmiany_hosta::napis_do_utf8(&tresc).map_err(E::from)?;
     let rowny = plik.is_file()
-        && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?.as_slice() == tresc_bajty.as_slice();
+        && fs::read(&plik)
+            .map_err(|e| E::from(Blad::systemu(e, &plik)))?
+            .as_slice()
+            == tresc_bajty.as_slice();
     if !rowny {
         przenosne::zapisz_atomowo(&plik, &tresc_bajty, Some(0o644), 20).map_err(E::from)?;
         wynik.insert("zmieniony".to_owned(), Value::Bool(true));
@@ -2653,10 +2656,7 @@ fn uzytkownik_posix_fallback(env: &dyn Fn(&str) -> Option<String>) -> Result<Str
             return Ok(v);
         }
     }
-    Err(Blad::komunikat(
-        Rodzaj::System,
-        "No username set in the environment",
-    ))
+    Err(Blad::komunikat(Rodzaj::System, "No username set in the environment"))
 }
 
 /// `_uzytkownik_posix`: nazwa bieżącego użytkownika POSIX (pwd, potem getpass.getuser z Pythona 3.13).
@@ -2688,9 +2688,7 @@ pub fn uzytkownik_posix() -> Result<String, Blad> {
             break;
         }
     }
-    uzytkownik_posix_fallback(&|nazwa| {
-        std::env::var_os(nazwa).map(|v| zmiany_hosta::tekst_z_os(&v))
-    })
+    uzytkownik_posix_fallback(&|nazwa| std::env::var_os(nazwa).map(|v| zmiany_hosta::tekst_z_os(&v)))
 }
 
 /// `_linger`: czy użytkownik ma włączony linger.
