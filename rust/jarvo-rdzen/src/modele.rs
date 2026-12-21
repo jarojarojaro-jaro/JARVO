@@ -169,7 +169,7 @@ pub fn zainstaluj<E: From<Blad>>(
     pasek: bool,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     postep: &mut dyn FnMut(i64, &str) -> Result<(), E>,
-    pobierz: &mut dyn FnMut(&str, &Value, &Path, bool) -> Result<(), E>,
+    pobierz: &mut dyn FnMut(&str, bool) -> Result<(), E>,
 ) -> Result<(Value, bool), E> {
     let kat = katalog(katalog_modeli, model)?;
     let m = obiekt(model)?;
@@ -193,7 +193,7 @@ pub fn zainstaluj<E: From<Blad>>(
         suma as f64 / 1e6
     );
     log(&komunikat)?;
-    pobierz(nazwa, model, katalog_modeli, pasek)?;
+    pobierz(nazwa, pasek)?;
     let opis = opis(nazwa, model)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZRODLO), opis.as_bytes(), None, 20)?;
     let znacznik = znacznik(model)?;
@@ -239,7 +239,7 @@ mod testy {
         let mut logi = Vec::new();
         let mut log = |t: &str| -> Result<(), Blad> { logi.push(t.to_owned()); Ok(()) };
         let mut pobrania = 0;
-        let mut pobierz = |_: &str, _: &Value, _: &Path, _: bool| -> Result<(), Blad> { pobrania += 1; Ok(()) };
+        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { pobrania += 1; Ok(()) };
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
         let (wpis, zmiana) =
             zainstaluj("matcha-pl", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap();
@@ -291,12 +291,12 @@ mod testy {
         let m = model();
         let kat = katalog(&baza, &m).unwrap();
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { Ok(()) };
-        let mut pobierz = |_: &str, _: &Value, _: &Path, _: bool| -> Result<(), Blad> { Ok(()) };
+        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
         let mut log = |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
         let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
         assert_eq!(err.to_string(), "przerwano");
         let mut log = |_: &str| -> Result<(), Blad> { Ok(()) };
-        let mut pobierz = |_: &str, _: &Value, _: &Path, _: bool| -> Result<(), Blad> {
+        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> {
             Err(Blad::komunikat(Rodzaj::Model, "suma sha256 się nie zgadza"))
         };
         let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();

@@ -1,7 +1,5 @@
 //! Wiązanie `jarvo.modele`: modele z manifestu do `<dane>/jarvo/models` (jarvo-rdzen `modele`).
 
-use std::path::Path;
-
 use jarvo_rdzen::modele as rdzen;
 use jarvo_rdzen::{Blad, Rodzaj};
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
@@ -171,34 +169,25 @@ fn zainstaluj<'py>(
         })
     };
     let mut log_f = |tekst: &str| -> Result<(), BladWywolania> {
-        Python::attach(|py| {
-            log.bind(py)
-                .call1((tekst,))
-                .map(|_| ())
-                .map_err(BladWywolania)
-        })
+        Python::attach(|py| log.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
     };
-    let mut pobierz_f =
-        |nazwa: &str, _model: &Value, _kat: &Path, pasek: bool| -> Result<(), BladWywolania> {
-            let wynik = Python::attach(|py| -> PyResult<()> {
-                let funkcja = modul.getattr("zainstaluj_model")?;
-                let kwargs = PyDict::new(py);
-                kwargs.set_item("pasek", pasek)?;
-                match &postep_obj {
-                    Some(p) => kwargs.set_item("postep", p.bind(py).clone())?,
-                    None => kwargs.set_item("postep", py.None())?,
-                }
-                funkcja.call(
-                    (nazwa, model.clone(), katalog_modeli.clone()),
-                    Some(&kwargs),
-                )?;
-                Ok(())
-            });
-            match wynik {
-                Ok(()) => Ok(()),
-                Err(blad) => Err(zamien_blad(&modul, blad)),
+    let mut pobierz_f = |nazwa: &str, pasek: bool| -> Result<(), BladWywolania> {
+        let wynik = Python::attach(|py| -> PyResult<()> {
+            let funkcja = modul.getattr("zainstaluj_model")?;
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("pasek", pasek)?;
+            match &postep_obj {
+                Some(p) => kwargs.set_item("postep", p.bind(py).clone())?,
+                None => kwargs.set_item("postep", py.None())?,
             }
-        };
+            funkcja.call((nazwa, model.clone(), katalog_modeli.clone()), Some(&kwargs))?;
+            Ok(())
+        });
+        match wynik {
+            Ok(()) => Ok(()),
+            Err(blad) => Err(zamien_blad(&modul, blad)),
+        }
+    };
     let (wpis, zmiana) = rdzen::zainstaluj(
         nazwa,
         &model_val,
