@@ -14,9 +14,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{
-    BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, z_json,
-};
+use crate::wspolne::{BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, z_json};
 
 pub const OPIS: &str = "Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: \
                         S05, S06, S07, E4); logika w jarvo-rdzen (rust/jarvo-rdzen/src/flota.rs).";
@@ -306,7 +304,6 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
             Ok(Some(bw(wynik.str())?.to_string_lossy().into_owned()))
         }
     }
-
 }
 
 struct ProfiliPy<'py> {

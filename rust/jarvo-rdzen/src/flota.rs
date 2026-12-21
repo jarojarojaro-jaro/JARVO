@@ -359,7 +359,6 @@ fn lista_tekstow_json(v: &Value) -> Option<Vec<String>> {
     }
 }
 
-
 struct StanStrumienia<'a, 'b, 'c, E> {
     log: &'a mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &'b mut dyn FnMut() -> io::Result<()>,
@@ -481,7 +480,7 @@ pub fn _strumien<E: From<Blad>>(
     drop(przerwanie_blad);
     let mut stan = stan.borrow_mut();
     if let Some(e) = stan.blad_logu.take() {
-        return Err(E::from(e));
+        return Err(e);
     }
     let zabity = stan.zabity;
     match wynik {
