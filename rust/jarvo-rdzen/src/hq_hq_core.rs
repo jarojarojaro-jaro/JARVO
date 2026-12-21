@@ -464,7 +464,7 @@ fn porownaj_wartosci(a: &Value, b: &Value) -> Result<Ordering, BladHq> {
     }
 }
 
-fn sortuj_wg_klucza<T>(elementy: &mut Vec<(Value, T)>) -> Result<(), BladHq> {
+fn sortuj_wg_klucza<T>(elementy: &mut [(Value, T)]) -> Result<(), BladHq> {
     for i in 1..elementy.len() {
         let mut j = i;
         while j > 0 && porownaj_wartosci(&elementy[j - 1].0, &elementy[j].0)? == Ordering::Greater {
@@ -2454,10 +2454,11 @@ mod testy {
             tool_label("web_search", &json!("nie-json")).unwrap()["detail"],
             "nie-json"
         );
-        assert_eq!(
-            tool_label_z(&json!(5), &Value::Null).unwrap_err().to_string(),
-            "'int' object has no attribute 'replace'"
-        );
+        let blad = tool_label_z(&json!(5), &Value::Null).unwrap_err();
+        assert!(matches!(
+            blad,
+            BladHq::Rdzen(Blad::Komunikat { tekst, .. }) if tekst == "'int' object has no attribute 'replace'"
+        ));
         let t = Katalog::nowy();
         let plik = t.sciezka().join("plik.txt");
         fs::write(&plik, "abc").unwrap();
