@@ -279,7 +279,7 @@ fn funkcja_skarbiec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         .getattr("compile")?
         .call1((ZRODLO_SKARBIEC, "<jarvo_rdzen.mozg_sesji>", "exec"))?;
     let przestrzen = PyDict::new(py);
-    przestrzen.set_item("__builtins__", builtins)?;
+    przestrzen.set_item("__builtins__", builtins.clone())?;
     builtins.getattr("exec")?.call1((kod, &przestrzen))?;
     let funkcja = przestrzen.call_method1("__getitem__", ("zrob",))?;
     let _ = SKARBIEC_FN.set(py, funkcja.clone().unbind());
@@ -602,7 +602,7 @@ fn konfig<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Option<Bound<
 }
 
 #[pyfunction]
-fn skarbiec(py: Python<'_>, cfg: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+fn skarbiec(cfg: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let cfg = konfig_arg(cfg)?;
     let silnik = SilnikPy;
     wynik_rdzen(rdzen::skarbiec(&silnik, &cfg))
@@ -731,22 +731,22 @@ fn _komorka(s: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 #[pyfunction]
-fn dopisz_wiersz(cfg: &Bound<'_, PyAny>, url: &str, kanal: &str, data: &str) -> PyResult<String> {
+fn dopisz_wiersz(py: Python<'_>, cfg: &Bound<'_, PyAny>, url: &str, kanal: &str, data: &str) -> PyResult<String> {
     let cfg = konfig_arg(cfg)?;
-    py_wynik(rdzen::dopisz_wiersz(&cfg, url, kanal, data))
+    py_wynik(py, rdzen::dopisz_wiersz(&cfg, url, kanal, data))
 }
 
 #[pyfunction]
-fn _wiersz_rejestru(cfg: &Bound<'_, PyAny>, klucz: &str) -> PyResult<Option<(usize, String)>> {
+fn _wiersz_rejestru(py: Python<'_>, cfg: &Bound<'_, PyAny>, klucz: &str) -> PyResult<Option<(usize, String)>> {
     let cfg = konfig_arg(cfg)?;
-    py_wynik(rdzen::wiersz_rejestru(&cfg, klucz))
+    py_wynik(py, rdzen::wiersz_rejestru(&cfg, klucz))
 }
 
 #[pyfunction]
-fn _zmien_wiersz(cfg: &Bound<'_, PyAny>, i: i64, nowy: Option<&str>) -> PyResult<()> {
+fn _zmien_wiersz(py: Python<'_>, cfg: &Bound<'_, PyAny>, i: i64, nowy: Option<&str>) -> PyResult<()> {
     let cfg = konfig_arg(cfg)?;
     let i = usize::try_from(i).map_err(|_| pyo3::exceptions::PyValueError::new_err("negative shift count"))?;
-    py_wynik(rdzen::zmien_wiersz(&cfg, i, nowy))
+    py_wynik(py, rdzen::zmien_wiersz(&cfg, i, nowy))
 }
 
 #[pyfunction]
@@ -812,13 +812,13 @@ fn _czekajace<'py>(py: Python<'py>, cfg: &Bound<'py, PyAny>) -> PyResult<Bound<'
 }
 
 #[pyfunction]
-fn _zapisz_czekajace(cfg: &Bound<'_, PyAny>, d: &Bound<'_, PyAny>) -> PyResult<()> {
+fn _zapisz_czekajace(py: Python<'_>, cfg: &Bound<'_, PyAny>, d: &Bound<'_, PyAny>) -> PyResult<()> {
     let cfg = konfig_arg(cfg)?;
     let val = wartosc_py(d)?;
-    py_wynik(rdzen::zapisz_czekajace(&cfg, &val))
+    py_wynik(py, rdzen::zapisz_czekajace(&cfg, &val))
 }
 
-#[pyclass(module = "jarvo.mozg_sesji", name = "_BlokadaSesji")]
+#[pyclass(module = "jarvo.mozg_sesji", name = "_BlokadaSesji", frozen)]
 #[derive(Debug)]
 struct BlokadaSesji {
     cfg: Konfig,
