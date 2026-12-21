@@ -33,6 +33,9 @@ mod infra_node_floty;
 mod infra_okna;
 mod infra_zasady;
 mod instalator;
+mod komputer_cdp;
+mod komputer_kanal;
+mod komputer_sciezki;
 mod lekki_profil;
 mod local_ai;
 mod lokalny_instalator;
@@ -63,6 +66,10 @@ mod straz_omp;
 mod tesseract;
 mod venvy;
 mod wiedza_cli;
+mod wiedza_flota_teraz;
+mod wiedza_ksiega_bledow;
+mod wiedza_linki;
+mod wiedza_styl;
 mod wspolne;
 mod zmiany_hosta;
 
@@ -175,5 +182,27 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "hq_kontekst", hq_kontekst::OPIS, hq_kontekst::wypelnij)?;
     wspolne::podmodul(m, "hq_rozmowy", hq_rozmowy::OPIS, hq_rozmowy::wypelnij)?;
     wspolne::podmodul(m, "hq_scalanie", hq_scalanie::OPIS, hq_scalanie::wypelnij)?;
+    wspolne::podmodul(m, "komputer_cdp", komputer_cdp::OPIS, komputer_cdp::wypelnij)?;
+    wspolne::podmodul(m, "komputer_kanal", komputer_kanal::OPIS, komputer_kanal::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "komputer_sciezki",
+        komputer_sciezki::OPIS,
+        komputer_sciezki::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "wiedza_flota_teraz",
+        wiedza_flota_teraz::OPIS,
+        wiedza_flota_teraz::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "wiedza_ksiega_bledow",
+        wiedza_ksiega_bledow::OPIS,
+        wiedza_ksiega_bledow::wypelnij,
+    )?;
+    wspolne::podmodul(m, "wiedza_linki", wiedza_linki::OPIS, wiedza_linki::wypelnij)?;
+    wspolne::podmodul(m, "wiedza_styl", wiedza_styl::OPIS, wiedza_styl::wypelnij)?;
     Ok(())
 }

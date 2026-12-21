@@ -121,3 +121,11 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
+
+* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
+* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
+* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
+* `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
+* `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.
+* `wiedza/plugin/styl.py`: `jarvo.jarvo_rdzen.wiedza_styl`.
