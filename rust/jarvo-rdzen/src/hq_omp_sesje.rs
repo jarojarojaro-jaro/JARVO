@@ -413,7 +413,7 @@ fn parsuj_zmienna_linie(linia: &str) -> Option<(String, String)> {
     }
     let mut znaki = reszta.char_indices();
     let (_, pierwszy) = znaki.next()?;
-    if !(pierwszy.is_ascii_uppercase() || pierwszy == '_') {
+    if !pierwszy.is_ascii_uppercase() && pierwszy != '_' {
         return None;
     }
     let mut koniec_nazwy = pierwszy.len_utf8();
@@ -727,9 +727,7 @@ fn token_hex(bajty: usize) -> String {
     #[cfg(unix)]
     {
         if let Ok(mut f) = File::open("/dev/urandom") {
-            if f.read_exact(&mut buf).is_ok() {
-                wypelnione = true;
-            }
+            wypelnione = f.read_exact(&mut buf).is_ok();
         }
     }
     if !wypelnione {
@@ -785,9 +783,7 @@ fn parsuj_iso(s: &str) -> Option<IsoCzas> {
         }
     }
     if let Ok(data) = NaiveDate::parse_from_str(&tekst, "%Y-%m-%d") {
-        if let Some(dt) = data.and_hms_opt(0, 0, 0) {
-            return Some(IsoCzas::Naiwny(dt));
-        }
+        return data.and_hms_opt(0, 0, 0).map(IsoCzas::Naiwny);
     }
     None
 }
@@ -1224,14 +1220,10 @@ pub fn wpis_z(
         .unwrap_or_else(|| Value::Object(Map::new()));
     w.sekrety = sekrety_z(&Value::Object(panel.clone()), dom, z)?;
     w.sesja = str_or_empty(panel.get("sesja"));
-    if !pelny_klucz(klucz) {
-        if w.blad.is_empty() {
-            w.blad = "zły klucz".to_owned();
-        }
-    } else if !pelna_sesja(&w.sesja) {
-        if w.blad.is_empty() {
-            w.blad = "brak sesji".to_owned();
-        }
+    if w.blad.is_empty() && !pelny_klucz(klucz) {
+        w.blad = "zły klucz".to_owned();
+    } else if w.blad.is_empty() && !pelna_sesja(&w.sesja) {
+        w.blad = "brak sesji".to_owned();
     }
     let skrzynka_tekst = str_or_empty(surowy_obj.get("skrzynka"));
     w.skrzynka = z.bezpieczna(&skrzynka_tekst, dom)?;
@@ -1243,10 +1235,8 @@ pub fn wpis_z(
     };
     let cwd_rozwin = system::rozwin_dom_os(OsStr::new(&cwd_tekst));
     w.cwd = Some(system::pathlib(&cwd_rozwin));
-    if w.skrzynka.is_none() || w.sesje.is_none() {
-        if w.blad.is_empty() {
-            w.blad = "niebezpieczna ścieżka".to_owned();
-        }
+    if w.blad.is_empty() && (w.skrzynka.is_none() || w.sesje.is_none()) {
+        w.blad = "niebezpieczna ścieżka".to_owned();
     }
     Ok(Some(w))
 }
@@ -1409,10 +1399,8 @@ pub fn program_omp_z(
     which: Option<&OsStr>,
     dom: &Path,
 ) -> Option<String> {
-    if let Some(v) = jarvo_omp {
-        if !v.is_empty() {
-            return Some(v.to_string_lossy().into_owned());
-        }
+    if let Some(v) = jarvo_omp.filter(|v| !v.is_empty()) {
+        return Some(v.to_string_lossy().into_owned());
     }
     if let Some(p) = which {
         return Some(p.to_string_lossy().into_owned());
@@ -1517,16 +1505,14 @@ pub fn dzierzawa(
     let teraz = teraz_monotonic;
     {
         let mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(jest) = mapa.get(&w.sesja) {
-            if pamiec != 0.0 {
-                let wiek = teraz - jest.czas;
-                if wiek < pamiec
-                    || (jest.wynik == Some(false)
-                        && jest.slad == slad
-                        && wiek < DZIERZAWA_WOLNA_S)
-                {
-                    return Ok(jest.wynik);
-                }
+        if let Some(jest) = mapa.get(&w.sesja).filter(|_| pamiec != 0.0) {
+            let wiek = teraz - jest.czas;
+            if wiek < pamiec
+                || (jest.wynik == Some(false)
+                    && jest.slad == slad
+                    && wiek < DZIERZAWA_WOLNA_S)
+            {
+                return Ok(jest.wynik);
             }
         }
     }
@@ -1760,7 +1746,7 @@ fn sygnal_z_nazwa(
     };
     #[cfg(unix)]
     {
-        let pid_t = pid_i as libc::pid_t;
+        let pid_t: libc::pid_t = pid_i;
         if grupa {
             // SAFETY: getpgid sprawdza grupę procesu.
             let grupa_id = unsafe { libc::getpgid(pid_t) };
@@ -2485,10 +2471,8 @@ fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy
         w.model = model.to_owned();
         w.dostawca = dostawca.to_owned();
     }
-    if kontekst != 0 {
-        if let Some(wpis) = &s.wpis {
-            s.galaz.insert(wpis.clone(), (kontekst, None));
-        }
+    if let Some(wpis) = s.wpis.as_ref().filter(|_| kontekst != 0).cloned() {
+        s.galaz.insert(wpis, (kontekst, None));
     }
     if !kiedy.is_empty() && koszt != 0.0 {
         let Some(dzien) = iso_local_date(kiedy) else {
@@ -2512,16 +2496,15 @@ fn dolicz(s: &mut StanSesji, linia: &[u8]) {
         let Some(Value::Object(m)) = e.get("message") else {
             return;
         };
-        if m.get("role").and_then(Value::as_str) == Some("assistant") {
-            if let Some(Value::Object(u)) = m.get("usage") {
-                dolicz_usage(
-                    s,
-                    &Value::Object(u.clone()),
-                    &str_or_empty(m.get("model")),
-                    &str_or_empty(m.get("provider")),
-                    &str_or_empty(e.get("timestamp")),
-                );
-            }
+        let rola_asystent = m.get("role").and_then(Value::as_str) == Some("assistant");
+        if let Some(Value::Object(u)) = m.get("usage").filter(|_| rola_asystent) {
+            dolicz_usage(
+                s,
+                &Value::Object(u.clone()),
+                &str_or_empty(m.get("model")),
+                &str_or_empty(m.get("provider")),
+                &str_or_empty(e.get("timestamp")),
+            );
         }
         return;
     }
@@ -2648,7 +2631,7 @@ fn ino_z_meta(meta: &fs::Metadata) -> u64 {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        meta.ino() as u64
+        meta.ino()
     }
     #[cfg(windows)]
     {
@@ -2692,18 +2675,20 @@ pub fn silnik_skrzynki(w: &Wpis) -> Result<Value, Blad> {
     let Some(Value::Object(d)) = wczytaj_json(&p)? else {
         return Ok(Value::Object(wynik));
     };
-    if let Some(Value::String(s)) = d.get("silnik") {
-        if SILNIKI.contains(&s.as_str()) {
-            wynik.insert("silnik".to_owned(), Value::String(s.clone()));
-        }
+    if let Some(s) = d
+        .get("silnik")
+        .and_then(Value::as_str)
+        .filter(|s| SILNIKI.contains(s))
+    {
+        wynik.insert("silnik".to_owned(), Value::String(s.to_owned()));
     }
     wynik.insert("sesja_obca".to_owned(), Value::String(str_or_empty(d.get("sesja_obca"))));
-    if let Some(v) = d.get("omp_wie_do") {
-        if !matches!(v, Value::Bool(_)) {
-            if let Some(i) = v.as_i64() {
-                wynik.insert("omp_wie_do".to_owned(), Value::from(i.max(0)));
-            }
-        }
+    if let Some(i) = d
+        .get("omp_wie_do")
+        .filter(|v| !matches!(v, Value::Bool(_)))
+        .and_then(Value::as_i64)
+    {
+        wynik.insert("omp_wie_do".to_owned(), Value::from(i.max(0)));
     }
     Ok(Value::Object(wynik))
 }
@@ -2783,10 +2768,7 @@ pub fn obce_tury(w: &Wpis) -> Result<Vec<Value>, Blad> {
 
 /// Konfiguracja silnika wpisu.
 pub fn konfig_silnika(w: &Wpis, nazwa: &str) -> Value {
-    let Some(Value::Object(silniki)) = Some(&w.silniki) else {
-        return Value::Object(Map::new());
-    };
-    match silniki.get(nazwa) {
+    match w.silniki.get(nazwa) {
         Some(v) if v.is_object() => v.clone(),
         _ => Value::Object(Map::new()),
     }
@@ -2872,13 +2854,13 @@ pub fn stan(
     }
     let nowe = z.czekajace(w)?;
     wynik.insert("czeka".to_owned(), Value::from(nowe.len() as i64));
-    if let Some(pierwszy) = nowe.first() {
-        if let Ok(meta) = fs::metadata(pierwszy) {
-            if let Some(mtime) = mtime_float(&meta) {
-                let wiek = round_ties(teraz_epoch() - mtime);
-                wynik.insert("najstarsza_s".to_owned(), Value::from(wiek as i64));
-            }
-        }
+    if let Some(mtime) = nowe
+        .first()
+        .and_then(|p| fs::metadata(p).ok())
+        .and_then(|m| mtime_float(&m))
+    {
+        let wiek = round_ties(teraz_epoch() - mtime);
+        wynik.insert("najstarsza_s".to_owned(), Value::from(wiek as i64));
     }
     let s = z.czytaj_stan(w)?;
     let null = Value::Null;
@@ -2894,10 +2876,8 @@ pub fn stan(
             for k in ["id", "pid", "start", "klucze", "sama"] {
                 t.insert(k.to_owned(), tura_obj.get(k).cloned().unwrap_or(Value::Null));
             }
-            if let Some(silnik) = tura_obj.get("silnik") {
-                if truthy(silnik) {
-                    t.insert("silnik".to_owned(), silnik.clone());
-                }
+            if let Some(silnik) = tura_obj.get("silnik").filter(|v| truthy(v)) {
+                t.insert("silnik".to_owned(), silnik.clone());
             }
             wynik.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
             wynik.insert("tura".to_owned(), Value::Object(t));
@@ -2955,6 +2935,10 @@ pub fn stan(
     let term_zyje = term
         .as_ref()
         .is_some_and(|t| z.zyje(t.get("pid").unwrap_or(&null)));
+    let term_pid = match &term {
+        Some(t) => t.get("pid").unwrap_or(&null),
+        None => &null,
+    };
     if rpc.is_none() {
         let blokada = z.blokada_zajeta(w)?;
         let dzier = if blokada {
@@ -2971,15 +2955,14 @@ pub fn stan(
                 wynik.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
                 return Ok(Value::Object(wynik));
             }
-            if term_zyje
-                && z.terminal_w_tle(term.as_ref().unwrap().get("pid").unwrap_or(&null), przerwanie)?
-            {
-                if z.ostatni_ruch_s(w)? >= W_TLE_S {
-                    let stan_str = bez_tury(nowe.len(), &Value::Object(wynik.clone()));
-                    wynik.insert("stan".to_owned(), Value::String(stan_str.to_owned()));
-                    wynik.insert("powod".to_owned(), Value::String("terminal w tle".to_owned()));
-                    return Ok(Value::Object(wynik));
-                }
+            let w_tle = term_zyje && z.terminal_w_tle(term_pid, przerwanie)?;
+            if w_tle && z.ostatni_ruch_s(w)? >= W_TLE_S {
+                let stan_str = bez_tury(nowe.len(), &Value::Object(wynik.clone()));
+                wynik.insert("stan".to_owned(), Value::String(stan_str.to_owned()));
+                wynik.insert("powod".to_owned(), Value::String("terminal w tle".to_owned()));
+                return Ok(Value::Object(wynik));
+            }
+            if w_tle {
                 wynik.insert(
                     "powod".to_owned(),
                     Value::String("terminal w tle, pracuje".to_owned()),
@@ -2987,14 +2970,12 @@ pub fn stan(
             }
             wynik.insert("stan".to_owned(), Value::String("terminal".to_owned()));
             if term_zyje {
-                wynik.insert(
-                    "terminal_od".to_owned(),
-                    term.as_ref()
-                        .unwrap()
-                        .get("od")
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                );
+                let od = term
+                    .as_ref()
+                    .and_then(|t| t.get("od"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                wynik.insert("terminal_od".to_owned(), od);
             }
             return Ok(Value::Object(wynik));
         }
@@ -3280,20 +3261,18 @@ pub fn wycofaj(w: &Wpis, klucz: &str, z: &dyn Wywolania) -> Result<bool, Blad> {
         };
         let null = Value::Null;
         if let Some(t) = tura {
-            if z.zyje(t.get("pid").unwrap_or(&null)) {
-                if let Some(Value::Array(klucze)) = t.get("klucze") {
-                    if klucze.iter().any(|v| v.as_str() == Some(klucz)) {
-                        return Ok(false);
-                    }
-                }
+            let pid_zyje = z.zyje(t.get("pid").unwrap_or(&null));
+            let klucz_jest = matches!(
+                t.get("klucze"),
+                Some(Value::Array(klucze)) if klucze.iter().any(|v| v.as_str() == Some(klucz))
+            );
+            if pid_zyje && klucz_jest {
+                return Ok(false);
             }
         }
         let wycofane = katalog_skrzynki(w, "wycofane")?;
-        if let Err(e) = fs::create_dir(&wycofane) {
-            if !is_dir(&wycofane) {
-                return Ok(false);
-            }
-            let _ = e;
+        if fs::create_dir(&wycofane).is_err() && !is_dir(&wycofane) {
+            return Ok(false);
         }
         let cel = wycofane.join(&nazwa);
         match zamien(&p, &cel) {
@@ -3504,15 +3483,12 @@ pub fn proces_tury(
     let Some(pid_int) = int_z_value(pid) else {
         return Ok(false);
     };
-    let argv: Vec<String>;
-    match fs::read(format!("/proc/{pid_int}/cmdline")) {
-        Ok(dane) => {
-            argv = dane
-                .split(|&b| b == 0)
-                .filter(|a| !a.is_empty())
-                .map(|a| String::from_utf8_lossy(a).into_owned())
-                .collect();
-        }
+    let argv: Vec<String> = match fs::read(format!("/proc/{pid_int}/cmdline")) {
+        Ok(dane) => dane
+            .split(|&b| b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect(),
         Err(_) => {
             let argv_ps: Vec<OsString> = vec![
                 OsString::from("ps"),
@@ -3527,11 +3503,11 @@ pub fn proces_tury(
                 Ok(wynik) if wynik.timeout => return Ok(false),
                 Ok(wynik) => {
                     let tekst = String::from_utf8_lossy(&wynik.stdout);
-                    argv = tekst.split_whitespace().map(str::to_owned).collect();
+                    tekst.split_whitespace().map(str::to_owned).collect()
                 }
             }
         }
-    }
+    };
     let tekst = argv.join(" ");
     let skrzynka_str = match &w.skrzynka {
         Some(p) => path_string(p),
@@ -3576,16 +3552,19 @@ pub fn zatrzymaj(
     if ident.is_empty() {
         return Ok(false);
     }
-    if let Some(id) = id_tury {
-        if klucz.is_some() || id != ident.as_str() {
-            return Ok(false);
+    match id_tury {
+        Some(id) => {
+            if klucz.is_some() || id != ident.as_str() {
+                return Ok(false);
+            }
         }
-    } else {
-        let Some(k) = klucz else {
-            return Ok(false);
-        };
-        if k.is_empty() || !klucze.iter().any(|v| v.as_str() == Some(k)) {
-            return Ok(false);
+        None => {
+            let Some(k) = klucz else {
+                return Ok(false);
+            };
+            if k.is_empty() || !klucze.iter().any(|v| v.as_str() == Some(k)) {
+                return Ok(false);
+            }
         }
     }
     let null = Value::Null;
@@ -3701,12 +3680,10 @@ pub fn nazwa_komendy(nazwa: &str, w: Option<&Wpis>) -> Result<String, Blad> {
     let n = system::py_strip(nazwa)
         .trim_start_matches('/')
         .to_lowercase();
-    if let Some(w) = w {
-        if let Value::Object(mapa) = &w.komendy_wpisu {
-            if mapa.contains_key(&n) {
-                return Ok(n);
-            }
-        }
+    if w.and_then(|w| w.komendy_wpisu.as_object())
+        .is_some_and(|m| m.contains_key(&n))
+    {
+        return Ok(n);
     }
     if n == "compact" || ALIASY_COMPACT.contains(&n.as_str()) {
         return Ok("compact".to_owned());
@@ -3767,7 +3744,7 @@ pub fn komenda(
         let (wynik, blad): (String, Option<String>) = match uruchomienie {
             Err(BladUruchomienia::Przerwanie(e)) => return Err(Blad::bez_sciezki(e)),
             Err(BladUruchomienia::Io(e)) => {
-                let tekst = format!("{e}");
+                let tekst = e.to_string();
                 let b = if tekst.is_empty() {
                     "OSError".to_owned()
                 } else {
@@ -3907,10 +3884,11 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
             if let Some(Value::Object(k)) = d.get("kompresja") {
                 let mut komp = Map::new();
                 for klucz_k in ["przed", "po", "procent"] {
-                    if let Some(v) = k.get(klucz_k) {
-                        if matches!(v, Value::Number(_) | Value::Bool(_)) {
-                            komp.insert(klucz_k.to_owned(), v.clone());
-                        }
+                    if let Some(v) = k
+                        .get(klucz_k)
+                        .filter(|v| matches!(v, Value::Number(_) | Value::Bool(_)))
+                    {
+                        komp.insert(klucz_k.to_owned(), v.clone());
                     }
                 }
                 w_wynik.insert("kompresja".to_owned(), Value::Object(komp));
@@ -3930,11 +3908,13 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
 
 /// Zużycie sesji dla panelu.
 pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
-    let puste = || licznik_pusty();
-    if !w.blad.is_empty() || w.skrzynka.is_none() {
+    let puste = licznik_pusty;
+    if !w.blad.is_empty() {
         return puste();
     }
-    let skrzynka = w.skrzynka.as_ref().unwrap();
+    let Some(skrzynka) = w.skrzynka.as_ref() else {
+        return puste();
+    };
     let plik = skrzynka.join(PLIK_LICZNIKA);
     let (zapis, t_zapisu) = (|| -> Result<(Map<String, Value>, f64), ()> {
         let tekst = wczytaj_tekst(&plik).map_err(|_| ())?;
@@ -4077,15 +4057,15 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
         myslenie
     };
     wynik.insert("myslenie".to_owned(), Value::String(myslenie));
-    let fast = if o_f.is_some() && (fs.is_none() || t_wyboru >= fs_t) {
-        Value::Bool(o_f.unwrap())
-    } else if let Some(f) = fs {
-        Value::Bool(f)
-    } else {
-        match zapis.get("fast") {
-            Some(Value::Bool(b)) => Value::Bool(*b),
-            _ => Value::Null,
-        }
+    let fast = match o_f {
+        Some(f) if fs.is_none() || t_wyboru >= fs_t => Value::Bool(f),
+        _ => match fs {
+            Some(f) => Value::Bool(f),
+            None => match zapis.get("fast") {
+                Some(Value::Bool(b)) => Value::Bool(*b),
+                _ => Value::Null,
+            },
+        },
     };
     wynik.insert("fast".to_owned(), fast);
     let okno = match wynik.get("okno") {
@@ -4461,12 +4441,10 @@ fn uruchom_proces(
                 return Err(BladUruchomienia::Io(e));
             }
         }
-        if let Some(limit) = timeout {
-            if start.elapsed() >= limit {
-                let _ = child.kill();
-                przekroczono = true;
-                break child.wait().ok();
-            }
+        if timeout.is_some_and(|limit| start.elapsed() >= limit) {
+            let _ = child.kill();
+            przekroczono = true;
+            break child.wait().ok();
         }
         if let Err(e) = przerwanie() {
             let _ = child.kill();
@@ -5148,8 +5126,7 @@ mod testy_drugie {
     fn test_stan_i_przebieg() {
         let k = Katalog::nowy();
         let mut w = wpis_testowy(&k);
-        let p = || -> io::Result<()> { Ok(()) };
-        let mut przerw = p;
+        let mut przerw = || -> io::Result<()> { Ok(()) };
         let z = ZStub {
             program: None,
             ..Default::default()
@@ -5346,7 +5323,8 @@ mod testy_drugie {
                 },
             );
         }
-        let wynik = dzierzawa(&w, 2.0, 1001.0, &mut || Ok(()), &BrakZaleznosci).unwrap();
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        let wynik = dzierzawa(&w, 2.0, 1001.0, &mut nic, &BrakZaleznosci).unwrap();
         assert_eq!(wynik, Some(false));
         wyczysc_dzierzawy();
         let _ = slad_sesji_public(&w, &BrakZaleznosci).unwrap();
@@ -5356,15 +5334,15 @@ mod testy_drugie {
     fn test_proces_tury_i_zatrzymaj() {
         let k = Katalog::nowy();
         let w = wpis_testowy(&k);
-        assert!(!proces_tury(&w, &Value::from(0), "", &mut || Ok(())).unwrap());
-        assert!(!proces_tury(&w, &Value::from("zle"), "", &mut || Ok(())).unwrap());
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        assert!(!proces_tury(&w, &Value::from(0), "", &mut nic).unwrap());
+        assert!(!proces_tury(&w, &Value::from("zle"), "", &mut nic).unwrap());
         let z = ZStub {
             stan: json!({"tura": {"id": "t", "pid": 123, "klucze": ["k1"]}}),
             zyje: true,
             proces_tury: true,
             ..Default::default()
         };
-        let mut nic = || -> io::Result<()> { Ok(()) };
         let ok = zatrzymaj(&w, Some("k1"), None, &mut nic, &z).unwrap();
         assert!(ok);
         let plik = skrzynka_path(&w).unwrap().join(PLIK_ZATRZYMAJ);

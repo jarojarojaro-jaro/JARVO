@@ -204,11 +204,9 @@ impl WpisPy {
         w.silniki = wartosc_py(self.silniki.bind(py))?;
         let sek = self.sekrety.bind(py);
         if sek.is_truthy()? {
+            let nazwa_typu = sek.get_type().name()?.to_string_lossy().into_owned();
             let d = sek.cast::<PyDict>().map_err(|_| {
-                PyAttributeError::new_err(format!(
-                    "'{}' object has no attribute 'items'",
-                    sek.get_type().name()?.to_string_lossy()
-                ))
+                PyAttributeError::new_err(format!("'{nazwa_typu}' object has no attribute 'items'"))
             })?;
             let mut lista = Vec::new();
             for (k, v) in d.iter() {
@@ -573,11 +571,13 @@ impl WpisPy {
         Ok(())
     }
     fn __getattr__(&self, py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
-        if matches!(nazwa, "nowe" | "zrobione" | "bledy" | "wycofane" | "tura" | "komendy") {
-            if let Some(skrzynka) = &self.skrzynka {
-                let p = skrzynka.join(nazwa);
-                return Ok(sciezka_py(py, &p)?.unbind());
-            }
+        if let Some(skrzynka) = self
+            .skrzynka
+            .as_ref()
+            .filter(|_| matches!(nazwa, "nowe" | "zrobione" | "bledy" | "wycofane" | "tura" | "komendy"))
+        {
+            let p = skrzynka.join(nazwa);
+            return Ok(sciezka_py(py, &p)?.unbind());
         }
         Err(PyAttributeError::new_err(nazwa.to_owned()))
     }
@@ -604,7 +604,7 @@ impl<'py> Kontekst<'py> {
                 oryginaly.insert(nazwa, v.unbind());
             }
         }
-        for (_k, v) in modules.iter() {
+        for v in modules.values().iter() {
             let Ok(module) = v.cast::<PyModule>() else {
                 continue;
             };
@@ -1086,11 +1086,10 @@ impl<'py> Wywolania for Kontekst<'py> {
 
     fn proces_skrzynki(&self, w: &WpisR, s: Option<&Value>) -> Result<Option<Value>, Blad> {
         if let Some(f) = self.nadpisanie("proces_skrzynki") {
-            let s_obj = match s {
-                Some(v) => self.json_obj(v)?,
-                None => self.py.None().into_bound(self.py),
-            };
-            let args = vec![self.w_obj()?, s_obj];
+            let mut args = vec![self.w_obj()?];
+            if let Some(v) = s {
+                args.push(self.json_obj(v)?);
+            }
             let wynik = self.wywolaj(f, args, None)?;
             if wynik.is_none() {
                 return Ok(None);
@@ -1159,14 +1158,16 @@ impl<'py> Wywolania for Kontekst<'py> {
                     return Err(self.sentinel());
                 }
             };
-            let args = vec![
+            let mut args = vec![
                 self.w_obj()?,
                 self.json_obj(pid)?,
                 sig_obj,
                 PyString::new(self.py, kto).into_any(),
                 PyString::new(self.py, dlaczego).into_any(),
-                PyBool::new(self.py, grupa).to_owned().into_any(),
             ];
+            if grupa {
+                args.push(PyBool::new(self.py, true).to_owned().into_any());
+            }
             let wynik = self.wywolaj(f, args, None)?;
             return self.obj_bool(&wynik);
         }
@@ -1393,20 +1394,20 @@ fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
     wynik.wiedza = attr_value("wiedza")?;
     wynik.tozsamosc = attr_value("tozsamosc")?;
     wynik.silniki = attr_value("silniki")?;
-    if let Some(sek) = attr("sekrety") {
-        if sek.is_truthy()? {
-            let d = sek.cast::<PyDict>().map_err(|_| {
-                PyAttributeError::new_err(format!(
-                    "'{}' object has no attribute 'items'",
-                    sek.get_type().name()?.to_string_lossy()
-                ))
-            })?;
-            let mut lista = Vec::new();
-            for (k, v) in d.iter() {
-                lista.push((k.str()?.to_string_lossy().into_owned(), sciezka_z(&v)?));
-            }
-            wynik.sekrety = lista;
+    let sek = match attr("sekrety") {
+        Some(v) if v.is_truthy()? => Some(v),
+        _ => None,
+    };
+    if let Some(sek) = sek {
+        let nazwa_typu = sek.get_type().name()?.to_string_lossy().into_owned();
+        let d = sek.cast::<PyDict>().map_err(|_| {
+            PyAttributeError::new_err(format!("'{nazwa_typu}' object has no attribute 'items'"))
+        })?;
+        let mut lista = Vec::new();
+        for (k, v) in d.iter() {
+            lista.push((k.str()?.to_string_lossy().into_owned(), sciezka_z(&v)?));
         }
+        wynik.sekrety = lista;
     }
     wynik.konfig = attr_path("konfig")?;
     wynik.blad = attr_str("blad")?.unwrap_or_default();
