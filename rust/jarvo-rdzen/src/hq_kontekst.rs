@@ -792,6 +792,7 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
         if rodzaj != "wlasciciel" && rodzaj != "agent" {
             continue;
         }
+        let mut lekki_tur = false;
         if rodzaj == "agent" {
             if pole_rola(ot, &p)? != "rozmowa" {
                 continue;
@@ -801,12 +802,15 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
                 if !ot.prawda(&l)? {
                     continue;
                 }
-                ma_lekkiego = true;
+                lekki_tur = true;
             }
         }
         let tekst = pole_tekst(ot, &p, "tekst")?;
         if system::py_strip(&tekst).is_empty() {
             continue;
+        }
+        if lekki_tur {
+            ma_lekkiego = true;
         }
         pary.push((ts, p));
     }
