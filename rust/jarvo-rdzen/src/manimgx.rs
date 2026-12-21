@@ -28,7 +28,9 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{prawdziwa, tekst_pythona};
+use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst, z_nazwa, zlacz, zlacz_wiele};
+use crate::fundament::sprawdz_przerwanie as sprawdz;
 use crate::otoczenie::Otoczenie;
 use crate::system;
 
@@ -122,73 +124,6 @@ impl BladManimgxOps for BladOperacji {
     }
 }
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-fn tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
-/// `Path(p).parent` z pathlib: `"."` dla samej nazwy i dla `.`, korzeń dla korzenia.
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
-/// `Path(p).name` z pathlib: ostatni element, `..` zostaje, dla korzenia i `.` puste.
-fn nazwa_path(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if WINDOWS && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
-/// `Path(p).with_name(nazwa)` z pathlib.
-fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    if nazwa_path(&p).is_empty() {
-        let klasa = if WINDOWS { "WindowsPath" } else { "PosixPath" };
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("{klasa}({}) has an empty name", system::repr_napisu(&tekst(&p))),
-        ));
-    }
-    if nazwa.is_empty() || nazwa.contains('/') || (WINDOWS && nazwa.contains('\\')) {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("Invalid name {}", system::repr_napisu(nazwa)),
-        ));
-    }
-    Ok(zlacz(&rodzic_pathlib(&p), nazwa))
-}
-
-/// `os.path.isabs` dla napisu.
 fn jest_bezwzgledna(s: &str) -> bool {
     #[cfg(windows)]
     {
@@ -210,7 +145,7 @@ fn jest_bezwzgledna(s: &str) -> bool {
 /// `_czytaj_json`: JSON z pliku jako słownik; brak pliku, błąd odczytu, dekodowania albo JSON, a także wartość,
 /// która nie jest słownikiem, to `{}`.
 pub fn czytaj_json(p: &Path) -> Value {
-    crate::srodowisko::wczytaj_json(p)
+    crate::fundament::json::wczytaj_json(p)
 }
 
 /// `os.path.abspath` i `Path.parent` trzy razy dla `sys.argv[0]`.
@@ -587,11 +522,6 @@ fn bez_przerwania() -> io::Result<()> {
     Ok(())
 }
 
-/// Sprawdza przerwanie sygnałem; błąd wywołania (np. KeyboardInterrupt z Pythona) przerywa operację.
-fn sprawdz(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    przerwanie().map_err(Blad::bez_sciezki)
-}
-
 /// Zip z kodem jako __main__.py (stała data: ta sama treść daje te same bajty, drugi przebieg nic nie zmienia).
 pub fn zip_kodu_z_przerwaniem(
     kod: &[u8],
@@ -850,53 +780,7 @@ pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<V
     program_z_przerwaniem(python, kod, windows, opis, &mut bez_przerwania)
 }
 
-fn utworz_katalogi(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    sprawdz(przerwanie)?;
-    match fs::create_dir(p) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let wyzej = rodzic_pathlib(p);
-            if wyzej == p {
-                return Err(Blad::systemu(e, p));
-            }
-            utworz_katalogi(&wyzej, przerwanie)?;
-            match fs::create_dir(p) {
-                Err(e) if !p.is_dir() => Err(Blad::systemu(e, p)),
-                _ => Ok(()),
-            }
-        }
-        Err(_) if p.is_dir() => Ok(()),
-        Err(e) => Err(Blad::systemu(e, p)),
-    }
-}
-
-fn zamien(z: &Path, na: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        system::windows::zamien(z, na)
-    }
-    #[cfg(unix)]
-    {
-        fs::rename(z, na)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        fs::rename(z, na)
-    }
-}
-
-fn zapisz_plik(cel: &Path, dane: &[u8], przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOperacji> {
-    sprawdz(przerwanie)?;
-    let mut plik = fs::File::create(cel).map_err(|e| Blad::systemu(e, cel))?;
-    for porcja in dane.chunks(PORCJA) {
-        sprawdz(przerwanie)?;
-        plik.write_all(porcja).map_err(|e| Blad::systemu(e, cel))?;
-    }
-    Ok(())
-}
-
-/// `_zapisz`: zapis tylko przy innej treści, przez plik obok i os.replace. Na Windows działający program (otwarty
-/// .exe) da się przemianować, ale nie nadpisać: stary odsuwamy na bok i sprzątamy przy następnej instalacji.
+/// Program podmieniamy tylko przy zmianie treści.
 pub fn zapisz_program_z_przerwaniem(
     cel: &Path,
     tresc: &[u8],
@@ -910,53 +794,8 @@ pub fn zapisz_program_z_przerwaniem(
             return Ok(false);
         }
     }
-    let rodzic = rodzic_pathlib(&cel);
-    utworz_katalogi(&rodzic, przerwanie)?;
-    let nazwa = nazwa_path(&cel);
-    let pid = std::process::id();
-    let tmp = z_nazwa(&cel, &format!(".{nazwa}.{pid}.nowy"))?;
-    if let Err(e) = zapisz_plik(&tmp, tresc, przerwanie) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = fs::set_permissions(&tmp, fs::Permissions::from_mode(tryb)) {
-            let _ = fs::remove_file(&tmp);
-            return Err(Blad::systemu(e, &tmp).into());
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = tryb;
-    if let Err(e) = sprawdz(przerwanie) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e.into());
-    }
-    match zamien(&tmp, &cel) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            if !WINDOWS || !cel.exists() {
-                match fs::remove_file(&tmp) {
-                    Ok(()) => {}
-                    Err(usun) if usun.kind() == io::ErrorKind::NotFound => {}
-                    Err(usun) => return Err(Blad::systemu(usun, &tmp).into()),
-                }
-                return Err(Blad::systemu2(e, &tmp, &cel).into());
-            }
-            let stary = z_nazwa(&cel, &format!(".{nazwa}.{pid}.stary"))?;
-            if let Err(e) = zamien(&cel, &stary) {
-                let _ = fs::remove_file(&tmp);
-                return Err(Blad::systemu2(e, &cel, &stary).into());
-            }
-            zamien(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))?;
-            Ok(true)
-        }
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            Err(Blad::systemu2(e, &tmp, &cel).into())
-        }
-    }
+    crate::przenosne::zapisz_program(&cel, tresc, tryb, przerwanie)?;
+    Ok(true)
 }
 
 /// Zapis programu bez przerwania (dla wołających spoza Pythona).
