@@ -94,6 +94,17 @@ pub struct StylStrumienia<'a> {
     pub cisza: f64,
 }
 
+/// Wywołanie `_strumien` z `zainstaluj_flote` (pola jak argumenty funkcji modułu).
+#[derive(Debug)]
+pub struct WywolanieStrumienia<'a> {
+    pub argv: &'a [String],
+    pub cwd: &'a Path,
+    pub env: &'a [(String, String)],
+    pub czas: f64,
+    pub wciecie: Option<&'a str>,
+    pub opis_ciszy: Option<&'a str>,
+}
+
 /// Opcje instalacji floty.
 #[derive(Debug, Clone, Default)]
 pub struct OpcjeFloty {
@@ -206,13 +217,8 @@ pub trait ZaleznosciFloty<E> {
     /// zwraca (czy kod jest prawdziwy, `str(kod)`, ostatnie linie).
     fn strumien(
         &mut self,
-        argv: &[String],
-        cwd: &Path,
-        env: &[(String, String)],
+        wywolanie: &WywolanieStrumienia<'_>,
         log: &mut dyn FnMut(&str) -> Result<(), E>,
-        czas: f64,
-        wciecie: Option<&str>,
-        opis_ciszy: Option<&str>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(bool, String, Vec<String>), E>;
 }
@@ -1447,20 +1453,25 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start = Instant::now();
     let czas_buildu_limit = z.czas_buildu();
     let (blad_kodu, kod_tekst, ogon) = z.strumien(
-        &argv,
-        &app,
-        &e,
+        &WywolanieStrumienia {
+            argv: &argv,
+            cwd: &app,
+            env: &e,
+            czas: czas_buildu_limit,
+            wciecie: None,
+            opis_ciszy: Some("pierwszy build pobiera źródła skilli, ok. 0,1 GB"),
+        },
         log,
-        czas_buildu_limit,
-        None,
-        Some("pierwszy build pobiera źródła skilli, ok. 0,1 GB"),
         przerwanie,
     )?;
     let czas_buildu = zaokraglij_1(start.elapsed().as_secs_f64());
     if blad_kodu || !zlacz(&u.build, "BUILD.json").is_file() {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Flota,
-            format!("build floty nie przeszedł (kod {kod_tekst}):\n{}", ostatnie_linie(&ogon)),
+            format!(
+                "build floty nie przeszedł (kod {kod_tekst}):\n{}",
+                ostatnie_linie(&ogon)
+            ),
         )));
     }
     let pierwsza = match opcje.pierwsza {
@@ -1493,13 +1504,15 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
     let (blad_instalacji, kod_instalacji_tekst, ogon_instalacji) = z.strumien(
-        &argv_instalacji,
-        &u.dane,
-        &e,
+        &WywolanieStrumienia {
+            argv: &argv_instalacji,
+            cwd: &u.dane,
+            env: &e,
+            czas: czas_instalacji_limit,
+            wciecie: Some("  "),
+            opis_ciszy: None,
+        },
         log,
-        czas_instalacji_limit,
-        Some("  "),
-        None,
         przerwanie,
     )?;
     let wynik = srodowisko::wczytaj_json(&podsumowanie);
@@ -1791,21 +1804,24 @@ mod testy {
 
         fn strumien(
             &mut self,
-            argv: &[String],
-            cwd: &Path,
-            env: &[(String, String)],
+            wywolanie: &WywolanieStrumienia<'_>,
             log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-            czas: f64,
-            wciecie: Option<&str>,
-            opis_ciszy: Option<&str>,
             przerwanie: &mut dyn FnMut() -> io::Result<()>,
         ) -> Result<(bool, String, Vec<String>), Blad> {
             let styl = StylStrumienia {
-                wciecie: wciecie.unwrap_or("    "),
-                opis_ciszy: opis_ciszy.unwrap_or(""),
+                wciecie: wywolanie.wciecie.unwrap_or("    "),
+                opis_ciszy: wywolanie.opis_ciszy.unwrap_or(""),
                 cisza: CISZA,
             };
-            let (kod, ogon) = _strumien(argv, cwd, env, log, czas, styl, przerwanie)?;
+            let (kod, ogon) = _strumien(
+                wywolanie.argv,
+                wywolanie.cwd,
+                wywolanie.env,
+                log,
+                wywolanie.czas,
+                styl,
+                przerwanie,
+            )?;
             Ok((kod != 0, kod.to_string(), ogon))
         }
     }
@@ -2846,30 +2862,25 @@ mod testy {
 
         fn strumien(
             &mut self,
-            argv: &[String],
-            _cwd: &Path,
-            env: &[(String, String)],
+            wywolanie: &WywolanieStrumienia<'_>,
             _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-            _czas: f64,
-            wciecie: Option<&str>,
-            opis_ciszy: Option<&str>,
             _przerwanie: &mut dyn FnMut() -> io::Result<()>,
         ) -> Result<(bool, String, Vec<String>), Blad> {
-            self.env_strumienia.push(env.to_vec());
-            let skrypt = argv.get(2).cloned().unwrap_or_default();
+            self.env_strumienia.push(wywolanie.env.to_vec());
+            let skrypt = wywolanie.argv.get(2).cloned().unwrap_or_default();
             if skrypt.ends_with("build.py") {
                 self.wywolania.push(format!(
                     "build:{}:{}",
-                    wciecie.unwrap_or("<brak>"),
-                    opis_ciszy.unwrap_or("<brak>")
+                    wywolanie.wciecie.unwrap_or("<brak>"),
+                    wywolanie.opis_ciszy.unwrap_or("<brak>")
                 ));
                 pisz(&self.build_dir.join("BUILD.json"), r#"{"agents":[{"agent":"jarvo"}]}"#);
                 Ok((false, "0".to_owned(), vec!["gotowe".to_owned()]))
             } else {
                 self.wywolania.push(format!(
                     "instalacja:{}:{}",
-                    wciecie.unwrap_or("<brak>"),
-                    opis_ciszy.unwrap_or("<brak>")
+                    wywolanie.wciecie.unwrap_or("<brak>"),
+                    wywolanie.opis_ciszy.unwrap_or("<brak>")
                 ));
                 pisz(
                     &self.stan_dir.join("flota.json"),
@@ -2881,7 +2892,7 @@ mod testy {
     }
 
     #[test]
-    fn zainstaluj_flote_woła_podmienione_strumien_i_nakladke() {
+    fn zainstaluj_flote_podmienione_strumien_i_nakladke() {
         let t = Katalog::nowy();
         let u = uklad(&t, "j");
         let app = t.sciezka().join("app");
@@ -2897,8 +2908,8 @@ mod testy {
             env_strumienia: Vec::new(),
         };
         let mut log = |_t: &str| -> Result<(), Blad> { Ok(()) };
-        let wynik = zainstaluj_flote::<Blad, _>(&u, &[], &mut log, &OpcjeFloty::default(), &mut z, &mut || Ok(()))
-            .unwrap();
+        let wynik =
+            zainstaluj_flote::<Blad, _>(&u, &[], &mut log, &OpcjeFloty::default(), &mut z, &mut || Ok(())).unwrap();
         assert_eq!(wynik["agenci"], json!(["jarvo"]));
         assert_eq!(
             z.wywolania,
@@ -2910,8 +2921,11 @@ mod testy {
         );
         assert_eq!(z.env_strumienia.len(), 2);
         for env in &z.env_strumienia {
-            assert!(env.iter().any(|(k, v)| k == NAKLADKA_ENV && v == "podmieniona-nakladka"));
-            assert!(env.iter().any(|(k, v)| k == AGENCI_ENV));
+            assert!(
+                env.iter()
+                    .any(|(k, v)| k == NAKLADKA_ENV && v == "podmieniona-nakladka")
+            );
+            assert!(env.iter().any(|(k, _)| k == AGENCI_ENV));
         }
     }
 

@@ -171,12 +171,8 @@ fn unpack_dwa<'py>(wynik: &Bound<'py, PyAny>) -> PyResult<(Bound<'py, PyAny>, Bo
     let trzeci = iter.next().transpose()?;
     match (pierwszy, drugi, trzeci) {
         (Some(a), Some(b), None) => Ok((a, b)),
-        (None, _, _) => Err(PyValueError::new_err(
-            "not enough values to unpack (expected 2, got 0)",
-        )),
-        (Some(_), None, _) => Err(PyValueError::new_err(
-            "not enough values to unpack (expected 2, got 1)",
-        )),
+        (None, _, _) => Err(PyValueError::new_err("not enough values to unpack (expected 2, got 0)")),
+        (Some(_), None, _) => Err(PyValueError::new_err("not enough values to unpack (expected 2, got 1)")),
         (Some(_), Some(_), Some(_)) => Err(PyValueError::new_err("too many values to unpack (expected 2)")),
     }
 }
@@ -410,27 +406,22 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
 
     fn strumien(
         &mut self,
-        argv: &[String],
-        cwd: &Path,
-        env: &[(String, String)],
+        wywolanie: &rdzen::WywolanieStrumienia<'_>,
         _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
-        czas: f64,
-        wciecie: Option<&str>,
-        opis_ciszy: Option<&str>,
         _przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(bool, String, Vec<String>), BladWywolania> {
-        let argv_py = bw(PyList::new(self.py, argv.iter().map(|s| s.as_str())))?;
-        let cwd_py = bw(sciezka_py(self.py, cwd))?;
-        let env_py = bw(slownik_env(self.py, env))?;
+        let argv_py = bw(PyList::new(self.py, wywolanie.argv.iter().map(|s| s.as_str())))?;
+        let cwd_py = bw(sciezka_py(self.py, wywolanie.cwd))?;
+        let env_py = bw(slownik_env(self.py, wywolanie.env))?;
         let kwargs = PyDict::new(self.py);
         bw(kwargs.set_item("cwd", cwd_py))?;
         bw(kwargs.set_item("env", env_py))?;
         bw(kwargs.set_item("log", self.log_py.clone_ref(self.py)))?;
-        bw(kwargs.set_item("czas", czas))?;
-        if let Some(w) = wciecie {
+        bw(kwargs.set_item("czas", wywolanie.czas))?;
+        if let Some(w) = wywolanie.wciecie {
             bw(kwargs.set_item("wciecie", w))?;
         }
-        if let Some(o) = opis_ciszy {
+        if let Some(o) = wywolanie.opis_ciszy {
             bw(kwargs.set_item("opis_ciszy", o))?;
         }
         let wynik = bw(self
