@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
+use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::sprzatanie_kart as rdzen;
 use jarvo_rdzen::sprzatanie_kart::{BladUruchomienia, Uruchom, WynikUruchomienia};
 use pyo3::exceptions::PyOSError;
@@ -15,13 +16,6 @@ use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
 pub const OPIS: &str = "Sprzątanie po kartach kanbana (Linux): scope'y pracowników kart, zakończone przebiegi, \
                         odwołane zadania i ich zatrzymywanie; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/sprzatanie_kart.rs).";
-
-fn domyslny_uruchom() -> Py<PyAny> {
-    Python::attach(|py| match py.import("subprocess").and_then(|m| m.getattr("run")) {
-        Ok(f) => f.unbind(),
-        Err(_) => py.None(),
-    })
-}
 
 fn domyslna_spij() -> Py<PyAny> {
     Python::attach(|py| match py.import("time").and_then(|m| m.getattr("sleep")) {
@@ -56,27 +50,59 @@ fn wywolaj_py<'py>(py: Python<'py>, funkcja: &Bound<'py, PyAny>, argv: &[OsStrin
     funkcja.call((lista,), Some(&nazwane))
 }
 
+enum Odpowiedz {
+    Proces(std::process::Output),
+    Funkcja(Py<PyAny>),
+}
+
 struct Wywolanie<'py> {
     py: Python<'py>,
-    funkcja: Bound<'py, PyAny>,
+    funkcja: Option<Py<PyAny>>,
 }
 
 impl<'py> Uruchom<BladWywolania> for Wywolanie<'py> {
-    type Wynik = Py<PyAny>;
+    type Wynik = Odpowiedz;
 
-    fn uruchom(&mut self, argv: &[OsString]) -> Result<Py<PyAny>, BladUruchomienia<BladWywolania>> {
+    fn uruchom(&mut self, argv: &[OsString]) -> Result<Odpowiedz, BladUruchomienia<BladWywolania>> {
         let py = self.py;
-        let funkcja = self.funkcja.clone();
-        match wywolaj_py(py, &funkcja, argv) {
-            Ok(w) => Ok(w.unbind()),
+        let Some(funkcja) = &self.funkcja else {
+            let wynik = py
+                .detach(|| {
+                    let mut cmd = std::process::Command::new(&argv[0]);
+                    cmd.args(&argv[1..]);
+                    proces::wynik(
+                        &mut cmd,
+                        Duration::from_secs(10),
+                        false,
+                        None,
+                        &mut || Python::attach(|py| py.check_signals()),
+                        &mut proces::spij,
+                    )
+                })
+                .map_err(|e| BladUruchomienia::Inne(BladWywolania(e)))?;
+            return wynik
+                .ok()
+                .flatten()
+                .map(Odpowiedz::Proces)
+                .ok_or(BladUruchomienia::Nieudane);
+        };
+        match wywolaj_py(py, funkcja.bind(py), argv) {
+            Ok(w) => Ok(Odpowiedz::Funkcja(w.unbind())),
             Err(e) if czy_oczekiwany(py, &e) => Err(BladUruchomienia::Nieudane),
             Err(e) => Err(BladUruchomienia::Inne(BladWywolania(e))),
         }
     }
 
-    fn odczytaj(&mut self, wynik: &Py<PyAny>) -> Result<WynikUruchomienia, BladWywolania> {
-        let py = self.py;
-        let w = wynik.bind(py);
+    fn odczytaj(&mut self, wynik: &Odpowiedz) -> Result<WynikUruchomienia, BladWywolania> {
+        let w = match wynik {
+            Odpowiedz::Proces(w) => {
+                return Ok(WynikUruchomienia {
+                    returncode: i64::from(proces::kod(w.status)),
+                    stdout: proces::tekst(&w.stdout),
+                });
+            }
+            Odpowiedz::Funkcja(w) => w.bind(self.py),
+        };
         let returncode = w
             .getattr("returncode")
             .and_then(|r| r.extract::<i64>())
@@ -154,13 +180,10 @@ fn _systemctl() -> Option<OsString> {
 
 /// Działające scope'y pracowników kart (nazwy jednostek).
 #[pyfunction]
-#[pyo3(signature = (uruchom=domyslny_uruchom()))]
-fn scope_kart(py: Python<'_>, uruchom: Py<PyAny>) -> PyResult<Vec<String>> {
+#[pyo3(signature = (uruchom=None))]
+fn scope_kart(py: Python<'_>, uruchom: Option<Py<PyAny>>) -> PyResult<Vec<String>> {
     let mut systemctl = || -> Result<Option<OsString>, BladWywolania> { systemctl_py(py).map_err(BladWywolania) };
-    let mut wywolanie = Wywolanie {
-        py,
-        funkcja: uruchom.bind(py).clone(),
-    };
+    let mut wywolanie = Wywolanie { py, funkcja: uruchom };
     rdzen::scope_kart::<BladWywolania, _>(&mut systemctl, &mut wywolanie).map_err(|e| e.0)
 }
 
@@ -190,33 +213,27 @@ fn zapisz_odwolanie(
 
 /// Działające scope'y pracowników jednego zadania.
 #[pyfunction]
-#[pyo3(signature = (karta, uruchom=domyslny_uruchom()))]
-fn scope_karty(py: Python<'_>, karta: &str, uruchom: Py<PyAny>) -> PyResult<Vec<String>> {
+#[pyo3(signature = (karta, uruchom=None))]
+fn scope_karty(py: Python<'_>, karta: &str, uruchom: Option<Py<PyAny>>) -> PyResult<Vec<String>> {
     let mut systemctl = || -> Result<Option<OsString>, BladWywolania> { systemctl_py(py).map_err(BladWywolania) };
-    let mut wywolanie = Wywolanie {
-        py,
-        funkcja: uruchom.bind(py).clone(),
-    };
+    let mut wywolanie = Wywolanie { py, funkcja: uruchom };
     rdzen::scope_karty::<BladWywolania, _>(karta, &mut systemctl, &mut wywolanie).map_err(|e| e.0)
 }
 
 /// Zatrzymuje wszystkie scope'y zadania teraz: SIGTERM (`stop --no-block`), po `czekaj` s SIGKILL całego scope
 /// i jeszcze `czekaj` s na zniknięcie. Zwraca (zatrzymane, wciąż żywe).
 #[pyfunction]
-#[pyo3(signature = (karta, *, czekaj=rdzen::CZAS_NA_KONIEC, uruchom=domyslny_uruchom(), spij=domyslna_spij(), zegar=domyslny_zegar()))]
+#[pyo3(signature = (karta, *, czekaj=rdzen::CZAS_NA_KONIEC, uruchom=None, spij=domyslna_spij(), zegar=domyslny_zegar()))]
 fn zatrzymaj_karte(
     py: Python<'_>,
     karta: &str,
     czekaj: f64,
-    uruchom: Py<PyAny>,
+    uruchom: Option<Py<PyAny>>,
     spij: Py<PyAny>,
     zegar: Py<PyAny>,
 ) -> PyResult<(Vec<String>, Vec<String>)> {
     let mut systemctl = || -> Result<Option<OsString>, BladWywolania> { systemctl_py(py).map_err(BladWywolania) };
-    let mut wywolanie = Wywolanie {
-        py,
-        funkcja: uruchom.bind(py).clone(),
-    };
+    let mut wywolanie = Wywolanie { py, funkcja: uruchom };
     let mut spij_f = |sekundy: f64| -> Result<(), BladWywolania> {
         spij.bind(py).call1((sekundy,)).map(|_| ()).map_err(BladWywolania)
     };
@@ -243,20 +260,17 @@ fn zatrzymaj_karte(
 /// Zatrzymuje (`systemctl --user stop --no-block`) scope'y zakończonych przebiegów kart.
 /// Zwraca [(nazwa scope, ile sekund po końcu przebiegu)] dla zatrzymanych.
 #[pyfunction]
-#[pyo3(signature = (dane, *, teraz=None, zapas=rdzen::ZAPAS, uruchom=domyslny_uruchom()))]
+#[pyo3(signature = (dane, *, teraz=None, zapas=rdzen::ZAPAS, uruchom=None))]
 fn sprzataj(
     py: Python<'_>,
     dane: &Bound<'_, PyAny>,
     teraz: Option<f64>,
     zapas: f64,
-    uruchom: Py<PyAny>,
+    uruchom: Option<Py<PyAny>>,
 ) -> PyResult<Vec<(String, f64)>> {
     let dane = sciezka_z(dane)?;
     let mut systemctl = || -> Result<Option<OsString>, BladWywolania> { systemctl_py(py).map_err(BladWywolania) };
-    let mut wywolanie = Wywolanie {
-        py,
-        funkcja: uruchom.bind(py).clone(),
-    };
+    let mut wywolanie = Wywolanie { py, funkcja: uruchom };
     let mut czas = || czas_py(py);
     let mut czekanie = |sekundy: Option<f64>| -> Result<(), BladWywolania> {
         if let Some(sekundy) = sekundy {
