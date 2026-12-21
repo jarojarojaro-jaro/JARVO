@@ -224,7 +224,7 @@ fn rodzaj_sqlite(kod: i32) -> RodzajSqlite {
         5 => RodzajSqlite::Zajety,
         6 => RodzajSqlite::Bazy,
         7 => RodzajSqlite::Pamiec,
-        8 | 9 | 10 => RodzajSqlite::Operacyjny,
+        8..=10 => RodzajSqlite::Operacyjny,
         11 => RodzajSqlite::Bazy,
         12 => RodzajSqlite::Operacyjny,
         13 => RodzajSqlite::Bazy,
@@ -247,14 +247,14 @@ fn opis_zdarzenia(kind: &str) -> Option<&'static str> {
     OPIS_ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
 }
 
-fn status_polski<'a>(status: &'a str) -> (&'a str, &'static str) {
+fn status_polski(status: &str) -> (&str, &'static str) {
     match STATUSY.iter().find(|(k, _)| *k == status) {
         Some((_, (pl, ton))) => (*pl, *ton),
         None => (status, "info"),
     }
 }
 
-fn status_angielski<'a>(status: &'a str) -> &'a str {
+fn status_angielski(status: &str) -> &str {
     STATUSY_EN
         .iter()
         .find(|(k, _)| *k == status)
@@ -356,10 +356,8 @@ fn dopasuj_wzor(tekst: &str) -> Option<DopasowanieWzoru> {
 fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str> {
     let mut pozycja = od;
     if pozycja > 0 && tekst.as_bytes().get(pozycja - 1) != Some(&b'\n') {
-        match tekst[pozycja..].find('\n') {
-            Some(wzgledna) => pozycja += wzgledna + 1,
-            None => return None,
-        }
+        let wzgledna = tekst[pozycja..].find('\n')?;
+        pozycja += wzgledna + 1;
     }
     loop {
         if tekst[pozycja..].starts_with(prefiks) {
@@ -367,10 +365,8 @@ fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str>
             let koniec = reszta.find('\n').unwrap_or(reszta.len());
             return Some(&reszta[..koniec]);
         }
-        match tekst[pozycja..].find('\n') {
-            Some(wzgledna) => pozycja += wzgledna + 1,
-            None => return None,
-        }
+        let wzgledna = tekst[pozycja..].find('\n')?;
+        pozycja += wzgledna + 1;
     }
 }
 
@@ -976,13 +972,13 @@ pub fn zbierz_budzenia<E>(
             let podsumowanie = payload
                 .as_ref()
                 .and_then(|mapa| mapa.get("summary"))
-                .filter(|v| manifest::prawdziwa(*v))
+                .filter(|v| manifest::prawdziwa(v))
                 .filter(|_| kind == "completed" || kind == "review_requested")
                 .map(manifest::tekst_pythona);
             let powod = payload
                 .as_ref()
                 .and_then(|mapa| mapa.get("reason"))
-                .filter(|v| manifest::prawdziwa(*v))
+                .filter(|v| manifest::prawdziwa(v))
                 .filter(|_| kind == "changes_requested")
                 .map(manifest::tekst_pythona);
             rodzaje.push(kind.clone());
@@ -1228,11 +1224,10 @@ mod testy {
             },
         ];
         let tekst = formatuj_budzenie("t_1", &zdarzenia, None, None, None, Some("wynik zadania"));
-        assert!(
-            tekst.starts_with(
-                "[kanban] Task t_1 completed; blocked.\nTitle: t_1\nAssignee: @unassigned\nBoard: default\n"
-            )
-        );
+        assert!(tekst.starts_with(
+            "[kanban] Task t_1 completed; blocked; needs attention.\nTitle: t_1\nAssignee: @unassigned\n\
+                 Board: default\n"
+        ));
         assert!(tekst.contains("\nResult: pierwsza linia\n"));
         assert!(tekst.ends_with("\n\nCheck the result or decide the next step."));
 
@@ -1424,7 +1419,11 @@ mod testy {
             ]
         );
         let p = parsuj(&b.tekst).unwrap();
-        assert_eq!(p.status, "completed; review_requested; changes_requested");
+        assert_eq!(
+            p.status,
+            "completed; handed off for review; the implementation is done; \
+             review requested changes (BLOCK); implementation is not approved"
+        );
         assert_eq!(p.wynik.as_deref(), Some("gotowe"));
         assert_eq!(p.uwagi.as_deref(), Some("[1, 'x']"));
         assert_eq!(p.tytul, "t_a");
@@ -1479,7 +1478,11 @@ mod testy {
         .unwrap();
         drop(conn);
         let blokada = Connection::open(&sciezka).unwrap();
+        blokada.execute_batch("PRAGMA journal_mode=DELETE").unwrap();
         blokada.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        blokada
+            .execute("INSERT INTO tasks VALUES ('t_lock', '', '', '', '', 0)", [])
+            .unwrap();
         let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut licznik = 0usize;
         let mut przerwanie = || {
@@ -1487,9 +1490,27 @@ mod testy {
             Err(io::Error::from(io::ErrorKind::Interrupted))
         };
         let wynik = zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie);
-        assert!(matches!(wynik, Err(BladBudzenia::Rdzen(_))));
+        assert!(matches!(wynik, Err(BladBudzenia::Rdzen(_))), "wynik: {wynik:?}");
         assert!(licznik >= 1);
         drop(blokada);
         let _ = std::fs::remove_dir_all(katalog);
+    }
+
+    #[test]
+    fn ponawiaj_przerywa_przy_zajetej_bazie() {
+        let mut proba = || {
+            Err::<(), _>(BladBudzenia::<()>::Sqlite {
+                rodzaj: RodzajSqlite::Zajety,
+                tekst: "database is locked".to_owned(),
+            })
+        };
+        let mut licznik = 0usize;
+        let mut przerwanie = || {
+            licznik += 1;
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        };
+        let wynik = ponawiaj(&mut przerwanie, &mut proba);
+        assert!(matches!(wynik, Err(BladBudzenia::Rdzen(_))));
+        assert_eq!(licznik, 1);
     }
 }
