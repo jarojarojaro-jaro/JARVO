@@ -342,20 +342,10 @@ def test_ustaw_silnik(w):
     assert so.polecenie_silnika(w, ["claude"]) == 2
 
 
-class Telegram:
-    def __init__(self):
-        self.wyslane = []
-
-    def __call__(self, tekst_, czat, watek):
-        self.wyslane.append((tekst_, czat, watek))
-        return True
-
-
 def test_omp_grok_omp_w_skrzynce(w):
-    tg = Telegram()
     om.ustaw_silnik(w, "grok")
     om.wyslij(w, "uruchom date i oddaj wynik", "k1")
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     d = json.loads((w.zrobione / "panel-k1.json").read_text(encoding="utf-8"))
     assert d["odpowiedz"] == "Wynik: wtorek.\n\nGotowe."
     assert om.silnik_skrzynki(w)["sesja_obca"] == SID_ATRAPY
@@ -367,14 +357,14 @@ def test_omp_grok_omp_w_skrzynce(w):
     (a,) = wywolania(w)
     assert "Przejmujesz rozmowę" in a["prompt"] and "uruchom date i oddaj wynik" in a["prompt"]
     assert "-r" not in a["argv"] and "[Silnik tej tury: Grok Build" in a["prompt"]
-    assert tg.wyslane == [] and om.czytaj_stan(w)["rpc"] is None
+    assert om.czytaj_stan(w)["rpc"] is None
     om.wyslij(w, "a teraz?", "k2")                             # druga tura serii: wznowienie, bez paczki
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     b = wywolania(w)[1]
     assert b["argv"][b["argv"].index("-r") + 1] == SID_ATRAPY and "Przejmujesz rozmowę" not in b["prompt"]
     om.ustaw_silnik(w, "omp")
     om.wyslij(w, "co zrobił poprzedni silnik?", "k3")
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     rpc = [json.loads(x) for x in (w.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
     (p,) = [c for c in rpc if c["type"] == "prompt"]
     assert "<tury-innego-silnika>" in p["message"] and "Wynik: wtorek." in p["message"]
@@ -587,10 +577,9 @@ def test_agy_blokada_konta(wa, monkeypatch):
 
 
 def test_agy_w_skrzynce(wa):
-    tg = Telegram()
     om.zapisz_silnik(wa, silnik="agy")
     om.wyslij(wa, "zrób coś", "k1")
-    assert so.skrzynka(wa, tg) == 0
+    assert so.skrzynka(wa) == 0
     d = json.loads((wa.zrobione / "panel-k1.json").read_text(encoding="utf-8"))
     assert d["odpowiedz"] == "Gotowe." and om.silnik_skrzynki(wa)["sesja_obca"] == CID_ATRAPY
     (a,) = wywolania_agy(wa)

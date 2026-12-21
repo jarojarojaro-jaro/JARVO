@@ -1855,9 +1855,6 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
     `reczne` → Operator (terminal), skrypty (czuwanie, zwiad, turbo, vast) → rutyna; tura w toku z `stan.json`
     (żywy pid) daje `w_toku` wiadomościom z `nowe/` sprzed jej startu, a wpis, którego pliku nigdzie już nie ma,
     kończy się jako `przerwane`;
-  - Telegram Hermesa (`t:<profil>:<sesja>:<start tury>`): dzierżawa tury z platformą `telegram` przy pierwszym
-    zobaczeniu = wpis `w_toku` z ostatnią wiadomością właściciela jako promptem, po zniknięciu dzierżawy `gotowe`
-    z odpowiedzią tury; tylko od wdrożenia (dzierżaw z przeszłości nie ma);
   - zasoby: `<stan>/telefon-zadania.json` strażnika telefonu (zgody/plugin) z krokiem w ostatnich 10 min dokłada
     `telefon:<nazwa>` albo `pulpit` wpisom w toku z tym samym `klucz`; zasób zostaje we wpisie po jego końcu.
 - **Trasy** (tylko panel, jak raporty): `GET /flota/os?dzien=RRRR-MM-DD&agent=<a>` → `{dzien, dni (≤ 60, malejąco),

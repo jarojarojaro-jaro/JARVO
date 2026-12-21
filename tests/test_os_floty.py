@@ -1,5 +1,5 @@
 """Oś zadań floty (hq/plugin/os_floty.py, docs/HQ.md „Oś floty”): zbieracz na prawdziwych sqlite w tmp (przebiegi
-panelu, kanban, raporty rutyn, skrzynka omp, tury Telegrama przez czytnik, telefon-zadania.json), przyrost i koniec
+panelu, kanban, raporty rutyn, skrzynka omp, wpisy z Telegrama, telefon-zadania.json), przyrost i koniec
 wpisów, brak źródeł, kolejność dnia, trasy GET /flota/os, `jarvo flota os` i blok „Teraz we flocie” haka."""
 from __future__ import annotations
 
@@ -30,22 +30,10 @@ def _godz(ts: float) -> str:
 
 
 class Czytnik:
-    """Atrapa czytnika panelu: dzierżawy tur (Telegram), ostatni wiersz właściciela, odpowiedź tury."""
+    """Atrapa czytnika panelu: odpowiedź tury."""
 
     def __init__(self):
-        self.dzierzawy: dict[str, list[dict]] = {"jarvo-lowca": [
-            {"sesja_id": "TG1", "platforma": "telegram", "od": T0 + 200, "do": T0 + 9999},
-            {"sesja_id": "API", "platforma": "api_server", "od": T0 + 200, "do": T0 + 9999}]}
-        self.odpowiedzi = {("jarvo", "S1", 5): "Oferty w tabeli", ("jarvo-lowca", "TG1", 10): "Poczta sprawdzona"}
-
-    def dzierzawy_profilu(self, agent, teraz):
-        return list(self.dzierzawy.get(agent, []))
-
-    def ostatni_uzytkownika(self, agent, sesje):
-        return ("Sprawdź pocztę od sk-tajny", "")
-
-    def stan_sesji(self, agent, sesje):
-        return {"max_id": 10, "skompaktowane": 0}
+        self.odpowiedzi = {("jarvo", "S1", 5): "Oferty w tabeli"}
 
     def odpowiedz_tury(self, agent, sesje, po_id):
         return self.odpowiedzi.get((agent, sesje[0], po_id), "")
@@ -158,7 +146,7 @@ def swiat(tmp_path):
                     raporty_db=state / "raporty.db", telefony=telefony, omp=OMP, czytnik=cz,
                     dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: zegar[0])
-    yield types.SimpleNamespace(z=z, dane=dane, state=state, sk=sk, telefony=telefony, zegar=zegar, cz=cz,
+    yield types.SimpleNamespace(z=z, dane=dane, state=state, sk=sk, telefony=telefony, zegar=zegar,
                                 plik=state / "os-floty.db")
     z.zamknij()
 
@@ -252,7 +240,6 @@ def test_przyrost_koniec_i_historia(swiat):
                                                   "sekundy": 30, "tura": "20261128-110005-cccccc"})
     nowa.unlink()
     _zapisz_json(s.sk / "stan.json", {"tura": None})
-    s.cz.dzierzawy = {}
     s.zegar[0] = T0 + 3720
     zmiany = {z["id"]: z for z in s.z.zbierz()}
     assert set(zmiany) == {"p:p1", "p:p3", "p:p5", "k:t1", "r:jarvo/x/c", "o:op:20261128-110000-500"}
@@ -695,8 +682,8 @@ def test_zbieracz_w_spoczynku_nie_przelicza_zrodel(swiat, tmp_path, monkeypatch)
 
 
 def test_zbieracz_odswieza_po_zmianie_zrodel_i_uplywie_czasu(swiat, tmp_path, monkeypatch):
-    """Po rundach w spoczynku zmiana każdego źródła oraz upływ czasu (wygaśnięcie dzierżawy Telegrama, śmierć
-    procesu tury omp) dają świeży wynik w następnej rundzie i zdarzenie `flota.os`."""
+    """Po rundach w spoczynku zmiana każdego źródła oraz śmierć procesu tury omp dają świeży wynik
+    w następnej rundzie i zdarzenie `flota.os`."""
     z, czyt, cz_mod, sdb = _zbieracz_z_czytnikiem(swiat, tmp_path)
     try:
         assert z.zbierz()
