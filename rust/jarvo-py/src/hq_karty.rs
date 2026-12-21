@@ -229,8 +229,20 @@ fn _pliki(py: Python<'_>, metadane: &Bound<'_, PyTuple>) -> PyResult<Vec<String>
     let mut mapa = Vec::new();
     for m in metadane.iter() {
         let artefakty = m.getattr("get")?.call1(("artifacts",))?;
+        let wartosc = if artefakty.is_truthy()? {
+            let mut elementy = Vec::new();
+            for p in artefakty.try_iter()? {
+                let p = p?;
+                if p.cast::<PyString>().is_ok() {
+                    elementy.push(wartosc_py(&p)?);
+                }
+            }
+            Value::Array(elementy)
+        } else {
+            Value::Null
+        };
         let mut obj = Map::new();
-        obj.insert("artifacts".into(), wartosc_py(&artefakty)?);
+        obj.insert("artifacts".into(), wartosc);
         mapa.push(obj);
     }
     py_wynik(py, rdzen::pliki(&mapa))
