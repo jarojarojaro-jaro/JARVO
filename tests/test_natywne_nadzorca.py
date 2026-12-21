@@ -1241,7 +1241,7 @@ def test_windows_breakaway_wylaczany_dopiero_po_udanym_starcie_bez_flagi(u, monk
             raise PermissionError(5, "Odmowa dostępu")
         return "proces"
 
-    monkeypatch.setattr(nadzorca.subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "Popen", popen)
     with pytest.raises(PermissionError):                 # brak dostępu do programu, nie job: flaga zostaje
         n._popen(s, {}, None)
     assert n._breakaway is True and len(flagi) == 2
