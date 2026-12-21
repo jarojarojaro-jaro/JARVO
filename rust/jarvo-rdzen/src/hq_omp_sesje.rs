@@ -582,6 +582,14 @@ fn katalogi_wpisu(w: &Wpis) -> Result<(), Blad> {
     Ok(())
 }
 
+fn tekst_linii_platformy(tekst: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) && tekst.contains('\n') {
+        std::borrow::Cow::Owned(tekst.replace('\n', "\r\n"))
+    } else {
+        std::borrow::Cow::Borrowed(tekst)
+    }
+}
+
 fn zamien(z: &Path, na: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -797,7 +805,7 @@ fn rfind_slice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .find(|&i| &haystack[i..i + needle.len()] == needle)
 }
 
-fn napis_po(linia: &[u8], klucz: &[u8], przed: usize) -> String {
+pub fn napis_po(linia: &[u8], klucz: &[u8], przed: usize) -> String {
     let koniec = przed.min(linia.len());
     let Some(i) = rfind_slice(&linia[..koniec], klucz) else {
         return String::new();
@@ -1008,11 +1016,7 @@ pub fn program_narzedzi(a: &str) -> Result<String, Blad> {
 }
 
 /// `_sekrety_z(panel, dom)`.
-pub fn sekrety_z_public(panel: &Value, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(String, PathBuf)>, Blad> {
-    sekrety_z(panel, dom, z)
-}
-
-fn sekrety_z(panel: &Value, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(String, PathBuf)>, Blad> {
+pub fn sekrety_z(panel: &Value, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(String, PathBuf)>, Blad> {
     let Some(mapa) = panel.as_object() else {
         return Ok(Vec::new());
     };
@@ -1388,11 +1392,7 @@ pub fn blokada_zajeta(w: &Wpis) -> Result<bool, Blad> {
 }
 
 /// `_slad_sesji(w)`.
-pub fn slad_sesji_public(w: &Wpis, z: &dyn Wywolania) -> Result<Option<(i64, u64)>, Blad> {
-    slad_sesji(w, z)
-}
-
-fn slad_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Option<(i64, u64)>, Blad> {
+pub fn slad_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Option<(i64, u64)>, Blad> {
     let plik = z.plik_sesji(w)?;
     let Some(plik) = plik else {
         return Ok(None);
@@ -1427,7 +1427,7 @@ pub fn dzierzawa(
         if let Some(jest) = mapa.get(&w.sesja).filter(|_| pamiec != 0.0) {
             let wiek = teraz - jest.czas;
             if wiek < pamiec
-                || (jest.wynik == Some(false) && slad.is_some() && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S)
+                || (jest.wynik == Some(false) && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S)
             {
                 return Ok(jest.wynik);
             }
@@ -1478,15 +1478,17 @@ pub fn dzierzawa(
     } else {
         None
     };
-    let mut mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
-    mapa.insert(
-        w.sesja.clone(),
-        WpisLease {
-            czas: teraz,
-            wynik,
-            slad,
-        },
-    );
+    if pamiec != 0.0 {
+        let mut mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
+        mapa.insert(
+            w.sesja.clone(),
+            WpisLease {
+                czas: teraz,
+                wynik,
+                slad,
+            },
+        );
+    }
     Ok(wynik)
 }
 
@@ -1528,6 +1530,7 @@ pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
         .to_string_lossy();
     let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", std::process::id()));
     let tekst = format!("{}\n", dumps_py_indent(dane, 1));
+    let tekst = tekst_linii_platformy(&tekst);
     fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
     zamien(&tmp, &plik).map_err(|e| Blad::systemu2(e, &tmp, &plik))?;
     Ok(())
@@ -1590,55 +1593,120 @@ pub fn log(w: &Wpis, tekst: &str) -> Result<(), Blad> {
         .open(&p)
         .map_err(|e| Blad::systemu(e, &p))?;
     let linia = format!("{} {}\n", czas_lokalny_format("%Y-%m-%d %H:%M:%S"), tekst);
+    let linia = tekst_linii_platformy(&linia);
     plik.write_all(linia.as_bytes()).map_err(|e| Blad::systemu(e, &p))
+}
+
+#[cfg(windows)]
+fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
+    match sig {
+        2 => Some("SIGINT"),
+        4 => Some("SIGILL"),
+        8 => Some("SIGFPE"),
+        11 => Some("SIGSEGV"),
+        15 => Some("SIGTERM"),
+        21 => Some("SIGBREAK"),
+        22 => Some("SIGABRT"),
+        _ => None,
+    }
+}
+
+#[cfg(all(unix, target_os = "macos"))]
+fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
+    match sig {
+        1 => Some("SIGHUP"),
+        2 => Some("SIGINT"),
+        3 => Some("SIGQUIT"),
+        4 => Some("SIGILL"),
+        5 => Some("SIGTRAP"),
+        6 => Some("SIGABRT"),
+        7 => Some("SIGEMT"),
+        8 => Some("SIGFPE"),
+        9 => Some("SIGKILL"),
+        10 => Some("SIGBUS"),
+        11 => Some("SIGSEGV"),
+        12 => Some("SIGSYS"),
+        13 => Some("SIGPIPE"),
+        14 => Some("SIGALRM"),
+        15 => Some("SIGTERM"),
+        16 => Some("SIGURG"),
+        17 => Some("SIGSTOP"),
+        18 => Some("SIGTSTP"),
+        19 => Some("SIGCONT"),
+        20 => Some("SIGCHLD"),
+        21 => Some("SIGTTIN"),
+        22 => Some("SIGTTOU"),
+        23 => Some("SIGIO"),
+        24 => Some("SIGXCPU"),
+        25 => Some("SIGXFSZ"),
+        26 => Some("SIGVTALRM"),
+        27 => Some("SIGPROF"),
+        28 => Some("SIGWINCH"),
+        29 => Some("SIGINFO"),
+        30 => Some("SIGUSR1"),
+        31 => Some("SIGUSR2"),
+        _ => None,
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
+    match sig {
+        1 => Some("SIGHUP"),
+        2 => Some("SIGINT"),
+        3 => Some("SIGQUIT"),
+        4 => Some("SIGILL"),
+        5 => Some("SIGTRAP"),
+        6 => Some("SIGABRT"),
+        7 => Some("SIGBUS"),
+        8 => Some("SIGFPE"),
+        9 => Some("SIGKILL"),
+        10 => Some("SIGUSR1"),
+        11 => Some("SIGSEGV"),
+        12 => Some("SIGUSR2"),
+        13 => Some("SIGPIPE"),
+        14 => Some("SIGALRM"),
+        15 => Some("SIGTERM"),
+        16 => Some("SIGSTKFLT"),
+        17 => Some("SIGCHLD"),
+        18 => Some("SIGCONT"),
+        19 => Some("SIGSTOP"),
+        20 => Some("SIGTSTP"),
+        21 => Some("SIGTTIN"),
+        22 => Some("SIGTTOU"),
+        23 => Some("SIGURG"),
+        24 => Some("SIGXCPU"),
+        25 => Some("SIGXFSZ"),
+        26 => Some("SIGVTALRM"),
+        27 => Some("SIGPROF"),
+        28 => Some("SIGWINCH"),
+        29 => Some("SIGIO"),
+        30 => Some("SIGPWR"),
+        31 => Some("SIGSYS"),
+        34 => Some("SIGRTMIN"),
+        64 => Some("SIGRTMAX"),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn platformowa_nazwa_sygnalu(_sig: i64) -> Option<&'static str> {
+    None
 }
 
 /// Nazwa sygnału jak `signal.Signals(sig).name`.
 pub fn nazwa_sygnalu(sig: i64) -> Result<String, Blad> {
-    let nazwa = match sig {
-        1 => "SIGHUP",
-        2 => "SIGINT",
-        3 => "SIGQUIT",
-        4 => "SIGILL",
-        5 => "SIGTRAP",
-        6 => "SIGABRT",
-        7 => "SIGBUS",
-        8 => "SIGFPE",
-        9 => "SIGKILL",
-        10 => "SIGUSR1",
-        11 => "SIGSEGV",
-        12 => "SIGUSR2",
-        13 => "SIGPIPE",
-        14 => "SIGALRM",
-        15 => "SIGTERM",
-        16 => "SIGSTKFLT",
-        17 => "SIGCHLD",
-        18 => "SIGCONT",
-        19 => "SIGSTOP",
-        20 => "SIGTSTP",
-        21 => "SIGTTIN",
-        22 => "SIGTTOU",
-        23 => "SIGURG",
-        24 => "SIGXCPU",
-        25 => "SIGXFSZ",
-        26 => "SIGVTALRM",
-        27 => "SIGPROF",
-        28 => "SIGWINCH",
-        29 => "SIGIO",
-        30 => "SIGPWR",
-        31 => "SIGSYS",
-        _ => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("{sig} is not a valid Signals"),
-            ));
-        }
-    };
-    Ok(nazwa.to_owned())
+    match platformowa_nazwa_sygnalu(sig) {
+        Some(nazwa) => Ok(nazwa.to_owned()),
+        None => Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!("{sig} is not a valid Signals"),
+        )),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sygnal_z_nazwa(
+pub fn sygnal_z_nazwa(
     w: &Wpis,
     pid: &Value,
     sig: i64,
@@ -1658,11 +1726,11 @@ fn sygnal_z_nazwa(
     let Some(pid_int) = int_z_value(pid) else {
         return Ok(false);
     };
-    let Ok(pid_i) = libc_pid(pid_int) else {
-        return Ok(false);
-    };
     #[cfg(unix)]
     {
+        let Ok(pid_i) = libc_pid(pid_int) else {
+            return Ok(false);
+        };
         let pid_t: libc::pid_t = pid_i;
         if grupa {
             // SAFETY: getpgid sprawdza grupę procesu.
@@ -1678,31 +1746,34 @@ fn sygnal_z_nazwa(
         // SAFETY: kill z sygnałem.
         Ok(unsafe { libc::kill(pid_t, sig as libc::c_int) == 0 })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (grupa, pid_i);
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        let Ok(pid_u32) = u32::try_from(pid_int) else {
+            return Ok(false);
+        };
+        // SAFETY: wywołanie API Windows z poprawnymi parametrami.
+        let uchwyt = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid_u32) };
+        if uchwyt.is_null() {
+            return Ok(false);
+        }
+        // SAFETY: uchwyt otwarty powyżej.
+        let ok = unsafe { TerminateProcess(uchwyt, sig as u32) } != 0;
+        // SAFETY: uchwyt otwarty powyżej.
+        unsafe { CloseHandle(uchwyt) };
+        Ok(ok)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (grupa, pid_int);
         Ok(false)
     }
 }
 
+#[cfg(unix)]
 fn libc_pid(pid: i64) -> Result<i32, ()> {
     i32::try_from(pid).map_err(|_| ())
-}
-
-/// Jedyna droga sygnału do procesu omp sesji wpisu (z nazwą i wołającym z Pythona).
-#[allow(clippy::too_many_arguments)]
-pub fn sygnal_z_nazwa_public(
-    w: &Wpis,
-    pid: &Value,
-    sig: i64,
-    nazwa: &str,
-    kto: &str,
-    dlaczego: &str,
-    grupa: bool,
-    wolajacy: &str,
-    z: &dyn Wywolania,
-) -> Result<bool, Blad> {
-    sygnal_z_nazwa(w, pid, sig, nazwa, kto, dlaczego, grupa, wolajacy, z)
 }
 
 /// Sygnał do procesu omp sesji wpisu (nazwa z tabeli sygnałów).
@@ -1714,14 +1785,19 @@ pub fn sygnal(w: &Wpis, pid: &Value, sig: i64, kto: &str, dlaczego: &str, grupa:
 /// Nazwa sygnału, którym skończył się proces (kod -N albo 128+N).
 pub fn sygnal_konca(kod: Option<f64>) -> Option<String> {
     let kod = kod?;
-    let sygnaly: [(&str, f64); 5] = [
-        ("SIGTERM", 15.0),
-        ("SIGKILL", 9.0),
-        ("SIGINT", 2.0),
-        ("SIGHUP", 1.0),
-        ("SIGQUIT", 3.0),
+    #[cfg(unix)]
+    let sygnaly: &[(&str, f64)] = &[
+        ("SIGTERM", libc::SIGTERM as f64),
+        ("SIGKILL", libc::SIGKILL as f64),
+        ("SIGINT", libc::SIGINT as f64),
+        ("SIGHUP", libc::SIGHUP as f64),
+        ("SIGQUIT", libc::SIGQUIT as f64),
     ];
-    for (nazwa, s) in sygnaly {
+    #[cfg(windows)]
+    let sygnaly: &[(&str, f64)] = &[("SIGTERM", 15.0), ("SIGINT", 2.0)];
+    #[cfg(not(any(unix, windows)))]
+    let sygnaly: &[(&str, f64)] = &[];
+    for &(nazwa, s) in sygnaly {
         if kod == -s || kod == 128.0 + s {
             return Some(nazwa.to_owned());
         }
@@ -1913,11 +1989,7 @@ pub fn terminal_w_tle(pid: &Value, przerwanie: Przerwanie<'_>) -> Result<bool, B
 }
 
 /// `_wybor_skrzynki(w)`.
-pub fn wybor_skrzynki_public(w: &Wpis) -> Result<Value, Blad> {
-    wybor_skrzynki(w)
-}
-
-fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
+pub fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
     let Some(skrzynka) = &w.skrzynka else {
         return Ok(Value::Object(Map::new()));
     };
@@ -1929,11 +2001,7 @@ fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
 }
 
 /// `_zapisz_wybor(w, d)`.
-pub fn zapisz_wybor_public(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
-    zapisz_wybor(w, d, z)
-}
-
-fn zapisz_wybor(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
+pub fn zapisz_wybor(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
     let Some(skrzynka) = &w.skrzynka else {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "wpis bez skrzynki"));
     };
@@ -2078,7 +2146,7 @@ pub fn argumenty_tury(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<String>, Blad> 
     Ok(out)
 }
 
-fn podsumowanie_puste() -> Value {
+pub fn podsumowanie_puste() -> Value {
     let mut m = Map::new();
     m.insert("model".to_owned(), Value::String(String::new()));
     m.insert("dostawca".to_owned(), Value::String(String::new()));
@@ -2097,7 +2165,7 @@ fn podsumowanie_puste() -> Value {
     Value::Object(m)
 }
 
-fn licznik_pusty() -> Value {
+pub fn licznik_pusty() -> Value {
     let mut m = Map::new();
     m.insert("model".to_owned(), Value::String(String::new()));
     m.insert("kontekst".to_owned(), Value::from(0));
@@ -2116,11 +2184,11 @@ fn licznik_pusty() -> Value {
     Value::Object(m)
 }
 
-fn epoka(kiedy: &str) -> f64 {
+pub fn epoka(kiedy: &str) -> f64 {
     iso_epoch(kiedy).unwrap_or(0.0)
 }
 
-fn liczba_json(u: &Value, k: &str) -> i64 {
+pub fn liczba_json(u: &Value, k: &str) -> i64 {
     let Some(v) = u.get(k) else {
         return 0;
     };
@@ -2230,7 +2298,7 @@ impl StanSesji {
 
 static PODSUMOWANIA: LazyLock<Mutex<HashMap<String, StanSesji>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
+pub fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
     let (i, rodzic) = if let Some((id, par)) = parsuj_glowe(linia) {
         (id, par)
     } else if linia.starts_with(b"{") && !linia.starts_with(br#"{"type":"message""#) {
@@ -2247,7 +2315,7 @@ fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
     Some(i)
 }
 
-fn zmiana(s: &mut StanSesji, linia: &[u8]) {
+pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
     let Ok(Value::Object(e)) = serde_json::from_slice::<Value>(linia) else {
         return;
     };
@@ -2294,7 +2362,7 @@ fn zmiana(s: &mut StanSesji, linia: &[u8]) {
     }
 }
 
-fn na_galezi(s: &mut StanSesji) {
+pub fn na_galezi(s: &mut StanSesji) {
     let Some(lisc) = s.lisc.clone() else {
         return;
     };
@@ -2331,7 +2399,7 @@ fn na_galezi(s: &mut StanSesji) {
     s.lisc_policzony = Some(lisc);
 }
 
-fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
+pub fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
     let koszt = match u.get("cost").and_then(Value::as_object).and_then(|c| c.get("total")) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
         Some(Value::Bool(b)) => f64::from(u8::from(*b)),
@@ -2363,7 +2431,7 @@ fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy
     }
 }
 
-fn dolicz(s: &mut StanSesji, linia: &[u8]) {
+pub fn dolicz(s: &mut StanSesji, linia: &[u8]) {
     let wpis = wpis_drzewa(s, linia);
     s.wpis = wpis;
     if ZMIANY.iter().any(|p| linia.starts_with(p)) {
@@ -2667,7 +2735,7 @@ pub fn proces_skrzynki(w: &Wpis, s: Option<&Value>, z: &dyn Wywolania) -> Result
     }
 }
 
-fn bez_tury(nowe_len: usize, wynik: &Value) -> &'static str {
+pub fn bez_tury(nowe_len: usize, wynik: &Value) -> &'static str {
     if nowe_len == 0 {
         return "wolny";
     }
@@ -2934,11 +3002,7 @@ pub fn pomocnicy(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
 }
 
 /// `_plik_klucza(klucz)`.
-pub fn plik_klucza_public(klucz: &str) -> Result<String, Blad> {
-    plik_klucza(klucz)
-}
-
-fn plik_klucza(klucz: &str) -> Result<String, Blad> {
+pub fn plik_klucza(klucz: &str) -> Result<String, Blad> {
     if !pelny_klucz(klucz) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły klucz wiadomości"));
     }
@@ -2946,11 +3010,7 @@ fn plik_klucza(klucz: &str) -> Result<String, Blad> {
 }
 
 /// `_znajdz(w, nazwa)`.
-pub fn znajdz_public(w: &Wpis, nazwa: &str) -> Result<Option<(String, PathBuf)>, Blad> {
-    znajdz(w, nazwa)
-}
-
-fn znajdz(w: &Wpis, nazwa: &str) -> Result<Option<(String, PathBuf)>, Blad> {
+pub fn znajdz(w: &Wpis, nazwa: &str) -> Result<Option<(String, PathBuf)>, Blad> {
     for gdzie in ["nowe", "zrobione", "bledy", "wycofane"] {
         let p = katalog_skrzynki(w, gdzie)?.join(nazwa);
         if exists(&p) {
@@ -3014,11 +3074,7 @@ pub fn wyslij(
 }
 
 /// `_tura_trwa(w)`.
-pub fn tura_trwa_public(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
-    tura_trwa(w, z)
-}
-
-fn tura_trwa(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
+pub fn tura_trwa(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
     let s = z.czytaj_stan(w)?;
     let tura = match s.get("tura") {
         Some(Value::Object(m)) => Some(m),
@@ -3517,16 +3573,12 @@ pub fn komenda(
         .and_then(Value::as_object)
         .cloned();
     if let Some(d) = wlasna {
-        let polecenie = d
+        let polecenie_str: Vec<String> = d
             .get("polecenie")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(OsString::from)
-                    .collect::<Vec<_>>()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
             .unwrap_or_default();
+        let polecenie: Vec<OsString> = polecenie_str.iter().map(OsString::from).collect();
         let uruchomienie = uruchom_proces(&polecenie, true, Some(Duration::from_secs(60)), przerwanie);
         let (wynik, blad): (String, Option<String>) = match uruchomienie {
             Err(BladUruchomienia::Przerwanie(e)) => return Err(Blad::bez_sciezki(e)),
@@ -3539,7 +3591,10 @@ pub fn komenda(
                 };
                 (String::new(), Some(b))
             }
-            Ok(wynik) if wynik.timeout => (String::new(), Some("TimeoutExpired".to_owned())),
+            Ok(wynik) if wynik.timeout => (
+                String::new(),
+                Some(tekst_timeout_expired(&polecenie_str, 60)),
+            ),
             Ok(wynik) => {
                 let stdout = String::from_utf8_lossy(&wynik.stdout);
                 let wynik_tekst: String = system::py_strip(&stdout).chars().take(4000).collect();
@@ -3664,12 +3719,11 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
             );
             if let Some(Value::Object(k)) = d.get("kompresja") {
                 let mut komp = Map::new();
-                for klucz_k in ["przed", "po", "procent"] {
-                    if let Some(v) = k
-                        .get(klucz_k)
-                        .filter(|v| matches!(**v, Value::Number(_) | Value::Bool(_)))
+                for (klucz_k, v) in k {
+                    if matches!(klucz_k.as_str(), "przed" | "po" | "procent")
+                        && matches!(v, Value::Number(_) | Value::Bool(_))
                     {
-                        komp.insert(klucz_k.to_owned(), v.clone());
+                        komp.insert(klucz_k.clone(), v.clone());
                     }
                 }
                 w_wynik.insert("kompresja".to_owned(), Value::Object(komp));
@@ -3768,19 +3822,20 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
     }
     if let Some(p) = p {
         for k in ["wejscie", "wyjscie", "cache_odczyt", "cache_zapis", "koszt"] {
-            let stara = match wynik.get(k) {
-                Some(v) if truthy(v) => match liczba_wartosc(v) {
-                    Some(x) => x,
-                    None => return puste(),
-                },
-                _ => LiczbaWartosc::Int(0),
+            let stara_val = match wynik.get(k) {
+                Some(v) if truthy(v) => v.clone(),
+                _ => Value::from(0),
             };
-            let nowa = if k == "koszt" {
-                LiczbaWartosc::Float(round_ties_dec(p.get(k).and_then(float_z_value).unwrap_or(0.0), 6))
+            let Some(stara) = float_z_value(&stara_val) else {
+                return puste();
+            };
+            let nowa_val = if k == "koszt" {
+                Value::from(round_ties_dec(p.get(k).and_then(float_z_value).unwrap_or(0.0), 6))
             } else {
-                LiczbaWartosc::Int(p.get(k).and_then(int_z_value).unwrap_or(0))
+                Value::from(p.get(k).and_then(int_z_value).unwrap_or(0))
             };
-            wynik.insert(k.to_owned(), max_liczba(stara, nowa));
+            let nowa = float_z_value(&nowa_val).unwrap_or(0.0);
+            wynik.insert(k.to_owned(), if stara >= nowa { stara_val } else { nowa_val });
         }
         wynik.insert(
             "koszt_dzis".to_owned(),
@@ -3892,31 +3947,6 @@ pub fn wyczysc_podsumowania() {
 /// Liczba wpisów pamięci podsumowań sesji.
 pub fn dlugosc_podsumowan() -> usize {
     PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).len()
-}
-
-/// Pusty słownik podsumowania sesji (jak `_podsumowanie_puste`).
-pub fn podsumowanie_puste_public() -> Value {
-    podsumowanie_puste()
-}
-
-/// Pusty licznik (jak `LICZNIK_PUSTY`).
-pub fn licznik_pusty_public() -> Value {
-    licznik_pusty()
-}
-
-/// `_liczba(u, k)`.
-pub fn liczba_public(u: &Value, k: &str) -> i64 {
-    liczba_json(u, k)
-}
-
-/// `_epoka(kiedy)`.
-pub fn epoka_public(kiedy: &str) -> f64 {
-    epoka(kiedy)
-}
-
-/// `_bez_tury(nowe, wynik)`.
-pub fn bez_tury_public(nowe_len: usize, wynik: &Value) -> &'static str {
-    bez_tury(nowe_len, wynik)
 }
 
 /// Stan podsumowania z wartości Pythona (słownika stanu).
@@ -4031,36 +4061,6 @@ pub fn stan_do_value(s: &StanSesji) -> Value {
     Value::Object(m)
 }
 
-/// `_wpis_drzewa(s, linia)` na słowniku stanu.
-pub fn wpis_drzewa_public(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
-    wpis_drzewa(s, linia)
-}
-
-/// `_zmiana(s, linia)` na słowniku stanu.
-pub fn zmiana_public(s: &mut StanSesji, linia: &[u8]) {
-    zmiana(s, linia)
-}
-
-/// `_na_galezi(s)` na słowniku stanu.
-pub fn na_galezi_public(s: &mut StanSesji) {
-    na_galezi(s)
-}
-
-/// `_dolicz(s, linia)` na słowniku stanu.
-pub fn dolicz_public(s: &mut StanSesji, linia: &[u8]) {
-    dolicz(s, linia)
-}
-
-/// `_dolicz_usage(s, u, model, dostawca, kiedy)` na słowniku stanu.
-pub fn dolicz_usage_public(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
-    dolicz_usage(s, u, model, dostawca, kiedy)
-}
-
-/// `_napis_po(linia, klucz, przed)`.
-pub fn napis_po_public(linia: &[u8], klucz: &[u8], przed: usize) -> String {
-    napis_po(linia, klucz, przed)
-}
-
 fn licznik_klucze() -> [&'static str; 14] {
     [
         "model",
@@ -4078,43 +4078,6 @@ fn licznik_klucze() -> [&'static str; 14] {
         "fast",
         "kompresja",
     ]
-}
-
-#[derive(Debug, Clone, Copy)]
-enum LiczbaWartosc {
-    Int(i64),
-    Float(f64),
-}
-
-impl LiczbaWartosc {
-    fn f64(self) -> f64 {
-        match self {
-            LiczbaWartosc::Int(i) => i as f64,
-            LiczbaWartosc::Float(f) => f,
-        }
-    }
-}
-
-fn liczba_wartosc(v: &Value) -> Option<LiczbaWartosc> {
-    match v {
-        Value::Bool(b) => Some(LiczbaWartosc::Int(i64::from(*b))),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(LiczbaWartosc::Int(i))
-            } else {
-                n.as_f64().map(LiczbaWartosc::Float)
-            }
-        }
-        _ => None,
-    }
-}
-
-fn max_liczba(a: LiczbaWartosc, b: LiczbaWartosc) -> Value {
-    let wybor = if a.f64() >= b.f64() { a } else { b };
-    match wybor {
-        LiczbaWartosc::Int(i) => Value::from(i),
-        LiczbaWartosc::Float(f) => Value::from(f),
-    }
 }
 
 fn uzupelnij_z_pliku(
@@ -4169,6 +4132,30 @@ fn uzupelnij_z_pliku(
     wynik.insert("czas".to_owned(), Value::from(t_sesji));
     wynik.insert("okno".to_owned(), Value::from(okno));
     true
+}
+
+fn python_str_listy(lista: &[String]) -> String {
+    format!(
+        "[{}]",
+        lista
+            .iter()
+            .map(|s| system::repr_napisu(s))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+fn tekst_timeout_expired(polecenie: &[String], timeout_s: u32) -> String {
+    let tekst = format!(
+        "Command '{}' timed out after {timeout_s} seconds",
+        python_str_listy(polecenie)
+    );
+    let tekst: String = tekst.chars().take(300).collect();
+    if tekst.is_empty() {
+        "TimeoutExpired".to_owned()
+    } else {
+        tekst
+    }
 }
 
 fn uruchom_proces(
@@ -4619,8 +4606,10 @@ mod testy {
         let plik = skrzynka_path(&w).unwrap().join("proba.json");
         zapisz_atomowo(&plik, &json!({"a": 1, "b": "ż"})).unwrap();
         let tekst = fs::read_to_string(&plik).unwrap();
-        assert!(tekst.contains("\n \"a\": 1,"));
+        let nowa_linia = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert!(tekst.contains(&format!("{nowa_linia} \"a\": 1,")));
         assert!(tekst.contains("\"b\": \"ż\""));
+        assert!(tekst.ends_with(nowa_linia));
         let wczytane: Value = serde_json::from_str(&tekst).unwrap();
         assert_eq!(wczytane.get("a"), Some(&Value::from(1)));
     }
@@ -4636,9 +4625,12 @@ mod testy {
         assert!(zyje(&Value::from(std::process::id() as i64)));
         log(&w, "próba").unwrap();
         let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
-        assert!(tekst.contains(" próba\n"));
+        let nowa_linia = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert!(tekst.contains(&format!(" próba{nowa_linia}")));
         assert_eq!(sygnal_konca(Some(-15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(130.0)).as_deref(), Some("SIGINT"));
+        assert_eq!(sygnal_konca(Some(-9.0)).as_deref(), Some("SIGKILL"));
+        assert_eq!(sygnal_konca(Some(128.0 + 15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(0.0)), None);
         assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
         assert!(nazwa_sygnalu(999).is_err());
@@ -4807,30 +4799,30 @@ mod testy_drugie {
             s3.get("kompresja").and_then(|v| v.get("przed")).and_then(Value::as_i64),
             Some(5000)
         );
-        assert_eq!(liczba_public(&json!({"x": 12.9, "b": true}), "x"), 12);
-        assert_eq!(liczba_public(&json!({"b": true}), "b"), 0);
-        assert_eq!(liczba_public(&json!({}), "brak"), 0);
+        assert_eq!(liczba_json(&json!({"x": 12.9, "b": true}), "x"), 12);
+        assert_eq!(liczba_json(&json!({"b": true}), "b"), 0);
+        assert_eq!(liczba_json(&json!({}), "brak"), 0);
     }
 
     #[test]
     fn test_pomocnicze_podsumowania() {
-        assert_eq!(podsumowanie_puste_public().get("odpowiedzi"), Some(&Value::from(0)));
-        assert_eq!(epoka_public("2026-12-21T10:00:00+00:00"), 1797847200.0);
-        assert_eq!(epoka_public("zle"), 0.0);
+        assert_eq!(podsumowanie_puste().get("odpowiedzi"), Some(&Value::from(0)));
+        assert_eq!(epoka("2026-12-21T10:00:00+00:00"), 1797847200.0);
+        assert_eq!(epoka("zle"), 0.0);
         let linia = br#"{"type":"message","id":"a","parentId":null,"message":{"role":"assistant"}}"#;
         let mut s = StanSesji::nowy(0);
-        assert_eq!(wpis_drzewa_public(&mut s, linia).as_deref(), Some("a"));
+        assert_eq!(wpis_drzewa(&mut s, linia).as_deref(), Some("a"));
         assert_eq!(
-            napis_po_public(br#"xx"model":"m1","usage":{"a":1}"#, br#""model":""#, 100),
+            napis_po(br#"xx"model":"m1","usage":{"a":1}"#, br#""model":""#, 100),
             "m1"
         );
-        assert_eq!(bez_tury_public(0, &json!({"najstarsza_s": 5})), "wolny");
-        assert_eq!(bez_tury_public(1, &json!({"najstarsza_s": 5})), "pracuje");
-        assert_eq!(bez_tury_public(1, &json!({"najstarsza_s": 35})), "kolejka");
+        assert_eq!(bez_tury(0, &json!({"najstarsza_s": 5})), "wolny");
+        assert_eq!(bez_tury(1, &json!({"najstarsza_s": 5})), "pracuje");
+        assert_eq!(bez_tury(1, &json!({"najstarsza_s": 35})), "kolejka");
         let mut s = StanSesji::nowy(0);
         let wpis = json!({"type": "message", "id": "a", "parentId": null,
                           "message": {"role": "assistant", "usage": {"input": 10, "cacheRead": 5}}});
-        dolicz_public(&mut s, serde_json::to_string(&wpis).unwrap().as_bytes());
+        dolicz(&mut s, serde_json::to_string(&wpis).unwrap().as_bytes());
         let st = stan_do_value(&s);
         assert_eq!(
             st.get("wynik").and_then(|v| v.get("kontekst")).and_then(Value::as_i64),
@@ -4893,8 +4885,8 @@ mod testy_drugie {
         )
         .unwrap();
         assert_eq!(brak, None);
-        assert_eq!(plik_klucza_public("k1").unwrap(), "panel-k1.json");
-        assert!(plik_klucza_public("../zly").is_err());
+        assert_eq!(plik_klucza("k1").unwrap(), "panel-k1.json");
+        assert!(plik_klucza("../zly").is_err());
     }
 
     #[test]
@@ -5127,10 +5119,14 @@ mod testy_drugie {
             );
         }
         let mut nic = || -> io::Result<()> { Ok(()) };
-        let wynik = dzierzawa(&w, 2.0, 1001.0, &mut nic, &BrakZaleznosci).unwrap();
+        let z = ZStub::default();
+        let wynik = dzierzawa(&w, 2.0, 1003.0, &mut nic, &z).unwrap();
         assert_eq!(wynik, Some(false));
+        let wynik = dzierzawa(&w, 0.0, 1004.0, &mut nic, &z).unwrap();
+        assert_eq!(wynik, None);
+        assert_eq!(dlugosc_dzierzaw(), 1);
         wyczysc_dzierzawy();
-        let _ = slad_sesji_public(&w, &BrakZaleznosci).unwrap();
+        let _ = slad_sesji(&w, &BrakZaleznosci).unwrap();
     }
 
     #[test]
@@ -5165,6 +5161,18 @@ mod testy_drugie {
         assert!(zatrzymaj(&w, Some("k1"), Some("t"), &mut nic, &z).is_ok());
         assert!(!zatrzymaj(&w, Some("k1"), Some("t"), &mut nic, &z).unwrap());
         assert!(!zatrzymaj(&w, Some("k2"), None, &mut nic, &z).unwrap());
+    }
+
+    #[test]
+    fn test_tekst_timeout_expired() {
+        assert_eq!(
+            tekst_timeout_expired(&["/bin/echo".to_owned(), "Otwarte".to_owned()], 60),
+            "Command '['/bin/echo', 'Otwarte']' timed out after 60 seconds"
+        );
+        let dlugie = vec!["x".repeat(400)];
+        let tekst = tekst_timeout_expired(&dlugie, 60);
+        assert_eq!(tekst.chars().count(), 300);
+        assert!(tekst.starts_with("Command '['"));
     }
 
     #[test]
@@ -5234,7 +5242,7 @@ mod testy_drugie {
         assert_eq!(wynik.get("stan").and_then(Value::as_str), Some("gotowe"));
         assert_eq!(wynik.get("wynik").and_then(Value::as_str), Some("Otwarte"));
         let _ = r;
-        assert_eq!(licznik(&w, &BrakZaleznosci), licznik_pusty_public());
+        assert_eq!(licznik(&w, &BrakZaleznosci), licznik_pusty());
         let skrzynka = skrzynka_path(&w).unwrap();
         zapisz_json(
             &skrzynka.join(PLIK_LICZNIKA),
