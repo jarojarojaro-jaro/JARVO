@@ -840,7 +840,9 @@ mod testy {
         };
         tekst
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|para| (cyfra(para[0]) << 4) | cyfra(para[1]))
             .collect()
     }
