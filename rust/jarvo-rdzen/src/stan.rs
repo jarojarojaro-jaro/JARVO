@@ -342,8 +342,11 @@ fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
         2 => {
-            let przestepny = (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0;
-            if przestepny { 29 } else { 28 }
+            if dni_cywilne(rok + 1, 1, 1) - dni_cywilne(rok, 1, 1) == 366 {
+                29
+            } else {
+                28
+            }
         }
         _ => 0,
     }
