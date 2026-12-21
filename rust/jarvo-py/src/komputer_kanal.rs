@@ -156,6 +156,10 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         for (k, v) in d.iter() {
             let klucz = if let Ok(s) = k.cast::<PyString>() {
                 s.to_string_lossy().into_owned()
+            } else if k.is_none() {
+                "null".to_owned()
+            } else if let Ok(b) = k.cast::<PyBool>() {
+                if b.extract::<bool>()? { "true" } else { "false" }.to_owned()
             } else {
                 k.str()?.to_string_lossy().into_owned()
             };
@@ -196,8 +200,8 @@ struct Strumien {
 #[pymethods]
 impl Strumien {
     #[pyo3(signature = (czas))]
-    fn settimeout(&self, py: Python<'_>, czas: Option<f64>) -> PyResult<()> {
-        py_wynik(py, self.rdzen.ustaw_timeout(czas))
+    fn settimeout(&self, czas: Option<f64>) {
+        let _ = self.rdzen.ustaw_timeout(czas);
     }
 
     #[pyo3(signature = (n=65536))]
@@ -215,22 +219,7 @@ impl Strumien {
     }
 
     #[pyo3(signature = (_how=None))]
-    fn shutdown(&self, py: Python<'_>, _how: Option<i32>) -> PyResult<()> {
-        #[cfg(unix)]
-        {
-            let Some(how) = _how else {
-                return Err(PyTypeError::new_err(
-                    "shutdown() missing 1 required positional argument: 'how'",
-                ));
-            };
-            py_wynik(py, self.rdzen.shutdown(how))
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (py, _how);
-            Ok(())
-        }
-    }
+    fn shutdown(&self, _how: Option<i32>) {}
 
     fn pid_drugiej_strony(&self, serwer: bool) -> Option<i32> {
         self.rdzen.pid_drugiej_strony(serwer)
@@ -339,21 +328,6 @@ impl Serwer {
         }
     }
 
-    #[getter]
-    fn _gniazdo(&self, py: Python<'_>) -> Py<PyAny> {
-        py.None()
-    }
-
-    #[getter]
-    fn _sa(&self, py: Python<'_>) -> Py<PyAny> {
-        py.None()
-    }
-
-    #[getter]
-    fn _sd(&self, py: Python<'_>) -> Py<PyAny> {
-        py.None()
-    }
-
     /// Startuje słuchacz i wątek pętli; zwraca siebie (jak w Pythonie).
     fn start(slf: Bound<'_, Self>) -> PyResult<Bound<'_, Self>> {
         let py = slf.py();
@@ -380,8 +354,8 @@ impl Serwer {
         #[cfg(windows)]
         {
             let _ = adres;
-            slf.get()._przygotuj_dacl(py)?;
-            let h = slf.get()._nowa_instancja(py, true)?;
+            slf.get().przygotuj_dacl();
+            let h = slf.get().nowa_instancja(py, true)?;
             let metoda = slf.getattr("_petla_windows")?;
             let args = PyTuple::new(py, [h as i64])?;
             let nazwa_watku = format!("kanal-{nazwa}");
@@ -393,79 +367,6 @@ impl Serwer {
             watek.bind(py).call_method0("start")?;
         }
         Ok(slf)
-    }
-
-    fn _przygotuj_dacl(&self, py: Python<'_>) -> PyResult<()> {
-        #[cfg(windows)]
-        {
-            let _ = py;
-            let dacl = rdzen::sid_uzytkownika().and_then(|sid| rdzen::Dacl::utworz(&sid));
-            if dacl.is_none() {
-                self.dacl.store(false, Ordering::Relaxed);
-            }
-            *self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()) = dacl.map(Arc::new);
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = py;
-        }
-        Ok(())
-    }
-
-    #[pyo3(signature = (pierwsza=false))]
-    fn _nowa_instancja(&self, py: Python<'_>, pierwsza: bool) -> PyResult<isize> {
-        #[cfg(windows)]
-        {
-            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref()).map_err(|b| wyjatek(py, b))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (py, pierwsza);
-            Err(PyOSError::new_err("potoki nazwane są tylko na Windows"))
-        }
-    }
-
-    fn _czekaj_na_klienta(&self, py: Python<'_>, h: isize) -> PyResult<Option<bool>> {
-        #[cfg(windows)]
-        {
-            let stop = self.stop_ustawione(py)?;
-            self.stop_atomic.store(stop, Ordering::Relaxed);
-            let stop_atomic = Arc::clone(&self.stop_atomic);
-            match z_przerwaniem_wynik(py, |p| rdzen::czekaj_na_klienta(h, &stop_atomic, p)) {
-                Ok(Ok(v)) => Ok(v),
-                Ok(Err(b)) => Err(wyjatek(py, b)),
-                Err(e) => Err(e),
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (py, h);
-            Ok(None)
-        }
-    }
-
-    fn _instancja_z_ponowieniem(&self, py: Python<'_>) -> PyResult<Option<isize>> {
-        #[cfg(windows)]
-        {
-            let stop = self.stop_ustawione(py)?;
-            self.stop_atomic.store(stop, Ordering::Relaxed);
-            let adres = self.adres.clone();
-            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let stop_atomic = Arc::clone(&self.stop_atomic);
-            match z_przerwaniem_wynik(py, |p| {
-                Ok(rdzen::instancja_z_ponowieniem(&adres, dacl.as_deref(), &stop_atomic, p))
-            }) {
-                Ok(Ok(v)) => Ok(v),
-                Ok(Err(_)) => Ok(None),
-                Err(e) => Err(e),
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = py;
-            Ok(None)
-        }
     }
 
     fn _petla_windows(slf: Bound<'_, Self>, h: Option<isize>) -> PyResult<()> {
@@ -481,16 +382,16 @@ impl Serwer {
                 if stop.bind(py).call_method0("is_set")?.is_truthy()? {
                     break;
                 }
-                let polaczony = slf.get()._czekaj_na_klienta(py, uchwyt)?;
+                let polaczony = slf.get().czekaj_na_klienta(py, uchwyt)?;
                 match polaczony {
                     None => break,
                     Some(false) => {
                         rdzen::zamknij_uchwyt(uchwyt);
-                        biezacy = slf.get()._instancja_z_ponowieniem(py)?;
+                        biezacy = slf.get().instancja_z_ponowieniem(py)?;
                         continue;
                     }
                     Some(true) => {
-                        let nastepny = slf.get()._instancja_z_ponowieniem(py)?;
+                        let nastepny = slf.get().instancja_z_ponowieniem(py)?;
                         let strumien = Py::new(
                             py,
                             Strumien {
@@ -614,6 +515,45 @@ impl Serwer {
 
 #[cfg(windows)]
 impl Serwer {
+    fn przygotuj_dacl(&self) {
+        let dacl = rdzen::sid_uzytkownika().and_then(|sid| rdzen::Dacl::utworz(&sid));
+        if dacl.is_none() {
+            self.dacl.store(false, Ordering::Relaxed);
+        }
+        *self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()) = dacl.map(Arc::new);
+    }
+
+    fn nowa_instancja(&self, py: Python<'_>, pierwsza: bool) -> PyResult<isize> {
+        let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref()).map_err(|b| wyjatek(py, b))
+    }
+
+    fn czekaj_na_klienta(&self, py: Python<'_>, h: isize) -> PyResult<Option<bool>> {
+        let stop = self.stop_ustawione(py)?;
+        self.stop_atomic.store(stop, Ordering::Relaxed);
+        let stop_atomic = Arc::clone(&self.stop_atomic);
+        match z_przerwaniem_wynik(py, |p| rdzen::czekaj_na_klienta(h, &stop_atomic, p)) {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(b)) => Err(wyjatek(py, b)),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn instancja_z_ponowieniem(&self, py: Python<'_>) -> PyResult<Option<isize>> {
+        let stop = self.stop_ustawione(py)?;
+        self.stop_atomic.store(stop, Ordering::Relaxed);
+        let adres = self.adres.clone();
+        let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let stop_atomic = Arc::clone(&self.stop_atomic);
+        match z_przerwaniem_wynik(py, |p| {
+            Ok(rdzen::instancja_z_ponowieniem(&adres, dacl.as_deref(), &stop_atomic, p))
+        }) {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     fn stop_ustawione(&self, py: Python<'_>) -> PyResult<bool> {
         self.stop.bind(py).call_method0("is_set")?.is_truthy()
     }
