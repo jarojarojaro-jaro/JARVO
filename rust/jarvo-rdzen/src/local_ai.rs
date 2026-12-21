@@ -493,38 +493,35 @@ pub fn wpis<I: Interfejs>(d: &Value, lista: Option<&Value>, i: &mut I) -> Result
 /// Model Local AI do listy zapasowych: pierwszy z `lista`, zapamiętany w ustawieniu (`model`) albo nazwa
 /// z polecenia zainstalowanego serwera (`--alias`, `model_api_id` albo `--model` w `<stan>/llama-server.json`).
 pub fn model_zapasowy(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<String, Blad> {
-    if let Some(lista) = lista {
-        if prawdziwa(lista) {
-            if let Some(pierwszy) = pierwszy_element(lista)? {
-                return Ok(tekst_pythona(&pierwszy));
-            }
-        }
+    if let Some(lista) = lista
+        && prawdziwa(lista)
+        && let Some(pierwszy) = pierwszy_element(lista)?
+    {
+        return Ok(tekst_pythona(&pierwszy));
     }
-    if let Some(model) = pobierz(d, "model")? {
-        if prawdziwa(model) {
-            return Ok(tekst_pythona(model));
-        }
+    if let Some(model) = pobierz(d, "model")?
+        && prawdziwa(model)
+    {
+        return Ok(tekst_pythona(model));
     }
     let stan_u = srodowisko::wczytaj_json(&zlacz(&u.stan, "llama-server.json"));
     let argv = pobierz(&stan_u, "argv")?;
-    if let Some(Value::Array(lista_argv)) = argv {
-        if let Some(idx) = lista_argv.iter().position(|x| x.as_str() == Some("--alias")) {
-            if idx + 1 < lista_argv.len() {
-                return Ok(tekst_pythona(&lista_argv[idx + 1]));
-            }
-        }
+    if let Some(Value::Array(lista_argv)) = argv
+        && let Some(idx) = lista_argv.iter().position(|x| x.as_str() == Some("--alias"))
+        && idx + 1 < lista_argv.len()
+    {
+        return Ok(tekst_pythona(&lista_argv[idx + 1]));
     }
-    if let Some(model) = pobierz(&stan_u, "model_api_id")? {
-        if prawdziwa(model) {
-            return Ok(tekst_pythona(model));
-        }
+    if let Some(model) = pobierz(&stan_u, "model_api_id")?
+        && prawdziwa(model)
+    {
+        return Ok(tekst_pythona(model));
     }
-    if let Some(Value::Array(lista_argv)) = argv {
-        if let Some(idx) = lista_argv.iter().position(|x| x.as_str() == Some("--model")) {
-            if idx + 1 < lista_argv.len() {
-                return Ok(tekst_pythona(&lista_argv[idx + 1]));
-            }
-        }
+    if let Some(Value::Array(lista_argv)) = argv
+        && let Some(idx) = lista_argv.iter().position(|x| x.as_str() == Some("--model"))
+        && idx + 1 < lista_argv.len()
+    {
+        return Ok(tekst_pythona(&lista_argv[idx + 1]));
     }
     Ok(String::new())
 }
@@ -891,10 +888,10 @@ pub fn polecenie_zainstaluj<I: Interfejs>(u: &Uklad, app: &Path, i: &mut I) -> R
     }
     let zdanie = element(&plan, "zdanie")?;
     i.pisz(&tekst_pythona(zdanie))?;
-    if let Some(ostrzezenie) = pobierz(&plan, "ostrzezenie")? {
-        if prawdziwa(ostrzezenie) {
-            i.pisz(&format!("  uwaga: {}", tekst_pythona(ostrzezenie)))?;
-        }
+    if let Some(ostrzezenie) = pobierz(&plan, "ostrzezenie")?
+        && prawdziwa(ostrzezenie)
+    {
+        i.pisz(&format!("  uwaga: {}", tekst_pythona(ostrzezenie)))?;
     }
     if i.a_plan()? {
         let backend = element(&plan, "backend")?;
@@ -912,10 +909,10 @@ pub fn polecenie_zainstaluj<I: Interfejs>(u: &Uklad, app: &Path, i: &mut I) -> R
         if !hf.is_empty() {
             let parametry = element(&plan, "parametry")?;
             i.pisz(&format!("  parametry: {}", join_spacja(parametry)?))?;
-            if let Some(mmproj) = pobierz(model, "mmproj_plik")? {
-                if prawdziwa(mmproj) {
-                    i.pisz(&format!("  wizja (--mmproj): {}", tekst_pythona(mmproj)))?;
-                }
+            if let Some(mmproj) = pobierz(model, "mmproj_plik")?
+                && prawdziwa(mmproj)
+            {
+                i.pisz(&format!("  wizja (--mmproj): {}", tekst_pythona(mmproj)))?;
             }
         }
         let pakiety = elementy_iterowalne(element(&plan, "pakiety")?)?;
@@ -964,32 +961,31 @@ pub fn polecenie_zainstaluj<I: Interfejs>(u: &Uklad, app: &Path, i: &mut I) -> R
                 suma
             ))?;
         }
-        if !hf.is_empty() {
-            if let Some(hf_plan) = pobierz(&plan, "hf")? {
-                if prawdziwa(hf_plan) {
-                    let wybrana = element(&plan, "wybrana_kwantyzacja")?;
-                    let wyb_id = element(wybrana, "id")?;
-                    i.pisz("  kwantyzacje:")?;
-                    let kwant = elementy_iterowalne(element(hf_plan, "kwantyzacje")?)?;
-                    for k in &kwant {
-                        let kid = element(k, "id")?;
-                        let zn = if rowne(kid, wyb_id) { "*" } else { " " };
-                        let czesci = element(k, "czesci")?;
-                        let cz = if liczba(czesci)? > 1.0 {
-                            format!(", {} pliki", tekst_pythona(czesci))
-                        } else {
-                            String::new()
-                        };
-                        let rozmiar_tekst = element(k, "rozmiar_tekst")?;
-                        let pamiec_tekst = element(k, "pamiec_tekst")?;
-                        i.pisz(&format!(
-                            "   {zn} {} ({}{cz}): {}",
-                            tekst_pythona(kid),
-                            tekst_pythona(rozmiar_tekst),
-                            tekst_pythona(pamiec_tekst)
-                        ))?;
-                    }
-                }
+        if !hf.is_empty()
+            && let Some(hf_plan) = pobierz(&plan, "hf")?
+            && prawdziwa(hf_plan)
+        {
+            let wybrana = element(&plan, "wybrana_kwantyzacja")?;
+            let wyb_id = element(wybrana, "id")?;
+            i.pisz("  kwantyzacje:")?;
+            let kwant = elementy_iterowalne(element(hf_plan, "kwantyzacje")?)?;
+            for k in &kwant {
+                let kid = element(k, "id")?;
+                let zn = if rowne(kid, wyb_id) { "*" } else { " " };
+                let czesci = element(k, "czesci")?;
+                let cz = if liczba(czesci)? > 1.0 {
+                    format!(", {} pliki", tekst_pythona(czesci))
+                } else {
+                    String::new()
+                };
+                let rozmiar_tekst = element(k, "rozmiar_tekst")?;
+                let pamiec_tekst = element(k, "pamiec_tekst")?;
+                i.pisz(&format!(
+                    "   {zn} {} ({}{cz}): {}",
+                    tekst_pythona(kid),
+                    tekst_pythona(rozmiar_tekst),
+                    tekst_pythona(pamiec_tekst)
+                ))?;
             }
         }
         return Ok(0);
@@ -1891,7 +1887,7 @@ mod testy {
                 "  model:  model.gguf (2,1 GB, sha256 abcdef012345...)",
                 "  kwantyzacje:",
                 "   * Q4_K_M (2.1 GB): 3 GB",
-                "    Q8_0 (4 GB, 2 pliki): 5 GB"
+                "     Q8_0 (4 GB, 2 pliki): 5 GB"
             ]
         );
         assert_eq!(
