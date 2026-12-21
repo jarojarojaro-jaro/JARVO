@@ -84,21 +84,19 @@ fn z_bledu(py: Python<'_>, blad: BladOd) -> PyErr {
             if w.typ == "BladOdinstalowania" {
                 return BladOdinstalowania::new_err(w.tekst);
             }
-            if w.typ == "BladInstalacji" {
-                if let Ok(m) = py.import("jarvo.instalator")
-                    && let Ok(klasa) = m.getattr("BladInstalacji")
-                    && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
-                {
-                    return PyErr::from_value(wyj);
-                }
+            if w.typ == "BladInstalacji"
+                && let Ok(m) = py.import("jarvo.instalator")
+                && let Ok(klasa) = m.getattr("BladInstalacji")
+                && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
+            {
+                return PyErr::from_value(wyj);
             }
-            if w.typ == "BladAutostartu" {
-                if let Ok(m) = py.import("jarvo.autostart")
-                    && let Ok(klasa) = m.getattr("BladAutostartu")
-                    && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
-                {
-                    return PyErr::from_value(wyj);
-                }
+            if w.typ == "BladAutostartu"
+                && let Ok(m) = py.import("jarvo.autostart")
+                && let Ok(klasa) = m.getattr("BladAutostartu")
+                && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
+            {
+                return PyErr::from_value(wyj);
             }
             if let Ok(builtins) = py.import("builtins")
                 && let Ok(klasa) = builtins.getattr(w.typ.as_str())
@@ -983,7 +981,7 @@ fn zakoncz<'py>(py: Python<'py>, lista: &Bound<'py, PyAny>, czas: f64) -> PyResu
 fn przodkowie<'py>(py: Python<'py>, pid: i32, lista: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PySet>> {
     let lista = lista_procesow_z_py(lista)?;
     let wynik = rdzen::przodkowie(pid, &lista);
-    PySet::new(py, wynik.into_iter())
+    PySet::new(py, wynik)
 }
 
 #[pyfunction]
@@ -1633,7 +1631,7 @@ impl OdinstalowaniePy {
         };
         let mut stan = self.stan.borrow_mut();
         uruchom_z_przerwaniem(py, |przerwanie| {
-            let mut przebieg = rdzen::Przebieg::nowy(&mut *stan, &mut ot, &mut z, &s, &mut log, przerwanie);
+            let mut przebieg = rdzen::Przebieg::nowy(&mut stan, &mut ot, &mut z, &s, &mut log, przerwanie);
             f(&mut przebieg)
         })
     }
@@ -1730,13 +1728,13 @@ impl OdinstalowaniePy {
 fn dodaj_zapl(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     let dataclasses = py.import("dataclasses")?;
     let pola = PyList::new(py, Vec::<String>::new())?;
-    let zmiany = py.import("jarvo.zmiany_hosta")?;
+    let wykonaj = wrap_pyfunction!(_wykonaj_domyslnie, m)?;
     pola.append(("procesy", "object", m.getattr("procesy")?))?;
     pola.append(("zakoncz", "object", m.getattr("zakoncz")?))?;
     pola.append(("odlacz", "object", m.getattr("uruchom_odlaczony")?))?;
     pola.append(("pytaj", "object", m.getattr("pytaj")?))?;
     pola.append(("terminal", "object", m.getattr("_terminal")?))?;
-    pola.append(("wykonaj", "object", zmiany.getattr("uruchom_domyslnie")?))?;
+    pola.append(("wykonaj", "object", wykonaj))?;
     pola.append(("aplikacje", "object", m.getattr("_wpis_aplikacji")?))?;
     pola.append(("usun_aplikacje", "object", m.getattr("_usun_wpis_aplikacji")?))?;
     pola.append(("klucz_jest", "object", m.getattr("klucz_github_jest")?))?;
@@ -1757,6 +1755,13 @@ fn dodaj_zapl(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Zaplecze", &klasa)?;
     let _ = ZAPLECZE.set(py, klasa.unbind());
     Ok(())
+}
+
+#[pyfunction]
+#[pyo3(signature = (argv, czas=60.0))]
+fn _wykonaj_domyslnie<'py>(py: Python<'py>, argv: &Bound<'py, PyAny>, czas: f64) -> PyResult<Bound<'py, PyAny>> {
+    let m = py.import("jarvo.zmiany_hosta")?;
+    m.call_method1("uruchom_domyslnie", (argv.clone(), czas))
 }
 
 #[pyclass(module = "jarvo.odinstalowanie", name = "Proces", frozen)]
