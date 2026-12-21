@@ -33,8 +33,24 @@ GLOS_EN = "en-US-Paradee"
 KATALOG_MATCHA = {"meski": "meski", "damski": "damski"}
 PLIK_MATCHA = "matcha_pl_t2.onnx"
 PLIK_PARADEE = "paradee_int8.onnx"
-KATALOG_DOMYSLNY_MATCHA = "/opt/jarvo/models/matcha-pl"
-KATALOG_DOMYSLNY_PARADEE = "/opt/jarvo/models/paradee"
+def _katalog_modeli(nazwa: str) -> Path:
+    """Domyślny katalog modeli lektora w układzie natywnym (`<dane>/jarvo/models/<nazwa>`)."""
+    if os.environ.get("HERMES_HOME"):
+        dane = Path(os.environ["HERMES_HOME"]).expanduser()
+    elif os.environ.get("JARVO_ROOT"):
+        dane = Path(os.environ["JARVO_ROOT"]).expanduser() / "dane"
+    elif os.name == "nt":
+        baza = os.environ.get("LOCALAPPDATA") or str(Path(os.environ.get("USERPROFILE") or Path.home()) / "AppData" / "Local")
+        dane = Path(baza) / "Jarvo" / "dane"
+    elif sys.platform == "darwin":
+        dane = Path.home() / ".jarvo" / "dane"
+    else:
+        dane = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
+    return dane / "jarvo" / "models" / nazwa
+
+
+KATALOG_DOMYSLNY_MATCHA = _katalog_modeli("matcha-pl")
+KATALOG_DOMYSLNY_PARADEE = _katalog_modeli("paradee")
 TEMPA = {"spokojnie": 0.9, "normalnie": 1.0, "zwawo": 1.12}
 TEKST_MAKS = 400
 PRZYGOTUJ_MAKS = 12
@@ -81,9 +97,9 @@ def program_glosu() -> str | None:
 def plik_modelu(glos: str = "meski", jezyk: str = "pl") -> Path:
     """Plik ONNX wybranego głosu (te same zmienne co infra/bin/jarvo-tts)."""
     if jezyk == "en":
-        return Path(os.environ.get("JARVO_TTS_MODEL_DIR") or KATALOG_DOMYSLNY_PARADEE) / PLIK_PARADEE
+        return Path(os.environ.get("JARVO_TTS_MODEL_DIR") or _katalog_modeli("paradee")) / PLIK_PARADEE
     kat = KATALOG_MATCHA.get(glos, "meski")
-    return Path(os.environ.get("JARVO_TTS_MATCHA_DIR") or KATALOG_DOMYSLNY_MATCHA) / kat / PLIK_MATCHA
+    return Path(os.environ.get("JARVO_TTS_MATCHA_DIR") or _katalog_modeli("matcha-pl")) / kat / PLIK_MATCHA
 
 
 def ma_model(glos: str | None = None, jezyk: str = "pl") -> bool:

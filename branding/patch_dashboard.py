@@ -37,8 +37,8 @@ import shutil
 import sys
 from pathlib import Path
 
-HERMES = Path(os.environ.get("JARVO_HERMES_DIR") or "/opt/hermes")
-WEB = HERMES / "hermes_cli" / "web_dist"
+HERMES: Path | None = Path(os.environ["JARVO_HERMES_DIR"]) if os.environ.get("JARVO_HERMES_DIR") else None
+WEB: Path | None = HERMES / "hermes_cli" / "web_dist" if HERMES is not None else None
 
 
 CHANGED: set[Path] = set()
@@ -526,6 +526,9 @@ def main(argv: list[str]) -> int:
         if not (WEB / "index.html").is_file():
             print(f"Nie ma {WEB / 'index.html'} (zbuduj front dashboardu)", file=sys.stderr)
             return 1
+    elif HERMES is None or WEB is None:
+        print("Wymagany argument --web <dist> albo zmienna JARVO_HERMES_DIR=<katalog>.", file=sys.stderr)
+        return 1
     for d in (WEB, HERMES / "web" / "public") if HERMES is not None else (WEB,):
         if d.is_dir():
             for name in ("favicon.ico", "favicon.svg"):
