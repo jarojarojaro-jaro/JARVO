@@ -3924,7 +3924,7 @@ mod testy {
         przypomnienie(
             &silnik,
             &cfg,
-            &[m.clone()],
+            std::slice::from_ref(&m),
             None,
             OpcjePrzypomnienia {
                 zapisz: true,
@@ -3949,7 +3949,7 @@ mod testy {
         przypomnienie(
             &silnik,
             &cfg,
-            &[m2.clone()],
+            std::slice::from_ref(&m2),
             None,
             OpcjePrzypomnienia {
                 zapisz: true,
@@ -4006,7 +4006,7 @@ mod testy {
         let b = przypomnienie(
             &silnik,
             &cfg,
-            &[m.clone()],
+            std::slice::from_ref(&m),
             None,
             OpcjePrzypomnienia {
                 zapisz: true,

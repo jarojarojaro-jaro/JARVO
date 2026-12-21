@@ -576,7 +576,7 @@ fn _lista<'py>(py: Python<'py>, v: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     PyTuple::new(py, lista.iter().map(String::as_str))
 }
 
-fn konfig_core(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<Option<Konfig>> {
+fn konfig_core<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Option<Konfig>> {
     let d = getattr_domyslny(py, w, "wiedza")?;
     if !d.is_instance_of::<PyDict>() || !d.is_truthy()? {
         return Ok(None);
