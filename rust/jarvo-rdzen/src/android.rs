@@ -2547,9 +2547,7 @@ const CYFRY_DZIESIETNE: [(u32, u32); 71] = [
 /// Czy znak jest cyfrą dziesiętną Unicode (kategoria Nd), jak `\d` w Pythonie.
 fn cyfra_dziesietna(z: char) -> bool {
     let kod = u32::from(z);
-    CYFRY_DZIESIETNE
-        .iter()
-        .any(|&(od, do_)| (od..=do_).contains(&kod))
+    CYFRY_DZIESIETNE.iter().any(|&(od, do_)| (od..=do_).contains(&kod))
 }
 
 fn adres_poprawny(s: &str) -> bool {
@@ -2578,9 +2576,7 @@ fn adres_poprawny(s: &str) -> bool {
         let Some(pierwszy) = znaki.next() else {
             return false;
         };
-        if !pierwszy.is_ascii_alphanumeric()
-            || !znaki.all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
-        {
+        if !pierwszy.is_ascii_alphanumeric() || !znaki.all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
             return false;
         }
         port
@@ -3851,7 +3847,10 @@ mod testy {
             (KluczJson::Napis("b".to_owned()), Json::Calkowita("2".to_owned())),
             (KluczJson::Napis("a".to_owned()), Json::Napis("żółć".to_owned())),
             (KluczJson::Napis("nan".to_owned()), Json::Zmiennoprzecinkowa(f64::NAN)),
-            (KluczJson::Napis("inf".to_owned()), Json::Zmiennoprzecinkowa(f64::INFINITY)),
+            (
+                KluczJson::Napis("inf".to_owned()),
+                Json::Zmiennoprzecinkowa(f64::INFINITY),
+            ),
             (
                 KluczJson::Napis("big".to_owned()),
                 Json::Calkowita("1267650600228229401496703205376".to_owned()),
