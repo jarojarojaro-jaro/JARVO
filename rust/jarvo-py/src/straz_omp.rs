@@ -82,15 +82,7 @@ where
     F: FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
 {
     let mut przerwanie: Option<PyErr> = None;
-    let wynik = py.detach(|| {
-        let mut przerwanie_io = || {
-            Python::attach(|py| py.check_signals()).map_err(|e| {
-                przerwanie = Some(e);
-                io::Error::from(io::ErrorKind::Interrupted)
-            })
-        };
-        f(&mut przerwanie_io)
-    });
+    let wynik = py.detach(|| f(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
     match (wynik, przerwanie) {
         (Ok(v), _) => Ok(v),
         (Err(_), Some(e)) => Err(e),
