@@ -496,7 +496,6 @@ impl BladRejestru {
         self
     }
 
-    #[allow(dead_code)]
     pub(crate) fn odpowiedz(&self) -> axum::response::Response {
         if self.dane.is_empty() {
             return crate::blad(self.status, &self.kod, &self.komunikat, &self.komunikat_en);
@@ -761,17 +760,14 @@ impl Rejestr {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn home(&self) -> &Path {
         self.wewn.home.as_path()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn hub(&self) -> &crate::strumien::Hub {
         &self.wewn.hub
     }
 
-    #[allow(dead_code)]
     pub(crate) fn brama(&self) -> &crate::brama::Brama {
         &self.wewn.brama
     }
@@ -781,7 +777,6 @@ impl Rejestr {
         self.wewn.kontrola_budzik.notify_one();
     }
 
-    #[allow(dead_code)]
     pub(crate) fn zamknij(&self) {
         self.wewn.dziala.store(false, Ordering::SeqCst);
         {
@@ -807,16 +802,16 @@ impl Rejestr {
         self.wewn.dziala.store(true, Ordering::SeqCst);
         self.omp_synchronizuj();
         let rej = self.clone();
-        let _ = tokio::spawn(async move {
+        drop(tokio::spawn(async move {
             rej.uruchom().await;
-        });
+        }));
     }
 
     fn stan_lock(&self) -> MutexGuard<'_, StanWewnetrzny> {
         zablokuj(&self.wewn.stan)
     }
 
-    fn db(&self) -> Result<Arc<Rozmowy<BazaSqlite>>, BladSqlite> {
+    pub(crate) fn db(&self) -> Result<Arc<Rozmowy<BazaSqlite>>, BladSqlite> {
         let mut g = zablokuj(&self.wewn.db);
         if let Some(db) = g.as_ref() {
             return Ok(db.clone());
@@ -1111,7 +1106,6 @@ impl Rejestr {
         out
     }
 
-    #[allow(dead_code)]
     pub(crate) fn widok(&self, p: &Map<String, Value>, tekst: bool) -> Map<String, Value> {
         let st = self.stan_lock();
         self.widok_z(&st, p, tekst)
@@ -1138,7 +1132,6 @@ impl Rejestr {
         ])));
     }
 
-    #[allow(dead_code)]
     pub(crate) fn zaznacz_ciecie(&self, pid: &str, wpis: &Map<String, Value>) {
         let mut st = self.stan_lock();
         self.zaznacz_ciecie_wew(&mut st, pid, wpis);
@@ -3043,7 +3036,7 @@ Settings › Model."
     }
 }
 
-fn z_k<T>(
+pub(crate) fn z_k<T>(
     f: impl FnOnce(&mut hq_rozmowy::Kontekst<'_, crate::rozmowy::System>) -> Result<T, BladSqlite>,
 ) -> Result<T, BladSqlite> {
     let mut ot = crate::rozmowy::System;

@@ -1599,10 +1599,9 @@ impl Rejestr {
     pub(super) async fn omp_rozmowcy_petla(&self) {
         while self.wewn.dziala.load(Ordering::SeqCst) {
             let rej = self.clone();
-            let tury = match tokio::task::spawn_blocking(move || rej.omp_stany_sync(false)).await {
-                Ok(v) => v,
-                Err(_) => Vec::new(),
-            };
+            let tury: Vec<Value> = tokio::task::spawn_blocking(move || rej.omp_stany_sync(false))
+                .await
+                .unwrap_or_default();
             for t in tury {
                 self.omp_tura_z_value(&t);
             }
@@ -1617,10 +1616,9 @@ impl Rejestr {
                 break;
             }
             let rej = self.clone();
-            let tury = match tokio::task::spawn_blocking(move || rej.omp_czujnik_tik_sync()).await {
-                Ok(v) => v,
-                Err(_) => Vec::new(),
-            };
+            let tury: Vec<Value> = tokio::task::spawn_blocking(move || rej.omp_czujnik_tik_sync())
+                .await
+                .unwrap_or_default();
             for t in tury {
                 self.omp_tura_z_value(&t);
             }

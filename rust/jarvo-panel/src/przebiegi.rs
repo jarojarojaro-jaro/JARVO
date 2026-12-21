@@ -629,32 +629,36 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
     Ok(w)
 }
 
+struct ZlecenieDopisu<'a> {
+    wid: &'a str,
+    wpis_id: &'a Value,
+    agent: &'a str,
+    prosba: &'a str,
+    rola: &'a str,
+    lancuch_id: &'a str,
+}
+
 fn zlec_dopis(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-    wid: &str,
-    wpis_id: &Value,
-    agent: &str,
-    prosba: &str,
-    rola: &str,
-    lancuch_id: &str,
+    z: &ZlecenieDopisu<'_>,
 ) -> Result<Map<String, Value>, BladAkcji> {
     let mut payload = Map::new();
-    payload.insert("prosba".to_owned(), Value::String(prosba.to_owned()));
+    payload.insert("prosba".to_owned(), Value::String(z.prosba.to_owned()));
     payload.insert("obrazy".to_owned(), Value::Array(Vec::new()));
     let zaplecze = db
-        .watek_baza(db.polaczenie(), wid)?
+        .watek_baza(db.polaczenie(), z.wid)?
         .and_then(|w| w.get("zaplecze").cloned())
         .filter(prawdziwa)
         .map(|v| tekst_pythona(&v))
         .unwrap_or_else(|| "hermes".to_owned());
     let mut pola = Map::new();
-    pola.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
-    pola.insert("wpis_id".to_owned(), wpis_id.clone());
-    pola.insert("agent".to_owned(), Value::String(agent.to_owned()));
-    pola.insert("rola".to_owned(), Value::String(rola.to_owned()));
+    pola.insert("watek_id".to_owned(), Value::String(z.wid.to_owned()));
+    pola.insert("wpis_id".to_owned(), z.wpis_id.clone());
+    pola.insert("agent".to_owned(), Value::String(z.agent.to_owned()));
+    pola.insert("rola".to_owned(), Value::String(z.rola.to_owned()));
     pola.insert("zrodlo".to_owned(), Value::String("wlasciciel".to_owned()));
-    pola.insert("lancuch_id".to_owned(), Value::String(lancuch_id.to_owned()));
+    pola.insert("lancuch_id".to_owned(), Value::String(z.lancuch_id.to_owned()));
     pola.insert("lancuch_zrodlo".to_owned(), Value::String("wpis".to_owned()));
     pola.insert("autor".to_owned(), Value::Null);
     pola.insert("payload".to_owned(), Value::Object(payload));
@@ -665,17 +669,21 @@ fn zlec_dopis(
     db.dodaj_przebieg(k, None, pola).map_err(BladAkcji::Sqlite)
 }
 
+struct DopiszNowy {
+    w: Map<String, Value>,
+    q: Map<String, Value>,
+    p: Map<String, Value>,
+    wid: String,
+    watek: Map<String, Value>,
+}
+
 enum DopiszFaza {
     Powtorka(Map<String, Value>),
     Kolejka,
-    Nowy {
-        w: Map<String, Value>,
-        q: Map<String, Value>,
-        p: Map<String, Value>,
-        wid: String,
-        watek: Map<String, Value>,
-    },
+    Nowy(Box<DopiszNowy>),
 }
+
+type WynikDopisu = (Map<String, Value>, Map<String, Value>);
 
 fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&str>) -> Result<DopiszFaza, BladAkcji> {
     let home = stan.rej.home().to_path_buf();
@@ -771,7 +779,7 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
         let wynik_tx = z_tx_akcji(
             db,
             k,
-            |k| -> Result<(Map<String, Value>, Map<String, Value>), BladAkcji> {
+            |k| -> Result<WynikDopisu, BladAkcji> {
                 let w = db.dodaj_wpis(
                     k,
                     &wid,
@@ -799,7 +807,15 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
                     .get("utworzony_at")
                     .and_then(Value::as_f64)
                     .unwrap_or_else(czas_systemowy);
-                let q = zlec_dopis(db, k, &wid, &w_id, &agent, &body.tekst, &rola, &lancuch_id)?;
+                let zlecenie = ZlecenieDopisu {
+                    wid: &wid,
+                    wpis_id: &w_id,
+                    agent: &agent,
+                    prosba: &body.tekst,
+                    rola: &rola,
+                    lancuch_id: &lancuch_id,
+                };
+                let q = zlec_dopis(db, k, &zlecenie)?;
                 db.aktywnosc(k, &wid, w_at, Some(format!("Ty: {}", body.tekst)), 0, None, None)?;
                 db.przeczytane(k, &wid, w_at)?;
                 Ok((w, q))
@@ -819,7 +835,7 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
         };
         let watek = db.watek_baza(db.polaczenie(), &wid)?.unwrap_or_default();
         let watek = watek_krotki(&watek);
-        Ok(DopiszFaza::Nowy { w, q, p, wid, watek })
+        Ok(DopiszFaza::Nowy(Box::new(DopiszNowy { w, q, p, wid, watek })))
     })
 }
 
@@ -964,7 +980,8 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
             Ok(q) => odpowiedz_przebieg(200, &q, &stan.rej),
             Err(e) => e.odpowiedz(),
         },
-        DopiszFaza::Nowy { w, q, p, wid, watek } => {
+        DopiszFaza::Nowy(z) => {
+            let DopiszNowy { w, q, p, wid, watek } = *z;
             guard.keep();
             let rej = &stan.rej;
             rej.zaznacz_ciecie(&pid, &w);

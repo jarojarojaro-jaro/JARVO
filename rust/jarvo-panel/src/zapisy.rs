@@ -2039,7 +2039,7 @@ struct Zapisane {
 enum ZapisFaza {
     Powtorka(Map<String, Value>),
     Gotowe(Map<String, Value>),
-    Zapisane(Zapisane),
+    Zapisane(Box<Zapisane>),
 }
 
 fn wyslij_zapisz_sync(
@@ -2244,7 +2244,7 @@ fn wyslij_zapisz_sync(
             let out = dalej_po_zapisie(db, k, ctx.stan, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
             return Ok(ZapisFaza::Gotowe(out));
         }
-        Ok(ZapisFaza::Zapisane(Zapisane {
+        Ok(ZapisFaza::Zapisane(Box::new(Zapisane {
             wid: ctx.wid.to_owned(),
             w,
             nowe,
@@ -2252,7 +2252,7 @@ fn wyslij_zapisz_sync(
             ostrzezenia,
             dopisane,
             dane,
-        }))
+        })))
     })();
     if wynik.is_err() && !zapisano {
         usun_obrazy(&obrazy);
@@ -2273,7 +2273,10 @@ async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Val
     let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, mut dane, wid) = match faza {
         ZapisFaza::Powtorka(out) => return Ok((out, false)),
         ZapisFaza::Gotowe(out) => return Ok((out, true)),
-        ZapisFaza::Zapisane(z) => (z.w, z.nowe, z.dolaczyli, z.ostrzezenia, z.dopisane, z.dane, z.wid),
+        ZapisFaza::Zapisane(z) => {
+            let z = *z;
+            (z.w, z.nowe, z.dolaczyli, z.ostrzezenia, z.dopisane, z.dane, z.wid)
+        }
     };
     if !dopisane.is_empty() {
         for q in &mut nowe {
@@ -2379,13 +2382,15 @@ fn dalej_po_zapisie(
     Ok(out)
 }
 
+struct NowaUtworzona {
+    wid: String,
+    watek: Map<String, Value>,
+    zapis: Option<ZapisFaza>,
+}
+
 enum NowaFaza {
     Powtorka(Map<String, Value>),
-    Utworzono {
-        wid: String,
-        watek: Map<String, Value>,
-        zapis: Option<ZapisFaza>,
-    },
+    Utworzono(Box<NowaUtworzona>),
 }
 
 async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
@@ -2574,7 +2579,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         } else {
             None
         };
-        Ok(NowaFaza::Utworzono { wid, watek: w, zapis })
+        Ok(NowaFaza::Utworzono(Box::new(NowaUtworzona { wid, watek: w, zapis })))
     })
     .await
     {
@@ -2591,7 +2596,8 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
             }
             return crate::odpowiedz_json(201, &Value::Object(jest));
         }
-        NowaFaza::Utworzono { wid, watek, zapis } => {
+        NowaFaza::Utworzono(z) => {
+            let NowaUtworzona { wid, watek, zapis } = *z;
             let (out, nowy_wpis) = if let Some(zapis) = zapis {
                 match wyslij_zakoncz(&stan, zapis).await {
                     Ok(v) => v,
