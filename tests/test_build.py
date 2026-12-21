@@ -373,7 +373,8 @@ def test_wiedza_plugin_wiring(built, tmp_path):
         assert cfg["auxiliary"]["jarvo_wiedza"]["provider"] == fleet.provider, agent.name
         # głos floty: Matcha przez jarvo-tts z profiles/_host/config.yaml (nie Edge)
         assert cfg["tts"]["provider"] == "matcha", agent.name
-        assert cfg["tts"]["providers"]["matcha"]["command"].endswith('/bin-floty/jarvo-tts" --plik {input_path} -o {output_path} --glos {voice}'), agent.name
+        polecenie = cfg["tts"]["providers"]["matcha"]["command"].replace('jarvo-tts.exe"', 'jarvo-tts"')   # Windows: .exe
+        assert polecenie.endswith('/bin-floty/jarvo-tts" --plik {input_path} -o {output_path} --glos {voice}'), agent.name
     plugin = build.build_wiedza_plugin(tmp_path / "plugins" / "jarvo-wiedza")
     for rel in ("plugin.yaml", "__init__.py", "wiedza.py", "kompilacja.py", "dashboard/manifest.json", "dashboard/plugin_api.py",
                 "dashboard/panel.py", "dashboard/ochrona.py"):
