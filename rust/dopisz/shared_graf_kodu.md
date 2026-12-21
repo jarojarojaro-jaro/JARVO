@@ -9,12 +9,12 @@ mod shared_graf_kodu;
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
 
 ## rust/jarvo-rdzen/src/blad.rs
-    Wyjscie,
+    SystemExit,
     WyjscieKod,
     Timeout,
 
 ## rust/jarvo-py/src/wspolne.rs
-            Rodzaj::Wyjscie => pyo3::exceptions::PySystemExit::new_err(tekst),
+            Rodzaj::SystemExit => pyo3::exceptions::PySystemExit::new_err(tekst),
             Rodzaj::WyjscieKod => pyo3::exceptions::PySystemExit::new_err(tekst.parse::<i32>().unwrap_or(1)),
             Rodzaj::Timeout => crate::shared_graf_kodu::wyjatek_timeout(py, tekst),
 

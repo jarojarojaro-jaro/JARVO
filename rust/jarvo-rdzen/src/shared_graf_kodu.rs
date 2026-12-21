@@ -119,7 +119,7 @@ fn arch_z_maszyny(maszyna: &str) -> Result<String, Blad> {
         "x86_64" | "amd64" => Ok("amd64".to_owned()),
         "aarch64" | "arm64" => Ok("arm64".to_owned()),
         _ => Err(Blad::komunikat(
-            Rodzaj::Wyjscie,
+            Rodzaj::SystemExit,
             format!("graf kodu: nieobsługiwana architektura {m}"),
         )),
     }
@@ -246,7 +246,7 @@ fn pobierz_z_przerwaniem<E: From<Blad>>(
     url: &str,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Result<Vec<u8>, String>, E> {
-    let klient = match Klient::nowy() {
+    let klient = match Klient::z_limitem(Duration::from_secs(300)) {
         Ok(klient) => klient,
         Err(blad) => return Ok(Err(blad.to_string())),
     };
@@ -293,25 +293,35 @@ pub fn binary_z_przerwaniem<E: From<Blad>>(
         Ok(dane) => dane,
         Err(tekst) => {
             return Err(E::from(Blad::komunikat(
-                Rodzaj::Wyjscie,
+                Rodzaj::SystemExit,
                 format!("graf kodu: nie pobrano programu ({tekst}); bez sieci pracuj zwykłym wyszukiwaniem (grep)"),
             )));
         }
     };
+    instaluj_archiwum(env, b, &a, &dane, przerwanie)
+}
+
+fn instaluj_archiwum<E: From<Blad>>(
+    env: &[(String, String)],
+    b: PathBuf,
+    a: &str,
+    dane: &[u8],
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<PathBuf, E> {
     let oczekiwana = SHA256
         .iter()
         .find(|(platforma, _)| *platforma == a)
         .map(|(_, suma)| *suma)
         .unwrap_or("");
-    if sha256_hex(&dane) != oczekiwana {
+    if sha256_hex(dane) != oczekiwana {
         return Err(E::from(Blad::komunikat(
-            Rodzaj::Wyjscie,
+            Rodzaj::SystemExit,
             "graf kodu: suma SHA-256 się nie zgadza, nie instaluję (plik podmieniony albo uszkodzony)",
         )));
     }
     let katalog = rodzic_pathlib(&b);
     fs::create_dir_all(&katalog).map_err(|e| E::from(Blad::systemu(e, &katalog)))?;
-    let wypakowane = wypakuj_z_tar(&dane, przerwanie)?;
+    let wypakowane = wypakuj_z_tar(dane, przerwanie)?;
     let binarka = match wypakowane.binarka {
         Some(binarka) => binarka,
         None => {
@@ -419,7 +429,7 @@ pub fn run_z_przerwaniem<E: From<Blad>>(
         let zrodlo = if stderr.is_empty() { &stdout } else { &stderr };
         let przyciete = ogon(system::py_strip(zrodlo), 800);
         return Err(E::from(Blad::komunikat(
-            Rodzaj::Wyjscie,
+            Rodzaj::SystemExit,
             format!("graf kodu: {przyciete}"),
         )));
     }
@@ -497,7 +507,7 @@ pub fn ensure_z_przerwaniem<E: From<Blad>>(
         None => {
             let przyciete = ogon(system::py_strip(&wynik.stdout), 400);
             Err(E::from(Blad::komunikat(
-                Rodzaj::Wyjscie,
+                Rodzaj::SystemExit,
                 format!("graf kodu: indeks się nie udał: {przyciete}"),
             )))
         }
@@ -510,7 +520,7 @@ fn odpowiedz_trace(repo: &Path, funkcja: &str, out: &str, returncode: i32) -> Re
         Err(_) => {
             if returncode != 0 {
                 return Err(Blad::komunikat(
-                    Rodzaj::Wyjscie,
+                    Rodzaj::SystemExit,
                     format!("graf kodu: {}", ogon(out, 800)),
                 ));
             }
@@ -1023,7 +1033,7 @@ fn repozytorium<E: From<Blad>>(repo_tekst: &str) -> Result<PathBuf, E> {
     let repo = system::realpath(wejscie.as_os_str()).map_err(|e| E::from(Blad::systemu(e, &wejscie)))?;
     if !repo.is_dir() {
         return Err(E::from(Blad::komunikat(
-            Rodzaj::Wyjscie,
+            Rodzaj::SystemExit,
             format!("graf kodu: nie ma katalogu {}", tekst_sciezki(&repo)),
         )));
     }
@@ -1270,6 +1280,13 @@ mod testy {
             niejednoznaczne,
             "Kilka funkcji o tej nazwie, podaj pełną nazwę:\n  a.f\n  None"
         );
+        let brak = odpowiedz_trace(repo, "nieMa", r#"{"error":"function not found"}"#, 1).unwrap();
+        assert!(brak.contains("szukaj") && brak.contains("nieMa") && !brak.contains('{'));
+        let mozliwosci = r#"{"status":"ambiguous","suggestions":[
+            {"qualified_name":"proj.a.normalize"},{"qualified_name":"proj.b.normalize"}]}"#;
+        let tekst = odpowiedz_trace(repo, "normalize", mozliwosci, 0).unwrap();
+        assert!(tekst.contains("proj.a.normalize") && tekst.contains("proj.b.normalize"));
+        assert!(tekst.contains("pełną nazwę"));
         let surowy = odpowiedz_trace(repo, "f", "nie json", 0).unwrap();
         assert_eq!(surowy, "nie json");
         let blad = odpowiedz_trace(repo, "f", "nie json", 1).unwrap_err();
@@ -1300,6 +1317,16 @@ mod testy {
             builder.finish().unwrap();
         }
         gz.finish().unwrap()
+    }
+
+    #[test]
+    fn nie_instaluje_poprawnego_archiwum_o_innej_sumie() {
+        let t = Katalog::nowy();
+        let program = t.sciezka().join(VERSION).join("codebase-memory-mcp");
+        let dane = archiwum_z_plikami(&[("codebase-memory-mcp", b"#!/bin/sh\necho podmieniony\n")]);
+        let blad = instaluj_archiwum::<Blad>(&[], program.clone(), "amd64", &dane, &mut || Ok(())).unwrap_err();
+        assert!(blad.to_string().contains("SHA-256"));
+        assert!(!program.exists());
     }
 
     #[test]
