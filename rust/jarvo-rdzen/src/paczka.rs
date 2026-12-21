@@ -274,11 +274,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
     if i != b.len() {
         return None;
     }
-    let sek = dni as f64 * 86_400.0
-        + g as f64 * 3600.0
-        + m as f64 * 60.0
-        + s as f64
-        + mk as f64 / 1_000_000.0
+    let sek = dni as f64 * 86_400.0 + g as f64 * 3600.0 + m as f64 * 60.0 + s as f64 + mk as f64 / 1_000_000.0
         - offset as f64;
     Some((sek, strefa))
 }
@@ -537,10 +533,7 @@ pub fn pelne_streszczenie(plik: Option<&Path>) -> String {
     if i > 0 && dane[i - 1] != b'\n' {
         return String::new();
     }
-    let koniec = dane[i..]
-        .iter()
-        .position(|&b| b == b'\n')
-        .map_or(dane.len(), |k| i + k);
+    let koniec = dane[i..].iter().position(|&b| b == b'\n').map_or(dane.len(), |k| i + k);
     let Ok(wpis) = serde_json::from_slice::<Value>(&dane[i..koniec]) else {
         return String::new();
     };
@@ -604,7 +597,6 @@ pub fn przejecie<W: Sasiad>(swiat: &W, w: &W::Obiekt, budzet: i64) -> Result<Str
     swiat.utajnij_krok(&zloz(&zasady, &stan, &streszczenie, &wpisy, &wyniki, budzet))
 }
 
-
 /// Czas wpisu (ISO, UTC) jako lokalny `DD.MM HH:MM`; nieczytelny zostaje, jak jest.
 pub fn czas_lokalny(iso: Option<&Value>) -> String {
     let tekst = match iso {
@@ -616,7 +608,7 @@ pub fn czas_lokalny(iso: Option<&Value>) -> String {
         Some((ts, true)) => format_dzien_godzina(ts),
         Some((ts, false)) => {
             let c = czas_utc(ts);
-            format!("{:02}.{:02} {:02}:{:02}", c.dzien, c.miesiac, c.godzina, c.minuta)
+            format!("{:02}.{:02} {:02}:{:02}", c.2, c.1, c.3, c.4)
         }
         None => skroc_poczatek(&tekst, 16),
     }
@@ -709,7 +701,11 @@ pub fn powrot<W: Sasiad>(swiat: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
             .and_then(Value::as_i64)
             .unwrap_or(0);
         let b = blok_powrotny(&lista, od, BUDZET_POWROTU);
-        if b.is_empty() { Ok(String::new()) } else { swiat.utajnij_krok(&b) }
+        if b.is_empty() {
+            Ok(String::new())
+        } else {
+            swiat.utajnij_krok(&b)
+        }
     })();
     match wynik {
         Ok(b) => Ok(b),
@@ -779,8 +775,7 @@ pub fn zapisz_ture(d: &ObcaTura<'_>) -> Result<i64, Blad> {
             .wiadomosci
             .iter()
             .filter(|m| {
-                pobierz(Some(m), "zrodlo").and_then(Value::as_str) == Some("panel")
-                    && prawda(pobierz(Some(m), "klucz"))
+                pobierz(Some(m), "zrodlo").and_then(Value::as_str) == Some("panel") && prawda(pobierz(Some(m), "klucz"))
             })
             .filter_map(|m| pobierz(Some(m), "klucz").map(|v| Value::String(tekst_pythona(v))))
             .collect();
@@ -833,10 +828,7 @@ pub fn zapisz_ture(d: &ObcaTura<'_>) -> Result<i64, Blad> {
                 "tekst",
                 Value::String(strip_py(&d.odpowiedz.replace(ZNACZNIK_TAK, "")).to_owned()),
             ),
-            (
-                "czeka_na_tak",
-                Value::Bool(d.odpowiedz.contains(ZNACZNIK_TAK)),
-            ),
+            ("czeka_na_tak", Value::Bool(d.odpowiedz.contains(ZNACZNIK_TAK))),
         ]));
     }
     let mut plik_out = OpenOptions::new()
@@ -871,8 +863,10 @@ mod testy {
     fn wpisy_testowe() -> (Vec<Value>, String) {
         let mut wpisy = Vec::new();
         for i in 0..200 {
-            wpisy.push(json!({"typ": "uzytkownik", "zrodlo": "panel", "tekst": format!("pytanie {i} {}", "x".repeat(300)),
-                              "czas": "2026-12-10T10:00:00"}));
+            wpisy.push(
+                json!({"typ": "uzytkownik", "zrodlo": "panel", "tekst": format!("pytanie {i} {}", "x".repeat(300)),
+                              "czas": "2026-12-10T10:00:00"}),
+            );
             wpisy.push(json!({"typ": "kroki", "kroki": [{"nazwa": "bash", "intencja": format!("krok {i}"), "id": "c", "wpis": "w"}]}));
             wpisy.push(json!({"typ": "asystent", "tekst": format!("odpowiedź {i}"), "czeka_na_tak": false}));
         }

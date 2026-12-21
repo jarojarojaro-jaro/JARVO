@@ -775,8 +775,8 @@ fn rdzen_czytaj_stan<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
 
 /// Zapis atomowy JSON-a przez wspólny `przenosne::zapisz_atomowo` (bez okrężnej drogi przez Pythona).
 fn zapisz_json_atomowo<W: Swiat>(_s: &W, plik: &Path, dane: Value) -> Result<(), W::Blad> {
-    let mut tekst = serde_json::to_string(&dane)
-        .map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
+    let mut tekst =
+        serde_json::to_string(&dane).map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
     tekst.push('\n');
     crate::przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20).map_err(W::Blad::from)
 }
@@ -2308,11 +2308,7 @@ impl<W: Swiat> RpcRdzen<W> {
         }
     }
 
-    pub fn bledy(
-        &self,
-        _sw: &W,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<String, W::Blad> {
+    pub fn bledy(&self, _sw: &W, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, W::Blad> {
         if self.poll_status().is_some() {
             let rx = {
                 let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -6616,7 +6612,10 @@ mod testy {
             .open(&p)
             .unwrap();
         // SAFETY: deskryptor otwartego pliku.
-        assert_eq!(unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        assert_eq!(
+            unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
         let drugi = std::fs::OpenOptions::new()
             .read(true)
             .write(true)

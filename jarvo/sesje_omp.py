@@ -138,13 +138,13 @@ class Rpc:
     straz_limitu = True
 
     def __init__(self, w):
-        object.__setattr__(self, "_core", _RpcCore(w))
+        self.__dict__["_core"] = _RpcCore(w)
 
     def __getattr__(self, name):
-        return getattr(object.__getattribute__(self, "_core"), name)
+        return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(object.__getattribute__(self, "_core"), name, value)
+        setattr(self.__dict__["_core"], name, value)
 
     def ramka(self, d):
         return self._core.ramka(d)
@@ -172,13 +172,13 @@ class Tura:
     """Adapter Pythona wokół `_TuraCore`: jedna tura, jej strumień i przerwania."""
 
     def __init__(self, s, partia, gdzie):
-        object.__setattr__(self, "_core", _TuraCore(s, partia, gdzie))
+        self.__dict__["_core"] = _TuraCore(s, partia, gdzie)
 
     def __getattr__(self, name):
-        return getattr(object.__getattribute__(self, "_core"), name)
+        return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(object.__getattribute__(self, "_core"), name, value)
+        setattr(self.__dict__["_core"], name, value)
 
     def znak_silnika(self):
         return self._core.znak_silnika()
@@ -227,14 +227,14 @@ class Sesja:
     """Adapter Pythona wokół `_SesjaCore`: skrzynka, tury, dopiski, komendy i licznik."""
 
     def __init__(self, w):
-        object.__setattr__(self, "_core", _SesjaCore(w))
+        self.__dict__["_core"] = _SesjaCore(w)
         self._core._ustaw_wrapper(self)
 
     def __getattr__(self, name):
-        return getattr(object.__getattribute__(self, "_core"), name)
+        return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(object.__getattribute__(self, "_core"), name, value)
+        setattr(self.__dict__["_core"], name, value)
 
     def proces(self, tura=False):
         return self._core.proces(tura)
