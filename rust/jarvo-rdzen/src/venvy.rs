@@ -97,6 +97,20 @@ pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Najdłuższy odstęp między sprawdzeniami przerwania w pętli czekania.
+const KROK_PRZERWANIA: Duration = Duration::from_millis(100);
+
+fn sprawdz_przerwanie(
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ostatnie: &mut Option<Instant>,
+) -> io::Result<()> {
+    if ostatnie.is_some_and(|t| t.elapsed() < KROK_PRZERWANIA) {
+        return Ok(());
+    }
+    *ostatnie = Some(Instant::now());
+    przerwanie()
+}
+
 /// Otoczenie procesu jako pary w kolejności słownika.
 pub type Env = Vec<(String, String)>;
 
@@ -902,7 +916,14 @@ fn limit_czasu(sekundy: f64) -> Duration {
     }
 }
 
-fn wywolaj(argv: &[String], env: &Env, cwd: &Path, opis: &str, czas: i64) -> Result<WynikProcesu, Blad> {
+fn wywolaj(
+    argv: &[String],
+    env: &Env,
+    cwd: &Path,
+    opis: &str,
+    czas: i64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<WynikProcesu, Blad> {
     let mut cmd = polecenie_procesu(argv, cwd, env, true, true);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| {
@@ -935,6 +956,8 @@ fn wywolaj(argv: &[String], env: &Env, cwd: &Path, opis: &str, czas: i64) -> Res
     let koniec = Instant::now().checked_add(limit);
     let mut status = None;
     let mut przerwane = false;
+    let mut blad_przerwania = None;
+    let mut ostatnie_przerwanie = None;
     loop {
         match child.try_wait() {
             Ok(Some(s)) => {
@@ -942,6 +965,11 @@ fn wywolaj(argv: &[String], env: &Env, cwd: &Path, opis: &str, czas: i64) -> Res
                 break;
             }
             Ok(None) => {
+                if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
+                    blad_przerwania = Some(Blad::bez_sciezki(e));
+                    przerwane = true;
+                    break;
+                }
                 if koniec.is_some_and(|k| Instant::now() >= k) {
                     przerwane = true;
                     break;
@@ -958,6 +986,9 @@ fn wywolaj(argv: &[String], env: &Env, cwd: &Path, opis: &str, czas: i64) -> Res
         zakoncz_drzewo(&mut child);
         let _ = h_out.join();
         let _ = h_err.join();
+        if let Some(blad) = blad_przerwania {
+            return Err(blad);
+        }
         return Err(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s.")));
     }
     let wyjscie = dolacz(h_out)?;
@@ -1101,6 +1132,7 @@ fn strumien<E: From<Blad>>(
     cwd: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przemilcz: &mut dyn FnMut(&str) -> bool,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, Vec<String>), E> {
     let mut cmd = polecenie_procesu(argv, cwd, env, true, true);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -1126,7 +1158,24 @@ fn strumien<E: From<Blad>>(
     let mut ogon: VecDeque<String> = VecDeque::new();
     let mut ostatni_postep: Option<Instant> = None;
     let mut blad: Option<E> = None;
-    while let Ok(wiadomosc) = rx.recv() {
+    let mut ostatnie_przerwanie = None;
+    loop {
+        let wiadomosc = match rx.recv_timeout(KROK_PRZERWANIA) {
+            Ok(wiadomosc) => wiadomosc,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                ostatnie_przerwanie = Some(Instant::now());
+                if let Err(e) = przerwanie() {
+                    blad = Some(E::from(Blad::bez_sciezki(e)));
+                    break;
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
+            blad = Some(E::from(Blad::bez_sciezki(e)));
+            break;
+        }
         let surowa = match wiadomosc {
             Ok(b) => b,
             Err(e) => {
@@ -1192,12 +1241,20 @@ pub fn uruchom<E: From<Blad>>(
     env: &Env,
     cwd: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), E> {
-    let (kod, ogon) = strumien(argv, env, cwd, log, &mut |linia| {
-        [" + ", " - ", " ~ ", " Downloaded "]
-            .iter()
-            .any(|p| linia.starts_with(p))
-    })?;
+    let (kod, ogon) = strumien(
+        argv,
+        env,
+        cwd,
+        log,
+        &mut |linia| {
+            [" + ", " - ", " ~ ", " Downloaded "]
+                .iter()
+                .any(|p| linia.starts_with(p))
+        },
+        przerwanie,
+    )?;
     if kod != 0 {
         let koniec = ogon
             .iter()
@@ -1260,12 +1317,13 @@ pub fn sprzatnij_cache<E: From<Blad>>(
     uv: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     czas: f64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, E> {
     let mut blokady: Vec<przenosne::Blokada> = Vec::new();
     for nazwa in ZAMKI_CACHE {
         let sciezka = system::pathlib(u.stan.join(nazwa).as_os_str());
         let zamek = przenosne::Zamek::new(&sciezka, false);
-        match zamek.zajmij(&mut || Ok(())) {
+        match zamek.zajmij(&mut *przerwanie) {
             Ok(blokada) => blokady.push(blokada),
             Err(blad) if zamek_zajety(&blad) => {
                 log(
@@ -1287,7 +1345,7 @@ pub fn sprzatnij_cache<E: From<Blad>>(
         "--no-config".to_owned(),
     ];
     let cwd = system::pathlib(u.stan.as_os_str());
-    let wynik = wywolaj(&argv, &env, &cwd, "uv cache clean", czas as i64);
+    let wynik = wywolaj(&argv, &env, &cwd, "uv cache clean", czas as i64, &mut *przerwanie);
     let w = match wynik {
         Ok(w) => w,
         Err(Blad::Komunikat {
@@ -1372,6 +1430,7 @@ fn znacznik_json(nazwa: &str, wpis_map: &Map<String, Value>, python: &Path) -> R
 }
 
 /// Venv `nazwa` z locka manifestu; zwraca (wpis do narzedzia.json, czy coś zainstalowano).
+#[allow(clippy::too_many_arguments)]
 pub fn zainstaluj<E: From<Blad>>(
     u: &Uklad,
     app: &Path,
@@ -1380,6 +1439,7 @@ pub fn zainstaluj<E: From<Blad>>(
     uv: &Path,
     python: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Value, bool), E> {
     let wpis_map = jako_slownik(wpis, "get").map_err(E::from)?;
     let mut kat = katalog_dla(u, nazwa, wpis, python).map_err(E::from)?;
@@ -1435,7 +1495,7 @@ pub fn zainstaluj<E: From<Blad>>(
     }
     let sciezka_zamka = system::pathlib(u.stan.join(ZAMEK).as_os_str());
     let zamek = przenosne::Zamek::new(&sciezka_zamka, true);
-    let blokada = zamek.zajmij(&mut || Ok(())).map_err(E::from)?;
+    let blokada = zamek.zajmij(&mut *przerwanie).map_err(E::from)?;
     kat = katalog_dla(u, nazwa, wpis, python).map_err(E::from)?;
     if gotowy(&kat, wpis, python).map_err(E::from)? {
         let spis = wpis_spisu(nazwa, wpis, &kat).map_err(E::from)?;
@@ -1489,7 +1549,7 @@ pub fn zainstaluj<E: From<Blad>>(
         python_tekst,
         kat_tekst.clone(),
     ];
-    uruchom(&argv_venv, &env, &cwd, log)?;
+    uruchom(&argv_venv, &env, &cwd, log, &mut *przerwanie)?;
     let py_venvu = python_venvu(&kat);
     let mut argv_pip = vec![
         uv_tekst,
@@ -1512,7 +1572,7 @@ pub fn zainstaluj<E: From<Blad>>(
     }
     argv_pip.push("-r".to_owned());
     argv_pip.push(sciezka_tekst(&lock));
-    uruchom(&argv_pip, &env, &cwd, log)?;
+    uruchom(&argv_pip, &env, &cwd, log, &mut *przerwanie)?;
     if !py_venvu.is_file() {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Venv,
@@ -1531,7 +1591,12 @@ pub fn zainstaluj<E: From<Blad>>(
 }
 
 /// Krótka próba interpretera venvu (doctor): wyjście albo pusty napis przy błędzie.
-pub fn sprawdz(py: &Path, kod: &str, czas: f64) -> String {
+pub fn sprawdz(
+    py: &Path,
+    kod: &str,
+    czas: f64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<String, Blad> {
     let mut cmd = Command::new(sciezka_tekst(py));
     cmd.args(["-I", "-c", kod]);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -1542,12 +1607,12 @@ pub fn sprawdz(py: &Path, kod: &str, czas: f64) -> String {
     }
     let mut child = match cmd.spawn() {
         Ok(child) => child,
-        Err(_) => return String::new(),
+        Err(_) => return Ok(String::new()),
     };
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         let _ = child.wait();
-        return String::new();
+        return Ok(String::new());
     };
     let h_out = thread::spawn(move || {
         let mut r = stdout;
@@ -1562,6 +1627,8 @@ pub fn sprawdz(py: &Path, kod: &str, czas: f64) -> String {
     let koniec = Instant::now().checked_add(limit_czasu(czas));
     let mut status = None;
     let mut przerwane = false;
+    let mut blad_przerwania = None;
+    let mut ostatnie_przerwanie = None;
     loop {
         match child.try_wait() {
             Ok(Some(s)) => {
@@ -1569,6 +1636,11 @@ pub fn sprawdz(py: &Path, kod: &str, czas: f64) -> String {
                 break;
             }
             Ok(None) => {
+                if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
+                    blad_przerwania = Some(Blad::bez_sciezki(e));
+                    przerwane = true;
+                    break;
+                }
                 if koniec.is_some_and(|k| Instant::now() >= k) {
                     przerwane = true;
                     break;
@@ -1586,18 +1658,21 @@ pub fn sprawdz(py: &Path, kod: &str, czas: f64) -> String {
         let _ = child.wait();
         let _ = h_out.join();
         let _ = h_err.join();
-        return String::new();
+        if let Some(blad) = blad_przerwania {
+            return Err(blad);
+        }
+        return Ok(String::new());
     }
     let wyjscie = h_out.join().ok().and_then(|r| r.ok()).unwrap_or_default();
     let _ = h_err.join();
     let Some(status) = status else {
-        return String::new();
+        return Ok(String::new());
     };
     if status.code() != Some(0) {
-        return String::new();
+        return Ok(String::new());
     }
     let tekst = dekoduj(&wyjscie);
-    system::py_strip(&tekst).to_owned()
+    Ok(system::py_strip(&tekst).to_owned())
 }
 
 #[cfg(test)]
@@ -1995,7 +2070,7 @@ mod testy {
         let mut log: Vec<String> = Vec::new();
         let z1 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
         let blokada = z1.zajmij(&mut || Ok(())).unwrap();
-        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje Hermesa)"]
@@ -2004,7 +2079,7 @@ mod testy {
         log.clear();
         let z2 = przenosne::Zamek::new(&system::pathlib(u.stan.join("hermes.lock").as_os_str()), false);
         let blokada = z2.zajmij(&mut || Ok(())).unwrap();
-        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje Hermesa)"]
@@ -2013,7 +2088,7 @@ mod testy {
         let z3 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
         z3.zajmij(&mut || Ok(())).unwrap().zwolnij().unwrap();
         log.clear();
-        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert!(log[0].starts_with("cache uv zostaje do następnej instalacji (uv cache clean: nie uruchomię "));
         assert!(log[0].contains("nie-ma-uv"));
     }
@@ -2021,7 +2096,10 @@ mod testy {
     #[test]
     fn sprawdz_brak_programu() {
         let t = Katalog::nowy();
-        assert_eq!(sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0), "");
+        assert_eq!(
+            sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0, &mut || Ok(())).unwrap(),
+            ""
+        );
     }
 
     #[test]
@@ -2076,7 +2154,7 @@ echo "Removed 2 files (2.0MiB)"
         fs::create_dir_all(u.cache.join("uv").join("archive-v0")).unwrap();
         fs::write(u.cache.join("uv").join("archive-v0").join("a.bin"), b"x").unwrap();
         let mut log: Vec<String> = Vec::new();
-        assert!(sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
+        assert!(sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert_eq!(log, ["cache uv: Removed 2 files (2.0MiB)"]);
         let zapisany = fs::read_to_string(&dziennik).unwrap();
         let linie: Vec<&str> = zapisany.lines().collect();
@@ -2094,7 +2172,7 @@ echo "Removed 2 files (2.0MiB)"
             "echo 'error: cache in use' >&2\nexit 2",
         );
         log.clear();
-        assert!(!sprzatnij_cache(&u, &blad, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
+        assert!(!sprzatnij_cache(&u, &blad, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (uv cache clean: kod 2, error: cache in use)"]
@@ -2121,6 +2199,7 @@ printf '20%%\n'"#,
             &Vec::new(),
             t.sciezka(),
             &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
         )
         .unwrap();
         assert!(log.contains(&"    zwykla linia".to_owned()));
@@ -2146,6 +2225,7 @@ printf '20%%\n'"#,
             &Vec::new(),
             t.sciezka(),
             &mut nic,
+            &mut || Ok(()),
         )
         .unwrap_err();
         let tekst = blad.to_string();
@@ -2157,6 +2237,7 @@ printf '20%%\n'"#,
             &Vec::new(),
             t.sciezka(),
             &mut nic,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(brak.to_string().starts_with("Nie uruchomię nie-ma: "));
@@ -2207,7 +2288,7 @@ fi
         let mut log: Vec<String> = Vec::new();
         let (spis, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert!(zmiana);
         let kat = katalog(&u, "narzedzia", &wpis).unwrap();
@@ -2232,7 +2313,7 @@ fi
         assert!(!wywolania.contains(&"--torch-backend".to_owned()));
         let (spis2, zmiana2) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert_eq!(spis2, spis);
         assert!(!zmiana2);
@@ -2249,7 +2330,7 @@ fi
         });
         let (spis_ocr, zmiana_ocr) = zainstaluj(&u, &app, "ocr", &wpis_ocr, &uv, &python, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert!(zmiana_ocr);
         let ocr = katalog(&u, "ocr", &wpis_ocr).unwrap();
@@ -2271,7 +2352,7 @@ fi
         fs::write(&fail, b"1").unwrap();
         let blad = zainstaluj(&u, &app, "claude-seo", &wpis, &uv, &python, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap_err();
         let tekst = blad.to_string();
         assert!(tekst.contains("suma pliku z PyPI nie zgadza się z lockiem"), "{tekst}");
@@ -2281,7 +2362,7 @@ fi
         fs::write(&lock, "numpy==9.9.9\n").unwrap();
         let blad = zainstaluj(&u, &app, "inna", &wpis, &uv, &python, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap_err();
         assert!(blad.to_string().contains("natywne.py generuj"));
     }
@@ -2321,13 +2402,13 @@ fi
         let mut log: Vec<String> = Vec::new();
         let (pierwszy, _) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap();
         let pierwszy_kat = PathBuf::from(pierwszy["katalog"].as_str().unwrap());
         let znacznik = fs::read_to_string(z_lacz(&pierwszy_kat, ZNACZNIK)).unwrap();
         let (drugi, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap();
         assert!(zmiana);
         let drugi_kat = PathBuf::from(drugi["katalog"].as_str().unwrap());
@@ -2344,14 +2425,14 @@ fi
         assert_eq!(
             zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| zbieraj(
                 &mut log, t
-            ),)
+            ), &mut || Ok(()))
             .unwrap(),
             (drugi.clone(), false)
         );
         assert_eq!(
             zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| zbieraj(
                 &mut log, t
-            ),)
+            ), &mut || Ok(()))
             .unwrap(),
             (pierwszy, false)
         );
@@ -2359,7 +2440,7 @@ fi
         let puste = json!({"lock": "nie-ma.lock", "sha256": sha.clone()});
         let blad = zainstaluj(&u, &app, "brak", &puste, &uv, &stary, &mut |t: &str| {
             zbieraj(&mut log, t)
-        })
+        }, &mut || Ok(()))
         .unwrap_err();
         assert!(blad.to_string().contains("brak locka"));
         let blad = zainstaluj(
@@ -2370,6 +2451,7 @@ fi
             &t.sciezka().join("nie-ma-uv"),
             &stary,
             &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("krok narzędzi się nie wykonał"));
@@ -2382,7 +2464,7 @@ fi
         let dziennik = t.sciezka().join("args");
         let tresc = format!("printf '%s\\n' \"$@\" > '{}'\necho ' 3.12.0 '", dziennik.display());
         let py = skrypt(&t.sciezka().join("bin"), "py", &tresc);
-        assert_eq!(sprawdz(&py, "kod testowy", 5.0), "3.12.0");
+        assert_eq!(sprawdz(&py, "kod testowy", 5.0, &mut || Ok(())).unwrap(), "3.12.0");
         let linie: Vec<String> = fs::read_to_string(&dziennik)
             .unwrap()
             .lines()
@@ -2390,8 +2472,100 @@ fi
             .collect();
         assert_eq!(linie, ["-I", "-c", "kod testowy"]);
         let zly = skrypt(&t.sciezka().join("bin2"), "py", "echo 3.12.0\nexit 2");
-        assert_eq!(sprawdz(&zly, "kod", 5.0), "");
+        assert_eq!(sprawdz(&zly, "kod", 5.0, &mut || Ok(())).unwrap(), "");
         let wolny = skrypt(&t.sciezka().join("bin3"), "py", "sleep 2\necho 3.12.0");
-        assert_eq!(sprawdz(&wolny, "kod", 0.05), "");
+        assert_eq!(sprawdz(&wolny, "kod", 0.05, &mut || Ok(())).unwrap(), "");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przerwanie_zatrzymuje_dlugie_procesy() {
+        let t = Katalog::nowy();
+        let gotowe = |pid: PathBuf, dziecko: Option<PathBuf>| {
+            move || -> io::Result<()> {
+                let pid_jest = pid.is_file();
+                let dziecko_jest = dziecko.as_ref().is_none_or(|p| p.is_file());
+                if pid_jest && dziecko_jest {
+                    Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+                } else {
+                    Ok(())
+                }
+            }
+        };
+        let zywy = |pid: i32| {
+            // SAFETY: kill z sygnałem 0 tylko sprawdza istnienie procesu.
+            unsafe { libc::kill(pid, 0) == 0 }
+        };
+        let czekaj_na_koniec = |pids: &[i32]| {
+            let koniec = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < koniec {
+                if pids.iter().all(|&p| !zywy(p)) {
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            pids.iter().all(|&p| !zywy(p))
+        };
+
+        let pid = t.sciezka().join("pid");
+        let dziecko = t.sciezka().join("dziecko");
+        let skrypt_dlugie = skrypt(
+            &t.sciezka().join("bin"),
+            "dlugie",
+            &format!(
+                "echo $$ > '{}'\nsleep 30 &\necho $! > '{}'\nprintf 'gotowe\\n'\nwait",
+                pid.display(),
+                dziecko.display()
+            ),
+        );
+        let mut przerwanie = gotowe(pid.clone(), Some(dziecko.clone()));
+        let poczatek = Instant::now();
+        let wynik = uruchom(
+            &[sciezka_tekst(&skrypt_dlugie)],
+            &Vec::new(),
+            t.sciezka(),
+            &mut |_: &str| Ok::<(), Blad>(()),
+            &mut przerwanie,
+        );
+        assert!(wynik.is_err());
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        let pid_glowny: i32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+        let pid_dziecka: i32 = fs::read_to_string(&dziecko).unwrap().trim().parse().unwrap();
+        assert!(czekaj_na_koniec(&[pid_glowny, pid_dziecka]));
+
+        let pid_czas = t.sciezka().join("pid-czas");
+        let skrypt_czas = skrypt(
+            &t.sciezka().join("bin2"),
+            "dlugie",
+            &format!("echo $$ > '{}'\nexec sleep 30", pid_czas.display()),
+        );
+        let mut przerwanie = gotowe(pid_czas.clone(), None);
+        let poczatek = Instant::now();
+        let wynik = wywolaj(
+            &[sciezka_tekst(&skrypt_czas)],
+            &Vec::new(),
+            t.sciezka(),
+            "test",
+            30,
+            &mut przerwanie,
+        );
+        assert!(wynik.is_err());
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
+        assert!(czekaj_na_koniec(&[pid_czas]));
+
+        let pid_sprawdz = t.sciezka().join("pid-sprawdz");
+        let skrypt_sprawdz = skrypt(
+            &t.sciezka().join("bin3"),
+            "dlugie",
+            &format!("echo $$ > '{}'\nexec sleep 30", pid_sprawdz.display()),
+        );
+        let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
+        let poczatek = Instant::now();
+        let wynik = sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie);
+        assert!(wynik.is_err());
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
+        assert!(czekaj_na_koniec(&[pid_sprawdz]));
     }
 }

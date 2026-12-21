@@ -1,5 +1,7 @@
 //! Wiązanie `jarvo.venvy`: środowiska Pythona narzędzi z locków z sumami (jarvo-rdzen `venvy`).
 
+use std::io;
+
 use jarvo_rdzen::venvy as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -7,7 +9,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Venvy Jarva z locków z sumami (docs/NATYWNIE.md: c3 krok 6, P01, P03, I31, E10, V01): \
                         budowa venv z uv, sprawdzanie sum locka, wpisy narzedzia.json, miejsce i sprzątanie \
@@ -105,6 +107,16 @@ fn pary_env(env: &Bound<'_, PyAny>) -> PyResult<rdzen::Env> {
         wynik.push((klucz_py(&k)?, klucz_py(&v)?));
     }
     Ok(wynik)
+}
+
+/// Zamienia błąd `check_signals` na `io::Error` dla rdzenia i zapamiętuje wyjątek Pythona (Ctrl+C).
+fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
+    move || {
+        Python::attach(|py| py.check_signals()).map_err(|e| {
+            *zapamietany = Some(e);
+            io::Error::from(io::ErrorKind::Interrupted)
+        })
+    }
 }
 
 /// Domyślne `log` (Pythonowe `print`).
@@ -211,10 +223,19 @@ fn _uruchom(
     let env = pary_env(env)?;
     let cwd = sciezka_z(cwd)?;
     let log_obj = log.clone_ref(py);
-    let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
-    };
-    rdzen::uruchom(&argv, &env, &cwd, &mut log_cb).map_err(|e| e.0)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
+            Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
+        };
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::uruchom(&argv, &env, &cwd, &mut log_cb, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(e)) => Err(e),
+        (Err(e), None) => Err(e.0),
+    }
 }
 
 /// Środowisko uv bez konfiguracji właściciela.
@@ -272,10 +293,19 @@ fn sprzatnij_cache(
     let u = uklad_z(u)?;
     let uv = sciezka_z(uv)?;
     let log_obj = log.clone_ref(py);
-    let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
-    };
-    rdzen::sprzatnij_cache(&u, &uv, &mut log_cb, czas).map_err(|e| e.0)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
+            Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
+        };
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::sprzatnij_cache(&u, &uv, &mut log_cb, czas, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(w), _) => Ok(w),
+        (Err(_), Some(e)) => Err(e),
+        (Err(e), None) => Err(e.0),
+    }
 }
 
 /// Venv `nazwa` z locka manifestu; zwraca (wpis do narzedzia.json, czy coś zainstalowano).
@@ -297,10 +327,28 @@ fn zainstaluj<'py>(
     let uv = sciezka_z(uv)?;
     let python = sciezka_z(python)?;
     let log_obj = log.clone_ref(py);
-    let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
+            Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
+        };
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::zainstaluj(
+            &u,
+            &app,
+            nazwa,
+            &wpis,
+            &uv,
+            &python,
+            &mut log_cb,
+            &mut przerwanie_cb,
+        )
+    });
+    let (spis, zmiana) = match (wynik, przerwanie) {
+        (Ok(w), _) => w,
+        (Err(_), Some(e)) => return Err(e),
+        (Err(e), None) => return Err(e.0),
     };
-    let (spis, zmiana) = rdzen::zainstaluj(&u, &app, nazwa, &wpis, &uv, &python, &mut log_cb).map_err(|e| e.0)?;
     Ok((z_json(py, &spis)?, zmiana))
 }
 
@@ -308,8 +356,18 @@ fn zainstaluj<'py>(
 #[pyfunction]
 #[pyo3(signature = (py, kod=rdzen::KOD_SPRAWDZENIA, czas=120.0))]
 fn sprawdz(py: &Bound<'_, PyAny>, kod: &str, czas: f64) -> PyResult<String> {
+    let python = py.py();
     let p = sciezka_z(py)?;
-    Ok(rdzen::sprawdz(&p, kod, czas))
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = python.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::sprawdz(&p, kod, czas, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(w), _) => Ok(w),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(python, b)),
+    }
 }
 
 /// Wypełnia podmoduł `venvy`.
