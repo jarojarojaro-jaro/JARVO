@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::chrome;
-use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json, wartosc_cyfry};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry, wczytaj_json};
 use crate::fundament::sciezka::tekst_sciezki;
 use crate::fundament::tekst::linie as linie_pythona;
 use crate::manifest;

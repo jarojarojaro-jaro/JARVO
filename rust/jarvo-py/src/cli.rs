@@ -2372,8 +2372,9 @@ fn __getattr__<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>>
         "instalator" | "chrome" | "manifest" | "sciezki" | "srodowisko" => {
             py.import(format!("jarvo.{nazwa}"))?.into_any()
         }
-        "Otoczenie" | "adres_panelu" | "kto_slucha" | "port_panelu" | "port_zajety" | "stan_serwisu"
-        | "CZAS_STOPU" => py.import("jarvo.instalator")?.getattr(nazwa)?,
+        "Otoczenie" | "adres_panelu" | "kto_slucha" | "port_panelu" | "port_zajety" | "stan_serwisu" | "CZAS_STOPU" => {
+            py.import("jarvo.instalator")?.getattr(nazwa)?
+        }
         "BladUkladu" | "Uklad" => py.import("jarvo.sciezki")?.getattr(nazwa)?,
         _ => {
             return Err(PyAttributeError::new_err(format!(
@@ -2392,10 +2393,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("MACOS", jarvo_rdzen::sciezki::MACOS)?;
     m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
     m.add("TRYBY", PyTuple::new(py, rdzen::TRYBY)?)?;
-    m.add(
-        "PROFIL",
-        re.call_method1("compile", (rdzen::PROFIL_WZOR,))?,
-    )?;
+    m.add("PROFIL", re.call_method1("compile", (rdzen::PROFIL_WZOR,))?)?;
     m.add("SQLITE_MIN", PyTuple::new(py, rdzen::SQLITE_MIN)?)?;
     m.add("PORTY", PyTuple::new(py, rdzen::PORTY)?)?;
     m.add("NASZE_PORTY", PySet::new(py, rdzen::NASZE_PORTY)?)?;
