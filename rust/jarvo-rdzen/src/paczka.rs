@@ -699,9 +699,13 @@ pub fn powrot<W: Sasiad>(swiat: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
         if lista.is_empty() {
             return Ok(String::new());
         }
-        let od = pobierz(Some(&swiat.silnik_skrzynki(w)?), "omp_wie_do")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
+        let silnik = swiat.silnik_skrzynki(w)?;
+        let od = match pobierz(Some(&silnik), "omp_wie_do") {
+            Some(v) => v
+                .as_i64()
+                .ok_or_else(|| W::Blad::from(Blad::komunikat(Rodzaj::ZlyTyp, "omp_wie_do")))?,
+            None => return Err(W::Blad::from(Blad::komunikat(Rodzaj::BrakKlucza, "omp_wie_do"))),
+        };
         let b = blok_powrotny(&lista, od, BUDZET_POWROTU);
         if b.is_empty() {
             Ok(String::new())
