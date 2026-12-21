@@ -53,6 +53,7 @@ pub const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "ag
 const ZLECENIE: &str = "Wdrożenie zlecone: Jarvo zbuduje flotę, gdy agenci skończą bieżącą pracę (kilka minut). Potem agent ma własną rozmowę w lewej kolumnie panelu. Stan: jarvo agent lista.";
 
 /// Opis argumentu polecenia `jarvo agent`.
+#[derive(Debug)]
 pub struct Argument {
     pub nazwa: &'static str,
     pub help: &'static str,
@@ -62,6 +63,7 @@ pub struct Argument {
 }
 
 /// Opis podpolecenia `jarvo agent`.
+#[derive(Debug)]
 pub struct Podpolecenie {
     pub nazwa: &'static str,
     pub help: &'static str,
@@ -183,16 +185,9 @@ pub enum BladWywolania<E> {
 impl<E> BladWywolania<E> {
     fn wlasny(self) -> E {
         match self {
-            BladWywolania::Aktualizacji(w) | BladWywolania::Wyjatek(w) | BladWywolania::Przerwanie(w) => (*w).blad,
+            BladWywolania::Aktualizacji(w) | BladWywolania::Wyjatek(w) | BladWywolania::Przerwanie(w) => w.blad,
         }
     }
-}
-
-/// Błąd wywołania `wiedza_cli.wdroz_flote` rozdzielony na łapany wyjątek i przerwanie.
-#[derive(Debug)]
-pub enum BladFlote<E> {
-    Wyjatek(Box<Wywolanie<E>>),
-    Przerwanie(Box<Wywolanie<E>>),
 }
 
 /// Wynik `wiedza_cli.wdroz_flote`: zainstalowani agenci i zrestartowane usługi.
@@ -234,6 +229,13 @@ struct KoniecWdrozenia {
     kod: i32,
     finalny: Option<(Vec<String>, WynikWdrozenia)>,
 }
+
+type Karty<'a, E> = &'a mut dyn FnMut(&Uklad) -> Result<Vec<String>, BladWywolania<E>>;
+type FloteW<'a, E> = &'a mut dyn FnMut(&Uklad) -> Result<WynikWdrozenia, BladWywolania<E>>;
+type LogW<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), BladWywolania<E>>;
+type CzekajW<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), BladWywolania<E>>;
+type ZegarW<'a, E> = &'a mut dyn FnMut() -> Result<f64, BladWywolania<E>>;
+type UruchomW<'a, E> = &'a mut dyn FnMut(&Uklad, &Path) -> Result<Option<i32>, BladTla<E>>;
 
 fn wartosc_str(s: &str) -> Value {
     Value::String(s.to_owned())
@@ -541,16 +543,12 @@ fn oserror_tekst(blad: &Blad) -> String {
 
 fn zlap<E>(e: BladWywolania<E>) -> BladTry<E> {
     match e {
-        BladWywolania::Przerwanie(w) => BladTry::Przerwanie((*w).blad),
+        BladWywolania::Przerwanie(w) => BladTry::Przerwanie(w.blad),
         BladWywolania::Aktualizacji(w) | BladWywolania::Wyjatek(w) => BladTry::Wyjatek(*w),
     }
 }
 
-fn obsluz_blad_aktualizacji<E: From<Blad>>(
-    u: &Uklad,
-    e: BladWywolania<E>,
-    log: &mut dyn FnMut(&str) -> Result<(), BladWywolania<E>>,
-) -> Result<i32, E> {
+fn obsluz_blad_aktualizacji<E: From<Blad>>(u: &Uklad, e: BladWywolania<E>, log: LogW<'_, E>) -> Result<i32, E> {
     match e {
         BladWywolania::Aktualizacji(w) => {
             zapisz_stan(
@@ -582,11 +580,7 @@ fn zapisz_agentow(u: &Uklad, stan: &str, agenci: &[String], opis: &str, teraz: f
     )
 }
 
-fn wdroz_try<E: From<Blad>>(
-    u: &Uklad,
-    flote: &mut dyn FnMut(&Uklad) -> Result<WynikWdrozenia, BladFlote<E>>,
-    log: &mut dyn FnMut(&str) -> Result<(), BladWywolania<E>>,
-) -> Result<KoniecWdrozenia, BladTry<E>> {
+fn wdroz_try<E: From<Blad>>(u: &Uklad, flote: FloteW<'_, E>, log: LogW<'_, E>) -> Result<KoniecWdrozenia, BladTry<E>> {
     zapisz_stan(
         u,
         &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))],
@@ -595,8 +589,8 @@ fn wdroz_try<E: From<Blad>>(
     .map_err(|b| zlap(BladWywolania::Wyjatek(Box::new(Wywolanie::z_bladu(b)))))?;
     let wynik = match flote(u) {
         Ok(wynik) => wynik,
-        Err(BladFlote::Wyjatek(w)) => return Err(BladTry::Wyjatek(*w)),
-        Err(BladFlote::Przerwanie(w)) => return Err(BladTry::Przerwanie((*w).blad)),
+        Err(BladWywolania::Przerwanie(w)) => return Err(BladTry::Przerwanie(w.blad)),
+        Err(BladWywolania::Aktualizacji(w) | BladWywolania::Wyjatek(w)) => return Err(BladTry::Wyjatek(*w)),
     };
     let nazwy: Vec<String> = lista(u)
         .iter()
@@ -629,11 +623,7 @@ fn wdroz_try<E: From<Blad>>(
     })
 }
 
-fn wdroz_pod_zamkiem<E: From<Blad>>(
-    u: &Uklad,
-    flote: &mut dyn FnMut(&Uklad) -> Result<WynikWdrozenia, BladFlote<E>>,
-    log: &mut dyn FnMut(&str) -> Result<(), BladWywolania<E>>,
-) -> Result<KoniecWdrozenia, E> {
+fn wdroz_pod_zamkiem<E: From<Blad>>(u: &Uklad, flote: FloteW<'_, E>, log: LogW<'_, E>) -> Result<KoniecWdrozenia, E> {
     match wdroz_try(u, flote, log) {
         Ok(koniec) => Ok(koniec),
         Err(BladTry::Przerwanie(e)) => Err(e),
@@ -656,13 +646,14 @@ fn wdroz_pod_zamkiem<E: From<Blad>>(
 
 /// `jarvo agent wdroz`: czeka, aż agenci skończą pracę (najwyżej CZEKAJ_MAKS_S), potem pod zamkiem aktualizacji
 /// build i instalacja floty z restartem bramy i panelu przez nadzorcę. 0 = gotowe, 1 = błąd, 75 = trwa aktualizacja.
+#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołania Pythona: karty, flota, log, czekaj, zegar, zamek i przerwanie
 pub fn wdroz<E: From<Blad>>(
     u: &Uklad,
-    karty: &mut dyn FnMut(&Uklad) -> Result<Vec<String>, BladWywolania<E>>,
-    flote: &mut dyn FnMut(&Uklad) -> Result<WynikWdrozenia, BladFlote<E>>,
-    log: &mut dyn FnMut(&str) -> Result<(), BladWywolania<E>>,
-    czekaj: &mut dyn FnMut(f64) -> Result<(), BladWywolania<E>>,
-    zegar: &mut dyn FnMut() -> Result<f64, BladWywolania<E>>,
+    karty: Karty<'_, E>,
+    flote: FloteW<'_, E>,
+    log: LogW<'_, E>,
+    czekaj: CzekajW<'_, E>,
+    zegar: ZegarW<'_, E>,
     zamek: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<i32, E> {
@@ -752,10 +743,7 @@ pub fn wdroz<E: From<Blad>>(
 }
 
 /// Pomocnik aktualizacji: `jarvo agent wdroz` jako osobny proces; PID albo None, gdy start się nie udał.
-pub fn uruchom_w_tle<E: From<Blad>>(
-    u: &Uklad,
-    uruchom: &mut dyn FnMut(&Uklad, &Path) -> Result<Option<i32>, BladTla<E>>,
-) -> Result<Option<i32>, E> {
+pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Result<Option<i32>, E> {
     let log = system::pathlib(u.logi.join(LOG).as_os_str());
     match uruchom(u, &log) {
         Ok(pid) => Ok(pid),
@@ -800,6 +788,7 @@ pub fn instrukcja<E: From<Blad>>(
 }
 
 /// `jarvo agent nowy`: zapis agenta, potem wdrożenie od razu (`--teraz` poza agentem floty) albo zlecenie.
+#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie `jarvo agent nowy` z wejściem, wyjściem i wdrożeniem
 pub fn polecenie_nowy<E: From<Blad>>(
     u: &Uklad,
     nazwa: &str,
@@ -906,7 +895,6 @@ mod testy {
     use crate::testowe::Katalog;
 
     type W = BladWywolania<BladTest>;
-    type F = BladFlote<BladTest>;
     type I = BladInstrukcji<BladTest>;
 
     #[derive(Debug)]
@@ -1029,7 +1017,7 @@ mod testy {
         assert_eq!(uruchom(&mut p).unwrap(), 0);
         assert_eq!(cz.borrow().as_slice(), [CZEKAJ_S]);
         assert_eq!(stan(&u)["stan"], json!("gotowe"));
-        fl.borrow_mut().push_back(Err(F::Wyjatek(Box::new(wyj()))));
+        fl.borrow_mut().push_back(Err(W::Wyjatek(Box::new(wyj()))));
         assert_eq!(uruchom(&mut p).unwrap(), 1);
         assert_eq!(stan(&u)["stan"], json!("blad"));
         ka.borrow_mut().push_back(Err(akt()));

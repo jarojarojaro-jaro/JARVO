@@ -19,7 +19,6 @@ pub const OPIS: &str = "Agenci właściciela: `jarvo agent nowy|lista|wdroz`, wp
 type P<'py> = Bound<'py, PyAny>;
 type O = Py<PyAny>;
 type W = rdzen::BladWywolania<BladWywolania>;
-type F = rdzen::BladFlote<BladWywolania>;
 type I = rdzen::BladInstrukcji<BladWywolania>;
 
 pyo3::create_exception!(
@@ -110,10 +109,10 @@ fn klasyfikuj(py: Python<'_>, err: PyErr) -> W {
     }
 }
 
-fn podziel_flote(py: Python<'_>, err: PyErr) -> F {
+fn podziel_flote(py: Python<'_>, err: PyErr) -> W {
     let wyj = err.value(py).is_instance_of::<PyException>();
     let w = Box::new(wywolanie(py, err));
-    if wyj { F::Wyjatek(w) } else { F::Przerwanie(w) }
+    if wyj { W::Wyjatek(w) } else { W::Przerwanie(w) }
 }
 
 struct WdrozPy {
@@ -135,7 +134,7 @@ fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywol
             .and_then(|f| f.call1((z.u_py.clone_ref(py),)));
         w.and_then(|w| napisy_py(&w)).map_err(|e| klasyfikuj(py, e))
     };
-    let mut f = |_: &Uklad| -> Result<rdzen::WynikWdrozenia, F> {
+    let mut f = |_: &Uklad| -> Result<rdzen::WynikWdrozenia, W> {
         let w = (|| -> PyResult<rdzen::WynikWdrozenia> {
             let kw = PyDict::new(py);
             kw.set_item("log", z.log.clone_ref(py))?;
@@ -400,9 +399,15 @@ fn dodaj_polecenia(py: Python<'_>, sub: &P<'_>) -> PyResult<()> {
         let k = t.call_method("add_parser", (p.nazwa,), Some(&slownik(py, &[("help", p.help)])?))?;
         for a in p.argumenty {
             let kw = slownik(py, &[("help", a.help)])?;
-            kw.set_item("metavar", a.metavar)?;
-            kw.set_item("required", a.required)?;
-            kw.set_item("action", a.akcja)?;
+            if let Some(m) = a.metavar {
+                kw.set_item("metavar", m)?;
+            }
+            if a.required {
+                kw.set_item("required", true)?;
+            }
+            if let Some(x) = a.akcja {
+                kw.set_item("action", x)?;
+            }
             k.call_method("add_argument", (a.nazwa,), Some(&kw))?;
         }
         ustaw(&k, m.getattr(p.funkcja)?, None)?;
