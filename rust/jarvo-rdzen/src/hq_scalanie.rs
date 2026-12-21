@@ -348,10 +348,11 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
     }
 
     pub fn zapisz(&mut self, klucz: K, wartosc: V, maks: usize) {
-        if !self.mapa.contains_key(&klucz) && self.mapa.len() >= maks {
-            if let Some(stary) = self.kolejnosc.pop_front() {
-                self.mapa.remove(&stary);
-            }
+        if !self.mapa.contains_key(&klucz)
+            && self.mapa.len() >= maks
+            && let Some(stary) = self.kolejnosc.pop_front()
+        {
+            self.mapa.remove(&stary);
         }
         if self.mapa.insert(klucz.clone(), wartosc).is_none() {
             self.kolejnosc.push_back(klucz);
@@ -365,6 +366,10 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
 
     pub fn len(&self) -> usize {
         self.mapa.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.mapa.is_empty()
     }
 }
 
@@ -427,6 +432,10 @@ impl<K: Clone> PamiecCzlonkow<K> {
 
     pub fn len(&self) -> usize {
         self.wpisy.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.wpisy.is_empty()
     }
 }
 
@@ -1222,13 +1231,14 @@ fn wspolne(
     if w_toku && od_ponownie.is_none() {
         *od_ponownie = Some(idx);
     }
-    let mut d = Vec::new();
-    d.push(("ts".to_owned(), Value::from(ts_float(m)?)));
-    d.push(("agent".to_owned(), Value::String(agent.to_owned())));
-    d.push(("rola".to_owned(), Value::String(rola.to_owned())));
-    d.push(("przebieg_id".to_owned(), id_biezacego(przebiegi, biezacy)?));
-    d.push(("w_toku".to_owned(), Value::Bool(w_toku)));
-    d.push(("_i".to_owned(), Value::from(idx)));
+    let mut d = vec![
+        ("ts".to_owned(), Value::from(ts_float(m)?)),
+        ("agent".to_owned(), Value::String(agent.to_owned())),
+        ("rola".to_owned(), Value::String(rola.to_owned())),
+        ("przebieg_id".to_owned(), id_biezacego(przebiegi, biezacy)?),
+        ("w_toku".to_owned(), Value::Bool(w_toku)),
+        ("_i".to_owned(), Value::from(idx)),
+    ];
     if let Some(i) = biezacy
         && pole(m, "rola") == Some(&Value::String("assistant".to_owned()))
         && let Some(Value::Object(uzycie)) = pole(&przebiegi[i], "uzycie")
@@ -3331,6 +3341,7 @@ mod testy {
         plik_fn: Option<FPlik>,
         poufny: bool,
         przerwania: usize,
+        przerwanie_od: usize,
     }
 
     impl Kontekst for TestKontekst {
@@ -3339,7 +3350,7 @@ mod testy {
 
         fn przerwanie(&mut self) -> Result<(), Self::Blad> {
             self.przerwania += 1;
-            if self.przerwania > 1 {
+            if self.przerwanie_od > 0 && self.przerwania >= self.przerwanie_od {
                 return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano"));
             }
             Ok(())
@@ -3545,7 +3556,10 @@ mod testy {
 
     #[test]
     fn test_przerwanie_zamka() {
-        let mut c = TestKontekst::default();
+        let mut c = TestKontekst {
+            przerwanie_od: 2,
+            ..Default::default()
+        };
         let m = Mutex::new(1u8);
         let _guard = m.lock().unwrap();
         let blad = zablokuj(&m, &mut c).unwrap_err();
