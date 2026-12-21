@@ -272,7 +272,7 @@ fn sygnatura(sciezka: &Path, s: Stat, rozmiar: bool) -> Sygnatura {
     }
 }
 pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
-    let mut linie: Vec<&str> = splitlines_py(tekst)
+    let linie: Vec<&str> = splitlines_py(tekst)
         .into_iter()
         .map(strip_py)
         .filter(|x| !x.is_empty())
@@ -491,7 +491,7 @@ pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[V
         let dane = slownik([
             ("typ", Value::from("rutyna")),
             ("agent", agent.clone()),
-            ("nazwa", nazwa_rap.clone()),
+            ("nazwa", na.clone()),
             ("blad", Value::Bool(blad_rap)),
             ("plik", Value::from(sciezka_raportu(&stan.dane, profil, zadanie, stem))),
         ]);
