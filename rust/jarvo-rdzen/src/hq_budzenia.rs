@@ -116,7 +116,6 @@ pub struct ZdarzenieBudzenia {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudzenieKanbana {
     pub klucz: String,
-    pub board: String,
     pub task_id: String,
     pub chat_id: String,
     pub agent: String,
@@ -194,17 +193,10 @@ fn opis_zdarzenia(kind: &str) -> Option<&'static str> {
     ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
 }
 
-fn status_polski(status: &str) -> (&str, &'static str) {
+fn status_dane(status: &str) -> (&str, &'static str, &str) {
     match STATUSY.iter().find(|(k, _, _)| *k == status) {
-        Some((_, (pl, ton), _)) => (*pl, *ton),
-        None => (status, "info"),
-    }
-}
-
-fn status_angielski(status: &str) -> &str {
-    match STATUSY.iter().find(|(k, _, _)| *k == status) {
-        Some((_, _, en)) => en,
-        None => status,
+        Some((_, (pl, ton), en)) => (*pl, *ton, *en),
+        None => (status, "info", status),
     }
 }
 
@@ -223,12 +215,11 @@ fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str>
     }
 }
 
-/// `{task_id, status, status_pl, status_en, ton, tytul, wykonawca, tablica, wynik?, uwagi?}` albo None.
 pub fn parsuj(tekst: &str) -> Option<Budzenie> {
     let m = WZOR_RE.captures(tekst)?;
     let grupa = |i: usize| m.get(i).map_or("", |g| g.as_str());
     let (task_id, status, tytul, wykonawca, tablica) = (grupa(1), grupa(2), grupa(3), grupa(4), grupa(5));
-    let (status_pl, ton) = status_polski(status);
+    let (status_pl, ton, status_en) = status_dane(status);
     let koniec = m.get(0)?.end();
     let wynik = znajdz_linie(tekst, koniec, "Result: ").map(|s| system::py_strip(s).to_owned());
     let uwagi = znajdz_linie(tekst, koniec, "Review feedback: ").map(|s| system::py_strip(s).to_owned());
@@ -236,7 +227,7 @@ pub fn parsuj(tekst: &str) -> Option<Budzenie> {
         task_id: task_id.to_owned(),
         status: status.to_owned(),
         status_pl: status_pl.to_owned(),
-        status_en: status_angielski(status).to_owned(),
+        status_en: status_en.to_owned(),
         ton: ton.to_owned(),
         tytul: system::py_strip(tytul).to_owned(),
         wykonawca: wykonawca.to_owned(),
@@ -246,7 +237,6 @@ pub fn parsuj(tekst: &str) -> Option<Budzenie> {
     })
 }
 
-/// Raport rutyny w sesji (lustro dostarczenia crona): `{nazwa, tekst}` albo None.
 pub fn rutyna(tekst: &str) -> Option<RaportRutyny> {
     let m = RUTYNA_RE.captures(tekst)?;
     let calosc = m.get(0)?;
@@ -263,13 +253,6 @@ fn czy_koniec_linii(znak: char) -> bool {
     )
 }
 
-fn pierwsza_linia_splitlines(tekst: &str) -> &str {
-    match tekst.char_indices().find(|&(_, znak)| czy_koniec_linii(znak)) {
-        Some((pozycja, _)) => &tekst[..pozycja],
-        None => tekst,
-    }
-}
-
 fn przytnij(tekst: &str, limit: Option<i64>) -> String {
     let Some(limit) = limit else {
         return tekst.to_owned();
@@ -283,16 +266,18 @@ fn przytnij(tekst: &str, limit: Option<i64>) -> String {
     tekst.chars().take(brac as usize).collect()
 }
 
-/// Pierwsza linia `str(tekst or "").strip().splitlines()` albo `str(tekst or "")[:limit]`, gdy po strip pusto.
 pub fn pierwsza_linia(tekst: &str, limit: Option<i64>) -> String {
     let obcieta = system::py_strip(tekst);
     if obcieta.is_empty() {
         return przytnij(tekst, limit);
     }
-    przytnij(pierwsza_linia_splitlines(obcieta), limit)
+    let pierwsza = match obcieta.char_indices().find(|&(_, znak)| czy_koniec_linii(znak)) {
+        Some((pozycja, _)) => &obcieta[..pozycja],
+        None => obcieta,
+    };
+    przytnij(pierwsza, limit)
 }
 
-/// Tekst budzenia zgodny z szablonem Hermesa (`gateway.kanban.wake.message`), rozpoznawany przez `parsuj()`.
 pub fn formatuj_budzenie(
     task_id: &str,
     zdarzenia: &[ZdarzenieBudzenia],
@@ -379,7 +364,6 @@ fn opoznienie_busy(numer: usize) -> u64 {
     OPOZNIENIA.get(numer).copied().unwrap_or(100)
 }
 
-/// Ponawia operację przy SQLITE_BUSY przez 2 s (jak timeout=2.0 sqlite3), z przerwaniem sygnałem.
 pub fn ponawiaj<T>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
     mut proba: impl FnMut() -> Result<T, BladBudzenia>,
@@ -454,19 +438,9 @@ fn zla_wartosc_int(zapis: &str) -> BladBudzenia {
 }
 
 fn parsuj_int(tekst: &str, zapis: &str) -> Result<i64, BladBudzenia> {
-    let tekst = system::py_strip(tekst);
-    let (znak, cyfry) = match tekst.strip_prefix('-') {
-        Some(reszta) => (-1i128, reszta),
-        None => (1i128, tekst.strip_prefix('+').unwrap_or(tekst)),
-    };
-    if cyfry.is_empty() || cyfry.starts_with('_') || cyfry.ends_with('_') || cyfry.contains("__") {
-        return Err(zla_wartosc_int(zapis));
-    }
-    let wartosc = cyfry
-        .replace('_', "")
-        .parse::<i128>()
-        .map_err(|_| zla_wartosc_int(zapis))?;
-    i64::try_from(wartosc * znak).map_err(|_| overflow_int())
+    let tekst = system::py_strip(tekst).replace('_', "");
+    let wartosc = tekst.parse::<i128>().map_err(|_| zla_wartosc_int(zapis))?;
+    i64::try_from(wartosc).map_err(|_| overflow_int())
 }
 
 fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Result<i64, BladBudzenia> {
@@ -534,9 +508,6 @@ fn zadanie_z_bazy(
         let Some(row) = rows.next()? else {
             return Ok((String::new(), String::new(), String::new()));
         };
-        for (i, nazwa) in nazwy.iter().enumerate() {
-            sprawdz_tekst(row.get_ref(i)?, nazwa)?;
-        }
         Ok((
             napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
             napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
@@ -545,7 +516,6 @@ fn zadanie_z_bazy(
     })
 }
 
-/// Nowe zdarzenia budzenia kanbana dla subskrypcji `api_server` (tylko odczyt `kanban.db`).
 pub fn zbierz_budzenia(
     kanban_db: &Path,
     kursory: &HashMap<String, i64>,
@@ -585,9 +555,8 @@ pub fn zbierz_budzenia(
             let mut rows = stmt.query([])?;
             let mut wynik = Vec::new();
             while let Some(row) = rows.next()? {
-                for (i, nazwa) in nazwy.iter().enumerate() {
-                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
-                }
+                sprawdz_tekst(row.get_ref(2)?, &nazwy[2])?;
+                sprawdz_tekst(row.get_ref(4)?, &nazwy[4])?;
                 wynik.push((
                     napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
                     napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
@@ -621,9 +590,6 @@ pub fn zbierz_budzenia(
             let mut zdarzenia = Vec::new();
             let mut max_id = kursor_od;
             while let Some(row) = rows.next()? {
-                for (i, nazwa) in nazwy.iter().enumerate() {
-                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
-                }
                 let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
                 if eid > max_id {
                     max_id = eid;
@@ -644,16 +610,13 @@ pub fn zbierz_budzenia(
             continue;
         }
         let (title, assignee, task_result) = zadanie_z_bazy(&conn, &task_id, przerwanie)?;
-        let tekst = formatuj_budzenie(&task_id, &zdarzenia, &title, &assignee, board, &task_result);
-        let agent = system::py_strip(&notifier_profile).to_owned();
         out.push(BudzenieKanbana {
             klucz,
-            board: board.to_owned(),
+            tekst: formatuj_budzenie(&task_id, &zdarzenia, &title, &assignee, board, &task_result),
             task_id,
             chat_id,
-            agent,
+            agent: system::py_strip(&notifier_profile).to_owned(),
             kursor: max_id,
-            tekst,
             zdarzenia: zdarzenia.iter().map(|z| z.kind.clone()).collect(),
         });
     }
