@@ -22,14 +22,12 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use crate::fundament::tekst::linie;
@@ -51,8 +49,6 @@ pub const CZEKANIE_NA_PANEL: f64 = 15.0;
 pub const NO_WINDOW: u32 = if cfg!(windows) { 0x0800_0000 } else { 0 };
 /// Nazwa trybu sieci w wynikach `jarvo doctor`.
 pub const NAZWA: &str = "panel w sieci";
-
-static WAZNOSC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d+)\s*([smhd]?)\s*$").unwrap());
 
 /// Pliki trybu sieci w `<dane>/jarvo` (kopia atrybutów `Sciezki` z wtyczki HQ).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,24 +108,48 @@ fn nazwa_rodzaju(blad: &Blad) -> &'static str {
         Blad::System { .. } => "OSError",
         Blad::Utf8 { .. } => "UnicodeDecodeError",
         Blad::Json { .. } => "JSONDecodeError",
-        Blad::Komunikat { rodzaj, .. } => match rodzaj {
-            Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => "OSError",
-            Rodzaj::Nieosiagalne => "AssertionError",
-            Rodzaj::BrakDomu => "RuntimeError",
-            Rodzaj::ZlaWartosc => "ValueError",
-            Rodzaj::BrakKlucza => "KeyError",
-            Rodzaj::ZlyTyp => "TypeError",
-            Rodzaj::BrakAtrybutu => "AttributeError",
-            Rodzaj::Uklad => "BladUkladu",
-            Rodzaj::BrakNarzedzia => "BrakNarzedzia",
-            Rodzaj::Venv => "BladVenvu",
-            Rodzaj::Pobieranie => "BladPobierania",
-            Rodzaj::BadZip => "BadZipFile",
-            Rodzaj::Tar => "ReadError",
-            Rodzaj::Tesseract => "BladTesseracta",
-            Rodzaj::Hermes => "BladHermesa",
-            Rodzaj::Sieci => "BladSieci",
-        },
+        Blad::Komunikat { rodzaj, .. } => {
+            if matches!(
+                rodzaj,
+                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety
+            ) {
+                "OSError"
+            } else if matches!(rodzaj, Rodzaj::Nieosiagalne) {
+                "AssertionError"
+            } else if matches!(rodzaj, Rodzaj::BrakDomu) {
+                "RuntimeError"
+            } else if matches!(rodzaj, Rodzaj::ZlaWartosc) {
+                "ValueError"
+            } else if matches!(rodzaj, Rodzaj::BrakKlucza) {
+                "KeyError"
+            } else if matches!(rodzaj, Rodzaj::ZlyTyp) {
+                "TypeError"
+            } else if matches!(rodzaj, Rodzaj::BrakAtrybutu) {
+                "AttributeError"
+            } else if matches!(rodzaj, Rodzaj::Uklad) {
+                "BladUkladu"
+            } else if matches!(rodzaj, Rodzaj::BrakNarzedzia) {
+                "BrakNarzedzia"
+            } else if matches!(rodzaj, Rodzaj::Venv) {
+                "BladVenvu"
+            } else if matches!(rodzaj, Rodzaj::Pobieranie) {
+                "BladPobierania"
+            } else if matches!(rodzaj, Rodzaj::BadZip) {
+                "BadZipFile"
+            } else if matches!(rodzaj, Rodzaj::Tar) {
+                "ReadError"
+            } else if matches!(rodzaj, Rodzaj::Tesseract) {
+                "BladTesseracta"
+            } else if matches!(rodzaj, Rodzaj::Hermes) {
+                "BladHermesa"
+            } else if matches!(rodzaj, Rodzaj::Sieci) {
+                "BladSieci"
+            } else if matches!(rodzaj, Rodzaj::Indeks) {
+                "IndexError"
+            } else {
+                "Exception"
+            }
+        }
     }
 }
 
@@ -141,12 +161,26 @@ fn blad_sieci(tekst: impl Into<String>) -> Blad {
 pub trait Http<E> {
     /// `(kod, treść JSON albo None)` albo `None`, gdy nikt nie odpowiada.
     fn zapytaj_http(&mut self, url: &str, czas: f64) -> Result<Option<(i64, Value)>, E>;
+    /// Adresy panelu w sieci; domyślnie z ustawień.
+    fn adresy(
+        &mut self,
+        ust: &Value,
+        port: i64,
+        sciezka: &str,
+        bezposrednie: bool,
+    ) -> Result<Vec<String>, E> {
+        Ok(crate::panel_siec::adresy(ust, port, sciezka, bezposrednie))
+    }
 }
 
 /// Czekanie przerywalne sygnałem Pythona (`py.check_signals`).
 pub trait Procesy<E> {
     fn przerwanie(&mut self) -> Result<(), E>;
     fn spij(&mut self, sekundy: f64) -> Result<(), E>;
+    /// Program CLI Tailscale; domyślnie z PATH albo miejsca instalacji aplikacji.
+    fn program_tailscale(&mut self) -> Result<Option<String>, E> {
+        Ok(crate::panel_siec::program_tailscale())
+    }
 }
 
 /// Co moduł potrzebuje od otoczenia, wtyczki HQ i modułów spoza rdzenia.
@@ -173,9 +207,16 @@ pub trait Operacje<E: BladOperacji>: Http<E> + Procesy<E> {
     fn stan(&mut self, sc: &Sciezki) -> Result<Value, E>;
     fn nowy_sekret(&mut self, sc: &Sciezki) -> Result<(), E>;
     fn ma_sekret(&mut self, sc: &Sciezki) -> Result<bool, E>;
-    fn wydaj_klucz(&mut self, sc: &Sciezki, waznosc: i64) -> Result<(String, i64), E>;
+    fn wydaj_klucz(&mut self, sc: &Sciezki, waznosc: &str) -> Result<(String, i64), E>;
     fn adres_poprawny(&mut self, adres: &str) -> Result<bool, E>;
     fn nazwa_poprawna(&mut self, nazwa: &str) -> Result<bool, E>;
+    /// `tailscale serve`; domyślnie prawdziwe polecenie.
+    fn serve(&mut self, adres: &str, port: i64, wlacz: bool) -> Result<(bool, String), E>
+    where
+        Self: Sized,
+    {
+        crate::panel_siec::serve(self, adres, port, wlacz)
+    }
 }
 
 fn teraz_epoch() -> f64 {
@@ -320,6 +361,51 @@ pub fn adres_trasy() -> String {
 }
 
 fn nazwa_bledu_os(e: &io::Error) -> &'static str {
+    if system::odmowa_dostepu(e) {
+        return "PermissionError";
+    }
+    #[cfg(unix)]
+    if let Some(kod) = e.raw_os_error() {
+        if kod == libc::ENOENT {
+            return "FileNotFoundError";
+        }
+        if kod == libc::ENOTDIR {
+            return "NotADirectoryError";
+        }
+        if kod == libc::EISDIR {
+            return "IsADirectoryError";
+        }
+        if kod == libc::EEXIST {
+            return "FileExistsError";
+        }
+        if kod == libc::ECHILD {
+            return "ChildProcessError";
+        }
+        if kod == libc::ECONNABORTED {
+            return "ConnectionAbortedError";
+        }
+        if kod == libc::ECONNREFUSED {
+            return "ConnectionRefusedError";
+        }
+        if kod == libc::ECONNRESET {
+            return "ConnectionResetError";
+        }
+        if kod == libc::EINTR {
+            return "InterruptedError";
+        }
+        if kod == libc::EPIPE {
+            return "BrokenPipeError";
+        }
+        if kod == libc::ESRCH {
+            return "ProcessLookupError";
+        }
+        if kod == libc::ETIMEDOUT {
+            return "TimeoutError";
+        }
+        if kod == libc::EAGAIN || kod == libc::EWOULDBLOCK || kod == libc::EINPROGRESS {
+            return "BlockingIOError";
+        }
+    }
     match e.kind() {
         io::ErrorKind::NotFound => "FileNotFoundError",
         io::ErrorKind::PermissionDenied => "PermissionError",
@@ -331,6 +417,8 @@ fn nazwa_bledu_os(e: &io::Error) -> &'static str {
         io::ErrorKind::ConnectionAborted => "ConnectionAbortedError",
         io::ErrorKind::BrokenPipe => "BrokenPipeError",
         io::ErrorKind::Interrupted => "InterruptedError",
+        io::ErrorKind::NotADirectory => "NotADirectoryError",
+        io::ErrorKind::IsADirectory => "IsADirectoryError",
         _ => "OSError",
     }
 }
@@ -351,7 +439,10 @@ fn uruchom_proces<E: BladOperacji, P: Procesy<E>>(
 
 /// {"adres", "nazwa", "zrodlo"} tego komputera w sieci Tailscale albo `BladSieci` z radą.
 pub fn tailscale<E: BladOperacji, P: Procesy<E>>(procesy: &mut P) -> Result<Tailscale, E> {
-    if let Some(program) = program_tailscale() {
+    if let Some(program) = procesy.program_tailscale()? {
+        if program.as_bytes().contains(&0) {
+            return Err(E::from(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte")));
+        }
         let argumenty = [
             OsString::from("status"),
             OsString::from("--json"),
@@ -435,9 +526,12 @@ pub fn serve<E: BladOperacji, P: Procesy<E>>(
     port: i64,
     wlacz: bool,
 ) -> Result<(bool, String), E> {
-    let Some(program) = program_tailscale() else {
+    let Some(program) = procesy.program_tailscale()? else {
         return Ok((false, "brak CLI tailscale".to_owned()));
     };
+    if program.as_bytes().contains(&0) || adres.as_bytes().contains(&0) {
+        return Err(E::from(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte")));
+    }
     let host = if adres.contains(':') {
         format!("[{adres}]")
     } else {
@@ -524,9 +618,9 @@ pub fn sprawdz_nasluch<E: BladOperacji, H: Http<E>>(
     ust: &Value,
     port: i64,
 ) -> Result<(String, String), E> {
-    let lista = adresy(ust, port, "/api/status", true);
+    let lista = http.adresy(ust, port, "/api/status", true)?;
     let Some(adres) = lista.into_iter().next() else {
-        return Err(E::from(Blad::komunikat(Rodzaj::ZlaWartosc, "list index out of range")));
+        return Err(E::from(Blad::komunikat(Rodzaj::Indeks, "list index out of range")));
     };
     let Some((kod, tresc)) = http.zapytaj_http(&adres, 3.0)? else {
         return Ok(("brak".to_owned(), format!("{adres}: nikt nie odpowiada")));
@@ -565,10 +659,25 @@ pub fn wazne_klucze_w(katalog: &Path, teraz: f64) -> i64 {
         if nazwa.to_string_lossy().ends_with(".zuzyty") {
             continue;
         }
-        let dane = wczytaj_json(&wpis.path());
-        let wygasa = match dane.get("wygasa") {
-            Some(Value::Number(n)) => n.as_i64(),
-            _ => None,
+        let Ok(tekst) = przenosne::czytaj_tekst(&wpis.path(), przenosne::Kodowanie::Utf8, 10) else {
+            continue;
+        };
+        let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(&tekst) else {
+            continue;
+        };
+        let wygasa = match mapa.get("wygasa") {
+            None => Some(0i128),
+            Some(Value::Bool(b)) => Some(if *b { 1 } else { 0 }),
+            Some(Value::Number(n)) => {
+                if let Some(i) = n.as_i64() {
+                    Some(i128::from(i))
+                } else if let Some(u) = n.as_u64() {
+                    Some(i128::from(u))
+                } else {
+                    None
+                }
+            }
+            Some(_) => None,
         };
         if wygasa.is_some_and(|w| w as f64 > teraz) {
             licznik += 1;
@@ -748,7 +857,7 @@ pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, proba: 
     wynik.insert("nazwa".to_owned(), nazwa);
     wynik.insert("port".to_owned(), Value::Number(port.into()));
     let adresy_ = if prawdziwa(&adres) {
-        adresy(&ust, port, "/jarvo", false)
+        z.adresy(&ust, port, "/jarvo", false)?
     } else {
         Vec::new()
     };
@@ -875,12 +984,12 @@ pub fn polecenie_on<E: BladOperacji, Z: Operacje<E>>(
     let ust = z.ustawienia(&sc)?;
     let port = z.port_panelu()?;
     if https {
-        let (ok, opis_serve) = serve(z, &ts.adres, port, true)?;
+        let (ok, opis_serve) = z.serve(&ts.adres, port, true)?;
         if !ok {
             z.wypisz_blad(&format!("Uwaga: https nie działa ({opis_serve}); panel dalej po http."))?;
         }
     }
-    let adresy_ = adresy(&ust, port, "/jarvo", false);
+    let adresy_ = z.adresy(&ust, port, "/jarvo", false)?;
     z.wypisz(&format!(
         "Panel w sieci włączony ({}): {}",
         ts.zrodlo,
@@ -947,7 +1056,7 @@ pub fn polecenie_https<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, st
     }
     let port = z.port_panelu()?;
     let adres = ust.get("adres").map(tekst_pythona).unwrap_or_default();
-    let (ok, opis) = serve(z, &adres, port, wlacz)?;
+    let (ok, opis) = z.serve(&adres, port, wlacz)?;
     if !ok {
         z.wypisz_blad(&format!("BŁĄD: {opis}"))?;
         return Ok(1);
@@ -955,9 +1064,12 @@ pub fn polecenie_https<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, st
     let nazwa = ust.get("nazwa").map(tekst_pythona).unwrap_or_default();
     z.zapisz_ustawienia(&sc, wlaczony, &adres, &nazwa, wlacz)?;
     let ust_po = z.ustawienia(&sc)?;
-    let lista = adresy(&ust_po, port, "/jarvo", false);
+    let lista = z.adresy(&ust_po, port, "/jarvo", false)?;
     if wlacz {
-        let url = lista.first().cloned().unwrap_or_default();
+        let url = lista
+            .first()
+            .cloned()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::Indeks, "list index out of range"))?;
         z.wypisz(&format!(
             "Panel pod https: {url} (adres http przekierowuje tam w ciągu 5 s; obraz telefonu w podglądzie na żywo działa tylko tu)."
         ))?;
@@ -985,28 +1097,60 @@ pub fn polecenie_wyloguj<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) 
     Ok(0)
 }
 
-/// Długość ważności klucza w sekundach (`30m`, `1h`, `1d`, `45`); zły tekst to `ValueError`.
-pub fn waznosc(tekst: Option<&str>) -> Result<i64, Blad> {
+/// Długość ważności klucza w sekundach jako liczba dziesiętna (`30m` -> `"1800"`); zły tekst to `ValueError`.
+pub fn waznosc(tekst: Option<&str>) -> Result<String, Blad> {
     let surowy = tekst.unwrap_or("");
-    let Some(caps) = WAZNOSC.captures(surowy) else {
-        let blad = match tekst {
+    let blad = || {
+        let pokaz = match tekst {
             Some(s) => s.to_owned(),
             None => "None".to_owned(),
         };
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, blad));
+        Blad::komunikat(Rodzaj::ZlaWartosc, pokaz)
     };
-    let liczba = caps
-        .get(1)
-        .and_then(|m| parsuj::<i64>(m.as_str()))
-        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, surowy.to_owned()))?;
-    let jednostka = caps.get(2).map_or("", |m| m.as_str());
-    let mnoznik = match jednostka {
+    let oczyszczony = system::py_strip(surowy);
+    let mut koniec_cyfr = 0;
+    let mut cyfry = String::new();
+    for (i, z) in oczyszczony.char_indices() {
+        let Some(wartosc) = wartosc_cyfry(z) else {
+            koniec_cyfr = i;
+            break;
+        };
+        cyfry.push(char::from_digit(wartosc, 10).unwrap());
+        koniec_cyfr = i + z.len_utf8();
+    }
+    if cyfry.is_empty() {
+        return Err(blad());
+    }
+    let reszta = system::py_strip(&oczyszczony[koniec_cyfr..]);
+    let mnoznik = match reszta {
+        "" | "s" => 1u32,
         "m" => 60,
         "h" => 3600,
         "d" => 86400,
-        _ => 1,
+        _ => return Err(blad()),
     };
-    Ok(liczba * mnoznik)
+    let bez_zer = cyfry.trim_start_matches('0');
+    let cyfry = if bez_zer.is_empty() { "0" } else { bez_zer };
+    Ok(pomnoz_dziesietnie(cyfry, mnoznik))
+}
+
+fn pomnoz_dziesietnie(cyfry: &str, mnoznik: u32) -> String {
+    if mnoznik == 1 || cyfry == "0" {
+        return cyfry.to_owned();
+    }
+    let mut wynik = Vec::with_capacity(cyfry.len() + 8);
+    let mut przeniesienie = 0u32;
+    for b in cyfry.bytes().rev() {
+        let v = u32::from(b - b'0') * mnoznik + przeniesienie;
+        wynik.push(b'0' + (v % 10) as u8);
+        przeniesienie = v / 10;
+    }
+    while przeniesienie > 0 {
+        wynik.push(b'0' + (przeniesienie % 10) as u8);
+        przeniesienie /= 10;
+    }
+    wynik.reverse();
+    wynik.into_iter().map(char::from).collect()
 }
 
 /// `jarvo panel klucz [--waznosc 1h]`.
@@ -1049,12 +1193,12 @@ pub fn polecenie_klucz<E: BladOperacji, Z: Operacje<E>>(
             return Err(E::from(blad));
         }
     };
-    let (kod_, wygasa) = z.wydaj_klucz(&sc, sekundy)?;
+    let (kod_, wygasa) = z.wydaj_klucz(&sc, &sekundy)?;
     let port = z.port_panelu()?;
     let czas = z.formatuj_czas(wygasa)?;
     z.wypisz(&format!("Klucz jednorazowy (działa raz, ważny do {czas}): {kod_}"))?;
     z.wypisz("Link dla właściciela (klucz jest w części po #: nie idzie do serwera z adresem i nie trafia do logów):")?;
-    for adres in adresy(&ust, port, "/login?next=%2Fjarvo", false) {
+    for adres in z.adresy(&ust, port, "/login?next=%2Fjarvo", false)? {
         z.wypisz(&format!("  {adres}#klucz={kod_}"))?;
     }
     z.wypisz("Bez linku: otwórz adres panelu i wpisz klucz w polu „Klucz jednorazowy”. Po wejściu urządzenie zostaje zalogowane (sesja odnawia się sama; wygasa po 30 dniach bez wejścia albo po jarvo panel siec wyloguj).")?;
@@ -1203,6 +1347,10 @@ mod testy {
         przerwania: usize,
         spij: Vec<f64>,
         http_odp: Option<(i64, Value)>,
+        program: Option<String>,
+        adresy_wynik: Option<Vec<String>>,
+        serve_wynik: Option<(bool, String)>,
+        wydana_waznosc: Option<String>,
     }
 
     impl Fake {
@@ -1236,6 +1384,10 @@ mod testy {
                 przerwania: 0,
                 spij: Vec::new(),
                 http_odp: None,
+                program: None,
+                adresy_wynik: None,
+                serve_wynik: None,
+                wydana_waznosc: None,
             }
         }
     }
@@ -1243,6 +1395,19 @@ mod testy {
     impl Http<Blad> for Fake {
         fn zapytaj_http(&mut self, _url: &str, _czas: f64) -> Result<Option<(i64, Value)>, Blad> {
             Ok(self.http_odp.clone())
+        }
+
+        fn adresy(
+            &mut self,
+            ust: &Value,
+            port: i64,
+            sciezka: &str,
+            bezposrednie: bool,
+        ) -> Result<Vec<String>, Blad> {
+            if let Some(lista) = &self.adresy_wynik {
+                return Ok(lista.clone());
+            }
+            Ok(adresy(ust, port, sciezka, bezposrednie))
         }
     }
 
@@ -1258,6 +1423,10 @@ mod testy {
         fn spij(&mut self, sekundy: f64) -> Result<(), Blad> {
             self.spij.push(sekundy);
             Ok(())
+        }
+
+        fn program_tailscale(&mut self) -> Result<Option<String>, Blad> {
+            Ok(self.program.clone())
         }
     }
 
@@ -1355,7 +1524,8 @@ mod testy {
             Ok(self.ma_sekret)
         }
 
-        fn wydaj_klucz(&mut self, _sc: &Sciezki, _waznosc: i64) -> Result<(String, i64), Blad> {
+        fn wydaj_klucz(&mut self, _sc: &Sciezki, waznosc: &str) -> Result<(String, i64), Blad> {
+            self.wydana_waznosc = Some(waznosc.to_owned());
             Ok(self.wydany.clone())
         }
 
@@ -1366,17 +1536,39 @@ mod testy {
         fn nazwa_poprawna(&mut self, _nazwa: &str) -> Result<bool, Blad> {
             Ok(self.nazwa_ok)
         }
+
+        fn serve(&mut self, adres: &str, port: i64, wlacz: bool) -> Result<(bool, String), Blad> {
+            if let Some(wynik) = &self.serve_wynik {
+                return Ok(wynik.clone());
+            }
+            crate::panel_siec::serve(self, adres, port, wlacz)
+        }
     }
 
     #[test]
     fn waznosc_jednostki_i_bledy() {
-        assert_eq!(waznosc(Some("30m")).unwrap(), 1800);
-        assert_eq!(waznosc(Some(" 1h ")).unwrap(), 3600);
-        assert_eq!(waznosc(Some("2d")).unwrap(), 172800);
-        assert_eq!(waznosc(Some("45")).unwrap(), 45);
-        assert_eq!(waznosc(Some("0s")).unwrap(), 0);
-        assert_eq!(waznosc(Some("٣٠m")).unwrap(), 1800);
-        for (tekst, oczekiwany) in [(Some("dużo"), "dużo"), (Some(""), ""), (None, "None")] {
+        assert_eq!(waznosc(Some("30m")).unwrap(), "1800");
+        assert_eq!(waznosc(Some(" 1h ")).unwrap(), "3600");
+        assert_eq!(waznosc(Some("1 h")).unwrap(), "3600");
+        assert_eq!(waznosc(Some("1\u{1c}h")).unwrap(), "3600");
+        assert_eq!(waznosc(Some("2d")).unwrap(), "172800");
+        assert_eq!(waznosc(Some("45")).unwrap(), "45");
+        assert_eq!(waznosc(Some("0s")).unwrap(), "0");
+        assert_eq!(waznosc(Some("000")).unwrap(), "0");
+        assert_eq!(waznosc(Some("٣٠m")).unwrap(), "1800");
+        assert_eq!(
+            waznosc(Some("99999999999999999999h")).unwrap(),
+            "359999999999999999996400"
+        );
+        for (tekst, oczekiwany) in [
+            (Some("dużo"), "dużo"),
+            (Some(""), ""),
+            (None, "None"),
+            (Some("1M"), "1M"),
+            (Some("1_0h"), "1_0h"),
+            (Some("1.5h"), "1.5h"),
+            (Some("1h2"), "1h2"),
+        ] {
             let blad = waznosc(tekst).unwrap_err();
             assert!(matches!(
                 blad,
@@ -1387,7 +1579,6 @@ mod testy {
             ));
             assert_eq!(blad.to_string(), oczekiwany);
         }
-        assert!(waznosc(Some("1M")).is_err());
     }
 
     #[test]
@@ -1475,6 +1666,10 @@ mod testy {
         fs::write(katalog.join("d"), "nie-json").unwrap();
         fs::write(katalog.join("e"), "[1, 2]").unwrap();
         fs::write(katalog.join("f"), r#"{"wygasa": "2000"}"#).unwrap();
+        fs::write(katalog.join("g"), b"\xef\xbb\xbf{\"wygasa\": 3000}").unwrap();
+        fs::write(katalog.join("h"), b"{\"wygasa\": 3000}\xff").unwrap();
+        fs::write(katalog.join("i"), r#"{"wygasa": 3000.0}"#).unwrap();
+        fs::write(katalog.join("j"), r#"{"wygasa": true}"#).unwrap();
         assert_eq!(wazne_klucze_w(&katalog, 1000.0), 1);
     }
 
@@ -1527,12 +1722,15 @@ mod testy {
         f.ma_sekret = false;
         assert_eq!(polecenie_klucz(&mut f, &u, Some("1h")).unwrap(), 1);
         assert!(f.bledy[0].contains("klucz nic by nie otworzył"));
+        assert_eq!(polecenie_klucz(&mut f, &u, Some("dużo")).unwrap(), 1);
+        assert!(f.bledy[1].contains("klucz nic by nie otworzył"));
 
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
         assert_eq!(polecenie_klucz(&mut f, &u, Some("dużo")).unwrap(), 2);
-        assert!(f.bledy[0].contains("--waznosc 'dużo'"));
+        assert_eq!(f.bledy[0], "BŁĄD: --waznosc 'dużo': np. 30m, 1h, 1d.");
         assert_eq!(polecenie_klucz(&mut f, &u, Some("30m")).unwrap(), 0);
+        assert_eq!(f.wydana_waznosc.as_deref(), Some("1800"));
         assert!(f.wypis[0].contains("ważny do 2026-01-02 03:04"));
         assert!(f.wypis.iter().any(|w| w.contains(&format!(
             "http://{ADRES}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"
@@ -1540,6 +1738,8 @@ mod testy {
         assert!(f.wypis.iter().any(|w| w.contains(&format!(
             "http://{NAZWA_HOSTA}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"
         ))));
+        assert_eq!(polecenie_klucz(&mut f, &u, Some("99999999999999999999h")).unwrap(), 0);
+        assert_eq!(f.wydana_waznosc.as_deref(), Some("359999999999999999996400"));
 
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
@@ -1624,5 +1824,87 @@ mod testy {
         assert_eq!(blad.to_string(), "Ctrl+C");
         assert!(f.przerwania >= 1);
         assert!(f.spij.is_empty());
+    }
+
+    #[test]
+    fn pusta_lista_adresow_daje_indeks() {
+        let t = Katalog::nowy();
+        let mut f = Fake::nowy(&t);
+        let blad = sprawdz_nasluch(&mut f, &json!({}), 9119).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Indeks,
+                ..
+            }
+        ));
+        assert_eq!(blad.to_string(), "list index out of range");
+
+        let u = uklad(&t);
+        let mut f = Fake::nowy(&t);
+        f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
+        f.serve_wynik = Some((true, String::new()));
+        f.adresy_wynik = Some(Vec::new());
+        let blad = polecenie_https(&mut f, &u, "on").unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Indeks,
+                ..
+            }
+        ));
+        assert_eq!(blad.to_string(), "list index out of range");
+        assert!(f.wypis.is_empty());
+        assert_eq!(f.zapisane.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nazwa_bledu_os_jak_python() {
+        for (kod, nazwa) in [
+            (libc::ENOENT, "FileNotFoundError"),
+            (libc::EACCES, "PermissionError"),
+            (libc::EPERM, "PermissionError"),
+            (libc::ENOTDIR, "NotADirectoryError"),
+            (libc::EISDIR, "IsADirectoryError"),
+            (libc::EEXIST, "FileExistsError"),
+            (libc::EPIPE, "BrokenPipeError"),
+        ] {
+            assert_eq!(nazwa_bledu_os(&io::Error::from_raw_os_error(kod)), nazwa);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tailscale_i_serve_podaja_nazwy_wyjatkow() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("plik");
+        fs::write(&plik, "x").unwrap();
+        let mut f = Fake::nowy(&t);
+        f.program = Some(plik.join("tailscale").to_string_lossy().into_owned());
+        let blad = tailscale(&mut f).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Sieci,
+                ..
+            }
+        ));
+        assert!(blad.to_string().contains("(NotADirectoryError)"));
+        let (ok, opis) = serve(&mut f, ADRES, 9119, true).unwrap();
+        assert!(!ok);
+        assert!(opis.contains("(NotADirectoryError)"));
+
+        let skrypt = t.sciezka().join("tailscale-bez-praw");
+        fs::write(&skrypt, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o644)).unwrap();
+        f.program = Some(skrypt.to_string_lossy().into_owned());
+        let blad = tailscale(&mut f).unwrap_err();
+        assert!(blad.to_string().contains("(PermissionError)"));
+        let (ok, opis) = serve(&mut f, ADRES, 9119, false).unwrap();
+        assert!(!ok);
+        assert!(opis.contains("(PermissionError)"));
     }
 }
