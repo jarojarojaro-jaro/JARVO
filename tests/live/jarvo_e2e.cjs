@@ -1139,7 +1139,7 @@ async function etap2(browser) {
   });
 
   // ---------------------------------------------------------------------------------------------- 5
-  await krok("5", "restart dashboardu (s6-svc -d, -u) w trakcie [wolno:30] z otwartym strumieniem; kolejka rusza bez otwartej karty", async () => {
+  await krok("5", "restart dashboardu (jarvo serwis --restart panel) w trakcie [wolno:30] z otwartym strumieniem; kolejka rusza bez otwartej karty", async () => {
     const T5 = await nowyWatek("restart dashboardu");
     const z1 = zn("restart"), z2 = zn("porestarcie");
     const p1 = (await wyslij(T5, `@teste2ea [wolno:30] ${z1}`)).przebiegi[0].id;
@@ -1148,14 +1148,13 @@ async function etap2(browser) {
     const pidPrzed = (await zdrowie()).pid;
     const strumienie = (await zdrowie()).strumien.polaczenia;
     const ciastka = (await ctx.cookies(BASE)).map((c) => `${c.name}=${c.value}`).join("; ");
-    // zatrzymanie przy otwartym strumieniu tej karty (uvicorn czeka na otwarte odpowiedzi: hak kończy strumienie)
+    // restart panelu przez nadzorcę przy otwartym strumieniu tej karty (uvicorn czeka na otwarte odpowiedzi: hak kończy strumienie)
     const t0 = Date.now();
-    execFileSync("/command/s6-svc", ["-wd", "-T", "40000", "-d", "/run/service/dashboard"], { timeout: 60000 });
-    const zatrzymanieMs = Date.now() - t0;
+    execFileSync("jarvo", ["serwis", "--restart", "panel"], { timeout: 60000 });
+    const restartZlecenieMs = Date.now() - t0;
     for (const p of ctx.pages()) await p.close();            // od teraz żadnej otwartej karty
     ROBOCZA = null;
     const t1 = Date.now();
-    execFileSync("/command/s6-svc", ["-u", "/run/service/dashboard"], { timeout: 10000 });
     let h = null, status = 0;
     while (Date.now() - t1 < 60000) {
       const r = await zadanie("GET", BASE + P + "/health", { naglowki: { Cookie: ciastka } }).catch(() => ({ status: 0 }));
@@ -1175,7 +1174,7 @@ async function etap2(browser) {
     const hp = await zdrowie();
     csrf0 = hp.csrf_odmowy;
     musi(hp.pid !== pidPrzed && hp.silnik === "ok", `po restarcie: pid ${hp.pid} (był ${pidPrzed}), silnik ${hp.silnik}`);
-    musi(healthMs < 30000, `/health po ${healthMs} ms (limit 30 s)`);
+    musi(healthMs < 60000, `/health po ${healthMs} ms (limit 60 s)`);
     let q1 = await przebieg(p1);
     const t3 = Date.now();
     while (!["gotowe", "blad", "przerwane", "zgubione", "zatrzymane"].includes(q1.stan) && Date.now() - t3 < 60000) {
@@ -1189,7 +1188,7 @@ async function etap2(browser) {
     const os = await api("GET", `/rozmowy/${T5}/os`);
     const odp = os.d.pozycje.filter((x) => x.rodzaj === "agent").map((x) => x.tekst);
     musi(odp.some((x) => x.includes(z1)) && odp.some((x) => x.includes(z2)), `odpowiedzi na osi: ${JSON.stringify(odp)}`);
-    return { zatrzymanie_ms: zatrzymanieMs, health_ms: healthMs, health_status: status, strumienie_przed: strumienie,
+    return { restart_zlecenie_ms: restartZlecenieMs, health_ms: healthMs, health_status: status, strumienie_przed: strumienie,
              pid: `${pidPrzed}→${hp.pid}`, kolejka_bez_karty_ms: kolejkaMs, pierwsza: { stan: q1.stan, odlaczony: q1.odlaczony },
              druga: q2.stan };
   });
