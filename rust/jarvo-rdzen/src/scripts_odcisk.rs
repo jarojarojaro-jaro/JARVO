@@ -52,61 +52,63 @@ fn w_pomin(nazwa: &str) -> bool {
 }
 
 /// Składowe ścieżki po normalizacji wielkości liter, w kolejności porównania `Path` w Pythonie 3.13.
+#[cfg(unix)]
 fn klucz_sciezki(p: &Path) -> Vec<String> {
     let n = system::pathlib(p.as_os_str());
-    #[cfg(unix)]
-    {
-        let b = system::bajty(n.as_os_str());
-        if b == b"." {
-            return Vec::new();
-        }
-        let (korzen, reszta) = if b.first() == Some(&b'/') {
-            if b.get(1) != Some(&b'/') || b.get(2) == Some(&b'/') {
-                (&b"/"[..], &b[1..])
-            } else {
-                (&b"//"[..], &b[2..])
-            }
+    let b = system::bajty(n.as_os_str());
+    if b == b"." {
+        return Vec::new();
+    }
+    let (korzen, reszta) = if b.first() == Some(&b'/') {
+        if b.get(1) != Some(&b'/') || b.get(2) == Some(&b'/') {
+            (&b"/"[..], &b[1..])
         } else {
-            (&b""[..], b)
-        };
-        let mut wynik = Vec::new();
-        if !korzen.is_empty() {
-            wynik.push(String::from_utf8_lossy(korzen).into_owned());
+            (&b"//"[..], &b[2..])
         }
-        wynik.extend(
-            reszta
-                .split(|&c| c == b'/')
-                .filter(|c| !c.is_empty())
-                .map(|c| String::from_utf8_lossy(c).into_owned()),
-        );
-        return wynik;
+    } else {
+        (&b""[..], b)
+    };
+    let mut wynik = Vec::new();
+    if !korzen.is_empty() {
+        wynik.push(String::from_utf8_lossy(korzen).into_owned());
     }
-    #[cfg(windows)]
-    {
-        use std::path::Component;
+    wynik.extend(
+        reszta
+            .split(|&c| c == b'/')
+            .filter(|c| !c.is_empty())
+            .map(|c| String::from_utf8_lossy(c).into_owned()),
+    );
+    wynik
+}
 
-        let mut wynik = Vec::new();
-        let mut komponenty = n.components().peekable();
-        while let Some(czesc) = komponenty.next() {
-            let tekst = match czesc {
-                Component::Prefix(_) => {
-                    let mut tekst = system::normcase(czesc.as_os_str()).to_string_lossy().into_owned();
-                    if matches!(komponenty.peek(), Some(Component::RootDir)) {
-                        komponenty.next();
-                        let korzen = system::normcase(Component::RootDir.as_os_str()).to_string_lossy().into_owned();
-                        tekst.push_str(&korzen);
-                    }
-                    tekst
+#[cfg(windows)]
+fn klucz_sciezki(p: &Path) -> Vec<String> {
+    use std::path::Component;
+
+    let n = system::pathlib(p.as_os_str());
+    let mut wynik = Vec::new();
+    let mut komponenty = n.components().peekable();
+    while let Some(czesc) = komponenty.next() {
+        let tekst = match czesc {
+            Component::Prefix(_) => {
+                let mut tekst = system::normcase(czesc.as_os_str()).to_string_lossy().into_owned();
+                if matches!(komponenty.peek(), Some(Component::RootDir)) {
+                    komponenty.next();
+                    let korzen = system::normcase(Component::RootDir.as_os_str())
+                        .to_string_lossy()
+                        .into_owned();
+                    tekst.push_str(&korzen);
                 }
-                Component::RootDir => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
-                Component::Normal(_) => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
-                Component::CurDir => continue,
-                Component::ParentDir => "..".to_owned(),
-            };
-            wynik.push(tekst);
-        }
-        return wynik;
+                tekst
+            }
+            Component::RootDir => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
+            Component::Normal(_) => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
+            Component::CurDir => continue,
+            Component::ParentDir => "..".to_owned(),
+        };
+        wynik.push(tekst);
     }
+    wynik
 }
 
 fn zbierz_katalog(
@@ -417,7 +419,10 @@ mod testy {
         let wynik = pliki(&[a.clone(), ab.clone()]).unwrap();
         assert_eq!(
             wynik,
-            [("wynik.txt".to_owned(), a.clone()), ("wynik.txt".to_owned(), ab.clone())]
+            [
+                ("wynik.txt".to_owned(), a.clone()),
+                ("wynik.txt".to_owned(), ab.clone())
+            ]
         );
         assert_eq!(pliki(&[ab, a]).unwrap(), wynik);
     }
