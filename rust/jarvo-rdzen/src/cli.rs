@@ -575,6 +575,14 @@ impl fmt::Debug for WynikParsowania {
     }
 }
 
+/// Wynik pomocy parsera: wypisana pomoc, nieznane polecenie (lista nazw) albo polecenie `serwis`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WynikPomocy {
+    Wypisano,
+    Nieznane(Vec<String>),
+    Serwis,
+}
+
 /// Argumenty polecenia (Namespace argparse) widziane przez rdzeń.
 pub trait ArgumentyCli: Any {
     fn jako_any(&self) -> &dyn Any;
@@ -665,8 +673,7 @@ pub trait Zaplecze {
     fn uruchom_argv(&self, argv: &[String]) -> Result<Uruchomienie, Blad>;
     fn parsuj(&self, argv: &[String]) -> Result<WynikParsowania, Blad>;
     fn blad_argumentow(&self, tekst: &str) -> Result<i32, Blad>;
-    fn zbierz_polecenia(&self) -> Result<Vec<String>, Blad>;
-    fn wypisz_pomoc(&self, temat: Option<&str>) -> Result<(), Blad>;
+    fn pomoc(&self, temat: Option<&str>) -> Result<WynikPomocy, Blad>;
     fn uruchom_funkcje(
         &self,
         a: &dyn ArgumentyCli,
@@ -1218,30 +1225,25 @@ pub fn polecenie_wersja(u: &Uklad, z: &dyn Zaplecze) -> Result<i32, Blad> {
     Ok(0)
 }
 
-/// `polecenie_help`: pomoc całości albo jednego polecenia.
+/// `polecenie_help`: pomoc całości albo jednego polecenia (jeden parser na całe polecenie).
 pub fn polecenie_help(a: &dyn ArgumentyCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     let temat = a.temat().filter(|t| !t.is_empty());
-    let Some(temat) = temat else {
-        z.wypisz_pomoc(None)?;
-        return Ok(0);
-    };
-    let nazwy = z.zbierz_polecenia()?;
-    if !nazwy.iter().any(|n| n == &temat) {
-        let mut posortowane = nazwy;
-        posortowane.sort();
-        z.wypisz_blad(&format!(
-            "Nie znam polecenia {}. Są: {}.",
-            system::repr_napisu(&temat),
-            posortowane.join(", ")
-        ))?;
-        return Ok(2);
+    match z.pomoc(temat.as_deref())? {
+        WynikPomocy::Wypisano => Ok(0),
+        WynikPomocy::Serwis => {
+            z.wypisz("jarvo serwis: nadzorca bramy i panelu. Jego opcje: jarvo serwis --help")?;
+            Ok(0)
+        }
+        WynikPomocy::Nieznane(mut nazwy) => {
+            nazwy.sort();
+            z.wypisz_blad(&format!(
+                "Nie znam polecenia {}. Są: {}.",
+                system::repr_napisu(temat.as_deref().unwrap_or("")),
+                nazwy.join(", ")
+            ))?;
+            Ok(2)
+        }
     }
-    if temat == "serwis" {
-        z.wypisz("jarvo serwis: nadzorca bramy i panelu. Jego opcje: jarvo serwis --help")?;
-        return Ok(0);
-    }
-    z.wypisz_pomoc(Some(&temat))?;
-    Ok(0)
 }
 
 /// `polecenie_instaluj`: instalacja albo naprawa.
@@ -3657,12 +3659,21 @@ mod testy {
             *self.blad_argumentow_tekst.borrow_mut() = Some(tekst.to_owned());
             Ok(self.blad_argumentow_kod.get())
         }
-        fn zbierz_polecenia(&self) -> Result<Vec<String>, Blad> {
-            Ok(self.polecenia.borrow().clone())
-        }
-        fn wypisz_pomoc(&self, temat: Option<&str>) -> Result<(), Blad> {
+        fn pomoc(&self, temat: Option<&str>) -> Result<WynikPomocy, Blad> {
             self.pomoc.borrow_mut().push(temat.map(str::to_owned));
-            Ok(())
+            match temat {
+                None => Ok(WynikPomocy::Wypisano),
+                Some(t) => {
+                    let nazwy = self.polecenia.borrow().clone();
+                    if !nazwy.iter().any(|n| n == t) {
+                        Ok(WynikPomocy::Nieznane(nazwy))
+                    } else if t == "serwis" {
+                        Ok(WynikPomocy::Serwis)
+                    } else {
+                        Ok(WynikPomocy::Wypisano)
+                    }
+                }
+            }
         }
         fn uruchom_funkcje(
             &self,
@@ -4128,6 +4139,7 @@ mod testy {
         };
         assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
         assert!(m.out_tekst().contains("jarvo serwis: nadzorca bramy i panelu"));
+        assert_eq!(m.pomoc.borrow().last().cloned(), Some(Some("serwis".to_owned())));
         let a = ArgumentyTestowe {
             temat: Some("status".to_owned()),
             ..Default::default()
@@ -4142,6 +4154,8 @@ mod testy {
         let err = m.err_tekst();
         assert!(err.contains("Nie znam polecenia 'nie-ma'"), "{err}");
         assert!(err.contains("Są: help, serwis, status."), "{err}");
+        assert_eq!(m.pomoc.borrow().last().cloned(), Some(Some("nie-ma".to_owned())));
+        assert_eq!(m.pomoc.borrow().len(), 4);
     }
 
     #[test]
