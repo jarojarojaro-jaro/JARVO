@@ -9,5 +9,5 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("hq", "plugin"):
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.hq_sciezki import (ALIAS, _DYSK, _GIT_BASH, _zrodlo, domyslne_dane, jako_tekst,  # noqa: F401
-                                          korzen_danych, na_dysk, wzorzec, z_dyskiem)
+from jarvo.jarvo_rdzen.hq_sciezki import (ALIAS, domyslne_dane, jako_tekst, korzen_danych, na_dysk,  # noqa: F401
+                                          wzorzec, z_dyskiem)
