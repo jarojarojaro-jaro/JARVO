@@ -192,6 +192,46 @@ fn wywolaj_wdroz_modul(py: Python<'_>, u_py: &Py<PyAny>, ot_py: &Py<PyAny>) -> P
         .extract::<i32>()
 }
 
+/// Lista wartości Pythona jako wartości JSON w kolejności iteracji.
+fn lista_wartosci_py(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Value>> {
+    let mut wynik = Vec::new();
+    for element in obiekt.try_iter()? {
+        wynik.push(wartosc_py(&element?)?);
+    }
+    Ok(wynik)
+}
+
+/// `_zapisz_stan` z atrybutu modułu (monkeypatch działa jak w Pythonie).
+fn zapisz_stan_modul(
+    py: Python<'_>,
+    u_py: &Py<PyAny>,
+    pola: &[(&str, serde_json::Value)],
+) -> PyResult<serde_json::Value> {
+    let modul = modul_agenci(py)?;
+    let kw = PyDict::new(py);
+    for (klucz, wartosc) in pola {
+        kw.set_item(*klucz, z_json(py, wartosc)?)?;
+    }
+    let wynik = modul
+        .getattr("_zapisz_stan")?
+        .call((u_py.clone_ref(py),), Some(&kw))?;
+    wartosc_py(&wynik)
+}
+
+/// `lista` z atrybutu modułu (monkeypatch działa jak w Pythonie).
+fn lista_modul(py: Python<'_>, u_py: &Py<PyAny>) -> PyResult<Vec<serde_json::Value>> {
+    let modul = modul_agenci(py)?;
+    let wynik = modul.getattr("lista")?.call1((u_py.clone_ref(py),))?;
+    lista_wartosci_py(&wynik)
+}
+
+/// `prosba` z atrybutu modułu (monkeypatch działa jak w Pythonie).
+fn prosba_modul(py: Python<'_>, u_py: &Py<PyAny>) -> PyResult<bool> {
+    let modul = modul_agenci(py)?;
+    let wynik = modul.getattr("prosba")?.call1((u_py.clone_ref(py),))?;
+    wynik.is_truthy()
+}
+
 struct ZaleznosciPy {
     u_py: Py<PyAny>,
     ot_py: Py<PyAny>,
@@ -281,6 +321,25 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
         })
         .map_err(BladWywolania)
     }
+
+    fn zapisz_stan(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+        pola: &[(&str, serde_json::Value)],
+    ) -> Result<serde_json::Value, Self::Blad> {
+        Python::attach(|py| zapisz_stan_modul(py, &self.u_py, pola)).map_err(BladWywolania)
+    }
+
+    fn lista(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+    ) -> Result<Vec<serde_json::Value>, Self::Blad> {
+        Python::attach(|py| lista_modul(py, &self.u_py)).map_err(BladWywolania)
+    }
+
+    fn prosba(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<bool, Self::Blad> {
+        Python::attach(|py| prosba_modul(py, &self.u_py)).map_err(BladWywolania)
+    }
 }
 
 struct TloPy {
@@ -330,51 +389,47 @@ impl rdzen::Tlo for TloPy {
     fn teraz(&mut self) -> Result<f64, Self::Blad> {
         Python::attach(czas_teraz).map_err(BladWywolania)
     }
+
+    fn zapisz_stan(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+        pola: &[(&str, serde_json::Value)],
+    ) -> Result<serde_json::Value, Self::Blad> {
+        Python::attach(|py| zapisz_stan_modul(py, &self.u_py, pola)).map_err(BladWywolania)
+    }
 }
 
 struct PoleceniaPy {
     u_py: Py<PyAny>,
     ot_py: Py<PyAny>,
+    instrukcja_obj: Option<Py<PyAny>>,
 }
 
 impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     type Blad = BladWywolania;
 
-    fn instrukcja(&mut self, zrodlo: Option<&str>) -> Result<String, rdzen::BladInstrukcji<Self::Blad>> {
-        match zrodlo {
-            None | Some("") => Ok(String::new()),
-            Some("-") => {
-                let wynik: PyResult<String> = Python::attach(|py| {
-                    py.import("sys")?
-                        .getattr("stdin")?
-                        .call_method0("read")?
-                        .extract::<String>()
+    fn instrukcja(&mut self, _zrodlo: Option<&str>) -> Result<String, rdzen::BladInstrukcji<Self::Blad>> {
+        let wynik: PyResult<String> = Python::attach(|py| {
+            let modul = modul_agenci(py)?;
+            let argument = match &self.instrukcja_obj {
+                Some(obiekt) => obiekt.clone_ref(py),
+                None => py.None(),
+            };
+            let wynik = modul.getattr("_instrukcja")?.call1((argument,))?;
+            tekst_lub_pusty(&wynik)
+        });
+        match wynik {
+            Ok(tekst) => Ok(tekst),
+            Err(err) => {
+                let (oserror, tekst) = Python::attach(|py| {
+                    (err.value(py).is_instance_of::<PyOSError>(), oserror_tekst_py(py, &err))
                 });
-                match wynik {
-                    Ok(tekst) => Ok(tekst),
-                    Err(err) => {
-                        let (oserror, tekst) = Python::attach(|py| {
-                            (err.value(py).is_instance_of::<PyOSError>(), oserror_tekst_py(py, &err))
-                        });
-                        if oserror {
-                            Err(rdzen::BladInstrukcji::OsError(tekst))
-                        } else {
-                            Err(rdzen::BladInstrukcji::Inne(BladWywolania(err)))
-                        }
-                    }
+                if oserror {
+                    Err(rdzen::BladInstrukcji::OsError(tekst))
+                } else {
+                    Err(rdzen::BladInstrukcji::Inne(BladWywolania(err)))
                 }
             }
-            Some(z) => match rdzen::instrukcja_z_pliku(z) {
-                Ok(tekst) => Ok(tekst),
-                Err(blad) => {
-                    let blad_py = BladWywolania::from(blad);
-                    if blad_py.czy_oserror() {
-                        Err(rdzen::BladInstrukcji::OsError(blad_py.oserror_tekst()))
-                    } else {
-                        Err(rdzen::BladInstrukcji::Inne(blad_py))
-                    }
-                }
-            },
         }
     }
 
@@ -415,6 +470,115 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
 
     fn wdroz(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<i32, Self::Blad> {
         Python::attach(|py| wywolaj_wdroz_modul(py, &self.u_py, &self.ot_py)).map_err(BladWywolania)
+    }
+
+    fn nowy(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+        nazwa: &str,
+        rola: &str,
+        instrukcja: &str,
+    ) -> Result<serde_json::Value, rdzen::BladNowego<Self::Blad>> {
+        let wynik: PyResult<Result<serde_json::Value, rdzen::BladNowego<BladWywolania>>> =
+            Python::attach(|py| {
+                let modul = modul_agenci(py)?;
+                let wywolanie = modul
+                    .getattr("nowy")?
+                    .call1((self.u_py.clone_ref(py), nazwa, rola, instrukcja));
+                match wywolanie {
+                    Ok(obiekt) => Ok(Ok(wartosc_py(&obiekt)?)),
+                    Err(err) => {
+                        let wartosc = err.value(py);
+                        let klasa = modul.getattr("BladAgenta").ok();
+                        let czy_agenta = match &klasa {
+                            Some(klasa) => wartosc.is_instance(klasa)?,
+                            None => false,
+                        };
+                        if czy_agenta {
+                            let pl = wartosc.getattr("pl")?.str()?.to_string_lossy().into_owned();
+                            let en = wartosc.getattr("en")?.str()?.to_string_lossy().into_owned();
+                            let kod = wartosc.getattr("kod")?.str()?.to_string_lossy().into_owned();
+                            Ok(Err(rdzen::BladNowego::Agenta(rdzen::BladAgenta { pl, en, kod })))
+                        } else {
+                            Ok(Err(rdzen::BladNowego::Wywolanie(BladWywolania(err))))
+                        }
+                    }
+                }
+            });
+        match wynik {
+            Ok(Ok(wpis)) => Ok(wpis),
+            Ok(Err(blad)) => Err(blad),
+            Err(err) => Err(rdzen::BladNowego::Wywolanie(BladWywolania(err))),
+        }
+    }
+
+    fn zlec_wdrozenie(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<(), Self::Blad> {
+        Python::attach(|py| {
+            let modul = modul_agenci(py)?;
+            modul
+                .getattr("zlec_wdrozenie")?
+                .call1((self.u_py.clone_ref(py),))
+                .map(|_| ())
+        })
+        .map_err(BladWywolania)
+    }
+
+    fn katalog_tekst(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<String, Self::Blad> {
+        Python::attach(|py| {
+            let modul = modul_agenci(py)?;
+            let p = modul.getattr("katalog")?.call1((self.u_py.clone_ref(py),))?;
+            Ok(p.str()?.to_string_lossy().into_owned())
+        })
+        .map_err(BladWywolania)
+    }
+}
+
+struct ListaPy {
+    u_py: Py<PyAny>,
+}
+
+impl rdzen::ZaleznosciListy for ListaPy {
+    type Blad = BladWywolania;
+
+    fn lista(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+    ) -> Result<Vec<serde_json::Value>, Self::Blad> {
+        Python::attach(|py| lista_modul(py, &self.u_py)).map_err(BladWywolania)
+    }
+
+    fn stan(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+    ) -> Result<serde_json::Value, Self::Blad> {
+        Python::attach(|py| {
+            let modul = modul_agenci(py)?;
+            let wynik = modul.getattr("stan")?.call1((self.u_py.clone_ref(py),))?;
+            wartosc_py(&wynik)
+        })
+        .map_err(BladWywolania)
+    }
+
+    fn prosba(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+    ) -> Result<serde_json::Value, Self::Blad> {
+        Python::attach(|py| {
+            let modul = modul_agenci(py)?;
+            let wynik = modul.getattr("prosba")?.call1((self.u_py.clone_ref(py),))?;
+            wartosc_py(&wynik)
+        })
+        .map_err(BladWywolania)
+    }
+
+    fn wypisz(&mut self, tekst: &str) -> Result<(), Self::Blad> {
+        Python::attach(|py| {
+            py.import("builtins")?
+                .getattr("print")?
+                .call1((tekst,))
+                .map(|_| ())
+        })
+        .map_err(BladWywolania)
     }
 }
 
@@ -681,9 +845,15 @@ fn polecenie_nowy(
         let tekst = tekst_obiektu(&instrukcja_obj)?;
         (Some(tekst.clone()), tekst)
     };
+    let instrukcja_py = if instrukcja_obj.is_none() {
+        None
+    } else {
+        Some(instrukcja_obj.clone().unbind())
+    };
     let mut z = PoleceniaPy {
         u_py: u.clone().unbind(),
         ot_py: ot.clone().unbind(),
+        instrukcja_obj: instrukcja_py,
     };
     rdzen::polecenie_nowy(
         &u_rdzen,
@@ -700,7 +870,7 @@ fn polecenie_nowy(
 /// `jarvo agent lista [--json]`: agenci właściciela i stan ostatniego wdrożenia.
 #[pyfunction]
 fn polecenie_lista(
-    py: Python<'_>,
+    _py: Python<'_>,
     u: &Bound<'_, PyAny>,
     a: &Bound<'_, PyAny>,
     _reszta: &Bound<'_, PyAny>,
@@ -708,14 +878,10 @@ fn polecenie_lista(
 ) -> PyResult<i32> {
     let u_rdzen = uklad_z(u)?;
     let jako_json = a.getattr("json")?.is_truthy()?;
-    let mut wypisz = |tekst: &str| -> Result<(), BladWywolania> {
-        py.import("builtins")
-            .and_then(|m| m.getattr("print"))
-            .and_then(|f| f.call1((tekst,)))
-            .map(|_| ())
-            .map_err(BladWywolania)
+    let mut z = ListaPy {
+        u_py: u.clone().unbind(),
     };
-    rdzen::polecenie_lista(&u_rdzen, jako_json, &mut wypisz).map_err(|e| e.0)
+    rdzen::polecenie_lista(&u_rdzen, jako_json, &mut z).map_err(|e| e.0)
 }
 
 /// `jarvo agent wdroz` z domyślnymi log, czekaj i zegar.
