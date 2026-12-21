@@ -315,7 +315,7 @@ struct Czas {
 
 fn dni_cywilne(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = if y >= 0 { y } else { y - 399 }.div_euclid(400);
+    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
     let yoe = (y - era * 400) as u64;
     let m = u64::from(miesiac);
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
@@ -326,7 +326,7 @@ fn dni_cywilne(rok: i32, miesiac: u32, dzien: u32) -> i64 {
 #[cfg(not(any(unix, windows)))]
 fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
     let z = dni + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 }.div_euclid(146_097);
+    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
     let y = yoe as i64 + era * 400;
@@ -1909,7 +1909,7 @@ pub fn wybierz_tematy(casefold: &[String]) -> Tematy {
         .map(|x| {
             INNE_NAZWY
                 .iter()
-                .find(|(k, _)| k == x)
+                .find(|(k, _)| *k == x.as_str())
                 .map_or_else(|| x.clone(), |(_, v)| (*v).to_owned())
         })
         .collect();
