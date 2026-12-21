@@ -46,7 +46,7 @@ pub const ZAPYTANIE: usize = 1500;
 /// Znaków pobranej treści jednego linku w zapytaniu.
 pub const TRESC_LINKU: usize = 300;
 /// Stała fuzji RRF.
-pub const RRF_K: f64 = 60.0;
+pub const RRF_K: i64 = 60;
 /// Notatka z `pierwszenstwo` z miejsc notatek+1…12 dochodzi jako jedna linia ponad limit.
 pub const PIERWSZENSTWO_DO: usize = 12;
 /// Statusy notatek poza przypomnieniem (Kernel, skarbiec Jarva).
@@ -1530,16 +1530,13 @@ pub fn czekajace(cfg: &Konfig) -> Map<String, Value> {
 }
 
 /// `_zapisz_czekajace`: zapis słownika linków czekających przez plik tymczasowy.
-pub fn zapisz_czekajace(cfg: &Konfig, d: &Map<String, Value>) -> Result<(), Blad> {
+pub fn zapisz_czekajace(cfg: &Konfig, d: &Value) -> Result<(), Blad> {
     fs::create_dir_all(&cfg.stan).map_err(|e| Blad::systemu(e, &cfg.stan))?;
     let tmp = zlacz_pathlib(
         &cfg.stan,
         Path::new(&format!(".{}.{}.tmp", CZEKAJACE, std::process::id())),
     );
-    let tekst = format!(
-        "{}\n",
-        json_dumps_pythona(&Value::Object(d.clone()), false, false, Some(1))
-    );
+    let tekst = format!("{}\n", json_dumps_pythona(d, false, false, Some(1)));
     zapisz_tekst_platforma(&tmp, &tekst)?;
     let cel = zlacz_pathlib(&cfg.stan, Path::new(CZEKAJACE));
     fs::rename(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))
@@ -1729,7 +1726,7 @@ pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &st
         }
         czeka.push(Value::String(k));
     }
-    zapisz_czekajace(cfg, &czek)?;
+    zapisz_czekajace(cfg, &Value::Object(czek))?;
     let mut wynik = Map::new();
     wynik.insert("gotowe".to_owned(), Value::Array(gotowe));
     wynik.insert("czeka".to_owned(), Value::Array(czeka));
@@ -2318,7 +2315,7 @@ pub fn szukaj<W: Wiedza>(
             if !widziane.insert(s.clone()) {
                 continue;
             }
-            *wynik.entry(s.clone()).or_insert(0.0) += 1.0 / (RRF_K + poz as f64);
+            *wynik.entry(s.clone()).or_insert(0.0) += 1.0 / (RRF_K as f64 + poz as f64);
             poz += 1;
         }
     }
@@ -2470,7 +2467,7 @@ pub fn przypomnienie<W: Wiedza>(
             }
         }
         if !czek.is_empty() {
-            zapisz_czekajace(cfg, &d)?;
+            zapisz_czekajace(cfg, &Value::Object(d))?;
         }
     }
     let tekst = blok(cfg, &notatki, &linki, &czek)?;
@@ -3701,11 +3698,11 @@ mod testy {
         assert_eq!(sprawdz_linki(&cfg2, &[], "", &mut bez_przerwania()).unwrap(), json!({}));
         assert!(sprawdz_linki(&cfg2, &[], "", &mut bez_przerwania()).unwrap().as_object().unwrap().is_empty());
         let cfg3 = cfg_z(&t, &katalog, json!({}));
-        zapisz_czekajace(&cfg3, &Map::new()).unwrap();
+        zapisz_czekajace(&cfg3, &json!({})).unwrap();
         assert_eq!(czekajace(&cfg3).len(), 0);
         let mut d = Map::new();
         d.insert("a".to_owned(), json!({"url": "u", "przypomnien": 0}));
-        zapisz_czekajace(&cfg3, &d).unwrap();
+        zapisz_czekajace(&cfg3, &Value::Object(d)).unwrap();
         assert_eq!(czekajace(&cfg3).len(), 1);
         assert_eq!(fs::read_to_string(cfg3.stan.join(CZEKAJACE)).unwrap(), "{\n \"a\": {\n  \"url\": \"u\",\n  \"przypomnien\": 0\n }\n}\n");
         fs::write(cfg3.stan.join(CZEKAJACE), "nie json").unwrap();
