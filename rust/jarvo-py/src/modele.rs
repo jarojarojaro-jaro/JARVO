@@ -82,7 +82,17 @@ fn zainstaluj<'py>(
                 std::io::Error::from(std::io::ErrorKind::Interrupted)
             })
         };
-        rdzen::zainstaluj(nazwa, &model, &katalog_modeli, pasek, &mut log_f, &mut postep_f, &mut wyj, tty, &mut prz)
+        rdzen::zainstaluj(
+            nazwa,
+            &model,
+            &katalog_modeli,
+            pasek,
+            &mut log_f,
+            &mut postep_f,
+            &mut wyj,
+            tty,
+            &mut prz,
+        )
     });
     przerwanie.map_or(Ok(()), Err::<(), PyErr>)?;
     let (wpis, zmiana) = wynik.map_err(|e| e.0)?;
@@ -99,7 +109,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("ZMIENNE", zmienne)?;
     m.add("BladModelu", m.py().get_type::<BladModelu>())?;
-    m.getattr("BladModelu")?.setattr("__doc__", "Model się nie pobrał (komunikat po polsku).")?;
+    m.getattr("BladModelu")?
+        .setattr("__doc__", "Model się nie pobrał (komunikat po polsku).")?;
     m.add_function(wrap_pyfunction!(do_instalacji, m)?)?;
     m.add_function(wrap_pyfunction!(katalog, m)?)?;
     m.add_function(wrap_pyfunction!(opis, m)?)?;
