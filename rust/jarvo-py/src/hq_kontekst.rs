@@ -430,14 +430,7 @@ fn przegapione<'py>(
         _ => None,
     };
     let mut ot = Kontekst::nowy(py);
-    let wynik = rdzen::przegapione(
-        &mut ot,
-        pozycje,
-        agent,
-        rola,
-        widzial_at,
-        wpis_id.as_deref(),
-    )?;
+    let wynik = rdzen::przegapione(&mut ot, pozycje, agent, rola, widzial_at, wpis_id.as_deref())?;
     lista_py(py, wynik)
 }
 

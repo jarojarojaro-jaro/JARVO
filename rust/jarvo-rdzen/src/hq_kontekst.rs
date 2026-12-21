@@ -45,13 +45,7 @@ pub const LIMIT_CIAGLOSCI_PELNY: usize = 24000;
 /// Najwięcej znaków jednej wiadomości w sekcji ciągłości.
 pub const LIMIT_WPISU_CIAGLOSCI: usize = 800;
 /// Początki znaczników aplikacji po złożeniu (bez polskich znaków, małe litery).
-pub const PODOBNE: [&str; 5] = [
-    "[jarvo",
-    "[koniec",
-    "[wiadomosc",
-    "[zlecenie",
-    "[odpowiedz na pytanie",
-];
+pub const PODOBNE: [&str; 5] = ["[jarvo", "[koniec", "[wiadomosc", "[zlecenie", "[odpowiedz na pytanie"];
 /// `[` i nawiasy, które model może wziąć za `[` znacznika.
 pub const OTWARCIA: &str = "[【〚⟦〔⁅﹝❲";
 /// Wypełniacze hangul i pusty znak Braille'a (kategorie Lo i So, nie Cf).
@@ -230,9 +224,12 @@ pub fn przytnij(tekst: &str, maks: i64) -> String {
     let po_strip = system::py_strip(&ciecie);
     if po_strip.contains(' ') {
         let przyciete = ciecie.trim_end_matches(system::py_isspace);
-        ciecie = przyciete.rsplit_once(' ').map_or(przyciete, |(przed, _)| przed).to_owned();
+        ciecie = przyciete
+            .rsplit_once(' ')
+            .map_or(przyciete, |(przed, _)| przed)
+            .to_owned();
     }
-    let ciecie = ciecie.trim_end_matches(|c| matches!(c, ' ' | ',' | '.' | ';' | ':' | '-'));
+    let ciecie = ciecie.trim_end_matches([' ', ',', '.', ';', ':', '-']);
     format!("{ciecie}…")
 }
 
@@ -353,7 +350,14 @@ pub fn godzina(ts: f64, teraz: f64) -> String {
     let d = czas_warszawy(ts);
     let dzis = czas_warszawy(teraz);
     formatuj_godzine(
-        d.rok, d.miesiac, d.dzien, d.godzina, d.minuta, dzis.rok, dzis.miesiac, dzis.dzien,
+        d.rok,
+        d.miesiac,
+        d.dzien,
+        d.godzina,
+        d.minuta,
+        dzis.rok,
+        dzis.miesiac,
+        dzis.dzien,
     )
 }
 
@@ -421,11 +425,7 @@ fn czysc_z<O: Obiekty>(
 }
 
 /// Nazwa wyświetlana agenta (nigdy uchwyt): jedna linia, bez znaczników-podróbek (to też dane).
-pub fn nazwa<O: Obiekty>(
-    ot: &mut O,
-    agent: &str,
-    nazwy: Option<&O::Obiekt>,
-) -> Result<String, O::Blad> {
+pub fn nazwa<O: Obiekty>(ot: &mut O, agent: &str, nazwy: Option<&O::Obiekt>) -> Result<String, O::Blad> {
     if let Some(nazwy) = nazwy
         && ot.prawda(nazwy)?
     {
@@ -459,18 +459,14 @@ pub fn czysc<O: Obiekty>(
 }
 
 fn dodaj_sciezke(out: &mut Vec<String>, surowa: &str) {
-    let p = surowa.trim_end_matches(|c| matches!(c, '.' | ',' | ':' | ';' | '!' | '?' | '…'));
+    let p = surowa.trim_end_matches(['.', ',', ':', ';', '!', '?', '…']);
     if !p.is_empty() && !out.iter().any(|x| x == p) {
         out.push(p.to_owned());
     }
 }
 
 /// Ścieżki floty: podane wprost, potem znalezione w tekście (bez powtórzeń).
-pub fn sciezki<O: Obiekty>(
-    ot: &mut O,
-    tekst: &str,
-    pliki: Option<&O::Obiekt>,
-) -> Result<Vec<String>, O::Blad> {
+pub fn sciezki<O: Obiekty>(ot: &mut O, tekst: &str, pliki: Option<&O::Obiekt>) -> Result<Vec<String>, O::Blad> {
     let mut out = Vec::new();
     if let Some(pliki) = pliki {
         for p in ot.iteruj(pliki)? {
@@ -523,11 +519,7 @@ pub fn przegapione<O: Obiekty>(
     let mut out = Vec::new();
     for p in elementy {
         let ts_obj = ot.get(&p, "ts")?;
-        let ts = if ot.prawda(&ts_obj)? {
-            ot.liczba(&ts_obj)?
-        } else {
-            0.0
-        };
+        let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
         let rodzaj_obj = ot.get(&p, "rodzaj")?;
         let rodzaj = ot.tekst_lub_pusty(&rodzaj_obj)?;
         if ts <= widzial_at || POMIJANE.contains(&rodzaj.as_str()) {
@@ -569,11 +561,7 @@ pub fn przegapione<O: Obiekty>(
     let mut pary: Vec<(f64, O::Obiekt)> = Vec::with_capacity(out.len());
     for p in out {
         let ts_obj = ot.get(&p, "ts")?;
-        let ts = if ot.prawda(&ts_obj)? {
-            ot.liczba(&ts_obj)?
-        } else {
-            0.0
-        };
+        let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
         pary.push((ts, p));
     }
     pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
@@ -615,11 +603,7 @@ fn wpis_z<O: Obiekty>(
     utajnij: &mut Option<&mut dyn Utajnij<Blad = O::Blad>>,
 ) -> Result<String, O::Blad> {
     let ts_obj = ot.get(p, "ts")?;
-    let ts = if ot.prawda(&ts_obj)? {
-        ot.liczba(&ts_obj)?
-    } else {
-        0.0
-    };
+    let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
     let g = godzina(ts, teraz);
     let rodzaj_obj = ot.get(p, "rodzaj")?;
     let rodzaj = ot.tekst_lub_pusty(&rodzaj_obj)?;
@@ -733,7 +717,11 @@ pub fn linia_koordynatora<O: Obiekty>(
         }
     }
     let tok_tekst = toki.join(", ");
-    let tok = if tok_tekst.is_empty() { "—" } else { tok_tekst.as_str() };
+    let tok = if tok_tekst.is_empty() {
+        "—"
+    } else {
+        tok_tekst.as_str()
+    };
     Ok(format!("Ostatnia praca w rozmowie: {o} · w toku: {tok}"))
 }
 
@@ -831,11 +819,7 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
     let mut wybrane = Vec::new();
     for p in elementy {
         let ts_obj = ot.get(&p, "ts")?;
-        let ts = if ot.prawda(&ts_obj)? {
-            ot.liczba(&ts_obj)?
-        } else {
-            0.0
-        };
+        let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
         if ts <= od_ts {
             continue;
         }
@@ -900,22 +884,14 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
     let mut pary: Vec<(f64, O::Obiekt)> = Vec::with_capacity(wybrane.len());
     for p in wybrane {
         let ts_obj = ot.get(&p, "ts")?;
-        let ts = if ot.prawda(&ts_obj)? {
-            ot.liczba(&ts_obj)?
-        } else {
-            0.0
-        };
+        let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
         pary.push((ts, p));
     }
     pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
     let mut linie = Vec::new();
     for (_, p) in pary {
         let ts_obj = ot.get(&p, "ts")?;
-        let ts = if ot.prawda(&ts_obj)? {
-            ot.liczba(&ts_obj)?
-        } else {
-            0.0
-        };
+        let ts = if ot.prawda(&ts_obj)? { ot.liczba(&ts_obj)? } else { 0.0 };
         let g = godzina(ts, teraz);
         let rodzaj_obj = ot.get(&p, "rodzaj")?;
         let rodzaj = ot.tekst_lub_pusty(&rodzaj_obj)?;
@@ -1015,7 +991,7 @@ pub fn tekst_przebiegu<O: Obiekty>(
 #[cfg(test)]
 mod testy {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     fn bez_zmian(t: &str) -> String {
         t.to_owned()
@@ -1347,7 +1323,12 @@ mod testy {
         let mut ot = Testowe::default();
         let puste = json!([]);
         assert_eq!(
-            sciezki(&mut ot, "plik C:/Users/x/dane/jarvo/a.png i /opt/data/jarvo/b.png.", Some(&puste)).unwrap(),
+            sciezki(
+                &mut ot,
+                "plik C:/Users/x/dane/jarvo/a.png i /opt/data/jarvo/b.png.",
+                Some(&puste)
+            )
+            .unwrap(),
             vec!["/opt/data/jarvo/b.png"]
         );
         let pliki = json!(["/opt/data/a.", "x", "/opt/data/a", "/opt/data/b"]);
@@ -1417,7 +1398,10 @@ mod testy {
         let wynik = przegapione(&mut ot, &pozycje, "web", "rozmowa", 60.0, Some("e_wysylany")).unwrap();
         let teksty: Vec<String> = wynik.iter().map(|p| p["tekst"].as_str().unwrap().to_owned()).collect();
         assert_eq!(teksty, vec!["ocena", "do jarva", "trzecia"]);
-        assert_eq!(wynik[0], json!({"ts": 210.0, "rodzaj": "agent", "agent": "web", "rola": "ocena", "tekst": "ocena"}));
+        assert_eq!(
+            wynik[0],
+            json!({"ts": 210.0, "rodzaj": "agent", "agent": "web", "rola": "ocena", "tekst": "ocena"})
+        );
         let dla_jarva = przegapione(&mut ot, &pozycje, "jarvo", "rozmowa", 0.0, None).unwrap();
         assert!(dla_jarva.iter().any(|p| p["tekst"] == "do web"));
         assert!(!dla_jarva.iter().any(|p| p["tekst"] == "do jarva"));
@@ -1610,7 +1594,8 @@ mod testy {
             {"ts": 1792586400.0, "rodzaj": "agent", "agent": "jarvo-web", "tekst": "Stopka poprawiona."},
             {"ts": 1792586470.0, "rodzaj": "agent", "agent": "jarvo", "rola": "rozmowa", "tekst": "własna odpowiedź Jarva (pominięta)"}
         ]);
-        let koordynator = json!({"ostatnia": {"agent": "jarvo-web", "tryb": "bezposrednio", "ts": 1792585920.0}, "w_toku": []});
+        let koordynator =
+            json!({"ostatnia": {"agent": "jarvo-web", "tryb": "bezposrednio", "ts": 1792585920.0}, "w_toku": []});
         let wynik = blok(
             &mut ot,
             &pozycje,
