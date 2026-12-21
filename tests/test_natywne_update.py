@@ -1633,7 +1633,7 @@ def test_panel_natywnie_mowi_co_zrobic_gdy_pomocnik_nie_dziala(tmp_path, monkeyp
     assert "jarvo serwis --restart aktualizacje" in r.json()["blad"]["komunikat"]
     assert r.json()["detail"] == r.json()["blad"]["komunikat"]
     stan = api._update_state()
-    assert not stan["online"]
+    assert stan["natywnie"] is True and not stan["online"]
     assert stan["rada"]["polecenie"] == "jarvo serwis --restart aktualizacje"
     assert not (tmp_path / "update-request").exists()
 

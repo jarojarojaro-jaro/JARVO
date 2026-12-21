@@ -190,6 +190,8 @@ def test_orchestrator_roster_without_review(built):
         assert f"`{a.name}`" in roster
         assert a.name in soul
     assert not (out / "plugins" / build.WIEDZA_PLUGIN / "flota.json").exists()
+    assert {"plan-kampanii", "audyt-konta", "raport-reklam"} <= set(fl.skill_names(out / "jarvo-ads" / "skills"))
+    assert "`plan-kampanii`" in roster
     assert "metoda-sherlocka" in roster     # pin_skills Sherlocka
 
 
