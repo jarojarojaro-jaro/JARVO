@@ -2666,7 +2666,10 @@ mod testy {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(tym.plik.as_ref().unwrap().metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                tym.plik.as_ref().unwrap().metadata().unwrap().permissions().mode() & 0o777,
+                0o600
+            );
             assert_eq!(fs::read_dir(&katalog).unwrap().count(), 0);
         }
     }
