@@ -1933,7 +1933,7 @@ mod testy {
             ("cel", t("op")),
             ("watek_id", t("w_o")),
             ("stan", t("czeka")),
-            ("stan_od", Value::from(0.0)),
+            ("stan_od", Value::from(1.0)),
         ])];
         fake.db_zmienione.clear();
         fake.hub.clear();
