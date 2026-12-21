@@ -235,7 +235,18 @@ def test_sql_przebiegow_osi_zostawia_payload_tylko_dopiskom():
     conn.close()
 
 
-def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+def sledz_odczyty(db):
+    odczyty = []
+
+    def zapytanie(sql):
+        if sql.lstrip().upper().startswith("SELECT"):
+            odczyty.append(sql)
+
+    db._conn.set_trace_callback(zapytanie)
+    return odczyty
+
+
+def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path):
     """W spoczynku `przebiegi_osi` nie wykonuje SELECT; zapis własny i zapis z drugiego połączenia unieważniają pamięć."""
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_v")
     db = rz.Rozmowy(tmp_path / "rozmowy.db")
@@ -247,18 +258,11 @@ def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch)
         p = db.dodaj_przebieg(watek_id=wid, wpis_id=e["id"], lancuch_id=e["id"], agent="jarvo",
                               stan="pracuje", kroki=[{"narzedzie": "terminal", "czas_ms": 12}])
 
-        odczyty = []
-        oryg_odczyt = db._odczyt
-
-        def liczacy_odczyt():
-            odczyty.append(1)
-            return oryg_odczyt()
-
-        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+        odczyty = sledz_odczyty(db)
 
         p1 = db.przebiegi_osi(wid)
         assert len(odczyty) == 1 and len(p1) == 1 and p1[0]["stan"] == "pracuje"
-        # Spoczynek: bez wywołania _odczyt (SQL), wynik identyczny
+        # Spoczynek: bez SELECT, wynik identyczny
         p2 = db.przebiegi_osi(wid)
         assert len(odczyty) == 1 and p2 == p1
         # Zapis z drugiego połączenia SQLite (jak proces bramy) musi natychmiast unieważnić pamięć
@@ -282,7 +286,7 @@ def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch)
         db.zamknij()
 
 
-def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path):
     """W spoczynku `wpisy(wid, limit=...)` nie wykonuje SELECT; zapis własny i z drugiego połączenia unieważniają pamięć."""
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_w")
     db = rz.Rozmowy(tmp_path / "rozmowy.db")
@@ -293,14 +297,7 @@ def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
         e1 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="raz", klucz="k1", at=10.0)
         e2 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="dwa", klucz="k2", at=20.0)
 
-        odczyty = []
-        oryg_odczyt = db._odczyt
-
-        def liczacy_odczyt():
-            odczyty.append(1)
-            return oryg_odczyt()
-
-        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+        odczyty = sledz_odczyty(db)
 
         w1 = db.wpisy(wid, limit=10_000)
         assert len(odczyty) == 1 and [x["tekst"] for x in w1] == ["raz", "dwa"]
