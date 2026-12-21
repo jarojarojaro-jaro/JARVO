@@ -923,10 +923,10 @@ pub fn ustal_ref(
 ) -> Result<String, BladAkt> {
     for (kandydat, zrodlo) in [(jawny, "--ref"), (env_tekst(env, "JARVO_REF").as_deref(), "JARVO_REF")] {
         if let Some(k) = kandydat {
-            let k = system::py_strip(k);
             if k.is_empty() {
                 continue;
             }
+            let k = system::py_strip(k);
             if !dobry_ref(k) {
                 return Err(BladAkt::akt(format!(
                     "{zrodlo}={}: to nie nazwa gałęzi, tagu ani SHA.",
@@ -1958,18 +1958,20 @@ pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
             continue;
         }
         let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        let szesnastka = nazwa.len() >= 17
-            && nazwa.as_bytes()[16] == b'-'
-            && nazwa[..16]
-                .chars()
-                .all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z));
-        let znany = szesnastka && znane.contains(&nazwa[..16]);
-        let archiwum = nazwa.len() == 53
+        let znaki: Vec<char> = nazwa.chars().collect();
+        let szesnastka = znaki.len() >= 17
+            && znaki[16] == '-'
+            && znaki[..16]
+                .iter()
+                .all(|z| z.is_ascii_digit() || ('a'..='f').contains(z));
+        let prefiks: String = znaki[..znaki.len().min(16)].iter().collect();
+        let znany = szesnastka && znane.contains(&prefiks);
+        let archiwum = znaki.len() == 53
             && nazwa.starts_with("jarvo-")
             && nazwa.ends_with(".tar.gz")
-            && nazwa[6..46]
-                .chars()
-                .all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z));
+            && znaki[6..46]
+                .iter()
+                .all(|z| z.is_ascii_digit() || ('a'..='f').contains(z));
         if (szesnastka && !znany) || archiwum || nazwa.ends_with(".czesc") {
             wynik.push(system::pathlib(wpis.path().as_os_str()));
         }
@@ -2539,7 +2541,7 @@ pub fn json_z(tekst: &str) -> Option<Value> {
 pub fn opis_liczby_zmian(n: i64, pelna: bool) -> String {
     let rzeczownik = if n == 1 {
         "nowa zmiana"
-    } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+    } else if (2..=4).contains(&n.rem_euclid(10)) && !(12..=14).contains(&n.rem_euclid(100)) {
         "nowe zmiany"
     } else {
         "nowych zmian"

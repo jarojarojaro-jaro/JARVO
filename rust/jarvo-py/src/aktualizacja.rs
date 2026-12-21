@@ -13,6 +13,7 @@ use jarvo_rdzen::aktualizacja::{
     Przebieg, WspolneRef, WynikDoctora, Wywolanie, ZadanieHttp, Zaleznosci, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
+use jarvo_rdzen::{Blad, Rodzaj};
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -58,6 +59,9 @@ fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
         .str()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
+    if e.value(py).is_instance(&py.get_type::<BladAktualizacji>()).unwrap_or(false) {
+        return BladAkt::Blad(Blad::komunikat(Rodzaj::Aktualizacja, tekst));
+    }
     let oserror = e.is_instance_of::<PyOSError>(py);
     let pobierania = py
         .import("jarvo.pobieracz")
@@ -824,7 +828,7 @@ impl Zaleznosci for KontekstPy {
         przerwanie: &mut rdzen::Przerwanie<'_>,
     ) -> Result<(i32, Vec<u8>), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        let wynik = Python::attach(|py| {
+        let wynik = Python::attach(|py| -> PyResult<(i32, Vec<u8>)> {
             let subprocess = py.import("subprocess").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item(
