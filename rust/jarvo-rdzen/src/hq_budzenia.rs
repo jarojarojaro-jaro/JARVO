@@ -19,7 +19,6 @@ use crate::blad::{Blad, Rodzaj};
 use crate::manifest;
 use crate::system;
 
-/// Rodzaje zdarzeń kanbana, które budzą sesję, i ich opisy (kolejność z szablonu Hermesa).
 pub const ZDARZENIA: [(&str, &str); 8] = [
     ("completed", "completed"),
     ("gave_up", "gave up (retries exhausted)"),
@@ -31,13 +30,9 @@ pub const ZDARZENIA: [(&str, &str); 8] = [
     ("block_loop_detected", "routed to triage after repeated blocks; orchestration attention needed"),
 ];
 
-/// Wzór wiadomości budzenia (jak `WZOR` w Pythonie, flaga re.S).
 pub const WZOR: &str = r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)";
-/// Wzór wiersza wyniku (jak `WYNIK` w Pythonie, flaga re.M).
 pub const WYNIK: &str = r"^Result: (.*)$";
-/// Wzór wiersza uwag z oceny (jak `UWAGI` w Pythonie, flaga re.M).
 pub const UWAGI: &str = r"^Review feedback: (.*)$";
-/// Wzór raportu rutyny (jak `RUTYNA` w Pythonie).
 pub const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
 
 static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -46,7 +41,6 @@ static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
-/// Status karty: polska nazwa, ton i angielski opis (jak `STATUSY` i `STATUSY_EN` w Pythonie).
 pub const STATUSY: [(&str, (&str, &str), &str); 9] = [
     ("completed", ("zakończona", "ok"), "completed"),
     ("gave up (retries exhausted)", ("porzucona po próbach", "blad"), "gave up after retries"),
@@ -71,7 +65,6 @@ pub const STATUSY: [(&str, (&str, &str), &str); 9] = [
     ("status changed", ("zmiana statusu", "info"), "status changed"),
 ];
 
-/// Rozpoznana wiadomość budzenia.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budzenie {
     pub task_id: String,
@@ -86,21 +79,18 @@ pub struct Budzenie {
     pub uwagi: Option<String>,
 }
 
-/// Rozpoznany raport rutyny.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaportRutyny {
     pub nazwa: String,
     pub tekst: String,
 }
 
-/// Zdarzenie kanbana w postaci potrzebnej do zbudowania wiadomości budzenia.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZdarzenieBudzenia {
     pub kind: String,
     pub payload: Map<String, Value>,
 }
 
-/// Jedno budzenie zebrane z kanban.db dla subskrypcji api_server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudzenieKanbana {
     pub klucz: String,
@@ -113,7 +103,6 @@ pub struct BudzenieKanbana {
     pub zdarzenia: Vec<String>,
 }
 
-/// Rodzaj błędu SQLite tłumaczony w wiązaniu na klasę wyjątku sqlite3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RodzajSqlite {
     Operacyjny,
@@ -128,7 +117,6 @@ pub enum RodzajSqlite {
     Pamiec,
 }
 
-/// Błąd zbierania budzeń: błąd SQLite, błąd rdzenia albo zbyt duża liczba.
 #[derive(Debug)]
 pub enum BladBudzenia {
     Sqlite { rodzaj: RodzajSqlite, tekst: String },
@@ -176,6 +164,10 @@ fn blad_io(e: io::Error) -> BladBudzenia {
     BladBudzenia::Rdzen(Blad::bez_sciezki(e))
 }
 
+fn overflow_int() -> BladBudzenia {
+    BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned())
+}
+
 fn opis_zdarzenia(kind: &str) -> Option<&'static str> {
     ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
 }
@@ -194,7 +186,6 @@ fn status_angielski(status: &str) -> &str {
     }
 }
 
-/// Pierwsza linia po pozycji `od` zaczynająca się od `prefiks` (wzór `^<prefiks>(.*)$` z re.M).
 fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str> {
     let mut pozycja = od;
     if pozycja > 0 && tekst.as_bytes().get(pozycja - 1) != Some(&b'\n') {
@@ -257,7 +248,6 @@ fn pierwsza_linia_splitlines(tekst: &str) -> &str {
     }
 }
 
-/// `tekst[:limit]` z Pythona (limit None: cały napis, ujemny liczy od końca).
 fn przytnij(tekst: &str, limit: Option<i64>) -> String {
     let Some(limit) = limit else {
         return tekst.to_owned();
@@ -356,8 +346,6 @@ fn jest_zajety(blad: &BladBudzenia) -> bool {
     matches!(blad, BladBudzenia::Sqlite { rodzaj: RodzajSqlite::Zajety, .. })
 }
 
-/// Kolejne odstępy (ms) domyślnego busy handlera SQLite: 0, 1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100,
-/// a potem 100 ms aż do limitu 2 s (jak `timeout=2.0` w Pythonie).
 fn opoznienie_busy(numer: usize) -> u64 {
     const OPOZNIENIA: [u64; 13] = [0, 1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
     OPOZNIENIA.get(numer).copied().unwrap_or(100)
@@ -399,19 +387,12 @@ fn sprawdz_tekst(wartosc: ValueRef<'_>, kolumna: &str) -> Result<(), BladBudzeni
     Ok(())
 }
 
-/// Tekst błędu CPython dla niepoprawnego UTF-8 w kolumnie SQLite: C-string kończy się na pierwszym zerze,
-/// a każdy bajt od 0x80 w górę zastępuje U+FFFD.
 fn tekst_nieutf8(bajty: &[u8]) -> String {
     let koniec = bajty.iter().position(|&b| b == 0).unwrap_or(bajty.len());
-    let mut wynik = String::new();
-    for &bajt in &bajty[..koniec] {
-        if bajt < 0x80 {
-            wynik.push(bajt as char);
-        } else {
-            wynik.push('\u{FFFD}');
-        }
-    }
-    wynik
+    bajty[..koniec]
+        .iter()
+        .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
+        .collect()
 }
 
 fn blad_tekstu(kolumna: &str, bajty: &[u8]) -> BladBudzenia {
@@ -424,25 +405,12 @@ fn blad_tekstu(kolumna: &str, bajty: &[u8]) -> BladBudzenia {
     }
 }
 
-fn napis_float(f: f64) -> String {
-    if f.is_nan() {
-        return "nan".to_owned();
-    }
-    if f.is_infinite() {
-        return if f < 0.0 { "-inf".to_owned() } else { "inf".to_owned() };
-    }
-    match serde_json::Number::from_f64(f) {
-        Some(liczba) => manifest::tekst_pythona(&Value::Number(liczba)),
-        None => f.to_string(),
-    }
-}
-
 fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudzenia> {
     match wartosc {
         ValueRef::Null | ValueRef::Integer(0) => Ok(String::new()),
         ValueRef::Integer(i) => Ok(i.to_string()),
         ValueRef::Real(f) if f == 0.0 => Ok(String::new()),
-        ValueRef::Real(f) => Ok(napis_float(f)),
+        ValueRef::Real(f) => Ok(format!("{f:?}")),
         ValueRef::Text(bajty) => std::str::from_utf8(bajty)
             .map(str::to_owned)
             .map_err(|_| blad_tekstu(kolumna, bajty)),
@@ -458,25 +426,16 @@ fn parsuj_int(tekst: &str, zapis: &str) -> Result<i64, BladBudzenia> {
     let tekst = system::py_strip(tekst);
     let (znak, cyfry) = match tekst.strip_prefix('-') {
         Some(reszta) => (-1i128, reszta),
-        None => (1, tekst.strip_prefix('+').unwrap_or(tekst)),
+        None => (1i128, tekst.strip_prefix('+').unwrap_or(tekst)),
     };
     if cyfry.is_empty() || cyfry.starts_with('_') || cyfry.ends_with('_') || cyfry.contains("__") {
         return Err(zla_wartosc_int(zapis));
     }
-    let bez: String = cyfry.chars().filter(|&z| z != '_').collect();
-    if !bez.chars().all(|z| z.is_ascii_digit()) {
-        return Err(zla_wartosc_int(zapis));
-    }
-    let wartosc = bez
+    let wartosc = cyfry
+        .replace('_', "")
         .parse::<i128>()
-        .map_err(|_| BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned()))?;
-    let wartosc = wartosc * znak;
-    if !(i128::from(i64::MIN)..=i128::from(i64::MAX)).contains(&wartosc) {
-        return Err(BladBudzenia::Overflow(
-            "Python int too large to convert to SQLite INTEGER".to_owned(),
-        ));
-    }
-    Ok(wartosc as i64)
+        .map_err(|_| zla_wartosc_int(zapis))?;
+    i64::try_from(wartosc * znak).map_err(|_| overflow_int())
 }
 
 fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Result<i64, BladBudzenia> {
@@ -502,9 +461,7 @@ fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Resul
         ValueRef::Real(f) => {
             let obcieta = f.trunc();
             if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&obcieta) {
-                return Err(BladBudzenia::Overflow(
-                    "Python int too large to convert to SQLite INTEGER".to_owned(),
-                ));
+                return Err(overflow_int());
             }
             Ok(obcieta as i64)
         }
@@ -607,10 +564,6 @@ pub fn zbierz_budzenia(
         }
         Ok(wynik)
     })?;
-    if subs.is_empty() {
-        return Ok(Vec::new());
-    }
-
     let miejsca = vec!["?"; ZDARZENIA.len()].join(",");
     let mut out = Vec::new();
     for (task_id, chat_id, notifier_profile, last_event_id) in subs {
@@ -626,9 +579,7 @@ pub fn zbierz_budzenia(
         let (zdarzenia, max_id) = ponawiaj(przerwanie, || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
             let mut stmt = conn.prepare(&sql)?;
             let nazwy = nazwy_kolumn(&stmt)?;
-            let mut wartosci: Vec<SqlValue> = Vec::with_capacity(ZDARZENIA.len() + 2);
-            wartosci.push(SqlValue::Text(task_id.clone()));
-            wartosci.push(SqlValue::Integer(kursor_od));
+            let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
             for (kind, _) in ZDARZENIA {
                 wartosci.push(SqlValue::Text(kind.to_owned()));
             }
