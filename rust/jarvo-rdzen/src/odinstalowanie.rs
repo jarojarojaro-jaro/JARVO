@@ -13,10 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::sync::mpsc;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +23,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::proces;
 use crate::manifest::tekst_pythona;
 use crate::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
 use crate::sciezki::{self, Uklad};
@@ -236,7 +236,7 @@ impl OtoczenieRdzenia for EnvWartosci<'_> {
     fn surowa(&self, nazwa: &str) -> Option<OsString> {
         self.0.get(nazwa).and_then(|v| match v {
             Value::Null => None,
-            Value::String(s) => Some(OsString::from(s)),
+            Value::String(s) => Some(os_z_tekstu(s)),
             Value::Bool(b) => Some(OsString::from(if *b { "True" } else { "False" })),
             Value::Number(n) => Some(OsString::from(n.to_string())),
             _ => None,
@@ -253,6 +253,596 @@ fn prawda_value(v: &Value) -> bool {
         Value::Array(a) => !a.is_empty(),
         Value::Object(m) => !m.is_empty(),
     }
+}
+
+const ZNACZNIK_SURROGATU: char = '\u{fffe}';
+
+/// Zakodowanie napisu z kodekami Pythona (także samotne surrogaty) do poprawnego UTF-8:
+/// U+FFFE to znak ucieczki, U+FFFE -> U+FFFE + 'f', samotny surrogat D800..DFFF -> U+FFFE + E000..E7FF.
+fn napis_z_kodow(kody: &[u32]) -> String {
+    let mut wynik = String::new();
+    for &kod in kody {
+        if kod == 0xfffe {
+            wynik.push(ZNACZNIK_SURROGATU);
+            wynik.push('f');
+        } else if (0xd800..=0xdfff).contains(&kod) {
+            wynik.push(ZNACZNIK_SURROGATU);
+            if let Some(z) = char::from_u32(0xe000 + (kod - 0xd800)) {
+                wynik.push(z);
+            }
+        } else if let Some(z) = char::from_u32(kod) {
+            wynik.push(z);
+        }
+    }
+    wynik
+}
+
+/// Odwrotność `napis_z_kodow`.
+fn kody_z_napisu(s: &str) -> Vec<u32> {
+    let mut wynik = Vec::with_capacity(s.len());
+    let mut znaki = s.chars();
+    while let Some(z) = znaki.next() {
+        if z == ZNACZNIK_SURROGATU {
+            match znaki.next() {
+                Some('f') => wynik.push(0xfffe),
+                Some(d) if ('\u{e000}'..='\u{e7ff}').contains(&d) => {
+                    wynik.push(0xd800 + (d as u32 - 0xe000));
+                }
+                Some(inny) => {
+                    wynik.push(0xfffe);
+                    wynik.push(inny as u32);
+                }
+                None => wynik.push(0xfffe),
+            }
+        } else {
+            wynik.push(z as u32);
+        }
+    }
+    wynik
+}
+
+fn dodaj_utf8(kod: u32, out: &mut Vec<u8>) {
+    if kod <= 0x7f {
+        out.push(kod as u8);
+    } else if kod <= 0x7ff {
+        out.push(0xc0 | (kod >> 6) as u8);
+        out.push(0x80 | (kod & 0x3f) as u8);
+    } else if kod <= 0xffff {
+        out.push(0xe0 | (kod >> 12) as u8);
+        out.push(0x80 | ((kod >> 6) & 0x3f) as u8);
+        out.push(0x80 | (kod & 0x3f) as u8);
+    } else if kod <= 0x10ffff {
+        out.push(0xf0 | (kod >> 18) as u8);
+        out.push(0x80 | ((kod >> 12) & 0x3f) as u8);
+        out.push(0x80 | ((kod >> 6) & 0x3f) as u8);
+        out.push(0x80 | (kod & 0x3f) as u8);
+    }
+}
+
+fn kody_z_wtf8(bajty: &[u8]) -> Vec<u32> {
+    let mut wynik = Vec::new();
+    let mut i = 0;
+    while i < bajty.len() {
+        let b = bajty[i];
+        if b < 0x80 {
+            wynik.push(b as u32);
+            i += 1;
+            continue;
+        }
+        let (dlugosc, min, start) = match b {
+            0xc2..=0xdf => (2, 0x80, (b & 0x1f) as u32),
+            0xe0..=0xef => (3, 0x800, (b & 0x0f) as u32),
+            0xf0..=0xf4 => (4, 0x10000, (b & 0x07) as u32),
+            _ => {
+                wynik.push(0xfffd);
+                i += 1;
+                continue;
+            }
+        };
+        if i + dlugosc > bajty.len() {
+            wynik.push(0xfffd);
+            i += 1;
+            continue;
+        }
+        let mut kod = start;
+        let mut ok = true;
+        for j in 1..dlugosc {
+            let c = bajty[i + j];
+            if c & 0xc0 != 0x80 {
+                ok = false;
+                break;
+            }
+            kod = (kod << 6) | (c & 0x3f) as u32;
+        }
+        if ok && kod >= min && kod <= 0x10ffff {
+            wynik.push(kod);
+            i += dlugosc;
+        } else {
+            wynik.push(0xfffd);
+            i += 1;
+        }
+    }
+    wynik
+}
+
+/// Napis z WTF-8 (surrogaty dozwolone, jak `str.encode("utf-8", "surrogatepass")`) do postaci rdzenia.
+pub fn napis_z_wtf8(bajty: &[u8]) -> String {
+    napis_z_kodow(&kody_z_wtf8(bajty))
+}
+
+/// Napis rdzenia z samotnymi surrogatami do WTF-8 (do Pythona `decode("utf-8", "surrogatepass")`).
+pub fn wtf8_z_napisu(s: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for kod in kody_z_napisu(s) {
+        dodaj_utf8(kod, &mut out);
+    }
+    out
+}
+
+fn kody_z_surrogateescape(bajty: &[u8]) -> Vec<u32> {
+    let mut wynik = Vec::new();
+    let mut i = 0;
+    while i < bajty.len() {
+        let b = bajty[i];
+        if b < 0x80 {
+            wynik.push(b as u32);
+            i += 1;
+            continue;
+        }
+        let (dlugosc, min, start) = match b {
+            0xc2..=0xdf => (2, 0x80, (b & 0x1f) as u32),
+            0xe0..=0xef => (3, 0x800, (b & 0x0f) as u32),
+            0xf0..=0xf4 => (4, 0x10000, (b & 0x07) as u32),
+            _ => {
+                wynik.push(0xdc00 + b as u32);
+                i += 1;
+                continue;
+            }
+        };
+        if i + dlugosc > bajty.len() {
+            wynik.push(0xdc00 + b as u32);
+            i += 1;
+            continue;
+        }
+        let mut kod = start;
+        let mut ok = true;
+        for j in 1..dlugosc {
+            let c = bajty[i + j];
+            if c & 0xc0 != 0x80 {
+                ok = false;
+                break;
+            }
+            kod = (kod << 6) | (c & 0x3f) as u32;
+        }
+        if ok && kod >= min && kod <= 0x10ffff && !(0xd800..=0xdfff).contains(&kod) {
+            wynik.push(kod);
+            i += dlugosc;
+        } else {
+            wynik.push(0xdc00 + b as u32);
+            i += 1;
+        }
+    }
+    wynik
+}
+
+/// `bajty.decode("utf-8", "surrogateescape")` w postaci rdzenia.
+fn napis_z_surrogateescape(bajty: &[u8]) -> String {
+    napis_z_kodow(&kody_z_surrogateescape(bajty))
+}
+
+/// `str(Path)` z `pathlib` (na POSIX z surrogateescape, na Windows z par surrogatów).
+pub fn tekst_sciezki(p: &Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        napis_z_surrogateescape(p.as_os_str().as_bytes())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        napis_z_utf16(&p.as_os_str().encode_wide().collect::<Vec<_>>())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        p.to_string_lossy().into_owned()
+    }
+}
+
+pub fn tekst_z_os(os: &OsStr) -> String {
+    tekst_sciezki(Path::new(os))
+}
+
+/// `Path(napis)` dla napisu w postaci rdzenia.
+fn sciezka_z_tekstu(s: &str) -> PathBuf {
+    let kody = kody_z_napisu(s);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bajty = Vec::new();
+        for kod in kody {
+            if (0xdc80..=0xdcff).contains(&kod) {
+                bajty.push((kod - 0xdc00) as u8);
+            } else if (0xd800..=0xdfff).contains(&kod) {
+                dodaj_utf8(0xfffd, &mut bajty);
+            } else {
+                dodaj_utf8(kod, &mut bajty);
+            }
+        }
+        PathBuf::from(OsString::from_vec(bajty))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut jednostki = Vec::new();
+        for kod in kody {
+            if kod <= 0xffff {
+                jednostki.push(kod as u16);
+            } else if kod <= 0x10ffff {
+                let k = kod - 0x10000;
+                jednostki.push((0xd800 + (k >> 10)) as u16);
+                jednostki.push((0xdc00 + (k & 0x3ff)) as u16);
+            } else {
+                jednostki.push(0xfffd);
+            }
+        }
+        PathBuf::from(OsString::from_wide(&jednostki))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        PathBuf::from(s)
+    }
+}
+
+/// `os.fsencode(napis)` do `OsString` (argumenty procesu).
+pub fn os_z_tekstu(s: &str) -> OsString {
+    sciezka_z_tekstu(s).into_os_string()
+}
+
+#[cfg(windows)]
+fn napis_z_utf16(jednostki: &[u16]) -> String {
+    let mut kody = Vec::with_capacity(jednostki.len());
+    let mut i = 0;
+    while i < jednostki.len() {
+        let u = jednostki[i];
+        if (0xd800..=0xdbff).contains(&u) && i + 1 < jednostki.len() {
+            let n = jednostki[i + 1];
+            if (0xdc00..=0xdfff).contains(&n) {
+                kody.push(0x10000 + (((u - 0xd800) as u32) << 10) + (n - 0xdc00) as u32);
+                i += 2;
+                continue;
+            }
+        }
+        kody.push(u as u32);
+        i += 1;
+    }
+    napis_z_kodow(&kody)
+}
+
+fn skroc_znaki(s: &str, n: usize) -> String {
+    let kody: Vec<u32> = kody_z_napisu(s).into_iter().take(n).collect();
+    napis_z_kodow(&kody)
+}
+
+// Znaki, dla których `str.casefold()` w Pythonie różni się od małych liter (pełne składanie Unicode).
+// Pozostałe znaki mają jednoznakowe małe litery, więc wystarcza `char::to_lowercase()`.
+const CASEFOLD_WYJATKI: &[(u32, &str)] = &[
+    (0x00B5, "μ"),
+    (0x00DF, "ss"),
+    (0x0130, "i\u{307}"),
+    (0x0149, "ʼn"),
+    (0x017F, "s"),
+    (0x01F0, "ǰ"),
+    (0x0345, "ι"),
+    (0x0390, "ΐ"),
+    (0x03B0, "ΰ"),
+    (0x03C2, "σ"),
+    (0x03D0, "β"),
+    (0x03D1, "θ"),
+    (0x03D5, "φ"),
+    (0x03D6, "π"),
+    (0x03F0, "κ"),
+    (0x03F1, "ρ"),
+    (0x03F5, "ε"),
+    (0x0587, "եւ"),
+    (0x13A0, "Ꭰ"),
+    (0x13A1, "Ꭱ"),
+    (0x13A2, "Ꭲ"),
+    (0x13A3, "Ꭳ"),
+    (0x13A4, "Ꭴ"),
+    (0x13A5, "Ꭵ"),
+    (0x13A6, "Ꭶ"),
+    (0x13A7, "Ꭷ"),
+    (0x13A8, "Ꭸ"),
+    (0x13A9, "Ꭹ"),
+    (0x13AA, "Ꭺ"),
+    (0x13AB, "Ꭻ"),
+    (0x13AC, "Ꭼ"),
+    (0x13AD, "Ꭽ"),
+    (0x13AE, "Ꭾ"),
+    (0x13AF, "Ꭿ"),
+    (0x13B0, "Ꮀ"),
+    (0x13B1, "Ꮁ"),
+    (0x13B2, "Ꮂ"),
+    (0x13B3, "Ꮃ"),
+    (0x13B4, "Ꮄ"),
+    (0x13B5, "Ꮅ"),
+    (0x13B6, "Ꮆ"),
+    (0x13B7, "Ꮇ"),
+    (0x13B8, "Ꮈ"),
+    (0x13B9, "Ꮉ"),
+    (0x13BA, "Ꮊ"),
+    (0x13BB, "Ꮋ"),
+    (0x13BC, "Ꮌ"),
+    (0x13BD, "Ꮍ"),
+    (0x13BE, "Ꮎ"),
+    (0x13BF, "Ꮏ"),
+    (0x13C0, "Ꮐ"),
+    (0x13C1, "Ꮑ"),
+    (0x13C2, "Ꮒ"),
+    (0x13C3, "Ꮓ"),
+    (0x13C4, "Ꮔ"),
+    (0x13C5, "Ꮕ"),
+    (0x13C6, "Ꮖ"),
+    (0x13C7, "Ꮗ"),
+    (0x13C8, "Ꮘ"),
+    (0x13C9, "Ꮙ"),
+    (0x13CA, "Ꮚ"),
+    (0x13CB, "Ꮛ"),
+    (0x13CC, "Ꮜ"),
+    (0x13CD, "Ꮝ"),
+    (0x13CE, "Ꮞ"),
+    (0x13CF, "Ꮟ"),
+    (0x13D0, "Ꮠ"),
+    (0x13D1, "Ꮡ"),
+    (0x13D2, "Ꮢ"),
+    (0x13D3, "Ꮣ"),
+    (0x13D4, "Ꮤ"),
+    (0x13D5, "Ꮥ"),
+    (0x13D6, "Ꮦ"),
+    (0x13D7, "Ꮧ"),
+    (0x13D8, "Ꮨ"),
+    (0x13D9, "Ꮩ"),
+    (0x13DA, "Ꮪ"),
+    (0x13DB, "Ꮫ"),
+    (0x13DC, "Ꮬ"),
+    (0x13DD, "Ꮭ"),
+    (0x13DE, "Ꮮ"),
+    (0x13DF, "Ꮯ"),
+    (0x13E0, "Ꮰ"),
+    (0x13E1, "Ꮱ"),
+    (0x13E2, "Ꮲ"),
+    (0x13E3, "Ꮳ"),
+    (0x13E4, "Ꮴ"),
+    (0x13E5, "Ꮵ"),
+    (0x13E6, "Ꮶ"),
+    (0x13E7, "Ꮷ"),
+    (0x13E8, "Ꮸ"),
+    (0x13E9, "Ꮹ"),
+    (0x13EA, "Ꮺ"),
+    (0x13EB, "Ꮻ"),
+    (0x13EC, "Ꮼ"),
+    (0x13ED, "Ꮽ"),
+    (0x13EE, "Ꮾ"),
+    (0x13EF, "Ꮿ"),
+    (0x13F0, "Ᏸ"),
+    (0x13F1, "Ᏹ"),
+    (0x13F2, "Ᏺ"),
+    (0x13F3, "Ᏻ"),
+    (0x13F4, "Ᏼ"),
+    (0x13F5, "Ᏽ"),
+    (0x13F8, "Ᏸ"),
+    (0x13F9, "Ᏹ"),
+    (0x13FA, "Ᏺ"),
+    (0x13FB, "Ᏻ"),
+    (0x13FC, "Ᏼ"),
+    (0x13FD, "Ᏽ"),
+    (0x1C80, "в"),
+    (0x1C81, "д"),
+    (0x1C82, "о"),
+    (0x1C83, "с"),
+    (0x1C84, "т"),
+    (0x1C85, "т"),
+    (0x1C86, "ъ"),
+    (0x1C87, "ѣ"),
+    (0x1C88, "ꙋ"),
+    (0x1E96, "ẖ"),
+    (0x1E97, "ẗ"),
+    (0x1E98, "ẘ"),
+    (0x1E99, "ẙ"),
+    (0x1E9A, "aʾ"),
+    (0x1E9B, "ṡ"),
+    (0x1E9E, "ss"),
+    (0x1F50, "ὐ"),
+    (0x1F52, "ὒ"),
+    (0x1F54, "ὔ"),
+    (0x1F56, "ὖ"),
+    (0x1F80, "ἀι"),
+    (0x1F81, "ἁι"),
+    (0x1F82, "ἂι"),
+    (0x1F83, "ἃι"),
+    (0x1F84, "ἄι"),
+    (0x1F85, "ἅι"),
+    (0x1F86, "ἆι"),
+    (0x1F87, "ἇι"),
+    (0x1F88, "ἀι"),
+    (0x1F89, "ἁι"),
+    (0x1F8A, "ἂι"),
+    (0x1F8B, "ἃι"),
+    (0x1F8C, "ἄι"),
+    (0x1F8D, "ἅι"),
+    (0x1F8E, "ἆι"),
+    (0x1F8F, "ἇι"),
+    (0x1F90, "ἠι"),
+    (0x1F91, "ἡι"),
+    (0x1F92, "ἢι"),
+    (0x1F93, "ἣι"),
+    (0x1F94, "ἤι"),
+    (0x1F95, "ἥι"),
+    (0x1F96, "ἦι"),
+    (0x1F97, "ἧι"),
+    (0x1F98, "ἠι"),
+    (0x1F99, "ἡι"),
+    (0x1F9A, "ἢι"),
+    (0x1F9B, "ἣι"),
+    (0x1F9C, "ἤι"),
+    (0x1F9D, "ἥι"),
+    (0x1F9E, "ἦι"),
+    (0x1F9F, "ἧι"),
+    (0x1FA0, "ὠι"),
+    (0x1FA1, "ὡι"),
+    (0x1FA2, "ὢι"),
+    (0x1FA3, "ὣι"),
+    (0x1FA4, "ὤι"),
+    (0x1FA5, "ὥι"),
+    (0x1FA6, "ὦι"),
+    (0x1FA7, "ὧι"),
+    (0x1FA8, "ὠι"),
+    (0x1FA9, "ὡι"),
+    (0x1FAA, "ὢι"),
+    (0x1FAB, "ὣι"),
+    (0x1FAC, "ὤι"),
+    (0x1FAD, "ὥι"),
+    (0x1FAE, "ὦι"),
+    (0x1FAF, "ὧι"),
+    (0x1FB2, "ὰι"),
+    (0x1FB3, "αι"),
+    (0x1FB4, "άι"),
+    (0x1FB6, "ᾶ"),
+    (0x1FB7, "ᾶι"),
+    (0x1FBC, "αι"),
+    (0x1FBE, "ι"),
+    (0x1FC2, "ὴι"),
+    (0x1FC3, "ηι"),
+    (0x1FC4, "ήι"),
+    (0x1FC6, "ῆ"),
+    (0x1FC7, "ῆι"),
+    (0x1FCC, "ηι"),
+    (0x1FD2, "ῒ"),
+    (0x1FD3, "ΐ"),
+    (0x1FD6, "ῖ"),
+    (0x1FD7, "ῗ"),
+    (0x1FE2, "ῢ"),
+    (0x1FE3, "ΰ"),
+    (0x1FE4, "ῤ"),
+    (0x1FE6, "ῦ"),
+    (0x1FE7, "ῧ"),
+    (0x1FF2, "ὼι"),
+    (0x1FF3, "ωι"),
+    (0x1FF4, "ώι"),
+    (0x1FF6, "ῶ"),
+    (0x1FF7, "ῶι"),
+    (0x1FFC, "ωι"),
+    (0xAB70, "Ꭰ"),
+    (0xAB71, "Ꭱ"),
+    (0xAB72, "Ꭲ"),
+    (0xAB73, "Ꭳ"),
+    (0xAB74, "Ꭴ"),
+    (0xAB75, "Ꭵ"),
+    (0xAB76, "Ꭶ"),
+    (0xAB77, "Ꭷ"),
+    (0xAB78, "Ꭸ"),
+    (0xAB79, "Ꭹ"),
+    (0xAB7A, "Ꭺ"),
+    (0xAB7B, "Ꭻ"),
+    (0xAB7C, "Ꭼ"),
+    (0xAB7D, "Ꭽ"),
+    (0xAB7E, "Ꭾ"),
+    (0xAB7F, "Ꭿ"),
+    (0xAB80, "Ꮀ"),
+    (0xAB81, "Ꮁ"),
+    (0xAB82, "Ꮂ"),
+    (0xAB83, "Ꮃ"),
+    (0xAB84, "Ꮄ"),
+    (0xAB85, "Ꮅ"),
+    (0xAB86, "Ꮆ"),
+    (0xAB87, "Ꮇ"),
+    (0xAB88, "Ꮈ"),
+    (0xAB89, "Ꮉ"),
+    (0xAB8A, "Ꮊ"),
+    (0xAB8B, "Ꮋ"),
+    (0xAB8C, "Ꮌ"),
+    (0xAB8D, "Ꮍ"),
+    (0xAB8E, "Ꮎ"),
+    (0xAB8F, "Ꮏ"),
+    (0xAB90, "Ꮐ"),
+    (0xAB91, "Ꮑ"),
+    (0xAB92, "Ꮒ"),
+    (0xAB93, "Ꮓ"),
+    (0xAB94, "Ꮔ"),
+    (0xAB95, "Ꮕ"),
+    (0xAB96, "Ꮖ"),
+    (0xAB97, "Ꮗ"),
+    (0xAB98, "Ꮘ"),
+    (0xAB99, "Ꮙ"),
+    (0xAB9A, "Ꮚ"),
+    (0xAB9B, "Ꮛ"),
+    (0xAB9C, "Ꮜ"),
+    (0xAB9D, "Ꮝ"),
+    (0xAB9E, "Ꮞ"),
+    (0xAB9F, "Ꮟ"),
+    (0xABA0, "Ꮠ"),
+    (0xABA1, "Ꮡ"),
+    (0xABA2, "Ꮢ"),
+    (0xABA3, "Ꮣ"),
+    (0xABA4, "Ꮤ"),
+    (0xABA5, "Ꮥ"),
+    (0xABA6, "Ꮦ"),
+    (0xABA7, "Ꮧ"),
+    (0xABA8, "Ꮨ"),
+    (0xABA9, "Ꮩ"),
+    (0xABAA, "Ꮪ"),
+    (0xABAB, "Ꮫ"),
+    (0xABAC, "Ꮬ"),
+    (0xABAD, "Ꮭ"),
+    (0xABAE, "Ꮮ"),
+    (0xABAF, "Ꮯ"),
+    (0xABB0, "Ꮰ"),
+    (0xABB1, "Ꮱ"),
+    (0xABB2, "Ꮲ"),
+    (0xABB3, "Ꮳ"),
+    (0xABB4, "Ꮴ"),
+    (0xABB5, "Ꮵ"),
+    (0xABB6, "Ꮶ"),
+    (0xABB7, "Ꮷ"),
+    (0xABB8, "Ꮸ"),
+    (0xABB9, "Ꮹ"),
+    (0xABBA, "Ꮺ"),
+    (0xABBB, "Ꮻ"),
+    (0xABBC, "Ꮼ"),
+    (0xABBD, "Ꮽ"),
+    (0xABBE, "Ꮾ"),
+    (0xABBF, "Ꮿ"),
+    (0xFB00, "ff"),
+    (0xFB01, "fi"),
+    (0xFB02, "fl"),
+    (0xFB03, "ffi"),
+    (0xFB04, "ffl"),
+    (0xFB05, "st"),
+    (0xFB06, "st"),
+    (0xFB13, "մն"),
+    (0xFB14, "մե"),
+    (0xFB15, "մի"),
+    (0xFB16, "վն"),
+    (0xFB17, "մխ"),
+];
+
+/// `str.casefold()` z Pythona: pełne składanie małych liter (także rozszerzenia na wiele znaków).
+fn casefold(s: &str) -> String {
+    let mut kody = Vec::with_capacity(s.len());
+    for kod in kody_z_napisu(s) {
+        if let Ok(i) = CASEFOLD_WYJATKI.binary_search_by_key(&kod, |(k, _)| *k) {
+            for z in CASEFOLD_WYJATKI[i].1.chars() {
+                kody.push(z as u32);
+            }
+        } else if let Some(z) = char::from_u32(kod) {
+            for l in z.to_lowercase() {
+                kody.push(l as u32);
+            }
+        } else {
+            kody.push(kod);
+        }
+    }
+    napis_z_kodow(&kody)
 }
 
 fn sprawdz_przerwanie(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOd> {
@@ -455,7 +1045,7 @@ mod win {
         }
         // SAFETY: Buffer wskazuje na `length` bajtów UTF-16 w buforze.
         let dane = unsafe { std::slice::from_raw_parts(napis.buffer, (napis.length / 2) as usize) };
-        String::from_utf16_lossy(dane)
+        super::napis_z_utf16(dane)
     }
 
     pub fn zamknij(handle: Handle) {
@@ -507,14 +1097,14 @@ fn procesy_windows() -> Vec<Proces> {
     // SAFETY: migawka jest poprawnym uchwytem.
     let mut jest = unsafe { win::Process32FirstW(migawka, &mut wpis) };
     while jest != 0 {
-        let nazwa = {
-            let koniec = wpis
-                .sz_exe_file
-                .iter()
-                .position(|&z| z == 0)
-                .unwrap_or(wpis.sz_exe_file.len());
-            String::from_utf16_lossy(&wpis.sz_exe_file[..koniec])
-        };
+            let nazwa = {
+                let koniec = wpis
+                    .sz_exe_file
+                    .iter()
+                    .position(|&z| z == 0)
+                    .unwrap_or(wpis.sz_exe_file.len());
+                napis_z_utf16(&wpis.sz_exe_file[..koniec])
+            };
         wpisy.push((wpis.th32_process_id as i32, wpis.th32_parent_process_id as i32, nazwa));
         // SAFETY: ten sam uchwyt migawki.
         jest = unsafe { win::Process32NextW(migawka, &mut wpis) };
@@ -540,7 +1130,7 @@ fn procesy_windows() -> Vec<Proces> {
             // SAFETY: bufor ma podaną długość.
             let ok = unsafe { win::QueryFullProcessImageNameW(uchwyt, 0, bufor.as_mut_ptr(), &mut n) };
             if ok != 0 {
-                program = String::from_utf16_lossy(&bufor[..n as usize]);
+                program = napis_z_utf16(&bufor[..n as usize]);
             }
             polecenie = win::wiersz_polecenia(uchwyt);
             let mut czasy = [win::FileTime { low: 0, high: 0 }; 4];
@@ -577,12 +1167,12 @@ fn procesy_linux() -> Vec<Proces> {
         return wynik;
     };
     for wejscie in wejsci.flatten() {
-        let nazwa = wejscie.file_name();
-        let nazwa = nazwa.to_string_lossy();
+        let nazwa_os = wejscie.file_name();
+        let nazwa = tekst_z_os(&nazwa_os);
         if !nazwa.chars().all(|z| z.is_ascii_digit()) {
             continue;
         }
-        let katalog = PathBuf::from("/proc").join(&*nazwa);
+        let katalog = PathBuf::from("/proc").join(&nazwa_os);
         let Ok(meta) = fs::metadata(&katalog) else {
             continue;
         };
@@ -601,12 +1191,12 @@ fn procesy_linux() -> Vec<Proces> {
             continue;
         };
         let program = fs::read_link(katalog.join("exe"))
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(|p| tekst_sciezki(&p))
             .unwrap_or_default();
         let polecenie = cmd
             .split(|&b| b == 0)
             .filter(|c| !c.is_empty())
-            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .map(napis_z_surrogateescape)
             .collect::<Vec<_>>()
             .join(" ");
         let reszta = stat_tekst
@@ -646,15 +1236,15 @@ fn podziel_na_czesci(linia: &str, maks: usize) -> Vec<String> {
     let mut czesci = Vec::new();
     let mut reszta = linia;
     while czesci.len() + 1 < maks {
-        let bez = reszta.trim_start_matches(char::is_whitespace);
+        let bez = reszta.trim_start_matches(system::py_isspace);
         if bez.is_empty() {
             return czesci;
         }
-        let koniec = bez.find(char::is_whitespace).unwrap_or(bez.len());
+        let koniec = bez.find(system::py_isspace).unwrap_or(bez.len());
         czesci.push(bez[..koniec].to_owned());
         reszta = &bez[koniec..];
     }
-    let bez = reszta.trim_start_matches(char::is_whitespace);
+    let bez = reszta.trim_start_matches(system::py_isspace);
     if !bez.is_empty() {
         czesci.push(bez.to_owned());
     }
@@ -673,18 +1263,20 @@ fn procesy_ps(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<Proc
         OsString::from("-o"),
         OsString::from("pid=,ppid=,uid=,command="),
     ];
-    let ur = Uruchomienie {
-        argv: &argv,
-        env: None,
-        cwd: None,
-        czas: Some(60.0),
-        dodatkowe_env: &[("LC_ALL", "C")],
-    };
-    let wynik = match uruchom_z_przechwyceniem(&ur, przerwanie) {
-        Ok(Zakonczenie::Wynik(w)) => w,
-        Ok(Zakonczenie::Przekroczony) => return Ok(Vec::new()),
+    let mut cmd = zbuduj_polecenie(&argv, None, None, &[("LC_ALL", "C")])?;
+    let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
+    let wynik = match proces::wynik::<BladOd>(
+        &mut cmd,
+        Duration::from_secs(60),
+        false,
+        None,
+        &mut przerwanie_b,
+        &mut proces::spij,
+    ) {
+        Ok(Ok(Some(w))) => w,
+        Ok(Ok(None)) => return Ok(Vec::new()),
+        Ok(Err(_)) => return Ok(Vec::new()),
         Err(BladOd::Przerwanie) => return Err(BladOd::Przerwanie),
-        Err(BladOd::Blad(Blad::System { .. })) => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     let uid = {
@@ -810,21 +1402,24 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
                 OsString::from("-p"),
                 OsString::from(pid.to_string()),
             ];
-            let ur = Uruchomienie {
-                argv: &argv,
-                env: None,
-                cwd: None,
-                czas: Some(10.0),
-                dodatkowe_env: &[("LC_ALL", "C")],
-            };
-            return match uruchom_z_przechwyceniem(&ur, przerwanie) {
-                Ok(Zakonczenie::Wynik(w)) => {
-                    let stan = String::from_utf8_lossy(&w.stdout).trim().to_owned();
+            let mut cmd = zbuduj_polecenie(&argv, None, None, &[("LC_ALL", "C")])?;
+            let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
+            return match proces::wynik::<BladOd>(
+                &mut cmd,
+                Duration::from_secs(10),
+                false,
+                None,
+                &mut przerwanie_b,
+                &mut proces::spij,
+            ) {
+                Ok(Ok(Some(w))) => {
+                    let stan = system::py_strip(&String::from_utf8_lossy(&w.stdout)).to_owned();
                     Ok(!stan.is_empty() && !stan.starts_with('Z'))
                 }
-                Ok(Zakonczenie::Przekroczony) => Ok(true),
+                Ok(Ok(None)) => Ok(true),
+                Ok(Err(_)) => Ok(true),
                 Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
-                Err(_) => Ok(true),
+                Err(e) => Err(e),
             };
         }
         let _ = przerwanie;
@@ -952,14 +1547,16 @@ pub fn przodkowie(pid: i32, lista: &[Proces]) -> HashSet<i32> {
 pub fn postaci(p: &Path) -> Vec<String> {
     let mut wynik: HashSet<String> = HashSet::new();
     let abspath = system::abspath(p.as_os_str())
-        .map(|x| x.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| p.to_string_lossy().into_owned());
+        .map(|x| tekst_sciezki(&x))
+        .unwrap_or_else(|_| tekst_sciezki(p));
     let realpath = system::realpath(p.as_os_str())
-        .map(|x| x.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| p.to_string_lossy().into_owned());
+        .map(|x| tekst_sciezki(&x))
+        .unwrap_or_else(|_| tekst_sciezki(p));
     let mut kandydaci = vec![abspath.clone(), realpath];
-    if WINDOWS && let Some(krotka) = sciezki::krotka_sciezka(Path::new(abspath.as_str())) {
-        kandydaci.push(krotka.to_string_lossy().into_owned());
+    if WINDOWS
+        && let Some(krotka) = sciezki::krotka_sciezka(&sciezka_z_tekstu(&abspath))
+    {
+        kandydaci.push(tekst_sciezki(&krotka));
     }
     for mut x in kandydaci {
         if WINDOWS && let Some(bez) = x.strip_prefix("\\\\?\\") {
@@ -970,7 +1567,7 @@ pub fn postaci(p: &Path) -> Vec<String> {
             x = bez.to_owned();
         }
         if WINDOWS || MACOS {
-            x = x.to_lowercase();
+            x = casefold(&x);
         }
         wynik.insert(x.clone());
         if WINDOWS {
@@ -989,7 +1586,7 @@ pub fn zawiera_sciezke(tekst: &str, katalog: &Path) -> bool {
         return false;
     }
     let t = if WINDOWS || MACOS {
-        tekst.to_lowercase()
+        casefold(tekst)
     } else {
         tekst.to_owned()
     };
@@ -1045,10 +1642,11 @@ pub fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
     };
     let mut kandydaci: HashSet<String> = HashSet::new();
     kandydaci.insert(s0.to_owned());
-    if czy_bezwzgledna(s0)
-        && let Ok(real) = system::realpath(OsStr::new(s0))
-    {
-        kandydaci.insert(real.to_string_lossy().into_owned());
+    if czy_bezwzgledna(s0) {
+        let os = os_z_tekstu(s0);
+        if let Ok(real) = system::realpath(&os) {
+            kandydaci.insert(tekst_sciezki(&real));
+        }
     }
     let postacie: Vec<String> = postaci(katalog)
         .into_iter()
@@ -1056,7 +1654,7 @@ pub fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
         .collect();
     for mut s in kandydaci {
         if WINDOWS || MACOS {
-            s = s.to_lowercase();
+            s = casefold(&s);
         }
         if WINDOWS {
             s = s.replace('/', "\\");
@@ -1122,8 +1720,8 @@ pub fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (
 /// Windows: ścieżka z przedrostkiem `\\?\` (bez limitu MAX_PATH, np. node_modules w checkoucie Hermesa).
 pub fn dluga(p: &Path) -> String {
     let s = system::abspath(p.as_os_str())
-        .map(|x| x.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| p.to_string_lossy().into_owned());
+        .map(|x| tekst_sciezki(&x))
+        .unwrap_or_else(|_| tekst_sciezki(p));
     if !WINDOWS || s.starts_with("\\\\?\\") {
         return s;
     }
@@ -1147,7 +1745,8 @@ pub fn krotka(s: &str) -> String {
 pub fn klucz(p: &Path) -> String {
     let dluga_sciezka = dluga(p);
     let skrocona = krotka(&dluga_sciezka);
-    system::normcase(OsStr::new(&skrocona)).to_string_lossy().into_owned()
+    let os = os_z_tekstu(&skrocona);
+    tekst_z_os(&system::normcase(&os))
 }
 
 fn opis_oserror(e: &io::Error) -> String {
@@ -1219,7 +1818,7 @@ fn usun_wpis(
                 }
                 if proba == 2 || !WINDOWS {
                     let opis = opis_oserror(&e);
-                    bledy.push(format!("{}: {opis}", krotka(&sciezka.to_string_lossy())));
+                    bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                     return Ok(false);
                 }
                 sleep_przerwanie(0.2, przerwanie)?;
@@ -1251,7 +1850,7 @@ fn usun_drzewo_wew(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
         Err(e) => {
             let opis = opis_oserror(&e);
-            bledy.push(format!("{}: {opis}", krotka(&sciezka.to_string_lossy())));
+            bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
             return Ok(false);
         }
     };
@@ -1273,14 +1872,14 @@ fn usun_drzewo_wew(
         Err(e) => {
             if !usun_wpis(OperacjaUsun::ChmodKatalog, sciezka, bledy, przerwanie)? {
                 let opis = opis_oserror(&e);
-                bledy.push(format!("{}: {opis}", krotka(&sciezka.to_string_lossy())));
+                bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                 return Ok(false);
             }
             match czytaj_katalog(sciezka) {
                 Ok(w) => w,
                 Err(e2) => {
                     let opis = opis_oserror(&e2);
-                    bledy.push(format!("{}: {opis}", krotka(&sciezka.to_string_lossy())));
+                    bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                     return Ok(false);
                 }
             }
@@ -1364,7 +1963,7 @@ pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> Result<String, BladOd> {
 /// `str(odp or "").strip().casefold() in TAK`.
 pub fn czy_tak(odp: Option<&str>) -> bool {
     let tekst = odp.unwrap_or("");
-    let skrot = system::py_strip(tekst).to_lowercase();
+    let skrot = casefold(system::py_strip(tekst));
     TAK.contains(&skrot.as_str())
 }
 
@@ -1422,20 +2021,24 @@ pub fn magazyn_posix(usun: bool, przerwanie: &mut dyn FnMut() -> io::Result<()>)
     if !Path::new(&argv[0]).is_file() {
         return Ok(false);
     }
-    let ur = Uruchomienie {
-        argv: &argv,
-        env: None,
-        cwd: None,
-        czas: Some(20.0),
-        dodatkowe_env: &[],
-    };
-    match uruchom_z_przechwyceniem(&ur, przerwanie) {
-        Ok(Zakonczenie::Wynik(w)) => {
-            Ok(w.kod == 0 && (usun || MACOS || w.stdout.iter().any(|b| !b.is_ascii_whitespace())))
+    let mut cmd = zbuduj_polecenie(&argv, None, None, &[])?;
+    cmd.stdin(Stdio::null());
+    let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
+    match proces::wynik::<BladOd>(
+        &mut cmd,
+        Duration::from_secs(20),
+        false,
+        None,
+        &mut przerwanie_b,
+        &mut proces::spij,
+    ) {
+        Ok(Ok(Some(w))) => {
+            Ok(proces::kod(w.status) == 0 && (usun || MACOS || w.stdout.iter().any(|b| !b.is_ascii_whitespace())))
         }
-        Ok(Zakonczenie::Przekroczony) => Ok(false),
+        Ok(Ok(None)) => Ok(false),
+        Ok(Err(_)) => Ok(false),
         Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
-        Err(_) => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -1473,34 +2076,13 @@ pub fn rada_klucza() -> String {
     }
 }
 
-fn kod_wyjscia(status: ExitStatus) -> i32 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.code().unwrap_or_else(|| -status.signal().unwrap_or(0))
+fn limit_z(czas: Option<f64>) -> Duration {
+    match czas {
+        None => Duration::MAX,
+        Some(s) if s.is_nan() || s <= 0.0 => Duration::ZERO,
+        Some(s) if s.is_infinite() => Duration::MAX,
+        Some(s) => Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX),
     }
-    #[cfg(not(unix))]
-    {
-        status.code().unwrap_or(-1)
-    }
-}
-
-struct Uruchomienie<'a> {
-    argv: &'a [OsString],
-    env: Option<&'a Map<String, Value>>,
-    cwd: Option<&'a Path>,
-    czas: Option<f64>,
-    dodatkowe_env: &'a [(&'a str, &'a str)],
-}
-
-struct WynikProcesu {
-    kod: i32,
-    stdout: Vec<u8>,
-}
-
-enum Zakonczenie {
-    Wynik(WynikProcesu),
-    Przekroczony,
 }
 
 fn zbuduj_polecenie(
@@ -1508,7 +2090,6 @@ fn zbuduj_polecenie(
     env: Option<&Map<String, Value>>,
     cwd: Option<&Path>,
     dodatkowe_env: &[(&str, &str)],
-    bez_okna: bool,
 ) -> Result<Command, BladOd> {
     let Some(pierwszy) = argv.first() else {
         return Err(BladOd::Blad(Blad::komunikat(Rodzaj::ZlaWartosc, "argv: pusta lista")));
@@ -1521,7 +2102,7 @@ fn zbuduj_polecenie(
             match v {
                 Value::Null => {}
                 Value::String(s) => {
-                    cmd.env(k, s);
+                    cmd.env(os_z_tekstu(k), os_z_tekstu(s));
                 }
                 _ => {
                     return Err(BladOd::Blad(Blad::komunikat(
@@ -1540,87 +2121,8 @@ fn zbuduj_polecenie(
     {
         cmd.current_dir(katalog);
     }
-    #[cfg(windows)]
-    if bez_okna {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    #[cfg(not(windows))]
-    let _ = bez_okna;
     Ok(cmd)
 }
-
-fn czytaj_strumien<R: Read + Send + 'static>(mut zrodlo: R) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bufor = Vec::new();
-        let _ = zrodlo.read_to_end(&mut bufor);
-        bufor
-    })
-}
-
-fn uruchom_z_przechwyceniem(
-    ur: &Uruchomienie<'_>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Zakonczenie, BladOd> {
-    let mut cmd = zbuduj_polecenie(ur.argv, ur.env, ur.cwd, ur.dodatkowe_env, true)?;
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut dziecko = cmd
-        .spawn()
-        .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&ur.argv[0].to_string_lossy().into_owned()))))?;
-    let stdout = dziecko.stdout.take().map(czytaj_strumien);
-    let stderr = dziecko.stderr.take().map(czytaj_strumien);
-    let koniec = ur.czas.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
-    let status = loop {
-        if sprawdz_przerwanie(przerwanie).is_err() {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            if let Some(w) = stdout {
-                let _ = w.join();
-            }
-            if let Some(w) = stderr {
-                let _ = w.join();
-            }
-            return Err(BladOd::Przerwanie);
-        }
-        match dziecko.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if koniec.is_some_and(|k| Instant::now() >= k) {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    if let Some(w) = stdout {
-                        let _ = w.join();
-                    }
-                    if let Some(w) = stderr {
-                        let _ = w.join();
-                    }
-                    return Ok(Zakonczenie::Przekroczony);
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                if let Some(w) = stdout {
-                    let _ = w.join();
-                }
-                if let Some(w) = stderr {
-                    let _ = w.join();
-                }
-                return Err(BladOd::Blad(Blad::bez_sciezki(e)));
-            }
-        }
-    };
-    let stdout = stdout.map(|w| w.join().unwrap_or_default()).unwrap_or_default();
-    if let Some(w) = stderr {
-        let _ = w.join();
-    }
-    Ok(Zakonczenie::Wynik(WynikProcesu {
-        kod: kod_wyjscia(status),
-        stdout,
-    }))
-}
-
 /// Proces niezależny od tego (zamknięcie okna i koniec tego procesu go nie kończą), bez okna i bez wyjścia.
 pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32, BladOd> {
     let Some(pierwszy) = argv.first() else {
@@ -1647,7 +2149,7 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
         }
         let dziecko = cmd
             .spawn()
-            .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
+            .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0]))))?;
         Ok(dziecko.id() as i32)
     }
     #[cfg(windows)]
@@ -1664,8 +2166,7 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
                 cmd.spawn()
             }
         };
-        let dziecko =
-            pierwszy.map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
+        let dziecko = pierwszy.map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0]))))?;
         Ok(dziecko.id() as i32)
     }
     #[cfg(not(any(unix, windows)))]
@@ -1675,31 +2176,26 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
     }
 }
 
-fn czytaj_linie<R: Read + Send + 'static>(
-    zrodlo: R,
-    nadawca: mpsc::Sender<io::Result<String>>,
-) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut czytnik = BufReader::new(zrodlo);
-        let mut bufor = Vec::new();
-        loop {
-            bufor.clear();
-            match czytnik.read_until(b'\n', &mut bufor) {
-                Ok(0) => break,
-                Ok(_) => {
-                    let tekst = String::from_utf8_lossy(&bufor);
-                    let linia = tekst.trim_end_matches(['\r', '\n']).to_owned();
-                    if nadawca.send(Ok(linia)).is_err() {
-                        break;
-                    }
-                }
-                Err(e) => {
-                    let _ = nadawca.send(Err(e));
-                    break;
-                }
-            }
-        }
-    })
+fn kazda_linia(dane: &[u8], f: &mut dyn FnMut(&str) -> Result<(), BladOd>) -> Result<(), BladOd> {
+    if dane.is_empty() {
+        return Ok(());
+    }
+    let mut start = 0usize;
+    while let Some(pos) = dane[start..].iter().position(|&b| b == b'\n') {
+        let koniec = start + pos;
+        let tekst = String::from_utf8_lossy(&dane[start..koniec]);
+        f(tekst_trim(&tekst))?;
+        start = koniec + 1;
+    }
+    if start < dane.len() {
+        let tekst = String::from_utf8_lossy(&dane[start..]);
+        f(tekst_trim(&tekst))?;
+    }
+    Ok(())
+}
+
+fn tekst_trim(tekst: &str) -> &str {
+    tekst.trim_end_matches(['\r', '\n'])
 }
 
 /// Program z wyjściem przekazywanym wiersz po wierszu do `log` (UTF-8); kod wyjścia, 124 po `czas` sekundach
@@ -1712,101 +2208,18 @@ pub fn strumien_z(
     czas: Option<f64>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<i32, BladOd> {
-    let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[], true)?;
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut dziecko = cmd
-        .spawn()
-        .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
-    let stdout = dziecko.stdout.take();
-    let stderr = dziecko.stderr.take();
-    let (nadawca, odbiornik) = mpsc::channel::<io::Result<String>>();
-    let w1 = stdout.map(|s| czytaj_linie(s, nadawca.clone()));
-    let w2 = stderr.map(|s| czytaj_linie(s, nadawca.clone()));
-    drop(nadawca);
-    let koniec = czas.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
-    let mut zabity = false;
-    let mut blad_logu: Option<BladOd> = None;
-    loop {
-        if sprawdz_przerwanie(przerwanie).is_err() {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            if let Some(w) = w1 {
-                let _ = w.join();
-            }
-            if let Some(w) = w2 {
-                let _ = w.join();
-            }
-            return Err(BladOd::Przerwanie);
+    let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[])?;
+    cmd.stdin(Stdio::null());
+    let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
+    let wynik = proces::wynik_razem::<BladOd>(&mut cmd, limit_z(czas), false, &mut przerwanie_b)?;
+    match wynik {
+        Ok(Some(w)) => {
+            kazda_linia(&w.stdout, &mut *log)?;
+            Ok(proces::kod(w.status))
         }
-        if !zabity && koniec.is_some_and(|k| Instant::now() >= k) {
-            zabity = true;
-            let _ = dziecko.kill();
-        }
-        match odbiornik.recv_timeout(Duration::from_millis(20)) {
-            Ok(Ok(linia)) => {
-                if let Err(e) = log(&linia) {
-                    blad_logu = Some(e);
-                    let _ = dziecko.kill();
-                    break;
-                }
-            }
-            Ok(Err(e)) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                if let Some(w) = w1 {
-                    let _ = w.join();
-                }
-                if let Some(w) = w2 {
-                    let _ = w.join();
-                }
-                return Err(BladOd::Blad(Blad::bez_sciezki(e)));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        }
+        Ok(None) => Ok(124),
+        Err(e) => Err(BladOd::Blad(Blad::systemu(e, Path::new(&argv[0])))),
     }
-    let status = loop {
-        if sprawdz_przerwanie(przerwanie).is_err() {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            if let Some(w) = w1 {
-                let _ = w.join();
-            }
-            if let Some(w) = w2 {
-                let _ = w.join();
-            }
-            return Err(BladOd::Przerwanie);
-        }
-        if !zabity && koniec.is_some_and(|k| Instant::now() >= k) {
-            zabity = true;
-            let _ = dziecko.kill();
-        }
-        match dziecko.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => thread::sleep(Duration::from_millis(20)),
-            Err(e) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                if let Some(w) = w1 {
-                    let _ = w.join();
-                }
-                if let Some(w) = w2 {
-                    let _ = w.join();
-                }
-                return Err(BladOd::Blad(Blad::bez_sciezki(e)));
-            }
-        }
-    };
-    if let Some(w) = w1 {
-        let _ = w.join();
-    }
-    if let Some(w) = w2 {
-        let _ = w.join();
-    }
-    if let Some(blad) = blad_logu {
-        return Err(blad);
-    }
-    Ok(if zabity { 124 } else { kod_wyjscia(status) })
 }
 
 /// Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu.
@@ -1817,20 +2230,58 @@ pub fn przechwyc_z(
     czas: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, String), BladOd> {
-    let ur = Uruchomienie {
-        argv,
-        env: Some(env),
-        cwd,
-        czas: Some(czas),
-        dodatkowe_env: &[],
-    };
-    match uruchom_z_przechwyceniem(&ur, przerwanie) {
-        Ok(Zakonczenie::Wynik(w)) => Ok((w.kod, String::from_utf8_lossy(&w.stdout).into_owned())),
-        Ok(Zakonczenie::Przekroczony) => Ok((124, String::new())),
-        Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
-        Err(e @ BladOd::Blad(Blad::System { .. })) => Ok((126, e.tekst())),
-        Err(e) => Err(e),
+    let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[])?;
+    cmd.stdin(Stdio::null());
+    let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
+    let wynik = proces::wynik::<BladOd>(
+        &mut cmd,
+        limit_z(Some(czas)),
+        false,
+        None,
+        &mut przerwanie_b,
+        &mut proces::spij,
+    )?;
+    match wynik {
+        Ok(Some(w)) => Ok((proces::kod(w.status), String::from_utf8_lossy(&w.stdout).into_owned())),
+        Ok(None) => Ok((124, String::new())),
+        Err(e) => {
+            let blad = Blad::systemu(e, Path::new(&argv[0]));
+            Ok((126, blad.to_string()))
+        }
     }
+}
+
+#[cfg(windows)]
+fn python_bytes_repr(dane: &[u8]) -> String {
+    let cudzyslow = if dane.contains(&b'\'') && !dane.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut wynik = String::from("b");
+    wynik.push(cudzyslow);
+    for &b in dane {
+        match b {
+            b'\\' => wynik.push_str("\\\\"),
+            b'\t' => wynik.push_str("\\t"),
+            b'\n' => wynik.push_str("\\n"),
+            b'\r' => wynik.push_str("\\r"),
+            b if b == cudzyslow as u8 => {
+                wynik.push('\\');
+                wynik.push(cudzyslow);
+            }
+            0x20..=0x7e => wynik.push(b as char),
+            _ => wynik.push_str(&format!("\\x{b:02x}")),
+        }
+    }
+    wynik.push(cudzyslow);
+    wynik
+}
+
+#[cfg(windows)]
+fn python_list_repr(lista: &[String]) -> String {
+    let elementy: Vec<String> = lista.iter().map(|s| system::repr_napisu(s)).collect();
+    format!("[{}]", elementy.join(", "))
 }
 
 #[cfg(windows)]
@@ -1875,21 +2326,40 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
         if kod != win::ERROR_SUCCESS {
             break;
         }
-        let nazwa_w = String::from_utf16_lossy(&nazwa_buf[..dlugosc_nazwy as usize]);
+        let nazwa_w = napis_z_utf16(&nazwa_buf[..dlugosc_nazwy as usize]);
         let dane = &dane_buf[..dlugosc_danych as usize];
         let wartosc = match typ {
             1 | 2 => {
                 let mut slowa: Vec<u16> = dane.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                while slowa.last() == Some(&0) {
+                if slowa.last() == Some(&0) {
                     slowa.pop();
                 }
-                String::from_utf16_lossy(&slowa)
+                napis_z_utf16(&slowa)
             }
+            3 => python_bytes_repr(dane),
             4 if dane.len() >= 4 => u32::from_le_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string(),
+            5 if dane.len() >= 4 => u32::from_be_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string(),
+            7 => {
+                let slowa: Vec<u16> = dane.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let mut czesci: Vec<String> = Vec::new();
+                let mut start = 0usize;
+                for (i, &z) in slowa.iter().enumerate() {
+                    if z == 0 {
+                        if i > start {
+                            czesci.push(napis_z_utf16(&slowa[start..i]));
+                        }
+                        start = i + 1;
+                    }
+                }
+                if start < slowa.len() {
+                    czesci.push(napis_z_utf16(&slowa[start..]));
+                }
+                python_list_repr(&czesci)
+            }
             11 if dane.len() >= 8 => {
                 u64::from_le_bytes([dane[0], dane[1], dane[2], dane[3], dane[4], dane[5], dane[6], dane[7]]).to_string()
             }
-            _ => String::from_utf8_lossy(dane).into_owned(),
+            _ => python_bytes_repr(dane),
         };
         wynik.insert(nazwa_w, Value::String(wartosc));
         indeks += 1;
@@ -1984,11 +2454,11 @@ fn stara_instalacja_z(
     s: &dyn Sasiedzi,
 ) -> Result<Option<String>, BladOd> {
     if WINDOWS {
-        let baza = match env.and_then(|m| m.get("LOCALAPPDATA")).filter(|v| prawda_value(v)) {
-            Some(v) => {
-                let wartosc = tekst_pythona(v);
-                system::pathlib(OsStr::new(&wartosc))
-            }
+        let baza = match env {
+            Some(m) => match m.get("LOCALAPPDATA").filter(|v| prawda_value(v)) {
+                Some(v) => system::pathlib(OsStr::new(&tekst_pythona(v))),
+                None => dom.join("AppData").join("Local"),
+            },
             None => match std::env::var_os("LOCALAPPDATA").filter(|w| !w.is_empty()) {
                 Some(w) => system::pathlib(&w),
                 None => dom.join("AppData").join("Local"),
@@ -1998,7 +2468,7 @@ fn stara_instalacja_z(
         if wsl.is_dir() {
             return Ok(Some(format!(
                 "stara instalacja Jarvo z WSL ({})",
-                wsl.to_string_lossy()
+                tekst_sciezki(&wsl)
             )));
         }
         let cmd = u.root.join("bin").join("jarvo.cmd");
@@ -2009,7 +2479,7 @@ fn stara_instalacja_z(
             if !tekst.contains(znacznik.as_str()) {
                 return Ok(Some(format!(
                     "polecenie starej instalacji Jarvo z WSL ({})",
-                    cmd.to_string_lossy()
+                    tekst_sciezki(&cmd)
                 )));
             }
         }
@@ -2018,7 +2488,7 @@ fn stara_instalacja_z(
     let stara = dom.join("jarvo-local");
     Ok(stara
         .is_dir()
-        .then(|| format!("stara instalacja Jarvo z Dockerem ({})", stara.to_string_lossy())))
+        .then(|| format!("stara instalacja Jarvo z Dockerem ({})", tekst_sciezki(&stara))))
 }
 
 /// Opis wykrytej instalacji WSL lub Docker albo None.
@@ -2043,7 +2513,7 @@ pub fn inna_instalacja_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) 
         match sciezki::uklad(&EnvWartosci(&bez)) {
             Ok(domyslny) => {
                 if zainstalowane(&domyslny) {
-                    return Ok(Some(format!("instalacja Jarva w {}", domyslny.root.to_string_lossy())));
+                    return Ok(Some(format!("instalacja Jarva w {}", tekst_sciezki(&domyslny.root))));
                 }
             }
             Err(Blad::Komunikat {
@@ -2061,7 +2531,7 @@ fn zly_korzen_z(u: &Uklad, dom: &Path) -> Result<Option<String>, BladOd> {
     let root = system::pathlib(abspath.as_os_str());
     let rodzic = root.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
     if rodzic == root {
-        return Ok(Some(format!("{} to katalog główny dysku", root.to_string_lossy())));
+        return Ok(Some(format!("{} to katalog główny dysku", tekst_sciezki(&root))));
     }
     let dom_klucz = klucz(dom);
     let k = klucz(&root);
@@ -2070,7 +2540,7 @@ fn zly_korzen_z(u: &Uklad, dom: &Path) -> Result<Option<String>, BladOd> {
     if k == dom_klucz || dom_klucz.starts_with(&format!("{bez}{sep}")) {
         return Ok(Some(format!(
             "{} to katalog domowy albo katalog nad nim",
-            root.to_string_lossy()
+            tekst_sciezki(&root)
         )));
     }
     Ok(None)
@@ -2123,7 +2593,7 @@ fn plik_polecenia_posix_z(u: &Uklad, dom: &Path, s: &dyn Sasiedzi) -> Result<Opt
                 nazwa: "JARVO_ROOT",
             };
             match sciezki::uklad(&bez) {
-                Ok(u2) => u2.root.to_string_lossy().into_owned(),
+                Ok(u2) => tekst_sciezki(&u2.root),
                 Err(Blad::Komunikat {
                     rodzaj: Rodzaj::Uklad, ..
                 }) => return Ok(None),
@@ -2131,7 +2601,7 @@ fn plik_polecenia_posix_z(u: &Uklad, dom: &Path, s: &dyn Sasiedzi) -> Result<Opt
             }
         }
     };
-    Ok((klucz(Path::new(&korzen)) == klucz(&u.root)).then_some(cel))
+    Ok((klucz(&sciezka_z_tekstu(&korzen)) == klucz(&u.root)).then_some(cel))
 }
 
 /// ~/.local/bin/jarvo, jeśli to nasze polecenie dla TEGO korzenia.
@@ -2168,7 +2638,7 @@ pub fn stan_autostartu_z(
         Ok(mapa) => Ok(mapa),
         Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
         Err(e) => {
-            let skrot: String = e.tekst().chars().take(120).collect();
+            let skrot = skroc_znaki(&e.tekst(), 120);
             let mut wynik = Map::new();
             wynik.insert("sprawdzony".to_owned(), Value::Bool(false));
             wynik.insert("powod".to_owned(), Value::String(format!("{}: {skrot}", e.typ())));
@@ -2229,14 +2699,14 @@ fn skan_sladow_z(
             zostaje(
                 &mut celowo,
                 "katalog",
-                k.to_string_lossy().into_owned(),
+                tekst_sciezki(k),
                 "usunie go proces sprzątający zaraz po zakończeniu tego polecenia (Python tego polecenia i jarvo.cmd są w użyciu do jego końca)",
             );
         } else {
             slad(
                 &mut slady,
                 "katalog",
-                format!("{nazwa}: {}", k.to_string_lossy()),
+                format!("{nazwa}: {}", tekst_sciezki(k)),
                 &usun,
             );
         }
@@ -2246,14 +2716,14 @@ fn skan_sladow_z(
             zostaje(
                 &mut celowo,
                 "dane",
-                u.dane.to_string_lossy().into_owned(),
+                tekst_sciezki(&u.dane),
                 "bez --all dane zostają (profile, rozmowy, skarbiec, klucze, modele); usunie je jarvo uninstall --all albo ręcznie",
             );
         } else {
             slad(
                 &mut slady,
                 "katalog",
-                format!("dane: {}", u.dane.to_string_lossy()),
+                format!("dane: {}", tekst_sciezki(&u.dane)),
                 &usun,
             );
         }
@@ -2264,7 +2734,7 @@ fn skan_sladow_z(
             for wpis in wpisy {
                 match wpis {
                     Ok(w) => {
-                        let nazwa = w.file_name().to_string_lossy().into_owned();
+                        let nazwa = tekst_z_os(&w.file_name());
                         if !["program", "dane", "stan", "logi", "cache", "build", "bin"].contains(&nazwa.as_str()) {
                             obce.push(nazwa);
                         }
@@ -2282,7 +2752,7 @@ fn skan_sladow_z(
             zostaje(
                 &mut celowo,
                 "obce pliki",
-                format!("w {}: {lista}", u.root.to_string_lossy()),
+                format!("w {}: {lista}", tekst_sciezki(&u.root)),
                 "nie należą do Jarva, więc ich nie ruszam",
             );
         }
@@ -2293,8 +2763,8 @@ fn skan_sladow_z(
             slad(
                 &mut slady,
                 "polecenie",
-                cel.to_string_lossy().into_owned(),
-                &format!("Usuń plik: rm {}", cel.to_string_lossy()),
+                tekst_sciezki(&cel),
+                &format!("Usuń plik: rm {}", tekst_sciezki(&cel)),
             );
         }
         for p in parametry.pliki_rc {
@@ -2312,7 +2782,7 @@ fn skan_sladow_z(
             }
         }
     } else {
-        let wpis = u.root.join("bin").to_string_lossy().into_owned();
+        let wpis = tekst_sciezki(&u.root.join("bin"));
         let obecna = s.czytaj_path_uzytkownika(ot)?;
         let czesci: Vec<&str> = obecna.as_deref().unwrap_or("").split(';').collect();
         let mut znaleziono = false;
@@ -2417,7 +2887,7 @@ fn skan_sladow_z(
         } else {
             &p.program
         };
-        let skrot: String = polecenie.chars().take(200).collect();
+        let skrot = skroc_znaki(polecenie, 200);
         slad(
             &mut slady,
             "proces",
@@ -2532,7 +3002,7 @@ pub fn skrypt_sprzatania(
     runonce: bool,
     znacznik: Option<&str>,
 ) -> String {
-    let skrot = sha256_krotki(&klucz(Path::new(korzen)));
+    let skrot = sha256_krotki(&klucz(&sciezka_z_tekstu(korzen)));
     let lista = if sciezki_do_usuniecia.is_empty() {
         "''".to_owned()
     } else {
@@ -2543,10 +3013,10 @@ pub fn skrypt_sprzatania(
             .join(", ")
     };
     let znacznik = match znacznik {
-        Some(z) if !z.is_empty() => PathBuf::from(z),
-        _ => Path::new(korzen).join("program").join("current.json"),
+        Some(z) if !z.is_empty() => sciezka_z_tekstu(z),
+        _ => sciezka_z_tekstu(korzen).join("program").join("current.json"),
     };
-    let znacznik_str = znacznik.to_string_lossy().into_owned();
+    let znacznik_str = tekst_sciezki(&znacznik);
     let warunkowe: Vec<String> = sciezki_do_usuniecia
         .iter()
         .map(|p| {
@@ -2625,7 +3095,7 @@ pub fn argv_sprzatania(skrypt: &str) -> Vec<String> {
             .as_os_str(),
     );
     vec![
-        ps.to_string_lossy().into_owned(),
+        tekst_sciezki(&ps),
         "-NoLogo".to_owned(),
         "-NoProfile".to_owned(),
         "-NonInteractive".to_owned(),
@@ -2638,21 +3108,19 @@ pub fn argv_sprzatania(skrypt: &str) -> Vec<String> {
 
 /// Katalog Pythona tego procesu, gdy leży w korzeniu (Windows: jego .exe i .dll są zablokowane do końca).
 pub fn python_w_korzeniu_z(u: &Uklad, base_prefix: &str, executable: &str) -> Result<Option<PathBuf>, BladOd> {
+    let exe_tekst = sciezka_z_tekstu(executable);
     let baza_tekst = if base_prefix.is_empty() {
-        Path::new(executable)
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        exe_tekst.parent().map(Path::to_path_buf).unwrap_or_default()
     } else {
-        base_prefix.to_owned()
+        sciezka_z_tekstu(base_prefix)
     };
-    let baza_abspath = system::abspath(OsStr::new(&baza_tekst)).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
+    let baza_abspath = system::abspath(baza_tekst.as_os_str()).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
     let baza = system::pathlib(baza_abspath.as_os_str());
-    let exe_abspath = system::abspath(OsStr::new(executable)).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
+    let exe_abspath = system::abspath(exe_tekst.as_os_str()).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
     let exe = system::pathlib(exe_abspath.as_os_str());
     let rodzic = exe.parent().map(Path::to_path_buf).unwrap_or_else(|| exe.clone());
     for k in [rodzic, baza] {
-        if w_katalogu(k.to_string_lossy().as_ref(), &u.root) && klucz(&k) != klucz(&u.root) {
+        if w_katalogu(&tekst_sciezki(&k), &u.root) && klucz(&k) != klucz(&u.root) {
             return Ok(Some(k));
         }
     }
@@ -2682,7 +3150,7 @@ pub struct Stan {
 impl Stan {
     pub fn nowy(u: Uklad, wszystko: bool, tak: bool) -> Self {
         let mut raport = Map::new();
-        raport.insert("root".to_owned(), Value::String(u.root.to_string_lossy().into_owned()));
+        raport.insert("root".to_owned(), Value::String(tekst_sciezki(&u.root)));
         raport.insert("czas".to_owned(), Value::String(teraz_iso()));
         raport.insert("wszystko".to_owned(), Value::Bool(wszystko));
         raport.insert("dane_usuniete".to_owned(), Value::Bool(false));
@@ -2787,9 +3255,9 @@ impl<'a> Przebieg<'a> {
         if !zainstalowane(&u) {
             let tekst = format!(
                 "Jarvo nie jest zainstalowane w {} (brak {} i plików w {}). Sprawdzam tylko ślady.",
-                u.root.to_string_lossy(),
-                u.program.join("current.json").to_string_lossy(),
-                u.stan.to_string_lossy()
+                tekst_sciezki(&u.root),
+                tekst_sciezki(&u.program.join("current.json")),
+                tekst_sciezki(&u.stan)
             );
             (self.log)(&tekst)?;
             return self.skan_i_koniec("brak instalacji");
@@ -2799,7 +3267,7 @@ impl<'a> Przebieg<'a> {
         }
         let tekst = format!(
             "Jarvo: odinstalowanie z {}{}",
-            u.root.to_string_lossy(),
+            tekst_sciezki(&u.root),
             if self.stan.usun_dane {
                 " razem z danymi"
             } else {
@@ -2852,7 +3320,7 @@ impl<'a> Przebieg<'a> {
         let co = "program, narzędzia, logi, cache, autostart i polecenie jarvo";
         let pytanie = format!(
             "Odinstalować Jarvo z {}? Usunę {co}. [t/N] ",
-            self.stan.u.root.to_string_lossy()
+            tekst_sciezki(&self.stan.u.root)
         );
         let odp = self.z.pytaj(&pytanie)?;
         if !czy_tak(Some(&odp)) {
@@ -2861,7 +3329,7 @@ impl<'a> Przebieg<'a> {
         if self.stan.wszystko {
             let pytanie = format!(
                 "Usuń też dane z {} (profile, rozmowy, skarbiec, klucze, modele)? Tego nie da się cofnąć. [t/N] ",
-                self.stan.u.dane.to_string_lossy()
+                tekst_sciezki(&self.stan.u.dane)
             );
             let odp = self.z.pytaj(&pytanie)?;
             self.stan.usun_dane = czy_tak(Some(&odp));
@@ -2943,7 +3411,7 @@ impl<'a> Przebieg<'a> {
             } else {
                 &p.program
             };
-            let skrot: String = polecenie.chars().take(120).collect();
+            let skrot = skroc_znaki(polecenie, 120);
             self.podlog(&format!(
                 "nie zamykam {}: to nie program Jarva, a korzysta z jego katalogu ({skrot})",
                 p.opis()
@@ -2975,7 +3443,7 @@ impl<'a> Przebieg<'a> {
                 ))?;
             }
             Err(BladOd::Wywolanie(w)) if w.blad_autostartu => {
-                let skrot: String = w.tekst.chars().take(300).collect();
+                let skrot = skroc_znaki(&w.tekst, 300);
                 self.podlog(&format!("uwaga: {skrot}"))?;
             }
             Err(e) => return Err(e),
@@ -3113,7 +3581,7 @@ impl<'a> Przebieg<'a> {
                 .stan
                 .lista
                 .iter()
-                .any(|p| self.stan.pomin.contains(&p.pid) && klucz(Path::new(&p.program)).ends_with("\\cmd.exe"));
+                .any(|p| self.stan.pomin.contains(&p.pid) && klucz(&sciezka_z_tekstu(&p.program)).ends_with("\\cmd.exe"));
             if ma_cmd {
                 self.stan.na_pozniej.push(u.root.join("bin"));
             }
@@ -3135,7 +3603,7 @@ impl<'a> Przebieg<'a> {
             for wpis in wpisy {
                 match wpis {
                     Ok(w) => {
-                        let nazwa = w.file_name().to_string_lossy().into_owned();
+                        let nazwa = tekst_z_os(&w.file_name());
                         if nazwa.starts_with(".doctor-") {
                             dodatkowe.push(w.path());
                         }
@@ -3159,38 +3627,38 @@ impl<'a> Przebieg<'a> {
                 .stan
                 .na_pozniej
                 .iter()
-                .filter(|p| klucz(p) == klucz_cel || w_katalogu(&p.to_string_lossy(), &cel))
+                .filter(|p| klucz(p) == klucz_cel || w_katalogu(&tekst_sciezki(p), &cel))
                 .cloned()
                 .collect();
             if !pozniej.is_empty() && klucz(&pozniej[0]) == klucz_cel {
                 self.podlog(&format!(
                     "{}: usunie go proces sprzątający po zakończeniu tego polecenia",
-                    cel.to_string_lossy()
+                    tekst_sciezki(&cel)
                 ))?;
                 continue;
             }
             let mut bledy = Vec::new();
             let usuniete = usun_drzewo_z(&cel, &mut bledy, &pozniej, &mut *self.przerwanie)?;
             if usuniete {
-                self.raport_usuniete_push(cel.to_string_lossy().into_owned());
-                self.podlog(&format!("usunięty {}", cel.to_string_lossy()))?;
+                self.raport_usuniete_push(tekst_sciezki(&cel));
+                self.podlog(&format!("usunięty {}", tekst_sciezki(&cel)))?;
             } else if !pozniej.is_empty() && bledy.is_empty() {
-                self.raport_usuniete_push(cel.to_string_lossy().into_owned());
+                self.raport_usuniete_push(tekst_sciezki(&cel));
                 let lista = pozniej
                     .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
+                    .map(|p| tekst_sciezki(p))
                     .collect::<Vec<_>>()
                     .join(", ");
                 self.podlog(&format!(
                     "usunięty {} (poza {lista}: usunie go proces sprzątający)",
-                    cel.to_string_lossy()
+                    tekst_sciezki(&cel)
                 ))?;
             } else {
                 self.stan.bledy.extend(bledy.iter().take(20).cloned());
                 let pierwsze = bledy.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
                 self.podlog(&format!(
                     "nie usunąłem wszystkiego z {}: {pierwsze}",
-                    cel.to_string_lossy()
+                    tekst_sciezki(&cel)
                 ))?;
             }
         }
@@ -3221,7 +3689,7 @@ impl<'a> Przebieg<'a> {
         for p in &self.stan.lista {
             if self.stan.pomin.contains(&p.pid)
                 && p.pid != pid_self
-                && klucz(Path::new(&p.program)).ends_with("\\cmd.exe")
+                && klucz(&sciezka_z_tekstu(&p.program)).ends_with("\\cmd.exe")
                 && zawiera_sciezke(&p.polecenie, &u.root)
             {
                 pidy.push(p.pid as i64);
@@ -3235,11 +3703,11 @@ impl<'a> Przebieg<'a> {
             mapa.insert(klucz(&u.program), u.program.clone());
         }
         let mut do_usuniecia: Vec<PathBuf> = mapa.into_values().collect();
-        do_usuniecia.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
-        let sciezki: Vec<String> = do_usuniecia.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        do_usuniecia.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
+        let sciezki: Vec<String> = do_usuniecia.iter().map(|p| tekst_sciezki(p)).collect();
         let znacznik = u.program.join("current.json");
-        let korzen_str = u.root.to_string_lossy().into_owned();
-        let znacznik_str = znacznik.to_string_lossy().into_owned();
+        let korzen_str = tekst_sciezki(&u.root);
+        let znacznik_str = tekst_sciezki(&znacznik);
         let skrypt = skrypt_sprzatania(
             &pidy,
             &sciezki,
@@ -3357,7 +3825,7 @@ impl<'a> Przebieg<'a> {
             .unwrap_or_default();
         let mut w: Vec<String> = Vec::new();
         if wynik == "odinstalowane" {
-            w.push(format!("Jarvo odinstalowane z {}.", u.root.to_string_lossy()));
+            w.push(format!("Jarvo odinstalowane z {}.", tekst_sciezki(&u.root)));
         }
         if !celowo.is_empty() {
             w.push("Zostaje celowo:".to_owned());

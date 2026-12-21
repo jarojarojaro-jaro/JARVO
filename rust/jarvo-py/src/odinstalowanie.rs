@@ -21,7 +21,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -39,6 +39,8 @@ pyo3::create_exception!(
 );
 
 static ZAPLECZE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static WYPISZ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static NA_STDERR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladOd {
     if e.is_instance_of::<PyKeyboardInterrupt>(py) {
@@ -117,6 +119,44 @@ fn z_bledu(py: Python<'_>, blad: BladOd) -> PyErr {
     }
 }
 
+/// Pythonowy napis do postaci rdzenia (z samotnymi surrogatami).
+fn napis_py_do_rdzen(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    let s = obj.str()?;
+    let bajty = s.call_method1("encode", ("utf-8", "surrogatepass"))?;
+    let b = bajty.cast::<PyBytes>()?;
+    Ok(rdzen::napis_z_wtf8(b.as_bytes()))
+}
+
+/// Napis rdzenia do Pythona (samotne surrogaty wracają).
+fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound<'py, PyAny>> {
+    if !s.contains('\u{fffe}') {
+        return Ok(PyString::new(py, s).into_any());
+    }
+    let bajty = rdzen::wtf8_z_napisu(s);
+    PyBytes::new(py, &bajty).call_method1("decode", ("utf-8", "surrogatepass"))
+}
+
+fn z_json_rdzen<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match v {
+        Value::String(s) => napis_rdzen_do_py(py, s)?,
+        Value::Array(lista) => {
+            let elementy: Vec<Bound<'py, PyAny>> = lista
+                .iter()
+                .map(|x| z_json_rdzen(py, x))
+                .collect::<PyResult<Vec<_>>>()?;
+            PyList::new(py, elementy)?.into_any()
+        }
+        Value::Object(mapa) => {
+            let slownik = PyDict::new(py);
+            for (k, x) in mapa {
+                slownik.set_item(napis_rdzen_do_py(py, k)?, z_json_rdzen(py, x)?)?;
+            }
+            slownik.into_any()
+        }
+        _ => z_json(py, v)?,
+    })
+}
+
 fn uruchom_z_przerwaniem<T>(
     py: Python<'_>,
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladOd>,
@@ -153,12 +193,12 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         return Ok(Value::Bool(b.is_true()));
     }
     if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
+        return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));
     }
     if let Ok(d) = obj.cast::<PyDict>() {
         let mut mapa = Map::new();
         for (k, v) in d.iter() {
-            mapa.insert(k.str()?.to_string_lossy().into_owned(), wartosc_py(&v)?);
+            mapa.insert(napis_py_do_rdzen(&k)?, wartosc_py(&v)?);
         }
         return Ok(Value::Object(mapa));
     }
@@ -182,7 +222,7 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(f) = obj.extract::<f64>() {
         return Ok(Value::from(f));
     }
-    Ok(Value::String(obj.str()?.to_string_lossy().into_owned()))
+    Ok(Value::String(napis_py_do_rdzen(obj)?))
 }
 
 fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
@@ -193,7 +233,7 @@ fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     };
     let mut mapa = Map::new();
     for (k, v) in d.iter() {
-        mapa.insert(k.str()?.to_string_lossy().into_owned(), wartosc_py(&v)?);
+        mapa.insert(napis_py_do_rdzen(&k)?, wartosc_py(&v)?);
     }
     Ok(mapa)
 }
@@ -201,7 +241,7 @@ fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
 fn mapa_do_py<'py>(py: Python<'py>, mapa: &Map<String, Value>) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     for (k, v) in mapa {
-        d.set_item(k, z_json(py, v)?)?;
+        d.set_item(napis_rdzen_do_py(py, k)?, z_json_rdzen(py, v)?)?;
     }
     Ok(d)
 }
@@ -216,8 +256,10 @@ fn uklad_do_py<'py>(py: Python<'py>, u: &Uklad) -> PyResult<Bound<'py, PyAny>> {
 }
 
 fn proces_do_py<'py>(py: Python<'py>, p: &rdzen::Proces) -> PyResult<Bound<'py, PyAny>> {
+    let program = napis_rdzen_do_py(py, &p.program)?;
+    let polecenie = napis_rdzen_do_py(py, &p.polecenie)?;
     py.get_type::<ProcesPy>()
-        .call1((p.pid, p.rodzic, p.program.as_str(), p.polecenie.as_str(), p.start))
+        .call1((p.pid, p.rodzic, program, polecenie, p.start))
 }
 
 fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
@@ -225,8 +267,8 @@ fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
     Ok(rdzen::Proces {
         pid: obj.getattr("pid")?.extract()?,
         rodzic: obj.getattr("rodzic")?.extract()?,
-        program: obj.getattr("program")?.str()?.to_string_lossy().into_owned(),
-        polecenie: obj.getattr("polecenie")?.str()?.to_string_lossy().into_owned(),
+        program: napis_py_do_rdzen(&obj.getattr("program")?)?,
+        polecenie: napis_py_do_rdzen(&obj.getattr("polecenie")?)?,
         start: if start.is_none() { None } else { Some(start.extract()?) },
     })
 }
@@ -258,7 +300,7 @@ fn lista_intow_z_py(obj: &Bound<'_, PyAny>) -> PyResult<HashSet<i32>> {
 fn lista_stringow_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut wynik = Vec::new();
     for x in obj.try_iter()? {
-        wynik.push(x?.str()?.to_string_lossy().into_owned());
+        wynik.push(napis_py_do_rdzen(&x?)?);
     }
     Ok(wynik)
 }
@@ -275,7 +317,8 @@ fn argv_str_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Vec<OsString>> {
     let mut wynik = Vec::new();
     for x in obj.try_iter()? {
         let x = x?;
-        wynik.push(OsString::from(x.str()?.to_string_lossy().into_owned()));
+        let wewn = napis_py_do_rdzen(&x)?;
+        wynik.push(rdzen::os_z_tekstu(&wewn));
     }
     Ok(wynik)
 }
@@ -295,8 +338,8 @@ fn env_z_py(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Map<String, Value>> {
             let mut mapa = Map::new();
             for (k, v) in std::env::vars_os() {
                 mapa.insert(
-                    k.to_string_lossy().into_owned(),
-                    Value::String(v.to_string_lossy().into_owned()),
+                    rdzen::tekst_z_os(&k),
+                    Value::String(rdzen::tekst_z_os(&v)),
                 );
             }
             Ok(mapa)
@@ -341,13 +384,21 @@ fn zaplecze_albo_domyslne<'py>(py: Python<'py>, z: Option<&Bound<'py, PyAny>>) -
 
 fn log_albo_domyslny<'py>(
     log: Option<&Bound<'py, PyAny>>,
-    modul: &Bound<'py, PyAny>,
-    domyslny: &str,
+    domyslny: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     match log {
         Some(l) if l.is_truthy()? => Ok(l.clone()),
-        _ => modul.getattr(domyslny),
+        _ => Ok(domyslny),
     }
+}
+
+fn domyslny_log<'py>(py: Python<'py>, na_stderr: bool) -> PyResult<Bound<'py, PyAny>> {
+    let slot = if na_stderr { &NA_STDERR } else { &WYPISZ };
+    if let Some(f) = slot.get(py) {
+        return Ok(f.bind(py).clone());
+    }
+    let modul = modul_odinstalowania(py)?;
+    modul.getattr(if na_stderr { "_na_stderr" } else { "_wypisz" })
 }
 
 fn atrybut_prawda(obj: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<bool> {
@@ -445,12 +496,20 @@ impl ZapleczeRdzen for PyZaplecze {
     fn odlacz(&mut self, argv: &[String], cwd: Option<&Path>) -> Result<i32, BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py: Vec<Bound<'_, PyAny>> = argv
+                .iter()
+                .map(|s| napis_rdzen_do_py(py, s))
+                .collect::<PyResult<Vec<_>>>()
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv_py).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             match cwd {
-                Some(p) => kw
-                    .set_item("cwd", p.to_string_lossy().into_owned())
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?,
+                Some(p) => {
+                    let cwd_py = napis_rdzen_do_py(py, &rdzen::tekst_sciezki(p))
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("cwd", cwd_py)
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                }
                 None => kw.set_item("cwd", py.None()).map_err(|e| wywolanie_z_pyerr(py, e))?,
             }
             let wynik = obj
@@ -463,17 +522,14 @@ impl ZapleczeRdzen for PyZaplecze {
     fn pytaj(&mut self, tekst: &str) -> Result<String, BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
+            let pytanie = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = obj
-                .call_method1("pytaj", (tekst,))
+                .call_method1("pytaj", (pytanie,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
             if wynik.is_none() || !wynik.is_truthy().map_err(|e| wywolanie_z_pyerr(py, e))? {
                 Ok(String::new())
             } else {
-                Ok(wynik
-                    .str()
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?
-                    .to_string_lossy()
-                    .into_owned())
+                napis_py_do_rdzen(&wynik).map_err(|e| wywolanie_z_pyerr(py, e))
             }
         })
     }
@@ -489,7 +545,12 @@ impl ZapleczeRdzen for PyZaplecze {
     fn wykonaj(&mut self, argv: &[String]) -> Result<(i32, String), BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py: Vec<Bound<'_, PyAny>> = argv
+                .iter()
+                .map(|s| napis_rdzen_do_py(py, s))
+                .collect::<PyResult<Vec<_>>>()
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv_py).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = obj
                 .call_method1("wykonaj", (argv_py,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -499,13 +560,8 @@ impl ZapleczeRdzen for PyZaplecze {
                 .map_err(|e| wywolanie_z_pyerr(py, e))?
                 .extract::<i32>()
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let tekst = tuple
-                .get_item(1)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                .str()
-                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                .to_string_lossy()
-                .into_owned();
+            let tekst = napis_py_do_rdzen(&tuple.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
             Ok((kod, tekst))
         })
     }
@@ -625,6 +681,7 @@ impl Sasiedzi for SasiedziPy {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = otoczenie_py(py, ot)?;
+            let powod = napis_rdzen_do_py(py, powod).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("oznacz_zatrzymanie", (u_py, ot_py, powod))
                 .map(|_| ())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
@@ -646,13 +703,8 @@ impl Sasiedzi for SasiedziPy {
             } else {
                 Some(wartosc_py(&pierwszy).map_err(|e| wywolanie_z_pyerr(py, e))?)
             };
-            let powod = tuple
-                .get_item(1)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                .str()
-                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                .to_string_lossy()
-                .into_owned();
+            let powod = napis_py_do_rdzen(&tuple.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
             Ok((stan, powod))
         })
     }
@@ -662,6 +714,7 @@ impl Sasiedzi for SasiedziPy {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = otoczenie_py(py, ot)?;
+            let powod = napis_rdzen_do_py(py, powod).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("zatrzymaj_serwis", (u_py, ot_py, powod))
                 .and_then(|x| x.extract::<bool>())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
@@ -834,18 +887,14 @@ impl Sasiedzi for SasiedziPy {
     fn korzen_polecenia(&self, tekst: &str) -> Result<Option<String>, BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("korzen_polecenia", (tekst,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
             if r.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(
-                    r.str()
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?
-                        .to_string_lossy()
-                        .into_owned(),
-                ))
+                Ok(Some(napis_py_do_rdzen(&r).map_err(|e| wywolanie_z_pyerr(py, e))?))
             }
         })
     }
@@ -883,11 +932,7 @@ impl Sasiedzi for SasiedziPy {
                         let tuple = r.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
                         let wartosc = tuple.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
                         Ok(Some(
-                            wartosc
-                                .str()
-                                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                                .to_string_lossy()
-                                .into_owned(),
+                            napis_py_do_rdzen(&wartosc).map_err(|e| wywolanie_z_pyerr(py, e))?,
                         ))
                     }
                 }
@@ -900,10 +945,11 @@ impl Sasiedzi for SasiedziPy {
     fn klucz_path(&self, wpis: &str) -> Result<String, BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.zmiany_hosta").map_err(|e| wywolanie_z_pyerr(py, e))?;
-            m.call_method1("_klucz_path", (wpis,))
-                .and_then(|v| v.str())
-                .map(|s| s.to_string_lossy().into_owned())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
+            let wpis = napis_rdzen_do_py(py, wpis).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let wynik = m
+                .call_method1("_klucz_path", (wpis,))
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            napis_py_do_rdzen(&wynik).map_err(|e| wywolanie_z_pyerr(py, e))
         })
     }
 
@@ -922,13 +968,7 @@ impl Sasiedzi for SasiedziPy {
     }
 
     fn dom(&self) -> Result<PathBuf, BladOd> {
-        Python::attach(|py| {
-            py.import("pathlib")
-                .and_then(|m| m.getattr("Path"))
-                .and_then(|k| k.call_method0("home"))
-                .and_then(|r| sciezka_z(&r))
-                .map_err(|e| wywolanie_z_pyerr(py, e))
-        })
+        jarvo_rdzen::system::dom().map_err(BladOd::Blad)
     }
 }
 
@@ -985,15 +1025,17 @@ fn przodkowie<'py>(py: Python<'py>, pid: i32, lista: &Bound<'py, PyAny>) -> PyRe
 }
 
 #[pyfunction]
-fn zawiera_sciezke(tekst: &str, katalog: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn zawiera_sciezke(tekst: &Bound<'_, PyAny>, katalog: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let tekst = napis_py_do_rdzen(tekst)?;
     let katalog = sciezka_z(katalog)?;
-    Ok(rdzen::zawiera_sciezke(tekst, &katalog))
+    Ok(rdzen::zawiera_sciezke(&tekst, &katalog))
 }
 
 #[pyfunction]
-fn w_katalogu(sciezka: &str, katalog: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn w_katalogu(sciezka: &Bound<'_, PyAny>, katalog: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let sciezka = napis_py_do_rdzen(sciezka)?;
     let katalog = sciezka_z(katalog)?;
-    Ok(rdzen::w_katalogu(sciezka, &katalog))
+    Ok(rdzen::w_katalogu(&sciezka, &katalog))
 }
 
 #[pyfunction]
@@ -1072,6 +1114,7 @@ impl rdzen::Pytanie for PytaniePy {
                 let stderr = sys.getattr("stderr")?;
                 let stdout = sys.getattr("stdout")?;
                 let strumien = if stderr.is_truthy()? { stderr } else { stdout };
+                let tekst = napis_rdzen_do_py(py, tekst)?;
                 strumien.call_method1("write", (tekst,))?;
                 strumien.call_method0("flush")?;
                 Ok(())
@@ -1099,7 +1142,7 @@ impl rdzen::Pytanie for PytaniePy {
                     return Ok(String::new());
                 }
                 let linia = stdin.call_method0("readline")?;
-                linia.extract::<String>()
+                napis_py_do_rdzen(&linia)
             })();
             match wynik {
                 Ok(s) => Ok(s),
@@ -1113,9 +1156,10 @@ impl rdzen::Pytanie for PytaniePy {
 }
 
 #[pyfunction]
-fn pytaj(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst: String = tekst.extract()?;
-    uruchom_z_przerwaniem(py, |_p| rdzen::pytaj_z(&tekst, &mut PytaniePy))
+fn pytaj<'py>(py: Python<'py>, tekst: &Bound<'_, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let tekst = napis_py_do_rdzen(tekst)?;
+    let wynik = uruchom_z_przerwaniem(py, |_p| rdzen::pytaj_z(&tekst, &mut PytaniePy))?;
+    napis_rdzen_do_py(py, &wynik)
 }
 
 #[pyfunction]
@@ -1139,16 +1183,6 @@ fn _terminal(py: Python<'_>) -> PyResult<bool> {
         }
         Err(e) => Err(e),
     }
-}
-
-#[pyfunction]
-fn _cred_windows(usun: bool) -> bool {
-    rdzen::cred_windows(usun)
-}
-
-#[pyfunction]
-fn _magazyn_posix(py: Python<'_>, usun: bool) -> PyResult<bool> {
-    uruchom_z_przerwaniem(py, |p| rdzen::magazyn_posix(usun, p))
 }
 
 #[pyfunction]
@@ -1193,6 +1227,7 @@ fn strumien(
     let log_obj = log.clone().unbind();
     let mut log_fn = |tekst: &str| -> Result<(), BladOd> {
         Python::attach(|py| {
+            let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
             log_obj
                 .bind(py)
                 .call1((tekst,))
@@ -1228,7 +1263,7 @@ fn _wpis_aplikacji<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Option<Bound<'
         return Ok(None);
     }
     match rdzen::wpis_aplikacji(nazwa) {
-        Some(m) => Ok(Some(z_json(py, &Value::Object(m))?)),
+        Some(m) => Ok(Some(z_json_rdzen(py, &Value::Object(m))?)),
         None => Ok(None),
     }
 }
@@ -1255,20 +1290,26 @@ fn env_podprocesu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, env: &Bound<'py, 
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
     let wynik = rdzen::env_podprocesu_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
-    z_json(py, &Value::Object(wynik))
+    z_json_rdzen(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
-fn inna_instalacja(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+fn inna_instalacja<'py>(
+    py: Python<'py>,
+    u: &Bound<'py, PyAny>,
+    env: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    rdzen::inna_instalacja_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))
+    let wynik = rdzen::inna_instalacja_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
 }
 
 #[pyfunction]
-fn zly_korzen(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+fn zly_korzen<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
-    rdzen::zly_korzen(&u).map_err(|e| z_bledu(py, e))
+    let wynik = rdzen::zly_korzen(&u).map_err(|e| z_bledu(py, e))?;
+    wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
 }
 
 #[pyfunction]
@@ -1278,13 +1319,18 @@ fn zainstalowane(u: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (u, env=None))]
-fn stara_instalacja(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
+fn stara_instalacja<'py>(
+    py: Python<'py>,
+    u: &Bound<'py, PyAny>,
+    env: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let env = match env {
         Some(e) if !e.is_none() => Some(slownik_py(e)?),
         _ => None,
     };
-    rdzen::stara_instalacja(&u, env.as_ref(), &SasiedziPy).map_err(|e| z_bledu(py, e))
+    let wynik = rdzen::stara_instalacja(&u, env.as_ref(), &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
 }
 
 #[pyfunction]
@@ -1347,7 +1393,7 @@ fn skan_sladow<'py>(
         klucz_zostaje,
     )
     .map_err(|e| z_bledu(py, e))?;
-    z_json(py, &Value::Object(wynik))
+    z_json_rdzen(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
@@ -1365,51 +1411,49 @@ fn stan_autostartu<'py>(
         obj: z.clone().unbind(),
     };
     let wynik = rdzen::stan_autostartu_z(&u, &mut ot, &mut z, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
-    z_json(py, &Value::Object(wynik))
+    z_json_rdzen(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
-fn _ps_napis(tekst: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = tekst.str()?.to_string_lossy().into_owned();
-    Ok(rdzen::ps_napis(&tekst))
+fn _ps_napis<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let tekst = napis_py_do_rdzen(tekst)?;
+    napis_rdzen_do_py(py, &rdzen::ps_napis(&tekst))
 }
 
 #[pyfunction]
 #[pyo3(signature = (sciezka, *, znacznik=None, korzen=None))]
-fn polecenie_runonce(
-    sciezka: &Bound<'_, PyAny>,
-    znacznik: Option<&Bound<'_, PyAny>>,
-    korzen: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
-    let sciezka = sciezka_z(sciezka)?.to_string_lossy().into_owned();
+fn polecenie_runonce<'py>(
+    py: Python<'py>,
+    sciezka: &Bound<'py, PyAny>,
+    znacznik: Option<&Bound<'py, PyAny>>,
+    korzen: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let sciezka = rdzen::tekst_sciezki(&sciezka_z(sciezka)?);
     let znacznik = match znacznik {
-        Some(z) if z.is_truthy()? => Some(z.str()?.to_string_lossy().into_owned()),
+        Some(z) if z.is_truthy()? => Some(rdzen::tekst_sciezki(&sciezka_z(z)?)),
         _ => None,
     };
     let korzen = match korzen {
-        Some(k) if k.is_truthy()? => Some(k.str()?.to_string_lossy().into_owned()),
+        Some(k) if k.is_truthy()? => Some(rdzen::tekst_sciezki(&sciezka_z(k)?)),
         _ => None,
     };
-    Ok(rdzen::polecenie_runonce(
-        &sciezka,
-        znacznik.as_deref(),
-        korzen.as_deref(),
-    ))
+    let wynik = rdzen::polecenie_runonce(&sciezka, znacznik.as_deref(), korzen.as_deref());
+    napis_rdzen_do_py(py, &wynik)
 }
 
 #[pyfunction]
 #[pyo3(signature = (pidy, sciezki_do_usuniecia, korzen, *, usun_korzen, czas=rdzen::CZAS_SPRZATANIA, runonce=true, znacznik=None))]
 #[allow(clippy::too_many_arguments)]
-fn skrypt_sprzatania(
-    py: Python<'_>,
-    pidy: &Bound<'_, PyAny>,
-    sciezki_do_usuniecia: &Bound<'_, PyAny>,
-    korzen: &Bound<'_, PyAny>,
+fn skrypt_sprzatania<'py>(
+    py: Python<'py>,
+    pidy: &Bound<'py, PyAny>,
+    sciezki_do_usuniecia: &Bound<'py, PyAny>,
+    korzen: &Bound<'py, PyAny>,
     usun_korzen: bool,
     czas: i64,
     runonce: bool,
-    znacznik: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
+    znacznik: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
     let mut pidy_v = Vec::new();
     for x in pidy.try_iter()? {
         let x = x?;
@@ -1418,14 +1462,14 @@ fn skrypt_sprzatania(
     }
     let sciezki = lista_sciezek_z_py(sciezki_do_usuniecia)?
         .into_iter()
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(|p| rdzen::tekst_sciezki(&p))
         .collect::<Vec<_>>();
-    let korzen = sciezka_z(korzen)?.to_string_lossy().into_owned();
+    let korzen = rdzen::tekst_sciezki(&sciezka_z(korzen)?);
     let znacznik = match znacznik {
-        Some(z) if z.is_truthy()? => Some(z.str()?.to_string_lossy().into_owned()),
+        Some(z) if z.is_truthy()? => Some(rdzen::tekst_sciezki(&sciezka_z(z)?)),
         _ => None,
     };
-    Ok(rdzen::skrypt_sprzatania(
+    let wynik = rdzen::skrypt_sprzatania(
         &pidy_v,
         &sciezki,
         &korzen,
@@ -1433,12 +1477,16 @@ fn skrypt_sprzatania(
         czas,
         runonce,
         znacznik.as_deref(),
-    ))
+    );
+    napis_rdzen_do_py(py, &wynik)
 }
 
 #[pyfunction]
-fn argv_sprzatania(skrypt: &str) -> Vec<String> {
+fn argv_sprzatania<'py>(py: Python<'py>, skrypt: &str) -> PyResult<Vec<Bound<'py, PyAny>>> {
     rdzen::argv_sprzatania(skrypt)
+        .iter()
+        .map(|s| napis_rdzen_do_py(py, s))
+        .collect()
 }
 
 #[pyfunction]
@@ -1446,27 +1494,15 @@ fn _python_w_korzeniu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<O
     let u = uklad_z(u)?;
     let sys = py.import("sys")?;
     let base_prefix = match sys.getattr("base_prefix") {
-        Ok(v) if !v.is_none() && v.is_truthy().unwrap_or(false) => {
-            v.str().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-        }
+        Ok(v) if !v.is_none() && v.is_truthy().unwrap_or(false) => napis_py_do_rdzen(&v)?,
         _ => String::new(),
     };
-    let executable = sys
-        .getattr("executable")
-        .and_then(|v| v.str())
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let executable = match sys.getattr("executable") {
+        Ok(v) if !v.is_none() => napis_py_do_rdzen(&v)?,
+        _ => String::new(),
+    };
     let wynik = rdzen::python_w_korzeniu_z(&u, &base_prefix, &executable).map_err(|e| z_bledu(py, e))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
-}
-
-#[pyfunction]
-fn _tak(odp: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
-    let tekst = match odp {
-        Some(o) if o.is_truthy()? => Some(o.str()?.to_string_lossy().into_owned()),
-        _ => None,
-    };
-    Ok(rdzen::czy_tak(tekst.as_deref()))
 }
 
 #[pyfunction]
@@ -1485,29 +1521,6 @@ fn _na_stderr(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<()> {
     kw.set_item("file", stderr)?;
     kw.set_item("flush", true)?;
     print.call((tekst.clone(),), Some(&kw)).map(|_| ())
-}
-
-#[pyfunction]
-fn _dluga(p: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = p.str()?.to_string_lossy().into_owned();
-    Ok(rdzen::dluga(Path::new(&tekst)))
-}
-
-#[pyfunction]
-fn _krotka(s: &str) -> String {
-    rdzen::krotka(s)
-}
-
-#[pyfunction]
-fn _klucz(p: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = p.str()?.to_string_lossy().into_owned();
-    Ok(rdzen::klucz(Path::new(&tekst)))
-}
-
-#[pyfunction]
-fn _postaci(p: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    let tekst = p.str()?.to_string_lossy().into_owned();
-    Ok(rdzen::postaci(Path::new(&tekst)))
 }
 
 fn odinstaluj_wewnatrz(
@@ -1530,6 +1543,7 @@ fn odinstaluj_wewnatrz(
     let log_obj = log_py.clone().unbind();
     let mut log = |tekst: &str| -> Result<(), BladOd> {
         Python::attach(|py| {
+            let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
             log_obj
                 .bind(py)
                 .call1((tekst,))
@@ -1556,10 +1570,10 @@ fn odinstaluj<'py>(
 ) -> PyResult<(i32, Bound<'py, PyAny>)> {
     let ot_py = otoczenie_albo_domyslne(py, ot)?;
     let z_py = zaplecze_albo_domyslne(py, zaplecze)?;
-    let modul = modul_odinstalowania(py)?;
-    let log_py = log_albo_domyslny(log, &modul, "_wypisz")?;
+    let domyslny = domyslny_log(py, false)?;
+    let log_py = log_albo_domyslny(log, domyslny)?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
-    let raport_py = z_json(py, &raport)?;
+    let raport_py = z_json_rdzen(py, &raport)?;
     Ok((kod, raport_py))
 }
 
@@ -1577,12 +1591,11 @@ fn polecenie(
     let tak = atrybut_prawda(a, "tak")?;
     let ot_py = otoczenie_albo_domyslne(py, Some(ot))?;
     let z_py = zaplecze_albo_domyslne(py, zaplecze)?;
-    let modul = modul_odinstalowania(py)?;
-    let domyslny = if jako_json { "_na_stderr" } else { "_wypisz" };
-    let log_py = log_albo_domyslny(None, &modul, domyslny)?;
+    let domyslny = domyslny_log(py, jako_json)?;
+    let log_py = log_albo_domyslny(None, domyslny)?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
     if jako_json {
-        let raport_py = z_json(py, &raport)?;
+        let raport_py = z_json_rdzen(py, &raport)?;
         let json_mod = py.import("json")?;
         let kw = PyDict::new(py);
         kw.set_item("ensure_ascii", false)?;
@@ -1622,6 +1635,7 @@ impl OdinstalowaniePy {
         let log_obj = self.log.clone_ref(py);
         let mut log = |tekst: &str| -> Result<(), BladOd> {
             Python::attach(|py| {
+                let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 log_obj
                     .bind(py)
                     .call1((tekst,))
@@ -1661,7 +1675,7 @@ impl OdinstalowaniePy {
     #[getter]
     fn raport<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let raport = self.stan.borrow().raport.clone();
-        z_json(py, &Value::Object(raport))
+        z_json_rdzen(py, &Value::Object(raport))
     }
 
     #[getter]
@@ -1729,14 +1743,16 @@ fn dodaj_zapl(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     let dataclasses = py.import("dataclasses")?;
     let pola = PyList::new(py, Vec::<String>::new())?;
     let wykonaj = wrap_pyfunction!(_wykonaj_domyslnie, m)?;
+    let terminal = wrap_pyfunction!(_terminal, m)?;
+    let usun_aplikacje = wrap_pyfunction!(_usun_wpis_aplikacji, m)?;
     pola.append(("procesy", "object", m.getattr("procesy")?))?;
     pola.append(("zakoncz", "object", m.getattr("zakoncz")?))?;
     pola.append(("odlacz", "object", m.getattr("uruchom_odlaczony")?))?;
     pola.append(("pytaj", "object", m.getattr("pytaj")?))?;
-    pola.append(("terminal", "object", m.getattr("_terminal")?))?;
+    pola.append(("terminal", "object", terminal))?;
     pola.append(("wykonaj", "object", wykonaj))?;
     pola.append(("aplikacje", "object", m.getattr("_wpis_aplikacji")?))?;
-    pola.append(("usun_aplikacje", "object", m.getattr("_usun_wpis_aplikacji")?))?;
+    pola.append(("usun_aplikacje", "object", usun_aplikacje))?;
     pola.append(("klucz_jest", "object", m.getattr("klucz_github_jest")?))?;
     pola.append(("usun_klucz", "object", m.getattr("usun_klucz_github")?))?;
     pola.append(("sesja", "object", m.getattr("sesja_procesu")?))?;
@@ -1771,9 +1787,7 @@ struct ProcesPy {
     pid: i32,
     #[pyo3(get)]
     rodzic: i32,
-    #[pyo3(get)]
     program: String,
-    #[pyo3(get)]
     polecenie: String,
     #[pyo3(get)]
     start: Option<i64>,
@@ -1782,40 +1796,62 @@ struct ProcesPy {
 #[pymethods]
 impl ProcesPy {
     #[new]
-    #[pyo3(signature = (pid, rodzic, program, polecenie="", start=None))]
-    fn new(pid: i32, rodzic: i32, program: String, polecenie: &str, start: Option<i64>) -> Self {
-        ProcesPy {
+    #[pyo3(signature = (pid, rodzic, program, polecenie=None, start=None))]
+    fn new(
+        pid: i32,
+        rodzic: i32,
+        program: &Bound<'_, PyAny>,
+        polecenie: Option<&Bound<'_, PyAny>>,
+        start: Option<i64>,
+    ) -> PyResult<Self> {
+        Ok(ProcesPy {
             pid,
             rodzic,
-            program,
-            polecenie: polecenie.to_owned(),
+            program: napis_py_do_rdzen(program)?,
+            polecenie: match polecenie {
+                Some(p) => napis_py_do_rdzen(p)?,
+                None => String::new(),
+            },
             start,
-        }
+        })
     }
 
-    fn opis(&self) -> String {
-        rdzen::Proces {
+    #[getter]
+    fn program<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        napis_rdzen_do_py(py, &self.program)
+    }
+
+    #[getter]
+    fn polecenie<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        napis_rdzen_do_py(py, &self.polecenie)
+    }
+
+    fn opis<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let opis = rdzen::Proces {
             pid: self.pid,
             rodzic: self.rodzic,
             program: self.program.clone(),
             polecenie: self.polecenie.clone(),
             start: self.start,
         }
-        .opis()
+        .opis();
+        napis_rdzen_do_py(py, &opis)
     }
 
-    fn __repr__(&self) -> String {
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         let start = match self.start {
             Some(n) => n.to_string(),
             None => "None".to_owned(),
         };
-        format!(
-            "Proces(pid={}, rodzic={}, program={}, polecenie={}, start={start})",
-            self.pid,
-            self.rodzic,
-            jarvo_rdzen::system::repr_napisu(&self.program),
-            jarvo_rdzen::system::repr_napisu(&self.polecenie),
-        )
+        let program = napis_rdzen_do_py(py, &self.program)?;
+        let polecenie = napis_rdzen_do_py(py, &self.polecenie)?;
+        let repr = py.import("builtins")?.getattr("repr")?;
+        let program = repr.call1((program,))?.extract::<String>()?;
+        let polecenie = repr.call1((polecenie,))?.extract::<String>()?;
+        Ok(format!(
+            "Proces(pid={}, rodzic={}, program={program}, polecenie={polecenie}, start={start})",
+            self.pid, self.rodzic,
+        ))
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
@@ -1871,9 +1907,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(usun_drzewo, m)?)?;
     m.add_function(wrap_pyfunction!(rozmiar, m)?)?;
     m.add_function(wrap_pyfunction!(pytaj, m)?)?;
-    m.add_function(wrap_pyfunction!(_terminal, m)?)?;
-    m.add_function(wrap_pyfunction!(_cred_windows, m)?)?;
-    m.add_function(wrap_pyfunction!(_magazyn_posix, m)?)?;
     m.add_function(wrap_pyfunction!(klucz_github_jest, m)?)?;
     m.add_function(wrap_pyfunction!(usun_klucz_github, m)?)?;
     m.add_function(wrap_pyfunction!(rada_klucza, m)?)?;
@@ -1881,7 +1914,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(strumien, m)?)?;
     m.add_function(wrap_pyfunction!(przechwyc, m)?)?;
     m.add_function(wrap_pyfunction!(_wpis_aplikacji, m)?)?;
-    m.add_function(wrap_pyfunction!(_usun_wpis_aplikacji, m)?)?;
     m.add_function(wrap_pyfunction!(uklad_instalacji, m)?)?;
     m.add_function(wrap_pyfunction!(env_podprocesu, m)?)?;
     m.add_function(wrap_pyfunction!(inna_instalacja, m)?)?;
@@ -1896,15 +1928,12 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(skrypt_sprzatania, m)?)?;
     m.add_function(wrap_pyfunction!(argv_sprzatania, m)?)?;
     m.add_function(wrap_pyfunction!(_python_w_korzeniu, m)?)?;
-    m.add_function(wrap_pyfunction!(_tak, m)?)?;
-    m.add_function(wrap_pyfunction!(_wypisz, m)?)?;
-    m.add_function(wrap_pyfunction!(_na_stderr, m)?)?;
-    m.add_function(wrap_pyfunction!(_dluga, m)?)?;
-    m.add_function(wrap_pyfunction!(_krotka, m)?)?;
-    m.add_function(wrap_pyfunction!(_klucz, m)?)?;
-    m.add_function(wrap_pyfunction!(_postaci, m)?)?;
     m.add_function(wrap_pyfunction!(odinstaluj, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie, m)?)?;
+    let wypisz = wrap_pyfunction!(_wypisz, m)?;
+    let _ = WYPISZ.set(py, wypisz.into_any().unbind());
+    let na_stderr = wrap_pyfunction!(_na_stderr, m)?;
+    let _ = NA_STDERR.set(py, na_stderr.into_any().unbind());
 
     m.add_class::<ProcesPy>()?;
     m.add_class::<OdinstalowaniePy>()?;
