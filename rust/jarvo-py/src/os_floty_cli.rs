@@ -6,7 +6,6 @@ use jarvo_rdzen::os_floty_cli as rdzen;
 use jarvo_rdzen::os_floty_cli::{
     ArgumentyFlota, ArgumentyStop, Kod, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
 };
-use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
@@ -241,63 +240,6 @@ impl ZaleznosciStop<BladWywolania> for ZaleznosciStopPy<'_> {
     }
 }
 
-/// `srodowisko.biezace(u)` z pełnym układem dla częściowego obiektu `u` (testy i wywołania z jednym polem).
-fn u_dla_srodowiska<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let mut wartosci: Vec<Option<Bound<'py, PyAny>>> = Vec::with_capacity(Uklad::POLA.len());
-    let mut brak = false;
-    for nazwa in Uklad::POLA {
-        match u.getattr(nazwa) {
-            Ok(w) => wartosci.push(Some(w)),
-            Err(e) if e.is_instance_of::<PyAttributeError>(py) => {
-                wartosci.push(None);
-                brak = true;
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    if !brak {
-        return Ok(u.clone());
-    }
-    let path = py.import("pathlib")?.getattr("Path")?;
-    let mut root = wartosci[0].clone();
-    if root.is_none() {
-        if let Some(dane) = &wartosci[2] {
-            root = Some(path.call1((dane,))?.getattr("parent")?);
-        } else {
-            match u.getattr("jarvo_dane") {
-                Ok(jarvo_dane) => {
-                    let p = path.call1((jarvo_dane,))?;
-                    root = Some(p.getattr("parent")?.getattr("parent")?);
-                }
-                Err(e) if e.is_instance_of::<PyAttributeError>(py) => {}
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    let kwargs = PyDict::new(py);
-    if let Some(w) = &root {
-        kwargs.set_item("root", w)?;
-    }
-    if let Some(w) = &wartosci[1] {
-        kwargs.set_item("program", w)?;
-    }
-    if let Some(w) = &wartosci[2] {
-        kwargs.set_item("dane", w)?;
-    }
-    if let Some(w) = &wartosci[3] {
-        kwargs.set_item("stan", w)?;
-    }
-    for (i, nazwa) in [(4, "logi"), (5, "cache"), (6, "build")] {
-        if let Some(w) = &wartosci[i] {
-            kwargs.set_item(nazwa, w)?;
-        } else if let Some(r) = &root {
-            let w = path.call1((r,))?.call_method1("__truediv__", (nazwa,))?;
-            kwargs.set_item(nazwa, w)?;
-        }
-    }
-    py.import("types")?.getattr("SimpleNamespace")?.call((), Some(&kwargs))
-}
-
 struct ZaleznosciOdwolaniaPy<'py> {
     py: Python<'py>,
     u: Bound<'py, PyAny>,
@@ -364,10 +306,9 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
     fn biezace(&mut self) -> Result<Value, BladWywolania> {
         let py = self.py;
         let srodowisko = py.import("jarvo.srodowisko").map_err(BladWywolania)?;
-        let u = u_dla_srodowiska(py, &self.u).map_err(BladWywolania)?;
         let wynik = srodowisko
             .getattr("biezace")
-            .and_then(|f| f.call1((u,)))
+            .and_then(|f| f.call1((&self.u,)))
             .map_err(BladWywolania)?;
         wartosc_py(&wynik).map_err(BladWywolania)
     }
