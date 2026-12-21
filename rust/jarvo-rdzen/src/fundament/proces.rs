@@ -1,7 +1,7 @@
 //! Proces z własnym drzewem. Limit i przerwanie obejmują też potoki odziedziczone przez potomków.
 
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, BufRead, Read};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{LazyLock, mpsc};
@@ -253,6 +253,48 @@ pub fn blad_startu(cmd: &Command, e: io::Error, opis: Option<&str>) -> Blad {
     Blad::komunikat(Rodzaj::Hermes, tekst)
 }
 
+/// Surowy log polecenia, bez filtra postępu i bez buforowania do końca procesu.
+pub fn wiersze<E: From<Blad>>(
+    cmd: &mut Command,
+    limit: Duration,
+    log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<i32, E> {
+    let (mut drzewo, odczyt) =
+        Drzewo::start_razem(cmd, false).map_err(|e| Blad::systemu(e, Path::new(cmd.get_program())))?;
+    let (tx, rx) = mpsc::sync_channel(64);
+    thread::spawn(move || {
+        for linia in io::BufReader::new(odczyt).split(b'\n') {
+            if tx.send(linia).is_err() {
+                break;
+            }
+        }
+    });
+    let start = Instant::now();
+    loop {
+        przerwanie()?;
+        let pozostalo = limit.saturating_sub(start.elapsed());
+        if pozostalo.is_zero() {
+            return Ok(124);
+        }
+        let takt = pozostalo.min(Duration::from_millis(50));
+        match rx.recv_timeout(takt) {
+            Ok(w) => {
+                let dane = w.map_err(Blad::bez_sciezki)?;
+                log(String::from_utf8_lossy(&dane).trim_end_matches('\r'))?;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if let Some(status) = drzewo.dziecko.try_wait().map_err(Blad::bez_sciezki)? {
+                    drzewo.zakonczone = true;
+                    return Ok(kod(status));
+                }
+                thread::sleep(takt);
+            }
+        }
+    }
+}
+
 /// Wiersze stdout i stderr z filtrem logu oraz ostatnie 40 wierszy do diagnostyki.
 pub fn strumien<E: From<Blad>>(
     cmd: &mut Command,
@@ -340,6 +382,24 @@ mod testy {
         let (kod, ogon) = strumien::<Blad>(&mut cmd, false, log, &mut |_| Ok(false), &mut || Ok(())).unwrap();
         assert_eq!(kod, 3);
         assert_eq!(ogon, ["a", "b", "c"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blad_logu_przerywa_pracujace_polecenie() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", r"printf '\na\r\n'; echo b >&2; sleep 30"]);
+        let mut wpisy = Vec::new();
+        let mut log = |s: &str| {
+            wpisy.push(s.to_owned());
+            if s == "b" {
+                return Err(Blad::komunikat(Rodzaj::System, "przerwany zapis"));
+            }
+            Ok(())
+        };
+        let blad = wiersze(&mut cmd, Duration::from_secs(5), &mut log, &mut || Ok(())).unwrap_err();
+        assert_eq!(blad.to_string(), "przerwany zapis");
+        assert_eq!(wpisy, ["", "a", "b"]);
     }
 
     #[cfg(unix)]
