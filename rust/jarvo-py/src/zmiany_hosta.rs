@@ -2,8 +2,8 @@
 
 use std::io;
 
-use jarvo_rdzen::zmiany_hosta as rdzen;
 use jarvo_rdzen::system;
+use jarvo_rdzen::zmiany_hosta as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyFileNotFoundError, PyOSError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
@@ -186,7 +186,11 @@ pub(crate) fn wykonaj_z_py(obiekt: &Py<PyAny>, argv: &[String]) -> Result<(i32, 
             .map_err(BladWywolania)?;
         let lista = PyList::new(py, lista).map_err(BladWywolania)?;
         let wynik = obiekt.bind(py).call1((lista,)).map_err(BladWywolania)?;
-        let kod = wynik.get_item(0).map_err(BladWywolania)?.extract::<i32>().map_err(BladWywolania)?;
+        let kod = wynik
+            .get_item(0)
+            .map_err(BladWywolania)?
+            .extract::<i32>()
+            .map_err(BladWywolania)?;
         let wyj_obj = wynik.get_item(1).map_err(BladWywolania)?;
         let wyj = napis_py_do_rdzen(&wyj_obj).map_err(BladWywolania)?;
         Ok((kod, wyj))
@@ -257,7 +261,11 @@ pub(crate) fn domyslny_rejestr(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(Py::new(py, Rejestr)?.into_any())
 }
 
-pub(crate) fn rejestr_z(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>, wymagaj: bool) -> PyResult<Option<Py<PyAny>>> {
+pub(crate) fn rejestr_z(
+    py: Python<'_>,
+    rejestr: Option<&Bound<'_, PyAny>>,
+    wymagaj: bool,
+) -> PyResult<Option<Py<PyAny>>> {
     match rejestr {
         Some(r) if !r.is_none() && (!wymagaj || r.is_truthy()?) => Ok(Some(r.clone().unbind())),
         Some(r) if !r.is_none() && !wymagaj => Ok(Some(r.clone().unbind())),
@@ -366,11 +374,7 @@ fn _sha(dane: &Bound<'_, PyAny>) -> PyResult<String> {
 /// Szczegóły wpisu jako JSON: Path -> str, krotki -> listy; pole o nazwie jak TOKEN czy KLUCZ to błąd.
 #[pyfunction]
 #[pyo3(signature = (wartosc, klucz=""))]
-fn _jawne<'py>(
-    py: Python<'py>,
-    wartosc: &Bound<'py, PyAny>,
-    klucz: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _jawne<'py>(py: Python<'py>, wartosc: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
     let kody: Vec<u32> = klucz.chars().map(|c| c as u32).collect();
     let klucz = rdzen::napis_z_kodow(&kody);
     let v = py_do_json(py, wartosc, &klucz, true)?;
@@ -425,13 +429,8 @@ fn dopisz<'py>(
         None => Value::Object(Map::new()),
     };
     let wynik = z_przerwaniem!(py, |cb| rdzen::dopisz_z_rodzajami::<BladWywolania>(
-        &u,
-        &rodzaj,
-        &rodzaje,
-        szczegoly,
-        cb,
-    ))
-    ?;
+        &u, &rodzaj, &rodzaje, szczegoly, cb,
+    ))?;
     z_json_zmiany(py, &wynik)
 }
 
@@ -450,28 +449,29 @@ fn zapomnij(
         Some(d) => py_do_json(py, d.as_any(), "", true)?,
         None => Value::Object(Map::new()),
     };
-    let wynik = z_przerwaniem!(py, |cb| rdzen::zapomnij::<BladWywolania>(
-        &u,
-        &rodzaj,
-        szczegoly,
-        cb,
-    ))?;
+    let wynik = z_przerwaniem!(py, |cb| rdzen::zapomnij::<BladWywolania>(&u, &rodzaj, szczegoly, cb,))?;
     Ok(wynik)
 }
 
 /// Cofa zmiany z dziennika od końca, tylko tam, gdzie dalej jest nasza wartość.
 #[pyfunction]
-#[pyo3(signature = (u, wykonaj=domyslny_wykonaj(), *, rodzaje=None, rejestr=None, log=domyslny_log()))]
+#[pyo3(signature = (u, wykonaj=None, *, rodzaje=None, rejestr=None, log=domyslny_log()))]
 fn cofnij<'py>(
     py: Python<'py>,
     u: &Bound<'py, PyAny>,
-    wykonaj: Py<PyAny>,
+    wykonaj: Option<Py<PyAny>>,
     rodzaje: Option<&Bound<'py, PyAny>>,
     rejestr: Option<&Bound<'py, PyAny>>,
     log: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
-    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy { obiekt: r.clone().unbind() });
+    let wykonaj = match wykonaj {
+        Some(w) if !w.is_none(py) => w,
+        _ => domyslny_wykonaj(),
+    };
+    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy {
+        obiekt: r.clone().unbind(),
+    });
     let log_obiekt = if !log.is_none(py) && log.bind(py).is_truthy()? {
         Some(log)
     } else {
@@ -551,7 +551,9 @@ fn _cofnij_jeden(
 ) -> PyResult<(String, String)> {
     let u = uklad_z(u)?;
     let w = slownik_json(py, w)?;
-    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy { obiekt: r.clone().unbind() });
+    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy {
+        obiekt: r.clone().unbind(),
+    });
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     let wynik = rdzen::cofnij_jeden::<BladWywolania>(
         &u,
@@ -599,21 +601,14 @@ fn katalog_przed_zmiana<'py>(
         lista.push(napis_py_do_rdzen(&d?)?);
     }
     let wynik = z_przerwaniem!(py, |cb| rdzen::katalog_przed_zmiana::<BladWywolania>(
-        &u,
-        &cel,
-        &lista,
-        cb,
+        &u, &cel, &lista, cb,
     ))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
 }
 
 /// Usuwa katalog założony przez program Jarva, gdy są w nim tylko dozwolone ścieżki.
 #[pyfunction]
-fn _cofnij_katalog(
-    py: Python<'_>,
-    p: &Bound<'_, PyAny>,
-    dozwolone: &Bound<'_, PyAny>,
-) -> PyResult<(String, String)> {
+fn _cofnij_katalog(py: Python<'_>, p: &Bound<'_, PyAny>, dozwolone: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
     let p = sciezka_z(p)?;
     let mut lista = Vec::new();
     for d in dozwolone.try_iter()? {
@@ -636,11 +631,7 @@ fn zapisz_plik(
     let sciezka = sciezka_z(sciezka)?;
     let dane = tresc_bajty(tresc)?;
     let wynik = z_przerwaniem!(py, |cb| rdzen::zapisz_plik::<BladWywolania>(
-        &u,
-        &sciezka,
-        &dane,
-        tryb,
-        cb,
+        &u, &sciezka, &dane, tryb, cb,
     ))?;
     Ok(wynik)
 }
@@ -656,11 +647,7 @@ fn _cofnij_plik(py: Python<'_>, p: &Bound<'_, PyAny>, sha: &Bound<'_, PyAny>) ->
 /// Blok w pliku startowym powłoki.
 #[pyfunction]
 #[pyo3(signature = (tresc, znacznik="jarvo"))]
-fn blok_rc<'py>(
-    py: Python<'py>,
-    tresc: &Bound<'py, PyAny>,
-    znacznik: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn blok_rc<'py>(py: Python<'py>, tresc: &Bound<'py, PyAny>, znacznik: &str) -> PyResult<Bound<'py, PyAny>> {
     let tresc = napis_py_do_rdzen(&tresc.str()?)?;
     let kody: Vec<u32> = znacznik.chars().map(|c| c as u32).collect();
     let znacznik = rdzen::napis_z_kodow(&kody);
@@ -705,11 +692,7 @@ fn dodaj_blok_rc(
     let kody: Vec<u32> = znacznik.chars().map(|c| c as u32).collect();
     let znacznik = rdzen::napis_z_kodow(&kody);
     let wynik = z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(
-        &u,
-        &sciezka,
-        &tresc,
-        &znacznik,
-        cb,
+        &u, &sciezka, &tresc, &znacznik, cb,
     ))?;
     Ok(wynik)
 }
@@ -770,15 +753,10 @@ impl Rejestr {
     fn zapisz(&self, py: Python<'_>, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> PyResult<()> {
         let winreg = py.import("winreg")?;
         let hkcu = winreg.getattr("HKEY_CURRENT_USER")?;
-        let k = winreg.getattr("CreateKeyEx")?.call1((
-            hkcu,
-            klucz,
-            0,
-            winreg.getattr("KEY_SET_VALUE")?,
-        ))?;
-        let wynik = winreg
-            .getattr("SetValueEx")?
-            .call1((&k, nazwa, 0, typ, wartosc));
+        let k = winreg
+            .getattr("CreateKeyEx")?
+            .call1((hkcu, klucz, 0, winreg.getattr("KEY_SET_VALUE")?))?;
+        let wynik = winreg.getattr("SetValueEx")?.call1((&k, nazwa, 0, typ, wartosc));
         let zamknij = winreg.getattr("CloseKey")?.call1((&k,));
         let _ = zamknij;
         wynik?;
@@ -829,24 +807,14 @@ fn oglos_srodowisko(py: Python<'_>) -> PyResult<()> {
         let env: Vec<u16> = "Environment".encode_utf16().chain(Some(0)).collect();
         let mut wynik: usize = 0;
         unsafe {
-            SendMessageTimeoutW(
-                0xffff,
-                0x001a,
-                0,
-                env.as_ptr() as isize,
-                0x0002,
-                5000,
-                &mut wynik,
-            );
+            SendMessageTimeoutW(0xffff, 0x001a, 0, env.as_ptr() as isize, 0x0002, 5000, &mut wynik);
         }
         Ok(())
     }
     #[cfg(not(windows))]
     {
         let _ = py;
-        Err(PyAttributeError::new_err(
-            "module 'ctypes' has no attribute 'WinDLL'",
-        ))
+        Err(PyAttributeError::new_err("module 'ctypes' has no attribute 'WinDLL'"))
     }
 }
 

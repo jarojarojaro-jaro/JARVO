@@ -1055,7 +1055,10 @@ pub fn cofnij_jeden<E: From<Blad>>(
     }
     Ok((
         "blad".to_owned(),
-        format!("nieznany rodzaj {} (wpis z nowszej wersji Jarva?)", system::repr_napisu(rodzaj)),
+        format!(
+            "nieznany rodzaj {} (wpis z nowszej wersji Jarva?)",
+            system::repr_napisu(rodzaj)
+        ),
     ))
 }
 
@@ -1126,7 +1129,11 @@ pub fn katalog_przed_zmiana<E: From<Blad>>(
                 if rodzaj != Some("katalog") {
                     continue;
                 }
-                let gora = match w.get("szczegoly").and_then(|s| s.get("sciezka")).and_then(Value::as_str) {
+                let gora = match w
+                    .get("szczegoly")
+                    .and_then(|s| s.get("sciezka"))
+                    .and_then(Value::as_str)
+                {
                     Some(s) => sciezka_py(s),
                     None => sciezka_py(""),
                 };
@@ -1196,11 +1203,7 @@ pub fn cofnij_katalog(p: &Path, dozwolone: &[String]) -> Result<(String, String)
         .map(|d| d.trim_matches('/').to_owned())
         .filter(|d| !d.is_empty())
         .collect();
-    fn sprawdz(
-        korzen: &Path,
-        prefiks: Option<&str>,
-        prefiksy: &[String],
-    ) -> Result<Option<String>, Blad> {
+    fn sprawdz(korzen: &Path, prefiks: Option<&str>, prefiksy: &[String]) -> Result<Option<String>, Blad> {
         let wpisy = fs::read_dir(korzen).map_err(|e| Blad::systemu(e, korzen))?;
         for wpis in wpisy {
             let wpis = wpis.map_err(|e| Blad::systemu(e, korzen))?;
@@ -1210,9 +1213,7 @@ pub fn cofnij_katalog(p: &Path, dozwolone: &[String]) -> Result<(String, String)
                 None => nazwa,
             };
             let wolno = prefiksy.iter().any(|d| {
-                rel.as_str() == d.as_str()
-                    || rel.starts_with(&format!("{d}/"))
-                    || d.starts_with(&format!("{rel}/"))
+                rel.as_str() == d.as_str() || rel.starts_with(&format!("{d}/")) || d.starts_with(&format!("{rel}/"))
             });
             if !wolno {
                 return Ok(Some(rel));
@@ -1435,10 +1436,7 @@ pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, Strin
     }
     let stary = czytaj_rc(&p)?;
     let Some((start, end)) = znajdz_blok(&stary, znacznik) else {
-        return Ok((
-            "brak".to_owned(),
-            format!("{}: nie ma już bloku {znacznik}", tekst(&p)),
-        ));
+        return Ok(("brak".to_owned(), format!("{}: nie ma już bloku {znacznik}", tekst(&p))));
     };
     let blok = &stary[start..end];
     if sha_bajtow(&bajty_z_surrogateescape(blok)) != sha {
@@ -1459,11 +1457,7 @@ pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, Strin
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            p.metadata()
-                .map_err(|e| Blad::systemu(e, &p))?
-                .permissions()
-                .mode()
-                & 0o777
+            p.metadata().map_err(|e| Blad::systemu(e, &p))?.permissions().mode() & 0o777
         }
         #[cfg(not(unix))]
         {
@@ -1502,9 +1496,7 @@ pub fn dodaj_do_path<E: From<Blad>>(
     let (tekst_path, typ) = rejestr
         .czytaj(ENV, "Path")?
         .unwrap_or_else(|| (String::new(), REG_EXPAND_SZ));
-    let jest = tekst_path
-        .split(';')
-        .any(|c| klucz_path(c) == klucz_path(wartosc));
+    let jest = tekst_path.split(';').any(|c| klucz_path(c) == klucz_path(wartosc));
     let lista = wpisy(u).map_err(E::from)?;
     let ma_wpis = lista.iter().any(|w| {
         w.get("rodzaj").and_then(Value::as_str) == Some("path-uzytkownika")
@@ -1563,10 +1555,7 @@ pub fn cofnij_path<E: From<Blad>>(
         .cloned()
         .collect();
     if obecna.is_none() || zostaja.len() == czesci.len() {
-        return Ok((
-            "brak".to_owned(),
-            format!("PATH użytkownika: nie ma już {wartosc}"),
-        ));
+        return Ok(("brak".to_owned(), format!("PATH użytkownika: nie ma już {wartosc}")));
     }
     let mut nowa = zostaja.join(";");
     if srednik && !nowa.trim_matches(';').is_empty() && !nowa.ends_with(';') {
@@ -1578,10 +1567,7 @@ pub fn cofnij_path<E: From<Blad>>(
         r.usun(ENV, "Path")?;
     }
     r.oglos()?;
-    Ok((
-        "cofniete".to_owned(),
-        format!("PATH użytkownika: usunięty {wartosc}"),
-    ))
+    Ok(("cofniete".to_owned(), format!("PATH użytkownika: usunięty {wartosc}")))
 }
 
 fn czas_iso() -> String {
@@ -1611,7 +1597,12 @@ fn czas_iso() -> String {
         let (st, offset) = lokalny_czas_windows();
         return format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
-            st.0, st.1, st.2, st.3, st.4, st.5,
+            st.0,
+            st.1,
+            st.2,
+            st.3,
+            st.4,
+            st.5,
             format_offset(offset)
         );
     }
@@ -1784,9 +1775,7 @@ mod testy {
         }
 
         fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), Blad> {
-            self.wartosci
-                .borrow_mut()
-                .remove(&(klucz.to_owned(), nazwa.to_owned()));
+            self.wartosci.borrow_mut().remove(&(klucz.to_owned(), nazwa.to_owned()));
             Ok(())
         }
 
@@ -1816,7 +1805,12 @@ mod testy {
     #[test]
     fn uruchom_domyslnie_kod_wyjscia_i_brak_programu() {
         let t = Katalog::nowy();
-        let brak = vec![t.sciezka().join("nie-ma-takiego-programu").to_string_lossy().into_owned()];
+        let brak = vec![
+            t.sciezka()
+                .join("nie-ma-takiego-programu")
+                .to_string_lossy()
+                .into_owned(),
+        ];
         let mut p = brak_przerwania();
         let (kod, wyj) = uruchom_domyslnie(&brak, 5.0, &mut p).unwrap();
         assert_eq!(kod, 127);
@@ -1889,8 +1883,7 @@ mod testy {
         )
         .unwrap_err();
         assert!(blad.to_string().contains("sekretów"));
-        let blad = dopisz::<Blad>(&u, "rejestr", obiekt(&[("a", Value::Number(1.into()))]), &mut p)
-            .unwrap_err();
+        let blad = dopisz::<Blad>(&u, "rejestr", obiekt(&[("a", Value::Number(1.into()))]), &mut p).unwrap_err();
         assert!(blad.to_string().contains("nieznany rodzaj"));
         let tekst = fs::read_to_string(sciezka(&u)).unwrap();
         assert!(!tekst.contains("tajne"));
@@ -1919,17 +1912,8 @@ mod testy {
             .unwrap();
         }
         let obca_kody = [
-            '/' as u32,
-            'd' as u32,
-            'o' as u32,
-            'm' as u32,
-            '/' as u32,
-            0xdcff,
-            '-' as u32,
-            'p' as u32,
-            'l' as u32,
-            0x105,
-            'k' as u32,
+            '/' as u32, 'd' as u32, 'o' as u32, 'm' as u32, '/' as u32, 0xdcff, '-' as u32, 'p' as u32, 'l' as u32,
+            0x105, 'k' as u32,
         ];
         let obca = napis_z_kodow(&obca_kody);
         let w = dopisz::<Blad>(
@@ -1959,11 +1943,27 @@ mod testy {
         assert_eq!(kody_z_napisu(&sciezki[3]), obca_kody);
         let plik = sciezka(&u);
         let dane = fs::read(&plik).unwrap();
-        let dane_crlf = dane.replace(&b'\n', b"\r\n");
+        let mut dane_crlf = Vec::with_capacity(dane.len() + 8);
+        for bajt in &dane {
+            if *bajt == b'\n' {
+                dane_crlf.extend_from_slice(b"\r\n");
+            } else {
+                dane_crlf.push(*bajt);
+            }
+        }
         let z_bom = [b"\xef\xbb\xbf".as_slice(), dane_crlf.as_slice()].concat();
         fs::write(&plik, &z_bom).unwrap();
         assert_eq!(wpisy(&u).unwrap().len(), 4);
-        assert_eq!(zapomnij::<Blad>(&u, "plik", obiekt(&[("sciezka", napis(&obca)), ("sha256", napis("s"))]), &mut p).unwrap(), 1);
+        assert_eq!(
+            zapomnij::<Blad>(
+                &u,
+                "plik",
+                obiekt(&[("sciezka", napis(&obca)), ("sha256", napis("s"))]),
+                &mut p
+            )
+            .unwrap(),
+            1
+        );
         let tekst = fs::read_to_string(&plik).unwrap();
         assert!(tekst.contains("\\udcff"));
         assert!(tekst.contains("a\u{2028}b"));
@@ -1974,7 +1974,10 @@ mod testy {
     #[test]
     fn wiersz_json_wierny_pythonowi() {
         let v = obiekt(&[
-            ("a", Value::Array(vec![Value::Number(1.into()), Value::String("x".into())])),
+            (
+                "a",
+                Value::Array(vec![Value::Number(1.into()), Value::String("x".into())]),
+            ),
             ("b", Value::String("a\u{2028}b".into())),
         ]);
         assert_eq!(wiersz_json(&v), "{\"a\": [1, \"x\"], \"b\": \"a\u{2028}b\"}\n");
@@ -2027,12 +2030,17 @@ mod testy {
         let wpis = wpisy(&u).unwrap().pop().unwrap();
         assert_eq!(wpis["rodzaj"], "katalog");
         assert_eq!(wpis["szczegoly"]["sciezka"], tekst(&baza.join("Google")));
-        assert_eq!(wpis["szczegoly"]["dozwolone"], Value::Array(vec![napis("Chrome for Testing/Crashpad")]));
+        assert_eq!(
+            wpis["szczegoly"]["dozwolone"],
+            Value::Array(vec![napis("Chrome for Testing/Crashpad")])
+        );
         fs::create_dir_all(cel.join("Crashpad").join("reports")).unwrap();
         fs::write(cel.join("Crashpad").join("settings.dat"), b"x").unwrap();
-        assert!(katalog_przed_zmiana::<Blad>(&u, &cel, &["Crashpad".to_owned()], &mut p)
-            .unwrap()
-            .is_none());
+        assert!(
+            katalog_przed_zmiana::<Blad>(&u, &cel, &["Crashpad".to_owned()], &mut p)
+                .unwrap()
+                .is_none()
+        );
         let mut pusty = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, String::new())) };
         let mut na_opis = |e: &Blad| format!("Blad: {e}");
         let r = cofnij::<Blad>(&u, &mut pusty, None, None, None, &mut na_opis, &mut p).unwrap();
@@ -2046,10 +2054,16 @@ mod testy {
         let r = cofnij::<Blad>(&u, &mut pusty, None, None, None, &mut na_opis, &mut p).unwrap();
         assert_eq!(r[0]["wynik"], "nie-nasze");
         assert!(cel.join("Default").is_dir());
-        assert!(cofnij::<Blad>(&u, &mut pusty, None, None, None, &mut na_opis, &mut p).unwrap().is_empty());
-        assert!(katalog_przed_zmiana::<Blad>(&u, &cel, &["Crashpad".to_owned()], &mut p)
-            .unwrap()
-            .is_none());
+        assert!(
+            cofnij::<Blad>(&u, &mut pusty, None, None, None, &mut na_opis, &mut p)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            katalog_przed_zmiana::<Blad>(&u, &cel, &["Crashpad".to_owned()], &mut p)
+                .unwrap()
+                .is_none()
+        );
         assert!(wpisy(&u).unwrap().is_empty());
     }
 
@@ -2070,30 +2084,29 @@ mod testy {
         fs::create_dir_all(&cel).unwrap();
         fs::write(cel.join("config.json"), "{}").unwrap();
         fs::create_dir_all(cel.join("running")).unwrap();
-        assert!(katalog_przed_zmiana::<Blad>(
-            &u,
-            &cel,
-            &["config.json".into(), "cache".into(), "running".into()],
-            &mut p
-        )
-        .unwrap()
-        .is_none());
-        assert!(katalog_przed_zmiana::<Blad>(&u, &cel, &["running".into()], &mut p)
+        assert!(
+            katalog_przed_zmiana::<Blad>(
+                &u,
+                &cel,
+                &["config.json".into(), "cache".into(), "running".into()],
+                &mut p
+            )
             .unwrap()
-            .is_none());
+            .is_none()
+        );
+        assert!(
+            katalog_przed_zmiana::<Blad>(&u, &cel, &["running".into()], &mut p)
+                .unwrap()
+                .is_none()
+        );
         let wpis = wpisy(&u).unwrap().pop().unwrap();
         assert_eq!(
             wpis["szczegoly"]["dozwolone"],
             Value::Array(vec![napis("cache"), napis("config.json"), napis("running")])
         );
-        let gora = katalog_przed_zmiana::<Blad>(
-            &u,
-            &dom.join(".cache").join("hyperframes"),
-            &["fonts".into()],
-            &mut p,
-        )
-        .unwrap()
-        .unwrap();
+        let gora = katalog_przed_zmiana::<Blad>(&u, &dom.join(".cache").join("hyperframes"), &["fonts".into()], &mut p)
+            .unwrap()
+            .unwrap();
         fs::create_dir_all(dom.join(".cache").join("hyperframes").join("locks")).unwrap();
         katalog_przed_zmiana::<Blad>(
             &u,
@@ -2168,21 +2181,24 @@ mod testy {
         r.zapisz(
             ENV,
             "Path",
-            &format!(r"C:\Users\Michał\bin;%USERPROFILE%\.cargo\bin;{};D:\narzędzia", kat.to_uppercase()),
+            &format!(
+                r"C:\Users\Michał\bin;%USERPROFILE%\.cargo\bin;{};D:\narzędzia",
+                kat.to_uppercase()
+            ),
             REG_EXPAND_SZ,
         )
         .unwrap();
-        assert_eq!(
-            cofnij_path::<Blad>(kat, Some(&r), false).unwrap().0,
-            "cofniete"
-        );
+        assert_eq!(cofnij_path::<Blad>(kat, Some(&r), false).unwrap().0, "cofniete");
         assert_eq!(
             r.czytaj(ENV, "Path").unwrap().unwrap().0,
             r"C:\Users\Michał\bin;%USERPROFILE%\.cargo\bin;D:\narzędzia"
         );
         let pusty = RejestrTest::default();
         dodaj_do_path::<Blad>(&u, kat, &pusty, &mut p).unwrap();
-        assert_eq!(pusty.czytaj(ENV, "Path").unwrap(), Some((kat.to_owned(), REG_EXPAND_SZ)));
+        assert_eq!(
+            pusty.czytaj(ENV, "Path").unwrap(),
+            Some((kat.to_owned(), REG_EXPAND_SZ))
+        );
         cofnij_path::<Blad>(kat, Some(&pusty), false).unwrap();
         assert!(pusty.czytaj(ENV, "Path").unwrap().is_none());
         let blad = dodaj_do_path::<Blad>(&u, "C:\\a;C:\\b", &pusty, &mut p).unwrap_err();
@@ -2206,7 +2222,10 @@ mod testy {
         assert_eq!(r.czytaj(ENV, "Path").unwrap().unwrap().0, format!("{przed}{kat}"));
         assert!(!dodaj_do_path::<Blad>(&u, kat, &r, &mut p).unwrap());
         let wpis = wpisy(&u).unwrap().pop().unwrap();
-        assert_eq!(wpis["szczegoly"], obiekt(&[("wartosc", napis(kat)), ("srednik", Value::Bool(true))]));
+        assert_eq!(
+            wpis["szczegoly"],
+            obiekt(&[("wartosc", napis(kat)), ("srednik", Value::Bool(true))])
+        );
         assert_eq!(cofnij_path::<Blad>(kat, Some(&r), true).unwrap().0, "cofniete");
         assert_eq!(r.czytaj(ENV, "Path").unwrap().unwrap().0, przed);
     }
@@ -2240,16 +2259,7 @@ mod testy {
         let mut wykonaj = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, String::new())) };
         let mut na_opis = |e: &Blad| format!("Blad: {e}");
         let mut filtr = |rodzaj: &str| -> Result<bool, Blad> { Ok(rodzaj == "plik") };
-        let r = cofnij::<Blad>(
-            &u,
-            &mut wykonaj,
-            Some(&mut filtr),
-            None,
-            None,
-            &mut na_opis,
-            &mut p,
-        )
-        .unwrap();
+        let r = cofnij::<Blad>(&u, &mut wykonaj, Some(&mut filtr), None, None, &mut na_opis, &mut p).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0]["rodzaj"], "plik");
         assert!(!dom.join("a.txt").exists());
@@ -2281,8 +2291,14 @@ mod testy {
         assert_eq!(w, ["b/c/d", "b/c/e"]);
         assert!(wzgledne(cel, gora, &[]).is_err());
         assert_eq!(klucz_path(" \"C:/A/B/\" "), "c:\\a\\b");
-        assert_eq!(blok_rc("\nexport X=1\n", "jarvo"), "# >>> jarvo >>>\nexport X=1\n# <<< jarvo <<<\n");
-        assert_eq!(sha_bajtow(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410fc217796fe59b");
+        assert_eq!(
+            blok_rc("\nexport X=1\n", "jarvo"),
+            "# >>> jarvo >>>\nexport X=1\n# <<< jarvo <<<\n"
+        );
+        assert_eq!(
+            sha_bajtow(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410fc217796fe59b"
+        );
         assert_eq!(napis_z_surrogateescape(b"a\xff"), napis_z_kodow(&[b'a' as u32, 0xdcff]));
     }
 }

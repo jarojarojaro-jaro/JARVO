@@ -14,8 +14,8 @@ use serde_json::{Map, Value};
 use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, wyjatek};
 use crate::zmiany_hosta::{
-    RejestrPy, bajty_arg, domyslny_log, domyslny_rejestr, domyslny_wykonaj, napis_py_do_rdzen,
-    napis_rdzen_do_py, py_do_json, wykonaj_z_py, z_json_zmiany,
+    RejestrPy, bajty_arg, domyslny_log, domyslny_rejestr, domyslny_wykonaj, napis_py_do_rdzen, napis_rdzen_do_py,
+    py_do_json, wykonaj_z_py, z_json_zmiany,
 };
 
 pub const OPIS: &str = "Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08, D08): zadanie \
@@ -78,10 +78,7 @@ fn env_mapa(py: Python<'_>, env: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<
     Ok(mapa)
 }
 
-fn zmienne_arg(
-    py: Python<'_>,
-    zmienne: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Vec<(String, String)>>> {
+fn zmienne_arg(py: Python<'_>, zmienne: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<(String, String)>>> {
     let Some(z) = zmienne.filter(|z| !z.is_none()) else {
         return Ok(None);
     };
@@ -124,10 +121,7 @@ fn dom_arg(dom: Option<&Bound<'_, PyAny>>) -> PyResult<Option<std::path::PathBuf
     prawdziwa_sciezka(dom)
 }
 
-fn slownik_menedzera(
-    py: Python<'_>,
-    menedzer: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<HashMap<String, String>>> {
+fn slownik_menedzera(py: Python<'_>, menedzer: Option<&Bound<'_, PyAny>>) -> PyResult<Option<HashMap<String, String>>> {
     let Some(m) = menedzer.filter(|m| !m.is_none()) else {
         return Ok(None);
     };
@@ -138,10 +132,7 @@ fn slownik_menedzera(
     };
     let mut mapa = HashMap::new();
     for (k, v) in dykt.iter() {
-        mapa.insert(
-            k.str()?.to_string_lossy().into_owned(),
-            napis_py_do_rdzen(&v.str()?)?,
-        );
+        mapa.insert(k.str()?.to_string_lossy().into_owned(), napis_py_do_rdzen(&v.str()?)?);
     }
     Ok(Some(mapa))
 }
@@ -172,7 +163,6 @@ fn wywolaj_attr(
     fallback().map_err(|b| wyjatek(py, b))
 }
 
-
 fn kto_windows(py: Python<'_>) -> PyResult<String> {
     wywolaj_attr(py, "_uzytkownik_windows", rdzen::uzytkownik_windows)
 }
@@ -195,10 +185,7 @@ fn przerwa_modul(py: Python<'_>) -> PyResult<f64> {
     Ok(rdzen::PRZERWA_LAUNCHCTL)
 }
 
-fn rejestr_autostart(
-    py: Python<'_>,
-    rejestr: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Py<PyAny>>> {
+fn rejestr_autostart(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
     if let Some(r) = rejestr {
         if !r.is_none() {
             return Ok(Some(r.clone().unbind()));
@@ -249,7 +236,6 @@ fn _system(py: Python<'_>, system: Option<&str>) -> PyResult<String> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (env=None))]
 fn _env<'py>(py: Python<'py>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
     let zrodlo = match env {
         Some(e) if !e.is_none() => e.clone(),
@@ -260,7 +246,6 @@ fn _env<'py>(py: Python<'py>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Bound
 }
 
 #[pyfunction]
-#[pyo3(signature = (dom=None))]
 fn _dom<'py>(py: Python<'py>, dom: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     if let Some(d) = prawdziwa_sciezka(dom)? {
         return sciezka_py(py, &d);
@@ -289,11 +274,7 @@ fn _sha(dane: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 #[pyfunction]
-fn _argv<'py>(
-    py: Python<'py>,
-    argv: &Bound<'py, PyAny>,
-    system: &str,
-) -> PyResult<Bound<'py, PyList>> {
+fn _argv<'py>(py: Python<'py>, argv: &Bound<'py, PyAny>, system: &str) -> PyResult<Bound<'py, PyList>> {
     let lista = argv_py(py, argv)?;
     let wynik = py_wynik(py, rdzen::sprawdz_argv(&lista, system))?;
     let elementy: Vec<Bound<'py, PyAny>> = wynik
@@ -316,6 +297,12 @@ fn _przyrostek(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAn
     let u = uklad_z(u)?;
     let env = env_mapa(py, env)?;
     py_wynik(py, rdzen::przyrostek(&u, &env))
+}
+
+#[pyfunction]
+fn _konto_w_nazwie(py: Python<'_>, kto: &Bound<'_, PyAny>) -> PyResult<String> {
+    let kto = napis_py_do_rdzen(&kto.str()?)?;
+    py_wynik(py, rdzen::konto_w_nazwie(&kto))
 }
 
 #[pyfunction]
@@ -372,11 +359,7 @@ fn zmienne_uslugi<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (zmienne=None))]
-fn _zmienne<'py>(
-    py: Python<'py>,
-    zmienne: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn _zmienne<'py>(py: Python<'py>, zmienne: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyDict>> {
     let zm = zmienne_arg(py, zmienne)?;
     let wynik = py_wynik(py, rdzen::zmienne(zm.as_deref()))?;
     let dykt = PyDict::new(py);
@@ -515,15 +498,11 @@ fn _dziala_windows(py: Python<'_>, wykonaj: Py<PyAny>, nazwa: &Bound<'_, PyAny>)
 }
 
 #[pyfunction]
-#[pyo3(signature = (rejestr=None))]
 fn _rejestr(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
     rejestr_autostart_wrapper(py, rejestr)
 }
 
-fn rejestr_autostart_wrapper(
-    py: Python<'_>,
-    rejestr: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<Py<PyAny>>> {
+fn rejestr_autostart_wrapper(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
     rejestr_autostart(py, rejestr)
 }
 
@@ -538,7 +517,9 @@ fn _run_nasz(wartosc: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> PyResult<bool>
 fn _usun_run(py: Python<'_>, u: &Bound<'_, PyAny>, nazwa: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
-    let rejestr = RejestrPy { obiekt: r.clone().unbind() };
+    let rejestr = RejestrPy {
+        obiekt: r.clone().unbind(),
+    };
     rdzen::usun_run::<BladWywolania>(&u, &nazwa, &rejestr).map_err(|e| e.0)
 }
 
@@ -672,12 +653,8 @@ fn _cofnij_windows(
     let s = py_do_json(py, s, "", false)?;
     let rejestr = rejestr_wrap(py, rejestr)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    rdzen::cofnij_windows::<BladWywolania>(
-        &s,
-        &mut cb,
-        rejestr.as_ref().map(|r| r as &dyn Rejestr<BladWywolania>),
-    )
-    .map_err(|e| e.0)
+    rdzen::cofnij_windows::<BladWywolania>(&s, &mut cb, rejestr.as_ref().map(|r| r as &dyn Rejestr<BladWywolania>))
+        .map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -730,12 +707,7 @@ fn _bootstrap(
     let przerwa = przerwa_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     z_przerwaniem!(py, |p| rdzen::bootstrap::<BladWywolania>(
-        &mut cb,
-        &domena,
-        &plik,
-        proby,
-        przerwa,
-        p,
+        &mut cb, &domena, &plik, proby, przerwa, p,
     ))
 }
 
@@ -798,8 +770,7 @@ fn _macos_wylacz<'py>(
     let env = env_mapa(py, env)?;
     let uid = uid_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let wynik = rdzen::macos_wylacz::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, uid)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::macos_wylacz::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, uid).map_err(|e| e.0)?;
     z_json_zmiany(py, &wynik)
 }
 
@@ -817,17 +788,12 @@ fn _macos_stan<'py>(
     let env = env_mapa(py, env)?;
     let uid = uid_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let wynik = rdzen::macos_stan::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, uid)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::macos_stan::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, uid).map_err(|e| e.0)?;
     z_json_zmiany(py, &wynik)
 }
 
 #[pyfunction]
-fn _cofnij_macos(
-    py: Python<'_>,
-    s: &Bound<'_, PyAny>,
-    wykonaj: Py<PyAny>,
-) -> PyResult<(String, String)> {
+fn _cofnij_macos(py: Python<'_>, s: &Bound<'_, PyAny>, wykonaj: Py<PyAny>) -> PyResult<(String, String)> {
     let s = py_do_json(py, s, "", false)?;
     let uid = uid_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
@@ -845,10 +811,7 @@ fn _loginctl() -> String {
 }
 
 #[pyfunction]
-fn _menedzer<'py>(
-    py: Python<'py>,
-    wykonaj: Py<PyAny>,
-) -> PyResult<(Option<Bound<'py, PyDict>>, String)> {
+fn _menedzer<'py>(py: Python<'py>, wykonaj: Py<PyAny>) -> PyResult<(Option<Bound<'py, PyDict>>, String)> {
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     let (menedzer, wyj) = rdzen::menedzer::<BladWywolania>(&mut cb).map_err(|e| e.0)?;
     let dykt = match menedzer {
@@ -874,14 +837,8 @@ fn _kandydaci_jednostek<'py>(
     let env = env_mapa(py, env)?;
     let dom = dom_arg(dom)?;
     let menedzer = slownik_menedzera(py, menedzer)?;
-    let wynik = py_wynik(
-        py,
-        rdzen::kandydaci_jednostek(&env, dom.as_deref(), menedzer.as_ref()),
-    )?;
-    let elementy: Vec<Bound<'py, PyAny>> = wynik
-        .iter()
-        .map(|p| sciezka_py(py, p))
-        .collect::<PyResult<Vec<_>>>()?;
+    let wynik = py_wynik(py, rdzen::kandydaci_jednostek(&env, dom.as_deref(), menedzer.as_ref()))?;
+    let elementy: Vec<Bound<'py, PyAny>> = wynik.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
 
@@ -899,14 +856,8 @@ fn _katalog_jednostek<'py>(
     let menedzer = slownik_menedzera(py, menedzer)?;
     let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let p = rdzen::katalog_jednostek::<BladWywolania>(
-        &mut cb,
-        &env,
-        dom.as_deref(),
-        menedzer.as_ref(),
-        &nazwa,
-    )
-    .map_err(|e| e.0)?;
+    let p = rdzen::katalog_jednostek::<BladWywolania>(&mut cb, &env, dom.as_deref(), menedzer.as_ref(), &nazwa)
+        .map_err(|e| e.0)?;
     sciezka_py(py, &p)
 }
 
@@ -926,11 +877,7 @@ fn _obca_jednostka<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (s, *, dolar=true))]
-fn _slowo_systemd<'py>(
-    py: Python<'py>,
-    s: &Bound<'py, PyAny>,
-    dolar: bool,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _slowo_systemd<'py>(py: Python<'py>, s: &Bound<'py, PyAny>, dolar: bool) -> PyResult<Bound<'py, PyAny>> {
     let s = napis_py_do_rdzen(&s.str()?)?;
     napis_rdzen_do_py(py, &rdzen::slowo_systemd(&s, dolar))
 }
@@ -1012,8 +959,7 @@ fn _linux_wylacz<'py>(
     let dom = dom_arg(dom)?;
     let env = env_mapa(py, env)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let wynik = rdzen::linux_wylacz::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::linux_wylacz::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env).map_err(|e| e.0)?;
     z_json_zmiany(py, &wynik)
 }
 
@@ -1031,17 +977,12 @@ fn _linux_stan<'py>(
     let env = env_mapa(py, env)?;
     let kto = kto_posix(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let wynik = rdzen::linux_stan::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, &kto)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::linux_stan::<BladWywolania>(&u, &mut cb, dom.as_deref(), &env, &kto).map_err(|e| e.0)?;
     z_json_zmiany(py, &wynik)
 }
 
 #[pyfunction]
-fn _cofnij_linux(
-    py: Python<'_>,
-    s: &Bound<'_, PyAny>,
-    wykonaj: Py<PyAny>,
-) -> PyResult<(String, String)> {
+fn _cofnij_linux(py: Python<'_>, s: &Bound<'_, PyAny>, wykonaj: Py<PyAny>) -> PyResult<(String, String)> {
     let s = py_do_json(py, s, "", false)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     rdzen::cofnij_linux::<BladWywolania>(&s, &mut cb).map_err(|e| e.0)
@@ -1090,9 +1031,17 @@ fn wlacz<'py>(
         })
     };
     let mut wykonaj_cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let kto = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let uid = if s == "macos" { uid_modul(py)? } else { 0 };
-    let przerwa = if s == "macos" { przerwa_modul(py)? } else { rdzen::PRZERWA_LAUNCHCTL };
+    let przerwa = if s == "macos" {
+        przerwa_modul(py)?
+    } else {
+        rdzen::PRZERWA_LAUNCHCTL
+    };
     let log_opt_cb: Option<&mut dyn FnMut(&str) -> Result<(), BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
     let wynik = z_przerwaniem!(py, |p| rdzen::wlacz::<BladWywolania>(
@@ -1145,7 +1094,11 @@ fn wylacz<'py>(
         })
     };
     let mut wykonaj_cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let kto = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let uid = if s == "macos" { uid_modul(py)? } else { 0 };
     let log_opt_cb: Option<&mut dyn FnMut(&str) -> Result<(), BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
@@ -1182,7 +1135,11 @@ fn stan<'py>(
     let dom = dom_arg(dom)?;
     let rejestr = rejestr_wrap(py, rejestr)?;
     let mut wykonaj_cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    let kto_w = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto_w = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let kto_p = if s == "linux" { kto_posix(py)? } else { String::new() };
     let uid = if s == "macos" { uid_modul(py)? } else { 0 };
     let wynik = rdzen::stan::<BladWywolania>(
@@ -1252,9 +1209,20 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .iter()
         .map(|(n, d)| ((*n).to_owned(), d.iter().map(|s| (*s).to_owned()).collect()))
         .collect();
-    m.add("XDG", PyTuple::new(py, xdg.iter().map(|(n, d)| {
-        PyTuple::new(py, std::iter::once(PyString::new(py, n)).chain(d.iter().map(|s| PyString::new(py, s))))
-    }).collect::<PyResult<Vec<_>>>()?)?)?;
+    m.add(
+        "XDG",
+        PyTuple::new(
+            py,
+            xdg.iter()
+                .map(|(n, d)| {
+                    PyTuple::new(
+                        py,
+                        std::iter::once(PyString::new(py, n)).chain(d.iter().map(|s| PyString::new(py, s))),
+                    )
+                })
+                .collect::<PyResult<Vec<_>>>()?,
+        )?,
+    )?;
     let re = py.import("re")?;
     m.add(
         "NAZWA_ZMIENNEJ",
@@ -1270,6 +1238,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_argv, m)?)?;
     m.add_function(wrap_pyfunction!(_klucz_korzenia, m)?)?;
     m.add_function(wrap_pyfunction!(_przyrostek, m)?)?;
+    m.add_function(wrap_pyfunction!(_konto_w_nazwie, m)?)?;
     m.add_function(wrap_pyfunction!(nazwa_zadania, m)?)?;
     m.add_function(wrap_pyfunction!(etykieta_agenta, m)?)?;
     m.add_function(wrap_pyfunction!(nazwa_jednostki, m)?)?;

@@ -343,12 +343,15 @@ fn sid_podobny(s: &str) -> bool {
         return false;
     };
     let czesci: Vec<&str> = reszta.split('-').collect();
-    czesci.len() >= 2 && czesci.iter().all(|c| !c.is_empty() && c.chars().all(|z| z.is_ascii_digit()))
+    czesci.len() >= 2
+        && czesci
+            .iter()
+            .all(|c| !c.is_empty() && c.chars().all(|z| z.is_ascii_digit()))
 }
 
-fn konto_w_nazwie(kto: &str) -> String {
+pub fn konto_w_nazwie(kto: &str) -> Result<String, Blad> {
     if sid_podobny(kto) {
-        return kto.to_owned();
+        return Ok(kto.to_owned());
     }
     let po = kto.replace('\\', "-");
     let mut czytelne = String::new();
@@ -369,17 +372,13 @@ fn konto_w_nazwie(kto: &str) -> String {
         .take(40)
         .collect();
     let widoczne = if czytelne.is_empty() { "konto" } else { &czytelne };
-    let suma = zmiany_hosta::sha_napisu(&casefold(kto)).unwrap_or_default();
-    format!("{widoczne}-{}", &suma[..suma.len().min(8)])
+    let suma = zmiany_hosta::sha_napisu(&casefold(kto))?;
+    Ok(format!("{widoczne}-{}", &suma[..suma.len().min(8)]))
 }
 
 /// Windows: "Jarvo-<SID>" albo z przyrostkiem korzenia (JARVO_ROOT).
 pub fn nazwa_zadania(u: &Uklad, env: &HashMap<String, OsString>, kto: &str) -> Result<String, Blad> {
-    Ok(format!(
-        "Jarvo-{}{}",
-        konto_w_nazwie(kto),
-        przyrostek(u, env)?
-    ))
+    Ok(format!("Jarvo-{}{}", konto_w_nazwie(kto)?, przyrostek(u, env)?))
 }
 
 /// macOS: etykieta LaunchAgenta.
@@ -433,10 +432,7 @@ pub fn zmienne(zmienne: Option<&[(String, String)]>) -> Result<Vec<(String, Stri
             if !nazwa_zmiennej_ok(nazwa) || wartosc.contains('\0') || wartosc.contains('\r') || wartosc.contains('\n') {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlaWartosc,
-                    format!(
-                        "autostart: zmienna środowiska {nazwa}={}",
-                        system::repr_napisu(wartosc)
-                    ),
+                    format!("autostart: zmienna środowiska {nazwa}={}", system::repr_napisu(wartosc)),
                 ));
             }
             wynik.push((nazwa.clone(), wartosc.clone()));
@@ -451,10 +447,7 @@ pub fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
     m.insert("system".to_owned(), Value::String(system.to_owned()));
     m.insert("mechanizm".to_owned(), Value::Null);
     m.insert("nazwa".to_owned(), Value::String(nazwa.to_owned()));
-    m.insert(
-        "plik".to_owned(),
-        plik.map_or(Value::Null, |p| Value::String(tekst(p))),
-    );
+    m.insert("plik".to_owned(), plik.map_or(Value::Null, |p| Value::String(tekst(p))));
     m.insert("wlaczony".to_owned(), Value::Bool(false));
     m.insert("nasz".to_owned(), Value::Bool(false));
     m.insert("dziala".to_owned(), Value::Null);
@@ -464,9 +457,7 @@ pub fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
 
 /// Jeden wiersz dla `jarvo status`.
 pub fn opis(s: &Value) -> Result<String, Blad> {
-    let mechanizm = mapa_get(s, "mechanizm")
-        .filter(|v| prawdziwa(*v))
-        .map(wartosc_tekst);
+    let mechanizm = mapa_get(s, "mechanizm").filter(|v| prawdziwa(*v)).map(wartosc_tekst);
     let blad = mapa_get(s, "blad").filter(|v| prawdziwa(*v)).map(wartosc_tekst);
     let Some(mechanizm) = mechanizm else {
         let mut wynik = "wyłączony".to_owned();
@@ -588,13 +579,7 @@ mod win {
     #[link(name = "advapi32")]
     unsafe extern "system" {
         pub fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-        pub fn GetTokenInformation(
-            token: Handle,
-            class: i32,
-            info: *mut c_void,
-            len: u32,
-            ret: *mut u32,
-        ) -> i32;
+        pub fn GetTokenInformation(token: Handle, class: i32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
         pub fn ConvertSidToStringSidW(sid: *mut c_void, string: *mut *mut u16) -> i32;
     }
 }
@@ -618,15 +603,7 @@ pub fn sid() -> Result<String, Blad> {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
             }
             let mut bufor = vec![0u8; n as usize];
-            let ok = unsafe {
-                win::GetTokenInformation(
-                    token,
-                    1,
-                    bufor.as_mut_ptr().cast::<c_void>(),
-                    n,
-                    &mut n,
-                )
-            };
+            let ok = unsafe { win::GetTokenInformation(token, 1, bufor.as_mut_ptr().cast::<c_void>(), n, &mut n) };
             if ok == 0 {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
             }
@@ -669,8 +646,7 @@ pub fn uzytkownik_windows() -> Result<String, Blad> {
             Ok(sid) => return Ok(sid),
             Err(Blad::System { .. }) => {}
             Err(Blad::Komunikat {
-                rodzaj: Rodzaj::System,
-                ..
+                rodzaj: Rodzaj::System, ..
             }) => {}
             Err(e) => return Err(e),
         }
@@ -807,20 +783,13 @@ fn list2cmdline(argv: &[String]) -> String {
     wynik
 }
 
-fn xml_tekst(
-    argv: &[String],
-    uzytkownik: &str,
-    katalog: Option<&Path>,
-    zapasowe: bool,
-    odcisk: &str,
-) -> String {
+fn xml_tekst(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe: bool, odcisk: &str) -> String {
     let mut task = Element::nowy("Task", &[("version", "1.2"), ("xmlns", NS)]);
     {
         let info = task.dodaj("RegistrationInfo", None);
         info.dodaj("Author", Some("Jarvo"));
-        let opis = format!(
-            "Jarvo: nadzorca procesów (jarvo serwis) po zalogowaniu i po awarii. {ZNACZNIK} odcisk={odcisk}"
-        );
+        let opis =
+            format!("Jarvo: nadzorca procesów (jarvo serwis) po zalogowaniu i po awarii. {ZNACZNIK} odcisk={odcisk}");
         info.dodaj("Description", Some(&opis));
     }
     {
@@ -901,13 +870,7 @@ fn xml_tekst(
 }
 
 /// `_xml`: definicja zadania Harmonogramu jako tekst XML.
-pub fn xml(
-    argv: &[String],
-    uzytkownik: &str,
-    katalog: Option<&Path>,
-    zapasowe: bool,
-    odcisk: &str,
-) -> String {
+pub fn xml(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe: bool, odcisk: &str) -> String {
     xml_tekst(argv, uzytkownik, katalog, zapasowe, odcisk)
 }
 
@@ -930,12 +893,7 @@ pub fn xml_i_odcisk(
 }
 
 /// `xml_zadania`: definicja zadania w UTF-16 z BOM.
-pub fn xml_zadania(
-    argv: &[String],
-    uzytkownik: &str,
-    katalog: Option<&Path>,
-    zapasowe: bool,
-) -> Result<Vec<u8>, Blad> {
+pub fn xml_zadania(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe: bool) -> Result<Vec<u8>, Blad> {
     Ok(xml_i_odcisk(argv, uzytkownik, katalog, zapasowe)?.0)
 }
 
@@ -1334,8 +1292,8 @@ pub fn dziala_windows<E: From<Blad>>(
     }
     for wiersz in csv_parsuj(&wyj) {
         if wiersz.len() > 6 {
-            let wynik = system::py_strip(&wiersz[6]) == WYNIK_DZIALA
-                || casefold(system::py_strip(&wiersz[3])) == "running";
+            let wynik =
+                system::py_strip(&wiersz[6]) == WYNIK_DZIALA || casefold(system::py_strip(&wiersz[3])) == "running";
             return Ok(Some(wynik));
         }
     }
@@ -1347,11 +1305,7 @@ pub fn run_nasz(wartosc: &str, u: &Uklad) -> bool {
     w.contains(&casefold(&tekst(&u.program))) || w.contains(&casefold(&tekst(&u.root)))
 }
 
-pub fn usun_run<E: From<Blad>>(
-    u: &Uklad,
-    nazwa: &str,
-    rejestr: &dyn Rejestr<E>,
-) -> Result<bool, E> {
+pub fn usun_run<E: From<Blad>>(u: &Uklad, nazwa: &str, rejestr: &dyn Rejestr<E>) -> Result<bool, E> {
     let obecna = rejestr.czytaj(KLUCZ_RUN, nazwa)?;
     let Some((wartosc, _)) = obecna else {
         return Ok(false);
@@ -1434,13 +1388,7 @@ pub fn windows_wlacz<E: From<Blad>>(
                 let wyzw = napisy_z_value(z.get("wylaczone_wyzwalacze")).map_err(E::from)?;
                 if wyzw.is_empty() {
                     let sch = schtasks();
-                    let (kod, wyj) = wykonaj(&[
-                        sch,
-                        "/Change".into(),
-                        "/TN".into(),
-                        nazwa.clone(),
-                        "/ENABLE".into(),
-                    ])?;
+                    let (kod, wyj) = wykonaj(&[sch, "/Change".into(), "/TN".into(), nazwa.clone(), "/ENABLE".into()])?;
                     if kod == 0 {
                         wynik.insert("zmieniony".to_owned(), Value::Bool(true));
                         zarejestrowane = true;
@@ -1539,9 +1487,7 @@ pub fn windows_run<E: From<Blad>>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, E> {
     let Some(r) = rejestr else {
-        return Err(E::from(blad_autostartu(format!(
-            "Harmonogram zadań odmówił: {powod}"
-        ))));
+        return Err(E::from(blad_autostartu(format!("Harmonogram zadań odmówił: {powod}"))));
     };
     let wartosc = list2cmdline(argv);
     let obecna = r.czytaj(KLUCZ_RUN, nazwa)?;
@@ -1621,13 +1567,7 @@ pub fn windows_wylacz<E: From<Blad>>(
             }
         } else {
             let sch = schtasks();
-            let (kod, wyj) = wykonaj(&[
-                sch,
-                "/Delete".into(),
-                "/TN".into(),
-                nazwa.clone(),
-                "/F".into(),
-            ])?;
+            let (kod, wyj) = wykonaj(&[sch, "/Delete".into(), "/TN".into(), nazwa.clone(), "/F".into()])?;
             if kod != 0 {
                 return Err(E::from(blad_autostartu(format!(
                     "schtasks /Delete /TN {nazwa}: {}",
@@ -1679,7 +1619,9 @@ pub fn windows_stan<E: From<Blad>>(
         );
         wynik.insert(
             "ustawienia".to_owned(),
-            z.get("ustawienia").cloned().unwrap_or_else(|| Value::Object(Map::new())),
+            z.get("ustawienia")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Map::new())),
         );
         wynik.insert("wyzwalacze".to_owned(), tablica_napisow(&wyzw));
         wynik.insert("wylaczone_wyzwalacze".to_owned(), tablica_napisow(&wylaczone));
@@ -1691,10 +1633,7 @@ pub fn windows_stan<E: From<Blad>>(
             "argumenty".to_owned(),
             Value::String(pole_napis(z, "argumenty").map_err(E::from)?.to_owned()),
         );
-        wynik.insert(
-            "dziala".to_owned(),
-            dziala.map_or(Value::Null, Value::Bool),
-        );
+        wynik.insert("dziala".to_owned(), dziala.map_or(Value::Null, Value::Bool));
         return Ok(Value::Object(wynik));
     }
     if jest == "nieczytelne" {
@@ -1740,10 +1679,7 @@ pub fn cofnij_windows<E: From<Blad>>(
         };
         let obecna = r.czytaj(KLUCZ_RUN, nazwa)?;
         let Some((wartosc, _)) = obecna else {
-            return Ok((
-                "brak".to_owned(),
-                format!("wpis HKCU Run {nazwa}: już go nie ma"),
-            ));
+            return Ok(("brak".to_owned(), format!("wpis HKCU Run {nazwa}: już go nie ma")));
         };
         if wartosc != pole_napis(s, "wartosc").map_err(E::from)? {
             return Ok((
@@ -1752,10 +1688,7 @@ pub fn cofnij_windows<E: From<Blad>>(
             ));
         }
         r.usun(KLUCZ_RUN, nazwa)?;
-        return Ok((
-            "cofniete".to_owned(),
-            format!("wpis HKCU Run {nazwa}: usunięty"),
-        ));
+        return Ok(("cofniete".to_owned(), format!("wpis HKCU Run {nazwa}: usunięty")));
     }
     let (jest, z) = zadanie(wykonaj, nazwa)?;
     if jest == "brak" {
@@ -1773,7 +1706,10 @@ pub fn cofnij_windows<E: From<Blad>>(
     }
     let z = z.as_ref().unwrap();
     let odcisk = pole_napis(s, "odcisk").map_err(E::from)?;
-    if !pole_napis(z, "opis").map_err(E::from)?.contains(&format!("odcisk={odcisk}")) {
+    if !pole_napis(z, "opis")
+        .map_err(E::from)?
+        .contains(&format!("odcisk={odcisk}"))
+    {
         return Ok((
             "nie-nasze".to_owned(),
             format!("zadanie Harmonogramu {nazwa}: to już inna definicja, zostaje"),
@@ -1787,10 +1723,7 @@ pub fn cofnij_windows<E: From<Blad>>(
             format!("schtasks /Delete /TN {nazwa}: {}", linia(&wyj)),
         ));
     }
-    Ok((
-        "cofniete".to_owned(),
-        format!("zadanie Harmonogramu {nazwa}: usunięte"),
-    ))
+    Ok(("cofniete".to_owned(), format!("zadanie Harmonogramu {nazwa}: usunięte")))
 }
 
 /// `_uid`: identyfikator użytkownika POSIX albo 0 poza nim.
@@ -1808,7 +1741,10 @@ pub fn uid() -> i64 {
 /// `_plik_agenta`: `~/Library/LaunchAgents/<etykieta>.plist`.
 pub fn plik_agenta(dom: Option<&Path>, etykieta: &str) -> Result<PathBuf, Blad> {
     let dom = dom_sciezka(dom)?;
-    Ok(zlacz_wiele(&dom, &["Library", "LaunchAgents", &format!("{etykieta}.plist")]))
+    Ok(zlacz_wiele(
+        &dom,
+        &["Library", "LaunchAgents", &format!("{etykieta}.plist")],
+    ))
 }
 
 fn plist_escape(s: &str) -> String {
@@ -1828,7 +1764,7 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) {
             out.push_str(&wciecie);
             out.push_str(if *b { "<true/>" } else { "<false/>" });
         }
-        Value::Number(n) => {
+        Value::Number(_) => {
             out.push_str(&wciecie);
             out.push_str("<integer>");
             out.push_str(&crate::manifest::tekst_pythona(v));
@@ -1893,14 +1829,11 @@ pub fn plist_agenta(
     keep.insert("SuccessfulExit".to_owned(), Value::Bool(false));
     dane.insert("KeepAlive".to_owned(), Value::Object(keep));
     dane.insert("ThrottleInterval".to_owned(), Value::Number(30.into()));
-    dane.insert(
-        "ExitTimeOut".to_owned(),
-        Value::Number(LIMIT_ZATRZYMANIA.into()),
-    );
+    dane.insert("ExitTimeOut".to_owned(), Value::Number(LIMIT_ZATRZYMANIA.into()));
     dane.insert("StandardOutPath".to_owned(), Value::String(log.clone()));
     dane.insert("StandardErrorPath".to_owned(), Value::String(log));
     if zmienne.is_some_and(|z| !z.is_empty()) {
-        let zm = zmienne(zmienne)?;
+        let zm = crate::autostart::zmienne(zmienne)?;
         let mut mapa = Map::new();
         for (k, v) in zm {
             mapa.insert(k, Value::String(v));
@@ -1909,7 +1842,9 @@ pub fn plist_agenta(
     }
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-    out.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
+    out.push_str(
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n",
+    );
     out.push_str("<plist version=\"1.0\">\n");
     plist_serializuj(&Value::Object(dane), 0, &mut out);
     out.push_str("\n</plist>\n");
@@ -1968,11 +1903,7 @@ pub fn wylaczony_w_launchd<E: From<Blad>>(
     domena: &str,
     etykieta: &str,
 ) -> Result<Option<bool>, E> {
-    let (kod, wyj) = wykonaj(&[
-        LAUNCHCTL.to_owned(),
-        "print-disabled".to_owned(),
-        domena.to_owned(),
-    ])?;
+    let (kod, wyj) = wykonaj(&[LAUNCHCTL.to_owned(), "print-disabled".to_owned(), domena.to_owned()])?;
     if kod != 0 {
         return Ok(None);
     }
@@ -2047,19 +1978,14 @@ pub fn macos_wlacz<E: From<Blad>>(
     let mut szczegoly = Map::new();
     szczegoly.insert("etykieta".to_owned(), Value::String(et.clone()));
     szczegoly.insert("sciezka".to_owned(), Value::String(tekst(&plik)));
-    szczegoly.insert(
-        "sha256".to_owned(),
-        Value::String(zmiany_hosta::sha_bajtow(&dane)),
-    );
+    szczegoly.insert("sha256".to_owned(), Value::String(zmiany_hosta::sha_bajtow(&dane)));
     zmiany_hosta::dopisz::<E>(u, "autostart-macos", Value::Object(szczegoly), przerwanie)?;
-    let zaladowany = wykonaj(&[
-        LAUNCHCTL.to_owned(),
-        "print".to_owned(),
-        cel.clone(),
-    ])?
-    .0 == 0;
+    let zaladowany = wykonaj(&[LAUNCHCTL.to_owned(), "print".to_owned(), cel.clone()])?.0 == 0;
     let rowny = plik.is_file()
-        && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?.as_slice() == dane.as_slice();
+        && fs::read(&plik)
+            .map_err(|e| E::from(Blad::systemu(e, &plik)))?
+            .as_slice()
+            == dane.as_slice();
     if !rowny {
         fs::create_dir_all(&u.logi).map_err(|e| E::from(Blad::systemu(e, &u.logi)))?;
         przenosne::zapisz_atomowo(&plik, &dane, Some(0o644), 20).map_err(E::from)?;
@@ -2144,10 +2070,7 @@ pub fn macos_wylacz<E: From<Blad>>(
         let (kod, wyj) = wykonaj(&[LAUNCHCTL.to_owned(), "bootout".to_owned(), cel.clone()])?;
         if kod != 0 {
             if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-                uwagi.push(Value::String(format!(
-                    "launchctl bootout {cel}: {}",
-                    linia(&wyj)
-                )));
+                uwagi.push(Value::String(format!("launchctl bootout {cel}: {}", linia(&wyj))));
             }
         }
         wynik.insert("usuniety".to_owned(), Value::Bool(true));
@@ -2181,17 +2104,10 @@ pub fn macos_stan<E: From<Blad>>(
         };
         let wylaczony = wylaczony_w_launchd(wykonaj, &domena, &et)?;
         wynik.insert("mechanizm".to_owned(), Value::String("launchagent".to_owned()));
-        wynik.insert(
-            "wlaczony".to_owned(),
-            Value::Bool(wylaczony != Some(true)),
-        );
+        wynik.insert("wlaczony".to_owned(), Value::Bool(wylaczony != Some(true)));
         wynik.insert("nasz".to_owned(), Value::Bool(nasz));
     }
-    let (kod, wyj) = wykonaj(&[
-        LAUNCHCTL.to_owned(),
-        "print".to_owned(),
-        format!("{domena}/{et}"),
-    ])?;
+    let (kod, wyj) = wykonaj(&[LAUNCHCTL.to_owned(), "print".to_owned(), format!("{domena}/{et}")])?;
     if kod == 0 {
         let mut stan = None;
         let mut pid = None;
@@ -2206,10 +2122,7 @@ pub fn macos_stan<E: From<Blad>>(
                 }
             }
         }
-        wynik.insert(
-            "dziala".to_owned(),
-            Value::Bool(stan.as_deref() == Some("running")),
-        );
+        wynik.insert("dziala".to_owned(), Value::Bool(stan.as_deref() == Some("running")));
         wynik.insert("pid".to_owned(), pid.map_or(Value::Null, |p| Value::Number(p.into())));
     } else if wynik.get("mechanizm").is_some_and(prawdziwa) {
         wynik.insert("dziala".to_owned(), Value::Bool(false));
@@ -2226,10 +2139,7 @@ pub fn cofnij_macos<E: From<Blad>>(
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let etykieta = pole_napis(s, "etykieta").map_err(E::from)?;
     if !plik.is_file() {
-        return Ok((
-            "brak".to_owned(),
-            format!("LaunchAgent {etykieta}: pliku już nie ma"),
-        ));
+        return Ok(("brak".to_owned(), format!("LaunchAgent {etykieta}: pliku już nie ma")));
     }
     let dane = fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?;
     if zmiany_hosta::sha_bajtow(&dane) != pole_napis(s, "sha256").map_err(E::from)? {
@@ -2244,10 +2154,7 @@ pub fn cofnij_macos<E: From<Blad>>(
         format!("gui/{uid}/{etykieta}"),
     ])?;
     fs::remove_file(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?;
-    Ok((
-        "cofniete".to_owned(),
-        format!("LaunchAgent {etykieta}: usunięty"),
-    ))
+    Ok(("cofniete".to_owned(), format!("LaunchAgent {etykieta}: usunięty")))
 }
 
 /// `_systemctl`: pełna ścieżka systemctl.
@@ -2270,11 +2177,7 @@ pub fn loginctl() -> String {
 pub fn menedzer<E: From<Blad>>(
     wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
 ) -> Result<(Option<HashMap<String, String>>, String), E> {
-    let (kod, wyj) = wykonaj(&[
-        systemctl(),
-        "--user".into(),
-        "show-environment".into(),
-    ])?;
+    let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "show-environment".into()])?;
     if kod != 0 {
         return Ok((None, wyj));
     }
@@ -2315,7 +2218,10 @@ pub fn kandydaci_jednostek(
     for baza in bazy {
         if let Some(baza) = baza {
             if !baza.is_empty() && czy_bezwzgledna(&baza) {
-                let p = zlacz_wiele(&system::pathlib(zmiany_hosta::sciezka_z_tekstu(&baza).as_os_str()), &["systemd", "user"]);
+                let p = zlacz_wiele(
+                    &system::pathlib(zmiany_hosta::sciezka_z_tekstu(&baza).as_os_str()),
+                    &["systemd", "user"],
+                );
                 if !wynik.contains(&p) {
                     wynik.push(p);
                 }
@@ -2435,11 +2341,7 @@ pub fn slowo_systemd(s: &str, dolar: bool) -> String {
 }
 
 /// `jednostka_systemd`: treść jednostki systemd --user.
-pub fn jednostka_systemd(
-    argv: &[String],
-    u: &Uklad,
-    zmienne: Option<&[(String, String)]>,
-) -> Result<String, Blad> {
+pub fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, String)]>) -> Result<String, Blad> {
     let argv = sprawdz_argv(argv, "linux")?;
     let root = tekst(&u.root);
     if root != system::py_strip(&root) {
@@ -2470,11 +2372,8 @@ pub fn jednostka_systemd(
         ),
         format!("WorkingDirectory={}", root.replace('%', "%%")),
     ];
-    for (k, v) in zmienne(zmienne)? {
-        linie.push(format!(
-            "Environment={}",
-            slowo_systemd(&format!("{k}={v}"), false)
-        ));
+    for (k, v) in crate::autostart::zmienne(zmienne)? {
+        linie.push(format!("Environment={}", slowo_systemd(&format!("{k}={v}"), false)));
     }
     linie.extend(
         [
@@ -2519,10 +2418,7 @@ pub fn linux_wlacz<E: From<Blad>>(
     let Some(menedzer) = menedzer else {
         return Err(E::from(blad_autostartu(bez_busa(&wyj))));
     };
-    let plik = zlacz(
-        &katalog_jednostek(wykonaj, env, dom, Some(&menedzer), &nazwa)?,
-        &nazwa,
-    );
+    let plik = zlacz(&katalog_jednostek(wykonaj, env, dom, Some(&menedzer), &nazwa)?, &nazwa);
     if let Some(powod) = obca_jednostka(wykonaj, &plik, &nazwa)? {
         return Err(E::from(blad_autostartu(format!("Autostartu nie włączam: {powod}"))));
     }
@@ -2544,16 +2440,11 @@ pub fn linux_wlacz<E: From<Blad>>(
         Value::String(zmiany_hosta::sha_napisu(&tresc).map_err(E::from)?),
     );
     zmiany_hosta::dopisz::<E>(u, "autostart-linux", Value::Object(szczegoly), przerwanie)?;
-    let rowny = plik.is_file()
-        && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))? == tresc.as_bytes();
+    let rowny = plik.is_file() && fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))? == tresc.as_bytes();
     if !rowny {
         przenosne::zapisz_atomowo(&plik, tresc.as_bytes(), Some(0o644), 20).map_err(E::from)?;
         wynik.insert("zmieniony".to_owned(), Value::Bool(true));
-        let (kod, wyj) = wykonaj(&[
-            systemctl(),
-            "--user".into(),
-            "daemon-reload".into(),
-        ])?;
+        let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "daemon-reload".into()])?;
         if kod != 0 {
             return Err(E::from(blad_autostartu(format!(
                 "systemctl --user daemon-reload: {}",
@@ -2611,10 +2502,10 @@ pub fn usun_jednostke<E: From<Blad>>(
         "--now".into(),
         nazwa.to_owned(),
     ])?;
-    let link = zlacz_wiele(&system::pathlib(plik.parent().unwrap_or(Path::new(".")).as_os_str()), &[
-        "default.target.wants",
-        nazwa,
-    ]);
+    let link = zlacz_wiele(
+        &system::pathlib(plik.parent().unwrap_or(Path::new(".")).as_os_str()),
+        &["default.target.wants", nazwa],
+    );
     if link.is_symlink() {
         fs::remove_file(&link).map_err(|e| E::from(Blad::systemu(e, &link)))?;
     }
@@ -2686,22 +2577,9 @@ pub fn linux_stan<E: From<Blad>>(
             Value::Bool(String::from_utf8_lossy(&dane).contains(ZNACZNIK)),
         );
         if menedzer.is_some() {
-            let (_, wyj) = wykonaj(&[
-                systemctl(),
-                "--user".into(),
-                "is-enabled".into(),
-                nazwa.clone(),
-            ])?;
-            wynik.insert(
-                "wlaczony".to_owned(),
-                Value::Bool(system::py_strip(&wyj) == "enabled"),
-            );
-            let (_, wyj) = wykonaj(&[
-                systemctl(),
-                "--user".into(),
-                "is-active".into(),
-                nazwa.clone(),
-            ])?;
+            let (_, wyj) = wykonaj(&[systemctl(), "--user".into(), "is-enabled".into(), nazwa.clone()])?;
+            wynik.insert("wlaczony".to_owned(), Value::Bool(system::py_strip(&wyj) == "enabled"));
+            let (_, wyj) = wykonaj(&[systemctl(), "--user".into(), "is-active".into(), nazwa.clone()])?;
             let dziala = system::py_strip(&wyj) == "active";
             wynik.insert("dziala".to_owned(), Value::Bool(dziala));
             if dziala {
@@ -2715,7 +2593,10 @@ pub fn linux_stan<E: From<Blad>>(
                 ])?;
                 let t = system::py_strip(&wyj);
                 let pid = if kod == 0 && !t.is_empty() && t.chars().all(|z| z.is_ascii_digit()) && t != "0" {
-                    t.parse::<i64>().ok().map(|p| Value::Number(p.into())).unwrap_or(Value::Null)
+                    t.parse::<i64>()
+                        .ok()
+                        .map(|p| Value::Number(p.into()))
+                        .unwrap_or(Value::Null)
                 } else {
                     Value::Null
                 };
@@ -2746,10 +2627,7 @@ pub fn cofnij_linux<E: From<Blad>>(
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let nazwa = pole_napis(s, "jednostka").map_err(E::from)?;
     if !plik.is_file() {
-        return Ok((
-            "brak".to_owned(),
-            format!("jednostka {nazwa}: pliku już nie ma"),
-        ));
+        return Ok(("brak".to_owned(), format!("jednostka {nazwa}: pliku już nie ma")));
     }
     let dane = fs::read(&plik).map_err(|e| E::from(Blad::systemu(e, &plik)))?;
     if zmiany_hosta::sha_bajtow(&dane) != pole_napis(s, "sha256").map_err(E::from)? {
@@ -2773,15 +2651,7 @@ pub fn uzytkownik_posix() -> String {
         let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
         let mut bufor = vec![0 as libc::c_char; 4096];
         let mut wynik: *mut libc::passwd = std::ptr::null_mut();
-        let kod = unsafe {
-            libc::getpwuid_r(
-                uid,
-                &mut pwd,
-                bufor.as_mut_ptr(),
-                bufor.len(),
-                &mut wynik,
-            )
-        };
+        let kod = unsafe { libc::getpwuid_r(uid, &mut pwd, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
         if kod == 0 && !wynik.is_null() && !pwd.pw_name.is_null() {
             let nazwa = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
             if let Ok(s) = nazwa.to_str() {
@@ -2947,10 +2817,7 @@ pub fn cofnij_wpis<E: From<Blad>>(
     if rodzaj == "autostart-linux" {
         return cofnij_linux(s, wykonaj);
     }
-    Ok((
-        "blad".to_owned(),
-        format!("{rodzaj}: to nie wpis autostartu"),
-    ))
+    Ok(("blad".to_owned(), format!("{rodzaj}: to nie wpis autostartu")))
 }
 
 #[cfg(test)]
@@ -3039,9 +2906,7 @@ mod testy {
         }
 
         fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), Blad> {
-            self.wartosci
-                .borrow_mut()
-                .remove(&(klucz.to_owned(), nazwa.to_owned()));
+            self.wartosci.borrow_mut().remove(&(klucz.to_owned(), nazwa.to_owned()));
             Ok(())
         }
 
@@ -3135,11 +3000,7 @@ mod testy {
         }
 
         fn schtasks(&self, a: &[String]) -> Result<(i32, String), Blad> {
-            let nazwa = a
-                .iter()
-                .position(|x| x == "/TN")
-                .and_then(|i| a.get(i + 1))
-                .cloned();
+            let nazwa = a.iter().position(|x| x == "/TN").and_then(|i| a.get(i + 1)).cloned();
             if a.first().map(String::as_str) == Some("/Query") && self.harmonogram_padl.get() {
                 return Ok((1, "ERROR: Usługa Harmonogram zadań nie jest dostępna.\r\n".to_owned()));
             }
@@ -3150,8 +3011,7 @@ mod testy {
                     .and_then(|i| a.get(i + 1))
                     .cloned()
                     .unwrap_or_default();
-                let dane = fs::read(&plik)
-                    .map_err(|e| Blad::systemu(e, Path::new(&plik)))?;
+                let dane = fs::read(&plik).map_err(|e| Blad::systemu(e, Path::new(&plik)))?;
                 let mut tekst = String::from_utf16(
                     &dane[2..]
                         .chunks_exact(2)
@@ -3273,12 +3133,12 @@ mod testy {
                 }
                 "print" => {
                     if !self.agenci.borrow().contains_key(&et) {
-                        return Ok((113, format!("Could not find service \"{et}\" in domain for user gui: 501\n")));
+                        return Ok((
+                            113,
+                            format!("Could not find service \"{et}\" in domain for user gui: 501\n"),
+                        ));
                     }
-                    Ok((
-                        0,
-                        format!("{ostatni} = {{\n\tstate = running\n\n\tpid = 4242\n}}\n"),
-                    ))
+                    Ok((0, format!("{ostatni} = {{\n\tstate = running\n\n\tpid = 4242\n}}\n")))
                 }
                 "bootout" => {
                     self.agenci.borrow_mut().remove(&et);
@@ -3327,18 +3187,13 @@ mod testy {
                     let nazwa = a.get(1).cloned().unwrap_or_default();
                     if wlasciwosc == "FragmentPath" {
                         let wlasny = self.katalog_jednostek().join(&nazwa);
-                        let fragment = self
-                            .obce_fragmenty
-                            .borrow()
-                            .get(&nazwa)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                if wlasny.is_file() {
-                                    tekst(&wlasny)
-                                } else {
-                                    String::new()
-                                }
-                            });
+                        let fragment = self.obce_fragmenty.borrow().get(&nazwa).cloned().unwrap_or_else(|| {
+                            if wlasny.is_file() {
+                                tekst(&wlasny)
+                            } else {
+                                String::new()
+                            }
+                        });
                         return Ok((0, format!("FragmentPath={fragment}\n")));
                     }
                     let pid = if self.aktywne.borrow().contains(&nazwa) {
@@ -3403,23 +3258,48 @@ mod testy {
     #[test]
     fn system_i_argv() {
         let s = system_biezacy().unwrap();
-        assert_eq!(s, if WINDOWS { "windows" } else if MACOS { "macos" } else { "linux" });
+        assert_eq!(
+            s,
+            if WINDOWS {
+                "windows"
+            } else if MACOS {
+                "macos"
+            } else {
+                "linux"
+            }
+        );
         assert_eq!(system_wybierz(None).unwrap(), s);
         assert_eq!(system_wybierz(Some("windows")).unwrap(), "windows");
-        assert!(system_wybierz(Some("plan9")).unwrap_err().to_string().contains("znane są"));
-        assert!(sprawdz_argv(&[], "linux").unwrap_err().to_string().contains("puste polecenie"));
-        assert!(sprawdz_argv(&["python3".into()], "linux")
-            .unwrap_err()
-            .to_string()
-            .contains("pełną ścieżkę"));
-        assert!(sprawdz_argv(&["/x/python".into(), "a\nb".into()], "linux")
-            .unwrap_err()
-            .to_string()
-            .contains("nowego wiersza"));
-        assert!(sprawdz_argv(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], "windows")
-            .unwrap_err()
-            .to_string()
-            .contains("rozwija"));
+        assert!(
+            system_wybierz(Some("plan9"))
+                .unwrap_err()
+                .to_string()
+                .contains("znane są")
+        );
+        assert!(
+            sprawdz_argv(&[], "linux")
+                .unwrap_err()
+                .to_string()
+                .contains("puste polecenie")
+        );
+        assert!(
+            sprawdz_argv(&["python3".into()], "linux")
+                .unwrap_err()
+                .to_string()
+                .contains("pełną ścieżkę")
+        );
+        assert!(
+            sprawdz_argv(&["/x/python".into(), "a\nb".into()], "linux")
+                .unwrap_err()
+                .to_string()
+                .contains("nowego wiersza")
+        );
+        assert!(
+            sprawdz_argv(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], "windows")
+                .unwrap_err()
+                .to_string()
+                .contains("rozwija")
+        );
         assert!(sprawdz_argv(&[r"C:\x\pythonw.exe".into(), "ok".into()], "windows").is_ok());
         assert!(sprawdz_argv(&["/x/python".into(), "ok".into()], "linux").is_ok());
         assert_eq!(linia(""), "brak komunikatu");
@@ -3445,8 +3325,14 @@ mod testy {
         assert_ne!(nazwa, nazwa_zadania(&inna, &puste, SID).unwrap());
         assert_ne!(nazwa, nazwa_zadania(&proba, &puste, SID_DRUGI).unwrap());
         let skrot = nazwa.rsplit('-').next().unwrap();
-        assert_eq!(etykieta_agenta(&proba, &puste).unwrap(), format!("pl.jarvo.nadzorca-{skrot}"));
-        assert_eq!(nazwa_jednostki(&proba, &puste).unwrap(), format!("jarvo-{skrot}.service"));
+        assert_eq!(
+            etykieta_agenta(&proba, &puste).unwrap(),
+            format!("pl.jarvo.nadzorca-{skrot}")
+        );
+        assert_eq!(
+            nazwa_jednostki(&proba, &puste).unwrap(),
+            format!("jarvo-{skrot}.service")
+        );
         let dane = t.sciezka().join("dane");
         let lad = t.sciezka().join("lad");
         let env = env_pary(&[("XDG_DATA_HOME", &dane), ("LOCALAPPDATA", &lad)]);
@@ -3454,9 +3340,16 @@ mod testy {
         assert_eq!(nazwa_zadania(&domyslny, &env, SID).unwrap(), format!("Jarvo-{SID}"));
         assert_eq!(etykieta_agenta(&domyslny, &env).unwrap(), "pl.jarvo.nadzorca");
         assert_eq!(nazwa_jednostki(&domyslny, &env).unwrap(), "jarvo.service");
-        let env_jawny = env_pary(&[("JARVO_ROOT", &domyslny.root), ("XDG_DATA_HOME", &dane), ("LOCALAPPDATA", &lad)]);
+        let env_jawny = env_pary(&[
+            ("JARVO_ROOT", &domyslny.root),
+            ("XDG_DATA_HOME", &dane),
+            ("LOCALAPPDATA", &lad),
+        ]);
         let u_jawny = sciezki::uklad(&env_jawny).unwrap();
-        assert_eq!(nazwa_zadania(&u_jawny, &env_jawny, SID).unwrap(), format!("Jarvo-{SID}"));
+        assert_eq!(
+            nazwa_zadania(&u_jawny, &env_jawny, SID).unwrap(),
+            format!("Jarvo-{SID}")
+        );
         let michal = nazwa_zadania(&domyslny, &env, "DOM\\Michał Żółć").unwrap();
         assert!(michal.starts_with("Jarvo-DOM-Micha-"));
         assert_ne!(michal, nazwa_zadania(&domyslny, &env, "DOM\\Michaś Żółć").unwrap());
@@ -3509,20 +3402,27 @@ mod testy {
         ]);
         let u_jawny = sciezki::uklad(&env_jawny).unwrap();
         let z = zmienne_uslugi(&u_jawny, "linux", &env_jawny, Some(&dom)).unwrap();
-        assert!(z.iter().any(|(k, v)| k.as_str() == "JARVO_ROOT" && v == &tekst(&domyslny.root)));
+        assert!(
+            z.iter()
+                .any(|(k, v)| k.as_str() == "JARVO_ROOT" && v == &tekst(&domyslny.root))
+        );
         assert_eq!(nazwa_jednostki(&u_jawny, &env_jawny).unwrap(), "jarvo.service");
         assert_eq!(
             zmienne(Some(&[("A".into(), "b".into())])).unwrap(),
             [("A".to_owned(), "b".to_owned())]
         );
-        assert!(zmienne(Some(&[("ZŁA NAZWA".into(), "x".into())]))
-            .unwrap_err()
-            .to_string()
-            .contains("zmienna środowiska"));
-        assert!(zmienne(Some(&[("X".into(), "a\nb".into())]))
-            .unwrap_err()
-            .to_string()
-            .contains("zmienna środowiska"));
+        assert!(
+            zmienne(Some(&[("ZŁA NAZWA".into(), "x".into())]))
+                .unwrap_err()
+                .to_string()
+                .contains("zmienna środowiska")
+        );
+        assert!(
+            zmienne(Some(&[("X".into(), "a\nb".into())]))
+                .unwrap_err()
+                .to_string()
+                .contains("zmienna środowiska")
+        );
     }
 
     #[test]
@@ -3576,14 +3476,23 @@ mod testy {
         assert!(tekst.contains(&format!("<Arguments>{}</Arguments>", escape_xml_tekst(&argumenty))));
         assert!(tekst.contains(r"<WorkingDirectory>C:\Jarvo</WorkingDirectory>"));
         assert!(tekst.contains(ZNACZNIK) && tekst.contains("nadzorca procesów"));
-        assert_eq!(xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap(), dane);
+        assert_eq!(
+            xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap(),
+            dane
+        );
         let bez_ogon = xml_zadania(&argv[..argv.len() - 1], SID, None, true).unwrap();
         let jednostki: Vec<u16> = bez_ogon[2..]
             .chunks_exact(2)
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         let tekst2 = String::from_utf16(&jednostki).unwrap();
-        let odcisk = tekst.split("odcisk=").nth(1).unwrap().chars().take(12).collect::<String>();
+        let odcisk = tekst
+            .split("odcisk=")
+            .nth(1)
+            .unwrap()
+            .chars()
+            .take(12)
+            .collect::<String>();
         assert!(!tekst2.contains(&format!("odcisk={odcisk}")));
         let tylko_logowanie = xml_zadania(&argv, SID, None, false).unwrap();
         let jednostki: Vec<u16> = tylko_logowanie[2..]
@@ -3592,14 +3501,18 @@ mod testy {
             .collect();
         let tekst3 = String::from_utf16(&jednostki).unwrap();
         assert!(tekst3.contains("<LogonTrigger>") && !tekst3.contains("<TimeTrigger>"));
-        assert!(xml_zadania(&["pythonw.exe".into(), "x".into()], SID, None, true)
-            .unwrap_err()
-            .to_string()
-            .contains("pełną ścieżkę"));
-        assert!(xml_zadania(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], SID, None, true)
-            .unwrap_err()
-            .to_string()
-            .contains('%'));
+        assert!(
+            xml_zadania(&["pythonw.exe".into(), "x".into()], SID, None, true)
+                .unwrap_err()
+                .to_string()
+                .contains("pełną ścieżkę")
+        );
+        assert!(
+            xml_zadania(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], SID, None, true)
+                .unwrap_err()
+                .to_string()
+                .contains('%')
+        );
     }
 
     #[test]
@@ -3617,10 +3530,7 @@ mod testy {
             z["wyzwalacze"],
             Value::Array(vec![napis("LogonTrigger"), napis("TimeTrigger")])
         );
-        assert_eq!(
-            z["wylaczone_wyzwalacze"],
-            Value::Array(vec![napis("LogonTrigger")])
-        );
+        assert_eq!(z["wylaczone_wyzwalacze"], Value::Array(vec![napis("LogonTrigger")]));
         assert_eq!(z["ustawienia"]["Priority"], "5");
         assert_eq!(z["ustawienia"]["MultipleInstancesPolicy"], "IgnoreNew");
         let bez = czytaj_xml(&tekst.replace("<Enabled>false</Enabled>", ""));
@@ -3649,7 +3559,10 @@ mod testy {
         let log = tekst(&u.logi.join("autostart.log"));
         assert!(tekst.contains(&format!("<key>StandardOutPath</key>\n\t<string>{log}</string>")));
         assert!(tekst.contains(&format!("<key>StandardErrorPath</key>\n\t<string>{log}</string>")));
-        assert!(tekst.contains(&format!("<key>WorkingDirectory</key>\n\t<string>{}</string>", tekst(&u.root))));
+        assert!(tekst.contains(&format!(
+            "<key>WorkingDirectory</key>\n\t<string>{}</string>",
+            tekst(&u.root)
+        )));
         assert!(!tekst.contains("ProcessType"));
         assert!(!tekst.contains("EnvironmentVariables"));
         let zmienne = vec![
@@ -3661,15 +3574,19 @@ mod testy {
         assert!(tekst2.contains("<string>pl.jarvo.nadzorca-1</string>"));
         assert!(tekst2.contains("<key>EnvironmentVariables</key>"));
         assert_eq!(plist_label(&proba).as_deref(), Some("pl.jarvo.nadzorca-1"));
-        assert!(plist_agenta(&["python3".into(), "-m".into(), "jarvo".into()], &u, ETYKIETA, None)
-            .unwrap_err()
-            .to_string()
-            .contains("pełną ścieżkę"));
+        assert!(
+            plist_agenta(&["python3".into(), "-m".into(), "jarvo".into()], &u, ETYKIETA, None)
+                .unwrap_err()
+                .to_string()
+                .contains("pełną ścieżkę")
+        );
         let zle = vec![("ZŁA NAZWA".to_owned(), "x".to_owned())];
-        assert!(plist_agenta(&argv_posix(), &u, ETYKIETA, Some(&zle))
-            .unwrap_err()
-            .to_string()
-            .contains("zmienna środowiska"));
+        assert!(
+            plist_agenta(&argv_posix(), &u, ETYKIETA, Some(&zle))
+                .unwrap_err()
+                .to_string()
+                .contains("zmienna środowiska")
+        );
         let dom = t.sciezka().join("dom");
         assert_eq!(
             plik_agenta(Some(&dom), "pl.jarvo.nadzorca").unwrap(),
@@ -3690,41 +3607,50 @@ mod testy {
             "it's".to_owned(),
             "${X}".to_owned(),
         ];
-        let tekst = jednostka_systemd(&argv, &u, None).unwrap();
-        assert!(tekst.starts_with(&format!("# {ZNACZNIK}")));
-        assert!(tekst.ends_with('\n'));
-        assert!(tekst.contains("ExecStart="));
-        assert!(tekst.contains("%%") && tekst.contains("$$"));
-        assert!(tekst.contains("Type=simple"));
-        assert!(tekst.contains("Restart=on-failure"));
-        assert!(tekst.contains("KillMode=mixed"));
-        assert!(tekst.contains("TimeoutStopSec=45"));
-        assert!(tekst.contains("WantedBy=default.target"));
-        assert!(tekst.contains(&format!("WorkingDirectory={}", tekst(&u.root))));
-        assert!(!tekst.contains("Environment="));
+        let jednostka = jednostka_systemd(&argv, &u, None).unwrap();
+        assert!(jednostka.starts_with(&format!("# {ZNACZNIK}")));
+        assert!(jednostka.ends_with('\n'));
+        assert!(jednostka.contains("ExecStart="));
+        assert!(jednostka.contains("%%") && jednostka.contains("$$"));
+        assert!(jednostka.contains("Type=simple"));
+        assert!(jednostka.contains("Restart=on-failure"));
+        assert!(jednostka.contains("KillMode=mixed"));
+        assert!(jednostka.contains("TimeoutStopSec=45"));
+        assert!(jednostka.contains("WantedBy=default.target"));
+        assert!(jednostka.contains(&format!("WorkingDirectory={}", tekst(&u.root))));
+        assert!(!jednostka.contains("Environment="));
         let zmienne = vec![
             ("JARVO_ROOT".to_owned(), tekst(&u.root)),
-            ("XDG_DATA_HOME".to_owned(), "/home/ola/dane 100% $HOME \"x\" \\".to_owned()),
+            (
+                "XDG_DATA_HOME".to_owned(),
+                "/home/ola/dane 100% $HOME \"x\" \\".to_owned(),
+            ),
         ];
         let z = jednostka_systemd(&argv, &u, Some(&zmienne)).unwrap();
         assert!(z.contains("Environment="));
         assert!(z.contains("100%% $HOME \\\"x\\\" \\\\"));
         assert_eq!(slowo_systemd("a\"b\\c%$", true), "\"a\\\"b\\\\c%%$$\"");
         assert_eq!(slowo_systemd("a\"b\\c%$", false), "\"a\\\"b\\\\c%%$\"");
-        assert!(jednostka_systemd(&[argv[0].clone(), "a\nb".into()], &u, None)
-            .unwrap_err()
-            .to_string()
-            .contains("nowego wiersza"));
+        assert!(
+            jednostka_systemd(&[argv[0].clone(), "a\nb".into()], &u, None)
+                .unwrap_err()
+                .to_string()
+                .contains("nowego wiersza")
+        );
         let zle = vec![("X".to_owned(), "a\nb".to_owned())];
-        assert!(jednostka_systemd(&argv, &u, Some(&zle))
-            .unwrap_err()
-            .to_string()
-            .contains("zmienna środowiska"));
+        assert!(
+            jednostka_systemd(&argv, &u, Some(&zle))
+                .unwrap_err()
+                .to_string()
+                .contains("zmienna środowiska")
+        );
         let zle = vec![("X Y".to_owned(), "a".to_owned())];
-        assert!(jednostka_systemd(&argv, &u, Some(&zle))
-            .unwrap_err()
-            .to_string()
-            .contains("zmienna środowiska"));
+        assert!(
+            jednostka_systemd(&argv, &u, Some(&zle))
+                .unwrap_err()
+                .to_string()
+                .contains("zmienna środowiska")
+        );
     }
 
     #[test]
@@ -3767,7 +3693,10 @@ mod testy {
         m.insert("nazwa".to_owned(), napis("Jarvo-SID"));
         m.insert("wlaczony".to_owned(), Value::Bool(true));
         m.insert("nasz".to_owned(), Value::Bool(true));
-        m.insert("wylaczone_wyzwalacze".to_owned(), Value::Array(vec![napis("LogonTrigger")]));
+        m.insert(
+            "wylaczone_wyzwalacze".to_owned(),
+            Value::Array(vec![napis("LogonTrigger")]),
+        );
         let o = opis(&Value::Object(m)).unwrap();
         assert!(o.contains("wyłączone wyzwalacze: logowanie (włączy je jarvo autostart on)"));
         let mut m = Map::new();
@@ -3782,7 +3711,11 @@ mod testy {
         m.insert("nazwa".to_owned(), napis("et"));
         m.insert("wlaczony".to_owned(), Value::Bool(true));
         m.insert("nasz".to_owned(), Value::Null);
-        assert!(opis(&Value::Object(m)).unwrap().contains("nie wiadomo, czy założył go Jarvo"));
+        assert!(
+            opis(&Value::Object(m))
+                .unwrap()
+                .contains("nie wiadomo, czy założył go Jarvo")
+        );
         let mut m = Map::new();
         m.insert("mechanizm".to_owned(), napis("systemd"));
         m.insert("nazwa".to_owned(), napis("jarvo.service"));
@@ -3806,17 +3739,7 @@ mod testy {
         let nazwa = nazwa_zadania(&u, &env, SID).unwrap();
         let mut p = || Ok(());
         let mut wykonaj = wykonaj_host(&host);
-        let w = windows_wlacz(
-            &u,
-            &argv,
-            &mut wykonaj,
-            true,
-            Some(&r),
-            &env,
-            SID,
-            &mut p,
-        )
-        .unwrap();
+        let w = windows_wlacz(&u, &argv, &mut wykonaj, true, Some(&r), &env, SID, &mut p).unwrap();
         assert_eq!(w["mechanizm"], "harmonogram");
         assert_eq!(w["zmieniony"], true);
         assert_eq!(w["uruchomiony"], true);
@@ -3834,17 +3757,7 @@ mod testy {
         assert_eq!(s["ustawienia"]["MultipleInstancesPolicy"], "IgnoreNew");
         assert_eq!(s["ustawienia"]["ExecutionTimeLimit"], "PT0S");
         assert_eq!(s["wyzwalacze"].as_array().unwrap().len(), 3);
-        let w2 = windows_wlacz(
-            &u,
-            &argv,
-            &mut wykonaj,
-            false,
-            Some(&r),
-            &env,
-            SID,
-            &mut p,
-        )
-        .unwrap();
+        let w2 = windows_wlacz(&u, &argv, &mut wykonaj, false, Some(&r), &env, SID, &mut p).unwrap();
         assert_eq!(w2["zmieniony"], false);
         assert_eq!(zmiany_hosta::wpisy(&u).unwrap().len(), 1);
         host.wylacz_zadanie(&nazwa);
@@ -3854,40 +3767,29 @@ mod testy {
         let o = opis(&s).unwrap();
         assert!(o.contains("wyłączone w systemie (włączy je jarvo autostart on)"));
         host.polecenia.borrow_mut().clear();
-        let w3 = windows_wlacz(
-            &u,
-            &argv,
-            &mut wykonaj,
-            true,
-            Some(&r),
-            &env,
-            SID,
-            &mut p,
-        )
-        .unwrap();
+        let w3 = windows_wlacz(&u, &argv, &mut wykonaj, true, Some(&r), &env, SID, &mut p).unwrap();
         assert_eq!(w3["zmieniony"], true);
         assert!(w3["uwagi"][0].as_str().unwrap().contains("było wyłączone"));
         assert!(host.polecenia.borrow().iter().any(|c| c.iter().any(|x| x == "/Change")));
-        assert_eq!(windows_stan(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["wlaczony"], true);
+        assert_eq!(
+            windows_stan(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["wlaczony"],
+            true
+        );
         host.odmowa_change.set(true);
         host.wylacz_zadanie(&nazwa);
-        let w4 = windows_wlacz(
-            &u,
-            &argv,
-            &mut wykonaj,
-            false,
-            Some(&r),
-            &env,
-            SID,
-            &mut p,
-        )
-        .unwrap();
+        let w4 = windows_wlacz(&u, &argv, &mut wykonaj, false, Some(&r), &env, SID, &mut p).unwrap();
         assert_eq!(w4["zmieniony"], true);
-        assert_eq!(windows_stan(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["wlaczony"], true);
+        assert_eq!(
+            windows_stan(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["wlaczony"],
+            true
+        );
         let wy = windows_wylacz(&u, &mut wykonaj, Some(&r), &env, SID).unwrap();
         assert_eq!(wy["usuniety"], true);
         assert!(!host.zadania.borrow().contains_key(&nazwa));
-        assert_eq!(windows_wylacz(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["usuniety"], false);
+        assert_eq!(
+            windows_wylacz(&u, &mut wykonaj, Some(&r), &env, SID).unwrap()["usuniety"],
+            false
+        );
         let s = windows_stan(&u, &mut wykonaj, Some(&r), &env, SID).unwrap();
         assert_eq!(s["mechanizm"], Value::Null);
         assert_eq!(opis(&s).unwrap(), "wyłączony");
@@ -3918,7 +3820,9 @@ mod testy {
         assert!(zmiany_hosta::wpisy(&u).unwrap().is_empty());
         host.zadania.borrow_mut().clear();
         host.nieczytelne.borrow_mut().insert(nazwa.clone());
-        host.zadania.borrow_mut().insert(nazwa.clone(), "<Task>nieczytelne</Task>".to_owned());
+        host.zadania
+            .borrow_mut()
+            .insert(nazwa.clone(), "<Task>nieczytelne</Task>".to_owned());
         let blad = windows_wlacz(&u, &argv, &mut wykonaj, true, Some(&r), &env, SID, &mut p).unwrap_err();
         assert!(blad.to_string().contains("nie da się odczytać"));
         let blad = windows_wylacz(&u, &mut wykonaj, Some(&r), &env, SID).unwrap_err();
@@ -3964,16 +3868,26 @@ mod testy {
         assert_eq!(w["zmieniony"], true);
         assert!(w["uwagi"][0].as_str().unwrap().contains("zapasowych"));
         assert!(w["uwagi"][0].as_str().unwrap().contains("jarvo up"));
-        assert!(!host.zadania.borrow().get(&nazwa).unwrap().contains("SessionStateChangeTrigger"));
+        assert!(
+            !host
+                .zadania
+                .borrow()
+                .get(&nazwa)
+                .unwrap()
+                .contains("SessionStateChangeTrigger")
+        );
         let wpis = zmiany_hosta::wpisy(&u).unwrap().pop().unwrap();
         let (wynik, opis) = cofnij_wpis(&u, &wpis, &mut wykonaj, Some(&r)).unwrap();
         assert_eq!(wynik, "cofniete");
         assert!(opis.contains("usunięte"));
         assert!(!host.zadania.borrow().contains_key(&nazwa));
         let wpis_zly = Value::Object(
-            [("rodzaj".to_owned(), napis("inny")), ("szczegoly".to_owned(), Value::Object(Map::new()))]
-                .into_iter()
-                .collect(),
+            [
+                ("rodzaj".to_owned(), napis("inny")),
+                ("szczegoly".to_owned(), Value::Object(Map::new())),
+            ]
+            .into_iter()
+            .collect(),
         );
         let (wynik, opis) = cofnij_wpis(&u, &wpis_zly, &mut wykonaj, Some(&r)).unwrap();
         assert_eq!(wynik, "blad");
@@ -4039,7 +3953,10 @@ mod testy {
         let wy = macos_wylacz(&u, &mut wykonaj, Some(&dom), &env, 501).unwrap();
         assert_eq!(wy["usuniety"], true);
         assert!(!plik.exists());
-        assert_eq!(macos_stan(&u, &mut wykonaj, Some(&dom), &env, 501).unwrap()["opis"], "wyłączony");
+        assert_eq!(
+            macos_stan(&u, &mut wykonaj, Some(&dom), &env, 501).unwrap()["opis"],
+            "wyłączony"
+        );
         let wpis = zmiany_hosta::wpisy(&u).unwrap().pop().unwrap();
         let (wynik, _) = cofnij_wpis(&u, &wpis, &mut wykonaj, None).unwrap();
         assert_eq!(wynik, "brak");
@@ -4179,7 +4096,9 @@ mod testy {
         host.obce_fragmenty.borrow_mut().insert(nazwa.clone(), tekst(&inna));
         let blad = linux_wlacz(&u, &argv, &mut wykonaj, true, Some(&dom), &env, &mut p).unwrap_err();
         assert!(blad.to_string().contains("przesłoniła"));
-        host.obce_fragmenty.borrow_mut().insert(nazwa.clone(), "/dev/null".to_owned());
+        host.obce_fragmenty
+            .borrow_mut()
+            .insert(nazwa.clone(), "/dev/null".to_owned());
         let blad = linux_wlacz(&u, &argv, &mut wykonaj, true, Some(&dom), &env, &mut p).unwrap_err();
         assert!(blad.to_string().contains("unmask"));
         assert!(!plik.exists());
@@ -4222,16 +4141,21 @@ mod testy {
         assert_eq!(s["plik"], tekst(&plik));
         assert_eq!(s["mechanizm"], "systemd");
         assert!(opis(&s).unwrap().contains("user bus"));
-        assert_eq!(linux_wylacz(&u, &mut wykonaj, Some(&dom), &env).unwrap()["usuniety"], true);
+        assert_eq!(
+            linux_wylacz(&u, &mut wykonaj, Some(&dom), &env).unwrap()["usuniety"],
+            true
+        );
         assert!(!plik.exists());
         host.bus.set(true);
         let konfig_menedzera = t.sciezka().join("konfig-menedzera");
-        host.konfig
-            .replace(Some(konfig_menedzera.join("systemd").join("user")));
+        host.konfig.replace(Some(konfig_menedzera.join("systemd").join("user")));
         host.env_menedzera
             .borrow_mut()
             .insert("XDG_CONFIG_HOME".to_owned(), tekst(&konfig_menedzera));
         let w = linux_wlacz(&u, &argv, &mut wykonaj, true, Some(&dom), &env, &mut p).unwrap();
-        assert_eq!(w["plik"], tekst(&konfig_menedzera.join("systemd").join("user").join(&nazwa)));
+        assert_eq!(
+            w["plik"],
+            tekst(&konfig_menedzera.join("systemd").join("user").join(&nazwa))
+        );
     }
 }
