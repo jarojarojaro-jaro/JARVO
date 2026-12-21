@@ -84,11 +84,7 @@ static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
-pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = (
-    "status changed",
-    ("zmiana statusu", "info"),
-    "status changed",
-);
+pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = ("status changed", ("zmiana statusu", "info"), "status changed");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budzenie {
@@ -680,7 +676,10 @@ mod testy {
         }
         let (status, (pl, ton), en) = STATUS_ZMIANA;
         let b = parsuj(&szablon("t_1", status, "X", "a", "b")).unwrap();
-        assert_eq!((b.status_pl.as_str(), b.ton.as_str(), b.status_en.as_str()), (pl, ton, en));
+        assert_eq!(
+            (b.status_pl.as_str(), b.ton.as_str(), b.status_en.as_str()),
+            (pl, ton, en)
+        );
         let b = parsuj(&szablon("t_1", "exploded", "X", "a", "b")).unwrap();
         assert_eq!(b.status_pl, "exploded");
         assert_eq!(b.ton, "info");
