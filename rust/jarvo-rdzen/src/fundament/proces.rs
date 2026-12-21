@@ -1,0 +1,328 @@
+//! Proces z własnym drzewem. Limit i przerwanie obejmują też potoki odziedziczone przez potomków.
+
+use std::collections::VecDeque;
+use std::io::{self, Read};
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::{LazyLock, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+
+use super::tekst::bez_sekretow;
+use crate::{Blad, Rodzaj, przenosne, system};
+
+pub const WZOR_POSTEP: &str = r"\d{1,3}%";
+pub const WZOR_ANSI: &str = r"\x1b\[[0-9;?]*[A-Za-z]";
+static POSTEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_POSTEP).unwrap());
+static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_ANSI).unwrap());
+
+pub fn ma_konsole() -> bool {
+    #[cfg(windows)]
+    // SAFETY: GetConsoleWindow nie przyjmuje argumentów i zwraca uchwyt okna albo NULL.
+    unsafe {
+        !windows_sys::Win32::System::Console::GetConsoleWindow().is_null()
+    }
+    #[cfg(unix)]
+    false
+}
+
+pub fn kod(status: ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.code().unwrap_or_else(|| -status.signal().unwrap_or(1))
+    }
+    #[cfg(windows)]
+    status.code().unwrap_or(-1)
+}
+
+pub fn tekst(dane: &[u8]) -> String {
+    przenosne::nowe_linie(&String::from_utf8_lossy(dane)).into_owned()
+}
+
+struct Drzewo {
+    dziecko: Child,
+    #[cfg(windows)]
+    zadanie: std::os::windows::io::OwnedHandle,
+    zakonczone: bool,
+}
+
+impl Drzewo {
+    fn start(cmd: &mut Command, _konsola: bool) -> io::Result<Self> {
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+            Ok(Self {
+                dziecko: cmd.spawn()?,
+                zakonczone: false,
+            })
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            let flagi = if _konsola { 0 } else { CREATE_NO_WINDOW };
+            let mut dziecko = cmd.creation_flags(flagi | CREATE_SUSPENDED).spawn()?;
+            match system::windows::uruchom_w_zadaniu(&dziecko) {
+                Ok(zadanie) => Ok(Self {
+                    dziecko,
+                    zadanie,
+                    zakonczone: false,
+                }),
+                Err(e) => {
+                    let _ = dziecko.kill();
+                    let _ = dziecko.wait();
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+
+impl Drzewo {
+    fn zatrzymaj(&mut self) {
+        if self.zakonczone {
+            return;
+        }
+        #[cfg(unix)]
+        // SAFETY: proces uruchomiony przez start jest liderem własnej grupy.
+        unsafe {
+            libc::killpg(self.dziecko.id() as libc::pid_t, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: posiadamy otwarty uchwyt zadania naszego procesu.
+            unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.zadanie.as_raw_handle(), 1) };
+        }
+        let _ = self.dziecko.kill();
+        let _ = self.dziecko.wait();
+        self.zakonczone = true;
+    }
+}
+
+impl Drop for Drzewo {
+    fn drop(&mut self) {
+        self.zatrzymaj();
+    }
+}
+
+fn czytaj(mut r: impl Read + Send + 'static) -> thread::JoinHandle<io::Result<Vec<u8>>> {
+    thread::spawn(move || {
+        let mut dane = Vec::new();
+        r.read_to_end(&mut dane)?;
+        Ok(dane)
+    })
+}
+
+/// Timeout to `Ok(None)`, błąd procesu jest niezależny od przerwania zgłoszonego przez gospodarza.
+pub fn wynik<E>(
+    cmd: &mut Command,
+    limit: Duration,
+    konsola: bool,
+    po_wyjsciu: Option<Duration>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    sen: &mut dyn FnMut(f64) -> Result<(), E>,
+) -> Result<io::Result<Option<Output>>, E> {
+    let mut drzewo = match Drzewo::start(cmd, konsola) {
+        Ok(d) => d,
+        Err(e) => return Ok(Err(e)),
+    };
+    let out = czytaj(drzewo.dziecko.stdout.take().unwrap());
+    let err = czytaj(drzewo.dziecko.stderr.take().unwrap());
+    let start = Instant::now();
+    let mut koniec = None;
+    loop {
+        przerwanie()?;
+        match drzewo.dziecko.try_wait() {
+            Ok(Some(status)) => {
+                if out.is_finished() && err.is_finished() {
+                    drzewo.zakonczone = true;
+                    let zbierz = |w: thread::JoinHandle<io::Result<Vec<u8>>>| {
+                        w.join().map_err(|_| io::Error::other("błąd odczytu potoku"))?
+                    };
+                    return Ok(zbierz(out)
+                        .and_then(|stdout| zbierz(err).map(|stderr| Some(Output { status, stdout, stderr }))));
+                }
+                if let Some(czas) = po_wyjsciu {
+                    let od = koniec.get_or_insert_with(Instant::now);
+                    if od.elapsed() >= czas && !drzewo.zakonczone {
+                        drzewo.zatrzymaj();
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(e) => return Ok(Err(e)),
+        }
+        if start.elapsed() >= limit {
+            return Ok(Ok(None));
+        }
+        sen(0.01)?;
+    }
+}
+
+pub fn spij<E>(s: f64) -> Result<(), E> {
+    thread::sleep(Duration::from_secs_f64(s));
+    Ok(())
+}
+
+pub fn proba(cmd: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
+    wynik::<io::Error>(cmd, limit, false, None, &mut || Ok(()), &mut spij)?
+}
+
+fn czytaj_linie(mut r: impl Read, tx: mpsc::Sender<io::Result<String>>) {
+    let mut buf = [0; 8192];
+    let mut linia = Vec::new();
+    let mut cr = false;
+    loop {
+        let n = match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        for &b in &buf[..n] {
+            if matches!(b, b'\r' | b'\n') {
+                if !(cr && b == b'\n') && tx.send(Ok(String::from_utf8_lossy(&linia).into_owned())).is_err() {
+                    return;
+                }
+                linia.clear();
+            } else {
+                linia.push(b);
+            }
+            cr = b == b'\r';
+        }
+    }
+    if !linia.is_empty() {
+        let _ = tx.send(Ok(String::from_utf8_lossy(&linia).into_owned()));
+    }
+}
+
+pub fn blad_startu(cmd: &Command, e: io::Error, opis: Option<&str>) -> Blad {
+    let p = Path::new(cmd.get_program());
+    let nazwa = system::nazwa(p).to_string_lossy();
+    let blad = Blad::systemu(e, p);
+    let tekst = match opis {
+        Some(opis) => format!("{opis}: nie uruchomię {nazwa}: {blad}"),
+        None => format!("Nie uruchomię {nazwa}: {blad}"),
+    };
+    Blad::komunikat(Rodzaj::Hermes, tekst)
+}
+
+/// Wiersze stdout i stderr z filtrem logu oraz ostatnie 40 wierszy do diagnostyki.
+pub fn strumien<E: From<Blad>>(
+    cmd: &mut Command,
+    konsola: bool,
+    log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przemilcz: &mut dyn FnMut(&str) -> Result<bool, E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(i32, Vec<String>), E> {
+    let mut drzewo = Drzewo::start(cmd, konsola).map_err(|e| blad_startu(cmd, e, None))?;
+    let (tx, rx) = mpsc::channel();
+    let tx2 = tx.clone();
+    let stdout = drzewo.dziecko.stdout.take().unwrap();
+    let stderr = drzewo.dziecko.stderr.take().unwrap();
+    thread::spawn(move || czytaj_linie(stdout, tx));
+    thread::spawn(move || czytaj_linie(stderr, tx2));
+    let mut ogon = VecDeque::new();
+    let mut postep: Option<Instant> = None;
+    let mut koniec = None;
+    loop {
+        przerwanie()?;
+        let surowa = match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(w) => w.map_err(Blad::bez_sciezki)?,
+            Err(e) => {
+                if let Some(status) = drzewo.dziecko.try_wait().map_err(Blad::bez_sciezki)? {
+                    if e == mpsc::RecvTimeoutError::Disconnected {
+                        drzewo.zakonczone = true;
+                        return Ok((kod(status), ogon.into_iter().collect()));
+                    }
+                    if koniec.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500) {
+                        return Ok((kod(status), ogon.into_iter().collect()));
+                    }
+                }
+                if e == mpsc::RecvTimeoutError::Disconnected {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                continue;
+            }
+        };
+        let czysta = ANSI.replace_all(&surowa, "");
+        let linia = bez_sekretow(czysta.trim_end_matches(system::py_isspace));
+        if linia.is_empty() {
+            continue;
+        }
+        if ogon.len() == 40 {
+            ogon.pop_front();
+        }
+        ogon.push_back(linia);
+        let linia = ogon.back().unwrap();
+        if przemilcz(linia)? {
+            continue;
+        }
+        if POSTEP.is_match(linia) && !linia.contains("100%") {
+            if postep.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+                continue;
+            }
+            postep = Some(Instant::now());
+        }
+        log(&format!("    {linia}"))?;
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn potok_z_roznymi_koncami_linii() {
+        let (tx, rx) = mpsc::channel();
+        czytaj_linie(&b"a\r\nb\rc\n\n"[..], tx);
+        assert_eq!(
+            rx.into_iter().collect::<io::Result<Vec<_>>>().unwrap(),
+            ["a", "b", "c", ""]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_bez_ansi_i_hasla_z_pelnym_ogonem() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", r"printf '\033[31mczerwony\033[0m \t\nbez \033[?25l koloru\nhttps://ktoś:token@example.com/x\nbez http://a/b@c\nhttp://@x\nDownloading 12%%\n50%%\nx 1234%%\n100%%\nabc%%\n'"]);
+        let mut log = Vec::new();
+        let (_, ogon) = strumien::<Blad>(
+            &mut cmd,
+            false,
+            &mut |s| {
+                log.push(s.trim_start().to_owned());
+                Ok(())
+            },
+            &mut |_| Ok(false),
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(
+            ogon,
+            [
+                "czerwony",
+                "bez  koloru",
+                "https://***@example.com/x",
+                "bez http://a/b@c",
+                "http://@x",
+                "Downloading 12%",
+                "50%",
+                "x 1234%",
+                "100%",
+                "abc%"
+            ]
+        );
+        assert_eq!(log, [&ogon[..6], &ogon[8..]].concat());
+    }
+}
