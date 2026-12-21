@@ -35,10 +35,7 @@ fn lista_napisow(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 }
 
 fn program_py(py: Python<'_>) -> PyResult<String> {
-    py.import("sys")?
-        .getattr("argv")?
-        .get_item(0)?
-        .extract::<String>()
+    py.import("sys")?.getattr("argv")?.get_item(0)?.extract::<String>()
 }
 
 fn z_przerwaniem<T: Send>(
@@ -50,6 +47,14 @@ fn z_przerwaniem<T: Send>(
         f(&mut przerwanie)
     })
     .map_err(|e| e.0)
+}
+
+/// `subprocess.TimeoutExpired` z kodem polecenia i limitem 1800 s.
+pub(crate) fn wyjatek_timeout(py: Python<'_>, tekst: String) -> PyErr {
+    py.import("subprocess")
+        .and_then(|m| m.getattr("TimeoutExpired"))
+        .and_then(|k| k.call1((tekst, 1800)))
+        .map_or_else(|e| e, PyErr::from_value)
 }
 
 fn z_completed_process<'py>(py: Python<'py>, wynik: &rdzen::WynikProcesu) -> PyResult<Bound<'py, PyAny>> {
@@ -77,9 +82,7 @@ fn arch(py: Python<'_>) -> PyResult<String> {
 #[pyfunction]
 fn binary<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let zmienne = zmienne_os(py)?;
-    let sciezka = z_przerwaniem(py, |przerwanie| {
-        rdzen::binary_z_przerwaniem(&zmienne, przerwanie)
-    })?;
+    let sciezka = z_przerwaniem(py, |przerwanie| rdzen::binary_z_przerwaniem(&zmienne, przerwanie))?;
     sciezka_py(py, &sciezka)
 }
 
@@ -127,13 +130,7 @@ fn ensure(py: Python<'_>, repo: &Bound<'_, PyAny>, refresh: bool) -> PyResult<St
 /// Wywołujący albo wywoływane funkcji z mapy kodu.
 #[pyfunction]
 #[pyo3(signature = (repo, r#fn, direction, depth))]
-fn trace(
-    py: Python<'_>,
-    repo: &Bound<'_, PyAny>,
-    r#fn: &str,
-    direction: &str,
-    depth: i32,
-) -> PyResult<String> {
+fn trace(py: Python<'_>, repo: &Bound<'_, PyAny>, r#fn: &str, direction: &str, depth: i32) -> PyResult<String> {
     let repo = sciezka_z(repo)?;
     let zmienne = zmienne_os(py)?;
     let funkcja = r#fn.to_owned();

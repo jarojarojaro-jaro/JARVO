@@ -16,7 +16,7 @@ mod shared_graf_kodu;
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Wyjscie => pyo3::exceptions::PySystemExit::new_err(tekst),
             Rodzaj::WyjscieKod => pyo3::exceptions::PySystemExit::new_err(tekst.parse::<i32>().unwrap_or(1)),
-            Rodzaj::Timeout => py.import("subprocess").and_then(|m| m.getattr("TimeoutExpired")).and_then(|k| k.call1((tekst, 1800))).map_or_else(|e| e, PyErr::from_value),
+            Rodzaj::Timeout => crate::shared_graf_kodu::wyjatek_timeout(py, tekst),
 
 ## rust/Cargo.toml
 

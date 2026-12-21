@@ -18,19 +18,24 @@ use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, z_nazwa, zlacz, zlacz_wiele};
-use crate::fundament::skrot::sha256_hex;
 use crate::fundament::siec::{BladHttp, Klient};
+use crate::fundament::skrot::sha256_hex;
 use crate::fundament::tekst::linie;
 use crate::przenosne;
 use crate::system;
 
 pub const VERSION: &str = "0.11.0";
 pub const SHA256: [(&str, &str); 2] = [
-    ("amd64", "1f9e8293eb2bc5c05cfa27a7e8fc033da6d729ffad525ccfcdaa3fd606306683"),
-    ("arm64", "d62eeb224d5ee3eba3070938ec62cf1033f10b041ec1c4b2fb67f7aef390cc7b"),
+    (
+        "amd64",
+        "1f9e8293eb2bc5c05cfa27a7e8fc033da6d729ffad525ccfcdaa3fd606306683",
+    ),
+    (
+        "arm64",
+        "d62eeb224d5ee3eba3070938ec62cf1033f10b041ec1c4b2fb67f7aef390cc7b",
+    ),
 ];
-pub const URL: &str =
-    "https://github.com/DeusData/codebase-memory-mcp/releases/download/v{v}/codebase-memory-mcp-linux-{a}-portable.tar.gz";
+pub const URL: &str = "https://github.com/DeusData/codebase-memory-mcp/releases/download/v{v}/codebase-memory-mcp-linux-{a}-portable.tar.gz";
 
 pub const OPIS: &str = r#"Mapa kodu (graf wywołań) dla dużego, istniejącego repo: kto woła funkcję, co się posypie po zmianie.
 
@@ -196,10 +201,7 @@ struct Wypakowane {
     powiadomienia: Option<Vec<u8>>,
 }
 
-fn wypakuj_z_tar<E: From<Blad>>(
-    dane: &[u8],
-    przerwanie: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<Wypakowane, E> {
+fn wypakuj_z_tar<E: From<Blad>>(dane: &[u8], przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<Wypakowane, E> {
     let dekoder = GzDecoder::new(io::Cursor::new(dane));
     let mut archiwum = Archive::new(dekoder);
     let wpisy = archiwum.entries().map_err(|e| E::from(blad_tar(e)))?;
@@ -326,7 +328,7 @@ pub fn binary_z_przerwaniem<E: From<Blad>>(
         przenosne::zapisz_program(&tmp, &binarka, 0o755, &mut io_przerwanie)
     };
     if let Err(blad) = zapis {
-        return Err(przerwano.take().map_or_else(|| E::from(blad), |e| e));
+        return Err(przerwano.take().unwrap_or_else(|| E::from(blad)));
     }
     for (nazwa, dodatki) in [
         ("LICENSE", wypakowane.licencja),
@@ -453,12 +455,7 @@ pub fn project_z_przerwaniem<E: From<Blad>>(
     repo: &Path,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Option<String>, E> {
-    let wynik = run_z_przerwaniem(
-        env,
-        &["cli".to_owned(), "list_projects".to_owned()],
-        false,
-        przerwanie,
-    )?;
+    let wynik = run_z_przerwaniem(env, &["cli".to_owned(), "list_projects".to_owned()], false, przerwanie)?;
     Ok(znajdz_projekt(&wynik.stdout, repo))
 }
 
@@ -610,7 +607,7 @@ pub fn trace_z_przerwaniem<E: From<Blad>>(
     let stdout = system::py_strip(&wynik.stdout);
     let stderr = system::py_strip(&wynik.stderr);
     let out = if stdout.is_empty() { stderr } else { stdout };
-    odpowiedz_trace(repo, funkcja, &out, wynik.returncode).map_err(E::from)
+    odpowiedz_trace(repo, funkcja, out, wynik.returncode).map_err(E::from)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -776,8 +773,7 @@ fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParso
                 i += 1;
                 continue;
             }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2)
-            {
+            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
                 return WynikParsowania::Pomoc(pomoc_glowna(prog, szerokosc));
             }
             if arg.starts_with('-') && arg != "-" {
@@ -791,12 +787,7 @@ fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParso
         break;
     }
     let Some(cmd) = cmd else {
-        return blad_argumentow(
-            prog,
-            None,
-            szerokosc,
-            "the following arguments are required: cmd",
-        );
+        return blad_argumentow(prog, None, szerokosc, "the following arguments are required: cmd");
     };
     if !PODPOLECENIA.contains(&cmd.as_str()) {
         return blad_argumentow(
@@ -818,13 +809,7 @@ fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParso
     }
 }
 
-fn parsuj_surowo(
-    prog: &str,
-    pod: &str,
-    reszta: &[String],
-    szerokosc: usize,
-    nieznane: &[String],
-) -> WynikParsowania {
+fn parsuj_surowo(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nieznane: &[String]) -> WynikParsowania {
     let mut narzedzie: Option<String> = None;
     let mut pozostale: Vec<String> = Vec::new();
     let mut po_kresce = false;
@@ -837,8 +822,7 @@ fn parsuj_surowo(
                 i += 1;
                 continue;
             }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2)
-            {
+            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
                 return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
             }
             if arg.starts_with('-') && arg != "-" {
@@ -879,13 +863,7 @@ fn parsuj_surowo(
     })
 }
 
-fn parsuj_zwykle(
-    prog: &str,
-    pod: &str,
-    reszta: &[String],
-    szerokosc: usize,
-    nieznane: &[String],
-) -> WynikParsowania {
+fn parsuj_zwykle(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nieznane: &[String]) -> WynikParsowania {
     let (nazwy_pozycyjnych, ma_glebokosc, ma_rodzaj): (&[&str], bool, bool) = match pod {
         "indeks" | "architektura" | "wplyw" => (&["repo"], false, false),
         "kto-wola" | "co-wola" => (&["repo", "funkcja"], true, false),
@@ -905,8 +883,7 @@ fn parsuj_zwykle(
                 i += 1;
                 continue;
             }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2)
-            {
+            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
                 return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
             }
             if ma_glebokosc && (arg == "--glebokosc" || arg.starts_with("--glebokosc=")) {
@@ -931,7 +908,10 @@ fn parsuj_zwykle(
                             prog,
                             Some(pod),
                             szerokosc,
-                            &format!("argument --glebokosc: invalid int value: {}", system::repr_napisu(&wartosc)),
+                            &format!(
+                                "argument --glebokosc: invalid int value: {}",
+                                system::repr_napisu(&wartosc)
+                            ),
                         );
                     }
                 };
@@ -1066,11 +1046,7 @@ fn wykonaj_polecenie<E: From<Blad>>(
         Polecenie::Indeks { repo } => {
             let repo = repozytorium::<E>(&repo)?;
             let nazwa = ensure_z_przerwaniem(env, &repo, true, przerwanie)?;
-            pisz_stdout(&format!(
-                "Mapa gotowa: projekt {nazwa} ({})\n",
-                tekst_sciezki(&repo)
-            ))
-            .map_err(E::from)?;
+            pisz_stdout(&format!("Mapa gotowa: projekt {nazwa} ({})\n", tekst_sciezki(&repo))).map_err(E::from)?;
         }
         Polecenie::KtoWola {
             repo,
@@ -1090,11 +1066,7 @@ fn wykonaj_polecenie<E: From<Blad>>(
             let wynik = trace_z_przerwaniem(env, &repo, &funkcja, "outbound", glebokosc, przerwanie)?;
             pisz_stdout(&format!("{wynik}\n")).map_err(E::from)?;
         }
-        Polecenie::Szukaj {
-            repo,
-            wzorzec,
-            rodzaj,
-        } => {
+        Polecenie::Szukaj { repo, wzorzec, rodzaj } => {
             let repo = repozytorium::<E>(&repo)?;
             let nazwa = ensure_z_przerwaniem(env, &repo, false, przerwanie)?;
             let mut args = vec![
@@ -1158,9 +1130,7 @@ pub fn main_z_przerwaniem<E: From<Blad>>(
     args: &[String],
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<i32, E> {
-    let prog = system::basename(OsStr::new(argv0))
-        .to_string_lossy()
-        .into_owned();
+    let prog = system::basename(OsStr::new(argv0)).to_string_lossy().into_owned();
     let szerokosc = szerokosc(env);
     match parsuj_argumenty(&prog, args, szerokosc) {
         WynikParsowania::Pomoc(tekst) => {
@@ -1246,7 +1216,7 @@ mod testy {
             "repo".to_owned(),
             "f".to_owned(),
             "--glebokosc".to_owned(),
-            "6".to_owned()
+            "6".to_owned(),
         ];
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
@@ -1270,7 +1240,12 @@ mod testy {
                 reszta: vec!["--limit".to_owned(), "3".to_owned()],
             })
         );
-        let args = vec!["kto-wola".to_owned(), "repo".to_owned(), "f".to_owned(), "--zle".to_owned()];
+        let args = vec![
+            "kto-wola".to_owned(),
+            "repo".to_owned(),
+            "f".to_owned(),
+            "--zle".to_owned(),
+        ];
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
         };
@@ -1364,12 +1339,12 @@ mod testy {
     fn env_nadpisuje_home_i_tworzy_katalog() {
         let t = Katalog::nowy();
         let h = t.sciezka().join("graf");
-        let env = vec![
+        let zmienne = vec![
             ("A".to_owned(), "1".to_owned()),
             ("HOME".to_owned(), "/stare".to_owned()),
             ("JARVO_GRAF_KODU".to_owned(), h.to_string_lossy().into_owned()),
         ];
-        let wartosc = env(&env).unwrap();
+        let wartosc = env(&zmienne).unwrap();
         let mapa = wartosc.as_object().unwrap();
         let klucze: Vec<&str> = mapa.keys().map(String::as_str).collect();
         assert_eq!(klucze, ["A", "HOME", "JARVO_GRAF_KODU", "CBM_CACHE_DIR"]);
