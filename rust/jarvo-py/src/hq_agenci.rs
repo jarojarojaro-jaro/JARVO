@@ -700,7 +700,7 @@ struct AgenciPy {
 }
 
 impl AgenciPy {
-    fn kontekst(&self, py: Python<'_>) -> Kontekst<'_> {
+    fn kontekst<'py>(&self, py: Python<'py>) -> Kontekst<'py> {
         Kontekst::z_wrapper(py, self.wrapper.as_ref())
     }
 }

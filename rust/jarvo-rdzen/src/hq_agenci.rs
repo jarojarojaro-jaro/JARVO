@@ -483,26 +483,41 @@ pub fn testowi<C: Otoczenie>(
         } else {
             String::new()
         };
-        let aliasy = ot.lista_obiekt(vec![ot.tekst_obiekt(&uchwyt)?, nazwa_profilu.clone()])?;
+        let aliasy = ot.lista_obiekt(vec![uchwyt_obj.clone(), nazwa_profilu.clone()])?;
+        let nazwa_obj = ot.tekst_obiekt(&nazwa_out)?;
+        let nazwa_en_obj = ot.tekst_obiekt(&nazwa_en_out)?;
+        let emoji_obj = ot.tekst_obiekt("🧪")?;
+        let rodzaj_obj = ot.tekst_obiekt("test")?;
+        let opis_obj = ot.tekst_obiekt(&opis_out)?;
+        let opis_en_obj = ot.tekst_obiekt("E2E test agent")?;
+        let rola_obj = ot.tekst_obiekt(&rola_out)?;
+        let rola_en_obj = domyslny_tekst(ot)?;
+        let pokoj_obj = ot.tekst_obiekt(&pokoj_out)?;
+        let model_obj = domyslny_tekst(ot)?;
+        let autonomia_obj = domyslny_tekst(ot)?;
+        let temat_obj = ot.zadne();
+        let wlasny_obj = ot.bool_obiekt(false);
+        let test_obj = ot.bool_obiekt(true);
+        let stan_obj = ot.tekst_obiekt("aktywny")?;
         let element = ot.slownik_obiekt(vec![
             ("name".to_string(), nazwa_profilu),
-            ("handle".to_string(), ot.tekst_obiekt(&uchwyt)?),
+            ("handle".to_string(), uchwyt_obj),
             ("aliasy".to_string(), aliasy),
-            ("nazwa".to_string(), ot.tekst_obiekt(&nazwa_out)?),
-            ("nazwa_en".to_string(), ot.tekst_obiekt(&nazwa_en_out)?),
-            ("emoji".to_string(), ot.tekst_obiekt("🧪")?),
-            ("rodzaj".to_string(), ot.tekst_obiekt("test")?),
-            ("opis".to_string(), ot.tekst_obiekt(&opis_out)?),
-            ("opis_en".to_string(), ot.tekst_obiekt("E2E test agent")?),
-            ("rola".to_string(), ot.tekst_obiekt(&rola_out)?),
-            ("rola_en".to_string(), domyslny_tekst(ot)?),
-            ("pokoj".to_string(), ot.tekst_obiekt(&pokoj_out)?),
-            ("model".to_string(), domyslny_tekst(ot)?),
-            ("autonomia".to_string(), domyslny_tekst(ot)?),
-            ("temat_tg".to_string(), ot.zadne()),
-            ("wlasny".to_string(), ot.bool_obiekt(false)),
-            ("test".to_string(), ot.bool_obiekt(true)),
-            ("stan".to_string(), ot.tekst_obiekt("aktywny")?),
+            ("nazwa".to_string(), nazwa_obj),
+            ("nazwa_en".to_string(), nazwa_en_obj),
+            ("emoji".to_string(), emoji_obj),
+            ("rodzaj".to_string(), rodzaj_obj),
+            ("opis".to_string(), opis_obj),
+            ("opis_en".to_string(), opis_en_obj),
+            ("rola".to_string(), rola_obj),
+            ("rola_en".to_string(), rola_en_obj),
+            ("pokoj".to_string(), pokoj_obj),
+            ("model".to_string(), model_obj),
+            ("autonomia".to_string(), autonomia_obj),
+            ("temat_tg".to_string(), temat_obj),
+            ("wlasny".to_string(), wlasny_obj),
+            ("test".to_string(), test_obj),
+            ("stan".to_string(), stan_obj),
         ])?;
         out.push(element);
     }
@@ -577,20 +592,27 @@ pub fn rozmowcy_floty<C: Otoczenie>(ot: &mut C, lista: &C::Obiekt) -> Result<Vec
         let pokoj_get = ot.get_opt(a, "pokoj")?;
         let pokoj = prawda_lub_domyslny(ot, &pokoj_get)?;
         let kolejnosc = if jest_koord { 1 } else { 10 + i as i64 };
+        let klucz_obj = ot.tekst_obiekt(&klucz)?;
+        let zrodlo_obj = ot.tekst_obiekt("flota")?;
+        let zaplecze_obj = ot.tekst_obiekt("hermes")?;
+        let temat_obj = domyslny_tekst(ot)?;
+        let kolejnosc_obj = ot.int_obiekt(kolejnosc);
+        let potwierdzenia_obj = ot.bool_obiekt(false);
+        let blad_obj = domyslny_tekst(ot)?;
         let element = ot.slownik_obiekt(vec![
-            ("klucz".to_string(), ot.tekst_obiekt(&klucz)?),
-            ("zrodlo".to_string(), ot.tekst_obiekt("flota")?),
-            ("zaplecze".to_string(), ot.tekst_obiekt("hermes")?),
+            ("klucz".to_string(), klucz_obj),
+            ("zrodlo".to_string(), zrodlo_obj),
+            ("zaplecze".to_string(), zaplecze_obj),
             ("profil".to_string(), name2),
             ("nazwa".to_string(), nazwa),
             ("nazwa_en".to_string(), nazwa_en),
             ("opis".to_string(), opis),
             ("opis_en".to_string(), opis_en),
-            ("temat".to_string(), domyslny_tekst(ot)?),
+            ("temat".to_string(), temat_obj),
             ("pokoj".to_string(), pokoj),
-            ("kolejnosc".to_string(), ot.int_obiekt(kolejnosc)),
-            ("potwierdzenia".to_string(), ot.bool_obiekt(false)),
-            ("blad".to_string(), domyslny_tekst(ot)?),
+            ("kolejnosc".to_string(), kolejnosc_obj),
+            ("potwierdzenia".to_string(), potwierdzenia_obj),
+            ("blad".to_string(), blad_obj),
         ])?;
         out.push(element);
     }
@@ -670,21 +692,35 @@ pub fn rozmowcy_sesji<C: Otoczenie>(ot: &mut C, wpisy: &C::Obiekt) -> Result<Vec
         } else {
             String::new()
         };
+        let klucz_obj = ot.tekst_obiekt(&format!("s:{klucz}"))?;
+        let zrodlo_obj = ot.tekst_obiekt("sesje")?;
+        let zaplecze_obj = ot.tekst_obiekt("omp")?;
+        let wpis_obj = ot.tekst_obiekt(&klucz)?;
+        let nazwa_obj = ot.tekst_obiekt(&nazwa)?;
+        let nazwa_en_obj = ot.tekst_obiekt(&nazwa_en)?;
+        let opis_obj = ot.tekst_obiekt(&opis)?;
+        let opis_en_obj = ot.tekst_obiekt(&opis_en)?;
+        let czat_obj = ot.tekst_obiekt(&czat)?;
+        let watek_obj = ot.tekst_obiekt(&watek)?;
+        let pokoj_obj = domyslny_tekst(ot)?;
+        let kolejnosc_obj = ot.int_obiekt(kolejnosc);
+        let potwierdzenia_obj = ot.bool_obiekt(potw_b);
+        let blad_obj = ot.tekst_obiekt(&blad)?;
         let element = ot.slownik_obiekt(vec![
-            ("klucz".to_string(), ot.tekst_obiekt(&format!("s:{klucz}"))?),
-            ("zrodlo".to_string(), ot.tekst_obiekt("sesje")?),
-            ("zaplecze".to_string(), ot.tekst_obiekt("omp")?),
-            ("wpis".to_string(), ot.tekst_obiekt(&klucz)?),
-            ("nazwa".to_string(), ot.tekst_obiekt(&nazwa)?),
-            ("nazwa_en".to_string(), ot.tekst_obiekt(&nazwa_en)?),
-            ("opis".to_string(), ot.tekst_obiekt(&opis)?),
-            ("opis_en".to_string(), ot.tekst_obiekt(&opis_en)?),
-            ("czat".to_string(), ot.tekst_obiekt(&czat)?),
-            ("watek_tg".to_string(), ot.tekst_obiekt(&watek)?),
-            ("pokoj".to_string(), domyslny_tekst(ot)?),
-            ("kolejnosc".to_string(), ot.int_obiekt(kolejnosc)),
-            ("potwierdzenia".to_string(), ot.bool_obiekt(potw_b)),
-            ("blad".to_string(), ot.tekst_obiekt(&blad)?),
+            ("klucz".to_string(), klucz_obj),
+            ("zrodlo".to_string(), zrodlo_obj),
+            ("zaplecze".to_string(), zaplecze_obj),
+            ("wpis".to_string(), wpis_obj),
+            ("nazwa".to_string(), nazwa_obj),
+            ("nazwa_en".to_string(), nazwa_en_obj),
+            ("opis".to_string(), opis_obj),
+            ("opis_en".to_string(), opis_en_obj),
+            ("czat".to_string(), czat_obj),
+            ("watek_tg".to_string(), watek_obj),
+            ("pokoj".to_string(), pokoj_obj),
+            ("kolejnosc".to_string(), kolejnosc_obj),
+            ("potwierdzenia".to_string(), potwierdzenia_obj),
+            ("blad".to_string(), blad_obj),
         ])?;
         out.push(element);
     }
