@@ -53,6 +53,7 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::BrakAtrybutu => PyAttributeError::new_err(tekst),
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
+            Rodzaj::Hermes => crate::hermes::BladHermesa::new_err(tekst),
         },
         Blad::Utf8 {
             bajty,
