@@ -1377,6 +1377,9 @@ pub fn rejestr_czytaj(klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>,
         if kod != ERROR_SUCCESS {
             // SAFETY: zamykamy uchwyt otwarty powyżej.
             unsafe { RegCloseKey(hkey) };
+            if kod == ERROR_FILE_NOT_FOUND {
+                return Ok(None);
+            }
             return Err(blad_rejestru(kod, klucz, nazwa));
         }
         if typ != REG_SZ && typ != REG_EXPAND_SZ {
@@ -1401,6 +1404,9 @@ pub fn rejestr_czytaj(klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>,
         };
         // SAFETY: zamykamy uchwyt otwarty powyżej.
         unsafe { RegCloseKey(hkey) };
+        if kod == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
         if kod != ERROR_SUCCESS {
             return Err(blad_rejestru(kod, klucz, nazwa));
         }

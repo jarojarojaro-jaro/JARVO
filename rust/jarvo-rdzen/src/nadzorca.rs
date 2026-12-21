@@ -636,66 +636,47 @@ pub mod potoki {
 
         pub fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
             let handle = self.raw()?;
-            let pierwszy = maks.map_or(128usize, |m| m.min(128));
-            if pierwszy == 0 {
-                return Ok(Vec::new());
-            }
-            let mut bufor = vec![0u8; pierwszy];
-            let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
-            let mut przeczytane = 0u32;
-            // SAFETY: uchwyt i bufor są poprawne, operacja ma własny OVERLAPPED.
-            let wynik = unsafe {
-                ReadFile(
-                    handle,
-                    bufor.as_mut_ptr(),
-                    bufor.len() as u32,
-                    &mut przeczytane,
-                    &mut op.ov,
-                )
-            };
-            let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, przeczytane);
-            if kod == 0 {
-                bufor.truncate(bajty as usize);
-                return Ok(bufor);
-            }
-            if kod == ERROR_BROKEN_PIPE || kod == ERROR_NO_DATA {
-                return Err(BladPol::Eof);
-            }
-            if kod != ERROR_MORE_DATA {
-                return Err(blad_io(kod));
-            }
-            bufor.truncate(bajty as usize);
-            let mut dostepne = 0u32;
-            let mut zostalo = 0u32;
-            // SAFETY: pyta tylko o rozmiar pozostałej części komunikatu.
-            let ok = unsafe { PeekNamedPipe(handle, ptr::null_mut(), 0, ptr::null_mut(), &mut dostepne, &mut zostalo) };
-            if ok == 0 {
-                let kod = last_error();
-                if kod == ERROR_BROKEN_PIPE {
-                    return Err(BladPol::Eof);
+            // W trybie komunikatów interesuje nas rozmiar jednego komunikatu, nie całej kolejki.
+            let mut bufor = Vec::new();
+            loop {
+                let mut zostalo = 0;
+                // SAFETY: bez bufora danych, odczyt wyłącznie rozmiaru bieżącego komunikatu.
+                let ok = unsafe {
+                    PeekNamedPipe(
+                        handle,
+                        ptr::null_mut(),
+                        0,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        &mut zostalo,
+                    )
+                };
+                if ok == 0 {
+                    return Err(blad_io(last_error()));
                 }
-                return Err(blad_io(kod));
-            }
-            let left = if dostepne > 0 { dostepne } else { zostalo };
-            if let Some(m) = maks
-                && bufor.len() + left as usize > m
-            {
-                return Err(BladPol::Ose("bad message length".to_owned()));
-            }
-            if left > 0 {
-                let mut reszta = vec![0u8; left as usize];
-                let mut op2 = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
-                let mut n2 = 0u32;
-                // SAFETY: uchwyt i bufor reszty są poprawne.
-                let w = unsafe { ReadFile(handle, reszta.as_mut_ptr(), left, &mut n2, &mut op2.ov) };
-                let (n2, kod2) = czekaj_na_io(handle, &mut op2.ov, w, n2);
-                if kod2 != 0 {
-                    return Err(blad_io(kod2));
+                let n = if zostalo == 0 { 128 } else { zostalo as usize };
+                let od = bufor.len();
+                if maks.is_some_and(|m| od + n > m) {
+                    return Err(BladPol::Ose("bad message length".to_owned()));
                 }
-                reszta.truncate(n2 as usize);
-                bufor.extend_from_slice(&reszta);
+                bufor.resize(od + n, 0u8);
+                let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
+                let mut przeczytane = 0;
+                // SAFETY: bufor i OVERLAPPED żyją aż do zakończenia operacji.
+                let wynik =
+                    unsafe { ReadFile(handle, bufor[od..].as_mut_ptr(), n as u32, &mut przeczytane, &mut op.ov) };
+                let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, przeczytane);
+                match kod {
+                    0 => {
+                        bufor.truncate(od + bajty as usize);
+                        return Ok(bufor);
+                    }
+                    // ReadFile z OVERLAPPED nie gwarantuje licznika w parametrze wyjściowym przy ERROR_MORE_DATA.
+                    ERROR_MORE_DATA => bufor.truncate(od + op.ov.InternalHigh),
+                    ERROR_BROKEN_PIPE | ERROR_NO_DATA => return Err(BladPol::Eof),
+                    _ => return Err(blad_io(kod)),
+                }
             }
-            Ok(bufor)
         }
 
         pub fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
@@ -886,6 +867,23 @@ pub mod potoki {
                 }
             }
         }
+    }
+
+    #[test]
+    fn potok_zachowuje_granice_komunikatow_statusu() {
+        let adres = format!(r"\\.\pipe\jarvo-test-{}", std::process::id());
+        let sluchacz = PotokWlasciciela::nowy(&adres).unwrap();
+        let serwer = std::thread::spawn(move || {
+            let p = sluchacz.accept().unwrap();
+            p.send_bytes(&[1; 512]).unwrap();
+            p.send_bytes(b"koniec").unwrap();
+        });
+        let p = polacz(&adres, 5.0, &super::BezPrzerwania).unwrap();
+        assert!(p.poll(5.0).unwrap());
+        assert_eq!(p.recv_bytes(Some(512)).unwrap(), [1; 512]);
+        assert!(p.poll(5.0).unwrap());
+        assert_eq!(p.recv_bytes(Some(6)).unwrap(), b"koniec");
+        serwer.join().unwrap();
     }
 
     /// Połączenie z potokiem nadzorcy z pełnym oczekiwaniem na wolną instancję i limitem czasu.
@@ -2272,6 +2270,62 @@ pub fn czy_launcher(usluga: &Usluga) -> bool {
             .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn pid_portu_windows(port: i64) -> Option<i64> {
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER};
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+
+    let mut rozmiar = 0;
+    let rodzina = u32::from(AF_INET);
+    // SAFETY: null z zerowym rozmiarem pyta o wymaganą liczbę bajtów.
+    unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut rozmiar,
+            0,
+            rodzina,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        )
+    };
+    let mut tabela = Vec::<u32>::new();
+    for _ in 0..4 {
+        // Zapewnij miejsce na porty otwarte od zapytania o rozmiar.
+        rozmiar = rozmiar.checked_add(4096)?;
+        tabela.resize((rozmiar as usize).div_ceil(4), 0);
+        // SAFETY: bufor wyrównany dla DWORD ma co najmniej rozmiar bajtów.
+        let kod = unsafe {
+            GetExtendedTcpTable(
+                tabela.as_mut_ptr().cast(),
+                &mut rozmiar,
+                0,
+                rodzina,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if kod == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if kod != ERROR_SUCCESS {
+            return None;
+        }
+        // MIB_TCPTABLE_OWNER_PID: licznik i po sześć DWORD na wiersz MIB_TCPROW_OWNER_PID.
+        let (&ile, wpisy) = tabela.split_first()?;
+        return wpisy
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .take(ile as usize)
+            .filter(|w| i64::from(u16::from_be(w[2] as u16)) == port)
+            .map(|w| (!matches!(w[1], 0 | 0x0100007f), w[5]))
+            .min()
+            .map(|(_, pid)| i64::from(pid));
+    }
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn pid_portu_linux(port: i64) -> Option<i64> {
     let port_hex = format!("{port:04X}");
@@ -2359,23 +2413,18 @@ pub fn wlasciciel_portu(port: i64) -> Option<(Option<i64>, Option<String>)> {
     let Ok(_polaczenie) = TcpStream::connect_timeout(&adres, Duration::from_secs(1)) else {
         return None;
     };
-    let mut pid = None;
-    let mut nazwa = None;
-    if LINUX {
+    let (pid, nazwa) = if MACOS {
+        pid_portu_macos(port)
+    } else {
         #[cfg(target_os = "linux")]
-        {
-            pid = pid_portu_linux(port);
-        }
-    } else if MACOS {
-        (pid, nazwa) = pid_portu_macos(port);
-    }
-    if pid.is_some()
-        && nazwa.is_none()
-        && let Some(p) = pid
-    {
-        nazwa = nazwa_procesu(p);
-    }
-    Some((pid, nazwa))
+        let pid = pid_portu_linux(port);
+        #[cfg(windows)]
+        let pid = pid_portu_windows(port);
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let pid = None;
+        (pid, None)
+    };
+    Some((pid, nazwa.or_else(|| pid.and_then(nazwa_procesu))))
 }
 
 /// Opis właściciela portu do komunikatu kodu 75.
@@ -6312,7 +6361,7 @@ mod testy {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let kto = wlasciciel_portu(i64::from(port)).unwrap();
-        if LINUX {
+        if LINUX || WINDOWS {
             assert_eq!(kto.0, Some(i64::from(std::process::id())));
             assert!(kto.1.is_some());
         }

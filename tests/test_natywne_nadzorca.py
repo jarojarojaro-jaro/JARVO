@@ -408,7 +408,11 @@ def test_kanal_status_restart_stop_i_zly_klucz(u, tmp_path):
     t = threading.Thread(target=n.uruchom, daemon=True)
     t.start()
     try:
-        k = czekaj(lambda: _klient(u), opis="kanał nadzorcy")
+        try:
+            k = czekaj(lambda: _klient(u), opis="kanał nadzorcy")
+        except AssertionError:
+            nadzorca.polacz(u, limit=5).status()
+            raise
         stan = czekaj(lambda: (x := k.status())["uslugi"]["a"]["stan"] == "dziala" and starty(plik) and x)
         assert stan["nadzorca"]["pid"] == os.getpid() and stan["nadzorca"]["stan"] == "dziala"
         assert stan["uslugi"]["a"]["pid"] == starty(plik)[0]["pid"]
@@ -1038,7 +1042,11 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
         time.sleep(0.5)
         assert not starty(plik) and stan()["stan"] == "wylaczona" and not stan()["powod"]
         chrome.write_bytes(b"x")
-        czekaj(lambda: len(starty(plik)) == 1 and stan().get("stan") == "dziala", opis="start po włączeniu")
+        assert jk.do_startu(u, env)
+        try:
+            czekaj(lambda: len(starty(plik)) == 1 and stan().get("stan") == "dziala", opis="start po włączeniu")
+        except AssertionError as blad:
+            raise AssertionError(f"{blad}, stan: {stan()}, starty: {starty(plik)}") from blad
         assert starty(plik)[0]["argv"][-3:] == ["--korzen", str(u.root), "--zastap"]
         pid = stan()["pid"]
         jk.zapisz_ustawienia(u, wlaczony=False)
