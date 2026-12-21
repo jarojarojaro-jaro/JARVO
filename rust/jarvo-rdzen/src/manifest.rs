@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use crate::przenosne::nowe_linie;
 use crate::system;
 
@@ -26,93 +27,6 @@ pub fn sciezka_locka(app: &Path) -> PathBuf {
     system::pathlib(app.join(LOCK[0]).join(LOCK[1]).as_os_str())
 }
 
-/// Nazwa typu Pythona dla wartości z `json.loads`.
-pub fn typ_pythona(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
-}
-
-/// `bool(x)` dla wartości z `json.loads`.
-pub fn prawdziwa(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-/// `repr(liczba_zmiennoprzecinkowa)` z Pythona: najkrótszy zapis, notacja wykładnicza poza 1e-4..1e16.
-fn repr_float(x: f64) -> String {
-    let zapis = format!("{x:e}");
-    let (mantysa, wykladnik) = zapis.split_once('e').unwrap_or((&zapis, "0"));
-    let wykladnik: i32 = wykladnik.parse().unwrap_or(0);
-    let znak = if mantysa.starts_with('-') { "-" } else { "" };
-    let cyfry: String = mantysa.chars().filter(char::is_ascii_digit).collect();
-    if (-4..16).contains(&wykladnik) {
-        let kropka = wykladnik + 1;
-        let liczba = if kropka <= 0 {
-            format!("0.{}{cyfry}", "0".repeat(kropka.unsigned_abs() as usize))
-        } else if kropka as usize >= cyfry.len() {
-            format!("{cyfry}{}.0", "0".repeat(kropka as usize - cyfry.len()))
-        } else {
-            format!("{}.{}", &cyfry[..kropka as usize], &cyfry[kropka as usize..])
-        };
-        format!("{znak}{liczba}")
-    } else {
-        let mantysa = if cyfry.len() > 1 {
-            format!("{}.{}", &cyfry[..1], &cyfry[1..])
-        } else {
-            cyfry
-        };
-        format!(
-            "{znak}{mantysa}e{}{:02}",
-            if wykladnik < 0 { '-' } else { '+' },
-            wykladnik.unsigned_abs()
-        )
-    }
-}
-
-fn repr_wartosci(v: &Value) -> String {
-    match v {
-        Value::String(s) => system::repr_napisu(s),
-        inne => tekst_pythona(inne),
-    }
-}
-
-/// `str(x)` dla wartości z `json.loads` (napis bez zmian, `None`, `True`, liczby i kontenery jak w Pythonie).
-pub fn tekst_pythona(v: &Value) -> String {
-    match v {
-        Value::Null => "None".to_owned(),
-        Value::Bool(b) => if *b { "True" } else { "False" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(f)) => repr_float(f),
-            _ => n.to_string(),
-        },
-        Value::String(s) => s.clone(),
-        Value::Array(a) => format!("[{}]", a.iter().map(repr_wartosci).collect::<Vec<_>>().join(", ")),
-        Value::Object(o) => format!(
-            "{{{}}}",
-            o.iter()
-                .map(|(k, v)| format!("{}: {}", system::repr_napisu(k), repr_wartosci(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
-
-/// `x[klucz]` z Pythona na wartości z `json.loads`.
 fn element(dane: Value, klucz: &str) -> Result<Value, Blad> {
     match dane {
         Value::Object(mut mapa) => mapa
