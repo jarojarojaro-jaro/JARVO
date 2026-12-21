@@ -71,15 +71,21 @@ def hermes() -> str:
     return p
 
 
+def _env_hermesa() -> dict[str, str]:
+    """Środowisko wywołań Hermesa: HERMES_HOME równy katalogowi danych tej instalacji."""
+    return {**os.environ, "HERMES_HOME": str(ev.katalog_danych())}
+
+
 def board() -> dict[str, dict]:
     out = subprocess.run([hermes(), "kanban", "list", "--json"], capture_output=True, text=True, encoding="utf-8",
-                         errors="replace")
+                         errors="replace", env=_env_hermesa())
     return {t["id"]: t for t in json.loads(out.stdout or "[]")} if out.returncode == 0 else {}
 
 
 def run_agent(agent: str, text: str, timeout: int) -> tuple[str, list[dict], str]:
     cmd = [hermes(), "-p", agent, "chat", "-q", text, "--oneshot", "-Q", "--format", "stream-json", "--source", "eval"]
-    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                         env=_env_hermesa())
     events, final = [], ""
     for line in res.stdout.splitlines():
         try:
@@ -173,7 +179,7 @@ def run_once(agent: str, scn: dict, model: str, timeout: int, tokens) -> dict:
     verdict = judge(scn, final, events, cards, model) if not canary else {"pass": False, "notes": "kanarek"}
     ok, score = ev.ocena_przebiegu(det, verdict)
     for c in cards:  # sprzątanie po scenariuszu
-        subprocess.run([hermes(), "kanban", "archive", c["id"]], capture_output=True)
+        subprocess.run([hermes(), "kanban", "archive", c["id"]], capture_output=True, env=_env_hermesa())
     return {"pass": ok, "score": score, "deterministic_fails": det, "kanarek": canary, "judge": verdict,
             "final": final[:4000], "cards": [{"assignee": c.get("assignee"), "title": c.get("title")} for c in cards],
             "sekundy": round((dt.datetime.now() - started).total_seconds(), 1), "stderr_tail": err[-500:]}
