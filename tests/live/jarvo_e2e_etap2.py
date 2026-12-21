@@ -74,7 +74,8 @@ def wypisz(dane) -> None:
 
 
 def hermes(*arg: str, czas: float = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(["hermes", *arg], capture_output=True, text=True, timeout=czas)
+    env = {**os.environ, "HERMES_HOME": str(HOME)}
+    return subprocess.run(["hermes", *arg], capture_output=True, text=True, timeout=czas, env=env)
 
 
 def modul(nazwa: str):
