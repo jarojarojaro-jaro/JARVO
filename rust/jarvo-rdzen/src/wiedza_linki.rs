@@ -1490,7 +1490,7 @@ mod testy {
     fn katalog_linkow_i_sciezki() {
         let t = Katalog::nowy();
         let baza = t.sciezka();
-        let katalog = katalog_linkow(&baza);
+        let katalog = katalog_linkow(baza);
         let oczekiwany = system::pathlib(
             baza.join("jarvo")
                 .join("workspaces")
@@ -1500,9 +1500,16 @@ mod testy {
         );
         assert_eq!(katalog, oczekiwany);
         assert_eq!(
-            zlacz_sciezki(&baza, &["jarvo", "missions"]),
+            zlacz_sciezki(baza, &["jarvo", "missions"]),
             system::pathlib(baza.join("jarvo").join("missions").as_os_str())
         );
+    }
+
+    #[test]
+    fn rodzic_pathlib_jak_pathlib() {
+        assert_eq!(rodzic_pathlib(Path::new("a/b")), PathBuf::from("a"));
+        assert_eq!(rodzic_pathlib(Path::new("a")), PathBuf::from("."));
+        assert_eq!(rodzic_pathlib(Path::new(".")), PathBuf::from("."));
     }
 
     #[test]
