@@ -630,12 +630,9 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
 - **Testy.** `tests/test_powloka.py` (łatka na pakiecie testowym: liczby trafień, kod 1, druga łatka, logika
   `__JARVO_CEL__`, zasłona bez wtyczki, poprawki cofniętego przekierowania i bezpiecznika, `inert` poza korzeniem
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
-  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w piaskownicy
-  `scripts/jarvo-e2e.sh etap1` (Playwright w kontenerze, raport JSON; w punktach 4, 5 i 9 już na nowej aplikacji:
-  powłoka schowana, `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`, które
-  `sandbox-up.sh` wpisuje do `compose/.env`); `JARVO_E2E=1 python3 -m pytest tests/test_live_e2e.py` na komputerze
-  z piaskownicą uruchamia go przez `docker exec -u hermes jarvo-hermes` (bez `JARVO_E2E=1` albo bez działającego
-  kontenera test jest pomijany).
+  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w przeglądarce
+  `node tests/live/jarvo_e2e.cjs etap1` (raport JSON; w punktach 4, 5 i 9 na nowej aplikacji: powłoka schowana,
+  `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`).
 
 ## 2d. Rozmowy: magazyn, czytnik, wzmianki, kontekst
 
@@ -1053,9 +1050,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `already_streamed`, podział `pending_steer`, limit z cyfr ASCII, porządki obserwatora anulowane przy zamknięciu),
   `tests/test_kontekst.py` (wektory bloku, też neutralizacja w czasie liniowym), `tests/test_obserwator.py` (rodowód po kompresji, ponowne przypięcie, dobowe odpięcie),
   `tests/test_prace.py`; do tego `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`.
-- **Test na żywo (etap 2)**: `scripts/jarvo-e2e.sh etap2` w kontenerze jako hermes (piaskownica, `JARVO_E2E=1`).
-  Skrypt uruchamia własną atrapę modelu z `--dziennik` na `127.0.0.1:9197` (`JARVO_E2E_ATRAPA_PORT`; atrapa
-  piaskownicy na 9199 zostaje nietknięta) i zakłada trzy profile jednorazowe `test-e2e-a`, `test-e2e-b`
+- **Test na żywo (etap 2)**: `node tests/live/jarvo_e2e.cjs etap2` z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
+  i `JARVO_E2E=1` (wskazując instalację przez `JARVO_E2E_HERMES_HOME`).
+  Test wymaga atrapy modelu z `--dziennik` na `127.0.0.1:9197` (`JARVO_E2E_ATRAPA_PORT`) oraz trzech jednorazowych
   i `test-e2e-j` (`hermes profile create`, model `custom` z atrapą, `approvals.mode: manual`, `approvals.timeout: 20`,
   świeży `API_SERVER_KEY`, narzędzia `terminal` albo `kanban`, `model.supports_vision: true`, żeby obraz szedł do
   modelu wprost, wpisy `"test": true` w `agenci.json`). Potem sprawdza, czy brama obsługuje nowe profile bez
@@ -1571,7 +1568,7 @@ innych kanałów etap 6.
   od puszczenia przycisku do zdarzenia systemowego. Brak podagentów bez danych i Reaktora na telefonie nie blokuje.
   Na telefonie kalendarz Osi wypełnia szerokość widoku, pełnoekranowa notatka wstrzymuje rysowanie mapy,
   a edytor ma większe przyciski i ścieżki. Eksport koduje klatki tekstu i typografii asynchronicznie.
-- **Test na żywo (etap 3)**: `scripts/jarvo-e2e.sh etap3` w kontenerze jako hermes (te same profile `test-e2e-*`,
+- **Test na żywo (etap 3)**: `node tests/live/jarvo_e2e.cjs etap3` (te same profile `test-e2e-*`,
   atrapa na 9197 i sprzątanie co etap 2; wątki `[E2E]` test usuwa sam), punkty 1–9: powłoka schowana i własny wygląd
   bez motywu dashboardu, kroje lokalne; jeden strumień na dwie karty i przejęcie z `?od=` po zamknięciu lidera; lista
   na żywo (nowy wątek, zmiana tytułu, usunięcie); wątek z wiadomością i odpowiedzią atrapy na żywo, jedna odpowiedź
@@ -2584,12 +2581,12 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | z Maca: „Invalid username or password” przy kluczu | klucz zużyty (działa raz), wygasły (1 h) albo po `jarvo panel siec wyloguj`: nowy `jarvo panel klucz` |
 | czat: „Profil … nie ma API_SERVER_KEY” | uruchom deploy ponownie (instalator generuje klucze) |
 | czat: „Gateway odrzucił klucz” | klucz w `.env` profilu zmieniony bez restartu gatewaya: `hermes gateway restart` |
-| czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `/srv/jarvo/secrets/<agent>.env` |
+| czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `.env` profilu ani hosta |
 | pokój „Pracuje”, ale dymek „cisza…” | pracownik nie wysłał sygnału od 3 min; szczegóły w panelu, patrol zgłosi problem sam |
-| agent podaje `localhost:8000` albo inny port z kontenera | taki adres nie działa w Twojej przeglądarce. Agenci mają to w zasadach; link do wyniku daje `python3 /opt/jarvo/repo/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
-| „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | port 9120 nieopublikowany: kontener sprzed tej wersji, `bash scripts/local-up.sh` (lokalnie) albo `deploy.sh` go odtworzy |
+| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `python3 <app>/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
+| „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | serwer podglądu na porcie 9120 nie działa: sprawdź `jarvo status` i zrestartuj `jarvo serwis --restart panel` |
 | brak przycisku „📱 Ekran telefonu” | telefon testowy wyłączony: `jarvo android status`, włączenie `jarvo android on` (docs/MOBILE.md §5) |
-| brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | pomocnik hosta nie działa albo to nie WSL: `bash scripts/local-up.sh` (uruchamia `scripts/updater.py`) |
+| brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | usługa pomocnicza panelu nie działa: sprawdź `jarvo status` i uruchom `jarvo serwis --restart aktualizacje` |
 | `/api/plugins/jarvo-hq/health` | pokazuje, czy każdy profil ma klucz i czy gateway odpowiada na `/p/<agent>` |
 | `/jarvo`: „Coś poszło nie tak przy otwieraniu Jarva” | pakiet aplikacji rzucił błąd przy starcie albo nie wczytał się w 7 s (osłona loadera; sieć, stary plugin w pamięci przeglądarki). **Odśwież** wczytuje go jeszcze raz, **Otwórz klasyczny panel** prowadzi do Sesji; menu Hermesa wraca najpóźniej po 8 s. Błąd jest w konsoli przeglądarki; gdy powtarza się po odświeżeniu, `deploy.sh` (nowy build pluginu) |
 | zapis z panelu albo `curl`: 403 `{"blad": {"kod": "csrf"}}` | ochrona zapisu: żądanie nie przyszło z panelu. Skrypt z `curl` dodaje `-H 'X-Jarvo-Request: 1'` (i ciasteczko sesji); powód odmowy jest w dzienniku dashboardu (`jarvo: odrzucony zapis (csrf) …`) |

@@ -432,7 +432,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `zgody/` | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby auto (domyślny), projekt, pytaj i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; middleware `obraz.py` oddaje obraz z narzędzi MCP (np. `shot` telefonu) modelowi głównemu jako obraz; opis w `zgody/README.md`, budowa i instalacja we flocie w etapie E4 |
 | `install.sh`, `install.ps1` | `install.ps1` przekierowuje na `jarvo/bootstrap/install.ps1` (instalacja natywna); `install.sh` na macOS uruchamia instalację natywną, w WSL podaje polecenie PowerShella |
 | `requirements-dev.txt` | zależności testów/walidacji (`make dev-deps`: pytest, pyyaml, shellcheck) |
-| `tests/`, `docs/` | testy pytest (w `tests/live/` test aplikacji w przeglądarce dla `scripts/jarvo-e2e.sh`), dokumentacja |
+| `tests/`, `docs/` | testy pytest (w `tests/live/` testy aplikacji i instalacji natywnej w przeglądarce), dokumentacja |
 
 **Dokumenty:** PLAN (wizja/architektura/roadmapa), BOSS (mechanika szefa floty), FLEET (specyfikacja
 agentów), PROFILE-SPEC (anatomia agenta: 10 warstw), TOOLBOX (narzędzia open-source),
@@ -481,14 +481,7 @@ SOURCES (licencje).
   `tests/test_silnik_wyscigi.py`, trasy i ścieżki `tests/test_trasy_rozmow.py`; znaczniki w treści sterują atrapą (`[wolno:<s>]`, `[zgoda]`,
   `[blad]`, `[przerwij]`, `[urwij]`, `[czekaj]`; z `czas_zgody` atrapa sama odmawia zgody po tylu sekundach, jak
   Hermes po `approvals.timeout`). Na hoście potrzebuje FastAPI i httpx, bez nich test jest pomijany.
-- Instalacja lokalna użytkownika: natywna, jednym poleceniem `jarvo/bootstrap/install.ps1` albo `install.sh` (README,
-  [INSTALER.md](INSTALER.md)). Stara droga (do usunięcia w E13): `install.sh` (na Linuksie sam doinstalowuje pakiety i Docker
-  Engine, na macOS Homebrew i Colimę; repo do `~/jarvo`) → `jarvo up` (`bin/jarvo` → `scripts/local-up.sh`) →
-  `~/jarvo-local` (`compose/`, `secrets/`, `build/`, `data/`; na macOS dane i build w wolumenach Dockera
-  `jarvo-hermes-data`, `jarvo-valkey-data`, `jarvo-build`; stare `~/tars-local` przenoszone samo); pomocnik
-  aktualizacji jako usługa `systemd --user` albo LaunchAgent `pl.jarvo.updater` (`jarvo autostart on`).
-  `jarvo update` = `git pull` + nowy `install.sh` (wersja wymagań hosta `HOST_VERSION` w `compose/.host-version`).
-  Test od zera w piaskownicy: `scripts/install-test.sh`.
+- Instalacja lokalna użytkownika: natywna, jednym poleceniem `jarvo/bootstrap/install.ps1` albo `jarvo/bootstrap/install.sh` (README, [INSTALER.md](INSTALER.md)). Polecenie użytkownika to `jarvo` (`jarvo/cli.py`), dane i programy leżą w układzie z `jarvo/sciezki.py`, aktualizacje wykonuje `jarvo update`.
 
 ---
 
