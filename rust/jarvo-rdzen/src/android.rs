@@ -237,6 +237,15 @@ pub trait Sasiad {
     ) -> Result<(i32, String), Self::Blad>;
     /// Bieżąca `uruchom_okno(argv, **kw)` i `proc.wait(3)`.
     fn uruchom_okno(&mut self, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<Self::Blad>>;
+    /// Bieżąca `lista_urzadzen(program, env)` (może być podmieniona w testach).
+    fn lista_urzadzen(
+        &mut self,
+        program: &str,
+        env: &[(String, String)],
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(Vec<Value>, Option<String>), Self::Blad> {
+        lista_urzadzen(self, program, env, przerwanie)
+    }
 }
 
 /// Argumenty polecenia `on`.
@@ -1947,10 +1956,11 @@ pub fn uruchom_adb(
     let mut dziecko = match polecenie.spawn() {
         Ok(dziecko) => dziecko,
         Err(e) => {
-            let opis = match e.raw_os_error() {
-                Some(kod) => system::opis_bledu(kod),
-                None => e.to_string(),
-            };
+            let pelny = e.to_string();
+            if e.kind() == io::ErrorKind::InvalidInput && pelny.to_lowercase().contains("nul") {
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte"));
+            }
+            let opis = opis_oserror(&e);
             return Ok((127, format!("nie uruchomię {program}: {opis}")));
         }
     };
@@ -2005,6 +2015,14 @@ pub fn uruchom_adb(
     let tekst = tekst.replace("\r\n", "\n");
     let tekst = system::py_strip(&tekst).to_owned();
     Ok((kod, tekst))
+}
+
+/// Tekst błędu jak `e.strerror or e` z Pythona: opis systemowy z kodu błędu, inaczej własny komunikat.
+fn opis_oserror(e: &io::Error) -> String {
+    match e.raw_os_error() {
+        Some(kod) => system::opis_bledu(kod),
+        None => e.to_string(),
+    }
 }
 
 fn wersja_z_tekstu(tekst: &str) -> Option<String> {
@@ -2171,8 +2189,9 @@ pub fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> 
     let mut seriale = Vec::new();
     for d in lista {
         let serial = pole_napis(d, "serial")?;
+        let stan = pole_wartosc(d, "stan")?;
         seriale.push(serial.clone());
-        if d.get("stan").and_then(Value::as_str) == Some("device") {
+        if matches!(stan, Value::String(s) if s == "device") {
             gotowe.push(serial);
         }
     }
@@ -2782,8 +2801,8 @@ pub fn polecenie_on<S: Sasiad>(
         let wifi = tekst_wartosci(Some(wifi));
         s.uruchom_adb(&program_tekst, &["connect".to_owned(), wifi], &env, 20.0, przerwanie)?;
     }
-    let (lista, blad) = lista_urzadzen(s, &program_tekst, &env, przerwanie)?;
-    if let Some(blad) = blad {
+    let (lista, blad) = s.lista_urzadzen(&program_tekst, &env, przerwanie)?;
+    if let Some(blad) = blad.filter(|b| !b.is_empty()) {
         wypisz(s, Wyjscie::Stderr, &format!("BŁĄD: adb devices: {blad}"))?;
         return Ok(1);
     }
@@ -3064,7 +3083,7 @@ pub fn polecenie_ekran<S: Sasiad>(
     _katalogi_adb(u).map_err(S::Blad::from)?;
     let przed = slady_przed(s, u, &klucze_adb())?;
     let program_tekst = tekst(&program);
-    let (lista, blad) = lista_urzadzen(s, &program_tekst, &env, przerwanie)?;
+    let (lista, blad) = s.lista_urzadzen(&program_tekst, &env, przerwanie)?;
     slady_po(s, u, &przed)?;
     let (serial, powod) = wybierz(
         &lista,
@@ -3072,8 +3091,8 @@ pub fn polecenie_ekran<S: Sasiad>(
         st.get("serial").and_then(Value::as_str),
     )
     .map_err(S::Blad::from)?;
-    if blad.is_some() || serial.is_none() {
-        let przyczyna = blad.unwrap_or(powod);
+    if blad.as_deref().is_some_and(|b| !b.is_empty()) || serial.is_none() {
+        let przyczyna = blad.filter(|b| !b.is_empty()).unwrap_or(powod);
         wypisz(
             s,
             Wyjscie::Stderr,
@@ -3252,7 +3271,7 @@ pub fn opis_stanu<S: Sasiad>(
     {
         _katalogi_adb(u).map_err(S::Blad::from)?;
         let przed = slady_przed(s, u, &klucze_adb())?;
-        let (lista, blad) = lista_urzadzen(s, &tekst(program), &env, przerwanie)?;
+        let (lista, blad) = s.lista_urzadzen(&tekst(program), &env, przerwanie)?;
         slady_po(s, u, &przed)?;
         wynik.insert("urzadzenia".to_owned(), Value::Array(lista));
         wynik.insert("blad_adb".to_owned(), blad.map(Value::String).unwrap_or(Value::Null));
@@ -3566,6 +3585,7 @@ mod testy {
         wywolania_adb: Vec<(String, Vec<String>, f64)>,
         okno_wynik: Option<Result<WynikOkna, BladOkna<Blad>>>,
         okno_wywolania: Vec<(Vec<String>, OknoKw)>,
+        lista_urzadzen_wynik: Option<(Vec<Value>, Option<String>)>,
         urzadzenie: Option<AtrapaUrzadzenie>,
         urzadzenie_wywolania: usize,
     }
@@ -3631,6 +3651,7 @@ mod testy {
             wywolania_adb: Vec::new(),
             okno_wynik: None,
             okno_wywolania: Vec::new(),
+            lista_urzadzen_wynik: None,
             urzadzenie: None,
             urzadzenie_wywolania: 0,
         }
@@ -3794,6 +3815,18 @@ mod testy {
         fn uruchom_okno(&mut self, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<Blad>> {
             self.okno_wywolania.push((argv.to_vec(), kw.clone()));
             self.okno_wynik.take().unwrap_or(Ok(WynikOkna::Czeka))
+        }
+
+        fn lista_urzadzen(
+            &mut self,
+            program: &str,
+            env: &[(String, String)],
+            przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        ) -> Result<(Vec<Value>, Option<String>), Blad> {
+            if let Some(wynik) = self.lista_urzadzen_wynik.clone() {
+                return Ok(wynik);
+            }
+            lista_urzadzen(self, program, env, przerwanie)
         }
     }
 
@@ -4197,6 +4230,23 @@ mod testy {
         let (kod, wyjscie) = uruchom_adb("jarvo-nie-ma-takiego-programu-xyz", &[], &[], 1.0, &mut bez).unwrap();
         assert_eq!(kod, 127);
         assert!(wyjscie.starts_with("nie uruchomię "));
+        #[cfg(unix)]
+        assert_eq!(
+            wyjscie,
+            format!(
+                "nie uruchomię jarvo-nie-ma-takiego-programu-xyz: {}",
+                system::opis_bledu(libc::ENOENT)
+            )
+        );
+        let blad = uruchom_adb("a\0b", &[], &[], 1.0, &mut bez).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
+        assert_eq!(blad.to_string(), "embedded null byte");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -5075,6 +5125,40 @@ mod testy {
             1
         );
         assert!(l.stderr.contains("brak gotowego urządzenia"));
+    }
+
+    #[test]
+    fn polecenie_ekran_pusty_blad_uzywa_powodu() {
+        let t = Katalog::nowy();
+        let mut a = atrapa(&t);
+        let u = a.u.clone();
+        zapisz_stan(&u, &json!({"wlaczony": true, "serial": null})).unwrap();
+        a.adb = Some(PathBuf::from("/x/adb"));
+        a.scrcpy = Some(PathBuf::from("/x/scrcpy/scrcpy"));
+        a.lista_urzadzen_wynik = Some((Vec::new(), Some(String::new())));
+        assert_eq!(
+            polecenie_ekran(&mut a, &u, &ArgEkran::default(), &mut || Ok(())).unwrap(),
+            1
+        );
+        assert!(a.stderr.contains("Nie pokażę ekranu: brak gotowego urządzenia."));
+        assert!(!a.stderr.contains("Nie pokażę ekranu: ."));
+    }
+
+    #[test]
+    fn polecenie_on_pusty_blad_nie_przerywa() {
+        let t = Katalog::nowy();
+        let mut a = atrapa(&t);
+        let u = a.u.clone();
+        a.adb = Some(PathBuf::from("/x/adb"));
+        odpowiedz(&mut a, 0, "Version 37.0.1-1");
+        odpowiedz(&mut a, 0, "");
+        a.lista_urzadzen_wynik = Some((Vec::new(), Some(String::new())));
+        assert_eq!(
+            polecenie_on(&mut a, &u, &ArgOn::default(), &mut || Ok(())).unwrap(),
+            0
+        );
+        assert!(!a.stderr.contains("BŁĄD: adb devices"));
+        assert_eq!(stan_androida(&u)["wlaczony"], json!(true));
     }
 
     #[test]
