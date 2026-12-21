@@ -1045,7 +1045,7 @@ pub fn program_narzedzi(a: &str) -> Result<String, Blad> {
             }
         }
     }
-    kandydaci.sort_by(|a, b| b.1.cmp(&a.1));
+    kandydaci.sort_by_key(|a| std::cmp::Reverse(a.1));
     for (k, _) in kandydaci {
         let sciezka = format!("{}{}", path_string(&k), reszta);
         if exists(Path::new(&sciezka)) {
@@ -1299,7 +1299,7 @@ pub fn odswiez_sekrety(
 /// Zmienne z plikami sekretów, czas zmiany i rozmiar plików.
 pub fn odcisk_sekretow(w: &Wpis) -> Vec<(String, String, i64, i64)> {
     let mut sekrety = w.sekrety.clone();
-    sekrety.sort_by(|a, b| a.0.cmp(&b.0));
+    sekrety.sort_by_key(|a| a.0.clone());
     let mut wynik = Vec::new();
     for (nazwa, plik) in sekrety {
         let tekst = path_string(&plik);
@@ -2348,10 +2348,7 @@ fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
         let Some(Value::String(id)) = mapa.get("id") else {
             return None;
         };
-        let rodzic = match mapa.get("parentId") {
-            Some(Value::String(p)) => Some(p.clone()),
-            _ => None,
-        };
+        let rodzic = mapa.get("parentId").and_then(Value::as_str).map(str::to_owned);
         (id.clone(), rodzic)
     } else {
         return None;
@@ -2435,10 +2432,7 @@ fn na_galezi(s: &mut StanSesji) {
             }
         }
         ostatni = obecny.clone();
-        i = match s.rodzic.get(&obecny) {
-            Some(Some(rodzic)) => Some(rodzic.clone()),
-            _ => None,
-        };
+        i = s.rodzic.get(&obecny).cloned().flatten();
     }
     if kontekst != 0 {
         s.wynik.kontekst = kontekst;
@@ -2865,10 +2859,10 @@ pub fn stan(
     let s = z.czytaj_stan(w)?;
     let null = Value::Null;
     let tura_val = s.get("tura");
-    let tura = match tura_val {
-        Some(Value::Object(m)) if !m.is_empty() => Some(Value::Object(m.clone())),
-        _ => None,
-    };
+    let tura = tura_val
+        .and_then(Value::as_object)
+        .filter(|m| !m.is_empty())
+        .map(|m| Value::Object(m.clone()));
     if let Some(tura_obj) = &tura {
         let pid = tura_obj.get("pid").unwrap_or(&null);
         if z.zyje(pid) {
@@ -2884,10 +2878,7 @@ pub fn stan(
             return Ok(Value::Object(wynik));
         }
     }
-    let limit = match s.get("limit") {
-        Some(Value::Object(m)) if !m.is_empty() => Some(m),
-        _ => None,
-    };
+    let limit = s.get("limit").and_then(Value::as_object).filter(|m| !m.is_empty());
     if let Some(lim) = limit {
         let do_val = match lim.get("do") {
             Some(v) if truthy(v) => float_z_value(v),
@@ -2928,10 +2919,11 @@ pub fn stan(
             r.get("od").cloned().unwrap_or(Value::Null),
         );
     }
-    let term = match s.get("terminal") {
-        Some(Value::Object(m)) if !m.is_empty() => Some(Value::Object(m.clone())),
-        _ => None,
-    };
+    let term = s
+        .get("terminal")
+        .and_then(Value::as_object)
+        .filter(|m| !m.is_empty())
+        .map(|m| Value::Object(m.clone()));
     let term_zyje = term
         .as_ref()
         .is_some_and(|t| z.zyje(t.get("pid").unwrap_or(&null)));
@@ -2947,10 +2939,10 @@ pub fn stan(
             z.dzierzawa(w, DZIERZAWA_S, teraz_monotonic, przerwanie)? == Some(true)
         };
         if dzier {
-            let sk = match s.get("skrzynka") {
-                Some(Value::Object(m)) if !m.is_empty() => Some(m),
-                _ => None,
-            };
+            let sk = s
+                .get("skrzynka")
+                .and_then(Value::as_object)
+                .filter(|m| !m.is_empty());
             if !term_zyje && sk.is_some_and(|m| z.zyje(m.get("pid").unwrap_or(&null))) {
                 wynik.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
                 return Ok(Value::Object(wynik));
@@ -3255,10 +3247,7 @@ pub fn wycofaj(w: &Wpis, klucz: &str, z: &dyn Wywolania) -> Result<bool, Blad> {
             return Ok(false);
         }
         let t = z.czytaj_stan(w)?;
-        let tura = match t.get("tura") {
-            Some(Value::Object(m)) => Some(m),
-            _ => None,
-        };
+        let tura = t.get("tura").and_then(Value::as_object);
         let null = Value::Null;
         if let Some(t) = tura {
             let pid_zyje = z.zyje(t.get("pid").unwrap_or(&null));
@@ -3722,13 +3711,12 @@ pub fn komenda(
             return Ok(Value::Object(m));
         }
     }
-    let wlasna = match &w.komendy_wpisu {
-        Value::Object(mapa) => match mapa.get(&n) {
-            Some(Value::Object(d)) => Some(d.clone()),
-            _ => None,
-        },
-        _ => None,
-    };
+    let wlasna = w
+        .komendy_wpisu
+        .as_object()
+        .and_then(|mapa| mapa.get(&n))
+        .and_then(Value::as_object)
+        .cloned();
     if let Some(d) = wlasna {
         let polecenie = d
             .get("polecenie")
@@ -4174,13 +4162,7 @@ pub fn stan_z_value(v: &Value) -> StanSesji {
     let mut rodzic = HashMap::new();
     if let Some(Value::Object(m)) = get("rodzic") {
         for (k, v) in m {
-            rodzic.insert(
-                k.clone(),
-                match v {
-                    Value::String(s) => Some(s.clone()),
-                    _ => None,
-                },
-            );
+            rodzic.insert(k.clone(), v.as_str().map(str::to_owned));
         }
     }
     let mut galaz = HashMap::new();
@@ -4214,14 +4196,14 @@ pub fn stan_do_value(s: &StanSesji) -> Value {
     m.insert("wynik".to_owned(), s.wynik.do_value());
     let mut dni = Map::new();
     let mut dni_posortowane: Vec<(&String, &f64)> = s.dni.iter().collect();
-    dni_posortowane.sort_by(|a, b| a.0.cmp(b.0));
+    dni_posortowane.sort_by_key(|a| a.0.clone());
     for (k, v) in dni_posortowane {
         dni.insert(k.clone(), Value::from(*v));
     }
     m.insert("dni".to_owned(), Value::Object(dni));
     let mut rodzic = Map::new();
     let mut rodzic_posortowane: Vec<(&String, &Option<String>)> = s.rodzic.iter().collect();
-    rodzic_posortowane.sort_by(|a, b| a.0.cmp(b.0));
+    rodzic_posortowane.sort_by_key(|a| a.0.clone());
     for (k, v) in rodzic_posortowane {
         rodzic.insert(
             k.clone(),
@@ -4231,7 +4213,7 @@ pub fn stan_do_value(s: &StanSesji) -> Value {
     m.insert("rodzic".to_owned(), Value::Object(rodzic));
     let mut galaz = Map::new();
     let mut galaz_posortowane: Vec<(&String, &(i64, Option<Value>))> = s.galaz.iter().collect();
-    galaz_posortowane.sort_by(|a, b| a.0.cmp(b.0));
+    galaz_posortowane.sort_by_key(|a| a.0.clone());
     for (k, (kt, z)) in galaz_posortowane {
         galaz.insert(
             k.clone(),
