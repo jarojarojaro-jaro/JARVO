@@ -109,10 +109,7 @@ impl Slownik {
     }
 
     pub fn get(&self, klucz: &str) -> Option<&Wartosc> {
-        self.pary
-            .iter()
-            .find(|(k, _)| k.rowna_tekst(klucz))
-            .map(|(_, v)| v)
+        self.pary.iter().find(|(k, _)| k.rowna_tekst(klucz)).map(|(_, v)| v)
     }
 
     pub fn get_mut(&mut self, klucz: &str) -> Option<&mut Wartosc> {
@@ -647,13 +644,14 @@ fn dekoduj_json_bajty(b: &[u8]) -> Option<String> {
             if dane.len() % 2 != 0 {
                 return None;
             }
-            let jednostki: Vec<u16> = dane
-                .chunks_exact(2)
+            let (pary, _) = dane.as_chunks::<2>();
+            let jednostki: Vec<u16> = pary
+                .iter()
                 .map(|p| {
                     if kodowanie == "utf-16-le" {
-                        u16::from_le_bytes([p[0], p[1]])
+                        u16::from_le_bytes(*p)
                     } else {
-                        u16::from_be_bytes([p[0], p[1]])
+                        u16::from_be_bytes(*p)
                     }
                 })
                 .collect();
@@ -668,11 +666,12 @@ fn dekoduj_json_bajty(b: &[u8]) -> Option<String> {
                 return None;
             }
             let mut wynik = String::new();
-            for p in dane.chunks_exact(4) {
+            let (grupy, _) = dane.as_chunks::<4>();
+            for p in grupy {
                 let kod = if kodowanie == "utf-32-le" {
-                    u32::from_le_bytes([p[0], p[1], p[2], p[3]])
+                    u32::from_le_bytes(*p)
                 } else {
-                    u32::from_be_bytes([p[0], p[1], p[2], p[3]])
+                    u32::from_be_bytes(*p)
                 };
                 wynik.push(char::from_u32(kod).unwrap_or('\u{fffd}'));
             }
@@ -899,8 +898,8 @@ impl ParserJson {
             if let Ok(i) = tekst.parse::<i64>() {
                 return Ok(Wartosc::Calkowita(i));
             }
-            let bez_zer = if tekst.starts_with('-') {
-                let cyfry = tekst[1..].trim_start_matches('0');
+            let bez_zer = if let Some(reszta) = tekst.strip_prefix('-') {
+                let cyfry = reszta.trim_start_matches('0');
                 if cyfry.is_empty() {
                     "0".to_owned()
                 } else {
@@ -1004,7 +1003,7 @@ fn liczba_mniejsza_rowna(w: &Wartosc, prog: f64) -> Result<Option<bool>, Blad> {
         Wartosc::Prawda(b) => Ok(Some(if *b { 1.0 } else { 0.0 } <= prog)),
         Wartosc::Calkowita(i) => Ok(Some((*i as f64) <= prog)),
         Wartosc::DuzaCalkowita(s) => {
-            if let Some(f) = s.parse::<f64>().ok() {
+            if let Ok(f) = s.parse::<f64>() {
                 if f.is_nan() {
                     Ok(None)
                 } else {
@@ -1032,7 +1031,7 @@ fn liczba_wieksza_rowna(w: &Wartosc, prog: f64) -> Result<Option<bool>, Blad> {
         Wartosc::Prawda(b) => Ok(Some(if *b { 1.0 } else { 0.0 } >= prog)),
         Wartosc::Calkowita(i) => Ok(Some((*i as f64) >= prog)),
         Wartosc::DuzaCalkowita(s) => {
-            if let Some(f) = s.parse::<f64>().ok() {
+            if let Ok(f) = s.parse::<f64>() {
                 if f.is_nan() {
                     Ok(None)
                 } else {
@@ -2109,12 +2108,6 @@ mod testy {
         }
     }
 
-    fn liczba(w: &Wartosc) -> i64 {
-        match w {
-            Wartosc::Calkowita(i) => *i,
-            inne => panic!("nie liczba: {inne:?}"),
-        }
-    }
 
     fn pole<'a>(w: &'a Wartosc, k: &str) -> &'a Wartosc {
         match w {
@@ -3318,7 +3311,7 @@ mod testy {
         let db = tk.sciezka().join("kanban.db");
         let conn = Connection::open(&db).unwrap();
         conn.execute_batch(
-            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, started_at BLOB,
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title, assignee, status TEXT, started_at BLOB,
                 completed_at INTEGER, last_heartbeat_at BLOB, current_run_id INTEGER);
             CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
                 ended_at INTEGER, outcome TEXT, summary TEXT, metadata BLOB);
@@ -3364,11 +3357,11 @@ mod testy {
     }
 
     #[derive(Debug)]
-    struct BladSqlite(Blad);
+    struct BladSqlite;
 
     impl From<Blad> for BladSqlite {
-        fn from(b: Blad) -> Self {
-            BladSqlite(b)
+        fn from(_: Blad) -> Self {
+            BladSqlite
         }
     }
 
@@ -3390,7 +3383,7 @@ mod testy {
         let mut utajnij = |_: &str| -> Result<Wartosc, BladSqlite> {
             licznik += 1;
             if licznik > 3 {
-                Err(BladSqlite(Blad::komunikat(Rodzaj::ZlaWartosc, "sqlite")))
+                Err(BladSqlite)
             } else {
                 Ok(t(""))
             }
