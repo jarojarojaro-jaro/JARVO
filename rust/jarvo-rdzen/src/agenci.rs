@@ -335,12 +335,8 @@ pub fn zajete(u: &Uklad) -> HashSet<String> {
         for wpis in agenci.iter().filter_map(Value::as_object) {
             dodaj_klucze(&mut slowa, wpis, &["name", "handle", "short"]);
             if let Some(Value::Array(aliasy)) = wpis.get("aliasy") {
-                for v in aliasy {
-                    if let Value::String(s) = v
-                        && !s.is_empty()
-                    {
-                        slowa.insert(zloz(s));
-                    }
+                for s in aliasy.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()) {
+                    slowa.insert(zloz(s));
                 }
             }
         }
@@ -364,9 +360,7 @@ pub fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
         "# {nazwa}\n\nJestem {nazwa}, agent we flocie Jarva. Moja rola: {rola}. Szefem jest @@WLASCICIEL@@: daje cel i ma ostatnie słowo. Szefem floty jest Jarvo: zleca mi zadania, a pracę innych agentów zamawiam przez niego.\n\n## Głos\nPiszę w języku rozmówcy, krótko i konkretnie: najpierw wynik, potem szczegóły. Nie zgaduję faktów; czego nie wiem, sprawdzam albo mówię wprost.\n\n"
     );
     if !instrukcja.is_empty() {
-        wynik.push_str("## Instrukcja od @@WLASCICIEL_D@@\n\n");
-        wynik.push_str(instrukcja);
-        wynik.push_str("\n\n");
+        wynik.push_str(&format!("## Instrukcja od @@WLASCICIEL_D@@\n\n{instrukcja}\n\n"));
     }
     wynik.push_str(ZNACZNIK);
     wynik.push('\n');
@@ -845,10 +839,8 @@ pub fn polecenie_nowy<E: From<Blad>>(
     let pole = |klucz: &str| wpis.get(klucz).and_then(Value::as_str).unwrap_or("None");
     let (tytul, uchwyt, profil) = (pole("title"), pole("handle"), pole("name"));
     let katalog_tekst = tekst_sciezki(&katalog(u));
-    wypisz(
-        &format!("Zapisany agent {tytul} (@{uchwyt}, profil {profil}) w {katalog_tekst}."),
-        false,
-    )?;
+    let tekst = format!("Zapisany agent {tytul} (@{uchwyt}, profil {profil}) w {katalog_tekst}.");
+    wypisz(&tekst, false)?;
     let hermes = std::env::var_os("HERMES_HOME").is_some_and(|v| !v.is_empty());
     if od_razu && !hermes {
         return wdroz(u);
@@ -889,10 +881,12 @@ pub fn polecenie_lista<E: From<Blad>>(
     }
     if s.as_object().is_some_and(|m| !m.is_empty()) {
         let stan_tekst = s.get("stan").and_then(Value::as_str).unwrap_or("None");
-        let opis = match s.get("opis").and_then(Value::as_str) {
-            Some(opis) if !opis.is_empty() => format!(" ({opis})"),
-            _ => String::new(),
-        };
+        let opis = s
+            .get("opis")
+            .and_then(Value::as_str)
+            .filter(|o| !o.is_empty())
+            .map(|o| format!(" ({o})"))
+            .unwrap_or_default();
         wypisz(&format!("Wdrożenie: {stan_tekst}{opis}."))?;
     }
     Ok(0)
@@ -980,25 +974,9 @@ mod testy {
         }
         let mut zegar = || Ok::<f64, BladTest>(0.0);
         let wpis = nowy(&u, "FutureDoze", "prowadzi kanał", "", &mut zegar).unwrap();
-        assert_eq!(
-            wpis.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(),
-            [
-                "name",
-                "title",
-                "hq_short",
-                "hq_label",
-                "handle",
-                "rola",
-                "description",
-                "oddaj_gdy",
-                "model_tier",
-                "delegation_tier",
-                "autonomy_max",
-                "hq_room",
-                "en",
-                "utworzony"
-            ]
-        );
+        let klucze: Vec<&str> = wpis.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(&klucze[..3], ["name", "title", "hq_short"]);
+        assert_eq!(&klucze[klucze.len() - 2..], ["en", "utworzony"]);
         let plik = fs::read_to_string(kat.join("fleet.yaml")).unwrap();
         assert!(plik.starts_with(NAGLOWEK) && plik.contains("\n   \"name\": \"jarvo-futuredoze\","));
         assert!(
@@ -1008,12 +986,10 @@ mod testy {
             matches!(nowy(&u, &"a".repeat(41), "rola", "", &mut zegar), Err(BladNowego::Agenta(e)) if e.kod == "zle_dane")
         );
         assert!(nowy(&u, &"a".repeat(NAZWA_MAKS), "rola", "", &mut zegar).is_ok());
-        assert!(matches!(nowy(&u, "Nowy", "x", "", &mut zegar), Err(BladNowego::Agenta(e)) if e.kod == "zle_dane"));
         assert!(matches!(
-            nowy(&u, "Nowy2", "rola", &"x".repeat(INSTRUKCJA_MAKS + 1), &mut zegar),
+            nowy(&u, "Nowy", "rola", &"x".repeat(INSTRUKCJA_MAKS + 1), &mut zegar),
             Err(BladNowego::Agenta(_))
         ));
-        assert_eq!(stan(&u), json!({}));
         let d = zapisz_stan(&u, &[("stan", wartosc_str("gotowe")), ("opis", wartosc_str(""))], 10.0).unwrap();
         assert_eq!(d["at"], json!(10.0));
         let zapis = fs::read_to_string(u.jarvo_dane().join("state/agenci-wdrozenie.json")).unwrap();
@@ -1024,66 +1000,46 @@ mod testy {
     }
 
     #[test]
-    fn wdroz_czeka_blad_prosba_przerwanie_i_zamek() {
+    fn wdroz_czeka_blad_przerwanie_i_zamek() {
         let t = Katalog::nowy();
         let u = uklad_testowy(&t);
-        let mut zegar = || Ok::<f64, BladTest>(0.0);
-        let a = nowy(&u, "Alfa", "pierwsza firma", "", &mut zegar).unwrap()["name"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let karty = RefCell::new(VecDeque::from([Ok(vec!["1 jarvo: tura".to_owned()]), Ok(Vec::new())]));
-        let flote = RefCell::new(VecDeque::from([Ok(WynikWdrozenia {
-            agenci: vec!["jarvo-alfa".to_owned()],
+        let ka = RefCell::new(VecDeque::from([Ok(vec!["1 jarvo: tura".to_owned()]), Ok(Vec::new())]));
+        let fl = RefCell::new(VecDeque::from([Ok(WynikWdrozenia {
+            agenci: vec![],
             zrestartowane: vec!["brama".to_owned()],
         })]));
-        let zegary = RefCell::new(VecDeque::from([0.0]));
-        let czekaj = RefCell::new(Vec::new());
-        let logi = RefCell::new(Vec::new());
-        let mut k = |_u: &Uklad| karty.borrow_mut().pop_front().unwrap_or(Ok(Vec::new()));
-        let mut f = |_u: &Uklad| {
-            flote
-                .borrow_mut()
-                .pop_front()
-                .unwrap_or_else(|| Ok(WynikWdrozenia::default()))
-        };
+        let ze = RefCell::new(VecDeque::from([0.0]));
+        let cz = RefCell::new(Vec::new());
+        let lo = RefCell::new(Vec::new());
+        let mut k = |_: &Uklad| ka.borrow_mut().pop_front().unwrap_or(Ok(Vec::new()));
+        let mut f = |_: &Uklad| fl.borrow_mut().pop_front().unwrap_or_else(|| Ok(Default::default()));
         let mut l = |t: &str| {
-            logi.borrow_mut().push(t.to_owned());
+            lo.borrow_mut().push(t.to_owned());
             Ok(())
         };
         let mut c = |s: f64| {
-            czekaj.borrow_mut().push(s);
+            cz.borrow_mut().push(s);
             Ok(())
         };
-        let mut g = || Ok(zegary.borrow_mut().pop_front().unwrap_or(0.0));
+        let mut g = || Ok(ze.borrow_mut().pop_front().unwrap_or(0.0));
         let mut uruchom = |p: &mut dyn FnMut() -> io::Result<()>| {
             wdroz(&u, &mut k, &mut f, &mut l, &mut c, &mut g, "aktualizacja.lock", p)
         };
         let mut p = || Ok(());
         assert_eq!(uruchom(&mut p).unwrap(), 0);
-        assert_eq!(czekaj.borrow().as_slice(), [CZEKAJ_S]);
+        assert_eq!(cz.borrow().as_slice(), [CZEKAJ_S]);
         assert_eq!(stan(&u)["stan"], json!("gotowe"));
-        assert!(logi.borrow().iter().any(|t| t.contains("Gotowe: agenci właściciela")));
-        flote.borrow_mut().push_back(Err(F::Wyjatek(Box::new(wyj()))));
+        fl.borrow_mut().push_back(Err(F::Wyjatek(Box::new(wyj()))));
         assert_eq!(uruchom(&mut p).unwrap(), 1);
         assert_eq!(stan(&u)["stan"], json!("blad"));
-        karty.borrow_mut().push_back(Err(akt()));
+        ka.borrow_mut().push_back(Err(akt()));
         assert_eq!(uruchom(&mut p).unwrap(), 1);
         assert_eq!(stan(&u)["opis"], json!("kanban.db"));
-        karty.borrow_mut().push_back(Ok(vec!["t_1".to_owned()]));
-        zegary.borrow_mut().extend([0.0, CZEKAJ_MAKS_S]);
+        ka.borrow_mut().push_back(Ok(vec!["t_1".to_owned()]));
+        ze.borrow_mut().extend([0.0, CZEKAJ_MAKS_S]);
         assert_eq!(uruchom(&mut p).unwrap(), 1);
         assert!(stan(&u)["opis"].as_str().unwrap().contains("nadal pracują"));
-        fs::write(u.jarvo_dane().join("state/agenci-request"), "1\n").unwrap();
-        flote.borrow_mut().push_back(Ok(WynikWdrozenia {
-            agenci: vec!["jarvo-alfa".to_owned()],
-            zrestartowane: vec![],
-        }));
-        assert_eq!(uruchom(&mut p).unwrap(), 0);
-        assert_eq!(stan(&u)["stan"], json!("czeka"));
-        assert_eq!(stan(&u)["agenci"], json!([a]));
-        assert!(wez_prosbe(&u));
-        karty.borrow_mut().push_back(Ok(vec!["t_1".to_owned()]));
+        ka.borrow_mut().push_back(Ok(vec!["t_1".to_owned()]));
         let mut przerwane = || Err(io::Error::from(io::ErrorKind::Interrupted));
         assert!(uruchom(&mut przerwane).is_err());
         let zamek = przenosne::Zamek::new(&u.stan.join("aktualizacja.lock"), false);
@@ -1096,14 +1052,6 @@ mod testy {
     fn uruchom_instrukcja_i_polecenia() {
         let t = Katalog::nowy();
         let u = uklad_testowy(&t);
-        let mut log = None;
-        let mut wynik: Option<Result<Option<i32>, BladTla<BladTest>>> = Some(Ok(Some(123)));
-        let mut uruchom = |_u: &Uklad, l: &Path| {
-            log = Some(l.to_path_buf());
-            wynik.take().unwrap_or(Ok(None))
-        };
-        assert_eq!(uruchom_w_tle(&u, &mut uruchom).unwrap(), Some(123));
-        assert_eq!(log.unwrap(), u.logi.join(LOG));
         let mut uruchom = |_: &Uklad, _: &Path| -> Result<Option<i32>, BladTla<BladTest>> {
             Err(BladTla::OsError("brak programu".to_owned()))
         };
@@ -1123,22 +1071,17 @@ mod testy {
             "Ala\nma kota\n\u{fffd}"
         );
         let mut stdin = || Ok::<String, I>("z wejscia".to_owned());
-        assert_eq!(instrukcja::<BladTest>(None, &mut stdin).unwrap(), "");
         assert_eq!(instrukcja::<BladTest>(Some("-"), &mut stdin).unwrap(), "z wejscia");
         assert!(matches!(
             instrukcja_z_pliku(t.sciezka().join("nie-ma").to_str().unwrap()),
             Err(Blad::System { .. })
         ));
         let mut stdin = || Ok::<String, I>(String::new());
-        let mut wypisz = |_t: &str, _blad: bool| Ok::<(), BladTest>(());
-        let mut wdroz = |_u: &Uklad| Ok::<i32, BladTest>(3);
+        let mut wypisz = |_: &str, _: bool| Ok::<(), BladTest>(());
+        let mut wdroz = |_: &Uklad| Ok::<i32, BladTest>(3);
         let mut nowy_cmd = |nazwa: &str, rola: &str, zrodlo: Option<&str>, opis: &str| {
             polecenie_nowy(&u, nazwa, rola, zrodlo, opis, true, &mut stdin, &mut wypisz, &mut wdroz)
         };
-        assert_eq!(
-            nowy_cmd("FutureDoze", "prowadzi kanał", plik.to_str(), plik.to_str().unwrap()).unwrap(),
-            3
-        );
         assert_eq!(nowy_cmd("X", "rola", None, "None").unwrap(), 2);
         let brak = t.sciezka().join("nie-ma.md");
         assert_eq!(

@@ -16,6 +16,8 @@ pub const OPIS: &str = "Agenci właściciela: `jarvo agent nowy|lista|wdroz`, wp
                         wdrożenia i pętla czekania z przerywanym zamkiem; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/agenci.rs).";
 
+type P<'py> = Bound<'py, PyAny>;
+type O = Py<PyAny>;
 type W = rdzen::BladWywolania<BladWywolania>;
 type F = rdzen::BladFlote<BladWywolania>;
 type I = rdzen::BladInstrukcji<BladWywolania>;
@@ -44,11 +46,11 @@ fn blad_nowego_py(py: Python<'_>, b: rdzen::BladNowego<BladWywolania>) -> PyErr 
     }
 }
 
-fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<P<'py>> {
     Ok(py.import(nazwa)?.into_any())
 }
 
-fn domyslny(modul: &str, nazwa: &str) -> Py<PyAny> {
+fn domyslny(modul: &str, nazwa: &str) -> O {
     Python::attach(|py| {
         py.import(modul)
             .ok()
@@ -69,7 +71,7 @@ fn wypisz(py: Python<'_>, t: &str, blad: bool) -> Result<(), BladWywolania> {
     .map_err(BladWywolania)
 }
 
-fn napisy_py(o: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+fn napisy_py(o: &P<'_>) -> PyResult<Vec<String>> {
     o.try_iter()?.map(|e| e?.extract::<String>()).collect()
 }
 
@@ -87,7 +89,7 @@ fn wywolanie(py: Python<'_>, err: PyErr) -> rdzen::Wywolanie<BladWywolania> {
     rdzen::Wywolanie::nowe(BladWywolania(err), &nazwa, tekst, oserror)
 }
 
-fn atrybut_py(w: &Bound<'_, PyAny>, nazwa: &str) -> Option<String> {
+fn atrybut_py(w: &P<'_>, nazwa: &str) -> Option<String> {
     w.getattr(nazwa)
         .ok()
         .and_then(|s| s.extract::<String>().ok())
@@ -100,29 +102,26 @@ fn klasyfikuj(py: Python<'_>, err: PyErr) -> W {
         .and_then(|m| m.getattr("BladAktualizacji").ok())
         .is_some_and(|t| err.is_instance(py, &t));
     let wyj = err.value(py).is_instance_of::<PyException>();
-    let w = wywolanie(py, err);
+    let w = Box::new(wywolanie(py, err));
     match (akt, wyj) {
-        (true, _) => W::Aktualizacji(Box::new(w)),
-        (false, true) => W::Wyjatek(Box::new(w)),
-        _ => W::Przerwanie(Box::new(w)),
+        (true, _) => W::Aktualizacji(w),
+        (false, true) => W::Wyjatek(w),
+        _ => W::Przerwanie(w),
     }
 }
 
 fn podziel_flote(py: Python<'_>, err: PyErr) -> F {
     let wyj = err.value(py).is_instance_of::<PyException>();
-    let w = wywolanie(py, err);
-    match wyj {
-        true => F::Wyjatek(Box::new(w)),
-        false => F::Przerwanie(Box::new(w)),
-    }
+    let w = Box::new(wywolanie(py, err));
+    if wyj { F::Wyjatek(w) } else { F::Przerwanie(w) }
 }
 
 struct WdrozPy {
-    u_py: Py<PyAny>,
-    ot_py: Py<PyAny>,
-    log: Py<PyAny>,
-    czekaj: Py<PyAny>,
-    zegar: Py<PyAny>,
+    u_py: O,
+    ot_py: O,
+    log: O,
+    czekaj: O,
+    zegar: O,
 }
 
 fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywolania> {
@@ -130,17 +129,14 @@ fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywol
         .and_then(|m| m.getattr("ZAMEK"))
         .and_then(|v| v.extract())
         .map_err(BladWywolania)?;
-    let mut k = |_u: &Uklad| -> Result<Vec<String>, W> {
-        (|| -> PyResult<Vec<String>> {
-            let w = modul(py, "jarvo.aktualizacja")?
-                .getattr("karty_w_toku")?
-                .call1((z.u_py.clone_ref(py),))?;
-            napisy_py(&w)
-        })()
-        .map_err(|e| klasyfikuj(py, e))
+    let mut k = |_: &Uklad| -> Result<Vec<String>, W> {
+        let w = modul(py, "jarvo.aktualizacja")
+            .and_then(|m| m.getattr("karty_w_toku"))
+            .and_then(|f| f.call1((z.u_py.clone_ref(py),)));
+        w.and_then(|w| napisy_py(&w)).map_err(|e| klasyfikuj(py, e))
     };
-    let mut f = |_u: &Uklad| -> Result<rdzen::WynikWdrozenia, F> {
-        (|| -> PyResult<rdzen::WynikWdrozenia> {
+    let mut f = |_: &Uklad| -> Result<rdzen::WynikWdrozenia, F> {
+        let w = (|| -> PyResult<rdzen::WynikWdrozenia> {
             let kw = PyDict::new(py);
             kw.set_item("log", z.log.clone_ref(py))?;
             let w = modul(py, "jarvo.wiedza_cli")?
@@ -150,8 +146,8 @@ fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywol
             let zr = w.call_method1("get", ("zrestartowane",))?;
             let zrestartowane = if zr.is_none() { Vec::new() } else { napisy_py(&zr)? };
             Ok(rdzen::WynikWdrozenia { agenci, zrestartowane })
-        })()
-        .map_err(|e| podziel_flote(py, e))
+        })();
+        w.map_err(|e| podziel_flote(py, e))
     };
     let mut l = |t: &str| z.log.bind(py).call1((t,)).map(|_| ()).map_err(|e| klasyfikuj(py, e));
     let mut c = |s: f64| z.czekaj.bind(py).call1((s,)).map(|_| ()).map_err(|e| klasyfikuj(py, e));
@@ -178,7 +174,7 @@ fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywol
     }
 }
 
-fn domyslny_wdroz(py: Python<'_>, u: &Uklad, u_py: &Py<PyAny>, ot_py: &Py<PyAny>) -> Result<i32, BladWywolania> {
+fn domyslny_wdroz(py: Python<'_>, u: &Uklad, u_py: &O, ot_py: &O) -> Result<i32, BladWywolania> {
     let z = WdrozPy {
         u_py: u_py.clone_ref(py),
         ot_py: ot_py.clone_ref(py),
@@ -201,19 +197,19 @@ proste! {
 }
 
 #[pyfunction]
-fn katalog<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn katalog<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<P<'py>> {
     sciezka_py(py, &rdzen::katalog(&uklad_z(u)?))
 }
 
 #[pyfunction]
-fn lista<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+fn lista<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<Bound<'py, PyList>> {
     let w = rdzen::lista(&uklad_z(u)?);
     let el = w.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, el)
 }
 
 #[pyfunction]
-fn zajete<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PySet>> {
+fn zajete<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<Bound<'py, PySet>> {
     PySet::new(py, rdzen::zajete(&uklad_z(u)?))
 }
 
@@ -221,12 +217,12 @@ fn zajete<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
 #[pyo3(signature = (u, nazwa, rola, instrukcja=None, *, zegar=domyslny("time", "time")))]
 fn nowy<'py>(
     py: Python<'py>,
-    u: &Bound<'py, PyAny>,
+    u: &P<'py>,
     nazwa: &str,
     rola: &str,
     instrukcja: Option<&str>,
-    zegar: Py<PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+    zegar: O,
+) -> PyResult<P<'py>> {
     let u = uklad_z(u)?;
     let z = zegar.bind(py);
     let mut f = || z.call0().and_then(|v| v.extract::<f64>()).map_err(BladWywolania);
@@ -237,17 +233,13 @@ fn nowy<'py>(
 }
 
 #[pyfunction]
-fn stan<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn stan<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<P<'py>> {
     z_json(py, &rdzen::stan(&uklad_z(u)?))
 }
 
 #[pyfunction]
 #[pyo3(signature = (u, **pola))]
-fn zapisz_stan<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    pola: Option<&Bound<'py, PyDict>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn zapisz_stan<'py>(py: Python<'py>, u: &P<'py>, pola: Option<&Bound<'py, PyDict>>) -> PyResult<P<'py>> {
     let u = uklad_z(u)?;
     let mut pary: Vec<(String, serde_json::Value)> = Vec::new();
     if let Some(pola) = pola {
@@ -261,30 +253,23 @@ fn zapisz_stan<'py>(
 }
 
 #[pyfunction]
-fn zlec_wdrozenie<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn zlec_wdrozenie<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<P<'py>> {
     z_json(py, &py_wynik(py, rdzen::zlec_wdrozenie(&uklad_z(u)?))?)
 }
 
 #[pyfunction]
-fn prosba(u: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn prosba(u: &P<'_>) -> PyResult<bool> {
     Ok(rdzen::prosba(&uklad_z(u)?))
 }
 
 #[pyfunction]
-fn wez_prosbe(u: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn wez_prosbe(u: &P<'_>) -> PyResult<bool> {
     Ok(rdzen::wez_prosbe(&uklad_z(u)?))
 }
 
 #[pyfunction]
 #[pyo3(signature = (u, ot, *, log=domyslny("builtins", "print"), czekaj=domyslny("time", "sleep"), zegar=domyslny("time", "monotonic")))]
-fn wdroz(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-    log: Py<PyAny>,
-    czekaj: Py<PyAny>,
-    zegar: Py<PyAny>,
-) -> PyResult<i32> {
+fn wdroz(py: Python<'_>, u: &P<'_>, ot: &P<'_>, log: O, czekaj: O, zegar: O) -> PyResult<i32> {
     let z = WdrozPy {
         u_py: u.clone().unbind(),
         ot_py: ot.clone().unbind(),
@@ -295,17 +280,16 @@ fn wdroz(
     wywolaj_wdroz(py, &uklad_z(u)?, z).map_err(|e| e.0)
 }
 
-fn uruchom_py(py: Python<'_>, u_py: &Py<PyAny>, ot_py: &Py<PyAny>, log: &Path) -> PyResult<Option<i32>> {
+fn uruchom_py(py: Python<'_>, u_py: &O, ot_py: &O, log: &Path) -> PyResult<Option<i32>> {
     let ot = ot_py.bind(py);
+    let env = ot.getattr("env")?;
     let argv = modul(py, "jarvo.aktualizacja")?.getattr("argv_w_tle")?.call1((
         u_py.clone_ref(py),
-        ot.getattr("env")?,
+        env.clone(),
         "agent",
         "wdroz",
     ))?;
-    let env_floty = modul(py, "jarvo.instalator")?
-        .getattr("env_floty")?
-        .call1((ot.getattr("env")?,))?;
+    let env_floty = modul(py, "jarvo.instalator")?.getattr("env_floty")?.call1((env,))?;
     let env = modul(py, "jarvo.odinstalowanie")?
         .getattr("env_podprocesu")?
         .call1((u_py.clone_ref(py), env_floty))?;
@@ -314,11 +298,11 @@ fn uruchom_py(py: Python<'_>, u_py: &Py<PyAny>, ot_py: &Py<PyAny>, log: &Path) -
 }
 
 #[pyfunction]
-fn uruchom_w_tle(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
+fn uruchom_w_tle(py: Python<'_>, u: &P<'_>, ot: &P<'_>) -> PyResult<Option<i32>> {
     let u_rdzen = uklad_z(u)?;
     let u_py = u.clone().unbind();
     let ot_py = ot.clone().unbind();
-    let mut uruchom = |_u: &Uklad, log: &Path| -> Result<Option<i32>, rdzen::BladTla<BladWywolania>> {
+    let mut uruchom = |_: &Uklad, log: &Path| -> Result<Option<i32>, rdzen::BladTla<BladWywolania>> {
         uruchom_py(py, &u_py, &ot_py, log).map_err(|e| {
             let w = wywolanie(py, e);
             if let Some(o) = w.oserror.clone() {
@@ -332,13 +316,7 @@ fn uruchom_w_tle(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) ->
 }
 
 #[pyfunction]
-fn polecenie_nowy(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    a: &Bound<'_, PyAny>,
-    _reszta: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<i32> {
+fn polecenie_nowy(py: Python<'_>, u: &P<'_>, a: &P<'_>, _reszta: &P<'_>, ot: &P<'_>) -> PyResult<i32> {
     let u_rdzen = uklad_z(u)?;
     let nazwa: String = a.getattr("nazwa")?.extract()?;
     let rola: String = a.getattr("rola")?.extract()?;
@@ -379,13 +357,7 @@ fn polecenie_nowy(
 }
 
 #[pyfunction]
-fn polecenie_lista(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    a: &Bound<'_, PyAny>,
-    _reszta: &Bound<'_, PyAny>,
-    _ot: &Bound<'_, PyAny>,
-) -> PyResult<i32> {
+fn polecenie_lista(py: Python<'_>, u: &P<'_>, a: &P<'_>, _reszta: &P<'_>, _ot: &P<'_>) -> PyResult<i32> {
     let u_rdzen = uklad_z(u)?;
     let json = a.getattr("json")?.is_truthy()?;
     let mut wypisz = |t: &str| wypisz(py, t, false);
@@ -393,13 +365,7 @@ fn polecenie_lista(
 }
 
 #[pyfunction]
-fn polecenie_wdroz(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    _a: &Bound<'_, PyAny>,
-    _reszta: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<i32> {
+fn polecenie_wdroz(py: Python<'_>, u: &P<'_>, _a: &P<'_>, _reszta: &P<'_>, ot: &P<'_>) -> PyResult<i32> {
     domyslny_wdroz(py, &uklad_z(u)?, &u.clone().unbind(), &ot.clone().unbind()).map_err(|e| e.0)
 }
 
@@ -411,7 +377,7 @@ fn slownik<'py>(py: Python<'py>, pary: &[(&str, &str)]) -> PyResult<Bound<'py, P
     Ok(d)
 }
 
-fn ustaw<'py>(k: &Bound<'py, PyAny>, f: Bound<'py, PyAny>, json: Option<bool>) -> PyResult<()> {
+fn ustaw<'py>(k: &P<'py>, f: P<'py>, json: Option<bool>) -> PyResult<()> {
     let kw = PyDict::new(k.py());
     kw.set_item("funkcja", f)?;
     if let Some(j) = json {
@@ -421,7 +387,7 @@ fn ustaw<'py>(k: &Bound<'py, PyAny>, f: Bound<'py, PyAny>, json: Option<bool>) -
 }
 
 #[pyfunction]
-fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
+fn dodaj_polecenia(py: Python<'_>, sub: &P<'_>) -> PyResult<()> {
     let m = modul(py, "jarvo.jarvo_rdzen.agenci")?;
     let s = sub.call_method(
         "add_parser",
