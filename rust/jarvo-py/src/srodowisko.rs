@@ -95,14 +95,14 @@ fn wczytaj_json<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'
 #[pyfunction]
 fn biezace<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let program = sciezka_z(&u.getattr("program")?)?;
-    z_json(py, &rdzen::biezace_z_programu(&program))
+    z_json(py, &rdzen::biezace_programu(&program))
 }
 
 /// `<stan>/narzedzia.json`: {nazwa: {"wersja", "katalog", "bin", "env", opcjonalnie "python"}} albo `{}`.
 #[pyfunction]
 fn narzedzia<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
-    z_json(py, &rdzen::narzedzia(&u))
+    let stan = sciezka_z(&u.getattr("stan")?)?;
+    z_json(py, &rdzen::narzedzia_stanu(&stan))
 }
 
 /// `{stała ścieżka: katalog aktywnej wersji albo None}`.
