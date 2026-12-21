@@ -392,21 +392,25 @@ fn parsuj_zmienna_linie(linia: &str) -> Option<(String, String)> {
 fn splitlines_py(s: &str) -> Vec<&str> {
     let mut wynik = Vec::new();
     let mut start = 0usize;
-    let mut iter = s.char_indices().peekable();
-    while let Some((i, z)) = iter.next() {
+    let mut poprzedni_cr = false;
+    for (i, z) in s.char_indices() {
+        if poprzedni_cr {
+            poprzedni_cr = false;
+            if z == '\n' {
+                start = i + z.len_utf8();
+                continue;
+            }
+        }
         let granica = matches!(
             z,
             '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if granica {
             wynik.push(&s[start..i]);
-            let dlugosc = if z == '\r' && iter.peek().is_some_and(|(_, n)| *n == '\n') {
-                let (j, n) = iter.next().unwrap();
-                j + n.len_utf8()
-            } else {
-                i + z.len_utf8()
-            };
-            start = dlugosc;
+            start = i + z.len_utf8();
+            if z == '\r' {
+                poprzedni_cr = true;
+            }
         }
     }
     if start < s.len() {
@@ -1787,10 +1791,12 @@ pub fn czekajace(w: &Wpis) -> Result<Vec<PathBuf>, Blad> {
 
 /// Plik sesji `*.jsonl` wpisu.
 pub fn plik_sesji(w: &Wpis) -> Result<Option<PathBuf>, Blad> {
-    if w.sesje.is_none() || w.sesja.is_empty() {
+    let Some(sesje) = w.sesje.as_ref() else {
+        return Ok(None);
+    };
+    if w.sesja.is_empty() {
         return Ok(None);
     }
-    let sesje = w.sesje.as_ref().unwrap();
     let Ok(wpisy) = fs::read_dir(sesje) else {
         return Ok(None);
     };
@@ -2225,15 +2231,11 @@ fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
     let (i, rodzic) = if let Some((id, par)) = parsuj_glowe(linia) {
         (id, par)
     } else if linia.starts_with(b"{") && !linia.starts_with(br#"{"type":"message""#) {
-        let Ok(v) = serde_json::from_slice::<Value>(linia) else {
-            return None;
-        };
+        let v: Value = serde_json::from_slice(linia).ok()?;
         let mapa = v.as_object()?;
-        let Some(Value::String(id)) = mapa.get("id") else {
-            return None;
-        };
+        let id = mapa.get("id").and_then(Value::as_str)?;
         let rodzic = mapa.get("parentId").and_then(Value::as_str).map(str::to_owned);
-        (id.clone(), rodzic)
+        (id.to_owned(), rodzic)
     } else {
         return None;
     };
