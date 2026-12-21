@@ -9,6 +9,8 @@
 #![allow(dead_code)]
 #![allow(clippy::style, clippy::complexity, clippy::perf)]
 
+pub(crate) mod omp;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -16,7 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -561,6 +563,9 @@ struct StanWewnetrzny {
     sonda_stanu: HashMap<String, f64>,
     dopisany_widziane: HashMap<String, f64>,
     lista_stempel: HashMap<(String, String), f64>,
+    omp_petle: HashMap<String, tokio::task::JoinHandle<()>>,
+    omp_stop_at: HashMap<String, f64>,
+    omp_wyslane: HashSet<String>,
 }
 
 impl StanWewnetrzny {
@@ -735,15 +740,19 @@ struct Wewnetrzny {
     brama: crate::brama::Brama,
     db: Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>,
     stan: Mutex<StanWewnetrzny>,
+    omp: omp::OmpStan,
     budzik: Notify,
+    kontrola_budzik: Notify,
     dziala: AtomicBool,
     started: AtomicBool,
     limit: usize,
     start_at: f64,
+    mono: Instant,
 }
 
 impl Rejestr {
     pub(crate) fn nowy(home: PathBuf, hub: crate::strumien::Hub, brama: crate::brama::Brama) -> Self {
+        let omp = omp::OmpStan::nowy(&home);
         Rejestr {
             wewn: Arc::new(Wewnetrzny {
                 home,
@@ -751,11 +760,14 @@ impl Rejestr {
                 brama,
                 db: Mutex::new(None),
                 stan: Mutex::new(StanWewnetrzny::nowy()),
+                omp,
                 budzik: Notify::new(),
+                kontrola_budzik: Notify::new(),
                 dziala: AtomicBool::new(false),
                 started: AtomicBool::new(false),
                 limit: limit_z_otoczenia(),
                 start_at: zegar(),
+                mono: Instant::now(),
             }),
         }
     }
@@ -777,6 +789,7 @@ impl Rejestr {
 
     pub(crate) fn obudz(&self) {
         self.wewn.budzik.notify_one();
+        self.wewn.kontrola_budzik.notify_one();
     }
 
     #[allow(dead_code)]
@@ -790,7 +803,11 @@ impl Rejestr {
             for (_, h) in st.odpytywane.drain() {
                 h.abort();
             }
+            for (_, h) in st.omp_petle.drain() {
+                h.abort();
+            }
         }
+        self.wewn.omp.zamknij();
         self.obudz();
     }
 
@@ -799,6 +816,7 @@ impl Rejestr {
             return;
         }
         self.wewn.dziala.store(true, Ordering::SeqCst);
+        self.omp_synchronizuj();
         let rej = self.clone();
         let _ = tokio::spawn(async move {
             rej.uruchom().await;
@@ -2823,6 +2841,8 @@ impl Rejestr {
         st.steer_wyslany.remove(&pid);
         st.auto_proby.remove(&pid);
         st.dopisany_widziane.remove(&pid);
+        st.omp_stop_at.remove(&pid);
+        st.omp_wyslane.remove(&pid);
         self.dopisane_po_wew(st, &p2, stan, pending);
         let dz_tekst = if dz_bylo {
             st.dzienniki.get(&pid).map(|d| d.tekst.clone())
@@ -4267,6 +4287,12 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
     }
 
     async fn wyslij(&self, pid: &str) {
+        if let Some(p) = self.przebieg(pid) {
+            if jako_tekst(p.get("zaplecze")) == "omp" {
+                self.wyslij_omp(pid).await;
+                return;
+            }
+        }
         let Some(p) = self.przygotuj_start(pid) else {
             return;
         };
@@ -4990,6 +5016,10 @@ impl Rejestr {
         let mut decyzje = self.rozdziel(&kandydaci, &pending, niepewne, &st.sprzed_startu);
         for q in &kandydaci {
             let qid = jako_tekst(q.get("id"));
+            if jako_tekst(q.get("zaplecze")) == "omp" {
+                decyzje.insert(qid, "sprawdz".to_owned());
+                continue;
+            }
             if !st.w_locie.contains(&qid)
                 && !st.steer_wyslany.contains(&qid)
                 && !st.sprzed_startu.contains(&qid)
@@ -5146,6 +5176,9 @@ impl Rejestr {
             if stan != "przyjety" && stan != "pracuje" {
                 return (None, "wysylanie".to_owned());
             }
+            if stan == "pracuje" && self.omp_stara_tura(&p) {
+                return (None, "stara_skrzynka".to_owned());
+            }
             return (Some(p), String::new());
         }
         if matches!(stan.as_str(), "pracuje" | "czeka_na_ture" | "przyjety")
@@ -5225,6 +5258,87 @@ impl Rejestr {
             }
         }
         let cel = self.przebieg(cel_id);
+        if cel
+            .as_ref()
+            .is_some_and(|c| jako_tekst(c.get("zaplecze")) == "omp")
+        {
+            let wynik = self.omp_dopisz(&q, pid);
+            let mut st = self.stan_lock();
+            st.w_locie.remove(pid);
+            match wynik {
+                Ok(v) => {
+                    st.omp_wyslane.insert(pid.to_owned());
+                    let tryb = jako_tekst(v.get("tryb"));
+                    let agent = jako_tekst(q.get("agent"));
+                    self.loguj(&format!(
+                        "jarvo-hq: przebieg {pid} {agent} kolejka→dopisany (do {cel_id}, {})",
+                        if tryb.is_empty() { "?" } else { tryb.as_str() }
+                    ));
+                    let q_akt = self.przebieg(pid).unwrap_or_else(|| q.clone());
+                    let q_akt = if tryb == "kolejka" {
+                        let teraz = zegar();
+                        let pola = mapa_z_pol(vec![
+                            ("dopisany_do", Value::Null),
+                            ("wyslany_at", liczba(teraz)),
+                            ("przyjety_at", liczba(teraz)),
+                        ]);
+                        self.przejdz_wew(
+                            &mut st,
+                            &q_akt,
+                            "przyjety",
+                            Some("kolejka"),
+                            false,
+                            pola,
+                        )
+                    } else {
+                        self.nadaj_stan_wew(&mut st, &q_akt);
+                        q_akt
+                    };
+                    let wid = jako_tekst(q_akt.get("watek_id"));
+                    drop(st);
+                    self.status_watku(&wid);
+                    self.sledz_omp(pid);
+                    return Ok(self.przebieg(pid).unwrap_or(q_akt));
+                }
+                Err(_) => {
+                    let cel_akt = self.przebieg(cel_id);
+                    let powod_rew = if cel_akt.as_ref().is_some_and(|c| {
+                        jako_prawda(c.get("stop_lokalny"))
+                            || matches!(
+                                jako_tekst(c.get("stan")).as_str(),
+                                "zatrzymywanie" | "zatrzymane"
+                            )
+                    }) {
+                        "wstrzymane".to_owned()
+                    } else {
+                        powod
+                    };
+                    let q_akt = self.przebieg(pid).unwrap_or(q);
+                    let mut pola = Map::new();
+                    pola.insert("dopisany_do".to_owned(), Value::Null);
+                    if klucz.is_some() {
+                        pola.insert("payload".to_owned(), Value::Object(payload_orig));
+                    }
+                    let _ = self.przejdz_wew(
+                        &mut st,
+                        &q_akt,
+                        "kolejka",
+                        Some(powod_rew.as_str()),
+                        false,
+                        pola,
+                    );
+                    st.omp_wyslane.remove(pid);
+                    drop(st);
+                    self.obudz();
+                    return Err(BladRejestru::nowy(
+                        409,
+                        "nieaktywny",
+                        "Agent właśnie kończy, wiadomość pójdzie normalnie.",
+                        "The agent is finishing, the message will be sent normally.",
+                    ));
+                }
+            }
+        }
         let wynik = if cel.as_ref().is_none_or(|c| jako_tekst(c.get("zaplecze")) == "omp") {
             Err(self.blad_bramy_wewnetrzny("rozmówca niedostępny"))
         } else {
@@ -5446,6 +5560,9 @@ impl Rejestr {
             BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
         })?;
         let stan = jako_tekst(p.get("stan"));
+        if jako_tekst(p.get("zaplecze")) == "omp" && stan != "zatrzymywanie" {
+            return self.stop_omp(&p);
+        }
         if stan == "zatrzymywanie" {
             let w_probach = {
                 let st = self.stan_lock();
@@ -6320,6 +6437,11 @@ impl Rejestr {
                 continue;
             }
             if zaplecze == "omp" {
+                if stan == "wysylanie" {
+                    self.spawn_wyslij(&pid);
+                } else {
+                    self.sledz_omp(&pid);
+                }
                 continue;
             }
             let ma_run = p.get("run_id").is_some_and(prawdziwa);
@@ -6352,6 +6474,7 @@ impl Rejestr {
                 }
             }
         }
+        self.omp_synchronizuj();
         self.odzyskaj_po_restarcie().await;
         let r1 = self.clone();
         self.spawn(async move { r1.dyspozytor().await; });
@@ -6359,6 +6482,10 @@ impl Rejestr {
         self.spawn(async move { r2.kontrola_petla().await; });
         let r3 = self.clone();
         self.spawn(async move { r3.straznik_petla().await; });
+        let r4 = self.clone();
+        self.spawn(async move { r4.omp_rozmowcy_petla().await; });
+        let r5 = self.clone();
+        self.spawn(async move { r5.omp_czujnik_petla().await; });
     }
 
     async fn dyspozytor(&self) {
@@ -6457,6 +6584,31 @@ impl Rejestr {
                 }
             }
             if jako_tekst(p.get("zaplecze")) == "omp" {
+                let Some(biezacy) = self.przebieg(&pid) else {
+                    continue;
+                };
+                if jako_tekst(biezacy.get("stan")) != "kolejka"
+                    || TRZYMANE.contains(&jako_tekst(biezacy.get("powod")).as_str())
+                {
+                    continue;
+                }
+                let proby = jako_i64(biezacy.get("proby")) + 1;
+                let biezacy = self.przejdz_wew(
+                    st,
+                    &biezacy,
+                    "wysylanie",
+                    None,
+                    false,
+                    mapa_z_pol(vec![
+                        ("proby", Value::Number(proby.into())),
+                        ("nastepna_proba_at", Value::Null),
+                    ]),
+                );
+                if jako_tekst(biezacy.get("stan")) != "wysylanie" {
+                    continue;
+                }
+                zajete.insert(k);
+                self.spawn_wyslij(&pid);
                 continue;
             }
             let rodowod = self.rodowod(&p);
@@ -6641,11 +6793,12 @@ impl Rejestr {
 
     async fn kontrola_petla(&self) {
         while self.wewn.dziala.load(Ordering::SeqCst) {
-            {
-                let mut st = self.stan_lock();
-                self.kontrola_wew(&mut st);
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            self.kontrola();
+            let _ = tokio::time::timeout(
+                Duration::from_secs(1),
+                self.wewn.kontrola_budzik.notified(),
+            )
+            .await;
         }
     }
 
@@ -7065,8 +7218,11 @@ impl Rejestr {
     }
 
     pub(crate) fn kontrola(&self) {
-        let mut st = self.stan_lock();
-        self.kontrola_wew(&mut st);
+        {
+            let mut st = self.stan_lock();
+            self.kontrola_wew(&mut st);
+        }
+        self.kontrola_omp();
     }
 
     pub(crate) fn zdrowie(&self) -> Map<String, Value> {
