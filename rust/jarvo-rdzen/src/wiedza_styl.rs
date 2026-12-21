@@ -80,8 +80,7 @@ static KOMORKA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KOMORKA).expe
 static KONIEC: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KONIEC).expect("wzór KONIEC jest poprawny"));
 static MIEDZY_SLOWAMI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_MIEDZY_SLOWAMI).expect("wzór MIEDZY_SLOWAMI jest poprawny"));
-static SLOWO_KARTA: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_SLOWO_KARTA, "SLOWO_KARTA"));
+static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_SLOWO_KARTA, "SLOWO_KARTA"));
 static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_PLATNOSC, "PLATNOSC"));
 static GRANICA_FRAZY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_GRANICA_FRAZY).expect("wzór GRANICA_FRAZY jest poprawny"));
@@ -89,8 +88,7 @@ static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
     LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_ROZMOWA_O_PLATNOSCI, "ROZMOWA_O_PLATNOSCI"));
 static FRAZA_O_ZADANIU: LazyLock<Regex> =
     LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU"));
-static SZUKAJ_KARTY: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj_bez_wielkosci(r"\bkar(t|ci)", "SZUKAJ_KARTY"));
+static SZUKAJ_KARTY: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(r"\bkar(t|ci)", "SZUKAJ_KARTY"));
 
 fn kompiluj_bez_wielkosci(wzor: &str, nazwa: &str) -> Regex {
     RegexBuilder::new(wzor)

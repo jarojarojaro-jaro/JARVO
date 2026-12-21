@@ -54,9 +54,7 @@ fn _karta(m: &Bound<'_, PyAny>) -> PyResult<String> {
     let rzecz = grupa(m, 2)?;
     let czas = grupa(m, 3)?;
     let Some(rzecz) = rzecz else {
-        return Err(PyAttributeError::new_err(
-            "'NoneType' object has no attribute 'lower'",
-        ));
+        return Err(PyAttributeError::new_err("'NoneType' object has no attribute 'lower'"));
     };
     Ok(rdzen::karta_grupy(przym.as_deref(), &rzecz, czas.as_deref()))
 }
