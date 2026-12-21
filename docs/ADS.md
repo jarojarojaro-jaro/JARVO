@@ -149,8 +149,8 @@ którego jeszcze nie ma.
 
 1. Agent zgłasza kopertę do Skarbca (`ads.py koperta zglos out/koperta.json`). Skarbiec sprawdza politykę i zapisuje
    kopertę ze stanem `czeka`.
-2. **Skarbiec sam** (nie model) pokazuje Ci w panelu Skarbca (a gdy podłączysz mu komunikator: Discord, Slack albo
-   Telegram, wysyła także tam) podsumowanie z danych koperty i 6-cyfrowy kod:
+2. **Skarbiec sam** (nie model) pokazuje Ci w panelu Skarbca (a gdy podłączysz mu komunikator: Discord albo
+   Slack, wysyła także tam) podsumowanie z danych koperty i 6-cyfrowy kod:
    ```
    🔐 Skarbiec: prośba o zgodę na wydatek
    Test „5 filmów launchowych” · konto JARVO (act_123)
@@ -373,7 +373,7 @@ Stan: ✅ zrobione w kodzie · 🟡 zakodowane, czeka na test na żywo · ⬜ do
 | # | Pytanie | Decyzja |
 |---|---|---|
 | 1 | Czy w zatwierdzonej kopercie agent może sam wyłączać przegranych i przesuwać budżet między wariantami? | **Tak.** Bez tego testy A/B/C/D wymagają Twojego kliknięcia co kilka godzin |
-| 2 | Kanał kodu zgody | panel Skarbca (osobne hasło), a w HQ pole na kod (jak 2FA w banku); komunikator podłączony do Skarbca (Discord, Slack albo Telegram) jako dodatkowy kanał kodu |
+| 2 | Kanał kodu zgody | panel Skarbca (osobne hasło), a w HQ pole na kod (jak 2FA w banku); komunikator podłączony do Skarbca (Discord albo Slack) jako dodatkowy kanał kodu |
 | 3 | Twardy sufit miesięczny w polityce Skarbca (zmiana tylko w pliku na serwerze, nie przez agenta) | **1000 zł/mies.** na start |
 | 4 | Czy Studio oddaje reklamy płatne w całości nowemu agentowi? | **Tak:** Studio robi kreacje, Ads je puszcza i mierzy |
 | 5 | Kolejność platform po Mecie | **Google, potem TikTok** (wniosek do TikToka złożyć już teraz, bo trwa tygodniami) |

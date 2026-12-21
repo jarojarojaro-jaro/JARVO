@@ -133,7 +133,7 @@ zakłada sam. Agenta biznesowego do publicznego repo nie zapisze (chyba że z `-
 `[a-z0-9-]+` i marki, która ma już agenta. Zakłada wpis z `marka`, profil w układzie Jarva: `SOUL.md` (postać), `ZASADY.md`
 (nic nie wychodzi bez „tak” właściciela ani bez linii `ZGODA WŁAŚCICIELA` na karcie, bez zimnych maili, telefonów i SMS-ów
 do firm (art. 398 PKE), RODO z minimum danych, wiedza tylko z `brands/<slug>/`: „to nie mój obszar, zapytaj Jarva”, zasada
-pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel, opcja Telegrama) i cronie, jedną wstrzymaną rutynę dnia
+pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel) i cronie, jedną wstrzymaną rutynę dnia
 (`@@AGENT_DELIVER@@`), 10 scenariuszy evals (w tym pytanie o cudzą markę i odmowa wysyłki bez zgody) i wpis ze wspólnym
 skillem `telefon` w `agents:` locka skilli nakładki (z `--publiczny`: `vendor/skills.lock.yaml`), bo każdy agent
 biznesowy dostaje telefon floty. Resztę wypisuje jako „Dalej”.
@@ -183,7 +183,7 @@ sprawę komuś, kogo w instalacji nie ma. Instalacja, która ma inżyniera floty
 opisuje go w `profiles/<orkiestrator>/MAPA.md` nakładki: linia w bloku `<!-- Jarvo:RDZEN -->` sekcji „Czego nie robię
 bez zgody” mówi, komu i gdzie Jarvo zleca (plik zleceń `<misje>/DLA-CLAUDE.md`), i trafia do jego promptu. Kod idzie
 za plikiem zleceń: gdy `<misje>/DLA-CLAUDE.md` istnieje, blokada zapisu w kodzie floty (`jarvo-zgody`) radzi zlecenie
-w tym pliku, rutyna „Nowe wersje” dopisuje do niego nowe wydania, a „start” w grupie Telegrama zleca wątki; bez pliku
+w tym pliku, a rutyna „Nowe wersje” dopisuje do niego nowe wydania; bez pliku
 nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny build nie ma w tekstach agentów słów
 „Operator”, „Claude Code” (jako inżynier floty) ani „DLA-CLAUDE”.
 

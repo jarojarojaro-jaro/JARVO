@@ -77,7 +77,7 @@ Zmienna stoi przed `bash`, nie przed `curl` (inaczej dostaje ją tylko curl). Do
 (bootstrap pokazuje wtedy wiersz o lekkiej instalacji i polecenie instalatora; listę kroków instalator wypisuje przy
 prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybranego profilu).
 
-- **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
+- **Rdzeń:** Hermes z venvem (brama, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
   (`browser_exec`) działa na Google Chrome z systemu (`jarvo/chrome.py`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
@@ -98,7 +98,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 | Dodatek | Co daje | Części | Na dysku |
 |---|---|---|---|
-| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
+| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
@@ -126,7 +126,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 
 | Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
 |---|---|---|---|---|
-| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
+| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, kanban, panel HQ, wszyscy agenci | rdzeń |
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |

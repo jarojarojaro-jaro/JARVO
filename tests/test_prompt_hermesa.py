@@ -81,7 +81,7 @@ from hermes_cli.tools_config import _get_platform_tools
 from agent.system_prompt import build_system_prompt_parts
 cfg = load_config()
 wynik = {}
-for platforma in ("telegram", "api_server"):
+for platforma in ("api_server",):
     czesci = build_system_prompt_parts(_build_inspection_agent(platforma))
     wynik[platforma] = {"prompt": "\n\n".join(p for p in czesci.values() if p),
                         "toolsety": sorted(_get_platform_tools(cfg, platforma))}
@@ -119,5 +119,3 @@ def test_prompt_zlozony_przez_hermesa(tmp_path):
         assert "vision" in dane["toolsety"], platforma
     assert "Markdown się renderuje" in wynik["api_server"]["prompt"]
     assert "assume plain text" not in wynik["api_server"]["prompt"]
-    assert "Rozmawiam na Telegramie" in wynik["telegram"]["prompt"]
-    assert "You are on Telegram" not in wynik["telegram"]["prompt"]

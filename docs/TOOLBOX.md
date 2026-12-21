@@ -453,7 +453,7 @@ Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmian
   Przegląd 2026-10-13 (decyzja właściciela): licencje, brak telemetrii, sieć tylko w jawnym `export_to_pcbway` i pobieraniu
   tekstur, zablokowane w `cad_model.py`,
 - rozpoznawanie mowy: `/opt/jarvo/bin/jarvo-stt` (Hermes: `HERMES_LOCAL_STT_COMMAND`, `stt.provider: local_command`),
-- głos floty (odpowiedzi głosem na Telegramie w trybie `/voice` i narzędzie `text_to_speech`): `jarvo-tts --plik` jako
+- głos floty (narzędzie `text_to_speech`): `jarvo-tts --plik` jako
   komenda TTS Hermesa (`tts.providers.matcha` w `profiles/_host/config.yaml`, `scripts/build.py` wstawia ją każdemu profilowi),
   głos `pl-PL-Matcha-Meski`; WAV na Opus (dymek głosowy) zamienia Hermes,
 - lektor angielski: `/opt/jarvo/bin/jarvo-tts` z modelem Paradee w `/opt/jarvo/models/paradee/`; pliki modelu i koło

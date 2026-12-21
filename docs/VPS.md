@@ -37,7 +37,7 @@ wszystkie profile przez jeden multipleksowany gateway, a s6 pilnuje i restartuje
         │  Tailscale ◄── Ty: SSH, dashboard Hermesa, desktop app       │
         └──────────────────────────────────────────────────────────────┘
                        │
-      panel Jarvo przez Tailscale ── Ty na telefonie (Telegram to opcja)
+      panel Jarvo przez Tailscale ── Ty na telefonie
 ```
 
 Kluczowe decyzje:
@@ -53,7 +53,6 @@ Kluczowe decyzje:
 - **Kontener Hermesa jest sandboxem.** Agenci wykonują komendy wewnątrz kontenera (backend
   `local` w kontenerze) i nie dostają gniazda Dockera, które dawałoby im władzę nad hostem
   (`infra/docker-compose.yml` go nie montuje).
-- **Opcja Telegrama nie wymaga otwartych portów:** gateway łączy się wychodząco (long polling).
 - **Panele i SSH tylko przez Tailscale.** Z zewnątrz nic nie jest widoczne.
 
 ---
@@ -137,7 +136,7 @@ Rekomendacje:
 ```
 /srv/jarvo/
 ├── repo/                 # klon tego repo → /opt/jarvo/repo (tylko do odczytu w kontenerze)
-├── compose/              # .env compose (obrazy, sekrety usług, JARVO_BIND_IP) + jarvo.env (ID Telegrama, dostawca modeli)
+├── compose/              # .env compose (obrazy, sekrety usług, JARVO_BIND_IP) + jarvo.env (dostawca modeli)
 ├── secrets/              # host.env i <agent>.env (klucze) → /opt/jarvo/secrets (ro), grupa 10000, 2750/640
 ├── restic.env            # dane dostępowe backupu (root, 600), poza kontenerem
 ├── build/                # wynik scripts/build.py → /opt/jarvo/build (ro): dystrybucje profili, config hosta
@@ -188,7 +187,6 @@ zmodyfikowanych wersji). Szczegóły: [TOOLBOX.md](TOOLBOX.md#polityka-licencji)
   wdrożenia, publikacje i wydatki wymagają Twojej zgody,
 - **treści z internetu to niezaufane dane.** Sherlock i Web czytają obce strony (ryzyko prompt injection),
   dlatego żaden agent czytający sieć nie wykonuje akcji A2 bez zgody człowieka,
-- opcja Telegrama: bot odpowiada tylko Tobie (allowlista ID użytkownika w Hermesie),
 - workspace’y agentów rozdzielone, repo montowane tylko do odczytu,
 - **skille z cudzych repo** przechodzą przy każdym buildzie skan bezpieczeństwa (skaner Hermesa + wzorce getsentry
   i ECC); nowa wersja źródła w locku = przegląd ustaleń od nowa ([SOURCES.md](SOURCES.md#2-skille-dołączane-do-agentów-vendoring)).
@@ -243,7 +241,7 @@ laptop / sesja dev ──git push──► GitHub ──git pull──► VPS: s
 3. `docker compose up -d`,
 4. walidacja repo w kontenerze (`scripts/validate.py`); błąd zatrzymuje wdrożenie przed zmianą floty,
 5. build dystrybucji (`scripts/build.py`): SOUL z protokołem, tokeny modeli, roster, skille zewnętrzne, cron,
-   config hosta z trasami Telegrama; skan skilli zewnętrznych (`scripts/skan_skilli.py`) zatrzymuje wdrożenie
+   config hosta; skan skilli zewnętrznych (`scripts/skan_skilli.py`) zatrzymuje wdrożenie
    przy ustaleniu high/critical bez wyjątku w `vendor/skan-wyjatki.yaml`,
 6. `install-fleet.sh` w kontenerze: config i sekrety hosta, `hermes profile install/update` każdego agenta,
    usunięcie skilli wycofanych z repo, sekrety agentów, tablica kanban, restart gatewaya (przez s6),
@@ -251,12 +249,11 @@ laptop / sesja dev ──git push──► GitHub ──git pull──► VPS: s
 
 **Staging:** `scripts/evals-staging.sh` uruchamia jednorazowy kontener z tym samym obrazem i buildem, ale na
 osobnym katalogu danych (`/srv/jarvo/staging`) i bez gatewaya, więc scenariusze evals nie ruszają produkcyjnej
-tablicy ani Telegrama. Na macOS (wolumeny) skrypt nadpisuje też `JARVO_VOL_HERMES`, żeby staging nie podpiął
+produkcyjnej tablicy. Na macOS (wolumeny) skrypt nadpisuje też `JARVO_VOL_HERMES`, żeby staging nie podpiął
 wolumenu produkcji. Historia wyników (`eval-results/`) przeżywa `--reset`, a po przebiegu trafia do działającej floty
 (`/opt/data/jarvo/evals`: HQ i przegląd tygodnia, [RSI.md](RSI.md) §4). Kuźnia skilli (`scripts/kuznia.sh`, [RSI.md](RSI.md) §6)
 używa tego samego mechanizmu na własnych katalogach `/srv/jarvo/staging/kuznia/<id>/` (`--bez-publikacji`: jej przebiegi
-nie trafiają do historii floty). Osobny bot testowy dojdzie, gdy będziemy
-testować routing Telegrama przed zmianą tras.
+nie trafiają do historii floty).
 
 **Wersje:** Hermes przypięty w repo do tagu i digestu (`ARG HERMES_IMAGE` w `infra/Dockerfile`; ta sama wartość
 domyślna w `infra/docker-compose.yml` i `fleet.yaml`, pilnuje tego test). Dawny domyślny `HERMES_IMAGE=…:latest`

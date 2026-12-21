@@ -8,7 +8,7 @@
 > rozmowy i karty z rozsądnymi progami (nie przepalać, ale nie oszczędzać na wiedzy).
 > Wzorzec: **LLM Wiki** Andreja Karpathy'ego (skarbiec zwykłych plików Markdown, który utrzymuje model, a człowiek
 > ogląda i koryguje), oglądany jak w Obsidianie (graf notatek połączonych linkami), wpięty w Hermesa jako
-> **dostawca pamięci** (`memory.provider`), więc działa w czacie, na Telegramie, w kartach kanbana i w cronie.
+> **dostawca pamięci** (`memory.provider`), więc działa w czacie HQ, w kartach kanbana i w cronie.
 
 Wszystko, co flota wie i robi, ląduje w **jednym folderze plików Markdown** (`/opt/data/jarvo/knowledge/`): wiedza o Tobie
 i markach, o każdym agencie (co umie, jakie ma skille i narzędzia, czego się nauczył), o projektach i misjach, o firmach,
@@ -255,7 +255,7 @@ Orzeczenia rzadko przekraczają kilkadziesiąt linii na agenta; starsze i potwie
 
 Hermes 0.21 ma interfejs dostawcy pamięci (`agent/memory_provider.py`, `MemoryProvider`): jeden dostawca na profil, dodatkowy
 do wbudowanej pamięci (MEMORY.md/USER.md działają jak dotąd), z hakami dokładnie tam, gdzie drugi mózg ich potrzebuje.
-Dostawca działa w każdym trybie (CLI, gateway/Telegram, czat HQ, cron, pracownik kanbana) i jest izolowany per profil,
+Dostawca działa w każdym trybie (CLI, czat HQ, cron, pracownik kanbana) i jest izolowany per profil,
 ale wszystkie instancje wskazują ten sam skarbiec. Wzorzec kodu: wbudowany lokalny dostawca `holographic` (SQLite FTS5, ~900 linii).
 
 | Hak Hermesa | Co robi `jarvo-wiedza` | Koszt |
@@ -382,7 +382,7 @@ sesji, wpis dziennika z `kanal: terminal`, wiersz linku `(terminal …)` w kopii
 ## 5. Jak wiedza wraca do skarbca (zbieranie)
 
 ```
-  rozmowa (HQ / Telegram / CLI)  ──koniec sesji, kompresja──►  zrodla/rozmowy/… (wyciąg)  +  skrzynka/rozmowa-….md
+  rozmowa (HQ / CLI)              ──koniec sesji, kompresja──►  zrodla/rozmowy/… (wyciąg)  +  skrzynka/rozmowa-….md
   karta kanbana                   ──kanban_task_completed────►  zrodla/karty/… (raport)     +  skrzynka/karta-….md
   plik pamięci (MEMORY/USER.md)    ──treść pliku (§2a)─────────►  skrzynka/pamiec-<agent>[-user].md + lustro jarvo/ i user/
   agent w trakcie pracy           ──wiedza_zapisz─────────────►  skrzynka/<agent>-<data>-<slug>.md

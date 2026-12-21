@@ -468,7 +468,7 @@ konta i logowania, gdzie nie ma API, robi sam; dłuższe niż kilka minut daje n
 
 | Ustawienie | Wartość i powód |
 |---|---|
-| toolsety | na Telegramie, w czacie HQ (`api_server`) i w CLI także `computer_use`, `komputer` i `terminal` (lokalny terminal walidator dopuszcza agentom z Komputerem i orkiestratorowi w czacie; `code_execution` dalej zakazane); w cronie ekranu nie ruszamy, bo bez człowieka. Pod YOLO (tryb pełny) wtyczka `jarvo-zgody` blokuje narzędzia ekranu i telefonu (`computer_use`, `komputer`, `mcp__phone__*`) w każdym profilu (od 14.11; wcześniej tylko w `jarvo`) |
+| toolsety | w czacie HQ (`api_server`) i w CLI także `computer_use`, `komputer` i `terminal` (lokalny terminal walidator dopuszcza agentom z Komputerem i orkiestratorowi w czacie; `code_execution` dalej zakazane); w cronie ekranu nie ruszamy, bo bez człowieka. Pod YOLO (tryb pełny) wtyczka `jarvo-zgody` blokuje narzędzia ekranu i telefonu (`computer_use`, `komputer`, `mcp__phone__*`) w każdym profilu (od 14.11; wcześniej tylko w `jarvo`) |
 | `computer_use` | `permission_mode: standard`, `capture_after_mode: ax` (po działaniu drzewo, nie obraz), `ax_max_elements: 300`, `max_image_dimension: 1456`, `cua_telemetry: false` |
 | `command_allowlist` | stałe zgody `cua:<działanie>:background` dla kliku, podwójnego, prawego i środkowego kliku, przeciągania, przewijania, pisania, klawiszy, `set_value` i `focus_app` oraz `cua:<działanie>:foreground` dla działań wejścia (klik, podwójny, prawy i środkowy klik, przeciąganie, przewijanie, pisanie, klawisze), bo na pulpicie X11 klawiatura, przewijanie i przeciąganie działają tylko na wierzchu, a wejście przepuszcza je tylko w aktywnym oknie (§6). Walidator odrzuca `bring_to_front` (okno na wierzch zatwierdza człowiek przy każdym działaniu) i `:foreground` dla innych akcji. Poza listą Hermes w kanbanie odmawia („BLOCKED”), w rozmowie pyta |
 | `approvals` | `mode: smart`, cron i tryby bez nadzoru odmawiają; `smart_policy` zatwierdza wszystko, czego wymaga praca, i eskaluje tylko płatności i zakupy |
@@ -566,7 +566,7 @@ przeglądarki (§6), więc Jarvo i agent biznesowy pracują naraz, każdy w swoi
 (`list_windows`) i go nie rusza (`cudze_okno`). W kontenerze ekran jest jeden i to jest zamek: wejście daje patrzenie
 i sterowanie jednej sesji naraz, więc gdy Jarvo działa, sesja agenta biznesowego dostaje `zajete` (`wait_and_retry`,
 z miejscem w kolejce) i odwrotnie; ekran zwalnia koniec sesji albo 120 s bez wywołań. Klucz ekranu ma grupę procesu
-(`JARVO_KOMPUTER_GRUPA`), kartę i rozmowę Hermesa, więc rozmowy w jednym procesie bramy (Telegram, czat HQ) to różne
+(`JARVO_KOMPUTER_GRUPA`), kartę i rozmowę Hermesa, więc rozmowy w jednym procesie bramy (czat HQ) to różne
 zadania. Agent biznesowy ma ekran (`computer_use`, `komputer`) tylko w `cli`: na karcie kanbana (osobny proces
 pracownika z własnym kluczem i kartą) i w `hermes -p <profil> chat`; w rozmowie pracę na ekranie zleca sobie kartą
 (toolset `kanban`). Karta agenta biznesowego i karta albo rozmowa Jarva to zawsze różne zadania przy ekranie. Agent ma
