@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_rdzen::hq_agenci::{self, Agenci};
@@ -27,7 +27,7 @@ use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
 use percent_encoding::percent_decode_str;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
 const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
@@ -65,8 +65,7 @@ impl hq_rozmowy::Otoczenie for System {
 
     fn nowe_id(&mut self, prefiks: &str, teraz: f64) -> Result<String, BladSqlite> {
         let mut los = [0u8; 4];
-        getrandom::getrandom(&mut los)
-            .map_err(|e| Blad::bez_sciezki(io::Error::other(e.to_string())))?;
+        getrandom::getrandom(&mut los).map_err(|e| Blad::bez_sciezki(io::Error::other(e.to_string())))?;
         let [a, b, c, d] = los;
         let los_hex = format!("{a:02x}{b:02x}{c:02x}{d:02x}");
         Ok(hq_rozmowy::nowe_id(prefiks, teraz, &los_hex))
@@ -176,11 +175,7 @@ impl Stan {
 /// Trasy rozmów bez prefiksu wtyczki; `home` to już korzeń danych (HERMES_HOME po `korzen_danych` w main).
 pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
     let obserwator = czy_obserwator();
-    let db = if obserwator {
-        baza(&home)
-    } else {
-        baza_odczytu(&home)
-    };
+    let db = if obserwator { baza(&home) } else { baza_odczytu(&home) };
     let db = db.ok().map(Arc::new);
     let stan = Stan {
         home: Arc::new(home),
@@ -290,10 +285,7 @@ fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
 
 fn id_poprawny(s: &str, prefiks: &str) -> bool {
     s.strip_prefix(prefiks).is_some_and(|reszta| {
-        reszta.len() == 21
-            && reszta
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        reszta.len() == 21 && reszta.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
     })
 }
 
@@ -371,11 +363,7 @@ fn tura_tla(p: &Map<String, Value>) -> String {
 
 /// `Rejestr.widok(p, tekst=...)` z `przebiegi.py` bez dziennika w pamięci (panel czyta bazę):
 /// `tekst_dotad` jest puste, `kroki_dotad` bierze `kroki` z bazy, `seq` z `hub.kursor()`.
-fn widok_przebiegu(
-    p: &Map<String, Value>,
-    tekst: bool,
-    hub: Option<&crate::strumien::Hub>,
-) -> Map<String, Value> {
+fn widok_przebiegu(p: &Map<String, Value>, tekst: bool, hub: Option<&crate::strumien::Hub>) -> Map<String, Value> {
     let mut out = Map::new();
     for k in [
         "id",
@@ -410,7 +398,7 @@ fn widok_przebiegu(
     out.insert("dlugo".to_owned(), Value::Bool(false));
     out.insert("lustro_nie".to_owned(), Value::Bool(false));
     let tryb = payload_get(p, "tryb")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| "pelny".to_owned());
     out.insert("tryb".to_owned(), Value::String(tryb));
@@ -496,10 +484,7 @@ fn watek_pelny(
         .iter()
         .map(|p| Value::Object(widok_przebiegu(p, false, None)))
         .collect();
-    out.insert(
-        "przebiegi_do_ponowienia".to_owned(),
-        Value::Array(ponowienia_val),
-    );
+    out.insert("przebiegi_do_ponowienia".to_owned(), Value::Array(ponowienia_val));
     let karty = db.karty_watku(baza, wid)?;
     let karty_val: Vec<Value> = karty.into_iter().map(Value::Object).collect();
     out.insert("karty".to_owned(), Value::Array(karty_val));
@@ -605,9 +590,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
 
     fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, BladZ> {
         let lista = Value::Array(wpisy.to_vec());
-        self.agenci
-            .rozmowcy(Some(&lista), self.tryb)
-            .map_err(BladZ::from)
+        self.agenci.rozmowcy(Some(&lista), self.tryb).map_err(BladZ::from)
     }
 
     fn db_zsynchronizuj_rozmowcow(&mut self, _lista: &[Value]) -> Result<Value, BladZ> {
@@ -648,10 +631,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
 
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladZ> {
         let baza = self.db.polaczenie();
-        let lista = self
-            .db
-            .sesje_watku(baza, wid, Some(agent), None)
-            .map_err(BladZ::from)?;
+        let lista = self.db.sesje_watku(baza, wid, Some(agent), None).map_err(BladZ::from)?;
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
@@ -730,12 +710,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         false
     }
 
-    fn wpis_atrybut(
-        &mut self,
-        w: &hq_omp_sesje::Wpis,
-        nazwa: &str,
-        _domyslny: Option<&Value>,
-    ) -> Result<Value, BladZ> {
+    fn wpis_atrybut(&mut self, w: &hq_omp_sesje::Wpis, nazwa: &str, _domyslny: Option<&Value>) -> Result<Value, BladZ> {
         Ok(match nazwa {
             "klucz" => Value::String(w.klucz.clone()),
             "nazwa" => Value::String(w.nazwa.clone()),

@@ -10,11 +10,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use chrono::{Duration as ChronoDuration, Local, LocalResult, NaiveDate, TimeZone};
 use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona};
 use jarvo_rdzen::fundament::{proces, sqlite, tekst};
@@ -24,7 +24,7 @@ use percent_encoding::percent_decode_str;
 use regex::Regex;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::{Type, Value as SqlValue, ValueRef};
-use rusqlite::{params_from_iter, Row};
+use rusqlite::{Row, params_from_iter};
 use serde_json::{Map, Number, Value};
 use tokio::task::spawn_blocking;
 use unicode_normalization::UnicodeNormalization;
@@ -40,22 +40,48 @@ const TYTUL_WIDAC: usize = 40;
 const ODWOLAJ_S: f64 = 180.0;
 const POWOD_PANELU: &str = "odwołane przyciskiem w panelu";
 
-static DZIEN_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A\d{4}-\d{2}-\d{2}\n?\z").unwrap());
-static AGENT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\n?\z").unwrap());
-static ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}\n?\z").unwrap());
-static KARTA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\Ak:(t_[0-9a-f]{4,32})\z").unwrap());
+static DZIEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\d{4}-\d{2}-\d{2}\n?\z").unwrap());
+static AGENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\n?\z").unwrap());
+static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}\n?\z").unwrap());
+static KARTA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Ak:(t_[0-9a-f]{4,32})\z").unwrap());
 
 const SKROT: [&str; 16] = [
-    "id", "rodzaj", "agent", "zlecil", "kanal", "tytul", "stan", "start_at", "koniec_at", "wynik",
-    "wywolania", "zasoby", "rodzic", "watek_id", "klucz", "zmieniono_at",
+    "id",
+    "rodzaj",
+    "agent",
+    "zlecil",
+    "kanal",
+    "tytul",
+    "stan",
+    "start_at",
+    "koniec_at",
+    "wynik",
+    "wywolania",
+    "zasoby",
+    "rodzic",
+    "watek_id",
+    "klucz",
+    "zmieniono_at",
 ];
 const WPIS: [&str; 18] = [
-    "id", "rodzaj", "agent", "zlecil", "kanal", "tytul", "prompt", "stan", "start_at", "koniec_at",
-    "wynik", "wynik_pelny", "wywolania", "zasoby", "rodzic", "watek_id", "klucz", "zmieniono_at",
+    "id",
+    "rodzaj",
+    "agent",
+    "zlecil",
+    "kanal",
+    "tytul",
+    "prompt",
+    "stan",
+    "start_at",
+    "koniec_at",
+    "wynik",
+    "wynik_pelny",
+    "wywolania",
+    "zasoby",
+    "rodzic",
+    "watek_id",
+    "klucz",
+    "zmieniono_at",
 ];
 
 #[derive(Debug)]
@@ -332,13 +358,9 @@ fn blad_wewnetrzny() -> Response {
 
 fn metoda_niedozwolona() -> Response {
     let mut mapa = Map::new();
-    mapa.insert(
-        "detail".to_owned(),
-        Value::String("Method Not Allowed".to_owned()),
-    );
+    mapa.insert("detail".to_owned(), Value::String("Method Not Allowed".to_owned()));
     let mut odp = crate::odpowiedz_json(405, &Value::Object(mapa));
-    odp.headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static("GET"));
+    odp.headers_mut().insert(header::ALLOW, HeaderValue::from_static("GET"));
     odp
 }
 
@@ -371,11 +393,7 @@ fn lista(
     }
     let (od, do_) = granice_dnia(dzien_).ok_or(BladOs::Dnia)?;
     let start = "COALESCE(start_at, koniec_at, zmieniono_at)";
-    let agenci: Vec<&str> = agent
-        .unwrap_or("")
-        .split(',')
-        .filter(|a| !a.is_empty())
-        .collect();
+    let agenci: Vec<&str> = agent.unwrap_or("").split(',').filter(|a| !a.is_empty()).collect();
     let warunek = if agenci.is_empty() {
         String::new()
     } else {
@@ -387,10 +405,7 @@ fn lista(
             "SELECT DISTINCT date({start}, 'unixepoch', 'localtime') AS d FROM zadania WHERE 1=1 {warunek} \
              ORDER BY d DESC LIMIT ?"
         );
-        let mut args: Vec<SqlValue> = agenci
-            .iter()
-            .map(|a| SqlValue::Text((*a).to_owned()))
-            .collect();
+        let mut args: Vec<SqlValue> = agenci.iter().map(|a| SqlValue::Text((*a).to_owned())).collect();
         args.push(SqlValue::Integer(DNI_MAKS));
         let mut stmt = conn.prepare(&sql)?;
         let mut rows = stmt.query(params_from_iter(args.iter()))?;
@@ -404,12 +419,8 @@ fn lista(
         dni
     };
     let gora = {
-        let mut sql =
-            format!("SELECT * FROM zadania WHERE stan IN ('w_toku', 'pytanie') {warunek}");
-        let mut args: Vec<SqlValue> = agenci
-            .iter()
-            .map(|a| SqlValue::Text((*a).to_owned()))
-            .collect();
+        let mut sql = format!("SELECT * FROM zadania WHERE stan IN ('w_toku', 'pytanie') {warunek}");
+        let mut args: Vec<SqlValue> = agenci.iter().map(|a| SqlValue::Text((*a).to_owned())).collect();
         if dzien_ != dzisiaj.as_str() {
             sql.push_str(&format!(" AND {start} >= ? AND {start} < ?"));
             args.push(SqlValue::Real(od));
@@ -429,10 +440,7 @@ fn lista(
             "SELECT * FROM zadania WHERE NOT stan IN ('w_toku', 'pytanie') {warunek} \
              AND {start} >= ? AND {start} < ? ORDER BY {start} DESC, id DESC LIMIT ?"
         );
-        let mut args: Vec<SqlValue> = agenci
-            .iter()
-            .map(|a| SqlValue::Text((*a).to_owned()))
-            .collect();
+        let mut args: Vec<SqlValue> = agenci.iter().map(|a| SqlValue::Text((*a).to_owned())).collect();
         args.push(SqlValue::Real(od));
         args.push(SqlValue::Real(do_));
         args.push(SqlValue::Integer(DZIEN_MAKS));
@@ -453,25 +461,13 @@ fn lista(
     Ok(Value::Object(mapa))
 }
 
-fn szukaj(
-    plik: &Path,
-    q: Option<&str>,
-    agent: Option<&str>,
-    limit: i64,
-) -> Result<Value, BladOs> {
+fn szukaj(plik: &Path, q: Option<&str>, agent: Option<&str>, limit: i64) -> Result<Value, BladOs> {
     let slowa = slowa_frazy(q);
-    let q_czyste: String = system::py_strip(q.unwrap_or(""))
-        .chars()
-        .take(FRAZA_MAKS)
-        .collect();
+    let q_czyste: String = system::py_strip(q.unwrap_or("")).chars().take(FRAZA_MAKS).collect();
     if slowa.is_empty() || !plik.is_file() {
         return Ok(wartosc_szukaj(q_czyste, 0, Map::new(), Vec::new()));
     }
-    let agenci: Vec<&str> = agent
-        .unwrap_or("")
-        .split(',')
-        .filter(|a| !a.is_empty())
-        .collect();
+    let agenci: Vec<&str> = agent.unwrap_or("").split(',').filter(|a| !a.is_empty()).collect();
     let conn = sqlite::otworz_ro(plik, Duration::from_secs(2))?;
     let ma_szukaj = {
         let mut stmt = conn.prepare("PRAGMA table_info(zadania)")?;
@@ -509,21 +505,17 @@ fn szukaj(
         .collect::<Vec<_>>()
         .join(" AND ");
     let (agenci_map, trafien) = {
-        let sql = format!(
-            "SELECT agent, COUNT(*) AS n FROM zadania WHERE {warunek} GROUP BY agent ORDER BY n DESC, agent"
-        );
+        let sql =
+            format!("SELECT agent, COUNT(*) AS n FROM zadania WHERE {warunek} GROUP BY agent ORDER BY n DESC, agent");
         let mut stmt = conn.prepare(&sql)?;
-        let args_agenci: Vec<SqlValue> = slowa
-            .iter()
-            .map(|s| SqlValue::Text(s.clone()))
-            .collect();
+        let args_agenci: Vec<SqlValue> = slowa.iter().map(|s| SqlValue::Text(s.clone())).collect();
         let mut rows = stmt.query(params_from_iter(args_agenci.iter()))?;
         let mut mapa = Map::new();
         let mut suma: i64 = 0;
         while let Some(row) = rows.next()? {
             let agent_w = py_tekst_z_ref(row.get_ref(0)?)?;
             let n: i64 = row.get(1)?;
-            if agenci.is_empty() || agenci.iter().any(|a| *a == agent_w.as_str()) {
+            if agenci.is_empty() || agenci.contains(&agent_w.as_str()) {
                 suma += n;
             }
             mapa.insert(agent_w, Value::from(n));
@@ -533,10 +525,7 @@ fn szukaj(
     let warunek_agenci = if agenci.is_empty() {
         warunek.clone()
     } else {
-        format!(
-            "{warunek} AND agent IN ({})",
-            vec!["?"; agenci.len()].join(", ")
-        )
+        format!("{warunek} AND agent IN ({})", vec!["?"; agenci.len()].join(", "))
     };
     let start = "COALESCE(start_at, koniec_at, zmieniono_at)";
     let skrot_sql = SKROT.join(", ");
@@ -544,10 +533,7 @@ fn szukaj(
         "SELECT {skrot_sql}, prompt, wynik_pelny FROM zadania WHERE {warunek_agenci} \
          ORDER BY {start} DESC, id DESC LIMIT ?"
     );
-    let mut args: Vec<SqlValue> = slowa
-        .iter()
-        .map(|s| SqlValue::Text(s.clone()))
-        .collect();
+    let mut args: Vec<SqlValue> = slowa.iter().map(|s| SqlValue::Text(s.clone())).collect();
     for a in &agenci {
         args.push(SqlValue::Text((*a).to_owned()));
     }
@@ -562,9 +548,7 @@ fn szukaj(
         let tytul = normuj(&[tytul_sql.as_str()]);
         let reszta: Vec<String> = slowa
             .iter()
-            .filter(|s| {
-                znajdz_znak(&tytul, s.as_str()).is_none_or(|pos| pos >= TYTUL_WIDAC)
-            })
+            .filter(|s| znajdz_znak(&tytul, s.as_str()).is_none_or(|pos| pos >= TYTUL_WIDAC))
             .cloned()
             .collect();
         if !reszta.is_empty() {
@@ -591,12 +575,7 @@ fn szukaj(
     Ok(wartosc_szukaj(q_czyste, trafien, agenci_map, zadania))
 }
 
-fn wartosc_szukaj(
-    q: String,
-    trafien: i64,
-    agenci: Map<String, Value>,
-    zadania: Vec<Value>,
-) -> Value {
+fn wartosc_szukaj(q: String, trafien: i64, agenci: Map<String, Value>, zadania: Vec<Value>) -> Value {
     let mut mapa = Map::new();
     mapa.insert("q".to_owned(), Value::String(q));
     mapa.insert("trafien".to_owned(), Value::from(trafien));
@@ -638,11 +617,7 @@ fn sprawdz_teksty(row: &Row<'_>) -> rusqlite::Result<()> {
             continue;
         };
         if let Err(e) = std::str::from_utf8(b) {
-            return Err(rusqlite::Error::FromSqlConversionFailure(
-                i,
-                Type::Text,
-                Box::new(e),
-            ));
+            return Err(rusqlite::Error::FromSqlConversionFailure(i, Type::Text, Box::new(e)));
         }
     }
     Ok(())
@@ -768,11 +743,7 @@ pub(crate) fn normuj(teksty: &[&str]) -> String {
 }
 
 fn slowa_frazy(fraza: Option<&str>) -> Vec<String> {
-    let przycieta: String = fraza
-        .unwrap_or("")
-        .chars()
-        .take(FRAZA_MAKS)
-        .collect();
+    let przycieta: String = fraza.unwrap_or("").chars().take(FRAZA_MAKS).collect();
     let norm = normuj(&[przycieta.as_str()]);
     let mut wynik = Vec::new();
     for slowo in system::py_split(&norm) {
@@ -816,10 +787,7 @@ fn fragment(tekst: &str, slowa: &[String]) -> String {
         n = polaczone;
         mapa = Some(m);
     }
-    let pozycje: Vec<usize> = slowa
-        .iter()
-        .filter_map(|s| znajdz_znak(&n, s.as_str()))
-        .collect();
+    let pozycje: Vec<usize> = slowa.iter().filter_map(|s| znajdz_znak(&n, s.as_str())).collect();
     if pozycje.is_empty() {
         return String::new();
     }
@@ -832,9 +800,7 @@ fn fragment(tekst: &str, slowa: &[String]) -> String {
     let mut od = i.saturating_sub(FRAGMENT_PRZED);
     let mut do_ = (i + FRAGMENT_PO).min(len);
     if od > 0 {
-        let nowe = (od..i)
-            .find(|&j| system::py_isspace(znaki[j]))
-            .map(|j| j + 1);
+        let nowe = (od..i).find(|&j| system::py_isspace(znaki[j])).map(|j| j + 1);
         if let Some(j) = nowe {
             od = j;
         }
@@ -925,10 +891,7 @@ fn granice_dnia(dzien: &str) -> Option<(f64, f64)> {
     let r: i32 = parsuj(czesci[0])?;
     let m: i32 = parsuj(czesci[1])?;
     let d: i32 = parsuj(czesci[2])?;
-    Some((
-        epoch_dnia(r, m, d)?,
-        epoch_dnia(r, m, d.checked_add(1)?)?,
-    ))
+    Some((epoch_dnia(r, m, d)?, epoch_dnia(r, m, d.checked_add(1)?)?))
 }
 
 // ----------------------------------------------------------------------------------------------- odwołanie

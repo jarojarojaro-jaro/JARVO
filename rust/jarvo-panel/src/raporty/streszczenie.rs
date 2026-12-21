@@ -21,24 +21,19 @@ static STATUS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\*\*Status:\
 
 static BLOK_SEDNO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^SEDNO[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(.+)$").unwrap());
-static BLOK_PUNKT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[•-][\s\x1c-\x1f]*([^:]{1,60}?)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(.+)$").unwrap()
-});
-static LISTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[\s\x1c-\x1f]*(?:[-*•]|\d{1,2}[.)])[\s\x1c-\x1f]+(.*)$").unwrap()
-});
-static LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[([^\]]+)\]\((?:[^()\s\x1c-\x1f]|\([^()\s\x1c-\x1f]*\))+\)").unwrap()
-});
+static BLOK_PUNKT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[•-][\s\x1c-\x1f]*([^:]{1,60}?)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(.+)$").unwrap());
+static LISTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*(?:[-*•]|\d{1,2}[.)])[\s\x1c-\x1f]+(.*)$").unwrap());
+static LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[([^\]]+)\]\((?:[^()\s\x1c-\x1f]|\([^()\s\x1c-\x1f]*\))+\)").unwrap());
 static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<?https?://[^\s\x1c-\x1f>)]+>?").unwrap());
 static IDENTYFIKATOR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x60[0-9a-f]{6,}\x60|(?:[BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})(?:/\d+)?|t_[0-9a-f]{6,})").unwrap()
 });
 static EMOJI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"[\u{2300}-\u{23ff}\u{2460}-\u{27bf}\u{2900}-\u{2bff}\u{1F000}-\u{1FAFF}\u{fe0f}\u{200d}\u{20e3}]",
-    )
-    .unwrap()
+    Regex::new(r"[\u{2300}-\u{23ff}\u{2460}-\u{27bf}\u{2900}-\u{2bff}\u{1F000}-\u{1FAFF}\u{fe0f}\u{200d}\u{20e3}]")
+        .unwrap()
 });
 static ETYKIETA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -55,10 +50,8 @@ static DECYZJE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static TYTUL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^(?:raport|brief|przegląd|podsumowanie|tydzień floty|dzień dobry|cześć|hej)(?:[^\p{L}\p{N}_]|$)",
-    )
-    .unwrap()
+    Regex::new(r"(?i)^(?:raport|brief|przegląd|podsumowanie|tydzień floty|dzień dobry|cześć|hej)(?:[^\p{L}\p{N}_]|$)")
+        .unwrap()
 });
 static SUKCES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -66,36 +59,24 @@ static SUKCES: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-static PROBLEM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?:awaria|błąd|problem|nie działa)").unwrap());
-static ODNOSNIK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\s\x1c-\x1f]*\(z [BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+\)").unwrap()
-});
+static PROBLEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:awaria|błąd|problem|nie działa)").unwrap());
+static ODNOSNIK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(z [BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+\)").unwrap());
 
 static BEZ_MD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*|__").unwrap());
-static HASH_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*(?:#+|>)[\s\x1c-\x1f]*").unwrap());
+static HASH_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*(?:#+|>)[\s\x1c-\x1f]*").unwrap());
 static BEZ_MARKDOWN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*|__|\x60").unwrap());
-static NAWIAS_Z: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\([\s\x1c-\x1f]*(?:z[\s\x1c-\x1f]*)?\)").unwrap()
-});
+static NAWIAS_Z: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([\s\x1c-\x1f]*(?:z[\s\x1c-\x1f]*)?\)").unwrap());
 static SPACJE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]+").unwrap());
-static KROPKA_SRODEK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:[\s\x1c-\x1f]*·[\s\x1c-\x1f]*){2,}").unwrap()
-});
-static SPACJE_PRZED_INTERPUNKCJA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]+([.,;:!?)])").unwrap());
-static WPROST_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[*_\s\x1c-\x1f]+").unwrap());
-static POZIOMA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[-*_=\s\x1c-\x1f]{3,}\z").unwrap());
+static KROPKA_SRODEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:[\s\x1c-\x1f]*·[\s\x1c-\x1f]*){2,}").unwrap());
+static SPACJE_PRZED_INTERPUNKCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]+([.,;:!?)])").unwrap());
+static WPROST_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[*_\s\x1c-\x1f]+").unwrap());
+static POZIOMA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[-*_=\s\x1c-\x1f]{3,}\z").unwrap());
 static POGROBIONE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[\s\x1c-\x1f]*\*\*[^*]+\*\*:?[\s\x1c-\x1f]*\z").unwrap());
-static KROTKO_SPLIT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r";[\s\x1c-\x1f]|,[\s\x1c-\x1f]|[\s\x1c-\x1f]·[\s\x1c-\x1f]|:[\s\x1c-\x1f]").unwrap()
-});
-static SLOWO2_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\p{L}\p{Nl}\p{No}]{2,}").unwrap());
+static KROTKO_SPLIT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r";[\s\x1c-\x1f]|,[\s\x1c-\x1f]|[\s\x1c-\x1f]·[\s\x1c-\x1f]|:[\s\x1c-\x1f]").unwrap());
+static SLOWO2_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{Nl}\p{No}]{2,}").unwrap());
 static SLOWO_PY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").unwrap());
 static CYFRA_ND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\p{Nd}$").unwrap());
 static LICZBA_NAWIAS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+").unwrap());
@@ -123,11 +104,11 @@ const CYFRY_DIGIT_NO: &[(u32, u32)] = &[
     (0x1F100, 0x1F10A),
 ];
 
-fn rstrip_zbior(s: &str, zbior: &str) -> &str {
+fn rstrip_zbior<'a>(s: &'a str, zbior: &str) -> &'a str {
     s.trim_end_matches(|c| zbior.contains(c))
 }
 
-fn lstrip_zbior(s: &str, zbior: &str) -> &str {
+fn lstrip_zbior<'a>(s: &'a str, zbior: &str) -> &'a str {
     s.trim_start_matches(|c| zbior.contains(c))
 }
 
@@ -208,9 +189,7 @@ pub(super) fn raport(tresc: &str) -> Option<Value> {
         return None;
     }
     if tresc.contains("**Mode:** no_agent") && tresc.contains("\n---\n") {
-        let tekst = tresc
-            .split_once("\n---\n")
-            .map_or("", |(_, po)| py_strip(po));
+        let tekst = tresc.split_once("\n---\n").map_or("", |(_, po)| py_strip(po));
         if cisza(tekst) {
             return None;
         }
@@ -258,15 +237,12 @@ fn usun_identyfikatory(s: &str) -> String {
             pozycja = end;
             continue;
         }
-        let lewa_ok = s[..start]
-            .chars()
-            .next_back()
-            .map_or(true, |c| !slowo_py(c));
+        let lewa_ok = s[..start].chars().next_back().is_none_or(|c| !slowo_py(c));
         if !lewa_ok {
             pozycja = end;
             continue;
         }
-        let prawa_ok = s[end..].chars().next().map_or(true, |c| !slowo_py(c));
+        let prawa_ok = s[end..].chars().next().is_none_or(|c| !slowo_py(c));
         if prawa_ok {
             wynik.push_str(&s[kopia_od..start]);
             kopia_od = end;
@@ -335,11 +311,11 @@ fn _krotko(w: &str) -> String {
     if w.chars().count() > 32 {
         let prefix = KROTKO_SPLIT.find(&w).map_or(w.as_str(), |m| &w[..m.start()]);
         let mut skrocone = rstrip_zbior(prefix, ".:;,").to_owned();
-        if skrocone.matches('(').count() > skrocone.matches(')').count() {
-            if let Some(pos) = skrocone.rfind('(') {
-                skrocone.truncate(pos);
-                skrocone = rstrip_zbior(&skrocone, " .:;,").to_owned();
-            }
+        if skrocone.matches('(').count() > skrocone.matches(')').count()
+            && let Some(pos) = skrocone.rfind('(')
+        {
+            skrocone.truncate(pos);
+            skrocone = rstrip_zbior(&skrocone, " .:;,").to_owned();
         }
         w = skrocone;
     }
@@ -348,11 +324,7 @@ fn _krotko(w: &str) -> String {
 
 fn _pomin(surowa: &str) -> bool {
     let s = py_strip(surowa);
-    s.is_empty()
-        || s.starts_with('|')
-        || s.starts_with("```")
-        || s.starts_with("~~~")
-        || POZIOMA.is_match(s)
+    s.is_empty() || s.starts_with('|') || s.starts_with("```") || s.starts_with("~~~") || POZIOMA.is_match(s)
 }
 
 fn zdania_znaki(z: char) -> bool {
@@ -376,11 +348,7 @@ fn podzialy_zdan(s: &str) -> Vec<(usize, usize)> {
             j += 1;
         }
         let end = if j < znaki.len() { znaki[j].0 } else { s.len() };
-        if i > 0
-            && matches!(znaki[i - 1].1, '.' | '!' | '?')
-            && j < znaki.len()
-            && zdania_znaki(znaki[j].1)
-        {
+        if i > 0 && matches!(znaki[i - 1].1, '.' | '!' | '?') && j < znaki.len() && zdania_znaki(znaki[j].1) {
             out.push((start, end));
         }
         i = j;
@@ -537,12 +505,12 @@ fn _sedno(linie: &[&str]) -> (String, HashSet<usize>) {
             if z.ends_with(':') || (TYTUL.is_match(z) && py_split(z).count() <= 8) {
                 continue;
             }
-            if let Some(et) = _etykieta(z, false) {
-                if _krotka(&et) {
-                    krotkie.push(rstrip_zbior(z, ".").to_owned());
-                    uzyte.insert(i);
-                    continue;
-                }
+            if let Some(et) = _etykieta(z, false)
+                && _krotka(&et)
+            {
+                krotkie.push(rstrip_zbior(z, ".").to_owned());
+                uzyte.insert(i);
+                continue;
             }
             if SLOWO2_RE.find_iter(z).count() < 2 {
                 continue;
@@ -588,10 +556,7 @@ fn _punkty(linie: &[&str], pomin: &HashSet<usize>) -> Vec<Value> {
             let Some(et) = _etykieta(py_strip(z), naglowek) else {
                 continue;
             };
-            if DECYZJE.is_match(et.0.as_str())
-                || py_split(et.0.as_str()).count() > 4
-                || et.0.contains(',')
-            {
+            if DECYZJE.is_match(et.0.as_str()) || py_split(et.0.as_str()).count() > 4 || et.0.contains(',') {
                 continue;
             }
             let (e, n, w) = et;

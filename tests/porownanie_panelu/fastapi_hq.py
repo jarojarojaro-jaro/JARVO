@@ -16,6 +16,11 @@ import czytnik
 import hq_core
 import karty
 import ochrona
+import os_floty
+import raporty
+import rozmowcy
+import rozmowy
+import strumien
 import przebiegi
 import silnik
 import trasy_rozmow
@@ -25,9 +30,15 @@ stan = home / 'jarvo/state'
 flota = agenci.Agenci(home / 'plugins/jarvo-hq/dashboard/fleet.json', stan / 'agenci.json')
 czytanie = czytnik.Czytnik(home / 'profiles', flota.nazwy)
 moduly = SimpleNamespace(hq_core=hq_core, ochrona=ochrona, przebiegi=przebiegi, silnik=silnik, karty=karty)
-sil = SimpleNamespace(home=home, czytnik=czytanie, dziala=lambda: True)
+hub = strumien.Hub()
+db = rozmowy.Rozmowy(stan / 'rozmowy.db')
+serwis = rozmowcy.Serwis(db=db, agenci=flota, hub=hub, dane=home)
+moduly.rozmowy = rozmowy
+sil = SimpleNamespace(home=home, czytnik=czytanie, db=db, rozmowcy=serwis, wykonaj=lambda coro: coro)
 router = APIRouter(route_class=ochrona.Trasa)
-trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=None, agenci=flota, inbox=home / 'jarvo/inbox')
+trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota, inbox=home / 'jarvo/inbox')
+raporty.dolacz(router, archiwum=raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij), hub=hub)
+os_floty.dolacz(router, plik=stan / 'os-floty.db')
 app = FastAPI()
 app.include_router(router, prefix='/api/plugins/jarvo-hq')
 
@@ -57,3 +68,4 @@ with asyncio.Runner() as petla, HTTPServer(('127.0.0.1', int(os.environ['JARVO_P
     threading.Thread(target=lambda: (sys.stdin.buffer.read(), serwer.shutdown()), daemon=True).start()
     serwer.serve_forever(poll_interval=0.02)
     petla.run(klient.aclose())
+    db.zamknij()

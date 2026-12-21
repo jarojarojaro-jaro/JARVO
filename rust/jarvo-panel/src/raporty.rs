@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone};
 use jarvo_rdzen::fundament::json;
 use jarvo_rdzen::fundament::tekst;
@@ -151,10 +151,10 @@ fn waga_karty(rodzaj: &str) -> u8 {
 pub(crate) fn karty_dnia(raporty: &[Value]) -> Value {
     let mut posortowane: Vec<&Value> = raporty.iter().collect();
     posortowane.sort_by(|a, b| {
-        let ta = f64_z(*a, "ts");
-        let tb = f64_z(*b, "ts");
+        let ta = f64_z(a, "ts");
+        let tb = f64_z(b, "ts");
         match tb.partial_cmp(&ta) {
-            Some(std::cmp::Ordering::Equal) | None => tekst_z(*a, "id").cmp(tekst_z(*b, "id")),
+            Some(std::cmp::Ordering::Equal) | None => tekst_z(a, "id").cmp(tekst_z(b, "id")),
             Some(porzadek) => porzadek,
         }
     });
@@ -177,9 +177,13 @@ pub(crate) fn karty_dnia(raporty: &[Value]) -> Value {
     let mut out: Vec<Value> = Vec::with_capacity(karty.len());
     for (profil, mut lista) in karty {
         lista.sort_by_key(|r| tekst_z(r, "rodzaj") != RODZAJ_GLOWNY);
-        let otwarte: Vec<&Value> = lista.iter().filter(|r| !prawda_z(*r, "przeglad")).collect();
+        let otwarte: Vec<&Value> = lista.iter().filter(|r| !prawda_z(r, "przeglad")).collect();
         let zostalo = !otwarte.is_empty();
-        let zrodlo: Vec<&Value> = if otwarte.is_empty() { lista.iter().collect() } else { otwarte };
+        let zrodlo: Vec<&Value> = if otwarte.is_empty() {
+            lista.iter().collect()
+        } else {
+            otwarte
+        };
         let ma_decyzje = zrodlo
             .iter()
             .any(|r| r.get("stan").and_then(Value::as_str) == Some("decyzja"));
@@ -244,10 +248,10 @@ fn lokalny_poczatek(data: NaiveDate) -> f64 {
         return dt.timestamp() as f64;
     }
     let po = data.and_hms_opt(1, 0, 0).expect("1:00");
-    Local
-        .from_local_datetime(&po)
-        .earliest()
-        .map_or_else(|| polnoc.and_utc().timestamp() as f64, |dt| dt.timestamp() as f64 - 3600.0)
+    Local.from_local_datetime(&po).earliest().map_or_else(
+        || polnoc.and_utc().timestamp() as f64,
+        |dt| dt.timestamp() as f64 - 3600.0,
+    )
 }
 
 /// Północ dnia `ts` i następna północ w czasie lokalnym serwera (zmiana czasu: lokalny czas dla obu dat).
@@ -433,9 +437,7 @@ impl Archiwum {
         {
             std::fs::create_dir_all(rodzic).map_err(|e| BladArchiwum::Inne(e.to_string()))?;
         }
-        let flagi = OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let flagi = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let db = Connection::open_with_flags(&self.plik, flagi)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch(SCHEMAT)?;
@@ -478,22 +480,16 @@ impl Archiwum {
 
     fn przeczytane_do(&self, db: &Connection) -> Result<f64, BladArchiwum> {
         let wartosc: Option<String> = db
-            .query_row(
-                "SELECT wartosc FROM stan WHERE klucz = 'przeczytane_do'",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT wartosc FROM stan WHERE klucz = 'przeczytane_do'", [], |r| {
+                r.get(0)
+            })
             .optional()?;
         Ok(wartosc
             .and_then(|t| json::parsuj::<f64>(&t).or_else(|| parsuj_float_pydantic(&t)))
             .unwrap_or(0.0))
     }
 
-    fn pobierz_wiersze(
-        db: &Connection,
-        sql: &str,
-        arg: &[SqlValue],
-    ) -> Result<Vec<Wiersz>, BladArchiwum> {
+    fn pobierz_wiersze(db: &Connection, sql: &str, arg: &[SqlValue]) -> Result<Vec<Wiersz>, BladArchiwum> {
         let mut stmt = db.prepare(sql)?;
         let wiersze = stmt.query_map(rusqlite::params_from_iter(arg.iter()), |r| {
             let streszczenie_tekst: Option<String> = r.get("streszczenie")?;
@@ -533,11 +529,7 @@ impl Archiwum {
         let wiersze = self.wiersze(
             db,
             "SELECT * FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?",
-            &[
-                SqlValue::Real(od),
-                SqlValue::Real(przed),
-                SqlValue::Integer(LIMIT_MAKS),
-            ],
+            &[SqlValue::Real(od), SqlValue::Real(przed), SqlValue::Integer(LIMIT_MAKS)],
         )?;
         let widoki: Vec<Value> = wiersze.iter().map(|w| do_widoku(w, granica)).collect();
         Ok(karty_dnia(&widoki))
@@ -651,12 +643,7 @@ impl Archiwum {
             let mut katy: Vec<PathBuf> = wejscie
                 .filter_map(Result::ok)
                 .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .is_some_and(zadanie_pasuje)
-                })
+                .filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(zadanie_pasuje))
                 .collect();
             katy.sort();
             for kat in katy {
@@ -935,9 +922,8 @@ impl Archiwum {
                 let mut arg_pop = vec![SqlValue::Real(o)];
                 arg_pop.extend(tyl.iter().cloned());
                 let sql_pop = format!("SELECT MAX(ts) FROM raporty WHERE ts < ?{warunek}");
-                let poprzedni: Option<f64> = db.query_row(&sql_pop, rusqlite::params_from_iter(arg_pop.iter()), |r| {
-                    r.get(0)
-                })?;
+                let poprzedni: Option<f64> =
+                    db.query_row(&sql_pop, rusqlite::params_from_iter(arg_pop.iter()), |r| r.get(0))?;
                 sasiedzi.push((
                     "poprzedni",
                     match poprzedni {
@@ -968,7 +954,11 @@ impl Archiwum {
         } else {
             Value::Null
         };
-        let raporty: Vec<Value> = wiersze.iter().take(limit_usize).map(|w| do_widoku(w, granica)).collect();
+        let raporty: Vec<Value> = wiersze
+            .iter()
+            .take(limit_usize)
+            .map(|w| do_widoku(w, granica))
+            .collect();
         let mut wynik = Map::new();
         wynik.insert("raporty".to_owned(), Value::Array(raporty));
         wynik.insert("rodzaje".to_owned(), rodzaje);
@@ -999,18 +989,15 @@ impl Archiwum {
                     "SELECT profil, ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? \
                      ORDER BY ts LIMIT ?",
                 )?;
-                let wiersze = stmt.query_map(
-                    rusqlite::params![od, do_, KALENDARZ_MAKS],
-                    |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, f64>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, i64>(3)?,
-                            r.get::<_, Option<String>>(4)?,
-                        ))
-                    },
-                )?;
+                let wiersze = stmt.query_map(rusqlite::params![od, do_, KALENDARZ_MAKS], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, f64>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                    ))
+                })?;
                 for w in wiersze {
                     let (profil, ts, rodzaj, blad, przeglad) = w?;
                     let mut m = Map::new();
@@ -1146,7 +1133,9 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     );
     m.insert(
         "stan".to_owned(),
-        s.get("stan").cloned().unwrap_or_else(|| Value::String("info".to_owned())),
+        s.get("stan")
+            .cloned()
+            .unwrap_or_else(|| Value::String("info".to_owned())),
     );
     m.insert(
         "decyzje".to_owned(),
@@ -1223,13 +1212,8 @@ struct Stan {
 
 fn korzen_home(home: &Path) -> PathBuf {
     let os_name = if cfg!(windows) { "nt" } else { "posix" };
-    hq_sciezki::korzen_danych(
-        Some(home.as_os_str()),
-        &Proces,
-        os_name,
-        system::SYS_PLATFORM,
-    )
-    .unwrap_or_else(|_| system::pathlib(home.as_os_str()))
+    hq_sciezki::korzen_danych(Some(home.as_os_str()), &Proces, os_name, system::SYS_PLATFORM)
+        .unwrap_or_else(|_| system::pathlib(home.as_os_str()))
 }
 
 type Archiwa = Mutex<HashMap<(PathBuf, PathBuf), Arc<Archiwum>>>;
@@ -1256,11 +1240,13 @@ static OBSERWATOR: Once = Once::new();
 fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub) {
     let _ = std::thread::Builder::new()
         .name("jarvo-raporty".to_owned())
-        .spawn(move || loop {
-            if let Ok(Some(nowe)) = archiwum.runda(None) {
-                hub.nadaj("raporty.nowe", nowe, None);
+        .spawn(move || {
+            loop {
+                if let Ok(Some(nowe)) = archiwum.runda(None) {
+                    hub.nadaj("raporty.nowe", nowe, None);
+                }
+                std::thread::sleep(Duration::from_secs(2));
             }
-            std::thread::sleep(Duration::from_secs(2));
         });
 }
 
@@ -1283,10 +1269,7 @@ fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Va
     m.insert("type".to_owned(), Value::String(typ.to_owned()));
     m.insert(
         "loc".to_owned(),
-        Value::Array(vec![
-            Value::String("query".to_owned()),
-            Value::String(pole.to_owned()),
-        ]),
+        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
     );
     m.insert("msg".to_owned(), Value::String(msg.to_owned()));
     m.insert("input".to_owned(), input);
@@ -1399,18 +1382,12 @@ fn parsuj_int_pydantic(tekst: &str) -> Option<i64> {
         if !c.is_ascii_digit() {
             return None;
         }
-        wartosc = wartosc
-            .saturating_mul(10)
-            .saturating_add(i64::from(c - b'0'));
+        wartosc = wartosc.saturating_mul(10).saturating_add(i64::from(c - b'0'));
     }
     Some(if neg { wartosc.saturating_neg() } else { wartosc })
 }
 
-fn odczytaj_float_obowiazkowy(
-    parametry: &HashMap<String, String>,
-    pole: &str,
-    bledy: &mut Vec<Value>,
-) -> Option<f64> {
+fn odczytaj_float_obowiazkowy(parametry: &HashMap<String, String>, pole: &str, bledy: &mut Vec<Value>) -> Option<f64> {
     match parametry.get(pole) {
         None => {
             blad_pola(bledy, "missing", pole, MSG_MISSING, Value::Null);
@@ -1426,11 +1403,7 @@ fn odczytaj_float_obowiazkowy(
     }
 }
 
-fn odczytaj_float_opcjonalny(
-    parametry: &HashMap<String, String>,
-    pole: &str,
-    bledy: &mut Vec<Value>,
-) -> Option<f64> {
+fn odczytaj_float_opcjonalny(parametry: &HashMap<String, String>, pole: &str, bledy: &mut Vec<Value>) -> Option<f64> {
     match parametry.get(pole) {
         None => None,
         Some(s) => match parsuj_float_pydantic(s) {
@@ -1465,7 +1438,7 @@ fn dekoduj_utf16(b: &[u8], little: bool) -> Option<String> {
     if !b.len().is_multiple_of(2) {
         return None;
     }
-    let iter = b.chunks_exact(2).map(|p| {
+    let iter = b.as_chunks::<2>().0.iter().map(|p| {
         if little {
             u16::from_le_bytes([p[0], p[1]])
         } else {
@@ -1484,7 +1457,7 @@ fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
         return None;
     }
     let mut out = String::new();
-    for p in b.chunks_exact(4) {
+    for p in b.as_chunks::<4>().0 {
         let kod = if little {
             u32::from_le_bytes([p[0], p[1], p[2], p[3]])
         } else {
@@ -1552,9 +1525,7 @@ enum BladTla {
     Wewnetrzny,
 }
 
-async fn w_tle(
-    f: impl FnOnce() -> Result<Value, BladArchiwum> + Send + 'static,
-) -> Result<Value, BladTla> {
+async fn w_tle(f: impl FnOnce() -> Result<Value, BladArchiwum> + Send + 'static) -> Result<Value, BladTla> {
     match tokio::task::spawn_blocking(f).await {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(e)) if e.czy_sqlite() => Err(BladTla::Archiwum),
@@ -1592,12 +1563,7 @@ async fn raporty_lista(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = &rodzaj
         && !zadanie_pasuje(r)
     {
-        return crate::blad(
-            422,
-            "zle_dane",
-            "Niepoprawny rodzaj raportu.",
-            "Invalid report type.",
-        );
+        return crate::blad(422, "zle_dane", "Niepoprawny rodzaj raportu.", "Invalid report type.");
     }
     let rodzaj_arg = rodzaj.filter(|r| !r.is_empty());
     let archiwum = stan.archiwum.clone();
@@ -1632,12 +1598,7 @@ async fn raporty_kalendarz(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 fn blad_do() -> Response {
-    crate::blad(
-        422,
-        "zle_dane",
-        "Niepoprawne dane (do).",
-        "Invalid data (do).",
-    )
+    crate::blad(422, "zle_dane", "Niepoprawne dane (do).", "Invalid data (do).")
 }
 
 fn blad_ids_stan() -> Response {

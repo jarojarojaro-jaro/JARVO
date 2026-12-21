@@ -270,10 +270,7 @@ fn odpowiedz_csrf() -> Response {
 pub(crate) fn odmowa_odczytu(naglowki: &HeaderMap) -> Option<Response> {
     let skad_h = naglowek(naglowki, "sec-fetch-site");
     let skad = jarvo_rdzen::system::py_strip(skad_h.as_deref().unwrap_or(""));
-    if !skad.is_empty()
-        && !skad.eq_ignore_ascii_case("same-origin")
-        && !skad.eq_ignore_ascii_case("none")
-    {
+    if !skad.is_empty() && !skad.eq_ignore_ascii_case("same-origin") && !skad.eq_ignore_ascii_case("none") {
         return Some(blad(403, "csrf", CSRF_ODCZYT_PL, CSRF_ODCZYT_EN));
     }
     None
@@ -413,10 +410,7 @@ mod testy {
         let odp = odmowa_autoryzacji(&brak, b"klucz").unwrap();
         assert_eq!(odp.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
-            odp.headers()
-                .get(axum::http::header::CONTENT_TYPE)
-                .unwrap()
-                .as_bytes(),
+            odp.headers().get(axum::http::header::CONTENT_TYPE).unwrap().as_bytes(),
             b"application/json"
         );
         let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
@@ -524,10 +518,7 @@ mod testy {
             ("POST", &[("x-jarvo-request", "1")], false),
             (
                 "POST",
-                &[
-                    ("x-jarvo-request", "0"),
-                    ("content-type", "application/json"),
-                ],
+                &[("x-jarvo-request", "0"), ("content-type", "application/json")],
                 true,
             ),
             (
@@ -557,10 +548,7 @@ mod testy {
             ),
             (
                 "PUT",
-                &[
-                    ("sec-fetch-site", "same-site"),
-                    ("content-type", "application/json"),
-                ],
+                &[("sec-fetch-site", "same-site"), ("content-type", "application/json")],
                 true,
             ),
             ("DELETE", &[], true),
@@ -579,10 +567,7 @@ mod testy {
             ),
             (
                 "POST",
-                &[
-                    ("sec-fetch-site", "SAME-ORIGIN"),
-                    ("content-type", "application/json"),
-                ],
+                &[("sec-fetch-site", "SAME-ORIGIN"), ("content-type", "application/json")],
                 false,
             ),
             ("POST", &[("x-jarvo-request", " 1 ")], false),
@@ -677,11 +662,7 @@ mod testy {
             ),
             (
                 "POST",
-                &[
-                    ("origin", "null"),
-                    ("host", "localhost:9119"),
-                    ("x-jarvo-request", "1"),
-                ],
+                &[("origin", "null"), ("host", "localhost:9119"), ("x-jarvo-request", "1")],
                 true,
             ),
             (
@@ -697,18 +678,12 @@ mod testy {
             ),
             (
                 "post",
-                &[
-                    ("sec-fetch-site", "cross-site"),
-                    ("content-type", "application/json"),
-                ],
+                &[("sec-fetch-site", "cross-site"), ("content-type", "application/json")],
                 true,
             ),
             (
                 "POST",
-                &[
-                    ("x-jarvo-request", "1"),
-                    ("content-type", "text/plain"),
-                ],
+                &[("x-jarvo-request", "1"), ("content-type", "text/plain")],
                 false,
             ),
             (
@@ -832,10 +807,7 @@ mod testy {
         let odp = odpowiedz_csrf();
         assert_eq!(odp.status(), StatusCode::FORBIDDEN);
         assert_eq!(
-            odp.headers()
-                .get(axum::http::header::CONTENT_TYPE)
-                .unwrap()
-                .as_bytes(),
+            odp.headers().get(axum::http::header::CONTENT_TYPE).unwrap().as_bytes(),
             b"application/json"
         );
         let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
@@ -853,10 +825,7 @@ mod testy {
         let odp = odmowa_odczytu(&nag).unwrap();
         assert_eq!(odp.status(), StatusCode::FORBIDDEN);
         assert_eq!(
-            odp.headers()
-                .get(axum::http::header::CONTENT_TYPE)
-                .unwrap()
-                .as_bytes(),
+            odp.headers().get(axum::http::header::CONTENT_TYPE).unwrap().as_bytes(),
             b"application/json"
         );
         let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();

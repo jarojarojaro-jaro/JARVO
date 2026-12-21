@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import httpx
+import grupy
 
 P = '/api/plugins/jarvo-hq'
 
@@ -120,12 +121,13 @@ def serwer(program, env, katalog):
 def proba(archiwum, panel, zegar, katalog):
     home = katalog / 'dane'
     instalacja(home)
+    grupy.przygotuj(archiwum, home)
     shutil.copytree(home, katalog / 'drugi')
     with socket.socket() as gniazdo:
         gniazdo.bind(('127.0.0.1', 0))
         port = gniazdo.getsockname()[1]
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
-               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
+               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1')
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
@@ -142,6 +144,9 @@ def proba(archiwum, panel, zegar, katalog):
                 for r in nagrane:
                     klient.send(r)
             losuj_zadania(home, klient)
+            grupy.raporty(klient, P)
+            grupy.os_floty(klient, P, home)
+            grupy.rozmowy(klient, P)
         if program is oryginal:
             wzor = wyniki
             dysk = pliki(home)

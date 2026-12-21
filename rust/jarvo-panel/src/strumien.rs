@@ -9,12 +9,12 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_stream::stream;
-use axum::body::{to_bytes, Body, Bytes};
+use axum::Router;
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
-use axum::Router;
 use jarvo_rdzen::fundament::json::{parsuj, tekst_pythona};
 use jarvo_rdzen::system::py_strip;
 use serde_json::{Map, Number, Value};
@@ -285,9 +285,7 @@ impl Hub {
             let polaczenia = &st.polaczenia;
             st.subskrypcje
                 .iter()
-                .filter(|(klient, sub)| {
-                    sub.at < granica && !polaczenia.contains_key(klient.as_str())
-                })
+                .filter(|(klient, sub)| sub.at < granica && !polaczenia.contains_key(klient.as_str()))
                 .map(|(klient, _)| klient.clone())
                 .collect()
         };
@@ -335,8 +333,7 @@ impl Hub {
         self.przytnij(&mut st, teraz);
         let seq_i = jako_i64(seq);
         for pol in st.polaczenia.values() {
-            let pasuje = watek_id
-                .is_none_or(|watek| zablokuj(&pol.stan).watki.contains(watek));
+            let pasuje = watek_id.is_none_or(|watek| zablokuj(&pol.stan).watki.contains(watek));
             if pasuje {
                 pol.wstaw(ramka_zdarzenia.clone(), seq_i);
             }
@@ -464,11 +461,7 @@ impl Hub {
                     .bufor
                     .iter()
                     .filter(|w| jako_i64(w.seq) > *seq_k)
-                    .filter(|w| {
-                        w.watek_id
-                            .as_ref()
-                            .is_none_or(|watek| watki_eff.contains(watek))
-                    })
+                    .filter(|w| w.watek_id.as_ref().is_none_or(|watek| watki_eff.contains(watek)))
                     .map(|w| w.ramka.clone())
                     .collect();
             }
@@ -522,12 +515,8 @@ impl Hub {
         st.polaczenia.insert(klient.to_owned(), Arc::clone(&wewn));
         let mut nadmiar: Vec<Arc<PolaczenieWewn>> = Vec::new();
         if st.polaczenia.len() > POLACZENIA_MAKS {
-            let mut inni: Vec<Arc<PolaczenieWewn>> = st
-                .polaczenia
-                .values()
-                .filter(|p| p.klient != klient)
-                .cloned()
-                .collect();
+            let mut inni: Vec<Arc<PolaczenieWewn>> =
+                st.polaczenia.values().filter(|p| p.klient != klient).cloned().collect();
             inni.sort_by(|a, b| {
                 a.otwarte_at
                     .total_cmp(&b.otwarte_at)
@@ -559,13 +548,7 @@ impl Hub {
         Polaczenie::nowe(self.clone(), wewn)
     }
 
-    pub(crate) fn subskrybuj<I, S>(
-        &self,
-        klient: &str,
-        watki: I,
-        panele: Vec<Value>,
-        sesje: Vec<Value>,
-    ) -> bool
+    pub(crate) fn subskrybuj<I, S>(&self, klient: &str, watki: I, panele: Vec<Value>, sesje: Vec<Value>) -> bool
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -911,10 +894,7 @@ fn poprawny_watek(s: &str) -> bool {
     let Some(ogon) = s.strip_prefix("w_") else {
         return false;
     };
-    ogon.len() == 21
-        && ogon
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn poprawny_profil(s: &str) -> bool {
@@ -925,9 +905,8 @@ fn poprawny_profil(s: &str) -> bool {
 
 fn poprawna_sesja(s: &str) -> bool {
     (1..=128).contains(&s.len())
-        && s.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-')
-        })
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
 }
 
 fn klient_ze_sciezki(sciezka: &str) -> Option<String> {
@@ -936,7 +915,11 @@ fn klient_ze_sciezki(sciezka: &str) -> Option<String> {
     if surowy.is_empty() {
         return None;
     }
-    Some(percent_encoding::percent_decode_str(surowy).decode_utf8_lossy().into_owned())
+    Some(
+        percent_encoding::percent_decode_str(surowy)
+            .decode_utf8_lossy()
+            .into_owned(),
+    )
 }
 
 fn nie_znaleziono() -> Response {
@@ -971,11 +954,7 @@ fn waliduj_watki(v: Option<&Value>) -> Result<Vec<String>, String> {
     Ok(wynik)
 }
 
-fn waliduj_liste_obiektow(
-    v: Option<&Value>,
-    nazwa: &str,
-    maks: usize,
-) -> Result<Vec<Value>, String> {
+fn waliduj_liste_obiektow(v: Option<&Value>, nazwa: &str, maks: usize) -> Result<Vec<Value>, String> {
     let Some(v) = v else {
         return Ok(Vec::new());
     };
@@ -1008,11 +987,7 @@ fn waliduj_subskrypcje(bajty: &[u8]) -> Result<SubskrypcjeBody, String> {
     let watki = waliduj_watki(mapa.get("watki"))?;
     let panele = waliduj_liste_obiektow(mapa.get("panele"), "panele", 50)?;
     let sesje = waliduj_liste_obiektow(mapa.get("sesje"), "sesje", 50)?;
-    Ok(SubskrypcjeBody {
-        watki,
-        panele,
-        sesje,
-    })
+    Ok(SubskrypcjeBody { watki, panele, sesje })
 }
 
 fn blad_z_polem(pole: &str) -> Response {
@@ -1154,10 +1129,7 @@ async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
         .take(200)
         .map(str::to_owned)
         .collect();
-    let kursor_naglowek = request
-        .headers()
-        .get("last-event-id")
-        .map(wartosc_naglowka);
+    let kursor_naglowek = request.headers().get("last-event-id").map(wartosc_naglowka);
     let kursor = match kursor_naglowek {
         Some(v) if !v.is_empty() => Some(v),
         _ if !od.is_empty() => Some(od),
@@ -1199,11 +1171,7 @@ async fn subskrypcje(State(hub): State<Hub>, request: Request) -> Response {
         Ok(body) => body,
         Err(odp) => return odp,
     };
-    let ws: Vec<String> = body
-        .watki
-        .into_iter()
-        .filter(|w| poprawny_watek(w))
-        .collect();
+    let ws: Vec<String> = body.watki.into_iter().filter(|w| poprawny_watek(w)).collect();
     let sesje: Vec<Value> = body.sesje.into_iter().filter(sesja_pasuje).collect();
     hub.subskrybuj(&klient, ws, body.panele, sesje);
     let mut odp = Response::new(Body::empty());
