@@ -512,7 +512,7 @@ fn gb_pasek_w_korzeniu_i_ten_sam_katalog() {
     let t = Temp::nowy();
     assert!(w_korzeniu(&t.p().join("a").join("b"), t.p()).unwrap());
     assert!(!w_korzeniu(&t.p().join("ab"), t.p()).unwrap());
-    assert!(ten_sam_katalog(t.p(), t.p().join(".")).unwrap());
+    assert!(ten_sam_katalog(t.p(), &t.p().join(".")).unwrap());
 }
 
 #[test]
@@ -957,7 +957,7 @@ fn znacznik_serwisu_i_uruchom_serwis() {
     fs::create_dir_all(u.logi.clone()).unwrap();
     let mut s = SwiatAtrapa::nowy(t.p());
     assert!(!oznacz_zatrzymanie(&u, &s, "jarvo down").unwrap());
-    let z = zatrzymanie(&u).unwrap().unwrap();
+    let z = zatrzymanie(&u).unwrap();
     assert_eq!(z["powod"], json!("jarvo down"));
     zdejmij_zatrzymanie(&u, &s).unwrap();
     assert!(zatrzymanie(&u).is_none());
@@ -1024,7 +1024,7 @@ fn miejsce_bilans_inne_dyski_i_komunikaty() {
     assert!(potrzeby.iter().any(|p| p.opis == "modele (1)"));
     let b = bilans_dyskow(&u, &[Potrzeba::nowa("program", u.program.clone(), 2 * GB, GB)], &s).unwrap();
     assert!(b[0].korzen);
-    assert_eq!(b[0].potrzeba, (2 * GB as f64 * 1.1) as i64 + ZAPAS_MB * MB);
+    assert_eq!(b[0].potrzeba, ((2 * GB) as f64 * 1.1) as i64 + ZAPAS_MB * MB);
     assert_eq!(b[0].zostaje, GB);
     assert_eq!(b[0].wolne, Some(50 * GB));
     let kandydat = t.p().join("kandydat");
@@ -1090,7 +1090,7 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     ]);
     let b = bezwzgledny(&wzgledny).unwrap();
     assert!(b.root.is_absolute());
-    let domyslny = jarvo_rdzen::sciezki::uklad(&HashMap::<String, String>::new()).unwrap();
+    let domyslny = jarvo_rdzen::sciezki::uklad(&jarvo_rdzen::otoczenie::Proces).unwrap();
     let mut u2 = uklad(&t);
     u2.root = domyslny.root.clone();
     let mut env = HashMap::new();
