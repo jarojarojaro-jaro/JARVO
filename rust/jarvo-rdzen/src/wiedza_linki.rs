@@ -22,7 +22,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, dumps_zwiezly, prawdziwa, tekst_pythona, typ_pythona};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
 use crate::fundament::tekst::linie;
@@ -178,35 +178,9 @@ pub fn python_narzedzi(env: &HashMap<String, OsString>, wyjscie: Option<&OsStr>)
 
 /// `json.dumps({"error": tekst}, ensure_ascii=False)`.
 pub fn blad(tekst: &str) -> String {
-    blad_wartosc(&Value::String(tekst.to_owned()))
-}
-
-/// `json.dumps({"error": wartosc}, ensure_ascii=False)`.
-pub fn blad_wartosc(wartosc: &Value) -> String {
     let mut mapa = Map::new();
-    mapa.insert("error".to_owned(), wartosc.clone());
+    mapa.insert("error".to_owned(), Value::String(tekst.to_owned()));
     dumps(&Value::Object(mapa), false, false, None)
-}
-
-/// `json.dumps(v, ensure_ascii=False, separators=(",", ":"))`.
-pub fn dumps_zwiezly(v: &Value) -> String {
-    match v {
-        Value::Array(lista) => {
-            let czesci: Vec<String> = lista.iter().map(dumps_zwiezly).collect();
-            format!("[{}]", czesci.join(","))
-        }
-        Value::Object(mapa) => {
-            let czesci: Vec<String> = mapa
-                .iter()
-                .map(|(klucz, wartosc)| {
-                    let klucz = dumps(&Value::String(klucz.clone()), false, false, None);
-                    format!("{klucz}:{}", dumps_zwiezly(wartosc))
-                })
-                .collect();
-            format!("{{{}}}", czesci.join(","))
-        }
-        inne => dumps(inne, false, false, None),
-    }
 }
 
 /// Adres do porównań: bez schematu, `www.`, zapytania i końcowego `/`; twitter.com = x.com.

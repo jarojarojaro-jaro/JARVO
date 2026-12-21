@@ -942,16 +942,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("WLASNE", rdzen::WLASNE)?;
     m.add("NAGLOWEK", rdzen::NAGLOWEK)?;
     m.add("CZYTAJACE", PyFrozenSet::new(py, rdzen::CZYTAJACE)?)?;
-    m.add("json", py.import("json")?.into_any())?;
-    m.add("logging", py.import("logging")?.into_any())?;
-    m.add("os", py.import("os")?.into_any())?;
-    m.add("threading", py.import("threading")?.into_any())?;
-    m.add("time", py.import("time")?.into_any())?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    let typing = py.import("typing")?;
-    for nazwa in ["Any", "Callable", "Dict", "List"] {
-        m.add(nazwa, typing.getattr(nazwa)?)?;
-    }
     zbinduj(py, &m.dict())?;
     m.add_function(wrap_pyfunction!(_zbinduj, m)?)?;
     Ok(())

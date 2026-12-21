@@ -9,9 +9,8 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("wiedza", "plugi
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.wiedza_ksiega_bledow import (Any, CZYTAJACE, Callable, Dict, KONIEC_SKAN, KONTROLA_S,  # noqa: F401
-                                                     List, MAX_JSON, MAX_SESJI, MAX_SKAN, MAX_TRAFIEN,
-                                                     MAX_ZNAKOW_BLOKU, MAX_ZNAKOW_KROKU, NAGLOWEK, PLIK_ZAMKA, Path,
-                                                     WLASNE, _zbinduj, dopasuj, dopisek, json, kandydaci, logger,
-                                                     logging, os, policz, tekst_wyniku, threading, time, wpisy)
+from jarvo.jarvo_rdzen.wiedza_ksiega_bledow import (CZYTAJACE, KONIEC_SKAN, KONTROLA_S, MAX_JSON,  # noqa: F401
+                                                     MAX_SESJI, MAX_SKAN, MAX_TRAFIEN, MAX_ZNAKOW_BLOKU,
+                                                     MAX_ZNAKOW_KROKU, NAGLOWEK, PLIK_ZAMKA, WLASNE, _zbinduj,
+                                                     dopasuj, dopisek, kandydaci, logger, policz, tekst_wyniku, wpisy)
 _zbinduj(globals())

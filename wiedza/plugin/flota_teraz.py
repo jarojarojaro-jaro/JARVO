@@ -9,6 +9,5 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("wiedza", "plugi
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.wiedza_flota_teraz import (MAKS_LINII, NAGLOWEK, OKNO_S, Path, TWOJE, TYTUL_MAKS,  # noqa: F401
-                                                   ZAJETY_S, Optional, _godz, _tytul, blok, json, sqlite3,
-                                                   time, w_toku, zajete)
+from jarvo.jarvo_rdzen.wiedza_flota_teraz import (MAKS_LINII, NAGLOWEK, OKNO_S, TWOJE, TYTUL_MAKS,  # noqa: F401
+                                                   ZAJETY_S, blok, w_toku, zajete)

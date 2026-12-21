@@ -286,25 +286,6 @@ fn blad_tekstu(kolumna: &str, bajty: &[u8]) -> Blad {
     )
 }
 
-fn blad_sqlite(blad: rusqlite::Error) -> Blad {
-    match &blad {
-        rusqlite::Error::SqliteFailure(err, komunikat) => {
-            let kod = err.extended_code & 0xff;
-            let rodzaj = match kod {
-                5 => Rodzaj::SqliteZajety,
-                19 => Rodzaj::SqliteIntegralnosc,
-                20 => Rodzaj::SqliteDane,
-                21 => Rodzaj::SqliteProgramowanie,
-                2 | 11 | 26 => Rodzaj::SqliteBaza,
-                _ => Rodzaj::Sqlite,
-            };
-            let tekst = komunikat.clone().unwrap_or_else(|| blad.to_string());
-            Blad::komunikat(rodzaj, tekst)
-        }
-        _ => Blad::komunikat(Rodzaj::Sqlite, blad.to_string()),
-    }
-}
-
 fn czy_zajeta(blad: &Blad) -> bool {
     matches!(
         blad,
@@ -316,7 +297,7 @@ fn czy_zajeta(blad: &Blad) -> bool {
 }
 
 fn wartosc_z_kolumny(row: &rusqlite::Row<'_>, indeks: usize, nazwa: &str) -> Result<WartoscSql, Blad> {
-    let wartosc = row.get_ref(indeks).map_err(blad_sqlite)?;
+    let wartosc = row.get_ref(indeks)?;
     Ok(match wartosc {
         ValueRef::Null => WartoscSql::Null,
         ValueRef::Integer(i) => WartoscSql::Integer(i),
@@ -330,10 +311,10 @@ fn wartosc_z_kolumny(row: &rusqlite::Row<'_>, indeks: usize, nazwa: &str) -> Res
 }
 
 fn wykonaj_zapytanie(conn: &Connection, prog: f64) -> Result<Vec<Wiersz>, Blad> {
-    let mut stmt = conn.prepare(SQL_W_TOKU).map_err(blad_sqlite)?;
-    let mut rows = stmt.query(params![prog]).map_err(blad_sqlite)?;
+    let mut stmt = conn.prepare(SQL_W_TOKU)?;
+    let mut rows = stmt.query(params![prog])?;
     let mut wynik = Vec::new();
-    while let Some(row) = rows.next().map_err(blad_sqlite)? {
+    while let Some(row) = rows.next()? {
         wynik.push(Wiersz {
             id: wartosc_z_kolumny(row, 0, "id")?,
             agent: wartosc_z_kolumny(row, 1, "agent")?,
@@ -362,7 +343,7 @@ pub fn w_toku(
     if !baza.is_file() {
         return Ok(Vec::new());
     }
-    let conn = otworz_ro(baza, Duration::ZERO).map_err(blad_sqlite)?;
+    let conn = otworz_ro(baza, Duration::ZERO)?;
     let prog = teraz - OKNO_S as f64;
     let poczatek = Instant::now();
     let wiersze = loop {

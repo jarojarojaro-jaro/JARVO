@@ -113,16 +113,23 @@ fn napis(s: &str, ascii: bool, out: &mut String) {
 /// JSON Jarva: separator ze spacją w JSONL, wcięcia w plikach, sortowanie tylko na żądanie.
 pub fn dumps(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>) -> String {
     let mut out = String::new();
-    pisz(v, ascii, sortuj, wciecie, 0, &mut out);
+    pisz(v, ascii, sortuj, wciecie, false, 0, &mut out);
     out
 }
 
-fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, poziom: usize, out: &mut String) {
+/// JSON narzędzia bez odstępów po przecinkach i dwukropkach, z zachowaniem kolejności pól.
+pub fn dumps_zwiezly(v: &Value) -> String {
+    let mut out = String::new();
+    pisz(v, false, false, None, true, 0, &mut out);
+    out
+}
+
+fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, zwiezly: bool, poziom: usize, out: &mut String) {
     let odstep = |out: &mut String, poziom: usize, kolejny: bool| {
         if let Some(n) = wciecie {
             out.push('\n');
             out.extend(std::iter::repeat_n(' ', n * poziom));
-        } else if kolejny {
+        } else if kolejny && !zwiezly {
             out.push(' ');
         }
     };
@@ -133,9 +140,9 @@ fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, poziom: us
         odstep(out, poziom + 1, i != 0);
         if let Some(k) = klucz {
             napis(k, ascii, out);
-            out.push_str(": ");
+            out.push_str(if zwiezly { ":" } else { ": " });
         }
-        pisz(x, ascii, sortuj, wciecie, poziom + 1, out);
+        pisz(x, ascii, sortuj, wciecie, zwiezly, poziom + 1, out);
     };
     match v {
         Value::Null => out.push_str("null"),

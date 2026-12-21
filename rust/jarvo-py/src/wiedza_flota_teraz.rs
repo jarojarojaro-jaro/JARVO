@@ -65,28 +65,6 @@ fn wiersz_py<'py>(py: Python<'py>, wiersz: &rdzen::Wiersz) -> PyResult<Bound<'py
     Ok(dykt)
 }
 
-/// `_godz(ts)`: `time.strftime("%H:%M", time.localtime(float(ts)))`.
-#[pyfunction]
-fn _godz(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
-    let wartosc = py
-        .import("builtins")?
-        .getattr("float")?
-        .call1((ts,))?
-        .extract::<f64>()?;
-    py_wynik(py, rdzen::godz(wartosc))
-}
-
-/// `_tytul(t)`: zwija białe znaki, skraca do `TYTUL_MAKS` i dokleja wielokropek.
-#[pyfunction]
-fn _tytul(t: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = if t.is_truthy()? {
-        t.str()?.to_string_lossy().into_owned()
-    } else {
-        String::new()
-    };
-    Ok(rdzen::tytul(&tekst))
-}
-
 /// `w_toku(baza, wlasne, teraz)`: wpisy w toku i z pytaniem poza zadaniami o kluczach `wlasne`.
 #[pyfunction]
 fn w_toku<'py>(
@@ -161,13 +139,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         twoje.set_item(klucz, wartosc)?;
     }
     m.add("TWOJE", twoje)?;
-    m.add("json", py.import("json")?)?;
-    m.add("sqlite3", py.import("sqlite3")?)?;
-    m.add("time", py.import("time")?)?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    m.add("Optional", py.import("typing")?.getattr("Optional")?)?;
-    m.add_function(wrap_pyfunction!(_godz, m)?)?;
-    m.add_function(wrap_pyfunction!(_tytul, m)?)?;
     m.add_function(wrap_pyfunction!(w_toku, m)?)?;
     m.add_function(wrap_pyfunction!(zajete, m)?)?;
     m.add_function(wrap_pyfunction!(blok, m)?)?;

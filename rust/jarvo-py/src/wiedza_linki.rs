@@ -161,13 +161,6 @@ fn env_procesu(py: Python<'_>, hermes_home: Option<&Bound<'_, PyAny>>) -> PyResu
     Ok(pary)
 }
 
-fn bound_korzen(py: Python<'_>, hermes_home: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let hm = opcjonalna_sciezka(hermes_home)?;
-    let env = env_z(py)?;
-    let wynik = rdzen::korzen(hm.as_deref(), &env);
-    Ok(sciezka_py(py, &wynik)?.unbind())
-}
-
 fn bound_skrypt(py: Python<'_>, here: &Path, hermes_home: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let hm = opcjonalna_sciezka(hermes_home)?;
     let env = env_z(py)?;
@@ -255,12 +248,6 @@ fn zbinduj(py: Python<'_>, here: PathBuf, slownik: &Bound<'_, PyDict>) -> PyResu
     Ok(())
 }
 
-/// `_korzen(hermes_home)`.
-#[pyfunction]
-fn _korzen(py: Python<'_>, hermes_home: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    bound_korzen(py, hermes_home)
-}
-
 /// Python venvu narzędzi (`JARVO_TOOLS_PYTHON`) albo `sys.executable`.
 #[pyfunction]
 fn python_narzedzi(py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -271,24 +258,6 @@ fn python_narzedzi(py: Python<'_>) -> PyResult<Py<PyAny>> {
     }
     let sys = py.import("sys")?;
     Ok(sys.getattr("executable")?.unbind())
-}
-
-/// `json.dumps({"error": tekst}, ensure_ascii=False)`.
-#[pyfunction]
-fn _blad(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let wynik = if let Ok(s) = tekst.cast::<PyString>() {
-        rdzen::blad(&s.to_string_lossy())
-    } else {
-        let wartosc = wartosc_py(tekst)?;
-        rdzen::blad_wartosc(&wartosc)
-    };
-    Ok(PyString::new(py, &wynik).into_any().unbind())
-}
-
-/// Adres do porównań: bez schematu, `www.`, zapytania i końcowego `/`; twitter.com = x.com.
-#[pyfunction]
-fn _klucz_linku(url: &str) -> String {
-    rdzen::klucz_linku(url)
 }
 
 /// Linki, które już były: teczki tematów pobocznych (ze statusem) i notatki albo szkice skarbca z tym adresem.
@@ -332,19 +301,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CZAS", rdzen::CZAS)?;
     m.add("CZAS_FILMU", rdzen::CZAS_FILMU)?;
     m.add("SCHEMA", z_json(py, &rdzen::schema())?)?;
-    m.add("json", py.import("json")?.into_any())?;
-    m.add("os", py.import("os")?.into_any())?;
-    m.add("re", py.import("re")?.into_any())?;
-    m.add("subprocess", py.import("subprocess")?.into_any())?;
-    m.add("sys", py.import("sys")?.into_any())?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
     let domyslna = domyslna_here(py);
     m.add("_HERE", sciezka_py(py, &domyslna)?)?;
     zbinduj(py, domyslna, &m.dict())?;
-    m.add_function(wrap_pyfunction!(_korzen, m)?)?;
     m.add_function(wrap_pyfunction!(python_narzedzi, m)?)?;
-    m.add_function(wrap_pyfunction!(_blad, m)?)?;
-    m.add_function(wrap_pyfunction!(_klucz_linku, m)?)?;
     m.add_function(wrap_pyfunction!(znane, m)?)?;
     m.add_function(wrap_pyfunction!(_zbinduj, m)?)?;
     Ok(())

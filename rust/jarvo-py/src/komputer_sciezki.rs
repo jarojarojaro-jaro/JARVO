@@ -302,19 +302,6 @@ fn sprawdz_bez_sekretow(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<()> 
     wynik_sciezki(py, rdzen::sprawdz_bez_sekretow(&v))
 }
 
-/// Napisy z wartości: klucze i wartości słowników oraz elementy list.
-#[pyfunction]
-fn _napisy<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let v = wartosc_napisow(obj)?;
-    PyList::new(py, rdzen::napisy(&v))
-}
-
-/// Czy napis ma i cyfrę, i literę.
-#[pyfunction]
-fn _wyglada_na_token(t: &str) -> bool {
-    rdzen::wyglada_na_token(t)
-}
-
 /// Domena adresu bez `www.`, małymi literami; pusty napis dla złego adresu.
 #[pyfunction]
 fn domena(url: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -327,29 +314,6 @@ fn domena(url: &Bound<'_, PyAny>) -> PyResult<String> {
 fn czysty_adres(url: &Bound<'_, PyAny>) -> PyResult<String> {
     let url = tekst_argumentu_py(url)?;
     Ok(rdzen::czysty_adres(&url))
-}
-
-/// (postać wartości w adresie, filtr znacznika) od najdłuższej: zwykła, +, %20, -.
-#[pyfunction]
-fn _odmiany<'py>(py: Python<'py>, wartosc: &str) -> PyResult<Bound<'py, PyList>> {
-    let lista = PyList::empty(py);
-    for (postac, filtr) in rdzen::odmiany(wartosc) {
-        let para = PyTuple::new(
-            py,
-            [
-                PyString::new(py, &postac).into_any(),
-                PyString::new(py, &filtr).into_any(),
-            ],
-        )?;
-        lista.append(para)?;
-    }
-    Ok(lista)
-}
-
-/// Wartość jako całość: nie fragment słowa, liczby ani znacznika `{nazwa}`.
-#[pyfunction]
-fn _granica(postac: &str) -> String {
-    rdzen::granica(postac)
 }
 
 /// Wzór adresu po kroku dla wait_for: `*host/ścieżka*`, liczby i wartości parametrów jako `*`, bez zapytania.
@@ -423,13 +387,6 @@ fn wpis_kroku<'py>(
     z_json(py, &Value::Object(wpis))
 }
 
-/// Wartości parametrów na znaczniki (w adresie zakodowane).
-#[pyfunction]
-fn _zastap(s: &str, wartosci: &Bound<'_, PyAny>, adres: bool) -> PyResult<String> {
-    let wartosci = mapa_z_py(wartosci)?;
-    Ok(rdzen::zastap(s, &wartosci, adres))
-}
-
 /// Krok z wartościami parametrów zamienionymi na znaczniki.
 #[pyfunction]
 fn szablon<'py>(
@@ -441,21 +398,6 @@ fn szablon<'py>(
     let wartosci = mapa_z_py(wartosci)?;
     let wynik = wynik_sciezki(py, rdzen::szablon(&krok, &wartosci))?;
     z_json(py, &Value::Object(wynik))
-}
-
-/// Napis ze znacznikami zastąpionymi wartościami.
-#[pyfunction]
-fn _wypelnij_napis(
-    py: Python<'_>,
-    s: &str,
-    wartosci: &Bound<'_, PyAny>,
-    tajne: &Bound<'_, PyAny>,
-    adres: bool,
-    zostaw_tajne: bool,
-) -> PyResult<String> {
-    let wartosci = mapa_z_py(wartosci)?;
-    let tajne = zbior_str(tajne)?;
-    wynik_sciezki(py, rdzen::wypelnij_napis(s, &wartosci, &tajne, adres, zostaw_tajne))
 }
 
 /// Krok ze znacznikami zastąpionymi wartościami (w adresie zakodowanymi); BrakParametru bez wartości.
@@ -758,21 +700,15 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(wczytaj, m)?)?;
     m.add_function(wrap_pyfunction!(zmien, m)?)?;
     m.add_function(wrap_pyfunction!(sprawdz_bez_sekretow, m)?)?;
-    m.add_function(wrap_pyfunction!(_napisy, m)?)?;
-    m.add_function(wrap_pyfunction!(_wyglada_na_token, m)?)?;
     m.add_function(wrap_pyfunction!(domena, m)?)?;
     m.add_function(wrap_pyfunction!(czysty_adres, m)?)?;
-    m.add_function(wrap_pyfunction!(_odmiany, m)?)?;
-    m.add_function(wrap_pyfunction!(_granica, m)?)?;
     m.add_function(wrap_pyfunction!(wzor_po, m)?)?;
     m.add_function(wrap_pyfunction!(rozbierz, m)?)?;
     m.add_function(wrap_pyfunction!(zloz, m)?)?;
     m.add_function(wrap_pyfunction!(cel_kroku, m)?)?;
     m.add_function(wrap_pyfunction!(opcjonalny, m)?)?;
     m.add_function(wrap_pyfunction!(wpis_kroku, m)?)?;
-    m.add_function(wrap_pyfunction!(_zastap, m)?)?;
     m.add_function(wrap_pyfunction!(szablon, m)?)?;
-    m.add_function(wrap_pyfunction!(_wypelnij_napis, m)?)?;
     m.add_function(wrap_pyfunction!(wypelnij_krok, m)?)?;
     m.add_function(wrap_pyfunction!(znaczniki, m)?)?;
     m.add_function(wrap_pyfunction!(opis_kroku, m)?)?;

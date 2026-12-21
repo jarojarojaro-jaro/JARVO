@@ -144,18 +144,7 @@ impl rdzen::Sluchacz for SluchaczPy {
     }
 }
 
-#[cfg(unix)]
-fn proces_z_pid(_py: Python<'_>, pid: i32) -> PyResult<Arc<rdzen::Proces>> {
-    Ok(Arc::new(rdzen::Proces::z_pid(pid)))
-}
-
-#[cfg(not(unix))]
-fn proces_z_pid(py: Python<'_>, _pid: i32) -> PyResult<Arc<rdzen::Proces>> {
-    let _ = py.import("os")?.getattr("waitpid")?;
-    Err(PyRuntimeError::new_err("_ProcesPosix tylko POSIX"))
-}
-
-/// Minimalny odpowiednik Popen dla procesu z posix_spawn (pid, poll, wait, terminate, kill).
+/// Proces przeglądarki uruchomiony przez rdzeń.
 #[pyclass(module = "komputer.cdp", name = "_ProcesPosix", dict)]
 struct ProcesPy {
     rdzen: Arc<rdzen::Proces>,
@@ -163,13 +152,6 @@ struct ProcesPy {
 
 #[pymethods]
 impl ProcesPy {
-    #[new]
-    fn new(py: Python<'_>, pid: i32) -> PyResult<Self> {
-        Ok(ProcesPy {
-            rdzen: proces_z_pid(py, pid)?,
-        })
-    }
-
     #[getter(pid)]
     fn pid_attr(&self) -> i32 {
         self.rdzen.pid()
@@ -230,36 +212,9 @@ struct OczekiwaniePy {
 
 #[pymethods]
 impl OczekiwaniePy {
-    #[new]
-    #[pyo3(signature = (przegladarka, ident, metoda, gotowe=None))]
-    fn new(
-        py: Python<'_>,
-        przegladarka: Py<PrzegladarkaPy>,
-        ident: u64,
-        metoda: String,
-        gotowe: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
-        let _ = gotowe;
-        let rdzen = przegladarka.bind(py).borrow().rdzen.oczekiwanie_dla(ident, &metoda);
-        Ok(OczekiwaniePy {
-            przegladarka,
-            rdzen: Arc::new(rdzen),
-        })
-    }
-
     #[getter(metoda)]
     fn metoda_attr(&self) -> String {
         self.rdzen.metoda().to_owned()
-    }
-
-    #[getter(_ident)]
-    fn ident_attr(&self) -> u64 {
-        self.rdzen.ident()
-    }
-
-    #[getter(_p)]
-    fn przegladarka_attr(&self, py: Python<'_>) -> Py<PrzegladarkaPy> {
-        self.przegladarka.clone_ref(py)
     }
 
     #[pyo3(signature = (czas=None))]

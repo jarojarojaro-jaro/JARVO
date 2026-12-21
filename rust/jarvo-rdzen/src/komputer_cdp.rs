@@ -222,10 +222,6 @@ impl Proces {
         }
     }
 
-    pub fn z_pid(pid: i32) -> Self {
-        Self::nowy(pid)
-    }
-
     pub fn pid(&self) -> i32 {
         self.pid
     }
@@ -1536,7 +1532,8 @@ impl Przegladarka {
         proces.poll().map_err(blad_z_procesu)
     }
 
-    pub fn oczekiwanie_dla(&self, ident: u64, metoda: &str) -> Oczekiwanie {
+    #[cfg(test)]
+    fn oczekiwanie_dla(&self, ident: u64, metoda: &str) -> Oczekiwanie {
         let wpis = zablokuj(&self.stan.czeka)
             .get(&ident)
             .cloned()
