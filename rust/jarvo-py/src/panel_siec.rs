@@ -132,6 +132,60 @@ fn plugin<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     Ok(modul)
 }
 
+/// Wtyczka HQ albo podmieniona `siec()` z modułu publicznego.
+fn plugin_aktywny<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    if podmienione(py, "siec")? {
+        return attr_publiczny(py, "siec")?.call0();
+    }
+    plugin(py)
+}
+
+/// Program Tailscale, także podmieniony w module publicznym.
+fn program_tailscale_py(py: Python<'_>) -> PyResult<Option<String>> {
+    if !podmienione(py, "program_tailscale")? {
+        return Ok(rdzen::program_tailscale());
+    }
+    let funkcja = attr_publiczny(py, "program_tailscale")?;
+    let wynik = funkcja.call0()?;
+    if !wynik.is_truthy()? {
+        return Ok(None);
+    }
+    let tekst = match sciezka_z(&wynik) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(_) => wynik.str()?.to_string_lossy().into_owned(),
+    };
+    Ok(Some(tekst))
+}
+
+/// Adresy panelu w sieci, także z podmienionej `adresy()` z modułu publicznego.
+fn adresy_py(
+    py: Python<'_>,
+    ust: &Value,
+    port: i64,
+    sciezka: &str,
+    bezposrednie: bool,
+) -> PyResult<Vec<String>> {
+    if !podmienione(py, "adresy")? {
+        return Ok(rdzen::adresy(ust, port, sciezka, bezposrednie));
+    }
+    let funkcja = attr_publiczny(py, "adresy")?;
+    let ust_py = z_json(py, ust)?;
+    let wynik = if bezposrednie {
+        let kw = PyDict::new(py);
+        kw.set_item("bezposrednie", true)?;
+        funkcja.call((ust_py, port, sciezka), Some(&kw))?
+    } else if sciezka == "/jarvo" {
+        funkcja.call1((ust_py, port))?
+    } else {
+        funkcja.call1((ust_py, port, sciezka))?
+    };
+    let mut lista = Vec::new();
+    for el in wynik.try_iter()? {
+        lista.push(el?.extract::<String>()?);
+    }
+    Ok(lista)
+}
+
 fn sciezki_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Sciezki> {
     Ok(rdzen::Sciezki {
         jarvo: sciezka_z(&obiekt.getattr("jarvo")?)?,
@@ -143,13 +197,13 @@ fn sciezki_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Sciezki> {
 }
 
 fn plugin_sciezki<'py>(py: Python<'py>, sc: &rdzen::Sciezki) -> PyResult<Bound<'py, PyAny>> {
-    let m = plugin(py)?;
+    let m = plugin_aktywny(py)?;
     let klasa = m.getattr("Sciezki")?;
     klasa.call1((sciezka_py(py, &sc.jarvo)?,))
 }
 
 fn plugin_funkcja<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    plugin(py)?.getattr(nazwa)
+    plugin_aktywny(py)?.getattr(nazwa)
 }
 
 fn plugin_sc_wynik<'py>(py: Python<'py>, sc: &rdzen::Sciezki, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -250,6 +304,16 @@ impl rdzen::Http<BladPy> for KontekstHttp<'_> {
     fn zapytaj_http(&mut self, url: &str, czas: f64) -> Result<Option<(i64, Value)>, BladPy> {
         zapytaj_http_py(self.py, self.ot.as_ref(), url, czas)
     }
+
+    fn adresy(
+        &mut self,
+        ust: &Value,
+        port: i64,
+        sciezka: &str,
+        bezposrednie: bool,
+    ) -> Result<Vec<String>, BladPy> {
+        adresy_py(self.py, ust, port, sciezka, bezposrednie).map_err(BladPy)
+    }
 }
 
 struct ProcesyPy<'py> {
@@ -265,6 +329,10 @@ impl rdzen::Procesy<BladPy> for ProcesyPy<'_> {
     fn spij(&mut self, sekundy: f64) -> Result<(), BladPy> {
         spij_py(self.py, sekundy);
         Ok(())
+    }
+
+    fn program_tailscale(&mut self) -> Result<Option<String>, BladPy> {
+        program_tailscale_py(self.py).map_err(BladPy)
     }
 }
 
@@ -288,6 +356,16 @@ impl rdzen::Http<BladPy> for Kontekst<'_> {
     fn zapytaj_http(&mut self, url: &str, czas: f64) -> Result<Option<(i64, Value)>, BladPy> {
         zapytaj_http_py(self.py, self.ot.as_ref(), url, czas)
     }
+
+    fn adresy(
+        &mut self,
+        ust: &Value,
+        port: i64,
+        sciezka: &str,
+        bezposrednie: bool,
+    ) -> Result<Vec<String>, BladPy> {
+        adresy_py(self.py, ust, port, sciezka, bezposrednie).map_err(BladPy)
+    }
 }
 
 impl rdzen::Procesy<BladPy> for Kontekst<'_> {
@@ -299,6 +377,10 @@ impl rdzen::Procesy<BladPy> for Kontekst<'_> {
     fn spij(&mut self, sekundy: f64) -> Result<(), BladPy> {
         spij_py(self.py, sekundy);
         Ok(())
+    }
+
+    fn program_tailscale(&mut self) -> Result<Option<String>, BladPy> {
+        program_tailscale_py(self.py).map_err(BladPy)
     }
 }
 
@@ -374,7 +456,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
 
     fn sciezki(&mut self, dane: &std::path::Path) -> Result<rdzen::Sciezki, BladPy> {
         let py = self.py;
-        let m = plugin(py)?;
+        let m = plugin_aktywny(py)?;
         let klasa = m.getattr("Sciezki")?;
         let obj = klasa.call1((sciezka_py(py, dane)?,))?;
         sciezki_z_py(&obj).map_err(BladPy)
@@ -420,19 +502,20 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
     fn ma_sekret(&mut self, sc: &rdzen::Sciezki) -> Result<bool, BladPy> {
         let py = self.py;
         let pysc = plugin_sciezki(py, sc)?;
-        let sesje = plugin(py)?.getattr("Sesje")?.call1((pysc,))?;
+        let sesje = plugin_aktywny(py)?.getattr("Sesje")?.call1((pysc,))?;
         let sekret = sesje.call_method0("sekret")?;
         sekret.is_truthy().map_err(BladPy)
     }
 
-    fn wydaj_klucz(&mut self, sc: &rdzen::Sciezki, waznosc: i64) -> Result<(String, i64), BladPy> {
+    fn wydaj_klucz(&mut self, sc: &rdzen::Sciezki, waznosc: &str) -> Result<(String, i64), BladPy> {
         let py = self.py;
         let pysc = plugin_sciezki(py, sc)?;
         let funkcja = plugin_funkcja(py, "wydaj_klucz")?;
         let chron_obj = Py::new(py, Chron)?;
         let kw = PyDict::new(py);
         kw.set_item("chron", chron_obj)?;
-        let wynik = funkcja.call((pysc, waznosc), Some(&kw))?;
+        let sekundy = py.import("builtins")?.getattr("int")?.call1((waznosc,))?;
+        let wynik = funkcja.call((pysc, sekundy), Some(&kw))?;
         let kod = wynik.get_item(0)?.extract::<String>()?;
         let wygasa = wynik.get_item(1)?.extract::<i64>()?;
         Ok((kod, wygasa))
@@ -448,6 +531,20 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let py = self.py;
         let wynik = plugin_funkcja(py, "nazwa_poprawna")?.call1((nazwa,))?;
         wynik.extract::<bool>().map_err(BladPy)
+    }
+
+    fn serve(&mut self, adres: &str, port: i64, wlacz: bool) -> Result<(bool, String), BladPy> {
+        let py = self.py;
+        if podmienione(py, "serve")? {
+            let funkcja = attr_publiczny(py, "serve")?;
+            let kw = PyDict::new(py);
+            kw.set_item("wlacz", wlacz)?;
+            let wynik = funkcja.call((adres, port), Some(&kw))?;
+            let ok = wynik.get_item(0)?.is_truthy()?;
+            let opis = wynik.get_item(1)?.str()?.to_string_lossy().into_owned();
+            return Ok((ok, opis));
+        }
+        rdzen::serve(self, adres, port, wlacz)
     }
 }
 
@@ -467,7 +564,7 @@ fn siec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 #[pyfunction]
 fn sciezki<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let m = plugin(py)?;
+    let m = plugin_aktywny(py)?;
     let klasa = m.getattr("Sciezki")?;
     let dane = u.jarvo_dane();
     klasa.call1((sciezka_py(py, &dane)?,))
@@ -607,8 +704,9 @@ fn polecenie_wyloguj<'py>(
 }
 
 #[pyfunction]
-fn waznosc(py: Python<'_>, tekst: Option<String>) -> PyResult<i64> {
-    py_wynik(py, rdzen::waznosc(tekst.as_deref()))
+fn waznosc<'py>(py: Python<'py>, tekst: Option<String>) -> PyResult<Bound<'py, PyAny>> {
+    let sekundy = py_wynik(py, rdzen::waznosc(tekst.as_deref()))?;
+    py.import("builtins")?.getattr("int")?.call1((sekundy,))
 }
 
 #[pyfunction]
@@ -685,13 +783,12 @@ fn sprawdzenia<'py>(
 
 #[pyfunction]
 fn dodaj_polecenia(py: Python<'_>, panel: &Bound<'_, PyAny>) -> PyResult<()> {
-    let nat = modul_natywny(py)?;
-    let funkcja_status = nat.getattr("polecenie_status")?;
-    let funkcja_on = nat.getattr("polecenie_on")?;
-    let funkcja_off = nat.getattr("polecenie_off")?;
-    let funkcja_wyloguj = nat.getattr("polecenie_wyloguj")?;
-    let funkcja_https = nat.getattr("polecenie_https")?;
-    let funkcja_klucz = nat.getattr("polecenie_klucz")?;
+    let funkcja_status = attr_publiczny(py, "polecenie_status")?;
+    let funkcja_on = attr_publiczny(py, "polecenie_on")?;
+    let funkcja_off = attr_publiczny(py, "polecenie_off")?;
+    let funkcja_wyloguj = attr_publiczny(py, "polecenie_wyloguj")?;
+    let funkcja_https = attr_publiczny(py, "polecenie_https")?;
+    let funkcja_klucz = attr_publiczny(py, "polecenie_klucz")?;
 
     let kw = PyDict::new(py);
     kw.set_item("dest", "panel_polecenie")?;
