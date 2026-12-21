@@ -503,7 +503,9 @@ fn parsuj_czas(b: &[u8], start: usize) -> Option<(Czas, usize)> {
                 i = nowy_i;
             }
         } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
-            return None;
+            let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
+            mik = wart;
+            i = nowy_i;
         }
     } else if b.get(i).is_some_and(u8::is_ascii_digit) {
         min = pobierz_liczbe(b, &mut i, 2)?;
@@ -515,8 +517,14 @@ fn parsuj_czas(b: &[u8], start: usize) -> Option<(Czas, usize)> {
                 i = nowy_i;
             }
         } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
-            return None;
+            let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
+            mik = wart;
+            i = nowy_i;
         }
+    } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
+        let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
+        mik = wart;
+        i = nowy_i;
     }
     if godz > 23 || min > 59 || sek > 59 || mik > 999_999 {
         return None;
@@ -577,9 +585,6 @@ fn parsuj_strefe(b: &[u8], i: &mut usize) -> Option<i64> {
         } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
             return None;
         }
-    }
-    if godz == 0 && min == 0 && sek == 0 {
-        mik = 0;
     }
     let calkowite = (godz * 3600 + min * 60 + sek) * 1_000_000 + mik;
     let total = znak * calkowite;
@@ -2194,6 +2199,9 @@ mod testy {
             (b"2026-11-28T21:06:40+0100", t - 3600.0),
             (b"2026-11-28T21:06:40+01:60", t - 7200.0),
             (b"2026-11-28T21:06:40+01:00:30.5", t - 3630.5),
+            (b"2026-11-28T21:06:40+00:00:00.5", t - 0.5),
+            (b"2026-11-28T21:06.5", 1_795_899_960.5),
+            (b"2026-11-28T21.5", 1_795_899_600.5),
             (b"2026-11-28T21:06:40.123456+01:00:30.999999", t - 3630.876543),
             (b"2026-11-28T21:06:40 Z", t),
             (b"2026-W47-6", 1_795_219_200.0),
@@ -2217,7 +2225,6 @@ mod testy {
             b"2021-W53-1",
             b"2026-11-28T21:06:40+24:00",
             b"2026-11-28T21:06:40.",
-            b"2026-11-28T21:06.5",
             b"2026-11-28Z21:06:40",
             b"0000-01-01",
         ] {
