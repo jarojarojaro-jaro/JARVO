@@ -1363,16 +1363,16 @@ mod testy {
     fn wersja_z_pixi_toml() {
         let t = Katalog::nowy();
         let app = t.sciezka();
-        assert_eq!(wersja(&app).unwrap(), "?");
-        zrob_projekt(&app, "[dependencies]\ntesseract = \"==5.5.3\"\n", "lock");
-        assert_eq!(wersja(&app).unwrap(), "5.5.3");
+        assert_eq!(wersja(app).unwrap(), "?");
+        zrob_projekt(app, "[dependencies]\ntesseract = \"==5.5.3\"\n", "lock");
+        assert_eq!(wersja(app).unwrap(), "5.5.3");
         let toml = app.join("vendor").join("pixi").join("tesseract").join("pixi.toml");
         fs::write(&toml, "tesseract = \"5.5.3\"\r\n").unwrap();
-        assert_eq!(wersja(&app).unwrap(), "5.5.3");
+        assert_eq!(wersja(app).unwrap(), "5.5.3");
         fs::write(&toml, "tesseract =\n").unwrap();
-        assert_eq!(wersja(&app).unwrap(), "?");
+        assert_eq!(wersja(app).unwrap(), "?");
         fs::write(&toml, b"tesseract = \"\xff\"\n").unwrap();
-        assert!(matches!(wersja(&app), Err(Blad::Utf8 { .. })));
+        assert!(matches!(wersja(app), Err(Blad::Utf8 { .. })));
     }
 
     #[test]
@@ -1516,14 +1516,14 @@ mod testy {
         let t = Katalog::nowy();
         let app = t.sciezka();
         zrob_projekt(
-            &app,
+            app,
             "tesseract = \"==5.5.3\"\n",
             "environments:\n  default:\n    packages:\n      linux-64:\n      - conda: https://x/a-1.conda\n      - pypi: https://x/tesseract-1.whl\n      win-64:\n      - conda: https://x/b-1.conda\npackages:\n- conda: https://x/a-1.conda\n  size: 10\n- conda: https://x/tesseract-1.whl\n  size: 30\n- conda: https://x/b-1.conda\n  size: 20\n",
         );
-        assert_eq!(rozmiary_paczek(&app, "linux-x64").unwrap(), (40, 30));
-        assert_eq!(rozmiary_paczek(&app, "windows-x64").unwrap(), (20, 0));
-        assert_eq!(rozmiary_paczek(&app, "linux-arm64").unwrap(), (0, 0));
-        let (cache, srod, zostaje) = miejsce(&app, "linux-x64").unwrap();
+        assert_eq!(rozmiary_paczek(app, "linux-x64").unwrap(), (40, 30));
+        assert_eq!(rozmiary_paczek(app, "windows-x64").unwrap(), (20, 0));
+        assert_eq!(rozmiary_paczek(app, "linux-arm64").unwrap(), (0, 0));
+        let (cache, srod, zostaje) = miejsce(app, "linux-x64").unwrap();
         assert_eq!((cache, srod, zostaje), (100, 40, 40));
     }
 
