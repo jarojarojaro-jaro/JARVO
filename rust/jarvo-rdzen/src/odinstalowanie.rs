@@ -26,7 +26,8 @@ use sha2::{Digest, Sha256};
 use crate::blad::{Blad, Rodzaj};
 use crate::manifest::tekst_pythona;
 use crate::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
-use crate::sciezki::{self, LINUX, MACOS, Uklad, WINDOWS};
+use crate::sciezki::{self, Uklad};
+pub use crate::sciezki::{LINUX, MACOS, WINDOWS};
 use crate::system;
 
 pub const KLUCZ_APLIKACJI: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";

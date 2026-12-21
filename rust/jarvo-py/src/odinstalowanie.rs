@@ -342,7 +342,6 @@ fn zaplecze_albo_domyslne<'py>(py: Python<'py>, z: Option<&Bound<'py, PyAny>>) -
 }
 
 fn log_albo_domyslny<'py>(
-    py: Python<'py>,
     log: Option<&Bound<'py, PyAny>>,
     modul: &Bound<'py, PyAny>,
     domyslny: &str,
@@ -617,7 +616,7 @@ impl Sasiedzi for SasiedziPy {
             let wyjscie = cm.call_method1("__exit__", (py.None(), py.None(), py.None()));
             match (wynik, wyjscie) {
                 (Err(e), _) => Err(e),
-                (Ok(kod), Err(e)) => Err(wywolanie_z_pyerr(py, e)),
+                (Ok(_), Err(e)) => Err(wywolanie_z_pyerr(py, e)),
                 (Ok(kod), Ok(_)) => Ok(kod),
             }
         })
@@ -1560,7 +1559,7 @@ fn odinstaluj<'py>(
     let ot_py = otoczenie_albo_domyslne(py, ot)?;
     let z_py = zaplecze_albo_domyslne(py, zaplecze)?;
     let modul = modul_odinstalowania(py)?;
-    let log_py = log_albo_domyslny(py, log, &modul, "_wypisz")?;
+    let log_py = log_albo_domyslny(log, &modul, "_wypisz")?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
     let raport_py = z_json(py, &raport)?;
     Ok((kod, raport_py))
@@ -1582,7 +1581,7 @@ fn polecenie(
     let z_py = zaplecze_albo_domyslne(py, zaplecze)?;
     let modul = modul_odinstalowania(py)?;
     let domyslny = if jako_json { "_na_stderr" } else { "_wypisz" };
-    let log_py = log_albo_domyslny(py, None, &modul, domyslny)?;
+    let log_py = log_albo_domyslny(None, &modul, domyslny)?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
     if jako_json {
         let raport_py = z_json(py, &raport)?;
@@ -1601,7 +1600,7 @@ fn polecenie(
 
 // ---------------------------------------------------------------- klasa _Odinstalowanie
 
-#[pyclass(module = "jarvo.odinstalowanie", name = "_Odinstalowanie")]
+#[pyclass(module = "jarvo.odinstalowanie", name = "_Odinstalowanie", unsendable)]
 struct OdinstalowaniePy {
     stan: RefCell<rdzen::Stan>,
     ot: Py<PyAny>,
