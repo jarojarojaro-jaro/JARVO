@@ -26,6 +26,20 @@ fn domyslne_zero() -> Py<PyAny> {
     Python::attach(|py| PyInt::new(py, 0i64).into_any().unbind())
 }
 
+/// Domyślna strefa Warszawy (`ZoneInfo("Europe/Warsaw")`), a bez bazy stref `None` (reguła UE w rdzeniu).
+fn domyslna_strefa<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    Ok(
+        match py
+            .import("zoneinfo")
+            .and_then(|z| z.getattr("ZoneInfo"))
+            .and_then(|c| c.call1(("Europe/Warsaw",)))
+        {
+            Ok(z) => z,
+            Err(_) => py.None().into_bound(py),
+        },
+    )
+}
+
 /// Domyślne fałsz (`False`).
 fn domyslne_false() -> Py<PyAny> {
     Python::attach(|py| PyBool::new(py, false).to_owned().into_any().unbind())
@@ -96,7 +110,10 @@ struct Kontekst<'py> {
 
 impl<'py> Kontekst<'py> {
     fn nowy(py: Python<'py>, stan: Option<&Bound<'py, PyAny>>) -> Self {
-        Kontekst { py, stan: stan.cloned() }
+        Kontekst {
+            py,
+            stan: stan.cloned(),
+        }
     }
 
     fn pole(&self, klucz: &str) -> PyResult<Py<PyAny>> {
@@ -132,7 +149,6 @@ impl<'py> Kontekst<'py> {
                 dzien: o.getattr("day")?.extract()?,
                 godzina: o.getattr("hour")?.extract()?,
                 minuta: o.getattr("minute")?.extract()?,
-                offset_godzin: 0,
             })
         };
         Ok(rdzen::formatuj_godzine(&czas(&d)?, &czas(&dzis)?))
@@ -153,10 +169,6 @@ impl<'py> Obiekty for Kontekst<'py> {
 
     fn liczba(&mut self, o: &Bound<'py, PyAny>) -> PyResult<f64> {
         float_arg(self.py, o)
-    }
-
-    fn calkowita(&mut self, o: &Bound<'py, PyAny>) -> PyResult<i64> {
-        int_arg(self.py, o)
     }
 
     fn tekst_obiekt(&mut self, s: &str) -> Bound<'py, PyAny> {
@@ -387,7 +399,13 @@ fn linia_koordynatora<'py>(
 ) -> PyResult<String> {
     let teraz = teraz_arg(py, teraz)?;
     let mut ot = Kontekst::nowy(py, _stan);
-    rdzen::linia_koordynatora(&mut ot, Some(ostatnia), Some(w_toku.bind(py)), nazwy.filter(|n| !n.is_none()), teraz)
+    rdzen::linia_koordynatora(
+        &mut ot,
+        Some(ostatnia),
+        Some(w_toku.bind(py)),
+        nazwy.filter(|n| !n.is_none()),
+        teraz,
+    )
 }
 
 /// Blok przegapionego kontekstu; pusty napis, gdy nic nie przegapiono.
@@ -476,7 +494,7 @@ fn rozmowa_do_tej_pory<'py>(
     _stan: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<String> {
     let kod_bloku = format_py(kod_bloku)?;
-    let lekki = tryb.eq(&PyString::new(py, "lekki"))?;
+    let lekki = tryb.eq("lekki")?;
     let tryb = if lekki { "lekki" } else { "pelny" };
     let teraz = teraz_arg(py, teraz)?;
     let wpis_id = match wpis_id {
@@ -525,7 +543,11 @@ fn tekst_przebiegu<'py>(
     _stan: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<String> {
     let blok_prawda = blok_kontekstu.is_truthy()?;
-    let blok_str = if blok_prawda { format_py(blok_kontekstu)? } else { String::new() };
+    let blok_str = if blok_prawda {
+        format_py(blok_kontekstu)?
+    } else {
+        String::new()
+    };
     let zlecenie_prawda = zlecenie.bind(py).is_truthy()?;
     let prosba_str = if zlecenie_prawda || !blok_prawda {
         str_or_pusty(prosba)?
@@ -535,7 +557,14 @@ fn tekst_przebiegu<'py>(
     let kod_str = format_py(kod_bloku)?;
     let mut ot = Kontekst::nowy(py, _stan);
     let mut u = schowek(utajnij)?;
-    rdzen::tekst_przebiegu(&mut ot, &blok_str, &prosba_str, &kod_str, zlecenie_prawda, jako_utajnij(&mut u))
+    rdzen::tekst_przebiegu(
+        &mut ot,
+        &blok_str,
+        &prosba_str,
+        &kod_str,
+        zlecenie_prawda,
+        jako_utajnij(&mut u),
+    )
 }
 
 /// Wiąże moduł wtyczki z jego `SCIEZKA_RE`, `STREFA` i funkcjami stanowymi (wzorzec i strefa nie zmieniają
@@ -549,14 +578,7 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, P
     let re = modul
         .getattr("wzorzec")?
         .call1((rdzen::WZOR_SCIEZKI, modul.getattr("korzen_danych")?.call0()?))?;
-    let strefa = match py
-        .import("zoneinfo")
-        .and_then(|z| z.getattr("ZoneInfo"))
-        .and_then(|c| c.call1(("Europe/Warsaw",)))
-    {
-        Ok(z) => z,
-        Err(_) => py.None().into_bound(py),
-    };
+    let strefa = domyslna_strefa(py)?;
     globals.set_item("SCIEZKA_RE", &re)?;
     globals.set_item("STREFA", &strefa)?;
     let nasz = py.import(NASZ_MODUL)?;
@@ -584,14 +606,7 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, P
 /// Wypełnia podmoduł `hq_kontekst`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    let strefa = match py
-        .import("zoneinfo")
-        .and_then(|z| z.getattr("ZoneInfo"))
-        .and_then(|c| c.call1(("Europe/Warsaw",)))
-    {
-        Ok(z) => z,
-        Err(_) => py.None().into_bound(py),
-    };
+    let strefa = domyslna_strefa(py)?;
     m.add("STREFA", &strefa)?;
     m.add("SCIEZKA_RE", py.None())?;
     m.add("KOORDYNATOR", rdzen::KOORDYNATOR)?;
