@@ -166,6 +166,14 @@ fn os_sesji<'py>(
     z_json(py, &wynik)
 }
 
+/// `odpowiedzi(plik)`: liczba odpowiedzi kończących turę spoza panelu.
+#[pyfunction]
+fn odpowiedzi(plik: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
+    let plik = sciezka_plik(plik)?;
+    let mut guard = zablokuj_czytnik();
+    Ok(guard.odpowiedzi(&plik))
+}
+
 /// `nr_liscia(plik)`: numer ostatniego wpisu pliku sesji; -1 = brak pliku albo wpisów.
 #[pyfunction]
 fn nr_liscia(plik: &Bound<'_, PyAny>) -> PyResult<i64> {
@@ -260,6 +268,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(szczegoly, m)?)?;
     m.add_function(wrap_pyfunction!(bez_powtorki, m)?)?;
     m.add_function(wrap_pyfunction!(os_sesji, m)?)?;
+    m.add_function(wrap_pyfunction!(odpowiedzi, m)?)?;
     m.add_function(wrap_pyfunction!(nr_liscia, m)?)?;
     m.add_function(wrap_pyfunction!(zapomnij, m)?)?;
     Ok(())
