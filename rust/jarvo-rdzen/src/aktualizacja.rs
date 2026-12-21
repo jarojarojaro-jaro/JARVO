@@ -4297,6 +4297,15 @@ pub fn przygotuj_uklad(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie
     z_d(ctx, |d, _| d.bezwzgledny(&u1))
 }
 
+/// Katalog bieżący na czas aktualizacji, przywracany także przy panice.
+struct KatalogBiezacy(PathBuf);
+
+impl Drop for KatalogBiezacy {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
 /// Przebieg `jarvo update` z blokada, katalogiem biezacym i raportem.
 pub fn aktualizuj_stan(
     p: &mut Przebieg,
@@ -4340,12 +4349,12 @@ pub fn aktualizuj_stan(
             Err(e) => return Err(BladAkt::Blad(e)),
         }
     }
-    let stary_katalog = std::env::current_dir().ok();
-    let zmieniony = std::env::set_current_dir(&u.root).is_ok();
+    let katalog_biezacy = match std::env::current_dir() {
+        Ok(stary) if std::env::set_current_dir(&u.root).is_ok() => Some(KatalogBiezacy(stary)),
+        _ => None,
+    };
     let wynik = bezpiecznie(p, ctx, ot, z);
-    if zmieniony && let Some(stary) = stary_katalog {
-        let _ = std::env::set_current_dir(stary);
-    }
+    drop(katalog_biezacy);
     if let Some(b) = blokada {
         let _ = b.zwolnij();
     }
