@@ -403,8 +403,12 @@ impl Baza for BazaPy {
         self.baza.zamknij().map_err(BladRozmow::from)
     }
 
-    fn kopia_do(&self, cel: &Path) -> Result<(), BladRozmow> {
-        self.baza.kopia_do(cel).map_err(BladRozmow::from)
+    fn kopia_do(
+        &self,
+        cel: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(), BladRozmow> {
+        self.baza.kopia_do(cel, przerwanie).map_err(BladRozmow::from)
     }
 }
 
