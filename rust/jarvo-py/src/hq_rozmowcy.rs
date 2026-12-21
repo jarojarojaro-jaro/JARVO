@@ -347,7 +347,7 @@ impl<'py> Kontekst<'py> {
         } else if let Some(oryg) = self.oryginal(nazwa) {
             oryg.bind(py).contains(element.do_bound(py))
         } else {
-            let tuple = PyTuple::new(py, domyslne.iter().copied())?;
+            let tuple = PyTuple::new(py, domyslne.iter().copied()).map_err(|e| bp(py, e))?;
             tuple.contains(element.do_bound(py))
         };
         wynik.map_err(|e| bp(py, e))

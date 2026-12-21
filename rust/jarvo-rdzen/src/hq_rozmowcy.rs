@@ -759,7 +759,8 @@ impl<O: Clone> Serwis<O> {
             match ot.omp_rozmowcy(&omp, &self.dane) {
                 Ok(w) => wpisy = w,
                 Err(e) if e.czy_zwykly_wyjatek() => {
-                    let tekst = format!("jarvo-hq: rozmowcy omp: {}", e.nazwa_wyjatku());
+                    let nazwa = e.nazwa_wyjatku();
+                    let tekst = format!("jarvo-hq: rozmowcy omp: {nazwa}");
                     ot.log(&self.log, &tekst)?;
                 }
                 Err(e) => return Err(e),
@@ -1026,18 +1027,22 @@ impl<O: Clone> Serwis<O> {
             let id_tekst = ot.tekst(&id_obj)?;
             let czesci: Vec<&str> = id_tekst.splitn(3, '/').collect();
             if czesci.len() != 3 {
-                let komunikat = format!("not enough values to unpack (expected 3, got {})", czesci.len());
+                let ile = czesci.len();
+                let komunikat = format!("not enough values to unpack (expected 3, got {ile})");
                 return Err(ot.blad_wartosci(&komunikat));
             }
             let (profil, zadanie, stem) = (czesci[0], czesci[1], czesci[2]);
             let id_obj2 = ot.get_item(&rap, "id")?;
-            let klucz_rap = format!("raport:{}", ot.tekst(&id_obj2)?);
+            let id_tekst2 = ot.tekst(&id_obj2)?;
+            let klucz_rap = format!("raport:{id_tekst2}");
             let subskrybowane = ot.hub_subskrybowane_watki(&self.hub)?;
             let otwarty = ot.zawiera(&subskrybowane, &wid)?;
             let nazwa_r = ot.get_item(&r, "nazwa")?;
             let nazwa_rap = ot.get_item(&rap, "nazwa")?;
             let skrot: String = split_whitespace_py(&tekst).join(" ").chars().take(120).collect();
-            let podglad = format!("{} · {}: {}", ot.tekst(&nazwa_r)?, ot.tekst(&nazwa_rap)?, skrot);
+            let nazwa_r_tekst = ot.tekst(&nazwa_r)?;
+            let nazwa_rap_tekst = ot.tekst(&nazwa_rap)?;
+            let podglad = format!("{nazwa_r_tekst} · {nazwa_rap_tekst}: {skrot}");
             let agent_r = ot.get_item(&r, "cel")?;
             let nazwa_rap2 = ot.get_item(&rap, "nazwa")?;
             let blad_rap = ot.get_opt(&rap, "blad")?;
