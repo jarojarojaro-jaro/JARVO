@@ -169,13 +169,20 @@ fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     wlasny.or(ustawienia.all.as_ref()).cloned()
 }
 
+/// Dostawca *ring*: ureq i tak używa *ring*, a `aws-lc-rs` wymagałby budowy C; rustls 0.23.49 oznacza
+/// `ring::default_provider` jako przestarzały z powodu braku algorytmów post-quantum.
+#[allow(deprecated)]
+fn dostawca_ring() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 /// Certyfikaty z magazynu systemu (firmowe pośredniki) i wbudowana lista jako uzupełnienie.
 fn konfiguracja_tls() -> Result<Arc<rustls::ClientConfig>, Blad> {
     let mut korzenie = rustls::RootCertStore::empty();
     let wynik = rustls_native_certs::load_native_certs();
     let _ = korzenie.add_parsable_certificates(wynik.certs);
     korzenie.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let budowniczy = rustls::ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+    let budowniczy = rustls::ClientConfig::builder_with_provider(dostawca_ring().into())
         .with_protocol_versions(&[&rustls::version::TLS12, &rustls::version::TLS13])
         .map_err(|e| blad_pobierania(format!("nie udało się ustawić TLS: {e}")))?;
     Ok(Arc::new(
@@ -1700,6 +1707,7 @@ pub fn katalog_wersji(wersja: &str) -> String {
 /// `os.replace` z ponowieniem: na Windows antywirus (Defender) przez kilka sekund trzyma świeżo rozpakowane pliki,
 /// a zmiana nazwy katalogu daje wtedy WinError 5.
 #[allow(clippy::too_many_arguments)] // 8 argumentów: ścieżki, próby, Windows, podmiana, odmowa, czekanie i przerwanie sygnałem.
+#[allow(clippy::type_complexity)] // Czekanie dostaje sprawdzenie przerwania, żeby sen dało się przerwać co 100 ms.
 pub fn zamien_ponawiaj<E: From<Blad>>(
     z: &Path,
     na: &Path,
