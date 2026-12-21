@@ -6,8 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::instalator as rdzen;
-use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Uklad, Wolumin, WynikAutostartu};
+use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
 use jarvo_rdzen::manifest::tekst_pythona;
+use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::system;
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit,
@@ -397,11 +398,14 @@ impl<'py> Adapter<'py> {
     }
 
     fn modul_publiczny(&self, nazwa: &str) -> Result<Bound<'py, PyAny>, BladI> {
-        self.py.import(&format!("jarvo.{nazwa}")).map_err(|e| self.zapisz(e))
+        self.py
+            .import(&format!("jarvo.{nazwa}"))
+            .map(|m| m.into_any())
+            .map_err(|e| self.zapisz(e))
     }
 
     fn modul_instalatora(&self) -> Option<Bound<'py, PyAny>> {
-        self.py.import("jarvo.instalator").ok()
+        self.py.import("jarvo.instalator").ok().map(|m| m.into_any())
     }
 
     fn dom(&self) -> Result<PathBuf, BladI> {
@@ -1010,7 +1014,7 @@ impl<'py> Swiat for Adapter<'py> {
             .get_type::<PyDict>()
             .call1((baza,))
             .map_err(|e| self.zapisz(e))?;
-        slownik_z_dict(d.cast::<PyDict>().map_err(|e| self.zapisz(e))?).map_err(|e| self.zapisz(e))
+        slownik_z_dict(d.cast::<PyDict>().map_err(|e| self.zapisz(e.into()))?).map_err(|e| self.zapisz(e))
     }
     fn autostart_wlacz(
         &self,
