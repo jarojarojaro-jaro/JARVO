@@ -12,10 +12,20 @@ pub const OPIS: &str = "Wzmianki w rozmowie aplikacji Jarvo: `@uchwyt` na począ
 
 /// Moduł natywny z podmienianymi nazwami (stałe, funkcje, klasa `Wynik`).
 static MODUL: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
+/// Domyślny koordynator z `parsuj` (ten sam obiekt co stała `KOORDYNATOR`).
+static DOMYSLNY_KOORDYNATOR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+/// `parsuj` bez `koordynator`: domyślna stała `KOORDYNATOR` z modułu.
+fn domyslny_koordynator() -> Py<PyAny> {
+    Python::attach(|py| match DOMYSLNY_KOORDYNATOR.get(py) {
+        Some(koordynator) => koordynator.clone_ref(py),
+        None => PyString::new(py, rdzen::KOORDYNATOR).into_any().unbind(),
+    })
+}
 
 /// Tekst Pythona jako punkty kodowe, także z samotnymi surogatami.
-fn tekst_z_pystr(s: &Bound<'_, PyString>, py: Python<'_>) -> PyResult<Tekst> {
-    if let Ok(napis) = s.to_cow(py) {
+fn tekst_z_pystr(s: &Bound<'_, PyString>, _py: Python<'_>) -> PyResult<Tekst> {
+    if let Ok(napis) = s.to_cow() {
         return Ok(Tekst::z_str(&napis));
     }
     let zakodowane = s.call_method1("encode", ("utf-32-le", "surrogatepass"))?;
@@ -64,12 +74,27 @@ fn tekst_z_obiektu(obiekt: &Bound<'_, PyAny>, py: Python<'_>) -> PyResult<Tekst>
     tekst_z_pystr(&s, py)
 }
 
-impl Wartosc for Py<PyAny> {
+/// Wartość Pythona w rdzeniu: opakowany obiekt z klonowaniem przez GIL.
+struct ObiektPy(Py<PyAny>);
+
+impl Clone for ObiektPy {
+    fn clone(&self) -> Self {
+        Python::attach(|py| ObiektPy(self.0.clone_ref(py)))
+    }
+}
+
+impl ObiektPy {
+    fn bind<'py>(&self, py: Python<'py>) -> &Bound<'py, PyAny> {
+        self.0.bind(py)
+    }
+}
+
+impl Wartosc for ObiektPy {
     type Blad = PyErr;
 
     fn rowna(&self, inna: &Self) -> PyResult<bool> {
         Python::attach(|py| {
-            if self.is(inna) {
+            if self.0.is(&inna.0) {
                 return Ok(true);
             }
             self.bind(py).eq(inna.bind(py))
@@ -78,7 +103,7 @@ impl Wartosc for Py<PyAny> {
 
     fn rozne(&self, inna: &Self) -> PyResult<bool> {
         Python::attach(|py| {
-            if self.is(inna) {
+            if self.0.is(&inna.0) {
                 return Ok(false);
             }
             self.bind(py).ne(inna.bind(py))
@@ -113,11 +138,11 @@ impl Wartosc for Py<PyAny> {
                 let s = obj.cast::<PyString>().unwrap();
                 let tekst = tekst_z_pystr(s, py)?;
                 let wynik = tekst.kapitalizuj_po_prefiksie();
-                Ok(py_z_tekstu(py, &wynik)?.unbind())
+                Ok(ObiektPy(py_z_tekstu(py, &wynik)?.unbind()))
             } else {
                 let bez = obj.call_method1("removeprefix", ("jarvo-",))?;
                 let wynik = bez.call_method0("capitalize")?;
-                Ok(wynik.unbind())
+                Ok(ObiektPy(wynik.unbind()))
             }
         })
     }
@@ -140,15 +165,15 @@ struct AgentPy<'py>(Bound<'py, PyAny>);
 
 impl rdzen::Agent for AgentPy<'_> {
     type Blad = PyErr;
-    type Wartosc = Py<PyAny>;
+    type Wartosc = ObiektPy;
 
-    fn aliasy_surowe(&self) -> PyResult<Vec<Py<PyAny>>> {
+    fn aliasy_surowe(&self) -> PyResult<Vec<ObiektPy>> {
         let py = self.0.py();
         let aliasy = self.0.call_method1("get", ("aliasy",))?;
         let mut surowe = Vec::new();
         if aliasy.is_truthy()? {
             for element in aliasy.try_iter()? {
-                surowe.push(element?.unbind());
+                surowe.push(ObiektPy(element?.unbind()));
             }
         }
         if !surowe.is_empty() {
@@ -156,15 +181,15 @@ impl rdzen::Agent for AgentPy<'_> {
         }
         let uchwyt = self.0.call_method1("get", ("handle",))?;
         let handle = if uchwyt.is_truthy()? {
-            uchwyt.unbind()
+            ObiektPy(uchwyt.unbind())
         } else {
-            PyString::new(py, "").into_any().unbind()
+            ObiektPy(PyString::new(py, "").into_any().unbind())
         };
         let nazwa = self.0.call_method1("get", ("name",))?;
         let name = if nazwa.is_truthy()? {
-            nazwa.unbind()
+            ObiektPy(nazwa.unbind())
         } else {
-            PyString::new(py, "").into_any().unbind()
+            ObiektPy(PyString::new(py, "").into_any().unbind())
         };
         Ok(vec![handle, name])
     }
@@ -176,8 +201,8 @@ impl rdzen::Agent for AgentPy<'_> {
         tekst_z_pystr(&s, py)
     }
 
-    fn obiekt(&self) -> Option<Py<PyAny>> {
-        Some(self.0.clone().unbind())
+    fn obiekt(&self) -> Option<ObiektPy> {
+        Some(ObiektPy(self.0.clone().unbind()))
     }
 }
 
@@ -186,16 +211,16 @@ struct AliasyPy<'py>(Bound<'py, PyAny>);
 
 impl rdzen::Aliasy for AliasyPy<'_> {
     type Blad = PyErr;
-    type Wartosc = Py<PyAny>;
+    type Wartosc = ObiektPy;
 
-    fn pobierz(&self, klucz: &Tekst) -> PyResult<Option<Py<PyAny>>> {
+    fn pobierz(&self, klucz: &Tekst) -> PyResult<Option<ObiektPy>> {
         let py = self.0.py();
         let klucz_py = py_z_tekstu(py, klucz)?;
         let wartosc = self.0.call_method1("get", (klucz_py,))?;
         if !wartosc.is_truthy()? {
             return Ok(None);
         }
-        Ok(Some(wartosc.unbind()))
+        Ok(Some(ObiektPy(wartosc.unbind())))
     }
 }
 
@@ -204,7 +229,7 @@ struct NazwyPy<'py>(Option<Bound<'py, PyAny>>);
 
 impl rdzen::Nazwy for NazwyPy<'_> {
     type Blad = PyErr;
-    type Wartosc = Py<PyAny>;
+    type Wartosc = ObiektPy;
 
     fn prawdziwe(&self) -> PyResult<bool> {
         match &self.0 {
@@ -213,7 +238,7 @@ impl rdzen::Nazwy for NazwyPy<'_> {
         }
     }
 
-    fn czy_ma(&self, agent: &Py<PyAny>) -> PyResult<bool> {
+    fn czy_ma(&self, agent: &ObiektPy) -> PyResult<bool> {
         let Some(nazwy) = &self.0 else {
             return Ok(false);
         };
@@ -222,14 +247,14 @@ impl rdzen::Nazwy for NazwyPy<'_> {
         wartosc.is_truthy()
     }
 
-    fn element(&self, agent: &Py<PyAny>) -> PyResult<Py<PyAny>> {
+    fn element(&self, agent: &ObiektPy) -> PyResult<ObiektPy> {
         let nazwy = self
             .0
             .as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("brak mapy nazw"))?;
         let py = nazwy.py();
         let wartosc = nazwy.get_item(agent.bind(py))?;
-        Ok(wartosc.unbind())
+        Ok(ObiektPy(wartosc.unbind()))
     }
 }
 
@@ -252,7 +277,7 @@ impl<'py> OtoczeniePy<'py> {
 
 impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
     type Blad = PyErr;
-    type Wartosc = Py<PyAny>;
+    type Wartosc = ObiektPy;
     type Aliasy = AliasyPy<'py>;
     type Nazwy = NazwyPy<'py>;
 
@@ -268,7 +293,7 @@ impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
         liczba_py.gt(wielu)
     }
 
-    fn zloz_wartosc(&self, wartosc: &Py<PyAny>) -> PyResult<Tekst> {
+    fn zloz_wartosc(&self, wartosc: &ObiektPy) -> PyResult<Tekst> {
         let funkcja = self.modul.getattr("zloz")?;
         let wynik = funkcja.call1((wartosc.bind(self.py),))?;
         tekst_z_obiektu(&wynik, self.py)
@@ -315,19 +340,19 @@ impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
         wynik.is_truthy()
     }
 
-    fn nazwa(&self, agent: &Py<PyAny>, nazwy: Option<&NazwyPy<'py>>) -> PyResult<Py<PyAny>> {
+    fn nazwa(&self, agent: &ObiektPy, nazwy: Option<&NazwyPy<'py>>) -> PyResult<ObiektPy> {
         let funkcja = self.modul.getattr("_nazwa")?;
         let arg_nazwy: Bound<'py, PyAny> = match nazwy.and_then(|n| n.0.as_ref()) {
             Some(n) => n.clone(),
             None => self.py.None().into_bound(self.py).into_any(),
         };
         let wynik = funkcja.call1((agent.bind(self.py), arg_nazwy))?;
-        Ok(wynik.unbind())
+        Ok(ObiektPy(wynik.unbind()))
     }
 
     fn aliasy_agenta<AG>(&self, agent: &AG) -> PyResult<Vec<Tekst>>
     where
-        AG: rdzen::Agent<Wartosc = Py<PyAny>, Blad = PyErr>,
+        AG: rdzen::Agent<Wartosc = ObiektPy, Blad = PyErr>,
     {
         let obiekt = agent
             .obiekt()
@@ -342,9 +367,9 @@ impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
         Ok(aliasy)
     }
 
-    fn polacz(&self, elementy: &[Py<PyAny>], separator: &Tekst) -> PyResult<Tekst> {
+    fn polacz(&self, elementy: &[ObiektPy], separator: &Tekst) -> PyResult<Tekst> {
         let sep = py_z_tekstu(self.py, separator)?;
-        let lista = PyList::new(self.py, elementy.iter())?;
+        let lista = PyList::new(self.py, elementy.iter().map(|e| e.0.clone_ref(self.py)))?;
         let wynik = sep.call_method1("join", (lista,))?;
         let s = wynik
             .cast::<PyString>()
@@ -356,9 +381,9 @@ impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
         &self,
         tresc: &Tekst,
         aliasy: &AliasyPy<'py>,
-        adresaci: &[Py<PyAny>],
-    ) -> PyResult<(Tekst, Vec<Py<PyAny>>)> {
-        let zbior = PySet::new(self.py, adresaci.iter())?;
+        adresaci: &[ObiektPy],
+    ) -> PyResult<(Tekst, Vec<ObiektPy>)> {
+        let zbior = PySet::new(self.py, adresaci.iter().map(|e| e.0.clone_ref(self.py)))?;
         let funkcja = self.modul.getattr("_wzmianki_w_tresci")?;
         let wynik = funkcja.call1((py_z_tekstu(self.py, tresc)?, aliasy.0.clone(), zbior))?;
         let mut iter = wynik.try_iter()?;
@@ -375,7 +400,7 @@ impl<'py> rdzen::Otoczenie for OtoczeniePy<'py> {
         let nowa_tresc = tekst_z_obiektu(&pierwszy, self.py)?;
         let mut srodek = Vec::new();
         for element in drugi.try_iter()? {
-            srodek.push(element?.unbind());
+            srodek.push(ObiektPy(element?.unbind()));
         }
         Ok((nowa_tresc, srodek))
     }
@@ -423,9 +448,9 @@ fn _nazwa<'py>(
     nazwy: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let nazwy = NazwyPy(nazwy.cloned());
-    let agent_val = agent.clone().unbind();
+    let agent_val = ObiektPy(agent.clone().unbind());
     let wynik = rdzen::nazwa(&agent_val, Some(&nazwy))?;
-    Ok(wynik.into_bound(py))
+    Ok(wynik.0.into_bound(py))
 }
 
 /// `_granica_przed(tekst, i)`: początek, spacja albo przecinek przed pozycją `i`.
@@ -514,28 +539,28 @@ fn _wzmianki_w_tresci<'py>(
     let (nowa_tresc, srodek) =
         rdzen::wzmianki_w_tresci(&tekst, &aliasy_py, |agent| pomin.contains(agent.bind(py)), &env)?;
     let tresc_py = py_z_tekstu(py, &nowa_tresc)?;
-    let lista = PyList::new(py, srodek.iter())?;
+    let lista = PyList::new(py, srodek.iter().map(|v| v.0.clone_ref(py)))?;
     Ok(PyTuple::new(py, [tresc_py, lista.into_any()])?)
 }
 
 /// Adresaci i treść jednej wiadomości. Bezstanowe: brak wiodących wzmianek = koordynator wątku.
 #[pyfunction]
-#[pyo3(signature = (tekst, aliasy, *, koordynator="jarvo", nazwy=None))]
+#[pyo3(signature = (tekst, aliasy, *, koordynator=domyslny_koordynator(), nazwy=None))]
 fn parsuj<'py>(
     py: Python<'py>,
     tekst: &Bound<'py, PyAny>,
     aliasy: &Bound<'py, PyAny>,
-    koordynator: &Bound<'py, PyAny>,
+    koordynator: Py<PyAny>,
     nazwy: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let tekst = tekst_lub_pusty(Some(tekst), py)?;
     let aliasy_py = AliasyPy(aliasy.clone());
     let nazwy_py = NazwyPy(nazwy.cloned());
     let env = OtoczeniePy::nowe(py)?;
-    let koordynator_val = koordynator.clone().unbind();
+    let koordynator_val = ObiektPy(koordynator);
     let wynik = rdzen::parsuj(&tekst, &aliasy_py, &koordynator_val, Some(&nazwy_py), &env)?;
-    let adresaci = PyTuple::new(py, wynik.adresaci.iter())?;
-    let bezposrednio = PyTuple::new(py, wynik.bezposrednio.iter())?;
+    let adresaci = PyTuple::new(py, wynik.adresaci.iter().map(|v| v.0.clone_ref(py)))?;
+    let bezposrednio = PyTuple::new(py, wynik.bezposrednio.iter().map(|v| v.0.clone_ref(py)))?;
     let tresc = py_z_tekstu(py, &wynik.tresc)?;
     let ostrzezenia_py: Vec<Bound<'py, PyAny>> = wynik
         .ostrzezenia
@@ -567,7 +592,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "ZAREZERWOWANE",
         frozenset.call1((PyTuple::new(py, rdzen::ZAREZERWOWANE)?,))?,
     )?;
-    m.add("KOORDYNATOR", rdzen::KOORDYNATOR)?;
+    let koordynator = PyString::new(py, rdzen::KOORDYNATOR).into_any();
+    m.add("KOORDYNATOR", &koordynator)?;
+    let _ = DOMYSLNY_KOORDYNATOR.set(py, koordynator.unbind());
     m.add("WIELU", rdzen::WIELU as i64)?;
     m.add("_SLOWO", re.call_method1("compile", (rdzen::WZOR_SLOWA,))?)?;
     m.add("re", re)?;
