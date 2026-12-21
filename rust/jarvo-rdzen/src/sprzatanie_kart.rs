@@ -565,10 +565,10 @@ pub fn scope_kart<E, U: Uruchom<E>>(
     }
     let mut lista = Vec::new();
     for linia in splitlines_py(&r.stdout) {
-        if !system::py_strip(linia).is_empty() {
-            if let Some(pierwszy) = system::py_split(linia).next() {
-                lista.push(pierwszy.to_owned());
-            }
+        if let Some(pierwszy) = system::py_split(linia).next()
+            && !system::py_strip(linia).is_empty()
+        {
+            lista.push(pierwszy.to_owned());
         }
     }
     Ok(lista)
@@ -734,7 +734,7 @@ where
             OsString::from("--user"),
             OsString::from("stop"),
             OsString::from("--no-block"),
-            OsString::from(&nazwa),
+            OsString::from(nazwa.as_str()),
         ];
         match uruchom.uruchom(&argv) {
             Ok(wynik) => {
