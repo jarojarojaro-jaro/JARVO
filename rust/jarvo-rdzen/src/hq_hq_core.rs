@@ -19,7 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -363,16 +363,16 @@ fn zla_wartosc(tekst: impl Into<String>) -> BladHq {
     BladHq::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, tekst))
 }
 
-fn jako_map<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, BladHq> {
+fn jako_map(v: &Value, metoda: &str) -> Result<&Map<String, Value>, BladHq> {
     v.as_object().ok_or_else(|| atrybut(v, metoda))
 }
 
-fn jako_lista<'a>(v: &'a Value) -> Result<&'a Vec<Value>, BladHq> {
+fn jako_lista(v: &Value) -> Result<&Vec<Value>, BladHq> {
     v.as_array()
         .ok_or_else(|| zly_typ(format!("'{}' object is not iterable", typ_pythona(v))))
 }
 
-fn wymagany<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, BladHq> {
+fn wymagany(m: &Map<String, Value>, klucz: &str) -> Result<&Value, BladHq> {
     m.get(klucz).ok_or_else(|| brak_klucza(klucz))
 }
 
@@ -595,13 +595,6 @@ fn wartosc_ref(v: ValueRef<'_>, kolumna: &str) -> Result<Value, BladHq> {
         ValueRef::Text(b) => Value::String(tekst_utf8(b, kolumna)?),
         ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::Number((*x as u64).into())).collect()),
     })
-}
-
-fn jest_zajete(e: &rusqlite::Error) -> bool {
-    matches!(
-        e.sqlite_error_code(),
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-    )
 }
 
 /// Ponawia operacje SQLite, gdy baza jest chwilowo zablokowana, najwyzej 2 s (jak timeout=2 w Pythonie).
@@ -2110,7 +2103,7 @@ pub fn polecenie_folderu(
                 None => r"C:\Windows".to_owned(),
             },
         };
-        let explorer = format!("{}\\explorer.exe", root.trim_end_matches(|c| c == '\\' || c == '/'));
+        let explorer = format!("{}\\explorer.exe", root.trim_end_matches(['\\', '/']));
         let sciezka = s.replace('/', "\\");
         return Ok(Some(Polecenie::Tekst(format!("\"{explorer}\" /select,\"{sciezka}\""))));
     }
@@ -2148,6 +2141,29 @@ mod testy {
 
     const NOW: f64 = 1_800_000_000.0;
 
+    type WierszZadania<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        &'a str,
+        i64,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<&'a str>,
+        Option<&'a str>,
+    );
+    type WierszSesji = (
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+        Option<String>,
+        Option<&'static str>,
+        Option<&'static str>,
+        f64,
+    );
+
     #[cfg(unix)]
     fn symlink(zrodlo: &Path, cel: &Path) {
         std::os::unix::fs::symlink(zrodlo, cel).unwrap();
@@ -2174,19 +2190,7 @@ mod testy {
         )
         .unwrap();
         let n = NOW as i64;
-        let zadania: [(
-            &str,
-            &str,
-            &str,
-            &str,
-            i64,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<&str>,
-            Option<&str>,
-        ); 8] = [
+        let zadania: [WierszZadania; 8] = [
             (
                 "t_a1",
                 "Research konkurencji",
@@ -2362,7 +2366,7 @@ mod testy {
             params![NOW - 600.0],
         )
         .unwrap();
-        let rows: Vec<(&str, &str, Option<&str>, Option<String>, Option<&str>, Option<&str>, f64)> = vec![
+        let rows: Vec<WierszSesji> = vec![
             ("user", "Karta t_a1: research konkurencji kawiarni", None, None, None, None, NOW - 600.0),
             (
                 "assistant",
@@ -3192,7 +3196,7 @@ mod testy {
             last_event_index(&zdarzenia, &json!("t2"), &json!("blocked")).unwrap(),
             None
         );
-        assert!(last_event_index(&vec![json!({"kind": "blocked"})], &json!("t1"), &json!("blocked")).is_err());
+        assert!(last_event_index(&[json!({"kind": "blocked"})], &json!("t1"), &json!("blocked")).is_err());
     }
 
     #[test]
