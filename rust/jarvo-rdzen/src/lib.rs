@@ -7,6 +7,7 @@ pub mod chrome;
 pub mod manifest;
 pub mod mozg_sesji;
 pub mod otoczenie;
+pub mod pobieracz;
 pub mod przenosne;
 pub mod sciezki;
 pub mod srodowisko;
