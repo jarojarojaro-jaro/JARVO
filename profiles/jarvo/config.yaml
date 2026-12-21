@@ -35,9 +35,6 @@ skills:
   # jak u specjalistów, zamiast nadpisywać zainstalowany skill, który i tak zniknie przy aktualizacji.
   write_approval: true
 
-web:
-  search_backend: searxng         # SEARXNG_URL ustawia docker-compose (własny SearXNG)
-
 # Czat (HQ) i pracownik karty (cli): ekran, terminal i kanban; Jarvo robi sam pracę na ekranie,
 # na telefonie, konta i terminal (decyzja właściciela 2026-11-14), pracę dziedzinową dają specjaliści.
 platform_toolsets:

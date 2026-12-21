@@ -1,11 +1,11 @@
 # Wyszukiwanie: playbook
 
 ## Narzędzia
-- `web_search`: najlepsza dostępna wyszukiwarka, którą Hermes wybiera sam: z kluczem API właściciela, własny SearXNG
-  (wiele silników naraz; na serwerze), DuckDuckGo (ddgs) albo darmowe wyszukiwarki Hermesa. Szukasz zawsze tak samo.
+- `web_search`: najlepsza dostępna wyszukiwarka, którą Hermes wybiera sam: z kluczem API właściciela, DuckDuckGo
+  (ddgs) albo darmowe wyszukiwarki Hermesa. Szukasz zawsze tak samo.
 - `@@PY@@ "$HERMES_HOME/scripts/search_fanout.py" "<zapytanie>" [--lang pl] [--category general|news|science|it] [--time month|year]`:
   jedno zapytanie → wiele kategorii/języków, deduplikacja URL-i, JSON. Używaj przy szerokim rozpoznaniu. Działa
-  z SearXNG albo DuckDuckGo (pole `wyszukiwarka` w wyniku); kod 2 „brak wyszukiwarki” = szukaj przez `web_search`.
+  z DuckDuckGo (`ddgs`, pole `wyszukiwarka` w wyniku); kod 2 „brak wyszukiwarki” = szukaj przez `web_search`.
 - `@@PY@@ "$HERMES_HOME/scripts/extract.py" <url>`: czysta treść strony + data publikacji + autor (trafilatura). Lepsze niż surowy HTML.
 - strona z JavaScriptem (SPA), cenniki, karty produktów, formularze wyszukiwania, tabele i zrzuty, gdy `extract.py` zwraca pusto: narzędzie `browser_exec` (zasada 24 kontraktu); logowanie **nie**.
 - skille: `scrapling`, `blocked-page-recovery`,

@@ -316,17 +316,6 @@ zrodla:
     przejrzane: 7e89746a687bb88271253698fa108b1dd59825d0
     notatka: "three@0.187.0 (npm, gitHead r187): w obrazie (/opt/jarvo/node) do podglądu PNG i filmu obrotu warsztatu 3D (cad_render.cjs, strona z page.route bez sieci); ta sama wersja co /_lib/three Wideografa (narzedzia.py HTML_LIBS). MIT. Przegląd 2026-10-13"
   # — usługi obok floty (obrazy przypięte wersją i digestem w infra/docker-compose.yml) —
-  searxng:
-    repo: https://github.com/searxng/searxng
-    status: uzywane
-    przejrzane: 81371861f67226091d1c4df2e3908a11d3b54eb9
-    notatka: "SearXNG 2026.10.19-81371861f (obraz searxng/searxng, digest indeksu 5ed0323b… dla amd64, arm64, arm/v7; etykieta revision obrazu = commit 81371861f): wyszukiwarka Sherlocka i Jarva, bez zmian w programie. AGPL-3.0-or-later. Przegląd 2026-10-20: bez telemetrii i sprawdzania aktualizacji; przy starcie wtyczka tracker_url_remover (domyślnie włączona) pobiera reguły ClearURLs (cdn.jsdelivr.net, zapas rules*.clearurls.xyz), silnik radio_browser pyta DNS all.api.radio-browser.info. Wcześniej ruchomy tag latest"
-  valkey:
-    repo: https://github.com/valkey-io/valkey
-    galaz: "8.1"
-    status: uzywane
-    przejrzane: 55a542671762eaddff979f78dc6a3d1414ce1d75
-    notatka: "Valkey 8.1.10 (obraz valkey/valkey:8.1.10-alpine, digest indeksu 081c2f5c…, ten sam co dotychczasowy tag 8-alpine; tag 8.1.10 = commit 55a5426 na gałęzi wydań 8.1): magazyn SearXNG (cache, limiter), tylko w sieci floty. BSD-3-Clause. Przegląd 2026-10-20"
   uptime-kuma:
     repo: https://github.com/louislam/uptime-kuma
     galaz: "2.5.X"

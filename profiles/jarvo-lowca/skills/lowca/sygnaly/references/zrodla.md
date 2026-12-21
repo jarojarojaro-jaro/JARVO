@@ -21,7 +21,7 @@ reviewed: "2026-10-05"
 | `finansowanie` | wyszukiwarka | runda, dotacja, kredyt inwestycyjny w ostatnich 90 dniach, skala pasuje do ceny | dług przedstawiony jako wzrost |
 | `reklamy` | Biblioteka reklam Meta (strona publiczna) | firma aktywnie reklamuje ofertę, na której możesz się oprzeć | – |
 
-## Przepisy wyszukiwania (SearXNG, filtr czasu)
+## Przepisy wyszukiwania (web_search)
 - rekrutacja: `"<rola>" praca <miasto>`, `site:pracuj.pl "<rola>"`, `site:justjoin.it <rola>`, `"<rola>" "<branża>" oferta pracy`
 - ekspansja: `"otwieramy" "<miasto>" <branża>`, `"nowy oddział" <branża> 2026`, `"<firma>" inwestycja`
 - finansowanie: `"pozyskała" "rundę" <branża>`, `"dofinansowanie" "<branża>" 2026`, `site:mambiznes.pl runda`
