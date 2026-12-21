@@ -1700,7 +1700,8 @@ fn z_przerwaniem_detach<T, E>(
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, E> + Send,
 ) -> PyResult<T>
 where
-    E: Into<BladWywolania>,
+    T: Send,
+    E: Into<BladWywolania> + Send,
 {
     let mut blad_py: Option<Py<PyBaseException>> = None;
     let wynik = py.detach(|| {
