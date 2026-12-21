@@ -535,14 +535,14 @@ fn przygotuj_surrogaty(linia: &str) -> String {
     while i < znaki.len() {
         if znaki[i] == '\\' && i + 1 < znaki.len() {
             if znaki[i + 1] == 'u' && i + 5 < znaki.len() {
-                let hex: String = znaki[i + 2..i + 6].iter().collect();
+                let hex: String = znaki[i + 2..i + 6].iter().copied().collect();
                 if let Ok(kod) = u32::from_str_radix(&hex, 16) {
                     if (0xd800..=0xdbff).contains(&kod)
                         && i + 11 < znaki.len()
                         && znaki[i + 6] == '\\'
                         && znaki[i + 7] == 'u'
                     {
-                        let hex2: String = znaki[i + 8..i + 12].iter().collect();
+                        let hex2: String = znaki[i + 8..i + 12].iter().copied().collect();
                         if let Ok(dolny) = u32::from_str_radix(&hex2, 16)
                             && (0xdc00..=0xdfff).contains(&dolny)
                         {
@@ -1791,7 +1791,10 @@ mod testy {
         assert_eq!(wpisy(&u).unwrap().len(), 4);
         let lista = wpisy(&u).unwrap();
         assert_eq!(lista[0]["szczegoly"]["sciezka"], napis(&obca));
-        assert_eq!(kody_z_napisu(lista[0]["szczegoly"]["sciezka"].as_str().unwrap()), obca_kody);
+        assert_eq!(
+            kody_z_napisu(lista[0]["szczegoly"]["sciezka"].as_str().unwrap()),
+            obca_kody.to_vec()
+        );
     }
 
     #[test]
