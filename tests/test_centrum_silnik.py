@@ -239,7 +239,17 @@ def test_czterech_rozmowcow_w_kolejnosci_i_app(c):
 
 def test_hermes_sesja_z_innego_kanalu(c):
     wid = c.wid("f:jarvo-jarodev")
+    db = sqlite3.connect(c.home / "profiles" / "jarvo-jarodev" / "state.db")
+    try:
+        db.execute("INSERT INTO sessions (id, source, started_at) VALUES ('tg-dev-1', 'telegram', ?)", (time.time(),))
+        db.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES ('tg-dev-1', 'user', ?, ?)",
+                   ("z telefonu: sprawdź build", time.time()))
+        db.commit()
+    finally:
+        db.close()
     c.sil.db.ustaw_sesje(wid, "jarvo-jarodev", "tg-dev-1", powod="przejecie")
+    (moja,) = _wlasciciel(c.os("f:jarvo-jarodev"), "z telefonu: sprawdź build")
+    assert moja["zrodlo"] == "telegram" and moja["agent"] is None
     pid = c.wyslij("f:jarvo-jarodev", "a z panelu: wdrażamy?")["przebiegi"][0]["id"]
     p = c.do_stanu(pid, "gotowe")
     sesja_panelu = p["sesja_id"]
@@ -280,6 +290,14 @@ def test_omp_panel_rozmowa(c):
     assert _agent(os_, "Gotowe, zrobione.")[0]["przebieg_id"] == pid
     assert any(x["rodzaj"] == "kroki" and x["kroki"][0]["detail"] == "Sprawdzam GPU" for x in os_)
     assert "SEKRET" not in json.dumps(os_)
+    plik = c.home.parent / "op" / "sesje" / f"2026_{SESJA_OP}.jsonl"
+    lisc = (c.atrapa_omp / f"lisc_{SESJA_OP}").read_text()
+    with plik.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"type": "message", "id": "tg1", "parentId": lisc, "timestamp": "2026-11-17T12:00:00Z",
+                            "message": {"role": "user", "content": [{"type": "text", "text":
+                                "[Telegram · op · 2026-11-17 12:00:00 · wiadomość 1/1]\nz telefonu"}]}}) + "\n")
+    (tg,) = _wlasciciel(c.os("s:op"), "z telefonu")
+    assert tg["zrodlo"] == "telegram"
 
 
 def test_omp_szczegoly_kroku(c):
