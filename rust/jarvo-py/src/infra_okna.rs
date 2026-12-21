@@ -77,9 +77,7 @@ impl X11 {
         let py_token = slf.py();
         let this = slf.get();
         let okno = okno_z(okno)?;
-        z_przerwaniem(py_token, |przerwanie| {
-            this.rdzen.na_wierzchu(px, py, okno, przerwanie)
-        })
+        z_przerwaniem(py_token, |przerwanie| this.rdzen.na_wierzchu(px, py, okno, przerwanie))
     }
 }
 
