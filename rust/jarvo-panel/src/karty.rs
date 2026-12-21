@@ -1,6 +1,7 @@
 //! Karty pracy w wątku (trasy_rozmow.py:1507): `GET /karty` i `GET /karty/{tid}` bez prefiksu.
-//! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony, stan silnika z nagłówka
-//! wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy jak w Pythonie.
+//! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony (`crate::odmowa_odczytu`),
+//! stan silnika z nagłówka wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy
+//! jak w Pythonie.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -22,8 +23,7 @@ const SILNIK_PL: &str =
     "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
 const SILNIK_EN: &str =
     "The conversation engine is not running: reload the page or check Settings › Status.";
-const CSRF_PL: &str = "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.";
-const CSRF_EN: &str = "Read refused: the request did not come from the Jarvo dashboard.";
+
 const BRAK_PL: &str = "Nie ma takiej karty.";
 const BRAK_EN: &str = "No such card.";
 
@@ -97,19 +97,6 @@ fn naglowek<'a>(request: &'a Request, nazwa: &str) -> Cow<'a, str> {
         Ok(s) => Cow::Borrowed(s),
         Err(_) => Cow::Owned(wartosc.as_bytes().iter().map(|&b| b as char).collect()),
     }
-}
-
-/// `tylko_ta_strona` z trasy_rozmow.py.
-fn sprawdz_odczyt(request: &Request) -> Option<Response> {
-    let skad = naglowek(request, "sec-fetch-site");
-    let skad = system::py_strip(skad.as_ref());
-    if !skad.is_empty()
-        && !skad.eq_ignore_ascii_case("same-origin")
-        && !skad.eq_ignore_ascii_case("none")
-    {
-        return Some(crate::blad(403, "csrf", CSRF_PL, CSRF_EN));
-    }
-    None
 }
 
 fn sprawdz_silnik(request: &Request) -> Option<Response> {
@@ -197,7 +184,7 @@ fn zbuduj_karte(home: &Path, tid: &str, agencja: &Agencja) -> Result<Option<Valu
 }
 
 async fn karty(State(home): State<PathBuf>, request: Request) -> Response {
-    if let Some(odmowa) = sprawdz_odczyt(&request) {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
     if let Some(odmowa) = sprawdz_silnik(&request) {
@@ -226,7 +213,7 @@ async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
     if tid.contains('/') {
         return domyslny_404();
     }
-    if let Some(odmowa) = sprawdz_odczyt(&request) {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
     if let Some(odmowa) = sprawdz_silnik(&request) {
