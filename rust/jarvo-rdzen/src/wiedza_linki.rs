@@ -338,7 +338,7 @@ pub fn klucz_linku(url: &str) -> String {
             return format!("x.com/{reszta}");
         }
     }
-    u
+    u.to_owned()
 }
 
 fn pasuje_md(nazwa: &OsStr) -> bool {

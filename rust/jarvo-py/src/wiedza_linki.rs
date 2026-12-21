@@ -303,7 +303,9 @@ fn bound_blad(py: Python<'_>, k: &Kontekst, tekst: &Bound<'_, PyAny>) -> PyResul
     if let Ok(s) = tekst.cast::<PyString>()
         && !podmienione(py, k, "json", &k.json, &k.json_dumps, "dumps")?
     {
-        return Ok(PyString::new(py, &rdzen::blad(&s.to_string_lossy())).into_any().unbind());
+        return Ok(PyString::new(py, &rdzen::blad(&s.to_string_lossy()))
+            .into_any()
+            .unbind());
     }
     let json = z_slownika(py, &k.slownik, "json")?;
     let dumps = json.getattr("dumps")?;
@@ -318,7 +320,9 @@ fn bound_klucz_linku(py: Python<'_>, k: &Kontekst, url: &Bound<'_, PyAny>) -> Py
     if let Ok(s) = url.cast::<PyString>()
         && !podmienione(py, k, "re", &k.re, &k.re_sub, "sub")?
     {
-        return Ok(PyString::new(py, &rdzen::klucz_linku(&s.to_string_lossy())).into_any().unbind());
+        return Ok(PyString::new(py, &rdzen::klucz_linku(&s.to_string_lossy()))
+            .into_any()
+            .unbind());
     }
     let u = url.call_method0("strip")?;
     let czesci = u.call_method1("split", ("#",))?;
@@ -594,11 +598,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
         }
     }
 
-    fn korzen(
-        &mut self,
-        _hermes_home: Option<&Path>,
-        _env: &HashMap<String, OsString>,
-    ) -> Result<PathBuf, Blad> {
+    fn korzen(&mut self, _hermes_home: Option<&Path>, _env: &HashMap<String, OsString>) -> Result<PathBuf, Blad> {
         let wynik = Python::attach(|py| -> PyResult<PathBuf> {
             let f = z_slownika(py, &self.k.slownik, "_korzen")?;
             let hm = self.hermes_arg(py);
@@ -723,8 +723,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
             if self.transkrypcja_flaga == Some(true) {
                 elementy.push(PyString::new(py, "--transkrypcja").into_any().unbind());
             }
-            let cmd = PyList::new(py, elementy.iter().map(|o| o.bind(py).clone()))
-                .map_err(|e| self.py_blad(e))?;
+            let cmd = PyList::new(py, elementy.iter().map(|o| o.bind(py).clone())).map_err(|e| self.py_blad(e))?;
             let czas_obj = self
                 .czas_py
                 .as_ref()
@@ -833,10 +832,7 @@ fn bound_obsluz(
 ) -> PyResult<Py<PyAny>> {
     let linki = linki_z_argumentow(py, args_py)?;
     let hermes_home_py: Option<Py<PyAny>> = hermes_home.map(|h| h.clone().unbind());
-    let linki_py: Vec<Py<PyAny>> = linki
-        .iter()
-        .map(|s| PyString::new(py, s).into_any().unbind())
-        .collect();
+    let linki_py: Vec<Py<PyAny>> = linki.iter().map(|s| PyString::new(py, s).into_any().unbind()).collect();
     let env_pusty = HashMap::new();
     let puste: Vec<(OsString, OsString)> = Vec::new();
     let here = PathBuf::new();
