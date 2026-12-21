@@ -50,6 +50,9 @@ pub const MOVE_SELF: u32 = 0x800;
 pub const Q_OVERFLOW: u32 = 0x4000;
 pub const IGNORED: u32 = 0x8000;
 
+/// Skaner nazw w katalogu (Python `os.scandir` albo `std::fs::read_dir` w testach).
+pub type Skanuj<'a, E> = &'a mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>;
+
 /// `(i-węzeł, rozmiar, mtime_ns)` z `stat` transkryptu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Syg {
@@ -81,14 +84,10 @@ impl PartialEq for Wartosc {
             (Str(a), Str(b)) => a == b,
             (Lista(a), Lista(b)) => a == b,
             (Slownik(a), Slownik(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && v == v2))
+                a.len() == b.len() && a.iter().all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && v == v2))
             }
             (Bool(a), Int(b)) | (Int(b), Bool(a)) => i64::from(*a) == *b,
-            (Bool(a), Float(b)) | (Float(b), Bool(a)) => {
-                (if *a { 1.0 } else { 0.0 }) == *b
-            }
+            (Bool(a), Float(b)) | (Float(b), Bool(a)) => (if *a { 1.0 } else { 0.0 }) == *b,
             (Int(a), Float(b)) | (Float(b), Int(a)) => (*a as f64) == *b,
             _ => false,
         }
@@ -114,23 +113,12 @@ impl Widok {
             ("nazwa".to_string(), Wartosc::Str(self.nazwa.clone())),
             (
                 "stan".to_string(),
-                self.stan
-                    .as_ref()
-                    .map_or(Wartosc::None, |s| Wartosc::Str(s.clone())),
+                self.stan.as_ref().map_or(Wartosc::None, |s| Wartosc::Str(s.clone())),
             ),
             ("faza".to_string(), Wartosc::Str(self.faza.clone())),
-            (
-                "narzedzie".to_string(),
-                Wartosc::Str(self.narzedzie.clone()),
-            ),
-            (
-                "od".to_string(),
-                self.od.map_or(Wartosc::None, Wartosc::Float),
-            ),
-            (
-                "koniec".to_string(),
-                self.koniec.map_or(Wartosc::None, Wartosc::Float),
-            ),
+            ("narzedzie".to_string(), Wartosc::Str(self.narzedzie.clone())),
+            ("od".to_string(), self.od.map_or(Wartosc::None, Wartosc::Float)),
+            ("koniec".to_string(), self.koniec.map_or(Wartosc::None, Wartosc::Float)),
         ];
         if let Some(model) = &self.model {
             pola.push(("model".to_string(), Wartosc::Str(model.clone())));
@@ -192,9 +180,7 @@ impl Podagent {
                 let nazwa = szukaj_pola(przod, b"\"toolName\":", Some(64), dozwolone_narz, false)
                     .map(|b| String::from_utf8_lossy(b).into_owned());
                 self.pracuje("narzedzie", nazwa);
-            } else if rodzaj == Some(b"session_exit".as_slice())
-                && self.stan.as_deref() == Some("pracuje")
-            {
+            } else if rodzaj == Some(b"session_exit".as_slice()) && self.stan.as_deref() == Some("pracuje") {
                 let zrodlo = if ln.len() <= TYL { ln } else { przod };
                 let kiedy = match szukaj_czas(zrodlo) {
                     Some(g) => epoka(Some(g)),
@@ -237,18 +223,13 @@ impl Podagent {
         }
         let rola = szukaj_rola(przod).unwrap_or(b"");
         if rola != b"assistant" {
-            if rola == b"toolResult"
-                || rola == b"user"
-                || rola == b"developer"
-                || rola == b"bashExecution"
-            {
+            if rola == b"toolResult" || rola == b"user" || rola == b"developer" || rola == b"bashExecution" {
                 self.pracuje("model", None);
             }
             return;
         }
         let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
-        let stop = szukaj_pola(tyl, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true)
-            .unwrap_or(b"");
+        let stop = szukaj_pola(tyl, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true).unwrap_or(b"");
         if stop == b"stop" || stop == b"aborted" || stop == b"error" {
             let kiedy = match szukaj_czas(przod) {
                 Some(g) => epoka(Some(g)),
@@ -370,7 +351,16 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
     i += 1;
     let dzien = pobierz_liczbe(b, &mut i, 2)?;
     if i == b.len() {
-        return data_na_epoke(rok, mies, dzien, 0, 0, 0, 0, 0);
+        return data_na_epoke(Czas {
+            rok,
+            mies,
+            dzien,
+            godz: 0,
+            min: 0,
+            sek: 0,
+            mik: 0,
+            offset_s: 0,
+        });
     }
     i += 1;
     let godz = pobierz_liczbe(b, &mut i, 2)?;
@@ -396,12 +386,7 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
             let cyfry = &b[start..i];
             let mut wart = 0i64;
             for k in 0..6 {
-                wart = wart * 10
-                    + if k < cyfry.len() {
-                        i64::from(cyfry[k] - b'0')
-                    } else {
-                        0
-                    };
+                wart = wart * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
             }
             mik = wart;
         }
@@ -418,10 +403,7 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
                 if b.get(i) == Some(&b':') {
                     i += 1;
                     m = pobierz_liczbe(b, &mut i, 2)?;
-                } else if i + 2 <= b.len()
-                    && b[i].is_ascii_digit()
-                    && b[i + 1].is_ascii_digit()
-                {
+                } else if i + 2 <= b.len() && b[i].is_ascii_digit() && b[i + 1].is_ascii_digit() {
                     m = pobierz_liczbe(b, &mut i, 2)?;
                 }
                 if h > 23 || m > 59 {
@@ -435,7 +417,16 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
     if i != b.len() {
         return None;
     }
-    data_na_epoke(rok, mies, dzien, godz, min, sek, mik, offset_s)
+    data_na_epoke(Czas {
+        rok,
+        mies,
+        dzien,
+        godz,
+        min,
+        sek,
+        mik,
+        offset_s,
+    })
 }
 
 fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
@@ -453,7 +444,7 @@ fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
     Some(wart)
 }
 
-fn data_na_epoke(
+struct Czas {
     rok: i64,
     mies: i64,
     dzien: i64,
@@ -462,19 +453,21 @@ fn data_na_epoke(
     sek: i64,
     mik: i64,
     offset_s: i64,
-) -> Option<f64> {
-    if !(1..=9999).contains(&rok) || !(1..=12).contains(&mies) {
+}
+
+fn data_na_epoke(czas: Czas) -> Option<f64> {
+    if !(1..=9999).contains(&czas.rok) || !(1..=12).contains(&czas.mies) {
         return None;
     }
-    if dzien < 1 || dzien > dni_w_miesiacu(rok, mies) {
+    if czas.dzien < 1 || czas.dzien > dni_w_miesiacu(czas.rok, czas.mies) {
         return None;
     }
-    if !(0..=23).contains(&godz) || !(0..=59).contains(&min) || !(0..=59).contains(&sek) {
+    if !(0..=23).contains(&czas.godz) || !(0..=59).contains(&czas.min) || !(0..=59).contains(&czas.sek) {
         return None;
     }
-    let dni = dni_od_1970(rok, mies, dzien);
-    let sekundy = dni * 86400 + godz * 3600 + min * 60 + sek - offset_s;
-    Some(sekundy as f64 + mik as f64 / 1_000_000.0)
+    let dni = dni_od_1970(czas.rok, czas.mies, czas.dzien);
+    let sekundy = dni * 86400 + czas.godz * 3600 + czas.min * 60 + czas.sek - czas.offset_s;
+    Some(sekundy as f64 + czas.mik as f64 / 1_000_000.0)
 }
 
 fn dni_w_miesiacu(rok: i64, mies: i64) -> i64 {
@@ -764,51 +757,50 @@ fn join_sciezka(katalog: &str, nazwa: &str) -> String {
     p.to_string_lossy().into_owned()
 }
 
+fn czytaj_bajty(plik: &mut fs::File, start: usize, ile: u64) -> Option<Vec<u8>> {
+    if plik.seek(SeekFrom::Start(start as u64)).is_err() {
+        return None;
+    }
+    let mut dane = Vec::new();
+    if plik.by_ref().take(ile).read_to_end(&mut dane).is_err() {
+        return None;
+    }
+    Some(dane)
+}
+
 fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
     let mut plik = match fs::File::open(&p.sciezka) {
         Ok(f) => f,
         Err(_) => return,
     };
-    let mut linie_wejsciowe = Vec::new();
-    let mut ile = 0usize;
-    let mut start = 0usize;
     let diff = rozmiar - p.bajt;
-    if p.bajt >= 0 && diff <= OKNO_MAKS as i64 {
-        if plik.seek(SeekFrom::Start(p.bajt as u64)).is_err() {
-            return;
-        }
-        let mut dane = Vec::new();
+    let (linie_wejsciowe, ile, start) = if p.bajt >= 0 && diff <= OKNO_MAKS as i64 {
+        let start = p.bajt as usize;
         let do_czytania = if diff >= 0 { diff as u64 } else { u64::MAX };
-        if (&mut plik)
-            .take(do_czytania)
-            .read_to_end(&mut dane)
-            .is_err()
-        {
+        let Some(dane) = czytaj_bajty(&mut plik, start, do_czytania) else {
             return;
-        }
-        (linie_wejsciowe, ile) = linie(&dane, false);
-        start = p.bajt as usize;
+        };
+        let (l, i) = linie(&dane, false);
+        (l, i, start)
     } else {
-        for okno in [OKNO_START, OKNO_MAKS] {
-            start = (rozmiar - okno as i64).max(0) as usize;
-            if plik.seek(SeekFrom::Start(start as u64)).is_err() {
+        let start1 = (rozmiar - OKNO_START as i64).max(0) as usize;
+        let ile1 = (rozmiar - start1 as i64).max(0) as u64;
+        let Some(dane1) = czytaj_bajty(&mut plik, start1, ile1) else {
+            return;
+        };
+        let (l1, i1) = linie(&dane1, start1 > 0);
+        if !l1.is_empty() || start1 == 0 {
+            (l1, i1, start1)
+        } else {
+            let start2 = (rozmiar - OKNO_MAKS as i64).max(0) as usize;
+            let ile2 = (rozmiar - start2 as i64).max(0) as u64;
+            let Some(dane2) = czytaj_bajty(&mut plik, start2, ile2) else {
                 return;
-            }
-            let do_czytania = (rozmiar - start as i64).max(0) as u64;
-            let mut dane = Vec::new();
-            if (&mut plik)
-                .take(do_czytania)
-                .read_to_end(&mut dane)
-                .is_err()
-            {
-                return;
-            }
-            (linie_wejsciowe, ile) = linie(&dane, start > 0);
-            if !linie_wejsciowe.is_empty() || start == 0 {
-                break;
-            }
+            };
+            let (l2, i2) = linie(&dane2, start2 > 0);
+            (l2, i2, start2)
         }
-    }
+    };
     for ln in linie_wejsciowe {
         p.linia(&ln, p.ruch);
     }
@@ -839,10 +831,10 @@ fn glowa_podagenta(p: &mut Podagent) {
     for ln in czesci {
         let przod = if ln.len() > PRZOD { &ln[..PRZOD] } else { ln };
         let typ = dopasuj_typ(przod).map_or(b"".as_slice(), |(t, _)| t);
-        if typ == b"session" {
-            if let Some(c) = szukaj_czas(przod) {
-                p.od = epoka(Some(c));
-            }
+        if typ == b"session"
+            && let Some(c) = szukaj_czas(przod)
+        {
+            p.od = epoka(Some(c));
         } else if typ == b"model_change" && p.model.is_empty() {
             p.ustaw_model(ln);
         }
@@ -881,10 +873,7 @@ fn model_ze_srodka(p: &mut Podagent) {
         }
         let mut zostaw = Vec::new();
         for (z, pole) in brak {
-            let Some(i) = dane
-                .windows(z.len())
-                .rposition(|w| w == z)
-            else {
+            let Some(i) = dane.windows(z.len()).rposition(|w| w == z) else {
                 zostaw.push((z, pole));
                 continue;
             };
@@ -894,12 +883,12 @@ fn model_ze_srodka(p: &mut Podagent) {
             };
             let ln = &dane[i + 1..koniec_ln];
             let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
-            if pole == "model" {
-                if let Some(m) = szukaj_pola(tyl, b"\"model\":", Some(80), dozwolone_model, false) {
-                    p.model = String::from_utf8_lossy(m).into_owned();
-                }
-            } else if let Some(m) =
-                szukaj_pola(tyl, b"\"thinkingLevel\":", Some(12), |b| b.is_ascii_lowercase(), false)
+            if pole == "model"
+                && let Some(m) = szukaj_pola(tyl, b"\"model\":", Some(80), dozwolone_model, false)
+            {
+                p.model = String::from_utf8_lossy(m).into_owned();
+            } else if pole != "model"
+                && let Some(m) = szukaj_pola(tyl, b"\"thinkingLevel\":", Some(12), |b| b.is_ascii_lowercase(), false)
             {
                 p.poziom = String::from_utf8_lossy(m).into_owned();
             }
@@ -909,11 +898,7 @@ fn model_ze_srodka(p: &mut Podagent) {
     }
 }
 
-fn sprawdz_jednego(
-    p: &mut Podagent,
-    gorace: &mut Vec<String>,
-    zimne: &mut Vec<String>,
-) -> bool {
+fn sprawdz_jednego(p: &mut Podagent, gorace: &mut Vec<String>, zimne: &mut Vec<String>) -> bool {
     let Ok(info) = stat_plik(&p.sciezka) else {
         return false;
     };
@@ -950,31 +935,20 @@ pub struct Inotify {
 impl Inotify {
     #[cfg(target_os = "linux")]
     pub fn nowy(katalog: &str) -> Result<Self, Blad> {
+        // SAFETY: wywołanie systemowe inotify_init1 bez wskaźników.
         let fd = unsafe { libc::inotify_init1(libc::O_NONBLOCK | libc::O_CLOEXEC) };
         if fd < 0 {
             let e = io::Error::last_os_error();
             let kod = e.raw_os_error().unwrap_or(0);
-            return Err(Blad::komunikat(
-                Rodzaj::System,
-                format!("[Errno {kod}] inotify_init1"),
-            ));
+            return Err(Blad::komunikat(Rodzaj::System, format!("[Errno {kod}] inotify_init1")));
         }
-        let maska = (MODIFY
-            | MOVED_FROM
-            | MOVED_TO
-            | CREATE
-            | DELETE
-            | DELETE_SELF
-            | MOVE_SELF) as u32;
+        let maska = MODIFY | MOVED_FROM | MOVED_TO | CREATE | DELETE | DELETE_SELF | MOVE_SELF;
         let sciezka = match std::ffi::CString::new(katalog) {
             Ok(s) => s,
             Err(_) => {
                 // SAFETY: deskryptor otwartego inotify.
                 unsafe { libc::close(fd) };
-                return Err(Blad::komunikat(
-                    Rodzaj::System,
-                    "[Errno 22] inotify_add_watch",
-                ));
+                return Err(Blad::komunikat(Rodzaj::System, "[Errno 22] inotify_add_watch"));
             }
         };
         // SAFETY: fd i wskaźnik do napisu z NUL są poprawne.
@@ -993,10 +967,7 @@ impl Inotify {
 
     #[cfg(not(target_os = "linux"))]
     pub fn nowy(_katalog: &str) -> Result<Self, Blad> {
-        Err(Blad::komunikat(
-            Rodzaj::System,
-            "[Errno 38] inotify_init1",
-        ))
+        Err(Blad::komunikat(Rodzaj::System, "[Errno 38] inotify_init1"))
     }
 
     pub fn fd(&self) -> i32 {
@@ -1019,7 +990,7 @@ impl Inotify {
             if n < 0 {
                 let e = io::Error::last_os_error();
                 match e.raw_os_error() {
-                    Some(libc::EAGAIN) | Some(libc::EWOULDBLOCK) => break,
+                    Some(libc::EAGAIN) => break,
                     _ => return (zm, nowe, usun, "koniec".to_string()),
                 }
             }
@@ -1042,10 +1013,8 @@ impl Inotify {
                 i = od.saturating_add(nlen as usize);
                 if maska & (DELETE_SELF | MOVE_SELF | IGNORED) != 0 {
                     tryb = "koniec".to_string();
-                } else if maska & Q_OVERFLOW != 0 {
-                    if tryb.is_empty() {
-                        tryb = "przeglad".to_string();
-                    }
+                } else if maska & Q_OVERFLOW != 0 && tryb.is_empty() {
+                    tryb = "przeglad".to_string();
                 } else if let Some(baza) = nazwa.strip_suffix(b".jsonl") {
                     let s = String::from_utf8_lossy(baza).into_owned();
                     if maska & (DELETE | MOVED_FROM) != 0 {
@@ -1074,12 +1043,7 @@ impl Inotify {
 
     #[cfg(not(target_os = "linux"))]
     pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
-        (
-            BTreeSet::new(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            "koniec".to_string(),
-        )
+        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), "koniec".to_string())
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -1094,11 +1058,7 @@ impl Inotify {
         }
         // SAFETY: fd jest otwartym deskryptorem inotify.
         let fd = unsafe { libc::dup(self.fd) };
-        if fd < 0 {
-            None
-        } else {
-            Some(Inotify { fd })
-        }
+        if fd < 0 { None } else { Some(Inotify { fd }) }
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -1157,11 +1117,7 @@ impl Katalog {
     }
 
     pub fn tryb(&self) -> &'static str {
-        if self.in_.is_some() {
-            "inotify"
-        } else {
-            "stat"
-        }
+        if self.in_.is_some() { "inotify" } else { "stat" }
     }
 
     pub fn lista(&self) -> &[Widok] {
@@ -1232,11 +1188,7 @@ impl Katalog {
         sprawdz_jednego(p, gorace, zimne)
     }
 
-    pub fn tik<E>(
-        &mut self,
-        teraz: f64,
-        skanuj: &mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>,
-    ) -> Result<bool, E> {
+    pub fn tik<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
         let zmiana = if self.in_.is_some() {
             self.zdarzenia(teraz, skanuj)?
         } else {
@@ -1244,21 +1196,14 @@ impl Katalog {
         };
         self.ochlodz(teraz);
         let zmiana = zmiana | self.martwi(teraz);
-        if !zmiana
-            && (self.wygasa.is_none() || self.wygasa.is_some_and(|w| teraz < w))
-            && self.jest
-        {
+        if !zmiana && (self.wygasa.is_none() || self.wygasa.is_some_and(|w| teraz < w)) && self.jest {
             return Ok(false);
         }
         Ok(self.ustaw_liste(teraz))
     }
 
-    fn zdarzenia<E>(
-        &mut self,
-        teraz: f64,
-        skanuj: &mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>,
-    ) -> Result<bool, E> {
-        let (zm, nowe, usun, tryb) = match self.in_.as_mut() {
+    fn zdarzenia<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+        let (mut zm, nowe, usun, tryb) = match self.in_.as_mut() {
             Some(i) => i.czytaj(),
             None => return self.odpytaj(teraz, skanuj),
         };
@@ -1278,7 +1223,6 @@ impl Katalog {
                 self.zimne.retain(|x| x != &n);
             }
         }
-        let mut zm = zm;
         for n in nowe {
             if self.znajdz(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
                 let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
@@ -1305,11 +1249,7 @@ impl Katalog {
         zmiana
     }
 
-    fn odpytaj<E>(
-        &mut self,
-        teraz: f64,
-        skanuj: &mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>,
-    ) -> Result<bool, E> {
+    fn odpytaj<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
         let mt = match stat_mtime_ns(&self.katalog) {
             Ok(mt) => mt,
             Err(_) => {
@@ -1376,20 +1316,17 @@ impl Katalog {
         Ok(zmiana)
     }
 
-    fn przeglad<E>(
-        &mut self,
-        teraz: f64,
-        skanuj: &mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>,
-    ) -> Result<bool, E> {
+    fn przeglad<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
         let Some(wejsciowe) = skanuj(&self.katalog)? else {
             return Ok(false);
         };
         let mut nazwy = BTreeSet::new();
         for n in wejsciowe {
-            if let Some(baza) = n.strip_suffix(".jsonl") {
-                if nazwa_ok(baza) && baza != POMIN[0] {
-                    nazwy.insert(baza.to_string());
-                }
+            if let Some(baza) = n.strip_suffix(".jsonl")
+                && nazwa_ok(baza)
+                && baza != POMIN[0]
+            {
+                nazwy.insert(baza.to_string());
             }
         }
         let mut zmiana = false;
@@ -1403,17 +1340,13 @@ impl Katalog {
             self.usun_podagenta(&n);
             zmiana |= self.usun_goracego(&n);
         }
-        let nowe: Vec<String> = nazwy
-            .into_iter()
-            .filter(|n| self.znajdz(n).is_none())
-            .collect();
+        let nowe: Vec<String> = nazwy.into_iter().filter(|n| self.znajdz(n).is_none()).collect();
         for n in nowe {
             let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
             let p = Podagent::nowy(n.clone(), sciezka);
             self.wstaw_podagenta(n.clone(), p);
-            let idx = match self.znajdz_idx(&n) {
-                Some(i) => i,
-                None => continue,
+            let Some(idx) = self.znajdz_idx(&n) else {
+                continue;
             };
             let sciezka = self.podagenci[idx].1.sciezka.clone();
             match stat_plik(&sciezka) {
@@ -1638,14 +1571,8 @@ pub struct StanCzujnika {
 impl StanCzujnika {
     pub fn do_wartosci(&self) -> Wartosc {
         Wartosc::Slownik(vec![
-            (
-                "podagenci".to_string(),
-                Wartosc::Lista(self.podagenci.clone()),
-            ),
-            (
-                "podagenci_at".to_string(),
-                Wartosc::Float(self.podagenci_at),
-            ),
+            ("podagenci".to_string(), Wartosc::Lista(self.podagenci.clone())),
+            ("podagenci_at".to_string(), Wartosc::Float(self.podagenci_at)),
         ])
     }
 }
@@ -1662,10 +1589,7 @@ impl Zdarzenie {
     pub fn do_wartosci(&self) -> Wartosc {
         Wartosc::Slownik(vec![
             ("klucz".to_string(), Wartosc::Str(self.klucz.clone())),
-            (
-                "podagenci".to_string(),
-                Wartosc::Lista(self.podagenci.clone()),
-            ),
+            ("podagenci".to_string(), Wartosc::Lista(self.podagenci.clone())),
             ("at".to_string(), Wartosc::Float(self.at)),
         ])
     }
@@ -1715,11 +1639,7 @@ impl Czujnik {
         }
     }
 
-    pub fn tik<O: OtoczenieCzujnika>(
-        &mut self,
-        teraz: f64,
-        ot: &mut O,
-    ) -> Result<Vec<Zdarzenie>, O::Blad> {
+    pub fn tik<O: OtoczenieCzujnika>(&mut self, teraz: f64, ot: &mut O) -> Result<Vec<Zdarzenie>, O::Blad> {
         let wpisy = ot.wpisy()?;
         let mut zdarzenia = Vec::new();
         let mut widziane = BTreeSet::new();
@@ -1765,18 +1685,18 @@ impl Czujnik {
         w: &O::Wpis,
         ot: &mut O,
     ) -> Result<Option<String>, O::Blad> {
-        if let Some((stary_syg, stary_katalog)) = self.pliki.get(klucz) {
-            if syg.is_some() && *stary_syg == syg {
-                return Ok(stary_katalog.clone());
-            }
+        if let Some((stary_syg, stary_katalog)) = self.pliki.get(klucz)
+            && syg.is_some()
+            && *stary_syg == syg
+        {
+            return Ok(stary_katalog.clone());
         }
         let plik = ot.plik_sesji(w)?;
         let katalog = match plik {
             Some(s) if s.ends_with(".jsonl") => Some(s[..s.len() - 6].to_string()),
             _ => None,
         };
-        self.pliki
-            .insert(klucz.to_string(), (syg, katalog.clone()));
+        self.pliki.insert(klucz.to_string(), (syg, katalog.clone()));
         Ok(katalog)
     }
 
@@ -1797,11 +1717,9 @@ impl Czujnik {
                 }
                 zmiana = true;
             }
-            if zmiana {
-                if let Some(z) = self.nadaj(klucz, inni, teraz) {
-                    ot.nadaj("rozmowca.podagenci", &z)?;
-                    zdarzenia.push(z);
-                }
+            if zmiana && let Some(z) = self.nadaj(klucz, inni, teraz) {
+                ot.nadaj("rozmowca.podagenci", &z)?;
+                zdarzenia.push(z);
             }
             return Ok(zdarzenia);
         };
@@ -1818,9 +1736,8 @@ impl Czujnik {
             self.katalogi.insert(klucz.to_string(), nowy);
         }
         let zmiana_tik = {
-            let k = match self.katalogi.get_mut(klucz) {
-                Some(k) => k,
-                None => return Ok(zdarzenia),
+            let Some(k) = self.katalogi.get_mut(klucz) else {
+                return Ok(zdarzenia);
             };
             k.tik(teraz, &mut |sciezka| ot.skanuj(sciezka))?
         };
@@ -1857,8 +1774,7 @@ impl Czujnik {
             return Ok((lista, false));
         }
         let nowa = ot.pomocnicy(w)?;
-        self.pomocnicy
-            .insert(klucz.to_string(), (teraz, nowa.clone()));
+        self.pomocnicy.insert(klucz.to_string(), (teraz, nowa.clone()));
         let zmiana = nowa != lista;
         Ok((nowa, zmiana))
     }
@@ -1875,10 +1791,8 @@ impl Czujnik {
         if stary.is_none() && lista.is_empty() {
             return None;
         }
-        if let Some(s) = &stary {
-            if s.podagenci == lista {
-                return None;
-            }
+        if stary.as_ref().is_some_and(|s| s.podagenci == lista) {
+            return None;
         }
         Some(Zdarzenie {
             klucz: klucz.to_string(),
@@ -1920,12 +1834,8 @@ mod testy {
     impl TempKatalog {
         fn nowy(nazwa: &str) -> Self {
             let id = LICZNIK.fetch_add(1, Ordering::SeqCst);
-            let sciezka = std::env::temp_dir().join(format!(
-                "jarvo-hq-podagenci-{}-{}-{}",
-                std::process::id(),
-                nazwa,
-                id
-            ));
+            let sciezka =
+                std::env::temp_dir().join(format!("jarvo-hq-podagenci-{}-{}-{}", std::process::id(), nazwa, id));
             let _ = fs::remove_dir_all(&sciezka);
             fs::create_dir_all(&sciezka).unwrap();
             TempKatalog { sciezka }
@@ -1945,10 +1855,7 @@ mod testy {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn teraz() -> f64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs_f64()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
     }
 
     fn iso(t: f64) -> String {
@@ -2058,8 +1965,8 @@ mod testy {
         let t = 1_795_900_000.0;
         let tekst = iso(t);
         assert!((epoka(Some(tekst.as_bytes())).unwrap() - t).abs() < 1e-3);
-        assert!((epoka(Some(b"2026-11-15T13:46:40+00:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
-        assert!((epoka(Some(b"2026-11-15T14:46:40+01:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
+        assert!((epoka(Some(b"2026-11-28T21:06:40+00:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
+        assert!((epoka(Some(b"2026-11-28T22:06:40+01:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
         assert_eq!(epoka(Some(b"2026-13-01T00:00:00Z")), None);
         assert_eq!(epoka(Some(b"2026-02-30T00:00:00Z")), None);
     }
@@ -2087,7 +1994,10 @@ mod testy {
         let t = 1_795_900_000.0;
         let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
         assert_eq!(p.widok().stan, None);
-        p.linia(&format!("{{\"type\":\"session\",\"timestamp\":\"{}\"}}", iso(t - 30.0)).into_bytes(), t - 30.0);
+        p.linia(
+            &format!("{{\"type\":\"session\",\"timestamp\":\"{}\"}}", iso(t - 30.0)).into_bytes(),
+            t - 30.0,
+        );
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
         assert_eq!(p.faza, "model");
         assert_eq!(p.od, Some(t - 30.0));
@@ -2095,7 +2005,14 @@ mod testy {
         p.linia(&format!("{{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{{\"toolName\":\"bash\"}},\"timestamp\":\"{}\"}}", iso(t - 5.0)).into_bytes(), t - 5.0);
         assert_eq!(p.faza, "narzedzie");
         assert_eq!(p.narzedzie, "bash");
-        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"toolResult\"}},\"timestamp\":\"{}\"}}", iso(t - 4.0)).into_bytes(), t - 4.0);
+        p.linia(
+            &format!(
+                "{{\"type\":\"message\",\"message\":{{\"role\":\"toolResult\"}},\"timestamp\":\"{}\"}}",
+                iso(t - 4.0)
+            )
+            .into_bytes(),
+            t - 4.0,
+        );
         assert_eq!(p.faza, "model");
         p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"assistant\",\"stopReason\":\"stop\"}},\"timestamp\":\"{}\"}}", iso(t - 2.0)).into_bytes(), t - 2.0);
         assert_eq!(p.stan.as_deref(), Some("gotowe"));
@@ -2118,19 +2035,38 @@ mod testy {
     fn podagent_restart_aborted_error_i_session_exit() {
         let t = 1_795_900_000.0;
         let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
-        p.linia(b"{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{\"toolName\":\"edit\"}}", t);
+        p.linia(
+            b"{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{\"toolName\":\"edit\"}}",
+            t,
+        );
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
-        p.linia(&format!("{{\"type\":\"custom\",\"customType\":\"session_exit\",\"recordedAt\":\"{}\"}}", iso(t - 1.0)).into_bytes(), t);
+        p.linia(
+            &format!(
+                "{{\"type\":\"custom\",\"customType\":\"session_exit\",\"recordedAt\":\"{}\"}}",
+                iso(t - 1.0)
+            )
+            .into_bytes(),
+            t,
+        );
         assert_eq!(p.stan.as_deref(), Some("przerwany"));
         assert_eq!(p.koniec, Some(t - 1.0));
         p.linia(b"{\"type\":\"custom_message\",\"customType\":\"irc\"}", t);
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
         assert_eq!(p.koniec, None);
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"aborted\"}}", t);
+        p.linia(
+            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"aborted\"}}",
+            t,
+        );
         assert_eq!(p.stan.as_deref(), Some("przerwany"));
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\"}}", t);
+        p.linia(
+            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\"}}",
+            t,
+        );
         assert_eq!(p.stan.as_deref(), Some("blad"));
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\"}}", t);
+        p.linia(
+            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\"}}",
+            t,
+        );
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
         p.linia(b"{\"type\":\"custom\",\"customType\":\"session_exit\"}", t);
         assert_eq!(p.koniec, Some(t));
@@ -2198,10 +2134,7 @@ mod testy {
         let p = nowy_plik(&katalog, "WidokiSzybciej", t - 60.0);
         dopisz(
             &p,
-            &[
-                linia("narzedzie", t - 9.0, "edit"),
-                linia("wyjscie", t - 8.0, ""),
-            ],
+            &[linia("narzedzie", t - 9.0, "edit"), linia("wyjscie", t - 8.0, "")],
         );
         k.tik(t, &mut skanuj_std).unwrap();
         assert_eq!(k.lista()[0].stan.as_deref(), Some("przerwany"));
@@ -2236,10 +2169,17 @@ mod testy {
         let bajt = k.podagenci[idx].1.bajt;
         assert_eq!(bajt, fs::metadata(&p).unwrap().len() as i64);
         let kawalek = linia("asystent", t - 1.0, "stop");
-        dopisz(&p, &[kawalek[..40].to_vec()]);
+        {
+            let mut f = OpenOptions::new().append(true).open(&p).unwrap();
+            f.write_all(&kawalek[..40]).unwrap();
+        }
         assert!(!k.tik(t, &mut skanuj_std).unwrap());
         assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        dopisz(&p, &[kawalek[40..].to_vec()]);
+        {
+            let mut f = OpenOptions::new().append(true).open(&p).unwrap();
+            f.write_all(&kawalek[40..]).unwrap();
+            f.write_all(b"\n").unwrap();
+        }
         assert!(k.tik(t, &mut skanuj_std).unwrap());
         assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
         let q = nowy_plik(&katalog, "Wielki", t - 50.0);
@@ -2264,10 +2204,7 @@ mod testy {
         let t = teraz();
         let stary = nowy_plik(&katalog, "AktualneHack", t - 3.0 * 86400.0);
         dopisz(&stary, &[linia("narzedzie", t - 3.0 * 86400.0, "bash")]);
-        ustaw_mtime(
-            &stary,
-            SystemTime::now() - Duration::from_secs(3 * 86400),
-        );
+        ustaw_mtime(&stary, SystemTime::now() - Duration::from_secs(3 * 86400));
         let mut f = File::create(katalog.sciezka.join("changes.jsonl")).unwrap();
         f.write_all(&linia("narzedzie", t, "bash")).unwrap();
         f.write_all(b"\n").unwrap();
@@ -2395,29 +2332,15 @@ mod testy {
         dopisz(&q, &[linia("narzedzie", t0 - 5.0, "read")]);
         let mut k = Katalog::nowy(katalog.str(), None, false, false);
         k.tik(t0, &mut skanuj_std).unwrap();
-        let widok: HashMap<String, Widok> = k
-            .lista()
-            .iter()
-            .map(|w| (w.nazwa.clone(), w.clone()))
-            .collect();
-        assert_eq!(
-            widok["Stary"].model.as_deref(),
-            Some("anthropic/claude-opus-5-5")
-        );
+        let widok: HashMap<String, Widok> = k.lista().iter().map(|w| (w.nazwa.clone(), w.clone())).collect();
+        assert_eq!(widok["Stary"].model.as_deref(), Some("anthropic/claude-opus-5-5"));
         assert_eq!(widok["Stary"].poziom.as_deref(), Some("medium"));
         assert!(widok["BezModelu"].model.is_none());
         assert!(widok["BezModelu"].poziom.is_none());
         dopisz(&p, &[zm(t0 + 1.0, "openai/gpt-6")]);
-        ustaw_mtime(
-            &p,
-            SystemTime::now() + Duration::from_secs(1),
-        );
+        ustaw_mtime(&p, SystemTime::now() + Duration::from_secs(1));
         assert!(k.tik(t0 + 3.0, &mut skanuj_std).unwrap());
-        let widok: HashMap<String, Widok> = k
-            .lista()
-            .iter()
-            .map(|w| (w.nazwa.clone(), w.clone()))
-            .collect();
+        let widok: HashMap<String, Widok> = k.lista().iter().map(|w| (w.nazwa.clone(), w.clone())).collect();
         assert_eq!(widok["Stary"].model.as_deref(), Some("openai/gpt-6"));
     }
 

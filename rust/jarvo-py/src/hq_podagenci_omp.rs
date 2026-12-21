@@ -106,10 +106,7 @@ fn wartosc_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Wartosc> {
     Ok(Wartosc::Str(obiekt.str()?.to_string_lossy().into_owned()))
 }
 
-fn wartosc_do_py<'py>(
-    py: Python<'py>,
-    wartosc: &rdzen::Wartosc,
-) -> PyResult<Bound<'py, PyAny>> {
+fn wartosc_do_py<'py>(py: Python<'py>, wartosc: &rdzen::Wartosc) -> PyResult<Bound<'py, PyAny>> {
     use rdzen::Wartosc;
     match wartosc {
         Wartosc::None => Ok(py.None().into_bound(py)),
@@ -134,10 +131,7 @@ fn wartosc_do_py<'py>(
     }
 }
 
-fn lista_wartosci_py<'py>(
-    py: Python<'py>,
-    lista: &[rdzen::Wartosc],
-) -> PyResult<Bound<'py, PyList>> {
+fn lista_wartosci_py<'py>(py: Python<'py>, lista: &[rdzen::Wartosc]) -> PyResult<Bound<'py, PyList>> {
     let wynik = PyList::empty(py);
     for x in lista {
         wynik.append(wartosc_do_py(py, x)?)?;
@@ -162,11 +156,7 @@ fn syg_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::Syg>> {
         return Ok(None);
     }
     let (ino, rozmiar, mtime_ns) = obiekt.extract::<(u64, i64, i64)>()?;
-    Ok(Some(rdzen::Syg {
-        ino,
-        rozmiar,
-        mtime_ns,
-    }))
+    Ok(Some(rdzen::Syg { ino, rozmiar, mtime_ns }))
 }
 
 fn zdarzenie_do_py<'py>(py: Python<'py>, z: &rdzen::Zdarzenie) -> PyResult<Bound<'py, PyAny>> {
@@ -217,10 +207,7 @@ fn skanuj_os(py: Python<'_>, katalog: &str) -> PyResult<Option<Vec<String>>> {
     }
 }
 
-fn sygnatura_katalogu_wewnatrz(
-    py: Python<'_>,
-    wb: &Bound<'_, PyAny>,
-) -> PyResult<rdzen::SygKatalogu> {
+fn sygnatura_katalogu_wewnatrz(py: Python<'_>, wb: &Bound<'_, PyAny>) -> PyResult<rdzen::SygKatalogu> {
     let sesje = wb.getattr("sesje")?;
     let os = py.import("os")?;
     let stat = os.getattr("stat")?.call1((&sesje,))?;
@@ -416,11 +403,7 @@ impl PodagentPy {
     }
 
     #[pyo3(signature = (faza, narzedzie=None))]
-    fn _pracuje(
-        &mut self,
-        faza: &str,
-        narzedzie: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<()> {
+    fn _pracuje(&mut self, faza: &str, narzedzie: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let narzedzie = match narzedzie {
             Some(n) if !n.is_none() => Some(n.str()?.to_string_lossy().into_owned()),
             _ => None,
@@ -473,9 +456,7 @@ impl InotifyPy {
     fn new(py: Python<'_>, katalog: &Bound<'_, PyAny>) -> PyResult<Self> {
         let katalog = katalog.str()?.to_string_lossy().into_owned();
         let inotify = rdzen::Inotify::nowy(&katalog).map_err(|b| wyjatek(py, b))?;
-        Ok(InotifyPy {
-            rdzen: Some(inotify),
-        })
+        Ok(InotifyPy { rdzen: Some(inotify) })
     }
 
     #[getter]
@@ -486,12 +467,7 @@ impl InotifyPy {
     fn czytaj<'py>(&mut self, py: Python<'py>) -> PyResult<Py<PyAny>> {
         let (zm, nowe, usun, tryb) = match self.rdzen.as_mut() {
             Some(i) => i.czytaj(),
-            None => (
-                BTreeSet::new(),
-                BTreeSet::new(),
-                BTreeSet::new(),
-                "koniec".to_string(),
-            ),
+            None => (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), "koniec".to_string()),
         };
         let zbior = |items: &BTreeSet<String>| -> PyResult<Bound<'py, PySet>> {
             PySet::new(py, items.iter().map(|s| s.as_str()))
@@ -521,12 +497,7 @@ struct KatalogPy {
 impl KatalogPy {
     #[new]
     #[pyo3(signature = (katalog, *, proc=domyslny_proc(), inotify=prawda()))]
-    fn new(
-        py: Python<'_>,
-        katalog: &Bound<'_, PyAny>,
-        proc: Py<PyAny>,
-        inotify: Py<PyAny>,
-    ) -> PyResult<Self> {
+    fn new(py: Python<'_>, katalog: &Bound<'_, PyAny>, proc: Py<PyAny>, inotify: Py<PyAny>) -> PyResult<Self> {
         let katalog = katalog.str()?.to_string_lossy().into_owned();
         let proc_path = proc_path_z(py, proc.bind(py))?;
         let inotify = inotify.bind(py).is_truthy()?;
@@ -567,12 +538,7 @@ impl KatalogPy {
         let Some(kopia) = inotify.duplikuj() else {
             return Ok(None);
         };
-        Ok(Some(Py::new(
-            py,
-            InotifyPy {
-                rdzen: Some(kopia),
-            },
-        )?))
+        Ok(Some(Py::new(py, InotifyPy { rdzen: Some(kopia) })?))
     }
 
     #[getter]
@@ -594,12 +560,7 @@ impl KatalogPy {
     fn _podagenci(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let slownik = PyDict::new(py);
         for (nazwa, p) in &self.rdzen.podagenci {
-            let obiekt = Py::new(
-                py,
-                PodagentPy {
-                    rdzen: p.clone(),
-                },
-            )?;
+            let obiekt = Py::new(py, PodagentPy { rdzen: p.clone() })?;
             slownik.set_item(nazwa, obiekt)?;
         }
         Ok(slownik.into_any().unbind())
@@ -609,18 +570,8 @@ impl KatalogPy {
     fn _gorace(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let slownik = PyDict::new(py);
         for nazwa in &self.rdzen.gorace {
-            if let Some((_, p)) = self
-                .rdzen
-                .podagenci
-                .iter()
-                .find(|(n, _)| n == nazwa)
-            {
-                let obiekt = Py::new(
-                    py,
-                    PodagentPy {
-                        rdzen: p.clone(),
-                    },
-                )?;
+            if let Some((_, p)) = self.rdzen.podagenci.iter().find(|(n, _)| n == nazwa) {
+                let obiekt = Py::new(py, PodagentPy { rdzen: p.clone() })?;
                 slownik.set_item(nazwa, obiekt)?;
             }
         }
@@ -675,10 +626,7 @@ impl KatalogPy {
     fn tik(&mut self, py: Python<'_>, teraz: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         let teraz = match teraz {
             Some(t) => t.extract::<f64>()?,
-            None => py
-                .import("time")?
-                .call_method0("time")?
-                .extract::<f64>()?,
+            None => py.import("time")?.call_method0("time")?.extract::<f64>()?,
         };
         let mut skanuj = |katalog: &str| -> Result<Option<Vec<String>>, BladPy> {
             skanuj_os(py, katalog).map_err(|e| BladPy::nowy(py, e))
@@ -709,10 +657,7 @@ fn _linie(py: Python<'_>, dane: &Bound<'_, PyAny>, z_przodu: bool) -> PyResult<P
     for l in linie {
         lista.append(PyBytes::new(py, &l))?;
     }
-    let elementy = vec![
-        lista.into_any(),
-        ile.into_pyobject(py)?.into_any(),
-    ];
+    let elementy = vec![lista.into_any(), ile.into_pyobject(py)?.into_any()];
     Ok(PyTuple::new(py, elementy)?.into_any().unbind())
 }
 
@@ -762,17 +707,11 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
 
     fn wpisy(&mut self) -> Result<Vec<Self::Wpis>, Self::Blad> {
         let py = self.py;
-        let wynik = self
-            .wpisy
-            .bind(py)
-            .call0()
-            .map_err(|e| self.blad(e))?;
+        let wynik = self.wpisy.bind(py).call0().map_err(|e| self.blad(e))?;
         if !wynik.is_truthy().map_err(|e| self.blad(e))? {
             return Ok(Vec::new());
         }
-        let wartosci = wynik
-            .call_method0("values")
-            .map_err(|e| self.blad(e))?;
+        let wartosci = wynik.call_method0("values").map_err(|e| self.blad(e))?;
         let mut out = Vec::new();
         let iter = wartosci.try_iter().map_err(|e| self.blad(e))?;
         for w in iter {
@@ -784,19 +723,19 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
     fn czy_pominac(&mut self, w: &Self::Wpis) -> Result<bool, Self::Blad> {
         let py = self.py;
         let wb = w.bind(py);
-        let blad = getattr_domyslnie(py, &wb, "blad").map_err(|e| self.blad(e))?;
+        let blad = getattr_domyslnie(py, wb, "blad").map_err(|e| self.blad(e))?;
         if let Some(v) = blad {
             if v.is_truthy().map_err(|e| self.blad(e))? {
                 return Ok(true);
             }
         }
-        let sesje = getattr_domyslnie(py, &wb, "sesje").map_err(|e| self.blad(e))?;
+        let sesje = getattr_domyslnie(py, wb, "sesje").map_err(|e| self.blad(e))?;
         match sesje {
             None => return Ok(true),
             Some(v) if v.is_none() => return Ok(true),
             Some(_) => {}
         }
-        let sesja = getattr_domyslnie(py, &wb, "sesja").map_err(|e| self.blad(e))?;
+        let sesja = getattr_domyslnie(py, wb, "sesja").map_err(|e| self.blad(e))?;
         match sesja {
             None => Ok(true),
             Some(v) => !v.is_truthy().map_err(|e| self.blad(e)),
@@ -816,19 +755,11 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         Ok(format!("s:{klucz}"))
     }
 
-    fn sygnatura_katalogu(
-        &mut self,
-        w: &Self::Wpis,
-    ) -> Result<Option<rdzen::SygKatalogu>, Self::Blad> {
+    fn sygnatura_katalogu(&mut self, w: &Self::Wpis) -> Result<Option<rdzen::SygKatalogu>, Self::Blad> {
         let py = self.py;
-        match sygnatura_katalogu_wewnatrz(py, &w.bind(py)) {
+        match sygnatura_katalogu_wewnatrz(py, w.bind(py)) {
             Ok(syg) => Ok(Some(syg)),
-            Err(e)
-                if e.is_instance_of::<PyOSError>(py)
-                    || e.is_instance_of::<PyTypeError>(py) =>
-            {
-                Ok(None)
-            }
+            Err(e) if e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyTypeError>(py) => Ok(None),
             Err(e) => Err(self.blad(e)),
         }
     }
@@ -844,11 +775,7 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
             return Ok(None);
         }
         Ok(Some(
-            wynik
-                .str()
-                .map_err(|e| self.blad(e))?
-                .to_string_lossy()
-                .into_owned(),
+            wynik.str().map_err(|e| self.blad(e))?.to_string_lossy().into_owned(),
         ))
     }
 
@@ -861,13 +788,10 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         let Some(pomocnicy) = self.pomocnicy else {
             return Ok(Vec::new());
         };
-        let wynik = pomocnicy
-            .bind(py)
-            .call1((w.bind(py),))
-            .map_err(|e| self.blad(e))?;
-        let lista = wynik.cast::<PyList>().map_err(|_| {
-            self.blad(PyTypeError::new_err("pomocnicy: oczekiwano listy"))
-        })?;
+        let wynik = pomocnicy.bind(py).call1((w.bind(py),)).map_err(|e| self.blad(e))?;
+        let lista = wynik
+            .cast::<PyList>()
+            .map_err(|_| self.blad(PyTypeError::new_err("pomocnicy: oczekiwano listy")))?;
         let mut out = Vec::new();
         for element in lista.iter() {
             out.push(wartosc_z_py(&element).map_err(|e| self.blad(e))?);
@@ -892,11 +816,7 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
 
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
         let py = self.py;
-        self.log
-            .bind(py)
-            .call1((tekst,))
-            .map(|_| ())
-            .map_err(|e| self.blad(e))
+        self.log.bind(py).call1((tekst,)).map(|_| ()).map_err(|e| self.blad(e))
     }
 
     fn skanuj(&mut self, katalog: &str) -> Result<Option<Vec<String>>, Self::Blad> {
@@ -1096,22 +1016,37 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PRZOD", rdzen::PRZOD)?;
     m.add("TYL", rdzen::TYL)?;
     m.add("NAZWA_RE", re.call_method1("compile", (rdzen::WZOR_NAZWY,))?)?;
-    m.add("_TYP", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?)?;
-    m.add("_ROLA", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_ROLA),))?)?;
-    m.add("_STOP", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_STOP),))?)?;
-    m.add("_NARZ", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_NARZ),))?)?;
-    m.add("_MODEL", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_MODEL),))?)?;
-    m.add("_POZIOM", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_POZIOM),))?)?;
-    m.add("_CZAS", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_CZAS),))?)?;
+    m.add(
+        "_TYP",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?,
+    )?;
+    m.add(
+        "_ROLA",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_ROLA),))?,
+    )?;
+    m.add(
+        "_STOP",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_STOP),))?,
+    )?;
+    m.add(
+        "_NARZ",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_NARZ),))?,
+    )?;
+    m.add(
+        "_MODEL",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_MODEL),))?,
+    )?;
+    m.add(
+        "_POZIOM",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_POZIOM),))?,
+    )?;
+    m.add(
+        "_CZAS",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_CZAS),))?,
+    )?;
     let frozenset = builtins.getattr("frozenset")?;
-    m.add(
-        "POMIN",
-        frozenset.call1((PyTuple::new(py, rdzen::POMIN)?,))?,
-    )?;
-    m.add(
-        "KONIEC",
-        frozenset.call1((PyTuple::new(py, rdzen::KONIEC)?,))?,
-    )?;
+    m.add("POMIN", frozenset.call1((PyTuple::new(py, rdzen::POMIN)?,))?)?;
+    m.add("KONIEC", frozenset.call1((PyTuple::new(py, rdzen::KONIEC)?,))?)?;
     for nazwa in ["ctypes", "datetime", "math", "os", "re", "struct", "sys", "time"] {
         m.add(nazwa, py.import(nazwa)?)?;
     }
