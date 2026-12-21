@@ -1,224 +1,116 @@
 //! Wiązanie `jarvo.jarvo_rdzen.scripts_jarvo_link`: link do podglądu wyniku (jarvo-rdzen `scripts_jarvo_link`).
 
-use std::cell::RefCell;
-use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
+use jarvo_rdzen::otoczenie::Proces;
 use jarvo_rdzen::scripts_jarvo_link as rdzen;
-use jarvo_rdzen::system;
-use pyo3::exceptions::PyAttributeError;
+use jarvo_rdzen::scripts_jarvo_link::{BladOperacji, Operacje};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple, PyType};
-use serde_json::Value;
+use pyo3::types::{PyAny, PyDict, PyString};
 
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120); \
                         logika w jarvo-rdzen (rust/jarvo-rdzen/src/scripts_jarvo_link.rs).";
 
-fn roots_z(py: Python<'_>, roots: &Bound<'_, PyAny>) -> PyResult<rdzen::Roots> {
-    let jd = roots.getattr("jarvo_dir")?;
-    let jarvo_dir = system::pathlib(sciezka_z(&jd)?.as_os_str());
-    let korzen = match roots.getattr("korzen") {
-        Ok(v) => system::pathlib(sciezka_z(&v)?.as_os_str()),
-        Err(e) if e.is_instance_of::<PyAttributeError>(py) => py_wynik(py, rdzen::home())?,
-        Err(e) => return Err(e),
-    };
-    Ok(rdzen::Roots { jarvo_dir, korzen })
-}
-
-/// `core.Roots`: domyślny katalog Jarva i korzeń danych (dla aliasu `/opt/data/...`).
-#[pyclass(module = "jarvo.jarvo_rdzen.scripts_jarvo_link", name = "Roots")]
-#[derive(Debug)]
-struct Roots {
-    jarvo_dir: PathBuf,
-    korzen: PathBuf,
-}
-
-#[pymethods]
-impl Roots {
-    #[new]
-    #[pyo3(signature = (jarvo_dir=None, korzen=None))]
-    fn new(py: Python<'_>, jarvo_dir: Option<&Bound<'_, PyAny>>, korzen: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
-        let jarvo_dir = match jarvo_dir {
-            Some(v) if !v.is_none() => system::pathlib(sciezka_z(v)?.as_os_str()),
-            _ => py_wynik(py, rdzen::jarvo_dir())?,
-        };
-        let korzen = match korzen {
-            Some(v) if !v.is_none() => system::pathlib(sciezka_z(v)?.as_os_str()),
-            _ => py_wynik(py, rdzen::home())?,
-        };
-        Ok(Roots { jarvo_dir, korzen })
-    }
-
-    #[getter]
-    fn jarvo_dir<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        sciezka_py(py, &self.jarvo_dir)
-    }
-
-    #[setter]
-    fn set_jarvo_dir(&mut self, v: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.jarvo_dir = system::pathlib(sciezka_z(v)?.as_os_str());
-        Ok(())
-    }
-
-    #[getter]
-    fn korzen<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        sciezka_py(py, &self.korzen)
-    }
-
-    #[setter]
-    fn set_korzen(&mut self, v: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.korzen = system::pathlib(sciezka_z(v)?.as_os_str());
-        Ok(())
-    }
-
-    /// Katalogi dozwolone do podglądu (rozwiązane ścieżki).
-    fn allowed<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        let roots = rdzen::Roots {
-            jarvo_dir: self.jarvo_dir.clone(),
-            korzen: self.korzen.clone(),
-        };
-        let lista = py_wynik(py, roots.allowed())?;
-        PyList::new(
-            py,
-            lista.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
-        )
+impl BladOperacji for BladWywolania {
+    fn wartosc(&self) -> Option<String> {
+        Python::attach(|py| {
+            if self.0.is_instance_of::<PyValueError>(py) {
+                self.0.value(py).str().ok().map(|s| s.to_string_lossy().into_owned())
+            } else {
+                None
+            }
+        })
     }
 }
 
-/// `core` z dawnego `hq_core`: funkcje i stałe potrzebne do linków podglądu.
-#[pyclass(module = "jarvo.jarvo_rdzen.scripts_jarvo_link", name = "Core")]
-#[derive(Debug)]
-struct Core;
+/// Ładuje autentyczny moduł sąsiada `hq/plugin/hq_core.py` obok skryptu, jak dawny `scripts/jarvo_link.py`.
+fn zaladuj_core<'py>(py: Python<'py>, sciezka_skryptu: &Path) -> PyResult<Bound<'py, PyAny>> {
+    let here = rodzic_pathlib(sciezka_skryptu);
+    let app = rodzic_pathlib(&here);
+    let sciezka_core = zlacz_wiele(&app, &["hq", "plugin", "hq_core.py"]);
+    let importlib = py.import("importlib.util")?;
+    let spec = importlib
+        .getattr("spec_from_file_location")?
+        .call1(("jarvo_hq_core_link", sciezka_py(py, &sciezka_core)?))?;
+    let core = importlib.getattr("module_from_spec")?.call1((&spec,))?;
+    let nazwa = spec.getattr("name")?;
+    py.import("sys")?.getattr("modules")?.set_item(&nazwa, &core)?;
+    spec.getattr("loader")?.call_method1("exec_module", (&core,))?;
+    Ok(core)
+}
 
-#[pymethods]
-impl Core {
-    #[getter]
-    #[pyo3(name = "JARVO_DIR")]
-    fn jarvo_dir<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let p = py_wynik(py, rdzen::jarvo_dir())?;
-        sciezka_py(py, &p)
+/// Operacje `core` wykonywane w autentycznym module `hq_core` załadowanym obok skryptu.
+struct OperacjePy<'py> {
+    py: Python<'py>,
+    core: Py<PyAny>,
+}
+
+impl<'py> Operacje<BladWywolania> for OperacjePy<'py> {
+    type Roots = Bound<'py, PyAny>;
+
+    fn jarvo_dir(&mut self) -> Result<PathBuf, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        let core = self.core.bind(self.py);
+        let v = core.getattr("JARVO_DIR").map_err(BladWywolania)?;
+        sciezka_z(&v).map_err(BladWywolania)
     }
 
-    #[getter]
-    #[pyo3(name = "HOME")]
-    fn home<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let p = py_wynik(py, rdzen::home())?;
-        sciezka_py(py, &p)
+    fn links_file(&mut self) -> Result<PathBuf, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        let core = self.core.bind(self.py);
+        let v = core.getattr("LINKS_FILE").map_err(BladWywolania)?;
+        sciezka_z(&v).map_err(BladWywolania)
     }
 
-    #[getter]
-    #[pyo3(name = "LINKS_FILE")]
-    fn links_file<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let p = py_wynik(py, rdzen::links_file())?;
-        sciezka_py(py, &p)
+    fn roots(&mut self) -> Result<Bound<'py, PyAny>, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        self.core.bind(self.py).call_method0("Roots").map_err(BladWywolania)
     }
 
-    #[getter]
-    #[pyo3(name = "LINK_TTL")]
-    fn link_ttl(&self) -> f64 {
-        rdzen::LINK_TTL
-    }
-
-    #[getter]
-    #[pyo3(name = "LINKS_MAX")]
-    fn links_max(&self) -> usize {
-        rdzen::LINKS_MAX
-    }
-
-    #[getter]
-    #[pyo3(name = "PREVIEW_ROOTS")]
-    fn preview_roots<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        PyTuple::new(py, rdzen::PREVIEW_ROOTS)
-    }
-
-    #[getter]
-    #[pyo3(name = "PREVIEW_KANBAN")]
-    fn preview_kanban<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
-        let wpisy: Vec<Bound<'py, PyTuple>> = rdzen::PREVIEW_KANBAN
-            .iter()
-            .map(|(a, b)| PyTuple::new(py, [*a, *b]))
-            .collect::<PyResult<Vec<_>>>()?;
-        PyTuple::new(py, wpisy)
-    }
-
-    #[getter]
-    #[pyo3(name = "Roots")]
-    fn roots_class<'py>(&self, py: Python<'py>) -> Bound<'py, PyType> {
-        py.get_type::<Roots>()
-    }
-
-    fn safe_path<'py>(
-        &self,
-        py: Python<'py>,
-        raw: &str,
-        roots: &Bound<'py, PyAny>,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let roots = roots_z(py, roots)?;
-        let wynik = py_wynik(py, rdzen::safe_path(raw, &roots))?;
-        wynik.map(|p| sciezka_py(py, &p)).transpose()
-    }
-
-    fn site_root<'py>(
-        &self,
-        py: Python<'py>,
-        file: &Bound<'py, PyAny>,
-        roots: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let file = system::pathlib(sciezka_z(file)?.as_os_str());
-        let roots = roots_z(py, roots)?;
-        let wynik = py_wynik(py, rdzen::site_root(&file, &roots))?;
-        sciezka_py(py, &wynik)
-    }
-
-    fn links_load<'py>(&self, py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        let path = system::pathlib(sciezka_z(path)?.as_os_str());
-        z_json(py, &Value::Object(rdzen::links_load(&path)))
-    }
-
-    #[pyo3(signature = (path, root, now, ttl=rdzen::LINK_TTL))]
-    fn link_for(
-        &self,
-        py: Python<'_>,
-        path: &Bound<'_, PyAny>,
-        root: &Bound<'_, PyAny>,
-        now: f64,
-        ttl: f64,
-    ) -> PyResult<String> {
-        let path = sciezka_z(path)?;
-        let root = sciezka_z(root)?;
-        let mut przerwano: Option<PyErr> = None;
-        let wynik = py.detach(|| {
-            let mut przerwanie = crate::wspolne::przerwanie_py(&mut przerwano);
-            rdzen::link_for(&path, &root, now, ttl, &mut przerwanie)
-        });
-        match (wynik, przerwano) {
-            (Ok(tok), _) => Ok(tok),
-            (Err(_), Some(e)) => Err(e),
-            (Err(b), None) => py_wynik(py, Err(b)),
+    fn safe_path(&mut self, raw: &str, roots: &Bound<'py, PyAny>) -> Result<Option<PathBuf>, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        let raw_py = PyString::new(self.py, raw);
+        let wynik = self
+            .core
+            .bind(self.py)
+            .call_method1("safe_path", (raw_py, roots))
+            .map_err(BladWywolania)?;
+        if wynik.is_none() {
+            Ok(None)
+        } else {
+            sciezka_z(&wynik).map(Some).map_err(BladWywolania)
         }
     }
 
-    fn link_root<'py>(
-        &self,
-        py: Python<'py>,
-        path: &Bound<'py, PyAny>,
-        token: &Bound<'py, PyAny>,
-        now: f64,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let path = sciezka_z(path)?;
-        let token = if token.is_truthy()? {
-            Some(token.str()?.to_string_lossy().into_owned())
-        } else {
-            None
-        };
-        let wynik = py_wynik(py, rdzen::link_root(&path, token.as_deref(), now))?;
-        wynik.map(|p| sciezka_py(py, &p)).transpose()
+    fn site_root(&mut self, file: &Path, roots: &Bound<'py, PyAny>) -> Result<PathBuf, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        let file_py = sciezka_py(self.py, file).map_err(BladWywolania)?;
+        let wynik = self
+            .core
+            .bind(self.py)
+            .call_method1("site_root", (file_py, roots))
+            .map_err(BladWywolania)?;
+        sciezka_z(&wynik).map_err(BladWywolania)
+    }
+
+    fn link_for(&mut self, path: &Path, root: &Path, now: f64) -> Result<String, BladWywolania> {
+        self.py.check_signals().map_err(BladWywolania)?;
+        let path_py = sciezka_py(self.py, path).map_err(BladWywolania)?;
+        let root_py = sciezka_py(self.py, root).map_err(BladWywolania)?;
+        let wynik = self
+            .core
+            .bind(self.py)
+            .call_method1("link_for", (path_py, root_py, now))
+            .map_err(BladWywolania)?;
+        wynik.extract::<String>().map_err(BladWywolania)
     }
 }
 
-fn wypisz(py: Python<'_>, linia: &str, do_bledu: bool) -> PyResult<()> {
+fn wypisz_py(py: Python<'_>, linia: &str, do_bledu: bool) -> PyResult<()> {
     let print = py.import("builtins")?.getattr("print")?;
     if do_bledu {
         let sys = py.import("sys")?;
@@ -231,77 +123,77 @@ fn wypisz(py: Python<'_>, linia: &str, do_bledu: bool) -> PyResult<()> {
     Ok(())
 }
 
-/// Adres serwera podglądu, jak widzi go przeglądarka; gdy panel jest w sieci Tailscale, adres w sieci (`url_siec`).
-#[pyfunction]
-#[pyo3(signature = (env="JARVO_PREVIEW_URL", klucz="url", domyslny="http://127.0.0.1:9120"))]
-fn base_url(py: Python<'_>, env: &str, klucz: &str, domyslny: &str) -> PyResult<String> {
-    py_wynik(py, rdzen::base_url(env, klucz, domyslny))
+/// Instancja `scripts/jarvo_link.py` z własnym modułem `core` załadowanym obok skryptu.
+#[pyclass(module = "jarvo.jarvo_rdzen.scripts_jarvo_link", name = "InstancjaLink")]
+struct InstancjaLink {
+    core: Py<PyAny>,
 }
 
-/// Link do pliku albo katalogu (`index.html`) w przeglądarce użytkownika.
-#[pyfunction]
-fn link(py: Python<'_>, raw: &Bound<'_, PyAny>, roots: &Bound<'_, PyAny>, now: f64) -> PyResult<String> {
-    let raw = raw.str()?.to_string_lossy().into_owned();
-    let roots = roots_z(py, roots)?;
-    let mut przerwano: Option<PyErr> = None;
-    let wynik = py.detach(|| {
-        let mut przerwanie = crate::wspolne::przerwanie_py(&mut przerwano);
-        rdzen::link(&raw, &roots, now, &mut przerwanie)
-    });
-    match (wynik, przerwano) {
-        (Ok(url), _) => Ok(url),
-        (Err(_), Some(e)) => Err(e),
-        (Err(b), None) => py_wynik(py, Err(b)),
+#[pymethods]
+impl InstancjaLink {
+    /// Autentyczny moduł `hq/plugin/hq_core.py` tej instancji.
+    #[getter]
+    fn core(&self, py: Python<'_>) -> Py<PyAny> {
+        self.core.clone_ref(py)
     }
-}
 
-/// Polecenie `scripts/jarvo_link.py`: wypisuje adresy dla argumentów, kod 0/1/2.
-#[pyfunction]
-fn main(py: Python<'_>, argv: &Bound<'_, PyAny>) -> PyResult<i32> {
-    let mut lista = Vec::new();
-    for element in argv.try_iter()? {
-        lista.push(element?.str()?.to_string_lossy().into_owned());
-    }
-    let blad_wyjscia = RefCell::new(None::<PyErr>);
-    let (wynik, przerwano, blad_wyjscia) = py.detach(move || {
-        let (wynik, przerwano) = {
-            let mut wypisz_linie = |linia: &str, do_bledu: bool| -> Result<(), jarvo_rdzen::Blad> {
-                match Python::attach(|py| wypisz(py, linia, do_bledu)) {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        let mut slot = blad_wyjscia.borrow_mut();
-                        if slot.is_none() {
-                            *slot = Some(e);
-                        }
-                        Err(jarvo_rdzen::Blad::bez_sciezki(io::Error::other("błąd wypisania")))
-                    }
-                }
-            };
-            let mut przerwano = None;
-            let wynik = {
-                let mut przerwanie = crate::wspolne::przerwanie_py(&mut przerwano);
-                rdzen::main(&lista, &mut wypisz_linie, &mut przerwanie)
-            };
-            (wynik, przerwano)
+    /// Adres serwera podglądu, jak widzi go przeglądarka; gdy panel jest w sieci Tailscale, adres w sieci (`url_siec`).
+    #[pyo3(signature = (env="JARVO_PREVIEW_URL", klucz="url", domyslny="http://127.0.0.1:9120"))]
+    fn base_url(&self, py: Python<'_>, env: &str, klucz: &str, domyslny: &str) -> PyResult<String> {
+        py.check_signals()?;
+        let mut op = OperacjePy {
+            py,
+            core: self.core.clone_ref(py),
         };
-        (wynik, przerwano, blad_wyjscia)
-    });
-    if let Some(e) = blad_wyjscia.into_inner() {
-        return Err(e);
+        let jarvo_dir = op.jarvo_dir().map_err(|e| e.0)?;
+        py_wynik(py, rdzen::base_url(&Proces, env, klucz, domyslny, &jarvo_dir))
     }
-    match (wynik, przerwano) {
-        (Ok(kod), _) => Ok(kod),
-        (Err(_), Some(e)) => Err(e),
-        (Err(b), None) => py_wynik(py, Err(b)),
+
+    /// Link do pliku albo katalogu (`index.html`) w przeglądarce użytkownika.
+    fn link<'py>(
+        &self,
+        py: Python<'py>,
+        raw: &Bound<'py, PyAny>,
+        roots: &Bound<'py, PyAny>,
+        now: f64,
+    ) -> PyResult<String> {
+        py.check_signals()?;
+        let raw = raw.str()?.to_string_lossy().into_owned();
+        let mut op = OperacjePy {
+            py,
+            core: self.core.clone_ref(py),
+        };
+        rdzen::link(&raw, roots, now, &Proces, &mut op).map_err(|e| e.0)
     }
+
+    /// Polecenie `scripts/jarvo_link.py`: wypisuje adresy dla argumentów, kod 0/1/2.
+    fn main<'py>(&self, py: Python<'py>, argv: &Bound<'py, PyAny>) -> PyResult<i32> {
+        py.check_signals()?;
+        let mut lista = Vec::new();
+        for element in argv.try_iter()? {
+            lista.push(element?.str()?.to_string_lossy().into_owned());
+        }
+        let mut op = OperacjePy {
+            py,
+            core: self.core.clone_ref(py),
+        };
+        let mut wypisz = |linia: &str, do_bledu: bool| -> Result<(), BladWywolania> {
+            wypisz_py(py, linia, do_bledu).map_err(BladWywolania)
+        };
+        rdzen::main(&lista, &mut wypisz, &Proces, &mut op).map_err(|e| e.0)
+    }
+}
+
+/// Tworzy instancję linku ze ścieżki skryptu: ładuje `hq_core.py` z katalogu aplikacji obok skryptu.
+#[pyfunction]
+fn instancja(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<InstancjaLink> {
+    let sciezka = sciezka_z(sciezka)?;
+    let core = zaladuj_core(py, &sciezka)?;
+    Ok(InstancjaLink { core: core.unbind() })
 }
 
 /// Wypełnia podmoduł `scripts_jarvo_link`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let py = m.py();
-    m.add("core", Py::new(py, Core)?)?;
-    m.add_function(wrap_pyfunction!(base_url, m)?)?;
-    m.add_function(wrap_pyfunction!(link, m)?)?;
-    m.add_function(wrap_pyfunction!(main, m)?)?;
+    m.add_function(wrap_pyfunction!(instancja, m)?)?;
     Ok(())
 }
