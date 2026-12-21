@@ -1,9 +1,9 @@
 //! Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan na bieżąco.
 //!
 //! Moduł przenosi logikę `hq/plugin/rozmowcy.py` bez Pythona. Operacje na obiektach Pythona (słowniki, listy,
-//! metody `db`, `hub`, `omp`, `agenci`, `czytnik`, `czytnik_omp`, `podagenci`) idą przez cechę [`Otoczenie`],
-//! implementowaną w wiązaniu PyO3. Dzięki temu zachowanie (kolejność odczytów, wyjątki, monkeypatch) zostaje
-//! w rdzeniu, a wiązanie tylko tłumaczy obiekty.
+//! atrybuty, metody `db`, `hub`, `omp`, `agenci`, `czytnik`, `czytnik_omp`, `podagenci`) idą przez cechę
+//! [`Otoczenie`], implementowaną w wiązaniu PyO3. Stan usługi leży w atrybutach obiektu `Serwis`, więc żywe
+//! kontenery, klucze nie-napisowe i podmiana metod działają tak jak w oryginale.
 //!
 //! - `zdanie_bledu`: błąd rutyny jednym zdaniem zamiast śladu stosu Pythona.
 //! - `do_rozmowy`: raport rutyny do wątku rozmówcy, patrol tylko linią „Do decyzji:”.
@@ -11,7 +11,6 @@
 //!   sygnatura plików omp i oś sesji omp (`_os_omp`).
 
 use std::convert::Infallible;
-use std::path::{Path, PathBuf};
 
 /// Stany rozmówcy widoczne w panelu.
 pub const STANY: [&str; 8] = [
@@ -50,41 +49,6 @@ pub struct Stat {
     pub size: i64,
 }
 
-/// Sygnatura pliku sesji omp: `(str(plik), st_ino, st_mtime_ns, st_size)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SygPliku {
-    /// Ścieżka pliku jako napis (`str(plik)`).
-    pub plik: String,
-    /// Numer i-węzła.
-    pub ino: u64,
-    /// Czas modyfikacji w nanosekundach.
-    pub mtime_ns: i64,
-    /// Rozmiar w bajtach.
-    pub size: i64,
-}
-
-/// Sygnatura katalogu sesji wpisu: `(str(katalog), st_ino, st_mtime_ns)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SygKatalogu {
-    /// Ścieżka katalogu jako napis (`str(katalog)`).
-    pub katalog: String,
-    /// Numer i-węzła.
-    pub ino: u64,
-    /// Czas modyfikacji w nanosekundach.
-    pub mtime_ns: i64,
-}
-
-/// Sygnatura pliku konfiguracji sesje.json: `(st_ino, st_mtime_ns, st_size)`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SygKonfiguracji {
-    /// Numer i-węzła.
-    pub ino: u64,
-    /// Czas modyfikacji w nanosekundach.
-    pub mtime_ns: i64,
-    /// Rozmiar w bajtach.
-    pub size: i64,
-}
-
 /// Błąd wywołania otoczenia (w wiązaniu to wyjątek Pythona, w testach własny błąd).
 pub trait BladOtoczenia: std::fmt::Debug {
     /// Nazwa klasy wyjątku (`type(exc).__name__`).
@@ -101,7 +65,7 @@ pub trait BladOtoczenia: std::fmt::Debug {
 ///
 /// Wiązanie PyO3 implementuje tę cechę na `Kontekst`, a testy rdzenia na własnej atrapie.
 pub trait Otoczenie {
-    /// Obiekt Pythona (w wiązaniu `Py<PyAny>`, w testach wartość JSON albo własny typ).
+    /// Obiekt Pythona (w wiązaniu `Py<PyAny>`, w testach wartość JSON).
     type Obiekt: Clone;
     /// Błąd wywołania Pythona.
     type Blad: BladOtoczenia;
@@ -119,36 +83,62 @@ pub trait Otoczenie {
     fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn slownik_obiekt(&mut self, pary: Vec<(String, Self::Obiekt)>) -> Result<Self::Obiekt, Self::Blad>;
+    fn zbior_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
+    fn frozenset_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn get_klucz_domyslny(
+        &mut self,
+        o: &Self::Obiekt,
+        klucz: &Self::Obiekt,
+        domyslny: &Self::Obiekt,
+    ) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn get_indeks(&mut self, o: &Self::Obiekt, indeks: i64) -> Result<Self::Obiekt, Self::Blad>;
+    fn przekroj(&mut self, o: &Self::Obiekt, start: i64, koniec: i64) -> Result<Self::Obiekt, Self::Blad>;
     fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
+    fn ustaw_item_klucz(&mut self, o: &mut Self::Obiekt, klucz: Self::Obiekt, wartosc: Self::Obiekt)
+    -> Result<(), Self::Blad>;
+    fn ustaw_indeks(&mut self, o: &mut Self::Obiekt, indeks: i64, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
+    fn pop_klucz(&mut self, o: &mut Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad>;
+    fn wartosci(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad>;
     fn dlugosc(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad>;
     fn rowne(&mut self, a: &Self::Obiekt, b: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad>;
+    fn czy_lista(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn kopia_slownika(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn aktualizuj_slownik(&mut self, cel: &mut Self::Obiekt, zrodlo: &Self::Obiekt) -> Result<(), Self::Blad>;
+    fn lista_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad>;
+    fn zbior_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad>;
+    fn zbior_usun(&mut self, o: &mut Self::Obiekt, el: &Self::Obiekt) -> Result<(), Self::Blad>;
     fn getattr(
         &mut self,
         o: &Self::Obiekt,
         nazwa: &str,
         domyslna: Option<&Self::Obiekt>,
     ) -> Result<Self::Obiekt, Self::Blad>;
-    fn fspath(&mut self, o: &Self::Obiekt) -> Result<PathBuf, Self::Blad>;
+    fn ustaw_atrybut(&mut self, o: &mut Self::Obiekt, nazwa: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
     fn blad_wartosci(&mut self, tekst: &str) -> Self::Blad;
     fn blad_atrybutu(&mut self, tekst: &str) -> Self::Blad;
-
+    fn wywolaj_metode_ja(
+        &mut self,
+        ja: &mut Self::Obiekt,
+        nazwa: &str,
+        args: Vec<Self::Obiekt>,
+    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn wywolaj_obiekt(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn wywolaj_metode0(&mut self, o: &Self::Obiekt, nazwa: &str) -> Result<Self::Obiekt, Self::Blad>;
+    fn sklej_spacja(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad>;
+    fn podziel_sciezke(&mut self, baza: &Self::Obiekt, element: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn log(&mut self, log: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad>;
-    fn zegar(&mut self, zegar: &Self::Obiekt) -> Result<f64, Self::Blad>;
-
-    fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad>;
-    fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad>;
-    fn omp_stan(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn omp_plik_sesji(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn omp_stan(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
+    fn omp_plik_sesji(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn omp_plik_konfiguracji(&mut self, omp: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn agenci_rozmowcy(&mut self, agenci: &Self::Obiekt, wpisy: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn db_zsynchronizuj_rozmowcow(
@@ -201,7 +191,7 @@ pub trait Otoczenie {
         czytnik: &Self::Obiekt,
         agent: &Self::Obiekt,
         rodowod: &Self::Obiekt,
-        teraz: f64,
+        teraz: &Self::Obiekt,
     ) -> Result<Self::Obiekt, Self::Blad>;
     fn czytnik_omp_odpowiedzi(
         &mut self,
@@ -209,9 +199,8 @@ pub trait Otoczenie {
         plik: &Self::Obiekt,
     ) -> Result<Option<i64>, Self::Blad>;
     fn podagenci_stan(&mut self, podagenci: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn stat_sciezki(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad>;
     fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad>;
-    fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<String, Self::Blad>;
+    fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn aktywne(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn stan_znany(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn powiadom_po_s(&mut self) -> Result<f64, Self::Blad>;
@@ -221,8 +210,8 @@ pub trait Otoczenie {
 /// Dane jednego raportu rutyny przekazywane do `db.dodaj_raport`.
 #[derive(Debug)]
 pub struct RaportDoDodania<O> {
-    /// Treść wpisu (`tekst`).
-    pub tekst: String,
+    /// Treść wpisu (`tekst`), surowa wartość wyniku `do_rozmowy`.
+    pub tekst: O,
     /// Klucz idempotencji (`klucz`).
     pub klucz: String,
     /// Czas wpisu (`at`).
@@ -615,6 +604,38 @@ pub fn zdanie_bledu_z<W: Wzorce>(tekst: &str, nazwa: &str, wzorce: &mut W) -> Re
     }
 }
 
+/// Wynik wyboru treści rozmowy: gotowy tekst albo odesłanie do `zdanie_bledu`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RozmowaWynik {
+    /// Tekst do wątku.
+    Tekst(String),
+    /// Raport błędu: treść daje `zdanie_bledu` (może być podmienione).
+    ZdanieBledu,
+}
+
+/// Wybór treści raportu rutyny do rozmowy bez wołania `zdanie_bledu` (zwraca znacznik).
+pub fn do_rozmowy_wybor<W: Wzorce>(
+    tekst: &str,
+    tylko_decyzje: bool,
+    blad: bool,
+    wzorce: &mut W,
+) -> Result<RozmowaWynik, W::Blad> {
+    if !tylko_decyzje {
+        return Ok(if blad {
+            RozmowaWynik::ZdanieBledu
+        } else {
+            RozmowaWynik::Tekst(tekst.to_string())
+        });
+    }
+    if blad {
+        return Ok(RozmowaWynik::Tekst(String::new()));
+    }
+    match wzorce.decyzja_search(tekst)? {
+        Some(grupa) => Ok(RozmowaWynik::Tekst(strip_py(&grupa))),
+        None => Ok(RozmowaWynik::Tekst(String::new())),
+    }
+}
+
 /// `do_rozmowy` z gotowego tekstu, decyzji o rodzaju, błędu i funkcji `zdanie_bledu`.
 pub fn do_rozmowy_z<W: Wzorce, F>(
     tekst: String,
@@ -638,964 +659,1012 @@ where
     }
 }
 
-fn mapa_get<'a, V>(mapa: &'a [(String, V)], klucz: &str) -> Option<&'a V> {
-    mapa.iter().find(|(k, _)| k == klucz).map(|(_, v)| v)
+fn attr<C: Otoczenie>(ot: &mut C, ja: &C::Obiekt, nazwa: &str) -> Result<C::Obiekt, C::Blad> {
+    ot.getattr(ja, nazwa, None)
 }
 
-fn mapa_set<V>(mapa: &mut Vec<(String, V)>, klucz: String, wartosc: V) {
-    if let Some((_, v)) = mapa.iter_mut().find(|(k, _)| k == &klucz) {
-        *v = wartosc;
+fn ustaw_attr<C: Otoczenie>(
+    ot: &mut C,
+    ja: &mut C::Obiekt,
+    nazwa: &str,
+    wartosc: C::Obiekt,
+) -> Result<(), C::Blad> {
+    ot.ustaw_atrybut(ja, nazwa, wartosc)
+}
+
+fn metoda<C: Otoczenie>(
+    ot: &mut C,
+    ja: &mut C::Obiekt,
+    nazwa: &str,
+    args: Vec<C::Obiekt>,
+) -> Result<C::Obiekt, C::Blad> {
+    ot.wywolaj_metode_ja(ja, nazwa, args)
+}
+
+fn podziel_tekst<C: Otoczenie>(
+    ot: &mut C,
+    baza: &C::Obiekt,
+    element: &str,
+) -> Result<C::Obiekt, C::Blad> {
+    let el = ot.tekst_obiekt(element);
+    ot.podziel_sciezke(baza, &el)
+}
+
+fn jest_czeka_lub_kolejka<C: Otoczenie>(ot: &mut C, stan: &C::Obiekt) -> Result<bool, C::Blad> {
+    let czeka = ot.tekst_obiekt("czeka");
+    if ot.rowne(stan, &czeka)? {
+        return Ok(true);
+    }
+    let kolejka = ot.tekst_obiekt("kolejka");
+    ot.rowne(stan, &kolejka)
+}
+
+fn unpack2<C: Otoczenie>(ot: &mut C, o: &C::Obiekt) -> Result<(C::Obiekt, C::Obiekt), C::Blad> {
+    let elementy = ot.iteruj(o)?;
+    if elementy.len() < 2 {
+        let komunikat = format!("not enough values to unpack (expected 2, got {})", elementy.len());
+        return Err(ot.blad_wartosci(&komunikat));
+    }
+    if elementy.len() > 2 {
+        return Err(ot.blad_wartosci("too many values to unpack (expected 2)"));
+    }
+    let mut it = elementy.into_iter();
+    let a = it.next().unwrap();
+    let b = it.next().unwrap();
+    Ok((a, b))
+}
+
+/// Lista rozmowców z konfiguracji (`agenci.rozmowcy`, z wpisami omp).
+pub fn konfiguracja<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let mut wpisy = ot.lista_obiekt(Vec::new())?;
+    let omp = attr(ot, ja, "omp")?;
+    if !ot.czy_none(&omp) {
+        let dane = attr(ot, ja, "dane")?;
+        match ot.omp_rozmowcy(&omp, &dane) {
+            Ok(w) => wpisy = w,
+            Err(e) if e.czy_zwykly_wyjatek() => {
+                let nazwa = e.nazwa_wyjatku();
+                let log = attr(ot, ja, "log")?;
+                let tekst = format!("jarvo-hq: rozmowcy omp: {nazwa}");
+                ot.log(&log, &tekst)?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let agenci = attr(ot, ja, "agenci")?;
+    let mut lista = ot.agenci_rozmowcy(&agenci, &wpisy)?;
+    let elementy = ot.iteruj(&lista)?;
+    let czy_lista = ot.czy_lista(&lista)?;
+    let puste = ot.tekst_obiekt("");
+    let mut zmienione = Vec::with_capacity(elementy.len());
+    for mut r in elementy {
+        ot.ustaw_item(&mut r, "czat", puste.clone())?;
+        ot.ustaw_item(&mut r, "watek_tg", puste.clone())?;
+        zmienione.push(r);
+    }
+    if czy_lista {
+        for (i, r) in zmienione.into_iter().enumerate() {
+            ot.ustaw_indeks(&mut lista, i as i64, r)?;
+        }
+    }
+    Ok(lista)
+}
+
+/// Synchronizuje listę rozmówców z bazą i wysyła zdarzenie `rozmowcy.lista`, gdy coś się zmieniło.
+pub fn synchronizuj<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let lista = metoda(ot, ja, "konfiguracja", Vec::new())?;
+    ustaw_attr(ot, ja, "_lista", lista)?;
+    let db = attr(ot, ja, "db")?;
+    let lista_attr = attr(ot, ja, "_lista")?;
+    let wynik = ot.db_zsynchronizuj_rozmowcow(&db, &lista_attr)?;
+    let zegar = attr(ot, ja, "zegar")?;
+    let teraz = ot.wywolaj_obiekt(&zegar)?;
+    ustaw_attr(ot, ja, "_sync_at", teraz)?;
+    let nowe = ot.get_item(&wynik, "nowe")?;
+    let warunek = if ot.prawda(&nowe)? {
+        true
     } else {
-        mapa.push((klucz, wartosc));
-    }
-}
-
-fn mapa_remove<V>(mapa: &mut Vec<(String, V)>, klucz: &str) -> Option<V> {
-    let i = mapa.iter().position(|(k, _)| k == klucz)?;
-    Some(mapa.remove(i).1)
-}
-
-fn split_whitespace_py(s: &str) -> Vec<String> {
-    let mut wynik = Vec::new();
-    let mut biezacy = String::new();
-    for c in s.chars() {
-        if jest_bialy_py(c) {
-            if !biezacy.is_empty() {
-                wynik.push(std::mem::take(&mut biezacy));
-            }
-        } else {
-            biezacy.push(c);
-        }
-    }
-    if !biezacy.is_empty() {
-        wynik.push(biezacy);
-    }
-    wynik
-}
-
-/// Sygnatura pliku sesji i liczba odpowiedzi w nim: `(syg, n)`.
-pub type ParaPliku = (Option<SygPliku>, Option<i64>);
-/// Sygnatura katalogu sesji i plik sesji: `(syg, plik)`.
-pub type ParaKatalogu<O> = (Option<SygKatalogu>, O);
-
-/// Dane początkowe usługi rozmowców.
-#[derive(Debug)]
-pub struct Poczatek<O> {
-    pub db: O,
-    pub agenci: O,
-    pub hub: O,
-    pub dane: PathBuf,
-    pub omp: Option<O>,
-    pub czytnik: Option<O>,
-    pub czytnik_omp: Option<O>,
-    pub log: O,
-    pub zegar: O,
-    pub puste_wpisy: O,
-}
-
-/// Stan usługi rozmowców: konfiguracja, baza, pamięci podręczne i kolejki zdarzeń.
-#[derive(Debug)]
-pub struct Serwis<O: Clone> {
-    pub db: O,
-    pub agenci: O,
-    pub hub: O,
-    pub dane: PathBuf,
-    pub omp: Option<O>,
-    pub czytnik: Option<O>,
-    pub czytnik_omp: Option<O>,
-    pub log: O,
-    pub zegar: O,
-    pub _lista: Vec<O>,
-    pub _stany: Vec<(String, O)>,
-    pub _powiadomione: Vec<String>,
-    pub _sync_at: f64,
-    pub _wpisy: O,
-    pub _wpisy_syg: Option<SygKonfiguracji>,
-    pub _cele_omp: Vec<O>,
-    pub _sesje_pliki: Vec<(String, ParaKatalogu<O>)>,
-    pub watki: Vec<String>,
-    pub _tury: Vec<(String, O)>,
-    pub podagenci: Option<O>,
-    pub _pliki: Vec<(String, ParaPliku)>,
-}
-
-impl<O: Clone> Serwis<O> {
-    /// Nowy serwis z pustymi pamięciami.
-    pub fn nowy(p: Poczatek<O>) -> Self {
-        Serwis {
-            db: p.db,
-            agenci: p.agenci,
-            hub: p.hub,
-            dane: p.dane,
-            omp: p.omp,
-            czytnik: p.czytnik,
-            czytnik_omp: p.czytnik_omp,
-            log: p.log,
-            zegar: p.zegar,
-            _lista: Vec::new(),
-            _stany: Vec::new(),
-            _powiadomione: Vec::new(),
-            _sync_at: 0.0,
-            _wpisy: p.puste_wpisy,
-            _wpisy_syg: None,
-            _cele_omp: Vec::new(),
-            _sesje_pliki: Vec::new(),
-            watki: Vec::new(),
-            _tury: Vec::new(),
-            podagenci: None,
-            _pliki: Vec::new(),
-        }
-    }
-
-    fn klucz_tekst<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O) -> Result<String, C::Blad> {
-        let klucz = ot.get_item(r, "klucz")?;
-        ot.tekst(&klucz)
-    }
-
-    /// Lista rozmowców z konfiguracji (`agenci.rozmowcy`, z wpisami omp).
-    pub fn konfiguracja<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<Vec<O>, C::Blad> {
-        let mut wpisy = ot.lista_obiekt(Vec::new())?;
-        if let Some(omp) = self.omp.clone() {
-            match ot.omp_rozmowcy(&omp, &self.dane) {
-                Ok(w) => wpisy = w,
-                Err(e) if e.czy_zwykly_wyjatek() => {
-                    let nazwa = e.nazwa_wyjatku();
-                    let tekst = format!("jarvo-hq: rozmowcy omp: {nazwa}");
-                    ot.log(&self.log, &tekst)?;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        let lista = ot.agenci_rozmowcy(&self.agenci, &wpisy)?;
-        let elementy = ot.iteruj(&lista)?;
-        let puste = ot.tekst_obiekt("");
-        let mut wynik = Vec::with_capacity(elementy.len());
-        for mut r in elementy {
-            ot.ustaw_item(&mut r, "czat", puste.clone())?;
-            ot.ustaw_item(&mut r, "watek_tg", puste.clone())?;
-            wynik.push(r);
-        }
-        Ok(wynik)
-    }
-
-    /// Synchronizuje listę rozmowców z bazą i wysyła zdarzenie `rozmowcy.lista`, gdy coś się zmieniło.
-    pub fn synchronizuj<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<O, C::Blad> {
-        let lista = self.konfiguracja(ot)?;
-        self._lista = lista;
-        let lista_obj = ot.lista_obiekt(self._lista.clone())?;
-        let wynik = ot.db_zsynchronizuj_rozmowcow(&self.db, &lista_obj)?;
-        let teraz = ot.zegar(&self.zegar)?;
-        self._sync_at = teraz;
-        let nowe = ot.get_item(&wynik, "nowe")?;
         let usuniete = ot.get_item(&wynik, "usuniete")?;
-        if ot.prawda(&nowe)? || ot.prawda(&usuniete)? {
-            let n_nowe = ot.dlugosc(&nowe)?;
-            let n_usuniete = ot.dlugosc(&usuniete)?;
-            let tekst = format!("jarvo-hq: rozmówcy: nowi {n_nowe}, usunięci {n_usuniete}");
-            ot.log(&self.log, &tekst)?;
-            let lista_out = self.lista(ot)?;
-            let rozmowcy = ot.lista_obiekt(lista_out)?;
-            let dane = ot.slownik_obiekt(vec![("rozmowcy".to_string(), rozmowcy)])?;
-            ot.hub_nadaj(&self.hub, "rozmowcy.lista", &dane)?;
-        }
-        Ok(wynik)
+        ot.prawda(&usuniete)?
+    };
+    if warunek {
+        let nowe2 = ot.get_item(&wynik, "nowe")?;
+        let usuniete2 = ot.get_item(&wynik, "usuniete")?;
+        let n_nowe = ot.dlugosc(&nowe2)?;
+        let n_usuniete = ot.dlugosc(&usuniete2)?;
+        let log = attr(ot, ja, "log")?;
+        let tekst = format!("jarvo-hq: rozmówcy: nowi {n_nowe}, usunięci {n_usuniete}");
+        ot.log(&log, &tekst)?;
+        let hub = attr(ot, ja, "hub")?;
+        let lista_out = metoda(ot, ja, "lista", Vec::new())?;
+        let dane = ot.slownik_obiekt(vec![("rozmowcy".to_string(), lista_out)])?;
+        ot.hub_nadaj(&hub, "rozmowcy.lista", &dane)?;
     }
+    Ok(wynik)
+}
 
-    /// Rozmówcy dla aplikacji: konfiguracja, zapis w bazie i stan.
-    pub fn lista<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<Vec<O>, C::Blad> {
-        let mut konfig: Vec<(O, O)> = Vec::new();
-        for r in self._lista.clone() {
-            let klucz = ot.get_item(&r, "klucz")?;
-            let mut znaleziony = None;
-            for (i, (k, _)) in konfig.iter().enumerate() {
-                if ot.rowne(k, &klucz)? {
-                    znaleziony = Some(i);
-                    break;
-                }
-            }
-            if let Some(i) = znaleziony {
-                konfig[i].1 = r;
-            } else {
-                konfig.push((klucz, r));
-            }
-        }
-        let rozmowcy_obj = ot.db_rozmowcy(&self.db)?;
-        let rozmowcy = ot.iteruj(&rozmowcy_obj)?;
-        let mut out = Vec::with_capacity(rozmowcy.len());
-        for r in rozmowcy {
-            let klucz = ot.get_item(&r, "klucz")?;
-            let mut k_indeks = None;
-            for (i, (kk, _)) in konfig.iter().enumerate() {
-                if ot.rowne(kk, &klucz)? {
-                    k_indeks = Some(i);
-                    break;
-                }
-            }
-            let k = match k_indeks {
-                Some(i) => konfig[i].1.clone(),
-                None => ot.slownik_obiekt(Vec::new())?,
-            };
-            let watek_id_get = ot.get_opt(&r, "watek_id")?;
-            let w = if ot.prawda(&watek_id_get)? {
-                let wid = ot.get_item(&r, "watek_id")?;
-                ot.db_watek(&self.db, &wid)?
-            } else {
-                ot.zadne()
-            };
-            let st = match mapa_get(&self._stany, &ot.tekst(&klucz)?) {
-                Some(v) => v.clone(),
-                None => ot.slownik_obiekt(Vec::new())?,
-            };
-            let nazwa = ot.get_item(&r, "nazwa")?;
-            let nazwa_en_raw = ot.get_item(&r, "nazwa_en")?;
-            let nazwa_en = if ot.prawda(&nazwa_en_raw)? {
-                nazwa_en_raw
-            } else {
-                ot.get_item(&r, "nazwa")?
-            };
-            let pusty_tekst = ot.tekst_obiekt("");
-            let opis = ot.get(&k, "opis", &pusty_tekst)?;
-            let opis_en = ot.get(&k, "opis_en", &pusty_tekst)?;
-            let zaplecze = ot.get_item(&r, "zaplecze")?;
-            let cel = ot.get_item(&r, "cel")?;
-            let pokoj = ot.get(&k, "pokoj", &pusty_tekst)?;
-            let kolejnosc_wlasna = ot.get_item(&r, "kolejnosc_wlasna")?;
-            let kolejnosc = if ot.czy_none(&kolejnosc_wlasna) {
-                ot.get_item(&r, "kolejnosc")?
-            } else {
-                kolejnosc_wlasna
-            };
-            let potwierdzenia_raw = ot.get_opt(&k, "potwierdzenia")?;
-            let potwierdzenia_bool = ot.prawda(&potwierdzenia_raw)?;
-            let potwierdzenia = ot.bool_obiekt(potwierdzenia_bool);
-            let stan = ot.get_item(&r, "stan")?;
-            let stan_od = ot.get_opt(&r, "stan_od")?;
-            let czeka_dom = ot.int_obiekt(0);
-            let czeka = ot.get(&st, "czeka", &czeka_dom)?;
-            let powod_st = ot.get_opt(&st, "powod")?;
-            let powod = if ot.prawda(&powod_st)? {
-                powod_st
-            } else {
-                let blad_k = ot.get_opt(&k, "blad")?;
-                if ot.prawda(&blad_k)? {
-                    blad_k
-                } else {
-                    ot.tekst_obiekt("")
-                }
-            };
-            let terminal_od = ot.get_opt(&st, "terminal_od")?;
-            let limit_do = ot.get_opt(&st, "limit_do")?;
-            let w_or_pusty = if ot.prawda(&w)? {
-                w.clone()
-            } else {
-                ot.slownik_obiekt(Vec::new())?
-            };
-            let nieprzeczytane_dom = ot.int_obiekt(0);
-            let nieprzeczytane = ot.get(&w_or_pusty, "nieprzeczytane", &nieprzeczytane_dom)?;
-            let w_or_pusty2 = if ot.prawda(&w)? {
-                w.clone()
-            } else {
-                ot.slownik_obiekt(Vec::new())?
-            };
-            let podglad = ot.get(&w_or_pusty2, "podglad", &pusty_tekst)?;
-            let w_or_pusty3 = if ot.prawda(&w)? {
-                w
-            } else {
-                ot.slownik_obiekt(Vec::new())?
-            };
-            let aktywnosc_at = ot.get_opt(&w_or_pusty3, "aktywnosc_at")?;
-            let temat = ot.bool_obiekt(false);
-            let mut slownik = ot.slownik_obiekt(vec![
-                ("klucz".to_string(), klucz),
-                ("nazwa".to_string(), nazwa),
-                ("nazwa_en".to_string(), nazwa_en),
-                ("opis".to_string(), opis),
-                ("opis_en".to_string(), opis_en),
-                ("zaplecze".to_string(), zaplecze.clone()),
-                ("cel".to_string(), cel),
-                ("pokoj".to_string(), pokoj),
-                ("temat".to_string(), temat),
-                ("kolejnosc".to_string(), kolejnosc),
-                ("potwierdzenia".to_string(), potwierdzenia),
-                ("watek_id".to_string(), watek_id_get),
-                ("stan".to_string(), stan),
-                ("stan_od".to_string(), stan_od),
-                ("czeka".to_string(), czeka),
-                ("powod".to_string(), powod),
-                ("terminal_od".to_string(), terminal_od),
-                ("limit_do".to_string(), limit_do),
-                ("nieprzeczytane".to_string(), nieprzeczytane),
-                ("podglad".to_string(), podglad),
-                ("aktywnosc_at".to_string(), aktywnosc_at),
-            ])?;
-            let omp_tekst = ot.tekst_obiekt("omp");
-            if let Some(podagenci) = self.podagenci.clone() {
-                let zaplecze2 = ot.get_item(&r, "zaplecze")?;
-                if ot.rowne(&zaplecze2, &omp_tekst)? {
-                    let klucz2 = ot.get_item(&r, "klucz")?;
-                    let stan_pod = ot.podagenci_stan(&podagenci, &klucz2)?;
-                    ot.aktualizuj_slownik(&mut slownik, &stan_pod)?;
-                }
-            }
-            out.push(slownik);
-        }
-        Ok(out)
+/// Rozmówcy dla aplikacji: konfiguracja, zapis w bazie i stan.
+pub fn lista<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let lista_attr = attr(ot, ja, "_lista")?;
+    let mut konfig = ot.slownik_obiekt(Vec::new())?;
+    for r in ot.iteruj(&lista_attr)? {
+        let klucz = ot.get_item(&r, "klucz")?;
+        ot.ustaw_item_klucz(&mut konfig, klucz, r)?;
     }
-
-    /// Raporty rutyn do wątków rozmowców floty; zwraca liczbę dodanych wpisów.
-    pub fn raporty<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, raporty: &O) -> Result<i64, C::Blad> {
-        let mut rozmowcy: Vec<(O, O)> = Vec::new();
-        for r in self._lista.clone() {
-            let zaplecze = ot.get_opt(&r, "zaplecze")?;
-            let hermes = ot.tekst_obiekt("hermes");
-            if ot.rowne(&zaplecze, &hermes)? {
-                let profil_get = ot.get_opt(&r, "profil")?;
-                if ot.prawda(&profil_get)? {
-                    let profil = ot.get_item(&r, "profil")?;
-                    let mut znaleziony = None;
-                    for (i, (k, _)) in rozmowcy.iter().enumerate() {
-                        if ot.rowne(k, &profil)? {
-                            znaleziony = Some(i);
-                            break;
-                        }
-                    }
-                    if let Some(i) = znaleziony {
-                        rozmowcy[i].1 = r;
-                    } else {
-                        rozmowcy.push((profil, r));
-                    }
-                }
-            }
-        }
-        let lista = ot.iteruj(raporty)?;
-        let mut pary: Vec<(f64, O)> = Vec::with_capacity(lista.len());
-        for rap in lista {
-            let ts_obj = ot.get_item(&rap, "ts")?;
-            let ts = ot.f64(&ts_obj)?;
-            pary.push((ts, rap));
-        }
-        pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        let mut dodane = 0i64;
-        for (_, rap) in pary {
-            let profil_rap = ot.get_opt(&rap, "profil")?;
-            let mut k_indeks = None;
-            for (i, (kk, _)) in rozmowcy.iter().enumerate() {
-                if ot.rowne(kk, &profil_rap)? {
-                    k_indeks = Some(i);
-                    break;
-                }
-            }
-            let k = k_indeks.map(|i| rozmowcy[i].1.clone());
-            let r = if let Some(k) = k {
-                if ot.prawda(&k)? {
-                    let klucz = ot.get_item(&k, "klucz")?;
-                    ot.db_rozmowca(&self.db, &klucz)?
-                } else {
-                    ot.zadne()
-                }
-            } else {
-                ot.zadne()
-            };
-            if !ot.prawda(&r)? {
-                continue;
-            }
-            let watek_id_opt = ot.get_opt(&r, "watek_id")?;
-            if !ot.prawda(&watek_id_opt)? {
-                continue;
-            }
-            let usuniety = ot.get_opt(&r, "usuniety_at")?;
-            if ot.prawda(&usuniety)? {
-                continue;
-            }
-            let tekst = ot.do_rozmowy_raport(&rap)?;
-            if tekst.is_empty() {
-                continue;
-            }
+    let stany = attr(ot, ja, "_stany")?;
+    let db = attr(ot, ja, "db")?;
+    let rozmowcy = ot.db_rozmowcy(&db)?;
+    let elementy = ot.iteruj(&rozmowcy)?;
+    let mut out = Vec::with_capacity(elementy.len());
+    for r in elementy {
+        let klucz_konfig = ot.get_item(&r, "klucz")?;
+        let dom_konfig = ot.slownik_obiekt(Vec::new())?;
+        let k = ot.get_klucz_domyslny(&konfig, &klucz_konfig, &dom_konfig)?;
+        let watek_id_get = ot.get_opt(&r, "watek_id")?;
+        let w = if ot.prawda(&watek_id_get)? {
             let wid = ot.get_item(&r, "watek_id")?;
-            let ostatni = ot.db_wpisy_limit(&self.db, &wid, 1)?;
-            let ts_rap = ot.get_item(&rap, "ts")?;
-            let mut at = ot.f64(&ts_rap)?;
-            let ostatni_lista = ot.iteruj(&ostatni)?;
-            for w in &ostatni_lista {
-                let utw = ot.get_item(w, "utworzony_at")?;
-                let x = ot.f64(&utw)?;
-                if x > at {
-                    at = x;
-                }
-            }
-            let id_obj = ot.get_item(&rap, "id")?;
-            let id_tekst = ot.tekst(&id_obj)?;
-            let czesci: Vec<&str> = id_tekst.splitn(3, '/').collect();
-            if czesci.len() != 3 {
-                let ile = czesci.len();
-                let komunikat = format!("not enough values to unpack (expected 3, got {ile})");
-                return Err(ot.blad_wartosci(&komunikat));
-            }
-            let (profil, zadanie, stem) = (czesci[0], czesci[1], czesci[2]);
-            let id_obj2 = ot.get_item(&rap, "id")?;
-            let id_tekst2 = ot.tekst(&id_obj2)?;
-            let klucz_rap = format!("raport:{id_tekst2}");
-            let subskrybowane = ot.hub_subskrybowane_watki(&self.hub)?;
-            let otwarty = ot.zawiera(&subskrybowane, &wid)?;
-            let nazwa_r = ot.get_item(&r, "nazwa")?;
-            let nazwa_rap = ot.get_item(&rap, "nazwa")?;
-            let skrot: String = split_whitespace_py(&tekst).join(" ").chars().take(120).collect();
-            let nazwa_r_tekst = ot.tekst(&nazwa_r)?;
-            let nazwa_rap_tekst = ot.tekst(&nazwa_rap)?;
-            let podglad = format!("{nazwa_r_tekst} · {nazwa_rap_tekst}: {skrot}");
-            let agent_r = ot.get_item(&r, "cel")?;
-            let nazwa_rap2 = ot.get_item(&rap, "nazwa")?;
-            let blad_rap = ot.get_opt(&rap, "blad")?;
-            let blad_bool = ot.prawda(&blad_rap)?;
-            let blad = ot.bool_obiekt(blad_bool);
-            let sciezka = self
-                .dane
-                .join("profiles")
-                .join(profil)
-                .join("cron")
-                .join("output")
-                .join(zadanie)
-                .join(format!("{stem}.md"));
-            let plik = ot.tekst_obiekt(&sciezka.to_string_lossy());
-            let typ = ot.tekst_obiekt("rutyna");
-            let dane = ot.slownik_obiekt(vec![
-                ("typ".to_string(), typ),
-                ("agent".to_string(), agent_r),
-                ("nazwa".to_string(), nazwa_rap2),
-                ("blad".to_string(), blad),
-                ("plik".to_string(), plik),
-            ])?;
-            let w = ot.db_dodaj_raport(
-                &self.db,
-                &wid,
-                RaportDoDodania {
-                    tekst: tekst.clone(),
-                    klucz: klucz_rap,
-                    at,
-                    otwarty,
-                    podglad,
-                    dane,
-                },
-            )?;
-            if !ot.prawda(&w)? {
-                continue;
-            }
-            dodane += 1;
-            let agent_r2 = ot.get_item(&r, "cel")?;
-            let dane_os = ot.slownik_obiekt(vec![
-                ("watek_id".to_string(), wid.clone()),
-                ("agent".to_string(), agent_r2),
-            ])?;
-            ot.hub_nadaj_watek(&self.hub, "watek.os", &dane_os, &wid)?;
-            let mut watek_pary = Vec::new();
-            for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
-                watek_pary.push((k.to_string(), ot.get_opt(&w, k)?));
-            }
-            let watek = ot.slownik_obiekt(watek_pary)?;
-            let dane_zmiana = ot.slownik_obiekt(vec![("watek".to_string(), watek)])?;
-            ot.hub_nadaj(&self.hub, "watek.zmiana", &dane_zmiana)?;
-        }
-        if dodane > 0 {
-            let tekst = format!("jarvo-hq: raporty rutyn w wątkach rozmówców: {dodane}");
-            ot.log(&self.log, &tekst)?;
-        }
-        Ok(dodane)
-    }
-
-    /// Stan rozmówcy Hermesa na podstawie przebiegów wątku i dzierżawy obcej tury.
-    pub fn stan_hermes<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O) -> Result<O, C::Blad> {
-        let watek_get = ot.get_opt(r, "watek_id")?;
-        let przebiegi = if ot.prawda(&watek_get)? {
-            let wid = ot.get_item(r, "watek_id")?;
-            ot.db_przebiegi_watku(&self.db, &wid)?
-        } else {
-            ot.lista_obiekt(Vec::new())?
-        };
-        let lista_przebiegow = ot.iteruj(&przebiegi)?;
-        let czeka_na_zgode = ot.tekst_obiekt("czeka_na_zgode");
-        for p in &lista_przebiegow {
-            let stan = ot.get_item(p, "stan")?;
-            if ot.rowne(&stan, &czeka_na_zgode)? {
-                let wartosc = ot.tekst_obiekt("czeka");
-                return ot.slownik_obiekt(vec![("stan".to_string(), wartosc)]);
-            }
-        }
-        for p in &lista_przebiegow {
-            let stan = ot.get_item(p, "stan")?;
-            if ot.aktywne(&stan)? {
-                let wartosc = ot.tekst_obiekt("pracuje");
-                return ot.slownik_obiekt(vec![("stan".to_string(), wartosc)]);
-            }
-        }
-        if ot.prawda(&przebiegi)? {
-            let n = ot.dlugosc(&przebiegi)?;
-            let kolejka = ot.tekst_obiekt("kolejka");
-            let czeka = ot.int_obiekt(n);
-            return ot.slownik_obiekt(vec![("stan".to_string(), kolejka), ("czeka".to_string(), czeka)]);
-        }
-        if let Some(czytnik) = self.czytnik.clone() {
-            let watek_get2 = ot.get_opt(r, "watek_id")?;
-            if ot.prawda(&watek_get2)? {
-                let wid = ot.get_item(r, "watek_id")?;
-                let agent = ot.get_item(r, "cel")?;
-                let sesje_obj = ot.db_sesje_watku(&self.db, &wid, &agent)?;
-                let sesje = ot.iteruj(&sesje_obj)?;
-                let mut rodowod_el = Vec::with_capacity(sesje.len());
-                for s in &sesje {
-                    rodowod_el.push(ot.get_item(s, "sesja_id")?);
-                }
-                let rodowod = ot.lista_obiekt(rodowod_el)?;
-                if ot.prawda(&rodowod)? {
-                    let agent2 = ot.get_item(r, "cel")?;
-                    let teraz = ot.zegar(&self.zegar)?;
-                    match ot.czytnik_dzierzawa(&czytnik, &agent2, &rodowod, teraz) {
-                        Ok(v) => {
-                            if ot.prawda(&v)? {
-                                let pracuje = ot.tekst_obiekt("pracuje");
-                                return ot.slownik_obiekt(vec![("stan".to_string(), pracuje)]);
-                            }
-                        }
-                        Err(e) if e.czy_value_lub_runtime() => {}
-                        Err(e) => return Err(e),
-                    }
-                }
-            }
-        }
-        let watek_get3 = ot.get_opt(r, "watek_id")?;
-        let w = if ot.prawda(&watek_get3)? {
-            let wid = ot.get_item(r, "watek_id")?;
-            ot.db_watek(&self.db, &wid)?
+            ot.db_watek(&db, &wid)?
         } else {
             ot.zadne()
         };
-        let w_or_pusty = if ot.prawda(&w)? {
+        let klucz_stany = ot.get_item(&r, "klucz")?;
+        let dom_stany = ot.slownik_obiekt(Vec::new())?;
+        let st = ot.get_klucz_domyslny(&stany, &klucz_stany, &dom_stany)?;
+        let klucz_out = ot.get_item(&r, "klucz")?;
+        let nazwa = ot.get_item(&r, "nazwa")?;
+        let nazwa_en_raw = ot.get_item(&r, "nazwa_en")?;
+        let nazwa_en = if ot.prawda(&nazwa_en_raw)? {
+            nazwa_en_raw
+        } else {
+            ot.get_item(&r, "nazwa")?
+        };
+        let pusty_tekst = ot.tekst_obiekt("");
+        let opis = ot.get(&k, "opis", &pusty_tekst)?;
+        let opis_en = ot.get(&k, "opis_en", &pusty_tekst)?;
+        let zaplecze = ot.get_item(&r, "zaplecze")?;
+        let cel = ot.get_item(&r, "cel")?;
+        let pokoj = ot.get(&k, "pokoj", &pusty_tekst)?;
+        let kolejnosc_proba = ot.get_item(&r, "kolejnosc_wlasna")?;
+        let kolejnosc = if ot.czy_none(&kolejnosc_proba) {
+            ot.get_item(&r, "kolejnosc")?
+        } else {
+            ot.get_item(&r, "kolejnosc_wlasna")?
+        };
+        let potwierdzenia_raw = ot.get_opt(&k, "potwierdzenia")?;
+        let potwierdzenia_bool = ot.prawda(&potwierdzenia_raw)?;
+        let potwierdzenia = ot.bool_obiekt(potwierdzenia_bool);
+        let watek_id_out = ot.get_opt(&r, "watek_id")?;
+        let stan = ot.get_item(&r, "stan")?;
+        let stan_od = ot.get_opt(&r, "stan_od")?;
+        let czeka_dom = ot.int_obiekt(0);
+        let czeka = ot.get(&st, "czeka", &czeka_dom)?;
+        let powod_st = ot.get_opt(&st, "powod")?;
+        let powod = if ot.prawda(&powod_st)? {
+            powod_st
+        } else {
+            let blad_k = ot.get_opt(&k, "blad")?;
+            if ot.prawda(&blad_k)? {
+                blad_k
+            } else {
+                ot.tekst_obiekt("")
+            }
+        };
+        let terminal_od = ot.get_opt(&st, "terminal_od")?;
+        let limit_do = ot.get_opt(&st, "limit_do")?;
+        let w_pusty1 = if ot.prawda(&w)? {
+            w.clone()
+        } else {
+            ot.slownik_obiekt(Vec::new())?
+        };
+        let nieprzeczytane_dom = ot.int_obiekt(0);
+        let nieprzeczytane = ot.get(&w_pusty1, "nieprzeczytane", &nieprzeczytane_dom)?;
+        let w_pusty2 = if ot.prawda(&w)? {
+            w.clone()
+        } else {
+            ot.slownik_obiekt(Vec::new())?
+        };
+        let podglad = ot.get(&w_pusty2, "podglad", &pusty_tekst)?;
+        let w_pusty3 = if ot.prawda(&w)? {
             w
         } else {
             ot.slownik_obiekt(Vec::new())?
         };
-        let status = ot.get_opt(&w_or_pusty, "status")?;
-        let czeka = ot.tekst_obiekt("czeka");
-        let stan = if ot.rowne(&status, &czeka)? { "czeka" } else { "wolny" };
-        let stan_obj = ot.tekst_obiekt(stan);
-        ot.slownik_obiekt(vec![("stan".to_string(), stan_obj)])
-    }
-
-    /// Stan rozmówcy omp na podstawie wpisu i `omp.stan`.
-    pub fn stan_omp<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O, wpisy: &O) -> Result<O, C::Blad> {
-        let klucz = self.klucz_tekst(ot, r)?;
-        mapa_remove(&mut self._tury, &klucz);
-        let cel = ot.get_item(r, "cel")?;
-        let w = ot.get_klucz(wpisy, &cel)?;
-        if ot.czy_none(&w) {
-            let offline = ot.tekst_obiekt("offline");
-            let powod = ot.tekst_obiekt("brak wpisu");
-            return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
-        }
-        let st = match ot.omp_stan(self.omp.as_ref(), &w) {
-            Ok(st) => st,
-            Err(e) if e.czy_zwykly_wyjatek() => {
-                let offline = ot.tekst_obiekt("offline");
-                let powod = ot.tekst_obiekt(&e.nazwa_wyjatku());
-                return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
-            }
-            Err(e) => return Err(e),
-        };
-        let stan1 = ot.get_opt(&st, "stan")?;
-        let pracuje = ot.tekst_obiekt("pracuje");
-        let mut tura = ot.zadne();
-        if ot.rowne(&stan1, &pracuje)? {
-            let tura1 = ot.get_opt(&st, "tura")?;
-            if ot.czy_slownik(&tura1)? {
-                tura = ot.get_opt(&st, "tura")?;
-            }
-        }
-        if ot.prawda(&tura)? {
-            let id_tury = ot.get_opt(&tura, "id")?;
-            if ot.prawda(&id_tury)? {
-                let watek_get = ot.get_opt(r, "watek_id")?;
-                if ot.prawda(&watek_get)? {
-                    let watek_id = ot.get_item(r, "watek_id")?;
-                    let agent = ot.get_item(r, "klucz")?;
-                    let tura_kopia = ot.kopia_slownika(&tura)?;
-                    let wartosc = ot.slownik_obiekt(vec![
-                        ("watek_id".to_string(), watek_id),
-                        ("agent".to_string(), agent),
-                        ("tura".to_string(), tura_kopia),
-                    ])?;
-                    let klucz2 = self.klucz_tekst(ot, r)?;
-                    mapa_set(&mut self._tury, klucz2, wartosc);
-                }
-            }
-        }
-        let stan_warunek = ot.get_opt(&st, "stan")?;
-        let stan = if ot.stan_znany(&stan_warunek)? {
-            ot.get_opt(&st, "stan")?
-        } else {
-            ot.tekst_obiekt("offline")
-        };
-        let czeka_raw = ot.get_opt(&st, "czeka")?;
-        let czeka_obj = if ot.prawda(&czeka_raw)? {
-            czeka_raw
-        } else {
-            ot.int_obiekt(0)
-        };
-        let czeka_liczba = ot.i64(&czeka_obj)?;
-        let czeka = ot.int_obiekt(czeka_liczba);
-        let powod_raw = ot.get_opt(&st, "powod")?;
-        let powod = if ot.prawda(&powod_raw)? {
-            powod_raw
-        } else {
-            ot.tekst_obiekt("")
-        };
-        let terminal_od = ot.get_opt(&st, "terminal_od")?;
-        let limit_do = ot.get_opt(&st, "limit_do")?;
-        ot.slownik_obiekt(vec![
+        let aktywnosc_at = ot.get_opt(&w_pusty3, "aktywnosc_at")?;
+        let temat = ot.bool_obiekt(false);
+        let mut slownik = ot.slownik_obiekt(vec![
+            ("klucz".to_string(), klucz_out),
+            ("nazwa".to_string(), nazwa),
+            ("nazwa_en".to_string(), nazwa_en),
+            ("opis".to_string(), opis),
+            ("opis_en".to_string(), opis_en),
+            ("zaplecze".to_string(), zaplecze),
+            ("cel".to_string(), cel),
+            ("pokoj".to_string(), pokoj),
+            ("temat".to_string(), temat),
+            ("kolejnosc".to_string(), kolejnosc),
+            ("potwierdzenia".to_string(), potwierdzenia),
+            ("watek_id".to_string(), watek_id_out),
             ("stan".to_string(), stan),
+            ("stan_od".to_string(), stan_od),
             ("czeka".to_string(), czeka),
             ("powod".to_string(), powod),
             ("terminal_od".to_string(), terminal_od),
             ("limit_do".to_string(), limit_do),
-        ])
-    }
-
-    /// Trwające tury sesji omp z ostatniej rundy stanów.
-    pub fn tury_omp(&self) -> Vec<O> {
-        self._tury.iter().map(|(_, v)| v.clone()).collect()
-    }
-
-    /// `omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar).
-    pub fn wpisy_omp<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<O, C::Blad> {
-        let Some(omp) = self.omp.clone() else {
-            return ot.slownik_obiekt(Vec::new());
-        };
-        let plik_attr = ot.omp_plik_konfiguracji(&omp)?;
-        let nazwa = ot.fspath(&plik_attr)?;
-        let plik = self.dane.join("jarvo").join("konfig").join(nazwa);
-        let syg = ot.stat_sciezki(&plik)?.map(|s| SygKonfiguracji {
-            ino: s.ino,
-            mtime_ns: s.mtime_ns,
-            size: s.size,
-        });
-        if syg.is_none() || syg != self._wpisy_syg {
-            match ot.omp_wpisy(&omp, &self.dane) {
-                Ok(w) => {
-                    self._wpisy = w;
-                    self._wpisy_syg = syg;
-                }
-                Err(e) if e.czy_zwykly_wyjatek() => {
-                    self._wpisy = ot.slownik_obiekt(Vec::new())?;
-                    self._wpisy_syg = None;
-                }
-                Err(e) => return Err(e),
+            ("nieprzeczytane".to_string(), nieprzeczytane),
+            ("podglad".to_string(), podglad),
+            ("aktywnosc_at".to_string(), aktywnosc_at),
+        ])?;
+        let podagenci = attr(ot, ja, "podagenci")?;
+        let omp_tekst = ot.tekst_obiekt("omp");
+        if !ot.czy_none(&podagenci) {
+            let zaplecze2 = ot.get_item(&r, "zaplecze")?;
+            if ot.rowne(&zaplecze2, &omp_tekst)? {
+                let klucz2 = ot.get_item(&r, "klucz")?;
+                let stan_pod = ot.podagenci_stan(&podagenci, &klucz2)?;
+                ot.aktualizuj_slownik(&mut slownik, &stan_pod)?;
             }
         }
-        Ok(self._wpisy.clone())
+        out.push(slownik);
     }
+    ot.lista_obiekt(out)
+}
 
-    /// Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie.
-    pub fn plik_sesji<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, w: &O) -> Result<O, C::Blad> {
+/// Raporty rutyn do wątków rozmowców floty; zwraca liczbę dodanych wpisów.
+pub fn raporty<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, raporty: &C::Obiekt) -> Result<i64, C::Blad> {
+    let lista_attr = attr(ot, ja, "_lista")?;
+    let mut rozmowcy = ot.slownik_obiekt(Vec::new())?;
+    let hermes = ot.tekst_obiekt("hermes");
+    for r in ot.iteruj(&lista_attr)? {
+        let zaplecze = ot.get_opt(&r, "zaplecze")?;
+        if ot.rowne(&zaplecze, &hermes)? {
+            let profil_get = ot.get_opt(&r, "profil")?;
+            if ot.prawda(&profil_get)? {
+                let profil = ot.get_item(&r, "profil")?;
+                ot.ustaw_item_klucz(&mut rozmowcy, profil, r)?;
+            }
+        }
+    }
+    let elementy = ot.iteruj(raporty)?;
+    let mut pary: Vec<(f64, C::Obiekt)> = Vec::with_capacity(elementy.len());
+    for rap in elementy {
+        let ts_obj = ot.get_item(&rap, "ts")?;
+        let ts = ot.f64(&ts_obj)?;
+        pary.push((ts, rap));
+    }
+    pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut dodane = 0i64;
+    for (_, rap) in pary {
+        let profil_rap = ot.get_opt(&rap, "profil")?;
         let zadne = ot.zadne();
-        let katalog = ot.getattr(w, "sesje", Some(&zadne))?;
-        if ot.czy_none(&katalog) {
-            return ot.omp_plik_sesji(self.omp.as_ref(), w);
-        }
-        let s = ot.stat_obiekt(&katalog)?;
-        let syg = if let Some(s) = s {
-            Some(SygKatalogu {
-                katalog: ot.tekst(&katalog)?,
-                ino: s.ino,
-                mtime_ns: s.mtime_ns,
-            })
+        let k = ot.get_klucz_domyslny(&rozmowcy, &profil_rap, &zadne)?;
+        let r = if ot.prawda(&k)? {
+            let klucz_k = ot.get_item(&k, "klucz")?;
+            let db = attr(ot, ja, "db")?;
+            ot.db_rozmowca(&db, &klucz_k)?
         } else {
-            None
+            ot.zadne()
         };
-        let klucz_obj = ot.getattr(w, "klucz", None)?;
-        let klucz = ot.tekst(&klucz_obj)?;
-        if let Some((stary_syg, stary_plik)) = mapa_get(&self._sesje_pliki, &klucz)
-            && syg.is_some()
-            && stary_syg == &syg
-        {
-            return Ok(stary_plik.clone());
+        if !ot.prawda(&r)? {
+            continue;
         }
-        let plik = ot.omp_plik_sesji(self.omp.as_ref(), w)?;
-        let klucz_obj2 = ot.getattr(w, "klucz", None)?;
-        let klucz2 = ot.tekst(&klucz_obj2)?;
-        mapa_set(&mut self._sesje_pliki, klucz2, (syg, plik.clone()));
-        Ok(plik)
+        let watek_id_opt = ot.get_opt(&r, "watek_id")?;
+        if !ot.prawda(&watek_id_opt)? {
+            continue;
+        }
+        let usuniety = ot.get_opt(&r, "usuniety_at")?;
+        if ot.prawda(&usuniety)? {
+            continue;
+        }
+        let tekst = ot.do_rozmowy_raport(&rap)?;
+        if !ot.prawda(&tekst)? {
+            continue;
+        }
+        let wid = ot.get_item(&r, "watek_id")?;
+        let db = attr(ot, ja, "db")?;
+        let ostatni = ot.db_wpisy_limit(&db, &wid, 1)?;
+        let ts_rap = ot.get_item(&rap, "ts")?;
+        let mut at = ot.f64(&ts_rap)?;
+        for w in ot.iteruj(&ostatni)? {
+            let utw = ot.get_item(&w, "utworzony_at")?;
+            let x = ot.f64(&utw)?;
+            if x > at {
+                at = x;
+            }
+        }
+        let id_obj = ot.get_item(&rap, "id")?;
+        let id_tekst = ot.tekst(&id_obj)?;
+        let czesci: Vec<&str> = id_tekst.splitn(3, '/').collect();
+        if czesci.len() != 3 {
+            let ile = czesci.len();
+            let komunikat = format!("not enough values to unpack (expected 3, got {ile})");
+            return Err(ot.blad_wartosci(&komunikat));
+        }
+        let (profil, zadanie, stem) = (czesci[0], czesci[1], czesci[2]);
+        let id_obj2 = ot.get_item(&rap, "id")?;
+        let klucz_rap = format!("raport:{}", ot.tekst(&id_obj2)?);
+        let hub = attr(ot, ja, "hub")?;
+        let subskrybowane = ot.hub_subskrybowane_watki(&hub)?;
+        let otwarty = ot.zawiera(&subskrybowane, &wid)?;
+        let nazwa_r = ot.get_item(&r, "nazwa")?;
+        let nazwa_rap = ot.get_item(&rap, "nazwa")?;
+        let nazwa_r_t = ot.tekst(&nazwa_r)?;
+        let nazwa_rap_t = ot.tekst(&nazwa_rap)?;
+        let czesci_tekstu = ot.wywolaj_metode0(&tekst, "split")?;
+        let sklejone = ot.sklej_spacja(&czesci_tekstu)?;
+        let skrot: String = sklejone.chars().take(120).collect();
+        let podglad = format!("{nazwa_r_t} · {nazwa_rap_t}: {skrot}");
+        let agent_r = ot.get_item(&r, "cel")?;
+        let nazwa_rap2 = ot.get_item(&rap, "nazwa")?;
+        let blad_rap = ot.get_opt(&rap, "blad")?;
+        let blad_bool = ot.prawda(&blad_rap)?;
+        let blad = ot.bool_obiekt(blad_bool);
+        let dane = attr(ot, ja, "dane")?;
+        let mut sciezka = podziel_tekst(ot, &dane, "profiles")?;
+        sciezka = podziel_tekst(ot, &sciezka, profil)?;
+        sciezka = podziel_tekst(ot, &sciezka, "cron")?;
+        sciezka = podziel_tekst(ot, &sciezka, "output")?;
+        sciezka = podziel_tekst(ot, &sciezka, zadanie)?;
+        let nazwa_pliku = format!("{stem}.md");
+        sciezka = podziel_tekst(ot, &sciezka, &nazwa_pliku)?;
+        let sciezka_tekst = ot.tekst(&sciezka)?;
+        let plik = ot.tekst_obiekt(&sciezka_tekst);
+        let typ = ot.tekst_obiekt("rutyna");
+        let dane_rap = ot.slownik_obiekt(vec![
+            ("typ".to_string(), typ),
+            ("agent".to_string(), agent_r),
+            ("nazwa".to_string(), nazwa_rap2),
+            ("blad".to_string(), blad),
+            ("plik".to_string(), plik),
+        ])?;
+        let w = ot.db_dodaj_raport(
+            &db,
+            &wid,
+            RaportDoDodania {
+                tekst: tekst.clone(),
+                klucz: klucz_rap,
+                at,
+                otwarty,
+                podglad,
+                dane: dane_rap,
+            },
+        )?;
+        if !ot.prawda(&w)? {
+            continue;
+        }
+        dodane += 1;
+        let agent_r2 = ot.get_item(&r, "cel")?;
+        let dane_os = ot.slownik_obiekt(vec![
+            ("watek_id".to_string(), wid.clone()),
+            ("agent".to_string(), agent_r2),
+        ])?;
+        ot.hub_nadaj_watek(&hub, "watek.os", &dane_os, &wid)?;
+        let mut watek_pary = Vec::new();
+        for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
+            watek_pary.push((k.to_string(), ot.get_opt(&w, k)?));
+        }
+        let watek = ot.slownik_obiekt(watek_pary)?;
+        let dane_zmiana = ot.slownik_obiekt(vec![("watek".to_string(), watek)])?;
+        ot.hub_nadaj(&hub, "watek.zmiana", &dane_zmiana)?;
     }
+    if dodane > 0 {
+        let log = attr(ot, ja, "log")?;
+        let tekst = format!("jarvo-hq: raporty rutyn w wątkach rozmówców: {dodane}");
+        ot.log(&log, &tekst)?;
+    }
+    Ok(dodane)
+}
 
-    /// Sygnatura plików, których zmiana zmienia stan albo oś rozmówców omp.
-    pub fn sygnatura_omp<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<O, C::Blad> {
-        let wpisy = self.wpisy_omp(ot)?;
-        let mut out = Vec::new();
-        let cele = self._cele_omp.clone();
-        for cel in cele {
-            let w = ot.get_klucz(&wpisy, &cel)?;
-            if ot.czy_none(&w) {
-                continue;
+/// Stan rozmówcy Hermesa na podstawie przebiegów wątku i dzierżawy obcej tury.
+pub fn stan_hermes<C: Otoczenie>(
+    ot: &mut C,
+    ja: &mut C::Obiekt,
+    r: &C::Obiekt,
+) -> Result<C::Obiekt, C::Blad> {
+    let watek_get = ot.get_opt(r, "watek_id")?;
+    let przebiegi = if ot.prawda(&watek_get)? {
+        let wid = ot.get_item(r, "watek_id")?;
+        let db = attr(ot, ja, "db")?;
+        ot.db_przebiegi_watku(&db, &wid)?
+    } else {
+        ot.lista_obiekt(Vec::new())?
+    };
+    let czeka_na_zgode = ot.tekst_obiekt("czeka_na_zgode");
+    for p in ot.iteruj(&przebiegi)? {
+        let stan = ot.get_item(&p, "stan")?;
+        if ot.rowne(&stan, &czeka_na_zgode)? {
+            let wartosc = ot.tekst_obiekt("czeka");
+            return ot.slownik_obiekt(vec![("stan".to_string(), wartosc)]);
+        }
+    }
+    for p in ot.iteruj(&przebiegi)? {
+        let stan = ot.get_item(&p, "stan")?;
+        if ot.aktywne(&stan)? {
+            let wartosc = ot.tekst_obiekt("pracuje");
+            return ot.slownik_obiekt(vec![("stan".to_string(), wartosc)]);
+        }
+    }
+    if ot.prawda(&przebiegi)? {
+        let n = ot.dlugosc(&przebiegi)?;
+        let kolejka = ot.tekst_obiekt("kolejka");
+        let czeka = ot.int_obiekt(n);
+        return ot.slownik_obiekt(vec![
+            ("stan".to_string(), kolejka),
+            ("czeka".to_string(), czeka),
+        ]);
+    }
+    let czytnik = attr(ot, ja, "czytnik")?;
+    if !ot.czy_none(&czytnik) {
+        let watek_get2 = ot.get_opt(r, "watek_id")?;
+        if ot.prawda(&watek_get2)? {
+            let db = attr(ot, ja, "db")?;
+            let wid = ot.get_item(r, "watek_id")?;
+            let agent = ot.get_item(r, "cel")?;
+            let sesje = ot.db_sesje_watku(&db, &wid, &agent)?;
+            let mut rodowod_el = Vec::new();
+            for s in ot.iteruj(&sesje)? {
+                rodowod_el.push(ot.get_item(&s, "sesja_id")?);
             }
-            let pusty = ot.tekst_obiekt("");
-            let blad = ot.getattr(&w, "blad", Some(&pusty))?;
-            if ot.prawda(&blad)? {
-                continue;
-            }
-            let skrzynka = ot.getattr(&w, "skrzynka", None)?;
-            if ot.czy_none(&skrzynka) {
-                continue;
-            }
-            let plik_stanu = ot.getattr(&w, "plik_stanu", None)?;
-            let nowe = ot.getattr(&w, "nowe", None)?;
-            let zrobione = ot.getattr(&w, "zrobione", None)?;
-            let bledy = ot.getattr(&w, "bledy", None)?;
-            let sesja = self.plik_sesji(ot, &w)?;
-            for p in [plik_stanu, nowe, zrobione, bledy, sesja] {
-                if ot.czy_none(&p) {
-                    continue;
+            let rodowod = ot.lista_obiekt(rodowod_el)?;
+            if ot.prawda(&rodowod)? {
+                let agent2 = ot.get_item(r, "cel")?;
+                let zegar = attr(ot, ja, "zegar")?;
+                let teraz = ot.wywolaj_obiekt(&zegar)?;
+                match ot.czytnik_dzierzawa(&czytnik, &agent2, &rodowod, &teraz) {
+                    Ok(v) => {
+                        if ot.prawda(&v)? {
+                            let pracuje = ot.tekst_obiekt("pracuje");
+                            return ot.slownik_obiekt(vec![("stan".to_string(), pracuje)]);
+                        }
+                    }
+                    Err(e) if e.czy_value_lub_runtime() => {}
+                    Err(e) => return Err(e),
                 }
-                let stat = ot.stat_obiekt(&p)?;
-                let tekst = ot.tekst(&p)?;
-                let element = match stat {
-                    Some(s) => {
-                        let plik_tekst = ot.tekst_obiekt(&tekst);
-                        let mtime = ot.int_obiekt(s.mtime_ns);
-                        let rozmiar = ot.int_obiekt(s.size);
-                        ot.krotka_obiekt(vec![plik_tekst, mtime, rozmiar])?
-                    }
-                    None => {
-                        let plik_tekst = ot.tekst_obiekt(&tekst);
-                        let zadne = ot.zadne();
-                        ot.krotka_obiekt(vec![plik_tekst, zadne.clone(), zadne])?
-                    }
-                };
-                out.push(element);
             }
         }
-        ot.krotka_obiekt(out)
     }
+    let watek_get3 = ot.get_opt(r, "watek_id")?;
+    let w = if ot.prawda(&watek_get3)? {
+        let wid = ot.get_item(r, "watek_id")?;
+        let db = attr(ot, ja, "db")?;
+        ot.db_watek(&db, &wid)?
+    } else {
+        ot.zadne()
+    };
+    let w_pusty = if ot.prawda(&w)? {
+        w
+    } else {
+        ot.slownik_obiekt(Vec::new())?
+    };
+    let status = ot.get_opt(&w_pusty, "status")?;
+    let czeka = ot.tekst_obiekt("czeka");
+    let stan = if ot.rowne(&status, &czeka)? {
+        "czeka"
+    } else {
+        "wolny"
+    };
+    let stan_obj = ot.tekst_obiekt(stan);
+    ot.slownik_obiekt(vec![("stan".to_string(), stan_obj)])
+}
 
-    /// Jedna runda stanów rozmowców.
-    pub fn stany<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, tylko_omp: bool) -> Result<Vec<O>, C::Blad> {
-        let teraz = ot.zegar(&self.zegar)?;
-        let sync_s = ot.synchronizuj_s()?;
-        if teraz - self._sync_at >= sync_s {
-            self.synchronizuj(ot)?;
+/// Stan rozmówcy omp na podstawie wpisu i `omp.stan`.
+pub fn stan_omp<C: Otoczenie>(
+    ot: &mut C,
+    ja: &mut C::Obiekt,
+    r: &C::Obiekt,
+    wpisy: &C::Obiekt,
+) -> Result<C::Obiekt, C::Blad> {
+    let tury_attr = attr(ot, ja, "_tury")?;
+    let klucz_r = ot.get_item(r, "klucz")?;
+    let mut tury_attr = tury_attr;
+    ot.pop_klucz(&mut tury_attr, &klucz_r)?;
+    ustaw_attr(ot, ja, "_tury", tury_attr)?;
+    let cel = ot.get_item(r, "cel")?;
+    let w = ot.get_klucz(wpisy, &cel)?;
+    if ot.czy_none(&w) {
+        let offline = ot.tekst_obiekt("offline");
+        let powod = ot.tekst_obiekt("brak wpisu");
+        return ot.slownik_obiekt(vec![
+            ("stan".to_string(), offline),
+            ("powod".to_string(), powod),
+        ]);
+    }
+    let wynik_stanu = match attr(ot, ja, "omp") {
+        Ok(omp) => ot.omp_stan(&omp, &w),
+        Err(e) => Err(e),
+    };
+    let st = match wynik_stanu {
+        Ok(st) => st,
+        Err(e) if e.czy_zwykly_wyjatek() => {
+            let offline = ot.tekst_obiekt("offline");
+            let powod = ot.tekst_obiekt(&e.nazwa_wyjatku());
+            return ot.slownik_obiekt(vec![
+                ("stan".to_string(), offline),
+                ("powod".to_string(), powod),
+            ]);
         }
-        let wpisy = self.wpisy_omp(ot)?;
-        let mut zmienione = Vec::new();
-        let rozmowcy_obj = ot.db_rozmowcy(&self.db)?;
-        let rozmowcy = ot.iteruj(&rozmowcy_obj)?;
-        let mut watki: Vec<String> = Vec::new();
-        for r in &rozmowcy {
+        Err(e) => return Err(e),
+    };
+    let stan1 = ot.get_opt(&st, "stan")?;
+    let pracuje = ot.tekst_obiekt("pracuje");
+    let tura = if ot.rowne(&stan1, &pracuje)? {
+        let tura1 = ot.get_opt(&st, "tura")?;
+        if ot.czy_slownik(&tura1)? {
+            ot.get_opt(&st, "tura")?
+        } else {
+            ot.zadne()
+        }
+    } else {
+        ot.zadne()
+    };
+    if ot.prawda(&tura)? {
+        let id_tury = ot.get_opt(&tura, "id")?;
+        if ot.prawda(&id_tury)? {
             let watek_get = ot.get_opt(r, "watek_id")?;
             if ot.prawda(&watek_get)? {
+                let tury_attr = attr(ot, ja, "_tury")?;
+                let klucz_t = ot.get_item(r, "klucz")?;
                 let watek_id = ot.get_item(r, "watek_id")?;
-                let tekst = ot.tekst(&watek_id)?;
-                if !watki.contains(&tekst) {
-                    watki.push(tekst);
-                }
-            }
-        }
-        self.watki = watki;
-        let mut cele = Vec::new();
-        for r in &rozmowcy {
-            let zaplecze = ot.get_item(r, "zaplecze")?;
-            let omp = ot.tekst_obiekt("omp");
-            if ot.rowne(&zaplecze, &omp)? {
-                cele.push(ot.get_item(r, "cel")?);
-            }
-        }
-        self._cele_omp = cele;
-        for r_orig in rozmowcy {
-            let mut r = r_orig;
-            if tylko_omp {
-                let zaplecze = ot.get_item(&r, "zaplecze")?;
-                let omp = ot.tekst_obiekt("omp");
-                if !ot.rowne(&zaplecze, &omp)? {
-                    continue;
-                }
-            }
-            let zaplecze = ot.get_item(&r, "zaplecze")?;
-            let omp = ot.tekst_obiekt("omp");
-            let st = if ot.rowne(&zaplecze, &omp)? {
-                self.stan_omp(ot, &r, &wpisy)?
-            } else {
-                self.stan_hermes(ot, &r)?
-            };
-            let zaplecze2 = ot.get_item(&r, "zaplecze")?;
-            if ot.rowne(&zaplecze2, &omp)? {
-                let watek_get = ot.get_opt(&r, "watek_id")?;
-                if ot.prawda(&watek_get)? {
-                    let cel = ot.get_item(&r, "cel")?;
-                    if ot.zawiera(&wpisy, &cel)? {
-                        let cel2 = ot.get_item(&r, "cel")?;
-                        let w = ot.get_item_klucz(&wpisy, &cel2)?;
-                        self.os_omp(ot, &r, &w)?;
-                    }
-                }
-            }
-            let klucz_obj = ot.get_item(&r, "klucz")?;
-            let klucz = ot.tekst(&klucz_obj)?;
-            let stary = mapa_get(&self._stany, &klucz).cloned();
-            let klucz_obj2 = ot.get_item(&r, "klucz")?;
-            let klucz2 = ot.tekst(&klucz_obj2)?;
-            mapa_set(&mut self._stany, klucz2.clone(), st.clone());
-            let r_stan = ot.get_item(&r, "stan")?;
-            let st_stan = ot.get_item(&st, "stan")?;
-            if !ot.rowne(&r_stan, &st_stan)? {
-                let klucz3 = ot.get_item(&r, "klucz")?;
-                let st_stan2 = ot.get_item(&st, "stan")?;
-                r = ot.db_zmien_rozmowce(&self.db, &klucz3, &st_stan2)?;
-                let klucz4 = ot.get_item(&r, "klucz")?;
-                let klucz4_s = ot.tekst(&klucz4)?;
-                self._powiadomione.retain(|k| k != &klucz4_s);
-            }
-            let mut powiadom = false;
-            let st_stan3 = ot.get_item(&st, "stan")?;
-            let czeka_t = ot.tekst_obiekt("czeka");
-            let kolejka_t = ot.tekst_obiekt("kolejka");
-            if ot.rowne(&st_stan3, &czeka_t)? || ot.rowne(&st_stan3, &kolejka_t)? {
-                let klucz5 = ot.get_item(&r, "klucz")?;
-                let klucz5_s = ot.tekst(&klucz5)?;
-                if !self._powiadomione.contains(&klucz5_s) {
-                    let stan_od = ot.get_opt(&r, "stan_od")?;
-                    let od_obj = if ot.prawda(&stan_od)? {
-                        stan_od
-                    } else {
-                        ot.f64_obiekt(teraz)
-                    };
-                    let od = ot.f64(&od_obj)?;
-                    let powiadom_po = ot.powiadom_po_s()?;
-                    if teraz - od >= powiadom_po {
-                        let klucz6 = ot.get_item(&r, "klucz")?;
-                        let klucz6_s = ot.tekst(&klucz6)?;
-                        self._powiadomione.push(klucz6_s);
-                        powiadom = true;
-                    }
-                }
-            }
-            let zadne = ot.zadne();
-            let stary_obj = stary.unwrap_or(zadne);
-            let stary_rozny = !ot.rowne(&stary_obj, &st)?;
-            if stary_rozny || powiadom {
-                let klucz7 = ot.get_item(&r, "klucz")?;
-                let stan7 = ot.get_item(&st, "stan")?;
-                let stan_od7 = ot.get_opt(&r, "stan_od")?;
-                let czeka_dom = ot.int_obiekt(0);
-                let czeka7 = ot.get(&st, "czeka", &czeka_dom)?;
-                let powod_raw = ot.get_opt(&st, "powod")?;
-                let powod = if ot.prawda(&powod_raw)? {
-                    powod_raw
-                } else {
-                    ot.tekst_obiekt("")
-                };
-                let terminal_od = ot.get_opt(&st, "terminal_od")?;
-                let powiadom_obj = ot.bool_obiekt(powiadom);
-                let zdarzenie = ot.slownik_obiekt(vec![
-                    ("klucz".to_string(), klucz7),
-                    ("stan".to_string(), stan7),
-                    ("stan_od".to_string(), stan_od7),
-                    ("czeka".to_string(), czeka7),
-                    ("powod".to_string(), powod),
-                    ("terminal_od".to_string(), terminal_od),
-                    ("powiadom".to_string(), powiadom_obj),
+                let agent = ot.get_item(r, "klucz")?;
+                let tura_kopia = ot.kopia_slownika(&tura)?;
+                let wartosc = ot.slownik_obiekt(vec![
+                    ("watek_id".to_string(), watek_id),
+                    ("agent".to_string(), agent),
+                    ("tura".to_string(), tura_kopia),
                 ])?;
-                ot.hub_nadaj(&self.hub, "rozmowca.stan", &zdarzenie)?;
-                zmienione.push(zdarzenie);
+                let mut tury_attr = tury_attr;
+                ot.ustaw_item_klucz(&mut tury_attr, klucz_t, wartosc)?;
+                ustaw_attr(ot, ja, "_tury", tury_attr)?;
             }
         }
-        Ok(zmienione)
     }
+    let stan_warunek = ot.get_opt(&st, "stan")?;
+    let stan = if ot.stan_znany(&stan_warunek)? {
+        ot.get_opt(&st, "stan")?
+    } else {
+        ot.tekst_obiekt("offline")
+    };
+    let czeka_raw = ot.get_opt(&st, "czeka")?;
+    let czeka_obj = if ot.prawda(&czeka_raw)? {
+        czeka_raw
+    } else {
+        ot.int_obiekt(0)
+    };
+    let czeka_liczba = ot.i64(&czeka_obj)?;
+    let czeka = ot.int_obiekt(czeka_liczba);
+    let powod_raw = ot.get_opt(&st, "powod")?;
+    let powod = if ot.prawda(&powod_raw)? {
+        powod_raw
+    } else {
+        ot.tekst_obiekt("")
+    };
+    let terminal_od = ot.get_opt(&st, "terminal_od")?;
+    let limit_do = ot.get_opt(&st, "limit_do")?;
+    ot.slownik_obiekt(vec![
+        ("stan".to_string(), stan),
+        ("czeka".to_string(), czeka),
+        ("powod".to_string(), powod),
+        ("terminal_od".to_string(), terminal_od),
+        ("limit_do".to_string(), limit_do),
+    ])
+}
 
-    /// Obsługa przyrostu pliku sesji omp dla rozmówcy.
-    pub fn os_omp<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O, w: &O) -> Result<(), C::Blad> {
-        let (plik, s) = match self.plik_sesji(ot, w) {
-            Ok(plik) => {
-                let s = if ot.prawda(&plik)? {
-                    ot.stat_obiekt(&plik)?
-                } else {
-                    None
-                };
-                (plik, s)
+/// Trwające tury sesji omp z ostatniej rundy stanów.
+pub fn tury_omp<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let tury = attr(ot, ja, "_tury")?;
+    let wartosci = ot.wartosci(&tury)?;
+    ot.lista_obiekt(wartosci)
+}
+
+/// `omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar).
+pub fn wpisy_omp<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let omp = attr(ot, ja, "omp")?;
+    if ot.czy_none(&omp) {
+        return ot.slownik_obiekt(Vec::new());
+    }
+    let dane = attr(ot, ja, "dane")?;
+    let mut plik = podziel_tekst(ot, &dane, "jarvo")?;
+    plik = podziel_tekst(ot, &plik, "konfig")?;
+    let nazwa_konfig = ot.omp_plik_konfiguracji(&omp)?;
+    plik = ot.podziel_sciezke(&plik, &nazwa_konfig)?;
+    let syg = match ot.stat_obiekt(&plik)? {
+        Some(s) => {
+            let ino = ot.int_obiekt(s.ino as i64);
+            let mtime = ot.int_obiekt(s.mtime_ns);
+            let size = ot.int_obiekt(s.size);
+            Some(ot.krotka_obiekt(vec![ino, mtime, size])?)
+        }
+        None => None,
+    };
+    let warunek = match &syg {
+        None => true,
+        Some(syg_obj) => {
+            let stary = attr(ot, ja, "_wpisy_syg")?;
+            !ot.rowne(syg_obj, &stary)?
+        }
+    };
+    if warunek {
+        let wynik = ot.omp_wpisy(&omp, &dane);
+        let nowy_syg = match wynik {
+            Ok(w) => {
+                ustaw_attr(ot, ja, "_wpisy", w)?;
+                syg.clone()
             }
-            Err(e) if e.czy_oserror() => (ot.zadne(), None),
+            Err(e) if e.czy_zwykly_wyjatek() => {
+                let pusty = ot.slownik_obiekt(Vec::new())?;
+                ustaw_attr(ot, ja, "_wpisy", pusty)?;
+                None
+            }
             Err(e) => return Err(e),
         };
-        let syg = if let Some(s) = s {
-            Some(SygPliku {
-                plik: ot.tekst(&plik)?,
-                ino: s.ino,
-                mtime_ns: s.mtime_ns,
-                size: s.size,
-            })
-        } else {
-            None
+        let syg_attr = match nowy_syg {
+            Some(s) => s,
+            None => ot.zadne(),
         };
-        let klucz_obj = ot.get_item(r, "klucz")?;
-        let klucz = ot.tekst(&klucz_obj)?;
-        let stara = mapa_get(&self._pliki, &klucz).cloned();
-        if let Some((stary_syg, _)) = &stara
-            && stary_syg == &syg
-        {
+        ustaw_attr(ot, ja, "_wpisy_syg", syg_attr)?;
+    }
+    attr(ot, ja, "_wpisy")
+}
+
+/// Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie.
+pub fn plik_sesji<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, w: &C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let zadne = ot.zadne();
+    let katalog = ot.getattr(w, "sesje", Some(&zadne))?;
+    if ot.czy_none(&katalog) {
+        let omp = attr(ot, ja, "omp")?;
+        return ot.omp_plik_sesji(&omp, w);
+    }
+    let s = ot.stat_obiekt(&katalog)?;
+    let syg = match s {
+        Some(s) => {
+            let katalog_t = ot.tekst(&katalog)?;
+            let kt = ot.tekst_obiekt(&katalog_t);
+            let ino = ot.int_obiekt(s.ino as i64);
+            let mtime = ot.int_obiekt(s.mtime_ns);
+            Some(ot.krotka_obiekt(vec![kt, ino, mtime])?)
+        }
+        None => None,
+    };
+    let sesje_pliki = attr(ot, ja, "_sesje_pliki")?;
+    let klucz = ot.getattr(w, "klucz", None)?;
+    let stary = ot.get_klucz(&sesje_pliki, &klucz)?;
+    if !ot.czy_none(&stary) {
+        if let Some(syg_obj) = &syg {
+            let stary_syg = ot.get_indeks(&stary, 0)?;
+            if ot.rowne(&stary_syg, syg_obj)? {
+                return ot.get_indeks(&stary, 1);
+            }
+        }
+    }
+    let omp = attr(ot, ja, "omp")?;
+    let plik = ot.omp_plik_sesji(&omp, w)?;
+    let mut mapa = attr(ot, ja, "_sesje_pliki")?;
+    let klucz2 = ot.getattr(w, "klucz", None)?;
+    let syg_obj = match syg {
+        Some(s) => s,
+        None => ot.zadne(),
+    };
+    let para = ot.krotka_obiekt(vec![syg_obj, plik.clone()])?;
+    ot.ustaw_item_klucz(&mut mapa, klucz2, para)?;
+    ustaw_attr(ot, ja, "_sesje_pliki", mapa)?;
+    Ok(plik)
+}
+
+/// Sygnatura plików, których zmiana zmienia stan albo oś rozmówców omp.
+pub fn sygnatura_omp<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt) -> Result<C::Obiekt, C::Blad> {
+    let wpisy = metoda(ot, ja, "wpisy_omp", Vec::new())?;
+    let mut out = Vec::new();
+    let cele = attr(ot, ja, "_cele_omp")?;
+    let pusty = ot.tekst_obiekt("");
+    for cel in ot.iteruj(&cele)? {
+        let w = ot.get_klucz(&wpisy, &cel)?;
+        if ot.czy_none(&w) {
+            continue;
+        }
+        let blad = ot.getattr(&w, "blad", Some(&pusty))?;
+        if ot.prawda(&blad)? {
+            continue;
+        }
+        let skrzynka = ot.getattr(&w, "skrzynka", None)?;
+        if ot.czy_none(&skrzynka) {
+            continue;
+        }
+        let plik_stanu = ot.getattr(&w, "plik_stanu", None)?;
+        let nowe = ot.getattr(&w, "nowe", None)?;
+        let zrobione = ot.getattr(&w, "zrobione", None)?;
+        let bledy = ot.getattr(&w, "bledy", None)?;
+        let sesja = metoda(ot, ja, "_plik_sesji", vec![w.clone()])?;
+        for p in [plik_stanu, nowe, zrobione, bledy, sesja] {
+            if ot.czy_none(&p) {
+                continue;
+            }
+            let stat = ot.stat_obiekt(&p)?;
+            let tekst_p = ot.tekst(&p)?;
+            let element = match stat {
+                Some(s) => {
+                    let pt = ot.tekst_obiekt(&tekst_p);
+                    let mtime = ot.int_obiekt(s.mtime_ns);
+                    let rozmiar = ot.int_obiekt(s.size);
+                    ot.krotka_obiekt(vec![pt, mtime, rozmiar])?
+                }
+                None => {
+                    let pt = ot.tekst_obiekt(&tekst_p);
+                    let zadne = ot.zadne();
+                    ot.krotka_obiekt(vec![pt, zadne.clone(), zadne])?
+                }
+            };
+            out.push(element);
+        }
+    }
+    ot.krotka_obiekt(out)
+}
+
+/// Jedna runda stanów rozmowców.
+pub fn stany<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, tylko_omp: bool) -> Result<C::Obiekt, C::Blad> {
+    let zegar = attr(ot, ja, "zegar")?;
+    let teraz_obj = ot.wywolaj_obiekt(&zegar)?;
+    let teraz = ot.f64(&teraz_obj)?;
+    let sync_attr = attr(ot, ja, "_sync_at")?;
+    let sync_at = ot.f64(&sync_attr)?;
+    let sync_s = ot.synchronizuj_s()?;
+    if teraz - sync_at >= sync_s {
+        metoda(ot, ja, "synchronizuj", Vec::new())?;
+    }
+    let wpisy = metoda(ot, ja, "wpisy_omp", Vec::new())?;
+    let mut zmienione = Vec::new();
+    let db = attr(ot, ja, "db")?;
+    let rozmowcy = ot.db_rozmowcy(&db)?;
+    let mut watki_vec = Vec::new();
+    for r in ot.iteruj(&rozmowcy)? {
+        let watek_get = ot.get_opt(&r, "watek_id")?;
+        if ot.prawda(&watek_get)? {
+            watki_vec.push(ot.get_item(&r, "watek_id")?);
+        }
+    }
+    let watki_obj = ot.frozenset_obiekt(watki_vec)?;
+    ustaw_attr(ot, ja, "watki", watki_obj)?;
+    let omp_tekst = ot.tekst_obiekt("omp");
+    let mut cele_vec = Vec::new();
+    for r in ot.iteruj(&rozmowcy)? {
+        let zaplecze = ot.get_item(&r, "zaplecze")?;
+        if ot.rowne(&zaplecze, &omp_tekst)? {
+            cele_vec.push(ot.get_item(&r, "cel")?);
+        }
+    }
+    let cele_obj = ot.lista_obiekt(cele_vec)?;
+    ustaw_attr(ot, ja, "_cele_omp", cele_obj)?;
+    for r_orig in ot.iteruj(&rozmowcy)? {
+        let mut r = r_orig;
+        if tylko_omp {
+            let zaplecze = ot.get_item(&r, "zaplecze")?;
+            if !ot.rowne(&zaplecze, &omp_tekst)? {
+                continue;
+            }
+        }
+        let zaplecze = ot.get_item(&r, "zaplecze")?;
+        let st = if ot.rowne(&zaplecze, &omp_tekst)? {
+            metoda(ot, ja, "_stan_omp", vec![r.clone(), wpisy.clone()])?
+        } else {
+            metoda(ot, ja, "_stan_hermes", vec![r.clone()])?
+        };
+        let zaplecze2 = ot.get_item(&r, "zaplecze")?;
+        if ot.rowne(&zaplecze2, &omp_tekst)? {
+            let watek_get = ot.get_opt(&r, "watek_id")?;
+            if ot.prawda(&watek_get)? {
+                let cel1 = ot.get_item(&r, "cel")?;
+                if ot.zawiera(&wpisy, &cel1)? {
+                    let cel2 = ot.get_item(&r, "cel")?;
+                    let w_val = ot.get_item_klucz(&wpisy, &cel2)?;
+                    metoda(ot, ja, "_os_omp", vec![r.clone(), w_val])?;
+                }
+            }
+        }
+        let stany_attr = attr(ot, ja, "_stany")?;
+        let klucz_stary = ot.get_item(&r, "klucz")?;
+        let stary = ot.get_klucz(&stany_attr, &klucz_stary)?;
+        let klucz_zapis = ot.get_item(&r, "klucz")?;
+        let mut stany_attr = stany_attr;
+        ot.ustaw_item_klucz(&mut stany_attr, klucz_zapis, st.clone())?;
+        ustaw_attr(ot, ja, "_stany", stany_attr)?;
+        let r_stan = ot.get_item(&r, "stan")?;
+        let st_stan = ot.get_item(&st, "stan")?;
+        if !ot.rowne(&r_stan, &st_stan)? {
+            let klucz_zm = ot.get_item(&r, "klucz")?;
+            let st_stan2 = ot.get_item(&st, "stan")?;
+            r = ot.db_zmien_rozmowce(&db, &klucz_zm, &st_stan2)?;
+            let pow_attr = attr(ot, ja, "_powiadomione")?;
+            let klucz_pow = ot.get_item(&r, "klucz")?;
+            let mut pow_attr = pow_attr;
+            ot.zbior_usun(&mut pow_attr, &klucz_pow)?;
+            ustaw_attr(ot, ja, "_powiadomione", pow_attr)?;
+        }
+        let mut powiadom = false;
+        let st_stan3 = ot.get_item(&st, "stan")?;
+        if jest_czeka_lub_kolejka(ot, &st_stan3)? {
+            let klucz_in = ot.get_item(&r, "klucz")?;
+            let pow_attr = attr(ot, ja, "_powiadomione")?;
+            if !ot.zawiera(&pow_attr, &klucz_in)? {
+                let stan_od = ot.get_opt(&r, "stan_od")?;
+                let od_obj = if ot.prawda(&stan_od)? {
+                    stan_od
+                } else {
+                    teraz_obj.clone()
+                };
+                let od = ot.f64(&od_obj)?;
+                let powiadom_po = ot.powiadom_po_s()?;
+                if teraz - od >= powiadom_po {
+                    let pow_attr2 = attr(ot, ja, "_powiadomione")?;
+                    let klucz_add = ot.get_item(&r, "klucz")?;
+                    let mut pow_attr2 = pow_attr2;
+                    ot.zbior_dodaj(&mut pow_attr2, klucz_add)?;
+                    ustaw_attr(ot, ja, "_powiadomione", pow_attr2)?;
+                    powiadom = true;
+                }
+            }
+        }
+        let rowne_stany = ot.rowne(&stary, &st)?;
+        if !rowne_stany || powiadom {
+            let klucz_out = ot.get_item(&r, "klucz")?;
+            let stan_out = ot.get_item(&st, "stan")?;
+            let stan_od_out = ot.get_opt(&r, "stan_od")?;
+            let czeka_dom = ot.int_obiekt(0);
+            let czeka_out = ot.get(&st, "czeka", &czeka_dom)?;
+            let powod_raw = ot.get_opt(&st, "powod")?;
+            let powod_out = if ot.prawda(&powod_raw)? {
+                powod_raw
+            } else {
+                ot.tekst_obiekt("")
+            };
+            let terminal_od = ot.get_opt(&st, "terminal_od")?;
+            let powiadom_obj = ot.bool_obiekt(powiadom);
+            let zdarzenie = ot.slownik_obiekt(vec![
+                ("klucz".to_string(), klucz_out),
+                ("stan".to_string(), stan_out),
+                ("stan_od".to_string(), stan_od_out),
+                ("czeka".to_string(), czeka_out),
+                ("powod".to_string(), powod_out),
+                ("terminal_od".to_string(), terminal_od),
+                ("powiadom".to_string(), powiadom_obj),
+            ])?;
+            let hub = attr(ot, ja, "hub")?;
+            ot.hub_nadaj(&hub, "rozmowca.stan", &zdarzenie)?;
+            zmienione.push(zdarzenie);
+        }
+    }
+    ot.lista_obiekt(zmienione)
+}
+
+/// Obsługa przyrostu pliku sesji omp dla rozmówcy.
+pub fn os_omp<C: Otoczenie>(
+    ot: &mut C,
+    ja: &mut C::Obiekt,
+    r: &C::Obiekt,
+    w: &C::Obiekt,
+) -> Result<(), C::Blad> {
+    let wynik_pliku = metoda(ot, ja, "_plik_sesji", vec![w.clone()]);
+    let (plik, s) = match wynik_pliku {
+        Ok(plik) => {
+            let s = if ot.prawda(&plik)? {
+                match ot.stat_obiekt(&plik) {
+                    Ok(s) => s,
+                    Err(e) if e.czy_oserror() => None,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                None
+            };
+            (plik, s)
+        }
+        Err(e) if e.czy_oserror() => (ot.zadne(), None),
+        Err(e) => return Err(e),
+    };
+    let syg = match s {
+        Some(s) => {
+            let plik_t = ot.tekst(&plik)?;
+            let pt = ot.tekst_obiekt(&plik_t);
+            let ino = ot.int_obiekt(s.ino as i64);
+            let mtime = ot.int_obiekt(s.mtime_ns);
+            let size = ot.int_obiekt(s.size);
+            Some(ot.krotka_obiekt(vec![pt, ino, mtime, size])?)
+        }
+        None => None,
+    };
+    let pliki_attr = attr(ot, ja, "_pliki")?;
+    let klucz = ot.get_item(r, "klucz")?;
+    let stara = ot.get_klucz(&pliki_attr, &klucz)?;
+    if !ot.czy_none(&stara) {
+        let stary_syg = ot.get_indeks(&stara, 0)?;
+        let syg_obj = match &syg {
+            Some(s) => s.clone(),
+            None => ot.zadne(),
+        };
+        if ot.rowne(&stary_syg, &syg_obj)? {
             return Ok(());
         }
-        let n = if syg.is_some()
-            && let Some(czytnik_omp) = self.czytnik_omp.clone()
-        {
+    }
+    let n = if syg.is_some() {
+        let czytnik_omp = attr(ot, ja, "czytnik_omp")?;
+        if !ot.czy_none(&czytnik_omp) {
             ot.czytnik_omp_odpowiedzi(&czytnik_omp, &plik)?
         } else {
             None
-        };
-        let klucz_obj2 = ot.get_item(r, "klucz")?;
-        let klucz2 = ot.tekst(&klucz_obj2)?;
-        mapa_set(&mut self._pliki, klucz2, (syg.clone(), n));
-        let Some((stary_syg, stary_n)) = stara else {
-            return Ok(());
-        };
-        let Some(syg_teraz) = syg else {
-            return Ok(());
-        };
-        let wid = ot.get_item(r, "watek_id")?;
-        let agent = ot.get_item(r, "klucz")?;
-        let dane_os = ot.slownik_obiekt(vec![
-            ("watek_id".to_string(), wid.clone()),
-            ("agent".to_string(), agent),
-        ])?;
-        ot.hub_nadaj_watek(&self.hub, "watek.os", &dane_os, &wid)?;
-        let ten_sam = stary_syg
-            .as_ref()
-            .is_some_and(|s0| s0.plik == syg_teraz.plik && s0.ino == syg_teraz.ino);
-        let nowe = if ten_sam && let (Some(n), Some(n0)) = (n, stary_n) {
-            n - n0
-        } else {
-            0
-        };
-        if nowe <= 0 {
-            return Ok(());
         }
-        let subskrybowane = ot.hub_subskrybowane_watki(&self.hub)?;
-        let otwarty = ot.zawiera(&subskrybowane, &wid)?;
-        let Some(stat) = s else {
-            return Ok(());
-        };
-        let at = stat.mtime_ns as f64 / 1e9;
-        let w_ = ot.db_aktywnosc(&self.db, &wid, at, if otwarty { 0 } else { nowe })?;
-        if ot.prawda(&w_)? {
-            let mut watek_pary = Vec::new();
-            for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
-                watek_pary.push((k.to_string(), ot.get_opt(&w_, k)?));
-            }
-            let watek = ot.slownik_obiekt(watek_pary)?;
-            let dane_zmiana = ot.slownik_obiekt(vec![("watek".to_string(), watek)])?;
-            ot.hub_nadaj(&self.hub, "watek.zmiana", &dane_zmiana)?;
-        }
-        Ok(())
+    } else {
+        None
+    };
+    let mut pliki_mut = attr(ot, ja, "_pliki")?;
+    let klucz_zapis = ot.get_item(r, "klucz")?;
+    let syg_obj = match &syg {
+        Some(s) => s.clone(),
+        None => ot.zadne(),
+    };
+    let n_obj = match n {
+        Some(v) => ot.int_obiekt(v),
+        None => ot.zadne(),
+    };
+    let para = ot.krotka_obiekt(vec![syg_obj, n_obj])?;
+    ot.ustaw_item_klucz(&mut pliki_mut, klucz_zapis, para)?;
+    ustaw_attr(ot, ja, "_pliki", pliki_mut)?;
+    if ot.czy_none(&stara) || syg.is_none() {
+        return Ok(());
     }
+    let hub = attr(ot, ja, "hub")?;
+    let wid = ot.get_item(r, "watek_id")?;
+    let agent = ot.get_item(r, "klucz")?;
+    let dane_os = ot.slownik_obiekt(vec![
+        ("watek_id".to_string(), wid.clone()),
+        ("agent".to_string(), agent),
+    ])?;
+    ot.hub_nadaj_watek(&hub, "watek.os", &dane_os, &wid)?;
+    let (syg0, n0_obj) = unpack2(ot, &stara)?;
+    let ten_sam = if ot.czy_none(&syg0) {
+        false
+    } else {
+        let syg_obj = syg.as_ref().unwrap();
+        let a = ot.przekroj(&syg0, 0, 2)?;
+        let b = ot.przekroj(syg_obj, 0, 2)?;
+        ot.rowne(&a, &b)?
+    };
+    let n0 = if ot.czy_none(&n0_obj) {
+        None
+    } else {
+        Some(ot.i64(&n0_obj)?)
+    };
+    let nowe = if ten_sam {
+        match (n, n0) {
+            (Some(a), Some(b)) => a - b,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    if nowe <= 0 {
+        return Ok(());
+    }
+    let hub2 = attr(ot, ja, "hub")?;
+    let subskrybowane = ot.hub_subskrybowane_watki(&hub2)?;
+    let otwarty = ot.zawiera(&subskrybowane, &wid)?;
+    let stat = s.unwrap();
+    let at = stat.mtime_ns as f64 / 1e9;
+    let plus = if otwarty { 0 } else { nowe };
+    let db = attr(ot, ja, "db")?;
+    let w_ = ot.db_aktywnosc(&db, &wid, at, plus)?;
+    if ot.prawda(&w_)? {
+        let mut watek_pary = Vec::new();
+        for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
+            watek_pary.push((k.to_string(), ot.get_opt(&w_, k)?));
+        }
+        let watek = ot.slownik_obiekt(watek_pary)?;
+        let dane_zmiana = ot.slownik_obiekt(vec![("watek".to_string(), watek)])?;
+        ot.hub_nadaj(&hub2, "watek.zmiana", &dane_zmiana)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod testy {
     use super::*;
     use serde_json::{Map, Value};
+    use std::path::PathBuf;
 
     #[derive(Debug, Clone)]
     struct BladTest {
@@ -1734,10 +1803,6 @@ mod testy {
         }
     }
 
-    fn klucz_tekst(v: &Value) -> String {
-        tekst_wartosci(v)
-    }
-
     fn dane_root() -> PathBuf {
         if cfg!(windows) {
             PathBuf::from("C:\\dane")
@@ -1784,6 +1849,26 @@ mod testy {
         do_rozmowy_z(tekst, tylko_decyzje, blad, zdanie, &mut wzorce)
     }
 
+    fn klucz_tekst(v: &Value) -> String {
+        match v {
+            Value::String(s) => s.clone(),
+            _ => tekst_wartosci(v),
+        }
+    }
+
+    fn attr_value(ja: &Value, nazwa: &str) -> Value {
+        match ja {
+            Value::Object(m) => m.get(nazwa).cloned().unwrap_or(Value::Null),
+            _ => Value::Null,
+        }
+    }
+
+    fn ustaw_wartosc(ja: &mut Value, nazwa: &str, wartosc: Value) {
+        if let Value::Object(m) = ja {
+            m.insert(nazwa.to_string(), wartosc);
+        }
+    }
+
     struct Atrapa {
         zegar: f64,
         omp_rozmowcy: Result<Value, BladTest>,
@@ -1811,13 +1896,15 @@ mod testy {
         zdarzenia: Vec<(String, Value)>,
         zdarzenia_watek: Vec<(String, Value, Value)>,
         wywolania: Vec<String>,
-        dodane_raporty: Vec<(String, String, Value)>,
+        dodane_raporty: Vec<(String, Value, Value)>,
         aktywne_stany: Vec<String>,
         znane_stany: Vec<String>,
         powiadom_po: f64,
         synchronizuj_po: f64,
         licznik_wpisow: usize,
         licznik_plik_sesji: usize,
+        nadpisane_metody: std::collections::HashMap<String, Value>,
+        do_rozmowy_wynik: Option<Value>,
     }
 
     impl Atrapa {
@@ -1868,6 +1955,8 @@ mod testy {
                 synchronizuj_po: SYNCHRONIZUJ_S,
                 licznik_wpisow: 0,
                 licznik_plik_sesji: 0,
+                nadpisane_metody: std::collections::HashMap::new(),
+                do_rozmowy_wynik: None,
             }
         }
     }
@@ -1942,6 +2031,20 @@ mod testy {
             Ok(Value::Object(m))
         }
 
+        fn zbior_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
+            let mut wynik = Vec::new();
+            for e in elementy {
+                if !wynik.iter().any(|x| rowne_wartosci(x, &e)) {
+                    wynik.push(e);
+                }
+            }
+            Ok(lista(wynik))
+        }
+
+        fn frozenset_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
+            self.zbior_obiekt(elementy)
+        }
+
         fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match o {
                 Value::Object(m) => Ok(m.get(klucz).cloned().unwrap_or_else(|| domyslny.clone())),
@@ -1954,8 +2057,23 @@ mod testy {
         }
 
         fn get_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-            match (o, klucz) {
-                (Value::Object(m), Value::String(k)) => Ok(m.get(k).cloned().unwrap_or(Value::Null)),
+            match o {
+                Value::Object(m) => Ok(m.get(&klucz_tekst(klucz)).cloned().unwrap_or(Value::Null)),
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn get_klucz_domyslny(
+            &mut self,
+            o: &Self::Obiekt,
+            klucz: &Self::Obiekt,
+            domyslny: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => Ok(m
+                    .get(&klucz_tekst(klucz))
+                    .cloned()
+                    .unwrap_or_else(|| domyslny.clone())),
                 _ => Err(BladTest::nowy("AttributeError")),
             }
         }
@@ -1970,6 +2088,40 @@ mod testy {
         fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match (o, klucz) {
                 (Value::Object(m), Value::String(k)) => m.get(k).cloned().ok_or_else(|| BladTest::nowy("KeyError")),
+                (Value::Array(a), Value::Number(n)) => {
+                    let i = n.as_u64().ok_or_else(|| BladTest::nowy("TypeError"))? as usize;
+                    a.get(i).cloned().ok_or_else(|| BladTest::nowy("IndexError"))
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn get_indeks(&mut self, o: &Self::Obiekt, indeks: i64) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    if indeks < 0 {
+                        return Err(BladTest::nowy("IndexError"));
+                    }
+                    a.get(indeks as usize)
+                        .cloned()
+                        .ok_or_else(|| BladTest::nowy("IndexError"))
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn przekroj(&mut self, o: &Self::Obiekt, start: i64, koniec: i64) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    let len = a.len() as i64;
+                    let s = if start < 0 { (len + start).max(0) } else { start.min(len) } as usize;
+                    let e = if koniec < 0 { (len + koniec).max(0) } else { koniec.min(len) } as usize;
+                    if s >= e {
+                        Ok(lista(vec![]))
+                    } else {
+                        Ok(lista(a[s..e].to_vec()))
+                    }
+                }
                 _ => Err(BladTest::nowy("TypeError")),
             }
         }
@@ -1984,11 +2136,63 @@ mod testy {
             }
         }
 
+        fn ustaw_item_klucz(
+            &mut self,
+            o: &mut Self::Obiekt,
+            klucz: Self::Obiekt,
+            wartosc: Self::Obiekt,
+        ) -> Result<(), Self::Blad> {
+            match (o, klucz) {
+                (Value::Object(m), Value::String(k)) => {
+                    m.insert(k, wartosc);
+                    Ok(())
+                }
+                (Value::Array(a), Value::Number(n)) => {
+                    let i = n.as_u64().ok_or_else(|| BladTest::nowy("TypeError"))? as usize;
+                    if i >= a.len() {
+                        return Err(BladTest::nowy("IndexError"));
+                    }
+                    a[i] = wartosc;
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn ustaw_indeks(
+            &mut self,
+            o: &mut Self::Obiekt,
+            indeks: i64,
+            wartosc: Self::Obiekt,
+        ) -> Result<(), Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    if indeks < 0 || indeks as usize >= a.len() {
+                        return Err(BladTest::nowy("IndexError"));
+                    }
+                    a[indeks as usize] = wartosc;
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn pop_klucz(&mut self, o: &mut Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => Ok(m.remove(&klucz_tekst(klucz)).unwrap_or(Value::Null)),
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
         fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad> {
             match o {
                 Value::Array(a) => Ok(a.iter().any(|x| rowne_wartosci(x, element))),
                 Value::Object(m) => match element {
                     Value::String(k) => Ok(m.contains_key(k)),
+                    _ => Ok(false),
+                },
+                Value::String(s) => match element {
+                    Value::String(e) => Ok(s.contains(e)),
                     _ => Ok(false),
                 },
                 _ => Err(BladTest::nowy("TypeError")),
@@ -2001,6 +2205,13 @@ mod testy {
                 Value::Object(m) => Ok(m.keys().map(|k| tekst(k)).collect()),
                 Value::String(s) => Ok(s.chars().map(|c| tekst(&c.to_string())).collect()),
                 _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn wartosci(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
+            match o {
+                Value::Object(m) => Ok(m.values().cloned().collect()),
+                _ => Err(BladTest::nowy("AttributeError")),
             }
         }
 
@@ -2019,6 +2230,10 @@ mod testy {
 
         fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
             Ok(o.is_object())
+        }
+
+        fn czy_lista(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            Ok(o.is_array())
         }
 
         fn kopia_slownika(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
@@ -2040,6 +2255,38 @@ mod testy {
             }
         }
 
+        fn lista_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    a.push(el);
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn zbior_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    if !a.iter().any(|x| rowne_wartosci(x, &el)) {
+                        a.push(el);
+                    }
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn zbior_usun(&mut self, o: &mut Self::Obiekt, el: &Self::Obiekt) -> Result<(), Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    a.retain(|x| !rowne_wartosci(x, el));
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
         fn getattr(
             &mut self,
             o: &Self::Obiekt,
@@ -2055,10 +2302,18 @@ mod testy {
             }
         }
 
-        fn fspath(&mut self, o: &Self::Obiekt) -> Result<PathBuf, Self::Blad> {
+        fn ustaw_atrybut(
+            &mut self,
+            o: &mut Self::Obiekt,
+            nazwa: &str,
+            wartosc: Self::Obiekt,
+        ) -> Result<(), Self::Blad> {
             match o {
-                Value::String(s) => Ok(PathBuf::from(s)),
-                _ => Err(BladTest::nowy("TypeError")),
+                Value::Object(m) => {
+                    m.insert(nazwa.to_string(), wartosc);
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("AttributeError")),
             }
         }
 
@@ -2072,34 +2327,114 @@ mod testy {
             BladTest::nowy("AttributeError")
         }
 
+        fn wywolaj_metode_ja(
+            &mut self,
+            ja: &mut Self::Obiekt,
+            nazwa: &str,
+            args: Vec<Self::Obiekt>,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            if let Some(v) = self.nadpisane_metody.get(nazwa) {
+                return Ok(v.clone());
+            }
+            match nazwa {
+                "konfiguracja" => konfiguracja(self, ja),
+                "synchronizuj" => synchronizuj(self, ja),
+                "lista" => lista(self, ja),
+                "raporty" => {
+                    let r = args.first().cloned().unwrap_or(Value::Null);
+                    raporty(self, ja, &r).map(nr_i)
+                }
+                "_stan_hermes" => {
+                    let r = args.first().cloned().unwrap_or(Value::Null);
+                    stan_hermes(self, ja, &r)
+                }
+                "_stan_omp" => {
+                    let r = args.first().cloned().unwrap_or(Value::Null);
+                    let wpisy = args.get(1).cloned().unwrap_or(Value::Null);
+                    stan_omp(self, ja, &r, &wpisy)
+                }
+                "tury_omp" => tury_omp(self, ja),
+                "wpisy_omp" => wpisy_omp(self, ja),
+                "_plik_sesji" => {
+                    let w = args.first().cloned().unwrap_or(Value::Null);
+                    plik_sesji(self, ja, &w)
+                }
+                "sygnatura_omp" => sygnatura_omp(self, ja),
+                "stany" => {
+                    let tylko = args.first().is_some_and(prawda_wartosci);
+                    stany(self, ja, tylko)
+                }
+                "_os_omp" => {
+                    let r = args.first().cloned().unwrap_or(Value::Null);
+                    let w = args.get(1).cloned().unwrap_or(Value::Null);
+                    os_omp(self, ja, &r, &w).map(|_| Value::Null)
+                }
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn wywolaj_obiekt(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = o;
+            Ok(nr_f(self.zegar))
+        }
+
+        fn wywolaj_metode0(&mut self, o: &Self::Obiekt, nazwa: &str) -> Result<Self::Obiekt, Self::Blad> {
+            match (o, nazwa) {
+                (Value::String(s), "split") => Ok(lista(s.split_whitespace().map(tekst).collect())),
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn sklej_spacja(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad> {
+            match o {
+                Value::Array(a) => {
+                    let mut czesci = Vec::new();
+                    for el in a {
+                        match el {
+                            Value::String(s) => czesci.push(s.clone()),
+                            _ => return Err(BladTest::nowy("TypeError")),
+                        }
+                    }
+                    Ok(czesci.join(" "))
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn podziel_sciezke(&mut self, baza: &Self::Obiekt, element: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            match (baza, element) {
+                (Value::String(b), Value::String(e)) => {
+                    Ok(tekst(&PathBuf::from(b).join(e).to_string_lossy()))
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
         fn log(&mut self, log: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
-            let _ = log;
+            if log.is_null() {
+                return Err(BladTest::nowy("TypeError"));
+            }
             self.logi.push(tekst.to_string());
             Ok(())
         }
 
-        fn zegar(&mut self, zegar: &Self::Obiekt) -> Result<f64, Self::Blad> {
-            let _ = zegar;
-            Ok(self.zegar)
-        }
-
-        fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad> {
+        fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (omp, dane);
             self.omp_rozmowcy.clone()
         }
 
-        fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad> {
+        fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (omp, dane);
             self.licznik_wpisow += 1;
             self.omp_wpisy.clone()
         }
 
-        fn omp_stan(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+        fn omp_stan(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (omp, w);
             self.omp_stan.clone()
         }
 
-        fn omp_plik_sesji(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+        fn omp_plik_sesji(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (omp, w);
             self.licznik_plik_sesji += 1;
             Ok(self.omp_plik_sesji.clone())
@@ -2160,7 +2495,8 @@ mod testy {
             raport: RaportDoDodania<Self::Obiekt>,
         ) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (db, wid);
-            self.dodane_raporty.push((raport.klucz, raport.tekst, raport.dane));
+            self.dodane_raporty
+                .push((raport.klucz, raport.tekst, raport.dane));
             self.db_dodaj_raport.clone()
         }
 
@@ -2230,7 +2566,7 @@ mod testy {
             czytnik: &Self::Obiekt,
             agent: &Self::Obiekt,
             rodowod: &Self::Obiekt,
-            teraz: f64,
+            teraz: &Self::Obiekt,
         ) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (czytnik, agent, rodowod, teraz);
             self.czytnik_dzierzawa.clone()
@@ -2254,10 +2590,6 @@ mod testy {
             self.podagenci_stan.clone()
         }
 
-        fn stat_sciezki(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad> {
-            Ok(self.staty.get(&p.to_string_lossy().into_owned()).cloned().flatten())
-        }
-
         fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad> {
             match o {
                 Value::String(s) => Ok(self.staty.get(s).cloned().flatten()),
@@ -2266,8 +2598,11 @@ mod testy {
             }
         }
 
-        fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<String, Self::Blad> {
-            do_rozmowy_value(rap)
+        fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            if let Some(v) = &self.do_rozmowy_wynik {
+                return Ok(v.clone());
+            }
+            do_rozmowy_value(rap).map(|s| tekst(&s))
         }
 
         fn aktywne(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad> {
@@ -2293,19 +2628,30 @@ mod testy {
         }
     }
 
-    fn nowy_serwis(omp: bool, czytnik: bool, czytnik_omp: bool) -> Serwis<Value> {
-        Serwis::nowy(Poczatek {
-            db: tekst("db"),
-            agenci: tekst("agenci"),
-            hub: tekst("hub"),
-            dane: dane_root(),
-            omp: omp.then(|| tekst("omp")),
-            czytnik: czytnik.then(|| tekst("czytnik")),
-            czytnik_omp: czytnik_omp.then(|| tekst("czytnik_omp")),
-            log: tekst("log"),
-            zegar: tekst("zegar"),
-            puste_wpisy: obj(vec![]),
-        })
+    fn nowy_serwis(omp: bool, czytnik: bool, czytnik_omp: bool) -> Value {
+        obj(vec![
+            ("db", tekst("db")),
+            ("agenci", tekst("agenci")),
+            ("hub", tekst("hub")),
+            ("dane", tekst(&dane_root().to_string_lossy())),
+            ("omp", if omp { tekst("omp") } else { Value::Null }),
+            ("czytnik", if czytnik { tekst("czytnik") } else { Value::Null }),
+            ("czytnik_omp", if czytnik_omp { tekst("czytnik_omp") } else { Value::Null }),
+            ("_pliki", obj(vec![])),
+            ("log", tekst("log")),
+            ("zegar", tekst("zegar")),
+            ("_lista", lista(vec![])),
+            ("_stany", obj(vec![])),
+            ("_powiadomione", lista(vec![])),
+            ("_sync_at", nr_f(0.0)),
+            ("_wpisy", obj(vec![])),
+            ("_wpisy_syg", Value::Null),
+            ("_cele_omp", lista(vec![])),
+            ("_sesje_pliki", obj(vec![])),
+            ("watki", lista(vec![])),
+            ("_tury", obj(vec![])),
+            ("podagenci", Value::Null),
+        ])
     }
 
     fn wiersz_rozmowcy(klucz: &str, zaplecze: &str, cel: &str, stan: &str) -> Value {
@@ -2402,17 +2748,23 @@ mod testy {
         let mut a = Atrapa::nowy();
         a.omp_rozmowcy = Err(BladTest::nowy("ValueError"));
         a.agenci_rozmowcy = Ok(lista(vec![obj(vec![("klucz", tekst("s:op")), ("nazwa", tekst("Op"))])]));
-        let mut s = nowy_serwis(true, false, false);
-        let wynik_konfiguracji = s.konfiguracja(&mut a).unwrap();
-        assert_eq!(wynik_konfiguracji.len(), 1);
-        assert_eq!(wynik_konfiguracji[0].get("czat").and_then(Value::as_str), Some(""));
-        assert_eq!(wynik_konfiguracji[0].get("watek_tg").and_then(Value::as_str), Some(""));
+        let mut ja = nowy_serwis(true, false, false);
+        let wynik_konfiguracji = konfiguracja(&mut a, &mut ja).unwrap();
+        assert_eq!(wynik_konfiguracji.as_array().map(|v| v.len()), Some(1));
+        assert_eq!(
+            wynik_konfiguracji[0].get("czat").and_then(Value::as_str),
+            Some("")
+        );
+        assert_eq!(
+            wynik_konfiguracji[0].get("watek_tg").and_then(Value::as_str),
+            Some("")
+        );
         assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmowcy omp: ValueError"));
 
         let mut a2 = Atrapa::nowy();
         a2.agenci_rozmowcy = Ok(lista(vec![]));
-        let mut s2 = nowy_serwis(false, false, false);
-        assert!(s2.konfiguracja(&mut a2).unwrap().is_empty());
+        let mut ja2 = nowy_serwis(false, false, false);
+        assert!(konfiguracja(&mut a2, &mut ja2).unwrap().as_array().unwrap().is_empty());
         assert!(a2.logi.is_empty());
     }
 
@@ -2436,11 +2788,14 @@ mod testy {
         ]));
         a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy("f:jarvo", "hermes", "jarvo", "wolny")]));
         a.zegar = 123.0;
-        let mut s = nowy_serwis(false, false, false);
-        let wynik = s.synchronizuj(&mut a).unwrap();
-        assert_eq!(wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()), Some(1));
-        assert_eq!(s._sync_at, 123.0);
-        assert_eq!(s._lista.len(), 1);
+        let mut ja = nowy_serwis(false, false, false);
+        let wynik = synchronizuj(&mut a, &mut ja).unwrap();
+        assert_eq!(
+            wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()),
+            Some(1)
+        );
+        assert_eq!(attr_value(&ja, "_sync_at").as_f64(), Some(123.0));
+        assert_eq!(attr_value(&ja, "_lista").as_array().map(|a| a.len()), Some(1));
         assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmówcy: nowi 1, usunięci 0"));
         assert!(
             a.zdarzenia
@@ -2450,32 +2805,67 @@ mod testy {
         let przed = a.zdarzenia.len();
         a.db_zsynchronizuj = Ok(obj(vec![("nowe", lista(vec![])), ("usuniete", lista(vec![]))]));
         a.db_rozmowcy = Ok(lista(vec![]));
-        s.synchronizuj(&mut a).unwrap();
+        synchronizuj(&mut a, &mut ja).unwrap();
         assert_eq!(a.zdarzenia.len(), przed);
+    }
+
+    #[test]
+    fn monkeypatch_metody_serwisu_dziala_w_wewnetrznym_wolaniu() {
+        let mut a = Atrapa::nowy();
+        let podmieniona = lista(vec![obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("nazwa", tekst("Jarvo")),
+            ("zaplecze", tekst("hermes")),
+            ("cel", tekst("jarvo")),
+            ("kolejnosc", nr_i(1)),
+            ("kolejnosc_wlasna", Value::Null),
+            ("nazwa_en", tekst("")),
+            ("watek_id", tekst("w1")),
+            ("stan", tekst("wolny")),
+        ])]);
+        a.nadpisane_metody.insert("konfiguracja".to_string(), podmieniona);
+        let mut ja = nowy_serwis(false, false, false);
+        synchronizuj(&mut a, &mut ja).unwrap();
+        assert_eq!(attr_value(&ja, "_lista").as_array().map(|v| v.len()), Some(1));
+        assert_eq!(
+            attr_value(&ja, "_lista")
+                .get(0)
+                .and_then(|v| v.get("klucz"))
+                .and_then(Value::as_str),
+            Some("f:jarvo")
+        );
     }
 
     #[test]
     fn lista_sklada_konfiguracje_baze_stan_i_podagentow() {
         let mut a = Atrapa::nowy();
-        let mut s = nowy_serwis(true, false, false);
-        s._lista = vec![obj(vec![
-            ("klucz", tekst("f:jarvo")),
-            ("opis", tekst("Opis")),
-            ("opis_en", tekst("Desc")),
-            ("pokoj", tekst("office")),
-            ("potwierdzenia", Value::Bool(true)),
-            ("blad", tekst("zły")),
-        ])];
-        s._stany = vec![(
-            "f:jarvo".to_string(),
-            obj(vec![
-                ("czeka", nr_i(3)),
-                ("powod", tekst("")),
-                ("terminal_od", Value::Null),
-                ("limit_do", Value::Null),
-            ]),
-        )];
-        s.podagenci = Some(tekst("podagenci"));
+        let mut ja = nowy_serwis(true, false, false);
+        ustaw_wartosc(
+            &mut ja,
+            "_lista",
+            lista(vec![obj(vec![
+                ("klucz", tekst("f:jarvo")),
+                ("opis", tekst("Opis")),
+                ("opis_en", tekst("Desc")),
+                ("pokoj", tekst("office")),
+                ("potwierdzenia", Value::Bool(true)),
+                ("blad", tekst("zły")),
+            ])]),
+        );
+        ustaw_wartosc(
+            &mut ja,
+            "_stany",
+            obj(vec![(
+                "f:jarvo",
+                obj(vec![
+                    ("czeka", nr_i(3)),
+                    ("powod", tekst("")),
+                    ("terminal_od", Value::Null),
+                    ("limit_do", Value::Null),
+                ]),
+            )]),
+        );
+        ustaw_wartosc(&mut ja, "podagenci", tekst("podagenci"));
         a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy("f:jarvo", "omp", "jarvo", "wolny")]));
         a.db_watek.insert(
             "w1".to_string(),
@@ -2486,8 +2876,8 @@ mod testy {
             ]),
         );
         a.podagenci_stan = Ok(obj(vec![("podagenci", lista(vec![])), ("podagenci_at", nr_f(12.0))]));
-        let wynik_listy = s.lista(&mut a).unwrap();
-        assert_eq!(wynik_listy.len(), 1);
+        let wynik_listy = lista(&mut a, &mut ja).unwrap();
+        assert_eq!(wynik_listy.as_array().map(|v| v.len()), Some(1));
         let r = &wynik_listy[0];
         assert_eq!(r.get("nazwa_en").and_then(Value::as_str), Some("Jarvo"));
         assert_eq!(r.get("opis").and_then(Value::as_str), Some("Opis"));
@@ -2506,14 +2896,18 @@ mod testy {
     #[test]
     fn raporty_rutyny_do_watku_i_patrol_decyzja() {
         let mut a = Atrapa::nowy();
-        let mut s = nowy_serwis(false, false, false);
-        s._lista = vec![obj(vec![
-            ("klucz", tekst("f:jarvo")),
-            ("profil", tekst("jarvo")),
-            ("zaplecze", tekst("hermes")),
-            ("cel", tekst("jarvo")),
-            ("nazwa", tekst("Jarvo")),
-        ])];
+        let mut ja = nowy_serwis(false, false, false);
+        ustaw_wartosc(
+            &mut ja,
+            "_lista",
+            lista(vec![obj(vec![
+                ("klucz", tekst("f:jarvo")),
+                ("profil", tekst("jarvo")),
+                ("zaplecze", tekst("hermes")),
+                ("cel", tekst("jarvo")),
+                ("nazwa", tekst("Jarvo")),
+            ])]),
+        );
         a.db_rozmowca.insert(
             "f:jarvo".to_string(),
             obj(vec![
@@ -2542,15 +2936,14 @@ mod testy {
             ("ts", nr_f(90.0)),
             ("tekst", tekst("☀️ Brief")),
         ]);
-        let dodane = s.raporty(&mut a, &lista(vec![patrol, brief])).unwrap();
+        let dodane = raporty(&mut a, &mut ja, &lista(vec![patrol, brief])).unwrap();
         assert_eq!(dodane, 2);
         assert_eq!(a.dodane_raporty.len(), 2);
         assert!(
             a.dodane_raporty
                 .iter()
-                .any(|(_, t, _)| t == "Czy film może mieć muzykę?")
+                .any(|(_, t, _)| t.as_str() == Some("☀️ Brief"))
         );
-        assert!(a.dodane_raporty.iter().any(|(_, t, _)| t == "☀️ Brief"));
         assert!(a.dodane_raporty.iter().any(|(_, _, d)| {
             d.get("plik")
                 .and_then(Value::as_str)
@@ -2575,8 +2968,8 @@ mod testy {
         let mut a2 = Atrapa::nowy();
         a2.db_rozmowca = a.db_rozmowca.clone();
         a2.db_dodaj_raport = Ok(Value::Null);
-        let mut s2 = nowy_serwis(false, false, false);
-        s2._lista = s._lista.clone();
+        let mut ja2 = nowy_serwis(false, false, false);
+        ustaw_wartosc(&mut ja2, "_lista", attr_value(&ja, "_lista"));
         let patrol2 = obj(vec![
             ("id", tekst("jarvo/jarvo-patrol/run1")),
             ("profil", tekst("jarvo")),
@@ -2586,7 +2979,7 @@ mod testy {
             ("blad", Value::Bool(false)),
             ("tekst", tekst("**Do decyzji:** Tak")),
         ]);
-        assert_eq!(s2.raporty(&mut a2, &lista(vec![patrol2])).unwrap(), 0);
+        assert_eq!(raporty(&mut a2, &mut ja2, &lista(vec![patrol2])).unwrap(), 0);
         assert!(a2.zdarzenia.is_empty());
     }
 
@@ -2609,39 +3002,42 @@ mod testy {
                 ]),
             ),
         ]));
-        let mut s = nowy_serwis(true, false, false);
+        let mut ja = nowy_serwis(true, false, false);
         let r = obj(vec![
             ("klucz", tekst("s:op")),
             ("cel", tekst("op")),
             ("watek_id", tekst("w1")),
         ]);
         let wpisy = obj(vec![("op", obj(vec![("klucz", tekst("op"))]))]);
-        let st = s.stan_omp(&mut a, &r, &wpisy).unwrap();
+        let st = stan_omp(&mut a, &mut ja, &r, &wpisy).unwrap();
         assert_eq!(st.get("stan").and_then(Value::as_str), Some("pracuje"));
         assert_eq!(st.get("czeka").and_then(Value::as_i64), Some(2));
         assert_eq!(st.get("limit_do").and_then(Value::as_f64), Some(50.0));
-        let tury = s.tury_omp();
-        assert_eq!(tury.len(), 1);
+        let tury = tury_omp(&mut a, &mut ja).unwrap();
+        assert_eq!(tury.as_array().map(|v| v.len()), Some(1));
         assert_eq!(tury[0].get("watek_id").and_then(Value::as_str), Some("w1"));
         assert_eq!(tury[0].get("agent").and_then(Value::as_str), Some("s:op"));
         assert_eq!(
-            tury[0].get("tura").and_then(|t| t.get("id")).and_then(Value::as_str),
+            tury[0]
+                .get("tura")
+                .and_then(|t| t.get("id"))
+                .and_then(Value::as_str),
             Some("t1")
         );
-        let st2 = s
-            .stan_omp(
-                &mut a,
-                &obj(vec![("klucz", tekst("s:op")), ("cel", tekst("op"))]),
-                &obj(vec![]),
-            )
-            .unwrap();
+        let st2 = stan_omp(
+            &mut a,
+            &mut ja,
+            &obj(vec![("klucz", tekst("s:op")), ("cel", tekst("op"))]),
+            &obj(vec![]),
+        )
+        .unwrap();
         assert_eq!(st2.get("stan").and_then(Value::as_str), Some("offline"));
         assert_eq!(st2.get("powod").and_then(Value::as_str), Some("brak wpisu"));
         a.omp_stan = Err(BladTest::nowy("ValueError"));
-        let st3 = s.stan_omp(&mut a, &r, &wpisy).unwrap();
+        let st3 = stan_omp(&mut a, &mut ja, &r, &wpisy).unwrap();
         assert_eq!(st3.get("stan").and_then(Value::as_str), Some("offline"));
         assert_eq!(st3.get("powod").and_then(Value::as_str), Some("ValueError"));
-        assert!(s.tury_omp().is_empty());
+        assert!(tury_omp(&mut a, &mut ja).unwrap().as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -2663,10 +3059,10 @@ mod testy {
             }),
         );
         a.omp_wpisy = Ok(obj(vec![("op", obj(vec![("klucz", tekst("op"))]))]));
-        let mut s = nowy_serwis(true, false, false);
-        let w1 = s.wpisy_omp(&mut a).unwrap();
+        let mut ja = nowy_serwis(true, false, false);
+        let w1 = wpisy_omp(&mut a, &mut ja).unwrap();
         assert_eq!(a.licznik_wpisow, 1);
-        let w2 = s.wpisy_omp(&mut a).unwrap();
+        let w2 = wpisy_omp(&mut a, &mut ja).unwrap();
         assert_eq!(a.licznik_wpisow, 1);
         assert_eq!(w1, w2);
         a.staty.insert(
@@ -2677,7 +3073,7 @@ mod testy {
                 size: 3,
             }),
         );
-        let _ = s.wpisy_omp(&mut a).unwrap();
+        let _ = wpisy_omp(&mut a, &mut ja).unwrap();
         assert_eq!(a.licznik_wpisow, 2);
         a.omp_wpisy = Err(BladTest::nowy("ValueError"));
         a.staty.insert(
@@ -2688,11 +3084,11 @@ mod testy {
                 size: 3,
             }),
         );
-        let w3 = s.wpisy_omp(&mut a).unwrap();
+        let w3 = wpisy_omp(&mut a, &mut ja).unwrap();
         assert_eq!(w3, obj(vec![]));
-        assert_eq!(s._wpisy_syg, None);
-        let mut s2 = nowy_serwis(false, false, false);
-        assert_eq!(s2.wpisy_omp(&mut a).unwrap(), obj(vec![]));
+        assert_eq!(attr_value(&ja, "_wpisy_syg"), Value::Null);
+        let mut ja2 = nowy_serwis(false, false, false);
+        assert_eq!(wpisy_omp(&mut a, &mut ja2).unwrap(), obj(vec![]));
     }
 
     #[test]
@@ -2709,12 +3105,12 @@ mod testy {
             }),
         );
         a.omp_plik_sesji = tekst(&plik);
-        let mut s = nowy_serwis(true, false, false);
+        let mut ja = nowy_serwis(true, false, false);
         let w = obj(vec![("klucz", tekst("op")), ("sesje", tekst(&katalog))]);
-        let p1 = s.plik_sesji(&mut a, &w).unwrap();
+        let p1 = plik_sesji(&mut a, &mut ja, &w).unwrap();
         assert_eq!(p1, tekst(&plik));
         assert_eq!(a.licznik_plik_sesji, 1);
-        let p2 = s.plik_sesji(&mut a, &w).unwrap();
+        let p2 = plik_sesji(&mut a, &mut ja, &w).unwrap();
         assert_eq!(p2, tekst(&plik));
         assert_eq!(a.licznik_plik_sesji, 1);
         a.staty.insert(
@@ -2725,7 +3121,7 @@ mod testy {
                 size: 0,
             }),
         );
-        let _ = s.plik_sesji(&mut a, &w).unwrap();
+        let _ = plik_sesji(&mut a, &mut ja, &w).unwrap();
         assert_eq!(a.licznik_plik_sesji, 2);
     }
 
@@ -2797,9 +3193,9 @@ mod testy {
             ]),
         )]));
         a.omp_plik_sesji = tekst(&sesja);
-        let mut s = nowy_serwis(true, false, false);
-        s._cele_omp = vec![tekst("op")];
-        let syg = s.sygnatura_omp(&mut a).unwrap();
+        let mut ja = nowy_serwis(true, false, false);
+        ustaw_wartosc(&mut ja, "_cele_omp", lista(vec![tekst("op")]));
+        let syg = sygnatura_omp(&mut a, &mut ja).unwrap();
         let arr = syg.as_array().unwrap();
         assert_eq!(arr.len(), 5);
         assert!(arr.iter().any(|x| {
@@ -2831,14 +3227,17 @@ mod testy {
             ("cel", tekst("jarvo")),
             ("watek_id", tekst("w1")),
         ]));
-        let mut s = nowy_serwis(false, false, false);
-        s._sync_at = 1000.0;
-        let zm = s.stany(&mut a, false).unwrap();
-        assert_eq!(zm.len(), 1);
+        let mut ja = nowy_serwis(false, false, false);
+        ustaw_wartosc(&mut ja, "_sync_at", nr_f(1000.0));
+        let zm = stany(&mut a, &mut ja, false).unwrap();
+        assert_eq!(zm.as_array().map(|v| v.len()), Some(1));
         assert_eq!(zm[0].get("powiadom").and_then(Value::as_bool), Some(true));
         assert_eq!(zm[0].get("stan").and_then(Value::as_str), Some("czeka"));
-        assert_eq!(s.watki, vec!["w1".to_string()]);
-        assert_eq!(s._powiadomione, vec!["f:jarvo".to_string()]);
+        assert_eq!(attr_value(&ja, "watki"), lista(vec![tekst("w1")]));
+        assert_eq!(
+            attr_value(&ja, "_powiadomione"),
+            lista(vec![tekst("f:jarvo")])
+        );
         assert_eq!(a.zdarzenia.len(), 1);
         assert_eq!(a.zdarzenia[0].0, "rozmowca.stan");
 
@@ -2847,13 +3246,13 @@ mod testy {
             m.insert("stan_od".to_string(), nr_f(1000.0));
         }
         a.db_rozmowcy = Ok(lista(vec![wiersz]));
-        let zm2 = s.stany(&mut a, false).unwrap();
-        assert!(zm2.is_empty());
+        let zm2 = stany(&mut a, &mut ja, false).unwrap();
+        assert!(zm2.as_array().unwrap().is_empty());
 
-        let mut s2 = nowy_serwis(false, false, false);
-        s2._sync_at = 1000.0;
-        let zm3 = s2.stany(&mut a, true).unwrap();
-        assert!(zm3.is_empty());
+        let mut ja2 = nowy_serwis(false, false, false);
+        ustaw_wartosc(&mut ja2, "_sync_at", nr_f(1000.0));
+        let zm3 = stany(&mut a, &mut ja2, true).unwrap();
+        assert!(zm3.as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -2878,9 +3277,9 @@ mod testy {
             ("status", tekst("wolny")),
             ("podglad", tekst("p")),
         ]));
-        let mut s = nowy_serwis(true, false, true);
+        let mut ja = nowy_serwis(true, false, true);
         let r = obj(vec![("klucz", tekst("s:op")), ("watek_id", tekst("w1"))]);
-        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        os_omp(&mut a, &mut ja, &r, &Value::Null).unwrap();
         assert!(a.zdarzenia_watek.is_empty());
         a.staty.insert(
             p1.clone(),
@@ -2891,7 +3290,7 @@ mod testy {
             }),
         );
         a.odpowiedzi = Some(2);
-        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        os_omp(&mut a, &mut ja, &r, &Value::Null).unwrap();
         assert_eq!(a.zdarzenia_watek.len(), 1);
         assert_eq!(a.zdarzenia_watek[0].0, "watek.os");
         assert_eq!(a.zdarzenia_watek[0].2, tekst("w1"));
@@ -2903,7 +3302,7 @@ mod testy {
                     .and_then(Value::as_i64)
                     == Some(1)
         }));
-        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        os_omp(&mut a, &mut ja, &r, &Value::Null).unwrap();
         assert_eq!(a.zdarzenia_watek.len(), 1);
         let p2 = pstr(&["s", "2.jsonl"]);
         a.omp_plik_sesji = tekst(&p2);
@@ -2916,7 +3315,7 @@ mod testy {
             }),
         );
         a.odpowiedzi = Some(5);
-        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        os_omp(&mut a, &mut ja, &r, &Value::Null).unwrap();
         assert_eq!(a.zdarzenia_watek.len(), 2);
         assert_eq!(a.zdarzenia.iter().filter(|(t, _)| t == "watek.zmiana").count(), 1);
     }
@@ -2929,19 +3328,19 @@ mod testy {
         a.czytnik_dzierzawa = Ok(Value::Bool(true));
         a.db_watek
             .insert("w1".to_string(), obj(vec![("status", tekst("czeka"))]));
-        let mut s = nowy_serwis(false, true, false);
+        let mut ja = nowy_serwis(false, true, false);
         let r = obj(vec![
             ("klucz", tekst("f:jarvo")),
             ("cel", tekst("jarvo")),
             ("watek_id", tekst("w1")),
         ]);
-        let st = s.stan_hermes(&mut a, &r).unwrap();
+        let st = stan_hermes(&mut a, &mut ja, &r).unwrap();
         assert_eq!(st.get("stan").and_then(Value::as_str), Some("pracuje"));
         a.czytnik_dzierzawa = Err(BladTest::nowy("ValueError"));
-        let st2 = s.stan_hermes(&mut a, &r).unwrap();
+        let st2 = stan_hermes(&mut a, &mut ja, &r).unwrap();
         assert_eq!(st2.get("stan").and_then(Value::as_str), Some("czeka"));
         a.db_przebiegi = Ok(lista(vec![obj(vec![("stan", tekst("gotowe"))])]));
-        let st3 = s.stan_hermes(&mut a, &r).unwrap();
+        let st3 = stan_hermes(&mut a, &mut ja, &r).unwrap();
         assert_eq!(st3.get("stan").and_then(Value::as_str), Some("kolejka"));
         assert_eq!(st3.get("czeka").and_then(Value::as_i64), Some(1));
     }
