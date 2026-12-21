@@ -772,7 +772,7 @@ fn czas_z_napisu(s: &str) -> Option<f64> {
 
 fn heure_minute(epoch: f64) -> String {
     let secs = epoch.trunc() as i64;
-    let nanos = ((epoch.fract().abs()) * 1_000_000_000.0) as u32;
+    let nanos = (epoch.fract().abs() * 1_000_000_000.0) as u32;
     match Local.timestamp_opt(secs, nanos).single() {
         Some(dt) => dt.format("%H:%M").to_string(),
         None => String::new(),
@@ -1890,10 +1890,9 @@ pub fn terminal_w_tle(pid: &Value, przerwanie: Przerwanie<'_>) -> Result<bool, B
             && !a[1].is_empty()
             && a[0].chars().all(|c| c.is_ascii_digit())
             && a[1].chars().all(|c| c.is_ascii_digit())
+            && let (Ok(k), Ok(v)) = (a[0].parse::<i64>(), a[1].parse::<i64>())
         {
-            if let (Ok(k), Ok(v)) = (a[0].parse::<i64>(), a[1].parse::<i64>()) {
-                panele.insert(k, v);
-            }
+            panele.insert(k, v);
         }
     }
     let Some(mut p) = int_z_value(pid) else {
@@ -2011,10 +2010,10 @@ pub fn opcje_skrzynki(w: &Wpis) -> Result<Value, Blad> {
 pub fn ustaw_opcje_skrzynki(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value, Blad> {
     let mut d = wybor_skrzynki(w)?;
     let Some(zm_map) = zmiany.as_object() else {
-        return Ok(opcje_skrzynki(w)?);
+        return opcje_skrzynki(w);
     };
     let Value::Object(mapa) = &mut d else {
-        return Ok(opcje_skrzynki(w)?);
+        return opcje_skrzynki(w);
     };
     if let Some(v) = zm_map.get("myslenie") {
         let m = match v {
@@ -2531,8 +2530,8 @@ pub fn znak_skrzynki(pid: Option<i64>) -> String {
     };
     let prefiks = format!("{ZMIENNA_SKRZYNKI}=");
     for z in dane.split(|&b| b == 0) {
-        if z.starts_with(prefiks.as_bytes()) {
-            return String::from_utf8_lossy(&z[prefiks.len()..]).into_owned();
+        if let Some(reszta) = z.strip_prefix(prefiks.as_bytes()) {
+            return String::from_utf8_lossy(reszta).into_owned();
         }
     }
     String::new()
@@ -3391,11 +3390,11 @@ pub fn zatrzymaj(
         d.insert("id".to_owned(), Value::String(ident.clone()));
         d.insert(
             "pliki".to_owned(),
-            tura.get("pliki").cloned().unwrap_or(Value::Array(Vec::new())),
+            tura.get("pliki").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
         );
         d.insert(
             "klucze".to_owned(),
-            tura.get("klucze").cloned().unwrap_or(Value::Array(Vec::new())),
+            tura.get("klucze").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
         );
         let tekst = dumps_py_kompakt(&Value::Object(d), true);
         plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
@@ -3451,7 +3450,7 @@ pub fn komendy_omp(w: &Wpis) -> Vec<Value> {
     wynik.push(Value::Object(compact));
     if let Value::Object(komendy) = &w.komendy_wpisu {
         for (n, d) in komendy {
-            let opis = d.get("opis").cloned().unwrap_or(Value::String(String::new()));
+            let opis = d.get("opis").cloned().unwrap_or_else(|| Value::String(String::new()));
             let mut c = Map::new();
             c.insert("nazwa".to_owned(), Value::String(n.clone()));
             c.insert("opis".to_owned(), opis);
@@ -3750,19 +3749,21 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
             for (k, v) in &zapis {
                 wynik.insert(k.clone(), v.clone());
             }
-        } else if let Some(p) = p {
+        } else {
+            let Some(p) = p else {
+                return Value::Object(wynik);
+            };
             if !uzupelnij_z_pliku(&mut wynik, p, &zapis, t_sesji) {
                 return puste();
             }
-        } else {
-            return Value::Object(wynik);
         }
-    } else if let Some(p) = p {
+    } else {
+        let Some(p) = p else {
+            return Value::Object(wynik);
+        };
         if !uzupelnij_z_pliku(&mut wynik, p, &zapis, t_sesji) {
             return puste();
         }
-    } else {
-        return Value::Object(wynik);
     }
     if let Some(p) = p {
         for k in ["wejscie", "wyjscie", "cache_odczyt", "cache_zapis", "koszt"] {
@@ -3794,7 +3795,7 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
             if czas_k > t_zapisu && po_truthy {
                 wynik.insert(
                     "kontekst".to_owned(),
-                    p.get("kontekst").cloned().unwrap_or(Value::from(0)),
+                    p.get("kontekst").cloned().unwrap_or_else(|| Value::from(0)),
                 );
             }
         }
@@ -4100,7 +4101,7 @@ fn liczba_wartosc(v: &Value) -> Option<LiczbaWartosc> {
             if let Some(i) = n.as_i64() {
                 Some(LiczbaWartosc::Int(i))
             } else {
-                Some(LiczbaWartosc::Float(n.as_f64()?))
+                n.as_f64().map(LiczbaWartosc::Float)
             }
         }
         _ => None,
@@ -4142,23 +4143,23 @@ fn uzupelnij_z_pliku(
     wynik.insert("model".to_owned(), Value::String(model_nazwa));
     wynik.insert(
         "kontekst".to_owned(),
-        p.get("kontekst").cloned().unwrap_or(Value::from(0)),
+        p.get("kontekst").cloned().unwrap_or_else(|| Value::from(0)),
     );
     wynik.insert(
         "wejscie".to_owned(),
-        p.get("wejscie").cloned().unwrap_or(Value::from(0)),
+        p.get("wejscie").cloned().unwrap_or_else(|| Value::from(0)),
     );
     wynik.insert(
         "wyjscie".to_owned(),
-        p.get("wyjscie").cloned().unwrap_or(Value::from(0)),
+        p.get("wyjscie").cloned().unwrap_or_else(|| Value::from(0)),
     );
     wynik.insert(
         "cache_odczyt".to_owned(),
-        p.get("cache_odczyt").cloned().unwrap_or(Value::from(0)),
+        p.get("cache_odczyt").cloned().unwrap_or_else(|| Value::from(0)),
     );
     wynik.insert(
         "cache_zapis".to_owned(),
-        p.get("cache_zapis").cloned().unwrap_or(Value::from(0)),
+        p.get("cache_zapis").cloned().unwrap_or_else(|| Value::from(0)),
     );
     wynik.insert(
         "koszt".to_owned(),

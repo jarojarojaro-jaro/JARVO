@@ -119,10 +119,7 @@ fn str_obiektu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 fn opcjonalny_path(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
-    match obj {
-        Some(o) if !o.is_none() => Ok(Some(sciezka_z(o)?)),
-        _ => Ok(None),
-    }
+    obj.filter(|o| !o.is_none()).map(sciezka_z).transpose()
 }
 
 fn int_py_obj(obj: &Bound<'_, PyAny>) -> PyResult<i64> {
@@ -604,7 +601,7 @@ impl<'py> Kontekst<'py> {
                 oryginaly.insert(nazwa, v.unbind());
             }
         }
-        for v in modules.values().iter() {
+        for v in modules.values() {
             let Ok(module) = v.cast::<PyModule>() else {
                 continue;
             };
@@ -879,7 +876,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(self.obj_path(&wynik)?));
+            return self.obj_path(&wynik).map(Some);
         }
         rdzen::bezpieczna(surowa, dom)
     }
@@ -895,7 +892,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(self.obj_wpis(&wynik)?));
+            return self.obj_wpis(&wynik).map(Some);
         }
         rdzen::wpis_z(klucz, surowy, dom, self)
     }
@@ -926,7 +923,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(self.obj_str(&wynik)?));
+            return self.obj_str(&wynik).map(Some);
         }
         rdzen::program_omp()
     }
@@ -938,7 +935,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(self.obj_path(&wynik)?));
+            return self.obj_path(&wynik).map(Some);
         }
         rdzen::plik_sesji(w)
     }
@@ -1031,7 +1028,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if let Ok(b) = wynik.extract::<bool>() {
                 return Ok(Some(b));
             }
-            return Ok(Some(self.obj_bool(&wynik)?));
+            return self.obj_bool(&wynik).map(Some);
         }
         rdzen::dzierzawa(w, pamiec, teraz_monotonic, przerwanie, self)
     }
@@ -1055,7 +1052,7 @@ impl<'py> Wywolania for Kontekst<'py> {
             if wynik.is_none() {
                 return Ok(None);
             }
-            return Ok(Some(self.obj_value(&wynik)?));
+            return self.obj_value(&wynik).map(Some);
         }
         rdzen::proces_skrzynki(w, s, self)
     }
@@ -1093,13 +1090,13 @@ impl<'py> Wywolania for Kontekst<'py> {
 
     fn sygnal(&self, w: &WpisR, pid: &Value, sig: i64, kto: &str, dlaczego: &str, grupa: bool) -> Result<bool, Blad> {
         if let Some(f) = self.nadpisanie("sygnal") {
-            let sig_obj = match sig.into_pyobject(self.py) {
-                Ok(o) => o.into_any(),
-                Err(e) => {
-                    self.zapisz(e);
-                    return Err(self.sentinel());
-                }
-            };
+            let sig_obj = sig
+                .into_pyobject(self.py)
+                .map_err(|e| {
+                    self.zapisz(e.into());
+                    self.sentinel()
+                })?
+                .into_any();
             let mut args = vec![
                 self.w_obj()?,
                 self.json_obj(pid)?,
@@ -1286,7 +1283,7 @@ fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
     };
     let attr_path = |nazwa: &str| -> PyResult<Option<PathBuf>> {
         match attr(nazwa) {
-            Some(v) if !v.is_none() => Ok(Some(sciezka_z(&v)?)),
+            Some(v) if !v.is_none() => sciezka_z(&v).map(Some),
             _ => Ok(None),
         }
     };
@@ -1353,7 +1350,7 @@ fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
 }
 
 fn w_py_any(w: &Bound<'_, PyAny>) -> Py<PyAny> {
-    w.clone().into_any().unbind()
+    w.clone().unbind()
 }
 
 fn teraz_monotonic(py: Python<'_>) -> PyResult<f64> {
@@ -1400,7 +1397,7 @@ fn bezpieczna<'py>(
     let surowa_s = str_or_empty(Some(surowa))?;
     let dom_p = opcjonalny_path(dom)?;
     match rdzen::bezpieczna(&surowa_s, dom_p.as_deref()) {
-        Ok(Some(p)) => Ok(Some(sciezka_py(py, &p)?)),
+        Ok(Some(p)) => sciezka_py(py, &p).map(Some),
         Ok(None) => Ok(None),
         Err(b) => Err(wyjatek(py, b)),
     }
@@ -1428,7 +1425,10 @@ fn wpis_z<'py>(
     let dom_p = opcjonalny_path(dom)?;
     let wynik = z_kontekstem(py, None, |k, _p| rdzen::wpis_z(klucz, &surowy_val, dom_p.as_deref(), k))?;
     match wynik {
-        Some(w) => Ok(Some(Bound::new(py, WpisPy::z_rdzenia(py, w)?)?)),
+        Some(w) => {
+            let obj = Bound::new(py, WpisPy::z_rdzenia(py, w)?)?;
+            Ok(Some(obj))
+        }
         None => Ok(None),
     }
 }
@@ -1906,10 +1906,7 @@ fn proces_skrzynki<'py>(
     s: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let s_val = match s {
-        Some(o) if !o.is_none() => Some(wartosc_py(o)?),
-        _ => None,
-    };
+    let s_val = s.filter(|o| !o.is_none()).map(wartosc_py).transpose()?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::proces_skrzynki(&rdzen_w, s_val.as_ref(), k)
     })?;
@@ -2084,14 +2081,8 @@ fn zatrzymaj(
     id_tury: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<bool> {
     let rdzen_w = wpis_rdzen(w)?;
-    let klucz_s = match klucz {
-        Some(o) if !o.is_none() => Some(str_obiektu(o)?),
-        _ => None,
-    };
-    let id_s = match id_tury {
-        Some(o) if !o.is_none() => Some(str_obiektu(o)?),
-        _ => None,
-    };
+    let klucz_s = klucz.filter(|o| !o.is_none()).map(str_obiektu).transpose()?;
+    let id_s = id_tury.filter(|o| !o.is_none()).map(str_obiektu).transpose()?;
     z_kontekstem(py, Some(w_py_any(w)), |k, p| {
         rdzen::zatrzymaj(&rdzen_w, klucz_s.as_deref(), id_s.as_deref(), p, k)
     })
