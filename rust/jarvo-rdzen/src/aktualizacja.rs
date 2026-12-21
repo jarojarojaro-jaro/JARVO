@@ -87,6 +87,7 @@ pub struct Wywolanie {
     pub pobierania: bool,
     pub oserror: bool,
     pub archivum: bool,
+    pub slad: Option<String>,
 }
 
 /// Błąd funkcji aktualizacji: błąd rdzenia, przerwanie sygnałem albo wyjątek sąsiada.
@@ -158,6 +159,14 @@ impl BladAkt {
             BladAkt::Blad(blad) => blad.to_string(),
             BladAkt::Przerwanie => String::new(),
             BladAkt::Wywolanie(w) => w.tekst.clone(),
+        }
+    }
+
+    /// Pelny slad wyjatku Pythona zlapany przy wywolaniu sasiada.
+    pub fn slad(&self) -> Option<&str> {
+        match self {
+            BladAkt::Wywolanie(w) => w.slad.as_deref(),
+            _ => None,
         }
     }
 }
@@ -375,6 +384,268 @@ pub trait Zaleznosci {
         dane: &DaneNieudanej,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<i32, BladAkt>;
+
+    /// Dostep do siebie jako obiektu cechy dla domyslnych metod.
+    fn jako_dyn(&mut self) -> &mut dyn Zaleznosci;
+
+    /// `_bezpiecznie(przebieg)`: wiazanie podmienia, gdy funkcja modulu zostala podmieniona.
+    fn bezpiecznie_global(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        bezpiecznie(p, &mut k, ot, z)
+    }
+
+    /// `_Aktualizacja.uruchom`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn uruchom(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_uruchom(p, &mut k, ot, z)
+    }
+
+    /// `_Aktualizacja._aktualizuj`: wiazanie podmienia metode, gdy zostala podmieniona.
+    #[allow(clippy::too_many_arguments)]
+    fn aktualizuj_przebieg(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        stara: &Path,
+        zdalna: &str,
+        r: &str,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_aktualizuj(p, &mut k, ot, z, stara, zdalna, r)
+    }
+
+    /// `_Aktualizacja._kroki`: wiazanie podmienia metode, gdy zostala podmieniona.
+    #[allow(clippy::too_many_arguments)]
+    fn kroki(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        stara: &Path,
+        zdalna: &str,
+        r: &str,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_kroki(p, &mut k, ot, z, stara, zdalna, r)
+    }
+
+    /// `_Aktualizacja._opcje`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn opcje(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<(Vec<String>, bool), BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_opcje(p, &mut k, ot)
+    }
+
+    /// `_Aktualizacja._instalator`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn instalator(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        opcje: &[String],
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_instalator(p, &mut k, ot, z, app, opcje)
+    }
+
+    /// `_Aktualizacja._rdzen`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn rdzen(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        skrypt: &Path,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_rdzen(p, &mut k, ot, z, app, skrypt)
+    }
+
+    /// `_Aktualizacja._doctor`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn doctor(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        kiedy: &str,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<Option<Value>, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_doctor(p, &mut k, ot, z, app, kiedy)
+    }
+
+    /// `_Aktualizacja._zapisz_wynik`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn zapisz_wynik_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        wynik: &str,
+        opis: &str,
+        wersja: &str,
+        extra: &Map<String, Value>,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_zapisz_wynik(p, &mut k, wynik, opis, wersja, extra)
+    }
+
+    /// `_Aktualizacja._awaryjnie`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn awaryjnie(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_awaryjnie(p, &mut k, ot, z, migawka)
+    }
+
+    /// `_Aktualizacja._stale_sciezki`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn stale_sciezki(&mut self, p: &mut Przebieg, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_stale_sciezki(p, &mut k)
+    }
+
+    /// `_Aktualizacja._sprzatanie`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn sprzatanie_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        z: &mut dyn Zaplecze,
+        app: Option<&Path>,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_sprzatanie(p, &mut k, z, app)
+    }
+
+    /// `_Aktualizacja._koniec`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn koniec(
+        &mut self,
+        p: &mut Przebieg,
+        wynik: &str,
+        opis: &str,
+        kod: i32,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_koniec(p, &mut k, wynik, opis, kod)
+    }
+
+    /// `_Aktualizacja._start_pulsu`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn start_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
+        przebieg_start_pulsu(p);
+        Ok(())
+    }
+
+    /// `_Aktualizacja._stop_pulsu`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn stop_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
+        przebieg_stop_pulsu(p);
+        Ok(())
+    }
+
+    /// `_Aktualizacja._env`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn env_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<Map<String, Value>, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_env(&mut k, ot, p)
+    }
+
+    /// `_Aktualizacja._argv`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn argv_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        app: &Path,
+        argumenty: &[String],
+        przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<Vec<String>, BladAkt> {
+        let mut k = Kontekst {
+            d: self.jako_dyn(),
+            przerwanie,
+        };
+        przebieg_argv(&mut k, ot, p, app, argumenty)
+    }
+
+    /// `_Aktualizacja.slad`: wiazanie podmienia metode, gdy zostala podmieniona.
+    fn slad(
+        &mut self,
+        p: &mut Przebieg,
+        blad: Option<&BladAkt>,
+        _przerwanie: &mut Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        przebieg_slad(p, blad);
+        Ok(())
+    }
 }
 
 /// Dane wycofania przy nieudanej aktualizacji.
@@ -542,6 +813,43 @@ fn napis_json(s: &str) -> String {
     wynik
 }
 
+/// `repr(float)` z Pythona: najkrotszy zapis, notacja wykladnicza poza 1e-4..1e16.
+fn repr_float(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".to_owned();
+    }
+    if x.is_infinite() {
+        return if x.is_sign_negative() { "-inf" } else { "inf" }.to_owned();
+    }
+    let zapis = format!("{x:e}");
+    let (mantysa, wykladnik) = zapis.split_once('e').unwrap_or((&zapis, "0"));
+    let wykladnik: i32 = wykladnik.parse().unwrap_or(0);
+    let znak = if mantysa.starts_with('-') { "-" } else { "" };
+    let cyfry: String = mantysa.chars().filter(char::is_ascii_digit).collect();
+    if (-4..16).contains(&wykladnik) {
+        let kropka = wykladnik + 1;
+        let liczba = if kropka <= 0 {
+            format!("0.{}{cyfry}", "0".repeat(kropka.unsigned_abs() as usize))
+        } else if kropka as usize >= cyfry.len() {
+            format!("{cyfry}{}.0", "0".repeat(kropka as usize - cyfry.len()))
+        } else {
+            format!("{}.{}", &cyfry[..kropka as usize], &cyfry[kropka as usize..])
+        };
+        format!("{znak}{liczba}")
+    } else {
+        let mantysa = if cyfry.len() > 1 {
+            format!("{}.{}", &cyfry[..1], &cyfry[1..])
+        } else {
+            cyfry
+        };
+        format!(
+            "{znak}{mantysa}e{}{:02}",
+            if wykladnik < 0 { '-' } else { '+' },
+            wykladnik.unsigned_abs()
+        )
+    }
+}
+
 fn liczba_json(v: &Value) -> String {
     match v {
         Value::Number(n) => {
@@ -551,8 +859,15 @@ fn liczba_json(v: &Value) -> String {
                 u.to_string()
             } else {
                 match n.as_f64() {
-                    Some(f) if f.fract() == 0.0 && f.abs() < 1e16 => format!("{f:.1}"),
-                    Some(f) => format!("{f}"),
+                    Some(f) if f.is_nan() => "NaN".to_owned(),
+                    Some(f) if f.is_infinite() => {
+                        if f.is_sign_negative() {
+                            "-Infinity".to_owned()
+                        } else {
+                            "Infinity".to_owned()
+                        }
+                    }
+                    Some(f) => repr_float(f),
                     None => "0".to_owned(),
                 }
             }
@@ -633,17 +948,15 @@ fn json_dumps(v: &Value, indent: Option<usize>, sort_keys: bool) -> String {
     dumps_json(v, indent, sort_keys, 0)
 }
 
-fn python_float_str(x: f64) -> String {
-    if x.fract() == 0.0 && x.abs() < 1e16 {
-        format!("{x:.1}")
-    } else {
-        format!("{x}")
-    }
-}
-
 fn zaokraglij(x: f64, miejsca: i32) -> f64 {
-    let skala = 10f64.powi(miejsca);
-    (x * skala).round_ties_even() / skala
+    if !x.is_finite() {
+        return x;
+    }
+    if miejsca <= 0 {
+        let skala = 10f64.powi(-miejsca);
+        return (x / skala).round_ties_even() * skala;
+    }
+    format!("{:.*}", miejsca as usize, x).parse::<f64>().unwrap_or(x)
 }
 
 fn mapa_z_par(pary: Vec<(&str, Value)>) -> Map<String, Value> {
@@ -3123,22 +3436,30 @@ pub fn podlog_przebiegu(wsp: &WspolneRef, tekst: &str) -> Result<(), BladAkt> {
     log_przebiegu(wsp, &format!("    {tekst}"))
 }
 
-/// Pelny slad nieprzewidzianego bledu tylko do pliku logu.
-pub fn slad_przebiegu(wsp: &WspolneRef, blad: Option<&BladAkt>) {
+/// Zapis gotowego sladu (np. z `traceback.format_exc()`) do pliku logu, bez klucza.
+pub fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
     let u = wsp.borrow().u.clone();
     if !u.logi.is_dir() {
         return;
     }
-    let tresc = match blad {
-        Some(b) => format!("Traceback (most recent call last):\n{}: {}\n", b.typ(), b.tekst()),
-        None => "Traceback (most recent call last):\n".to_owned(),
-    };
     let klucz = klucz_ze_wspolnego(wsp);
-    let tresc = bez_klucza(&tresc, klucz.as_deref());
+    let tresc = bez_klucza(tekst, klucz.as_deref());
     let plik = sciezka_join(&u.logi, LOG);
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&plik) {
         let _ = f.write_all(tresc.as_bytes());
     }
+}
+
+/// Pelny slad nieprzewidzianego bledu tylko do pliku logu.
+pub fn slad_przebiegu(wsp: &WspolneRef, blad: Option<&BladAkt>) {
+    let tresc = match blad {
+        Some(b) => match b.slad() {
+            Some(s) => s.to_owned(),
+            None => format!("Traceback (most recent call last):\n{}: {}\n", b.typ(), b.tekst()),
+        },
+        None => "Traceback (most recent call last):\n".to_owned(),
+    };
+    slad_przebiegu_tekst(wsp, &tresc);
 }
 
 /// Opcje utworzenia przebiegu aktualizacji.
@@ -3176,6 +3497,32 @@ impl fmt::Debug for Przebieg {
             .field("wynik", &self.wynik)
             .field("dzialal", &self.dzialal)
             .finish()
+    }
+}
+
+/// Pusty przebieg na czas wywolania metody Pythona, ktora moze wrocic do rdzenia.
+pub fn przebieg_zastepczy(p: &Przebieg) -> Przebieg {
+    Przebieg {
+        u: p.u.clone(),
+        wynik: Map::new(),
+        wspolne: Rc::new(RefCell::new(WspolneLog {
+            u: p.u.clone(),
+            klucz: Arc::new(Mutex::new(None)),
+            ogon: Arc::new(Mutex::new(Vec::new())),
+            pisz: Box::new(|_| Ok(())),
+        })),
+        biez: Value::Null,
+        dzialal: false,
+        opcje: Vec::new(),
+        migawka: BTreeMap::new(),
+        t0: 0.0,
+        ref_jawny: None,
+        tylko_sprawdz: false,
+        mimo_kart: false,
+        po_kartach: false,
+        dopuszczone: HashSet::new(),
+        magazyn: None,
+        puls: None,
     }
 }
 
@@ -3304,13 +3651,14 @@ pub fn przebieg_stop_pulsu(p: &mut Przebieg) {
 }
 
 fn czy_aktualizacja(e: &BladAkt) -> bool {
-    matches!(
-        e,
+    match e {
         BladAkt::Blad(Blad::Komunikat {
             rodzaj: Rodzaj::Aktualizacja,
             ..
-        })
-    )
+        }) => true,
+        BladAkt::Wywolanie(w) => w.typ == "BladAktualizacji",
+        _ => false,
+    }
 }
 
 fn czy_oserror(e: &BladAkt) -> bool {
@@ -3374,11 +3722,16 @@ pub fn przebieg_slad(p: &Przebieg, blad: Option<&BladAkt>) {
     slad_przebiegu(&p.wspolne, blad);
 }
 
+/// Gotowy slad (np. z Pythona) do pliku logu przebiegu.
+pub fn przebieg_slad_tekst(p: &Przebieg, tekst: &str) {
+    slad_przebiegu_tekst(&p.wspolne, tekst);
+}
+
 /// `_env`: otoczenie podprocesu bez sekretow.
 pub fn przebieg_env(
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
-    p: &Przebieg,
+    p: &mut Przebieg,
 ) -> Result<Map<String, Value>, BladAkt> {
     let env = ot.env()?;
     let u = p.u.clone();
@@ -3389,7 +3742,7 @@ pub fn przebieg_env(
 pub fn przebieg_argv(
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
-    p: &Przebieg,
+    p: &mut Przebieg,
     app: &Path,
     argumenty: &[String],
 ) -> Result<Vec<String>, BladAkt> {
@@ -3470,7 +3823,7 @@ pub fn przebieg_zapisz_wynik(
 }
 
 /// `_stale_sciezki`: stale sciezki na wersje z current.json po powrocie.
-pub fn przebieg_stale_sciezki(p: &Przebieg, _ctx: &mut Kontekst<'_>) -> Result<(), BladAkt> {
+pub fn przebieg_stale_sciezki(p: &mut Przebieg, _ctx: &mut Kontekst<'_>) -> Result<(), BladAkt> {
     let u = p.u.clone();
     let wynik = srodowisko::uzgodnij_stale(&u, None, None);
     let (zmienione, bledy) = match wynik {
@@ -3502,7 +3855,7 @@ pub fn przebieg_awaryjnie(
             let _ = przenosne::zapisz_atomowo(sciezka, tresc, None, 20);
         }
     }
-    przebieg_stale_sciezki(p, ctx)?;
+    z_d(ctx, |d, pr| d.stale_sciezki(p, pr))?;
     if p.dzialal {
         let u = p.u.clone();
         let stan = z_d(ctx, |d, _| d.stan_serwisu(&u, ot))?;
@@ -3526,26 +3879,11 @@ pub fn przebieg_sprzatanie(
     let wynik = z_d(ctx, |d, pr| d.sprzataj_global(&u, z, Some(&wsp), app, None, pr));
     match wynik {
         Ok(wynik) => {
-            p.wynik.insert("sprzatanie".into(), wynik.clone());
-            if let Some(Value::Array(usuniete)) = wynik.get("usuniete")
-                && !usuniete.is_empty()
-            {
-                let zwolnione = wynik
-                    .get("zwolnione_mb")
-                    .map(|v| match v {
-                        Value::Number(_) => python_float_str(liczba(v)),
-                        _ => tekst_wartosci(v),
-                    })
-                    .unwrap_or_else(|| "0.0".to_owned());
-                przebieg_podlog(
-                    p,
-                    &format!("sprzątanie: usunięte {}, zwolnione {zwolnione} MB", usuniete.len()),
-                )?;
-            }
+            p.wynik.insert("sprzatanie".into(), wynik);
         }
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
         Err(e) => {
-            przebieg_slad(p, Some(&e));
+            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
             let opis = format!("{}: {}", e.typ(), skroc_znaki(&e.tekst(), 160));
             przebieg_podlog(
                 p,
@@ -3585,11 +3923,11 @@ pub fn przebieg_nieudana(
     let mut opis = format!("Aktualizacja się nie udała: {}.", dane.powod);
     if dane.wycofaj && zmienione {
         przebieg_log(p, &format!("[Powrót do wersji {wersja_przed}]"))?;
-        let kod = match przebieg_instalator(p, ctx, ot, z, &dane.stara, &dane.opcje) {
+        let kod = match z_d(ctx, |d, pr| d.instalator(p, ot, z, &dane.stara, &dane.opcje, pr)) {
             Ok(k) => k,
             Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
             Err(e) => {
-                przebieg_slad(p, Some(&e));
+                z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
                 przebieg_podlog(
                     p,
                     &format!(
@@ -3612,7 +3950,7 @@ pub fn przebieg_nieudana(
             false
         };
         if kod == 0 && ten_sam {
-            przebieg_stale_sciezki(p, ctx)?;
+            z_d(ctx, |d, pr| d.stale_sciezki(p, pr))?;
             wynik = "wycofano".to_owned();
             opis = format!(
                 "Aktualizacja się nie udała ({}), więc wróciła poprzednia wersja {wersja_przed} \
@@ -3620,7 +3958,7 @@ pub fn przebieg_nieudana(
                 dane.powod
             );
         } else {
-            przebieg_awaryjnie(p, ctx, ot, z, &dane.migawka)?;
+            z_d(ctx, |d, pr| d.awaryjnie(p, ot, z, &dane.migawka, pr))?;
             opis = format!(
                 "Aktualizacja się nie udała ({}), a instalator poprzedniej wersji też (kod {kod}). \
                  Wróciłem do current.json sprzed aktualizacji. Sprawdź `jarvo doctor` i uruchom polecenie \
@@ -3633,8 +3971,10 @@ pub fn przebieg_nieudana(
             " Działa dalej wersja {wersja_przed} (nic się nie przełączyło)."
         ));
     }
-    przebieg_zapisz_wynik(p, ctx, &wynik, &opis, &wersja_przed, &Map::new())?;
-    przebieg_stop_pulsu(p);
+    z_d(ctx, |d, pr| {
+        d.zapisz_wynik_przebiegu(p, &wynik, &opis, &wersja_przed, &Map::new(), pr)
+    })?;
+    ctx.d.stop_pulsu(p)?;
     let teraz = z_d(ctx, |d, _| d.teraz())?;
     let log_ogon = przebieg_ogon(p).join("\n");
     let pola = mapa_z_par(vec![
@@ -3644,7 +3984,7 @@ pub fn przebieg_nieudana(
         ("error", Value::String(skroc_znaki(&dane.powod, 300))),
     ]);
     zapisz_panel(&p.u, &pola);
-    przebieg_koniec(p, ctx, &wynik, &opis, 1)
+    z_d(ctx, |d, pr| d.koniec(p, &wynik, &opis, 1, pr))
 }
 
 /// `_instalator`: instalator nowej wersji z opcjami tej instalacji.
@@ -3660,8 +4000,8 @@ pub fn przebieg_instalator(
     let czas = env_float(&env, "JARVO_UPDATE_TIMEOUT", CZAS_INSTALATORA)?;
     let mut argumenty = vec!["instaluj".to_owned()];
     argumenty.extend(opcje.iter().cloned());
-    let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
-    let env_pod = przebieg_env(ctx, ot, p)?;
+    let argv = z_d(ctx, |d, pr| d.argv_przebiegu(p, ot, app, &argumenty, pr))?;
+    let env_pod = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
     let wynik = z.strumien(&argv, &env_pod, app, Some(&p.wspolne), czas);
     let kod = match wynik {
         Ok(k) => k,
@@ -3693,7 +4033,7 @@ pub fn przebieg_rdzen(
     app: &Path,
     skrypt: &Path,
 ) -> Result<i32, BladAkt> {
-    let mut env = przebieg_env(ctx, ot, p)?;
+    let mut env = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
     if let Some(klucz) = przebieg_klucz(p)
         && !klucz.is_empty()
     {
@@ -3734,8 +4074,8 @@ pub fn przebieg_doctor(
     kiedy: &str,
 ) -> Result<Option<Value>, BladAkt> {
     let argumenty = vec!["doctor".to_owned(), "--json".to_owned()];
-    let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
-    let env = przebieg_env(ctx, ot, p)?;
+    let argv = z_d(ctx, |d, pr| d.argv_przebiegu(p, ot, app, &argumenty, pr))?;
+    let env = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
     let (kod, tekst) = z.przechwyc(&argv, &env, app, CZAS_DOCTORA)?;
     let d = json_z(&tekst);
     let Some(d) = d else {
@@ -3783,7 +4123,7 @@ pub fn przebieg_doctor_po(
     let rozgrzewka = env_float(&env, "JARVO_UPDATE_ROZGRZEWKA", CZAS_ROZGRZEWKI)?;
     let koniec = ot.zegar()? + rozgrzewka;
     loop {
-        let po = przebieg_doctor(p, ctx, ot, z, app, "po aktualizacji")?;
+        let po = z_d(ctx, |d, pr| d.doctor(p, ot, z, app, "po aktualizacji", pr))?;
         let (reg, nowe) = if przed.is_some() && po.is_some() {
             regresje(przed, po.as_ref())
         } else {
@@ -3807,7 +4147,7 @@ pub fn przebieg_doctor_po(
 
 /// `_opcje`: opcje instalatora jak przy instalacji.
 pub fn przebieg_opcje(
-    p: &Przebieg,
+    p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
 ) -> Result<(Vec<String>, bool), BladAkt> {
@@ -3826,7 +4166,7 @@ pub fn przebieg_kroki(
     r: &str,
 ) -> Result<i32, BladAkt> {
     let u = p.u.clone();
-    let (opcje, dzialal) = przebieg_opcje(p, ctx, ot)?;
+    let (opcje, dzialal) = z_d(ctx, |d, pr| d.opcje(p, ot, pr))?;
     p.dzialal = dzialal;
     p.opcje = opcje.clone();
     let opis_opcji = if opcje.is_empty() {
@@ -3840,7 +4180,7 @@ pub fn przebieg_kroki(
         " (serwis nie działał: zostaje zatrzymany)"
     };
     przebieg_podlog(p, &format!("opcje instalacji: {opis_opcji}{dopisek}"))?;
-    let przed_doctor = przebieg_doctor(p, ctx, ot, z, stara, "przed aktualizacją")?;
+    let przed_doctor = z_d(ctx, |d, pr| d.doctor(p, ot, z, stara, "przed aktualizacją", pr))?;
     let mut migawka = BTreeMap::new();
     for sciezka in [
         sciezka_join(&u.program, "current.json"),
@@ -3924,7 +4264,7 @@ pub fn przebieg_kroki(
     let skrypt_rdzen = sciezka_wiele(&nowa, &["scripts", "rdzen.py"]);
     if skrypt_rdzen.is_file() {
         przebieg_log(p, &format!("[Moduł natywny wersji {}]", skroc_znaki(zdalna, 12)))?;
-        let kod = przebieg_rdzen(p, ctx, ot, z, &nowa, &skrypt_rdzen)?;
+        let kod = z_d(ctx, |d, pr| d.rdzen(p, ot, z, &nowa, &skrypt_rdzen, pr))?;
         if kod != 0 {
             let dane = DaneNieudanej {
                 powod: format!(
@@ -3940,7 +4280,7 @@ pub fn przebieg_kroki(
         }
     }
     przebieg_log(p, &format!("[Instalator wersji {}]", skroc_znaki(zdalna, 12)))?;
-    let kod = przebieg_instalator(p, ctx, ot, z, &nowa, &opcje)?;
+    let kod = z_d(ctx, |d, pr| d.instalator(p, ot, z, &nowa, &opcje, pr))?;
     if kod != 0 {
         let log_instalatora = sciezka_join(&u.logi, "instalacja.log");
         let dane = DaneNieudanej {
@@ -4045,10 +4385,12 @@ pub fn przebieg_kroki(
         "opcje".into(),
         Value::Array(opcje.iter().cloned().map(Value::String).collect()),
     );
-    przebieg_zapisz_wynik(p, ctx, "zaktualizowano", &opis, &wersja_po, &extra)?;
+    z_d(ctx, |d, pr| {
+        d.zapisz_wynik_przebiegu(p, "zaktualizowano", &opis, &wersja_po, &extra, pr)
+    })?;
     przebieg_log(p, "[Sprzątanie starych wersji]")?;
-    przebieg_sprzatanie(p, ctx, z, Some(&nowa))?;
-    przebieg_stop_pulsu(p);
+    z_d(ctx, |d, pr| d.sprzatanie_przebiegu(p, z, Some(&nowa), pr))?;
+    ctx.d.stop_pulsu(p)?;
     let teraz = z_d(ctx, |d, _| d.teraz())?;
     let log_ogon = przebieg_ogon(p).join("\n");
     let pola = mapa_z_par(vec![
@@ -4062,7 +4404,7 @@ pub fn przebieg_kroki(
         ("error", Value::Null),
     ]);
     zapisz_panel(&p.u, &pola);
-    przebieg_koniec(p, ctx, "zaktualizowano", &opis, 0)
+    z_d(ctx, |d, pr| d.koniec(p, "zaktualizowano", &opis, 0, pr))
 }
 
 /// `_aktualizuj`: przebieg pod pulsem panelu i z obsluga przerwania.
@@ -4088,15 +4430,15 @@ pub fn przebieg_aktualizuj(
         ("error", Value::Null),
     ]);
     zapisz_panel(&p.u, &pola);
-    przebieg_start_pulsu(p);
-    let wynik = przebieg_kroki(p, ctx, ot, z, stara, zdalna, r);
+    ctx.d.start_pulsu(p)?;
+    let wynik = z_d(ctx, |d, pr| d.kroki(p, ot, z, stara, zdalna, r, pr));
     match wynik {
         Ok(kod) => {
-            przebieg_stop_pulsu(p);
+            ctx.d.stop_pulsu(p)?;
             Ok(kod)
         }
         Err(BladAkt::Przerwanie) => {
-            przebieg_stop_pulsu(p);
+            ctx.d.stop_pulsu(p)?;
             let teraz = z_d(ctx, |d, _| d.teraz())?;
             let log_ogon = przebieg_ogon(p).join("\n");
             let pola = mapa_z_par(vec![
@@ -4109,8 +4451,8 @@ pub fn przebieg_aktualizuj(
             Err(BladAkt::Przerwanie)
         }
         Err(e) => {
-            przebieg_stop_pulsu(p);
-            przebieg_slad(p, Some(&e));
+            ctx.d.stop_pulsu(p)?;
+            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
             let klucz = przebieg_klucz(p);
             let opis_bledu = bez_klucza(&e.tekst(), klucz.as_deref());
             let powod = format!(
@@ -4147,7 +4489,7 @@ pub fn przebieg_uruchom(
     let Some(app_str) = app_val else {
         let rada = z_d(ctx, |d, _| d.rada_instalacji())?;
         let opis = format!("Jarvo nie jest zainstalowane w {}. {rada}", tekst_sciezki(&u.root));
-        return przebieg_koniec(p, ctx, "brak instalacji", &opis, 1);
+        return z_d(ctx, |d, pr| d.koniec(p, "brak instalacji", &opis, 1, pr));
     };
     let app = system::pathlib(std::ffi::OsStr::new(&app_str));
     let start = (|| -> Result<(String, Option<String>, Option<String>, String), BladAkt> {
@@ -4186,7 +4528,7 @@ pub fn przebieg_uruchom(
                 ("state", Value::String(stan_p)),
             ]);
             zapisz_panel(&u, &pola);
-            return przebieg_koniec(p, ctx, "blad", &format!("BŁĄD: {}", e.tekst()), 1);
+            return z_d(ctx, |d, pr| d.koniec(p, "blad", &format!("BŁĄD: {}", e.tekst()), 1, pr));
         }
         Err(e) => return Err(e),
     };
@@ -4249,20 +4591,20 @@ pub fn przebieg_uruchom(
         };
         przebieg_podlog(p, &format!("{zrodlo}: {r} = {}, {stan_opis}", skroc_znaki(&zdalna, 12)))?;
         if !p.tylko_sprawdz {
-            przebieg_sprzatanie(p, ctx, z, None)?;
+            z_d(ctx, |d, pr| d.sprzatanie_przebiegu(p, z, None, pr))?;
         }
         if nowsza {
             let opis = format!(
                 "Jarvo ma wersję {wersja_przed}, nowszą niż stabilna ({}): nic do zrobienia.",
                 skroc_znaki(&zdalna, 12)
             );
-            return przebieg_koniec(p, ctx, "aktualne", &opis, 0);
+            return z_d(ctx, |d, pr| d.koniec(p, "aktualne", &opis, 0, pr));
         }
         let opis = format!(
             "Jarvo jest aktualne ({}, ref {r}): nic do zrobienia.",
             skroc_znaki(&zdalna, 12)
         );
-        return przebieg_koniec(p, ctx, "aktualne", &opis, 0);
+        return z_d(ctx, |d, pr| d.koniec(p, "aktualne", &opis, 0, pr));
     }
     let opis_zmian = if przed.is_some() {
         opis_liczby_zmian(behind, pelna)
@@ -4283,7 +4625,7 @@ pub fn przebieg_uruchom(
             "Jest nowa wersja {} ({opis_zmian}). Aktualizacja: jarvo update",
             skroc_znaki(&zdalna, 12)
         );
-        return przebieg_koniec(p, ctx, "dostepna", &opis, 0);
+        return z_d(ctx, |d, pr| d.koniec(p, "dostepna", &opis, 0, pr));
     }
     let karty_wynik = (|| -> Result<Vec<String>, BladAkt> {
         let mut karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
@@ -4314,7 +4656,7 @@ pub fn przebieg_uruchom(
         Err(e) if czy_aktualizacja(&e) => {
             let pola = mapa_z_par(vec![("error", Value::String(skroc_znaki(&e.tekst(), 300)))]);
             zapisz_panel(&u, &pola);
-            return przebieg_koniec(p, ctx, "blad", &format!("BŁĄD: {}", e.tekst()), 1);
+            return z_d(ctx, |d, pr| d.koniec(p, "blad", &format!("BŁĄD: {}", e.tekst()), 1, pr));
         }
         Err(e) => return Err(e),
     };
@@ -4334,9 +4676,9 @@ pub fn przebieg_uruchom(
              Poczekaj na koniec: jarvo update --po-kartach; teraz mimo to: jarvo update --mimo-kart.",
             karty.len()
         );
-        return przebieg_koniec(p, ctx, "karty", &opis, 1);
+        return z_d(ctx, |d, pr| d.koniec(p, "karty", &opis, 1, pr));
     }
-    przebieg_aktualizuj(p, ctx, ot, z, &app, &zdalna, &r)
+    z_d(ctx, |d, pr| d.aktualizuj_przebieg(p, ot, z, &app, &zdalna, &r, pr))
 }
 
 /// `instalator_rada`: zdanie z poleceniem instalacji.
@@ -4395,11 +4737,11 @@ pub fn bezpiecznie(
     ot: &mut dyn Otoczenie,
     z: &mut dyn Zaplecze,
 ) -> Result<i32, BladAkt> {
-    match przebieg_uruchom(p, ctx, ot, z) {
+    match z_d(ctx, |d, pr| d.uruchom(p, ot, z, pr)) {
         Ok(kod) => Ok(kod),
         Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
         Err(e) => {
-            przebieg_slad(p, Some(&e));
+            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
             let klucz = przebieg_klucz(p);
             let tekst = format!(
                 "{}: {}",
@@ -4422,7 +4764,9 @@ pub fn bezpiecznie(
                 let teraz_biez = srodowisko::biezace(&p.u);
                 let dziala = wersja_z_biez(ctx, &teraz_biez)?;
                 let opis = format!("Aktualizacja przerwana: {blad}. Działa wersja {dziala}.");
-                przebieg_zapisz_wynik(p, ctx, "blad", &opis, &dziala, &Map::new())?;
+                z_d(ctx, |d, pr| {
+                    d.zapisz_wynik_przebiegu(p, "blad", &opis, &dziala, &Map::new(), pr)
+                })?;
             } else {
                 let teraz = z_d(ctx, |d, _| d.teraz())?;
                 let stan_po = stan_po_sprawdzeniu(&p.u, false);
@@ -4437,7 +4781,7 @@ pub fn bezpiecznie(
                 "BŁĄD: nieprzewidziany błąd aktualizacji ({tekst}). Pełny opis: {}.",
                 tekst_sciezki(&sciezka_join(&p.u.logi, LOG))
             );
-            przebieg_koniec(p, ctx, "blad", &opis, 1)
+            z_d(ctx, |d, pr| d.koniec(p, "blad", &opis, 1, pr))
         }
     }
 }
@@ -4458,7 +4802,7 @@ pub fn aktualizuj_stan(
 ) -> Result<(i32, Value), BladAkt> {
     let u = p.u.clone();
     if !u.stan.is_dir() {
-        let kod = bezpiecznie(p, ctx, ot, z)?;
+        let kod = z_d(ctx, |d, pr| d.bezpiecznie_global(p, ot, z, pr))?;
         return Ok((kod, Value::Object(p.wynik.clone())));
     }
     let zamek = Zamek::new(&zamek_sciezka(&u), false);
@@ -4475,14 +4819,16 @@ pub fn aktualizuj_stan(
             }
             Err(e) if zajety(&e) => {
                 if proba == 5 {
-                    let kod = przebieg_koniec(
-                        p,
-                        ctx,
-                        "trwa",
-                        "Aktualizacja już trwa (z panelu albo z innego okna): poczekaj na jej koniec \
-                         (jarvo logs aktualizacja).",
-                        1,
-                    )?;
+                    let kod = z_d(ctx, |d, pr| {
+                        d.koniec(
+                            p,
+                            "trwa",
+                            "Aktualizacja już trwa (z panelu albo z innego okna): poczekaj na jej koniec \
+                             (jarvo logs aktualizacja).",
+                            1,
+                            pr,
+                        )
+                    })?;
                     return Ok((kod, Value::Object(p.wynik.clone())));
                 }
                 let d = &mut *ctx.d;
@@ -4494,7 +4840,7 @@ pub fn aktualizuj_stan(
     }
     let stary_katalog = std::env::current_dir().ok();
     let zmieniony = std::env::set_current_dir(&u.root).is_ok();
-    let wynik = bezpiecznie(p, ctx, ot, z);
+    let wynik = z_d(ctx, |d, pr| d.bezpiecznie_global(p, ot, z, pr));
     if zmieniony && let Some(stary) = stary_katalog {
         let _ = std::env::set_current_dir(stary);
     }
@@ -5276,6 +5622,10 @@ mod testy {
     }
 
     impl Zaleznosci for TestD {
+        fn jako_dyn(&mut self) -> &mut dyn Zaleznosci {
+            self
+        }
+
         fn teraz(&mut self) -> Result<f64, BladAkt> {
             Ok(self.teraz)
         }
@@ -5317,6 +5667,7 @@ mod testy {
                     pobierania: false,
                     oserror: true,
                     archivum: false,
+                    slad: None,
                 })
             })?;
             Ok(dane[..dane.len().min(limit)].to_vec())
@@ -5907,6 +6258,7 @@ mod testy {
             pobierania: false,
             oserror: false,
             archivum: true,
+            slad: None,
         })));
         d.rozpakuj.push_back(Ok(()));
         let mut pr = || Ok(());
@@ -6389,6 +6741,7 @@ mod testy {
                 pobierania: false,
                 oserror: true,
                 archivum: false,
+                slad: None,
             }))
         };
         let mut devnull = || wywolane += 1;
@@ -6406,5 +6759,165 @@ mod testy {
         .unwrap();
         let _ = (&mut p2, &mut z2);
         assert!(p2.wynik.contains_key("root"));
+    }
+
+    #[test]
+    fn test_linie_pliku() {
+        let (_k, u) = nowy_uklad();
+        let plik = u.root.join("plik.txt");
+        zapisz(&plik, "pierwsza\n\ndruga\r\n");
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        assert_eq!(
+            linie_pliku(&mut ctx, &plik, false).unwrap(),
+            vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
+        );
+        let zly = u.root.join("zly.bin");
+        zapisz(&zly, "abc\0def");
+        assert!(linie_pliku(&mut ctx, &zly, false).unwrap().is_empty());
+        let ukryty = u.root.join(".env");
+        zapisz(&ukryty, "SECRET=1\n");
+        assert!(linie_pliku(&mut ctx, &ukryty, false).unwrap().is_empty());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let link = u.root.join("link.txt");
+            symlink(&plik, &link).unwrap();
+            assert_eq!(linie_pliku(&mut ctx, &link, false).unwrap(), vec![tekst_sciezki(&plik)]);
+            use std::os::unix::fs::PermissionsExt;
+            let prywatny = u.root.join("prywatny.txt");
+            zapisz(&prywatny, "sekret\n");
+            fs::set_permissions(&prywatny, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(linie_pliku(&mut ctx, &prywatny, true).unwrap().is_empty());
+            assert_eq!(
+                linie_pliku(&mut ctx, &prywatny, false).unwrap(),
+                vec!["sekret".to_owned()]
+            );
+        }
+    }
+
+    #[test]
+    fn test_plik_panelu_i_json() {
+        let (_k, u) = nowy_uklad();
+        assert_eq!(plik_panelu(&u), u.jarvo_dane().join("state").join("update.json"));
+        zapisz_panel(
+            &u,
+            &mapa(&[
+                ("state", json!("updating")),
+                ("beat", json!(1000.0)),
+                ("opis", json!("żółć\n\"x\"")),
+                ("lista", json!([1, 2.5, 1e16])),
+            ]),
+        );
+        let tekst = fs::read_to_string(plik_panelu(&u)).unwrap();
+        assert_eq!(
+            tekst,
+            "{\"state\": \"updating\", \"beat\": 1000.0, \"opis\": \"żółć\\n\\\"x\\\"\", \
+             \"lista\": [1, 2.5, 1e+16], \"mode\": \"natywny\", \"auto\": false}\n"
+        );
+        zapisz_panel(&u, &mapa(&[("error", json!(null)), ("state", json!("done"))]));
+        let tekst = fs::read_to_string(plik_panelu(&u)).unwrap();
+        assert!(tekst.starts_with("{\"state\": \"done\", \"beat\": 1000.0, "));
+        assert!(tekst.ends_with("\"mode\": \"natywny\", \"auto\": false, \"error\": null}\n"));
+        assert!(tekst.contains("\"mode\": \"natywny\""));
+        assert_eq!(stan_panelu(&u)["state"], json!("done"));
+    }
+
+    #[test]
+    fn test_zapisz_stan_json_posortowany() {
+        let (_k, u) = nowy_uklad();
+        zapisz_stan(
+            &u,
+            &mapa(&[("wynik", json!("ok")), ("liczba", json!(2.0)), ("opis", json!("żółć"))]),
+        );
+        let tekst = fs::read_to_string(u.stan.join(STAN)).unwrap();
+        assert_eq!(
+            tekst,
+            "{\n  \"liczba\": 2.0,\n  \"opis\": \"żółć\",\n  \"wynik\": \"ok\"\n}\n"
+        );
+    }
+
+    #[test]
+    fn test_slad_pelny_traceback() {
+        let (_k, u) = nowy_uklad();
+        let mut d = TestD::nowy();
+        let p = przebieg_nowy(
+            &mut d,
+            u.clone(),
+            Box::new(|_t: &str| Ok(())),
+            None,
+            OpcjePrzebiegu::default(),
+        )
+        .unwrap();
+        *p.wspolne.borrow().klucz.lock().unwrap() = Some("sekret123".to_owned());
+        let slad = "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\n\
+                    ValueError: zly sekret123\n";
+        let e = BladAkt::Wywolanie(Wywolanie {
+            typ: "ValueError".into(),
+            tekst: "zly sekret123".into(),
+            pobierania: false,
+            oserror: false,
+            archivum: false,
+            slad: Some(slad.to_owned()),
+        });
+        przebieg_slad(&p, Some(&e));
+        let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
+        assert!(tekst.contains("Traceback (most recent call last):"));
+        assert!(tekst.contains("File \"x.py\", line 1, in <module>"));
+        assert!(tekst.contains("ValueError: zly <ukryty>"));
+        assert!(!tekst.contains("sekret123"));
+        przebieg_slad_tekst(&p, "Traceback (most recent call last):\nKeyError: x\n");
+        let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
+        assert!(tekst.ends_with("Traceback (most recent call last):\nKeyError: x\n"));
+    }
+
+    #[test]
+    fn test_strftime_lokalny_i_tekst_sciezki() {
+        let f = strftime_lokalny("%Y-%m-%d %H:%M:%S");
+        assert_eq!(f.len(), 19);
+        assert_eq!(f.chars().nth(4), Some('-'));
+        assert_eq!(f.chars().nth(7), Some('-'));
+        assert_eq!(tekst_sciezki_pub(Path::new("abc")), "abc");
+    }
+
+    #[test]
+    fn test_usun_prosbe_i_podlog_przebiegu() {
+        let (_k, u) = nowy_uklad();
+        let p = u.jarvo_dane().join("state").join("update-request");
+        zapisz(&p, "check\n");
+        assert_eq!(wez_prosbe(&u), Some("check".to_owned()));
+        usun_prosbe(&u);
+        assert_eq!(wez_prosbe(&u), None);
+        let mut d = TestD::nowy();
+        let pp = przebieg_nowy(
+            &mut d,
+            u.clone(),
+            Box::new(|_t: &str| Ok(())),
+            None,
+            OpcjePrzebiegu::default(),
+        )
+        .unwrap();
+        podlog_przebiegu(&pp.wspolne, "x").unwrap();
+        assert_eq!(przebieg_ogon(&pp), vec!["    x".to_owned()]);
+    }
+
+    #[test]
+    fn test_zapamietaj_ref_i_przygotuj_uklad() {
+        let (_k, u) = nowy_uklad();
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        zapamietaj_ref(&mut ctx, &u, "main").unwrap();
+        assert_eq!(stan(&u)["ref_jawny"], json!("main"));
+        let mut ot = TestO::nowe();
+        let gotowy = przygotuj_uklad(&mut ctx, &u, &mut ot).unwrap();
+        assert_eq!(gotowy.root, u.root);
     }
 }

@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,7 +13,6 @@ use jarvo_rdzen::aktualizacja::{
     Przebieg, WspolneRef, WynikDoctora, Wywolanie, ZadanieHttp, Zaleznosci, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::{Blad, Rodzaj};
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -41,9 +40,32 @@ static ORYG_NOWE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_SPRZATAJ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_JEDNOSTKA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_SPRAWDZ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static ORYG_DOCTOR_PO: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static ORYG_NIEUDANA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static ORYG_BEZPIECZNIE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static ORYG_METODY: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
 static KLASA_AKTUALIZACJA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+
+thread_local! {
+    static STOS_PRZEBIEGOW: RefCell<HashMap<usize, Vec<Przebieg>>> = RefCell::new(HashMap::new());
+}
+
+fn slad_wyjatku(py: Python<'_>, e: &PyErr) -> Option<String> {
+    let tb = py.import("traceback").ok()?;
+    let typ = e.get_type(py);
+    let wartosc = e.value(py);
+    let tb_obj: Bound<'_, PyAny> = match e.traceback(py) {
+        Some(t) => t.into_any(),
+        None => py.None().into_bound(py),
+    };
+    let lista = tb
+        .call_method1("format_exception", (typ, wartosc.clone(), tb_obj))
+        .ok()?;
+    let mut wynik = String::new();
+    for x in lista.try_iter().ok()? {
+        let x = x.ok()?;
+        wynik.push_str(&x.str().ok()?.to_string_lossy());
+    }
+    Some(wynik)
+}
 
 fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
     if e.is_instance_of::<PyKeyboardInterrupt>(py) {
@@ -59,12 +81,7 @@ fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
         .str()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if e.value(py)
-        .is_instance(&py.get_type::<BladAktualizacji>())
-        .unwrap_or(false)
-    {
-        return BladAkt::Blad(Blad::komunikat(Rodzaj::Aktualizacja, tekst));
-    }
+    let slad = slad_wyjatku(py, &e);
     let oserror = e.is_instance_of::<PyOSError>(py);
     let pobierania = py
         .import("jarvo.pobieracz")
@@ -79,6 +96,7 @@ fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
         pobierania,
         oserror,
         archivum,
+        slad,
     })
 }
 
@@ -315,17 +333,24 @@ fn podmieniono(py: Python<'_>, nazwa: &str, oryginal: &PyOnceLock<Py<PyAny>>) ->
     !teraz.is(oryg.bind(py))
 }
 
-fn podmieniono_metode(py: Python<'_>, nazwa: &str, oryginal: &PyOnceLock<Py<PyAny>>) -> bool {
-    let Some(oryg) = oryginal.get(py) else {
+fn metoda_podmieniona(py: Python<'_>, self_obj: &Bound<'_, PyAny>, nazwa: &str) -> bool {
+    if let Ok(d) = self_obj.getattr("__dict__")
+        && d.call_method1("__contains__", (nazwa,))
+            .and_then(|x| x.extract::<bool>())
+            .unwrap_or(false)
+    {
+        return true;
+    }
+    let Some(oryginaly) = ORYG_METODY.get(py) else {
         return false;
     };
-    let Some(klasa) = KLASA_AKTUALIZACJA.get(py) else {
+    let Ok(Some(oryg)) = oryginaly.bind(py).get_item(nazwa) else {
         return false;
     };
-    let Ok(teraz) = klasa.bind(py).getattr(nazwa) else {
-        return false;
+    let Ok(teraz) = self_obj.get_type().getattr(nazwa) else {
+        return true;
     };
-    !teraz.is(oryg.bind(py))
+    !teraz.is(&oryg)
 }
 
 /// Otoczenie z Pythona (`jarvo.instalator.Otoczenie`).
@@ -626,6 +651,10 @@ impl KontekstPy {
 }
 
 impl Zaleznosci for KontekstPy {
+    fn jako_dyn(&mut self) -> &mut dyn Zaleznosci {
+        self
+    }
+
     fn teraz(&mut self) -> Result<f64, BladAkt> {
         Python::attach(|py| {
             py.import("time")
@@ -745,6 +774,7 @@ impl Zaleznosci for KontekstPy {
                     pobierania: false,
                     oserror: false,
                     archivum: false,
+                    slad: None,
                 })
             })?;
             Ok(bajty.as_bytes().to_vec())
@@ -1523,6 +1553,427 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
+    fn bezpiecznie_global(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            if podmieniono(py, "_bezpiecznie", &ORYG_BEZPIECZNIE) {
+                let self_obj = self.obj_self(py)?;
+                let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("_bezpiecznie").map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| f.call1((o,)))?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::bezpiecznie(p, &mut k, ot, z)
+        })
+    }
+
+    fn uruchom(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "uruchom") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("uruchom"))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_uruchom(p, &mut k, ot, z)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn aktualizuj_przebieg(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        stara: &Path,
+        zdalna: &str,
+        r: &str,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_aktualizuj") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let stara_py = sciezka_py(py, stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| {
+                    o.call_method1("_aktualizuj", (stara_py, zdalna, r))
+                })?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_aktualizuj(p, &mut k, ot, z, stara, zdalna, r)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn kroki(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        stara: &Path,
+        zdalna: &str,
+        r: &str,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_kroki") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let stara_py = sciezka_py(py, stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik =
+                    wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_kroki", (stara_py, zdalna, r)))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_kroki(p, &mut k, ot, z, stara, zdalna, r)
+        })
+    }
+
+    fn opcje(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<(Vec<String>, bool), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_opcje") {
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("_opcje"))?;
+                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
+                let opcje = lista_stringow(&t.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let dzialal = t
+                    .get_item(1)
+                    .and_then(|x| x.extract::<bool>())
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                return Ok((opcje, dzialal));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_opcje(p, &mut k, ot)
+        })
+    }
+
+    fn instalator(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        opcje: &[String],
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_instalator") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let app_py = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let opcje_py =
+                    PyList::new(py, opcje.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik =
+                    wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_instalator", (app_py, opcje_py)))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_instalator(p, &mut k, ot, z, app, opcje)
+        })
+    }
+
+    fn rdzen(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        skrypt: &Path,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_rdzen") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let app_py = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let skrypt_py = sciezka_py(py, skrypt).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_rdzen", (app_py, skrypt_py)))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_rdzen(p, &mut k, ot, z, app, skrypt)
+        })
+    }
+
+    fn doctor(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        app: &Path,
+        kiedy: &str,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<Option<Value>, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_doctor") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                let app_py = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_doctor", (app_py, kiedy)))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+                if wynik.is_none() {
+                    return Ok(None);
+                }
+                return Ok(Some(wartosc_py(&wynik).map_err(|e| wywolanie_z_pyerr(py, e))?));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_doctor(p, &mut k, ot, z, app, kiedy)
+        })
+    }
+
+    fn zapisz_wynik_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        wynik: &str,
+        opis: &str,
+        wersja: &str,
+        extra: &Map<String, Value>,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_zapisz_wynik") {
+                let kw = mapa_do_py(py, extra).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| {
+                    o.call_method("_zapisz_wynik", (wynik, opis, wersja), Some(&kw))
+                })?;
+                return Ok(());
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_zapisz_wynik(p, &mut k, wynik, opis, wersja, extra)
+        })
+    }
+
+    fn awaryjnie(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        z: &mut dyn Zaplecze,
+        migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_awaryjnie") {
+                let mig_py = migawka_do_py(py, migawka).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_awaryjnie", (mig_py,)))?;
+                return Ok(());
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_awaryjnie(p, &mut k, ot, z, migawka)
+        })
+    }
+
+    fn stale_sciezki(&mut self, p: &mut Przebieg, przerwanie: &mut rdzen::Przerwanie<'_>) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_stale_sciezki") {
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("_stale_sciezki"))?;
+                return Ok(());
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_stale_sciezki(p, &mut k)
+        })
+    }
+
+    fn sprzatanie_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        z: &mut dyn Zaplecze,
+        app: Option<&Path>,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_sprzatanie") {
+                let kw = PyDict::new(py);
+                if let Some(a) = app {
+                    kw.set_item("app", sciezka_py(py, a).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                }
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method("_sprzatanie", (), Some(&kw)))?;
+                return Ok(());
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_sprzatanie(p, &mut k, z, app)
+        })
+    }
+
+    fn koniec(
+        &mut self,
+        p: &mut Przebieg,
+        wynik: &str,
+        opis: &str,
+        kod: i32,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<i32, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_koniec") {
+                let kw = PyDict::new(py);
+                kw.set_item("kod", kod).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let r =
+                    wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method("_koniec", (wynik, opis), Some(&kw)))?;
+                return r.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_koniec(p, &mut k, wynik, opis, kod)
+        })
+    }
+
+    fn start_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_start_pulsu") {
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("_start_pulsu"))?;
+                return Ok(());
+            }
+            rdzen::przebieg_start_pulsu(p);
+            Ok(())
+        })
+    }
+
+    fn stop_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_stop_pulsu") {
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("_stop_pulsu"))?;
+                return Ok(());
+            }
+            rdzen::przebieg_stop_pulsu(p);
+            Ok(())
+        })
+    }
+
+    fn env_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<Map<String, Value>, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_env") {
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("_env"))?;
+                return slownik_py(&wynik).map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_env(&mut k, ot, p)
+        })
+    }
+
+    fn argv_przebiegu(
+        &mut self,
+        p: &mut Przebieg,
+        ot: &mut dyn Otoczenie,
+        app: &Path,
+        argumenty: &[String],
+        przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<Vec<String>, BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_argv") {
+                let mut elementy: Vec<Bound<'_, PyAny>> =
+                    vec![sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?];
+                for a in argumenty {
+                    elementy.push(PyString::new(py, a).into_any());
+                }
+                let args = PyTuple::new(py, elementy).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method("_argv", args, None))?;
+                return lista_stringow(&wynik).map_err(|e| wywolanie_z_pyerr(py, e));
+            }
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            rdzen::przebieg_argv(&mut k, ot, p, app, argumenty)
+        })
+    }
+
+    fn slad(
+        &mut self,
+        p: &mut Przebieg,
+        blad: Option<&BladAkt>,
+        _przerwanie: &mut rdzen::Przerwanie<'_>,
+    ) -> Result<(), BladAkt> {
+        Python::attach(|py| {
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "slad") {
+                wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method0("slad"))?;
+                return Ok(());
+            }
+            rdzen::przebieg_slad(p, blad);
+            Ok(())
+        })
+    }
+
     fn doctor_po(
         &mut self,
         p: &mut Przebieg,
@@ -1533,16 +1984,16 @@ impl Zaleznosci for KontekstPy {
         przerwanie: &mut rdzen::Przerwanie<'_>,
     ) -> Result<WynikDoctora, BladAkt> {
         Python::attach(|py| {
-            if podmieniono_metode(py, "_doctor_po", &ORYG_DOCTOR_PO) {
-                let self_obj = self.obj_self(py)?;
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_doctor_po") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
                 let app_py = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let przed_py = match przed {
                     Some(v) => z_json(py, v).map_err(|e| wywolanie_z_pyerr(py, e))?,
                     None => py.None().into_bound(py),
                 };
-                let wynik = self_obj
-                    .call_method1("_doctor_po", (app_py, przed_py))
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik =
+                    wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_doctor_po", (app_py, przed_py)))?;
                 let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
                 let po_py = t.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let po = if po_py.is_none() {
@@ -1554,6 +2005,7 @@ impl Zaleznosci for KontekstPy {
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let nowe = lista_stringow(&t.get_item(2).map_err(|e| wywolanie_z_pyerr(py, e))?)
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
                 return Ok((po, reg, nowe));
             }
             let mut k = Kontekst {
@@ -1573,8 +2025,9 @@ impl Zaleznosci for KontekstPy {
         przerwanie: &mut rdzen::Przerwanie<'_>,
     ) -> Result<i32, BladAkt> {
         Python::attach(|py| {
-            if podmieniono_metode(py, "_nieudana", &ORYG_NIEUDANA) {
-                let self_obj = self.obj_self(py)?;
+            let self_obj = self.obj_self(py)?;
+            if metoda_podmieniona(py, &self_obj, "_nieudana") {
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
                 let stara_py = sciezka_py(py, &dane.stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let opcje_py =
                     PyList::new(py, dane.opcje.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -1582,13 +2035,14 @@ impl Zaleznosci for KontekstPy {
                 let kw = PyDict::new(py);
                 kw.set_item("wycofaj", dane.wycofaj)
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let wynik = self_obj
-                    .call_method(
+                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| {
+                    o.call_method(
                         "_nieudana",
                         (dane.powod.as_str(), stara_py, opcje_py, mig_py),
                         Some(&kw),
                     )
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                })?;
+                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
                 return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
             }
             let mut k = Kontekst {
@@ -1600,17 +2054,232 @@ impl Zaleznosci for KontekstPy {
     }
 }
 
-#[pyclass(unsendable, name = "_StanPrzebiegu")]
-struct StanPrzebiegu {
-    ot: PyOtoczenie,
-    z: PyZaplecze,
-    kontekst: KontekstPy,
-    przebieg: RefCell<Przebieg>,
+struct StanWewnatrz {
+    ot: Py<PyAny>,
+    z: Py<PyAny>,
+    self_weak: Option<Py<PyAny>>,
+    magazyn_py: Option<Py<PyAny>>,
+    przebieg: Option<Przebieg>,
 }
 
-fn ze_stanu<'py>(self_obj: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, StanPrzebiegu>> {
+#[pyclass(unsendable, name = "_StanPrzebiegu")]
+struct StanPrzebiegu {
+    stan: Rc<RefCell<StanWewnatrz>>,
+}
+
+fn klucz_self(self_obj: &Bound<'_, PyAny>) -> usize {
+    self_obj.as_ptr() as usize
+}
+
+fn stos_push(self_obj: &Bound<'_, PyAny>, p: Przebieg) {
+    STOS_PRZEBIEGOW.with(|s| {
+        s.borrow_mut().entry(klucz_self(self_obj)).or_default().push(p);
+    });
+}
+
+fn stos_pop(self_obj: &Bound<'_, PyAny>) -> Option<Przebieg> {
+    STOS_PRZEBIEGOW.with(|s| s.borrow_mut().get_mut(&klucz_self(self_obj)).and_then(|v| v.pop()))
+}
+
+fn stos_podglad<T>(self_obj: &Bound<'_, PyAny>, f: impl FnOnce(&Przebieg) -> T) -> Option<T> {
+    STOS_PRZEBIEGOW.with(|s| s.borrow().get(&klucz_self(self_obj)).and_then(|v| v.last().map(f)))
+}
+
+fn stan_rc(self_obj: &Bound<'_, PyAny>) -> PyResult<Rc<RefCell<StanWewnatrz>>> {
     let obiekt = self_obj.getattr("_stan")?;
-    Ok(obiekt.extract::<PyRefMut<'_, StanPrzebiegu>>()?)
+    let stan = obiekt.extract::<PyRef<'_, StanPrzebiegu>>()?;
+    let rc = Rc::clone(&stan.stan);
+    drop(stan);
+    Ok(rc)
+}
+
+fn aktualizuj_slownik(self_obj: &Bound<'_, PyAny>, nazwa: &str, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
+    if let Ok(obecny) = self_obj.getattr(nazwa)
+        && let Ok(d) = obecny.cast::<PyDict>()
+        && let Ok(nowy) = wartosc.cast::<PyDict>()
+    {
+        d.call_method0("clear")?;
+        for (k, v) in nowy.iter() {
+            d.set_item(k, v)?;
+        }
+        return Ok(());
+    }
+    self_obj.setattr(nazwa, wartosc.clone())
+}
+
+fn aktualizuj_liste(self_obj: &Bound<'_, PyAny>, nazwa: &str, wartosci: &[String]) -> PyResult<()> {
+    if let Ok(obecny) = self_obj.getattr(nazwa)
+        && let Ok(l) = obecny.cast::<PyList>()
+    {
+        l.call_method0("clear")?;
+        for x in wartosci {
+            l.call_method1("append", (x.as_str(),))?;
+        }
+        return Ok(());
+    }
+    self_obj.setattr(nazwa, PyList::new(self_obj.py(), wartosci.iter().map(String::as_str))?)
+}
+
+fn atrybuty_z_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>, p: &mut Przebieg) -> PyResult<()> {
+    if let Ok(v) = self_obj.getattr("wynik")
+        && let Ok(d) = v.cast::<PyDict>()
+    {
+        p.wynik = slownik_py(d.as_any())?;
+    }
+    if let Ok(v) = self_obj.getattr("ogon") {
+        let ogon = lista_stringow(&v)?;
+        *p.wspolne.borrow().ogon.lock().unwrap_or_else(|e| e.into_inner()) = ogon;
+    }
+    if let Ok(v) = self_obj.getattr("klucz") {
+        let klucz = if v.is_none() {
+            None
+        } else {
+            Some(v.str()?.to_string_lossy().into_owned())
+        };
+        *p.wspolne.borrow().klucz.lock().unwrap_or_else(|e| e.into_inner()) = klucz;
+    }
+    if let Ok(v) = self_obj.getattr("biez") {
+        p.biez = wartosc_py(&v)?;
+    }
+    if let Ok(v) = self_obj.getattr("dzialal") {
+        p.dzialal = v.is_truthy()?;
+    }
+    if let Ok(v) = self_obj.getattr("opcje") {
+        p.opcje = lista_stringow(&v)?;
+    }
+    if let Ok(v) = self_obj.getattr("migawka") {
+        p.migawka = migawka_z_py(&v)?;
+    }
+    if let Ok(v) = self_obj.getattr("t0") {
+        p.t0 = v.extract::<f64>()?;
+    }
+    if let Ok(v) = self_obj.getattr("ref_jawny") {
+        p.ref_jawny = if v.is_none() {
+            None
+        } else {
+            Some(v.str()?.to_string_lossy().into_owned())
+        };
+    }
+    if let Ok(v) = self_obj.getattr("tylko_sprawdz") {
+        p.tylko_sprawdz = v.is_truthy()?;
+    }
+    if let Ok(v) = self_obj.getattr("mimo_kart") {
+        p.mimo_kart = v.is_truthy()?;
+    }
+    if let Ok(v) = self_obj.getattr("po_kartach") {
+        p.po_kartach = v.is_truthy()?;
+    }
+    if let Ok(v) = self_obj.getattr("_dopuszczone") {
+        p.dopuszczone = lista_stringow(&v)?.into_iter().collect();
+    }
+    let _ = py;
+    Ok(())
+}
+
+fn atrybuty_do_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>, p: &Przebieg) -> PyResult<()> {
+    let wynik_val = z_json(py, &Value::Object(p.wynik.clone()))?;
+    aktualizuj_slownik(self_obj, "wynik", &wynik_val)?;
+    let ogon = rdzen::przebieg_ogon(p);
+    aktualizuj_liste(self_obj, "ogon", &ogon)?;
+    match rdzen::przebieg_klucz(p) {
+        Some(k) => self_obj.setattr("klucz", k)?,
+        None => self_obj.setattr("klucz", py.None())?,
+    }
+    let biez_val = z_json(py, &p.biez)?;
+    aktualizuj_slownik(self_obj, "biez", &biez_val)?;
+    self_obj.setattr("dzialal", p.dzialal)?;
+    aktualizuj_liste(self_obj, "opcje", &p.opcje)?;
+    let mig_val = migawka_do_py(py, &p.migawka)?;
+    aktualizuj_slownik(self_obj, "migawka", mig_val.as_any())?;
+    self_obj.setattr("t0", p.t0)?;
+    match &p.ref_jawny {
+        Some(k) => self_obj.setattr("ref_jawny", k)?,
+        None => self_obj.setattr("ref_jawny", py.None())?,
+    }
+    self_obj.setattr("tylko_sprawdz", p.tylko_sprawdz)?;
+    self_obj.setattr("mimo_kart", p.mimo_kart)?;
+    self_obj.setattr("po_kartach", p.po_kartach)?;
+    Ok(())
+}
+
+fn z_przebiegiem<T>(
+    py: Python<'_>,
+    self_obj: &Bound<'_, PyAny>,
+    f: impl FnOnce(&mut Przebieg, &mut PyOtoczenie, &mut PyZaplecze, &mut KontekstPy) -> PyResult<T>,
+) -> PyResult<T> {
+    let rc = stan_rc(self_obj)?;
+    let (mut p, ot_py, z_py, weak, magazyn_py, ze_stosu) = {
+        let mut s = rc.borrow_mut();
+        let (p, ze_stosu) = match s.przebieg.take() {
+            Some(p) => (p, false),
+            None => match stos_pop(self_obj) {
+                Some(p) => (p, true),
+                None => return Err(PyRuntimeError::new_err("stan przebiegu niedostępny")),
+            },
+        };
+        let ot_py = s.ot.clone_ref(py);
+        let z_py = s.z.clone_ref(py);
+        let weak = s.self_weak.as_ref().map(|w| w.clone_ref(py));
+        let magazyn_py = s.magazyn_py.as_ref().map(|m| m.clone_ref(py));
+        (p, ot_py, z_py, weak, magazyn_py, ze_stosu)
+    };
+    let wynik = match atrybuty_z_py(py, self_obj, &mut p) {
+        Ok(()) => {
+            let mut ot = PyOtoczenie::nowy(ot_py);
+            let mut z = PyZaplecze::nowy(z_py);
+            let mut k = KontekstPy {
+                self_weak: weak,
+                magazyn_py,
+            };
+            f(&mut p, &mut ot, &mut z, &mut k)
+        }
+        Err(e) => Err(e),
+    };
+    let sync = atrybuty_do_py(py, self_obj, &p);
+    {
+        let mut s = rc.borrow_mut();
+        if ze_stosu {
+            stos_push(self_obj, p);
+        } else {
+            s.przebieg = Some(p);
+        }
+    }
+    match wynik {
+        Ok(v) => {
+            sync?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = sync;
+            Err(e)
+        }
+    }
+}
+
+fn wywolaj_z_przebiegiem<'py, T>(
+    py: Python<'py>,
+    self_obj: &Bound<'py, PyAny>,
+    p: &mut Przebieg,
+    f: impl FnOnce(&Bound<'py, PyAny>) -> PyResult<T>,
+) -> Result<T, BladAkt> {
+    atrybuty_do_py(py, self_obj, p).map_err(|e| wywolanie_z_pyerr(py, e))?;
+    let zastepca = rdzen::przebieg_zastepczy(p);
+    let real = std::mem::replace(p, zastepca);
+    stos_push(self_obj, real);
+    let wynik = f(self_obj);
+    let przywrocony = stos_pop(self_obj).unwrap_or_else(|| rdzen::przebieg_zastepczy(p));
+    let _ = std::mem::replace(p, przywrocony);
+    let sync = atrybuty_z_py(py, self_obj, p);
+    match wynik {
+        Ok(v) => {
+            sync.map_err(|e| wywolanie_z_pyerr(py, e))?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = sync;
+            Err(wywolanie_z_pyerr(py, e))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1662,7 +2331,7 @@ fn _przebieg_nowy(
         _ => None,
     };
     let mut kontekst = KontekstPy {
-        self_weak: Some(weak),
+        self_weak: Some(weak.clone_ref(py)),
         magazyn_py: None,
     };
     let opcje = OpcjePrzebiegu {
@@ -1673,48 +2342,66 @@ fn _przebieg_nowy(
     };
     let p = rdzen::przebieg_nowy(&mut kontekst, u_uklad, log_box, magazyn_box, opcje).map_err(|e| z_bledu(py, e))?;
     Ok(StanPrzebiegu {
-        ot: PyOtoczenie::nowy(ot.clone().unbind()),
-        z: PyZaplecze::nowy(z.clone().unbind()),
-        kontekst,
-        przebieg: RefCell::new(p),
+        stan: Rc::new(RefCell::new(StanWewnatrz {
+            ot: ot.clone().unbind(),
+            z: z.clone().unbind(),
+            self_weak: Some(weak),
+            magazyn_py: None,
+            przebieg: Some(p),
+        })),
     })
 }
 
 #[pyfunction]
-fn _przebieg_log(py: Python<'_>, self_obj: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
-    let stan = ze_stanu(self_obj)?;
-    let p = stan.przebieg.borrow();
-    rdzen::przebieg_log(&p, tekst).map_err(|e| z_bledu(py, e))
-}
-
-#[pyfunction]
-fn _przebieg_podlog(py: Python<'_>, self_obj: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
-    let stan = ze_stanu(self_obj)?;
-    let p = stan.przebieg.borrow();
-    rdzen::przebieg_podlog(&p, tekst).map_err(|e| z_bledu(py, e))
-}
-
-#[pyfunction]
-fn _przebieg_slad(self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
-    let stan = ze_stanu(self_obj)?;
-    let p = stan.przebieg.borrow();
-    rdzen::przebieg_slad(&p, None);
+fn _przebieg_na_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
+    let rc = stan_rc(self_obj)?;
+    let s = rc.borrow();
+    if let Some(p) = s.przebieg.as_ref() {
+        return atrybuty_do_py(py, self_obj, p);
+    }
+    drop(s);
+    if let Some(wynik) = stos_podglad(self_obj, |p| atrybuty_do_py(py, self_obj, p)) {
+        return wynik;
+    }
     Ok(())
 }
 
 #[pyfunction]
+fn _przebieg_log(py: Python<'_>, self_obj: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
+    z_przebiegiem(py, self_obj, |p, _ot, _z, _k| {
+        rdzen::przebieg_log(p, tekst).map_err(|e| z_bledu(py, e))
+    })
+}
+
+#[pyfunction]
+fn _przebieg_podlog(py: Python<'_>, self_obj: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
+    z_przebiegiem(py, self_obj, |p, _ot, _z, _k| {
+        rdzen::przebieg_podlog(p, tekst).map_err(|e| z_bledu(py, e))
+    })
+}
+
+#[pyfunction]
+fn _przebieg_slad(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
+    z_przebiegiem(py, self_obj, |p, _ot, _z, _k| {
+        let tekst = py
+            .import("traceback")?
+            .call_method0("format_exc")?
+            .extract::<String>()?;
+        rdzen::przebieg_slad_tekst(p, &tekst);
+        Ok(())
+    })
+}
+
+#[pyfunction]
 fn _przebieg_env<'py>(py: Python<'py>, self_obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot, kontekst, przebieg, ..
-    } = &mut *stan;
-    let p = przebieg.borrow();
-    let env = uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_env(&mut k, ot, &p)
+    let env = z_przebiegiem(py, self_obj, |p, ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_env(&mut kk, ot, p)
+        })
     })?;
     mapa_do_py(py, &env)
 }
@@ -1728,37 +2415,28 @@ fn _przebieg_argv<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let app = sciezka_z(app)?;
     let argumenty = lista_stringow(argumenty)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot, kontekst, przebieg, ..
-    } = &mut *stan;
-    let p = przebieg.borrow();
-    let argv = uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_argv(&mut k, ot, &p, &app, &argumenty)
+    let argv = z_przebiegiem(py, self_obj, |p, ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_argv(&mut kk, ot, p, &app, &argumenty)
+        })
     })?;
     PyList::new(py, argv.iter().map(String::as_str))
 }
 
 #[pyfunction]
 fn _przebieg_uruchom(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<i32> {
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_uruchom(&mut p, &mut k, ot, z)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_uruchom(p, &mut kk, ot, z)
+        })
     })
 }
 
@@ -1771,20 +2449,14 @@ fn _przebieg_aktualizuj(
     r: &str,
 ) -> PyResult<i32> {
     let stara = sciezka_z(stara)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_aktualizuj(&mut p, &mut k, ot, z, &stara, zdalna, r)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_aktualizuj(p, &mut kk, ot, z, &stara, zdalna, r)
+        })
     })
 }
 
@@ -1797,36 +2469,27 @@ fn _przebieg_kroki(
     r: &str,
 ) -> PyResult<i32> {
     let stara = sciezka_z(stara)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_kroki(&mut p, &mut k, ot, z, &stara, zdalna, r)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_kroki(p, &mut kk, ot, z, &stara, zdalna, r)
+        })
     })
 }
 
 #[pyfunction]
 fn _przebieg_opcje(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<(Vec<String>, bool)> {
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot, kontekst, przebieg, ..
-    } = &mut *stan;
-    let p = przebieg.borrow();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_opcje(&p, &mut k, ot)
+    z_przebiegiem(py, self_obj, |p, ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_opcje(p, &mut kk, ot)
+        })
     })
 }
 
@@ -1839,20 +2502,14 @@ fn _przebieg_instalator(
 ) -> PyResult<i32> {
     let app = sciezka_z(app)?;
     let opcje = lista_stringow(opcje)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_instalator(&mut p, &mut k, ot, z, &app, &opcje)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_instalator(p, &mut kk, ot, z, &app, &opcje)
+        })
     })
 }
 
@@ -1865,20 +2522,14 @@ fn _przebieg_rdzen(
 ) -> PyResult<i32> {
     let app = sciezka_z(app)?;
     let skrypt = sciezka_z(skrypt)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_rdzen(&mut p, &mut k, ot, z, &app, &skrypt)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_rdzen(p, &mut kk, ot, z, &app, &skrypt)
+        })
     })
 }
 
@@ -1890,20 +2541,14 @@ fn _przebieg_doctor<'py>(
     kiedy: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let app = sciezka_z(app)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    let wynik = uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_doctor(&mut p, &mut k, ot, z, &app, kiedy)
+    let wynik = z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_doctor(p, &mut kk, ot, z, &app, kiedy)
+        })
     })?;
     match wynik {
         Some(v) => Ok(Some(z_json(py, &v)?)),
@@ -1924,20 +2569,14 @@ fn _przebieg_doctor_po<'py>(
     } else {
         Some(wartosc_py(przed)?)
     };
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    let (po, reg, nowe) = uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_doctor_po(&mut p, &mut k, ot, z, &app, przed_val.as_ref())
+    let (po, reg, nowe) = z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_doctor_po(p, &mut kk, ot, z, &app, przed_val.as_ref())
+        })
     })?;
     let po_py = match po {
         Some(v) => z_json(py, &v)?,
@@ -1966,20 +2605,14 @@ fn _przebieg_nieudana(
         migawka: migawka_z_py(migawka)?,
         wycofaj,
     };
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_nieudana(&mut p, &mut k, ot, z, &dane)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_nieudana(p, &mut kk, ot, z, &dane)
+        })
     })
 }
 
@@ -1993,49 +2626,41 @@ fn _przebieg_zapisz_wynik(
     pola: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let extra = slownik_py(pola)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_zapisz_wynik(&mut p, &mut k, wynik, opis, wersja, &extra)
+    z_przebiegiem(py, self_obj, |p, _ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_zapisz_wynik(p, &mut kk, wynik, opis, wersja, &extra)
+        })
     })
 }
 
 #[pyfunction]
 fn _przebieg_awaryjnie(py: Python<'_>, self_obj: &Bound<'_, PyAny>, migawka: &Bound<'_, PyAny>) -> PyResult<()> {
     let mig = migawka_z_py(migawka)?;
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_awaryjnie(&mut p, &mut k, ot, z, &mig)
+    z_przebiegiem(py, self_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_awaryjnie(p, &mut kk, ot, z, &mig)
+        })
     })
 }
 
 #[pyfunction]
 fn _przebieg_stale_sciezki(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
-    let p = przebieg.borrow();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_stale_sciezki(&p, &mut k)
+    z_przebiegiem(py, self_obj, |p, _ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_stale_sciezki(p, &mut kk)
+        })
     })
 }
 
@@ -2046,61 +2671,86 @@ fn _przebieg_sprzatanie(py: Python<'_>, self_obj: &Bound<'_, PyAny>, app: Option
         Some(a) if !a.is_none() => Some(sciezka_z(a)?),
         _ => None,
     };
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        z, kontekst, przebieg, ..
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_sprzatanie(&mut p, &mut k, z, app.as_deref())
+    z_przebiegiem(py, self_obj, |p, _ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_sprzatanie(p, &mut kk, z, app.as_deref())
+        })
     })
 }
 
 #[pyfunction]
-fn _przebieg_start_pulsu(self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
-    let stan = ze_stanu(self_obj)?;
-    let mut p = stan.przebieg.borrow_mut();
-    rdzen::przebieg_start_pulsu(&mut p);
-    Ok(())
+fn _przebieg_start_pulsu(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
+    z_przebiegiem(py, self_obj, |p, _ot, _z, _k| {
+        rdzen::przebieg_start_pulsu(p);
+        Ok(())
+    })
 }
 
 #[pyfunction]
-fn _przebieg_stop_pulsu(self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
-    let stan = ze_stanu(self_obj)?;
-    let mut p = stan.przebieg.borrow_mut();
-    rdzen::przebieg_stop_pulsu(&mut p);
-    Ok(())
+fn _przebieg_stop_pulsu(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
+    z_przebiegiem(py, self_obj, |p, _ot, _z, _k| {
+        rdzen::przebieg_stop_pulsu(p);
+        Ok(())
+    })
 }
 
 #[pyfunction]
 fn _przebieg_koniec(py: Python<'_>, self_obj: &Bound<'_, PyAny>, wynik: &str, opis: &str, kod: i32) -> PyResult<i32> {
-    let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::przebieg_koniec(&mut p, &mut k, wynik, opis, kod)
+    z_przebiegiem(py, self_obj, |p, _ot, _z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::przebieg_koniec(p, &mut kk, wynik, opis, kod)
+        })
     })
 }
 
 #[pyfunction]
 fn _przebieg_pole<'py>(py: Python<'py>, self_obj: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    let stan = ze_stanu(self_obj)?;
-    let p = stan.przebieg.borrow();
+    if matches!(
+        nazwa,
+        "wynik"
+            | "ogon"
+            | "klucz"
+            | "biez"
+            | "dzialal"
+            | "opcje"
+            | "migawka"
+            | "t0"
+            | "ref_jawny"
+            | "tylko_sprawdz"
+            | "mimo_kart"
+            | "po_kartach"
+    ) && let Ok(v) = self_obj.getattr(nazwa)
+    {
+        return Ok(v);
+    }
+    let rc = stan_rc(self_obj)?;
+    let s = rc.borrow();
+    let Some(p) = s.przebieg.as_ref() else {
+        drop(s);
+        if let Some(wynik) = stos_podglad(self_obj, |p| pole_z_przebiegu(py, p, nazwa)) {
+            return wynik;
+        }
+        return Err(PyRuntimeError::new_err("stan przebiegu niedostępny"));
+    };
+    pole_z_przebiegu(py, p, nazwa)
+}
+
+fn pole_z_przebiegu<'py>(py: Python<'py>, p: &Przebieg, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     match nazwa {
         "wynik" => z_json(py, &Value::Object(p.wynik.clone())),
         "ogon" => {
-            let ogon = rdzen::przebieg_ogon(&p);
+            let ogon = rdzen::przebieg_ogon(p);
             Ok(PyList::new(py, ogon.iter().map(String::as_str))?.into_any())
         }
-        "klucz" => Ok(match rdzen::przebieg_klucz(&p) {
+        "klucz" => Ok(match rdzen::przebieg_klucz(p) {
             Some(k) => PyString::new(py, &k).into_any(),
             None => py.None().into_bound(py),
         }),
@@ -2714,6 +3364,7 @@ fn pisz_py(py: Python<'_>, strumien: &Bound<'_, PyAny>, tekst: &str) -> PyResult
                 pobierania: false,
                 oserror: true,
                 archivum: false,
+                slad: slad_wyjatku(py, &e),
             })),
             Err(e) if e.is_instance_of::<PyValueError>(py) => Err(BladAkt::Wywolanie(Wywolanie {
                 typ: "ValueError".to_owned(),
@@ -2721,6 +3372,7 @@ fn pisz_py(py: Python<'_>, strumien: &Bound<'_, PyAny>, tekst: &str) -> PyResult
                 pobierania: false,
                 oserror: false,
                 archivum: false,
+                slad: slad_wyjatku(py, &e),
             })),
             Err(e) => Err(wywolanie_z_pyerr(py, e)),
         }
@@ -2986,21 +3638,14 @@ fn aktualizuj_rdzen(
         ),
         Some(&kw),
     )?;
-    let stan_obj = instancja.getattr("_stan")?;
-    let mut stan = stan_obj.extract::<PyRefMut<'_, StanPrzebiegu>>()?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::aktualizuj_stan(&mut p, &mut k, ot, z)
+    z_przebiegiem(py, &instancja, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::aktualizuj_stan(p, &mut kk, ot, z)
+        })
     })
 }
 
@@ -3049,20 +3694,14 @@ fn aktualizuj<'py>(
 
 #[pyfunction]
 fn _bezpiecznie(py: Python<'_>, przebieg_obj: &Bound<'_, PyAny>) -> PyResult<i32> {
-    let mut stan = ze_stanu(przebieg_obj)?;
-    let StanPrzebiegu {
-        ot,
-        z,
-        kontekst,
-        przebieg,
-    } = &mut *stan;
-    let mut p = przebieg.borrow_mut();
-    uruchom_z_przerwaniem(py, |pr| {
-        let mut k = Kontekst {
-            d: &mut *kontekst,
-            przerwanie: pr,
-        };
-        rdzen::bezpiecznie(&mut p, &mut k, ot, z)
+    z_przebiegiem(py, przebieg_obj, |p, ot, z, k| {
+        uruchom_z_przerwaniem(py, |pr| {
+            let mut kk = Kontekst {
+                d: &mut *k,
+                przerwanie: pr,
+            };
+            rdzen::bezpiecznie(p, &mut kk, ot, z)
+        })
     })
 }
 
@@ -3291,44 +3930,25 @@ class _Aktualizacja:
         self.ot = ot
         self.z = z
         self._log = log
+        self.ref_jawny = ref
+        self.tylko_sprawdz = tylko_sprawdz
         self.magazyn = magazyn
+        self.mimo_kart = mimo_kart
+        self.po_kartach = po_kartach
+        self.wynik = {"root": str(u.root), "wynik": None, "ref": None, "wersja_przed": None, "wersja_po": None,
+                      "zdalna": None, "behind": 0, "zmiany": [], "regresje": [], "nowe_bledy": [],
+                      "sprzatanie": None, "opis": "", "czas_s": None}
+        self.ogon = []
+        self.klucz = None
+        self.biez = {}
+        self.dzialal = False
+        self.opcje = []
+        self.migawka = {}
+        self.t0 = 0.0
+        self._puls_stop = threading.Event()
+        self._puls = None
         self._stan = _przebieg_nowy(self, u, ot, z, log, ref, tylko_sprawdz, magazyn, mimo_kart, po_kartach)
-    @property
-    def wynik(self):
-        return _przebieg_pole(self, "wynik")
-    @property
-    def ogon(self):
-        return _przebieg_pole(self, "ogon")
-    @property
-    def klucz(self):
-        return _przebieg_pole(self, "klucz")
-    @property
-    def biez(self):
-        return _przebieg_pole(self, "biez")
-    @property
-    def dzialal(self):
-        return _przebieg_pole(self, "dzialal")
-    @property
-    def opcje(self):
-        return _przebieg_pole(self, "opcje")
-    @property
-    def migawka(self):
-        return _przebieg_pole(self, "migawka")
-    @property
-    def t0(self):
-        return _przebieg_pole(self, "t0")
-    @property
-    def ref_jawny(self):
-        return _przebieg_pole(self, "ref_jawny")
-    @property
-    def tylko_sprawdz(self):
-        return _przebieg_pole(self, "tylko_sprawdz")
-    @property
-    def mimo_kart(self):
-        return _przebieg_pole(self, "mimo_kart")
-    @property
-    def po_kartach(self):
-        return _przebieg_pole(self, "po_kartach")
+        _przebieg_na_py(self)
     def log(self, tekst):
         return _przebieg_log(self, tekst)
     def podlog(self, tekst):
@@ -3452,6 +4072,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
             ),
         )?,
     )?;
+    m.add("threading", py.import("threading")?)?;
     let time = py.import("time")?;
     m.add("_spij", time.getattr("sleep")?)?;
     let zle = PyTuple::new(
@@ -3536,6 +4157,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pomocnik, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie, m)?)?;
     m.add_function(wrap_pyfunction!(_przebieg_nowy, m)?)?;
+    m.add_function(wrap_pyfunction!(_przebieg_na_py, m)?)?;
     m.add_function(wrap_pyfunction!(_przebieg_log, m)?)?;
     m.add_function(wrap_pyfunction!(_przebieg_podlog, m)?)?;
     m.add_function(wrap_pyfunction!(_przebieg_slad, m)?)?;
@@ -3565,14 +4187,40 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = ORYG_SPRZATAJ.set(py, m.getattr("sprzataj")?.unbind());
     let _ = ORYG_JEDNOSTKA.set(py, m.getattr("w_jednostce_jarva")?.unbind());
     let _ = ORYG_SPRAWDZ.set(py, m.getattr("sprawdz_dla_panelu")?.unbind());
+    let _ = ORYG_BEZPIECZNIE.set(py, m.getattr("_bezpiecznie")?.unbind());
     let builtins = py.import("builtins")?;
     let kod = builtins
         .getattr("compile")?
         .call1((ZRODLO_AKTUALIZACJA, "<jarvo_rdzen.aktualizacja>", "exec"))?;
     builtins.getattr("exec")?.call1((kod, m.dict()))?;
     let klasa = m.getattr("_Aktualizacja")?.cast_into::<PyType>()?;
-    let _ = ORYG_DOCTOR_PO.set(py, klasa.getattr("_doctor_po")?.unbind());
-    let _ = ORYG_NIEUDANA.set(py, klasa.getattr("_nieudana")?.unbind());
+    let metody = PyDict::new(py);
+    for nazwa in [
+        "uruchom",
+        "_aktualizuj",
+        "_kroki",
+        "_opcje",
+        "_instalator",
+        "_rdzen",
+        "_doctor",
+        "_doctor_po",
+        "_nieudana",
+        "_zapisz_wynik",
+        "_awaryjnie",
+        "_stale_sciezki",
+        "_sprzatanie",
+        "_koniec",
+        "_start_pulsu",
+        "_stop_pulsu",
+        "_env",
+        "_argv",
+        "log",
+        "podlog",
+        "slad",
+    ] {
+        metody.set_item(nazwa, klasa.getattr(nazwa)?)?;
+    }
+    let _ = ORYG_METODY.set(py, metody.unbind());
     let _ = KLASA_AKTUALIZACJA.set(py, klasa.unbind());
     Ok(())
 }
