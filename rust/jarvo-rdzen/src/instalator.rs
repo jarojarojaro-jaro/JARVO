@@ -1307,6 +1307,9 @@ pub fn port_zajety(port: i64, czas: f64, przerwanie: &mut dyn FnMut() -> io::Res
         let krok = zostalo.min(Duration::from_millis(50));
         match TcpStream::connect_timeout(&addr, krok) {
             Ok(_) => return Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie_do_blad(przerwanie)?;
+            }
             Err(e) if e.kind() == io::ErrorKind::TimedOut || e.kind() == io::ErrorKind::WouldBlock => {
                 if Instant::now() >= koniec {
                     return Ok(false);
@@ -1776,6 +1779,9 @@ fn polacz_http(
                     gniazdo = Some(s);
                     break;
                 }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    przerwanie_do_blad(przerwanie)?;
+                }
                 Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
                     if Instant::now() >= deadline {
                         return Ok(None);
@@ -1790,6 +1796,7 @@ fn polacz_http(
         }
     }
     let Some(gniazdo) = gniazdo else {
+        przerwanie_do_blad(przerwanie)?;
         return Ok(None);
     };
     let _ = gniazdo.set_read_timeout(Some(KROK_HTTP));
@@ -2173,6 +2180,7 @@ pub fn zapytaj_http_core(
     for _ in 0..=10 {
         przerwanie_do_blad(przerwanie)?;
         let wynik = zapytaj_http_raz(&url, deadline, przerwanie)?;
+        przerwanie_do_blad(przerwanie)?;
         let Some(odp) = wynik else {
             return Ok(None);
         };
