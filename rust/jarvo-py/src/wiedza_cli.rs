@@ -788,26 +788,28 @@ fn callback_i32(funkcja: Py<PyAny>) -> impl Fn(&[String], &Value, Option<&Path>)
     }
 }
 
-type CallbackI32 = dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, BladWywolania>;
-type CallbackStdout = dyn Fn(&[String]) -> Result<String, BladWywolania>;
-type CallbackWynik = dyn Fn(&[String], &Value, Option<&Path>) -> Result<rdzen::Wynik, BladWywolania> + Sync;
-type CallbackRejestr = dyn Fn() -> Result<Option<i64>, BladWywolania>;
+type CallbackI32<'a> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, BladWywolania> + 'a;
+type CallbackStdout<'a> = dyn Fn(&[String]) -> Result<String, BladWywolania> + 'a;
+type CallbackWynik<'a> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<rdzen::Wynik, BladWywolania> + Sync + 'a;
+type CallbackRejestr<'a> = dyn Fn() -> Result<Option<i64>, BladWywolania> + 'a;
 
-fn jako_i32<F: Fn(&[String], &Value, Option<&Path>) -> Result<i32, BladWywolania>>(f: &F) -> &CallbackI32 {
+fn jako_i32<'a, F: Fn(&[String], &Value, Option<&Path>) -> Result<i32, BladWywolania> + 'a>(
+    f: &'a F,
+) -> &'a CallbackI32<'a> {
     f
 }
 
-fn jako_stdout<F: Fn(&[String]) -> Result<String, BladWywolania>>(f: &F) -> &CallbackStdout {
+fn jako_stdout<'a, F: Fn(&[String]) -> Result<String, BladWywolania> + 'a>(f: &'a F) -> &'a CallbackStdout<'a> {
     f
 }
 
-fn jako_wynik<F: Fn(&[String], &Value, Option<&Path>) -> Result<rdzen::Wynik, BladWywolania> + Sync>(
-    f: &F,
-) -> &CallbackWynik {
+fn jako_wynik<'a, F: Fn(&[String], &Value, Option<&Path>) -> Result<rdzen::Wynik, BladWywolania> + Sync + 'a>(
+    f: &'a F,
+) -> &'a CallbackWynik<'a> {
     f
 }
 
-fn jako_rejestr<F: Fn() -> Result<Option<i64>, BladWywolania>>(f: &F) -> &CallbackRejestr {
+fn jako_rejestr<'a, F: Fn() -> Result<Option<i64>, BladWywolania> + 'a>(f: &'a F) -> &'a CallbackRejestr<'a> {
     f
 }
 
@@ -1457,7 +1459,12 @@ fn przelacz_rutyny(
     let wynik = py.detach(move || {
         let cb = wywolaj.as_ref().map(jako_wynik);
         let przerwanie = przerwanie_py();
-        rdzen::przelacz_rutyny(&u_rdz, &env_val, wlacz, &powod, reczne, &mut op, cb, &przerwanie)
+        let zmiana = rdzen::ZmianaRutyn {
+            wlacz,
+            powod: &powod,
+            reczne,
+        };
+        rdzen::przelacz_rutyny(&u_rdz, &env_val, &zmiana, &mut op, cb, &przerwanie)
     });
     match wynik {
         Ok(v) => Ok(z_json(py, &v)?.unbind()),
@@ -1546,10 +1553,7 @@ fn polecenie_rutyny(
         let przerwanie = przerwanie_py();
         rdzen::polecenie_rutyny(&u_rdz, &args, &ot_py, &mut op, cb, &przerwanie)
     });
-    match wynik {
-        Ok(v) => Ok(v),
-        Err(e) => Err(e.0),
-    }
+    wynik.map_err(|e| e.0)
 }
 
 #[pyfunction]

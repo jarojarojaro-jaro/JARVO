@@ -46,6 +46,25 @@ pub const KOMPILACJA_STARA_S: i64 = 26 * 3600;
 pub const SCIEZKA_KORZENIA_MAKS: usize = 100;
 pub const CZAS_HERMESA: f64 = 120.0;
 
+/// Wywołanie programu zwracające samo stdout.
+pub type UruchomProsty<'a, E> = dyn Fn(&[String]) -> Result<String, E> + 'a;
+/// Wywołanie programu zwracające kod wyjścia.
+pub type UruchomKod<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, E> + 'a;
+/// Wywołanie programu zwracające pełny wynik.
+pub type UruchomWynik<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync + 'a;
+/// Odczyt wartości z rejestru długich ścieżek.
+pub type RejestrDlugi<'a, E> = dyn Fn() -> Result<Option<i64>, E> + 'a;
+/// Sprawdzenie przerwania (sygnał użytkownika).
+pub type Przerwanie<'a, E> = dyn Fn() -> Result<(), E> + Sync + 'a;
+
+/// Zmiana stanu rutyn zlecona przez `jarvo rutyny on|off`.
+#[derive(Debug, Clone, Copy)]
+pub struct ZmianaRutyn<'a> {
+    pub wlacz: bool,
+    pub powod: &'a str,
+    pub reczne: bool,
+}
+
 /// Wynik programu (`subprocess.CompletedProcess`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wynik {
@@ -525,7 +544,7 @@ pub fn uruchom_na_pierwszym_planie<E: BladOperacji>(
     env: &Value,
     cwd: Option<&Path>,
     _ma_tty: bool,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<i32, E> {
     let mut cmd = command_z_env(argv, env, cwd)?;
     cmd.stdin(Stdio::null());
@@ -561,7 +580,7 @@ pub fn uruchom_hermesa<E: BladOperacji>(
     argv: &[String],
     env: &Value,
     cwd: Option<&Path>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Wynik, E> {
     let mut cmd = command_z_env(argv, env, cwd)?;
     cmd.stdin(Stdio::null());
@@ -600,8 +619,8 @@ pub fn polecenie_wiedza_kompiluj<E: BladOperacji, O: Operacje<E>>(
     args: &ArgumentyKompiluj,
     ot: &O::Otoczenie,
     op: &mut O,
-    uruchom: Option<&dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, E>>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomKod<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<i32, E> {
     if !zainstalowane(u) {
         return brak_instalacji(u, op);
@@ -712,8 +731,8 @@ pub fn polecenie_wiedza_klucze<E: BladOperacji, O: Operacje<E>>(
     args: &ArgumentyKlucze,
     ot: &O::Otoczenie,
     op: &mut O,
-    uruchom: Option<&dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, E>>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomKod<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<i32, E> {
     if !zainstalowane(u) {
         return brak_instalacji(u, op);
@@ -1328,7 +1347,7 @@ pub fn polecenie_wiedza_doctor<E: BladOperacji, O: Operacje<E>>(
     args: &ArgumentyStatus,
     ot: &O::Otoczenie,
     op: &mut O,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<i32, E> {
     let wyniki = sprawdzenia(u, ot, op, przerwanie)?;
     if args.json {
@@ -1499,7 +1518,7 @@ pub fn sprawdz_skarbiec(u: &Uklad, env: &Value) -> Result<Value, Blad> {
 pub fn sprawdz_fts5_hermesa<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     op: &mut O,
-    uruchom: Option<&dyn Fn(&[String]) -> Result<String, E>>,
+    uruchom: Option<&UruchomProsty<'_, E>>,
 ) -> Result<Value, E> {
     let python = python_hermesa(u, op)?;
     let Some(python) = python else {
@@ -1622,7 +1641,7 @@ pub fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
     ))
 }
 
-pub fn long_paths<E: BladOperacji>(rejestr: Option<&dyn Fn() -> Result<Option<i64>, E>>) -> Result<Option<i64>, E> {
+pub fn long_paths<E: BladOperacji>(rejestr: Option<&RejestrDlugi<'_, E>>) -> Result<Option<i64>, E> {
     if let Some(f) = rejestr {
         return f();
     }
@@ -1703,7 +1722,7 @@ pub fn najdluzsza_sciezka(k: &Path) -> usize {
 
 pub fn sprawdz_dlugie_sciezki<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
-    rejestr: Option<&dyn Fn() -> Result<Option<i64>, E>>,
+    rejestr: Option<&RejestrDlugi<'_, E>>,
     op: &mut O,
 ) -> Result<Option<Value>, E> {
     if !WINDOWS && rejestr.is_none() {
@@ -1922,7 +1941,7 @@ fn pokrycie_wektorow<E: BladOperacji>(
     baza: &Path,
     model: &str,
     poza: &[String],
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Option<(i64, i64)>, E> {
     let mut czekanie = |_sen: Option<f64>| przerwanie();
     sqlite::odczyt(baza, Duration::from_secs(2), &mut czekanie, |db| {
@@ -1952,7 +1971,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     ot: &O::Otoczenie,
     op: &mut O,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Value, E> {
     let nazwa = "wektory skarbca";
     let narz = crate::srodowisko::narzedzia(u);
@@ -2090,7 +2109,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
 pub fn linger<E: BladOperacji, O: Operacje<E>>(
     op: &mut O,
     uzytkownik: Option<String>,
-    uruchom: Option<&dyn Fn(&[String]) -> Result<String, E>>,
+    uruchom: Option<&UruchomProsty<'_, E>>,
 ) -> Result<Option<bool>, E> {
     let Some(loginctl) = op.systemowy("loginctl")? else {
         return Ok(None);
@@ -2136,7 +2155,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     linux: bool,
     op: &mut O,
-    uruchom: Option<&dyn Fn(&[String]) -> Result<String, E>>,
+    uruchom: Option<&UruchomProsty<'_, E>>,
 ) -> Result<Vec<Value>, E> {
     let mut wyniki = Vec::new();
     let rutyny = stan_rutyn(u, op)?;
@@ -2151,11 +2170,11 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
         let lista_rutyn = lista(&rutyny, "lista")?;
         let wlaczone: Vec<&Value> = lista_rutyn
             .iter()
-            .filter(|r| pobierz(*r, "wlaczona").ok().flatten().is_some_and(prawdziwa))
+            .filter(|r| pobierz(r, "wlaczona").ok().flatten().is_some_and(prawdziwa))
             .collect();
         let brak: Vec<String> = lista_rutyn
             .iter()
-            .filter(|r| !pobierz(*r, "jest").ok().flatten().is_some_and(prawdziwa))
+            .filter(|r| !pobierz(r, "jest").ok().flatten().is_some_and(prawdziwa))
             .filter_map(|r| pole_str(r, "id").ok())
             .collect();
         let reczne = wczytaj_json(&zlacz(&stan_skarbca(u), "rutyny.json"));
@@ -2186,7 +2205,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
             let telegramem: Vec<String> = wlaczone
                 .iter()
                 .copied()
-                .filter(|r| get_or_empty(*r, "deliver").starts_with("telegram"))
+                .filter(|r| get_or_empty(r, "deliver").starts_with("telegram"))
                 .filter_map(|r| pole_str(r, "id").ok())
                 .collect();
             if !telegramem.is_empty() {
@@ -2242,7 +2261,7 @@ pub fn sprawdzenia<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     ot: &O::Otoczenie,
     op: &mut O,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Vec<Value>, E> {
     let env = op.env_otoczenia(ot)?;
     let mut wyniki = Vec::new();
@@ -2407,8 +2426,8 @@ pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
     akcja: &str,
     ident: &str,
     op: &mut O,
-    uruchom: Option<&(dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync)>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomWynik<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<(i32, String), E> {
     let checkout = checkout(u);
     let Some(checkout) = checkout else {
@@ -2442,13 +2461,14 @@ pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
 pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
-    wlacz: bool,
-    powod: &str,
-    reczne: bool,
+    zmiana: &ZmianaRutyn<'_>,
     op: &mut O,
-    uruchom: Option<&(dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync)>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomWynik<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Value, E> {
+    let wlacz = zmiana.wlacz;
+    let powod = zmiana.powod;
+    let reczne = zmiana.reczne;
     let Some(checkout) = checkout(u) else {
         return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak środowiska Hermesa: uruchom instalację ponownie").into());
     };
@@ -2458,7 +2478,7 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     let stan_przed = stan_rutyn(u, op)?;
     let rutyny: Vec<String> = lista(&stan_przed, "lista")?
         .iter()
-        .filter(|r| pobierz(*r, "jest").ok().flatten().is_some_and(prawdziwa))
+        .filter(|r| pobierz(r, "jest").ok().flatten().is_some_and(prawdziwa))
         .filter_map(|r| pole_str(r, "id").ok())
         .collect();
     if rutyny.is_empty() {
@@ -2604,8 +2624,8 @@ pub fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     op: &mut O,
-    uruchom: Option<&(dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync)>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomWynik<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<bool, E> {
     let python = python_hermesa(u, op)?;
     let app = op.katalog_aplikacji(u)?;
@@ -2660,7 +2680,7 @@ pub fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
     let Some(ostatnia) = linie.last() else {
         return Ok(false);
     };
-    let Ok(parsed) = serde_json::from_str::<Value>(*ostatnia) else {
+    let Ok(parsed) = serde_json::from_str::<Value>(ostatnia) else {
         return Ok(false);
     };
     let Value::Object(mapa) = parsed else {
@@ -2674,8 +2694,8 @@ pub fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
     env: &Value,
     mozg: Option<bool>,
     op: &mut O,
-    uruchom: Option<&(dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync)>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomWynik<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Option<Value>, E> {
     if !rutyny_czekaja(u, op)? {
         return Ok(None);
@@ -2687,7 +2707,19 @@ pub fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
     if !jest {
         return Ok(None);
     }
-    przelacz_rutyny(u, env, true, POWOD_MOZGU, false, op, uruchom, przerwanie).map(Some)
+    przelacz_rutyny(
+        u,
+        env,
+        &ZmianaRutyn {
+            wlacz: true,
+            powod: POWOD_MOZGU,
+            reczne: false,
+        },
+        op,
+        uruchom,
+        przerwanie,
+    )
+    .map(Some)
 }
 
 pub fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
@@ -2737,8 +2769,8 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
     args: &ArgumentyRutyny,
     ot: &O::Otoczenie,
     op: &mut O,
-    uruchom: Option<&(dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync)>,
-    przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
+    uruchom: Option<&UruchomWynik<'_, E>>,
+    przerwanie: &Przerwanie<'_, E>,
 ) -> Result<i32, E> {
     if !zainstalowane(u) {
         return brak_instalacji(u, op);
@@ -2782,7 +2814,12 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
     )?;
     let powod = format!("jarvo rutyny {}", args.akcja);
     let env = op.env_otoczenia(ot)?;
-    let stan = match przelacz_rutyny(u, &env, wlacz, &powod, true, op, uruchom, przerwanie) {
+    let zmiana = ZmianaRutyn {
+        wlacz,
+        powod: &powod,
+        reczne: true,
+    };
+    let stan = match przelacz_rutyny(u, &env, &zmiana, op, uruchom, przerwanie) {
         Ok(s) => s,
         Err(e) => {
             if let Some(msg) = e.runtime() {
