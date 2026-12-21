@@ -2153,8 +2153,6 @@ fn dopasuj_skrotowiec(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
 fn skrotowiec_wartosc(m0: &str, slowo_tekst: &str, konc: &str, caps_zdanie: bool) -> String {
     let out = if let Some(rozw) = skrotowiec_rozw(slowo_tekst) {
         rozw.to_owned()
-    } else if !jest_isupper(slowo_tekst) {
-        return m0.to_owned();
     } else if caps_zdanie
         || (slowo_tekst.chars().count() > 4 && slowo_tekst.chars().any(|c| "AEIOUYĄĘÓ".contains(c)) && konc.is_empty())
     {
