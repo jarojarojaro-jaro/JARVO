@@ -981,7 +981,7 @@ fn sesja_procesu(py: Python<'_>, pid: &Bound<'_, PyAny>) -> PyResult<Option<i32>
 
 #[pyfunction]
 fn procesy<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-    let lista = uruchom_z_przerwaniem(py, |p| rdzen::procesy_z(p))?;
+    let lista = uruchom_z_przerwaniem(py, rdzen::procesy_z)?;
     lista_procesow_do_py(py, &lista)
 }
 
@@ -1187,12 +1187,12 @@ fn _magazyn_posix(py: Python<'_>, usun: bool) -> PyResult<bool> {
 
 #[pyfunction]
 fn klucz_github_jest(py: Python<'_>) -> PyResult<bool> {
-    uruchom_z_przerwaniem(py, |p| rdzen::klucz_github_jest_z(p))
+    uruchom_z_przerwaniem(py, rdzen::klucz_github_jest_z)
 }
 
 #[pyfunction]
 fn usun_klucz_github(py: Python<'_>) -> PyResult<bool> {
-    uruchom_z_przerwaniem(py, |p| rdzen::usun_klucz_github_z(p))
+    uruchom_z_przerwaniem(py, rdzen::usun_klucz_github_z)
 }
 
 #[pyfunction]

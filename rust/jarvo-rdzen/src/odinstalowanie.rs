@@ -803,12 +803,12 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
     {
         let mut status: libc::c_int = 0;
         // SAFETY: waitpid z WNOHANG nie blokuje.
-        let wynik = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
-        if wynik == pid as libc::pid_t {
+        let wynik = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+        if wynik == pid {
             return Ok(false);
         }
         // SAFETY: kill z sygnałem 0 tylko sprawdza istnienie procesu.
-        let wynik = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        let wynik = unsafe { libc::kill(pid, 0) };
         if wynik != 0 {
             let blad = io::Error::last_os_error();
             return match blad.raw_os_error() {
@@ -921,7 +921,7 @@ pub fn zakoncz_z(
         for p in lista {
             // SAFETY: kill wysyła SIGTERM do procesu o podanym PID.
             unsafe {
-                libc::kill(p.pid as libc::pid_t, libc::SIGTERM);
+                libc::kill(p.pid, libc::SIGTERM);
             }
         }
         let koniec = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
@@ -944,7 +944,7 @@ pub fn zakoncz_z(
         for p in &zostale {
             // SAFETY: kill wysyła SIGKILL do procesu o podanym PID.
             unsafe {
-                libc::kill(p.pid as libc::pid_t, libc::SIGKILL);
+                libc::kill(p.pid, libc::SIGKILL);
             }
         }
         if !zostale.is_empty() {
@@ -3326,7 +3326,7 @@ impl<'a> Przebieg<'a> {
                 continue;
             }
             let mut bledy = Vec::new();
-            let usuniete = usun_drzewo_z(&cel, &mut bledy, &pozniej, self.przerwanie)?;
+            let usuniete = usun_drzewo_z(&cel, &mut bledy, &pozniej, &mut *self.przerwanie)?;
             if usuniete {
                 self.raport_usuniete_push(cel.to_string_lossy().into_owned());
                 self.podlog(&format!("usunięty {}", cel.to_string_lossy()))?;
@@ -3403,14 +3403,16 @@ impl<'a> Przebieg<'a> {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         let znacznik = u.program.join("current.json");
+        let korzen_str = u.root.to_string_lossy().into_owned();
+        let znacznik_str = znacznik.to_string_lossy().into_owned();
         let skrypt = skrypt_sprzatania(
             &pidy,
             &sciezki,
-            &u.root.to_string_lossy(),
+            &korzen_str,
             !u.dane.exists(),
             CZAS_SPRZATANIA,
             true,
-            Some(&znacznik.to_string_lossy()),
+            Some(znacznik_str.as_str()),
         );
         let argv = argv_sprzatania(&skrypt);
         let system32 = PathBuf::from(
@@ -3419,7 +3421,7 @@ impl<'a> Przebieg<'a> {
                 .unwrap_or_else(|| OsString::from("C:\\Windows")),
         )
         .join("System32");
-        let wynik = self.z.odlacz(&argv, Some(&system32));
+        let wynik = self.z.odlacz(&argv, Some(system32.as_path()));
         match wynik {
             Ok(pid) => {
                 let mut m = Map::new();
