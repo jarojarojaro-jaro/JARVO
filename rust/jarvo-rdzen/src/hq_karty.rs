@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rusqlite::types::{ToSql, ToSqlOutput, Value as SqlValue, ValueRef};
+use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde_json::Value as JsonWartosc;
 
@@ -131,6 +131,10 @@ impl Slownik {
     }
 
     pub fn pusta(&self) -> bool {
+        self.pary.is_empty()
+    }
+
+    pub fn is_empty(&self) -> bool {
         self.pary.is_empty()
     }
 
@@ -415,6 +419,36 @@ impl Wartosc {
         }
     }
 
+    fn jako_sql(&self) -> rusqlite::Result<SqlValue> {
+        Ok(match self {
+            Wartosc::Nic => SqlValue::Null,
+            Wartosc::Prawda(b) => SqlValue::Integer(if *b { 1 } else { 0 }),
+            Wartosc::Calkowita(i) => SqlValue::Integer(*i),
+            Wartosc::DuzaCalkowita(s) => match s.parse::<i64>() {
+                Ok(i) => SqlValue::Integer(i),
+                Err(_) => {
+                    return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "Python int too large to convert to SQLite INTEGER",
+                        ),
+                    )));
+                }
+            },
+            Wartosc::Zmienna(f) => SqlValue::Real(*f),
+            Wartosc::Tekst(s) => SqlValue::Text(s.clone()),
+            Wartosc::Bajty(b) => SqlValue::Blob(b.clone()),
+            inne => {
+                return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("type '{}' is not supported", inne.typ_pythona()),
+                    ),
+                )));
+            }
+        })
+    }
+
     pub fn float_pythona(&self) -> Result<f64, Blad> {
         match self {
             Wartosc::Prawda(b) => Ok(if *b { 1.0 } else { 0.0 }),
@@ -455,31 +489,6 @@ impl Wartosc {
         }
     }
 
-}
-
-impl ToSql for Wartosc {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        match self {
-            Wartosc::Nic => Ok(ToSqlOutput::Owned(SqlValue::Null)),
-            Wartosc::Prawda(b) => Ok(ToSqlOutput::Owned(SqlValue::Integer(if *b { 1 } else { 0 }))),
-            Wartosc::Calkowita(i) => Ok(ToSqlOutput::Owned(SqlValue::Integer(*i))),
-            Wartosc::DuzaCalkowita(s) => match s.parse::<i64>() {
-                Ok(i) => Ok(ToSqlOutput::Owned(SqlValue::Integer(i))),
-                Err(_) => Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                    io::Error::new(io::ErrorKind::InvalidInput, "Python int too large to convert to SQLite INTEGER"),
-                ))),
-            },
-            Wartosc::Zmienna(f) => Ok(ToSqlOutput::Owned(SqlValue::Real(*f))),
-            Wartosc::Tekst(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
-            Wartosc::Bajty(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
-            inne => Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("type '{}' is not supported", inne.typ_pythona()),
-                ),
-            ))),
-        }
-    }
 }
 
 impl From<JsonWartosc> for Wartosc {
@@ -1448,7 +1457,7 @@ fn pobierz_uruchomienia(
     sql_z_ponowieniem(
         || {
             let mut stmt = conn.prepare("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id")?;
-            let parametr = tid.clone();
+            let parametr = tid.jako_sql()?;
             let mut rows = stmt.query(rusqlite::params![parametr])?;
             let mut wynik = Vec::new();
             while let Some(row) = rows.next()? {
@@ -1469,7 +1478,7 @@ fn pobierz_zdarzenia(
         || {
             let mut stmt = conn
                 .prepare("SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id")?;
-            let parametr = tid.clone();
+            let parametr = tid.jako_sql()?;
             let mut rows = stmt.query(rusqlite::params![parametr])?;
             let mut wynik = Vec::new();
             while let Some(row) = rows.next()? {
@@ -1646,7 +1655,7 @@ pub fn ostatni_krok<E: From<Blad>>(
             let mut stmt = conn.prepare(
                 "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1",
             )?;
-            let parametr = sesja.clone();
+            let parametr = sesja.jako_sql()?;
             let mut rows = stmt.query(rusqlite::params![parametr])?;
             match rows.next()? {
                 Some(row) => {
