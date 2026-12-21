@@ -12,27 +12,64 @@ use std::time::Duration;
 
 use regex::Regex;
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{Connection, Error as SqliteError, OpenFlags};
+use rusqlite::{Connection, Error as SqliteError};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest;
+use crate::fundament::json::{prawdziwa, tekst_pythona};
+use crate::fundament::{sen_z_przerwaniem, sqlite};
 use crate::system;
 
-pub const ZDARZENIA: [(&str, &str); 8] = [
-    ("completed", "completed"),
-    ("gave_up", "gave up (retries exhausted)"),
-    ("crashed", "crashed (worker exited); dispatcher will retry"),
-    ("timed_out", "timed out; dispatcher will retry"),
-    ("blocked", "blocked; needs attention"),
-    ("review_requested", "handed off for review; the implementation is done"),
+pub const ZDARZENIA: [(&str, &str, &str, &str, &str); 8] = [
+    ("completed", "completed", "zakończona", "completed", "ok"),
+    (
+        "gave_up",
+        "gave up (retries exhausted)",
+        "porzucona po próbach",
+        "gave up after retries",
+        "blad",
+    ),
+    (
+        "crashed",
+        "crashed (worker exited); dispatcher will retry",
+        "pracownik padł, ponowi",
+        "worker crashed, will retry",
+        "ostrzezenie",
+    ),
+    (
+        "timed_out",
+        "timed out; dispatcher will retry",
+        "przekroczony czas, ponowi",
+        "timed out, will retry",
+        "ostrzezenie",
+    ),
+    (
+        "blocked",
+        "blocked; needs attention",
+        "zablokowana, wymaga uwagi",
+        "blocked, needs attention",
+        "ostrzezenie",
+    ),
+    (
+        "review_requested",
+        "handed off for review; the implementation is done",
+        "oddana do oceny",
+        "handed off for review",
+        "info",
+    ),
     (
         "changes_requested",
         "review requested changes (BLOCK); implementation is not approved",
+        "ocena: do poprawy",
+        "review: changes requested",
+        "ostrzezenie",
     ),
     (
         "block_loop_detected",
         "routed to triage after repeated blocks; orchestration attention needed",
+        "do rozpisania po blokadach",
+        "routed to triage after blocks",
+        "ostrzezenie",
     ),
 ];
 
@@ -47,45 +84,11 @@ static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
-pub const STATUSY: [(&str, (&str, &str), &str); 9] = [
-    ("completed", ("zakończona", "ok"), "completed"),
-    (
-        "gave up (retries exhausted)",
-        ("porzucona po próbach", "blad"),
-        "gave up after retries",
-    ),
-    (
-        "crashed (worker exited); dispatcher will retry",
-        ("pracownik padł, ponowi", "ostrzezenie"),
-        "worker crashed, will retry",
-    ),
-    (
-        "timed out; dispatcher will retry",
-        ("przekroczony czas, ponowi", "ostrzezenie"),
-        "timed out, will retry",
-    ),
-    (
-        "blocked; needs attention",
-        ("zablokowana, wymaga uwagi", "ostrzezenie"),
-        "blocked, needs attention",
-    ),
-    (
-        "handed off for review; the implementation is done",
-        ("oddana do oceny", "info"),
-        "handed off for review",
-    ),
-    (
-        "review requested changes (BLOCK); implementation is not approved",
-        ("ocena: do poprawy", "ostrzezenie"),
-        "review: changes requested",
-    ),
-    (
-        "routed to triage after repeated blocks; orchestration attention needed",
-        ("do rozpisania po blokadach", "ostrzezenie"),
-        "routed to triage after blocks",
-    ),
-    ("status changed", ("zmiana statusu", "info"), "status changed"),
-];
+pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = (
+    "status changed",
+    ("zmiana statusu", "info"),
+    "status changed",
+);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budzenie {
@@ -124,23 +127,8 @@ pub struct BudzenieKanbana {
     pub zdarzenia: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RodzajSqlite {
-    Operacyjny,
-    Zajety,
-    Bazy,
-    Integralnosci,
-    Danych,
-    Wewnetrzny,
-    Interfejsu,
-    Programowania,
-    Nieobslugiwany,
-    Pamiec,
-}
-
 #[derive(Debug)]
 pub enum BladBudzenia {
-    Sqlite { rodzaj: RodzajSqlite, tekst: String },
     Rdzen(Blad),
     Overflow(String),
 }
@@ -150,30 +138,27 @@ impl From<SqliteError> for BladBudzenia {
         match blad {
             SqliteError::SqliteFailure(err, tekst) => {
                 let kod = err.extended_code;
-                BladBudzenia::Sqlite {
-                    rodzaj: rodzaj_sqlite(kod & 0xff),
-                    tekst: tekst.unwrap_or_else(|| format!("SQLite error code {kod}")),
-                }
+                BladBudzenia::Rdzen(Blad::komunikat(
+                    rodzaj_sqlite(kod & 0xff),
+                    tekst.unwrap_or_else(|| format!("SQLite error code {kod}")),
+                ))
             }
-            inne => BladBudzenia::Sqlite {
-                rodzaj: RodzajSqlite::Operacyjny,
-                tekst: inne.to_string(),
-            },
+            inne => BladBudzenia::Rdzen(Blad::komunikat(Rodzaj::Sqlite, inne.to_string())),
         }
     }
 }
 
-fn rodzaj_sqlite(kod: i32) -> RodzajSqlite {
+fn rodzaj_sqlite(kod: i32) -> Rodzaj {
     match kod {
-        2 => RodzajSqlite::Wewnetrzny,
-        7 => RodzajSqlite::Pamiec,
-        5 => RodzajSqlite::Zajety,
-        18 | 20 => RodzajSqlite::Danych,
-        19 => RodzajSqlite::Integralnosci,
-        21 | 25 => RodzajSqlite::Interfejsu,
-        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => RodzajSqlite::Bazy,
-        1 | 8..=10 | 12 | 14 | 17 | 22 => RodzajSqlite::Operacyjny,
-        _ => RodzajSqlite::Bazy,
+        2 => Rodzaj::SqliteWewnetrzny,
+        7 => Rodzaj::SqlitePamiec,
+        5 => Rodzaj::SqliteZajety,
+        18 | 20 => Rodzaj::SqliteDane,
+        19 => Rodzaj::SqliteIntegralnosc,
+        21 | 25 => Rodzaj::SqliteInterfejs,
+        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => Rodzaj::SqliteBaza,
+        1 | 8..=10 | 12 | 14 | 17 | 22 => Rodzaj::Sqlite,
+        _ => Rodzaj::SqliteBaza,
     }
 }
 
@@ -190,12 +175,16 @@ fn overflow_int() -> BladBudzenia {
 }
 
 fn opis_zdarzenia(kind: &str) -> Option<&'static str> {
-    ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
+    ZDARZENIA.iter().find(|(k, ..)| *k == kind).map(|(_, opis, ..)| *opis)
 }
 
 fn status_dane(status: &str) -> (&str, &'static str, &str) {
-    match STATUSY.iter().find(|(k, _, _)| *k == status) {
-        Some((_, (pl, ton), en)) => (*pl, *ton, *en),
+    if status == STATUS_ZMIANA.0 {
+        let (pl, ton) = STATUS_ZMIANA.1;
+        return (pl, ton, STATUS_ZMIANA.2);
+    }
+    match ZDARZENIA.iter().find(|(_, en_raw, ..)| *en_raw == status) {
+        Some((_, _, pl, en, ton)) => (*pl, *ton, *en),
         None => (status, "info", status),
     }
 }
@@ -293,7 +282,7 @@ pub fn formatuj_budzenie(
         }
     }
     let mut opisy = Vec::new();
-    for (kind, opis) in ZDARZENIA {
+    for (kind, opis, ..) in ZDARZENIA {
         if rodzaje.contains(kind) {
             opisy.push(opis);
         }
@@ -309,15 +298,15 @@ pub fn formatuj_budzenie(
     for zdarzenie in zdarzenia {
         match zdarzenie.kind.as_str() {
             "completed" | "review_requested" => {
-                if let Some(podsumowanie) = zdarzenie.payload.get("summary").filter(|v| manifest::prawdziwa(v)) {
-                    wynik = pierwsza_linia(&manifest::tekst_pythona(podsumowanie), Some(200));
+                if let Some(podsumowanie) = zdarzenie.payload.get("summary").filter(|v| prawdziwa(v)) {
+                    wynik = pierwsza_linia(&tekst_pythona(podsumowanie), Some(200));
                 } else if zdarzenie.kind == "completed" && !task_result.is_empty() {
                     wynik = pierwsza_linia(task_result, Some(160));
                 }
             }
             "changes_requested" => {
-                if let Some(powod) = zdarzenie.payload.get("reason").filter(|v| manifest::prawdziwa(v)) {
-                    let powod = manifest::tekst_pythona(powod);
+                if let Some(powod) = zdarzenie.payload.get("reason").filter(|v| prawdziwa(v)) {
+                    let powod = tekst_pythona(powod);
                     let slowa: Vec<&str> = system::py_split(&powod).collect();
                     uwagi = przytnij(&slowa.join(" "), Some(160));
                 }
@@ -352,10 +341,10 @@ pub fn formatuj_budzenie(
 fn jest_zajety(blad: &BladBudzenia) -> bool {
     matches!(
         blad,
-        BladBudzenia::Sqlite {
-            rodzaj: RodzajSqlite::Zajety,
+        BladBudzenia::Rdzen(Blad::Komunikat {
+            rodzaj: Rodzaj::SqliteZajety,
             ..
-        }
+        })
     )
 }
 
@@ -379,12 +368,8 @@ pub fn ponawiaj<T>(
                     return Err(blad);
                 }
                 let opoznienie = opoznienie_busy(numer).min(LIMIT_MS - suma_ms);
-                przerwanie().map_err(blad_io)?;
-                if opoznienie > 0 {
-                    std::thread::sleep(Duration::from_millis(opoznienie));
-                    suma_ms += opoznienie;
-                }
-                przerwanie().map_err(blad_io)?;
+                sen_z_przerwaniem(opoznienie as f64 / 1000.0, przerwanie).map_err(BladBudzenia::Rdzen)?;
+                suma_ms += opoznienie;
                 numer += 1;
             }
             Err(blad) => return Err(blad),
@@ -408,13 +393,13 @@ fn tekst_nieutf8(bajty: &[u8]) -> String {
 }
 
 fn blad_tekstu(kolumna: &str, bajty: &[u8]) -> BladBudzenia {
-    BladBudzenia::Sqlite {
-        rodzaj: RodzajSqlite::Operacyjny,
-        tekst: format!(
+    rdzen(
+        Rodzaj::Sqlite,
+        format!(
             "Could not decode to UTF-8 column '{kolumna}' with text '{}'",
             tekst_nieutf8(bajty)
         ),
-    }
+    )
 }
 
 fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudzenia> {
@@ -516,21 +501,25 @@ fn zadanie_z_bazy(
     })
 }
 
+/// Czy plik bazy kanbana istnieje (jak `Path(kanban_db).is_file()`).
+pub fn baza_istnieje(kanban_db: &Path) -> bool {
+    system::pathlib(kanban_db.as_os_str()).is_file()
+}
+
 pub fn zbierz_budzenia(
     kanban_db: &Path,
     kursory: &HashMap<String, i64>,
     board: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<BudzenieKanbana>, BladBudzenia> {
-    let p = system::pathlib(kanban_db.as_os_str());
-    if !p.is_file() {
+    if !baza_istnieje(kanban_db) {
         return Ok(Vec::new());
     }
+    let p = system::pathlib(kanban_db.as_os_str());
     let prawdziwa = system::realpath(p.as_os_str()).map_err(blad_io)?;
     let conn = ponawiaj(przerwanie, || {
-        Connection::open_with_flags(&prawdziwa, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(BladBudzenia::from)
+        sqlite::otworz_ro(&prawdziwa, Duration::ZERO).map_err(BladBudzenia::from)
     })?;
-    conn.busy_timeout(Duration::ZERO).map_err(BladBudzenia::from)?;
     ponawiaj(przerwanie, || conn.execute_batch("BEGIN").map_err(BladBudzenia::from))?;
 
     let istnieje = ponawiaj(przerwanie, || -> Result<bool, BladBudzenia> {
@@ -583,7 +572,7 @@ pub fn zbierz_budzenia(
             let mut stmt = conn.prepare(&sql)?;
             let nazwy = nazwy_kolumn(&stmt)?;
             let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
-            for (kind, _) in ZDARZENIA {
+            for (kind, ..) in ZDARZENIA {
                 wartosci.push(SqlValue::Text(kind.to_owned()));
             }
             let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
@@ -682,13 +671,16 @@ mod testy {
 
     #[test]
     fn parsuj_statusy_i_nieznany() {
-        for (status, (pl, ton), en) in STATUSY {
+        for (_, status, pl, en, ton) in ZDARZENIA {
             let tekst = szablon("t_1", status, "X", "a", "b");
             let b = parsuj(&tekst).unwrap();
             assert_eq!(b.status_pl, pl);
             assert_eq!(b.ton, ton);
             assert_eq!(b.status_en, en);
         }
+        let (status, (pl, ton), en) = STATUS_ZMIANA;
+        let b = parsuj(&szablon("t_1", status, "X", "a", "b")).unwrap();
+        assert_eq!((b.status_pl.as_str(), b.ton.as_str(), b.status_en.as_str()), (pl, ton, en));
         let b = parsuj(&szablon("t_1", "exploded", "X", "a", "b")).unwrap();
         assert_eq!(b.status_pl, "exploded");
         assert_eq!(b.ton, "info");
@@ -1021,10 +1013,10 @@ mod testy {
         let wynik = zbierz_budzenia(&zly, &HashMap::new(), "default", &mut przerwanie);
         assert!(matches!(
             wynik,
-            Err(BladBudzenia::Sqlite {
-                rodzaj: RodzajSqlite::Bazy,
+            Err(BladBudzenia::Rdzen(Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteBaza,
                 ..
-            })
+            }))
         ));
         let _ = std::fs::remove_dir_all(katalog);
     }
@@ -1061,10 +1053,10 @@ mod testy {
     #[test]
     fn ponawiaj_przerywa_przy_zajetej_bazie() {
         let mut proba = || {
-            Err::<(), _>(BladBudzenia::Sqlite {
-                rodzaj: RodzajSqlite::Zajety,
-                tekst: "database is locked".to_owned(),
-            })
+            Err::<(), _>(BladBudzenia::Rdzen(Blad::komunikat(
+                Rodzaj::SqliteZajety,
+                "database is locked",
+            )))
         };
         let mut licznik = 0usize;
         let mut przerwanie = || {
@@ -1096,18 +1088,18 @@ mod testy {
 
     #[test]
     fn blad_tekstu_sqlite_jak_python() {
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"\xe2\x82") else {
+        let BladBudzenia::Rdzen(Blad::Komunikat { tekst, .. }) = blad_tekstu("payload", b"\xe2\x82") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(
             tekst,
             "Could not decode to UTF-8 column 'payload' with text '\u{FFFD}\u{FFFD}'"
         );
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"\xff\x00abc") else {
+        let BladBudzenia::Rdzen(Blad::Komunikat { tekst, .. }) = blad_tekstu("payload", b"\xff\x00abc") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(tekst, "Could not decode to UTF-8 column 'payload' with text '\u{FFFD}'");
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"ok \xc3\xa9 \xff") else {
+        let BladBudzenia::Rdzen(Blad::Komunikat { tekst, .. }) = blad_tekstu("payload", b"ok \xc3\xa9 \xff") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(
@@ -1141,10 +1133,10 @@ mod testy {
         drop(conn);
         let mut przerwanie = || Ok::<(), io::Error>(());
         let wynik = zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie);
-        let Err(BladBudzenia::Sqlite {
-            rodzaj: RodzajSqlite::Operacyjny,
+        let Err(BladBudzenia::Rdzen(Blad::Komunikat {
+            rodzaj: Rodzaj::Sqlite,
             tekst,
-        }) = wynik
+        })) = wynik
         else {
             panic!("oczekiwano OperationalError");
         };
