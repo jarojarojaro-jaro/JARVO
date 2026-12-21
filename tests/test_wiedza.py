@@ -599,8 +599,8 @@ def test_wczytaj_sciezke_bez_polskich_znakow(skarbiec):
 
 def test_domyslny_skarbiec(monkeypatch, tmp_path):
     """Bez --skarbiec: JARVO_KNOWLEDGE_DIR; potem <dane>/jarvo/knowledge z HERMES_HOME (profil: dwa katalogi wyżej) na
-    każdym systemie (kontener ma HERMES_HOME=/opt/data, więc jak dotąd), z JARVO_ROOT, a bez obu z domyślnego korzenia
-    Jarva: Windows %LOCALAPPDATA%\\Jarvo, macOS ~/.jarvo, Linux /opt/data w kontenerze albo ~/.local/share/jarvo."""
+    każdym systemie, z JARVO_ROOT, a bez obu z domyślnego korzenia
+    Jarva: Windows %LOCALAPPDATA%\\Jarvo, macOS ~/.jarvo, Linux ~/.local/share/jarvo."""
     monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(tmp_path / "k"))
     assert w._domyslny_skarbiec() == str(tmp_path / "k")
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR")
@@ -615,8 +615,6 @@ def test_domyslny_skarbiec(monkeypatch, tmp_path):
     if os.name == "nt" or sys.platform == "darwin":
         korzen = Path(os.environ["LOCALAPPDATA"]) / "Jarvo" if os.name == "nt" else Path.home() / ".jarvo"
         assert Path(w._domyslny_skarbiec()) == korzen / "dane" / "jarvo" / "knowledge"
-    elif Path("/opt/data").is_dir():
-        assert w._domyslny_skarbiec() == "/opt/data/jarvo/knowledge"
     else:
         monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
         assert Path(w._domyslny_skarbiec()) == tmp_path / "xdg" / "jarvo" / "dane" / "jarvo" / "knowledge"

@@ -462,7 +462,7 @@ def _python_hermesa() -> str | None:
     src, py = os.environ.get("JARVO_TEST_HERMES_SRC"), os.environ.get("JARVO_HERMES_PYTHON")
     if src and py and Path(py).is_file():
         return py
-    for src in ["/opt/hermes", *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
+    for src in sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*"))):
         try:                                     # instalacja natywna: środowisko pm ze znacznika checkoutu
             venv = json.loads((Path(src) / ".jarvo-hermes.json").read_text(encoding="utf-8")).get("srodowisko")
         except (OSError, ValueError):
@@ -485,7 +485,7 @@ def test_nowy_soul_czysci_prompt_trwajacych_rozmow(tmp_path):
     zakończone zostają; bez zmiany SOUL nic; błąd bazy to tylko ostrzeżenie, a następne wdrożenie ponawia."""
     py = _python_hermesa()
     if not py:
-        pytest.skip("brak instalacji Hermesa (HERMES_SRC, /opt/hermes albo ~/.local/share/jarvo/program/hermes)")
+        pytest.skip("brak instalacji Hermesa (HERMES_SRC albo ~/.local/share/jarvo/program/hermes)")
     dane = tmp_path / "dane"
     home = dane / "profiles" / "jarvo"
     _pisz(home / "SOUL.md", "# stary\n")

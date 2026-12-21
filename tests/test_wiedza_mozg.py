@@ -43,7 +43,7 @@ MAPA_NAKL = "## Kim jestem\nPracuję dla JARO z Enigmalabz.\n\n<!-- Jarvo:RDZEN 
 
 def _hermes_python() -> str | None:
     """Python z venvu Hermesa (instalacja natywna albo HERMES_SRC): test zgodności z prawdziwym narzędziem memory."""
-    for src in [os.environ.get("HERMES_SRC") or "", "/opt/hermes",
+    for src in [os.environ.get("HERMES_SRC") or "",
                 *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
         py = Path(src) / ".venv" / "bin" / "python"
         if src and (Path(src) / "tools" / "memory_tool_store.py").is_file() and py.is_file():
@@ -644,7 +644,7 @@ def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
     zapisany przez Hermesa ma te same bajty co nasz zapis tych samych wpisów. Blokada: ten sam plik `.lock`."""
     py = _hermes_python()
     if not py:
-        pytest.skip("brak instalacji Hermesa (HERMES_SRC, /opt/hermes albo ~/.local/share/jarvo/program/hermes)")
+        pytest.skip("brak instalacji Hermesa (HERMES_SRC albo ~/.local/share/jarvo/program/hermes)")
     profil = tmp_path / "profiles" / "jarvo"
     (profil / "memories").mkdir(parents=True)
     wpisy = ["JARO pisze krótko, ZDANIA WIELKIMI", "Wpis z § w środku i\ndrugą linią", "Ostatni: ąęśćżźół"]

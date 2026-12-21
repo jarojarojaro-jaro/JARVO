@@ -25,8 +25,8 @@ Skarbiec to katalog zwykłych plików Markdown (projekt: docs/WIEDZA.md). Ten sk
 
 Używane przez wtyczkę jarvo-wiedza (import), rutyny (CLI), `jarvo wiedza` (jarvo/wiedza_cli.py), testy
 (tests/test_wiedza.py). Domyślne ścieżki: JARVO_KNOWLEDGE_DIR, a bez niej <dane>/jarvo/knowledge, gdzie <dane> to
-HERMES_HOME (profil: dwa katalogi wyżej), bez HERMES_HOME domyślny korzeń Jarva (docs/NATYWNIE.md c1; w kontenerze
-/opt/data), i JARVO_STATE_DIR (albo <skarbiec>/../state).
+HERMES_HOME (profil: dwa katalogi wyżej), bez HERMES_HOME domyślny korzeń Jarva (docs/NATYWNIE.md c1),
+i JARVO_STATE_DIR (albo <skarbiec>/../state).
 Przenośność (docs/NATYWNIE.md K01, K07): notatki zawsze z LF, git w UTF-8 bez zamiany końców linii, zamiana pliku
 ponawiana, gdy na Windows trzyma go inny program, na Windows nazwy bez „:”, „\\” i nazw urządzeń (CON, NUL…), na macOS
 ścieżki w NFC. Lint zgłasza nazwy, które nie przejdą na inny system (nazwy urządzeń Windows, kropka albo spacja na
@@ -71,8 +71,8 @@ MACOS = sys.platform == "darwin"
 
 def _domyslny_skarbiec() -> str:
     """JARVO_KNOWLEDGE_DIR; bez niej <dane>/jarvo/knowledge, gdzie <dane> to HERMES_HOME (profil: dwa katalogi wyżej),
-    a bez HERMES_HOME domyślny korzeń Jarva: %LOCALAPPDATA%\\Jarvo\\dane, ~/.jarvo/dane, w kontenerze /opt/data,
-    na Linuksie natywnie ${XDG_DATA_HOME:-~/.local/share}/jarvo/dane (jarvo/sciezki.py)."""
+    a bez HERMES_HOME domyślny korzeń Jarva: %LOCALAPPDATA%\\Jarvo\\dane, ~/.jarvo/dane,
+    na Linuksie ${XDG_DATA_HOME:-~/.local/share}/jarvo/dane (jarvo/sciezki.py)."""
     if os.environ.get("JARVO_KNOWLEDGE_DIR"):
         return os.environ["JARVO_KNOWLEDGE_DIR"]
     if os.environ.get("HERMES_HOME"):
@@ -84,8 +84,6 @@ def _domyslny_skarbiec() -> str:
         dane = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane"
     elif MACOS:
         dane = Path.home() / ".jarvo" / "dane"
-    elif Path("/opt/data").is_dir():
-        return "/opt/data/jarvo/knowledge"
     else:
         dane = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
     return str(dane / "jarvo" / "knowledge")
