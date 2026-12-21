@@ -197,6 +197,24 @@ pub fn otoczenie(
     Ok(mapa)
 }
 
+/// Oddaje oryginalny wyjątek po powrocie z operacji IO bez GIL.
+pub fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
+    move || {
+        Python::attach(|py| py.check_signals()).map_err(|e| {
+            zapamietany.get_or_insert(e);
+            io::ErrorKind::Interrupted.into()
+        })
+    }
+}
+
+pub fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_instance_of::<PyDict>() {
+        wartosc_py(obj)
+    } else {
+        wartosc_py(&obj.py().get_type::<PyDict>().call1((obj,))?)
+    }
+}
+
 /// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
 /// `pathlib.Path`) jako `str(obiekt)`.
 pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
