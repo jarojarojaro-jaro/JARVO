@@ -1,144 +1,72 @@
 //! Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan na bieżąco.
-//!
-//! Moduł przenosi logikę `hq/plugin/rozmowcy.py` bez Pythona. Dane słownikowe idą przez `serde_json::Value`
-//! (kolejność kluczy zachowana), a operacje na obiektach zależności (`db`, `hub`, `omp`, `agenci`, `czytnik`,
-//! `czytnik_omp`, `podagenci`) przez cechę [`Zaleznosci`] implementowaną w wiązaniu PyO3.
-
+use regex::{Regex, RegexBuilder};
+use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-
-use regex::{Regex, RegexBuilder};
-use serde_json::{Map, Value};
-
-/// Stany rozmówcy widoczne w panelu.
 pub const STANY: [&str; 8] = [
     "pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit",
 ];
-/// Stany przebiegu, które znaczą, że agent pracuje.
 pub const AKTYWNE: [&str; 5] = ["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie"];
-/// Po tylu sekundach `czeka`/`kolejka` dostaje jedno powiadomienie.
 pub const POWIADOM_PO_S: f64 = 120.0;
-/// Odstęp między synchronizacjami listy rozmówców.
 pub const SYNCHRONIZUJ_S: f64 = 60.0;
-/// Odstęp tematu (stała modułu, nieużywana w logice).
 pub const TEMAT_S: f64 = 10.0;
-/// Rutyny, których raport zostaje w Aktualizacjach, a do rozmowy idzie tylko linia decyzji.
 pub const TYLKO_DECYZJE: [&str; 1] = ["jarvo-patrol"];
-
-/// Wzór linii decyzji w raporcie patrolu (`DECYZJA` w Pythonie, flagi re.I | re.M).
 pub const WZOR_DECYZJA: &str = r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$";
-/// Wzór początku wyjątku w linii błędu (`_BLAD_KLASA`).
 pub const WZOR_BLAD_KLASA: &str = r"^\s*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):\s*";
-/// Wzór milczącego modelu (`_MODEL_MILCZY`, flaga re.I).
 pub const WZOR_MODEL_MILCZY: &str = r"unresponsive|no response|timed? ?out|stale";
-/// Wzór śladu stosu albo wiersza `File "..."` (`_SLAD_LINIA`, flaga re.I).
 pub const WZOR_SLAD_LINIA: &str = r#"^(?:Traceback\b|File\s+")"#;
-/// Wzór myślników otoczonych białymi znakami (`_MYSLNIK_RE`).
 pub const WZOR_MYSLNIK: &str = r"\s*[\u2014\u2013]\s*";
-
-static DECYZJA: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_DECYZJA)
-        .case_insensitive(true)
-        .multi_line(true)
+fn wzor(wzór: &str, i: bool, m: bool) -> Regex {
+    RegexBuilder::new(wzór)
+        .case_insensitive(i)
+        .multi_line(m)
         .build()
-        .expect("poprawny wzór DECYZJA")
-});
-static BLAD_KLASA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_BLAD_KLASA).expect("poprawny wzór _BLAD_KLASA"));
-static MODEL_MILCZY: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_MODEL_MILCZY)
-        .case_insensitive(true)
-        .build()
-        .expect("poprawny wzór _MODEL_MILCZY")
-});
-static SLAD_LINIA: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_SLAD_LINIA)
-        .case_insensitive(true)
-        .build()
-        .expect("poprawny wzór _SLAD_LINIA")
-});
-static MYSLNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*[—–]\s*").expect("poprawny wzór _MYSLNIK_RE"));
-
-/// Metryki pliku z `stat` (tylko pola używane w module).
+        .expect("wzór")
+}
+static DECYZJA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_DECYZJA, true, true));
+static BLAD_KLASA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_BLAD_KLASA, false, false));
+static MODEL_MILCZY: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_MODEL_MILCZY, true, false));
+static SLAD_LINIA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_SLAD_LINIA, true, false));
+static MYSLNIK: LazyLock<Regex> = LazyLock::new(|| wzor(r"\s*[—–]\s*", false, false));
+static LINIE: LazyLock<Regex> =
+    LazyLock::new(|| wzor(r"\r\n|[\n\r\x0b\x0c\x1c-\x1e\x85\x{2028}\x{2029}]", false, false));
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
-    /// Numer i-węzła (`st_ino`).
     pub ino: u64,
-    /// Czas modyfikacji w nanosekundach (`st_mtime_ns`).
     pub mtime_ns: i64,
-    /// Rozmiar w bajtach (`st_size`).
     pub size: i64,
 }
-
-/// Sygnatura katalogu sesji wpisu omp.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SygnaturaKatalogu {
-    /// Ścieżka katalogu (`str(katalog)`).
+pub struct Sygnatura {
     pub sciezka: String,
-    /// Numer i-węzła.
     pub ino: u64,
-    /// Czas modyfikacji w nanosekundach.
     pub mtime_ns: i64,
+    pub size: Option<i64>,
 }
-
-/// Sygnatura pliku sesji omp.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SygnaturaSesji {
-    /// Ścieżka pliku (`str(plik)`).
-    pub sciezka: String,
-    /// Numer i-węzła.
-    pub ino: u64,
-    /// Czas modyfikacji w nanosekundach.
-    pub mtime_ns: i64,
-    /// Rozmiar w bajtach.
-    pub size: i64,
-}
-
-/// Wpis sygnatury plików omp: ścieżka, mtime i rozmiar (None, gdy pliku nie ma).
 pub type SygnaturaWpisu = (String, Option<i64>, Option<i64>);
-
-/// Błąd wywołania otoczenia (w wiązaniu to wyjątek Pythona, w testach własny błąd).
 pub trait BladOtoczenia: std::fmt::Debug {
-    /// Nazwa klasy wyjątku (`type(exc).__name__`).
     fn nazwa_wyjatku(&self) -> String;
-    /// Czy to `Exception` (a nie `BaseException`, np. `KeyboardInterrupt`).
     fn czy_zwykly_wyjatek(&self) -> bool;
-    /// Czy to `ValueError` albo `RuntimeError`.
     fn czy_value_lub_runtime(&self) -> bool;
-    /// Czy to `OSError`.
     fn czy_oserror(&self) -> bool;
 }
-
-/// Dane jednego raportu rutyny przekazywane do `db.dodaj_raport`.
 #[derive(Debug, Clone)]
 pub struct RaportDoDodania {
-    /// Treść wpisu (`tekst`).
     pub tekst: String,
-    /// Klucz idempotencji (`klucz`).
     pub klucz: String,
-    /// Czas wpisu (`at`).
     pub at: f64,
-    /// Czy wątek jest otwarty (`otwarty`).
     pub otwarty: bool,
-    /// Podgląd w liście wątków (`podglad`).
     pub podglad: String,
-    /// Dane wpisu (`dane`).
     pub dane: Value,
 }
-
-/// Operacje na zależnościach potrzebne logice rozmówców.
 pub trait Zaleznosci {
-    /// Błąd wywołania (w wiązaniu `BladPy`, w testach własny).
     type Blad: BladOtoczenia;
-    /// Mapa wpisów omp (`dict[str, Wpis]`).
     type Wpisy: Clone;
-    /// Wpis omp.
     type Wpis;
-
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad>;
     fn ma(&self, co: &str) -> bool;
-
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, Self::Blad>;
     fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, Self::Blad>;
     fn db_zsynchronizuj_rozmowcow(&mut self, lista: &[Value]) -> Result<Value, Self::Blad>;
@@ -151,32 +79,25 @@ pub trait Zaleznosci {
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, Self::Blad>;
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad>;
     fn db_aktywnosc(&mut self, wid: &str, at: f64, plus: i64) -> Result<Value, Self::Blad>;
-
     fn hub_nadaj(&mut self, typ: &str, dane: &Value, watek_id: Option<&Value>) -> Result<(), Self::Blad>;
     fn hub_subskrybowane_watki(&mut self) -> Result<Vec<String>, Self::Blad>;
-
     fn czytnik_dzierzawa(&mut self, agent: &str, rodowod: &[String], teraz: f64) -> Result<bool, Self::Blad>;
     fn czytnik_omp_odpowiedzi(&mut self, plik: &Path) -> Result<Option<i64>, Self::Blad>;
     fn podagenci_stan(&mut self, klucz: &str) -> Result<Value, Self::Blad>;
-
     fn plik_konfiguracji(&mut self) -> Result<PathBuf, Self::Blad>;
     fn stat(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad>;
     fn omp_wpisy(&mut self, dane: &Path) -> Result<Self::Wpisy, Self::Blad>;
     fn wpisy_puste(&mut self) -> Self::Wpisy;
     fn wpis_pobierz(&mut self, wpisy: &Self::Wpisy, cel: &str) -> Result<Option<Self::Wpis>, Self::Blad>;
-
     fn wpis_czy_none(&mut self, w: &Self::Wpis) -> bool;
     fn wpis_atrybut(&mut self, w: &Self::Wpis, nazwa: &str, domyslny: Option<&Value>) -> Result<Value, Self::Blad>;
     fn omp_stan(&mut self, w: &Self::Wpis) -> Result<Value, Self::Blad>;
     fn omp_plik_sesji(&mut self, w: &Self::Wpis) -> Result<Option<PathBuf>, Self::Blad>;
-
     fn blad_wartosci(&mut self, tekst: &str) -> Self::Blad;
     fn blad_atrybutu(&mut self, tekst: &str) -> Self::Blad;
     fn blad_klucza(&mut self, tekst: &str) -> Self::Blad;
     fn blad_typu(&mut self, tekst: &str) -> Self::Blad;
 }
-
-/// Stan usługi rozmówców (dane chronione w wiązaniu zamkiem).
 #[derive(Debug)]
 pub struct Stan<W> {
     pub dane: PathBuf,
@@ -187,24 +108,22 @@ pub struct Stan<W> {
     pub wpisy: Option<W>,
     pub wpisy_syg: Option<Stat>,
     pub cele_omp: Vec<String>,
-    pub sesje_pliki: HashMap<String, (Option<SygnaturaKatalogu>, Option<PathBuf>)>,
-    pub pliki: HashMap<String, (Option<SygnaturaSesji>, Option<i64>)>,
+    pub sesje_pliki: HashMap<String, (Option<Sygnatura>, Option<PathBuf>)>,
+    pub pliki: HashMap<String, (Option<Sygnatura>, Option<i64>)>,
     pub watki: HashSet<String>,
     pub tury: Map<String, Value>,
 }
-
 impl<W> Stan<W> {
-    /// Nowy stan usługi z katalogiem danych `dane`.
     pub fn nowy(dane: PathBuf) -> Self {
         Stan {
             dane,
-            lista: Vec::new(),
+            lista: vec![],
             stany: Map::new(),
             powiadomione: HashSet::new(),
             sync_at: 0.0,
             wpisy: None,
             wpisy_syg: None,
-            cele_omp: Vec::new(),
+            cele_omp: vec![],
             sesje_pliki: HashMap::new(),
             pliki: HashMap::new(),
             watki: HashSet::new(),
@@ -212,50 +131,32 @@ impl<W> Stan<W> {
         }
     }
 }
-
 fn bialy_py(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
 }
-
 fn strip_py(s: &str) -> &str {
     s.trim_matches(bialy_py)
 }
-
 fn splitlines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut od = 0usize;
-    let mut it = s.char_indices();
-    while let Some((i, c)) = it.next() {
-        if matches!(
-            c,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        ) {
-            wynik.push(&s[od..i]);
-            let mut koniec = i + c.len_utf8();
-            if c == '\r' && s[koniec..].starts_with('\n') {
-                koniec += 1;
-                it.next();
-            }
-            od = koniec;
-        }
+    if s.is_empty() {
+        return vec![];
     }
-    if od < s.len() {
-        wynik.push(&s[od..]);
+    let mut wynik: Vec<&str> = LINIE.split(s).collect();
+    if wynik.last().is_some_and(|x| x.is_empty()) {
+        wynik.pop();
     }
     wynik
 }
-
 fn prawda(v: Option<&Value>) -> bool {
     match v {
-        None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0),
+        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
         Some(Value::String(s)) => !s.is_empty(),
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::Object(o)) => !o.is_empty(),
+        _ => false,
     }
 }
-
 fn typ_py(v: &Value) -> &'static str {
     match v {
         Value::Null => "NoneType",
@@ -267,7 +168,6 @@ fn typ_py(v: &Value) -> &'static str {
         Value::Object(_) => "dict",
     }
 }
-
 fn tekst_py(v: &Value) -> String {
     match v {
         Value::Null => "None".to_string(),
@@ -277,74 +177,52 @@ fn tekst_py(v: &Value) -> String {
         Value::Array(_) | Value::Object(_) => v.to_string(),
     }
 }
-
 fn tekst_or(v: Option<&Value>, domyslny: &str) -> String {
-    if prawda(v) {
+    let wynik = if prawda(v) {
         tekst_py(v.unwrap())
     } else {
         domyslny.to_string()
-    }
+    };
+    wynik
 }
-
-fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.get(klucz)
-}
-
 fn jako_tekst(v: &Value) -> Option<&str> {
-    match v {
-        Value::String(s) => Some(s),
-        _ => None,
+    if let Value::String(s) = v { Some(s) } else { None }
+}
+fn pole_lub(v: &Value, klucz: &str, domyslny: Value) -> Value {
+    v.get(klucz).cloned().unwrap_or(domyslny)
+}
+fn niepuste(v: &Value, klucz: &str) -> Value {
+    match v.get(klucz) {
+        Some(x) if prawda(Some(x)) => x.clone(),
+        _ => Value::from(""),
     }
 }
-
+fn prawdziwe(v: Value, domyslny: Value) -> Value {
+    let wynik = if prawda(Some(&v)) { v } else { domyslny };
+    wynik
+}
 fn wymagany<'a, Z: Zaleznosci>(z: &mut Z, v: &'a Value, klucz: &str) -> Result<&'a Value, Z::Blad> {
     v.get(klucz).ok_or_else(|| z.blad_klucza(klucz))
 }
-
 fn wymagany_tekst<Z: Zaleznosci>(z: &mut Z, v: &Value, klucz: &str) -> Result<String, Z::Blad> {
     Ok(tekst_py(wymagany(z, v, klucz)?))
 }
-
 fn liczba_f64<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<f64, Z::Blad> {
     match v {
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| z.blad_wartosci("could not convert number to float")),
-        Value::String(s) => s
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| z.blad_wartosci(&format!("could not convert string to float: '{s}'"))),
-        other => Err(z.blad_typu(&format!(
-            "float() argument must be a string or a real number, not '{}'",
-            typ_py(other)
-        ))),
+        Value::Bool(b) => Ok(f64::from(*b)),
+        Value::Number(n) => n.as_f64().ok_or_else(|| z.blad_wartosci("float")),
+        Value::String(s) => s.trim().parse().map_err(|_| z.blad_wartosci("float")),
+        _ => Err(z.blad_typu("float()")),
     }
 }
-
 fn liczba_calkowita<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<i64, Z::Blad> {
     match v {
         Value::Bool(b) => Ok(i64::from(*b)),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(i)
-            } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).map_err(|_| z.blad_wartosci("int too large to convert"))
-            } else {
-                Ok(n.as_f64().unwrap_or(0.0).trunc() as i64)
-            }
-        }
-        Value::String(s) => s
-            .trim()
-            .parse::<i64>()
-            .map_err(|_| z.blad_wartosci(&format!("invalid literal for int() with base 10: '{s}'"))),
-        other => Err(z.blad_typu(&format!(
-            "int() argument must be a string, a bytes-like object or a real number, not '{}'",
-            typ_py(other)
-        ))),
+        Value::Number(n) => Ok(n.as_i64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0).trunc() as i64)),
+        Value::String(s) => s.trim().parse().map_err(|_| z.blad_wartosci("int")),
+        _ => Err(z.blad_typu("int()")),
     }
 }
-
 fn dlugosc<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<i64, Z::Blad> {
     match v {
         Value::Array(a) => Ok(a.len() as i64),
@@ -353,34 +231,48 @@ fn dlugosc<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<i64, Z::Blad> {
         other => Err(z.blad_typu(&format!("object of type '{}' has no len()", typ_py(other)))),
     }
 }
-
+fn mapa(pary: impl IntoIterator<Item = (&'static str, Value)>) -> Map<String, Value> {
+    pary.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
 fn slownik(pary: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
+    Value::Object(mapa(pary))
+}
+fn watek_podglad(w: &Value) -> Value {
     let mut m = Map::new();
-    for (k, v) in pary {
-        m.insert(k.to_string(), v);
+    for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
+        m.insert(k.to_string(), w.get(k).cloned().unwrap_or(Value::Null));
     }
     Value::Object(m)
 }
-
 fn skrot_tekstu(s: &str, max: usize) -> String {
-    let slowa: Vec<&str> = s.split(bialy_py).filter(|x| !x.is_empty()).collect();
-    slowa.join(" ").chars().take(max).collect()
+    let mut wynik = String::new();
+    for slowo in s.split(bialy_py).filter(|x| !x.is_empty()) {
+        if !wynik.is_empty() {
+            wynik.push(' ');
+        }
+        wynik.push_str(slowo);
+    }
+    wynik.chars().take(max).collect()
 }
-
 fn sciezka_raportu(dane: &Path, profil: &str, zadanie: &str, stem: &str) -> String {
-    let p = dane
-        .join("profiles")
-        .join(profil)
-        .join("cron")
-        .join("output")
-        .join(zadanie)
-        .join(format!("{stem}.md"));
+    let mut p = dane.to_path_buf();
+    for czesc in ["profiles", profil, "cron", "output", zadanie] {
+        p.push(czesc);
+    }
+    p.push(format!("{stem}.md"));
     p.to_string_lossy().into_owned()
 }
-
-/// `zdanie_bledu(rap)`: błąd rutyny jednym zdaniem zamiast śladu stosu Pythona.
+fn sygnatura(sciezka: &Path, s: Stat, rozmiar: bool) -> Sygnatura {
+    let size = rozmiar.then_some(s.size);
+    Sygnatura {
+        sciezka: sciezka.to_string_lossy().into_owned(),
+        ino: s.ino,
+        mtime_ns: s.mtime_ns,
+        size,
+    }
+}
 pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
-    let linie: Vec<&str> = splitlines_py(tekst)
+    let mut linie: Vec<&str> = splitlines_py(tekst)
         .into_iter()
         .map(strip_py)
         .filter(|x| !x.is_empty())
@@ -389,38 +281,31 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
         String::new()
     } else {
         let mut i = linie.len() - 1;
-        for j in (0..linie.len()).rev() {
-            if BLAD_KLASA.is_match(linie[j]) {
-                i = j;
-                break;
-            }
+        while i > 0 && !BLAD_KLASA.is_match(linie[i]) {
+            i -= 1;
         }
-        let polaczone = linie[i..].join(" ");
-        BLAD_KLASA.replace(&polaczone, "").into_owned()
+        BLAD_KLASA.replace(&linie[i..].join(" "), "").into_owned()
     };
-    if SLAD_LINIA.is_match(&ostatnia) {
-        ostatnia.clear();
-    }
+    ostatnia = if SLAD_LINIA.is_match(&ostatnia) {
+        String::new()
+    } else {
+        ostatnia
+    };
     ostatnia = strip_py(&MYSLNIK.replace_all(&ostatnia, ": ")).to_string();
     if MODEL_MILCZY.is_match(&ostatnia) {
         return format!("{nazwa}: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie.");
     }
     if ostatnia.is_empty() {
-        format!("{nazwa}: nie zrobiłem jej.")
-    } else {
-        let skrot: String = ostatnia.chars().take(160).collect();
-        let skrot = skrot.trim_end_matches(['.', ' ']);
-        format!("{nazwa}: nie zrobiłem jej ({skrot}).")
+        return format!("{nazwa}: nie zrobiłem jej.");
     }
+    let skrot = ostatnia.chars().take(160).collect::<String>();
+    format!("{nazwa}: nie zrobiłem jej ({}).", skrot.trim_end_matches(['.', ' ']))
 }
-
-/// `do_rozmowy(rap)`: tekst raportu rutyny do wątku rozmówcy.
 pub fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool) -> String {
     if !TYLKO_DECYZJE.contains(&rodzaj) {
-        return if blad {
-            zdanie_bledu(tekst, nazwa)
-        } else {
-            tekst.to_string()
+        return match blad {
+            true => zdanie_bledu(tekst, nazwa),
+            false => tekst.to_string(),
         };
     }
     if blad {
@@ -431,12 +316,9 @@ pub fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool) -> String 
         None => String::new(),
     }
 }
-
 fn wpis_klucz<Z: Zaleznosci>(z: &mut Z, w: &Z::Wpis) -> Result<String, Z::Blad> {
-    let v = z.wpis_atrybut(w, "klucz", None)?;
-    Ok(tekst_py(&v))
+    Ok(tekst_py(&z.wpis_atrybut(w, "klucz", None)?))
 }
-
 fn wpis_sciezka<Z: Zaleznosci>(
     z: &mut Z,
     w: &Z::Wpis,
@@ -444,26 +326,21 @@ fn wpis_sciezka<Z: Zaleznosci>(
     domyslny: Option<&Value>,
 ) -> Result<Option<PathBuf>, Z::Blad> {
     let v = z.wpis_atrybut(w, nazwa, domyslny)?;
-    if matches!(v, Value::Null) {
-        return Ok(None);
-    }
-    let s = match v {
-        Value::String(s) => s,
-        other => tekst_py(&other),
-    };
-    Ok(Some(PathBuf::from(s)))
+    Ok(if matches!(v, Value::Null) {
+        None
+    } else {
+        Some(PathBuf::from(match v {
+            Value::String(s) => s,
+            other => tekst_py(&other),
+        }))
+    })
 }
-
-/// Lista rozmowców z konfiguracji (`agenci.rozmowcy`, z wpisami omp).
 pub fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
     let mut wpisy = Vec::new();
     if z.ma("omp") {
         match z.omp_rozmowcy(&stan.dane) {
             Ok(w) => wpisy = w,
-            Err(e) if e.czy_zwykly_wyjatek() => {
-                let tekst = format!("jarvo-hq: rozmowcy omp: {}", e.nazwa_wyjatku());
-                z.log(&tekst)?;
-            }
+            Err(e) if e.czy_zwykly_wyjatek() => z.log(&format!("jarvo-hq: rozmowcy omp: {}", e.nazwa_wyjatku()))?,
             Err(e) => return Err(e),
         }
     }
@@ -473,13 +350,11 @@ pub fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Resu
         let Some(obj) = r.as_object_mut() else {
             return Err(z.blad_typu(&format!("'{typ}' object does not support item assignment")));
         };
-        obj.insert("czat".to_string(), Value::String(String::new()));
-        obj.insert("watek_tg".to_string(), Value::String(String::new()));
+        obj.insert("czat".to_string(), Value::from(""));
+        obj.insert("watek_tg".to_string(), Value::from(""));
     }
     Ok(lista)
 }
-
-/// Synchronizuje listę rozmówców z bazą i wysyła zdarzenie `rozmowcy.lista`, gdy coś się zmieniło.
 pub fn synchronizuj<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Value, Z::Blad> {
     stan.lista = konfiguracja(stan, z)?;
     let wynik = z.db_zsynchronizuj_rozmowcow(&stan.lista)?;
@@ -487,22 +362,17 @@ pub fn synchronizuj<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Resu
     let nowe = wymagany(z, &wynik, "nowe")?.clone();
     let usuniete = wymagany(z, &wynik, "usuniete")?.clone();
     if prawda(Some(&nowe)) || prawda(Some(&usuniete)) {
-        let n_nowe = dlugosc(z, &nowe)?;
-        let n_usuniete = dlugosc(z, &usuniete)?;
+        let (n_nowe, n_usuniete) = (dlugosc(z, &nowe)?, dlugosc(z, &usuniete)?);
         z.log(&format!("jarvo-hq: rozmówcy: nowi {n_nowe}, usunięci {n_usuniete}"))?;
-        let lista_out = lista(stan, z)?;
-        let dane = slownik([("rozmowcy", Value::Array(lista_out))]);
+        let dane = slownik([("rozmowcy", Value::Array(lista(stan, z)?))]);
         z.hub_nadaj("rozmowcy.lista", &dane, None)?;
     }
     Ok(wynik)
 }
-
-/// Rozmówcy dla aplikacji: konfiguracja, zapis w bazie i stan.
 pub fn lista<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
     let mut konfig = Map::new();
     for r in &stan.lista {
-        let klucz = wymagany_tekst(z, r, "klucz")?;
-        konfig.insert(klucz, r.clone());
+        konfig.insert(wymagany_tekst(z, r, "klucz")?, r.clone());
     }
     let rozmowcy = z.db_rozmowcy()?;
     let mut out = Vec::with_capacity(rozmowcy.len());
@@ -511,111 +381,63 @@ pub fn lista<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<
         let klucz = tekst_py(&klucz_val);
         let pusty = Value::Object(Map::new());
         let k = konfig.get(&klucz).unwrap_or(&pusty);
-        let watek_id_get = pole(&r, "watek_id");
-        let w = if prawda(watek_id_get) {
-            let wid = tekst_py(watek_id_get.unwrap());
-            z.db_watek(&wid)?
-        } else {
-            Value::Null
+        let watek_id_get = r.get("watek_id");
+        let w = match watek_id_get {
+            Some(w) if prawda(Some(w)) => z.db_watek(&tekst_py(w))?,
+            _ => Value::Null,
         };
-        let st = stan
-            .stany
-            .get(&klucz)
-            .cloned()
-            .unwrap_or_else(|| Value::Object(Map::new()));
+        let st = stan.stany.get(&klucz).cloned().unwrap_or(Value::Null);
         let nazwa = wymagany(z, &r, "nazwa")?.clone();
-        let nazwa_en_raw = pole(&r, "nazwa_en").cloned().unwrap_or(Value::Null);
-        let nazwa_en = if prawda(Some(&nazwa_en_raw)) {
-            nazwa_en_raw
-        } else {
-            nazwa.clone()
-        };
-        let opis = pole(k, "opis").cloned().unwrap_or_else(|| Value::String(String::new()));
-        let opis_en = pole(k, "opis_en")
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
+        let nazwa_en = prawdziwe(pole_lub(&r, "nazwa_en", Value::Null), nazwa.clone());
         let zaplecze = wymagany(z, &r, "zaplecze")?.clone();
-        let cel = wymagany(z, &r, "cel")?.clone();
-        let pokoj = pole(k, "pokoj")
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
         let kolejnosc_proba = wymagany(z, &r, "kolejnosc_wlasna")?;
-        let kolejnosc = if matches!(kolejnosc_proba, Value::Null) {
-            wymagany(z, &r, "kolejnosc")?.clone()
-        } else {
-            kolejnosc_proba.clone()
+        let kolejnosc = match kolejnosc_proba {
+            Value::Null => wymagany(z, &r, "kolejnosc")?.clone(),
+            v => v.clone(),
         };
-        let potwierdzenia = Value::Bool(prawda(pole(k, "potwierdzenia")));
-        let watek_id = pole(&r, "watek_id").cloned().unwrap_or(Value::Null);
-        let stan_r = wymagany(z, &r, "stan")?.clone();
-        let stan_od = pole(&r, "stan_od").cloned().unwrap_or(Value::Null);
-        let czeka = pole(&st, "czeka").cloned().unwrap_or(Value::from(0));
-        let powod = if prawda(pole(&st, "powod")) {
-            pole(&st, "powod").unwrap().clone()
-        } else if prawda(pole(k, "blad")) {
-            pole(k, "blad").unwrap().clone()
-        } else {
-            Value::String(String::new())
+        let powod = {
+            let p = niepuste(&st, "powod");
+            prawdziwe(p, niepuste(k, "blad"))
         };
-        let terminal_od = pole(&st, "terminal_od").cloned().unwrap_or(Value::Null);
-        let limit_do = pole(&st, "limit_do").cloned().unwrap_or(Value::Null);
         let w_ok = if prawda(Some(&w)) { &w } else { &pusty };
-        let nieprzeczytane = pole(w_ok, "nieprzeczytane").cloned().unwrap_or(Value::from(0));
-        let podglad = pole(w_ok, "podglad")
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
-        let aktywnosc_at = pole(w_ok, "aktywnosc_at").cloned().unwrap_or(Value::Null);
-        let mut slownik = Map::new();
-        for (klucz_pola, v) in [
+        let mut slownik = mapa([
             ("klucz", klucz_val),
             ("nazwa", nazwa),
             ("nazwa_en", nazwa_en),
-            ("opis", opis),
-            ("opis_en", opis_en),
+            ("opis", pole_lub(k, "opis", Value::from(""))),
+            ("opis_en", pole_lub(k, "opis_en", Value::from(""))),
             ("zaplecze", zaplecze.clone()),
-            ("cel", cel),
-            ("pokoj", pokoj),
+            ("cel", wymagany(z, &r, "cel")?.clone()),
+            ("pokoj", pole_lub(k, "pokoj", Value::from(""))),
             ("temat", Value::Bool(false)),
             ("kolejnosc", kolejnosc),
-            ("potwierdzenia", potwierdzenia),
-            ("watek_id", watek_id),
-            ("stan", stan_r),
-            ("stan_od", stan_od),
-            ("czeka", czeka),
+            ("potwierdzenia", Value::Bool(prawda(k.get("potwierdzenia")))),
+            ("watek_id", pole_lub(&r, "watek_id", Value::Null)),
+            ("stan", wymagany(z, &r, "stan")?.clone()),
+            ("stan_od", pole_lub(&r, "stan_od", Value::Null)),
+            ("czeka", pole_lub(&st, "czeka", Value::from(0))),
             ("powod", powod),
-            ("terminal_od", terminal_od),
-            ("limit_do", limit_do),
-            ("nieprzeczytane", nieprzeczytane),
-            ("podglad", podglad),
-            ("aktywnosc_at", aktywnosc_at),
-        ] {
-            slownik.insert(klucz_pola.to_string(), v);
-        }
+            ("terminal_od", pole_lub(&st, "terminal_od", Value::Null)),
+            ("limit_do", pole_lub(&st, "limit_do", Value::Null)),
+            ("nieprzeczytane", pole_lub(w_ok, "nieprzeczytane", Value::from(0))),
+            ("podglad", pole_lub(w_ok, "podglad", Value::from(""))),
+            ("aktywnosc_at", pole_lub(w_ok, "aktywnosc_at", Value::Null)),
+        ]);
         if z.ma("podagenci") && jako_tekst(&zaplecze) == Some("omp") {
-            let stan_pod = z.podagenci_stan(&klucz)?;
-            match stan_pod {
-                Value::Object(m) => {
-                    for (k, v) in m {
-                        slownik.insert(k, v);
-                    }
-                }
-                other => {
-                    return Err(z.blad_typu(&format!("'{}' object is not a mapping", typ_py(&other))));
-                }
+            match z.podagenci_stan(&klucz)? {
+                Value::Object(m) => slownik.extend(m),
+                other => return Err(z.blad_typu(&format!("'{}' object is not a mapping", typ_py(&other)))),
             }
         }
         out.push(Value::Object(slownik));
     }
     Ok(out)
 }
-
-/// Raporty rutyn do wątków rozmówców floty; zwraca liczbę dodanych wpisów.
 pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[Value]) -> Result<i64, Z::Blad> {
     let mut rozmowcy = Map::new();
     for r in &stan.lista {
-        if pole(r, "zaplecze").and_then(jako_tekst) == Some("hermes")
-            && let Some(profil) = pole(r, "profil")
-            && prawda(Some(profil))
+        if r.get("zaplecze").and_then(jako_tekst) == Some("hermes")
+            && let Some(profil) = r.get("profil").filter(|p| prawda(Some(p)))
         {
             rozmowcy.insert(tekst_py(profil), r.clone());
         }
@@ -629,163 +451,129 @@ pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[V
     pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut dodane = 0i64;
     for (_, rap) in pary {
-        let k = pole(&rap, "profil").and_then(jako_tekst).and_then(|p| rozmowcy.get(p));
-        let r = if let Some(k) = k {
-            if prawda(Some(k)) {
+        let r = match rap.get("profil").and_then(jako_tekst).and_then(|p| rozmowcy.get(p)) {
+            Some(k) if prawda(Some(k)) => {
                 let klucz_k = wymagany_tekst(z, k, "klucz")?;
                 z.db_rozmowca(&klucz_k)?
-            } else {
-                Value::Null
             }
-        } else {
-            Value::Null
+            _ => Value::Null,
         };
-        if !prawda(Some(&r)) || !prawda(pole(&r, "watek_id")) || prawda(pole(&r, "usuniety_at")) {
+        if !prawda(Some(&r)) || !prawda(r.get("watek_id")) || prawda(r.get("usuniety_at")) {
             continue;
         }
-        let tekst_rap = tekst_or(pole(&rap, "tekst"), "");
-        let nazwa_rap_str = tekst_or(pole(&rap, "nazwa"), "Rutyna");
-        let rodzaj = tekst_or(pole(&rap, "rodzaj"), "");
-        let blad_rap = prawda(pole(&rap, "blad"));
-        let tekst = do_rozmowy(&tekst_rap, &nazwa_rap_str, &rodzaj, blad_rap);
+        let tekst_rap = tekst_or(rap.get("tekst"), "");
+        let nazwa_rap_str = tekst_or(rap.get("nazwa"), "Rutyna");
+        let blad_rap = prawda(rap.get("blad"));
+        let tekst = do_rozmowy(&tekst_rap, &nazwa_rap_str, &tekst_or(rap.get("rodzaj"), ""), blad_rap);
         if tekst.is_empty() {
             continue;
         }
         let wid_val = wymagany(z, &r, "watek_id")?.clone();
         let wid = tekst_py(&wid_val);
-        let ostatni = z.db_wpisy(&wid, 1)?;
         let ts_val = wymagany(z, &rap, "ts")?.clone();
         let mut at = liczba_f64(z, &ts_val)?;
-        for w in &ostatni {
+        for w in &z.db_wpisy(&wid, 1)? {
             let at_val = wymagany(z, w, "utworzony_at")?.clone();
-            let x = liczba_f64(z, &at_val)?;
-            if x > at {
-                at = x;
-            }
+            at = at.max(liczba_f64(z, &at_val)?);
         }
         let id_val = wymagany(z, &rap, "id")?;
         let id_tekst = tekst_py(id_val);
         let czesci: Vec<&str> = id_tekst.splitn(3, '/').collect();
         if czesci.len() < 3 {
-            return Err(z.blad_wartosci(&format!(
-                "not enough values to unpack (expected 3, got {})",
-                czesci.len()
-            )));
+            let n = czesci.len();
+            return Err(z.blad_wartosci(&format!("not enough values to unpack (expected 3, got {n})")));
         }
         let (profil, zadanie, stem) = (czesci[0], czesci[1], czesci[2]);
-        let klucz_rap = format!("raport:{}", tekst_py(id_val));
-        let subskrybowane = z.hub_subskrybowane_watki()?;
-        let otwarty = subskrybowane.iter().any(|x| x == &wid);
-        let nazwa_r = wymagany(z, &r, "nazwa")?;
-        let nazwa_rap = wymagany(z, &rap, "nazwa")?;
-        let podglad = format!(
-            "{} · {}: {}",
-            tekst_py(nazwa_r),
-            tekst_py(nazwa_rap),
-            skrot_tekstu(&tekst, 120)
-        );
+        let otwarty = z.hub_subskrybowane_watki()?.iter().any(|x| x == &wid);
+        let (nr, na) = (wymagany(z, &r, "nazwa")?, wymagany(z, &rap, "nazwa")?);
+        let podglad = format!("{} · {}: {}", tekst_py(nr), tekst_py(na), skrot_tekstu(&tekst, 120));
         let agent = wymagany(z, &r, "cel")?.clone();
         let dane = slownik([
-            ("typ", Value::String("rutyna".to_string())),
+            ("typ", Value::from("rutyna")),
             ("agent", agent.clone()),
             ("nazwa", nazwa_rap.clone()),
             ("blad", Value::Bool(blad_rap)),
-            (
-                "plik",
-                Value::String(sciezka_raportu(&stan.dane, profil, zadanie, stem)),
-            ),
+            ("plik", Value::from(sciezka_raportu(&stan.dane, profil, zadanie, stem))),
         ]);
-        let w = z.db_dodaj_raport(
-            &wid,
-            RaportDoDodania {
-                tekst: tekst.clone(),
-                klucz: klucz_rap,
-                at,
-                otwarty,
-                podglad,
-                dane,
-            },
-        )?;
+        let klucz_rap = format!("raport:{}", tekst_py(id_val));
+        let raport = RaportDoDodania {
+            tekst,
+            klucz: klucz_rap,
+            at,
+            otwarty,
+            podglad,
+            dane,
+        };
+        let w = z.db_dodaj_raport(&wid, raport)?;
         if !prawda(Some(&w)) {
             continue;
         }
         dodane += 1;
         let dane_os = slownik([("watek_id", wid_val.clone()), ("agent", agent)]);
         z.hub_nadaj("watek.os", &dane_os, Some(&wid_val))?;
-        let mut watek = Map::new();
-        for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
-            watek.insert(k.to_string(), pole(&w, k).cloned().unwrap_or(Value::Null));
-        }
-        let dane_zmiana = slownik([("watek", Value::Object(watek))]);
-        z.hub_nadaj("watek.zmiana", &dane_zmiana, None)?;
+        z.hub_nadaj("watek.zmiana", &slownik([("watek", watek_podglad(&w))]), None)?;
     }
     if dodane > 0 {
         z.log(&format!("jarvo-hq: raporty rutyn w wątkach rozmówców: {dodane}"))?;
     }
     Ok(dodane)
 }
-
-/// Stan rozmówcy Hermesa na podstawie przebiegów wątku i dzierżawy obcej tury.
 pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad> {
-    let watek_get = pole(r, "watek_id");
-    let przebiegi = if prawda(watek_get) {
-        let wid = tekst_py(watek_get.unwrap());
-        z.db_przebiegi_watku(&wid)?
+    let watek_get = r.get("watek_id");
+    let wid = if prawda(watek_get) {
+        Some(tekst_py(watek_get.unwrap()))
     } else {
-        Vec::new()
+        None
     };
+    let przebiegi = match &wid {
+        Some(w) => z.db_przebiegi_watku(w)?,
+        None => Vec::new(),
+    };
+    let wynik = |s: &str| slownik([("stan", Value::from(s))]);
     if przebiegi
         .iter()
-        .any(|p| pole(p, "stan").and_then(jako_tekst) == Some("czeka_na_zgode"))
+        .any(|p| p.get("stan").and_then(jako_tekst) == Some("czeka_na_zgode"))
     {
-        return Ok(slownik([("stan", Value::String("czeka".to_string()))]));
+        return Ok(wynik("czeka"));
     }
-    if przebiegi.iter().any(|p| {
-        pole(p, "stan")
-            .and_then(jako_tekst)
-            .is_some_and(|s| AKTYWNE.contains(&s))
-    }) {
-        return Ok(slownik([("stan", Value::String("pracuje".to_string()))]));
+    if przebiegi
+        .iter()
+        .any(|p| p.get("stan").and_then(jako_tekst).is_some_and(|s| AKTYWNE.contains(&s)))
+    {
+        return Ok(wynik("pracuje"));
     }
     if !przebiegi.is_empty() {
         return Ok(slownik([
-            ("stan", Value::String("kolejka".to_string())),
+            ("stan", Value::from("kolejka")),
             ("czeka", Value::from(przebiegi.len() as i64)),
         ]));
     }
-    if z.ma("czytnik") && prawda(watek_get) {
-        let wid = tekst_py(watek_get.unwrap());
+    if z.ma("czytnik")
+        && let Some(wid) = &wid
+    {
         let agent = wymagany_tekst(z, r, "cel")?;
-        let sesje = z.db_sesje_watku(&wid, &agent)?;
+        let sesje = z.db_sesje_watku(wid, &agent)?;
         let mut rodowod = Vec::with_capacity(sesje.len());
         for s in &sesje {
-            let id = wymagany(z, s, "sesja_id")?;
-            rodowod.push(tekst_py(id));
+            rodowod.push(tekst_py(wymagany(z, s, "sesja_id")?));
         }
         if !rodowod.is_empty() {
             let teraz = z.teraz()?;
             match z.czytnik_dzierzawa(&agent, &rodowod, teraz) {
-                Ok(true) => return Ok(slownik([("stan", Value::String("pracuje".to_string()))])),
+                Ok(true) => return Ok(wynik("pracuje")),
                 Ok(false) => {}
                 Err(e) if e.czy_value_lub_runtime() => {}
                 Err(e) => return Err(e),
             }
         }
     }
-    let w = if prawda(watek_get) {
-        let wid = tekst_py(watek_get.unwrap());
-        z.db_watek(&wid)?
-    } else {
-        Value::Null
+    let w = match &wid {
+        Some(w) => z.db_watek(w)?,
+        None => Value::Null,
     };
-    let czeka = pole(&w, "status").and_then(jako_tekst) == Some("czeka");
-    Ok(slownik([(
-        "stan",
-        Value::String(if czeka { "czeka" } else { "wolny" }.to_string()),
-    )]))
+    let czeka = w.get("status").and_then(jako_tekst) == Some("czeka");
+    Ok(wynik(if czeka { "czeka" } else { "wolny" }))
 }
-
-/// Stan rozmówcy omp na podstawie wpisu i `omp.stan`.
 pub fn stan_omp<Z: Zaleznosci>(
     stan: &mut Stan<Z::Wpisy>,
     z: &mut Z,
@@ -796,57 +584,38 @@ pub fn stan_omp<Z: Zaleznosci>(
     let klucz = tekst_py(&klucz_val);
     stan.tury.remove(&klucz);
     let cel = wymagany_tekst(z, r, "cel")?;
+    let offline = |powod: String| slownik([("stan", Value::from("offline")), ("powod", Value::from(powod))]);
     let w = match z.wpis_pobierz(wpisy, &cel)? {
         Some(w) if !z.wpis_czy_none(&w) => w,
-        _ => {
-            return Ok(slownik([
-                ("stan", Value::String("offline".to_string())),
-                ("powod", Value::String("brak wpisu".to_string())),
-            ]));
-        }
+        _ => return Ok(offline("brak wpisu".to_string())),
     };
     let st = match z.omp_stan(&w) {
         Ok(st) => st,
-        Err(e) if e.czy_zwykly_wyjatek() => {
-            return Ok(slownik([
-                ("stan", Value::String("offline".to_string())),
-                ("powod", Value::String(e.nazwa_wyjatku())),
-            ]));
-        }
+        Err(e) if e.czy_zwykly_wyjatek() => return Ok(offline(e.nazwa_wyjatku())),
         Err(e) => return Err(e),
     };
-    let st_stan = pole(&st, "stan");
-    let tura = if st_stan.and_then(jako_tekst) == Some("pracuje") {
-        pole(&st, "tura").filter(|t| t.is_object()).cloned()
-    } else {
-        None
+    let st_stan = st.get("stan");
+    let tura = match st_stan.and_then(jako_tekst) {
+        Some("pracuje") => st.get("tura").filter(|t| t.is_object()).cloned(),
+        _ => None,
     };
     if let Some(tura) = tura
-        && prawda(pole(&tura, "id"))
-        && prawda(pole(r, "watek_id"))
+        && prawda(tura.get("id"))
+        && prawda(r.get("watek_id"))
     {
         let watek_id = wymagany(z, r, "watek_id")?.clone();
         let wpis_tury = slownik([("watek_id", watek_id), ("agent", klucz_val.clone()), ("tura", tura)]);
         stan.tury.insert(klucz.clone(), wpis_tury);
     }
     let stan_out = match st_stan.and_then(jako_tekst) {
-        Some(s) if STANY.contains(&s) => Value::String(s.to_string()),
-        _ => Value::String("offline".to_string()),
+        Some(s) if STANY.contains(&s) => Value::from(s),
+        _ => Value::from("offline"),
     };
-    let czeka_raw = pole(&st, "czeka").cloned().unwrap_or(Value::Null);
-    let czeka_val = if prawda(Some(&czeka_raw)) {
-        czeka_raw
-    } else {
-        Value::from(0)
-    };
+    let czeka_val = prawdziwe(pole_lub(&st, "czeka", Value::Null), Value::from(0));
     let czeka = liczba_calkowita(z, &czeka_val)?;
-    let powod = if prawda(pole(&st, "powod")) {
-        pole(&st, "powod").unwrap().clone()
-    } else {
-        Value::String(String::new())
-    };
-    let terminal_od = pole(&st, "terminal_od").cloned().unwrap_or(Value::Null);
-    let limit_do = pole(&st, "limit_do").cloned().unwrap_or(Value::Null);
+    let powod = niepuste(&st, "powod");
+    let terminal_od = pole_lub(&st, "terminal_od", Value::Null);
+    let limit_do = pole_lub(&st, "limit_do", Value::Null);
     Ok(slownik([
         ("stan", stan_out),
         ("czeka", Value::from(czeka)),
@@ -855,55 +624,38 @@ pub fn stan_omp<Z: Zaleznosci>(
         ("limit_do", limit_do),
     ]))
 }
-
-/// Trwające tury sesji omp z ostatniej rundy stanów.
 pub fn tury_omp<W>(stan: &Stan<W>) -> Vec<Value> {
     stan.tury.values().cloned().collect()
 }
-
-/// `omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar).
 pub fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Z::Wpisy, Z::Blad> {
     if !z.ma("omp") {
         return Ok(z.wpisy_puste());
     }
-    let nazwa = z.plik_konfiguracji()?;
-    let plik = stan.dane.join("jarvo").join("konfig").join(nazwa);
+    let plik = stan.dane.join("jarvo").join("konfig").join(z.plik_konfiguracji()?);
     let syg = z.stat(&plik)?;
     if syg.is_none() || syg != stan.wpisy_syg {
-        match z.omp_wpisy(&stan.dane) {
-            Ok(w) => {
-                stan.wpisy = Some(w);
-                stan.wpisy_syg = syg;
-            }
-            Err(e) if e.czy_zwykly_wyjatek() => {
-                stan.wpisy = Some(z.wpisy_puste());
-                stan.wpisy_syg = None;
-            }
+        let (w, nowy_syg) = match z.omp_wpisy(&stan.dane) {
+            Ok(w) => (w, syg),
+            Err(e) if e.czy_zwykly_wyjatek() => (z.wpisy_puste(), None),
             Err(e) => return Err(e),
-        }
+        };
+        stan.wpisy = Some(w);
+        stan.wpisy_syg = nowy_syg;
     }
     match &stan.wpisy {
         Some(w) => Ok(w.clone()),
         None => Ok(z.wpisy_puste()),
     }
 }
-
-/// Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie.
 pub fn plik_sesji<Z: Zaleznosci>(
     stan: &mut Stan<Z::Wpisy>,
     z: &mut Z,
     w: &Z::Wpis,
 ) -> Result<Option<PathBuf>, Z::Blad> {
-    let katalog = wpis_sciezka(z, w, "sesje", Some(&Value::Null))?;
-    let Some(katalog) = katalog else {
+    let Some(katalog) = wpis_sciezka(z, w, "sesje", Some(&Value::Null))? else {
         return z.omp_plik_sesji(w);
     };
-    let s = z.stat(&katalog)?;
-    let syg = s.map(|s| SygnaturaKatalogu {
-        sciezka: katalog.to_string_lossy().into_owned(),
-        ino: s.ino,
-        mtime_ns: s.mtime_ns,
-    });
+    let syg = z.stat(&katalog)?.map(|s| sygnatura(&katalog, s, false));
     let klucz = wpis_klucz(z, w)?;
     if let Some((Some(stary), plik)) = stan.sesje_pliki.get(&klucz)
         && syg.as_ref() == Some(stary)
@@ -914,8 +666,6 @@ pub fn plik_sesji<Z: Zaleznosci>(
     stan.sesje_pliki.insert(klucz, (syg, plik.clone()));
     Ok(plik)
 }
-
-/// Sygnatura plików, których zmiana zmienia stan albo oś rozmówców omp.
 pub fn sygnatura_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<SygnaturaWpisu>, Z::Blad> {
     let wpisy = wpisy_omp(stan, z)?;
     let cele = stan.cele_omp.clone();
@@ -927,35 +677,30 @@ pub fn sygnatura_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Res
         if z.wpis_czy_none(&w) {
             continue;
         }
-        let dom = Value::String(String::new());
-        let blad = z.wpis_atrybut(&w, "blad", Some(&dom))?;
+        let blad = z.wpis_atrybut(&w, "blad", Some(&Value::from("")))?;
         if prawda(Some(&blad)) {
             continue;
         }
-        let skrzynka = z.wpis_atrybut(&w, "skrzynka", None)?;
-        if matches!(skrzynka, Value::Null) {
+        if matches!(z.wpis_atrybut(&w, "skrzynka", None)?, Value::Null) {
             continue;
         }
-        let plik_stanu = wpis_sciezka(z, &w, "plik_stanu", None)?;
-        let nowe = wpis_sciezka(z, &w, "nowe", None)?;
-        let zrobione = wpis_sciezka(z, &w, "zrobione", None)?;
-        let bledy = wpis_sciezka(z, &w, "bledy", None)?;
-        let sesja = plik_sesji(stan, z, &w)?;
-        for p in [plik_stanu, nowe, zrobione, bledy, sesja] {
-            let Some(p) = p else {
-                continue;
-            };
+        let pliki = [
+            wpis_sciezka(z, &w, "plik_stanu", None)?,
+            wpis_sciezka(z, &w, "nowe", None)?,
+            wpis_sciezka(z, &w, "zrobione", None)?,
+            wpis_sciezka(z, &w, "bledy", None)?,
+            plik_sesji(stan, z, &w)?,
+        ];
+        for p in pliki.into_iter().flatten() {
             let tekst = p.to_string_lossy().into_owned();
-            match z.stat(&p)? {
-                Some(s) => out.push((tekst, Some(s.mtime_ns), Some(s.size))),
-                None => out.push((tekst, None, None)),
-            }
+            out.push(match z.stat(&p)? {
+                Some(s) => (tekst, Some(s.mtime_ns), Some(s.size)),
+                None => (tekst, None, None),
+            });
         }
     }
     Ok(out)
 }
-
-/// Jedna runda stanów rozmowców.
 pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: bool) -> Result<Vec<Value>, Z::Blad> {
     let teraz = z.teraz()?;
     if teraz - stan.sync_at >= SYNCHRONIZUJ_S {
@@ -964,84 +709,59 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
     let wpisy = wpisy_omp(stan, z)?;
     let mut zmienione = Vec::new();
     let rozmowcy = z.db_rozmowcy()?;
-    let mut watki = HashSet::new();
-    for r in &rozmowcy {
-        if let Some(wid) = pole(r, "watek_id").filter(|v| prawda(Some(v))) {
-            watki.insert(tekst_py(wid));
-        }
-    }
-    stan.watki = watki;
+    stan.watki = rozmowcy
+        .iter()
+        .filter_map(|r| r.get("watek_id").filter(|v| prawda(Some(v))).map(tekst_py))
+        .collect();
     let mut cele = Vec::new();
     for r in &rozmowcy {
-        if pole(r, "zaplecze").and_then(jako_tekst) == Some("omp") {
+        if r.get("zaplecze").and_then(jako_tekst) == Some("omp") {
             cele.push(wymagany_tekst(z, r, "cel")?);
         }
     }
     stan.cele_omp = cele;
-    for r_orig in rozmowcy {
-        let jest_omp = pole(&r_orig, "zaplecze").and_then(jako_tekst) == Some("omp");
+    for mut r in rozmowcy {
+        let jest_omp = r.get("zaplecze").and_then(jako_tekst) == Some("omp");
         if tylko_omp && !jest_omp {
             continue;
         }
-        let mut r = r_orig;
-        let st = if jest_omp {
-            stan_omp(stan, z, &r, &wpisy)?
-        } else {
-            stan_hermes(z, &r)?
+        let st = match jest_omp {
+            true => stan_omp(stan, z, &r, &wpisy)?,
+            false => stan_hermes(z, &r)?,
         };
-        if jest_omp && prawda(pole(&r, "watek_id")) {
+        if jest_omp && prawda(r.get("watek_id")) {
             let cel = wymagany_tekst(z, &r, "cel")?;
             if let Some(w) = z.wpis_pobierz(&wpisy, &cel)? {
                 os_omp(stan, z, &r, &w)?;
             }
         }
-        let klucz_val = wymagany(z, &r, "klucz")?.clone();
-        let klucz = tekst_py(&klucz_val);
+        let mut klucz = wymagany_tekst(z, &r, "klucz")?;
         let stary = stan.stany.get(&klucz).cloned();
         stan.stany.insert(klucz.clone(), st.clone());
         let r_stan = wymagany(z, &r, "stan")?.clone();
         let st_stan = wymagany(z, &st, "stan")?.clone();
         if r_stan != st_stan {
             r = z.db_zmien_rozmowce(&klucz, &tekst_py(&st_stan))?;
-            let nowy_klucz = wymagany_tekst(z, &r, "klucz")?;
-            stan.powiadomione.remove(&nowy_klucz);
+            klucz = wymagany_tekst(z, &r, "klucz")?;
+            stan.powiadomione.remove(&klucz);
         }
-        let mut powiadom = false;
-        let st_stan_tekst = pole(&st, "stan").and_then(jako_tekst);
-        if matches!(st_stan_tekst, Some("czeka" | "kolejka")) {
-            let klucz_pow = wymagany_tekst(z, &r, "klucz")?;
-            if !stan.powiadomione.contains(&klucz_pow) {
-                let stan_od = pole(&r, "stan_od").cloned().unwrap_or(Value::Null);
-                let od_val = if prawda(Some(&stan_od)) {
-                    stan_od
-                } else {
-                    Value::from(teraz)
-                };
-                let od = liczba_f64(z, &od_val)?;
-                if teraz - od >= POWIADOM_PO_S {
-                    stan.powiadomione.insert(klucz_pow);
-                    powiadom = true;
-                }
-            }
+        let powiadom = matches!(st.get("stan").and_then(jako_tekst), Some("czeka" | "kolejka"))
+            && !stan.powiadomione.contains(&klucz)
+            && {
+                let od_val = prawdziwe(pole_lub(&r, "stan_od", Value::Null), Value::from(teraz));
+                teraz - liczba_f64(z, &od_val)? >= POWIADOM_PO_S
+            };
+        if powiadom {
+            stan.powiadomione.insert(klucz.clone());
         }
         if stary.as_ref() != Some(&st) || powiadom {
-            let klucz_out = wymagany(z, &r, "klucz")?.clone();
-            let stan_out = wymagany(z, &st, "stan")?.clone();
-            let stan_od_out = pole(&r, "stan_od").cloned().unwrap_or(Value::Null);
-            let czeka_out = pole(&st, "czeka").cloned().unwrap_or(Value::from(0));
-            let powod_out = if prawda(pole(&st, "powod")) {
-                pole(&st, "powod").unwrap().clone()
-            } else {
-                Value::String(String::new())
-            };
-            let terminal_od_out = pole(&st, "terminal_od").cloned().unwrap_or(Value::Null);
             let zdarzenie = slownik([
-                ("klucz", klucz_out),
-                ("stan", stan_out),
-                ("stan_od", stan_od_out),
-                ("czeka", czeka_out),
-                ("powod", powod_out),
-                ("terminal_od", terminal_od_out),
+                ("klucz", wymagany(z, &r, "klucz")?.clone()),
+                ("stan", wymagany(z, &st, "stan")?.clone()),
+                ("stan_od", pole_lub(&r, "stan_od", Value::Null)),
+                ("czeka", pole_lub(&st, "czeka", Value::from(0))),
+                ("powod", niepuste(&st, "powod")),
+                ("terminal_od", pole_lub(&st, "terminal_od", Value::Null)),
                 ("powiadom", Value::Bool(powiadom)),
             ]);
             z.hub_nadaj("rozmowca.stan", &zdarzenie, None)?;
@@ -1050,25 +770,15 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
     }
     Ok(zmienione)
 }
-
-/// Obsługa przyrostu pliku sesji omp dla rozmówcy.
 pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w: &Z::Wpis) -> Result<(), Z::Blad> {
     let plik = match plik_sesji(stan, z, w) {
         Ok(p) => p,
         Err(e) if e.czy_oserror() => None,
         Err(e) => return Err(e),
     };
-    let s = match &plik {
-        Some(p) => z.stat(p)?,
-        None => None,
-    };
+    let s = plik.as_ref().map(|p| z.stat(p)).transpose()?.flatten();
     let syg = match (&plik, s) {
-        (Some(p), Some(s)) => Some(SygnaturaSesji {
-            sciezka: p.to_string_lossy().into_owned(),
-            ino: s.ino,
-            mtime_ns: s.mtime_ns,
-            size: s.size,
-        }),
+        (Some(p), Some(s)) => Some(sygnatura(p, s, true)),
         _ => None,
     };
     let klucz_val = wymagany(z, r, "klucz")?.clone();
@@ -1079,10 +789,9 @@ pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w:
     {
         return Ok(());
     }
-    let n = if syg.is_some() && z.ma("czytnik_omp") {
-        z.czytnik_omp_odpowiedzi(plik.as_ref().unwrap())?
-    } else {
-        None
+    let n = match syg.is_some() && z.ma("czytnik_omp") {
+        true => z.czytnik_omp_odpowiedzi(plik.as_ref().unwrap())?,
+        false => None,
     };
     stan.pliki.insert(klucz.clone(), (syg.clone(), n));
     if stara.is_none() || syg.is_none() {
@@ -1090,35 +799,28 @@ pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w:
     }
     let wid_val = wymagany(z, r, "watek_id")?.clone();
     let wid = tekst_py(&wid_val);
-    let dane_os = slownik([("watek_id", wid_val.clone()), ("agent", klucz_val)]);
-    z.hub_nadaj("watek.os", &dane_os, Some(&wid_val))?;
+    z.hub_nadaj(
+        "watek.os",
+        &slownik([("watek_id", wid_val.clone()), ("agent", klucz_val)]),
+        Some(&wid_val),
+    )?;
     let (syg0, n0) = stara.unwrap();
-    let ten_sam = syg0.as_ref().is_some_and(|s0| {
-        let s = syg.as_ref().unwrap();
-        s0.sciezka == s.sciezka && s0.ino == s.ino
-    });
-    let nowe = if ten_sam {
-        match (n, n0) {
-            (Some(a), Some(b)) => a - b,
-            _ => 0,
-        }
-    } else {
-        0
+    let ten_sam = syg0
+        .as_ref()
+        .zip(syg.as_ref())
+        .is_some_and(|(a, b)| a.sciezka == b.sciezka && a.ino == b.ino);
+    let nowe = match (ten_sam, n, n0) {
+        (true, Some(a), Some(b)) => a - b,
+        _ => 0,
     };
     if nowe <= 0 {
         return Ok(());
     }
     let otwarty = z.hub_subskrybowane_watki()?.iter().any(|x| x == &wid);
     let at = s.unwrap().mtime_ns as f64 / 1e9;
-    let plus = if otwarty { 0 } else { nowe };
-    let w_ = z.db_aktywnosc(&wid, at, plus)?;
+    let w_ = z.db_aktywnosc(&wid, at, if otwarty { 0 } else { nowe })?;
     if prawda(Some(&w_)) {
-        let mut watek = Map::new();
-        for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
-            watek.insert(k.to_string(), pole(&w_, k).cloned().unwrap_or(Value::Null));
-        }
-        let dane_zmiana = slownik([("watek", Value::Object(watek))]);
-        z.hub_nadaj("watek.zmiana", &dane_zmiana, None)?;
+        z.hub_nadaj("watek.zmiana", &slownik([("watek", watek_podglad(&w_))]), None)?;
     }
     Ok(())
 }
