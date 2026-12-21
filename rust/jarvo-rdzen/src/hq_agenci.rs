@@ -968,8 +968,9 @@ impl<O: Clone> Agenci<O> {
 #[cfg(test)]
 mod testy {
     use std::collections::HashMap;
+    use std::ffi::OsStr;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use serde_json::{Map, Value, json};
 
@@ -1235,7 +1236,7 @@ mod testy {
                     _ => Ok(false),
                 },
                 Value::String(s) => match element {
-                    Value::String(e) => Ok(s.contains(e)),
+                    Value::String(e) => Ok(s.contains(e.as_str())),
                     _ => Err(BladTest::nowy("TypeError", "substring must be str")),
                 },
                 inne => Err(BladTest::nowy(

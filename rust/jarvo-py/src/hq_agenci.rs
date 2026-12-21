@@ -147,12 +147,13 @@ fn znajdz_wrapper(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
         return Ok(Some(first.clone_ref(py)));
     }
     let modules = sys.getattr("modules")?;
+    if let Ok(d) = modules.cast::<PyDict>()
+        && let Some(v) = d.get_item("jarvo_hq_agenci")?
+        && czy_wrapper(&v)
+    {
+        return Ok(Some(v.unbind()));
+    }
     if let Ok(d) = modules.cast::<PyDict>() {
-        if let Some(v) = d.get_item("jarvo_hq_agenci")?
-            && czy_wrapper(&v)
-        {
-            return Ok(Some(v.unbind()));
-        }
         let mut kandydaci: Vec<Py<PyAny>> = Vec::new();
         for (_, v) in d.iter() {
             if czy_wrapper(&v) {
