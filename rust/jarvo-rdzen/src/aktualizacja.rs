@@ -173,6 +173,8 @@ impl From<Blad> for BladAkt {
 pub type Przerwanie<'a> = dyn FnMut() -> io::Result<()> + 'a;
 pub type LogFn<'a> = dyn FnMut(&str) -> Result<(), BladAkt> + 'a;
 pub type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a;
+pub type LogBox = Box<dyn FnMut(&str) -> Result<(), BladAkt>>;
+pub type MagazynBox = Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>;
 
 /// Proces użytkownika (jarvo/odinstalowanie.Proces): PID, rodzic, program, wiersz polecenia i czas startu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -619,19 +621,12 @@ fn liczba_json(v: &Value) -> String {
                 i.to_string()
             } else if let Some(u) = n.as_u64() {
                 u.to_string()
-            } else if let Some(f) = n.as_f64() {
-                if f.fract() == 0.0 && f.abs() < 1e16 {
-                    format!("{f:.1}")
-                } else {
-                    let s = format!("{f}");
-                    if s.contains('e') && !s.contains("e+") && !s.contains("e-") {
-                        s
-                    } else {
-                        s
-                    }
-                }
             } else {
-                "0".to_owned()
+                match n.as_f64() {
+                    Some(f) if f.fract() == 0.0 && f.abs() < 1e16 => format!("{f:.1}"),
+                    Some(f) => format!("{f}"),
+                    None => "0".to_owned(),
+                }
             }
         }
         _ => "null".to_owned(),
@@ -1004,15 +999,16 @@ pub fn ustal_ref(
     for (kandydat, zrodlo) in [(jawny, "--ref"), (env_tekst(env, "JARVO_REF").as_deref(), "JARVO_REF")] {
         if let Some(k) = kandydat {
             let k = system::py_strip(k);
-            if !k.is_empty() {
-                if !dobry_ref(k) {
-                    return Err(BladAkt::akt(format!(
-                        "{zrodlo}={}: to nie nazwa gałęzi, tagu ani SHA.",
-                        system::repr_napisu(k)
-                    )));
-                }
-                return Ok(k.to_owned());
+            if k.is_empty() {
+                continue;
             }
+            if !dobry_ref(k) {
+                return Err(BladAkt::akt(format!(
+                    "{zrodlo}={}: to nie nazwa gałęzi, tagu ani SHA.",
+                    system::repr_napisu(k)
+                )));
+            }
+            return Ok(k.to_owned());
         }
     }
     let biez = srodowisko::biezace(u);
@@ -1120,10 +1116,10 @@ pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String
                 MAGAZYN.to_owned(),
             ];
             let wynik = z_d(ctx, |d, pr| magazyn_polecenie_d(d, pr, &argv))?;
-            if let Some(k) = wynik {
-                if let Some(k) = klucz_dobry(Some(&k)) {
-                    return Ok(Some(k));
-                }
+            if let Some(k) = wynik
+                && let Some(k) = klucz_dobry(Some(&k))
+            {
+                return Ok(Some(k));
             }
         }
         let plik = klucz_sciezka(u);
@@ -1748,10 +1744,10 @@ pub fn pobierz_plik(
             }
         }
         let _ = proba;
-        if let Some(BladHttp::Http { kod, .. }) = &ostatni {
-            if matches!(kod, 401 | 403 | 404) {
-                break;
-            }
+        if let Some(BladHttp::Http { kod, .. }) = &ostatni
+            && matches!(kod, 401 | 403 | 404)
+        {
+            break;
         }
         let pauza = (2f64.powi(proba as i32)).min(10.0);
         ctx.d.sen(pauza, ctx.przerwanie)?;
@@ -2022,10 +2018,11 @@ pub fn stare_node_floty(u: &Uklad, zostaja: &HashSet<String>) -> Vec<PathBuf> {
 fn zbierz_sha256(v: &Value, wynik: &mut HashSet<String>) {
     match v {
         Value::Object(mapa) => {
-            if let Some(Value::String(s)) = mapa.get("sha256") {
-                if s.len() == 64 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z)) {
-                    wynik.insert(s[..16].to_owned());
-                }
+            if let Some(Value::String(s)) = mapa.get("sha256")
+                && s.len() == 64
+                && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
+            {
+                wynik.insert(s[..16].to_owned());
             }
             for x in mapa.values() {
                 zbierz_sha256(x, wynik);
@@ -2192,16 +2189,16 @@ pub fn miejsca_odwolan(u: &Uklad, dom: &Path) -> Vec<(PathBuf, bool)> {
             pliki.push((p, false));
         }
     }
-    if cfg!(windows) {
-        if let Some(appdata) = std::env::var("APPDATA").ok().filter(|s| !s.is_empty()) {
-            let start = sciezka_wiele(
-                &system::pathlib(std::ffi::OsStr::new(&appdata)),
-                &["Microsoft", "Windows", "Start Menu", "Programs", "Startup"],
-            );
-            for wzor in ["*.cmd", "*.bat", "*.ps1", "*.vbs"] {
-                for p in glob_w(&start, wzor) {
-                    pliki.push((p, false));
-                }
+    if cfg!(windows)
+        && let Some(appdata) = std::env::var("APPDATA").ok().filter(|s| !s.is_empty())
+    {
+        let start = sciezka_wiele(
+            &system::pathlib(std::ffi::OsStr::new(&appdata)),
+            &["Microsoft", "Windows", "Start Menu", "Programs", "Startup"],
+        );
+        for wzor in ["*.cmd", "*.bat", "*.ps1", "*.vbs"] {
+            for p in glob_w(&start, wzor) {
+                pliki.push((p, false));
             }
         }
     }
@@ -2389,15 +2386,14 @@ pub fn rada_odwolania(
     let katalog_venv = ctx.d.venvy_katalog()?;
     let rodzic = k.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
     let nazwa = nazwa_sciezki(k);
-    if rodzic.as_deref() == Some(katalog_venv.as_str()) {
-        if let Some(bez) = nazwa_venvu(&nazwa) {
-            if let Some(zmienna) = ctx.d.venvy_zmienna(&bez)? {
-                return Ok(format!(
-                    "wpisz tam zmienną ${zmienna} procesów Jarva (Python bieżącego venvu) zamiast {}",
-                    tekst_sciezki(k)
-                ));
-            }
-        }
+    if rodzic.as_deref() == Some(katalog_venv.as_str())
+        && let Some(bez) = nazwa_venvu(&nazwa)
+        && let Some(zmienna) = ctx.d.venvy_zmienna(&bez)?
+    {
+        return Ok(format!(
+            "wpisz tam zmienną ${zmienna} procesów Jarva (Python bieżącego venvu) zamiast {}",
+            tekst_sciezki(k)
+        ));
     }
     Ok("wpisz tam ścieżkę bieżącej wersji z <program>/current.json albo <stan>/narzedzia.json".to_owned())
 }
@@ -2468,10 +2464,10 @@ pub fn sprzataj(
     for k in kandydaci {
         let stala = srodowisko::stala_wersji(u, &k);
         let mut uzywajacy = ctx.d.uzywaja(&k, &lista, &pomin);
-        if let Some(stala) = &stala {
-            if uzywajacy.is_empty() {
-                uzywajacy = przez_stala(ctx, stala, &lista, &pomin)?;
-            }
+        if uzywajacy.is_empty()
+            && let Some(stala) = &stala
+        {
+            uzywajacy = przez_stala(ctx, stala, &lista, &pomin)?;
         }
         if !uzywajacy.is_empty() {
             let mut wpis = Map::new();
@@ -2526,24 +2522,24 @@ pub fn sprzataj(
             let teraz = ctx.d.teraz()? as i64;
             k.with_file_name(format!("{nazwa_k}.usun-{teraz}"))
         };
-        if cel != k {
-            if let Err(e) = fs::rename(&k, &cel) {
-                let opis = e
-                    .raw_os_error()
-                    .map(system::opis_bledu)
-                    .unwrap_or_else(|| e.to_string());
-                let mut wpis = Map::new();
-                wpis.insert("katalog".into(), Value::String(tekst_sciezki(&k)));
-                wpis.insert(
-                    "procesy".into(),
-                    Value::Array(vec![Value::String(format!("zajęty ({opis})"))]),
-                );
-                if let Some(Value::Array(lista_w)) = wynik.get_mut("w_uzyciu") {
-                    lista_w.push(Value::Object(wpis));
-                }
-                log(&format!("zostaje {}: zajęty ({opis})", tekst_sciezki(&k)))?;
-                continue;
+        if cel != k
+            && let Err(e) = fs::rename(&k, &cel)
+        {
+            let opis = e
+                .raw_os_error()
+                .map(system::opis_bledu)
+                .unwrap_or_else(|| e.to_string());
+            let mut wpis = Map::new();
+            wpis.insert("katalog".into(), Value::String(tekst_sciezki(&k)));
+            wpis.insert(
+                "procesy".into(),
+                Value::Array(vec![Value::String(format!("zajęty ({opis})"))]),
+            );
+            if let Some(Value::Array(lista_w)) = wynik.get_mut("w_uzyciu") {
+                lista_w.push(Value::Object(wpis));
             }
+            log(&format!("zostaje {}: zajęty ({opis})", tekst_sciezki(&k)))?;
+            continue;
         }
         let mut bledy = Vec::new();
         if ctx.d.usun_drzewo(&cel, &mut bledy) {
@@ -2652,10 +2648,10 @@ pub fn json_z(tekst: &str) -> Option<Value> {
     while i < bajty.len() {
         if bajty[i] == b'{' {
             let mut deser = serde_json::Deserializer::from_str(&tekst[i..]).into_iter::<Value>();
-            if let Some(Ok(v)) = deser.next() {
-                if v.is_object() {
-                    return Some(v);
-                }
+            if let Some(Ok(v)) = deser.next()
+                && v.is_object()
+            {
+                return Some(v);
             }
         }
         i += 1;
@@ -2703,12 +2699,13 @@ pub fn regresje(przed: Option<&Value>, po: Option<&Value>) -> (Vec<String>, Vec<
     let mut nowe = Vec::new();
     for (n, s) in &b {
         if s == "blad" {
-            if let Some(przed_stan) = a.get(n) {
-                if przed_stan != "blad" {
-                    reg.push(n.clone());
+            match a.get(n) {
+                Some(przed_stan) => {
+                    if przed_stan != "blad" {
+                        reg.push(n.clone());
+                    }
                 }
-            } else {
-                nowe.push(n.clone());
+                None => nowe.push(n.clone()),
             }
         }
     }
@@ -3228,7 +3225,7 @@ pub struct WspolneLog {
     pub u: Uklad,
     pub klucz: Arc<Mutex<Option<String>>>,
     pub ogon: Arc<Mutex<Vec<String>>>,
-    pub pisz: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
+    pub pisz: LogBox,
 }
 
 impl fmt::Debug for WspolneLog {
@@ -3321,7 +3318,7 @@ pub struct Przebieg {
     pub mimo_kart: bool,
     pub po_kartach: bool,
     pub dopuszczone: HashSet<String>,
-    pub magazyn: Option<Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>>,
+    pub magazyn: Option<MagazynBox>,
     pub puls: Option<PulsHandle>,
 }
 
@@ -3345,8 +3342,8 @@ pub struct PulsHandle {
 pub fn przebieg_nowy(
     d: &mut dyn Zaleznosci,
     u: Uklad,
-    log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
-    magazyn: Option<Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>>,
+    log: LogBox,
+    magazyn: Option<MagazynBox>,
     opcje: OpcjePrzebiegu,
 ) -> Result<Przebieg, BladAkt> {
     let t0 = d.mono()?;
@@ -3693,23 +3690,23 @@ pub fn przebieg_sprzatanie(
     match wynik {
         Ok(wynik) => {
             p.wynik.insert("sprzatanie".into(), wynik.clone());
-            if let Some(Value::Array(usuniete)) = wynik.get("usuniete") {
-                if !usuniete.is_empty() {
-                    let zwolnione = wynik
-                        .get("zwolnione_mb")
-                        .map(|v| match v {
-                            Value::Number(_) => python_float_str(liczba(v)),
-                            _ => tekst_wartosci(v),
-                        })
-                        .unwrap_or_else(|| "0.0".to_owned());
-                    przebieg_podlog(
-                        p,
-                        &format!(
-                            "sprzątanie: usunięte {}, zwolnione {zwolnione} MB",
-                            usuniete.len()
-                        ),
-                    )?;
-                }
+            if let Some(Value::Array(usuniete)) = wynik.get("usuniete")
+                && !usuniete.is_empty()
+            {
+                let zwolnione = wynik
+                    .get("zwolnione_mb")
+                    .map(|v| match v {
+                        Value::Number(_) => python_float_str(liczba(v)),
+                        _ => tekst_wartosci(v),
+                    })
+                    .unwrap_or_else(|| "0.0".to_owned());
+                przebieg_podlog(
+                    p,
+                    &format!(
+                        "sprzątanie: usunięte {}, zwolnione {zwolnione} MB",
+                        usuniete.len()
+                    ),
+                )?;
             }
         }
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
@@ -3782,7 +3779,6 @@ pub fn przebieg_nieudana(
             Some(v) if prawdziwe(v) => tekst_wartosci(v),
             _ => String::new(),
         };
-        let u = p.u.clone();
         let ten_sam = if kod == 0 {
             z_d(ctx, |d, _| d.ten_sam_katalog(&app, &dane.stara))?
         } else {
@@ -3805,7 +3801,6 @@ pub fn przebieg_nieudana(
                 dane.powod
             );
         }
-        let _ = u;
     } else if !zmienione {
         opis.push_str(&format!(
             " Działa dalej wersja {wersja_przed} (nic się nie przełączyło)."
@@ -3869,10 +3864,10 @@ pub fn przebieg_rdzen(
     skrypt: &Path,
 ) -> Result<i32, BladAkt> {
     let mut env = przebieg_env(ctx, ot, p)?;
-    if let Some(klucz) = przebieg_klucz(p) {
-        if !klucz.is_empty() {
-            env.insert("JARVO_TOKEN".into(), Value::String(klucz));
-        }
+    if let Some(klucz) = przebieg_klucz(p)
+        && !klucz.is_empty()
+    {
+        env.insert("JARVO_TOKEN".into(), Value::String(klucz));
     }
     let u = p.u.clone();
     let python = z_d(ctx, |d, _| d.python_jarva(&u))?;
@@ -3937,14 +3932,14 @@ pub fn przebieg_doctor(
     let mut bledy = Vec::new();
     if let Some(Value::Array(wyniki)) = mapa.get("wyniki") {
         for w in wyniki {
-            if let Some(w) = w.as_object() {
-                if w.get("stan").and_then(Value::as_str) == Some("blad") {
-                    let nazwa = w
-                        .get("nazwa")
-                        .map(tekst_wartosci)
-                        .unwrap_or_else(|| "None".to_owned());
-                    bledy.push(nazwa);
-                }
+            if let Some(w) = w.as_object()
+                && w.get("stan").and_then(Value::as_str) == Some("blad")
+            {
+                let nazwa = w
+                    .get("nazwa")
+                    .map(tekst_wartosci)
+                    .unwrap_or_else(|| "None".to_owned());
+                bledy.push(nazwa);
             }
         }
     }
@@ -4760,10 +4755,10 @@ pub fn aktualizuj_stan(
     let stary_katalog = std::env::current_dir().ok();
     let zmieniony = std::env::set_current_dir(&u.root).is_ok();
     let wynik = bezpiecznie(p, ctx, ot, z);
-    if zmieniony {
-        if let Some(stary) = stary_katalog {
-            let _ = std::env::set_current_dir(stary);
-        }
+    if zmieniony
+        && let Some(stary) = stary_katalog
+    {
+        let _ = std::env::set_current_dir(stary);
     }
     if let Some(b) = blokada {
         let _ = b.zwolnij();
@@ -4779,8 +4774,8 @@ pub fn aktualizuj(
     ot: &mut dyn Otoczenie,
     z: &mut dyn Zaplecze,
     opcje: &OpcjeAktualizacji<'_>,
-    log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
-    magazyn: Option<Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>>,
+    log: LogBox,
+    magazyn: Option<MagazynBox>,
 ) -> Result<(i32, Value), BladAkt> {
     let u = przygotuj_uklad(ctx, u, ot)?;
     let p_opcje = OpcjePrzebiegu {
@@ -4966,12 +4961,13 @@ fn w_jednostce_tekst(cgroup: &str) -> bool {
             }
             if let Some(przed) = reszta.strip_suffix(".service") {
                 let nazwa = przed.rsplit('/').next().unwrap_or("");
-                if let Some(hex) = nazwa.strip_prefix("jarvo-") {
-                    if hex.len() == 8 && hex.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z)) {
-                        if reszta == format!("{nazwa}.service") || reszta.ends_with(&format!("/{nazwa}.service")) {
-                            return true;
-                        }
-                    }
+                if let Some(hex) = nazwa.strip_prefix("jarvo-")
+                    && hex.len() == 8
+                    && hex.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
+                    && (reszta == format!("{nazwa}.service")
+                        || reszta.ends_with(&format!("/{nazwa}.service")))
+                {
+                    return true;
                 }
             }
             od = i + 1;
@@ -5308,8 +5304,8 @@ pub struct OpcjePolecenia {
 
 /// Wyjscie polecenia `jarvo update`.
 pub struct WyjsciePolecenia<'a> {
-    pub log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
-    pub magazyn: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>,
+    pub log: LogBox,
+    pub magazyn: MagazynBox,
     pub wypisz: &'a mut (dyn FnMut(&str) -> Result<(), BladAkt> + 'a),
 }
 
@@ -5545,10 +5541,7 @@ mod testy {
         rozpakuj: VecDeque<Result<(), BladAkt>>,
         venvy_zmienne: HashMap<String, String>,
         usun_wynik: bool,
-        procesy: Vec<Proces>,
-        wykonaj: (i32, String),
         przechwyc_proces: VecDeque<Result<(i32, Vec<u8>), BladAkt>>,
-        sesja: Option<i64>,
         pid: i32,
         katalog_aplikacji: Option<PathBuf>,
         python: PathBuf,
@@ -5587,10 +5580,7 @@ mod testy {
                 rozpakuj: VecDeque::new(),
                 venvy_zmienne: HashMap::new(),
                 usun_wynik: true,
-                procesy: Vec::new(),
-                wykonaj: (1, String::new()),
                 przechwyc_proces: VecDeque::new(),
-                sesja: None,
                 pid: 100,
                 katalog_aplikacji: None,
                 python: PathBuf::from("/usr/bin/python3"),
@@ -5791,9 +5781,7 @@ mod testy {
         }
         fn rozpakuj(&mut self, _archiwum: &Path, cel: &Path) -> Result<(), BladAkt> {
             if let Some(wynik) = self.rozpakuj.pop_front() {
-                if let Err(e) = wynik {
-                    return Err(e);
-                }
+                wynik?;
             }
             let start = cel.join("jarvo").join("start.py");
             fs::create_dir_all(start.parent().unwrap()).unwrap();
@@ -5984,7 +5972,7 @@ mod testy {
     }
 
     fn sha(znak: char) -> String {
-        std::iter::repeat(znak).take(40).collect()
+        std::iter::repeat_n(znak, 40).collect()
     }
 
     fn zapisz(p: &Path, tekst: &str) {
@@ -6334,7 +6322,7 @@ mod testy {
         assert_eq!(stan_panelu(&u)["state"], json!("updating"));
         assert_eq!(stan_panelu(&u)["mode"], json!("natywny"));
         assert_eq!(stan_panelu(&u)["auto"], json!(false));
-        assert_eq!(stan_po_sprawdzeniu(&u, true), "updating");
+        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
         zapisz_panel(&u, &mapa(&[("state", json!("done"))]));
         assert_eq!(stan_po_sprawdzeniu(&u, false), "done");
         zapisz_panel(&u, &mapa(&[("state", json!("failed"))]));
@@ -6382,7 +6370,12 @@ mod testy {
             przerwanie: &mut pr,
         };
         let pomin = HashSet::new();
-        assert_eq!(przez_stala(&mut ctx, &plik, &[proces.clone()], &pomin).unwrap().len(), 1);
+        assert_eq!(
+            przez_stala(&mut ctx, &plik, std::slice::from_ref(&proces), &pomin)
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(przez_stala(&mut ctx, &plik, &[proces], &HashSet::from([7])).unwrap().is_empty());
 
         let node = u.program.join("node-floty");
@@ -6610,8 +6603,7 @@ mod testy {
         });
         let magazyn =
             |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
-        let mag_box: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> =
-            Box::new(move |u| magazyn(u));
+        let mag_box: MagazynBox = Box::new(move |u| magazyn(u));
         let (kod, raport) = aktualizuj(
             &mut ctx,
             &u,

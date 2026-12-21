@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use jarvo_rdzen::aktualizacja as rdzen;
 use jarvo_rdzen::aktualizacja::{
-    BladAkt, BladHttp, BladSqlite, DaneNieudanej, Kontekst, MagazynFn, OpcjePrzebiegu, Otoczenie, Proces, Przebieg,
-    WspolneRef, Wywolanie, ZadanieHttp, Zaplecze,
+    BladAkt, BladHttp, BladSqlite, DaneNieudanej, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie,
+    Proces, Przebieg, WspolneRef, Wywolanie, ZadanieHttp, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
@@ -81,12 +81,11 @@ fn czy_archiwum(py: Python<'_>, e: &PyErr) -> bool {
     }
     let wartosc = e.value(py);
     for (modul, nazwa) in [("tarfile", "TarError"), ("zlib", "error"), ("gzip", "BadGzipFile")] {
-        if let Ok(m) = py.import(modul) {
-            if let Ok(klasa) = m.getattr(nazwa) {
-                if wartosc.is_instance(&klasa).unwrap_or(false) {
-                    return true;
-                }
-            }
+        if let Ok(m) = py.import(modul)
+            && let Ok(klasa) = m.getattr(nazwa)
+            && wartosc.is_instance(&klasa).unwrap_or(false)
+        {
+            return true;
         }
     }
     false
@@ -100,28 +99,25 @@ fn z_bledu(py: Python<'_>, blad: BladAkt) -> PyErr {
             if w.typ == "BladAktualizacji" {
                 return BladAktualizacji::new_err(w.tekst);
             }
-            if w.pobierania {
-                if let Ok(m) = py.import("jarvo.pobieracz") {
-                    if let Ok(klasa) = m.getattr("BladPobierania") {
-                        if let Ok(wyj) = klasa.call1((w.tekst.as_str(),)) {
-                            return PyErr::from_value(wyj);
-                        }
-                    }
-                }
+            if w.pobierania
+                && let Ok(m) = py.import("jarvo.pobieracz")
+                && let Ok(klasa) = m.getattr("BladPobierania")
+                && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
+            {
+                return PyErr::from_value(wyj);
             }
             if w.oserror {
                 return PyOSError::new_err(w.tekst);
             }
-            if let Ok(builtins) = py.import("builtins") {
-                if let Ok(klasa) = builtins.getattr(w.typ.as_str()) {
-                    if let Ok(typ) = klasa.cast::<PyType>() {
-                        if typ.is_subclass(&py.get_type::<pyo3::exceptions::PyBaseException>()).unwrap_or(false) {
-                            if let Ok(wyj) = klasa.call1((w.tekst.as_str(),)) {
-                                return PyErr::from_value(wyj);
-                            }
-                        }
-                    }
-                }
+            if let Ok(builtins) = py.import("builtins")
+                && let Ok(klasa) = builtins.getattr(w.typ.as_str())
+                && let Ok(typ) = klasa.cast::<PyType>()
+                && typ
+                    .is_subclass(&py.get_type::<pyo3::exceptions::PyBaseException>())
+                    .unwrap_or(false)
+                && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
+            {
+                return PyErr::from_value(wyj);
             }
             PyRuntimeError::new_err(format!("{}: {}", w.typ, w.tekst))
         }
@@ -604,41 +600,37 @@ fn http_blad_pyerr(py: Python<'_>, e: PyErr) -> BladHttp {
         return BladHttp::Przerwanie;
     }
     let wartosc = e.value(py);
-    if let Ok(ue) = py.import("urllib.error") {
-        if let Ok(klasa) = ue.getattr("HTTPError") {
-            if wartosc.is_instance(&klasa).unwrap_or(false) {
-                let kod = wartosc
-                    .getattr("code")
-                    .and_then(|x| x.extract::<i32>())
-                    .unwrap_or(0);
-                let mut naglowki = Vec::new();
-                if let Ok(headers) = wartosc.getattr("headers") {
-                    if let Ok(v) = headers.call_method1("get", ("X-RateLimit-Remaining",)) {
-                        if !v.is_none() {
-                            if let Ok(s) = v.str() {
-                                naglowki.push((
-                                    "X-RateLimit-Remaining".to_owned(),
-                                    s.to_string_lossy().into_owned(),
-                                ));
-                            }
-                        }
-                    }
-                }
-                return BladHttp::Http { kod, naglowki };
-            }
+    if let Ok(ue) = py.import("urllib.error")
+        && let Ok(klasa) = ue.getattr("HTTPError")
+        && wartosc.is_instance(&klasa).unwrap_or(false)
+    {
+        let kod = wartosc
+            .getattr("code")
+            .and_then(|x| x.extract::<i32>())
+            .unwrap_or(0);
+        let mut naglowki = Vec::new();
+        if let Ok(headers) = wartosc.getattr("headers")
+            && let Ok(v) = headers.call_method1("get", ("X-RateLimit-Remaining",))
+            && !v.is_none()
+            && let Ok(s) = v.str()
+        {
+            naglowki.push((
+                "X-RateLimit-Remaining".to_owned(),
+                s.to_string_lossy().into_owned(),
+            ));
         }
+        return BladHttp::Http { kod, naglowki };
     }
     let typ = e
         .get_type(py)
         .name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "Exception".to_owned());
-    if let Ok(hc) = py.import("http.client") {
-        if let Ok(klasa) = hc.getattr("HTTPException") {
-            if wartosc.is_instance(&klasa).unwrap_or(false) {
-                return BladHttp::Urwane { nazwa: typ };
-            }
-        }
+    if let Ok(hc) = py.import("http.client")
+        && let Ok(klasa) = hc.getattr("HTTPException")
+        && wartosc.is_instance(&klasa).unwrap_or(false)
+    {
+        return BladHttp::Urwane { nazwa: typ };
     }
     let powod = match wartosc.getattr("reason") {
         Ok(r) if !r.is_none() => r
@@ -1835,7 +1827,7 @@ fn _przebieg_nowy(
         .call_method1("ref", (self_obj,))?
         .unbind();
     let log_obj: Py<PyAny> = log.clone().unbind();
-    let log_box: Box<dyn FnMut(&str) -> Result<(), BladAkt>> = Box::new(move |tekst| {
+    let log_box: LogBox = Box::new(move |tekst| {
         Python::attach(|py| {
             let f = log_obj.bind(py);
             f.call1((tekst,))
@@ -1862,7 +1854,7 @@ fn _przebieg_nowy(
                         ))
                     }
                 })
-            }) as Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>)
+            }) as MagazynBox)
         }
         _ => None,
     };
@@ -2394,7 +2386,7 @@ fn modul_attr(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
     Ok(m.getattr(nazwa)?.unbind())
 }
 
-fn magazyn_box(obj: Py<PyAny>) -> Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> {
+fn magazyn_box(obj: Py<PyAny>) -> MagazynBox {
     Box::new(move |u: &Uklad| {
         Python::attach(|py| {
             let f = obj.bind(py);
@@ -2646,33 +2638,29 @@ fn blad_http_z_obiektu(py: Python<'_>, e: &Bound<'_, PyAny>) -> BladHttp {
         .name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "Exception".to_owned());
-    if let Ok(ue) = py.import("urllib.error") {
-        if let Ok(klasa) = ue.getattr("HTTPError") {
-            if e.is_instance(&klasa).unwrap_or(false) {
-                let kod = e.getattr("code").and_then(|x| x.extract::<i32>()).unwrap_or(0);
-                let mut naglowki = Vec::new();
-                if let Ok(headers) = e.getattr("headers") {
-                    if let Ok(v) = headers.call_method1("get", ("X-RateLimit-Remaining",)) {
-                        if !v.is_none() {
-                            if let Ok(s) = v.str() {
-                                naglowki.push((
-                                    "X-RateLimit-Remaining".to_owned(),
-                                    s.to_string_lossy().into_owned(),
-                                ));
-                            }
-                        }
-                    }
-                }
-                return BladHttp::Http { kod, naglowki };
-            }
+    if let Ok(ue) = py.import("urllib.error")
+        && let Ok(klasa) = ue.getattr("HTTPError")
+        && e.is_instance(&klasa).unwrap_or(false)
+    {
+        let kod = e.getattr("code").and_then(|x| x.extract::<i32>()).unwrap_or(0);
+        let mut naglowki = Vec::new();
+        if let Ok(headers) = e.getattr("headers")
+            && let Ok(v) = headers.call_method1("get", ("X-RateLimit-Remaining",))
+            && !v.is_none()
+            && let Ok(s) = v.str()
+        {
+            naglowki.push((
+                "X-RateLimit-Remaining".to_owned(),
+                s.to_string_lossy().into_owned(),
+            ));
         }
+        return BladHttp::Http { kod, naglowki };
     }
-    if let Ok(hc) = py.import("http.client") {
-        if let Ok(klasa) = hc.getattr("HTTPException") {
-            if e.is_instance(&klasa).unwrap_or(false) {
-                return BladHttp::Urwane { nazwa: typ };
-            }
-        }
+    if let Ok(hc) = py.import("http.client")
+        && let Ok(klasa) = hc.getattr("HTTPException")
+        && e.is_instance(&klasa).unwrap_or(false)
+    {
+        return BladHttp::Urwane { nazwa: typ };
     }
     let powod = match e.getattr("reason") {
         Ok(r) if !r.is_none() => r
