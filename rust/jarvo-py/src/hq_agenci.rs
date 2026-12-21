@@ -227,11 +227,7 @@ impl<'py> Kontekst<'py> {
         Ok(domyslna(tekst))
     }
 
-    fn uruchom_override(
-        &self,
-        nazwa: &str,
-        args: Vec<Bound<'py, PyAny>>,
-    ) -> Result<Option<Vec<ObiektPy>>, BladPy> {
+    fn uruchom_override(&self, nazwa: &str, args: Vec<Bound<'py, PyAny>>) -> Result<Option<Vec<ObiektPy>>, BladPy> {
         let Some(f) = self.nadpisanie(nazwa) else {
             return Ok(None);
         };
@@ -298,8 +294,8 @@ impl<'py> Otoczenie for Kontekst<'py> {
         ObiektPy::z_bound(int_py(self.py, i))
     }
 
-    fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt {
-        ObiektPy::z_bound(str_py(self.py, s))
+    fn tekst_obiekt(&mut self, s: &str) -> Result<Self::Obiekt, Self::Blad> {
+        Ok(ObiektPy::z_bound(str_py(self.py, s)))
     }
 
     fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
@@ -358,12 +354,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
         Ok(o.do_bound(self.py).is_instance_of::<PyDict>())
     }
 
-    fn get(
-        &mut self,
-        o: &Self::Obiekt,
-        klucz: &str,
-        domyslny: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
+    fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         o.do_bound(self.py)
             .call_method1("get", (klucz, domyslny.do_bound(self.py)))
             .map(ObiektPy::z_bound)
@@ -429,9 +420,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
             .import("builtins")
             .and_then(|m| m.getattr("dict"))
             .map_err(BladPy)?;
-        f.call1((o.do_bound(self.py),))
-            .map(ObiektPy::z_bound)
-            .map_err(BladPy)
+        f.call1((o.do_bound(self.py),)).map(ObiektPy::z_bound).map_err(BladPy)
     }
 
     fn repr(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad> {
@@ -441,10 +430,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
             .and_then(|m| m.getattr("repr"))
             .map_err(BladPy)?;
         let wynik = f.call1((o.do_bound(self.py),)).map_err(BladPy)?;
-        wynik
-            .str()
-            .map(|s| s.to_string_lossy().into_owned())
-            .map_err(BladPy)
+        wynik.str().map(|s| s.to_string_lossy().into_owned()).map_err(BladPy)
     }
 
     fn blad_wartosci(&mut self, tekst: &str) -> Self::Blad {
@@ -486,10 +472,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
         dane: &Self::Obiekt,
         zajete: &mut Self::Obiekt,
     ) -> Result<Vec<Self::Obiekt>, Self::Blad> {
-        if let Some(lista) = self.uruchom_override(
-            "testowi",
-            vec![dane.do_bound(self.py), zajete.do_bound(self.py)],
-        )? {
+        if let Some(lista) = self.uruchom_override("testowi", vec![dane.do_bound(self.py), zajete.do_bound(self.py)])? {
             return Ok(lista);
         }
         rdzen::testowi(self, dane, zajete)
@@ -582,11 +565,7 @@ fn domyslny_agenci_json() -> Py<PyAny> {
 }
 
 fn domyslne_e2e() -> Py<PyAny> {
-    Python::attach(|py| {
-        E2E_DOMYSLNE
-            .get(py)
-            .map_or_else(|| py.None(), |f| f.clone_ref(py))
-    })
+    Python::attach(|py| E2E_DOMYSLNE.get(py).map_or_else(|| py.None(), |f| f.clone_ref(py)))
 }
 
 fn e2e_env(py: Python<'_>) -> PyResult<Option<String>> {
@@ -650,11 +629,7 @@ fn rozmowcy_sesji(py: Python<'_>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny
 
 /// Ustawia ścieżki modułu (`HOME`, `JARVO_DIR`, `AGENCI_JSON`, `FLEET_JSON`) i domyślne ścieżki `Agenci`.
 #[pyfunction]
-fn _zainicjalizuj(
-    py: Python<'_>,
-    plik: &Bound<'_, PyAny>,
-    korzen_danych: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, korzen_danych: &Bound<'_, PyAny>) -> PyResult<()> {
     let plik_pb = sciezka_path(py, plik)?;
     let home_obj = korzen_danych.call0()?;
     let home_pb = sciezka_path(py, &home_obj)?;
@@ -715,12 +690,7 @@ impl AgenciPy {
         *,
         e2e = domyslne_e2e()
     ))]
-    fn new(
-        py: Python<'_>,
-        fleet_json: Py<PyAny>,
-        agenci_json: Py<PyAny>,
-        e2e: Py<PyAny>,
-    ) -> PyResult<Self> {
+    fn new(py: Python<'_>, fleet_json: Py<PyAny>, agenci_json: Py<PyAny>, e2e: Py<PyAny>) -> PyResult<Self> {
         let fleet_pb = sciezka_path(py, fleet_json.bind(py))?;
         let agenci_pb = sciezka_path(py, agenci_json.bind(py))?;
         let pusta = ObiektPy::z_bound(PyList::empty(py).into_any());

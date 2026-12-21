@@ -40,7 +40,9 @@ pub const POKOJE: [&str; 10] = [
 
 /// `PROFIL_RE.fullmatch(s)`: małe litery ASCII, cyfry i myślnik, co najmniej jeden znak.
 pub fn profil_pasuje(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// `UCHWYT_RE.fullmatch(s)`: mała litera ASCII, potem od 1 do 15 małych liter lub cyfr.
@@ -57,10 +59,7 @@ pub fn test_pasuje(s: &str) -> bool {
         Some(r) => r,
         None => return false,
     };
-    (1..=12).contains(&reszta.len())
-        && reszta
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    (1..=12).contains(&reszta.len()) && reszta.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 /// `re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", s)`.
@@ -149,7 +148,7 @@ pub trait Otoczenie: Sized {
     fn czy_prawda(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn bool_obiekt(&mut self, b: bool) -> Self::Obiekt;
     fn int_obiekt(&mut self, i: i64) -> Self::Obiekt;
-    fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt;
+    fn tekst_obiekt(&mut self, s: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn slownik_obiekt(&mut self, pary: Vec<(String, Self::Obiekt)>) -> Result<Self::Obiekt, Self::Blad>;
@@ -165,12 +164,7 @@ pub trait Otoczenie: Sized {
     fn sciezka_obiekt(&mut self, p: &Path) -> Result<Self::Obiekt, Self::Blad>;
 
     fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad>;
-    fn get(
-        &mut self,
-        o: &Self::Obiekt,
-        klucz: &str,
-        domyslny: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn items(&mut self, o: &Self::Obiekt) -> Result<Vec<(Self::Obiekt, Self::Obiekt)>, Self::Blad>;
@@ -245,10 +239,7 @@ fn domyslny_tekst<C: Otoczenie>(ot: &mut C) -> Result<C::Obiekt, C::Blad> {
     ot.tekst_obiekt("")
 }
 
-fn prawda_lub_domyslny<C: Otoczenie>(
-    ot: &mut C,
-    wartosc: &C::Obiekt,
-) -> Result<C::Obiekt, C::Blad> {
+fn prawda_lub_domyslny<C: Otoczenie>(ot: &mut C, wartosc: &C::Obiekt) -> Result<C::Obiekt, C::Blad> {
     if ot.prawda(wartosc)? {
         Ok(wartosc.clone())
     } else {
@@ -381,21 +372,12 @@ fn mniejsze_klucze<C: Otoczenie>(
     }
 }
 
-fn sortuj_pary<C: Otoczenie>(
-    ot: &mut C,
-    pary: &mut [(C::Obiekt, C::Obiekt)],
-) -> Result<(), C::Blad> {
+fn sortuj_pary<C: Otoczenie>(ot: &mut C, pary: &mut [(C::Obiekt, C::Obiekt)]) -> Result<(), C::Blad> {
     let mut i = 1;
     while i < pary.len() {
         let mut j = i;
         while j > 0 {
-            let mniejsze = mniejsze_klucze(
-                ot,
-                &pary[j].0,
-                &pary[j].1,
-                &pary[j - 1].0,
-                &pary[j - 1].1,
-            )?;
+            let mniejsze = mniejsze_klucze(ot, &pary[j].0, &pary[j].1, &pary[j - 1].0, &pary[j - 1].1)?;
             if !mniejsze {
                 break;
             }
@@ -409,11 +391,7 @@ fn sortuj_pary<C: Otoczenie>(
 
 /// Wpisy `"test": true` z agenci.json (klucz = nazwa profilu `test-e2e-*`); uchwyt zajęty przez flotę albo alias
 /// innego agenta odpada (mapa wzmianek ma zostać jednoznaczna).
-pub fn testowi<C: Otoczenie>(
-    ot: &mut C,
-    dane: &C::Obiekt,
-    zajete: &mut C::Obiekt,
-) -> Result<Vec<C::Obiekt>, C::Blad> {
+pub fn testowi<C: Otoczenie>(ot: &mut C, dane: &C::Obiekt, zajete: &mut C::Obiekt) -> Result<Vec<C::Obiekt>, C::Blad> {
     let mut out = Vec::new();
     if !ot.czy_slownik(dane)? {
         return Ok(out);
@@ -679,11 +657,7 @@ pub fn rozmowcy_sesji<C: Otoczenie>(ot: &mut C, wpisy: &C::Obiekt) -> Result<Vec
             String::new()
         };
         let kol_get = ot.get_opt(&w, "kolejnosc")?;
-        let kolejnosc = if ot.czy_none(&kol_get) {
-            99
-        } else {
-            ot.i64(&kol_get)?
-        };
+        let kolejnosc = if ot.czy_none(&kol_get) { 99 } else { ot.i64(&kol_get)? };
         let potw_get = ot.get_opt(&w, "potwierdzenia")?;
         let potw_b = ot.prawda(&potw_get)?;
         let blad_get = ot.get_opt(&w, "blad")?;
@@ -849,7 +823,7 @@ impl<O: Clone> Agenci<O> {
         };
         let ok = ot.profil_pasuje(&tekst)?;
         let znaleziony = if ok { self.agent(ot, nazwa)? } else { ot.zadne() };
-        let czy_znaleziony = ok && !ot.czy_none(&znaleziony)?;
+        let czy_znaleziony = ok && !ot.czy_none(&znaleziony);
         if !czy_znaleziony {
             let repr = ot.repr(nazwa)?;
             let komunikat = format!("nieznany agent {repr}");
@@ -861,11 +835,7 @@ impl<O: Clone> Agenci<O> {
     /// Koordynator floty do rozpoznawania starych kart z historią recenzji.
     pub fn recenzent<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C) -> Result<String, C::Blad> {
         let d = ot.uruchom_czytaj(&self.fleet_json)?;
-        let d = if ot.czy_slownik(&d)? {
-            d
-        } else {
-            ot.nowy_slownik()?
-        };
+        let d = if ot.czy_slownik(&d)? { d } else { ot.nowy_slownik()? };
         let reviewer = ot.get_opt(&d, "reviewer")?;
         let r = if ot.prawda(&reviewer)? {
             reviewer
@@ -899,11 +869,7 @@ impl<O: Clone> Agenci<O> {
     }
 
     /// Koordynator wątku: `jarvo` zawsze, agent testowy tylko w trybie E2E (wątki `[E2E]`).
-    pub fn moze_koordynowac<C: Otoczenie<Obiekt = O>>(
-        &mut self,
-        ot: &mut C,
-        nazwa: &O,
-    ) -> Result<bool, C::Blad> {
+    pub fn moze_koordynowac<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, nazwa: &O) -> Result<bool, C::Blad> {
         let jarvo = ot.tekst_obiekt("jarvo")?;
         if ot.rowne(nazwa, &jarvo)? {
             return Ok(true);
@@ -921,11 +887,7 @@ impl<O: Clone> Agenci<O> {
     }
 
     /// Rozmówcy panelu: koordynator, agenci prywatni i biznesowi oraz wpisy sesji omp, posortowani po `kolejnosc`.
-    pub fn rozmowcy<C: Otoczenie<Obiekt = O>>(
-        &mut self,
-        ot: &mut C,
-        wpisy_sesji: Option<&O>,
-    ) -> Result<O, C::Blad> {
+    pub fn rozmowcy<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, wpisy_sesji: Option<&O>) -> Result<O, C::Blad> {
         let lista = self.lista(ot)?;
         let flota = ot.uruchom_rozmowcy_floty(&lista)?;
         let wpisy = match wpisy_sesji {
@@ -945,13 +907,7 @@ impl<O: Clone> Agenci<O> {
         while i < pary.len() {
             let mut j = i;
             while j > 0 {
-                let mniejsze = mniejsze_klucze(
-                    ot,
-                    &pary[j].1,
-                    &pary[j].2,
-                    &pary[j - 1].1,
-                    &pary[j - 1].2,
-                )?;
+                let mniejsze = mniejsze_klucze(ot, &pary[j].1, &pary[j].2, &pary[j - 1].1, &pary[j - 1].2)?;
                 if !mniejsze {
                     break;
                 }
@@ -998,9 +954,7 @@ mod testy {
 
     impl Atrapa {
         fn nowy() -> Self {
-            Atrapa {
-                mtimes: HashMap::new(),
-            }
+            Atrapa { mtimes: HashMap::new() }
         }
     }
 
@@ -1031,9 +985,7 @@ mod testy {
                 x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| rowne_wartosci(u, v))
             }
             (Value::Object(x), Value::Object(y)) => {
-                x.len() == y.len()
-                    && x.iter()
-                        .all(|(k, v)| y.get(k).is_some_and(|v2| rowne_wartosci(v, v2)))
+                x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|v2| rowne_wartosci(v, v2)))
             }
             _ => match (liczba_wartosci(a), liczba_wartosci(b)) {
                 (Some(x), Some(y)) => x == y,
@@ -1112,8 +1064,8 @@ mod testy {
             Value::Number(i.into())
         }
 
-        fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt {
-            Value::String(s.to_string())
+        fn tekst_obiekt(&mut self, s: &str) -> Result<Self::Obiekt, Self::Blad> {
+            Ok(Value::String(s.to_string()))
         }
 
         fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
@@ -1171,12 +1123,7 @@ mod testy {
             Ok(o.is_object())
         }
 
-        fn get(
-            &mut self,
-            o: &Self::Obiekt,
-            klucz: &str,
-            domyslny: &Self::Obiekt,
-        ) -> Result<Self::Obiekt, Self::Blad> {
+        fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match o {
                 Value::Object(mapa) => Ok(mapa.get(klucz).cloned().unwrap_or_else(|| domyslny.clone())),
                 inne => Err(BladTest::nowy(
@@ -1372,10 +1319,8 @@ mod testy {
         fs::write(&fleet, zapisz_fleet().to_string()).unwrap();
         fs::write(&agenci, zapisz_agenci_testowi().to_string()).unwrap();
         let mut ot = Atrapa::nowy();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(10));
-        ot.mtimes
-            .insert(agenci.to_string_lossy().into_owned(), Some(20));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(10));
+        ot.mtimes.insert(agenci.to_string_lossy().into_owned(), Some(20));
         (fleet, agenci, ot)
     }
 
@@ -1524,7 +1469,10 @@ mod testy {
         let dane = zapisz_agenci_testowi();
         let mut zajete = json!(["web"]);
         let lista = testowi(&mut ot, &dane, &mut zajete).unwrap();
-        assert_eq!(nazwy_agentow(&Value::Array(lista.clone())), ["test-e2e-a", "test-e2e-j"]);
+        assert_eq!(
+            nazwy_agentow(&Value::Array(lista.clone())).join(","),
+            "test-e2e-a,test-e2e-j"
+        );
         let ta = &lista[0];
         let tj = &lista[1];
         assert_eq!(ta["handle"], json!("teste2ea"));
@@ -1561,7 +1509,7 @@ mod testy {
             "test-e2e-Zly": {"handle": "teste2ez", "test": true}
         });
         let lista2 = testowi(&mut ot, &drugi, &mut zajete).unwrap();
-        assert_eq!(nazwy_agentow(&Value::Array(lista2.clone())), ["test-e2e-e"]);
+        assert_eq!(nazwy_agentow(&Value::Array(lista2.clone())).join(","), "test-e2e-e");
         assert_eq!(lista2[0]["nazwa"], json!("E"));
         assert_eq!(lista2[0]["nazwa_en"], json!("E"));
         assert_eq!(testowi(&mut ot, &json!(null), &mut zajete).unwrap().len(), 0);
@@ -1667,7 +1615,7 @@ mod testy {
         let (fleet, agenci, mut ot) = pliki_testowe(&t);
         let mut a = Agenci::nowy(fleet, agenci, Value::Bool(false), Value::Array(vec![]));
         let lista = a.lista(&mut ot).unwrap();
-        assert_eq!(nazwy_agentow(&lista), ["jarvo", "jarvo-web"]);
+        assert_eq!(nazwy_agentow(&lista).join(","), "jarvo,jarvo-web");
         let web = a.agent(&mut ot, &json!("jarvo-web")).unwrap();
         assert_eq!(web["handle"], json!("web"));
         assert_eq!(web["aliasy"], json!(["web", "jarvo-web"]));
@@ -1711,10 +1659,7 @@ mod testy {
         );
         assert_eq!(a.profil(&mut ot, &json!("test-e2e-a")).unwrap(), json!("test-e2e-a"));
         assert!(a.moze_koordynowac(&mut ot, &json!("test-e2e-j")).unwrap());
-        assert_eq!(
-            a.nazwy_wyswietlane(&mut ot).unwrap()["test-e2e-a"],
-            json!("Test A")
-        );
+        assert_eq!(a.nazwy_wyswietlane(&mut ot).unwrap()["test-e2e-a"], json!("Test A"));
         let ta = testowi[0];
         let tj = testowi[1];
         assert_eq!(ta["rola"].as_str().unwrap().chars().count(), 80);
@@ -1748,8 +1693,7 @@ mod testy {
             json!({"test-e2e-b": {"handle": "teste2eb", "test": true}}).to_string(),
         )
         .unwrap();
-        ot.mtimes
-            .insert(agenci.to_string_lossy().into_owned(), Some(21));
+        ot.mtimes.insert(agenci.to_string_lossy().into_owned(), Some(21));
         let lista = a.lista(&mut ot).unwrap();
         let testowi: Vec<&str> = lista
             .as_array()
@@ -1777,10 +1721,8 @@ mod testy {
         let fleet = t.sciezka().join("fleet.json");
         let agenci = t.sciezka().join("agenci.json");
         let mut ot = Atrapa::nowy();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(1));
-        ot.mtimes
-            .insert(agenci.to_string_lossy().into_owned(), Some(2));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(1));
+        ot.mtimes.insert(agenci.to_string_lossy().into_owned(), Some(2));
         fs::write(
             &fleet,
             json!({
@@ -1820,20 +1762,16 @@ mod testy {
             ["f:jarvo", "f:jarvo-hacker"]
         );
         fs::write(&fleet, json!({"orchestrator": "gpu"}).to_string()).unwrap();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(3));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(3));
         assert_eq!(a.recenzent(&mut ot).unwrap(), "gpu");
         fs::write(&fleet, json!({"reviewer": "Zly", "orchestrator": "gpu"}).to_string()).unwrap();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(4));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(4));
         assert_eq!(a.recenzent(&mut ot).unwrap(), "jarvo");
         fs::write(&fleet, json!({"reviewer": "", "orchestrator": "gpu"}).to_string()).unwrap();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(5));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(5));
         assert_eq!(a.recenzent(&mut ot).unwrap(), "gpu");
         fs::write(&fleet, "[1, 2]").unwrap();
-        ot.mtimes
-            .insert(fleet.to_string_lossy().into_owned(), Some(6));
+        ot.mtimes.insert(fleet.to_string_lossy().into_owned(), Some(6));
         assert_eq!(a.recenzent(&mut ot).unwrap(), "jarvo");
     }
 
