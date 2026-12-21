@@ -378,11 +378,7 @@ fn _utajnij_domyslnie(py: Python<'_>) -> PyResult<Py<PyAny>> {
 
 /// Pole danych: jedna linia, bez sekretów, bez znaczników-podróbek.
 #[pyfunction]
-fn _czysc(
-    py: Python<'_>,
-    tekst: &Bound<'_, PyAny>,
-    utajnij: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
+fn _czysc(py: Python<'_>, tekst: &Bound<'_, PyAny>, utajnij: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let tekst = str_or_pusty(tekst)?;
     let mut ot = Kontekst::nowy(py);
     let mut u = schowek(utajnij)?;
@@ -392,11 +388,7 @@ fn _czysc(
 /// Ścieżki floty: podane wprost, potem znalezione w tekście (bez powtórzeń).
 #[pyfunction]
 #[pyo3(signature = (tekst, pliki=domyslna_krotka()))]
-fn sciezki<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    pliki: Py<PyAny>,
-) -> PyResult<Vec<String>> {
+fn sciezki<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, pliki: Py<PyAny>) -> PyResult<Vec<String>> {
     let tekst = str_or_pusty(tekst)?;
     let mut ot = Kontekst::nowy(py);
     rdzen::sciezki(&mut ot, &tekst, Some(pliki.bind(py)))
@@ -405,18 +397,10 @@ fn sciezki<'py>(
 /// To, co Hermes zapisze jako treść wiersza użytkownika: tekst i `[screenshot]` za każdy obraz.
 #[pyfunction]
 #[pyo3(signature = (tekst, obrazy=domyslne_zero()))]
-fn projekcja_trwala(
-    py: Python<'_>,
-    tekst: &Bound<'_, PyAny>,
-    obrazy: Py<PyAny>,
-) -> PyResult<String> {
+fn projekcja_trwala(py: Python<'_>, tekst: &Bound<'_, PyAny>, obrazy: Py<PyAny>) -> PyResult<String> {
     let tekst = tekst.extract::<String>()?;
     let obrazy = obrazy.bind(py);
-    let ile = if obrazy.is_truthy()? {
-        int_arg(py, obrazy)?
-    } else {
-        0
-    };
+    let ile = if obrazy.is_truthy()? { int_arg(py, obrazy)? } else { 0 };
     Ok(rdzen::projekcja_trwala(&tekst, ile))
 }
 
@@ -426,11 +410,7 @@ fn projekcja_trwala(
 fn payload_sha(py: Python<'_>, tekst: &Bound<'_, PyAny>, obrazy: Py<PyAny>) -> PyResult<String> {
     let tekst = tekst.extract::<String>()?;
     let obrazy = obrazy.bind(py);
-    let ile = if obrazy.is_truthy()? {
-        int_arg(py, obrazy)?
-    } else {
-        0
-    };
+    let ile = if obrazy.is_truthy()? { int_arg(py, obrazy)? } else { 0 };
     Ok(rdzen::payload_sha(&tekst, ile))
 }
 
@@ -496,6 +476,7 @@ fn linia_koordynatora<'py>(
 
 /// Blok przegapionego kontekstu; pusty napis, gdy nic nie przegapiono.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (
     pozycje,
     *,
@@ -553,6 +534,7 @@ fn blok<'py>(
 
 /// Krótka sekcja „Rozmowa do tej pory” dla ciągłości między sesją pełną i lekką w jednym wątku.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (
     pozycje,
     *,
