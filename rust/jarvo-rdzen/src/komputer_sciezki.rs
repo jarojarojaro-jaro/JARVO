@@ -3605,15 +3605,16 @@ mod testy {
             mapa,
             vec![(-2, "krok"), (-1, "krok"), (0, "krok"), (1, "krok"), (2, "krok")]
         );
-        assert!(matches!(
-            plan(&sc, &Map::new(), -3).unwrap_err(),
-            BladSciezki::Indeks
-        ));
+        assert!(matches!(plan(&sc, &Map::new(), -3).unwrap_err(), BladSciezki::Indeks));
         assert!(matches!(
             plan(&json!({"kroki": [], "parametry": {}}), &Map::new(), 0).unwrap_err(),
             BladSciezki::Indeks
         ));
-        assert!(plan(&json!({"kroki": [], "parametry": {}}), &Map::new(), 1).unwrap().is_empty());
+        assert!(
+            plan(&json!({"kroki": [], "parametry": {}}), &Map::new(), 1)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3621,43 +3622,18 @@ mod testy {
         let sc = sc_plan();
         let mut przer = przerwanie();
         let mut u = Udawany::nowy();
-        let wynik = odtworz::<BladSciezki>(
-            &sc,
-            &Map::new(),
-            0,
-            &mut |a| u.wywolaj(a),
-            None,
-            false,
-            &mut przer,
-        )
-        .unwrap();
+        let wynik =
+            odtworz::<BladSciezki>(&sc, &Map::new(), 0, &mut |a| u.wywolaj(a), None, false, &mut przer).unwrap();
         assert_eq!(wynik.get("ok"), Some(&Value::Bool(true)));
         assert_eq!(wynik.get("wykonane"), Some(&json!([-1, 0, 1, 2])));
         assert_eq!(u.wywolania.len(), 1);
         let mut u = Udawany::nowy();
-        let wynik = odtworz::<BladSciezki>(
-            &sc,
-            &Map::new(),
-            -1,
-            &mut |a| u.wywolaj(a),
-            None,
-            false,
-            &mut przer,
-        )
-        .unwrap();
+        let wynik =
+            odtworz::<BladSciezki>(&sc, &Map::new(), -1, &mut |a| u.wywolaj(a), None, false, &mut przer).unwrap();
         assert_eq!(wynik.get("ok"), Some(&Value::Bool(true)));
         assert_eq!(wynik.get("wykonane"), Some(&json!([-2, -1, 0, 1, 2])));
         assert!(matches!(
-            odtworz::<BladSciezki>(
-                &sc,
-                &Map::new(),
-                -3,
-                &mut |a| u.wywolaj(a),
-                None,
-                false,
-                &mut przer
-            )
-            .unwrap_err(),
+            odtworz::<BladSciezki>(&sc, &Map::new(), -3, &mut |a| u.wywolaj(a), None, false, &mut przer).unwrap_err(),
             BladSciezki::Indeks
         ));
         assert!(matches!(
@@ -3674,16 +3650,8 @@ mod testy {
             BladSciezki::Indeks
         ));
         let sc_brak = json!({"kroki": [{"krok": {"click": {"text": "{x}"}}}], "parametry": {}});
-        let wynik = odtworz::<BladSciezki>(
-            &sc_brak,
-            &Map::new(),
-            0,
-            &mut |a| u.wywolaj(a),
-            None,
-            false,
-            &mut przer,
-        )
-        .unwrap();
+        let wynik =
+            odtworz::<BladSciezki>(&sc_brak, &Map::new(), 0, &mut |a| u.wywolaj(a), None, false, &mut przer).unwrap();
         assert_eq!(wynik.get("stop"), Some(&json!(-1)));
         assert_eq!(wynik.get("rodzaj").and_then(Value::as_str), Some("parametr"));
         let sc_tajne = json!({
