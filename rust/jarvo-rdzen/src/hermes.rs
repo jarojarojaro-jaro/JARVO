@@ -218,6 +218,14 @@ pub trait Operacje<E: BladOperacji> {
         brand: Option<&Path>,
         log: &mut dyn FnMut(&str) -> Result<(), E>,
     ) -> Result<PathBuf, E>;
+    /// `dist_jarva`: czy łatkę dashboardu robi wbudowany `jarvo_branding::patch` (bez `patch_dashboard.py` i Pythona).
+    fn branding_natywny(&self) -> bool {
+        false
+    }
+    /// `dist_jarva`: natywna łatka dashboardu (`jarvo_branding::patch`), gdy `branding_natywny()`.
+    fn zalataj_dashboard(&mut self, _app: &Path, _dist: &Path, _brand: &Path) -> Result<(), E> {
+        Err(Blad::komunikat(Rodzaj::Hermes, "brak natywnej łatki dashboardu").into())
+    }
     /// `_ma_konsole`: czy proces ma konsolę (Windows).
     fn ma_konsole(&mut self) -> Result<bool, E>;
     /// `PRZERWA_GIT_S` z modułu.
@@ -2199,8 +2207,9 @@ pub fn dist_jarva_core<E: BladOperacji>(
         Some(b) => system::pathlib(b.as_os_str()),
         None => dolacz(&system::pathlib(app.as_os_str()), "branding"),
     };
+    let natywnie = op.branding_natywny();
     let latka = dolacz(&brand, "patch_dashboard.py");
-    if !latka.is_file() {
+    if (!natywnie && !latka.is_file()) || (natywnie && !brand.is_dir()) {
         log(&format!(
             "Hermes: UWAGA: nie ma {}, więc panel dostaje front Hermesa bez brandingu Jarva.",
             tekst_sciezki(&latka)
@@ -2234,26 +2243,39 @@ pub fn dist_jarva_core<E: BladOperacji>(
         fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
         kopiuj_drzewo(&dist, &nowy, &mut *przerwanie)?;
         log("Hermes: łatki Jarva we froncie panelu (powłoka /jarvo, marka, polski, bez „Update Hermes”)…")?;
-        let python = op.python()?;
-        let argv = vec![
-            python,
-            "-I".to_owned(),
-            "-X".to_owned(),
-            "utf8".to_owned(),
-            tekst_sciezki(&latka),
-            tekst_sciezki(&brand),
-            "--web".to_owned(),
-            tekst_sciezki(&nowy),
-            "--natywnie".to_owned(),
-        ];
-        let env = baza(&op.env_procesu()?);
-        let (kod, ogon) = match op.strumien(&argv, &brand, &env, log, Some(Przemilcz::Latki)) {
-            Ok(w) => w,
-            Err(e) => {
-                let Some(tekst) = e.hermes() else {
-                    return Err(e);
-                };
-                (-1, vec![tekst])
+        let (kod, ogon) = if natywnie {
+            match op.zalataj_dashboard(app, &nowy, &brand) {
+                Ok(()) => (0, Vec::new()),
+                Err(e) => {
+                    let tekst = e
+                        .hermes()
+                        .or_else(|| e.oserror())
+                        .unwrap_or_else(|| "nieznany błąd łatki dashboardu".to_owned());
+                    (1, vec![tekst])
+                }
+            }
+        } else {
+            let python = op.python()?;
+            let argv = vec![
+                python,
+                "-I".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                tekst_sciezki(&latka),
+                tekst_sciezki(&brand),
+                "--web".to_owned(),
+                tekst_sciezki(&nowy),
+                "--natywnie".to_owned(),
+            ];
+            let env = baza(&op.env_procesu()?);
+            match op.strumien(&argv, &brand, &env, log, Some(Przemilcz::Latki)) {
+                Ok(w) => w,
+                Err(e) => {
+                    let Some(tekst) = e.hermes() else {
+                        return Err(e);
+                    };
+                    (-1, vec![tekst])
+                }
             }
         };
         if kod != 0 {
