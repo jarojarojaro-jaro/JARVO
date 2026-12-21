@@ -10,9 +10,11 @@ mod panel_siec;
 
 ## rust/jarvo-rdzen/src/blad.rs
     Sieci,
+    Indeks,
 
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Sieci => crate::panel_siec::BladSieci::new_err(tekst),
+            Rodzaj::Indeks => pyo3::exceptions::PyIndexError::new_err(tekst),
 
 ## rust/Cargo.toml
 
