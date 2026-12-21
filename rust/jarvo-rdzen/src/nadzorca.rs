@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::proces;
 use crate::przenosne::{self, Kodowanie, Zamek};
 use crate::sciezki::{LINUX, MACOS, Uklad, WINDOWS};
 use crate::srodowisko;
@@ -429,6 +430,538 @@ fn przygotuj_gniazdo(sciezka: &Path) -> Result<(), Blad> {
     Ok(())
 }
 
+/// SID bieżącego użytkownika jako tekst `S-1-5-...` (tylko Windows).
+#[cfg(windows)]
+pub fn sid_uzytkownika() -> Option<String> {
+    use std::ffi::c_void;
+    use std::ptr;
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // SAFETY: token i bufor TOKEN_USER żyją do końca odczytu SID; uchwyt tokenu zamykany raz.
+    unsafe {
+        let mut token = ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let wynik = (|| {
+            let mut n = 0u32;
+            GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut n);
+            if n == 0 {
+                return None;
+            }
+            let mut bufor = vec![0usize; (n as usize).div_ceil(std::mem::size_of::<usize>())];
+            let dane = bufor.as_mut_ptr().cast::<c_void>();
+            if GetTokenInformation(token, TokenUser, dane, n, &mut n) == 0 {
+                return None;
+            }
+            let wpis = &*dane.cast::<TOKEN_USER>();
+            let mut tekst: *mut u16 = ptr::null_mut();
+            if ConvertSidToStringSidW(wpis.User.Sid, &mut tekst) == 0 {
+                return None;
+            }
+            let mut dlugosc = 0usize;
+            while *tekst.add(dlugosc) != 0 {
+                dlugosc += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(tekst, dlugosc));
+            LocalFree(tekst.cast::<c_void>());
+            Some(s)
+        })();
+        CloseHandle(token);
+        wynik
+    }
+}
+
+/// Kanał sterowania na Windows: potok z DACL właściciela i odmową klientów zdalnych.
+#[cfg(windows)]
+pub mod potoki {
+    use std::collections::VecDeque;
+    use std::ffi::c_void;
+    use std::io;
+    use std::mem;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_PIPE_BUSY,
+        ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        LocalFree, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
+    use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    };
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
+
+    use super::{Blad, BladPol, Polaczenie, Przerwanie, Rodzaj};
+
+    const PIPE_TYPE_MESSAGE: u32 = 0x0000_0004;
+    const PIPE_READMODE_MESSAGE: u32 = 0x0000_0002;
+    const PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
+    const PIPE_UNLIMITED_INSTANCES: u32 = 255;
+    const NMPWAIT_WAIT_FOREVER: u32 = 0xFFFF_FFFF;
+    const BUFSIZE: u32 = 65_536;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateNamedPipeW(
+            lpname: *const u16,
+            dwopenmode: u32,
+            dwpipemode: u32,
+            nmaxinstances: u32,
+            noutbuffersize: u32,
+            ninbuffersize: u32,
+            ndefaulttimeout: u32,
+            lpsecurityattributes: *const SECURITY_ATTRIBUTES,
+        ) -> HANDLE;
+        fn ConnectNamedPipe(hnamedpipe: HANDLE, lpoverlapped: *mut OVERLAPPED) -> i32;
+        fn WaitNamedPipeW(lpnamedpipename: *const u16, ntimeout: u32) -> i32;
+        fn SetNamedPipeHandleState(
+            hnamedpipe: HANDLE,
+            lpmode: *const u32,
+            lpmaxcollectioncount: *const u32,
+            lpcollectdatatimeout: *const u32,
+        ) -> i32;
+        fn PeekNamedPipe(
+            hnamedpipe: HANDLE,
+            lpbuffer: *mut c_void,
+            nbuffersize: u32,
+            lpbytesread: *mut u32,
+            lptotalbytesavail: *mut u32,
+            lpbytesleftthismessage: *mut u32,
+        ) -> i32;
+    }
+
+    fn szeroki(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    fn last_error() -> u32 {
+        io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32
+    }
+
+    fn blad_io(kod: u32) -> BladPol {
+        BladPol::Ose(io::Error::from_raw_os_error(kod as i32).to_string())
+    }
+
+    fn blad_systemu(kod: u32) -> Blad {
+        Blad::bez_sciezki(io::Error::from_raw_os_error(kod as i32))
+    }
+
+    struct Operacja {
+        ov: OVERLAPPED,
+        _event: OwnedHandle,
+    }
+
+    impl Operacja {
+        fn nowa() -> io::Result<Self> {
+            // SAFETY: zdarzenie tworzone bez nazwy i zamykane przez OwnedHandle.
+            let h = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+            if h.is_null() || h == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: h jest poprawnym uchwytem zdarzenia zwróconym przez CreateEventW.
+            let event = unsafe { OwnedHandle::from_raw_handle(h) };
+            let mut ov = OVERLAPPED::default();
+            ov.hEvent = event.as_raw_handle();
+            Ok(Operacja { ov, _event: event })
+        }
+    }
+
+    fn czekaj_na_io(handle: HANDLE, ov: &mut OVERLAPPED, wynik: i32, mut bajty: u32) -> (u32, u32) {
+        if wynik != 0 {
+            return (bajty, 0);
+        }
+        let kod = last_error();
+        if kod != ERROR_IO_PENDING {
+            return (bajty, kod);
+        }
+        // SAFETY: zdarzenie należy do tej operacji, czekamy na jej zakończenie.
+        let czekanie = unsafe { WaitForSingleObject(ov.hEvent, INFINITE) };
+        if czekanie != WAIT_OBJECT_0 {
+            return (0, last_error());
+        }
+        // SAFETY: uchwyt i OVERLAPPED są poprawne, odczyt wyniku nie zmienia pamięci.
+        let ok = unsafe { GetOverlappedResult(handle, ov, &mut bajty, 1) };
+        if ok != 0 {
+            (bajty, 0)
+        } else {
+            (bajty, last_error())
+        }
+    }
+
+    /// Połączenie przez potok w trybie komunikatów (zgodne z multiprocessing.connection.PipeConnection).
+    #[derive(Debug, Clone)]
+    pub struct Potok {
+        handle: Arc<Mutex<Option<OwnedHandle>>>,
+    }
+
+    impl Potok {
+        fn nowy(handle: OwnedHandle) -> Self {
+            Potok {
+                handle: Arc::new(Mutex::new(Some(handle))),
+            }
+        }
+
+        fn raw(&self) -> Result<HANDLE, BladPol> {
+            let g = self.handle.lock().unwrap_or_else(|e| e.into_inner());
+            g.as_ref()
+                .map(|h| h.as_raw_handle())
+                .ok_or_else(|| BladPol::Ose("handle is closed".to_owned()))
+        }
+
+        pub fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
+            let handle = self.raw()?;
+            let len = u32::try_from(dane.len()).map_err(|_| BladPol::Ose("message too large".to_owned()))?;
+            let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
+            let mut zapisane = 0u32;
+            // SAFETY: uchwyt i bufor są poprawne, operacja ma własny OVERLAPPED.
+            let wynik = unsafe { WriteFile(handle, dane.as_ptr(), len, &mut zapisane, &mut op.ov) };
+            let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, zapisane);
+            if kod != 0 {
+                return Err(blad_io(kod));
+            }
+            if bajty != len {
+                return Err(BladPol::Ose("krótki zapis potoku".to_owned()));
+            }
+            Ok(())
+        }
+
+        pub fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+            let handle = self.raw()?;
+            let pierwszy = maks.map_or(128usize, |m| m.min(128));
+            if pierwszy == 0 {
+                return Ok(Vec::new());
+            }
+            let mut bufor = vec![0u8; pierwszy];
+            let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
+            let mut przeczytane = 0u32;
+            // SAFETY: uchwyt i bufor są poprawne, operacja ma własny OVERLAPPED.
+            let wynik = unsafe {
+                ReadFile(
+                    handle,
+                    bufor.as_mut_ptr(),
+                    bufor.len() as u32,
+                    &mut przeczytane,
+                    &mut op.ov,
+                )
+            };
+            let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, przeczytane);
+            if kod == 0 {
+                bufor.truncate(bajty as usize);
+                return Ok(bufor);
+            }
+            if kod == ERROR_BROKEN_PIPE || kod == ERROR_NO_DATA {
+                return Err(BladPol::Eof);
+            }
+            if kod != ERROR_MORE_DATA {
+                return Err(blad_io(kod));
+            }
+            bufor.truncate(bajty as usize);
+            let mut dostepne = 0u32;
+            let mut zostalo = 0u32;
+            // SAFETY: pyta tylko o rozmiar pozostałej części komunikatu.
+            let ok = unsafe {
+                PeekNamedPipe(
+                    handle,
+                    ptr::null_mut(),
+                    0,
+                    ptr::null_mut(),
+                    &mut dostepne,
+                    &mut zostalo,
+                )
+            };
+            if ok == 0 {
+                let kod = last_error();
+                if kod == ERROR_BROKEN_PIPE {
+                    return Err(BladPol::Eof);
+                }
+                return Err(blad_io(kod));
+            }
+            let left = if dostepne > 0 { dostepne } else { zostalo };
+            if let Some(m) = maks
+                && bufor.len() + left as usize > m
+            {
+                return Err(BladPol::Ose("bad message length".to_owned()));
+            }
+            if left > 0 {
+                let mut reszta = vec![0u8; left as usize];
+                let mut op2 = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
+                let mut n2 = 0u32;
+                // SAFETY: uchwyt i bufor reszty są poprawne.
+                let w = unsafe { ReadFile(handle, reszta.as_mut_ptr(), left, &mut n2, &mut op2.ov) };
+                let (n2, kod2) = czekaj_na_io(handle, &mut op2.ov, w, n2);
+                if kod2 != 0 {
+                    return Err(blad_io(kod2));
+                }
+                reszta.truncate(n2 as usize);
+                bufor.extend_from_slice(&reszta);
+            }
+            Ok(bufor)
+        }
+
+        pub fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
+            let handle = self.raw()?;
+            let koniec = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+            loop {
+                let mut dostepne = 0u32;
+                let mut zostalo = 0u32;
+                // SAFETY: pyta tylko o stan potoku, bez bufora.
+                let ok = unsafe {
+                    PeekNamedPipe(
+                        handle,
+                        ptr::null_mut(),
+                        0,
+                        ptr::null_mut(),
+                        &mut dostepne,
+                        &mut zostalo,
+                    )
+                };
+                if ok == 0 {
+                    let kod = last_error();
+                    if kod == ERROR_BROKEN_PIPE || kod == ERROR_NO_DATA {
+                        return Ok(true);
+                    }
+                    return Err(blad_io(kod));
+                }
+                if dostepne > 0 || zostalo > 0 {
+                    return Ok(true);
+                }
+                if Instant::now() >= koniec {
+                    return Ok(false);
+                }
+                let pozostalo = koniec.saturating_duration_since(Instant::now());
+                std::thread::sleep(pozostalo.min(Duration::from_millis(10)));
+            }
+        }
+
+        pub fn close(&self) -> Result<(), BladPol> {
+            let uchwyt = self.handle.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(uchwyt) = uchwyt {
+                let raw = uchwyt.as_raw_handle();
+                // SAFETY: anulowanie oczekującej operacji na własnym uchwycie.
+                unsafe {
+                    CancelIoEx(raw, ptr::null());
+                }
+                drop(uchwyt);
+            }
+            Ok(())
+        }
+    }
+
+    impl Polaczenie for Potok {
+        fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
+            Potok::send_bytes(self, dane)
+        }
+
+        fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+            Potok::recv_bytes(self, maks)
+        }
+
+        fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
+            Potok::poll(self, timeout)
+        }
+
+        fn close(&self) -> Result<(), BladPol> {
+            Potok::close(self)
+        }
+    }
+
+    /// Słuchacz potoku z DACL tylko dla bieżącego użytkownika i bez klientów zdalnych.
+    #[derive(Debug)]
+    pub struct PotokWlasciciela {
+        adres: Vec<u16>,
+        sd: Mutex<usize>,
+        dacl: bool,
+        kolejka: Mutex<VecDeque<OwnedHandle>>,
+    }
+
+    impl PotokWlasciciela {
+        pub fn nowy(adres: &str) -> Result<Self, Blad> {
+            let mut sd_addr = 0usize;
+            if let Some(sid) = super::sid_uzytkownika() {
+                let sddl = szeroki(&format!("D:P(A;;GA;;;{sid})"));
+                let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+                // SAFETY: SDDL z SID-em użytkownika, wskaźnik na wskaźnik deskryptora.
+                let ok = unsafe {
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, ptr::null_mut())
+                };
+                if ok != 0 && !sd.is_null() {
+                    sd_addr = sd as usize;
+                }
+            }
+            let potok = PotokWlasciciela {
+                adres: szeroki(adres),
+                sd: Mutex::new(sd_addr),
+                dacl: sd_addr != 0,
+                kolejka: Mutex::new(VecDeque::new()),
+            };
+            let pierwszy = potok.nowy_uchwyt(true).map_err(Blad::bez_sciezki)?;
+            potok
+                .kolejka
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push_back(pierwszy);
+            Ok(potok)
+        }
+
+        pub fn dacl(&self) -> bool {
+            self.dacl
+        }
+
+        fn nowy_uchwyt(&self, pierwszy: bool) -> io::Result<OwnedHandle> {
+            let sd = *self.sd.lock().unwrap_or_else(|e| e.into_inner());
+            let sa = (sd != 0).then(|| SECURITY_ATTRIBUTES {
+                nLength: mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: sd as *mut c_void,
+                bInheritHandle: 0,
+            });
+            let pierwsza = if pierwszy { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+            let flagi = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | pierwsza;
+            let tryb = PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS;
+            // SAFETY: nazwa potoku zakończona zerem, atrybuty bezpieczeństwa żyją do końca wywołania.
+            let h = unsafe {
+                CreateNamedPipeW(
+                    self.adres.as_ptr(),
+                    flagi,
+                    tryb,
+                    PIPE_UNLIMITED_INSTANCES,
+                    BUFSIZE,
+                    BUFSIZE,
+                    NMPWAIT_WAIT_FOREVER,
+                    sa.as_ref().map_or(ptr::null(), |s| s as *const SECURITY_ATTRIBUTES),
+                )
+            };
+            if h.is_null() || h == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: h jest poprawnym uchwytem potoku; własność przejmuje OwnedHandle.
+            Ok(unsafe { OwnedHandle::from_raw_handle(h) })
+        }
+
+        pub fn accept(&self) -> Result<Potok, Blad> {
+            let nowy = self.nowy_uchwyt(false).map_err(Blad::bez_sciezki)?;
+            let uchwyt = {
+                let mut kolejka = self.kolejka.lock().unwrap_or_else(|e| e.into_inner());
+                kolejka.push_back(nowy);
+                kolejka
+                    .pop_front()
+                    .ok_or_else(|| Blad::komunikat(Rodzaj::System, "listener is closed"))?
+            };
+            let handle = uchwyt.as_raw_handle();
+            let mut op = Operacja::nowa().map_err(Blad::bez_sciezki)?;
+            // SAFETY: uchwyt potoku i OVERLAPPED są poprawne.
+            let wynik = unsafe { ConnectNamedPipe(handle, &mut op.ov) };
+            let (_, kod) = czekaj_na_io(handle, &mut op.ov, wynik, 0);
+            if kod == 0 || kod == ERROR_NO_DATA || kod == ERROR_PIPE_CONNECTED {
+                Ok(Potok::nowy(uchwyt))
+            } else {
+                Err(blad_systemu(kod))
+            }
+        }
+
+        pub fn close(&self) {
+            let uchwyty: Vec<OwnedHandle> = {
+                let mut kolejka = self.kolejka.lock().unwrap_or_else(|e| e.into_inner());
+                kolejka.drain(..).collect()
+            };
+            drop(uchwyty);
+            let sd = {
+                let mut g = self.sd.lock().unwrap_or_else(|e| e.into_inner());
+                mem::replace(&mut *g, 0)
+            };
+            if sd != 0 {
+                // SAFETY: deskryptor pochodzi z ConvertStringSecurityDescriptor... i nie był zwalniany.
+                unsafe {
+                    LocalFree(sd as *mut c_void);
+                }
+            }
+        }
+    }
+
+    impl Drop for PotokWlasciciela {
+        fn drop(&mut self) {
+            let sd = self
+                .sd
+                .lock()
+                .map(|mut g| mem::replace(&mut *g, 0))
+                .unwrap_or(0);
+            if sd != 0 {
+                // SAFETY: deskryptor pochodzi z ConvertStringSecurityDescriptor... i nie był zwalniany.
+                unsafe {
+                    LocalFree(sd as *mut c_void);
+                }
+            }
+        }
+    }
+
+    /// Połączenie z potokiem nadzorcy z pełnym oczekiwaniem na wolną instancję i limitem czasu.
+    pub fn polacz(adres: &str, limit: f64, przerwanie: &dyn Przerwanie) -> Result<Potok, BladPol> {
+        let nazwa = szeroki(adres);
+        let koniec = Instant::now() + Duration::from_secs_f64(limit.max(0.0));
+        loop {
+            if przerwanie.sprawdz().is_err() {
+                return Err(BladPol::Inny("KeyboardInterrupt".to_owned()));
+            }
+            let pozostalo = koniec.saturating_duration_since(Instant::now());
+            if pozostalo.is_zero() {
+                return Err(BladPol::Ose("potok nadzorcy zajęty".to_owned()));
+            }
+            let ms = (pozostalo.as_millis().min(1000) as u64).max(1) as u32;
+            // SAFETY: nazwa potoku zakończona zerem.
+            let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
+            if ok == 0 {
+                let kod = last_error();
+                if (kod == ERROR_SEM_TIMEOUT || kod == ERROR_PIPE_BUSY) && Instant::now() < koniec {
+                    continue;
+                }
+                return Err(blad_io(kod));
+            }
+            // SAFETY: nazwa potoku zakończona zerem; uchwyt zamykany przy błędzie.
+            let h = unsafe {
+                CreateFileW(
+                    nazwa.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    0,
+                    ptr::null(),
+                    OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED,
+                    ptr::null_mut(),
+                )
+            };
+            if h.is_null() || h == INVALID_HANDLE_VALUE {
+                let kod = last_error();
+                if (kod == ERROR_SEM_TIMEOUT || kod == ERROR_PIPE_BUSY) && Instant::now() < koniec {
+                    continue;
+                }
+                return Err(blad_io(kod));
+            }
+            let tryb = PIPE_READMODE_MESSAGE;
+            // SAFETY: uchwyt potoku i wskaźnik na tryb są poprawne.
+            let ok = unsafe { SetNamedPipeHandleState(h, &tryb, ptr::null(), ptr::null()) };
+            if ok == 0 {
+                let kod = last_error();
+                // SAFETY: uchwyt z CreateFileW, zamykany raz.
+                unsafe {
+                    CloseHandle(h);
+                }
+                return Err(blad_io(kod));
+            }
+            // SAFETY: h jest poprawnym uchwytem potoku; własność przejmuje OwnedHandle.
+            let owned = unsafe { OwnedHandle::from_raw_handle(h) };
+            return Ok(Potok::nowy(owned));
+        }
+    }
+}
+
 /// `_ZLimitem`: połączenie z terminem (deadline w sekundach monotonicznych).
 pub struct ZLimitem {
     c: Box<dyn Polaczenie>,
@@ -741,35 +1274,63 @@ fn zamien_plik(stara: &Path, nowa: &Path) -> io::Result<()> {
     }
 }
 
+/// Otwiera plik logu tylko do dopisywania: POSIX 0600 i O_APPEND, Windows `FILE_APPEND_DATA` z
+/// `FILE_SHARE_READ | WRITE | DELETE` (rotacja i podgląd działają, gdy usługa pisze).
+pub fn otworz_plik_logu(sciezka: &Path) -> Result<fs::File, Blad> {
+    if let Some(katalog) = sciezka.parent()
+        && !katalog.as_os_str().is_empty()
+    {
+        fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut opcje = OpenOptions::new();
+        opcje.write(true).create(true).append(true).mode(0o600);
+        opcje.open(sciezka).map_err(|e| Blad::systemu(e, sciezka))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::io::FromRawHandle;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_APPEND_DATA, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            OPEN_ALWAYS, SYNCHRONIZE,
+        };
+        let szeroka: Vec<u16> = sciezka.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: nazwa zakończona zerem; uchwyt przejmuje File.
+        let h = unsafe {
+            CreateFileW(
+                szeroka.as_ptr(),
+                FILE_APPEND_DATA | SYNCHRONIZE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                ptr::null(),
+                OPEN_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                ptr::null_mut(),
+            )
+        };
+        if h == INVALID_HANDLE_VALUE {
+            return Err(Blad::systemu(io::Error::last_os_error(), sciezka));
+        }
+        // SAFETY: h jest poprawnym uchwytem pliku zwróconym przez CreateFileW.
+        Ok(unsafe { fs::File::from_raw_handle(h) })
+    }
+}
+
 impl Dziennik for DziennikPlik {
     fn sciezka(&self) -> &Path {
         &self.sciezka
     }
 
     fn otworz(&self) -> Result<Box<dyn Any + Send>, Blad> {
-        if let Some(katalog) = self.sciezka.parent()
-            && !katalog.as_os_str().is_empty()
-        {
-            fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
-        }
-        let mut opcje = OpenOptions::new();
-        opcje.write(true).create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600);
-        }
-        let plik = opcje.open(&self.sciezka).map_err(|e| Blad::systemu(e, &self.sciezka))?;
-        Ok(Box::new(plik))
+        Ok(Box::new(otworz_plik_logu(&self.sciezka)?))
     }
 
     fn dopisz(&self, tekst: &str) {
-        if let Some(katalog) = self.sciezka.parent()
-            && !katalog.as_os_str().is_empty()
-        {
-            let _ = fs::create_dir_all(katalog);
-        }
-        if let Ok(mut plik) = OpenOptions::new().create(true).append(true).open(&self.sciezka) {
+        if let Ok(mut plik) = otworz_plik_logu(&self.sciezka) {
             let _ = plik.write_all(tekst.as_bytes());
         }
     }
@@ -800,8 +1361,15 @@ impl Dziennik for DziennikPlik {
             let kopia = katalog.join(format!("{nazwa}.1"));
             fs::copy(&self.sciezka, &kopia).map_err(|e| Blad::systemu2(e, &self.sciezka, &kopia))?;
         }
-        let plik = OpenOptions::new()
-            .write(true)
+        let mut opcje = OpenOptions::new();
+        opcje.write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+            opcje.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE);
+        }
+        let plik = opcje
             .open(&self.sciezka)
             .map_err(|e| Blad::systemu(e, &self.sciezka))?;
         plik.set_len(0).map_err(|e| Blad::systemu(e, &self.sciezka))?;
@@ -1522,22 +2090,8 @@ pub fn odcisk_ps(pid: i64) -> Option<String> {
         .args(["-o", "stat=", "-o", "lstart=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
         .env("TZ", "UTC0")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut dziecko = polecenie.spawn().ok()?;
-    let koniec = Instant::now() + Duration::from_secs(10);
-    loop {
-        match dziecko.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < koniec => thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = dziecko.kill();
-                return None;
-            }
-        }
-    }
-    let wyjscie = dziecko.wait_with_output().ok()?;
+        .stdin(std::process::Stdio::null());
+    let wyjscie = proces::proba(&mut polecenie, Duration::from_secs(10)).ok().flatten()?;
     if !wyjscie.status.success() {
         return None;
     }
@@ -1718,32 +2272,17 @@ pub fn lagodnie(pid: i64) -> bool {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let Ok(wywo) = std::env::current_exe() else {
+        let Ok(python) = std::env::current_exe() else {
             return false;
         };
-        let python = wywo;
         let mut polecenie = Command::new(python);
         polecenie
             .args(["-I", "-S", "-c", KOD_CTRL_BREAK, &pid.to_string()])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        let Ok(mut dziecko) = polecenie.spawn() else {
-            return false;
-        };
-        let koniec = Instant::now() + Duration::from_secs(15);
-        loop {
-            match dziecko.try_wait() {
-                Ok(Some(status)) => return status.success(),
-                Ok(None) if Instant::now() < koniec => thread::sleep(Duration::from_millis(10)),
-                _ => {
-                    let _ = dziecko.kill();
-                    return false;
-                }
-            }
-        }
+            .stdin(std::process::Stdio::null());
+        matches!(
+            proces::proba(&mut polecenie, Duration::from_secs(15)),
+            Ok(Some(wyjscie)) if wyjscie.status.success()
+        )
     }
     #[cfg(not(windows))]
     {
@@ -1843,7 +2382,7 @@ fn pid_portu_macos(port: i64) -> (Option<i64>, Option<String>) {
         .args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fpc"])
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
-    let Ok(wyjscie) = polecenie.output() else {
+    let Some(wyjscie) = proces::proba(&mut polecenie, Duration::from_secs(5)).ok().flatten() else {
         return (None, None);
     };
     let tekst = String::from_utf8_lossy(&wyjscie.stdout);
@@ -2572,6 +3111,31 @@ impl Usluga {
             samonaprawa: None,
             gotowa_meta: None,
         }
+    }
+}
+
+/// `_znacznik_planowanego_stopu`: pomocnik Hermesa `python -m gateway.systemd_stop_mark <pid>` z limitem 30 s.
+pub fn uruchom_znacznik_stopu(
+    python: &Path,
+    env: &[(String, String)],
+    pidy: &[i64],
+) -> Result<(), Blad> {
+    let Some(&pid) = pidy.first() else {
+        return Ok(());
+    };
+    let mut polecenie = Command::new(python);
+    polecenie
+        .args(["-m", "gateway.systemd_stop_mark", &pid.to_string()])
+        .env_clear()
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(std::process::Stdio::null());
+    match proces::proba(&mut polecenie, Duration::from_secs(30)) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(Blad::komunikat(
+            Rodzaj::System,
+            "gateway.systemd_stop_mark nie skończył się w 30 s",
+        )),
+        Err(e) => Err(Blad::bez_sciezki(e)),
     }
 }
 
@@ -3319,6 +3883,10 @@ impl Nadzorca {
 
     pub fn breakaway(&self) -> bool {
         self.ster.breakaway.load(Ordering::Acquire)
+    }
+
+    pub fn breakaway_atomic(&self) -> &AtomicBool {
+        &self.ster.breakaway
     }
 
     pub fn ustaw_breakaway(&self, wartosc: bool) {
@@ -4636,7 +5204,15 @@ pub trait GlowneZaleznosci: Send + Sync {
     fn srodowisko(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
     fn uslugi_jarva(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<Usluga>, Blad>;
     fn uruchom_serwis(&self, u: &Uklad, env: &[(String, String)], uslugi: Vec<Usluga>) -> Result<i32, Blad>;
+
+    /// Tłumaczenie komunikatów argparse (w CLI `jarvo` podmienia `argparse._` na polskie napisy).
+    fn tlumacz(&self, tekst: &str) -> String {
+        tekst.to_owned()
+    }
 }
+
+const PROGRAM: &str = "jarvo serwis";
+const UZYCIE: &str = "jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Akcja {
@@ -4647,25 +5223,222 @@ enum Akcja {
     Wznow,
 }
 
-fn parsuj_argumenty(argv: &[String]) -> Result<Akcja, String> {
-    if argv.is_empty() {
-        return Ok(Akcja::Serwis);
+enum WynikParsowania {
+    Akcja(Akcja),
+    Wyjscie { tekst: String, blad: bool, kod: i32 },
+}
+
+/// Wynik `main`: kod wyjścia i informacja, czy argparse zakończył przez SystemExit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WynikMain {
+    pub kod: i32,
+    pub wyjscie: bool,
+}
+
+fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
+    format!(
+        "{}{}\n\nNadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva,\nrestart po awarii, logi i stan dla `jarvo status`.\n\n{}:\n  -h, --help        {}\n  --status          stan działającego nadzorcy (JSON)\n  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer,\n                    aktualizacje, wektory)\n  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n                    aż do `jarvo up`\n  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n                    nadzorcę",
+        z.tlumacz("usage: "),
+        UZYCIE,
+        z.tlumacz("options"),
+        z.tlumacz("show this help message and exit")
+    )
+}
+
+fn blad_argparse(z: &dyn GlowneZaleznosci, wiadomosc: &str) -> String {
+    let szablon = z.tlumacz("%(prog)s: error: %(message)s\n");
+    let linia = szablon
+        .replace("%(prog)s", PROGRAM)
+        .replace("%(message)s", wiadomosc);
+    format!(
+        "{}{}\n{}",
+        z.tlumacz("usage: "),
+        UZYCIE,
+        linia.trim_end_matches('\n')
+    )
+}
+
+fn wiadomosc_argumentu(z: &dyn GlowneZaleznosci, nazwa: &str, wiadomosc: &str) -> String {
+    z.tlumacz("argument %(argument_name)s: %(message)s")
+        .replace("%(argument_name)s", nazwa)
+        .replace("%(message)s", wiadomosc)
+}
+
+fn wyglada_na_opcje(arg: &str) -> bool {
+    if !arg.starts_with('-') || arg == "-" {
+        return false;
     }
-    if argv.len() == 1 {
-        return match argv[0].as_str() {
-            "--status" => Ok(Akcja::Status),
-            "--stop" => Ok(Akcja::Stop),
-            "--wznow" => Ok(Akcja::Wznow),
-            inne => Err(format!(
-                "jarvo serwis: nierozpoznany argument {}",
-                system::repr_napisu(inne)
-            )),
+    if arg.len() > 1 && arg[1..].chars().all(|z| z.is_ascii_digit() || z == '.') {
+        return false;
+    }
+    true
+}
+
+fn dopasuj_dluga(opcja: &str) -> Result<&'static str, Vec<&'static str>> {
+    const DLUGIE: [&str; 5] = ["--help", "--status", "--restart", "--stop", "--wznow"];
+    if let Some(dokladna) = DLUGIE.iter().find(|o| **o == opcja) {
+        return Ok(dokladna);
+    }
+    let pasujace: Vec<&'static str> = DLUGIE
+        .iter()
+        .copied()
+        .filter(|o| o.starts_with(opcja))
+        .collect();
+    match pasujace.len() {
+        1 => Ok(pasujace[0]),
+        0 => Err(Vec::new()),
+        _ => Err(pasujace),
+    }
+}
+
+fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowania {
+    let mut akcja: Option<Akcja> = None;
+    let mut grupa: Option<&'static str> = None;
+    let mut extras: Vec<String> = Vec::new();
+    let mut po_kresce = false;
+    let mut i = 0usize;
+    while i < argv.len() {
+        let arg = argv[i].as_str();
+        i += 1;
+        if po_kresce {
+            extras.push(arg.to_owned());
+            continue;
+        }
+        if arg == "--" {
+            po_kresce = true;
+            continue;
+        }
+        if arg == "-h" {
+            return WynikParsowania::Wyjscie {
+                tekst: pomoz_tekst(z),
+                blad: false,
+                kod: 0,
+            };
+        }
+        if let Some(reszta) = arg.strip_prefix("-h")
+            && !reszta.is_empty()
+        {
+            let wiadomosc = wiadomosc_argumentu(
+                z,
+                "-h/--help",
+                &format!("ignored explicit argument {}", system::repr_napisu(reszta)),
+            );
+            return WynikParsowania::Wyjscie {
+                tekst: blad_argparse(z, &wiadomosc),
+                blad: true,
+                kod: 2,
+            };
+        }
+        if !arg.starts_with("--") {
+            extras.push(arg.to_owned());
+            continue;
+        }
+        let (opcja, wartosc_wprost) = match arg.split_once('=') {
+            Some((o, w)) => (o, Some(w)),
+            None => (arg, None),
+        };
+        let opcja = match dopasuj_dluga(opcja) {
+            Ok(o) => o,
+            Err(pasujace) if pasujace.is_empty() => {
+                extras.push(arg.to_owned());
+                continue;
+            }
+            Err(pasujace) => {
+                let szablon = z.tlumacz("ambiguous option: %(option)s could match %(matches)s");
+                let pasujace_tekst = pasujace.join(", ");
+                let wiadomosc = szablon
+                    .replace("%(option)s", opcja)
+                    .replace("%(matches)s", pasujace_tekst.as_str());
+                return WynikParsowania::Wyjscie {
+                    tekst: blad_argparse(z, &wiadomosc),
+                    blad: true,
+                    kod: 2,
+                };
+            }
+        };
+        if opcja == "--help" {
+            if let Some(w) = wartosc_wprost {
+                let wiadomosc = wiadomosc_argumentu(
+                    z,
+                    "-h/--help",
+                    &format!("ignored explicit argument {}", system::repr_napisu(w)),
+                );
+                return WynikParsowania::Wyjscie {
+                    tekst: blad_argparse(z, &wiadomosc),
+                    blad: true,
+                    kod: 2,
+                };
+            }
+            return WynikParsowania::Wyjscie {
+                tekst: pomoz_tekst(z),
+                blad: false,
+                kod: 0,
+            };
+        }
+        if opcja != "--restart"
+            && let Some(w) = wartosc_wprost
+        {
+            let wiadomosc = wiadomosc_argumentu(
+                z,
+                opcja,
+                &format!("ignored explicit argument {}", system::repr_napisu(w)),
+            );
+            return WynikParsowania::Wyjscie {
+                tekst: blad_argparse(z, &wiadomosc),
+                blad: true,
+                kod: 2,
+            };
+        }
+        if let Some(poprzednia) = grupa
+            && poprzednia != opcja
+        {
+            let wiadomosc = format!("argument {opcja}: not allowed with argument {poprzednia}");
+            return WynikParsowania::Wyjscie {
+                tekst: blad_argparse(z, &wiadomosc),
+                blad: true,
+                kod: 2,
+            };
+        }
+        grupa = Some(opcja);
+        match opcja {
+            "--status" => akcja = Some(Akcja::Status),
+            "--stop" => akcja = Some(Akcja::Stop),
+            "--wznow" => akcja = Some(Akcja::Wznow),
+            "--restart" => {
+                let wartosc = match wartosc_wprost {
+                    Some(w) => w.to_owned(),
+                    None => match argv.get(i) {
+                        Some(w) if !wyglada_na_opcje(w) => {
+                            i += 1;
+                            w.clone()
+                        }
+                        _ => {
+                            let wiadomosc =
+                                wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
+                            return WynikParsowania::Wyjscie {
+                                tekst: blad_argparse(z, &wiadomosc),
+                                blad: true,
+                                kod: 2,
+                            };
+                        }
+                    },
+                };
+                akcja = Some(Akcja::Restart(wartosc));
+            }
+            _ => {}
+        }
+    }
+    if !extras.is_empty() {
+        let szablon = z.tlumacz("unrecognized arguments: %s");
+        let extras_tekst = extras.join(" ");
+        let wiadomosc = szablon.replace("%s", extras_tekst.as_str());
+        return WynikParsowania::Wyjscie {
+            tekst: blad_argparse(z, &wiadomosc),
+            blad: true,
+            kod: 2,
         };
     }
-    if argv.len() == 2 && argv[0] == "--restart" {
-        return Ok(Akcja::Restart(argv[1].clone()));
-    }
-    Err("jarvo serwis: nierozpoznane argumenty".to_owned())
+    WynikParsowania::Akcja(akcja.unwrap_or(Akcja::Serwis))
 }
 
 fn stop_z_polecenia(u: &Uklad, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
@@ -4727,13 +5500,25 @@ fn stop_z_polecenia(u: &Uklad, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerw
 
 /// `jarvo serwis`: nadzorca na pierwszym planie albo polecenia do działającego nadzorcy.
 pub fn main(argv: &[String], z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
-    let akcja = match parsuj_argumenty(argv) {
-        Ok(a) => a,
-        Err(e) => {
-            z.wypisz(&e, true);
-            return 2;
+    main_z_wynikiem(argv, z, przerwanie).kod
+}
+
+/// Wynik `main` z informacją o `SystemExit` z argparse (pomoc i błędy argumentów).
+pub fn main_z_wynikiem(argv: &[String], z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> WynikMain {
+    let akcja = match parsuj_argumenty(argv, z) {
+        WynikParsowania::Akcja(a) => a,
+        WynikParsowania::Wyjscie { tekst, blad, kod } => {
+            z.wypisz(&tekst, blad);
+            return WynikMain { kod, wyjscie: true };
         }
     };
+    WynikMain {
+        kod: wykonaj_main(akcja, z, przerwanie),
+        wyjscie: false,
+    }
+}
+
+fn wykonaj_main(akcja: Akcja, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
     let u = match z.uklad() {
         Ok(u) => u,
         Err(e) => {
