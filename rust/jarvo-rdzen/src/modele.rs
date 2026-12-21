@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::manifest::{prawdziwa, tekst_pythona};
@@ -197,8 +197,8 @@ pub fn zainstaluj<E: From<Blad>>(
     let opis = opis(nazwa, model)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZRODLO), opis.as_bytes(), None, 20)?;
     let znacznik = znacznik(model)?;
-    let json = serde_json::to_string_pretty(&znacznik)
-        .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
+    let json =
+        serde_json::to_string_pretty(&znacznik).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     let json = format!("{json}\n");
     crate::przenosne::zapisz_atomowo(&kat.join(ZNACZNIK), json.as_bytes(), None, 20)?;
     let wpis = wpis_spisu(nazwa, model, &tekst(&kat))?;
@@ -237,11 +237,13 @@ mod testy {
         let m = model();
         let kat = katalog(&baza, &m).unwrap();
         let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), Blad> { logi.push(t.to_owned()); Ok(()) };
+        let mut log = |t: &str| -> Result<(), Blad> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
         let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
-        let (_wpis, zmiana) =
-            zainstaluj("matcha-pl", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap();
+        let (_wpis, zmiana) = zainstaluj("matcha-pl", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap();
         assert!(zmiana);
         assert_eq!(logi, vec!["model matcha-pl: 2 plików, 0 MB (rewizja 93744740ae64)".to_owned()]);
         assert_eq!(
@@ -276,12 +278,7 @@ mod testy {
         assert!(!gotowy(&kat, &m).unwrap());
         fs::write(kat.join(ZNACZNIK), "{}").unwrap();
         assert!(!gotowy(&kat, &m).unwrap());
-        assert_eq!(
-            znacznik(&json!({"pliki": [{"sha256": "s"}]}))
-                .unwrap_err()
-                .to_string(),
-            "'cel'"
-        );
+        assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
     }
 
     #[test]
@@ -292,17 +289,14 @@ mod testy {
         let kat = katalog(&baza, &m).unwrap();
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { Ok(()) };
         let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
-        let mut log =
-            |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
-        let err =
-            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
+        let mut log = |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
+        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
         assert_eq!(err.to_string(), "przerwano");
         let mut log = |_: &str| -> Result<(), Blad> { Ok(()) };
         let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> {
             Err(Blad::komunikat(Rodzaj::Model, "suma sha256 się nie zgadza"))
         };
-        let err =
-            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
+        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
         assert!(matches!(err, Blad::Komunikat { rodzaj: Rodzaj::Model, .. }));
         assert!(!kat.join(ZRODLO).exists() && !kat.join(ZNACZNIK).exists());
         let brak = json!({});
