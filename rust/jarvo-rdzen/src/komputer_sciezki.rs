@@ -118,6 +118,7 @@ static NAZWA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w][\w .,:/+(
 pub enum BladSciezki {
     Wiadomosc(String),
     BrakParametru { nazwa: String, tajny: bool },
+    Indeks,
     Blad(Blad),
 }
 
@@ -132,6 +133,7 @@ impl std::fmt::Display for BladSciezki {
         match self {
             BladSciezki::Wiadomosc(tekst) => f.write_str(tekst),
             BladSciezki::BrakParametru { nazwa, .. } => f.write_str(nazwa),
+            BladSciezki::Indeks => f.write_str("list index out of range"),
             BladSciezki::Blad(blad) => blad.fmt(f),
         }
     }
@@ -1169,7 +1171,7 @@ pub fn opcjonalny(nazwa: Option<&str>, napis: &str, w_dialogu: bool) -> bool {
 pub fn wpis_kroku(
     krok: &Value,
     cel: Option<&Value>,
-    adres_przed: &str,
+    adres_przed: Option<&str>,
     adres_po: &str,
 ) -> Result<Map<String, Value>, BladSciezki> {
     let (nazwa, mut a, pola) = rozbierz(krok)?;
@@ -1238,7 +1240,7 @@ pub fn wpis_kroku(
         let url = czysty_adres(&tekst_lub_pusty(a.get("url")));
         a.insert("url".to_owned(), Value::String(url));
     }
-    let domena_przed = domena(adres_przed);
+    let domena_przed = domena(adres_przed.unwrap_or(""));
     let mut domena_kroku = domena_przed;
     if nazwa.as_deref() == Some("navigate") {
         let url = a.get("url").cloned().unwrap_or(Value::Null);
@@ -1249,7 +1251,13 @@ pub fn wpis_kroku(
     }
     let mut wpis = Map::new();
     wpis.insert("krok".to_owned(), Value::Object(zloz(nazwa.as_deref(), a, pola)));
-    wpis.insert("adres_przed".to_owned(), Value::String(adres_przed.to_owned()));
+    wpis.insert(
+        "adres_przed".to_owned(),
+        match adres_przed {
+            Some(s) => Value::String(s.to_owned()),
+            None => Value::Null,
+        },
+    );
     wpis.insert("domena".to_owned(), Value::String(domena_kroku));
     if !adres_po.is_empty() {
         wpis.insert("po_adres".to_owned(), Value::String(czysty_adres(adres_po)));
@@ -1552,10 +1560,30 @@ pub fn odcinek(nagranie: &[Value], od: Option<i64>) -> Result<Vec<Value>, BladSc
     Ok(nagranie[start..].to_vec())
 }
 
-fn wycinek_od(lista: &[Value], start: i64) -> Vec<Value> {
-    let n = lista.len() as i64;
+fn wycinek_od(lista: &[Value], start: i128) -> Vec<Value> {
+    let n = lista.len() as i128;
     let s = if start < 0 { (n + start).max(0) } else { start.min(n) };
     lista[s as usize..].to_vec()
+}
+
+/// Indeks z Pythona: ujemny liczy od końca, poza listą to `IndexError`.
+fn indeks_pythona(dlugosc: usize, indeks: i64) -> Result<usize, BladSciezki> {
+    let n = dlugosc as i128;
+    let i = i128::from(indeks);
+    let idx = if i < 0 { n + i } else { i };
+    if (0..n).contains(&idx) {
+        Ok(idx as usize)
+    } else {
+        Err(BladSciezki::Indeks)
+    }
+}
+
+/// Koniec wycinka `lista[:koniec]` z Pythona (ujemny liczy od końca, poza zakresem przycina).
+fn koniec_plastra(dlugosc: usize, koniec: i64) -> usize {
+    let n = dlugosc as i128;
+    let k = i128::from(koniec);
+    let e = if k < 0 { n + k } else { k.min(n) };
+    e.clamp(0, n) as usize
 }
 
 /// Kroki ścieżki z wpisów nagrania: zaczyna od przejścia pod adres (`start`), parametry jako znaczniki.
@@ -1972,7 +2000,7 @@ pub fn opis_sciezki(sc: &Value, z_krokami: bool) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paczka {
     pub steps: Vec<Value>,
-    pub mapa: Vec<(usize, &'static str)>,
+    pub mapa: Vec<(i64, &'static str)>,
     pub opcja: bool,
 }
 
@@ -2020,8 +2048,16 @@ pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Pa
         opcja: false,
     };
     let mut czekaj_po = String::new();
-    let start = (od - 1).max(0) as usize;
-    for (i, wpis_val) in kroki.iter().enumerate().skip(start) {
+    let n = kroki.len() as i128;
+    let mut i = i128::from(od) - 1;
+    while i < n {
+        let idx = if i < 0 { n + i } else { i };
+        if !(0..n).contains(&idx) {
+            return Err(BladSciezki::Indeks);
+        }
+        let idx = idx as usize;
+        let i_liczba = i64::try_from(i).map_err(|_| BladSciezki::Indeks)?;
+        let wpis_val = &kroki[idx];
         let wpis = wpis_val.as_object();
         let krok_val = wpis.and_then(|m| m.get("krok")).cloned().unwrap_or(Value::Null);
         let krok_map = wypelnij(&krok_val, wartosci, &tajne, false)?;
@@ -2034,9 +2070,10 @@ pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Pa
             }
             paczki.push(Paczka {
                 steps: vec![Value::Object(zloz(nazwa.as_deref(), a, pola))],
-                mapa: vec![(i, "krok")],
+                mapa: vec![(i_liczba, "krok")],
                 opcja: true,
             });
+            i += 1;
             continue;
         }
         if szuka && !pola.contains_key("timeout_ms") {
@@ -2053,14 +2090,15 @@ pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Pa
                 let mut step = Map::new();
                 step.insert("wait_for".to_owned(), Value::Object(warunek));
                 biezaca.steps.push(Value::Object(step));
-                biezaca.mapa.push((i, "po"));
+                biezaca.mapa.push((i_liczba, "po"));
             } else {
                 pola.insert("wait_for".to_owned(), Value::Object(warunek));
             }
         }
         biezaca.steps.push(Value::Object(zloz(nazwa.as_deref(), a, pola)));
-        biezaca.mapa.push((i, "krok"));
+        biezaca.mapa.push((i_liczba, "krok"));
         czekaj_po = tekst_lub_pusty(wpis.and_then(|m| m.get("po")));
+        i += 1;
     }
     if biezaca.steps.len() >= MAKS_PACZKA - 1 {
         zamknij_paczke(&mut paczki, &mut biezaca);
@@ -2072,7 +2110,7 @@ pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Pa
         let mut step = Map::new();
         step.insert("wait_for".to_owned(), Value::Object(warunek));
         biezaca.steps.push(Value::Object(step));
-        biezaca.mapa.push((kroki.len(), "po"));
+        biezaca.mapa.push((kroki.len() as i64, "po"));
     }
     if sc_map.and_then(|m| m.get("sprawdz")).is_some_and(prawda) {
         let sprawdz_tekst = tekst_lub_pusty(sc_map.and_then(|m| m.get("sprawdz")));
@@ -2083,7 +2121,7 @@ pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Pa
         let mut step = Map::new();
         step.insert("wait_for".to_owned(), Value::Object(warunek));
         biezaca.steps.push(Value::Object(step));
-        biezaca.mapa.push((kroki.len(), "sprawdz"));
+        biezaca.mapa.push((kroki.len() as i64, "sprawdz"));
     }
     zamknij_paczke(&mut paczki, &mut biezaca);
     Ok(paczki)
@@ -2194,7 +2232,7 @@ pub fn odtworz<E: From<BladSciezki>>(
     for (k, v) in wartosci_wejsciowe {
         wartosci.insert(k.clone(), v.clone());
     }
-    let wycinek = wycinek_od(&kroki, od - 1);
+    let wycinek = wycinek_od(&kroki, i128::from(od) - 1);
     let mut zbior_brak: HashSet<String> = HashSet::new();
     for k in &wycinek {
         if let Some(krok_val) = k.as_object().and_then(|m| m.get("krok")) {
@@ -2213,7 +2251,7 @@ pub fn odtworz<E: From<BladSciezki>>(
         .collect();
     brak.sort();
     if !brak.is_empty() {
-        wynik.insert("stop".to_owned(), Value::from(od - 1));
+        wynik.insert("stop".to_owned(), Value::from(od.saturating_sub(1)));
         wynik.insert("rodzaj".to_owned(), Value::String("parametr".to_owned()));
         wynik.insert(
             "powod".to_owned(),
@@ -2306,9 +2344,15 @@ pub fn odtworz<E: From<BladSciezki>>(
             .unwrap_or_else(|| "brak odpowiedzi".to_owned());
         wynik.insert("skrot_nie".to_owned(), Value::String(skrot_nie));
     }
-    let start_idx = (od - 1).max(0) as usize;
-    let mut tajny_stop: Option<usize> = None;
-    for (i, krok_wpis) in kroki.iter().enumerate().skip(start_idx) {
+    let n = kroki.len() as i128;
+    let mut i = i128::from(od) - 1;
+    let mut tajny_stop: Option<i64> = None;
+    while i < n {
+        let idx = if i < 0 { n + i } else { i };
+        if !(0..n).contains(&idx) {
+            return Err(BladSciezki::Indeks.into());
+        }
+        let krok_wpis = &kroki[idx as usize];
         let krok_val = krok_wpis
             .as_object()
             .and_then(|m| m.get("krok"))
@@ -2316,15 +2360,16 @@ pub fn odtworz<E: From<BladSciezki>>(
             .unwrap_or(Value::Null);
         let zn = znaczniki(&krok_val);
         if zn.iter().any(|n| tajne.contains(n) && !wartosci.contains_key(n)) {
-            tajny_stop = Some(i);
+            tajny_stop = Some(i64::try_from(i).map_err(|_| BladSciezki::Indeks)?);
             break;
         }
+        i += 1;
     }
-    let koniec = tajny_stop.unwrap_or(kroki.len());
+    let koniec = tajny_stop.unwrap_or(kroki.len() as i64);
     let mut sc_czesc = sc_map.cloned().unwrap_or_default();
     sc_czesc.insert(
         "kroki".to_owned(),
-        Value::Array(kroki[..koniec.min(kroki.len())].to_vec()),
+        Value::Array(kroki[..koniec_plastra(kroki.len(), koniec)].to_vec()),
     );
     if tajny_stop.is_some() {
         sc_czesc.remove("sprawdz");
@@ -2332,8 +2377,8 @@ pub fn odtworz<E: From<BladSciezki>>(
     let sc_czesc_val = Value::Object(sc_czesc);
     let mut ponowienia = PONOWIENIA;
     let mut biezacy_od = od;
-    while koniec as i64 >= biezacy_od {
-        let mut ponow: Option<usize> = None;
+    while koniec >= biezacy_od {
+        let mut ponow: Option<i64> = None;
         let paczki = plan(&sc_czesc_val, &wartosci, biezacy_od)?;
         for (n, p) in paczki.iter().enumerate() {
             let mut args = Map::new();
@@ -2353,8 +2398,8 @@ pub fn odtworz<E: From<BladSciezki>>(
             let s = strukturalne(&w);
             wynik.insert("wynik".to_owned(), w);
             if !s.contains_key("steps") {
-                let stop = p.mapa.first().map(|(i, _)| (*i).min(kroki.len())).unwrap_or(0);
-                wynik.insert("stop".to_owned(), Value::from(stop as i64));
+                let stop = p.mapa.first().map(|(i, _)| (*i).min(kroki.len() as i64)).unwrap_or(0);
+                wynik.insert("stop".to_owned(), Value::from(stop));
                 wynik.insert("rodzaj".to_owned(), Value::String("cel".to_owned()));
                 wynik.insert("powod".to_owned(), Value::String(format_bledu(&Value::Object(s), 400)));
                 break;
@@ -2370,12 +2415,12 @@ pub fn odtworz<E: From<BladSciezki>>(
                 let (i, rodzaj) = p.mapa[j as usize];
                 if pole_prawda_wartosc(r, "ok") {
                     if rodzaj == "krok" {
-                        dopisz_lista(&mut wynik, "wykonane", Value::from(i as i64));
+                        dopisz_lista(&mut wynik, "wykonane", Value::from(i));
                     }
                     continue;
                 }
                 if p.opcja && !pole_prawda_wartosc(r, "decision") {
-                    dopisz_lista(&mut wynik, "pominiete", Value::from(i as i64));
+                    dopisz_lista(&mut wynik, "pominiete", Value::from(i));
                     continue;
                 }
                 let zmieniona = r.as_object().is_some_and(|m| {
@@ -2416,7 +2461,7 @@ pub fn odtworz<E: From<BladSciezki>>(
                     wynik.insert("rodzaj".to_owned(), Value::String("cel".to_owned()));
                 }
                 wynik.insert("powod".to_owned(), Value::String(opis));
-                wynik.insert("stop".to_owned(), Value::from(i as i64));
+                wynik.insert("stop".to_owned(), Value::from(i));
                 break;
             }
             if ponow.is_some() || wynik.get("stop").is_some_and(|v| !v.is_null()) {
@@ -2426,13 +2471,14 @@ pub fn odtworz<E: From<BladSciezki>>(
         if ponow.is_none() {
             break;
         }
-        biezacy_od = ponow.unwrap() as i64 + 1;
+        biezacy_od = ponow.unwrap() + 1;
         czekaj_sygnal(PRZERWA_PONOWIENIA * (PONOWIENIA - ponowienia) as f64, przerwanie)?;
     }
     if !wynik.get("stop").is_some_and(|v| !v.is_null()) {
         match tajny_stop {
             Some(ts) => {
-                let krok_val = kroki[ts]
+                let idx = indeks_pythona(kroki.len(), ts)?;
+                let krok_val = kroki[idx]
                     .as_object()
                     .and_then(|m| m.get("krok"))
                     .cloned()
@@ -2443,7 +2489,7 @@ pub fn odtworz<E: From<BladSciezki>>(
                     .filter(|n| tajne.contains(n) && !wartosci.contains_key(n))
                     .collect();
                 brak.sort();
-                wynik.insert("stop".to_owned(), Value::from(ts as i64));
+                wynik.insert("stop".to_owned(), Value::from(ts));
                 wynik.insert("rodzaj".to_owned(), Value::String("parametr".to_owned()));
                 wynik.insert(
                     "powod".to_owned(),
@@ -2474,6 +2520,15 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
     use serde_json::json;
+
+    fn wpis_kroku(
+        krok: &Value,
+        cel: Option<&Value>,
+        adres_przed: &str,
+        adres_po: &str,
+    ) -> Result<Map<String, Value>, BladSciezki> {
+        super::wpis_kroku(krok, cel, Some(adres_przed), adres_po)
+    }
 
     fn mapa(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
@@ -3524,5 +3579,148 @@ mod testy {
         assert!(linie[0].contains("użycia 0, naprawy 0"));
         assert!(linie.iter().any(|l| l.contains("klik „Akceptuję” (opcjonalny)")));
         assert!(linie.iter().any(|l| l.contains("na końcu na stronie: „Znaleźliśmy”")));
+    }
+
+    fn sc_plan() -> Value {
+        json!({
+            "nazwa": "x",
+            "kroki": [
+                {"krok": {"click": {"text": "a"}}},
+                {"krok": {"click": {"text": "b"}}},
+                {"krok": {"click": {"text": "c"}}}
+            ],
+            "parametry": {}
+        })
+    }
+
+    #[test]
+    fn plan_podpisane_numery_i_ujemne_od() {
+        let sc = sc_plan();
+        let paczki = plan(&sc, &Map::new(), 0).unwrap();
+        let mapa: Vec<(i64, &str)> = paczki.iter().flat_map(|p| p.mapa.iter().copied()).collect();
+        assert_eq!(mapa, vec![(-1, "krok"), (0, "krok"), (1, "krok"), (2, "krok")]);
+        let paczki = plan(&sc, &Map::new(), -1).unwrap();
+        let mapa: Vec<(i64, &str)> = paczki.iter().flat_map(|p| p.mapa.iter().copied()).collect();
+        assert_eq!(
+            mapa,
+            vec![(-2, "krok"), (-1, "krok"), (0, "krok"), (1, "krok"), (2, "krok")]
+        );
+        assert!(matches!(
+            plan(&sc, &Map::new(), -3).unwrap_err(),
+            BladSciezki::Indeks
+        ));
+        assert!(matches!(
+            plan(&json!({"kroki": [], "parametry": {}}), &Map::new(), 0).unwrap_err(),
+            BladSciezki::Indeks
+        ));
+        assert!(plan(&json!({"kroki": [], "parametry": {}}), &Map::new(), 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn odtworz_podpisane_numery_i_ujemne_od() {
+        let sc = sc_plan();
+        let mut przer = przerwanie();
+        let mut u = Udawany::nowy();
+        let wynik = odtworz::<BladSciezki>(
+            &sc,
+            &Map::new(),
+            0,
+            &mut |a| u.wywolaj(a),
+            None,
+            false,
+            &mut przer,
+        )
+        .unwrap();
+        assert_eq!(wynik.get("ok"), Some(&Value::Bool(true)));
+        assert_eq!(wynik.get("wykonane"), Some(&json!([-1, 0, 1, 2])));
+        assert_eq!(u.wywolania.len(), 1);
+        let mut u = Udawany::nowy();
+        let wynik = odtworz::<BladSciezki>(
+            &sc,
+            &Map::new(),
+            -1,
+            &mut |a| u.wywolaj(a),
+            None,
+            false,
+            &mut przer,
+        )
+        .unwrap();
+        assert_eq!(wynik.get("ok"), Some(&Value::Bool(true)));
+        assert_eq!(wynik.get("wykonane"), Some(&json!([-2, -1, 0, 1, 2])));
+        assert!(matches!(
+            odtworz::<BladSciezki>(
+                &sc,
+                &Map::new(),
+                -3,
+                &mut |a| u.wywolaj(a),
+                None,
+                false,
+                &mut przer
+            )
+            .unwrap_err(),
+            BladSciezki::Indeks
+        ));
+        assert!(matches!(
+            odtworz::<BladSciezki>(
+                &json!({"kroki": [], "parametry": {}}),
+                &Map::new(),
+                0,
+                &mut |a| u.wywolaj(a),
+                None,
+                false,
+                &mut przer
+            )
+            .unwrap_err(),
+            BladSciezki::Indeks
+        ));
+        let sc_brak = json!({"kroki": [{"krok": {"click": {"text": "{x}"}}}], "parametry": {}});
+        let wynik = odtworz::<BladSciezki>(
+            &sc_brak,
+            &Map::new(),
+            0,
+            &mut |a| u.wywolaj(a),
+            None,
+            false,
+            &mut przer,
+        )
+        .unwrap();
+        assert_eq!(wynik.get("stop"), Some(&json!(-1)));
+        assert_eq!(wynik.get("rodzaj").and_then(Value::as_str), Some("parametr"));
+        let sc_tajne = json!({
+            "kroki": [
+                {"krok": {"click": {"text": "a"}}},
+                {"krok": {"type_text": {"text": "{haslo}"}}}
+            ],
+            "parametry": {"haslo": {"tajny": true}}
+        });
+        let mut u = Udawany::nowy();
+        let wynik = odtworz::<BladSciezki>(
+            &sc_tajne,
+            &Map::new(),
+            0,
+            &mut |a| u.wywolaj(a),
+            None,
+            false,
+            &mut przer,
+        )
+        .unwrap();
+        assert_eq!(wynik.get("stop"), Some(&json!(-1)));
+        assert_eq!(wynik.get("wykonane"), Some(&json!([])));
+        assert_eq!(wynik.get("paczki"), Some(&json!(0)));
+    }
+
+    #[test]
+    fn wpis_kroku_none_i_domyslny_adres() {
+        let krok = json!({"click": {"text": "x"}});
+        let wpis = super::wpis_kroku(&krok, None, None, "").unwrap();
+        assert_eq!(wpis.get("adres_przed"), Some(&Value::Null));
+        assert_eq!(wpis.get("domena").and_then(Value::as_str), Some(""));
+        let wpis = super::wpis_kroku(&krok, None, Some("https://www.olx.pl/"), "").unwrap();
+        assert_eq!(
+            wpis.get("adres_przed").and_then(Value::as_str),
+            Some("https://www.olx.pl/")
+        );
+        assert_eq!(wpis.get("domena").and_then(Value::as_str), Some("olx.pl"));
+        assert!(!wpis.contains_key("po_adres"));
     }
 }
