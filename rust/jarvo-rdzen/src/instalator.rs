@@ -1668,7 +1668,7 @@ impl Strumien {
     ) -> Result<bool, BladI> {
         match self {
             Strumien::Http(gniazdo) => wyslij_http(gniazdo, dane, deadline, przerwanie),
-            Strumien::Tls { gniazdo, polaczenie } => wyslij_tls(&mut **polaczenie, gniazdo, dane, deadline, przerwanie),
+            Strumien::Tls { gniazdo, polaczenie } => wyslij_tls(polaczenie, gniazdo, dane, deadline, przerwanie),
         }
     }
 
@@ -1680,9 +1680,7 @@ impl Strumien {
     ) -> Result<StanIo, BladI> {
         match self {
             Strumien::Http(gniazdo) => czytaj_http(gniazdo, bufor, deadline, przerwanie),
-            Strumien::Tls { gniazdo, polaczenie } => {
-                czytaj_tls(&mut **polaczenie, gniazdo, bufor, deadline, przerwanie)
-            }
+            Strumien::Tls { gniazdo, polaczenie } => czytaj_tls(polaczenie, gniazdo, bufor, deadline, przerwanie),
         }
     }
 }
@@ -1896,7 +1894,12 @@ impl<'a> BuforHttp<'a> {
     }
 
     fn wyslij(&mut self, dane: &[u8]) -> Result<bool, BladI> {
-        let Self { strumien, deadline, przerwanie, .. } = self;
+        let Self {
+            strumien,
+            deadline,
+            przerwanie,
+            ..
+        } = self;
         strumien.wyslij(dane, *deadline, &mut **przerwanie)
     }
 
@@ -2032,7 +2035,11 @@ struct OdpowiedzHttp {
 }
 
 fn odpowiedz_http(kod: i64, tresc: Option<Value>, przekierowanie: Option<String>) -> Option<OdpowiedzHttp> {
-    Some(OdpowiedzHttp { kod, tresc, przekierowanie })
+    Some(OdpowiedzHttp {
+        kod,
+        tresc,
+        przekierowanie,
+    })
 }
 
 fn zapytaj_http_raz(
@@ -2149,11 +2156,7 @@ fn zapytaj_http_raz(
     let dane = if gzip {
         let mut dek = Vec::new();
         let mut gz = GzDecoder::new(&cialo[..]).take(LIMIT_HTTP as u64);
-        if gz.read_to_end(&mut dek).is_ok() {
-            dek
-        } else {
-            cialo
-        }
+        if gz.read_to_end(&mut dek).is_ok() { dek } else { cialo }
     } else {
         cialo
     };

@@ -1394,10 +1394,7 @@ fn program_narzedzia_znajduje_plik_bez_bitu_wykonywalnego() {
     let app = app_z_manifestem(&t, &manifest_min());
     let mut st = Stan::nowy(u, &app, false, false, false, false, Some("linux-x64".into())).unwrap();
     st.narz = json!({"git": {"bin": [katalog.to_string_lossy()]}});
-    assert_eq!(
-        st.program_narzedzia("git", "git", WINDOWS).unwrap(),
-        Some(program)
-    );
+    assert_eq!(st.program_narzedzia("git", "git", WINDOWS).unwrap(), Some(program));
 }
 
 #[test]
