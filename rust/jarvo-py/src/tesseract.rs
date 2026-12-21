@@ -52,10 +52,7 @@ fn zmienne_os(py: Python<'_>) -> PyResult<Vec<(String, String)>> {
 }
 
 fn wywolaj_log(obiekt: &Bound<'_, PyAny>, tekst: &str) -> Result<(), BladWywolania> {
-    obiekt
-        .call1((tekst,))
-        .map(|_| ())
-        .map_err(BladWywolania)
+    obiekt.call1((tekst,)).map(|_| ()).map_err(BladWywolania)
 }
 
 /// SHA-256 pliku jako 64 znaki hex.
@@ -84,11 +81,7 @@ fn wersja(py: Python<'_>, app: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// `<program>/narzedzia/tesseract/<12 znaków sha256 locka>`.
 #[pyfunction]
-fn katalog<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    app: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn katalog<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, app: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let kat = py_wynik(py, rdzen::katalog(&u, &app))?;
@@ -126,11 +119,7 @@ fn katalogi_tessdata<'py>(py: Python<'py>, kat: &Bound<'py, PyAny>) -> PyResult<
 /// Konfiguracje paczki obok języków z modelu, języki paczki usunięte. True = coś zmieniono.
 #[pyfunction]
 #[pyo3(signature = (kat, modele, log=None))]
-fn _porzadki(
-    kat: &Bound<'_, PyAny>,
-    modele: &Bound<'_, PyAny>,
-    log: Option<&Bound<'_, PyAny>>,
-) -> PyResult<bool> {
+fn _porzadki(kat: &Bound<'_, PyAny>, modele: &Bound<'_, PyAny>, log: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
     let kat = sciezka_z(kat)?;
     let modele = sciezka_z(modele)?;
     let log = match log {
@@ -197,22 +186,14 @@ fn zainstalowany(py: Python<'_>, u: &Bound<'_, PyAny>, app: &Bound<'_, PyAny>) -
 
 /// (wszystkie paczki, sama paczka tesseract) w bajtach z pixi.lock.
 #[pyfunction]
-fn rozmiary_paczek(
-    py: Python<'_>,
-    app: &Bound<'_, PyAny>,
-    platforma: &str,
-) -> PyResult<(i64, i64)> {
+fn rozmiary_paczek(py: Python<'_>, app: &Bound<'_, PyAny>, platforma: &str) -> PyResult<(i64, i64)> {
     let app = sciezka_z(app)?;
     py_wynik(py, rdzen::rozmiary_paczek(&app, platforma))
 }
 
 /// (cache pixi, środowisko w czasie instalacji, środowisko po porządkach) w bajtach z pixi.lock.
 #[pyfunction]
-fn miejsce(
-    py: Python<'_>,
-    app: &Bound<'_, PyAny>,
-    platforma: &str,
-) -> PyResult<(i64, i64, i64)> {
+fn miejsce(py: Python<'_>, app: &Bound<'_, PyAny>, platforma: &str) -> PyResult<(i64, i64, i64)> {
     let app = sciezka_z(app)?;
     py_wynik(py, rdzen::miejsce(&app, platforma))
 }
@@ -229,11 +210,7 @@ fn sprzatnij_cache(py: Python<'_>, u: &Bound<'_, PyAny>, log: Py<PyAny>) -> PyRe
 
 /// configs/, tessconfigs/ i pdf.ttf z paczki do katalogu języków (tylko przy innej treści).
 #[pyfunction]
-fn _kopiuj_konfiguracje(
-    py: Python<'_>,
-    zrodlo: &Bound<'_, PyAny>,
-    cel: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _kopiuj_konfiguracje(py: Python<'_>, zrodlo: &Bound<'_, PyAny>, cel: &Bound<'_, PyAny>) -> PyResult<bool> {
     let zrodlo = sciezka_z(zrodlo)?;
     let cel = sciezka_z(cel)?;
     py_wynik(py, rdzen::kopiuj_konfiguracje(&zrodlo, &cel))
@@ -319,10 +296,7 @@ fn dodaj_zainstaluj(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let linecache = py.import("linecache")?;
     let cache = linecache.getattr("cache")?;
     let linie = PyList::new(py, ZRODLO_ZAINSTALUJ.split_inclusive('\n'))?;
-    cache.set_item(
-        nazwa_pliku,
-        (ZRODLO_ZAINSTALUJ.len(), py.None(), linie, nazwa_pliku),
-    )?;
+    cache.set_item(nazwa_pliku, (ZRODLO_ZAINSTALUJ.len(), py.None(), linie, nazwa_pliku))?;
     Ok(())
 }
 

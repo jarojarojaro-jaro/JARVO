@@ -36,7 +36,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::przenosne::{self, nowe_linie, Zamek};
+use crate::przenosne::{self, Zamek, nowe_linie};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::srodowisko;
 use crate::system;
@@ -153,10 +153,7 @@ pub fn katalog(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
     let app = system::pathlib(app.as_os_str());
     let lock = zlacz_wiele(&app, &[PROJEKT[0], PROJEKT[1], PROJEKT[2], "pixi.lock"]);
     let suma = sha256(&lock)?;
-    Ok(zlacz_wiele(
-        &u.program,
-        &["narzedzia", "tesseract", &suma[..12]],
-    ))
+    Ok(zlacz_wiele(&u.program, &["narzedzia", "tesseract", &suma[..12]]))
 }
 
 /// Katalog środowiska pixi w katalogu instalacji.
@@ -210,11 +207,7 @@ fn ustaw_do_zapisu(p: &Path) -> io::Result<()> {
 pub type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 
 /// Konfiguracje paczki obok języków z modelu, języki paczki usunięte. True = coś zmieniono.
-pub fn porzadki<E: From<Blad>>(
-    kat: &Path,
-    modele: &Path,
-    mut log: Option<Log<'_, E>>,
-) -> Result<bool, E> {
+pub fn porzadki<E: From<Blad>>(kat: &Path, modele: &Path, mut log: Option<Log<'_, E>>) -> Result<bool, E> {
     let mut zmiana = false;
     for tessdata in katalogi_tessdata(kat) {
         zmiana |= kopiuj_konfiguracje(&tessdata, &zlacz_wiele(&system::pathlib(modele.as_os_str()), &[MODEL]))?;
@@ -236,10 +229,7 @@ pub fn wpis_spisu(app: &Path, kat: &Path, modele: &Path) -> Result<Value, Blad> 
     let mut env = Map::new();
     env.insert(
         "TESSDATA_PREFIX".to_owned(),
-        Value::String(tekst(&zlacz_wiele(
-            &system::pathlib(modele.as_os_str()),
-            &[MODEL],
-        ))),
+        Value::String(tekst(&zlacz_wiele(&system::pathlib(modele.as_os_str()), &[MODEL]))),
     );
     let mut wpis = Map::new();
     wpis.insert("wersja".to_owned(), Value::String(wersja(app)?));
@@ -260,11 +250,7 @@ fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
 
 /// Środowisko pixi: bez PIXI_*, RATTLER_*, CONDA_* i MAMBA_* właściciela, zmienne z manifestu (PIXI_NO_TELEMETRY,
 /// PIXI_NO_CONFIG), cache i PIXI_HOME w katalogu Jarva.
-pub fn env_pixi(
-    u: &Uklad,
-    env_narzedzia: &[(String, String)],
-    baza: &[(String, String)],
-) -> Vec<(String, String)> {
+pub fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, String)]) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
     for (k, v) in baza {
         let duza = k.to_uppercase();
@@ -327,11 +313,7 @@ pub fn zainstalowany(u: &Uklad, app: &Path) -> Result<bool, Blad> {
 fn dopasuj_platforme_locka(linia: &str) -> Option<&str> {
     let reszta = linia.strip_prefix("      ")?;
     let (nazwa, reszta) = reszta.split_once(':')?;
-    if nazwa.is_empty()
-        || !nazwa
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
+    if nazwa.is_empty() || !nazwa.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return None;
     }
     if reszta.chars().all(system::py_isspace) {
@@ -437,13 +419,7 @@ pub fn rozmiary_paczek(app: &Path, platforma: &str) -> Result<(i64, i64), Blad> 
         .sum();
     let sam: i64 = adresy
         .iter()
-        .filter(|adres| {
-            adres
-                .rsplit('/')
-                .next()
-                .unwrap_or(adres)
-                .starts_with("tesseract-")
-        })
+        .filter(|adres| adres.rsplit('/').next().unwrap_or(adres).starts_with("tesseract-"))
         .map(|adres| rozmiary.get(adres).copied().unwrap_or(0))
         .sum();
     Ok((razem, sam))
@@ -463,19 +439,14 @@ pub fn miejsce(app: &Path, platforma: &str) -> Result<(i64, i64, i64), Blad> {
 fn zajety(blad: &Blad) -> bool {
     match blad {
         Blad::Komunikat {
-            rodzaj: Rodzaj::Zajety,
-            ..
+            rodzaj: Rodzaj::Zajety, ..
         } => true,
         Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::WouldBlock,
         _ => false,
     }
 }
 
-fn ponow(
-    op: impl Fn() -> io::Result<()>,
-    sciezka: &Path,
-    zostalo: &mut usize,
-) {
+fn ponow(op: impl Fn() -> io::Result<()>, sciezka: &Path, zostalo: &mut usize) {
     if op().is_ok() {
         return;
     }
@@ -532,10 +503,7 @@ fn usun_drzewo_ponow_wewnatrz(sciezka: &Path, meta: &fs::Metadata, zostalo: &mut
 fn usun_drzewo_ponow(sciezka: &Path, zostalo: &mut usize) -> Result<(), Blad> {
     let meta = fs::symlink_metadata(sciezka).map_err(|e| Blad::systemu(e, sciezka))?;
     if meta.file_type().is_symlink() {
-        return Err(Blad::komunikat(
-            Rodzaj::System,
-            "Cannot call rmtree on a symbolic link",
-        ));
+        return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
     }
     usun_drzewo_ponow_wewnatrz(sciezka, &meta, zostalo);
     Ok(())
@@ -552,10 +520,7 @@ fn usun_z_ponowieniem(op: impl Fn() -> io::Result<()>, sciezka: &Path) -> Result
 fn usun_drzewo(sciezka: &Path) -> Result<(), Blad> {
     let meta = fs::symlink_metadata(sciezka).map_err(|e| Blad::systemu(e, sciezka))?;
     if meta.file_type().is_symlink() {
-        return Err(Blad::komunikat(
-            Rodzaj::System,
-            "Cannot call rmtree on a symbolic link",
-        ));
+        return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
     }
     usun_drzewo_wewnatrz(sciezka, &meta)
 }
@@ -605,7 +570,9 @@ pub fn sprzatnij_cache<E: From<Blad>>(u: &Uklad, log: Log<'_, E>) -> Result<bool
     let blokada = match Zamek::new(&zamek_sciezka, false).zajmij(&mut || Ok(())) {
         Ok(blokada) => blokada,
         Err(blad) if zajety(&blad) => {
-            log("Tesseract: cache paczek pixi zostaje do następnej instalacji (drugi instalator właśnie instaluje Tesseracta)")?;
+            log(
+                "Tesseract: cache paczek pixi zostaje do następnej instalacji (drugi instalator właśnie instaluje Tesseracta)",
+            )?;
             return Ok(false);
         }
         Err(blad) => return Err(E::from(blad)),
@@ -627,11 +594,7 @@ pub fn sprzatnij_cache<E: From<Blad>>(u: &Uklad, log: Log<'_, E>) -> Result<bool
     Ok(zostalo == 0)
 }
 
-fn zbierz_pliki(
-    katalog: &Path,
-    wzgledna: &Path,
-    wynik: &mut Vec<(PathBuf, PathBuf)>,
-) -> Result<(), Blad> {
+fn zbierz_pliki(katalog: &Path, wzgledna: &Path, wynik: &mut Vec<(PathBuf, PathBuf)>) -> Result<(), Blad> {
     let wpisy = fs::read_dir(katalog).map_err(|e| Blad::systemu(e, katalog))?;
     for wpis in wpisy {
         let wpis = wpis.map_err(|e| Blad::systemu(e, katalog))?;
@@ -808,10 +771,7 @@ fn bez_sekretow(tekst: &str) -> String {
                 wynik.push_str(&tekst[znaki[i].0..po]);
                 wynik.push_str("***@");
                 let po_malpie = malpa + 1;
-                i = znaki
-                    .iter()
-                    .position(|(b, _)| *b >= po_malpie)
-                    .unwrap_or(znaki.len());
+                i = znaki.iter().position(|(b, _)| *b >= po_malpie).unwrap_or(znaki.len());
                 continue;
             }
         }
@@ -820,7 +780,6 @@ fn bez_sekretow(tekst: &str) -> String {
     }
     wynik
 }
-
 
 /// `_ANSI.sub("", tekst)` z hermes.py: kolory i czyszczenie linii poza logiem.
 fn usun_ansi(tekst: &str) -> String {
@@ -1075,15 +1034,11 @@ fn uruchom_strumien<E: From<Blad>>(
     let mut watki = Vec::new();
     if let Some(stdout) = proces.stdout.take() {
         let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || {
-            czytaj_linie_z_strumienia(stdout, nadawca)
-        }));
+        watki.push(thread::spawn(move || czytaj_linie_z_strumienia(stdout, nadawca)));
     }
     if let Some(stderr) = proces.stderr.take() {
         let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || {
-            czytaj_linie_z_strumienia(stderr, nadawca)
-        }));
+        watki.push(thread::spawn(move || czytaj_linie_z_strumienia(stderr, nadawca)));
     }
     drop(nadawca);
     let mut ogon: VecDeque<String> = VecDeque::new();
@@ -1146,10 +1101,7 @@ fn uruchom_strumien<E: From<Blad>>(
 
 /// Tesseract z pixi.lock do `<program>/narzedzia/tesseract/<skrót locka>`; zwraca (wpis narzedzia.json, czy
 /// coś zainstalowano). Gotowa instalacja (znacznik z tą samą sumą locka) = bez pixi i bez sieci.
-pub fn zainstaluj<E: From<Blad>>(
-    dane: &Instalacja<'_>,
-    log: Log<'_, E>,
-) -> Result<(Value, bool), E> {
+pub fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Result<(Value, bool), E> {
     let u = dane.u;
     let app = dane.app;
     let pixi = dane.pixi;
@@ -1176,10 +1128,7 @@ pub fn zainstaluj<E: From<Blad>>(
     if !system::pathlib(pixi.as_os_str()).is_file() {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Tesseract,
-            format!(
-                "brak programu pixi ({}): krok narzędzi się nie wykonał",
-                tekst(pixi)
-            ),
+            format!("brak programu pixi ({}): krok narzędzi się nie wykonał", tekst(pixi)),
         )));
     }
     let zamek_sciezka = zlacz(&system::pathlib(u.stan.as_os_str()), ZAMEK);
@@ -1226,12 +1175,7 @@ pub fn zainstaluj<E: From<Blad>>(
         }
         porzadki(&kat, modele, Some(&mut *log))?;
         let znacznik = json_znacznika(&suma, &wersja(app)?, platforma);
-        przenosne::zapisz_atomowo(
-            &zlacz(&kat, ZNACZNIK),
-            znacznik.as_bytes(),
-            None,
-            20,
-        )?;
+        przenosne::zapisz_atomowo(&zlacz(&kat, ZNACZNIK), znacznik.as_bytes(), None, 20)?;
         Ok(())
     })();
     let zwolnienie = blokada.zwolnij();
@@ -1257,12 +1201,7 @@ fn format_czas(czas: f64) -> String {
 }
 
 /// `tesseract --list-langs` z TESSDATA_PREFIX (doctor i próba po instalacji): (ok, opis).
-pub fn sprawdz(
-    tess: &Path,
-    tessdata: &Path,
-    czas: f64,
-    baza: &[(String, String)],
-) -> (bool, String) {
+pub fn sprawdz(tess: &Path, tessdata: &Path, czas: f64, baza: &[(String, String)]) -> (bool, String) {
     let mut env = baza.to_vec();
     ustaw_zmienna(&mut env, "TESSDATA_PREFIX", &tekst(tessdata));
     let mut polecenie = Command::new(tess);
@@ -1279,10 +1218,7 @@ pub fn sprawdz(
     let mut proces = match polecenie.spawn() {
         Ok(proces) => proces,
         Err(blad) => {
-            return (
-                false,
-                skroc_znaki(&Blad::systemu(blad, tess).to_string(), 200),
-            );
+            return (false, skroc_znaki(&Blad::systemu(blad, tess).to_string(), 200));
         }
     };
     let stdout = proces.stdout.take();
@@ -1311,10 +1247,7 @@ pub fn sprawdz(
                 let _ = proces.wait();
                 let _ = watek_out.join();
                 let _ = watek_err.join();
-                return (
-                    false,
-                    skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200),
-                );
+                return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
             }
         }
     };
@@ -1326,28 +1259,19 @@ pub fn sprawdz(
             system::repr_napisu(&tekst(tess)),
             system::repr_napisu("--list-langs")
         );
-        let komunikat = format!(
-            "Command '{polecenie}' timed out after {} seconds",
-            format_czas(czas)
-        );
+        let komunikat = format!("Command '{polecenie}' timed out after {} seconds", format_czas(czas));
         return (false, skroc_znaki(&komunikat, 200));
     };
     let out_bajty = match wynik_out {
         Ok(bajty) => bajty,
         Err(blad) => {
-            return (
-                false,
-                skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200),
-            );
+            return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
         }
     };
     let err_bajty = match wynik_err {
         Ok(bajty) => bajty,
         Err(blad) => {
-            return (
-                false,
-                skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200),
-            );
+            return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
         }
     };
     let kod = kod_wyjscia(status);
@@ -1359,9 +1283,7 @@ pub fn sprawdz(
         .map(|x| system::py_strip(x).to_owned())
         .filter(|x| !x.is_empty())
         .collect();
-    let ok = kod == 0
-        && jezyki.iter().any(|x| x == "pol")
-        && jezyki.iter().any(|x| x == "eng");
+    let ok = kod == 0 && jezyki.iter().any(|x| x == "pol") && jezyki.iter().any(|x| x == "eng");
     let opis = if jezyki.is_empty() {
         let blad = system::py_strip(&stderr_tekst);
         if blad.is_empty() {
@@ -1374,7 +1296,6 @@ pub fn sprawdz(
     };
     (ok, opis)
 }
-
 
 #[cfg(test)]
 mod testy {
@@ -1403,9 +1324,7 @@ mod testy {
     }
 
     fn pary(pary: &[(&str, &str)]) -> Vec<(String, String)> {
-        pary.iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
+        pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
     }
 
     fn mapa(pary: &[(String, String)]) -> HashMap<String, String> {
@@ -1463,17 +1382,8 @@ mod testy {
         let app = t.sciezka().join("app");
         zrob_projekt(&app, "tesseract = \"==5.5.3\"\n", "abc");
         let kat = katalog(&u, &app).unwrap();
-        assert_eq!(
-            kat,
-            u.program
-                .join("narzedzia")
-                .join("tesseract")
-                .join("ba7816bf8f01")
-        );
-        assert_eq!(
-            srodowisko_pixi(&kat),
-            kat.join(".pixi").join("envs").join("default")
-        );
+        assert_eq!(kat, u.program.join("narzedzia").join("tesseract").join("ba7816bf8f01"));
+        assert_eq!(srodowisko_pixi(&kat), kat.join(".pixi").join("envs").join("default"));
         let prog = program(&kat);
         if WINDOWS {
             assert!(prog.ends_with("Library/bin/tesseract.exe"));
@@ -1506,10 +1416,7 @@ mod testy {
         assert_eq!(wpis["katalog"], tekst(&kat));
         assert_eq!(wpis["program"], tekst(&program(&kat)));
         assert_eq!(wpis["bin"], serde_json::json!([]));
-        assert_eq!(
-            wpis["env"]["TESSDATA_PREFIX"],
-            tekst(&modele.join(MODEL))
-        );
+        assert_eq!(wpis["env"]["TESSDATA_PREFIX"], tekst(&modele.join(MODEL)));
         let baza = pary(&[
             ("PATH", "/usr/bin"),
             ("PIXI_HOME", "zly"),
@@ -1520,11 +1427,7 @@ mod testy {
             ("npm_config_prefix", "zly"),
             ("INNE", "zostaje"),
         ]);
-        let env = env_pixi(
-            &u,
-            &pary(&[("PIXI_NO_TELEMETRY", "1"), ("WLASNE", "tak")]),
-            &baza,
-        );
+        let env = env_pixi(&u, &pary(&[("PIXI_NO_TELEMETRY", "1"), ("WLASNE", "tak")]), &baza);
         let env = mapa(&env);
         assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
         assert_eq!(env.get("INNE").map(String::as_str), Some("zostaje"));
@@ -1549,11 +1452,12 @@ mod testy {
         assert!(!env.contains_key("MAMBA_ROOT_PREFIX"));
         assert!(!env.contains_key("HERMES_HOME"));
         assert!(!env.contains_key("npm_config_prefix"));
-        assert_eq!(
-            env.contains_key("NoDefaultCurrentDirectoryInExePath"),
-            WINDOWS
+        assert_eq!(env.contains_key("NoDefaultCurrentDirectoryInExePath"), WINDOWS);
+        assert!(
+            env_pixi(&u, &[], &[])
+                .iter()
+                .any(|(k, v)| k == "PIXI_HOME" && v.ends_with("pixi-home"))
         );
-        assert!(env_pixi(&u, &[], &[]).iter().any(|(k, v)| k == "PIXI_HOME" && v.ends_with("pixi-home")));
     }
 
     #[test]
@@ -1570,11 +1474,7 @@ mod testy {
         let prog = program(&kat);
         fs::create_dir_all(prog.parent().unwrap()).unwrap();
         fs::write(&prog, b"atrapa").unwrap();
-        fs::write(
-            kat.join(ZNACZNIK),
-            format!("{{\"lock_sha256\": \"{suma}\"}}"),
-        )
-        .unwrap();
+        fs::write(kat.join(ZNACZNIK), format!("{{\"lock_sha256\": \"{suma}\"}}")).unwrap();
         assert!(gotowy(&kat, &suma));
         assert!(!gotowy(&kat, "inna"));
         assert!(zainstalowany(&u, &app).unwrap());
@@ -1587,7 +1487,13 @@ mod testy {
         const MB: i64 = 1_000_000;
         const GB: i64 = 1_000_000_000;
         let r = repo();
-        for platforma in ["windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64"] {
+        for platforma in [
+            "windows-x64",
+            "windows-arm64",
+            "macos-arm64",
+            "linux-x64",
+            "linux-arm64",
+        ] {
             let (razem, sam) = rozmiary_paczek(&r, platforma).unwrap();
             assert!(
                 razem > 100 * MB && razem < GB && sam > 100 * MB && sam < razem,
@@ -1597,10 +1503,7 @@ mod testy {
             assert_eq!(cache, (razem as f64 * WSP_CONDA) as i64);
             assert!(srod == zostaje && zostaje > 0 && zostaje < cache / 2);
             if platforma == "windows-arm64" {
-                assert_eq!(
-                    (razem, sam),
-                    rozmiary_paczek(&r, "windows-x64").unwrap()
-                );
+                assert_eq!((razem, sam), rozmiary_paczek(&r, "windows-x64").unwrap());
             }
             assert_eq!(rozmiary_paczek(&r.join("nie-ma"), platforma).unwrap(), (0, 0));
         }
@@ -1637,7 +1540,10 @@ mod testy {
         fs::write(zrodlo.join("pdf.ttf"), "kroj").unwrap();
         assert!(kopiuj_konfiguracje(&zrodlo, &cel).unwrap());
         assert_eq!(fs::read_to_string(cel.join("configs").join("tsv")).unwrap(), "tsv\n");
-        assert_eq!(fs::read_to_string(cel.join("configs").join("podkatalog").join("x")).unwrap(), "x");
+        assert_eq!(
+            fs::read_to_string(cel.join("configs").join("podkatalog").join("x")).unwrap(),
+            "x"
+        );
         assert_eq!(fs::read_to_string(cel.join("tessconfigs").join("y")).unwrap(), "y");
         assert_eq!(fs::read_to_string(cel.join("pdf.ttf")).unwrap(), "kroj");
         assert!(!kopiuj_konfiguracje(&zrodlo, &cel).unwrap());
@@ -1670,10 +1576,14 @@ mod testy {
         fs::write(tessdata.join("eng.traineddata"), vec![b'j'; 1_000_000]).unwrap();
         fs::write(tessdata2.join("pol.traineddata"), vec![b'j'; 500_000]).unwrap();
         let mut logi: Vec<String> = Vec::new();
-        let zmiana = porzadki::<Blad>(&kat, &modele, Some(&mut |t| {
-            logi.push(t.to_owned());
-            Ok(())
-        }))
+        let zmiana = porzadki::<Blad>(
+            &kat,
+            &modele,
+            Some(&mut |t| {
+                logi.push(t.to_owned());
+                Ok(())
+            }),
+        )
         .unwrap();
         assert!(zmiana);
         let jezyki = modele.join(MODEL);
@@ -1681,12 +1591,20 @@ mod testy {
         assert_eq!(fs::read_to_string(jezyki.join("pdf.ttf")).unwrap(), "kroj");
         assert!(!tessdata.join("eng.traineddata").exists());
         assert!(!tessdata2.join("pol.traineddata").exists());
-        assert!(logi.iter().any(|x| x == "Tesseract: języki z paczki usunięte (1 MB); języki z modelu tessdata-fast (pol, eng, osd)"));
+        assert!(
+            logi.iter()
+                .any(|x| x
+                    == "Tesseract: języki z paczki usunięte (1 MB); języki z modelu tessdata-fast (pol, eng, osd)")
+        );
         logi.clear();
-        let zmiana2 = porzadki::<Blad>(&kat, &modele, Some(&mut |t| {
-            logi.push(t.to_owned());
-            Ok(())
-        }))
+        let zmiana2 = porzadki::<Blad>(
+            &kat,
+            &modele,
+            Some(&mut |t| {
+                logi.push(t.to_owned());
+                Ok(())
+            }),
+        )
         .unwrap();
         assert!(!zmiana2 && logi.is_empty());
     }
@@ -1704,15 +1622,18 @@ mod testy {
             .unwrap()
         );
         assert!(logi.is_empty());
-        let plik = u.cache.join("pixi").join("pkgs").join("tesseract").join("eng.traineddata");
+        let plik = u
+            .cache
+            .join("pixi")
+            .join("pkgs")
+            .join("tesseract")
+            .join("eng.traineddata");
         fs::create_dir_all(plik.parent().unwrap()).unwrap();
         fs::write(&plik, b"x").unwrap();
         let mut uprawnienia = fs::metadata(&plik).unwrap().permissions();
         uprawnienia.set_readonly(true);
         fs::set_permissions(&plik, uprawnienia).unwrap();
-        let zamek = Zamek::new(&u.stan.join(ZAMEK), false)
-            .zajmij(&mut || Ok(()))
-            .unwrap();
+        let zamek = Zamek::new(&u.stan.join(ZAMEK), false).zajmij(&mut || Ok(())).unwrap();
         assert!(
             !sprzatnij_cache::<Blad>(&u, &mut |t| {
                 logi.push(t.to_owned());
@@ -1722,7 +1643,9 @@ mod testy {
         );
         assert_eq!(
             logi,
-            ["Tesseract: cache paczek pixi zostaje do następnej instalacji (drugi instalator właśnie instaluje Tesseracta)"]
+            [
+                "Tesseract: cache paczek pixi zostaje do następnej instalacji (drugi instalator właśnie instaluje Tesseracta)"
+            ]
         );
         assert!(plik.is_file());
         zamek.zwolnij().unwrap();
@@ -1781,18 +1704,10 @@ mod testy {
         let (ok, opis) = sprawdz(&prog, &tessdata, 60.0, &env);
         assert!(ok);
         assert_eq!(opis, "pol, eng, osd");
-        let bez_pol = skrypt(
-            &t,
-            "tesseract-bez-pol",
-            "#!/bin/sh\nprintf 'List:\\neng\\n'\n",
-        );
+        let bez_pol = skrypt(&t, "tesseract-bez-pol", "#!/bin/sh\nprintf 'List:\\neng\\n'\n");
         let (ok, opis) = sprawdz(&bez_pol, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "eng");
-        let blad = skrypt(
-            &t,
-            "tesseract-blad",
-            "#!/bin/sh\necho 'zly plik' >&2\nexit 2\n",
-        );
+        let blad = skrypt(&t, "tesseract-blad", "#!/bin/sh\necho 'zly plik' >&2\nexit 2\n");
         let (ok, opis) = sprawdz(&blad, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "zly plik");
         let kod = skrypt(&t, "tesseract-kod", "#!/bin/sh\nexit 2\n");
@@ -1821,11 +1736,7 @@ mod testy {
         let tessdata = srodowisko_pixi(&kat).join("share").join("tessdata");
         fs::create_dir_all(tessdata.join("configs")).unwrap();
         fs::write(tessdata.join("configs").join("tsv"), "tsv").unwrap();
-        fs::write(
-            kat.join(ZNACZNIK),
-            format!("{{\"lock_sha256\": \"{suma}\"}}"),
-        )
-        .unwrap();
+        fs::write(kat.join(ZNACZNIK), format!("{{\"lock_sha256\": \"{suma}\"}}")).unwrap();
         let modele = t.sciezka().join("models");
         let mut logi: Vec<String> = Vec::new();
         let pixi_brak = t.sciezka().join("nie-ma-pixi");
@@ -1872,8 +1783,8 @@ mod testy {
             &blad,
             Blad::Komunikat {
                 rodzaj: Rodzaj::Tesseract,
-                tekst
-            } if tekst == &format!("brak projektu {} w kodzie Jarva", tekst(&sciezka_projektu()))
+                tekst: komunikat
+            } if komunikat == &format!("brak projektu {} w kodzie Jarva", tekst(&sciezka_projektu()))
         ));
         let app2 = t.sciezka().join("app2");
         zrob_projekt(&app2, "tesseract = \"==5.5.3\"\n", "inny");
@@ -1895,8 +1806,8 @@ mod testy {
             &blad,
             Blad::Komunikat {
                 rodzaj: Rodzaj::Tesseract,
-                tekst
-            } if tekst == &oczekiwany
+                tekst: komunikat
+            } if komunikat == &oczekiwany
         ));
     }
 
@@ -1957,18 +1868,12 @@ mod testy {
             assert_eq!(spis["program"], tekst(&program(&kat)));
             assert_eq!(spis["wersja"], "5.5.3");
             assert_eq!(spis["bin"], serde_json::json!([]));
-            assert_eq!(
-                spis["env"]["TESSDATA_PREFIX"],
-                tekst(&modele.join(MODEL))
-            );
+            assert_eq!(spis["env"]["TESSDATA_PREFIX"], tekst(&modele.join(MODEL)));
             let tresc_logu = fs::read_to_string(&log_pixi).unwrap();
             let linie: Vec<&str> = tresc_logu.lines().collect();
             assert_eq!(linie.len(), 2);
             assert!(linie[0].starts_with("ARGV: install --locked --manifest-path "));
-            assert_eq!(
-                linie[0].ends_with(" --platform win-64"),
-                platforma == "windows-arm64"
-            );
+            assert_eq!(linie[0].ends_with(" --platform win-64"), platforma == "windows-arm64");
             assert_eq!(
                 linie[1].to_owned(),
                 format!(
@@ -1985,13 +1890,13 @@ mod testy {
                 fs::read_to_string(modele.join(MODEL).join("configs").join("tsv")).unwrap(),
                 "tsv"
             );
-            assert_eq!(
-                fs::read_to_string(modele.join(MODEL).join("pdf.ttf")).unwrap(),
-                "kroj"
-            );
+            assert_eq!(fs::read_to_string(modele.join(MODEL).join("pdf.ttf")).unwrap(), "kroj");
             let envdir = srodowisko_pixi(&kat).join("share").join("tessdata");
             assert!(!envdir.join("pol.traineddata").exists());
-            assert!(logi.iter().any(|x| x == "    The default environment has been installed."));
+            assert!(
+                logi.iter()
+                    .any(|x| x == "    The default environment has been installed.")
+            );
             assert!(logi.iter().any(|x| x.starts_with("Tesseract 5.5.3: gotowy (")));
             let mut logi2: Vec<String> = Vec::new();
             let (spis2, zmiana2) = zainstaluj::<Blad>(&dane, &mut |x| {
@@ -2030,7 +1935,9 @@ mod testy {
         };
         let blad = zainstaluj::<Blad>(&dane, &mut |_| Ok(())).unwrap_err();
         let tekst_bledu = blad.to_string();
-        assert!(tekst_bledu.starts_with("pixi install --locked nie przeszedł (kod 3); nie instaluję niczego spoza pixi.lock. Ostatnie linie:\n"));
+        assert!(tekst_bledu.starts_with(
+            "pixi install --locked nie przeszedł (kod 3); nie instaluję niczego spoza pixi.lock. Ostatnie linie:\n"
+        ));
         assert!(tekst_bledu.contains("    linia 3") && tekst_bledu.contains("    linia 10"));
         assert!(!tekst_bledu.contains("    linia 2"));
         let kat = katalog(&u, &app).unwrap();
@@ -2055,6 +1962,9 @@ mod testy {
             json_znacznika("abc", "5.5.3", "linux-x64"),
             "{\n  \"lock_sha256\": \"abc\",\n  \"wersja\": \"5.5.3\",\n  \"platforma\": \"linux-x64\"\n}\n"
         );
-        assert_eq!(json_znacznika("a", "ż", "x"), "{\n  \"lock_sha256\": \"a\",\n  \"wersja\": \"\\u017c\",\n  \"platforma\": \"x\"\n}\n");
+        assert_eq!(
+            json_znacznika("a", "ż", "x"),
+            "{\n  \"lock_sha256\": \"a\",\n  \"wersja\": \"\\u017c\",\n  \"platforma\": \"x\"\n}\n"
+        );
     }
 }
