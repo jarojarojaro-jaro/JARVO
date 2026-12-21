@@ -1,7 +1,8 @@
-//! Serwer panelu Jarva w Ruście (Axum) na pętli zwrotnej: wspólny styk HTTP wtyczki `jarvo-hq` i ochrona jak w
-//! FastAPI (`404`, `405`, kolejność i bajty JSON) oraz `ochrona.py` (CSRF zapisu i odczytu). Trasy grup `karty`,
-//! `raporty`, `os_floty`, `rozmowy`, `os_rozmowy`, `zapisy` i `strumien` są w osobnych plikach; `czytnik` czyta
-//! sesje Hermesa, a `zbieracz` (tylko przy `JARVO_PANEL_OBSERWATOR=1`) zbiera oś floty.
+//! Serwer panelu Jarva w Ruście (Axum) na pętli zwrotnej: trasy wtyczki `jarvo-hq` pod prefiksem, wspólna
+//! ochrona CSRF zapisu i odczytu (`ochrona.py`), a `wejscie` dokłada strażnika Host/Origin i sesji Hermesa,
+//! normalizację `404`/`405` oraz proxy do Hermesa. Trasy grup `karty`, `raporty`, `os_floty`, `rozmowy`,
+//! `os_rozmowy`, `zapisy` i `strumien` są w osobnych plikach; `czytnik` czyta sesje Hermesa, a `zbieracz`
+//! (tylko przy `JARVO_PANEL_OBSERWATOR=1`) zbiera oś floty.
 
 mod czytnik;
 mod karty;
@@ -10,6 +11,7 @@ mod os_rozmowy;
 mod raporty;
 mod rozmowy;
 mod strumien;
+mod wejscie;
 mod zapisy;
 mod zbieracz;
 
@@ -20,8 +22,8 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{OriginalUri, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::extract::{OriginalUri, Request};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use serde::Serialize;
@@ -30,7 +32,8 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
-const PORT_DOMYSLNY: u16 = 9121;
+const PORT_DOMYSLNY: u16 = 9119;
+const PORT_HERMESA_DOMYSLNY: u16 = 9121;
 const KLUCZ_MIN: usize = 32;
 const UKRYTE: &str = "[ukryte]";
 const METODY_ZAPISU: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
@@ -49,12 +52,28 @@ async fn uruchom() -> Result<(), String> {
     let klucz = klucz_z_otoczenia()?;
     let home = home_z_otoczenia()?;
     let port = port_z_otoczenia()?;
+    let hermes_port = port_hermesa_z_otoczenia()?;
+    let proba = std::env::var("JARVO_PANEL_PROBA").as_deref() == Ok("1");
+    let e2e = std::env::var("JARVO_E2E").as_deref() == Ok("1");
     let nasluch = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("nie można nasłuchiwać na 127.0.0.1:{port}: {e}"))?;
     let adres = nasluch.local_addr().map_err(|e| format!("adres nasłuchu: {e}"))?;
+    if adres.port() == hermes_port {
+        return Err(format!(
+            "panel i Hermes na tym samym porcie {} (zapętlenie)",
+            adres.port()
+        ));
+    }
     let hub = strumien::Hub::default();
-    let aplikacja = aplikacja(home, Arc::new(klucz), hub.clone());
+    let aplikacja = aplikacja(
+        home,
+        Arc::new(klucz),
+        hub.clone(),
+        hermes_port,
+        adres.port(),
+        proba || e2e,
+    );
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
@@ -64,6 +83,12 @@ async fn uruchom() -> Result<(), String> {
         .with_graceful_shutdown(czekaj_na_eof(hub))
         .await
         .map_err(|e| format!("serwer: {e}"))?;
+    if proba {
+        let przekazane = wejscie::przekazane();
+        if przekazane > 0 {
+            eprintln!("{przekazane}");
+        }
+    }
     Ok(())
 }
 
@@ -91,13 +116,21 @@ fn home_z_otoczenia() -> Result<PathBuf, String> {
 }
 
 fn port_z_otoczenia() -> Result<u16, String> {
-    match std::env::var("JARVO_PANEL_PORT") {
+    port_z_zmiennej("JARVO_PANEL_PORT", PORT_DOMYSLNY)
+}
+
+fn port_hermesa_z_otoczenia() -> Result<u16, String> {
+    port_z_zmiennej("JARVO_HERMES_PORT", PORT_HERMESA_DOMYSLNY)
+}
+
+fn port_z_zmiennej(nazwa: &str, domyslny: u16) -> Result<u16, String> {
+    match std::env::var(nazwa) {
         Ok(tekst) if !tekst.trim().is_empty() => tekst
             .trim()
             .parse::<u16>()
-            .map_err(|_| format!("JARVO_PANEL_PORT={tekst:?}: potrzebny numer portu od 0 do 65535")),
-        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(PORT_DOMYSLNY),
-        Err(std::env::VarError::NotUnicode(_)) => Err("JARVO_PANEL_PORT: nieprawidłowa wartość".to_owned()),
+            .map_err(|_| format!("{nazwa}={tekst:?}: potrzebny numer portu od 0 do 65535")),
+        Ok(_) | Err(std::env::VarError::NotPresent) => Ok(domyslny),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!("{nazwa}: nieprawidłowa wartość")),
     }
 }
 
@@ -112,7 +145,14 @@ async fn czekaj_na_eof(hub: strumien::Hub) {
     hub.zamknij_wszystkie();
 }
 
-fn aplikacja(home: PathBuf, klucz: Arc<String>, hub: strumien::Hub) -> Router {
+fn aplikacja(
+    home: PathBuf,
+    klucz: Arc<String>,
+    hub: strumien::Hub,
+    hermes_port: u16,
+    port: u16,
+    proba: bool,
+) -> Router {
     if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         zbieracz::uruchom(home.clone(), hub.clone());
     }
@@ -125,90 +165,8 @@ fn aplikacja(home: PathBuf, klucz: Arc<String>, hub: strumien::Hub) -> Router {
         .merge(strumien::router(hub));
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
-        .fallback(nie_znaleziono)
         .route_layer(middleware::from_fn(wymagaj_csrf));
-    Router::new()
-        .fallback_service(trasy)
-        .layer(middleware::from_fn_with_state(klucz, brama))
-}
-
-async fn brama(State(klucz): State<Arc<String>>, mut req: Request, next: Next) -> Response {
-    if let Some(odmowa) = odmowa_autoryzacji(req.headers(), klucz.as_bytes()) {
-        return odmowa;
-    }
-    if *req.method() == Method::HEAD {
-        *req.method_mut() = Method::from_bytes(b"JARVO-HEAD").expect("metoda sondy");
-    }
-    let mut odp = next.run(req).await;
-    if odp.status() == StatusCode::NOT_FOUND && !jest_json(&odp) {
-        ustaw_json(&mut odp, 404, &json!({"detail": "Not Found"}));
-    }
-    if odp.status() == StatusCode::METHOD_NOT_ALLOWED {
-        popraw_allow(&mut odp);
-        if !jest_json(&odp) {
-            ustaw_json(&mut odp, 405, &json!({"detail": "Method Not Allowed"}));
-        }
-    }
-    odp
-}
-
-fn odmowa_autoryzacji(naglowki: &HeaderMap, klucz: &[u8]) -> Option<Response> {
-    let podany = naglowki.get("x-jarvo-panel").map(HeaderValue::as_bytes);
-    if podany.is_some_and(|p| rowne(p, klucz)) {
-        None
-    } else {
-        Some(odpowiedz_json(401, &json!({"detail": "Unauthenticated"})))
-    }
-}
-
-fn rowne(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut roznica = 0u8;
-    for (x, y) in a.iter().zip(b) {
-        roznica |= x ^ y;
-    }
-    roznica == 0
-}
-
-fn jest_json(odp: &Response) -> bool {
-    odp.headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .eq_ignore_ascii_case("application/json")
-        })
-}
-
-fn popraw_allow(odp: &mut Response) {
-    let nowy = {
-        let Some(allow) = odp.headers().get(header::ALLOW).and_then(|v| v.to_str().ok()) else {
-            return;
-        };
-        let mut nowy = String::new();
-        for metoda in allow.split(',').map(str::trim) {
-            if metoda.is_empty() || metoda.eq_ignore_ascii_case("HEAD") {
-                continue;
-            }
-            if !nowy.is_empty() {
-                nowy.push_str(", ");
-            }
-            nowy.push_str(metoda);
-        }
-        nowy
-    };
-    if let Ok(wartosc) = HeaderValue::from_str(&nowy) {
-        odp.headers_mut().insert(header::ALLOW, wartosc);
-    }
-}
-
-async fn nie_znaleziono() -> Response {
-    odpowiedz_json(404, &json!({"detail": "Not Found"}))
+    wejscie::router(trasy, hermes_port, port, klucz, proba)
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {
@@ -525,6 +483,7 @@ mod testy {
     use super::*;
     use axum::body::to_bytes;
     use axum::http::HeaderName;
+    use tower::ServiceExt;
 
     fn naglowki(pary: &[(&str, &str)]) -> HeaderMap {
         let mut mapa = HeaderMap::new();
@@ -537,11 +496,45 @@ mod testy {
         mapa
     }
 
-    #[test]
-    fn autoryzacja_klucz_panelu() {
-        let klucz = b"0123456789abcdef0123456789abcdef";
-        let ok = naglowki(&[("x-jarvo-panel", "0123456789abcdef0123456789abcdef")]);
-        assert!(odmowa_autoryzacji(&ok, klucz).is_none());
+    fn aplikacja_testowa(klucz: &str) -> Router {
+        static LICZNIK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = LICZNIK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let home = std::env::temp_dir().join(format!(
+            "jarvo-panel-test-{}-{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).expect("katalog testowy");
+        aplikacja(
+            home,
+            Arc::new(klucz.to_owned()),
+            strumien::Hub::default(),
+            9121,
+            9119,
+            false,
+        )
+    }
+
+    async fn zapytaj(app: &Router, pary: &[(&str, &str)]) -> Response {
+        let mut budowniczy = Request::builder()
+            .uri("/api/plugins/jarvo-hq/karty")
+            .header("host", "localhost:9119");
+        for (nazwa, wartosc) in pary {
+            budowniczy = budowniczy.header(*nazwa, *wartosc);
+        }
+        let req = budowniczy.body(Body::empty()).expect("żądanie");
+        app.clone().oneshot(req).await.expect("odpowiedź")
+    }
+
+    #[tokio::test]
+    async fn autoryzacja_klucz_panelu() {
+        let klucz = "0123456789abcdef0123456789abcdef";
+        let app = aplikacja_testowa(klucz);
+        let bearer = format!("Bearer {klucz}");
+        let odp = zapytaj(&app, &[("x-hermes-session-token", klucz)]).await;
+        assert_ne!(odp.status(), StatusCode::UNAUTHORIZED);
+        let odp = zapytaj(&app, &[("authorization", bearer.as_str())]).await;
+        assert_ne!(odp.status(), StatusCode::UNAUTHORIZED);
         for zly in [
             "",
             "0123456789abcdef0123456789abcdee",
@@ -550,48 +543,57 @@ mod testy {
             " 0123456789abcdef0123456789abcdef",
             "0123456789abcdef0123456789abcdef ",
         ] {
-            let nag = naglowki(&[("x-jarvo-panel", zly)]);
-            let odp = odmowa_autoryzacji(&nag, klucz).expect("zły klucz ma dać 401");
+            let odp = zapytaj(&app, &[("x-hermes-session-token", zly)]).await;
+            assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{zly:?}");
+            let zly_bearer = format!("Bearer {zly}");
+            let odp = zapytaj(&app, &[("authorization", zly_bearer.as_str())]).await;
+            assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{zly_bearer:?}");
+        }
+        for zly in [
+            klucz.to_owned(),
+            format!("bearer {klucz}"),
+            format!("Bearer {klucz} "),
+            format!("Bearer  {klucz}"),
+        ] {
+            let odp = zapytaj(&app, &[("authorization", zly.as_str())]).await;
             assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{zly:?}");
         }
-        let brak = naglowki(&[]);
-        assert_eq!(
-            odmowa_autoryzacji(&brak, klucz).unwrap().status(),
-            StatusCode::UNAUTHORIZED
-        );
-    }
-
-    #[test]
-    fn autoryzacja_nieutf8_odrzucona() {
-        let mut nag = HeaderMap::new();
-        nag.insert(
-            HeaderName::from_static("x-jarvo-panel"),
-            HeaderValue::from_bytes(&[0xff]).unwrap(),
-        );
-        let odp = odmowa_autoryzacji(&nag, b"0123456789abcdef0123456789abcdef").unwrap();
+        let odp = zapytaj(&app, &[]).await;
         assert_eq!(odp.status(), StatusCode::UNAUTHORIZED);
     }
 
-    #[test]
-    fn rowne_porownuje_bajty() {
-        assert!(rowne(b"abc", b"abc"));
-        assert!(rowne(b"", b""));
-        assert!(!rowne(b"abc", b"abd"));
-        assert!(!rowne(b"abc", b"ab"));
-        assert!(!rowne(b"\xff", b"\xfe"));
+    #[tokio::test]
+    async fn autoryzacja_nieutf8_odrzucona() {
+        let app = aplikacja_testowa("0123456789abcdef0123456789abcdef");
+        for (nazwa, bajty) in [
+            ("x-hermes-session-token", vec![0xffu8]),
+            ("authorization", b"Bearer \xff".to_vec()),
+        ] {
+            let req = Request::builder()
+                .uri("/api/plugins/jarvo-hq/karty")
+                .header("host", "localhost:9119")
+                .header(
+                    HeaderName::from_bytes(nazwa.as_bytes()).unwrap(),
+                    HeaderValue::from_bytes(bajty.as_slice()).unwrap(),
+                )
+                .body(Body::empty())
+                .unwrap();
+            let odp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{nazwa}");
+        }
     }
 
     #[tokio::test]
-    async fn odmowa_autoryzacji_ma_401_json() {
-        let brak = naglowki(&[]);
-        let odp = odmowa_autoryzacji(&brak, b"klucz").unwrap();
+    async fn autoryzacja_401_json() {
+        let app = aplikacja_testowa("0123456789abcdef0123456789abcdef");
+        let odp = zapytaj(&app, &[]).await;
         assert_eq!(odp.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
             odp.headers().get(axum::http::header::CONTENT_TYPE).unwrap().as_bytes(),
             b"application/json"
         );
         let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
-        assert_eq!(&cialo[..], r#"{"detail":"Unauthenticated"}"#.as_bytes());
+        assert_eq!(&cialo[..], r#"{"detail":"Unauthorized"}"#.as_bytes());
     }
 
     #[test]
@@ -993,7 +995,7 @@ mod testy {
             powod_odmowy("POST", &naglowki(&[("sec-fetch-site", "same-origin")])),
             Some("content-type=brak".to_owned())
         );
-        let dlugi = format!("http://localhost:9119/{}", "a".repeat(100));
+        let dlugi = format!("http://{}.example.test:9119", "a".repeat(100));
         assert_eq!(
             powod_odmowy(
                 "POST",
