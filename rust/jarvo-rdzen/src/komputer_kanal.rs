@@ -1259,9 +1259,8 @@ mod potoki {
 
     pub fn nowa_instancja(adres: &str, pierwsza: bool, dacl: Option<&Dacl>) -> Result<isize, Blad> {
         let nazwa = szeroki(adres);
-        let tryb_otwarcia = PIPE_ACCESS_DUPLEX
-            | FILE_FLAG_OVERLAPPED
-            | if pierwsza { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+        let tryb_otwarcia =
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | if pierwsza { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
         let tryb = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_REJECT_REMOTE_CLIENTS;
         let sa = dacl.map(Dacl::atrybuty);
         // SAFETY: wskaźniki są poprawne na czas wywołania.
@@ -1274,7 +1273,8 @@ mod potoki {
                 BUFOR as u32,
                 BUFOR as u32,
                 0,
-                sa.as_ref().map_or(std::ptr::null(), |a| a as *const SECURITY_ATTRIBUTES),
+                sa.as_ref()
+                    .map_or(std::ptr::null(), |a| a as *const SECURITY_ATTRIBUTES),
             )
         };
         if h == INVALID_HANDLE_VALUE || h.is_null() {
@@ -1580,9 +1580,8 @@ mod potoki {
                         }
                         let mut zapisane2: u32 = 0;
                         // SAFETY: struktura należy do tej operacji.
-                        let ok = unsafe {
-                            GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut zapisane2, 1)
-                        };
+                        let ok =
+                            unsafe { GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut zapisane2, 1) };
                         if ok == 0 {
                             // SAFETY: GetLastError nie przyjmuje argumentów.
                             let kod = unsafe { GetLastError() };
