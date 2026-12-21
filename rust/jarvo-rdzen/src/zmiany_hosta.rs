@@ -1496,7 +1496,7 @@ pub fn klucz_path(wpis: &str) -> String {
     let s = s.trim_matches('"');
     let s = s.replace('/', "\\");
     let s = s.trim_end_matches('\\');
-    casefold(&s)
+    casefold(s)
 }
 
 /// Dodaje katalog na końcu PATH użytkownika (HKCU\Environment\Path; typ wartości zostaje).
