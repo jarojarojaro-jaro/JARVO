@@ -276,17 +276,9 @@ fn pelne_env_py(py: Python<'_>, hermes_home: Option<&OsStr>) -> PyResult<Vec<(Os
         ustaw_w_env(&mut pary, klucz, wartosc);
     }
     ustaw_w_env(&mut pary, OsString::from("PYTHONUTF8"), OsString::from("1"));
-    ustaw_w_env(
-        &mut pary,
-        OsString::from("PYTHONIOENCODING"),
-        OsString::from("utf-8"),
-    );
+    ustaw_w_env(&mut pary, OsString::from("PYTHONIOENCODING"), OsString::from("utf-8"));
     if let Some(home) = hermes_home {
-        ustaw_w_env(
-            &mut pary,
-            OsString::from("HERMES_HOME"),
-            home.to_os_string(),
-        );
+        ustaw_w_env(&mut pary, OsString::from("HERMES_HOME"), home.to_os_string());
     }
     Ok(pary)
 }
@@ -382,13 +374,10 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
                 Err(e) => Err(self.zapisz_blad(e)),
             };
         }
-        Ok(rdzen::skrypt_o_nazwie(
-            self.here,
-            hermes_home,
-            self.env,
-            self.skrypt_nazwa,
-        )
-        .map(|p| OsString::from(system::pathlib(p.as_os_str()).to_string_lossy().into_owned())))
+        let wynik = rdzen::skrypt_o_nazwie(self.here, hermes_home, self.env, self.skrypt_nazwa);
+        Ok(wynik.map(|p| {
+            OsString::from(system::pathlib(p.as_os_str()).to_string_lossy().into_owned())
+        }))
     }
 
     fn python_narzedzi(&mut self) -> Result<OsString, jarvo_rdzen::Blad> {

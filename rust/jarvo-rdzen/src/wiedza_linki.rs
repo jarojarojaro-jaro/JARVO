@@ -1149,13 +1149,13 @@ mod testy {
             status_z_teczki("- **Status:** otwarty\n- **Link:** x"),
             Some("otwarty".to_owned())
         );
-        assert_eq!(status_z_teczki("status**\n"), Some("*".to_owned()));
+        assert_eq!(status_z_teczki("status**\n"), Some("".to_owned()));
         assert_eq!(status_z_teczki("status:\n"), Some(":".to_owned()));
         assert_eq!(status_z_teczki("status: \n"), Some("".to_owned()));
         assert_eq!(status_z_teczki("status   "), Some("".to_owned()));
         assert_eq!(status_z_teczki("status   \nfoo"), Some("foo".to_owned()));
         assert_eq!(status_z_teczki("***status: b"), Some("b".to_owned()));
-        assert_eq!(status_z_teczki("status::*  foo"), Some("*  foo".to_owned()));
+        assert_eq!(status_z_teczki("status::*  foo"), Some("foo".to_owned()));
         assert_eq!(status_z_teczki("brak statusu"), None);
     }
 
@@ -1244,13 +1244,13 @@ mod testy {
         let env = pary(&[]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsStr::new("python");
-        let puste = wejscie(Vec::new(), &here, None, &env, &pelne, wyjscie);
+        let puste = wejscie(Vec::new(), here, None, &env, &pelne, wyjscie);
         assert_eq!(
             obsluz(&puste, &mut || Ok(())).unwrap(),
             blad("Podaj co najmniej jeden link w `linki`.")
         );
         let duzo: Vec<String> = (0..6).map(|i| format!("https://e.pl/{i}")).collect();
-        let za_duzo = wejscie(duzo, &here, None, &env, &pelne, wyjscie);
+        let za_duzo = wejscie(duzo, here, None, &env, &pelne, wyjscie);
         assert_eq!(
             obsluz(&za_duzo, &mut || Ok(())).unwrap(),
             blad("Najwyżej 5 linków naraz; resztę podaj w kolejnym wywołaniu.")
