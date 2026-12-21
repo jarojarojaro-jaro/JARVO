@@ -9,7 +9,13 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{sciezka_py, sciezka_z, wyjatek};
+use crate::wspolne::{sciezka_z, wyjatek};
+
+/// `pathlib.Path` właściwej platformy, niezależnie od podmienionego `os.name` (test `chron` na Windows).
+fn sciezka_platformy<'py>(py: Python<'py>, p: &Path) -> PyResult<Bound<'py, PyAny>> {
+    let nazwa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
+    py.import("pathlib")?.getattr(nazwa)?.call1((p.as_os_str(),))
+}
 
 pub const OPIS: &str = "Lekki profil Jarva (profiles/jarvo-lekki) dla małych modeli lokalnych: SOUL, config.yaml, \
                         .env i wtyczka stylu; logika w jarvo-rdzen (rust/jarvo-rdzen/src/lekki_profil.rs).";
@@ -183,7 +189,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn chmod(&mut self, plik: &Path, tryb: i64) -> Result<(), BladPy> {
         Python::attach(|py| {
-            let p = sciezka_py(py, plik)?;
+            let p = sciezka_platformy(py, plik)?;
             py.import("os")?.call_method1("chmod", (p, tryb))?;
             Ok(())
         })
@@ -192,7 +198,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn zapisz_atomowo(&mut self, plik: &Path, tresc: &str) -> Result<(), BladPy> {
         Python::attach(|py| {
-            let p = sciezka_py(py, plik)?;
+            let p = sciezka_platformy(py, plik)?;
             py.import("jarvo.przenosne")?
                 .call_method1("zapisz_atomowo", (p, tresc))?;
             Ok(())
@@ -202,7 +208,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn chron(&mut self, plik: &Path, katalog: Option<bool>) -> Result<(), BladPy> {
         Python::attach(|py| {
-            let p = sciezka_py(py, plik)?;
+            let p = sciezka_platformy(py, plik)?;
             let funkcja = py.import("jarvo.przenosne")?.getattr("chron")?;
             match katalog {
                 Some(k) => {
@@ -221,8 +227,8 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn ustaw_dowiazanie(&mut self, link: &Path, cel: &Path) -> Result<bool, BladPy> {
         Python::attach(|py| {
-            let link = sciezka_py(py, link)?;
-            let cel = sciezka_py(py, cel)?;
+            let link = sciezka_platformy(py, link)?;
+            let cel = sciezka_platformy(py, cel)?;
             py.import("jarvo.przenosne")?
                 .call_method1("ustaw_dowiazanie", (link, cel))?
                 .extract::<bool>()
@@ -232,7 +238,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn jest_dowiazaniem(&mut self, p: &Path) -> Result<bool, BladPy> {
         Python::attach(|py| {
-            let p = sciezka_py(py, p)?;
+            let p = sciezka_platformy(py, p)?;
             py.import("jarvo.przenosne")?
                 .call_method1("jest_dowiazaniem", (p,))?
                 .extract::<bool>()
@@ -242,7 +248,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
 
     fn usun_dowiazanie(&mut self, p: &Path) -> Result<(), BladPy> {
         Python::attach(|py| {
-            let p = sciezka_py(py, p)?;
+            let p = sciezka_platformy(py, p)?;
             py.import("jarvo.przenosne")?.call_method1("_usun_dowiazanie", (p,))?;
             Ok(())
         })
@@ -316,7 +322,7 @@ fn opcjonalna(obiekt: Option<&Bound<'_, PyAny>>) -> Option<WartoscPy> {
 #[pyfunction]
 fn katalog<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    sciezka_py(py, &rdzen::katalog(&u))
+    sciezka_platformy(py, &rdzen::katalog(&u))
 }
 
 /// Wpis `providers.local-ai` dla profilu lekkiego: jak `local_ai.wpis`, z `extra_body` ograniczającym odpowiedź i
@@ -357,7 +363,6 @@ fn konfig_dict<'py>(
 #[pyfunction]
 #[pyo3(signature = (u, *, d_local_ai=None, lista=None))]
 fn konfig_yaml(
-    py: Python<'_>,
     u: &Bound<'_, PyAny>,
     d_local_ai: Option<&Bound<'_, PyAny>>,
     lista: Option<&Bound<'_, PyAny>>,
@@ -391,7 +396,7 @@ fn _yaml_linie(val: &Bound<'_, PyAny>, wciecie: i64) -> PyResult<Vec<String>> {
 /// `_zapisz_jesli_inny(plik, tresc, *, tryb=None)` z Pythona.
 #[pyfunction]
 #[pyo3(signature = (plik, tresc, *, tryb=None))]
-fn _zapisz_jesli_inny(py: Python<'_>, plik: &Bound<'_, PyAny>, tresc: &str, tryb: Option<i64>) -> PyResult<bool> {
+fn _zapisz_jesli_inny(plik: &Bound<'_, PyAny>, tresc: &str, tryb: Option<i64>) -> PyResult<bool> {
     let plik = sciezka_z(plik)?;
     let mut sasiad = SasiadPy::nowy(None);
     rdzen::zapisz_jesli_inny::<WartoscPy, SasiadPy>(&mut sasiad, &plik, tresc, tryb).map_err(|e| e.0)
@@ -399,7 +404,7 @@ fn _zapisz_jesli_inny(py: Python<'_>, plik: &Bound<'_, PyAny>, tresc: &str, tryb
 
 /// `_zapewnij_env(u, kat, d)` z Pythona.
 #[pyfunction]
-fn _zapewnij_env(py: Python<'_>, u: &Bound<'_, PyAny>, kat: &Bound<'_, PyAny>, d: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn _zapewnij_env(u: &Bound<'_, PyAny>, kat: &Bound<'_, PyAny>, d: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u_core = uklad_z(u)?;
     let kat = sciezka_z(kat)?;
     let d = WartoscPy(d.clone().unbind());
