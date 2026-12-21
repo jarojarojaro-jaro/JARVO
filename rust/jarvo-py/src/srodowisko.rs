@@ -200,7 +200,10 @@ fn zapisz<'py>(
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let re = py.import("re")?;
-    let sekret = re.call_method1("compile", (jarvo_rdzen::fundament::tekst::WZOR_SEKRETU, re.getattr("I")?))?;
+    let sekret = re.call_method1(
+        "compile",
+        (jarvo_rdzen::fundament::tekst::WZOR_SEKRETU, re.getattr("I")?),
+    )?;
     let nazwa_zmiennej = re.call_method1("compile", (rdzen::WZOR_NAZWY_ZMIENNEJ,))?;
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let obce_upper: Vec<String> = rdzen::OBCE.iter().map(|o| o.to_uppercase()).collect();

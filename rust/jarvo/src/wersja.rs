@@ -186,10 +186,7 @@ pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
             komunikat: format!("'{}' object has no attribute 'get'", typ_pythona(&pin)),
         });
     };
-    let pole = |nazwa: &str| {
-        pin.get(nazwa)
-            .map_or_else(|| "None".to_owned(), tekst_pythona)
-    };
+    let pole = |nazwa: &str| pin.get(nazwa).map_or_else(|| "None".to_owned(), tekst_pythona);
     let commit: String = pole("commit").chars().take(7).collect();
     Ok(format!("Hermes {} ({}, {commit})", pole("wersja"), pole("tag")))
 }

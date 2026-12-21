@@ -723,12 +723,14 @@ pub fn zainstaluj_z_przerwaniem<E: From<Blad>>(
     }
     let zamek_sciezka = zlacz(&system::pathlib(u.stan.as_os_str()), ZAMEK);
     let mut przerwano = None;
-    let blokada = Zamek::new(&zamek_sciezka, true).zajmij(&mut || {
-        przerwanie().map_err(|e| {
-            przerwano = Some(e);
-            io::ErrorKind::Interrupted.into()
+    let blokada = Zamek::new(&zamek_sciezka, true)
+        .zajmij(&mut || {
+            przerwanie().map_err(|e| {
+                przerwano = Some(e);
+                io::ErrorKind::Interrupted.into()
+            })
         })
-    }).map_err(|e| przerwano.unwrap_or_else(|| e.into()))?;
+        .map_err(|e| przerwano.unwrap_or_else(|| e.into()))?;
     let wynik_wewnatrz: Result<(), E> = (|| {
         if kat.exists() && !gotowy(&kat, &suma) {
             log("Tesseract: resztka przerwanej instalacji, instaluję od nowa")?;

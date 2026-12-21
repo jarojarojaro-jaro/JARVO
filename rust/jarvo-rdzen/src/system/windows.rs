@@ -87,8 +87,8 @@ pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
         TRUSTEE_IS_USER,
     };
     use windows_sys::Win32::Security::{
-        DACL_SECURITY_INFORMATION, GetTokenInformation, PROTECTED_DACL_SECURITY_INFORMATION, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-        TOKEN_QUERY, TOKEN_USER, TokenUser,
+        DACL_SECURITY_INFORMATION, GetTokenInformation, PROTECTED_DACL_SECURITY_INFORMATION,
+        SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
     };
     use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
     use windows_sys::Win32::System::Threading::OpenProcessToken;
@@ -118,11 +118,20 @@ pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
             return Err(io::Error::from_raw_os_error(kod as i32));
         }
         let kod = SetNamedSecurityInfoW(
-            szeroki(p.as_os_str()).as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            ptr::null_mut(), ptr::null_mut(), acl, ptr::null(),
+            szeroki(p.as_os_str()).as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            acl,
+            ptr::null(),
         );
         LocalFree(acl.cast());
-        if kod == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(kod as i32)) }
+        if kod == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(io::Error::from_raw_os_error(kod as i32))
+        }
     }
 }
 

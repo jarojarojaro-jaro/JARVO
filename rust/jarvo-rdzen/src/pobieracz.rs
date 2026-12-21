@@ -549,7 +549,7 @@ pub fn pobierz<E: From<Blad>>(
     nazwa_czesci.push(".czesc");
     let czesc = cel.with_file_name(nazwa_czesci);
     let zadanie = Arc::new(Zadanie {
-        klient: Klient::nowy()?,
+        klient: Klient::instalator()?,
         url: url.to_owned(),
         naglowki: opcje.naglowki.to_vec(),
     });
@@ -2878,7 +2878,6 @@ mod testy {
             assert!(cel.exists());
         }
     }
-
 
     #[test]
     fn https_przez_martwy_proxy_to_blad_pobierania() {

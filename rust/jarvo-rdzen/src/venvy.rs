@@ -35,8 +35,7 @@
 //! trzeci krok `uv sync --offline` bierze koła z cache), bez czekania: zajęty = drugi instalator właśnie z niego
 //! korzysta, więc cache zostaje do następnej instalacji.
 //!
-//! Pomocnicze funkcje Hermesa (`_strumien`, `_wywolaj`, `_baza`, `_bez`, `_ustaw`, `skrot_srodowiska`) są tu
-//! odwzorowane w Ruście, żeby logika venvy nie zależała od Pythona.
+//! Wspólne z Hermesem uruchamianie programów, logi i sumy są w `fundament`.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -968,7 +967,14 @@ pub fn sprawdz(
 ) -> Result<String, Blad> {
     let mut cmd = Command::new(sciezka_tekst(py));
     cmd.args(["-I", "-c", kod]);
-    let wynik = proces::wynik(&mut cmd, limit_czasu(czas), false, None, &mut || sprawdz_przerwanie(przerwanie), &mut proces::spij)?;
+    let wynik = proces::wynik(
+        &mut cmd,
+        limit_czasu(czas),
+        false,
+        None,
+        &mut || sprawdz_przerwanie(przerwanie),
+        &mut proces::spij,
+    )?;
     match wynik {
         Ok(Some(w)) if w.status.success() => Ok(system::py_strip(&proces::tekst(&w.stdout)).to_owned()),
         _ => Ok(String::new()),
@@ -1445,7 +1451,6 @@ mod testy {
         );
         assert_eq!(powod_bledu(&["błąd".to_owned()]), "uv zakończył się błędem");
     }
-
 
     #[cfg(unix)]
     #[test]

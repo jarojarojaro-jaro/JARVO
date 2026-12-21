@@ -87,7 +87,6 @@ pub const CZAS_CLI: i64 = 180;
 /// Zmienna Windows wyłączająca szukanie programów w bieżącym katalogu.
 pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
 
-
 /// Wzór komunikatu pm o dodatku bez paczek na ten system.
 pub const WZOR_BEZ_WSPARCIA: &str = r"extras \[([^\]]*)\] are not supported by this Python/platform";
 /// Wzór błędów sieci przy pnpm install.
@@ -507,7 +506,6 @@ pub fn teraz() -> String {
     }
 }
 
-
 /// Argumenty uruchomienia procesu: na Windows creationflags, na POSIX nowa grupa procesów.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Uruchomienie {
@@ -545,7 +543,13 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
     let mut cmd = przygotuj_command(argv, cwd, env);
-    proces::strumien(&mut cmd, ma_konsole, log, przemilcz.unwrap_or(&mut |_| Ok(false)), przerwanie)
+    proces::strumien(
+        &mut cmd,
+        ma_konsole,
+        log,
+        przemilcz.unwrap_or(&mut |_| Ok(false)),
+        przerwanie,
+    )
 }
 
 /// `_wywolaj`: krótkie wywołanie z przechwyconym wyjściem i limitem czasu (stdin zamknięty).
@@ -1201,7 +1205,10 @@ fn pobierz_or_pusty(v: &Value, klucz: &str) -> Result<Value, Blad> {
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::BrakAtrybutu,
-                format!("'{}' object has no attribute 'get'", crate::fundament::json::typ_pythona(inne)),
+                format!(
+                    "'{}' object has no attribute 'get'",
+                    crate::fundament::json::typ_pythona(inne)
+                ),
             ));
         }
     };
@@ -2077,7 +2084,6 @@ fn zbierz_pliki<E: BladOperacji>(
     }
     Ok(())
 }
-
 
 /// `_skrot_dista`: sha256 treści dista (ścieżki względne z `/` i skróty plików) i plików brandingu.
 pub fn skrot_dista<E: BladOperacji>(

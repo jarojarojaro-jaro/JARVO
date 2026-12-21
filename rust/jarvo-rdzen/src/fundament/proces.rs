@@ -21,7 +21,9 @@ static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_ANSI).unwrap());
 pub fn ma_konsole() -> bool {
     #[cfg(windows)]
     // SAFETY: GetConsoleWindow nie przyjmuje argumentów i zwraca uchwyt okna albo NULL.
-    unsafe { !windows_sys::Win32::System::Console::GetConsoleWindow().is_null() }
+    unsafe {
+        !windows_sys::Win32::System::Console::GetConsoleWindow().is_null()
+    }
     #[cfg(unix)]
     false
 }
@@ -54,7 +56,10 @@ impl Drzewo {
         {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
-            Ok(Self { dziecko: cmd.spawn()?, zakonczone: false })
+            Ok(Self {
+                dziecko: cmd.spawn()?,
+                zakonczone: false,
+            })
         }
         #[cfg(windows)]
         {
@@ -63,7 +68,11 @@ impl Drzewo {
             let flagi = if _konsola { 0 } else { CREATE_NO_WINDOW };
             let mut dziecko = cmd.creation_flags(flagi | CREATE_SUSPENDED).spawn()?;
             match system::windows::uruchom_w_zadaniu(&dziecko) {
-                Ok(zadanie) => Ok(Self { dziecko, zadanie, zakonczone: false }),
+                Ok(zadanie) => Ok(Self {
+                    dziecko,
+                    zadanie,
+                    zakonczone: false,
+                }),
                 Err(e) => {
                     let _ = dziecko.kill();
                     let _ = dziecko.wait();
@@ -136,9 +145,8 @@ pub fn wynik<E>(
                     let zbierz = |w: thread::JoinHandle<io::Result<Vec<u8>>>| {
                         w.join().map_err(|_| io::Error::other("błąd odczytu potoku"))?
                     };
-                    return Ok(zbierz(out).and_then(|stdout| {
-                        zbierz(err).map(|stderr| Some(Output { status, stdout, stderr }))
-                    }));
+                    return Ok(zbierz(out)
+                        .and_then(|stdout| zbierz(err).map(|stderr| Some(Output { status, stdout, stderr }))));
                 }
                 if let Some(czas) = po_wyjsciu {
                     let od = koniec.get_or_insert_with(Instant::now);
@@ -277,7 +285,10 @@ mod testy {
     fn potok_z_roznymi_koncami_linii() {
         let (tx, rx) = mpsc::channel();
         czytaj_linie(&b"a\r\nb\rc\n\n"[..], tx);
-        assert_eq!(rx.into_iter().collect::<io::Result<Vec<_>>>().unwrap(), ["a", "b", "c", ""]);
+        assert_eq!(
+            rx.into_iter().collect::<io::Result<Vec<_>>>().unwrap(),
+            ["a", "b", "c", ""]
+        );
     }
 
     #[cfg(unix)]
@@ -286,8 +297,32 @@ mod testy {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", r"printf '\033[31mczerwony\033[0m \t\nbez \033[?25l koloru\nhttps://ktoś:token@example.com/x\nbez http://a/b@c\nhttp://@x\nDownloading 12%%\n50%%\nx 1234%%\n100%%\nabc%%\n'"]);
         let mut log = Vec::new();
-        let (_, ogon) = strumien::<Blad>(&mut cmd, false, &mut |s| { log.push(s.trim_start().to_owned()); Ok(()) }, &mut |_| Ok(false), &mut || Ok(())).unwrap();
-        assert_eq!(ogon, ["czerwony", "bez  koloru", "https://***@example.com/x", "bez http://a/b@c", "http://@x", "Downloading 12%", "50%", "x 1234%", "100%", "abc%"]);
+        let (_, ogon) = strumien::<Blad>(
+            &mut cmd,
+            false,
+            &mut |s| {
+                log.push(s.trim_start().to_owned());
+                Ok(())
+            },
+            &mut |_| Ok(false),
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(
+            ogon,
+            [
+                "czerwony",
+                "bez  koloru",
+                "https://***@example.com/x",
+                "bez http://a/b@c",
+                "http://@x",
+                "Downloading 12%",
+                "50%",
+                "x 1234%",
+                "100%",
+                "abc%"
+            ]
+        );
         assert_eq!(log, [&ogon[..6], &ogon[8..]].concat());
     }
 }

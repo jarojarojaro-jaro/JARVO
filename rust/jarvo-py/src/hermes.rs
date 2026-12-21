@@ -586,9 +586,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
     fn zajmij(&mut self, sciezka: &Path) -> Result<Blokada, BladWywolania> {
         let py = self.py;
         let mut przerwanie: Option<PyErr> = None;
-        let wynik = py.detach(|| {
-            Zamek::new(sciezka, true).zajmij(&mut crate::wspolne::przerwanie_py(&mut przerwanie))
-        });
+        let wynik = py.detach(|| Zamek::new(sciezka, true).zajmij(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
         match (wynik, przerwanie) {
             (Ok(b), _) => Ok(b),
             (Err(_), Some(e)) => Err(BladWywolania(e)),

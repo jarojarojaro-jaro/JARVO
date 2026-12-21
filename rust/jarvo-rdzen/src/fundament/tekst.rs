@@ -33,7 +33,10 @@ pub fn linie(s: &str) -> Vec<&str> {
     let mut poczatek = 0;
     let mut iter = s.char_indices().peekable();
     while let Some((i, z)) = iter.next() {
-        if matches!(z, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}') {
+        if matches!(
+            z,
+            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        ) {
             wynik.push(&s[poczatek..i]);
             poczatek = i + z.len_utf8();
             if z == '\r' && iter.next_if(|&(_, c)| c == '\n').is_some() {

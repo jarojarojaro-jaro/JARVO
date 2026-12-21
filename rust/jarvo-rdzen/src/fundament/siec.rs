@@ -149,9 +149,15 @@ fn publiczny(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => {
             let [a, b, _, _] = v.octets();
-            !(v.is_private() || v.is_loopback() || v.is_link_local() || v.is_documentation()
-                || a == 0 || a >= 224 || a == 100 && (64..128).contains(&b)
-                || a == 198 && matches!(b, 18 | 19) || a == 192 && b == 0)
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_documentation()
+                || a == 0
+                || a >= 224
+                || a == 100 && (64..128).contains(&b)
+                || a == 198 && matches!(b, 18 | 19)
+                || a == 192 && b == 0)
         }
         IpAddr::V6(v) => {
             let [a, b, ..] = v.segments();
@@ -162,10 +168,19 @@ fn publiczny(ip: IpAddr) -> bool {
 
 fn rozwiaz(adres: &str, lokalny: bool) -> io::Result<Vec<SocketAddr>> {
     let adresy: Vec<_> = adres.to_socket_addrs()?.collect();
-    if adresy.is_empty() || adresy.iter().any(|a| {
-        if lokalny { !a.ip().is_loopback() } else { !publiczny(a.ip()) }
-    }) {
-        Err(io::Error::new(io::ErrorKind::PermissionDenied, "niedozwolony adres docelowy"))
+    if adresy.is_empty()
+        || adresy.iter().any(|a| {
+            if lokalny {
+                !a.ip().is_loopback()
+            } else {
+                !publiczny(a.ip())
+            }
+        })
+    {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "niedozwolony adres docelowy",
+        ))
     } else {
         Ok(adresy)
     }
@@ -179,18 +194,20 @@ fn dozwolony(url: &Url, lokalny: bool) -> bool {
     if lokalny {
         return url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
     }
-    url.scheme() == "https" && match url.host() {
-        Some(url::Host::Ipv4(v)) => publiczny(v.into()),
-        Some(url::Host::Ipv6(v)) => publiczny(v.into()),
-        Some(url::Host::Domain(d)) => d.trim_end_matches('.') != "localhost",
-        None => false,
-    }
+    url.scheme() == "https"
+        && match url.host() {
+            Some(url::Host::Ipv4(v)) => publiczny(v.into()),
+            Some(url::Host::Ipv6(v)) => publiczny(v.into()),
+            Some(url::Host::Domain(d)) => d.trim_end_matches('.') != "localhost",
+            None => false,
+        }
 }
 
 #[derive(Debug)]
 pub struct Klient {
     tls: Arc<rustls::ClientConfig>,
     proxy: UstawieniaProxy,
+    lokalny_instalator: bool,
 }
 
 #[derive(Debug)]
@@ -201,13 +218,31 @@ pub enum BladHttp {
 
 impl Klient {
     pub fn nowy() -> Result<Self, Blad> {
-        Ok(Self { tls: konfiguracja_tls()?, proxy: proxy_z_otoczenia() })
+        Ok(Self {
+            tls: konfiguracja_tls()?,
+            lokalny_instalator: false,
+            proxy: proxy_z_otoczenia(),
+        })
     }
 
-    pub fn pobierz(&self, adres: &str, agent_id: &str, naglowki: &[(String, String)], od: u64) -> Result<ureq::Response, BladHttp> {
+    pub(crate) fn instalator() -> Result<Self, Blad> {
+        Ok(Self {
+            lokalny_instalator: true,
+            ..Self::nowy()?
+        })
+    }
+
+    pub fn pobierz(
+        &self,
+        adres: &str,
+        agent_id: &str,
+        naglowki: &[(String, String)],
+        od: u64,
+    ) -> Result<ureq::Response, BladHttp> {
         let odmowa = || BladHttp::Transport("niedozwolony adres docelowy".into());
         let mut url = Url::parse(adres).map_err(|_| odmowa())?;
-        let lokalny = adres.starts_with("http://127.0.0.1:") || adres.starts_with("http://localhost:");
+        let lokalny = self.lokalny_instalator
+            && (adres.starts_with("http://127.0.0.1:") || adres.starts_with("http://localhost:"));
         let poczatek = url.origin();
         for _ in 0..=10 {
             if !dozwolony(&url, lokalny) || lokalny && url.origin() != poczatek {
@@ -245,7 +280,9 @@ impl Klient {
             if !matches!(odp.status(), 301 | 302 | 303 | 307 | 308) {
                 return Ok(odp);
             }
-            url = url.join(odp.header("Location").ok_or_else(odmowa)?).map_err(|_| odmowa())?;
+            url = url
+                .join(odp.header("Location").ok_or_else(odmowa)?)
+                .map_err(|_| odmowa())?;
         }
         Err(BladHttp::Transport("za wiele przekierowań".into()))
     }
@@ -257,17 +294,31 @@ mod testy {
 
     #[test]
     fn proxy_z_zmiennych_i_no_proxy() {
-        let ustaw = |pary: &[(&str, &str)], cgi| proxy_z_listy(pary.iter().map(|(k, v)| (k.to_string(), v.to_string())), cgi);
-        let u = ustaw(&[
-            ("HTTP_PROXY", "http://gorny:1"),
-            ("http_proxy", "http://maly:2"),
-            ("HTTPS_PROXY", "http://https:3"),
-            ("ALL_PROXY", "http://all:4"),
-            ("NO_PROXY", "localhost, .example.com, 127.0.0.1:8080"),
-        ], false);
-        assert_eq!(proxy_dla_adresu("http://x.test/a", &u).as_deref(), Some("http://maly:2"));
-        assert_eq!(proxy_dla_adresu("https://x.test/a", &u).as_deref(), Some("http://https:3"));
-        for url in ["http://localhost/a", "https://sub.example.com/a", "http://127.0.0.1:8080/a"] {
+        let ustaw =
+            |pary: &[(&str, &str)], cgi| proxy_z_listy(pary.iter().map(|(k, v)| (k.to_string(), v.to_string())), cgi);
+        let u = ustaw(
+            &[
+                ("HTTP_PROXY", "http://gorny:1"),
+                ("http_proxy", "http://maly:2"),
+                ("HTTPS_PROXY", "http://https:3"),
+                ("ALL_PROXY", "http://all:4"),
+                ("NO_PROXY", "localhost, .example.com, 127.0.0.1:8080"),
+            ],
+            false,
+        );
+        assert_eq!(
+            proxy_dla_adresu("http://x.test/a", &u).as_deref(),
+            Some("http://maly:2")
+        );
+        assert_eq!(
+            proxy_dla_adresu("https://x.test/a", &u).as_deref(),
+            Some("http://https:3")
+        );
+        for url in [
+            "http://localhost/a",
+            "https://sub.example.com/a",
+            "http://127.0.0.1:8080/a",
+        ] {
             assert!(proxy_dla_adresu(url, &u).is_none());
         }
         assert!(proxy_dla_adresu("http://127.0.0.1:9999/a", &u).is_some());
@@ -275,7 +326,10 @@ mod testy {
         for url in ["http://x.test/", "https://x.test/"] {
             assert_eq!(proxy_dla_adresu(url, &wszystkie).as_deref(), Some("http://all:4"));
         }
-        let cgi = ustaw(&[("HTTP_PROXY", "http://gorny:1"), ("http_proxy", "http://maly:2")], true);
+        let cgi = ustaw(
+            &[("HTTP_PROXY", "http://gorny:1"), ("http_proxy", "http://maly:2")],
+            true,
+        );
         assert_eq!(cgi.http.as_deref(), Some("http://maly:2"));
         assert_eq!(ustaw(&[("HTTP_PROXY", "http://gorny:1")], true).http, None);
         let gwiazda = ustaw(&[("HTTPS_PROXY", "http://p:1"), ("NO_PROXY", "*")], false);
@@ -284,11 +338,17 @@ mod testy {
 
     #[test]
     fn adresy_prywatne_i_zmiana_protokolu() {
-        for s in ["https://[::ffff:127.0.0.1]", "https://169.254.169.254", "https://10.1.1.1", "http://localhost:81", "https://[fc00::1]", "https://2130706433"] {
+        for s in [
+            "https://[::ffff:127.0.0.1]",
+            "https://169.254.169.254",
+            "https://10.1.1.1",
+            "http://localhost:81",
+            "https://[fc00::1]",
+            "https://2130706433",
+        ] {
             assert!(!dozwolony(&Url::parse(s).unwrap(), false), "{s}");
         }
         assert!(rozwiaz("127.0.0.1:80", false).is_err());
         assert!(rozwiaz("8.8.8.8:443", false).is_ok());
     }
 }
-

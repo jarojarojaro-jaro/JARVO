@@ -1,6 +1,5 @@
 //! Wiązanie `jarvo.venvy`: środowiska Pythona narzędzi z locków z sumami (jarvo-rdzen `venvy`).
 
-
 use jarvo_rdzen::venvy as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -38,7 +37,10 @@ fn pary_env(env: &Bound<'_, PyAny>) -> PyResult<rdzen::Env> {
     };
     let mut wynik = Vec::new();
     for (k, v) in d.iter() {
-        wynik.push((k.str()?.to_string_lossy().into_owned(), v.str()?.to_string_lossy().into_owned()));
+        wynik.push((
+            k.str()?.to_string_lossy().into_owned(),
+            v.str()?.to_string_lossy().into_owned(),
+        ));
     }
     Ok(wynik)
 }

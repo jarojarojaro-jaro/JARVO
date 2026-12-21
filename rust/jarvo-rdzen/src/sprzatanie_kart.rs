@@ -16,8 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::types::ValueRef;
 use rusqlite::params;
+use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
@@ -182,7 +182,10 @@ fn koniec_w_bazie<E>(
         let blad = |_| rusqlite::Error::InvalidQuery;
         let koniec = wiersz.get_ref(0)?;
         tekst_sqlita(&koniec).map_err(blad)?;
-        let zamkniety = numer.is_some() || tekst_sqlita(&wiersz.get_ref(1)?).map_err(blad)?.is_some_and(|s| STANY_ZAMKNIETE.contains(&s));
+        let zamkniety = numer.is_some()
+            || tekst_sqlita(&wiersz.get_ref(1)?)
+                .map_err(blad)?
+                .is_some_and(|s| STANY_ZAMKNIETE.contains(&s));
         Ok(WynikBazy::Koniec(if zamkniety && prawdziwa_sqlita(&koniec) {
             Some(float_sqlita(&koniec).map_err(blad)?)
         } else {
@@ -254,7 +257,10 @@ pub fn zapisz_odwolanie<E: From<Blad>>(
     };
     let powod = system::py_split(powod).collect::<Vec<_>>().join(" ");
     let powod: String = powod.chars().take(300).collect();
-    wpisy.insert(karta.to_owned(), serde_json::json!({"t": zaokraglij(moment, 3), "powod": powod}));
+    wpisy.insert(
+        karta.to_owned(),
+        serde_json::json!({"t": zaokraglij(moment, 3), "powod": powod}),
+    );
     let mut nadmiar = wpisy.len().saturating_sub(500);
     if nadmiar > 0 {
         wpisy.retain(|_, _| {
@@ -399,7 +405,6 @@ pub fn zatrzymaj_karte<E, U: Uruchom<E>>(
     Ok((scope, koncowe))
 }
 
-
 /// Zatrzymuje (`systemctl --user stop --no-block`) scope'y zakończonych przebiegów kart.
 /// Zwraca [(nazwa scope, ile sekund po końcu przebiegu)] dla zatrzymanych.
 pub fn sprzataj<E, U: Uruchom<E>>(
@@ -500,8 +505,8 @@ where
 mod testy {
     use std::collections::VecDeque;
 
-    use std::time::Instant;
     use rusqlite::{Connection, params};
+    use std::time::Instant;
 
     use super::*;
     use crate::testowe::Katalog;
@@ -916,7 +921,6 @@ mod testy {
         assert_eq!(czekania.get(), 0);
         drop(blokada);
     }
-
 
     #[test]
     fn odwolane_czyta_tylko_slowniki_i_pomija_bledy() {

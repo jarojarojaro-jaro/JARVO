@@ -106,4 +106,3 @@ pub fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
     }
     Ok(zlacz(&rodzic_pathlib(&p), nazwa))
 }
-

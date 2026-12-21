@@ -522,7 +522,6 @@ fn bez_przerwania() -> io::Result<()> {
     Ok(())
 }
 
-
 /// Zip z kodem jako __main__.py (stała data: ta sama treść daje te same bajty, drugi przebieg nic nie zmienia).
 pub fn zip_kodu_z_przerwaniem(
     kod: &[u8],

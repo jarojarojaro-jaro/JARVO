@@ -203,7 +203,8 @@ pub fn parsuj<T: std::str::FromStr>(s: &str) -> Option<T> {
     let mut iter = s.chars().peekable();
     while let Some(c) = iter.next() {
         if c == '_' {
-            if !cyfry.ends_with(|z: char| z.is_ascii_digit()) || iter.peek().copied().and_then(wartosc_cyfry).is_none() {
+            if !cyfry.ends_with(|z: char| z.is_ascii_digit()) || iter.peek().copied().and_then(wartosc_cyfry).is_none()
+            {
                 return None;
             }
         } else if let Some(n) = wartosc_cyfry(c) {
@@ -260,8 +261,13 @@ mod testy {
     #[test]
     fn kolejnosc_i_format_pliku() {
         let d: Value = serde_json::from_str(r#"{"z":1e-5,"a":{"b":"Ł","a":[]}}"#).unwrap();
-        assert_eq!(dumps(&d, false, false, None), r#"{"z": 1e-05, "a": {"b": "Ł", "a": []}}"#);
-        assert_eq!(dumps(&d, true, true, None), r#"{"a": {"a": [], "b": "\u0141"}, "z": 1e-05}"#);
+        assert_eq!(
+            dumps(&d, false, false, None),
+            r#"{"z": 1e-05, "a": {"b": "Ł", "a": []}}"#
+        );
+        assert_eq!(
+            dumps(&d, true, true, None),
+            r#"{"a": {"a": [], "b": "\u0141"}, "z": 1e-05}"#
+        );
     }
 }
-

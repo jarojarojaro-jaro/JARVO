@@ -179,7 +179,12 @@ pub fn zapisz_tekst(cel: &Path, tekst: &str, tryb: Option<u32>) -> Result<(), Bl
     zapisz(cel, tekst.as_bytes(), 0o666, tryb, &mut || Ok(()), zamien)
 }
 
-pub fn zapisz_program(cel: &Path, dane: &[u8], tryb: u32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+pub fn zapisz_program(
+    cel: &Path,
+    dane: &[u8],
+    tryb: u32,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
     zapisz(cel, dane, 0o600, Some(tryb), przerwanie, |tmp, cel| {
         match zamien(tmp, cel) {
             Err(e) if WINDOWS && e.kind() == io::ErrorKind::PermissionDenied && cel.exists() => {
@@ -215,7 +220,8 @@ fn zapisz(
         #[cfg(unix)]
         if let Some(tryb) = _tryb {
             use std::os::unix::fs::PermissionsExt;
-            plik.set_permissions(fs::Permissions::from_mode(tryb)).map_err(|e| Blad::systemu(e, &tmp))?;
+            plik.set_permissions(fs::Permissions::from_mode(tryb))
+                .map_err(|e| Blad::systemu(e, &tmp))?;
         }
         synchronizuj(&plik).map_err(Blad::bez_sciezki)?;
         drop(plik);
@@ -358,7 +364,9 @@ fn zablokuj(plik: &File, czekaj: bool, przerwanie: &mut dyn FnMut() -> io::Resul
 
 pub fn zajety(blad: &Blad) -> bool {
     match blad {
-        Blad::Komunikat { rodzaj: Rodzaj::Zajety, .. } => true,
+        Blad::Komunikat {
+            rodzaj: Rodzaj::Zajety, ..
+        } => true,
         Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::WouldBlock,
         _ => false,
     }

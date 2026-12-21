@@ -224,7 +224,6 @@ pub fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<O
     Ok(Some(tekst_sciezki(&real)))
 }
 
-
 /// Sesja omp w terminalu z pliku `~/.omp/agent/terminal-sessions/pts-N` (drugi wiersz z ścieżką `.jsonl`).
 pub fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String]) -> Option<String> {
     let n = pts(pola.get(4)?.parse::<i64>().ok()?)?;

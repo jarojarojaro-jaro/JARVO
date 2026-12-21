@@ -544,10 +544,12 @@ fn na_int(v: &Value) -> Result<i64, Blad> {
                 Err(Blad::komunikat(Rodzaj::ZlaWartosc, "invalid int"))
             }
         }
-        Value::String(s) => parsuj(s).ok_or_else(|| Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-        )),
+        Value::String(s) => parsuj(s).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
+            )
+        }),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!(

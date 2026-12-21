@@ -114,7 +114,6 @@ fn callback_postepu(obiekt: Py<PyAny>) -> impl FnMut(i64, i64, &str) -> Result<(
     }
 }
 
-
 /// `pobieracz._Pasek`: pasek postępu dostępny z Pythona, z tymi samymi polami i metodami co w oryginale.
 #[pyclass(name = "_Pasek")]
 struct PyPasek {
