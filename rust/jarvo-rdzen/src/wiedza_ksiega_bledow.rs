@@ -113,10 +113,10 @@ pub fn stempel(katalog: &Path) -> Stempel {
 
 /// `wpisy`: notatki księgi z pamięci procesu, pliki czytane od nowa tylko po zmianie katalogu.
 pub fn wpisy<W: Clone, E: From<Blad>>(
-    katalog: &Path,
     cache: Option<WpisCache<W>>,
     teraz: f64,
     kontrola_s: f64,
+    policz_stempel: impl FnOnce() -> Result<Stempel, E>,
     zaladuj: impl FnOnce(bool) -> Result<W, E>,
 ) -> Result<(W, WpisCache<W>), E> {
     if let Some(k) = cache.as_ref()
@@ -124,7 +124,7 @@ pub fn wpisy<W: Clone, E: From<Blad>>(
     {
         return Ok((k.wpisy.clone(), k.clone()));
     }
-    let stempel = stempel(katalog);
+    let stempel = policz_stempel()?;
     if let Some(mut k) = cache
         && k.stempel == stempel
     {
@@ -183,9 +183,9 @@ pub fn tekst_wyniku(result: &str) -> String {
 
 /// `_narzedzie_pasuje`: równość albo wzór z końcowym `*` (przedrostek).
 pub fn narzedzie_pasuje(wzory: &[String], narzedzie: &str) -> bool {
-    wzory.iter().any(|w| {
-        narzedzie == w || w.strip_suffix('*').is_some_and(|p| narzedzie.starts_with(p))
-    })
+    wzory
+        .iter()
+        .any(|w| narzedzie == w || w.strip_suffix('*').is_some_and(|p| narzedzie.starts_with(p)))
 }
 
 /// Notatka księgi widziana z rdzenia: dostęp do pól i dopasowanie wzorców (w wiązaniu przez `re.Pattern.search`).
@@ -248,11 +248,7 @@ pub trait WezelNapisy: Sized {
 }
 
 /// `_napisy`: zbiera napisy z wartości słowników i list do głębokości 8.
-pub fn zbierz_napisy<W: WezelNapisy, F>(
-    dane: &W,
-    glebokosc: usize,
-    zapisz: &mut F,
-) -> Result<(), W::Blad>
+pub fn zbierz_napisy<W: WezelNapisy, F>(dane: &W, glebokosc: usize, zapisz: &mut F) -> Result<(), W::Blad>
 where
     F: FnMut(&str) -> Result<(), W::Blad>,
 {
@@ -271,11 +267,7 @@ where
 }
 
 /// `_pierwszy_raz`: czy klucz pada w tej sesji pierwszy raz; sesje w kolejności wejścia, najwyżej MAX_SESJI.
-pub fn pierwszy_raz(
-    sesje: &mut VecDeque<(String, HashSet<String>)>,
-    sesja: &str,
-    klucz: &str,
-) -> bool {
+pub fn pierwszy_raz(sesje: &mut VecDeque<(String, HashSet<String>)>, sesja: &str, klucz: &str) -> bool {
     let indeks = sesje.iter().position(|(nazwa, _)| nazwa == sesja);
     let zbior = match indeks {
         Some(i) => &mut sesje[i].1,
@@ -417,11 +409,7 @@ fn int_z_json(v: &Value) -> Option<i64> {
                 i64::try_from(u).ok()
             } else {
                 let f = n.as_f64()?;
-                if f.is_finite() {
-                    Some(f.trunc() as i64)
-                } else {
-                    None
-                }
+                if f.is_finite() { Some(f.trunc() as i64) } else { None }
             }
         }
         Value::String(s) => {
@@ -452,13 +440,50 @@ fn int_z_json(v: &Value) -> Option<i64> {
 
 fn plik_tymczasowy(plik: &Path) -> Result<PathBuf, Blad> {
     let Some(nazwa) = plik.file_name() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "ścieżka bez nazwy pliku",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "ścieżka bez nazwy pliku"));
     };
     let nowa = format!("{}.{}.tmp", nazwa.to_string_lossy(), std::process::id());
     Ok(plik.with_file_name(nowa))
+}
+
+fn policz_licznik<S: SrodowiskoPolicz>(
+    srodowisko: &mut S,
+    stan: &Path,
+    plik: &Path,
+    rel: &str,
+) -> Result<i64, S::Blad> {
+    let mut dane = srodowisko.licznik_bledow(stan)?;
+    let poprzedni = match dane.get(rel) {
+        Some(Value::Object(mapa)) => mapa.get("przypomnien"),
+        _ => None,
+    };
+    let n = match poprzedni {
+        None => 1,
+        Some(v) if !manifest::prawdziwa(v) => 1,
+        Some(v) => int_z_json(v).map_or(1, |i| i.saturating_add(1)),
+    };
+    let czas = srodowisko.czas_lokalny()?;
+    let mut wpis = Map::new();
+    wpis.insert("przypomnien".to_owned(), Value::Number(n.into()));
+    wpis.insert("ostatnio".to_owned(), Value::String(czas));
+    dane.insert(rel.to_owned(), Value::Object(wpis));
+    let tresc = format!("{}\n", dumps_json(&Value::Object(dane), 0));
+    let tmp = plik_tymczasowy(plik)?;
+    match fs::write(&tmp, tresc.as_bytes()) {
+        Err(blad) => {
+            let tekst = Blad::systemu(blad, &tmp).to_string();
+            srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
+            Ok(0)
+        }
+        Ok(()) => match srodowisko.zamien(&tmp, plik) {
+            Ok(()) => Ok(n),
+            Err(BladPolicz::Oserror(tekst)) => {
+                srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
+                Ok(0)
+            }
+            Err(BladPolicz::Inny(blad)) => Err(blad),
+        },
+    }
 }
 
 /// `policz`: przypomnienie notatki +1 w `state/bledy-licznik.json` pod blokadą i zapisem atomowym.
@@ -467,46 +492,13 @@ pub fn policz<S: SrodowiskoPolicz>(
     stan: &Path,
     plik: &Path,
     rel: &str,
-) -> Result<Option<u64>, S::Blad> {
+) -> Result<Option<i64>, S::Blad> {
     let plik_zamka = system::pathlib(stan.join(PLIK_ZAMKA).as_os_str());
     let mut blokada = srodowisko.zajmij(&plik_zamka, 0.5)?;
-    let wynik = (|| -> Result<u64, S::Blad> {
-        let mut dane = srodowisko.licznik_bledow(stan)?;
-        let poprzedni = match dane.get(rel) {
-            Some(Value::Object(mapa)) => mapa.get("przypomnien"),
-            _ => None,
-        };
-        let n = match poprzedni {
-            None => 1,
-            Some(v) if !manifest::prawdziwa(v) => 1,
-            Some(v) => int_z_json(v).map_or(1, |i| i.saturating_add(1)),
-        };
-        let czas = srodowisko.czas_lokalny()?;
-        let mut wpis = Map::new();
-        wpis.insert("przypomnien".to_owned(), Value::Number(n.into()));
-        wpis.insert("ostatnio".to_owned(), Value::String(czas));
-        dane.insert(rel.to_owned(), Value::Object(wpis));
-        let tresc = format!("{}\n", dumps_json(&Value::Object(dane), 0));
-        let tmp = plik_tymczasowy(plik)?;
-        match fs::write(&tmp, tresc.as_bytes()) {
-            Err(blad) => {
-                let tekst = Blad::systemu(blad, &tmp).to_string();
-                srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
-                Ok(0)
-            }
-            Ok(()) => match srodowisko.zamien(&tmp, plik) {
-                Ok(()) => Ok(n),
-                Err(BladPolicz::Oserror(tekst)) => {
-                    srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
-                    Ok(0)
-                }
-                Err(BladPolicz::Inny(blad)) => Err(blad),
-            },
-        }
-    })();
+    let wynik = policz_licznik(srodowisko, stan, plik, rel);
     match wynik {
         Ok(n) => {
-            let _ = blokada.wyjdz(None)?;
+            blokada.wyjdz(None)?;
             Ok(Some(n))
         }
         Err(blad) => {
@@ -592,6 +584,7 @@ pub fn dopisek<Z: ZrodloWpisow>(
 #[cfg(test)]
 mod testy {
     use std::cell::RefCell;
+    use std::fs;
     use std::rc::Rc;
 
     use serde_json::json;
@@ -770,32 +763,38 @@ mod testy {
         fs::create_dir_all(&katalog).unwrap();
         fs::write(katalog.join("a.md"), b"x").unwrap();
         let wywolania = Rc::new(RefCell::new(Vec::new()));
-        let mut zaladuj = |niepusty: bool| -> Result<Vec<String>, Blad> {
+        let zaladuj = |niepusty: bool| -> Result<Vec<String>, Blad> {
             wywolania.borrow_mut().push(niepusty);
             Ok(vec!["notatka".to_owned()])
         };
-        let (lista, cache) = wpisy(&katalog, None, 10.0, 5.0, &mut zaladuj).unwrap();
+        let policz = || Ok::<_, Blad>(stempel(&katalog));
+        let (lista, cache) = wpisy(None, 10.0, 5.0, policz, zaladuj).unwrap();
         assert_eq!(lista, vec!["notatka".to_owned()]);
         assert_eq!(*wywolania.borrow(), vec![true]);
         assert_eq!(cache.spr, 10.0);
         assert!(!cache.stempel.is_empty());
-        let mut zaladuj2 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
+        let policz2 = || -> Result<Stempel, Blad> {
             panic!("pamięć powinna wystarczyć");
         };
-        let (lista2, cache2) = wpisy(&katalog, Some(cache.clone()), 14.0, 5.0, &mut zaladuj2).unwrap();
+        let zaladuj2 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
+            panic!("pamięć powinna wystarczyć");
+        };
+        let (lista2, cache2) = wpisy(Some(cache.clone()), 14.0, 5.0, policz2, zaladuj2).unwrap();
         assert_eq!(lista2, lista);
         assert_eq!(cache2.spr, 10.0);
-        let mut zaladuj3 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
+        let policz3 = || Ok::<_, Blad>(stempel(&katalog));
+        let zaladuj3 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
             panic!("ten sam stempel");
         };
-        let (_, cache3) = wpisy(&katalog, Some(cache.clone()), 11.0, 0.0, &mut zaladuj3).unwrap();
+        let (_, cache3) = wpisy(Some(cache.clone()), 11.0, 0.0, policz3, zaladuj3).unwrap();
         assert_eq!(cache3.spr, 11.0);
         fs::write(katalog.join("b.md"), b"y").unwrap();
-        let mut zaladuj4 = |niepusty: bool| -> Result<Vec<String>, Blad> {
+        let policz4 = || Ok::<_, Blad>(stempel(&katalog));
+        let zaladuj4 = |niepusty: bool| -> Result<Vec<String>, Blad> {
             assert!(niepusty);
             Ok(vec!["nowa".to_owned()])
         };
-        let (lista4, _) = wpisy(&katalog, Some(cache3), 12.0, 0.0, &mut zaladuj4).unwrap();
+        let (lista4, _) = wpisy(Some(cache3), 12.0, 0.0, policz4, zaladuj4).unwrap();
         assert_eq!(lista4, vec!["nowa".to_owned()]);
     }
 
@@ -804,14 +803,18 @@ mod testy {
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("pusty");
         fs::create_dir_all(&katalog).unwrap();
-        let (lista, cache) = wpisy(&katalog, None, 1.0, 5.0, |niepusty| {
+        let policz = || Ok::<_, Blad>(stempel(&katalog));
+        let (lista, cache) = wpisy(None, 1.0, 5.0, policz, |niepusty| {
             assert!(!niepusty);
             Ok::<_, Blad>(Vec::<String>::new())
         })
         .unwrap();
         assert!(lista.is_empty());
         assert!(cache.stempel.is_empty());
-        let blad = wpisy(&katalog, None, 1.0, 5.0, |_| Err::<Vec<String>, Blad>(Blad::komunikat(Rodzaj::ZlaWartosc, "zle")));
+        let policz2 = || Ok::<_, Blad>(stempel(&katalog));
+        let blad = wpisy(None, 1.0, 5.0, policz2, |_| {
+            Err::<Vec<String>, Blad>(Blad::komunikat(Rodzaj::ZlaWartosc, "zle"))
+        });
         assert!(blad.is_err());
     }
 
@@ -821,10 +824,7 @@ mod testy {
         let tekst = tekst_wyniku(wynik);
         assert!(tekst.contains("Ta przeglądarka lub aplikacja może nie być bezpieczna"));
         assert!(!tekst.contains("\\u0105"));
-        assert_eq!(
-            tekst_wyniku(r#"{"a": "x", "b": ["y", {"c": "z"}], "d": 1}"#),
-            "x\ny\nz"
-        );
+        assert_eq!(tekst_wyniku(r#"{"a": "x", "b": ["y", {"c": "z"}], "d": 1}"#), "x\ny\nz");
         assert_eq!(tekst_wyniku("[]"), "");
         assert_eq!(tekst_wyniku("{zle"), "{zle");
         let gleboko = format!("{}x{}", "[".repeat(8), "]".repeat(8));
@@ -1015,7 +1015,7 @@ mod testy {
                 dane,
                 czas: "2026-11-17 12:00".to_owned(),
                 logi: Vec::new(),
-                zamien: Box::new(|tmp, plik| {
+                zamien: Box::new(|tmp: &Path, plik: &Path| {
                     fs::rename(tmp, plik).map_err(|e| BladPolicz::Oserror(Blad::systemu(e, tmp).to_string()))
                 }),
                 wejscia: Vec::new(),
@@ -1064,10 +1064,7 @@ mod testy {
         let mut srodowisko = SrodowiskoTest::nowy(json!({}));
         let n = policz(&mut srodowisko, &stan, &plik, "bledy/a").unwrap();
         assert_eq!(n, Some(1));
-        assert_eq!(
-            srodowisko.wejscia,
-            vec![(stan.join(PLIK_ZAMKA), 0.5)]
-        );
+        assert_eq!(srodowisko.wejscia, vec![(stan.join(PLIK_ZAMKA), 0.5)]);
         assert_eq!(*srodowisko.wyjscia.borrow(), vec![Some(false)]);
         let zapis = fs::read_to_string(&plik).unwrap();
         assert_eq!(
@@ -1097,7 +1094,7 @@ mod testy {
         fs::create_dir_all(&stan).unwrap();
         let plik = stan.join("bledy-licznik.json");
         let mut srodowisko = SrodowiskoTest::nowy(json!({}));
-        srodowisko.zamien = Box::new(|_tmp, _plik| Err(BladPolicz::Oserror("zablokowany".to_owned())));
+        srodowisko.zamien = Box::new(|_tmp: &Path, _plik: &Path| Err(BladPolicz::Oserror("zablokowany".to_owned())));
         assert_eq!(policz(&mut srodowisko, &stan, &plik, "bledy/a").unwrap(), Some(0));
         assert_eq!(
             srodowisko.logi,
@@ -1110,11 +1107,8 @@ mod testy {
         assert_eq!(srodowisko2.logi.len(), 1);
         assert!(srodowisko2.logi[0].contains("No such file or directory"));
         let mut srodowisko3 = SrodowiskoTest::nowy(json!({}));
-        srodowisko3.zamien = Box::new(|_tmp, _plik| {
-            Err(BladPolicz::Inny(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "inny blad",
-            )))
+        srodowisko3.zamien = Box::new(|_tmp: &Path, _plik: &Path| {
+            Err(BladPolicz::Inny(Blad::komunikat(Rodzaj::ZlaWartosc, "inny blad")))
         });
         let blad = policz(&mut srodowisko3, &stan, &plik, "bledy/a").unwrap_err();
         assert_eq!(blad.to_string(), "inny blad");
@@ -1134,31 +1128,13 @@ mod testy {
             "reason": "okienko „jestem człowiekiem” na dataannotation.tech: Weryfikacja negatywna"
         })
         .to_string();
-        let d = dopisek(
-            &mut zrodlo,
-            "komputer",
-            &wynik,
-            "ok",
-            "s1",
-            &skarbiec,
-            &skarbiec,
-        )
-        .unwrap();
+        let d = dopisek(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec, &skarbiec).unwrap();
         assert!(d.starts_with("\n\n[księga błędów] To już było: Cloudflare nie przepuszcza Komputera"));
         assert!(d.contains("jak poprawnie: krok dla cloudflare"));
         assert!(d.contains("(wystąpień: 2)"));
         assert!(d.contains("wiedza_czytaj(\"bledy/cloudflare nie przepuszcza komputera, krok na telefonie floty\")"));
         assert_eq!(zrodlo.wywolania_policz, 1);
-        let d2 = dopisek(
-            &mut zrodlo,
-            "komputer",
-            &wynik,
-            "ok",
-            "s1",
-            &skarbiec,
-            &skarbiec,
-        )
-        .unwrap();
+        let d2 = dopisek(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec, &skarbiec).unwrap();
         assert!(d2.contains("masz wyżej w tej rozmowie"));
         assert!(!d2.contains("jak poprawnie:"));
         assert_eq!(zrodlo.wywolania_policz, 1);
@@ -1186,7 +1162,13 @@ mod testy {
             dopisek(z, narzedzie, wynik, status, sesja, &skarbiec, &skarbiec).unwrap()
         };
         assert_eq!(
-            pusty(&mut zrodlo, "komputer", r#"{"status": "ok", "url": "https://example.com"}"#, "ok", "s1"),
+            pusty(
+                &mut zrodlo,
+                "komputer",
+                r#"{"status": "ok", "url": "https://example.com"}"#,
+                "ok",
+                "s1"
+            ),
             ""
         );
         assert_eq!(
@@ -1194,11 +1176,23 @@ mod testy {
             ""
         );
         assert_eq!(
-            pusty(&mut zrodlo, "read_file", "notatka: We couldn't verify you're human", "ok", "s1"),
+            pusty(
+                &mut zrodlo,
+                "read_file",
+                "notatka: We couldn't verify you're human",
+                "ok",
+                "s1"
+            ),
             ""
         );
         assert_eq!(
-            pusty(&mut zrodlo, "wiedza_czytaj", "We couldn't verify you're human", "error", "s1"),
+            pusty(
+                &mut zrodlo,
+                "wiedza_czytaj",
+                "We couldn't verify you're human",
+                "error",
+                "s1"
+            ),
             ""
         );
         assert_eq!(
@@ -1250,17 +1244,19 @@ mod testy {
             .unwrap(),
             ""
         );
-        assert!(dopisek(
-            &mut zrodlo,
-            "terminal",
-            r#"{"error": "x"}"#,
-            "error",
-            "s9",
-            &skarbiec,
-            &skarbiec
-        )
-        .unwrap()
-        .contains("Tego błędu nie ma"));
+        assert!(
+            dopisek(
+                &mut zrodlo,
+                "terminal",
+                r#"{"error": "x"}"#,
+                "error",
+                "s9",
+                &skarbiec,
+                &skarbiec
+            )
+            .unwrap()
+            .contains("Tego błędu nie ma")
+        );
         assert_eq!(
             dopisek(
                 &mut zrodlo,
@@ -1294,20 +1290,9 @@ mod testy {
              API rate limit exceeded · Iteration budget exhausted",
             "x".repeat(200_000)
         );
-        let d = dopisek(
-            &mut zrodlo,
-            "browser_exec",
-            &dlugi,
-            "error",
-            "s1",
-            &skarbiec,
-            &skarbiec,
-        )
-        .unwrap();
+        let d = dopisek(&mut zrodlo, "browser_exec", &dlugi, "error", "s1", &skarbiec, &skarbiec).unwrap();
         assert_eq!(d.matches("To już było:").count(), MAX_TRAFIEN);
-        assert!(
-            d.chars().count() <= MAX_ZNAKOW_BLOKU + NAGLOWEK.chars().count() + MAX_TRAFIEN
-        );
+        assert!(d.chars().count() <= MAX_ZNAKOW_BLOKU + NAGLOWEK.chars().count() + MAX_TRAFIEN);
     }
 
     #[test]

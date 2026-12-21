@@ -88,12 +88,7 @@ fn stempel_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Stempel> {
     Ok(wynik)
 }
 
-fn trojka_stempla<'py>(
-    py: Python<'py>,
-    nazwa: &str,
-    mtime: i64,
-    rozmiar: i64,
-) -> PyResult<Bound<'py, PyTuple>> {
+fn trojka_stempla<'py>(py: Python<'py>, nazwa: &str, mtime: i64, rozmiar: i64) -> PyResult<Bound<'py, PyTuple>> {
     let elementy: [Bound<'py, PyAny>; 3] = [
         PyString::new(py, nazwa).into_any(),
         mtime.into_pyobject(py)?.into_any(),
@@ -105,18 +100,12 @@ fn trojka_stempla<'py>(
 fn stempel_do_py<'py>(py: Python<'py>, stempel: &rdzen::Stempel) -> PyResult<Bound<'py, PyTuple>> {
     let elementy: Vec<Bound<'py, PyAny>> = stempel
         .iter()
-        .map(|(nazwa, mtime, rozmiar)| {
-            trojka_stempla(py, nazwa, *mtime, *rozmiar).map(|t| t.into_any())
-        })
+        .map(|(nazwa, mtime, rozmiar)| trojka_stempla(py, nazwa, *mtime, *rozmiar).map(|t| t.into_any()))
         .collect::<PyResult<Vec<_>>>()?;
     PyTuple::new(py, elementy)
 }
 
-fn wczytaj_cache(
-    _py: Python<'_>,
-    ksiegi: &Bound<'_, PyDict>,
-    klucz: &str,
-) -> PyResult<Option<WpisCache<Py<PyAny>>>> {
+fn wczytaj_cache(_py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str) -> PyResult<Option<WpisCache<Py<PyAny>>>> {
     let Some(wpis) = ksiegi.get_item(klucz)? else {
         return Ok(None);
     };
@@ -132,9 +121,7 @@ fn wczytaj_cache(
         .get_item("stempel")?
         .ok_or_else(|| PyKeyError::new_err("stempel"))?;
     let stempel = stempel_z_py(&stempel_obj)?;
-    let lista = dykt
-        .get_item("wpisy")?
-        .ok_or_else(|| PyKeyError::new_err("wpisy"))?;
+    let lista = dykt.get_item("wpisy")?.ok_or_else(|| PyKeyError::new_err("wpisy"))?;
     Ok(Some(WpisCache {
         spr,
         stempel,
@@ -142,12 +129,7 @@ fn wczytaj_cache(
     }))
 }
 
-fn zapisz_cache(
-    py: Python<'_>,
-    ksiegi: &Bound<'_, PyDict>,
-    klucz: &str,
-    cache: &WpisCache<Py<PyAny>>,
-) -> PyResult<()> {
+fn zapisz_cache(py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str, cache: &WpisCache<Py<PyAny>>) -> PyResult<()> {
     let stempel = stempel_do_py(py, &cache.stempel)?;
     if let Some(istniejacy) = ksiegi.get_item(klucz)?
         && let Ok(dykt) = istniejacy.cast::<PyDict>()
@@ -184,11 +166,9 @@ fn sprawdz_modul_kontroli(
     if let Some(wartosc) = dict.get_item("KONTROLA_S")?
         && let Ok(f) = wartosc.extract::<f64>()
     {
-        if f != domyslna {
-            if rozna.is_none() {
-                *rozna = Some(f);
-            }
-        } else if z_modulu.is_none() {
+        if f != domyslna && rozna.is_none() {
+            *rozna = Some(f);
+        } else if f == domyslna && z_modulu.is_none() {
             *z_modulu = Some(f);
         }
     }
@@ -226,21 +206,20 @@ fn wpisy_impl<'py>(
     stan: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let klucz = skarbiec.str()?.to_string_lossy().into_owned();
-    let teraz = py
-        .import("time")?
-        .call_method0("monotonic")?
-        .extract::<f64>()?;
+    let teraz = py.import("time")?.call_method0("monotonic")?.extract::<f64>()?;
     let kontrola_s = efektywna_kontrola_s(py)?;
-    let ksiegi = KSIEGI
-        .get(py)
-        .ok_or_else(|| PyRuntimeError::new_err("brak _ksiegi"))?;
+    let ksiegi = KSIEGI.get(py).ok_or_else(|| PyRuntimeError::new_err("brak _ksiegi"))?;
     let ksiegi = ksiegi.bind(py);
     let cache = wczytaj_cache(py, ksiegi, &klucz)?;
-    let ksiega = lib.getattr("KSIEGA")?;
-    let katalog_obj = py
-        .import("operator")?
-        .call_method1("truediv", (skarbiec, ksiega))?;
-    let katalog = sciezka_z(&katalog_obj)?;
+    let policz_stempel = || -> Result<rdzen::Stempel, BladWywolania> {
+        let ksiega = lib.getattr("KSIEGA").map_err(BladWywolania)?;
+        let katalog_obj = py
+            .import("operator")
+            .and_then(|operator| operator.call_method1("truediv", (skarbiec, ksiega)))
+            .map_err(BladWywolania)?;
+        let katalog = sciezka_z(&katalog_obj).map_err(BladWywolania)?;
+        Ok(rdzen::stempel(&katalog))
+    };
     let zaladuj = |niepusty: bool| -> Result<Py<PyAny>, BladWywolania> {
         if !niepusty {
             return Ok(PyList::empty(py).unbind().into_any());
@@ -255,15 +234,13 @@ fn wpisy_impl<'py>(
             .map_err(BladWywolania)?;
         Ok(lista.unbind())
     };
-    let (lista, nowy_cache) = rdzen::wpisy(&katalog, cache, teraz, kontrola_s, zaladuj).map_err(|e| e.0)?;
+    let (lista, nowy_cache) = rdzen::wpisy(cache, teraz, kontrola_s, policz_stempel, zaladuj).map_err(|e| e.0)?;
     zapisz_cache(py, ksiegi, &klucz, &nowy_cache)?;
     Ok(lista.into_bound(py))
 }
 
 fn pierwszy_raz_impl(py: Python<'_>, sesja: &str, klucz: &str) -> PyResult<bool> {
-    let sesje = SESJE
-        .get(py)
-        .ok_or_else(|| PyRuntimeError::new_err("brak _sesje"))?;
+    let sesje = SESJE.get(py).ok_or_else(|| PyRuntimeError::new_err("brak _sesje"))?;
     let sesje = sesje.bind(py);
     let mut stan: VecDeque<(String, HashSet<String>)> = VecDeque::new();
     for (k, v) in sesje.iter() {
@@ -322,9 +299,7 @@ impl Wpis for NotatkaPy {
             for wzorzec in wzorce.try_iter().map_err(BladWywolania)? {
                 py.check_signals().map_err(BladWywolania)?;
                 let wzorzec = wzorzec.map_err(BladWywolania)?;
-                let wynik = wzorzec
-                    .call_method1("search", (tekst,))
-                    .map_err(BladWywolania)?;
+                let wynik = wzorzec.call_method1("search", (tekst,)).map_err(BladWywolania)?;
                 if wynik.is_truthy().map_err(BladWywolania)? {
                     return Ok(true);
                 }
@@ -371,9 +346,7 @@ impl WezelNapisy for Py<PyAny> {
     fn jako_napis(&self) -> Option<String> {
         Python::attach(|py| {
             let obj = self.bind(py);
-            obj.cast::<PyString>()
-                .ok()
-                .map(|s| s.to_string_lossy().into_owned())
+            obj.cast::<PyString>().ok().map(|s| s.to_string_lossy().into_owned())
         })
     }
 
@@ -402,9 +375,7 @@ impl WezelNapisy for Py<PyAny> {
 fn notatki_z_listy(lista: &Bound<'_, PyAny>) -> PyResult<Vec<NotatkaPy>> {
     let mut wynik = Vec::new();
     for element in lista.try_iter()? {
-        wynik.push(NotatkaPy {
-            obj: element?.unbind(),
-        });
+        wynik.push(NotatkaPy { obj: element?.unbind() });
     }
     Ok(wynik)
 }
@@ -532,19 +503,12 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
 
     fn wpisy(&mut self, _skarbiec: &Path, _stan: &Path) -> Result<Vec<NotatkaPy>, BladWywolania> {
         let py = self.srodowisko.lib.py();
-        let lista = wpisy_impl(
-            py,
-            &self.srodowisko.lib,
-            &self.skarbiec,
-            &self.srodowisko.stan,
-        )
-        .map_err(BladWywolania)?;
+        let lista =
+            wpisy_impl(py, &self.srodowisko.lib, &self.skarbiec, &self.srodowisko.stan).map_err(BladWywolania)?;
         let mut wynik = Vec::new();
         for element in lista.try_iter().map_err(BladWywolania)? {
             let element = element.map_err(BladWywolania)?;
-            wynik.push(NotatkaPy {
-                obj: element.unbind(),
-            });
+            wynik.push(NotatkaPy { obj: element.unbind() });
         }
         Ok(wynik)
     }
@@ -565,7 +529,7 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
 
     fn policz(&mut self, stan: &Path, rel: &str) -> Result<i64, BladWywolania> {
         match policz_impl(&mut self.srodowisko, stan, rel).map_err(BladWywolania)? {
-            Some(n) => Ok(n as i64),
+            Some(n) => Ok(n),
             None => Err(BladWywolania(PyTypeError::new_err(
                 "unsupported operand type(s) for +: 'int' and 'NoneType'",
             ))),
@@ -573,11 +537,7 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
     }
 }
 
-fn policz_impl<'py>(
-    srodowisko: &mut SrodowiskoPy<'py>,
-    stan: &Path,
-    rel: &str,
-) -> PyResult<Option<u64>> {
+fn policz_impl<'py>(srodowisko: &mut SrodowiskoPy<'py>, stan: &Path, rel: &str) -> PyResult<Option<i64>> {
     let py = srodowisko.lib.py();
     let licznik = srodowisko.lib.getattr("LICZNIK_BLEDOW")?;
     let plik_obj = py
@@ -595,9 +555,7 @@ fn _stempel<'py>(py: Python<'py>, katalog: &Bound<'py, PyAny>) -> PyResult<Bound
     let wynik = rdzen::stempel(&katalog);
     let elementy: Vec<Bound<'py, PyAny>> = wynik
         .iter()
-        .map(|(nazwa, mtime, rozmiar)| {
-            trojka_stempla(py, nazwa, *mtime, *rozmiar).map(|t| t.into_any())
-        })
+        .map(|(nazwa, mtime, rozmiar)| trojka_stempla(py, nazwa, *mtime, *rozmiar).map(|t| t.into_any()))
         .collect::<PyResult<Vec<_>>>()?;
     PyTuple::new(py, elementy)
 }
@@ -619,11 +577,8 @@ fn wpisy<'py>(
 #[pyo3(signature = (dane, out, glebokosc=0))]
 fn _napisy(dane: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>, glebokosc: usize) -> PyResult<()> {
     let wezel = dane.clone().unbind();
-    let mut zapisz = |s: &str| -> Result<(), BladWywolania> {
-        out.call_method1("append", (s,))
-            .map(|_| ())
-            .map_err(BladWywolania)
-    };
+    let mut zapisz =
+        |s: &str| -> Result<(), BladWywolania> { out.call_method1("append", (s,)).map(|_| ()).map_err(BladWywolania) };
     rdzen::zbierz_napisy(&wezel, glebokosc, &mut zapisz).map_err(|e| e.0)
 }
 
@@ -655,11 +610,7 @@ fn kandydaci<'py>(
 
 /// `dopasuj(lista, tekst)`: notatki, których sygnatura jest w tekście, najwyżej MAX_TRAFIEN.
 #[pyfunction]
-fn dopasuj<'py>(
-    py: Python<'py>,
-    lista: &Bound<'py, PyAny>,
-    tekst: &str,
-) -> PyResult<Bound<'py, PyList>> {
+fn dopasuj<'py>(py: Python<'py>, lista: &Bound<'py, PyAny>, tekst: &str) -> PyResult<Bound<'py, PyList>> {
     py.check_signals()?;
     let notatki = notatki_z_listy(lista)?;
     let wynik = rdzen::dopasuj(&notatki, tekst).map_err(|e| e.0)?;
@@ -682,7 +633,7 @@ fn policz<'py>(
     rel: &str,
     zamek: &Bound<'py, PyAny>,
     zamien: &Bound<'py, PyAny>,
-) -> PyResult<Option<u64>> {
+) -> PyResult<Option<i64>> {
     py.check_signals()?;
     let stan_path = sciezka_z(stan)?;
     let mut srodowisko = SrodowiskoPy {
@@ -707,6 +658,7 @@ fn _skroc(s: &Bound<'_, PyAny>, n: isize) -> PyResult<String> {
 
 /// `dopisek(lib, narzedzie, result, status, sesja, skarbiec, stan, *, zamek, zamien)`.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (lib, narzedzie, result, status, sesja, skarbiec, stan, *, zamek, zamien))]
 fn dopisek<'py>(
     py: Python<'py>,
@@ -735,8 +687,16 @@ fn dopisek<'py>(
     let narzedzie = narzedzie.unwrap_or_default();
     let status = status.unwrap_or_default();
     let sesja = sesja.unwrap_or_default();
-    rdzen::dopisek(&mut dopisek, &narzedzie, &result, &status, &sesja, &skarbiec_path, &stan_path)
-        .map_err(|e| e.0)
+    rdzen::dopisek(
+        &mut dopisek,
+        &narzedzie,
+        &result,
+        &status,
+        &sesja,
+        &skarbiec_path,
+        &stan_path,
+    )
+    .map_err(|e| e.0)
 }
 
 /// Wypełnia podmoduł `wiedza_ksiega_bledow`.
@@ -762,9 +722,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = SESJE.set(py, sesje.unbind());
     let lock = py.import("threading")?.call_method0("Lock")?;
     m.add("_lock", &lock)?;
-    let logger = py
-        .import("logging")?
-        .call_method1("getLogger", (m.name()?,))?;
+    let logger = py.import("logging")?.call_method1("getLogger", (m.name()?,))?;
     m.add("logger", &logger)?;
     let _ = LOGGER.set(py, logger.unbind());
     let _ = NATYWNY.set(py, m.as_any().clone().unbind());
