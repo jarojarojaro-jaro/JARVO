@@ -8,7 +8,7 @@ use jarvo_rdzen::{Blad, pobieracz as rdzen};
 use pyo3::exceptions::{PyAttributeError, PyPermissionError, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek};
+use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Pobieranie narzędzi z przypiętą sumą sha256 (docs/NATYWNIE.md, c3 i L03): pasek postępu, \
                         wznawianie, suma przed rozpakowaniem, bezpieczne archiwa zip i tar, kroki manifestu po \
@@ -110,16 +110,6 @@ fn callback_postepu(obiekt: Py<PyAny>) -> impl FnMut(i64, i64, &str) -> Result<(
                 .call1((mam, razem, nazwa))
                 .map(|_| ())
                 .map_err(BladWywolania)
-        })
-    }
-}
-
-/// Zamienia błąd `check_signals` na `io::Error` dla rdzenia i zapamiętuje wyjątek Pythona (Ctrl+C).
-fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
-    move || {
-        Python::attach(|py| py.check_signals()).map_err(|e| {
-            *zapamietany = Some(e);
-            io::Error::from(io::ErrorKind::Interrupted)
         })
     }
 }
@@ -529,12 +519,7 @@ fn _zamien<'py>(py: Python<'py>, z: &Bound<'py, PyAny>, na: &Bound<'py, PyAny>, 
     // tworzyłby WindowsPath; `os.replace` przyjmuje ścieżki i napisy bez konwersji.
     let mut przerwanie_err: Option<PyErr> = None;
     let wynik = {
-        let mut przerwanie_cb = || -> io::Result<()> {
-            py.check_signals().map_err(|e| {
-                przerwanie_err = Some(e);
-                io::Error::from(io::ErrorKind::Interrupted)
-            })
-        };
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie_err);
         let mut podmien = |_z: &Path, _na: &Path| -> Result<(), BladWywolania> {
             os.call_method1("replace", (z, na)).map(|_| ()).map_err(BladWywolania)
         };
