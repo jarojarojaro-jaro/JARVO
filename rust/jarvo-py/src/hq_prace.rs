@@ -279,12 +279,7 @@ fn json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::WartoscJson> {
 /// Zapis atomowy (plik tymczasowy obok i rename), JSON z `ensure_ascii=False`, ponowienie co 50 ms na Windows.
 #[pyfunction]
 #[pyo3(signature = (sciezka, dane, proby=40))]
-fn zapisz(
-    py: Python<'_>,
-    sciezka: &Bound<'_, PyAny>,
-    dane: &Bound<'_, PyAny>,
-    proby: i64,
-) -> PyResult<()> {
+fn zapisz(py: Python<'_>, sciezka: &Bound<'_, PyAny>, dane: &Bound<'_, PyAny>, proby: i64) -> PyResult<()> {
     let sciezka = sciezka_z(sciezka)?;
     let dane = json_z_py(dane)?;
     let mut przerwanie: Option<PyErr> = None;

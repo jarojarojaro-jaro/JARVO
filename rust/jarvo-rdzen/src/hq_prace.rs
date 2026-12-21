@@ -179,10 +179,7 @@ fn sen_przerywalny(czas: Duration, przerwanie: &mut dyn FnMut() -> io::Result<()
 
 /// Karty `running` z bazy kanbana: {task_id, tytul, wykonawca}; pusta lista, gdy bazy nie ma albo jest nieczytelna.
 /// Czekanie na zajętą bazę (limit 2 s) sprawdza `przerwanie`, więc Ctrl+C przerywa je jak w Pythonie.
-pub fn karty_w_toku(
-    kanban_db: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<Karta>, Blad> {
+pub fn karty_w_toku(kanban_db: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<Karta>, Blad> {
     let p = system::pathlib(kanban_db.as_os_str());
     if !p.is_file() {
         return Ok(Vec::new());
@@ -417,17 +414,25 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
-    fn kanban(sciezka: &Path, karty: &[(&str, Option<&str>, Option<&str>, &str, f64)]) {
+    struct Wiersz {
+        id: &'static str,
+        tytul: Option<&'static str>,
+        wykonawca: Option<&'static str>,
+        status: &'static str,
+        started_at: f64,
+    }
+
+    fn kanban(sciezka: &Path, karty: &[Wiersz]) {
         let conn = Connection::open(sciezka).unwrap();
         conn.execute(
             "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, started_at REAL)",
             [],
         )
         .unwrap();
-        for &(id, title, assignee, status, started) in karty {
+        for k in karty {
             conn.execute(
                 "INSERT INTO tasks VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![id, title, assignee, status, started],
+                rusqlite::params![k.id, k.tytul, k.wykonawca, k.status, k.started_at],
             )
             .unwrap();
         }
@@ -443,7 +448,7 @@ mod testy {
     fn karta(tytul: &str, wykonawca: Option<&str>) -> KartaPracy {
         let (klucz, domyslna) = match wykonawca {
             None => (None, "?".to_owned()),
-            Some(w) if w.is_empty() => (Some(String::new()), "?".to_owned()),
+            Some("") => (Some(String::new()), "?".to_owned()),
             Some(w) => (Some(w.to_owned()), w.to_owned()),
         };
         KartaPracy {
@@ -479,10 +484,7 @@ mod testy {
         assert_eq!(WartoscSql::Integer(0).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Real(0.0).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Real(-0.0).albo_pusta(), WartoscSql::Text(String::new()));
-        assert_eq!(
-            WartoscSql::Text(String::new()).albo_pusta(),
-            WartoscSql::Text(String::new())
-        );
+        assert_eq!(WartoscSql::Text(String::new()).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Blob(Vec::new()).albo_pusta(), WartoscSql::Text(String::new()));
         assert_eq!(WartoscSql::Integer(7).albo_pusta(), WartoscSql::Integer(7));
         assert_eq!(WartoscSql::Text("x".into()).albo_pusta(), WartoscSql::Text("x".into()));
@@ -497,10 +499,34 @@ mod testy {
         kanban(
             &baza,
             &[
-                ("t_2", Some("Logo"), Some("jarvo-studio"), "running", 20.0),
-                ("t_1", Some("Stopka"), Some("jarvo-web"), "running", 10.0),
-                ("t_3", Some("Stara"), Some("jarvo-web"), "done", 5.0),
-                ("t_4", None, None, "running", 30.0),
+                Wiersz {
+                    id: "t_2",
+                    tytul: Some("Logo"),
+                    wykonawca: Some("jarvo-studio"),
+                    status: "running",
+                    started_at: 20.0,
+                },
+                Wiersz {
+                    id: "t_1",
+                    tytul: Some("Stopka"),
+                    wykonawca: Some("jarvo-web"),
+                    status: "running",
+                    started_at: 10.0,
+                },
+                Wiersz {
+                    id: "t_3",
+                    tytul: Some("Stara"),
+                    wykonawca: Some("jarvo-web"),
+                    status: "done",
+                    started_at: 5.0,
+                },
+                Wiersz {
+                    id: "t_4",
+                    tytul: None,
+                    wykonawca: None,
+                    status: "running",
+                    started_at: 30.0,
+                },
             ],
         );
         let przed = fs::read(&baza).unwrap();
