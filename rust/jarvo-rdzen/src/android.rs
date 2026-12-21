@@ -3751,6 +3751,7 @@ mod testy {
 
         let mut e = atrapa(&t);
         let ue = e.u.clone();
+        let _ = fs::remove_file(zlacz(&ue.stan, STAN));
         on_sukces(&mut e, URZADZENIA, "14\n");
         let arg = ArgOn {
             telefon_testowy: true,
