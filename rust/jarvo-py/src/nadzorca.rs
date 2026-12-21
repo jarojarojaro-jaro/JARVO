@@ -1,8 +1,6 @@
 //! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-rdzen `nadzorca`).
 
 use std::any::Any;
-use std::collections::VecDeque;
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,18 +10,14 @@ use std::time::{Duration, Instant};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::nadzorca as rdzen;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::sciezki::{LINUX, MACOS, Uklad, WINDOWS};
-use pyo3::exceptions::{
-    PyBlockingIOError, PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PyTimeoutError, PyTypeError,
-    PyValueError,
-};
+use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
+use pyo3::exceptions::{PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PyTimeoutError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple, PyType};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Nadzorca procesów Jarva (docs/NATYWNIE.md: H04, H09, H22, c2, I10, N03): pętla usług, kanał \
                         sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-rdzen \
@@ -179,10 +173,6 @@ fn uklad_do_py(py: Python<'_>, u: &Uklad) -> PyResult<Py<PyAny>> {
         kwargs.set_item(nazwa, sciezka_py(py, wartosc)?)?;
     }
     Ok(klasa.call((), Some(&kwargs))?.unbind())
-}
-
-fn nazwa_typu_z_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(obj.get_type().name()?.to_string_lossy().into_owned())
 }
 
 struct PySasiedzi {
@@ -640,19 +630,6 @@ impl rdzen::Procesy for PySasiedzi {
                 .map_err(|e| klasyfikuj_blad_procesu(py, e))?;
             Ok(Box::new(ProcesPy { obj: proces.unbind() }) as Box<dyn rdzen::Proces>)
         })
-    }
-}
-
-fn sprawdz_bledy(py: Python<'_>, z: &PySasiedzi, wynik: Result<Py<PyAny>, Blad>) -> PyResult<Py<PyAny>> {
-    match wynik {
-        Ok(v) => Ok(v),
-        Err(b) => {
-            if let Some(err) = z.zabierz(py) {
-                Err(err)
-            } else {
-                Err(wyjatek(py, b))
-            }
-        }
     }
 }
 
@@ -1213,7 +1190,7 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
                 let lista = PyList::new(py, [s.clone()]).map_err(|e| py_do_bladpol(py, e))?;
                 select
                     .getattr("select")
-                    .and_then(|f| f.call1((pusta, lista, pusta, 0.05)))
+                    .and_then(|f| f.call1((pusta.clone(), lista, pusta, 0.05)))
                     .map_err(|e| py_do_bladpol(py, e))?;
             }
             if !polaczono {
@@ -1838,7 +1815,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).nazwa.clone()
     }
 
-    #[setter]
+    #[setter(nazwa)]
     fn set_nazwa(&self, v: String) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).nazwa = v;
     }
@@ -1848,7 +1825,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).argv.clone()
     }
 
-    #[setter]
+    #[setter(argv)]
     fn set_argv(&self, v: Vec<String>) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).argv = v;
     }
@@ -1862,7 +1839,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(cwd)]
     fn set_cwd(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let c = match v {
             Some(v) if v.is_truthy()? => Some(sciezka_z(v)?),
@@ -1881,7 +1858,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(env)]
     fn set_env(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let e = match v {
             Some(v) if !v.is_none() => Some(pary_z_obj(v)?),
@@ -1900,7 +1877,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(gotowa)]
     fn set_gotowa(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(gotowa_z_py(v)),
@@ -1917,7 +1894,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).kolejnosc
     }
 
-    #[setter]
+    #[setter(kolejnosc)]
     fn set_kolejnosc(&self, v: i64) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).kolejnosc = v;
     }
@@ -1931,7 +1908,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(przed_stopem)]
     fn set_przed_stopem(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(przed_stopem_z_py(v)),
@@ -1950,7 +1927,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(powod_postoju)]
     fn set_powod_postoju(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(powod_postoju_z_py(v)),
@@ -1965,7 +1942,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).launcher
     }
 
-    #[setter]
+    #[setter(launcher)]
     fn set_launcher(&self, v: Option<bool>) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).launcher = v;
     }
@@ -1975,7 +1952,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).limit_stopu
     }
 
-    #[setter]
+    #[setter(limit_stopu)]
     fn set_limit_stopu(&self, v: Option<f64>) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).limit_stopu = v;
     }
@@ -1985,7 +1962,7 @@ impl UslugaObj {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).port
     }
 
-    #[setter]
+    #[setter(port)]
     fn set_port(&self, v: Option<i64>) {
         self.r.lock().unwrap_or_else(|e| e.into_inner()).port = v;
     }
@@ -1999,7 +1976,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(wlaczona)]
     fn set_wlaczona(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(wlaczona_z_py(v)),
@@ -2018,7 +1995,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(przygotuj)]
     fn set_przygotuj(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(przygotuj_z_py(v)),
@@ -2037,7 +2014,7 @@ impl UslugaObj {
         }
     }
 
-    #[setter]
+    #[setter(samonaprawa)]
     fn set_samonaprawa(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
         let f = match v {
             Some(v) => Some(samonaprawa_z_py(v)),
@@ -2300,7 +2277,8 @@ impl NadzorcaObj {
         })
     }
 
-    fn uruchom(slf: &Bound<'_, Self>, py: Python<'_>) -> PyResult<()> {
+    fn uruchom(slf: &Bound<'_, Self>) -> PyResult<()> {
+        let py = slf.py();
         let self_py = slf.clone().into_any().unbind();
         let rdzen_n;
         let z;
@@ -2375,12 +2353,12 @@ impl NadzorcaObj {
         }
     }
 
-    fn _popen(
+    fn _popen<'py>(
         &self,
-        py: Python<'_>,
-        s: &Bound<'_, PyAny>,
-        env: &Bound<'_, PyAny>,
-        plik: &Bound<'_, PyAny>,
+        py: Python<'py>,
+        s: &Bound<'py, PyAny>,
+        env: &Bound<'py, PyAny>,
+        plik: &Bound<'py, PyAny>,
     ) -> PyResult<Py<PyAny>> {
         let u_obj = s.getattr("u")?;
         let argv = u_obj.getattr("argv")?;
@@ -2388,7 +2366,7 @@ impl NadzorcaObj {
         let sub = subprocess_modul(py)?;
         let popen = sub.getattr("Popen")?;
         let args = PyTuple::new(py, [argv])?;
-        let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'_, PyAny>> {
+        let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'py, PyAny>> {
             let kwargs = zbuduj_kwargs_popen(py, Some(&cwd), Some(env), Some(plik), !WINDOWS, flagi)?;
             popen.call(args.clone(), Some(&kwargs))
         };
@@ -2785,7 +2763,7 @@ impl GlownePy {
         let log_obj = Py::new(py, LogWypisz).map_err(|e| self.z.blad_tekstu(py, e))?;
         let modul = modul_nadzorcy(py).map_err(|e| self.z.blad_tekstu(py, e))?;
         let klasa = modul.getattr("Nadzorca").map_err(|e| self.z.blad_tekstu(py, e))?;
-        let u_bound = u_py.into_bound(py);
+        let u_bound = u_py.bind(py).clone();
         let args =
             PyTuple::new(py, [u_bound, lista.into_any(), env_py.into_any()]).map_err(|e| self.z.blad_tekstu(py, e))?;
         let kwargs = PyDict::new(py);

@@ -525,9 +525,9 @@ fn hmac_sha256(klucz: &[u8], dane: &[u8]) -> [u8; 32] {
     let mut zewnatrz = Sha256::new();
     let mut ipad = [0u8; BLOK];
     let mut opad = [0u8; BLOK];
-    for i in 0..BLOK {
-        ipad[i] = k[i] ^ 0x36;
-        opad[i] = k[i] ^ 0x5c;
+    for (b, (ip, op)) in k.iter().zip(ipad.iter_mut().zip(opad.iter_mut())) {
+        *ip = b ^ 0x36;
+        *op = b ^ 0x5c;
     }
     wewnatrz.update(ipad);
     wewnatrz.update(dane);
@@ -625,9 +625,9 @@ fn hmac_md5(klucz: &[u8], dane: &[u8]) -> [u8; 16] {
     }
     let mut ipad = Vec::with_capacity(BLOK + dane.len());
     let mut opad = Vec::with_capacity(BLOK + 16);
-    for i in 0..BLOK {
-        ipad.push(k[i] ^ 0x36);
-        opad.push(k[i] ^ 0x5c);
+    for &b in &k {
+        ipad.push(b ^ 0x36);
+        opad.push(b ^ 0x5c);
     }
     ipad.extend_from_slice(dane);
     let wewn = md5(&ipad);
@@ -670,18 +670,18 @@ fn md5(dane: &[u8]) -> [u8; 16] {
             *m_i = u32::from_le_bytes(b);
         }
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for i in 0..64 {
+        for (i, (s_i, k_i)) in S.iter().zip(K.iter()).enumerate() {
             let (f, g) = match i {
                 0..=15 => ((b & c) | (!b & d), i),
                 16..=31 => ((d & b) | (!d & c), (5 * i + 1) % 16),
                 32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let f = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
+            let f = f.wrapping_add(a).wrapping_add(*k_i).wrapping_add(m[g]);
             a = d;
             d = c;
             c = b;
-            b = b.wrapping_add(f.rotate_left(S[i]));
+            b = b.wrapping_add(f.rotate_left(*s_i));
         }
         a0 = a0.wrapping_add(a);
         b0 = b0.wrapping_add(b);
@@ -888,7 +888,7 @@ impl Zdarzenie {
                 *s
             }
             None => {
-                let _ = self.cv.wait_while(s, |s| !*s).unwrap_or_else(|e| e.into_inner());
+                drop(self.cv.wait_while(s, |s| !*s).unwrap_or_else(|e| e.into_inner()));
                 true
             }
         }
@@ -2278,7 +2278,7 @@ pub fn brama_gotowa(dane: &Path) -> bool {
 /// `_powod_bramy`: powód zatrzymania z gateway_state.json bez tokenów.
 pub fn powod_bramy(dane: &Path) -> Option<String> {
     let dane_json = srodowisko::wczytaj_json(&dane.join("gateway_state.json"));
-    let powod = dane_json.get("exit_reason").filter(|v| jest_prawdziwa(v));
+    let powod = dane_json.get("exit_reason").filter(jest_prawdziwa);
     powod.map(|v| {
         let tekst = bez_sekretow(&tekst_pythona(v));
         tekst.chars().take(300).collect()
@@ -2922,7 +2922,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     let biez = srodowisko::biezace(u);
     let hermes = biez
         .get("hermes")
-        .filter(|v| jest_prawdziwa(v))
+        .filter(jest_prawdziwa)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     let Some(hermes) = hermes else {
@@ -2950,10 +2950,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     ustaw_zmienna(&mut env_bramy, "HERMES_SUPERVISED_CHILD", "1");
     let mut env_panelu = env.to_vec();
     ustaw_zmienna(&mut env_panelu, "HERMES_SUPERVISED_CHILD", "1");
-    if let Some(web) = biez
-        .get("web_dist")
-        .filter(|v| jest_prawdziwa(v))
-        .and_then(Value::as_str)
+    if let Some(web) = biez.get("web_dist").filter(jest_prawdziwa).and_then(Value::as_str)
         && Path::new(web).join("index.html").is_file()
     {
         ustaw_zmienna(&mut env_panelu, "HERMES_WEB_DIST", web);
@@ -3016,7 +3013,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         dane: dane.clone(),
     });
 
-    let app = biez.get("app").filter(|v| jest_prawdziwa(v)).and_then(Value::as_str);
+    let app = biez.get("app").filter(jest_prawdziwa).and_then(Value::as_str);
     let app_path = app.filter(|s| !s.is_empty()).map(Path::new);
     let komputer = usluga_komputera(z, u, env, app_path)?;
     let pomocnik = usluga_pomocnika(z, u, env, app_path)?;
@@ -3194,6 +3191,17 @@ pub struct WejscieNadzorcy {
     pub procesy: Arc<dyn Procesy>,
     pub kanal_zaleznosci: Arc<dyn KanalZaleznosci>,
     pub obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>,
+}
+
+impl std::fmt::Debug for WejscieNadzorcy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WejscieNadzorcy")
+            .field("u", &self.u)
+            .field("stany", &self.stany.len())
+            .field("env", &self.env.len())
+            .field("cfg", &self.cfg)
+            .finish()
+    }
 }
 
 /// Pętla nadzoru usług jednego korzenia Jarva.
@@ -3783,7 +3791,7 @@ impl Nadzorca {
         self.ster.brudny.store(true, Ordering::Release);
     }
 
-    fn zatrzymaj_wszystko(&self, stany: &mut Vec<Stan>) {
+    fn zatrzymaj_wszystko(&self, stany: &mut [Stan]) {
         self.ster.calosc.store(true, Ordering::Release);
         self.log("nadzorca: zatrzymuję usługi");
         for idx in (0..stany.len()).rev() {
@@ -3930,7 +3938,7 @@ impl Nadzorca {
         (true, wiadomosc)
     }
 
-    fn krok(&self, stany: &mut Vec<Stan>, idx: usize, teraz: f64) {
+    fn krok(&self, stany: &mut [Stan], idx: usize, teraz: f64) {
         let wlaczona_bramka = stany[idx].u.wlaczona.is_some();
         if wlaczona_bramka
             && !self.ster.calosc.load(Ordering::Acquire)
@@ -3975,17 +3983,15 @@ impl Nadzorca {
                     self.zabij(s);
                 }
             }
-            "ponowienie" => {
-                if !self.ster.calosc.load(Ordering::Acquire) && teraz >= stany[idx].nastepny {
-                    let s = &mut stany[idx];
-                    self.start(s);
-                }
+            "ponowienie" if !self.ster.calosc.load(Ordering::Acquire) && teraz >= stany[idx].nastepny => {
+                let s = &mut stany[idx];
+                self.start(s);
             }
             _ => {}
         }
     }
 
-    fn obsluz_polecenia(&self, stany: &mut Vec<Stan>) {
+    fn obsluz_polecenia(&self, stany: &mut [Stan]) {
         loop {
             let polecenie = self
                 .ster
@@ -4682,17 +4688,17 @@ fn stop_z_polecenia(u: &Uklad, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerw
         None => None,
     };
     let trwale = odp.as_ref().and_then(|o| o.get("trwale")).is_some_and(jest_prawdziwa);
-    if odp.is_none() || !trwale {
-        if let Err(e) = oznacz_zatrzymanie(u, powod) {
-            z.wypisz(
-                &format!(
-                    "Nie zapisałem znacznika zatrzymania ({}): autostart może uruchomić serwis znowu.",
-                    blad_py_string(&e)
-                ),
-                true,
-            );
-            return 1;
-        }
+    if (odp.is_none() || !trwale)
+        && let Err(e) = oznacz_zatrzymanie(u, powod)
+    {
+        z.wypisz(
+            &format!(
+                "Nie zapisałem znacznika zatrzymania ({}): autostart może uruchomić serwis znowu.",
+                blad_py_string(&e)
+            ),
+            true,
+        );
+        return 1;
     }
     let _ = przerwanie;
     z.wypisz(
@@ -5338,10 +5344,10 @@ mod testy {
             let s = TcpListener::bind("127.0.0.1:0").unwrap();
             s.local_addr().unwrap().port()
         };
-        assert!(wlasciciel_portu(port).is_none());
+        assert!(wlasciciel_portu(i64::from(port)).is_none());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let kto = wlasciciel_portu(port).unwrap();
+        let kto = wlasciciel_portu(i64::from(port)).unwrap();
         if LINUX {
             assert_eq!(kto.0, Some(i64::from(std::process::id())));
             assert!(kto.1.is_some());
