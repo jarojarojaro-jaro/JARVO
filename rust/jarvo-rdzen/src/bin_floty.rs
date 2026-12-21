@@ -5,7 +5,6 @@
 //! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia jarvo/programy_floty.py i skrypty
 //! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Sąsiadów z Pythona
 //! (jarvo.programy_floty, jarvo.hermes._strumien, jarvo.venvy.env_uv) wiązanie podaje przez `Sasiedzi`.
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -330,7 +329,7 @@ where
     let znacznik = zlacz(&venv, ZNACZNIK);
     let zgadza = srodowisko::wczytaj_json(&znacznik)["sha256"].as_str() == Some(suma.as_str());
     if zgadza
-        && WSZYSTKIE.iter().try_fold(true, |ok, n| {
+        && WSZYSTKIE.iter().try_fold(true, |ok, &n| {
             Ok::<bool, E>(ok && trampolina(&venv_python, n, sasiedzi)?.is_file())
         })?
     {
@@ -469,12 +468,7 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
     let bin_dir = system::pathlib(u.bin_floty().as_os_str());
     WSZYSTKIE
         .iter()
-        .map(|nazwa| {
-            Ok((
-                (*nazwa).to_owned(),
-                jest_program(&zlacz(&bin_dir, &nazwa_pliku(nazwa)))?,
-            ))
-        })
+        .map(|&nazwa| Ok((nazwa.to_owned(), jest_program(&zlacz(&bin_dir, &nazwa_pliku(nazwa)))?)))
         .collect()
 }
 
@@ -770,7 +764,14 @@ mod testy {
             }
         }
         let programy = sprawdz(&u).unwrap();
-        assert_eq!(programy.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), WSZYSTKIE);
-        assert!(programy.iter().all(|(n, j)| *j == (*n != "jarvo-tts" || WINDOWS)));
+        assert_eq!(
+            programy.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            WSZYSTKIE.to_vec()
+        );
+        assert!(
+            programy
+                .iter()
+                .all(|(n, j)| *j == (n.as_str() != "jarvo-tts" || WINDOWS))
+        );
     }
 }
