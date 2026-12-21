@@ -365,7 +365,13 @@ pub fn formatuj_budzenie(
 }
 
 fn jest_zajety(blad: &BladBudzenia) -> bool {
-    matches!(blad, BladBudzenia::Sqlite { rodzaj: RodzajSqlite::Zajety, .. })
+    matches!(
+        blad,
+        BladBudzenia::Sqlite {
+            rodzaj: RodzajSqlite::Zajety,
+            ..
+        }
+    )
 }
 
 fn opoznienie_busy(numer: usize) -> u64 {
@@ -441,7 +447,10 @@ fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudze
 }
 
 fn zla_wartosc_int(zapis: &str) -> BladBudzenia {
-    rdzen(Rodzaj::ZlaWartosc, format!("invalid literal for int() with base 10: {zapis}"))
+    rdzen(
+        Rodzaj::ZlaWartosc,
+        format!("invalid literal for int() with base 10: {zapis}"),
+    )
 }
 
 fn parsuj_int(tekst: &str, zapis: &str) -> Result<i64, BladBudzenia> {
@@ -563,29 +572,32 @@ pub fn zbierz_budzenia(
         return Ok(Vec::new());
     }
 
-    let subs = ponawiaj(przerwanie, || -> Result<Vec<(String, String, String, i64)>, BladBudzenia> {
-        let mut stmt = conn.prepare(
-            "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id \
+    let subs = ponawiaj(
+        przerwanie,
+        || -> Result<Vec<(String, String, String, i64)>, BladBudzenia> {
+            let mut stmt = conn.prepare(
+                "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id \
              FROM kanban_notify_subs \
              WHERE LOWER(platform) = 'api_server' AND delivery_mode IN ('notify+wake', 'wake') \
              ORDER BY created_at ASC, task_id ASC",
-        )?;
-        let nazwy = nazwy_kolumn(&stmt)?;
-        let mut rows = stmt.query([])?;
-        let mut wynik = Vec::new();
-        while let Some(row) = rows.next()? {
-            for (i, nazwa) in nazwy.iter().enumerate() {
-                sprawdz_tekst(row.get_ref(i)?, nazwa)?;
+            )?;
+            let nazwy = nazwy_kolumn(&stmt)?;
+            let mut rows = stmt.query([])?;
+            let mut wynik = Vec::new();
+            while let Some(row) = rows.next()? {
+                for (i, nazwa) in nazwy.iter().enumerate() {
+                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
+                }
+                wynik.push((
+                    napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
+                    napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
+                    napis_z_sql(row.get_ref(3)?, &nazwy[3])?,
+                    int_z_sql(row.get_ref(5)?, &nazwy[5], true)?,
+                ));
             }
-            wynik.push((
-                napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
-                napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
-                napis_z_sql(row.get_ref(3)?, &nazwy[3])?,
-                int_z_sql(row.get_ref(5)?, &nazwy[5], true)?,
-            ));
-        }
-        Ok(wynik)
-    })?;
+            Ok(wynik)
+        },
+    )?;
     let miejsca = vec!["?"; ZDARZENIA.len()].join(",");
     let mut out = Vec::new();
     for (task_id, chat_id, notifier_profile, last_event_id) in subs {
@@ -598,36 +610,39 @@ pub fn zbierz_budzenia(
             "SELECT id, kind, payload FROM task_events \
              WHERE task_id = ? AND id > ? AND kind IN ({miejsca}) ORDER BY id ASC"
         );
-        let (zdarzenia, max_id) = ponawiaj(przerwanie, || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
-            let mut stmt = conn.prepare(&sql)?;
-            let nazwy = nazwy_kolumn(&stmt)?;
-            let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
-            for (kind, _) in ZDARZENIA {
-                wartosci.push(SqlValue::Text(kind.to_owned()));
-            }
-            let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
-            let mut zdarzenia = Vec::new();
-            let mut max_id = kursor_od;
-            while let Some(row) = rows.next()? {
-                for (i, nazwa) in nazwy.iter().enumerate() {
-                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
+        let (zdarzenia, max_id) = ponawiaj(
+            przerwanie,
+            || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
+                let mut stmt = conn.prepare(&sql)?;
+                let nazwy = nazwy_kolumn(&stmt)?;
+                let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
+                for (kind, _) in ZDARZENIA {
+                    wartosci.push(SqlValue::Text(kind.to_owned()));
                 }
-                let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
-                if eid > max_id {
-                    max_id = eid;
-                }
-                let payload = match row.get_ref(2)? {
-                    ValueRef::Text(bajty) if !bajty.is_empty() => {
-                        let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy[2], bajty))?;
-                        parsuj_payload(tekst)
+                let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
+                let mut zdarzenia = Vec::new();
+                let mut max_id = kursor_od;
+                while let Some(row) = rows.next()? {
+                    for (i, nazwa) in nazwy.iter().enumerate() {
+                        sprawdz_tekst(row.get_ref(i)?, nazwa)?;
                     }
-                    _ => Map::new(),
-                };
-                let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
-                zdarzenia.push(ZdarzenieBudzenia { kind, payload });
-            }
-            Ok((zdarzenia, max_id))
-        })?;
+                    let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
+                    if eid > max_id {
+                        max_id = eid;
+                    }
+                    let payload = match row.get_ref(2)? {
+                        ValueRef::Text(bajty) if !bajty.is_empty() => {
+                            let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy[2], bajty))?;
+                            parsuj_payload(tekst)
+                        }
+                        _ => Map::new(),
+                    };
+                    let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
+                    zdarzenia.push(ZdarzenieBudzenia { kind, payload });
+                }
+                Ok((zdarzenia, max_id))
+            },
+        )?;
         if zdarzenia.is_empty() {
             continue;
         }
