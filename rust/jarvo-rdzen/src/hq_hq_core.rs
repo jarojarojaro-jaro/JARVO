@@ -12,14 +12,16 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use rusqlite::Connection;
 use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{Connection, ToSql};
 use serde_json::{Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -289,135 +291,91 @@ fn str_python(v: &Value) -> String {
 }
 
 /// Rodzaj błędu SQLite tłumaczony w wiązaniu na klasę wyjątku sqlite3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RodzajSqlite {
-    /// sqlite3.OperationalError.
-    Operacyjny,
-    /// sqlite3.OperationalError przy zajętej bazie (SQLITE_BUSY, ponawiane do 2 s).
-    Zajety,
-    /// sqlite3.DatabaseError.
-    Bazy,
-    /// sqlite3.IntegrityError.
-    Integralnosci,
-    /// sqlite3.DataError.
-    Danych,
-    /// sqlite3.InternalError.
-    Wewnetrzny,
-    /// sqlite3.InterfaceError.
-    Interfejsu,
-    /// sqlite3.ProgrammingError.
-    Programowania,
-    /// sqlite3.NotSupportedError.
-    Nieobslugiwany,
-    /// MemoryError.
-    Pamiec,
-}
-
-/// Błąd funkcji rdzenia: błąd SQLite albo błąd z `blad.rs`.
-#[derive(Debug)]
-pub enum BladHq {
-    Sqlite { rodzaj: RodzajSqlite, tekst: String },
-    Rdzen(Blad),
-}
-
-impl From<Blad> for BladHq {
-    fn from(blad: Blad) -> Self {
-        BladHq::Rdzen(blad)
-    }
-}
-
-impl RodzajSqlite {
-    /// Nazwa klasy wyjątku sqlite3 w Pythonie.
-    pub fn nazwa_py(self) -> &'static str {
-        match self {
-            RodzajSqlite::Operacyjny | RodzajSqlite::Zajety => "OperationalError",
-            RodzajSqlite::Bazy => "DatabaseError",
-            RodzajSqlite::Integralnosci => "IntegrityError",
-            RodzajSqlite::Danych => "DataError",
-            RodzajSqlite::Wewnetrzny => "InternalError",
-            RodzajSqlite::Interfejsu => "InterfaceError",
-            RodzajSqlite::Programowania => "ProgrammingError",
-            RodzajSqlite::Nieobslugiwany => "NotSupportedError",
-            RodzajSqlite::Pamiec => "MemoryError",
-        }
-    }
-}
-
-impl From<rusqlite::Error> for BladHq {
+impl From<rusqlite::Error> for Blad {
     fn from(blad: rusqlite::Error) -> Self {
         match blad {
             rusqlite::Error::SqliteFailure(blad_sqlite, komunikat) => {
                 let kod = blad_sqlite.extended_code;
                 let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
-                BladHq::Sqlite {
-                    rodzaj: rodzaj_sqlite(kod & 0xff),
-                    tekst,
-                }
+                Blad::komunikat(rodzaj_sqlite(kod & 0xff), tekst)
             }
-            inne => BladHq::Sqlite {
-                rodzaj: RodzajSqlite::Operacyjny,
-                tekst: inne.to_string(),
-            },
+            inne => Blad::komunikat(Rodzaj::SqliteOperational, inne.to_string()),
         }
     }
 }
 
-fn rodzaj_sqlite(kod: i32) -> RodzajSqlite {
+fn rodzaj_sqlite(kod: i32) -> Rodzaj {
     match kod {
-        1 => RodzajSqlite::Operacyjny,
-        2 => RodzajSqlite::Wewnetrzny,
-        3 | 4 => RodzajSqlite::Bazy,
-        5 => RodzajSqlite::Zajety,
-        6 => RodzajSqlite::Operacyjny,
-        7 => RodzajSqlite::Pamiec,
-        8..=10 => RodzajSqlite::Operacyjny,
-        11 => RodzajSqlite::Bazy,
-        12 => RodzajSqlite::Operacyjny,
-        13 => RodzajSqlite::Operacyjny,
-        14 => RodzajSqlite::Operacyjny,
-        15 | 16 => RodzajSqlite::Bazy,
-        17 => RodzajSqlite::Operacyjny,
-        18 => RodzajSqlite::Danych,
-        19 => RodzajSqlite::Integralnosci,
-        20 => RodzajSqlite::Danych,
-        21 => RodzajSqlite::Interfejsu,
-        22 => RodzajSqlite::Operacyjny,
-        23 | 24 => RodzajSqlite::Bazy,
-        25 => RodzajSqlite::Interfejsu,
-        26 => RodzajSqlite::Bazy,
-        _ => RodzajSqlite::Bazy,
+        1 => Rodzaj::SqliteOperational,
+        2 => Rodzaj::SqliteInternal,
+        3 | 4 => Rodzaj::SqliteDatabase,
+        5 => Rodzaj::SqliteZajety,
+        6 => Rodzaj::SqliteOperational,
+        7 => Rodzaj::SqliteMemory,
+        8..=10 => Rodzaj::SqliteOperational,
+        11 => Rodzaj::SqliteDatabase,
+        12 => Rodzaj::SqliteOperational,
+        13 => Rodzaj::SqliteOperational,
+        14 => Rodzaj::SqliteOperational,
+        15 | 16 => Rodzaj::SqliteDatabase,
+        17 => Rodzaj::SqliteOperational,
+        18 => Rodzaj::SqliteData,
+        19 => Rodzaj::SqliteIntegrity,
+        20 => Rodzaj::SqliteData,
+        21 => Rodzaj::SqliteInterface,
+        22 => Rodzaj::SqliteOperational,
+        23 | 24 => Rodzaj::SqliteDatabase,
+        25 => Rodzaj::SqliteInterface,
+        26 => Rodzaj::SqliteDatabase,
+        _ => Rodzaj::SqliteDatabase,
     }
 }
 
-fn atrybut(obiekt: &Value, metoda: &str) -> BladHq {
-    BladHq::Rdzen(Blad::komunikat(
+fn sqlite_rodzaj(rodzaj: Rodzaj) -> bool {
+    matches!(
+        rodzaj,
+        Rodzaj::SqliteOperational
+            | Rodzaj::SqliteZajety
+            | Rodzaj::SqliteDatabase
+            | Rodzaj::SqliteIntegrity
+            | Rodzaj::SqliteData
+            | Rodzaj::SqliteInternal
+            | Rodzaj::SqliteInterface
+            | Rodzaj::SqliteProgramming
+            | Rodzaj::SqliteNotSupported
+            | Rodzaj::SqliteMemory
+    )
+}
+
+fn atrybut(obiekt: &Value, metoda: &str) -> Blad {
+    Blad::komunikat(
         Rodzaj::BrakAtrybutu,
         format!("'{}' object has no attribute '{metoda}'", typ_pythona(obiekt)),
-    ))
+    )
 }
 
-fn brak_klucza(klucz: &str) -> BladHq {
-    BladHq::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, klucz))
+fn brak_klucza(klucz: &str) -> Blad {
+    Blad::komunikat(Rodzaj::BrakKlucza, klucz)
 }
 
-fn zly_typ(tekst: impl Into<String>) -> BladHq {
-    BladHq::Rdzen(Blad::komunikat(Rodzaj::ZlyTyp, tekst.into()))
+fn zly_typ(tekst: impl Into<String>) -> Blad {
+    Blad::komunikat(Rodzaj::ZlyTyp, tekst.into())
 }
 
-fn zla_wartosc(tekst: impl Into<String>) -> BladHq {
-    BladHq::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, tekst))
+fn zla_wartosc(tekst: impl Into<String>) -> Blad {
+    Blad::komunikat(Rodzaj::ZlaWartosc, tekst)
 }
 
-fn jako_map<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, BladHq> {
+fn jako_map<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
     v.as_object().ok_or_else(|| atrybut(v, metoda))
 }
 
-fn jako_lista(v: &Value) -> Result<&Vec<Value>, BladHq> {
+fn jako_lista(v: &Value) -> Result<&Vec<Value>, Blad> {
     v.as_array()
         .ok_or_else(|| zly_typ(format!("'{}' object is not iterable", typ_pythona(v))))
 }
 
-fn wymagany<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, BladHq> {
+fn wymagany<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, Blad> {
     m.get(klucz).ok_or_else(|| brak_klucza(klucz))
 }
 
@@ -445,7 +403,7 @@ fn wartosci_rowne(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn porownaj_wartosci(a: &Value, b: &Value) -> Result<Ordering, BladHq> {
+fn porownaj_wartosci(a: &Value, b: &Value) -> Result<Ordering, Blad> {
     if let (Some(x), Some(y)) = (liczba_f64(a), liczba_f64(b)) {
         return Ok(x.partial_cmp(&y).unwrap_or(Ordering::Equal));
     }
@@ -462,7 +420,7 @@ fn porownaj_wartosci(a: &Value, b: &Value) -> Result<Ordering, BladHq> {
     }
 }
 
-fn sortuj_wg_klucza<T>(elementy: &mut [(Value, T)]) -> Result<(), BladHq> {
+fn sortuj_wg_klucza<T>(elementy: &mut [(Value, T)]) -> Result<(), Blad> {
     for i in 1..elementy.len() {
         let mut j = i;
         while j > 0 && porownaj_wartosci(&elementy[j - 1].0, &elementy[j].0)? == Ordering::Greater {
@@ -473,7 +431,7 @@ fn sortuj_wg_klucza<T>(elementy: &mut [(Value, T)]) -> Result<(), BladHq> {
     Ok(())
 }
 
-fn float_pythona(v: &Value) -> Result<f64, BladHq> {
+fn float_pythona(v: &Value) -> Result<f64, Blad> {
     if let Some(b) = bajty_z_wartosci(v) {
         let tekst = std::str::from_utf8(&b).map_err(|_| zla_wartosc("could not convert bytes to float"))?;
         return float_pythona(&Value::String(tekst.to_owned()));
@@ -499,7 +457,7 @@ fn float_pythona(v: &Value) -> Result<f64, BladHq> {
     }
 }
 
-fn wartosc_sql(v: &Value) -> Result<SqlValue, BladHq> {
+fn wartosc_sql(v: &Value) -> Result<SqlValue, Blad> {
     if let Some(b) = bajty_z_wartosci(v) {
         return Ok(SqlValue::Blob(b));
     }
@@ -527,19 +485,19 @@ fn wartosc_sql(v: &Value) -> Result<SqlValue, BladHq> {
     }
 }
 
-fn tekst_utf8(bajty: &[u8], kolumna: &str) -> Result<String, BladHq> {
-    std::str::from_utf8(bajty)
-        .map(str::to_owned)
-        .map_err(|_| BladHq::Sqlite {
-            rodzaj: RodzajSqlite::Operacyjny,
-            tekst: format!(
+fn tekst_utf8(bajty: &[u8], kolumna: &str) -> Result<String, Blad> {
+    std::str::from_utf8(bajty).map(str::to_owned).map_err(|_| {
+        Blad::komunikat(
+            Rodzaj::SqliteOperational,
+            format!(
                 "Could not decode to UTF-8 column '{kolumna}' with text '{}'",
                 String::from_utf8_lossy(bajty)
             ),
-        })
+        )
+    })
 }
 
-fn wartosc_tekst(v: ValueRef<'_>, kolumna: &str) -> Result<String, BladHq> {
+fn wartosc_tekst(v: ValueRef<'_>, kolumna: &str) -> Result<String, Blad> {
     match v {
         ValueRef::Null => Ok(String::new()),
         ValueRef::Integer(i) => Ok(i.to_string()),
@@ -550,7 +508,7 @@ fn wartosc_tekst(v: ValueRef<'_>, kolumna: &str) -> Result<String, BladHq> {
     }
 }
 
-fn wartosc_ref(v: ValueRef<'_>, kolumna: &str) -> Result<Value, BladHq> {
+fn wartosc_ref(v: ValueRef<'_>, kolumna: &str) -> Result<Value, Blad> {
     Ok(match v {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(i) => Value::Number(i.into()),
@@ -563,31 +521,31 @@ fn wartosc_ref(v: ValueRef<'_>, kolumna: &str) -> Result<Value, BladHq> {
 /// Ponawia operacje SQLite, gdy baza jest chwilowo zablokowana, najwyżej 2 s (jak timeout=2 w Pythonie).
 /// Każde czekanie jest przerywalne: `przerwanie` wołane co 10 ms i jego błąd kończy czekanie (Ctrl+C w Pythonie).
 fn sql_z_ponowieniem<T>(
-    mut operacja: impl FnMut() -> Result<T, BladHq>,
+    mut operacja: impl FnMut() -> Result<T, Blad>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<T, BladHq> {
+) -> Result<T, Blad> {
     let poczatek = Instant::now();
     let limit = Duration::from_secs(2);
     loop {
         match operacja() {
             Ok(v) => return Ok(v),
-            Err(BladHq::Sqlite {
-                rodzaj: RodzajSqlite::Zajety,
+            Err(Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteZajety,
                 ..
             }) if poczatek.elapsed() < limit => {
-                przerwanie().map_err(|e| BladHq::Rdzen(Blad::bez_sciezki(e)))?;
+                przerwanie().map_err(Blad::bez_sciezki)?;
                 let pozostalo = limit.saturating_sub(poczatek.elapsed());
                 thread::sleep(Duration::from_millis(10).min(pozostalo));
-                przerwanie().map_err(|e| BladHq::Rdzen(Blad::bez_sciezki(e)))?;
+                przerwanie().map_err(Blad::bez_sciezki)?;
             }
             Err(e) => return Err(e),
         }
     }
 }
 
-fn otworz_ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Connection, BladHq> {
+fn otworz_ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Connection, Blad> {
     sql_z_ponowieniem(
-        || sqlite::otworz_ro(path, Duration::ZERO).map_err(BladHq::from),
+        || sqlite::otworz_ro(path, Duration::ZERO).map_err(Blad::from),
         przerwanie,
     )
 }
@@ -597,7 +555,7 @@ fn sql_nazwy(
     sql: &str,
     kolumna: usize,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<HashSet<String>, BladHq> {
+) -> Result<HashSet<String>, Blad> {
     sql_z_ponowieniem(
         || {
             let mut stmt = conn.prepare(sql)?;
@@ -616,11 +574,11 @@ fn sql_kolumny(
     conn: &Connection,
     tabela: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<HashSet<String>, BladHq> {
+) -> Result<HashSet<String>, Blad> {
     sql_nazwy(conn, &format!("PRAGMA table_info({tabela})"), 1, przerwanie)
 }
 
-fn sql_tabele(conn: &Connection, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<HashSet<String>, BladHq> {
+fn sql_tabele(conn: &Connection, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<HashSet<String>, Blad> {
     sql_nazwy(conn, "SELECT name FROM sqlite_master WHERE type='table'", 0, przerwanie)
 }
 
@@ -630,24 +588,131 @@ fn sql_zapytanie(
     parametry: &[SqlValue],
     kolumny: &[String],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<Map<String, Value>>, BladHq> {
+) -> Result<Vec<Map<String, Value>>, Blad> {
     sql_z_ponowieniem(
         || {
             let mut stmt = conn.prepare(sql)?;
             let mut rows = stmt.query(rusqlite::params_from_iter(parametry.iter()))?;
             let mut wynik = Vec::new();
             while let Some(row) = rows.next()? {
-                let mut mapa = Map::new();
-                for (i, kol) in kolumny.iter().enumerate() {
-                    let v = row.get_ref(i)?;
-                    mapa.insert(kol.clone(), wartosc_ref(v, kol)?);
-                }
-                wynik.push(mapa);
+                wynik.push(wiersz_do_map(row, kolumny)?);
             }
             Ok(wynik)
         },
         przerwanie,
     )
+}
+
+fn wiersz_do_map(row: &rusqlite::Row<'_>, kolumny: &[String]) -> Result<Map<String, Value>, Blad> {
+    let mut mapa = Map::new();
+    for (i, kol) in kolumny.iter().enumerate() {
+        let v = row.get_ref(i)?;
+        mapa.insert(kol.clone(), wartosc_ref(v, kol)?);
+    }
+    Ok(mapa)
+}
+
+fn parametry_sql(v: &Value) -> Result<(Vec<SqlValue>, Option<Vec<(String, SqlValue)>>), Blad> {
+    match v {
+        Value::Array(lista) => Ok((
+            lista.iter().map(wartosc_sql).collect::<Result<Vec<_>, _>>()?,
+            None,
+        )),
+        Value::Object(mapa) => {
+            let pary = mapa
+                .iter()
+                .map(|(k, v)| {
+                    let klucz = if k.starts_with(':') || k.starts_with('@') || k.starts_with('$') {
+                        k.clone()
+                    } else {
+                        format!(":{k}")
+                    };
+                    Ok((klucz, wartosc_sql(v)?))
+                })
+                .collect::<Result<Vec<_>, Blad>>()?;
+            Ok((Vec::new(), Some(pary)))
+        }
+        _ => Err(zly_typ("parameters are of unsupported type")),
+    }
+}
+
+/// Połączenie SQLite tylko do odczytu (dla `_connect_ro` w wtyczce).
+pub struct PolaczenieRo {
+    conn: Mutex<Option<Connection>>,
+}
+
+impl fmt::Debug for PolaczenieRo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PolaczenieRo")
+    }
+}
+
+impl PolaczenieRo {
+    /// Otwiera bazę tylko do odczytu; brak pliku to `None`.
+    pub fn otworz(
+        path: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<Option<Self>, Blad> {
+        let p = system::pathlib(path.as_os_str());
+        if !istnieje(&p) {
+            return Ok(None);
+        }
+        let conn = sql_z_ponowieniem(
+            || sqlite::otworz_ro(&p, Duration::ZERO).map_err(Blad::from),
+            przerwanie,
+        )?;
+        Ok(Some(Self {
+            conn: Mutex::new(Some(conn)),
+        }))
+    }
+
+    /// Wykonuje zapytanie z parametrami (lista pozycyjnych albo słownik nazwanych) i zwraca wiersze.
+    pub fn zapytanie(
+        &self,
+        sql: &str,
+        parametry: &Value,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<Vec<Map<String, Value>>, Blad> {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(conn) = guard.as_mut() else {
+            return Err(Blad::komunikat(
+                Rodzaj::SqliteProgramming,
+                "Cannot operate on a closed database.",
+            ));
+        };
+        let (pozycyjne, nazwane) = parametry_sql(parametry)?;
+        sql_z_ponowieniem(
+            || {
+                let mut stmt = conn.prepare(sql)?;
+                let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+                let mut wynik = Vec::new();
+                match &nazwane {
+                    Some(pary) => {
+                        let refs: Vec<(&str, &dyn ToSql)> =
+                            pary.iter().map(|(k, v)| (k.as_str(), v as &dyn ToSql)).collect();
+                        let mut rows = stmt.query(refs.as_slice())?;
+                        while let Some(row) = rows.next()? {
+                            wynik.push(wiersz_do_map(row, &kolumny)?);
+                        }
+                    }
+                    None => {
+                        let mut rows = stmt.query(rusqlite::params_from_iter(pozycyjne.iter()))?;
+                        while let Some(row) = rows.next()? {
+                            wynik.push(wiersz_do_map(row, &kolumny)?);
+                        }
+                    }
+                }
+                Ok(wynik)
+            },
+            przerwanie,
+        )
+    }
+
+    /// Zamyka połączenie (kolejne wywołanie nic nie robi).
+    pub fn zamknij(&self) {
+        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = guard.take();
+    }
 }
 
 fn istnieje(p: &Path) -> bool {
@@ -689,7 +754,7 @@ fn normcase_str(s: &str) -> String {
     }
 }
 
-fn wzgledna(p: &Path, przodek: &Path) -> Result<PathBuf, BladHq> {
+fn wzgledna(p: &Path, przodek: &Path) -> Result<PathBuf, Blad> {
     let pn = system::pathlib(p.as_os_str());
     let bn = system::pathlib(przodek.as_os_str());
     let ps = pn.to_string_lossy().into_owned();
@@ -741,11 +806,11 @@ pub fn within(p: &Path, root: &Path) -> bool {
     wzgledna(p, root).is_ok()
 }
 
-fn rozwiaz(p: &Path) -> Result<PathBuf, BladHq> {
+fn rozwiaz(p: &Path) -> Result<PathBuf, Blad> {
     let n = system::pathlib(p.as_os_str());
     system::realpath(n.as_os_str())
         .map(|r| system::pathlib(r.as_os_str()))
-        .map_err(|e| BladHq::Rdzen(Blad::systemu(e, &n)))
+        .map_err(|e| Blad::systemu(e, &n))
 }
 
 fn rozwiaz_strict(p: &Path) -> Option<PathBuf> {
@@ -770,7 +835,7 @@ fn suffix_pythona(p: &Path) -> String {
 }
 
 /// `Path(p).with_suffix(sufiks)` z pathlib.
-pub fn with_suffix(p: &Path, sufiks: &str) -> Result<PathBuf, BladHq> {
+pub fn with_suffix(p: &Path, sufiks: &str) -> Result<PathBuf, Blad> {
     let p = system::pathlib(p.as_os_str());
     if !sufiks.is_empty()
         && (!sufiks.starts_with('.') || sufiks.contains('/') || (cfg!(windows) && sufiks.contains('\\')))
@@ -844,14 +909,14 @@ pub fn links_file(jarvo_dir: &Path) -> PathBuf {
 }
 
 /// `Path(__file__).resolve().parent` (`_TU`).
-pub fn tu_wtyczki(plik_wtyczki: &Path) -> Result<PathBuf, BladHq> {
+pub fn tu_wtyczki(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
     let p = system::pathlib(plik_wtyczki.as_os_str());
-    let r = system::realpath(p.as_os_str()).map_err(|e| BladHq::Rdzen(Blad::systemu(e, &p)))?;
+    let r = system::realpath(p.as_os_str()).map_err(|e| Blad::systemu(e, &p))?;
     Ok(rodzic_pathlib(&system::pathlib(r.as_os_str())))
 }
 
 /// `KROJE_ROOT`: `dist/fonts/kroje` albo `../web/fonts/kroje` obok wtyczki, gdy mają `kroje.css`.
-pub fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, BladHq> {
+pub fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
     let tu = tu_wtyczki(plik_wtyczki)?;
     let pierwszy = zlacz_wiele(&tu, &["dist", "fonts", "kroje"]);
     let drugi = zlacz_wiele(&rodzic_pathlib(&tu), &["web", "fonts", "kroje"]);
@@ -863,24 +928,8 @@ pub fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, BladHq> {
     Ok(pierwszy)
 }
 
-/// Ścieżka stałej zależnej od danych (dla `__getattr__` wiązania).
-pub fn stala_z_danych(nazwa: &str, jarvo: &Path, lib: &Path, plugin: Option<&Path>) -> Option<Result<PathBuf, BladHq>> {
-    Some(match nazwa {
-        "JARVO_DIR" => Ok(jarvo.to_path_buf()),
-        "LIB_ROOT" => Ok(lib.to_path_buf()),
-        "JARVO_JS_ROOT" => Ok(jarvo_js_root(lib)),
-        "HUASHU_ROOT" => Ok(huashu_root(lib)),
-        "SILNIKJAVA_ROOT" => Ok(silnikjava_root(lib)),
-        "MALARZ_ROOT" => Ok(malarz_root(&silnikjava_root(lib))),
-        "LINKS_FILE" => Ok(links_file(jarvo)),
-        "_TU" => plugin.map_or_else(|| Err(brak_klucza("plugin")), tu_wtyczki),
-        "KROJE_ROOT" => plugin.map_or_else(|| Err(brak_klucza("plugin")), kroje_root),
-        _ => return None,
-    })
-}
-
 /// `Roots.allowed()`: katalogi podglądu floty i kanbana (rozwiązane dowiązania, strict=False).
-pub fn allowed(jarvo_dir: &Path) -> Result<Vec<PathBuf>, BladHq> {
+pub fn allowed(jarvo_dir: &Path) -> Result<Vec<PathBuf>, Blad> {
     let jarvo = system::pathlib(jarvo_dir.as_os_str());
     let mut wynik = Vec::new();
     for r in PREVIEW_ROOTS {
@@ -945,7 +994,7 @@ pub fn clip(text: &str, n: i64) -> String {
 }
 
 /// `load_fleet(path)`: agenci z fleet.json z niepustym `name`; brak pliku albo zły JSON = [].
-pub fn load_fleet(path: &Path) -> Result<Vec<Value>, BladHq> {
+pub fn load_fleet(path: &Path) -> Result<Vec<Value>, Blad> {
     let tekst = match przenosne::czytaj_tekst(path, Kodowanie::Utf8, 1) {
         Ok(t) => t,
         Err(_) => return Ok(Vec::new()),
@@ -976,7 +1025,7 @@ pub fn load_fleet(path: &Path) -> Result<Vec<Value>, BladHq> {
 }
 
 /// `tool_label(name, args)`: czytelny opis wywołania narzędzia.
-pub fn tool_label(name: &str, args: &Value) -> Result<Value, BladHq> {
+pub fn tool_label(name: &str, args: &Value) -> Result<Value, Blad> {
     let args = if args.is_object() { args.clone() } else { payload(args) };
     let mapa_args = args.as_object().ok_or_else(|| atrybut(&args, "get"))?;
     let znany = NARZEDZIA.iter().find(|(k, ..)| *k == name);
@@ -1038,7 +1087,7 @@ pub fn tool_label(name: &str, args: &Value) -> Result<Value, BladHq> {
 }
 
 /// `tool_label(name, args)` z argumentami Pythona jako wartości JSON.
-pub fn tool_label_z(name: &Value, args: &Value) -> Result<Value, BladHq> {
+pub fn tool_label_z(name: &Value, args: &Value) -> Result<Value, Blad> {
     let nazwa = if prawdziwa_hq(name) {
         match name {
             Value::String(s) => s.clone(),
@@ -1050,7 +1099,7 @@ pub fn tool_label_z(name: &Value, args: &Value) -> Result<Value, BladHq> {
     tool_label(&nazwa, args)
 }
 
-fn nazwa_narzedzia(v: Option<&Value>) -> Result<String, BladHq> {
+fn nazwa_narzedzia(v: Option<&Value>) -> Result<String, Blad> {
     match v {
         Some(x) if prawdziwa_hq(x) => match x {
             Value::String(s) => Ok(s.clone()),
@@ -1066,7 +1115,7 @@ fn wyglada_na_blad(content: &str) -> bool {
 }
 
 /// `activity_from_messages(messages, limit)`: oś zdarzeń „co agent robi”.
-pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Value>, BladHq> {
+pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Value>, Blad> {
     let mut items: Vec<Value> = Vec::new();
     let mut pending: Vec<(Value, usize)> = Vec::new();
     for m_val in messages {
@@ -1191,7 +1240,7 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
     Ok(wynik)
 }
 
-fn last_event_ref<'a>(events: &'a [Value], task_id: &Value, kind: &str) -> Result<Option<&'a Value>, BladHq> {
+fn last_event_ref<'a>(events: &'a [Value], task_id: &Value, kind: &str) -> Result<Option<&'a Value>, Blad> {
     for e in events {
         let m = jako_map(e, "__getitem__")?;
         let tid = wymagany(m, "task_id")?;
@@ -1230,7 +1279,7 @@ fn czy_none_lub_needs_input(v: Option<&Value>) -> bool {
 }
 
 /// `decisions(board)`: zablokowane karty czekające na właściciela i karty porzucone po błędach, od najstarszej.
-pub fn decisions(board: &Value) -> Result<Vec<Value>, BladHq> {
+pub fn decisions(board: &Value) -> Result<Vec<Value>, Blad> {
     let b = jako_map(board, "get")?;
     let pusta = Value::Array(Vec::new());
     let tasks = jako_lista(b.get("tasks").unwrap_or(&pusta))?;
@@ -1338,7 +1387,7 @@ pub fn read_board(
     now: f64,
     window_s: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, BladHq> {
+) -> Result<Value, Blad> {
     let p = system::pathlib(db_path.as_os_str());
     if !istnieje(&p) {
         return Ok(serde_json::json!({"tasks": [], "events": [], "ok": false}));
@@ -1489,7 +1538,7 @@ pub fn read_board(
     Ok(Value::Object(wynik))
 }
 
-fn porownaj_krotke(nowy: &Map<String, Value>, stary: &Map<String, Value>) -> Result<Ordering, BladHq> {
+fn porownaj_krotke(nowy: &Map<String, Value>, stary: &Map<String, Value>) -> Result<Ordering, Blad> {
     let nc = wymagany(nowy, "created_at")?;
     let sc = wymagany(stary, "created_at")?;
     let ord = porownaj_wartosci(nc, sc)?;
@@ -1506,14 +1555,14 @@ pub fn read_session_messages(
     since: Option<f64>,
     limit: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(Option<String>, Vec<Value>), BladHq> {
+) -> Result<(Option<String>, Vec<Value>), Blad> {
     let p = system::pathlib(state_db.as_os_str());
     if !istnieje(&p) {
         return Ok((None, Vec::new()));
     }
     let conn = otworz_ro(&p, przerwanie)?;
     let mut sid: Option<String> = session_id.map(str::to_owned);
-    let wynik = (|| -> Result<(Option<String>, Vec<Value>), BladHq> {
+    let wynik = (|| -> Result<(Option<String>, Vec<Value>), Blad> {
         let tabele = sql_tabele(&conn, przerwanie)?;
         if !tabele.contains("messages") {
             return Ok((None, Vec::new()));
@@ -1577,7 +1626,7 @@ pub fn read_session_messages(
     })();
     match wynik {
         Ok(w) => Ok(w),
-        Err(BladHq::Sqlite { .. }) => Ok((sid, Vec::new())),
+        Err(Blad::Komunikat { rodzaj, .. }) if sqlite_rodzaj(rodzaj) => Ok((sid, Vec::new())),
         Err(e) => Err(e),
     }
 }
@@ -1660,9 +1709,9 @@ pub fn upload_target_z(inbox: &Path, raw_name: &Value, dzien: &str) -> PathBuf {
 }
 
 /// `file_entry(p, base)`: wpis pliku (załącznik, plik w rozmowie).
-pub fn file_entry(p: &Path, base: Option<&Path>) -> Result<Value, BladHq> {
+pub fn file_entry(p: &Path, base: Option<&Path>) -> Result<Value, Blad> {
     let pn = system::pathlib(p.as_os_str());
-    let meta = fs::metadata(&pn).map_err(|e| BladHq::Rdzen(Blad::systemu(e, &pn)))?;
+    let meta = fs::metadata(&pn).map_err(|e| Blad::systemu(e, &pn))?;
     let mtime = match meta.modified() {
         Ok(t) => match t.duration_since(UNIX_EPOCH) {
             Ok(d) => d.as_secs_f64(),
@@ -1733,24 +1782,6 @@ pub fn lib_file(
     }
 }
 
-/// `lib_file` z domyślnymi katalogami wyliczonymi z `lib_root` i `kroje_domyslne`.
-pub fn lib_file_z(rel: &str, lib_root: &Path, kroje_domyslne: &Path, opcje: &[Option<PathBuf>; 6]) -> Option<PathBuf> {
-    let [root, jarvo, kroje, huashu, silnikjava, malarz] = opcje;
-    let jarvo_dom = jarvo_js_root(lib_root);
-    let huashu_dom = huashu_root(lib_root);
-    let sj_dom = silnikjava_root(lib_root);
-    let mal_dom = malarz_root(&sj_dom);
-    lib_file(
-        rel,
-        root.as_deref().unwrap_or(lib_root),
-        jarvo.as_deref().unwrap_or(&jarvo_dom),
-        kroje.as_deref().unwrap_or(kroje_domyslne),
-        huashu.as_deref().unwrap_or(&huashu_dom),
-        silnikjava.as_deref().unwrap_or(&sj_dom),
-        malarz.as_deref().unwrap_or(&mal_dom),
-    )
-}
-
 /// `compose_message(text, attachments)`: wiadomość do agenta z listą załączników.
 pub fn compose_message(text: &str, attachments: &[String]) -> String {
     let text = system::py_strip(text);
@@ -1767,7 +1798,7 @@ pub fn compose_message(text: &str, attachments: &[String]) -> String {
 }
 
 /// `compose_message` z argumentami Pythona jako wartości JSON.
-pub fn compose_message_z(text: &Value, attachments: &[Value]) -> Result<String, BladHq> {
+pub fn compose_message_z(text: &Value, attachments: &[Value]) -> Result<String, Blad> {
     let tekst = if prawdziwa_hq(text) {
         match text {
             Value::String(s) => s.clone(),
@@ -1826,14 +1857,12 @@ pub fn link_for(
     root: &Path,
     now: f64,
     ttl: f64,
-    token: &mut dyn FnMut() -> Result<String, BladHq>,
+    token: &mut dyn FnMut() -> Result<String, Blad>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, BladHq> {
+) -> Result<String, Blad> {
     let p = system::pathlib(path.as_os_str());
     let zamek = with_suffix(&p, ".lock")?;
-    let _blokada = przenosne::Zamek::new(&zamek, true)
-        .zajmij(przerwanie)
-        .map_err(BladHq::Rdzen)?;
+    let _blokada = przenosne::Zamek::new(&zamek, true).zajmij(przerwanie)?;
     let zaladowane = links_load(&p);
     let mapa = jako_map(&zaladowane, "get")?;
     let mut data = Map::new();
@@ -1887,14 +1916,31 @@ pub fn link_for(
         data = nowa;
     }
     let tekst = dumps(&Value::Object(data), true, false, None);
-    przenosne::zapisz_atomowo(&p, tekst.as_bytes(), None, 40).map_err(BladHq::Rdzen)?;
-    #[cfg(windows)]
-    let _ = przenosne::chron(&p, Some(false));
-    Ok(nowy)
+    let tmp = with_suffix(&p, ".tmp")?;
+    let mut plik = fs::File::create(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
+    plik.write_all(tekst.as_bytes())
+        .map_err(|e| Blad::systemu(e, &tmp))?;
+    drop(plik);
+    let mut proba = 0;
+    loop {
+        match przenosne::zamien(&tmp, &p) {
+            Ok(()) => return Ok(nowy),
+            Err(e)
+                if cfg!(windows)
+                    && (e.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(e.raw_os_error(), Some(5 | 32)))
+                    && proba + 1 < 40 =>
+            {
+                proba += 1;
+                crate::fundament::sen_z_przerwaniem(0.05, przerwanie)?;
+            }
+            Err(e) => return Err(Blad::systemu2(e, &tmp, &p)),
+        }
+    }
 }
 
 /// `link_root(path, token, now)`: katalog strony z ważnego linku podglądu.
-pub fn link_root(path: &Path, token: Option<&str>, now: f64) -> Result<Option<PathBuf>, BladHq> {
+pub fn link_root(path: &Path, token: Option<&str>, now: f64) -> Result<Option<PathBuf>, Blad> {
     let dane = links_load(path);
     let Some(token) = token.filter(|t| !t.is_empty()) else {
         return Ok(None);
@@ -1923,37 +1969,14 @@ pub fn link_root(path: &Path, token: Option<&str>, now: f64) -> Result<Option<Pa
     Ok(Some(system::pathlib(OsStr::new(s))))
 }
 
-/// `uri_ro(path)`: `Path(path).resolve().as_uri() + "?mode=ro"` (bezpieczne `?`, `#`, `%` w ścieżce).
-pub fn uri_ro(path: &Path) -> Result<String, BladHq> {
-    let p = system::pathlib(path.as_os_str());
-    let abs = system::realpath(p.as_os_str())
-        .map(|r| system::pathlib(r.as_os_str()))
-        .or_else(|_| system::abspath(p.as_os_str()).map(|r| system::pathlib(r.as_os_str())))
-        .map_err(|e| BladHq::Rdzen(Blad::systemu(e, &p)))?;
-    let s = as_posix(&abs);
-    let mut out = String::from(if cfg!(windows) { "file:///" } else { "file://" });
-    for (i, b) in s.bytes().enumerate() {
-        if b.is_ascii_alphanumeric()
-            || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~')
-            || (cfg!(windows) && i == 1 && b == b':')
-        {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out.push_str("?mode=ro");
-    Ok(out)
-}
-
 /// `site_file(root, rel, roots)`: plik strony pod `root` dla ścieżki z adresu.
 pub fn site_file(
     root: &Path,
     rel: &str,
-    na_dysk: &mut dyn FnMut(&str) -> Result<PathBuf, BladHq>,
-    allowed: &mut dyn FnMut() -> Result<Vec<PathBuf>, BladHq>,
-    poufny: &mut dyn FnMut(&str) -> Result<bool, BladHq>,
-) -> Result<Option<PathBuf>, BladHq> {
+    na_dysk: &mut dyn FnMut(&str) -> Result<PathBuf, Blad>,
+    allowed: &mut dyn FnMut() -> Result<Vec<PathBuf>, Blad>,
+    poufny: &mut dyn FnMut(&str) -> Result<bool, Blad>,
+) -> Result<Option<PathBuf>, Blad> {
     let root_n = system::pathlib(root.as_os_str());
     let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
     if parts
@@ -1983,10 +2006,10 @@ pub fn site_file(
 /// `safe_path(raw, roots)`: ścieżka pliku do podglądu tylko wewnątrz dozwolonych katalogów.
 pub fn safe_path(
     raw: &str,
-    na_dysk: &mut dyn FnMut(&str) -> Result<PathBuf, BladHq>,
-    allowed: &mut dyn FnMut() -> Result<Vec<PathBuf>, BladHq>,
-    poufny: &mut dyn FnMut(&str) -> Result<bool, BladHq>,
-) -> Result<Option<PathBuf>, BladHq> {
+    na_dysk: &mut dyn FnMut(&str) -> Result<PathBuf, Blad>,
+    allowed: &mut dyn FnMut() -> Result<Vec<PathBuf>, Blad>,
+    poufny: &mut dyn FnMut(&str) -> Result<bool, Blad>,
+) -> Result<Option<PathBuf>, Blad> {
     if raw.is_empty() || raw.contains('\0') {
         return Ok(None);
     }
@@ -2014,8 +2037,8 @@ pub fn safe_path(
 /// `typ_pliku(nazwa)`: Content-Type pliku strony.
 pub fn typ_pliku(
     nazwa: &str,
-    guess_type: &mut dyn FnMut(&str) -> Result<Option<String>, BladHq>,
-) -> Result<String, BladHq> {
+    guess_type: &mut dyn FnMut(&str) -> Result<Option<String>, Blad>,
+) -> Result<String, Blad> {
     let p = system::pathlib(OsStr::new(nazwa));
     let suf = sufiks_maly(&p);
     let mut typ = TYPY_MIME.iter().find(|(e, _)| *e == suf).map(|(_, t)| (*t).to_owned());
@@ -2043,9 +2066,9 @@ pub enum Polecenie {
 pub fn polecenie_folderu(
     s: &str,
     system_name: &str,
-    env_get: &mut dyn FnMut(&str) -> Result<Option<String>, BladHq>,
-    which: &mut dyn FnMut(&str) -> Result<Option<String>, BladHq>,
-) -> Result<Option<Polecenie>, BladHq> {
+    env_get: &mut dyn FnMut(&str) -> Result<Option<String>, Blad>,
+    which: &mut dyn FnMut(&str) -> Result<Option<String>, Blad>,
+) -> Result<Option<Polecenie>, Blad> {
     if s.is_empty() || s.chars().any(|c| matches!(c, '"' | '\r' | '\n' | '\0')) {
         return Ok(None);
     }
@@ -2237,25 +2260,19 @@ mod testy {
     fn przerwanie_czekania_na_baze() {
         let mut prob = 0;
         let wynik = sql_z_ponowieniem(
-            || {
-                Err::<(), _>(BladHq::Sqlite {
-                    rodzaj: RodzajSqlite::Zajety,
-                    tekst: "busy".to_owned(),
-                })
-            },
+            || Err::<(), _>(Blad::komunikat(Rodzaj::SqliteZajety, "busy")),
             &mut || {
                 prob += 1;
                 Err(io::Error::other("ctrl-c"))
             },
         );
-        assert!(matches!(wynik, Err(BladHq::Rdzen(_))));
+        assert!(matches!(wynik, Err(Blad::System { .. })));
         assert_eq!(prob, 1);
     }
 
     #[cfg(unix)]
     #[test]
-    fn linki_podgladu_uprawnienia_i_wygasanie() {
-        use std::os::unix::fs::PermissionsExt;
+    fn linki_podgladu_i_wygasanie() {
         let t = Katalog::nowy();
         let links = t.sciezka().join("state").join("preview-links.json");
         let site = t.sciezka().join("jarvo").join("missions").join("M").join("out");
@@ -2273,9 +2290,46 @@ mod testy {
         );
         assert_eq!(link_root(&links, Some(&t1), NOW + 60.0).unwrap(), Some(site.clone()));
         assert_eq!(link_root(&links, Some(&t1), NOW + LINK_TTL as f64 + 1.0).unwrap(), None);
-        assert_eq!(fs::metadata(&links).unwrap().permissions().mode() & 0o777, 0o600);
         let tekst = fs::read_to_string(&links).unwrap();
         assert!(tekst.starts_with("{\"t1\": {\"root\":"), "{tekst}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linki_podgladu_prawa_wedlug_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(maska) = std::env::var("JARVO_HQ_CORE_UMASK") {
+            let maska = u32::from_str_radix(&maska, 8).unwrap();
+            // SAFETY: umask procesu potomnego ustawiamy przed zapisem pliku testowego.
+            unsafe {
+                libc::umask(maska as libc::mode_t);
+            }
+            let t = Katalog::nowy();
+            let links = t.sciezka().join("state").join("preview-links.json");
+            let site = t.sciezka().join("jarvo").join("missions").join("M").join("out");
+            let mut token = || Ok("t".to_owned());
+            let mut bez = || Ok(());
+            link_for(&links, &site, NOW, LINK_TTL as f64, &mut token, &mut bez).unwrap();
+            let tryb = fs::metadata(&links).unwrap().permissions().mode() & 0o777;
+            assert_eq!(tryb, 0o666 & !maska, "umask {maska:o}");
+            return;
+        }
+        let exe = std::env::current_exe().unwrap();
+        for maska in ["077", "022"] {
+            let wynik = std::process::Command::new(&exe)
+                .arg("--exact")
+                .arg("testy::linki_podgladu_prawa_wedlug_umask")
+                .arg("--nocapture")
+                .env("JARVO_HQ_CORE_UMASK", maska)
+                .output()
+                .unwrap();
+            assert!(
+                wynik.status.success(),
+                "umask {maska}: {}{}",
+                String::from_utf8_lossy(&wynik.stdout),
+                String::from_utf8_lossy(&wynik.stderr)
+            );
+        }
     }
 
     #[test]
@@ -2375,7 +2429,7 @@ mod testy {
     }
 
     #[test]
-    fn tool_label_pliki_i_uri() {
+    fn tool_label_pliki() {
         let b = tool_label("browser_exec", &json!({"code": "# Szukam ceny\nx()"})).unwrap();
         assert_eq!(b["icon"], "browser");
         assert_eq!(b["detail"], "Szukam ceny");
@@ -2390,7 +2444,7 @@ mod testy {
         let blad = tool_label_z(&json!(5), &Value::Null).unwrap_err();
         assert!(matches!(
             blad,
-            BladHq::Rdzen(Blad::Komunikat { tekst, .. }) if tekst == "'int' object has no attribute 'replace'"
+            Blad::Komunikat { tekst, .. } if tekst == "'int' object has no attribute 'replace'"
         ));
         let t = Katalog::nowy();
         let plik = t.sciezka().join("plik.txt");
@@ -2399,10 +2453,57 @@ mod testy {
         let klucze: Vec<&String> = wpis.as_object().unwrap().keys().collect();
         assert_eq!(klucze, ["path", "name", "rel", "size", "mtime", "kind"]);
         assert_eq!(wpis["kind"], "text");
+    }
+
+    #[test]
+    fn polaczenie_ro_zapytanie_i_brak_pliku() {
+        let t = Katalog::nowy();
+        let mut bez = || Ok(());
         assert!(
-            uri_ro(&t.sciezka().join("a b#c?d%"))
+            PolaczenieRo::otworz(&t.sciezka().join("brak.db"), &mut bez)
                 .unwrap()
-                .contains("a%20b%23c%3Fd%25")
+                .is_none()
         );
+        let db = t.sciezka().join("dane.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (id TEXT, n INTEGER, b BLOB);
+             INSERT INTO t VALUES ('a', 7, x'00ff');",
+        )
+        .unwrap();
+        drop(conn);
+        let pol = PolaczenieRo::otworz(&db, &mut bez).unwrap().unwrap();
+        let wiersze = pol
+            .zapytanie("SELECT id, n, b FROM t WHERE id = ?", &json!(["a"]), &mut bez)
+            .unwrap();
+        assert_eq!(wiersze.len(), 1);
+        assert_eq!(wiersze[0]["id"], "a");
+        assert_eq!(wiersze[0]["n"], 7);
+        assert_eq!(bajty_z_wartosci(&wiersze[0]["b"]), Some(vec![0, 255]));
+        let nazwane = pol
+            .zapytanie("SELECT n FROM t WHERE id = :id", &json!({"id": "a"}), &mut bez)
+            .unwrap();
+        assert_eq!(nazwane[0]["n"], 7);
+        let blad = pol
+            .zapytanie("INSERT INTO t VALUES ('b', 1, NULL)", &json!([]), &mut bez)
+            .unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteOperational,
+                ..
+            }
+        ));
+        pol.zamknij();
+        let blad = pol
+            .zapytanie("SELECT 1", &json!([]), &mut bez)
+            .unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteProgramming,
+                ..
+            }
+        ));
     }
 }
