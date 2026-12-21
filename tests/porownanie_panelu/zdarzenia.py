@@ -55,4 +55,5 @@ def seria(c, p, wyniki):
     assert pobierz(3, '&od=inna.0')[1] == {'powod': 'epoka'}
     assert pobierz(3, '&od=zepsuty')[1] == {'powod': 'za_stare'}
     assert pobierz(3, '&od=' + hello['epoka'] + '.2')[1] == {'powod': 'za_stare'}
+    c.get(p + '/rozmowy/w_' + '0' * 20 + '1').raise_for_status()
     return hello['epoka']

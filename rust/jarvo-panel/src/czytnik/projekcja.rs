@@ -144,8 +144,7 @@ const LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT: &str = concat!(
     "Continue from the compressed conversation context above. This marker exists because the compacted ",
     "transcript contained no preserved user turn.",
 );
-const SUMMARY_END_MARKER: &str =
-    "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
+const SUMMARY_END_MARKER: &str = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
 const MERGED_PRIOR_CONTEXT_HEADER: &str = "[PRIOR CONTEXT — for reference only; not a new message]";
 const MERGED_SUMMARY_DELIMITER: &str = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
 const COMPACTION_INTERNAL_FIELDS: [&str; 7] = [
@@ -218,28 +217,27 @@ pub(super) fn projektuj(wiersze: Vec<Value>, home: Option<&Path>) -> Vec<Value> 
             projected_messages.push(Value::Object(projected));
             continue;
         }
-        if rola(&message) == Some("user") && !is_compaction_summary_message(&message) {
-            if let Some(proj_comp) = project_compaction_message_for_display(&message) {
-                let nowa = proj_comp.get("content").cloned().unwrap_or(Value::Null);
-                let stara = message.get("content").cloned().unwrap_or(Value::Null);
-                if nowa != stara {
-                    message.insert("display_content".to_owned(), nowa);
-                }
+        if rola(&message) == Some("user")
+            && !is_compaction_summary_message(&message)
+            && let Some(proj_comp) = project_compaction_message_for_display(&message)
+        {
+            let nowa = proj_comp.get("content").cloned().unwrap_or(Value::Null);
+            let stara = message.get("content").cloned().unwrap_or(Value::Null);
+            if nowa != stara {
+                message.insert("display_content".to_owned(), nowa);
             }
         }
         if rola(&message) == Some("user")
             && message.get("display_kind").and_then(Value::as_str) == Some(STEER_DISPLAY_KIND)
+            && let Some(steer) = steer_display_text(&message)
+            && !steer.is_empty()
         {
-            if let Some(steer) = steer_display_text(&message) {
-                if !steer.is_empty() {
-                    message.insert("display_content".to_owned(), Value::String(steer));
-                }
-            }
+            message.insert("display_content".to_owned(), Value::String(steer));
         }
-        if rola(&message) == Some("user") {
-            if let Some(typed) = withheld_prompt_text(&message) {
-                message.insert("display_content".to_owned(), Value::String(typed));
-            }
+        if rola(&message) == Some("user")
+            && let Some(typed) = withheld_prompt_text(&message)
+        {
+            message.insert("display_content".to_owned(), Value::String(typed));
         }
         if !is_compaction_summary_message(&message) {
             projected_messages.push(Value::Object(message));
@@ -256,9 +254,7 @@ pub(super) fn projektuj(wiersze: Vec<Value>, home: Option<&Path>) -> Vec<Value> 
             Some(view) => {
                 let content = view.get("content").cloned().unwrap_or(Value::Null);
                 projected.insert("display_content".to_owned(), content);
-                if projected.get("display_kind").and_then(Value::as_str)
-                    != Some(CONTENT_REFUSED_DISPLAY_KIND)
-                {
+                if projected.get("display_kind").and_then(Value::as_str) != Some(CONTENT_REFUSED_DISPLAY_KIND) {
                     projected.remove("display_kind");
                 }
             }
@@ -281,7 +277,7 @@ fn untyped_failed_turn_display_kind(role: Option<&Value>, content: Option<&Value
         return None;
     };
     let s = system::py_strip(s);
-    if super::NIEUDANA_TURA.iter().any(|komunikat| s == *komunikat) {
+    if super::NIEUDANA_TURA.contains(&s) {
         Some("failed_turn")
     } else {
         None
@@ -293,9 +289,7 @@ fn is_untyped_scaffold_notice(m: &Map<String, Value>) -> bool {
         return false;
     }
     match m.get("content") {
-        Some(Value::String(s)) => s
-            .trim_start_matches(system::py_isspace)
-            .starts_with("[System:"),
+        Some(Value::String(s)) => s.trim_start_matches(system::py_isspace).starts_with("[System:"),
         _ => false,
     }
 }
@@ -328,10 +322,10 @@ fn content_text_for_contains(content: &Value) -> String {
         Value::Array(items) => {
             let mut out: Vec<String> = Vec::new();
             for item in items {
-                if let Some(t) = part_text(item) {
-                    if !t.is_empty() {
-                        out.push(t);
-                    }
+                if let Some(t) = part_text(item)
+                    && !t.is_empty()
+                {
+                    out.push(t);
                 }
             }
             out.join("\n")
@@ -460,35 +454,35 @@ fn strip_context_summary_handoff_message(m: &Map<String, Value>) -> Option<Map<S
             let mut prior_blocks: Vec<Value> = Vec::new();
             let mut found_delimiter = false;
             for item in &items {
-                if let Some(t) = part_text(item) {
-                    if let Some((before, _)) = t.split_once(MERGED_SUMMARY_DELIMITER) {
-                        if !system::py_strip(before).is_empty() {
-                            prior_blocks.push(with_part_text(item, before));
-                        }
-                        found_delimiter = true;
-                        break;
+                if let Some(t) = part_text(item)
+                    && let Some((before, _)) = t.split_once(MERGED_SUMMARY_DELIMITER)
+                {
+                    if !system::py_strip(before).is_empty() {
+                        prior_blocks.push(with_part_text(item, before));
                     }
+                    found_delimiter = true;
+                    break;
                 }
                 prior_blocks.push(copy_part(item));
             }
             if !found_delimiter {
                 let mut legacy_blocks: Vec<Value> = Vec::new();
                 for (index, item) in items.iter().enumerate() {
-                    if let Some(t) = part_text(item) {
-                        if let Some((_, po)) = t.split_once(SUMMARY_END_MARKER) {
-                            let remainder = po.trim_start_matches(system::py_isspace);
-                            if !remainder.is_empty() {
-                                legacy_blocks.push(with_part_text(item, remainder));
-                            }
-                            for later in &items[index + 1..] {
-                                legacy_blocks.push(copy_part(later));
-                            }
-                            return if legacy_blocks.is_empty() {
-                                None
-                            } else {
-                                Some(unwrapped(m, Value::Array(legacy_blocks)))
-                            };
+                    if let Some(t) = part_text(item)
+                        && let Some((_, po)) = t.split_once(SUMMARY_END_MARKER)
+                    {
+                        let remainder = po.trim_start_matches(system::py_isspace);
+                        if !remainder.is_empty() {
+                            legacy_blocks.push(with_part_text(item, remainder));
                         }
+                        for later in &items[index + 1..] {
+                            legacy_blocks.push(copy_part(later));
+                        }
+                        return if legacy_blocks.is_empty() {
+                            None
+                        } else {
+                            Some(unwrapped(m, Value::Array(legacy_blocks)))
+                        };
                     }
                 }
                 return None;
@@ -543,10 +537,7 @@ fn restates_inflight_request(m: &Map<String, Value>) -> bool {
         }
         _ => false,
     };
-    rola(m) == Some("user")
-        && (meta_true
-            || m.get("content")
-                .is_some_and(otwiera_rame_powtorzenia))
+    rola(m) == Some("user") && (meta_true || m.get("content").is_some_and(otwiera_rame_powtorzenia))
 }
 
 fn bez_ramki_powtorzenia(content: Value) -> Value {
@@ -595,10 +586,10 @@ fn bez_scalonego_markera_str(text: &str) -> Option<String> {
         COMPRESSION_CONTINUATION_USER_CONTENT,
         LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT,
     ] {
-        if let Some(rest) = t.strip_prefix(marker) {
-            if rest.starts_with('\n') {
-                return Some(rest.trim_start_matches('\n').to_owned());
-            }
+        if let Some(rest) = t.strip_prefix(marker)
+            && rest.starts_with('\n')
+        {
+            return Some(rest.trim_start_matches('\n').to_owned());
         }
     }
     None
@@ -645,10 +636,7 @@ fn shown_without_replay_frame(m: &Map<String, Value>, mut shown: Map<String, Val
     }
     if rola(m) == Some("user") {
         let content = shown.get("content").cloned().unwrap_or(Value::Null);
-        shown.insert(
-            "content".to_owned(),
-            bez_scalonego_markera_kontynuacji(content),
-        );
+        shown.insert("content".to_owned(), bez_scalonego_markera_kontynuacji(content));
     }
     shown
 }
@@ -725,11 +713,7 @@ fn flatten_message_text(content: &Value) -> String {
         }
         inne => {
             let t = text_from_part(inne);
-            if !t.is_empty() {
-                t
-            } else {
-                tekst_pythona(inne)
-            }
+            if !t.is_empty() { t } else { tekst_pythona(inne) }
         }
     }
 }
@@ -749,11 +733,7 @@ fn steer_marker_text(text: &str) -> Option<String> {
     };
     let end = text[start..].find(STEER_MARKER_CLOSE)? + start;
     let s = system::py_strip(&text[start..end]);
-    if s.is_empty() {
-        None
-    } else {
-        Some(s.to_owned())
-    }
+    if s.is_empty() { None } else { Some(s.to_owned()) }
 }
 
 fn steer_display_text(m: &Map<String, Value>) -> Option<String> {
@@ -798,9 +778,7 @@ fn project_history_commentary(messages: Vec<Value>, home: Option<&Path>) -> Vec<
 }
 
 fn project_one_commentary(message: Map<String, Value>, enabled: bool) -> Map<String, Value> {
-    if rola(&message) != Some("assistant")
-        || message.get("display_kind").and_then(Value::as_str) == Some("hidden")
-    {
+    if rola(&message) != Some("assistant") || message.get("display_kind").and_then(Value::as_str) == Some("hidden") {
         return message;
     }
     let raw = commentary_items(&message);
@@ -808,15 +786,10 @@ fn project_one_commentary(message: Map<String, Value>, enabled: bool) -> Map<Str
         return message;
     }
     let mut projected = message.clone();
-    projected.insert(
-        "display_commentary".to_owned(),
-        Value::Array(Vec::new()),
-    );
+    projected.insert("display_commentary".to_owned(), Value::Array(Vec::new()));
     let withheld = match message.get("display_metadata") {
         None | Some(Value::Null) => false,
-        Some(Value::Object(meta)) => meta
-            .get(COMMENTARY_WITHHELD)
-            .is_some_and(prawdziwa),
+        Some(Value::Object(meta)) => meta.get(COMMENTARY_WITHHELD).is_some_and(prawdziwa),
         Some(_) => true,
     };
     if enabled && !withheld {
@@ -831,7 +804,7 @@ fn project_one_commentary(message: Map<String, Value>, enabled: bool) -> Map<Str
     }
     let reasoning = ["reasoning", "reasoning_content", "reasoning_details"]
         .iter()
-        .find_map(|key| message.get(*key).filter(|v| prawdziwa(*v)));
+        .find_map(|key| message.get(*key).filter(|v| prawdziwa(v)));
     let reasoning_str = match reasoning {
         Some(Value::String(s)) => Some(s.as_str()),
         None => Some(""),
@@ -850,22 +823,15 @@ fn project_one_commentary(message: Map<String, Value>, enabled: bool) -> Map<Str
     } else {
         message.get("text")
     };
-    if let Some(Value::String(content)) = content {
-        if raw.iter().any(|text| content.contains(text.as_str())) {
-            let finals = final_items(&message);
-            let pasuje_final = !finals.is_empty()
-                && system::py_strip(content) == finals.join("\n").as_str();
-            if !pasuje_final {
-                projected.insert(
-                    "display_content".to_owned(),
-                    Value::String(visible_commentary(content)),
-                );
-                if raw.iter().any(|text| content.starts_with(text.as_str())) {
-                    projected.insert(
-                        "display_commentary".to_owned(),
-                        Value::Array(Vec::new()),
-                    );
-                }
+    if let Some(Value::String(content)) = content
+        && raw.iter().any(|text| content.contains(text.as_str()))
+    {
+        let finals = final_items(&message);
+        let pasuje_final = !finals.is_empty() && system::py_strip(content) == finals.join("\n").as_str();
+        if !pasuje_final {
+            projected.insert("display_content".to_owned(), Value::String(visible_commentary(content)));
+            if raw.iter().any(|text| content.starts_with(text.as_str())) {
+                projected.insert("display_commentary".to_owned(), Value::Array(Vec::new()));
             }
         }
     }
@@ -900,9 +866,7 @@ fn phase_message_items(m: &Map<String, Value>, phases: &[Option<&str>]) -> Vec<S
             Some(Value::String(s)) => Some(system::py_strip(s).to_lowercase()),
             Some(_) => continue,
         };
-        let pasuje = phases
-            .iter()
-            .any(|p| *p == normalized_phase.as_deref());
+        let pasuje = phases.contains(&normalized_phase.as_deref());
         if !pasuje {
             continue;
         }
@@ -914,10 +878,10 @@ fn phase_message_items(m: &Map<String, Value>, phases: &[Option<&str>]) -> Vec<S
             let Some(pm) = part.as_object() else {
                 continue;
             };
-            if pm.get("type").and_then(Value::as_str) == Some("output_text") {
-                if let Some(Value::String(s)) = pm.get("text") {
-                    tekst.push_str(s);
-                }
+            if pm.get("type").and_then(Value::as_str) == Some("output_text")
+                && let Some(Value::String(s)) = pm.get("text")
+            {
+                tekst.push_str(s);
             }
         }
         let tekst = system::py_strip(&tekst);
@@ -944,12 +908,7 @@ fn bez_splaszczonych_komentarzy(reasoning: &str, commentary: &[String]) -> Strin
             unikalne.push(text.clone());
         }
     }
-    unikalne.sort_by(|a, b| {
-        b.chars()
-            .count()
-            .cmp(&a.chars().count())
-            .then_with(|| a.cmp(b))
-    });
+    unikalne.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()).then_with(|| a.cmp(b)));
     let mut remaining = reasoning.to_owned();
     for text in &unikalne {
         if text.is_empty() {
@@ -1047,28 +1006,18 @@ fn wzorce() -> &'static Wzorce {
                 .expect("wzorzec bloku narzędzia")
             })
             .collect();
-        let unterminated_reasoning = Regex::new(&format!(
-            "(?is)(?:^|\\n)[ \\t]*<(?:{think_alt})\\b[^>]*>.*"
-        ))
-        .expect("wzorzec niezakonczonego rozumowania");
-        let orphan_reasoning = Regex::new(&format!("(?i)</?(?:{think_alt})>\\s*"))
-            .expect("wzorzec sierocych znacznikow rozumowania");
-        let stray_tool_closer = Regex::new(&format!(
-            "(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*"
-        ))
-        .expect("wzorzec sierocych zamkniec narzedzi");
-        let unterminated_tool_a = Regex::new(&format!(
-            "(?is)^[ \\t]*<{TOOL_TAG_PREFIX}(?:{tool_alt})\\b[^>]*>.*"
-        ))
-        .expect("wzorzec niezakonczonego narzedzia a");
-        let unterminated_tool_b = Regex::new(
-            "(?i)^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*",
-        )
-        .expect("wzorzec niezakonczonego narzedzia b");
-        let unterminated_tool_c = Regex::new(
-            "(?i)^[^\\n<]*</arg_(?:key|value)>[ \\t\\r]*",
-        )
-        .expect("wzorzec niezakonczonego narzedzia c");
+        let unterminated_reasoning = Regex::new(&format!("(?is)(?:^|\\n)[ \\t]*<(?:{think_alt})\\b[^>]*>.*"))
+            .expect("wzorzec niezakonczonego rozumowania");
+        let orphan_reasoning =
+            Regex::new(&format!("(?i)</?(?:{think_alt})>\\s*")).expect("wzorzec sierocych znacznikow rozumowania");
+        let stray_tool_closer = Regex::new(&format!("(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*"))
+            .expect("wzorzec sierocych zamkniec narzedzi");
+        let unterminated_tool_a = Regex::new(&format!("(?is)^[ \\t]*<{TOOL_TAG_PREFIX}(?:{tool_alt})\\b[^>]*>.*"))
+            .expect("wzorzec niezakonczonego narzedzia a");
+        let unterminated_tool_b = Regex::new("(?i)^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*")
+            .expect("wzorzec niezakonczonego narzedzia b");
+        let unterminated_tool_c =
+            Regex::new("(?i)^[^\\n<]*</arg_(?:key|value)>[ \\t\\r]*").expect("wzorzec niezakonczonego narzedzia c");
         let name_eq = Regex::new("(?i)\\bname\\s*=").expect("wzorzec name=");
         Wzorce {
             reasoning_pairs,
@@ -1101,7 +1050,7 @@ fn find_ascii_ci(hay: &str, needle: &str, from: usize) -> Option<usize> {
         if hb[i..i + nb.len()]
             .iter()
             .zip(nb)
-            .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase())
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
         {
             return Some(i);
         }
@@ -1150,7 +1099,10 @@ fn usun_nazwane_funkcje(tekst: &str) -> String {
         let dobre_polozenie = if poczatek == 0 {
             true
         } else {
-            matches!(tekst.as_bytes()[poczatek - 1], b'\n' | b'\r' | b'.' | b'!' | b'?' | b':')
+            matches!(
+                tekst.as_bytes()[poczatek - 1],
+                b'\n' | b'\r' | b'.' | b'!' | b'?' | b':'
+            )
         };
         if !dobre_polozenie {
             szukaj = pos + 1;
@@ -1178,31 +1130,31 @@ fn usun_niezakonczone_narzedzia(tekst: &str) -> String {
         if pos == 0 || tekst.as_bytes()[pos] == b'\n' {
             let start = if pos == 0 { pos } else { pos + 1 };
             let slice = &tekst[start..];
-            if let Some(m) = wz.unterminated_tool_a.find(slice) {
-                if m.start() == 0 {
-                    out.push_str(&tekst[last..pos]);
-                    last = start + m.end();
-                    pos = last;
-                    continue;
-                }
+            if let Some(m) = wz.unterminated_tool_a.find(slice)
+                && m.start() == 0
+            {
+                out.push_str(&tekst[last..pos]);
+                last = start + m.end();
+                pos = last;
+                continue;
             }
-            if let Some(m) = wz.unterminated_tool_b.find(slice) {
-                if m.start() == 0 {
-                    out.push_str(&tekst[last..pos]);
-                    last = start + m.end();
-                    pos = last;
-                    continue;
-                }
+            if let Some(m) = wz.unterminated_tool_b.find(slice)
+                && m.start() == 0
+            {
+                out.push_str(&tekst[last..pos]);
+                last = start + m.end();
+                pos = last;
+                continue;
             }
-            if let Some(m) = wz.unterminated_tool_c.find(slice) {
-                if m.start() == 0 {
-                    let end = start + m.end();
-                    if end == tekst.len() || tekst.as_bytes()[end] == b'\n' {
-                        out.push_str(&tekst[last..pos]);
-                        last = end;
-                        pos = end;
-                        continue;
-                    }
+            if let Some(m) = wz.unterminated_tool_c.find(slice)
+                && m.start() == 0
+            {
+                let end = start + m.end();
+                if end == tekst.len() || tekst.as_bytes()[end] == b'\n' {
+                    out.push_str(&tekst[last..pos]);
+                    last = end;
+                    pos = end;
+                    continue;
                 }
             }
         }
@@ -1290,7 +1242,6 @@ fn fence_recalled_context(tekst: &str) -> String {
                 }
                 None => {
                     dopisz_widoczne(&mut out, &tekst[cursor..], &mut at_boundary);
-                    cursor = tekst.len();
                     break;
                 }
             }
@@ -1499,12 +1450,10 @@ fn parsuj_scalar(wartosc: &str) -> Option<Option<Value>> {
     if let Ok(i) = wartosc.parse::<i64>() {
         return Some(Some(Value::from(i)));
     }
-    if let Ok(f) = wartosc.parse::<f64>() {
-        if f.is_finite() {
-            return Some(Some(
-                serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-            ));
-        }
+    if let Ok(f) = wartosc.parse::<f64>()
+        && f.is_finite()
+    {
+        return Some(Some(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)));
     }
     if wartosc.starts_with('[') || wartosc.starts_with('{') {
         let otwarcie = wartosc.chars().next()?;
@@ -1588,8 +1537,7 @@ fn app_title(slug: &str) -> String {
         return znany.to_owned();
     }
     let zlozone: Vec<String> = klucz
-        .replace('-', " ")
-        .replace('_', " ")
+        .replace(['-', '_'], " ")
         .split_whitespace()
         .map(|w| {
             let mut chars = w.chars();
@@ -1619,8 +1567,7 @@ fn akcja_fraza(tool: &str, app_slug: &str) -> String {
         let liczba: usize = prefiks.chars().count();
         text = text.chars().skip(liczba).collect();
     }
-    text.replace('-', " ")
-        .replace('_', " ")
+    text.replace(['-', '_'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -1673,9 +1620,7 @@ const PRIMARY_ARGS: [(&str, &str); 20] = [
     ("delegate_task", "goal"),
     ("skill_manage", "name"),
 ];
-const FALLBACK_PREVIEW_KEYS: [&str; 8] = [
-    "query", "text", "command", "path", "name", "prompt", "code", "goal",
-];
+const FALLBACK_PREVIEW_KEYS: [&str; 8] = ["query", "text", "command", "path", "name", "prompt", "code", "goal"];
 const TOOL_VERBS: [(&str, &str); 24] = [
     ("web_search", "Searching the web"),
     ("web_extract", "Reading"),
@@ -1715,12 +1660,7 @@ fn primary_arg_preview(tool_name: &str, args: &Map<String, Value>, max_len: usiz
         .iter()
         .find(|(nazwa, _)| *nazwa == tool_name)
         .map(|(_, k)| *k)
-        .or_else(|| {
-            FALLBACK_PREVIEW_KEYS
-                .iter()
-                .find(|k| args.contains_key(**k))
-                .copied()
-        })?;
+        .or_else(|| FALLBACK_PREVIEW_KEYS.iter().find(|k| args.contains_key(**k)).copied())?;
     let value = args.get(key)?;
     let tekst = match value {
         Value::Array(items) => {
@@ -1741,8 +1681,7 @@ fn primary_arg_preview(tool_name: &str, args: &Map<String, Value>, max_len: usiz
 }
 
 fn bridge_tool_labels(tool_name: &str, args: &Map<String, Value>) -> Vec<Value> {
-    let labels = labels_for_call(tool_name, args);
-    labels
+    labels_for_call(tool_name, args)
 }
 
 fn labels_for_call(tool_name: &str, args: &Map<String, Value>) -> Vec<Value> {
@@ -1789,11 +1728,7 @@ fn bridge_labels(tool_name: &str, args: &Map<String, Value>) -> Vec<Value> {
                     .into_iter()
                     .map(|q| {
                         let nie_puste = prawdziwa(q);
-                        if nie_puste {
-                            tekst_pythona(q)
-                        } else {
-                            String::new()
-                        }
+                        if nie_puste { tekst_pythona(q) } else { String::new() }
                     })
                     .find(|s| !system::py_strip(s).is_empty())
                     .unwrap_or_default()
@@ -1898,14 +1833,7 @@ fn label_for_tool_name(name: &str, arguments: Option<&Value>) -> Option<Value> {
         verb.to_owned()
     };
     let preview = arg_preview(name, arguments);
-    Some(label_payload(
-        "tool",
-        &app,
-        "",
-        "⚡",
-        name,
-        &preview,
-    ))
+    Some(label_payload("tool", &app, "", "⚡", name, &preview))
 }
 
 fn parse_connector_name(name: &str) -> Option<(&str, &str)> {
@@ -1938,10 +1866,10 @@ fn arg_preview(tool_name: &str, arguments: Option<&Value>) -> String {
         if let Some(Value::String(text)) = args.get("text").cloned() {
             args.insert("text".to_owned(), Value::String(crate::utajnij(&text)));
         }
-    } else if tool_name == "browser_exec" {
-        if let Some(Value::String(code)) = args.get("code").cloned() {
-            args.insert("code".to_owned(), Value::String(crate::utajnij(&code)));
-        }
+    } else if tool_name == "browser_exec"
+        && let Some(Value::String(code)) = args.get("code").cloned()
+    {
+        args.insert("code".to_owned(), Value::String(crate::utajnij(&code)));
     }
     build_tool_preview(tool_name, &args).unwrap_or_default()
 }
@@ -1951,7 +1879,8 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
         return None;
     }
     let max_len = 0usize;
-    let preview = match tool_name {
+
+    match tool_name {
         "browser_exec" => {
             let code = str_lub_pusto(args.get("code"));
             let calosc = system::py_strip(&code);
@@ -1988,9 +1917,10 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
             };
             if let Some(ap) = action_preview {
                 Some(tail_trunc(&ap, max_len))
-            } else if let Some(Value::Array(tasks)) = args.get("tasks").filter(|t| {
-                t.as_array().is_some_and(|lista| !lista.is_empty())
-            }) {
+            } else if let Some(Value::Array(tasks)) = args
+                .get("tasks")
+                .filter(|t| t.as_array().is_some_and(|lista| !lista.is_empty()))
+            {
                 let goals: Vec<String> = tasks
                     .iter()
                     .filter_map(Value::as_object)
@@ -2078,7 +2008,7 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
         "read_file" => {
             let path = ["path", "file", "filepath"]
                 .iter()
-                .find_map(|k| args.get(*k).filter(|v| prawdziwa(*v)));
+                .find_map(|k| args.get(*k).filter(|v| prawdziwa(v)));
             let path = path?;
             let s = tekst_pythona(path).replace('\\', "/");
             let nazwa = s.rsplit('/').next().unwrap_or("").to_owned();
@@ -2098,7 +2028,11 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
                 _ => String::new(),
             };
             let p = format!("{label} {linia}").trim().to_owned();
-            if p.is_empty() { None } else { Some(tail_trunc(&p, max_len)) }
+            if p.is_empty() {
+                None
+            } else {
+                Some(tail_trunc(&p, max_len))
+            }
         }
         "memory" => {
             let ops = args.get("operations");
@@ -2119,12 +2053,12 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
             let wynik = if action == "add" {
                 let raw = op
                     .get("content")
-                    .filter(|v| prawdziwa(*v))
-                    .or_else(|| op.get("new_text").filter(|v| prawdziwa(*v)));
+                    .filter(|v| prawdziwa(v))
+                    .or_else(|| op.get("new_text").filter(|v| prawdziwa(v)));
                 let tresc = raw.map(tekst_pythona).unwrap_or_default();
                 format!("+{target}: \"{}\"{more}", clip(&oneline(&tresc), 25))
             } else if matches!(action.as_str(), "replace" | "patch" | "remove") {
-                let old_raw = op.get("old_text").filter(|v| prawdziwa(*v));
+                let old_raw = op.get("old_text").filter(|v| prawdziwa(v));
                 let old = old_raw
                     .map(tekst_pythona)
                     .map(|s| oneline(&s))
@@ -2139,10 +2073,7 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
             Some(wynik)
         }
         "send_message" => {
-            let target = args
-                .get("target")
-                .map(tekst_pythona)
-                .unwrap_or_else(|| "?".to_owned());
+            let target = args.get("target").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
             let message = str_lub_pusto(args.get("message"));
             let message = tail_trunc(&oneline(&message), 20);
             Some(format!("to {target}: \"{message}\""))
@@ -2150,11 +2081,11 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
         "skill_view" => {
             let name = args
                 .get("name")
-                .filter(|v| prawdziwa(*v))
+                .filter(|v| prawdziwa(v))
                 .map(tekst_pythona)
                 .map(|s| oneline(&s))
                 .unwrap_or_default();
-            let file_path = args.get("file_path").filter(|v| prawdziwa(*v));
+            let file_path = args.get("file_path").filter(|v| prawdziwa(v));
             let label = match file_path {
                 Some(fp) => {
                     let fp = oneline(&tekst_pythona(fp));
@@ -2193,22 +2124,22 @@ fn build_tool_preview(tool_name: &str, args: &Map<String, Value>) -> Option<Stri
             if labels.is_empty() {
                 primary_arg_preview(tool_name, args, max_len)
             } else {
-                let first_text = labels[0]
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let first_text = labels[0].get("text").and_then(Value::as_str).unwrap_or("");
                 let extra = if labels.len() > 1 {
                     format!(" +{}", labels.len() - 1)
                 } else {
                     String::new()
                 };
                 let p = format!("{first_text}{extra}");
-                if p.is_empty() { None } else { Some(tail_trunc(&p, max_len)) }
+                if p.is_empty() {
+                    None
+                } else {
+                    Some(tail_trunc(&p, max_len))
+                }
             }
         }
         _ => primary_arg_preview(tool_name, args, max_len),
-    };
-    preview
+    }
 }
 
 fn z_etykietami_narzedzi(mut message: Map<String, Value>) -> Map<String, Value> {

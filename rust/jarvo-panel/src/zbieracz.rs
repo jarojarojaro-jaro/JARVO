@@ -22,7 +22,7 @@ use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::{Type, Value as SqlValue, ValueRef};
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{Connection, params, params_from_iter};
 use serde_json::{Map, Number, Value};
 
 const RUNDA_S: f64 = 5.0;
@@ -308,13 +308,9 @@ fn opcjonalny_tekst(v: Option<&Value>) -> Option<String> {
 
 fn float_z_wartosci(v: &Value) -> Wynik<f64> {
     match v {
-        Value::Null | Value::Array(_) | Value::Object(_) => {
-            Err(BladZ::Tekst("float".to_owned()))
-        }
+        Value::Null | Value::Array(_) | Value::Object(_) => Err(BladZ::Tekst("float".to_owned())),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| BladZ::Tekst("float".to_owned())),
+        Value::Number(n) => n.as_f64().ok_or_else(|| BladZ::Tekst("float".to_owned())),
         Value::String(s) => parsuj::<f64>(s.as_str()).ok_or_else(|| BladZ::Tekst("float".to_owned())),
     }
 }
@@ -501,9 +497,7 @@ fn mtime_ns_meta(meta: &fs::Metadata) -> Option<i128> {
     #[cfg(not(unix))]
     {
         match meta.modified().ok()?.duration_since(UNIX_EPOCH) {
-            Ok(d) => Some(
-                i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
-            ),
+            Ok(d) => Some(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos())),
             Err(e) => {
                 let d = e.duration();
                 Some(-(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos())))
@@ -573,8 +567,7 @@ fn epoch_lokalny(naive: NaiveDateTime) -> f64 {
                     Local.offset_from_local_datetime(&wczesniej)
                 {
                     let sek = utc.timestamp() - i64::from(offset.local_minus_utc());
-                    return sek as f64
-                        + f64::from(utc.timestamp_subsec_nanos() / 1000) / 1_000_000.0;
+                    return sek as f64 + f64::from(utc.timestamp_subsec_nanos() / 1000) / 1_000_000.0;
                 }
             }
             epoch_z_dt(utc)
@@ -619,10 +612,10 @@ fn czas_omp_tekst(tekst: &str) -> Option<f64> {
             return Some(epoch_lokalny(naive));
         }
     }
-    if let Ok(d) = NaiveDate::parse_from_str(tekst, "%Y-%m-%d") {
-        if let Some(naive) = d.and_hms_opt(0, 0, 0) {
-            return Some(epoch_lokalny(naive));
-        }
+    if let Ok(d) = NaiveDate::parse_from_str(tekst, "%Y-%m-%d")
+        && let Some(naive) = d.and_hms_opt(0, 0, 0)
+    {
+        return Some(epoch_lokalny(naive));
     }
     None
 }
@@ -646,8 +639,7 @@ fn czas_tury_z(v: Option<&Value>) -> Option<f64> {
 
 fn stan_przebiegu(stan: &str) -> &'static str {
     match stan {
-        "kolejka" | "wysylanie" | "przyjety" | "pracuje" | "czeka_na_ture" | "zatrzymywanie"
-        | "dopisany" => "w_toku",
+        "kolejka" | "wysylanie" | "przyjety" | "pracuje" | "czeka_na_ture" | "zatrzymywanie" | "dopisany" => "w_toku",
         "czeka_na_zgode" => "pytanie",
         "gotowe" | "wlaczony" => "gotowe",
         "zatrzymane" | "przerwane" | "anulowane" => "przerwane",
@@ -660,7 +652,7 @@ fn czy_koncowy_stan(stan: &str) -> bool {
     matches!(stan, "gotowe" | "przerwane" | "blad")
 }
 
-fn pierwsza_prawdziwa<'a>(vals: [&'a Value; 3]) -> &'a Value {
+fn pierwsza_prawdziwa(vals: [&Value; 3]) -> &Value {
     if prawdziwa(vals[0]) {
         vals[0]
     } else if prawdziwa(vals[1]) {
@@ -696,17 +688,9 @@ fn tekst_utf8(b: &[u8]) -> rusqlite::Result<String> {
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))
 }
 
-fn zapytanie_conn(
-    conn: &Connection,
-    sql: &str,
-    args: &[SqlValue],
-) -> rusqlite::Result<Vec<Map<String, Value>>> {
+fn zapytanie_conn(conn: &Connection, sql: &str, args: &[SqlValue]) -> rusqlite::Result<Vec<Map<String, Value>>> {
     let mut stmt = conn.prepare(sql)?;
-    let kolumny: Vec<String> = stmt
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
     let mut rows = stmt.query(params_from_iter(args.iter()))?;
     let mut wynik = Vec::new();
     while let Some(row) = rows.next()? {
@@ -790,11 +774,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
         #[cfg(unix)]
         let utworzenie = {
             use std::os::unix::fs::OpenOptionsExt;
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(plik)
+            OpenOptions::new().write(true).create_new(true).mode(0o600).open(plik)
         };
         #[cfg(not(unix))]
         let utworzenie = OpenOptions::new().write(true).create_new(true).open(plik);
@@ -825,11 +805,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
             let a = py_tekst_z_wartosci(&a);
             let b = py_tekst_z_wartosci(&b);
             let c = py_tekst_z_wartosci(&c);
-            Ok(crate::os_floty::normuj(&[
-                a.as_str(),
-                b.as_str(),
-                c.as_str(),
-            ]))
+            Ok(crate::os_floty::normuj(&[a.as_str(), b.as_str(), c.as_str()]))
         },
     )?;
     conn.execute_batch("BEGIN")?;
@@ -839,10 +815,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
         }
         conn.execute_batch(INDEKS_KLUCZA)?;
         if !kolumny.contains("szukaj") {
-            conn.execute(
-                "ALTER TABLE zadania ADD COLUMN szukaj TEXT NOT NULL DEFAULT ''",
-                [],
-            )?;
+            conn.execute("ALTER TABLE zadania ADD COLUMN szukaj TEXT NOT NULL DEFAULT ''", [])?;
         }
         conn.execute(
             "UPDATE zadania SET szukaj = normuj(tytul, prompt, wynik_pelny) WHERE szukaj = ''",
@@ -878,9 +851,7 @@ fn sql_z_value(v: &Value) -> SqlValue {
             }
         }
         Value::String(s) => SqlValue::Text(s.clone()),
-        Value::Array(_) | Value::Object(_) => {
-            SqlValue::Text(dumps(v, false, false, None))
-        }
+        Value::Array(_) | Value::Object(_) => SqlValue::Text(dumps(v, false, false, None)),
     }
 }
 
@@ -898,30 +869,24 @@ fn skrot_z_wpisu(w: &Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
     for k in SKROT {
         if k == "zasoby" {
-            let v = json_z(
-                w.get("zasoby").unwrap_or(&Value::Null),
-                Value::Array(Vec::new()),
-            );
+            let v = json_z(w.get("zasoby").unwrap_or(&Value::Null), Value::Array(Vec::new()));
             out.insert("zasoby".to_owned(), v);
         } else {
-            out.insert(
-                k.to_owned(),
-                w.get(k).cloned().unwrap_or(Value::Null),
-            );
+            out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
         }
     }
     out
 }
 
 fn korzen(home: PathBuf) -> PathBuf {
-    if home.parent().and_then(Path::file_name) == Some(OsStr::new("profiles")) {
-        if let Some(korzen) = home.parent().and_then(Path::parent) {
-            return if korzen.as_os_str().is_empty() {
-                PathBuf::from(".")
-            } else {
-                korzen.to_path_buf()
-            };
-        }
+    if home.parent().and_then(Path::file_name) == Some(OsStr::new("profiles"))
+        && let Some(korzen) = home.parent().and_then(Path::parent)
+    {
+        return if korzen.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            korzen.to_path_buf()
+        };
     }
     home
 }
@@ -932,9 +897,7 @@ impl Zbieracz {
         let env_data = std::env::var("JARVO_DATA_DIR").ok();
         let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_data.as_deref());
         let state = jarvo_dir.join("state");
-        let telefony = rodzic_pathlib(&home)
-            .join("stan")
-            .join("telefon-zadania.json");
+        let telefony = rodzic_pathlib(&home).join("stan").join("telefon-zadania.json");
         Zbieracz {
             plik: state.join("os-floty.db"),
             dane: home.clone(),
@@ -963,15 +926,10 @@ impl Zbieracz {
             let conn = otworz_baze_glowna(&self.plik)?;
             self.db = Some(Arc::new(Mutex::new(conn)));
         }
-        Ok(Arc::clone(
-            self.db.as_ref().expect("baza osi otwarta"),
-        ))
+        Ok(Arc::clone(self.db.as_ref().expect("baza osi otwarta")))
     }
 
-    fn zrodlo_db(
-        &mut self,
-        sciezka: &Path,
-    ) -> (Option<Wersja>, Option<Arc<Mutex<Connection>>>) {
+    fn zrodlo_db(&mut self, sciezka: &Path) -> (Option<Wersja>, Option<Arc<Mutex<Connection>>>) {
         if let Some(wynik) = self.runda_wersje.get(sciezka) {
             return wynik.clone();
         }
@@ -1108,22 +1066,9 @@ impl Zbieracz {
         )?)
     }
 
-    fn zapisz_wpis(
-        &mut self,
-        nowy: &WpisDanych,
-        stary: Option<&Map<String, Value>>,
-        stary_znany: bool,
-    ) -> Wynik<bool> {
-        let stary_wlasny = if stary_znany {
-            None
-        } else {
-            self.stary_wpis(&nowy.id)?
-        };
-        let stary_ref = if stary_znany {
-            stary
-        } else {
-            stary_wlasny.as_ref()
-        };
+    fn zapisz_wpis(&mut self, nowy: &WpisDanych, stary: Option<&Map<String, Value>>, stary_znany: bool) -> Wynik<bool> {
+        let stary_wlasny = if stary_znany { None } else { self.stary_wpis(&nowy.id)? };
+        let stary_ref = if stary_znany { stary } else { stary_wlasny.as_ref() };
         let mut w = Map::new();
         w.insert("id".to_owned(), Value::String(nowy.id.clone()));
         w.insert("rodzaj".to_owned(), Value::String(nowy.rodzaj.clone()));
@@ -1142,56 +1087,37 @@ impl Zbieracz {
             nowy.koniec_at.map(liczba_json).unwrap_or(Value::Null),
         );
         w.insert("wynik".to_owned(), Value::String(nowy.wynik.clone()));
-        w.insert(
-            "wynik_pelny".to_owned(),
-            Value::String(nowy.wynik_pelny.clone()),
-        );
+        w.insert("wynik_pelny".to_owned(), Value::String(nowy.wynik_pelny.clone()));
         w.insert(
             "wywolania".to_owned(),
-            nowy.wywolania
-                .map(|n| Value::from(n))
-                .unwrap_or(Value::Null),
+            nowy.wywolania.map(Value::from).unwrap_or(Value::Null),
         );
         w.insert("zasoby".to_owned(), Value::Array(nowy.zasoby.clone()));
         w.insert(
             "rodzic".to_owned(),
-            nowy.rodzic
-                .clone()
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            nowy.rodzic.clone().map(Value::String).unwrap_or(Value::Null),
         );
         w.insert(
             "watek_id".to_owned(),
-            nowy.watek_id
-                .clone()
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            nowy.watek_id.clone().map(Value::String).unwrap_or(Value::Null),
         );
         w.insert(
             "klucz".to_owned(),
-            nowy.klucz
-                .clone()
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            nowy.klucz.clone().map(Value::String).unwrap_or(Value::Null),
         );
 
         if let Some(stary) = stary_ref {
             for k in ["tytul", "prompt", "wynik", "wynik_pelny"] {
-                let puste = w
-                    .get(k)
-                    .and_then(Value::as_str)
-                    .is_none_or(|s| s.is_empty());
-                if puste {
-                    if let Some(stare) = stary.get(k).filter(|v| prawdziwa(*v)) {
-                        w.insert(k.to_owned(), stare.clone());
-                    }
+                let puste = w.get(k).and_then(Value::as_str).is_none_or(|s| s.is_empty());
+                if puste && let Some(stare) = stary.get(k).filter(|v| prawdziwa(v)) {
+                    w.insert(k.to_owned(), stare.clone());
                 }
             }
             for k in ["start_at", "wywolania", "rodzic", "watek_id", "klucz"] {
-                if w.get(k).is_none_or(|v| v.is_null()) {
-                    if let Some(stare) = stary.get(k).filter(|v| !v.is_null()) {
-                        w.insert(k.to_owned(), stare.clone());
-                    }
+                if w.get(k).is_none_or(|v| v.is_null())
+                    && let Some(stare) = stary.get(k).filter(|v| !v.is_null())
+                {
+                    w.insert(k.to_owned(), stare.clone());
                 }
             }
             let mut zasoby = lista_zasobow(stary.get("zasoby"));
@@ -1220,12 +1146,9 @@ impl Zbieracz {
         }
 
         if let Some(stary) = stary_ref {
-            let takie_same = KOLUMNY.iter().all(|k| {
-                rowne_py(
-                    stary.get(*k).unwrap_or(&Value::Null),
-                    w.get(*k).unwrap_or(&Value::Null),
-                )
-            });
+            let takie_same = KOLUMNY
+                .iter()
+                .all(|k| rowne_py(stary.get(*k).unwrap_or(&Value::Null), w.get(*k).unwrap_or(&Value::Null)));
             if takie_same {
                 return Ok(false);
             }
@@ -1309,11 +1232,7 @@ impl Zbieracz {
                 return Err(e);
             }
         };
-        Ok(if zmiany.is_empty() {
-            None
-        } else {
-            Some(zmiany)
-        })
+        Ok(if zmiany.is_empty() { None } else { Some(zmiany) })
     }
 
     fn zbierz(&mut self, teraz: Option<f64>) -> Wynik<Vec<Map<String, Value>>> {
@@ -1331,17 +1250,13 @@ impl Zbieracz {
                     nowy.stan = "gotowe".to_owned();
                     nowy.koniec_at = Some(teraz);
                     self.zapisz_wpis(&nowy, Some(&stary), true)?;
-                    let klucz_tg =
-                        format!("tg:{}", tekst_pythona(stary.get("id").unwrap_or(&Value::Null)));
+                    let klucz_tg = format!("tg:{}", tekst_pythona(stary.get("id").unwrap_or(&Value::Null)));
                     let db = self.baza()?;
                     let g = zablokuj(db.as_ref());
                     if g.is_autocommit() {
                         g.execute_batch("BEGIN")?;
                     }
-                    g.execute(
-                        "DELETE FROM stan WHERE klucz = ?",
-                        params![klucz_tg],
-                    )?;
+                    g.execute("DELETE FROM stan WHERE klucz = ?", params![klucz_tg])?;
                 }
             }
             self.zatwierdz()?;
@@ -1382,14 +1297,10 @@ impl Zbieracz {
         zmienione.sort_by(|a, b| {
             let ka = klucz_sortowania(&a.1);
             let kb = klucz_sortowania(&b.1);
-            kb.partial_cmp(&ka)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            kb.partial_cmp(&ka).unwrap_or(std::cmp::Ordering::Equal)
         });
         zmienione.truncate(ZDARZENIE_MAKS);
-        Ok(zmienione
-            .into_iter()
-            .map(|(_, w)| skrot_z_wpisu(&w))
-            .collect())
+        Ok(zmienione.into_iter().map(|(_, w)| skrot_z_wpisu(&w)).collect())
     }
 
     fn zatwierdz(&mut self) -> Wynik<()> {
@@ -1435,12 +1346,7 @@ impl Zbieracz {
         let otwarte: Vec<String> = self
             .otwarte_wpisy("p:")?
             .into_iter()
-            .map(|w| {
-                tekst_lub_pusty(w.get("id"))
-                    .chars()
-                    .skip(2)
-                    .collect::<String>()
-            })
+            .map(|w| tekst_lub_pusty(w.get("id")).chars().skip(2).collect::<String>())
             .collect();
         let sql = "SELECT p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka \
                    FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id \
@@ -1457,10 +1363,7 @@ impl Zbieracz {
         }
         for kawalek in otwarte.chunks(500) {
             let q = vec!["?"; kawalek.len()].join(",");
-            let args: Vec<SqlValue> = kawalek
-                .iter()
-                .map(|s| SqlValue::Text(s.clone()))
-                .collect();
+            let args: Vec<SqlValue> = kawalek.iter().map(|s| SqlValue::Text(s.clone())).collect();
             for row in zapytanie_arc(&conn, &format!("{sql}p.id IN ({q})"), &args)? {
                 let id = tekst_lub_pusty(row.get("id"));
                 wiersze.insert(id, Value::Object(row));
@@ -1472,68 +1375,52 @@ impl Zbieracz {
             let Some(r) = value.as_object() else {
                 continue;
             };
-            if let Some(v) = r.get("dopisany_do") {
-                if prawdziwa(v) {
-                    let klucz = tekst_pythona(v);
-                    if !wiersze.contains_key(&klucz) && widziane_cele.insert(klucz.clone()) {
-                        cele.push(klucz);
-                    }
+            if let Some(v) = r.get("dopisany_do")
+                && prawdziwa(v)
+            {
+                let klucz = tekst_pythona(v);
+                if !wiersze.contains_key(&klucz) && widziane_cele.insert(klucz.clone()) {
+                    cele.push(klucz);
                 }
             }
         }
         let mut stany_celow: HashMap<String, String> = HashMap::new();
         if !cele.is_empty() {
             let q = vec!["?"; cele.len()].join(",");
-            let args: Vec<SqlValue> = cele
-                .iter()
-                .map(|s| SqlValue::Text(s.clone()))
-                .collect();
+            let args: Vec<SqlValue> = cele.iter().map(|s| SqlValue::Text(s.clone())).collect();
             for row in zapytanie_arc(
                 &conn,
                 &format!("SELECT id, stan FROM przebiegi WHERE id IN ({q})"),
                 &args,
             )? {
-                stany_celow.insert(
-                    tekst_lub_pusty(row.get("id")),
-                    tekst_lub_pusty(row.get("stan")),
-                );
+                stany_celow.insert(tekst_lub_pusty(row.get("id")), tekst_lub_pusty(row.get("stan")));
             }
         }
         for value in wiersze.values() {
             if let Some(r) = value.as_object() {
-                stany_celow.insert(
-                    tekst_lub_pusty(r.get("id")),
-                    tekst_lub_pusty(r.get("stan")),
-                );
+                stany_celow.insert(tekst_lub_pusty(r.get("id")), tekst_lub_pusty(r.get("stan")));
             }
         }
         let mut przekazy_set: BTreeSet<String> = BTreeSet::new();
         for value in wiersze.values() {
-            if let Some(r) = value.as_object() {
-                if let Some(v) = r.get("przekaz_z") {
-                    if prawdziwa(v) {
-                        przekazy_set.insert(tekst_pythona(v));
-                    }
-                }
+            if let Some(r) = value.as_object()
+                && let Some(v) = r.get("przekaz_z")
+                && prawdziwa(v)
+            {
+                przekazy_set.insert(tekst_pythona(v));
             }
         }
         let przekazy: Vec<String> = przekazy_set.into_iter().collect();
         let mut agenci_przekazu: HashMap<String, String> = HashMap::new();
         if !przekazy.is_empty() {
             let q = vec!["?"; przekazy.len()].join(",");
-            let args: Vec<SqlValue> = przekazy
-                .iter()
-                .map(|s| SqlValue::Text(s.clone()))
-                .collect();
+            let args: Vec<SqlValue> = przekazy.iter().map(|s| SqlValue::Text(s.clone())).collect();
             for row in zapytanie_arc(
                 &conn,
                 &format!("SELECT id, agent FROM przebiegi WHERE id IN ({q})"),
                 &args,
             )? {
-                agenci_przekazu.insert(
-                    tekst_lub_pusty(row.get("id")),
-                    tekst_lub_pusty(row.get("agent")),
-                );
+                agenci_przekazu.insert(tekst_lub_pusty(row.get("id")), tekst_lub_pusty(row.get("agent")));
             }
         }
 
@@ -1549,48 +1436,34 @@ impl Zbieracz {
             }
             let lancuch = tekst_lub_pusty(r.get("lancuch_id"));
             let zrodlo = tekst_lub_pusty(r.get("zrodlo"));
-            if lancuch.starts_with("tura:")
-                && zrodlo == "system"
-                && !r.get("wpis_id").is_some_and(prawdziwa)
-            {
+            if lancuch.starts_with("tura:") && zrodlo == "system" && !r.get("wpis_id").is_some_and(prawdziwa) {
                 continue;
             }
             if czy_czat(r.get("payload")) || czy_czat(r.get("wpis_dane")) {
                 continue;
             }
-            let id_ = format!(
-                "p:{}",
-                tekst_pythona(r.get("id").unwrap_or(&Value::Null))
-            );
+            let id_ = format!("p:{}", tekst_pythona(r.get("id").unwrap_or(&Value::Null)));
             let stary = self.stary_wpis(&id_)?;
-            if let Some(stare) = &stary {
-                if czy_koncowy_stan(&tekst_lub_pusty(stare.get("stan"))) {
-                    continue;
-                }
+            if let Some(stare) = &stary
+                && czy_koncowy_stan(&tekst_lub_pusty(stare.get("stan")))
+            {
+                continue;
             }
             let mut stan_p = tekst_lub_pusty(r.get("stan"));
-            if stan_p == "wlaczony" {
-                if let Some(v) = r.get("dopisany_do") {
-                    if prawdziwa(v) {
-                        let klucz = tekst_pythona(v);
-                        stan_p = stany_celow
-                            .get(&klucz)
-                            .cloned()
-                            .unwrap_or_else(|| "gotowe".to_owned());
-                    }
-                }
+            if stan_p == "wlaczony"
+                && let Some(v) = r.get("dopisany_do")
+                && prawdziwa(v)
+            {
+                let klucz = tekst_pythona(v);
+                stan_p = stany_celow.get(&klucz).cloned().unwrap_or_else(|| "gotowe".to_owned());
             }
             let stan = stan_przebiegu(&stan_p);
             let mut agent = tekst_lub_pusty(r.get("agent"));
-            let omp = r.get("zaplecze").and_then(Value::as_str) == Some("omp")
-                || agent.starts_with("s:");
+            let omp = r.get("zaplecze").and_then(Value::as_str) == Some("omp") || agent.starts_with("s:");
             if let Some(reszta) = agent.strip_prefix("s:") {
                 agent = reszta.to_owned();
             }
-            let payload_parsed = json_z(
-                r.get("payload").unwrap_or(&Value::Null),
-                Value::Object(Map::new()),
-            );
+            let payload_parsed = json_z(r.get("payload").unwrap_or(&Value::Null), Value::Object(Map::new()));
             let payload = if prawdziwa(&payload_parsed) {
                 payload_parsed
             } else {
@@ -1616,11 +1489,7 @@ impl Zbieracz {
                 let b = r.get("ostatnie_zdarzenie_at").unwrap_or(&puste);
                 let c = r.get("utworzony_at").unwrap_or(&puste);
                 let v = pierwsza_prawdziwa([a, b, c]);
-                if v.is_null() {
-                    None
-                } else {
-                    Some(float_z_wartosci(v)?)
-                }
+                if v.is_null() { None } else { Some(float_z_wartosci(v)?) }
             } else {
                 None
             };
@@ -1628,10 +1497,7 @@ impl Zbieracz {
                 if omp && wpisy_omp.is_none() {
                     wpisy_omp = Some(self.wpisy_omp());
                 }
-                let wpisy_slice: &[(String, Wpis)] = wpisy_omp
-                    .as_deref()
-                    .map(|v| v.as_slice())
-                    .unwrap_or(&[]);
+                let wpisy_slice: &[(String, Wpis)] = wpisy_omp.as_deref().map(|v| v.as_slice()).unwrap_or(&[]);
                 self.wynik_przebiegu(r, &agent, omp, wpisy_slice, teraz)?
             } else {
                 String::new()
@@ -1641,11 +1507,7 @@ impl Zbieracz {
                 Value::Array(lista) => Some(
                     lista
                         .iter()
-                        .filter(|k| {
-                            k.as_object().is_some_and(|m| {
-                                m.get("narzedzie").is_some_and(prawdziwa)
-                            })
-                        })
+                        .filter(|k| k.as_object().is_some_and(|m| m.get("narzedzie").is_some_and(prawdziwa)))
                         .count() as i64,
                 ),
                 _ => None,
@@ -1654,27 +1516,22 @@ impl Zbieracz {
                 "wlasciciel" | "decyzja" | "nadzor" => "JARO".to_owned(),
                 _ => agent.clone(),
             };
-            if zlecil == "JARO"
-                && prompt
-                    .trim_start_matches(system::py_isspace)
-                    .starts_with("(Operator")
-            {
+            if zlecil == "JARO" && prompt.trim_start_matches(system::py_isspace).starts_with("(Operator") {
                 zlecil = "Operator".to_owned();
             }
-            if zrodlo == "przekaz" {
-                if let Some(v) = r.get("przekaz_z") {
-                    if prawdziwa(v) {
-                        let klucz = tekst_pythona(v);
-                        let z = match agenci_przekazu.get(&klucz) {
-                            Some(v) if !v.is_empty() => v.clone(),
-                            _ => agent.clone(),
-                        };
-                        zlecil = match z.strip_prefix("s:") {
-                            Some(reszta) => reszta.to_owned(),
-                            None => z,
-                        };
-                    }
-                }
+            if zrodlo == "przekaz"
+                && let Some(v) = r.get("przekaz_z")
+                && prawdziwa(v)
+            {
+                let klucz = tekst_pythona(v);
+                let z = match agenci_przekazu.get(&klucz) {
+                    Some(v) if !v.is_empty() => v.clone(),
+                    _ => agent.clone(),
+                };
+                zlecil = match z.strip_prefix("s:") {
+                    Some(reszta) => reszta.to_owned(),
+                    None => z,
+                };
             }
             let rodzic_val = match r.get("dopisany_do") {
                 Some(v) if prawdziwa(v) => Some(v),
@@ -1740,11 +1597,7 @@ impl Zbieracz {
             let komunikat = m.get("komunikat");
             let szczegoly = m.get("szczegoly");
             if komunikat.is_some_and(prawdziwa) || szczegoly.is_some_and(prawdziwa) {
-                let tekst = format!(
-                    "{} {}",
-                    tekst_lub_pusty(komunikat),
-                    tekst_lub_pusty(szczegoly)
-                );
+                let tekst = format!("{} {}", tekst_lub_pusty(komunikat), tekst_lub_pusty(szczegoly));
                 return Ok(system::py_strip(&tekst).to_owned());
             }
         }
@@ -1753,25 +1606,23 @@ impl Zbieracz {
                 .iter()
                 .find(|wpis| wpis.0.as_str() == agent)
                 .map(|wpis| &wpis.1);
-            if let Some(w) = w {
-                if let Some(skrzynka) = w.skrzynka.as_ref() {
-                    let id_tury = tekst_pythona(r.get("id").unwrap_or(&Value::Null));
-                    for gdzie in ["zrobione", "bledy"] {
-                        let plik = skrzynka
-                            .join(gdzie)
-                            .join(format!("panel-{id_tury}.json"));
-                        if let Some(d) = czytaj_json(&plik) {
-                            if !d.is_empty() {
-                                let wynik = if d.get("odpowiedz").is_some_and(prawdziwa) {
-                                    d.get("odpowiedz")
-                                } else if d.get("blad").is_some_and(prawdziwa) {
-                                    d.get("blad")
-                                } else {
-                                    None
-                                };
-                                return Ok(tekst_lub_pusty(wynik));
-                            }
-                        }
+            if let Some(w) = w
+                && let Some(skrzynka) = w.skrzynka.as_ref()
+            {
+                let id_tury = tekst_pythona(r.get("id").unwrap_or(&Value::Null));
+                for gdzie in ["zrobione", "bledy"] {
+                    let plik = skrzynka.join(gdzie).join(format!("panel-{id_tury}.json"));
+                    if let Some(d) = czytaj_json(&plik)
+                        && !d.is_empty()
+                    {
+                        let wynik = if d.get("odpowiedz").is_some_and(prawdziwa) {
+                            d.get("odpowiedz")
+                        } else if d.get("blad").is_some_and(prawdziwa) {
+                            d.get("blad")
+                        } else {
+                            None
+                        };
+                        return Ok(tekst_lub_pusty(wynik));
                     }
                 }
             }
@@ -1798,8 +1649,7 @@ impl Zbieracz {
         let sesja = tekst_pythona(r.get("sesja_id").unwrap_or(&Value::Null));
         let po_id = int_z_wartosci(r.get("user_msg_id").unwrap_or(&Value::Null))?;
         let wynik =
-            crate::czytnik::odpowiedz_tury(&self.dane, agent, std::slice::from_ref(&sesja), po_id)
-                .unwrap_or_default();
+            crate::czytnik::odpowiedz_tury(&self.dane, agent, std::slice::from_ref(&sesja), po_id).unwrap_or_default();
         Ok(wynik)
     }
 
@@ -1819,26 +1669,22 @@ impl Zbieracz {
             }
             _ => None,
         };
-        if let Some((pop_vk, pop_vr, pop_otwarte)) = pop_karty {
-            if pop_vk == vk {
-                if !pop_otwarte {
-                    return Ok(());
-                }
-                let rozmowy = self.rozmowy_db.clone();
-                let (vr_spr, _) = self.zrodlo_db(&rozmowy);
-                if vr_spr == pop_vr {
-                    return Ok(());
-                }
+        if let Some((pop_vk, pop_vr, pop_otwarte)) = pop_karty
+            && pop_vk == vk
+        {
+            if !pop_otwarte {
+                return Ok(());
+            }
+            let rozmowy = self.rozmowy_db.clone();
+            let (vr_spr, _) = self.zrodlo_db(&rozmowy);
+            if vr_spr == pop_vr {
+                return Ok(());
             }
         }
         let znak = self.int_z_znaku("karty_zdarzenie", "0")?;
         let maks: i64 = {
             let g = zablokuj(conn.as_ref());
-            g.query_row(
-                "SELECT COALESCE(MAX(id), 0) FROM task_events",
-                [],
-                |row| row.get(0),
-            )?
+            g.query_row("SELECT COALESCE(MAX(id), 0) FROM task_events", [], |row| row.get(0))?
         };
         let ids: Vec<String> = if znak <= 0 || maks < znak {
             zapytanie_arc(&conn, "SELECT id FROM tasks", &[])?
@@ -1868,10 +1714,7 @@ impl Zbieracz {
         let mut karty: Vec<(Map<String, Value>, Option<Value>, Bieg, Option<Value>)> = Vec::new();
         for kawalek in ids.chunks(500) {
             let q = vec!["?"; kawalek.len()].join(",");
-            let args: Vec<SqlValue> = kawalek
-                .iter()
-                .map(|s| SqlValue::Text(s.clone()))
-                .collect();
+            let args: Vec<SqlValue> = kawalek.iter().map(|s| SqlValue::Text(s.clone())).collect();
             let (rodzice_rows, biegi_rows, ostatnie_rows, zadania_rows) = {
                 let g = zablokuj(conn.as_ref());
                 let rodzice = zapytanie_conn(
@@ -1895,8 +1738,7 @@ impl Zbieracz {
                     ),
                     &args,
                 )?;
-                let zadania =
-                    zapytanie_conn(&g, &format!("SELECT * FROM tasks WHERE id IN ({q})"), &args)?;
+                let zadania = zapytanie_conn(&g, &format!("SELECT * FROM tasks WHERE id IN ({q})"), &args)?;
                 (rodzice, biegi, ostatnie, zadania)
             };
             let mut rodzice: HashMap<String, Value> = HashMap::new();
@@ -1943,8 +1785,7 @@ impl Zbieracz {
             }
         }
         let powiazania = {
-            let do_powiazan: Vec<&Map<String, Value>> =
-                karty.iter().map(|wpis| &wpis.0).collect();
+            let do_powiazan: Vec<&Map<String, Value>> = karty.iter().map(|wpis| &wpis.0).collect();
             self.karty_z_rozmow(&do_powiazan)?
         };
         for (t, rodzic, bieg, ostatnie) in &karty {
@@ -1958,11 +1799,7 @@ impl Zbieracz {
                     if status == "archived" {
                         if t.get("completed_at").is_some_and(prawdziwa) {
                             "gotowe"
-                        } else if bieg
-                            .outcome
-                            .as_str()
-                            .is_some_and(|s| BLEDY_KARTY.contains(&s))
-                        {
+                        } else if bieg.outcome.as_str().is_some_and(|s| BLEDY_KARTY.contains(&s)) {
                             "blad"
                         } else {
                             "przerwane"
@@ -1978,30 +1815,26 @@ impl Zbieracz {
                 let b = &bieg.ended_at;
                 let c = ostatnie.as_ref().unwrap_or(&puste);
                 let v = pierwsza_prawdziwa([a, b, c]);
-                if v.is_null() {
-                    None
-                } else {
-                    Some(float_z_wartosci(v)?)
-                }
+                if v.is_null() { None } else { Some(float_z_wartosci(v)?) }
             } else {
                 None
             };
             let mut wynik_val = Value::String(String::new());
             if prawdziwa(&bieg.summary) {
                 wynik_val = bieg.summary.clone();
-            } else if let Some(v) = t.get("result") {
-                if prawdziwa(v) {
-                    wynik_val = v.clone();
-                }
+            } else if let Some(v) = t.get("result")
+                && prawdziwa(v)
+            {
+                wynik_val = v.clone();
             }
             if stan == "blad" && !prawdziwa(&wynik_val) {
                 wynik_val = Value::String(String::new());
                 if prawdziwa(&bieg.error) {
                     wynik_val = bieg.error.clone();
-                } else if let Some(v) = t.get("last_failure_error") {
-                    if prawdziwa(v) {
-                        wynik_val = v.clone();
-                    }
+                } else if let Some(v) = t.get("last_failure_error")
+                    && prawdziwa(v)
+                {
+                    wynik_val = v.clone();
                 }
             }
             let wynik = tekst_lub_pusty(Some(&wynik_val));
@@ -2012,21 +1845,18 @@ impl Zbieracz {
                 _ => tworca.clone(),
             };
             let id_karty = tekst_pythona(t.get("id").unwrap_or(&Value::Null));
-            let (watek, z_przebiegu) = powiazania
-                .get(&id_karty)
-                .cloned()
-                .unwrap_or((None, None));
+            let (watek, z_przebiegu) = powiazania.get(&id_karty).cloned().unwrap_or((None, None));
             let tytul = tekst_lub_pusty(t.get("title"));
             let mut czesci: Vec<String> = Vec::new();
-            if let Some(v) = t.get("title") {
-                if prawdziwa(v) {
-                    czesci.push(tekst_pythona(v));
-                }
+            if let Some(v) = t.get("title")
+                && prawdziwa(v)
+            {
+                czesci.push(tekst_pythona(v));
             }
-            if let Some(v) = t.get("body") {
-                if prawdziwa(v) {
-                    czesci.push(tekst_pythona(v));
-                }
+            if let Some(v) = t.get("body")
+                && prawdziwa(v)
+            {
+                czesci.push(tekst_pythona(v));
             }
             let prompt = czesci.join("\n\n");
             let rodzic_str = match rodzic.as_ref() {
@@ -2110,7 +1940,7 @@ impl Zbieracz {
                     )?
                     .into_iter()
                     .next()
-                },
+                }
                 _ => None,
             };
             let p_watek = p
@@ -2159,10 +1989,7 @@ impl Zbieracz {
             if rowid > nowy_znak {
                 nowy_znak = rowid;
             }
-            let id_ = format!(
-                "r:{}",
-                tekst_pythona(r.get("id").unwrap_or(&Value::Null))
-            );
+            let id_ = format!("r:{}", tekst_pythona(r.get("id").unwrap_or(&Value::Null)));
             let nazwa = tekst_lub_pusty(r.get("nazwa"));
             let rodzaj = tekst_lub_pusty(r.get("rodzaj"));
             let tytul = if !nazwa.is_empty() { nazwa } else { rodzaj };
@@ -2243,10 +2070,7 @@ impl Zbieracz {
             let mut zmiana_kat = false;
             let mut znak: Option<f64> = None;
             let mut nowy_znak = 0.0f64;
-            for (gdzie, s_kat, katalog) in [
-                ("zrobione", s_zrobione, &zrobione),
-                ("bledy", s_bledy, &bledy),
-            ] {
+            for (gdzie, s_kat, katalog) in [("zrobione", s_zrobione, &zrobione), ("bledy", s_bledy, &bledy)] {
                 let klucz_kat = format!("omp_kat:{klucz}:{gdzie}");
                 let zapisane = match self.stan_zrodel.get(&klucz_kat) {
                     Some(StanZrodla::Stat(v)) => *v,
@@ -2256,8 +2080,7 @@ impl Zbieracz {
                     continue;
                 }
                 zmiana_kat = true;
-                self.do_zatwierdzenia
-                    .push((klucz_kat.clone(), StanZrodla::Stat(s_kat)));
+                self.do_zatwierdzenia.push((klucz_kat.clone(), StanZrodla::Stat(s_kat)));
                 if s_kat.is_none() || !katalog.is_dir() {
                     continue;
                 }
@@ -2299,15 +2122,11 @@ impl Zbieracz {
                         nowy_znak = mtime;
                     }
                     widziane.insert(stem.clone());
-                    let start = czas_omp_z(d.get("czas"))
-                        .filter(|t| *t != 0.0)
-                        .unwrap_or(mtime);
+                    let start = czas_omp_z(d.get("czas")).filter(|t| *t != 0.0).unwrap_or(mtime);
                     let sek = d.get("sekundy").and_then(liczba_sekund);
                     let koniec = match sek {
                         Some(sek) => {
-                            let baza = czas_tury_z(d.get("tura"))
-                                .filter(|t| *t != 0.0)
-                                .unwrap_or(start);
+                            let baza = czas_tury_z(d.get("tura")).filter(|t| *t != 0.0).unwrap_or(start);
                             baza + sek
                         }
                         None => mtime,
@@ -2318,27 +2137,15 @@ impl Zbieracz {
                         d.get("blad")
                     };
                     let wynik = tekst_lub_pusty(wynik_val);
-                    let stan = if gdzie == "zrobione" {
-                        "gotowe"
-                    } else {
-                        "blad"
-                    };
-                    let nowy = self.wpis_omp(
-                        w,
-                        &stem,
-                        &d,
-                        stan,
-                        Some(start),
-                        Some(koniec),
-                        wynik,
-                    );
+                    let stan = if gdzie == "zrobione" { "gotowe" } else { "blad" };
+                    let nowy = self.wpis_omp(w, &stem, &d, stan, Some(start), Some(koniec), wynik);
                     self.zapisz_wpis(&nowy, None, false)?;
                 }
             }
-            if let Some(znak_w) = znak {
-                if nowy_znak != znak_w {
-                    self.ustaw_znak(&format!("omp:{klucz}"), &repr_float(nowy_znak))?;
-                }
+            if let Some(znak_w) = znak
+                && nowy_znak != znak_w
+            {
+                self.ustaw_znak(&format!("omp:{klucz}"), &repr_float(nowy_znak))?;
             }
             let s_stan = stat_sciezki(&plik_stanu);
             let s_nowe = stat_sciezki(&nowe);
@@ -2353,8 +2160,7 @@ impl Zbieracz {
                     zmiana_kat
                         || s_stan != *pop_stan
                         || s_nowe != *pop_nowe
-                        || (!pop_pid.is_null()
-                            && (!*pop_ma_start || !hq_omp_sesje::zyje(pop_pid)))
+                        || (!pop_pid.is_null() && (!*pop_ma_start || !hq_omp_sesje::zyje(pop_pid)))
                 }
             };
             if trzeba {
@@ -2394,11 +2200,7 @@ impl Zbieracz {
         };
         if zrodlo == "telegram" {
             let nazwa_d = tekst_lub_pusty(d.get("nazwa"));
-            let nazwa = if nazwa_d.is_empty() {
-                w.nazwa.clone()
-            } else {
-                nazwa_d
-            };
+            let nazwa = if nazwa_d.is_empty() { w.nazwa.clone() } else { nazwa_d };
             if nazwa != w.nazwa {
                 zlecil = "rutyna".to_owned();
                 kanal = "cron".to_owned();
@@ -2421,17 +2223,9 @@ impl Zbieracz {
         })
     }
 
-    fn omp_w_toku(
-        &mut self,
-        w: &Wpis,
-        teraz: f64,
-        widziane: &HashSet<String>,
-    ) -> Wynik<(Value, bool)> {
+    fn omp_w_toku(&mut self, w: &Wpis, teraz: f64, widziane: &HashSet<String>) -> Wynik<(Value, bool)> {
         let stan = hq_omp_sesje::czytaj_stan(w).unwrap_or_else(|_| Value::Object(Map::new()));
-        let tura = stan
-            .get("tura")
-            .and_then(Value::as_object)
-            .filter(|m| !m.is_empty());
+        let tura = stan.get("tura").and_then(Value::as_object).filter(|m| !m.is_empty());
         let mut w_turze: HashSet<String> = HashSet::new();
         let mut aktywny_pid = Value::Null;
         let mut ma_start = false;
@@ -2465,9 +2259,7 @@ impl Zbieracz {
                         if d.is_empty() {
                             continue;
                         }
-                        if d.get("zrodlo").and_then(Value::as_str) == Some("panel")
-                            || nazwa.starts_with("panel-")
-                        {
+                        if d.get("zrodlo").and_then(Value::as_str) == Some("panel") || nazwa.starts_with("panel-") {
                             continue;
                         }
                         let Some(start) = czas_omp_z(d.get("czas")) else {
@@ -2477,15 +2269,7 @@ impl Zbieracz {
                             continue;
                         }
                         w_turze.insert(stem.clone());
-                        let nowy = self.wpis_omp(
-                            w,
-                            &stem,
-                            &d,
-                            "w_toku",
-                            Some(start),
-                            None,
-                            String::new(),
-                        );
+                        let nowy = self.wpis_omp(w, &stem, &d, "w_toku", Some(start), None, String::new());
                         self.zapisz_wpis(&nowy, None, false)?;
                     }
                 }
@@ -2535,10 +2319,8 @@ impl Zbieracz {
             pop.as_ref().and_then(|(_, d)| d.clone())
         };
         if zmiana_pliku {
-            self.do_zatwierdzenia.push((
-                "telefony".to_owned(),
-                StanZrodla::Telefony(Some((syg, dane.clone()))),
-            ));
+            self.do_zatwierdzenia
+                .push(("telefony".to_owned(), StanZrodla::Telefony(Some((syg, dane.clone())))));
         }
         let dane = match dane {
             Some(d) if !d.is_empty() => d,
@@ -2576,10 +2358,7 @@ impl Zbieracz {
                 )?
             };
             for stary in rows {
-                let stare_zasoby = json_z(
-                    stary.get("zasoby").unwrap_or(&Value::Null),
-                    Value::Array(Vec::new()),
-                );
+                let stare_zasoby = json_z(stary.get("zasoby").unwrap_or(&Value::Null), Value::Array(Vec::new()));
                 if zawiera_zasob(&stare_zasoby, &zasob) {
                     continue;
                 }

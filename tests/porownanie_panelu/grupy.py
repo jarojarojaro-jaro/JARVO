@@ -146,3 +146,23 @@ def rozmowy(c, p):
     for klient in ('k_123456', 'zly'):
         for dane in ({}, {'watki': ['w_' + 'f' * 21]}, [], {'sesje': 'x'}, {'panele': [1]}):
             c.post(f'{p}/strumien/{klient}/subskrypcje', json=dane)
+    w = p + '/rozmowy/w_' + '0' * 20 + '1'
+    for sufiks in ('/os', '/os?przed=zly', '/os?po=zly', '/os?limit=1.0', '/krok', '/krok?ref=zly',
+                   '/podagenci', '/podagenci/deleg_x/0', '/eksport'):
+        c.get(w + sufiks)
+        c.get(w + sufiks, headers={'sec-fetch-site': 'cross-site'})
+    for q in ('', '?rozmowcy=obcy', '?agenci=obcy', '?pozostale=1'):
+        c.get(p + '/eksport/rozmowy' + q)
+    for dane in ({'tytul': ' '}, {'tytul': 'a' * 121}, {'przypiety': True}, {'tytul': 'Łódź e\u0301'},
+                 {'archiwum': True}, {'archiwum': False}, {'przypiety': False}):
+        c.patch(w, json=dane)
+    for dane in ({}, {'do_at': -1}, {'do_at': 800}):
+        c.post(w + '/przeczytane', json=dane)
+    c.delete(w + '?praca=zle')
+    c.delete(w)
+    c.post(w + '/przywroc')
+    for sciezka in (p + '/rozmowy', w + '/wiadomosci', w + '/przeczytane'):
+        for dane in (b'{', b'[]', b'null', b'\"\\xf0\\x9f'):
+            c.post(sciezka, content=dane, headers={'content-type': 'application/json'})
+    c.post(p + '/rozmowy', json={'koordynator': 'obcy'})
+    c.patch(p + '/rozmowcy/zly', json={'kolejnosc': 18})

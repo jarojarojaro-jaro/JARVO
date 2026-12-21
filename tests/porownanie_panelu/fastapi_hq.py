@@ -13,6 +13,12 @@ import zdarzenia
 
 sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
 import agenci
+import brama
+import budzenia
+import kontekst
+import obserwator
+import scalanie
+import wzmianki
 import czytnik
 import hq_core
 import karty
@@ -36,8 +42,12 @@ if len(sys.argv) > 2:
     hub.epoka = sys.argv[2]  # Dokładnie ten sam losowy identyfikator startu co w drugiej instalacji.
 db = rozmowy.Rozmowy(stan / 'rozmowy.db')
 serwis = rozmowcy.Serwis(db=db, agenci=flota, hub=hub, dane=home)
-moduly.rozmowy = rozmowy
-sil = SimpleNamespace(home=home, czytnik=czytanie, db=db, rozmowcy=serwis, wykonaj=lambda coro: coro)
+moduly.rozmowy, moduly.scalanie, moduly.budzenia = rozmowy, scalanie, budzenia
+moduly.obserwator, moduly.wzmianki, moduly.kontekst = obserwator, wzmianki, kontekst
+rej = przebiegi.Rejestr(db, None, hub, czytnik=czytanie, agenci=flota, kontekst=kontekst, scalanie=scalanie,
+                         budzenia=budzenia, cialo=brama.cialo, cialo_sha=brama.cialo_sha, blad_bramy=brama.BladBramy,
+                         utajnij=ochrona.utajnij, etykieta=hq_core.tool_label)
+sil = SimpleNamespace(home=home, czytnik=czytanie, db=db, rozmowcy=serwis, rejestr=rej, wykonaj=lambda coro: coro)
 router = APIRouter(route_class=ochrona.Trasa)
 trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota, inbox=home / 'jarvo/inbox')
 raporty.dolacz(router, archiwum=raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij), hub=hub)

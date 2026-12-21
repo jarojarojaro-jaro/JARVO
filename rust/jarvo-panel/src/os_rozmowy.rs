@@ -6,8 +6,8 @@
 //! ten plik wykonuje `hq_scalanie::Kontekst` na `hq_rozmowy::Rozmowy`, `hq_hq_core`, `hq_budzenia`,
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsStr;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use chrono::TimeZone;
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
@@ -37,7 +37,7 @@ use jarvo_rdzen::hq_sciezki;
 use jarvo_rdzen::system;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
 const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
@@ -119,17 +119,14 @@ static RE_SSH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.ssh/").expect("
 static RE_SSH_CONFIG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^config\b").expect("wzór config"));
 static RE_SSH_PUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.pub\b").expect("wzór pub"));
 static RE_POUFNE_3: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/",
-    )
-    .expect("wzór poufny 3")
+    Regex::new(r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/")
+        .expect("wzór poufny 3")
 });
 static RE_PROC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór proc"));
 
 /// Wzorce `ochrona.utajnij_krok` (ponad `crate::utajnij`).
-static RE_BEARER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzór bearer")
-});
+static RE_BEARER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzór bearer"));
 static RE_PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r#"(?i)(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|"#,
@@ -138,23 +135,19 @@ static RE_PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("wzór przypisania")
 });
-static RE_HASLO_W_ADRESIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)").expect("wzór hasła w adresie")
-});
+static RE_HASLO_W_ADRESIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)").expect("wzór hasła w adresie"));
 
-static RE_LINIA_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$").expect("wzór linii podagenta")
-});
-static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$").expect("wzór wywołania podagenta")
-});
+static RE_LINIA_PODAGENTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$").expect("wzór linii podagenta"));
+static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$").expect("wzór wywołania podagenta"));
 static RE_BLAD_PODAGENTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\S+ ERROR\b").expect("wzór błędu podagenta"));
 static RE_CZAS_PODAGENTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bduration=(\d+(?:\.\d+)?)s\b").expect("wzór czasu podagenta"));
-static RE_KONIEC_DZIENNIKA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)").expect("wzór końca dziennika")
-});
+static RE_KONIEC_DZIENNIKA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)").expect("wzór końca dziennika"));
 
 /// Stan podagenta w pamięci `obserwator.postep_podagenta` (przyrostowy odczyt dziennika).
 #[derive(Debug, Clone, Default)]
@@ -176,8 +169,7 @@ struct PostepPodagenta {
     czas_s: Option<f64>,
 }
 
-static DZIENNIKI_PODAGENTOW: LazyLock<Mutex<Vec<(String, StanPodagenta)>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
+static DZIENNIKI_PODAGENTOW: LazyLock<Mutex<Vec<(String, StanPodagenta)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 #[derive(Debug)]
 struct ZadanieDelegacji {
@@ -362,11 +354,7 @@ fn parametr_sciezki(request: &Request, od_konca: usize) -> String {
 
 fn id_watku_poprawny(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 23
-        && b.starts_with(b"w_")
-        && b[2..]
-            .iter()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+    b.len() == 23 && b.starts_with(b"w_") && b[2..].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
 }
 
 fn blad_pydantic(typ: &str, komunikat: &str, parametr: &str, wartosc: &str) -> Response {
@@ -414,8 +402,7 @@ fn utajnij_krok(tekst: &str) -> String {
                 let prefiks = caps.get(1).map_or("", |m| m.as_str());
                 format!("{prefiks}{UKRYTE}")
             } else {
-                caps.get(0)
-                    .map_or_else(String::new, |m| m.as_str().to_owned())
+                caps.get(0).map_or_else(String::new, |m| m.as_str().to_owned())
             }
         })
         .into_owned();
@@ -431,9 +418,7 @@ fn utajnij_krok(tekst: &str) -> String {
 fn sufiks_ok(tekst: &str, end: usize) -> bool {
     match tekst[end..].chars().next() {
         None => true,
-        Some(c) => {
-            system::py_isspace(c) || matches!(c, '"' | '\'' | ';' | '|' | ')' | '&' | '>' | ',')
-        }
+        Some(c) => system::py_isspace(c) || matches!(c, '"' | '\'' | ';' | '|' | ')' | '&' | '>' | ','),
     }
 }
 
@@ -670,8 +655,7 @@ fn nazwa_wyjatku(rodzaj: Rodzaj) -> &'static str {
 fn blad_czytnika_pomijany(b: &Blad) -> bool {
     match b {
         Blad::Komunikat { rodzaj, .. } => {
-            matches!(rodzaj, Rodzaj::ZlaWartosc | Rodzaj::Runtime | Rodzaj::BrakDomu)
-                || czy_blad_sqlite(*rodzaj)
+            matches!(rodzaj, Rodzaj::ZlaWartosc | Rodzaj::Runtime | Rodzaj::BrakDomu) || czy_blad_sqlite(*rodzaj)
         }
         _ => false,
     }
@@ -777,9 +761,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
             przerwanie: &mut przerwanie,
         };
         let wersja = self.db.wersja_danych(&mut k)?;
-        let lista = self
-            .db
-            .przebiegi_osi(&mut k, self.baza, wid, wersja.as_ref())?;
+        let lista = self.db.przebiegi_osi(&mut k, self.baza, wid, wersja.as_ref())?;
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
@@ -793,9 +775,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
     }
 
     fn sesje_watku(&mut self, wid: &str, agent: &str, rola: &str) -> Result<Vec<Value>, Blad> {
-        let lista = self
-            .db
-            .sesje_watku(self.baza, wid, Some(agent), Some(rola))?;
+        let lista = self.db.sesje_watku(self.baza, wid, Some(agent), Some(rola))?;
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
@@ -905,10 +885,7 @@ fn did_poprawny(s: &str) -> bool {
     let Some(reszta) = s.strip_prefix("deleg_") else {
         return false;
     };
-    (6..=32).contains(&reszta.len())
-        && reszta
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    (6..=32).contains(&reszta.len()) && reszta.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn parsuj_nr(s: &str) -> Option<i64> {
@@ -1021,11 +998,7 @@ fn linia_podagenta(st: &mut StanPodagenta, linia: &str) {
                 st.czas_s = Some(zaokraglone);
             }
             if let Some(p) = podsumowanie.filter(|p| !p.is_empty()) {
-                st.wynik = system::py_strip(p)
-                    .replace("**", "")
-                    .chars()
-                    .take(4000)
-                    .collect();
+                st.wynik = system::py_strip(p).replace("**", "").chars().take(4000).collect();
             }
         }
         _ => {}
@@ -1106,11 +1079,7 @@ fn wyrozniki_celow(cele: &[String]) -> (String, Vec<String>) {
         .iter()
         .map(|x| {
             let koniec = x.len() - tyl;
-            x[przod..koniec]
-                .join(" ")
-                .chars()
-                .take(160)
-                .collect()
+            x[przod..koniec].join(" ").chars().take(160).collect()
         })
         .collect();
     let mut wspolny = slowa[0][..przod].join(" ");
@@ -1312,10 +1281,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
             let mut mapa = Map::new();
             mapa.insert("id".to_owned(), Value::String(did));
             mapa.insert("agent".to_owned(), Value::String(agent));
-            mapa.insert(
-                "przebieg_id".to_owned(),
-                p.get("id").cloned().unwrap_or(Value::Null),
-            );
+            mapa.insert("przebieg_id".to_owned(), p.get("id").cloned().unwrap_or(Value::Null));
             let start_val = match d.start {
                 Some(v) if v != 0.0 => Value::from(v),
                 _ => p.get("utworzony_at").cloned().unwrap_or(Value::Null),
@@ -1325,10 +1291,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
             mapa.insert("razem".to_owned(), Value::from(d.razem));
             mapa.insert("koniec".to_owned(), Value::Bool(d.koniec));
             mapa.insert("mtime".to_owned(), Value::from(d.mtime));
-            mapa.insert(
-                "cel_wspolny".to_owned(),
-                Value::String(crate::utajnij(&d.cel_wspolny)),
-            );
+            mapa.insert("cel_wspolny".to_owned(), Value::String(crate::utajnij(&d.cel_wspolny)));
             let zadania: Vec<Value> = d
                 .zadania
                 .iter()
@@ -1338,10 +1301,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
                     m.insert("cel".to_owned(), Value::String(crate::utajnij(&z.cel)));
                     m.insert("stan".to_owned(), Value::String(z.stan.clone()));
                     m.insert("koniec".to_owned(), Value::Bool(koncowy_stan(&z.stan)));
-                    m.insert(
-                        "etykieta".to_owned(),
-                        Value::String(crate::utajnij(&z.etykieta)),
-                    );
+                    m.insert("etykieta".to_owned(), Value::String(crate::utajnij(&z.etykieta)));
                     m.insert(
                         "czynnosc".to_owned(),
                         Value::String(przytnij_znaki(&crate::utajnij(&z.czynnosc), 160)),
@@ -1352,10 +1312,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
                         "wynik".to_owned(),
                         Value::String(przytnij_znaki(&crate::utajnij(&z.wynik), 600)),
                     );
-                    m.insert(
-                        "czas_s".to_owned(),
-                        z.czas_s.map(Value::from).unwrap_or(Value::Null),
-                    );
+                    m.insert("czas_s".to_owned(), z.czas_s.map(Value::from).unwrap_or(Value::Null));
                     Value::Object(m)
                 })
                 .collect();
@@ -1423,9 +1380,7 @@ fn ogon_dziennika(katalog: &Path, nr: i64) -> Option<Vec<String>> {
 fn formatuj_czas(sek: f64, fmt: &str) -> String {
     let cal = sek.floor() as i64;
     match chrono::Local.timestamp_opt(cal, 0) {
-        chrono::LocalResult::Single(dt) | chrono::LocalResult::Ambiguous(dt, _) => {
-            dt.format(fmt).to_string()
-        }
+        chrono::LocalResult::Single(dt) | chrono::LocalResult::Ambiguous(dt, _) => dt.format(fmt).to_string(),
         chrono::LocalResult::None => String::new(),
     }
 }
@@ -1498,10 +1453,7 @@ fn nazwy_wyswietlane(home: &Path) -> Map<String, Value> {
 }
 
 fn nazwa_agenta(nazwy: &Map<String, Value>, agent: Option<&Value>) -> String {
-    let klucz = agent
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_default();
+    let klucz = agent.filter(|v| prawdziwa(v)).map(tekst_pythona).unwrap_or_default();
     let domyslna = if klucz.is_empty() {
         "Agent".to_owned()
     } else {
@@ -1522,13 +1474,7 @@ fn etykieta_eksportu(rodzaj: Option<&str>) -> &'static str {
     }
 }
 
-fn eksport_md(
-    tytul: &str,
-    pozycje: &[Value],
-    nazwy: &Map<String, Value>,
-    teraz: f64,
-    czat: bool,
-) -> String {
+fn eksport_md(tytul: &str, pozycje: &[Value], nazwy: &Map<String, Value>, teraz: f64, czat: bool) -> String {
     let tytul_bazowy = if tytul.is_empty() { "Rozmowa" } else { tytul };
     let tytul_linia = hq_rozmowy::zloz_biale(tytul_bazowy);
     let rodzaj_ = if czat { " · zwykła rozmowa" } else { "" };
@@ -1670,10 +1616,7 @@ fn odpowiedz_zip(nazwa: &str, dane: Vec<u8>) -> Response {
     let mut odp = Response::new(Body::from(dane));
     *odp.status_mut() = StatusCode::OK;
     let naglowki = odp.headers_mut();
-    naglowki.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/zip"),
-    );
+    naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{nazwa}\"")) {
         naglowki.insert(header::CONTENT_DISPOSITION, v);
     }
@@ -1735,9 +1678,7 @@ fn watki_eksportu(
                 let rozmowca = w.get("rozmowca").is_some_and(prawdziwa);
                 let pasuje = pozostale
                     || match w.get("czlonkowie") {
-                        Some(Value::Array(a)) => a.iter().any(|v| {
-                            matches!(v, Value::String(s) if agenci.contains(s))
-                        }),
+                        Some(Value::Array(a)) => a.iter().any(|v| matches!(v, Value::String(s) if agenci.contains(s))),
                         _ => false,
                     };
                 if rozmowca || byly.contains(&id) || !pasuje {
@@ -1764,13 +1705,7 @@ fn md_watku(
 ) -> Result<String, Blad> {
     let wid = w.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
     let mut kontekst = KontekstRozmow::nowy(home, db, baza, re, false, false);
-    let pozycje = hq_scalanie::pozycje_eksportu(
-        &mut kontekst,
-        &PAMIECI,
-        &wid,
-        20_000,
-        PlikArg::Funkcja,
-    )?;
+    let pozycje = hq_scalanie::pozycje_eksportu(&mut kontekst, &PAMIECI, &wid, 20_000, PlikArg::Funkcja)?;
     let nazwy = nazwy_wyswietlane(home);
     let teraz = teraz_epoch();
     let czat = w.get("czat").is_some_and(prawdziwa);
@@ -1808,25 +1743,12 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let w = db
-            .watek(baza, &wid)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
         if w.is_none() {
             return Err(BladTrasy::BrakWatku);
         }
-        let mut kontekst = KontekstRozmow::nowy(
-            stan.home.as_path(),
-            db.as_ref(),
-            baza,
-            &stan.sciezka_re,
-            false,
-            false,
-        );
-        let przed_opt = if przed.is_empty() {
-            None
-        } else {
-            Some(przed.as_str())
-        };
+        let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, false, false);
+        let przed_opt = if przed.is_empty() { None } else { Some(przed.as_str()) };
         let po_opt = if po.is_empty() { None } else { Some(po.as_str()) };
         match hq_scalanie::os_watku(
             &mut kontekst,
@@ -1879,19 +1801,14 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let w = db
-            .watek(baza, &wid)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
         let Some(w) = w else {
             return Err(BladTrasy::BrakWatku);
         };
-        let (rodzaj, czesci) =
-            hq_scalanie::czytaj_ref(&ref_).map_err(|_| BladTrasy::BrakKroku)?;
+        let (rodzaj, czesci) = hq_scalanie::czytaj_ref(&ref_).map_err(|_| BladTrasy::BrakKroku)?;
         let surowy = if rodzaj == "o" {
             let plik = if w.get("zaplecze").and_then(Value::as_str) == Some("omp") {
-                let r = db
-                    .rozmowca_watku(baza, &wid)
-                    .map_err(|_| BladTrasy::Wewnetrzny)?;
+                let r = db.rozmowca_watku(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
                 if let Some(r) = r.filter(|m| !m.is_empty()) {
                     plik_omp(stan.home.as_path(), &Value::Object(r))
                         .map_err(|_| BladTrasy::Wewnetrzny)?
@@ -1905,8 +1822,7 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
             match plik {
                 Some(plik) => {
                     let mut czyt = CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
-                    czyt.szczegoly(&plik, &czesci[0], &czesci[1])
-                        .map(|s| s.wartosc)
+                    czyt.szczegoly(&plik, &czesci[0], &czesci[1]).map(|s| s.wartosc)
                 }
                 None => None,
             }
@@ -1942,16 +1858,8 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
         let Some(surowy) = surowy else {
             return Err(BladTrasy::BrakKroku);
         };
-        let mut kontekst = KontekstRozmow::nowy(
-            stan.home.as_path(),
-            db.as_ref(),
-            baza,
-            &stan.sciezka_re,
-            true,
-            true,
-        );
-        let krok = hq_scalanie::widok_kroku(&mut kontekst, &surowy, wiecej != 0)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, true, true);
+        let krok = hq_scalanie::widok_kroku(&mut kontekst, &surowy, wiecej != 0).map_err(|_| BladTrasy::Wewnetrzny)?;
         let mut mapa = match krok {
             Value::Object(m) => m,
             _ => Map::new(),
@@ -1986,9 +1894,7 @@ async fn podagenci_watku(State(stan): State<Stan>, request: Request) -> Response
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let w = db
-            .watek(baza, &wid)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
         if w.is_none() {
             return Err(BladTrasy::BrakWatku);
         }
@@ -2014,13 +1920,7 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
     let nr = parametr_sciezki(&request, 0);
     let did = parametr_sciezki(&request, 1);
     let wid = parametr_sciezki(&request, 3);
-    if nr.is_empty()
-        || nr.contains('/')
-        || did.is_empty()
-        || did.contains('/')
-        || wid.is_empty()
-        || wid.contains('/')
-    {
+    if nr.is_empty() || nr.contains('/') || did.is_empty() || did.contains('/') || wid.is_empty() || wid.contains('/') {
         return domyslny_404();
     }
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
@@ -2035,9 +1935,7 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let w = db
-            .watek(baza, &wid)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
         if w.is_none() {
             return Err(BladTrasy::BrakWatku);
         }
@@ -2058,10 +1956,7 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
                 .filter(|v| prawdziwa(v))
                 .map(tekst_pythona)
                 .unwrap_or_default();
-            if DELEGACJA_RE
-                .find_iter(&tekst)
-                .any(|m| m.as_str() == did.as_str())
-            {
+            if DELEGACJA_RE.find_iter(&tekst).any(|m| m.as_str() == did.as_str()) {
                 agent = p.get("agent").map(tekst_pythona);
                 break;
             }
@@ -2112,18 +2007,13 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
     let wynik = tokio::task::spawn_blocking(move || -> Result<(String, String), BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let w = db
-            .watek(baza, &wid)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
         let Some(w) = w else {
             return Err(BladTrasy::BrakWatku);
         };
         let tresc = md_watku(stan.home.as_path(), db.as_ref(), baza, &w, &stan.sciezka_re)
             .map_err(|_| BladTrasy::Wewnetrzny)?;
-        let tytul = w
-            .get("tytul")
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
+        let tytul = w.get("tytul").map(hq_rozmowy::tekst_z_value).unwrap_or_default();
         Ok((nazwa_pliku_eksportu(&tytul), tresc))
     })
     .await;
@@ -2151,8 +2041,7 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
     let wynik = tokio::task::spawn_blocking(move || -> Result<WynikEksportu, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
         let baza = db.polaczenie();
-        let watki = watki_eksportu(db.as_ref(), baza, &osoby, &profile, reszta)
-            .map_err(|_| BladTrasy::Wewnetrzny)?;
+        let watki = watki_eksportu(db.as_ref(), baza, &osoby, &profile, reszta).map_err(|_| BladTrasy::Wewnetrzny)?;
         if watki.is_empty() {
             return Ok(WynikEksportu::Pusty);
         }
@@ -2160,10 +2049,7 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
             let w = &watki[0];
             let tresc = md_watku(stan.home.as_path(), db.as_ref(), baza, w, &stan.sciezka_re)
                 .map_err(|_| BladTrasy::Wewnetrzny)?;
-            let tytul = w
-                .get("tytul")
-                .map(hq_rozmowy::tekst_z_value)
-                .unwrap_or_default();
+            let tytul = w.get("tytul").map(hq_rozmowy::tekst_z_value).unwrap_or_default();
             return Ok(WynikEksportu::Md {
                 nazwa: nazwa_pliku_eksportu(&tytul),
                 tresc,
@@ -2171,11 +2057,7 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
         }
         let tytuly: Vec<String> = watki
             .iter()
-            .map(|w| {
-                w.get("tytul")
-                    .map(hq_rozmowy::tekst_z_value)
-                    .unwrap_or_default()
-            })
+            .map(|w| w.get("tytul").map(hq_rozmowy::tekst_z_value).unwrap_or_default())
             .collect();
         let nazwy = nazwy_plikow_eksportu(&tytuly);
         let kursor = std::io::Cursor::new(Vec::<u8>::new());

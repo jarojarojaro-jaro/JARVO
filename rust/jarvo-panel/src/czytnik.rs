@@ -15,16 +15,14 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{
-    float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona,
-};
+use jarvo_rdzen::fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
 use jarvo_rdzen::fundament::skrot::sha256_hex;
 use jarvo_rdzen::fundament::sqlite;
 use jarvo_rdzen::hq_agenci;
 use jarvo_rdzen::hq_hq_core;
 use jarvo_rdzen::system;
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
 
 const PREFIKS_JSON: &str = "\0json:";
@@ -106,11 +104,7 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
 }
 
 /// `Czytnik.linia`: każda sesja rodowodu członka jako `{sesja_id, stan: ok|brak_sesji, wiersze}`.
-pub(crate) fn linia(
-    home: &Path,
-    agent: &str,
-    sesje: &[String],
-) -> Result<Vec<Value>, Blad> {
+pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Value>, Blad> {
     if sesje.is_empty() {
         return Ok(Vec::new());
     }
@@ -126,9 +120,7 @@ pub(crate) fn linia(
             format!("{agent}: brak kolumn {}", brak.join(", ")),
         ));
     }
-    let katalog = sciezka
-        .parent()
-        .map_or_else(PathBuf::new, Path::to_path_buf);
+    let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
         let wiersze = match czytaj_hermesa(&conn, sid, Some(katalog.as_path())) {
@@ -156,18 +148,11 @@ pub(crate) fn dopisek_w_steerze(tresc: &str, tekst: &str) -> bool {
     if linie.len() < szukane.len() {
         return false;
     }
-    linie
-        .windows(szukane.len())
-        .any(|okno| okno == szukane.as_slice())
+    linie.windows(szukane.len()).any(|okno| okno == szukane.as_slice())
 }
 
 /// `Czytnik.odpowiedz_tury` dla osi floty: ostatni tekst asystenta w turze zaczętej wierszem `po_id`.
-pub(crate) fn odpowiedz_tury(
-    home: &Path,
-    agent: &str,
-    sesje: &[String],
-    po_id: i64,
-) -> Result<String, Blad> {
+pub(crate) fn odpowiedz_tury(home: &Path, agent: &str, sesje: &[String], po_id: i64) -> Result<String, Blad> {
     let sciezka = match state_db_dla_agenta(home, agent) {
         Ok(sciezka) => sciezka,
         Err(Blad::Komunikat {
@@ -261,11 +246,7 @@ fn rozwiaz_sciezke(p: &Path) -> PathBuf {
     if rozwiaz_sciezke_wew(&abs, &mut wynik, 0).is_none() {
         return std::fs::canonicalize(&abs).unwrap_or(abs);
     }
-    if wynik.as_os_str().is_empty() {
-        abs
-    } else {
-        wynik
-    }
+    if wynik.as_os_str().is_empty() { abs } else { wynik }
 }
 
 fn rozwiaz_sciezke_wew(p: &Path, wynik: &mut PathBuf, glebokosc: usize) -> Option<()> {
@@ -334,10 +315,7 @@ fn kolumny_tabeli(conn: &Connection, tabela: &str) -> Result<HashSet<String>, Bl
 
 fn wpis_linii(sesja_id: &str, wiersze: Option<Vec<Value>>) -> Value {
     let (stan, lista) = match wiersze {
-        Some(wiersze) => (
-            "ok",
-            wiersze.into_iter().map(utajnij_wiersz).collect::<Vec<_>>(),
-        ),
+        Some(wiersze) => ("ok", wiersze.into_iter().map(utajnij_wiersz).collect::<Vec<_>>()),
         None => (BRAK_SESJI, Vec::new()),
     };
     let mut mapa = Map::new();
@@ -411,11 +389,7 @@ fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value
 }
 
 /// Droga główna czytnika: wiersze widoku DISPLAY (jak `open_persistence_reader`) i pełna projekcja Hermesa.
-fn czytaj_hermesa(
-    conn: &Connection,
-    sesja_id: &str,
-    home: Option<&Path>,
-) -> Result<Option<Vec<Value>>, Blad> {
+fn czytaj_hermesa(conn: &Connection, sesja_id: &str, home: Option<&Path>) -> Result<Option<Vec<Value>>, Blad> {
     let istnieje = conn
         .query_row(
             "SELECT 1 FROM sessions WHERE id = ?",
@@ -431,10 +405,7 @@ fn czytaj_hermesa(
     let wiersze = wiersze_widoku(conn, sesja_id);
     let _ = conn.execute_batch("ROLLBACK");
     let wiersze = wiersze?;
-    let wire: Vec<Value> = wiersze
-        .into_iter()
-        .map(|w| Value::Object(jak_hermes(&w)))
-        .collect();
+    let wire: Vec<Value> = wiersze.into_iter().map(|w| Value::Object(jak_hermes(&w))).collect();
     let projected = projekcja::projektuj(wire, home);
     let mut out = Vec::with_capacity(projected.len());
     for w in projected {
@@ -449,11 +420,7 @@ fn czytaj_hermesa(
     Ok(Some(out))
 }
 
-fn ma_pelny_indeks(
-    conn: &Connection,
-    sesja_id: &str,
-    kolumny: &HashSet<String>,
-) -> Result<bool, Blad> {
+fn ma_pelny_indeks(conn: &Connection, sesja_id: &str, kolumny: &HashSet<String>) -> Result<bool, Blad> {
     if !kolumny.contains("display_order") || !kolumny.contains("display_identity") {
         return Ok(false);
     }
@@ -482,10 +449,7 @@ fn wiersze_widoku(conn: &Connection, sesja_id: &str) -> Result<Vec<Map<String, V
                 ORDER BY page.display_order ASC"#,
             WIDOCZNE, BEZ_MODEL_ONLY, BEZ_MODEL_ONLY
         );
-        let parametry = vec![
-            SqlValue::Text(sesja_id.to_owned()),
-            SqlValue::Text(sesja_id.to_owned()),
-        ];
+        let parametry = vec![SqlValue::Text(sesja_id.to_owned()), SqlValue::Text(sesja_id.to_owned())];
         return pobierz_wiersze(conn, &sql, parametry);
     }
     let sql = format!(
@@ -517,11 +481,7 @@ fn wiersze_widoku(conn: &Connection, sesja_id: &str) -> Result<Vec<Map<String, V
     Ok(wybrane)
 }
 
-fn pobierz_wiersze(
-    conn: &Connection,
-    sql: &str,
-    parametry: Vec<SqlValue>,
-) -> Result<Vec<Map<String, Value>>, Blad> {
+fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Result<Vec<Map<String, Value>>, Blad> {
     let mut stmt = conn.prepare(sql)?;
     let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
     let mut rows = stmt.query(params_from_iter(parametry))?;
@@ -543,10 +503,7 @@ fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
         ValueRef::Real(f) => Ok(liczba_z_f64(f)),
         ValueRef::Text(b) => match std::str::from_utf8(b) {
             Ok(s) => Ok(Value::String(s.to_owned())),
-            Err(_) => Err(Blad::komunikat(
-                Rodzaj::Sqlite,
-                "Could not decode to UTF-8".to_owned(),
-            )),
+            Err(_) => Err(Blad::komunikat(Rodzaj::Sqlite, "Could not decode to UTF-8".to_owned())),
         },
         ValueRef::Blob(b) => Ok(Value::String(repr_bajtow(b))),
     }
@@ -628,21 +585,14 @@ fn klucz_f64(f: f64) -> KluczWartosc {
     if f == 0.0 {
         return KluczWartosc::Int(0);
     }
-    if f.is_finite()
-        && f.fract() == 0.0
-        && f >= -9_223_372_036_854_775_808.0
-        && f < 9_223_372_036_854_775_808.0
-    {
+    if f.is_finite() && f.fract() == 0.0 && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&f) {
         return KluczWartosc::Int(f as i64);
     }
     KluczWartosc::Real(f.to_bits())
 }
 
 fn klucz_tozsamosci(r: &Map<String, Value>) -> KluczTozsamosci {
-    let pole = |nazwa: &str| {
-        r.get(nazwa)
-            .map_or(KluczWartosc::Null, klucz_wartosci)
-    };
+    let pole = |nazwa: &str| r.get(nazwa).map_or(KluczWartosc::Null, klucz_wartosci);
     KluczTozsamosci([
         pole("role"),
         pole("content"),
@@ -782,9 +732,7 @@ fn czy_streszczenie(content: &Value) -> bool {
     if let Some((_, po)) = t.split_once(GRANICA_SCALENIA) {
         t = po.trim_start_matches(system::py_isspace);
     }
-    PRZEDROSTKI_STRESZCZENIA
-        .iter()
-        .any(|poczatek| t.starts_with(poczatek))
+    PRZEDROSTKI_STRESZCZENIA.iter().any(|poczatek| t.starts_with(poczatek))
 }
 
 fn bez_przekazania(content: &Value) -> Option<String> {
@@ -815,11 +763,7 @@ fn bez_kontekstu_tury(tekst: &str) -> &str {
     }
 }
 
-fn rodzaj_wiersza(
-    rola: &Value,
-    display_kind: &Value,
-    meta: Option<&Map<String, Value>>,
-) -> Value {
+fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Value {
     let rodzaj = if prawdziwa(display_kind) {
         Some(tekst_pythona(display_kind))
     } else {
@@ -829,13 +773,7 @@ fn rodzaj_wiersza(
     if rola_user && rodzaj.as_deref() == Some("internal_notification") {
         let submission = meta
             .and_then(|m| m.get("submission_id"))
-            .map(|v| {
-                if prawdziwa(v) {
-                    tekst_pythona(v)
-                } else {
-                    String::new()
-                }
-            })
+            .map(|v| if prawdziwa(v) { tekst_pythona(v) } else { String::new() })
             .unwrap_or_default();
         if submission.starts_with("run_") {
             return Value::Null;
@@ -876,19 +814,13 @@ fn projektuj_zapasowo(mut m: Map<String, Value>) -> Map<String, Value> {
     let brak_rodzaju = !m.get("display_kind").is_some_and(prawdziwa);
     let assistant = matches!(m.get("role"), Some(Value::String(s)) if s == "assistant");
     let nieudana = match &tresc {
-        Value::String(s) => NIEUDANA_TURA
-            .iter()
-            .any(|komunikat| system::py_strip(s) == *komunikat),
+        Value::String(s) => NIEUDANA_TURA.iter().any(|komunikat| system::py_strip(s) == *komunikat),
         _ => false,
     };
     if brak_rodzaju && assistant && nieudana {
-        m.insert(
-            "display_kind".to_owned(),
-            Value::String("failed_turn".to_owned()),
-        );
+        m.insert("display_kind".to_owned(), Value::String("failed_turn".to_owned()));
     }
-    let podsumowanie =
-        m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&tresc);
+    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&tresc);
     if !podsumowanie {
         return m;
     }
@@ -936,10 +868,7 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
         Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
             Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "invalid literal for int() with base 10: {}",
-                    system::repr_napisu(s)
-                ),
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
             )
         }),
         inne => Err(Blad::komunikat(
@@ -976,8 +905,7 @@ fn normalizuj(m: &Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
         tool_calls = nowe;
     }
     let content = m.get("content").cloned().unwrap_or(Value::Null);
-    let podsumowanie =
-        m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&content);
+    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&content);
     let mut tresc = if podsumowanie {
         match m.get("display_content") {
             Some(v) => tekst_tresci(v),
@@ -1028,11 +956,7 @@ fn normalizuj(m: &Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
     };
     let display_metadata = m.get("display_metadata").cloned().unwrap_or(Value::Null);
     let meta_map = meta(&display_metadata);
-    let rodzaj = rodzaj_wiersza(
-        &rola,
-        m.get("display_kind").unwrap_or(&Value::Null),
-        meta_map.as_ref(),
-    );
+    let rodzaj = rodzaj_wiersza(&rola, m.get("display_kind").unwrap_or(&Value::Null), meta_map.as_ref());
     let meta_wyjscie = meta_map.map_or(Value::Null, Value::Object);
     let aktywny = m.get("active").is_none_or(prawdziwa);
     let skompaktowany = m.get("compacted").is_some_and(prawdziwa);
@@ -1060,12 +984,7 @@ fn normalizuj(m: &Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
     Ok(Value::Object(out))
 }
 
-fn tekst_tury(
-    conn: &Connection,
-    sesje: &[String],
-    po_id: i64,
-    maks: i64,
-) -> Result<String, Blad> {
+fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Result<String, Blad> {
     let miejsca = vec!["?"; sesje.len()].join(", ");
     let sql = format!(
         "SELECT role, content, tool_calls, display_kind, display_metadata FROM messages \

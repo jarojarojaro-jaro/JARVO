@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{patch, post};
-use axum::Router;
-use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine as _;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use jarvo_rdzen::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_rdzen::hq_agenci::{self, Agenci};
@@ -29,9 +29,7 @@ use jarvo_rdzen::hq_kontekst;
 use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_rdzen::hq_rozmowcy;
 use jarvo_rdzen::hq_rozmowcy::Zaleznosci as _;
-use jarvo_rdzen::hq_rozmowy::{
-    self, BazaSqlite, BladSqlite, Kontekst, Rozmowy,
-};
+use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
 use jarvo_rdzen::hq_sciezki;
 use jarvo_rdzen::hq_wzmianki;
 use jarvo_rdzen::system;
@@ -40,10 +38,8 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-const SILNIK_PL: &str =
-    "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str =
-    "The conversation engine is not running: reload the page or check Settings › Status.";
+const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
+const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
 const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
@@ -58,10 +54,8 @@ const ROZMOWCA_GONE_PL: &str = "Tego rozmówcy nie ma już w konfiguracji.";
 const ROZMOWCA_GONE_EN: &str = "This partner is no longer configured.";
 const PRACA_TRWA_PL: &str = "W tej rozmowie trwa praca: zatrzymać ją czy zostawić?";
 const PRACA_TRWA_EN: &str = "Work is running in this conversation: stop it or leave it?";
-const ZADANIA_W_TOKU_PL: &str =
-    "Najpierw odwołaj powiązane zadania na Osi floty. Rozmowa pozostaje na miejscu.";
-const ZADANIA_W_TOKU_EN: &str =
-    "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.";
+const ZADANIA_W_TOKU_PL: &str = "Najpierw odwołaj powiązane zadania na Osi floty. Rozmowa pozostaje na miejscu.";
+const ZADANIA_W_TOKU_EN: &str = "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.";
 const ZLY_WYBOR_PRACY_PL: &str = "Nieznany wybór pracy.";
 const ZLY_WYBOR_PRACY_EN: &str = "Unknown work choice.";
 const TYTUL_PUSTY_PL: &str = "Tytuł nie może być pusty.";
@@ -106,8 +100,7 @@ const KLUCZ_ZAJETY_POWTORKA_EN: &str = "A different message was saved with this 
 const ZAPIS_WIADOMOSCI_PL: &str = "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.";
 const ZAPIS_WIADOMOSCI_EN: &str = "Message storage was not confirmed. Check the conversation.";
 const ZAPIS_ROZMOWY_PL: &str = "Nie potwierdzono zapisu rozmowy. Sprawdź listę rozmów.";
-const ZAPIS_ROZMOWY_EN: &str =
-    "Conversation storage was not confirmed. Check the conversation list.";
+const ZAPIS_ROZMOWY_EN: &str = "Conversation storage was not confirmed. Check the conversation list.";
 const PRACA_ZOSTAWIONA: &str = "Praca zostawiona";
 
 const TEKST_MAKS: usize = 400_000;
@@ -126,15 +119,11 @@ const B64: GeneralPurpose = GeneralPurpose::new(
         .with_decode_padding_mode(DecodePaddingMode::RequireCanonical),
 );
 
-static STERUJACE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących")
-});
-static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")
-        .expect("wzór komendy")
-});
-static PROC_ENVIRON: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór /proc"));
+static STERUJACE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących"));
+static KOMENDA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$").expect("wzór komendy"));
+static PROC_ENVIRON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór /proc"));
 static POUFNY_BAZA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"^(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey|",
@@ -166,9 +155,7 @@ struct TempoStan {
 
 impl TempoStan {
     fn nowy() -> Self {
-        TempoStan {
-            okna: HashMap::new(),
-        }
+        TempoStan { okna: HashMap::new() }
     }
 }
 
@@ -280,10 +267,7 @@ fn czas_systemowy() -> f64 {
 
 fn data_lokalna(ts: f64) -> String {
     match chrono::DateTime::<chrono::Utc>::from_timestamp(ts as i64, 0) {
-        Some(dt) => dt
-            .with_timezone(&chrono::Local)
-            .format("%Y-%m-%d")
-            .to_string(),
+        Some(dt) => dt.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string(),
         None => String::new(),
     }
 }
@@ -486,11 +470,10 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok = i == 0
-                || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"__jarvo_niefinit\":true}");
                 i = koniec;
@@ -504,11 +487,8 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get("__jarvo_niefinit")
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 fn pole_z(prefiks: &str, nazwa: &str) -> String {
@@ -603,7 +583,10 @@ fn parsuj_int_pydantic(tekst: &str) -> Option<i128> {
         if !c.is_ascii_digit() {
             return None;
         }
-        if let Some(nowa) = wartosc.checked_mul(10).and_then(|x| x.checked_add(i128::from(c - b'0'))) {
+        if let Some(nowa) = wartosc
+            .checked_mul(10)
+            .and_then(|x| x.checked_add(i128::from(c - b'0')))
+        {
             wartosc = nowa;
         } else {
             overflow = true;
@@ -658,11 +641,7 @@ fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
     };
     let reszta = &t[i..];
     if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        });
+        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
     }
     if reszta.eq_ignore_ascii_case("nan") {
         return Some(f64::NAN);
@@ -793,12 +772,7 @@ fn waliduj_wyslij(v: &Value, prefiks: &str) -> Result<WyslijBody, String> {
     if !poprawny_klucz(&klucz) {
         return Err(pole_z(prefiks, "klucz"));
     }
-    let zalaczniki = waliduj_lista_napisow(
-        mapa.get("zalaczniki"),
-        prefiks,
-        "zalaczniki",
-        Some(ZALACZNIKI_MAKS),
-    )?;
+    let zalaczniki = waliduj_lista_napisow(mapa.get("zalaczniki"), prefiks, "zalaczniki", Some(ZALACZNIKI_MAKS))?;
     let obrazy = waliduj_obrazy(mapa.get("obrazy"), prefiks)?;
     let adresaci = match mapa.get("adresaci") {
         None | Some(Value::Null) => None,
@@ -944,9 +918,7 @@ fn waliduj_zmiane_rozmowcy(v: &Value) -> Result<ZmianaRozmowcyBody, String> {
     };
     let kolejnosc = match mapa.get("kolejnosc") {
         None | Some(Value::Null) => None,
-        Some(x) => Some(
-            waliduj_int_ograniczony(x, 0, 999).ok_or_else(|| "kolejnosc".to_owned())?,
-        ),
+        Some(x) => Some(waliduj_int_ograniczony(x, 0, 999).ok_or_else(|| "kolejnosc".to_owned())?),
     };
     Ok(ZmianaRozmowcyBody { kolejnosc })
 }
@@ -976,27 +948,19 @@ fn poprawny_watek(s: &str) -> bool {
     let Some(ogon) = s.strip_prefix("w_") else {
         return false;
     };
-    ogon.len() == 21
-        && ogon
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn poprawny_wpis(s: &str) -> bool {
     let Some(ogon) = s.strip_prefix("e_") else {
         return false;
     };
-    ogon.len() == 21
-        && ogon
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn poprawny_klucz(s: &str) -> bool {
     let b = s.as_bytes();
-    (1..=64).contains(&b.len())
-        && b.iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+    (1..=64).contains(&b.len()) && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
 fn poprawny_rozmowca(s: &str) -> bool {
@@ -1039,11 +1003,7 @@ fn tempo_klucz(naglowki: &HeaderMap, rodzaj: &str) -> String {
     format!("{rodzaj}:{hex}")
 }
 
-fn rezerwuj_tempo(
-    tempo: &Arc<Mutex<TempoStan>>,
-    naglowki: &HeaderMap,
-    rodzaj: &str,
-) -> Result<TempoGuard, Response> {
+fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &str) -> Result<TempoGuard, Response> {
     let granice = if rodzaj == "watek" {
         TEMPO_WATKOW
     } else {
@@ -1068,9 +1028,8 @@ fn rezerwuj_tempo(
             .iter()
             .filter(|(_, v)| {
                 v.is_empty()
-                    || v.back().is_some_and(|ostatni| {
-                        teraz.duration_since(*ostatni).as_secs_f64() > TEMPO_WATKOW.1
-                    })
+                    || v.back()
+                        .is_some_and(|ostatni| teraz.duration_since(*ostatni).as_secs_f64() > TEMPO_WATKOW.1)
             })
             .map(|(k, _)| k.clone())
             .collect();
@@ -1088,13 +1047,7 @@ fn rezerwuj_tempo(
         } else {
             (ZA_SZYBKO_WIAD_PL, ZA_SZYBKO_WIAD_EN)
         };
-        return Err(blad_dane(
-            429,
-            "za_szybko",
-            pl,
-            en,
-            &[("ponow_za_s", Value::from(za))],
-        ));
+        return Err(blad_dane(429, "za_szybko", pl, en, &[("ponow_za_s", Value::from(za))]));
     }
     okno.push_back(teraz);
     Ok(TempoGuard {
@@ -1155,11 +1108,7 @@ fn moze_koordynowac(stan: &Stan, koord: &str) -> Result<bool, BladAkcji> {
 }
 
 fn wartosc_jako_napis(v: &Value) -> String {
-    if prawdziwa(v) {
-        tekst_pythona(v)
-    } else {
-        String::new()
-    }
+    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
 fn mapa_aliasow_agentow(lista: &[Value]) -> HashMap<String, String> {
@@ -1170,9 +1119,7 @@ fn mapa_aliasow_agentow(lista: &[Value]) -> HashMap<String, String> {
         };
         let nazwa = m.get("name").map(wartosc_jako_napis).unwrap_or_default();
         let aliasy_raw: Vec<String> = match m.get("aliasy") {
-            Some(Value::Array(arr)) if !arr.is_empty() => {
-                arr.iter().map(wartosc_jako_napis).collect()
-            }
+            Some(Value::Array(arr)) if !arr.is_empty() => arr.iter().map(wartosc_jako_napis).collect(),
             _ => vec![
                 m.get("handle").map(wartosc_jako_napis).unwrap_or_default(),
                 m.get("name").map(wartosc_jako_napis).unwrap_or_default(),
@@ -1387,7 +1334,7 @@ fn zapisz_obrazy(
                 if let Some(rodzic) = cel.parent()
                     && fs::create_dir_all(rodzic).is_err()
                 {
-                    return Err(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[]));
+                    return Err(BladAkcji::Http(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[])));
                 }
                 if fs::symlink_metadata(&cel).is_ok() {
                     continue;
@@ -1403,17 +1350,17 @@ fn zapisz_obrazy(
                     Ok(mut plik) => {
                         if plik.write_all(dane).is_err() {
                             let _ = fs::remove_file(&cel);
-                            return Err(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[]));
+                            return Err(BladAkcji::Http(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[])));
                         }
                         zapisana = Some(cel);
                         break;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                    Err(_) => return Err(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[])),
+                    Err(_) => return Err(BladAkcji::Http(blad_dane(507, "dysk", DYSK_PL, DYSK_EN, &[]))),
                 }
             }
             let Some(cel) = zapisana else {
-                return Err(blad_dane(409, "zajete", ZAJETE_PL, ZAJETE_EN, &[]));
+                return Err(BladAkcji::Http(blad_dane(409, "zajete", ZAJETE_PL, ZAJETE_EN, &[])));
             };
             let mut wpis = Map::new();
             wpis.insert("path".to_owned(), Value::String(as_posix(&cel)));
@@ -1438,21 +1385,14 @@ fn zapisz_obrazy(
     Ok(out)
 }
 
-fn zalacznik_z(
-    raw: &str,
-    jarvo_dir: &Path,
-    korzen: &Path,
-) -> Result<Map<String, Value>, Response> {
+fn zalacznik_z(raw: &str, jarvo_dir: &Path, korzen: &Path) -> Result<Map<String, Value>, Response> {
     let zla = || {
         blad_dane(
             422,
             "zla_sciezka",
             ZLA_SCIEZKA_PL,
             ZLA_SCIEZKA_EN,
-            &[(
-                "sciezka",
-                Value::String(raw.chars().take(200).collect()),
-            )],
+            &[("sciezka", Value::String(raw.chars().take(200).collect()))],
         )
     };
     if znaki_sterujace(raw) {
@@ -1479,29 +1419,18 @@ fn zalacznik_z(
     let Value::Object(mapa) = entry else {
         return Err(zla());
     };
-    let sciezka_tekst = mapa
-        .get("path")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let sciezka_tekst = mapa.get("path").and_then(Value::as_str).unwrap_or("").to_owned();
     if znaki_sterujace(&sciezka_tekst) {
         return Err(zla());
     }
     let mut out = Map::new();
     for klucz in ["path", "name", "size", "kind"] {
-        out.insert(
-            klucz.to_owned(),
-            mapa.get(klucz).cloned().unwrap_or(Value::Null),
-        );
+        out.insert(klucz.to_owned(), mapa.get(klucz).cloned().unwrap_or(Value::Null));
     }
     Ok(out)
 }
 
-fn zalaczniki_z(
-    body: &WyslijBody,
-    jarvo_dir: &Path,
-    korzen: &Path,
-) -> Result<Vec<Map<String, Value>>, Response> {
+fn zalaczniki_z(body: &WyslijBody, jarvo_dir: &Path, korzen: &Path) -> Result<Vec<Map<String, Value>>, Response> {
     let mut out = Vec::with_capacity(body.zalaczniki.len());
     for raw in &body.zalaczniki {
         out.push(zalacznik_z(raw, jarvo_dir, korzen)?);
@@ -1523,16 +1452,9 @@ fn nazwa_kontekstu(agent: &str, nazwy: &HashMap<String, String>) -> String {
     hq_kontekst::neutralizuj(&hq_kontekst::jedna_linia(&wynik))
 }
 
-fn prosba_wlasciciela(
-    tresc: &str,
-    inni: &[String],
-    nazwy: &HashMap<String, String>,
-) -> String {
+fn prosba_wlasciciela(tresc: &str, inni: &[String], nazwy: &HashMap<String, String>) -> String {
     let mut tekst = tresc.to_owned();
-    let lista: Vec<String> = inni
-        .iter()
-        .map(|a| nazwa_kontekstu(a, nazwy))
-        .collect();
+    let lista: Vec<String> = inni.iter().map(|a| nazwa_kontekstu(a, nazwy)).collect();
     if !lista.is_empty() {
         tekst.push_str(&format!(
             "\n\n(Ta sama wiadomość poszła też do: {}. Zrób swoją część.)",
@@ -1556,25 +1478,17 @@ fn adresaci_z(
     let aliasy = mapa_aliasow_agentow(&lista);
     let nazwy = nazwy_agentow(stan);
     let wynik = hq_wzmianki::parsuj(&body.tekst, &aliasy, koordynator, Some(&nazwy));
-    let mut ostrzezenia = wynik.ostrzezenia.clone();
-    let mut adresaci = wynik.adresaci.clone();
+    let ostrzezenia = wynik.ostrzezenia;
+    let mut adresaci = wynik.adresaci;
     if let Some(wybrani) = body.adresaci.as_ref() {
         let znane: HashSet<String> = lista
             .iter()
             .filter_map(|a| a.as_object())
             .filter_map(|m| m.get("name").map(wartosc_jako_napis))
             .collect();
-        let nieznani: Vec<String> = wybrani
-            .iter()
-            .filter(|a| !znane.contains(*a))
-            .cloned()
-            .collect();
+        let nieznani: Vec<String> = wybrani.iter().filter(|a| !znane.contains(*a)).cloned().collect();
         if !nieznani.is_empty() || wybrani.is_empty() {
-            let lista_nieznanych: Vec<Value> = nieznani
-                .iter()
-                .take(5)
-                .map(|a| Value::String(a.clone()))
-                .collect();
+            let lista_nieznanych: Vec<Value> = nieznani.iter().take(5).map(|a| Value::String(a.clone())).collect();
             return Err(BladAkcji::Http(blad_dane(
                 422,
                 "nieznany_agent",
@@ -1632,15 +1546,10 @@ fn przygotuj_wysylke(
             false,
         )
     } else {
-        match adresaci_z(stan, body, koordynator) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        }
+        adresaci_z(stan, body, koordynator)?
     };
     if czy_komenda(&body.tekst) || czy_komenda(&tresc) {
-        return Err(BladAkcji::Http(crate::blad(
-            409, "komenda", KOMENDA_PL, KOMENDA_EN,
-        )));
+        return Err(BladAkcji::Http(crate::blad(409, "komenda", KOMENDA_PL, KOMENDA_EN)));
     }
     if tresc.is_empty() && obrazy.is_empty() && zalaczniki.is_empty() {
         return Err(BladAkcji::Http(crate::blad(
@@ -1694,10 +1603,7 @@ fn wartosc_wyslij(b: &WyslijBody) -> Value {
             Some(v) => Value::Array(v.iter().cloned().map(Value::String).collect()),
         },
     );
-    m.insert(
-        "tryb_kolejki".to_owned(),
-        Value::String(b.tryb_kolejki.clone()),
-    );
+    m.insert("tryb_kolejki".to_owned(), Value::String(b.tryb_kolejki.clone()));
     m.insert(
         "odpowiedz_na".to_owned(),
         match &b.odpowiedz_na {
@@ -1711,10 +1617,7 @@ fn wartosc_wyslij(b: &WyslijBody) -> Value {
 fn wartosc_nowego(b: &NowyWatekBody) -> Value {
     let mut m = Map::new();
     m.insert("tytul".to_owned(), Value::String(b.tytul.clone()));
-    m.insert(
-        "koordynator".to_owned(),
-        Value::String(b.koordynator.clone()),
-    );
+    m.insert("koordynator".to_owned(), Value::String(b.koordynator.clone()));
     m.insert("czat".to_owned(), Value::Bool(b.czat));
     m.insert(
         "model".to_owned(),
@@ -1839,7 +1742,7 @@ fn widok_przebiegu(p: &Map<String, Value>) -> Map<String, Value> {
     out.insert("dlugo".to_owned(), Value::Bool(false));
     out.insert("lustro_nie".to_owned(), Value::Bool(false));
     let tryb = payload_get(p, "tryb")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| "pelny".to_owned());
     out.insert("tryb".to_owned(), Value::String(tryb));
@@ -1872,10 +1775,7 @@ fn watek_pelny(
     baza: &BazaSqlite,
     w: &Map<String, Value>,
 ) -> Result<Map<String, Value>, BladSqlite> {
-    let wid = w
-        .get("id")
-        .map(wartosc_jako_napis)
-        .unwrap_or_default();
+    let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = watek_krotki(w);
     out.insert(
         "utworzony_at".to_owned(),
@@ -1909,10 +1809,7 @@ fn watek_pelny(
         .iter()
         .map(|p| Value::Object(widok_przebiegu(p)))
         .collect();
-    out.insert(
-        "przebiegi_do_ponowienia".to_owned(),
-        Value::Array(ponowienia_val),
-    );
+    out.insert("przebiegi_do_ponowienia".to_owned(), Value::Array(ponowienia_val));
     let karty = db.karty_watku(baza, &wid)?;
     out.insert(
         "karty".to_owned(),
@@ -1931,21 +1828,12 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
         )));
     };
     if !kosz && w.get("usuniety_at").is_some_and(prawdziwa) {
-        return Err(BladAkcji::Http(crate::blad(
-            409,
-            "w_koszu",
-            W_KOSZU_PL,
-            W_KOSZU_EN,
-        )));
+        return Err(BladAkcji::Http(crate::blad(409, "w_koszu", W_KOSZU_PL, W_KOSZU_EN)));
     }
     Ok(w)
 }
 
-fn watek_lub_404(
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-    kosz: bool,
-) -> Result<Map<String, Value>, BladAkcji> {
+fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     if !poprawny_watek(wid) {
         return Err(BladAkcji::Http(crate::blad(
             404,
@@ -1997,10 +1885,7 @@ fn powtorka_watku(
     };
     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = Map::new();
-    out.insert(
-        "watek".to_owned(),
-        Value::Object(watek_pelny(db, baza, &w)?),
-    );
+    out.insert("watek".to_owned(), Value::Object(watek_pelny(db, baza, &w)?));
     if let Some(pow) = powtorka(db, baza, &wid, Some(klucz))? {
         for (k, v) in pow {
             out.insert(k, v);
@@ -2017,7 +1902,7 @@ fn sprawdz_powtorke(wynik: &Map<String, Value>, tekst: &str, podpis: &str) -> Re
         .get("dane")
         .and_then(Value::as_object)
         .and_then(|m| m.get("odcisk_wysylki"))
-        .filter(|v| prawdziwa(*v));
+        .filter(|v| prawdziwa(v));
     let zgodny = match stary {
         Some(Value::String(s)) => s.as_str() == podpis,
         Some(_) => false,
@@ -2081,7 +1966,10 @@ fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
         "kolejka" => matches!(nowy, "kolejka" | "wysylanie" | "dopisany" | "anulowane" | "blad"),
         "wysylanie" => matches!(nowy, "wysylanie" | "kolejka" | "przyjety" | "pracuje" | "zatrzymywanie"),
         "przyjety" => {
-            matches!(nowy, "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie")
+            matches!(
+                nowy,
+                "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie"
+            )
         }
         "pracuje" => matches!(nowy, "pracuje" | "przyjety" | "czeka_na_zgode" | "zatrzymywanie"),
         "czeka_na_ture" => {
@@ -2111,24 +1999,15 @@ fn przejdz(
     let Some(biezacy) = db.przebieg_baza(db.polaczenie(), &pid)? else {
         return Ok(p.clone());
     };
-    let stary = biezacy
-        .get("stan")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let stary = biezacy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
     if hq_rozmowy::STANY_KONCOWE.contains(&stary.as_str()) || !przejscie_dozwolone(&stary, stan) {
         return Ok(biezacy);
     }
-    let powod_stary = biezacy
-        .get("powod")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let powod_stary = biezacy.get("powod").and_then(Value::as_str).unwrap_or("");
     let wstrzymany = powod_stary == "wstrzymane" || powod_stary == "misja";
     if stary == "kolejka"
         && wstrzymany
-        && (stan == "wysylanie"
-            || (stan == "kolejka"
-                && !matches!(powod, Some("wstrzymane") | Some("misja"))))
+        && (stan == "wysylanie" || (stan == "kolejka" && !matches!(powod, Some("wstrzymane") | Some("misja"))))
     {
         return Ok(biezacy);
     }
@@ -2151,20 +2030,17 @@ fn przejdz(
     let Some(nowy) = db.zmien_przebieg(k, &pid, zm)? else {
         return Ok(biezacy);
     };
-    let wid = nowy
-        .get("watek_id")
-        .map(wartosc_jako_napis)
-        .unwrap_or_default();
+    let wid = nowy.get("watek_id").map(wartosc_jako_napis).unwrap_or_default();
     let mut dane_stanu = Map::new();
-    dane_stanu.insert(
-        "przebieg".to_owned(),
-        Value::Object(widok_przebiegu(&nowy)),
-    );
+    dane_stanu.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(&nowy)));
     hub.nadaj("przebieg.stan", Value::Object(dane_stanu), Some(wid.as_str()));
     if hq_rozmowy::STANY_KONCOWE.contains(&stan) {
         let mut dane = Map::new();
         dane.insert("id".to_owned(), Value::String(pid.clone()));
-        dane.insert("watek_id".to_owned(), nowy.get("watek_id").cloned().unwrap_or(Value::Null));
+        dane.insert(
+            "watek_id".to_owned(),
+            nowy.get("watek_id").cloned().unwrap_or(Value::Null),
+        );
         dane.insert("agent".to_owned(), nowy.get("agent").cloned().unwrap_or(Value::Null));
         dane.insert("stan".to_owned(), Value::String(stan.to_owned()));
         dane.insert("blad".to_owned(), nowy.get("blad").cloned().unwrap_or(Value::Null));
@@ -2192,10 +2068,7 @@ fn anuluj_przebieg(
     przejdz(db, k, hub, p, "anulowane", None, pola)
 }
 
-fn praca_trwa(
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-) -> Result<Option<Map<String, Value>>, BladSqlite> {
+fn praca_trwa(db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Option<Map<String, Value>>, BladSqlite> {
     let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true)?;
     let akt: Vec<&Map<String, Value>> = aktywne
         .iter()
@@ -2231,14 +2104,8 @@ fn praca_trwa(
         .iter()
         .map(|k| {
             let mut m = Map::new();
-            m.insert(
-                "task_id".to_owned(),
-                k.get("task_id").cloned().unwrap_or(Value::Null),
-            );
-            m.insert(
-                "stan".to_owned(),
-                k.get("ostatni_stan").cloned().unwrap_or(Value::Null),
-            );
+            m.insert("task_id".to_owned(), k.get("task_id").cloned().unwrap_or(Value::Null));
+            m.insert("stan".to_owned(), k.get("ostatni_stan").cloned().unwrap_or(Value::Null));
             Value::Object(m)
         })
         .collect();
@@ -2285,15 +2152,7 @@ fn wstrzymaj_kolejke(
         if q.get("powod").and_then(Value::as_str) == Some("wstrzymane") {
             continue;
         }
-        przejdz(
-            db,
-            k,
-            hub,
-            &q,
-            "kolejka",
-            Some("wstrzymane"),
-            Map::new(),
-        )?;
+        przejdz(db, k, hub, &q, "kolejka", Some("wstrzymane"), Map::new())?;
     }
     Ok(())
 }
@@ -2324,11 +2183,7 @@ fn zatrzymaj_przebieg(
     let Some(biezacy) = db.przebieg_baza(db.polaczenie(), pid)? else {
         return Ok(());
     };
-    let stan = biezacy
-        .get("stan")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let stan = biezacy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
     if stan == "zatrzymywanie" {
         if biezacy.get("stop_lokalny").is_some_and(prawdziwa) {
             return Ok(());
@@ -2346,7 +2201,14 @@ fn zatrzymaj_przebieg(
         let _ = zmien_przebieg_i_nadaj(db, k, hub, pid, pola)?;
         return Ok(());
     }
-    if ["przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie"].contains(&stan.as_str())
+    if [
+        "przyjety",
+        "pracuje",
+        "czeka_na_ture",
+        "czeka_na_zgode",
+        "zatrzymywanie",
+    ]
+    .contains(&stan.as_str())
     {
         wstrzymaj_kolejke(db, k, hub, &biezacy)?;
         let mut pola = Map::new();
@@ -2465,10 +2327,7 @@ fn do_dopisania(
                 .unwrap_or("rozmowa");
             let zrodlo = p.get("zrodlo").and_then(Value::as_str).unwrap_or("");
             let stan = p.get("stan").and_then(Value::as_str).unwrap_or("");
-            a == agent
-                && rola == "rozmowa"
-                && zrodlo != "nadzor"
-                && hq_rozmowy::STANY_W_LIMICIE.contains(&stan)
+            a == agent && rola == "rozmowa" && zrodlo != "nadzor" && hq_rozmowy::STANY_W_LIMICIE.contains(&stan)
         })
         .collect();
     let Some(p) = akt.into_iter().next() else {
@@ -2492,9 +2351,7 @@ fn do_dopisania(
         }
         return Ok((Some(p), String::new()));
     }
-    if ["pracuje", "czeka_na_ture", "przyjety"].contains(&stan.as_str())
-        && p.get("run_id").is_some_and(prawdziwa)
-    {
+    if ["pracuje", "czeka_na_ture", "przyjety"].contains(&stan.as_str()) && p.get("run_id").is_some_and(prawdziwa) {
         return Ok((Some(p), String::new()));
     }
     Ok((None, "wysylanie".to_owned()))
@@ -2535,10 +2392,7 @@ fn dopisz_zapisany(
     if biezacy.get("stan").and_then(Value::as_str) != Some("kolejka") {
         return Ok(biezacy);
     }
-    let powod = biezacy
-        .get("powod")
-        .and_then(Value::as_str)
-        .unwrap_or("start");
+    let powod = biezacy.get("powod").and_then(Value::as_str).unwrap_or("start");
     if powod == "wstrzymane" || powod == "misja" {
         if biezacy.get("stan").and_then(Value::as_str) == Some("kolejka") {
             ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
@@ -2549,11 +2403,7 @@ fn dopisz_zapisany(
     pola.insert("dopisany_do".to_owned(), Value::String(cel_id));
     let nowy = przejdz(db, k, hub, &biezacy, "dopisany", None, pola)?;
     if nowy.get("stan").and_then(Value::as_str) != Some("dopisany") {
-        let stan = nowy
-            .get("stan")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let stan = nowy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
         if stan == "kolejka" {
             ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
         }
@@ -2698,13 +2548,7 @@ fn wyslij_na_silniku(
         let guard = db.tx_wejscie(&mut *k)?;
         let wynik_tx = (|| -> Result<Map<String, Value>, BladAkcji> {
             let adresaci_val: Vec<Value> = adresaci.iter().cloned().map(Value::String).collect();
-            let zal_val: Vec<Value> = ctx
-                .prz
-                .zalaczniki
-                .iter()
-                .cloned()
-                .map(Value::Object)
-                .collect();
+            let zal_val: Vec<Value> = ctx.prz.zalaczniki.iter().cloned().map(Value::Object).collect();
             let obr_val: Vec<Value> = obrazy.iter().cloned().map(Value::Object).collect();
             let w = db.dodaj_wpis(
                 &mut *k,
@@ -2748,11 +2592,7 @@ fn wyslij_na_silniku(
                     if watek.get("zaplecze").and_then(Value::as_str) != Some("omp") {
                         let _ = db.zapewnij_czlonka(&mut *k, ctx.wid, a, "rozmowa")?;
                     }
-                    let inni: Vec<String> = adresaci
-                        .iter()
-                        .filter(|x| *x != a)
-                        .cloned()
-                        .collect();
+                    let inni: Vec<String> = adresaci.iter().filter(|x| *x != a).cloned().collect();
                     let tekst_a = prosba_wlasciciela(&prosba, &inni, &nazwy);
                     let lancuch = dopisane
                         .get(a)
@@ -2775,10 +2615,7 @@ fn wyslij_na_silniku(
                     )?;
                     nowe.push(q);
                 }
-                let tytul_watku = watek
-                    .get("tytul")
-                    .map(wartosc_jako_napis)
-                    .unwrap_or_default();
+                let tytul_watku = watek.get("tytul").map(wartosc_jako_napis).unwrap_or_default();
                 let zrodlo_tytulu = match watek.get("tytul_zrodlo") {
                     None => "auto",
                     Some(Value::String(s)) => s.as_str(),
@@ -2787,14 +2624,8 @@ fn wyslij_na_silniku(
                 if tytul_watku.is_empty() && zrodlo_tytulu == "auto" {
                     let at = w.get("utworzony_at").and_then(Value::as_f64);
                     let mut data = data_lokalna;
-                    let tytul = hq_rozmowy::tytul_z_tresci(
-                        &tresc,
-                        obrazy.len() as i64,
-                        at,
-                        60,
-                        czas_systemowy(),
-                        &mut data,
-                    );
+                    let tytul =
+                        hq_rozmowy::tytul_z_tresci(&tresc, obrazy.len() as i64, at, 60, czas_systemowy(), &mut data);
                     if !tytul.is_empty() {
                         let mut pola = Map::new();
                         pola.insert("tytul".to_owned(), Value::String(tytul));
@@ -2810,15 +2641,7 @@ fn wyslij_na_silniku(
                     "plik".to_owned()
                 };
                 let at = w.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
-                let _ = db.aktywnosc(
-                    &mut *k,
-                    ctx.wid,
-                    at,
-                    Some(format!("Ty: {podglad}")),
-                    0,
-                    None,
-                    None,
-                )?;
+                let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
                 db.przeczytane(&mut *k, ctx.wid, at)?;
             }
             Ok(w)
@@ -2845,11 +2668,7 @@ fn wyslij_na_silniku(
         let mut w_final = w;
         if !dopisane.is_empty() {
             for i in 0..nowe.len() {
-                let agent = nowe[i]
-                    .get("agent")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let agent = nowe[i].get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
                 if let Some(cel) = dopisane.get(&agent) {
                     let nowy = dopisz_zapisany(db, &mut *k, &ctx.stan.hub, &nowe[i], cel, &mut ostrzezenia)?;
                     nowe[i] = nowy;
@@ -2857,13 +2676,10 @@ fn wyslij_na_silniku(
             }
             let cel_id = nowe
                 .iter()
-                .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(*v)).cloned());
+                .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(v)).cloned());
             if let Some(Value::String(cel_id)) = cel_id {
                 dane.insert("dopisane_do".to_owned(), Value::String(cel_id));
-                let wpis_id = w_final
-                    .get("id")
-                    .map(wartosc_jako_napis)
-                    .unwrap_or_default();
+                let wpis_id = w_final.get("id").map(wartosc_jako_napis).unwrap_or_default();
                 if let Some(nowy_wpis) = db.zmien_dane_wpisu(&mut *k, &wpis_id, &dane)? {
                     w_final = nowy_wpis;
                 }
@@ -2929,10 +2745,7 @@ fn dalej_po_zapisie(
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
         hub.nadaj("watek.zmiana", Value::Object(dane), None);
     }
-    let przebiegi: Vec<Value> = nowe
-        .iter()
-        .map(|p| Value::Object(widok_przebiegu(p)))
-        .collect();
+    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(widok_przebiegu(p))).collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(w));
     out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
@@ -2953,10 +2766,12 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         Ok(g) => g,
         Err(r) => return r,
     };
-    let body = Arc::new(match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_nowy_watek).await {
-        Ok(b) => b,
-        Err(r) => return r,
-    });
+    let body = Arc::new(
+        match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_nowy_watek).await {
+            Ok(b) => b,
+            Err(r) => return r,
+        },
+    );
     let koordynator = if body.koordynator.is_empty() {
         "jarvo".to_owned()
     } else {
@@ -2970,12 +2785,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         Err(_) => return blad_wewnetrzny(),
     };
     if !moze {
-        return crate::blad(
-            422,
-            "zly_koordynator",
-            ZLY_KOORDYNATOR_PL,
-            ZLY_KOORDYNATOR_EN,
-        );
+        return crate::blad(422, "zly_koordynator", ZLY_KOORDYNATOR_PL, ZLY_KOORDYNATOR_EN);
     }
     let mut guard_wpis: Option<TempoGuard> = None;
     let mut podpis: Option<String> = None;
@@ -2992,12 +2802,10 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         podpis = Some(p.clone());
         let klucz = msg.klucz.clone();
         let stan_klon = stan.clone();
-        let jest = match tokio::task::spawn_blocking(
-            move || -> Result<Option<Map<String, Value>>, BladSqlite> {
-                let db = baza_stanu(&stan_klon)?;
-                powtorka_watku(&db, db.polaczenie(), &klucz)
-            },
-        )
+        let jest = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladSqlite> {
+            let db = baza_stanu(&stan_klon)?;
+            powtorka_watku(&db, db.polaczenie(), &klucz)
+        })
         .await
         {
             Ok(Ok(v)) => v,
@@ -3017,10 +2825,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let koord_klon = koordynator.clone();
         let czat = body.czat;
         match tokio::task::spawn_blocking(move || {
-            let msg = body_klon
-                .wiadomosc
-                .as_ref()
-                .expect("wiadomość sprawdzona wcześniej");
+            let msg = body_klon.wiadomosc.as_ref().expect("wiadomość sprawdzona wcześniej");
             przygotuj_wysylke(&stan_klon, msg, &koord_klon, None, czat)
         })
         .await
@@ -3139,9 +2944,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                 }
             }
         }
-        let swiezy = db
-            .watek_baza(db.polaczenie(), &wid)?
-            .unwrap_or(w);
+        let swiezy = db.watek_baza(db.polaczenie(), &wid)?.unwrap_or(w);
         let mut dane_zmiany = Map::new();
         dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&swiezy)));
         stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
@@ -3171,9 +2974,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if nowy_watek {
         guard_watek.keep();
     }
-    if nowy_wpis
-        && let Some(g) = guard_wpis.take()
-    {
+    if nowy_wpis && let Some(g) = guard_wpis.take() {
         g.keep();
     }
     crate::odpowiedz_json(201, &Value::Object(wynik))
@@ -3213,10 +3014,12 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
         Ok(g) => g,
         Err(r) => return r,
     };
-    let body = Arc::new(match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_wyslij_body).await {
-        Ok(b) => b,
-        Err(r) => return r,
-    });
+    let body = Arc::new(
+        match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_wyslij_body).await {
+            Ok(b) => b,
+            Err(r) => return r,
+        },
+    );
     let body_odcisk = body.clone();
     let podpis = match tokio::task::spawn_blocking(move || odcisk_wyslij(&body_odcisk)).await {
         Ok(p) => p,
@@ -3253,10 +3056,7 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
             .unwrap_or("jarvo")
             .to_owned();
         let adresat = if watek_klon.get("rozmowca").is_some_and(prawdziwa) {
-            let klucz = watek_klon
-                .get("rozmowca")
-                .map(wartosc_jako_napis)
-                .unwrap_or_default();
+            let klucz = watek_klon.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
             let db = baza_stanu(&stan_klon)?;
             let rozmowca = db.rozmowca(db.polaczenie(), &klucz)?;
             let Some(r) = rozmowca else {
@@ -3388,8 +3188,7 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
             if archiwum
                 && db
                     .watek_baza(db.polaczenie(), &wid_klon)?
-                    .and_then(|w| w.get("rozmowca").cloned())
-                    .is_some_and(prawdziwa)
+                    .is_some_and(|w| w.get("rozmowca").is_some_and(prawdziwa))
             {
                 return Err(BladAkcji::Http(crate::blad(
                     409,
@@ -3403,14 +3202,9 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
             }
             pola.insert("archiwum".to_owned(), Value::Bool(archiwum));
         }
-        let w = db.zmien(&mut k, &wid_klon, pola)?.ok_or_else(|| {
-            BladAkcji::Http(crate::blad(
-                404,
-                "brak",
-                BRAK_ROZMOWY_PL,
-                BRAK_ROZMOWY_EN,
-            ))
-        })?;
+        let w = db
+            .zmien(&mut k, &wid_klon, pola)?
+            .ok_or_else(|| BladAkcji::Http(crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN)))?;
         let mut dane = Map::new();
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&w)));
         stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane), None);
@@ -3578,14 +3372,9 @@ async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Respons
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        let w = db.przywroc(&mut k, &wid_klon)?.ok_or_else(|| {
-            BladAkcji::Http(crate::blad(
-                404,
-                "brak",
-                BRAK_ROZMOWY_PL,
-                BRAK_ROZMOWY_EN,
-            ))
-        })?;
+        let w = db
+            .przywroc(&mut k, &wid_klon)?
+            .ok_or_else(|| BladAkcji::Http(crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN)))?;
         let mut dane = Map::new();
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&w)));
         stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane), None);
@@ -3796,10 +3585,7 @@ struct ZaleznosciRust<'a> {
 }
 
 fn nie_obslugiwane() -> BladZ {
-    BladZ(RdzBlad::komunikat(
-        Rodzaj::Runtime,
-        "odczyt tylko do odczytu",
-    ))
+    BladZ(RdzBlad::komunikat(Rodzaj::Runtime, "odczyt tylko do odczytu"))
 }
 
 impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
@@ -3825,9 +3611,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
 
     fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, BladZ> {
         let lista = Value::Array(wpisy.to_vec());
-        self.agenci
-            .rozmowcy(Some(&lista), self.tryb)
-            .map_err(BladZ::from)
+        self.agenci.rozmowcy(Some(&lista), self.tryb).map_err(BladZ::from)
     }
 
     fn db_zsynchronizuj_rozmowcow(&mut self, _lista: &[Value]) -> Result<Value, BladZ> {
@@ -3856,11 +3640,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         Err(nie_obslugiwane())
     }
 
-    fn db_dodaj_raport(
-        &mut self,
-        _wid: &str,
-        _raport: hq_rozmowcy::RaportDoDodania,
-    ) -> Result<Value, BladZ> {
+    fn db_dodaj_raport(&mut self, _wid: &str, _raport: hq_rozmowcy::RaportDoDodania) -> Result<Value, BladZ> {
         Err(nie_obslugiwane())
     }
 
@@ -3872,10 +3652,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
 
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladZ> {
         let baza = self.db.polaczenie();
-        let lista = self
-            .db
-            .sesje_watku(baza, wid, Some(agent), None)
-            .map_err(BladZ::from)?;
+        let lista = self.db.sesje_watku(baza, wid, Some(agent), None).map_err(BladZ::from)?;
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
@@ -3954,12 +3731,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         false
     }
 
-    fn wpis_atrybut(
-        &mut self,
-        w: &hq_omp_sesje::Wpis,
-        nazwa: &str,
-        _domyslny: Option<&Value>,
-    ) -> Result<Value, BladZ> {
+    fn wpis_atrybut(&mut self, w: &hq_omp_sesje::Wpis, nazwa: &str, _domyslny: Option<&Value>) -> Result<Value, BladZ> {
         Ok(match nazwa {
             "klucz" => Value::String(w.klucz.clone()),
             "nazwa" => Value::String(w.nazwa.clone()),
@@ -3995,11 +3767,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
     }
 }
 
-fn lista_rozmowcow(
-    db: &Rozmowy<BazaSqlite>,
-    home: &Path,
-    tryb: bool,
-) -> Result<Vec<Value>, BladAkcji> {
+fn lista_rozmowcow(db: &Rozmowy<BazaSqlite>, home: &Path, tryb: bool) -> Result<Vec<Value>, BladAkcji> {
     let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
     let agenci_json = jarvo_dir.join("state").join("agenci.json");
     let agenci = Agenci::nowy(fleet_file(home), agenci_json);
@@ -4036,10 +3804,7 @@ fn lista_rozmowcow(
                 Err(_) => return Err(BladAkcji::Http(blad_wewnetrzny())),
             }
         };
-        let klucz = r
-            .get("klucz")
-            .map(wartosc_jako_napis)
-            .unwrap_or_default();
+        let klucz = r.get("klucz").map(wartosc_jako_napis).unwrap_or_default();
         stan.stany.insert(klucz, st);
     }
     match hq_rozmowcy::lista(&mut stan, &mut z) {
