@@ -11,9 +11,9 @@ publish = false
 [workspace.dependencies]
 jarvo-rdzen = { path = "jarvo-rdzen" }
 libc = "0.2.192"
- pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
- pyo3-build-config = "0.30.1"
- rusqlite = { version = "0.32", features = ["bundled"] }
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
+pyo3-build-config = "0.30.1"
+rusqlite = { version = "0.32", features = ["bundled"] }
 # preserve_order: kolejność kluczy jak w dict z json.loads (instalator idzie po narzędziach w kolejności manifestu);
 # float_roundtrip: liczby zmiennoprzecinkowe odczytane dokładnie jak w Pythonie
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

@@ -14,7 +14,7 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
@@ -36,6 +36,10 @@ pub const KARTA: &str = r"t_[0-9a-f]{4,32}";
 pub const PLIK_ODWOLANYCH: [&str; 3] = ["jarvo", "state", "odwolane-zadania.json"];
 /// Sekundy na SIGTERM przy odwołaniu, potem SIGKILL całego scope'a.
 pub const CZAS_NA_KONIEC: f64 = 4.0;
+/// Łączny czas czekania na zajętą bazę kanbana (jak `timeout=2` w Pythonie).
+const CZAS_NA_BAZE: Duration = Duration::from_secs(2);
+/// Najdłuższy odcinek czekania na zwolnienie bazy; między odcinkami sprawdzamy sygnał.
+const ODCINEK_CZEKANIA: Duration = Duration::from_millis(100);
 
 /// Początki bloków cyfr dziesiętnych Unicode (kategoria Nd, Unicode 15.0): Python `\d` i `int`/`float` znają je
 /// wszystkie, po 10 kolejnych znaków na blok.
@@ -58,6 +62,9 @@ pub type Spij<'a, E> = dyn FnMut(f64) -> Result<(), E> + 'a;
 pub type Zegar<'a, E> = dyn FnMut() -> Result<f64, E> + 'a;
 /// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
 pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
+/// Czekanie z przerwaniem sygnałem: `None` sprawdza sygnał, `Some(sekundy)` śpi (w wiązaniu bez GIL) i sprawdza
+/// sygnał.
+pub type Czekanie<'a, E> = dyn FnMut(Option<f64>) -> Result<(), E> + 'a;
 
 /// Kod wyjścia i wyjście `subprocess.CompletedProcess` (to, czego używają `scope_kart` i `sprzataj`).
 #[derive(Debug, Clone, PartialEq)]
@@ -103,6 +110,12 @@ pub fn systemctl() -> Option<OsString> {
 
 /// `kanban.db` tablicy domyślnej (korzeń danych) i tablic w `kanban/boards/<tablica>/`.
 pub fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
+    let mut przerwanie = || Ok::<(), ()>(());
+    bazy_kanbana_z_przerwaniem(dane, &mut przerwanie).unwrap_or_default()
+}
+
+/// Jak `bazy_kanbana`, z przerwaniem sprawdzanym między wpisami katalogu tablic.
+pub fn bazy_kanbana_z_przerwaniem<E>(dane: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<PathBuf>, E> {
     let dane = system::pathlib(dane.as_os_str());
     let mut bazy = Vec::new();
     let domyslna = zlacz(&dane, "kanban.db");
@@ -113,6 +126,7 @@ pub fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
     let mut z_tablic = Vec::new();
     if let Ok(wpisy) = fs::read_dir(&boards) {
         for wpis in wpisy.flatten() {
+            przerwanie()?;
             let kandydat = system::pathlib(wpis.path().join("kanban.db").as_os_str());
             if kandydat.is_file() {
                 z_tablic.push(kandydat);
@@ -121,7 +135,7 @@ pub fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
     }
     z_tablic.sort_by_key(|p| system::normcase(p.as_os_str()));
     bazy.extend(z_tablic);
-    bazy
+    Ok(bazy)
 }
 
 fn wartosc_cyfry(z: char) -> Option<u32> {
@@ -252,60 +266,130 @@ enum WynikBazy {
     Koniec(Option<f64>),
 }
 
-fn koniec_w_bazie(baza: &Path, karta: &str, przebieg: &str) -> Result<WynikBazy, ()> {
-    let baza = system::pathlib(baza.as_os_str());
-    let polaczenie = Connection::open_with_flags(
-        &baza,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|_| ())?;
-    polaczenie.busy_timeout(Duration::from_secs(2)).map_err(|_| ())?;
+enum BladProby {
+    Zajeta,
+    Nieczytelna,
+}
+
+fn blad_proby(blad: rusqlite::Error) -> BladProby {
+    match blad {
+        rusqlite::Error::SqliteFailure(err, _) if err.code == rusqlite::ErrorCode::DatabaseBusy => BladProby::Zajeta,
+        _ => BladProby::Nieczytelna,
+    }
+}
+
+fn koniec_w_bazie_proba(baza: &Path, karta: &str, przebieg: &str, numer: Option<i64>) -> Result<WynikBazy, BladProby> {
+    let polaczenie =
+        Connection::open_with_flags(baza, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(blad_proby)?;
     if przebieg == "missing" {
         let mut zapytanie = polaczenie
             .prepare("SELECT status, completed_at FROM tasks WHERE id = ?")
-            .map_err(|_| ())?;
-        let mut wiersze = zapytanie.query(params![karta]).map_err(|_| ())?;
-        let Some(wiersz) = wiersze.next().map_err(|_| ())? else {
+            .map_err(blad_proby)?;
+        let mut wiersze = zapytanie.query(params![karta]).map_err(blad_proby)?;
+        let Some(wiersz) = wiersze.next().map_err(blad_proby)? else {
             return Ok(WynikBazy::BrakWiersza);
         };
-        let status = wiersz.get_ref(0).map_err(|_| ())?;
-        let zakonczono = wiersz.get_ref(1).map_err(|_| ())?;
-        let status_tekst = tekst_sqlita(&status)?;
-        let _ = tekst_sqlita(&zakonczono)?;
+        let status = wiersz.get_ref(0).map_err(|_| BladProby::Nieczytelna)?;
+        let zakonczono = wiersz.get_ref(1).map_err(|_| BladProby::Nieczytelna)?;
+        let status_tekst = tekst_sqlita(&status).map_err(|_| BladProby::Nieczytelna)?;
+        let _ = tekst_sqlita(&zakonczono).map_err(|_| BladProby::Nieczytelna)?;
         let zamknieta = status_tekst.is_some_and(|s| STANY_ZAMKNIETE.contains(&s));
         if zamknieta && prawdziwa_sqlita(&zakonczono) {
-            Ok(WynikBazy::Koniec(Some(float_sqlita(&zakonczono)?)))
+            Ok(WynikBazy::Koniec(Some(
+                float_sqlita(&zakonczono).map_err(|_| BladProby::Nieczytelna)?,
+            )))
         } else {
             Ok(WynikBazy::Koniec(None))
         }
     } else {
-        let numer = int_python(przebieg).ok_or(())?;
+        let numer = numer.ok_or(BladProby::Nieczytelna)?;
         let mut zapytanie = polaczenie
             .prepare("SELECT ended_at FROM task_runs WHERE id = ? AND task_id = ?")
-            .map_err(|_| ())?;
-        let mut wiersze = zapytanie.query(params![numer, karta]).map_err(|_| ())?;
-        let Some(wiersz) = wiersze.next().map_err(|_| ())? else {
+            .map_err(blad_proby)?;
+        let mut wiersze = zapytanie.query(params![numer, karta]).map_err(blad_proby)?;
+        let Some(wiersz) = wiersze.next().map_err(blad_proby)? else {
             return Ok(WynikBazy::BrakWiersza);
         };
-        let koniec = wiersz.get_ref(0).map_err(|_| ())?;
-        let _ = tekst_sqlita(&koniec)?;
+        let koniec = wiersz.get_ref(0).map_err(|_| BladProby::Nieczytelna)?;
+        let _ = tekst_sqlita(&koniec).map_err(|_| BladProby::Nieczytelna)?;
         if prawdziwa_sqlita(&koniec) {
-            Ok(WynikBazy::Koniec(Some(float_sqlita(&koniec)?)))
+            Ok(WynikBazy::Koniec(Some(
+                float_sqlita(&koniec).map_err(|_| BladProby::Nieczytelna)?,
+            )))
         } else {
             Ok(WynikBazy::Koniec(None))
         }
     }
 }
 
-/// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
-pub fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option<f64> {
-    for baza in bazy {
-        match koniec_w_bazie(baza, karta, przebieg) {
-            Ok(WynikBazy::BrakWiersza) | Err(()) => continue,
-            Ok(WynikBazy::Koniec(wynik)) => return wynik,
+fn koniec_w_bazie<E>(
+    baza: &Path,
+    karta: &str,
+    przebieg: &str,
+    czekanie: &mut Czekanie<'_, E>,
+) -> Result<Option<WynikBazy>, E> {
+    let numer = if przebieg == "missing" {
+        None
+    } else {
+        match int_python(przebieg) {
+            Some(numer) => Some(numer),
+            None => return Ok(None),
+        }
+    };
+    let baza = system::pathlib(baza.as_os_str());
+    let termin = Instant::now() + CZAS_NA_BAZE;
+    let mut pierwsza = true;
+    loop {
+        if !pierwsza {
+            czekanie(None)?;
+            let teraz = Instant::now();
+            if teraz >= termin {
+                return Ok(None);
+            }
+            let odcinek = termin.saturating_duration_since(teraz).min(ODCINEK_CZEKANIA);
+            czekanie(Some(odcinek.as_secs_f64()))?;
+            if Instant::now() >= termin {
+                return Ok(None);
+            }
+        }
+        pierwsza = false;
+        match koniec_w_bazie_proba(&baza, karta, przebieg, numer) {
+            Ok(wynik) => return Ok(Some(wynik)),
+            Err(BladProby::Nieczytelna) => return Ok(None),
+            Err(BladProby::Zajeta) => {}
         }
     }
-    None
+}
+
+/// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
+pub fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option<f64> {
+    let mut czekanie = |sekundy: Option<f64>| -> Result<(), ()> {
+        if let Some(sekundy) = sekundy {
+            std::thread::sleep(Duration::from_secs_f64(sekundy));
+        }
+        Ok(())
+    };
+    koniec_przebiegu_z_przerwaniem(bazy, karta, przebieg, &mut czekanie)
+        .ok()
+        .flatten()
+}
+
+/// Czas końca przebiegu z przerwaniem między bazami; na zajętą bazę czeka do 2 s odcinkami do 100 ms.
+pub fn koniec_przebiegu_z_przerwaniem<E>(
+    bazy: &[PathBuf],
+    karta: &str,
+    przebieg: &str,
+    czekanie: &mut Czekanie<'_, E>,
+) -> Result<Option<f64>, E> {
+    for baza in bazy {
+        czekanie(None)?;
+        match koniec_w_bazie(baza, karta, przebieg, czekanie)? {
+            Some(WynikBazy::BrakWiersza) | None => continue,
+            Some(WynikBazy::Koniec(wynik)) => return Ok(wynik),
+        }
+    }
+    Ok(None)
 }
 
 /// Zadania odwołane przez właściciela: {numer: {"t": epoch, "powod": str}} (tylko wartości będące słownikami).
@@ -676,7 +760,33 @@ pub fn sprzataj<E, U: Uruchom<E>>(
 where
     E: From<Blad>,
 {
-    let bazy = bazy_kanbana(dane);
+    let mut czekanie = |sekundy: Option<f64>| -> Result<(), E> {
+        if let Some(sekundy) = sekundy {
+            std::thread::sleep(Duration::from_secs_f64(sekundy));
+        }
+        Ok(())
+    };
+    sprzataj_z_przerwaniem(dane, teraz, zapas, systemctl, uruchom, czas, &mut czekanie)
+}
+
+/// Jak `sprzataj`, z przerwaniem między kolejnymi zadaniami, bazami i wpisami katalogu tablic oraz czekaniem bez GIL
+/// na zajętą bazę (`czekanie`).
+pub fn sprzataj_z_przerwaniem<E, U: Uruchom<E>>(
+    dane: &Path,
+    teraz: Option<f64>,
+    zapas: f64,
+    systemctl: &mut Systemctl<'_, E>,
+    uruchom: &mut U,
+    czas: &mut Czas<'_, E>,
+    czekanie: &mut Czekanie<'_, E>,
+) -> Result<Vec<(String, f64)>, E>
+where
+    E: From<Blad>,
+{
+    let bazy = {
+        let mut przerwanie = || czekanie(None);
+        bazy_kanbana_z_przerwaniem(dane, &mut przerwanie)?
+    };
     let systemctl_pierwszy = systemctl()?;
     if bazy.is_empty() || systemctl_pierwszy.is_none() {
         return Ok(Vec::new());
@@ -689,10 +799,11 @@ where
     let stop = odwolane(dane);
     let systemctl_sciezka = systemctl_pierwszy.unwrap_or_default();
     for nazwa in scope_kart(systemctl, uruchom)? {
+        czekanie(None)?;
         let Some((karta, przebieg)) = dopasuj_scope(&nazwa) else {
             continue;
         };
-        let mut koniec = koniec_przebiegu(&bazy, karta, przebieg);
+        let mut koniec = koniec_przebiegu_z_przerwaniem(&bazy, karta, przebieg, czekanie)?;
         if let Some(wpis) = stop.get(karta) {
             let t = match wpis.get("t") {
                 Some(v) if prawdziwa(v) => float_json(v).map_err(E::from)?,
@@ -822,6 +933,7 @@ mod testy {
         kod_stopu: i64,
         blad_stopu: bool,
         blad_killa: bool,
+        po_stopie: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     }
 
     impl Systemd {
@@ -834,6 +946,7 @@ mod testy {
                 kod_stopu: 0,
                 blad_stopu: false,
                 blad_killa: false,
+                po_stopie: None,
             }
         }
 
@@ -876,6 +989,9 @@ mod testy {
                     self.zatrzymane.push(nazwa.clone());
                     if !self.uparte.contains(&nazwa) {
                         self.scope.retain(|s| s != &nazwa);
+                    }
+                    if let Some(flaga) = &self.po_stopie {
+                        flaga.set(true);
                     }
                 }
                 return Ok(WynikUruchomienia {
@@ -950,6 +1066,31 @@ mod testy {
         let t2 = Katalog::nowy();
         fs::create_dir_all(t2.sciezka().join("kanban.db")).unwrap();
         assert!(bazy_kanbana(t2.sciezka()).is_empty());
+    }
+
+    #[test]
+    fn bazy_kanbana_przerwanie_miedzy_wpisami() {
+        let t = Katalog::nowy();
+        let dane = t.sciezka();
+        for nazwa in ["a", "b", "c"] {
+            let katalog = dane.join("kanban").join("boards").join(nazwa);
+            fs::create_dir_all(&katalog).unwrap();
+            fs::write(katalog.join("kanban.db"), b"x").unwrap();
+        }
+        let wywolania = std::cell::Cell::new(0usize);
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania.set(wywolania.get() + 1);
+            if wywolania.get() == 2 {
+                Err(Blad::komunikat(Rodzaj::Nieosiagalne, "ctrl-c"))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = bazy_kanbana_z_przerwaniem(dane, &mut przerwanie);
+        assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        assert_eq!(wywolania.get(), 2);
+        let mut przerwanie = || Ok::<(), ()>(());
+        assert_eq!(bazy_kanbana_z_przerwaniem(dane, &mut przerwanie).unwrap().len(), 3);
     }
 
     #[test]
@@ -1035,6 +1176,93 @@ mod testy {
         assert_eq!(int_python("_1"), None);
         assert_eq!(int_python("1_"), None);
         assert_eq!(int_python(""), None);
+    }
+
+    #[test]
+    fn koniec_przebiegu_przerwanie_miedzy_bazami() {
+        let t = Katalog::nowy();
+        let db1 = t.sciezka().join("a.db");
+        let db2 = t.sciezka().join("b.db");
+        baza(&db1, &[], &[]);
+        baza(&db2, &[("t_bb", "done", Some(1900))], &[]);
+        let wywolania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            assert!(sekundy.is_none());
+            wywolania.set(wywolania.get() + 1);
+            if wywolania.get() == 2 {
+                Err(Blad::komunikat(Rodzaj::Nieosiagalne, "ctrl-c"))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik =
+            koniec_przebiegu_z_przerwaniem::<Blad>(&[db1.clone(), db2.clone()], "t_bb", "missing", &mut czekanie);
+        assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        assert_eq!(wywolania.get(), 2);
+    }
+
+    #[test]
+    fn koniec_przebiegu_zajeta_baza_przerywana_przed_sekunda() {
+        let t = Katalog::nowy();
+        let db = t.sciezka().join("kanban.db");
+        baza(&db, &[("t_aa", "done", Some(900))], &[]);
+        let blokada = Connection::open(&db).unwrap();
+        blokada
+            .execute_batch("BEGIN EXCLUSIVE; INSERT INTO tasks VALUES ('t_lock', 'done', 1);")
+            .unwrap();
+        let start = Instant::now();
+        let czekania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            if let Some(sekundy) = sekundy {
+                czekania.set(czekania.get() + 1);
+                assert!(sekundy > 0.0 && sekundy <= 0.100_001, "odcinek {sekundy}");
+                std::thread::sleep(Duration::from_secs_f64(sekundy));
+            }
+            if czekania.get() >= 1 && start.elapsed() >= Duration::from_millis(100) {
+                Err(Blad::komunikat(Rodzaj::Nieosiagalne, "ctrl-c"))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = koniec_przebiegu_z_przerwaniem::<Blad>(&[db.clone()], "t_aa", "missing", &mut czekanie);
+        assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        let uplynelo = start.elapsed();
+        assert!(uplynelo < Duration::from_secs(1), "czekanie trwało {uplynelo:?}");
+        assert!(czekania.get() >= 1);
+        drop(blokada);
+    }
+
+    #[test]
+    fn koniec_przebiegu_nie_ponawia_innych_bledow() {
+        let t = Katalog::nowy();
+        let zla = t.sciezka().join("zla.db");
+        fs::write(&zla, b"to nie sqlite").unwrap();
+        let czekania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            if sekundy.is_some() {
+                czekania.set(czekania.get() + 1);
+            }
+            Ok(())
+        };
+        let wynik = koniec_przebiegu_z_przerwaniem::<Blad>(&[zla], "t_aa", "missing", &mut czekanie);
+        assert_eq!(wynik.unwrap(), None);
+        assert_eq!(czekania.get(), 0);
+
+        let db = t.sciezka().join("kanban.db");
+        baza(&db, &[("t_aa", "done", Some(900))], &[]);
+        let blokada = Connection::open(&db).unwrap();
+        blokada.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let czekania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            if sekundy.is_some() {
+                czekania.set(czekania.get() + 1);
+            }
+            Ok(())
+        };
+        let wynik = koniec_przebiegu_z_przerwaniem::<Blad>(&[db], "t_aa", "abc", &mut czekanie);
+        assert_eq!(wynik.unwrap(), None);
+        assert_eq!(czekania.get(), 0);
+        drop(blokada);
     }
 
     #[test]
@@ -1606,6 +1834,85 @@ mod testy {
         let wynik = sprzataj_z(t.sciezka(), &mut systemd, TERAZ).unwrap();
         assert_eq!(zatrzymane_nazwy(&wynik), ["hermes-worker-kanban-t_aa-run-272.scope"]);
         assert_eq!(wynik[0].1, 125.0);
+    }
+
+    #[test]
+    fn sprzataj_przerwanie_miedzy_zadaniami() {
+        let t = Katalog::nowy();
+        baza(
+            &t.sciezka().join("kanban.db"),
+            &[],
+            &[
+                (1, "t_aa", Some(TERAZ as i64 - 900)),
+                (2, "t_bb", Some(TERAZ as i64 - 900)),
+            ],
+        );
+        let scope = [
+            "hermes-worker-kanban-t_aa-run-1.scope",
+            "hermes-worker-kanban-t_bb-run-2.scope",
+        ];
+        let flaga = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut systemd = Systemd::nowy(&scope);
+        systemd.po_stopie = Some(flaga.clone());
+        let wywolania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            assert!(sekundy.is_none());
+            wywolania.set(wywolania.get() + 1);
+            if flaga.get() {
+                Err(Blad::komunikat(Rodzaj::Nieosiagalne, "ctrl-c"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut systemctl = systemctl_present;
+        let mut czas = || Ok::<f64, Blad>(0.0);
+        let wynik = sprzataj_z_przerwaniem::<Blad, _>(
+            t.sciezka(),
+            Some(TERAZ),
+            ZAPAS,
+            &mut systemctl,
+            &mut systemd,
+            &mut czas,
+            &mut czekanie,
+        );
+        assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        assert_eq!(systemd.zatrzymane, [scope[0]]);
+        assert_eq!(systemd.scope, [scope[1]]);
+        assert_eq!(wywolania.get(), 3);
+    }
+
+    #[test]
+    fn sprzataj_przerwanie_z_bazy_idzie_dalej() {
+        let t = Katalog::nowy();
+        baza(
+            &t.sciezka().join("kanban.db"),
+            &[],
+            &[(1, "t_aa", Some(TERAZ as i64 - 900))],
+        );
+        let mut systemd = Systemd::nowy(&["hermes-worker-kanban-t_aa-run-1.scope"]);
+        let mut systemctl = systemctl_present;
+        let mut czas = || Ok::<f64, Blad>(0.0);
+        let wywolania = std::cell::Cell::new(0usize);
+        let mut czekanie = |sekundy: Option<f64>| -> Result<(), Blad> {
+            assert!(sekundy.is_none());
+            wywolania.set(wywolania.get() + 1);
+            if wywolania.get() == 2 {
+                Err(Blad::komunikat(Rodzaj::Nieosiagalne, "ctrl-c"))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = sprzataj_z_przerwaniem::<Blad, _>(
+            t.sciezka(),
+            Some(TERAZ),
+            ZAPAS,
+            &mut systemctl,
+            &mut systemd,
+            &mut czas,
+            &mut czekanie,
+        );
+        assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        assert!(systemd.zatrzymane.is_empty());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::time::Duration;
 
 use jarvo_rdzen::sprzatanie_kart as rdzen;
 use jarvo_rdzen::sprzatanie_kart::{BladUruchomienia, Uruchom, WynikUruchomienia};
@@ -121,7 +122,8 @@ fn czas_py(py: Python<'_>) -> Result<f64, BladWywolania> {
 #[pyfunction]
 fn bazy_kanbana<'py>(py: Python<'py>, dane: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let dane = sciezka_z(dane)?;
-    let bazy = rdzen::bazy_kanbana(&dane);
+    let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
+    let bazy = rdzen::bazy_kanbana_z_przerwaniem(&dane, &mut przerwanie).map_err(|e| e.0)?;
     PyList::new(
         py,
         bazy.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
@@ -130,12 +132,18 @@ fn bazy_kanbana<'py>(py: Python<'py>, dane: &Bound<'py, PyAny>) -> PyResult<Boun
 
 /// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
 #[pyfunction]
-fn koniec_przebiegu(bazy: &Bound<'_, PyAny>, karta: &str, przebieg: &str) -> PyResult<Option<f64>> {
+fn koniec_przebiegu(py: Python<'_>, bazy: &Bound<'_, PyAny>, karta: &str, przebieg: &str) -> PyResult<Option<f64>> {
     let mut lista = Vec::new();
     for element in bazy.try_iter()? {
         lista.push(sciezka_z(&element?)?);
     }
-    Ok(rdzen::koniec_przebiegu(&lista, karta, przebieg))
+    let mut czekanie = |sekundy: Option<f64>| -> Result<(), BladWywolania> {
+        if let Some(sekundy) = sekundy {
+            py.detach(move || std::thread::sleep(Duration::from_secs_f64(sekundy)));
+        }
+        py.check_signals().map_err(BladWywolania)
+    };
+    rdzen::koniec_przebiegu_z_przerwaniem::<BladWywolania>(&lista, karta, przebieg, &mut czekanie).map_err(|e| e.0)
 }
 
 /// `shutil.which("systemctl", path="/usr/bin:/bin")`.
@@ -250,7 +258,21 @@ fn sprzataj(
         funkcja: uruchom.bind(py).clone(),
     };
     let mut czas = || czas_py(py);
-    let wynik = rdzen::sprzataj::<BladWywolania, _>(&dane, teraz, zapas, &mut systemctl, &mut wywolanie, &mut czas);
+    let mut czekanie = |sekundy: Option<f64>| -> Result<(), BladWywolania> {
+        if let Some(sekundy) = sekundy {
+            py.detach(move || std::thread::sleep(Duration::from_secs_f64(sekundy)));
+        }
+        py.check_signals().map_err(BladWywolania)
+    };
+    let wynik = rdzen::sprzataj_z_przerwaniem::<BladWywolania, _>(
+        &dane,
+        teraz,
+        zapas,
+        &mut systemctl,
+        &mut wywolanie,
+        &mut czas,
+        &mut czekanie,
+    );
     wynik.map_err(|e| e.0)
 }
 
