@@ -1,0 +1,458 @@
+//! Wiązanie `jarvo.jarvo_rdzen.hq_agenci`: lista agentów aplikacji Jarvo (jarvo-rdzen `hq_agenci`).
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
+
+use jarvo_rdzen::hq_agenci as rdzen;
+use jarvo_rdzen::system;
+use pyo3::exceptions::{PyNameError, PyRuntimeError, PyTypeError};
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBool, PyDict, PyModule, PySet, PyString, PyTuple, PyType};
+use serde_json::Value;
+
+use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+
+pub const OPIS: &str = "Lista agentów aplikacji Jarvo: flota z fleet.json wtyczki i agenci testowi z agenci.json \
+                        przy JARVO_E2E=1; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_agenci.rs).";
+
+static BRAK_ARGUMENTU: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static E2E_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+fn zajmij<'a, T>(py: Python<'_>, m: &'a Mutex<T>) -> PyResult<MutexGuard<'a, T>> {
+    loop {
+        match m.try_lock() {
+            Ok(g) => return Ok(g),
+            Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
+            Err(TryLockError::WouldBlock) => {
+                py.detach(|| std::thread::sleep(Duration::from_micros(100)));
+                py.check_signals()?;
+            }
+        }
+    }
+}
+
+fn brak_argumentu() -> Py<PyAny> {
+    Python::attach(|py| match BRAK_ARGUMENTU.get(py) {
+        Some(o) => o.clone_ref(py),
+        None => py.None(),
+    })
+}
+
+fn czy_brak(py: Python<'_>, obj: &Py<PyAny>) -> bool {
+    BRAK_ARGUMENTU.get(py).is_some_and(|b| obj.as_ptr() == b.as_ptr())
+}
+
+fn wartosc_do_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
+    Ok(z_json(py, v)?.unbind())
+}
+
+fn lista_do_py(py: Python<'_>, v: Vec<Value>) -> PyResult<Py<PyAny>> {
+    wartosc_do_py(py, &Value::Array(v))
+}
+
+/// Wywołuje `e2e()` z Pythona poza zamkiem `Agenci` i sprowadza wynik do `bool` jak `bool(...)`.
+fn wywolaj_e2e(py: Python<'_>, e2e: &Py<PyAny>) -> PyResult<bool> {
+    e2e.bind(py).call0()?.is_truthy()
+}
+
+/// `e2e()`: `os.environ.get("JARVO_E2E") == "1"`.
+#[pyfunction]
+fn e2e(py: Python<'_>) -> PyResult<bool> {
+    let environ = py.import("os")?.getattr("environ")?;
+    let wartosc = environ.call_method1("get", ("JARVO_E2E",))?;
+    let tekst = wartosc
+        .cast::<PyString>()
+        .ok()
+        .map(|s| s.to_string_lossy().into_owned());
+    Ok(rdzen::e2e_z_wartosci(tekst.as_deref()))
+}
+
+/// Agenci floty w kształcie aplikacji.
+#[pyfunction]
+fn z_floty(py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let v = wartosc_py(dane)?;
+    let wynik = rdzen::z_floty(&v).map_err(|b| wyjatek(py, b))?;
+    lista_do_py(py, wynik)
+}
+
+/// Wpisy `"test": true` z agenci.json; mutuje `zajete` jak Pythonowe `set.update`.
+#[pyfunction]
+fn testowi(py: Python<'_>, dane: &Bound<'_, PyAny>, zajete: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let v = wartosc_py(dane)?;
+    let mut zbior = HashSet::new();
+    if v.is_object() {
+        for el in zajete.try_iter()? {
+            let el = el?;
+            if let Ok(s) = el.cast::<PyString>() {
+                zbior.insert(s.to_string_lossy().into_owned());
+            }
+        }
+    }
+    let wynik = rdzen::testowi(&v, &mut zbior).map_err(|b| wyjatek(py, b))?;
+    for a in &wynik {
+        for pole in ["handle", "name"] {
+            if let Some(Value::String(s)) = a.get(pole) {
+                zajete.call_method1("add", (s.as_str(),))?;
+            }
+        }
+    }
+    lista_do_py(py, wynik)
+}
+
+/// Rozmówcy z floty i nakładki.
+#[pyfunction]
+fn rozmowcy_floty(py: Python<'_>, lista: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let v = wartosc_py(lista)?;
+    let wynik = rdzen::rozmowcy_floty(&v).map_err(|b| wyjatek(py, b))?;
+    lista_do_py(py, wynik)
+}
+
+/// Rozmówcy z sesje.json.
+#[pyfunction]
+fn rozmowcy_sesji(py: Python<'_>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    let v = wartosc_py(wpisy)?;
+    let wynik = rdzen::rozmowcy_sesji(&v).map_err(|b| wyjatek(py, b))?;
+    lista_do_py(py, wynik)
+}
+
+/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok wtyczki przez `spec_from_file_location`.
+fn modul_sasiada<'py>(py: Python<'py>, plik: &Path, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+    let klucz = format!("jarvo_hq_{nazwa}");
+    let sys = py.import("sys")?;
+    let modules = sys.getattr("modules")?;
+    if let Ok(d) = modules.cast::<PyDict>()
+        && let Some(m) = d.get_item(klucz.as_str())?
+        && !m.is_none()
+    {
+        return Ok(m);
+    }
+    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
+    let util = py.import("importlib.util")?;
+    let spec = util
+        .getattr("spec_from_file_location")?
+        .call1((klucz.as_str(), sciezka_py(py, &sciezka)?))?;
+    let modul = util.getattr("module_from_spec")?.call1((&spec,))?;
+    modules.set_item(klucz.as_str(), &modul)?;
+    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
+    Ok(modul)
+}
+
+/// Wiąże ścieżki i klasę `Agenci` z konkretnym importem wtyczki (moduł dostaje własne stałe i podklasę).
+/// `__file__` czyta z przekazanego słownika `globals` wtyczki.
+#[pyfunction]
+fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
+    let globals = globals.cast::<PyDict>()?;
+    let plik_obj = globals
+        .get_item("__file__")?
+        .ok_or_else(|| PyNameError::new_err("name '__file__' is not defined"))?;
+    let plik_pb = sciezka_z(&plik_obj)?;
+    let plik_pb = system::pathlib(plik_pb.as_os_str());
+    let sciezki_mod = modul_sasiada(py, &plik_pb, "sciezki")?;
+    let home_obj = sciezki_mod.getattr("korzen_danych")?.call0()?;
+    let home_pb = sciezka_z(&home_obj)?;
+    let os = py.import("os")?;
+    let environ = os.getattr("environ")?;
+    let wartosc = environ.call_method1("get", ("JARVO_DATA_DIR",))?;
+    let env_path = if wartosc.is_none() {
+        None
+    } else {
+        Some(sciezka_z(&wartosc)?)
+    };
+    let s = rdzen::sciezki(&plik_pb, &home_pb, env_path.as_deref()).map_err(|b| wyjatek(py, b))?;
+    let home_py = sciezka_py(py, &s.home)?;
+    let jarvo_py = sciezka_py(py, &s.jarvo_dir)?;
+    let agenci_py = sciezka_py(py, &s.agenci_json)?;
+    let fleet_py = sciezka_py(py, &s.fleet_json)?;
+    globals.set_item("HOME", &home_py)?;
+    globals.set_item("JARVO_DIR", &jarvo_py)?;
+    globals.set_item("AGENCI_JSON", &agenci_py)?;
+    globals.set_item("FLEET_JSON", &fleet_py)?;
+    let e2e_obj = match globals.get_item("e2e")? {
+        Some(v) => v,
+        None => match E2E_FN.get(py) {
+            Some(f) => f.clone_ref(py).into_bound(py),
+            None => return Err(PyRuntimeError::new_err("brak funkcji e2e")),
+        },
+    };
+    let modul_nazwa: String = globals
+        .get_item("__name__")?
+        .and_then(|v| v.extract::<String>().ok())
+        .unwrap_or_else(|| "jarvo_hq_agenci".to_string());
+    let ns = PyDict::new(py);
+    ns.set_item("__module__", modul_nazwa)?;
+    ns.set_item("__qualname__", "Agenci")?;
+    ns.set_item(
+        "__doc__",
+        "Lista agentów z pamięcią po mtime obu plików. `e2e` domyślnie z env `JARVO_E2E`.",
+    )?;
+    ns.set_item("_domyslny_fleet", &fleet_py)?;
+    ns.set_item("_domyslny_agenci", &agenci_py)?;
+    ns.set_item("_domyslny_e2e", e2e_obj)?;
+    let baza = py.get_type::<AgenciPy>();
+    let klasy = PyTuple::new(py, [baza.into_any()])?;
+    let klasa = py.import("builtins")?.getattr("type")?.call1(("Agenci", klasy, ns))?;
+    globals.set_item("Agenci", klasa)?;
+    Ok(())
+}
+
+/// Lista agentów z pamięcią po mtime obu plików.
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_agenci", name = "Agenci", dict, subclass)]
+struct AgenciPy {
+    rdzen: Mutex<rdzen::Agenci>,
+    e2e: Mutex<Py<PyAny>>,
+}
+
+impl AgenciPy {
+    fn e2e_obiekt(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let g = zajmij(py, &self.e2e)?;
+        Ok(g.clone_ref(py))
+    }
+}
+
+fn klucz_py<'py>(py: Python<'py>, k: &rdzen::Klucz) -> PyResult<Bound<'py, PyAny>> {
+    let fleet = k.fleet.into_pyobject(py)?.into_any();
+    let agenci = match k.agenci {
+        Some(v) => v.into_pyobject(py)?.into_any(),
+        None => py.None().into_bound(py),
+    };
+    let tryb = PyBool::new(py, k.tryb).to_owned().into_any();
+    Ok(PyTuple::new(py, [fleet, agenci, tryb])?.into_any())
+}
+
+#[pymethods]
+impl AgenciPy {
+    #[new]
+    #[classmethod]
+    #[pyo3(signature = (
+        fleet_json = brak_argumentu(),
+        agenci_json = brak_argumentu(),
+        *,
+        e2e = brak_argumentu()
+    ))]
+    fn new(cls: &Bound<'_, PyType>, fleet_json: Py<PyAny>, agenci_json: Py<PyAny>, e2e: Py<PyAny>) -> PyResult<Self> {
+        let py = cls.py();
+        let fleet_obj = if czy_brak(py, &fleet_json) {
+            cls.getattr("_domyslny_fleet")?.unbind()
+        } else {
+            fleet_json
+        };
+        let agenci_obj = if czy_brak(py, &agenci_json) {
+            cls.getattr("_domyslny_agenci")?.unbind()
+        } else {
+            agenci_json
+        };
+        let e2e_obj = if czy_brak(py, &e2e) {
+            cls.getattr("_domyslny_e2e")?.unbind()
+        } else {
+            e2e
+        };
+        let fleet_pb = sciezka_z(fleet_obj.bind(py))?;
+        let fleet_pb = system::pathlib(fleet_pb.as_os_str());
+        let agenci_pb = sciezka_z(agenci_obj.bind(py))?;
+        let agenci_pb = system::pathlib(agenci_pb.as_os_str());
+        Ok(AgenciPy {
+            rdzen: Mutex::new(rdzen::Agenci::nowy(fleet_pb, agenci_pb)),
+            e2e: Mutex::new(e2e_obj),
+        })
+    }
+
+    #[pyo3(name = "_mtime")]
+    fn mtime(&self, p: &Bound<'_, PyAny>) -> PyResult<i64> {
+        let p = sciezka_z(p)?;
+        Ok(rdzen::mtime_sciezki(&p))
+    }
+
+    /// Flota, a z `JARVO_E2E=1` także agenci testowi.
+    fn lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.lista(tryb).map_err(|b| wyjatek(py, b))?;
+        lista_do_py(py, wynik)
+    }
+
+    fn nazwy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.nazwy(tryb).map_err(|b| wyjatek(py, b))?;
+        lista_do_py(py, wynik)
+    }
+
+    fn agent(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let nazwa_v = wartosc_py(nazwa)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.agent(&nazwa_v, tryb).map_err(|b| wyjatek(py, b))?;
+        match wynik {
+            Some(v) => wartosc_do_py(py, &v),
+            None => Ok(py.None().into_bound(py).unbind()),
+        }
+    }
+
+    fn profil(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let nazwa_v = wartosc_py(nazwa)?;
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = if rdzen::profil_wymaga_listy(&nazwa_v) {
+            wywolaj_e2e(py, &e2e)?
+        } else {
+            false
+        };
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.profil(&nazwa_v, tryb).map_err(|b| wyjatek(py, b))?;
+        wartosc_do_py(py, &wynik)
+    }
+
+    fn recenzent(&self, py: Python<'_>) -> PyResult<String> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(r.recenzent())
+    }
+
+    fn nazwy_wyswietlane(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.nazwy_wyswietlane(tryb).map_err(|b| wyjatek(py, b))?;
+        wartosc_do_py(py, &Value::Object(wynik))
+    }
+
+    fn moze_koordynowac(&self, py: Python<'_>, nazwa: &Bound<'_, PyAny>) -> PyResult<bool> {
+        let nazwa_v = wartosc_py(nazwa)?;
+        if rdzen::koordynator_po_nazwie(&nazwa_v) {
+            return Ok(true);
+        }
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let wstep = {
+            let mut r = zajmij(py, &self.rdzen)?;
+            r.moze_koordynowac_wstep(&nazwa_v, tryb).map_err(|b| wyjatek(py, b))?
+        };
+        match wstep {
+            Some(wynik) => Ok(wynik),
+            None => {
+                let e2e = self.e2e_obiekt(py)?;
+                wywolaj_e2e(py, &e2e)
+            }
+        }
+    }
+
+    #[pyo3(signature = (wpisy_sesji=None))]
+    fn rozmowcy(&self, py: Python<'_>, wpisy_sesji: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+        let e2e = self.e2e_obiekt(py)?;
+        let tryb = wywolaj_e2e(py, &e2e)?;
+        let wpisy = match wpisy_sesji {
+            Some(w) if !w.is_none() => Some(wartosc_py(w)?),
+            _ => None,
+        };
+        let mut r = zajmij(py, &self.rdzen)?;
+        let wynik = r.rozmowcy(wpisy.as_ref(), tryb).map_err(|b| wyjatek(py, b))?;
+        lista_do_py(py, wynik)
+    }
+
+    #[getter(fleet_json)]
+    fn get_fleet_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(sciezka_py(py, &r.fleet_json)?.unbind())
+    }
+
+    #[setter(fleet_json)]
+    fn set_fleet_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let p = sciezka_z(value)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.fleet_json = p;
+        Ok(())
+    }
+
+    #[getter(agenci_json)]
+    fn get_agenci_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        Ok(sciezka_py(py, &r.agenci_json)?.unbind())
+    }
+
+    #[setter(agenci_json)]
+    fn set_agenci_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let p = sciezka_z(value)?;
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.agenci_json = p;
+        Ok(())
+    }
+
+    #[getter(e2e)]
+    fn get_e2e(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.e2e_obiekt(py)
+    }
+
+    #[setter(e2e)]
+    fn set_e2e(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let mut g = zajmij(py, &self.e2e)?;
+        *g = value.clone().unbind();
+        Ok(())
+    }
+
+    #[getter(_klucz)]
+    fn get_klucz(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        match &r.klucz {
+            Some(k) => Ok(klucz_py(py, k)?.unbind()),
+            None => Ok(py.None().into_bound(py).unbind()),
+        }
+    }
+
+    #[setter(_klucz)]
+    fn set_klucz(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let nowy = if value.is_none() {
+            None
+        } else {
+            let (fleet, agenci, tryb) = value.extract::<(i64, Option<i64>, bool)>()?;
+            Some(rdzen::Klucz { fleet, agenci, tryb })
+        };
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.klucz = nowy;
+        Ok(())
+    }
+
+    #[getter(_lista)]
+    fn get_lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let r = zajmij(py, &self.rdzen)?;
+        wartosc_do_py(py, &Value::Array(r.lista.clone()))
+    }
+
+    #[setter(_lista)]
+    fn set_lista(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let v = wartosc_py(value)?;
+        let Value::Array(a) = v else {
+            return Err(PyTypeError::new_err("Agenci._lista musi być listą"));
+        };
+        let mut r = zajmij(py, &self.rdzen)?;
+        r.lista = a;
+        Ok(())
+    }
+}
+
+/// Wypełnia podmoduł `hq_agenci`.
+pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    let _ = BRAK_ARGUMENTU.set(py, PyDict::new(py).into_any().unbind());
+    let re = py.import("re")?;
+    let prof = re.call_method1("compile", (rdzen::WZOR_PROFILU,))?;
+    let uchwyt = re.call_method1("compile", (rdzen::WZOR_UCHWYTU,))?;
+    let test = re.call_method1("compile", (rdzen::WZOR_TESTU,))?;
+    let pokoje = PySet::new(py, rdzen::POKOJE)?;
+    m.add("PROFIL_RE", prof)?;
+    m.add("UCHWYT_RE", uchwyt)?;
+    m.add("TEST_RE", test)?;
+    m.add("POKOJE", &pokoje)?;
+    m.add_function(wrap_pyfunction!(e2e, m)?)?;
+    m.add_function(wrap_pyfunction!(z_floty, m)?)?;
+    m.add_function(wrap_pyfunction!(testowi, m)?)?;
+    m.add_function(wrap_pyfunction!(rozmowcy_floty, m)?)?;
+    m.add_function(wrap_pyfunction!(rozmowcy_sesji, m)?)?;
+    m.add_function(wrap_pyfunction!(powiaz_wtyczke, m)?)?;
+    let _ = E2E_FN.set(py, m.getattr("e2e")?.unbind());
+    m.add_class::<AgenciPy>()?;
+    Ok(())
+}
