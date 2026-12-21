@@ -571,9 +571,7 @@ fn ranking(dane: &DaneRankingu, ids: &[String], teraz: f64) -> HashMap<String, W
         }
     }
     for wpis in &dane.zakazy {
-        let klucz = wpis
-            .split_once(':')
-            .map_or(wpis.as_str(), |(_, reszta)| reszta);
+        let klucz = wpis.split_once(':').map_or(wpis.as_str(), |(_, reszta)| reszta);
         let id = id_startera(klucz);
         if let Some(x) = info.get_mut(id.as_str()) {
             x.zakazany = true;
@@ -730,9 +728,7 @@ impl Nawyki {
                 };
                 let podpowiedzi = {
                     let mut stmt = conn.prepare("SELECT id, stan FROM podpowiedzi WHERE typ = 'start'")?;
-                    let wiersze = stmt.query_map([], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                    })?;
+                    let wiersze = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
                     wiersze.collect::<Result<Vec<_>, _>>()?
                 };
                 let zakazy = {
@@ -771,10 +767,7 @@ impl Nawyki {
         for (i, st) in lista_st.iter().enumerate() {
             let id = &ids[i];
             let Some(wy) = wyniki.get(id) else {
-                return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(
-                    Rodzaj::BrakKlucza,
-                    id.clone(),
-                )));
+                return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, id.clone())));
             };
             if wy.zakazany {
                 continue;
@@ -1032,7 +1025,7 @@ mod testy {
         assert_eq!(lista[1]["tytul"], json!("Kolor logo?"));
         let zgody = vec![zgoda; 6];
         let szesc = czeka_wiersze(&zgody, &[]).unwrap();
-        assert_eq(szesc.as_array().unwrap().len(), CZEKA_MAKS as usize);
+        assert_eq!(szesc.as_array().unwrap().len(), CZEKA_MAKS as usize);
         let brak = czeka_wiersze(&[json!({"agent": "a"})], &[]).unwrap_err();
         assert!(matches!(
             brak,

@@ -59,10 +59,7 @@ fn uruchom<T, F>(py: Python<'_>, zegar: &Py<PyAny>, dzialanie: F) -> PyResult<T>
 where
     T: Send,
     F: Send
-        + FnOnce(
-            &mut dyn FnMut() -> Result<f64, Blad>,
-            &mut dyn FnMut() -> io::Result<()>,
-        ) -> Result<T, BladPodpowiedzi>,
+        + FnOnce(&mut dyn FnMut() -> Result<f64, Blad>, &mut dyn FnMut() -> io::Result<()>) -> Result<T, BladPodpowiedzi>,
 {
     let mut blad_zegara: Option<PyErr> = None;
     let mut przerwanie: Option<PyErr> = None;
@@ -141,12 +138,7 @@ impl Nawyki {
 
     /// Startery do pokazania (tylko odczyt): `{tryb, podpowiedzi, wersja}`.
     #[pyo3(signature = (agenci, *, czeka=0))]
-    fn start<'py>(
-        &self,
-        py: Python<'py>,
-        agenci: &Bound<'py, PyAny>,
-        czeka: i64,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    fn start<'py>(&self, py: Python<'py>, agenci: &Bound<'py, PyAny>, czeka: i64) -> PyResult<Bound<'py, PyAny>> {
         let mut lista = Vec::new();
         for element in agenci.try_iter()? {
             lista.push(element?.extract::<String>()?);
