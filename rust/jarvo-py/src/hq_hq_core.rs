@@ -217,12 +217,6 @@ fn tekst_prawdziwy(w: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     }
 }
 
-/// `_modul(nazwa)`.
-#[pyfunction]
-fn modul_wtyczki<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    modul_sasiada(py, nazwa)
-}
-
 /// Stałe zależne od środowiska i pliku wtyczki oraz sąsiednie moduły (`sciezki`, `przenosne`).
 #[pyfunction]
 #[pyo3(name = "__getattr__")]
@@ -625,7 +619,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     stale!(m, "OPEN" => PySet::new(py, rdzen::OPEN)?, "ACTIVITY_LIMIT" => rdzen::ACTIVITY_LIMIT, "PREVIEW_ROOTS" => PyTuple::new(py, rdzen::PREVIEW_ROOTS)?, "PREVIEW_KANBAN" => PyTuple::new(py, kanban)?, "KIND_BY_EXT" => rodzaje, "TASK_COLS" => PyTuple::new(py, rdzen::TASK_COLS)?, "TOOL_LABELS" => etykiety, "TOOL_VERBS_EN" => czasowniki, "ATTACH_MARK" => rdzen::ATTACH_MARK, "UPLOAD_MAX" => rdzen::UPLOAD_MAX, "ZAREZERWOWANE" => PyFrozenSet::new(py, rdzen::ZAREZERWOWANE)?, "SITE_DIRS" => PySet::new(py, rdzen::SITE_DIRS)?, "LINK_TTL" => rdzen::LINK_TTL, "LINKS_MAX" => rdzen::LINKS_MAX as i64, "TYPY_MIME" => typy, "TEKSTOWE" => PyTuple::new(py, rdzen::TEKSTOWE)?);
     m.add("__getattr__", wrap_pyfunction!(getattr_mod, m)?)?;
     m.add_class::<Roots>()?;
-    dodaj!(m, modul_wtyczki, load_fleet, polacz_ro, read_board, tool_label);
+    dodaj!(m, load_fleet, polacz_ro, read_board, tool_label);
     dodaj!(m, activity_from_messages, read_session_messages, decisions);
     dodaj!(m, safe_path, czy_wewnatrz, safe_upload_name, upload_target);
     dodaj!(m, file_entry, lib_file, compose_message, site_root);

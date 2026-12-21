@@ -20,11 +20,7 @@ from jarvo.jarvo_rdzen.hq_hq_core import (ACTIVITY_LIMIT, ATTACH_MARK, HUASHU_RO
                                           polecenie_folderu, read_board, read_session_messages,
                                           safe_path, safe_upload_name, site_file, site_root, tool_label,
                                           typ_pliku, upload_target, sciezki, przenosne,
-                                          polacz_ro as _connect_ro, czy_wewnatrz as _within,
-                                          modul_wtyczki as _modul)
-
-# tests/test_os_pamiec.py używa core.Path
-Path = _Path
+                                          polacz_ro as _connect_ro, czy_wewnatrz as _within)
 
 # tests/test_prompt_hermesa.py czyta stałą z AST bez importu modułu (ta sama wartość co w rdzeniu)
 PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")
