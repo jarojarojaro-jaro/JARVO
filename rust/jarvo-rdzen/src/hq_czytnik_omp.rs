@@ -1811,7 +1811,7 @@ impl Czytnik {
             let rodzic_val = mapa.get("parentId").cloned().unwrap_or(Value::Null);
             let rodzic = rodzic_z_value(&rodzic_val);
             let rodzic_do_panelu = rodzic.clone();
-            let skrot_wart = skrot_f(&e).filter(|v| v.is_object());
+            let skrot_wart = skrot_f(&e);
             p.wpisy.insert(
                 id.clone(),
                 WpisStan {
@@ -1924,7 +1924,7 @@ impl Czytnik {
             let wpis = p.wpisy.get(&id);
             let rodzic = wpis.and_then(|w| w.rodzic.clone());
             let skrot = wpis.and_then(|w| w.skrot.clone());
-            if let Some(sk) = skrot {
+            if let Some(sk) = skrot.filter(|v| prawdziwa(v)) {
                 let mut obiekt = Map::new();
                 obiekt.insert("id".into(), Value::String(id.clone()));
                 if let Value::Object(m) = sk {

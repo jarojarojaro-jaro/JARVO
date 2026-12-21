@@ -261,7 +261,7 @@ fn stan_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Stan> {
         } else {
             None
         };
-        let skrot = if skrot_v.is_none() || !skrot_v.is_truthy()? {
+        let skrot = if skrot_v.is_none() {
             None
         } else {
             Some(wartosc_py(&skrot_v)?)
@@ -505,7 +505,22 @@ impl Skrot {
                         } else {
                             match wartosc_py(&wynik) {
                                 Ok(v) if v.is_object() => Some(v),
-                                Ok(_) => None,
+                                Ok(v) => {
+                                    let prawda = match wynik.is_truthy() {
+                                        Ok(p) => p,
+                                        Err(err) => {
+                                            *blad = Some(err);
+                                            return None;
+                                        }
+                                    };
+                                    if !prawda {
+                                        return Some(v);
+                                    }
+                                    if let Err(err) = wynik.getattr("get") {
+                                        *blad = Some(err);
+                                    }
+                                    None
+                                }
                                 Err(err) => {
                                     *blad = Some(err);
                                     None
