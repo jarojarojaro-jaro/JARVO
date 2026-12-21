@@ -622,14 +622,14 @@ impl rdzen::Procesy for PySasiedzi {
 impl rdzen::Sasiedzi for PySasiedzi {
     fn argv_hermesa(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
         Python::attach(|py| {
-            let args = PyTuple::new(py, argumenty.iter().map(|s| s.as_str())).map_err(|e| self.blad_tekstu(py, e))?;
-            let wynik = wywolaj_funkcje(
-                py,
-                "jarvo.hermes",
-                "argv_hermesa",
-                (sciezka_py(py, checkout).map_err(|e| self.blad_tekstu(py, e))?, args),
-            )
-            .map_err(|e| self.blad_tekstu(py, e))?;
+            let mut lista = Vec::with_capacity(argumenty.len() + 1);
+            lista.push(sciezka_py(py, checkout).map_err(|e| self.blad_tekstu(py, e))?.unbind());
+            for argument in argumenty {
+                lista.push(PyString::new(py, argument).into_any().unbind());
+            }
+            let args = PyTuple::new(py, lista).map_err(|e| self.blad_tekstu(py, e))?;
+            let wynik =
+                wywolaj_funkcje(py, "jarvo.hermes", "argv_hermesa", args).map_err(|e| self.blad_tekstu(py, e))?;
             str_lista(&wynik).map_err(|e| self.blad_tekstu(py, e))
         })
     }
