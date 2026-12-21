@@ -10,10 +10,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
@@ -86,6 +87,10 @@ pub const PLIK_OBCYCH: &str = "obce.jsonl";
 pub const PLIK_MODELU: &str = "model.json";
 pub const SIGTERM: i32 = 15;
 pub const SIGKILL: i32 = 9;
+
+static LIMIT_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(LIMIT_RE).expect("wzór limitu"));
+static PONOW_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(PONOW_RE).expect("wzór retry-after"));
+static URL_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(URL_WZOR).expect("wzór URL"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zrodlo {
@@ -428,35 +433,15 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-fn contains_word(s: &str, word: &str) -> bool {
-    let mut start = 0usize;
-    while let Some(pos) = s[start..].find(word) {
-        let i = start + pos;
-        let przed = s[..i].chars().next_back();
-        let po = s[i + word.len()..].chars().next();
-        let lewa = przed.is_none_or(|c| !is_word_char(c));
-        let prawa = po.is_none_or(|c| !is_word_char(c));
-        if lewa && prawa {
-            return true;
-        }
-        start = i + word.len().max(1);
-    }
-    false
-}
-
 fn limit_re(s: &str) -> bool {
-    s.contains("rate_limit_error") || s.contains("usage limit") || contains_word(s, "429")
+    LIMIT_RE_RX.is_match(s)
 }
 
 fn ponow_re(s: &str) -> Option<i64> {
-    let marker = "retry-after-ms=";
-    let i = s.find(marker)? + marker.len();
-    let cyfry: String = s[i..].chars().take_while(|c| c.is_ascii_digit()).collect();
-    if cyfry.is_empty() {
-        None
-    } else {
-        cyfry.parse::<i64>().ok()
-    }
+    PONOW_RE_RX
+        .captures(s)
+        .and_then(|c| c.get(1))
+        .and_then(|m| m.as_str().parse().ok())
 }
 
 fn koniec_limitu_core(blad: &str, teraz: f64, reset: Option<f64>) -> Option<f64> {
@@ -788,9 +773,12 @@ fn rdzen_czytaj_stan<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
     call_rdzen(s, "czytaj_stan", vec![arg_o(w)], None)
 }
 
-fn rdzen_zapisz_atomowo<W: Swiat>(s: &W, plik: &Path, dane: Value) -> Result<(), W::Blad> {
-    call_rdzen(s, "zapisz_atomowo", vec![arg_p(plik), arg_v(dane)], None)?;
-    Ok(())
+/// Zapis atomowy JSON-a przez wspólny `przenosne::zapisz_atomowo` (bez okrężnej drogi przez Pythona).
+fn zapisz_json_atomowo<W: Swiat>(_s: &W, plik: &Path, dane: Value) -> Result<(), W::Blad> {
+    let mut tekst = serde_json::to_string(&dane)
+        .map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
+    tekst.push('\n');
+    crate::przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20).map_err(W::Blad::from)
 }
 
 fn rdzen_czekajace<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<PathBuf>, W::Blad> {
@@ -1149,36 +1137,7 @@ fn paczka_przejecie<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
 }
 
 fn znajdz_url(tekst: &str) -> Vec<String> {
-    let chars: Vec<char> = tekst.chars().collect();
-    let mut wynik = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let reszta: String = chars[i..].iter().take(8).collect();
-        let prefiks = if reszta.starts_with("https://") {
-            Some(8)
-        } else if reszta.starts_with("http://") {
-            Some(7)
-        } else {
-            None
-        };
-        if let Some(dlugosc) = prefiks {
-            let start = i;
-            i += dlugosc;
-            while i < chars.len() {
-                let c = chars[i];
-                if system::py_isspace(c) || matches!(c, '<' | '>' | '"' | '\'' | ')' | ']') {
-                    break;
-                }
-                i += 1;
-            }
-            if i > start + dlugosc {
-                wynik.push(chars[start..i].iter().collect());
-            }
-        } else {
-            i += 1;
-        }
-    }
-    wynik
+    URL_RE_RX.find_iter(tekst).map(|m| m.as_str().to_owned()).collect()
 }
 
 fn pobierz_linki_core<W: Swiat>(s: &W, w: &W::Obiekt, tekst: &str) -> Result<String, W::Blad> {
@@ -1219,7 +1178,7 @@ fn przenies_core<W: Swiat>(s: &W, p: &Path, m: &Value, cel_kat: &Path, dodatki: 
         }
     }
     let cel = cel_kat.join(file_name_str(p));
-    rdzen_zapisz_atomowo(s, &cel, Value::Object(nowy))?;
+    zapisz_json_atomowo(s, &cel, Value::Object(nowy))?;
     match fs::remove_file(p) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -1567,7 +1526,7 @@ fn na_start_tekst_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad
 
 fn na_start_zapisz_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     let plik = w_skrzynka(s, w)?.join(PLIK_NA_START);
-    rdzen_zapisz_atomowo(s, &plik, obj(vec![("czas", Value::from(s.teraz()))]))
+    zapisz_json_atomowo(s, &plik, obj(vec![("czas", Value::from(s.teraz()))]))
 }
 
 fn podagenci_pracuja_core<W: Swiat>(s: &W, w: &W::Obiekt, teraz: Option<f64>) -> Result<bool, W::Blad> {
@@ -1758,7 +1717,7 @@ fn odswiez_w_tle_core<W: Swiat>(s: &W, w: &W::Obiekt, z: &Value, teraz: f64, wym
             }
         }
         zmiany.insert("proba".into(), Value::from(teraz));
-        rdzen_zapisz_atomowo(s, &plik, Value::Object(zmiany))?;
+        zapisz_json_atomowo(s, &plik, Value::Object(zmiany))?;
         s.uruchom_w_tle_odswiez(&plik)?;
     }
     Ok(())
@@ -1797,7 +1756,7 @@ fn odswiez_uzycie_core<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
         ("t", Value::from(s.teraz())),
         ("dane", obj(vec![("reports", Value::Array(lista))])),
     ]);
-    rdzen_zapisz_atomowo(s, plik, zapis)
+    zapisz_json_atomowo(s, plik, zapis)
 }
 
 fn uzycie_konta_core<W: Swiat>(
@@ -2349,7 +2308,11 @@ impl<W: Swiat> RpcRdzen<W> {
         }
     }
 
-    pub fn bledy(&self, _sw: &W) -> Result<String, W::Blad> {
+    pub fn bledy(
+        &self,
+        _sw: &W,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<String, W::Blad> {
         if self.poll_status().is_some() {
             let rx = {
                 let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -2361,7 +2324,18 @@ impl<W: Swiat> RpcRdzen<W> {
                 }
             };
             if let Some(rx) = rx {
-                let _ = rx.recv_timeout(Duration::from_secs(2));
+                let deadline = Instant::now() + Duration::from_secs(2);
+                loop {
+                    let pozostalo = deadline.saturating_duration_since(Instant::now());
+                    if pozostalo.is_zero() {
+                        break;
+                    }
+                    przerwanie().map_err(|e| W::Blad::from(Blad::bez_sciezki(e)))?;
+                    match rx.recv_timeout(pozostalo.min(Duration::from_millis(50))) {
+                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    }
+                }
             }
         }
         let d = self.stderr.lock().unwrap_or_else(|e| e.into_inner());
@@ -2790,7 +2764,7 @@ fn wlacz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, nazwa: &str) -> Result<(
         mapa.insert("wlaczony".into(), Value::String(id.clone()));
     }
     if d.p.exists() {
-        rdzen_zapisz_atomowo(sw, &d.p, d.m.clone())?;
+        zapisz_json_atomowo(sw, &d.p, d.m.clone())?;
     }
     log(sw, &w, &format!("tura {id}: dopisek {nazwa} doszedł do tury"))
 }
@@ -3481,11 +3455,6 @@ impl<W: Swiat> TuraRdzen<W> {
         Ok(())
     }
 
-    pub fn dodaj_po_kompresji(&self, tekst: String) {
-        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        st.po_kompresji.push_back(tekst);
-    }
-
     pub fn zwolnij_blokady(&self) {
         let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.blokady.lock().unwrap_or_else(|e| e.into_inner()).zwolnij();
@@ -4016,7 +3985,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             ("fast", fast.map(Value::Bool).unwrap_or(Value::Null)),
         ]);
         let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
-        rdzen_zapisz_atomowo(sw, &plik, zapis)
+        zapisz_json_atomowo(sw, &plik, zapis)
     }
 
     pub fn komendy_z_plikow(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
@@ -4068,7 +4037,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             }
             let mut zapis = k.d.as_object().cloned().unwrap_or_default();
             zapis.insert("stan".into(), Value::String("pracuje".into()));
-            rdzen_zapisz_atomowo(sw, &p, Value::Object(zapis))?;
+            zapisz_json_atomowo(sw, &p, Value::Object(zapis))?;
             let rpc = self.proces(sw, ja, false)?;
             let arg = strip_py(&str_or(get(&k.d, "argumenty"), "")).to_owned();
             let mut kwargs = Map::new();
@@ -4186,7 +4155,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         }
         mapa.insert("koniec".into(), Value::String(format_pelny(sw.teraz())));
         let plik = w_komendy(sw, &w)?.join("zrobione").join(format!("{}.json", k.klucz));
-        rdzen_zapisz_atomowo(sw, &plik, Value::Object(mapa))?;
+        zapisz_json_atomowo(sw, &plik, Value::Object(mapa))?;
         match fs::remove_file(&k.plik) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -4735,7 +4704,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             ("chat_id", Value::String(czat)),
             ("watek", Value::String(watek)),
         ]);
-        rdzen_zapisz_atomowo(sw, &plik, zapis)
+        zapisz_json_atomowo(sw, &plik, zapis)
     }
 
     pub fn na_limicie(
@@ -4756,7 +4725,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                         }
                     }
                 }
-                rdzen_zapisz_atomowo(sw, p, Value::Object(bez))?;
+                zapisz_json_atomowo(sw, p, Value::Object(bez))?;
             }
         }
         let wybrany = model_tury_core(sw, &w)?;
@@ -5012,7 +4981,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                     "przerwania".into(),
                     Value::from(val_i64(get(m, "przerwania").unwrap_or(&Value::Null)) + 1),
                 );
-                rdzen_zapisz_atomowo(sw, p, Value::Object(nowy))?;
+                zapisz_json_atomowo(sw, p, Value::Object(nowy))?;
             }
             if !wracaja.is_empty() {
                 rdzen_zapisz_stan(sw, &w, obj(vec![("ostatni_blad", Value::from(sw.teraz()))]))?;
@@ -6105,9 +6074,8 @@ pub fn terminal<W: Swiat>(
             w_nazwa(sw, w)?
         ))?;
         let zwolnij = w_skrzynka(sw, w)?.join(PLIK_ZWOLNIJ);
-        let tmp = zwolnij.with_file_name(format!(".{}.{}.tmp", file_name_str(&zwolnij), sw.pid_procesu()));
-        fs::write(&tmp, sw.pid_procesu().to_string()).map_err(|e| W::Blad::from(Blad::systemu(e, &tmp)))?;
-        fs::rename(&tmp, &zwolnij).map_err(|e| W::Blad::from(Blad::systemu2(e, &tmp, &zwolnij)))?;
+        let pid = sw.pid_procesu().to_string();
+        crate::przenosne::zapisz_atomowo(&zwolnij, pid.as_bytes(), None, 20).map_err(W::Blad::from)?;
         let czekanie = zablokuj_czekaj(sw, &plik);
         let _ = fs::remove_file(&zwolnij);
         czekanie?;
@@ -6595,5 +6563,74 @@ mod testy {
         assert!(!kod_nieaktualny(std::path::Path::new(
             "/nie-ma-takiego-katalogu/sesje_omp.py"
         )));
+    }
+
+    #[test]
+    fn czytaj_stdout_skleja_kawalki_i_pomija_zepsute() {
+        use std::io::Cursor;
+        use std::sync::mpsc;
+        let pelny = r#"{"type":"response","success":true}"#;
+        let (a, b) = pelny.split_at(pelny.len() / 2);
+        let linie = [
+            r#"{"type":"message","x":1}"#.to_owned(),
+            "zepsuty".to_owned(),
+            json!({"type": "rpc_chunk", "index": 0, "count": 2, "data": b64_encode(a.as_bytes())}).to_string(),
+            json!({"type": "rpc_chunk", "index": 1, "count": 2, "data": b64_encode(b.as_bytes())}).to_string(),
+            json!({"type": "rpc_chunk", "index": 1, "count": 2, "data": "AAAA"}).to_string(),
+            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": b64_encode(br#"{"type":"po"}"#)}).to_string(),
+        ];
+        let (tx, rx) = mpsc::channel();
+        czytaj_stdout(Cursor::new(linie.join("\n") + "\n"), tx);
+        let zdarzenia: Vec<Value> = rx.try_iter().collect();
+        assert_eq!(zdarzenia.len(), 4);
+        assert_eq!(zdarzenia[0]["type"], "message");
+        assert_eq!(zdarzenia[1]["type"], "response");
+        assert_eq!(zdarzenia[2]["type"], "po");
+        assert_eq!(zdarzenia[3]["type"], "koniec_procesu");
+    }
+
+    #[test]
+    fn limit_re_granice_i_url() {
+        assert!(limit_re("błąd 429 w API"));
+        assert!(!limit_re("kod 1429"));
+        assert!(limit_re("usage limit reached"));
+        assert_eq!(ponow_re("retry-after-ms=1500"), Some(1500));
+        assert_eq!(ponow_re("retry-after-ms=abc"), None);
+        assert_eq!(
+            znajdz_url("zobacz https://a.pl/x, potem http://b.pl/y)."),
+            vec!["https://a.pl/x,".to_owned(), "http://b.pl/y".to_owned()]
+        );
+        assert!(znajdz_url("brak adresu").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wez_blokade_fd_przerywa_czekanie() {
+        use std::os::unix::io::AsRawFd;
+        let t = crate::testowe::Katalog::nowy();
+        let p = t.sciezka().join("zamek");
+        let trzymany = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(&p)
+            .unwrap();
+        // SAFETY: deskryptor otwartego pliku.
+        assert_eq!(unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        let drugi = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(&p)
+            .unwrap();
+        let mut prob = 0;
+        let wynik = wez_blokade_fd(drugi.as_raw_fd(), &mut || {
+            prob += 1;
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        });
+        assert!(wynik.is_err() && prob >= 1);
+        // SAFETY: deskryptor otwartego pliku.
+        unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_UN) };
+        assert!(wez_blokade_fd(drugi.as_raw_fd(), &mut || Ok(())).unwrap());
     }
 }
