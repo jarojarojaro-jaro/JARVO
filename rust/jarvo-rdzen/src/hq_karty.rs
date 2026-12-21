@@ -1955,7 +1955,7 @@ mod testy {
         .unwrap()
         .unwrap();
         assert_eq!(tekst["tekst"], "tekst z sesji");
-        let blad = ostatni_krok_z_wiersza::<Blad>(&json!(""), &json!([5]), &json!(1.0), &mut etykieta).unwrap_err();
+        let blad = ostatni_krok_z_wiersza::<Blad>(&json!(""), &json!("[5]"), &json!(1.0), &mut etykieta).unwrap_err();
         assert!(matches!(
             blad,
             Blad::Komunikat {
