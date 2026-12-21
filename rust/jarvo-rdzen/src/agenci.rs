@@ -171,13 +171,7 @@ pub trait SrodowiskoPolecenia {
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
     fn wdroz(&mut self, u: &Uklad) -> Result<i32, Self::Blad>;
     /// `nowy`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
-    fn nowy(
-        &mut self,
-        u: &Uklad,
-        nazwa: &str,
-        rola: &str,
-        instrukcja: &str,
-    ) -> Result<Value, BladNowego<Self::Blad>> {
+    fn nowy(&mut self, u: &Uklad, nazwa: &str, rola: &str, instrukcja: &str) -> Result<Value, BladNowego<Self::Blad>> {
         let mut zegar = || self.teraz();
         crate::agenci::nowy(u, nazwa, rola, instrukcja, &mut zegar)
     }
@@ -749,18 +743,13 @@ fn map_wyjatek<E: BladWywolania>(e: E) -> BladTry<E> {
     }
 }
 
-fn blad_try<E: From<Blad>>(blad: Blad) -> BladTry<E> {
-    BladTry::Wyjatek(E::from(blad))
-}
-
 struct KoniecWdrozenia {
     kod: i32,
     finalny: Option<(Vec<String>, WynikWdrozenia)>,
 }
 
 fn wdroz_glowny<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z) -> Result<KoniecWdrozenia, BladTry<Z::Blad>> {
-    z.zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))])
-        .map_err(BladTry::Wyjatek)?;
+    z.zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))]).map_err(BladTry::Wyjatek)?;
     let wynik = z.wdroz_flote(u).map_err(|b| match b {
         BladFlote::Wyjatek(e) => BladTry::Wyjatek(e),
         BladFlote::Przerwanie(e) => BladTry::Przerwanie(e),
@@ -913,13 +902,7 @@ pub fn wdroz<Z: ZaleznosciWdrozenia>(
             Err(blad) if zajety(&blad) => {
                 if proba == 5 {
                     z.log("Trwa aktualizacja Jarva: nowi agenci wejdą razem z nią.")?;
-                    z.zapisz_stan(
-                        u,
-                        &[
-                            ("stan", wartosc_str("czeka")),
-                            ("opis", wartosc_str("trwa aktualizacja")),
-                        ],
-                    )?;
+                    z.zapisz_stan(u, &[("stan", wartosc_str("czeka")), ("opis", wartosc_str("trwa aktualizacja"))])?;
                     return Ok(75);
                 }
                 z.czekaj(0.2)?;
@@ -1077,11 +1060,7 @@ pub fn polecenie_nowy<Z: SrodowiskoPolecenia>(
 }
 
 /// `jarvo agent lista [--json]`: agenci właściciela i stan ostatniego wdrożenia.
-pub fn polecenie_lista<Z: ZaleznosciListy>(
-    u: &Uklad,
-    jako_json: bool,
-    z: &mut Z,
-) -> Result<i32, Z::Blad> {
+pub fn polecenie_lista<Z: ZaleznosciListy>(u: &Uklad, jako_json: bool, z: &mut Z) -> Result<i32, Z::Blad> {
     let agenci = z.lista(u)?;
     let s = z.stan(u)?;
     if jako_json {
