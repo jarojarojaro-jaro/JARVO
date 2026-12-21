@@ -2,6 +2,7 @@
 //! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony, stan silnika z nagłówka
 //! wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy jak w Pythonie.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::Router;
 use jarvo_rdzen::blad::Blad;
 use jarvo_rdzen::hq_agenci::{self, Agenci};
 use jarvo_rdzen::hq_hq_core;
@@ -31,36 +32,12 @@ struct Agencja {
     znani: HashSet<String>,
 }
 
-/// `korzen_danych(HERMES_HOME)`: HERMES_HOME wykonawcy (`<root>/profiles/<agent>`) wskazuje na `<root>`.
-fn korzen(home: PathBuf) -> PathBuf {
-    if home.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new("profiles")) {
-        if let Some(korzen) = home.parent().and_then(Path::parent) {
-            return if korzen.as_os_str().is_empty() {
-                PathBuf::from(".")
-            } else {
-                korzen.to_path_buf()
-            };
-        }
-    }
-    home
-}
-
 /// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
 fn fleet_file(home: &Path) -> PathBuf {
-    let standard = home
-        .join("plugins")
+    home.join("plugins")
         .join("jarvo-hq")
         .join("dashboard")
-        .join("fleet.json");
-    if standard.is_file() {
-        return standard;
-    }
-    if let Some(kandydat) = home.parent().map(|p| p.join("fleet.json"))
-        && kandydat.is_file()
-    {
-        return kandydat;
-    }
-    standard
+        .join("fleet.json")
 }
 
 fn agencja(home: &Path) -> Agencja {
@@ -101,102 +78,50 @@ fn state_db(home: &Path, znani: &HashSet<String>, profil: &str) -> Option<PathBu
     Some(sciezka)
 }
 
-fn hex(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// `urllib.parse.unquote(s, encoding="utf-8", errors="replace")` dla napisu (bez zamiany `+`).
-fn unquote(s: &str) -> String {
-    if !s.contains('%') {
-        return s.to_owned();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut reszta = s;
-    while !reszta.is_empty() {
-        let ascii = reszta.bytes().take_while(|b| *b < 0x80).count();
-        if ascii == 0 {
-            let ch = reszta.chars().next().expect("niepusty");
-            out.push(ch);
-            reszta = &reszta[ch.len_utf8()..];
-            continue;
-        }
-        let (chunk, tail) = reszta.split_at(ascii);
-        let b = chunk.as_bytes();
-        let mut bajty = Vec::with_capacity(b.len());
-        let mut i = 0;
-        while i < b.len() {
-            if b[i] == b'%' && i + 2 < b.len() {
-                if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                    bajty.push((h << 4) | l);
-                    i += 3;
-                    continue;
-                }
-            }
-            bajty.push(b[i]);
-            i += 1;
-        }
-        out.push_str(&String::from_utf8_lossy(&bajty));
-        reszta = tail;
-    }
-    out
-}
-
-fn unquote_plus(s: &str) -> String {
-    unquote(&s.replace('+', " "))
-}
-
 /// Query FastAPI/Starlette: `parse_qsl(..., keep_blank_values=True)`, powtórzone `id` = ostatnia wartość.
 fn id_z_zapytania(query: Option<&str>) -> String {
-    let Some(query) = query else {
-        return String::new();
-    };
-    let q: String = query.as_bytes().iter().map(|&b| b as char).collect();
     let mut id = String::new();
-    for pole in q.split('&') {
-        if pole.is_empty() {
-            continue;
-        }
-        let (nazwa, wartosc) = pole.split_once('=').unwrap_or((pole, ""));
-        if unquote_plus(nazwa) == "id" {
-            id = unquote_plus(wartosc);
+    for (nazwa, wartosc) in url::form_urlencoded::parse(query.unwrap_or("").as_bytes()) {
+        if nazwa.as_ref() == "id" {
+            id = wartosc.into_owned();
         }
     }
     id
 }
 
-fn naglowek(request: &Request, nazwa: &str) -> Option<String> {
-    let wartosc = request.headers().get(nazwa)?;
-    Some(match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
+fn naglowek<'a>(request: &'a Request, nazwa: &str) -> Cow<'a, str> {
+    let Some(wartosc) = request.headers().get(nazwa) else {
+        return Cow::Borrowed("");
+    };
+    match wartosc.to_str() {
+        Ok(s) => Cow::Borrowed(s),
+        Err(_) => Cow::Owned(wartosc.as_bytes().iter().map(|&b| b as char).collect()),
+    }
 }
 
 /// `tylko_ta_strona` z trasy_rozmow.py.
 fn sprawdz_odczyt(request: &Request) -> Option<Response> {
-    let skad = naglowek(request, "sec-fetch-site").unwrap_or_default();
-    let skad = system::py_strip(&skad).to_lowercase();
-    if !skad.is_empty() && skad != "same-origin" && skad != "none" {
+    let skad = naglowek(request, "sec-fetch-site");
+    let skad = system::py_strip(skad.as_ref());
+    if !skad.is_empty()
+        && !skad.eq_ignore_ascii_case("same-origin")
+        && !skad.eq_ignore_ascii_case("none")
+    {
         return Some(crate::blad(403, "csrf", CSRF_PL, CSRF_EN));
     }
     None
 }
 
 fn sprawdz_silnik(request: &Request) -> Option<Response> {
-    let stan = naglowek(request, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
+    let stan = naglowek(request, "x-jarvo-silnik");
+    if system::py_strip(stan.as_ref()) == "0" {
         return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
     }
     None
 }
 
 fn domyslny_404() -> Response {
-    (StatusCode::NOT_FOUND, Json(serde_json::json!({"detail": "Not Found"}))).into_response()
+    crate::odpowiedz_json(404, &serde_json::json!({"detail": "Not Found"}))
 }
 
 fn blad_wewnetrzny() -> Response {
@@ -207,9 +132,8 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
     let db = home.join("kanban.db");
     let recenzent = agencja.recenzent.as_str();
     let znani = &agencja.znani;
-    let root = home.to_path_buf();
     let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> {
-        Ok(state_db(&root, znani, profil))
+        Ok(state_db(home, znani, profil))
     };
     let mut etykieta_cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> {
         let brak = Value::Null;
@@ -232,17 +156,16 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
 }
 
 fn zbuduj_karte(home: &Path, tid: &str, agencja: &Agencja) -> Result<Option<Value>, Blad> {
-    let ids = vec![tid.to_owned()];
-    let stan = zbuduj_stan(home, &ids, agencja)?;
-    let Some(karta) = stan.get(tid).cloned() else {
+    let ids = [tid.to_owned()];
+    let mut stan = zbuduj_stan(home, &ids, agencja)?;
+    let Some(karta) = stan.remove(tid) else {
         return Ok(None);
     };
     let db = home.join("kanban.db");
     let recenzent = agencja.recenzent.as_str();
     let znani = &agencja.znani;
-    let root = home.to_path_buf();
     let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> {
-        Ok(state_db(&root, znani, profil))
+        Ok(state_db(home, znani, profil))
     };
     let mut wiadomosci_cb = |sciezka: &Path, sesja: &str| -> Result<Value, Blad> {
         let mut przerwij = || Ok(());
@@ -291,27 +214,28 @@ async fn karty(State(home): State<PathBuf>, request: Request) -> Response {
         Ok(Ok(stan)) => {
             let mut mapa = Map::new();
             mapa.insert("karty".to_owned(), Value::Object(stan));
-            Json(Value::Object(mapa)).into_response()
+            crate::odpowiedz_json(200, &Value::Object(mapa))
         }
         Ok(Err(_)) | Err(_) => blad_wewnetrzny(),
     }
 }
 
 async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
+    let raw = request.uri().path().rsplit('/').next().unwrap_or("");
+    let tid = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
+    if tid.contains('/') {
+        return domyslny_404();
+    }
     if let Some(odmowa) = sprawdz_odczyt(&request) {
         return odmowa;
     }
     if let Some(odmowa) = sprawdz_silnik(&request) {
         return odmowa;
     }
-    let raw = request.uri().path().rsplit('/').next().unwrap_or("");
-    let tid = unquote(raw);
-    if tid.contains('/') {
-        return domyslny_404();
-    }
-    if hq_karty::poprawne_id([tid.as_str()]).is_empty() {
+    if hq_karty::poprawne_id([tid.as_ref()]).is_empty() {
         return crate::blad(404, "brak", BRAK_PL, BRAK_EN);
     }
+    let tid = tid.into_owned();
     let wynik = tokio::task::spawn_blocking(move || {
         let agencja = agencja(&home);
         zbuduj_karte(&home, &tid, &agencja)
@@ -321,16 +245,16 @@ async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
         Ok(Ok(Some(karta))) => {
             let mut mapa = Map::new();
             mapa.insert("karta".to_owned(), karta);
-            Json(Value::Object(mapa)).into_response()
+            crate::odpowiedz_json(200, &Value::Object(mapa))
         }
         Ok(Ok(None)) => crate::blad(404, "brak", BRAK_PL, BRAK_EN),
         Ok(Err(_)) | Err(_) => blad_wewnetrzny(),
     }
 }
 
-pub(crate) fn router(home: std::path::PathBuf) -> axum::Router {
+pub(crate) fn router(home: PathBuf) -> Router {
     Router::new()
         .route("/karty", get(karty))
         .route("/karty/{tid}", get(karta))
-        .with_state(korzen(home))
+        .with_state(home)
 }
