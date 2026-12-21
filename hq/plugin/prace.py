@@ -5,7 +5,7 @@ pracownika przyjdą w etapie 4.
 `praca.json` (`<dane>/jarvo/state/praca.json`, zapis przez rename): `{"aktywne": N, "opis": ["Web: karta
 „Stopka”", …], "at": <ts>}`; N = nasze przebiegi od `wysylanie` do `zatrzymywanie` (z `czeka_na_zgode`), karty
 w `running` i obce tury z ważną dzierżawą (budzenie, cron, inne kanały) poza sesjami wątków. Bez treści poza nazwami
-agentów i tytułami kart. Czyta go `install-fleet.sh` (ostrzeżenie przed restartem bramy) i pomocnik aktualizacji.
+agentów i tytułami kart. Czyta go pomocnik aktualizacji przed restartem bramy.
 Czysty Python (sqlite3 tylko do odczytu); testy: tests/test_silnik_rozmow.py.
 """
 

@@ -97,12 +97,13 @@ Pliki w repo:
 | `scripts/hqbuild.py` | build pluginu (sklejenie JS w `dist/zasoby/app-<skrót>.js` i `.css` z bliźniakami `.gz`, loader `dist/index.js`, `fleet.json` z fleet.yaml i SOUL) i demo (testy: `tests/test_hq_zasoby.py`) |
 | `scripts/share_keys.py` (kopiowany do pluginu) | wspólne klucze floty na żywo: klucz dostawcy z głównego `.env` trafia do `.env` agentów |
 
-Wdrożenie jest częścią zwykłego `deploy.sh`: `build.py` buduje plugin do `build/plugins/jarvo-hq`,
-`install-fleet.sh` kopiuje go do `/opt/data/plugins/jarvo-hq`, włącza (Hermes wymaga jawnego włączenia
-pluginów użytkownika), generuje brakujące `API_SERVER_KEY` profili i restartuje sam dashboard (s6). Dashboard czyta
-listę wtyczek tylko przy starcie, więc restart następuje, gdy odcisk treści `jarvo-hq` i `jarvo-wiedza` różni się od
-odcisku z ostatniego restartu (`/opt/data/plugins/.odcisk-panelu`). Dzięki temu wtyczka skopiowana przez przerwaną
-instalację pojawi się przy następnej, a wdrożenie bez zmian nie rozłącza otwartego panelu.
+Instalacja i aktualizacja floty jest częścią `jarvo instaluj` i `jarvo update`: `scripts/build.py` buduje plugin do
+`<root>/build/plugins/jarvo-hq`, `scripts/install_fleet.py` kopiuje go do `<dane>/plugins/jarvo-hq`, włącza
+(Hermes wymaga jawnego włączenia pluginów użytkownika), generuje brakujące `API_SERVER_KEY` profili, a nadzorca
+`jarvo serwis` restartuje panel. Panel czyta listę wtyczek tylko przy starcie, więc restart następuje, gdy odcisk
+treści `jarvo-hq` i `jarvo-wiedza` różni się od odcisku z ostatniego restartu (`<dane>/plugins/.odcisk-panelu`).
+Dzięki temu wtyczka skopiowana przez przerwaną instalację pojawi się przy następnej, a aktualizacja bez zmian nie
+rozłącza otwartego panelu.
 
 ## 2a. Edytor filmów
 
@@ -623,10 +624,9 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   w niej nie wczytuje. `?jarvo-embed=1` w zwykłej karcie nic nie zmienia. Ramka na stronie z innego pochodzenia (np.
   strona agenta z :9120) dostaje `data-jarvo-zablokuj`, więc dashboard się w niej nie pokazuje (ochrona przed
   clickjackingiem).
-- **Restart dashboardu.** Obraz dokłada usłudze s6 `dashboard` limit `timeout-kill` 30 s
-  (`/etc/s6-overlay/s6-rc.d/dashboard/timeout-kill`). s6 stosuje go tylko przy zatrzymaniu (`s6-svc -d`), nie przy
-  `s6-svc -r`, więc `install-fleet.sh` restartuje dashboard jako `-d` (czeka najwyżej 40 s, potem `-k`) i `-u`:
-  otwarte połączenia przeglądarek nie wstrzymają restartu po wdrożeniu dłużej niż 30 s.
+- **Restart panelu.** Nadzorca `jarvo serwis` zatrzymuje panel łagodnie (`SIGTERM` / `Ctrl+Break`, limit 30 s) i
+  uruchamia go ponownie (`jarvo serwis --restart panel`), więc otwarte połączenia przeglądarek nie wstrzymają
+  restartu dłużej niż 30 s.
 - **Testy.** `tests/test_powloka.py` (łatka na pakiecie testowym: liczby trafień, kod 1, druga łatka, logika
   `__JARVO_CEL__`, zasłona bez wtyczki, poprawki cofniętego przekierowania i bezpiecznika, `inert` poza korzeniem
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
@@ -686,8 +686,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   sesji (obie drogi dają to samo, state.db bajt w bajt bez zmian):
 
   ```bash
-  docker exec -u hermes jarvo-hermes env PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:$PATH \
-    python3 /opt/data/plugins/jarvo-hq/dashboard/czytnik.py --porownaj /opt/data/profiles/<profil>/state.db <id sesji>
+  python3 <dane>/plugins/jarvo-hq/dashboard/czytnik.py --porownaj <dane>/profiles/<profil>/state.db <id sesji>
   ```
 
   `--zapasowo <state.db> <sesja>` wypisuje pozycje samej drogi zapasowej, `--schemat <state.db>` sprawdza kolumny.
@@ -1062,7 +1061,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   usunięciu i ponownym założeniu profilu każda tura kończy się błędem „state.db was replaced underneath the
   gateway” (baza sesji: 500). `tests/live/jarvo_e2e.cjs etap2` przechodzi punkty 1–15 etapu 2
   przez `fetch` z zalogowanej strony i własny zbieracz SSE: stany i delty, równoległość i kolejka, blok kontekstu
-  w dzienniku atrapy, wznowienie strumienia (koniec po 25 s i ręczne `od`), restart dashboardu (`s6-svc -d`/`-u`)
+  w dzienniku atrapy, wznowienie strumienia (koniec po 25 s i ręczne `od`), restart panelu (`jarvo serwis --restart panel`)
   i bramy, Ponów, limit (trasa `POST /e2e/limit {limit}`, tylko z `JARVO_E2E=1`, to samo co
   `JARVO_HQ_MAX_PRZEBIEGOW` bez restartu; na końcu wraca poprzedni limit z odpowiedzi trasy) i 429 bramy, zgoda
   z odmową i wygaśnięciem, Stop, dopisz, obrazy,
@@ -2497,16 +2496,15 @@ Mono, linie skanowania, numerowane menu, podświetlenie w negatywie. Wieża zost
   Kroje Instrument Serif, Inter, JetBrains Mono i Caveat (OFL, `hq/web/fonts/kroje`, w obrazie przez `.dockerignore`
   i `COPY` w `infra/Dockerfile`) oraz fonty Fosforu (strona „brak metod logowania”) idą do publicznego `/fonts/`
   dashboardu, bo pliki pluginu HQ są za logowaniem. Stopka menu: „Jarvo · Hermes Agent”.
-- **Klucz jednorazowy (wejście bez hasła).** `jarvo open` (też na końcu `install.sh`) i `jarvo link` (koniec
-  `install.ps1`) proszą kontener o klucz `JRV-XXXX-XXXX-XXXX` (`/opt/jarvo/bin/jarvo-klucz nowy`, z `infra/bin/`:
-  ważny 15 min, najwyżej 5 naraz) i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz
-  z części adresu po `#` (nie idzie do serwera w adresie i znika z historii), sama go wpisuje, wchodzi i stawia
-  pieczątkę „Przyjęto”; zły albo zużyty klucz wraca do zwykłego formularza z podpowiedzią. Na dysku leży tylko skrót
-  SHA-256 z czasem wygaśnięcia (`/opt/data/jarvo/wejscie`, katalog 700, pliki 600). Dostawca logowania `basic`
-  Hermesa dostaje łatkę `patch_klucz`: klucz zamiast hasła działa raz (plik skrótu przenoszony atomowo przy pierwszej
-  próbie, także nieudanej), hasło działa jak dotąd, limit prób Hermesa obejmuje też klucze. Bez łatki budowa obrazu
-  staje. `jarvo open` wypisuje na ekran (i do `install.log`) zwykły adres, klucz trafia tylko do przeglądarki.
-  Testy: `tests/test_klucz_wejscia.py`, `tests/test_branding.py`.
+- **Klucz jednorazowy (wejście bez hasła).** `jarvo open` i `jarvo link` proszą instalację o klucz
+  `JRV-XXXX-XXXX-XXXX` (`<program>/bin-floty/jarvo-klucz nowy`, z `infra/bin/`: ważny 15 min, najwyżej 5 naraz)
+  i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz z części adresu po `#` (nie idzie
+  do serwera w adresie i znika z historii), sama go wpisuje, wchodzi i stawia pieczątkę „Przyjęto”; zły albo
+  zużyty klucz wraca do zwykłego formularza z podpowiedzią. Na dysku leży tylko skrót SHA-256 z czasem wygaśnięcia
+  (`<dane>/jarvo/wejscie`, katalog 700, pliki 600). Dostawca logowania `basic` Hermesa dostaje łatkę `patch_klucz`:
+  klucz wchodzi jednorazowo w polu hasła (plik skrótu przenoszony atomowo przy pierwszej próbie, także nieudanej), hasło
+  działa jak dotąd, limit prób Hermesa obejmuje też klucze. `jarvo open` wypisuje na ekran (i do `install.log`)
+  zwykły adres, klucz trafia tylko do przeglądarki. Testy: `tests/test_klucz_wejscia.py`, `tests/test_branding.py`.
 
 ## 5a. Motyw TARS (wygląd aplikacji)
 

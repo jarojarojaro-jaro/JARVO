@@ -316,11 +316,10 @@ skończą”: prośba do pomocnika 30 s po końcu pracy) i językiem w Konto (`h
 ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
 Edytor filmów w stylu CapCut (przejścia między klipami, które nie skracają filmu, kolor klipu ze stylami i Auto, menu Audio z biblioteką efektów i podkładów CC0, lektorem, nagraniem z mikrofonu i wyodrębnianiem dźwięku, uwagi na osi z kadrem dla Wideografa, typografia słowo po słowie z napisem za osobą: maska MODNet) i podgląd animacji z kodu na żywo z suwakami
 parametrów ([HQ.md §2a–2b](HQ.md#2a-edytor-filmów), plan rozbudowy: [EDYTOR-PLAN.md](EDYTOR-PLAN.md)). Dwujęzyczność PL/EN.
-Pod aplikacją czatu działa **silnik rozmów** w procesie
-dashboardu: wątki w `/opt/data/jarvo/state/rozmowy.db`, tury agentów przez `/v1/runs` bramy z kolejką, zgodami,
-dopiskiem, stopem i ponowieniem, strumień zdarzeń SSE z wznowieniem od kursora, oś czasu scalona z sesji Hermesa,
-`praca.json` (ostrzeżenie `install-fleet.sh` przed restartem bramy w trakcie pracy) i dziennik
-`/opt/data/logs/jarvo-hq.log` bez treści rozmów ([HQ.md §2d–2e](HQ.md#2e-rozmowy-silnik-przebiegi-strumień-trasy)).
+Pod aplikacją czatu działa **silnik rozmów** w procesie panelu: wątki w `<dane>/jarvo/state/rozmowy.db`, tury agentów
+przez `/v1/runs` bramy z kolejką, zgodami, dopiskiem, stopem i ponowieniem, strumień zdarzeń SSE z wznowieniem od
+kursora, oś czasu scalona z sesji Hermesa, `praca.json` (czyta pomocnik aktualizacji przed restartem bramy
+w trakcie pracy) i dziennik `<dane>/logs/jarvo-hq.log` bez treści rozmów ([HQ.md §2d-2e](HQ.md#2e-rozmowy-silnik-przebiegi-strumień-trasy)).
 Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA.md](WIEDZA.md)).
 
 ---
