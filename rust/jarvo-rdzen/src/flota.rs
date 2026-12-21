@@ -8,20 +8,24 @@
 //! Restartu nie robimy: robi go nadzorca. `uslugi_do_restartu` daje nazwy usług nadzorcy ("brama", "panel"),
 //! a `potwierdz_restart_panelu` zapisuje odcisk wtyczek po restarcie panelu.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
-use std::thread;
+use std::process::{Command, Stdio};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json, zaokraglij};
+use crate::fundament::proces;
+use crate::fundament::sciezka::{tekst, zlacz, zlacz_wiele};
+use crate::fundament::tekst::linie as linie_pythona;
+use crate::hermes;
 use crate::przenosne::{self, Kodowanie};
 use crate::sciezki::{self, MACOS, Uklad, WINDOWS};
 use crate::srodowisko;
@@ -51,14 +55,6 @@ pub const OPCJA_UKLADU: (&str, &str) = ("--uklad", "natywny");
 pub const OPCJA_SYSTEMU: &str = "--system";
 /// Lekka instalacja: bez skilli z tych źródeł.
 pub const OPCJA_BEZ_ZRODLA: &str = "--bez-zrodla";
-/// Wzór linii opcji z `build.py --help`.
-pub const WZOR_OPCJI: &str = r"^\s+(?:-\w(?: \S+)?, )?(--[a-z][a-z0-9-]*)";
-/// Wzór sekwencji ANSI usuwanej z logu.
-pub const WZOR_ANSI: &str = r"\x1b\[[0-9;?]*[A-Za-z]";
-/// Wzór słowa polecenia powłoki, które nie wymaga cudzysłowu.
-pub const WZOR_SLOWA: &str = r"[A-Za-z0-9_./:@%+=,-]+";
-/// Flagi procesu: na Windows bez okna konsoli, gdzie indziej 0.
-pub const FLAGI: u32 = if WINDOWS { 0x0800_0000 } else { 0 };
 
 /// Tokeny ścieżek E4 i opcje build.py, które je ustawiają. Pierwsza nazwa znana build.py wygrywa.
 pub const OPCJE_BUILDU: [(&str, &[&str]); 5] = [
@@ -92,17 +88,6 @@ pub struct StylStrumienia<'a> {
     pub opis_ciszy: &'a str,
     /// Próg ciszy w sekundach.
     pub cisza: f64,
-}
-
-/// Wywołanie `_strumien` z `zainstaluj_flote` (pola jak argumenty funkcji modułu).
-#[derive(Debug)]
-pub struct WywolanieStrumienia<'a> {
-    pub argv: &'a [String],
-    pub cwd: &'a Path,
-    pub env: &'a [(String, String)],
-    pub czas: f64,
-    pub wciecie: Option<&'a str>,
-    pub opis_ciszy: Option<&'a str>,
 }
 
 /// Opcje instalacji floty.
@@ -156,17 +141,10 @@ pub trait ZaleznosciProfili<E> {
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, E>;
 }
 
-/// Zależności `przygotuj_powloki`: `hermes._przygotuj_powloke` na Windows.
-pub trait ZaleznosciHermes<E> {
-    /// `hermes._przygotuj_powloke(u, agent, dom)`.
-    fn przygotuj_powloke(&mut self, u: &Uklad, agent: &str, dom: &Path) -> Result<(), E>;
-}
-
 /// Zależności `zainstaluj_flote`: funkcje modułu wołane przez wiązanie Pythona (monkeypatch działa jak w Pythonie).
 pub trait ZaleznosciFloty<E> {
     fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, E>;
     fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), E>;
-    fn env_podprocesu(&mut self, u: &Uklad, python: &Path) -> Result<Vec<(String, String)>, E>;
     fn python_floty(&mut self, u: &Uklad, hermes_py: &Path) -> Result<PathBuf, E>;
     fn opcje_buildu(
         &mut self,
@@ -213,18 +191,6 @@ pub trait ZaleznosciFloty<E> {
         log: &mut dyn FnMut(&str) -> Result<(), E>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Option<String>, E>;
-    /// `_strumien(argv, cwd=..., env=..., log=..., czas=..., wciecie=..., opis_ciszy=...)` z modułu;
-    /// zwraca (czy kod jest prawdziwy, `str(kod)`, ostatnie linie).
-    fn strumien(
-        &mut self,
-        wywolanie: &WywolanieStrumienia<'_>,
-        log: &mut dyn FnMut(&str) -> Result<(), E>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(bool, String, Vec<String>), E>;
-}
-
-fn tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
 }
 
 fn as_posix(p: &Path) -> String {
@@ -232,20 +198,8 @@ fn as_posix(p: &Path) -> String {
     if WINDOWS { t.replace('\\', "/") } else { t }
 }
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    sys::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    sys::pathlib(wynik.as_os_str())
-}
-
 fn jarvo_dane(u: &Uklad) -> PathBuf {
-    sys::pathlib(u.jarvo_dane().as_os_str())
+    zlacz(&u.dane, "jarvo")
 }
 
 fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
@@ -258,13 +212,6 @@ fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
 
 fn liczba_f64(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-fn zaokraglij_1(x: f64) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    format!("{x:.1}").parse().unwrap_or(x)
 }
 
 fn blad_sciezki_pythona(v: &Value) -> String {
@@ -281,92 +228,37 @@ fn sciezka_bledu_procesu(argv0: &str, cwd: Option<&Path>) -> PathBuf {
     }
 }
 
-fn stdio_pipe(pisarz: io::PipeWriter) -> Stdio {
-    #[cfg(unix)]
-    {
-        use std::os::fd::OwnedFd;
-        Stdio::from(OwnedFd::from(pisarz))
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::OwnedHandle;
-        Stdio::from(OwnedHandle::from(pisarz))
+fn blad_katalogu(cwd: &Path) -> io::Error {
+    match fs::metadata(cwd) {
+        Ok(_) => io::Error::from_raw_os_error(if WINDOWS { 267 } else { 20 }),
+        Err(e) => e,
     }
 }
 
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn dumps_py(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_py(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let mut klucze: Vec<&String> = mapa.keys().collect();
-            klucze.sort();
-            let elementy: Vec<String> = klucze
-                .into_iter()
-                .map(|k| format!("{wciecie}{}: {}", napis_json(k), dumps_py(&mapa[k], poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-        }
+fn limit_czasu(czas: f64) -> Duration {
+    if !czas.is_finite() {
+        Duration::MAX
+    } else if czas <= 0.0 {
+        Duration::ZERO
+    } else {
+        Duration::try_from_secs_f64(czas).unwrap_or(Duration::MAX)
     }
 }
 
-fn kod_wyjscia(status: ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
+fn kod_zabicia() -> i32 {
+    if WINDOWS { 1 } else { -9 }
+}
+
+fn polecenie(argv: &[String], cwd: Option<&Path>, env: &[(String, String)]) -> Command {
+    let mut polecenie = Command::new(&argv[0]);
+    polecenie.args(&argv[1..]);
+    if let Some(cwd) = cwd {
+        polecenie.current_dir(cwd);
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().map_or(-1, |s| -s)
-    }
-    #[cfg(not(unix))]
-    {
-        -1
-    }
+    polecenie.env_clear();
+    polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    polecenie.stdin(Stdio::null());
+    polecenie
 }
 
 fn termin(start: Instant, czas: f64) -> Option<Instant> {
@@ -378,14 +270,6 @@ fn termin(start: Instant, czas: f64) -> Option<Instant> {
     }
     let dlugosc = Duration::try_from_secs_f64(czas).ok()?;
     start.checked_add(dlugosc)
-}
-
-fn format_float_python(x: f64) -> String {
-    let mut s = format!("{x}");
-    if !s.contains('.') && !s.contains('e') && !s.contains('E') {
-        s.push_str(".0");
-    }
-    s
 }
 
 fn komunikat_timeout(argv: &[String], czas: &str) -> String {
@@ -446,27 +330,6 @@ fn opcja_z_linii(linia: &str) -> Option<String> {
     Some(znaki[i..koniec].iter().collect())
 }
 
-fn usun_ansi(tekst: &str) -> String {
-    let bajty = tekst.as_bytes();
-    let mut wynik = Vec::with_capacity(bajty.len());
-    let mut i = 0;
-    while i < bajty.len() {
-        if bajty[i] == 0x1b && i + 1 < bajty.len() && bajty[i + 1] == b'[' {
-            let mut j = i + 2;
-            while j < bajty.len() && matches!(bajty[j], b'0'..=b'9' | b';' | b'?') {
-                j += 1;
-            }
-            if j < bajty.len() && bajty[j].is_ascii_alphabetic() {
-                i = j + 1;
-                continue;
-            }
-        }
-        wynik.push(bajty[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&wynik).into_owned()
-}
-
 fn slowo_polecenia(s: &str) -> bool {
     !s.is_empty()
         && s.chars().all(|z| {
@@ -476,29 +339,6 @@ fn slowo_polecenia(s: &str) -> bool {
 
 fn waliduj_odcisk(s: &str) -> bool {
     s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn linie_pythona(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut start = 0;
-    let mut iter = s.char_indices().peekable();
-    while let Some((i, z)) = iter.next() {
-        let separator = matches!(
-            z,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if separator {
-            wynik.push(&s[start..i]);
-            if z == '\r' && matches!(iter.peek(), Some(&(_, '\n'))) {
-                iter.next();
-            }
-            start = i + z.len_utf8();
-        }
-    }
-    if start < s.len() {
-        wynik.push(&s[start..]);
-    }
-    wynik
 }
 
 fn ostatnie_linie(ogon: &[String]) -> String {
@@ -519,113 +359,20 @@ fn lista_tekstow_json(v: &Value) -> Option<Vec<String>> {
     }
 }
 
-fn polecenie_floty(argv: &[String], cwd: Option<&Path>, env: &[(String, String)]) -> Command {
-    let mut polecenie = Command::new(&argv[0]);
-    polecenie.args(&argv[1..]);
-    if let Some(cwd) = cwd {
-        polecenie.current_dir(cwd);
-    }
-    polecenie.env_clear();
-    polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    polecenie.stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(FLAGI);
-    }
-    polecenie
-}
 
-struct CzytnikLinii<R: Read> {
-    zrodlo: R,
-    bufor: Vec<u8>,
-    eof: bool,
-}
-
-impl<R: Read> CzytnikLinii<R> {
-    fn nowy(zrodlo: R) -> Self {
-        CzytnikLinii {
-            zrodlo,
-            bufor: Vec::new(),
-            eof: false,
-        }
-    }
-
-    fn nastepna(&mut self) -> io::Result<Option<Vec<u8>>> {
-        loop {
-            if let Some((koniec, dlugosc)) = znajdz_koniec(&self.bufor, self.eof) {
-                let linia = self.bufor[..koniec].to_vec();
-                self.bufor.drain(..koniec + dlugosc);
-                return Ok(Some(linia));
-            }
-            if self.eof {
-                if self.bufor.is_empty() {
-                    return Ok(None);
-                }
-                return Ok(Some(std::mem::take(&mut self.bufor)));
-            }
-            let mut kawalek = [0u8; 4096];
-            let n = self.zrodlo.read(&mut kawalek)?;
-            if n == 0 {
-                self.eof = true;
-            } else {
-                self.bufor.extend_from_slice(&kawalek[..n]);
-            }
-        }
-    }
-}
-
-fn znajdz_koniec(bufor: &[u8], eof: bool) -> Option<(usize, usize)> {
-    for (i, &bajt) in bufor.iter().enumerate() {
-        if bajt == b'\n' {
-            return Some((i, 1));
-        }
-        if bajt == b'\r' {
-            if let Some(&nastepny) = bufor.get(i + 1) {
-                return Some((i, if nastepny == b'\n' { 2 } else { 1 }));
-            }
-            if eof {
-                return Some((i, 1));
-            }
-            return None;
-        }
-    }
-    None
-}
-
-fn czytaj_linie_z_strumienia<R: Read + Send + 'static>(zrodlo: R, nadawca: mpsc::Sender<io::Result<String>>) {
-    let mut czytnik = CzytnikLinii::nowy(zrodlo);
-    loop {
-        match czytnik.nastepna() {
-            Ok(Some(linia)) => {
-                let tekst = String::from_utf8_lossy(&linia).into_owned();
-                if nadawca.send(Ok(tekst)).is_err() {
-                    break;
-                }
-            }
-            Ok(None) => break,
-            Err(blad) => {
-                let _ = nadawca.send(Err(blad));
-                break;
-            }
-        }
-    }
-}
-
-fn czytaj_wszystko(mut strumien: Option<impl Read>) -> io::Result<Vec<u8>> {
-    let mut bajty = Vec::new();
-    if let Some(s) = strumien.as_mut() {
-        s.read_to_end(&mut bajty)?;
-    }
-    Ok(bajty)
-}
-
-fn ubic_proces(proces: &mut Child, watki: Vec<thread::JoinHandle<()>>) {
-    let _ = proces.kill();
-    let _ = proces.wait();
-    for watek in watki {
-        let _ = watek.join();
-    }
+struct StanStrumienia<'a, 'b, 'c, E> {
+    log: &'a mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &'b mut dyn FnMut() -> io::Result<()>,
+    blad_logu: Option<E>,
+    start: Instant,
+    ostatnia: Instant,
+    nastepny_puls: Instant,
+    cisza: Duration,
+    deadline: Option<Instant>,
+    zabity: bool,
+    wciecie: &'c str,
+    opis_ciszy: &'c str,
+    ogon: VecDeque<String>,
 }
 
 /// Program bez wejścia i bez okna konsoli; wyjście linia po linii do `log`, po cisza s bez wyjścia znak życia,
@@ -644,198 +391,119 @@ pub fn _strumien<E: From<Blad>>(
     }
     let sciezka_programu = sys::pathlib(OsStr::new(&argv[0]));
     let nazwa_programu = sys::nazwa(&sciezka_programu).to_string_lossy().into_owned();
-    let (czytnik, pisarz) = match io::pipe() {
-        Ok(para) => para,
-        Err(blad) => {
-            let tekst_bledu = Blad::bez_sciezki(blad).to_string();
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("Nie uruchomię {nazwa_programu}: {tekst_bledu}"),
-            )));
-        }
-    };
-    let pisarz_err = match pisarz.try_clone() {
-        Ok(pisarz) => pisarz,
-        Err(blad) => {
-            let tekst_bledu = Blad::bez_sciezki(blad).to_string();
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("Nie uruchomię {nazwa_programu}: {tekst_bledu}"),
-            )));
-        }
-    };
-    let mut polecenie = polecenie_floty(argv, Some(cwd), env);
-    polecenie.stdout(stdio_pipe(pisarz));
-    polecenie.stderr(stdio_pipe(pisarz_err));
-    let mut proces = match polecenie.spawn() {
-        Ok(proces) => proces,
-        Err(blad) => {
-            let sciezka = sciezka_bledu_procesu(&argv[0], Some(cwd));
-            let tekst_bledu = Blad::systemu(blad, &sciezka).to_string();
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("Nie uruchomię {nazwa_programu}: {tekst_bledu}"),
-            )));
-        }
-    };
-    drop(polecenie);
-    let (nadawca, odbiorca) = mpsc::channel::<io::Result<String>>();
-    let watki = vec![thread::spawn(move || {
-        czytaj_linie_z_strumienia(czytnik, nadawca);
-    })];
-    let mut ogon: VecDeque<String> = VecDeque::new();
+    if !cwd.is_dir() {
+        let tekst_bledu = Blad::systemu(blad_katalogu(cwd), cwd).to_string();
+        return Err(E::from(Blad::komunikat(
+            Rodzaj::Flota,
+            format!("Nie uruchomię {nazwa_programu}: {tekst_bledu}"),
+        )));
+    }
     let start = Instant::now();
-    let mut ostatnia = start;
-    let mut nastepny_puls = start + Duration::from_secs(5);
     let cisza = Duration::try_from_secs_f64(styl.cisza).unwrap_or_else(|_| Duration::from_secs(30));
-    let deadline = termin(start, czas);
-    let mut zabity = false;
-    let mut kanaly_otwarte = true;
-    let status = loop {
-        if let Err(blad) = przerwanie() {
-            ubic_proces(&mut proces, watki);
-            return Err(E::from(Blad::bez_sciezki(blad)));
+    let stan = Rc::new(RefCell::new(StanStrumienia {
+        log,
+        przerwanie,
+        blad_logu: None,
+        start,
+        ostatnia: start,
+        nastepny_puls: start + Duration::from_secs(5),
+        cisza,
+        deadline: termin(start, czas),
+        zabity: false,
+        wciecie: styl.wciecie,
+        opis_ciszy: styl.opis_ciszy,
+        ogon: VecDeque::new(),
+    }));
+    let stan_log = Rc::clone(&stan);
+    let mut log_blad = move |tekst: &str| -> Result<(), Blad> {
+        let mut s = stan_log.borrow_mut();
+        let linia = tekst.strip_prefix("    ").unwrap_or(tekst);
+        s.ostatnia = Instant::now();
+        if s.ogon.len() == 12 {
+            s.ogon.pop_front();
+        }
+        s.ogon.push_back(linia.to_owned());
+        let pelna = format!("{}{linia}", s.wciecie);
+        match (s.log)(&pelna) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                s.blad_logu = Some(e);
+                Err(Blad::komunikat(Rodzaj::Flota, "__log__"))
+            }
+        }
+    };
+    let stan_przerwanie = Rc::clone(&stan);
+    let mut przerwanie_blad = move || -> Result<(), Blad> {
+        let mut s = stan_przerwanie.borrow_mut();
+        if let Err(e) = (s.przerwanie)() {
+            return Err(Blad::bez_sciezki(e));
         }
         let teraz = Instant::now();
-        if !zabity && deadline.is_some_and(|d| teraz >= d) {
-            zabity = true;
-            let _ = proces.kill();
+        if !s.zabity && s.deadline.is_some_and(|d| teraz >= d) {
+            s.zabity = true;
+            return Err(Blad::komunikat(Rodzaj::Flota, "__timeout__"));
         }
-        if teraz >= nastepny_puls {
-            nastepny_puls = teraz + Duration::from_secs(5);
-            if teraz.duration_since(ostatnia) >= cisza {
-                ostatnia = teraz;
-                let sekundy = teraz.duration_since(start).as_secs();
-                let dodatek = if styl.opis_ciszy.is_empty() {
+        if teraz >= s.nastepny_puls {
+            s.nastepny_puls = teraz + Duration::from_secs(5);
+            if teraz.duration_since(s.ostatnia) >= s.cisza {
+                s.ostatnia = teraz;
+                let sekundy = teraz.duration_since(s.start).as_secs();
+                let wciecie = s.wciecie;
+                let dodatek = if s.opis_ciszy.is_empty() {
                     String::new()
                 } else {
-                    format!(", {}", styl.opis_ciszy)
+                    format!(", {}", s.opis_ciszy)
                 };
-                let znak = format!("{}… nadal pracuję ({sekundy} s{dodatek})", styl.wciecie);
-                if let Err(blad) = log(&znak) {
-                    ubic_proces(&mut proces, watki);
-                    return Err(blad);
+                let znak = format!("{wciecie}… nadal pracuję ({sekundy} s{dodatek})");
+                if let Err(e) = (s.log)(&znak) {
+                    s.blad_logu = Some(e);
+                    return Err(Blad::komunikat(Rodzaj::Flota, "__log__"));
                 }
             }
         }
-        if !kanaly_otwarte {
-            match proces.try_wait() {
-                Ok(Some(s)) => break s,
-                Ok(None) => {
-                    thread::sleep(Duration::from_millis(20));
-                    continue;
-                }
-                Err(blad) => {
-                    ubic_proces(&mut proces, watki);
-                    return Err(E::from(Blad::bez_sciezki(blad)));
-                }
-            }
-        }
-        match odbiorca.recv_timeout(Duration::from_millis(50)) {
-            Ok(Ok(surowa)) => {
-                let bez_ansi = usun_ansi(&surowa);
-                let linia = bez_ansi.trim_end_matches(sys::py_isspace).to_owned();
-                if !sys::py_strip(&linia).is_empty() {
-                    ostatnia = Instant::now();
-                    if ogon.len() == 12 {
-                        ogon.pop_front();
-                    }
-                    ogon.push_back(linia.clone());
-                    if let Err(blad) = log(&format!("{}{linia}", styl.wciecie)) {
-                        ubic_proces(&mut proces, watki);
-                        return Err(blad);
-                    }
-                }
-            }
-            Ok(Err(blad)) => {
-                ubic_proces(&mut proces, watki);
-                return Err(E::from(Blad::bez_sciezki(blad)));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                kanaly_otwarte = false;
-            }
-        }
+        Ok(())
     };
-    for watek in watki {
-        let _ = watek.join();
+    let env_map: hermes::EnvMap = env
+        .iter()
+        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .collect();
+    let przemilcz: Option<hermes::PrzemilczFn<'_, Blad>> = None;
+    let wynik = hermes::strumien_z_predykatem::<Blad>(
+        argv,
+        cwd,
+        &env_map,
+        &mut log_blad,
+        przemilcz,
+        false,
+        &mut przerwanie_blad,
+    );
+    drop(log_blad);
+    drop(przerwanie_blad);
+    let mut stan = stan.borrow_mut();
+    if let Some(e) = stan.blad_logu.take() {
+        return Err(E::from(e));
     }
-    if zabity {
-        if ogon.len() == 12 {
-            ogon.pop_front();
-        }
-        let sekundy = if czas.is_finite() { czas.trunc() as i64 } else { 0 };
-        ogon.push_back(format!("(przerwane po {sekundy} s)"));
-    }
-    Ok((kod_wyjscia(status), ogon.into_iter().collect()))
-}
-
-struct WynikProcesu {
-    kod: i32,
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    przekroczono: bool,
-}
-
-fn uruchom_przechwyc(
-    argv: &[String],
-    cwd: Option<&Path>,
-    env: &[(String, String)],
-    czas: f64,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<WynikProcesu, Blad> {
-    if argv.is_empty() {
-        return Err(Blad::komunikat(Rodzaj::Indeks, "list index out of range"));
-    }
-    let mut polecenie = polecenie_floty(argv, cwd, env);
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    let mut proces = polecenie.spawn().map_err(|e| {
-        let sciezka = sciezka_bledu_procesu(&argv[0], cwd);
-        Blad::systemu(e, &sciezka)
-    })?;
-    let stdout = proces.stdout.take();
-    let stderr = proces.stderr.take();
-    let watek_out = thread::spawn(move || czytaj_wszystko(stdout));
-    let watek_err = thread::spawn(move || czytaj_wszystko(stderr));
-    let start = Instant::now();
-    let deadline = termin(start, czas);
-    let mut przekroczono = false;
-    let status = loop {
-        if let Err(blad) = przerwanie() {
-            let _ = proces.kill();
-            let _ = proces.wait();
-            let _ = watek_out.join();
-            let _ = watek_err.join();
-            return Err(Blad::bez_sciezki(blad));
-        }
-        match proces.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) => {}
-            Err(blad) => {
-                let _ = proces.kill();
-                let _ = proces.wait();
-                let _ = watek_out.join();
-                let _ = watek_err.join();
-                return Err(Blad::bez_sciezki(blad));
+    let zabity = stan.zabity;
+    match wynik {
+        Err(_) if zabity => {
+            let mut ogon: Vec<String> = stan.ogon.iter().cloned().collect();
+            if ogon.len() == 12 {
+                ogon.remove(0);
             }
+            let sekundy = if czas.is_finite() { czas.trunc() as i64 } else { 0 };
+            ogon.push(format!("(przerwane po {sekundy} s)"));
+            Ok((kod_zabicia(), ogon))
         }
-        if deadline.is_some_and(|d| Instant::now() >= d) {
-            przekroczono = true;
-            let _ = proces.kill();
-            break proces.wait().ok();
+        Err(Blad::Komunikat {
+            rodzaj: Rodzaj::Hermes,
+            tekst,
+        }) => Err(E::from(Blad::komunikat(Rodzaj::Flota, tekst))),
+        Err(blad) => Err(E::from(blad)),
+        Ok((kod, ogon)) => {
+            let start = ogon.len().saturating_sub(12);
+            Ok((kod, ogon[start..].to_vec()))
         }
-        thread::sleep(Duration::from_millis(10));
-    };
-    let stdout_b = watek_out.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
-    let stderr_b = watek_err.join().unwrap_or_else(|_| Ok(Vec::new())).unwrap_or_default();
-    let kod = status.map_or(-1, kod_wyjscia);
-    Ok(WynikProcesu {
-        kod,
-        stdout: stdout_b,
-        stderr: stderr_b,
-        przekroczono,
-    })
+    }
 }
 
 /// `env` bez zmiennych obcych (srodowisko.OBCE) + HERMES_HOME Jarva, Python Hermesa dla budowy crona i wyjście
@@ -876,18 +544,44 @@ pub fn opcje_buildu<E: From<Blad>>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<HashSet<String>, E> {
     let argv = vec![tekst(python), "-P".to_owned(), tekst(build_py), "--help".to_owned()];
-    let w = uruchom_przechwyc(&argv, Some(cwd), env, 180.0, przerwanie)
-        .map_err(|blad| E::from(Blad::komunikat(Rodzaj::Flota, format!("build.py --help: {blad}"))))?;
-    if w.przekroczono {
-        let komunikat = komunikat_timeout(&argv, "180");
-        return Err(E::from(Blad::komunikat(
-            Rodzaj::Flota,
-            format!("build.py --help: {komunikat}"),
-        )));
-    }
-    let out = przenosne::nowe_linie(&String::from_utf8_lossy(&w.stdout)).into_owned();
-    let err = przenosne::nowe_linie(&String::from_utf8_lossy(&w.stderr)).into_owned();
-    if w.kod != 0 {
+    let mut polecenie = polecenie(&argv, Some(cwd), env);
+    let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
+    let wynik = proces::wynik::<Blad>(
+        &mut polecenie,
+        limit_czasu(180.0),
+        false,
+        None,
+        &mut przerwanie_blad,
+        &mut proces::spij::<Blad>,
+    );
+    let w = match wynik {
+        Ok(Ok(Some(w))) => w,
+        Ok(Ok(None)) => {
+            let komunikat = komunikat_timeout(&argv, "180");
+            return Err(E::from(Blad::komunikat(
+                Rodzaj::Flota,
+                format!("build.py --help: {komunikat}"),
+            )));
+        }
+        Ok(Err(e)) => {
+            let sciezka = sciezka_bledu_procesu(&argv[0], Some(cwd));
+            let blad = Blad::systemu(e, &sciezka);
+            return Err(E::from(Blad::komunikat(
+                Rodzaj::Flota,
+                format!("build.py --help: {blad}"),
+            )));
+        }
+        Err(blad) => {
+            return Err(E::from(Blad::komunikat(
+                Rodzaj::Flota,
+                format!("build.py --help: {blad}"),
+            )));
+        }
+    };
+    let kod = proces::kod(w.status);
+    let out = proces::tekst(&w.stdout);
+    let err = proces::tekst(&w.stderr);
+    if kod != 0 {
         let tekst_wyjscia = format!("{out}{err}");
         let linie = linie_pythona(&tekst_wyjscia);
         let start = linie.len().saturating_sub(3);
@@ -899,7 +593,7 @@ pub fn opcje_buildu<E: From<Blad>>(
             .join(" / ");
         return Err(E::from(Blad::komunikat(
             Rodzaj::Flota,
-            format!("build.py --help: kod {}: {koniec}", w.kod),
+            format!("build.py --help: kod {kod}: {koniec}"),
         )));
     }
     let mut znane = HashSet::new();
@@ -1160,7 +854,7 @@ pub fn pierwsza_instalacja(u: &Uklad) -> bool {
 
 /// Agenci z `<root>/build/BUILD.json` (pusta lista, gdy plik nieczytelny).
 pub fn agenci_buildu(u: &Uklad) -> Result<Vec<String>, Blad> {
-    let dane = srodowisko::wczytaj_json(&zlacz(&u.build, "BUILD.json"));
+    let dane = wczytaj_json(&zlacz(&u.build, "BUILD.json"));
     let agents = match dane.get("agents") {
         Some(v) if prawdziwa(v) => v,
         _ => return Ok(Vec::new()),
@@ -1309,11 +1003,7 @@ pub fn ustawienia_profili<E: From<Blad>, Z: ZaleznosciProfili<E>>(
 }
 
 /// Windows: pliki powłoki profili i katalogi, na które wskazują (Codex CLI wymaga CODEX_HOME).
-pub fn przygotuj_powloki<E: From<Blad>, Z: ZaleznosciHermes<E>>(
-    u: &Uklad,
-    agenci: &[String],
-    z: &mut Z,
-) -> Result<(), E> {
+pub fn przygotuj_powloki(u: &Uklad, agenci: &[String]) -> Result<(), Blad> {
     if !WINDOWS {
         return Ok(());
     }
@@ -1321,7 +1011,7 @@ pub fn przygotuj_powloki<E: From<Blad>, Z: ZaleznosciHermes<E>>(
         let home = zlacz_wiele(&u.dane, &["profiles", agent.as_str()]);
         if home.is_dir() {
             let dom = zlacz(&home, "home");
-            z.przygotuj_powloke(u, agent, &dom)?;
+            crate::hermes::przygotuj_powloke(u, agent, &dom)?;
         }
     }
     Ok(())
@@ -1360,24 +1050,47 @@ pub fn nakladka_floty<E: From<Blad>>(
         ];
         let mut env_git = env.to_vec();
         ustaw_env(&mut env_git, "GIT_TERMINAL_PROMPT", "0");
-        match uruchom_przechwyc(&argv, None, &env_git, czas_pull, przerwanie) {
-            Ok(w) => {
-                if w.przekroczono {
-                    let czas_tekst = format_float_python(czas_pull);
-                    let komunikat = komunikat_timeout(&argv, &czas_tekst);
-                    log(&format!("  ! git pull nakładki: {komunikat}; buduję to, co jest"))?;
-                } else if w.kod != 0 {
-                    let wyjscie = if !w.stderr.is_empty() { &w.stderr } else { &w.stdout };
-                    let dekodowane = przenosne::nowe_linie(&String::from_utf8_lossy(wyjscie)).into_owned();
-                    let przyciete = sys::py_strip(&dekodowane);
+        let mut polecenie = polecenie(&argv, None, &env_git);
+        let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
+        let wynik = proces::wynik::<Blad>(
+            &mut polecenie,
+            limit_czasu(czas_pull),
+            false,
+            None,
+            &mut przerwanie_blad,
+            &mut proces::spij::<Blad>,
+        );
+        match wynik {
+            Ok(Ok(Some(w))) => {
+                let kod = proces::kod(w.status);
+                if kod != 0 {
+                    let stderr = proces::tekst(&w.stderr);
+                    let stdout = proces::tekst(&w.stdout);
+                    let wyjscie = if !stderr.is_empty() { stderr } else { stdout };
+                    let przyciete = sys::py_strip(&wyjscie);
                     let znaki: Vec<char> = przyciete.chars().collect();
                     let start = znaki.len().saturating_sub(300);
                     let koncowka: String = znaki[start..].iter().collect();
                     log(&format!(
-                        "  ! git pull nakładki (kod {}): {koncowka}; buduję to, co jest",
-                        w.kod
+                        "  ! git pull nakładki (kod {kod}): {koncowka}; buduję to, co jest"
                     ))?;
                 }
+            }
+            Ok(Ok(None)) => {
+                let czas_tekst = repr_float(czas_pull);
+                let komunikat = komunikat_timeout(&argv, &czas_tekst);
+                log(&format!("  ! git pull nakładki: {komunikat}; buduję to, co jest"))?;
+            }
+            Ok(Err(e)) => {
+                let sciezka = sciezka_bledu_procesu(&argv[0], None);
+                let blad = Blad::systemu(e, &sciezka);
+                if blad
+                    .zrodlo_systemu()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::Interrupted)
+                {
+                    return Err(E::from(blad));
+                }
+                log(&format!("  ! git pull nakładki: {blad}; buduję to, co jest"))?;
             }
             Err(blad) => {
                 if blad
@@ -1397,7 +1110,7 @@ pub fn nakladka_floty<E: From<Blad>>(
 /// `build`; BladFloty, gdy któryś krok się nie uda.
 pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     u: &Uklad,
-    _env: &[(String, String)],
+    env: &[(String, String)],
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     opcje: &OpcjeFloty,
     z: &mut Z,
@@ -1408,7 +1121,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     for k in [&u.build, &u.cache, &u.stan, &u.dane] {
         fs::create_dir_all(sys::pathlib(k.as_os_str())).map_err(|e| E::from(Blad::systemu(e, k)))?;
     }
-    let mut e = z.env_podprocesu(u, &python)?;
+    let mut e = _env(u, env, &python);
     let n = z.nakladka_floty(u, &e, log, przerwanie)?;
     if let Some(n) = n {
         ustaw_env(&mut e, NAKLADKA_ENV, &n);
@@ -1452,24 +1165,25 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     }
     let start = Instant::now();
     let czas_buildu_limit = z.czas_buildu();
-    let (blad_kodu, kod_tekst, ogon) = z.strumien(
-        &WywolanieStrumienia {
-            argv: &argv,
-            cwd: &app,
-            env: &e,
-            czas: czas_buildu_limit,
-            wciecie: None,
-            opis_ciszy: Some("pierwszy build pobiera źródła skilli, ok. 0,1 GB"),
-        },
+    let (kod_buildu, ogon) = _strumien(
+        &argv,
+        &app,
+        &e,
         log,
+        czas_buildu_limit,
+        StylStrumienia {
+            wciecie: "    ",
+            opis_ciszy: "pierwszy build pobiera źródła skilli, ok. 0,1 GB",
+            cisza: CISZA,
+        },
         przerwanie,
     )?;
-    let czas_buildu = zaokraglij_1(start.elapsed().as_secs_f64());
-    if blad_kodu || !zlacz(&u.build, "BUILD.json").is_file() {
+    let czas_buildu = zaokraglij(start.elapsed().as_secs_f64(), 1);
+    if kod_buildu != 0 || !zlacz(&u.build, "BUILD.json").is_file() {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Flota,
             format!(
-                "build floty nie przeszedł (kod {kod_tekst}):\n{}",
+                "build floty nie przeszedł (kod {kod_buildu}):\n{}",
                 ostatnie_linie(&ogon)
             ),
         )));
@@ -1491,7 +1205,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let agenci = z.agenci_buildu(u)?;
     let ustawienia = zlacz(&u.stan, USTAWIENIA_PROFILI);
     let wartosc_ustawien = z.ustawienia_profili(u, &agenci)?;
-    let tresc = format!("{}\n", dumps_py(&wartosc_ustawien, 0));
+    let tresc = format!("{}\n", dumps(&wartosc_ustawien, false, true, Some(2)));
     let obecna = if ustawienia.is_file() {
         Some(przenosne::czytaj_tekst(&ustawienia, Kodowanie::Utf8, 10).map_err(E::from)?)
     } else {
@@ -1503,28 +1217,29 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start_instalacji = Instant::now();
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
-    let (blad_instalacji, kod_instalacji_tekst, ogon_instalacji) = z.strumien(
-        &WywolanieStrumienia {
-            argv: &argv_instalacji,
-            cwd: &u.dane,
-            env: &e,
-            czas: czas_instalacji_limit,
-            wciecie: Some("  "),
-            opis_ciszy: None,
-        },
+    let (kod_instalacji, ogon_instalacji) = _strumien(
+        &argv_instalacji,
+        &u.dane,
+        &e,
         log,
+        czas_instalacji_limit,
+        StylStrumienia {
+            wciecie: "  ",
+            opis_ciszy: "",
+            cisza: CISZA,
+        },
         przerwanie,
     )?;
-    let wynik = srodowisko::wczytaj_json(&podsumowanie);
+    let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),
         _ => true,
     };
-    if blad_instalacji || pusty {
+    if kod_instalacji != 0 || pusty {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Flota,
             format!(
-                "instalacja floty nie przeszła (kod {kod_instalacji_tekst}):\n{}",
+                "instalacja floty nie przeszła (kod {kod_instalacji}):\n{}",
                 ostatnie_linie(&ogon_instalacji)
             ),
         )));
@@ -1585,7 +1300,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     wynik_mapa.insert("build".to_owned(), Value::Object(mapa_buildu));
     wynik_mapa.insert(
         "czas_instalacji_s".to_owned(),
-        liczba_f64(zaokraglij_1(start_instalacji.elapsed().as_secs_f64())),
+        liczba_f64(zaokraglij(start_instalacji.elapsed().as_secs_f64(), 1)),
     );
     wynik_mapa.insert("pierwsza".to_owned(), Value::Bool(pierwsza));
     Ok(Value::Object(wynik_mapa))
@@ -1691,17 +1406,6 @@ mod testy {
         }
     }
 
-    struct HermesTest {
-        wywolania: Vec<(String, PathBuf)>,
-    }
-
-    impl ZaleznosciHermes<Blad> for HermesTest {
-        fn przygotuj_powloke(&mut self, _u: &Uklad, agent: &str, dom: &Path) -> Result<(), Blad> {
-            self.wywolania.push((agent.to_owned(), dom.to_path_buf()));
-            Ok(())
-        }
-    }
-
     struct FlotyTest {
         app_domyslny: PathBuf,
         env: Vec<(String, String)>,
@@ -1715,10 +1419,6 @@ mod testy {
 
         fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), Blad> {
             python_hermesa(u)
-        }
-
-        fn env_podprocesu(&mut self, u: &Uklad, python: &Path) -> Result<Vec<(String, String)>, Blad> {
-            Ok(_env(u, &self.env, python))
         }
 
         fn python_floty(&mut self, u: &Uklad, hermes_py: &Path) -> Result<PathBuf, Blad> {
@@ -1800,29 +1500,6 @@ mod testy {
             przerwanie: &mut dyn FnMut() -> io::Result<()>,
         ) -> Result<Option<String>, Blad> {
             Ok(nakladka_floty(u, env, log, CZAS_PULL, przerwanie)?.map(|p| tekst(&p)))
-        }
-
-        fn strumien(
-            &mut self,
-            wywolanie: &WywolanieStrumienia<'_>,
-            log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-            przerwanie: &mut dyn FnMut() -> io::Result<()>,
-        ) -> Result<(bool, String, Vec<String>), Blad> {
-            let styl = StylStrumienia {
-                wciecie: wywolanie.wciecie.unwrap_or("    "),
-                opis_ciszy: wywolanie.opis_ciszy.unwrap_or(""),
-                cisza: CISZA,
-            };
-            let (kod, ogon) = _strumien(
-                wywolanie.argv,
-                wywolanie.cwd,
-                wywolanie.env,
-                log,
-                wywolanie.czas,
-                styl,
-                przerwanie,
-            )?;
-            Ok((kod != 0, kod.to_string(), ogon))
         }
     }
 
@@ -2337,12 +2014,12 @@ mod testy {
         let dom = u.dane.join("profiles").join("jarvo").join("home");
         fs::create_dir_all(&dom).unwrap();
         let agenci = vec!["jarvo".to_owned(), "brak".to_owned()];
-        let mut z = HermesTest { wywolania: Vec::new() };
-        przygotuj_powloki(&u, &agenci, &mut z).unwrap();
+        przygotuj_powloki(&u, &agenci).unwrap();
+        let plik = plik_powloki(&u, "jarvo");
         if WINDOWS {
-            assert_eq!(z.wywolania, [("jarvo".to_owned(), dom)]);
+            assert!(plik.is_file());
         } else {
-            assert!(z.wywolania.is_empty());
+            assert!(!plik.exists());
         }
     }
 
@@ -2387,12 +2064,12 @@ mod testy {
 
     #[test]
     fn zaokraglanie_czasu_jak_python() {
-        assert_eq!(zaokraglij_1(1.25), 1.2);
-        assert_eq!(zaokraglij_1(1.35), 1.4);
-        assert_eq!(zaokraglij_1(2.25), 2.2);
-        assert_eq!(zaokraglij_1(2.35), 2.4);
-        assert_eq!(zaokraglij_1(0.05), 0.1);
-        assert_eq!(zaokraglij_1(1.0), 1.0);
+        assert_eq!(zaokraglij(1.25, 1), 1.2);
+        assert_eq!(zaokraglij(1.35, 1), 1.4);
+        assert_eq!(zaokraglij(2.25, 1), 2.2);
+        assert_eq!(zaokraglij(2.35, 1), 2.4);
+        assert_eq!(zaokraglij(0.05, 1), 0.1);
+        assert_eq!(zaokraglij(1.0, 1), 1.0);
     }
 
     #[cfg(unix)]
@@ -2750,183 +2427,6 @@ mod testy {
 
     fn serde_json_parse(tekst: &str) -> Value {
         serde_json::from_str(tekst).unwrap()
-    }
-
-    struct FlotyPodmienione {
-        app: PathBuf,
-        build_dir: PathBuf,
-        stan_dir: PathBuf,
-        env: Vec<(String, String)>,
-        wywolania: Vec<String>,
-        env_strumienia: Vec<Vec<(String, String)>>,
-    }
-
-    impl ZaleznosciFloty<Blad> for FlotyPodmienione {
-        fn katalog_kodu(&mut self, _u: &Uklad) -> Result<PathBuf, Blad> {
-            Ok(self.app.clone())
-        }
-
-        fn python_hermesa(&mut self, _u: &Uklad) -> Result<(PathBuf, PathBuf), Blad> {
-            let checkout = self.app.join("hermes");
-            let python = checkout.join("python");
-            Ok((checkout, python))
-        }
-
-        fn env_podprocesu(&mut self, u: &Uklad, python: &Path) -> Result<Vec<(String, String)>, Blad> {
-            Ok(_env(u, &self.env, python))
-        }
-
-        fn python_floty(&mut self, _u: &Uklad, hermes_py: &Path) -> Result<PathBuf, Blad> {
-            Ok(hermes_py.to_path_buf())
-        }
-
-        fn opcje_buildu(
-            &mut self,
-            _python: &Path,
-            _build_py: &Path,
-            _env: &[(String, String)],
-            _cwd: &Path,
-        ) -> Result<HashSet<String>, Blad> {
-            Ok(["--out".to_owned(), "--dane".to_owned(), "--py".to_owned()]
-                .into_iter()
-                .collect())
-        }
-
-        fn argv_buildu(
-            &mut self,
-            u: &Uklad,
-            app: &Path,
-            checkout: &Path,
-            python: &Path,
-            py_floty: &Path,
-            znane: &HashSet<String>,
-        ) -> Result<WynikBuildu, Blad> {
-            argv_buildu(u, app, checkout, python, py_floty, znane)
-        }
-
-        fn pierwsza_instalacja(&mut self, _u: &Uklad) -> Result<bool, Blad> {
-            Ok(true)
-        }
-
-        fn agenci_buildu(&mut self, _u: &Uklad) -> Result<Vec<String>, Blad> {
-            Ok(vec!["jarvo".to_owned()])
-        }
-
-        fn ustawienia_profili(&mut self, u: &Uklad, agenci: &[String]) -> Result<Value, Blad> {
-            let mut z = ProfiliTest {
-                telefon: Value::Object(Map::new()),
-                local: Value::Object(Map::new()),
-            };
-            ustawienia_profili(u, agenci, &mut z)
-        }
-
-        fn argv_instalacji(
-            &mut self,
-            u: &Uklad,
-            app: &Path,
-            python: &Path,
-            pierwsza: bool,
-            wznow_rutyny: bool,
-            ustawienia: Option<&Path>,
-        ) -> Result<Vec<String>, Blad> {
-            Ok(argv_instalacji(u, app, python, pierwsza, wznow_rutyny, ustawienia))
-        }
-
-        fn przygotuj_powloki(&mut self, _u: &Uklad, _agenci: &[String]) -> Result<(), Blad> {
-            Ok(())
-        }
-
-        fn wartosci_tokenow(&mut self, u: &Uklad, app: &Path, py: &Path) -> Result<Value, Blad> {
-            let pary = wartosci_tokenow(u, app, py)?;
-            let mut mapa = Map::new();
-            for (k, v) in pary {
-                mapa.insert(k, Value::String(v));
-            }
-            Ok(Value::Object(mapa))
-        }
-
-        fn lekki_profil_zapewnij(&mut self, _u: &Uklad) -> Result<Value, Blad> {
-            Ok(json!({"zmieniony": false, "profil": "jarvo-lekki"}))
-        }
-
-        fn nakladka_floty(
-            &mut self,
-            _u: &Uklad,
-            _env: &[(String, String)],
-            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-            _przerwanie: &mut dyn FnMut() -> io::Result<()>,
-        ) -> Result<Option<String>, Blad> {
-            self.wywolania.push("nakladka".to_owned());
-            Ok(Some("podmieniona-nakladka".to_owned()))
-        }
-
-        fn strumien(
-            &mut self,
-            wywolanie: &WywolanieStrumienia<'_>,
-            _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-            _przerwanie: &mut dyn FnMut() -> io::Result<()>,
-        ) -> Result<(bool, String, Vec<String>), Blad> {
-            self.env_strumienia.push(wywolanie.env.to_vec());
-            let skrypt = wywolanie.argv.get(2).cloned().unwrap_or_default();
-            if skrypt.ends_with("build.py") {
-                self.wywolania.push(format!(
-                    "build:{}:{}",
-                    wywolanie.wciecie.unwrap_or("<brak>"),
-                    wywolanie.opis_ciszy.unwrap_or("<brak>")
-                ));
-                pisz(&self.build_dir.join("BUILD.json"), r#"{"agents":[{"agent":"jarvo"}]}"#);
-                Ok((false, "0".to_owned(), vec!["gotowe".to_owned()]))
-            } else {
-                self.wywolania.push(format!(
-                    "instalacja:{}:{}",
-                    wywolanie.wciecie.unwrap_or("<brak>"),
-                    wywolanie.opis_ciszy.unwrap_or("<brak>")
-                ));
-                pisz(
-                    &self.stan_dir.join("flota.json"),
-                    r#"{"agenci":["jarvo"],"restart_bramy":true,"restart_panelu":false}"#,
-                );
-                Ok((false, "0".to_owned(), Vec::new()))
-            }
-        }
-    }
-
-    #[test]
-    fn zainstaluj_flote_podmienione_strumien_i_nakladke() {
-        let t = Katalog::nowy();
-        let u = uklad(&t, "j");
-        let app = t.sciezka().join("app");
-        pisz(&app.join("scripts").join("build.py"), "# build\n");
-        pisz(&app.join("scripts").join("install_fleet.py"), "# install\n");
-        pisz(&jarvo_dane(&u).join("agenci").join("fleet.yaml"), "agents: []\n");
-        let mut z = FlotyPodmienione {
-            app: app.clone(),
-            build_dir: u.build.clone(),
-            stan_dir: u.stan.clone(),
-            env: pary(&[("PATH", "/bin")]),
-            wywolania: Vec::new(),
-            env_strumienia: Vec::new(),
-        };
-        let mut log = |_t: &str| -> Result<(), Blad> { Ok(()) };
-        let wynik =
-            zainstaluj_flote::<Blad, _>(&u, &[], &mut log, &OpcjeFloty::default(), &mut z, &mut || Ok(())).unwrap();
-        assert_eq!(wynik["agenci"], json!(["jarvo"]));
-        assert_eq!(
-            z.wywolania,
-            [
-                "nakladka",
-                "build:<brak>:pierwszy build pobiera źródła skilli, ok. 0,1 GB",
-                "instalacja:  :<brak>",
-            ]
-        );
-        assert_eq!(z.env_strumienia.len(), 2);
-        for env in &z.env_strumienia {
-            assert!(
-                env.iter()
-                    .any(|(k, v)| k == NAKLADKA_ENV && v == "podmieniona-nakladka")
-            );
-            assert!(env.iter().any(|(k, _)| k == AGENCI_ENV));
-        }
     }
 
     #[cfg(unix)]
