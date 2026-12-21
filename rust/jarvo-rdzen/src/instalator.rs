@@ -24,7 +24,6 @@ use crate::chrome;
 use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path as nazwa_pathlib, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
-use crate::fundament::siec::{BladHttp, Klient};
 use crate::manifest;
 use crate::otoczenie::Otoczenie;
 use crate::przenosne::{self, Kodowanie, Zamek};
@@ -1517,37 +1516,11 @@ fn zapytaj_http_ureq(url: &str, limit: Duration) -> Option<(i64, Vec<u8>)> {
 }
 
 fn zapytaj_http_w_tle(url: &str, limit: Duration) -> Option<(i64, Option<Value>)> {
-    let naglowki = [("Accept".to_owned(), "application/json".to_owned())];
-    if let Ok(klient) = Klient::instalator() {
-        match klient.pobierz(url, "jarvo", &naglowki, 0) {
-            Ok(odp) => {
-                let kod = i64::from(odp.status());
-                let dane = czytaj_odpowiedz(odp, 1 << 20);
-                return Some((kod, json_z_bajtow(&dane)));
-            }
-            Err(BladHttp::Status(kod)) => {
-                if url.starts_with("http://")
-                    && let Some((kod2, dane)) = zapytaj_http_ureq(url, limit)
-                {
-                    return Some((kod2, json_z_bajtow(&dane)));
-                }
-                return Some((i64::from(kod), None));
-            }
-            Err(BladHttp::Transport(_)) => {
-                if url.starts_with("http://")
-                    && let Some((kod, dane)) = zapytaj_http_ureq(url, limit)
-                {
-                    return Some((kod, json_z_bajtow(&dane)));
-                }
-                return None;
-            }
-        }
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return None;
     }
-    if url.starts_with("http://") {
-        let (kod, dane) = zapytaj_http_ureq(url, limit)?;
-        return Some((kod, json_z_bajtow(&dane)));
-    }
-    None
+    let (kod, dane) = zapytaj_http_ureq(url, limit)?;
+    Some((kod, json_z_bajtow(&dane)))
 }
 
 /// `zapytaj_http(url, czas=2.0)`: GET na tym komputerze, bez proxy z ustawień systemu; (kod HTTP, treść JSON albo
@@ -1903,6 +1876,7 @@ pub fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usiz
 }
 
 #[cfg(windows)]
+#[derive(Debug)]
 struct InformacjeWolumenu {
     punkt: String,
     typ: String,
@@ -5870,7 +5844,7 @@ impl Stan {
                     continue;
                 }
                 for n in &nazwy {
-                    if let Some(p) = przenosne::program(OsStr::new(n), Some(katalog.as_os_str())) {
+                    if let Some(p) = przenosne::program(OsStr::new(n.as_str()), Some(katalog.as_os_str())) {
                         return Ok(Some(system::pathlib(p.as_os_str())));
                     }
                 }
