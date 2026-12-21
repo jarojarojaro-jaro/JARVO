@@ -4869,9 +4869,9 @@ mod testy {
         assert_eq!(sygnal_konca(Some(0.0)), None);
         assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
         assert!(nazwa_sygnalu(999).is_err());
-        assert!(!sygnal(&w, &Value::from(0), 15, "test", "powód", false).unwrap());
+        assert!(!sygnal(&w, &Value::from(2_000_000_000), 15, "test", "powód", false).unwrap());
         let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
-        assert!(tekst.contains("sygnał SIGTERM dla omp 0 od test"));
+        assert!(tekst.contains("sygnał SIGTERM dla omp 2000000000 od test"));
     }
 
     #[test]
@@ -4907,7 +4907,7 @@ mod testy {
         assert!(lista[0].ends_with("a.json"));
         let sesje = w.sesje.as_ref().unwrap();
         let p1 = sesje.join(format!("2026_{}.jsonl", w.sesja));
-        let p2 = sesje.join(format!("x_{}.jsonl", w.sesja));
+        let p2 = sesje.join(format!("0000_{}.jsonl", w.sesja));
         fs::write(&p1, "{}\n").unwrap();
         assert_eq!(plik_sesji(&w).unwrap(), Some(p1.clone()));
         fs::write(&p2, "{}\n").unwrap();
@@ -5011,10 +5011,11 @@ mod testy_drugie {
                                "usage": {"input": 1, "output": 2, "cacheRead": 300, "cacheWrite": 0,
                                          "cost": {"total": 0.05}}}}),
         ];
-        let tekst: String = linie
-            .iter()
-            .map(|v| serde_json::to_string(v).unwrap() + "\n")
-            .collect();
+        let mut tekst = String::new();
+        for v in &linie {
+            tekst.push_str(&serde_json::to_string(v).unwrap());
+            tekst.push('\n');
+        }
         fs::write(&plik, tekst).unwrap();
         let s = podsumowanie_sesji(&w, &BrakZaleznosci).unwrap();
         assert_eq!(s.get("odpowiedzi").and_then(Value::as_i64), Some(2));

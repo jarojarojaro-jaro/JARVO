@@ -6,8 +6,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
 use pyo3::exceptions::{PyAttributeError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -608,19 +608,13 @@ impl<'py> Kontekst<'py> {
             let Ok(module) = v.cast::<PyModule>() else {
                 continue;
             };
-            let Ok(plik) = module
-                .getattr("__file__")
-                .and_then(|f| f.extract::<String>())
-            else {
+            let Ok(plik) = module.getattr("__file__").and_then(|f| f.extract::<String>()) else {
                 continue;
             };
             if !plik.ends_with("omp_sesje.py") {
                 continue;
             }
-            let Ok(nazwa_mod) = module
-                .getattr("__name__")
-                .and_then(|n| n.extract::<String>())
-            else {
+            let Ok(nazwa_mod) = module.getattr("__name__").and_then(|n| n.extract::<String>()) else {
                 continue;
             };
             if nazwa_mod == "jarvo.jarvo_rdzen.hq_omp_sesje" {
