@@ -348,7 +348,7 @@ pub fn polecenie_stop<E: From<Blad>, Z: ZaleznosciStop<E>>(
         wyjscie.stdout(&json_dumps(&w, None))?;
         return Ok(kod);
     }
-    let lista = tekst(pole(&w, "lista"));
+    let lista_tekst = tekst(pole(&w, "lista"));
     let zatrzymane = pole(&w, "zatrzymane").as_array().map_or(0, Vec::len);
     let zywe = lista(pole(&w, "zywe"));
     let zywe_tekst = if zywe.is_empty() {
@@ -358,7 +358,7 @@ pub fn polecenie_stop<E: From<Blad>, Z: ZaleznosciStop<E>>(
     };
     let czas_s = pole(&w, "czas_s").as_f64().unwrap_or(0.0);
     wyjscie.stdout(&format!(
-        "Zadanie {karta} odwołane przez właściciela: {lista}; zatrzymane przebiegi: {zatrzymane}, żywe procesy zadania: {zywe_tekst} ({czas_s:.1} s)."
+        "Zadanie {karta} odwołane przez właściciela: {lista_tekst}; zatrzymane przebiegi: {zatrzymane}, żywe procesy zadania: {zywe_tekst} ({czas_s:.1} s)."
     ))?;
     Ok(kod)
 }
