@@ -528,7 +528,6 @@ fn get_float(v: &Value, klucz: &str) -> Option<f64> {
     })
 }
 
-
 fn char_len(s: &str) -> usize {
     s.chars().count()
 }
@@ -569,7 +568,6 @@ fn realpath_str(p: &Path) -> String {
         Err(_) => sciezka_str(p),
     }
 }
-
 
 // ----------------------------------------------------------------------------------------------- wykrywanie sprzętu
 
@@ -3155,10 +3153,7 @@ pub fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta
     }
     if let Some(meta) = meta_repo.filter(|x| x.is_object()) {
         let tagi: Vec<String> = match get(meta, "tags") {
-            Some(Value::Array(lista)) => lista
-                .iter()
-                .map(|t| tekst_pythona(t).to_lowercase())
-                .collect(),
+            Some(Value::Array(lista)) => lista.iter().map(|t| tekst_pythona(t).to_lowercase()).collect(),
             Some(Value::String(s)) => s.chars().map(|c| c.to_string().to_lowercase()).collect(),
             _ => Vec::new(),
         };
@@ -5028,8 +5023,7 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
             Some(&sciezka_str(&log_plik)),
         );
         let logi_od = migawka_logow_serwera(u, Some(&log_plik));
-        let mut proc =
-            swiat.uruchom_proces_w_tle_hook(u, &argv, &rodzic_pathlib(binarka), None, None)?;
+        let mut proc = swiat.uruchom_proces_w_tle_hook(u, &argv, &rodzic_pathlib(binarka), None, None)?;
         let wynik = (|| -> Result<(Vec<String>, Value, Value), BladL> {
             let lista = swiat.czekaj_na_serwer_hook(ADRES, Some(&mut proc), limit_s)?;
             let pierwszy = pierwszy_klucz(&lista, if alias.is_empty() { "local" } else { alias });
@@ -5661,14 +5655,8 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
             let logi_od_przej = migawka_logow_serwera(u, Some(&log_plik));
             let nazwa_modelu = get_str(&model_plan, "nazwa");
             if przejmie_systemd {
-                let (ok_sd, opis_sd) = uruchom_systemd(
-                    swiat,
-                    u,
-                    &argv_opt,
-                    &katalog_binarki,
-                    &nazwa_modelu,
-                    przerwanie,
-                )?;
+                let (ok_sd, opis_sd) =
+                    uruchom_systemd(swiat, u, &argv_opt, &katalog_binarki, &nazwa_modelu, przerwanie)?;
                 if ok_sd {
                     ustaw_w_mapie(&mut stan_u, "nadzor", json!("systemd"));
                     usluga_opis = opis_sd;
@@ -5685,13 +5673,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                     )?;
                 } else {
                     zapisz_stan_uslugi(u, &stan_u)?;
-                    let mut proc = swiat.uruchom_proces_w_tle_hook(
-                        u,
-                        &argv_opt,
-                        &katalog_binarki,
-                        None,
-                        None,
-                    )?;
+                    let mut proc = swiat.uruchom_proces_w_tle_hook(u, &argv_opt, &katalog_binarki, None, None)?;
                     lista = swiat.czekaj_na_serwer_hook(ADRES, Some(&mut proc), limit_startu_s(rozm_modelu))?;
                     let pierwszy = pierwszy_klucz(&lista, &mid);
                     swiat.sprawdz_odpowiedz_serwera_hook(

@@ -205,7 +205,7 @@ fn lista_value_py<'py>(py: Python<'py>, lista: &[Value]) -> PyResult<Bound<'py, 
 fn z_json_z_krotka_restart<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     let obj = z_json(py, v)?;
     if let Ok(d) = obj.cast::<PyDict>() {
-        if let Ok(restart) = d.get_item("restart") {
+        if let Ok(Some(restart)) = d.get_item("restart") {
             if let Ok(lista) = restart.cast::<PyList>() {
                 let elems: Vec<Bound<'py, PyAny>> = lista.iter().collect();
                 let krotka = PyTuple::new(py, elems)?;
@@ -759,7 +759,9 @@ impl Swiat for SwiatPy {
             let argv = PyList::new(py, opis.argv.iter().map(|s| s.as_str()))?;
             let log_py = sciezka_py(py, &opis.log_plik)?;
             let uchwyt = open.call1((log_py, "ab"))?;
-            let przygotowanie = kw.set_item("stdout", &uchwyt).and_then(|_| kw.set_item("stderr", &uchwyt));
+            let przygotowanie = kw
+                .set_item("stdout", &uchwyt)
+                .and_then(|_| kw.set_item("stderr", &uchwyt));
             let wynik = match przygotowanie {
                 Ok(()) => match subprocess.getattr("Popen") {
                     Ok(popen) => popen.call((argv,), Some(&kw)),
