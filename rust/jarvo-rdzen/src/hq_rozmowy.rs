@@ -27,6 +27,13 @@ use crate::blad::{Blad, Rodzaj};
 use crate::manifest::tekst_pythona;
 use crate::system;
 
+/// Kursor listy wątków: `(aktywnosc_at, id, strefa_przypietych)`.
+pub type KursorListy = (f64, String, i64);
+/// Strona listy wątków i kursor następnej strony.
+pub type StronaListy = (Vec<Map<String, Value>>, Option<KursorListy>);
+/// Wynik synchronizacji rozmowców: `(teraz, nowe, usuniete)`.
+pub type WynikRozmowcow = (f64, Vec<String>, Vec<(String, Option<String>)>);
+
 /// Wątek w koszu tyle dni, potem usunięty na stałe (sesje i karty zostają jako nagrobki).
 pub const KOSZ_DNI: i64 = 30;
 /// Treść wysłana agentowi (payload) zerowana tyle dni po końcu przebiegu.
@@ -1594,9 +1601,7 @@ fn klucz_z_value(v: &Value) -> String {
 impl<B: Baza> Rozmowy<B> {
     /// Wątek z wiersza `_WATEK_SQL` (`_watek_z`).
     fn watek_z(&self, wynik: &Wynik, idx: usize) -> Option<Map<String, Value>> {
-        if wynik.wiersze.get(idx).is_none() {
-            return None;
-        }
+        wynik.wiersze.get(idx)?;
         let mut d = wiersz_z_wyniku("watki", wynik, idx);
         let czlonkowie = match d.remove("czlonkowie_json") {
             Some(v) => z_json_value(Some(&v), DomyslnaJson::Lista),
@@ -1691,7 +1696,7 @@ impl<B: Baza> Rozmowy<B> {
         q: &str,
         limit: i64,
         przed: Option<(f64, String, i64)>,
-    ) -> Result<(Vec<Map<String, Value>>, Option<(f64, String, i64)>), B::Blad> {
+    ) -> Result<StronaListy, B::Blad> {
         let limit = limit.clamp(1, 50);
         let mut warunki: Vec<String> = Vec::new();
         let mut arg: Vec<Wartosc> = Vec::new();
@@ -2030,7 +2035,7 @@ impl<B: Baza> Rozmowy<B> {
         &self,
         k: &mut Kontekst<'_, O>,
         lista: &[Map<String, Value>],
-    ) -> Result<(f64, Vec<String>, Vec<(String, Option<String>)>), O::Blad> {
+    ) -> Result<WynikRozmowcow, O::Blad> {
         let teraz = k.ot.zegar()?;
         let mut obecne: Vec<(String, Map<String, Value>)> = Vec::new();
         for r in lista {
@@ -3791,8 +3796,7 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
     let agenci = mapa.get("agents").unwrap_or(&pusta);
     let lista: Vec<&Value> = match agenci {
         Value::Array(a) => a.iter().collect(),
-        Value::Object(_) => Vec::new(),
-        Value::String(_) => Vec::new(),
+        Value::Object(_) | Value::String(_) => Vec::new(),
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
