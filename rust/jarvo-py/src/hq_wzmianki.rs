@@ -139,7 +139,7 @@ fn _nazwa(agent: &str, nazwy: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
 fn znak_po_indeksie(znaki: &[char], indeks: isize) -> PyResult<char> {
     let dlugosc = znaki.len() as isize;
     let i = if indeks < 0 { indeks + dlugosc } else { indeks };
-    if i < 0 || i >= dlugosc {
+    if !(0..dlugosc).contains(&i) {
         return Err(PyIndexError::new_err("string index out of range"));
     }
     Ok(znaki[i as usize])
@@ -169,10 +169,10 @@ fn _granica_po(tekst: &str, j: isize) -> PyResult<bool> {
 
 /// Treść z `@alias:x` → `@alias: x` (znane aliasy) i lista agentów wspomnianych w środku (`srodek:`).
 #[pyfunction]
-fn _wzmianki_w_tresci<'py>(
+fn _wzmianki_w_tresci(
     tresc: &str,
-    aliasy: &Bound<'py, PyAny>,
-    pomin: &Bound<'py, PyAny>,
+    aliasy: &Bound<'_, PyAny>,
+    pomin: &Bound<'_, PyAny>,
 ) -> PyResult<(String, Vec<String>)> {
     let aliasy = AliasyPy(aliasy.clone());
     rdzen::wzmianki_w_tresci(tresc, &aliasy, |agent| pomin.contains(agent))

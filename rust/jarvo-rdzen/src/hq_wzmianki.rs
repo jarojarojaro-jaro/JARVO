@@ -165,10 +165,11 @@ fn kapitalizuj(s: &str) -> String {
 /// Nazwa wyświetlana agenta: `nazwy[agent]`, gdy mapa jest niepusta i ma prawdziwą wartość, inaczej
 /// `agent.removeprefix("jarvo-").capitalize()`.
 pub fn nazwa<N: Nazwy>(agent: &str, nazwy: Option<&N>) -> Result<String, N::Blad> {
-    if let Some(nazwy) = nazwy {
-        if nazwy.prawdziwe()? && nazwy.czy_ma(agent)? {
-            return nazwy.element(agent);
-        }
+    if let Some(nazwy) = nazwy
+        && nazwy.prawdziwe()?
+        && nazwy.czy_ma(agent)?
+    {
+        return nazwy.element(agent);
     }
     let bez = agent.strip_prefix("jarvo-").unwrap_or(agent);
     Ok(kapitalizuj(bez))
@@ -207,11 +208,7 @@ fn dopasuj_slowo(znaki: &[char], od: usize) -> Option<(String, usize)> {
     }
 }
 
-fn wzmianki_w_tresci_znaki<A, P>(
-    znaki: &[char],
-    aliasy: &A,
-    pomin: P,
-) -> Result<(String, Vec<String>), A::Blad>
+fn wzmianki_w_tresci_znaki<A, P>(znaki: &[char], aliasy: &A, pomin: P) -> Result<(String, Vec<String>), A::Blad>
 where
     A: Aliasy,
     P: Fn(&str) -> Result<bool, A::Blad>,
@@ -263,12 +260,7 @@ where
 }
 
 /// Adresaci i treść jednej wiadomości. Bezstanowe: brak wiodących wzmianek = koordynator wątku.
-pub fn parsuj<A, N>(
-    tekst: &str,
-    aliasy: &A,
-    koordynator: &str,
-    nazwy: Option<&N>,
-) -> Result<Wynik, A::Blad>
+pub fn parsuj<A, N>(tekst: &str, aliasy: &A, koordynator: &str, nazwy: Option<&N>) -> Result<Wynik, A::Blad>
 where
     A: Aliasy,
     N: Nazwy<Blad = A::Blad>,
@@ -318,11 +310,7 @@ where
         tekst.to_owned()
     };
     let tresc = tresc_raw.trim_matches(czy_spacja).to_owned();
-    let mut adresaci: Vec<String> = if wiodace {
-        agenci
-    } else {
-        vec![koordynator.to_owned()]
-    };
+    let mut adresaci: Vec<String> = if wiodace { agenci } else { vec![koordynator.to_owned()] };
     let tresc_znaki: Vec<char> = tresc.chars().collect();
     let (tresc, srodek) = wzmianki_w_tresci_znaki(&tresc_znaki, aliasy, |agent: &str| {
         Ok::<bool, A::Blad>(adresaci.iter().any(|a| a == agent))
@@ -332,11 +320,7 @@ where
         ostrzezenia.push("pusta_tresc".to_owned());
     }
     if adresaci.iter().any(|a| a.as_str() == koordynator) && adresaci.len() > 1 {
-        let inni: Vec<String> = adresaci
-            .iter()
-            .filter(|a| a.as_str() != koordynator)
-            .cloned()
-            .collect();
+        let inni: Vec<String> = adresaci.iter().filter(|a| a.as_str() != koordynator).cloned().collect();
         adresaci = vec![koordynator.to_owned()];
         if !tresc.is_empty() {
             let mut nazwy_inni = Vec::with_capacity(inni.len());
@@ -357,11 +341,7 @@ where
     if adresaci.len() > WIELU {
         ostrzezenia.push(format!("wielu:{}", adresaci.len()));
     }
-    let bezposrednio: Vec<String> = adresaci
-        .iter()
-        .filter(|a| a.as_str() != koordynator)
-        .cloned()
-        .collect();
+    let bezposrednio: Vec<String> = adresaci.iter().filter(|a| a.as_str() != koordynator).cloned().collect();
     Ok(Wynik {
         adresaci,
         bezposrednio,
@@ -459,11 +439,7 @@ mod testy {
     }
 
     fn nazwy(pary: &[(&str, &str)]) -> NazwyTest {
-        NazwyTest(
-            pary.iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect(),
-        )
+        NazwyTest(pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
     }
 
     fn mapa_floty() -> AliasyTest {
@@ -484,13 +460,7 @@ mod testy {
         ])
     }
 
-    fn wynik(
-        adresaci: &[&str],
-        bezposrednio: &[&str],
-        tresc: &str,
-        wiodace: bool,
-        ostrzezenia: &[&str],
-    ) -> Wynik {
+    fn wynik(adresaci: &[&str], bezposrednio: &[&str], tresc: &str, wiodace: bool, ostrzezenia: &[&str]) -> Wynik {
         Wynik {
             adresaci: adresaci.iter().map(|s| (*s).to_owned()).collect(),
             bezposrednio: bezposrednio.iter().map(|s| (*s).to_owned()).collect(),
@@ -508,8 +478,8 @@ mod testy {
         assert_eq!(KOORDYNATOR, "jarvo");
         assert_eq!(WIELU, 3);
         assert_eq!(
-            ZAREZERWOWANE.to_vec(),
-            vec![
+            ZAREZERWOWANE,
+            [
                 "all", "everyone", "wszyscy", "here", "diff", "staged", "file", "folder", "git", "url"
             ]
         );
@@ -552,14 +522,8 @@ mod testy {
             aliasy_agenta(&agent("d", "", Some(&["Zły Uchwyt", "Łowca", "", "--"]))).unwrap(),
             vec!["lowca", "--"]
         );
-        assert_eq!(
-            aliasy_agenta(&agent("N", "H", Some(&[]))).unwrap(),
-            vec!["h", "n"]
-        );
-        assert_eq!(
-            aliasy_agenta(&agent("", "", None)).unwrap(),
-            Vec::<String>::new()
-        );
+        assert_eq!(aliasy_agenta(&agent("N", "H", Some(&[]))).unwrap(), vec!["h", "n"]);
+        assert_eq!(aliasy_agenta(&agent("", "", None)).unwrap(), Vec::<String>::new());
         assert_eq!(
             aliasy_agenta(&agent("g", "", Some(&["a", "A", "á", "b"]))).unwrap(),
             vec!["a", "b"]
@@ -594,15 +558,12 @@ mod testy {
     #[test]
     fn parsuj_jak_w_wektorach_pytest() {
         let mapa = mapa_floty();
-        let nazwy = nazwy_floty();
+        let nazwy_mapy = nazwy_floty();
         let puste = NazwyTest(Vec::new());
-        let p = |tekst: &str| parsuj(tekst, &mapa, KOORDYNATOR, Some(&nazwy)).unwrap();
+        let p = |tekst: &str| parsuj(tekst, &mapa, KOORDYNATOR, Some(&nazwy_mapy)).unwrap();
         let p_bez = |tekst: &str| parsuj(tekst, &mapa, KOORDYNATOR, Some(&puste)).unwrap();
 
-        assert_eq!(
-            p_bez("Zrób stronę"),
-            wynik(&["jarvo"], &[], "Zrób stronę", false, &[])
-        );
+        assert_eq!(p_bez("Zrób stronę"), wynik(&["jarvo"], &[], "Zrób stronę", false, &[]));
         assert_eq!(
             p_bez("@web popraw stopkę"),
             wynik(&["jarvo-web"], &["jarvo-web"], "popraw stopkę", true, &[])
@@ -619,13 +580,7 @@ mod testy {
         );
         assert_eq!(
             p_bez("@łowca znajdź 10 firm"),
-            wynik(
-                &["jarvo-lowca"],
-                &["jarvo-lowca"],
-                "znajdź 10 firm",
-                true,
-                &[]
-            )
+            wynik(&["jarvo-lowca"], &["jarvo-lowca"], "znajdź 10 firm", true, &[])
         );
         assert_eq!(
             p_bez("@lowca @Łowca sprawdź"),
@@ -637,13 +592,7 @@ mod testy {
         );
         assert_eq!(
             p_bez("Zapytaj @web o stopkę"),
-            wynik(
-                &["jarvo"],
-                &[],
-                "Zapytaj @web o stopkę",
-                false,
-                &["srodek:jarvo-web"]
-            )
+            wynik(&["jarvo"], &[], "Zapytaj @web o stopkę", false, &["srodek:jarvo-web"])
         );
         assert_eq!(
             p_bez("@file:src/a.py co tu jest"),
@@ -657,23 +606,11 @@ mod testy {
         );
         assert_eq!(
             p_bez("@nieznany zrób"),
-            wynik(
-                &["jarvo"],
-                &[],
-                "@nieznany zrób",
-                false,
-                &["nieznany:nieznany"]
-            )
+            wynik(&["jarvo"], &[], "@nieznany zrób", false, &["nieznany:nieznany"])
         );
         assert_eq!(
             p_bez("@web"),
-            wynik(
-                &["jarvo-web"],
-                &["jarvo-web"],
-                "",
-                true,
-                &["pusta_tresc"]
-            )
+            wynik(&["jarvo-web"], &["jarvo-web"], "", true, &["pusta_tresc"])
         );
         assert_eq!(
             p_bez("   @web   zrób"),
@@ -685,32 +622,17 @@ mod testy {
         );
         assert_eq!(
             p_bez("@wideograf zmontuj"),
-            wynik(
-                &["jarvo-wideo"],
-                &["jarvo-wideo"],
-                "zmontuj",
-                true,
-                &[]
-            )
+            wynik(&["jarvo-wideo"], &["jarvo-wideo"], "zmontuj", true, &[])
         );
         assert_eq!(
             p_bez("@aplikacje zbuduj"),
-            wynik(
-                &["jarvo-mobile"],
-                &["jarvo-mobile"],
-                "zbuduj",
-                true,
-                &[]
-            )
+            wynik(&["jarvo-mobile"], &["jarvo-mobile"], "zbuduj", true, &[])
         );
         assert_eq!(
             p_bez("@web:popraw"),
             wynik(&["jarvo-web"], &["jarvo-web"], "popraw", true, &[])
         );
-        assert_eq!(
-            p_bez("@jarvo zaplanuj"),
-            wynik(&["jarvo"], &[], "zaplanuj", true, &[])
-        );
+        assert_eq!(p_bez("@jarvo zaplanuj"), wynik(&["jarvo"], &[], "zaplanuj", true, &[]));
         assert_eq!(
             p("@jarvo @web zróbcie"),
             wynik(
@@ -723,13 +645,7 @@ mod testy {
         );
         assert_eq!(
             p_bez("@all zrób"),
-            wynik(
-                &["jarvo"],
-                &[],
-                "@all zrób",
-                false,
-                &["zarezerwowane:all"]
-            )
+            wynik(&["jarvo"], &[], "@all zrób", false, &["zarezerwowane:all"])
         );
         assert_eq!(
             p_bez("@web\nzrób to"),
@@ -743,10 +659,7 @@ mod testy {
             p_bez("@web,zrób"),
             wynik(&["jarvo-web"], &["jarvo-web"], "zrób", true, &[])
         );
-        assert_eq!(
-            p_bez("(@web) zrób"),
-            wynik(&["jarvo"], &[], "(@web) zrób", false, &[])
-        );
+        assert_eq!(p_bez("(@web) zrób"), wynik(&["jarvo"], &[], "(@web) zrób", false, &[]));
         assert_eq!(
             p_bez("@web @nieznany zrób"),
             wynik(
@@ -771,10 +684,7 @@ mod testy {
                 &["srodek:jarvo-studio"]
             )
         );
-        assert_eq!(
-            p_bez("＠web zrób"),
-            wynik(&["jarvo"], &[], "＠web zrób", false, &[])
-        );
+        assert_eq!(p_bez("＠web zrób"), wynik(&["jarvo"], &[], "＠web zrób", false, &[]));
         assert_eq!(
             p_bez("@web @studio @ads @lowca zróbcie"),
             wynik(
@@ -785,19 +695,10 @@ mod testy {
                 &["wielu:4"]
             )
         );
-        assert_eq!(
-            p_bez("@jarvo"),
-            wynik(&["jarvo"], &[], "", true, &["pusta_tresc"])
-        );
+        assert_eq!(p_bez("@jarvo"), wynik(&["jarvo"], &[], "", true, &["pusta_tresc"]));
         assert_eq!(
             p_bez("@web popraw, @web:sprawdź"),
-            wynik(
-                &["jarvo-web"],
-                &["jarvo-web"],
-                "popraw, @web: sprawdź",
-                true,
-                &[]
-            )
+            wynik(&["jarvo-web"], &["jarvo-web"], "popraw, @web: sprawdź", true, &[])
         );
         assert_eq!(
             p_bez("@file:x @web zrób"),
@@ -815,10 +716,7 @@ mod testy {
             p_bez("@web popraw"),
             wynik(&["jarvo-web"], &["jarvo-web"], "popraw", true, &[])
         );
-        assert_eq!(
-            p_bez("zrób"),
-            wynik(&["jarvo"], &[], "zrób", false, &[])
-        );
+        assert_eq!(p_bez("zrób"), wynik(&["jarvo"], &[], "zrób", false, &[]));
         assert_eq!(
             p_bez("@studio zrób"),
             wynik(&["jarvo-studio"], &["jarvo-studio"], "zrób", true, &[])
@@ -830,13 +728,7 @@ mod testy {
         let mapa2 = AliasyTest(mapa_aliasow(&agenci).unwrap());
         assert_eq!(
             parsuj("@nowyagent zrób", &mapa2, KOORDYNATOR, Some(&puste)).unwrap(),
-            wynik(
-                &["wlasny-nowyagent"],
-                &["wlasny-nowyagent"],
-                "zrób",
-                true,
-                &[]
-            )
+            wynik(&["wlasny-nowyagent"], &["wlasny-nowyagent"], "zrób", true, &[])
         );
 
         // Wektor 33: koordynator wątku testowego E2E.
@@ -844,11 +736,7 @@ mod testy {
         agenci.push(agent("test-e2e-a", "teste2ea", None));
         agenci.push(agent("test-e2e-j", "teste2ej", None));
         let mapa_e2e = AliasyTest(mapa_aliasow(&agenci).unwrap());
-        let nazwy_e2e = nazwy(&[
-            ("jarvo", "Jarvo"),
-            ("test-e2e-a", "Test A"),
-            ("test-e2e-j", "Test J"),
-        ]);
+        let nazwy_e2e = nazwy(&[("jarvo", "Jarvo"), ("test-e2e-a", "Test A"), ("test-e2e-j", "Test J")]);
         assert_eq!(
             parsuj("@teste2ea ala", &mapa_e2e, "test-e2e-j", Some(&nazwy_e2e)).unwrap(),
             wynik(&["test-e2e-a"], &["test-e2e-a"], "ala", true, &[])
@@ -858,13 +746,7 @@ mod testy {
             wynik(&["test-e2e-j"], &[], "dalej", false, &[])
         );
         assert_eq!(
-            parsuj(
-                "@teste2ej @teste2ea razem",
-                &mapa_e2e,
-                "test-e2e-j",
-                Some(&nazwy_e2e)
-            )
-            .unwrap(),
+            parsuj("@teste2ej @teste2ea razem", &mapa_e2e, "test-e2e-j", Some(&nazwy_e2e)).unwrap(),
             wynik(
                 &["test-e2e-j"],
                 &[],
@@ -902,18 +784,15 @@ mod testy {
     #[test]
     fn wzmianki_w_tresci_poprawia_i_ostrzega() {
         let mapa = mapa_floty();
-        let (tresc, srodek) =
-            wzmianki_w_tresci("sprawdź @studio:baner", &mapa, |agent| {
-                Ok::<bool, ()>(agent == "jarvo-web")
-            })
-            .unwrap();
+        let (tresc, srodek) = wzmianki_w_tresci("sprawdź @studio:baner", &mapa, |agent| {
+            Ok::<bool, ()>(agent == "jarvo-web")
+        })
+        .unwrap();
         assert_eq!(tresc, "sprawdź @studio: baner");
         assert_eq!(srodek, vec!["jarvo-studio"]);
 
-        let (tresc, srodek) = wzmianki_w_tresci("@file:x @web zrób", &mapa, |agent| {
-            Ok::<bool, ()>(agent == "jarvo")
-        })
-        .unwrap();
+        let (tresc, srodek) =
+            wzmianki_w_tresci("@file:x @web zrób", &mapa, |agent| Ok::<bool, ()>(agent == "jarvo")).unwrap();
         assert_eq!(tresc, "@file:x @web zrób");
         assert_eq!(srodek, vec!["jarvo-web"]);
 
@@ -923,8 +802,7 @@ mod testy {
             ("@web:popraw", "@web: popraw", vec!["jarvo-web"]),
             ("@web: @web", "@web: @web", vec!["jarvo-web"]),
         ] {
-            let (tresc, srodek) =
-                wzmianki_w_tresci(wejscie, &mapa, |_agent| Ok::<bool, ()>(false)).unwrap();
+            let (tresc, srodek) = wzmianki_w_tresci(wejscie, &mapa, |_agent| Ok::<bool, ()>(false)).unwrap();
             assert_eq!(tresc, oczekiwane, "{wejscie}");
             assert_eq!(srodek, oczekiwany_srodek, "{wejscie}");
         }
