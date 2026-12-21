@@ -85,6 +85,7 @@ impl Rodzaj {
             Self::Tesseract => "BladTesseracta",
             Self::Hermes => "BladHermesa",
             Self::Aktualizacja => "BladAktualizacji",
+            Self::Flota => "BladFloty",
             Self::Autostart => "BladAutostartu",
             Self::Programy => "BladProgramow",
             Self::Model => "BladModelu",
