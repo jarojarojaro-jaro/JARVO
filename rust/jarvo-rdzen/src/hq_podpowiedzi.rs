@@ -2,7 +2,7 @@
 //!
 //! Budżet ekranu: pod polem wiadomości najwyżej 4 rzeczy. Najpierw „Czeka na Ciebie” (zgody w toku i nieudana praca
 //! z `rozmowy.db`), potem „Na początek”: najwyżej 3 startery z floty. Każdy starter jest eksperymentem w bazie
-//! `nawyki.db` (tabele `podpowiedzi`, `reakcje`, `zakazy`, `meta`), a ranking to średnia Beta z wagą
+//! `nawyki.db` (tabele `podpowiedzi`, `reakcje`, `typy`, `zakazy`, `meta`), a ranking to średnia Beta z wagą
 //! `2^(−Δt/30 dni)`. Starter odrzucony 2 razy bez kliknięcia śpi 14 dni, 3 razy jest wyłączony, `nigdy` wyłącza go
 //! na zawsze. Odczyt `start` niczego nie zapisuje (połączenie tylko do odczytu), wiersz `podpowiedzi` powstaje przy
 //! pierwszej reakcji. Logika bez Pythona, wiązanie PyO3: `rust/jarvo-py/src/hq_podpowiedzi.rs`.
@@ -203,6 +203,8 @@ CREATE TABLE IF NOT EXISTS reakcje (
   ts REAL NOT NULL, klucz TEXT UNIQUE, dane TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS reakcje_podpowiedz ON reakcje (podpowiedz_id, ts);
+CREATE TABLE IF NOT EXISTS typy (typ TEXT PRIMARY KEY, alfa REAL NOT NULL, beta REAL NOT NULL, ekspozycje REAL NOT NULL,
+                                 stan TEXT NOT NULL DEFAULT 'aktywny', zmieniony_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS zakazy (klucz TEXT PRIMARY KEY, typ TEXT NOT NULL, centroid TEXT NOT NULL,
                                    utworzony_at REAL NOT NULL);
 "#;
@@ -212,8 +214,9 @@ CREATE TABLE IF NOT EXISTS zakazy (klucz TEXT PRIMARY KEY, typ TEXT NOT NULL, ce
 pub enum BladPodpowiedzi {
     /// Błąd rdzenia tłumaczony przez wiązanie na wyjątek Pythona.
     Rdzen(Blad),
-    /// Błąd SQLite z nazwą klasy wyjątku (`OperationalError`, `DatabaseError`, `IntegrityError`…).
+    /// Błąd SQLite z klasą wyjątku Pythona (`OperationalError`, `DatabaseError`, `IntegrityError`…).
     Sqlite {
+        rodzaj: Rodzaj,
         klasa: &'static str,
         tekst: String,
         busy: bool,
@@ -239,8 +242,10 @@ impl From<SqliteError> for BladPodpowiedzi {
             SqliteError::SqliteFailure(err, _)
                 if matches!(err.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
         );
+        let (rodzaj, klasa) = klasa_sqlite(&blad);
         BladPodpowiedzi::Sqlite {
-            klasa: klasa_sqlite(&blad),
+            rodzaj,
+            klasa,
             tekst: tekst_sqlite(&blad),
             busy,
         }
@@ -258,15 +263,20 @@ impl std::fmt::Display for BladPodpowiedzi {
 
 impl std::error::Error for BladPodpowiedzi {}
 
-fn klasa_sqlite(blad: &SqliteError) -> &'static str {
+/// Jedna mapa kodów SQLite na klasy wyjątków Pythona (`_pysqlite_seterror`, Python 3.13).
+fn klasa_sqlite(blad: &SqliteError) -> (Rodzaj, &'static str) {
     match blad {
-        SqliteError::SqliteFailure(err, _) => match err.code {
-            ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => "DatabaseError",
-            ErrorCode::ConstraintViolation => "IntegrityError",
-            ErrorCode::TypeMismatch | ErrorCode::ApiMisuse => "ProgrammingError",
-            _ => "OperationalError",
+        SqliteError::SqliteFailure(err, _) => match err.extended_code & 0xff {
+            2 | 12 => (Rodzaj::SqliteWewnetrzny, "InternalError"),
+            7 => (Rodzaj::SqlitePamiec, "MemoryError"),
+            11 => (Rodzaj::SqliteBaza, "DatabaseError"),
+            18 => (Rodzaj::SqliteDane, "DataError"),
+            19 | 20 => (Rodzaj::SqliteIntegralnosc, "IntegrityError"),
+            21 | 25 => (Rodzaj::SqliteInterfejs, "InterfaceError"),
+            1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 13 | 14 | 15 | 16 | 17 => (Rodzaj::Sqlite, "OperationalError"),
+            _ => (Rodzaj::SqliteBaza, "DatabaseError"),
         },
-        _ => "DatabaseError",
+        _ => (Rodzaj::SqliteBaza, "DatabaseError"),
     }
 }
 
@@ -535,7 +545,7 @@ struct DaneRankingu {
     zakazy: Vec<String>,
 }
 
-fn ranking(dane: &DaneRankingu, ids: &[String], teraz: f64) -> HashMap<String, WynikStartera> {
+fn ranking(dane: &DaneRankingu, ids: &[String], teraz: f64) -> (HashMap<String, WynikStartera>, (f64, f64, f64)) {
     let mut suma: HashMap<&str, [f64; 2]> = HashMap::new();
     let mut info: HashMap<&str, InfoStartera> = HashMap::new();
     for id in ids {
@@ -544,11 +554,15 @@ fn ranking(dane: &DaneRankingu, ids: &[String], teraz: f64) -> HashMap<String, W
     }
     let mut typ_s = 0.0;
     let mut typ_f = 0.0;
+    let mut eksp = 0.0;
     for (pid, rodzaj, ts) in &dane.reakcje {
         let (s, f) = wagi_rodzaju(rodzaj);
         let w = waga(teraz - *ts);
         typ_s += w * s;
         typ_f += w * f;
+        if rodzaj == "pokazana" {
+            eksp += w;
+        }
         let Some(wartosc) = suma.get_mut(pid.as_str()) else {
             continue;
         };
@@ -597,7 +611,7 @@ fn ranking(dane: &DaneRankingu, ids: &[String], teraz: f64) -> HashMap<String, W
             },
         );
     }
-    wyniki
+    (wyniki, (alfa_t, beta_t, eksp))
 }
 
 /// Baza `nawyki.db` etapu N0: odczyt `start` niczego nie zapisuje, reakcja zakłada wiersz podpowiedzi.
@@ -710,40 +724,7 @@ impl Nawyki {
         let Some(conn) = conn else {
             return Ok(DaneRankingu::default());
         };
-        z_busy(
-            || -> Result<DaneRankingu, BladPodpowiedzi> {
-                let reakcje = {
-                    let mut stmt = conn.prepare(
-                        "SELECT r.podpowiedz_id, r.rodzaj, r.ts FROM reakcje r \
-                         JOIN podpowiedzi p ON p.id = r.podpowiedz_id WHERE p.typ = 'start'",
-                    )?;
-                    let wiersze = stmt.query_map([], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, f64>(2)?,
-                        ))
-                    })?;
-                    wiersze.collect::<Result<Vec<_>, _>>()?
-                };
-                let podpowiedzi = {
-                    let mut stmt = conn.prepare("SELECT id, stan FROM podpowiedzi WHERE typ = 'start'")?;
-                    let wiersze = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-                    wiersze.collect::<Result<Vec<_>, _>>()?
-                };
-                let zakazy = {
-                    let mut stmt = conn.prepare("SELECT klucz FROM zakazy WHERE typ = 'start'")?;
-                    let wiersze = stmt.query_map([], |row| row.get::<_, String>(0))?;
-                    wiersze.collect::<Result<Vec<_>, _>>()?
-                };
-                Ok(DaneRankingu {
-                    reakcje,
-                    podpowiedzi,
-                    zakazy,
-                })
-            },
-            przerwanie,
-        )
+        z_busy(|| czytaj_ranking(conn), przerwanie)
     }
 
     /// Startery do pokazania (tylko odczyt): `{tryb, podpowiedzi: [...], wersja}`.
@@ -762,7 +743,7 @@ impl Nawyki {
         let ids: Vec<String> = lista_st.iter().map(|st| id_startera(st.klucz)).collect();
         let ranking_teraz = (zegar)()?;
         let dane = Self::dane_rankingu(conn.as_ref(), &mut *przerwanie)?;
-        let wyniki = ranking(&dane, &ids, ranking_teraz);
+        let (wyniki, _) = ranking(&dane, &ids, ranking_teraz);
         let mut kandydaci: Vec<(f64, usize, &Starter, &WynikStartera)> = Vec::new();
         for (i, st) in lista_st.iter().enumerate() {
             let id = &ids[i];
@@ -840,38 +821,8 @@ impl Nawyki {
             || -> Result<bool, BladPodpowiedzi> {
                 let conn = otworz_zapis(&sciezka)?;
                 conn.execute_batch("BEGIN")?;
-                let mut w = conn
-                    .query_row(
-                        "SELECT id, typ, regula FROM podpowiedzi WHERE id = ?",
-                        params![pid],
-                        |row| {
-                            Ok((
-                                row.get::<_, String>(0)?,
-                                row.get::<_, String>(1)?,
-                                row.get::<_, String>(2)?,
-                            ))
-                        },
-                    )
-                    .optional()?;
-                if w.is_none() {
-                    let st = starter_po_id(pid)
-                        .ok_or_else(|| BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieznana, pid)))?;
-                    conn.execute(
-                        "INSERT OR IGNORE INTO podpowiedzi (id, typ, regula, miejsce, tytul, powod, agent, \
-                         prompt, generator_wersja, utworzona_at) \
-                         VALUES (?, 'start', ?, 'start', ?, ?, ?, ?, ?, ?)",
-                        params![
-                            pid,
-                            format!("start:{}", st.klucz),
-                            st.pl.0,
-                            st.pl.1,
-                            st.agent,
-                            st.pl.2,
-                            GENERATOR,
-                            teraz
-                        ],
-                    )?;
-                    w = conn
+                let wynik = (|| -> Result<bool, BladPodpowiedzi> {
+                    let mut w = conn
                         .query_row(
                             "SELECT id, typ, regula FROM podpowiedzi WHERE id = ?",
                             params![pid],
@@ -884,25 +835,80 @@ impl Nawyki {
                             },
                         )
                         .optional()?;
+                    if w.is_none() {
+                        let st = starter_po_id(pid)
+                            .ok_or_else(|| BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieznana, pid)))?;
+                        conn.execute(
+                            "INSERT OR IGNORE INTO podpowiedzi (id, typ, regula, miejsce, tytul, powod, agent, \
+                             prompt, generator_wersja, utworzona_at) \
+                             VALUES (?, 'start', ?, 'start', ?, ?, ?, ?, ?, ?)",
+                            params![
+                                pid,
+                                format!("start:{}", st.klucz),
+                                st.pl.0,
+                                st.pl.1,
+                                st.agent,
+                                st.pl.2,
+                                GENERATOR,
+                                teraz
+                            ],
+                        )?;
+                        w = conn
+                            .query_row(
+                                "SELECT id, typ, regula FROM podpowiedzi WHERE id = ?",
+                                params![pid],
+                                |row| {
+                                    Ok((
+                                        row.get::<_, String>(0)?,
+                                        row.get::<_, String>(1)?,
+                                        row.get::<_, String>(2)?,
+                                    ))
+                                },
+                            )
+                            .optional()?;
+                    }
+                    let w = w.ok_or_else(|| {
+                        BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieosiagalne, "brak wiersza podpowiedzi"))
+                    })?;
+                    let nowa = conn.execute(
+                        "INSERT OR IGNORE INTO reakcje (podpowiedz_id, rodzaj, ts, klucz, dane) \
+                         VALUES (?, ?, ?, ?, ?)",
+                        params![pid, rodzaj, teraz, klucz, dane_json],
+                    )? == 1;
+                    if nowa && rodzaj == "nigdy" {
+                        conn.execute(
+                            "INSERT OR IGNORE INTO zakazy (klucz, typ, centroid, utworzony_at) \
+                             VALUES (?, ?, '', ?)",
+                            params![w.2, w.1, teraz],
+                        )?;
+                        conn.execute("UPDATE podpowiedzi SET stan = 'zakazana' WHERE id = ?", params![pid])?;
+                    }
+                    if nowa {
+                        let teraz_typy = (zegar)()?;
+                        let dane = czytaj_ranking(&conn)?;
+                        let (_, (alfa, beta, eksp)) = ranking(&dane, &[], teraz_typy);
+                        conn.execute(
+                            "INSERT INTO typy (typ, alfa, beta, ekspozycje, zmieniony_at) VALUES ('start', ?, ?, ?, ?) \
+                             ON CONFLICT(typ) DO UPDATE SET alfa = excluded.alfa, beta = excluded.beta, \
+                             ekspozycje = excluded.ekspozycje, zmieniony_at = excluded.zmieniony_at",
+                            params!["start", alfa, beta, eksp, teraz],
+                        )?;
+                    }
+                    Ok(nowa)
+                })();
+                match wynik {
+                    Ok(nowa) => match conn.execute_batch("COMMIT") {
+                        Ok(()) => Ok(nowa),
+                        Err(blad) => {
+                            let _ = conn.execute_batch("ROLLBACK");
+                            Err(blad.into())
+                        }
+                    },
+                    Err(blad) => {
+                        let _ = conn.execute_batch("ROLLBACK");
+                        Err(blad)
+                    }
                 }
-                let w = w.ok_or_else(|| {
-                    BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieosiagalne, "brak wiersza podpowiedzi"))
-                })?;
-                let nowa = conn.execute(
-                    "INSERT OR IGNORE INTO reakcje (podpowiedz_id, rodzaj, ts, klucz, dane) \
-                     VALUES (?, ?, ?, ?, ?)",
-                    params![pid, rodzaj, teraz, klucz, dane_json],
-                )? == 1;
-                if nowa && rodzaj == "nigdy" {
-                    conn.execute(
-                        "INSERT OR IGNORE INTO zakazy (klucz, typ, centroid, utworzony_at) \
-                         VALUES (?, ?, '', ?)",
-                        params![w.2, w.1, teraz],
-                    )?;
-                    conn.execute("UPDATE podpowiedzi SET stan = 'zakazana' WHERE id = ?", params![pid])?;
-                }
-                conn.execute_batch("COMMIT")?;
-                Ok(nowa)
             },
             przerwanie,
         )
@@ -925,7 +931,7 @@ impl Nawyki {
         );
         match wynik {
             Ok((reakcje, zakazy)) => Ok(liczniki(reakcje, zakazy)),
-            Err(BladPodpowiedzi::Sqlite { klasa, .. }) => {
+            Err(BladPodpowiedzi::Sqlite { rodzaj, klasa, .. }) if rodzaj != Rodzaj::SqlitePamiec => {
                 let mut mapa = Map::new();
                 mapa.insert("blad".into(), Value::String(klasa.to_owned()));
                 Ok(Value::Object(mapa))
@@ -933,6 +939,38 @@ impl Nawyki {
             Err(blad) => Err(blad),
         }
     }
+}
+
+fn czytaj_ranking(conn: &Connection) -> Result<DaneRankingu, BladPodpowiedzi> {
+    let reakcje = {
+        let mut stmt = conn.prepare(
+            "SELECT r.podpowiedz_id, r.rodzaj, r.ts FROM reakcje r \
+             JOIN podpowiedzi p ON p.id = r.podpowiedz_id WHERE p.typ = 'start'",
+        )?;
+        let wiersze = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, f64>(2)?,
+            ))
+        })?;
+        wiersze.collect::<Result<Vec<_>, _>>()?
+    };
+    let podpowiedzi = {
+        let mut stmt = conn.prepare("SELECT id, stan FROM podpowiedzi WHERE typ = 'start'")?;
+        let wiersze = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+        wiersze.collect::<Result<Vec<_>, _>>()?
+    };
+    let zakazy = {
+        let mut stmt = conn.prepare("SELECT klucz FROM zakazy WHERE typ = 'start'")?;
+        let wiersze = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        wiersze.collect::<Result<Vec<_>, _>>()?
+    };
+    Ok(DaneRankingu {
+        reakcje,
+        podpowiedzi,
+        zakazy,
+    })
 }
 
 fn liczniki(reakcje: i64, zakazy: i64) -> Value {
@@ -1041,10 +1079,64 @@ mod testy {
         fs::write(&zla, b"nie baza").unwrap();
         let n2 = Nawyki::new(&zla);
         assert_eq!(n2.zdrowie(&mut p).unwrap(), json!({"blad": "DatabaseError"}));
-        let id = id_startera("strona");
         let mut z = zegar(1.0);
+        let lista = vec!["jarvo".to_owned()];
+        let blad = n2.start(&lista, 0, &mut z, &mut p).unwrap_err();
+        assert!(matches!(
+            blad,
+            BladPodpowiedzi::Sqlite {
+                klasa: "DatabaseError",
+                ..
+            }
+        ));
+        let pusta = katalog.sciezka().join("pusta.db");
+        Connection::open(&pusta).unwrap();
+        let n3 = Nawyki::new(&pusta);
+        assert_eq!(n3.zdrowie(&mut p).unwrap(), json!({"blad": "OperationalError"}));
+        let id = id_startera("strona");
         assert!(n.reakcja(&id, "nigdy", Some("k1"), &json!({}), &mut z, &mut p).unwrap());
         assert_eq!(n.zdrowie(&mut p).unwrap(), json!({"reakcje": 1, "zakazy": 1}));
+    }
+
+    #[test]
+    fn klasy_sqlite_jak_python() {
+        let przypadki = [
+            (1, Rodzaj::Sqlite, "OperationalError"),
+            (2, Rodzaj::SqliteWewnetrzny, "InternalError"),
+            (3, Rodzaj::Sqlite, "OperationalError"),
+            (4, Rodzaj::Sqlite, "OperationalError"),
+            (5, Rodzaj::Sqlite, "OperationalError"),
+            (6, Rodzaj::Sqlite, "OperationalError"),
+            (7, Rodzaj::SqlitePamiec, "MemoryError"),
+            (8, Rodzaj::Sqlite, "OperationalError"),
+            (9, Rodzaj::Sqlite, "OperationalError"),
+            (10, Rodzaj::Sqlite, "OperationalError"),
+            (11, Rodzaj::SqliteBaza, "DatabaseError"),
+            (12, Rodzaj::SqliteWewnetrzny, "InternalError"),
+            (13, Rodzaj::Sqlite, "OperationalError"),
+            (14, Rodzaj::Sqlite, "OperationalError"),
+            (15, Rodzaj::Sqlite, "OperationalError"),
+            (16, Rodzaj::Sqlite, "OperationalError"),
+            (17, Rodzaj::Sqlite, "OperationalError"),
+            (18, Rodzaj::SqliteDane, "DataError"),
+            (19, Rodzaj::SqliteIntegralnosc, "IntegrityError"),
+            (20, Rodzaj::SqliteIntegralnosc, "IntegrityError"),
+            (21, Rodzaj::SqliteInterfejs, "InterfaceError"),
+            (22, Rodzaj::SqliteBaza, "DatabaseError"),
+            (23, Rodzaj::SqliteBaza, "DatabaseError"),
+            (24, Rodzaj::SqliteBaza, "DatabaseError"),
+            (25, Rodzaj::SqliteInterfejs, "InterfaceError"),
+            (26, Rodzaj::SqliteBaza, "DatabaseError"),
+            (2067, Rodzaj::SqliteIntegralnosc, "IntegrityError"),
+        ];
+        for (kod, rodzaj, nazwa) in przypadki {
+            let blad = SqliteError::SqliteFailure(rusqlite::ffi::Error::new(kod), Some("x".into()));
+            assert_eq!(klasa_sqlite(&blad), (rodzaj, nazwa), "kod {kod}");
+        }
+        assert_eq!(
+            klasa_sqlite(&SqliteError::InvalidQuery),
+            (Rodzaj::SqliteBaza, "DatabaseError")
+        );
     }
 
     #[test]
@@ -1063,6 +1155,14 @@ mod testy {
         assert_eq!(utworzono, "1800000000.0");
         let wersja: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
         assert_eq!(wersja, 1);
+        let typy: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'typy'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(typy, 1);
         drop(conn);
         let n2 = Nawyki::new(&katalog.sciezka().join("inna.db"));
         let _straz = n2.zamek.lock().unwrap();
@@ -1127,6 +1227,74 @@ mod testy {
             })
             .unwrap();
         assert_eq!(zapisane, "{\"z\": \"ż\", \"a\": 1}");
+    }
+
+    #[test]
+    fn reakcja_aktualizuje_typy_w_tej_samej_transakcji() {
+        let katalog = Katalog::nowy();
+        let sciezka = katalog.sciezka().join("nawyki.db");
+        let n = Nawyki::new(&sciezka);
+        let mut p = bez_przerwania();
+        let id = id_startera("strona");
+        let mut z1 = zegar(100.0);
+        assert!(
+            n.reakcja(&id, "kliknieta", Some("k1"), &json!({}), &mut z1, &mut p)
+                .unwrap()
+        );
+        let conn = Connection::open(&sciezka).unwrap();
+        let (typ, alfa, beta, eksp, stan, zmieniony): (String, f64, f64, f64, String, f64) = conn
+            .query_row(
+                "SELECT typ, alfa, beta, ekspozycje, stan, zmieniony_at FROM typy",
+                [],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(typ, "start");
+        assert_eq!(stan, "aktywny");
+        assert!((alfa - 1.2).abs() < 1e-12);
+        assert!((beta - 3.0).abs() < 1e-12);
+        assert!((eksp - 0.0).abs() < 1e-12);
+        assert_eq!(zmieniony, 100.0);
+        drop(conn);
+        let mut z2 = zegar(500.0);
+        assert!(
+            !n.reakcja(&id, "kliknieta", Some("k1"), &json!({}), &mut z2, &mut p)
+                .unwrap()
+        );
+        let conn = Connection::open(&sciezka).unwrap();
+        let zmieniony2: f64 = conn
+            .query_row("SELECT zmieniony_at FROM typy", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(zmieniony2, 100.0);
+        drop(conn);
+        let mut z3 = zegar(200.0);
+        assert!(
+            n.reakcja(&id, "pokazana", Some("k2"), &json!({}), &mut z3, &mut p)
+                .unwrap()
+        );
+        let conn = Connection::open(&sciezka).unwrap();
+        let (alfa2, beta2, eksp2, zmieniony3, liczba): (f64, f64, f64, f64, i64) = conn
+            .query_row(
+                "SELECT alfa, beta, ekspozycje, zmieniony_at, (SELECT count(*) FROM typy) FROM typy",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .unwrap();
+        let w1 = waga(200.0 - 100.0);
+        assert!((alfa2 - (1.0 + w1 * 0.2)).abs() < 1e-12);
+        assert!((beta2 - 3.0).abs() < 1e-12);
+        assert!((eksp2 - 1.0).abs() < 1e-12);
+        assert_eq!(zmieniony3, 200.0);
+        assert_eq!(liczba, 1);
     }
 
     #[test]
