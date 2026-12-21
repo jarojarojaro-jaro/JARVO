@@ -1,27 +1,18 @@
 //! Oś rozmowy z pliku sesji omp (`*.jsonl`, wersja 3), tylko odczyt (docs/centrum §3.2, krok 1d).
-//!
-//! `os_sesji(plik, ostatnie=200, obce=())` daje wpisy aktywnej gałęzi od liścia w górę po `parentId`,
-//! `odpowiedzi(plik)` liczy odpowiedzi kończące turę spoza panelu, `szczegoly(plik, wpis, wywolanie)`
-//! czyta na żądanie dwie linie z offsetów (wywołanie i wynik), a `nr_liscia(plik)` daje numer ostatniego wpisu.
-//! Plik jest czytany przyrostowo (pamięć: inode, offset, skrócone wpisy, offsety wywołań i wyników).
-//! Oś nigdy nie ma wyników narzędzi: linie `toolResult` w zapisie zwartym idą szybką ścieżką bez parsowania JSON.
+//! Plik czytany przyrostowo; linie `toolResult` w zapisie zwartym idą szybką ścieżką bez parsowania JSON.
 //! Logika bez Pythona; wiązanie PyO3 jest w `rust/jarvo-py/src/hq_czytnik_omp.rs`.
-
+use crate::blad::Blad;
+use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::system;
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
+use regex::Regex;
+use regex::bytes::Regex as BytesRegex;
+use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::LazyLock;
-
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
-use regex::Regex;
-use regex::bytes::Regex as BytesRegex;
-use serde_json::{Map, Value};
-
-use crate::blad::Blad;
-use crate::manifest::{prawdziwa, tekst_pythona};
-use crate::system;
-
 /// Wersje nagłówka sesji omp, które czytnik rozumie.
 pub const WERSJE: [i64; 1] = [3];
 /// Wymagane klucze nagłówka sesji i wpisu.
@@ -51,7 +42,7 @@ pub const WZOR_NAGLOWEK: &str = r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w 
 /// Wzór klucza wiadomości panelu na końcu nagłówka.
 pub const WZOR_KLUCZ: &str = r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $";
 /// Wzór treści pobranej spod linków (bez początku z `re.escape(ZNACZNIK_LINKOW)`).
-pub const WZOR_LINKI_OGON: &str = r"\n.*?(?=\n\(załącznik: |\Z)";
+pub const WZOR_LINKI_OGON: &str = r".*?(?=\n\(załącznik: |\Z)";
 /// Wzór polecenia `jarvo oddaj`.
 pub const WZOR_ODDAJ: &str = r"jarvo[ \t]+oddaj(?![\w-])";
 /// Wzór otwarcia heredocu.
@@ -62,7 +53,6 @@ pub const WZOR_NARZEDZIE_TELEFONU: &str = r"^mcp__phone__?(act|batch|screen|shot
 pub const WZOR_NAZWA_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Wzór działania telefonu, Komputera i pulpitu.
 pub const WZOR_DZIALANIE: &str = r"^[a-z_]{1,24}$";
-
 static RE_NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_NAGLOWEK}")).unwrap());
 static RE_KLUCZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KLUCZ).unwrap());
 static RE_LINKI: LazyLock<Regex> = LazyLock::new(|| {
@@ -83,15 +73,12 @@ static RE_RODZIC_FAST: LazyLock<BytesRegex> =
     LazyLock::new(|| BytesRegex::new(r#""parentId":(null|"([^"]*)")"#).unwrap());
 static RE_WYW_FAST: LazyLock<BytesRegex> =
     LazyLock::new(|| BytesRegex::new(r#""toolCallId":[ \t\r\n\x0b\x0c]*"([^"]+)""#).unwrap());
-
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
-
 fn klucz_pliku(plik: &Path) -> String {
     plik.to_string_lossy().into_owned()
 }
-
 fn ino_metadanych(meta: &fs::Metadata) -> u64 {
     #[cfg(unix)]
     {
@@ -109,25 +96,21 @@ fn ino_metadanych(meta: &fs::Metadata) -> u64 {
         0
     }
 }
-
 fn czy_puste_bajty(b: &[u8]) -> bool {
     b.iter().all(|&x| x.is_ascii_whitespace() || (0x1c..=0x1f).contains(&x))
 }
-
 fn zawiera_podciag(haystack: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() {
         return true;
     }
     haystack.windows(needle.len()).any(|w| w == needle)
 }
-
 fn klucz_id(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         inne => tekst_pythona(inne),
     }
 }
-
 fn rodzic_z_value(v: Option<&Value>) -> Option<String> {
     match v {
         None | Some(Value::Null) => None,
@@ -135,14 +118,12 @@ fn rodzic_z_value(v: Option<&Value>) -> Option<String> {
         Some(inne) => Some(tekst_pythona(inne)),
     }
 }
-
 fn wersja_ok(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Number(n)) => n.as_i64() == Some(3) || n.as_u64() == Some(3) || n.as_f64() == Some(3.0),
         _ => false,
     }
 }
-
 fn liczba_do_i64(v: &Value) -> Option<i64> {
     match v {
         Value::Bool(b) => Some(i64::from(*b)),
@@ -153,7 +134,6 @@ fn liczba_do_i64(v: &Value) -> Option<i64> {
         _ => None,
     }
 }
-
 fn int_wartosci_or_zero(v: Option<&Value>) -> i64 {
     let Some(v) = v.filter(|v| prawdziwa(v)) else {
         return 0;
@@ -163,7 +143,6 @@ fn int_wartosci_or_zero(v: Option<&Value>) -> i64 {
         inne => liczba_do_i64(inne).unwrap_or(0),
     }
 }
-
 fn is_int_python(v: &Value) -> bool {
     match v {
         Value::Bool(_) => true,
@@ -171,31 +150,26 @@ fn is_int_python(v: &Value) -> bool {
         _ => false,
     }
 }
-
 fn tekst_or(v: Option<&Value>, domyslny: &str) -> String {
     v.filter(|x| prawdziwa(x))
         .map(tekst_pythona)
         .unwrap_or_else(|| domyslny.to_owned())
 }
-
 fn obiekt_lub_pusty(v: Option<&Value>) -> Option<&Map<String, Value>> {
     match v {
         Some(x) if prawdziwa(x) => x.as_object(),
         _ => None,
     }
 }
-
 fn zawartosc_lista(m: &Map<String, Value>) -> &[Value] {
     match m.get("content") {
         Some(Value::Array(a)) => a.as_slice(),
         _ => &[],
     }
 }
-
 fn typ_elementu(c: &Value) -> Option<&str> {
     c.as_object().and_then(|m| m.get("type")).and_then(Value::as_str)
 }
-
 fn pierwsza_linia(s: &str) -> &str {
     for (idx, c) in s.char_indices() {
         if matches!(
@@ -207,7 +181,6 @@ fn pierwsza_linia(s: &str) -> &str {
     }
     s
 }
-
 /// `_tekst(tresc)`: napis albo sklejone części `text` z listy bloków treści.
 pub fn tekst(tresc: &Value) -> String {
     if let Value::String(s) = tresc {
@@ -231,7 +204,6 @@ pub fn tekst(tresc: &Value) -> String {
     }
     wynik
 }
-
 /// `_tekst_wyniku(tresc)`: tekst wyniku narzędzia (części `text` i znacznik `[obraz]`).
 pub fn tekst_wyniku(tresc: &Value) -> String {
     if let Value::String(s) = tresc {
@@ -258,7 +230,6 @@ pub fn tekst_wyniku(tresc: &Value) -> String {
     }
     czesci.join("\n")
 }
-
 /// `_liczba(v)`: liczba całkowita albo zmiennoprzecinkowa bez logicznej, mniejsza od 100000 po module.
 pub fn liczba(v: &Value) -> Option<Value> {
     match v {
@@ -269,7 +240,18 @@ pub fn liczba(v: &Value) -> Option<Value> {
         _ => None,
     }
 }
-
+fn pole_akcji(a: &Map<String, Value>, klucz: &str) -> Option<Value> {
+    match a.get(klucz) {
+        Some(Value::String(s)) if RE_DZIALANIE.is_match(s) => Some(Value::String(s.clone())),
+        _ => None,
+    }
+}
+fn para_xy(v: Option<&Value>) -> (Option<Value>, Option<Value>) {
+    match v {
+        Some(Value::Array(a)) if a.len() == 2 => (liczba(&a[0]), liczba(&a[1])),
+        _ => (None, None),
+    }
+}
 /// `argumenty_urzadzenia(nazwa, args)`: bezpieczne pola kroku telefonu, Komputera albo pulpitu.
 pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
     let z_tekstu: Option<Value> = match args {
@@ -277,12 +259,14 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
         _ => None,
     };
     let puste = Map::new();
-    let a = match args {
-        Value::Object(m) => m,
-        _ => z_tekstu.as_ref().and_then(Value::as_object).unwrap_or(&puste),
-    };
+    let a = args
+        .as_object()
+        .or_else(|| z_tekstu.as_ref().and_then(Value::as_object))
+        .unwrap_or(&puste);
     let mut out = Map::new();
-    let (mut x, mut y, mut i) = (None, None, None);
+    let x;
+    let y;
+    let i;
     if let Some(m) = RE_TELEFON.captures(nazwa) {
         let action = m.get(1)?.as_str();
         if action != "act" {
@@ -294,10 +278,9 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
             out.insert("phone".into(), Value::String(phone.clone()));
         }
         if action == "act"
-            && let Some(Value::String(cmd)) = a.get("cmd")
-            && RE_DZIALANIE.is_match(cmd)
+            && let Some(v) = pole_akcji(a, "cmd")
         {
-            out.insert("cmd".into(), Value::String(cmd.clone()));
+            out.insert("cmd".into(), v);
         }
         let mut g = match a.get("args") {
             Some(Value::Object(m)) => m,
@@ -318,34 +301,16 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
         y = liczba(g.get("y").unwrap_or(&Value::Null));
         i = liczba(g.get("index").unwrap_or(&Value::Null));
     } else if nazwa == "computer_use" || nazwa == "komputer" {
-        if let Some(Value::String(action)) = a.get("action")
-            && RE_DZIALANIE.is_match(action)
-        {
-            out.insert("cmd".into(), Value::String(action.clone()));
+        if let Some(v) = pole_akcji(a, "action") {
+            out.insert("cmd".into(), v);
         }
-        let lista = match a.get("coordinate") {
-            Some(Value::Array(v)) if v.len() == 2 => Some(v.as_slice()),
-            _ => None,
-        };
-        if let Some(v) = lista {
-            x = liczba(&v[0]);
-            y = liczba(&v[1]);
-        }
+        (x, y) = para_xy(a.get("coordinate"));
         i = liczba(a.get("element").unwrap_or(&Value::Null));
     } else if nazwa == NARZEDZIE_PULPITU {
-        if let Some(Value::String(action)) = a.get("akcja")
-            && RE_DZIALANIE.is_match(action)
-        {
-            out.insert("cmd".into(), Value::String(action.clone()));
+        if let Some(v) = pole_akcji(a, "akcja") {
+            out.insert("cmd".into(), v);
         }
-        let lista = match a.get("xy") {
-            Some(Value::Array(v)) if v.len() == 2 => Some(v.as_slice()),
-            _ => None,
-        };
-        if let Some(v) = lista {
-            x = liczba(&v[0]);
-            y = liczba(&v[1]);
-        }
+        (x, y) = para_xy(a.get("xy"));
         i = liczba(a.get("numer").unwrap_or(&Value::Null));
     } else {
         return None;
@@ -361,14 +326,12 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
     }
     Some(Value::Object(out))
 }
-
 struct Naglowek {
     start: usize,
     end: usize,
     zrodlo: String,
     reszta: String,
 }
-
 fn naglowki(tekst: &str) -> Vec<Naglowek> {
     RE_NAGLOWEK
         .captures_iter(tekst)
@@ -383,14 +346,12 @@ fn naglowki(tekst: &str) -> Vec<Naglowek> {
         })
         .collect()
 }
-
 fn szukaj_klucza(s: &str) -> Option<String> {
     RE_KLUCZ
         .captures(s)
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_owned())
 }
-
 /// Blok wiadomości skrzynki: źródło, tekst bez wstępu i nagłówka oraz klucz wiadomości panelu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Blok {
@@ -398,7 +359,6 @@ pub struct Blok {
     pub tekst: String,
     pub klucz: Option<String>,
 }
-
 /// `bloki_obwiedni` w postaci rdzenia: bez nagłówków jeden blok `terminal`.
 pub fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     let lista = naglowki(tekst);
@@ -411,11 +371,7 @@ pub fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     }
     let mut bloki: Vec<Blok> = Vec::new();
     for (idx, h) in lista.iter().enumerate() {
-        let koniec = if idx + 1 < lista.len() {
-            lista[idx + 1].start
-        } else {
-            tekst.len()
-        };
+        let koniec = lista.get(idx + 1).map_or(tekst.len(), |n| n.start);
         let surowy = &tekst[h.end..koniec];
         let mut blok = system::py_strip(surowy).to_owned();
         if let Some(bez) = blok.strip_suffix("---") {
@@ -434,21 +390,13 @@ pub fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     }
     bloki
 }
-
 /// `bloki_obwiedni(tekst)`: lista słowników `{zrodlo, tekst, klucz}`.
 pub fn bloki_obwiedni(tekst: &str) -> Vec<Value> {
     bloki_obwiedni_dane(tekst)
         .into_iter()
-        .map(|b| {
-            let mut mapa = Map::new();
-            mapa.insert("zrodlo".into(), Value::String(b.zrodlo));
-            mapa.insert("tekst".into(), Value::String(b.tekst));
-            mapa.insert("klucz".into(), b.klucz.map(Value::String).unwrap_or(Value::Null));
-            Value::Object(mapa)
-        })
+        .map(|b| serde_json::json!({"zrodlo": b.zrodlo, "tekst": b.tekst, "klucz": b.klucz}))
         .collect()
 }
-
 fn opis_z_argumentow(a: &Map<String, Value>) -> String {
     for k in OPIS_ARGUMENTOW {
         if let Some(v) = a.get(k)
@@ -463,7 +411,6 @@ fn opis_z_argumentow(a: &Map<String, Value>) -> String {
     }
     String::new()
 }
-
 /// `opis_kroku(nazwa, args, intent="")`: jedna linia do 200 znaków opisująca krok.
 pub fn opis_kroku(nazwa: &str, args: &Value, intent: &str) -> String {
     let a = args.as_object();
@@ -525,7 +472,6 @@ pub fn opis_kroku(nazwa: &str, args: &Value, intent: &str) -> String {
     let linia = system::py_split(pierwsza).collect::<Vec<_>>().join(" ");
     linia.chars().take(200).collect()
 }
-
 fn dopasuj_oddaj(s: &str, i: usize) -> Option<usize> {
     let m = RE_ODDAJ.find(&s[i..])?;
     let koniec = i + m.end();
@@ -534,7 +480,6 @@ fn dopasuj_oddaj(s: &str, i: usize) -> Option<usize> {
         _ => Some(koniec),
     }
 }
-
 fn dopasuj_heredoc(s: &str, i: usize) -> Option<(usize, String)> {
     let c = RE_HEREDOC.captures(&s[i..])?;
     let m = c.get(0)?;
@@ -550,7 +495,6 @@ fn dopasuj_heredoc(s: &str, i: usize) -> Option<(usize, String)> {
     let delimiter = c.get(3)?.as_str().to_owned();
     Some((koniec, delimiter))
 }
-
 fn za_cudzyslowem_bajty(s: &str, i: usize) -> usize {
     let b = s.as_bytes();
     let n = b.len();
@@ -570,7 +514,6 @@ fn za_cudzyslowem_bajty(s: &str, i: usize) -> usize {
     }
     n
 }
-
 /// `_za_cudzyslowem(s, i)`: indeks tuż za napisem w cudzysłowie zaczynającym się w `s[i]`.
 pub fn za_cudzyslowem(s: &str, i: usize) -> usize {
     let chars: Vec<char> = s.chars().collect();
@@ -590,62 +533,45 @@ pub fn za_cudzyslowem(s: &str, i: usize) -> usize {
     }
     chars.len()
 }
-
 fn shlex_split(s: &str) -> Option<Vec<String>> {
     let chars: Vec<char> = s.chars().collect();
-    let n = chars.len();
-    let mut i = 0usize;
-    let mut tokeny: Vec<String> = Vec::new();
+    let mut wynik = Vec::new();
     let mut token = String::new();
     let mut w_tokenie = false;
-    while i < n {
+    let mut i = 0usize;
+    while i < chars.len() {
         let c = chars[i];
-        if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+        if matches!(c, ' ' | '\t' | '\r' | '\n') {
             if w_tokenie {
-                tokeny.push(std::mem::take(&mut token));
+                wynik.push(std::mem::take(&mut token));
                 w_tokenie = false;
             }
             i += 1;
-        } else if c == '\'' {
+        } else if c == '\'' || c == '"' {
+            let cytat = c;
             i += 1;
             w_tokenie = true;
             let mut zamkniete = false;
-            while i < n {
-                if chars[i] == '\'' {
-                    zamkniete = true;
-                    i += 1;
-                    break;
-                }
-                token.push(chars[i]);
-                i += 1;
-            }
-            if !zamkniete {
-                return None;
-            }
-        } else if c == '"' {
-            i += 1;
-            w_tokenie = true;
-            let mut zamkniete = false;
-            while i < n {
+            while i < chars.len() {
                 let z = chars[i];
-                if z == '"' {
+                if z == cytat {
                     zamkniete = true;
                     i += 1;
                     break;
                 }
-                if z == '\\' {
-                    if i + 1 >= n {
+                if z == '\\' && cytat == '"' {
+                    if i + 1 >= chars.len() {
                         return None;
                     }
-                    let nastepny = chars[i + 1];
-                    if nastepny == '"' || nastepny == '\\' || nastepny == '$' || nastepny == '`' {
-                        token.push(nastepny);
+                    let n = chars[i + 1];
+                    if matches!(n, '"' | '\\' | '$' | '`') {
+                        token.push(n);
                         i += 2;
-                    } else if nastepny == '\n' {
+                    } else if n == '\n' {
                         i += 2;
                     } else {
                         token.push('\\');
-                        token.push(nastepny);
+                        token.push(n);
                         i += 2;
                     }
                 } else {
@@ -657,7 +583,7 @@ fn shlex_split(s: &str) -> Option<Vec<String>> {
                 return None;
             }
         } else if c == '\\' {
-            if i + 1 >= n {
+            if i + 1 >= chars.len() {
                 return None;
             }
             w_tokenie = true;
@@ -670,11 +596,10 @@ fn shlex_split(s: &str) -> Option<Vec<String>> {
         }
     }
     if w_tokenie {
-        tokeny.push(token);
+        wynik.push(token);
     }
-    Some(tokeny)
+    Some(wynik)
 }
-
 /// `teksty_oddania(nazwa, argumenty)`: treści poleceń `jarvo oddaj` z wywołania `bash`.
 pub fn teksty_oddania(nazwa: &str, argumenty: &Value) -> Vec<String> {
     if nazwa != "bash" {
@@ -801,7 +726,6 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Value) -> Vec<String> {
     }
     teksty
 }
-
 /// `tekst_oddania(nazwa, argumenty)`: jeden napis z kilku wiadomości albo `None`.
 pub fn tekst_oddania(nazwa: &str, argumenty: &Value) -> Option<String> {
     let teksty = teksty_oddania(nazwa, argumenty);
@@ -811,7 +735,6 @@ pub fn tekst_oddania(nazwa: &str, argumenty: &Value) -> Option<String> {
         Some(teksty.join("\n\n"))
     }
 }
-
 /// `bez_powtorki(tekst, oddane)`: usuwa z początku odpowiedzi tylko cały, już wysłany komunikat.
 pub fn bez_powtorki(tekst: &str, oddane: &[String]) -> String {
     if oddane.is_empty() || tekst.contains("[[") || tekst.contains("```") {
@@ -833,7 +756,6 @@ pub fn bez_powtorki(tekst: &str, oddane: &[String]) -> String {
     }
     reszta
 }
-
 /// `_skrot(e)`: skrócony wpis osi z wpisu sesji; `None` dla wpisów niewidocznych.
 pub fn skrot(e: &Value) -> Option<Value> {
     let mapa = e.as_object()?;
@@ -934,10 +856,11 @@ pub fn skrot(e: &Value) -> Option<Value> {
             }
         }
         if !polecenia.is_empty() {
-            let mut czesci: Vec<String> = Vec::new();
-            if !tekst_wartosc.is_empty() {
-                czesci.push(tekst_wartosc.clone());
-            }
+            let mut czesci = if tekst_wartosc.is_empty() {
+                Vec::new()
+            } else {
+                vec![tekst_wartosc.clone()]
+            };
             czesci.extend(polecenia.iter().cloned());
             tekst_wartosc = czesci.join("\n\n");
         }
@@ -967,17 +890,15 @@ pub fn skrot(e: &Value) -> Option<Value> {
     }
     None
 }
-
 enum Czas {
     Naiwny(NaiveDateTime),
     Swiadomy(DateTime<FixedOffset>),
 }
-
 fn parsuj_czas(tekst: &str) -> Option<Czas> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(tekst) {
         return Some(Czas::Swiadomy(dt));
     }
-    const ZE_STREFA: [&str; 6] = [
+    let ze_strefa = [
         "%Y-%m-%dT%H:%M:%S%.f%:z",
         "%Y-%m-%dT%H:%M:%S%:z",
         "%Y-%m-%dT%H:%M:%S%.f%z",
@@ -985,12 +906,10 @@ fn parsuj_czas(tekst: &str) -> Option<Czas> {
         "%Y-%m-%d %H:%M:%S%.f%:z",
         "%Y-%m-%d %H:%M:%S%:z",
     ];
-    for fmt in ZE_STREFA {
-        if let Ok(dt) = DateTime::parse_from_str(tekst, fmt) {
-            return Some(Czas::Swiadomy(dt));
-        }
+    if let Some(dt) = ze_strefa.iter().find_map(|f| DateTime::parse_from_str(tekst, f).ok()) {
+        return Some(Czas::Swiadomy(dt));
     }
-    const BEZ_STREFY: [&str; 6] = [
+    let bez_strefy = [
         "%Y-%m-%dT%H:%M:%S%.f",
         "%Y-%m-%dT%H:%M:%S",
         "%Y-%m-%dT%H:%M",
@@ -998,17 +917,17 @@ fn parsuj_czas(tekst: &str) -> Option<Czas> {
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M",
     ];
-    for fmt in BEZ_STREFY {
-        if let Ok(dt) = NaiveDateTime::parse_from_str(tekst, fmt) {
-            return Some(Czas::Naiwny(dt));
-        }
+    if let Some(dt) = bez_strefy
+        .iter()
+        .find_map(|f| NaiveDateTime::parse_from_str(tekst, f).ok())
+    {
+        return Some(Czas::Naiwny(dt));
     }
     if let Ok(data) = NaiveDate::parse_from_str(tekst, "%Y-%m-%d") {
         return data.and_hms_opt(0, 0, 0).map(Czas::Naiwny);
     }
     None
 }
-
 /// `_roznica_ms(od, do)`: różnica czasów ISO w milisekundach; `None` dla złego zapisu albo różnicy ujemnej.
 pub fn roznica_ms(od: &str, do_: &str) -> Option<i64> {
     let a = parsuj_czas(&od.replace('Z', "+00:00"))?;
@@ -1021,21 +940,18 @@ pub fn roznica_ms(od: &str, do_: &str) -> Option<i64> {
     let ms = (us as f64 / 1000.0).round_ties_even() as i64;
     if ms >= 0 { Some(ms) } else { None }
 }
-
 /// `_roznica_ms` na wartościach z `json.loads`.
 pub fn roznica_ms_wartosci(od: &Value, do_: &Value) -> Option<i64> {
     let a = tekst_pythona(od);
     let b = tekst_pythona(do_);
     roznica_ms(&a, &b)
 }
-
 fn szukaj_id_fast(slice: &[u8]) -> Option<String> {
     RE_ID_FAST
         .captures(slice)
         .and_then(|c| c.get(1))
         .map(|m| String::from_utf8_lossy(m.as_bytes()).into_owned())
 }
-
 fn szukaj_rodzica_fast(slice: &[u8]) -> Option<String> {
     let c = RE_RODZIC_FAST.captures(slice)?;
     let calosc = c.get(1)?;
@@ -1049,23 +965,20 @@ fn szukaj_rodzica_fast(slice: &[u8]) -> Option<String> {
         Some(String::from_utf8_lossy(wartosc.as_bytes()).into_owned())
     }
 }
-
 fn szukaj_wywolania_fast(slice: &[u8]) -> Option<String> {
     RE_WYW_FAST
         .captures(slice)
         .and_then(|c| c.get(1))
         .map(|m| String::from_utf8_lossy(m.as_bytes()).into_owned())
 }
-
 /// Wpis w pamięci czytnika: rodzic i skrót wpisu osi (albo `None` dla wyniku narzędzia).
 #[derive(Debug, Clone)]
 pub struct WpisStan {
     pub rodzic: Option<String>,
     pub skrot: Option<Value>,
 }
-
 /// Stan jednego pliku sesji w pamięci czytnika.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Stan {
     pub ino: u64,
     pub od: u64,
@@ -1079,25 +992,6 @@ pub struct Stan {
     pub wpis_wywolania: HashMap<String, String>,
     pub nr: HashMap<String, usize>,
 }
-
-impl Stan {
-    fn nowy(ino: u64) -> Stan {
-        Stan {
-            ino,
-            od: 0,
-            naglowek: None,
-            wpisy: HashMap::new(),
-            lisc: None,
-            blad: None,
-            odpowiedzi: 0,
-            wywolania: HashMap::new(),
-            wyniki: HashMap::new(),
-            wpis_wywolania: HashMap::new(),
-            nr: HashMap::new(),
-        }
-    }
-}
-
 fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
     let mut widziane: HashSet<String> = HashSet::new();
     let mut aktualny = i.map(str::to_owned);
@@ -1117,12 +1011,10 @@ fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
     }
     false
 }
-
 /// `_z_panelu(wpisy, i)`: czy tura zaczęła się wiadomością panelu.
 pub fn z_panelu(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
     z_panelu_map(wpisy, i)
 }
-
 /// `_linia(plik, od)`: jeden wpis sesji spod offsetu; `None` dla linii zbyt długiej albo nie JSON.
 pub fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
     let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
@@ -1144,7 +1036,6 @@ pub fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
         _ => Ok(None),
     }
 }
-
 /// Klucz pamięci gotowych szczegółów: plik, inode, wpis, wywołanie.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct KluczSzczegolow {
@@ -1153,7 +1044,6 @@ pub struct KluczSzczegolow {
     pub wpis: String,
     pub wywolanie: String,
 }
-
 /// Wynik `szczegoly` razem z informacją o pamięci.
 #[derive(Debug)]
 pub struct SzczegolyWynik {
@@ -1163,7 +1053,6 @@ pub struct SzczegolyWynik {
     pub zapisany: bool,
     pub usuniety: Option<KluczSzczegolow>,
 }
-
 /// Pamięć czytnika: stany plików i gotowe szczegóły kroków.
 #[derive(Debug, Default)]
 pub struct Czytnik {
@@ -1171,28 +1060,22 @@ pub struct Czytnik {
     szczegoly_pamiec: HashMap<KluczSzczegolow, Value>,
     kolejka: VecDeque<KluczSzczegolow>,
 }
-
 impl Czytnik {
     pub fn new() -> Czytnik {
         Czytnik::default()
     }
-
     pub fn stan(&self, klucz: &str) -> Option<&Stan> {
         self.pamiec.get(klucz)
     }
-
     /// Czyta dopisane linie pliku od zapamiętanego offsetu; stan zostaje w pamięci czytnika.
     pub fn czytaj(&mut self, plik: &Path) -> Result<(), Blad> {
         let meta = fs::metadata(plik).map_err(|e| Blad::systemu(e, plik))?;
         let ino = ino_metadanych(&meta);
         let rozmiar = meta.len();
         let klucz = klucz_pliku(plik);
-        let nowy = match self.pamiec.get(&klucz) {
-            Some(p) => p.ino != ino || rozmiar < p.od,
-            None => true,
-        };
+        let nowy = self.pamiec.get(&klucz).is_none_or(|p| p.ino != ino || rozmiar < p.od);
         if nowy {
-            self.pamiec.insert(klucz.clone(), Stan::nowy(ino));
+            self.pamiec.insert(klucz.clone(), Stan { ino, ..Stan::default() });
         }
         let p = self.pamiec.get_mut(&klucz).unwrap();
         if rozmiar == p.od || p.blad.is_some() {
@@ -1204,10 +1087,7 @@ impl Czytnik {
         f.take(rozmiar - p.od)
             .read_to_end(&mut dane)
             .map_err(|e| Blad::systemu(e, plik))?;
-        let koniec = match dane.iter().rposition(|&b| b == b'\n') {
-            Some(i) => i + 1,
-            None => 0,
-        };
+        let koniec = dane.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
         let mut pos = 0usize;
         let od_bazowy = p.od;
         while pos < koniec {
@@ -1313,7 +1193,6 @@ impl Czytnik {
         }
         Ok(())
     }
-
     /// `odpowiedzi(plik)`: liczba odpowiedzi kończących turę spoza panelu.
     pub fn odpowiedzi(&mut self, plik: &Path) -> Option<i64> {
         if self.czytaj(plik).is_err() {
@@ -1322,7 +1201,6 @@ impl Czytnik {
         let p = self.pamiec.get(&klucz_pliku(plik))?;
         if p.blad.is_some() { None } else { Some(p.odpowiedzi) }
     }
-
     /// `nr_liscia(plik)`: numer ostatniego wpisu pliku sesji; -1 = brak pliku albo wpisów.
     pub fn nr_liscia(&mut self, plik: Option<&Path>) -> i64 {
         let Some(plik) = plik else { return -1 };
@@ -1337,19 +1215,10 @@ impl Czytnik {
         };
         p.nr.get(lisc).map_or(-1, |n| *n as i64)
     }
-
     /// `os_sesji(plik, ostatnie=200, obce=())`: aktywna gałąź sesji jako wpisy osi.
     pub fn os_sesji(&mut self, plik: Option<&Path>, ostatnie: i64, obce: &[Value], obce_prawda: bool) -> Value {
         fn pusty(blad: Option<&str>) -> Value {
-            let mut mapa = Map::new();
-            mapa.insert("wpisy".into(), Value::Array(Vec::new()));
-            mapa.insert("pelny".into(), Value::Bool(false));
-            mapa.insert("sesja".into(), Value::Null);
-            mapa.insert(
-                "blad".into(),
-                blad.map(|b| Value::String(b.to_owned())).unwrap_or(Value::Null),
-            );
-            Value::Object(mapa)
+            serde_json::json!({"wpisy": [], "pelny": false, "sesja": null, "blad": blad})
         }
         let Some(plik) = plik else {
             return pusty(Some("brak pliku sesji"));
@@ -1480,14 +1349,14 @@ impl Czytnik {
             }
             wpisy.sort_by_key(|v| v.get("n").and_then(Value::as_i64).unwrap_or(0));
         }
-        let start = if ostatnie > 0 {
-            let k = usize::try_from(ostatnie).unwrap_or(usize::MAX);
-            wpisy.len().saturating_sub(k)
-        } else if ostatnie == 0 {
-            0
-        } else {
-            let k = usize::try_from(ostatnie.unsigned_abs()).unwrap_or(usize::MAX);
-            k.min(wpisy.len())
+        let start = match ostatnie.cmp(&0) {
+            std::cmp::Ordering::Greater => wpisy
+                .len()
+                .saturating_sub(usize::try_from(ostatnie).unwrap_or(usize::MAX)),
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Less => usize::try_from(ostatnie.unsigned_abs())
+                .unwrap_or(usize::MAX)
+                .min(wpisy.len()),
         };
         let wpisy_koncowe = wpisy[start..].to_vec();
         let n_obj = p.naglowek.as_ref();
@@ -1500,7 +1369,6 @@ impl Czytnik {
         wynik.insert("blad".into(), Value::Null);
         Value::Object(wynik)
     }
-
     /// `szczegoly(plik, wpis, wywolanie)`: szczegóły kroku z wpisu asystenta.
     pub fn szczegoly(&mut self, plik: &Path, wpis: &str, wywolanie: &str) -> Option<SzczegolyWynik> {
         if self.czytaj(plik).is_err() {
@@ -1664,13 +1532,11 @@ impl Czytnik {
             usuniety,
         })
     }
-
     pub fn zapomnij_wszystko(&mut self) {
         self.pamiec.clear();
         self.szczegoly_pamiec.clear();
         self.kolejka.clear();
     }
-
     pub fn zapomnij_klucze(&mut self, klucze: &[String]) {
         for k in klucze {
             self.pamiec.remove(k);
