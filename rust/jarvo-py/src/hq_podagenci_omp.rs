@@ -738,7 +738,10 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         let sesja = getattr_domyslnie(py, wb, "sesja").map_err(|e| self.blad(e))?;
         match sesja {
             None => Ok(true),
-            Some(v) => !v.is_truthy().map_err(|e| self.blad(e)),
+            Some(v) => {
+                let prawda = v.is_truthy().map_err(|e| self.blad(e))?;
+                Ok(!prawda)
+            }
         }
     }
 
