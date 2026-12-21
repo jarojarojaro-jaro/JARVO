@@ -1,5 +1,7 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowy`: magazyn rozmów aplikacji Jarvo (jarvo-rdzen `hq_rozmowy`).
 
+#![allow(clippy::too_many_arguments)]
+
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -1685,7 +1687,7 @@ impl RozmowyPy {
     }
 
     #[staticmethod]
-    fn _sql_przebiegow_osi(py: Python<'_>, kolumny: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    fn _sql_przebiegow_osi(kolumny: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
         let mut lista = Vec::new();
         for el in kolumny.try_iter()? {
             lista.push(el?.str()?.to_string_lossy().into_owned());
