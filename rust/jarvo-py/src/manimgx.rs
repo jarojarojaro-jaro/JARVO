@@ -1,6 +1,5 @@
 //! Wiązanie `jarvo.manimgx`: program `manimgx` z instalacją przy pierwszym użyciu (jarvo-rdzen `manimgx`).
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -220,7 +219,7 @@ fn przy_uzyciu_z_impl<'py>(
         None
     };
     let current = rdzen::czytaj_json(&zlacz_wiele(&korzen, &["program", "current.json"]));
-    let Some(app) = rdzen::sciezka_aplikacji(&korzen, repo.as_deref(), &current) else {
+    let Some(app) = rdzen::sciezka_aplikacji(repo.as_deref(), &current) else {
         return tuple_none(py);
     };
     let sys = py.import("sys")?;
@@ -302,12 +301,10 @@ fn przed_instalacja_z_py<'py>(
     let o = match wynik {
         Ok(o) => Some(o),
         Err(e) => {
-            if let Ok(klasa) = pu.getattr("BladPrzyUzyciu") {
-                if e.is_instance(py, &klasa) {
-                    None
-                } else {
-                    return Err(e);
-                }
+            if let Ok(klasa) = pu.getattr("BladPrzyUzyciu")
+                && e.is_instance(py, &klasa)
+            {
+                None
             } else {
                 return Err(e);
             }
@@ -360,16 +357,16 @@ impl<'py> rdzen::Natywne<BladPy> for NatywnePy<'py> {
         let gotowy = match wynik {
             Ok(w) => w,
             Err(e) => {
-                if let Ok(klasa) = self.pu.getattr("BladPrzyUzyciu") {
-                    if e.is_instance(self.py, &klasa) {
-                        let opis = e
-                            .value(self.py)
-                            .as_any()
-                            .str()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        return Err(BladPy::Manimgx(rdzen::BladManimgx::new(opis, "", false)));
-                    }
+                if let Ok(klasa) = self.pu.getattr("BladPrzyUzyciu")
+                    && e.is_instance(self.py, &klasa)
+                {
+                    let opis = e
+                        .value(self.py)
+                        .as_any()
+                        .str()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    return Err(BladPy::Manimgx(rdzen::BladManimgx::new(opis, "", false)));
                 }
                 return Err(BladPy::Python(e));
             }
@@ -378,15 +375,15 @@ impl<'py> rdzen::Natywne<BladPy> for NatywnePy<'py> {
         Ok(k.str().map_err(BladPy::Python)?.to_string_lossy().into_owned())
     }
 
-    fn opis_venvu(&mut self) -> Result<Option<(Option<String>, Option<String>)>, BladPy> {
+    fn opis_venvu(&mut self) -> Result<Option<rdzen::OpisVenvu>, BladPy> {
         let wynik = self.pu.call_method1("opis_venvu", (self.u.clone(), rdzen::VENV));
         let o = match wynik {
             Ok(o) => o,
             Err(e) => {
-                if let Ok(klasa) = self.pu.getattr("BladPrzyUzyciu") {
-                    if e.is_instance(self.py, &klasa) {
-                        return Ok(None);
-                    }
+                if let Ok(klasa) = self.pu.getattr("BladPrzyUzyciu")
+                    && e.is_instance(self.py, &klasa)
+                {
+                    return Ok(None);
                 }
                 return Err(BladPy::Python(e));
             }
@@ -784,13 +781,13 @@ impl<'py> rdzen::MainZaleznosci<BladPy> for MainPy<'py> {
 fn main_z_impl<'py>(py: Python<'py>, modul: &Bound<'py, PyDict>, argv: Option<&Bound<'py, PyAny>>) -> PyResult<i32> {
     let environ = py.import("os")?.getattr("environ")?;
     let env: Bound<'py, PyDict> = py.get_type::<PyDict>().call1((environ,))?.cast_into()?;
-    let z = MainPy {
+    let mut z = MainPy {
         py,
         modul: modul.clone(),
         env,
         argv: argv.cloned(),
     };
-    let wynik = rdzen::main(z);
+    let wynik = rdzen::main(&mut z);
     wynik_py(py, wynik)
 }
 
@@ -808,15 +805,15 @@ fn _main_z<'py>(py: Python<'py>, modul: &Bound<'py, PyDict>, argv: Option<&Bound
 }
 
 #[pyfunction]
-fn uruchom(
-    py: Python<'_>,
-    program: &Bound<'_, PyAny>,
-    args: &Bound<'_, PyAny>,
-    env: &Bound<'_, PyAny>,
+fn uruchom<'py>(
+    py: Python<'py>,
+    program: &Bound<'py, PyAny>,
+    args: &Bound<'py, PyAny>,
+    env: &Bound<'py, PyAny>,
 ) -> PyResult<i32> {
     let program = sciezka_z(program)?;
     let program_tekst = tekst(&program);
-    let mut elementy: Vec<Bound<'_, PyAny>> = vec![PyString::new(py, &program_tekst).into_any()];
+    let mut elementy: Vec<Bound<'py, PyAny>> = vec![PyString::new(py, &program_tekst).into_any()];
     for arg in args.try_iter()? {
         elementy.push(arg?);
     }
@@ -910,14 +907,13 @@ fn _zapisz(py: Python<'_>, cel: &Bound<'_, PyAny>, tresc: &Bound<'_, PyAny>, try
 
 fn zrodlo_manimgx(py: Python<'_>) -> PyResult<PathBuf> {
     for nazwa in ["jarvo", "jarvo_rdzen"] {
-        if let Ok(modul) = py.import(nazwa) {
-            if let Ok(plik) = modul.getattr("__file__") {
-                if let Ok(p) = plik.extract::<PathBuf>() {
-                    let p = system::pathlib(p.as_os_str());
-                    if let Some(rodzic) = p.parent() {
-                        return Ok(zlacz(rodzic, "manimgx.py"));
-                    }
-                }
+        if let Ok(modul) = py.import(nazwa)
+            && let Ok(plik) = modul.getattr("__file__")
+            && let Ok(p) = plik.extract::<PathBuf>()
+        {
+            let p = system::pathlib(p.as_os_str());
+            if let Some(rodzic) = p.parent() {
+                return Ok(zlacz(rodzic, "manimgx.py"));
             }
         }
     }
@@ -926,14 +922,13 @@ fn zrodlo_manimgx(py: Python<'_>) -> PyResult<PathBuf> {
 
 fn plik_natywny(py: Python<'_>) -> Option<PathBuf> {
     for nazwa in ["jarvo.jarvo_rdzen", "jarvo_rdzen"] {
-        if let Ok(modul) = py.import(nazwa) {
-            if let Ok(plik) = modul.getattr("__file__") {
-                if let Ok(p) = plik.extract::<PathBuf>() {
-                    let p = system::pathlib(p.as_os_str());
-                    if p.is_file() {
-                        return Some(p);
-                    }
-                }
+        if let Ok(modul) = py.import(nazwa)
+            && let Ok(plik) = modul.getattr("__file__")
+            && let Ok(p) = plik.extract::<PathBuf>()
+        {
+            let p = system::pathlib(p.as_os_str());
+            if p.is_file() {
+                return Some(p);
             }
         }
     }

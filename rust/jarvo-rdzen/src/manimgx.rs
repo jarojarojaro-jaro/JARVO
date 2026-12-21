@@ -18,7 +18,7 @@
 //! przetwarzałby argumenty po swojemu. Program w zipie nie importuje pakietu jarvo z siebie: kod Jarva bierze z
 //! JARVO_REPO albo `<program>/current.json`. Sama biblioteka standardowa.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -239,7 +239,7 @@ pub fn korzen_instalacji(env: &impl Otoczenie, argv0: Option<&OsStr>) -> Result<
 
 /// Ścieżka kodu aktywnej wersji z JARVO_REPO albo `program/current.json` (`app`), gdy jest bezwzględna i ma
 /// `jarvo/przy_uzyciu.py`; inaczej None (nigdy kod z katalogu bieżącego).
-pub fn sciezka_aplikacji(korzen: &Path, repo: Option<&str>, current_json: &Value) -> Option<PathBuf> {
+pub fn sciezka_aplikacji(repo: Option<&str>, current_json: &Value) -> Option<PathBuf> {
     let sciezka_app = match repo {
         Some(r) => r.to_owned(),
         None => match current_json.get("app") {
@@ -282,6 +282,9 @@ pub fn przed_instalacja(pobranie_mb: Option<&str>, venv_mb: Option<&str>) -> Bla
     BladManimgx::new(opis, rada, true)
 }
 
+/// Wartości `pu.opis_venvu(u, VENV)`: pobranie_mb i venv_mb (None, gdy brak albo fałszywe).
+pub type OpisVenvu = (Option<String>, Option<String>);
+
 /// Co `znajdz` potrzebuje od `jarvo.przy_uzyciu` (albo atrapy z testów).
 pub trait Natywne<E> {
     /// `pu.gotowy_venv(u, VENV)`: katalog gotowego venvu albo None.
@@ -289,7 +292,7 @@ pub trait Natywne<E> {
     /// `pu.venv(u, VENV, log=_log)`: katalog venvu.
     fn zainstaluj_venv(&mut self) -> Result<String, E>;
     /// `pu.opis_venvu(u, VENV)`: (pobranie_mb, venv_mb); None, gdy `pu.BladPrzyUzyciu`.
-    fn opis_venvu(&mut self) -> Result<Option<(Option<String>, Option<String>)>, E>;
+    fn opis_venvu(&mut self) -> Result<Option<OpisVenvu>, E>;
 }
 
 /// Program manimgx venvu. Instalacja natywna: venv dla locka tej wersji Jarva (po aktualizacji nowy, a nie stary
@@ -394,6 +397,7 @@ pub trait StanZaleznosci<E> {
 }
 
 /// Wynik `stan`: program albo co pobierze pierwsze wywołanie.
+#[derive(Debug)]
 pub enum Stan<O> {
     Gotowy {
         program: String,
@@ -460,6 +464,7 @@ pub fn zgoda_w_terminalu(terminal: bool, flota: Option<&str>, odpowiedz: &str) -
 }
 
 /// Pierwszy argument wybiera tryb `main`.
+#[derive(Debug)]
 pub enum Tryb {
     JarvoStan,
     JarvoZainstaluj,
@@ -501,7 +506,7 @@ pub trait MainZaleznosci<E> {
 }
 
 /// Polecenie `manimgx` w programie z bin-floty.
-pub fn main<E, M>(mut m: M) -> Result<i32, E>
+pub fn main<E, M>(m: &mut M) -> Result<i32, E>
 where
     E: BladManimgxOps,
     M: MainZaleznosci<E>,
@@ -584,7 +589,7 @@ pub fn zip_kodu(kod: &[u8]) -> Result<Vec<u8>, BladOperacji> {
         .last_modified_time(DateTime::default())
         .unix_permissions(0o644);
     pisarz.start_file("__main__.py", opcje).map_err(zip_blad)?;
-    pisarz.write_all(kod).map_err(|e| Blad::bez_sciezki(e))?;
+    pisarz.write_all(kod).map_err(Blad::bez_sciezki)?;
     let kursor = pisarz.finish().map_err(zip_blad)?;
     Ok(kursor.into_inner())
 }
@@ -693,7 +698,7 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
         .by_name(&sciezka)
         .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     let mut wynik = Vec::new();
-    plik.read_to_end(&mut wynik).map_err(|e| Blad::bez_sciezki(e))?;
+    plik.read_to_end(&mut wynik).map_err(Blad::bez_sciezki)?;
     Ok(wynik)
 }
 
@@ -841,7 +846,7 @@ pub fn zainstaluj(
             let nazwa = nazwa_path(&modul);
             if !nazwa.is_empty() {
                 let cel_modulu = zlacz(&bin_floty, &nazwa);
-                let _ = zapisz_program(&cel_modulu, &dane, 0o755)?;
+                zapisz_program(&cel_modulu, &dane, 0o755)?;
             }
         }
     }
@@ -942,7 +947,7 @@ mod testy {
         let e = env(&[("JARVO_ROOT", &root)]);
         assert_eq!(korzen_instalacji(&e, None).unwrap(), Some(root.clone()));
         let argv0 = root.join("program").join("bin-floty").join("manimgx");
-        let puste = HashMap::new();
+        let puste: HashMap<String, OsString> = HashMap::new();
         assert_eq!(
             korzen_instalacji(&puste, Some(argv0.as_os_str())).unwrap(),
             Some(root.clone())
@@ -958,19 +963,16 @@ mod testy {
         let app = t.sciezka().join("app");
         fs::create_dir_all(app.join("jarvo")).unwrap();
         fs::write(app.join("jarvo").join("przy_uzyciu.py"), b"").unwrap();
-        let korzen = t.sciezka().join("Jarvo");
         let biezace = json!({"app": app.to_string_lossy()});
-        assert_eq!(sciezka_aplikacji(&korzen, None, &biezace), Some(app.clone()));
-        assert_eq!(sciezka_aplikacji(&korzen, Some("app"), &biezace), None);
-        assert_eq!(sciezka_aplikacji(&korzen, Some(""), &biezace), None);
+        assert_eq!(sciezka_aplikacji(None, &biezace), Some(app.clone()));
+        assert_eq!(sciezka_aplikacji(Some("app"), &biezace), None);
+        assert_eq!(sciezka_aplikacji(Some(""), &biezace), None);
         let puste = json!({});
-        assert_eq!(sciezka_aplikacji(&korzen, None, &puste), None);
+        assert_eq!(sciezka_aplikacji(None, &puste), None);
         let brak = json!({"app": t.sciezka().join("bez").to_string_lossy()});
-        assert_eq!(sciezka_aplikacji(&korzen, None, &brak), None);
-        assert_eq!(
-            sciezka_aplikacji(&korzen, Some(&app.to_string_lossy()), &puste),
-            Some(app)
-        );
+        assert_eq!(sciezka_aplikacji(None, &brak), None);
+        let app_str = app.to_string_lossy().into_owned();
+        assert_eq!(sciezka_aplikacji(Some(&app_str), &puste), Some(app));
     }
 
     #[test]
@@ -1012,7 +1014,7 @@ mod testy {
             Ok(self.zainstalowany.clone())
         }
 
-        fn opis_venvu(&mut self) -> Result<Option<(Option<String>, Option<String>)>, BladOperacji> {
+        fn opis_venvu(&mut self) -> Result<Option<OpisVenvu>, BladOperacji> {
             Ok(self.opis.clone())
         }
     }
@@ -1022,7 +1024,7 @@ mod testy {
         let t = Katalog::nowy();
         let venv = t.sciezka().join("venv");
         przygotuj_program_venvu(&venv);
-        let puste = HashMap::new();
+        let puste: HashMap<String, OsString> = HashMap::new();
         let n = AtrapaNatywna {
             gotowy: Some(venv.to_string_lossy().into_owned()),
             zainstalowany: String::new(),
@@ -1082,7 +1084,7 @@ mod testy {
         let e = env(&[("JARVO_MANIMGX_PYTHON", &python)]);
         assert_eq!(znajdz::<BladOperacji, AtrapaNatywna>(&e, false, None).unwrap(), program);
 
-        let puste = HashMap::new();
+        let puste: HashMap<String, OsString> = HashMap::new();
         let blad = znajdz::<BladOperacji, AtrapaNatywna>(&puste, false, None).unwrap_err();
         assert_eq!(
             blad.to_string(),
@@ -1105,7 +1107,7 @@ mod testy {
         assert_eq!(wynik, dane.join("cache").join("manimgx"));
 
         let jarvo_dane = t.sciezka().join("instalacja").join("jarvo");
-        let e = HashMap::new();
+        let e: HashMap<String, OsString> = HashMap::new();
         let wynik = katalog_cache(&e, || Ok::<_, BladOperacji>(Some(jarvo_dane.clone()))).unwrap();
         assert_eq!(wynik, jarvo_dane.join("cache").join("manimgx"));
 
@@ -1115,7 +1117,7 @@ mod testy {
         assert_eq!(wynik, xdg.join("manimgx"));
 
         let dom = system::dom().unwrap();
-        let e = HashMap::new();
+        let e: HashMap<String, OsString> = HashMap::new();
         let wynik = katalog_cache(&e, || Ok::<_, BladOperacji>(None)).unwrap();
         assert_eq!(wynik, dom.join(".cache").join("manimgx"));
     }
