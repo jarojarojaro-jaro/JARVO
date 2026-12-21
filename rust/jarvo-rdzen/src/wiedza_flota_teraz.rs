@@ -334,47 +334,538 @@ fn parsuj_float(s: &str) -> Option<f64> {
     Some(znak * wartosc)
 }
 
-fn float_z_json(v: &Value) -> Option<f64> {
-    if !manifest::prawdziwa(v) {
-        return Some(0.0);
+/// Wartość JSON czytana jak `json.loads` z Pythona: `NaN`, `Infinity`, `-Infinity`, liczby całkowite dowolnej
+/// wielkości, kolejność kluczy i ostatnia wartość przy powtórzonym kluczu.
+#[derive(Debug, Clone, PartialEq)]
+enum Json {
+    Null,
+    Bool(bool),
+    Calkowita(String),
+    Rzeczywista(f64),
+    Tekst(String),
+    Lista(Vec<Json>),
+    Obiekt(Vec<(String, Json)>),
+}
+
+impl Json {
+    fn prawdziwa(&self) -> bool {
+        match self {
+            Json::Null => false,
+            Json::Bool(b) => *b,
+            Json::Calkowita(s) => s != "0",
+            Json::Rzeczywista(f) => *f != 0.0,
+            Json::Tekst(s) => !s.is_empty(),
+            Json::Lista(lista) => !lista.is_empty(),
+            Json::Obiekt(pola) => !pola.is_empty(),
+        }
     }
-    match v {
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => parsuj_float(s),
-        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        _ => None,
+
+    fn typ_pythona(&self) -> &'static str {
+        match self {
+            Json::Null => "NoneType",
+            Json::Bool(_) => "bool",
+            Json::Calkowita(_) => "int",
+            Json::Rzeczywista(_) => "float",
+            Json::Tekst(_) => "str",
+            Json::Lista(_) => "list",
+            Json::Obiekt(_) => "dict",
+        }
     }
 }
 
-fn tekst_z_json(v: Option<&Value>) -> String {
+fn repr_json(v: &Json) -> String {
     match v {
-        Some(wartosc) if manifest::prawdziwa(wartosc) => manifest::tekst_pythona(wartosc),
+        Json::Null => "None".to_string(),
+        Json::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+        Json::Calkowita(s) => s.clone(),
+        Json::Rzeczywista(f) => tekst_float(*f),
+        Json::Tekst(s) => system::repr_napisu(s),
+        Json::Lista(lista) => format!("[{}]", lista.iter().map(repr_json).collect::<Vec<_>>().join(", ")),
+        Json::Obiekt(pola) => format!(
+            "{{{}}}",
+            pola.iter()
+                .map(|(k, v)| format!("{}: {}", system::repr_napisu(k), repr_json(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+fn tekst_pythona_json(v: &Json) -> String {
+    match v {
+        Json::Tekst(s) => s.clone(),
+        inne => repr_json(inne),
+    }
+}
+
+fn kanoniczna_calkowita(zapis: &str) -> String {
+    let (znak, cyfry) = match zapis.strip_prefix('-') {
+        Some(cyfry) => ("-", cyfry),
+        None => ("", zapis),
+    };
+    let cyfry = cyfry.trim_start_matches('0');
+    if cyfry.is_empty() {
+        "0".to_string()
+    } else {
+        format!("{znak}{cyfry}")
+    }
+}
+
+fn calkowita_do_f64(zapis: &str) -> Result<f64, BladFloty> {
+    if zapis == "0" {
+        return Ok(0.0);
+    }
+    let wartosc: f64 = zapis
+        .parse()
+        .map_err(|_| BladFloty::nowy("OverflowError", "int too large to convert to float"))?;
+    if wartosc.is_infinite() {
+        return Err(BladFloty::nowy("OverflowError", "int too large to convert to float"));
+    }
+    Ok(wartosc)
+}
+
+fn float_z_json(v: Option<&Json>) -> Result<f64, BladFloty> {
+    let Some(w) = v else {
+        return Ok(0.0);
+    };
+    if !w.prawdziwa() {
+        return Ok(0.0);
+    }
+    match w {
+        Json::Null => Ok(0.0),
+        Json::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
+        Json::Calkowita(s) => calkowita_do_f64(s),
+        Json::Rzeczywista(f) => Ok(*f),
+        Json::Tekst(s) => parsuj_float(s).ok_or_else(|| {
+            BladFloty::nowy(
+                "ValueError",
+                format!("could not convert string to float: {}", system::repr_napisu(s)),
+            )
+        }),
+        Json::Lista(_) | Json::Obiekt(_) => Err(BladFloty::nowy(
+            "TypeError",
+            format!(
+                "float() argument must be a string or a real number, not '{}'",
+                w.typ_pythona()
+            ),
+        )),
+    }
+}
+
+fn tekst_z_json(v: Option<&Json>) -> String {
+    match v {
+        Some(w) if w.prawdziwa() => tekst_pythona_json(w),
         _ => String::new(),
     }
 }
 
+struct ParserJson<'a> {
+    tekst: &'a str,
+    bajty: &'a [u8],
+    i: usize,
+}
+
+impl<'a> ParserJson<'a> {
+    fn nowy(tekst: &'a str) -> Self {
+        ParserJson {
+            tekst,
+            bajty: tekst.as_bytes(),
+            i: 0,
+        }
+    }
+
+    fn pomin_biale(&mut self) {
+        while let Some(b) = self.bajty.get(self.i).copied() {
+            if matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn literal(&mut self, slowo: &str) -> Option<()> {
+        if self.tekst[self.i..].starts_with(slowo) {
+            self.i += slowo.len();
+            Some(())
+        } else {
+            None
+        }
+    }
+
+    fn parsuj(&mut self, glebokosc: usize) -> Option<Json> {
+        if glebokosc > 500 {
+            return None;
+        }
+        self.pomin_biale();
+        let b = self.bajty.get(self.i).copied()?;
+        match b {
+            b'n' => {
+                self.literal("null")?;
+                Some(Json::Null)
+            }
+            b't' => {
+                self.literal("true")?;
+                Some(Json::Bool(true))
+            }
+            b'f' => {
+                self.literal("false")?;
+                Some(Json::Bool(false))
+            }
+            b'N' => {
+                self.literal("NaN")?;
+                Some(Json::Rzeczywista(f64::NAN))
+            }
+            b'I' => {
+                self.literal("Infinity")?;
+                Some(Json::Rzeczywista(f64::INFINITY))
+            }
+            b'"' => self.parsuj_napis().map(Json::Tekst),
+            b'[' => self.parsuj_liste(glebokosc + 1),
+            b'{' => self.parsuj_obiekt(glebokosc + 1),
+            b'-' if self.tekst[self.i..].starts_with("-Infinity") => {
+                self.i += "-Infinity".len();
+                Some(Json::Rzeczywista(f64::NEG_INFINITY))
+            }
+            b'-' | b'0'..=b'9' => self.parsuj_liczbe(),
+            _ => None,
+        }
+    }
+
+    fn parsuj_napis(&mut self) -> Option<String> {
+        self.i += 1;
+        let mut wynik = String::new();
+        loop {
+            let start = self.i;
+            while self.i < self.bajty.len() {
+                let b = self.bajty[self.i];
+                if b == b'"' || b == b'\\' || b < 0x20 {
+                    break;
+                }
+                self.i += 1;
+            }
+            if self.i > start {
+                wynik.push_str(&self.tekst[start..self.i]);
+            }
+            let b = *self.bajty.get(self.i)?;
+            match b {
+                b'"' => {
+                    self.i += 1;
+                    return Some(wynik);
+                }
+                b'\\' => {
+                    self.i += 1;
+                    let esc = *self.bajty.get(self.i)?;
+                    self.i += 1;
+                    match esc {
+                        b'"' => wynik.push('"'),
+                        b'\\' => wynik.push('\\'),
+                        b'/' => wynik.push('/'),
+                        b'b' => wynik.push('\u{0008}'),
+                        b'f' => wynik.push('\u{000c}'),
+                        b'n' => wynik.push('\n'),
+                        b'r' => wynik.push('\r'),
+                        b't' => wynik.push('\t'),
+                        b'u' => {
+                            let kod = self.parsuj_hex4()?;
+                            self.dodaj_kod_unicode(&mut wynik, kod)?;
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn parsuj_hex4(&mut self) -> Option<u32> {
+        if self.i + 4 > self.bajty.len() {
+            return None;
+        }
+        let mut wartosc = 0u32;
+        for _ in 0..4 {
+            let b = self.bajty[self.i];
+            self.i += 1;
+            let cyfra = match b {
+                b'0'..=b'9' => u32::from(b - b'0'),
+                b'a'..=b'f' => u32::from(b - b'a') + 10,
+                b'A'..=b'F' => u32::from(b - b'A') + 10,
+                _ => return None,
+            };
+            wartosc = wartosc * 16 + cyfra;
+        }
+        Some(wartosc)
+    }
+
+    fn dodaj_kod_unicode(&mut self, wynik: &mut String, kod: u32) -> Option<()> {
+        if (0xd800..=0xdbff).contains(&kod) {
+            if self.bajty.get(self.i) == Some(&b'\\') && self.bajty.get(self.i + 1) == Some(&b'u') {
+                self.i += 2;
+                let niski = self.parsuj_hex4()?;
+                if (0xdc00..=0xdfff).contains(&niski) {
+                    let punkt = 0x10000 + ((kod - 0xd800) << 10) + (niski - 0xdc00);
+                    wynik.push(char::from_u32(punkt)?);
+                    return Some(());
+                }
+                wynik.push(char::REPLACEMENT_CHARACTER);
+                return self.dodaj_kod_unicode(wynik, niski);
+            }
+            wynik.push(char::REPLACEMENT_CHARACTER);
+            Some(())
+        } else if (0xdc00..=0xdfff).contains(&kod) {
+            wynik.push(char::REPLACEMENT_CHARACTER);
+            Some(())
+        } else {
+            wynik.push(char::from_u32(kod)?);
+            Some(())
+        }
+    }
+
+    fn parsuj_liczbe(&mut self) -> Option<Json> {
+        let start = self.i;
+        if self.bajty.get(self.i).copied() == Some(b'-') {
+            self.i += 1;
+        }
+        match self.bajty.get(self.i).copied() {
+            Some(b'0') => self.i += 1,
+            Some(b'1'..=b'9') => {
+                self.i += 1;
+                while matches!(self.bajty.get(self.i).copied(), Some(b'0'..=b'9')) {
+                    self.i += 1;
+                }
+            }
+            _ => return None,
+        }
+        let mut ulamkowa = false;
+        if self.bajty.get(self.i).copied() == Some(b'.') {
+            ulamkowa = true;
+            self.i += 1;
+            if !matches!(self.bajty.get(self.i).copied(), Some(b'0'..=b'9')) {
+                return None;
+            }
+            while matches!(self.bajty.get(self.i).copied(), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+        }
+        if matches!(self.bajty.get(self.i).copied(), Some(b'e' | b'E')) {
+            ulamkowa = true;
+            self.i += 1;
+            if matches!(self.bajty.get(self.i).copied(), Some(b'+' | b'-')) {
+                self.i += 1;
+            }
+            if !matches!(self.bajty.get(self.i).copied(), Some(b'0'..=b'9')) {
+                return None;
+            }
+            while matches!(self.bajty.get(self.i).copied(), Some(b'0'..=b'9')) {
+                self.i += 1;
+            }
+        }
+        let zapis = &self.tekst[start..self.i];
+        if ulamkowa {
+            let wartosc: f64 = match zapis.parse() {
+                Ok(wartosc) => wartosc,
+                Err(_) => {
+                    if zapis.starts_with('-') {
+                        f64::NEG_INFINITY
+                    } else {
+                        f64::INFINITY
+                    }
+                }
+            };
+            Some(Json::Rzeczywista(wartosc))
+        } else {
+            Some(Json::Calkowita(kanoniczna_calkowita(zapis)))
+        }
+    }
+
+    fn parsuj_liste(&mut self, glebokosc: usize) -> Option<Json> {
+        self.i += 1;
+        self.pomin_biale();
+        let mut lista = Vec::new();
+        if self.bajty.get(self.i).copied() == Some(b']') {
+            self.i += 1;
+            return Some(Json::Lista(lista));
+        }
+        loop {
+            lista.push(self.parsuj(glebokosc)?);
+            self.pomin_biale();
+            match self.bajty.get(self.i).copied() {
+                Some(b',') => {
+                    self.i += 1;
+                    self.pomin_biale();
+                }
+                Some(b']') => {
+                    self.i += 1;
+                    return Some(Json::Lista(lista));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn parsuj_obiekt(&mut self, glebokosc: usize) -> Option<Json> {
+        self.i += 1;
+        self.pomin_biale();
+        let mut pola: Vec<(String, Json)> = Vec::new();
+        if self.bajty.get(self.i).copied() == Some(b'}') {
+            self.i += 1;
+            return Some(Json::Obiekt(pola));
+        }
+        loop {
+            self.pomin_biale();
+            if self.bajty.get(self.i).copied() != Some(b'"') {
+                return None;
+            }
+            let klucz = self.parsuj_napis()?;
+            self.pomin_biale();
+            if self.bajty.get(self.i).copied() != Some(b':') {
+                return None;
+            }
+            self.i += 1;
+            let wartosc = self.parsuj(glebokosc)?;
+            if let Some((_, poprzednia)) = pola.iter_mut().find(|(k, _)| *k == klucz) {
+                *poprzednia = wartosc;
+            } else {
+                pola.push((klucz, wartosc));
+            }
+            self.pomin_biale();
+            match self.bajty.get(self.i).copied() {
+                Some(b',') => {
+                    self.i += 1;
+                }
+                Some(b'}') => {
+                    self.i += 1;
+                    return Some(Json::Obiekt(pola));
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+fn parsuj_json(tekst: &str) -> Option<Json> {
+    if tekst.starts_with('\u{feff}') {
+        return None;
+    }
+    let mut parser = ParserJson::nowy(tekst);
+    let wartosc = parser.parsuj(0)?;
+    parser.pomin_biale();
+    if parser.i == parser.bajty.len() {
+        Some(wartosc)
+    } else {
+        None
+    }
+}
+
+fn dekoduj_utf16(b: &[u8], duzy: bool) -> Option<String> {
+    if b.len() % 2 != 0 {
+        return None;
+    }
+    let mut jednostki = Vec::with_capacity(b.len() / 2);
+    for para in b.chunks_exact(2) {
+        let wartosc = if duzy {
+            u16::from_be_bytes([para[0], para[1]])
+        } else {
+            u16::from_le_bytes([para[0], para[1]])
+        };
+        jednostki.push(wartosc);
+    }
+    let mut wynik = String::with_capacity(b.len());
+    for znak in char::decode_utf16(jednostki) {
+        match znak {
+            Ok(z) => wynik.push(z),
+            Err(_) => wynik.push(char::REPLACEMENT_CHARACTER),
+        }
+    }
+    Some(wynik)
+}
+
+fn dekoduj_utf32(b: &[u8], duzy: bool) -> Option<String> {
+    if b.len() % 4 != 0 {
+        return None;
+    }
+    let mut wynik = String::with_capacity(b.len());
+    for czworka in b.chunks_exact(4) {
+        let wartosc = if duzy {
+            u32::from_be_bytes([czworka[0], czworka[1], czworka[2], czworka[3]])
+        } else {
+            u32::from_le_bytes([czworka[0], czworka[1], czworka[2], czworka[3]])
+        };
+        match char::from_u32(wartosc) {
+            Some(z) => wynik.push(z),
+            None => wynik.push(char::REPLACEMENT_CHARACTER),
+        }
+    }
+    Some(wynik)
+}
+
+/// `json.loads(bytes)`: kodowanie rozpoznane po BOM i zerowych bajtach jak `json.detect_encoding`.
+fn tekst_z_bajtow_json(b: &[u8]) -> Option<String> {
+    if b.starts_with(&[0x00, 0x00, 0xfe, 0xff]) {
+        return dekoduj_utf32(&b[4..], true);
+    }
+    if b.starts_with(&[0xff, 0xfe, 0x00, 0x00]) {
+        return dekoduj_utf32(&b[4..], false);
+    }
+    if b.starts_with(&[0xfe, 0xff]) {
+        return dekoduj_utf16(&b[2..], true);
+    }
+    if b.starts_with(&[0xff, 0xfe]) {
+        return dekoduj_utf16(&b[2..], false);
+    }
+    if b.starts_with(&[0xef, 0xbb, 0xbf]) {
+        return std::str::from_utf8(&b[3..]).ok().map(str::to_owned);
+    }
+    if b.len() >= 4 {
+        if b[0] == 0 {
+            return if b[1] != 0 {
+                dekoduj_utf16(b, true)
+            } else {
+                dekoduj_utf32(b, true)
+            };
+        }
+        if b[1] == 0 {
+            return if b[2] != 0 || b[3] != 0 {
+                dekoduj_utf16(b, false)
+            } else {
+                dekoduj_utf32(b, false)
+            };
+        }
+    } else if b.len() == 2 {
+        if b[0] == 0 {
+            return dekoduj_utf16(b, true);
+        }
+        if b[1] == 0 {
+            return dekoduj_utf16(b, false);
+        }
+    }
+    std::str::from_utf8(b).ok().map(str::to_owned)
+}
+
 /// `zajete(telefony, wlasne, teraz)` z Pythona: urządzenia z krokiem innego zadania w ostatnich `ZAJETY_S` sekundach.
-pub fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Zajete {
+pub fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Result<Zajete, BladFloty> {
     let Ok(dane) = fs::read(telefony) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let Ok(tekst) = std::str::from_utf8(&dane) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(tekst) else {
-        return Vec::new();
+    let Some(Json::Obiekt(mapa)) = parsuj_json(tekst) else {
+        return Ok(Vec::new());
     };
     let mut wynik = Vec::new();
     for (nazwa, z) in mapa {
-        let Value::Object(pola) = z else {
+        let Json::Obiekt(pola) = z else {
             continue;
         };
-        let klucz = tekst_z_json(pola.get("klucz"));
+        let klucz = tekst_z_json(pola.iter().find(|(k, _)| k == "klucz").map(|(_, v)| v));
         if wlasne.contains(&klucz) {
             continue;
         }
-        let Some(t) = pola.get("t").and_then(float_z_json) else {
-            continue;
+        let t = match float_z_json(pola.iter().find(|(k, _)| k == "t").map(|(_, v)| v)) {
+            Ok(t) => t,
+            Err(blad) if blad.klasa == "OverflowError" => return Err(blad),
+            Err(_) => continue,
         };
         let roznica = teraz - t;
         if !(0.0..ZAJETY_S).contains(&roznica) {
@@ -387,7 +878,7 @@ pub fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Zajete {
         };
         wynik.push((urzadzenie, (klucz, t)));
     }
-    wynik
+    Ok(wynik)
 }
 
 enum BladZapytania {
@@ -516,14 +1007,14 @@ fn parsuj_zasoby(v: &Wartosc) -> Result<Vec<String>, BladFloty> {
     if !v.prawdziwa() {
         return Ok(Vec::new());
     }
-    let wartosc: Value = match v {
-        Wartosc::Tekst(s) => match serde_json::from_str(s) {
-            Ok(w) => w,
-            Err(_) => return Ok(Vec::new()),
+    let wartosc = match v {
+        Wartosc::Tekst(s) => match parsuj_json(s) {
+            Some(w) => w,
+            None => return Ok(Vec::new()),
         },
-        Wartosc::Bajty(b) => match serde_json::from_slice(b) {
-            Ok(w) => w,
-            Err(_) => return Ok(Vec::new()),
+        Wartosc::Bajty(b) => match tekst_z_bajtow_json(b).and_then(|t| parsuj_json(&t)) {
+            Some(w) => w,
+            None => return Ok(Vec::new()),
         },
         inne => {
             return Err(BladFloty::nowy(
@@ -536,18 +1027,18 @@ fn parsuj_zasoby(v: &Wartosc) -> Result<Vec<String>, BladFloty> {
         }
     };
     match wartosc {
-        Value::Array(lista) => Ok(lista
+        Json::Lista(lista) => Ok(lista
             .into_iter()
             .filter_map(|x| match x {
-                Value::String(s) => Some(s),
+                Json::Tekst(s) => Some(s),
                 _ => None,
             })
             .collect()),
-        Value::Object(mapa) => Ok(mapa.keys().cloned().collect()),
-        Value::String(s) => Ok(s.chars().map(|z| z.to_string()).collect()),
+        Json::Obiekt(pola) => Ok(pola.into_iter().map(|(k, _)| k).collect()),
+        Json::Tekst(s) => Ok(s.chars().map(|z| z.to_string()).collect()),
         inne => Err(BladFloty::nowy(
             "TypeError",
-            format!("'{}' object is not iterable", manifest::typ_pythona(&inne)),
+            format!("'{}' object is not iterable", inne.typ_pythona()),
         )),
     }
 }
@@ -620,7 +1111,7 @@ pub fn blok(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<String, BladFloty> {
     let zadania = w_toku(baza, wlasne, teraz, przerwanie)?;
-    let mut urzadzenia = zajete(telefony, wlasne, teraz);
+    let mut urzadzenia = zajete(telefony, wlasne, teraz)?;
     let mut linie = Vec::new();
     for z in zadania {
         let mut zasoby = parsuj_zasoby(&z.zasoby)?;
@@ -755,6 +1246,14 @@ mod testy {
 
     fn bez_przerwania() -> impl FnMut() -> io::Result<()> {
         || Ok(())
+    }
+
+    #[cfg(unix)]
+    static PRZERWANE_SIGINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    #[cfg(unix)]
+    extern "C" fn obsluz_sigint(_sygnal: libc::c_int) {
+        PRZERWANE_SIGINT.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[cfg(unix)]
@@ -1092,22 +1591,138 @@ mod testy {
             t0 + 3100.0
         );
         zapisz_json(&telefony, &json);
-        let wynik = zajete(&telefony, &zbior(&["sesja:S1"]), teraz);
+        let wynik = zajete(&telefony, &zbior(&["sesja:S1"]), teraz).unwrap();
         let nazwy: Vec<&str> = wynik.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nazwy, vec!["pulpit", "telefon:second", "telefon:tekstowy"]);
         assert_eq!(wynik[0].1, ("karta:t1".to_string(), t0 + 3600.0));
         assert_eq!(wynik[1].1, ("sesja:TG1".to_string(), t0 + 3690.0));
         assert_eq!(wynik[2].1, (String::new(), t0 + 3695.0));
-        assert!(zajete(&t.sciezka().join("brak.json"), &HashSet::new(), teraz).is_empty());
+        assert!(
+            zajete(&t.sciezka().join("brak.json"), &HashSet::new(), teraz)
+                .unwrap()
+                .is_empty()
+        );
         zapisz_json(&telefony, "{nie-json");
-        assert!(zajete(&telefony, &HashSet::new(), teraz).is_empty());
+        assert!(zajete(&telefony, &HashSet::new(), teraz).unwrap().is_empty());
         zapisz_json(&telefony, "[]");
-        assert!(zajete(&telefony, &HashSet::new(), teraz).is_empty());
+        assert!(zajete(&telefony, &HashSet::new(), teraz).unwrap().is_empty());
         zapisz_json(&telefony, "{\"a\":{\"t\":0}}");
-        let wynik = zajete(&telefony, &HashSet::new(), 10.0);
+        let wynik = zajete(&telefony, &HashSet::new(), 10.0).unwrap();
         assert_eq!(wynik, vec![("telefon:a".to_string(), (String::new(), 0.0))]);
-        let wynik = zajete(&telefony, &HashSet::new(), 601.0);
+        let wynik = zajete(&telefony, &HashSet::new(), 601.0).unwrap();
         assert!(wynik.is_empty());
+    }
+
+    #[test]
+    fn zajete_czyta_json_jak_python_nan_infinity_i_duze_liczby() {
+        let t = Katalog::nowy();
+        let telefony = t.sciezka().join("telefon-zadania.json");
+        let duza = "1".repeat(400);
+        let json = format!(
+            "{{\"nan_klucz\":{{\"klucz\":NaN,\"t\":100.0}},\"inf\":{{\"klucz\":\"sesja:I\",\"t\":Infinity}},\
+             \"duzy\":{{\"klucz\":\"sesja:D\",\"t\":1e400}},\"tekst_inf\":{{\"klucz\":\"sesja:TI\",\"t\":\"Infinity\"}},\
+             \"duza_calkowita\":{{\"klucz\":{duza},\"t\":100.0}},\
+             \"dobry\":{{\"klucz\":\"sesja:OK\",\"t\":100.0,\"extra\":-Infinity}},\
+             \"powtorzony\":{{\"klucz\":\"sesja:1\",\"t\":10.0}},\
+             \"powtorzony\":{{\"klucz\":\"sesja:2\",\"t\":20.0}}}}"
+        );
+        zapisz_json(&telefony, &json);
+        let wynik = zajete(&telefony, &zbior(&["nan"]), 200.0).unwrap();
+        let nazwy: Vec<&str> = wynik.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            nazwy,
+            vec!["telefon:duza_calkowita", "telefon:dobry", "telefon:powtorzony"]
+        );
+        assert_eq!(wynik[0].1, (duza.clone(), 100.0));
+        assert_eq!(wynik[1].1, ("sesja:OK".to_string(), 100.0));
+        assert_eq!(wynik[2].1, ("sesja:2".to_string(), 20.0));
+
+        let json = format!("{{\"x\":{{\"klucz\":\"sesja:X\",\"t\":{duza}}}}}");
+        zapisz_json(&telefony, &json);
+        let blad = zajete(&telefony, &HashSet::new(), 200.0).unwrap_err();
+        assert_eq!(blad.klasa, "OverflowError");
+        assert_eq!(blad.tekst, "int too large to convert to float");
+    }
+
+    #[test]
+    fn zajete_zamienia_klucz_na_str_jak_python() {
+        let t = Katalog::nowy();
+        let telefony = t.sciezka().join("telefon-zadania.json");
+        zapisz_json(
+            &telefony,
+            "{\"a\":{\"klucz\":\"x\",\"klucz\":1.5,\"t\":10},\"b\":{\"klucz\":true,\"t\":10},\
+             \"c\":{\"klucz\":[1,\"a\"],\"t\":10},\"d\":{\"klucz\":{\"a\":NaN},\"t\":10},\
+             \"e\":{\"klucz\":-0.0,\"t\":10},\"f\":{\"klucz\":\"\\ud83d\\ude00\",\"t\":10}}",
+        );
+        let wynik = zajete(&telefony, &HashSet::new(), 100.0).unwrap();
+        let klucze: Vec<&str> = wynik.iter().map(|(_, (k, _))| k.as_str()).collect();
+        assert_eq!(klucze, vec!["1.5", "True", "[1, 'a']", "{'a': nan}", "", "😀"]);
+        assert!(wynik.iter().all(|(_, (_, t))| *t == 10.0));
+    }
+
+    #[test]
+    fn parsuj_json_jak_python() {
+        assert!(parsuj_json("01").is_none());
+        assert!(parsuj_json("1.").is_none());
+        assert!(parsuj_json(".5").is_none());
+        assert!(parsuj_json("+1").is_none());
+        assert!(parsuj_json("1e").is_none());
+        assert!(parsuj_json("{\"a\":1,}").is_none());
+        assert!(parsuj_json("[1,]").is_none());
+        assert!(parsuj_json("\"\\x\"").is_none());
+        assert!(parsuj_json("\"\u{1}\"").is_none());
+        assert!(parsuj_json("\u{feff}{}").is_none());
+        assert_eq!(parsuj_json("-0"), Some(Json::Calkowita("0".to_string())));
+        assert_eq!(parsuj_json("1e400"), Some(Json::Rzeczywista(f64::INFINITY)));
+        assert_eq!(parsuj_json("-1e400"), Some(Json::Rzeczywista(f64::NEG_INFINITY)));
+        assert!(matches!(parsuj_json("NaN"), Some(Json::Rzeczywista(f)) if f.is_nan()));
+        assert_eq!(parsuj_json("\"\\ud83d\\ude00\""), Some(Json::Tekst("😀".to_string())));
+        assert_eq!(parsuj_json("\"\\u0041\\n\\/\""), Some(Json::Tekst("A\n/".to_string())));
+        assert_eq!(
+            parsuj_json("{\"a\":1,\"b\":2,\"a\":3}"),
+            Some(Json::Obiekt(vec![
+                ("a".to_string(), Json::Calkowita("3".to_string())),
+                ("b".to_string(), Json::Calkowita("2".to_string())),
+            ]))
+        );
+    }
+
+    #[test]
+    fn parsuj_zasoby_czyta_tekst_i_bajty_jak_json_loads() {
+        assert_eq!(parsuj_zasoby(&Wartosc::Null).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            parsuj_zasoby(&Wartosc::Tekst(String::new())).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            parsuj_zasoby(&Wartosc::Tekst(
+                "[\"a\", NaN, Infinity, 1e400, 123456789012345678901234567890]".to_string()
+            ))
+            .unwrap(),
+            vec!["a"]
+        );
+        assert_eq!(
+            parsuj_zasoby(&Wartosc::Tekst("{\"a\": NaN, \"b\": Infinity}".to_string())).unwrap(),
+            vec!["a", "b"]
+        );
+        let utf8_bom: Vec<u8> = [0xef, 0xbb, 0xbf].into_iter().chain("[\"a\"]".bytes()).collect();
+        assert_eq!(parsuj_zasoby(&Wartosc::Bajty(utf8_bom)).unwrap(), vec!["a"]);
+        let utf16_le_bom: Vec<u8> = [0xff, 0xfe]
+            .into_iter()
+            .chain("[\"b\"]".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(parsuj_zasoby(&Wartosc::Bajty(utf16_le_bom)).unwrap(), vec!["b"]);
+        let utf16_be_bez_bom: Vec<u8> = "[\"c\"]".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert_eq!(parsuj_zasoby(&Wartosc::Bajty(utf16_be_bez_bom)).unwrap(), vec!["c"]);
+        let utf32_be_bom: Vec<u8> = [0x00, 0x00, 0xfe, 0xff]
+            .into_iter()
+            .chain("[\"d\"]".chars().flat_map(|z| u32::from(z).to_be_bytes()))
+            .collect();
+        assert_eq!(parsuj_zasoby(&Wartosc::Bajty(utf32_be_bom)).unwrap(), vec!["d"]);
+        assert_eq!(
+            parsuj_zasoby(&Wartosc::Tekst("NaN".to_string())).unwrap_err(),
+            BladFloty::nowy("TypeError", "'float' object is not iterable")
+        );
     }
 
     #[test]
@@ -1377,5 +1992,77 @@ mod testy {
         .unwrap_err();
         assert_eq!(blad.klasa, "ValueError");
         assert_eq!(blad.tekst, "could not convert string to float: 'nie'");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn w_toku_przerywa_czekanie_prawdziwym_sygnalem_sigint() {
+        use std::sync::atomic::Ordering;
+        struct PrzywrocHandler(libc::sighandler_t);
+        impl Drop for PrzywrocHandler {
+            fn drop(&mut self) {
+                // SAFETY: przywracamy poprzednią obsługę SIGINT.
+                unsafe {
+                    libc::signal(libc::SIGINT, self.0);
+                }
+            }
+        }
+        let t = Katalog::nowy();
+        let baza = t.sciezka().join("os-floty.db");
+        let conn = zrob_baze(&baza);
+        conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        PRZERWANE_SIGINT.store(false, Ordering::SeqCst);
+        // SAFETY: `obsluz_sigint` tylko ustawia atomową flagę, więc nadaje się do obsługi sygnału.
+        let poprzedni = unsafe { libc::signal(libc::SIGINT, obsluz_sigint as libc::sighandler_t) };
+        let _przywroc = PrzywrocHandler(poprzedni);
+        let watek = thread::spawn(|| {
+            thread::sleep(Duration::from_millis(30));
+            // SAFETY: wysyłamy SIGINT do własnego procesu.
+            unsafe {
+                libc::kill(libc::getpid(), libc::SIGINT);
+            }
+        });
+        let poczatek = Instant::now();
+        let mut przerwanie = || -> io::Result<()> {
+            if PRZERWANE_SIGINT.load(Ordering::SeqCst) {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "SIGINT"))
+            } else {
+                Ok(())
+            }
+        };
+        let blad = w_toku(&baza, &HashSet::new(), 1_800_000_000.0, &mut przerwanie).unwrap_err();
+        let czas = poczatek.elapsed();
+        watek.join().unwrap();
+        assert_eq!(blad.klasa, "OSError");
+        assert!(PRZERWANE_SIGINT.load(Ordering::SeqCst));
+        assert!(czas < Duration::from_millis(400), "{czas:?}");
+        conn.execute_batch("ROLLBACK").unwrap();
+        conn.close().unwrap();
+    }
+
+    #[test]
+    fn blok_przerywa_czekanie_na_zablokowanej_bazie() {
+        let t = Katalog::nowy();
+        let baza = t.sciezka().join("os-floty.db");
+        let conn = zrob_baze(&baza);
+        conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let mut wywolania = 0usize;
+        let mut przerwanie = || -> io::Result<()> {
+            wywolania += 1;
+            Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C"))
+        };
+        let blad = blok(
+            &baza,
+            &t.sciezka().join("brak.json"),
+            "jarvo",
+            &HashSet::new(),
+            1_800_000_000.0,
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert_eq!(blad.klasa, "OSError");
+        assert!(wywolania >= 1);
+        conn.execute_batch("ROLLBACK").unwrap();
+        conn.close().unwrap();
     }
 }

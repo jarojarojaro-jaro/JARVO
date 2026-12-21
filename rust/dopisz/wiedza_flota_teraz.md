@@ -13,7 +13,7 @@ mod wiedza_flota_teraz;
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 ## rust/jarvo-rdzen/Cargo.toml
 rusqlite.workspace = true
