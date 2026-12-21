@@ -10,6 +10,7 @@ pub mod przenosne;
 pub mod sciezki;
 pub mod srodowisko;
 pub mod system;
+pub mod tesseract;
 
 pub use blad::{Blad, Rodzaj};
 pub use otoczenie::Otoczenie;
