@@ -1116,7 +1116,7 @@ class Kompilacja:
 
 
 def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
-    """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, /opt/hermes).
+    """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, HERMES_SRC).
     Wywołanie idzie z hakiem postępu Hermesa, więc odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę
     dostawcy (zawieszone połączenie), nie czas całej odpowiedzi: odpowiedź, która się pisze, nie jest ucinana."""
     from agent.auxiliary_client import aux_progress_hook
@@ -1139,12 +1139,12 @@ def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
 def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], str]:
     """model_hermes w środowisku profilu `profil` (kompilacja, `wiedza.py klucze`): HERMES_HOME profilu, gdy wskazuje
     katalog danych (home_profilu; przed importem Hermesa, bo config profilu ma auxiliary.jarvo_wiedza), kod Hermesa
-    z HERMES_SRC (domyślnie /opt/hermes) w sys.path. Bez Hermesa w tym Pythonie: wyjątek importu."""
+    z HERMES_SRC w sys.path, gdy zmienna jest ustawiona. Bez Hermesa w tym Pythonie: wyjątek importu."""
     home = home_profilu(profil)
     if home:
         os.environ["HERMES_HOME"] = home
-    hermes_src = os.environ.get("HERMES_SRC") or "/opt/hermes"
-    if hermes_src not in sys.path and Path(hermes_src).is_dir():
+    hermes_src = os.environ.get("HERMES_SRC") or ""
+    if hermes_src and hermes_src not in sys.path and Path(hermes_src).is_dir():
         sys.path.insert(0, hermes_src)
     # klucze dostawców z `key_env` (np. Numes: NUMES_API_KEY) są tylko w .env profilu, a proces dostaje środowisko bez
     # sekretów (wiedza_cli._proces_z_modelem); 17.12 kompilacja na Numes padła na 401, Command Code bez kredytów
@@ -1156,10 +1156,10 @@ def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], s
 
 def home_profilu(profil: str, env: Optional[Dict[str, str]] = None) -> Optional[str]:
     """HERMES_HOME z modelem zadania jarvo_wiedza: profil `profil`, gdy HERMES_HOME wskazuje katalog danych (dashboard,
-    `jarvo wiedza kompiluj`, kontener: /opt/data) i profil jest zainstalowany; profil podany wprost zostaje. None =
+    `jarvo wiedza kompiluj`) i profil jest zainstalowany; profil podany wprost zostaje. None =
     bez zmiany (brak profilu: Hermes weźmie model hosta)."""
     env = os.environ if env is None else env
-    home = env.get("HERMES_HOME") or ("/opt/data" if Path("/opt/data/profiles").is_dir() else "")
+    home = env.get("HERMES_HOME") or ""
     if not home:
         return None
     h = Path(home)

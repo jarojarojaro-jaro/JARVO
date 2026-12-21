@@ -301,21 +301,21 @@ def _narzedzia_jarva() -> List[Dict[str, Any]]:
 
 
 def _dane_bez_hermesa() -> str:
-    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): korzeń Jarva (JARVO_ROOT, %LOCALAPPDATA%/Jarvo, ~/.jarvo) albo
-    /opt/data w kontenerze; nigdy goły /opt na Windows (trafiłby do C:/opt bieżącego dysku)."""
+    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): katalog danych w układzie natywnym (JARVO_ROOT,
+    %LOCALAPPDATA%/Jarvo, ~/.jarvo, XDG_DATA_HOME/jarvo lub ~/.local/share/jarvo)."""
     if os.environ.get("JARVO_ROOT"):
-        return str(Path(os.environ["JARVO_ROOT"]) / "dane")
+        return str(Path(os.environ["JARVO_ROOT"]).expanduser() / "dane")
     if os.name == "nt":
         return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane")
     if sys.platform == "darwin":
         return str(Path.home() / ".jarvo" / "dane")
-    return "/opt/data"
+    return str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane")
 
 
 def _hermes_home() -> str:
     """HERMES_HOME tego agenta: najpierw nadpisanie z kontekstu Hermesa (brama obsługuje wiele profili w jednym
     procesie, a jej zmienna HERMES_HOME wskazuje korzeń danych), potem zmienna procesu, potem katalog domowy
-    Hermesa; poza Hermesem korzeń Jarva albo /opt/data (kontener)."""
+    Hermesa; poza Hermesem katalog danych w układzie natywnym."""
     try:
         from hermes_constants import get_hermes_home_override
         nadpisanie = get_hermes_home_override()
@@ -1696,9 +1696,9 @@ def polecenie_kompilacji(hermes_home: str) -> Optional[tuple[List[str], Dict[str
     profil = _korzen(hermes_home) / "profiles" / "jarvo"
     if profil.is_dir():
         env["HERMES_HOME"] = str(profil)
-    src = os.environ.get("HERMES_SRC") or "/opt/hermes"
+    src = os.environ.get("HERMES_SRC") or ""
     return ([sys.executable, "-I", "-X", "utf8", str(k), "--skarbiec", str(skarbiec), "--stan", str(stan), "--profil",
-             "jarvo", "--json"], env, src if Path(src).is_dir() else None)
+             "jarvo", "--json"], env, src if src and Path(src).is_dir() else None)
 
 
 def _kompiluj_w_tle(argv: List[str], env: Dict[str, str], cwd: Optional[str]) -> None:
