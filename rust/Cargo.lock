@@ -568,6 +568,7 @@ dependencies = [
  "caseless",
  "chrono",
  "flate2",
+ "getrandom 0.2.17",
  "libc",
  "liblzma",
  "regex",

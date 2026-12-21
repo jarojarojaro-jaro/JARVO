@@ -651,6 +651,7 @@ safe_dump
 safe_load
 samefile
 scan_skill
+scandir
 scroll_into_view_if_needed
 segment_batch
 select_option
@@ -729,6 +730,7 @@ tell
 textbbox
 textlength
 time_ns
+timedelta
 timegm
 to_bytes
 to_numpy

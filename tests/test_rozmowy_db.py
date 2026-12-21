@@ -18,7 +18,8 @@ rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_rozmowy")
 def _tylko_wlasciciel(plik):
     """Baza i kopie tylko dla właściciela: na POSIX tryb 0600, na Windows ACL (os.chmod niczego tam nie chroni)."""
     if os.name == "nt":
-        assert rz._przenosne().tylko_dla_wlasciciela(plik), plik
+        przenosne = load_script("hq/plugin/przenosne.py", "jarvo_test_rozmowy_przenosne")
+        assert przenosne.tylko_dla_wlasciciela(plik), plik
     else:
         assert stat.S_IMODE(os.stat(plik).st_mode) == 0o600
 
