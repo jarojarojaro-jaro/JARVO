@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::chrome;
-use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path as nazwa_pathlib, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use crate::manifest;
@@ -327,6 +327,10 @@ pub fn nazwa_wyjatku_rdzenia(blad: &Blad) -> String {
             Rodzaj::BrakAtrybutu => "AttributeError",
             Rodzaj::Uklad => "BladUkladu",
             Rodzaj::BrakNarzedzia => "BrakNarzedzia",
+            Rodzaj::Venv => "BladVenvu",
+            Rodzaj::Pobieranie => "BladPobierania",
+            Rodzaj::BadZip => "BadZipFile",
+            Rodzaj::Tar => "ReadError",
             Rodzaj::Tesseract => "BladTesseracta",
             Rodzaj::Hermes => "BladHermesa",
         }
@@ -1021,7 +1025,6 @@ pub fn isabs(p: &str) -> bool {
     system::isabs(OsStr::new(p))
 }
 
-
 pub fn klucz(p: &Path) -> Result<String, BladI> {
     let pelna = system::abspath(p.as_os_str()).map_err(|e| BladI::from(Blad::bez_sciezki(e)))?;
     let norm = system::normcase(pelna.as_os_str());
@@ -1051,7 +1054,6 @@ fn samefile(a: &Path, b: &Path) -> bool {
         }
     }
 }
-
 
 fn z_nazwa_plus(p: &Path, koncowka: &str) -> Result<PathBuf, BladI> {
     let nazwa = nazwa_pathlib(p);
@@ -1145,7 +1147,7 @@ fn uruchom_captured_env(
         false,
         Some(Duration::from_millis(500)),
         &mut sprawdz,
-        &mut |s| {
+        &mut |s| -> Result<(), BladI> {
             std::thread::sleep(Duration::from_secs_f64(s));
             Ok(())
         },
@@ -1507,9 +1509,7 @@ fn zapytaj_http_ureq(url: &str, limit: Duration) -> Option<(i64, Vec<u8>)> {
             let kod = i64::from(odp.status());
             Some((kod, czytaj_odpowiedz(odp, 1 << 20)))
         }
-        Err(ureq::Error::Status(kod, odp)) => {
-            Some((i64::from(kod), czytaj_odpowiedz(odp, 1 << 20)))
-        }
+        Err(ureq::Error::Status(kod, odp)) => Some((i64::from(kod), czytaj_odpowiedz(odp, 1 << 20))),
         Err(_) => None,
     }
 }
@@ -2483,7 +2483,7 @@ pub fn narzedzia_instalacji(narz: &Value, platforma: &str) -> Result<Vec<String>
 
 /// `ustawienia(u)`: zmienne z `<stan>/ustawienia.json`.
 pub fn ustawienia(u: &Uklad) -> Result<Vec<(String, String)>, BladI> {
-    let dane = srodowisko::wczytaj_json(&zlacz(&u.stan, "ustawienia.json"));
+    let dane = wczytaj_json(&zlacz(&u.stan, "ustawienia.json"));
     let mut wynik = Vec::new();
     for k in USTAWIENIA {
         let wartosc = pobierz(&dane, k).map(tekst_pythona).unwrap_or_default();
@@ -3498,7 +3498,7 @@ pub fn potrzebne_miejsce(
         let checkout = swiat.hermes_katalog_checkoutu(u, &commit)?;
         let jest = !wszystko
             && pobierz(
-                &srodowisko::wczytaj_json(&checkout.join(srodowisko::ZNACZNIK_HERMESA)),
+                &wczytaj_json(&checkout.join(srodowisko::ZNACZNIK_HERMESA)),
                 "commit",
             )
             .and_then(Value::as_str)
@@ -3529,7 +3529,7 @@ pub fn potrzebne_miejsce(
             }
         }
         let znacznik_web = swiat.hermes_znacznik_web_staly()?;
-        let jest_web = pobierz(&srodowisko::wczytaj_json(&checkout.join(&znacznik_web)), "commit")
+        let jest_web = pobierz(&wczytaj_json(&checkout.join(&znacznik_web)), "commit")
             .and_then(Value::as_str)
             == Some(commit.as_str());
         if !jest || !jest_web {
@@ -4420,7 +4420,7 @@ pub fn zatrzymanie(u: &Uklad) -> Option<Value> {
     if !p.is_file() {
         return None;
     }
-    let dane = srodowisko::wczytaj_json(&p);
+    let dane = wczytaj_json(&p);
     if prawdziwa(&dane) {
         Some(dane)
     } else {
