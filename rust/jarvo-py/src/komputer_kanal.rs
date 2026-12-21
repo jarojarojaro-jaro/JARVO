@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::komputer_kanal as rdzen;
 use pyo3::buffer::PyBuffer;
-use pyo3::exceptions::{PyBrokenPipeError, PyException, PyOSError, PyTimeoutError, PyTypeError, PyValueError};
+#[cfg(windows)]
+use pyo3::exceptions::{PyBrokenPipeError, PyTimeoutError, PyValueError};
+use pyo3::exceptions::{PyException, PyOSError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
@@ -59,6 +61,7 @@ fn py_wynik_przerwanie<T: Send>(
 }
 
 /// Wyjątek strumienia: timeout jako TimeoutError, zerwanie potoku jako BrokenPipeError, resztę tłumaczy wspólne.
+#[cfg(windows)]
 fn blad_strumienia(py: Python<'_>, blad: Blad) -> PyErr {
     if let Some(zrodlo) = blad.zrodlo_systemu() {
         if zrodlo.kind() == io::ErrorKind::TimedOut {
@@ -71,6 +74,7 @@ fn blad_strumienia(py: Python<'_>, blad: Blad) -> PyErr {
     wyjatek(py, blad)
 }
 
+#[cfg(windows)]
 fn py_strumien<T: Send>(
     py: Python<'_>,
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
@@ -79,6 +83,49 @@ fn py_strumien<T: Send>(
         Ok(Ok(v)) => Ok(v),
         Ok(Err(b)) => Err(blad_strumienia(py, b)),
         Err(e) => Err(e),
+    }
+}
+
+/// Prawdziwy `socket.socket` z deskryptora strumienia POSIX (zamyka deskryptor przy błędzie).
+#[cfg(unix)]
+fn socket_z_strumienia<'py>(py: Python<'py>, strumien: rdzen::Strumien) -> PyResult<Bound<'py, PyAny>> {
+    use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+
+    let Some((fd, timeout)) = strumien.przejmij_fd() else {
+        return Err(PyOSError::new_err("gniazdo Komputera zamknięte"));
+    };
+    // SAFETY: fd jest otwartym gniazdem przejętym ze strumienia.
+    let mut wlasciciel = Some(unsafe { OwnedFd::from_raw_fd(fd) });
+    let socket = py.import("socket")?;
+    let family = socket.getattr("AF_UNIX")?;
+    let typ = socket.getattr("SOCK_STREAM")?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("fileno", fd)?;
+    let sock = socket.getattr("socket")?.call((family, typ), Some(&kwargs))?;
+    if let Some(wlasciciel) = wlasciciel.take() {
+        let _ = wlasciciel.into_raw_fd();
+    }
+    let wynik = match timeout {
+        Some(czas) => sock.call_method1("settimeout", (czas,)),
+        None => sock.call_method1("setblocking", (true,)),
+    };
+    if let Err(e) = wynik {
+        let _ = sock.call_method0("close");
+        return Err(e);
+    }
+    Ok(sock)
+}
+
+/// Wynik `polacz`: na POSIX prawdziwy `socket.socket`, na Windows `_UchwytPotoku`.
+fn strumien_py<'py>(py: Python<'py>, strumien: rdzen::Strumien) -> PyResult<Bound<'py, PyAny>> {
+    #[cfg(unix)]
+    {
+        socket_z_strumienia(py, strumien)
+    }
+    #[cfg(windows)]
+    {
+        let obiekt = Py::new(py, Strumien { rdzen: strumien })?;
+        Ok(obiekt.into_bound(py).into_any())
     }
 }
 
@@ -138,12 +185,14 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     )))
 }
 
-/// Strumień kanału (gniazdo POSIX albo potok nazwany Windows): recv, sendall, settimeout, shutdown, close.
+/// Strumień kanału (potok nazwany Windows): recv, sendall, settimeout, shutdown, close.
+#[cfg(windows)]
 #[pyclass(module = "komputer.kanal", name = "_UchwytPotoku", frozen)]
 struct Strumien {
     rdzen: rdzen::Strumien,
 }
 
+#[cfg(windows)]
 #[pymethods]
 impl Strumien {
     #[pyo3(signature = (czas))]
@@ -501,10 +550,9 @@ impl Serwer {
                     }
                     Ok(Ok(None)) => continue,
                     Ok(Ok(Some(strumien))) => {
-                        let py_strumien = Py::new(py, Strumien { rdzen: strumien })?;
+                        let klient = socket_z_strumienia(py, strumien)?;
                         let obsluz = slf.getattr("_obsluz")?;
-                        let arg = py_strumien.into_bound(py).into_any();
-                        let args = PyTuple::new(py, [arg])?;
+                        let args = PyTuple::new(py, [klient])?;
                         let watek = nowy_watek(py, obsluz, args, &format!("kanal-{nazwa}-klient"))?;
                         watek.bind(py).call_method0("start")?;
                     }
@@ -621,18 +669,17 @@ fn polacz<'py>(
     let strumien = py_wynik_przerwanie(py, |przerwanie| {
         rdzen::polacz(adres_kanalu, czas, oczekiwany_pid, przerwanie)
     })?;
-    let obiekt = Py::new(py, Strumien { rdzen: strumien })?;
-    Ok(obiekt.into_bound(py).into_any())
+    strumien_py(py, strumien)
 }
 
 /// PID procesu po drugiej stronie połączenia przyjętego przez Serwer (do dziennika; None, gdy nie wiadomo).
 #[pyfunction]
 fn pid_klienta(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
-    if let Ok(s) = strumien.cast::<Strumien>() {
-        return Ok(s.get().rdzen.pid_drugiej_strony(false));
-    }
     #[cfg(windows)]
     {
+        if let Ok(s) = strumien.cast::<Strumien>() {
+            return Ok(s.get().rdzen.pid_drugiej_strony(false));
+        }
         if strumien.hasattr("pid_drugiej_strony")? {
             let wynik = strumien.call_method1("pid_drugiej_strony", (false,))?;
             if wynik.is_none() {
@@ -711,6 +758,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BUFOR", rdzen::BUFOR)?;
     m.add("BladKanalu", py.get_type::<BladKanalu>())?;
     m.add_class::<Serwer>()?;
+    #[cfg(windows)]
     m.add_class::<Strumien>()?;
     m.add_function(wrap_pyfunction!(skrot, m)?)?;
     m.add_function(wrap_pyfunction!(katalog_stanu, m)?)?;
