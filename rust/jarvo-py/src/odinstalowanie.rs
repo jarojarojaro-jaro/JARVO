@@ -1177,8 +1177,7 @@ fn uruchom_odlaczony(py: Python<'_>, argv: &Bound<'_, PyAny>, cwd: Option<&Bound
         Some(c) if !c.is_none() => Some(sciezka_z(c)?),
         _ => None,
     };
-    let wynik = rdzen::uruchom_odlaczony_z(&argv, cwd.as_deref()).map_err(|e| z_bledu(py, e))?;
-    Ok(wynik)
+    rdzen::uruchom_odlaczony_z(&argv, cwd.as_deref()).map_err(|e| z_bledu(py, e))
 }
 
 #[pyfunction]
@@ -1403,6 +1402,7 @@ fn polecenie_runonce(
 
 #[pyfunction]
 #[pyo3(signature = (pidy, sciezki_do_usuniecia, korzen, *, usun_korzen, czas=rdzen::CZAS_SPRZATANIA, runonce=true, znacznik=None))]
+#[allow(clippy::too_many_arguments)]
 fn skrypt_sprzatania(
     py: Python<'_>,
     pidy: &Bound<'_, PyAny>,
@@ -1548,7 +1548,6 @@ fn odinstaluj_wewnatrz(
 
 #[pyfunction]
 #[pyo3(signature = (u, ot=None, *, wszystko=false, tak=false, log=None, zaplecze=None))]
-#[allow(clippy::too_many_arguments)]
 fn odinstaluj<'py>(
     py: Python<'py>,
     u: &Bound<'py, PyAny>,

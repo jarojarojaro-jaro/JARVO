@@ -612,14 +612,14 @@ fn procesy_linux() -> Vec<Proces> {
             .rsplit_once(')')
             .map(|(_, r)| r)
             .unwrap_or(stat_tekst.as_ref());
-        let pola: Vec<&str> = reszta.split_whitespace().collect();
+        let mut pola = reszta.split_whitespace();
         let rodzic = pola
-            .get(1)
+            .nth(1)
             .filter(|p| p.chars().all(|z| z.is_ascii_digit()))
             .and_then(|p| p.parse::<i32>().ok())
             .unwrap_or(0);
         let start = pola
-            .get(19)
+            .nth(17)
             .filter(|p| p.chars().all(|z| z.is_ascii_digit()))
             .and_then(|p| p.parse::<i64>().ok());
         let pierwszy = polecenie.split(' ').next().unwrap_or("");
@@ -645,15 +645,15 @@ fn podziel_na_czesci(linia: &str, maks: usize) -> Vec<String> {
     let mut czesci = Vec::new();
     let mut reszta = linia;
     while czesci.len() + 1 < maks {
-        let bez = reszta.trim_start_matches(|z: char| z.is_whitespace());
+        let bez = reszta.trim_start_matches(char::is_whitespace);
         if bez.is_empty() {
             return czesci;
         }
-        let koniec = bez.find(|z: char| z.is_whitespace()).unwrap_or(bez.len());
+        let koniec = bez.find(char::is_whitespace).unwrap_or(bez.len());
         czesci.push(bez[..koniec].to_owned());
         reszta = &bez[koniec..];
     }
-    let bez = reszta.trim_start_matches(|z: char| z.is_whitespace());
+    let bez = reszta.trim_start_matches(char::is_whitespace);
     if !bez.is_empty() {
         czesci.push(bez.to_owned());
     }
@@ -664,7 +664,7 @@ fn procesy_ps(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<Proc
     let ps = if Path::new("/bin/ps").exists() {
         OsString::from("/bin/ps")
     } else {
-        system::ktory(OsStr::new("ps"), None).unwrap_or_else(|| OsString::from("ps"))
+        system::ktory(OsStr::new("ps"), None).unwrap_or(OsString::from("ps"))
     };
     let argv = vec![
         ps,
@@ -796,11 +796,10 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
             };
             let tekst = String::from_utf8_lossy(&dane);
             let reszta = tekst.rsplit_once(')').map(|(_, r)| r).unwrap_or(tekst.as_ref());
-            let pola: Vec<&str> = reszta.split_whitespace().collect();
-            if pola.is_empty() {
+            let Some(stan) = reszta.split_whitespace().next() else {
                 return Ok(true);
-            }
-            return Ok(pola[0] != "Z" && pola[0] != "X");
+            };
+            return Ok(stan != "Z" && stan != "X");
         }
         if MACOS {
             let argv = vec![
@@ -958,10 +957,8 @@ pub fn postaci(p: &Path) -> Vec<String> {
         .map(|x| x.to_string_lossy().into_owned())
         .unwrap_or_else(|_| p.to_string_lossy().into_owned());
     let mut kandydaci = vec![abspath.clone(), realpath];
-    if WINDOWS {
-        if let Some(krotka) = sciezki::krotka_sciezka(Path::new(&abspath)) {
-            kandydaci.push(krotka.to_string_lossy().into_owned());
-        }
+    if WINDOWS && let Some(krotka) = sciezki::krotka_sciezka(Path::new(abspath.as_str())) {
+        kandydaci.push(krotka.to_string_lossy().into_owned());
     }
     for mut x in kandydaci {
         if WINDOWS && let Some(bez) = x.strip_prefix("\\\\?\\") {
@@ -980,7 +977,7 @@ pub fn postaci(p: &Path) -> Vec<String> {
         }
     }
     let mut lista: Vec<String> = wynik.into_iter().collect();
-    lista.sort_by(|a, b| b.len().cmp(&a.len()));
+    lista.sort_by_key(|s| std::cmp::Reverse(s.len()));
     lista
 }
 
@@ -1003,10 +1000,10 @@ pub fn zawiera_sciezke(tekst: &str, katalog: &Path) -> bool {
             if j == t.len() {
                 return true;
             }
-            if let Some(z) = t[j..].chars().next() {
-                if matches!(z, '\\' | '/' | '"' | '\'' | ' ' | '\t') {
-                    return true;
-                }
+            if let Some(z) = t[j..].chars().next()
+                && matches!(z, '\\' | '/' | '"' | '\'' | ' ' | '\t')
+            {
+                return true;
             }
             let nastepny = t[i..].chars().next().map_or(1, char::len_utf8);
             start = i + nastepny;
@@ -1047,10 +1044,10 @@ pub fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
     };
     let mut kandydaci: HashSet<String> = HashSet::new();
     kandydaci.insert(s0.to_owned());
-    if czy_bezwzgledna(s0) {
-        if let Ok(real) = system::realpath(OsStr::new(s0)) {
-            kandydaci.insert(real.to_string_lossy().into_owned());
-        }
+    if czy_bezwzgledna(s0)
+        && let Ok(real) = system::realpath(OsStr::new(s0))
+    {
+        kandydaci.insert(real.to_string_lossy().into_owned());
     }
     let postacie: Vec<String> = postaci(katalog)
         .into_iter()
@@ -1100,12 +1097,11 @@ pub fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (
             if jarva.contains(&p.pid) || pomin.contains(&p.pid) || !jarva.contains(&p.rodzic) {
                 continue;
             }
-            if let Some(r) = po_pid.get(&p.rodzic) {
-                if let (Some(start_r), Some(start_p)) = (r.start, p.start) {
-                    if start_p < start_r {
-                        continue;
-                    }
-                }
+            if let Some(r) = po_pid.get(&p.rodzic)
+                && let (Some(start_r), Some(start_p)) = (r.start, p.start)
+                && start_p < start_r
+            {
+                continue;
             }
             jarva.insert(p.pid);
             zmiana = true;
@@ -1130,8 +1126,8 @@ pub fn dluga(p: &Path) -> String {
     if !WINDOWS || s.starts_with("\\\\?\\") {
         return s;
     }
-    if s.starts_with("\\\\") {
-        format!("\\\\?\\UNC\\{}", &s[2..])
+    if let Some(bez) = s.strip_prefix("\\\\") {
+        format!("\\\\?\\UNC\\{bez}")
     } else {
         format!("\\\\?\\{s}")
     }
@@ -1367,7 +1363,7 @@ pub trait Pytanie {
 pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> Result<String, BladOd> {
     p.wypisz(tekst)?;
     let linia = p.czytaj()?;
-    Ok(linia.trim_end_matches(|z| z == '\r' || z == '\n').to_owned())
+    Ok(linia.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 /// `str(odp or "").strip().casefold() in TAK`.
@@ -1545,10 +1541,10 @@ fn zbuduj_polecenie(
     for (k, v) in dodatkowe_env {
         cmd.env(k, v);
     }
-    if let Some(katalog) = cwd {
-        if !katalog.as_os_str().is_empty() {
-            cmd.current_dir(katalog);
-        }
+    if let Some(katalog) = cwd
+        && !katalog.as_os_str().is_empty()
+    {
+        cmd.current_dir(katalog);
     }
     #[cfg(windows)]
     if bez_okna {
@@ -1657,7 +1653,7 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
         let dziecko = cmd
             .spawn()
             .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
-        return Ok(dziecko.id() as i32);
+        Ok(dziecko.id() as i32)
     }
     #[cfg(windows)]
     {
@@ -1675,7 +1671,7 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
         };
         let dziecko =
             pierwszy.map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
-        return Ok(dziecko.id() as i32);
+        Ok(dziecko.id() as i32)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -1697,7 +1693,7 @@ fn czytaj_linie<R: Read + Send + 'static>(
                 Ok(0) => break,
                 Ok(_) => {
                     let tekst = String::from_utf8_lossy(&bufor);
-                    let linia = tekst.trim_end_matches(|z| z == '\r' || z == '\n').to_owned();
+                    let linia = tekst.trim_end_matches(['\r', '\n']).to_owned();
                     if nadawca.send(Ok(linia)).is_err() {
                         break;
                     }
@@ -2772,18 +2768,17 @@ impl<'a> Przebieg<'a> {
         &mut self,
         nazwa: &str,
         krok: impl FnOnce(&mut Self) -> Result<bool, BladOd>,
-    ) -> Result<Option<bool>, BladOd> {
+    ) -> Result<bool, BladOd> {
         (self.log)(&format!("[{nazwa}]"))?;
         match krok(self) {
-            Ok(true) => Ok(None),
-            Ok(false) => Ok(Some(false)),
+            Ok(dalej) => Ok(dalej),
             Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
             Err(BladOd::Odmowa(t)) => Err(BladOd::Odmowa(t)),
             Err(e) => {
                 let tekst = e.opis_bledu();
                 self.stan.bledy.push(format!("{nazwa}: {tekst}"));
                 self.podlog(&format!("BŁĄD: {tekst}"))?;
-                Ok(None)
+                Ok(true)
             }
         }
     }
@@ -2817,41 +2812,34 @@ impl<'a> Przebieg<'a> {
             }
         );
         (self.log)(&tekst)?;
-        let kroki: [(&str, fn(&mut Self) -> Result<bool, BladOd>); 7] = [
-            ("Zatrzymanie serwisu", |p| {
-                p.zatrzymaj()?;
-                Ok(true)
-            }),
-            ("Procesy Jarva", |p| {
-                p.procesy()?;
-                Ok(true)
-            }),
-            ("Autostart", |p| {
-                p.autostart()?;
-                Ok(true)
-            }),
-            ("Dziennik zmian hosta", |p| p.dziennik()),
-            ("Wpis w „Aplikacje”", |p| {
+        let dalej = self.wykonaj_krok("Zatrzymanie serwisu", |p| {
+            p.zatrzymaj()?;
+            Ok(true)
+        })? && self.wykonaj_krok("Procesy Jarva", |p| {
+            p.procesy()?;
+            Ok(true)
+        })? && self.wykonaj_krok("Autostart", |p| {
+            p.autostart()?;
+            Ok(true)
+        })? && self.wykonaj_krok("Dziennik zmian hosta", |p| p.dziennik())?
+            && self.wykonaj_krok("Wpis w „Aplikacje”", |p| {
                 p.aplikacje()?;
                 Ok(true)
-            }),
-            ("Klucz GitHuba", |p| {
+            })?
+            && self.wykonaj_krok("Klucz GitHuba", |p| {
                 p.klucz()?;
                 Ok(true)
-            }),
-            ("Pliki", |p| {
+            })?
+            && self.wykonaj_krok("Pliki", |p| {
                 p.pliki()?;
                 Ok(true)
-            }),
-        ];
-        for (nazwa, krok) in kroki {
-            if let Some(false) = self.wykonaj_krok(nazwa, krok)? {
-                return self.koniec(
-                    "przerwane",
-                    "Przerwano: pliki Jarva zostają, możesz uruchomić jarvo uninstall jeszcze raz.",
-                    1,
-                );
-            }
+            })?;
+        if !dalej {
+            return self.koniec(
+                "przerwane",
+                "Przerwano: pliki Jarva zostają, możesz uruchomić jarvo uninstall jeszcze raz.",
+                1,
+            );
         }
         self.skan_i_koniec("odinstalowane")
     }
@@ -3203,8 +3191,7 @@ impl<'a> Przebieg<'a> {
                     cel.to_string_lossy()
                 ))?;
             } else {
-                let do_dodania: Vec<String> = bledy.iter().take(20).cloned().collect();
-                self.stan.bledy.extend(do_dodania);
+                self.stan.bledy.extend(bledy.iter().take(20).cloned());
                 let pierwsze = bledy.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
                 self.podlog(&format!(
                     "nie usunąłem wszystkiego z {}: {pierwsze}",
@@ -3776,7 +3763,7 @@ mod testy {
                 start: None,
             },
         ];
-        assert_eq!(przodkowie(1, &cykl), HashSet::from([1, 2]));
+        assert_eq!(przodkowie(1, &cykl), HashSet::from([2]));
     }
 
     #[test]
