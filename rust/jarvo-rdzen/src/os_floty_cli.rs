@@ -316,6 +316,7 @@ pub fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result
 }
 
 /// Argumenty `polecenie_stop`: pola obiektu `a` czytane w kolejności Pythona.
+#[derive(Debug)]
 pub struct ArgumentyStop {
     pub zadanie: String,
     pub powod: Vec<String>,
@@ -427,6 +428,7 @@ pub enum TrybFloty {
 }
 
 /// Argumenty `polecenie_flota`: pola obiektu `a` czytane w kolejności Pythona.
+#[derive(Debug)]
 pub struct ArgumentyFlota {
     pub tryb: TrybFloty,
     pub pelne: Option<String>,
@@ -515,8 +517,8 @@ mod testy {
         fn strftime(&mut self, format: &str, ts: Option<f64>) -> Result<String, Blad> {
             let wynik = match format {
                 "%H:%M" => match ts {
-                    Some(t) if t == 1000.0 => "10:00",
-                    Some(t) if t == 1060.0 => "10:01",
+                    Some(1000.0) => "10:00",
+                    Some(1060.0) => "10:01",
                     _ => "",
                 },
                 "%Y-%m-%d %H:%M:%S" => "2026-11-28 10:00:00",

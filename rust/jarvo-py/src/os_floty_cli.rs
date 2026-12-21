@@ -169,7 +169,9 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
         let py = self.py;
         let proba = (|| -> PyResult<i32> {
             let hermes = py.import("jarvo.hermes")?;
-            let elementy = std::iter::once(checkout).chain(argumenty.iter().map(String::as_str));
+            let elementy: Vec<&str> = std::iter::once(checkout)
+                .chain(argumenty.iter().map(String::as_str))
+                .collect();
             let argv = hermes.getattr("argv_hermesa")?.call1(PyTuple::new(py, elementy)?)?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("capture_output", true)?;
