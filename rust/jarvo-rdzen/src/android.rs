@@ -2637,13 +2637,21 @@ mod testy {
         0123456789ABCDEF       no permissions (missing udev rules? user is in the plugdev group); see \
         [http://developer.android.com/tools/device.html] usb:1-2 transport_id:5\n";
 
+    #[derive(Clone)]
+    struct Wywolanie {
+        serial: String,
+        program: String,
+        korzen: PathBuf,
+        env: Vec<(String, String)>,
+    }
+
     #[derive(Clone, Default)]
     struct AtrapaUrzadzenie {
         znane: HashSet<String>,
         opisy: HashMap<String, String>,
         przywrocone: Vec<String>,
         nie: Vec<String>,
-        wywolania: Rc<RefCell<Vec<(String, String, PathBuf, Vec<(String, String)>)>>>,
+        wywolania: Rc<RefCell<Vec<Wywolanie>>>,
     }
 
     impl UrzadzenieFloty<Blad> for AtrapaUrzadzenie {
@@ -2664,12 +2672,12 @@ mod testy {
             korzen: &Path,
             env: &[(String, String)],
         ) -> Result<(Vec<String>, Vec<String>), Blad> {
-            self.wywolania.borrow_mut().push((
-                serial.to_owned(),
-                program.to_owned(),
-                korzen.to_path_buf(),
-                env.to_vec(),
-            ));
+            self.wywolania.borrow_mut().push(Wywolanie {
+                serial: serial.to_owned(),
+                program: program.to_owned(),
+                korzen: korzen.to_path_buf(),
+                env: env.to_vec(),
+            });
             Ok((self.przywrocone.clone(), self.nie.clone()))
         }
     }
@@ -2722,8 +2730,8 @@ mod testy {
         let u = uklad_testowy(t);
         let klucze_wewnatrz = zlacz(&zlacz(&u.stan, "adb-dom"), ".android");
         let mut programy = HashMap::new();
-        programy.insert(PLATFORM_TOOLS.to_owned(), None);
-        programy.insert(SCRCPY.to_owned(), None);
+        programy.insert("adb".to_owned(), None);
+        programy.insert("scrcpy".to_owned(), None);
         let mut rozmiary = HashMap::new();
         rozmiary.insert(PLATFORM_TOOLS.to_owned(), None);
         rozmiary.insert(SCRCPY.to_owned(), None);
@@ -3014,17 +3022,16 @@ mod testy {
         let t = Katalog::nowy();
         let mut a = atrapa(&t);
         a.gotowe.insert(PLATFORM_TOOLS.to_owned(), json!({"katalog": "/x"}));
-        a.programy
-            .insert(PLATFORM_TOOLS.to_owned(), Some(PathBuf::from("/x/adb")));
+        a.programy.insert("adb".to_owned(), Some(PathBuf::from("/x/adb")));
         let u = a.u.clone();
         assert_eq!(adb(&mut a, &u).unwrap(), Some(PathBuf::from("/x/adb")));
-        a.programy.insert(PLATFORM_TOOLS.to_owned(), None);
+        a.programy.insert("adb".to_owned(), None);
         a.platforma = "linux-x64".to_owned();
         assert_eq!(adb(&mut a, &u).unwrap(), None);
         a.gotowe.insert(SCRCPY.to_owned(), json!({"katalog": "/s"}));
-        a.programy.insert(SCRCPY.to_owned(), Some(PathBuf::from("/s/scrcpy")));
+        a.programy.insert("scrcpy".to_owned(), Some(PathBuf::from("/s/scrcpy")));
         assert_eq!(scrcpy(&mut a, &u).unwrap(), Some(PathBuf::from("/s/scrcpy")));
-        a.programy.insert(SCRCPY.to_owned(), None);
+        a.programy.insert("scrcpy".to_owned(), None);
         assert_eq!(scrcpy(&mut a, &u).unwrap(), None);
     }
 
@@ -3453,7 +3460,11 @@ mod testy {
         assert!(a.stderr.contains("Na telefonie zostały ustawienia"));
         let (ile_wywolan, pierwszy_serial, pierwszy_program) = {
             let wywolania = a.urzadzenie.as_ref().unwrap().wywolania.borrow();
-            (wywolania.len(), wywolania[0].0.clone(), wywolania[0].1.clone())
+            (
+                wywolania.len(),
+                wywolania[0].serial.clone(),
+                wywolania[0].program.clone(),
+            )
         };
         assert_eq!(ile_wywolan, 1);
         assert_eq!(pierwszy_serial, "R58");
