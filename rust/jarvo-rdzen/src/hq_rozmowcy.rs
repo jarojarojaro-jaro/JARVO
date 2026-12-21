@@ -178,12 +178,11 @@ fn tekst_py(v: &Value) -> String {
     }
 }
 fn tekst_or(v: Option<&Value>, domyslny: &str) -> String {
-    let wynik = if prawda(v) {
+    if prawda(v) {
         tekst_py(v.unwrap())
     } else {
         domyslny.to_string()
-    };
-    wynik
+    }
 }
 fn jako_tekst(v: &Value) -> Option<&str> {
     if let Value::String(s) = v { Some(s) } else { None }
@@ -198,8 +197,7 @@ fn niepuste(v: &Value, klucz: &str) -> Value {
     }
 }
 fn prawdziwe(v: Value, domyslny: Value) -> Value {
-    let wynik = if prawda(Some(&v)) { v } else { domyslny };
-    wynik
+    if prawda(Some(&v)) { v } else { domyslny }
 }
 fn wymagany<'a, Z: Zaleznosci>(z: &mut Z, v: &'a Value, klucz: &str) -> Result<&'a Value, Z::Blad> {
     v.get(klucz).ok_or_else(|| z.blad_klucza(klucz))
