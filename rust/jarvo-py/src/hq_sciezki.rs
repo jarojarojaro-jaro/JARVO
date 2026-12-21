@@ -58,16 +58,6 @@ fn z_dyskiem(korzen: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(rdzen::z_dyskiem(&korzen))
 }
 
-/// Wyrażenie faktycznego korzenia bez separatora na końcu; None, gdy korzeń to alias.
-#[pyfunction]
-fn _zrodlo<'py>(py: Python<'py>, korzen: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyString>>> {
-    let korzen = prawdziwy_napis(Some(korzen))?.unwrap_or_default();
-    match rdzen::zrodlo(&korzen) {
-        Some(z) => Ok(Some(napis(py, z)?)),
-        None => Ok(None),
-    }
-}
-
 /// Ścieżki danych w tekście jako skompilowane wyrażenie `re.Pattern`.
 #[pyfunction]
 #[pyo3(signature = (reszta, korzen=None))]
@@ -99,16 +89,11 @@ fn na_dysk<'py>(
 
 /// Wypełnia podmoduł `hq_sciezki`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let py = m.py();
     m.add("ALIAS", rdzen::ALIAS)?;
-    let re = py.import("re")?;
-    m.add("_DYSK", re.call_method1("compile", (rdzen::WZOR_DYSKU,))?)?;
-    m.add("_GIT_BASH", re.call_method1("compile", (rdzen::WZOR_GIT_BASH,))?)?;
     m.add_function(wrap_pyfunction!(domyslne_dane, m)?)?;
     m.add_function(wrap_pyfunction!(korzen_danych, m)?)?;
     m.add_function(wrap_pyfunction!(jako_tekst, m)?)?;
     m.add_function(wrap_pyfunction!(z_dyskiem, m)?)?;
-    m.add_function(wrap_pyfunction!(_zrodlo, m)?)?;
     m.add_function(wrap_pyfunction!(wzorzec, m)?)?;
     m.add_function(wrap_pyfunction!(na_dysk, m)?)?;
     Ok(())
