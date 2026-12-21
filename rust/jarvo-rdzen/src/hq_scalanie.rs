@@ -3513,6 +3513,7 @@ mod testy {
             ("rodzaj".to_owned(), Value::String("agent".to_owned())),
             ("ts".to_owned(), Value::from(1.0)),
             ("tekst".to_owned(), Value::String("tekst".to_owned())),
+            ("rola".to_owned(), Value::String("rozmowa".to_owned())),
             ("_i".to_owned(), Value::from(0i64)),
         ]);
         let (pliki_val, krotka) = pliki(&mut c, "wynik /opt/data/a.txt", PlikArg::Odlozone)
