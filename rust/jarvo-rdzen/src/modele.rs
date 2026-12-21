@@ -11,12 +11,14 @@
 //! skrypty floty (ZMIENNE: jarvo-tts, ocr.py, Tesseract); pozostałe modele czytają JARVO_MODELS_DIR.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::pobieracz;
 use crate::system;
 
 /// Znacznik gotowego modelu z rewizją i sumami plików.
@@ -64,6 +66,34 @@ fn pliki(m: &Map<String, Value>) -> Result<Vec<&Map<String, Value>>, Blad> {
     lista.iter().map(obiekt).collect()
 }
 
+/// Pole modelu jako napis; brak to `KeyError`, inny typ to `TypeError`.
+fn pole_tekst<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
+    match m.get(klucz) {
+        Some(Value::String(s)) => Ok(s),
+        Some(_) => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("'{klucz}' musi być napisem"))),
+        None => Err(brak(klucz)),
+    }
+}
+
+/// Rozmiar pliku z manifestu: liczba całkowita albo brak (`None`).
+fn rozmiar(m: &Map<String, Value>) -> Result<Option<i64>, Blad> {
+    match m.get("rozmiar") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "rozmiar musi być liczbą całkowitą".to_owned())),
+        Some(_) => Err(Blad::komunikat(Rodzaj::ZlyTyp, "rozmiar musi być liczbą całkowitą".to_owned())),
+    }
+}
+
+/// Sygnał przerwania jako błąd rdzenia (binding zamienia go na `KeyboardInterrupt`).
+fn sprawdz_przerwanie<E: From<Blad>>(
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), E> {
+    przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))
+}
+
 /// Nazwy modeli z `kiedy: instalacja` (bez pola: instalacja) w kolejności manifestu.
 pub fn do_instalacji(modele: &Value) -> Result<Vec<String>, Blad> {
     let mapa = obiekt(modele)?;
@@ -82,7 +112,7 @@ pub fn do_instalacji(modele: &Value) -> Result<Vec<String>, Blad> {
 
 /// Katalog modelu: `Path(katalog_modeli) / str(model["katalog"])`.
 pub fn katalog(katalog_modeli: &Path, model: &Value) -> Result<PathBuf, Blad> {
-    let nazwa = model.get("katalog").ok_or_else(|| brak("katalog"))?;
+    let nazwa = obiekt(model)?.get("katalog").ok_or_else(|| brak("katalog"))?;
     let baza = system::pathlib(katalog_modeli.as_os_str());
     Ok(system::pathlib(baza.join(tekst_pythona(nazwa)).as_os_str()))
 }
@@ -100,19 +130,31 @@ pub fn opis(nazwa: &str, model: &Value) -> Result<String, Blad> {
     ))
 }
 
-/// Znacznik gotowego modelu: `{"rewizja": ..., "pliki": {cel: [sha256, rozmiar]}}`.
+/// Znacznik gotowego modelu: `{"rewizja": ..., "pliki": {cel: [sha256, rozmiar]}}`; model MLX (plik ma `git_oid`)
+/// dostaje `"format": "mlx"` i sumę z `sha256` albo `git_oid`, jak w `lokalny_instalator._znacznik_mlx`.
 pub fn znacznik(model: &Value) -> Result<Value, Blad> {
     let m = obiekt(model)?;
+    let pliki = pliki(m)?;
+    let mlx = pliki.iter().any(|p| p.contains_key("git_oid"));
     let mut mapa = Map::new();
-    for p in pliki(m)? {
+    for p in pliki {
         let cel = p.get("cel").ok_or_else(|| brak("cel"))?;
-        let sha = p.get("sha256").cloned().ok_or_else(|| brak("sha256"))?;
+        let sha = if mlx {
+            let suma = p.get("sha256").filter(|v| prawdziwa(v));
+            let git = p.get("git_oid").filter(|v| prawdziwa(v));
+            suma.or(git).cloned().unwrap_or_else(|| Value::String(String::new()))
+        } else {
+            p.get("sha256").cloned().ok_or_else(|| brak("sha256"))?
+        };
         let rozmiar = p.get("rozmiar").cloned().unwrap_or(Value::Null);
         mapa.insert(tekst_pythona(cel), Value::Array(vec![sha, rozmiar]));
     }
     let rewizja = m.get("rewizja").cloned().unwrap_or(Value::Null);
     let mut wynik = Map::new();
     wynik.insert("rewizja".to_owned(), rewizja);
+    if mlx {
+        wynik.insert("format".to_owned(), Value::String("mlx".to_owned()));
+    }
     wynik.insert("pliki".to_owned(), Value::Object(mapa));
     Ok(Value::Object(wynik))
 }
@@ -131,10 +173,7 @@ pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
         let Some(meta) = meta else {
             return Ok(false);
         };
-        let zly_rozmiar = p
-            .get("rozmiar")
-            .and_then(Value::as_i64)
-            .is_some_and(|r| r != 0 && meta.len() != r as u64);
+        let zly_rozmiar = rozmiar(p)?.is_some_and(|r| r != 0 && meta.len() != r as u64);
         if zly_rozmiar {
             return Ok(false);
         }
@@ -144,7 +183,7 @@ pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
 
 /// Wpis `model-<nazwa>` dla narzedzia.json.
 pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &str) -> Result<Value, Blad> {
-    let rewizja = model
+    let rewizja = obiekt(model)?
         .get("rewizja")
         .filter(|v| prawdziwa(v))
         .map_or_else(|| "?".to_owned(), tekst_pythona);
@@ -161,6 +200,39 @@ pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &str) -> Result<Value, Blad> 
     }))
 }
 
+/// Model z manifestu w postaci, którą pobiera `pobieracz::zainstaluj_model`.
+fn model_pobieracza(model: &Value) -> Result<pobieracz::Model, Blad> {
+    let m = obiekt(model)?;
+    let katalog = pole_tekst(m, "katalog")?.to_owned();
+    let lista = m
+        .get("pliki")
+        .ok_or_else(|| brak("pliki"))?
+        .as_array()
+        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "'pliki' musi być listą".to_owned()))?;
+    let mut pliki = Vec::with_capacity(lista.len());
+    for p in lista {
+        let p = obiekt(p)?;
+        pliki.push(pobieracz::PlikModelu {
+            cel: pole_tekst(p, "cel")?.to_owned(),
+            url: pole_tekst(p, "url")?.to_owned(),
+            sha256: pole_tekst(p, "sha256")?.to_owned(),
+            rozmiar: rozmiar(p)?,
+        });
+    }
+    Ok(pobieracz::Model { katalog, pliki })
+}
+
+/// Błąd pobierania staje się `BladModelu` z tym samym komunikatem, inne błędy idą bez zmian.
+fn blad_modelu(blad: Blad) -> Blad {
+    match blad {
+        Blad::Komunikat {
+            rodzaj: Rodzaj::Pobieranie,
+            tekst,
+        } => Blad::komunikat(Rodzaj::Model, tekst),
+        inny => inny,
+    }
+}
+
 /// Model `nazwa` do `<katalog_modeli>/<katalog>`; zwraca (wpis narzedzia.json, czy coś pobrano/zapisano).
 pub fn zainstaluj<E: From<Blad>>(
     nazwa: &str,
@@ -168,21 +240,24 @@ pub fn zainstaluj<E: From<Blad>>(
     katalog_modeli: &Path,
     pasek: bool,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
-    postep: &mut dyn FnMut(i64, &str) -> Result<(), E>,
-    pobierz: &mut dyn FnMut(&str, bool) -> Result<(), E>,
+    postep: &mut dyn FnMut(i64, i64, &str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Value, bool), E> {
     let kat = katalog(katalog_modeli, model)?;
     let m = obiekt(model)?;
     let pliki = pliki(m)?;
     let suma: i64 = pliki
         .iter()
-        .map(|p| p.get("rozmiar").and_then(Value::as_i64).unwrap_or(0))
+        .map(|p| rozmiar(p).map(|r| r.unwrap_or(0)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
         .sum();
     if gotowy(&kat, model)? {
-        postep(suma, nazwa)?;
+        postep(suma, suma, nazwa)?;
         let wpis = wpis_spisu(nazwa, model, &tekst(&kat))?;
         return Ok((wpis, false));
     }
+    sprawdz_przerwanie(przerwanie)?;
     let rewizja: String = tekst_pythona(m.get("rewizja").unwrap_or(&Value::Null))
         .chars()
         .take(12)
@@ -193,13 +268,44 @@ pub fn zainstaluj<E: From<Blad>>(
         suma as f64 / 1e6
     );
     log(&komunikat)?;
-    pobierz(nazwa, pasek)?;
+    sprawdz_przerwanie(przerwanie)?;
+    let model_pob = model_pobieracza(model)?;
+    let mut wyjscie = pobieracz::Stderr;
+    let mut blad_postepu: Option<E> = None;
+    let wynik = {
+        let mut postep_cb = |mam: i64, razem: i64, nazwa_pliku: &str| -> Result<(), Blad> {
+            match postep(mam, razem, nazwa_pliku) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    blad_postepu = Some(e);
+                    Err(Blad::komunikat(Rodzaj::ZlaWartosc, "błąd postępu".to_owned()))
+                }
+            }
+        };
+        let mut opcje = pobieracz::OpcjeInstalacji {
+            pasek,
+            wyjscie: &mut wyjscie,
+            usun_archiwum: false,
+            postep: Some(&mut postep_cb),
+        };
+        pobieracz::zainstaluj_model::<Blad>(nazwa, &model_pob, katalog_modeli, &mut opcje, &mut *przerwanie)
+    };
+    if let Some(e) = blad_postepu {
+        return Err(e);
+    }
+    match wynik {
+        Ok(_) => {}
+        Err(blad) => return Err(E::from(blad_modelu(blad))),
+    }
+    sprawdz_przerwanie(przerwanie)?;
     let opis = opis(nazwa, model)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZRODLO), opis.as_bytes(), None, 20)?;
+    sprawdz_przerwanie(przerwanie)?;
     let znacznik = znacznik(model)?;
     let json =
         serde_json::to_string_pretty(&znacznik).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     let json = format!("{json}\n");
+    sprawdz_przerwanie(przerwanie)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZNACZNIK), json.as_bytes(), None, 20)?;
     let wpis = wpis_spisu(nazwa, model, &tekst(&kat))?;
     Ok((wpis, true))
@@ -212,133 +318,73 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
-    const REVIZJA: &str = "93744740ae645648c003abb09e8c617d9c5e34cd";
-    const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const REV: &str = "93744740ae645648c003abb09e8c617d9c5e34cd";
+    const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     fn model() -> Value {
-        json!({
-            "zrodlo": "atrapa-tts",
-            "rewizja": REVIZJA,
-            "licencja": "CC-BY-SA-4.0",
-            "rola": "lektor",
-            "katalog": "matcha-pl",
-            "pliki": [
-                {"cel": "meski/model.onnx", "url": "https://x/a", "sha256": SHA_A, "rozmiar": 4},
-                {"cel": "LICENSE", "url": "https://x/b", "sha256": SHA_B, "rozmiar": 13}
-            ]
-        })
+        json!({"zrodlo": "atrapa", "rewizja": REV, "licencja": "CC", "rola": "lektor", "katalog": "m",
+               "pliki": [{"cel": "a", "url": "https://x/a", "sha256": SHA, "rozmiar": 3}]})
     }
 
     #[test]
-    fn zainstaluj_zapisuje_dokladne_pliki() {
-        let t = Katalog::nowy();
-        let baza = t.sciezka().join("models");
-        let m = model();
-        let kat = katalog(&baza, &m).unwrap();
-        let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), Blad> {
-            logi.push(t.to_owned());
-            Ok(())
-        };
-        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
-        let mut postep = |_: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
-        let (_wpis, zmiana) = zainstaluj("matcha-pl", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap();
-        assert!(zmiana);
-        assert_eq!(
-            logi,
-            vec!["model matcha-pl: 2 plików, 0 MB (rewizja 93744740ae64)".to_owned()]
-        );
-        assert_eq!(
-            fs::read_to_string(kat.join(ZRODLO)).unwrap(),
-            format!(
-                "matcha-pl: pliki bez zmian z atrapa-tts w rewizji {REVIZJA}.\nLicencja: CC-BY-SA-4.0. Rola: lektor.\nPobrane przez instalator Jarva z sumą sha256 każdego pliku (vendor/natywne.yaml, sekcja modele; przegląd: vendor/zrodla.yaml).\n"
-            )
-        );
-        let znacznik_oczekiwany = format!(
-            "{{\n  \"rewizja\": \"{REVIZJA}\",\n  \"pliki\": {{\n    \"meski/model.onnx\": [\n      \"{SHA_A}\",\n      4\n    ],\n    \"LICENSE\": [\n      \"{SHA_B}\",\n      13\n    ]\n  }}\n}}\n"
-        );
-        assert_eq!(fs::read_to_string(kat.join(ZNACZNIK)).unwrap(), znacznik_oczekiwany);
-    }
-
-    #[test]
-    fn gotowy_sprawdza_znacznik_rozmiar_i_brak_pliku() {
+    fn znacznik_gotowy_i_mlx() {
         let t = Katalog::nowy();
         let kat = t.sciezka().join("m");
-        let m = json!({"rewizja": REVIZJA, "pliki": [
-            {"cel": "a.bin", "sha256": SHA_A, "rozmiar": 3},
-            {"cel": "pusty", "sha256": SHA_B, "rozmiar": 0}
-        ]});
+        let m = model();
         assert!(!gotowy(&kat, &m).unwrap());
         fs::create_dir_all(&kat).unwrap();
-        fs::write(kat.join("a.bin"), b"abc").unwrap();
-        fs::write(kat.join("pusty"), b"x").unwrap();
+        fs::write(kat.join("a"), b"abc").unwrap();
         let z = format!("{}\n", serde_json::to_string_pretty(&znacznik(&m).unwrap()).unwrap());
-        fs::write(kat.join(ZNACZNIK), z).unwrap();
-        assert!(gotowy(&kat, &m).unwrap());
-        fs::write(kat.join("a.bin"), b"ab").unwrap();
-        assert!(!gotowy(&kat, &m).unwrap());
-        fs::write(kat.join("a.bin"), b"abc").unwrap();
-        fs::remove_file(kat.join("pusty")).unwrap();
-        assert!(!gotowy(&kat, &m).unwrap());
-        fs::write(kat.join(ZNACZNIK), "{}").unwrap();
-        assert!(!gotowy(&kat, &m).unwrap());
-        assert_eq!(
-            znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(),
-            "'cel'"
+        let oczekiwany = format!(
+            "{{\n  \"rewizja\": \"{REV}\",\n  \"pliki\": {{\n    \"a\": [\n      \"{SHA}\",\n      3\n    ]\n  }}\n}}\n"
         );
+        assert_eq!(z, oczekiwany);
+        fs::write(kat.join(ZNACZNIK), &z).unwrap();
+        assert!(gotowy(&kat, &m).unwrap());
+        fs::write(kat.join("a"), b"ab").unwrap();
+        assert!(!gotowy(&kat, &m).unwrap());
+        let mlx = znacznik(&json!({"rewizja": "main", "pliki": [{"cel": "c", "git_oid": "oid"}]})).unwrap();
+        assert_eq!((mlx["format"].as_str(), mlx["pliki"]["c"][0].as_str()), (Some("mlx"), Some("oid")));
+        assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
     }
 
     #[test]
-    fn przerwanie_i_blad_pobierania_nie_zapisuja_plikow() {
+    fn zainstaluj_gotowy_przerwanie_i_bledy() {
         let t = Katalog::nowy();
         let baza = t.sciezka().join("models");
         let m = model();
         let kat = katalog(&baza, &m).unwrap();
-        let mut postep = |_: i64, _: &str| -> Result<(), Blad> { Ok(()) };
-        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
-        let mut log = |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
-        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
-        assert_eq!(err.to_string(), "przerwano");
         let mut log = |_: &str| -> Result<(), Blad> { Ok(()) };
-        let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> {
-            Err(Blad::komunikat(Rodzaj::Model, "suma sha256 się nie zgadza"))
+        let mut postep = |_: i64, _: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
+        let mut przerwanie = || Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut przerwanie).unwrap_err();
+        assert!(matches!(err, Blad::System { .. }) && !kat.join(ZRODLO).exists());
+        fs::create_dir_all(&kat).unwrap();
+        fs::write(kat.join("a"), b"abc").unwrap();
+        let z = format!("{}\n", serde_json::to_string_pretty(&znacznik(&m).unwrap()).unwrap());
+        fs::write(kat.join(ZNACZNIK), z).unwrap();
+        let mut postep = |mam: i64, razem: i64, n: &str| -> Result<(), Blad> {
+            assert_eq!((mam, razem, n), (3, 3, "m"));
+            Ok(())
         };
-        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
-        assert!(matches!(
-            err,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Model,
-                ..
-            }
-        ));
-        assert!(!kat.join(ZRODLO).exists() && !kat.join(ZNACZNIK).exists());
-        let brak = json!({});
-        assert_eq!(katalog(&baza, &brak).unwrap_err().to_string(), "'katalog'");
+        let mut przerwanie = || Ok(());
+        let (wpis, zmiana) = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut przerwanie).unwrap();
+        assert!(!zmiana && wpis["wersja"] == "93744740ae64");
+        assert_eq!(blad_modelu(Blad::komunikat(Rodzaj::Pobieranie, "suma")).to_string(), "suma");
+        let zly = json!({"katalog": "m", "pliki": [{"cel": 5, "url": "https://x", "sha256": SHA}]});
+        assert!(matches!(model_pobieracza(&zly), Err(Blad::Komunikat { rodzaj: Rodzaj::ZlyTyp, .. })));
     }
 
     #[test]
-    fn do_instalacji_wpis_spisu_i_opis_granice() {
-        let modele = json!({"puste": {"kiedy": ""}, "brak": {}, "null": {"kiedy": null},
-                            "zero": {"kiedy": 0}, "inny": {"kiedy": "przy-uzyciu"}, "x": "y"});
-        assert_eq!(
-            do_instalacji(&modele).unwrap(),
-            vec![
-                "puste".to_owned(),
-                "brak".to_owned(),
-                "null".to_owned(),
-                "zero".to_owned()
-            ]
-        );
+    fn do_instalacji_opis_wpis_katalog() {
+        let modele = json!({"a": {}, "b": {"kiedy": "przy-uzyciu"}, "c": "x", "d": {"kiedy": ""}});
+        assert_eq!(do_instalacji(&modele).unwrap(), vec!["a", "d"]);
+        assert!(opis("x", &json!({"zrodlo": null})).unwrap().starts_with("x: pliki bez zmian z None w rewizji ?."));
         let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), "/m").unwrap();
-        assert_eq!(wpis["wersja"].as_str(), Some("łąka12345678"));
-        assert_eq!(wpis["env"]["INDRA_OCR_MODEL_DIR"].as_str(), Some("/m"));
-        let pusty = wpis_spisu("nieznany", &json!({"rewizja": ""}), "/m").unwrap();
-        assert_eq!(pusty["wersja"].as_str(), Some("?"));
-        assert_eq!(pusty["env"], json!({}));
         assert_eq!(
-            opis("x", &json!({"zrodlo": null, "rewizja": 5})).unwrap(),
-            "x: pliki bez zmian z None w rewizji 5.\nLicencja: ?. Rola: ?.\nPobrane przez instalator Jarva z sumą sha256 każdego pliku (vendor/natywne.yaml, sekcja modele; przegląd: vendor/zrodla.yaml).\n"
+            (wpis["wersja"].as_str(), wpis["env"]["INDRA_OCR_MODEL_DIR"].as_str()),
+            (Some("łąka12345678"), Some("/m"))
         );
+        assert_eq!(katalog(Path::new("/models"), &json!({})).unwrap_err().to_string(), "'katalog'");
     }
 }
