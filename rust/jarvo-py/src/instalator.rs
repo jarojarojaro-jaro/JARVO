@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use jarvo_rdzen::instalator as rdzen;
 use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
@@ -341,12 +342,59 @@ struct SladWyjatku {
     slad: String,
 }
 
+fn zapisz_wyjatek(
+    py: Python<'_>,
+    blad: &RefCell<Option<PyErr>>,
+    slad_txt: &RefCell<Option<SladWyjatku>>,
+    e: PyErr,
+    wymuszona: Option<Kategoria>,
+) -> BladI {
+    if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) {
+        *blad.borrow_mut() = Some(e);
+        *slad_txt.borrow_mut() = None;
+        return BladI::Obcy;
+    }
+    let slad = slad_wyjatku(py, &e);
+    let typ = e
+        .get_type(py)
+        .name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "Exception".to_owned());
+    let tekst = e
+        .value(py)
+        .str()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let kategoria = wymuszona.unwrap_or_else(|| {
+        if e.is_instance_of::<PyImportError>(py) {
+            Kategoria::ImportError
+        } else if e.is_instance_of::<PyOSError>(py) {
+            Kategoria::OSError
+        } else if e.is_instance_of::<PyValueError>(py) {
+            Kategoria::ValueError
+        } else if e.is_instance_of::<PyKeyError>(py) {
+            Kategoria::KeyError
+        } else if typ == "BladNodeFloty" {
+            Kategoria::BladNodeFloty
+        } else {
+            Kategoria::Inny
+        }
+    });
+    *blad.borrow_mut() = Some(e);
+    *slad_txt.borrow_mut() = slad.map(|slad| SladWyjatku {
+        typ: typ.clone(),
+        tekst: tekst.clone(),
+        slad,
+    });
+    BladI::Wyjatek { typ, kategoria, tekst }
+}
+
 struct Adapter<'py> {
     py: Python<'py>,
     ot: Bound<'py, PyAny>,
     log_py: Option<Bound<'py, PyAny>>,
-    blad: RefCell<Option<PyErr>>,
-    slad_txt: RefCell<Option<SladWyjatku>>,
+    blad: Rc<RefCell<Option<PyErr>>>,
+    slad_txt: Rc<RefCell<Option<SladWyjatku>>>,
 }
 
 impl<'py> Adapter<'py> {
@@ -355,51 +403,13 @@ impl<'py> Adapter<'py> {
             py,
             ot,
             log_py,
-            blad: RefCell::new(None),
-            slad_txt: RefCell::new(None),
+            blad: Rc::new(RefCell::new(None)),
+            slad_txt: Rc::new(RefCell::new(None)),
         }
     }
 
     fn zapisz_blad(&self, e: PyErr, wymuszona: Option<Kategoria>) -> BladI {
-        let py = self.py;
-        if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) {
-            *self.blad.borrow_mut() = Some(e);
-            *self.slad_txt.borrow_mut() = None;
-            return BladI::Obcy;
-        }
-        let slad = slad_wyjatku(py, &e);
-        let typ = e
-            .get_type(py)
-            .name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| "Exception".to_owned());
-        let tekst = e
-            .value(py)
-            .str()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let kategoria = wymuszona.unwrap_or_else(|| {
-            if e.is_instance_of::<PyImportError>(py) {
-                Kategoria::ImportError
-            } else if e.is_instance_of::<PyOSError>(py) {
-                Kategoria::OSError
-            } else if e.is_instance_of::<PyValueError>(py) {
-                Kategoria::ValueError
-            } else if e.is_instance_of::<PyKeyError>(py) {
-                Kategoria::KeyError
-            } else if typ == "BladNodeFloty" {
-                Kategoria::BladNodeFloty
-            } else {
-                Kategoria::Inny
-            }
-        });
-        *self.blad.borrow_mut() = Some(e);
-        *self.slad_txt.borrow_mut() = slad.map(|slad| SladWyjatku {
-            typ: typ.clone(),
-            tekst: tekst.clone(),
-            slad,
-        });
-        BladI::Wyjatek { typ, kategoria, tekst }
+        zapisz_wyjatek(self.py, self.blad.as_ref(), self.slad_txt.as_ref(), e, wymuszona)
     }
 
     fn slad_bledu(&self, blad: &BladI) -> String {
@@ -711,42 +721,13 @@ impl<'py> Adapter<'py> {
 struct NodeFlotyPy {
     modul: Py<PyAny>,
     log_py: Option<Py<PyAny>>,
-    blad: RefCell<Option<PyErr>>,
+    blad: Rc<RefCell<Option<PyErr>>>,
+    slad_txt: Rc<RefCell<Option<SladWyjatku>>>,
 }
 
 impl NodeFlotyPy {
     fn zapisz(&self, e: PyErr) -> BladI {
-        Python::attach(|py| {
-            if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) {
-                *self.blad.borrow_mut() = Some(e);
-                return BladI::Obcy;
-            }
-            let typ = e
-                .get_type(py)
-                .name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| "Exception".to_owned());
-            let tekst = e
-                .value(py)
-                .str()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let kategoria = if e.is_instance_of::<PyImportError>(py) {
-                Kategoria::ImportError
-            } else if e.is_instance_of::<PyOSError>(py) {
-                Kategoria::OSError
-            } else if e.is_instance_of::<PyValueError>(py) {
-                Kategoria::ValueError
-            } else if e.is_instance_of::<PyKeyError>(py) {
-                Kategoria::KeyError
-            } else if typ == "BladNodeFloty" {
-                Kategoria::BladNodeFloty
-            } else {
-                Kategoria::Inny
-            };
-            *self.blad.borrow_mut() = Some(e);
-            BladI::Wyjatek { typ, kategoria, tekst }
-        })
+        Python::attach(|py| zapisz_wyjatek(py, self.blad.as_ref(), self.slad_txt.as_ref(), e, None))
     }
 }
 
@@ -1602,7 +1583,8 @@ impl<'py> Swiat for Adapter<'py> {
         Ok(Some(Box::new(NodeFlotyPy {
             modul: modul.unbind(),
             log_py: self.log_py.as_ref().map(|l| Bound::clone(l).unbind()),
-            blad: RefCell::new(None),
+            blad: Rc::clone(&self.blad),
+            slad_txt: Rc::clone(&self.slad_txt),
         })))
     }
     fn manimgx_zainstaluj(&self, app: &Path, bin_floty: &Path, python: &Path) -> Result<Vec<String>, BladI> {
