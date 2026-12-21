@@ -339,8 +339,8 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
         return Ok(istniejacy.unbind());
     }
     let plik_pakietu = sciezka_z(&py.import("jarvo")?.getattr("__file__")?)?;
-    let plik_pakietu = system::realpath(plik_pakietu.as_os_str())
-        .unwrap_or_else(|_| system::pathlib(plik_pakietu.as_os_str()));
+    let plik_pakietu =
+        system::realpath(plik_pakietu.as_os_str()).unwrap_or_else(|_| system::pathlib(plik_pakietu.as_os_str()));
     let repo = rodzic_pathlib(&rodzic_pathlib(&plik_pakietu));
     let plik = sciezka_py(py, &rdzen::sciezka_wtyczki(&repo))?;
     let util = py.import("importlib.util")?;

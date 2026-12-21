@@ -84,16 +84,6 @@ fn czas_str<E: From<Blad>>(ts: Option<f64>, format: &str, brak: &str, zegar: &mu
     }
 }
 
-/// `_godz(ts)`: `%H:%M` czasu lokalnego albo pusty napis dla wartości fałszywej.
-fn godz<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
-    czas_str(ts, "%H:%M", "", zegar)
-}
-
-/// `_data(ts)`: `%Y-%m-%d %H:%M:%S` czasu lokalnego albo `-` dla wartości fałszywej.
-fn data<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
-    czas_str(ts, "%Y-%m-%d %H:%M:%S", "-", zegar)
-}
-
 /// `_trafien(n)`: `1 trafienie`, `2 trafienia` (bez 12–14), reszta `trafień`.
 fn trafien(n: i64) -> String {
     let m10 = n.rem_euclid(10);
@@ -143,11 +133,7 @@ pub fn tekst_dnia<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<
         .iter()
         .filter(|z| !matches!(pole(z, "stan").as_str(), Some("w_toku" | "pytanie")))
         .collect();
-    let mut naglowek = format!(
-        "Oś floty {}: {} zadań",
-        tekst_pythona(pole(d, "dzien")),
-        zadania.len()
-    );
+    let mut naglowek = format!("Oś floty {}: {} zadań", tekst_pythona(pole(d, "dzien")), zadania.len());
     if let Some(dni) = d.get("dni").and_then(Value::as_array).filter(|a| !a.is_empty()) {
         let pierwsze: Vec<String> = dni.iter().take(7).map(tekst_pythona).collect();
         naglowek.push_str(&format!(" (dni z wpisami: {}", pierwsze.join(", ")));
@@ -184,11 +170,7 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
     let q = pole(d, "q");
     let liczba_trafien = liczba(pole(d, "trafien"));
     let zadania = lista(pole(d, "zadania"));
-    let mut naglowek = format!(
-        "Oś floty, szukanie „{}”: {}",
-        tekst_pythona(q),
-        trafien(liczba_trafien)
-    );
+    let mut naglowek = format!("Oś floty, szukanie „{}”: {}", tekst_pythona(q), trafien(liczba_trafien));
     if liczba_trafien > zadania.len() as i64 {
         naglowek.push_str(&format!(" (pokazane {} najnowszych)", zadania.len()));
     }
@@ -203,11 +185,7 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
         if let Some(trafienie) = z.get("trafienie").and_then(Value::as_object).filter(|m| !m.is_empty()) {
             let pole_v = trafienie.get("pole").unwrap_or(&NIC);
             let tekst_v = trafienie.get("tekst").unwrap_or(&NIC);
-            w.push(format!(
-                "           {}: {}",
-                tekst_pythona(pole_v),
-                tekst_pythona(tekst_v)
-            ));
+            w.push(format!("           {}: {}", tekst_pythona(pole_v), tekst_pythona(tekst_v)));
         }
     }
     if !zadania.is_empty() {
@@ -219,11 +197,7 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
 pub fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
-    let mut w = vec![format!(
-        "{}  {}",
-        tekst_pythona(pole(z, "id")),
-        tekst_pythona(pole(z, "tytul"))
-    )];
+    let mut w = vec![format!("{}  {}", tekst_pythona(pole(z, "id")), tekst_pythona(pole(z, "tytul")))];
     w.push(format!(
         "rodzaj {} · agent {} · zlecił {} · kanał {} · stan {}",
         tekst_pythona(pole(z, "rodzaj")),
