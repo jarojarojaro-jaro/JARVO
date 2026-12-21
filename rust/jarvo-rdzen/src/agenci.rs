@@ -132,7 +132,7 @@ pub enum BladTla<E> {
 /// Zależności `uruchom_w_tle` (aktualizacja, instalator, odinstalowanie i `ot`).
 pub trait Tlo {
     type Blad: From<Blad> + BladWywolania;
-    fn uruchom(&mut self, u: &Uklad, log: &Path) -> Result<i32, BladTla<Self::Blad>>;
+    fn uruchom(&mut self, u: &Uklad, log: &Path) -> Result<Option<i32>, BladTla<Self::Blad>>;
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
 }
 
@@ -292,7 +292,7 @@ fn dodaj_aliasy(slowa: &mut HashSet<String>, aliasy: &Value) -> Result<(), Blad>
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", typ_pythona(inne)),
+                format!("Value after * must be an iterable, not {}", typ_pythona(inne)),
             ));
         }
     }
@@ -937,7 +937,7 @@ pub fn polecenie_wdroz<Z: ZaleznosciWdrozenia>(
 pub fn uruchom_w_tle<Z: Tlo>(u: &Uklad, z: &mut Z) -> Result<Option<i32>, Z::Blad> {
     let log = system::pathlib(u.logi.join(LOG).as_os_str());
     match z.uruchom(u, &log) {
-        Ok(pid) => Ok(Some(pid)),
+        Ok(pid) => Ok(pid),
         Err(BladTla::OsError(tekst)) => {
             let opis: String = format!("jarvo agent wdroz nie wystartował ({tekst})")
                 .chars()
@@ -1270,6 +1270,9 @@ mod testy {
         .unwrap();
         let zbior = zajete(&u).unwrap();
         assert!(zbior.contains("jarvo-alfa") && zbior.contains("alfa"));
+        fs::write(&flota, json!({"agents": [{"name": "x", "aliasy": 5}]}).to_string()).unwrap();
+        let blad = zajete(&u).unwrap_err();
+        assert_eq!(blad.to_string(), "Value after * must be an iterable, not int");
     }
 
     #[test]
@@ -1644,7 +1647,7 @@ mod testy {
     }
 
     struct TloTest {
-        wynik: Option<Result<i32, BladTla<BladTest>>>,
+        wynik: Option<Result<Option<i32>, BladTla<BladTest>>>,
         log: Option<PathBuf>,
         teraz: f64,
     }
@@ -1652,11 +1655,11 @@ mod testy {
     impl Tlo for TloTest {
         type Blad = BladTest;
 
-        fn uruchom(&mut self, _u: &Uklad, log: &Path) -> Result<i32, BladTla<Self::Blad>> {
+        fn uruchom(&mut self, _u: &Uklad, log: &Path) -> Result<Option<i32>, BladTla<Self::Blad>> {
             self.log = Some(log.to_path_buf());
             match self.wynik.take() {
                 Some(wynik) => wynik,
-                None => Ok(123),
+                None => Ok(Some(123)),
             }
         }
 
@@ -1694,6 +1697,12 @@ mod testy {
             teraz: 7.0,
         };
         assert!(uruchom_w_tle(&u, &mut z3).is_err());
+        let mut z4 = TloTest {
+            wynik: Some(Ok(None)),
+            log: None,
+            teraz: 8.0,
+        };
+        assert_eq!(uruchom_w_tle(&u, &mut z4).unwrap(), None);
     }
 
     #[test]

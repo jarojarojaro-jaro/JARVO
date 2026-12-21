@@ -291,8 +291,12 @@ struct TloPy {
 impl rdzen::Tlo for TloPy {
     type Blad = BladWywolania;
 
-    fn uruchom(&mut self, _u: &jarvo_rdzen::sciezki::Uklad, log: &Path) -> Result<i32, rdzen::BladTla<Self::Blad>> {
-        let wynik: PyResult<i32> = Python::attach(|py| {
+    fn uruchom(
+        &mut self,
+        _u: &jarvo_rdzen::sciezki::Uklad,
+        log: &Path,
+    ) -> Result<Option<i32>, rdzen::BladTla<Self::Blad>> {
+        let wynik: PyResult<Option<i32>> = Python::attach(|py| {
             let ot = self.ot_py.bind(py);
             let u_py = self.u_py.clone_ref(py);
             let aktualizacja = py.import("jarvo.aktualizacja")?;
@@ -307,7 +311,7 @@ impl rdzen::Tlo for TloPy {
             let env_podprocesu = odinstalowanie.getattr("env_podprocesu")?.call1((u_py, env_floty))?;
             let log_py = sciezka_py(py, log)?;
             ot.call_method1("uruchom_w_tle", (argv, env_podprocesu, log_py))?
-                .extract::<i32>()
+                .extract::<Option<i32>>()
         });
         match wynik {
             Ok(pid) => Ok(pid),
