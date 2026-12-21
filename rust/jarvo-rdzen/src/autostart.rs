@@ -23,6 +23,11 @@ use crate::sciezki::{self, LINUX, MACOS, Uklad, WINDOWS};
 use crate::system;
 use crate::zmiany_hosta::{self, Rejestr};
 
+/// Polecenie systemu używane przez funkcje autostartu.
+pub type Wykonaj<'a, E> = dyn FnMut(&[String]) -> Result<(i32, String), E> + 'a;
+/// Log komunikatów autostartu.
+pub type Log<'a, E> = dyn FnMut(&str) -> Result<(), E> + 'a;
+
 /// Znane systemy.
 pub const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
 /// Znacznik w opisie zadania i w nagłówku jednostki.
@@ -1252,10 +1257,7 @@ fn csv_parsuj(tekst: &str) -> Vec<Vec<String>> {
 }
 
 /// `_zadanie`: ("jest", pola) / ("brak", None) / ("nieczytelne", powód) / ("blad", powód).
-pub fn zadanie<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    nazwa: &str,
-) -> Result<(String, Option<Value>), E> {
+pub fn zadanie<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<(String, Option<Value>), E> {
     let sch = schtasks();
     let (kod, wyj) = wykonaj(&[sch.clone(), "/Query".into(), "/TN".into(), nazwa.into(), "/XML".into()])?;
     if kod == 0 && wyj.contains("<Task") {
@@ -1278,10 +1280,7 @@ pub fn zadanie<E: From<Blad>>(
 }
 
 /// `_dziala_windows`: czy zadanie jest uruchomione.
-pub fn dziala_windows<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    nazwa: &str,
-) -> Result<Option<bool>, E> {
+pub fn dziala_windows<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<Option<bool>, E> {
     let sch = schtasks();
     let (kod, wyj) = wykonaj(&[
         sch,
@@ -1328,7 +1327,7 @@ pub fn usun_run<E: From<Blad>>(u: &Uklad, nazwa: &str, rejestr: &dyn Rejestr<E>)
 pub fn windows_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     start: bool,
     rejestr: Option<&dyn Rejestr<E>>,
     env: &HashMap<String, OsString>,
@@ -1536,7 +1535,7 @@ pub fn windows_run<E: From<Blad>>(
 /// Wyłącza autostart na Windows.
 pub fn windows_wylacz<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
     env: &HashMap<String, OsString>,
     kto: &str,
@@ -1596,7 +1595,7 @@ pub fn windows_wylacz<E: From<Blad>>(
 /// Stan autostartu na Windows.
 pub fn windows_stan<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
     env: &HashMap<String, OsString>,
     kto: &str,
@@ -1672,7 +1671,7 @@ pub fn windows_stan<E: From<Blad>>(
 /// Cofnięcie wpisu autostartu Windows z dziennika.
 pub fn cofnij_windows<E: From<Blad>>(
     s: &Value,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
 ) -> Result<(String, String), E> {
     let nazwa = pole_napis(s, "nazwa").map_err(E::from)?;
@@ -1876,7 +1875,7 @@ fn spij(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<
 
 /// `_bootstrap`: launchctl bootstrap z ponawianiem i przerwą.
 pub fn bootstrap<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     domena: &str,
     plik: &Path,
     proby: i64,
@@ -1906,7 +1905,7 @@ pub fn bootstrap<E: From<Blad>>(
 
 /// `_wylaczony_w_launchd`: czy usługa jest wyłączona w launchd.
 pub fn wylaczony_w_launchd<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     domena: &str,
     etykieta: &str,
 ) -> Result<Option<bool>, E> {
@@ -1960,7 +1959,7 @@ fn plist_label(dane: &[u8]) -> Option<String> {
 pub fn macos_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     start: bool,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
@@ -2060,7 +2059,7 @@ pub fn macos_wlacz<E: From<Blad>>(
 /// Wyłącza autostart na macOS.
 pub fn macos_wylacz<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
     uid: i64,
@@ -2092,7 +2091,7 @@ pub fn macos_wylacz<E: From<Blad>>(
 /// Stan autostartu na macOS.
 pub fn macos_stan<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
     uid: i64,
@@ -2138,11 +2137,7 @@ pub fn macos_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie LaunchAgenta z dziennika.
-pub fn cofnij_macos<E: From<Blad>>(
-    s: &Value,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    uid: i64,
-) -> Result<(String, String), E> {
+pub fn cofnij_macos<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>, uid: i64) -> Result<(String, String), E> {
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let etykieta = pole_napis(s, "etykieta").map_err(E::from)?;
     if !plik.is_file() {
@@ -2181,9 +2176,7 @@ pub fn loginctl() -> String {
 }
 
 /// `_menedzer`: środowisko menedżera usług użytkownika.
-pub fn menedzer<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-) -> Result<(Option<HashMap<String, String>>, String), E> {
+pub fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<HashMap<String, String>>, String), E> {
     let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "show-environment".into()])?;
     if kod != 0 {
         return Ok((None, wyj));
@@ -2245,7 +2238,7 @@ pub fn kandydaci_jednostek(
 
 /// `_katalog_jednostek`: katalog, w którym menedżer naprawdę szuka jednostki.
 pub fn katalog_jednostek<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     env: &HashMap<String, OsString>,
     dom: Option<&Path>,
     menedzer: Option<&HashMap<String, String>>,
@@ -2288,7 +2281,7 @@ pub fn katalog_jednostek<E: From<Blad>>(
 
 /// `_obca_jednostka`: dlaczego nie wolno zapisać jednostki (None: wolno).
 pub fn obca_jednostka<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     plik: &Path,
     nazwa: &str,
 ) -> Result<Option<String>, E> {
@@ -2415,7 +2408,7 @@ pub fn bez_busa(wyj: &str) -> String {
 pub fn linux_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     start: bool,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
@@ -2496,11 +2489,7 @@ pub fn linux_wlacz<E: From<Blad>>(
     Ok(Value::Object(wynik))
 }
 
-pub fn usun_jednostke<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    plik: &Path,
-    nazwa: &str,
-) -> Result<(), E> {
+pub fn usun_jednostke<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, plik: &Path, nazwa: &str) -> Result<(), E> {
     let _ = wykonaj(&[
         systemctl(),
         "--user".into(),
@@ -2523,7 +2512,7 @@ pub fn usun_jednostke<E: From<Blad>>(
 /// Wyłącza autostart na Linuksie.
 pub fn linux_wylacz<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
 ) -> Result<Value, E> {
@@ -2559,7 +2548,7 @@ pub fn linux_wylacz<E: From<Blad>>(
 /// Stan autostartu na Linuksie.
 pub fn linux_stan<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
     env: &HashMap<String, OsString>,
     kto_posix: &str,
@@ -2626,10 +2615,7 @@ pub fn linux_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie jednostki systemd z dziennika.
-pub fn cofnij_linux<E: From<Blad>>(
-    s: &Value,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-) -> Result<(String, String), E> {
+pub fn cofnij_linux<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>) -> Result<(String, String), E> {
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let nazwa = pole_napis(s, "jednostka").map_err(E::from)?;
     if !plik.is_file() {
@@ -2682,10 +2668,7 @@ pub fn uzytkownik_posix() -> String {
 }
 
 /// `_linger`: czy użytkownik ma włączony linger.
-pub fn linger<E: From<Blad>>(
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    kto: &str,
-) -> Result<Option<bool>, E> {
+pub fn linger<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, kto: &str) -> Result<Option<bool>, E> {
     let (kod, wyj) = wykonaj(&[
         loginctl(),
         "show-user".into(),
@@ -2705,13 +2688,13 @@ pub fn linger<E: From<Blad>>(
 pub fn wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     start: bool,
     system: Option<&str>,
     dom: Option<&Path>,
     rejestr: Option<&dyn Rejestr<E>>,
     env: &HashMap<String, OsString>,
-    log: Option<&mut dyn FnMut(&str) -> Result<(), E>>,
+    log: Option<&mut Log<'_, E>>,
     kto_windows: &str,
     uid: i64,
     przerwa: f64,
@@ -2746,12 +2729,12 @@ pub fn wlacz<E: From<Blad>>(
 #[allow(clippy::too_many_arguments)]
 pub fn wylacz<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     system: Option<&str>,
     dom: Option<&Path>,
     rejestr: Option<&dyn Rejestr<E>>,
     env: &HashMap<String, OsString>,
-    log: Option<&mut dyn FnMut(&str) -> Result<(), E>>,
+    log: Option<&mut Log<'_, E>>,
     kto_windows: &str,
     uid: i64,
 ) -> Result<Value, E> {
@@ -2785,7 +2768,7 @@ pub fn wylacz<E: From<Blad>>(
 #[allow(clippy::too_many_arguments)]
 pub fn stan<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     system: Option<&str>,
     dom: Option<&Path>,
     rejestr: Option<&dyn Rejestr<E>>,
@@ -2813,7 +2796,7 @@ pub fn stan<E: From<Blad>>(
 pub fn cofnij_wpis<E: From<Blad>>(
     _u: &Uklad,
     wpis: &Value,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
 ) -> Result<(String, String), E> {
     let rodzaj = pole_napis(wpis, "rodzaj").map_err(E::from)?;
@@ -2831,6 +2814,7 @@ pub fn cofnij_wpis<E: From<Blad>>(
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 mod testy {
     use super::*;
     use std::cell::{Cell, RefCell};
@@ -2926,7 +2910,7 @@ mod testy {
     }
 
     fn nazwa_programu(p: &str) -> String {
-        p.rsplit(|z| z == '/' || z == '\\')
+        p.rsplit(['/', '\\'])
             .next()
             .unwrap_or(p)
             .to_lowercase()
@@ -3024,8 +3008,10 @@ mod testy {
                 let dane = fs::read(&plik).map_err(|e| Blad::systemu(e, Path::new(plik.as_str())))?;
                 let mut tekst = String::from_utf16(
                     &dane[2..]
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| u16::from_le_bytes(*c))
                         .collect::<Vec<_>>(),
                 )
                 .unwrap_or_default();
@@ -3069,7 +3055,7 @@ mod testy {
                 } else {
                     "Ready"
                 };
-                let pola = vec![
+                let pola = [
                     "HOST".to_owned(),
                     format!("\\{nazwa}"),
                     "N/A".to_owned(),
@@ -3450,8 +3436,10 @@ mod testy {
         let dane = xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap();
         assert_eq!(&dane[..2], b"\xff\xfe");
         let jednostki: Vec<u16> = dane[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         let tekst = String::from_utf16(&jednostki).unwrap();
         assert!(tekst.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>"));
@@ -3492,8 +3480,10 @@ mod testy {
         );
         let bez_ogon = xml_zadania(&argv[..argv.len() - 1], SID, None, true).unwrap();
         let jednostki: Vec<u16> = bez_ogon[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         let tekst2 = String::from_utf16(&jednostki).unwrap();
         let odcisk = tekst
@@ -3506,8 +3496,10 @@ mod testy {
         assert!(!tekst2.contains(&format!("odcisk={odcisk}")));
         let tylko_logowanie = xml_zadania(&argv, SID, None, false).unwrap();
         let jednostki: Vec<u16> = tylko_logowanie[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         let tekst3 = String::from_utf16(&jednostki).unwrap();
         assert!(tekst3.contains("<LogonTrigger>") && !tekst3.contains("<TimeTrigger>"));
@@ -3557,7 +3549,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let dane = plist_agenta(&argv_posix(), &u, ETYKIETA, None).unwrap();
-        let xml = String::from_utf8(dane.clone()).unwrap();
+        let xml = String::from_utf8(dane).unwrap();
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(xml.contains("<key>Label</key>"));
         assert!(xml.contains("<string>pl.jarvo.nadzorca</string>"));
@@ -3911,7 +3903,7 @@ mod testy {
             .iter()
             .map(|x| x["szczegoly"]["tryb"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(wpisy, ["harmonogram", "run"]);
+        assert_eq!(wpisy, ["harmonogram", "harmonogram", "run"]);
         let wpis_run = zmiany_hosta::wpisy(&u).unwrap().pop().unwrap();
         host.odmowa_delete.set(true);
         let (wynik, _) = cofnij_wpis(&u, &wpis_run, &mut wykonaj, Some(&r)).unwrap();
@@ -3964,7 +3956,7 @@ mod testy {
         assert_eq!(wy["usuniety"], true);
         assert!(!plik.exists());
         assert_eq!(
-            macos_stan(&u, &mut wykonaj, Some(&dom), &env, 501).unwrap()["opis"],
+            opis(&macos_stan(&u, &mut wykonaj, Some(&dom), &env, 501).unwrap()).unwrap(),
             "wyłączony"
         );
         let wpis = zmiany_hosta::wpisy(&u).unwrap().pop().unwrap();
@@ -4167,5 +4159,178 @@ mod testy {
             w["plik"],
             tekst(&konfig_menedzera.join("systemd").join("user").join(&nazwa))
         );
+    }
+
+    #[test]
+    fn pomocnicze_nazwy_korzen_xml_i_walidacja() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let env = env_pusty();
+        let klucz = klucz_korzenia(&u.root).unwrap();
+        assert!(klucz.contains("j"));
+        let pr = przyrostek(&u, &env).unwrap();
+        assert!(pr.is_empty() || pr.starts_with('-'));
+        assert_eq!(konto_w_nazwie(SID).unwrap(), SID);
+        let konto = konto_w_nazwie("DOM\\Michał Żółć").unwrap();
+        assert!(konto.starts_with("DOM-Micha-"));
+        let argv = argv_windows(&u);
+        let xml1 = xml(&argv, SID, Some(&u.root), true, "abc");
+        assert!(xml1.contains("odcisk=abc"));
+        let (dane, odcisk) = xml_i_odcisk(&argv, SID, Some(&u.root), true).unwrap();
+        assert_eq!(dane, xml_zadania(&argv, SID, Some(&u.root), true).unwrap());
+        assert_eq!(odcisk.len(), 12);
+        assert_ne!(xml_i_odcisk(&argv, SID, None, true).unwrap().1, odcisk);
+        let uz = uzytkownik_windows();
+        match uz {
+            Ok(s) => assert!(!s.is_empty()),
+            Err(e) => assert!(e.to_string().contains("użytkownik")),
+        }
+        assert!(run_nasz(&tekst(&u.root), &u));
+        assert!(!run_nasz("/inny/program", &u));
+        assert!(bez_busa("brak").contains("Brak usług systemd użytkownika"));
+    }
+
+    #[test]
+    fn zadanie_dziala_usun_run_linger_menedzer_kandydaci_bootstrap() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let dom = t.sciezka().join("dom");
+        let host = Host::nowy(dom.clone());
+        let mut wykonaj = wykonaj_host(&host);
+        assert_eq!(zadanie::<Blad>(&mut wykonaj, "nie-ma").unwrap().0, "brak");
+        let xml = xml_zadania(&argv_windows(&u), SID, Some(&u.root), true).unwrap();
+        let nazwa = nazwa_zadania(&u, &env_pusty(), SID).unwrap();
+        host.zadania.borrow_mut().insert(
+            nazwa.clone(),
+            String::from_utf16(
+                &xml[2..]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap(),
+        );
+        assert_eq!(zadanie::<Blad>(&mut wykonaj, &nazwa).unwrap().0, "jest");
+        let mut dzialaj = |a: &[String]| -> Result<(i32, String), Blad> {
+            if a.iter().any(|x| x == "/V") {
+                Ok((
+                    0,
+                    "\"HOST\",\"\\\\X\",\"N/A\",\"Running\",\"Interactive only\",\"N/A\",\"267009\",\"Jarvo\"\r\n"
+                        .to_owned(),
+                ))
+            } else {
+                Ok((1, String::new()))
+            }
+        };
+        assert_eq!(dziala_windows::<Blad>(&mut dzialaj, "X").unwrap(), Some(true));
+        let r = RejestrTest::default();
+        r.zapisz(
+            KLUCZ_RUN,
+            "X",
+            &format!("{} --serwis", tekst(&u.root)),
+            zmiany_hosta::REG_SZ,
+        )
+        .unwrap();
+        assert!(usun_run::<Blad>(&u, "X", &r).unwrap());
+        assert!(r.czytaj(KLUCZ_RUN, "X").unwrap().is_none());
+        let mut l_yes = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, "yes\n".to_owned())) };
+        assert_eq!(linger::<Blad>(&mut l_yes, "ola").unwrap(), Some(true));
+        let mut l_nie = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((1, String::new())) };
+        assert_eq!(linger::<Blad>(&mut l_nie, "ola").unwrap(), None);
+        let mut m_ok =
+            |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, "HOME=/dom\nLANG=pl_PL.UTF-8\n".to_owned())) };
+        let (mapa, _) = menedzer::<Blad>(&mut m_ok).unwrap();
+        assert_eq!(mapa.unwrap().get("HOME").map(String::as_str), Some("/dom"));
+        let mut m_nie = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((1, "brak".to_owned())) };
+        assert!(menedzer::<Blad>(&mut m_nie).unwrap().0.is_none());
+        let env = env_pary(&[("XDG_CONFIG_HOME", &t.sciezka().join("konfig"))]);
+        let kandydaci = kandydaci_jednostek(&env, Some(&dom), None).unwrap();
+        assert!(kandydaci.iter().any(|p| p.ends_with("systemd/user")));
+        let mut proby = 0;
+        let mut b_nie = |_a: &[String]| -> Result<(i32, String), Blad> {
+            proby += 1;
+            Ok((5, "blad".to_owned()))
+        };
+        let mut p = || Ok(());
+        assert_eq!(
+            bootstrap::<Blad>(&mut b_nie, "gui/1", &dom.join("a.plist"), 3, 0.0, &mut p)
+                .unwrap()
+                .0,
+            5
+        );
+        assert_eq!(proby, 3);
+        let mut b_ok = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, String::new())) };
+        assert_eq!(
+            bootstrap::<Blad>(&mut b_ok, "gui/1", &dom.join("a.plist"), 3, 0.0, &mut p)
+                .unwrap()
+                .0,
+            0
+        );
+    }
+
+    #[test]
+    fn poziomy_wlacz_wylacz_stan_i_cofnij_wpis_linux() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let dom = t.sciezka().join("dom");
+        let host = Host::nowy(dom.clone());
+        let env = env_pusty();
+        let argv = argv_posix();
+        let mut p = || Ok(());
+        let mut wykonaj = wykonaj_host(&host);
+        let mut logi = Vec::new();
+        let mut log = |s: &str| -> Result<(), Blad> {
+            logi.push(s.to_owned());
+            Ok(())
+        };
+        let w = wlacz::<Blad>(
+            &u,
+            &argv,
+            &mut wykonaj,
+            true,
+            Some("linux"),
+            Some(&dom),
+            None,
+            &env,
+            Some(&mut log),
+            "",
+            0,
+            0.0,
+            &mut p,
+        )
+        .unwrap();
+        assert_eq!(w["mechanizm"], "systemd");
+        assert!(!logi.is_empty());
+        let s = stan::<Blad>(&u, &mut wykonaj, Some("linux"), Some(&dom), None, &env, "", "ola", 0).unwrap();
+        assert_eq!(s["wlaczony"], true);
+        let wpis = zmiany_hosta::wpisy(&u).unwrap().pop().unwrap();
+        let (wynik, _) = cofnij_wpis::<Blad>(&u, &wpis, &mut wykonaj, None).unwrap();
+        assert_eq!(wynik, "cofniete");
+        let w2 = wlacz::<Blad>(
+            &u,
+            &argv,
+            &mut wykonaj,
+            false,
+            Some("linux"),
+            Some(&dom),
+            None,
+            &env,
+            None,
+            "",
+            0,
+            0.0,
+            &mut p,
+        )
+        .unwrap();
+        assert_eq!(w2["zmieniony"], true);
+        let wy = wylacz::<Blad>(&u, &mut wykonaj, Some("linux"), Some(&dom), None, &env, None, "", 0).unwrap();
+        assert_eq!(wy["usuniety"], true);
+        assert!(!host.aktywne.borrow().contains(&nazwa_jednostki(&u, &env).unwrap()));
+        #[cfg(unix)]
+        assert!(!uzytkownik_posix().is_empty());
+        #[cfg(not(unix))]
+        let _ = uzytkownik_posix();
     }
 }

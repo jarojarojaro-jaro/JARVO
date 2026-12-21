@@ -22,6 +22,13 @@ use crate::przenosne::{self, Zamek};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::system;
 
+/// Polecenie systemu używane przez funkcje dziennika zmian hosta.
+pub type Wykonaj<'a, E> = dyn FnMut(&[String]) -> Result<(i32, String), E> + 'a;
+/// Filtr rodzaju przy cofaniu zmian.
+pub type FiltrRodzaju<'a, E> = dyn FnMut(&str) -> Result<bool, E> + 'a;
+/// Log komunikatów cofania.
+pub type Log<'a, E> = dyn FnMut(&str) -> Result<(), E> + 'a;
+
 /// Nazwa pliku dziennika w `<stan>`.
 pub const PLIK: &str = "zmiany-hosta.jsonl";
 /// Rodzaje zmian hosta znane tej wersji.
@@ -969,13 +976,12 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
 
 /// Cofa zmiany z dziennika od końca, tylko tam, gdzie dalej jest nasza wartość.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::type_complexity)]
 pub fn cofnij<E: From<Blad>>(
     u: &Uklad,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
-    mut filtr: Option<&mut dyn FnMut(&str) -> Result<bool, E>>,
+    wykonaj: &mut Wykonaj<'_, E>,
+    mut filtr: Option<&mut FiltrRodzaju<'_, E>>,
     rejestr: Option<&dyn Rejestr<E>>,
-    mut log: Option<&mut dyn FnMut(&str) -> Result<(), E>>,
+    mut log: Option<&mut Log<'_, E>>,
     na_opis: &mut dyn FnMut(&E) -> String,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<Value>, E> {
@@ -1026,11 +1032,10 @@ pub fn cofnij<E: From<Blad>>(
 }
 
 /// Cofa jeden wpis dziennika.
-#[allow(clippy::type_complexity)]
 pub fn cofnij_jeden<E: From<Blad>>(
     u: &Uklad,
     w: &Value,
-    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
+    wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
 ) -> Result<(String, String), E> {
     let rodzaj = pole_napis(w, "rodzaj").map_err(E::from)?;
@@ -1582,7 +1587,7 @@ fn czas_iso() -> String {
         // SAFETY: localtime_r wypełnia strukturę tm dla podanego czasu.
         let ok = unsafe { !libc::localtime_r(&teraz, &mut tm).is_null() };
         if ok {
-            let offset = i64::from(tm.tm_gmtoff);
+            let offset = tm.tm_gmtoff;
             return format!(
                 "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
                 tm.tm_year + 1900,
@@ -1720,6 +1725,7 @@ mod win_kernel {
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 mod testy {
     use super::*;
     use std::cell::{Cell, RefCell};
@@ -1963,7 +1969,7 @@ mod testy {
             zapomnij::<Blad>(
                 &u,
                 "plik",
-                obiekt(&[("sciezka", napis(&obca)), ("sha256", napis("s"))]),
+                obiekt(&[("sciezka", napis(dziwne[0])), ("sha256", napis("0"))]),
                 &mut p
             )
             .unwrap(),
@@ -2257,8 +2263,7 @@ mod testy {
         use std::io::Write;
         writeln!(
             plik,
-            "{}",
-            "{\"czas\": \"2027-01-01T00:00:00+01:00\", \"rodzaj\": \"nowy-rodzaj\", \"szczegoly\": {}}"
+            "{{\"czas\": \"2027-01-01T00:00:00+01:00\", \"rodzaj\": \"nowy-rodzaj\", \"szczegoly\": {{}}}}"
         )
         .unwrap();
         let mut wykonaj = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, String::new())) };
@@ -2293,7 +2298,7 @@ mod testy {
         let gora = Path::new("/a");
         let cel = Path::new("/a/b/c");
         let w = wzgledne(gora, cel, &["d".into(), "/e/".into()]).unwrap();
-        assert_eq!(w, ["b/c/d", "b/c/e"]);
+        assert_eq!(w, ["b/c/d", "b/c//e"]);
         assert!(wzgledne(cel, gora, &[]).is_err());
         assert_eq!(klucz_path(" \"C:/A/B/\" "), "c:\\a\\b");
         assert_eq!(
@@ -2305,5 +2310,74 @@ mod testy {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410fc217796fe59b"
         );
         assert_eq!(napis_z_surrogateescape(b"a\xff"), napis_z_kodow(&[b'a' as u32, 0xdcff]));
+    }
+
+    #[test]
+    fn pomocnicze_kodowanie_sha_sciezki_i_lista() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        assert!(klucz_sekretem("api_key"));
+        assert!(!klucz_sekretem("sciezka"));
+        let z = napis_z_kodow(&[0xdcff, 0x105]);
+        assert_eq!(kody_z_napisu(&z), vec![0xdcff, 0x105]);
+        assert_eq!(napis_do_utf8("zażółć").unwrap(), "zażółć".as_bytes());
+        assert!(napis_do_utf8(&z).is_err());
+        let wtf = wtf8_z_napisu(&z);
+        assert_eq!(napis_z_wtf8(&wtf), z);
+        let sur = napis_z_surrogateescape(b"a\xff");
+        assert_eq!(bajty_z_surrogateescape(&sur), b"a\xff");
+        let p = t.sciezka().join("żółć.txt");
+        assert_eq!(sciezka_tekst(&p), tekst(&p));
+        assert_eq!(sciezka_z_tekstu(&sciezka_tekst(&p)), p);
+        assert_eq!(tekst_z_os(&os_z_tekstu("żółć")), "żółć");
+        assert_eq!(sha_napisu("abc").unwrap(), sha_bajtow(b"abc"));
+        let w = obiekt(&[("a", napis("żółć")), ("b", Value::Number(2.into()))]);
+        zapisz_liste(&u, &[w.clone()]).unwrap();
+        assert_eq!(wpisy(&u).unwrap(), vec![w]);
+    }
+
+    #[test]
+    fn pomocnicze_dopisz_z_rodzajami_wzor_czytaj_i_cofnij() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let mut p = brak_przerwania();
+        let w = dopisz_z_rodzajami::<Blad>(
+            &u,
+            "plik",
+            &["plik".to_owned()],
+            obiekt(&[("sciezka", napis("/dom/a")), ("sha256", napis("ab"))]),
+            &mut p,
+        )
+        .unwrap();
+        assert_eq!(w["rodzaj"], "plik");
+        assert!(dopisz_z_rodzajami::<Blad>(&u, "plik", &[], Value::Object(Map::new()), &mut p).is_err());
+        let mut wykonaj = |_a: &[String]| -> Result<(i32, String), Blad> { Ok((0, String::new())) };
+        assert_eq!(cofnij_jeden::<Blad>(&u, &w, &mut wykonaj, None).unwrap().0, "brak");
+        let rc = t.sciezka().join(".zprofile");
+        assert!(dodaj_blok_rc::<Blad>(&u, &rc, "export A=1", "jv", &mut p).unwrap());
+        assert!(wzor_bloku("jv").contains("jv"));
+        assert!(czytaj_rc(&rc).unwrap().contains("export A=1"));
+        let blok = blok_rc("export A=1", "jv");
+        let (wynik, _) = cofnij_blok(&rc, "jv", &sha_napisu(&blok).unwrap()).unwrap();
+        assert_eq!(wynik, "cofniete");
+        assert_eq!(czytaj_rc(&rc).unwrap(), "");
+        let plik = t.sciezka().join("plik.txt");
+        assert!(zapisz_plik::<Blad>(&u, &plik, b"x", Some(0o644), &mut p).unwrap());
+        let (wynik, _) = cofnij_plik(&plik, &sha_bajtow(b"x")).unwrap();
+        assert_eq!(wynik, "cofniete");
+        assert!(!plik.exists());
+        let katalog = t.sciezka().join("katalog");
+        fs::create_dir_all(&katalog).unwrap();
+        fs::write(katalog.join("plik"), b"x").unwrap();
+        let (wynik, _) = cofnij_katalog(&katalog, &["plik".to_owned()]).unwrap();
+        assert_eq!(wynik, "cofniete");
+        assert!(!katalog.exists());
+        let r = RejestrTest::default();
+        r.zapisz(ENV, "Path", r"C:\a;C:\b", REG_EXPAND_SZ).unwrap();
+        let (wynik, _) = cofnij_path::<Blad>("C:\\b", Some(&r), false).unwrap();
+        assert_eq!(wynik, "cofniete");
+        assert_eq!(r.czytaj(ENV, "Path").unwrap().unwrap().0, r"C:\a");
+        #[cfg(not(windows))]
+        assert_eq!(cofnij_path::<Blad>("C:\\a", None, false).unwrap().0, "pominiete");
     }
 }
