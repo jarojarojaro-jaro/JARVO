@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use crate::fundament::tekst::linie;
-use crate::przenosne::{Zamek, nowe_linie, zajety, zapisz_platformowo, zapisz_tekst};
+use crate::przenosne::{Zamek, nowe_linie, zajety, zamien};
 use crate::system;
 
 pub const PLIK_KONFIGURACJI: &str = "sesje.json";
@@ -437,17 +437,6 @@ fn tekst_linii_platformy(tekst: &str) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Owned(tekst.replace('\n', "\r\n"))
     } else {
         std::borrow::Cow::Borrowed(tekst)
-    }
-}
-
-fn zamien(z: &Path, na: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        fs::rename(z, na)
-    }
-    #[cfg(windows)]
-    {
-        system::windows::zamien(z, na)
     }
 }
 
@@ -1341,10 +1330,28 @@ pub fn zapisz_stan(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value,
     Ok(wynik)
 }
 
-/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez plik tymczasowy.
+/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez `.<nazwa>.<pid>.tmp`.
 pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
+    if let Some(katalog) = plik.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
+    }
+    let nazwa = plik.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", std::process::id()));
     let tekst = format!("{}\n", dumps(dane, false, false, Some(1)));
-    zapisz_platformowo(plik, &tekst)
+    let tekst = tekst_linii_platformy(&tekst);
+    let mut opcje = OpenOptions::new();
+    opcje.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opcje.mode(0o666);
+    }
+    let mut plik_tmp = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
+    plik_tmp
+        .write_all(tekst.as_bytes())
+        .map_err(Blad::bez_sciezki)?;
+    drop(plik_tmp);
+    zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik))
 }
 
 /// Czy proces o tym PID-zie działa (Unix: kill 0; Windows: OpenProcess).
@@ -3244,6 +3251,8 @@ pub fn zatrzymaj(
     }
     let skrzynka = skrzynka_path(w)?;
     let cel = skrzynka.join(PLIK_ZATRZYMAJ);
+    let nazwa = cel.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = cel.with_file_name(format!(".{nazwa}.{}.tmp", token_hex(8)));
     let mut d = Map::new();
     d.insert("id".to_owned(), Value::String(ident.clone()));
     d.insert(
@@ -3255,7 +3264,30 @@ pub fn zatrzymaj(
         tura.get("klucze").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
     );
     let tekst = dumps(&Value::Object(d), true, false, None);
-    zapisz_tekst(&cel, &tekst, None)?;
+    let wynik = (|| -> Result<(), Blad> {
+        let mut opcje = OpenOptions::new();
+        opcje.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opcje.mode(0o666);
+        }
+        let mut plik = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
+        plik.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
+        plik.sync_all().map_err(Blad::bez_sciezki)?;
+        drop(plik);
+        zamien(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))
+    })();
+    let sprzatanie = match fs::remove_file(&tmp) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Blad::systemu(e, &tmp)),
+    };
+    match (wynik, sprzatanie) {
+        (_, Err(e)) => return Err(e),
+        (Err(e), _) => return Err(e),
+        (Ok(()), Ok(())) => {}
+    }
     if z.proces_skrzynki(w, Some(&s))?.is_some() {
         return Ok(true);
     }
