@@ -471,10 +471,8 @@ pub fn zasady_sesji(argumenty: &[String]) -> String {
     for (i, a) in argumenty.iter().enumerate() {
         let sciezka = if a == "--append-system-prompt" && i + 1 < argumenty.len() {
             argumenty[i + 1].as_str()
-        } else if let Some(wartosc) = a.strip_prefix("--append-system-prompt=") {
-            wartosc
         } else {
-            ""
+            a.strip_prefix("--append-system-prompt=").unwrap_or_default()
         };
         if sciezka.is_empty() {
             continue;
@@ -665,10 +663,7 @@ pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
             .collect();
         let mut pelna = format!("{glowa}\n{}", tresc.join("\n\n"));
         if znakow(&pelna) as i64 > zostalo {
-            let odp = wpisy
-                .iter()
-                .rev()
-                .find(|x| typ_wpisu(x) == Some("asystent"));
+            let odp = wpisy.iter().rev().find(|x| typ_wpisu(x) == Some("asystent"));
             let tresc = match odp {
                 Some(x) if prawdziwa(x) => utnij(&tekst_wpisu(Some(x), None), 1000),
                 _ => "(bez odpowiedzi)".to_owned(),
@@ -886,7 +881,7 @@ mod testy {
     fn utnij_granice_i_tekst_wpisu() {
         assert_eq!(utnij("abc", 5), "abc");
         let z = utnij("abcdef", 0);
-        assert!(z.starts_with('a') && z.ends_with('b') && z.contains("wycięto 4"));
+        assert!(z.starts_with('a') && z.ends_with('f') && z.contains("wycięto 4"));
         let u = utnij(&format!("{}{}", "a".repeat(100), "b".repeat(100)), 60);
         assert!(u.starts_with("aaa") && u.ends_with("bbb") && u.contains("wycięto 170"));
         assert!(utnij(&"ż".repeat(200), 60).contains("wycięto"));

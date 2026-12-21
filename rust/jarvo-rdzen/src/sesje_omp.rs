@@ -6609,17 +6609,17 @@ mod testy {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&p)
             .unwrap();
         // SAFETY: deskryptor otwartego pliku.
-        assert_eq!(
-            unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-            0
-        );
+        let zablokowane = unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        assert_eq!(zablokowane, 0);
         let drugi = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&p)
             .unwrap();
         let mut prob = 0;
