@@ -111,7 +111,7 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
     if let Ok(f) = obj.extract::<f64>() {
         return Ok(Value::Number(
-            serde_json::Number::from_f64(f).unwrap_or_else(|| 0.into()),
+            serde_json::Number::from_f64(f).unwrap_or(serde_json::Number::from(0)),
         ));
     }
     let tekst = obj.str()?.to_string_lossy().into_owned();

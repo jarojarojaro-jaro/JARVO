@@ -383,15 +383,12 @@ pub fn adres_kanalu(u: &Uklad) -> (String, String) {
             0u32
         }
     };
-    let mut p = katalog_tymczasowy()
-        .join(format!("jarvo-{uid}-{s}"))
-        .join("nadzorca.sock");
-    for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
-        p = baza.join(format!("jarvo-{uid}-{s}")).join("nadzorca.sock");
-        if system::bajty(p.as_os_str()).len() <= MAKS_GNIAZDA {
-            break;
-        }
-    }
+    let bazy = [katalog_tymczasowy(), PathBuf::from("/tmp")];
+    let p = bazy
+        .iter()
+        .map(|baza| baza.join(format!("jarvo-{uid}-{s}")).join("nadzorca.sock"))
+        .find(|p| system::bajty(p.as_os_str()).len() <= MAKS_GNIAZDA)
+        .unwrap_or_else(|| bazy[1].join(format!("jarvo-{uid}-{s}")).join("nadzorca.sock"));
     (p.to_string_lossy().into_owned(), "AF_UNIX".to_owned())
 }
 
@@ -856,12 +853,11 @@ pub struct Zdarzenie {
 
 impl Zdarzenie {
     pub fn new() -> Self {
-        Zdarzenie {
-            stan: Mutex::new(false),
-            cv: Condvar::new(),
-        }
+        Zdarzenie::default()
     }
+}
 
+impl Zdarzenie {
     pub fn set(&self) {
         let mut s = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         *s = true;
@@ -1489,6 +1485,7 @@ pub fn odcisk_bsd(pid: i64) -> WynikOdcisk {
         unsafe extern "C" {
             fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
         }
+        // SAFETY: zerowana struktura C ma poprawną wartość początkową.
         let mut info: InfoBsd = unsafe { std::mem::zeroed() };
         let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
         // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
@@ -1585,6 +1582,7 @@ pub fn nazwa_procesu(pid: i64) -> Option<String> {
             unsafe extern "C" {
                 fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
             }
+            // SAFETY: zerowana struktura C ma poprawną wartość początkową.
             let mut info: InfoBsd = unsafe { std::mem::zeroed() };
             let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
             // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
@@ -4167,7 +4165,7 @@ impl Nadzorca {
             if odcisk_procesu(Some(pid)).as_deref() != Some(odcisk) {
                 continue;
             }
-            let launcher = wpis.get("launcher").map(jest_prawdziwa).unwrap_or(false) && WINDOWS;
+            let launcher = wpis.get("launcher").is_some_and(jest_prawdziwa) && WINDOWS;
             self.log(&format!(
                 "{nazwa}: proces {pid} po poprzednim nadzorcy dalej działa, zatrzymuję go"
             ));
