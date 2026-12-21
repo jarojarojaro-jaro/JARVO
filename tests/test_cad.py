@@ -458,3 +458,14 @@ def test_podglad_png_naprawde(tmp_path):
     w = cad.podglad(Path(r["pliki"]["glb"]["plik"]), png, cad.opcje_widoku(widok(rozmiar="400x300")))
     assert not w["bledy"] and w["info"]["wymiary_mm"] == [60, 40, 36]
     assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and png.stat().st_size > 5000
+
+
+def test_stan_w_osobnym_procesie_w_instalacji_natywnej(tmp_path):
+    """`cad.py stan` jako świeży proces z JARVO_ROOT: skrypt sam importuje wszystko, czego używa (importlib.util)."""
+    (tmp_path / "program").mkdir()
+    (tmp_path / "program" / "current.json").write_text(json.dumps({"app": str(REPO)}), encoding="utf-8")
+    skrypt = REPO / "shared" / "skills" / "warsztat-3d" / "scripts" / "cad.py"
+    p = subprocess.run([sys.executable, "-I", "-X", "utf8", str(skrypt), "stan"], capture_output=True, text=True,
+                       encoding="utf-8", env={**os.environ, "JARVO_ROOT": str(tmp_path)}, timeout=120)
+    assert "Traceback" not in p.stderr + p.stdout, p.stderr[-800:]
+    assert "silnik:" in p.stdout
