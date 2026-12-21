@@ -844,7 +844,7 @@ mod testy {
         let wynik = a.rozmowcy(Some(&wpisy), e2e(false)).unwrap();
         let klucze: Vec<&str> = wynik.iter().map(|r| r["klucz"].as_str().unwrap()).collect();
         assert_eq!(klucze, ["s:op", "f:jarvo", "s:gpu", "s:a", "s:b", "f:jarvo-hacker"]);
-        let puste = Agenci::nowy(t.sciezka().join("nie1.json"), t.sciezka().join("nie2.json"));
+        let mut puste = Agenci::nowy(t.sciezka().join("nie1.json"), t.sciezka().join("nie2.json"));
         assert_eq!(puste.lista(e2e(true)).unwrap(), Vec::<Value>::new());
         assert_eq!(puste.recenzent(), "jarvo");
     }

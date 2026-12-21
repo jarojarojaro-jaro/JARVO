@@ -181,12 +181,11 @@ fn modul_sasiada<'py>(py: Python<'py>, plik: &Path, nazwa: &str) -> PyResult<Bou
     let klucz = format!("jarvo_hq_{nazwa}");
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?;
-    if let Ok(d) = modules.cast::<PyDict>() {
-        if let Some(m) = d.get_item(klucz.as_str())?
-            && !m.is_none()
-        {
-            return Ok(m);
-        }
+    if let Ok(d) = modules.cast::<PyDict>()
+        && let Some(m) = d.get_item(klucz.as_str())?
+        && !m.is_none()
+    {
+        return Ok(m);
     }
     let sciezka = plik.with_file_name(format!("{nazwa}.py"));
     let util = py.import("importlib.util")?;
