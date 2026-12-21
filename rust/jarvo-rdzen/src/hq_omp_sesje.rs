@@ -2329,7 +2329,7 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
     };
     let klucz = path_string(&plik);
     let mut mapa = PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner());
-    let meta = match fs::metadata(&plik) {
+    let (_, ino, rozmiar) = match system::stat_pliku(&plik) {
         Ok(m) => m,
         Err(_) => {
             let mut v = podsumowanie_puste();
@@ -2339,8 +2339,6 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
             return Ok(v);
         }
     };
-    let ino = ino_z_meta(&meta);
-    let rozmiar = meta.len();
     let mut s = match mapa.get(&klucz) {
         Some(istniejacy) if istniejacy.ino == ino && rozmiar >= istniejacy.od => istniejacy.clone(),
         _ => StanSesji::nowy(ino),
@@ -2386,24 +2384,6 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
         m.insert("koszt_dzis".to_owned(), Value::from(koszt_dzis));
     }
     Ok(wynik)
-}
-
-fn ino_z_meta(meta: &fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_index().unwrap_or(0)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        0
-    }
 }
 
 /// Wartość ZMIENNA_SKRZYNKI procesu (Linux: /proc/<pid>/environ); bez /proc pusty tekst.

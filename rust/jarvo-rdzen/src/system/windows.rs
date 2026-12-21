@@ -137,6 +137,30 @@ pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
     }
 }
 
+/// Odpowiednik os.stat lub os.lstat. Stabilny Rust nie udostępnia jeszcze MetadataExt::file_index.
+pub fn informacje_pliku(
+    p: &Path,
+    podazaj: bool,
+) -> io::Result<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    let mut flagi = FILE_FLAG_BACKUP_SEMANTICS;
+    if !podazaj {
+        flagi |= FILE_FLAG_OPEN_REPARSE_POINT;
+    }
+    let plik = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(flagi)
+        .open(p)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: uchwyt pozostaje otwarty do końca odczytu, info jest zapisywalną strukturą wyniku.
+    wynik(unsafe { GetFileInformationByHandle(plik.as_raw_handle(), &mut info) })?;
+    Ok(info)
+}
+
+pub fn zloz_u64(hi: u32, lo: u32) -> u64 {
+    (u64::from(hi) << 32) | u64::from(lo)
+}
+
 /// Zmienia tylko atrybut odczytu na otwartym wpisie, bez ponownego rozwiązywania ścieżki.
 pub fn zdejmij_tylko_odczyt(plik: &File) -> io::Result<()> {
     use std::os::windows::fs::MetadataExt;

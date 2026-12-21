@@ -2664,24 +2664,6 @@ pub fn dyski_windows_core() -> Vec<PathBuf> {
     Vec::new()
 }
 
-#[cfg(windows)]
-fn liczba_dowiazan(p: &Path) -> Option<u32> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, GetFileInformationByHandle,
-    };
-    let plik = fs::OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(p)
-        .ok()?;
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: uchwyt żyje przez całe wywołanie, info jest zapisywalną strukturą wyniku.
-    let ok = unsafe { GetFileInformationByHandle(plik.as_raw_handle(), &mut info) };
-    (ok != 0).then_some(info.nNumberOfLinks)
-}
-
 /// `rozmiar_katalogu(katalog, widziane, wlasne)`.
 pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlasne: bool) -> Result<i64, BladI> {
     // Na Windows os.scandir nie zwraca numeru pliku, więc nie dodaje go do zbioru.
@@ -2721,7 +2703,7 @@ pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlas
                 }
             }
             #[cfg(windows)]
-            if wlasne && liczba_dowiazan(&p) != Some(1) {
+            if wlasne && !system::windows::informacje_pliku(&p, false).is_ok_and(|info| info.nNumberOfLinks <= 1) {
                 continue;
             }
             razem = razem.saturating_add(meta.len() as i64);

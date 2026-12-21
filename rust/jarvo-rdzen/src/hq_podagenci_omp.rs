@@ -543,27 +543,15 @@ fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
 
 #[cfg(windows)]
 fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
-    use std::mem;
-    use std::os::windows::fs::MetadataExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    let meta = fs::metadata(sciezka)?;
-    let ft = meta.last_write_time() as i128;
-    let ns = (ft - 116_444_736_000_000_000i128) * 100;
-    let mtime_ns = ns as i64;
-    let plik = fs::File::open(sciezka)?;
-    // SAFETY: struktura z samych liczb, wypełniana przez system dla otwartego uchwytu.
-    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { mem::zeroed() };
-    // SAFETY: uchwyt jest otwarty, a wskaźnik wskazuje na poprawną strukturę.
-    let ok = unsafe { GetFileInformationByHandle(plik.as_raw_handle(), &mut info) };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let ino = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    use system::windows::{informacje_pliku, zloz_u64};
+    let info = informacje_pliku(std::path::Path::new(sciezka), true)?;
+    let czas = info.ftLastWriteTime;
+    let ft = i128::from(zloz_u64(czas.dwHighDateTime, czas.dwLowDateTime));
+    let mtime_ns = ((ft - 116_444_736_000_000_000) * 100) as i64;
     Ok(InfoPliku {
         syg: Syg {
-            ino,
-            rozmiar: meta.file_size() as i64,
+            ino: zloz_u64(info.nFileIndexHigh, info.nFileIndexLow),
+            rozmiar: zloz_u64(info.nFileSizeHigh, info.nFileSizeLow) as i64,
             mtime_ns,
         },
         ruch: mtime_ns as f64 / 1e9,

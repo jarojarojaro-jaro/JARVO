@@ -986,28 +986,11 @@ pub struct SesjaWProfilu {
 static ID_POLACZENIA: AtomicU64 = AtomicU64::new(1);
 
 fn identyfikator(sciezka: &Path) -> Option<Identyfikator> {
-    let meta = fs::metadata(sciezka).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        Some(Identyfikator {
-            dev: meta.dev() as i64,
-            ino: meta.ino() as i64,
-        })
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        Some(Identyfikator {
-            dev: meta.volume_serial_number().unwrap_or(0) as i64,
-            ino: meta.file_index().unwrap_or(0) as i64,
-        })
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        Some(Identyfikator { dev: 0, ino: 0 })
-    }
+    let (dev, ino, _) = system::stat_pliku(sciezka).ok()?;
+    Some(Identyfikator {
+        dev: dev as i64,
+        ino: ino as i64,
+    })
 }
 
 /// PRAGMY połączenia (jak `_polacz` w Pythonie).
