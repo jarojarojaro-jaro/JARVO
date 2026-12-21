@@ -520,9 +520,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let pamiec = PyDict::new(py);
     m.add("_PAMIEC", &pamiec)?;
     let _ = PAMIEC.set(py, pamiec.unbind());
-    let szczegoly = PyDict::new(py);
-    m.add("_SZCZEGOLY", &szczegoly)?;
-    let _ = SZCZEGOLY.set(py, szczegoly.unbind());
+    let cache_szczegoly = PyDict::new(py);
+    m.add("_SZCZEGOLY", &cache_szczegoly)?;
+    let _ = SZCZEGOLY.set(py, cache_szczegoly.unbind());
     m.add_function(wrap_pyfunction!(_tekst, m)?)?;
     m.add_function(wrap_pyfunction!(bloki_obwiedni, m)?)?;
     m.add_function(wrap_pyfunction!(opis_kroku, m)?)?;
