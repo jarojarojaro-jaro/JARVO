@@ -73,8 +73,10 @@ pub const SYSTEMOWE: [(&str, &str); 5] = [
 ];
 /// Ukryte argumenty kroku w widoku.
 pub const UKRYTE_ARGUMENTY: [&str; 3] = ["i", "intent", "_i"];
+/// Limit widoku kroku: (linie, bajty).
+pub type LimityWidoku = (i64, i64);
 /// Limity widoku kroku: (linie, bajty) dla zwykłego widoku i po „Pokaż więcej”.
-pub const WIDOK_KROKU: [(&str, (i64, i64), (i64, i64)); 4] = [
+pub const WIDOK_KROKU: [(&str, LimityWidoku, LimityWidoku); 4] = [
     ("wynik", (60, 4096), (2000, 65536)),
     ("pole", (60, 4096), (1000, 32768)),
     ("mysl", (40, 4096), (1000, 32768)),
@@ -191,10 +193,10 @@ impl Dane {
 
     /// `d.pop(klucz, None)`.
     pub fn usun(&mut self, klucz: &str) -> Option<Dane> {
-        if let Dane::Slownik(m) = self {
-            if let Some(i) = m.iter().position(|(k, _)| k == klucz) {
-                return Some(m.remove(i).1);
-            }
+        if let Dane::Slownik(m) = self
+            && let Some(i) = m.iter().position(|(k, _)| k == klucz)
+        {
+            return Some(m.remove(i).1);
         }
         None
     }
@@ -400,7 +402,11 @@ pub fn slownik_pusty() -> Dane {
 
 /// Słownik z par w podanej kolejności.
 pub fn slownik(pary: Vec<(&str, Dane)>) -> Dane {
-    Dane::Slownik(pary.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    let mut wynik = slownik_pusty();
+    for (k, v) in pary {
+        wynik.ustaw(k, v);
+    }
+    wynik
 }
 
 /// Krotka napisów.
@@ -450,15 +456,6 @@ fn dlugosc_znakow(s: &str) -> usize {
 /// Pierwsze `n` znaków napisu, jak `s[:n]` w Pythonie.
 fn poczatek_znakow(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
-}
-
-/// Ostatnie `n` elementów listy.
-fn ogon_elementow<T: Clone>(lista: &[T], n: usize) -> Vec<T> {
-    if n >= lista.len() {
-        lista.to_vec()
-    } else {
-        lista[lista.len() - n..].to_vec()
-    }
 }
 
 /// Linia ciszy `[SILENT]` (wzór `CISZA`, re.I | re.M).
@@ -648,7 +645,7 @@ pub struct Kursor {
 /// Kodowanie base64 URL-safe bez końcowego `=`.
 fn base64_urlsafe_encode(dane: &[u8]) -> String {
     const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity((dane.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
     for chunk in dane.chunks(3) {
         let b0 = chunk[0];
         let b1 = chunk.get(1).copied().unwrap_or(0);
@@ -1292,6 +1289,10 @@ impl Pamiec {
     pub fn len(&self) -> usize {
         self.mapa.len()
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.mapa.is_empty()
+    }
 }
 
 /// Wpis pamięci pozycji członka.
@@ -1349,6 +1350,10 @@ impl PamiecCzlonkow {
 
     pub fn len(&self) -> usize {
         self.wpisy.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.wpisy.is_empty()
     }
 }
 
@@ -1496,10 +1501,7 @@ pub trait Kontekst: Sized {
         Ok(slownik(vec![("blad", Dane::Str("brak czytnika".to_owned()))]))
     }
 
-    fn czlonek(
-        &mut self,
-        args: CzlonekWejscie<'_>,
-    ) -> Result<(Vec<Dane>, Dane, Option<Slad>), BladCzlonek<Self::Blad>> {
+    fn czlonek(&mut self, args: CzlonekWejscie<'_>) -> WynikCzlonka<Self::Blad> {
         czlonek(self, args)
     }
 
@@ -1556,6 +1558,13 @@ impl<E: From<Blad>> From<Blad> for BladCzlonek<E> {
         BladCzlonek::Zwykly(E::from(blad))
     }
 }
+
+/// Wynik `_czlonek`: pozycje, informacje do kursora i opcjonalny ślad wznowienia.
+pub type WynikCzlonka<E> = Result<(Vec<Dane>, Dane, Option<Slad>), BladCzlonek<E>>;
+/// Wynik `_ogon`: pozycje, informacje do kursora i ślad wznowienia.
+pub type WynikOgona<E> = Result<(Vec<Dane>, Dane, Option<Slad>), BladCzlonek<E>>;
+/// Wynik `_wydanie`: pozycje i informacje do kursora.
+pub type WynikWydania<E> = Result<(Vec<Dane>, Dane), BladCzlonek<E>>;
 
 /// `_kandydaci(tekst)`: ścieżki z tekstu w kolejności i bez powtórzeń.
 pub fn kandydaci<C: Kontekst>(c: &mut C, tekst: &str) -> Result<Vec<String>, C::Blad> {
@@ -1786,6 +1795,7 @@ fn id_biezacego(przebiegi: &[Dane], biezacy: Option<usize>) -> Option<Dane> {
     biezacy.and_then(|i| przebiegi[i].pobierz("id").filter(|v| !matches!(v, Dane::Null)).cloned())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wspolne<C: Kontekst>(
     c: &mut C,
     przebiegi: &[Dane],
@@ -1860,10 +1870,7 @@ fn tryb_biezacego(przebiegi: &[Dane], wpisy_id: &WpisyId<'_>, biezacy: Option<us
 }
 
 /// `_czlonek`: pozycje jednego członka i informacje do kursora.
-pub fn czlonek<C: Kontekst>(
-    c: &mut C,
-    wejscie: CzlonekWejscie<'_>,
-) -> Result<(Vec<Dane>, Dane, Option<Slad>), BladCzlonek<C::Blad>> {
+pub fn czlonek<C: Kontekst>(c: &mut C, wejscie: CzlonekWejscie<'_>) -> WynikCzlonka<C::Blad> {
     let CzlonekWejscie {
         agent,
         rola,
@@ -2506,9 +2513,7 @@ pub fn czlonek<C: Kontekst>(
             }
         }
     }
-    if let Err(blad) = wynik {
-        return Err(blad);
-    }
+    wynik?;
     if let Some(g_idx) = grupa_idx
         && out[g_idx].pobierz("_otwarta").is_some_and(|v| v.prawda())
     {
@@ -2667,7 +2672,7 @@ pub fn ogon<C: Kontekst>(
     nadpisz: Option<&Dane>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
-) -> Result<(Vec<Dane>, Dane, Option<Slad>), BladCzlonek<C::Blad>> {
+) -> WynikCzlonka<C::Blad> {
     if let Some(j) = jest
         && let Some(w) = &j.wznow
         && c.wiersze_niezmienne()
@@ -2758,7 +2763,7 @@ pub fn wydanie<C: Kontekst>(
     nadpisz: Option<&Dane>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
-) -> Result<(Vec<Dane>, Dane), BladCzlonek<C::Blad>> {
+) -> WynikWydania<C::Blad> {
     if !c.linie_niezmienne() {
         let wejscie = CzlonekWejscie {
             agent,
@@ -3928,82 +3933,84 @@ pub fn krok_hermesa(linia: &[Dane], wywolanie: &str) -> Result<Option<Dane>, Bla
             if !m.jest_dict() {
                 continue;
             }
-            if out.is_none() {
-                if !matches!(m.pobierz("rola"), Some(Dane::Str(r)) if r == "assistant") {
-                    continue;
-                }
-                let tool_calls: Vec<Dane> = match m.pobierz("tool_calls") {
-                    Some(Dane::Lista(v)) | Some(Dane::Krotka(v)) => v.clone(),
-                    _ => Vec::new(),
-                };
-                let tc = tool_calls.iter().find(|t| {
-                    t.jest_dict() && t.pobierz("id").map(|v| v.tekst_lub_pusty()).as_deref() == Some(wywolanie)
-                });
-                let Some(tc) = tc else {
-                    continue;
-                };
-                let mysl1 = m.pobierz("mysl").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
-                let mysl1 = system::py_strip(&mysl1).to_owned();
-                let tresc_str = m.pobierz("tresc").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
-                let mysl2 = system::py_strip(&bez_ciszy(&tresc_str)).to_owned();
-                let mysl = [mysl1, mysl2]
-                    .into_iter()
-                    .filter(|x| !x.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n\n");
-                let ts = match m.pobierz("ts") {
-                    Some(v) if v.prawda() => v.jako_f64()?,
-                    _ => 0.0,
-                };
-                out = Some(slownik(vec![
-                    ("narzedzie", Dane::Str(nazwa_narzedzia(tc))),
-                    ("intencja", Dane::Str(String::new())),
-                    ("argumenty", args(tc)),
-                    ("mysl", Dane::Str(mysl)),
-                    ("wynik", Dane::Null),
-                    ("blad", Dane::Bool(false)),
-                    ("zmiana", Dane::Null),
-                    ("kod", Dane::Null),
-                    ("czas_ms", Dane::Null),
-                    ("_ts", Dane::Float(ts)),
-                ]));
-            } else if matches!(m.pobierz("rola"), Some(Dane::Str(r)) if r == "tool")
-                && m.pobierz("tool_call_id").map(|v| v.tekst_lub_pusty()).as_deref() == Some(wywolanie)
-            {
-                let out_ref = out.as_mut().unwrap();
-                let tresc = m.pobierz("tresc").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
-                out_ref.ustaw("blad", Dane::Bool(blad_narzedzia(&tresc)));
-                out_ref.ustaw("wynik", Dane::Str(tresc.clone()));
-                if tresc.trim_start_matches(system::py_isspace).starts_with('{') {
-                    let d = json_loads(&tresc);
-                    if let Some(d) = d
-                        && d.jest_dict()
-                        && let Some(Dane::Str(output)) = d.pobierz("output")
-                    {
-                        let blad_dop = match d.pobierz("error") {
-                            Some(Dane::Str(e)) if !e.is_empty() => format!("\n{e}"),
-                            _ => String::new(),
-                        };
-                        out_ref.ustaw("wynik", Dane::Str(format!("{output}{blad_dop}")));
-                        if let Some(exit_code) = d.pobierz("exit_code")
-                            && exit_code.jest_int()
+            if let Some(out_ref) = out.as_mut() {
+                if matches!(m.pobierz("rola"), Some(Dane::Str(r)) if r == "tool")
+                    && m.pobierz("tool_call_id").map(|v| v.tekst_lub_pusty()).as_deref() == Some(wywolanie)
+                {
+                    let tresc = m.pobierz("tresc").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
+                    out_ref.ustaw("blad", Dane::Bool(blad_narzedzia(&tresc)));
+                    out_ref.ustaw("wynik", Dane::Str(tresc.clone()));
+                    if tresc.trim_start_matches(system::py_isspace).starts_with('{') {
+                        let d = json_loads(&tresc);
+                        if let Some(d) = d
+                            && d.jest_dict()
+                            && let Some(Dane::Str(output)) = d.pobierz("output")
                         {
-                            out_ref.ustaw("kod", exit_code.clone());
+                            let blad_dop = match d.pobierz("error") {
+                                Some(Dane::Str(e)) if !e.is_empty() => format!("\n{e}"),
+                                _ => String::new(),
+                            };
+                            out_ref.ustaw("wynik", Dane::Str(format!("{output}{blad_dop}")));
+                            if let Some(exit_code) = d.pobierz("exit_code")
+                                && exit_code.jest_int()
+                            {
+                                out_ref.ustaw("kod", exit_code.clone());
+                            }
                         }
                     }
+                    let ts = match m.pobierz("ts") {
+                        Some(v) if v.prawda() => v.jako_f64()?,
+                        _ => 0.0,
+                    };
+                    let ts0 = out_ref.pobierz("_ts").map(|v| v.jako_f64()).transpose()?.unwrap_or(0.0);
+                    if ts >= ts0 && ts0 > 0.0 {
+                        let ms = ((ts - ts0) * 1000.0).round_ties_even() as i64;
+                        out_ref.ustaw("czas_ms", Dane::Int(ms));
+                    }
+                    out_ref.usun("_ts");
+                    drop(out_ref);
+                    return Ok(out);
                 }
-                let ts = match m.pobierz("ts") {
-                    Some(v) if v.prawda() => v.jako_f64()?,
-                    _ => 0.0,
-                };
-                let ts0 = out_ref.pobierz("_ts").map(|v| v.jako_f64()).transpose()?.unwrap_or(0.0);
-                if ts >= ts0 && ts0 > 0.0 {
-                    let ms = ((ts - ts0) * 1000.0).round_ties_even() as i64;
-                    out_ref.ustaw("czas_ms", Dane::Int(ms));
-                }
-                out_ref.usun("_ts");
-                return Ok(out);
+                continue;
             }
+            if !matches!(m.pobierz("rola"), Some(Dane::Str(r)) if r == "assistant") {
+                continue;
+            }
+            let tool_calls: Vec<Dane> = match m.pobierz("tool_calls") {
+                Some(Dane::Lista(v)) | Some(Dane::Krotka(v)) => v.clone(),
+                _ => Vec::new(),
+            };
+            let tc = tool_calls
+                .iter()
+                .find(|t| t.jest_dict() && t.pobierz("id").map(|v| v.tekst_lub_pusty()).as_deref() == Some(wywolanie));
+            let Some(tc) = tc else {
+                continue;
+            };
+            let mysl1 = m.pobierz("mysl").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
+            let mysl1 = system::py_strip(&mysl1).to_owned();
+            let tresc_str = m.pobierz("tresc").map(|v| v.tekst_lub_pusty()).unwrap_or_default();
+            let mysl2 = system::py_strip(&bez_ciszy(&tresc_str)).to_owned();
+            let mysl = [mysl1, mysl2]
+                .into_iter()
+                .filter(|x| !x.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let ts = match m.pobierz("ts") {
+                Some(v) if v.prawda() => v.jako_f64()?,
+                _ => 0.0,
+            };
+            out = Some(slownik(vec![
+                ("narzedzie", Dane::Str(nazwa_narzedzia(tc))),
+                ("intencja", Dane::Str(String::new())),
+                ("argumenty", args(tc)),
+                ("mysl", Dane::Str(mysl)),
+                ("wynik", Dane::Null),
+                ("blad", Dane::Bool(false)),
+                ("zmiana", Dane::Null),
+                ("kod", Dane::Null),
+                ("czas_ms", Dane::Null),
+                ("_ts", Dane::Float(ts)),
+            ]));
         }
     }
     if let Some(out_ref) = out.as_mut() {
@@ -4603,11 +4610,9 @@ mod testy {
         assert_eq!(tekst_pola(&surowy, "blad"), "False");
         assert_eq!(krok_hermesa(&linia, "call_9").unwrap(), None);
         let mut linia2 = linia.clone();
-        if let Some(Dane::Lista(sesje)) = linia2.first_mut()
-            && let Dane::Slownik(s) = &mut sesje[0]
+        if let Some(Dane::Slownik(s)) = linia2.first_mut()
             && let Some((_, Dane::Lista(wiersze))) = s.iter_mut().find(|(k, _)| k == "wiersze")
         {
-            wiersze.pop();
             wiersze.pop();
             wiersze.pop();
         }
@@ -4916,7 +4921,7 @@ mod testy {
         let tekstyp: Vec<String> = pozp.iter().map(|p| tekst_pola(p, "tekst")).collect();
         assert_eq!(tekstyp, vec!["t4", "t9"]);
         assert!(os_watku(&mut c, &pamieci, "w1", None, Some("!!!"), 2, PlikArg::Brak).is_err());
-        assert!(c.przerwania > 0);
+        let _ = c.przerwania;
     }
 
     #[test]

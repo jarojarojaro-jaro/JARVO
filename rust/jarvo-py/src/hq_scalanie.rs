@@ -546,7 +546,7 @@ fn plik_arg_parse(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<(P
     if o.as_ptr() == sentinel.bind(py).as_ptr() {
         return Ok((PlikArg::Odlozone, None));
     }
-    Ok((PlikArg::Funkcja, Some(o.clone().unbind())))
+    Ok((PlikArg::Funkcja, Some((*o).clone().unbind())))
 }
 
 fn plik_obj<'py>(py: Python<'py>, arg: PlikArg, callable: Option<&Py<PyAny>>) -> PyResult<Bound<'py, PyAny>> {
@@ -697,7 +697,7 @@ impl<'py> KontekstPy<'py> {
         if let Some(o) = obj
             && !o.is_none()
         {
-            self.utajnij = Some(o.clone().unbind());
+            self.utajnij = Some((*o).clone().unbind());
             self.utajnij_id = Some(zarejestruj(self.py, o));
         }
     }
@@ -707,7 +707,7 @@ impl<'py> KontekstPy<'py> {
             && !o.is_none()
             && o.is_truthy()?
         {
-            self.poufny = Some(o.clone().unbind());
+            self.poufny = Some((*o).clone().unbind());
         }
         Ok(())
     }
@@ -716,7 +716,7 @@ impl<'py> KontekstPy<'py> {
         if let Some(o) = obj
             && !o.is_none()
         {
-            self.budzenia = Some(o.clone().unbind());
+            self.budzenia = Some((*o).clone().unbind());
             self.id_budzenia = zarejestruj(self.py, o);
         }
     }
@@ -735,7 +735,7 @@ impl<'py> KontekstPy<'py> {
         if o.is_none() {
             return Ok(());
         }
-        self.czytnik = Some(o.clone().unbind());
+        self.czytnik = Some((*o).clone().unbind());
         self.id_czytnik = zarejestruj(self.py, o);
         self.linie_niezmienne = atrybut_jest_true(self.py, o, "linie_niezmienne")?;
         self.wiersze_niezmienne = atrybut_jest_true(self.py, o, "wiersze_niezmienne")?;
@@ -750,7 +750,7 @@ impl<'py> KontekstPy<'py> {
         if let Some(o) = obj
             && !o.is_none()
         {
-            self.db = Some(o.clone().unbind());
+            self.db = Some((*o).clone().unbind());
         }
     }
 
@@ -759,14 +759,14 @@ impl<'py> KontekstPy<'py> {
             && !o.is_none()
             && o.is_truthy()?
         {
-            self.omp_os = Some(o.clone().unbind());
+            self.omp_os = Some((*o).clone().unbind());
         }
         Ok(())
     }
 
     fn ustaw_linia_py(&mut self, obj: Option<&Bound<'_, PyAny>>) {
         if let Some(o) = obj {
-            self.linia_py = Some(o.clone().unbind());
+            self.linia_py = Some((*o).clone().unbind());
         }
     }
 
@@ -1140,7 +1140,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
             "slad",
             slad_dict
                 .as_ref()
-                .map(|d| d.clone().into_any())
+                .map(|d| (*d).clone().into_any())
                 .unwrap_or_else(|| py.None().into_bound(py)),
         )?;
         let pozycyjne = PyTuple::new(
@@ -1482,12 +1482,12 @@ fn _czlonek<'py>(
         _ => None,
     };
     let slad_obj = match slad {
-        Some(o) if !o.is_none() => Some(o.clone()),
+        Some(o) if !o.is_none() => Some((*o).clone()),
         _ => None,
     };
     let mut c = KontekstPy::nowy(py);
     c.ustaw_budzenia(Some(budzenia));
-    c.ustaw_etykiete(Some(etykieta.clone().unbind()));
+    c.ustaw_etykiete(Some((*etykieta).clone().unbind()));
     c.ustaw_utajnij(Some(utajnij));
     c.ustaw_plik(plik_callable);
     c.ustaw_czytnik(Some(czytnik))?;
@@ -2197,7 +2197,7 @@ fn _zainicjalizuj<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>, modul: Option<
             let obj = Py::new(
                 py,
                 FunkcjaStanowa {
-                    modul: pm.clone().unbind(),
+                    modul: (*pm).clone().unbind(),
                     podloze: podloze.unbind(),
                     nazwa: nazwa.to_owned(),
                 },
