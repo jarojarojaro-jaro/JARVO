@@ -15,8 +15,10 @@ mod lokalny_instalator;
             Rodzaj::LokalnyInstalator => crate::lokalny_instalator::wyjatek_instalatora(py, &tekst),
 
 ## rust/Cargo.toml
+sha1 = "0.10"
 
 ## rust/jarvo-rdzen/Cargo.toml
+sha1.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
 
