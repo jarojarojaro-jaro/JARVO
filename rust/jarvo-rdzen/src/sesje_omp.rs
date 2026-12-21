@@ -310,6 +310,14 @@ fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     v.as_object().and_then(|m| m.get(k))
 }
 
+fn id_pasuje(prompt_id: Option<&str>, e: &Value) -> bool {
+    match (prompt_id, get(e, "id")) {
+        (None, None) | (None, Some(Value::Null)) => true,
+        (Some(oczekiwane), Some(v)) => tekst_pythona(v) == oczekiwane,
+        _ => false,
+    }
+}
+
 fn str_or(v: Option<&Value>, domyslny: &str) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
@@ -487,8 +495,8 @@ fn kapitalizuj(s: &str) -> String {
 fn krotki_model_core(model: &str) -> String {
     let ostatni = model.rsplit('/').next().unwrap_or(model);
     let s = usun_prefix_ci(ostatni, "claude-");
-    let s = if s.get(..11).is_some_and(|p| p.eq_ignore_ascii_case("deepseek-v")) {
-        format!("DS {}", &s[11..])
+    let s = if s.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("deepseek-v")) {
+        format!("DS {}", &s[10..])
     } else if s.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("deepseek")) {
         format!("DS {}", &s[8..])
     } else {
@@ -2993,7 +3001,7 @@ fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Resu
 fn zdarzenie_locked<W: Swiat>(
     sw: &W,
     st: &mut TuraStan<W>,
-    ja: &W::Obiekt,
+    _ja: &W::Obiekt,
     e: Value,
     oddane_do_sesji: &mut Vec<String>,
 ) -> Result<(), W::Blad> {
@@ -3145,7 +3153,7 @@ fn zdarzenie_locked<W: Swiat>(
         "response" => {
             let id = get(&e, "id").cloned().unwrap_or(Value::Null);
             let id_str = tekst_pythona(&id);
-            if st.prompt_id.as_deref() == Some(id_str.as_str()) && !truthy_opt(get(&e, "success")) {
+            if id_pasuje(st.prompt_id.as_deref(), &e) && !truthy_opt(get(&e, "success")) {
                 st.blad = str_or(get(&e, "error"), "omp nie przyjął tury");
                 st.kod = 1;
                 st.wynik = Some(obj(vec![("status", Value::String("error".into()))]));
@@ -3167,8 +3175,7 @@ fn zdarzenie_locked<W: Swiat>(
             }
         }
         "prompt_result" => {
-            let id = get(&e, "id").cloned().unwrap_or(Value::Null);
-            if st.prompt_id.as_deref() == Some(tekst_pythona(&id).as_str()) {
+            if id_pasuje(st.prompt_id.as_deref(), &e) {
                 st.wynik = Some(e.clone());
                 st.cisza = truthy_opt(get(&e, "sessionSettled")) || !st.koncowe.is_empty();
             }

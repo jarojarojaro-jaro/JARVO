@@ -1384,6 +1384,17 @@ fn blokady_z(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<Arc<Mut
 #[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "_SesjaCore")]
 struct SesjaPy {
     core: Arc<rdzen::SesjaRdzen<PySwiat>>,
+    wrapper: Mutex<Option<Py<PyAny>>>,
+}
+
+impl SesjaPy {
+    fn ja_py(&self, py: Python<'_>, fallback: &Bound<'_, PyAny>) -> PyObiekt {
+        let wrapper = self.wrapper.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match wrapper {
+            Some(obj) => PyObiekt(obj.clone_ref(py)),
+            None => PyObiekt(fallback.clone().unbind()),
+        }
+    }
 }
 
 #[pymethods]
@@ -1392,12 +1403,19 @@ impl SesjaPy {
     fn new(w: &Bound<'_, PyAny>) -> PyResult<Self> {
         let w = PyObiekt(w.clone().unbind());
         let core = rdzen::SesjaRdzen::nowy(&PySwiat, &w).map_err(|e| e.0)?;
-        Ok(SesjaPy { core: Arc::new(core) })
+        Ok(SesjaPy {
+            core: Arc::new(core),
+            wrapper: Mutex::new(None),
+        })
+    }
+
+    fn _ustaw_wrapper(&self, obj: &Bound<'_, PyAny>) {
+        *self.wrapper.lock().unwrap_or_else(|e| e.into_inner()) = Some(obj.clone().unbind());
     }
 
     #[pyo3(signature = (tura=false))]
     fn proces(slf: &Bound<'_, Self>, py: Python<'_>, tura: bool) -> PyResult<Py<PyAny>> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(py, slf.as_any());
         let b = slf.borrow();
         let obiekt = b.core.proces(&PySwiat, &ja, tura).map_err(|e| e.0)?;
         Ok(obiekt.0.clone_ref(py))
@@ -1417,13 +1435,13 @@ impl SesjaPy {
     }
 
     fn krok(slf: &Bound<'_, Self>, czas: f64) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let b = slf.borrow();
         b.core.krok(&PySwiat, &ja, czas).map_err(|e| e.0)
     }
 
     fn obsluz(slf: &Bound<'_, Self>, e: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let e = wartosc_py(e)?;
         let b = slf.borrow();
         b.core.obsluz(&PySwiat, &ja, e).map_err(|e| e.0)
@@ -1435,7 +1453,7 @@ impl SesjaPy {
     }
 
     fn komendy_z_plikow(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let b = slf.borrow();
         b.core.komendy_z_plikow(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1465,7 +1483,7 @@ impl SesjaPy {
 
     #[pyo3(signature = (wszystkie, blokady=None))]
     fn tura_z(slf: &Bound<'_, Self>, wszystkie: &Bound<'_, PyAny>, blokady: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let wszystkie = partia_z_py(wszystkie)?;
         let blokady = blokady_z(slf.py(), blokady)?;
         let b = slf.borrow();
@@ -1484,7 +1502,7 @@ impl SesjaPy {
         gdzie: &Bound<'_, PyAny>,
         blokady: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let partia = partia_z_py(partia)?;
         let gdzie =
             gdzie_z_py(Some(gdzie))?.ok_or_else(|| PyTypeError::new_err("gdzie: oczekiwano pary (czat, wątek)"))?;
@@ -1504,14 +1522,14 @@ impl SesjaPy {
     }
 
     fn prowadz(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.prowadz(&PySwiat, &ja, &t).map_err(|e| e.0)
     }
 
     fn straz_limitu(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.straz_limitu(&PySwiat, &ja, &t).map_err(|e| e.0)
@@ -1546,7 +1564,7 @@ impl SesjaPy {
     }
 
     fn po_turze(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>, ok: bool, sekundy: i64) -> PyResult<()> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let ja = slf.borrow().ja_py(slf.py(), slf.as_any());
         let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.po_turze(&PySwiat, &ja, &t, ok, sekundy).map_err(|e| e.0)
@@ -1557,8 +1575,10 @@ impl SesjaPy {
     }
 
     fn petla(slf: &Bound<'_, Self>, py: Python<'_>) -> PyResult<i32> {
-        let ja = PyObiekt(slf.as_any().clone().unbind());
-        let core = slf.borrow().core.clone();
+        let (core, ja) = {
+            let b = slf.borrow();
+            (b.core.clone(), b.ja_py(py, slf.as_any()))
+        };
         py.detach(|| core.petla(&PySwiat, &ja)).map_err(|e| e.0)
     }
 
@@ -2493,6 +2513,7 @@ class Rpc:
 class Sesja:
     def __init__(self, w):
         self._core = _SesjaCore(w)
+        self._core._ustaw_wrapper(self)
 
     def __getattr__(self, name):
         return getattr(self._core, name)
@@ -2588,6 +2609,7 @@ fn dodaj_klasy(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = sub.py();
+    let so = py.import("jarvo.sesje_omp")?;
     let ustaw = |parser: &Bound<'_, PyAny>, funkcja: Bound<'_, PyAny>| -> PyResult<()> {
         let d = PyDict::new(py);
         d.set_item("funkcja", funkcja)?;
@@ -2609,7 +2631,7 @@ fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
     kw.set_item("nargs", "*")?;
     kw.set_item("help", "tekst wiadomości (albo na wejściu)")?;
     o.call_method("add_argument", ("tekst",), Some(&kw))?;
-    ustaw(&o, wrap_pyfunction!(polecenie_oddaj, py)?.into_any())?;
+    ustaw(&o, so.getattr("polecenie_oddaj")?)?;
 
     let kw = PyDict::new(py);
     kw.set_item(
@@ -2623,7 +2645,7 @@ fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
          pakietów).",
     )?;
     let r = sub.call_method("add_parser", ("przed-restartem",), Some(&kw))?;
-    ustaw(&r, wrap_pyfunction!(polecenie_przed_restartem, py)?.into_any())?;
+    ustaw(&r, so.getattr("polecenie_przed_restartem")?)?;
 
     let kw = PyDict::new(py);
     kw.set_item(
@@ -2653,7 +2675,7 @@ fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
     )?;
     kw.set_item("help", "domyślnie stan")?;
     s.call_method("add_argument", ("akcja",), Some(&kw))?;
-    ustaw(&s, wrap_pyfunction!(polecenie_sesja, py)?.into_any())?;
+    ustaw(&s, so.getattr("polecenie_sesja")?)?;
     Ok(())
 }
 
