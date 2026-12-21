@@ -698,7 +698,7 @@ pub fn linia_koordynatora<O: Obiekty>(
             let tryb_raw = ot.tekst_lub_pusty(&tryb_obj)?;
             let tryb = TRYBY
                 .iter()
-                .find(|(klucz, _)| *klucz == tryb_raw)
+                .find(|(klucz, _)| *klucz == tryb_raw.as_str())
                 .map_or(tryb_raw.clone(), |(_, wartosc)| (*wartosc).to_owned());
             let agent_obj = ot.indeks(ostatnia, "agent")?;
             let agent = ot.tekst(&agent_obj)?;
