@@ -285,7 +285,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
             });
             return wynik.map(|spis| (spis, false)).map_err(BladPy::Python);
         }
-        jarvo_rdzen::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie).map_err(BladPy::Rdzen)
+        jarvo_rdzen::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 

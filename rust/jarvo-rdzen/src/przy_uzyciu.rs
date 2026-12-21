@@ -1501,13 +1501,13 @@ mod testy {
         let u = uklad_testowy(&t.sciezka().join("root"));
         fs::create_dir_all(&u.stan).unwrap();
         let mut sasiedzi = TestSasiedzi::nowy();
-        sasiedzi.ustawienia = vec!["JARVO_PANEL_PORT".to_owned(), "INNE".to_owned()];
+        sasiedzi.ustawienia = vec!["JARVO_PANEL_PORT".to_owned(), "JARVO_INNE".to_owned()];
         assert!(!odswiez_srodowisko(&u, None, &mut sasiedzi).unwrap());
         assert_eq!(sasiedzi.ustawienia_wolane, 0);
 
         fs::write(
             u.stan.join("ustawienia.json"),
-            json!({"JARVO_PANEL_PORT": "19260", "INNE": "x", "POMIJANE": "y"}).to_string(),
+            json!({"JARVO_PANEL_PORT": "19260", "JARVO_INNE": "x", "POMIJANE": "y"}).to_string(),
         )
         .unwrap();
         fs::write(u.stan.join("srodowisko.json"), "{}\n").unwrap();
@@ -1519,7 +1519,7 @@ mod testy {
         assert_eq!(tekst, json_dane(&json!({"atrapa": nowy})));
         let env = wczytaj_json(&u.stan.join("srodowisko.json"));
         assert_eq!(env["JARVO_PANEL_PORT"], "19260");
-        assert_eq!(env["INNE"], "x");
+        assert_eq!(env["JARVO_INNE"], "x");
         assert!(env.get("POMIJANE").is_none());
         assert!(!zapisz_wpis(&u, "atrapa", &nowy, &mut sasiedzi, &mut nic).unwrap());
         assert_eq!(sasiedzi.ustawienia_wolane, 1);
