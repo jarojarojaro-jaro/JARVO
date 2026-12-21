@@ -495,8 +495,8 @@ pub mod potoki {
     use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_DELETE,
-        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
@@ -590,7 +590,7 @@ pub mod potoki {
             return (0, last_error());
         }
         // SAFETY: uchwyt i OVERLAPPED są poprawne, odczyt wyniku nie zmienia pamięci.
-        let ok = unsafe { GetOverlappedResult(handle, ov, &mut bajty, 1) };
+        let ok = unsafe { GetOverlappedResult(handle, ov as *const OVERLAPPED, &mut bajty, 1) };
         if ok != 0 {
             (bajty, 0)
         } else {
@@ -3115,11 +3115,7 @@ impl Usluga {
 }
 
 /// `_znacznik_planowanego_stopu`: pomocnik Hermesa `python -m gateway.systemd_stop_mark <pid>` z limitem 30 s.
-pub fn uruchom_znacznik_stopu(
-    python: &Path,
-    env: &[(String, String)],
-    pidy: &[i64],
-) -> Result<(), Blad> {
+pub fn uruchom_znacznik_stopu(python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad> {
     let Some(&pid) = pidy.first() else {
         return Ok(());
     };
@@ -5225,7 +5221,11 @@ enum Akcja {
 
 enum WynikParsowania {
     Akcja(Akcja),
-    Wyjscie { tekst: String, blad: bool, kod: i32 },
+    Wyjscie {
+        tekst: String,
+        blad: bool,
+        kod: i32,
+    },
 }
 
 /// Wynik `main`: kod wyjścia i informacja, czy argparse zakończył przez SystemExit.
@@ -5308,25 +5308,11 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
             po_kresce = true;
             continue;
         }
-        if arg == "-h" {
+        if arg.starts_with("-h") && !arg.starts_with("--") {
             return WynikParsowania::Wyjscie {
                 tekst: pomoz_tekst(z),
                 blad: false,
                 kod: 0,
-            };
-        }
-        if let Some(reszta) = arg.strip_prefix("-h")
-            && !reszta.is_empty()
-        {
-            let wiadomosc = wiadomosc_argumentu(
-                z,
-                "-h/--help",
-                &format!("ignored explicit argument {}", system::repr_napisu(reszta)),
-            );
-            return WynikParsowania::Wyjscie {
-                tekst: blad_argparse(z, &wiadomosc),
-                blad: true,
-                kod: 2,
             };
         }
         if !arg.starts_with("--") {
@@ -5389,6 +5375,28 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
                 kod: 2,
             };
         }
+        let wartosc_restart = if opcja == "--restart" {
+            Some(match wartosc_wprost {
+                Some(w) => w.to_owned(),
+                None => match argv.get(i) {
+                    Some(w) if !wyglada_na_opcje(w) => {
+                        i += 1;
+                        w.clone()
+                    }
+                    _ => {
+                        let wiadomosc =
+                            wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
+                        return WynikParsowania::Wyjscie {
+                            tekst: blad_argparse(z, &wiadomosc),
+                            blad: true,
+                            kod: 2,
+                        };
+                    }
+                },
+            })
+        } else {
+            None
+        };
         if let Some(poprzednia) = grupa
             && poprzednia != opcja
         {
@@ -5405,25 +5413,9 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
             "--stop" => akcja = Some(Akcja::Stop),
             "--wznow" => akcja = Some(Akcja::Wznow),
             "--restart" => {
-                let wartosc = match wartosc_wprost {
-                    Some(w) => w.to_owned(),
-                    None => match argv.get(i) {
-                        Some(w) if !wyglada_na_opcje(w) => {
-                            i += 1;
-                            w.clone()
-                        }
-                        _ => {
-                            let wiadomosc =
-                                wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
-                            return WynikParsowania::Wyjscie {
-                                tekst: blad_argparse(z, &wiadomosc),
-                                blad: true,
-                                kod: 2,
-                            };
-                        }
-                    },
-                };
-                akcja = Some(Akcja::Restart(wartosc));
+                if let Some(wartosc) = wartosc_restart {
+                    akcja = Some(Akcja::Restart(wartosc));
+                }
             }
             _ => {}
         }
