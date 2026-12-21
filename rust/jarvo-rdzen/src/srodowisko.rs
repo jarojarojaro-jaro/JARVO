@@ -430,13 +430,23 @@ pub fn wczytaj_json(p: &Path) -> Value {
 /// `<program>/current.json`: {"app": <katalog kodu Jarva>, "hermes": <checkout Hermesa>, "wersja": …,
 /// "web_dist": <front panelu>}; z `web_dist` nadzorca ustawia panelowi HERMES_WEB_DIST, gdy jest w nim index.html.
 pub fn biezace(u: &Uklad) -> Value {
-    wczytaj_json(&zlacz(&u.program, "current.json"))
+    biezace_programu(&u.program)
+}
+
+/// `<program>/current.json` dla samego katalogu programu (także obiekt z polem `program` bez pełnego `Uklad`).
+pub fn biezace_programu(program: &Path) -> Value {
+    wczytaj_json(&zlacz(program, "current.json"))
 }
 
 /// `<stan>/narzedzia.json`: {nazwa: {"wersja", "katalog", "bin": [katalogi do PATH], "env": {zmienna: wartość}}};
 /// venvy (`venv-<nazwa>`) mają też pole "python".
 pub fn narzedzia(u: &Uklad) -> Value {
-    wczytaj_json(&zlacz(&u.stan, "narzedzia.json"))
+    narzedzia_stanu(&u.stan)
+}
+
+/// `<stan>/narzedzia.json` dla samego katalogu stanu (także obiekt z polem `stan` bez pełnego `Uklad`).
+pub fn narzedzia_stanu(stan: &Path) -> Value {
+    wczytaj_json(&zlacz(stan, "narzedzia.json"))
 }
 
 /// `{stała ścieżka: katalog aktywnej wersji albo None, gdy go jeszcze nie ma}` w kolejności: kod, venv.
