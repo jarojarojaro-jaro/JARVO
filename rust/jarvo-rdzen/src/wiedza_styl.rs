@@ -15,10 +15,10 @@ use std::sync::LazyLock;
 use fancy_regex::{Captures, Regex, RegexBuilder};
 
 /// Znaki myślnika, których szukamy w tekście odpowiedzi.
-pub const ZNAKI: [&str; 3] = ["—", "–", "--"];
+const ZNAKI: [&str; 3] = ["—", "–", "--"];
 
 /// Odmiany „karty” (zadanie z listy zadań) i ich zamiany na „zadanie”.
-pub const KARTA: [(&str, &str); 9] = [
+const KARTA: [(&str, &str); 9] = [
     ("karta", "zadanie"),
     ("karty", "zadania"),
     ("kartę", "zadanie"),
@@ -31,7 +31,7 @@ pub const KARTA: [(&str, &str); 9] = [
 ];
 
 /// Przymiotniki przy „karcie” (ta, ona, moja...) i ich postać przy „zadaniu”.
-pub const PRZYMIOTNIK: [(&str, &str); 6] = [
+const PRZYMIOTNIK: [(&str, &str); 6] = [
     ("ta", "to"),
     ("ona", "ono"),
     ("moja", "moje"),
@@ -41,36 +41,34 @@ pub const PRZYMIOTNIK: [(&str, &str); 6] = [
 ];
 
 /// Wzór pomijania „karty” w znaczeniu karty graficznej, płatniczej, SIM i podobnych.
-pub const INNA_KARTA: &str = r"(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))";
+const INNA_KARTA: &str = r"(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))";
 
 /// Wzór fragmentu `kodu` i adresu URL.
-pub const WZOR_KOD: &str = r"(`[^`\n]*`|https?://\S+)";
+const WZOR_KOD: &str = r"(`[^`\n]*`|https?://\S+)";
 /// Wzór myślnika ze spacjami (także twardymi) po obu stronach.
-pub const WZOR_SPACJA: &str = r"[ \t\u00a0]+(?:—|–|--)[ \t\u00a0]+";
+const WZOR_SPACJA: &str = r"[ \t\u00a0]+(?:—|–|--)[ \t\u00a0]+";
 /// Wzór myślnika na początku wiersza (punkt listy).
-pub const WZOR_POCZATEK: &str = r"^([ \t]*)(?:—|–|--)[ \t]+";
+const WZOR_POCZATEK: &str = r"^([ \t]*)(?:—|–|--)[ \t]+";
 /// Wzór myślnika w komórce tabeli (między pionowymi kreskami).
-pub const WZOR_KOMORKA: &str = r"(?<=\|)([ \t]*)(?:—|–|--)([ \t]*)(?=\|)";
+const WZOR_KOMORKA: &str = r"(?<=\|)([ \t]*)(?:—|–|--)([ \t]*)(?=\|)";
 /// Wzór myślnika na końcu wiersza.
-pub const WZOR_KONIEC: &str = r"[ \t\u00a0]+(?:—|–)[ \t\u00a0]*$";
+const WZOR_KONIEC: &str = r"[ \t\u00a0]+(?:—|–)[ \t\u00a0]*$";
 /// Wzór myślnika między literami bez spacji.
-pub const WZOR_MIEDZY_SLOWAMI: &str = r"(?<=[^\W\d_])(?:—|–)(?=[^\W\d_])";
-/// Wzór odmiany „karty” wraz z przymiotnikiem przed nią i czasownikiem w czasie przeszłym po niej.
-pub const WZOR_SLOWO_KARTA: &str = r"(?<![\w`/.-])(?:(\w+a)\s+)?(kartami|kartach|karcie|kartom|karta|karty|kartę|kartą|kart)\b(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))(\s+\w+ła\b)?";
+const WZOR_MIEDZY_SLOWAMI: &str = r"(?<=[^\W\d_])(?:—|–)(?=[^\W\d_])";
 /// Wzór słów o płatności (saldo, doładowanie, sejf, numer karty, waluta).
-pub const WZOR_PLATNOSC: &str = concat!(
+const WZOR_PLATNOSC: &str = concat!(
     r"\b(?:sald[oaue]|doładow\w*|sejf\w*|płatnoś\w*|numer\w*|visa|mastercard|solcard|revolut|przedpłacon\w*)\b",
     r"|(?:\b|(?<=\d))(?:USD|zł)\b"
 );
 /// Wzór granicy frazy: po znaku interpunkcji, gdy nie następuje cyfra.
-pub const WZOR_GRANICA_FRAZY: &str = r"(?<=[!?;|.,])(?!\d)";
+const WZOR_GRANICA_FRAZY: &str = r"(?<=[!?;|.,])(?!\d)";
 /// Wzór rozmowy o płatności (bank, zapłata, zakup, transakcja, CVV i podobne).
-pub const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
+const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
     r"\b(?:cv[vc]|3-?d ?secure|3ds|bank\w*|zapła[tc]\w*|zakup\w*|kup(?:i[łćl]\w*|ion\w*|uj\w*)?|",
     r"sklep\w*|transakcj\w*|obciąż\w*|declin\w*|wydawc\w*|stripe|checkout|blik)\b"
 );
 /// Wzór frazy, która wprost mówi o zadaniu z listy zadań.
-pub const WZOR_FRAZA_O_ZADANIU: &str =
+const WZOR_FRAZA_O_ZADANIU: &str =
     r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b";
 
 /// Zestaw znaków słowa w Pythonie (`\w`): litery, liczby i podkreślenie.
@@ -209,7 +207,15 @@ static POCZATEK: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_POCZATEK, "POC
 static KOMORKA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KOMORKA, "KOMORKA", false));
 static KONIEC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KONIEC, "KONIEC", false));
 static MIEDZY_SLOWAMI: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_MIEDZY_SLOWAMI, "MIEDZY_SLOWAMI", false));
-static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_SLOWO_KARTA, "SLOWO_KARTA", true));
+static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| {
+    let mut odmiany: Vec<&str> = KARTA.iter().map(|(odmiana, _)| *odmiana).collect();
+    odmiany.sort_by_key(|odmiana| std::cmp::Reverse(odmiana.chars().count()));
+    let wzor = format!(
+        r"(?<![\w`/.-])(?:(\w+a)\s+)?({})\b{INNA_KARTA}(\s+\w+ła\b)?",
+        odmiany.join("|")
+    );
+    kompiluj(&wzor, "SLOWO_KARTA", true)
+});
 static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_PLATNOSC, "PLATNOSC", true));
 static GRANICA_FRAZY: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_GRANICA_FRAZY, "GRANICA_FRAZY", false));
 static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
@@ -301,7 +307,7 @@ fn zamiana_przymiotnika(male: &str) -> Option<&'static str> {
 }
 
 /// Pierwszy znak `slowo` wielką literą, gdy `wzor` zaczyna się wielką literą.
-pub fn jak(wzor: &str, slowo: &str) -> String {
+fn jak(wzor: &str, slowo: &str) -> String {
     if wzor.chars().next().is_some_and(char::is_uppercase) {
         let mut wynik = String::with_capacity(slowo.len());
         let mut znaki = slowo.chars();
@@ -315,8 +321,8 @@ pub fn jak(wzor: &str, slowo: &str) -> String {
     }
 }
 
-/// Zamiana grupy dopasowania `_SLOWO_KARTA` (przymiotnik, rzeczownik, czasownik) na zadanie.
-pub fn karta_grupy(przym: Option<&str>, rzecz: &str, czas: Option<&str>) -> String {
+/// Zamiana grupy dopasowania odmiany „karty” (przymiotnik, rzeczownik, czasownik) na zadanie.
+fn karta_grupy(przym: Option<&str>, rzecz: &str, czas: Option<&str>) -> String {
     let male_rzeczy = rzecz.to_lowercase();
     let odmiana = odmiana_karty(&male_rzeczy).unwrap_or(rzecz);
     let mut nowe = jak(rzecz, odmiana);
@@ -360,7 +366,7 @@ fn grupa_z<'t>(cap: &Captures<'t, str>, nr: usize) -> Option<&'t str> {
 }
 
 /// Jeden wiersz poza blokiem kodu; fragmenty `kodu` i adresy URL bez zmian.
-pub fn wiersz(w: &str) -> Result<String, BladWzorca> {
+fn wiersz(w: &str) -> Result<String, BladWzorca> {
     if !ZNAKI.iter().any(|znak| w.contains(znak)) {
         return Ok(w.to_string());
     }
@@ -526,133 +532,74 @@ mod testy {
     use super::*;
 
     #[test]
-    fn bez_myslnikow_przypadki_z_pytest() {
-        let przypadki = [
-            ("Działa — sprawdzone przed chwilą.", "Działa: sprawdzone przed chwilą."),
-            ("Status: Web — zrobione.", "Status: Web, zrobione."),
-            (
-                "Sherlock — po dwóch rundach — oddał raport.",
-                "Sherlock, po dwóch rundach, oddał raport.",
-            ),
-            ("Monid -- ocena przed wydaniem $1.", "Monid: ocena przed wydaniem $1."),
-            ("— punkt listy\n– drugi punkt", "- punkt listy\n- drugi punkt"),
-            ("| misja | — |\n| x | – |", "| misja | - |\n| x | - |"),
-            ("tak—nie", "tak, nie"),
-            ("zakres 2–3 min, 13:46–15:01", "zakres 2–3 min, 13:46–15:01"),
-            ("Na końcu —", "Na końcu"),
-        ];
-        for (przed, po) in przypadki {
-            assert_eq!(bez_myslnikow(przed).unwrap(), po);
-        }
-    }
-
-    #[test]
-    fn bez_myslnikow_kod_i_adresy_bez_zmian() {
-        let tekst = "Polecenie `ls -- -x` — działa.\n```\na — b\n```\nLink https://x.com/a—b — gotowe.";
+    fn bez_myslnikow_granice_wiersza_i_kodu() {
+        assert_eq!(bez_myslnikow("").unwrap(), "");
+        assert_eq!(bez_myslnikow("bez zmian").unwrap(), "bez zmian");
+        assert_eq!(bez_myslnikow("—bez spacji").unwrap(), "—bez spacji");
+        assert_eq!(bez_myslnikow("|—|").unwrap(), "|-|");
+        assert_eq!(bez_myslnikow("Zdanie\u{a0}—").unwrap(), "Zdanie");
+        assert_eq!(bez_myslnikow("A -- B -- C").unwrap(), "A, B, C");
+        assert_eq!(bez_myslnikow("x — `y — z` — w").unwrap(), "x, `y — z`, w");
+        assert_eq!(bez_myslnikow("a: b. c — d").unwrap(), "a: b. c: d");
+        assert_eq!(bez_myslnikow("a.b: c — d").unwrap(), "a.b: c, d");
         assert_eq!(
-            bez_myslnikow(tekst).unwrap(),
-            "Polecenie `ls -- -x`: działa.\n```\na — b\n```\nLink https://x.com/a—b: gotowe."
+            bez_myslnikow("  ```\nA — B\n  ```\nC — D").unwrap(),
+            "  ```\nA — B\n  ```\nC: D"
         );
     }
 
     #[test]
-    fn bez_myslnikow_brief_z_20_11() {
-        let wiersz = "| Z-261118-monid | Monid: płatne API pod sygnały zakupowe (Reddit, LinkedIn, G2) — ocena przed \
-                      wydaniem $1 (wpis @Jasperli0122) | zakończona |";
-        let wynik = bez_myslnikow(wiersz).unwrap();
-        assert!(!wynik.contains('—'));
-        assert!(wynik.contains("(Reddit, LinkedIn, G2), ocena przed wydaniem $1"));
-    }
-
-    #[test]
-    fn bez_karty_przypadki_z_pytest() {
-        let przypadki = [
-            (
-                "Karta wróciła do oceny. Sprawdzam dowody.",
-                "Zadanie wróciło do oceny. Sprawdzam dowody.",
-            ),
-            (
-                "Zakładam kartę dla Wideografa, karta `t_e2666e55`.",
-                "Zakładam zadanie dla Wideografa, zadanie `t_e2666e55`.",
-            ),
-            ("Nowa karta stoi.", "Nowe zadanie stoi."),
-            ("karta SolCard ma saldo 23,75 USD", "karta SolCard ma saldo 23,75 USD"),
-            ("doładowanie karty", "doładowanie karty"),
-            ("dane karty z sejfu", "dane karty z sejfu"),
-            ("karta floty do płatności", "karta floty do płatności"),
-            ("karta t9e43 jest w toku", "zadanie t9e43 jest w toku"),
-            ("oddałem kartę do oceny", "oddałem zadanie do oceny"),
-            (
-                "Numer karty Visa. Karta wróciła do oceny.",
-                "Numer karty Visa. Zadanie wróciło do oceny.",
-            ),
-            (
-                "Karta Mastercard, karta Revolut i karta za 5 zł",
-                "Karta Mastercard, karta Revolut i karta za 5 zł",
-            ),
-            ("Karta floty z kartą 23,75 USD", "Karta floty z kartą 23,75 USD"),
-            (
-                "Karta floty ma saldo, karta t9e43 jest w toku.",
-                "Karta floty ma saldo, zadanie t9e43 jest w toku.",
-            ),
-            ("Numer karty. Karta przedpłacona.", "Numer karty. Karta przedpłacona."),
-            (
-                "Rozdane: 3 karty w toku, w kartach są dowody.",
-                "Rozdane: 3 zadania w toku, w zadaniach są dowody.",
-            ),
-            ("Jak w karcie Łowcy.", "Jak w zadaniu Łowcy."),
-            (
-                "Karta graficzna Intela koduje, płacę kartą kredytową.",
-                "Karta graficzna Intela koduje, płacę kartą kredytową.",
-            ),
-            (
-                "Plik `karta.md` i https://x.pl/karta zostają.",
-                "Plik `karta.md` i https://x.pl/karta zostają.",
-            ),
-            (
-                "Karta SolCard jest wpisana. Nie ponawiam tej samej karty, bo dwie próby mają wynik nieznany.",
-                "Karta SolCard jest wpisana. Nie ponawiam tej samej karty, bo dwie próby mają wynik nieznany.",
-            ),
-            (
-                "W oknie banku wpisz CVV i potwierdź, że masz kartę przy sobie.",
-                "W oknie banku wpisz CVV i potwierdź, że masz kartę przy sobie.",
-            ),
-            (
-                "Transakcja Allegro ma status DECLINED. Po tych odmowach karta ma decline rate 50%.",
-                "Transakcja Allegro ma status DECLINED. Po tych odmowach karta ma decline rate 50%.",
-            ),
-            (
-                "Zakup nie przeszedł, bo karta ma limit. Karta t_9e43ab jest w toku.",
-                "Zakup nie przeszedł, bo karta ma limit. Zadanie t_9e43ab jest w toku.",
-            ),
-        ];
-        for (przed, po) in przypadki {
-            assert_eq!(bez_karty(przed).unwrap(), po);
-        }
-    }
-
-    #[test]
-    fn powitanie_bez_imienia_przypadki_z_pytest() {
-        let przypadki = [
-            (
-                "Jestem, Jaro. Z czym potrzebujesz pomocy?",
-                "Jestem tutaj, Jaro. Z czym potrzebujesz pomocy?",
-            ),
-            ("jestem, JARO!", "Jestem tutaj, JARO!"),
-            ("Jestem Jarvo, szef floty.", "Jestem Jarvo, szef floty."),
-            ("Hej Jaro, jestem.", "Hej Jaro, jestem."),
-            (
-                "Jestem, Jarosław wspominał o tym wczoraj.",
-                "Jestem, Jarosław wspominał o tym wczoraj.",
-            ),
-        ];
-        for (przed, po) in przypadki {
-            assert_eq!(powitanie_bez_imienia(przed, "Jaro").unwrap(), po);
-            assert_eq!(powitanie_bez_imienia(przed, "").unwrap(), przed);
-        }
+    fn bez_karty_granice_odmiany_i_ochrony() {
+        assert_eq!(bez_karty("").unwrap(), "");
+        assert_eq!(bez_karty("Brak słowa kluczowego.").unwrap(), "Brak słowa kluczowego.");
+        assert_eq!(bez_karty("KARTĘ oddano.").unwrap(), "Zadanie oddano.");
+        assert_eq!(bez_karty("Ta karta padła.").unwrap(), "To zadanie padło.");
+        assert_eq!(bez_karty("brak kart w kolejce").unwrap(), "brak zadań w kolejce");
         assert_eq!(
-            powitanie_bez_imienia("Jestem, Jan Kowalski!", "Jan Kowalski").unwrap(),
-            "Jestem tutaj, Jan Kowalski!"
+            bez_karty("plik.karta i /karta oraz kartachx").unwrap(),
+            "plik.karta i /karta oraz kartachx"
+        );
+        assert_eq!(
+            bez_karty("Karta `karta` https://x.pl/karta-karta wróciła").unwrap(),
+            "Zadanie `karta` https://x.pl/karta-karta wróciła"
+        );
+        assert_eq!(
+            bez_karty("W banku karta 23,75 USD i karta t_abc1 jest w toku.").unwrap(),
+            "W banku karta 23,75 USD i karta t_abc1 jest w toku."
+        );
+    }
+
+    #[test]
+    fn powitanie_granice_imienia_i_zakotwiczenia() {
+        assert_eq!(powitanie_bez_imienia("", "Jaro").unwrap(), "");
+        assert_eq!(powitanie_bez_imienia("Jestem, Jaro", "").unwrap(), "Jestem, Jaro");
+        assert_eq!(
+            powitanie_bez_imienia("Hej.\nJestem, Jaro.", "Jaro").unwrap(),
+            "Hej.\nJestem, Jaro."
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, A.B!", "A.B").unwrap(),
+            "Jestem tutaj, A.B!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, AXB!", "A.B").unwrap(),
+            "Jestem, AXB!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("  \nJestem, Jaro!", "Jaro").unwrap(),
+            "  \nJestem tutaj, Jaro!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, Jaroń.", "Jaro").unwrap(),
+            "Jestem, Jaroń."
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, Łukasz!", "łukasz").unwrap(),
+            "Jestem tutaj, Łukasz!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, Jan (Kowalski) Nowak!", "Jan (Kowalski) Nowak").unwrap(),
+            "Jestem tutaj, Jan (Kowalski) Nowak!"
         );
     }
 
@@ -687,5 +634,8 @@ mod testy {
         let re = RegexBuilder::new(r"(a+)\1(?=\d)").backtrack_limit(10).build().unwrap();
         let tekst = "a".repeat(100);
         assert!(podmien(&re, &tekst, |_| String::new()).is_err());
+        assert!(podziel_py(&re, &tekst).is_err());
+        assert!(ile_dopasowan(&re, &tekst).is_err());
+        assert!(czy_dopasowanie(&re, &tekst).is_err());
     }
 }
