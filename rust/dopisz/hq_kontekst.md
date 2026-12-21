@@ -13,11 +13,9 @@ mod hq_kontekst;
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
-unicode-normalization = "0.1.26"
 getrandom = "0.2"
 
 ## rust/jarvo-rdzen/Cargo.toml
-unicode-normalization.workspace = true
 getrandom.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
