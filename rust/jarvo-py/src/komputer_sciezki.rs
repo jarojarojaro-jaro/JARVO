@@ -165,9 +165,7 @@ fn nazwa_argumentu_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
         Ok(s.to_string_lossy().into_owned())
     } else {
-        Err(PyTypeError::new_err(
-            "expected string or bytes-like object",
-        ))
+        Err(PyTypeError::new_err("expected string or bytes-like object"))
     }
 }
 
@@ -203,7 +201,7 @@ fn przygotuj_generator_napisow(py: Python<'_>) -> PyResult<()> {
         "exec",
     ))?;
     let lokalne = PyDict::new(py);
-    builtins.getattr("exec")?.call1((kod, &lokalne))?;
+    builtins.getattr("exec")?.call1((kod, lokalne.clone()))?;
     let funkcja = lokalne.get_item("_generator_napisow")?.unbind();
     let _ = GEN_NAPISY.set(py, funkcja);
     Ok(())
@@ -238,11 +236,7 @@ fn wczytaj<'py>(py: Python<'py>, p: Option<&Bound<'py, PyAny>>) -> PyResult<Boun
 /// Odczyt, zmiana `fn(sciezki)` i zapis atomowy.
 #[pyfunction]
 #[pyo3(signature = (r#fn, p=None))]
-fn zmien<'py>(
-    py: Python<'py>,
-    r#fn: &Bound<'py, PyAny>,
-    p: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Py<PyAny>> {
+fn zmien<'py>(py: Python<'py>, r#fn: &Bound<'py, PyAny>, p: Option<&Bound<'py, PyAny>>) -> PyResult<Py<PyAny>> {
     let p = prawdziwa_sciezka(p)?;
     let fn_py: Py<PyAny> = r#fn.clone().unbind();
     let (wynik, przerwany) = py.detach(move || {
@@ -412,7 +406,11 @@ fn _zastap(s: &str, wartosci: &Bound<'_, PyAny>, adres: bool) -> PyResult<String
 
 /// Krok z wartościami parametrów zamienionymi na znaczniki.
 #[pyfunction]
-fn szablon<'py>(py: Python<'py>, krok: &Bound<'py, PyAny>, wartosci: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn szablon<'py>(
+    py: Python<'py>,
+    krok: &Bound<'py, PyAny>,
+    wartosci: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
     let krok = wartosc_z_py(krok)?;
     let wartosci = mapa_z_py(wartosci)?;
     let wynik = wynik_sciezki(py, rdzen::szablon(&krok, &wartosci))?;
@@ -431,10 +429,7 @@ fn _wypelnij_napis(
 ) -> PyResult<String> {
     let wartosci = mapa_z_py(wartosci)?;
     let tajne = zbior_str(tajne)?;
-    wynik_sciezki(
-        py,
-        rdzen::wypelnij_napis(s, &wartosci, &tajne, adres, zostaw_tajne),
-    )
+    wynik_sciezki(py, rdzen::wypelnij_napis(s, &wartosci, &tajne, adres, zostaw_tajne))
 }
 
 /// Krok ze znacznikami zastąpionymi wartościami (w adresie zakodowanymi); BrakParametru bez wartości.
@@ -560,11 +555,7 @@ fn zapisz(py: Python<'_>, sc: &Bound<'_, PyAny>, p: Option<&Bound<'_, PyAny>>) -
 /// Lista linii opisu ścieżki.
 #[pyfunction]
 #[pyo3(signature = (sc, z_krokami=false))]
-fn opis_sciezki<'py>(
-    py: Python<'py>,
-    sc: &Bound<'py, PyAny>,
-    z_krokami: bool,
-) -> PyResult<Bound<'py, PyList>> {
+fn opis_sciezki<'py>(py: Python<'py>, sc: &Bound<'py, PyAny>, z_krokami: bool) -> PyResult<Bound<'py, PyList>> {
     let sc = wartosc_z_py(sc)?;
     PyList::new(py, rdzen::opis_sciezki(&sc, z_krokami))
 }
@@ -662,11 +653,7 @@ fn odtworz<'py>(
     }
 }
 
-fn kompiluj<'py>(
-    re: &Bound<'py, PyModule>,
-    wzor: &str,
-    z_i: bool,
-) -> PyResult<Bound<'py, PyAny>> {
+fn kompiluj<'py>(re: &Bound<'py, PyModule>, wzor: &str, z_i: bool) -> PyResult<Bound<'py, PyAny>> {
     if z_i {
         re.call_method1("compile", (wzor, re.getattr("I")?))
     } else {
@@ -683,7 +670,7 @@ fn dodaj_brak_parametru(py: Python<'_>) -> PyResult<()> {
         "exec",
     ))?;
     let lokalne = PyDict::new(py);
-    builtins.getattr("exec")?.call1((kod, &lokalne))?;
+    builtins.getattr("exec")?.call1((kod, lokalne.clone()))?;
     let init = lokalne.get_item("__init__")?;
     typ.setattr("__init__", init)?;
     Ok(())
