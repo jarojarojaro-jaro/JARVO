@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -19,7 +20,9 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::json::{
+    dumps, float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json,
+};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{tekst_sciezki, zlacz, zlacz_wiele};
 use crate::fundament::sqlite;
@@ -137,6 +140,8 @@ pub trait BladOperacji: From<Blad> + Send {
     fn runtime(&self) -> Option<String>;
     /// Błąd połykany w `mozg_podlaczony` (`OSError`, `SubprocessError`, `ValueError`, `IndexError`, `AttributeError`).
     fn ignorowany_mozgu(&self) -> bool;
+    /// `subprocess.TimeoutExpired` z danymi jak `subprocess.run`: polecenie, limit i częściowe wyjście.
+    fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self;
 }
 
 impl BladOperacji for Blad {
@@ -170,6 +175,20 @@ impl BladOperacji for Blad {
                     ..
                 }
             )
+    }
+
+    fn timeout(argv: &[String], czas: f64, _stdout: Option<&[u8]>, _stderr: Option<&[u8]>) -> Self {
+        let lista = format!(
+            "[{}]",
+            argv.iter()
+                .map(|x| system::repr_napisu(x))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        Blad::komunikat(
+            Rodzaj::System,
+            format!("Command '{lista}' timed out after {} seconds", repr_float(czas)),
+        )
     }
 }
 
@@ -576,42 +595,148 @@ pub fn uruchom_na_pierwszym_planie<E: BladOperacji>(
     }
 }
 
+struct ProcesHermesa {
+    dziecko: std::process::Child,
+    #[cfg(windows)]
+    zadanie: std::os::windows::io::OwnedHandle,
+}
+
+impl ProcesHermesa {
+    fn zatrzymaj(&mut self) {
+        #[cfg(unix)]
+        {
+            // SAFETY: proces uruchomiony z process_group(0) jest liderem własnej grupy.
+            unsafe {
+                libc::killpg(self.dziecko.id() as libc::pid_t, libc::SIGKILL);
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: posiadamy otwarty uchwyt zadania naszego procesu.
+            unsafe {
+                windows_sys::Win32::System::JobObjects::TerminateJobObject(self.zadanie.as_raw_handle(), 1);
+            }
+        }
+        let _ = self.dziecko.kill();
+        let _ = self.dziecko.wait();
+    }
+}
+
+#[cfg(unix)]
+fn przygotuj_drzewo(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0);
+}
+
+#[cfg(windows)]
+fn przygotuj_drzewo(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+}
+
+#[cfg(unix)]
+fn nowy_proces(dziecko: std::process::Child, _program: &str) -> Result<ProcesHermesa, Blad> {
+    Ok(ProcesHermesa { dziecko })
+}
+
+#[cfg(windows)]
+fn nowy_proces(dziecko: std::process::Child, program: &str) -> Result<ProcesHermesa, Blad> {
+    match crate::system::windows::uruchom_w_zadaniu(&dziecko) {
+        Ok(zadanie) => Ok(ProcesHermesa { dziecko, zadanie }),
+        Err(e) => {
+            let mut dziecko = dziecko;
+            let _ = dziecko.kill();
+            let _ = dziecko.wait();
+            Err(Blad::systemu(e, Path::new(program)))
+        }
+    }
+}
+
+fn czytaj_potok(mut strumien: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut dane = Vec::new();
+        let _ = strumien.read_to_end(&mut dane);
+        dane
+    })
+}
+
+fn uruchom_hermesa_z_limitem<E: BladOperacji>(
+    argv: &[String],
+    env: &Value,
+    cwd: Option<&Path>,
+    limit: Duration,
+    czas: f64,
+    przerwanie: &Przerwanie<'_, E>,
+) -> Result<Wynik, E> {
+    let mut cmd = command_z_env(argv, env, cwd)?;
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    przygotuj_drzewo(&mut cmd);
+    let program = argv.first().map(String::as_str).unwrap_or("");
+    let dziecko = cmd.spawn().map_err(|e| Blad::systemu(e, Path::new(program)))?;
+    let mut proces = nowy_proces(dziecko, program)?;
+    let stdout = proces.dziecko.stdout.take().unwrap();
+    let stderr = proces.dziecko.stderr.take().unwrap();
+    let wyjscie = czytaj_potok(stdout);
+    let bledy = czytaj_potok(stderr);
+    let start = std::time::Instant::now();
+    loop {
+        if let Err(e) = przerwanie() {
+            proces.zatrzymaj();
+            let _ = wyjscie.join();
+            let _ = bledy.join();
+            return Err(e);
+        }
+        match proces.dziecko.try_wait() {
+            Ok(Some(status)) => {
+                if wyjscie.is_finished() && bledy.is_finished() {
+                    let o = wyjscie.join().unwrap_or_default();
+                    let e = bledy.join().unwrap_or_default();
+                    return Ok(Wynik {
+                        returncode: proces::kod(status),
+                        stdout: proces::tekst(&o),
+                        stderr: proces::tekst(&e),
+                    });
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                proces.zatrzymaj();
+                let _ = wyjscie.join();
+                let _ = bledy.join();
+                return Err(Blad::systemu(e, Path::new(program)).into());
+            }
+        }
+        if start.elapsed() >= limit {
+            proces.zatrzymaj();
+            let o = wyjscie.join().unwrap_or_default();
+            let e = bledy.join().unwrap_or_default();
+            let stdout = (!o.is_empty()).then_some(o.as_slice());
+            let stderr = (!e.is_empty()).then_some(e.as_slice());
+            return Err(E::timeout(argv, czas, stdout, stderr));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub fn uruchom_hermesa<E: BladOperacji>(
     argv: &[String],
     env: &Value,
     cwd: Option<&Path>,
     przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Wynik, E> {
-    let mut cmd = command_z_env(argv, env, cwd)?;
-    cmd.stdin(Stdio::null());
-    let mut przerw = || przerwanie();
-    let wynik = proces::wynik(
-        &mut cmd,
+    uruchom_hermesa_z_limitem(
+        argv,
+        env,
+        cwd,
         crate::fundament::limit_czasu(CZAS_HERMESA),
-        false,
-        None,
-        &mut przerw,
-        &mut proces::spij,
-    )?;
-    let wyjscie = match wynik {
-        Ok(Some(o)) => o,
-        Ok(None) => {
-            return Err(Blad::komunikat(
-                Rodzaj::System,
-                format!("Command timed out after {CZAS_HERMESA} seconds"),
-            )
-            .into());
-        }
-        Err(e) => {
-            let program = argv.first().map(String::as_str).unwrap_or("");
-            return Err(Blad::systemu(e, Path::new(program)).into());
-        }
-    };
-    Ok(Wynik {
-        returncode: proces::kod(wyjscie.status),
-        stdout: proces::tekst(&wyjscie.stdout),
-        stderr: proces::tekst(&wyjscie.stderr),
-    })
+        CZAS_HERMESA,
+        przerwanie,
+    )
 }
 
 pub fn polecenie_wiedza_kompiluj<E: BladOperacji, O: Operacje<E>>(
@@ -1706,7 +1831,7 @@ pub fn najdluzsza_sciezka(k: &Path) -> usize {
                 if !jest_symlink && !nazwa.starts_with('.') {
                     podkatalogi.push(sciezka);
                 }
-            } else if !jest_symlink || fs::metadata(&sciezka).is_ok() {
+            } else {
                 let s = tekst_sciezki(&sciezka);
                 *dl = (*dl).max(s.chars().count());
             }
@@ -1832,7 +1957,41 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
     if !skarbiec(u).is_dir() {
         return wynik("lint skarbca", "uwaga", "nie sprawdzony (brak skarbca)", "");
     }
-    let lint = wczytaj_json(&zlacz(&stan_skarbca(u), "wiedza-lint.json"));
+    let mut lint = wczytaj_json(&zlacz(&stan_skarbca(u), "wiedza-lint.json"));
+    if !prawdziwa(&lint) {
+        static WZOR: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"Notatek: (\d+) · błędy: (\d+) · ostrzeżenia: (\d+)").unwrap()
+        });
+        static WZOR_DATY: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?m)^# Lint skarbca \((\d{4}-\d{2}-\d{2})\)").unwrap());
+        let naglowek = match fs::read(zlacz(&skarbiec(u), "LINT.md")) {
+            Ok(dane) => {
+                let tekst = String::from_utf8_lossy(&dane);
+                let tekst = przenosne::nowe_linie(&tekst);
+                tekst.chars().take(600).collect::<String>()
+            }
+            Err(_) => String::new(),
+        };
+        let Some(m) = WZOR.captures(&naglowek) else {
+            return wynik(
+                "lint skarbca",
+                "uwaga",
+                "jeszcze nie biegł",
+                "jarvo wiedza lint (robi go też każda kompilacja i wdrożenie)",
+            );
+        };
+        let data = WZOR_DATY
+            .captures(&naglowek)
+            .and_then(|m| m.get(1))
+            .map_or_else(|| "?".to_owned(), |m| m.as_str().to_owned());
+        let liczba = |i: usize| m.get(i).and_then(|x| parsuj::<i64>(x.as_str())).unwrap_or(0);
+        let mut mapa = Map::new();
+        mapa.insert("notatek".into(), Value::from(liczba(1)));
+        mapa.insert("bledy".into(), Value::from(liczba(2)));
+        mapa.insert("ostrzezenia".into(), Value::from(liczba(3)));
+        mapa.insert("data".into(), Value::String(data));
+        lint = Value::Object(mapa);
+    }
     let mapa = match &lint {
         Value::Object(m) => m,
         _ => {
@@ -1844,14 +2003,6 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
             );
         }
     };
-    if mapa.is_empty() {
-        return wynik(
-            "lint skarbca",
-            "uwaga",
-            "jeszcze nie biegł",
-            "jarvo wiedza lint (robi go też każda kompilacja i wdrożenie)",
-        );
-    }
     let data = mapa.get("data").map_or_else(|| "?".to_owned(), tekst_pythona);
     let notatek = mapa.get("notatek").map_or_else(|| "0".to_owned(), tekst_pythona);
     let bledy_n = mapa.get("bledy").map_or_else(|| "0".to_owned(), tekst_pythona);
@@ -3024,6 +3175,18 @@ mod testy {
         assert!(dl < tekst_sciezki(&ukryty.join("plik.md")).chars().count());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn najdluzsza_sciezka_liczy_zerwane_dowiazanie() {
+        let t = Katalog::nowy();
+        let link = t.sciezka().join("zerwany-link");
+        std::os::unix::fs::symlink(t.sciezka().join("nie-ma"), &link).unwrap();
+        assert_eq!(
+            najdluzsza_sciezka(t.sciezka()),
+            tekst_sciezki(&link).chars().count()
+        );
+    }
+
     #[test]
     fn sprawdz_skarbiec_liczy_notatki_i_ostrzega_o_chmurze() {
         let t = Katalog::nowy();
@@ -3064,6 +3227,30 @@ mod testy {
     }
 
     #[test]
+    fn sprawdz_lint_czyta_stary_lint_md() {
+        let t = Katalog::nowy();
+        let u = uklad_w(t.sciezka());
+        let k = skarbiec(&u);
+        fs::create_dir_all(&k).unwrap();
+        fs::write(
+            k.join("LINT.md"),
+            "# Lint skarbca (2026-10-20)\r\n\r\nNotatek: 7 · błędy: 1 · ostrzeżenia: 3\r\n",
+        )
+        .unwrap();
+        let r = sprawdz_lint(&u);
+        assert_eq!(r["stan"], "uwaga");
+        assert_eq!(r["opis"], "2026-10-20: 7 notatek, błędy: 1, ostrzeżenia: 3");
+        assert_eq!(
+            r["rada"],
+            "Zakładka Wiedza → Lint albo `jarvo wiedza lint`; część naprawi kompilacja, resztę orzeczenie."
+        );
+        fs::write(k.join("LINT.md"), "Notatek: 2 · błędy: 0 · ostrzeżenia: 0\n").unwrap();
+        let r = sprawdz_lint(&u);
+        assert_eq!(r["stan"], "ok");
+        assert_eq!(r["opis"], "?: 2 notatek, błędy: 0, ostrzeżenia: 0");
+    }
+
+    #[test]
     fn pokrycie_wektorow_liczy_tylko_aktualne() {
         let t = Katalog::nowy();
         let baza = t.sciezka().join("wiedza.db");
@@ -3083,6 +3270,77 @@ mod testy {
         assert_eq!(wynik, Some((1, 1)));
         let wynik = pokrycie_wektorow(&t.sciezka().join("brak.db"), "m", &[], &przerwanie).unwrap();
         assert_eq!(wynik, None);
+    }
+
+    #[cfg(unix)]
+    #[derive(Debug)]
+    struct BladTimeout {
+        cmd: Vec<String>,
+        timeout: f64,
+        output: Option<Vec<u8>>,
+        stderr: Option<Vec<u8>>,
+    }
+
+    #[cfg(unix)]
+    impl From<Blad> for BladTimeout {
+        fn from(b: Blad) -> Self {
+            panic!("nieoczekiwany błąd: {b}");
+        }
+    }
+
+    #[cfg(unix)]
+    impl BladOperacji for BladTimeout {
+        fn oserror(&self) -> Option<String> {
+            None
+        }
+
+        fn runtime(&self) -> Option<String> {
+            None
+        }
+
+        fn ignorowany_mozgu(&self) -> bool {
+            false
+        }
+
+        fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self {
+            BladTimeout {
+                cmd: argv.to_vec(),
+                timeout: czas,
+                output: stdout.map(|b| b.to_vec()),
+                stderr: stderr.map(|b| b.to_vec()),
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uruchom_hermesa_po_limicie_zwraca_dane_jak_python() {
+        let argv = vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            "printf out; printf err >&2; sleep 5".to_owned(),
+        ];
+        let przerwanie = || Ok::<(), BladTimeout>(());
+        let start = std::time::Instant::now();
+        let blad = uruchom_hermesa_z_limitem(
+            &argv,
+            &json!({}),
+            None,
+            Duration::from_millis(300),
+            0.3,
+            &przerwanie,
+        )
+        .unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_eq!(blad.cmd, argv);
+        assert_eq!(blad.timeout, 0.3);
+        assert_eq!(blad.output.as_deref(), Some(b"out".as_slice()));
+        assert_eq!(blad.stderr.as_deref(), Some(b"err".as_slice()));
+        let blad = <Blad as BladOperacji>::timeout(&argv, 120.0, None, None);
+        assert_eq!(
+            blad.to_string(),
+            "Command '['sh', '-c', 'printf out; printf err >&2; sleep 5']' timed out after 120.0 seconds"
+        );
     }
 
     #[cfg(unix)]
