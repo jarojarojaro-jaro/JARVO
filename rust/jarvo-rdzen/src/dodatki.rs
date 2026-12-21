@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use crate::manifest::{self, Wartosc};
 use crate::sciezki::{self, Uklad};
 use crate::srodowisko;
@@ -156,7 +157,7 @@ fn mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> 
         Value::Object(mapa) => Ok(mapa),
         inne => Err(Blad::komunikat(
             Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", manifest::typ_pythona(inne)),
+            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
         )),
     }
 }
@@ -166,7 +167,7 @@ fn sekcja_dodatkow(manifest_dane: &Value) -> Result<Value, Blad> {
     let mapa = mapa(manifest_dane, "get")?;
     Ok(mapa
         .get("dodatki")
-        .filter(|v| manifest::prawdziwa(v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new())))
 }
@@ -184,7 +185,7 @@ fn elementy_tekstowe(v: &Value) -> Result<Vec<String>, Blad> {
                     inne => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!("sequence item {i}: expected str, {} found", manifest::typ_pythona(inne)),
+                            format!("sequence item {i}: expected str, {} found", typ_pythona(inne)),
                         ));
                     }
                 }
@@ -193,13 +194,13 @@ fn elementy_tekstowe(v: &Value) -> Result<Vec<String>, Blad> {
         }
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", manifest::typ_pythona(inne)),
+            format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
     }
 }
 
 /// `_platforma`: klucz platformy albo `None`, gdy `sciezki.platforma` rzuciło `BladUkladu`.
-pub fn platforma() -> Result<Option<String>, Blad> {
+fn platforma() -> Result<Option<String>, Blad> {
     match sciezki::platforma(None, None) {
         Ok(p) => Ok(Some(p)),
         Err(Blad::Komunikat {
@@ -227,12 +228,12 @@ pub fn miejsce<I: Zaleznosci>(
         for d in nazwy {
             let wpis = sekcja.pobierz(d).map_err(w_blad::<I>)?;
             let wpis = match wpis {
-                Some(w) if manifest::prawdziwa(&w) => w,
+                Some(w) if prawdziwa(&w) => w,
                 _ => Value::Object(Map::new()),
             };
             let czesc = wpis.pobierz(&s).map_err(w_blad::<I>)?;
             let czesc = match czesc {
-                Some(w) if manifest::prawdziwa(&w) => w,
+                Some(w) if prawdziwa(&w) => w,
                 _ => Value::Null,
             };
             if !matches!(czesc, Value::Null) {
@@ -296,17 +297,17 @@ pub fn stan<I: Zaleznosci>(
             .iter()
             .find(|(k, _)| k == nazwa)
             .map_or_else(Vec::new, |(_, v)| v.clone());
-        let wpis_wartosc = if manifest::prawdziwa(wpis) {
+        let wpis_wartosc = if prawdziwa(wpis) {
             wpis.clone()
         } else {
             Value::Object(Map::new())
         };
         let opis_raw = wpis_wartosc.pobierz("opis").map_err(w_blad::<I>)?;
         let opis_val = match opis_raw {
-            Some(v) if manifest::prawdziwa(&v) => v,
+            Some(v) if prawdziwa(&v) => v,
             _ => Value::String(String::new()),
         };
-        let opis = manifest::tekst_pythona(&opis_val);
+        let opis = tekst_pythona(&opis_val);
         let mut d = Map::new();
         d.insert("opis".to_owned(), Value::String(opis));
         d.insert("jest".to_owned(), Value::Bool(brak.is_empty()));
@@ -336,7 +337,7 @@ pub fn opis(st: &Value) -> Result<String, Blad> {
     let mut brak = Vec::new();
     for (nazwa, d) in mapa_dodatkow {
         let flaga = d.element("jest")?;
-        if manifest::prawdziwa(&flaga) {
+        if prawdziwa(&flaga) {
             jest.push(nazwa.as_str());
         } else {
             brak.push(nazwa.as_str());
@@ -382,7 +383,7 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
     };
     z.wypisz(naglowek, false, false)?;
     let dodatki = st.element("dodatki").map_err(w_blad::<I>)?;
-    if !manifest::prawdziwa(&dodatki) {
+    if !prawdziwa(&dodatki) {
         z.wypisz("Ta wersja Jarva nie ma dodatków lekkiej instalacji.", false, false)?;
         return Ok(());
     }
@@ -391,18 +392,18 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
     let mut jakis_brak = false;
     for (nazwa, d) in mapa_dodatkow {
         let rozmiar = match d.pobierz("miejsce").map_err(w_blad::<I>)? {
-            Some(v) if manifest::prawdziwa(&v) => {
+            Some(v) if prawdziwa(&v) => {
                 let gb = z.gb(&v)?;
                 format!(" (ok. {gb} GB na dysku)")
             }
             _ => String::new(),
         };
-        let jest = manifest::prawdziwa(&d.element("jest").map_err(w_blad::<I>)?);
+        let jest = prawdziwa(&d.element("jest").map_err(w_blad::<I>)?);
         if !jest {
             jakis_brak = true;
         }
         let opis_wartosc = d.element("opis").map_err(w_blad::<I>)?;
-        let opis_tekst = manifest::tekst_pythona(&opis_wartosc);
+        let opis_tekst = tekst_pythona(&opis_wartosc);
         let status = if jest { "jest" } else { "brak" };
         z.wypisz(
             &format!("  [{status}]  {nazwa:<szer$}  {opis_tekst}{rozmiar}"),
@@ -425,7 +426,7 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
 pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool, z: &mut I) -> Result<i32, I::Blad> {
     let biez = srodowisko::biezace(u);
     let app_biez = biez.pobierz("app").map_err(w_blad::<I>)?;
-    if !app_biez.as_ref().is_some_and(manifest::prawdziwa) {
+    if !app_biez.as_ref().is_some_and(prawdziwa) {
         z.wypisz(
             &format!(
                 "Jarvo nie jest zainstalowane w {}. Lekka instalacja: JARVO_LEKKA=1 przed `bash` w poleceniu \
@@ -498,7 +499,7 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
                 Some(d) => d.pobierz("jest").map_err(w_blad::<I>)?,
                 None => None,
             };
-            if !jest.as_ref().is_some_and(manifest::prawdziwa) {
+            if !jest.as_ref().is_some_and(prawdziwa) {
                 nowe.push(n.clone());
             }
         }
