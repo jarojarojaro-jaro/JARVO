@@ -248,10 +248,9 @@ fn stempel_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Stempel> {
     let mut wynik = Vec::new();
     for element in obj.try_iter()? {
         let element = element?;
-        let trojka = element.cast::<PyTuple>()?;
-        let nazwa = trojka.get_item(0)?.extract::<String>()?;
-        let mtime = liczba_i64(&trojka.get_item(1)?)?;
-        let rozmiar = liczba_i64(&trojka.get_item(2)?)?;
+        let nazwa = element.get_item(0)?.extract::<String>()?;
+        let mtime = liczba_i64(&element.get_item(1)?)?;
+        let rozmiar = liczba_i64(&element.get_item(2)?)?;
         wynik.push((nazwa, mtime, rozmiar));
     }
     Ok(wynik)
@@ -1293,11 +1292,11 @@ fn bound_policz<'py>(
 }
 
 fn bound_dopisek<'py>(py: Python<'py>, k: &Arc<Kontekst>, wejscie: WejscieDopiska) -> PyResult<Py<PyAny>> {
-    let wlasne_obj = z_slownika(py, k, "WLASNE")?;
     let narzedzie_obj = wejscie.narzedzie.bind(py);
     if !narzedzie_obj.is_truthy()? {
         return Ok(tekst_py(py, ""));
     }
+    let wlasne_obj = z_slownika(py, k, "WLASNE")?;
     if narzedzie_obj.call_method1("startswith", (&wlasne_obj,))?.is_truthy()? {
         return Ok(tekst_py(py, ""));
     }

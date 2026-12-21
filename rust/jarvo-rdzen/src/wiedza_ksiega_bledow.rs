@@ -1556,4 +1556,147 @@ mod testy {
             ""
         );
     }
+
+    #[test]
+    fn wpisy_ze_zmiana_wskazuje_zmiane() {
+        let t = Katalog::nowy();
+        let katalog = t.sciezka().join("bledy");
+        fs::create_dir_all(&katalog).unwrap();
+        fs::write(katalog.join("a.md"), b"x").unwrap();
+        let (_, cache, zmiana) = wpisy_ze_zmiana(
+            None,
+            10.0,
+            5.0,
+            || Ok::<_, Blad>(stempel(&katalog)),
+            |_niepusty| -> Result<Vec<String>, Blad> { Ok(vec!["notatka".to_owned()]) },
+        )
+        .unwrap();
+        assert_eq!(zmiana, ZmianaWpisow::Przeladowano);
+        let (_, cache2, zmiana2) = wpisy_ze_zmiana(
+            Some(cache),
+            14.0,
+            5.0,
+            || -> Result<Stempel, Blad> { panic!("pamiec powinna wystarczyc") },
+            |_| -> Result<Vec<String>, Blad> { panic!("pamiec powinna wystarczyc") },
+        )
+        .unwrap();
+        assert_eq!(zmiana2, ZmianaWpisow::Brak);
+        assert_eq!(cache2.spr, 10.0);
+        let (_, cache3, zmiana3) = wpisy_ze_zmiana(
+            Some(cache2),
+            11.0,
+            0.0,
+            || Ok::<_, Blad>(stempel(&katalog)),
+            |_| -> Result<Vec<String>, Blad> { panic!("ten sam stempel") },
+        )
+        .unwrap();
+        assert_eq!(zmiana3, ZmianaWpisow::Stempel);
+        assert_eq!(cache3.spr, 11.0);
+        fs::write(katalog.join("b.md"), b"y").unwrap();
+        let (lista, _, zmiana4) = wpisy_ze_zmiana(
+            Some(cache3),
+            12.0,
+            0.0,
+            || Ok::<_, Blad>(stempel(&katalog)),
+            |niepusty| -> Result<Vec<String>, Blad> {
+                assert!(niepusty);
+                Ok(vec!["nowa".to_owned()])
+            },
+        )
+        .unwrap();
+        assert_eq!(zmiana4, ZmianaWpisow::Przeladowano);
+        assert_eq!(lista, vec!["nowa".to_owned()]);
+    }
+
+    #[test]
+    fn tekst_wyniku_z_parser_i_limity() {
+        let wynik = tekst_wyniku_z(r#"{"a": "x"}"#, 100, 100, 100, |tekst| {
+            assert_eq!(tekst, r#"{"a": "x"}"#);
+            Ok::<_, Blad>(Some("z parsera".to_owned()))
+        })
+        .unwrap();
+        assert_eq!(wynik, "z parsera");
+        let wynik2 = tekst_wyniku_z(r#"{"a":1}"#, 100, 100, 100, |_| Ok::<_, Blad>(None)).unwrap();
+        assert_eq!(wynik2, r#"{"a":1}"#);
+        let wynik3 = tekst_wyniku_z(r#"{"a":1}"#, 2, 100, 100, |_| -> Result<Option<String>, Blad> {
+            panic!("za dlugi json nie powinien byc parsowany")
+        })
+        .unwrap();
+        assert_eq!(wynik3, r#"{"a":1}"#);
+        assert_eq!(
+            tekst_wyniku_z("abcdefghij", 100, 4, 2, |_| Ok::<_, Blad>(None)).unwrap(),
+            "abcd\nij"
+        );
+        assert_eq!(
+            tekst_wyniku_z("abcdefghij", 100, 4, 0, |_| Ok::<_, Blad>(None)).unwrap(),
+            "abcd\nabcdefghij"
+        );
+    }
+
+    #[test]
+    fn kandydaci_z_i_dopasuj_z_limity() {
+        let lista = vec![
+            notatka("ogolna", &["x"], &[], 1),
+            notatka("komputerowa", &["y"], &["komputer"], 1),
+            notatka("telefon", &["z"], &["mcp__phone__*"], 1),
+        ];
+        let czytajace = vec!["read_file".to_owned()];
+        let wynik = kandydaci_z(&lista, "komputer", false, &czytajace, |wzory, nazwa| {
+            Ok::<_, Blad>(
+                wzory
+                    .iter()
+                    .any(|w| w == nazwa || w.strip_suffix('*').is_some_and(|p| nazwa.starts_with(p))),
+            )
+        })
+        .unwrap();
+        assert_eq!(wynik.len(), 2);
+        assert_eq!(wynik[1].tytul, "komputerowa");
+        let czytanie = kandydaci_z(&lista, "read_file", false, &czytajace, |_, _| Ok::<_, Blad>(false)).unwrap();
+        assert!(czytanie.is_empty());
+        let dopasowane = dopasuj_z(&lista, "x y z", 1).unwrap();
+        assert_eq!(dopasowane.len(), 1);
+        assert_eq!(dopasowane[0].tytul, "ogolna");
+    }
+
+    #[test]
+    fn dopisek_z_leniwy_wynik_i_ustawienia() {
+        let t = Katalog::nowy();
+        let skarbiec = t.sciezka().join("skarbiec");
+        fs::create_dir_all(&skarbiec).unwrap();
+        let mut zrodlo = ZrodloTest::nowy(vec![turnstile()]);
+        let puste = dopisek_z(
+            &mut zrodlo,
+            ArgumentyDopiska {
+                narzedzie: "",
+                pobierz_result: || -> Result<String, Blad> { panic!("wynik nie powinien byc czytany") },
+                blad: false,
+                sesja: "s1",
+                skarbiec: &skarbiec,
+                stan: &skarbiec,
+            },
+            &UstawieniaDopiska::default(),
+        )
+        .unwrap();
+        assert_eq!(puste, "");
+        let ustawienia = UstawieniaDopiska {
+            wlasne: "wiedza_".to_owned(),
+            naglowek: "[test] ".to_owned(),
+            max_znakow_kroku: 360,
+            max_znakow_bloku: 1000,
+        };
+        let wynik = dopisek_z(
+            &mut zrodlo,
+            ArgumentyDopiska {
+                narzedzie: "komputer",
+                pobierz_result: || Ok::<_, Blad>("Weryfikacja negatywna".to_owned()),
+                blad: false,
+                sesja: "s2",
+                skarbiec: &skarbiec,
+                stan: &skarbiec,
+            },
+            &ustawienia,
+        )
+        .unwrap();
+        assert!(wynik.starts_with("[test] To już było: Cloudflare"));
+    }
 }
