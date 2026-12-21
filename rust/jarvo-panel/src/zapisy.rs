@@ -142,11 +142,10 @@ static POUFNY_SLASH: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Clone)]
 struct Stan {
-    home: Arc<PathBuf>,
+    rej: crate::rejestr::Rejestr,
     jarvo_dir: Arc<PathBuf>,
-    hub: crate::strumien::Hub,
     tempo: Arc<Mutex<TempoStan>>,
-    zapis: Arc<Mutex<()>>,
+    zapis: Arc<tokio::sync::Mutex<()>>,
 }
 
 struct TempoStan {
@@ -1070,12 +1069,12 @@ fn tryb_e2e() -> bool {
 }
 
 fn baza_stanu(stan: &Stan) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
-    crate::rozmowy::baza(stan.home.as_path())
+    crate::rozmowy::baza(stan.rej.home())
 }
 
 fn agenci_z(stan: &Stan) -> Agenci {
     let agenci_json = stan.jarvo_dir.join("state").join("agenci.json");
-    Agenci::nowy(fleet_file(stan.home.as_path()), agenci_json)
+    Agenci::nowy(fleet_file(stan.rej.home()), agenci_json)
 }
 
 fn nazwy_agentow(stan: &Stan) -> HashMap<String, String> {
@@ -1531,7 +1530,7 @@ fn przygotuj_wysylke(
         Ok(v) => v,
         Err(r) => return Err(BladAkcji::Http(r)),
     };
-    let zalaczniki = match zalaczniki_z(body, stan.jarvo_dir.as_path(), stan.home.as_path()) {
+    let zalaczniki = match zalaczniki_z(body, stan.jarvo_dir.as_path(), stan.rej.home()) {
         Ok(v) => v,
         Err(r) => return Err(BladAkcji::Http(r)),
     };
@@ -1685,94 +1684,11 @@ fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
     out
 }
 
-fn payload_get<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> {
-    match p.get("payload") {
-        Some(Value::Object(m)) if !m.is_empty() => m.get(klucz),
-        _ => None,
-    }
-}
-
-fn tura_tla(p: &Map<String, Value>) -> String {
-    let lancuch = match p.get("lancuch_id") {
-        Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    };
-    let z_systemu = matches!(p.get("zrodlo"), Some(Value::String(s)) if s.as_str() == "system");
-    let ma_wpis = p.get("wpis_id").is_some_and(prawdziwa);
-    match lancuch.strip_prefix("tura:") {
-        Some(reszta) if z_systemu && !ma_wpis => reszta.to_owned(),
-        _ => String::new(),
-    }
-}
-
-fn widok_przebiegu(p: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "watek_id",
-        "wpis_id",
-        "agent",
-        "rola",
-        "stan",
-        "powod",
-        "zrodlo",
-        "lancuch_id",
-        "lancuch_zrodlo",
-        "hop",
-        "przekaz_z",
-        "run_id",
-        "utworzony_at",
-        "przyjety_at",
-        "zakonczony_at",
-        "zgoda",
-        "blad",
-        "dopisany_do",
-        "ponowienie_z",
-        "proby",
-        "nastepna_proba_at",
-    ] {
-        out.insert(k.to_owned(), p.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out.insert(
-        "odlaczony".to_owned(),
-        Value::Bool(p.get("odlaczony").is_some_and(prawdziwa)),
-    );
-    out.insert("dlugo".to_owned(), Value::Bool(false));
-    out.insert("lustro_nie".to_owned(), Value::Bool(false));
-    let tryb = payload_get(p, "tryb")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "pelny".to_owned());
-    out.insert("tryb".to_owned(), Value::String(tryb));
-    out.insert(
-        "ostatnie_zdarzenie_at".to_owned(),
-        p.get("ostatnie_zdarzenie_at").cloned().unwrap_or(Value::Null),
-    );
-    out.insert("postep".to_owned(), Value::Null);
-    let tura = tura_tla(p);
-    let tlo = if tura.is_empty() {
-        Value::Null
-    } else {
-        let mut m = Map::new();
-        m.insert("tura".to_owned(), Value::String(tura));
-        m.insert(
-            "sama".to_owned(),
-            Value::Bool(payload_get(p, "sama").is_some_and(prawdziwa)),
-        );
-        Value::Object(m)
-    };
-    out.insert("tlo".to_owned(), tlo);
-    if payload_get(p, "czat").is_some_and(prawdziwa) {
-        out.insert("czat".to_owned(), Value::Bool(true));
-    }
-    out
-}
-
 fn watek_pelny(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     w: &Map<String, Value>,
+    rej: &crate::rejestr::Rejestr,
 ) -> Result<Map<String, Value>, BladSqlite> {
     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = watek_krotki(w);
@@ -1800,13 +1716,13 @@ fn watek_pelny(
     let aktywne_val: Vec<Value> = aktywne
         .iter()
         .filter(|p| p.get("zrodlo").and_then(Value::as_str) != Some("nadzor"))
-        .map(|p| Value::Object(widok_przebiegu(p)))
+        .map(|p| Value::Object(rej.widok(p, false)))
         .collect();
     out.insert("przebiegi_aktywne".to_owned(), Value::Array(aktywne_val));
     let do_ponowienia = db.przebiegi_do_ponowienia(baza, &wid, 5)?;
     let ponowienia_val: Vec<Value> = do_ponowienia
         .iter()
-        .map(|p| Value::Object(widok_przebiegu(p)))
+        .map(|p| Value::Object(rej.widok(p, false)))
         .collect();
     out.insert("przebiegi_do_ponowienia".to_owned(), Value::Array(ponowienia_val));
     let karty = db.karty_watku(baza, &wid)?;
@@ -1850,6 +1766,7 @@ fn powtorka(
     baza: &BazaSqlite,
     wid: &str,
     klucz: Option<&str>,
+    rej: &crate::rejestr::Rejestr,
 ) -> Result<Option<Map<String, Value>>, BladSqlite> {
     let Some(klucz) = klucz else {
         return Ok(None);
@@ -1865,7 +1782,7 @@ fn powtorka(
     let widoki: Vec<Value> = przebiegi
         .iter()
         .filter(|p| p.get("wpis_id") == Some(&id_wpisu))
-        .map(|p| Value::Object(widok_przebiegu(p)))
+        .map(|p| Value::Object(rej.widok(p, false)))
         .collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(jest));
@@ -1878,14 +1795,18 @@ fn powtorka_watku(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     klucz: &str,
+    rej: &crate::rejestr::Rejestr,
 ) -> Result<Option<Map<String, Value>>, BladSqlite> {
     let Some(w) = db.watek_po_kluczu(baza, klucz)? else {
         return Ok(None);
     };
     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = Map::new();
-    out.insert("watek".to_owned(), Value::Object(watek_pelny(db, baza, &w)?));
-    if let Some(pow) = powtorka(db, baza, &wid, Some(klucz))? {
+    out.insert(
+        "watek".to_owned(),
+        Value::Object(watek_pelny(db, baza, &w, rej)?),
+    );
+    if let Some(pow) = powtorka(db, baza, &wid, Some(klucz), rej)? {
         for (k, v) in pow {
             out.insert(k, v);
         }
@@ -1957,116 +1878,6 @@ fn status_watku(
     Ok(())
 }
 
-fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
-    if hq_rozmowy::STANY_KONCOWE.contains(&nowy) && stary != "kolejka" {
-        return true;
-    }
-    match stary {
-        "kolejka" => matches!(nowy, "kolejka" | "wysylanie" | "dopisany" | "anulowane" | "blad"),
-        "wysylanie" => matches!(nowy, "wysylanie" | "kolejka" | "przyjety" | "pracuje" | "zatrzymywanie"),
-        "przyjety" => {
-            matches!(
-                nowy,
-                "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie"
-            )
-        }
-        "pracuje" => matches!(nowy, "pracuje" | "przyjety" | "czeka_na_zgode" | "zatrzymywanie"),
-        "czeka_na_ture" => {
-            matches!(nowy, "czeka_na_ture" | "pracuje" | "czeka_na_zgode" | "zatrzymywanie")
-        }
-        "czeka_na_zgode" => matches!(nowy, "czeka_na_zgode" | "pracuje" | "zatrzymywanie"),
-        "zatrzymywanie" => nowy == "zatrzymywanie",
-        "dopisany" => matches!(
-            nowy,
-            "dopisany" | "kolejka" | "wlaczony" | "anulowane" | "przyjety" | "pracuje"
-        ),
-        _ => false,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn przejdz(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    p: &Map<String, Value>,
-    stan: &str,
-    powod: Option<&str>,
-    pola_dod: Map<String, Value>,
-) -> Result<Map<String, Value>, BladSqlite> {
-    let pid = p.get("id").map(wartosc_jako_napis).unwrap_or_default();
-    let Some(biezacy) = db.przebieg_baza(db.polaczenie(), &pid)? else {
-        return Ok(p.clone());
-    };
-    let stary = biezacy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
-    if hq_rozmowy::STANY_KONCOWE.contains(&stary.as_str()) || !przejscie_dozwolone(&stary, stan) {
-        return Ok(biezacy);
-    }
-    let powod_stary = biezacy.get("powod").and_then(Value::as_str).unwrap_or("");
-    let wstrzymany = powod_stary == "wstrzymane" || powod_stary == "misja";
-    if stary == "kolejka"
-        && wstrzymany
-        && (stan == "wysylanie" || (stan == "kolejka" && !matches!(powod, Some("wstrzymane") | Some("misja"))))
-    {
-        return Ok(biezacy);
-    }
-    let mut zm = pola_dod;
-    zm.insert("stan".to_owned(), Value::String(stan.to_owned()));
-    if stan == "zatrzymywanie" && biezacy.get("zgoda").is_some_and(prawdziwa) {
-        zm.insert("zgoda".to_owned(), Value::Null);
-    }
-    if let Some(pw) = powod {
-        zm.insert("powod".to_owned(), Value::String(pw.to_owned()));
-    } else if stan != stary {
-        zm.insert(
-            "powod".to_owned(),
-            Value::String(if stan == "kolejka" { "start" } else { "" }.to_owned()),
-        );
-    }
-    if hq_rozmowy::STANY_KONCOWE.contains(&stan) && !zm.contains_key("zakonczony_at") {
-        zm.insert("zakonczony_at".to_owned(), Value::from(czas_systemowy()));
-    }
-    let Some(nowy) = db.zmien_przebieg(k, &pid, zm)? else {
-        return Ok(biezacy);
-    };
-    let wid = nowy.get("watek_id").map(wartosc_jako_napis).unwrap_or_default();
-    let mut dane_stanu = Map::new();
-    dane_stanu.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(&nowy)));
-    hub.nadaj("przebieg.stan", Value::Object(dane_stanu), Some(wid.as_str()));
-    if hq_rozmowy::STANY_KONCOWE.contains(&stan) {
-        let mut dane = Map::new();
-        dane.insert("id".to_owned(), Value::String(pid.clone()));
-        dane.insert(
-            "watek_id".to_owned(),
-            nowy.get("watek_id").cloned().unwrap_or(Value::Null),
-        );
-        dane.insert("agent".to_owned(), nowy.get("agent").cloned().unwrap_or(Value::Null));
-        dane.insert("stan".to_owned(), Value::String(stan.to_owned()));
-        dane.insert("blad".to_owned(), nowy.get("blad").cloned().unwrap_or(Value::Null));
-        hub.nadaj("przebieg.koniec", Value::Object(dane), Some(wid.as_str()));
-    }
-    if stan != stary {
-        status_watku(db, k, hub, &wid)?;
-    }
-    Ok(nowy)
-}
-
-fn anuluj_przebieg(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    p: &Map<String, Value>,
-) -> Result<Map<String, Value>, BladSqlite> {
-    let mut pola = Map::new();
-    if let Some(Value::Object(zgoda)) = p.get("zgoda")
-        && !zgoda.is_empty()
-        && !zgoda.get("wygasla").is_some_and(prawdziwa)
-    {
-        pola.insert("zgoda".to_owned(), Value::Null);
-    }
-    przejdz(db, k, hub, p, "anulowane", None, pola)
-}
-
 fn praca_trwa(db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Option<Map<String, Value>>, BladSqlite> {
     let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true)?;
     let akt: Vec<&Map<String, Value>> = aktywne
@@ -2114,126 +1925,19 @@ fn praca_trwa(db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Option<Map<String, 
     Ok(Some(out))
 }
 
-fn wstrzymaj_kolejke(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    p: &Map<String, Value>,
-) -> Result<(), BladSqlite> {
-    let wid = p.get("watek_id").map(wartosc_jako_napis).unwrap_or_default();
-    let pid = p.get("id").cloned().unwrap_or(Value::Null);
-    let agent = p.get("agent").cloned().unwrap_or(Value::Null);
-    let rola_p = p
-        .get("rola")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("rozmowa")
-        .to_owned();
-    let aktywne = db.przebiegi_watku(db.polaczenie(), &wid, true)?;
-    for q in aktywne {
-        if q.get("id") == Some(&pid) {
-            continue;
-        }
-        if q.get("agent") != Some(&agent) {
-            continue;
-        }
-        let rola_q = q
-            .get("rola")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("rozmowa");
-        if rola_q != rola_p.as_str() {
-            continue;
-        }
-        if q.get("stan").and_then(Value::as_str) != Some("kolejka") {
-            continue;
-        }
-        if q.get("powod").and_then(Value::as_str) == Some("wstrzymane") {
-            continue;
-        }
-        przejdz(db, k, hub, &q, "kolejka", Some("wstrzymane"), Map::new())?;
-    }
-    Ok(())
+struct PorzadekDane {
+    trwa: Option<Map<String, Value>>,
+    anuluj: Vec<String>,
+    zatrzymaj: Vec<String>,
 }
 
-fn zmien_przebieg_i_nadaj(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    pid: &str,
-    pola: Map<String, Value>,
-) -> Result<Option<Map<String, Value>>, BladSqlite> {
-    let nowy = db.zmien_przebieg(k, pid, pola)?;
-    if let Some(p) = nowy.as_ref() {
-        let wid = p.get("watek_id").map(wartosc_jako_napis).unwrap_or_default();
-        let mut dane = Map::new();
-        dane.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(p)));
-        hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid.as_str()));
-    }
-    Ok(nowy)
-}
-
-fn zatrzymaj_przebieg(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    pid: &str,
-) -> Result<(), BladAkcji> {
-    let Some(biezacy) = db.przebieg_baza(db.polaczenie(), pid)? else {
-        return Ok(());
-    };
-    let stan = biezacy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
-    if stan == "zatrzymywanie" {
-        if biezacy.get("stop_lokalny").is_some_and(prawdziwa) {
-            return Ok(());
-        }
-        wstrzymaj_kolejke(db, k, hub, &biezacy)?;
-        let mut pola = Map::new();
-        pola.insert("stop_lokalny".to_owned(), Value::Bool(true));
-        let _ = zmien_przebieg_i_nadaj(db, k, hub, pid, pola)?;
-        return Ok(());
-    }
-    if stan == "wysylanie" {
-        wstrzymaj_kolejke(db, k, hub, &biezacy)?;
-        let mut pola = Map::new();
-        pola.insert("stop_lokalny".to_owned(), Value::Bool(true));
-        let _ = zmien_przebieg_i_nadaj(db, k, hub, pid, pola)?;
-        return Ok(());
-    }
-    if [
-        "przyjety",
-        "pracuje",
-        "czeka_na_ture",
-        "czeka_na_zgode",
-        "zatrzymywanie",
-    ]
-    .contains(&stan.as_str())
-    {
-        wstrzymaj_kolejke(db, k, hub, &biezacy)?;
-        let mut pola = Map::new();
-        pola.insert("stop_lokalny".to_owned(), Value::Bool(true));
-        przejdz(db, k, hub, &biezacy, "zatrzymywanie", None, pola)?;
-        return Ok(());
-    }
-    if hq_rozmowy::STANY_KONCOWE.contains(&stan.as_str()) {
-        return Ok(());
-    }
-    Err(BladAkcji::Http(crate::blad(
-        409,
-        "nieaktywny",
-        "Ta praca już się nie toczy.",
-        "This run is not active.",
-    )))
-}
-
-fn porzadek_pracy(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
+fn porzadek_przygotuj(
+    stan: &Stan,
     wid: &str,
     praca: Option<&str>,
-) -> Result<(), BladAkcji> {
-    let trwa = praca_trwa(db, wid)?;
+) -> Result<PorzadekDane, BladAkcji> {
+    let db = baza_stanu(stan)?;
+    let trwa = praca_trwa(&db, wid)?;
     if let Some(trwa) = trwa.as_ref()
         && praca.is_none()
     {
@@ -2264,150 +1968,109 @@ fn porzadek_pracy(
         )));
     }
     let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true)?;
-    for p in &aktywne {
-        let stan = p.get("stan").and_then(Value::as_str).unwrap_or("");
-        if stan == "kolejka" || (stan == "dopisany" && praca != Some("zostaw")) {
-            anuluj_przebieg(db, k, hub, p)?;
+    let anuluj: Vec<String> = aktywne
+        .iter()
+        .filter_map(|p| {
+            let stan = p.get("stan").and_then(Value::as_str).unwrap_or("");
+            if stan == "kolejka" || (stan == "dopisany" && praca != Some("zostaw")) {
+                p.get("id").map(wartosc_jako_napis)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let zatrzymaj = if praca == Some("zatrzymaj") {
+        trwa.as_ref()
+            .and_then(|t| t.get("przebiegi"))
+            .and_then(Value::as_array)
+            .map(|lista| {
+                lista
+                    .iter()
+                    .filter_map(|p| p.get("id").map(wartosc_jako_napis))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok(PorzadekDane {
+        trwa,
+        anuluj,
+        zatrzymaj,
+    })
+}
+
+async fn porzadek_pracy(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<(), BladAkcji> {
+    let stan2 = stan.clone();
+    let wid2 = wid.to_owned();
+    let praca2 = praca.map(str::to_owned);
+    let dane = w_tle(move || porzadek_przygotuj(&stan2, &wid2, praca2.as_deref())).await?;
+    for pid in &dane.anuluj {
+        if let Err(e) = stan.rej.anuluj_dopisany(pid).await {
+            return Err(BladAkcji::Http(e.odpowiedz()));
         }
     }
-    let Some(trwa) = trwa else {
+    if dane.trwa.is_none() {
         return Ok(());
-    };
+    }
     if praca == Some("zatrzymaj") {
-        let przebiegi = trwa
-            .get("przebiegi")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for p in przebiegi {
-            if let Some(pid) = p.get("id").map(wartosc_jako_napis) {
-                zatrzymaj_przebieg(db, k, hub, &pid)?;
+        for pid in &dane.zatrzymaj {
+            if let Err(e) = stan.rej.stop(pid).await {
+                let stan2 = stan.clone();
+                let pid2 = pid.clone();
+                let aktualny = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
+                    let db = baza_stanu(&stan2)?;
+                    db.przebieg_baza(db.polaczenie(), &pid2)
+                        .map_err(BladAkcji::from)
+                })
+                .await?;
+                if let Some(p) = aktualny {
+                    let stan_p = p.get("stan").and_then(Value::as_str).unwrap_or("");
+                    if !hq_rozmowy::STANY_KONCOWE.contains(&stan_p) {
+                        return Err(BladAkcji::Http(e.odpowiedz()));
+                    }
+                }
             }
         }
     } else {
-        let mut dane = Map::new();
-        dane.insert("typ".to_owned(), Value::String("praca_zostawiona".to_owned()));
-        let w = db.dodaj_wpis(
-            k,
-            wid,
-            "system",
-            PRACA_ZOSTAWIONA,
-            "",
-            &[],
-            "jarvo",
-            &[],
-            &[],
-            &dane,
-            None,
-            None,
-        )?;
-        let mut z_dane = Map::new();
-        z_dane.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
-        z_dane.insert("wpis".to_owned(), Value::Object(w));
-        hub.nadaj("watek.wpis", Value::Object(z_dane), Some(wid));
+        let stan2 = stan.clone();
+        let wid2 = wid.to_owned();
+        w_tle(move || -> Result<(), BladAkcji> {
+            let db = baza_stanu(&stan2)?;
+            let mut ot = crate::rozmowy::System;
+            let mut przerwanie = || Ok::<(), std::io::Error>(());
+            let mut k = Kontekst {
+                ot: &mut ot,
+                przerwanie: &mut przerwanie,
+            };
+            let mut dane = Map::new();
+            dane.insert("typ".to_owned(), Value::String("praca_zostawiona".to_owned()));
+            let w = db.dodaj_wpis(
+                &mut k,
+                &wid2,
+                "system",
+                PRACA_ZOSTAWIONA,
+                "",
+                &[],
+                "jarvo",
+                &[],
+                &[],
+                &dane,
+                None,
+                None,
+            )?;
+            let mut z_dane = Map::new();
+            z_dane.insert("watek_id".to_owned(), Value::String(wid2.clone()));
+            z_dane.insert("wpis".to_owned(), Value::Object(w));
+            stan2
+                .rej
+                .hub()
+                .nadaj("watek.wpis", Value::Object(z_dane), Some(wid2.as_str()));
+            Ok(())
+        })
+        .await?;
     }
     Ok(())
-}
-
-fn do_dopisania(
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-    agent: &str,
-) -> Result<(Option<Map<String, Value>>, String), BladSqlite> {
-    let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true)?;
-    let akt: Vec<Map<String, Value>> = aktywne
-        .into_iter()
-        .filter(|p| {
-            let a = p.get("agent").and_then(Value::as_str).unwrap_or("");
-            let rola = p
-                .get("rola")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or("rozmowa");
-            let zrodlo = p.get("zrodlo").and_then(Value::as_str).unwrap_or("");
-            let stan = p.get("stan").and_then(Value::as_str).unwrap_or("");
-            a == agent && rola == "rozmowa" && zrodlo != "nadzor" && hq_rozmowy::STANY_W_LIMICIE.contains(&stan)
-        })
-        .collect();
-    let Some(p) = akt.into_iter().next() else {
-        return Ok((None, String::new()));
-    };
-    let stan = p.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
-    if stan == "czeka_na_zgode" || stan == "zatrzymywanie" {
-        let powod = if stan == "czeka_na_zgode" {
-            "zgoda"
-        } else {
-            "zatrzymywanie"
-        };
-        return Ok((None, powod.to_owned()));
-    }
-    if p.get("zaplecze").and_then(Value::as_str) == Some("omp") {
-        if stan == "przyjety" && p.get("powod").and_then(Value::as_str) == Some("terminal") {
-            return Ok((None, "terminal".to_owned()));
-        }
-        if stan != "przyjety" && stan != "pracuje" {
-            return Ok((None, "wysylanie".to_owned()));
-        }
-        return Ok((Some(p), String::new()));
-    }
-    if ["pracuje", "czeka_na_ture", "przyjety"].contains(&stan.as_str()) && p.get("run_id").is_some_and(prawdziwa) {
-        return Ok((Some(p), String::new()));
-    }
-    Ok((None, "wysylanie".to_owned()))
-}
-
-fn dopisz_zapisany(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    q: &Map<String, Value>,
-    cel: &Map<String, Value>,
-    ostrzezenia: &mut Vec<String>,
-) -> Result<Map<String, Value>, BladSqlite> {
-    let pid = q.get("id").map(wartosc_jako_napis).unwrap_or_default();
-    let cel_id = cel.get("id").map(wartosc_jako_napis).unwrap_or_default();
-    let aktualny = db.przebieg_baza(db.polaczenie(), &cel_id)?;
-    let aktywny = aktualny.as_ref().is_some_and(|p| {
-        matches!(
-            p.get("stan").and_then(Value::as_str),
-            Some("przyjety" | "pracuje" | "czeka_na_ture")
-        )
-    });
-    if !aktywny {
-        let biezacy = db.przebieg_baza(db.polaczenie(), &pid)?;
-        let wynik = biezacy.unwrap_or_else(|| q.clone());
-        if wynik.get("stan").and_then(Value::as_str) == Some("kolejka") {
-            ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
-        }
-        return Ok(wynik);
-    }
-    let biezacy = db.przebieg_baza(db.polaczenie(), &pid)?;
-    let Some(biezacy) = biezacy else {
-        if q.get("stan").and_then(Value::as_str) == Some("kolejka") {
-            ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
-        }
-        return Ok(q.clone());
-    };
-    if biezacy.get("stan").and_then(Value::as_str) != Some("kolejka") {
-        return Ok(biezacy);
-    }
-    let powod = biezacy.get("powod").and_then(Value::as_str).unwrap_or("start");
-    if powod == "wstrzymane" || powod == "misja" {
-        if biezacy.get("stan").and_then(Value::as_str) == Some("kolejka") {
-            ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
-        }
-        return Ok(biezacy);
-    }
-    let mut pola = Map::new();
-    pola.insert("dopisany_do".to_owned(), Value::String(cel_id));
-    let nowy = przejdz(db, k, hub, &biezacy, "dopisany", None, pola)?;
-    if nowy.get("stan").and_then(Value::as_str) != Some("dopisany") {
-        let stan = nowy.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
-        if stan == "kolejka" {
-            ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
-        }
-    }
-    Ok(nowy)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2466,15 +2129,31 @@ struct WyslijCtx<'a> {
     prz: &'a Przygotowana,
 }
 
-fn wyslij_na_silniku(
+struct Zapisane {
+    wid: String,
+    w: Map<String, Value>,
+    nowe: Vec<Map<String, Value>>,
+    dolaczyli: Vec<Map<String, Value>>,
+    ostrzezenia: Vec<String>,
+    dopisane: HashMap<String, Map<String, Value>>,
+    dane: Map<String, Value>,
+}
+
+enum ZapisFaza {
+    Powtorka(Map<String, Value>),
+    Gotowe(Map<String, Value>),
+    Zapisane(Zapisane),
+}
+
+fn wyslij_zapisz_sync(
     ctx: &WyslijCtx<'_>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-) -> Result<(Map<String, Value>, bool), BladAkcji> {
+) -> Result<ZapisFaza, BladAkcji> {
     let db = ctx.db;
     let baza = db.polaczenie();
     let watek = sprawdz_watek(db.watek(baza, ctx.wid)?, false)?;
-    if let Some(jest) = powtorka(db, baza, ctx.wid, Some(ctx.body.klucz.as_str()))? {
-        return Ok((jest, false));
+    if let Some(jest) = powtorka(db, baza, ctx.wid, Some(ctx.body.klucz.as_str()), &ctx.stan.rej)? {
+        return Ok(ZapisFaza::Powtorka(jest));
     }
     let koordynator = watek
         .get("koordynator")
@@ -2491,7 +2170,7 @@ fn wyslij_na_silniku(
         zapisz_obrazy(&ctx.prz.obrazy, ctx.stan.jarvo_dir.as_path())?
     };
     let mut zapisano = false;
-    let wynik = (|| -> Result<(Map<String, Value>, bool), BladAkcji> {
+    let wynik = (|| -> Result<ZapisFaza, BladAkcji> {
         if !obrazy.is_empty() {
             sprawdz_watek(db.watek(baza, ctx.wid)?, false)?;
         }
@@ -2525,7 +2204,7 @@ fn wyslij_na_silniku(
         let mut dopisane: HashMap<String, Map<String, Value>> = HashMap::new();
         if ctx.body.tryb_kolejki == "dopisz" {
             for a in &adresaci {
-                let (cel, powod) = do_dopisania(db, ctx.wid, a)?;
+                let (cel, powod) = ctx.stan.rej.do_dopisania(ctx.wid, a.as_str(), false);
                 if let Some(c) = cel {
                     dopisane.insert(a.clone(), c);
                 } else if !powod.is_empty() {
@@ -2662,29 +2341,30 @@ fn wyslij_na_silniku(
             out.insert("wpis".to_owned(), Value::Object(w));
             out.insert("przebiegi".to_owned(), Value::Array(Vec::new()));
             out.insert("ostrzezenia".to_owned(), Value::Array(Vec::new()));
-            return Ok((out, false));
+            return Ok(ZapisFaza::Powtorka(out));
         }
-        let mut w_final = w;
-        if !dopisane.is_empty() {
-            for q in &mut nowe {
-                let agent = q.get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
-                if let Some(cel) = dopisane.get(&agent) {
-                    let nowy = dopisz_zapisany(db, &mut *k, &ctx.stan.hub, q, cel, &mut ostrzezenia)?;
-                    *q = nowy;
-                }
-            }
-            let cel_id = nowe
-                .iter()
-                .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(v)).cloned());
-            if let Some(Value::String(cel_id)) = cel_id {
-                dane.insert("dopisane_do".to_owned(), Value::String(cel_id));
-                let wpis_id = w_final.get("id").map(wartosc_jako_napis).unwrap_or_default();
-                if let Some(nowy_wpis) = db.zmien_dane_wpisu(&mut *k, &wpis_id, &dane)? {
-                    w_final = nowy_wpis;
-                }
-            }
+        if dopisane.is_empty() {
+            let out = dalej_po_zapisie(
+                db,
+                k,
+                ctx.stan,
+                ctx.wid,
+                w,
+                nowe,
+                dolaczyli,
+                &ostrzezenia,
+            )?;
+            return Ok(ZapisFaza::Gotowe(out));
         }
-        dalej_po_zapisie(db, &mut *k, ctx, w_final, nowe, dolaczyli, &ostrzezenia)
+        Ok(ZapisFaza::Zapisane(Zapisane {
+            wid: ctx.wid.to_owned(),
+            w,
+            nowe,
+            dolaczyli,
+            ostrzezenia,
+            dopisane,
+            dane,
+        }))
     })();
     if wynik.is_err() && !zapisano {
         usun_obrazy(&obrazy);
@@ -2701,6 +2381,85 @@ fn wyslij_na_silniku(
     }
 }
 
+async fn wyslij_zakoncz(
+    stan: &Stan,
+    faza: ZapisFaza,
+) -> Result<(Map<String, Value>, bool), BladAkcji> {
+    let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, mut dane, wid) = match faza {
+        ZapisFaza::Powtorka(out) => return Ok((out, false)),
+        ZapisFaza::Gotowe(out) => return Ok((out, true)),
+        ZapisFaza::Zapisane(z) => (
+            z.w,
+            z.nowe,
+            z.dolaczyli,
+            z.ostrzezenia,
+            z.dopisane,
+            z.dane,
+            z.wid,
+        ),
+    };
+    if !dopisane.is_empty() {
+        for q in &mut nowe {
+            let agent = q.get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
+            if let Some(cel) = dopisane.get(&agent) {
+                let q_klon = q.clone();
+                let nowy = stan.rej.dopisz_zapisany(&q_klon, cel).await;
+                if nowy.get("stan").and_then(Value::as_str) == Some("kolejka") {
+                    ostrzezenia.push("dopisz_niemozliwe:odmowa".to_owned());
+                }
+                *q = nowy;
+            }
+        }
+        let cel_id = nowe
+            .iter()
+            .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(v)).cloned());
+        if let Some(Value::String(cel_id)) = cel_id {
+            dane.insert("dopisane_do".to_owned(), Value::String(cel_id.clone()));
+            let wpis_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
+            let stan2 = stan.clone();
+            let dane2 = dane.clone();
+            let nowy_wpis = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
+                let db = baza_stanu(&stan2)?;
+                let mut ot = crate::rozmowy::System;
+                let mut przerwanie = || Ok::<(), std::io::Error>(());
+                let mut k = Kontekst {
+                    ot: &mut ot,
+                    przerwanie: &mut przerwanie,
+                };
+                db.zmien_dane_wpisu(&mut k, &wpis_id, &dane2)
+                    .map_err(BladAkcji::from)
+            })
+            .await?;
+            if let Some(nowy_wpis) = nowy_wpis {
+                w = nowy_wpis;
+            }
+            stan.rej.zaznacz_ciecie(&cel_id, &w);
+        }
+    }
+    let stan2 = stan.clone();
+    let out = w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
+        let db = baza_stanu(&stan2)?;
+        let mut ot = crate::rozmowy::System;
+        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut k = Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut przerwanie,
+        };
+        dalej_po_zapisie(
+            &db,
+            &mut k,
+            &stan2,
+            &wid,
+            w,
+            nowe,
+            dolaczyli,
+            &ostrzezenia,
+        )
+    })
+    .await?;
+    Ok((out, true))
+}
+
 fn nazwy_lub(wartosc: Option<&String>, zapas: &str) -> String {
     wartosc.cloned().unwrap_or_else(|| zapas.to_owned())
 }
@@ -2709,42 +2468,43 @@ fn nazwy_lub(wartosc: Option<&String>, zapas: &str) -> String {
 fn dalej_po_zapisie(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-    ctx: &WyslijCtx<'_>,
+    stan: &Stan,
+    wid: &str,
     w: Map<String, Value>,
     nowe: Vec<Map<String, Value>>,
     dolaczyli: Vec<Map<String, Value>>,
     ostrzezenia: &[String],
-) -> Result<(Map<String, Value>, bool), BladAkcji> {
-    let hub = &ctx.stan.hub;
+) -> Result<Map<String, Value>, BladAkcji> {
+    let hub = stan.rej.hub();
     let mut dane_wpisu = Map::new();
-    dane_wpisu.insert("watek_id".to_owned(), Value::String(ctx.wid.to_owned()));
+    dane_wpisu.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
     dane_wpisu.insert("wpis".to_owned(), Value::Object(w.clone()));
-    hub.nadaj("watek.wpis", Value::Object(dane_wpisu), Some(ctx.wid));
+    hub.nadaj("watek.wpis", Value::Object(dane_wpisu), Some(wid));
     for s in &dolaczyli {
         let mut dane = Map::new();
-        dane.insert("watek_id".to_owned(), Value::String(ctx.wid.to_owned()));
+        dane.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
         dane.insert("wpis".to_owned(), Value::Object(s.clone()));
-        hub.nadaj("watek.wpis", Value::Object(dane), Some(ctx.wid));
+        hub.nadaj("watek.wpis", Value::Object(dane), Some(wid));
     }
-    let do_ogloszenia: Vec<&Map<String, Value>> = nowe
+    for p in nowe
         .iter()
         .filter(|q| q.get("stan").and_then(Value::as_str) == Some("kolejka"))
-        .collect();
-    if !do_ogloszenia.is_empty() {
-        for p in &do_ogloszenia {
-            let wid = p.get("watek_id").map(wartosc_jako_napis).unwrap_or_default();
-            let mut dane = Map::new();
-            dane.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(p)));
-            hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid.as_str()));
-        }
-        status_watku(db, k, hub, ctx.wid)?;
+    {
+        let mut dane = Map::new();
+        dane.insert("przebieg".to_owned(), Value::Object(stan.rej.widok(p, false)));
+        hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid));
     }
-    if let Some(nowy) = db.watek_baza(db.polaczenie(), ctx.wid)? {
+    status_watku(db, k, hub, wid)?;
+    if let Some(nowy) = db.watek_baza(db.polaczenie(), wid)? {
         let mut dane = Map::new();
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
         hub.nadaj("watek.zmiana", Value::Object(dane), None);
     }
-    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(widok_przebiegu(p))).collect();
+    stan.rej.obudz();
+    let przebiegi: Vec<Value> = nowe
+        .iter()
+        .map(|p| Value::Object(stan.rej.widok(p, false)))
+        .collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(w));
     out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
@@ -2752,7 +2512,16 @@ fn dalej_po_zapisie(
         "ostrzezenia".to_owned(),
         Value::Array(ostrzezenia.iter().cloned().map(Value::String).collect()),
     );
-    Ok((out, true))
+    Ok(out)
+}
+
+enum NowaFaza {
+    Powtorka(Map<String, Value>),
+    Utworzono {
+        wid: String,
+        watek: Map<String, Value>,
+        zapis: Option<ZapisFaza>,
+    },
 }
 
 async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
@@ -2803,7 +2572,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let stan_klon = stan.clone();
         let jest = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladSqlite> {
             let db = baza_stanu(&stan_klon)?;
-            powtorka_watku(&db, db.polaczenie(), &klucz)
+            powtorka_watku(&db, db.polaczenie(), &klucz, &stan_klon.rej)
         })
         .await
         {
@@ -2839,11 +2608,12 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if let (Some(p), Some(podpis)) = (prz.as_mut(), podpis.as_ref()) {
         p.odcisk = Some(podpis.clone());
     }
+    let _blokada = stan.zapis.lock().await;
     let stan_klon = stan.clone();
     let body_klon = body.clone();
     let koord_klon = koordynator.clone();
-    let wynik = match tokio::task::spawn_blocking(move || -> Result<(Map<String, Value>, bool, bool), BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    let prz_klon = prz.take();
+    let faza = match w_tle(move || -> Result<NowaFaza, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -2852,9 +2622,9 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
             przerwanie: &mut przerwanie,
         };
         if let Some(msg) = body_klon.wiadomosc.as_ref()
-            && let Some(jest) = powtorka_watku(&db, db.polaczenie(), &msg.klucz)?
+            && let Some(jest) = powtorka_watku(&db, db.polaczenie(), &msg.klucz, &stan_klon.rej)?
         {
-            return Ok((jest, false, false));
+            return Ok(NowaFaza::Powtorka(jest));
         }
         let cel = body_klon.model.as_ref().map(|m| {
             let mut mm = Map::new();
@@ -2911,9 +2681,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
             Err(e) => return Err(BladAkcji::Sqlite(e)),
         };
         let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
-        let mut out = Map::new();
-        let mut nowy_wpis = false;
-        if let (Some(msg), Some(prz)) = (body_klon.wiadomosc.as_ref(), prz.as_ref()) {
+        let zapis = if let (Some(msg), Some(prz)) = (body_klon.wiadomosc.as_ref(), prz_klon.as_ref()) {
             let ctx = WyslijCtx {
                 db: &db,
                 stan: &stan_klon,
@@ -2921,11 +2689,8 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                 body: msg,
                 prz,
             };
-            match wyslij_na_silniku(&ctx, &mut k) {
-                Ok((o, nowy)) => {
-                    out = o;
-                    nowy_wpis = nowy;
-                }
+            match wyslij_zapisz_sync(&ctx, &mut k) {
+                Ok(z) => Some(z),
                 Err(e) => {
                     let wpis_istnieje = db
                         .wpis_po_kluczu_baza(db.polaczenie(), &wid, &msg.klucz)
@@ -2937,46 +2702,122 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                         let mut dane = Map::new();
                         dane.insert("id".to_owned(), Value::String(wid.clone()));
                         dane.insert("trwale".to_owned(), Value::Bool(true));
-                        stan_klon.hub.nadaj("watek.usuniety", Value::Object(dane), None);
+                        stan_klon.rej.hub().nadaj("watek.usuniety", Value::Object(dane), None);
                     }
                     return Err(e);
                 }
             }
+        } else {
+            None
+        };
+        Ok(NowaFaza::Utworzono {
+            wid,
+            watek: w,
+            zapis,
+        })
+    })
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
+    };
+    let (wid, watek, out, nowy_wpis) = match faza {
+        NowaFaza::Powtorka(jest) => {
+            if let Some(msg) = body.wiadomosc.as_ref()
+                && let Some(p) = podpis.as_ref()
+                && let Err(r) = sprawdz_powtorke(&jest, &msg.tekst, p)
+            {
+                return r;
+            }
+            return crate::odpowiedz_json(201, &Value::Object(jest));
         }
-        let swiezy = db.watek_baza(db.polaczenie(), &wid)?.unwrap_or(w);
+        NowaFaza::Utworzono { wid, watek, zapis } => {
+            let (out, nowy_wpis) = if let Some(zapis) = zapis {
+                match wyslij_zakoncz(&stan, zapis).await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let msg_klucz = body
+                            .wiadomosc
+                            .as_ref()
+                            .map(|m| m.klucz.clone())
+                            .unwrap_or_default();
+                        let stan2 = stan.clone();
+                        let wid2 = wid.clone();
+                        let _ = w_tle(move || -> Result<(), BladAkcji> {
+                            let db = baza_stanu(&stan2)?;
+                            let wpis_istnieje = db
+                                .wpis_po_kluczu_baza(db.polaczenie(), &wid2, &msg_klucz)
+                                .ok()
+                                .flatten()
+                                .is_some();
+                            if !wpis_istnieje {
+                                let mut ot = crate::rozmowy::System;
+                                let mut przerwanie = || Ok::<(), std::io::Error>(());
+                                let mut k = Kontekst {
+                                    ot: &mut ot,
+                                    przerwanie: &mut przerwanie,
+                                };
+                                let _ = db.usun(&mut k, &wid2, true);
+                                let mut dane = Map::new();
+                                dane.insert("id".to_owned(), Value::String(wid2.clone()));
+                                dane.insert("trwale".to_owned(), Value::Bool(true));
+                                stan2.rej.hub().nadaj("watek.usuniety", Value::Object(dane), None);
+                            }
+                            Ok(())
+                        })
+                        .await;
+                        return blad_z_akcji(e);
+                    }
+                }
+            } else {
+                (Map::new(), false)
+            };
+            (wid, watek, out, nowy_wpis)
+        }
+    };
+    let stan_klon = stan.clone();
+    let wid_klon = wid.clone();
+    let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
+        let db = baza_stanu(&stan_klon)?;
+        let swiezy = db.watek_baza(db.polaczenie(), &wid_klon)?.unwrap_or(watek);
         let mut dane_zmiany = Map::new();
         dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&swiezy)));
-        stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
+        stan_klon.rej.hub().nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
         let mut wynik_mapy = Map::new();
         wynik_mapy.insert(
             "watek".to_owned(),
-            Value::Object(watek_pelny(&db, db.polaczenie(), &swiezy)?),
+            Value::Object(watek_pelny(&db, db.polaczenie(), &swiezy, &stan_klon.rej)?),
         );
         for (klucz, wartosc) in out {
             wynik_mapy.insert(klucz, wartosc);
         }
-        Ok((wynik_mapy, true, nowy_wpis))
+        Ok(wynik_mapy)
     })
     .await
     {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
     };
-    let (wynik, nowy_watek, nowy_wpis) = wynik;
     if let Some(msg) = body.wiadomosc.as_ref()
         && let Some(p) = podpis.as_ref()
         && let Err(r) = sprawdz_powtorke(&wynik, &msg.tekst, p)
     {
         return r;
     }
-    if nowy_watek {
-        guard_watek.keep();
-    }
+    guard_watek.keep();
     if nowy_wpis && let Some(g) = guard_wpis.take() {
         g.keep();
     }
     crate::odpowiedz_json(201, &Value::Object(wynik))
+}
+
+async fn w_tle<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static,
+) -> Result<T, BladAkcji> {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(v) => v,
+        Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
+    }
 }
 
 fn blad_z_akcji(blad: BladAkcji) -> Response {
@@ -3030,7 +2871,8 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     let istnieje = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let baza = db.polaczenie();
-        powtorka(&db, baza, &wid_klon, Some(klucz.as_str())).map_err(BladAkcji::from)
+        powtorka(&db, baza, &wid_klon, Some(klucz.as_str()), &stan_klon.rej)
+            .map_err(BladAkcji::from)
     })
     .await
     {
@@ -3090,11 +2932,11 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
         Err(_) => return blad_wewnetrzny(),
     };
     prz.odcisk = Some(podpis.clone());
+    let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let body_klon = body.clone();
     let stan_klon = stan.clone();
-    let wynik = match tokio::task::spawn_blocking(move || -> Result<(Map<String, Value>, bool), BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    let faza = match w_tle(move || -> Result<ZapisFaza, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3109,15 +2951,17 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
             body: body_klon.as_ref(),
             prz: &prz,
         };
-        wyslij_na_silniku(&ctx, &mut k)
+        wyslij_zapisz_sync(&ctx, &mut k)
     })
     .await
     {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
     };
-    let (wynik, nowy) = wynik;
+    let (wynik, nowy) = match wyslij_zakoncz(&stan, faza).await {
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
+    };
     if let Err(r) = sprawdz_powtorke(&wynik, &body.tekst, &podpis) {
         return r;
     }
@@ -3140,25 +2984,59 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
-    match tokio::task::spawn_blocking(move || -> Result<(), BladAkcji> {
+    if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         watek_lub_404(&db, &wid_klon, true)?;
         Ok(())
     })
     .await
     {
-        Ok(Ok(())) => (),
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        return blad_z_akcji(e);
     }
     let body = match czytaj_cialo(&naglowki, cialo, CIALO_MAKS, waliduj_zmiane_watku).await {
         Ok(b) => b,
         Err(r) => return r,
     };
+    let mut pola = Map::new();
+    if let Some(tytul) = body.tytul.as_ref() {
+        let zlozony = hq_rozmowy::zloz_biale(tytul);
+        if zlozony.is_empty() {
+            return crate::blad(422, "zle_dane", TYTUL_PUSTY_PL, TYTUL_PUSTY_EN);
+        }
+        pola.insert("tytul".to_owned(), Value::String(zlozony));
+        pola.insert("tytul_zrodlo".to_owned(), Value::String("wlasciciel".to_owned()));
+    }
+    if let Some(przypiety) = body.przypiety {
+        pola.insert("przypiety".to_owned(), Value::Bool(przypiety));
+    }
+    let _blokada = stan.zapis.lock().await;
+    if let Some(archiwum) = body.archiwum {
+        if archiwum {
+            let wid_klon = wid.clone();
+            let stan_klon = stan.clone();
+            let rozmowca = match w_tle(move || -> Result<bool, BladAkcji> {
+                let db = baza_stanu(&stan_klon)?;
+                Ok(db
+                    .watek_baza(db.polaczenie(), &wid_klon)?
+                    .is_some_and(|w| w.get("rozmowca").is_some_and(prawdziwa)))
+            })
+            .await
+            {
+                Ok(v) => v,
+                Err(e) => return blad_z_akcji(e),
+            };
+            if rozmowca {
+                return crate::blad(409, "rozmowca", ROZMOWCA_ARCHIVE_PL, ROZMOWCA_ARCHIVE_EN);
+            }
+            if let Err(e) = porzadek_pracy(&stan, &wid, body.praca.as_deref()).await {
+                return blad_z_akcji(e);
+            }
+        }
+        pola.insert("archiwum".to_owned(), Value::Bool(archiwum));
+    }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
-    let wynik = match tokio::task::spawn_blocking(move || -> Result<Map<String, Value>, BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3166,59 +3044,23 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        let mut pola = Map::new();
-        if let Some(tytul) = body.tytul.as_ref() {
-            let zlozony = hq_rozmowy::zloz_biale(tytul);
-            if zlozony.is_empty() {
-                return Err(BladAkcji::Http(crate::blad(
-                    422,
-                    "zle_dane",
-                    TYTUL_PUSTY_PL,
-                    TYTUL_PUSTY_EN,
-                )));
-            }
-            pola.insert("tytul".to_owned(), Value::String(zlozony));
-            pola.insert("tytul_zrodlo".to_owned(), Value::String("wlasciciel".to_owned()));
-        }
-        if let Some(przypiety) = body.przypiety {
-            pola.insert("przypiety".to_owned(), Value::Bool(przypiety));
-        }
-        if let Some(archiwum) = body.archiwum {
-            if archiwum
-                && db
-                    .watek_baza(db.polaczenie(), &wid_klon)?
-                    .is_some_and(|w| w.get("rozmowca").is_some_and(prawdziwa))
-            {
-                return Err(BladAkcji::Http(crate::blad(
-                    409,
-                    "rozmowca",
-                    ROZMOWCA_ARCHIVE_PL,
-                    ROZMOWCA_ARCHIVE_EN,
-                )));
-            }
-            if archiwum {
-                porzadek_pracy(&db, &mut k, &stan_klon.hub, &wid_klon, body.praca.as_deref())?;
-            }
-            pola.insert("archiwum".to_owned(), Value::Bool(archiwum));
-        }
         let w = db
             .zmien(&mut k, &wid_klon, pola)?
             .ok_or_else(|| BladAkcji::Http(crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN)))?;
         let mut dane = Map::new();
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&w)));
-        stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane), None);
+        stan_klon.rej.hub().nadaj("watek.zmiana", Value::Object(dane), None);
         let mut out = Map::new();
         out.insert(
             "watek".to_owned(),
-            Value::Object(watek_pelny(&db, db.polaczenie(), &w)?),
+            Value::Object(watek_pelny(&db, db.polaczenie(), &w, &stan_klon.rej)?),
         );
         Ok(out)
     })
     .await
     {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
     };
     crate::odpowiedz_json(200, &Value::Object(wynik))
 }
@@ -3276,11 +3118,11 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(&naglowki) {
         return odp;
     }
+    let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
     let stan_klon = stan.clone();
-    match tokio::task::spawn_blocking(move || -> Result<(), BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let w = watek_lub_404(&db, &wid_klon, true)?;
         if w.get("rozmowca").is_some_and(prawdziwa) {
@@ -3299,18 +3141,30 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
                 ZLY_WYBOR_PRACY_EN,
             )));
         }
+        Ok(())
+    })
+    .await
+    {
+        return blad_z_akcji(e);
+    }
+    let praca_opt = if praca.is_empty() {
+        None
+    } else {
+        Some(praca.as_str())
+    };
+    if let Err(e) = porzadek_pracy(&stan, &wid, praca_opt).await {
+        return blad_z_akcji(e);
+    }
+    let wid_klon = wid.clone();
+    let stan_klon = stan.clone();
+    if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
+        let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
         let mut k = Kontekst {
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        let praca_opt = if praca_klon.is_empty() {
-            None
-        } else {
-            Some(praca_klon.as_str())
-        };
-        porzadek_pracy(&db, &mut k, &stan_klon.hub, &wid_klon, praca_opt)?;
         let sesje = db.usun(&mut k, &wid_klon, trwale)?;
         if trwale {
             for x in sesje {
@@ -3324,14 +3178,12 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         let mut dane = Map::new();
         dane.insert("id".to_owned(), Value::String(wid_klon.clone()));
         dane.insert("trwale".to_owned(), Value::Bool(trwale));
-        stan_klon.hub.nadaj("watek.usuniety", Value::Object(dane), None);
+        stan_klon.rej.hub().nadaj("watek.usuniety", Value::Object(dane), None);
         Ok(())
     })
     .await
     {
-        Ok(Ok(())) => (),
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        return blad_z_akcji(e);
     }
     bez_tresci()
 }
@@ -3359,10 +3211,10 @@ async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Respons
     if let Some(odp) = sprawdz_silnik(&naglowki) {
         return odp;
     }
+    let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
-    let wynik = match tokio::task::spawn_blocking(move || -> Result<Map<String, Value>, BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         watek_lub_404(&db, &wid_klon, true)?;
         let mut ot = crate::rozmowy::System;
@@ -3376,19 +3228,18 @@ async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Respons
             .ok_or_else(|| BladAkcji::Http(crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN)))?;
         let mut dane = Map::new();
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&w)));
-        stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane), None);
+        stan_klon.rej.hub().nadaj("watek.zmiana", Value::Object(dane), None);
         let mut out = Map::new();
         out.insert(
             "watek".to_owned(),
-            Value::Object(watek_pelny(&db, db.polaczenie(), &w)?),
+            Value::Object(watek_pelny(&db, db.polaczenie(), &w, &stan_klon.rej)?),
         );
         Ok(out)
     })
     .await
     {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
     };
     crate::odpowiedz_json(200, &Value::Object(wynik))
 }
@@ -3421,10 +3272,10 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
+    let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
-    match tokio::task::spawn_blocking(move || -> Result<(), BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3437,15 +3288,13 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
         if let Some(w) = db.watek_baza(db.polaczenie(), &wid_klon)? {
             let mut dane = Map::new();
             dane.insert("watek".to_owned(), Value::Object(watek_krotki(&w)));
-            stan_klon.hub.nadaj("watek.zmiana", Value::Object(dane), None);
+            stan_klon.rej.hub().nadaj("watek.zmiana", Value::Object(dane), None);
         }
         Ok(())
     })
     .await
     {
-        Ok(Ok(())) => (),
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        return blad_z_akcji(e);
     }
     bez_tresci()
 }
@@ -3468,10 +3317,10 @@ async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response 
         Ok(b) => b,
         Err(r) => return r,
     };
+    let _blokada = stan.zapis.lock().await;
     let stan_klon = stan.clone();
     let klucz_klon = klucz.clone();
-    let wynik = match tokio::task::spawn_blocking(move || -> Result<Map<String, Value>, BladAkcji> {
-        let _blokada = stan_klon.zapis.lock().unwrap_or_else(|e| e.into_inner());
+    let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         if db.rozmowca(db.polaczenie(), &klucz_klon)?.is_none() {
             return Err(BladAkcji::Http(crate::blad(
@@ -3488,10 +3337,10 @@ async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response 
             przerwanie: &mut przerwanie,
         };
         let _ = db.zmien_rozmowce(&mut k, &klucz_klon, body.kolejnosc, None)?;
-        let lista = lista_rozmowcow(&db, stan_klon.home.as_path(), tryb_e2e())?;
+        let lista = lista_rozmowcow(&db, stan_klon.rej.home(), tryb_e2e())?;
         let mut dane = Map::new();
         dane.insert("rozmowcy".to_owned(), Value::Array(lista.clone()));
-        stan_klon.hub.nadaj("rozmowcy.lista", Value::Object(dane), None);
+        stan_klon.rej.hub().nadaj("rozmowcy.lista", Value::Object(dane), None);
         let znaleziony = lista
             .iter()
             .find(|r| r.get("klucz").and_then(Value::as_str) == Some(klucz_klon.as_str()))
@@ -3503,9 +3352,8 @@ async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response 
     })
     .await
     {
-        Ok(Ok(v)) => v,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+        Ok(v) => v,
+        Err(e) => return blad_z_akcji(e),
     };
     crate::odpowiedz_json(200, &Value::Object(wynik))
 }
@@ -3812,15 +3660,14 @@ fn lista_rozmowcow(db: &Rozmowy<BazaSqlite>, home: &Path, tryb: bool) -> Result<
     }
 }
 
-/// Trasy zapisu rozmów bez prefiksu wtyczki; `home` to HERMES_HOME (korzeń danych).
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
-    let jarvo_dir = hq_hq_core::jarvo_dir(&home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
+/// Trasy zapisu rozmów bez prefiksu wtyczki.
+pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
+    let jarvo_dir = hq_hq_core::jarvo_dir(rej.home(), std::env::var("JARVO_DATA_DIR").ok().as_deref());
     let stan = Stan {
-        home: Arc::new(home),
+        rej,
         jarvo_dir: Arc::new(jarvo_dir),
-        hub,
         tempo: Arc::new(Mutex::new(TempoStan::nowy())),
-        zapis: Arc::new(Mutex::new(())),
+        zapis: Arc::new(tokio::sync::Mutex::new(())),
     };
     Router::new()
         .route("/rozmowy", post(nowa_rozmowa))
