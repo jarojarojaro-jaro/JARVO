@@ -5,8 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::manifest::{self, typ_pythona};
-use jarvo_rdzen::przenosne::{Kodowanie, czytaj_tekst, nowe_linie};
+use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_rdzen::manifest;
+use jarvo_rdzen::przenosne::nowe_linie;
 use jarvo_rdzen::{Blad, system};
 use serde_json::Value;
 
@@ -47,21 +48,9 @@ impl Awaria {
     }
 }
 
-/// `srodowisko.wczytaj_json`: słownik z pliku JSON (utf-8-sig), `{}` przy braku pliku, złym JSON albo innym typie.
-fn wczytaj_json(p: &Path) -> serde_json::Map<String, Value> {
-    let Ok(tekst) = czytaj_tekst(p, Kodowanie::Utf8Sig, 10) else {
-        return serde_json::Map::new();
-    };
-    match serde_json::from_str(&tekst) {
-        Ok(Value::Object(mapa)) => mapa,
-        _ => serde_json::Map::new(),
-    }
-}
-
-/// `instalator.katalog_aplikacji`: `app` z `<program>/current.json`, gdy ma jarvo/start.py, inaczej `kod`
-/// (katalog kodu, z którego działa polecenie).
+/// Katalog aplikacji według bieżącej wersji albo kodu uruchomionego polecenia.
 pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
-    let biezace = wczytaj_json(&program.join("current.json"));
+    let biezace = jarvo_rdzen::srodowisko::biezace_programu(program);
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
             let app = system::pathlib(app.as_ref());
@@ -71,7 +60,7 @@ pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> 
                 kod.to_path_buf()
             })
         }
-        Some(inne) if manifest::prawdziwa(inne) => Err(Awaria {
+        Some(inne) if prawdziwa(inne) => Err(Awaria {
             klasa: "TypeError",
             komunikat: format!(
                 "argument should be a str or an os.PathLike object where __fspath__ returns a str, not '{}'",
@@ -197,10 +186,7 @@ pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
             komunikat: format!("'{}' object has no attribute 'get'", typ_pythona(&pin)),
         });
     };
-    let pole = |nazwa: &str| {
-        pin.get(nazwa)
-            .map_or_else(|| "None".to_owned(), manifest::tekst_pythona)
-    };
+    let pole = |nazwa: &str| pin.get(nazwa).map_or_else(|| "None".to_owned(), tekst_pythona);
     let commit: String = pole("commit").chars().take(7).collect();
     Ok(format!("Hermes {} ({}, {commit})", pole("wersja"), pole("tag")))
 }
