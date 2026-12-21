@@ -282,7 +282,6 @@ fn sprzatnij_cache(
 #[pyfunction]
 #[pyo3(signature = (u, app, nazwa, wpis, *, uv, python, log=druk()))]
 fn zainstaluj<'py>(
-    py: Python<'py>,
     u: &Bound<'py, PyAny>,
     app: &Bound<'py, PyAny>,
     nazwa: &str,
@@ -291,6 +290,7 @@ fn zainstaluj<'py>(
     python: &Bound<'py, PyAny>,
     log: Py<PyAny>,
 ) -> PyResult<(Bound<'py, PyAny>, bool)> {
+    let py = u.py();
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let wpis = slownik_py(wpis)?;

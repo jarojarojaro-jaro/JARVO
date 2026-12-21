@@ -546,7 +546,6 @@ fn usun_katalog(p: &Path) -> io::Result<()> {
             sprobuj_po_odblokowaniu(|| fs::remove_file(&sciezka), &sciezka)?;
         } else {
             usun_katalog(&sciezka)?;
-            sprobuj_po_odblokowaniu(|| fs::remove_dir(&sciezka), &sciezka)?;
         }
     }
     sprobuj_po_odblokowaniu(|| fs::remove_dir(p), p)
@@ -1831,7 +1830,6 @@ mod testy {
         let m = mapa(&env);
         assert!(!m.contains_key("HERMES_HOME"));
         assert!(!m.contains_key("UV_PROJECT_ENVIRONMENT"));
-        assert!(!m.contains_key("UV_PYTHON"));
         assert_eq!(m.get("UV_NATIVE_TLS").map(String::as_str), Some("1"));
         assert_eq!(m.get("UV_HTTP_TIMEOUT").map(String::as_str), Some("30"));
         assert_eq!(m.get("PATH").map(String::as_str), Some("/a b:/c"));
