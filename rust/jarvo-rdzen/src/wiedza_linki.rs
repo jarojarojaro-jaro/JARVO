@@ -416,10 +416,10 @@ fn linki_z_mapy(mapa: &Map<String, Value>) -> Result<Vec<String>, Blad> {
     }
 }
 
-fn argumenty(args: &Value) -> Result<(Option<&Map<String, Value>>, Vec<String>), Blad> {
+fn argumenty(args: &Value) -> Result<Vec<String>, Blad> {
     match args {
-        Value::Object(mapa) => Ok((Some(mapa), linki_z_mapy(mapa)?)),
-        inne if !prawdziwa(inne) => Ok((None, Vec::new())),
+        Value::Object(mapa) => linki_z_mapy(mapa),
+        inne if !prawdziwa(inne) => Ok(Vec::new()),
         inne => Err(Blad::komunikat(
             Rodzaj::BrakAtrybutu,
             format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
@@ -515,7 +515,7 @@ fn linki_z_wyniku(wynik: &Value) -> Option<Vec<String>> {
 
 /// Handler narzędzia: walidacja, skrypt w osobnym procesie, zwięzły JSON.
 pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
-    let (mapa_args, linki) = argumenty(wejscie.args)?;
+    let linki = argumenty(wejscie.args)?;
     if let Some(tekst) = sprawdz_linki(&linki, MAX_LINKOW) {
         return Ok(tekst);
     }
@@ -524,6 +524,7 @@ pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<
             "Brak skryptu {SKRYPT} w profilu: wdrożenie floty jest niepełne (`jarvo update`)."
         )));
     };
+    let mapa_args = wejscie.args.as_object();
     let wideo = mapa_args.and_then(|mapa| mapa.get("wideo")).is_some_and(prawdziwa);
     let transkrypcja = mapa_args
         .and_then(|mapa| mapa.get("transkrypcja"))
