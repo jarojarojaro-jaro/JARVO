@@ -249,46 +249,6 @@ fn py_do_bladpol(py: Python<'_>, e: PyErr) -> rdzen::BladPol {
     rdzen::BladPol::Inny(err_typ(py, &e))
 }
 
-struct DziennikPy {
-    obj: Py<PyAny>,
-    sciezka: PathBuf,
-}
-
-impl rdzen::Dziennik for DziennikPy {
-    fn sciezka(&self) -> &Path {
-        &self.sciezka
-    }
-
-    fn otworz(&self) -> Result<Box<dyn Any + Send>, Blad> {
-        Python::attach(|py| {
-            let obj = self.obj.bind(py).call_method0("otworz")?;
-            Ok(Box::new(obj.unbind()) as Box<dyn Any + Send>)
-        })
-        .map_err(|e| Python::attach(|py| Blad::komunikat(Rodzaj::System, err_strerror(py, &e))))
-    }
-
-    fn dopisz(&self, tekst: &str) {
-        Python::attach(|py| {
-            let _ = self.obj.bind(py).call_method1("dopisz", (tekst,));
-        });
-    }
-
-    fn rotuj(&self, wymus: bool) -> Result<bool, Blad> {
-        Python::attach(|py| match self.obj.bind(py).call_method1("rotuj", (wymus,)) {
-            Ok(v) => v
-                .extract::<bool>()
-                .map_err(|e| Blad::komunikat(Rodzaj::Nadzorca, err_tekst(py, &e))),
-            Err(e) => {
-                if e.is_instance_of::<PyOSError>(py) {
-                    Err(Blad::komunikat(Rodzaj::System, err_strerror(py, &e)))
-                } else {
-                    Err(Blad::komunikat(Rodzaj::Nadzorca, err_tekst(py, &e)))
-                }
-            }
-        })
-    }
-}
-
 struct PolaczeniePy {
     obj: Py<PyAny>,
 }
@@ -2139,14 +2099,8 @@ impl StanPy {
     }
 }
 
-fn nowy_dziennik_py(py: Python<'_>, sciezka: &Path, maks: i64, kopie: i64) -> PyResult<Arc<dyn rdzen::Dziennik>> {
-    let obj = py
-        .get_type::<DziennikObj>()
-        .call1((sciezka_py(py, sciezka)?, maks, kopie))?;
-    Ok(Arc::new(DziennikPy {
-        obj: obj.unbind(),
-        sciezka: sciezka.to_path_buf(),
-    }))
+fn dziennik_pliku(sciezka: &Path, maks: i64, kopie: i64) -> Arc<dyn rdzen::Dziennik> {
+    Arc::new(rdzen::DziennikPlik::nowy(sciezka, maks.max(0) as u64, kopie.max(0) as u32))
 }
 
 #[pyclass(module = "jarvo.nadzorca", name = "Nadzorca")]
@@ -2205,11 +2159,11 @@ impl NadzorcaObj {
             let core = usluga_z_py(py, &element)?;
             let nazwa = core.nazwa.clone();
             let sciezka = u.logi.join(format!("{nazwa}.log"));
-            let dziennik = nowy_dziennik_py(py, &sciezka, log_max, log_kopie)?;
+            let dziennik = dziennik_pliku(&sciezka, log_max, log_kopie);
             stany_core.push((core, dziennik));
             stany_py.push((nazwa, element.unbind()));
         }
-        let dziennik_log = nowy_dziennik_py(py, &u.logi.join("nadzorca.log"), log_max, log_kopie)?;
+        let dziennik_log = dziennik_pliku(&u.logi.join("nadzorca.log"), log_max, log_kopie);
         let log_zewn: rdzen::LogZewnetrzny = match log {
             Some(l) if !l.is_none() => {
                 let obj = l.clone().unbind();
