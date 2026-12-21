@@ -21,8 +21,8 @@ sys.path.insert(0, str(BRAMKA.parent))
 import jarvo_cua  # noqa: E402
 
 
-def uruchom(*args: str, gniazdo: str = "/nie/ma/takiego.sock") -> subprocess.CompletedProcess:
-    env = {**os.environ, "JARVO_KOMPUTER_GNIAZDO": gniazdo}
+def uruchom(*args: str, root: str = "/nie/ma/takiego") -> subprocess.CompletedProcess:
+    env = {**os.environ, "JARVO_ROOT": root}
     # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
     return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
                           encoding="utf-8", env=env, timeout=20)
@@ -37,7 +37,9 @@ def test_manifest_spelnia_kontrakt_hermesa():
     m = json.loads(uruchom("manifest").stdout)
     wersja = tuple(int(x) for x in re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", m["binary_version"]).groups())
     assert wersja >= (0, 20, 0)
-    assert m["mcp_invocation"]["args"] == ["mcp"] and m["mcp_invocation"]["command"].endswith("jarvo_cua.py")
+    assert m["backend"] == "cdp"
+    assert m["mcp_invocation"]["args"] == ["-I", "-X", "utf8", str(BRAMKA), "mcp"]
+    assert m["mcp_invocation"]["command"] == sys.executable
     flagi = {c["name"]: {a["name"] for a in c["args"]} for c in m["subcommands"]}
     for czas, wymagane in {"mcp": {"--socket", "--grant"}, "serve": {"--socket", "--permission-mode",
                            "--capability-manifest", "--approve-capability-manifest", "--embedded"},
@@ -62,27 +64,6 @@ def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc():
     for czas, kod in (("mcp", jarvo_cua.KOD_BRAK_KOMPUTERA), ("status", 1)):
         r = uruchom(czas)
         assert r.returncode == kod and "jarvo komputer on" in r.stderr
-
-
-@pytest.mark.posix_only     # gniazda unix Komputera w kontenerze; natywny Komputer (potoki) to etap E10
-def test_pulpit_bez_kanalu_sterownika_nie_udaje_wylaczonego():
-    """Działa ekran Komputera (rfb.sock), ale wejście sterownika (cua.sock) nie odpowiada: rada inna niż „włącz”."""
-    import socket
-    import tempfile
-    katalog = tempfile.mkdtemp(prefix="jk")          # krótka ścieżka: gniazdo unix ma limit ~100 znaków
-    ekran = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        ekran.bind(os.path.join(katalog, "rfb.sock"))
-        ekran.listen(4)
-        for czas, kod in (("mcp", jarvo_cua.KOD_BRAK_KOMPUTERA), ("status", 1)):
-            r = uruchom(czas, gniazdo=os.path.join(katalog, "cua.sock"))
-            assert r.returncode == kod and "wejście sterownika (cua.sock) nie odpowiada" in r.stderr
-            assert "jarvo komputer on" not in r.stderr
-    finally:
-        ekran.close()
-        for nazwa in os.listdir(katalog):
-            os.unlink(os.path.join(katalog, nazwa))
-        os.rmdir(katalog)
 
 
 def test_bramka_nie_importuje_sieci():

@@ -38,10 +38,10 @@ Hermes uruchamia bramkę computer_use raz na sesję w `_get_backend(session_id)`
 rozmowy panelu w jednym procesie bramy działały na jednej karcie: `ctrl+z` w edytorze HQ dał paragon ze strony OLX).
 Bez rozmowy (Hermes bez tych funkcji) klucz jest jak dotąd: grupa i karta.
 
-build.py kopiuje wtyczkę do plugins/jarvo-komputer, install-fleet.sh dowiązuje ją w profilach z `komputer: true`.
+build.py kopiuje wtyczkę do plugins/jarvo-komputer, install_fleet.py dowiązuje ją w profilach z `komputer: true`.
 
-Natywnie (jest JARVO_ROOT, nie ma JARVO_KOMPUTER_GNIAZDO) kanał `ster` usługi Komputera liczy się z korzenia tym
-samym przepisem co komputer/kanal.py: potok `\\\\.\\pipe\\jarvo-komputer-ster-<skrót>` na Windows, gniazdo
+Kanał `ster` usługi Komputera liczy się z korzenia `JARVO_ROOT` tym samym przepisem co komputer/kanal.py:
+potok `\\\\.\\pipe\\jarvo-komputer-ster-<skrót>` na Windows, gniazdo
 `<root>/stan/komputer/ster.sock` na macOS i Linuksie (wtyczka leży w kopii w `<dane>/plugins`, więc go nie importuje).
 """
 from __future__ import annotations
@@ -63,8 +63,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 NAZWA = "jarvo-komputer"
-STER = os.path.join(os.path.dirname(os.environ.get("JARVO_KOMPUTER_GNIAZDO", "/opt/jarvo/komputer/cua.sock")),
-                    "ster.sock")
 GRUPA_ENV = "JARVO_KOMPUTER_GRUPA"        # grupa ekranu procesu (komputer/jarvo_cua.py, infra/komputer/wejscie.py)
 KARTA_EKRANU_ENV = "JARVO_KOMPUTER_KARTA" # karta kanbana procesu dla klucza ekranu (przeżywa scrub Hermesa)
 ROZMOWA_ENV = "JARVO_KOMPUTER_ROZMOWA"    # rozmowa Hermesa (skrót id sesji) dla klucza ekranu bramki
@@ -92,10 +90,6 @@ MAKS_POKAZ_NAGRANIA = 20                  # wpisów nagrania rozmowy w akcja=sci
 DOMYSLNIE_ELEMENTOW = 150
 MAKS_ELEMENTOW = 400
 STANY = ("offscreen", "checked", "expanded", "selected", "disabled", "focused", "required")
-
-
-def natywnie() -> bool:
-    return not os.environ.get("JARVO_KOMPUTER_GNIAZDO") and bool(os.environ.get("JARVO_ROOT"))
 
 
 def adres_natywny(root: str) -> str:
@@ -242,8 +236,11 @@ SCHEMAT: Dict[str, Any] = {
 def _ster(polecenie: Dict[str, Any], czas: float = 5.0) -> Dict[str, Any]:
     """Jedno polecenie JSON do kanału sterowania Komputera; odpowiedź albo {"ok": False, "blad": ...}."""
     dane = (json.dumps(polecenie, ensure_ascii=False) + "\n").encode()
-    adres = adres_natywny(os.environ["JARVO_ROOT"]) if natywnie() else STER
-    if os.name == "nt" and natywnie():
+    root = os.environ.get("JARVO_ROOT")
+    if not root:
+        return {"ok": False, "dziala": False, "blad": WYLACZONY}
+    adres = adres_natywny(root)
+    if os.name == "nt":
         try:
             odp = json.loads(_zapytaj_potok(adres, dane, czas) or b"{}")
         except (OSError, ValueError, TimeoutError) as e:
@@ -1122,7 +1119,7 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
     if akcja == "stan":
         pytanie = {"polecenie": "stan", "rozmowa": rozmowa_sesji(kontekst.get("session_id"))}
         odp = _ster(pytanie)
-        if not odp.get("ok") and natywnie():
+        if not odp.get("ok") and os.environ.get("JARVO_ROOT"):
             powod = _obudz()
             odp = _ster(pytanie) if not powod else {**odp, "blad": powod}
         wynik = _stan(odp)

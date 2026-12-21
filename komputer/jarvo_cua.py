@@ -7,27 +7,25 @@ Hermes woła „cua-driver” z kilkoma czasownikami. Bramka przepuszcza tylko t
 computer_use, i niczego nie pobiera:
   --help, --version, manifest   odpowiedzi stałe (wersja kontraktu sterownika Komputera Jarva),
   mcp [--no-overlay]            rozmowa MCP ze sterownikiem w Komputerze Jarva: bramka tylko przepuszcza bajty
-                                między Hermesem a kanałem wejścia; zasady sprawdza wejście (kontener:
-                                infra/komputer/wejscie.py; natywnie: komputer/wejscie_natywne.py, docs/KOMPUTER.md §6),
+                                między Hermesem a kanałem wejścia; zasady sprawdza wejście
+                                (komputer/wejscie_natywne.py, docs/KOMPUTER.md §6),
   status                        czy Komputer Jarva odpowiada.
 Odmawia wszystkiego innego, m.in. check-update, update, serve (tryb bez ograniczeń: /yolo i approvals.mode off
 zamykają computer_use zamiast go otwierać) oraz install. Ustawiona zmienna wyłącza też w Hermesie automatyczną
 „naprawę” sterownika przez curl|bash.
 
-Kontener: gniazdo `JARVO_KOMPUTER_GNIAZDO` (domyślnie /opt/jarvo/komputer/cua.sock w wolumenie gniazd). Natywnie
-(jest JARVO_ROOT, nie ma JARVO_KOMPUTER_GNIAZDO): kanał `cua` usługi Komputera tego korzenia (komputer/kanal.py:
-potok nazwany z DACL właściciela na Windows, gniazdo 0600 na macOS i Linuksie), a potok musi trzymać proces usługi
-z `<stan>/komputer/usluga.json`. Manifest podaje wtedy jako polecenie MCP Pythona z tą bramką, bo Windows nie
-uruchomi pliku .py wprost.
-Przed rozmową bramka wysyła wejściu powiadomienie `notifications/jarvo/grupa` z kluczem z JARVO_KOMPUTER_GRUPA,
-kartą procesu z JARVO_KOMPUTER_KARTA i rozmową Hermesa z JARVO_KOMPUTER_ROZMOWA (wszystkie ustawia wtyczka
-jarvo-komputer; bez wtyczki karta z HERMES_KANBAN_TASK): computer_use i narzędzie `komputer` jednej rozmowy agenta
-dzielą wtedy ekran (natywnie: jedno okno przeglądarki), a sesje różnych kart i różnych rozmów nie dzielą go nigdy;
-odmowa `zajete` mówi, kto ma ekran. Hermes zdejmuje HERMES_KANBAN_* z otoczenia bramki computer_use
+Bramka łączy się z kanałem `cua` usługi Komputera dla korzenia `JARVO_ROOT` (komputer/kanal.py: potok nazwany
+z DACL właściciela na Windows, gniazdo 0600 na macOS i Linuksie), a kanał musi trzymać proces usługi z
+`<stan>/komputer/usluga.json`. Manifest podaje jako polecenie MCP Pythona z tą bramką, bo Windows nie uruchomi
+pliku .py wprost.
+Przed rozmową bramka wysyła wejściu powiadomienie `notifications/jarvo/karta` z kartą i tablicą
+(HERMES_KANBAN_TASK, HERMES_KANBAN_BOARD; ustawia je dispatcher Hermesa): wejście czyta z tej karty zgodę
+właściciela (komputer/zgoda_karty.py, docs/KOMPUTER.md §6). Następnie wysyła `notifications/jarvo/grupa` z kluczem
+z JARVO_KOMPUTER_GRUPA, kartą procesu z JARVO_KOMPUTER_KARTA i rozmową Hermesa z JARVO_KOMPUTER_ROZMOWA
+(wszystkie ustawia wtyczka jarvo-komputer; bez wtyczki karta z HERMES_KANBAN_TASK): computer_use i narzędzie
+`komputer` jednej rozmowy agenta dzielą jedno okno przeglądarki, a sesje różnych kart i różnych rozmów nie dzielą
+go nigdy; odmowa `zajete` mówi, kto ma ekran. Hermes zdejmuje HERMES_KANBAN_* z otoczenia bramki computer_use
 (scrub_kanban_env), więc karta do klucza ekranu idzie zmienną wtyczki.
-Natywnie jeszcze wcześniej, jako pierwszą wiadomość, `notifications/jarvo/karta`
-z kartą i tablicą (HERMES_KANBAN_TASK, HERMES_KANBAN_BOARD; ustawia je dispatcher Hermesa): wejście czyta z tej karty
-zgodę właściciela (komputer/zgoda_karty.py, docs/KOMPUTER.md §6).
 """
 
 from __future__ import annotations
@@ -38,13 +36,9 @@ import re
 import sys
 import time
 
-WERSJA_STEROWNIKA = "0.21.0"          # kontrakt cua-driver-rs (obraz jarvo-komputer; natywnie sterownik CDP)
-GNIAZDO = os.environ.get("JARVO_KOMPUTER_GNIAZDO", "/opt/jarvo/komputer/cua.sock")   # wolumen gniazd Komputera
-EKRAN = os.path.join(os.path.dirname(GNIAZDO), "rfb.sock")                             # ekran Komputera (Xvnc)
+WERSJA_STEROWNIKA = "0.21.0"          # kontrakt cua-driver-rs (sterownik CDP)
 WYLACZONY = ("Komputer Jarva jest wyłączony albo jeszcze startuje. Włącz go na komputerze z Jarvem: "
              "jarvo komputer on (docs/KOMPUTER.md).")
-BEZ_KANALU = ("Komputer Jarva działa, ale wejście sterownika (cua.sock) nie odpowiada: "
-              "jarvo komputer status, jarvo logs komputer (docs/KOMPUTER.md).")
 BEZ_KANALU_NATYWNIE = ("Komputer Jarva działa, ale jego kanał sterownika nie odpowiada: jarvo komputer status, "
                        "jarvo logs komputer (docs/KOMPUTER.md).")
 KOD_ODMOWY = 64                        # EX_USAGE: czasownik zablokowany przez bramkę
@@ -68,11 +62,6 @@ Pozostałe czasowniki (check-update, update, install, skills, extension, serve, 
 """
 
 
-def natywnie() -> bool:
-    """Instalacja natywna: korzeń Jarva w otoczeniu (srodowisko.py) i bez gniazda kontenera."""
-    return not os.environ.get("JARVO_KOMPUTER_GNIAZDO") and bool(os.environ.get("JARVO_ROOT"))
-
-
 def _kanal():
     """Moduł kanałów usługi (komputer/kanal.py, sama biblioteka standardowa) z kodu tej wersji Jarva."""
     app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -89,38 +78,22 @@ def manifest() -> dict:
              "serve": ["--socket", "--permission-mode", "--capability-manifest", "--approve-capability-manifest",
                        "--embedded"],
              "stop": ["--socket"], "status": ["--socket"]}
-    wywolanie = {"command": sciezka, "args": ["mcp"]}
-    if natywnie():                     # Windows nie uruchomi .py wprost: Python Jarva z tą bramką, bez powłoki
-        wywolanie = {"command": sys.executable, "args": ["-I", "-X", "utf8", sciezka, "mcp"]}
+    wywolanie = {"command": sys.executable, "args": ["-I", "-X", "utf8", sciezka, "mcp"]}
     return {"binary_version": WERSJA_STEROWNIKA, "binary_path": sciezka, "gateway": "jarvo",
-            "backend": "cdp" if natywnie() else "cua-driver", "mcp_invocation": wywolanie,
+            "backend": "cdp", "mcp_invocation": wywolanie,
             "subcommands": [{"name": n, "args": [{"name": f} for f in f_]} for n, f_ in flagi.items()]}
 
 
-def odpowiada(sciezka: str) -> bool:
-    import socket
-    if not os.path.exists(sciezka):
-        return False
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(3)
-    try:
-        s.connect(sciezka)
-        return True
-    except OSError:
-        return False
-    finally:
-        s.close()
-
-
 def komputer_dostepny() -> bool:
-    if natywnie():
-        kanal, root = _kanal(), os.environ["JARVO_ROOT"]
-        try:
-            return bool(kanal.zapytaj(kanal.adres(root, "ster"), {"polecenie": "stan"}, 3.0,
-                                      kanal.pid_uslugi(root)).get("ok"))
-        except kanal.BladKanalu:
-            return False
-    return odpowiada(GNIAZDO)
+    root = os.environ.get("JARVO_ROOT")
+    if not root:
+        return False
+    kanal = _kanal()
+    try:
+        return bool(kanal.zapytaj(kanal.adres(root, "ster"), {"polecenie": "stan"}, 3.0,
+                                  kanal.pid_uslugi(root)).get("ok"))
+    except kanal.BladKanalu:
+        return False
 
 
 def powiadomienie_grupy() -> bytes:
@@ -151,43 +124,6 @@ def powiadomienie_karty() -> bytes:
         return b""
     return (json.dumps({"jsonrpc": "2.0", "method": "notifications/jarvo/karta",
                         "params": {"karta": karta, "tablica": tablica}}) + "\n").encode()
-
-
-def pompuj(sciezka: str) -> int:
-    """MCP na stdin/stdout ↔ gniazdo wejścia Komputera, bajt w bajt, aż jedna strona zamknie połączenie."""
-    import socket
-    import threading
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        s.connect(sciezka)
-        s.sendall(powiadomienie_grupy())
-    except OSError as e:
-        print(f"{powod_braku()} ({e.strerror})", file=sys.stderr)
-        return KOD_BRAK_KOMPUTERA
-
-    def do_komputera() -> None:
-        try:
-            while dane := os.read(0, 1 << 16):
-                s.sendall(dane)
-        except OSError:
-            pass
-        finally:
-            try:
-                s.shutdown(socket.SHUT_WR)          # koniec rozmowy: wejście zamyka sterownik i gniazdo
-            except OSError:
-                pass
-
-    threading.Thread(target=do_komputera, daemon=True).start()
-    try:
-        while dane := s.recv(1 << 16):
-            widok = memoryview(dane)
-            while widok:
-                widok = widok[os.write(1, widok):]
-    except (BrokenPipeError, ConnectionResetError):
-        pass
-    finally:
-        s.close()
-    return 0
 
 
 def pompuj_natywnie(root: str) -> int:
@@ -290,10 +226,11 @@ def obudz(root: str) -> bool:
 
 
 def powod_braku() -> str:
-    """Wyłączony Komputer albo działający pulpit bez odpowiadającego wejścia sterownika: różne rady dla właściciela."""
-    if natywnie():
-        return BEZ_KANALU_NATYWNIE if _kanal().pid_uslugi(os.environ["JARVO_ROOT"]) else WYLACZONY
-    return BEZ_KANALU if odpowiada(EKRAN) else WYLACZONY
+    """Wyłączony Komputer albo działający bez odpowiadającego kanału sterownika: różne rady dla właściciela."""
+    root = os.environ.get("JARVO_ROOT")
+    if root and _kanal().pid_uslugi(root):
+        return BEZ_KANALU_NATYWNIE
+    return WYLACZONY
 
 
 def main(argv: list[str]) -> int:
@@ -313,19 +250,18 @@ def main(argv: list[str]) -> int:
             return 0
         print(powod_braku(), file=sys.stderr)
         return 1
+    root = os.environ.get("JARVO_ROOT")
     if czas == "obudz":
-        if natywnie() and (komputer_dostepny() or obudz(os.environ["JARVO_ROOT"]) and komputer_dostepny()):
+        if root and (komputer_dostepny() or obudz(root) and komputer_dostepny()):
             print("Komputer Jarva odpowiada.")
             return 0
         print(powod_braku(), file=sys.stderr)
         return KOD_BRAK_KOMPUTERA
     if czas == "mcp":
-        if natywnie():
-            return pompuj_natywnie(os.environ["JARVO_ROOT"])
-        if not os.path.exists(GNIAZDO):
+        if not root:
             print(powod_braku(), file=sys.stderr)
             return KOD_BRAK_KOMPUTERA
-        return pompuj(GNIAZDO)
+        return pompuj_natywnie(root)
     print(f"cua-driver {czas}: wyłączone w bramce Jarvo. Sterownik nie aktualizuje się ani nie instaluje sam; "
           "nową wersję wprowadza przegląd źródła (docs/SOURCES.md).", file=sys.stderr)
     return KOD_ODMOWY

@@ -1187,14 +1187,6 @@ def test_paczka_przy_pauzie_nie_idzie_do_sterownika(usluga):
         k.zamknij()
 
 
-def test_brama_w_kontenerze_bez_zmian(tmp_path):
-    """JARVO_KOMPUTER_GNIAZDO (kontener) ma pierwszeństwo przed JARVO_ROOT: manifest i gniazdo jak dotąd."""
-    env = {**os.environ, "JARVO_ROOT": str(tmp_path), "JARVO_KOMPUTER_GNIAZDO": "/nie/ma/cua.sock"}
-    m = json.loads(subprocess.run([sys.executable, "-I", str(BRAMKA), "manifest"], capture_output=True, text=True,
-                                  encoding="utf-8", env=env, timeout=30).stdout)
-    assert m["backend"] == "cua-driver" and m["mcp_invocation"] == {"command": str(BRAMKA), "args": ["mcp"]}
-
-
 def test_ster_odpowiada_na_wiele_klientow_naraz(usluga):
     adres = kanal.adres(usluga.root, "ster")
     wyniki: list = []

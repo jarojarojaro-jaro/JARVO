@@ -390,26 +390,6 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
     assert len(wejscie.Dziennik().ostatnie) == len(open(wejscie.DZIENNIK, encoding="utf-8").readlines())
 
 
-@pytest.mark.posix_only
-def test_bramka_floty_pompuje_do_wejscia(komputer):
-    """Hermes woła `jarvo_cua.py mcp`: bramka przepuszcza bajty do cua.sock i z powrotem."""
-    p = subprocess.Popen([sys.executable, "-I", str(REPO / "komputer" / "jarvo_cua.py"), "mcp"],
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         env={**os.environ, "JARVO_KOMPUTER_GNIAZDO": wejscie.CUA})
-    try:
-        wejscie_msg = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-                       {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-                           "name": "clipboard_read", "arguments": {}}}]
-        wyjscie, _ = p.communicate("".join(json.dumps(m) + "\n" for m in wejscie_msg).encode(), timeout=20)
-    finally:
-        if p.poll() is None:
-            p.kill()
-    odp = {m["id"]: m for m in map(json.loads, wyjscie.splitlines())}
-    assert p.returncode == 0
-    assert "Komputer Jarva" in odp[1]["result"]["instructions"]
-    assert odp[2]["result"]["structuredContent"]["code"] == "zablokowane"
-
-
 @pytest.mark.linux_only
 def test_prosba_jarva_to_pauza_z_powodem(komputer, monkeypatch):
     """Jarvo oddaje ekran właścicielowi: pauza od floty z powodem; wznawia tylko właściciel."""
@@ -480,35 +460,6 @@ def test_ekranem_steruje_jedna_sesja_naraz(komputer, monkeypatch):
     c.zamknij()
 
 
-@pytest.mark.posix_only
-def test_karty_z_kluczem_bramy_nie_dziela_ekranu_przez_bramke(komputer):
-    """Bramka podaje wejściu grupę ekranu razem z kartą pracownika (HERMES_KANBAN_TASK): dwie karty z tym samym
-    kluczem (odziedziczonym po bramie Hermesa, 16.11) to dwie sesje przy ekranie, a odmowa mówi, która karta go ma."""
-    def bramka(karta: str) -> subprocess.Popen:
-        return subprocess.Popen([sys.executable, "-I", str(REPO / "komputer" / "jarvo_cua.py"), "mcp"],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env={**os.environ, "JARVO_KOMPUTER_GNIAZDO": wejscie.CUA,
-                                     "JARVO_KOMPUTER_GRUPA": "p1-" + "b" * 32, "HERMES_KANBAN_TASK": karta})
-
-    def rpc(p: subprocess.Popen, ident: int, nazwa: str) -> dict:
-        p.stdin.write((json.dumps({"jsonrpc": "2.0", "id": ident, "method": "tools/call", "params": {
-            "name": nazwa, "arguments": {"pid": 7, "window_id": 3}}}) + "\n").encode())
-        p.stdin.flush()
-        return json.loads(p.stdout.readline())["result"]
-
-    a, b = bramka("t_87d11e3a"), bramka("t_8a2f5f5e")
-    try:
-        assert kod(rpc(a, 1, "get_window_state")) == "ok"
-        w = rpc(b, 1, "get_window_state")
-        assert zasada(w) == "zajete" and w["structuredContent"]["held_by"] == "karta t_87d11e3a"
-    finally:
-        for p in (a, b):
-            p.stdin.close()
-            p.wait(timeout=20)
-            p.stdout.close()
-            p.stderr.close()
-
-
 def test_rozmowy_jednej_bramy_osobno_i_kolejka_do_ekranu():
     """27.11: dwie rozmowy panelu w jednym procesie bramy (ten sam klucz grupy, bez karty) to dwa zadania. Ekran
     kontenera widać w całości (zrzut ekranu, klik w punkt), więc druga rozmowa nie działa na stronie pierwszej, tylko
@@ -560,7 +511,8 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     spec = importlib.util.spec_from_file_location("jarvo_komputer_plugin", REPO / "komputer" / "plugin" / "__init__.py")
     pl = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pl)
-    monkeypatch.setattr(pl, "STER", wejscie.STER)
+    monkeypatch.setenv("JARVO_ROOT", str(komputer.sciezka))
+    monkeypatch.setattr(pl, "adres_natywny", lambda _root: wejscie.STER)
     monkeypatch.setattr(wejscie, "wolno_wznowic", lambda uid: False)         # agent we flocie, nie właściciel
     narzedzia = []
 
@@ -597,7 +549,7 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     monkeypatch.setattr(wejscie, "wolno_wznowic", lambda uid: False)
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "kliknij Zapłać w oknie Komputera"}))
     assert odp["kto_wstrzymal"] == "właściciel" and odp["dalej"].startswith("Właściciel już wstrzymał")
-    monkeypatch.setattr(pl, "STER", os.path.join(komputer.sciezka, "brak.sock"))
+    monkeypatch.setattr(pl, "adres_natywny", lambda _root: os.path.join(komputer.sciezka, "brak.sock"))
     wyl = json.loads(obsluz({"akcja": "stan"}))
     assert wyl["ok"] is False and wyl["dziala"] is False and "jarvo komputer on" in wyl["blad"]
 
