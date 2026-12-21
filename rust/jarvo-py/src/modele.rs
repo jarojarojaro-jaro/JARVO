@@ -4,7 +4,7 @@ use std::path::Path;
 
 use jarvo_rdzen::modele as rdzen;
 use jarvo_rdzen::{Blad, Rodzaj};
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
@@ -29,17 +29,7 @@ fn domyslny_log() -> Py<PyAny> {
     })
 }
 
-/// Klucz słownika jako napis (`str(k)` dla kluczy spoza napisów).
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
-/// `pathlib.Path`) jako `str(obiekt)`.
+/// Wartość modelu jako JSON: None, logiczne, napisy, liczby, listy, krotki i słowniki z napisowymi kluczami.
 fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if obj.is_none() {
         return Ok(Value::Null);
@@ -53,7 +43,10 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(d) = obj.cast::<PyDict>() {
         let mut mapa = Map::new();
         for (k, v) in d.iter() {
-            mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
+            let klucz = k
+                .cast::<PyString>()
+                .map_err(|_| PyTypeError::new_err("klucz modelu musi być napisem"))?;
+            mapa.insert(klucz.to_string_lossy().into_owned(), wartosc_py(&v)?);
         }
         return Ok(Value::Object(mapa));
     }
@@ -67,118 +60,36 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(i) = obj.extract::<i64>() {
         return Ok(Value::Number(i.into()));
     }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
     if let Ok(f) = obj.extract::<f64>() {
         return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
     }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
+    Err(PyTypeError::new_err("wartość modelu musi być danymi JSON"))
 }
 
-/// Moduł `pobieracz` z `jarvo.modele` (także podmieniony w testach) albo `jarvo.pobieracz`.
-fn modul_pobieracza<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    if let Ok(modele) = py.import("jarvo.modele")
-        && let Ok(pobieracz) = modele.getattr("pobieracz")
-        && !pobieracz.is_none()
-    {
-        return Ok(pobieracz);
-    }
-    Ok(py.import("jarvo.pobieracz")?.into_any())
-}
-
-/// Pobieranie modelu przez `jarvo.pobieracz.zainstaluj_model` i `postep` z Pythona.
-struct PobieraczPy {
-    pobieracz: Py<PyAny>,
-    model: Py<PyAny>,
-    katalog_modeli: Py<PyAny>,
-    postep: Option<Py<PyAny>>,
-}
-
-impl rdzen::Pobieracz for PobieraczPy {
-    type Blad = BladWywolania;
-
-    fn ma_postep(&self) -> bool {
-        self.postep.is_some()
-    }
-
-    fn postep(&mut self, razem: i64, nazwa: &str) -> Result<(), BladWywolania> {
-        let Some(postep) = &self.postep else {
-            return Ok(());
+/// `BladPobierania` z `jarvo.pobieracz` staje się `BladModelu`, inne wyjątki idą bez zmian.
+fn zamien_blad(modul: &Bound<'_, PyAny>, blad: PyErr) -> BladWywolania {
+    Python::attach(|py| {
+        let klasa = match modul.getattr("BladPobierania") {
+            Ok(klasa) => klasa,
+            Err(blad_klasy) => return BladWywolania(blad_klasy),
         };
-        Python::attach(|py| {
-            postep
-                .bind(py)
-                .call1((razem, razem, nazwa))
-                .map(|_| ())
-                .map_err(BladWywolania)
-        })
-    }
-
-    fn zainstaluj_model(
-        &mut self,
-        nazwa: &str,
-        _model: &Value,
-        _katalog_modeli: &Path,
-        pasek: bool,
-    ) -> Result<(), BladWywolania> {
-        let wynik = Python::attach(|py| -> PyResult<()> {
-            let modul = self.pobieracz.bind(py);
-            let funkcja = modul.getattr("zainstaluj_model")?;
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("pasek", pasek)?;
-            match &self.postep {
-                Some(postep) => kwargs.set_item("postep", postep.bind(py).clone())?,
-                None => kwargs.set_item("postep", py.None())?,
-            }
-            let model = self.model.bind(py).clone();
-            let katalog = self.katalog_modeli.bind(py).clone();
-            funkcja.call((nazwa, model, katalog), Some(&kwargs))?;
-            Ok(())
-        });
-        match wynik {
-            Ok(()) => Ok(()),
-            Err(blad) => {
-                let klasa = Python::attach(|py| self.pobieracz.bind(py).getattr("BladPobierania").map(|k| k.unbind()));
-                let klasa = match klasa {
-                    Ok(klasa) => klasa,
-                    Err(blad_klasy) => return Err(BladWywolania(blad_klasy)),
-                };
-                let jest_pobierania = Python::attach(|py| blad.is_instance(py, klasa.bind(py)));
-                if jest_pobierania {
-                    let tekst = Python::attach(|py| {
-                        blad.value(py)
-                            .str()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                    });
-                    let blad_rdzenia = Blad::komunikat(Rodzaj::Model, tekst);
-                    Err(BladWywolania(Python::attach(|py| wyjatek(py, blad_rdzenia))))
-                } else {
-                    Err(BladWywolania(blad))
-                }
-            }
+        if !blad.is_instance(py, &klasa) {
+            return BladWywolania(blad);
         }
-    }
+        let tekst = blad
+            .value(py)
+            .str()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        BladWywolania(wyjatek(py, Blad::komunikat(Rodzaj::Model, tekst)))
+    })
 }
 
 /// Nazwy modeli z `kiedy: instalacja` (bez pola: instalacja) w kolejności manifestu.
 #[pyfunction]
 fn do_instalacji<'py>(py: Python<'py>, modele: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let pary = modele.call_method0("items")?;
-    let mut wynik: Vec<Bound<'py, PyAny>> = Vec::new();
-    for para in pary.try_iter()? {
-        let para = para?;
-        let klucz = para.get_item(0)?;
-        let wartosc = para.get_item(1)?;
-        if wartosc.cast::<PyDict>().is_ok() {
-            let model = wartosc_py(&wartosc)?;
-            if py_wynik(py, rdzen::kwalifikuje(&model))? {
-                wynik.push(klucz);
-            }
-        }
-    }
+    let wartosc = wartosc_py(modele)?;
+    let wynik = py_wynik(py, rdzen::do_instalacji(&wartosc))?;
     Ok(PyList::new(py, wynik)?.into_any())
 }
 
@@ -246,18 +157,58 @@ fn zainstaluj<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let model_val = wartosc_py(model)?;
     let katalog = sciezka_z(katalog_modeli)?;
-    let modul = modul_pobieracza(py)?;
-    let mut pobieracz = PobieraczPy {
-        pobieracz: modul.unbind(),
-        model: model.clone().unbind(),
-        katalog_modeli: katalog_modeli.clone().unbind(),
-        postep: postep.map(|p| p.clone().unbind()),
+    let modul = py.import("jarvo.pobieracz")?.into_any();
+    let postep_obj = postep.map(|p| p.clone().unbind());
+    let mut postep_f = |razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
+        let Some(p) = &postep_obj else {
+            return Ok(());
+        };
+        Python::attach(|py| {
+            p.bind(py)
+                .call1((razem, razem, nazwa))
+                .map(|_| ())
+                .map_err(BladWywolania)
+        })
     };
     let mut log_f = |tekst: &str| -> Result<(), BladWywolania> {
-        Python::attach(|py| log.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
+        Python::attach(|py| {
+            log.bind(py)
+                .call1((tekst,))
+                .map(|_| ())
+                .map_err(BladWywolania)
+        })
     };
-    let (wpis, zmiana) =
-        rdzen::zainstaluj(nazwa, &model_val, &katalog, pasek, &mut log_f, &mut pobieracz).map_err(|e| e.0)?;
+    let mut pobierz_f =
+        |nazwa: &str, _model: &Value, _kat: &Path, pasek: bool| -> Result<(), BladWywolania> {
+            let wynik = Python::attach(|py| -> PyResult<()> {
+                let funkcja = modul.getattr("zainstaluj_model")?;
+                let kwargs = PyDict::new(py);
+                kwargs.set_item("pasek", pasek)?;
+                match &postep_obj {
+                    Some(p) => kwargs.set_item("postep", p.bind(py).clone())?,
+                    None => kwargs.set_item("postep", py.None())?,
+                }
+                funkcja.call(
+                    (nazwa, model.clone(), katalog_modeli.clone()),
+                    Some(&kwargs),
+                )?;
+                Ok(())
+            });
+            match wynik {
+                Ok(()) => Ok(()),
+                Err(blad) => Err(zamien_blad(&modul, blad)),
+            }
+        };
+    let (wpis, zmiana) = rdzen::zainstaluj(
+        nazwa,
+        &model_val,
+        &katalog,
+        pasek,
+        &mut log_f,
+        &mut postep_f,
+        &mut pobierz_f,
+    )
+    .map_err(|e| e.0)?;
     let wpis = z_json(py, &wpis)?;
     let zmiana = PyBool::new(py, zmiana).to_owned().into_any();
     Ok(PyTuple::new(py, [wpis, zmiana])?.into_any())
