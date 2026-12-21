@@ -71,16 +71,25 @@ pub struct StanPracy<W> {
 /// Mapa nazw wyświetlanych: `nazwy.get(klucz, domyslna)` z Pythona, wynik jako napis.
 pub trait Nazwy {
     type Klucz;
+    type Metoda;
     type Blad;
 
-    fn nazwa(&self, klucz: Self::Klucz, domyslna: Self::Klucz) -> Result<String, Self::Blad>;
+    /// `nazwy.get` (metoda) przed argumentami, jak w Pythonie.
+    fn przygotuj(&self) -> Result<Self::Metoda, Self::Blad>;
+
+    fn nazwa(&self, metoda: Self::Metoda, klucz: Self::Klucz, domyslna: Self::Klucz) -> Result<String, Self::Blad>;
 }
 
 impl Nazwy for HashMap<String, String> {
     type Klucz = String;
+    type Metoda = ();
     type Blad = std::convert::Infallible;
 
-    fn nazwa(&self, klucz: String, domyslna: String) -> Result<String, Self::Blad> {
+    fn przygotuj(&self) -> Result<(), Self::Blad> {
+        Ok(())
+    }
+
+    fn nazwa(&self, _metoda: (), klucz: String, domyslna: String) -> Result<String, Self::Blad> {
         Ok(self.get(&klucz).cloned().unwrap_or(domyslna))
     }
 }
@@ -255,23 +264,26 @@ where
     for p in przebiegi {
         let mut p = p?;
         n += 1;
+        let metoda = nazwy.przygotuj()?;
         let (klucz, domyslna) = p.agent()?;
-        let nazwa = nazwy.nazwa(klucz, domyslna)?;
+        let nazwa = nazwy.nazwa(metoda, klucz, domyslna)?;
         opis.push(format!("{nazwa}: rozmowa"));
     }
     for k in karty {
         let mut k = k?;
         n += 1;
+        let metoda = nazwy.przygotuj()?;
         let (klucz, domyslna) = k.wykonawca()?;
-        let nazwa = nazwy.nazwa(klucz, domyslna)?;
+        let nazwa = nazwy.nazwa(metoda, klucz, domyslna)?;
         let tytul = k.tytul()?;
         opis.push(format!("{nazwa}: karta „{tytul}”"));
     }
     for t in obce_tury {
         let mut t = t?;
         n += 1;
+        let metoda = nazwy.przygotuj()?;
         let (klucz, domyslna) = t.agent()?;
-        let nazwa = nazwy.nazwa(klucz, domyslna)?;
+        let nazwa = nazwy.nazwa(metoda, klucz, domyslna)?;
         let platforma = t.platforma()?;
         opis.push(format!("{nazwa}: tura ({platforma})"));
     }
@@ -603,9 +615,17 @@ mod testy {
 
     impl Nazwy for NazwyTest {
         type Klucz = Option<String>;
+        type Metoda = ();
         type Blad = &'static str;
 
-        fn nazwa(&self, klucz: Option<String>, domyslna: Option<String>) -> Result<String, &'static str> {
+        fn przygotuj(&self) -> Result<(), &'static str> {
+            if let Some(slad) = &self.slad {
+                slad.borrow_mut().push("przygotuj".to_owned());
+            }
+            Ok(())
+        }
+
+        fn nazwa(&self, _metoda: (), klucz: Option<String>, domyslna: Option<String>) -> Result<String, &'static str> {
             if let Some(slad) = &self.slad {
                 slad.borrow_mut()
                     .push(format!("nazwa:{}", klucz.as_deref().unwrap_or("None")));
@@ -857,17 +877,10 @@ mod testy {
         assert!(!wolane);
 
         let mut wolane = false;
-        let stan = praca(
-            brak(),
-            brak(),
-            brak(),
-            &nazwy,
-            None,
-            || {
-                wolane = true;
-                Ok::<_, &'static str>("z_zegara".to_owned())
-            },
-        )
+        let stan = praca(brak(), brak(), brak(), &nazwy, None, || {
+            wolane = true;
+            Ok::<_, &'static str>("z_zegara".to_owned())
+        })
         .unwrap();
         assert_eq!(stan.at, "z_zegara");
         assert!(wolane);
@@ -878,39 +891,36 @@ mod testy {
         let slad: Slad = Rc::new(RefCell::new(Vec::new()));
         let przebiegi = LogIter::nowy(&slad, "przebieg", vec![Element::przebieg("a").z_sladem(&slad)]);
         let karty = LogIter::nowy(&slad, "karta", vec![Element::karta("T", Some("k")).z_sladem(&slad)]);
-        let obce = LogIter::nowy(&slad, "tura", vec![Element::tura(Some("t"), Some("tg")).z_sladem(&slad)]);
+        let obce = LogIter::nowy(
+            &slad,
+            "tura",
+            vec![Element::tura(Some("t"), Some("tg")).z_sladem(&slad)],
+        );
         let nazwy = NazwyTest::ze_sladem(&[("a", "A"), ("k", "K"), ("t", "T")], &slad);
-        let stan = praca(
-            przebiegi,
-            karty,
-            obce,
-            &nazwy,
-            None,
-            || {
-                slad.borrow_mut().push("czas".to_owned());
-                Ok::<_, &'static str>("teraz".to_owned())
-            },
-        )
+        let stan = praca(przebiegi, karty, obce, &nazwy, None, || {
+            slad.borrow_mut().push("czas".to_owned());
+            Ok::<_, &'static str>("teraz".to_owned())
+        })
         .unwrap();
         assert_eq!(stan.aktywne, 3);
-        assert_eq!(
-            stan.opis,
-            vec!["A: rozmowa", "K: karta „T”", "T: tura (tg)"]
-        );
+        assert_eq!(stan.opis, vec!["A: rozmowa", "K: karta „T”", "T: tura (tg)"]);
         assert_eq!(stan.at, "teraz");
         assert_eq!(
             *slad.borrow(),
             vec![
                 "przebieg:next",
+                "przygotuj",
                 "agent",
                 "nazwa:a",
                 "przebieg:next",
                 "karta:next",
+                "przygotuj",
                 "wykonawca",
                 "nazwa:k",
                 "tytul",
                 "karta:next",
                 "tura:next",
+                "przygotuj",
                 "agent",
                 "nazwa:t",
                 "platforma",
@@ -965,7 +975,10 @@ mod testy {
             ("minus".into(), WartoscJson::Float(-0.0)),
             ("prawda".into(), WartoscJson::Bool(true)),
             ("pusta".into(), WartoscJson::Null),
-            ("duza".into(), WartoscJson::BigInt("1267650600228229401496703205376".into())),
+            (
+                "duza".into(),
+                WartoscJson::BigInt("1267650600228229401496703205376".into()),
+            ),
             ("ujemna".into(), WartoscJson::Int(-5)),
             ("u64".into(), WartoscJson::UInt(18446744073709551615)),
         ]);

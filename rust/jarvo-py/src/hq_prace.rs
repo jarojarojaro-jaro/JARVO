@@ -175,11 +175,16 @@ impl<'py> NazwyPy<'py> {
 
 impl rdzen::Nazwy for NazwyPy<'_> {
     type Klucz = Py<PyAny>;
+    type Metoda = Py<PyAny>;
     type Blad = PyErr;
 
-    fn nazwa(&self, klucz: Py<PyAny>, domyslna: Py<PyAny>) -> PyResult<String> {
+    fn przygotuj(&self) -> PyResult<Py<PyAny>> {
+        Ok(self.obiekt.getattr("get")?.unbind())
+    }
+
+    fn nazwa(&self, metoda: Py<PyAny>, klucz: Py<PyAny>, domyslna: Py<PyAny>) -> PyResult<String> {
         let py = self.obiekt.py();
-        let wynik = self.obiekt.call_method1("get", (klucz.bind(py), domyslna.bind(py)))?;
+        let wynik = metoda.bind(py).call1((klucz.bind(py), domyslna.bind(py)))?;
         format_py(&wynik)
     }
 }
