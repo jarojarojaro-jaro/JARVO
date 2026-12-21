@@ -1235,3 +1235,131 @@ fn stan_instalatora_katalogi_i_kroki() {
     assert_eq!(kod, 1);
     assert!(log.iter().any(|l| l.contains("manifest narzędzi")));
 }
+
+#[cfg(unix)]
+#[test]
+fn uruchom_captured_utf8_nowe_linie_i_drzewo() {
+    let argv: Vec<String> = ["sh", "-c", "printf 'a\\r\\nb\\n'; printf '\\377' >&2"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let w = uruchom_polecenie(&argv, 5.0, &mut || Ok(())).unwrap();
+    assert_eq!(w.kod, 0);
+    assert_eq!(w.stdout, "a\nb\n");
+    assert_eq!(w.stderr, "\u{fffd}");
+    let drzewo: Vec<String> = ["sh", "-c", "sleep 30 & wait"].into_iter().map(String::from).collect();
+    let start = std::time::Instant::now();
+    let blad = uruchom_polecenie(&drzewo, 0.1, &mut || Ok(())).unwrap_err();
+    assert!(matches!(blad, BladI::TimeoutProcesu { .. }));
+    assert!(start.elapsed() < std::time::Duration::from_secs(3.0));
+}
+
+#[test]
+fn zapytaj_http_401_redirect_i_gzip() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let watek = thread::spawn(move || {
+        let start = std::time::Instant::now();
+        let mut ile = 0;
+        while ile < 4 && start.elapsed() < std::time::Duration::from_secs(5) {
+            let (mut s, _) = match listener.accept() {
+                Ok(w) => w,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+                Err(_) => break,
+            };
+            s.set_nonblocking(false).unwrap();
+            let mut buf = [0u8; 2048];
+            let n = s.read(&mut buf).unwrap();
+            let zadanie = String::from_utf8_lossy(&buf[..n]);
+            let sciezka = zadanie
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("");
+            let odp = match sciezka {
+                "/401" => {
+                    let cialo = br#"{"jarvo":"panel-siec"}"#;
+                    let mut o = format!(
+                        "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        cialo.len()
+                    )
+                    .into_bytes();
+                    o.extend_from_slice(cialo);
+                    o
+                }
+                "/redir" => {
+                    b"HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                }
+                "/ok" => {
+                    let cialo = br#"{"ok":true}"#;
+                    let mut o = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        cialo.len()
+                    )
+                    .into_bytes();
+                    o.extend_from_slice(cialo);
+                    o
+                }
+                "/gzip" => {
+                    use flate2::Compression;
+                    use flate2::write::GzEncoder;
+                    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+                    enc.write_all(br#"{"zip":true}"#).unwrap();
+                    let cialo = enc.finish().unwrap();
+                    let mut o = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        cialo.len()
+                    )
+                    .into_bytes();
+                    o.extend_from_slice(&cialo);
+                    o
+                }
+                _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            };
+            s.write_all(&odp).unwrap();
+            ile += 1;
+        }
+    });
+    let bazowy = format!("http://127.0.0.1:{port}");
+    let (kod, tresc) = zapytaj_http_core(&format!("{bazowy}/401"), 2.0, &mut || Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kod, 401);
+    assert_eq!(tresc, Some(json!({"jarvo": "panel-siec"})));
+    let (kod, tresc) = zapytaj_http_core(&format!("{bazowy}/redir"), 2.0, &mut || Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kod, 200);
+    assert_eq!(tresc, Some(json!({"ok": true})));
+    let (kod, tresc) = zapytaj_http_core(&format!("{bazowy}/gzip"), 2.0, &mut || Ok(()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(kod, 200);
+    assert_eq!(tresc, Some(json!({"zip": true})));
+    watek.join().unwrap();
+}
+
+#[test]
+fn zapisz_jesli_inne_i_dziennik_utf8() {
+    let t = Temp::nowy();
+    let cel = t.p().join("plik.txt");
+    assert!(zapisz_jesli_inne(&cel, "zażółć".as_bytes()).unwrap());
+    assert!(!zapisz_jesli_inne(&cel, "zażółć".as_bytes()).unwrap());
+    assert!(zapisz_jesli_inne(&cel, "gęślą".as_bytes()).unwrap());
+    assert_eq!(fs::read(&cel).unwrap(), "gęślą".as_bytes());
+    let u = uklad(&t);
+    fs::create_dir_all(&u.logi).unwrap();
+    dopisz_dziennik(&u.logi, "pierwsza linia\n").unwrap();
+    dopisz_dziennik(&u.logi, "zażółć\n").unwrap();
+    let tekst = fs::read_to_string(u.logi.join("instalacja.log")).unwrap();
+    assert!(tekst.contains("pierwsza linia") && tekst.contains("zażółć"));
+    let app = app_z_manifestem(&t, &manifest_min());
+    let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
+    st.slad_tekst("Traceback (most recent call last):\n  błąd\n").unwrap();
+    let tekst = fs::read_to_string(u.logi.join("instalacja.log")).unwrap();
+    assert!(tekst.contains("Traceback (most recent call last):"));
+}
