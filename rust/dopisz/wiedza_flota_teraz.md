@@ -9,8 +9,14 @@ mod wiedza_flota_teraz;
 * `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
 
 ## rust/jarvo-rdzen/src/blad.rs
+    SqliteZajety,
+    SqliteDane,
+    SqliteProgramowanie,
 
 ## rust/jarvo-py/src/wspolne.rs
+            Rodzaj::SqliteZajety => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteDane => wyjatek_biblioteki(py, "sqlite3", "DataError", tekst),
+            Rodzaj::SqliteProgramowanie => wyjatek_biblioteki(py, "sqlite3", "ProgrammingError", tekst),
 
 ## rust/Cargo.toml
 

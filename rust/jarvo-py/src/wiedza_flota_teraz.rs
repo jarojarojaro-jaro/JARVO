@@ -4,50 +4,28 @@ use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::wiedza_flota_teraz as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 
-use crate::wspolne::sciezka_z;
+use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Blok „Teraz we flocie” przed turą agenta (hak pre_llm_call wtyczki jarvo-wiedza, \
                         docs/HQ.md „Oś floty”): inne zadania w toku i zajęte urządzenia z osi floty; logika w \
                         jarvo-rdzen (rust/jarvo-rdzen/src/wiedza_flota_teraz.rs).";
 
-/// Wyjątek Pythona z błędu rdzenia: klasa z `sqlite3` albo wbudowana, komunikat bez zmian.
-pub fn wyjatek_floty(py: Python<'_>, blad: rdzen::BladFloty) -> PyErr {
-    let (modul, nazwa) = match blad.klasa.strip_prefix("sqlite3.") {
-        Some(nazwa) => ("sqlite3", nazwa),
-        None => ("builtins", blad.klasa),
-    };
-    let typ = match py.import(modul).and_then(|m| m.getattr(nazwa)) {
-        Ok(typ) => typ,
-        Err(e) => return e,
-    };
-    match typ.call1((blad.tekst.as_str(),)) {
-        Ok(wyjatek) => PyErr::from_value(wyjatek),
-        Err(e) => e,
-    }
-}
-
 /// Wywołanie rdzenia bez GIL; czekanie na zablokowaną bazę sprawdza sygnały Pythona (Ctrl+C daje KeyboardInterrupt).
 fn z_przerwaniem<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladFloty> + Send,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
-    let wynik = py.detach(|| {
-        f(&mut || {
-            Python::attach(|py| py.check_signals()).map_err(|e| {
-                przerwanie = Some(e);
-                io::Error::from(io::ErrorKind::Interrupted)
-            })
-        })
-    });
+    let wynik = py.detach(|| f(&mut przerwanie_py(&mut przerwanie)));
     match (wynik, przerwanie) {
         (Ok(wynik), _) => Ok(wynik),
         (Err(_), Some(blad)) => Err(blad),
-        (Err(blad), None) => Err(wyjatek_floty(py, blad)),
+        (Err(blad), None) => Err(wyjatek(py, blad)),
     }
 }
 
@@ -64,13 +42,13 @@ fn zbior_kluczy(obiekt: &Bound<'_, PyAny>) -> PyResult<HashSet<String>> {
 }
 
 /// Wartość kolumny SQLite jako obiekt Pythona.
-fn wartosc_py<'py>(py: Python<'py>, wartosc: &rdzen::Wartosc) -> PyResult<Bound<'py, PyAny>> {
+fn wartosc_py<'py>(py: Python<'py>, wartosc: &rdzen::WartoscSql) -> PyResult<Bound<'py, PyAny>> {
     Ok(match wartosc {
-        rdzen::Wartosc::Null => py.None().into_bound(py),
-        rdzen::Wartosc::Calkowita(i) => (*i).into_pyobject(py)?.into_any(),
-        rdzen::Wartosc::Rzeczywista(f) => (*f).into_pyobject(py)?.into_any(),
-        rdzen::Wartosc::Tekst(s) => PyString::new(py, s).into_any(),
-        rdzen::Wartosc::Bajty(b) => PyBytes::new(py, b).into_any(),
+        rdzen::WartoscSql::Null => py.None().into_bound(py),
+        rdzen::WartoscSql::Integer(i) => (*i).into_pyobject(py)?.into_any(),
+        rdzen::WartoscSql::Real(f) => (*f).into_pyobject(py)?.into_any(),
+        rdzen::WartoscSql::Text(s) => PyString::new(py, s).into_any(),
+        rdzen::WartoscSql::Blob(b) => PyBytes::new(py, b).into_any(),
     })
 }
 
@@ -95,7 +73,7 @@ fn _godz(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
         .getattr("float")?
         .call1((ts,))?
         .extract::<f64>()?;
-    rdzen::godz(wartosc).map_err(|blad| wyjatek_floty(py, blad))
+    py_wynik(py, rdzen::godz(wartosc))
 }
 
 /// `_tytul(t)`: zwija białe znaki, skraca do `TYTUL_MAKS` i dokleja wielokropek.
@@ -139,7 +117,7 @@ fn zajete<'py>(
     let telefony: PathBuf = sciezka_z(telefony)?;
     let wlasne = zbior_kluczy(wlasne)?;
     let teraz: f64 = teraz.extract()?;
-    let wynik = rdzen::zajete(&telefony, &wlasne, teraz).map_err(|blad| wyjatek_floty(py, blad))?;
+    let wynik = py_wynik(py, rdzen::zajete(&telefony, &wlasne, teraz))?;
     let dykt = PyDict::new(py);
     for (urzadzenie, (klucz, t)) in wynik {
         dykt.set_item(urzadzenie, (klucz, t))?;
