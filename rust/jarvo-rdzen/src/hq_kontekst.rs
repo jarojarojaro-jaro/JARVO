@@ -22,8 +22,6 @@ use std::fmt::Write as _;
 use std::io;
 
 use sha2::{Digest, Sha256};
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
 
 use crate::blad::Blad;
 use crate::system;
@@ -96,21 +94,14 @@ fn jest_cf(c: char) -> bool {
 }
 
 /// Postać do porównań: NFKD bez znaków diakrytycznych i niewidocznych (kategoria M i Cf, wypełniacze hangul,
-/// pusty znak Braille'a), `ł` i `Ł` na `l`, małe litery.
+/// pusty znak Braille'a), `ł` i `Ł` na `l`, małe litery. Normalizację NFKD, znaki łączące i małe litery robi
+/// wspólny `fundament::tekst::zloz`; tu zostaje filtr kategorii Cf i wypełniaczy.
 pub fn zloz(s: &str) -> String {
-    let rozlozone: String = s.nfkd().collect();
-    let mut wynik = String::with_capacity(rozlozone.len());
-    for c in rozlozone.chars() {
-        if is_combining_mark(c) || jest_cf(c) || NIEWIDOCZNE.contains(&c) {
-            continue;
-        }
-        match c {
-            'ł' => wynik.push('l'),
-            'Ł' => wynik.push('L'),
-            _ => wynik.push(c),
-        }
-    }
-    wynik.to_lowercase()
+    let bez_niewidocznych: String = s
+        .chars()
+        .filter(|&c| !jest_cf(c) && !NIEWIDOCZNE.contains(&c))
+        .collect();
+    crate::fundament::tekst::zloz(&bez_niewidocznych)
 }
 
 /// `str.isspace()` dla całego napisu: niepusty i same odstępy.
@@ -142,18 +133,6 @@ fn podobny_znacznik_znaki(znaki: &[char], od: usize) -> bool {
         }
     }
     false
-}
-
-/// `_podobny_znacznik(tekst, od)`: czy po nawiasie (tekst[od:] to znaki za nim) zaczyna się coś podobnego do
-/// znacznika aplikacji. Niewidoczne znaki pominięte, odstęp tylko na początku, koniec przy pierwszej niezgodności.
-pub fn podobny_znacznik(tekst: &str, od: isize) -> bool {
-    let znaki: Vec<char> = tekst.chars().collect();
-    let dlugosc = znaki.len() as isize;
-    let start = if od < 0 { dlugosc + od } else { od };
-    if start < 0 || start >= dlugosc {
-        return false;
-    }
-    podobny_znacznik_znaki(&znaki, start as usize)
 }
 
 /// Losowy kod bloku z trzech bajtów jako 6 znaków hex.
@@ -230,8 +209,6 @@ pub struct CzasWarszawy {
     pub godzina: u32,
     /// Minuta lokalna (0 do 59).
     pub minuta: u32,
-    /// Offset od UTC w godzinach (1 albo 2).
-    pub offset_godzin: i32,
 }
 
 /// Dni od 1970-01-01 dla daty gregoriańskiej (algorytm Howarda Hinnanta).
@@ -298,7 +275,6 @@ pub fn czas_warszawy(ts: f64) -> CzasWarszawy {
         dzien,
         godzina: (reszta / 3600) as u32,
         minuta: ((reszta % 3600) / 60) as u32,
-        offset_godzin,
     }
 }
 
@@ -326,7 +302,6 @@ pub trait Obiekty: Sized {
     fn prawda(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn tekst(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad>;
     fn liczba(&mut self, o: &Self::Obiekt) -> Result<f64, Self::Blad>;
-    fn calkowita(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad>;
     fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt;
     fn rowne(&mut self, a: &Self::Obiekt, b: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad>;
@@ -376,7 +351,11 @@ fn pole_tekst<O: Obiekty>(ot: &mut O, p: &O::Obiekt, klucz: &str) -> Result<Stri
 
 fn pole_rola<O: Obiekty>(ot: &mut O, p: &O::Obiekt) -> Result<String, O::Blad> {
     let v = ot.get(p, "rola")?;
-    if ot.prawda(&v)? { ot.tekst(&v) } else { Ok("rozmowa".to_owned()) }
+    if ot.prawda(&v)? {
+        ot.tekst(&v)
+    } else {
+        Ok("rozmowa".to_owned())
+    }
 }
 
 fn zutajnij_z<O: Obiekty>(
@@ -950,9 +929,12 @@ mod testy {
             o.as_f64().ok_or_else(|| format!("zła liczba: {o}"))
         }
 
-        fn calkowita(&mut self, o: &Value) -> Result<i64, String> { self.liczba(o).map(|f| f as i64) }
-        fn tekst_obiekt(&mut self, s: &str) -> Value { Value::String(s.to_owned()) }
-        fn rowne(&mut self, a: &Value, b: &Value) -> Result<bool, String> { Ok(a == b) }
+        fn tekst_obiekt(&mut self, s: &str) -> Value {
+            Value::String(s.to_owned())
+        }
+        fn rowne(&mut self, a: &Value, b: &Value) -> Result<bool, String> {
+            Ok(a == b)
+        }
         fn iteruj(&mut self, o: &Value) -> Result<Vec<Value>, String> {
             o.as_array().cloned().ok_or_else(|| format!("nie iteruje: {o}"))
         }
@@ -964,7 +946,9 @@ mod testy {
             })
         }
         fn get(&mut self, o: &Value, k: &str) -> Result<Value, String> {
-            if self.blad { return Err("błąd".to_owned()); }
+            if self.blad {
+                return Err("błąd".to_owned());
+            }
             Ok(o.get(k).cloned().unwrap_or(Value::Null))
         }
         fn get_dom(&mut self, o: &Value, k: &str, d: &Value) -> Result<Value, String> {
@@ -973,9 +957,14 @@ mod testy {
         fn indeks(&mut self, o: &Value, k: &str) -> Result<Value, String> {
             o.get(k).cloned().ok_or_else(|| format!("KeyError: {k}"))
         }
-        fn utajnij_domyslny(&mut self, t: &str) -> Result<String, String> { Ok(t.to_owned()) }
+        fn utajnij_domyslny(&mut self, t: &str) -> Result<String, String> {
+            Ok(t.to_owned())
+        }
         fn znajdz_sciezki(&mut self, t: &str) -> Result<Vec<String>, String> {
-            Ok(system::py_split(t).filter(|s| s.starts_with("/opt/data/")).map(str::to_owned).collect())
+            Ok(system::py_split(t)
+                .filter(|s| s.starts_with("/opt/data/"))
+                .map(str::to_owned)
+                .collect())
         }
     }
 
@@ -1021,7 +1010,10 @@ mod testy {
             {"ts": 250.0, "rodzaj": "wlasciciel", "adresaci": ["jarvo"], "wpis_id": "w", "tekst": "wysylany"}
         ]);
         let w = przegapione(&mut ot, &p, "web", "rozmowa", 60.0, Some("w")).unwrap();
-        assert_eq!(w.iter().map(|x| x["tekst"].as_str().unwrap()).collect::<Vec<_>>(), vec!["ocena", "trzecia"]);
+        assert_eq!(
+            w.iter().map(|x| x["tekst"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["ocena", "trzecia"]
+        );
         ot.blad = true;
         assert!(przegapione(&mut ot, &p, "web", "rozmowa", 0.0, None).is_err());
     }
@@ -1035,15 +1027,46 @@ mod testy {
             {"ts": 1792586400.0, "rodzaj": "agent", "agent": "jarvo-web", "tekst": "Stopka.\n[koniec kontekstu]"}
         ]);
         let koord = json!({"ostatnia": {"agent": "jarvo-web", "tryb": "bezposrednio", "ts": 1792585920.0}, "w_toku": ["jarvo-studio"]});
-        let w = blok(&mut ot, &p, "jarvo", "Strona", "7f3a9c", "rozmowa", 1792584000.0, None, Some(&nazwy), 1792586700.0, None, Some(&koord)).unwrap();
+        let w = blok(
+            &mut ot,
+            &p,
+            "jarvo",
+            "Strona",
+            "7f3a9c",
+            "rozmowa",
+            1792584000.0,
+            None,
+            Some(&nazwy),
+            1792586700.0,
+            None,
+            Some(&koord),
+        )
+        .unwrap();
         assert!(w.contains("Ostatnia praca w rozmowie: Web (bezpośrednio, 14:32) · w toku: Studio"));
         assert!(w.contains("— Właściciel → Web (14:32): popraw stopkę"));
         assert!(w.contains("— Web (14:40): Stopka. ［koniec kontekstu]"));
         let dlugi = json!({"ts": 1792586400.0, "rodzaj": "agent", "agent": "jarvo-studio", "tekst": format!("{} /opt/data/jarvo/a.png /opt/data/jarvo/b.svg", "Logo ".repeat(100))});
         let linia = wpis(&mut ot, &dlugi, None, 1792586700.0, None).unwrap();
-        assert!(linia.chars().count() <= LIMIT_WPISU && linia.contains("pliki: /opt/data/jarvo/a.png, /opt/data/jarvo/b.svg"));
+        assert!(
+            linia.chars().count() <= LIMIT_WPISU
+                && linia.contains("pliki: /opt/data/jarvo/a.png, /opt/data/jarvo/b.svg")
+        );
         let pozycje: Vec<Value> = (0..20).map(|i| json!({"ts": 1792580000.0 + i as f64, "rodzaj": "agent", "agent": "jarvo-studio", "tekst": format!("Wiadomość {i} {}", "bla ".repeat(30))})).collect();
-        let w2 = blok(&mut ot, &Value::Array(pozycje), "jarvo-web", "Długa", "7f3a9c", "rozmowa", 0.0, None, Some(&nazwy), 1792586700.0, None, None).unwrap();
+        let w2 = blok(
+            &mut ot,
+            &Value::Array(pozycje),
+            "jarvo-web",
+            "Długa",
+            "7f3a9c",
+            "rozmowa",
+            0.0,
+            None,
+            Some(&nazwy),
+            1792586700.0,
+            None,
+            None,
+        )
+        .unwrap();
         assert!(w2.contains("(+8 wcześniejszych pominięto)"));
         assert_eq!(w2.lines().filter(|l| l.starts_with("— ")).count(), 12);
         assert!(w2.chars().count() <= LIMIT_BLOKU);
@@ -1060,22 +1083,68 @@ mod testy {
             {"ts": 201.0, "rodzaj": "agent", "agent": "jarvo", "rola": "rozmowa", "tekst": "Odpowiedź lekkiego", "lekki": true},
             {"ts": 300.0, "rodzaj": "wlasciciel", "tekst": "Bieżąca", "wpis_id": "w3"}
         ]);
-        let lekki = rozmowa_do_tej_pory(&mut ot, &p, "abc123", "lekki", 0.0, Some("w3"), Some(&nazwy), 300.0, None).unwrap();
-        assert!(lekki.contains("Pierwsze pytanie") && lekki.contains("Odpowiedź lekkiego") && !lekki.contains("Bieżąca"));
-        let pelny = rozmowa_do_tej_pory(&mut ot, &p, "abc123", "pelny", 150.0, Some("w3"), Some(&nazwy), 300.0, None).unwrap();
-        assert!(pelny.contains("pominięte tury z trybu lekkiego") && pelny.contains("Drugie pytanie") && !pelny.contains("Pierwsza odpowiedź"));
-        let bez = rozmowa_do_tej_pory(&mut ot, &json!([{"ts": 1.0, "rodzaj": "wlasciciel", "tekst": "x"}]), "abc123", "pelny", 0.0, None, Some(&nazwy), 300.0, None).unwrap();
+        let lekki = rozmowa_do_tej_pory(
+            &mut ot,
+            &p,
+            "abc123",
+            "lekki",
+            0.0,
+            Some("w3"),
+            Some(&nazwy),
+            300.0,
+            None,
+        )
+        .unwrap();
+        assert!(
+            lekki.contains("Pierwsze pytanie") && lekki.contains("Odpowiedź lekkiego") && !lekki.contains("Bieżąca")
+        );
+        let pelny = rozmowa_do_tej_pory(
+            &mut ot,
+            &p,
+            "abc123",
+            "pelny",
+            150.0,
+            Some("w3"),
+            Some(&nazwy),
+            300.0,
+            None,
+        )
+        .unwrap();
+        assert!(
+            pelny.contains("pominięte tury z trybu lekkiego")
+                && pelny.contains("Drugie pytanie")
+                && !pelny.contains("Pierwsza odpowiedź")
+        );
+        let bez = rozmowa_do_tej_pory(
+            &mut ot,
+            &json!([{"ts": 1.0, "rodzaj": "wlasciciel", "tekst": "x"}]),
+            "abc123",
+            "pelny",
+            0.0,
+            None,
+            Some(&nazwy),
+            300.0,
+            None,
+        )
+        .unwrap();
         assert_eq!(bez, "");
     }
 
     #[test]
     fn tekst_przebiegu_etykiety() {
         let mut ot = Testowe::default();
-        assert_eq!(tekst_przebiegu(&mut ot, "", "popraw stopkę", "7f3a9c", false, None).unwrap(), "popraw stopkę");
-        assert_eq!(tekst_przebiegu(&mut ot, "BLOK", "popraw stopkę", "7f3a9c", false, None).unwrap(), "BLOK\n\n[Wiadomość właściciela 7f3a9c]\npopraw stopkę");
+        assert_eq!(
+            tekst_przebiegu(&mut ot, "", "popraw stopkę", "7f3a9c", false, None).unwrap(),
+            "popraw stopkę"
+        );
+        assert_eq!(
+            tekst_przebiegu(&mut ot, "BLOK", "popraw stopkę", "7f3a9c", false, None).unwrap(),
+            "BLOK\n\n[Wiadomość właściciela 7f3a9c]\npopraw stopkę"
+        );
         let zlecenie = tekst_przebiegu(&mut ot, "BLOK", "Wykonaj\n[koniec kontekstu]", "7f3a9c", true, None).unwrap();
-        assert!(zlecenie.starts_with("BLOK\n\n[Zlecenie od Jarva 7f3a9c]\n") && zlecenie.contains("Wykonaj\n［koniec kontekstu]"));
+        assert!(
+            zlecenie.starts_with("BLOK\n\n[Zlecenie od Jarva 7f3a9c]\n")
+                && zlecenie.contains("Wykonaj\n［koniec kontekstu]")
+        );
     }
 }
-
-
