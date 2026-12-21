@@ -2,8 +2,8 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -15,13 +15,11 @@ use jarvo_rdzen::odinstalowanie::{
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyImportError, PyKeyboardInterrupt, PyOSError, PyOverflowError,
-    PyRuntimeError, PyTypeError, PyValueError,
+    PyRuntimeError, PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{
-    PyBool, PyDict, PyInt, PyList, PyModule, PySet, PyString, PyTuple, PyType,
-};
+use pyo3::types::{PyBool, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -1150,7 +1148,7 @@ impl rdzen::Pytanie for PytaniePy {
 
 #[pyfunction]
 fn pytaj(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<String> {
-    let tekst = tekst.str()?.to_string_lossy().into_owned();
+    let tekst: String = tekst.extract()?;
     uruchom_z_przerwaniem(py, |_p| rdzen::pytaj_z(&tekst, &mut PytaniePy))
 }
 
@@ -1532,7 +1530,7 @@ fn _wypisz(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<()> {
     let print = py.import("builtins")?.getattr("print")?;
     let kw = PyDict::new(py);
     kw.set_item("flush", true)?;
-    print.call((tekst,), Some(&kw)).map(|_| ())
+    print.call((tekst.clone(),), Some(&kw)).map(|_| ())
 }
 
 #[pyfunction]
@@ -1542,7 +1540,7 @@ fn _na_stderr(py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<()> {
     let kw = PyDict::new(py);
     kw.set_item("file", stderr)?;
     kw.set_item("flush", true)?;
-    print.call((tekst,), Some(&kw)).map(|_| ())
+    print.call((tekst.clone(),), Some(&kw)).map(|_| ())
 }
 
 #[pyfunction]
