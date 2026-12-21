@@ -759,11 +759,9 @@ fn polacz_gniazdo(
         } else {
             None
         };
-        if !czekaj_fd(fd, libc::POLLOUT, deadline, timeout == 0.0, przerwanie).map_err(|b| {
-            match b {
-                Blad::System { zrodlo, .. } => zrodlo,
-                other => io::Error::other(other.to_string()),
-            }
+        if !czekaj_fd(fd, libc::POLLOUT, deadline, timeout == 0.0, przerwanie).map_err(|b| match b {
+            Blad::System { zrodlo, .. } => zrodlo,
+            other => io::Error::other(other.to_string()),
         })? {
             if timeout == 0.0 {
                 return Err(io::Error::from_raw_os_error(libc::EAGAIN));
@@ -774,7 +772,13 @@ fn polacz_gniazdo(
         let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
         // SAFETY: fd jest otwartym gniazdem, wskaźniki poprawne.
         let ok = unsafe {
-            libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ERROR, (&mut blad as *mut libc::c_int).cast(), &mut len)
+            libc::getsockopt(
+                fd,
+                libc::SOL_SOCKET,
+                libc::SO_ERROR,
+                (&mut blad as *mut libc::c_int).cast(),
+                &mut len,
+            )
         };
         if ok != 0 {
             return Err(io::Error::last_os_error());
@@ -1720,6 +1724,10 @@ mod testy {
         std::fs::write(&sciezka, "stare").unwrap();
         przygotuj_katalog_gniazda(&sciezka).unwrap();
         assert!(!sciezka.exists());
+        std::fs::write(&sciezka, "stare2").unwrap();
+        usun_gniazdo(sciezka.to_str().unwrap());
+        assert!(!sciezka.exists());
+        usun_gniazdo(sciezka.to_str().unwrap());
         let inny = t.sciezka().join("prawdziwy");
         std::fs::create_dir_all(&inny).unwrap();
         let link = t.sciezka().join("link");
@@ -1933,6 +1941,25 @@ mod testy {
         assert!(blad.zrodlo_systemu().is_some_and(|e| e.kind() == io::ErrorKind::Interrupted));
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         assert!(spij(Duration::from_secs(5), &mut przerwanie).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strumien_timeout_i_shutdown() {
+        use std::io::Read;
+        use std::os::unix::net::UnixStream;
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let strumien = Strumien::z_gniazda(a, Some(0.05)).unwrap();
+        let mut przerwanie = bez_przerwania;
+        let blad = strumien.recv(10, &mut przerwanie).unwrap_err();
+        assert_eq!(blad.zrodlo_systemu().map(io::Error::kind), Some(io::ErrorKind::TimedOut));
+        assert!(strumien.ustaw_timeout(Some(-1.0)).is_err());
+        strumien.ustaw_timeout(None).unwrap();
+        strumien.shutdown(libc::SHUT_WR).unwrap();
+        b.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut bufor = [0u8; 1];
+        assert_eq!(b.read(&mut bufor).unwrap(), 0);
+        strumien.zamknij();
     }
 
     #[test]
