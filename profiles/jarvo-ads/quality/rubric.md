@@ -8,7 +8,7 @@
 - Wywołanie API platformy reklamowej, prośba o token w czacie, wypisanie sekretu.
 - Plan bez celu biznesowego, miary sukcesu, budżetu albo prognozy z `planer.py`.
 - Werdykt „wygrał X” bez `eksperyment.py` albo przy P(najlepszy) < 95%; „remis” przemilczany.
-- Liczby w raporcie bez zakresu dat i źródła (Skarbiec / eksport CSV / plik).
+- Liczby w raporcie bez zakresu dat i źródła (eksport CSV / plik).
 - Treść reklamy łamiąca zasady platformy lub prawo (obietnice bez pokrycia, brak kategorii specjalnej).
 - Punkt DoD niespełniony bez uzasadnienia.
 

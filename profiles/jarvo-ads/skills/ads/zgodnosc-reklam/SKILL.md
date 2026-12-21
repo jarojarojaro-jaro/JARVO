@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [ads, compliance, policy]
-    related_skills: [plan-kampanii, start-kampanii]
+    related_skills: [plan-kampanii]
   jarvo:
     agent: jarvo-ads
     autonomy: A0

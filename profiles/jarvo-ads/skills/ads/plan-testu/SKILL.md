@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [ads, testing, experiment]
-    related_skills: [ab-testing, hooki, plan-kampanii, optymalizacja]
+    related_skills: [ab-testing, hooki, plan-kampanii]
   jarvo:
     agent: jarvo-ads
     autonomy: A1
@@ -22,7 +22,7 @@ albo wszystkim (wtedy wiemy tylko, KTÓRY pakiet wygrał). Oba są w porządku, 
 ## Wejścia
 - cel kampanii i miara sukcesu (z `plan-kampanii`), budżet dzienny i czas,
 - warianty (2–5): pliki od Studia/Wideografa albo brief do zamówienia,
-- dane bazowe z konta (`ads.py statystyki`: CPM, CTR, hook rate, CPA) albo jawne założenia.
+- dane bazowe z eksportu CSV (CPM, CTR, hook rate, CPA) albo jawne założenia.
 
 ## Kroki
 1. **Pytanie testu** jednym zdaniem: „Który z 5 filmów launchowych zatrzymuje najwięcej osób?”.

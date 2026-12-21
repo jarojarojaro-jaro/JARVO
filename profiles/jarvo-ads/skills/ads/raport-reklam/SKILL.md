@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [ads, reporting]
-    related_skills: [optymalizacja, publikacja-reczna, wnioski-marki]
+    related_skills: [publikacja-reczna, wnioski-marki]
   jarvo:
     agent: jarvo-ads
     autonomy: A0
@@ -17,8 +17,7 @@ metadata:
 # Raport reklam
 
 ## Źródła danych
-- podłączone konto: `ads.py statystyki --konto … --od … --do … --poziom reklama --json`,
-- bez podłączenia: eksport CSV z Ads Managera (Raporty → Eksportuj) albo Google Ads (Raporty → Pobierz CSV) →
+- eksport CSV z Ads Managera (Raporty → Eksportuj) albo Google Ads (Raporty → Pobierz CSV) →
   `@@PY@@ "$HERMES_HOME/scripts/eksport.py" plik.csv` (tabela) / `--json` (dla `eksperyment.py`).
 
 ## Rodzaje

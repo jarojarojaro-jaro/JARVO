@@ -224,7 +224,7 @@ agents:
       Płatne reklamy Meta Ads (Facebook, Instagram) i Google Ads od A do Z: planowanie kampanii,
       struktura, odbiorcy, słowa kluczowe, budżety, testy A/B/C, raporty wyników i wnioski dla kreacji.
       Kampanię oddaje jako paczkę do publikacji (wszystko do wklejenia, krok po kroku); publikuje
-      i wydaje pieniądze użytkownik. Bez dostępu do kont (Skarbiec odłożony).
+      i wydaje pieniądze użytkownik. Pracuje bez dostępu do kont, na eksportach CSV.
     model_tier: strong
     delegation_tier: fast
     autonomy_max: A1
@@ -317,9 +317,4 @@ shared:
 
 infra:
   host: vps
-  # usługi z projektów, których compose jeszcze nie uruchamia; skill z `metadata.jarvo.wymaga: [usługa]` trafia do profilu
-  # dopiero, gdy usługa jest w infra/docker-compose.yml (do tego czasu agent mówi wprost, czego brakuje)
-  uslugi_planowane:
-    skarbiec: "strażnik budżetu reklam, docs/ADS.md faza 1"
-  hermes_image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0   # = ARG w infra/Dockerfile
   channels: [cli, desktop]
