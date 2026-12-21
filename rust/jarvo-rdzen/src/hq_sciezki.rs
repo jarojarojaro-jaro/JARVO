@@ -68,7 +68,11 @@ pub fn jako_tekst(korzen: &str) -> String {
         pathlib_as_posix(korzen)
     };
     let wynik = s.trim_end_matches('/');
-    if wynik.is_empty() { "/".to_owned() } else { wynik.to_owned() }
+    if wynik.is_empty() {
+        "/".to_owned()
+    } else {
+        wynik.to_owned()
+    }
 }
 
 /// Czy korzeń ma literę dysku.
@@ -78,13 +82,10 @@ pub fn z_dyskiem(korzen: &str) -> bool {
 
 /// `re.escape` z Pythona 3.13: escapuje tylko znaki specjalne wyrażeń regularnych i trybu rozszerzonego.
 fn re_escape(s: &str) -> String {
+    const SPECJALNE: &str = "()[]{}?*+-|^$\\.&~# \t\n\r\u{0b}\u{0c}";
     let mut wynik = String::with_capacity(s.len());
     for c in s.chars() {
-        if matches!(
-            c,
-            '(' | ')' | '[' | ']' | '{' | '}' | '?' | '*' | '+' | '-' | '|' | '^' | '$' | '\\' | '.' | '&' | '~' | '#'
-                | ' ' | '\t' | '\n' | '\r' | '\u{0b}' | '\u{0c}'
-        ) {
+        if SPECJALNE.contains(c) {
             wynik.push('\\');
         }
         wynik.push(c);
