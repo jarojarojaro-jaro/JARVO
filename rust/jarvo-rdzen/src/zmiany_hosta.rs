@@ -2871,12 +2871,15 @@ mod testy {
         assert_eq!(casefold("ẞßﬁςİ"), "ssssfiσi\u{307}");
         assert_eq!(casefold("zażółć"), "zażółć");
         assert_eq!(klucz_path(" \"C:/ẞ/ﬁ/\" "), "c:\\ss\\fi");
-        assert_eq!(dozwolone_z_value(Some(&Value::Bool(false))).unwrap(), Vec::<String>::new());
-        let mapa = obiekt(&[
-            ("a", Value::Number(1.into())),
-            ("b", Value::Number(2.into())),
-        ]);
-        assert_eq!(dozwolone_z_value(Some(&mapa)).unwrap(), vec!["a".to_owned(), "b".to_owned()]);
+        assert_eq!(
+            dozwolone_z_value(Some(&Value::Bool(false))).unwrap(),
+            Vec::<String>::new()
+        );
+        let mapa = obiekt(&[("a", Value::Number(1.into())), ("b", Value::Number(2.into()))]);
+        assert_eq!(
+            dozwolone_z_value(Some(&mapa)).unwrap(),
+            vec!["a".to_owned(), "b".to_owned()]
+        );
     }
 
     #[test]
@@ -2903,7 +2906,10 @@ mod testy {
         );
         assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::NAN)), "NaN\n");
         assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::INFINITY)), "Infinity\n");
-        assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(f64::NEG_INFINITY)), "-Infinity\n");
+        assert_eq!(
+            wiersz_json_wartosc(&WartoscJson::Float(f64::NEG_INFINITY)),
+            "-Infinity\n"
+        );
         assert_eq!(wiersz_json_wartosc(&WartoscJson::Float(-0.0)), "-0.0\n");
         assert_eq!(
             wiersz_json_wartosc(&WartoscJson::Int("123456789012345678901234567890".to_owned())),
@@ -2995,9 +3001,8 @@ mod testy {
         assert!(!plik.exists());
         fs::write(&plik, b"tresc").unwrap();
         zapisz_liste(&u, std::slice::from_ref(&wpis)).unwrap();
-        let mut blad_wykonaj = |_: &[String]| -> Result<(i32, String), Blad> {
-            Err(Blad::komunikat(Rodzaj::ZlaWartosc, "bum"))
-        };
+        let mut blad_wykonaj =
+            |_: &[String]| -> Result<(i32, String), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "bum")) };
         let mut lapaj_nie = |_: &Blad| false;
         assert!(
             cofnij_z_opcjami::<Blad>(
