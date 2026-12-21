@@ -1,6 +1,7 @@
 //! Wiązanie `jarvo.straz_omp`: straż sesji omp (jarvo-rdzen `straz_omp`).
 
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 
 use jarvo_rdzen::Blad;
@@ -10,7 +11,7 @@ use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PySet, PyString, PyTuple};
 
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Straż sesji omp: jeden proces na sesję i koniec pliku sesji tam, gdzie skończył ostatni \
                         prawdziwy proces; logika w jarvo-rdzen (rust/jarvo-rdzen/src/straz_omp.rs).";
@@ -73,6 +74,30 @@ fn procesy_z_modulu<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>>
     Ok(Some(procesy.call0()?))
 }
 
+/// Wywołuje funkcję rdzenia bez GIL z przerwaniem sprawdzanym przez `py.check_signals()`; przerwanie wraca do
+/// Pythona jako oryginalny wyjątek.
+fn z_przerwaniem<T, F>(py: Python<'_>, f: F) -> PyResult<T>
+where
+    T: Send,
+    F: FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
+{
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_io = || {
+            Python::attach(|py| py.check_signals()).map_err(|e| {
+                przerwanie = Some(e);
+                io::Error::from(io::ErrorKind::Interrupted)
+            })
+        };
+        f(&mut przerwanie_io)
+    });
+    match (wynik, przerwanie) {
+        (Ok(v), _) => Ok(v),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
+}
+
 /// Cały plik jako tekst UTF-8 z zamianą złych bajtów; błąd odczytu to "".
 #[pyfunction]
 fn _czytaj(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -133,7 +158,9 @@ fn _sesja_terminala(py: Python<'_>, pid: i64, start: f64, pola: Vec<String>) -> 
 #[pyfunction]
 fn procesy<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
     let terminale = terminale_z(py)?;
-    let lista = py_wynik(py, py.detach(move || rdzen::procesy(&terminale)))?;
+    let lista = z_przerwaniem(py, move |przerwanie| {
+        rdzen::procesy_z_przerwaniem(&terminale, przerwanie)
+    })?;
     let elementy = lista
         .iter()
         .map(|p| proces_do_py(py, p))
@@ -164,7 +191,9 @@ fn procesy_sesji<'py>(
             Some(lista) => lista,
             None => {
                 let terminale = terminale_z(py)?;
-                let wynik = py_wynik(py, py.detach(move || rdzen::procesy(&terminale)))?;
+                let wynik = z_przerwaniem(py, move |przerwanie| {
+                    rdzen::procesy_z_przerwaniem(&terminale, przerwanie)
+                })?;
                 let elementy = wynik
                     .iter()
                     .map(|p| proces_do_py(py, p))
@@ -175,6 +204,7 @@ fn procesy_sesji<'py>(
     };
     let mut wynik = Vec::new();
     for p in lista.try_iter()? {
+        py.check_signals()?;
         let p = p?;
         let id_obj = p.get_item("id")?;
         if !id_obj.is_truthy()? {
@@ -227,8 +257,8 @@ fn zamknij(py: Python<'_>, pidy: Vec<i64>, czas: f64, wyslij: Py<PyAny>) -> PyRe
 
 /// Polecenia apt/dpkg w toku (bez stałego strażnika `unattended-upgrade-shutdown`).
 #[pyfunction]
-fn apt_pracuje() -> Vec<String> {
-    rdzen::apt_pracuje()
+fn apt_pracuje(py: Python<'_>) -> PyResult<Vec<String>> {
+    z_przerwaniem(py, |przerwanie| rdzen::apt_pracuje_z_przerwaniem(przerwanie))
 }
 
 /// Wersja omp z tekstu: do trzech pierwszych ciągów cyfr jako liczby (krotka).
@@ -263,7 +293,9 @@ fn _sciezka<'py>(py: Python<'py>, rodzic: &Bound<'py, PyDict>, od: &str) -> PyRe
 #[pyfunction]
 fn koniec<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let plik = sciezka_z(plik)?;
-    let wynik = py_wynik(py, py.detach(move || rdzen::koniec(&plik)))?;
+    let wynik = z_przerwaniem(py, move |przerwanie| {
+        rdzen::koniec_z_przerwaniem(&plik, przerwanie)
+    })?;
     z_json(py, &wynik)
 }
 
@@ -271,7 +303,9 @@ fn koniec<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
 #[pyfunction]
 fn napraw<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let plik = sciezka_z(plik)?;
-    let wynik = py_wynik(py, py.detach(move || rdzen::napraw(&plik)))?;
+    let wynik = z_przerwaniem(py, move |przerwanie| {
+        rdzen::napraw_z_przerwaniem(&plik, przerwanie)
+    })?;
     z_json(py, &wynik)
 }
 

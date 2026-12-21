@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -53,6 +53,8 @@ pub const WZOR_TYP: &[u8] = b"^\\{\"type\":\"([a-z_]+)\"";
 pub const WZOR_ID_SESJI: &str = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 /// Nazwy procesów apt/dpkg, które blokują restart pakietów (`_APT` w Pythonie).
 pub const APT: [&str; 5] = ["apt", "apt-get", "aptitude", "dpkg", "unattended-upgr"];
+/// Porcja pliku czytana naraz z przerwaniem (`koniec`, `napraw`).
+const PORCJA_ODCZYTU: usize = 64 * 1024;
 
 /// Katalog plików terminal-sessions omp (`~/.omp/agent/terminal-sessions`).
 pub fn terminale() -> Result<PathBuf, Blad> {
@@ -321,6 +323,15 @@ fn tik_systemu() -> f64 {
 
 /// Procesy omp tego użytkownika (bez procesów pomocniczych `__omp_worker...`). Poza Linuksem: [].
 pub fn procesy(terminale: &Path) -> Result<Vec<Proces>, Blad> {
+    procesy_z_przerwaniem(terminale, &mut || Ok(()))
+}
+
+/// Jak `procesy`, z przerwaniem sprawdzanym przy każdym wpisie `/proc`.
+pub fn procesy_z_przerwaniem(
+    terminale: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<Proces>, Blad> {
+    przerwanie().map_err(Blad::bez_sciezki)?;
     if !Path::new("/proc").is_dir() {
         return Ok(Vec::new());
     }
@@ -329,6 +340,7 @@ pub fn procesy(terminale: &Path) -> Result<Vec<Proces>, Blad> {
     let mut wynik = Vec::new();
     let wpisy = fs::read_dir("/proc").map_err(|e| Blad::systemu(e, Path::new("/proc")))?;
     for wpis in wpisy {
+        przerwanie().map_err(Blad::bez_sciezki)?;
         let Ok(wpis) = wpis else { continue };
         let nazwa = wpis.file_name();
         let nazwa_b = system::bajty(&nazwa);
@@ -489,14 +501,24 @@ pub fn zamknij<E>(
 
 /// Polecenia apt/dpkg w toku (bez stałego strażnika `unattended-upgrade-shutdown`, który czeka na sygnał).
 pub fn apt_pracuje() -> Vec<String> {
+    apt_pracuje_z_przerwaniem(&mut || Ok(())).unwrap_or_default()
+}
+
+/// Jak `apt_pracuje`, z przerwaniem sprawdzanym przy każdym wpisie `/proc`.
+pub fn apt_pracuje_z_przerwaniem(
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<String>, Blad> {
+    przerwanie().map_err(Blad::bez_sciezki)?;
     if !Path::new("/proc").is_dir() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut wynik = Vec::new();
-    let Ok(wpisy) = fs::read_dir("/proc") else {
-        return wynik;
+    let wpisy = match fs::read_dir("/proc") {
+        Ok(wpisy) => wpisy,
+        Err(_) => return Ok(wynik),
     };
     for wpis in wpisy.flatten() {
+        przerwanie().map_err(Blad::bez_sciezki)?;
         let nazwa = wpis.file_name();
         let b = system::bajty(&nazwa);
         if b.is_empty() || !b.iter().all(|z| z.is_ascii_digit()) {
@@ -514,7 +536,7 @@ pub fn apt_pracuje() -> Vec<String> {
             wynik.push(argv.chars().take(120).collect());
         }
     }
-    wynik
+    Ok(wynik)
 }
 
 // ---------------------------------------------------------------- koniec pliku sesji
@@ -734,58 +756,46 @@ struct Wyjscie {
     wersja_przed: Vec<u64>,
 }
 
-/// Czy ostatnia linia pliku sesji to wyjście z przeszłości (patrz opis modułu); wtedy `cel` do naprawy.
-pub fn koniec(plik: &Path) -> Result<Value, Blad> {
-    if system::bajty(plik.as_os_str()).contains(&0) {
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte"));
+struct StanKonca {
+    rodzic: HashMap<String, Option<String>>,
+    czas: HashMap<String, String>,
+    kolejnosc: Vec<String>,
+    wyjscia: HashMap<String, Wyjscie>,
+    wiadomosc: Option<String>,
+    wersja_wiadomosci: Vec<u64>,
+}
+
+impl StanKonca {
+    fn nowy() -> Self {
+        StanKonca {
+            rodzic: HashMap::new(),
+            czas: HashMap::new(),
+            kolejnosc: Vec::new(),
+            wyjscia: HashMap::new(),
+            wiadomosc: None,
+            wersja_wiadomosci: Vec::new(),
+        }
     }
-    let mut wynik = mapa_konca();
-    let mut rodzic: HashMap<String, Option<String>> = HashMap::new();
-    let mut czas: HashMap<String, String> = HashMap::new();
-    let mut kolejnosc: Vec<String> = Vec::new();
-    let mut wyjscia: HashMap<String, Wyjscie> = HashMap::new();
-    let mut wiadomosc: Option<String> = None;
-    let mut wersja_wiadomosci: Vec<u64> = Vec::new();
-    let mut czytnik = match fs::File::open(plik) {
-        Ok(f) => BufReader::new(f),
-        Err(e) => {
-            let powod = format!("brak pliku sesji: {}", opis_bledu(&e));
-            wynik.insert("ok".into(), Value::Bool(false));
-            wynik.insert("powod".into(), Value::String(powod));
-            return Ok(Value::Object(wynik));
-        }
-    };
-    let mut linia = Vec::new();
-    loop {
-        linia.clear();
-        match czytnik.read_until(b'\n', &mut linia) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(e) => {
-                let powod = format!("brak pliku sesji: {}", opis_bledu(&e));
-                wynik.insert("ok".into(), Value::Bool(false));
-                wynik.insert("powod".into(), Value::String(powod));
-                return Ok(Value::Object(wynik));
-            }
-        }
-        let Some((i, par)) = znajdz_wpis(&linia) else {
-            continue;
+
+    fn linia(&mut self, linia: &[u8]) -> Result<(), Blad> {
+        let Some((i, par)) = znajdz_wpis(linia) else {
+            return Ok(());
         };
-        rodzic.insert(i.clone(), par);
-        kolejnosc.push(i.clone());
-        if let Some(c) = znajdz_czas(&linia) {
-            czas.insert(i.clone(), c);
+        self.rodzic.insert(i.clone(), par);
+        self.kolejnosc.push(i.clone());
+        if let Some(c) = znajdz_czas(linia) {
+            self.czas.insert(i.clone(), c);
         }
-        if matches!(typ_linii(&linia), Some(t) if t == b"message") {
-            let wersja_tekst = znajdz_wersje(&linia).unwrap_or_default();
-            wiadomosc = Some(i.clone());
-            wersja_wiadomosci = wersja(&wersja_tekst);
+        if matches!(typ_linii(linia), Some(t) if t == b"message") {
+            let wersja_tekst = znajdz_wersje(linia).unwrap_or_default();
+            self.wiadomosc = Some(i);
+            self.wersja_wiadomosci = wersja(&wersja_tekst);
         } else {
             let przod = &linia[..linia.len().min(300)];
             const ZNACZNIK: &[u8] = b"\"customType\":\"session_exit\"";
             if przod.windows(ZNACZNIK.len()).any(|w| w == ZNACZNIK) {
-                let Ok(d) = serde_json::from_slice::<Value>(&linia) else {
-                    continue;
+                let Ok(d) = serde_json::from_slice::<Value>(linia) else {
+                    return Ok(());
                 };
                 let mapa = match &d {
                     Value::Object(m) => m,
@@ -813,18 +823,90 @@ pub fn koniec(plik: &Path) -> Result<Value, Blad> {
                     _ => None,
                 };
                 let wersja_tekst = runtime.and_then(|m| m.get("version"));
-                wyjscia.insert(
+                let przed = self.wiadomosc.clone();
+                let wersja_przed = self.wersja_wiadomosci.clone();
+                self.wyjscia.insert(
                     i,
                     Wyjscie {
                         dane,
                         wersja: wersja_z_json(wersja_tekst),
-                        przed: wiadomosc.clone(),
-                        wersja_przed: wersja_wiadomosci.clone(),
+                        przed,
+                        wersja_przed,
                     },
                 );
             }
         }
+        Ok(())
     }
+}
+
+/// Czy ostatnia linia pliku sesji to wyjście z przeszłości (patrz opis modułu); wtedy `cel` do naprawy.
+pub fn koniec(plik: &Path) -> Result<Value, Blad> {
+    koniec_z_przerwaniem(plik, &mut || Ok(()))
+}
+
+/// Jak `koniec`, z przerwaniem sprawdzanym co porcję odczytu pliku sesji; błąd przerwania nie jest wynikiem
+/// „brak pliku sesji”.
+pub fn koniec_z_przerwaniem(
+    plik: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Value, Blad> {
+    if system::bajty(plik.as_os_str()).contains(&0) {
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte"));
+    }
+    let mut wynik = mapa_konca();
+    let mut stan = StanKonca::nowy();
+    let mut czytnik = match fs::File::open(plik) {
+        Ok(f) => f,
+        Err(e) => {
+            let powod = format!("brak pliku sesji: {}", opis_bledu(&e));
+            wynik.insert("ok".into(), Value::Bool(false));
+            wynik.insert("powod".into(), Value::String(powod));
+            return Ok(Value::Object(wynik));
+        }
+    };
+    let mut bufor = vec![0u8; PORCJA_ODCZYTU];
+    let mut reszta = Vec::new();
+    loop {
+        przerwanie().map_err(Blad::bez_sciezki)?;
+        let n = match czytnik.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie().map_err(Blad::bez_sciezki)?;
+                continue;
+            }
+            Err(e) => {
+                let powod = format!("brak pliku sesji: {}", opis_bledu(&e));
+                wynik.insert("ok".into(), Value::Bool(false));
+                wynik.insert("powod".into(), Value::String(powod));
+                return Ok(Value::Object(wynik));
+            }
+        };
+        let mut od = 0;
+        for (i, &b) in bufor[..n].iter().enumerate() {
+            if b == b'\n' {
+                reszta.extend_from_slice(&bufor[od..=i]);
+                stan.linia(&reszta)?;
+                reszta.clear();
+                od = i + 1;
+            }
+        }
+        if od < n {
+            reszta.extend_from_slice(&bufor[od..n]);
+        }
+    }
+    if !reszta.is_empty() {
+        stan.linia(&reszta)?;
+    }
+    let StanKonca {
+        rodzic,
+        czas,
+        kolejnosc,
+        wyjscia,
+        wiadomosc,
+        wersja_wiadomosci,
+    } = stan;
     if kolejnosc.is_empty() {
         return Ok(Value::Object(wynik));
     }
@@ -876,7 +958,6 @@ pub fn koniec(plik: &Path) -> Result<Value, Blad> {
 
 #[cfg(unix)]
 fn czytaj_losowe(bajty: &mut [u8]) -> bool {
-    use std::io::Read;
     std::fs::File::open("/dev/urandom")
         .and_then(|mut plik| plik.read_exact(bajty))
         .is_ok()
@@ -936,9 +1017,38 @@ fn teraz_iso() -> String {
     format!("{rok:04}-{miesiac:02}-{dzien:02}T{godzina:02}:{minuta:02}:{sekunda:02}.{milisekundy:03}Z")
 }
 
+fn czytaj_calosc_z_przerwaniem(
+    plik: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, Blad> {
+    let mut plik_we = fs::File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
+    let mut bufor = vec![0u8; PORCJA_ODCZYTU];
+    let mut dane = Vec::new();
+    loop {
+        przerwanie().map_err(Blad::bez_sciezki)?;
+        match plik_we.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(n) => dane.extend_from_slice(&bufor[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                przerwanie().map_err(Blad::bez_sciezki)?;
+            }
+            Err(e) => return Err(Blad::systemu(e, plik)),
+        }
+    }
+    Ok(dane)
+}
+
 /// Koniec nie prowadzi do najnowszej wiadomości: dopisuje wpis z rodzicem `cel` (omp wznowi od niego).
 pub fn napraw(plik: &Path) -> Result<Value, Blad> {
-    let k = koniec(plik)?;
+    napraw_z_przerwaniem(plik, &mut || Ok(()))
+}
+
+/// Jak `napraw`, z przerwaniem sprawdzanym przy odczycie i przed dopisaniem wpisu.
+pub fn napraw_z_przerwaniem(
+    plik: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Value, Blad> {
+    let k = koniec_z_przerwaniem(plik, &mut *przerwanie)?;
     let mut wynik = match k {
         Value::Object(m) => m,
         _ => Map::new(),
@@ -949,7 +1059,7 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
         wynik.insert("naprawiono".into(), Value::Bool(false));
         return Ok(Value::Object(wynik));
     }
-    let tresc = fs::read(plik).map_err(|e| Blad::systemu(e, plik))?;
+    let tresc = czytaj_calosc_z_przerwaniem(plik, &mut *przerwanie)?;
     let zajete: HashSet<String> = wpisy_wszystkie(&tresc).into_iter().map(|(id, _)| id).collect();
     let mut nowe = losowy_hex8();
     while zajete.contains(&nowe) {
@@ -981,6 +1091,7 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
     }
     dane_linii.extend_from_slice(json.as_bytes());
     dane_linii.push(b'\n');
+    przerwanie().map_err(Blad::bez_sciezki)?;
     let mut plik_do = OpenOptions::new()
         .append(true)
         .open(plik)
@@ -1451,5 +1562,118 @@ mod testy {
         let id = r["wpis"].as_str().unwrap();
         assert_eq!(id.len(), 8);
         assert!(id.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    }
+
+    fn przerwanie_io() -> std::io::Error {
+        std::io::Error::new(std::io::ErrorKind::Interrupted, "przerwano")
+    }
+
+    #[test]
+    fn przerwany_odczyt_sesji_nie_zmienia_pliku() {
+        let t = Katalog::nowy();
+        let mut wpisy = rozmowa();
+        wpisy.push(wyjscie("bbbbbbb1", "aaaaaaa1", "signal", "18.22.0"));
+        let p = plik_w(t.sciezka(), &wpisy);
+        let tekst = fs::read_to_string(&p).unwrap();
+        let wypelnienie = format!("{{\"type\":\"title\",\"title\":\"{}\"}}\n", "x".repeat(PORCJA_ODCZYTU));
+        fs::write(&p, format!("{wypelnienie}{tekst}")).unwrap();
+        let przed = fs::read(&p).unwrap();
+        let mut wywolania = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 2 {
+                Err(przerwanie_io())
+            } else {
+                Ok(())
+            }
+        };
+        let k = koniec_z_przerwaniem(&p, &mut przerwanie);
+        assert!(k.is_err(), "przerwanie nie może wrócić jako brak pliku: {k:?}");
+        assert!(wywolania >= 2);
+        assert_eq!(fs::read(&p).unwrap(), przed);
+        let mut wywolania = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 2 {
+                Err(przerwanie_io())
+            } else {
+                Ok(())
+            }
+        };
+        let r = napraw_z_przerwaniem(&p, &mut przerwanie);
+        assert!(r.is_err());
+        assert_eq!(fs::read(&p).unwrap(), przed);
+    }
+
+    #[test]
+    fn przerwanie_przed_dopisaniem_naprawy_nie_zmienia_pliku() {
+        let t = Katalog::nowy();
+        let mut wpisy = rozmowa();
+        wpisy.push(wyjscie("bbbbbbb1", "aaaaaaa1", "signal", "18.22.0"));
+        let p = plik_w(t.sciezka(), &wpisy);
+        let przed = fs::read(&p).unwrap();
+        let mut wywolania = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 5 {
+                Err(przerwanie_io())
+            } else {
+                Ok(())
+            }
+        };
+        let r = napraw_z_przerwaniem(&p, &mut przerwanie);
+        assert!(r.is_err());
+        assert_eq!(wywolania, 5);
+        assert_eq!(fs::read(&p).unwrap(), przed);
+    }
+
+    #[test]
+    fn przerwany_skan_proc_i_apt_zwraca_blad() {
+        let mut przerwanie = || -> std::io::Result<()> { Err(przerwanie_io()) };
+        assert!(procesy_z_przerwaniem(Path::new("/tmp"), &mut przerwanie).is_err());
+        let mut przerwanie = || -> std::io::Result<()> { Err(przerwanie_io()) };
+        assert!(apt_pracuje_z_przerwaniem(&mut przerwanie).is_err());
+
+        let mut wywolania = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 2 {
+                Err(przerwanie_io())
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = procesy_z_przerwaniem(Path::new("/tmp"), &mut przerwanie);
+        #[cfg(target_os = "linux")]
+        {
+            assert!(wynik.is_err());
+            assert!(wywolania >= 2);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(wynik.is_ok());
+            let _ = wywolania;
+        }
+
+        let mut wywolania = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 2 {
+                Err(przerwanie_io())
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = apt_pracuje_z_przerwaniem(&mut przerwanie);
+        #[cfg(target_os = "linux")]
+        {
+            assert!(wynik.is_err());
+            assert!(wywolania >= 2);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(wynik.is_ok());
+            let _ = wywolania;
+        }
     }
 }
