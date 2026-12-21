@@ -780,8 +780,8 @@ mod testy {
             json!({
                 "reviewer": "op",
                 "agents": [
-                    {"name": "jarvo", "handle": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"},
-                    {"name": "jarvo-hacker", "handle": "hacker", "nazwa": "Hacker", "prywatny": true}
+                    {"name": "jarvo", "handle": "jarvo", "short": "Jarvo", "kind": "orchestrator"},
+                    {"name": "jarvo-hacker", "handle": "hacker", "short": "Hacker", "prywatny": true}
                 ]
             })
             .to_string(),
@@ -828,8 +828,8 @@ mod testy {
         fs::write(
             &fleet,
             json!({"agents": [
-                {"name": "jarvo", "handle": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"},
-                {"name": "jarvo-hacker", "handle": "hacker", "nazwa": "Hacker", "prywatny": true}
+                {"name": "jarvo", "handle": "jarvo", "short": "Jarvo", "kind": "orchestrator"},
+                {"name": "jarvo-hacker", "handle": "hacker", "short": "Hacker", "prywatny": true}
             ]})
             .to_string(),
         )
