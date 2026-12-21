@@ -95,7 +95,7 @@ pub trait Zaleznosci {
     ) -> Result<Vec<(String, Vec<String>)>, Self::Blad>;
 
     /// `instalator.gb(bajty)`.
-    fn gb(&mut self, bajty: f64) -> Result<String, Self::Blad>;
+    fn gb(&mut self, bajty: &Value) -> Result<String, Self::Blad>;
 
     /// `instalator.lista_dodatkow(tekst)`.
     fn lista_dodatkow(&mut self, tekst: &str) -> Result<Vec<String>, Self::Blad>;
@@ -194,23 +194,6 @@ fn elementy_tekstowe(v: &Value) -> Result<Vec<String>, Blad> {
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("'{}' object is not iterable", manifest::typ_pythona(inne)),
-        )),
-    }
-}
-
-/// Wartość `d['miejsce']` jako liczba bajtów do `instalator.gb`.
-fn liczba_bajtow(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "liczba poza zakresem")),
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "unsupported operand type(s) for /: '{}' and 'float'",
-                manifest::typ_pythona(inne)
-            ),
         )),
     }
 }
@@ -409,8 +392,7 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
     for (nazwa, d) in mapa_dodatkow {
         let rozmiar = match d.pobierz("miejsce").map_err(w_blad::<I>)? {
             Some(v) if manifest::prawdziwa(&v) => {
-                let bajty = liczba_bajtow(&v).map_err(w_blad::<I>)?;
-                let gb = z.gb(bajty)?;
+                let gb = z.gb(&v)?;
                 format!(" (ok. {gb} GB na dysku)")
             }
             _ => String::new(),
@@ -552,8 +534,8 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
     let zmienna_lekka = z.zmienna_lekka()?;
     z.ustaw_env(&zmienna_lekka, "1")?;
     z.ustaw_env(&zmienna_dodatkow, &wartosc)?;
-    let bajty = miejsce(u, &app, &platforma, &nowe, z)?;
-    let gb = z.gb(bajty as f64)?;
+    let bajty = Value::Number(miejsce(u, &app, &platforma, &nowe, z)?.into());
+    let gb = z.gb(&bajty)?;
     z.wypisz(
         &format!(
             "Doinstalowuję: {} (ok. {gb} GB na dysku). Instalator zostawia gotowe części i uruchamia serwis od nowa.",
@@ -683,7 +665,8 @@ mod testy {
             Ok(self.braki.clone())
         }
 
-        fn gb(&mut self, bajty: f64) -> Result<String, Blad> {
+        fn gb(&mut self, bajty: &Value) -> Result<String, Blad> {
+            let bajty = bajty.as_f64().unwrap_or(0.0);
             self.gb_bajty.push(bajty);
             let gb = bajty / 1024.0_f64.powi(3);
             let tekst = if gb.abs() >= 1.0 {

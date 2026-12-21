@@ -180,9 +180,11 @@ impl<'py> Zaleznosci for ZaleznosciPy<'py> {
         Ok(braki)
     }
 
-    fn gb(&mut self, bajty: f64) -> Result<String, BladDodatkow> {
+    fn gb(&mut self, bajty: &Value) -> Result<String, BladDodatkow> {
+        let py = self.py;
         let instalator = self.instalator()?;
-        let wynik = instalator.getattr("gb")?.call1((bajty,))?;
+        let argument = z_json(py, bajty)?;
+        let wynik = instalator.getattr("gb")?.call1((argument,))?;
         Ok(wynik.str()?.to_string_lossy().into_owned())
     }
 
@@ -504,7 +506,7 @@ impl<'py> BudowniczyPolecenia for BudowniczyPy<'py> {
             .parser
             .as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("ustaw_funkcje przed add_parser"))?;
-        let modul = self.py.import("jarvo.jarvo_rdzen.dodatki")?;
+        let modul = self.py.import("jarvo.dodatki")?;
         let funkcja = modul.getattr("polecenie")?;
         let kw = PyDict::new(self.py);
         kw.set_item("funkcja", funkcja)?;
