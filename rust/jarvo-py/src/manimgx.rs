@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::manimgx as rdzen;
@@ -85,6 +86,28 @@ fn wynik_py<T>(py: Python<'_>, wynik: Result<T, BladPy>) -> PyResult<T> {
 
 fn wynik_rdzen_py<T>(py: Python<'_>, wynik: Result<T, rdzen::BladOperacji>) -> PyResult<T> {
     wynik_py(py, wynik.map_err(BladPy::from))
+}
+
+/// Wykonuje operację rdzenia bez GIL, sprawdzając sygnały Pythona przy kolejnych porcjach i wpisach; przerwanie
+/// oddaje oryginalny wyjątek (np. KeyboardInterrupt), nie zamienia go na OSError.
+fn z_przerwaniem<T: Send>(
+    py: Python<'_>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladOperacji> + Send,
+) -> PyResult<T> {
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        f(&mut || {
+            Python::attach(|py| py.check_signals()).map_err(|e| {
+                przerwanie = Some(e);
+                io::Error::from(io::ErrorKind::Interrupted)
+            })
+        })
+    });
+    match (wynik, przerwanie) {
+        (Ok(w), _) => Ok(w),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => wynik_rdzen_py(py, Err(b)),
+    }
 }
 
 fn zlacz(p: &Path, element: &str) -> PathBuf {
@@ -874,20 +897,20 @@ fn uruchom<'py>(
 #[pyfunction]
 fn _zip_kodu<'py>(py: Python<'py>, kod: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
     let kod = bajty(kod)?;
-    let wynik = wynik_rdzen_py(py, rdzen::zip_kodu(&kod))?;
+    let wynik = z_przerwaniem(py, |przerwanie| rdzen::zip_kodu_z_przerwaniem(&kod, przerwanie))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
 #[pyfunction]
 fn _maszyna_pe<'py>(py: Python<'py>, exe: &Bound<'py, PyAny>) -> PyResult<u16> {
     let exe = sciezka_z(exe)?;
-    wynik_rdzen_py(py, rdzen::maszyna_pe(&exe))
+    z_przerwaniem(py, |przerwanie| rdzen::maszyna_pe_z_przerwaniem(&exe, przerwanie))
 }
 
 #[pyfunction]
 fn launcher_windows<'py>(py: Python<'py>, python: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
-    let wynik = wynik_rdzen_py(py, rdzen::launcher_windows(&python))?;
+    let wynik = z_przerwaniem(py, |przerwanie| rdzen::launcher_windows_z_przerwaniem(&python, przerwanie))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
@@ -907,7 +930,7 @@ fn program<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
     let kod = bajty(kod)?;
-    let wynik = wynik_rdzen_py(py, rdzen::program(&python, &kod, windows, opis))?;
+    let wynik = z_przerwaniem(py, |przerwanie| rdzen::program_z_przerwaniem(&python, &kod, windows, opis, przerwanie))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
@@ -915,7 +938,7 @@ fn program<'py>(
 fn _zapisz<'py>(py: Python<'py>, cel: &Bound<'py, PyAny>, tresc: &Bound<'py, PyAny>, tryb: u32) -> PyResult<bool> {
     let cel = sciezka_z(cel)?;
     let tresc = bajty(tresc)?;
-    wynik_rdzen_py(py, rdzen::zapisz_program(&cel, &tresc, tryb))
+    z_przerwaniem(py, |przerwanie| rdzen::zapisz_program_z_przerwaniem(&cel, &tresc, tryb, przerwanie))
 }
 
 fn zrodlo_manimgx(py: Python<'_>) -> PyResult<PathBuf> {
@@ -958,7 +981,9 @@ fn zainstaluj_z_impl<'py>(
     let python = sciezka_z(python)?;
     let zrodlo = sciezka_z(zrodlo)?;
     let modul = plik_natywny(py);
-    let zmiany = wynik_rdzen_py(py, rdzen::zainstaluj(&bin_floty, &python, &zrodlo, modul.as_deref()))?;
+    let zmiany = z_przerwaniem(py, |przerwanie| {
+        rdzen::zainstaluj_z_przerwaniem(&bin_floty, &python, &zrodlo, modul.as_deref(), przerwanie)
+    })?;
     let lista: Vec<Bound<'py, PyAny>> = zmiany.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, lista)
 }

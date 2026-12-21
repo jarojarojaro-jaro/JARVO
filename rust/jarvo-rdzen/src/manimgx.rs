@@ -640,10 +640,7 @@ fn czytaj_do(
     Ok(n)
 }
 
-fn czytaj_plik(
-    sciezka: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<u8>, BladOperacji> {
+fn czytaj_plik(sciezka: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<u8>, BladOperacji> {
     let mut plik = fs::File::open(sciezka).map_err(|e| Blad::systemu(e, sciezka))?;
     let mut wynik = Vec::new();
     let mut bufor = [0u8; PORCJA];
@@ -888,11 +885,7 @@ fn zamien(z: &Path, na: &Path) -> io::Result<()> {
     }
 }
 
-fn zapisz_plik(
-    cel: &Path,
-    dane: &[u8],
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), BladOperacji> {
+fn zapisz_plik(cel: &Path, dane: &[u8], przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOperacji> {
     sprawdz(przerwanie)?;
     let mut plik = fs::File::create(cel).map_err(|e| Blad::systemu(e, cel))?;
     for porcja in dane.chunks(PORCJA) {
@@ -1756,10 +1749,10 @@ mod testy {
             if let Err(blad) = wynik {
                 assert!(przerwany(&blad));
             }
-            let pliki: Vec<OsString> = fs::read_dir(&katalog)
-                .unwrap()
-                .map(|e| e.unwrap().file_name())
-                .collect();
+            let mut pliki: Vec<OsString> = Vec::new();
+            for wpis in fs::read_dir(&katalog).unwrap() {
+                pliki.push(wpis.unwrap().file_name());
+            }
             assert_eq!(pliki, vec![OsString::from("program")]);
         }
 
@@ -1770,10 +1763,10 @@ mod testy {
             let _ = fs::remove_file(&cel2);
             let mut p = Przerwanie::nowe(limit);
             let wynik = zapisz_program_z_przerwaniem(&cel2, &nowe, 0o755, &mut || p.sprawdz());
-            let pliki: Vec<OsString> = fs::read_dir(&katalog2)
-                .unwrap()
-                .map(|e| e.unwrap().file_name())
-                .collect();
+            let mut pliki: Vec<OsString> = Vec::new();
+            for wpis in fs::read_dir(&katalog2).unwrap() {
+                pliki.push(wpis.unwrap().file_name());
+            }
             match wynik {
                 Ok(zmiana) => {
                     assert!(zmiana);
@@ -1843,10 +1836,12 @@ mod testy {
         assert!(przerwany(&blad));
         let cel = bin_floty.join(if WINDOWS { "manimgx.exe" } else { "manimgx" });
         assert!(!cel.exists());
-        let stare = fs::read_dir(&bin_floty)
-            .unwrap()
-            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".stary"))
-            .count();
+        let mut stare = 0;
+        for wpis in fs::read_dir(&bin_floty).unwrap() {
+            if wpis.unwrap().file_name().to_string_lossy().ends_with(".stary") {
+                stare += 1;
+            }
+        }
         assert_eq!(stare, 2);
     }
 }
