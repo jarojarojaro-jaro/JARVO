@@ -192,7 +192,7 @@ Poziomy autonomii (każda akcja agenta ma przypisany poziom):
 Mechanizmy techniczne:
 - **toolsety:** każdy profil ma włączone tylko potrzebne toolsety, osobno na platformę (np. agent bez ekranu nie ma
   `computer_use`; Jarvo ma ekran, terminal i kanban także w rozmowie w panelu); czat HQ to platforma `api_server`,
-  ustawiana jawnie (bez `clarify`; platforma `telegram` obok niej służy opcji Telegrama), inaczej Hermes dałby jej domyślny zestaw (walidator tego pilnuje),
+  ustawiana jawnie (bez `clarify`), inaczej Hermes dałby jej domyślny zestaw (walidator tego pilnuje),
 - **sandbox:** `terminal.backend: local` wewnątrz kontenera `jarvo-hermes` (repo i build zamontowane `:ro`),
 - **zatwierdzanie komend:** Hermes pyta o ryzykowne komendy, więc nie wyłączamy tego; pracownicy bez człowieka
   (`cron_mode`, `single_query_mode`, `unattended_mode`) mają `deny`,
@@ -328,7 +328,7 @@ shared/protocol/kontrakt-zlecenia.md   # protokół (wklejany do SOUL)
 shared/calibration/<rodzina>.md        # kalibracja pod model (za protokołem)
 shared/security/deny.yaml              # wspólne zakazy → approvals.deny
 shared/skills/                         # wspólne skille własne (np. graf-kodu), przypisywane w locku
-fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rola), model_tier, autonomy_max, telegram_topic, hq_room, pin_skills, description, oddaj_gdy; opcjonalnie komputer, marka (agent biznesowy)
+fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rola), model_tier, autonomy_max, hq_room, pin_skills, description, oddaj_gdy; opcjonalnie komputer, marka (agent biznesowy)
 ```
 
 Build (`scripts/build.py`) dokłada do kopii profilu: `profile.yaml` (opis z `fleet.yaml` do routingu kanbana),

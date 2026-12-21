@@ -3,7 +3,7 @@
 #  - linux: świeży kontener Ubuntu bez gita, Pythona i Dockera → install.sh → Docker Engine → jarvo up pobiera
 #    gotowy obraz z GHCR → dashboard → aktualizacja → down → uninstall (scripts/install-test.sh, JARVO_TEST_PULL=1);
 #  - macos: install.sh na prawdziwym macOS przekazuje do instalacji natywnej (bash 3.2, próba na sucho), a bin/jarvo
-#    starej instalacji (pomoc, wersja, plist LaunchAgenta) działa do czasu jej przeniesienia (jarvo migruj);
+#    starej instalacji (pomoc, wersja, plist LaunchAgenta) działa dalej;
 #  - Windows: instalacja natywna (install.ps1 przekierowuje na jarvo/bootstrap/install.ps1), test w natywnie.yml.
 name: installer
 

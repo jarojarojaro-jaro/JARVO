@@ -266,7 +266,6 @@ class Agent:
     model_tier: str
     delegation_tier: str
     autonomy_max: str
-    telegram_topic: str
     status: str
     emoji: str = ""
     pin_skills: list[str] = field(default_factory=list)
@@ -510,7 +509,6 @@ def _agent(entry: dict, root: Path | None = None, *, wlasny: bool = False) -> Ag
         model_tier=entry.get("model_tier", "strong"),
         delegation_tier=entry.get("delegation_tier", "fast"),
         autonomy_max=entry.get("autonomy_max", "A1"),
-        telegram_topic=entry.get("telegram_topic", ""),
         status=entry.get("status", "planned"),
         emoji=entry.get("emoji", ""),
         pin_skills=list(entry.get("pin_skills", []) or []),
@@ -536,7 +534,7 @@ WLASNY_NAZWA = re.compile(r"jarvo-[a-z0-9][a-z0-9-]{0,38}")
 
 
 def wlasni_agenci(katalog: Path, zajete: set[str]) -> list[Agent]:
-    """Agenci właściciela z `<katalog>/fleet.yaml` (AGENCI_ENV): specjaliści z własną rozmową (`telegram_topic`).
+    """Agenci właściciela z `<katalog>/fleet.yaml` (AGENCI_ENV): specjaliści z własną rozmową w panelu.
     Wpis z nazwą albo uchwytem już zajętym (`zajete`: nazwy i aliasy floty), złą nazwą albo bez SOUL.md wypada
     z ostrzeżeniem na stderr; build floty idzie dalej."""
     import sys

@@ -24,10 +24,32 @@ import yaml
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from jarvo import android, rece, sciezki, telefon  # noqa: E402
+from jarvo import android, sciezki, srodowisko, telefon  # noqa: E402
 
 PROFILE = ("jarvo",)
 CONFIG = "model:\n  default: x\nmcp_servers: {}\n"
+
+
+def test_zrestartuj_brame_przez_nadzorce(monkeypatch, tmp_path):
+    from jarvo import instalator, nadzorca
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "root")})
+    zlecone: list[str] = []
+
+    class Klient:
+        def restart(self, nazwa):
+            zlecone.append(nazwa)
+
+    monkeypatch.setattr(nadzorca, "polacz", lambda _u: Klient())
+    monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: ({"uslugi": {"brama": {"stan": "dziala", "pid": 7}}},
+                                                                 ""))
+    assert nadzorca.zrestartuj_brame(u) == "zrestartowana" and zlecone == ["brama"]
+    monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: ({"uslugi": {"brama": {"stan": "zatrzymana"}}}, ""))
+    assert nadzorca.zrestartuj_brame(u) == "nie_dziala" and zlecone == ["brama"]
+    monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: (None, "nie działa"))
+    monkeypatch.setattr(nadzorca, "brama_gotowa", lambda _d: True)
+    assert nadzorca.zrestartuj_brame(u) == "bez_nadzorcy"
+    monkeypatch.setattr(nadzorca, "brama_gotowa", lambda _d: False)
+    assert nadzorca.zrestartuj_brame(u) == "nie_dziala"
 
 
 @pytest.fixture
@@ -46,7 +68,7 @@ def inst(tmp_path, monkeypatch):
     (phoneuse / "tools" / "phone_mcp.py").write_text("# atrapa\n", encoding="utf-8")
     python = atrapy.program(tmp_path / "venv", "python", 'print("2.3.0")\n')
     adb = tmp_path / "pt" / "adb"
-    for z in (*rece.ZNACZNIKI_FLOTY, "HERMES_HOME"):
+    for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME"):
         monkeypatch.delenv(z, raising=False)
     restarty: list = []
     dom = tmp_path / "dom właściciela"                                 # prawdziwy katalog domowy (~/.phoneuse)

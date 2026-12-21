@@ -156,7 +156,7 @@ def swiat(tmp_path):
     cz = Czytnik()
     z = OS.Zbieracz(state / "os-floty.db", dane=dane, rozmowy_db=state / "rozmowy.db", kanban_db=dane / "kanban.db",
                     raporty_db=state / "raporty.db", telefony=telefony, omp=OMP, czytnik=cz,
-                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
+                    dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: zegar[0])
     yield types.SimpleNamespace(z=z, dane=dane, state=state, sk=sk, telefony=telefony, zegar=zegar, cz=cz,
                                 plik=state / "os-floty.db")
@@ -208,12 +208,8 @@ def test_zbieracz_wszystkie_zrodla(swiat):
     assert _w(s, "o:op:20261128-110000-500")["stan"] == "w_toku"          # w trwającej turze
     assert _w(s, "o:op:20261128-110500-501") is None                     # czeka na następną turę
     assert OS.wpis(s.plik, "o:op:panel-p2") is None                      # panel to już przebieg p2
-    tg = _w(s, f"t:jarvo-lowca:TG1:{int(T0 + 200)}")
-    assert (tg["rodzaj"], tg["zlecil"], tg["kanal"], tg["stan"], tg["zasoby"]) == \
-        ("telegram", "JARO", "telegram", "w_toku", ["telefon:second"])
-    assert tg["prompt"] == "Sprawdź pocztę od [ukryte]" and tg["klucz"] == "sesja:TG1"   # utajnione przed zapisem
     assert _w(s, "p:p3")["klucz"] == "sesja:S1"                          # dopisek bez sesji: sesja członka wątku
-    assert not [z for z in zmiany if z["id"].startswith("t:jarvo-lowca:API")]
+    assert not [z for z in zmiany if z["id"].startswith("t:jarvo-lowca:")]
     assert s.z.zbierz() == []                                            # nic nowego: brak zdarzenia
 
 
@@ -259,17 +255,31 @@ def test_przyrost_koniec_i_historia(swiat):
     s.cz.dzierzawy = {}
     s.zegar[0] = T0 + 3720
     zmiany = {z["id"]: z for z in s.z.zbierz()}
-    assert set(zmiany) == {"p:p1", "p:p3", "p:p5", "k:t1", "r:jarvo/x/c", "o:op:20261128-110000-500",
-                           f"t:jarvo-lowca:TG1:{int(T0 + 200)}"}
+    assert set(zmiany) == {"p:p1", "p:p3", "p:p5", "k:t1", "r:jarvo/x/c", "o:op:20261128-110000-500"}
     p1 = _w(s, "p:p1")
     assert (p1["stan"], p1["koniec_at"], p1["wynik"], p1["zasoby"]) == ("gotowe", T0 + 3690, "Oferty w tabeli", ["telefon:first"])
     assert _w(s, "p:p3")["stan"] == "gotowe"
     assert _w(s, "p:p2")["wynik"] == "SMS wysłany"
     assert (_w(s, "k:t1")["stan"], _w(s, "k:t1")["wynik"], _w(s, "k:t1")["zasoby"]) == ("gotowe", "Strona stoi", ["pulpit"])
     assert _w(s, "o:op:20261128-110000-500")["wynik"] == "Zrzut zrobiony"
-    tg = _w(s, f"t:jarvo-lowca:TG1:{int(T0 + 200)}")
-    assert (tg["stan"], tg["koniec_at"], tg["wynik"]) == ("gotowe", T0 + 3720, "Poczta sprawdzona")
     assert zmiany["p:p5"]["stan"] == "w_toku" and zmiany["p:p5"]["zmieniono_at"] == T0 + 3720
+
+
+def test_zamyka_otwarty_wpis_telegrama(swiat):
+    s = swiat
+    id_ = f"t:jarvo-lowca:TG1:{int(T0)}"
+    s.z._zapisz(s.z._wpis(id_=id_, rodzaj="telegram", agent="jarvo-lowca", zlecil="JARO", kanal="telegram",
+                          stan="w_toku", start_at=T0, prompt="Sprawdź pocztę", zasoby=["telefon:second"]))
+    s.z._ustaw_znak(f"tg:{id_}", 10)
+    s.z._baza().commit()
+    s.zegar[0] += 86400
+    assert [w["id"] for w in s.z.zbierz() if w["id"].startswith("t:")] == [id_]
+    w = _w(s, id_)
+    assert (w["stan"], w["koniec_at"], w["prompt"], w["zasoby"]) == (
+        "gotowe", s.zegar[0], "Sprawdź pocztę", ["telefon:second"])
+    assert not s.z._znak(f"tg:{id_}")
+    s.zegar[0] += 60
+    assert not any(w["id"].startswith("t:") for w in s.z.zbierz())
 
 
 def test_omp_tura_zgubiona_konczy_wpis(swiat):
@@ -285,7 +295,7 @@ def test_omp_tura_zgubiona_konczy_wpis(swiat):
 def test_brak_zrodel_nie_przeszkadza(tmp_path):
     z = OS.Zbieracz(tmp_path / "os.db", dane=tmp_path / "brak", rozmowy_db=tmp_path / "brak.db",
                     kanban_db=tmp_path / "brak2.db", raporty_db=tmp_path / "brak3.db", telefony=tmp_path / "t.json",
-                    omp=OMP, czytnik=None, agenci=None, dom=tmp_path)
+                    omp=OMP, czytnik=None, dom=tmp_path)
     assert z.zbierz() == []
     assert OS.lista(tmp_path / "os.db", "2026-11-28")["zadania"] == []
     assert OS.lista(tmp_path / "nie-ma.db", "2026-11-28") == {"dzien": "2026-11-28", "dni": [], "zadania": []}
@@ -452,7 +462,6 @@ def test_blok_teraz_we_flocie(swiat):
     assert linie[0] == TERAZ.NAGLOWEK and len(linie) <= TERAZ.MAKS_LINII
     assert "jarvo-web · Strona OLX · od 10:01 · pulpit" in linie
     assert "jarvo-ads · Hasło do panelu (czeka na odpowiedź) · od 10:02" in linie
-    assert any(x.startswith("jarvo-lowca · Sprawdź pocztę od [ukryte] · od 10:03 · telefon:second") for x in linie)
     assert "jarvo (twoja inna rozmowa) · Wyślij SMS do Michała · od 10:05" in linie
     assert not any("Znajdź 5 ofert" in x or "i jeszcze ceny" in x for x in linie)   # własna sesja S1 (i jej dopisek)
     assert not any("telefon:first" in x for x in linie)                  # telefon własnej sesji
@@ -627,7 +636,7 @@ def _zbieracz_z_czytnikiem(swiat, tmp_path):
     z = OS.Zbieracz(swiat.state / "os-spoczynek.db", dane=swiat.dane, rozmowy_db=swiat.state / "rozmowy.db",
                     kanban_db=swiat.dane / "kanban.db", raporty_db=swiat.state / "raporty.db",
                     telefony=swiat.telefony, omp=OMP, czytnik=czyt,
-                    agenci=lambda: ["jarvo", "jarvo-lowca", "jarvo-web"], dom=tmp_path,
+                    dom=tmp_path,
                     utajnij=lambda t: str(t).replace("sk-tajny", "[ukryte]"), zegar=lambda: swiat.zegar[0])
     return z, czyt, cz_mod, sdb
 
@@ -735,14 +744,7 @@ def test_zbieracz_odswieza_po_zmianie_zrodel_i_uplywie_czasu(swiat, tmp_path, mo
         zm = {w["id"]: w for w in z.zbierz()}
         assert "p:p6" in zm and "telefon:first" in zm["p:p6"]["zasoby"]
 
-        # 6. Wygaśnięcie dzierżawy Telegrama z upływem czasu BEZ zapisu do state.db
-        tg_id = f"t:jarvo-lowca:TG1:{int(T0 + 200)}"
-        assert OS.wpis(z.plik, tg_id)["stan"] == "w_toku"
-        swiat.zegar[0] = T0 + 3805                                           # po expires_at (T0 + 3800)
-        zm = {w["id"]: w for w in z.zbierz()}
-        assert tg_id in zm and zm[tg_id]["stan"] == "gotowe" and zm[tg_id]["koniec_at"] == T0 + 3805
-
-        # 7. Śmierć procesu tury omp BEZ zmiany stan.json (i usunięcie pliku z nowe/)
+        # 6. Śmierć procesu tury omp BEZ zmiany stan.json (i usunięcie pliku z nowe/)
         (swiat.sk / "nowe" / "20261128-110000-500.json").unlink()
         monkeypatch.setattr(OMP, "zyje", lambda _pid: False)
         swiat.zegar[0] = T0 + 3810

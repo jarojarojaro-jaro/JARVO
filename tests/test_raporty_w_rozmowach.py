@@ -13,15 +13,13 @@ from conftest import load_script
 
 rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_rwr_rozmowy")
 rp = load_script("hq/plugin/raporty.py", "jarvo_test_rwr_raporty")
-tm = load_script("hq/plugin/tematy.py", "jarvo_test_rwr_tematy")
 ag = load_script("hq/plugin/agenci.py", "jarvo_test_rwr_agenci")
 rc = load_script("hq/plugin/rozmowcy.py", "jarvo_test_rwr_rozmowcy")
 sc = load_script("hq/plugin/scalanie.py", "jarvo_test_rwr_scalanie")
 
-CZAT = "-1004309644955"
-FLOTA = [{"name": "jarvo", "nazwa": "Jarvo", "temat_tg": "general"},
-         {"name": "jarvo-salon", "nazwa": "Salon", "temat_tg": "salon"},
-         {"name": "jarvo-sklep", "nazwa": "Sklep", "temat_tg": "sklep"}]
+FLOTA = [{"name": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"},
+         {"name": "jarvo-salon", "nazwa": "Salon", "marka": "salon"},
+         {"name": "jarvo-sklep", "nazwa": "Sklep", "marka": "sklep"}]
 
 
 class Agenci:
@@ -61,20 +59,12 @@ def _skrypt(nazwa, wyjscie):
 @pytest.fixture
 def swiat(tmp_path):
     dane = tmp_path / "dane"
-    grupy = dane / "jarvo" / "state" / "telegram-grupy.json"
-    grupy.parent.mkdir(parents=True)
-    grupy.write_text(json.dumps({"grupy": {CZAT: {"od": "2026-11-20", "watki": {
-        "623": {"nazwa": "SKLEP"}, "624": {"nazwa": "SALON"}}}}}), encoding="utf-8")
-    # Salon ma już trasę bramy w temacie 624 (właściciel tam pisał): lustro Hermesa ląduje w jego sesji
-    lustro = dane / "profiles" / "jarvo-salon" / "sessions" / "sessions.json"
-    lustro.parent.mkdir(parents=True)
-    lustro.write_text(json.dumps({f"agent:jarvo-salon:telegram:group:{CZAT}:624": {"session_id": "s_salon"}}),
-                      encoding="utf-8")
+    dane.mkdir(parents=True)
     zegar = [1_764_000_000.0]
     db = rz.Rozmowy(tmp_path / "state" / "rozmowy.db", zegar=lambda: zegar[0])
     db.migruj()
     hub = Hub()
-    s = rc.Serwis(db=db, agenci=Agenci(), hub=hub, dane=dane, tematy=tm, zegar=lambda: zegar[0])
+    s = rc.Serwis(db=db, agenci=Agenci(), hub=hub, dane=dane, zegar=lambda: zegar[0])
     s.synchronizuj()
     arch = rp.Archiwum(dane, tmp_path / "state" / "raporty.db", zegar=lambda: zegar[0])
     yield {"dane": dane, "db": db, "hub": hub, "s": s, "arch": arch, "zegar": zegar}
@@ -105,16 +95,16 @@ def test_raport_rutyny_bez_sesji_tematu_raz_w_watku_rozmowcy(swiat):
     w = db.watek(sklep)
     assert w["nieprzeczytane"] == 1 and w["podglad"].startswith("Sklep · Terminy: 📅 Terminy na dziś")
     assert ("watek.os", {"watek_id": sklep, "agent": "jarvo-sklep"}) in hub.zdarzenia
-    assert [d["watek"]["nieprzeczytane"] for t, d in hub.zdarzenia if t == "watek.zmiana"] == [1]
+    assert [d["watek"]["nieprzeczytane"] for t, d in hub.zdarzenia if t == "watek.zmiana"] == [1, 1, 1]
     # agent nie ma raportu w swojej sesji panelu: blok kontekstu niesie go linią systemu z plikiem raportu
     kontekst = sc.pozycje_kontekstu(db, Czytnik(), sklep)
     assert kontekst[0]["rodzaj"] == "system" and kontekst[0]["tekst"].startswith("raport rutyny „Terminy”: 📅")
     assert Path(kontekst[0]["pliki"][0]).as_posix().endswith(
         "profiles/jarvo-sklep/cron/output/sklep-terminy/2026-11-25_08-35-30.md")
 
-    # temat z trasą bramy (lustro Hermesa już na osi) i koordynator: bez wpisu
-    for klucz in ("f:jarvo-salon", "f:jarvo"):
-        assert db.wpisy(_watek(db, klucz)) == []
+    # także salon i koordynator dostają raporty w swoich wątkach (kanałem jest tylko panel)
+    assert len(db.wpisy(_watek(db, "f:jarvo-salon"))) == 1
+    assert len(db.wpisy(_watek(db, "f:jarvo"))) == 1
 
     # raporty z doby po restarcie silnika (te same raporty jeszcze raz): bez dubla i bez nowego sygnału
     przed = len(hub.zdarzenia)
@@ -132,18 +122,6 @@ def test_raport_w_otwartym_watku_bez_nieprzeczytanych_i_po_ostatnim_wpisie(swiat
     poz = sc.os_watku(db, Czytnik(), sklep)["pozycje"]
     assert [p["rodzaj"] for p in poz] == ["wlasciciel", "rutyna"]     # czas rośnie z kolejnością wpisów
     assert db.watek(sklep)["nieprzeczytane"] == 0
-
-
-def test_telegram_wylaczony_w_configu_bramy(tmp_path):
-    """30.11 właściciel: „Telegrama ma nie być w obiegu”. Nagłówek „wspólna rozmowa” brał kanał z tematu Telegrama
-    rozmówcy; przy `platforms.telegram.enabled: false` rozmówcy nie mają tematu, a bez configu działa jak dotąd."""
-    from conftest import load_script
-    r = load_script("hq/plugin/rozmowcy.py", "jarvo_test_tg_rozmowcy")
-    assert r.telegram_wlaczony(tmp_path)
-    (tmp_path / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: false\n", encoding="utf-8")
-    assert not r.telegram_wlaczony(tmp_path)
-    (tmp_path / "config.yaml").write_text("platforms:\n  telegram:\n    reply_to_mode: first\n", encoding="utf-8")
-    assert r.telegram_wlaczony(tmp_path)
 
 
 def test_awaria_licznika_i_restart_po_zapisie_do_aktualizacji(swiat, monkeypatch):

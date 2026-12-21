@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"- … i {len(lista) - 15} więcej")
         print("Propozycja: sprawdź źródła tych skilli (wersje narzędzi, ceny, zasady platform) i zaktualizuj `reviewed`.")
     if stare_notatki:
-        print(f"📚 Skarbiec: {len(stare_notatki)} notatek do przejrzenia (zakładka Wiedza → Lint)")
+        print(f"📚 Skarbiec: {len(stare_notatki)} notatek do przejrzenia (Mózg w panelu)")
         for n in stare_notatki[:10]:
             print(f"- {n}")
         if len(stare_notatki) > 10:

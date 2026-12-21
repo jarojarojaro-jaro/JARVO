@@ -22,11 +22,7 @@ import build
 import fleetlib as fl
 
 EMPTY_LOCK = {"sources": {}, "agents": {}}
-ENV = {"TELEGRAM_OWNER_ID": "111111111", "TELEGRAM_HQ_CHAT_ID": "-1002222222222",
-       "TELEGRAM_TOPIC_SHERLOCK": "11", "TELEGRAM_TOPIC_WEB": "12", "TELEGRAM_TOPIC_STUDIO": "13",
-       "TELEGRAM_TOPIC_REKA": "14", "TELEGRAM_TOPIC_WIDEO": "15", "TELEGRAM_TOPIC_ADS": "16",
-       "TELEGRAM_TOPIC_LOWCA": "17", "TELEGRAM_TOPIC_MOBILE": "18",
-       "TELEGRAM_TOPIC_SKLEP": "19"}
+ENV = {}
 
 
 @pytest.fixture(scope="module")
@@ -214,92 +210,16 @@ def test_category_descriptions(built):
     assert desc.exists() and "Metoda śledcza" in desc.read_text(encoding="utf-8")
 
 
-def test_home_deliver_token():
-    """Rutyny Jarva do jego domu (17.11): temat General grupy Jarvo HQ jako wątek 1 (18.11: cel bez wątku z
-    attach_to_session zakładał co przebieg temat „Hermes — <rutyna>”), bez grupy DM, bez niego lokalnie."""
+def test_rutyny_lokalne():
     fleet = fl.load_fleet()
-    jarvo = fleet.agent(fleet.orchestrator)
-    assert build.base_tokens(fleet, jarvo, "/b", ENV)["HOME_DELIVER"] == "telegram:-1002222222222:1"
-    bez_grupy = {k: v for k, v in ENV.items() if k != "TELEGRAM_HQ_CHAT_ID"}
-    assert build.base_tokens(fleet, jarvo, "/b", bez_grupy)["HOME_DELIVER"] == "telegram:111111111"
-    assert build.base_tokens(fleet, jarvo, "/b", {})["HOME_DELIVER"] == "local"
-
-
-def test_routine_deliver_z_tematem_updates():
-    """Raporty rutyn (18.11): dom Jarva i kopia w temacie UPDATES grupy (archiwum); bez tematu UPDATES sam dom,
-    bez grupy (DM, lokalnie) bez kopii, bo temat jest tylko w grupie. Rutyny agentów (25.11) tylko do ich wątku:
-    profil agenta nie ma trasy do UPDATES, więc kopia psuła dostawę."""
-    fleet = fl.load_fleet()
-    jarvo = fleet.agent(fleet.orchestrator)
-    z_updates = {**ENV, "TELEGRAM_TOPIC_UPDATES": "30"}
-    t = build.base_tokens(fleet, jarvo, "/b", z_updates)
-    assert t["ROUTINE_DELIVER"] == "telegram:-1002222222222:1,telegram:-1002222222222:30"
-    assert t["HOME_DELIVER"] == "telegram:-1002222222222:1"
-    assert build.base_tokens(fleet, jarvo, "/b", ENV)["ROUTINE_DELIVER"] == "telegram:-1002222222222:1"
-    bez_grupy = {k: v for k, v in z_updates.items() if k != "TELEGRAM_HQ_CHAT_ID"}
-    assert build.base_tokens(fleet, jarvo, "/b", bez_grupy)["ROUTINE_DELIVER"] == "telegram:111111111"
-    assert build.base_tokens(fleet, jarvo, "/b", {"TELEGRAM_TOPIC_UPDATES": "30"})["ROUTINE_DELIVER"] == "local"
-    web = _z_watkiem(fleet, "jarvo-web", "web").agent("jarvo-web")
-    assert build.base_tokens(fleet, web, "/b", z_updates)["AGENT_ROUTINE_DELIVER"] == "telegram:-1002222222222:12"
+    t = build.base_tokens(fleet, fleet.agent(fleet.orchestrator), "/b", ENV)
+    assert t["HOME_DELIVER"] == t["ROUTINE_DELIVER"] == "local"
+    web = build.base_tokens(fleet, fleet.agent("jarvo-web"), "/b", ENV)
+    assert web["AGENT_DELIVER"] == web["AGENT_ROUTINE_DELIVER"] == "local"
     jobs = (fl.REPO_ROOT / "profiles" / "jarvo" / "cron" / "jobs.yaml").read_text(encoding="utf-8")
     spec = fl.load_yaml(fl.REPO_ROOT / "profiles" / "jarvo" / "cron" / "jobs.yaml")
     assert "@@HOME_DELIVER@@" not in jobs
     assert all(j["deliver"] == "@@ROUTINE_DELIVER@@" and j.get("attach_to_session") is True for j in spec["jobs"])
-
-
-def _z_watkiem(fleet, nazwa: str, temat: str):
-    """Flota, w której agent `nazwa` ma wątek (jak agent biznesowy z nakładki): w publicznym fleet.yaml wątek ma tylko
-    Jarvo (General), specjaliści pracują przez Jarva (decyzja 16.11)."""
-    import dataclasses
-    return dataclasses.replace(fleet, agents=[dataclasses.replace(a, telegram_topic=temat) if a.name == nazwa else a
-                                              for a in fleet.agents])
-
-
-def test_agent_deliver_token_watek_w_grupie_hq():
-    """Rutyny agenta raportują do jego wątku w grupie Jarvo HQ (telegram:<grupa>:<wątek>), temat „general” do General
-    (wątek 1); bez tematu w .env jak HOME_DELIVER (dom Jarva: General grupy, bez grupy DM właściciela, bez niego lokalnie)."""
-    import dataclasses
-    fleet = _z_watkiem(fl.load_fleet(), "jarvo-web", "web")
-    web = fleet.agent("jarvo-web")
-    assert build.base_tokens(fleet, web, "/b", ENV)["AGENT_DELIVER"] == "telegram:-1002222222222:12"
-    ogolny = dataclasses.replace(web, telegram_topic="general")
-    assert build.base_tokens(fleet, ogolny, "/b", ENV)["AGENT_DELIVER"] == "telegram:-1002222222222:1"
-    bez_tematu = {k: v for k, v in ENV.items() if k != "TELEGRAM_TOPIC_WEB"}
-    assert build.base_tokens(fleet, web, "/b", bez_tematu)["AGENT_DELIVER"] == "telegram:-1002222222222:1"
-    bez_grupy = {k: v for k, v in ENV.items() if k != "TELEGRAM_HQ_CHAT_ID"}
-    assert build.base_tokens(fleet, web, "/b", bez_grupy)["AGENT_DELIVER"] == "telegram:111111111"
-    assert build.base_tokens(fleet, web, "/b", {})["AGENT_DELIVER"] == "local"
-    specjalista = fl.load_fleet().agent("jarvo-sherlock")               # bez wątku: wynik idzie przez Jarva (General)
-    assert build.base_tokens(fl.load_fleet(), specjalista, "/b", ENV)["AGENT_DELIVER"] == "telegram:-1002222222222:1"
-
-
-def test_host_routes(tmp_path):
-    """Trasy bramy: DM i General do Jarva; specjaliści floty bez własnych wątków (16.11), poza tymi, którym właściciel
-    dał wątek (25.11); agent z wątkiem dostaje trasę z thread_id."""
-    fleet = fl.load_fleet()
-    notes = build.build_host(fleet, tmp_path, ENV)
-    cfg = fl.load_yaml(tmp_path / "config.yaml")
-    routes = {r["name"]: r for r in cfg["gateway"]["profile_routes"]}
-    assert notes == []
-    assert routes["owner-dm"] == {"name": "owner-dm", "platform": "telegram", "chat_id": "111111111",
-                                  "profile": fleet.orchestrator}
-    assert routes["hq-jarvo"]["chat_id"] == "-1002222222222" and "thread_id" not in routes["hq-jarvo"]
-    assert set(routes) == {"owner-dm", "hq-jarvo"}
-    assert cfg["gateway"]["multiplex_profiles"] is True
-    # wiadomość wysłana w trakcie restartu bramy nie ginie (Hermes domyślnie wyrzuca kolejkę Telegrama przy starcie)
-    assert cfg["platforms"]["telegram"]["drop_pending_on_cold_boot"] is False
-    assert (tmp_path / "SOUL.md").exists()
-    build.build_host(_z_watkiem(fleet, "jarvo-web", "web"), tmp_path / "z", ENV)
-    trasy = {r["name"]: r for r in fl.load_yaml(tmp_path / "z" / "config.yaml")["gateway"]["profile_routes"]}
-    assert trasy["hq-jarvo-web"]["thread_id"] == "12" and trasy["hq-jarvo-web"]["profile"] == "jarvo-web"
-
-
-def test_host_routes_missing_ids_are_reported(tmp_path):
-    notes = build.build_host(_z_watkiem(fl.load_fleet(), "jarvo-web", "web"), tmp_path,
-                             {"JARVO_TELEGRAM": "1", "TELEGRAM_HQ_CHAT_ID": "-100"})
-    joined = " ".join(notes)
-    assert "TELEGRAM_OWNER_ID" in joined and "TELEGRAM_TOPIC_WEB" in joined
-    assert fl.load_yaml(tmp_path / "config.yaml")["platforms"]["telegram"]["enabled"] is True
 
 
 def _teksty_agentow(build_dir: Path) -> list[Path]:
@@ -363,14 +283,14 @@ def test_formy_imienia_wlasciciela_z_nakladki(tmp_path, wlasciciel, formy):
     assert "właściciel" not in mapa and "@@WLASCICIEL" not in jarvo + lowca + mapa
 
 
-def test_telegram_poza_obiegiem_bez_jarvo_telegram(tmp_path):
-    """30.11 właściciel: „wypierdalamy Telegram, tylko panel”. Bez JARVO_TELEGRAM=1 brama nie łączy Telegrama
-    (enabled: false wygrywa z tokenem w .env), a rutyny raportują `local` (panel czyta je z crona)."""
+def test_host_bez_tras(tmp_path):
     env = build.bez_telegrama({"TELEGRAM_OWNER_ID": "111", "TELEGRAM_HQ_CHAT_ID": "-100", "JARVO_X": "1"})
     assert env == {"JARVO_X": "1"}
     assert build.build_host(fl.load_fleet(), tmp_path, env) == []
     cfg = fl.load_yaml(tmp_path / "config.yaml")
     assert cfg["platforms"]["telegram"]["enabled"] is False and cfg["gateway"]["profile_routes"] == []
+    assert cfg["gateway"]["multiplex_profiles"] is True
+    assert (tmp_path / "SOUL.md").exists()
     jarvo = fl.load_fleet().agent("jarvo")
     assert build.base_tokens(fl.load_fleet(), jarvo, "/b", env)["ROUTINE_DELIVER"] == "local"
 
@@ -410,32 +330,24 @@ def test_read_env_file(tmp_path, monkeypatch):
         if key.startswith(("JARVO_", "TELEGRAM_")):
             monkeypatch.delenv(key)
     f = tmp_path / "jarvo.env"
-    f.write_text('# komentarz\nTELEGRAM_OWNER_ID="123"\nTELEGRAM_TOPIC_WEB=\'7\'\nINNE\n', encoding="utf-8")
-    monkeypatch.setenv("TELEGRAM_HQ_CHAT_ID", "-100")
+    f.write_text('# komentarz\nJARVO_A="123"\nJARVO_B=\'7\'\nJARVO_C=0\nINNE\n', encoding="utf-8")
+    monkeypatch.setenv("JARVO_C", "100")
     env = build.read_env_file(f)
-    assert env == {"TELEGRAM_OWNER_ID": "123", "TELEGRAM_TOPIC_WEB": "7", "TELEGRAM_HQ_CHAT_ID": "-100"}
+    assert env == {"JARVO_A": "123", "JARVO_B": "7", "JARVO_C": "100"}
 
 
 HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
 
 
 @pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC, aby zbudować crona przez API Hermesa")
-@pytest.mark.parametrize("telegram,cel", [(False, "local"), (True, "telegram:111111111")])
-def test_full_orchestrator_build_with_cron(tmp_path, monkeypatch, telegram, cel):
-    env_file = tmp_path / "jarvo.env"
-    opcja = "JARVO_TELEGRAM=1\n" if telegram else ""
-    env_file.write_text(opcja + "TELEGRAM_OWNER_ID=111111111\n", encoding="utf-8")
-    for key in list(os.environ):
-        if key == "JARVO_TELEGRAM" or key.startswith("TELEGRAM_"):
-            monkeypatch.delenv(key)
-    rc = build.main(["--hermes-src", HERMES_SRC, "--out", str(tmp_path / "out"), "--agent", "jarvo",
-                     "--env-file", str(env_file)])
+def test_full_orchestrator_build_with_cron(tmp_path):
+    rc = build.main(["--hermes-src", HERMES_SRC, "--out", str(tmp_path / "out"), "--agent", "jarvo"])
     assert rc == 0
     jobs = json.loads((tmp_path / "out/profiles/jarvo/cron/jobs.json").read_text(encoding="utf-8"))
     jobs = jobs["jobs"] if isinstance(jobs, dict) else jobs
     ids = {j["id"] for j in jobs}
     assert ids == {"jarvo-patrol", "jarvo-daily-brief", "jarvo-weekly-review", "jarvo-knowledge-freshness", "jarvo-new-versions"}
-    assert all(j.get("deliver") == cel for j in jobs)
+    assert all(j.get("deliver") == "local" for j in jobs)
     # wiadomość każdej rutyny trafia też do historii rozmowy właściciela („1 ok, 2 nie” bez cytatu; jobs.yaml, 18.11)
     assert all(j.get("attach_to_session") is True for j in jobs)
     manifest = json.loads((tmp_path / "out/BUILD.json").read_text(encoding="utf-8"))
@@ -462,15 +374,12 @@ def test_wiedza_plugin_wiring(built, tmp_path):
         assert cfg["tts"]["providers"]["matcha"]["command"].startswith("/opt/jarvo/bin/jarvo-tts --plik {input_path}"), agent.name
     plugin = build.build_wiedza_plugin(tmp_path / "plugins" / "jarvo-wiedza")
     for rel in ("plugin.yaml", "__init__.py", "wiedza.py", "kompilacja.py", "dashboard/manifest.json", "dashboard/plugin_api.py",
-                "dashboard/panel.py", "dashboard/ochrona.py", "dashboard/dist/index.js", "dashboard/dist/style.css"):
+                "dashboard/panel.py", "dashboard/ochrona.py"):
         assert (plugin / rel).exists(), rel
     manifest = json.loads((plugin / "dashboard" / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["name"] == "jarvo-wiedza" and manifest["tab"]["path"] == "/wiedza"
+    assert manifest["name"] == "jarvo-wiedza" and "tab" not in manifest
     # ochrona zapisu (CSRF): ta sama kopia co w jarvo-hq
     assert (plugin / "dashboard" / "ochrona.py").read_bytes() == (fl.REPO_ROOT / "hq" / "plugin" / "ochrona.py").read_bytes()
-    js = (plugin / "dashboard" / "dist" / "index.js").read_text(encoding="utf-8")
-    assert js.count('window.__HERMES_PLUGINS__.register(PLUGIN, App)') == 1
-    assert not re.search(r"\.innerHTML\s*=|dangerouslySetInnerHTML", js)          # treść notatek renderowana elementami, nie HTML-em
     dane = build.wiedza_fleet(fleet, out)
     web = next(a for a in dane["agents"] if a["name"] == "jarvo-web")
     assert web["short"] == "Web" and any(s["name"] == "bezpieczenstwo-aplikacji" and s["description"] for s in web["skills"])

@@ -635,7 +635,7 @@ class Obserwator:
 
     def _wiadomosci(self, nowe: list[tuple[str, str]]) -> int:
         """Ile nowych wierszy to wiadomości agenta dla właściciela: odpowiedź kończąca turę (bez samej ciszy
-        `[SILENT]`) albo raport rutyny; kroki narzędzi, wiadomość właściciela z Telegrama i budzenie nie."""
+        `[SILENT]`) albo raport rutyny; kroki narzędzi, wiadomość właściciela spoza panelu i budzenie nie."""
         n = 0
         for rola, tekst in nowe:
             if rola == "assistant":

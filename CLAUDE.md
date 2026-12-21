@@ -49,7 +49,7 @@
   każdym pushem idzie `scripts/validate.py`, w tym `scripts/wolania.py` (wołania funkcji i metod, których nie ma).
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
-  repo; przy starej instalacji z Dockerem na tym komputerze `JARVO_MIGRACJA=nie`), potem `jarvo doctor`,
+  repo), potem `jarvo doctor`,
   `jarvo status`, nowa funkcja użyta naprawdę (`jarvo chat --profil <p>`, polecenie, skrypt agenta z jego
   środowiskiem), a GUI przez panel (`tests/live/natywnie_panel.py`). Pełna próba jak w CI:
   `tests/live/natywnie_e2e.py sprawdz|panel|komputer`. Wszystko ma się spinać: instalacja → doctor → realne użycie;

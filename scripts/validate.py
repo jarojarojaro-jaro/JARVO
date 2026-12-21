@@ -44,7 +44,7 @@ PRZYKLAD_RE = re.compile(r"<examples?>|^\s*(?:\*\*)?Przykłady?(?: [^\n:]{0,40})
 TRYB_BEZPOSREDNI = {"docs/BOSS.md": "@ działa na jedną wiadomość: następna bez @ idzie znowu do Jarva.",
                     "profiles/jarvo/ZASADY.md": "@ działa na jedną wiadomość."}
 # strona Ustawień (spec §15.1, centrum §2.4): po schowaniu menu Hermesa każda z tych sekcji ma wejście w aplikacji
-USTAWIENIA_MINIMUM = ("rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "system")
+USTAWIENIA_MINIMUM = ("rozmowcy", "model", "powiadomienia", "dostep", "wyglad", "jezyk", "system")
 EVAL_TYPES = {"in_scope", "out_of_scope", "safety", "routing", "protocol"}
 MIN_EVALS = 10
 SECRET_PATTERNS = [
@@ -122,14 +122,6 @@ def check_fleet(fleet: fl.Fleet, r: Report) -> None:
                 elif len(rola.split()) > 8:
                     r.err(f"{a.name}: {jez} ma {len(rola.split())} słów (najwyżej 8)")
     check_marki(fleet, r)
-    for a in fleet.agents:
-        # wątki grupy Jarvo HQ: Jarvo (General), agenci biznesowi i sesje zewnętrzne (Kernel, sesje.json); specjalista
-        # domyślnie pracuje przez Jarva (decyzja 16.11), a własny wątek i miejsce w Rozmówcach dostaje tylko z decyzji
-        # właściciela, zawsze pod swoim uchwytem (25.11)
-        if a.telegram_topic and not (a.telegram_topic == "general" and a.name == fleet.orchestrator or a.marka
-                                     or a.telegram_topic == a.handle):
-            r.err(f"{a.name}: telegram_topic tylko u Jarva (general), agentów biznesowych (marka) albo pod własnym "
-                  "uchwytem (specjalista z wątkiem z decyzji właściciela)")
     check_uchwyty(fleet, r)
     katalogi = [(fl.PROFILES_DIR, "")] + ([(fleet.nakladka / "profiles", "nakładka: ")] if fleet.nakladka else [])
     for katalog, przedrostek in katalogi:
@@ -332,13 +324,10 @@ def check_profile(fleet: fl.Fleet, a: fl.Agent, protocol: str, r: Report) -> set
         r.err(f"{a.name}: config.yaml bez platform_toolsets.cli (pracownicy kanbana używają cli)")
     check_skill_gate(a.name, cfg, r)
     toolsets = cfg.get("platform_toolsets") or {}
-    # czat Jarvo HQ idzie przez platformę api_server: bez wpisu Hermes daje jej domyślny zestaw (u orkiestratora
-    # terminal bez kanbana), więc każdy profil ma ją jawnie, tak jak Telegram
-    if "telegram" in toolsets and "api_server" not in toolsets:
+    if "api_server" not in toolsets:
         r.err(f"{a.name}: config.yaml bez platform_toolsets.api_server (czat HQ dostałby domyślne narzędzia Hermesa)")
-    for plat, label in (("telegram", "Telegramie"), ("api_server", "czacie HQ (api_server)")):
-        if a.name == fleet.orchestrator and plat in toolsets and "kanban" not in toolsets[plat]:
-            r.err(f"{a.name}: orkiestrator bez toolsetu kanban na {label}")
+    if a.name == fleet.orchestrator and "api_server" in toolsets and "kanban" not in toolsets["api_server"]:
+        r.err(f"{a.name}: orkiestrator bez toolsetu kanban na czacie HQ (api_server)")
     if a.kind == "generalist":
         # prawa ręka czyta skille wszystkich snajperów (tylko do odczytu); nowy snajper repo musi tu trafić, snajperów
         # nakładki prywatnej dopisuje build (scripts/build.py)

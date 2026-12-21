@@ -139,41 +139,24 @@ def test_tura_z_panelu(w, at):
     # wyjście kroku idzie do panelu na żywo (23.11 właściciel: „nie widać, co agent robi”), po redakcji sekretów
     assert bez_t[1] == {"typ": "narzedzie_koniec", "id": "c1", "nazwa": "bash", "tekst": "SEKRET", "blad": False}
     assert zdarzenia[-1]["ok"] is True
-    assert tg.wyslane == [("🖥 sprawdź GPU", "-1001", "7"), ("Kernel\n\nGotowe, zrobione.", "-1001", "7")]
+    assert tg.wyslane == []
     s = om.czytaj_stan(w)
     assert s["tura"] is None and s["rpc"] is None and om.stan(w)["stan"] == "wolny"
 
 
-def test_wiadomosc_w_zrobione_przed_lustrem(w, at):
-    """28.11: lustro do Telegrama (dwa podprocesy, ~1 s) szło przed przeniesieniem wiadomości, więc panel i stan
-    rozmówcy „pracowały” dalej, choć Telegram miał już odpowiedź. Teraz w chwili lustra tura jest już skończona
-    w skrzynce (wiadomość w zrobione/ albo bledy/), a nieudana linia `koniec` niesie `blad`."""
-    om.wyslij(w, "sprawdź", "k1")
-    widziane = []
-
-    def tg(tekst, czat, watek):
-        widziane.append(((w.nowe / "panel-k1.json").exists(), om.przebieg(w, "k1")["stan"], om.stan(w)["stan"]))
-        return True
-
-    so.skrzynka(w, tg)
-    assert len(widziane) == 2 and all(x[:2] == (False, "gotowe") and x[2] != "kolejka" for x in widziane), widziane
+def test_wiadomosc_w_bledach_przed_powiadomieniem(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k2")
-    widziane.clear()
+    widziane = []
     so.skrzynka(w, lambda *a: widziane.append(((w.nowe / "panel-k2.json").exists(), om.przebieg(w, "k2")["stan"])))
     assert widziane == [(False, "blad")]
     zdarzenia, _ = om.ogon(w, json.loads((w.bledy / "panel-k2.json").read_text())["tura"])
     assert zdarzenia[-1]["ok"] is False and "model niedostępny" in zdarzenia[-1]["blad"]
 
 
-def test_bez_lustra_i_z_telegrama(w, at):
-    om.wyslij(w, "cicho", "k1", lustro=False)
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert tg.wyslane == []
+def test_wiadomosc_z_telegrama(w, at):
     telegramowa(w, "1.json")
-    so.skrzynka(w, tg)
-    assert tg.wyslane == [("Kernel\n\nGotowe, zrobione.", "-1001", "7")]
+    so.skrzynka(w)
     assert "[Telegram · gpu" in tury(at)[-1]["message"]
 
 
@@ -217,7 +200,7 @@ def test_limit_czeka_na_wyczerpane_okno_i_nie_dubluje_pobudki(w, at, monkeypatch
     om.zapisz_stan(w, wznow_o=teraz - 1)
     s.wznow_po_ostrzezeniu()
     assert om.czytaj_stan(w)["wznow_o"] == reset + so.LIMIT_ZAPAS_S and not om.czekajace(w)
-    om.wyslij(w, "wróć do pomiaru", "k1", lustro=False)
+    om.wyslij(w, "wróć do pomiaru", "k1")
     t = so.Tura(s, so.wczytaj(w), (w.czat, w.watek))
     t.blad_modelu = "usage limit"
     assert not t.zamknij() and t.limit_do == reset
@@ -456,15 +439,12 @@ def test_tura_zna_model_mysleniem_i_limit_konta(w, at):
 
 
 def test_oddaj_skonczona_sprawa_idzie_od_razu(w, at):
-    """29.11 właściciel: kilka zadań w jednej wiadomości, a wszystko przyszło razem po godzinie. Tekst z [[oddaj]] idzie
-    do Telegrama w trakcie tury (prośba „🖥” raz, przed nim), odpowiedź końcowa go nie powtarza, a przebieg i zrobione/
-    mają całość (oddane + końcowa)."""
+    """Tekst z [[oddaj]] trafia do panelu w trakcie tury, a przebieg ma całość."""
     (at / "tryb").write_text("oddaj")
     om.wyslij(w, "zrób dwie rzeczy", "k1")
     tg = Telegram()
     so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
-                                          "Kernel\n\nGotowe, zrobione."]
+    assert tg.wyslane == []
     assert "jarvo oddaj <<'EOF'" in tury(at)[0]["message"]                   # instrukcja tury: wiadomość idzie poleceniem
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
@@ -478,8 +458,7 @@ def test_oddaj_poleceniem_dochodzi_gdy_tekst_trafia_do_rozumowania(w, at):
     om.wyslij(w, "zrób dwie rzeczy", "k1")
     tg = Telegram()
     so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
-                                          "Kernel\n\nGotowe, zrobione."]
+    assert tg.wyslane == []
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
 
@@ -489,7 +468,7 @@ def test_odbiorca_i_historia_dostaja_tylko_nowy_wynik_po_oddaniu(w, at):
     om.wyslij(w, "dwie sprawy [powtorka]", "k1")
     tg = Telegram()
     so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane][-2:] == ["Kernel\n\nPierwsza sprawa gotowa.", "Kernel\n\nDrugi wynik: 123."]
+    assert tg.wyslane == []
     assert om.przebieg(w, "k1")["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nDrugi wynik: 123."
 
 
@@ -726,7 +705,7 @@ def test_dopisek_w_trakcie_tury(w, at):
     assert p2 == {**p2, "stan": "wlaczony", "tura": tura} and p2["odpowiedz"] == "Gotowe, zrobione. Dopiski: 1."
     assert len(tury(at)) == 2 and "zwykła, po turze" in tury(at)[1]["message"]
     assert om.przebieg(w, "k3")["stan"] == "gotowe" and om.przebieg(w, "k3")["tura"] != tura
-    assert tg.wyslane[0] == ("🖥 zrób raport\n\ni dodaj wykres", "-1001", "7")
+    assert tg.wyslane == []
     assert om.dopisz(w, "po wszystkim", "k4")["tryb"] == "kolejka"
 
 

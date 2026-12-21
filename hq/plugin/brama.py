@@ -286,7 +286,7 @@ class KlientBramy:
         return self._json(r)
 
     async def opcje_modeli(self, agent: str, *, odswiez: bool = False) -> dict:
-        """`GET /api/model/options` profilu (ten sam wybór co `/model` w Telegramie i strona Modele dashboardu):
+        """`GET /api/model/options` profilu (ten sam wybór co strona Modele dashboardu):
         {model, provider, providers: [{slug, name, is_current, models, total_models, …}]}."""
         return self._json(await self._zadanie("GET", agent, "/api/model/options" + ("?refresh=1" if odswiez else ""),
                                               ok=(200,)))

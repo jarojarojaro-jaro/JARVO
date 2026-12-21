@@ -454,7 +454,7 @@ def patch_klucz(basic: Path) -> None:
 
 # Budzenia kanbana w sesjach panelu api_server (12.12): Hermes nie zaczyna samodzielnej tury w sesji rozmowy panelu
 # (omijała wybór modelu, tabelę przebiegi, przycisk Stop, pierwszeństwo właściciela i Reactora); zamiast niego
-# budzenie podejmuje panel HQ (hq/plugin/obserwator.py) jako zwykły przebieg rozmowy. Telegram i inne kanały bez zmian.
+# budzenie podejmuje panel HQ (hq/plugin/obserwator.py) jako zwykły przebieg rozmowy. Inne kanały bez zmian.
 KANBAN_PANEL_FUNKCJA = '''
 
 def _jarvo_sesja_panelu(platform: Any, sub: dict) -> bool:

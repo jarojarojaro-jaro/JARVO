@@ -132,16 +132,6 @@ def load_script(rel: str, name: str | None = None):
 
 
 @pytest.fixture(autouse=True)
-def _bez_starej_instalacji(monkeypatch):
-    """Instalator w testach nie szuka starej instalacji właściciela (rejestr, `wsl -l`, `docker ps`): atrapa mówi
-    „nie ma”. Testy przeniesienia podają własne `Otoczenie(stara=...)`."""
-    if str(REPO) not in sys.path:
-        sys.path.insert(0, str(REPO))
-    from jarvo import instalator
-    monkeypatch.setattr(instalator, "wykryj_stara", lambda u, ot: None)
-
-
-@pytest.fixture(autouse=True)
 def _bez_danych_jarva(monkeypatch):
     """Test nie widzi danych i skarbca żywego Jarva z otoczenia terminala (25.11: `JARVO_KNOWLEDGE_DIR` w powłoce
     operatora i testy skryptów kalendarzy nadpisały notatki kalendarzy w Mózgu danymi testowymi); kto ich potrzebuje,

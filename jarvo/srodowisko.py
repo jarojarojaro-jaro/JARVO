@@ -35,7 +35,7 @@ OBCE = ("HERMES_HOME", "HERMES_GATEWAY_LOCK_DIR", "PYTHONHOME", "PYTHONPATH", "V
         "TIRITH_ENABLED", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL",
         "RIPGREP_CONFIG_PATH", "JARVO_HERMES_BIN")
 # zmienne otoczenia, które wyglądają na sekrety właściciela (klucze, tokeny, agent ssh), też nie przechodzą: flota dostaje
-# swoje klucze z .env Jarva (mózg, Telegram), a nie z powłoki właściciela; wyjątki to zmienne pulpitu bez sekretu
+# swoje klucze z .env Jarva (mózg), a nie z powłoki właściciela; wyjątki to zmienne pulpitu bez sekretu
 POTRZEBNE_MIMO_NAZWY = ("XAUTHORITY",)
 # srodowisko.json: część Jarva po przedrostku albo nazwie, do tego każdy klucz `env` narzędzi z narzedzia.json
 PRZEDROSTKI_PLIKU = ("HERMES_", "JARVO_", "PYTHON", "UV_", "PLAYWRIGHT_", "PUPPETEER_", "npm_config_", "PIP_", "HF_",
@@ -264,6 +264,26 @@ def srodowisko(u: Uklad, baza: dict | None = None, *, biez: dict | None = None,
     # Hermesa (bez pinu i sumy)
     env["HERMES_CUA_DRIVER_CMD"] = str(u.bin_floty / ("jarvo-cua.cmd" if WINDOWS else "jarvo-cua"))
     return env
+
+
+ZNACZNIKI_FLOTY = ("HERMES_GATEWAY_LOCK_DIR", "HERMES_WRITE_SAFE_ROOT", "JARVO_DATA_DIR", "JARVO_KNOWLEDGE_DIR",
+                   "HERMES_KANBAN_TASK", "HERMES_KANBAN_WORKSPACE", "HERMES_CRON_SESSION",
+                   "HERMES_SINGLE_QUERY_SESSION")
+
+
+def proces_floty(env: dict, dane: Path) -> str | None:
+    """Zmienna, po której widać, że polecenie wywołał proces Jarva (agent z terminalem, rutyna, karta kanbana),
+    a nie właściciel w swoim terminalu. Prywatny Hermes właściciela (inny HERMES_HOME) nie przeszkadza."""
+    for nazwa in ZNACZNIKI_FLOTY:
+        if str(env.get(nazwa) or "").strip():
+            return nazwa
+    dom = str(env.get("HERMES_HOME") or "").strip()
+    if dom:
+        d = os.path.normcase(os.path.abspath(dom))
+        k = os.path.normcase(os.path.abspath(dane))
+        if d == k or d.startswith(k.rstrip("\\/") + os.sep):
+            return "HERMES_HOME"
+    return None
 
 
 def zapisz(u: Uklad, env: dict[str, str], *, narz: dict | None = None, build: dict | None = None) -> Path:

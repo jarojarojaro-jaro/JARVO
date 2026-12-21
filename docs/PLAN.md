@@ -20,7 +20,7 @@ Stan: **v0.3 (2026-09-26): flota v1 zakodowana i przetestowana lokalnie, gotowa 
 | [HQ.md](HQ.md) | aplikacja Jarvo (czat z flotą na `/jarvo`) |
 | [ADS.md](ADS.md) | projekt agenta reklam płatnych `jarvo-ads` i Skarbca (strażnik budżetu) |
 | [LEADY.md](LEADY.md) | projekt Łowcy leadów: sygnały zakupowe z oficjalnych źródeł → lista firm z „dlaczego teraz” |
-| [WIEDZA.md](WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): LLM Wiki w plikach Markdown, wtyczka `jarvo-wiedza`, zakładka „Wiedza” z grafem |
+| [WIEDZA.md](WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): LLM Wiki w plikach Markdown, wtyczka `jarvo-wiedza`, Mózg w panelu |
 | [VPS.md](VPS.md) | infrastruktura: topologia, bezpieczeństwo, backupy, monitoring, wdrożenia |
 | [RUNBOOK.md](RUNBOOK.md) | wdrożenie i codzienna obsługa krok po kroku |
 | [NATYWNIE.md](NATYWNIE.md) | plan przejścia na instalację natywną bez Dockera i WSL: mapa kontener → natywnie, etapy, ryzyka, decyzje |
@@ -38,8 +38,8 @@ Naszą pracą jest ich *wypełnienie i spięcie*, a nie przepisywanie rdzenia:
 |---|---|
 | Wielu specjalistów w jednym systemie | **Profile**: każdy ma własny `SOUL.md`, skille, pamięć, model, crony, MCP i klucze |
 | Gotowca zamiast pustej kartki | **Profile distributions**: cały agent jako repo git, instalowany przez `hermes profile install`, aktualizowany przez `hermes profile update` |
-| Rozmowy z każdym osobno | Aliasy CLI (`jarvo-fin chat`), **Bot Mode** w aplikacji desktopowej (lista botów, czaty grupowe, boty piszące do siebie), Telegram/Discord/Slack |
-| Jednego bota na Telegramie, który rozdziela rozmowy | **Gateway z multipleksacją** + `gateway.profile_routes` (routing po czacie lub wątku do profilu) |
+| Rozmowy z każdym osobno | Aliasy CLI (`jarvo-fin chat`), panel Jarvo HQ, **Bot Mode** w aplikacji desktopowej (lista botów, czaty grupowe, boty piszące do siebie) |
+| Jedną bramę dla całej floty | **Gateway z multipleksacją** (`gateway.multiplex_profiles`) i panel HQ |
 | Swarmu, czyli współpracy specjalistów | **Kanban**: trwała tablica zadań współdzielona przez profile, z orkiestratorem routującym po opisie profilu; do szybkich podzadań `delegate_task` |
 | Wspólnej wiedzy o użytkowniku | MVP: plik `knowledge/user/USER.md` z wywiadu onboardingowego + pamięć użytkownika Jarva (kontekst trafia do kart). Później **Honcho**: wspólny „user peer”, osobny „AI peer” na profil |
 | Izolacji specjalistów („snajperów”) | `hermes profile create --no-skills`: profil bez domyślnego katalogu skilli, dostaje tylko to, co mu damy |
@@ -86,7 +86,7 @@ Zasady:
 ```
                          ┌──────────────────────────────┐
    Ty ── CLI / Desktop ──►│  Jarvo (profil „jarvo”)        │  ← dyspozytor + osobowość
-       ── Telegram ──────►│  frontier model, toolset     │     odpowiada sam albo
+       ── Panel HQ ──────►│  frontier model, toolset     │     odpowiada sam albo
                           │  kanban (orkiestrator)       │     zleca specjalistom
                           └──────────────┬───────────────┘
                                          │ kanban_create / delegate_task
@@ -98,7 +98,7 @@ Zasady:
   własna pamięć własna pamięć własna pamięć własna pamięć własna pamięć własna pamięć własna pamięć
         ▲             ▲             ▲             ▲             ▲             ▲             ▲
         └─────────────┴───────────────── rozmowa bezpośrednia ──────────────┴─────────────┘
-               (alias CLI, Bot Chat w desktopie, własny temat na Telegramie)
+               (alias CLI, Bot Chat w desktopie, rozmowa w panelu HQ)
 
   Wspólne warstwy (dla wszystkich profili):
    • pamięć o Tobie    → MVP: USER.md + pamięć Jarva; później Honcho (wspólny user peer)
@@ -110,7 +110,7 @@ Zasady:
 ### Trzy tryby pracy
 
 1. **Rozmowa bezpośrednia:** piszesz do konkretnego specjalisty (`jarvo-fin chat`,
-   jego Bot Chat, jego temat na Telegramie). Specjalista ma swoją pamięć i swoje skille.
+   jego Bot Chat, rozmowa w panelu HQ). Specjalista ma swoją pamięć i swoje skille.
 2. **Przez Jarva:** piszesz do Jarva, a on decyduje:
    - odpowiada sam (proste rzeczy, small talk, szybkie fakty),
    - `delegate_task`: krótkie, jednorazowe podzadanie (anonimowy subagent, wynik wraca do rozmowy),
@@ -160,7 +160,7 @@ evals/jarvo-fin/*.yaml   # scenariusze testowe: pytanie → oczekiwane zachowani
 6. *Język*: domyślnie polski.
 
 **Rejestr floty:** `fleet.yaml` to jedno źródło prawdy o tym, kto istnieje: nazwa, opis
-(do routingu kanbana), tier modelu, kanał/temat na Telegramie, status. Skrypty generują
+(do routingu kanbana), tier modelu, status. Skrypty generują
 z niego trasy `profile_routes`, opisy profili i **skill „roster” dla Jarva** (żeby
 dyspozytor zawsze wiedział, jacy specjaliści istnieją). Dzięki temu dodanie specjalisty
 to jeden wpis i jeden katalog, bez ręcznej edycji w pięciu miejscach.
@@ -184,20 +184,20 @@ scripts/deploy.sh (VPS) ──► git pull → obraz/usługi → validate → bu
 ## 6. Roadmapa
 
 Legenda: ✅ zrobione i sprawdzone lokalnie (testy, prawdziwy Hermes) · 🟡 zakodowane, czeka na test na VPS
-z prawdziwymi modelami i Telegramem · ⬜ do zrobienia.
+z prawdziwymi modelami · ⬜ do zrobienia.
 
 ### Faza 0: Fundament i spike techniczny
 - 🟡 Postawić VPS według [RUNBOOK.md](RUNBOOK.md) (skrypty gotowe: `bootstrap-vps.sh`, `deploy.sh`).
 - ✅ Obraz pochodny Hermesa (`infra/Dockerfile`) z narzędziami MVP, zbudowany na opublikowanym obrazie Hermesa 0.21.5.
 - ✅ Test end-to-end w Dockerze: prawdziwy `deploy.sh` (walidacja, build, instalacja i aktualizacja 5 profili (wtedy; dziś flota ma 7),
   healthchecki), audyt strony z Lighthouse/axe, rendery grafik, PDF (pandoc + Chromium), SearXNG, patrol na prawdziwej
-  tablicy i cron z bramką skryptu (`wakeAgent=false` → zero tokenów). Bez modeli LLM i bez Telegrama.
+  tablicy i cron z bramką skryptu (`wakeAgent=false` → zero tokenów). Bez modeli LLM.
 - ✅ Model sandboxu: agenci wykonują komendy w kontenerze Hermesa, bez gniazda Dockera.
 - ✅ `hermes profile install` z lokalnego katalogu i `hermes profile update --force-config`.
 - ✅ Izolacja snajpera: `.no-bundled-skills`, profil widzi wyłącznie swoje skille.
 - 🟡 Pętla judge: snajper → `review` → Jarvo `request_changes` → poprawka → `complete` (tor review skonfigurowany).
 - 🟡 Kanban między profilami: karta od Jarva, wykonanie przez snajpera, wynik wraca.
-- 🟡 Telegram: jeden bot, supergrupa z tematami, `profile_routes` z `thread_id` (config generowany i testowany).
+- ✅ Panel Jarvo HQ jako główny kanał floty (brama `api_server`, silniki rozmów).
 - ✅ Decyzje spisane w sekcji 7 (zamiast osobnych ADR-ów).
 
 ### Faza 1: MVP: Jarvo + Sherlock
@@ -209,17 +209,16 @@ z prawdziwymi modelami i Telegramem · ⬜ do zrobienia.
 
 ### Faza 2: Kanały
 - ✅ CLI: aliasy profili (`hermes profile install --alias`).
-- 🟡 Telegram: „Jarvo HQ”, temat na specjalistę, General dla Jarva.
 - ✅ Jarvo HQ: GUI floty w dashboardzie Hermesa (pokoje agentów, praca na żywo, decyzje, misje, czat), test na prawdziwym Hermesie ([HQ.md](HQ.md)); 9.12 ten dawny widok usunięty, zostaje aplikacja Jarvo.
 - 🟡 Aplikacja Jarvo (czat z flotą na `/jarvo`, [HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)): etapy 1–3 zbudowane (powłoka i ochrona zapisu, silnik rozmów, aplikacja czatu: ekran startu z gotowością, rozmowa, `@agent` na jedną wiadomość, szuflada z bezpieczną aktualizacją), test na żywo `jarvo-e2e.sh etap1|etap2|etap3`; przed nami praca floty w rozmowie (etap 4), przekazania i nadzór (4b), nauka (4c), pełne ustawienia (5), jednolita lista i podział ekranu (6), porządki (7).
 - ⬜ Desktop: Bot Mode (lista botów, awatary, czat grupowy floty).
-- 🟡 Głos: notatki głosowe z Telegrama → Parakeet (`jarvo-stt`, `stt.provider: local_command`), odpowiedzi głosem (tryb `/voice`) i narzędzie `text_to_speech` całej floty: lokalny Matcha męski (`tts.providers.matcha`, komenda `jarvo-tts --plik`), lektor u Wideografa: polski Matcha-TTS-PL v2 i angielski Paradee w obrazie (`jarvo-tts`), Edge TTS do wyboru i jako zapas.
+- 🟡 Głos: lokalna transkrypcja Parakeet (`jarvo-stt`, `stt.provider: local_command`) i narzędzie `text_to_speech` całej floty: lokalny Matcha męski (`tts.providers.matcha`, komenda `jarvo-tts --plik`), lektor u Wideografa: polski Matcha-TTS-PL v2 i angielski Paradee w obrazie (`jarvo-tts`), Edge TTS do wyboru i jako zapas.
 
 ### Faza 3: Pamięć i onboarding
 - ✅ Skill `onboarding-interview`: wywiad startowy → `knowledge/user/USER.md`.
 - ✅ MVP pamięci o Tobie: USER.md + pamięć użytkownika Jarva, kontekst przekazywany w kartach.
 - 🟡 **Skarbiec wiedzy (drugi mózg floty):** zbudowany według [WIEDZA.md](WIEDZA.md) (2026-09-30): wzorzec LLM Wiki,
-  wtyczka `jarvo-wiedza` jako dostawca pamięci u wszystkich agentów, kompilacja głównym modelem, zakładka „Wiedza” z grafem,
+  wtyczka `jarvo-wiedza` jako dostawca pamięci u wszystkich agentów, kompilacja głównym modelem, Mózg w panelu,
   synteza tygodnia, red team, evals; czeka na pierwszą kompilację z prawdziwym modelem na VPS.
 - ⬜ Wspólny provider pamięci (Honcho self-host) tylko jeśli skarbiec wiedzy okaże się za mały na wiedzę o Tobie.
 - ⬜ Zasady prywatności: co gdzie leży, co nigdy nie opuszcza serwera.
@@ -245,8 +244,7 @@ z prawdziwymi modelami i Telegramem · ⬜ do zrobienia.
   `jarvo komputer on`), kanał z twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie,
   karty i kody = człowiek); na ekranie i telefonie pracuje sam Jarvo (5 skilli ekranu, 2 ataki red teamu; osobny agent
   ekranu usunięty 2026-11-14): etapy K0–K3 gotowe;
-  K6 (Ręce: Twój komputer z Linuksem, macOS albo Windows, `jarvo komputer rece on`, profil rąk `jarvo-ekran`) w kodzie,
-  przed pierwszą próbą na żywo z prawdziwym sterownikiem; K4 (Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj) i K5
+  K4 (Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj) i K5
   (terminal i serwery) w kolejce.
 - 🟡 Dopracowanie słabszych agentów (Łowca, Ads, Sherlock, Studio) i audyt zgodności (cookies, zgody, Omnibus)
   jako skill Weba: plan w [ROZWOJ-FLOTY.md](ROZWOJ-FLOTY.md); naprawy z §3 (ocena leadów, tabela „komu oddać”, martwe ścieżki Ads)
@@ -309,7 +307,7 @@ Wake word, Home Assistant, aplikacja mobilna, kolejne specjalizacje…
     trafność dobra przy zwykłych importach, błędy przy tych samych nazwach w różnych modułach i importach
     dynamicznych, stąd zasada „graf = wskazówka, potwierdź w pliku”.
   - **Skarbiec wiedzy (drugi mózg): zbudowany według [WIEDZA.md](WIEDZA.md)** (2026-09-30): wzorzec LLM Wiki
-    Karpathy'ego, wtyczka Hermesa `jarvo-wiedza` jako dostawca pamięci, zakładka „Wiedza” z grafem. `AgriciDaniel/claude-obsidian`
+    Karpathy'ego, wtyczka Hermesa `jarvo-wiedza` jako dostawca pamięci, Mózg w panelu. `AgriciDaniel/claude-obsidian`
     (MIT) **nie** jako rdzeń (WIEDZA.md, decyzja W9: 15 skilli i własny rdzeń dublują Hermesa), bierzemy z niego pomysły;
     `Graphify-Labs/graphify` (Apache-2.0) bez zastosowania: graf kodu mamy w `graf-kodu`.
   - **Pomijamy:** `tobi/qmd` (MIT; tryb semantyczny pobiera 3 modele GGUF ~2 GB: za ciężko na VPS 8 GB),
@@ -330,7 +328,7 @@ Wake word, Home Assistant, aplikacja mobilna, kolejne specjalizacje…
 | D1 | Lista specjalistów | ✅ Ustalone: flota v1 (sekcja 8) | |
 | D2 | Modele | ✅ Domyślnie `openai-codex` (`gpt-6-luna` na wszystkich poziomach, głębia przez `reasoning_effort`: high dla Jarva, low dla reszty); presety `openrouter` / `commandcode` / `commandcode-anthropic` przez `JARVO_MODEL_PROVIDER`; obrazy i wideo przez OpenRouter | Orkiestracja wymaga osądu, a wykonanie jasno opisanych zadań nie |
 | D3 | Gdzie działa | ✅ Ustalone: VPS (x86_64, UE), Docker, szczegóły w [VPS.md](VPS.md) | |
-| D4 | Główny kanał | ✅ Panel Jarvo (HQ) + CLI; Telegram (DM + grupa „Jarvo HQ” z tematami) jako opcja `JARVO_TELEGRAM=1` (decyzja 30.11) | Jedna rozmowa, raporty i powiadomienia w jednym miejscu, działa z telefonu |
+| D4 | Główny kanał | ✅ Panel Jarvo (HQ) + CLI | Jedna rozmowa, raporty i powiadomienia w jednym miejscu, działa z telefonu |
 | D5 | Wspólna pamięć | ✅ MVP: wbudowana pamięć + USER.md z onboardingu; Honcho (self-host) w fazie 3, gdy MVP okaże się za mały | Mniej ruchomych części na start; Honcho nadal pasuje do modelu „wspólny użytkownik, osobni agenci” |
 | D6 | Nazewnictwo profili | Prefiks `jarvo-` (`jarvo-web`, `jarvo-sherlock`…) | Profile stają się komendami w shellu, a prefiks unika kolizji |
 | D7 | Język | Polski domyślnie, skille technicznie po angielsku tam, gdzie pomaga modelowi | Naturalna rozmowa i precyzyjne instrukcje |

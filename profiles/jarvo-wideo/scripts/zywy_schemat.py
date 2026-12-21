@@ -7,7 +7,7 @@ schemat. Na posty X, Instagram, LinkedIn i do prezentacji, zamiast statycznego P
     zywy_schemat.py sprawdz schemat.html [--probki 120]      # układ w ~120 chwilach: tekst poza ramką, ramki na sobie,
                                                              # błędy strony; kod 1 = do poprawy
     zywy_schemat.py film schemat.html -o schemat.mp4         # html_wideo.py wideo (czas i fps z configu) + cicha
-                                                             # ścieżka AAC (Telegram i komunikatory nie robią z niego GIF-a)
+                                                             # ścieżka AAC (komunikatory nie robią z niego GIF-a)
     zywy_schemat.py formaty                                  # formaty platform i motywy Jarva
 
 Klatki do oceny i pomiar jak w każdej animacji HTML (`html_wideo.py`, preset `livepanel`):

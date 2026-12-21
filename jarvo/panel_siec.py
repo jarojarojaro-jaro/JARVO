@@ -20,7 +20,7 @@ nasłuch włącza i wyłącza sam panel w ciągu kilku sekund, bez restartu (bez
         `http://<adres>:<port>/login?next=%2Fjarvo#klucz=…` do wysłania właścicielowi; na dysku tylko skrót SHA-256
 
 `on`, `off`, `wyloguj` i `klucz` robi tylko właściciel albo operator w swoim terminalu: wywołane przez proces Jarva
-(agent, rutyna, karta kanbana; jarvo/rece.py proces_floty) kończą się odmową. `status` może każdy.
+(agent, rutyna, karta kanbana; jarvo/srodowisko.py proces_floty) kończą się odmową. `status` może każdy.
 `jarvo status` pokazuje adres w sieci, a `jarvo doctor` ostrzega, gdy tryb jest włączony, a panel w sieci nie
 odpowiada (Tailscale wyłączony, panel bez nowej wersji wtyczki), i zgłasza błąd, gdy odpowiada bez logowania.
 """
@@ -39,8 +39,8 @@ import time
 from pathlib import Path
 
 from . import przenosne, przy_uzyciu
-from .rece import proces_floty
 from .sciezki import MACOS, WINDOWS, Uklad
+from .srodowisko import proces_floty
 
 APP = Path(__file__).resolve().parent.parent
 SIEC_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")

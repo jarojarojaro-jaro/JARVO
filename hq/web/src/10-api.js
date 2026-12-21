@@ -191,7 +191,7 @@ Object.assign(api, {
   },
   // rozmówcy (centrum §1): PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
   rozmowcy: {
-    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {lustro?, kolejnosc?}
+    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
@@ -425,7 +425,7 @@ async function toPng(blob) {
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("PNG"))), "image/png"));
 }
 
-// Obraz do schowka: wklejasz go potem w Telegramie, mailu, innym czacie (jak „Kopiuj obraz” w przeglądarce).
+// Obraz do schowka: wklejasz go potem w mailu albo innym czacie (jak „Kopiuj obraz” w przeglądarce).
 async function copyImage(file) {
   if (!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext)) {
     throw new Error(L("Kopiowanie obrazu działa na localhost albo https. Użyj „Pobierz”.", "Copying images needs localhost or https. Use “Download”."));

@@ -1,5 +1,5 @@
 name: jarvo-sesje
-version: 0.2.1
-description: "Skrzynki sesji i dopiski Telegrama: wiadomość właściciela z dopiskiem (np. „gpu”) albo z wątku sesji w grupie Jarvo HQ idzie do skrzynki innej sesji agenta, dopisek profilu (np. „dev”) zakłada kartę kanbana; zapisuje grupę i wątki dla `jarvo telegram tematy`. Także gdy Jarvo jest zajęty. Hak pre_gateway_dispatch bramy."
+version: 0.3.0
+description: "Wsparcie panelu HQ w procesie bramy Hermesa: wczesny import openai, strumień myślenia i argumentów narzędzi, strażnik pętli powtórzeń, wyciszenie budzeń kanbana sesji panelu i pełne cele delegacji."
 kind: standalone
-provides_hooks: [pre_gateway_dispatch]
+provides_hooks: [post_tool_call]

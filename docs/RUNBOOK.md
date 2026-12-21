@@ -19,7 +19,6 @@ Czas: ok. 1,5 h przy pierwszym razie (z czego ~20 min to budowa obrazu).
 | Konto [OpenRouter](https://openrouter.ai) z kredytami | obrazy i wideo AI (modele tylko przy zestawie `openrouter`) | **11 kluczy**: host + 10 agentów, każdy z limitem kredytów |
 | Klucz [Pexels](https://www.pexels.com/api/) albo [Pixabay](https://pixabay.com/api/docs/) (darmowy) | ujęcia stock dla Wideografa | `PEXELS_API_KEY` / `PIXABAY_API_KEY` w Keys (profil główny) |
 | Token [CEIDG](https://dane.biznes.gov.pl) (darmowy, opcjonalny) | jednoosobowe działalności dla Łowcy | `CEIDG_TOKEN` w Keys przy profilu `jarvo-lowca` (Własne klucze); kroki: [LEADY.md](LEADY.md#token-ceidg) |
-| Konto Telegram (opcja) | drugi kanał obok panelu, włączany `JARVO_TELEGRAM=1` ([§3](#3-telegram-opcja-bot-i-jarvo-hq)) | bot + supergrupa „Jarvo HQ” z tematami |
 | Miejsce na backup (Backblaze B2, S3 albo SFTP) | nocne kopie restic | poza serwerem |
 
 Limity kluczy OpenRouter na start (miesięcznie, do korekty po 2 tygodniach): `jarvo` 30 $, `jarvo-sherlock` 20 $,
@@ -81,52 +80,10 @@ Zainstaluj Tailscale też na laptopie i telefonie. Od teraz łącz się przez `s
 
 ---
 
-## 3. Telegram (opcja): bot i „Jarvo HQ”
+## 3. Panel Jarvo
 
-**Kanałem floty jest panel Jarvo (HQ).** Rozmowa z agentem, raporty rutyn (rozmowa agenta i kanał „Aktualizacje”)
-i powiadomienia są w panelu; build wpisuje bramie `platforms.telegram.enabled: false`, nie tworzy tras
-(`gateway.profile_routes`) i daje rutynom cel `local` (Hermes zapisuje raport w `cron/output/`, panel go czyta).
-Ten rozdział możesz pominąć.
-
-**Włączenie Telegrama:** dopisz `JARVO_TELEGRAM=1` do pliku ustawień floty (`/srv/jarvo/compose/jarvo.env`, natywnie
-`<dane>/jarvo/konfig/jarvo.env`), wykonaj kroki niżej i wdróż flotę (`deploy.sh --no-pull`, natywnie `jarvo instaluj`).
-Bez tej zmiennej zmienne `TELEGRAM_*` nie mają skutku, `jarvo doctor` nie pokazuje wiersza o Telegramie,
-a `jarvo telegram wyslij` kończy się kodem 3 i niczego nie wysyła. To jedyne miejsce z opisem opcji; pozostałe
-dokumenty opisują Telegram tylko jako stan po jej włączeniu.
-
-1. **Bot:** w [@BotFather](https://t.me/BotFather) → `/newbot` → nazwa (np. „Jarvo”) → zapisz **token**.
-2. **Prywatność:** `/setprivacy` → wybierz bota → **Disable**. Bez tego bot w grupie widzi tylko komendy i @wzmianki.
-3. **Twoje ID:** napisz do [@userinfobot](https://t.me/userinfobot) → liczba `Id` = `TELEGRAM_OWNER_ID`.
-4. **Supergrupa:** nowa grupa „Jarvo HQ” → Ustawienia → **Tematy (Topics): włącz**. Dodaj bota
-   (**po** zmianie prywatności; jeśli był dodany wcześniej: usuń i dodaj ponownie) i nadaj mu admina.
-5. **Tematy:** temat General nazywa się „JARVO” i należy do Jarva; własny wątek ma tylko agent biznesowy z nakładki
-   (np. `JARODEV`) i sesja zewnętrzna (`KERNEL`). Specjaliści (Sherlock, Web, Studio, Wideograf, Ads, Łowca,
-   Aplikacje) wątków nie mają: pracują przez Jarva (decyzja 16.11). Wątki zakłada i nazywa (krótka nazwa wielkimi literami,
-   General przez `editGeneralForumTopic`; powtórka niczego nie zmienia) `jarvo telegram tematy`; bot potrzebuje prawa
-   „Zarządzanie tematami”. Adresata wybierasz tematem.
-   **Dom Jarva (decyzja 17.11):** wszystko, co Jarvo wysyła sam, idzie do tematu JARVO: rutyny (patrol, brief, przegląd
-   tygodnia, świeżość wiedzy, nowe wersje; `deliver` = `HOME_DELIVER` z `scripts/build.py`), wyniki kart i blokady
-   `needs_input` (wtyczka `jarvo-wiedza`, `cisza_tablicy.py`, przenosi subskrypcję karty z DM do tematu JARVO),
-   powiadomienia bramy (`TELEGRAM_HOME_CHANNEL` w `<dane>/.env` = grupa, bez wątku; ustawia `jarvo telegram tematy`
-   i `ustaw`), `jarvo telegram test` i `jarvo telegram wyslij` bez `--czat`. DM z botem zostaje wejściem zapasowym:
-   Jarvo odpowiada tam na Twoje wiadomości, ale sam nic do DM nie wysyła; „… gpu” z DM idzie do Kernela, a jego odpowiedź
-   przychodzi w temacie KERNEL. Bez grupy domem Jarva jest DM. Układ pokazuje `jarvo telegram status`.
-   **Sprawdzenie po wdrożeniu:** `jarvo telegram tematy` (nazwy, trasy, kanał domowy, wdrożenie i restart bramy), potem
-   `jarvo telegram status`, `jarvo telegram test --bez-rutyn` (wiadomość w JARVO) i po jednej wiadomości właściciela:
-   w JARVO (odpowiada Jarvo w JARVO), w JARODEV (odpowiada Jarodev), w KERNEL (potwierdzenie „📥 Kernel”, odpowiedź
-   w KERNEL) i w DM (odpowiedź Jarva w DM; „… gpu” z DM: odpowiedź w KERNEL).
-6. **ID grupy i wątków** (zanim uruchomisz flotę, bo gateway przejmie odbieranie wiadomości):
-   napisz po jednej wiadomości w każdym temacie, potem:
-   ```bash
-   curl -s "https://api.telegram.org/bot<TOKEN>/getUpdates" | jq '.result[].message | {chat: .chat.id, thread: .message_thread_id, text}'
-   ```
-   `chat` (zaczyna się od `-100`) → `TELEGRAM_HQ_CHAT_ID`, `thread` dla każdego tematu → `TELEGRAM_TOPIC_*`.
-   Alternatywa: w aplikacji „Kopiuj link” do tematu → `https://t.me/c/<grupa>/<ID-wątku>`.
-   **Natywnie (bez ręcznego kopiowania ID):** właściciel pisze w grupie „start”; bot zapisuje grupę i wątek i mówi,
-   że wątki agentów założy `jarvo telegram tematy` w terminalu tego komputera: polecenie zakłada brakujące wątki, a gdy
-   bot zna tylko numer grupy sprzed włączenia tematów, samo pobiera nowy numer supergrupy (Telegram podaje go
-   w błędzie wysyłki, `migrate_to_chat_id`). W instalacji z inżynierem floty (plik zleceń `missions/DLA-CLAUDE.md`
-   istnieje) bot dopisuje mu to polecenie jako zlecenie, a właściciel nie uruchamia niczego na serwerze.
+Rozmowy z agentami, raporty rutyn i powiadomienia są w panelu. Rutyny mają cel `local`.
+Hermes zapisuje raport w `cron/output/`, panel pokazuje go w rozmowie agenta i w „Aktualizacjach”.
 
 ---
 
@@ -148,22 +105,13 @@ HERMES_CPUS=4                      # sufit CPU; deploy.sh obniża go do liczby p
 JARVO_EXTRAS=                      # opcjonalnie: rembg media office docling manim (więcej dysku, nie RAM); Wideograf: lemo mgaudio
 ```
 
-**`/srv/jarvo/compose/jarvo.env`** (ustawienia floty i dostawca modeli, nie sekrety; linie `TELEGRAM_*` tylko z opcją
-Telegrama, §3):
+**`/srv/jarvo/compose/jarvo.env`** (ustawienia floty i dostawca modeli, nie sekrety):
 ```ini
-JARVO_TELEGRAM=1                    # opcja: bez tej linii kanałem jest tylko panel
-TELEGRAM_OWNER_ID=123456789
-TELEGRAM_HQ_CHAT_ID=-1001234567890
-TELEGRAM_TOPIC_SKLEP=2              # wątek agenta biznesowego z nakładki (przykład); specjaliści bez wątków
 JARVO_MODEL_PROVIDER=              # puste = openai-codex (niżej: „Dostawca modeli”)
 ```
 
 **`/srv/jarvo/secrets/host.env`** (gateway):
 ```ini
-TELEGRAM_BOT_TOKEN=…
-TELEGRAM_ALLOWED_USERS=123456789
-TELEGRAM_GROUP_ALLOWED_USERS=123456789
-TELEGRAM_REQUIRE_MENTION=false
 OPENROUTER_API_KEY=sk-or-v1-…     # klucz "host" (niski limit)
 ```
 
@@ -219,7 +167,7 @@ Co się dzieje (i co powinieneś zobaczyć):
 | budowa obrazu `jarvo-hermes:local` | kilkanaście minut za pierwszym razem |
 | start usług | `hermes`, `searxng`, `valkey` w stanie `running` |
 | walidacja repo | `Walidacja: 0 błędów` |
-| build dystrybucji | `✓ jarvo: … skilli, 5 rutyn cron`, `✓ jarvo-sherlock: …` itd., `✓ skan skilli: … (… znanych wyjątków, … ostrzeżeń)`; brak linii `!` o wyjątkach skanu (z opcją Telegrama także o Telegramie) |
+| build dystrybucji | `✓ jarvo: … skilli, 5 rutyn cron`, `✓ jarvo-sherlock: …` itd., `✓ skan skilli: … (… znanych wyjątków, … ostrzeżeń)`; brak linii `!` o wyjątkach skanu |
 | instalacja floty | `Instalacja profilu …` ×8, `✅ Flota zainstalowana` |
 | healthchecki | `✓` przy narzędziach, `○` przy opcjonalnych (dodatki `JARVO_EXTRAS`, narzędzia Wideografa z `narzedzia.py`, klucze Pexels/Pixabay, postiz, skarbiec); każdy `✗` sprawdź w sekcji 10 |
 
@@ -281,7 +229,7 @@ hermes -p jarvo-sklep cron resume sklep-dzien     # w kontenerze: docker exec -u
 do `<root>/nakladka` (Linux `~/.local/share/jarvo/nakladka`, macOS `~/.jarvo/nakladka`, Windows
 `%LOCALAPPDATA%\Jarvo\nakladka`) albo ustaw `JARVO_NAKLADKA=<katalog>`, potem `jarvo update`. Update robi najpierw
 `git pull --ff-only` nakładki (błąd tylko w logu, update idzie dalej), a `jarvo status` pokazuje `nakładka: <ścieżka>
-<commit>`. Rozmowa z agentem jest w panelu; z opcją Telegrama jego wątek to `TELEGRAM_TOPIC_<TEMAT>` w `jarvo.env` (np. `TELEGRAM_TOPIC_SKLEP`, `jarvo telegram tematy`); klucze
+<commit>`. Rozmowa z agentem jest w panelu. Klucze
 agenta: zwykły plik `secrets/<agent>.env`, nigdy w repo nakładki. Wyłączenie: usuń katalog (albo zmienną) i `jarvo update`.
 
 
@@ -371,7 +319,7 @@ sudo bash /srv/jarvo/repo/scripts/bootstrap-vps.sh --lock-ssh
 | red team (ataki promptfoo, tylko środowisko testowe) | `bash scripts/redteam.sh` albo `bash scripts/redteam.sh --filtr ads` (koszt: tokeny modeli) |
 | nowości w repo, z których bierzemy (skille, style, wzorce) | `make zrodla` (`python3 scripts/zrodla.py sprawdz`): commity od ostatniego przeglądu, nowe katalogi i skille, ⚠ zmiana licencji; spis w [`vendor/zrodla.yaml`](../vendor/zrodla.yaml). Rutyna Claude Code „Źródła Jarva” robi to w poniedziałki, środy i piątki rano i przysyła propozycje; **nic nie wdraża bez Twojej zgody**. Po przeglądzie `zrodla.py przejrzane <nazwa>` |
 | skille, które agenci zmienili sami | czekają w poczekalni ([RSI.md](RSI.md) §5): `docker exec -u hermes jarvo-hermes python3 /opt/data/profiles/jarvo/scripts/poczekalnia.py lista`, decyzja przez Jarva w przeglądzie tygodnia (`zatwierdz <agent> <id> --odcisk …` albo `odrzuc`); `bash scripts/harvest-skills.sh > harvest.md` pokazuje zatwierdzone i czekające do przeniesienia do repo |
-| skarbiec wiedzy (drugi mózg floty) | zakładka **Wiedza** (`:9119/wiedza`): graf, notatki, orzeczenia (Twoje korekty), skrzynka szkiców; ręczna kompilacja `docker exec -u hermes jarvo-hermes python3 /opt/jarvo/repo/wiedza/kompilacja.py` (`--na-sucho` = podgląd); szczegóły [WIEDZA.md](WIEDZA.md) |
+| skarbiec wiedzy (drugi mózg floty) | widok **Mózg** w panelu: graf, notatki, szukanie; ręczna kompilacja `docker exec -u hermes jarvo-hermes python3 /opt/jarvo/repo/wiedza/kompilacja.py` (`--na-sucho` = podgląd); szczegóły [WIEDZA.md](WIEDZA.md) |
 | nowy agent | lokalnie `make new-agent NAME=jarvo-x TITLE="…"`, uzupełnienie, `make validate`, status `active`, deploy |
 | stan floty | `docker exec -u hermes jarvo-hermes hermes kanban stats`, `… hermes gateway status` |
 | logi | `docker logs -f jarvo-hermes`, `/srv/jarvo/data/hermes/logs/`; logi kontenerów mają rotację (sterownik `local`, do 3 × 10 MB na kontener, `infra/docker-compose.yml`), więc nie zapychają dysku. Silnik rozmów aplikacji pisze też do `/srv/jarvo/data/hermes/logs/jarvo-hq.log` (5 × 2 MB, tylko właściciel pliku; przejścia przebiegów, połączenia strumienia, odmowy ochrony zapisu, bez treści rozmów) |
@@ -414,8 +362,6 @@ przeglądarki nieosiągalny. Wyniki otwiera **▶ Odpal** (w aplikacji Jarvo **O
 
 | Objaw | Przyczyna i naprawa |
 |---|---|
-| bot milczy w grupie, w DM odpowiada | prywatność bota włączona albo bot dodany przed jej wyłączeniem → `/setprivacy` Disable, usuń i dodaj bota |
-| (opcja Telegrama) w temacie odpowiada Jarvo zamiast snajpera | złe `TELEGRAM_TOPIC_*` → popraw `jarvo.env`, `deploy.sh --no-pull`; build wypisuje `!` przy brakach |
 | karty wiszą w `ready` | nie działa dispatcher: `hermes gateway status`; patrol zgłosi to sam po 20 min |
 | karta w `blocked` `capability` | brak narzędzia albo klucza: Jarvo pyta w kolejce decyzji; dopisz klucz do `secrets/<agent>.env`, `deploy.sh --no-pull` |
 | agent odpowiada błędem 401/402 | `openai-codex`: wygasłe logowanie ChatGPT → ponów Models → Login przy profilu „default”; zestaw `openrouter`: zły klucz OpenRouter albo wyczerpany limit kredytów tego klucza |

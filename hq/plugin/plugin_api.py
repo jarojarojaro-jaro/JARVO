@@ -2613,8 +2613,8 @@ from types import SimpleNamespace  # noqa: E402
 
 roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
-               "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg", "tematy",
-               "lustro", "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
+               "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg",
+               "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
                "komendy", "klucze_omp", "lokalne", "reaktor_lokalny"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
@@ -2630,7 +2630,7 @@ AGENCI = roz.agenci.Agenci(FLEET_FILE, core.JARVO_DIR / "state" / "agenci.json")
 OS_FLOTY = roz.os_floty.Zbieracz(
     core.JARVO_DIR / "state" / "os-floty.db", dane=HOME, rozmowy_db=core.JARVO_DIR / "state" / "rozmowy.db",
     kanban_db=HOME / "kanban.db", raporty_db=core.JARVO_DIR / "state" / "raporty.db",
-    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje, agenci=AGENCI.nazwy,
+    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje,
     utajnij=ochrona.utajnij, log=_dziennik_hq.info)
 
 

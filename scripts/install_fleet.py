@@ -1172,7 +1172,7 @@ def parser() -> argparse.ArgumentParser:
                     help="układ natywny: profile bez --alias (H14), katalog <profil>/home (H24)")
     ap.add_argument("--first-run", action="store_true",
                     help="pierwsza instalacja: model floty w hoście, tablica kanban")
-    ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva (po teście Telegrama)")
+    ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva")
     ap.add_argument("--no-restart", action="store_true",
                     help="zgodność z install-fleet.sh: ten skrypt nigdy nie restartuje (mówi, czy trzeba)")
     ap.add_argument("--podsumowanie", default=None, help="plik JSON z wynikiem (agenci, wtyczki, czy restart)")

@@ -6,8 +6,8 @@ adresy prowadzą tam same (sekcja [2c](#2c-powłoka-jarvo-osadzanie-zasoby)). Od
 rozmową: rozmowy po lewej, ustawienia w szufladzie z prawej, bez menu Hermesa (sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)).
 Piszesz do Jarva; `@uchwyt` na początku wiadomości kieruje ją wprost do agenta (jedna wiadomość, bez karty). W kodzie
 i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`).
-Obok jest zakładka **WIEDZA** (`/wiedza`): skarbiec wiedzy floty z grafem notatek, orzeczeniami i skrzynką szkiców
-(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-zakładka-wiedza-w-dashboardzie-i-obsidian)).
+Widok **Mózg** w panelu pokazuje graf skarbca wiedzy floty, notatki i pamięć agentów
+(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-api-skarbca-dla-widoku-mózg-i-obsidian)).
 
 ---
 
@@ -786,14 +786,13 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ```
 
   - **Dyspozytor** (FIFO, budzony przy zleceniu, końcu przebiegu, zmianie state.db i co 2 s): jeden aktywny przebieg
-    na sesję członka (`kolejka(zajety_agent)`); gdy sesję trzyma cudza tura (budzenie kanbana, Telegram, inny
+    na sesję członka (`kolejka(zajety_agent)`); gdy sesję trzyma cudza tura (budzenie kanbana, inny
     klient), przebieg czeka lokalnie w `kolejka(tura)` i nie zajmuje miejsca w bramie; limit globalny liczy stany od
     `wysylanie` do `zatrzymywanie`. Domyślnie `min(8, min(32, rdzenie + 4) − 3)`, co najmniej 1 (2 rdzenie: 3,
     4 rdzenie: 5, od 7 rdzeni: 8; nadpisuje `JARVO_HQ_MAX_PRZEBIEGOW` w `compose/.env`, 1–32 cyframi ASCII, zła
     wartość = domyślny). Powód: brama wykonuje każdą turę `/v1/runs` i każde budzenie z kanbana w domyślnej puli
     wątków Pythona `min(32, rdzenie + 4)`, z której biorą też zakładanie i przypinanie sesji (`POST`/`PATCH
-    /api/sessions`) i streszczenia kompresji; trzy wątki zostają dla nich wolne. Tury Telegrama (10 wątków)
-    i porządki bramy (4) mają własne pule. Brama sama odpowiada 429 dopiero przy 10 przebiegach naraz. Budzik dyspozytora jest kasowany przed rundą (budzenie
+    /api/sessions`) i streszczenia kompresji; trzy wątki zostają dla nich wolne. Porządki bramy (4) mają własne pule. Brama sama odpowiada 429 dopiero przy 10 przebiegach naraz. Budzik dyspozytora jest kasowany przed rundą (budzenie
     w trakcie rundy daje następną od razu), a runda przed każdą zmianą czyta przebieg na nowo: Stop w czasie rundy
     nie zostanie nadpisany. Kolejka wątku z kosza albo usuniętego na stałe → `anulowane`.
   - **Pierwsza wysyłka**: blok kontekstu (sekcja 2d) z wątku takiego, jaki jest w tej chwili, `payload_sha`
@@ -881,9 +880,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
     stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
-    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Tura, której
-    nie zaczęła wiadomość z panelu (omp ruszył sam po wyniku zadania w tle: `sama` w stan.json; wiadomość z Telegrama,
-    budzik), też ma przebieg: po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
+    po zakończeniu tury. Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
+    po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
     właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
     `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
@@ -1503,7 +1501,7 @@ innych kanałów etap 6.
 - **Oś i przebiegi** (`15-os.js`, czyste reduktory): strony osi scalane po stałym `id` pozycji, `watek.wpis`
   dokłada wiadomość, `przebieg.*` buduje przebieg (delty i kroki tylko po kursorze migawki). Widok: w trybie
   Prosty kolejne grupy kroków jednego agenta sklejone, a jedna tura agenta (kolejne jego wiadomości tego samego
-  przebiegu, np. tura z Telegrama, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
+  przebiegu, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
   wiadomość: tekst = ostatnia odpowiedź, wcześniejsze komentarze („Sprawdzam…”) stoją w rozwijanej linii kroków
   między narzędziami (`{ts, komentarz}`, nie liczą się jako kroki), czas nagłówka = początek tury (`zlozTury`;
   Szczegóły pokazują wiadomości osobno); trwająca praca agenta jest jednym żywym dymkiem na samym dole wątku (przebiegi
@@ -1827,7 +1825,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   prompt, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
   zmieniono_at, szukaj) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
   `mode=ro`. `klucz` to klucz zadania jak u strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>`
-  przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i tury Telegrama, `karta:<task_id>` karty; omp
+  przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i obcej tury, `karta:<task_id>` karty; omp
   i rutyny bez klucza. Baza bez tej kolumny (pierwszy kształt) dostaje ją przy otwarciu (ALTER TABLE, indeks).
   Wpis raz zapisany zostaje (usunięta rozmowa nie zabiera historii); pusty tytuł, prompt czy wynik źródła nie zeruje
   zapisanego. Tytuł (≤ 120), prompt i wynik (≤ 20 000, skrót ≤ 300) przechodzą przez `ochrona.utajnij`.
@@ -1853,7 +1851,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
   - rutyny (`raporty.db`, `r:<id>`): raport = wpis `gotowe` albo `blad`, start = koniec = czas raportu, kanał `cron`;
   - sesje omp (`o:<klucz>:<plik>`): `zrobione/` i `bledy/` skrzynki bez wiadomości panelu (te są przebiegami),
-    czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; Telegram → JARO, `operator` i
+    czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; stare wpisy bez `zrodlo` (Telegram) → JARO, `operator` i
     `reczne` → Operator (terminal), skrypty (czuwanie, zwiad, turbo, vast) → rutyna; tura w toku z `stan.json`
     (żywy pid) daje `w_toku` wiadomościom z `nowe/` sprzed jej startu, a wpis, którego pliku nigdzie już nie ma,
     kończy się jako `przerwane`;
@@ -1960,16 +1958,10 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
   (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
-  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Z opcją Telegrama rutyna
-  z `attach_to_session` wpisuje raport do sesji tematu agenta jako `[Cron delivery: <rutyna>]`, a temat UPDATES
-  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`). Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
+  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.
+  Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
-- **Temat bez sesji** (25.11): lustro Hermesa szuka trasy bramy tematu; temat, w którym nikt jeszcze nie
-  pisał, jej nie ma, więc raport nie trafia do żadnej sesji. Wtedy silnik (`rozmowcy.raporty`, przy każdym nowym
-  raporcie archiwum i po starcie dla raportów z ostatniej doby) wpisuje raport rozmówcy floty (bez koordynatora) do
-  jego wątku: wpis systemu `{typ: rutyna, agent, nazwa, plik}` z kluczem `raport:<id>` (raz), na osi ta sama pozycja
-  `rutyna`, z `watek.os`, podglądem i nieprzeczytanymi. Temat z trasą (sesja w tym wątku albo jeszcze w żadnym)
-  zostaje lustru Hermesa, bez dubla. Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
+  Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
 
 ### Mózg (`#/mozg`)
 
@@ -1987,7 +1979,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   i `hq/web/src/63-mozg-neuron.js` (układ `neuronUklad`, trasy włókien `neuronTrasa`, rysowanie `utworzNeuron`:
   WebGL bez bibliotek, napisy w Canvas 2D). Testy: `tests/js/hq_front.test.cjs` i `tests/test_mozg_zrodla.py` (układ
   w node albo bun). Style w `hq/web/style.css` w bloku `/* @@pakiet mozg */`. Budżet pakietu: 25 KB gzip po
-  minifikacji (22.11: ok. 24 KB; wspólny graf `shared/web/graf.js` został tylko w zakładce Wiedza).
+  minifikacji (22.11: ok. 24 KB).
 - **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
@@ -2613,7 +2605,7 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | `/jarvo`: „Coś poszło nie tak przy otwieraniu Jarva” | pakiet aplikacji rzucił błąd przy starcie albo nie wczytał się w 7 s (osłona loadera; sieć, stary plugin w pamięci przeglądarki). **Odśwież** wczytuje go jeszcze raz, **Otwórz klasyczny panel** prowadzi do Sesji; menu Hermesa wraca najpóźniej po 8 s. Błąd jest w konsoli przeglądarki; gdy powtarza się po odświeżeniu, `deploy.sh` (nowy build pluginu) |
 | zapis z panelu albo `curl`: 403 `{"blad": {"kod": "csrf"}}` | ochrona zapisu: żądanie nie przyszło z panelu. Skrypt z `curl` dodaje `-H 'X-Jarvo-Request: 1'` (i ciasteczko sesji); powód odmowy jest w dzienniku dashboardu (`jarvo: odrzucony zapis (csrf) …`) |
 | aplikacja: przebieg długo w `przyjety` albo `pracuje` bez tekstu | `GET /api/plugins/jarvo-hq/przebiegi/<id>`: `czeka_na_ture` = sesję trzyma inna tura (ruszy sama); `czeka_na_zgode` = agent czeka na Twoją decyzję (po `approvals.timeout` zgoda wygasa, polecenie się nie wykona); `odlaczony: true` = po restarcie dashboardu silnik odpytuje bramę co 2 s. Strażnik pyta bramę po 90 s ciszy, `zgubione` dopiero po 10 min bez śladu. **Stop**, potem **Ponów** |
-| aplikacja: pierwsza wiadomość nowego wątku długo w `kolejka(brama)`, gdy agenci mają dużo pracy naraz | brama wykonuje tury `/v1/runs`, budzenia z kanbana, operacje na bazie sesji i streszczenia kompresji w tej samej puli wątków (rdzenie + 4, przy 4 rdzeniach 8). Silnik puszcza domyślnie o 3 przebiegi mniej (przy 4 rdzeniach 5), ale tury budzone z kanbana zajmują tę samą pulę (tury Telegrama mają własną). Gdy wszystkie wątki zajmują tury, założenie sesji członka (`POST /api/sessions`) czeka na wolny wątek; po 15 s silnik uznaje bramę za chwilowo niedostępną i ponawia (1, 2, 4… s). Rusza sama, gdy któraś tura się skończy; jeśli przez 2 min żadna się nie skończy, przebieg kończy się `blad(brama_niedostepna)` i wystarczy **Ponów**. Brama odpowiada 429 (→ `kolejka(limit)`) dopiero przy 10 przebiegach naraz; poniżej tego pełna pula widać tylko jako dłuższe `kolejka(brama)`. Przy słabej maszynie można zmniejszyć `JARVO_HQ_MAX_PRZEBIEGOW` |
+| aplikacja: pierwsza wiadomość nowego wątku długo w `kolejka(brama)`, gdy agenci mają dużo pracy naraz | brama wykonuje tury `/v1/runs`, budzenia z kanbana, operacje na bazie sesji i streszczenia kompresji w tej samej puli wątków (rdzenie + 4, przy 4 rdzeniach 8). Silnik puszcza domyślnie o 3 przebiegi mniej (przy 4 rdzeniach 5), ale tury budzone z kanbana zajmują tę samą pulę. Gdy wszystkie wątki zajmują tury, założenie sesji członka (`POST /api/sessions`) czeka na wolny wątek; po 15 s silnik uznaje bramę za chwilowo niedostępną i ponawia (1, 2, 4… s). Rusza sama, gdy któraś tura się skończy; jeśli przez 2 min żadna się nie skończy, przebieg kończy się `blad(brama_niedostepna)` i wystarczy **Ponów**. Brama odpowiada 429 (→ `kolejka(limit)`) dopiero przy 10 przebiegach naraz; poniżej tego pełna pula widać tylko jako dłuższe `kolejka(brama)`. Przy słabej maszynie można zmniejszyć `JARVO_HQ_MAX_PRZEBIEGOW` |
 | aplikacja: ekran startu długo „Jarvo się uruchamia…”, potem „Jarvo chwilowo nie odpowiada” | brama nie odpowiada na `/health` (`GET /api/plugins/jarvo-hq/app` → `gotowosc.brama`): `hermes gateway status`, `/opt/data/logs/gateway.log`; wiadomości czekają w kolejce |
 | aplikacja: ekran startu mówi „Połącz model…”, choć klucz jest | status logowania profilu `jarvo` (wynik w pamięci 30 s): na klucz = niepusta zmienna klucza w `.env` profilu, OAuth = zalogowanie w Modele, `custom` = `model.base_url`; odśwież po minucie |
 | aplikacja: System › Aktualizacja czeka na koniec pracy | agenci pracują (`praca.json` `aktywne` > 0); **Aktualizuj teraz** albo **Anuluj czekanie**; prośba do pomocnika idzie sama 30 s po końcu pracy |

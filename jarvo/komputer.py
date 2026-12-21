@@ -22,7 +22,7 @@ Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem wła�
 wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
 
 Podpięte w jarvo/cli.py (polecenie_komputer): `jarvo komputer …` woła main(reszta, u=u, ot=ot) bez własnej pomocy
-argparse jarvo, a `jarvo komputer rece …` idzie do jarvo/rece.py (ekran właściciela, K6).
+argparse jarvo.
 
 Kto uruchamia usługę. Ustawienia `<stan>/komputer/ustawienia.json` mówią, jak ma wstać: `wlaczony`, `okno`, na
 Linuksie `ekran` (DISPLAY, WAYLAND_DISPLAY i XAUTHORITY z terminala, w którym właściciel włączył okno), a w próbach

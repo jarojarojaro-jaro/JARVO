@@ -121,7 +121,7 @@ Uczciwie: modele marketing mix (Meridian, PyMC-Marketing, Robyn) potrzebują 2�
 i są za ciężkie; `eksperyment.py` i `planer.py` wystarczą małej firmie. Odrzucone: scrapowanie bibliotek
 reklam, płatne API scraperów, nieoficjalne MCP z tokenami do zapisu, klucze mogące wydawać pieniądze w kontenerze.
 
-### 5.3 Jarvo: „biuro w Telegramie”
+### 5.3 Jarvo: „osobiste biuro”
 
 **Sygnatura:** poranny brief o 7:00: kalendarz i kolizje, pilne maile, terminy z najbliższych 7 dni,
 ostrzeżenia pogodowe, opóźnienia pociągów; do tego szkice odpowiedzi czekające w skrzynce i notatki ze
@@ -134,12 +134,12 @@ spotkań zamienione w zadania.
 | 3 | Terminy ZUS, PIT, VAT bez tokenów | zadanie crona bez modelu (`no_agent`), przesunięcia na dzień roboczy z `holidays` | S |
 | 4 | Poranny brief | składa 1–3 + [ostrzeżenia IMGW](https://danepubliczne.imgw.pl/pl/apiinfo) + [opóźnienia PLK](https://pdp-api.plk-sa.pl/) | S |
 | 5 | Spotkanie → notatka → zadania | Parakeet (już jest) + `document-to-action-items` z Hermesa + szablon protokołu; szkic maila z podsumowaniem | S |
-| 6 | Paragony i faktury zagraniczne do tabeli | zdjęcie z Telegrama → JSON (data, NIP, netto/VAT/brutto) ze sprawdzeniem sumy kontrolnej NIP → CSV w skarbcu | S |
+| 6 | Paragony i faktury zagraniczne do tabeli | zdjęcie z panelu → JSON (data, NIP, netto/VAT/brutto) ze sprawdzeniem sumy kontrolnej NIP → CSV w skarbcu | S |
 | 7 | Przegląd umowy po polsku | lista ryzyk: kary umowne, limit odpowiedzialności, pola eksploatacji przy przeniesieniu praw, umowa powierzenia (art. 28 RODO), termin płatności B2B; na bazie `review-contract` z [knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (Apache-2.0) | S–M |
 | 8 | Twój głos w szkicach | `executive-voice` i `executive-playbook` z [SortedEA/skills](https://github.com/SortedEA/skills) (MIT) | S |
 | 9 | Zadania | Todoist (oficjalne zdalne MCP) albo Notion, jeśli ich używasz; inaczej `TASKS.md` w skarbcu bez nowej usługi | S |
 | 10 | „Czy mogę to zapłacić?” | NIP i rachunek na białej liście VAT przed przelewem (powyżej 15 tys. zł rachunek spoza listy to brak kosztu i solidarna odpowiedzialność za VAT), kurs NBP do faktur zagranicznych; wspólny moduł z §4 | S |
-| 10b | e-Doręczenia | przekazywanie maila z powiadomieniem na Telegram: od dziś (1.10.2026) każda firma z CEIDG musi mieć adres, a nieodebrana przesyłka po 14 dniach uznaje się za doręczoną | S |
+| 10b | e-Doręczenia | przekazywanie maila z powiadomieniem w panelu: od dziś (1.10.2026) każda firma z CEIDG musi mieć adres, a nieodebrana przesyłka po 14 dniach uznaje się za doręczoną | S |
 | 11 | `pack.py` v2 (tabela kierowania już naprawiona, §3) | paczka czyta artefakty z kart kanbana, sprawdza linki w `INDEX.md` i wyłapuje niezgodności między kartami (nazwy, ceny, adresy) | S |
 
 **Bezpieczeństwo poczty (reguła dwóch).** Czytanie maili łączy prywatne dane, obce treści i kanały
@@ -220,7 +220,7 @@ mają autonomiczni handlowcy wysyłający maile sami (70–80% rezygnacji po 3 m
 
 **2026-10-01: druga runda też odłożona; na razie żadnych nowych agentów.** Rozważani byli:
 - **Informatyk:** audyt domeny i poczty (SPF, DKIM, DMARC), domeny-sobowtóry z listą CERT, ocena podejrzanych maili.
-- **Recepcja:** wiadomości od klientów z wielu kanałów, szkic odpowiedzi i zatwierdzenie na Telegramie. Research
+- **Recepcja:** wiadomości od klientów z wielu kanałów, szkic odpowiedzi i zatwierdzenie w panelu HQ. Research
   kanałów (co da się podłączyć: poczta, Allegro, SMS, Instagram tak; Messenger i WhatsApp po konfiguracji Meta;
   czat Google, LinkedIn, TikTok w UE nie) jest w historii repo, commit `487626e`.
 - **Menedżer sklepu:** jakość sprzedaży na Allegro, parametry ofert i GPSR, marża, Merchant Center.

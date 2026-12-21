@@ -8,8 +8,7 @@
 # (tests/test_natywne_cli.py pilnuje zgodności). Kroki jak w install.ps1:
 #   1. platforma: macOS arm64 (Mac z Intelem: odmowa, decyzja I06; Terminal pod Rosettą nie myli wykrycia), Linux
 #      x64 i arm64 z glibc; korzeń: $JARVO_ROOT albo ~/.jarvo (macOS), ${XDG_DATA_HOME:-~/.local/share}/jarvo
-#      (Linux), jak jarvo/sciezki.py; stara instalacja z Dockerem: instalator w Pythonie przenosi jej dane
-#      (jarvo migruj, zgoda przed każdą zmianą) przed startem; bez zgody kod 3 = stara flota pracuje dalej,
+#      (Linux), jak jarvo/sciezki.py,
 #   2. uv i Python do <root>/program/narzedzia/<nazwa>/<wersja>: curl -fL#, suma (sha256sum albo shasum -a 256)
 #      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w jarvo/pobieracz.py, więc instalator w Pythonie
 #      niczego nie pobiera drugi raz,
@@ -236,9 +235,8 @@ instalator() {   # python -I -X utf8 <app>/jarvo/start.py instaluj [opcje]
   else
     "$py" "$@" < /dev/null || KOD=$?
   fi
-  # kod 3: gotowe bez przeniesienia danych starej instalacji z Dockerem (brak zgody), to nie błąd
   case "$KOD" in
-    0|3) ;;
+    0) ;;
     *) die "Instalator Jarva zakończył się błędem (opis wyżej)." ;;
   esac
 }
@@ -261,7 +259,7 @@ main() {
   wersja
   kod
   instalator ${1+"$@"}
-  if [ "$DRY" = 1 ] || [ "$KOD" = 3 ]; then return 0; fi     # 3: stara flota pracuje dalej (opis wyżej)
+  if [ "$DRY" = 1 ]; then return 0; fi
   if [ "${JARVO_BEZ_PATH:-}" = 1 ]; then
     say "Gotowe. Polecenie: $ROOT/bin/jarvo (PATH bez zmian: JARVO_BEZ_PATH=1), np. $ROOT/bin/jarvo panel."
     return 0

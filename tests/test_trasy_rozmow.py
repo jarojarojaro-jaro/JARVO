@@ -446,8 +446,9 @@ def _klient(swiat):
 
 
 def _watki(swiat) -> list[str]:
+    """Rozmowy założone przez właściciela; stały wątek rozmówcy (Jarvo) powstaje sam i się nie liczy."""
     with sqlite3.connect(swiat.jarvo / "state" / "rozmowy.db") as c:
-        return [r[0] for r in c.execute("SELECT id FROM watki")]
+        return [r[0] for r in c.execute("SELECT id FROM watki WHERE rozmowca IS NULL")]
 
 
 @pytest.mark.parametrize("nowa", [True, False])

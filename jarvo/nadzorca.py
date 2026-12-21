@@ -2298,5 +2298,23 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def zrestartuj_brame(u: Uklad) -> str:
+    """Restart bramy Jarva przez nadzorcę, gdy brama działa pod nim. Wynik: "zrestartowana", "nie_dziala",
+    "bez_nadzorcy" (brama odpowiada, a nadzorcy nie ma) albo "blad: <powód>"."""
+    from . import instalator
+    stan, _ = instalator.stan_serwisu(u)
+    if stan is not None:
+        brama = instalator.usluga_nadzorcy(stan, "brama")
+        if brama.get("stan") in (None, "zatrzymana") and not brama.get("pid"):
+            return "nie_dziala"
+        try:
+            instalator.czekaj_na_tury(u)
+            polacz(u).restart("brama")
+        except BladNadzorcy as e:
+            return f"blad: {e}"
+        return "zrestartowana"
+    return "bez_nadzorcy" if brama_gotowa(u.dane) else "nie_dziala"
+
+
 if __name__ == "__main__":
     sys.exit(main())

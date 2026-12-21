@@ -1015,7 +1015,7 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
 
 
 def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
-    """Wszystkie ważne dzierżawy tur profilu (praca floty do `praca.json`, tury Telegrama na osi floty: `od` = start
+    """Wszystkie ważne dzierżawy tur profilu (praca floty do `praca.json`, obce tury na osi floty: `od` = start
     tury, część klucza wpisu osi)."""
     with _odczyt(state_db) as conn:
         rows = conn.execute("SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "

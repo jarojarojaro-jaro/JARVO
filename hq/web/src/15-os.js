@@ -241,10 +241,6 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- zdarzenie → stan
   function zastosujZdarzenie(s, typ, d, kursor) {
     if (!d) return s;
-    if (typ === "przebieg.lustro") {             // lustro do Telegrama nie doszło: znacznik pod odpowiedzią
-      const p = s.przebiegi[d.przebieg_id];
-      return p ? { ...s, przebiegi: { ...s.przebiegi, [p.id]: { ...p, lustro_nie: d.stan === "nie_doszlo" } } } : s;
-    }
     if (typ.startsWith("przebieg.")) {
       const przebiegi = przebieg(s.przebiegi, typ, d, kursor);
       return przebiegi === s.przebiegi ? s : { ...s, przebiegi };

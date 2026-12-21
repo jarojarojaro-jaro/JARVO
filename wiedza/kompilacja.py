@@ -25,8 +25,8 @@ i linki tylko z zakresu marki, notatki tylko w `brands/<marka>/` albo `agenci/<a
 `brands/` i `inspiracje/` (brand kit bez `typ`) nie są nadpisywane ani scalane.
 
 Uruchomienie: nadzorca Jarva co minutę (natywnie), a w bramie bez nadzorcy (VPS) hak wtyczki na tik dyspozytora
-kanbana (przy szkicach: najnowszy ≥ 5 min albo najstarszy ≥ 15 min; co noc, także nadrabiane po uśpieniu), przycisk
-w zakładce Wiedza i `jarvo wiedza kompiluj` (jarvo/wiedza_cli.py) wołają ten plik Pythonem z venvu Hermesa, bez basha
+kanbana (przy szkicach: najnowszy ≥ 5 min albo najstarszy ≥ 15 min; co noc, także nadrabiane po uśpieniu)
+i `jarvo wiedza kompiluj` (jarvo/wiedza_cli.py) wołają ten plik Pythonem z venvu Hermesa, bez basha
 (na Windows bash z Pythona to WSL). Ręcznie w kontenerze: python3 wiedza/kompilacja.py [--na-sucho] [--limit N].
 Model: zadanie pomocnicze Hermesa `jarvo_wiedza` (auxiliary.jarvo_wiedza.model, poziom frontier) w HERMES_HOME profilu
 `--profil` (domyślnie jarvo: gdy HERMES_HOME to katalog danych, main() przestawia go na <dane>/profiles/jarvo); kod

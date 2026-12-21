@@ -8,7 +8,7 @@
 
 Wynik: build/
   profiles/<agent>/   dystrybucja gotowa do `hermes profile install` / `update`
-  host/config.yaml    config profilu hosta (default): gateway, trasy Telegrama, kanban
+  host/config.yaml    config profilu hosta (default): gateway, kanban
   host/srodowisko.json  (tylko natywnie) zmienne bramy z buildu: HERMES_LOCAL_STT_COMMAND
   plugins/            jarvo-hq, jarvo-wiedza, jarvo-komputer, jarvo-przegladarka (browser_vault_new_login w każdym profilu,
                       komputer/przegladarka_plugin); natywnie także jarvo-zgody (tryby zgód, zgody/),
@@ -113,19 +113,14 @@ def read_env_file(path: Path | None) -> dict[str, str]:
             env[key.strip()] = value.strip().strip('"').strip("'")
     # zmienne środowiska procesu mają pierwszeństwo
     for key, value in os.environ.items():
-        if key.startswith(("JARVO_", "TELEGRAM_")):
+        if key.startswith("JARVO_"):
             env[key] = value
     return env
 
 
-def telegram_wlaczony(env: dict[str, str]) -> bool:
-    """Telegram jest poza obiegiem (decyzja właściciela 30.11: „tylko panel”), chyba że `JARVO_TELEGRAM=1`."""
-    return env.get("JARVO_TELEGRAM", "").strip() == "1"
-
-
 def bez_telegrama(env: dict[str, str]) -> dict[str, str]:
-    """Środowisko buildu bez TELEGRAM_*, gdy Telegram wyłączony: rutyny idą `local` (panel czyta je z crona), bez tras."""
-    return env if telegram_wlaczony(env) else {k: v for k, v in env.items() if not k.startswith("TELEGRAM_")}
+    """Środowisko buildu bez zmiennych TELEGRAM_*."""
+    return {k: v for k, v in env.items() if not k.startswith("TELEGRAM_")}
 
 
 # --------------------------------------------------------------------------- układ
@@ -529,42 +524,11 @@ def render_tokens(text: str, tokens: dict[str, str]) -> str:
     return text
 
 
-# temat General forum: Telegram adresuje go jako wątek 1 (Hermes nie wysyła message_thread_id=1, sesja tematu ma wątek "1")
-WATEK_OGOLNY = "1"
-# temat „UPDATES” grupy Jarvo HQ (`jarvo telegram tematy`): archiwum raportów rutyn do przeglądania
-TEMAT_AKTUALIZACJI = "UPDATES"
-
-
-def cel_watku(agent: fl.Agent, env: dict[str, str]) -> str:
-    """Wątek agenta w grupie Jarvo HQ jako cel dostarczania crona Hermesa: `telegram:<grupa>:<wątek>`, temat „general”
-    = `telegram:<grupa>:1`; pusto, gdy brak TELEGRAM_HQ_CHAT_ID albo TELEGRAM_TOPIC_<temat> (te same zmienne co trasy
-    w build_host). General z jawnym wątkiem 1 (18.11): cel bez wątku z `attach_to_session` każe Hermesowi zakładać
-    przy każdym przebiegu nowy temat „Hermes — <rutyna>” (cron/scheduler_delivery.py `_open_continuable_cron_thread`),
-    a z wątkiem 1 wiadomość idzie do General i trafia do sesji tematu JARVO (lustro `mirror_to_session`)."""
-    hq, temat = env.get("TELEGRAM_HQ_CHAT_ID", "").strip(), agent.telegram_topic.strip()
-    if not hq or not temat:
-        return ""
-    if temat.lower() == "general":
-        return f"telegram:{hq}:{WATEK_OGOLNY}"
-    watek = env.get(f"TELEGRAM_TOPIC_{temat.upper()}", "").strip()
-    return f"telegram:{hq}:{watek}" if watek else ""
-
-
-def cel_aktualizacji(env: dict[str, str]) -> str:
-    """Temat UPDATES grupy Jarvo HQ (`telegram:<grupa>:<wątek>`); pusto bez grupy albo tematu."""
-    hq, watek = env.get("TELEGRAM_HQ_CHAT_ID", "").strip(), env.get(f"TELEGRAM_TOPIC_{TEMAT_AKTUALIZACJI}", "").strip()
-    return f"telegram:{hq}:{watek}" if hq and watek else ""
-
-
 def base_tokens(fleet: fl.Fleet, agent: fl.Agent, runtime_build_dir: str, env: dict[str, str],
                 uklad: Uklad | None = None) -> dict[str, str]:
     """Tokeny @@…@@ profilu. Bez `uklad`: kontener z buildem pod `runtime_build_dir` (dawne wywołanie)."""
     shared = fleet.raw.get("shared", {})
-    owner = env.get("TELEGRAM_OWNER_ID", "").strip()
-    # dom Jarva (17.11): wątek orkiestratora w grupie Jarvo HQ (temat General), bez grupy DM właściciela,
-    # bez niego lokalnie; ten sam czat ustawia `jarvo telegram ustaw/tematy` jako TELEGRAM_HOME_CHANNEL bramy
-    home_deliver = cel_watku(fleet.agent(fleet.orchestrator), env) or (f"telegram:{owner}" if owner else "local")
-    aktualizacje = cel_aktualizacji(env)
+    home_deliver = "local"
     u = uklad or Uklad(build=runtime_build_dir)
     return {
         # model agenta: własny (pole `model`, dostawca z models.dostawcy z kluczem w tej instalacji) albo zestaw floty
@@ -583,22 +547,12 @@ def base_tokens(fleet: fl.Fleet, agent: fl.Agent, runtime_build_dir: str, env: d
         "AGENT": agent.name,
         **fl.tokeny_wlasciciela(fleet),       # @@WLASCICIEL@@…: tożsamość właściciela z nakładki (repo jest publiczne)
         "ORCHESTRATOR": fleet.orchestrator,
-        # cel dostarczania rutyn Jarva: jego dom (temat General grupy Jarvo HQ, bez grupy DM właściciela)
+        # cel dostarczania rutyn: lokalnie (panel czyta raporty z archiwum crona)
         "HOME_DELIVER": home_deliver,
-        # raporty rutyn Jarva (18.11): dom i kopia w temacie UPDATES (archiwum), gdy grupa ma ten temat
-        "ROUTINE_DELIVER": z_aktualizacjami(home_deliver, aktualizacje),
-        # rutyny agentów (nie Jarva): ich wątek w grupie Jarvo HQ, a bez grupy albo tematu jak HOME_DELIVER
-        "AGENT_DELIVER": cel_watku(agent, env) or home_deliver,
-        # raporty rutyn agenta: tylko jego wątek (25.11: kopia w UPDATES z profilu bez własnego połączenia Telegrama
-        # kończyła się „platform 'telegram' not configured/enabled”, bo trasa bramy łączy z profilem tylko jego wątek;
-        # archiwum raportów to i tak kanał „Aktualizacje” panelu)
-        "AGENT_ROUTINE_DELIVER": cel_watku(agent, env) or home_deliver,
+        "ROUTINE_DELIVER": home_deliver,
+        "AGENT_DELIVER": home_deliver,
+        "AGENT_ROUTINE_DELIVER": home_deliver,
     }
-
-
-def z_aktualizacjami(cel: str, aktualizacje: str) -> str:
-    """Cel raportu rutyny z kopią w temacie UPDATES (`deliver` Hermesa przyjmuje cele po przecinku)."""
-    return f"{cel},{aktualizacje}" if aktualizacje and cel not in ("local", aktualizacje) else cel
 
 
 # ------------------------------------------------------------------------ vendoring
@@ -956,16 +910,9 @@ def build_wiedza_plugin(out: Path) -> Path:
     shutil.copytree(fl.REPO_ROOT / "wiedza" / "plugin", out, ignore=COPY_IGNORE)
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "wiedza.py", out / "wiedza.py")
     shutil.copy2(fl.REPO_ROOT / "wiedza" / "kompilacja.py", out / "kompilacja.py")
-    # zakładka „Wiedza” w dashboardzie: manifest + trasy + logika już skopiowane z wiedza/plugin/dashboard; tu pakiet JS i style
-    import hqbuild
+    # API skarbca dla widoku Mózg w panelu HQ: manifest + trasy + logika już skopiowane z wiedza/plugin/dashboard
     dash = out / "dashboard"
-    (dash / "dist").mkdir(parents=True, exist_ok=True)
-    # graf rysuje wspólny shared/web/graf.js (ten sam kod co Mózg aplikacji HQ)
-    zapisz(dash / "dist" / "index.js", hqbuild.bundle_js(fl.REPO_ROOT / "wiedza" / "web" / "src",
-                                                          "Jarvo Wiedza: zakładka dashboardu Hermesa. Plik generowany przez scripts/build.py z wiedza/web/src/.",
-                                                          wspolne=(hqbuild.GRAF_WSPOLNY,)))
-    shutil.copy2(fl.REPO_ROOT / "wiedza" / "web" / "style.css", dash / "dist" / "style.css")
-    shutil.copy2(fl.REPO_ROOT / "hq" / "web" / "vendor" / "LICENSE-htm", dash / "dist" / "LICENSE-htm")
+    dash.mkdir(parents=True, exist_ok=True)
     # ochrona zapisu (CSRF): ten sam plik co w jarvo-hq, żeby obie wtyczki miały jedne reguły (tests/test_csrf.py)
     shutil.copy2(fl.REPO_ROOT / "hq" / "plugin" / "ochrona.py", dash / "ochrona.py")
     return out
@@ -1193,7 +1140,8 @@ def wiedza_fleet(fleet: fl.Fleet, profiles_out: Path) -> dict:
         sekcja, zmiany = ostatnie_zmiany(a.dir / "CHANGELOG.md")
         agents.append({"name": a.name, "short": a.hq_short or a.title, "handle": a.handle, "title": a.title, "emoji": a.emoji, "kind": a.kind,
                        "description": a.description, "room": a.hq_room, "label": a.hq_label or a.title,
-                       "telegram_topic": a.telegram_topic, "autonomy_max": a.autonomy_max, "komputer": a.komputer,
+                       "autonomy_max": a.autonomy_max, "komputer": a.komputer,
+                       "wlasny": bool(a.wlasny), "marka": a.marka or "",
                        "skills": skills,
                        "shared_skills": [opis_skilla(fl.SHARED_DIR / "skills" / n / "SKILL.md", znane) for n in wspolne],
                        "external_skills": [n for n in obce if n not in wspolne], "scripts": skrypty,
@@ -1289,38 +1237,14 @@ shutil.copy2(store, out)
 # ---------------------------------------------------------------------------- host
 
 def build_host(fleet: fl.Fleet, out: Path, env: dict[str, str], uklad: Uklad | None = None) -> list[str]:
-    """Config profilu hosta: gateway + multipleks + trasy Telegrama + dispatcher. Natywnie także program lektora
-    z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy)."""
+    """Config profilu hosta: gateway + multipleks + dispatcher (adapter Telegrama wyłączony). Natywnie także program
+    lektora z instalacji, wtyczka zgód, ustawienia bezpieczeństwa i host/srodowisko.json (HERMES_LOCAL_STT_COMMAND bramy)."""
     u = uklad or KONTENER
     notes: list[str] = []
     template = fl.REPO_ROOT / "profiles" / "_host" / "config.yaml"
     config = fl.load_yaml(template)
-    routes = []
-    owner = env.get("TELEGRAM_OWNER_ID", "").strip()
-    hq = env.get("TELEGRAM_HQ_CHAT_ID", "").strip()
-    wlaczony = telegram_wlaczony(env)
-    config.setdefault("platforms", {}).setdefault("telegram", {})["enabled"] = wlaczony
-    if owner:
-        routes.append({"name": "owner-dm", "platform": "telegram", "chat_id": owner, "profile": fleet.orchestrator})
-    elif wlaczony:
-        notes.append("Brak TELEGRAM_OWNER_ID: DM z botem nie zostanie skierowany do Jarva.")
-    if hq:
-        for a in fleet.active():
-            topic = a.telegram_topic
-            if not topic:
-                continue
-            if topic == "general":
-                routes.append({"name": f"hq-{a.name}", "platform": "telegram", "chat_id": hq, "profile": a.name})
-                continue
-            thread = env.get(f"TELEGRAM_TOPIC_{topic.upper()}", "").strip()
-            if thread:
-                routes.append({"name": f"hq-{a.name}", "platform": "telegram", "chat_id": hq,
-                               "thread_id": thread, "profile": a.name})
-            else:
-                notes.append(f"Brak TELEGRAM_TOPIC_{topic.upper()}: wątek {a.name} w Jarvo HQ nie ma trasy.")
-    elif wlaczony:
-        notes.append("Brak TELEGRAM_HQ_CHAT_ID: grupa „Jarvo HQ” nie ma tras (działa tylko DM).")
-    config.setdefault("gateway", {})["profile_routes"] = routes
+    config.setdefault("platforms", {}).setdefault("telegram", {})["enabled"] = False
+    config.setdefault("gateway", {})["profile_routes"] = []
     config["timezone"] = fleet.raw.get("shared", {}).get("timezone", "Europe/Warsaw")
     # host (gateway, zadania pomocnicze kanbana) używa dostawcy floty i jej najszybszego modelu
     config["model"] = {"provider": fleet.provider, "default": fleet.model_for("fast")}
@@ -1553,7 +1477,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cache", default=None, help="cache klonów źródeł skilli (domyślnie <out>/.cache)")
     ap.add_argument("--local-src", action="append", default=[],
                     help="nazwa=ścieżka: użyj lokalnego klonu źródła (musi być na commicie z locka)")
-    ap.add_argument("--env-file", default=None, help="plik z TELEGRAM_OWNER_ID, TELEGRAM_HQ_CHAT_ID, TELEGRAM_TOPIC_*")
+    ap.add_argument("--env-file", default=None, help="plik z ustawieniami JARVO_*")
     ap.add_argument("--wybor-modelu", default=None,
                     help="dostawca wybrany w aplikacji (<dane>/jarvo/state/dostawca-modeli.json, hq/plugin/mozg.py)")
     ap.add_argument("--uklad", choices=UKLADY, default="kontener",

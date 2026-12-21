@@ -26,7 +26,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Zmienne (opcjonalne): `JARVO_ROOT` (katalog instalacji, np. inny dysk; względny i z `~` zamieniany na pełną ścieżkę),
   `JARVO_REF` (gałąź, tag albo pełny SHA; domyślnie gałąź `stabilna`), `JARVO_TOKEN` (klucz do prywatnej kopii repo: tylko w nagłówku do
   api.github.com, instalator w Pythonie go nie dostaje), `JARVO_YES=1` (zgoda na przeniesienie danych starej
-  instalacji bez pytań), `JARVO_MIGRACJA=nie` (bez propozycji przeniesienia: próby obok starej floty),
+  instalacji bez pytań),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko
   w `<root>/bin`), `JARVO_LEKKA=1` (lekka instalacja: sam rdzeń, niżej „Lekka instalacja”), `JARVO_DODATKI` (dodatki
   lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
@@ -40,8 +40,8 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Polecenia: `jarvo` (rozmowa w terminalu, jak `jarvo chat`), `jarvo panel` (w sieci Tailscale: `jarvo panel siec
   on|off|status|wyloguj` i `jarvo panel klucz`, [HQ.md §2g](HQ.md#2g-panel-w-sieci-tailscale)), `jarvo status`, `jarvo doctor`, `jarvo up`,
   `jarvo down` (serwis stoi do `jarvo up`), `jarvo logs`, `jarvo autostart on|off|status`, `jarvo chat` (profil `jarvo`,
-  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo telegram`, `jarvo komputer`
-  (Komputer Jarva; `jarvo komputer rece` = ręce na Twoim ekranie, domyślnie wyłączone), `jarvo android`, `jarvo telefon`
+  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo komputer`
+  (Komputer Jarva), `jarvo android`, `jarvo telefon`
   (`on --phoneuse KATALOG`, `off`, `status`: telefon przez serwer MCP PHONEUSE dla Jarva, wszystkie narzędzia;
   docs/MOBILE.md), `jarvo version`, `jarvo help` oraz:
   - `jarvo update` (`--sprawdz`, `--ref REF`, `--json`): nowa wersja obok starej w `<program>/app/<sha12>`, instalator
@@ -49,23 +49,12 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
     flota widzi wersję przez stałe ścieżki `<program>/app/current` i `<program>/venvs/narzedzia` (dowiązanie, na
     Windows junction), przełączane razem z current.json i cofane przy powrocie, więc prompty i skille się nie zmieniają;
     zmienne JARVO_UPDATE_TIMEOUT (3600 s), JARVO_UPDATE_ROZGRZEWKA (120 s), JARVO_UPDATE_CHECK (3600 s, pomocnik);
-  - `jarvo uninstall` (`--all` z danymi i z kopią migracji `<root>/migracja` po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane i kopia migracji zostają);
-  - `jarvo migruj`: przeniesienie danych ze starej instalacji z Dockerem i WSL (docs/NATYWNIE.md, sekcja f).
+  - `jarvo uninstall` (`--all` z danymi po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane zostają).
 - Linux: polecenie `jarvo` działa w nowym terminalu dopiero po ponownym zalogowaniu (terminal w GNOME i KDE nie czyta
   `~/.profile`). Windows: Windows Terminal daje nowym kartom zmienne z chwili swojego startu, więc po instalacji
   zamknij wszystkie jego okna albo w otwartym oknie PowerShella wpisz
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
   (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>in\jarvo.cmd` działa zawsze.
-- **Stara instalacja z Dockerem albo WSL** (jarvo/migracja.py `wykryj`, tylko odczyt, bez startu WSL i Dockera): to samo
-  polecenie instaluje wersję natywną bez startu, autostartu i polecenia `jarvo`, potem przenosi dane (`jarvo migruj
-  --bez-startu`: rozbrojenie starej floty, kopia z sumą, próba bez sekretów, import, flota; pytanie o zgodę przed każdą
-  zmianą, `JARVO_YES=1` = zgoda), a dopiero wtedy zapisuje polecenie `jarvo`, autostart i uruchamia serwis. Nigdy dwie
-  floty naraz (jeden token Telegrama to jedna brama). Bez zgody instalator kończy się kodem 3: stara flota pracuje dalej,
-  wersja natywna stoi, a ponowne polecenie instalacji rusza przeniesienie od pierwszego niezrobionego etapu. Na Windowsie
-  stara instalacja zajmuje `%LOCALAPPDATA%\Jarvo` (dysk WSL w `wsl\`), więc bootstrap stawia natywną obok, w
-  `%LOCALAPPDATA%\Jarvo-natywnie` (uprawnienia starego katalogu bez zmian), a migracja podmienia stare `jarvo.cmd` na
-  polecenie tej instalacji. Po zakończonej migracji (`<stan>/migracja.json`) stara instalacja niczego już nie blokuje;
-  usuwa ją dopiero `jarvo migruj --sprzatanie` po okresie przejściowym.
 - Stara droga z Dockerem (sekcje niżej: `install.sh`, `install.ps1`, `bin/jarvo` w katalogu głównym repo) zostaje do
   usunięcia w następnym kroku etapu E13; serwer (VPS) dalej działa na obrazie (RUNBOOK.md).
 
@@ -88,7 +77,7 @@ Zmienna stoi przed `bash`, nie przed `curl` (inaczej dostaje ją tylko curl). Do
 (bootstrap pokazuje wtedy wiersz o lekkiej instalacji i polecenie instalatora; listę kroków instalator wypisuje przy
 prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybranego profilu).
 
-- **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
+- **Rdzeń:** Hermes z venvem (brama, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
   (`browser_exec`) działa na Google Chrome z systemu (`jarvo/chrome.py`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
@@ -109,7 +98,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 | Dodatek | Co daje | Części | Na dysku |
 |---|---|---|---|
-| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
+| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
@@ -137,7 +126,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 
 | Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
 |---|---|---|---|---|
-| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
+| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, kanban, panel HQ, wszyscy agenci | rdzeń |
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |

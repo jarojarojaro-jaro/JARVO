@@ -44,7 +44,7 @@ w panelu), a bez człowieka jest zablokowane. Pod YOLO wtyczka
 blokuje telefon w każdym profilu, tak jak computer_use.
 
 `on`, `off`, `przydziel` i `zabierz` robi tylko właściciel w swoim terminalu: wywołane przez proces Jarva (agent,
-rutyna, karta kanbana; znaczniki jak w jarvo/rece.py) kończą się odmową. `status` może każdy. Restart bramy
+rutyna, karta kanbana; znaczniki jak w jarvo/srodowisko.py) kończą się odmową. `status` może każdy. Restart bramy
 przerwałby pracę kart, więc przy karcie w toku (status `running` w kanban.db którejkolwiek tablicy,
 hq/plugin/prace.py karty_w_toku) zmiana czeka na następny restart bramy albo `jarvo update`.
 
@@ -69,8 +69,9 @@ if __package__ in (None, ""):                         # `python jarvo/telefon.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from jarvo import android, flota, przenosne, przy_uzyciu, sciezki, srodowisko  # noqa: E402
-from jarvo.rece import proces_floty, zrestartuj_brame  # noqa: E402
+from jarvo.nadzorca import zrestartuj_brame  # noqa: E402
 from jarvo.sciezki import WINDOWS, Uklad  # noqa: E402
+from jarvo.srodowisko import proces_floty  # noqa: E402
 from jarvo.stan import z_yaml  # noqa: E402
 
 STAN = "telefon.json"                                  # <stan>/telefon.json
@@ -339,7 +340,7 @@ def karty_w_toku(u: Uklad) -> list[dict]:
 
 
 def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
-    """Restart bramy jak w `jarvo komputer rece` (nadzorca), ale tylko bez kart w toku i bez pracy agentów: (wynik,
+    """Restart bramy przez nadzorcę, ale tylko bez kart w toku i bez pracy agentów: (wynik,
     szczegół). Wynik: zrestartowana | nie_dziala | bez_nadzorcy | karty | praca | nie_sprawdze | blad."""
     try:
         karty = karty_w_toku(u)

@@ -75,7 +75,7 @@ def test_szkielet_agenta_biznesowego_w_nakladce(kopia, tmp_path):
         assert (d / rel).is_file(), rel
 
     a = next(x for x in fl.load_fleet(kopia / "fleet.yaml", nakladka=n).agents if x.name == "jarvo-kwiaty")
-    assert (a.marka, a.kind, a.status, a.handle, a.telegram_topic) == ("kwiaty", "specialist", "planned", "kwiaty", "kwiaty")
+    assert (a.marka, a.kind, a.status, a.handle) == ("kwiaty", "specialist", "planned", "kwiaty")
     assert a.root == n.resolve() and a.dir == n.resolve() / "profiles" / "jarvo-kwiaty"
 
     # układ Jarva: SOUL.md sama postać, ZASADY.md procedury ze znacznikami protokołu i mapy, MAPA.md w sekcjach mapa.SEKCJE
@@ -88,7 +88,7 @@ def test_szkielet_agenta_biznesowego_w_nakladce(kopia, tmp_path):
     assert set(sekcje) <= set(fl._modul_mapy().SEKCJE) and "Biznesy" in sekcje and "Jarvo:RDZEN" in sekcje["Kim jestem"]
 
     cfg = fl.load_yaml(d / "config.yaml")
-    for plat in ("telegram", "api_server", "cron"):
+    for plat in ("api_server", "cron"):
         assert "computer_use" not in cfg["platform_toolsets"][plat]
     assert "jarvo telefon przydziel jarvo-kwiaty" in (d / "config.yaml").read_text(encoding="utf-8")
     assert "command_allowlist" not in cfg and "computer_use" not in cfg
@@ -160,9 +160,9 @@ def test_publiczny_tylko_na_zyczenie(kopia):
 
 
 def test_specjalista_bez_watku_telegrama(kopia):
-    """Wątek w grupie Jarvo HQ ma tylko Jarvo i agent biznesowy (decyzja 16.11): nowy specjalista bez telegram_topic."""
+    """Nowy specjalista i agent biznesowy nie dostają `telegram_topic`."""
     p = _uruchom(kopia, "--name", "jarvo-tlumacz", "--title", "Tłumacz")
     assert p.returncode == 0, p.stderr
-    assert next(a for a in fl.load_fleet(kopia / "fleet.yaml", nakladka=None).agents if a.name == "jarvo-tlumacz").telegram_topic == ""
+    assert "telegram_topic" not in (kopia / "fleet.yaml").read_text(encoding="utf-8")
     p = _uruchom(kopia, "--marka", "kwiaty", "--title", "X", "--publiczny")
-    assert next(a for a in fl.load_fleet(kopia / "fleet.yaml", nakladka=None).agents if a.name == "jarvo-kwiaty").telegram_topic == "kwiaty"
+    assert "telegram_topic" not in (kopia / "fleet.yaml").read_text(encoding="utf-8")

@@ -109,9 +109,8 @@ Mechanizm:
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
   z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
   pod YOLO ekran i telefon są zablokowane w każdym profilu;
-- rozmowa z agentem w panelu (rozmówca z `telegram_topic` we `fleet.yaml`, `@uchwyt`); rutyny z
-  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu; z opcją Telegrama
-  ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) także wątek agenta w grupie i DM z dopiskiem (np. „sklep”);
+- rozmowa z agentem w panelu (rozmówca: koordynator, agent prywatny albo biznesowy, `@uchwyt`); rutyny z
+  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu;
 - sekcja „Agenci biznesowi” w porannym briefie i przeglądzie tygodnia Jarva (lejek, szkice do zgody, rutyny, telefon,
   brand kit). Wysyła i publikuje tylko za „tak” właściciela;
 - obieg mózgu jak u Jarva (22.11, [PROFILE-SPEC.md §1](PROFILE-SPEC.md), [WIEDZA.md §2a](WIEDZA.md)): `SOUL.md` to postać
@@ -134,7 +133,7 @@ zakłada sam. Agenta biznesowego do publicznego repo nie zapisze (chyba że z `-
 `[a-z0-9-]+` i marki, która ma już agenta. Zakłada wpis z `marka`, profil w układzie Jarva: `SOUL.md` (postać), `ZASADY.md`
 (nic nie wychodzi bez „tak” właściciela ani bez linii `ZGODA WŁAŚCICIELA` na karcie, bez zimnych maili, telefonów i SMS-ów
 do firm (art. 398 PKE), RODO z minimum danych, wiedza tylko z `brands/<slug>/`: „to nie mój obszar, zapytaj Jarva”, zasada
-pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel, opcja Telegrama) i cronie, jedną wstrzymaną rutynę dnia
+pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel) i cronie, jedną wstrzymaną rutynę dnia
 (`@@AGENT_DELIVER@@`), 10 scenariuszy evals (w tym pytanie o cudzą markę i odmowa wysyłki bez zgody) i wpis ze wspólnym
 skillem `telefon` w `agents:` locka skilli nakładki (z `--publiczny`: `vendor/skills.lock.yaml`), bo każdy agent
 biznesowy dostaje telefon floty. Resztę wypisuje jako „Dalej”.
@@ -184,7 +183,7 @@ sprawę komuś, kogo w instalacji nie ma. Instalacja, która ma inżyniera floty
 opisuje go w `profiles/<orkiestrator>/MAPA.md` nakładki: linia w bloku `<!-- Jarvo:RDZEN -->` sekcji „Czego nie robię
 bez zgody” mówi, komu i gdzie Jarvo zleca (plik zleceń `<misje>/DLA-CLAUDE.md`), i trafia do jego promptu. Kod idzie
 za plikiem zleceń: gdy `<misje>/DLA-CLAUDE.md` istnieje, blokada zapisu w kodzie floty (`jarvo-zgody`) radzi zlecenie
-w tym pliku, rutyna „Nowe wersje” dopisuje do niego nowe wydania, a „start” w grupie Telegrama zleca wątki; bez pliku
+w tym pliku, a rutyna „Nowe wersje” dopisuje do niego nowe wydania; bez pliku
 nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny build nie ma w tekstach agentów słów
 „Operator”, „Claude Code” (jako inżynier floty) ani „DLA-CLAUDE”.
 
@@ -208,7 +207,7 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
   Aktualizacja zachowuje katalog wycofanej umiejętności, jeśli zawiera prywatną lub nadal używaną umiejętność. Bez źródła nie usuwa niczego.
   `jarvo doctor` porównuje profile z listą z budowy. Obecność plików i konfiguracji nie jest potwierdzeniem uruchomienia wtyczki w bramie.
 - **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
-  specjalistę z `telegram_topic` = slug (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
+  specjalistę z własną rozmową w panelu (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
   wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`
   (config, distribution) i protokół floty. Zły wpis wypada z ostrzeżeniem, build floty idzie dalej.
 - Usunięcie: wpis z `fleet.yaml` i `jarvo agent wdroz`; dane profilu w `<dane>/profiles` zostają.

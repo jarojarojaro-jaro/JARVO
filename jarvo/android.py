@@ -25,7 +25,7 @@ W kontenerze telefonem testowym był emulator Google albo Redroid w usłudze flo
         zaległe przywrócenia ustawień telefonu
 
 `on` i `ekran` (i akceptację licencji Google) robi tylko właściciel w swoim terminalu: wywołane przez proces Jarva
-(agent z terminalem, rutyna, karta kanbana; znaczniki jak w jarvo/rece.py) kończą się odmową. `off` i `status` może
+(agent z terminalem, rutyna, karta kanbana; znaczniki jak w jarvo/srodowisko.py) kończą się odmową. `off` i `status` może
 każdy. Testy wrogie Twórcy aplikacji zmieniają na chwilę ustawienia telefonu i przywracają je z dziennika przywróceń
 (`<stan>/android-przywroc.json`, profiles/jarvo-mobile/scripts/urzadzenie.py); czego test nie zdążył przywrócić,
 przywraca `on` i `off` (tym samym kodem urzadzenie.py z aktywnej wersji Jarva).
@@ -61,8 +61,8 @@ if __package__ in (None, ""):                         # `python jarvo/android.py
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from jarvo import przenosne, przy_uzyciu, sciezki, srodowisko  # noqa: E402
-from jarvo.rece import proces_floty  # noqa: E402
 from jarvo.sciezki import WINDOWS, Uklad  # noqa: E402
+from jarvo.srodowisko import proces_floty  # noqa: E402
 
 STAN = "android.json"                                  # <stan>/android.json: licencja, włączony, urządzenie, Wi-Fi
 PRZYWROCENIA = "android-przywroc.json"                 # <stan>/…: ustawienia telefonu do przywrócenia (urzadzenie.py)

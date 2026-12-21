@@ -51,7 +51,8 @@ def z_floty(dane: object) -> list[dict]:
             "emoji": a.get("emoji") or "", "rodzaj": a.get("kind") or "", "opis": a.get("description") or "",
             "opis_en": en.get("description") or "", "rola": a.get("rola") or "", "rola_en": en.get("rola") or "",
             "pokoj": a.get("room") or "", "model": a.get("model") or "", "autonomia": a.get("autonomy_max") or "",
-            "temat_tg": a.get("telegram_topic"), "wlasny": False, "test": False, "stan": "aktywny",
+            "marka": a.get("marka") or "", "wlasny": bool(a.get("wlasny")),
+            "temat_tg": None, "test": False, "stan": "aktywny",
         })
     return out
 
@@ -81,15 +82,19 @@ def testowi(dane: object, zajete: set[str]) -> list[dict]:
 
 
 def rozmowcy_floty(lista: list[dict]) -> list[dict]:
-    """Rozmówcy z floty i nakładki (centrum §1): agent z niepustym `telegram_topic`. Koordynator (temat General)
-    stoi na miejscu 1, pozostali od 10 w kolejności floty; wpisy sesji mają własne `panel.kolejnosc`."""
+    """Rozmówcy z floty i nakładki: koordynator (`jarvo`), agenci prywatni (`wlasny`) i agenci biznesowi (`marka`).
+    Koordynator stoi na miejscu 1, pozostali od 10 w kolejności floty."""
     out = []
-    for i, a in enumerate(x for x in lista if x.get("temat_tg") and not x.get("test")):
+    kandydaci = [x for x in lista if not x.get("test")
+                 and (x.get("name") == "jarvo" or x.get("rodzaj") == "orchestrator"
+                      or x.get("wlasny") or x.get("marka"))]
+    for i, a in enumerate(kandydaci):
+        jest_koord = a.get("name") == "jarvo" or a.get("rodzaj") == "orchestrator"
         out.append({"klucz": f"f:{a['name']}", "zrodlo": "flota", "zaplecze": "hermes", "profil": a["name"],
                     "nazwa": a["nazwa"], "nazwa_en": a.get("nazwa_en") or a["nazwa"],
                     "opis": a.get("rola") or a.get("opis") or "", "opis_en": a.get("rola_en") or a.get("opis_en") or "",
-                    "temat": a["temat_tg"], "pokoj": a.get("pokoj") or "",
-                    "kolejnosc": 1 if a["temat_tg"] == "general" else 10 + i, "potwierdzenia": False, "blad": ""})
+                    "temat": "", "pokoj": a.get("pokoj") or "",
+                    "kolejnosc": 1 if jest_koord else 10 + i, "potwierdzenia": False, "blad": ""})
     return out
 
 
@@ -167,6 +172,6 @@ class Agenci:
         return bool(a and a["test"] and self.e2e())
 
     def rozmowcy(self, wpisy_sesji: list[dict] | None = None) -> list[dict]:
-        """Rozmówcy panelu: flota z tematem Telegrama i wpisy sesji omp, posortowani po `kolejnosc` (D7)."""
+        """Rozmówcy panelu: koordynator, agenci prywatni i biznesowi oraz wpisy sesji omp, posortowani po `kolejnosc`."""
         lista = rozmowcy_floty(self.lista()) + rozmowcy_sesji(wpisy_sesji or [])
         return sorted(lista, key=lambda r: (r["kolejnosc"], r["klucz"]))

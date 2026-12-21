@@ -178,7 +178,7 @@ def _usun_dowiazanie(p: Path) -> None:
 def ustaw_dowiazanie(link: Path, cel: Path) -> bool:
     """Stała ścieżka `link` do katalogu `cel`. POSIX: dowiązanie symboliczne, względne, gdy oba leżą w tym samym
     katalogu (przeniesiony korzeń instalacji działa dalej), podmienione atomowo (nowe obok i os.replace). Windows:
-    junction (_winapi.CreateJunction, jak migracja.py: bez administratora i trybu dewelopera, których wymaga dowiązanie
+    junction (_winapi.CreateJunction: bez administratora i trybu dewelopera, których wymaga dowiązanie
     symboliczne); katalogu nie da się nadpisać, więc podmiana to dwie zmiany nazwy i przez tę chwilę ścieżki nie ma
     (nieudana druga przywraca stary junction). Resztki przerwanej podmiany (`.<nazwa>.nowy`, `.<nazwa>.stary`) znikają
     przy następnej. True = zmieniono; ten sam cel = nic. W miejscu `link` zwykły plik albo katalog: FileExistsError

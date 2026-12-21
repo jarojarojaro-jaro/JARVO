@@ -11,8 +11,8 @@ Postacie:
     RDZEN i zwarte GEN `sciezki` i `harmonogram`, bez dat i liczników (stabilny prefiks, cache dostawcy). Zespół rdzenia
     to roster z SOUL (fleetlib.render_roster_summary), więc rdzeń go nie powtarza;
   - notatka(): notatka `jarvo/jak działa jarvo` w skarbcu (zasiew): wszystko, z pełnymi blokami GEN i datą źródła.
-Funkcje rdzen(), notatka() i render_*() są czyste (bez wejścia-wyjścia); zadania_cron_profili(), timery_systemd()
-i watki_telegrama() czytają stan maszyny dla zasiewu.
+Funkcje rdzen(), notatka() i render_*() są czyste (bez wejścia-wyjścia); zadania_cron_profili() i timery_systemd()
+czytają stan maszyny dla zasiewu.
 """
 from __future__ import annotations
 
@@ -116,10 +116,9 @@ def _klucz_czasu(kiedy: str) -> tuple:
 
 # ------------------------------------------------------------------------------------------------ bloki GEN
 
-def render_harmonogram(cron: list[dict], timery: list[dict] | None = None, watki: dict | None = None, zwarty: bool = False) -> str:
+def render_harmonogram(cron: list[dict], timery: list[dict] | None = None, zwarty: bool = False) -> str:
     """Zadania cron (nazwa, kiedy, agent, wlaczona, dostarczanie) i timery systemd usera (opis, kiedy, usługa).
-    Zwarty (rdzeń): tylko włączone zadania, linia „czas: nazwa (agent)”. Pełny: także wstrzymane, dostarczanie po
-    nazwie wątku Telegrama (`watki`: numer wątku → nazwa) i timery."""
+    Zwarty (rdzeń): tylko włączone zadania, linia „czas: nazwa (agent)”. Pełny: także wstrzymane, dostarczanie i timery."""
     linie = []
     for z in sorted(cron, key=lambda z: (_klucz_czasu(z.get("kiedy", "")), str(z.get("nazwa") or ""))):
         if zwarty and not z.get("wlaczona", True):
@@ -132,7 +131,7 @@ def render_harmonogram(cron: list[dict], timery: list[dict] | None = None, watki
         dodatki = [f"`{agent}`"] if agent else []
         if not z.get("wlaczona", True):
             dodatki.append("wstrzymana")
-        if (gdzie := _dostarczanie(str(z.get("dostarczanie") or ""), watki or {})):
+        if (gdzie := _dostarczanie(str(z.get("dostarczanie") or ""))):
             dodatki.append(gdzie)
         linie.append(linia + (f" ({', '.join(dodatki)})" if dodatki else ""))
     if timery and not zwarty:
@@ -143,24 +142,14 @@ def render_harmonogram(cron: list[dict], timery: list[dict] | None = None, watki
     return "\n".join(linie)
 
 
-def _dostarczanie(deliver: str, watki: dict) -> str:
-    """`telegram:<chat>:<wątek>,…` → „Telegram: <nazwa wątku>, …” (state/telegram-grupy.json); `local` → „panel”."""
+def _dostarczanie(deliver: str) -> str:
+    """`local` → „panel”; inny cel po nazwie bez identyfikatora czatu."""
     cele = []
     for c in (x.strip() for x in deliver.split(",") if x.strip()):
-        czesci = c.split(":")
-        if czesci[0] == "telegram":
-            watek = czesci[2] if len(czesci) > 2 else ""
-            nazwa = watki.get(watek) if watek else "rozmowa z właścicielem"
-            if nazwa and nazwa not in cele:
-                cele.append(nazwa)
-        elif c == "local":
-            cele.append("panel")
-        else:
-            cele.append(czesci[0])
-    telegram = any(c.strip().startswith("telegram") for c in deliver.split(","))
-    if not cele:
-        return "Telegram" if telegram else ""                  # nieznany wątek: bez numeru, który nic nie mówi
-    return ("Telegram: " if telegram else "") + ", ".join(cele)
+        nazwa = "panel" if c == "local" else c.split(":")[0]
+        if nazwa and nazwa not in cele:
+            cele.append(nazwa)
+    return ", ".join(cele)
 
 
 def render_sciezki(sciezki: dict[str, str], zwarty: bool = False) -> str:
@@ -287,30 +276,6 @@ def zadania_cron_profili(profile: Path) -> list[dict]:
             out.append({"nazwa": str(z.get("name") or z.get("id") or ""), "kiedy": kiedy, "agent": plik.parent.parent.name,
                         "wlaczona": bool(z.get("enabled", True)) and z.get("state") != "paused",
                         "dostarczanie": str(z.get("deliver") or "")})
-    return out
-
-
-WATEK_OGOLNY = ("1", "JARVO")      # temat General grupy Jarvo HQ (jarvo/wiedza_cli.py NAZWA_OGOLNEGO, WATEK_OGOLNY)
-
-
-def watki_telegrama(plik: Path, srodowisko: dict | None = None) -> dict[str, str]:
-    """Numer wątku → nazwa tematu jak w `jarvo telegram status`: 1 = JARVO (General), zmienne TELEGRAM_TOPIC_<KLUCZ>
-    środowiska (bramy, instalatora) = KLUCZ, a poza nimi tematy z state/telegram-grupy.json (nazwa wielkimi). Plików
-    .env nie czytamy; nieznany wątek nie dostaje nazwy (render pisze wtedy samo „Telegram”)."""
-    out: dict[str, str] = {}
-    try:
-        dane = json.loads(Path(plik).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        dane = {}
-    for g in (dane.get("grupy") or {}).values() if isinstance(dane, dict) else []:
-        for numer, w in (g.get("watki") or {}).items() if isinstance(g, dict) else []:
-            if isinstance(w, dict) and w.get("nazwa"):
-                out[str(numer)] = str(w["nazwa"]).upper()
-    env = os.environ if srodowisko is None else srodowisko
-    for klucz, wartosc in env.items():
-        if klucz.startswith("TELEGRAM_TOPIC_") and str(wartosc).strip().isdigit():
-            out[str(wartosc).strip()] = klucz.removeprefix("TELEGRAM_TOPIC_")
-    out[WATEK_OGOLNY[0]] = WATEK_OGOLNY[1]
     return out
 
 
