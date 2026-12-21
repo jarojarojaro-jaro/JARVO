@@ -695,9 +695,10 @@ mod testy {
         assert_eq!(safe_path("", &roots).unwrap(), None);
         let alias = "/opt/data/jarvo/workspaces/agent/out/blog/index.html";
         assert_eq!(safe_path(alias, &roots).unwrap(), Some(prawdziwy.clone()));
+        let katalog_out = ws.join("out");
         assert_eq!(
             site_root(&prawdziwy, &roots).unwrap(),
-            system::pathlib(system::realpath(out.as_os_str()).unwrap().as_os_str())
+            system::pathlib(system::realpath(katalog_out.as_os_str()).unwrap().as_os_str())
         );
         let gleboko = ws
             .join("site")
