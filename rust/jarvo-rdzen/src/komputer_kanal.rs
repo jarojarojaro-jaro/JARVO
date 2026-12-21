@@ -657,7 +657,7 @@ impl Strumien {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn gniazdo_lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<std::os::unix::net::UnixStream>>> {
         self.gniazdo.lock().unwrap_or_else(|e| e.into_inner())
     }
