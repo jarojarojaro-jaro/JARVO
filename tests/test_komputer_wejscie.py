@@ -12,7 +12,6 @@ import json
 import os
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -86,10 +85,6 @@ class Dostepnosc:
         return None
 
 
-def _wolno_wznowic(uid: int) -> bool:
-    return uid in (0, os.getuid())
-
-
 class _SesjaTestowa(wejscie.Sesja):
     def do_sterownika(self, wiadomosc: dict) -> None:
         if self.sterownik is None:
@@ -105,13 +100,15 @@ class _SesjaTestowa(wejscie.Sesja):
 
 
 class _SerwerTestowy:
-    """Lokalny serwer testowy owijający wspólne klasy `wejscie` (Sesja, Ekran, Dziennik)."""
+    """Lokalny serwer testowy owijający wspólne klasy `wejscie` (Sesja, Ekran, Dziennik). Autoryzacja tokenem
+    właściciela w `WejscieNatywne` ma osobny test w `tests/test_komputer_natywny.py`."""
 
     def __init__(self, cua: str, ster_sock: str, cmd_sterownika: list[str]) -> None:
         self.cua, self.ster_sock, self.cmd_sterownika = cua, ster_sock, cmd_sterownika
         self.dziennik = wejscie.Dziennik()
         self.ekran = wejscie.Ekran(wejscie.Dostepnosc())
         self.sesje: set[wejscie.Sesja] = set()
+        self.jako_wlasciciel = True
         self._lock = threading.Lock()
         self._koniec = threading.Event()
 
@@ -163,16 +160,8 @@ class _SerwerTestowy:
             except json.JSONDecodeError:
                 polecenie = {}
             co = polecenie.get("polecenie") if isinstance(polecenie, dict) else None
-            _, uid, _ = struct.unpack("3i", klient.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
-                                                               struct.calcsize("3i")))
-            if co == "wznow" and not _wolno_wznowic(uid):
-                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "odmowa", "zasada": "wznow_z_floty", "uid": uid})
-                klient.sendall((json.dumps({"ok": False, "wstrzymane": self.ekran.wstrzymane,
-                                            "blad": "wznowić może tylko właściciel: jarvo komputer wznow"},
-                                           ensure_ascii=False) + "\n").encode())
-                return
             if co == "pauza":
-                kto = "wlasciciel" if _wolno_wznowic(uid) else "flota"
+                kto = "wlasciciel" if self.jako_wlasciciel else "flota"
                 if not (kto == "flota" and self.ekran.pauza and self.ekran.pauza["kto"] == "wlasciciel"):
                     self.ekran.ustaw_pauze(True, polecenie.get("powod", ""), kto)
                 self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "pauza", "kto": kto})
@@ -479,11 +468,6 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
     assert wejscie.Ekran(Dostepnosc()).wstrzymane
     assert kod(k.narzedzie("click", {"element_token": "s1:2"})) == "wstrzymane"
     assert kod(k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})) == "ok"
-    # agent floty (inny uid) pauzy nie zdejmie
-    with monkeypatch.context() as m:
-        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
-        odp = ster(komputer.ster, "wznow")
-    assert odp["ok"] is False and odp["wstrzymane"] is True and "jarvo komputer wznow" in odp["blad"]
     assert ster(komputer.ster, "wznow")["wstrzymane"] is False and not os.path.exists(wejscie.PAUZA)
 
     Dostepnosc.fokus_pola = {"rola": "entry", "nazwa": "Uwagi"}
@@ -496,7 +480,7 @@ def test_pauza_limit_i_dziennik(komputer, monkeypatch):
     wpisy = ster(komputer.ster, "dziennik", n=200)["wpisy"]
     decyzje = {w["decyzja"] for w in wpisy}
     assert {"pauza", "wznow", "wstrzymane", "tak", "odmowa", "ukryte"} <= decyzje
-    assert any(w.get("zasada") == "limit" for w in wpisy) and any(w.get("zasada") == "wznow_z_floty" for w in wpisy)
+    assert any(w.get("zasada") == "limit" for w in wpisy)
     plik = open(wejscie.DZIENNIK, encoding="utf-8").read()
     assert "Proszę o fakturę" not in plik and KLUCZ not in plik and '"znaki": 16' in plik
     assert ster(komputer.ster, "co?")["ok"] is False
@@ -511,19 +495,18 @@ def test_prosba_jarva_to_pauza_z_powodem(komputer, monkeypatch):
     k.rpc("initialize")
     k.narzedzie("get_window_state", {"pid": 7, "window_id": 3})
     with monkeypatch.context() as m:
-        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+        m.setattr(komputer.wejscie, "jako_wlasciciel", False)
         odp = ster(komputer.ster, "pauza", powod="Zaloguj się do panelu\nsklepu, klucz " + KLUCZ)
         assert odp["pauza"]["kto"] == "flota" and "\n" not in odp["pauza"]["powod"]
         assert KLUCZ not in json.dumps(odp) and odp["pauza"]["opis"].startswith("Jarvo czeka na właściciela: Zaloguj")
         w = k.narzedzie("click", {"element_token": "s1:2"})
         assert kod(w) == "wstrzymane" and "Zaloguj się do panelu" in w["content"][0]["text"]
         assert w["structuredContent"]["next_step"] == "wait_for_owner"
-        assert ster(komputer.ster, "wznow")["wstrzymane"] is True
     assert "Zaloguj" not in open(wejscie.DZIENNIK, encoding="utf-8").read()       # powód tylko w stanie, nie w dzienniku
     # pauzy właściciela flota nie nadpisze swoją prośbą
     ster(komputer.ster, "pauza", powod="przerwa")
     with monkeypatch.context() as m:
-        m.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+        m.setattr(komputer.wejscie, "jako_wlasciciel", False)
         assert ster(komputer.ster, "pauza", powod="inna prośba")["pauza"]["kto"] == "wlasciciel"
     assert ster(komputer.ster, "stan")["pauza"]["opis"] == "właściciel zatrzymał Komputer: przerwa"
     assert ster(komputer.ster, "wznow")["wstrzymane"] is False and "pauza" not in ster(komputer.ster, "stan")
@@ -627,7 +610,7 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     spec.loader.exec_module(pl)
     monkeypatch.setenv("JARVO_ROOT", str(komputer.sciezka))
     monkeypatch.setattr(pl, "adres_natywny", lambda _root: komputer.ster)
-    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)         # agent we flocie, nie właściciel
+    monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)         # agent we flocie, nie właściciel
     narzedzia = []
 
     class Ctx:
@@ -658,9 +641,9 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     wpisy = json.loads(obsluz({"akcja": "dziennik", "n": 5}))["wpisy"]
     assert wpisy and wpisy[-1]["decyzja"] == "pauza" and wpisy[-1]["kto"] == "flota" and len(wpisy) <= 5
     assert json.loads(obsluz({"akcja": "dziennik", "n": True}))["ok"]            # zła liczba → domyślne 20
-    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: True)
+    monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", True)
     ster(komputer.ster, "pauza", powod="przerwa")                               # właściciel zatrzymał wcześniej
-    monkeypatch.setattr(sys.modules[__name__], "_wolno_wznowic", lambda uid: False)
+    monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "kliknij Zapłać w oknie Komputera"}))
     assert odp["kto_wstrzymal"] == "właściciel" and odp["dalej"].startswith("Właściciel już wstrzymał")
     monkeypatch.setattr(pl, "adres_natywny", lambda _root: os.path.join(komputer.sciezka, "brak.sock"))

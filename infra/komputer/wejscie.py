@@ -22,6 +22,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import okna  # noqa: E402
@@ -741,7 +742,7 @@ class Sesja:
     licznik = 0
     DOSTEPNE = zasady.DOSTEPNE                      # narzędzia, które sesja pokazuje w tools/list i zapamiętuje
 
-    def __init__(self, gniazdo: socket.socket, wejscie: "Wejscie") -> None:
+    def __init__(self, gniazdo: socket.socket, wejscie: Any) -> None:
         Sesja.licznik += 1
         self.nr = Sesja.licznik
         self.gniazdo, self.wejscie = gniazdo, wejscie
