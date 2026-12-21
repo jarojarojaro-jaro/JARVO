@@ -50,8 +50,17 @@ struct Drzewo {
 }
 
 impl Drzewo {
+    /// Wspólny potok zachowuje kolejność zapisów jak stderr=subprocess.STDOUT.
+    fn start_razem(cmd: &mut Command, konsola: bool) -> io::Result<(Self, io::PipeReader)> {
+        let (odczyt, zapis) = io::pipe()?;
+        cmd.stdout(zapis.try_clone()?).stderr(zapis);
+        let drzewo = Self::start(cmd, konsola);
+        // Command zachowuje uchwyty do ponownego użycia. Czytelnik musi dostać EOF.
+        cmd.stdout(Stdio::inherit()).stderr(Stdio::inherit());
+        Ok((drzewo?, odczyt))
+    }
+
     fn start(cmd: &mut Command, _konsola: bool) -> io::Result<Self> {
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -128,25 +137,53 @@ pub fn wynik<E>(
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
     sen: &mut dyn FnMut(f64) -> Result<(), E>,
 ) -> Result<io::Result<Option<Output>>, E> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut drzewo = match Drzewo::start(cmd, konsola) {
         Ok(d) => d,
         Err(e) => return Ok(Err(e)),
     };
     let out = czytaj(drzewo.dziecko.stdout.take().unwrap());
     let err = czytaj(drzewo.dziecko.stderr.take().unwrap());
+    zbierz(drzewo, (out, Some(err)), limit, po_wyjsciu, przerwanie, sen)
+}
+
+/// Jak `wynik`, ale oba strumienie trafiają do `stdout` w kolejności zapisu.
+pub fn wynik_razem<E>(
+    cmd: &mut Command,
+    limit: Duration,
+    konsola: bool,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<io::Result<Option<Output>>, E> {
+    let (drzewo, odczyt) = match Drzewo::start_razem(cmd, konsola) {
+        Ok(d) => d,
+        Err(e) => return Ok(Err(e)),
+    };
+    zbierz(drzewo, (czytaj(odczyt), None), limit, None, przerwanie, &mut spij)
+}
+
+type Odczyt = thread::JoinHandle<io::Result<Vec<u8>>>;
+
+fn zbierz<E>(
+    mut drzewo: Drzewo,
+    (out, err): (Odczyt, Option<Odczyt>),
+    limit: Duration,
+    po_wyjsciu: Option<Duration>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    sen: &mut dyn FnMut(f64) -> Result<(), E>,
+) -> Result<io::Result<Option<Output>>, E> {
     let start = Instant::now();
     let mut koniec = None;
     loop {
         przerwanie()?;
         match drzewo.dziecko.try_wait() {
             Ok(Some(status)) => {
-                if out.is_finished() && err.is_finished() {
+                if out.is_finished() && err.as_ref().is_none_or(Odczyt::is_finished) {
                     drzewo.zakonczone = true;
-                    let zbierz = |w: thread::JoinHandle<io::Result<Vec<u8>>>| {
-                        w.join().map_err(|_| io::Error::other("błąd odczytu potoku"))?
-                    };
-                    return Ok(zbierz(out)
-                        .and_then(|stdout| zbierz(err).map(|stderr| Some(Output { status, stdout, stderr }))));
+                    let wynik = |w: Odczyt| w.join().map_err(|_| io::Error::other("błąd odczytu potoku"))?;
+                    return Ok(wynik(out).and_then(|stdout| {
+                        let stderr = err.map(wynik).transpose()?.unwrap_or_default();
+                        Ok(Some(Output { status, stdout, stderr }))
+                    }));
                 }
                 if let Some(czas) = po_wyjsciu {
                     let od = koniec.get_or_insert_with(Instant::now);
@@ -224,13 +261,9 @@ pub fn strumien<E: From<Blad>>(
     przemilcz: &mut dyn FnMut(&str) -> Result<bool, E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
-    let mut drzewo = Drzewo::start(cmd, konsola).map_err(|e| blad_startu(cmd, e, None))?;
+    let (mut drzewo, odczyt) = Drzewo::start_razem(cmd, konsola).map_err(|e| blad_startu(cmd, e, None))?;
     let (tx, rx) = mpsc::channel();
-    let tx2 = tx.clone();
-    let stdout = drzewo.dziecko.stdout.take().unwrap();
-    let stderr = drzewo.dziecko.stderr.take().unwrap();
-    thread::spawn(move || czytaj_linie(stdout, tx));
-    thread::spawn(move || czytaj_linie(stderr, tx2));
+    thread::spawn(move || czytaj_linie(odczyt, tx));
     let mut ogon = VecDeque::new();
     let mut postep: Option<Instant> = None;
     let mut koniec = None;
@@ -289,6 +322,24 @@ mod testy {
             rx.into_iter().collect::<io::Result<Vec<_>>>().unwrap(),
             ["a", "b", "c", ""]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kolejnosc_zapisow_przy_wspolnym_potoku() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo a; echo b >&2; echo c; exit 3"]);
+        let out = wynik_razem::<Blad>(&mut cmd, Duration::from_secs(5), false, &mut || Ok(()))
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(kod(out.status), 3);
+        assert_eq!(out.stdout, b"a\nb\nc\n");
+        assert!(out.stderr.is_empty());
+        let log = &mut |_: &str| Ok(());
+        let (kod, ogon) = strumien::<Blad>(&mut cmd, false, log, &mut |_| Ok(false), &mut || Ok(())).unwrap();
+        assert_eq!(kod, 3);
+        assert_eq!(ogon, ["a", "b", "c"]);
     }
 
     #[cfg(unix)]
