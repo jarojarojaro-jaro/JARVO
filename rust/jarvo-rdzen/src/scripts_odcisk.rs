@@ -137,13 +137,13 @@ impl Iterator for KodyUnikodu<'_> {
             0xF0..=0xF4 => 4,
             _ => 0,
         };
-        if dlugosc > 0 && self.i + dlugosc <= self.bajty.len() {
-            if let Ok(tekst) = std::str::from_utf8(&self.bajty[self.i..self.i + dlugosc]) {
-                if let Some(znak) = tekst.chars().next() {
-                    self.i += dlugosc;
-                    return Some(u32::from(znak));
-                }
-            }
+        if dlugosc > 0
+            && self.i + dlugosc <= self.bajty.len()
+            && let Ok(tekst) = std::str::from_utf8(&self.bajty[self.i..self.i + dlugosc])
+            && let Some(znak) = tekst.chars().next()
+        {
+            self.i += dlugosc;
+            return Some(u32::from(znak));
         }
         self.i += 1;
         Some(0xDC00 + u32::from(b0))
@@ -191,7 +191,10 @@ struct SkladoweSciezki<'a> {
 fn skladowe_sciezki(p: &Path) -> SkladoweSciezki<'_> {
     let b = system::bajty(p.as_os_str());
     if b.first() != Some(&b'/') {
-        return SkladoweSciezki { korzen: None, reszta: b };
+        return SkladoweSciezki {
+            korzen: None,
+            reszta: b,
+        };
     }
     if b.get(1) != Some(&b'/') || b.get(2) == Some(&b'/') {
         SkladoweSciezki {
@@ -322,7 +325,7 @@ fn zakoduj_rel(rel: &OsStr) -> Result<Cow<'_, [u8]>, (usize, usize)> {
     }
     let mut kody = KodyUnikodu::nowy(bajty).peekable();
     let mut pozycja = 0usize;
-    while let Some(znak) = kody.next() {
+    for znak in kody.by_ref() {
         if (0xD800..=0xDFFF).contains(&znak) {
             let start = pozycja;
             pozycja += 1;
@@ -353,10 +356,7 @@ fn zakoduj_rel(rel: &OsStr) -> Result<Cow<'_, [u8]>, (usize, usize)> {
     let mut pozycja = 0usize;
     while i < szerokie.len() {
         let u = szerokie[i];
-        if (0xD800..=0xDBFF).contains(&u)
-            && i + 1 < szerokie.len()
-            && (0xDC00..=0xDFFF).contains(&szerokie[i + 1])
-        {
+        if (0xD800..=0xDBFF).contains(&u) && i + 1 < szerokie.len() && (0xDC00..=0xDFFF).contains(&szerokie[i + 1]) {
             i += 2;
             pozycja += 1;
             continue;
@@ -449,9 +449,7 @@ pub fn pliki_z_przerwaniem(
             }
         }
     }
-    wynik.sort_by(|(ra, pa), (rb, pb)| {
-        porownaj_tekst(ra, rb).then_with(|| porownaj_sciezki(pa, pb))
-    });
+    wynik.sort_by(|(ra, pa), (rb, pb)| porownaj_tekst(ra, rb).then_with(|| porownaj_sciezki(pa, pb)));
     Ok(wynik)
 }
 
@@ -658,7 +656,7 @@ mod testy {
         odcisk_z_przerwaniem(sciezki, &mut || Ok(()))
     }
 
-    fn main(argv0: &str, argv: &[&str]) -> Result<WynikMain, Blad> {
+    fn main(argv0: &str, argv: &[&str]) -> Result<WynikMain, BladOdcisku> {
         let argumenty: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
         main_z_przerwaniem(argv0, &argumenty, &mut || Ok(()))
     }

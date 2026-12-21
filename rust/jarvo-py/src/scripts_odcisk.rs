@@ -3,7 +3,6 @@
 use std::io;
 use std::path::PathBuf;
 
-use jarvo_rdzen::Blad;
 use jarvo_rdzen::scripts_odcisk as rdzen;
 use pyo3::exceptions::{PySystemExit, PyUnicodeEncodeError};
 use pyo3::prelude::*;
@@ -45,7 +44,7 @@ fn wyjatek_odcisku(py: Python<'_>, blad: rdzen::BladOdcisku) -> PyErr {
         rdzen::BladOdcisku::Kodowanie { tekst, start, koniec } => {
             let obiekt = match tekst.into_pyobject(py) {
                 Ok(obiekt) => obiekt,
-                Err(niemozliwe) => match niemożliwe {},
+                Err(niemozliwe) => match niemozliwe {},
             };
             let typ = py.get_type::<PyUnicodeEncodeError>();
             match typ.call1(("utf-8", obiekt, start, koniec, "surrogates not allowed")) {
@@ -96,7 +95,7 @@ fn pliki<'py>(py: Python<'py>, sciezki: &Bound<'py, PyAny>) -> PyResult<Bound<'p
         .map(|(rel, p)| -> PyResult<Bound<'py, PyAny>> {
             let rel = match rel.into_pyobject(py) {
                 Ok(rel) => rel,
-                Err(niemozliwe) => match niemożliwe {},
+                Err(niemozliwe) => match niemozliwe {},
             };
             Ok(PyTuple::new(py, [rel.into_any(), sciezka_py(py, p)?])?.into_any())
         })
