@@ -1855,13 +1855,7 @@ pub fn rodzic_procesu(pid: i64) -> i64 {
 pub fn terminal_w_tle(pid: &Value, przerwanie: Przerwanie<'_>) -> Result<bool, Blad> {
     let dom = system::dom()?;
     let zapas = dom.join(".local").join("bin").join("tmux");
-    let tmux = system::ktory(OsStr::new("tmux"), None).or_else(|| {
-        if is_file(&zapas) {
-            Some(zapas.into_os_string())
-        } else {
-            None
-        }
-    });
+    let tmux = system::ktory(OsStr::new("tmux"), None).or_else(|| is_file(&zapas).then(|| zapas.into_os_string()));
     let Some(tmux) = tmux else {
         return Ok(false);
     };
@@ -2564,7 +2558,7 @@ pub fn silnik_skrzynki(w: &Wpis) -> Result<Value, Blad> {
     );
     if let Some(i) = d
         .get("omp_wie_do")
-        .filter(|v| !matches!(v, Value::Bool(_)))
+        .filter(|v| !matches!(**v, Value::Bool(_)))
         .and_then(Value::as_i64)
     {
         wynik.insert("omp_wie_do".to_owned(), Value::from(i.max(0)));
@@ -3326,7 +3320,7 @@ pub fn proces_tury(w: &Wpis, pid: &Value, silnik: &str, przerwanie: Przerwanie<'
         Some(p) => path_string(p),
         None => "None".to_owned(),
     };
-    Ok(tekst.contains("omp") && argv.iter().any(|a| a == &sesje_str) && argv.iter().any(|a| a == "--session-dir"))
+    Ok(tekst.contains("omp") && argv.contains(&sesje_str) && argv.iter().any(|a| a == "--session-dir"))
 }
 
 /// Stop bieżącej tury: prośba zatrzymaj albo sygnał.
@@ -3671,7 +3665,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
                 for klucz_k in ["przed", "po", "procent"] {
                     if let Some(v) = k
                         .get(klucz_k)
-                        .filter(|v| matches!(v, Value::Number(_) | Value::Bool(_)))
+                        .filter(|v| matches!(**v, Value::Number(_) | Value::Bool(_)))
                     {
                         komp.insert(klucz_k.to_owned(), v.clone());
                     }
@@ -5072,7 +5066,7 @@ mod testy_drugie {
         assert_eq!(z.len(), 2);
         let mut f = fs::OpenOptions::new().append(true).open(&plik_tury).unwrap();
         use std::io::Write;
-        write!(f, "ta\", \"tekst\": \" ma\"}}\n").unwrap();
+        writeln!(f, "ta\", \"tekst\": \" ma\"}}").unwrap();
         let (z2, od2) = ogon(&w, tura, od).unwrap();
         assert_eq!(z2, vec![json!({"typ": "delta", "tekst": " ma"})]);
         assert_eq!(od2, plik_tury.metadata().unwrap().len() as i64);

@@ -1333,8 +1333,8 @@ fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
     wynik.tozsamosc = attr_value("tozsamosc")?;
     wynik.silniki = attr_value("silniki")?;
     let sek = match attr("sekrety") {
-        Some(v) if v.is_truthy()? => Some(v),
-        _ => None,
+        Some(v) => v.is_truthy()?.then_some(v),
+        None => None,
     };
     if let Some(sek) = sek {
         let nazwa_typu = sek.get_type().name()?.to_string_lossy().into_owned();
