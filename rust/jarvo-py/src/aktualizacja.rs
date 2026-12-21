@@ -59,7 +59,10 @@ fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
         .str()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if e.value(py).is_instance(&py.get_type::<BladAktualizacji>()).unwrap_or(false) {
+    if e.value(py)
+        .is_instance(&py.get_type::<BladAktualizacji>())
+        .unwrap_or(false)
+    {
         return BladAkt::Blad(Blad::komunikat(Rodzaj::Aktualizacja, tekst));
     }
     let oserror = e.is_instance_of::<PyOSError>(py);
