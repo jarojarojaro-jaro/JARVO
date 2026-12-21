@@ -8696,9 +8696,9 @@ mod testy {
         assert_eq!(warianty[0]["ma_wizje"].as_bool(), Some(true));
         assert_eq!(mmproj.unwrap()["cel"], "mmproj-F16.gguf");
         let wagi = vec![
-            json!({"id": "Q4_K_M", "kwantyzacja": "Q4_K_M", "glowny_plik": "Qwen3-8B-Q4_K_M.gguf", "rozmiar": 5_027_783_488}),
-            json!({"id": "Q6_K", "kwantyzacja": "Q6_K", "glowny_plik": "Qwen3-8B-Q6_K.gguf", "rozmiar": 6_000_000_000}),
-            json!({"id": "IQ3_XXS", "kwantyzacja": "IQ3_XXS", "glowny_plik": "Qwen3-8B-IQ3_XXS.gguf", "rozmiar": 3_000_000_000}),
+            json!({"id": "Q4_K_M", "kwantyzacja": "Q4_K_M", "glowny_plik": "Qwen3-8B-Q4_K_M.gguf", "rozmiar": 5_027_783_488i64}),
+            json!({"id": "Q6_K", "kwantyzacja": "Q6_K", "glowny_plik": "Qwen3-8B-Q6_K.gguf", "rozmiar": 6_000_000_000i64}),
+            json!({"id": "IQ3_XXS", "kwantyzacja": "IQ3_XXS", "glowny_plik": "Qwen3-8B-IQ3_XXS.gguf", "rozmiar": 3_000_000_000i64}),
         ];
         let (ocenione, domyslna) = ocen_kwantyzacje_hf(&wagi, &rtx5070());
         assert_eq!(ocenione.len(), 3);

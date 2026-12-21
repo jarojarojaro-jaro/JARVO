@@ -3,6 +3,7 @@
 #![allow(clippy::too_many_arguments)] // Funkcje PyO3 odtwarzają sygnatury Pythona.
 #![allow(clippy::type_complexity)] // Typy callbacków odpowiadają adnotacjom Callable z Pythona.
 #![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
+#![allow(clippy::needless_option_as_deref)] // Reborrow Option<&mut ...> jest potrzebny przy wielokrotnych wywołaniach.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -1653,10 +1654,11 @@ where
     F: FnOnce(&mut SwiatPy, &mut dyn FnMut() -> Result<(), BladL>) -> Result<T, BladL> + Send,
 {
     let blad = swiat.blad.clone();
+    let blad_watku = blad.clone();
     let wynik = py.detach(move || {
         let mut przerwanie = || -> Result<(), BladL> {
             Python::attach(|py| py.check_signals()).map_err(|e| {
-                zapisz_blad(&blad, e);
+                zapisz_blad(&blad_watku, e);
                 BladL::Przerwane
             })
         };
@@ -1755,6 +1757,37 @@ fn pobierz_json_z_py(
             }
         }
     }))
+}
+
+fn dyn_postep_value<'a>(
+    cb: &'a mut Option<Box<dyn FnMut(Value) -> Result<(), BladL> + Send + 'static>>,
+) -> Option<&'a mut (dyn FnMut(Value) -> Result<(), BladL> + 'a)> {
+    let f = cb.as_deref_mut()?;
+    let f: &'a mut (dyn FnMut(Value) -> Result<(), BladL> + 'a) = f;
+    Some(f)
+}
+
+fn dyn_postep_progres<'a>(
+    cb: &'a mut Option<Box<dyn FnMut(i64, i64, &str) -> Result<(), BladL> + Send + 'static>>,
+) -> Option<&'a mut (dyn FnMut(i64, i64, &str) -> Result<(), BladL> + 'a)> {
+    let f = cb.as_deref_mut()?;
+    let f: &'a mut (dyn FnMut(i64, i64, &str) -> Result<(), BladL> + 'a) = f;
+    Some(f)
+}
+
+fn dyn_pobierz_json<'a>(
+    cb: &'a mut Option<Box<dyn FnMut(&str) -> Result<Value, BladL> + Send + 'static>>,
+) -> Option<&'a mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)> {
+    let f = cb.as_deref_mut()?;
+    let f: &'a mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a) = f;
+    Some(f)
+}
+
+fn dyn_zglos<'a>(
+    cb: &'a mut Box<dyn FnMut(&str, &str, &str, i64, i64) -> Result<(), BladL> + Send + 'static>,
+) -> &'a mut (dyn FnMut(&str, &str, &str, i64, i64) -> Result<(), BladL> + 'a) {
+    let f: &'a mut (dyn FnMut(&str, &str, &str, i64, i64) -> Result<(), BladL> + 'a) = &mut **cb;
+    f
 }
 
 #[pyfunction]
@@ -1966,7 +1999,7 @@ fn _pobierz_json_hf<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::pobierz_json_hf(s, url, &spec, timeout, cb.as_deref_mut())
+        rdzen::pobierz_json_hf(s, url, &spec, timeout, dyn_pobierz_json(&mut cb))
     })?;
     z_json(py, &wynik)
 }
@@ -1983,7 +2016,7 @@ fn pobierz_drzewo_hf<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::pobierz_drzewo_hf(s, &spec, timeout, cb.as_deref_mut())
+        rdzen::pobierz_drzewo_hf(s, &spec, timeout, dyn_pobierz_json(&mut cb))
     })?;
     lista_value_py(py, &wynik)
 }
@@ -2001,7 +2034,7 @@ fn pobierz_config_hf<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::pobierz_config_hf(s, &spec, sciezka, timeout, cb.as_deref_mut())
+        rdzen::pobierz_config_hf(s, &spec, sciezka, timeout, dyn_pobierz_json(&mut cb))
     })?;
     z_json(py, &wynik)
 }
@@ -2018,7 +2051,7 @@ fn pobierz_meta_repo_hf<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::pobierz_meta_repo_hf(s, &spec, timeout, cb.as_deref_mut())
+        rdzen::pobierz_meta_repo_hf(s, &spec, timeout, dyn_pobierz_json(&mut cb))
     })?;
     z_json(py, &wynik)
 }
@@ -2250,7 +2283,7 @@ fn grupuj_pliki_mlx<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let (warianty, cfg) = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::grupuj_pliki_mlx(s, &lista, &spec, cb.as_deref_mut())
+        rdzen::grupuj_pliki_mlx(s, &lista, &spec, dyn_pobierz_json(&mut cb))
     })?;
     Ok((lista_value_py(py, &warianty)?.into_any(), z_json(py, &cfg)?))
 }
@@ -2297,7 +2330,7 @@ fn sprawdz_hf<'py>(
     let mut swiat = SwiatPy::new(py, None, pobierz_json, None);
     let mut cb = pobierz_json_z_py(pobierz_json, swiat.blad.clone());
     let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::sprawdz_hf(s, link, sprzet.as_ref(), cb.as_deref_mut())
+        rdzen::sprawdz_hf(s, link, sprzet.as_ref(), dyn_pobierz_json(&mut cb))
     })?;
     z_json(py, &wynik)
 }
@@ -2359,7 +2392,7 @@ fn plan_hf<'py>(
             sprzet.as_ref(),
             kwantyzacja,
             u_uklad.as_ref(),
-            cb.as_deref_mut(),
+            dyn_pobierz_json(&mut cb),
             przerwanie,
         )
     })?;
@@ -2442,7 +2475,7 @@ fn wybierz_wolny_port(py: Python<'_>, preferowany: u16, host: &str) -> PyResult<
 #[pyfunction]
 #[pyo3(signature = (binarka, sciezka_modelu, parametry, *, host="127.0.0.1", port=8080, alias="", mmproj=None, log_plik=None))]
 fn polecenie_serwera<'py>(
-    py: Python<'py>,
+    _py: Python<'py>,
     binarka: &Bound<'py, PyAny>,
     sciezka_modelu: &Bound<'py, PyAny>,
     parametry: &Bound<'py, PyAny>,
@@ -2605,7 +2638,7 @@ fn _czekaj_na_serwer<'py>(
             adres,
             proc_box.as_mut(),
             limit_s,
-            sprawdz_box.as_deref_mut(),
+            dyn_pobierz_json(&mut sprawdz_box),
             przerwanie,
         )
     })?;
@@ -2909,7 +2942,7 @@ fn _zainstaluj_mlx(
             &sprzet,
             domyslny,
             pasek,
-            &mut *zglos_box,
+            dyn_zglos(&mut zglos_box),
             uruchom_serwer,
             przerwanie,
         )
@@ -2960,9 +2993,9 @@ fn zainstaluj<'py>(
             kwantyzacja,
             domyslny,
             pasek,
-            postep_box.as_deref_mut(),
+            dyn_postep_value(&mut postep_box),
             uruchom_serwer,
-            pobierz_box.as_deref_mut(),
+            dyn_pobierz_json(&mut pobierz_box),
             przerwanie,
         )
     })?;
@@ -3376,7 +3409,7 @@ fn _pobierz_git_blob_hf(
             git_oid,
             rozmiar,
             nazwa,
-            postep_box.as_deref_mut(),
+            dyn_postep_progres(&mut postep_box),
             przerwanie,
         )
     })?;
@@ -3404,7 +3437,7 @@ fn pobierz_model_mlx(
             &m_wpis,
             &katalog_modeli,
             pasek,
-            postep_box.as_deref_mut(),
+            dyn_postep_progres(&mut postep_box),
             przerwanie,
         )
     })?;
