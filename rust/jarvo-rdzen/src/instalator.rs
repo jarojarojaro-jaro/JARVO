@@ -6880,7 +6880,9 @@ impl Stan {
 
     pub fn manimgx(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
         let zrodlo = self.app.join("jarvo").join("manimgx.py");
-        if !zrodlo.is_file() || !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313")) {
+        if !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313"))
+            || (swiat.binarka()?.is_none() && !zrodlo.is_file())
+        {
             return Ok(Vec::new());
         }
         let python = self.bin_narzedzia("python313", swiat.windows())?;
