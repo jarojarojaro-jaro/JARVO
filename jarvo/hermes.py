@@ -552,9 +552,10 @@ def _env_pm(checkout: Path) -> dict[str, str]:
     """Otoczenie pm: bez zmiennych właściciela, które przestawiłyby uv, npm, pnpm albo Hermesa; HERMES_HOME to dom pm."""
     env = _bez(_baza(), "UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON", zostaw=UV_ZOSTAJE)
     _ustaw(env, "HERMES_HOME", str(dom_pm(checkout)))
-    # Windows ARM64: pm buduje OpenSSL przez vcpkg, którego domyślny cache archiwów leży w %LOCALAPPDATA%\vcpkg
-    # właściciela; nasz zostaje w katalogu programu i znika z odinstalowaniem
-    _ustaw(env, "VCPKG_DEFAULT_BINARY_CACHE", str(dom_pm(checkout) / "vcpkg-archives"))
+    # Windows ARM64: pm buduje OpenSSL przez vcpkg, który domyślnie zapisuje archiwa paczek w %LOCALAPPDATA%\vcpkg
+    # właściciela i przepisuje je przy każdym jarvo update; bez cache archiwów vcpkg nie zapisuje nic poza drzewem
+    # instalacji OpenSSL, które Hermes i tak trzyma i używa ponownie (scripts/windows-build-deps.ps1)
+    _ustaw(env, "VCPKG_BINARY_SOURCES", "clear")
     _ustaw(env, "PYTHONUTF8", "1")                      # wyjście pm w UTF-8 także na Windows (konsola cp1252)
     _ustaw(env, "PYTHONIOENCODING", "utf-8")
     return env

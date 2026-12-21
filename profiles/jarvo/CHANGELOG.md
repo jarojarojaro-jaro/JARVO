@@ -1,7 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Na Windows ARM64 archiwa vcpkg z budowy OpenSSL leżą w katalogu programu Jarva, więc odinstalowanie nie zostawia ich w `%LOCALAPPDATA%\vcpkg`.
+- Na Windows ARM64 budowa OpenSSL przez vcpkg nie zapisuje archiwów paczek, więc odinstalowanie nie zostawia ich w `%LOCALAPPDATA%\vcpkg`, a `jarvo update` do tej samej wersji niczego nie zmienia.
 - Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
 - Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
 - Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).
