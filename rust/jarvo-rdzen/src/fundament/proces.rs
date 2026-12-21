@@ -163,7 +163,7 @@ pub fn spij<E>(s: f64) -> Result<(), E> {
 }
 
 pub fn proba(cmd: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
-    wynik(cmd, limit, false, None, &mut || Ok(()), &mut spij)?
+    wynik::<io::Error>(cmd, limit, false, None, &mut || Ok(()), &mut spij)?
 }
 
 fn czytaj_linie(mut r: impl Read, tx: mpsc::Sender<io::Result<String>>) {

@@ -19,9 +19,11 @@ use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::chrome;
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, z_nazwa, zlacz, zlacz_wiele};
+use crate::fundament::tekst::sekret;
 use crate::otoczenie::Otoczenie;
-use crate::przenosne::{self, Kodowanie};
+use crate::przenosne;
 use crate::sciezki::{self, Uklad, WINDOWS};
 use crate::system;
 
@@ -31,8 +33,6 @@ pub const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
 /// Wzór nazwy zmiennej przyjmowanej z buildu: wielkie litery, cyfry i podkreślenie, od litery, do 64 znaków.
 pub const WZOR_NAZWY_ZMIENNEJ: &str = r"[A-Z][A-Z0-9_]{0,63}";
 
-/// Wzór nazwy wyglądającej na sekret (bez wielkości liter): takie nazwy nie trafiają do pliku.
-pub const WZOR_SEKRETU: &str = r"TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE";
 
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
@@ -124,24 +124,6 @@ pub const ZNACZNIKI_FLOTY: [&str; 8] = [
     "HERMES_SINGLE_QUERY_SESSION",
 ];
 
-const SEKRET_CZESCI: [&str; 8] = ["TOKEN", "KEY", "SECRET", "PASS", "HASLO", "KLUCZ", "AUTH", "COOKIE"];
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
 fn staly_kod(u: &Uklad) -> PathBuf {
     zlacz_wiele(&u.program, &STALY_KOD)
 }
@@ -158,38 +140,6 @@ fn bin_floty(u: &Uklad) -> PathBuf {
     system::pathlib(u.bin_floty().as_os_str())
 }
 
-/// `Path(p).name` z pathlib: ostatni element, `..` zostaje, dla korzenia i `.` puste.
-fn nazwa_path(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if WINDOWS && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
-/// `Path(p).parent` z pathlib: `"."` dla samej nazwy i dla `.`, korzeń dla korzenia.
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
-/// `p.parents` z pathlib w kolejności od najbliższego rodzica do korzenia.
 fn przodkowie(p: &Path) -> Vec<PathBuf> {
     let mut wynik = Vec::new();
     let mut biezacy = system::pathlib(p.as_os_str());
@@ -202,63 +152,6 @@ fn przodkowie(p: &Path) -> Vec<PathBuf> {
         biezacy = rodzic;
     }
     wynik
-}
-
-/// `p.relative_to(przodek)` dla przodka leksykalnego z `(p, *p.parents)`.
-fn wzgledna(p: &Path, przodek: &Path) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let przodek = system::pathlib(przodek.as_os_str());
-    if przodek == Path::new(".") {
-        return Ok(p);
-    }
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    let bp = system::bajty(p.as_os_str());
-    let ba = system::bajty(przodek.as_os_str());
-    if bp == ba {
-        return Ok(PathBuf::from("."));
-    }
-    if bp.starts_with(ba) {
-        let reszta = &bp[ba.len()..];
-        if ba.last() == Some(&sep) {
-            if !reszta.is_empty() {
-                return Ok(PathBuf::from(system::z_bajtow(reszta.to_vec())));
-            }
-        } else if reszta.first() == Some(&sep) && reszta.len() > 1 {
-            return Ok(PathBuf::from(system::z_bajtow(reszta[1..].to_vec())));
-        }
-    }
-    Err(Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        format!(
-            "{} is not in the subpath of {}",
-            system::repr_napisu(&tekst_sciezki(&p)),
-            system::repr_napisu(&tekst_sciezki(&przodek))
-        ),
-    ))
-}
-
-/// `Path(p).with_name(nazwa)` z pathlib.
-fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    if nazwa_path(&p).is_empty() {
-        let klasa = if WINDOWS { "WindowsPath" } else { "PosixPath" };
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("{klasa}({}) has an empty name", system::repr_napisu(&tekst_sciezki(&p))),
-        ));
-    }
-    if nazwa.is_empty() || nazwa.contains('/') || (WINDOWS && nazwa.contains('\\')) {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("Invalid name {}", system::repr_napisu(nazwa)),
-        ));
-    }
-    Ok(zlacz(&rodzic_pathlib(&p), nazwa))
-}
-
-fn sekret(nazwa: &str) -> bool {
-    let duza = nazwa.to_uppercase();
-    SEKRET_CZESCI.iter().any(|czesci| duza.contains(*czesci))
 }
 
 fn nazwa_zmiennej(nazwa: &str) -> bool {
@@ -342,67 +235,6 @@ fn oserror_tekst(blad: &Blad) -> Option<String> {
     }
 }
 
-/// `json.dumps(..., ensure_ascii=False, indent=2, sort_keys=True)` dla wartości JSON, bez końcowego `\n`.
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn dumps_py(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_py(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let mut klucze: Vec<&String> = mapa.keys().collect();
-            klucze.sort();
-            let elementy: Vec<String> = klucze
-                .into_iter()
-                .map(|k| format!("{wciecie}{}: {}", napis_json(k), dumps_py(&mapa[k], poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-        }
-    }
-}
-
 fn ma_traineddata(katalog: &Path) -> bool {
     let Ok(wpisy) = std::fs::read_dir(katalog) else {
         return false;
@@ -414,18 +246,6 @@ fn ma_traineddata(katalog: &Path) -> bool {
     })
 }
 
-/// `wczytaj_json`: JSON z pliku jako słownik; brak pliku, błąd odczytu, dekodowania albo JSON, a także wartość,
-/// która nie jest słownikiem, to `{}`.
-pub fn wczytaj_json(p: &Path) -> Value {
-    let tekst = match przenosne::czytaj_tekst(p, Kodowanie::Utf8Sig, 10) {
-        Ok(tekst) => tekst,
-        Err(_) => return Value::Object(Map::new()),
-    };
-    match serde_json::from_str::<Value>(&tekst) {
-        Ok(Value::Object(mapa)) => Value::Object(mapa),
-        _ => Value::Object(Map::new()),
-    }
-}
 
 /// `<program>/current.json`: {"app": <katalog kodu Jarva>, "hermes": <checkout Hermesa>, "wersja": …,
 /// "web_dist": <front panelu>}; z `web_dist` nadzorca ustawia panelowi HERMES_WEB_DIST, gdy jest w nim index.html.
@@ -940,7 +760,7 @@ pub fn zapisz(u: &Uklad, env: &Value, narz: Option<&Value>, build: Option<&Value
             jawne.insert(k.clone(), v.clone());
         }
     }
-    let tekst = format!("{}\n", dumps_py(&Value::Object(jawne), 0));
+    let tekst = format!("{}\n", dumps(&Value::Object(jawne), false, true, Some(2)));
     let cel = zlacz(&u.stan, "srodowisko.json");
     przenosne::zapisz_atomowo(&cel, tekst.as_bytes(), None, 20)?;
     Ok(cel)

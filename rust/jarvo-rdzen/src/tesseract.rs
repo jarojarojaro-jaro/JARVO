@@ -21,22 +21,20 @@
 //! (ZAMEK w <stan>), bez czekania: gdy drugi instalator właśnie instaluje Tesseracta, cache zostaje do następnej
 //! instalacji.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
 
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::przenosne::{self, Zamek, nowe_linie};
+use crate::fundament::json::{dumps, wczytaj_json};
+use crate::fundament::sciezka::{tekst, zlacz, zlacz_wiele};
+use crate::fundament::{limit_czasu, proces, skrot};
+use crate::przenosne::{self, Zamek, nowe_linie, zajety};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::srodowisko;
 use crate::system;
@@ -79,35 +77,8 @@ pub fn sciezka_projektu() -> PathBuf {
     zlacz_wiele(Path::new(PROJEKT[0]), &[PROJEKT[1], PROJEKT[2]])
 }
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-/// `str(p)` bez normalizacji: ścieżki z `pathlib.Path` są już normalne, a napis ma zostać taki, jak podano.
-fn tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
-/// `hashlib.sha256(Path(p).read_bytes()).hexdigest()`.
 pub fn sha256(p: &Path) -> Result<String, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let dane = fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
-    let mut skrot = Sha256::new();
-    skrot.update(&dane);
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for bajt in wynik {
-        let _ = write!(&mut hex, "{bajt:02x}");
-    }
-    Ok(hex)
+    skrot::plik_hex(&system::pathlib(p.as_os_str()), &mut || Ok(()))
 }
 
 /// Projekt pixi w kodzie Jarva albo None (wersja bez Tesseracta z pixi).
@@ -291,7 +262,7 @@ pub fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, 
 /// Tesseract z pixi.lock tej wersji już jest (znacznik z sumą locka i program).
 pub fn gotowy(kat: &Path, suma_locka: &str) -> bool {
     let kat = system::pathlib(kat.as_os_str());
-    let znacznik = srodowisko::wczytaj_json(&zlacz(&kat, ZNACZNIK));
+    let znacznik = wczytaj_json(&zlacz(&kat, ZNACZNIK));
     let zgadza_sie = znacznik
         .as_object()
         .and_then(|m| m.get("lock_sha256"))
@@ -434,16 +405,6 @@ pub fn miejsce(app: &Path, platforma: &str) -> Result<(i64, i64, i64), Blad> {
     let cache = (razem as f64 * WSP_CONDA) as i64;
     let zostaje = ((razem as f64 * WSP_CONDA - sam as f64 * WSP_JEZYKOW) as i64).max(0);
     Ok((cache, zostaje, zostaje))
-}
-
-fn zajety(blad: &Blad) -> bool {
-    match blad {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Zajety, ..
-        } => true,
-        Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::WouldBlock,
-        _ => false,
-    }
 }
 
 fn ponow(op: impl Fn() -> io::Result<()>, sciezka: &Path, zostalo: &mut usize) {
@@ -699,292 +660,12 @@ pub struct Instalacja<'a> {
 
 /// Znacznik instalacji w formacie `json.dumps({...}, indent=2) + "\n"` (kolejność kluczy jak w Pythonie).
 fn json_znacznika(suma: &str, wersja: &str, platforma: &str) -> String {
-    let napis = |s: &str| {
-        let mut wynik = String::with_capacity(s.len() + 2);
-        wynik.push('"');
-        for z in s.chars() {
-            match z {
-                '"' => wynik.push_str("\\\""),
-                '\\' => wynik.push_str("\\\\"),
-                '\u{08}' => wynik.push_str("\\b"),
-                '\u{09}' => wynik.push_str("\\t"),
-                '\u{0a}' => wynik.push_str("\\n"),
-                '\u{0c}' => wynik.push_str("\\f"),
-                '\u{0d}' => wynik.push_str("\\r"),
-                z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-                z if z.is_ascii() => wynik.push(z),
-                z => {
-                    let k = z as u32;
-                    if k < 0x10000 {
-                        wynik.push_str(&format!("\\u{k:04x}"));
-                    } else {
-                        let k = k - 0x10000;
-                        let wysoki = 0xD800 + (k >> 10);
-                        let niski = 0xDC00 + (k & 0x3FF);
-                        wynik.push_str(&format!("\\u{wysoki:04x}\\u{niski:04x}"));
-                    }
-                }
-            }
-        }
-        wynik.push('"');
-        wynik
-    };
-    format!(
-        "{{\n  \"lock_sha256\": {},\n  \"wersja\": {},\n  \"platforma\": {}\n}}\n",
-        napis(suma),
-        napis(wersja),
-        napis(platforma)
-    )
-}
-
-fn czy_word(z: char) -> bool {
-    z.is_alphanumeric() || z == '_'
-}
-
-/// `_bez_sekretow` z hermes.py: hasło albo token w adresie (https://ktoś:token@…) nie trafia do logu.
-fn bez_sekretow(tekst: &str) -> String {
-    let znaki: Vec<(usize, char)> = tekst.char_indices().collect();
-    let mut wynik = String::with_capacity(tekst.len());
-    let mut i = 0;
-    while i < znaki.len() {
-        let mut j = i;
-        while j < znaki.len() && czy_word(znaki[j].1) {
-            j += 1;
-        }
-        if j > i && j < znaki.len() && tekst[znaki[j].0..].starts_with("://") {
-            let po = znaki[j].0 + 3;
-            let mut k = po;
-            let mut ma_znak = false;
-            let mut malpa = None;
-            while k < tekst.len() {
-                let c = tekst[k..].chars().next().unwrap_or_default();
-                if c == '/' || system::py_isspace(c) || c == '@' {
-                    if c == '@' && ma_znak {
-                        malpa = Some(k);
-                    }
-                    break;
-                }
-                ma_znak = true;
-                k += c.len_utf8();
-            }
-            if let Some(malpa) = malpa {
-                wynik.push_str(&tekst[znaki[i].0..po]);
-                wynik.push_str("***@");
-                let po_malpie = malpa + 1;
-                i = znaki.iter().position(|(b, _)| *b >= po_malpie).unwrap_or(znaki.len());
-                continue;
-            }
-        }
-        wynik.push(znaki[i].1);
-        i += 1;
-    }
-    wynik
-}
-
-/// `_ANSI.sub("", tekst)` z hermes.py: kolory i czyszczenie linii poza logiem.
-fn usun_ansi(tekst: &str) -> String {
-    let bajty = tekst.as_bytes();
-    let mut wynik = Vec::with_capacity(bajty.len());
-    let mut i = 0;
-    while i < bajty.len() {
-        if bajty[i] == 0x1b && i + 1 < bajty.len() && bajty[i + 1] == b'[' {
-            let mut j = i + 2;
-            while j < bajty.len() && matches!(bajty[j], b'0'..=b'9' | b';' | b'?') {
-                j += 1;
-            }
-            if j < bajty.len() && bajty[j].is_ascii_alphabetic() {
-                i = j + 1;
-                continue;
-            }
-        }
-        wynik.push(bajty[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&wynik).into_owned()
-}
-
-/// `_POSTEP.search(linia)` z hermes.py: `\d{1,3}%`.
-fn zawiera_postep(linia: &str) -> bool {
-    let mut poprzedni: Option<char> = None;
-    for z in linia.chars() {
-        if z == '%' && poprzedni_digit(poprzedni) {
-            return true;
-        }
-        poprzedni = Some(z);
-    }
-    false
-}
-
-fn poprzedni_digit(poprzedni: Option<char>) -> bool {
-    poprzedni.is_some_and(|z| z.is_ascii_digit())
-}
-
-struct CzytnikLinii<R: Read> {
-    zrodlo: R,
-    bufor: Vec<u8>,
-    eof: bool,
-}
-
-impl<R: Read> CzytnikLinii<R> {
-    fn nowy(zrodlo: R) -> Self {
-        CzytnikLinii {
-            zrodlo,
-            bufor: Vec::new(),
-            eof: false,
-        }
-    }
-
-    fn nastepna(&mut self) -> io::Result<Option<Vec<u8>>> {
-        loop {
-            if let Some((koniec, dlugosc)) = znajdz_koniec(&self.bufor, self.eof) {
-                let linia = self.bufor[..koniec].to_vec();
-                self.bufor.drain(..koniec + dlugosc);
-                return Ok(Some(linia));
-            }
-            if self.eof {
-                if self.bufor.is_empty() {
-                    return Ok(None);
-                }
-                return Ok(Some(std::mem::take(&mut self.bufor)));
-            }
-            let mut kawalek = [0u8; 4096];
-            let n = self.zrodlo.read(&mut kawalek)?;
-            if n == 0 {
-                self.eof = true;
-            } else {
-                self.bufor.extend_from_slice(&kawalek[..n]);
-            }
-        }
-    }
-}
-
-fn znajdz_koniec(bufor: &[u8], eof: bool) -> Option<(usize, usize)> {
-    for (i, &bajt) in bufor.iter().enumerate() {
-        if bajt == b'\n' {
-            return Some((i, 1));
-        }
-        if bajt == b'\r' {
-            if let Some(&nastepny) = bufor.get(i + 1) {
-                return Some((i, if nastepny == b'\n' { 2 } else { 1 }));
-            }
-            if eof {
-                return Some((i, 1));
-            }
-            return None;
-        }
-    }
-    None
-}
-
-fn czytaj_linie_z_strumienia<R: Read + Send + 'static>(
-    zrodlo: R,
-    nadawca: mpsc::Sender<io::Result<String>>,
-) -> io::Result<()> {
-    let mut czytnik = CzytnikLinii::nowy(zrodlo);
-    loop {
-        match czytnik.nastepna() {
-            Ok(Some(linia)) => {
-                let tekst = String::from_utf8_lossy(&linia).into_owned();
-                if nadawca.send(Ok(tekst)).is_err() {
-                    break;
-                }
-            }
-            Ok(None) => break,
-            Err(blad) => {
-                let _ = nadawca.send(Err(blad));
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn czytaj_wszystko(mut strumien: Option<impl Read>) -> io::Result<Vec<u8>> {
-    let mut bajty = Vec::new();
-    if let Some(s) = strumien.as_mut() {
-        s.read_to_end(&mut bajty)?;
-    }
-    Ok(bajty)
-}
-
-fn kod_wyjscia(status: ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().map_or(-1, |s| -s)
-    }
-    #[cfg(not(unix))]
-    {
-        -1
-    }
+    let dane = serde_json::json!({"lock_sha256": suma, "wersja": wersja, "platforma": platforma});
+    format!("{}\n", dumps(&dane, true, false, Some(2)))
 }
 
 fn skroc_znaki(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
-}
-
-#[cfg(windows)]
-fn ma_konsole() -> bool {
-    // SAFETY: GetConsoleWindow nie przyjmuje wskaźników i zwraca uchwyt okna albo NULL.
-    let okno = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
-    !okno.is_null()
-}
-
-fn zakoncz_proces(proces: &mut Child) {
-    if proces.try_wait().ok().flatten().is_some() {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        let pid = proces.id() as i32;
-        // SAFETY: pid to nasz proces potomny w nowej grupie procesów.
-        unsafe {
-            libc::kill(-pid, libc::SIGTERM);
-        }
-        let koniec = Instant::now() + Duration::from_secs(5);
-        loop {
-            match proces.try_wait() {
-                Ok(Some(_)) => break,
-                _ if Instant::now() < koniec => thread::sleep(Duration::from_millis(20)),
-                _ => {
-                    // SAFETY: pid to nasz proces potomny w nowej grupie procesów.
-                    unsafe {
-                        libc::kill(-pid, libc::SIGKILL);
-                    }
-                    break;
-                }
-            }
-        }
-        let _ = proces.kill();
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let system_root = std::env::var_os("SystemRoot")
-            .filter(|w| !w.is_empty())
-            .unwrap_or_else(|| OsString::from(r"C:\Windows"));
-        let taskkill = PathBuf::from(system_root).join("System32").join("taskkill.exe");
-        let pid = proces.id().to_string();
-        let _ = Command::new(taskkill)
-            .arg("/PID")
-            .arg(pid)
-            .arg("/T")
-            .arg("/F")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
-            .status();
-        let _ = proces.kill();
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = proces.kill();
-    }
-    let _ = proces.wait();
 }
 
 fn uruchom_strumien<E: From<Blad>>(
@@ -992,116 +673,25 @@ fn uruchom_strumien<E: From<Blad>>(
     cwd: &Path,
     env: &[(String, String)],
     log: Log<'_, E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(i32, Vec<String>), E> {
-    let nazwa_programu = argv.first().cloned().unwrap_or_default();
-    let mut polecenie = Command::new(&nazwa_programu);
-    polecenie.args(argv.iter().skip(1));
-    polecenie.current_dir(cwd);
-    polecenie.env_clear();
-    polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    polecenie.stdin(Stdio::null());
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        polecenie.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let flagi = if ma_konsole() {
-            0
-        } else {
-            windows_sys::Win32::System::Threading::CREATE_NO_WINDOW
-        };
-        polecenie.creation_flags(flagi);
-    }
-    let mut proces = match polecenie.spawn() {
-        Ok(proces) => proces,
-        Err(blad) => {
-            let nazwa = system::nazwa(&system::pathlib(nazwa_programu.as_os_str()))
-                .to_string_lossy()
-                .into_owned();
-            let tekst_bledu = Blad::systemu(blad, Path::new(&nazwa_programu)).to_string();
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Hermes,
-                format!("Nie uruchomię {nazwa}: {tekst_bledu}"),
-            )));
-        }
-    };
-    let (nadawca, odbiorca) = mpsc::channel::<io::Result<String>>();
-    let mut watki = Vec::new();
-    if let Some(stdout) = proces.stdout.take() {
-        let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || czytaj_linie_z_strumienia(stdout, nadawca)));
-    }
-    if let Some(stderr) = proces.stderr.take() {
-        let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || czytaj_linie_z_strumienia(stderr, nadawca)));
-    }
-    drop(nadawca);
-    let mut ogon: VecDeque<String> = VecDeque::new();
-    let mut ostatni_postep: Option<Instant> = None;
-    let mut blad_logu: Option<E> = None;
-    let mut blad_czytania: Option<io::Error> = None;
-    for wynik in odbiorca {
-        let surowa = match wynik {
-            Ok(surowa) => surowa,
-            Err(blad) => {
-                blad_czytania = Some(blad);
-                break;
-            }
-        };
-        let bez_ansi = usun_ansi(&surowa);
-        let przycieta = bez_ansi.trim_end_matches(system::py_isspace);
-        let linia = bez_sekretow(przycieta);
-        if linia.trim_matches(system::py_isspace).is_empty() {
-            continue;
-        }
-        if ogon.len() == 40 {
-            ogon.pop_front();
-        }
-        ogon.push_back(linia.clone());
-        if zawiera_postep(&linia) && !linia.contains("100%") {
-            let teraz = Instant::now();
-            if let Some(ostatni) = ostatni_postep
-                && teraz.duration_since(ostatni) < Duration::from_secs(5)
-            {
-                continue;
-            }
-            ostatni_postep = Some(teraz);
-        }
-        if let Err(blad) = log(&format!("    {linia}")) {
-            blad_logu = Some(blad);
-            break;
-        }
-    }
-    if blad_logu.is_some() || blad_czytania.is_some() {
-        zakoncz_proces(&mut proces);
-        for watek in watki {
-            let _ = watek.join();
-        }
-        if let Some(blad) = blad_logu {
-            return Err(blad);
-        }
-        return Err(E::from(Blad::bez_sciezki(
-            blad_czytania.unwrap_or_else(|| io::Error::other("odczyt wyjścia")),
-        )));
-    }
-    for watek in watki {
-        let _ = watek.join();
-    }
-    let status = match proces.wait() {
-        Ok(status) => status,
-        Err(blad) => return Err(E::from(Blad::bez_sciezki(blad))),
-    };
-    Ok((kod_wyjscia(status), ogon.into_iter().collect()))
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]).current_dir(cwd).env_clear().stdin(Stdio::null());
+    cmd.envs(env.iter().map(|(k, v)| (k, v)));
+    proces::strumien(&mut cmd, proces::ma_konsole(), log, &mut |_| Ok(false), przerwanie)
 }
 
 /// Tesseract z pixi.lock do `<program>/narzedzia/tesseract/<skrót locka>`; zwraca (wpis narzedzia.json, czy
 /// coś zainstalowano). Gotowa instalacja (znacznik z tą samą sumą locka) = bez pixi i bez sieci.
 pub fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Result<(Value, bool), E> {
+    zainstaluj_z_przerwaniem(dane, log, &mut || Ok(()))
+}
+
+pub fn zainstaluj_z_przerwaniem<E: From<Blad>>(
+    dane: &Instalacja<'_>,
+    log: Log<'_, E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(Value, bool), E> {
     let u = dane.u;
     let app = dane.app;
     let pixi = dane.pixi;
@@ -1132,7 +722,13 @@ pub fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Resu
         )));
     }
     let zamek_sciezka = zlacz(&system::pathlib(u.stan.as_os_str()), ZAMEK);
-    let blokada = Zamek::new(&zamek_sciezka, true).zajmij(&mut || Ok(()))?;
+    let mut przerwano = None;
+    let blokada = Zamek::new(&zamek_sciezka, true).zajmij(&mut || {
+        przerwanie().map_err(|e| {
+            przerwano = Some(e);
+            io::ErrorKind::Interrupted.into()
+        })
+    }).map_err(|e| przerwano.unwrap_or_else(|| e.into()))?;
     let wynik_wewnatrz: Result<(), E> = (|| {
         if kat.exists() && !gotowy(&kat, &suma) {
             log("Tesseract: resztka przerwanej instalacji, instaluję od nowa")?;
@@ -1160,7 +756,7 @@ pub fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Resu
             wersja(app)?
         ))?;
         let env = env_pixi(u, env_narzedzia, baza_env);
-        let (kod, ogon) = uruchom_strumien(&argv, &kat, &env, &mut *log)?;
+        let (kod, ogon) = uruchom_strumien(&argv, &kat, &env, &mut *log, przerwanie)?;
         if kod != 0 || !program(&kat).is_file() {
             let start = ogon.len().saturating_sub(8);
             let ostatnie: Vec<String> = ogon[start..].iter().map(|x| format!("    {x}")).collect();
@@ -1208,75 +804,22 @@ pub fn sprawdz(tess: &Path, tessdata: &Path, czas: f64, baza: &[(String, String)
     polecenie.arg("--list-langs");
     polecenie.env_clear();
     polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-    }
-    let mut proces = match polecenie.spawn() {
-        Ok(proces) => proces,
-        Err(blad) => {
-            return (false, skroc_znaki(&Blad::systemu(blad, tess).to_string(), 200));
+    let wynik = match proces::proba(&mut polecenie, limit_czasu(czas)) {
+        Ok(Some(w)) => w,
+        Err(e) => return (false, skroc_znaki(&Blad::systemu(e, tess).to_string(), 200)),
+        Ok(None) => {
+            let polecenie = format!(
+                "[{}, {}]",
+                system::repr_napisu(&tekst(tess)),
+                system::repr_napisu("--list-langs")
+            );
+            let komunikat = format!("Command '{polecenie}' timed out after {} seconds", format_czas(czas));
+            return (false, skroc_znaki(&komunikat, 200));
         }
     };
-    let stdout = proces.stdout.take();
-    let stderr = proces.stderr.take();
-    let watek_out = thread::spawn(move || czytaj_wszystko(stdout));
-    let watek_err = thread::spawn(move || czytaj_wszystko(stderr));
-    let limit = if czas.is_finite() && czas > 0.0 {
-        Duration::from_secs_f64(czas)
-    } else {
-        Duration::ZERO
-    };
-    let koniec = Instant::now() + limit;
-    let status = loop {
-        match proces.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {
-                if Instant::now() >= koniec {
-                    let _ = proces.kill();
-                    let _ = proces.wait();
-                    break None;
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            Err(blad) => {
-                let _ = proces.kill();
-                let _ = proces.wait();
-                let _ = watek_out.join();
-                let _ = watek_err.join();
-                return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
-            }
-        }
-    };
-    let wynik_out = watek_out.join().unwrap_or_else(|_| Ok(Vec::new()));
-    let wynik_err = watek_err.join().unwrap_or_else(|_| Ok(Vec::new()));
-    let Some(status) = status else {
-        let polecenie = format!(
-            "[{}, {}]",
-            system::repr_napisu(&tekst(tess)),
-            system::repr_napisu("--list-langs")
-        );
-        let komunikat = format!("Command '{polecenie}' timed out after {} seconds", format_czas(czas));
-        return (false, skroc_znaki(&komunikat, 200));
-    };
-    let out_bajty = match wynik_out {
-        Ok(bajty) => bajty,
-        Err(blad) => {
-            return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
-        }
-    };
-    let err_bajty = match wynik_err {
-        Ok(bajty) => bajty,
-        Err(blad) => {
-            return (false, skroc_znaki(&Blad::bez_sciezki(blad).to_string(), 200));
-        }
-    };
-    let kod = kod_wyjscia(status);
-    let stdout_tekst = nowe_linie(&String::from_utf8_lossy(&out_bajty)).into_owned();
-    let stderr_tekst = nowe_linie(&String::from_utf8_lossy(&err_bajty)).into_owned();
+    let kod = proces::kod(wynik.status);
+    let stdout_tekst = proces::tekst(&wynik.stdout);
+    let stderr_tekst = proces::tekst(&wynik.stderr);
     let jezyki: Vec<String> = stdout_tekst
         .lines()
         .skip(1)

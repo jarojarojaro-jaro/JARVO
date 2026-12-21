@@ -38,21 +38,21 @@
 //! Pomocnicze funkcje Hermesa (`_strumien`, `_wywolaj`, `_baza`, `_bez`, `_ustaw`, `skrot_srodowiska`) są tu
 //! odwzorowane w Ruście, żeby logika venvy nie zależała od Pythona.
 
-use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
-use crate::przenosne;
+use crate::fundament::json::{dumps, float_json as jako_float, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::sciezka::{rodzic_pathlib, tekst as sciezka_tekst, z_nazwa, zlacz as z_lacz};
+use crate::fundament::skrot::{plik_hex, skrot_srodowiska};
+use crate::fundament::{limit_czasu, proces, sprawdz_przerwanie};
+use crate::przenosne::{self, zajety as zamek_zajety};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::srodowisko;
 use crate::system;
@@ -94,31 +94,6 @@ const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
 /// Domyślny kod próby interpretera (`sprawdz`).
 pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// Najdłuższy odstęp między sprawdzeniami przerwania w pętli czekania.
-const KROK_PRZERWANIA: Duration = Duration::from_millis(100);
-
-fn sprawdz_przerwanie(
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ostatnie: &mut Option<Instant>,
-) -> io::Result<()> {
-    if ostatnie.is_some_and(|t| t.elapsed() < KROK_PRZERWANIA) {
-        return Ok(());
-    }
-    *ostatnie = Some(Instant::now());
-    przerwanie()
-}
-
-/// Wynik czekania na wątki czytające potoki: gotowe, przerwane albo po terminie.
-enum Czekanie {
-    Gotowe,
-    Przerwane(io::Error),
-    PoCzasie,
-}
-
-/// Otoczenie procesu jako pary w kolejności słownika.
 pub type Env = Vec<(String, String)>;
 
 /// Wynik krótkiego wywołania programu (`subprocess.CompletedProcess`).
@@ -127,27 +102,6 @@ struct WynikProcesu {
     returncode: i32,
     stdout: String,
     stderr: String,
-}
-
-fn sciezka_tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
-fn z_lacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let p = system::pathlib(p.as_os_str());
-    match p.parent() {
-        Some(rodzic) if rodzic.as_os_str().is_empty() => PathBuf::from("."),
-        Some(rodzic) => system::pathlib(rodzic.as_os_str()),
-        None => p,
-    }
-}
-
-fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
-    system::pathlib(rodzic_pathlib(p).join(nazwa).as_os_str())
 }
 
 fn jako_slownik<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
@@ -214,41 +168,6 @@ fn liczba(v: &Value) -> bool {
     matches!(v, Value::Number(_) | Value::Bool(_))
 }
 
-fn jako_float(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64().ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "float() argument must be a string or a real number, not 'int'",
-            )
-        }),
-        Value::String(s) => {
-            let tekst = system::py_strip(s);
-            if let Ok(x) = tekst.parse::<f64>() {
-                return Ok(x);
-            }
-            let niski = tekst.to_lowercase();
-            match niski.as_str() {
-                "inf" | "+inf" | "infinity" | "+infinity" => Ok(f64::INFINITY),
-                "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
-                "nan" | "+nan" | "-nan" => Ok(f64::NAN),
-                _ => Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("could not convert string to float: {}", system::repr_napisu(s)),
-                )),
-            }
-        }
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "float() argument must be a string or a real number, not '{}'",
-                typ_pythona(inne)
-            ),
-        )),
-    }
-}
-
 fn pierwsze_znaki(s: &str, ile: usize) -> String {
     s.chars().take(ile).collect()
 }
@@ -257,157 +176,12 @@ fn tekst_wartosci(v: &Value) -> String {
     tekst_pythona(v)
 }
 
-struct Sha256 {
-    stan: [u32; 8],
-    bufor: [u8; 64],
-    ile: usize,
-    dlugosc: u64,
-}
-
-impl Sha256 {
-    fn nowy() -> Self {
-        Sha256 {
-            stan: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-            ],
-            bufor: [0; 64],
-            ile: 0,
-            dlugosc: 0,
-        }
-    }
-
-    fn przetworz(&mut self, blok: &[u8]) {
-        const K: [u32; 64] = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
-            0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-            0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
-            0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-            0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
-            0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-            0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-            0xc67178f2,
-        ];
-        let mut w = [0u32; 64];
-        for (i, kawalek) in blok.as_chunks::<4>().0.iter().enumerate() {
-            w[i] = u32::from_be_bytes(*kawalek);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.stan;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let temp1 = h
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = s0.wrapping_add(maj);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-        for (stan, wartosc) in self.stan.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *stan = stan.wrapping_add(wartosc);
-        }
-    }
-
-    fn aktualizuj(&mut self, mut dane: &[u8]) {
-        self.dlugosc = self.dlugosc.wrapping_add(dane.len() as u64);
-        if self.ile > 0 {
-            let miejsce = 64 - self.ile;
-            let bierz = dane.len().min(miejsce);
-            self.bufor[self.ile..self.ile + bierz].copy_from_slice(&dane[..bierz]);
-            self.ile += bierz;
-            dane = &dane[bierz..];
-            if self.ile == 64 {
-                let blok = self.bufor;
-                self.przetworz(&blok);
-                self.ile = 0;
-            }
-        }
-        while dane.len() >= 64 {
-            let (blok, reszta) = dane.split_at(64);
-            self.przetworz(blok);
-            dane = reszta;
-        }
-        if !dane.is_empty() {
-            self.bufor[..dane.len()].copy_from_slice(dane);
-            self.ile = dane.len();
-        }
-    }
-
-    fn zakoncz(mut self) -> [u8; 32] {
-        let bity = self.dlugosc.wrapping_mul(8);
-        self.aktualizuj(&[0x80]);
-        while self.ile != 56 {
-            self.aktualizuj(&[0]);
-        }
-        self.aktualizuj(&bity.to_be_bytes());
-        let mut wynik = [0u8; 32];
-        for (i, wartosc) in self.stan.iter().enumerate() {
-            wynik[4 * i..4 * i + 4].copy_from_slice(&wartosc.to_be_bytes());
-        }
-        wynik
-    }
-}
-
-fn hex_bajtow(bajty: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut wynik = String::with_capacity(bajty.len() * 2);
-    for &bajt in bajty {
-        wynik.push(HEX[(bajt >> 4) as usize] as char);
-        wynik.push(HEX[(bajt & 0x0f) as usize] as char);
-    }
-    wynik
-}
-
-fn sha256_hex(dane: &[u8]) -> String {
-    let mut h = Sha256::nowy();
-    h.aktualizuj(dane);
-    hex_bajtow(&h.zakoncz())
-}
-
-/// SHA-256 pliku czytanego kawałkami (jak `_sha256` w Pythonie).
 pub fn sha256(p: &Path) -> Result<String, Blad> {
-    sha256_z_przerwaniem(p, &mut || Ok(()))
+    plik_hex(p, &mut || Ok(()))
 }
 
-/// SHA-256 pliku z przerwaniem sprawdzanym po każdej przeczytanej porcji.
 pub fn sha256_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
-    let mut plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
-    let mut h = Sha256::nowy();
-    let mut bufor = vec![0u8; 1 << 16];
-    loop {
-        let n = plik.read(&mut bufor).map_err(|e| Blad::systemu(e, p))?;
-        if n == 0 {
-            break;
-        }
-        h.aktualizuj(&bufor[..n]);
-        przerwanie().map_err(Blad::bez_sciezki)?;
-    }
-    Ok(hex_bajtow(&h.zakoncz()))
-}
-
-fn skrot_srodowiska(python: &str, reszta: &[&str]) -> Result<String, Blad> {
-    let pelna = system::abspath(OsStr::new(python)).map_err(Blad::bez_sciezki)?;
-    let norm = system::normcase(pelna.as_os_str());
-    let mut tekst = norm.to_string_lossy().into_owned();
-    for element in reszta {
-        tekst.push('\0');
-        tekst.push_str(element);
-    }
-    Ok(pierwsze_znaki(&sha256_hex(tekst.as_bytes()), 8))
+    plik_hex(p, przerwanie)
 }
 
 /// Venvy z `kiedy: instalacja` (bez pola: instalacja), w kolejności manifestu.
@@ -483,7 +257,7 @@ pub fn katalog_dla(u: &Uklad, nazwa: &str, wpis: &Value, python: &Path) -> Resul
     let python_tekst = sciezka_tekst(python);
     let skrot = skrot_srodowiska(&python_tekst, &[reszta.as_str()])?;
     let baza_nazwa = system::nazwa(&baza).to_string_lossy().into_owned();
-    let obok = z_nazwa(&baza, &format!("{baza_nazwa}-{skrot}"));
+    let obok = z_nazwa(&baza, &format!("{baza_nazwa}-{skrot}"))?;
     if gotowy(&baza, wpis, python)? {
         return Ok(baza);
     }
@@ -713,7 +487,7 @@ fn env_pop(env: &mut Env, klucz: &str) {
 }
 
 fn wczytaj_znacznik(kat: &Path) -> Result<Value, Blad> {
-    Ok(srodowisko::wczytaj_json(&z_lacz(kat, ZNACZNIK)))
+    Ok(wczytaj_json(&z_lacz(kat, ZNACZNIK)))
 }
 
 /// Venv gotowy dla tego locka i tego Pythona (znacznik i Python venvu).
@@ -786,198 +560,11 @@ pub fn miejsce(wpis: &Value, platforma: &str) -> Result<(i64, i64), Blad> {
     Ok(((venv * 1_000_000.0) as i64, (venv * WSP_CACHE * 1_000_000.0) as i64))
 }
 
-fn nazwa_programu(argv0: &str) -> String {
-    let p = system::pathlib(OsStr::new(argv0));
-    system::nazwa(&p).to_string_lossy().into_owned()
-}
-
-fn blad_hermes(tekst: impl Into<String>) -> Blad {
-    Blad::komunikat(Rodzaj::Hermes, tekst)
-}
-
-#[cfg(windows)]
-fn ma_konsole() -> bool {
-    use windows_sys::Win32::System::Console::GetConsoleWindow;
-    // SAFETY: GetConsoleWindow nie przyjmuje argumentów i zwraca uchwyt okna albo NULL.
-    unsafe { !GetConsoleWindow().is_null() }
-}
-
-#[cfg(unix)]
-fn ustaw_nowa_sesje(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    // SAFETY: pre_exec uruchamia tylko async-signal-safe setsid w procesie potomnym przed exec.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::setsid() == -1 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
-        });
-    }
-}
-
-#[cfg(not(unix))]
-fn ustaw_nowa_sesje(_cmd: &mut Command) {}
-
-fn polecenie_procesu(argv: &[String], cwd: &Path, env: &Env, stdin_null: bool, nowa_sesja: bool) -> Command {
+fn polecenie_procesu(argv: &[String], cwd: &Path, env: &Env) -> Command {
     let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    cmd.current_dir(cwd);
-    cmd.env_clear();
-    cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    if stdin_null {
-        cmd.stdin(Stdio::null());
-    }
-    if nowa_sesja {
-        ustaw_nowa_sesje(&mut cmd);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let flagi = if ma_konsole() { 0 } else { CREATE_NO_WINDOW };
-        if flagi != 0 {
-            cmd.creation_flags(flagi);
-        }
-    }
+    cmd.args(&argv[1..]).current_dir(cwd).env_clear().stdin(Stdio::null());
+    cmd.envs(env.iter().map(|(k, v)| (k, v)));
     cmd
-}
-
-fn kod_status(status: ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().map_or(-1, |s| -s)
-    }
-    #[cfg(windows)]
-    {
-        -1
-    }
-}
-
-fn czekaj_na_dziecko(child: &mut Child, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<ExitStatus, Blad> {
-    let mut ostatnie_przerwanie = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) => {
-                sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie).map_err(Blad::bez_sciezki)?;
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => return Err(Blad::bez_sciezki(e)),
-        }
-    }
-}
-
-fn czekaj_na_strumienie(
-    h_out: &thread::JoinHandle<io::Result<Vec<u8>>>,
-    h_err: &thread::JoinHandle<io::Result<Vec<u8>>>,
-    koniec: Option<Instant>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ostatnie_przerwanie: &mut Option<Instant>,
-) -> Czekanie {
-    loop {
-        if h_out.is_finished() && h_err.is_finished() {
-            return Czekanie::Gotowe;
-        }
-        if let Err(e) = sprawdz_przerwanie(przerwanie, ostatnie_przerwanie) {
-            return Czekanie::Przerwane(e);
-        }
-        if koniec.is_some_and(|k| Instant::now() >= k) {
-            return Czekanie::PoCzasie;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn dolacz_ograniczone<T>(handle: thread::JoinHandle<T>) -> Option<T> {
-    let koniec = Instant::now() + Duration::from_millis(500);
-    while !handle.is_finished() {
-        if Instant::now() >= koniec {
-            return None;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    handle.join().ok()
-}
-
-fn zakoncz_drzewo(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        let pid = child.id() as libc::pid_t;
-        // SAFETY: pid to identyfikator procesu potomnego w jego własnej grupie (setsid).
-        unsafe {
-            libc::killpg(pid, libc::SIGTERM);
-        }
-        let koniec = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < koniec {
-            match child.try_wait() {
-                Ok(Some(_)) | Err(_) => break,
-                Ok(None) => thread::sleep(Duration::from_millis(50)),
-            }
-        }
-        // Zabij całą grupę także wtedy, gdy dziecko już wyszło, bo potomek może trzymać potoki.
-        // SAFETY: pid to identyfikator procesu potomnego w jego własnej grupie (setsid).
-        unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let pid = child.id().to_string();
-        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-        let taskkill = Path::new(&system_root).join("System32").join("taskkill.exe");
-        let mut polecenie = Command::new(taskkill);
-        polecenie
-            .arg("/PID")
-            .arg(&pid)
-            .args(["/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        if let Ok(mut taskkill) = polecenie.spawn() {
-            let koniec = Instant::now() + Duration::from_secs(60);
-            loop {
-                match taskkill.try_wait() {
-                    Ok(Some(_)) => break,
-                    Ok(None) if Instant::now() < koniec => thread::sleep(Duration::from_millis(50)),
-                    _ => {
-                        let _ = taskkill.kill();
-                        let _ = taskkill.wait();
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-fn dekoduj(bajty: &[u8]) -> String {
-    let tekst = String::from_utf8_lossy(bajty);
-    przenosne::nowe_linie(&tekst).into_owned()
-}
-
-fn dolacz(handle: thread::JoinHandle<io::Result<Vec<u8>>>) -> Result<Vec<u8>, Blad> {
-    match handle.join() {
-        Ok(Ok(dane)) => Ok(dane),
-        Ok(Err(e)) => Err(Blad::bez_sciezki(e)),
-        Err(_) => Err(Blad::komunikat(Rodzaj::System, "wątek odczytu zakończył się błędem")),
-    }
-}
-
-fn limit_czasu(sekundy: f64) -> Duration {
-    if sekundy > 0.0 && sekundy.is_finite() {
-        Duration::try_from_secs_f64(sekundy).unwrap_or(Duration::MAX)
-    } else {
-        Duration::ZERO
-    }
 }
 
 fn wywolaj(
@@ -988,221 +575,22 @@ fn wywolaj(
     czas: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<WynikProcesu, Blad> {
-    let mut cmd = polecenie_procesu(argv, cwd, env, true, true);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| {
-        let blad = Blad::systemu(e, Path::new(argv[0].as_str())).to_string();
-        blad_hermes(format!("{opis}: nie uruchomię {}: {blad}", nazwa_programu(&argv[0])))
-    })?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| blad_hermes(format!("{opis}: brak strumienia wyjścia")))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| blad_hermes(format!("{opis}: brak strumienia błędów")))?;
-    let h_out = thread::spawn(move || {
-        let mut r = stdout;
-        let mut b = Vec::new();
-        r.read_to_end(&mut b).map(|_| b)
-    });
-    let h_err = thread::spawn(move || {
-        let mut r = stderr;
-        let mut b = Vec::new();
-        r.read_to_end(&mut b).map(|_| b)
-    });
-    let limit = if czas > 0 {
-        Duration::from_secs(czas as u64)
-    } else {
-        Duration::ZERO
-    };
-    let koniec = Instant::now().checked_add(limit);
-    let mut status = None;
-    let mut przerwane = false;
-    let mut blad_przerwania = None;
-    let mut ostatnie_przerwanie = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(s)) => {
-                status = Some(s);
-                break;
-            }
-            Ok(None) => {
-                if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
-                    blad_przerwania = Some(Blad::bez_sciezki(e));
-                    przerwane = true;
-                    break;
-                }
-                if koniec.is_some_and(|k| Instant::now() >= k) {
-                    przerwane = true;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => {
-                przerwane = true;
-                break;
-            }
-        }
-    }
-    if przerwane {
-        zakoncz_drzewo(&mut child);
-        let _ = dolacz_ograniczone(h_out);
-        let _ = dolacz_ograniczone(h_err);
-        if let Some(blad) = blad_przerwania {
-            return Err(blad);
-        }
-        return Err(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s.")));
-    }
-    match czekaj_na_strumienie(&h_out, &h_err, koniec, &mut *przerwanie, &mut ostatnie_przerwanie) {
-        Czekanie::Gotowe => {}
-        Czekanie::Przerwane(e) => {
-            zakoncz_drzewo(&mut child);
-            let _ = dolacz_ograniczone(h_out);
-            let _ = dolacz_ograniczone(h_err);
-            return Err(Blad::bez_sciezki(e));
-        }
-        Czekanie::PoCzasie => {
-            zakoncz_drzewo(&mut child);
-            let _ = dolacz_ograniczone(h_out);
-            let _ = dolacz_ograniczone(h_err);
-            return Err(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s.")));
-        }
-    }
-    let wyjscie = dolacz(h_out)?;
-    let bledy = dolacz(h_err)?;
-    let status = status.ok_or_else(|| blad_hermes(format!("{opis}: brak kodu wyjścia")))?;
+    let mut cmd = polecenie_procesu(argv, cwd, env);
+    let wynik = proces::wynik(
+        &mut cmd,
+        Duration::from_secs(czas.max(0) as u64),
+        proces::ma_konsole(),
+        None,
+        &mut || sprawdz_przerwanie(przerwanie),
+        &mut proces::spij,
+    )?
+    .map_err(|e| proces::blad_startu(&cmd, e, Some(opis)))?
+    .ok_or_else(|| Blad::komunikat(Rodzaj::Hermes, format!("{opis}: brak odpowiedzi po {czas} s.")))?;
     Ok(WynikProcesu {
-        returncode: kod_status(status),
-        stdout: dekoduj(&wyjscie),
-        stderr: dekoduj(&bledy),
+        returncode: proces::kod(wynik.status),
+        stdout: proces::tekst(&wynik.stdout),
+        stderr: proces::tekst(&wynik.stderr),
     })
-}
-
-fn trim_end_py(s: &str) -> &str {
-    s.trim_end_matches(system::py_isspace)
-}
-
-fn usun_ansi(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut wynik = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == 0x1b && b.get(i + 1) == Some(&b'[') {
-            let mut j = i + 2;
-            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b';' || b[j] == b'?') {
-                j += 1;
-            }
-            if j < b.len() && b[j].is_ascii_alphabetic() {
-                i = j + 1;
-                continue;
-            }
-        }
-        wynik.push(b[i]);
-        i += 1;
-    }
-    match String::from_utf8(wynik) {
-        Ok(tekst) => tekst,
-        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
-    }
-}
-
-fn bez_sekretow(tekst: &str) -> String {
-    let znaki: Vec<char> = tekst.chars().collect();
-    let mut wynik = String::with_capacity(tekst.len());
-    let mut i = 0;
-    while i < znaki.len() {
-        let z = znaki[i];
-        if z.is_alphanumeric() || z == '_' {
-            let start = i;
-            let mut j = i;
-            while j < znaki.len() && (znaki[j].is_alphanumeric() || znaki[j] == '_') {
-                j += 1;
-            }
-            if j + 2 < znaki.len() && znaki[j] == ':' && znaki[j + 1] == '/' && znaki[j + 2] == '/' {
-                let poczatek = j + 3;
-                let mut k = poczatek;
-                while k < znaki.len() && znaki[k] != '@' && znaki[k] != '/' && !system::py_isspace(znaki[k]) {
-                    k += 1;
-                }
-                if k > poczatek && k < znaki.len() && znaki[k] == '@' {
-                    for &c in &znaki[start..j + 3] {
-                        wynik.push(c);
-                    }
-                    wynik.push_str("***@");
-                    i = k + 1;
-                    continue;
-                }
-            }
-        }
-        wynik.push(z);
-        i += 1;
-    }
-    wynik
-}
-
-fn ma_postep(s: &str) -> bool {
-    let b = s.as_bytes();
-    for i in 0..b.len() {
-        if b[i].is_ascii_digit() {
-            let mut n = 0;
-            while n < 3 && i + n < b.len() && b[i + n].is_ascii_digit() {
-                n += 1;
-            }
-            if b.get(i + n) == Some(&b'%') {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn czytaj_linie(mut reader: impl Read, tx: mpsc::Sender<io::Result<Vec<u8>>>) {
-    let mut bufor = [0u8; 8192];
-    let mut reszta: Vec<u8> = Vec::new();
-    loop {
-        let n = match reader.read(&mut bufor) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) => {
-                let _ = tx.send(Err(e));
-                return;
-            }
-        };
-        reszta.extend_from_slice(&bufor[..n]);
-        let mut start = 0usize;
-        let mut i = 0usize;
-        while i < reszta.len() {
-            match reszta[i] {
-                b'\n' => {
-                    let _ = tx.send(Ok(reszta[start..i].to_vec()));
-                    i += 1;
-                    start = i;
-                }
-                b'\r' => {
-                    if i + 1 < reszta.len() {
-                        let skok = if reszta[i + 1] == b'\n' { 2 } else { 1 };
-                        let _ = tx.send(Ok(reszta[start..i].to_vec()));
-                        i += skok;
-                        start = i;
-                    } else {
-                        break;
-                    }
-                }
-                _ => i += 1,
-            }
-        }
-        if start > 0 {
-            reszta.drain(..start);
-        }
-    }
-    if reszta.ends_with(b"\r") {
-        reszta.pop();
-    }
-    if !reszta.is_empty() {
-        let _ = tx.send(Ok(reszta));
-    }
 }
 
 fn strumien<E: From<Blad>>(
@@ -1213,99 +601,13 @@ fn strumien<E: From<Blad>>(
     przemilcz: &mut dyn FnMut(&str) -> bool,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, Vec<String>), E> {
-    let mut cmd = polecenie_procesu(argv, cwd, env, true, true);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| {
-        let blad = Blad::systemu(e, Path::new(argv[0].as_str())).to_string();
-        E::from(blad_hermes(format!(
-            "Nie uruchomię {}: {blad}",
-            nazwa_programu(&argv[0])
-        )))
-    })?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| E::from(blad_hermes("brak strumienia wyjścia")))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| E::from(blad_hermes("brak strumienia błędów")))?;
-    let (tx, rx) = mpsc::channel::<io::Result<Vec<u8>>>();
-    let tx_out = tx.clone();
-    let h_out = thread::spawn(move || czytaj_linie(stdout, tx_out));
-    let h_err = thread::spawn(move || czytaj_linie(stderr, tx));
-    let mut ogon: VecDeque<String> = VecDeque::new();
-    let mut ostatni_postep: Option<Instant> = None;
-    let mut blad: Option<E> = None;
-    let mut ostatnie_przerwanie = None;
-    loop {
-        let wiadomosc = match rx.recv_timeout(KROK_PRZERWANIA) {
-            Ok(wiadomosc) => wiadomosc,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                ostatnie_przerwanie = Some(Instant::now());
-                if let Err(e) = przerwanie() {
-                    blad = Some(E::from(Blad::bez_sciezki(e)));
-                    break;
-                }
-                continue;
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        };
-        if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
-            blad = Some(E::from(Blad::bez_sciezki(e)));
-            break;
-        }
-        let surowa = match wiadomosc {
-            Ok(b) => b,
-            Err(e) => {
-                blad = Some(E::from(Blad::bez_sciezki(e)));
-                break;
-            }
-        };
-        let tekst = String::from_utf8_lossy(&surowa);
-        let po_ansi = usun_ansi(&tekst);
-        let po_przycieciu = trim_end_py(&po_ansi);
-        let linia = bez_sekretow(po_przycieciu);
-        if system::py_strip(&linia).is_empty() {
-            continue;
-        }
-        ogon.push_back(linia.clone());
-        if ogon.len() > 40 {
-            ogon.pop_front();
-        }
-        if przemilcz(&linia) {
-            continue;
-        }
-        if ma_postep(&linia) && !linia.contains("100%") {
-            let teraz = Instant::now();
-            if let Some(ostatni) = ostatni_postep
-                && teraz.duration_since(ostatni) < Duration::from_secs(5)
-            {
-                continue;
-            }
-            ostatni_postep = Some(teraz);
-        }
-        if let Err(e) = log(&format!("    {linia}")) {
-            blad = Some(e);
-            break;
-        }
-    }
-    if let Some(e) = blad {
-        zakoncz_drzewo(&mut child);
-        drop(rx);
-        let _ = dolacz_ograniczone(h_out);
-        let _ = dolacz_ograniczone(h_err);
-        return Err(e);
-    }
-    let _ = h_out.join();
-    let _ = h_err.join();
-    match czekaj_na_dziecko(&mut child, &mut *przerwanie) {
-        Ok(status) => Ok((kod_status(status), ogon.into_iter().collect())),
-        Err(blad) => {
-            zakoncz_drzewo(&mut child);
-            Err(E::from(blad))
-        }
-    }
+    proces::strumien(
+        &mut polecenie_procesu(argv, cwd, env),
+        proces::ma_konsole(),
+        log,
+        &mut |linia| Ok(przemilcz(linia)),
+        &mut || sprawdz_przerwanie(przerwanie).map_err(E::from),
+    )
 }
 
 fn powod_bledu(ogon: &[String]) -> &'static str {
@@ -1365,26 +667,6 @@ pub fn uruchom<E: From<Blad>>(
         )));
     }
     Ok(())
-}
-
-fn zamek_zajety(blad: &Blad) -> bool {
-    match blad {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Zajety, ..
-        } => true,
-        Blad::System { zrodlo, .. } => {
-            #[cfg(unix)]
-            {
-                zrodlo.raw_os_error() == Some(libc::EWOULDBLOCK)
-            }
-            #[cfg(windows)]
-            {
-                let _ = zrodlo;
-                false
-            }
-        }
-        _ => false,
-    }
 }
 
 fn zwolnij_zamki(mut blokady: Vec<przenosne::Blokada>) -> Result<(), Blad> {
@@ -1510,8 +792,7 @@ fn znacznik_json(nazwa: &str, wpis_map: &Map<String, Value>, python: &Path) -> R
         "paczek".to_owned(),
         wpis_map.get("paczek").cloned().unwrap_or(Value::Null),
     );
-    let tekst = serde_json::to_string_pretty(&Value::Object(mapa))
-        .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
+    let tekst = dumps(&Value::Object(mapa), false, false, Some(2));
     Ok(format!("{tekst}\n"))
 }
 
@@ -1687,99 +968,20 @@ pub fn sprawdz(
 ) -> Result<String, Blad> {
     let mut cmd = Command::new(sciezka_tekst(py));
     cmd.args(["-I", "-c", kod]);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    ustaw_nowa_sesje(&mut cmd);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+    let wynik = proces::wynik(&mut cmd, limit_czasu(czas), false, None, &mut || sprawdz_przerwanie(przerwanie), &mut proces::spij)?;
+    match wynik {
+        Ok(Some(w)) if w.status.success() => Ok(system::py_strip(&proces::tekst(&w.stdout)).to_owned()),
+        _ => Ok(String::new()),
     }
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(_) => return Ok(String::new()),
-    };
-    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        zakoncz_drzewo(&mut child);
-        return Ok(String::new());
-    };
-    let h_out = thread::spawn(move || {
-        let mut r = stdout;
-        let mut b = Vec::new();
-        r.read_to_end(&mut b).map(|_| b)
-    });
-    let h_err = thread::spawn(move || {
-        let mut r = stderr;
-        let mut b = Vec::new();
-        r.read_to_end(&mut b).map(|_| b)
-    });
-    let koniec = Instant::now().checked_add(limit_czasu(czas));
-    let mut status = None;
-    let mut przerwane = false;
-    let mut blad_przerwania = None;
-    let mut ostatnie_przerwanie = None;
-    loop {
-        match child.try_wait() {
-            Ok(Some(s)) => {
-                status = Some(s);
-                break;
-            }
-            Ok(None) => {
-                if let Err(e) = sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie) {
-                    blad_przerwania = Some(Blad::bez_sciezki(e));
-                    przerwane = true;
-                    break;
-                }
-                if koniec.is_some_and(|k| Instant::now() >= k) {
-                    przerwane = true;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => {
-                przerwane = true;
-                break;
-            }
-        }
-    }
-    if przerwane {
-        zakoncz_drzewo(&mut child);
-        let _ = dolacz_ograniczone(h_out);
-        let _ = dolacz_ograniczone(h_err);
-        if let Some(blad) = blad_przerwania {
-            return Err(blad);
-        }
-        return Ok(String::new());
-    }
-    match czekaj_na_strumienie(&h_out, &h_err, koniec, &mut *przerwanie, &mut ostatnie_przerwanie) {
-        Czekanie::Gotowe => {}
-        Czekanie::Przerwane(e) => {
-            zakoncz_drzewo(&mut child);
-            let _ = dolacz_ograniczone(h_out);
-            let _ = dolacz_ograniczone(h_err);
-            return Err(Blad::bez_sciezki(e));
-        }
-        Czekanie::PoCzasie => {
-            zakoncz_drzewo(&mut child);
-            let _ = dolacz_ograniczone(h_out);
-            let _ = dolacz_ograniczone(h_err);
-            return Ok(String::new());
-        }
-    }
-    let wyjscie = h_out.join().ok().and_then(|r| r.ok()).unwrap_or_default();
-    let _ = h_err.join();
-    let Some(status) = status else {
-        return Ok(String::new());
-    };
-    if status.code() != Some(0) {
-        return Ok(String::new());
-    }
-    let tekst = dekoduj(&wyjscie);
-    Ok(system::py_strip(&tekst).to_owned())
 }
 
 #[cfg(test)]
 mod testy {
     use std::collections::{BTreeSet, HashMap};
+    use std::thread;
+    use std::time::Instant;
+
+    use crate::fundament::skrot::sha256_hex;
 
     use serde_json::json;
 

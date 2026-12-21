@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use jarvo_rdzen::fundament::{proces, tekst};
 use jarvo_rdzen::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
 use jarvo_rdzen::przenosne::{Blokada, Zamek};
 use jarvo_rdzen::sciezki::WINDOWS;
@@ -329,7 +330,7 @@ fn ma_konsole_py(py: Python<'_>) -> PyResult<bool> {
         let f = attr_publiczny(py, "_ma_konsole")?;
         f.call0()?.is_truthy()
     } else {
-        Ok(rdzen::ma_konsole())
+        Ok(proces::ma_konsole())
     }
 }
 
@@ -586,12 +587,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         let py = self.py;
         let mut przerwanie: Option<PyErr> = None;
         let wynik = py.detach(|| {
-            Zamek::new(sciezka, true).zajmij(&mut || {
-                Python::attach(|py| py.check_signals()).map_err(|e| {
-                    przerwanie = Some(e);
-                    io::Error::from(io::ErrorKind::Interrupted)
-                })
-            })
+            Zamek::new(sciezka, true).zajmij(&mut crate::wspolne::przerwanie_py(&mut przerwanie))
         });
         match (wynik, przerwanie) {
             (Ok(b), _) => Ok(b),
@@ -608,7 +604,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         });
         match wynik {
             Ok(b) => Ok(Some(b)),
-            Err(e) if rdzen::zajety(&e) => Ok(None),
+            Err(e) if jarvo_rdzen::przenosne::zajety(&e) => Ok(None),
             Err(e) => Err(BladWywolania(wyjatek(py, e))),
         }
     }
@@ -647,7 +643,7 @@ fn skrot_srodowiska(py: Python<'_>, python: &Bound<'_, PyAny>, reszta: &Bound<'_
 /// Hasło albo token w adresie URL nie trafia do logu.
 #[pyfunction]
 fn _bez_sekretow(tekst: &str) -> String {
-    rdzen::bez_sekretow(tekst)
+    tekst::bez_sekretow(tekst)
 }
 
 /// Ustawia zmienną w słowniku (na Windows usuwa najpierw tę samą nazwę inną wielkością liter).
@@ -748,7 +744,7 @@ fn _ta_sama(py: Python<'_>, a: Option<&Bound<'_, PyAny>>, b: Option<&Bound<'_, P
 /// Czy ten proces ma konsolę (Windows).
 #[pyfunction]
 fn _ma_konsole() -> bool {
-    rdzen::ma_konsole()
+    proces::ma_konsole()
 }
 
 /// Argumenty Popen: na Windows creationflags, na POSIX start_new_session.
@@ -1493,11 +1489,11 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_SHA", re.call_method1("compile", (rdzen::WZOR_SHA,))?)?;
     m.add("_DODATEK", re.call_method1("compile", (rdzen::WZOR_DODATEK,))?)?;
     m.add("_PROFIL", re.call_method1("compile", (rdzen::WZOR_PROFIL,))?)?;
-    m.add("_POSTEP", re.call_method1("compile", (rdzen::WZOR_POSTEP,))?)?;
-    m.add("_ANSI", re.call_method1("compile", (rdzen::WZOR_ANSI,))?)?;
+    m.add("_POSTEP", re.call_method1("compile", (proces::WZOR_POSTEP,))?)?;
+    m.add("_ANSI", re.call_method1("compile", (proces::WZOR_ANSI,))?)?;
     m.add(
         "_URL_Z_HASLEM",
-        re.call_method1("compile", (rdzen::WZOR_URL_Z_HASLEM,))?,
+        re.call_method1("compile", (tekst::WZOR_URL_Z_HASLEM,))?,
     )?;
     m.add("_WERSJA", re.call_method1("compile", (rdzen::WZOR_WERSJA,))?)?;
     m.add("_ZAMEK_WHICH", py.import("threading")?.call_method0("Lock")?)?;

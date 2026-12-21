@@ -168,6 +168,12 @@ pub fn zapisz_atomowo(cel: &Path, dane: &[u8], tryb: Option<u32>, proby: i64) ->
     })
 }
 
+pub fn zapisz_platformowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
+    #[cfg(windows)]
+    let tekst = &tekst.replace('\n', "\r\n");
+    zapisz_tekst(cel, tekst, None)
+}
+
 /// Pliki tworzone jak przez open("w"): 0666 ograniczone maską użytkownika, opcjonalnie prawa poprzedniego pliku.
 pub fn zapisz_tekst(cel: &Path, tekst: &str, tryb: Option<u32>) -> Result<(), Blad> {
     zapisz(cel, tekst.as_bytes(), 0o666, tryb, &mut || Ok(()), zamien)

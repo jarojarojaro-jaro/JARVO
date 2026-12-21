@@ -33,7 +33,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::sciezka::{nazwa_path, tekst as tekst_sciezki};
+use crate::fundament::tekst::linie;
 use crate::przenosne::nowe_linie;
 use crate::system;
 
@@ -60,26 +62,6 @@ const PORCJA_ODCZYTU: usize = 64 * 1024;
 pub fn terminale() -> Result<PathBuf, Blad> {
     let sciezka = system::dom()?.join(".omp").join("agent").join("terminal-sessions");
     Ok(system::pathlib(sciezka.as_os_str()))
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
-/// `Path(p).name` z pathlib: ostatni element, `..` zostaje, dla korzenia i `.` puste.
-fn nazwa_pathlib(p: &str) -> String {
-    let n = system::pathlib(OsStr::new(p));
-    let b = system::bajty(n.as_os_str());
-    let sep = if cfg!(windows) { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if cfg!(windows) && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
 }
 
 fn opis_bledu(e: &io::Error) -> String {
@@ -197,7 +179,7 @@ fn znajdz_id_sesji(tekst: &str) -> Option<String> {
 /// Id sesji z id (także przedrostka) albo ze ścieżki pliku `<czas>_<id>.jsonl`.
 pub fn id_sesji(sesja: Option<&str>) -> Option<String> {
     let sesja = sesja.filter(|s| !s.is_empty())?;
-    let nazwa = nazwa_pathlib(sesja);
+    let nazwa = nazwa_path(Path::new(sesja));
     if let Some(id) = znajdz_id_sesji(&nazwa) {
         return Some(id);
     }
@@ -242,37 +224,6 @@ pub fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<O
     Ok(Some(tekst_sciezki(&real)))
 }
 
-fn jest_koniec_linii(z: char) -> bool {
-    matches!(
-        z,
-        '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
-    )
-}
-
-/// `str.splitlines()` Pythona (bez końców linii).
-fn splitlines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut poczatek = 0;
-    let mut iter = s.char_indices().peekable();
-    while let Some((i, z)) = iter.next() {
-        let (koniec, dlugosc) = if z == '\r' && matches!(iter.peek(), Some((_, '\n'))) {
-            let (_, nast) = iter.next().unwrap();
-            (true, z.len_utf8() + nast.len_utf8())
-        } else if jest_koniec_linii(z) {
-            (true, z.len_utf8())
-        } else {
-            (false, z.len_utf8())
-        };
-        if koniec {
-            wynik.push(&s[poczatek..i]);
-            poczatek = i + dlugosc;
-        }
-    }
-    if poczatek < s.len() {
-        wynik.push(&s[poczatek..]);
-    }
-    wynik
-}
 
 /// Sesja omp w terminalu z pliku `~/.omp/agent/terminal-sessions/pts-N` (drugi wiersz z ścieżką `.jsonl`).
 pub fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String]) -> Option<String> {
@@ -288,7 +239,7 @@ pub fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String])
         return None;
     }
     let tekst = czytaj(&plik);
-    let linie = splitlines_py(&tekst);
+    let linie = linie(&tekst);
     let druga = system::py_strip(linie.get(1)?);
     if druga.ends_with(".jsonl") {
         Some(druga.to_owned())
