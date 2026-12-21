@@ -15,7 +15,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, wyjatek};
 use crate::zmiany_hosta::{
     RejestrPy, bajty_arg, domyslny_log, domyslny_rejestr, domyslny_wykonaj, napis_py_do_rdzen,
-    napis_rdzen_do_py, py_do_json, tresc_bajty, wykonaj_z_py, z_json_zmiany,
+    napis_rdzen_do_py, py_do_json, wykonaj_z_py, z_json_zmiany,
 };
 
 pub const OPIS: &str = "Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08, D08): zadanie \
