@@ -72,13 +72,6 @@ fn czas(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64).filter(|x| *x != 0.0)
 }
 
-fn nowa_linia(out: &mut String, indent: Option<usize>, poziom: usize) {
-    if let Some(w) = indent {
-        out.push('\n');
-        out.push_str(&" ".repeat(w * poziom));
-    }
-}
-
 fn polacz(v: &[Value]) -> String {
     v.iter().map(tekst).collect::<Vec<_>>().join(", ")
 }
@@ -99,17 +92,17 @@ fn czas_str<E: From<Blad>>(ts: Option<f64>, format: &str, brak: &str, zegar: &mu
 }
 
 /// `_godz(ts)`: `%H:%M` czasu lokalnego albo pusty napis dla wartości fałszywej.
-pub fn godz<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+fn godz<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     czas_str(ts, "%H:%M", "", zegar)
 }
 
 /// `_data(ts)`: `%Y-%m-%d %H:%M:%S` czasu lokalnego albo `-` dla wartości fałszywej.
-pub fn data<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+fn data<E: From<Blad>>(ts: Option<f64>, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     czas_str(ts, "%Y-%m-%d %H:%M:%S", "-", zegar)
 }
 
 /// `_trafien(n)`: `1 trafienie`, `2 trafienia` (bez 12–14), reszta `trafień`.
-pub fn trafien(n: i64) -> String {
+fn trafien(n: i64) -> String {
     let m10 = n.rem_euclid(10);
     let m100 = n.rem_euclid(100);
     let forma = if n == 1 {
@@ -122,46 +115,17 @@ pub fn trafien(n: i64) -> String {
     format!("{n} {forma}")
 }
 
-fn pisz_json(v: &Value, indent: Option<usize>, poziom: usize, out: &mut String) {
-    let odstep = |out: &mut String, i: usize| {
-        if i > 0 {
-            out.push(',');
-            if indent.is_none() {
-                out.push(' ');
-            }
-        }
-        nowa_linia(out, indent, poziom + 1);
-    };
-    match v {
-        Value::Array(a) if !a.is_empty() => {
-            out.push('[');
-            for (i, x) in a.iter().enumerate() {
-                odstep(out, i);
-                pisz_json(x, indent, poziom + 1, out);
-            }
-            nowa_linia(out, indent, poziom);
-            out.push(']');
-        }
-        Value::Object(m) if !m.is_empty() => {
-            out.push('{');
-            for (i, (k, x)) in m.iter().enumerate() {
-                odstep(out, i);
-                out.push_str(&serde_json::to_string(k).expect("klucz JSON"));
-                out.push_str(": ");
-                pisz_json(x, indent, poziom + 1, out);
-            }
-            nowa_linia(out, indent, poziom);
-            out.push('}');
-        }
-        _ => out.push_str(&serde_json::to_string(v).expect("wartość JSON")),
-    }
+/// `json.dumps(v, ensure_ascii=False[, indent=indent])` dla wartości JSON; `None` = bez wcięć.
+fn json_dumps(v: &Value, indent: Option<usize>) -> String {
+    crate::mozg_sesji::json_dumps_pythona(v, false, false, indent)
 }
 
-/// `json.dumps(v, ensure_ascii=False[, indent=indent])` dla wartości JSON; `None` = bez wcięć.
-pub fn json_dumps(v: &Value, indent: Option<usize>) -> String {
-    let mut out = String::new();
-    pisz_json(v, indent, 0, &mut out);
-    out
+/// `round(x, 1)` z Pythona: poprawnie zaokrąglona liczba dziesiętna z formatowania float (także dokładna połowa).
+fn zaokraglij_jedna(x: f64) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
+    format!("{x:.1}").parse::<f64>().unwrap_or(x)
 }
 
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
@@ -406,7 +370,7 @@ pub fn odwolaj<E: From<Blad>, Z: ZaleznosciOdwolania<E>>(
     }
     let (zatrzymane, zywe) = zaleznosci.zatrzymaj_karte(karta)?;
     let lista_ok = ma_checkout.then_some(kody.last() == Some(&0));
-    let czas_s = ((zegar.monotonic()? - t0) * 10.0).round_ties_even() / 10.0;
+    let czas_s = zaokraglij_jedna(zegar.monotonic()? - t0);
     let kod = i64::from(!zywe.is_empty() || lista_ok == Some(false));
     Ok(serde_json::json!({
         "zadanie": karta,
@@ -669,6 +633,44 @@ mod testy {
         assert!(polecenie_stop(&a, &mut z, &mut w).is_err());
         z.blad = true;
         assert!(polecenie_stop(&a, &mut z, &mut w).is_err());
+    }
+
+    #[test]
+    fn czas_round_i_komunikat_jak_w_pythonie() {
+        for (roznica, oczekiwane) in [
+            (0.15, 0.1),
+            (1.15, 1.1),
+            (0.25, 0.2),
+            (0.35, 0.3),
+            (0.45, 0.5),
+            (0.85, 0.8),
+            (1.45, 1.4),
+        ] {
+            let mut z = odwolania(None, &[], &[]);
+            let mut zegar = ZegarTest(vec![0.0, roznica].into_iter());
+            let wynik = odwolaj("t_1", "powód", &mut z, &mut zegar).unwrap();
+            assert_eq!(wynik["czas_s"].as_f64(), Some(oczekiwane), "różnica {roznica}");
+        }
+        let mut z = ZaleznosciStopTest {
+            karta_ok: true,
+            wynik: serde_json::json!({
+                "lista": "zarchiwizowane na liście zadań",
+                "zatrzymane": [],
+                "zywe": [],
+                "czas_s": 0.15,
+                "kod": 0
+            }),
+            blad: false,
+            wywolania: 0,
+        };
+        let mut w = WyjscieTest::default();
+        let a = ArgumentyStop {
+            zadanie: "t_1".to_string(),
+            powod: vec!["powód".to_string()],
+            json: false,
+        };
+        assert_eq!(polecenie_stop(&a, &mut z, &mut w).unwrap(), 0);
+        assert!(w.out[0].contains("(0.1 s)"));
     }
 
     #[test]
