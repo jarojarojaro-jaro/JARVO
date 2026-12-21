@@ -65,7 +65,7 @@ impl rdzen::BladOperacji for BladPy {
 }
 
 fn moduly_py<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py.import("sys")?.getattr("modules")?)
+    py.import("sys")?.getattr("modules")
 }
 
 fn modul_natywny<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -313,7 +313,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let wynik = modul
             .getattr("natywnie")?
             .call1((self.u.clone_ref(py),))?;
-        Ok(wynik.is_truthy()?)
+        wynik.is_truthy().map_err(BladPy)
     }
 
     fn port_panelu(&mut self) -> Result<i64, BladPy> {
@@ -325,24 +325,24 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
             None => py.import("os")?.getattr("environ")?,
         };
         let wynik = funkcja.call1((env,))?;
-        Ok(wynik.extract::<i64>()?)
+        wynik.extract::<i64>().map_err(BladPy)
     }
 
     fn env_procesu(&mut self) -> Result<Value, BladPy> {
         let environ = self.py.import("os")?.getattr("environ")?;
-        Ok(slownik_py(&environ)?)
+        slownik_py(&environ).map_err(BladPy)
     }
 
     fn wypisz(&mut self, tekst: &str) -> Result<(), BladPy> {
-        Ok(drukuj(self.py, tekst, false)?)
+        drukuj(self.py, tekst, false).map_err(BladPy)
     }
 
     fn wypisz_blad(&mut self, tekst: &str) -> Result<(), BladPy> {
-        Ok(drukuj(self.py, tekst, true)?)
+        drukuj(self.py, tekst, true).map_err(BladPy)
     }
 
     fn czekanie_na_panel(&mut self) -> Result<f64, BladPy> {
-        Ok(czekanie_na_panel_py(self.py)?)
+        czekanie_na_panel_py(self.py).map_err(BladPy)
     }
 
     fn sprawdz_nasluch(&mut self, ust: &Value, port: i64) -> Result<(String, String), BladPy> {
@@ -355,7 +355,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
                 None => py.None(),
             };
             let wynik = funkcja.call1((ust_py, port, ot_arg))?;
-            return Ok(wynik.extract::<(String, String)>()?);
+            return wynik.extract::<(String, String)>().map_err(BladPy);
         }
         rdzen::sprawdz_nasluch(self, ust, port)
     }
@@ -377,7 +377,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let wynik = time
             .getattr("strftime")?
             .call1(("%Y-%m-%d %H:%M", lokalny))?;
-        Ok(wynik.extract::<String>()?)
+        wynik.extract::<String>().map_err(BladPy)
     }
 
     fn sciezki(&mut self, dane: &std::path::Path) -> Result<rdzen::Sciezki, BladPy> {
@@ -385,13 +385,13 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let m = plugin(py)?;
         let klasa = m.getattr("Sciezki")?;
         let obj = klasa.call1((sciezka_py(py, dane)?,))?;
-        Ok(sciezki_z_py(&obj)?)
+        sciezki_z_py(&obj).map_err(BladPy)
     }
 
     fn ustawienia(&mut self, sc: &rdzen::Sciezki) -> Result<Value, BladPy> {
         let py = self.py;
         let wynik = plugin_sc_wynik(py, sc, "ustawienia")?;
-        Ok(slownik_py(&wynik)?)
+        slownik_py(&wynik).map_err(BladPy)
     }
 
     fn zapisz_ustawienia(
@@ -416,7 +416,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
     fn stan(&mut self, sc: &rdzen::Sciezki) -> Result<Value, BladPy> {
         let py = self.py;
         let wynik = plugin_sc_wynik(py, sc, "stan")?;
-        Ok(slownik_py(&wynik)?)
+        slownik_py(&wynik).map_err(BladPy)
     }
 
     fn nowy_sekret(&mut self, sc: &rdzen::Sciezki) -> Result<(), BladPy> {
@@ -430,7 +430,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let pysc = plugin_sciezki(py, sc)?;
         let sesje = plugin(py)?.getattr("Sesje")?.call1((pysc,))?;
         let sekret = sesje.call_method0("sekret")?;
-        Ok(sekret.is_truthy()?)
+        sekret.is_truthy().map_err(BladPy)
     }
 
     fn wydaj_klucz(&mut self, sc: &rdzen::Sciezki, waznosc: i64) -> Result<(String, i64), BladPy> {
@@ -449,13 +449,13 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
     fn adres_poprawny(&mut self, adres: &str) -> Result<bool, BladPy> {
         let py = self.py;
         let wynik = plugin_funkcja(py, "adres_poprawny")?.call1((adres,))?;
-        Ok(wynik.extract::<bool>()?)
+        wynik.extract::<bool>().map_err(BladPy)
     }
 
     fn nazwa_poprawna(&mut self, nazwa: &str) -> Result<bool, BladPy> {
         let py = self.py;
         let wynik = plugin_funkcja(py, "nazwa_poprawna")?.call1((nazwa,))?;
-        Ok(wynik.extract::<bool>()?)
+        wynik.extract::<bool>().map_err(BladPy)
     }
 }
 
