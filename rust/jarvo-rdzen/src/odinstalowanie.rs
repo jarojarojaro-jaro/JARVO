@@ -527,326 +527,10 @@ fn skroc_znaki(s: &str, n: usize) -> String {
     napis_z_kodow(&kody)
 }
 
-// Znaki, dla których `str.casefold()` w Pythonie różni się od małych liter (pełne składanie Unicode).
-// Pozostałe znaki mają jednoznakowe małe litery, więc wystarcza `char::to_lowercase()`.
-const CASEFOLD_WYJATKI: &[(u32, &str)] = &[
-    (0x00B5, "μ"),
-    (0x00DF, "ss"),
-    (0x0130, "i\u{307}"),
-    (0x0149, "ʼn"),
-    (0x017F, "s"),
-    (0x01F0, "ǰ"),
-    (0x0345, "ι"),
-    (0x0390, "ΐ"),
-    (0x03B0, "ΰ"),
-    (0x03C2, "σ"),
-    (0x03D0, "β"),
-    (0x03D1, "θ"),
-    (0x03D5, "φ"),
-    (0x03D6, "π"),
-    (0x03F0, "κ"),
-    (0x03F1, "ρ"),
-    (0x03F5, "ε"),
-    (0x0587, "եւ"),
-    (0x13A0, "Ꭰ"),
-    (0x13A1, "Ꭱ"),
-    (0x13A2, "Ꭲ"),
-    (0x13A3, "Ꭳ"),
-    (0x13A4, "Ꭴ"),
-    (0x13A5, "Ꭵ"),
-    (0x13A6, "Ꭶ"),
-    (0x13A7, "Ꭷ"),
-    (0x13A8, "Ꭸ"),
-    (0x13A9, "Ꭹ"),
-    (0x13AA, "Ꭺ"),
-    (0x13AB, "Ꭻ"),
-    (0x13AC, "Ꭼ"),
-    (0x13AD, "Ꭽ"),
-    (0x13AE, "Ꭾ"),
-    (0x13AF, "Ꭿ"),
-    (0x13B0, "Ꮀ"),
-    (0x13B1, "Ꮁ"),
-    (0x13B2, "Ꮂ"),
-    (0x13B3, "Ꮃ"),
-    (0x13B4, "Ꮄ"),
-    (0x13B5, "Ꮅ"),
-    (0x13B6, "Ꮆ"),
-    (0x13B7, "Ꮇ"),
-    (0x13B8, "Ꮈ"),
-    (0x13B9, "Ꮉ"),
-    (0x13BA, "Ꮊ"),
-    (0x13BB, "Ꮋ"),
-    (0x13BC, "Ꮌ"),
-    (0x13BD, "Ꮍ"),
-    (0x13BE, "Ꮎ"),
-    (0x13BF, "Ꮏ"),
-    (0x13C0, "Ꮐ"),
-    (0x13C1, "Ꮑ"),
-    (0x13C2, "Ꮒ"),
-    (0x13C3, "Ꮓ"),
-    (0x13C4, "Ꮔ"),
-    (0x13C5, "Ꮕ"),
-    (0x13C6, "Ꮖ"),
-    (0x13C7, "Ꮗ"),
-    (0x13C8, "Ꮘ"),
-    (0x13C9, "Ꮙ"),
-    (0x13CA, "Ꮚ"),
-    (0x13CB, "Ꮛ"),
-    (0x13CC, "Ꮜ"),
-    (0x13CD, "Ꮝ"),
-    (0x13CE, "Ꮞ"),
-    (0x13CF, "Ꮟ"),
-    (0x13D0, "Ꮠ"),
-    (0x13D1, "Ꮡ"),
-    (0x13D2, "Ꮢ"),
-    (0x13D3, "Ꮣ"),
-    (0x13D4, "Ꮤ"),
-    (0x13D5, "Ꮥ"),
-    (0x13D6, "Ꮦ"),
-    (0x13D7, "Ꮧ"),
-    (0x13D8, "Ꮨ"),
-    (0x13D9, "Ꮩ"),
-    (0x13DA, "Ꮪ"),
-    (0x13DB, "Ꮫ"),
-    (0x13DC, "Ꮬ"),
-    (0x13DD, "Ꮭ"),
-    (0x13DE, "Ꮮ"),
-    (0x13DF, "Ꮯ"),
-    (0x13E0, "Ꮰ"),
-    (0x13E1, "Ꮱ"),
-    (0x13E2, "Ꮲ"),
-    (0x13E3, "Ꮳ"),
-    (0x13E4, "Ꮴ"),
-    (0x13E5, "Ꮵ"),
-    (0x13E6, "Ꮶ"),
-    (0x13E7, "Ꮷ"),
-    (0x13E8, "Ꮸ"),
-    (0x13E9, "Ꮹ"),
-    (0x13EA, "Ꮺ"),
-    (0x13EB, "Ꮻ"),
-    (0x13EC, "Ꮼ"),
-    (0x13ED, "Ꮽ"),
-    (0x13EE, "Ꮾ"),
-    (0x13EF, "Ꮿ"),
-    (0x13F0, "Ᏸ"),
-    (0x13F1, "Ᏹ"),
-    (0x13F2, "Ᏺ"),
-    (0x13F3, "Ᏻ"),
-    (0x13F4, "Ᏼ"),
-    (0x13F5, "Ᏽ"),
-    (0x13F8, "Ᏸ"),
-    (0x13F9, "Ᏹ"),
-    (0x13FA, "Ᏺ"),
-    (0x13FB, "Ᏻ"),
-    (0x13FC, "Ᏼ"),
-    (0x13FD, "Ᏽ"),
-    (0x1C80, "в"),
-    (0x1C81, "д"),
-    (0x1C82, "о"),
-    (0x1C83, "с"),
-    (0x1C84, "т"),
-    (0x1C85, "т"),
-    (0x1C86, "ъ"),
-    (0x1C87, "ѣ"),
-    (0x1C88, "ꙋ"),
-    (0x1E96, "ẖ"),
-    (0x1E97, "ẗ"),
-    (0x1E98, "ẘ"),
-    (0x1E99, "ẙ"),
-    (0x1E9A, "aʾ"),
-    (0x1E9B, "ṡ"),
-    (0x1E9E, "ss"),
-    (0x1F50, "ὐ"),
-    (0x1F52, "ὒ"),
-    (0x1F54, "ὔ"),
-    (0x1F56, "ὖ"),
-    (0x1F80, "ἀι"),
-    (0x1F81, "ἁι"),
-    (0x1F82, "ἂι"),
-    (0x1F83, "ἃι"),
-    (0x1F84, "ἄι"),
-    (0x1F85, "ἅι"),
-    (0x1F86, "ἆι"),
-    (0x1F87, "ἇι"),
-    (0x1F88, "ἀι"),
-    (0x1F89, "ἁι"),
-    (0x1F8A, "ἂι"),
-    (0x1F8B, "ἃι"),
-    (0x1F8C, "ἄι"),
-    (0x1F8D, "ἅι"),
-    (0x1F8E, "ἆι"),
-    (0x1F8F, "ἇι"),
-    (0x1F90, "ἠι"),
-    (0x1F91, "ἡι"),
-    (0x1F92, "ἢι"),
-    (0x1F93, "ἣι"),
-    (0x1F94, "ἤι"),
-    (0x1F95, "ἥι"),
-    (0x1F96, "ἦι"),
-    (0x1F97, "ἧι"),
-    (0x1F98, "ἠι"),
-    (0x1F99, "ἡι"),
-    (0x1F9A, "ἢι"),
-    (0x1F9B, "ἣι"),
-    (0x1F9C, "ἤι"),
-    (0x1F9D, "ἥι"),
-    (0x1F9E, "ἦι"),
-    (0x1F9F, "ἧι"),
-    (0x1FA0, "ὠι"),
-    (0x1FA1, "ὡι"),
-    (0x1FA2, "ὢι"),
-    (0x1FA3, "ὣι"),
-    (0x1FA4, "ὤι"),
-    (0x1FA5, "ὥι"),
-    (0x1FA6, "ὦι"),
-    (0x1FA7, "ὧι"),
-    (0x1FA8, "ὠι"),
-    (0x1FA9, "ὡι"),
-    (0x1FAA, "ὢι"),
-    (0x1FAB, "ὣι"),
-    (0x1FAC, "ὤι"),
-    (0x1FAD, "ὥι"),
-    (0x1FAE, "ὦι"),
-    (0x1FAF, "ὧι"),
-    (0x1FB2, "ὰι"),
-    (0x1FB3, "αι"),
-    (0x1FB4, "άι"),
-    (0x1FB6, "ᾶ"),
-    (0x1FB7, "ᾶι"),
-    (0x1FBC, "αι"),
-    (0x1FBE, "ι"),
-    (0x1FC2, "ὴι"),
-    (0x1FC3, "ηι"),
-    (0x1FC4, "ήι"),
-    (0x1FC6, "ῆ"),
-    (0x1FC7, "ῆι"),
-    (0x1FCC, "ηι"),
-    (0x1FD2, "ῒ"),
-    (0x1FD3, "ΐ"),
-    (0x1FD6, "ῖ"),
-    (0x1FD7, "ῗ"),
-    (0x1FE2, "ῢ"),
-    (0x1FE3, "ΰ"),
-    (0x1FE4, "ῤ"),
-    (0x1FE6, "ῦ"),
-    (0x1FE7, "ῧ"),
-    (0x1FF2, "ὼι"),
-    (0x1FF3, "ωι"),
-    (0x1FF4, "ώι"),
-    (0x1FF6, "ῶ"),
-    (0x1FF7, "ῶι"),
-    (0x1FFC, "ωι"),
-    (0xAB70, "Ꭰ"),
-    (0xAB71, "Ꭱ"),
-    (0xAB72, "Ꭲ"),
-    (0xAB73, "Ꭳ"),
-    (0xAB74, "Ꭴ"),
-    (0xAB75, "Ꭵ"),
-    (0xAB76, "Ꭶ"),
-    (0xAB77, "Ꭷ"),
-    (0xAB78, "Ꭸ"),
-    (0xAB79, "Ꭹ"),
-    (0xAB7A, "Ꭺ"),
-    (0xAB7B, "Ꭻ"),
-    (0xAB7C, "Ꭼ"),
-    (0xAB7D, "Ꭽ"),
-    (0xAB7E, "Ꭾ"),
-    (0xAB7F, "Ꭿ"),
-    (0xAB80, "Ꮀ"),
-    (0xAB81, "Ꮁ"),
-    (0xAB82, "Ꮂ"),
-    (0xAB83, "Ꮃ"),
-    (0xAB84, "Ꮄ"),
-    (0xAB85, "Ꮅ"),
-    (0xAB86, "Ꮆ"),
-    (0xAB87, "Ꮇ"),
-    (0xAB88, "Ꮈ"),
-    (0xAB89, "Ꮉ"),
-    (0xAB8A, "Ꮊ"),
-    (0xAB8B, "Ꮋ"),
-    (0xAB8C, "Ꮌ"),
-    (0xAB8D, "Ꮍ"),
-    (0xAB8E, "Ꮎ"),
-    (0xAB8F, "Ꮏ"),
-    (0xAB90, "Ꮐ"),
-    (0xAB91, "Ꮑ"),
-    (0xAB92, "Ꮒ"),
-    (0xAB93, "Ꮓ"),
-    (0xAB94, "Ꮔ"),
-    (0xAB95, "Ꮕ"),
-    (0xAB96, "Ꮖ"),
-    (0xAB97, "Ꮗ"),
-    (0xAB98, "Ꮘ"),
-    (0xAB99, "Ꮙ"),
-    (0xAB9A, "Ꮚ"),
-    (0xAB9B, "Ꮛ"),
-    (0xAB9C, "Ꮜ"),
-    (0xAB9D, "Ꮝ"),
-    (0xAB9E, "Ꮞ"),
-    (0xAB9F, "Ꮟ"),
-    (0xABA0, "Ꮠ"),
-    (0xABA1, "Ꮡ"),
-    (0xABA2, "Ꮢ"),
-    (0xABA3, "Ꮣ"),
-    (0xABA4, "Ꮤ"),
-    (0xABA5, "Ꮥ"),
-    (0xABA6, "Ꮦ"),
-    (0xABA7, "Ꮧ"),
-    (0xABA8, "Ꮨ"),
-    (0xABA9, "Ꮩ"),
-    (0xABAA, "Ꮪ"),
-    (0xABAB, "Ꮫ"),
-    (0xABAC, "Ꮬ"),
-    (0xABAD, "Ꮭ"),
-    (0xABAE, "Ꮮ"),
-    (0xABAF, "Ꮯ"),
-    (0xABB0, "Ꮰ"),
-    (0xABB1, "Ꮱ"),
-    (0xABB2, "Ꮲ"),
-    (0xABB3, "Ꮳ"),
-    (0xABB4, "Ꮴ"),
-    (0xABB5, "Ꮵ"),
-    (0xABB6, "Ꮶ"),
-    (0xABB7, "Ꮷ"),
-    (0xABB8, "Ꮸ"),
-    (0xABB9, "Ꮹ"),
-    (0xABBA, "Ꮺ"),
-    (0xABBB, "Ꮻ"),
-    (0xABBC, "Ꮼ"),
-    (0xABBD, "Ꮽ"),
-    (0xABBE, "Ꮾ"),
-    (0xABBF, "Ꮿ"),
-    (0xFB00, "ff"),
-    (0xFB01, "fi"),
-    (0xFB02, "fl"),
-    (0xFB03, "ffi"),
-    (0xFB04, "ffl"),
-    (0xFB05, "st"),
-    (0xFB06, "st"),
-    (0xFB13, "մն"),
-    (0xFB14, "մե"),
-    (0xFB15, "մի"),
-    (0xFB16, "վն"),
-    (0xFB17, "մխ"),
-];
-
-/// `str.casefold()` z Pythona: pełne składanie małych liter (także rozszerzenia na wiele znaków).
+/// `str.casefold()` z Pythona: pełne składanie małych liter.
 fn casefold(s: &str) -> String {
-    let mut kody = Vec::with_capacity(s.len());
-    for kod in kody_z_napisu(s) {
-        if let Ok(i) = CASEFOLD_WYJATKI.binary_search_by_key(&kod, |(k, _)| *k) {
-            for z in CASEFOLD_WYJATKI[i].1.chars() {
-                kody.push(z as u32);
-            }
-        } else if let Some(z) = char::from_u32(kod) {
-            for l in z.to_lowercase() {
-                kody.push(l as u32);
-            }
-        } else {
-            kody.push(kod);
-        }
-    }
-    napis_z_kodow(&kody)
+    use caseless::Caseless;
+    s.chars().default_case_fold().collect()
 }
 
 fn sprawdz_przerwanie(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOd> {
@@ -2178,30 +1862,8 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
     }
 }
 
-fn kazda_linia(dane: &[u8], f: &mut dyn FnMut(&str) -> Result<(), BladOd>) -> Result<(), BladOd> {
-    if dane.is_empty() {
-        return Ok(());
-    }
-    let mut start = 0usize;
-    while let Some(pos) = dane[start..].iter().position(|&b| b == b'\n') {
-        let koniec = start + pos;
-        let tekst = String::from_utf8_lossy(&dane[start..koniec]);
-        f(tekst_trim(&tekst))?;
-        start = koniec + 1;
-    }
-    if start < dane.len() {
-        let tekst = String::from_utf8_lossy(&dane[start..]);
-        f(tekst_trim(&tekst))?;
-    }
-    Ok(())
-}
-
-fn tekst_trim(tekst: &str) -> &str {
-    tekst.trim_end_matches(['\r', '\n'])
-}
-
-/// Program z wyjściem przekazywanym wiersz po wierszu do `log` (UTF-8); kod wyjścia, 124 po `czas` sekundach
-/// (proces zabity). Bez okna konsoli na Windows.
+/// Program z wyjściem przekazywanym na bieżąco wiersz po wierszu do `log` (UTF-8); kod wyjścia, 124 po `czas`
+/// sekundach (proces zabity). Bez okna konsoli na Windows.
 pub fn strumien_z(
     argv: &[OsString],
     env: &Map<String, Value>,
@@ -2213,15 +1875,7 @@ pub fn strumien_z(
     let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[])?;
     cmd.stdin(Stdio::null());
     let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
-    let wynik = proces::wynik_razem::<BladOd>(&mut cmd, limit_z(czas), false, &mut przerwanie_b)?;
-    match wynik {
-        Ok(Some(w)) => {
-            kazda_linia(&w.stdout, &mut *log)?;
-            Ok(proces::kod(w.status))
-        }
-        Ok(None) => Ok(124),
-        Err(e) => Err(BladOd::Blad(Blad::systemu(e, Path::new(&argv[0])))),
-    }
+    proces::wiersze(&mut cmd, limit_z(czas), log, &mut przerwanie_b)
 }
 
 /// Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu.
@@ -4925,6 +4579,73 @@ mod testy {
         )
         .unwrap();
         assert_eq!(kod, 124);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strumien_z_na_zywo_puste_wiersze_i_blad_logu() {
+        let mut env = Map::new();
+        env.insert("LC_ALL".to_owned(), json!("C"));
+        let mut linie = Vec::new();
+        let mut log = |t: &str| {
+            linie.push(t.to_owned());
+            Ok(())
+        };
+        let kod = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf 'a\\n\\n'; printf 'b\\n' >&2; printf 'c'"),
+            ],
+            &env,
+            None,
+            &mut log,
+            Some(5.0),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 0);
+        assert_eq!(linie, ["a", "", "b", "c"]);
+        let start = Instant::now();
+        let mut wpisy = Vec::new();
+        let mut przerywaj = |t: &str| -> Result<(), BladOd> {
+            wpisy.push(t.to_owned());
+            if t == "x" {
+                return Err(BladOd::Odmowa("stop".to_owned()));
+            }
+            Ok(())
+        };
+        let wynik = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf 'x\\n'; sleep 30"),
+            ],
+            &env,
+            None,
+            &mut przerywaj,
+            Some(5.0),
+            &mut noop(),
+        );
+        assert!(matches!(wynik, Err(BladOd::Odmowa(t)) if t == "stop"));
+        assert_eq!(wpisy, ["x"]);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
+        let start = Instant::now();
+        let wynik = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("sleep 30"),
+            ],
+            &env,
+            None,
+            &mut log,
+            Some(5.0),
+            &mut przerwanie,
+        );
+        assert!(matches!(wynik, Err(BladOd::Przerwanie)));
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[cfg(unix)]

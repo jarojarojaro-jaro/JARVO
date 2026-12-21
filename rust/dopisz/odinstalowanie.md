@@ -15,6 +15,7 @@ mod odinstalowanie;
 ## rust/Cargo.toml
 
 ## rust/jarvo-rdzen/Cargo.toml
+caseless = "0.2"
 
 ## rust/jarvo-py/Cargo.toml
 
