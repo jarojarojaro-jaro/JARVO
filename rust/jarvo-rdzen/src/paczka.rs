@@ -633,12 +633,13 @@ pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
     } else {
         od as usize
     };
-    let mut tury: Vec<(String, Vec<&Value>)> = Vec::new();
+    let mut tury: Vec<(String, Vec<Value>)> = Vec::new();
     for o in obce[start..].iter().filter(|o| o.is_object()) {
         let klucz = str_or(pobierz(Some(o), "tura"), "");
-        match tury.iter_mut().find(|(k, _)| *k == klucz) {
-            Some((_, lista)) => lista.push(o),
-            None => tury.push((klucz, vec![o])),
+        if let Some((_, lista)) = tury.iter_mut().find(|(k, _)| *k == klucz) {
+            lista.push(o.clone());
+        } else {
+            tury.push((klucz, vec![o.clone()]));
         }
     }
     if tury.is_empty() {
@@ -647,7 +648,7 @@ pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
     let mut czesci = Vec::new();
     let mut zostalo = budzet;
     for (_, wpisy) in tury.iter().rev() {
-        let p = wpisy[0];
+        let p = &wpisy[0];
         let silnik = str_or(pobierz(Some(p), "silnik"), "?");
         let model = pobierz(Some(p), "model")
             .filter(|v| prawdziwa(v))
@@ -663,13 +664,14 @@ pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
             .collect();
         let mut pelna = format!("{glowa}\n{}", tresc.join("\n\n"));
         if znakow(&pelna) as i64 > zostalo {
-            let tresc = wpisy
+            let odp = wpisy
                 .iter()
                 .rev()
-                .find(|x| typ_wpisu(x) == Some("asystent"))
-                .filter(|x| prawdziwa(x))
-                .map(|x| utnij(&tekst_wpisu(Some(x), None), 1000))
-                .unwrap_or_else(|| "(bez odpowiedzi)".to_owned());
+                .find(|x| typ_wpisu(x) == Some("asystent"));
+            let tresc = match odp {
+                Some(x) if prawdziwa(x) => utnij(&tekst_wpisu(Some(x), None), 1000),
+                _ => "(bez odpowiedzi)".to_owned(),
+            };
             pelna = format!("{glowa}\n{tresc}");
         }
         zostalo -= znakow(&pelna) as i64;

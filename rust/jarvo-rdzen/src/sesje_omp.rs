@@ -6625,7 +6625,7 @@ mod testy {
         let mut prob = 0;
         let wynik = wez_blokade_fd(drugi.as_raw_fd(), &mut || {
             prob += 1;
-            Err(io::Error::from(io::ErrorKind::Interrupted))
+            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
         });
         assert!(wynik.is_err() && prob >= 1);
         // SAFETY: deskryptor otwartego pliku.
