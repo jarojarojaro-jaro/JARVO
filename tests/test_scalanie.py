@@ -137,6 +137,21 @@ def test_kopia_prosby_po_kompresji_w_trakcie_tury_jest_nasza():
         ("Wchodzę.", "p_1", True), ("Gra wystartowała.", "p_1", True)]
 
 
+def test_wiadomosc_z_obrazem_z_hermesa_1_0_8_jest_nasza():
+    """21.12: Hermes 1.0.8 dopisuje przy obrazie `[Image attached at: …]` przed `[screenshot]`; wiadomość właściciela
+    z obrazem stała w rozmowie Jarva drugi raz jako dymek „z Telegrama”."""
+    tekst = "zobacz to\n\nZałączniki (pliki na dysku floty):\n📎 /dane/inbox/a.jpg"
+    w1 = wpis(1, tekst="zobacz to", ts=100.9)
+    sha = hashlib.sha256((tekst + "\n[screenshot]").encode()).hexdigest()
+    p1 = przebieg("p_1", stan="pracuje", aktywny=True, payload_sha=sha, wyslany_at=101.0, user_msg_id=None,
+                  wpis_id=w1["id"])
+    hermes = tekst + "\n\n[Image attached at: /cache/api_1.jpg]\n[screenshot]"
+    linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [wiersz(1, "user", hermes, ts=101.0),
+                                                         wiersz(2, "assistant", "Widzę.")]}]
+    wynik = sc.os_watku(Baza([w1], [p1], {"web": ["s1"]}), Czytnik({"web": linia}), WID, budzenia=bz)
+    assert [p["rodzaj"] for p in wynik["pozycje"]].count("wlasciciel") == 1
+
+
 def test_rodzaje_pozycji_i_ukrywanie_naszych():
     w1 = wpis(1, tekst="@web zrób stopkę", ts=100.9, tryb="bezposrednio")
     p1 = przebieg("p_1", payload_sha=hashlib.sha256(BLOK.encode()).hexdigest(), wyslany_at=101.0, wpis_id=w1["id"],

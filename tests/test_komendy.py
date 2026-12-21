@@ -853,6 +853,9 @@ def test_okno_wybranego_modelu_lokalnego_z_adresem_dostawcy(monkeypatch):
                                         "effective_context_length": 1048576}))
     assert K.okno_modelu("jarvo", {"model": "qwen4-sc117", "provider": "local-ai"})["okno"] == 450560
     assert wolania == ["http://127.0.0.1:18080/v1"]
+    # 21.12: wybór „auto” (pusta nazwa modelu) to model profilu z jego oknem, nie domyślne 256 000 Hermesa
+    assert K.okno_modelu("jarvo", {"model": "", "provider": "commandcode"})["okno"] == 1048576
+    assert wolania == ["http://127.0.0.1:18080/v1"]
 
 
 def test_katalog_omp_odswiezany_po_zmianie_models_yml_albo_co_godzine(tmp_path, monkeypatch):

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wiadomość z obrazem nie pokazuje się w panelu drugi raz z podpisem „z Telegrama”, a rozmowa na modelu wybranym automatycznie nie dostaje fałszywego komunikatu o streszczaniu historii.
 - Na Windows ARM64 budowa OpenSSL przez vcpkg nie zapisuje archiwów paczek, więc odinstalowanie nie zostawia ich w `%LOCALAPPDATA%\vcpkg`, a `jarvo update` do tej samej wersji niczego nie zmienia.
 - Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
 - Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.

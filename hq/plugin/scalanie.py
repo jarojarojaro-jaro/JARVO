@@ -79,6 +79,16 @@ def _sha(tekst: str) -> str:
     return hashlib.sha256(str(tekst or "").encode("utf-8", "surrogatepass")).hexdigest()
 
 
+# Hermes 1.0.8 zapisuje przy obrazie z API linię `[Image attached at: <kopia w cache>]` przed `[screenshot]`, której
+# trwała projekcja panelu nie zna: bez niej skrót się nie zgadzał i wiadomość z obrazem stała drugi raz („z Telegrama”)
+OBRAZ_HERMESA = re.compile(r"\n\n(?:\[Image attached at: [^\n]*\]\n)+(?=\[screenshot\])")
+
+
+def _projekcja_wiersza(tresc: str) -> str:
+    """Treść wiersza użytkownika w postaci trwałej projekcji panelu (`kontekst.projekcja_trwala`)."""
+    return OBRAZ_HERMESA.sub("\n", tresc) if "[Image attached at: " in tresc else tresc
+
+
 def _raz(pamiec: dict, maks: int, klucz: tuple, licz: Callable[[], str]) -> str:
     """Wartość z pamięci procesu albo policzona teraz; z pełnej pamięci wypada najstarszy wpis."""
     gotowe = pamiec.get(klucz)
@@ -298,7 +308,7 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                 if nasz is None and po_sha:
                     # bez `user_msg_id` (zanim go znamy) albo kopia naszej prośby w nowej sesji po kompresji w trakcie
                     # tury (25.11: inne id wiersza, więc prośba stała drugi raz, a tura bez `w_toku` dublowała dymek)
-                    sha = _sha(tresc)
+                    sha = _sha(_projekcja_wiersza(tresc))
                     pasuja = [p for p in po_sha if p["payload_sha"] == sha
                               and float(m["ts"]) >= float(p.get("wyslany_at") or 0) - OKNO_SHA]
                     nasz = next((p for p in pasuja if p.get("user_msg_id") is None), None) or max(

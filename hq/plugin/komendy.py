@@ -578,7 +578,10 @@ def okno_modelu(profil: str, wybrany: Mapping | None = None) -> dict:
         info = {}
     model, provider = str(info.get("model") or ""), str(info.get("provider") or "")
     okno = int(info.get("effective_context_length") or 0)
-    if wybrany and (str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")) != (model, provider):
+    # wybór panelu bez nazwy modelu („auto”) to model profilu: z pustą nazwą Hermes dawał domyślne 256 000, a przy
+    # 237 tys. kontekstu panel pisał fałszywe „Streszcza historię” (21.12, rozmowa Jarva na oknie 1 mln)
+    if wybrany and str(wybrany.get("model") or "") and (
+            str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")) != (model, provider):
         model, provider = str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")
         try:
             from agent.model_metadata import get_model_context_length  # noqa: PLC0415
