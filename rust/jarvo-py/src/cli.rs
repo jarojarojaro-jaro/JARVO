@@ -199,7 +199,7 @@ fn modul_instalator<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     if let Some(m) = modul_cli_attr(py, "instalator") {
         return Ok(m);
     }
-    py.import("jarvo.instalator")
+    Ok(py.import("jarvo.instalator")?.into_any())
 }
 
 fn funkcja_instalator<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -219,7 +219,7 @@ fn modul_panel_siec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     {
         return f.call0();
     }
-    py.import("jarvo.panel_siec")
+    Ok(py.import("jarvo.panel_siec")?.into_any())
 }
 
 fn modul_dodatki<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -228,7 +228,7 @@ fn modul_dodatki<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     {
         return f.call0();
     }
-    py.import("jarvo.dodatki")
+    Ok(py.import("jarvo.dodatki")?.into_any())
 }
 
 fn klasa_otoczenia<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -299,7 +299,7 @@ struct ArgumentyPy {
 fn atrybut<'py>(obj: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     match obj.getattr(nazwa) {
         Ok(v) => Ok(Some(v)),
-        Err(e) if e.is_instance_of::<PyAttributeError>() => Ok(None),
+        Err(e) if e.is_instance_of::<PyAttributeError>(obj.py()) => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -501,7 +501,7 @@ impl LogBledowRdzen {
             let przytnij = funkcja_instalator(py, "przytnij_log")?;
             match przytnij.call1((sciezka_py(py, &self.sciezka)?,)) {
                 Ok(_) => {}
-                Err(e) if e.is_instance_of::<PyOSError>() => return Ok(dlugosc),
+                Err(e) if e.is_instance_of::<PyOSError>(py) => return Ok(dlugosc),
                 Err(e) => return Err(e),
             }
             let plik = match OpenOptions::new().create(true).append(true).open(&self.sciezka) {
@@ -631,7 +631,7 @@ fn dodaj_argument(
 
 fn dodaj_polecenia_modulu(py: Python<'_>, nazwa: &str, obiekt: &Bound<'_, PyAny>) -> PyResult<()> {
     let modul = py.import(format!("jarvo.{nazwa}"))?;
-    modul.call_method1("dodaj_polecenia", (obiekt.clone(),))?;
+    modul.call_method1("dodaj_polecenia", (obiekt,))?;
     Ok(())
 }
 
@@ -683,7 +683,7 @@ fn zbuduj_parser(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
                 }
             }
             rdzen::KrokParsera::Modul(m) => {
-                dodaj_polecenia_modulu(py, m, &sp)?;
+                dodaj_polecenia_modulu(py, m, &sub)?;
             }
         }
     }
@@ -759,16 +759,16 @@ impl rdzen::Zaplecze for ZapleczePy {
                         .replace('-', "")
                         .replace('_', ""),
                     Ok(_) => String::new(),
-                    Err(e) if e.is_instance_of::<PyAttributeError>() => String::new(),
+                    Err(e) if e.is_instance_of::<PyAttributeError>(py) => String::new(),
                     Err(e) => return Err(e),
                 };
                 if kod != "utf8" && kod != "utf8sig" {
                     let kw = PyDict::new(py);
                     kw.set_item("errors", "replace")?;
                     if let Err(e) = strumien.call_method("reconfigure", (), Some(&kw))
-                        && !(e.is_instance_of::<PyAttributeError>()
-                            || e.is_instance_of::<PyValueError>()
-                            || e.is_instance_of::<PyOSError>())
+                        && !(e.is_instance_of::<PyAttributeError>(py)
+                            || e.is_instance_of::<PyValueError>(py)
+                            || e.is_instance_of::<PyOSError>(py))
                     {
                         return Err(e);
                     }
@@ -938,7 +938,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                 Ok(s) => Ok(rdzen::Uruchomienie::Stdout(s)),
                 Err(e) => {
                     let sub = py.import("subprocess")?.getattr("SubprocessError")?;
-                    if e.is_instance_of::<PyOSError>() || e.is_instance(py, &sub) {
+                    if e.is_instance_of::<PyOSError>(py) || e.is_instance(py, &sub) {
                         Ok(rdzen::Uruchomienie::BladSubprocess(tekst_wyjatku(py, &e)))
                     } else {
                         Err(e)
@@ -963,7 +963,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                             reszta,
                         })
                     }
-                    Err(e) if e.is_instance_of::<PySystemExit>() => {
+                    Err(e) if e.is_instance_of::<PySystemExit>(py) => {
                         Ok(rdzen::WynikParsowania::SystemExit(kod_systemexit(py, &e)?))
                     }
                     Err(e) => Err(e),
@@ -978,7 +978,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                 let parser = zbuduj_parser(py)?;
                 match parser.call_method1("error", (tekst,)) {
                     Ok(_) => Ok(0),
-                    Err(e) if e.is_instance_of::<PySystemExit>() => Ok(kod_systemexit(py, &e)?.unwrap_or(0)),
+                    Err(e) if e.is_instance_of::<PySystemExit>(py) => Ok(kod_systemexit(py, &e)?.unwrap_or(0)),
                     Err(e) => Err(e),
                 }
             })
@@ -1024,7 +1024,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                             if ak.is_instance(&typ)? {
                                 let choices = ak.getattr("choices")?;
                                 let choices = choices.cast::<PyDict>()?;
-                                let sp = choices.get_item(t)?;
+                                let sp = choices.as_any().get_item(t)?;
                                 sp.call_method0("print_help")?;
                                 break;
                             }
@@ -1061,7 +1061,7 @@ impl rdzen::Zaplecze for ZapleczePy {
         match wynik {
             Ok(w) => Ok(w),
             Err(e) => {
-                if e.is_instance_of::<PyKeyboardInterrupt>() {
+                if Python::attach(|py| e.is_instance_of::<PyKeyboardInterrupt>(py)) {
                     return Ok(rdzen::WynikFunkcji::Przerwanie);
                 }
                 if Python::attach(|py| czy_zwykly_wyjatek(py, &e)) {
@@ -1380,10 +1380,10 @@ impl OtoczeniePy {
         match wynik {
             Ok(v) => Ok(v),
             Err(e) => {
-                if let Ok(typ) = modul_instalator(py).and_then(|m| m.getattr("BladInstalacji")) {
-                    if e.is_instance(py, &typ) {
-                        return Err(rdzen::BladInstalatora::Instalacji(tekst_wyjatku(py, &e)));
-                    }
+                if let Ok(typ) = modul_instalator(py).and_then(|m| m.getattr("BladInstalacji"))
+                    && e.is_instance(py, &typ)
+                {
+                    return Err(rdzen::BladInstalatora::Instalacji(tekst_wyjatku(py, &e)));
                 }
                 Err(rdzen::BladInstalatora::Blad(self.bledy.zapisz(e)))
             }
@@ -1429,10 +1429,10 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             match wynik {
                 Ok(_) => match py.check_signals() {
                     Ok(()) => Ok(()),
-                    Err(e) if e.is_instance_of::<PyKeyboardInterrupt>() => Err(rdzen::Przerwanie::Przerwane),
+                    Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => Err(rdzen::Przerwanie::Przerwane),
                     Err(e) => Err(rdzen::Przerwanie::Blad(self.bledy.zapisz(e))),
                 },
-                Err(e) if e.is_instance_of::<PyKeyboardInterrupt>() => Err(rdzen::Przerwanie::Przerwane),
+                Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => Err(rdzen::Przerwanie::Przerwane),
                 Err(e) => Err(rdzen::Przerwanie::Blad(self.bledy.zapisz(e))),
             }
         })
@@ -1471,7 +1471,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             } else {
                 let wb = match modul_cli_attr(py, "webbrowser") {
                     Some(w) => w,
-                    None => py.import("webbrowser")?,
+                    None => py.import("webbrowser")?.into_any(),
                 };
                 wb.getattr("open")?.call1((adres,))?;
             }
@@ -1641,7 +1641,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             z_po_polsku(py, || {
                 let modul = match self.modul(py, "nadzorca") {
                     Ok(m) => m,
-                    Err(e) if e.is_instance_of::<PyImportError>() => {
+                    Err(e) if e.is_instance_of::<PyImportError>(py) => {
                         return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                     }
                     Err(e) => return Err(e),
@@ -1649,7 +1649,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
                 let lista = PyList::new(py, reszta.iter().map(String::as_str))?;
                 match modul.call_method1("main", (lista,)) {
                     Ok(w) => Ok(rdzen::WynikModulu::Wynik(int_lub_zero(py, &w)?)),
-                    Err(e) if e.is_instance_of::<PySystemExit>() => {
+                    Err(e) if e.is_instance_of::<PySystemExit>(py) => {
                         Ok(rdzen::WynikModulu::SystemExit(kod_systemexit(py, &e)?))
                     }
                     Err(e) => Err(e),
@@ -1692,7 +1692,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
         Python::attach(|py| -> Result<rdzen::WynikModulu<i32>, Blad> {
             let modul = match self.modul(py, "aktualizacja") {
                 Ok(m) => m,
-                Err(e) if e.is_instance_of::<PyImportError>() => {
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
                 Err(e) => return Err(self.bledy.zapisz(e)),
@@ -1715,7 +1715,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
         Python::attach(|py| -> Result<rdzen::WynikModulu<i32>, Blad> {
             let modul = match self.modul(py, "odinstalowanie") {
                 Ok(m) => m,
-                Err(e) if e.is_instance_of::<PyImportError>() => {
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
                 Err(e) => return Err(self.bledy.zapisz(e)),
@@ -1734,7 +1734,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             z_po_polsku(py, || {
                 let modul = match self.modul(py, "komputer") {
                     Ok(m) => m,
-                    Err(e) if e.is_instance_of::<PyImportError>() => {
+                    Err(e) if e.is_instance_of::<PyImportError>(py) => {
                         return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                     }
                     Err(e) => return Err(e),
@@ -1745,7 +1745,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
                 kw.set_item("ot", self.obj.bind(py))?;
                 match modul.call_method("main", (lista,), Some(&kw)) {
                     Ok(w) => Ok(rdzen::WynikModulu::Wynik(int_lub_zero(py, &w)?)),
-                    Err(e) if e.is_instance_of::<PySystemExit>() => {
+                    Err(e) if e.is_instance_of::<PySystemExit>(py) => {
                         Ok(rdzen::WynikModulu::SystemExit(kod_systemexit(py, &e)?))
                     }
                     Err(e) => Err(e),
@@ -1762,7 +1762,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
         let wynik: PyResult<rdzen::WynikModulu<Vec<String>>> = Python::attach(|py| {
             let modul = match self.modul(py, "hermes") {
                 Ok(m) => m,
-                Err(e) if e.is_instance_of::<PyImportError>() => {
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
                 Err(e) => return Err(e),
@@ -1787,7 +1787,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
         let wynik: PyResult<rdzen::WynikAutostartu> = Python::attach(|py| {
             let auto = match self.modul(py, "autostart") {
                 Ok(a) => a,
-                Err(e) if e.is_instance_of::<PyImportError>() => {
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikAutostartu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
                 Err(e) => return Err(e),
@@ -1831,7 +1831,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
         let wynik: PyResult<rdzen::WynikAutostartu> = Python::attach(|py| {
             let auto = match self.modul(py, "autostart") {
                 Ok(a) => a,
-                Err(e) if e.is_instance_of::<PyImportError>() => {
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikAutostartu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
                 Err(e) => return Err(e),
@@ -1867,11 +1867,12 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
 
     fn autostart_status(&self, u: &Uklad) -> Result<rdzen::WynikModulu<Value>, Blad> {
         let wynik: PyResult<rdzen::WynikModulu<Value>> = Python::attach(|py| {
-            if let Err(e) = self.modul(py, "autostart") {
-                if e.is_instance_of::<PyImportError>() {
+            match self.modul(py, "autostart") {
+                Ok(_) => {}
+                Err(e) if e.is_instance_of::<PyImportError>(py) => {
                     return Ok(rdzen::WynikModulu::BrakModulu(tekst_wyjatku(py, &e)));
                 }
-                return Err(e);
+                Err(e) => return Err(e),
             }
             let f = funkcja_instalator(py, "stan_autostartu")?;
             let w = f.call1((uklad_do_py(py, u)?, self.obj.bind(py)))?;
@@ -2254,12 +2255,12 @@ fn stan_nakladki<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option
 
 #[pyfunction]
 fn _panel_siec(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-    py.import("jarvo.panel_siec")
+    Ok(py.import("jarvo.panel_siec")?.into_any())
 }
 
 #[pyfunction]
 fn _dodatki(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-    py.import("jarvo.dodatki")
+    Ok(py.import("jarvo.dodatki")?.into_any())
 }
 
 #[pyfunction]
@@ -2620,7 +2621,9 @@ fn _funkcja_wersja(
 #[pyfunction]
 fn __getattr__<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let wartosc = match nazwa {
-        "instalator" | "chrome" | "manifest" | "sciezki" | "srodowisko" => py.import(format!("jarvo.{nazwa}"))?,
+        "instalator" | "chrome" | "manifest" | "sciezki" | "srodowisko" => {
+            py.import(format!("jarvo.{nazwa}"))?.into_any()
+        }
         "Otoczenie" | "_uruchom" | "adres_panelu" | "kto_slucha" | "port_panelu" | "port_zajety" | "stan_serwisu"
         | "CZAS_STOPU" => py.import("jarvo.instalator")?.getattr(nazwa)?,
         "BladUkladu" | "Uklad" => py.import("jarvo.sciezki")?.getattr(nazwa)?,

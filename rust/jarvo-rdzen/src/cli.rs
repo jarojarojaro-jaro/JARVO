@@ -1139,13 +1139,12 @@ pub fn ustal_korzen(
 pub fn uklad(ot: &dyn OtoczenieCli, polecenie: Option<&str>, z: &dyn Zaplecze) -> Result<Option<Uklad>, Blad> {
     let env = ot.env()?;
     let mapa = env_do_mapy(&env, &sciezki::ZMIENNE_UKLADU)?;
-    let mut blad: Option<Blad> = None;
-    match sciezki::uklad(&mapa) {
+    let blad = match sciezki::uklad(&mapa) {
         Ok(u) => return Ok(Some(u)),
-        Err(e) => blad = Some(e),
-    }
+        Err(e) => e,
+    };
     let root = sciezki::korzen(&mapa)?;
-    if !root.exists() {
+    let blad = if !root.exists() {
         if !matches!(polecenie, Some("instaluj") | Some("up")) {
             let zl = |nazwa: &str| system::pathlib(root.join(nazwa).as_os_str());
             return Ok(Some(Uklad {
@@ -1159,15 +1158,16 @@ pub fn uklad(ot: &dyn OtoczenieCli, polecenie: Option<&str>, z: &dyn Zaplecze) -
             }));
         }
         if let Err(e) = fs::create_dir_all(&root) {
-            blad = Some(Blad::systemu(e, &root));
+            Blad::systemu(e, &root)
         } else {
             match sciezki::uklad(&mapa) {
                 Ok(u) => return Ok(Some(u)),
-                Err(e) => blad = Some(e),
+                Err(e) => e,
             }
         }
-    }
-    let blad = blad.unwrap_or_else(|| Blad::komunikat(Rodzaj::Uklad, ""));
+    } else {
+        blad
+    };
     z.wypisz_blad(&format!("BŁĄD: {blad}"))?;
     Ok(None)
 }
@@ -1571,16 +1571,12 @@ pub fn pidy_jarva(stan: &Value) -> HashSet<i64> {
             }
             if let Some(pidy_val) = u.get("pidy")
                 && prawdziwa(pidy_val)
+                && let Value::Array(lista) = pidy_val
             {
-                match pidy_val {
-                    Value::Array(lista) => {
-                        for x in lista {
-                            if let Some(p) = jako_int_py(x) {
-                                pidy.insert(p);
-                            }
-                        }
+                for x in lista {
+                    if let Some(p) = jako_int_py(x) {
+                        pidy.insert(p);
                     }
-                    _ => {}
                 }
             }
         }
@@ -1736,7 +1732,7 @@ pub fn opis_statusu(r: &Value, z: &dyn Zaplecze) -> Result<String, Blad> {
         let z_mapa = jako_mapa(zv, "get")?;
         let opis = ["powod", "kiedy"]
             .iter()
-            .filter_map(|k| z_mapa.get(*k).filter(|v| prawdziwa(v)).map(|v| tekst_pythona(v)))
+            .filter_map(|k| z_mapa.get(*k).filter(|v| prawdziwa(v)).map(tekst_pythona))
             .collect::<Vec<_>>()
             .join(", ");
         let mut linia = String::from("  serwis:     zatrzymany");
@@ -2766,7 +2762,7 @@ pub fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad
         } else {
             system::pathlib(OsStr::new(&katalog_s))
         };
-        let ok = if nazwa.starts_with("venv-") {
+        let ok = if let Some(nazwa_venvu) = nazwa.strip_prefix("venv-") {
             let py_s = match wpis.get("python") {
                 Some(v) if prawdziwa(v) => tekst_pythona(v),
                 _ => String::new(),
@@ -2776,7 +2772,7 @@ pub fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad
             } else {
                 system::pathlib(OsStr::new(&py_s))
             };
-            venvy.push(nazwa[5..].to_owned());
+            venvy.push(nazwa_venvu.to_owned());
             plik_istnieje(&py)
         } else if nazwa == "tesseract" {
             let prog_s = match wpis.get("program") {
@@ -2790,8 +2786,8 @@ pub fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad
             };
             plik_istnieje(&prog)
         } else {
-            if nazwa.starts_with("model-") {
-                modele.push(nazwa[6..].to_owned());
+            if let Some(nazwa_modelu) = nazwa.strip_prefix("model-") {
+                modele.push(nazwa_modelu.to_owned());
             }
             katalog_istnieje(&katalog)
         };
@@ -4066,7 +4062,7 @@ mod testy {
         let u = uklad(&m, Some("status"), &m).unwrap().unwrap();
         assert_eq!(u.root, system::pathlib(root.as_os_str()));
         assert!(!root.exists());
-        let mut m_zly = Mock::nowy();
+        let m_zly = Mock::nowy();
         *m_zly.env.borrow_mut() = Value::Null;
         assert!(uklad(&m_zly, None, &m_zly).is_err());
     }
