@@ -878,7 +878,7 @@ impl SerwisPy {
                         str_py(py, &s.sciezka),
                         int_py(py, s.ino as i64),
                         int_py(py, s.mtime_ns),
-                        int_py(py, s.size),
+                        int_py(py, s.size.unwrap_or(0)),
                     ],
                 )?
                 .into_any(),
