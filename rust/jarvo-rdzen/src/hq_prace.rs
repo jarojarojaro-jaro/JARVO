@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
@@ -60,53 +60,62 @@ pub struct Karta {
     pub wykonawca: WartoscSql,
 }
 
-/// Przebieg w stanie pracy: klucz `agent` do mapy nazw i tekst domyślny.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Przebieg {
-    pub agent: Option<String>,
-    pub domyslna: String,
-}
-
-/// Karta w stanie pracy: tytuł oraz klucz i tekst domyślny wykonawcy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KartaPracy {
-    pub tytul: String,
-    pub wykonawca: Option<String>,
-    pub wykonawca_domyslna: String,
-}
-
-/// Obca tura w stanie pracy: klucz `agent` do mapy nazw, tekst domyślny i platforma.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObcaTura {
-    pub agent: Option<String>,
-    pub agent_domyslna: String,
-    pub platforma: Option<String>,
-}
-
 /// Stan pracy zwracany przez `praca`: liczba aktywnych, opis (najwyżej `OPIS_MAKS`) i czas.
 #[derive(Debug, Clone, PartialEq)]
-pub struct StanPracy {
+pub struct StanPracy<W> {
     pub aktywne: usize,
     pub opis: Vec<String>,
-    pub at: f64,
+    pub at: W,
 }
 
 /// Mapa nazw wyświetlanych: `nazwy.get(klucz, domyslna)` z Pythona, wynik jako napis.
 pub trait Nazwy {
+    type Klucz;
     type Blad;
 
-    fn nazwa(&self, klucz: Option<&str>, domyslna: &str) -> Result<String, Self::Blad>;
+    fn nazwa(&self, klucz: Self::Klucz, domyslna: Self::Klucz) -> Result<String, Self::Blad>;
 }
 
 impl Nazwy for HashMap<String, String> {
+    type Klucz = String;
     type Blad = std::convert::Infallible;
 
-    fn nazwa(&self, klucz: Option<&str>, domyslna: &str) -> Result<String, Self::Blad> {
-        Ok(match klucz {
-            Some(k) => self.get(k).cloned().unwrap_or_else(|| domyslna.to_owned()),
-            None => domyslna.to_owned(),
-        })
+    fn nazwa(&self, klucz: String, domyslna: String) -> Result<String, Self::Blad> {
+        Ok(self.get(&klucz).cloned().unwrap_or(domyslna))
     }
+}
+
+/// Element `przebiegi` czytany w chwili, gdy pętla `praca` do niego dojdzie (leniwie, jak w Pythonie).
+pub trait Przebieg {
+    type Klucz;
+    type Blad;
+
+    /// `p['agent']` dwa razy: klucz do `nazwy.get` i domyślna nazwa.
+    fn agent(&mut self) -> Result<(Self::Klucz, Self::Klucz), Self::Blad>;
+}
+
+/// Element `karty` czytany w kolejności pól z pętli `praca`.
+pub trait Karta {
+    type Klucz;
+    type Blad;
+
+    /// `k['wykonawca']` dwa razy i `or '?'` przy domyślnej.
+    fn wykonawca(&mut self) -> Result<(Self::Klucz, Self::Klucz), Self::Blad>;
+
+    /// `k['tytul']` jako `str` f-stringa.
+    fn tytul(&mut self) -> Result<String, Self::Blad>;
+}
+
+/// Element `obce_tury` czytany w kolejności pól z pętli `praca`.
+pub trait Tura {
+    type Klucz;
+    type Blad;
+
+    /// `t['agent']` dwa razy: klucz do `nazwy.get` i domyślna nazwa.
+    fn agent(&mut self) -> Result<(Self::Klucz, Self::Klucz), Self::Blad>;
+
+    /// `t.get('platforma') or '?'` jako `str` f-stringa.
+    fn platforma(&mut self) -> Result<String, Self::Blad>;
 }
 
 /// Wartość JSON dla `zapisz`, z zachowaniem kolejności kluczy i liczb specjalnych Pythona.
@@ -116,10 +125,18 @@ pub enum WartoscJson {
     Bool(bool),
     Int(i64),
     UInt(u64),
+    BigInt(String),
     Float(f64),
     Str(String),
     Array(Vec<WartoscJson>),
     Object(Vec<(String, WartoscJson)>),
+}
+
+/// Błąd `zapisz`: systemowy albo z serializacji danych (np. wyjątek Pythona z wiązania).
+#[derive(Debug)]
+pub enum BladZapisu<E> {
+    System(Blad),
+    Dane(E),
 }
 
 enum BladSql {
@@ -213,41 +230,56 @@ pub fn karty_w_toku(kanban_db: &Path, przerwanie: &mut dyn FnMut() -> io::Result
     }
 }
 
-fn czas_teraz() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-/// Stan pracy do `praca.json` i `/health`.
-pub fn praca<N: Nazwy>(
-    przebiegi: &[Przebieg],
-    karty: &[KartaPracy],
-    obce_tury: &[ObcaTura],
+/// Stan pracy do `praca.json` i `/health`. Elementy są czytane leniwie w kolejności pętli z Pythona, a `czas_teraz`
+/// wołane tylko, gdy `teraz` jest `None`; wartość `teraz` wraca bez zmiany typu.
+pub fn praca<I, P, K, Kp, T, Tp, N, W, C, E>(
+    przebiegi: I,
+    karty: K,
+    obce_tury: T,
     nazwy: &N,
-    teraz: Option<f64>,
-) -> Result<StanPracy, N::Blad> {
+    teraz: Option<W>,
+    czas_teraz: C,
+) -> Result<StanPracy<W>, E>
+where
+    N: Nazwy<Blad = E>,
+    I: Iterator<Item = Result<P, E>>,
+    P: Przebieg<Klucz = N::Klucz, Blad = E>,
+    K: Iterator<Item = Result<Kp, E>>,
+    Kp: Karta<Klucz = N::Klucz, Blad = E>,
+    T: Iterator<Item = Result<Tp, E>>,
+    Tp: Tura<Klucz = N::Klucz, Blad = E>,
+    C: FnOnce() -> Result<W, E>,
+{
     let mut opis = Vec::new();
     let mut n = 0usize;
     for p in przebiegi {
+        let mut p = p?;
         n += 1;
-        let nazwa = nazwy.nazwa(p.agent.as_deref(), &p.domyslna)?;
+        let (klucz, domyslna) = p.agent()?;
+        let nazwa = nazwy.nazwa(klucz, domyslna)?;
         opis.push(format!("{nazwa}: rozmowa"));
     }
     for k in karty {
+        let mut k = k?;
         n += 1;
-        let nazwa = nazwy.nazwa(k.wykonawca.as_deref(), &k.wykonawca_domyslna)?;
-        opis.push(format!("{nazwa}: karta „{}”", k.tytul));
+        let (klucz, domyslna) = k.wykonawca()?;
+        let nazwa = nazwy.nazwa(klucz, domyslna)?;
+        let tytul = k.tytul()?;
+        opis.push(format!("{nazwa}: karta „{tytul}”"));
     }
     for t in obce_tury {
+        let mut t = t?;
         n += 1;
-        let nazwa = nazwy.nazwa(t.agent.as_deref(), &t.agent_domyslna)?;
-        let platforma = t.platforma.as_deref().filter(|s| !s.is_empty()).unwrap_or("?");
+        let (klucz, domyslna) = t.agent()?;
+        let nazwa = nazwy.nazwa(klucz, domyslna)?;
+        let platforma = t.platforma()?;
         opis.push(format!("{nazwa}: tura ({platforma})"));
     }
     opis.truncate(OPIS_MAKS);
-    let at = teraz.unwrap_or_else(czas_teraz);
+    let at = match teraz {
+        Some(t) => t,
+        None => czas_teraz()?,
+    };
     Ok(StanPracy { aktywne: n, opis, at })
 }
 
@@ -345,7 +377,8 @@ fn napis_json(s: &str) -> String {
     wynik
 }
 
-fn repr_float(x: f64) -> String {
+/// `repr(x)` liczby zmiennoprzecinkowej z Pythona, z `NaN`/`Infinity` jak w `json.dumps`.
+pub fn repr_float(x: f64) -> String {
     if x.is_nan() {
         return "NaN".to_owned();
     }
@@ -362,6 +395,7 @@ fn dumps_json(v: &WartoscJson) -> String {
         WartoscJson::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
         WartoscJson::Int(i) => i.to_string(),
         WartoscJson::UInt(u) => u.to_string(),
+        WartoscJson::BigInt(s) => s.clone(),
         WartoscJson::Float(x) => repr_float(*x),
         WartoscJson::Str(s) => napis_json(s),
         WartoscJson::Array(lista) => {
@@ -378,32 +412,36 @@ fn dumps_json(v: &WartoscJson) -> String {
     }
 }
 
-/// Zapis atomowy (plik tymczasowy obok i rename): `sciezka.parent.mkdir(parents=True, exist_ok=True)`, JSON bez
-/// końcowego `\n`, próby podmiany `proby` z odstępem 50 ms na Windows, gdy plik trzyma inny proces. Czekanie między
-/// próbami sprawdza `przerwanie`, więc Ctrl+C daje KeyboardInterrupt.
-pub fn zapisz(
+/// Zapis atomowy (plik tymczasowy obok i rename): `sciezka.parent.mkdir(parents=True, exist_ok=True)` przed
+/// serializacją danych, JSON bez końcowego `\n`, próby podmiany `proby` z odstępem 50 ms na Windows, gdy plik
+/// trzyma inny proces. Czekanie między próbami sprawdza `przerwanie`, więc Ctrl+C daje KeyboardInterrupt.
+pub fn zapisz<F, E>(
     sciezka: &Path,
-    dane: &WartoscJson,
+    dane: F,
     proby: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), Blad> {
+) -> Result<(), BladZapisu<E>>
+where
+    F: FnOnce() -> Result<WartoscJson, E>,
+{
     let sciezka = system::pathlib(sciezka.as_os_str());
     let rodzic = rodzic_pathlib(&sciezka);
-    utworz_katalogi(&rodzic)?;
+    utworz_katalogi(&rodzic).map_err(BladZapisu::System)?;
     let nazwa = nazwa_path(&sciezka);
-    let tmp = z_nazwa(&sciezka, &format!(".{nazwa}.{}.tmp", std::process::id()))?;
-    let tekst = dumps_json(dane);
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
+    let tmp = z_nazwa(&sciezka, &format!(".{nazwa}.{}.tmp", std::process::id())).map_err(BladZapisu::System)?;
+    let dane = dane().map_err(BladZapisu::Dane)?;
+    let tekst = dumps_json(&dane);
+    fs::write(&tmp, tekst.as_bytes()).map_err(|e| BladZapisu::System(Blad::systemu(e, &tmp)))?;
     for proba in 0..proby {
         match fs::rename(&tmp, &sciezka) {
             Ok(()) => return Ok(()),
             Err(e) if system::odmowa_dostepu(&e) => {
                 if !WINDOWS || proba == proby - 1 {
-                    return Err(Blad::systemu2(e, &tmp, &sciezka));
+                    return Err(BladZapisu::System(Blad::systemu2(e, &tmp, &sciezka)));
                 }
-                sen_przerywalny(Duration::from_millis(50), przerwanie)?;
+                sen_przerywalny(Duration::from_millis(50), przerwanie).map_err(BladZapisu::System)?;
             }
-            Err(e) => return Err(Blad::systemu2(e, &tmp, &sciezka)),
+            Err(e) => return Err(BladZapisu::System(Blad::systemu2(e, &tmp, &sciezka))),
         }
     }
     Ok(())
@@ -413,6 +451,8 @@ pub fn zapisz(
 mod testy {
     use super::*;
     use crate::testowe::Katalog;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     struct Wiersz {
         id: &'static str,
@@ -438,44 +478,172 @@ mod testy {
         }
     }
 
-    fn przebieg(agent: &str) -> Przebieg {
-        Przebieg {
-            agent: Some(agent.to_owned()),
-            domyslna: agent.to_owned(),
+    type Slad = Rc<RefCell<Vec<String>>>;
+
+    struct Element {
+        klucz: Option<String>,
+        domyslna: Option<String>,
+        tytul: String,
+        platforma: String,
+        slad: Option<Slad>,
+    }
+
+    impl Element {
+        fn przebieg(agent: &str) -> Self {
+            Element {
+                klucz: Some(agent.to_owned()),
+                domyslna: Some(agent.to_owned()),
+                tytul: String::new(),
+                platforma: "?".to_owned(),
+                slad: None,
+            }
+        }
+
+        fn karta(tytul: &str, wykonawca: Option<&str>) -> Self {
+            let (klucz, domyslna) = match wykonawca {
+                None => (None, Some("?".to_owned())),
+                Some("") => (Some(String::new()), Some("?".to_owned())),
+                Some(w) => (Some(w.to_owned()), Some(w.to_owned())),
+            };
+            Element {
+                klucz,
+                domyslna,
+                tytul: tytul.to_owned(),
+                platforma: "?".to_owned(),
+                slad: None,
+            }
+        }
+
+        fn tura(agent: Option<&str>, platforma: Option<&str>) -> Self {
+            let (klucz, domyslna) = match agent {
+                None => (None, Some("None".to_owned())),
+                Some(a) => (Some(a.to_owned()), Some(a.to_owned())),
+            };
+            Element {
+                klucz,
+                domyslna,
+                tytul: String::new(),
+                platforma: platforma.filter(|s| !s.is_empty()).unwrap_or("?").to_owned(),
+                slad: None,
+            }
+        }
+
+        fn z_sladem(mut self, slad: &Slad) -> Self {
+            self.slad = Some(slad.clone());
+            self
+        }
+
+        fn wpis(&self, tekst: &str) {
+            if let Some(slad) = &self.slad {
+                slad.borrow_mut().push(tekst.to_owned());
+            }
         }
     }
 
-    fn karta(tytul: &str, wykonawca: Option<&str>) -> KartaPracy {
-        let (klucz, domyslna) = match wykonawca {
-            None => (None, "?".to_owned()),
-            Some("") => (Some(String::new()), "?".to_owned()),
-            Some(w) => (Some(w.to_owned()), w.to_owned()),
-        };
-        KartaPracy {
-            tytul: tytul.to_owned(),
-            wykonawca_domyslna: domyslna,
-            wykonawca: klucz,
+    impl Przebieg for Element {
+        type Klucz = Option<String>;
+        type Blad = &'static str;
+
+        fn agent(&mut self) -> Result<(Option<String>, Option<String>), &'static str> {
+            self.wpis("agent");
+            Ok((self.klucz.clone(), self.domyslna.clone()))
         }
     }
 
-    fn tura(agent: Option<&str>, platforma: Option<&str>) -> ObcaTura {
-        let (klucz, domyslna) = match agent {
-            None => (None, "None".to_owned()),
-            Some(a) => (Some(a.to_owned()), a.to_owned()),
-        };
-        ObcaTura {
-            agent: klucz,
-            agent_domyslna: domyslna,
-            platforma: platforma.map(str::to_owned),
+    impl Karta for Element {
+        type Klucz = Option<String>;
+        type Blad = &'static str;
+
+        fn wykonawca(&mut self) -> Result<(Option<String>, Option<String>), &'static str> {
+            self.wpis("wykonawca");
+            Ok((self.klucz.clone(), self.domyslna.clone()))
+        }
+
+        fn tytul(&mut self) -> Result<String, &'static str> {
+            self.wpis("tytul");
+            Ok(self.tytul.clone())
         }
     }
 
-    fn mapa_nazw() -> HashMap<String, String> {
-        HashMap::from([
-            ("jarvo-web".to_owned(), "Web".to_owned()),
-            ("jarvo".to_owned(), "Jarvo".to_owned()),
-            ("jarvo-studio".to_owned(), "Studio".to_owned()),
-        ])
+    impl Tura for Element {
+        type Klucz = Option<String>;
+        type Blad = &'static str;
+
+        fn agent(&mut self) -> Result<(Option<String>, Option<String>), &'static str> {
+            self.wpis("agent");
+            Ok((self.klucz.clone(), self.domyslna.clone()))
+        }
+
+        fn platforma(&mut self) -> Result<String, &'static str> {
+            self.wpis("platforma");
+            Ok(self.platforma.clone())
+        }
+    }
+
+    struct NazwyTest {
+        mapa: HashMap<String, String>,
+        slad: Option<Slad>,
+    }
+
+    impl NazwyTest {
+        fn nowy(pary: &[(&str, &str)]) -> Self {
+            NazwyTest {
+                mapa: pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                slad: None,
+            }
+        }
+
+        fn ze_sladem(pary: &[(&str, &str)], slad: &Slad) -> Self {
+            NazwyTest {
+                mapa: pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+                slad: Some(slad.clone()),
+            }
+        }
+    }
+
+    impl Nazwy for NazwyTest {
+        type Klucz = Option<String>;
+        type Blad = &'static str;
+
+        fn nazwa(&self, klucz: Option<String>, domyslna: Option<String>) -> Result<String, &'static str> {
+            if let Some(slad) = &self.slad {
+                slad.borrow_mut()
+                    .push(format!("nazwa:{}", klucz.as_deref().unwrap_or("None")));
+            }
+            match klucz.as_ref().and_then(|k| self.mapa.get(k).cloned()) {
+                Some(znaleziona) => Ok(znaleziona),
+                None => Ok(domyslna.unwrap_or_default()),
+            }
+        }
+    }
+
+    struct LogIter {
+        nazwa: &'static str,
+        slad: Slad,
+        elementy: std::vec::IntoIter<Element>,
+    }
+
+    impl LogIter {
+        fn nowy(slad: &Slad, nazwa: &'static str, elementy: Vec<Element>) -> Self {
+            LogIter {
+                nazwa,
+                slad: slad.clone(),
+                elementy: elementy.into_iter(),
+            }
+        }
+    }
+
+    impl Iterator for LogIter {
+        type Item = Result<Element, &'static str>;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            self.slad.borrow_mut().push(format!("{}:next", self.nazwa));
+            self.elementy.next().map(Ok)
+        }
+    }
+
+    fn brak() -> std::iter::Empty<Result<Element, &'static str>> {
+        std::iter::empty()
     }
 
     #[test]
@@ -578,10 +746,29 @@ mod testy {
 
     #[test]
     fn praca_liczy_i_opisuje_bez_tresci() {
-        let przebiegi = vec![przebieg("jarvo-web"), przebieg("jarvo")];
-        let karty = vec![karta("Stopka", Some("jarvo-studio")), karta("X", Some(""))];
-        let obce = vec![tura(Some("jarvo"), Some("telegram"))];
-        let stan = praca(&przebiegi, &karty, &obce, &mapa_nazw(), Some(123.0)).unwrap();
+        let przebiegi = [
+            Ok::<_, &'static str>(Element::przebieg("jarvo-web")),
+            Ok(Element::przebieg("jarvo")),
+        ];
+        let karty = [
+            Ok::<_, &'static str>(Element::karta("Stopka", Some("jarvo-studio"))),
+            Ok(Element::karta("X", Some(""))),
+        ];
+        let obce = [Ok::<_, &'static str>(Element::tura(Some("jarvo"), Some("telegram")))];
+        let nazwy = NazwyTest::nowy(&[
+            ("jarvo-web", "Web"),
+            ("jarvo", "Jarvo"),
+            ("jarvo-studio", "Studio"),
+        ]);
+        let stan = praca(
+            przebiegi.into_iter(),
+            karty.into_iter(),
+            obce.into_iter(),
+            &nazwy,
+            Some(123.0),
+            || Ok::<_, &'static str>(0.0),
+        )
+        .unwrap();
         assert_eq!(stan.aktywne, 5);
         assert_eq!(
             stan.opis,
@@ -595,12 +782,19 @@ mod testy {
         );
         assert_eq!(stan.at, 123.0);
 
-        let duzo: Vec<Przebieg> = (0..20).map(|_| przebieg("a")).collect();
-        let stan = praca(&duzo, &[], &[], &mapa_nazw(), Some(1.0)).unwrap();
+        let stan = praca(
+            (0..20).map(|_| Ok::<_, &'static str>(Element::przebieg("a"))),
+            brak(),
+            brak(),
+            &nazwy,
+            Some(1.0),
+            || Ok::<_, &'static str>(0.0),
+        )
+        .unwrap();
         assert_eq!(stan.aktywne, 20);
         assert_eq!(stan.opis.len(), OPIS_MAKS);
         assert_eq!(
-            praca(&[], &[], &[], &mapa_nazw(), Some(1.0)).unwrap(),
+            praca(brak(), brak(), brak(), &nazwy, Some(1.0), || Ok::<_, &'static str>(0.0)).unwrap(),
             StanPracy {
                 aktywne: 0,
                 opis: Vec::new(),
@@ -611,18 +805,32 @@ mod testy {
 
     #[test]
     fn praca_nieznane_nazwy_i_platformy() {
-        let przebiegi = vec![Przebieg {
-            agent: None,
-            domyslna: "None".into(),
-        }];
-        let karty = vec![karta("T", None), karta("Pusta", Some(""))];
-        let obce = vec![
-            tura(Some("obcy"), None),
-            tura(Some("obcy"), Some("")),
-            tura(None, Some("telegram")),
+        let przebiegi = [Ok::<_, &'static str>(Element {
+            klucz: None,
+            domyslna: Some("None".to_owned()),
+            tytul: String::new(),
+            platforma: "?".to_owned(),
+            slad: None,
+        })];
+        let karty = [
+            Ok::<_, &'static str>(Element::karta("T", None)),
+            Ok(Element::karta("Pusta", Some(""))),
         ];
-        let nazwy = HashMap::from([(String::new(), "Pusta nazwa".to_owned())]);
-        let stan = praca(&przebiegi, &karty, &obce, &nazwy, Some(2.0)).unwrap();
+        let obce = [
+            Ok::<_, &'static str>(Element::tura(Some("obcy"), None)),
+            Ok(Element::tura(Some("obcy"), Some(""))),
+            Ok(Element::tura(None, Some("telegram"))),
+        ];
+        let nazwy = NazwyTest::nowy(&[("", "Pusta nazwa")]);
+        let stan = praca(
+            przebiegi.into_iter(),
+            karty.into_iter(),
+            obce.into_iter(),
+            &nazwy,
+            Some(2.0),
+            || Ok::<_, &'static str>(0.0),
+        )
+        .unwrap();
         assert_eq!(stan.aktywne, 6);
         assert_eq!(
             stan.opis,
@@ -633,6 +841,92 @@ mod testy {
                 "obcy: tura (?)",
                 "obcy: tura (?)",
                 "None: tura (telegram)",
+            ]
+        );
+    }
+
+    #[test]
+    fn praca_zachowuje_teraz_i_wola_czas_bez_teraz() {
+        let nazwy = NazwyTest::nowy(&[]);
+        let (at, wolane) = {
+            let mut wolane = false;
+            let stan = praca(
+                brak(),
+                brak(),
+                brak(),
+                &nazwy,
+                Some("podane".to_owned()),
+                || {
+                    wolane = true;
+                    Ok::<_, &'static str>("z_zegara".to_owned())
+                },
+            )
+            .unwrap();
+            (stan.at, wolane)
+        };
+        assert_eq!(at, "podane");
+        assert!(!wolane);
+
+        let mut wolane = false;
+        let stan = praca(
+            brak(),
+            brak(),
+            brak(),
+            &nazwy,
+            None,
+            || {
+                wolane = true;
+                Ok::<_, &'static str>("z_zegara".to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(stan.at, "z_zegara");
+        assert!(wolane);
+    }
+
+    #[test]
+    fn praca_czyta_leniwie_w_kolejnosci_petli() {
+        let slad: Slad = Rc::new(RefCell::new(Vec::new()));
+        let przebiegi = LogIter::nowy(&slad, "przebieg", vec![Element::przebieg("a").z_sladem(&slad)]);
+        let karty = LogIter::nowy(&slad, "karta", vec![Element::karta("T", Some("k")).z_sladem(&slad)]);
+        let obce = LogIter::nowy(&slad, "tura", vec![Element::tura(Some("t"), Some("tg")).z_sladem(&slad)]);
+        let nazwy = NazwyTest::ze_sladem(&[("a", "A"), ("k", "K"), ("t", "T")], &slad);
+        let stan = praca(
+            przebiegi,
+            karty,
+            obce,
+            &nazwy,
+            None,
+            || {
+                slad.borrow_mut().push("czas".to_owned());
+                Ok::<_, &'static str>("teraz".to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(stan.aktywne, 3);
+        assert_eq!(
+            stan.opis,
+            vec!["A: rozmowa", "K: karta „T”", "T: tura (tg)"]
+        );
+        assert_eq!(stan.at, "teraz");
+        assert_eq!(
+            *slad.borrow(),
+            vec![
+                "przebieg:next",
+                "agent",
+                "nazwa:a",
+                "przebieg:next",
+                "karta:next",
+                "wykonawca",
+                "nazwa:k",
+                "tytul",
+                "karta:next",
+                "tura:next",
+                "agent",
+                "nazwa:t",
+                "platforma",
+                "tura:next",
+                "czas",
             ]
         );
     }
@@ -649,7 +943,7 @@ mod testy {
             ),
             ("at".into(), WartoscJson::Float(1.0)),
         ]);
-        zapisz(&cel, &dane, 40, &mut || Ok(())).unwrap();
+        zapisz(&cel, || Ok::<_, ()>(dane.clone()), 40, &mut || Ok(())).unwrap();
         assert_eq!(
             fs::read_to_string(&cel).unwrap(),
             "{\"aktywne\": 1, \"opis\": [\"Web: rozmowa\"], \"at\": 1.0}"
@@ -659,7 +953,7 @@ mod testy {
             ("opis".into(), WartoscJson::Array(Vec::new())),
             ("at".into(), WartoscJson::Float(2.0)),
         ]);
-        zapisz(&cel, &dane, 40, &mut || Ok(())).unwrap();
+        zapisz(&cel, || Ok::<_, ()>(dane.clone()), 40, &mut || Ok(())).unwrap();
         assert_eq!(
             fs::read_to_string(&cel).unwrap(),
             "{\"aktywne\": 0, \"opis\": [], \"at\": 2.0}"
@@ -682,13 +976,36 @@ mod testy {
             ("minus".into(), WartoscJson::Float(-0.0)),
             ("prawda".into(), WartoscJson::Bool(true)),
             ("pusta".into(), WartoscJson::Null),
+            ("duza".into(), WartoscJson::BigInt("1267650600228229401496703205376".into())),
+            ("ujemna".into(), WartoscJson::Int(-5)),
+            ("u64".into(), WartoscJson::UInt(18446744073709551615)),
         ]);
-        zapisz(&cel, &dane, 1, &mut || Ok(())).unwrap();
+        zapisz(&cel, || Ok::<_, ()>(dane.clone()), 1, &mut || Ok(())).unwrap();
         assert_eq!(
             fs::read_to_string(&cel).unwrap(),
             "{\"tekst\": \"zażółć \\\"x\\\"\\n\", \"nan\": NaN, \"inf\": Infinity, \"minus\": -0.0, \
-             \"prawda\": true, \"pusta\": null}"
+             \"prawda\": true, \"pusta\": null, \"duza\": 1267650600228229401496703205376, \
+             \"ujemna\": -5, \"u64\": 18446744073709551615}"
         );
+    }
+
+    #[test]
+    fn zapisz_tworzy_katalog_przed_serializacja() {
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("nowy").join("praca.json");
+        let rodzic = cel.parent().unwrap().to_path_buf();
+        let wynik = zapisz(
+            &cel,
+            || -> Result<WartoscJson, &'static str> {
+                assert!(rodzic.is_dir());
+                Err("blad serializacji")
+            },
+            40,
+            &mut || Ok(()),
+        );
+        assert!(matches!(wynik, Err(BladZapisu::Dane("blad serializacji"))));
+        assert!(rodzic.is_dir());
+        assert_eq!(fs::read_dir(&rodzic).unwrap().count(), 0);
     }
 
     #[test]
@@ -697,7 +1014,7 @@ mod testy {
         let cel = t.sciezka().join("praca.json");
         fs::write(&cel, "stare").unwrap();
         let dane = WartoscJson::Object(vec![("a".into(), WartoscJson::Int(1))]);
-        zapisz(&cel, &dane, 0, &mut || Ok(())).unwrap();
+        zapisz(&cel, || Ok::<_, ()>(dane.clone()), 0, &mut || Ok(())).unwrap();
         assert_eq!(fs::read_to_string(&cel).unwrap(), "stare");
         let tmp = t.sciezka().join(format!(".praca.json.{}.tmp", std::process::id()));
         assert_eq!(fs::read_to_string(tmp).unwrap(), "{\"a\": 1}");
