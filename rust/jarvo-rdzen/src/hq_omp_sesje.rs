@@ -1748,6 +1748,7 @@ pub fn sygnal_z_nazwa(
     }
     #[cfg(windows)]
     {
+        let _ = grupa;
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
         let Ok(pid_u32) = u32::try_from(pid_int) else {
