@@ -794,7 +794,17 @@ mod testy {
         ] {
             conn.execute(
                 "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-                params![id, tytul, assignee, status, T0, T0, None::<i64>, None::<i64>, None::<i64>],
+                params![
+                    id,
+                    tytul,
+                    assignee,
+                    status,
+                    T0,
+                    T0,
+                    None::<i64>,
+                    None::<i64>,
+                    None::<i64>
+                ],
             )
             .unwrap();
         }
@@ -838,7 +848,10 @@ mod testy {
             "t_dddd".to_owned(),
         ];
         let wynik = stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap();
-        assert_eq!(wynik.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_aaaa", "t_bbbb", "t_cccc"]);
+        assert_eq!(
+            wynik.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["t_aaaa", "t_bbbb", "t_cccc"]
+        );
         let a = wynik.get("t_aaaa").unwrap();
         assert_eq!(pole(a, "proby"), &json!(2));
         assert_eq!(pole(a, "podsumowanie"), &json!("A-drugi"));
