@@ -40,10 +40,9 @@ fn domyslne_dane<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 #[pyfunction]
 #[pyo3(signature = (home=None))]
 fn korzen_danych<'py>(py: Python<'py>, home: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let home: Option<OsString> = match home {
-        Some(home) => Some(sciezka_z(home)?.into_os_string()),
-        None => None,
-    };
+    let home: Option<OsString> = home
+        .map(|home| sciezka_z(home).map(|p| p.into_os_string()))
+        .transpose()?;
     let env = otoczenie(py, None, &rdzen::ZMIENNE, false)?;
     let os_name = nazwa_os(py)?;
     let platform = platforma_systemu(py)?;
@@ -76,10 +75,7 @@ fn _zrodlo(korzen: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
 #[pyfunction]
 #[pyo3(signature = (reszta, korzen=None))]
 fn wzorzec<'py>(py: Python<'py>, reszta: &str, korzen: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let korzen = match korzen {
-        Some(korzen) => Some(tekst_obiektu(korzen)?),
-        None => None,
-    };
+    let korzen = korzen.map(tekst_obiektu).transpose()?;
     let wzor = rdzen::wzorzec(reszta, korzen.as_deref());
     py.import("re")?.call_method1("compile", (wzor.as_str(),))
 }

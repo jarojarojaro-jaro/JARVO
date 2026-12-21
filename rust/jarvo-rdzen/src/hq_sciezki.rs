@@ -9,10 +9,10 @@
 //! Czyste funkcje (korzeń zawsze podany wprost, bez pamięci między wywołaniami); testy: tests/test_hq_core.py,
 //! tests/test_kontekst.py, tests/test_scalanie.py.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::blad::{Blad, Rodzaj};
+use crate::blad::Blad;
 use crate::otoczenie::Otoczenie;
 use crate::system;
 
@@ -173,11 +173,7 @@ pub fn na_dysk(raw: &str, korzen: &str) -> String {
 }
 
 /// Domyślny katalog danych w układzie natywnym (`<dane>`).
-pub fn domyslne_dane<O: Otoczenie + ?Sized>(
-    env: &O,
-    os_name: &str,
-    platform: &str,
-) -> Result<PathBuf, Blad> {
+pub fn domyslne_dane<O: Otoczenie + ?Sized>(env: &O, os_name: &str, platform: &str) -> Result<PathBuf, Blad> {
     if let Some(root) = env.zmienna("JARVO_ROOT") {
         let root = system::rozwin_dom(&root)?;
         return Ok(system::pathlib(root.join("dane").as_os_str()));
@@ -264,6 +260,7 @@ pub fn korzen_danych<O: Otoczenie + ?Sized>(
 #[cfg(test)]
 mod testy {
     use std::collections::HashMap;
+    use std::ffi::OsString;
 
     use super::*;
     use crate::otoczenie::slownik;
@@ -409,7 +406,8 @@ mod testy {
             r"(?:[Cc]:|/[Cc])[\\/]Users[\\/]Michał\ Żółć[\\/]AppData[\\/]Local[\\/]Jarvo[\\/]dane"
         );
         assert_eq!(wzorzec(reszta, Some(win)), oczekiwany);
-        assert_eq!(wzorzec(reszta, Some(&win.replace('/', "\\"))), oczekiwany);
+        let win_backslash = win.replace('/', "\\");
+        assert_eq!(wzorzec(reszta, Some(win_backslash.as_str())), oczekiwany);
         assert_eq!(
             wzorzec(reszta, Some("/home/ola/.jarvo/dane")),
             format!(r"(?:/home/ola/\.jarvo/dane/{reszta})|(?:/opt/data/{reszta})")
