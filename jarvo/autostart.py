@@ -18,6 +18,8 @@ from .jarvo_rdzen.autostart import (CO_ILE, DOMYSLNE, ETYKIETA, JEDNOSTKA, KLUCZ
                                     _system, _systemctl, _uid, _usun_jednostke, _usun_run, _uzytkownik_posix,
                                     _uzytkownik_windows, _windows_run, _windows_stan, _windows_wlacz,
                                     _windows_wylacz, _wylaczony_w_launchd, _xml, _xml_i_odcisk, _zadanie,
-                                    _zmienne, cofnij_wpis, etykieta_agenta, jednostka_systemd, nazwa_jednostki,
+                                    _zmienne, _cofnij_linux, _cofnij_macos, _cofnij_windows, _linux_stan,
+                                    _linux_wlacz, _linux_wylacz, cofnij_wpis, etykieta_agenta, jednostka_systemd,
+                                    nazwa_jednostki,
                                     nazwa_zadania, plist_agenta, stan, system_biezacy, wlacz, wylacz,
                                     xml_zadania, zmienne_uslugi)
