@@ -17,8 +17,8 @@ use serde_json::Value;
 
 use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
-use crate::fundament::sqlite::otworz_ro;
 use crate::fundament::sprawdz_przerwanie;
+use crate::fundament::sqlite::otworz_ro;
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
 
@@ -492,10 +492,7 @@ pub fn blok(
             inne => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "sequence item 0: expected str instance, {} found",
-                        typ_sqlita(inne)
-                    ),
+                    format!("sequence item 0: expected str instance, {} found", typ_sqlita(inne)),
                 ));
             }
         };
@@ -794,9 +791,14 @@ mod testy {
         assert_eq!(wiersze[2].stan, WartoscSql::Text("pytanie".to_string()));
         assert_eq!(wiersze[3].zasoby, WartoscSql::Text("[]".to_string()));
         assert!(
-            w_toku(&t.sciezka().join("brak.db"), &HashSet::new(), teraz, &mut bez_przerwania())
-                .unwrap()
-                .is_empty()
+            w_toku(
+                &t.sciezka().join("brak.db"),
+                &HashSet::new(),
+                teraz,
+                &mut bez_przerwania()
+            )
+            .unwrap()
+            .is_empty()
         );
 
         let limit = t.sciezka().join("limit.db");
@@ -982,31 +984,35 @@ mod testy {
             ),
         )
         .unwrap();
-        let wynik = blok(&baza, &telefony, "jarvo", &zbior(&["sesja:S2"]), teraz, &mut bez_przerwania()).unwrap();
+        let wynik = blok(
+            &baza,
+            &telefony,
+            "jarvo",
+            &zbior(&["sesja:S2"]),
+            teraz,
+            &mut bez_przerwania(),
+        )
+        .unwrap();
         let linie: Vec<&str> = wynik.lines().collect();
         assert_eq!(linie[0], NAGLOWEK);
         assert!(linie.len() <= MAKS_LINII);
         let g100 = godz(t0 + 100.0).unwrap();
         let g120 = godz(t0 + 120.0).unwrap();
         let g3690 = godz(t0 + 3690.0).unwrap();
-        assert!(linie.contains(&format!("jarvo-web · Otwarta karta · od {g100} · pulpit")));
-        assert!(linie.contains(&format!(
-            "jarvo-ads · Pytanie (czeka na odpowiedź) · od {g120}"
-        )));
-        assert!(linie.contains(&format!(
-            "telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}"
-        )));
-        assert!(linie.iter().all(|l| !l.contains("Inna rozmowa") && !l.contains("trzeci")));
+        let linia_open = format!("jarvo-web · Otwarta karta · od {g100} · pulpit");
+        let linia_pytanie = format!("jarvo-ads · Pytanie (czeka na odpowiedź) · od {g120}");
+        let linia_second =
+            format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}");
+        assert!(linie.contains(&linia_open.as_str()));
+        assert!(linie.contains(&linia_pytanie.as_str()));
+        assert!(linie.contains(&linia_second.as_str()));
+        assert!(
+            linie
+                .iter()
+                .all(|l| !l.contains("Inna rozmowa") && !l.contains("trzeci"))
+        );
 
-        let wynik = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &HashSet::new(),
-            teraz,
-            &mut bez_przerwania(),
-        )
-        .unwrap();
+        let wynik = blok(&baza, &telefony, "jarvo", &HashSet::new(), teraz, &mut bez_przerwania()).unwrap();
         let g300 = godz(t0 + 300.0).unwrap();
         assert!(
             wynik
