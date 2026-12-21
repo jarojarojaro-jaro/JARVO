@@ -1563,7 +1563,7 @@ fn dzierzawa(py: Python<'_>, w: &Bound<'_, PyAny>, pamiec: f64) -> PyResult<Opti
 #[pyfunction]
 fn czytaj_stan<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::czytaj_stan(&rdzen_w, k))?;
+    let wynik = rdzen::czytaj_stan(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     z_json(py, &wynik)
 }
 
@@ -1642,14 +1642,14 @@ fn nadawca_sygnalu(py: Python<'_>, w: &Bound<'_, PyAny>, pid: &Bound<'_, PyAny>,
 #[pyfunction]
 fn czekajace<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let lista = z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::czekajace(&rdzen_w, k))?;
+    let lista = rdzen::czekajace(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     lista_sciezek(py, &lista)
 }
 
 #[pyfunction]
 fn plik_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::plik_sesji(&rdzen_w, k))?;
+    let wynik = rdzen::plik_sesji(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     match wynik {
         Some(p) => sciezka_py(py, &p),
         None => Ok(py.None().into_bound(py)),
@@ -1856,7 +1856,7 @@ fn _znak_skrzynki(pid: &Bound<'_, PyAny>) -> String {
 #[pyfunction]
 fn silnik_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::silnik_skrzynki(&rdzen_w, k))?;
+    let wynik = rdzen::silnik_skrzynki(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     z_json(py, &wynik)
 }
 
@@ -2096,7 +2096,7 @@ fn nowa_tura() -> String {
 #[pyfunction]
 fn obudz(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<()> {
     let rdzen_w = wpis_rdzen(w)?;
-    z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::obudz(&rdzen_w, k))
+    rdzen::obudz(&rdzen_w).map_err(|b| wyjatek(py, b))
 }
 
 #[pyfunction]

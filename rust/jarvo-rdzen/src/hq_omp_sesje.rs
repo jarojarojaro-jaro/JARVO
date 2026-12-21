@@ -2330,13 +2330,7 @@ fn na_galezi(s: &mut StanSesji) {
 fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
     let koszt = match u.get("cost").and_then(Value::as_object).and_then(|c| c.get("total")) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(Value::Bool(b)) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
+        Some(Value::Bool(b)) => f64::from(u8::from(*b)),
         _ => 0.0,
     };
     let kontekst = liczba_json(u, "input") + liczba_json(u, "cacheRead") + liczba_json(u, "cacheWrite");
@@ -2420,9 +2414,12 @@ fn dolicz(s: &mut StanSesji, linia: &[u8]) {
     let kiedy = match t {
         Some(t) if t > 0 => {
             let start = (t + 13).min(linia.len());
-            let koniec = (t + 37).min(linia.len());
-            let fragment = dekoduj_ascii_replace(&linia[start..koniec]);
-            fragment.split('"').next().unwrap_or("").to_owned()
+            let koniec = linia[start..]
+                .iter()
+                .position(|&b| b == b'"')
+                .map(|i| start + i)
+                .unwrap_or(linia.len());
+            dekoduj_ascii_replace(&linia[start..koniec])
         }
         _ => String::new(),
     };
