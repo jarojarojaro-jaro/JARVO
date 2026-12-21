@@ -6,16 +6,19 @@ use pyo3::prelude::*;
 
 mod chrome;
 mod manifest;
+mod pobieracz;
 mod przenosne;
 mod sciezki;
 mod wspolne;
 
-/// Logika Jarva z Rusta: podmoduły sciezki, przenosne, manifest i chrome (re-eksportowane przez jarvo/*.py).
+/// Logika Jarva z Rusta: podmoduły sciezki, przenosne, manifest, chrome i pobieracz (re-eksportowane przez
+/// jarvo/*.py).
 #[pymodule]
 fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "sciezki", sciezki::OPIS, sciezki::wypelnij)?;
     wspolne::podmodul(m, "przenosne", przenosne::OPIS, przenosne::wypelnij)?;
     wspolne::podmodul(m, "manifest", manifest::OPIS, manifest::wypelnij)?;
     wspolne::podmodul(m, "chrome", chrome::OPIS, chrome::wypelnij)?;
+    wspolne::podmodul(m, "pobieracz", pobieracz::OPIS, pobieracz::wypelnij)?;
     Ok(())
 }

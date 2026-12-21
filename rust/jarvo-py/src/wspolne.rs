@@ -53,6 +53,9 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::BrakAtrybutu => PyAttributeError::new_err(tekst),
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
+            Rodzaj::Pobieranie => crate::pobieracz::BladPobierania::new_err(tekst),
+            Rodzaj::BadZip => wyjatek_biblioteki(py, "zipfile", "BadZipFile", tekst),
+            Rodzaj::Tar => wyjatek_biblioteki(py, "tarfile", "ReadError", tekst),
         },
         Blad::Utf8 {
             bajty,
@@ -80,6 +83,18 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
                 Err(e) => e,
             }
         }
+    }
+}
+
+/// Wyjątek z biblioteki standardowej Pythona (`zipfile.BadZipFile`, `tarfile.ReadError`) z komunikatem.
+fn wyjatek_biblioteki(py: Python<'_>, modul: &str, klasa: &str, tekst: String) -> PyErr {
+    let wynik = py
+        .import(modul)
+        .and_then(|m| m.getattr(klasa))
+        .and_then(|k| k.call1((tekst,)));
+    match wynik {
+        Ok(w) => PyErr::from_value(w),
+        Err(e) => e,
     }
 }
 
