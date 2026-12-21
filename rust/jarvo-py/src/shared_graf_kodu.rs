@@ -49,11 +49,18 @@ fn z_przerwaniem<T: Send>(
     .map_err(|e| e.0)
 }
 
-/// `subprocess.TimeoutExpired` z kodem polecenia i limitem 1800 s.
+/// `subprocess.TimeoutExpired` z listą polecenia i limitem 1800 s.
 pub(crate) fn wyjatek_timeout(py: Python<'_>, tekst: String) -> PyErr {
+    let cmd = match serde_json::from_str::<serde_json::Value>(&tekst) {
+        Ok(wartosc) => match z_json(py, &wartosc) {
+            Ok(obiekt) => obiekt,
+            Err(e) => return e,
+        },
+        Err(_) => PyString::new(py, &tekst).into_any(),
+    };
     py.import("subprocess")
         .and_then(|m| m.getattr("TimeoutExpired"))
-        .and_then(|k| k.call1((tekst, 1800)))
+        .and_then(|k| k.call1((cmd, 1800)))
         .map_or_else(|e| e, PyErr::from_value)
 }
 
