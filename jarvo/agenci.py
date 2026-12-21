@@ -15,7 +15,6 @@ from typing import Callable  # noqa: F401
 from . import przenosne, srodowisko  # noqa: F401
 from .sciezki import Uklad  # noqa: F401
 from .jarvo_rdzen.agenci import (INSTRUKCJA_MAKS, KATALOG, LOG, NAGLOWEK, NAZWA_MAKS, PROSBA, ROLA_MAKS, STAN,  # noqa: F401
-                                 ZAREZERWOWANE, ZNACZNIK, CZEKAJ_MAKS_S, CZEKAJ_S, BladAgenta, _instrukcja,
-                                 _jedna_linia, _zapisz_stan, dodaj_polecenia, katalog, lista, nowy, polecenie_lista,
-                                 polecenie_nowy, polecenie_wdroz, prosba, slug, soul, stan, uruchom_w_tle, wdroz,
-                                 wez_prosbe, zajete, zlec_wdrozenie, zloz)
+                                 ZAREZERWOWANE, ZNACZNIK, CZEKAJ_MAKS_S, CZEKAJ_S, BladAgenta, dodaj_polecenia,
+                                 katalog, lista, nowy, polecenie_lista, polecenie_nowy, polecenie_wdroz, prosba,
+                                 slug, soul, stan, uruchom_w_tle, wdroz, wez_prosbe, zajete, zlec_wdrozenie, zloz)
