@@ -2,6 +2,7 @@
 //! procenty, jednostki, numery telefonów, skróty i skrótowce na słowa, zanim tekst trafi do fonemizera.
 //! Port `infra/bin/jarvo_tts_pl.py` bez Pythona.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -665,7 +666,7 @@ fn odmiana_wybor(n: u64) -> usize {
     if n == 1 {
         return 0;
     }
-    if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
+    if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
         1
     } else {
         2
@@ -676,7 +677,7 @@ fn odmiana_wybor_i64(n: i64) -> usize {
     if n == 1 {
         return 0;
     }
-    if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
+    if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
         1
     } else {
         2
@@ -708,7 +709,7 @@ fn odmiana_cyfr(cyfry: &str) -> usize {
     } else {
         ostatnia
     };
-    if matches!(ostatnia, 2 | 3 | 4) && !matches!(dwie, 12 | 13 | 14) {
+    if matches!(ostatnia, 2..=4) && !matches!(dwie, 12..=14) {
         1
     } else {
         2
@@ -1048,19 +1049,19 @@ fn skrotowiec_rozw(slowo: &str) -> Option<&'static str> {
 
 static JEDNOSTKI_KOLEJNOSC: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     let mut klucze: Vec<&'static str> = JEDNOSTKI.iter().map(|(k, _)| *k).collect();
-    klucze.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    klucze.sort_by_key(|a| Reverse(a.chars().count()));
     klucze
 });
 
 static SKROTY_KOLEJNOSC: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     let mut klucze: Vec<&'static str> = SKROTY.iter().map(|(k, _)| *k).collect();
-    klucze.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    klucze.sort_by_key(|a| Reverse(a.chars().count()));
     klucze
 });
 
 static SKROTOWCE_KOLEJNOSC: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     let mut klucze: Vec<&'static str> = SKROTOWCE.iter().map(|(k, _)| *k).filter(|k| !jest_isupper(k)).collect();
-    klucze.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    klucze.sort_by_key(|a| Reverse(a.chars().count()));
     klucze
 });
 
@@ -1744,7 +1745,7 @@ fn zamien_tys_kropki(tekst: &str) -> String {
     wynik
 }
 
-fn dopasuj_ulamek_kropki<'a>(s: &'a str, pos: usize) -> Option<(usize, &'a str, &'a str)> {
+fn dopasuj_ulamek_kropki(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     let c0 = s[pos..].chars().next()?;
     if !c0.is_ascii_digit() {
         return None;
@@ -1815,10 +1816,15 @@ fn zamien_ulamek_kropki(tekst: &str) -> String {
     wynik
 }
 
-fn dopasuj_zakres<'a>(
-    s: &'a str,
-    pos: usize,
-) -> Option<(usize, &'a str, &'a str, Option<&'static str>, Option<&'static str>)> {
+struct DopasowanieZakresu<'a> {
+    end: usize,
+    a: &'a str,
+    b: &'a str,
+    mnoznik: Option<&'static str>,
+    jednostka: Option<&'static str>,
+}
+
+fn dopasuj_zakres(s: &str, pos: usize) -> Option<DopasowanieZakresu<'_>> {
     if let Some(prev) = s[..pos].chars().next_back()
         && (prev.is_ascii_digit() || prev == ',' || prev == '.')
     {
@@ -1867,7 +1873,13 @@ fn dopasuj_zakres<'a>(
             p2 = end;
         }
     }
-    Some((p2, a, b, mn, j))
+    Some(DopasowanieZakresu {
+        end: p2,
+        a,
+        b,
+        mnoznik: mn,
+        jednostka: j,
+    })
 }
 
 fn zakres_wartosc(a: &str, b: &str, mn: Option<&str>, j: Option<&str>, m0: &str) -> String {
@@ -1888,9 +1900,9 @@ fn zamien_zakresy(tekst: &str) -> String {
     let mut wynik = String::with_capacity(tekst.len());
     let mut pos = 0;
     while pos < tekst.len() {
-        if let Some((end, a, b, mn, j)) = dopasuj_zakres(tekst, pos) {
-            wynik.push_str(&zakres_wartosc(a, b, mn, j, &tekst[pos..end]));
-            pos = end;
+        if let Some(d) = dopasuj_zakres(tekst, pos) {
+            wynik.push_str(&zakres_wartosc(d.a, d.b, d.mnoznik, d.jednostka, &tekst[pos..d.end]));
+            pos = d.end;
         } else {
             let Some(c) = tekst[pos..].chars().next() else {
                 break;
@@ -2018,10 +2030,10 @@ fn dopasuj_skrot(s: &str, pos: usize) -> Option<(usize, &'static str)> {
         return None;
     }
     for &klucz in SKROTY_KOLEJNOSC.iter() {
-        if let Some(end) = dopasuj_ci(s, pos, klucz) {
-            if s[end..].chars().next().is_none_or(|c| !jest_lit(c)) {
-                return Some((end, klucz));
-            }
+        if let Some(end) = dopasuj_ci(s, pos, klucz)
+            && s[end..].chars().next().is_none_or(|c| !jest_lit(c))
+        {
+            return Some((end, klucz));
         }
     }
     None
@@ -2076,7 +2088,7 @@ fn lookahead_slowo_ok(s: &str, end: usize) -> bool {
     s[end..].chars().next().is_none_or(|c| !slowo(c))
 }
 
-fn dopasuj_koncowke_skrotowca<'a>(s: &'a str, base_end: usize) -> Option<(usize, &'a str)> {
+fn dopasuj_koncowke_skrotowca(s: &str, base_end: usize) -> Option<(usize, &str)> {
     let sufiks = if s[base_end..].starts_with('-') {
         let mut p = base_end + 1;
         let mut ma = false;
@@ -2103,7 +2115,7 @@ fn dopasuj_koncowke_skrotowca<'a>(s: &'a str, base_end: usize) -> Option<(usize,
     None
 }
 
-fn dopasuj_skrotowiec<'a>(s: &'a str, pos: usize) -> Option<(usize, &'a str, &'a str)> {
+fn dopasuj_skrotowiec(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     if let Some(prev) = s[..pos].chars().next_back()
         && (slowo(prev) || prev == '-')
     {
@@ -2143,9 +2155,8 @@ fn skrotowiec_wartosc(m0: &str, slowo_tekst: &str, konc: &str, caps_zdanie: bool
         rozw.to_owned()
     } else if !jest_isupper(slowo_tekst) {
         return m0.to_owned();
-    } else if caps_zdanie {
-        return m0.to_lowercase();
-    } else if slowo_tekst.chars().count() > 4 && slowo_tekst.chars().any(|c| "AEIOUYĄĘÓ".contains(c)) && konc.is_empty()
+    } else if caps_zdanie
+        || (slowo_tekst.chars().count() > 4 && slowo_tekst.chars().any(|c| "AEIOUYĄĘÓ".contains(c)) && konc.is_empty())
     {
         return m0.to_lowercase();
     } else {
@@ -2377,7 +2388,7 @@ mod testy {
         assert_eq!(porzadkowy(10000, "m").unwrap(), liczebnik(10000, false, "m").unwrap());
         assert_eq!(
             porzadkowy(9999, "d").unwrap(),
-            "dziewięć tysięcy dziewięćsetnego dziewięćdziesiątego dziewiątego"
+            "dziewięć tysięcy dziewięćset dziewięćdziesiątego dziewiątego"
         );
         let blad = porzadkowy(1, "x").unwrap_err();
         assert!(matches!(
