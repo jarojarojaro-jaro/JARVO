@@ -291,7 +291,7 @@ fn _sesja_przebiegu<'py>(
     let sciezka = sciezka_z(state_db)?;
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
-        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
+        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
         rdzen::sesja_przebiegu(&sciezka, &started_v, &tytul_tekst, &mut sprawdz)
     };
     let sesja = match wynik {
@@ -401,7 +401,7 @@ fn stan_kart<'py>(
     };
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
-        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
+        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
         let mut zrodla = rdzen::StanZrodla {
             recenzent: recenzent_tekst.as_deref(),
             state_db: &mut state_cb,
@@ -418,7 +418,6 @@ fn stan_kart<'py>(
 #[pyfunction]
 #[pyo3(signature = (kanban_db, tid, *, recenzent, state_db, wiadomosci, aktywnosc, utajnij=domyslny_utajnij()))]
 fn przebieg<'py>(
-    py: Python<'py>,
     kanban_db: &Bound<'py, PyAny>,
     tid: &Bound<'py, PyAny>,
     recenzent: &Bound<'py, PyAny>,
@@ -427,6 +426,7 @@ fn przebieg<'py>(
     aktywnosc: &Bound<'py, PyAny>,
     utajnij: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let py = kanban_db.py();
     let tid_tekst = napis_z_itemu(tid)?;
     if rdzen::poprawne_id([tid_tekst.as_str()]).is_empty() {
         return z_json(py, &Value::Array(Vec::new()));
@@ -460,7 +460,7 @@ fn przebieg<'py>(
     };
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
-        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
+        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
         let mut zrodla = rdzen::PrzebiegZrodla {
             recenzent: recenzent_tekst.as_deref(),
             state_db: &mut state_cb,
