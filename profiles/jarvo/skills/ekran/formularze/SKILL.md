@@ -28,7 +28,7 @@ Przed „Kup” i prośbą o zgodę sprawdź konto, zaloguj się osobnym wejści
 Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
-2. `komputer` `patrz` (w kontenerze `capture` `mode: ax`): lista pól (rola `entry`, `combo box`, `check box`,
+2. `komputer` `patrz`: lista pól (rola `entry`, `combo box`, `check box`,
    `radio button`), ich napisy i przycisk wysyłki. Zapisz w `todo` mapę „pole → wartość”.
 3. Pola, których nie wypełniasz sam nigdy: numer karty, CVV, BLIK, PIN, token. Wejście je zatrzyma
    (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`; kartę wpisuje tylko Komputer z sejfu (niżej, „Wysłanie”).
@@ -38,11 +38,10 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
   `{"type_text": {"name": "Imię", "text": "Jan"}}` (cel to pole o tym napisie: sterownik klika w nie i pisze; pole
   z wartością najpierw `{"press_key": {"name": "Imię", "key": "a", "modifiers": ["ctrl"]}}`), na listę
   `{"set_value": {"name": "Kraj", "value": "Polska"}}`. Wejście ocenia każde pole osobno, a krok właściciela
-  (pole karty bez zgody `platnosc`) kończy paczkę; pole hasła wypełniasz krokiem `fill_password`. W kontenerze (`computer_use`): klik w pole (`element`, w tle), potem
-  `type` z `delivery_mode: foreground`; pisanie bez fokusu wejście blokuje (`brak_fokusu`).
+  (pole karty bez zgody `platnosc`) kończy paczkę; pole hasła wypełniasz krokiem `fill_password`.
 - Lista wyboru (`combo box`, `select`): `set_value` z napisem opcji, bez otwierania menu.
 - Pole z podpowiedziami (adres, miasto): w jednej paczce `type_text`, `{"wait_for": {"text": "<podpowiedź>"}}`
-  i klik w podpowiedź napisem; w kontenerze `type`, `wait` 1 s, `capture`, klik w właściwą podpowiedź.
+  i klik w podpowiedź napisem.
 - Pole daty: najpierw spróbuj `type` w formacie strony (np. `19.10.2026`); kalendarz klikasz tylko, gdy pole nie
   przyjmuje tekstu.
 - Pole wieloliniowe: nowa linia to Shift+Enter (`key` `shift+return` albo `\n` w środku tekstu `type`). Zwykły Enter i Ctrl+Enter traktuj jak wysyłkę: w formularzu z przyciskiem płatności bez zgody `platnosc` robi to właściciel (`formularz_wrazliwy`).
@@ -51,8 +50,7 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 - Skrótów Alt+litera (accesskey strony) nie używasz: wejście je odrzuca (`accesskey`); klikasz przycisk elementem.
 - Schowek należy do właściciela: nie wklejasz (Ctrl+V, Shift+Insert) i nie kopiujesz (`schowek`), tekst piszesz
   przez `type`. Skróty okna przeglądarki (pasek adresu, nowa karta, otwórz plik, zapisz, drukuj) wejście odrzuca
-  (`skrot_przegladarki`): adres otwierasz `komputer` akcją `idz` (w kontenerze paskiem adresu: element 0, klik,
-  `type` z adresem i nową linią na końcu) albo linkiem na stronie.
+  (`skrot_przegladarki`): adres otwierasz `komputer` akcją `idz` albo linkiem na stronie.
 - Pole wyboru pliku (załącznik, zdjęcie, faktura) wypełnia właściciel (`wybor_pliku`): przygotuj resztę
   formularza i `oddaj-ekran` z nazwą pliku, który ma wybrać.
 - Baner albo nakładka strony przykrywa pole lub przycisk (`element_przesloniety`, w `zasloniety_przez` co leży na
@@ -62,7 +60,7 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 
 ## Sprawdzenie
 Po każdym polu paragon kroku: `effect: confirmed` = sterownik odczytał pole i jest w nim Twój tekst; inaczej
-obserwacja (`obserwuj: true`, w kontenerze `capture_after: true`) i wartość pola (`= „…”` w `patrz`) ma być ta,
+obserwacja (`obserwuj: true`) i wartość pola (`= „…”` w `patrz`) ma być ta,
 którą wpisałeś (bez obciętych znaków, z polskimi literami).
 Strona pokazuje błąd pola („Nieprawidłowy NIP”; paragon pokaże go w `nowe:`) → popraw raz według komunikatu;
 drugi błąd → raport.

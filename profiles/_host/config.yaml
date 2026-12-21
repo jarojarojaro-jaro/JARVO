@@ -1,4 +1,4 @@
-# Profil hosta (default, HERMES_HOME: w kontenerze /opt/data, natywnie <dane>): gateway, multipleks profili,
+# Profil hosta (default, HERMES_HOME: <dane>): gateway, multipleks profili,
 # dispatcher kanbana, trasy. Z Tobą nie rozmawia. W układzie natywnym
 # (build.py --uklad natywny) build dopisuje też wtyczkę zgód jarvo-zgody w plugins.enabled,
 # security.tirith_enabled, security.allow_lazy_installs i auth.adopt_external_logins: false
@@ -28,7 +28,7 @@ kanban:
   max_in_progress_per_profile: 2
 
 # Wiadomości głosowe transkrybuje gateway: Parakeet przez jarvo-stt (bez faster-whisper).
-# Polecenie to HERMES_LOCAL_STT_COMMAND: w kontenerze ENV w infra/Dockerfile, natywnie build/host/srodowisko.json
+# Polecenie to HERMES_LOCAL_STT_COMMAND (build/host/srodowisko.json)
 # z scripts/build.py (pełna ścieżka jarvo-stt, na Windows .exe, z „/” i w cudzysłowie: Hermes dzieli je shlex.split).
 stt:
   provider: local_command

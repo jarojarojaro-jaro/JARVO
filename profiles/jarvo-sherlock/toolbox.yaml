@@ -8,7 +8,7 @@ tools:
     install: {method: uv-tool-venv, spec: "trafilatura==2.2.0"}
     integration: skill-script
     used_by_skills: [metoda-sherlocka, weryfikacja-faktow]
-    healthcheck: "/opt/jarvo/venv/bin/python -c 'import trafilatura'"
+    healthcheck: "python3 -c 'import trafilatura'"
     autonomy: A0
   - name: yt-dlp
     source: https://github.com/yt-dlp/yt-dlp
@@ -29,12 +29,12 @@ tools:
     healthcheck: "docling --version"
     autonomy: A0
     optional: true           # tylko z JARVO_EXTRAS="docling"
-    notes: "Ciężki (modele ML, ~1–2 GB). Instalowany w obrazie tylko z JARVO_EXTRAS=\"docling\"."
+    notes: "Ciężki (modele ML, ~1–2 GB)."
   - name: camoufox
     source: https://github.com/daijro/camoucat
     license: MPL-2.0 (przeglądarka, niezmodyfikowana binarka), MIT (biblioteka camoufox)
     version: "159.0-beta.49 (biblioteka 0.5.6)"
-    install: {method: binary, spec: "obraz: infra/Dockerfile, wydanie v159.0-beta.49, SHA-256 amd64 i arm64, fonty grup Linuksa; natywnie: vendor/natywne.yaml (camoufox, przy pierwszym użyciu: Windows, macOS, Linux bez fontów macOS i Windows; JARVO_CAMOUFOX); camoufox==0.5.6 + playwright==1.62.0 w venvie narzędzi"}
+    install: {method: binary, spec: "vendor/natywne.yaml (camoufox, przy pierwszym użyciu: Windows, macOS, Linux; JARVO_CAMOUFOX); camoufox==0.5.6 + playwright==1.62.0 w venvie narzędzi"}
     integration: skill-script
     used_by_skills: [ostrozna-przegladarka, metoda-sherlocka]
     healthcheck: "python3 @@REPO_DIR@@/shared/skills/ostrozna-przegladarka/scripts/ostrozna.py --sprawdz"
@@ -49,15 +49,9 @@ tools:
     used_by_skills: [weryfikacja-faktow]
     healthcheck: "exiftool -ver"
     autonomy: A0
-  - {name: indra-ocr, source: https://github.com/datalab-to/indra, license: "Apache-2.0 (kod); modele: zmodyfikowana OpenRAIL-M (do 20 mln USD, bez produktu konkurującego z Datalab)", version: "0.3.2 (modele v3.1.1)", install: {method: image, spec: "venv /opt/jarvo/venvs/ocr (Python 3.12), infra/python/requirements-ocr.txt (sha256, --require-hashes, --no-deps, bez huggingface_hub); modele /opt/jarvo/models/indra-ocr (sha256)"}, integration: skill-script, used_by_skills: [odczyt-ekranu], healthcheck: "python3 @@REPO_DIR@@/shared/skills/odczyt-ekranu/scripts/ocr.py --stan", autonomy: A0, notes: "Wspólny odczyt ekranu (decyzja właściciela 2026-10-17): zrzut ekranu, skan, PDF, klatka filmu → tekst, ramki, --szukaj; bez sieci (modele w obrazie, gniazda zablokowane). Zapas: Tesseract pol+eng."}
+  - {name: indra-ocr, source: https://github.com/datalab-to/indra, license: "Apache-2.0 (kod); modele: zmodyfikowana OpenRAIL-M (do 20 mln USD, bez produktu konkurującego z Datalab)", version: "0.3.2 (modele v3.1.1)", install: {method: image, spec: "venv OCR z vendor/natywne.yaml (JARVO_OCR_PYTHON, INDRA_OCR_MODEL_DIR)"}, integration: skill-script, used_by_skills: [odczyt-ekranu], healthcheck: "python3 @@REPO_DIR@@/shared/skills/odczyt-ekranu/scripts/ocr.py --stan", autonomy: A0, notes: "Wspólny odczyt ekranu: zrzut ekranu, skan, PDF, klatka filmu → tekst, ramki, --szukaj; bez sieci. Zapas: Tesseract pol+eng."}
 
-sidecars:
-  - name: searxng
-    image: searxng/searxng
-    version: "2026.10.19-81371861f (tag i digest w infra/docker-compose.yml)"
-    license: AGPL-3.0
-    url_env: SEARXNG_URL
-    healthcheck: "curl -fsS \"$SEARXNG_URL/search?q=test&format=json\" >/dev/null"
+sidecars: []
 
 hermes_skills: [blocked-page-recovery, scrapling, arxiv, youtube-content, reddit-reading, rss-feeds, blogwatcher, competitor-news-monitor, domain-intel, osint-investigation]
 hermes_plugins: [openalex]   # opcjonalnie: `hermes -p jarvo-sherlock plugins install <nazwa>`

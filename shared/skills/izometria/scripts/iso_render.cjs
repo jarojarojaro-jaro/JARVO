@@ -14,7 +14,7 @@ function playwright() {
   for (const name of [process.env.ISO_PLAYWRIGHT, 'playwright-core', 'playwright'].filter(Boolean)) {
     try { return require(name); } catch (e) { /* następny */ }
   }
-  throw new Error('brak playwright-core (Node); w kontenerze Jarva jest w obrazie');
+  throw new Error('brak playwright-core (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
 }
 
 function browserPath() {

@@ -1,11 +1,8 @@
-"""Telefon testowy Twórcy aplikacji natywnie: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: N12, U04, U05,
-E13, F08, decyzja I24; etap E11).
+"""Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: N12, U04, U05, E13, F08).
 
-W kontenerze telefonem testowym był emulator Google albo Redroid w usłudze floty, a ekran pokazywał ws-scrcpy w HQ
-(proxy :9122). Natywnie, bez Dockera, telefonem jest telefon właściciela z debugowaniem USB albo bezprzewodowym
-(Android 11+) albo emulator z Android Studio, przez adb z Android SDK Platform-Tools r37.0.3 (vendor/natywne.yaml,
-`kiedy: przy-uzyciu`). Ekran pokazuje scrcpy 5.1 w osobnym oknie. Podgląd w HQ (port 9122) jest natywnie wyłączony
-(I24): zamiast strony w panelu jest okno scrcpy na tym komputerze.
+Telefonem testowym jest telefon właściciela z debugowaniem USB albo bezprzewodowym (Android 11+) albo emulator
+z Android Studio, przez adb z Android SDK Platform-Tools r37.0.3 (vendor/natywne.yaml, `kiedy: przy-uzyciu`). Ekran
+pokazuje scrcpy 5.1 w osobnym oknie na tym komputerze.
 
   jarvo android on [--akceptuje-licencje] [--wifi ADRES:PORT] [--paruj ADRES:PORT [--kod KOD]] [--urzadzenie SERIAL]
                    [--telefon-testowy | --telefon-prywatny]
@@ -91,8 +88,7 @@ JAK_PODLACZYC = ("Telefon: Ustawienia → Informacje o telefonie → 7 razy „N
                  "sterownik USB producenta). Bez kabla (Android 11+): Debugowanie bezprzewodowe → Parowanie kodem i "
                  "jarvo android on --paruj ADRES:PORT --kod KOD, potem --wifi ADRES:PORT z ekranu debugowania. "
                  "Emulator z Android Studio adb widzi sam.")
-PODGLAD_HQ = ("podgląd ekranu w HQ (przycisk 📱, port 9122) jest w instalacji natywnej wyłączony (decyzja I24): "
-              "ekran pokazuje okno scrcpy, `jarvo android ekran`")
+PODGLAD_HQ = "ekran telefonu pokazuje okno scrcpy: `jarvo android ekran`"
 CO_ZMIENIAJA = ("Co testy Twórcy aplikacji robią na tym urządzeniu: instalują i uruchamiają testowaną aplikację, robią "
                 "zrzuty ekranu i na chwilę zmieniają ustawienia (rozmiar czcionki i ekranu, tryb ciemny, tryb "
                 "samolotowy z Wi-Fi i danymi tylko przy kablu USB, uprawnienia testowanej aplikacji, tryb demo paska "
@@ -466,8 +462,7 @@ def zgoda_na_licencje(u: Uklad, a, wejscie=None, wyjscie=None) -> bool:
 # ---------------------------------------------------------------- polecenia
 
 def _bez_instalacji(u: Uklad) -> int:
-    print(f"Jarvo nie jest zainstalowane natywnie w {u.root}: telefon testowy działa w instalacji natywnej (w "
-          "kontenerze: bin/jarvo android).", file=sys.stderr)
+    print(f"Jarvo nie jest zainstalowane natywnie w {u.root}.", file=sys.stderr)
     return 1
 
 
@@ -779,9 +774,8 @@ def sprawdzenia(u: Uklad, ot=None) -> list[dict]:
                              "Podłącz telefon i uruchom jarvo android off (przywraca je, potem wyłącza telefon dla "
                              "floty) albo jarvo android on."))
     ekran = scrcpy(u)
-    wyniki.append(_wynik("ekran telefonu", "ok", ("scrcpy w osobnym oknie: jarvo android ekran" if ekran else
-                                                 "scrcpy pobierze się przy pierwszym jarvo android ekran")
-                         + "; podgląd w HQ (:9122) wyłączony natywnie (I24)"))
+    wyniki.append(_wynik("ekran telefonu", "ok", "scrcpy w osobnym oknie: jarvo android ekran" if ekran else
+                         "scrcpy pobierze się przy pierwszym jarvo android ekran"))
     return wyniki
 
 

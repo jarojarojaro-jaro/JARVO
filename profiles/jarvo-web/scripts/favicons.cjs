@@ -14,7 +14,7 @@ const { pathToFileURL } = require('url');
 // `favicons` jest tylko ESM; import() ignoruje NODE_PATH, więc szukamy pakietu ręcznie.
 async function importGlobal(name) {
   const dirs = (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean);
-  dirs.push(path.join(__dirname, 'node_modules'), '/opt/jarvo/node/node_modules', '/usr/local/lib/node_modules');
+  dirs.push(path.join(__dirname, 'node_modules'), '/usr/local/lib/node_modules');
   for (const dir of dirs) {
     const pkgDir = path.join(dir, name);
     const pkgFile = path.join(pkgDir, 'package.json');

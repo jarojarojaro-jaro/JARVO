@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Telefon testowy z Androidem przez adb (warstwa 2 bramki aplikacji): instalacja, zrzuty, logi i testy wrogie na
-prawdziwym systemie Android (telefon właściciela przez USB albo Wi-Fi, emulator z Android Studio, a w kontenerze
-emulator Google albo Redroid w usłudze floty).
+prawdziwym systemie Android (telefon właściciela przez USB albo Wi-Fi albo emulator z Android Studio).
 
     urzadzenie.py status [--json]                        # czy jest urządzenie, wersja Androida, ekran
     urzadzenie.py zainstaluj <plik.apk>
@@ -12,17 +11,14 @@ emulator Google albo Redroid w usłudze floty).
     urzadzenie.py przywroc                                # ustawienia zostawione przez przerwany test
 
 Urządzenie i adb:
-- instalacja natywna (jest `<JARVO_ROOT>/program/current.json`): telefon włącza właściciel poleceniem
-  `jarvo android on` (jarvo/android.py: platform-tools przy pierwszym użyciu po akceptacji licencji Google). adb
-  z `<stan>/narzedzia.json` (wpis platform-tools; na Linuksie arm64 adb z systemu), stan i urządzenie z
-  `<stan>/android.json`; bez wybranego urządzenia bierzemy jedyne gotowe z `adb devices`. `jarvo android off` =
-  flota nie używa telefonu (kod 3). Serwer adb startuje z wyjściem do pliku (proces w tle dziedziczy uchwyty, potok by
-  nie dostał końca), z ADB_MDNS=0, z logiem serwera w logach Jarva (ANDROID_ADB_LOG_PATH z android.json), a na macOS
-  i Linuksie z katalogiem domowym adb w `<stan>/adb-dom` (klucz adb Jarva nie trafia do katalogu domowego właściciela)
-  i kluczem adb właściciela w ADB_VENDOR_KEYS (telefon, który go zna, nie pyta o zgodę jeszcze raz),
-- kontener: `JARVO_ANDROID_ADB` (domyślnie `jarvo-android:5555`, usługa floty `android` w sieci wewnętrznej; włącza
-  ją właściciel: `jarvo android on`), adb z obrazu. Port adb nigdy nie wychodzi poza sieć floty.
-`JARVO_ADB` i `JARVO_ANDROID_ADB` z otoczenia wygrywają w obu przypadkach.
+- telefon włącza właściciel poleceniem `jarvo android on` (jarvo/android.py: platform-tools przy pierwszym użyciu po
+  akceptacji licencji Google). adb z `<stan>/narzedzia.json` (wpis platform-tools; na Linuksie arm64 adb z systemu),
+  stan i urządzenie z `<stan>/android.json`; bez wybranego urządzenia bierzemy jedyne gotowe z `adb devices`.
+  `jarvo android off` = flota nie używa telefonu (kod 3). Serwer adb startuje z wyjściem do pliku (proces w tle
+  dziedziczy uchwyty, potok by nie dostał końca), z ADB_MDNS=0, z logiem serwera w logach Jarva
+  (ANDROID_ADB_LOG_PATH z android.json), a na macOS i Linuksie z katalogiem domowym adb w `<stan>/adb-dom` (klucz
+  adb Jarva nie trafia do katalogu domowego właściciela) i kluczem adb właściciela w ADB_VENDOR_KEYS (telefon, który
+  go zna, nie pyta o zgodę jeszcze raz). `JARVO_ADB` i `JARVO_ANDROID_ADB` z otoczenia wygrywają.
 
 Testy wrogie (każdy: ustawienie → uruchomienie → zrzut → awarie z bufora `crash` i błędy ReactNativeJS → przywrócenie
 ustawień): start, duza-czcionka (font_scale 2.0), maly-ekran (720×1280, 320 dpi), ciemny, offline (tryb samolotowy,
@@ -32,13 +28,13 @@ i przywrócona), swieza-instalacja (dane wyczyszczone; nie dla Expo Go). Wynik: 
 
 Urządzeniem floty bywa prywatny telefon właściciela, więc test zostawia go takim, jakim był:
 - przed każdą zmianą ustawienia skrypt odczytuje obecną wartość i zapisuje ją w dzienniku przywróceń na dysku
-  (instalacja natywna: `<stan>/android-przywroc.json`, kontener: `<dane Jarva>/state/android-przywroc.json`), po teście
+  (`<stan>/android-przywroc.json`), po teście
   przywraca ją i sprawdza odczytem, także po błędzie adb, przekroczeniu czasu i Ctrl+C. Czego nie przywrócił (telefon
   odłączony w trakcie), przywraca następne polecenie tego skryptu, `urzadzenie.py przywroc` albo `jarvo android off`;
   `wrogie` nie rusza, dopóki takie zaległości są. Dziennik zna tylko ustawienia z listy (USTAWIENIA), a polecenia
   przywrócenia składa kod, nie plik,
-- wartości, której nie da się odczytać, na telefonie nie zmienia (test `not_run`); na urządzeniu jednorazowym (urządzenie
-  floty w kontenerze, emulator) wraca wtedy do domyślnej, jak dotąd,
+- wartości, której nie da się odczytać, na telefonie nie zmienia (test `not_run`); na urządzeniu jednorazowym (emulator
+  albo telefon testowy) wraca wtedy do domyślnej,
 - nieodwracalne kroki (`pm clear` w swieza-instalacja) tylko na urządzeniu jednorazowym albo na telefonie, który
   właściciel oznaczył jako testowy (`jarvo android on --telefon-testowy`),
 - bez śladów: zrzut hierarchii widoku w /data/local/tmp (usuwany od razu), bufor logów bez `logcat -c` (czytany od
@@ -62,7 +58,6 @@ import time
 import uuid
 from pathlib import Path
 
-SERIAL_KONTENERA = "jarvo-android:5555"                # usługa floty `android` w sieci kontenera
 WINDOWS = os.name == "nt"
 EXPO_GO = "host.exp.exponent"
 CZEKAJ_S = float(os.environ.get("JARVO_ANDROID_CZEKAJ", "6"))
@@ -92,7 +87,7 @@ WLACZ = ("właściciel włącza go poleceniem `jarvo android on` (telefon z debu
 
 
 def korzen_natywny() -> Path | None:
-    """Korzeń instalacji natywnej Jarva (JARVO_ROOT z `program/current.json`); w kontenerze None."""
+    """Korzeń instalacji natywnej Jarva (JARVO_ROOT z `program/current.json`), albo None."""
     k = os.environ.get("JARVO_ROOT")
     return Path(k) if k and (Path(k) / "program" / "current.json").is_file() else None
 
@@ -165,25 +160,26 @@ def env_adb(korzen: Path) -> dict:
 
 
 def plik_przywrocen(korzen: Path | None) -> Path | None:
-    """Dziennik przywróceń: `<stan>/android-przywroc.json` instalacji natywnej, w kontenerze w `<dane Jarva>/state`;
+    """Dziennik przywróceń: `<stan>/android-przywroc.json`, albo `<JARVO_DATA_DIR>/state/android-przywroc.json`;
     None, gdy nie ma gdzie go zapisać (wtedy tylko w pamięci procesu)."""
     if korzen is not None:
         return korzen / "stan" / PLIK_PRZYWROCEN
-    stan = Path(os.environ.get("JARVO_DATA_DIR") or "/opt/data/jarvo") / "state"
+    dane = os.environ.get("JARVO_DATA_DIR")
+    if not dane:
+        return None
+    stan = Path(dane) / "state"
     return stan / PLIK_PRZYWROCEN if stan.is_dir() and os.access(stan, os.W_OK) else None
 
 
 class Adb:
-    """Cienka warstwa nad adb (podmieniana w testach). Bez argumentów: urządzenie i adb z otoczenia, instalacji
-    natywnej (jarvo android) albo kontenera (jarvo-android:5555, adb z obrazu). `korzen` i `env` podaje jawnie
-    jarvo/android.py (przywracanie przy `jarvo android off`)."""
+    """Cienka warstwa nad adb (podmieniana w testach). Bez argumentów: urządzenie i adb z otoczenia albo instalacji
+    (`jarvo android`). `korzen` i `env` podaje jawnie `jarvo/android.py` (przywracanie przy `jarvo android off`)."""
 
     def __init__(self, serial: str | None = None, adb: str | None = None, *, korzen: Path | None = None,
                  env: dict | None = None):
         self.korzen = korzen if korzen is not None else (korzen_natywny() if serial is None or adb is None else None)
         natywny = (stan_natywny(self.korzen).get("serial") or None) if self.korzen else None
-        self.serial = serial or os.environ.get("JARVO_ANDROID_ADB") or natywny or (
-            None if self.korzen else SERIAL_KONTENERA)
+        self.serial = serial or os.environ.get("JARVO_ANDROID_ADB") or natywny
         self.adb = adb or os.environ.get("JARVO_ADB") or (adb_natywny(self.korzen) if self.korzen else None) or "adb"
         self.env = env if env is not None else (env_adb(self.korzen) if self.korzen else None)
         self.plik_przywrocen = plik_przywrocen(self.korzen)
@@ -261,23 +257,20 @@ class Adb:
                 raise BrakUrzadzenia("telefon testowy " + ("wyłączony (jarvo android off)" if st else
                                                            "nie jest włączony") + f"; {WLACZ}")
         if not shutil.which(self.adb) and not Path(self.adb).exists():
-            if self.korzen is not None:
-                raise BrakUrzadzenia(f"brak adb w instalacji Jarva (platform-tools pobiera `jarvo android on` po "
-                                     f"akceptacji licencji Google); {WLACZ}")
-            raise BrakUrzadzenia("brak adb w obrazie floty (pakiet adb; obraz sprzed wersji z usługą android: `jarvo update`)")
+            raise BrakUrzadzenia(f"brak adb w instalacji Jarva (platform-tools pobiera `jarvo android on` po "
+                                 f"akceptacji licencji Google); {WLACZ}")
         if self.korzen is not None:
             self._serwer()
             if not self.serial:
                 self.serial = self._jedyne()
+        if not self.serial:
+            raise BrakUrzadzenia(f"nie wskazano urządzenia Android; {WLACZ}")
         if ":" in self.serial:
             self._adb("connect", self.serial)
         stan = self._adb("-s", self.serial, "get-state")
         if stan.stdout.strip() != "device":
-            if self.korzen is not None:
-                raise BrakUrzadzenia(f"urządzenie {self.serial} niedostępne ({(stan.stderr or stan.stdout).strip()[:200]}); "
-                                     f"{WLACZ}")
             raise BrakUrzadzenia(f"urządzenie {self.serial} niedostępne ({(stan.stderr or stan.stdout).strip()[:200]}); "
-                                 "właściciel włącza je poleceniem `jarvo android on` (emulator przy KVM albo Redroid przy binderze, docs/MOBILE.md §5)")
+                                 f"{WLACZ}")
         self.polaczony = True
         self.przywrocone_zalegle, self.zalegle = przywroc_zalegle(self)
         if self.przywrocone_zalegle:
@@ -549,12 +542,9 @@ class Zmiany:
 
 
 def urzadzenie_testowe(adb: Adb) -> dict:
-    """{"jednorazowe", "przez_siec", "dlaczego"}: jednorazowe = urządzenie floty w kontenerze, emulator albo telefon
-    oznaczony przez właściciela jako testowy (wolno nieodwracalne kroki); przez_siec = adb do telefonu przez Wi-Fi
-    (tryb samolotowy odciąłby adb)."""
+    """{"jednorazowe", "przez_siec", "dlaczego"}: jednorazowe = emulator albo telefon oznaczony przez właściciela
+    jako testowy (wolno nieodwracalne kroki); przez_siec = adb do telefonu przez Wi-Fi (tryb samolotowy odciąłby adb)."""
     serial = adb.serial or ""
-    if adb.korzen is None:
-        return {"jednorazowe": True, "przez_siec": False, "dlaczego": "urządzenie floty w kontenerze"}
     emulator = serial.startswith("emulator-")
     if not emulator:
         for wlasciwosc in ("ro.kernel.qemu", "ro.boot.qemu"):
@@ -564,7 +554,7 @@ def urzadzenie_testowe(adb: Adb) -> dict:
                 emulator = False
             if emulator:
                 break
-    testowy = serial in (stan_natywny(adb.korzen).get("telefon_testowy") or [])
+    testowy = bool(adb.korzen) and serial in (stan_natywny(adb.korzen).get("telefon_testowy") or [])
     przez_siec = bool(PRZEZ_SIEC.search(serial)) and not emulator
     if emulator:
         return {"jednorazowe": True, "przez_siec": przez_siec, "dlaczego": "emulator"}
@@ -669,7 +659,7 @@ def _ma_siec(adb: Adb) -> bool:
 
 
 def scenariusz(adb: Adb, id_: str, cel: str, outdir: Path, urz: dict | None = None) -> dict:
-    """Jeden test wrogi. `urz` = urzadzenie_testowe(adb); bez niego urządzenie jednorazowe (jak w kontenerze)."""
+    """Jeden test wrogi. `urz` = urzadzenie_testowe(adb); bez niego traktuje urządzenie jak jednorazowe."""
     urz = urz or {"jednorazowe": True, "przez_siec": False, "dlaczego": "urządzenie jednorazowe"}
     jednorazowe = urz["jednorazowe"]
     expo_go = cel.startswith(("exp://", "exps://"))
@@ -739,7 +729,7 @@ def scenariusz(adb: Adb, id_: str, cel: str, outdir: Path, urz: dict | None = No
                 zmien(v, "wifi", ["svc wifi disable"])
             time.sleep(2)
             if _ma_siec(adb):
-                r.update(status="not_run", dlaczego="urządzenie nie odcina sieci (np. Redroid po ethernecie): sprawdź na telefonie")
+                r.update(status="not_run", dlaczego="urządzenie nie odcina sieci: sprawdź na telefonie")
                 return r
             uruchom_i_patrz("ekran")
             r["obserwacje"]["pasek_brak_sieci"] = any("Brak internetu" in t for t in tekst_ekranu(adb))

@@ -221,10 +221,8 @@ def test_skill_u_kazdego_agenta_z_narzedziem_i_wpisem():
 
 def _python_ocr() -> str | None:
     import os
-    for k in (os.environ.get("JARVO_OCR_PYTHON"), ocr.OCR_PYTHON):
-        if k and Path(k).is_file():
-            return k
-    return None
+    k = os.environ.get("JARVO_OCR_PYTHON")
+    return k if k and Path(k).is_file() else None
 
 
 # ------------------------------------------------------------------ natywnie: programy, Tesseract, obrazy i PDF
@@ -392,20 +390,13 @@ def test_indra_bez_telemetrii_onnxruntime(monkeypatch, tmp_path):
 
 @pytest.mark.windows_only
 def test_windows_bez_sciezek_obrazu(monkeypatch):
-    """`\\opt\\jarvo\\…` na bieżącym dysku może założyć każdy zalogowany użytkownik: na Windows ani Pythona venvu, ani
-    modeli z domyślnych ścieżek obrazu."""
-    assert ocr.OCR_PYTHON is None and ocr.MODELE is None
+    """Bez zmiennych środowiskowych na Windows nie szuka ani Pythona venvu, ani modeli."""
     monkeypatch.setattr(ocr, "_indra", lambda: None)
     monkeypatch.delenv("JARVO_OCR_PYTHON", raising=False)
     monkeypatch.delenv("INDRA_OCR_MODEL_DIR", raising=False)
     monkeypatch.setattr(ocr.subprocess, "run", lambda *a, **k: pytest.fail("uruchomił Pythona spoza instalacji"))
     ocr._do_venvu(["zrzut.png"])
     assert ocr.katalog_modeli() is None
-
-
-@pytest.mark.posix_only
-def test_posix_sciezki_obrazu():
-    assert ocr.OCR_PYTHON == "/opt/jarvo/venvs/ocr/bin/python" and ocr.MODELE == "/opt/jarvo/models/indra-ocr"
 
 
 def test_stan_mowi_czym_pdf_idzie_do_tesseracta(monkeypatch):

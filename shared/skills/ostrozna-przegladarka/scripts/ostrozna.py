@@ -45,15 +45,14 @@ import urllib.parse
 import urllib.robotparser
 from pathlib import Path
 
-TOOLS_PY = "/opt/jarvo/venv/bin/python"
-EXE = os.environ.get("JARVO_CAMOUFOX", "/opt/jarvo/camoufox/camoucat-bin")   # natywnie: wpis camoufox z manifestu
+EXE = os.environ.get("JARVO_CAMOUFOX", "")   # wpis camoufox z manifestu instalacji
 # system, który udaje odcisk przeglądarki: ten, na którym działa (fonty, które strona zobaczy, są fontami tego systemu)
 SYSTEM = "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 
 
 def _stan() -> Path:
-    """Blokada „jedna przeglądarka naraz” i limity domen wspólne dla wszystkich agentów: natywnie w danych Jarva
-    (HOME agenta to katalog jego profilu, home_mode: profile), w obrazie ~/.cache (HOME = dane)."""
+    """Blokada „jedna przeglądarka naraz” i limity domen wspólne dla wszystkich agentów: w danych Jarva
+    (HOME agenta to katalog jego profilu, home_mode: profile)."""
     stan = os.environ.get("JARVO_OSTROZNA_STAN")
     if stan:
         return Path(stan)
@@ -260,16 +259,6 @@ def ma_camoufox() -> bool:
     import importlib.util
 
     return importlib.util.find_spec("camoufox") is not None
-
-
-def _przelacz_na_venv_narzedzi() -> None:
-    """camoufox i trafilatura żyją w /opt/jarvo/venv; uruchomieni innym Pythonem przełączamy się. Na POSIX os.execv
-    jak dotąd; na Windows nowy proces i jego kod wyjścia (execv odpina tam proces od rodzica)."""
-    if os.path.exists(TOOLS_PY) and os.path.realpath(sys.executable) != os.path.realpath(TOOLS_PY):
-        argv = [TOOLS_PY, os.path.abspath(__file__), *sys.argv[1:]]
-        if os.name != "nt":
-            os.execv(TOOLS_PY, argv)
-        sys.exit(subprocess.run(argv).returncode)
 
 
 def katalog_paczki(exe: str | None = None) -> Path:
@@ -525,8 +514,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-znakow", type=int, default=20000, help="limit treści na stdout (plik zawsze w całości)")
     ap.add_argument("--sprawdz", action="store_true", help="czy przeglądarka jest zainstalowana (bez sieci)")
     a = ap.parse_args(argv)
-    if not ma_camoufox():
-        _przelacz_na_venv_narzedzi()
     if a.sprawdz:
         return sprawdz()
     if not a.url:

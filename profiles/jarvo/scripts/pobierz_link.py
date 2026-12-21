@@ -160,13 +160,11 @@ def pobierz(url: str, *, akceptuj: str = "*/*") -> tuple[bytes, str, str]:
 # ------------------------------------------------------------------------------------------------ narzędzia
 
 def narzedzie(nazwa: str) -> str | None:
-    """Program floty: PATH (natywnie i w obrazie venv narzędzi jest w PATH), potem katalog JARVO_TOOLS_PYTHON
-    i Pythona tego skryptu (bin/ albo Scripts/ venvu), na końcu /opt/jarvo/venv/bin obrazu."""
+    """Program floty: PATH (venv narzędzi jest w PATH), potem katalog JARVO_TOOLS_PYTHON i Pythona tego skryptu."""
     znaleziony = shutil.which(nazwa)
     if znaleziony:
         return znaleziony
     katalogi = [Path(p).parent for p in (os.environ.get("JARVO_TOOLS_PYTHON"), sys.executable) if p]
-    katalogi.append(Path("/opt/jarvo/venv/bin"))
     for k in katalogi:
         znaleziony = shutil.which(nazwa, path=str(k))
         if znaleziony:
@@ -228,8 +226,8 @@ def pobierz_wideo(url: str, katalog: Path, max_mb: int) -> dict:
 
 
 def skrypt_transkrypcji() -> Path | None:
-    """Wspólny skill transkrypcja-filmu: kod Jarva (JARVO_REPO natywnie, /opt/jarvo/repo w obrazie, repo przy
-    uruchomieniu z checkoutu) albo kopia skilla w profilu."""
+    """Wspólny skill transkrypcja-filmu: kod Jarva (JARVO_REPO albo repo przy uruchomieniu z checkoutu) albo kopia
+    skilla w profilu."""
     wzgl = Path("shared/skills/transkrypcja-filmu/scripts/transkrybuj.py")
     kandydaci = [Path(os.environ["JARVO_REPO"]) / wzgl] if os.environ.get("JARVO_REPO") else []
     rodzice = Path(__file__).resolve().parents
@@ -237,7 +235,6 @@ def skrypt_transkrypcji() -> Path | None:
         kandydaci.append(rodzice[3] / wzgl)
     if os.environ.get("HERMES_HOME"):
         kandydaci.append(Path(os.environ["HERMES_HOME"]) / "skills/media/transkrypcja-filmu/scripts/transkrybuj.py")
-    kandydaci.append(Path("/opt/jarvo/repo") / wzgl)
     return next((k for k in kandydaci if k.is_file()), None)
 
 

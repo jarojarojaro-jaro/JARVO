@@ -26,7 +26,7 @@ cięcie ujęcia (ffmpeg scene) albo podane cięcie zeruje tor, dziury do 1 s w u
 false). montaz.py kadr --twarz stawia z tego kadr: martwa strefa, przejazd do nowego ustawienia najwyżej 1 s.
 
 Działa Pythonem z onnxruntime i numpy (bez OpenCV): bez nich skrypt sam rusza od nowa Pythonem narzędzi floty
-(JARVO_TOOLS_PYTHON, /opt/jarvo/venv w obrazie albo gotowy venv `narzedzia` lub `ocr` instalacji natywnej).
+(JARVO_TOOLS_PYTHON albo gotowy venv `narzedzia` lub `ocr` instalacji Jarva).
 Klatka: dłuższy bok 640 (wejście modelu 640×640 z dopełnieniem), dekodowanie wyjść jak cv::FaceDetectorYN.
 """
 
@@ -60,11 +60,9 @@ WERSJA = 2                # pamięć <nagranie>.twarze.json: 2 = twarze z ostro�
 
 
 def katalog_modeli() -> Path:
-    """JARVO_MODELS_DIR, w obrazie /opt/data/jarvo/models, poza nim ~/.cache/jarvo-wideo/models (jak wl.cache_dir)."""
+    """JARVO_MODELS_DIR albo ~/.cache/jarvo-wideo/models (jak wl.cache_dir)."""
     if os.environ.get("JARVO_MODELS_DIR"):
         baza = Path(os.environ["JARVO_MODELS_DIR"])
-    elif Path("/opt/data/jarvo").is_dir():
-        baza = Path("/opt/data/jarvo/models")
     else:
         baza = Path.home() / ".cache" / "jarvo-wideo" / "models"
     return baza / "yunet"
@@ -357,9 +355,9 @@ def ocen(src: Path, chwile: list[float]) -> dict:
 
 
 def python_onnx() -> str | None:
-    """Python z onnxruntime i numpy: JARVO_TOOLS_PYTHON albo JARVO_OCR_PYTHON (venvy floty), /opt/jarvo/venv z obrazu,
+    """Python z onnxruntime i numpy: JARVO_TOOLS_PYTHON albo JARVO_OCR_PYTHON (venvy floty).
     a w instalacji natywnej gotowy venv `narzedzia` albo `ocr` z jarvo/przy_uzyciu.py (bez instalowania)."""
-    for k in (os.environ.get("JARVO_TOOLS_PYTHON"), os.environ.get("JARVO_OCR_PYTHON"), "/opt/jarvo/venv/bin/python"):
+    for k in (os.environ.get("JARVO_TOOLS_PYTHON"), os.environ.get("JARVO_OCR_PYTHON")):
         if k and Path(k).is_file():
             return k
     for repo in (os.environ.get("JARVO_REPO"), str(HERE.parents[2])):

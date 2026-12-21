@@ -48,9 +48,8 @@ NODE_INDEX = "https://nodejs.org/dist/index.json"
 NPM = "https://registry.npmjs.org/{}/latest"
 PO_CO = ("decyzja właściciela: nowe wersje bierzemy raz w tygodniu, bez testów porównawczych (sprawdził je producent); "
          "zostają automatyczne testy repo i sumy pobrań")
-# paczki npm, których wersja idzie za Chromium obrazu Hermesa (rewizja chrome-headless-shell z browsers.json musi być
-# w obrazie, infra/Dockerfile): rosną razem z Hermesem, więc samo nowe wydanie nie jest zleceniem (2.12: 1.65.2 chce
-# rewizji 1255, obraz Hermesa v2026.9.24 ma 1243)
+# paczki npm, których wersja idzie za Chromium Hermesa (rewizja chrome-headless-shell z browsers.json): rosną razem
+# z Hermesem, więc samo nowe wydanie nie jest zleceniem
 Z_HERMESEM = {"playwright-core"}
 
 Pobierz = Callable[[str], object]

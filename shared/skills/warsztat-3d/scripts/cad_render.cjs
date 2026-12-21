@@ -12,9 +12,8 @@
  * Jedna przeglądarka: SwiftShader sam liczy na wszystkich rdzeniach (proces GPU ~260% CPU na 4 rdzeniach), więc
  * kilka przeglądarek naraz nie przyspiesza filmu (pomiar: 3 przeglądarki wolniej niż jedna).
  *
- * Strona (cad_podglad.html), Three.js (paczka `three` narzędzi npm floty: w obrazie /opt/jarvo/node, natywnie
- * NODE_PATH instalacji) i model idą z adresu http://cad.jarvo/ podanego przez page.route; każdy inny adres jest
- * odrzucany, więc podgląd nie wychodzi do sieci.
+ * Strona (cad_podglad.html), Three.js (paczka `three` narzędzi npm floty z NODE_PATH) i model idą z adresu
+ * http://cad.jarvo/ podanego przez page.route; każdy inny adres jest odrzucany, więc podgląd nie wychodzi do sieci.
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,8 +24,7 @@ function playwright() {
   for (const name of PLAYWRIGHT) {
     try { return require(name); } catch (e) { /* następny */ }
   }
-  throw new Error('brak playwright-core (Node): w obrazie Jarva jest w /opt/jarvo/node, natywnie w narzędziach npm '
-    + 'floty (NODE_PATH)');
+  throw new Error('brak playwright-core (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
 }
 
 function browserPath(z) {
@@ -39,8 +37,7 @@ function threeRoot() {
   // paczka three nie wystawia package.json w `exports`: katalog paczki z pliku głównego
   let p;
   try { p = path.dirname(require.resolve('three')); } catch (e) {
-    throw new Error('brak paczki three (Node): w obrazie Jarva jest w /opt/jarvo/node, natywnie w narzędziach npm '
-      + 'floty (NODE_PATH)');
+    throw new Error('brak paczki three (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
   }
   while (!fs.existsSync(path.join(p, 'package.json')) && path.dirname(p) !== p) p = path.dirname(p);
   return p;

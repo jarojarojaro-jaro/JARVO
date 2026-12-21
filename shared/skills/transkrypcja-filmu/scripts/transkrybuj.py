@@ -25,15 +25,14 @@ import tempfile
 from pathlib import Path
 
 JEZYKI = "pl.*,en.*"
-BINY = [Path("/opt/jarvo/venv/bin"), Path("/opt/jarvo/bin")]
 
 
 def narzedzie(nazwa: str) -> str:
-    """Ścieżka do programu: PATH, potem venv narzędzi floty i /opt/jarvo/bin."""
-    for kandydat in [shutil.which(nazwa)] + [d / nazwa for d in BINY]:
-        if kandydat and Path(kandydat).exists():
-            return str(kandydat)
-    raise SystemExit(f"brak programu {nazwa} (obraz jarvo-hermes go ma; poza kontenerem doinstaluj)")
+    """Ścieżka do programu z PATH."""
+    znaleziony = shutil.which(nazwa)
+    if znaleziony:
+        return znaleziony
+    raise SystemExit(f"brak programu {nazwa} (zainstaluj go albo sprawdź PATH / jarvo doctor)")
 
 
 def uruchom(cmd: list[str]) -> subprocess.CompletedProcess:

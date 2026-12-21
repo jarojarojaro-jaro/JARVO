@@ -1030,7 +1030,9 @@ def _odcisk(kat: Path) -> set[str]:
 def p29(ctx):
     szablon = _odcisk(TU.parent / "templates" / "expo-jarvo")
     nasz = _odcisk(ctx.kat) - szablon
-    korzen = Path(os.environ.get("JARVO_MOBILE_PRACE", "/opt/data/jarvo/workspaces/jarvo-mobile"))
+    korzen = (Path(os.environ["JARVO_MOBILE_PRACE"]) if os.environ.get("JARVO_MOBILE_PRACE")
+              else (Path(os.environ["JARVO_DATA_DIR"]) / "workspaces" / "jarvo-mobile"
+                    if os.environ.get("JARVO_DATA_DIR") else Path.cwd()))
     inne = [p.parent for p in korzen.glob("*/**/jarvo.app.json") if "node_modules" not in p.parts and p.parent.resolve() != ctx.kat.resolve()] \
         if korzen.exists() else []
     najblizsze = []

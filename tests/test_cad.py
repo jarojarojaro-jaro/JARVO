@@ -111,8 +111,7 @@ def test_zbuduj_zapisuje_raport_i_material(tmp_path):
 
 def test_brak_silnika_ma_jasny_blad(monkeypatch):
     monkeypatch.setenv("JARVO_CAD_PYTHON", "/nie/ma/python")
-    monkeypatch.setattr(cad, "CAD_PYTHON", "/nie/ma/tez")
-    with pytest.raises(cad.Blad, match="venvs/cad"):
+    with pytest.raises(cad.Blad, match="JARVO_CAD_PYTHON"):
         cad.cad_python()
 
 
@@ -246,11 +245,10 @@ class AtrapaPrzyUzyciu:
 
 @pytest.fixture
 def natywnie(monkeypatch, tmp_path):
-    """Instalacja natywna bez silnika w obrazie: JARVO_CAD_PYTHON i ścieżki obrazu wskazują w próżnię."""
+    """Instalacja natywna bez silnika: JARVO_CAD_PYTHON nie ustawione."""
     monkeypatch.delenv("JARVO_CAD_PYTHON", raising=False)
     monkeypatch.delenv("JARVO_NARZEDZIA", raising=False)
     monkeypatch.setenv("NODE_PATH", "")
-    monkeypatch.setattr(cad, "CAD_PYTHON", str(tmp_path / "nie-ma" / "python"))
 
     def ustaw(**kw) -> AtrapaPrzyUzyciu:
         pu = AtrapaPrzyUzyciu(tmp_path, **kw)
@@ -431,10 +429,8 @@ def test_ffmpeg_pelna_sciezka_z_instalacji():
 # ------------------------------------------------------------------ z prawdziwym silnikiem i przeglądarką
 
 def _silnik() -> str | None:
-    for k in (os.environ.get("JARVO_CAD_PYTHON"), cad.CAD_PYTHON):
-        if k and Path(k).exists():
-            return k
-    return None
+    k = os.environ.get("JARVO_CAD_PYTHON")
+    return k if k and Path(k).exists() else None
 
 
 def _podglad_dostepny() -> bool:

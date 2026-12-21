@@ -272,15 +272,3 @@ def test_specialist_missing_from_dispatch_patterns(repo_copy):
     p = repo_copy / "profiles/jarvo" / validate.PATTERNS_FILE
     p.write_text(p.read_text(encoding="utf-8").replace("`jarvo-ads`", "Ads"), encoding="utf-8")
     assert errors_matching(validate.run(), r"jarvo-ads: nie występuje w żadnym wzorcu misji")
-
-
-def test_service_command_needs_requirement(repo_copy):
-    sk = repo_copy / "profiles/jarvo-ads/skills/ads/start-kampanii/SKILL.md"
-    sk.write_text("\n".join(l for l in sk.read_text(encoding="utf-8").splitlines() if "wymaga:" not in l) + "\n", encoding="utf-8")
-    assert errors_matching(validate.run(), r"jarvo-ads/start-kampanii: używa poleceń usługi 'skarbiec'")
-
-
-def test_unknown_required_service(repo_copy):
-    sk = repo_copy / "profiles/jarvo-ads/skills/ads/start-kampanii/SKILL.md"
-    sk.write_text(sk.read_text(encoding="utf-8").replace("wymaga: [skarbiec]", "wymaga: [skarbiec, skarbonka]"), encoding="utf-8")
-    assert errors_matching(validate.run(), r"wymaga nieznanej usługi 'skarbonka'")

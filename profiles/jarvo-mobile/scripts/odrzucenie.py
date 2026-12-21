@@ -111,7 +111,11 @@ NAZWY_EN = {"1.2": "User-Generated Content", "2.1": "App Completeness", "2.3": "
 
 
 def _prace() -> Path:
-    return Path(os.environ.get("JARVO_MOBILE_PRACE", "/opt/data/jarvo/workspaces/jarvo-mobile"))
+    if os.environ.get("JARVO_MOBILE_PRACE"):
+        return Path(os.environ["JARVO_MOBILE_PRACE"])
+    if os.environ.get("JARVO_DATA_DIR"):
+        return Path(os.environ["JARVO_DATA_DIR"]) / "workspaces" / "jarvo-mobile"
+    return Path.cwd()
 
 
 def plik_nauki() -> Path:

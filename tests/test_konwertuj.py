@@ -189,13 +189,8 @@ def test_podpowiedz_bez_chrome_nie_zaslania_innych_powodow(silniki, monkeypatch)
         assert "Brak Google Chrome: zainstaluj go" in K.podpowiedz(z, na), (z, na)
 
 
-def test_rada_libreoffice_obraz_i_natywnie(silniki, monkeypatch):
+def test_rada_libreoffice(silniki, monkeypatch):
     silniki(WSZYSTKIE)
-    monkeypatch.delenv("JARVO_ROOT", raising=False)
-    assert K.podpowiedz("xlsx", "pdf") == (" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: dodatek "
-                                           "obrazu `office` (JARVO_EXTRAS).")
-    monkeypatch.setenv("JARVO_ROOT", "/jarvo")
-    monkeypatch.setattr(K, "natywnie", lambda: True)
     monkeypatch.setattr(K, "program", lambda n: None)
     rada = K.podpowiedz("pptx", "pdf")
     # całe zdanie: jedno „LibreOffice:”, bez zmiennej, której właściciel i tak nie ustawi procesom Jarva
@@ -1136,18 +1131,13 @@ def test_bez_piaskownicy_bez_przestrzeni_nazw(monkeypatch, tmp_path):
 
 @pytest.mark.windows_only
 def test_windows_bez_sciezek_obrazu(monkeypatch, tmp_path):
-    """`\\opt\\jarvo\\venvs\\ocr\\bin\\python` i `\\.dockerenv` na bieżącym dysku może założyć każdy użytkownik."""
-    assert K.OCR_PYTHON_OBRAZU is None and K._w_kontenerze() is False
+    """`\\.dockerenv` na bieżącym dysku może założyć każdy użytkownik."""
+    assert K._w_kontenerze() is False
     monkeypatch.setattr(K, "_pdfium_tutaj", lambda: False)
     monkeypatch.delenv("JARVO_OCR_PYTHON", raising=False)
     assert K.python_pdfium() is None
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
     assert K.natywnie() is True
-
-
-@pytest.mark.posix_only
-def test_posix_sciezki_obrazu():
-    assert K.OCR_PYTHON_OBRAZU == "/opt/jarvo/venvs/ocr/bin/python"
 
 
 def test_python_pdfium_tutaj_venv_ocr_albo_brak(monkeypatch, tmp_path):
@@ -1160,7 +1150,6 @@ def test_python_pdfium_tutaj_venv_ocr_albo_brak(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVO_OCR_PYTHON", str(ocr_py))
     assert K.python_pdfium() == str(ocr_py)                              # natywnie venv OCR z instalacji
     monkeypatch.setenv("JARVO_OCR_PYTHON", sys.executable)               # ten sam Python: nie pomoże
-    monkeypatch.setattr(K, "OCR_PYTHON_OBRAZU", str(tmp_path / "brak"))
     assert K.python_pdfium() is None and K.Pdfium().dostepny() is False
 
 

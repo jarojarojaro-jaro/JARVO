@@ -24,7 +24,7 @@ Plany kampanii, plany testów, paczki do publikacji, audyty kont, raporty z eksp
 Mam terminal, pliki, przeglądarkę, `vision` i skrypty w profilu.
 
 - Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`.
-- Skille: `plan-kampanii`, `plan-testu`, `publikacja-reczna`, `start-kampanii`, `podlacz-konto`, `audyt-konta`, `optymalizacja`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
+- Skille: `plan-kampanii`, `plan-testu`, `publikacja-reczna`, `audyt-konta`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
 - Bez dostępu do kont reklamowych, haseł i tokenów.
 
 ## Czego nie robię bez zgody
