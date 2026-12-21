@@ -259,9 +259,8 @@ fn zadanie_z(row: &Row<'_>) -> rusqlite::Result<Zadanie> {
         current_run_id: row.get("current_run_id")?,
     })
 }
-fn uruch_z(row: &Row<'_>) -> rusqlite::Result<(String, Uruch)> {
-    let task_id = row.get("task_id")?;
-    let uruch = Uruch {
+fn uruch_z(row: &Row<'_>) -> rusqlite::Result<Uruch> {
+    Ok(Uruch {
         id: row.get("id")?,
         profile: row.get("profile")?,
         started_at: wartosc_sql(row, "started_at")?,
@@ -273,44 +272,58 @@ fn uruch_z(row: &Row<'_>) -> rusqlite::Result<(String, Uruch)> {
             .as_deref()
             .map(json)
             .unwrap_or_default(),
-    };
-    Ok((task_id, uruch))
+    })
 }
-fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<(String, Zdarzenie)> {
-    let task_id = row.get("task_id")?;
-    let zdarzenie = Zdarzenie {
+fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<Zdarzenie> {
+    Ok(Zdarzenie {
         kind: row.get("kind")?,
         payload: row.get("payload")?,
-    };
-    Ok((task_id, zdarzenie))
+    })
 }
 fn zapytanie_in(kolumny: &str, tabela: &str, ile: usize) -> String {
     let znaki = vec!["?"; ile].join(",");
     format!("SELECT {kolumny} FROM {tabela} WHERE task_id IN ({znaki}) ORDER BY id")
 }
-fn pogrupuj<T>(lista: Vec<(String, T)>) -> HashMap<String, Vec<T>> {
-    let mut mapa: HashMap<String, Vec<T>> = HashMap::new();
-    for (task_id, element) in lista {
-        mapa.entry(task_id).or_default().push(element);
-    }
-    mapa
+type Grupy<T> = HashMap<String, Vec<rusqlite::Result<T>>>;
+fn grupa_wierszy<T>(
+    conn: &Connection,
+    sql: &str,
+    par: &[&dyn ToSql],
+    mapuj: fn(&Row<'_>) -> rusqlite::Result<T>,
+    p: Przerwanie<'_>,
+) -> Sql<Grupy<T>> {
+    sql_z_ponowieniem(
+        || {
+            let mut stmt = conn.prepare(sql)?;
+            let mut rows = stmt.query(par)?;
+            let mut grupy: Grupy<T> = HashMap::new();
+            while let Some(row) = rows.next()? {
+                let task_id: String = row.get("task_id")?;
+                let wartosc = sprawdz_teksty(row).and_then(|()| mapuj(row));
+                grupy.entry(task_id).or_default().push(wartosc);
+            }
+            Ok(grupy)
+        },
+        p,
+    )
+}
+fn odczytaj_grupe<T>(grupa: Vec<rusqlite::Result<T>>) -> rusqlite::Result<Vec<T>> {
+    grupa.into_iter().collect()
 }
 fn zadania(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Vec<Zadanie>> {
     let sql = format!("SELECT * FROM tasks WHERE id IN ({})", vec!["?"; ids.len()].join(","));
     let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
     wiersze!(conn, &sql, par.as_slice(), zadanie_z, p)
 }
-fn uruchomienia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<HashMap<String, Vec<Uruch>>> {
+fn uruchomienia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Grupy<Uruch>> {
     let sql = zapytanie_in("*", "task_runs", ids.len());
     let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
-    let rows = wiersze!(conn, &sql, par.as_slice(), uruch_z, p)?;
-    Ok(rows.map(pogrupuj))
+    grupa_wierszy(conn, &sql, par.as_slice(), uruch_z, p)
 }
-fn zdarzenia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<HashMap<String, Vec<Zdarzenie>>> {
+fn zdarzenia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Grupy<Zdarzenie>> {
     let sql = zapytanie_in("task_id, kind, payload, run_id, created_at", "task_events", ids.len());
     let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
-    let rows = wiersze!(conn, &sql, par.as_slice(), zdarzenie_z, p)?;
-    Ok(rows.map(pogrupuj))
+    grupa_wierszy(conn, &sql, par.as_slice(), zdarzenie_z, p)
 }
 fn blad_atrybutu(v: &Value) -> Blad {
     let tekst = format!("'{}' object has no attribute 'get'", typ_pythona(v));
@@ -475,8 +488,14 @@ pub fn stan_kart<E: BladKarty>(
     let mut wszystkie_zdarzenia = sql_albo_out!(zdarzenia(conn, &ids, p));
     for t in lista_zadan {
         let tid = t.id.clone();
-        let runs = wszystkie_uruchomienia.remove(&tid).unwrap_or_default();
-        let zdarzenia = wszystkie_zdarzenia.remove(&tid).unwrap_or_default();
+        let runs = match odczytaj_grupe(wszystkie_uruchomienia.remove(&tid).unwrap_or_default()) {
+            Ok(v) => v,
+            Err(_) => return Ok(out),
+        };
+        let zdarzenia = match odczytaj_grupe(wszystkie_zdarzenia.remove(&tid).unwrap_or_default()) {
+            Ok(v) => v,
+            Err(_) => return Ok(out),
+        };
         let assignee = t.assignee.unwrap_or_default();
         let status = t.status.unwrap_or_default();
         let tytul = t.tytul.unwrap_or_default();
@@ -587,7 +606,7 @@ pub fn przebieg<E: From<Blad>>(
         };
         let ids = [tid.to_owned()];
         let mut mapa = uruchomienia(&baza.conn, &ids, p).map_err(E::from)?.unwrap_or_default();
-        let runs = mapa.remove(tid).unwrap_or_default();
+        let runs = odczytaj_grupe(mapa.remove(tid).unwrap_or_default()).unwrap_or_default();
         (tytul.unwrap_or_default(), runs)
     };
     drop(baza);
