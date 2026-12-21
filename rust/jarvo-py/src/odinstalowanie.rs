@@ -14,8 +14,8 @@ use jarvo_rdzen::odinstalowanie::{
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
-    PyAttributeError, PyBaseException, PyImportError, PyKeyboardInterrupt, PyOSError, PyOverflowError,
-    PyRuntimeError, PyValueError,
+    PyAttributeError, PyBaseException, PyImportError, PyKeyboardInterrupt, PyOSError, PyOverflowError, PyRuntimeError,
+    PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -118,10 +118,7 @@ fn z_bledu(py: Python<'_>, blad: BladOd) -> PyErr {
     }
 }
 
-fn uruchom_z_przerwaniem<T>(
-    py: Python<'_>,
-    f: impl FnOnce(&mut Przerwanie<'_>) -> Result<T, BladOd>,
-) -> PyResult<T> {
+fn uruchom_z_przerwaniem<T>(py: Python<'_>, f: impl FnOnce(&mut Przerwanie<'_>) -> Result<T, BladOd>) -> PyResult<T> {
     let slot: Rc<RefCell<Option<PyErr>>> = Rc::new(RefCell::new(None));
     let slot2 = Rc::clone(&slot);
     let mut przerwanie = move || -> io::Result<()> {
@@ -330,20 +327,14 @@ fn domyslne_zaplecze<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     modul_odinstalowania(py)?.getattr("Zaplecze")?.call0()
 }
 
-fn otoczenie_albo_domyslne<'py>(
-    py: Python<'py>,
-    ot: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn otoczenie_albo_domyslne<'py>(py: Python<'py>, ot: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     match ot {
         Some(o) if o.is_truthy()? => Ok(o.clone()),
         _ => domyslne_otoczenie(py),
     }
 }
 
-fn zaplecze_albo_domyslne<'py>(
-    py: Python<'py>,
-    z: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn zaplecze_albo_domyslne<'py>(py: Python<'py>, z: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     match z {
         Some(o) if o.is_truthy()? => Ok(o.clone()),
         _ => domyslne_zaplecze(py),
@@ -481,7 +472,11 @@ impl ZapleczeRdzen for PyZaplecze {
             if wynik.is_none() || !wynik.is_truthy().map_err(|e| wywolanie_z_pyerr(py, e))? {
                 Ok(String::new())
             } else {
-                Ok(wynik.str().map_err(|e| wywolanie_z_pyerr(py, e))?.to_string_lossy().into_owned())
+                Ok(wynik
+                    .str()
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?
+                    .to_string_lossy()
+                    .into_owned())
             }
         })
     }
@@ -489,9 +484,7 @@ impl ZapleczeRdzen for PyZaplecze {
     fn terminal(&mut self) -> Result<bool, BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let wynik = obj
-                .call_method0("terminal")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let wynik = obj.call_method0("terminal").map_err(|e| wywolanie_z_pyerr(py, e))?;
             wynik.is_truthy().map_err(|e| wywolanie_z_pyerr(py, e))
         })
     }
@@ -546,9 +539,7 @@ impl ZapleczeRdzen for PyZaplecze {
     fn klucz_jest(&mut self) -> Result<bool, BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let wynik = obj
-                .call_method0("klucz_jest")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let wynik = obj.call_method0("klucz_jest").map_err(|e| wywolanie_z_pyerr(py, e))?;
             wynik.is_truthy().map_err(|e| wywolanie_z_pyerr(py, e))
         })
     }
@@ -556,9 +547,7 @@ impl ZapleczeRdzen for PyZaplecze {
     fn usun_klucz(&mut self) -> Result<bool, BladOd> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let wynik = obj
-                .call_method0("usun_klucz")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let wynik = obj.call_method0("usun_klucz").map_err(|e| wywolanie_z_pyerr(py, e))?;
             wynik.is_truthy().map_err(|e| wywolanie_z_pyerr(py, e))
         })
     }
@@ -616,19 +605,14 @@ impl Sasiedzi for SasiedziPy {
         })
     }
 
-    fn z_katalogiem_biezacym(
-        &self,
-        katalog: &Path,
-        f: &mut dyn FnMut() -> Result<i32, BladOd>,
-    ) -> Result<i32, BladOd> {
+    fn z_katalogiem_biezacym(&self, katalog: &Path, f: &mut dyn FnMut() -> Result<i32, BladOd>) -> Result<i32, BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let k_py = sciezka_py(py, katalog).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let cm = m
                 .call_method1("_katalog_biezacy", (k_py,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            cm.call_method0("__enter__")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            cm.call_method0("__enter__").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = f();
             let wyjscie = cm.call_method1("__exit__", (py.None(), py.None(), py.None()));
             match (wynik, wyjscie) {
@@ -650,11 +634,7 @@ impl Sasiedzi for SasiedziPy {
         })
     }
 
-    fn stan_serwisu(
-        &self,
-        u: &Uklad,
-        ot: &mut dyn OtoczenieRdzen,
-    ) -> Result<(Option<Value>, String), BladOd> {
+    fn stan_serwisu(&self, u: &Uklad, ot: &mut dyn OtoczenieRdzen) -> Result<(Option<Value>, String), BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -680,12 +660,7 @@ impl Sasiedzi for SasiedziPy {
         })
     }
 
-    fn zatrzymaj_serwis(
-        &self,
-        u: &Uklad,
-        ot: &mut dyn OtoczenieRdzen,
-        powod: &str,
-    ) -> Result<bool, BladOd> {
+    fn zatrzymaj_serwis(&self, u: &Uklad, ot: &mut dyn OtoczenieRdzen, powod: &str) -> Result<bool, BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -868,7 +843,12 @@ impl Sasiedzi for SasiedziPy {
             if r.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(r.str().map_err(|e| wywolanie_z_pyerr(py, e))?.to_string_lossy().into_owned()))
+                Ok(Some(
+                    r.str()
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
             }
         })
     }
@@ -904,10 +884,14 @@ impl Sasiedzi for SasiedziPy {
                         Ok(None)
                     } else {
                         let tuple = r.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
-                        let wartosc = tuple
-                            .get_item(0)
-                            .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                        Ok(Some(wartosc.str().map_err(|e| wywolanie_z_pyerr(py, e))?.to_string_lossy().into_owned()))
+                        let wartosc = tuple.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                        Ok(Some(
+                            wartosc
+                                .str()
+                                .map_err(|e| wywolanie_z_pyerr(py, e))?
+                                .to_string_lossy()
+                                .into_owned(),
+                        ))
                     }
                 }
                 Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
@@ -929,9 +913,7 @@ impl Sasiedzi for SasiedziPy {
     fn python_w_korzeniu(&self, u: &Uklad) -> Result<Option<PathBuf>, BladOd> {
         Python::attach(|py| {
             let m = modul_odinstalowania(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let f = m
-                .getattr("_python_w_korzeniu")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let f = m.getattr("_python_w_korzeniu").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = f.call1((u_py,)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             if r.is_none() {
@@ -992,22 +974,14 @@ fn zyje(py: Python<'_>, pid: i32) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (lista, czas=rdzen::CZAS_KONCA))]
-fn zakoncz<'py>(
-    py: Python<'py>,
-    lista: &Bound<'py, PyAny>,
-    czas: f64,
-) -> PyResult<Bound<'py, PyList>> {
+fn zakoncz<'py>(py: Python<'py>, lista: &Bound<'py, PyAny>, czas: f64) -> PyResult<Bound<'py, PyList>> {
     let lista = lista_procesow_z_py(lista)?;
     let zostale = uruchom_z_przerwaniem(py, |p| rdzen::zakoncz_z(&lista, czas, p))?;
     lista_procesow_do_py(py, &zostale)
 }
 
 #[pyfunction]
-fn przodkowie<'py>(
-    py: Python<'py>,
-    pid: i32,
-    lista: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PySet>> {
+fn przodkowie<'py>(py: Python<'py>, pid: i32, lista: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PySet>> {
     let lista = lista_procesow_z_py(lista)?;
     let wynik = rdzen::przodkowie(pid, &lista);
     PySet::new(py, wynik.into_iter())
@@ -1074,9 +1048,7 @@ fn usun_drzewo(
         _ => Vec::new(),
     };
     let mut nowe = Vec::new();
-    let wynik = uruchom_z_przerwaniem(py, |przerwanie| {
-        rdzen::usun_drzewo_z(&p, &mut nowe, &pomin, przerwanie)
-    })?;
+    let wynik = uruchom_z_przerwaniem(py, |przerwanie| rdzen::usun_drzewo_z(&p, &mut nowe, &pomin, przerwanie))?;
     if let Some(lista) = bledy
         && !nowe.is_empty()
     {
@@ -1134,10 +1106,7 @@ impl rdzen::Pytanie for PytaniePy {
             })();
             match wynik {
                 Ok(s) => Ok(s),
-                Err(e)
-                    if e.is_instance_of::<PyOSError>(py)
-                        || e.is_instance_of::<PyValueError>(py) =>
-                {
+                Err(e) if e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyValueError>(py) => {
                     Ok(String::new())
                 }
                 Err(e) => Err(wywolanie_z_pyerr(py, e)),
@@ -1202,11 +1171,7 @@ fn rada_klucza() -> String {
 
 #[pyfunction]
 #[pyo3(signature = (argv, *, cwd=None))]
-fn uruchom_odlaczony(
-    py: Python<'_>,
-    argv: &Bound<'_, PyAny>,
-    cwd: Option<&Bound<'_, PyAny>>,
-) -> PyResult<i32> {
+fn uruchom_odlaczony(py: Python<'_>, argv: &Bound<'_, PyAny>, cwd: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
     let argv = argv_fspath_z_py(argv)?;
     let cwd = match cwd {
         Some(c) if !c.is_none() => Some(sciezka_z(c)?),
@@ -1228,11 +1193,7 @@ fn strumien(
 ) -> PyResult<i32> {
     let argv = argv_str_z_py(argv)?;
     let env = env_z_py(Some(env))?;
-    let cwd = if cwd.is_truthy()? {
-        Some(sciezka_z(cwd)?)
-    } else {
-        None
-    };
+    let cwd = if cwd.is_truthy()? { Some(sciezka_z(cwd)?) } else { None };
     let log_obj = log.clone().unbind();
     let mut log_fn = |tekst: &str| -> Result<(), BladOd> {
         Python::attach(|py| {
@@ -1259,11 +1220,7 @@ fn przechwyc(
 ) -> PyResult<(i32, String)> {
     let argv = argv_str_z_py(argv)?;
     let env = env_z_py(Some(env))?;
-    let cwd = if cwd.is_truthy()? {
-        Some(sciezka_z(cwd)?)
-    } else {
-        None
-    };
+    let cwd = if cwd.is_truthy()? { Some(sciezka_z(cwd)?) } else { None };
     uruchom_z_przerwaniem(py, |przerwanie| {
         rdzen::przechwyc_z(&argv, &env, cwd.as_deref(), czas, przerwanie)
     })
@@ -1298,11 +1255,7 @@ fn uklad_instalacji<'py>(
 }
 
 #[pyfunction]
-fn env_podprocesu<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    env: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn env_podprocesu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, env: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
     let wynik = rdzen::env_podprocesu_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
@@ -1310,11 +1263,7 @@ fn env_podprocesu<'py>(
 }
 
 #[pyfunction]
-fn inna_instalacja(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    env: &Bound<'_, PyAny>,
-) -> PyResult<Option<String>> {
+fn inna_instalacja(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
     rdzen::inna_instalacja_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))
@@ -1333,11 +1282,7 @@ fn zainstalowane(u: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (u, env=None))]
-fn stara_instalacja(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    env: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Option<String>> {
+fn stara_instalacja(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
     let u = uklad_z(u)?;
     let env = match env {
         Some(e) if !e.is_none() => Some(slownik_py(e)?),
@@ -1347,10 +1292,7 @@ fn stara_instalacja(
 }
 
 #[pyfunction]
-fn _plik_polecenia_posix<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _plik_polecenia_posix<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let wynik = rdzen::plik_polecenia_posix(&u, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
@@ -1373,8 +1315,12 @@ fn skan_sladow<'py>(
     klucz_zostaje: Option<String>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let mut ot = PyOtoczenie { obj: ot.clone().unbind() };
-    let mut z = PyZaplecze { obj: z.clone().unbind() };
+    let mut ot = PyOtoczenie {
+        obj: ot.clone().unbind(),
+    };
+    let mut z = PyZaplecze {
+        obj: z.clone().unbind(),
+    };
     let na_pozniej = match na_pozniej {
         Some(x) if !x.is_none() => lista_sciezek_z_py(x)?,
         _ => Vec::new(),
@@ -1416,8 +1362,12 @@ fn stan_autostartu<'py>(
     z: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let mut ot = PyOtoczenie { obj: ot.clone().unbind() };
-    let mut z = PyZaplecze { obj: z.clone().unbind() };
+    let mut ot = PyOtoczenie {
+        obj: ot.clone().unbind(),
+    };
+    let mut z = PyZaplecze {
+        obj: z.clone().unbind(),
+    };
     let wynik = rdzen::stan_autostartu_z(&u, &mut ot, &mut z, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
     z_json(py, &Value::Object(wynik))
 }
@@ -1444,7 +1394,11 @@ fn polecenie_runonce(
         Some(k) if k.is_truthy()? => Some(k.str()?.to_string_lossy().into_owned()),
         _ => None,
     };
-    Ok(rdzen::polecenie_runonce(&sciezka, znacznik.as_deref(), korzen.as_deref()))
+    Ok(rdzen::polecenie_runonce(
+        &sciezka,
+        znacznik.as_deref(),
+        korzen.as_deref(),
+    ))
 }
 
 #[pyfunction]
@@ -1462,11 +1416,7 @@ fn skrypt_sprzatania(
     let mut pidy_v = Vec::new();
     for x in pidy.try_iter()? {
         let x = x?;
-        let n = py
-            .import("builtins")?
-            .getattr("int")?
-            .call1((x,))?
-            .extract::<i64>()?;
+        let n = py.import("builtins")?.getattr("int")?.call1((x,))?.extract::<i64>()?;
         pidy_v.push(n);
     }
     let sciezki = lista_sciezek_z_py(sciezki_do_usuniecia)?
@@ -1495,10 +1445,7 @@ fn argv_sprzatania(skrypt: &str) -> Vec<String> {
 }
 
 #[pyfunction]
-fn _python_w_korzeniu<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _python_w_korzeniu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let sys = py.import("sys")?;
     let base_prefix = match sys.getattr("base_prefix") {
@@ -1576,8 +1523,12 @@ fn odinstaluj_wewnatrz(
     tak: bool,
 ) -> PyResult<(i32, Value)> {
     let u = uklad_z(u_py)?;
-    let mut ot = PyOtoczenie { obj: ot_py.clone().unbind() };
-    let mut z = PyZaplecze { obj: z_py.clone().unbind() };
+    let mut ot = PyOtoczenie {
+        obj: ot_py.clone().unbind(),
+    };
+    let mut z = PyZaplecze {
+        obj: z_py.clone().unbind(),
+    };
     let s = SasiedziPy;
     let log_obj = log_py.clone().unbind();
     let mut log = |tekst: &str| -> Result<(), BladOd> {
@@ -1590,15 +1541,7 @@ fn odinstaluj_wewnatrz(
         })
     };
     let (kod, raport) = uruchom_z_przerwaniem(py, |przerwanie| {
-        rdzen::odinstaluj_z(
-            &u,
-            &mut ot,
-            &mut z,
-            &s,
-            &mut log,
-            Opcje { wszystko, tak },
-            przerwanie,
-        )
+        rdzen::odinstaluj_z(&u, &mut ot, &mut z, &s, &mut log, Opcje { wszystko, tak }, przerwanie)
     })?;
     Ok((kod, Value::Object(raport)))
 }
@@ -1870,12 +1813,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CZAS_KONCA", rdzen::CZAS_KONCA)?;
     m.add(
         "ZNACZNIKI_INSTALACJI",
-        PyTuple::new(
-            py,
-            rdzen::ZNACZNIKI_INSTALACJI
-                .iter()
-                .map(|(a, b)| (*a, *b)),
-        )?,
+        PyTuple::new(py, rdzen::ZNACZNIKI_INSTALACJI.iter().map(|(a, b)| (*a, *b)))?,
     )?;
     m.add("TAK", PyTuple::new(py, rdzen::TAK)?)?;
     m.add("_FLAGA_LINKU", rdzen::FLAGA_LINKU)?;

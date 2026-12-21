@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::blad::{Blad, Rodzaj};
 use crate::manifest::tekst_pythona;
 use crate::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
-use crate::sciezki::{self, Uklad, LINUX, MACOS, WINDOWS};
+use crate::sciezki::{self, LINUX, MACOS, Uklad, WINDOWS};
 use crate::system;
 
 pub const KLUCZ_APLIKACJI: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -194,11 +194,7 @@ pub trait Zaplecze {
 pub trait Sasiedzi {
     fn korzen_domyslny(&self, u: &Uklad, env: &Map<String, Value>) -> Result<bool, BladOd>;
     fn bezwzgledny(&self, u: &Uklad) -> Result<Uklad, BladOd>;
-    fn z_katalogiem_biezacym(
-        &self,
-        katalog: &Path,
-        f: &mut dyn FnMut() -> Result<i32, BladOd>,
-    ) -> Result<i32, BladOd>;
+    fn z_katalogiem_biezacym(&self, katalog: &Path, f: &mut dyn FnMut() -> Result<i32, BladOd>) -> Result<i32, BladOd>;
     fn oznacz_zatrzymanie(&self, u: &Uklad, ot: &mut dyn Otoczenie, powod: &str) -> Result<(), BladOd>;
     fn stan_serwisu(&self, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<(Option<Value>, String), BladOd>;
     fn zatrzymaj_serwis(&self, u: &Uklad, ot: &mut dyn Otoczenie, powod: &str) -> Result<bool, BladOd>;
@@ -379,12 +375,7 @@ mod win {
         pub fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
         pub fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
         pub fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
-        pub fn QueryFullProcessImageNameW(
-            process: Handle,
-            flags: u32,
-            exe_name: *mut u16,
-            size: *mut u32,
-        ) -> i32;
+        pub fn QueryFullProcessImageNameW(process: Handle, flags: u32, exe_name: *mut u16, size: *mut u32) -> i32;
         pub fn GetProcessTimes(
             process: Handle,
             creation: *mut FileTime,
@@ -415,13 +406,7 @@ mod win {
         pub fn CredReadW(target: *const u16, typ: u32, flags: u32, cred: *mut *mut c_void) -> i32;
         pub fn CredDeleteW(target: *const u16, typ: u32, flags: u32) -> i32;
         pub fn CredFree(buffer: *mut c_void);
-        pub fn RegOpenKeyExW(
-            key: Handle,
-            subkey: *const u16,
-            options: u32,
-            sam: u32,
-            result: *mut Handle,
-        ) -> i32;
+        pub fn RegOpenKeyExW(key: Handle, subkey: *const u16, options: u32, sam: u32, result: *mut Handle) -> i32;
         pub fn RegEnumValueW(
             key: Handle,
             index: u32,
@@ -457,13 +442,7 @@ mod win {
         let mut bufor = vec![0u8; dlugosc as usize];
         // SAFETY: bufor ma długość podaną funkcji.
         let kod = unsafe {
-            NtQueryInformationProcess(
-                handle,
-                60,
-                bufor.as_mut_ptr().cast::<c_void>(),
-                dlugosc,
-                &mut dlugosc,
-            )
+            NtQueryInformationProcess(handle, 60, bufor.as_mut_ptr().cast::<c_void>(), dlugosc, &mut dlugosc)
         };
         if kod != 0 {
             return String::new();
@@ -528,14 +507,14 @@ fn procesy_windows() -> Vec<Proces> {
     let mut jest = unsafe { win::Process32FirstW(migawka, &mut wpis) };
     while jest != 0 {
         let nazwa = {
-            let koniec = wpis.sz_exe_file.iter().position(|&z| z == 0).unwrap_or(wpis.sz_exe_file.len());
+            let koniec = wpis
+                .sz_exe_file
+                .iter()
+                .position(|&z| z == 0)
+                .unwrap_or(wpis.sz_exe_file.len());
             String::from_utf16_lossy(&wpis.sz_exe_file[..koniec])
         };
-        wpisy.push((
-            wpis.th32_process_id as i32,
-            wpis.th32_parent_process_id as i32,
-            nazwa,
-        ));
+        wpisy.push((wpis.th32_process_id as i32, wpis.th32_parent_process_id as i32, nazwa));
         // SAFETY: ten sam uchwyt migawki.
         jest = unsafe { win::Process32NextW(migawka, &mut wpis) };
     }
@@ -565,15 +544,8 @@ fn procesy_windows() -> Vec<Proces> {
             polecenie = win::wiersz_polecenia(uchwyt);
             let mut czasy = [win::FileTime { low: 0, high: 0 }; 4];
             // SAFETY: wskaźniki na lokalne struktury.
-            let ok = unsafe {
-                win::GetProcessTimes(
-                    uchwyt,
-                    &mut czasy[0],
-                    &mut czasy[1],
-                    &mut czasy[2],
-                    &mut czasy[3],
-                )
-            };
+            let ok =
+                unsafe { win::GetProcessTimes(uchwyt, &mut czasy[0], &mut czasy[1], &mut czasy[2], &mut czasy[3]) };
             if ok != 0 {
                 start = Some(((czasy[0].high as u64) << 32 | czasy[0].low as u64) as i64);
             }
@@ -823,10 +795,7 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
                 return Ok(true);
             };
             let tekst = String::from_utf8_lossy(&dane);
-            let reszta = tekst
-                .rsplit_once(')')
-                .map(|(_, r)| r)
-                .unwrap_or(tekst.as_ref());
+            let reszta = tekst.rsplit_once(')').map(|(_, r)| r).unwrap_or(tekst.as_ref());
             let pola: Vec<&str> = reszta.split_whitespace().collect();
             if pola.is_empty() {
                 return Ok(true);
@@ -871,9 +840,7 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
 #[cfg(windows)]
 fn zakoncz_windows(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, BladOd> {
     // SAFETY: wywołanie Win32 z poprawnymi parametrami.
-    let uchwyt = unsafe {
-        win::OpenProcess(win::PROCESS_TERMINATE | win::SYNCHRONIZE, 0, pid as u32)
-    };
+    let uchwyt = unsafe { win::OpenProcess(win::PROCESS_TERMINATE | win::SYNCHRONIZE, 0, pid as u32) };
     if uchwyt.is_null() {
         return Ok(false);
     }
@@ -1051,7 +1018,11 @@ pub fn zawiera_sciezke(tekst: &str, katalog: &Path) -> bool {
 fn czy_bezwzgledna(s: &str) -> bool {
     if WINDOWS {
         let bajty = s.as_bytes();
-        if bajty.len() >= 3 && bajty[0].is_ascii_alphabetic() && bajty[1] == b':' && (bajty[2] == b'\\' || bajty[2] == b'/') {
+        if bajty.len() >= 3
+            && bajty[0].is_ascii_alphabetic()
+            && bajty[1] == b':'
+            && (bajty[2] == b'\\' || bajty[2] == b'/')
+        {
             return true;
         }
         if s.starts_with("\\\\") || s.starts_with("//") {
@@ -1107,8 +1078,7 @@ pub fn uzywaja(katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Pr
     lista
         .iter()
         .filter(|p| {
-            !pomin.contains(&p.pid)
-                && (w_katalogu(&p.program, katalog) || zawiera_sciezke(&p.polecenie, katalog))
+            !pomin.contains(&p.pid) && (w_katalogu(&p.program, katalog) || zawiera_sciezke(&p.polecenie, katalog))
         })
         .cloned()
         .collect()
@@ -1116,11 +1086,7 @@ pub fn uzywaja(katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Pr
 
 /// (do zamknięcia, tylko wspominające): procesy z programem w korzeniu i ich potomkowie (rodzic starszy od
 /// dziecka, gdy oba czasy startu znamy) / procesy, które mają korzeń tylko w wierszu polecenia.
-pub fn procesy_jarva(
-    korzen: &Path,
-    lista: &[Proces],
-    pomin: &HashSet<i32>,
-) -> (Vec<Proces>, Vec<Proces>) {
+pub fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (Vec<Proces>, Vec<Proces>) {
     let po_pid: HashMap<i32, &Proces> = lista.iter().map(|p| (p.pid, p)).collect();
     let mut jarva: HashSet<i32> = lista
         .iter()
@@ -1145,18 +1111,10 @@ pub fn procesy_jarva(
             zmiana = true;
         }
     }
-    let do_zamkniecia = lista
-        .iter()
-        .filter(|p| jarva.contains(&p.pid))
-        .cloned()
-        .collect();
+    let do_zamkniecia = lista.iter().filter(|p| jarva.contains(&p.pid)).cloned().collect();
     let wspominajace = lista
         .iter()
-        .filter(|p| {
-            !jarva.contains(&p.pid)
-                && !pomin.contains(&p.pid)
-                && zawiera_sciezke(&p.polecenie, korzen)
-        })
+        .filter(|p| !jarva.contains(&p.pid) && !pomin.contains(&p.pid) && zawiera_sciezke(&p.polecenie, korzen))
         .cloned()
         .collect();
     (do_zamkniecia, wspominajace)
@@ -1214,7 +1172,9 @@ fn meta_jest_linkiem(meta: &fs::Metadata) -> bool {
 }
 
 fn jest_linkiem(sciezka: &Path) -> bool {
-    fs::symlink_metadata(sciezka).map(|m| meta_jest_linkiem(&m)).unwrap_or(false)
+    fs::symlink_metadata(sciezka)
+        .map(|m| meta_jest_linkiem(&m))
+        .unwrap_or(false)
 }
 
 #[derive(Clone, Copy)]
@@ -1407,9 +1367,7 @@ pub trait Pytanie {
 pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> Result<String, BladOd> {
     p.wypisz(tekst)?;
     let linia = p.czytaj()?;
-    Ok(linia
-        .trim_end_matches(|z| z == '\r' || z == '\n')
-        .to_owned())
+    Ok(linia.trim_end_matches(|z| z == '\r' || z == '\n').to_owned())
 }
 
 /// `str(odp or "").strip().casefold() in TAK`.
@@ -1444,10 +1402,7 @@ pub fn cred_windows(_usun: bool) -> bool {
     false
 }
 
-pub fn magazyn_posix(
-    usun: bool,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<bool, BladOd> {
+pub fn magazyn_posix(usun: bool, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, BladOd> {
     let argv: Vec<OsString> = if MACOS {
         vec![
             OsString::from("/usr/bin/security"),
@@ -1484,8 +1439,9 @@ pub fn magazyn_posix(
         dodatkowe_env: &[],
     };
     match uruchom_z_przechwyceniem(&ur, przerwanie) {
-        Ok(Zakonczenie::Wynik(w)) => Ok(w.kod == 0
-            && (usun || MACOS || w.stdout.iter().any(|b| !b.is_ascii_whitespace()))),
+        Ok(Zakonczenie::Wynik(w)) => {
+            Ok(w.kod == 0 && (usun || MACOS || w.stdout.iter().any(|b| !b.is_ascii_whitespace())))
+        }
         Ok(Zakonczenie::Przekroczony) => Ok(false),
         Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
         Err(_) => Ok(false),
@@ -1518,9 +1474,7 @@ pub fn usun_klucz_github_z(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Re
 /// Jak usunąć klucz ręcznie (bez wartości klucza).
 pub fn rada_klucza() -> String {
     if WINDOWS {
-        format!(
-            "cmdkey /delete:{MAGAZYN_KLUCZA} (albo Menedżer poświadczeń > Poświadczenia systemu Windows)"
-        )
+        format!("cmdkey /delete:{MAGAZYN_KLUCZA} (albo Menedżer poświadczeń > Poświadczenia systemu Windows)")
     } else if MACOS {
         format!("security delete-generic-password -s {MAGAZYN_KLUCZA}")
     } else {
@@ -1532,9 +1486,7 @@ fn kod_wyjscia(status: ExitStatus) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        status
-            .code()
-            .unwrap_or_else(|| -status.signal().unwrap_or(0))
+        status.code().unwrap_or_else(|| -status.signal().unwrap_or(0))
     }
     #[cfg(not(unix))]
     {
@@ -1569,10 +1521,7 @@ fn zbuduj_polecenie(
     bez_okna: bool,
 ) -> Result<Command, BladOd> {
     let Some(pierwszy) = argv.first() else {
-        return Err(BladOd::Blad(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "argv: pusta lista",
-        )));
+        return Err(BladOd::Blad(Blad::komunikat(Rodzaj::ZlaWartosc, "argv: pusta lista")));
     };
     let mut cmd = Command::new(pierwszy);
     cmd.args(&argv[1..]);
@@ -1624,20 +1573,13 @@ fn uruchom_z_przechwyceniem(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Zakonczenie, BladOd> {
     let mut cmd = zbuduj_polecenie(ur.argv, ur.env, ur.cwd, ur.dodatkowe_env, true)?;
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut dziecko = cmd.spawn().map_err(|e| {
-        BladOd::Blad(Blad::systemu(
-            e,
-            Path::new(&ur.argv[0].to_string_lossy().into_owned()),
-        ))
-    })?;
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut dziecko = cmd
+        .spawn()
+        .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&ur.argv[0].to_string_lossy().into_owned()))))?;
     let stdout = dziecko.stdout.take().map(czytaj_strumien);
     let stderr = dziecko.stderr.take().map(czytaj_strumien);
-    let koniec = ur
-        .czas
-        .map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+    let koniec = ur.czas.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
     let status = loop {
         if sprawdz_przerwanie(przerwanie).is_err() {
             let _ = dziecko.kill();
@@ -1691,16 +1633,11 @@ fn uruchom_z_przechwyceniem(
 /// Proces niezależny od tego (zamknięcie okna i koniec tego procesu go nie kończą), bez okna i bez wyjścia.
 pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32, BladOd> {
     let Some(pierwszy) = argv.first() else {
-        return Err(BladOd::Blad(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "argv: pusta lista",
-        )));
+        return Err(BladOd::Blad(Blad::komunikat(Rodzaj::ZlaWartosc, "argv: pusta lista")));
     };
     let mut cmd = Command::new(pierwszy);
     cmd.args(&argv[1..]);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if let Some(katalog) = cwd {
         cmd.current_dir(katalog);
     }
@@ -1717,12 +1654,9 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
                 }
             });
         }
-        let dziecko = cmd.spawn().map_err(|e| {
-            BladOd::Blad(Blad::systemu(
-                e,
-                Path::new(&argv[0].to_string_lossy().into_owned()),
-            ))
-        })?;
+        let dziecko = cmd
+            .spawn()
+            .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
         return Ok(dziecko.id() as i32);
     }
     #[cfg(windows)]
@@ -1739,28 +1673,21 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
                 cmd.spawn()
             }
         };
-        let dziecko = pierwszy.map_err(|e| {
-            BladOd::Blad(Blad::systemu(
-                e,
-                Path::new(&argv[0].to_string_lossy().into_owned()),
-            ))
-        })?;
+        let dziecko =
+            pierwszy.map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
         return Ok(dziecko.id() as i32);
     }
     #[cfg(not(any(unix, windows)))]
     {
         let _ = cmd;
-        Err(BladOd::Blad(Blad::komunikat(
-            Rodzaj::System,
-            "brak obsługi procesów",
-        )))
+        Err(BladOd::Blad(Blad::komunikat(Rodzaj::System, "brak obsługi procesów")))
     }
 }
 
 fn czytaj_linie<R: Read + Send + 'static>(
     zrodlo: R,
     nadawca: mpsc::Sender<io::Result<String>>,
-) -> thread::JoinHandle {
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut czytnik = BufReader::new(zrodlo);
         let mut bufor = Vec::new();
@@ -1770,9 +1697,7 @@ fn czytaj_linie<R: Read + Send + 'static>(
                 Ok(0) => break,
                 Ok(_) => {
                     let tekst = String::from_utf8_lossy(&bufor);
-                    let linia = tekst
-                        .trim_end_matches(|z| z == '\r' || z == '\n')
-                        .to_owned();
+                    let linia = tekst.trim_end_matches(|z| z == '\r' || z == '\n').to_owned();
                     if nadawca.send(Ok(linia)).is_err() {
                         break;
                     }
@@ -1797,15 +1722,10 @@ pub fn strumien_z(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<i32, BladOd> {
     let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[], true)?;
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut dziecko = cmd.spawn().map_err(|e| {
-        BladOd::Blad(Blad::systemu(
-            e,
-            Path::new(&argv[0].to_string_lossy().into_owned()),
-        ))
-    })?;
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut dziecko = cmd
+        .spawn()
+        .map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0].to_string_lossy().into_owned()))))?;
     let stdout = dziecko.stdout.take();
     let stderr = dziecko.stderr.take();
     let (nadawca, odbiornik) = mpsc::channel::<io::Result<String>>();
@@ -1968,22 +1888,16 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
         let dane = &dane_buf[..dlugosc_danych as usize];
         let wartosc = match typ {
             1 | 2 => {
-                let mut slowa: Vec<u16> = dane
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .collect();
+                let mut slowa: Vec<u16> = dane.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 while slowa.last() == Some(&0) {
                     slowa.pop();
                 }
                 String::from_utf16_lossy(&slowa)
             }
-            4 if dane.len() >= 4 => {
-                u32::from_le_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string()
+            4 if dane.len() >= 4 => u32::from_le_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string(),
+            11 if dane.len() >= 8 => {
+                u64::from_le_bytes([dane[0], dane[1], dane[2], dane[3], dane[4], dane[5], dane[6], dane[7]]).to_string()
             }
-            11 if dane.len() >= 8 => u64::from_le_bytes([
-                dane[0], dane[1], dane[2], dane[3], dane[4], dane[5], dane[6], dane[7],
-            ])
-            .to_string(),
             _ => String::from_utf8_lossy(dane).into_owned(),
         };
         wynik.insert(nazwa_w, Value::String(wartosc));
@@ -2038,19 +1952,14 @@ pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
 /// Układ, z którym działa instalacja. Procesy floty mają JARVO_ROOT w otoczeniu (jarvo/srodowisko.py), a na
 /// Linuksie JARVO_ROOT przenosi logi i cache z katalogów XDG do korzenia (sciezki.uklad). Polecenie jarvo i autostart
 /// podają korzeń tylko wtedy, gdy nie jest domyślny, więc dla domyślnego liczymy układ bez JARVO_ROOT, jak one.
-pub fn uklad_instalacji_z(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    s: &dyn Sasiedzi,
-) -> Result<Uklad, BladOd> {
+pub fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Uklad, BladOd> {
     if env.get("JARVO_ROOT").is_some_and(prawda_value) && s.korzen_domyslny(u, env)? {
         let mut bez = env.clone();
         bez.remove("JARVO_ROOT");
         match sciezki::uklad(&EnvWartosci(&bez)) {
             Ok(u2) => return Ok(u2),
             Err(Blad::Komunikat {
-                rodzaj: Rodzaj::Uklad,
-                ..
+                rodzaj: Rodzaj::Uklad, ..
             }) => {}
             Err(e) => return Err(BladOd::Blad(e)),
         }
@@ -2062,11 +1971,7 @@ pub fn uklad_instalacji_z(
 /// pod nadzorcą i `jarvo update` z panelu): bez JARVO_TOKEN (klucz zostaje w tym procesie, jak w bootstrapie), bez
 /// JARVO_REF (zmienna z okna, w którym instalowano, nie zmienia refu instalacji: ten jest w `.jarvo-ref` kodu i przy
 /// `jarvo update --ref`) i bez JARVO_ROOT dla domyślnego korzenia (korzeń inny niż domyślny dostaje `--korzen` w argv).
-pub fn env_podprocesu_z(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    s: &dyn Sasiedzi,
-) -> Result<Map<String, Value>, BladOd> {
+pub fn env_podprocesu_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Map<String, Value>, BladOd> {
     let mut wynik = Map::new();
     for (k, v) in env {
         let gora = k.to_uppercase();
@@ -2100,7 +2005,10 @@ fn stara_instalacja_z(
         };
         let wsl = baza.join("Jarvo").join("wsl");
         if wsl.is_dir() {
-            return Ok(Some(format!("stara instalacja Jarvo z WSL ({})", wsl.to_string_lossy())));
+            return Ok(Some(format!(
+                "stara instalacja Jarvo z WSL ({})",
+                wsl.to_string_lossy()
+            )));
         }
         let cmd = u.root.join("bin").join("jarvo.cmd");
         if cmd.is_file() {
@@ -2134,11 +2042,7 @@ pub fn stara_instalacja(
 
 /// Inna instalacja Jarva na tym koncie, która korzysta z tego samego magazynu kluczy: stara z WSL albo Dockerem
 /// i instalacja w domyślnym korzeniu, gdy `u` nim nie jest. Opis albo None. Tylko odczyt.
-pub fn inna_instalacja_z(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    s: &dyn Sasiedzi,
-) -> Result<Option<String>, BladOd> {
+pub fn inna_instalacja_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Option<String>, BladOd> {
     if let Some(stara) = stara_instalacja(u, Some(env), s)? {
         return Ok(Some(stara));
     }
@@ -2148,15 +2052,11 @@ pub fn inna_instalacja_z(
         match sciezki::uklad(&EnvWartosci(&bez)) {
             Ok(domyslny) => {
                 if zainstalowane(&domyslny) {
-                    return Ok(Some(format!(
-                        "instalacja Jarva w {}",
-                        domyslny.root.to_string_lossy()
-                    )));
+                    return Ok(Some(format!("instalacja Jarva w {}", domyslny.root.to_string_lossy())));
                 }
             }
             Err(Blad::Komunikat {
-                rodzaj: Rodzaj::Uklad,
-                ..
+                rodzaj: Rodzaj::Uklad, ..
             }) => {}
             Err(Blad::System { .. }) => {}
             Err(e) => return Err(BladOd::Blad(e)),
@@ -2166,14 +2066,11 @@ pub fn inna_instalacja_z(
 }
 
 fn zly_korzen_z(u: &Uklad, dom: &Path) -> Result<Option<String>, BladOd> {
-    let abspath = system::abspath(u.root.as_os_str()).map_err(BladOd::Blad)?;
+    let abspath = system::abspath(u.root.as_os_str()).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
     let root = system::pathlib(abspath.as_os_str());
     let rodzic = root.parent().map(Path::to_path_buf).unwrap_or_else(|| root.clone());
     if rodzic == root {
-        return Ok(Some(format!(
-            "{} to katalog główny dysku",
-            root.to_string_lossy()
-        )));
+        return Ok(Some(format!("{} to katalog główny dysku", root.to_string_lossy())));
     }
     let dom_klucz = klucz(dom);
     let k = klucz(&root);
@@ -2209,11 +2106,7 @@ pub fn zainstalowane(u: &Uklad) -> bool {
 // ---------------------------------------------------------------- skan śladów
 
 /// ~/.local/bin/jarvo, jeśli to nasze polecenie dla TEGO korzenia.
-fn plik_polecenia_posix_z(
-    u: &Uklad,
-    dom: &Path,
-    s: &dyn Sasiedzi,
-) -> Result<Option<PathBuf>, BladOd> {
+fn plik_polecenia_posix_z(u: &Uklad, dom: &Path, s: &dyn Sasiedzi) -> Result<Option<PathBuf>, BladOd> {
     let cel = system::pathlib(dom.join(".local").join("bin").join("jarvo").as_os_str());
     let meta = match fs::symlink_metadata(&cel) {
         Ok(m) => m,
@@ -2241,8 +2134,7 @@ fn plik_polecenia_posix_z(
             match sciezki::uklad(&bez) {
                 Ok(u2) => u2.root.to_string_lossy().into_owned(),
                 Err(Blad::Komunikat {
-                    rodzaj: Rodzaj::Uklad,
-                    ..
+                    rodzaj: Rodzaj::Uklad, ..
                 }) => return Ok(None),
                 Err(e) => return Err(BladOd::Blad(e)),
             }
@@ -2506,12 +2398,7 @@ fn skan_sladow_z(
                 &format!("{powod}; ręcznie: {}", rada_klucza()),
             );
         } else {
-            slad(
-                &mut slady,
-                "klucz",
-                opis,
-                &format!("Usuń go: {}.", rada_klucza()),
-            );
+            slad(&mut slady, "klucz", opis, &format!("Usuń go: {}.", rada_klucza()));
         }
     }
     let auto = stan_autostartu_z(u, ot, z, s)?;
@@ -2620,11 +2507,7 @@ pub fn ps_napis(tekst: &str) -> String {
 /// Wartość wpisu HKCU RunOnce, która przy następnym logowaniu usuwa `sciezka` (cmd.exe rmdir /s /q nie wchodzi
 /// w junction). Ze `znacznik` (`<program>\current.json`) tylko wtedy, gdy go nie ma: ponowna instalacja w tym samym
 /// korzeniu przed wylogowaniem zostaje nietknięta. Z `korzen` na końcu pusty korzeń (rmdir bez /s).
-pub fn polecenie_runonce(
-    sciezka: &str,
-    znacznik: Option<&str>,
-    korzen: Option<&str>,
-) -> String {
+pub fn polecenie_runonce(sciezka: &str, znacznik: Option<&str>, korzen: Option<&str>) -> String {
     let mut usun = format!("rmdir /s /q \"{sciezka}\"");
     if let Some(korzen) = korzen {
         usun.push_str(&format!(" & rmdir \"{korzen}\" 2>nul"));
@@ -2676,11 +2559,7 @@ pub fn skrypt_sprzatania(
     let warunkowe: Vec<String> = sciezki_do_usuniecia
         .iter()
         .map(|p| {
-            let polecenie = polecenie_runonce(
-                p,
-                Some(&znacznik_str),
-                if usun_korzen { Some(korzen) } else { None },
-            );
+            let polecenie = polecenie_runonce(p, Some(&znacznik_str), if usun_korzen { Some(korzen) } else { None });
             let podmienione = polecenie.replace('"', CUDZYSLOW);
             format!("{} = {}", ps_napis(p), ps_napis(&podmienione))
         })
@@ -2730,7 +2609,8 @@ pub fn skrypt_sprzatania(
         "    }".to_owned(),
         "    if (-not (Test-Path -LiteralPath $klucz)) { New-Item -Path $klucz -Force | Out-Null }".to_owned(),
         format!("    $nazwa = 'Jarvo-sprzatanie-{skrot}-' + $n"),
-        "    New-ItemProperty -LiteralPath $klucz -Name $nazwa -Value $wartosc -PropertyType String -Force |".to_owned(),
+        "    New-ItemProperty -LiteralPath $klucz -Name $nazwa -Value $wartosc -PropertyType String -Force |"
+            .to_owned(),
         "      Out-Null".to_owned(),
         "  }".to_owned(),
         "}".to_owned(),
@@ -2766,11 +2646,7 @@ pub fn argv_sprzatania(skrypt: &str) -> Vec<String> {
 }
 
 /// Katalog Pythona tego procesu, gdy leży w korzeniu (Windows: jego .exe i .dll są zablokowane do końca).
-pub fn python_w_korzeniu_z(
-    u: &Uklad,
-    base_prefix: &str,
-    executable: &str,
-) -> Result<Option<PathBuf>, BladOd> {
+pub fn python_w_korzeniu_z(u: &Uklad, base_prefix: &str, executable: &str) -> Result<Option<PathBuf>, BladOd> {
     let baza_tekst = if base_prefix.is_empty() {
         Path::new(executable)
             .parent()
@@ -2779,9 +2655,9 @@ pub fn python_w_korzeniu_z(
     } else {
         base_prefix.to_owned()
     };
-    let baza_abspath = system::abspath(OsStr::new(&baza_tekst)).map_err(BladOd::Blad)?;
+    let baza_abspath = system::abspath(OsStr::new(&baza_tekst)).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
     let baza = system::pathlib(baza_abspath.as_os_str());
-    let exe_abspath = system::abspath(OsStr::new(executable)).map_err(BladOd::Blad)?;
+    let exe_abspath = system::abspath(OsStr::new(executable)).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))?;
     let exe = system::pathlib(exe_abspath.as_os_str());
     let rodzic = exe.parent().map(Path::to_path_buf).unwrap_or_else(|| exe.clone());
     for k in [rodzic, baza] {
@@ -2857,7 +2733,9 @@ pub struct Przebieg<'a> {
 
 impl fmt::Debug for Przebieg<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Przebieg").field("stan", &self.stan).finish_non_exhaustive()
+        f.debug_struct("Przebieg")
+            .field("stan", &self.stan)
+            .finish_non_exhaustive()
     }
 }
 
@@ -2913,9 +2791,7 @@ impl<'a> Przebieg<'a> {
     pub fn uruchom(&mut self) -> Result<i32, BladOd> {
         let u = self.stan.u.clone();
         if let Some(powod) = zly_korzen_z(&u, &self.s.dom()?)? {
-            let tekst = format!(
-                "BŁĄD: {powod}: tu niczego nie usuwam (JARVO_ROOT wskazuje zły katalog?)."
-            );
+            let tekst = format!("BŁĄD: {powod}: tu niczego nie usuwam (JARVO_ROOT wskazuje zły katalog?).");
             return self.koniec("odmowa", &tekst, 1);
         }
         if !zainstalowane(&u) {
@@ -2987,8 +2863,7 @@ impl<'a> Przebieg<'a> {
         }
         if !self.z.terminal()? {
             return Err(BladOd::Odmowa(
-                "bez terminala nie mogę zapytać o zgodę: dodaj --yes (z --all usuwa też dane)"
-                    .to_owned(),
+                "bez terminala nie mogę zapytać o zgodę: dodaj --yes (z --all usuwa też dane)".to_owned(),
             ));
         }
         let co = "program, narzędzia, logi, cache, autostart i polecenie jarvo";
@@ -3056,8 +2931,7 @@ impl<'a> Przebieg<'a> {
         let mut pomin = przodkowie(pid, &self.stan.lista);
         pomin.insert(pid);
         self.stan.pomin = pomin;
-        let (do_zamkniecia, wspominajace) =
-            procesy_jarva(&self.stan.u.root, &self.stan.lista, &self.stan.pomin);
+        let (do_zamkniecia, wspominajace) = procesy_jarva(&self.stan.u.root, &self.stan.lista, &self.stan.pomin);
         if do_zamkniecia.is_empty() {
             self.podlog("żaden proces Jarva nie działa")?;
         } else {
@@ -3077,9 +2951,7 @@ impl<'a> Przebieg<'a> {
                 .raport
                 .insert("zatrzymane".to_owned(), Value::Array(zatrzymane));
             for p in &zostale {
-                self.stan
-                    .bledy
-                    .push(format!("proces {} nie dał się zamknąć", p.opis()));
+                self.stan.bledy.push(format!("proces {} nie dał się zamknąć", p.opis()));
             }
         }
         for p in &wspominajace {
@@ -3110,11 +2982,7 @@ impl<'a> Przebieg<'a> {
                     .map(tekst_pythona)
                     .unwrap_or_default();
                 let usuniety = wynik.get("usuniety").is_some_and(prawda_value);
-                let opis = if usuniety {
-                    "usunięty"
-                } else {
-                    "nie był włączony"
-                };
+                let opis = if usuniety { "usunięty" } else { "nie był włączony" };
                 self.podlog(&format!("autostart {nazwa}: {opis}"))?;
             }
             Err(BladOd::Wywolanie(w)) if w.import_error => {
@@ -3215,9 +3083,7 @@ impl<'a> Przebieg<'a> {
                     self.z.usun_aplikacje(NAZWA_APLIKACJI)?;
                     self.podlog(&format!("usunięty wpis {NAZWA_APLIKACJI}"))?;
                 } else {
-                    self.podlog(&format!(
-                        "wpis {NAZWA_APLIKACJI} nie wskazuje tej instalacji: zostaje"
-                    ))?;
+                    self.podlog(&format!("wpis {NAZWA_APLIKACJI} nie wskazuje tej instalacji: zostaje"))?;
                 }
             }
         }
@@ -3228,9 +3094,7 @@ impl<'a> Przebieg<'a> {
         let jest = self.z.klucz_jest()?;
         self.stan.klucz_github = Some(jest);
         if !jest {
-            self.podlog(&format!(
-                "brak klucza {MAGAZYN_KLUCZA} w magazynie systemu"
-            ))?;
+            self.podlog(&format!("brak klucza {MAGAZYN_KLUCZA} w magazynie systemu"))?;
             return Ok(());
         }
         let env = self.ot.env()?;
@@ -3241,17 +3105,13 @@ impl<'a> Przebieg<'a> {
             self.stan.klucz_zostaje = Some(format!("korzysta z niego też {inna}"));
         }
         if let Some(powod) = self.stan.klucz_zostaje.clone() {
-            self.podlog(&format!(
-                "klucz {MAGAZYN_KLUCZA} w magazynie systemu zostaje: {powod}"
-            ))?;
+            self.podlog(&format!("klucz {MAGAZYN_KLUCZA} w magazynie systemu zostaje: {powod}"))?;
             return Ok(());
         }
         if self.z.usun_klucz()? {
             self.stan.klucz_github = Some(false);
             self.raport_usuniete_push(format!("magazyn systemu: {MAGAZYN_KLUCZA}"));
-            self.podlog(&format!(
-                "usunięty klucz {MAGAZYN_KLUCZA} z magazynu systemu"
-            ))?;
+            self.podlog(&format!("usunięty klucz {MAGAZYN_KLUCZA} z magazynu systemu"))?;
         } else {
             self.podlog(&format!(
                 "BŁĄD: klucz {MAGAZYN_KLUCZA} nie dał się usunąć z magazynu systemu (opis w skanie śladów)"
@@ -3266,10 +3126,11 @@ impl<'a> Przebieg<'a> {
             self.stan.na_pozniej.push(python);
         }
         if WINDOWS {
-            let ma_cmd = self.stan.lista.iter().any(|p| {
-                self.stan.pomin.contains(&p.pid)
-                    && klucz(Path::new(&p.program)).ends_with("\\cmd.exe")
-            });
+            let ma_cmd = self
+                .stan
+                .lista
+                .iter()
+                .any(|p| self.stan.pomin.contains(&p.pid) && klucz(Path::new(&p.program)).ends_with("\\cmd.exe"));
             if ma_cmd {
                 self.stan.na_pozniej.push(u.root.join("bin"));
             }
@@ -3344,12 +3205,7 @@ impl<'a> Przebieg<'a> {
             } else {
                 let do_dodania: Vec<String> = bledy.iter().take(20).cloned().collect();
                 self.stan.bledy.extend(do_dodania);
-                let pierwsze = bledy
-                    .iter()
-                    .take(3)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("; ");
+                let pierwsze = bledy.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
                 self.podlog(&format!(
                     "nie usunąłem wszystkiego z {}: {pierwsze}",
                     cel.to_string_lossy()
@@ -3398,10 +3254,7 @@ impl<'a> Przebieg<'a> {
         }
         let mut do_usuniecia: Vec<PathBuf> = mapa.into_values().collect();
         do_usuniecia.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
-        let sciezki: Vec<String> = do_usuniecia
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
+        let sciezki: Vec<String> = do_usuniecia.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         let znacznik = u.program.join("current.json");
         let korzen_str = u.root.to_string_lossy().into_owned();
         let znacznik_str = znacznik.to_string_lossy().into_owned();
@@ -3443,10 +3296,7 @@ impl<'a> Przebieg<'a> {
             Err(e @ BladOd::Blad(Blad::System { .. }))
             | Err(e @ BladOd::Wywolanie(Wywolanie { oserror: true, .. })) => {
                 let opis = format!("proces sprzątający nie wystartował ({})", e.tekst());
-                let rada = format!(
-                    "Usuń ręcznie po zakończeniu tego polecenia: {}",
-                    sciezki.join(", ")
-                );
+                let rada = format!("Usuń ręcznie po zakończeniu tego polecenia: {}", sciezki.join(", "));
                 let mut m = Map::new();
                 m.insert("rodzaj".to_owned(), Value::String("błąd".to_owned()));
                 m.insert("opis".to_owned(), Value::String(opis));
@@ -3515,9 +3365,7 @@ impl<'a> Przebieg<'a> {
                 slady.push(Value::Object(m));
             }
         }
-        self.stan
-            .raport
-            .insert("slady".to_owned(), Value::Array(slady.clone()));
+        self.stan.raport.insert("slady".to_owned(), Value::Array(slady.clone()));
         let celowo = self
             .stan
             .raport
@@ -3562,16 +3410,8 @@ impl<'a> Przebieg<'a> {
         self.stan
             .raport
             .insert("wynik".to_owned(), Value::String(wynik.to_owned()));
-        self.stan
-            .raport
-            .insert("kod".to_owned(), Value::from(kod));
-        let bledy: Vec<Value> = self
-            .stan
-            .bledy
-            .iter()
-            .cloned()
-            .map(Value::String)
-            .collect();
+        self.stan.raport.insert("kod".to_owned(), Value::from(kod));
+        let bledy: Vec<Value> = self.stan.bledy.iter().cloned().map(Value::String).collect();
         self.stan.raport.insert("bledy".to_owned(), Value::Array(bledy));
         for linia in tekst.lines() {
             (self.log)(linia)?;
@@ -3607,9 +3447,7 @@ pub fn odinstaluj_z(
         let mut przebieg = Przebieg::nowy(&mut stan, ot, z, s, log, przerwanie);
         s.z_katalogiem_biezacym(&dom, &mut || match przebieg.uruchom() {
             Ok(kod) => Ok(kod),
-            Err(BladOd::Odmowa(tekst)) => {
-                przebieg.koniec("odmowa", &format!("BŁĄD: {tekst}"), 1)
-            }
+            Err(BladOd::Odmowa(tekst)) => przebieg.koniec("odmowa", &format!("BŁĄD: {tekst}"), 1),
             Err(e) => Err(e),
         })?
     };
@@ -3788,20 +3626,11 @@ mod testy {
             Ok(())
         }
 
-        fn stan_serwisu(
-            &self,
-            _u: &Uklad,
-            _ot: &mut dyn Otoczenie,
-        ) -> Result<(Option<Value>, String), BladOd> {
+        fn stan_serwisu(&self, _u: &Uklad, _ot: &mut dyn Otoczenie) -> Result<(Option<Value>, String), BladOd> {
             Ok(self.stan_serwisu.clone())
         }
 
-        fn zatrzymaj_serwis(
-            &self,
-            _u: &Uklad,
-            _ot: &mut dyn Otoczenie,
-            _powod: &str,
-        ) -> Result<bool, BladOd> {
+        fn zatrzymaj_serwis(&self, _u: &Uklad, _ot: &mut dyn Otoczenie, _powod: &str) -> Result<bool, BladOd> {
             Ok(true)
         }
 
@@ -3908,14 +3737,44 @@ mod testy {
         };
         assert_eq!(pusty.opis(), "? (PID 2)");
         let lista = vec![
-            Proces { pid: 1, rodzic: 0, program: "a".into(), polecenie: String::new(), start: None },
-            Proces { pid: 2, rodzic: 1, program: "b".into(), polecenie: String::new(), start: None },
-            Proces { pid: 3, rodzic: 2, program: "c".into(), polecenie: String::new(), start: None },
+            Proces {
+                pid: 1,
+                rodzic: 0,
+                program: "a".into(),
+                polecenie: String::new(),
+                start: None,
+            },
+            Proces {
+                pid: 2,
+                rodzic: 1,
+                program: "b".into(),
+                polecenie: String::new(),
+                start: None,
+            },
+            Proces {
+                pid: 3,
+                rodzic: 2,
+                program: "c".into(),
+                polecenie: String::new(),
+                start: None,
+            },
         ];
         assert_eq!(przodkowie(3, &lista), HashSet::from([1, 2]));
         let cykl = vec![
-            Proces { pid: 1, rodzic: 2, program: "a".into(), polecenie: String::new(), start: None },
-            Proces { pid: 2, rodzic: 1, program: "b".into(), polecenie: String::new(), start: None },
+            Proces {
+                pid: 1,
+                rodzic: 2,
+                program: "a".into(),
+                polecenie: String::new(),
+                start: None,
+            },
+            Proces {
+                pid: 2,
+                rodzic: 1,
+                program: "b".into(),
+                polecenie: String::new(),
+                start: None,
+            },
         ];
         assert_eq!(przodkowie(1, &cykl), HashSet::from([1, 2]));
     }
@@ -3928,20 +3787,14 @@ mod testy {
             &format!("\"{}\" uninstall", baza.join("bin").join("jarvo.cmd").to_string_lossy()),
             &baza
         ));
-        assert!(zawiera_sciezke(
-            &format!("python {}", baza.to_string_lossy()),
-            &baza
-        ));
+        assert!(zawiera_sciezke(&format!("python {}", baza.to_string_lossy()), &baza));
         let obcy = k.sciezka().join("JarvoTest").join("x.py");
         assert!(!zawiera_sciezke(&format!("python {}", obcy.to_string_lossy()), &baza));
         assert!(w_katalogu(
             baza.join("program").join("python.exe").to_string_lossy().as_ref(),
             &baza
         ));
-        assert!(!w_katalogu(
-            obcy.to_string_lossy().as_ref(),
-            &baza
-        ));
+        assert!(!w_katalogu(obcy.to_string_lossy().as_ref(), &baza));
     }
 
     #[test]
@@ -3988,14 +3841,8 @@ mod testy {
         ];
         let pomin = HashSet::from([100]);
         let (do_zamkniecia, wspominajace) = procesy_jarva(&root, &lista, &pomin);
-        assert_eq!(
-            do_zamkniecia.iter().map(|p| p.pid).collect::<Vec<_>>(),
-            vec![200, 201]
-        );
-        assert_eq!(
-            wspominajace.iter().map(|p| p.pid).collect::<Vec<_>>(),
-            vec![300]
-        );
+        assert_eq!(do_zamkniecia.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![200, 201]);
+        assert_eq!(wspominajace.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![300]);
     }
 
     #[test]
@@ -4133,9 +3980,7 @@ mod testy {
             true,
             Some(r"D:\Jarvo\program\current.json"),
         );
-        assert!(skrypt.contains(
-            r"'D:\Jarvo\program' = 'cmd.exe /c if not exist |D:\Jarvo\program\current.json|"
-        ));
+        assert!(skrypt.contains(r"'D:\Jarvo\program' = 'cmd.exe /c if not exist |D:\Jarvo\program\current.json|"));
         assert!(!skrypt.contains('"'));
         assert!(skrypt.contains("$warunkowe[$s].Replace('|', $q)"));
         let argv = argv_sprzatania("skrypt");
@@ -4188,7 +4033,12 @@ mod testy {
             root: PathBuf::from("/"),
             ..u.clone()
         };
-        assert!(zly_korzen_z(&korzen, &dom).unwrap().unwrap().contains("katalog główny dysku"));
+        assert!(
+            zly_korzen_z(&korzen, &dom)
+                .unwrap()
+                .unwrap()
+                .contains("katalog główny dysku")
+        );
         assert!(zly_korzen_z(&u, &u.root.join("podkatalog")).unwrap().is_some());
         assert!(!zainstalowane(&u));
         fs::create_dir_all(&u.program).unwrap();
@@ -4236,20 +4086,7 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         let pomin = HashSet::from([100]);
-        let wynik = skan_sladow(
-            &u,
-            &mut ot,
-            &mut z,
-            &s,
-            true,
-            &[],
-            &[],
-            &[],
-            &pomin,
-            Some(false),
-            None,
-        )
-        .unwrap();
+        let wynik = skan_sladow(&u, &mut ot, &mut z, &s, true, &[], &[], &[], &pomin, Some(false), None).unwrap();
         let slady = wynik["slady"].as_array().unwrap();
         let rodzaje: Vec<&str> = slady.iter().filter_map(|s| s["rodzaj"].as_str()).collect();
         assert!(rodzaje.contains(&"katalog"));
@@ -4295,10 +4132,7 @@ mod testy {
                 &mut z,
                 &s,
                 &mut log,
-                Opcje {
-                    wszystko,
-                    tak: true,
-                },
+                Opcje { wszystko, tak: true },
                 &mut noop(),
             )
             .unwrap();
@@ -4343,16 +4177,7 @@ mod testy {
             logi.push(t.to_owned());
             Ok(())
         };
-        let (kod, raport) = odinstaluj_z(
-            &u,
-            &mut ot,
-            &mut z,
-            &s,
-            &mut log,
-            Opcje::default(),
-            &mut noop(),
-        )
-        .unwrap();
+        let (kod, raport) = odinstaluj_z(&u, &mut ot, &mut z, &s, &mut log, Opcje::default(), &mut noop()).unwrap();
         assert_eq!(kod, 1);
         assert_eq!(raport["wynik"], json!("odmowa"));
         assert!(logi.iter().any(|l| l.contains("--yes")));
@@ -4393,16 +4218,7 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         let mut log = |_t: &str| Ok(());
-        let (kod, raport) = polecenie_z(
-            &u,
-            &mut ot,
-            &mut z,
-            &s,
-            &mut log,
-            Opcje::default(),
-            &mut noop(),
-        )
-        .unwrap();
+        let (kod, raport) = polecenie_z(&u, &mut ot, &mut z, &s, &mut log, Opcje::default(), &mut noop()).unwrap();
         assert_eq!(kod, 0);
         assert_eq!(raport["wynik"], json!("brak instalacji"));
     }
@@ -4457,8 +4273,7 @@ mod testy {
             None
         );
         assert_eq!(
-            python_w_korzeniu_z(&u, u.root.to_string_lossy().as_ref(), u.root.to_string_lossy().as_ref())
-                .unwrap(),
+            python_w_korzeniu_z(&u, u.root.to_string_lossy().as_ref(), u.root.to_string_lossy().as_ref()).unwrap(),
             None
         );
     }
@@ -4475,7 +4290,10 @@ mod testy {
         });
         let env: Map<String, Value> = env.as_object().unwrap().clone();
         let mut env_root = Map::new();
-        env_root.insert("JARVO_ROOT".to_owned(), Value::String(root.to_string_lossy().into_owned()));
+        env_root.insert(
+            "JARVO_ROOT".to_owned(),
+            Value::String(root.to_string_lossy().into_owned()),
+        );
         let u = sciezki::uklad(&EnvWartosci(&env_root)).unwrap();
         let dom = k.sciezka().join("dom");
         fs::create_dir_all(&dom).unwrap();
@@ -4529,11 +4347,7 @@ mod testy {
         assert!(ja.is_some(), "brak bieżącego procesu na liście");
         assert!(zyje_z(moj_pid, &mut noop()).unwrap());
 
-        let mut dziecko = Command::new("/bin/sh")
-            .arg("-c")
-            .arg("sleep 30")
-            .spawn()
-            .unwrap();
+        let mut dziecko = Command::new("/bin/sh").arg("-c").arg("sleep 30").spawn().unwrap();
         let pid = dziecko.id() as i32;
         assert!(zyje_z(pid, &mut noop()).unwrap());
         let proces = Proces {
@@ -4550,7 +4364,11 @@ mod testy {
 
         let mut env = Map::new();
         let (kod, tekst) = przechwyc_z(
-            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("printf out; exit 5")],
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf out; exit 5"),
+            ],
             &env,
             None,
             5.0,
@@ -4559,7 +4377,11 @@ mod testy {
         .unwrap();
         assert_eq!((kod, tekst.as_str()), (5, "out"));
         let (kod, tekst) = przechwyc_z(
-            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("sleep 5")],
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("sleep 5"),
+            ],
             &env,
             None,
             0.2,
@@ -4601,7 +4423,11 @@ mod testy {
         assert!(linie.iter().any(|l| l == "b"));
         assert!(linie.iter().any(|l| l == "err"));
         let pid = uruchom_odlaczony_z(
-            &[OsString::from("/bin/sh"), OsString::from("-c"), OsString::from("exit 0")],
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("exit 0"),
+            ],
             None,
         )
         .unwrap();
