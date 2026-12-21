@@ -916,7 +916,7 @@ impl rdzen::Sasiedzi for PySasiedzi {
         &self,
         u: &Uklad,
         env: &[(String, String)],
-    ) -> Result<(Vec<String>, Vec<(String, String)>, Option<PathBuf>), Blad> {
+    ) -> Result<rdzen::WynikPoleceniaKompilacji, Blad> {
         Python::attach(|py| {
             let u_py = uklad_do_py(py, u).map_err(|e| self.blad_tekstu(py, e))?;
             let env_py = dict_z_par(py, env).map_err(|e| self.blad_tekstu(py, e))?;
@@ -1880,10 +1880,10 @@ impl UslugaObj {
     }
 
     #[setter(gotowa)]
-    fn set_gotowa(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_gotowa(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(gotowa_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(gotowa_z_py(v.clone().unbind())),
+            _ => None,
         };
         let mut r = self.r.lock().unwrap_or_else(|e| e.into_inner());
         r.gotowa = f;
@@ -1911,10 +1911,10 @@ impl UslugaObj {
     }
 
     #[setter(przed_stopem)]
-    fn set_przed_stopem(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_przed_stopem(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(przed_stopem_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(przed_stopem_z_py(v.clone().unbind())),
+            _ => None,
         };
         self.r.lock().unwrap_or_else(|e| e.into_inner()).przed_stopem = f;
         Ok(())
@@ -1930,10 +1930,10 @@ impl UslugaObj {
     }
 
     #[setter(powod_postoju)]
-    fn set_powod_postoju(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_powod_postoju(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(powod_postoju_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(powod_postoju_z_py(v.clone().unbind())),
+            _ => None,
         };
         self.r.lock().unwrap_or_else(|e| e.into_inner()).powod_postoju = f;
         Ok(())
@@ -1979,10 +1979,10 @@ impl UslugaObj {
     }
 
     #[setter(wlaczona)]
-    fn set_wlaczona(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_wlaczona(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(wlaczona_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(wlaczona_z_py(v.clone().unbind())),
+            _ => None,
         };
         self.r.lock().unwrap_or_else(|e| e.into_inner()).wlaczona = f;
         Ok(())
@@ -1998,10 +1998,10 @@ impl UslugaObj {
     }
 
     #[setter(przygotuj)]
-    fn set_przygotuj(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_przygotuj(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(przygotuj_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(przygotuj_z_py(v.clone().unbind())),
+            _ => None,
         };
         self.r.lock().unwrap_or_else(|e| e.into_inner()).przygotuj = f;
         Ok(())
@@ -2017,10 +2017,10 @@ impl UslugaObj {
     }
 
     #[setter(samonaprawa)]
-    fn set_samonaprawa(&self, v: Option<Py<PyAny>>) -> PyResult<()> {
+    fn set_samonaprawa(&self, v: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let f = match v {
-            Some(v) => Some(samonaprawa_z_py(v)),
-            None => None,
+            Some(v) if !v.is_none() => Some(samonaprawa_z_py(v.clone().unbind())),
+            _ => None,
         };
         self.r.lock().unwrap_or_else(|e| e.into_inner()).samonaprawa = f;
         Ok(())
@@ -2204,7 +2204,7 @@ impl NadzorcaObj {
             stany_py.push((nazwa, element.unbind()));
         }
         let dziennik_log = nowy_dziennik_py(py, &u.logi.join("nadzorca.log"), log_max, log_kopie)?;
-        let log_zewn: Option<Arc<dyn Fn(&str) + Send + Sync>> = match log {
+        let log_zewn: rdzen::LogZewnetrzny = match log {
             Some(l) if !l.is_none() => {
                 let obj = l.clone().unbind();
                 Some(Arc::new(move |tekst: &str| {
@@ -2218,21 +2218,20 @@ impl NadzorcaObj {
         let self_cell = Arc::new(Mutex::new(None::<Py<PyAny>>));
         let z_obsluz = z.clone();
         let cell_obsluz = self_cell.clone();
-        let obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync> =
-            Arc::new(move |zadanie: Value| -> Result<Value, Blad> {
-                let self_py = cell_obsluz.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let Some(self_py) = self_py else {
-                    return Err(Blad::komunikat(Rodzaj::Nadzorca, "nadzorca bez obiektu Pythona"));
-                };
-                Python::attach(|py| {
-                    let zadanie_py = z_json(py, &zadanie).map_err(|e| z_obsluz.blad_tekstu(py, e))?;
-                    let odp = self_py
-                        .bind(py)
-                        .call_method1("_obsluz", (zadanie_py,))
-                        .map_err(|e| z_obsluz.blad_tekstu(py, e))?;
-                    wartosc_py(&odp).map_err(|e| z_obsluz.blad_tekstu(py, e))
-                })
-            });
+        let obsluz: rdzen::FunkcjaObslugi = Arc::new(move |zadanie: Value| -> Result<Value, Blad> {
+            let self_py = cell_obsluz.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let Some(self_py) = self_py else {
+                return Err(Blad::komunikat(Rodzaj::Nadzorca, "nadzorca bez obiektu Pythona"));
+            };
+            Python::attach(|py| {
+                let zadanie_py = z_json(py, &zadanie).map_err(|e| z_obsluz.blad_tekstu(py, e))?;
+                let odp = self_py
+                    .bind(py)
+                    .call_method1("_obsluz", (zadanie_py,))
+                    .map_err(|e| z_obsluz.blad_tekstu(py, e))?;
+                wartosc_py(&odp).map_err(|e| z_obsluz.blad_tekstu(py, e))
+            })
+        });
         let cfg = rdzen::Konfiguracja {
             przerwa_restartu,
             przerwa_min,

@@ -56,6 +56,15 @@ pub const MAKS_WIADOMOSCI: usize = 1 << 20;
 pub const LIMIT_ROZMOWY: f64 = 10.0;
 pub const TAKT_KANALU: f64 = 0.5;
 pub const ADRES_LAMY: &str = "http://127.0.0.1:8080/v1";
+/// Funkcja logu (w wiązaniu: wywołanie Pythona).
+pub type FunkcjaLogu = Arc<dyn Fn(&str) + Send + Sync>;
+/// Zewnętrzny log nadzorcy (opcjonalny).
+pub type LogZewnetrzny = Option<FunkcjaLogu>;
+/// Obsługa polecenia z kanału sterowania.
+pub type FunkcjaObslugi = Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>;
+/// (argv, środowisko, katalog roboczy) kompilacji skarbca.
+pub type WynikPoleceniaKompilacji = (Vec<String>, Vec<(String, String)>, Option<PathBuf>);
+
 pub const KOD_CTRL_BREAK: &str = "import ctypes,sys\n\
 k=ctypes.WinDLL('kernel32',use_last_error=True)\n\
 p=int(sys.argv[1])\n\
@@ -980,8 +989,8 @@ pub struct KanalCore {
     pub koniec: Arc<Zdarzenie>,
     rozmowy: Mutex<Vec<JoinHandle<()>>>,
     zaleznosci: Arc<dyn KanalZaleznosci>,
-    obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>,
-    log: Arc<dyn Fn(&str) + Send + Sync>,
+    obsluz: FunkcjaObslugi,
+    log: FunkcjaLogu,
     katalog_stanu: PathBuf,
 }
 
@@ -1001,8 +1010,8 @@ impl KanalCore {
         rodzina: String,
         plik_klucza: PathBuf,
         zaleznosci: Arc<dyn KanalZaleznosci>,
-        obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>,
-        log: Arc<dyn Fn(&str) + Send + Sync>,
+        obsluz: FunkcjaObslugi,
+        log: FunkcjaLogu,
         katalog_stanu: PathBuf,
     ) -> Arc<Self> {
         Arc::new(KanalCore {
@@ -2594,7 +2603,7 @@ pub trait Sasiedzi: Send + Sync {
         &self,
         u: &Uklad,
         env: &[(String, String)],
-    ) -> Result<(Vec<String>, Vec<(String, String)>, Option<PathBuf>), Blad>;
+    ) -> Result<WynikPoleceniaKompilacji, Blad>;
     fn wiedza_opis_kompilacji(&self, u: &Uklad, kod: i32) -> Result<String, Blad>;
     fn wiedza_rutyny_czekaja(&self, u: &Uklad) -> Result<bool, Blad>;
     fn wiedza_wlacz_po_mozgu(&self, u: &Uklad, env: &[(String, String)]) -> Result<Option<Value>, Blad>;
@@ -2698,7 +2707,7 @@ pub fn usluga_wektorow(
         .and_then(Value::as_str)
         .unwrap_or("");
     let model = narz
-        .get(&format!("model-{MODEL_WEKTOROW}"))
+        .get(format!("model-{MODEL_WEKTOROW}"))
         .and_then(|v| v.get("katalog"))
         .and_then(Value::as_str)
         .unwrap_or("");
@@ -3170,14 +3179,14 @@ struct Sterowanie {
     blad_rutyn: Mutex<Option<String>>,
     blad_briefow: Mutex<Option<String>>,
     breakaway: AtomicBool,
-    log_zewn: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    log_zewn: LogZewnetrzny,
     dziennik: Arc<dyn Dziennik>,
     blokada_logu: Mutex<()>,
     plik_stanu: PathBuf,
     sasiedzi: Arc<dyn Sasiedzi>,
     procesy: Arc<dyn Procesy>,
     kanal_zaleznosci: Arc<dyn KanalZaleznosci>,
-    obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>,
+    obsluz: FunkcjaObslugi,
 }
 
 /// Wejście konstruktora nadzorcy.
@@ -3187,11 +3196,11 @@ pub struct WejscieNadzorcy {
     pub dziennik: Arc<dyn Dziennik>,
     pub env: Vec<(String, String)>,
     pub cfg: Konfiguracja,
-    pub log_zewn: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    pub log_zewn: LogZewnetrzny,
     pub sasiedzi: Arc<dyn Sasiedzi>,
     pub procesy: Arc<dyn Procesy>,
     pub kanal_zaleznosci: Arc<dyn KanalZaleznosci>,
-    pub obsluz: Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync>,
+    pub obsluz: FunkcjaObslugi,
 }
 
 impl std::fmt::Debug for WejscieNadzorcy {
@@ -5015,7 +5024,7 @@ mod testy {
             &self,
             _u: &Uklad,
             _env: &[(String, String)],
-        ) -> Result<(Vec<String>, Vec<(String, String)>, Option<PathBuf>), Blad> {
+        ) -> Result<WynikPoleceniaKompilacji, Blad> {
             Ok((Vec::new(), Vec::new(), None))
         }
 
@@ -5210,13 +5219,13 @@ mod testy {
         let d = DziennikPlik::nowy(&p, 100, 2);
         let mut f = d.otworz().unwrap();
         let plik = f.downcast_mut::<File>().unwrap();
-        plik.write_all(&vec![b'a'; 150]).unwrap();
+        plik.write_all(&[b'a'; 150]).unwrap();
         assert!(d.rotuj(false).unwrap());
         plik.write_all(&[b'b'; 10]).unwrap();
         assert_eq!(fs::read(&p).unwrap(), vec![b'b'; 10]);
         assert_eq!(fs::read(p.with_file_name("x.log.1")).unwrap(), vec![b'a'; 150]);
         assert!(!d.rotuj(false).unwrap());
-        plik.write_all(&vec![b'c'; 95]).unwrap();
+        plik.write_all(&[b'c'; 95]).unwrap();
         assert!(d.rotuj(false).unwrap());
         assert!(d.rotuj(true).unwrap());
         plik.write_all(b"d").unwrap();
@@ -5323,11 +5332,14 @@ mod testy {
         let gniazdo = dane.join("gateway.sock");
         let listener = UnixListener::bind(&gniazdo).unwrap();
         let watek = thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                let mut bufor = [0u8; 1024];
-                let _ = s.read(&mut bufor);
-                let odp = serde_json::json!({"ok": true, "protocol": 1, "result": {"kind": "gateway", "pid": 4242}});
-                let _ = s.write_all(format!("{odp}\n").as_bytes());
+            for _ in 0..2 {
+                if let Ok((mut s, _)) = listener.accept() {
+                    let mut bufor = [0u8; 1024];
+                    let _ = s.read(&mut bufor);
+                    let odp =
+                        serde_json::json!({"ok": true, "protocol": 1, "result": {"kind": "gateway", "pid": 4242}});
+                    let _ = s.write_all(format!("{odp}\n").as_bytes());
+                }
             }
         });
         assert_eq!(
