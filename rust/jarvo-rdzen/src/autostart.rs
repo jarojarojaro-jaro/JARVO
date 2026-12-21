@@ -10,13 +10,14 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::prawdziwa;
+use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
+use crate::fundament::sen_z_przerwaniem;
+use crate::fundament::tekst::linie as linie_pythona;
 use crate::otoczenie::{Bez, Otoczenie};
 use crate::przenosne;
 use crate::sciezki::{self, LINUX, MACOS, Uklad, WINDOWS};
@@ -78,18 +79,6 @@ pub const XDG: [(&str, &[&str]); 4] = [
 /// Wzór nazwy zmiennej środowiska.
 pub const WZOR_NAZWA_ZMIENNEJ: &str = r"[A-Za-z_][A-Za-z0-9_]*";
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for e in elementy {
-        wynik.push(e);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
 fn tekst(p: &Path) -> String {
     zmiany_hosta::sciezka_tekst(&system::pathlib(p.as_os_str()))
 }
@@ -106,7 +95,7 @@ fn dom_sciezka(dom: Option<&Path>) -> Result<PathBuf, Blad> {
 }
 
 fn wartosc_tekst(v: &Value) -> String {
-    crate::manifest::tekst_pythona(v)
+    tekst_pythona(v)
 }
 
 fn blad_autostartu(tekst: impl Into<String>) -> Blad {
@@ -124,7 +113,7 @@ fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", crate::manifest::typ_pythona(inne)),
+            format!("'{}' object is not subscriptable", typ_pythona(inne)),
         )),
     }
 }
@@ -134,7 +123,7 @@ fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
         Value::String(s) => Ok(s),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("expected str, got {}", crate::manifest::typ_pythona(inne)),
+            format!("expected str, got {}", typ_pythona(inne)),
         )),
     }
 }
@@ -159,20 +148,20 @@ fn napisy_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
                 Value::String(s) => Ok(s.clone()),
                 inne => Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!("expected str, got {}", crate::manifest::typ_pythona(inne)),
+                    format!("expected str, got {}", typ_pythona(inne)),
                 )),
             })
             .collect(),
         Some(inne) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", crate::manifest::typ_pythona(inne)),
+            format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
     }
 }
 
 /// Pierwszy niepusty wiersz wyjścia programu, do komunikatu (najwyżej 300 znaków).
 pub fn linia(tekst: &str) -> String {
-    for w in tekst.lines() {
+    for w in linie_pythona(tekst) {
         let s = system::py_strip(w);
         if !s.is_empty() {
             return s.chars().take(300).collect();
@@ -908,6 +897,32 @@ fn lokalna_nazwa(tag: &str) -> &str {
     tag.rsplit(':').next().unwrap_or(tag)
 }
 
+/// Koniec deklaracji `<!...>` z DTD, także z wewnętrznym podzbiorem `[ ... ]` i cudzysłowami.
+fn pomin_deklaracje(s: &str, start: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = start + 2;
+    let mut cudzyslow = None;
+    let mut glebokosc = 0usize;
+    while i < b.len() {
+        let c = b[i];
+        if let Some(q) = cudzyslow {
+            if c == q {
+                cudzyslow = None;
+            }
+        } else if c == b'"' || c == b'\'' {
+            cudzyslow = Some(c);
+        } else if c == b'[' {
+            glebokosc += 1;
+        } else if c == b']' {
+            glebokosc = glebokosc.saturating_sub(1);
+        } else if c == b'>' && glebokosc == 0 {
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
 fn parsuj_xml(tekst: &str) -> Result<Element, ()> {
     let s = tekst.trim_start_matches('\u{feff}');
     let b = s.as_bytes();
@@ -946,7 +961,7 @@ fn parsuj_xml(tekst: &str) -> Result<Element, ()> {
             continue;
         }
         if s[i..].starts_with("<!") {
-            i += s[i..].find('>').ok_or(())? + 1;
+            i = pomin_deklaracje(s, i).ok_or(())?;
             continue;
         }
         let mut koniec = i + 1;
@@ -1657,7 +1672,7 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) -> Result<(), Bl
         Value::Number(_) => {
             out.push_str(&wciecie);
             out.push_str("<integer>");
-            out.push_str(&crate::manifest::tekst_pythona(v));
+            out.push_str(&tekst_pythona(v));
             out.push_str("</integer>");
         }
         Value::Array(lista) => {
@@ -1743,19 +1758,7 @@ pub fn plist_agenta(
 }
 
 fn spij(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    if !sekundy.is_finite() || sekundy <= 0.0 {
-        return Ok(());
-    }
-    let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
-    loop {
-        let teraz = Instant::now();
-        if teraz >= koniec {
-            return Ok(());
-        }
-        przerwanie().map_err(Blad::bez_sciezki)?;
-        let zostalo = koniec.saturating_duration_since(teraz);
-        thread::sleep(zostalo.min(Duration::from_millis(10)));
-    }
+    sen_z_przerwaniem(sekundy, przerwanie)
 }
 
 /// `_bootstrap`: launchctl bootstrap z ponawianiem i przerwą.
@@ -2387,10 +2390,7 @@ pub fn usun_jednostke<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, plik: &Path, 
         "--now".into(),
         nazwa.to_owned(),
     ])?;
-    let link = zlacz_wiele(
-        &system::pathlib(plik.parent().unwrap_or(Path::new(".")).as_os_str()),
-        &["default.target.wants", nazwa],
-    );
+    let link = zlacz_wiele(&rodzic_pathlib(plik), &["default.target.wants", nazwa]);
     if link.is_symlink() {
         fs::remove_file(&link).map_err(|e| E::from(Blad::systemu(e, &link)))?;
     }
@@ -2939,6 +2939,12 @@ mod testy {
         let xml = String::from_utf8(dane).unwrap();
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(xml.contains("<key>Label</key>") && xml.contains("<string>pl.jarvo.nadzorca</string>"));
+        let dtd = "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">";
+        let z_dtd = xml.replace(
+            dtd,
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\" [<!ENTITY x \"y\">]>",
+        );
+        assert_eq!(plist_label(z_dtd.as_bytes()).as_deref(), Some(ETYKIETA));
         assert!(xml.contains("<key>RunAtLoad</key>\n\t<true/>"));
         assert!(!xml.contains("EnvironmentVariables"));
         let zle = vec![("ZŁA NAZWA".to_owned(), "x".to_owned())];
