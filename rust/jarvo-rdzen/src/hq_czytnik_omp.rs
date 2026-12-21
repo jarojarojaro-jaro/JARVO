@@ -2338,12 +2338,10 @@ mod testy {
                 "klucz": null
             })]
         );
-        let limit = format!(
-            "Wiadomości od właściciela (telegram). Zrób je.\n\n<memory-context>\n## Wiedza\n</memory-context>\n\n\
-             [Telegram · gpu · 2026-11-22 10:00:00 · wiadomość 1/1]\nlink"
-        );
+        let limit = "Wiadomości od właściciela (telegram). Zrób je.\n\n<memory-context>\n## Wiedza\n</memory-context>\n\n\
+             [Telegram · gpu · 2026-11-22 10:00:00 · wiadomość 1/1]\nlink";
         assert_eq!(
-            bloki_obwiedni(&limit),
+            bloki_obwiedni(limit),
             vec![json!({"zrodlo": "telegram", "tekst": "link", "klucz": null})]
         );
     }
@@ -3221,7 +3219,7 @@ mod testy {
         let klucz = p.to_string_lossy().into_owned();
         let _ = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         assert!(cz.stan(&klucz).is_some());
-        cz.zapomnij_klucze(&[klucz.clone()]);
+        cz.zapomnij_klucze(std::slice::from_ref(&klucz));
         assert!(cz.stan(&klucz).is_none());
         let _ = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         cz.zapomnij_wszystko();
