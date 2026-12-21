@@ -1383,7 +1383,7 @@ fn blokady_z(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<Arc<Mut
 
 #[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "_SesjaCore")]
 struct SesjaPy {
-    core: rdzen::SesjaRdzen<PySwiat>,
+    core: Arc<rdzen::SesjaRdzen<PySwiat>>,
 }
 
 #[pymethods]
@@ -1392,7 +1392,7 @@ impl SesjaPy {
     fn new(w: &Bound<'_, PyAny>) -> PyResult<Self> {
         let w = PyObiekt(w.clone().unbind());
         let core = rdzen::SesjaRdzen::nowy(&PySwiat, &w).map_err(|e| e.0)?;
-        Ok(SesjaPy { core })
+        Ok(SesjaPy { core: Arc::new(core) })
     }
 
     #[pyo3(signature = (tura=false))]
@@ -1556,10 +1556,10 @@ impl SesjaPy {
         self.core.zwolnij(&PySwiat).map_err(|e| e.0)
     }
 
-    fn petla(slf: &Bound<'_, Self>) -> PyResult<i32> {
+    fn petla(slf: &Bound<'_, Self>, py: Python<'_>) -> PyResult<i32> {
         let ja = PyObiekt(slf.as_any().clone().unbind());
-        let b = slf.borrow();
-        b.core.petla(&PySwiat, &ja).map_err(|e| e.0)
+        let core = slf.borrow().core.clone();
+        py.detach(|| core.petla(&PySwiat, &ja)).map_err(|e| e.0)
     }
 
     #[getter]
@@ -1695,6 +1695,38 @@ impl SesjaPy {
 
 // ---------------------------------------------------------------- Rpc (rdzeń)
 
+fn z_przerwaniem_detach<T, E>(
+    py: Python<'_>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, E> + Send,
+) -> PyResult<T>
+where
+    E: Into<BladWywolania>,
+{
+    let mut blad_py: Option<Py<PyBaseException>> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie = || -> io::Result<()> {
+            match Python::attach(|py| py.check_signals()) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    blad_py = Some(Python::attach(|py| e.into_value(py)));
+                    Err(io::Error::from(io::ErrorKind::Interrupted))
+                }
+            }
+        };
+        f(&mut przerwanie)
+    });
+    match wynik {
+        Ok(v) => Ok(v),
+        Err(e) => match blad_py {
+            Some(wartosc) => {
+                let pe = Python::attach(|py| PyErr::from_value(wartosc.into_bound(py).into_any()));
+                Err(pe)
+            }
+            None => Err(e.into().0),
+        },
+    }
+}
+
 fn z_przerwaniem<T, E>(
     py: Python<'_>,
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, E>,
@@ -1726,7 +1758,7 @@ where
 
 #[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "_RpcCore")]
 struct RpcPy {
-    core: rdzen::RpcRdzen<PySwiat>,
+    core: Arc<rdzen::RpcRdzen<PySwiat>>,
 }
 
 #[pymethods]
@@ -1735,7 +1767,7 @@ impl RpcPy {
     fn new(w: &Bound<'_, PyAny>) -> PyResult<Self> {
         let w = PyObiekt(w.clone().unbind());
         let core = rdzen::RpcRdzen::nowy(&PySwiat, &w).map_err(|e| e.0)?;
-        Ok(RpcPy { core })
+        Ok(RpcPy { core: Arc::new(core) })
     }
 
     fn ramka(&self, d: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -1749,7 +1781,8 @@ impl RpcPy {
     }
 
     fn nastepne<'py>(&self, py: Python<'py>, czas: f64) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let wynik = z_przerwaniem(py, |przerwanie| self.core.nastepne(czas, przerwanie))?;
+        let core = self.core.clone();
+        let wynik = z_przerwaniem_detach(py, move |przerwanie| core.nastepne(czas, przerwanie))?;
         match wynik {
             Some(v) => Ok(Some(z_json(py, &v)?)),
             None => Ok(None),
@@ -1765,13 +1798,16 @@ impl RpcPy {
     }
 
     fn kod(&self, py: Python<'_>) -> PyResult<i32> {
-        z_przerwaniem(py, |przerwanie| self.core.kod(&PySwiat, przerwanie))
+        let core = self.core.clone();
+        z_przerwaniem_detach(py, move |przerwanie| core.kod(&PySwiat, przerwanie))
     }
 
     #[pyo3(signature = (szybko=false, dlaczego="koniec pracy skrzynki"))]
     fn zamknij(&self, py: Python<'_>, szybko: bool, dlaczego: &str) -> PyResult<()> {
-        z_przerwaniem(py, |przerwanie| {
-            self.core.zamknij(&PySwiat, szybko, dlaczego, przerwanie)
+        let core = self.core.clone();
+        let dlaczego = dlaczego.to_owned();
+        z_przerwaniem_detach(py, move |przerwanie| {
+            core.zamknij(&PySwiat, szybko, &dlaczego, przerwanie)
         })
     }
 
