@@ -436,8 +436,38 @@ fn prawdziwa(v: &Value) -> bool {
     }
 }
 
+fn wymagany<'a>(obiekt: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
+    match obiekt {
+        Value::Object(mapa) => mapa
+            .get(klucz)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
+        Value::Array(_) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "list indices must be integers or slices, not str",
+        )),
+        Value::String(_) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "string indices must be integers, not 'str'",
+        )),
+        inne => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("'{}' object is not subscriptable", typ_pythona(inne)),
+        )),
+    }
+}
+
+fn pobierz<'a>(obiekt: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
+    match obiekt {
+        Value::Object(mapa) => Ok(mapa.get(klucz)),
+        inne => Err(Blad::komunikat(
+            Rodzaj::BrakAtrybutu,
+            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
+        )),
+    }
+}
+
 /// Operacje na wartościach wierszy „Czeka na Ciebie” (w rdzeniu `Value`, w wiązaniu obiekty Pythona).
-pub trait OperacjeCzeka {
+pub trait OperacjeCzeka: Sized {
     type Wartosc;
     type Blad;
 
@@ -463,10 +493,7 @@ pub trait OperacjeCzeka {
 }
 
 /// Wiersz „Czeka na Ciebie” z wiersza rozmowy (`zgoda` → „zobacz”, reszta → „napraw”).
-pub fn wiersz_czeka_ogolne<O: OperacjeCzeka>(
-    op: &mut O,
-    r: &O::Wartosc,
-) -> Result<O::Wartosc, O::Blad> {
+pub fn wiersz_czeka_ogolne<O: OperacjeCzeka>(op: &mut O, r: &O::Wartosc) -> Result<O::Wartosc, O::Blad> {
     let rodzaj = op.pobierz(r, "rodzaj")?;
     let agent = op.pobierz(r, "agent")?;
     let watek = op.pobierz(r, "watek")?;
@@ -541,15 +568,19 @@ pub fn czeka_wiersze_ogolne<O: OperacjeCzeka>(
             op.pusty()?
         };
         let at = op.pobierz_get(pierwsze, "since")?;
+        let rodzaj_wiersza = op.napis("decyzja")?;
+        let watek_wiersza = op.nic()?;
+        let liczba_wiersza = op.liczba(liczba as i64)?;
+        let akcja_wiersza = op.napis("zobacz")?;
         let wiersz = op.slownik(vec![
-            ("rodzaj", op.napis("decyzja")?),
+            ("rodzaj", rodzaj_wiersza),
             ("agent", agent),
-            ("watek", op.nic()?),
+            ("watek", watek_wiersza),
             ("przebieg", przebieg),
             ("tytul", tytul),
             ("at", at),
-            ("liczba", op.liczba(liczba as i64)?),
-            ("akcja", op.napis("zobacz")?),
+            ("liczba", liczba_wiersza),
+            ("akcja", akcja_wiersza),
         ])?;
         wynik.push(wiersz);
     }
@@ -995,6 +1026,15 @@ pub trait OperacjeReakcji: ZrodlaRankingu<Blad = BladPodpowiedzi> {
     fn dane_json(&mut self) -> Result<String, BladPodpowiedzi>;
 }
 
+/// Dane jednej reakcji dla `reakcja_ogolna`.
+#[derive(Debug, Clone, Copy)]
+pub struct WejscieReakcji<'a> {
+    pub pid: &'a str,
+    pub rodzaj: &'a str,
+    pub klucz: Option<&'a str>,
+    pub teraz: f64,
+}
+
 /// Baza `nawyki.db` etapu N0: odczyt `start` niczego nie zapisuje, reakcja zakłada wiersz podpowiedzi.
 #[derive(Debug)]
 pub struct Nawyki {
@@ -1015,10 +1055,7 @@ impl Nawyki {
 
     /// Ścieżka bazy (postać `pathlib.Path`).
     pub fn sciezka(&self) -> PathBuf {
-        self.sciezka
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.sciezka.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Ustawia ścieżkę bazy (odpowiednik zapisywalnego `sciezka` w Pythonie).
@@ -1308,20 +1345,27 @@ impl Nawyki {
         let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
         self.schemat(&mut *zegar, &mut *przerwanie)?;
         let mut op = OperacjeReakcjiStale { dane_json };
-        self.reakcja_ogolna(&mut op, pid, rodzaj, klucz, teraz, &mut *zegar, &mut *przerwanie)
+        let wejscie = WejscieReakcji {
+            pid,
+            rodzaj,
+            klucz,
+            teraz,
+        };
+        self.reakcja_ogolna(&mut op, wejscie, &mut *zegar, &mut *przerwanie)
     }
 
     /// Zapis reakcji z wartościami i funkcjami z modułu (schemat zakłada wywołujący przed otwarciem bazy).
     pub fn reakcja_ogolna<O: OperacjeReakcji>(
         &self,
         op: &mut O,
-        pid: &str,
-        rodzaj: &str,
-        klucz: Option<&str>,
-        teraz: f64,
+        wejscie: WejscieReakcji<'_>,
         zegar: &mut dyn FnMut() -> Result<f64, Blad>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<bool, BladPodpowiedzi> {
+        let pid = wejscie.pid;
+        let rodzaj = wejscie.rodzaj;
+        let klucz = wejscie.klucz;
+        let teraz = wejscie.teraz;
         let sciezka = self.sciezka();
         let conn = z_busy(
             || {
@@ -1960,5 +2004,44 @@ mod testy {
         let wynik = z_busy(|| drugie.execute("INSERT INTO x VALUES (1)", []), &mut przerwanie);
         assert!(matches!(wynik, Err(BladPodpowiedzi::Rdzen(Blad::System { .. }))));
         drop(pierwsze);
+    }
+
+    #[test]
+    fn wyniki_ranking_i_zakazy() {
+        let id_a = id_startera("strona");
+        let id_b = id_startera("klienci");
+        let reakcje = vec![
+            (id_a.clone(), "kliknieta".to_owned(), 100.0),
+            (id_a.clone(), "odrzucona".to_owned(), 50.0),
+            (id_b.clone(), "pokazana".to_owned(), 90.0),
+        ];
+        let podpowiedzi = vec![(id_b.clone(), "zakazana".to_owned())];
+        let zakazy = vec!["start:strona".to_owned()];
+        let ids = vec![id_a.clone(), id_b.clone()];
+        let wyniki = oblicz_wyniki_wew(&reakcje, &podpowiedzi, &zakazy, &ids, 120.0);
+        assert_eq!(wyniki.lista.len(), 2);
+        let a = &wyniki.lista[0].1;
+        assert!(a.zakazany && a.klikniecia == 1 && a.odrzucenia == 1);
+        let b = &wyniki.lista[1].1;
+        assert!(b.zakazany && b.klikniecia == 0 && b.odrzucenia == 0);
+        let waga_pokazanej = waga(120.0 - 90.0);
+        assert!((wyniki.typ.2 - waga_pokazanej).abs() < 1e-12);
+        assert!(wyniki.typ.0 > PRIORY_START.0);
+        assert!(wyniki.typ.1 > PRIORY_START.1);
+    }
+
+    #[test]
+    fn sciezka_i_gotowa_zapiswalne() {
+        let katalog = Katalog::nowy();
+        let p1 = katalog.sciezka().join("a.db");
+        let p2 = katalog.sciezka().join("b.db");
+        let n = Nawyki::new(&p1);
+        assert!(!n.gotowa());
+        n.ustaw_gotowa(true);
+        assert!(n.gotowa());
+        n.ustaw_gotowa(false);
+        assert!(!n.gotowa());
+        n.ustaw_sciezke(&p2);
+        assert_eq!(n.sciezka(), system::pathlib(p2.as_os_str()));
     }
 }

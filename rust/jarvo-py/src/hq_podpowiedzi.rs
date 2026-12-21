@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use jarvo_rdzen::hq_podpowiedzi as rdzen;
 use jarvo_rdzen::hq_podpowiedzi::{
-    BladPodpowiedzi, OperacjeCzeka, OperacjeReakcji, OperacjeStartu, StarterDane, ZrodlaRankingu,
+    BladPodpowiedzi, OperacjeCzeka, OperacjeReakcji, OperacjeStartu, StarterDane, WejscieReakcji, ZrodlaRankingu,
 };
 use jarvo_rdzen::{Blad, Rodzaj};
 use pyo3::exceptions::{PyException, PyRuntimeError, PyValueError, PyZeroDivisionError};
@@ -464,9 +464,7 @@ impl OperacjeStartu for OperacjeStartuPy<'_> {
     type Wyjscie = Py<PyAny>;
 
     fn budzet(&mut self) -> Result<i64, BladPodpowiedzi> {
-        self.zrodla
-            .k
-            .z_pythonem(|py| attr(py, "BUDZET")?.extract::<i64>())
+        self.zrodla.k.z_pythonem(|py| attr(py, "BUDZET")?.extract::<i64>())
     }
 
     fn startery_maks(&mut self) -> Result<i64, BladPodpowiedzi> {
@@ -476,15 +474,11 @@ impl OperacjeStartu for OperacjeStartuPy<'_> {
     }
 
     fn uspienie_s(&mut self) -> Result<f64, BladPodpowiedzi> {
-        self.zrodla
-            .k
-            .z_pythonem(|py| attr(py, "USPIENIE_S")?.extract::<f64>())
+        self.zrodla.k.z_pythonem(|py| attr(py, "USPIENIE_S")?.extract::<f64>())
     }
 
     fn prog(&mut self) -> Result<f64, BladPodpowiedzi> {
-        self.zrodla
-            .k
-            .z_pythonem(|py| attr(py, "PROG")?.extract::<f64>())
+        self.zrodla.k.z_pythonem(|py| attr(py, "PROG")?.extract::<f64>())
     }
 
     fn klucz(&mut self, s: &Py<PyAny>) -> Result<String, BladPodpowiedzi> {
@@ -525,10 +519,7 @@ impl OperacjeCzeka for OperacjeCzekaPy<'_> {
     }
 
     fn pobierz_get(&mut self, obiekt: &Py<PyAny>, klucz: &str) -> PyResult<Py<PyAny>> {
-        Ok(obiekt
-            .bind(self.py)
-            .call_method1("get", (klucz,))?
-            .unbind())
+        Ok(obiekt.bind(self.py).call_method1("get", (klucz,))?.unbind())
     }
 
     fn prawda(&mut self, x: &Py<PyAny>) -> PyResult<bool> {
@@ -538,19 +529,13 @@ impl OperacjeCzeka for OperacjeCzekaPy<'_> {
     fn rowna(&mut self, x: &Py<PyAny>, tekst: &str) -> PyResult<bool> {
         let operator = self.py.import("operator")?;
         let drugi = PyString::new(self.py, tekst);
-        operator
-            .getattr("eq")?
-            .call1((x.bind(self.py), drugi))?
-            .is_truthy()
+        operator.getattr("eq")?.call1((x.bind(self.py), drugi))?.is_truthy()
     }
 
     fn nierowna(&mut self, x: &Py<PyAny>, tekst: &str) -> PyResult<bool> {
         let operator = self.py.import("operator")?;
         let drugi = PyString::new(self.py, tekst);
-        operator
-            .getattr("ne")?
-            .call1((x.bind(self.py), drugi))?
-            .is_truthy()
+        operator.getattr("ne")?.call1((x.bind(self.py), drugi))?.is_truthy()
     }
 
     fn tekst(&mut self, x: &Py<PyAny>) -> PyResult<Py<PyAny>> {
@@ -562,10 +547,7 @@ impl OperacjeCzeka for OperacjeCzekaPy<'_> {
         let sformatowany = format.call1((x.bind(self.py), ""))?;
         let prefiks = PyString::new(self.py, "d:");
         let operator = self.py.import("operator")?;
-        Ok(operator
-            .getattr("add")?
-            .call1((prefiks, sformatowany))?
-            .unbind())
+        Ok(operator.getattr("add")?.call1((prefiks, sformatowany))?.unbind())
     }
 
     fn pusty(&mut self) -> PyResult<Py<PyAny>> {
@@ -626,10 +608,7 @@ fn schemat_pod_zamkiem(
         let ok = k.z_pythonem(|py| {
             let kwargs = PyDict::new(py);
             kwargs.set_item("blocking", false)?;
-            lock_obj
-                .bind(py)
-                .call_method("acquire", (), Some(&kwargs))?
-                .is_truthy()
+            lock_obj.bind(py).call_method("acquire", (), Some(&kwargs))?.is_truthy()
         })?;
         if ok {
             break;
@@ -702,10 +681,7 @@ impl Nawyki {
 
     #[getter]
     fn sciezka(&self, py: Python<'_>) -> Py<PyAny> {
-        self.sciezka
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py)
+        self.sciezka.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py)
     }
 
     #[setter(sciezka)]
@@ -715,10 +691,7 @@ impl Nawyki {
 
     #[getter]
     fn zegar(&self, py: Python<'_>) -> Py<PyAny> {
-        self.zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py)
+        self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py)
     }
 
     #[setter(zegar)]
@@ -728,10 +701,7 @@ impl Nawyki {
 
     #[getter]
     fn _gotowa(&self, py: Python<'_>) -> Py<PyAny> {
-        self.gotowa
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py)
+        self.gotowa.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py)
     }
 
     #[setter(_gotowa)]
@@ -741,10 +711,7 @@ impl Nawyki {
 
     #[getter]
     fn _lock(&self, py: Python<'_>) -> Py<PyAny> {
-        self.lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py)
+        self.lock.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py)
     }
 
     #[setter(_lock)]
@@ -754,12 +721,7 @@ impl Nawyki {
 
     /// Startery do pokazania (tylko odczyt): `{tryb, podpowiedzi, wersja}`.
     #[pyo3(signature = (agenci, *, czeka=0))]
-    fn start<'py>(
-        &self,
-        py: Python<'py>,
-        agenci: &Bound<'py, PyAny>,
-        czeka: i64,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    fn start<'py>(&self, py: Python<'py>, agenci: &Bound<'py, PyAny>, czeka: i64) -> PyResult<Bound<'py, PyAny>> {
         let floty = py.import("builtins")?.getattr("set")?.call1((agenci,))?;
         let startery = attr(py, "STARTERY")?;
         let mut lista_st = Vec::new();
@@ -772,11 +734,7 @@ impl Nawyki {
         }
         let rdzen = self.rdzen.clone();
         let sciezka = self.sciezka.clone();
-        let zegar = self
-            .zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let zegar = self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         let wynik = uruchom(py, &zegar, move |k| {
             let path = k.z_pythonem(|py| {
                 let obj = sciezka.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
@@ -818,11 +776,7 @@ impl Nawyki {
         let sciezka = self.sciezka.clone();
         let gotowa = self.gotowa.clone();
         let lock = self.lock.clone();
-        let zegar = self
-            .zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let zegar = self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         uruchom(py, &zegar, move |k| {
             let teraz = k.teraz().map_err(BladPodpowiedzi::Rdzen)?;
             schemat_pod_zamkiem(&rdzen, &sciezka, &gotowa, &lock, k)?;
@@ -837,7 +791,13 @@ impl Nawyki {
             };
             let mut zegar_fn = || k.teraz();
             let mut przerwanie = || k.przerwij();
-            rdzen.reakcja_ogolna(&mut op, &pid, &rodzaj, klucz.as_deref(), teraz, &mut zegar_fn, &mut przerwanie)
+            let wejscie = WejscieReakcji {
+                pid: &pid,
+                rodzaj: &rodzaj,
+                klucz: klucz.as_deref(),
+                teraz,
+            };
+            rdzen.reakcja_ogolna(&mut op, wejscie, &mut zegar_fn, &mut przerwanie)
         })
     }
 
@@ -845,11 +805,7 @@ impl Nawyki {
     fn zdrowie<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let rdzen = self.rdzen.clone();
         let sciezka = self.sciezka.clone();
-        let zegar = self
-            .zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let zegar = self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         let wynik = uruchom(py, &zegar, move |k| {
             let path = k.z_pythonem(|py| {
                 let obj = sciezka.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
@@ -867,11 +823,7 @@ impl Nawyki {
         let sciezka = self.sciezka.clone();
         let gotowa = self.gotowa.clone();
         let lock = self.lock.clone();
-        let zegar = self
-            .zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let zegar = self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         uruchom(py, &zegar, move |k| {
             schemat_pod_zamkiem(&rdzen, &sciezka, &gotowa, &lock, k)
         })
@@ -907,11 +859,7 @@ impl Nawyki {
         c: &Bound<'_, PyAny>,
         ids: &Bound<'_, PyAny>,
     ) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-        let zegar = self
-            .zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let zegar = self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         let teraz = zegar.bind(py).call0()?.extract::<f64>()?;
         let mut lista_ids = Vec::new();
         for element in ids.try_iter()? {
@@ -1013,10 +961,7 @@ impl Polaczenie {
             }
             RodzajPolaczenia::Odczyt { sciezka } => (false, sciezka.clone()),
         };
-        let sciezka_obj = sciezka_arc
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py);
+        let sciezka_obj = sciezka_arc.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py);
         let sqlite3 = attr(py, "sqlite3")?;
         let kwargs = PyDict::new(py);
         let conn = if zapis {
