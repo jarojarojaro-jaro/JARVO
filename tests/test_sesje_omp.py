@@ -5,6 +5,7 @@ skrzynki w trakcie tury, polecenie `jarvo sesja`."""
 from __future__ import annotations
 
 import datetime
+import gc
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import pytest
@@ -55,6 +57,14 @@ def w(tmp_path, at):
     (tmp_path / "k" / "sesje").mkdir(parents=True)
     wpis.katalogi()
     return wpis
+
+
+def test_porzucona_sesja_znika_po_zebraniu_smieci(w):
+    sesja = so.Sesja(w)
+    odniesienie = weakref.ref(sesja)
+    del sesja
+    gc.collect()
+    assert odniesienie() is None
 
 
 def test_sekrety_wpisu_ida_do_srodowiska_omp(tmp_path):
@@ -692,7 +702,7 @@ def test_tura_bez_wiadomosci_przyjmuje_dopisek(w):
     om.wyslij(w, "zwykła", "k1")
     om.dopisz(w, "dawaj, działaj", "k2")
     t._zbierz_dopiski()
-    assert list(t.dopiski) == [f"{om._plik_klucza('k2')}"] and t.gdzie == so.cel(w, {})
+    assert list(t.dopiski) == ["panel-k2.json"] and t.gdzie == so.cel(w, {})
 
 
 def test_tura_bez_wiadomosci_wysyla_dopisek_jako_steer(w):

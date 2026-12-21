@@ -3,40 +3,70 @@
 
 use pyo3::prelude::*;
 
+mod agenci;
+mod aktualizacja;
+mod android;
+mod autostart;
+mod bin_floty;
 mod chrome;
+mod cli;
+mod dodatki;
+mod flota;
 mod hermes;
+mod hq_agenci;
+mod hq_budzenia;
+mod hq_czytnik_omp;
+mod hq_hq_core;
+mod hq_karty;
+mod hq_kontekst;
+mod hq_omp_sesje;
+mod hq_podagenci_omp;
+mod hq_podpowiedzi;
+mod hq_prace;
+mod hq_rozmowcy;
+mod hq_rozmowy;
+mod hq_scalanie;
+mod hq_sciezki;
+mod hq_wzmianki;
 mod infra_jarvo_tts_pl;
 mod infra_node_floty;
 mod infra_okna;
 mod infra_zasady;
-mod komputer_cdp;
-mod komputer_kanal;
-mod komputer_sciezki;
+mod instalator;
+mod lekki_profil;
+mod local_ai;
+mod lokalny_instalator;
 mod manifest;
 mod manimgx;
+mod modele;
 mod mozg_sesji;
+mod nadzorca;
+mod odinstalowanie;
+mod os_floty_cli;
+mod paczka;
+mod panel_siec;
 mod pobieracz;
 mod przenosne;
+mod przy_uzyciu;
 mod sciezki;
 mod scripts_atrapa_modelu;
 mod scripts_jarvo_link;
 mod scripts_odcisk;
 mod scripts_odswiez_prompt;
 mod scripts_prune_skills;
+mod sesje_omp;
 mod shared_graf_kodu;
 mod sprzatanie_kart;
 mod srodowisko;
+mod stan;
 mod straz_omp;
 mod tesseract;
 mod venvy;
-mod wiedza_flota_teraz;
-mod wiedza_ksiega_bledow;
-mod wiedza_linki;
-mod wiedza_styl;
+mod wiedza_cli;
 mod wspolne;
+mod zmiany_hosta;
 
-/// Logika Jarva z Rusta: sciezki, przenosne, manifest, chrome, srodowisko, tesseract, pobieracz, mozg_sesji,
-/// straz_omp, manimgx, venvy, hermes i sprzatanie_kart.
+/// Moduły Jarva i narzędzi floty dostępne z Pythona.
 #[pymodule]
 fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "sciezki", sciezki::OPIS, sciezki::wypelnij)?;
@@ -97,27 +127,53 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
         shared_graf_kodu::OPIS,
         shared_graf_kodu::wypelnij,
     )?;
-    wspolne::podmodul(m, "komputer_cdp", komputer_cdp::OPIS, komputer_cdp::wypelnij)?;
-    wspolne::podmodul(m, "komputer_kanal", komputer_kanal::OPIS, komputer_kanal::wypelnij)?;
+    wspolne::podmodul(m, "autostart", autostart::OPIS, autostart::wypelnij)?;
+    wspolne::podmodul(m, "zmiany_hosta", zmiany_hosta::OPIS, zmiany_hosta::wypelnij)?;
+    wspolne::podmodul(m, "bin_floty", bin_floty::OPIS, bin_floty::wypelnij)?;
+    wspolne::podmodul(m, "modele", modele::OPIS, modele::wypelnij)?;
+    wspolne::podmodul(m, "os_floty_cli", os_floty_cli::OPIS, os_floty_cli::wypelnij)?;
+    wspolne::podmodul(m, "paczka", paczka::OPIS, paczka::wypelnij)?;
+    wspolne::podmodul(m, "sesje_omp", sesje_omp::OPIS, sesje_omp::wypelnij)?;
+    wspolne::podmodul(m, "agenci", agenci::OPIS, agenci::wypelnij)?;
+    wspolne::podmodul(m, "android", android::OPIS, android::wypelnij)?;
+    wspolne::podmodul(m, "cli", cli::OPIS, cli::wypelnij)?;
+    wspolne::podmodul(m, "dodatki", dodatki::OPIS, dodatki::wypelnij)?;
+    wspolne::podmodul(m, "lekki_profil", lekki_profil::OPIS, lekki_profil::wypelnij)?;
     wspolne::podmodul(
         m,
-        "komputer_sciezki",
-        komputer_sciezki::OPIS,
-        komputer_sciezki::wypelnij,
+        "lokalny_instalator",
+        lokalny_instalator::OPIS,
+        lokalny_instalator::wypelnij,
     )?;
+    wspolne::podmodul(m, "panel_siec", panel_siec::OPIS, panel_siec::wypelnij)?;
+    wspolne::podmodul(m, "przy_uzyciu", przy_uzyciu::OPIS, przy_uzyciu::wypelnij)?;
+    wspolne::podmodul(m, "stan", stan::OPIS, stan::wypelnij)?;
+    wspolne::podmodul(m, "instalator", instalator::OPIS, instalator::wypelnij)?;
+    wspolne::podmodul(m, "aktualizacja", aktualizacja::OPIS, aktualizacja::wypelnij)?;
+    wspolne::podmodul(m, "local_ai", local_ai::OPIS, local_ai::wypelnij)?;
+    wspolne::podmodul(m, "nadzorca", nadzorca::OPIS, nadzorca::wypelnij)?;
+    wspolne::podmodul(m, "flota", flota::OPIS, flota::wypelnij)?;
+    wspolne::podmodul(m, "odinstalowanie", odinstalowanie::OPIS, odinstalowanie::wypelnij)?;
+    wspolne::podmodul(m, "wiedza_cli", wiedza_cli::OPIS, wiedza_cli::wypelnij)?;
+    wspolne::podmodul(m, "hq_budzenia", hq_budzenia::OPIS, hq_budzenia::wypelnij)?;
+    wspolne::podmodul(m, "hq_czytnik_omp", hq_czytnik_omp::OPIS, hq_czytnik_omp::wypelnij)?;
+    wspolne::podmodul(m, "hq_karty", hq_karty::OPIS, hq_karty::wypelnij)?;
+    wspolne::podmodul(m, "hq_omp_sesje", hq_omp_sesje::OPIS, hq_omp_sesje::wypelnij)?;
     wspolne::podmodul(
         m,
-        "wiedza_flota_teraz",
-        wiedza_flota_teraz::OPIS,
-        wiedza_flota_teraz::wypelnij,
+        "hq_podagenci_omp",
+        hq_podagenci_omp::OPIS,
+        hq_podagenci_omp::wypelnij,
     )?;
-    wspolne::podmodul(
-        m,
-        "wiedza_ksiega_bledow",
-        wiedza_ksiega_bledow::OPIS,
-        wiedza_ksiega_bledow::wypelnij,
-    )?;
-    wspolne::podmodul(m, "wiedza_linki", wiedza_linki::OPIS, wiedza_linki::wypelnij)?;
-    wspolne::podmodul(m, "wiedza_styl", wiedza_styl::OPIS, wiedza_styl::wypelnij)?;
+    wspolne::podmodul(m, "hq_podpowiedzi", hq_podpowiedzi::OPIS, hq_podpowiedzi::wypelnij)?;
+    wspolne::podmodul(m, "hq_prace", hq_prace::OPIS, hq_prace::wypelnij)?;
+    wspolne::podmodul(m, "hq_rozmowcy", hq_rozmowcy::OPIS, hq_rozmowcy::wypelnij)?;
+    wspolne::podmodul(m, "hq_sciezki", hq_sciezki::OPIS, hq_sciezki::wypelnij)?;
+    wspolne::podmodul(m, "hq_wzmianki", hq_wzmianki::OPIS, hq_wzmianki::wypelnij)?;
+    wspolne::podmodul(m, "hq_agenci", hq_agenci::OPIS, hq_agenci::wypelnij)?;
+    wspolne::podmodul(m, "hq_hq_core", hq_hq_core::OPIS, hq_hq_core::wypelnij)?;
+    wspolne::podmodul(m, "hq_kontekst", hq_kontekst::OPIS, hq_kontekst::wypelnij)?;
+    wspolne::podmodul(m, "hq_rozmowy", hq_rozmowy::OPIS, hq_rozmowy::wypelnij)?;
+    wspolne::podmodul(m, "hq_scalanie", hq_scalanie::OPIS, hq_scalanie::wypelnij)?;
     Ok(())
 }

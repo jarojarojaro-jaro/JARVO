@@ -10,8 +10,14 @@ use crate::system;
 /// Rodzaj wyjątku z komunikatem modułu (nazwa klasy Pythona w opisie wariantu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rodzaj {
-    Kanalu,
-    Przepelnienie,
+    SqliteZajety,
+    SqliteDane,
+    SqliteWewnetrzny,
+    SqliteInterfejs,
+    SqlitePamiec,
+    Nieznana,
+    SqliteProgramowanie,
+    Runtime,
     NodeFloty,
     SystemExit,
     Sqlite,
@@ -19,6 +25,19 @@ pub enum Rodzaj {
     SqliteIntegralnosc,
     WyjscieKod,
     Timeout,
+    Flota,
+    Nadzorca,
+    NadzorcaJuzDziala,
+    NadzorcaNieDziala,
+    NadzorcaZatrzymany,
+    Aktualizacja,
+    Autostart,
+    Programy,
+    Model,
+    Python,
+    LokalnyInstalator,
+    Sieci,
+    Indeks,
     /// `OSError` z komunikatem.
     System,
     /// `FileNotFoundError` z komunikatem.
@@ -55,6 +74,58 @@ pub enum Rodzaj {
     Tesseract,
     /// `hermes.BladHermesa`: błąd instalacji, konfiguracji lub uruchomienia programu przez Hermes, venvy lub Tesseract.
     Hermes,
+}
+
+impl Rodzaj {
+    /// Nazwa wyjątku w komunikatach diagnostycznych polecenia Jarva.
+    pub fn nazwa(self) -> &'static str {
+        match self {
+            Self::SqliteDane => "DataError",
+            Self::SqliteWewnetrzny => "InternalError",
+            Self::SqliteInterfejs => "InterfaceError",
+            Self::SqlitePamiec => "MemoryError",
+            Self::Nieznana => "Nieznana",
+            Self::SqliteProgramowanie => "ProgrammingError",
+            Self::NodeFloty => "BladNodeFloty",
+            Self::SystemExit | Self::WyjscieKod => "SystemExit",
+            Self::Sqlite | Self::SqliteZajety => "OperationalError",
+            Self::SqliteBaza => "DatabaseError",
+            Self::SqliteIntegralnosc => "IntegrityError",
+            Self::Kanalu => "BladKanalu",
+            Self::Przepelnienie => "OverflowError",
+            Self::Timeout => "TimeoutExpired",
+            Self::System => "OSError",
+            Self::BrakPliku => "FileNotFoundError",
+            Self::PlikIstnieje => "FileExistsError",
+            Self::Zajety => "BlockingIOError",
+            Self::Nieosiagalne => "AssertionError",
+            Self::BrakDomu | Self::Python | Self::Runtime => "RuntimeError",
+            Self::ZlaWartosc => "ValueError",
+            Self::BrakKlucza => "KeyError",
+            Self::ZlyTyp => "TypeError",
+            Self::BrakAtrybutu => "AttributeError",
+            Self::Indeks => "IndexError",
+            Self::Uklad => "BladUkladu",
+            Self::BrakNarzedzia => "BrakNarzedzia",
+            Self::Venv => "BladVenvu",
+            Self::Pobieranie => "BladPobierania",
+            Self::BadZip => "BadZipFile",
+            Self::Tar => "ReadError",
+            Self::Tesseract => "BladTesseracta",
+            Self::Hermes => "BladHermesa",
+            Self::Aktualizacja => "BladAktualizacji",
+            Self::Flota => "BladFloty",
+            Self::Autostart => "BladAutostartu",
+            Self::Programy => "BladProgramow",
+            Self::Model => "BladModelu",
+            Self::LokalnyInstalator => "BladInstalacjiLokalnej",
+            Self::Sieci => "BladSieci",
+            Self::Nadzorca => "BladNadzorcy",
+            Self::NadzorcaJuzDziala => "NadzorcaJuzDziala",
+            Self::NadzorcaNieDziala => "NadzorcaNieDziala",
+            Self::NadzorcaZatrzymany => "NadzorcaZatrzymany",
+        }
+    }
 }
 
 /// Błąd operacji rdzenia.

@@ -166,7 +166,7 @@ def test_stare_nieczytane_az_do_wznowienia_i_pominiete_pliki(katalog, inotify):
     k.zamknij()
 
 
-def test_nowy_podagent_w_tym_samym_ziarnie_mtime_katalogu(katalog, monkeypatch):
+def test_nowy_podagent_w_tym_samym_ziarnie_mtime_katalogu(katalog):
     """mtime katalogu ma ziarno zegara systemu plików (Windows ok. 16 ms, HFS+ 1 s): transkrypt utworzony w tym samym
     ziarnie co poprzedni tik go nie zmienia, a podagent ma być widoczny w następnym tiku (CI Windows 30.11: test
     pracy podagenta padał co któryś bieg). Przegląd o ZIARNO_S późniejszy niż mtime jest pewny i się nie powtarza."""
@@ -178,11 +178,15 @@ def test_nowy_podagent_w_tym_samym_ziarnie_mtime_katalogu(katalog, monkeypatch):
     dopisz(p, linia("narzedzie", teraz - 5, nazwa="bash"))
     os.utime(katalog, ns=(przed, przed))                            # jak plik utworzony w tym samym ziarnie
     assert k.tik(teraz) is True and nazwy(k) == ["WZiarnie"]
-    przeglady, prawdziwy = [], os.scandir
-    monkeypatch.setattr(po.os, "scandir", lambda *a, **kw: (przeglady.append(a), prawdziwy(*a, **kw))[1])
     pozniej = przed / 1e9 + po.ZIARNO_S + 1
-    assert k.tik(pozniej) is False and len(przeglady) == 1          # ostatni przegląd był jeszcze w ziarnie
-    assert k.tik(pozniej) is False and len(przeglady) == 1          # ten już po nim: katalog bez zmian, bez przeglądu
+    assert k.tik(pozniej) is False
+    q = nowy(katalog, "PoZiarnie", teraz)
+    dopisz(q, linia("narzedzie", teraz, nazwa="bash"))
+    os.utime(katalog, ns=(przed, przed))
+    assert k.tik(pozniej) is False and nazwy(k) == ["WZiarnie"]    # po ziarnie bez przeglądu
+    po_zmianie = przed + 5_000_000_000
+    os.utime(katalog, ns=(po_zmianie, po_zmianie))
+    assert k.tik(pozniej + 5) is True and set(nazwy(k)) == {"WZiarnie", "PoZiarnie"}
     k.zamknij()
 
 

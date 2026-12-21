@@ -7,7 +7,7 @@ przeszły, a błąd wyszedł u właściciela. Dwie kontrole:
 1. Moduły: `modul.nazwa`, gdzie `modul` to zaimportowany plik repo, a w tym pliku nie ma `nazwa` (def, class,
    przypisanie, import na poziomie modułu). Moduły dynamiczne (`__getattr__`, `import *`, globals()) pomijamy.
 2. Metody: `x.nazwa(...)`, gdzie `nazwa` nie jest zdefiniowana nigdzie w repo (def, class, przypisanie, parametr,
-   argument nazwany, napis-identyfikator) ani nie stoi w `scripts/wolania-znane.txt` (metody bibliotek i typów
+   argument nazwany, napis-identyfikator, metoda wystawiona przez PyO3) ani nie stoi w `scripts/wolania-znane.txt` (metody bibliotek i typów
    wbudowanych, lista zamiast `dir()`, żeby wynik nie zależał od wersji Pythona). Nowa metoda biblioteki: `python scripts/wolania.py --dopisz nazwa`; własnej nazwy nie dopisujemy,
    tylko ją definiujemy.
 
@@ -17,6 +17,7 @@ przeszły, a błąd wyszedł u właściciela. Dwie kontrole:
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -204,10 +205,45 @@ def znane_metody() -> set[str]:
     return {n for n in (linia.split("#", 1)[0].strip() for linia in linie) if n}
 
 
+def metody_wiazania(korzen: Path) -> set[str]:
+    """Metody PyO3 i klas Pythona osadzonych w wiązaniu, bez importowania biblioteki."""
+    blok = re.compile(r"^#\[pymethods\]\s+impl [^{\n]+\{\n(.*?)^}", re.M | re.S)
+    metoda = re.compile(r"^((?:    #\[[^\n]+\]\n)*)    (?:pub(?:\(crate\))? )?(?:async )?fn (?:r#)?(\w+)", re.M)
+    nazwy = set()
+    for plik in (korzen / "rust/jarvo-py/src").rglob("*.rs"):
+        if plik.is_symlink():
+            continue
+        tekst = plik.read_text(encoding="utf-8").partition("#[cfg(test)]")[0]
+        for impl in blok.finditer(tekst):
+            metody = metoda.findall(impl[1])
+            # Właściwość może udostępniać funkcję przekazaną do konstruktora, jak w klasie Pythona.
+            parametry = set()
+            for atrybuty, _ in metody:
+                if "#[new]" in atrybuty:
+                    for sygnatura in re.findall(r"\bsignature\s*=\s*\((.*)\)", atrybuty):
+                        parametry.update(re.findall(r"(?:^|,)\s*(\w+)", sygnatura))
+            for atrybuty, nazwa in metody:
+                if re.search(r"#\[getter\b", atrybuty):
+                    if nazwa in parametry:
+                        nazwy.add(nazwa)
+                    continue
+                if re.search(r"#\[(?:new|setter|classattr)\b", atrybuty):
+                    continue
+                alias = re.search(r'#\[pyo3\([^\n]*?\bname\s*=\s*"(\w+)"', atrybuty)
+                nazwy.add(alias[1] if alias else nazwa)
+        for klasy in re.finditer(r'^const \w*KLAS: &str = r#"(.*?)^"#;', tekst, re.M | re.S):
+            for w in ast.walk(ast.parse(klasy[1], filename=str(plik))):
+                if isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    nazwy.add(w.name)
+                elif isinstance(w, ast.Constant) and isinstance(w.value, str) and w.value.isidentifier():
+                    nazwy.add(w.value)  # metody nadawane przez setattr jak w plikach .py
+    return nazwy
+
+
 def nieznane_metody(pliki: list[Path], korzen: Path = REPO, zrodla: _Pliki | None = None) -> dict[str, list[str]]:
     """{nazwa: [plik:linia, …]} dla wołań `x.nazwa(...)`, których nazwy nie definiuje repo ani lista znanych."""
     zrodla = zrodla or _Pliki()
-    zdefiniowane: set[str] = set()
+    zdefiniowane = metody_wiazania(korzen)
     wolane: dict[str, list[str]] = {}
     for plik in pliki:
         d = zrodla.wezly(plik)

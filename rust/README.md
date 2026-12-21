@@ -68,21 +68,56 @@ cargo fmt --check
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 
+## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
 * `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
 * `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
 * `infra/node/node_floty.py`: `jarvo.jarvo_rdzen.infra_node_floty`.
 * `scripts/atrapa_modelu.py`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
-* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link`.
+* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link` korzysta z tych samych funkcji podglądu `hq_hq_core` co panel, bez wczytywania `hq_core.py`.
 * `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 * `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
 
-* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
-* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
-* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
-* `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
-* `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
-* `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.
-* `wiedza/plugin/styl.py`: `jarvo.jarvo_rdzen.wiedza_styl`.
+## Moduły pakietu Jarvo
+* `jarvo/autostart.py`: `jarvo.jarvo_rdzen.autostart`.
+* `jarvo/zmiany_hosta.py`: `jarvo.jarvo_rdzen.zmiany_hosta`.
+* `jarvo/bin_floty.py`: `jarvo.jarvo_rdzen.bin_floty`.
+* `jarvo/modele.py`: `jarvo.jarvo_rdzen.modele`.
+* `jarvo/os_floty_cli.py`: `jarvo.jarvo_rdzen.os_floty_cli`.
+* `jarvo/paczka.py`: `jarvo.jarvo_rdzen.paczka`.
+* `jarvo/sesje_omp.py`: `jarvo.jarvo_rdzen.sesje_omp`.
+* `jarvo/agenci.py`: `jarvo.jarvo_rdzen.agenci`.
+* `jarvo/android.py`: `jarvo.jarvo_rdzen.android`.
+* `jarvo/cli.py`: `jarvo.jarvo_rdzen.cli`.
+* `jarvo/dodatki.py`: `jarvo.jarvo_rdzen.dodatki`.
+* `jarvo/lekki_profil.py`: `jarvo.jarvo_rdzen.lekki_profil`.
+* `jarvo/lokalny_instalator.py`: `jarvo.jarvo_rdzen.lokalny_instalator`.
+* `jarvo/panel_siec.py`: `jarvo.jarvo_rdzen.panel_siec`.
+* `jarvo/przy_uzyciu.py`: `jarvo.jarvo_rdzen.przy_uzyciu`.
+* `jarvo/stan.py`: `jarvo.jarvo_rdzen.stan`.
+* `jarvo/instalator.py`: `jarvo.jarvo_rdzen.instalator`.
+* `jarvo/aktualizacja.py`: `jarvo.jarvo_rdzen.aktualizacja`.
+* `jarvo/local_ai.py`: `jarvo.jarvo_rdzen.local_ai`.
+* `jarvo/nadzorca.py`: `jarvo.jarvo_rdzen.nadzorca`.
+* `jarvo/flota.py`: `jarvo.jarvo_rdzen.flota`.
+* `jarvo/odinstalowanie.py`: `jarvo.jarvo_rdzen.odinstalowanie`.
+* `jarvo/wiedza_cli.py`: `jarvo.jarvo_rdzen.wiedza_cli`.
+
+## Logika panelu
+* `hq/plugin/budzenia.py`: `jarvo.jarvo_rdzen.hq_budzenia`.
+* `hq/plugin/czytnik_omp.py`: `jarvo.jarvo_rdzen.hq_czytnik_omp`.
+* `hq/plugin/karty.py`: `jarvo.jarvo_rdzen.hq_karty`.
+* `hq/plugin/omp_sesje.py`: `jarvo.jarvo_rdzen.hq_omp_sesje`.
+* `hq/plugin/podagenci_omp.py`: `jarvo.jarvo_rdzen.hq_podagenci_omp`.
+* `hq/plugin/podpowiedzi.py`: `jarvo.jarvo_rdzen.hq_podpowiedzi`.
+* `hq/plugin/prace.py`: `jarvo.jarvo_rdzen.hq_prace`.
+* `hq/plugin/rozmowcy.py`: `jarvo.jarvo_rdzen.hq_rozmowcy`.
+* `hq/plugin/sciezki.py`: `jarvo.jarvo_rdzen.hq_sciezki`.
+* `hq/plugin/wzmianki.py`: `jarvo.jarvo_rdzen.hq_wzmianki`.
+* `hq/plugin/agenci.py`: `jarvo.jarvo_rdzen.hq_agenci`.
+* `hq/plugin/hq_core.py`: `jarvo.jarvo_rdzen.hq_hq_core`.
+* `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
+* `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
+* `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
