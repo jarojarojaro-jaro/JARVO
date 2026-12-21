@@ -10,9 +10,11 @@ mod komputer_kanal;
 
 ## rust/jarvo-rdzen/src/blad.rs
     Kanalu,
+    Przepelnienie,
 
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Kanalu => crate::komputer_kanal::BladKanalu::new_err(tekst),
+            Rodzaj::Przepelnienie => pyo3::exceptions::PyOverflowError::new_err(tekst),
 
 ## rust/Cargo.toml
 

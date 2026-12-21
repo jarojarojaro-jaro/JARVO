@@ -98,19 +98,105 @@ fn uid_uzytkownika() -> u32 {
     0
 }
 
-/// `tempfile.gettempdir()`: TMPDIR, TEMP, TMP (istniejące katalogi), inaczej /tmp.
-fn katalog_tymczasowy() -> PathBuf {
+/// `tempfile._candidate_tempdir_list`: TMPDIR, TEMP, TMP, katalogi systemowe i bieżący.
+fn kandydaci_katalogu_tymczasowego() -> Vec<PathBuf> {
+    let mut lista = Vec::new();
     for zmienna in ["TMPDIR", "TEMP", "TMP"] {
         if let Some(wartosc) = std::env::var_os(zmienna)
             && !wartosc.is_empty()
         {
-            let p = system::pathlib(&wartosc);
-            if p.is_dir() {
-                return p;
-            }
+            lista.push(system::pathlib(&wartosc));
         }
     }
-    PathBuf::from("/tmp")
+    #[cfg(windows)]
+    {
+        if let Ok(dom) = system::rozwin_dom(std::ffi::OsStr::new("~")) {
+            lista.push(system::pathlib(
+                dom.join("AppData").join("Local").join("Temp").as_os_str(),
+            ));
+        }
+        if let Some(sysroot) = std::env::var_os("SYSTEMROOT") {
+            let p = Path::new(sysroot.as_os_str()).join("Temp");
+            lista.push(system::pathlib(p.as_os_str()));
+        }
+        for p in [r"c:\temp", r"c:\tmp", r"\temp", r"\tmp"] {
+            lista.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        lista.extend([
+            PathBuf::from("/tmp"),
+            PathBuf::from("/var/tmp"),
+            PathBuf::from("/usr/tmp"),
+        ]);
+    }
+    match std::env::current_dir() {
+        Ok(p) => lista.push(system::pathlib(p.as_os_str())),
+        Err(_) => lista.push(PathBuf::from(".")),
+    }
+    lista
+}
+
+/// Sprawdza, czy w katalogu można utworzyć plik tymczasowy (jak `tempfile._get_default_tempdir`).
+fn katalog_zapisywalny(katalog: &Path) -> bool {
+    use std::hash::{BuildHasher, Hasher};
+    for numer in 0..10u64 {
+        let mut skrot = std::collections::hash_map::RandomState::new().build_hasher();
+        skrot.write_u64(numer);
+        skrot.write_u32(std::process::id());
+        let nazwa = format!("jarvo-{:016x}.tmp", skrot.finish());
+        let sciezka = katalog.join(nazwa);
+        let mut opcje = std::fs::OpenOptions::new();
+        opcje.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opcje.mode(0o600);
+        }
+        match opcje.open(&sciezka) {
+            Ok(mut plik) => {
+                let zapis = std::io::Write::write_all(&mut plik, b"blat").is_ok();
+                drop(plik);
+                let usunieto = std::fs::remove_file(&sciezka).is_ok();
+                return zapis && usunieto;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Pierwszy zapisywalny katalog z listy kandydatów (jak `tempfile._get_default_tempdir`).
+fn wybierz_katalog_tymczasowy(kandydaci: &[PathBuf]) -> Result<PathBuf, Blad> {
+    for kandydat in kandydaci {
+        let sciezka = if kandydat == Path::new(".") {
+            PathBuf::from(".")
+        } else {
+            match system::abspath(kandydat.as_os_str()) {
+                Ok(p) => system::pathlib(p.as_os_str()),
+                Err(_) => continue,
+            }
+        };
+        if katalog_zapisywalny(&sciezka) {
+            return Ok(sciezka);
+        }
+    }
+    let lista = kandydaci
+        .iter()
+        .map(|p| system::repr_napisu(&tekst_sciezki(p)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(Blad::komunikat(
+        Rodzaj::BrakPliku,
+        format!("No usable temporary directory found in [{lista}]"),
+    ))
+}
+
+/// `tempfile.gettempdir()`: TMPDIR, TEMP, TMP, katalogi systemowe, bieżący; pierwszy zapisywalny.
+fn katalog_tymczasowy() -> Result<PathBuf, Blad> {
+    wybierz_katalog_tymczasowy(&kandydaci_katalogu_tymczasowego())
 }
 
 /// Adres kanału `nazwa` ("cua" albo "ster") usługi Komputera tego korzenia.
@@ -128,7 +214,7 @@ pub fn adres(root: &Path, nazwa: &str) -> Result<String, Blad> {
     }
     let uid = uid_uzytkownika();
     let mut ostatni = p;
-    for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
+    for baza in [katalog_tymczasowy()?, PathBuf::from("/tmp")] {
         let katalog = system::pathlib(baza.join(format!("jarvo-{uid}-{s}-k")).as_os_str());
         let p2 = system::pathlib(katalog.join(format!("{nazwa}.sock")).as_os_str());
         if dlugosc_bajtow_sciezki(&p2) <= MAKS_GNIAZDA {
@@ -387,7 +473,10 @@ impl Gniazdo {
                 return Ok(None);
             }
             match self.listener.accept() {
-                Ok((strumien, _)) => return Strumien::z_gniazda(strumien, None).map(Some),
+                Ok((strumien, _)) => {
+                    ustaw_cloexec(strumien.as_raw_fd()).map_err(Blad::bez_sciezki)?;
+                    return Strumien::z_gniazda(strumien, None).map(Some);
+                }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {
                     przerwanie().map_err(Blad::bez_sciezki)?;
@@ -456,10 +545,22 @@ impl Strumien {
 
     /// `stream.settimeout(czas)`: None = bez limitu, 0 = nieblokująco, ujemne i NaN = ValueError.
     pub fn ustaw_timeout(&self, czas: Option<f64>) -> Result<(), Blad> {
-        if let Some(wartosc) = czas
-            && (!wartosc.is_finite() || wartosc < 0.0)
-        {
-            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Timeout value out of range"));
+        if let Some(wartosc) = czas {
+            if wartosc.is_nan() {
+                return Err(Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    "Invalid value NaN (not a number)",
+                ));
+            }
+            if wartosc.is_infinite() {
+                return Err(Blad::komunikat(
+                    Rodzaj::Przepelnienie,
+                    "timestamp out of range for platform time_t",
+                ));
+            }
+            if wartosc < 0.0 {
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Timeout value out of range"));
+            }
         }
         *self.timeout.lock().unwrap_or_else(|e| e.into_inner()) = czas;
         Ok(())
@@ -662,6 +763,57 @@ impl Strumien {
     }
 }
 
+#[cfg(unix)]
+impl Strumien {
+    /// Oddaje deskryptor gniazda z limitem czasu (dla wiązania PyO3: prawdziwy `socket.socket`).
+    pub fn przejmij_fd(self) -> Option<(i32, Option<f64>)> {
+        use std::os::unix::io::{AsRawFd, IntoRawFd};
+        let timeout = self.limit();
+        let gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        match Arc::try_unwrap(gniazdo) {
+            Ok(stream) => {
+                if ustaw_cloexec(stream.as_raw_fd()).is_err() {
+                    return None;
+                }
+                Some((stream.into_raw_fd(), timeout))
+            }
+            Err(arc) => {
+                // SAFETY: deskryptor otwartego gniazda; dup zwraca nowy deskryptor.
+                let fd = unsafe { libc::dup(arc.as_raw_fd()) };
+                if fd < 0 {
+                    return None;
+                }
+                if ustaw_cloexec(fd).is_err() {
+                    // SAFETY: fd jest nowym deskryptorem z dup.
+                    unsafe {
+                        libc::close(fd);
+                    }
+                    return None;
+                }
+                Some((fd, timeout))
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn czas_polaczenia(czas: f64) -> Result<f64, Blad> {
+    let timeout = if 0.05 > czas { 0.05 } else { czas };
+    if timeout.is_nan() {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "Invalid value NaN (not a number)",
+        ));
+    }
+    if timeout.is_infinite() {
+        return Err(Blad::komunikat(
+            Rodzaj::Przepelnienie,
+            "timestamp out of range for platform time_t",
+        ));
+    }
+    Ok(timeout)
+}
+
 /// `polacz`: połączenie z kanałem usługi (strumień z recv/sendall/settimeout/close).
 pub fn polacz(
     adres_kanalu: &str,
@@ -676,20 +828,56 @@ pub fn polacz(
         if !sciezka.exists() {
             return Err(blad_kanalu("Komputer Jarva nie działa (brak gniazda usługi)."));
         }
-        let timeout = czas.max(0.05);
-        let wynik = polacz_gniazdo(adres_kanalu, timeout, przerwanie);
-        match wynik {
+        let timeout = czas_polaczenia(czas)?;
+        match polacz_gniazdo(adres_kanalu, timeout, przerwanie) {
             Ok(gniazdo) => Strumien::z_gniazda(gniazdo, Some(timeout)),
-            Err(e) => Err(blad_kanalu(format!(
-                "Kanał Komputera nie odpowiada ({}).",
-                opis_oserror(&e)
-            ))),
+            Err(blad) => {
+                if blad
+                    .zrodlo_systemu()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::Interrupted)
+                {
+                    return Err(blad);
+                }
+                if let Some(zrodlo) = blad.zrodlo_systemu() {
+                    return Err(blad_kanalu(format!(
+                        "Kanał Komputera nie odpowiada ({}).",
+                        opis_oserror(zrodlo)
+                    )));
+                }
+                Err(blad)
+            }
         }
     }
     #[cfg(windows)]
     {
+        if czas.is_nan() {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                "cannot convert float NaN to integer",
+            ));
+        }
+        if czas.is_infinite() {
+            return Err(Blad::komunikat(
+                Rodzaj::Przepelnienie,
+                "cannot convert float infinity to integer",
+            ));
+        }
         polacz_potok(adres_kanalu, czas, oczekiwany_pid, przerwanie)
     }
+}
+
+#[cfg(unix)]
+fn ustaw_cloexec(fd: i32) -> io::Result<()> {
+    // SAFETY: fcntl na otwartym deskryptorze.
+    let flagi = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flagi < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: fcntl na otwartym deskryptorze.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, flagi | libc::FD_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -697,13 +885,13 @@ fn polacz_gniazdo(
     adres: &str,
     timeout: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<std::os::unix::net::UnixStream, io::Error> {
+) -> Result<std::os::unix::net::UnixStream, Blad> {
     use std::os::unix::io::FromRawFd;
     let bytes = adres.as_bytes();
     // SAFETY: socket nie przyjmuje wskaźników.
     let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
     if fd < 0 {
-        return Err(io::Error::last_os_error());
+        return Err(Blad::bez_sciezki(io::Error::last_os_error()));
     }
     struct Deskryptor(i32);
     impl Drop for Deskryptor {
@@ -716,21 +904,25 @@ fn polacz_gniazdo(
             }
         }
     }
-    let straż = Deskryptor(fd);
+    let straz = Deskryptor(fd);
+    ustaw_cloexec(fd).map_err(Blad::bez_sciezki)?;
     // SAFETY: fcntl na otwartym deskryptorze.
     let flagi = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flagi < 0 {
-        return Err(io::Error::last_os_error());
+        return Err(Blad::bez_sciezki(io::Error::last_os_error()));
     }
     // SAFETY: fcntl na otwartym deskryptorze.
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flagi | libc::O_NONBLOCK) } < 0 {
-        return Err(io::Error::last_os_error());
+        return Err(Blad::bez_sciezki(io::Error::last_os_error()));
     }
     // SAFETY: sockaddr_un to struktura C, zerowanie daje poprawną wartość przed wypełnieniem.
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
     if bytes.len() >= addr.sun_path.len() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "AF_UNIX path too long"));
+        return Err(Blad::bez_sciezki(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "AF_UNIX path too long",
+        )));
     }
     for (i, b) in bytes.iter().enumerate() {
         addr.sun_path[i] = *b as libc::c_char;
@@ -747,26 +939,33 @@ fn polacz_gniazdo(
         addr.sun_len = dlugosc;
     }
     let dlugosc = (std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t;
-    // SAFETY: fd jest otwartym gniazdem, addr poprawnie wypełniony.
-    let wynik = unsafe { libc::connect(fd, (&addr as *const libc::sockaddr_un).cast(), dlugosc) };
-    if wynik != 0 {
+    loop {
+        // SAFETY: fd jest otwartym gniazdem, addr poprawnie wypełniony.
+        let wynik = unsafe { libc::connect(fd, (&addr as *const libc::sockaddr_un).cast(), dlugosc) };
+        if wynik == 0 {
+            break;
+        }
         let e = io::Error::last_os_error();
+        if e.kind() == io::ErrorKind::Interrupted {
+            przerwanie().map_err(Blad::bez_sciezki)?;
+            continue;
+        }
+        if e.raw_os_error() == Some(libc::EISCONN) {
+            break;
+        }
         if e.kind() != io::ErrorKind::WouldBlock && e.raw_os_error() != Some(libc::EINPROGRESS) {
-            return Err(e);
+            return Err(Blad::bez_sciezki(e));
         }
         let deadline = if timeout > 0.0 {
             Some(Instant::now() + Duration::from_secs_f64(timeout))
         } else {
             None
         };
-        if !czekaj_fd(fd, libc::POLLOUT, deadline, timeout == 0.0, przerwanie).map_err(|b| match b {
-            Blad::System { zrodlo, .. } => zrodlo,
-            other => io::Error::other(other.to_string()),
-        })? {
+        if !czekaj_fd(fd, libc::POLLOUT, deadline, timeout == 0.0, przerwanie)? {
             if timeout == 0.0 {
-                return Err(io::Error::from_raw_os_error(libc::EAGAIN));
+                return Err(Blad::bez_sciezki(io::Error::from_raw_os_error(libc::EAGAIN)));
             }
-            return Err(blad_timeout());
+            return Err(Blad::bez_sciezki(blad_timeout()));
         }
         let mut blad: libc::c_int = 0;
         let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
@@ -781,14 +980,15 @@ fn polacz_gniazdo(
             )
         };
         if ok != 0 {
-            return Err(io::Error::last_os_error());
+            return Err(Blad::bez_sciezki(io::Error::last_os_error()));
         }
         if blad != 0 {
-            return Err(io::Error::from_raw_os_error(blad));
+            return Err(Blad::bez_sciezki(io::Error::from_raw_os_error(blad)));
         }
+        break;
     }
-    let raw = straż.0;
-    std::mem::forget(straż);
+    let raw = straz.0;
+    std::mem::forget(straz);
     // SAFETY: deskryptor jest połączonym gniazdem i przechodzi na własność UnixStream.
     Ok(unsafe { std::os::unix::net::UnixStream::from_raw_fd(raw) })
 }
@@ -1397,7 +1597,7 @@ mod potoki {
         let mut brak_od: Option<Instant> = None;
         let h = loop {
             let pozostalo = koniec.saturating_duration_since(Instant::now());
-            let ms = ((pozostalo.as_millis() as u64).clamp(1, 1000)) as u32;
+            let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
             let mut kod = 0u32;
@@ -1438,6 +1638,7 @@ mod potoki {
                     system::opis_bledu(kod as i32)
                 )));
             }
+            przerwanie().map_err(Blad::bez_sciezki)?;
         };
         let strumien = Strumien::z_potoku(h as isize, None);
         if let Some(oczekiwany) = oczekiwany_pid {
@@ -1989,5 +2190,95 @@ mod testy {
         assert_eq!(format_g(1_000_000.0), "1e+06");
         assert_eq!(format_g(1_234_567.0), "1.23457e+06");
         assert_eq!(format_g(0.0), "0");
+    }
+
+    #[test]
+    fn katalog_tymczasowy_wybor() {
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("plik");
+        std::fs::write(&plik, b"x").unwrap();
+        let brak = t.sciezka().join("brak");
+        let ok = t.sciezka().join("ok");
+        std::fs::create_dir_all(&ok).unwrap();
+        let wynik = wybierz_katalog_tymczasowy(&[brak, plik, ok.clone()]).unwrap();
+        assert_eq!(
+            wynik,
+            system::pathlib(system::abspath(ok.as_os_str()).unwrap().as_os_str())
+        );
+        let blad = wybierz_katalog_tymczasowy(&[]).unwrap_err();
+        assert_eq!(blad.to_string(), "No usable temporary directory found in []");
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakPliku,
+                ..
+            }
+        ));
+        assert!(katalog_tymczasowy().unwrap().is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przejmij_fd_gniazda() {
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let strumien = Strumien::z_gniazda(a, Some(1.5)).unwrap();
+        let (fd, timeout) = strumien.przejmij_fd().unwrap();
+        assert_eq!(timeout, Some(1.5));
+        // SAFETY: fd jest otwartym deskryptorem.
+        let flagi = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        assert!(flagi >= 0);
+        assert_ne!(flagi & libc::FD_CLOEXEC, 0);
+        // SAFETY: zamykamy deskryptor przejęty z testu.
+        unsafe {
+            libc::close(fd);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn polacz_odrzuca_niepoprawny_czas() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("j");
+        std::fs::create_dir_all(&root).unwrap();
+        let adres = adres(&root, "ster").unwrap();
+        std::fs::create_dir_all(Path::new(&adres).parent().unwrap()).unwrap();
+        std::fs::write(&adres, b"nie gniazdo").unwrap();
+        let mut przerwanie = bez_przerwania;
+        let nan = polacz(&adres, f64::NAN, None, &mut przerwanie).unwrap_err();
+        assert_eq!(nan.to_string(), "Invalid value NaN (not a number)");
+        assert!(matches!(
+            nan,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
+        let inf = polacz(&adres, f64::INFINITY, None, &mut przerwanie).unwrap_err();
+        assert_eq!(inf.to_string(), "timestamp out of range for platform time_t");
+        assert!(matches!(
+            inf,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Przepelnienie,
+                ..
+            }
+        ));
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let strumien = Strumien::z_gniazda(a, None).unwrap();
+        assert_eq!(
+            strumien.ustaw_timeout(Some(f64::NAN)).unwrap_err().to_string(),
+            "Invalid value NaN (not a number)"
+        );
+        assert_eq!(
+            strumien.ustaw_timeout(Some(f64::INFINITY)).unwrap_err().to_string(),
+            "timestamp out of range for platform time_t"
+        );
+        assert_eq!(
+            strumien.ustaw_timeout(Some(-1.0)).unwrap_err().to_string(),
+            "Timeout value out of range"
+        );
+        assert_eq!(
+            strumien.ustaw_timeout(Some(f64::NEG_INFINITY)).unwrap_err().to_string(),
+            "timestamp out of range for platform time_t"
+        );
     }
 }
