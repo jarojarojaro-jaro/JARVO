@@ -1,108 +1,139 @@
-//! Dostęp panelu w sieci (hq/plugin/siec.py, jarvo/panel_siec.py): ustawienia i stan nasłuchu, klucze
-//! jednorazowe, sesje HMAC i funkcje dla bramy publicznego proxy. Pliki sieci leżą w `<jarvo_dir>`:
+//! Dostęp panelu w sieci (hq/plugin/siec.py): drugi nasłuch na adresie Tailscale z bramą klucza
+//! jednorazowego i sesjami HMAC, bez zmian lokalnego serwera. Ustawienia i stan leżą w `<jarvo_dir>`:
 //! `konfig/panel-siec.json`, `konfig/panel-siec.sekret`, `wejscie/<sha256 klucza>`, `state/panel-siec.json`;
-//! `jarvo_dir` to `hq_hq_core::jarvo_dir(home, JARVO_DATA_DIR)`, a `home` to już korzeń `HERMES_HOME`.
+//! `jarvo_dir` to `hq_hq_core::jarvo_dir(home, JARVO_DATA_DIR)`, a `home` to korzeń `HERMES_HOME`.
 //!
-//! Trasy bez prefiksu `/api/plugins/jarvo-hq` (montowane w `main.rs`; zapis chroni globalny CSRF z `main.rs`):
-//! - `GET /dostep`: stan `{wlaczony, adres, nazwa, https, port, nasluch, od, blad, klucze, sekret}`; odczyt
-//!   przechodzi przez `crate::odmowa_odczytu`.
-//! - `POST /dostep`: zmiana ustawień, pola opcjonalne `{wlaczony, adres, nazwa, https}` (pominięte zostają
-//!   z bieżących ustawień); waliduje adres i nazwę, przy włączeniu tworzy brakujący sekret sesji; błędy 422
-//!   `zly_adres`/`zla_nazwa`, 500 `zapis`; zwraca stan jak `GET /dostep`.
-//! - `POST /dostep/paruj {waznosc?}`: klucz jednorazowy (domyślnie 3600 s, ważność ograniczana do 60..86400 s),
-//!   odpowiedź `{kod, wygasa, linki}`; 409 `wylaczony`/`brak_sekretu`, 500 `zapis`.
-//! - `GET /dostep/sesje?odswiez=1`: bieżąca sesja z ciasteczek `{zalogowany, sesja, sekret, klucze}`;
-//!   `odswiez=1` (albo `true`/`tak`) odnawia sesję z RT i ustawia nowe ciasteczka.
-//! - `POST /dostep/sesje {kod, next?}`: wymiana klucza jednorazowego na sesję (ciasteczka AT/RT/dostawcy),
-//!   odpowiedź `{ok, next}` jak `POST /auth/password-login` bramy; 401 `zly_klucz`.
-//! - `DELETE /dostep/sesje` i `POST /dostep/wyloguj`: nowy sekret (każda sesja traci ważność od razu),
-//!   odpowiedź 204 z kasowaniem ciasteczek; 500 `zapis`.
-//!
-//! API bramy publicznego proxy (wejście): `publiczna(sciezka)` (ścieżki bez sesji: logowanie, favicony,
-//! `/assets/`, `/fonts/`, `/fonts-terminal/`, `/ds-assets/`), `bezpieczny_next`, `nazwa_hosta`, `ciasteczka`,
-//! `ciastko`, `skasuj_ciastka`, `ustaw_ciastka`, `Sesje` (`sekret`, `odczytaj`, `nowa`, `zaloguj`, `sprawdz`,
-//! `odswiez`), `sesja_z_naglowkow`, `Sciezki` i `PROBY_LOGOWANIA` (limit 10 złych kluczy na minutę z adresu).
-//! Sesje są bezstanowe (HMAC-SHA256 sekretem z pliku czytanym ponownie po zmianie pliku), jak w Pythonie;
-//! na dysku nie ma listy sesji, jest tylko licznik ważnych kluczy i bieżąca sesja z ciasteczek.
+//! Bramka publicznego proxy robi to samo co `siec.Bramka`: Host tylko adres z ustawień albo nazwa MagicDNS,
+//! Origin wskazuje ten sam serwer, bez sesji przechodzą tylko logowanie, zasoby statyczne (HTML z nich = 404)
+//! i manifest/ikony aplikacji; reszta bez sesji to 401 dla `/api/…` i metod innych niż GET/HEAD albo 302 na
+//! `/login?next=…`, WebSocket bez sesji jest odrzucany. Zalogowane żądanie idzie do lokalnego routera z Host
+//! i Origin `127.0.0.1:<port>`, bez nagłówków `X-Forwarded-*`/`Forwarded`/`X-Real-IP`. Odpowiedzi tekstowe
+//! z `Content-Length` 1 KB..8 MB są gzipowane (pliki `/assets/` z ETag zapamiętane, do 64), strumienie bez
+//! zmian. Strona HTML zalogowanej sesji dostaje znaczniki aplikacji i klucz sesji; strona publiczna nigdy.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use chrono::Local;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use hmac::{Hmac, Mac};
 use jarvo_rdzen::fundament::json::{self as fjson, prawdziwa, tekst_pythona};
 use jarvo_rdzen::fundament::skrot as skrot_rdzen;
 use jarvo_rdzen::hq_hq_core;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 use regex::Regex;
-use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
-use tokio::task::spawn_blocking;
-use url::form_urlencoded;
+use serde_json::{Map, Value, json};
+use sha2::Sha256;
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+use tokio::task::{JoinHandle, spawn_blocking};
+use tower::ServiceExt;
+
+type HmacSha256 = Hmac<Sha256>;
+type KluczGzip = (String, Vec<u8>, Vec<u8>);
 
 const USTAWIENIA: &str = "panel-siec.json";
 const SEKRET: &str = "panel-siec.sekret";
 const KLUCZE: &str = "wejscie";
 const STAN: &str = "panel-siec.json";
 const DOSTAWCA: &str = "jarvo";
-const ZNAKI: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-const NAJWIECEJ_KLUCZY: usize = 5;
-const WAZNOSC_KLUCZA: i64 = 3600;
-const WAZNOSC_MAKS: i64 = 24 * 3600;
-const CZAS_DOSTEPU: i64 = 12 * 3600;
-const CZAS_ODSWIEZENIA: i64 = 30 * 24 * 3600;
-const DLUGOSC_PODPISU: usize = 32;
-
 const CIASTKO_AT: &str = "hermes_session_at";
 const CIASTKO_RT: &str = "hermes_session_rt";
 const CIASTKO_DOSTAWCY: &str = "hermes_session_provider";
 const PRZEDROSTKI: [&str; 3] = ["__Host-", "__Secure-", ""];
+const CZAS_DOSTEPU: i64 = 12 * 3600;
+const CZAS_ODSWIEZENIA: i64 = 30 * 24 * 3600;
+const DLUGOSC_PODPISU: usize = 32;
+const PROBY_LOGOWANIA: usize = 10;
+const CO_ILE_SEKUND: u64 = 5;
+const ZAMKNIECIE_SEKUND: u64 = 5;
 
-const PUBLICZNE: [&str; 5] = ["/login", "/auth/password-login", "/auth/logout", "/favicon.ico", "/favicon.svg"];
+const TRASY_LOGOWANIA: [&str; 3] = ["/login", "/auth/password-login", "/auth/logout"];
+const PUBLICZNE: [&str; 5] = [
+    "/login",
+    "/auth/password-login",
+    "/auth/logout",
+    "/favicon.ico",
+    "/favicon.svg",
+];
 const PUBLICZNE_PRZEDROSTKI: [&str; 4] = ["/assets/", "/fonts/", "/fonts-terminal/", "/ds-assets/"];
-#[allow(dead_code)]
-pub(crate) const PROBY_LOGOWANIA: usize = 10;
+const NAGLOWKI_POSREDNIKA: [&str; 7] = [
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-forwarded-prefix",
+    "x-forwarded-port",
+    "forwarded",
+    "x-real-ip",
+];
+const ODMOWA_HOSTA: &str = concat!(
+    "Invalid Host header. Dashboard requests must use the bound hostname ",
+    "or the configured public hostname."
+);
+const IKONA_180: &str = "/jarvo-ikona-180.png";
+const IKONA_512: &str = "/jarvo-ikona-512.png";
+const MANIFEST_SCIEZKA: &str = "/jarvo-aplikacja.webmanifest";
+const MANIFEST: &str = concat!(
+    r##"{"name": "Jarvo", "short_name": "Jarvo", "start_url": "/jarvo", "scope": "/", "##,
+    r##""display": "standalone", "background_color": "#000000", "theme_color": "#000000", "##,
+    r##""icons": [{"src": "/jarvo-ikona-512.png", "sizes": "512x512", "type": "image/png"}, "##,
+    r##"{"src": "/jarvo-ikona-180.png", "sizes": "180x180", "type": "image/png"}]}"##,
+);
+const ZNACZNIKI_APLIKACJI: &str = concat!(
+    r##"<link rel="manifest" href="/jarvo-aplikacja.webmanifest">"##,
+    r##"<link rel="apple-touch-icon" href="/jarvo-ikona-180.png">"##,
+    r##"<meta name="apple-mobile-web-app-capable" content="yes">"##,
+    r##"<meta name="mobile-web-app-capable" content="yes">"##,
+    r##"<meta name="apple-mobile-web-app-status-bar-style" content="black">"##,
+    r##"<meta name="apple-mobile-web-app-title" content="Jarvo">"##,
+);
+const PROSTE_LOGOWANIE: &str = concat!(
+    r##"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">"##,
+    r##"<title>Jarvo</title></head><body>"##,
+    r##"<form data-provider="jarvo"><input name="password" placeholder="Klucz JRV-" "##,
+    r##"autofocus><button>Wejdź</button><p></p></form><script>var f=document.forms[0];"##,
+    r##"if(location.hash.indexOf("#klucz=")===0)f.password.value=decodeURIComponent(location.hash.slice(7));"##,
+    r##"f.onsubmit=function(e){e.preventDefault();fetch("/auth/password-login",{method:"POST","##,
+    r##"headers:{"Content-Type":"application/json"},body:JSON.stringify({password:f.password.value,"##,
+    r##"next:new URLSearchParams(location.search).get("next")||""})}).then(function(r){if(!r.ok){"##,
+    r##"f.querySelector("p").textContent=r.status===429?"Za dużo prób. Odczekaj chwilę.":"##,
+    r##""Klucz nie zadziałał.";return}return r.json().then(function(d){location.assign(d.next||"/")})})}"##,
+    r##"</script></body></html>"##,
+);
 
-const CIALO_MAKS: usize = 4096;
-const CIALO_PARUJ_MAKS: usize = 1024;
+const GZIP_MIN: u128 = 1024;
+const GZIP_MAKS: u128 = 8 * 1024 * 1024;
+const GZIP_TYPY: [&[u8]; 8] = [
+    b"text/html",
+    b"text/css",
+    b"text/plain",
+    b"text/javascript",
+    b"application/javascript",
+    b"application/json",
+    b"image/svg+xml",
+    b"application/manifest+json",
+];
 
-const ZAPIS_SIECI_PL: &str = "Nie udało się zapisać ustawień sieci.";
-const ZAPIS_SIECI_EN: &str = "Could not save the network settings.";
-const ZAPIS_KLUCZA_PL: &str = "Nie udało się wydać klucza.";
-const ZAPIS_KLUCZA_EN: &str = "Could not issue the key.";
-const WYLOGUJ_BLAD_PL: &str = "Nie udało się wylogować.";
-const WYLOGUJ_BLAD_EN: &str = "Could not log out.";
-const ZLY_ADRES_PL: &str =
-    "Adres sieci musi być konkretnym adresem IP tego komputera (nie 0.0.0.0, nie 127.0.0.1).";
-const ZLY_ADRES_EN: &str =
-    "The network address must be a concrete IP address of this computer (not 0.0.0.0, not 127.0.0.1).";
-const ZLA_NAZWA_PL: &str = "Nazwa MagicDNS to nie nazwa hosta (np. serwer.tail1234.ts.net).";
-const ZLA_NAZWA_EN: &str = "The MagicDNS name is not a valid hostname (e.g. server.tail1234.ts.net).";
-const HTTPS_NAZWA_PL: &str = "Do HTTPS potrzebna jest poprawna nazwa MagicDNS.";
-const HTTPS_NAZWA_EN: &str = "HTTPS requires a valid MagicDNS name.";
-const WYLACZONY_PL: &str =
-    "Panel w sieci jest wyłączony, klucz nic by nie otworzył. Najpierw włącz panel w sieci.";
-const WYLACZONY_EN: &str =
-    "Panel on the network is off; a key would not open anything. Enable the network panel first.";
-const BRAK_SEKRETU_PL: &str = "Brak sekretu sesji panelu w sieci. Włącz panel w sieci ponownie.";
-const BRAK_SEKRETU_EN: &str = "The network panel has no session secret. Enable the network panel again.";
-const ZLY_KLUCZ_PL: &str = "Nieprawidłowy albo wygasły klucz.";
-const ZLY_KLUCZ_EN: &str = "Invalid or expired key.";
+const QUOTE_USTAW: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'-')
+    .remove(b'~');
 
 static WZOR_KLUCZA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\AJRV(-[0-9A-HJKMNP-TV-Z]{4}){3}\z").expect("wzór klucza jednorazowego")
@@ -113,10 +144,11 @@ static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static PORT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A:\d+\z").expect("wzór portu w autorytecie"));
-static ZAMEK_ZAPISU: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+static GZIP_PAMIEC: LazyLock<Mutex<Vec<(KluczGzip, Vec<u8>)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
 
 const B64: GeneralPurpose = GeneralPurpose::new(
-    &base64::alphabet::STANDARD,
+    &base64::alphabet::URL_SAFE,
     GeneralPurposeConfig::new()
         .with_decode_allow_trailing_bits(true)
         .with_decode_padding_mode(DecodePaddingMode::Indifferent),
@@ -130,39 +162,27 @@ fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Pliki trybu sieci w `<dane>/jarvo` (`jarvo_dir`).
 #[derive(Clone, Debug)]
-pub(crate) struct Sciezki {
-    #[allow(dead_code)]
-    pub(crate) jarvo: PathBuf,
-    pub(crate) ustawienia: PathBuf,
-    pub(crate) sekret: PathBuf,
-    pub(crate) klucze: PathBuf,
-    pub(crate) stan: PathBuf,
+struct Sciezki {
+    ustawienia: PathBuf,
+    sekret: PathBuf,
+    klucze: PathBuf,
+    stan: PathBuf,
 }
 
 impl Sciezki {
-    pub(crate) fn new(jarvo_dir: &Path) -> Self {
+    fn new(jarvo_dir: &Path) -> Self {
         let jarvo = system::pathlib(jarvo_dir.as_os_str());
         let ustawienia = system::pathlib(jarvo.join("konfig").join(USTAWIENIA).as_os_str());
         let sekret = system::pathlib(jarvo.join("konfig").join(SEKRET).as_os_str());
         let klucze = system::pathlib(jarvo.join(KLUCZE).as_os_str());
         let stan = system::pathlib(jarvo.join("state").join(STAN).as_os_str());
         Self {
-            jarvo,
             ustawienia,
             sekret,
             klucze,
             stan,
         }
     }
-}
-
-fn zapisz_atomowo(cel: &Path, tresc: &str, tryb: u32) -> io::Result<()> {
-    przenosne::zapisz_atomowo(cel, tresc.as_bytes(), Some(tryb), 20)
-        .map_err(|e| io::Error::other(e.to_string()))
-}
-
-fn chron(sciezka: &Path, katalog: bool) -> io::Result<()> {
-    przenosne::chron(sciezka, Some(katalog)).map_err(|e| io::Error::other(e.to_string()))
 }
 
 fn czytaj_json_dict(p: &Path) -> Map<String, Value> {
@@ -194,7 +214,7 @@ fn parsuj_ip(adres: &str) -> Option<IpAddr> {
     baza.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
 }
 
-pub(crate) fn adres_poprawny(adres: &str) -> bool {
+fn adres_poprawny(adres: &str) -> bool {
     let adres = system::py_strip(adres);
     let Some(ip) = parsuj_ip(adres) else {
         return false;
@@ -205,7 +225,7 @@ pub(crate) fn adres_poprawny(adres: &str) -> bool {
     }
 }
 
-pub(crate) fn nazwa_poprawna(nazwa: &str) -> bool {
+fn nazwa_poprawna(nazwa: &str) -> bool {
     let dlugosc = nazwa.chars().count();
     (1..=253).contains(&dlugosc) && NAZWA_SIECI_RE.is_match(nazwa)
 }
@@ -224,7 +244,15 @@ fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     }
 }
 
-pub(crate) fn ustawienia(sc: &Sciezki) -> Value {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Ustawienia {
+    wlaczony: bool,
+    adres: String,
+    nazwa: String,
+    https: bool,
+}
+
+fn ustawienia(sc: &Sciezki) -> Ustawienia {
     let d = czytaj_json_dict(&sc.ustawienia);
     let adres = system::py_strip(&tekst_wartosci(d.get("adres"))).to_owned();
     let nazwa = system::py_strip(&tekst_wartosci(d.get("nazwa")))
@@ -234,100 +262,35 @@ pub(crate) fn ustawienia(sc: &Sciezki) -> Value {
     let nazwa = if nazwa_poprawna(&nazwa) { nazwa } else { String::new() };
     let wlaczony = matches!(d.get("wlaczony"), Some(Value::Bool(true))) && adres_poprawny(&adres);
     let https = matches!(d.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
-    let mut out = Map::new();
-    out.insert("wlaczony".to_owned(), Value::Bool(wlaczony));
-    out.insert("adres".to_owned(), Value::String(adres));
-    out.insert("nazwa".to_owned(), Value::String(nazwa));
-    out.insert("https".to_owned(), Value::Bool(https));
-    out.insert("kiedy".to_owned(), d.get("kiedy").cloned().unwrap_or(Value::Null));
-    Value::Object(out)
+    Ustawienia {
+        wlaczony,
+        adres,
+        nazwa,
+        https,
+    }
 }
 
 fn teraz_iso() -> String {
     Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-pub(crate) fn zapisz_ustawienia(
-    sc: &Sciezki,
-    wlaczony: bool,
-    adres: &str,
-    nazwa: &str,
-    https: bool,
-) -> io::Result<Value> {
+fn zapisz_stan(sc: &Sciezki, pola: Vec<(&str, Value)>) {
     let mut d = Map::new();
-    d.insert("wlaczony".to_owned(), Value::Bool(wlaczony));
-    d.insert("adres".to_owned(), Value::String(adres.to_owned()));
-    d.insert("nazwa".to_owned(), Value::String(nazwa.to_owned()));
-    d.insert("https".to_owned(), Value::Bool(https));
-    d.insert("kiedy".to_owned(), Value::String(teraz_iso()));
-    let wartosc = Value::Object(d);
-    let tekst = format!("{}\n", fjson::dumps(&wartosc, false, false, Some(2)));
-    zapisz_atomowo(&sc.ustawienia, &tekst, 0o600)?;
-    Ok(wartosc)
-}
-
-pub(crate) fn stan(sc: &Sciezki) -> Value {
-    Value::Object(czytaj_json_dict(&sc.stan))
-}
-
-pub(crate) fn dostep(sc: &Sciezki) -> Value {
-    let u = ustawienia(sc);
-    let s = match stan(sc) {
-        Value::Object(mapa) => mapa,
-        _ => Map::new(),
-    };
-    let port = s.get("port").cloned().unwrap_or(Value::Null);
-    let nasluch = s.get("nasluch").is_some_and(prawdziwa);
-    let od = s.get("od").cloned().unwrap_or(Value::Null);
-    let blad = s.get("blad").cloned().unwrap_or(Value::Null);
-    let mut out = Map::new();
-    out.insert(
-        "wlaczony".to_owned(),
-        u.get("wlaczony").cloned().unwrap_or(Value::Bool(false)),
+    for (nazwa, wartosc) in pola {
+        d.insert(nazwa.to_owned(), wartosc);
+    }
+    d.insert(
+        "pid".to_owned(),
+        Value::Number(u64::from(std::process::id()).into()),
     );
-    out.insert("adres".to_owned(), u.get("adres").cloned().unwrap_or(Value::Null));
-    out.insert("nazwa".to_owned(), u.get("nazwa").cloned().unwrap_or(Value::Null));
-    out.insert("https".to_owned(), u.get("https").cloned().unwrap_or(Value::Bool(false)));
-    out.insert("port".to_owned(), port);
-    out.insert("nasluch".to_owned(), Value::Bool(nasluch));
-    out.insert("od".to_owned(), od);
-    out.insert("blad".to_owned(), blad);
-    Value::Object(out)
-}
-
-#[allow(dead_code)]
-pub(crate) fn zapisz_stan(sc: &Sciezki, pola: Map<String, Value>) {
-    let mut d = pola;
-    d.insert("pid".to_owned(), Value::Number((u64::from(std::process::id())).into()));
     d.insert("zapisano".to_owned(), Value::String(teraz_iso()));
     let tekst = format!("{}\n", fjson::dumps(&Value::Object(d), false, false, Some(2)));
     let _ = przenosne::zapisz_atomowo(&sc.stan, tekst.as_bytes(), Some(0o644), 20);
 }
 
-// ----------------------------------------------------------------------------------------------- sekret i klucze
+// ----------------------------------------------------------------------------------------------- klucze
 
-pub(crate) fn nowy_sekret(sc: &Sciezki) -> io::Result<()> {
-    let mut buf = [0u8; 32];
-    getrandom::getrandom(&mut buf).map_err(|e| io::Error::other(format!("getrandom: {e}")))?;
-    let tresc = format!("{}\n", skrot_rdzen::hex(&buf));
-    zapisz_atomowo(&sc.sekret, &tresc, 0o600)
-}
-
-pub(crate) fn nowy_kod() -> io::Result<String> {
-    let mut buf = [0u8; 12];
-    getrandom::getrandom(&mut buf).map_err(|e| io::Error::other(format!("getrandom: {e}")))?;
-    let znaki = ZNAKI.as_bytes();
-    let mut kod = String::from("JRV");
-    for (i, &b) in buf.iter().enumerate() {
-        if i % 4 == 0 {
-            kod.push('-');
-        }
-        kod.push(char::from(znaki[usize::from(b & 31)]));
-    }
-    Ok(kod)
-}
-
-pub(crate) fn skrot(kod: &str) -> String {
+fn skrot(kod: &str) -> String {
     let normalny = system::py_strip(kod).to_uppercase();
     skrot_rdzen::sha256_hex(normalny.as_bytes())
 }
@@ -345,58 +308,7 @@ fn liczba_calkowita(v: &Value) -> Option<i128> {
     }
 }
 
-fn sprzataj(katalog: &Path, teraz: f64) -> io::Result<()> {
-    let mut wazne: Vec<(i128, PathBuf)> = Vec::new();
-    for wpis in fs::read_dir(katalog)? {
-        let p = wpis?.path();
-        let nazwa = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let zuzyty = nazwa.ends_with(".zuzyty");
-        let d = czytaj_json_dict(&p);
-        let wygasa_val = d.get("wygasa").cloned().unwrap_or(Value::Number(0i64.into()));
-        let wygasa = liczba_calkowita(&wygasa_val);
-        let usun = zuzyty || !wygasa.is_some_and(|w| (w as f64) > teraz);
-        if usun {
-            usun_plik(&p)?;
-        } else if let Some(w) = wygasa {
-            wazne.push((w, p));
-        }
-    }
-    wazne.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| a.1.file_name().cmp(&b.1.file_name()))
-    });
-    let nadmiar = wazne.len().saturating_sub(NAJWIECEJ_KLUCZY - 1);
-    for (_, p) in wazne.into_iter().take(nadmiar) {
-        usun_plik(&p)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn wydaj_klucz(sc: &Sciezki, waznosc: i64) -> io::Result<(String, i64)> {
-    let waznosc = waznosc.clamp(60, WAZNOSC_MAKS);
-    fs::create_dir_all(&sc.klucze)?;
-    chron(&sc.klucze, true)?;
-    let teraz = teraz_f64();
-    sprzataj(&sc.klucze, teraz)?;
-    let kod = nowy_kod()?;
-    let wygasa = teraz.trunc() as i64 + waznosc;
-    let plik = sc.klucze.join(skrot(&kod));
-    let mut mapa = Map::new();
-    mapa.insert("wygasa".to_owned(), Value::Number(wygasa.into()));
-    let tresc = fjson::dumps(&Value::Object(mapa), false, false, None);
-    let mut opcje = fs::OpenOptions::new();
-    opcje.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opcje.mode(0o600);
-    }
-    let mut f = opcje.open(&plik)?;
-    f.write_all(tresc.as_bytes())?;
-    Ok((kod, wygasa))
-}
-
-pub(crate) fn zuzyj_klucz(sc: &Sciezki, kod: &str) -> bool {
+fn zuzyj_klucz(sc: &Sciezki, kod: &str) -> bool {
     let kod = system::py_strip(kod).to_uppercase();
     if !WZOR_KLUCZA.is_match(&kod) {
         return false;
@@ -412,31 +324,6 @@ pub(crate) fn zuzyj_klucz(sc: &Sciezki, kod: &str) -> bool {
     let wygasa = d.get("wygasa").cloned().unwrap_or(Value::Number(0i64.into()));
     let _ = usun_plik(&zuzyty);
     liczba_calkowita(&wygasa).is_some_and(|w| (w as f64) > teraz_f64())
-}
-
-pub(crate) fn wazne_klucze(sc: &Sciezki) -> usize {
-    let teraz = teraz_f64();
-    let wpisy = match fs::read_dir(&sc.klucze) {
-        Ok(rd) => rd,
-        Err(_) => return 0,
-    };
-    let mut licznik = 0;
-    for wpis in wpisy {
-        let Ok(wpis) = wpis else {
-            return 0;
-        };
-        let p = wpis.path();
-        let nazwa = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if nazwa.ends_with(".zuzyty") {
-            continue;
-        }
-        let d = czytaj_json_dict(&p);
-        let wygasa = d.get("wygasa").cloned().unwrap_or(Value::Number(0i64.into()));
-        if liczba_calkowita(&wygasa).is_some_and(|w| (w as f64) > teraz) {
-            licznik += 1;
-        }
-    }
-    licznik
 }
 
 // ----------------------------------------------------------------------------------------------- sesje (HMAC)
@@ -492,34 +379,6 @@ fn fromhex_python(tekst: &str) -> Option<Vec<u8>> {
     Some(cyfry.chunks_exact(2).map(|p| (p[0] << 4) | p[1]).collect())
 }
 
-fn hmac_sha256(klucz: &[u8], dane: &[u8]) -> [u8; 32] {
-    const ROZMIAR: usize = 64;
-    let mut k = [0u8; ROZMIAR];
-    if klucz.len() > ROZMIAR {
-        let skrot_klucza = Sha256::digest(klucz);
-        k[..32].copy_from_slice(&skrot_klucza);
-    } else {
-        k[..klucz.len()].copy_from_slice(klucz);
-    }
-    let mut ipad = [0x36u8; ROZMIAR];
-    let mut opad = [0x5cu8; ROZMIAR];
-    for i in 0..ROZMIAR {
-        ipad[i] ^= k[i];
-        opad[i] ^= k[i];
-    }
-    let mut wewn = Sha256::new();
-    wewn.update(ipad);
-    wewn.update(dane);
-    let wewn = wewn.finalize();
-    let mut zewn = Sha256::new();
-    zewn.update(opad);
-    zewn.update(wewn);
-    let wynik = zewn.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&wynik);
-    out
-}
-
 fn napis_json_ascii(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
@@ -563,7 +422,7 @@ fn z_b64_url(tekst: &str) -> Option<Vec<u8>> {
     if !tekst.is_ascii() {
         return None;
     }
-    let mut znaki: Vec<u8> = Vec::new();
+    let mut znaki: Vec<u8> = Vec::with_capacity(tekst.len());
     for b in tekst.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' => znaki.push(b),
@@ -580,36 +439,21 @@ fn z_b64_url(tekst: &str) -> Option<Vec<u8>> {
 }
 
 #[derive(Clone)]
-pub(crate) struct Sesja {
-    pub(crate) kto: String,
-    pub(crate) wygasa: i64,
-    pub(crate) at: String,
-    pub(crate) rt: String,
+struct Sesja {
+    wygasa: i64,
+    at: String,
+    rt: String,
 }
 
 impl std::fmt::Debug for Sesja {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Sesja")
-            .field("kto", &self.kto)
             .field("wygasa", &self.wygasa)
             .finish_non_exhaustive()
     }
 }
 
-impl Sesja {
-    pub(crate) fn wartosc(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("kto".to_owned(), Value::String(self.kto.clone()));
-        m.insert("wygasa".to_owned(), Value::Number(self.wygasa.into()));
-        m.insert("at".to_owned(), Value::String(self.at.clone()));
-        m.insert("rt".to_owned(), Value::String(self.rt.clone()));
-        Value::Object(m)
-    }
-}
-
-/// Tokeny sesji: base64url(JSON + HMAC-SHA256) sekretem z pliku (czytanym ponownie po zmianie pliku, więc
-/// zmiana sekretu działa od razu). Bez sekretu nie ma sesji.
-pub(crate) struct Sesje {
+struct Sesje {
     sc: Sciezki,
     sekret_cache: Option<Vec<u8>>,
     odcisk: Option<Odcisk>,
@@ -624,7 +468,7 @@ impl std::fmt::Debug for Sesje {
 }
 
 impl Sesje {
-    pub(crate) fn new(sc: &Sciezki) -> Self {
+    fn new(sc: &Sciezki) -> Self {
         Self {
             sc: sc.clone(),
             sekret_cache: None,
@@ -632,7 +476,7 @@ impl Sesje {
         }
     }
 
-    pub(crate) fn sekret(&mut self) -> Option<Vec<u8>> {
+    fn sekret(&mut self) -> Option<Vec<u8>> {
         let Ok(meta) = fs::metadata(&self.sc.sekret) else {
             self.sekret_cache = None;
             self.odcisk = None;
@@ -650,7 +494,7 @@ impl Sesje {
         self.sekret_cache.clone()
     }
 
-    pub(crate) fn odczytaj(&mut self, token: &str, rodzaj: &str) -> Option<Map<String, Value>> {
+    fn odczytaj(&mut self, token: &str, rodzaj: &str) -> Option<Map<String, Value>> {
         let sekret = self.sekret()?;
         if token.is_empty() || token.chars().count() > 4096 {
             return None;
@@ -662,9 +506,9 @@ impl Sesje {
         let podzial = blob.len() - DLUGOSC_PODPISU;
         let surowe = &blob[..podzial];
         let podpis = &blob[podzial..];
-        let oczekiwany = hmac_sha256(&sekret, surowe);
-        let oczekiwany_bajty: &[u8] = &oczekiwany;
-        if !bool::from(podpis.ct_eq(oczekiwany_bajty)) {
+        let mut mac = HmacSha256::new_from_slice(&sekret).ok()?;
+        mac.update(surowe);
+        if mac.verify_slice(podpis).is_err() {
             return None;
         }
         let tresc = serde_json::from_slice::<Value>(surowe).ok()?;
@@ -682,38 +526,27 @@ impl Sesje {
         }
     }
 
-    pub(crate) fn nowa(&mut self, kto: &str) -> Option<Sesja> {
+    fn nowa(&mut self, kto: &str) -> Option<Sesja> {
         let sekret = self.sekret()?;
         let teraz = teraz_f64().trunc() as i64;
         let wygasa = teraz + CZAS_DOSTEPU;
         let at = podpisz(kto, "dostep", wygasa, &sekret);
         let rt = podpisz(kto, "odswiezenie", teraz + CZAS_ODSWIEZENIA, &sekret);
-        Some(Sesja {
-            kto: kto.to_owned(),
-            wygasa,
-            at,
-            rt,
-        })
+        Some(Sesja { wygasa, at, rt })
     }
 
-    pub(crate) fn zaloguj(&mut self, kod: &str) -> Option<Sesja> {
+    fn zaloguj(&mut self, kod: &str) -> Option<Sesja> {
         if self.sekret().is_none() || !zuzyj_klucz(&self.sc, kod) {
             return None;
         }
         self.nowa("wlasciciel")
     }
 
-    pub(crate) fn sprawdz(&mut self, at: &str) -> Option<Value> {
-        let t = self.odczytaj(at, "dostep")?;
-        let mut m = Map::new();
-        m.insert("kto".to_owned(), Value::String(tekst_lub(t.get("kto"), "")));
-        m.insert("wygasa".to_owned(), t.get("wygasa").cloned().unwrap_or(Value::Null));
-        m.insert("at".to_owned(), Value::String(at.to_owned()));
-        m.insert("rt".to_owned(), Value::String(String::new()));
-        Some(Value::Object(m))
+    fn sprawdz(&mut self, at: &str) -> bool {
+        self.odczytaj(at, "dostep").is_some()
     }
 
-    pub(crate) fn odswiez(&mut self, rt: &str) -> Option<Sesja> {
+    fn odswiez(&mut self, rt: &str) -> Option<Sesja> {
         let t = self.odczytaj(rt, "odswiezenie")?;
         let kto = tekst_lub(t.get("kto"), "wlasciciel");
         self.nowa(&kto)
@@ -722,15 +555,17 @@ impl Sesje {
 
 fn podpisz(kto: &str, rodzaj: &str, wygasa: i64, sekret: &[u8]) -> String {
     let surowe = payload_podpisu(kto, rodzaj, wygasa);
-    let podpis = hmac_sha256(sekret, &surowe);
+    let mut mac = HmacSha256::new_from_slice(sekret).expect("HMAC przyjmuje dowolny klucz");
+    mac.update(&surowe);
+    let podpis = mac.finalize().into_bytes();
     let mut blob = surowe;
-    blob.extend_from_slice(&podpis);
+    blob.extend_from_slice(&podpis[..]);
     b64_url(&blob)
 }
 
 // ----------------------------------------------------------------------------------------------- ciasteczka
 
-pub(crate) fn ciasteczka(naglowek: &str) -> HashMap<String, String> {
+fn ciasteczka(naglowek: &str) -> HashMap<String, String> {
     let mut wynik: HashMap<String, String> = HashMap::new();
     for kawalek in naglowek.split(';') {
         let kawalek = system::py_strip(kawalek);
@@ -749,7 +584,7 @@ pub(crate) fn ciasteczka(naglowek: &str) -> HashMap<String, String> {
     wynik
 }
 
-pub(crate) fn ciastko(c: &HashMap<String, String>, nazwa: &str) -> String {
+fn ciastko(c: &HashMap<String, String>, nazwa: &str) -> String {
     for p in PRZEDROSTKI {
         let klucz = format!("{p}{nazwa}");
         if let Some(v) = c.get(&klucz).filter(|v| !v.is_empty()) {
@@ -759,7 +594,7 @@ pub(crate) fn ciastko(c: &HashMap<String, String>, nazwa: &str) -> String {
     String::new()
 }
 
-pub(crate) fn skasuj_ciastka() -> Vec<(&'static str, String)> {
+fn skasuj_ciastka() -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     for n in [CIASTKO_AT, CIASTKO_RT, CIASTKO_DOSTAWCY] {
         for p in PRZEDROSTKI {
@@ -773,7 +608,7 @@ pub(crate) fn skasuj_ciastka() -> Vec<(&'static str, String)> {
     out
 }
 
-pub(crate) fn ustaw_ciastka(sesja: &Sesja) -> Vec<(&'static str, String)> {
+fn ustaw_ciastka(sesja: &Sesja) -> Vec<(&'static str, String)> {
     let teraz = teraz_f64();
     let wiek_at = ((sesja.wygasa as f64 - teraz).trunc() as i64).max(1);
     vec![
@@ -800,14 +635,6 @@ pub(crate) fn ustaw_ciastka(sesja: &Sesja) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn dodaj_ciastka(odp: &mut Response, lista: Vec<(&'static str, String)>) {
-    for (nazwa, wartosc) in lista {
-        if let Ok(v) = HeaderValue::from_str(&wartosc) {
-            odp.headers_mut().append(HeaderName::from_static(nazwa), v);
-        }
-    }
-}
-
 fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
     naglowki
         .get(nazwa)
@@ -815,63 +642,46 @@ fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Sesja z ciasteczek żądania, jak `Bramka._sesja`: (sesja, nowa sesja do ciasteczek po odświeżeniu).
+/// Sesja z ciasteczek żądania, jak `Bramka._sesja`: (ważna sesja, nowa sesja do ciasteczek po odświeżeniu).
 /// `odswiez = false` (WebSocket) przyjmuje ważny token odświeżenia bez wydawania nowego.
-pub(crate) fn sesja_z_naglowkow(
-    sesje: &mut Sesje,
-    naglowki: &HeaderMap,
-    odswiez: bool,
-) -> (Option<Value>, Option<Sesja>) {
+fn sesja_z_naglowkow(sesje: &mut Sesje, naglowki: &HeaderMap, odswiez: bool) -> (bool, Option<Sesja>) {
     let cookie = naglowek_latin1(naglowki, "cookie");
     let c = ciasteczka(&cookie);
     let at = ciastko(&c, CIASTKO_AT);
     let rt = ciastko(&c, CIASTKO_RT);
-    let sprawdzony = if at.is_empty() {
-        None
-    } else {
-        sesje.sprawdz(&at)
-    };
-    if let Some(s) = sprawdzony {
-        return (Some(s), None);
+    if !at.is_empty() && sesje.sprawdz(&at) {
+        return (true, None);
     }
     if rt.is_empty() {
-        return (None, None);
+        return (false, None);
     }
-    if odswiez {
-        return match sesje.odswiez(&rt) {
-            Some(s) => (Some(s.wartosc()), Some(s)),
-            None => (None, None),
-        };
+    if !odswiez {
+        return (sesje.odczytaj(&rt, "odswiezenie").is_some(), None);
     }
-    let t = sesje.odczytaj(&rt, "odswiezenie");
-    if let Some(t) = t {
-        let mut m = Map::new();
-        m.insert("kto".to_owned(), Value::String(tekst_lub(t.get("kto"), "")));
-        m.insert("wygasa".to_owned(), t.get("wygasa").cloned().unwrap_or(Value::Null));
-        return (Some(Value::Object(m)), None);
+    match sesje.odswiez(&rt) {
+        Some(s) => (true, Some(s)),
+        None => (false, None),
     }
-    (None, None)
 }
 
 // ----------------------------------------------------------------------------------------------- brama (wejście)
 
-/// Ścieżki dostępne bez sesji w bramie publicznego proxy (jak `siec.publiczna`).
-#[allow(dead_code)]
-pub(crate) fn publiczna(sciezka: &str) -> bool {
+fn publiczna(sciezka: &str) -> bool {
     PUBLICZNE.contains(&sciezka)
-        || PUBLICZNE_PRZEDROSTKI
-            .iter()
-            .any(|p| sciezka.starts_with(*p))
+        || PUBLICZNE_PRZEDROSTKI.iter().any(|p| sciezka.starts_with(p))
 }
 
 /// Nazwa z nagłówka Host (autorytet, nie URL), małymi literami, albo "" dla wartości niejednoznacznej.
-#[allow(dead_code)]
-pub(crate) fn nazwa_hosta(autorytet: &str) -> String {
+fn nazwa_hosta(autorytet: &str) -> String {
     let v = system::py_strip(autorytet);
     if v.is_empty()
         || v.contains("://")
-        || v.chars()
-            .any(|c| matches!(c, '"' | '\'' | '<' | '>' | ' ' | '\n' | '\r' | '\t' | '/' | '?' | '#' | '@' | '\\'))
+        || v.chars().any(|c| {
+            matches!(
+                c,
+                '"' | '\'' | '<' | '>' | ' ' | '\n' | '\r' | '\t' | '/' | '?' | '#' | '@' | '\\'
+            )
+        })
     {
         return String::new();
     }
@@ -901,8 +711,22 @@ pub(crate) fn nazwa_hosta(autorytet: &str) -> String {
     v.to_lowercase()
 }
 
+fn origin_dobry(origin: &str, hosty: &[String]) -> bool {
+    if origin.is_empty() {
+        return true;
+    }
+    let Some((schemat, reszta)) = origin.split_once("://") else {
+        return false;
+    };
+    if schemat != "http" && schemat != "https" {
+        return false;
+    }
+    let nazwa = nazwa_hosta(reszta);
+    hosty.iter().any(|h| h == &nazwa)
+}
+
 /// Cel po zalogowaniu (jak `is_safe_next_path`): ścieżka strony, nie `/api` i nie trasy logowania.
-pub(crate) fn bezpieczny_next(sciezka: &str, zapytanie: &str) -> String {
+fn bezpieczny_next(sciezka: &str, zapytanie: &str) -> String {
     if !sciezka.starts_with('/')
         || sciezka.starts_with("//")
         || sciezka == "/api"
@@ -921,562 +745,1018 @@ pub(crate) fn bezpieczny_next(sciezka: &str, zapytanie: &str) -> String {
 }
 
 fn rozbij_next(tekst: &str) -> (String, String) {
-    let tekst = tekst.trim_matches(|c: char| c <= ' ');
-    let bez_fragmentu = tekst.split('#').next().unwrap_or("");
-    if bez_fragmentu.starts_with("//") {
-        return (String::new(), String::new());
+    let mut url = tekst.trim_start_matches(|c: char| c <= ' ').to_owned();
+    if url.contains('\t') {
+        url = url.replace('\t', "");
     }
-    let mut znaki = bez_fragmentu.char_indices();
-    let pierwszy_alfa = znaki
-        .next()
-        .is_some_and(|(_, c)| c.is_ascii_alphabetic());
-    if pierwszy_alfa {
-        for (_, c) in znaki {
-            if c == ':' {
-                return (String::new(), String::new());
-            }
-            if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
-                break;
-            }
+    if url.contains('\r') {
+        url = url.replace('\r', "");
+    }
+    if url.contains('\n') {
+        url = url.replace('\n', "");
+    }
+    if let Some(i) = url.find(':') {
+        if i > 0
+            && url.as_bytes()[0].is_ascii_alphabetic()
+            && url[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        {
+            return (String::new(), String::new());
         }
     }
+    let mut reszta = url.as_str();
+    if let Some(rest) = reszta.strip_prefix("//") {
+        let koniec = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        if !rest[..koniec].is_empty() {
+            return (String::new(), String::new());
+        }
+        reszta = &rest[koniec..];
+    }
+    let bez_fragmentu = reszta.split('#').next().unwrap_or("");
     match bez_fragmentu.split_once('?') {
         Some((s, q)) => (s.to_owned(), q.to_owned()),
         None => (bez_fragmentu.to_owned(), String::new()),
     }
 }
 
-// ----------------------------------------------------------------------------------------------- trasy
-
-#[derive(Clone, Debug)]
-struct Stan {
-    sc: Arc<Sciezki>,
+fn sciezka_asgi(raw: &str) -> String {
+    percent_encoding::percent_decode_str(raw).decode_utf8_lossy().into_owned()
 }
 
-#[derive(Debug)]
-struct BladD {
-    status: u16,
-    kod: &'static str,
-    pl: String,
-    en: String,
-    pole: Option<String>,
+fn quote_python(tekst: &str) -> String {
+    percent_encoding::utf8_percent_encode(tekst, QUOTE_USTAW).to_string()
 }
 
-impl BladD {
-    fn nowy(status: u16, kod: &'static str, pl: &str, en: &str) -> Self {
-        Self {
-            status,
-            kod,
-            pl: pl.to_owned(),
-            en: en.to_owned(),
-            pole: None,
+fn latin1_bytes(tekst: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(tekst.len());
+    for c in tekst.chars() {
+        let kod = u32::from(c);
+        if kod > 0xFF {
+            return None;
+        }
+        out.push(kod as u8);
+    }
+    Some(out)
+}
+
+fn znajdz(stog: &[u8], igla: &[u8]) -> Option<usize> {
+    if igla.is_empty() {
+        return Some(0);
+    }
+    stog.windows(igla.len()).position(|okno| okno == igla)
+}
+
+fn z_kluczem_sesji(html: &[u8], klucz: Option<&str>) -> Vec<u8> {
+    let Some(klucz) = klucz else {
+        return html.to_vec();
+    };
+    if klucz.is_empty() || znajdz(html, b"__HERMES_SESSION_TOKEN__").is_some() {
+        return html.to_vec();
+    }
+    let mut szukaj = 0usize;
+    while let Some(wzgled) = znajdz(&html[szukaj..], b"<script>") {
+        let po = szukaj + wzgled + b"<script>".len();
+        let reszta = &html[po..];
+        let koniec = reszta
+            .iter()
+            .position(|&b| b == b'<')
+            .unwrap_or(reszta.len());
+        if znajdz(&reszta[..koniec], b"window.__HERMES_BASE_PATH__=").is_some() {
+            let mut tekst = String::new();
+            napis_json_ascii(klucz, &mut tekst);
+            let tekst = tekst.replace("</", "<\\/");
+            let wstawka = format!("window.__HERMES_SESSION_TOKEN__={tekst};");
+            let mut wynik = Vec::with_capacity(html.len() + wstawka.len());
+            wynik.extend_from_slice(&html[..po]);
+            wynik.extend_from_slice(wstawka.as_bytes());
+            wynik.extend_from_slice(&html[po..]);
+            return wynik;
+        }
+        szukaj = po;
+    }
+    html.to_vec()
+}
+
+fn ze_znaczniki(html: &[u8]) -> Vec<u8> {
+    if znajdz(html, b"apple-mobile-web-app-capable").is_some() {
+        return html.to_vec();
+    }
+    let mut i = 0usize;
+    while i + 5 <= html.len() {
+        if html[i..i + 5].eq_ignore_ascii_case(b"<head") {
+            if let Some(wzgled) = html[i + 5..].iter().position(|&b| b == b'>') {
+                let po = i + 5 + wzgled + 1;
+                let mut wynik = Vec::with_capacity(html.len() + ZNACZNIKI_APLIKACJI.len());
+                wynik.extend_from_slice(&html[..po]);
+                wynik.extend_from_slice(ZNACZNIKI_APLIKACJI.as_bytes());
+                wynik.extend_from_slice(&html[po..]);
+                return wynik;
+            }
+        }
+        i += 1;
+    }
+    html.to_vec()
+}
+
+// ----------------------------------------------------------------------------------------------- odpowiedzi
+
+fn pusta(status: StatusCode) -> Response {
+    let mut odp = Response::new(Body::empty());
+    *odp.status_mut() = status;
+    odp
+}
+
+fn odpowiedz(
+    kod: u16,
+    tresc: Vec<u8>,
+    typ: &'static str,
+    dodatkowe: Vec<(&'static str, Vec<u8>)>,
+) -> Response {
+    let dlugosc = tresc.len();
+    let mut odp = Response::new(Body::from(tresc));
+    *odp.status_mut() = StatusCode::from_u16(kod).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let naglowki = odp.headers_mut();
+    naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static(typ));
+    if let Ok(v) = HeaderValue::from_str(&dlugosc.to_string()) {
+        naglowki.insert(header::CONTENT_LENGTH, v);
+    }
+    naglowki.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    for (nazwa, wartosc) in dodatkowe {
+        if let Ok(v) = HeaderValue::from_bytes(&wartosc) {
+            naglowki.append(HeaderName::from_static(nazwa), v);
         }
     }
+    odp
+}
 
-    fn z_polem(pole: &str) -> Self {
-        let (pl, en) = if pole.is_empty() {
-            (
-                "Niepoprawne dane (treść).".to_owned(),
-                "Invalid data (body).".to_owned(),
-            )
+fn json_python(kod: u16, wartosc: &Value) -> Response {
+    let tresc = fjson::dumps(wartosc, false, false, None).into_bytes();
+    odpowiedz(kod, tresc, "application/json; charset=utf-8", Vec::new())
+}
+
+fn dodaj_ciastka(odp: &mut Response, lista: Vec<(&'static str, String)>) {
+    for (nazwa, wartosc) in lista {
+        if let Ok(v) = HeaderValue::from_str(&wartosc) {
+            odp.headers_mut().append(HeaderName::from_static(nazwa), v);
+        }
+    }
+}
+
+fn ostatni_naglowek<'a>(naglowki: &'a HeaderMap, nazwa: &str) -> Option<&'a HeaderValue> {
+    naglowki.get_all(nazwa).iter().last()
+}
+
+fn trim_ascii_bytes(mut b: &[u8]) -> &[u8] {
+    while let Some((&p, reszta)) = b.split_first() {
+        if matches!(p, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+            b = reszta;
         } else {
-            (
-                format!("Niepoprawne dane ({pole})."),
-                format!("Invalid data ({pole})."),
-            )
+            break;
+        }
+    }
+    while let Some((&k, reszta)) = b.split_last() {
+        if matches!(k, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+            b = reszta;
+        } else {
+            break;
+        }
+    }
+    b
+}
+
+fn spakuj_gzip(dane: &[u8]) -> Option<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::new(6));
+    encoder.write_all(dane).ok()?;
+    encoder.finish().ok()
+}
+
+struct GzipInfo {
+    get: bool,
+    gzip: bool,
+    sciezka: String,
+}
+
+impl GzipInfo {
+    fn z_req(req: &Request, sciezka: &str) -> Self {
+        let get = req.method().as_str() == "GET";
+        let gzip = req
+            .headers()
+            .get_all(header::ACCEPT_ENCODING)
+            .iter()
+            .last()
+            .map(|v| {
+                v.as_bytes()
+                    .iter()
+                    .map(|b| b.to_ascii_lowercase())
+                    .collect::<Vec<u8>>()
+            })
+            .is_some_and(|v| v.windows(4).any(|w| w == b"gzip".as_slice()));
+        Self {
+            get,
+            gzip,
+            sciezka: sciezka.to_owned(),
+        }
+    }
+}
+
+async fn moze_gzip(odp: Response, info: &GzipInfo) -> Response {
+    if !info.get || !info.gzip || odp.status() != StatusCode::OK {
+        return odp;
+    }
+    let dlugosc_bajty = match ostatni_naglowek(odp.headers(), "content-length") {
+        Some(v) => v.as_bytes().to_vec(),
+        None => return odp,
+    };
+    if dlugosc_bajty.is_empty() || !dlugosc_bajty.iter().all(|b| b.is_ascii_digit()) {
+        return odp;
+    }
+    let dlugosc_ok = std::str::from_utf8(&dlugosc_bajty)
+        .ok()
+        .and_then(|s| s.parse::<u128>().ok())
+        .is_some_and(|n| (GZIP_MIN..=GZIP_MAKS).contains(&n));
+    if !dlugosc_ok || odp.headers().contains_key(header::CONTENT_ENCODING) {
+        return odp;
+    }
+    let typ_ok = match ostatni_naglowek(odp.headers(), "content-type") {
+        Some(v) => {
+            let b = v.as_bytes();
+            let czesc = b.split(|&x| x == b';').next().unwrap_or(&[]);
+            let czesc = trim_ascii_bytes(czesc);
+            GZIP_TYPY.iter().any(|t| *t == czesc)
+        }
+        None => false,
+    };
+    if !typ_ok {
+        return odp;
+    }
+    let etag = ostatni_naglowek(odp.headers(), "etag")
+        .map(|v| v.as_bytes().to_vec())
+        .unwrap_or_default();
+    let klucz: KluczGzip = (info.sciezka.clone(), dlugosc_bajty, etag);
+    let (czesci, cialo) = odp.into_parts();
+    let tresc = match to_bytes(cialo, usize::MAX).await {
+        Ok(b) => b,
+        Err(_) => return pusta(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let z_pamieci = {
+        let pamiec = zablokuj(&GZIP_PAMIEC);
+        pamiec
+            .iter()
+            .find(|(k, _)| k == &klucz)
+            .map(|(_, v)| v.clone())
+    };
+    let spakowane = match z_pamieci {
+        Some(v) => v,
+        None => {
+            let wynik = if tresc.len() > 256 * 1024 {
+                let dane = tresc.clone();
+                match spawn_blocking(move || spakuj_gzip(&dane)).await {
+                    Ok(Some(v)) => Some(v),
+                    _ => None,
+                }
+            } else {
+                spakuj_gzip(&tresc)
+            };
+            let Some(v) = wynik else {
+                return Response::from_parts(czesci, Body::from(tresc));
+            };
+            if info.sciezka.starts_with("/assets/") && !klucz.2.is_empty() {
+                let mut pamiec = zablokuj(&GZIP_PAMIEC);
+                if pamiec.len() >= 64 {
+                    pamiec.remove(0);
+                }
+                pamiec.push((klucz, v.clone()));
+            }
+            v
+        }
+    };
+    if spakowane.len() >= tresc.len() {
+        return Response::from_parts(czesci, Body::from(tresc));
+    }
+    let mut czesci = czesci;
+    czesci.headers.remove(header::CONTENT_LENGTH);
+    czesci.headers.remove(header::VARY);
+    czesci
+        .headers
+        .append(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    czesci
+        .headers
+        .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    if let Ok(v) = HeaderValue::from_str(&spakowane.len().to_string()) {
+        czesci.headers.append(header::CONTENT_LENGTH, v);
+    }
+    Response::from_parts(czesci, Body::from(spakowane))
+}
+
+async fn html_aplikacji(odp: Response, klucz: &str) -> Response {
+    if odp.status() != StatusCode::OK {
+        return odp;
+    }
+    let typ = match ostatni_naglowek(odp.headers(), "content-type") {
+        Some(v) => v.as_bytes().to_vec(),
+        None => return odp,
+    };
+    if !typ.starts_with(b"text/html") {
+        return odp;
+    }
+    let (mut czesci, cialo) = odp.into_parts();
+    let bajty = match to_bytes(cialo, usize::MAX).await {
+        Ok(b) => b,
+        Err(_) => return pusta(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let nowe = ze_znaczniki(&z_kluczem_sesji(&bajty, Some(klucz)));
+    czesci.headers.remove(header::CONTENT_LENGTH);
+    if let Ok(v) = HeaderValue::from_str(&nowe.len().to_string()) {
+        czesci.headers.append(header::CONTENT_LENGTH, v);
+    }
+    Response::from_parts(czesci, Body::from(nowe))
+}
+
+fn bez_strony(odp: Response) -> Response {
+    let html = odp.headers().get_all(header::CONTENT_TYPE).iter().any(|v| {
+        let b = trim_ascii_bytes(v.as_bytes());
+        b.len() >= 9 && b[..9].eq_ignore_ascii_case(b"text/html")
+    });
+    if html {
+        return odpowiedz(
+            404,
+            b"{\"detail\":\"Not Found\"}".to_vec(),
+            "application/json",
+            Vec::new(),
+        );
+    }
+    odp
+}
+
+// ----------------------------------------------------------------------------------------------- brama
+
+fn jest_ws(req: &Request) -> bool {
+    req.headers()
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("websocket")))
+}
+
+fn na_https(req: &Request, sciezka: &str) -> bool {
+    let metoda = req.method().as_str();
+    if !(metoda == "GET" || metoda == "HEAD") || sciezka.starts_with("/api/") {
+        return false;
+    }
+    if naglowek_latin1(req.headers(), "x-forwarded-proto").to_lowercase() == "https" {
+        return false;
+    }
+    let cel = naglowek_latin1(req.headers(), "sec-fetch-dest");
+    if !cel.is_empty() {
+        cel == "document"
+    } else {
+        naglowek_latin1(req.headers(), "accept").contains("text/html")
+    }
+}
+
+fn jak_lokalne(mut req: Request, lokalny: &str) -> Request {
+    for nazwa in NAGLOWKI_POSREDNIKA {
+        req.headers_mut().remove(nazwa);
+    }
+    let ile_host = req.headers().get_all(header::HOST).iter().count();
+    if ile_host > 0 {
+        req.headers_mut().remove(header::HOST);
+        if let Ok(v) = HeaderValue::from_str(lokalny) {
+            for _ in 0..ile_host {
+                req.headers_mut().append(header::HOST, v.clone());
+            }
+        }
+    }
+    let ile_origin = req.headers().get_all(header::ORIGIN).iter().count();
+    if ile_origin > 0 {
+        req.headers_mut().remove(header::ORIGIN);
+        if let Ok(v) = HeaderValue::from_str(&format!("http://{lokalny}")) {
+            for _ in 0..ile_origin {
+                req.headers_mut().append(header::ORIGIN, v.clone());
+            }
+        }
+    }
+    req
+}
+
+async fn wywolaj_lokalny(lokalny: &Router, req: Request) -> Response {
+    match lokalny.clone().oneshot(req).await {
+        Ok(odp) => odp,
+        Err(never) => match never {},
+    }
+}
+
+fn bez_sesji(sciezka: &str, zapytanie: &str, metoda: &str) -> Response {
+    let nastepny = bezpieczny_next(sciezka, zapytanie);
+    let logowanie = if nastepny.is_empty() {
+        "/login".to_owned()
+    } else {
+        format!("/login?next={}", quote_python(&nastepny))
+    };
+    if sciezka.starts_with("/api/") || !(metoda == "GET" || metoda == "HEAD") {
+        let mut m = Map::new();
+        m.insert("error".to_owned(), Value::String("unauthenticated".to_owned()));
+        m.insert("detail".to_owned(), Value::String("Unauthorized".to_owned()));
+        m.insert("login_url".to_owned(), Value::String(logowanie));
+        m.insert("jarvo".to_owned(), Value::String("panel-siec".to_owned()));
+        json_python(401, &Value::Object(m))
+    } else {
+        let lok = latin1_bytes(&logowanie).unwrap_or_default();
+        odpowiedz(
+            302,
+            Vec::new(),
+            "text/plain; charset=utf-8",
+            vec![("location", lok)],
+        )
+    }
+}
+
+fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
+    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
+    if let Ok(v) = serde_json::from_slice(bajty) {
+        return Some(v);
+    }
+    let tekst = std::str::from_utf8(bajty).ok()?;
+    let b = tekst.as_bytes();
+    let mut out = String::with_capacity(tekst.len());
+    let mut i = 0usize;
+    let mut w_napisie = false;
+    let mut po_ukosniku = false;
+    while i < b.len() {
+        let c = tekst[i..].chars().next()?;
+        if w_napisie {
+            out.push(c);
+            if po_ukosniku {
+                po_ukosniku = false;
+            } else if c == '\\' {
+                po_ukosniku = true;
+            } else if c == '"' {
+                w_napisie = false;
+            }
+            i += c.len_utf8();
+            continue;
+        }
+        if c == '"' {
+            w_napisie = true;
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let reszta = &tekst[i..];
+        let token = if reszta.starts_with("-Infinity") {
+            Some(("-Infinity", "\"-inf\""))
+        } else if reszta.starts_with("Infinity") {
+            Some(("Infinity", "\"inf\""))
+        } else if reszta.starts_with("NaN") {
+            Some(("NaN", "\"nan\""))
+        } else {
+            None
         };
-        Self {
-            status: 422,
-            kod: "zle_dane",
-            pl,
-            en,
-            pole: Some(pole.to_owned()),
+        if let Some((token, zamiana)) = token {
+            let przed_ok = i == 0
+                || matches!(
+                    b[i - 1],
+                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
+                );
+            let koniec = i + token.len();
+            let po_ok = koniec >= b.len()
+                || matches!(
+                    b[koniec],
+                    b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':'
+                );
+            if przed_ok && po_ok {
+                out.push_str(zamiana);
+                i = koniec;
+                continue;
+            }
         }
+        out.push(c);
+        i += c.len_utf8();
     }
+    serde_json::from_str(&out).ok()
+}
 
-    fn odpowiedz(self) -> Response {
-        let Self {
-            status,
-            kod,
-            pl,
-            en,
-            pole,
-        } = self;
-        if let Some(pole) = pole {
-            let mut blad = Map::new();
-            blad.insert("kod".to_owned(), Value::String(kod.to_owned()));
-            blad.insert("komunikat".to_owned(), Value::String(pl));
-            blad.insert("komunikat_en".to_owned(), Value::String(en));
-            blad.insert("pole".to_owned(), Value::String(pole));
-            let mut out = Map::new();
-            out.insert("blad".to_owned(), Value::Object(blad));
-            crate::odpowiedz_json(status, &Value::Object(out))
-        } else {
-            crate::blad(status, kod, &pl, &en)
+async fn logowanie(stan: Arc<BramkaStan>, req: Request) -> Response {
+    let klient = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_default();
+    let teraz = Instant::now();
+    let proby = {
+        let zle = zablokuj(&stan.zle_klucze);
+        zle.get(&klient)
+            .map(|lista| {
+                lista
+                    .iter()
+                    .copied()
+                    .filter(|t| teraz.saturating_duration_since(*t) < Duration::from_secs(60))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    if proby.len() >= PROBY_LOGOWANIA {
+        return json_python(
+            429,
+            &json!({"detail": "Za dużo prób logowania. Odczekaj chwilę."}),
+        );
+    }
+    let cialo = match to_bytes(req.into_body(), 8193).await {
+        Ok(b) if b.len() <= 8192 => b,
+        _ => {
+            return json_python(
+                400,
+                &json!({"detail": "Oczekiwany JSON z polem password"}),
+            );
         }
-    }
-}
-
-fn blad_zapisu(pl: &str, en: &str) -> BladD {
-    BladD::nowy(500, "zapis", pl, en)
-}
-
-fn blad_wewnetrzny() -> Response {
-    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn za_duze() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
+    };
+    let dane = match parsuj_json_py(&cialo) {
+        Some(Value::Object(m)) => m,
+        _ => {
+            return json_python(
+                400,
+                &json!({"detail": "Oczekiwany JSON z polem password"}),
+            );
+        }
+    };
+    let haslo = dane
+        .get("password")
+        .filter(|v| prawdziwa(*v))
+        .map(tekst_pythona)
+        .unwrap_or_default();
+    let sesje_arc = stan.sesje.clone();
+    let wynik = spawn_blocking(move || {
+        let mut sesje = zablokuj(&sesje_arc);
+        sesje.zaloguj(&haslo)
+    })
+    .await;
+    let sesja = match wynik {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            {
+                let mut zle = zablokuj(&stan.zle_klucze);
+                if zle.len() > 1024 {
+                    zle.clear();
+                }
+                let wpis = zle.entry(klient).or_default();
+                *wpis = proby;
+                wpis.push(teraz);
+            }
+            return json_python(401, &json!({"detail": "Invalid credentials"}));
+        }
+        Err(_) => return pusta(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let nastepny = dane
+        .get("next")
+        .filter(|v| prawdziwa(*v))
+        .map(tekst_pythona)
+        .unwrap_or_default();
+    let (sciezka_next, query_next) = rozbij_next(&nastepny);
+    let cel = bezpieczny_next(&sciezka_next, &query_next);
+    let cel = if cel.is_empty() { "/".to_owned() } else { cel };
+    let mut out = Map::new();
+    out.insert("ok".to_owned(), Value::Bool(true));
+    out.insert("next".to_owned(), Value::String(cel));
+    let tresc = fjson::dumps(&Value::Object(out), true, false, None).into_bytes();
+    let dodatkowe = ustaw_ciastka(&sesja)
+        .into_iter()
+        .map(|(n, v)| (n, v.into_bytes()))
+        .collect();
+    odpowiedz(
+        200,
+        tresc,
+        "application/json; charset=utf-8",
+        dodatkowe,
     )
 }
 
-async fn czytaj_cialo(request: Request, maks: usize) -> Result<Map<String, Value>, Response> {
-    let (typ, dl_raw) = {
-        let naglowki = request.headers();
-        (
-            naglowek_latin1(naglowki, "content-type"),
-            naglowek_latin1(naglowki, "content-length"),
-        )
-    };
-    let typ = typ.split(';').next().unwrap_or("");
-    let typ = system::py_strip(typ).to_lowercase();
-    if typ != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    let dlugosc = fjson::parsuj::<i128>(&dl_raw).unwrap_or(0);
-    if dlugosc > maks as i128 {
-        return Err(za_duze());
-    }
-    let cialo = match to_bytes(request.into_body(), maks + 1).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    if cialo.len() > maks {
-        return Err(za_duze());
-    }
-    let bajty: &[u8] = if cialo.is_empty() { b"{}" } else { cialo.as_ref() };
-    match serde_json::from_slice::<Value>(bajty) {
-        Ok(Value::Object(mapa)) => Ok(mapa),
-        _ => Err(BladD::z_polem("").odpowiedz()),
-    }
-}
-
-struct Zmiana {
-    wlaczony: Option<bool>,
-    adres: Option<String>,
-    nazwa: Option<String>,
-    https: Option<bool>,
-}
-
-fn pole_bool(mapa: &Map<String, Value>, nazwa: &str) -> Result<Option<bool>, Response> {
-    match mapa.get(nazwa) {
-        None => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(BladD::z_polem(nazwa).odpowiedz()),
-    }
-}
-
-fn pole_tekst(mapa: &Map<String, Value>, nazwa: &str) -> Result<Option<String>, Response> {
-    match mapa.get(nazwa) {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.clone())),
-        Some(_) => Err(BladD::z_polem(nazwa).odpowiedz()),
-    }
-}
-
-fn parsuj_zmiane(mapa: &Map<String, Value>) -> Result<Zmiana, Response> {
-    Ok(Zmiana {
-        wlaczony: pole_bool(mapa, "wlaczony")?,
-        adres: pole_tekst(mapa, "adres")?,
-        nazwa: pole_tekst(mapa, "nazwa")?,
-        https: pole_bool(mapa, "https")?,
-    })
-}
-
-pub(crate) fn waznosc(tekst: &str) -> Option<i64> {
-    let mut iter = tekst.chars().peekable();
-    while iter.peek().is_some_and(|c| system::py_isspace(*c)) {
-        iter.next();
-    }
-    let mut cyfry = String::new();
-    while let Some(c) = iter.peek().copied() {
-        let Some(d) = fjson::wartosc_cyfry(c) else {
-            break;
-        };
-        cyfry.push(char::from_digit(d, 10)?);
-        iter.next();
-    }
-    if cyfry.is_empty() {
-        return None;
-    }
-    while iter.peek().is_some_and(|c| system::py_isspace(*c)) {
-        iter.next();
-    }
-    let jednostka = match iter.peek().copied() {
-        Some('s' | 'm' | 'h' | 'd') => iter.next().unwrap_or(' '),
-        _ => ' ',
-    };
-    while iter.peek().is_some_and(|c| system::py_isspace(*c)) {
-        iter.next();
-    }
-    if iter.next().is_some() {
-        return None;
-    }
-    let wartosc = fjson::parsuj::<i64>(&cyfry).unwrap_or(i64::MAX);
-    let mnoznik = match jednostka {
-        's' => 1,
-        'm' => 60,
-        'h' => 3600,
-        'd' => 86400,
-        _ => 1,
-    };
-    Some(wartosc.saturating_mul(mnoznik))
-}
-
-fn pole_waznosc(mapa: &Map<String, Value>) -> Result<i64, Response> {
-    match mapa.get("waznosc") {
-        None | Some(Value::Null) => Ok(WAZNOSC_KLUCZA),
-        Some(Value::Number(n)) => {
-            if let Some(i) = n.as_i64() {
-                Ok(i)
-            } else if let Some(u) = n.as_u64() {
-                Ok(i64::try_from(u).unwrap_or(i64::MAX))
-            } else {
-                Err(BladD::z_polem("waznosc").odpowiedz())
+async fn obsluz_logowanie(
+    stan: Arc<BramkaStan>,
+    req: Request,
+    sciezka: &str,
+    metoda: &str,
+    gzip: &GzipInfo,
+) -> Response {
+    match (sciezka, metoda) {
+        ("/login", "GET" | "HEAD") => {
+            let plik = stan.katalog_wtyczki.join("logowanie.html");
+            let html = match fs::read(&plik) {
+                Ok(b) if !b.is_empty() => b,
+                _ => PROSTE_LOGOWANIE.as_bytes().to_vec(),
+            };
+            let html = ze_znaczniki(&html);
+            let odp = odpowiedz(200, html, "text/html; charset=utf-8", Vec::new());
+            moze_gzip(odp, gzip).await
+        }
+        ("/auth/password-login", "POST") => logowanie(stan, req).await,
+        ("/auth/logout", "GET" | "POST") => {
+            let mut dodatkowe = Vec::with_capacity(10);
+            dodatkowe.push(("location", b"/login".to_vec()));
+            for (nazwa, wartosc) in skasuj_ciastka() {
+                dodatkowe.push((nazwa, wartosc.into_bytes()));
             }
+            odpowiedz(
+                302,
+                Vec::new(),
+                "text/plain; charset=utf-8",
+                dodatkowe,
+            )
         }
-        Some(Value::String(s)) => match waznosc(s) {
-            Some(v) => Ok(v),
-            None => Err(BladD::z_polem("waznosc").odpowiedz()),
-        },
-        Some(_) => Err(BladD::z_polem("waznosc").odpowiedz()),
+        _ => json_python(405, &json!({"detail": "Method Not Allowed"})),
     }
 }
 
-fn pole_kod(mapa: &Map<String, Value>) -> Result<String, Response> {
-    match mapa.get("kod") {
-        Some(Value::String(s)) if !s.is_empty() => Ok(s.clone()),
-        _ => Err(BladD::z_polem("kod").odpowiedz()),
-    }
-}
-
-fn pole_next(mapa: &Map<String, Value>) -> Result<String, Response> {
-    match mapa.get("next") {
-        None | Some(Value::Null) => Ok(String::new()),
-        Some(Value::String(s)) => Ok(s.clone()),
-        Some(_) => Err(BladD::z_polem("next").odpowiedz()),
-    }
-}
-
-fn parametr_zapytania(query: Option<&str>, nazwa: &str) -> Option<String> {
-    let mut wynik = None;
-    if let Some(q) = query {
-        for (k, v) in form_urlencoded::parse(q.as_bytes()) {
-            if k.as_ref() == nazwa {
-                wynik = Some(v.into_owned());
-            }
-        }
-    }
-    wynik
-}
-
-fn port_panelu(sc: &Sciezki) -> u16 {
-    let ze_stanu = czytaj_json_dict(&sc.stan)
-        .get("port")
-        .and_then(Value::as_u64)
-        .filter(|p| (1..=65535).contains(p));
-    if let Some(p) = ze_stanu {
-        return p as u16;
-    }
-    let raw = std::env::var("JARVO_PANEL_PORT").unwrap_or_default();
-    let raw = system::py_strip(&raw);
-    let z_otoczenia = raw
-        .parse::<u32>()
-        .ok()
-        .filter(|p| (1..=65535).contains(p));
-    if let Some(p) = z_otoczenia {
-        return p as u16;
-    }
-    9119
-}
-
-pub(crate) fn adresy(ust: &Value, port: u16, sciezka: &str) -> Vec<String> {
-    let https = ust.get("https").is_some_and(prawdziwa);
-    let nazwa = ust.get("nazwa").and_then(Value::as_str).unwrap_or("");
-    let adres = ust.get("adres").and_then(Value::as_str).unwrap_or("");
-    if https && !nazwa.is_empty() {
-        return vec![format!("https://{nazwa}{sciezka}")];
-    }
-    let mut out = Vec::new();
-    for h in [adres, nazwa] {
-        if h.is_empty() {
-            continue;
-        }
-        let host = if h.contains(':') {
-            format!("[{h}]")
+async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
+    let ws = jest_ws(&req);
+    let host = naglowek_latin1(req.headers(), "host");
+    let host_nazwa = nazwa_hosta(&host);
+    if !stan.hosty.iter().any(|h| h == &host_nazwa) {
+        return if ws {
+            pusta(StatusCode::FORBIDDEN)
         } else {
-            h.to_owned()
+            json_python(400, &json!({"detail": ODMOWA_HOSTA}))
         };
-        out.push(format!("http://{host}:{port}{sciezka}"));
     }
-    out
-}
-
-fn dostep_stanu(sc: &Sciezki) -> Value {
-    let mut mapa = match dostep(sc) {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    mapa.insert("klucze".to_owned(), Value::Number((wazne_klucze(sc) as u64).into()));
-    let mut sesje = Sesje::new(sc);
-    let sekret = sesje.sekret().is_some();
-    mapa.insert("sekret".to_owned(), Value::Bool(sekret));
-    Value::Object(mapa)
-}
-
-async fn trasa_stan(State(stan): State<Arc<Stan>>, request: Request) -> Response {
-    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
-        return odmowa;
-    }
-    let sc = stan.sc.clone();
-    match spawn_blocking(move || dostep_stanu(&sc)).await {
-        Ok(v) => crate::odpowiedz_json(200, &v),
-        Err(_) => blad_wewnetrzny(),
-    }
-}
-
-async fn trasa_zmien(State(stan): State<Arc<Stan>>, request: Request) -> Response {
-    let mapa = match czytaj_cialo(request, CIALO_MAKS).await {
-        Ok(m) => m,
-        Err(odp) => return odp,
-    };
-    let zmiana = match parsuj_zmiane(&mapa) {
-        Ok(z) => z,
-        Err(odp) => return odp,
-    };
-    let sc = stan.sc.clone();
-    let wynik = spawn_blocking(move || -> Result<Value, BladD> {
-        let _zamek = zablokuj(&ZAMEK_ZAPISU);
-        let biezace = ustawienia(&sc);
-        let biez_wl = biezace.get("wlaczony").and_then(Value::as_bool).unwrap_or(false);
-        let biez_adres = biezace
-            .get("adres")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let biez_nazwa = biezace
-            .get("nazwa")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let biez_https = biezace.get("https").and_then(Value::as_bool).unwrap_or(false);
-        let wlaczony = zmiana.wlaczony.unwrap_or(biez_wl);
-        let adres = match zmiana.adres.as_deref() {
-            Some(s) => system::py_strip(s).to_owned(),
-            None => biez_adres,
+    let origin = naglowek_latin1(req.headers(), "origin");
+    if !origin_dobry(&origin, &stan.hosty) {
+        return if ws {
+            pusta(StatusCode::FORBIDDEN)
+        } else {
+            json_python(403, &json!({"detail": "Origin spoza panelu Jarva"}))
         };
-        let nazwa = match zmiana.nazwa.as_deref() {
-            Some(s) => {
-                let n = system::py_strip(s).to_lowercase();
-                let n = n.trim_end_matches('.').to_owned();
-                if !n.is_empty() && !nazwa_poprawna(&n) {
-                    return Err(BladD::nowy(422, "zla_nazwa", ZLA_NAZWA_PL, ZLA_NAZWA_EN));
+    }
+    let raw_path = req.uri().path();
+    let raw_path = if raw_path.is_empty() { "/" } else { raw_path };
+    let sciezka = sciezka_asgi(raw_path);
+    let query = req.uri().query().unwrap_or("").to_owned();
+    if ws {
+        let wazna = {
+            let mut sesje = zablokuj(&stan.sesje);
+            sesja_z_naglowkow(&mut sesje, req.headers(), false).0
+        };
+        if !wazna {
+            return pusta(StatusCode::FORBIDDEN);
+        }
+        let req = jak_lokalne(req, &stan.lokalny_autorytet);
+        return wywolaj_lokalny(&stan.lokalny, req).await;
+    }
+    if !stan.https.is_empty() && na_https(&req, &sciezka) {
+        let cel = format!(
+            "https://{}{}{}",
+            stan.https,
+            sciezka,
+            if query.is_empty() {
+                String::new()
+            } else {
+                format!("?{query}")
+            }
+        );
+        let Some(lok) = latin1_bytes(&cel) else {
+            return pusta(StatusCode::INTERNAL_SERVER_ERROR);
+        };
+        return odpowiedz(
+            302,
+            Vec::new(),
+            "text/plain; charset=utf-8",
+            vec![("location", lok)],
+        );
+    }
+    let metoda = req.method().as_str().to_owned();
+    let gzip = GzipInfo::z_req(&req, &sciezka);
+    if (metoda == "GET" || metoda == "HEAD")
+        && (sciezka == IKONA_180 || sciezka == IKONA_512 || sciezka == MANIFEST_SCIEZKA)
+    {
+        let odp = if sciezka == MANIFEST_SCIEZKA {
+            odpowiedz(
+                200,
+                MANIFEST.as_bytes().to_vec(),
+                "application/manifest+json",
+                vec![("cache-control", b"public, max-age=86400".to_vec())],
+            )
+        } else {
+            let nazwa = if sciezka == IKONA_180 {
+                "ikona-180.png"
+            } else {
+                "ikona-512.png"
+            };
+            match fs::read(stan.katalog_wtyczki.join(nazwa)) {
+                Ok(tresc) => odpowiedz(
+                    200,
+                    tresc,
+                    "image/png",
+                    vec![("cache-control", b"public, max-age=86400".to_vec())],
+                ),
+                Err(_) => json_python(404, &json!({"detail": "Not Found"})),
+            }
+        };
+        return moze_gzip(odp, &gzip).await;
+    }
+    if TRASY_LOGOWANIA.contains(&sciezka.as_str()) {
+        return obsluz_logowanie(stan.clone(), req, &sciezka, &metoda, &gzip).await;
+    }
+    if publiczna(&sciezka) {
+        let req = jak_lokalne(req, &stan.lokalny_autorytet);
+        let odp = wywolaj_lokalny(&stan.lokalny, req).await;
+        let odp = bez_strony(odp);
+        return moze_gzip(odp, &gzip).await;
+    }
+    let (wazna, nowa) = {
+        let mut sesje = zablokuj(&stan.sesje);
+        sesja_z_naglowkow(&mut sesje, req.headers(), true)
+    };
+    if !wazna {
+        return bez_sesji(&sciezka, &query, &metoda);
+    }
+    let req = jak_lokalne(req, &stan.lokalny_autorytet);
+    let mut odp = wywolaj_lokalny(&stan.lokalny, req).await;
+    if let Some(sesja) = nowa {
+        dodaj_ciastka(&mut odp, ustaw_ciastka(&sesja));
+    }
+    let odp = html_aplikacji(odp, stan.klucz.as_str()).await;
+    moze_gzip(odp, &gzip).await
+}
+
+// ----------------------------------------------------------------------------------------------- nasłuch w procesie
+
+struct BramkaStan {
+    lokalny: Router,
+    klucz: Arc<String>,
+    hosty: Vec<String>,
+    https: String,
+    lokalny_autorytet: String,
+    sesje: Arc<Mutex<Sesje>>,
+    zle_klucze: Mutex<HashMap<String, Vec<Instant>>>,
+    katalog_wtyczki: PathBuf,
+}
+
+struct Nasluch {
+    handle: Option<JoinHandle<()>>,
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl Drop for Nasluch {
+    fn drop(&mut self) {
+        if let Some(handle) = self.handle.take() {
+            handle.abort();
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Cel {
+    adres: String,
+    nazwa: String,
+    https: bool,
+}
+
+struct Petla {
+    sc: Sciezki,
+    port: u16,
+    lokalny: Router,
+    klucz: Arc<String>,
+    katalog_wtyczki: PathBuf,
+    sesje: Arc<Mutex<Sesje>>,
+    nasluch: Option<Nasluch>,
+    cel: Option<Cel>,
+    ostatni_blad: String,
+}
+
+impl Drop for Petla {
+    fn drop(&mut self) {
+        let nasluch = self.nasluch.take();
+        if nasluch.is_some() || self.cel.is_some() {
+            drop(nasluch);
+            let adres = self
+                .cel
+                .as_ref()
+                .map(|c| c.adres.as_str())
+                .unwrap_or("")
+                .to_owned();
+            zapisz_stan(
+                &self.sc,
+                vec![
+                    ("nasluch", Value::Bool(false)),
+                    ("adres", Value::String(adres)),
+                    ("port", Value::Number(u64::from(self.port).into())),
+                    ("blad", Value::Null),
+                ],
+            );
+        }
+    }
+}
+
+fn tekst_bledu_os(e: &io::Error) -> String {
+    let tekst = e.to_string();
+    if let Some(i) = tekst.rfind(" (os error ") {
+        if tekst.ends_with(')') {
+            return tekst[..i].to_owned();
+        }
+    }
+    tekst
+}
+
+impl Petla {
+    async fn zatrzymaj_nasluch(&mut self) {
+        if let Some(mut nasluch) = self.nasluch.take() {
+            if let Some(stop) = nasluch.stop.take() {
+                let _ = stop.send(());
+            }
+            let zakonczone = match nasluch.handle.as_mut() {
+                Some(handle) => {
+                    tokio::time::timeout(Duration::from_secs(ZAMKNIECIE_SEKUND), handle)
+                        .await
+                        .is_ok()
                 }
-                n
+                None => true,
+            };
+            if !zakonczone {
+                if let Some(handle) = nasluch.handle.take() {
+                    handle.abort();
+                    let _ = handle.await;
+                }
             }
-            None => biez_nazwa.clone(),
+        }
+    }
+
+    async fn uruchom_nasluch(&self, cel: &Cel) -> Result<Nasluch, String> {
+        let ma_sekret = {
+            let mut sesje = zablokuj(&self.sesje);
+            sesje.sekret().is_some()
         };
-        let https = match zmiana.https {
-            Some(v) => v,
-            None => biez_https && nazwa == biez_nazwa,
+        if !ma_sekret {
+            return Err(format!(
+                "brak sekretu sesji {} (jarvo panel siec on)",
+                self.sc.sekret.display()
+            ));
+        }
+        let listener = match TcpListener::bind((cel.adres.as_str(), self.port)).await {
+            Ok(l) => l,
+            Err(e) => {
+                return Err(format!(
+                    "{}:{}: {}",
+                    cel.adres,
+                    self.port,
+                    tekst_bledu_os(&e)
+                ));
+            }
         };
-        if https && nazwa.is_empty() {
-            return Err(BladD::nowy(422, "zla_nazwa", HTTPS_NAZWA_PL, HTTPS_NAZWA_EN));
+        let mut hosty = vec![cel.adres.to_lowercase()];
+        if !cel.nazwa.is_empty() {
+            hosty.push(cel.nazwa.clone());
         }
-        if wlaczony && !adres_poprawny(&adres) {
-            return Err(BladD::nowy(422, "zly_adres", ZLY_ADRES_PL, ZLY_ADRES_EN));
+        let stan = Arc::new(BramkaStan {
+            lokalny: self.lokalny.clone(),
+            klucz: self.klucz.clone(),
+            hosty,
+            https: if cel.https {
+                cel.nazwa.clone()
+            } else {
+                String::new()
+            },
+            lokalny_autorytet: format!("127.0.0.1:{}", self.port),
+            sesje: self.sesje.clone(),
+            zle_klucze: Mutex::new(HashMap::new()),
+            katalog_wtyczki: self.katalog_wtyczki.clone(),
+        });
+        let app = Router::new().fallback(obsluz).with_state(stan);
+        let (stop, stop_rx) = oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = stop_rx.await;
+            })
+            .await;
+        });
+        Ok(Nasluch {
+            handle: Some(handle),
+            stop: Some(stop),
+        })
+    }
+
+    async fn krok(&mut self) {
+        let u = ustawienia(&self.sc);
+        let nowy_cel = if u.wlaczony && self.port != 0 {
+            Some(Cel {
+                adres: u.adres.clone(),
+                nazwa: u.nazwa.clone(),
+                https: u.https,
+            })
+        } else {
+            None
+        };
+        if nowy_cel != self.cel && self.nasluch.is_some() {
+            self.zatrzymaj_nasluch().await;
+            self.cel = None;
+            zapisz_stan(
+                &self.sc,
+                vec![
+                    ("nasluch", Value::Bool(false)),
+                    ("adres", Value::String(u.adres.clone())),
+                    ("port", Value::Number(u64::from(self.port).into())),
+                    ("blad", Value::Null),
+                ],
+            );
         }
-        if wlaczony {
-            if let Some(katalog) = sc.ustawienia.parent() {
-                fs::create_dir_all(katalog).map_err(|_| blad_zapisu(ZAPIS_SIECI_PL, ZAPIS_SIECI_EN))?;
-                chron(katalog, true).map_err(|_| blad_zapisu(ZAPIS_SIECI_PL, ZAPIS_SIECI_EN))?;
+        if let Some(cel) = nowy_cel.clone() {
+            if self.nasluch.is_none() {
+                match self.uruchom_nasluch(&cel).await {
+                    Ok(nasluch) => {
+                        self.nasluch = Some(nasluch);
+                        self.cel = Some(cel.clone());
+                        self.ostatni_blad.clear();
+                        zapisz_stan(
+                            &self.sc,
+                            vec![
+                                ("nasluch", Value::Bool(true)),
+                                ("adres", Value::String(cel.adres.clone())),
+                                ("nazwa", Value::String(cel.nazwa.clone())),
+                                ("port", Value::Number(u64::from(self.port).into())),
+                                ("blad", Value::Null),
+                                ("od", Value::String(teraz_iso())),
+                            ],
+                        );
+                    }
+                    Err(blad) => {
+                        if blad != self.ostatni_blad {
+                            self.ostatni_blad = blad.clone();
+                            zapisz_stan(
+                                &self.sc,
+                                vec![
+                                    ("nasluch", Value::Bool(false)),
+                                    ("adres", Value::String(cel.adres.clone())),
+                                    ("nazwa", Value::String(cel.nazwa.clone())),
+                                    ("port", Value::Number(u64::from(self.port).into())),
+                                    ("blad", Value::String(blad)),
+                                ],
+                            );
+                        }
+                    }
+                }
             }
-            let mut sesje = Sesje::new(&sc);
-            if sesje.sekret().is_none() {
-                nowy_sekret(&sc).map_err(|_| blad_zapisu(ZAPIS_SIECI_PL, ZAPIS_SIECI_EN))?;
-                chron(&sc.sekret, false).map_err(|_| blad_zapisu(ZAPIS_SIECI_PL, ZAPIS_SIECI_EN))?;
+        } else if self.cel.is_none()
+            && czytaj_json_dict(&self.sc.stan)
+                .get("nasluch")
+                .is_some_and(prawdziwa)
+        {
+            zapisz_stan(
+                &self.sc,
+                vec![
+                    ("nasluch", Value::Bool(false)),
+                    ("adres", Value::String(u.adres.clone())),
+                    ("port", Value::Number(u64::from(self.port).into())),
+                    ("blad", Value::Null),
+                ],
+            );
+        }
+    }
+
+    async fn bieg(mut self) {
+        let mut nastepny = tokio::time::Instant::now() + Duration::from_secs(CO_ILE_SEKUND);
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if tokio::time::Instant::now() >= nastepny {
+                nastepny = tokio::time::Instant::now() + Duration::from_secs(CO_ILE_SEKUND);
+                self.krok().await;
             }
         }
-        zapisz_ustawienia(&sc, wlaczony, &adres, &nazwa, https)
-            .map_err(|_| blad_zapisu(ZAPIS_SIECI_PL, ZAPIS_SIECI_EN))?;
-        Ok(dostep_stanu(&sc))
-    })
-    .await;
-    match wynik {
-        Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
-        Ok(Err(b)) => b.odpowiedz(),
-        Err(_) => blad_wewnetrzny(),
     }
 }
 
-async fn trasa_paruj(State(stan): State<Arc<Stan>>, request: Request) -> Response {
-    let mapa = match czytaj_cialo(request, CIALO_PARUJ_MAKS).await {
-        Ok(m) => m,
-        Err(odp) => return odp,
-    };
-    let waznosc = match pole_waznosc(&mapa) {
-        Ok(w) => w,
-        Err(odp) => return odp,
-    };
-    let sc = stan.sc.clone();
-    let wynik = spawn_blocking(move || -> Result<Value, BladD> {
-        let _zamek = zablokuj(&ZAMEK_ZAPISU);
-        let ust = ustawienia(&sc);
-        if !ust.get("wlaczony").and_then(Value::as_bool).unwrap_or(false) {
-            return Err(BladD::nowy(409, "wylaczony", WYLACZONY_PL, WYLACZONY_EN));
-        }
-        let mut sesje = Sesje::new(&sc);
-        if sesje.sekret().is_none() {
-            return Err(BladD::nowy(409, "brak_sekretu", BRAK_SEKRETU_PL, BRAK_SEKRETU_EN));
-        }
-        let (kod, wygasa) = wydaj_klucz(&sc, waznosc)
-            .map_err(|_| blad_zapisu(ZAPIS_KLUCZA_PL, ZAPIS_KLUCZA_EN))?;
-        let port = port_panelu(&sc);
-        let linki: Vec<Value> = adresy(&ust, port, "/login?next=%2Fjarvo")
-            .into_iter()
-            .map(|a| Value::String(format!("{a}#klucz={kod}")))
-            .collect();
-        let mut out = Map::new();
-        out.insert("kod".to_owned(), Value::String(kod));
-        out.insert("wygasa".to_owned(), Value::Number(wygasa.into()));
-        out.insert("linki".to_owned(), Value::Array(linki));
-        Ok(Value::Object(out))
-    })
-    .await;
-    match wynik {
-        Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
-        Ok(Err(b)) => b.odpowiedz(),
-        Err(_) => blad_wewnetrzny(),
-    }
-}
-
-async fn trasa_sesje(State(stan): State<Arc<Stan>>, request: Request) -> Response {
-    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
-        return odmowa;
-    }
-    let odswiez = parametr_zapytania(request.uri().query(), "odswiez")
-        .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "tak"));
-    let naglowki = request.headers().clone();
-    let sc = stan.sc.clone();
-    let wynik = spawn_blocking(move || -> (Value, Option<Sesja>) {
-        let mut sesje = Sesje::new(&sc);
-        let (wartosc_sesji, nowa) = sesja_z_naglowkow(&mut sesje, &naglowki, odswiez);
-        let zalogowany = wartosc_sesji.is_some();
-        let sekret = sesje.sekret().is_some();
-        let klucze = wazne_klucze(&sc);
-        let mut out = Map::new();
-        out.insert("zalogowany".to_owned(), Value::Bool(zalogowany));
-        out.insert("sesja".to_owned(), wartosc_sesji.unwrap_or(Value::Null));
-        out.insert("sekret".to_owned(), Value::Bool(sekret));
-        out.insert("klucze".to_owned(), Value::Number((klucze as u64).into()));
-        (Value::Object(out), nowa)
-    })
-    .await;
-    match wynik {
-        Ok((wartosc, nowa)) => {
-            let mut odp = crate::odpowiedz_json(200, &wartosc);
-            if let Some(sesja) = nowa {
-                dodaj_ciastka(&mut odp, ustaw_ciastka(&sesja));
-            }
-            odp
-        }
-        Err(_) => blad_wewnetrzny(),
-    }
-}
-
-async fn trasa_zaloguj(State(stan): State<Arc<Stan>>, request: Request) -> Response {
-    let mapa = match czytaj_cialo(request, CIALO_PARUJ_MAKS).await {
-        Ok(m) => m,
-        Err(odp) => return odp,
-    };
-    let kod = match pole_kod(&mapa) {
-        Ok(k) => k,
-        Err(odp) => return odp,
-    };
-    let next = match pole_next(&mapa) {
-        Ok(n) => n,
-        Err(odp) => return odp,
-    };
-    let sc = stan.sc.clone();
-    let wynik = spawn_blocking(move || -> Result<(Value, Sesja), BladD> {
-        let mut sesje = Sesje::new(&sc);
-        let sesja = sesje
-            .zaloguj(&kod)
-            .ok_or_else(|| BladD::nowy(401, "zly_klucz", ZLY_KLUCZ_PL, ZLY_KLUCZ_EN))?;
-        let (sciezka, zapytanie) = rozbij_next(&next);
-        let cel = bezpieczny_next(&sciezka, &zapytanie);
-        let cel = if cel.is_empty() { "/".to_owned() } else { cel };
-        let mut out = Map::new();
-        out.insert("ok".to_owned(), Value::Bool(true));
-        out.insert("next".to_owned(), Value::String(cel));
-        Ok((Value::Object(out), sesja))
-    })
-    .await;
-    match wynik {
-        Ok(Ok((wartosc, sesja))) => {
-            let mut odp = crate::odpowiedz_json(200, &wartosc);
-            dodaj_ciastka(&mut odp, ustaw_ciastka(&sesja));
-            odp
-        }
-        Ok(Err(b)) => b.odpowiedz(),
-        Err(_) => blad_wewnetrzny(),
-    }
-}
-
-async fn trasa_wyloguj(State(stan): State<Arc<Stan>>) -> Response {
-    let sc = stan.sc.clone();
-    let wynik = spawn_blocking(move || -> Result<(), BladD> {
-        let _zamek = zablokuj(&ZAMEK_ZAPISU);
-        nowy_sekret(&sc).map_err(|_| blad_zapisu(WYLOGUJ_BLAD_PL, WYLOGUJ_BLAD_EN))?;
-        chron(&sc.sekret, false).map_err(|_| blad_zapisu(WYLOGUJ_BLAD_PL, WYLOGUJ_BLAD_EN))?;
-        Ok(())
-    })
-    .await;
-    match wynik {
-        Ok(Ok(())) => {
-            let mut odp = Response::new(Body::empty());
-            *odp.status_mut() = StatusCode::NO_CONTENT;
-            dodaj_ciastka(&mut odp, skasuj_ciastka());
-            odp
-        }
-        Ok(Err(b)) => b.odpowiedz(),
-        Err(_) => blad_wewnetrzny(),
-    }
-}
-
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
-    let _ = &hub;
+/// Dodatkowy nasłuch sieciowy panelu na adresie Tailscale, tylko gdy `panel-siec.json` ma `wlaczony`.
+/// Pętla pilnuje ustawień co 5 s (włączenie, wyłączenie, zmiana adresu/nazwy/https), a gniazdo otwiera
+/// dopiero dla włączonego konfigu; dla `port == 0` zwraca `Ok(None)` bez nasłuchu.
+pub(crate) async fn uruchom(
+    home: &std::path::Path,
+    port: u16,
+    lokalny: axum::Router,
+    klucz: Arc<String>,
+) -> Result<Option<tokio::task::JoinHandle<()>>, String> {
     let home = system::pathlib(home.as_os_str());
     let env = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env.as_deref());
-    let sc = Arc::new(Sciezki::new(&jarvo_dir));
-    let stan = Arc::new(Stan { sc });
-    Router::new()
-        .route("/dostep", get(trasa_stan).post(trasa_zmien))
-        .route("/dostep/paruj", post(trasa_paruj))
-        .route(
-            "/dostep/sesje",
-            get(trasa_sesje).post(trasa_zaloguj).delete(trasa_wyloguj),
-        )
-        .route("/dostep/wyloguj", post(trasa_wyloguj))
-        .with_state(stan)
+    let sc = Sciezki::new(&jarvo_dir);
+    let katalog_wtyczki = home.join("plugins").join("jarvo-hq").join("dashboard");
+    let sesje = Arc::new(Mutex::new(Sesje::new(&sc)));
+    let mut petla = Petla {
+        sc,
+        port,
+        lokalny,
+        klucz,
+        katalog_wtyczki,
+        sesje,
+        nasluch: None,
+        cel: None,
+        ostatni_blad: String::new(),
+    };
+    petla.krok().await;
+    if port == 0 {
+        return Ok(None);
+    }
+    let handle = tokio::spawn(async move {
+        petla.bieg().await;
+    });
+    Ok(Some(handle))
 }
