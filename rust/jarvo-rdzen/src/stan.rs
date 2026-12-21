@@ -13,7 +13,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use rusqlite::types::Value as WartoscSql;
@@ -221,6 +221,44 @@ fn blad_sqlite(blad: rusqlite::Error) -> BladStan {
     BladStan::Sqlite {
         klasa,
         tekst: blad.to_string(),
+    }
+}
+
+/// Odczyt bazy tylko do odczytu z czekaniem na zajętą bazę (do 2 s), przerywalnym sygnałem wołającego.
+fn czytaj_baze<E, T>(
+    baza: &Path,
+    przerwanie: &mut Przerwanie<'_, E>,
+    mut czytaj: impl FnMut(&rusqlite::Connection) -> rusqlite::Result<T>,
+) -> Result<Result<T, rusqlite::Error>, E> {
+    const LIMIT: Duration = Duration::from_secs(2);
+    const KROK: Duration = Duration::from_millis(50);
+    let start = Instant::now();
+    loop {
+        przerwanie()?;
+        let c = match sqlite::otworz_ro(baza, KROK) {
+            Ok(c) => c,
+            Err(e)
+                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && start.elapsed() < LIMIT =>
+            {
+                std::thread::sleep(KROK);
+                continue;
+            }
+            Err(e) => return Ok(Err(e)),
+        };
+        loop {
+            przerwanie()?;
+            match czytaj(&c) {
+                Ok(w) => return Ok(Ok(w)),
+                Err(e)
+                    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                        && start.elapsed() < LIMIT =>
+                {
+                    std::thread::sleep(KROK);
+                }
+                Err(e) => return Ok(Err(e)),
+            }
+        }
     }
 }
 
@@ -1110,12 +1148,11 @@ pub fn czesc_rutyny<E: BladModulu>(u: &Uklad, wolaj: &mut Wolaj<'_, E>, teraz: f
     Ok(w)
 }
 
-fn zadania(baza: &Path) -> Result<Vec<String>, BladStan> {
+fn zadania<E: BladModulu>(baza: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<String>, E> {
     if !baza.is_file() {
         return Ok(vec!["lista zadań: brak bazy".to_owned()]);
     }
-    let wynik = (|| -> Result<Vec<String>, rusqlite::Error> {
-        let c = sqlite::otworz_ro(baza, Duration::from_secs(2))?;
+    let wynik = czytaj_baze(baza, przerwanie, |c| {
         let liczby: Vec<(WartoscSql, i64)> = {
             let mut stmt = c.prepare("select status, count(*) from tasks group by status")?;
             let wiersze = stmt.query_map([], |r| Ok((r.get::<_, WartoscSql>(0)?, r.get::<_, i64>(1)?)))?;
@@ -1178,11 +1215,11 @@ fn zadania(baza: &Path) -> Result<Vec<String>, BladStan> {
             w.push(format!("  {id} · {} · {agent} · {tytul}", nazwa_stanu(&status)));
         }
         Ok(w)
-    })();
-    match wynik {
-        Ok(w) => Ok(w),
-        Err(e) => Ok(vec![format!("lista zadań: nie udało się odczytać ({e})")]),
-    }
+    })?;
+    Ok(match wynik {
+        Ok(w) => w,
+        Err(e) => vec![format!("lista zadań: nie udało się odczytać ({e})")],
+    })
 }
 
 fn tekst_sqlita(v: &WartoscSql) -> String {
@@ -1205,14 +1242,14 @@ fn prawdziwa_sqlita(v: &WartoscSql) -> bool {
     }
 }
 
-pub fn czesc_flota(u: &Uklad) -> Result<Vec<String>, BladStan> {
+pub fn czesc_flota<E: BladModulu>(u: &Uklad, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<String>, E> {
     let mut w = Vec::new();
     let mut modele: Vec<(String, Vec<String>)> = Vec::new();
     for (profil, plik) in lista_plikow_profili(&u.dane, &["config.yaml"]) {
         if profil == "jarvo-lekki" {
             continue;
         }
-        let model = z_yaml(&plik, "model", "default")?;
+        let model = z_yaml(&plik, "model", "default").map_err(E::z_rdzenia)?;
         let model = if model.is_empty() { "?".to_owned() } else { model };
         if let Some(pozycja) = modele.iter().position(|(m, _)| m == &model) {
             modele[pozycja].1.push(profil);
@@ -1243,7 +1280,7 @@ pub fn czesc_flota(u: &Uklad) -> Result<Vec<String>, BladStan> {
             let opis = match pobierz(vm, "panel") {
                 Some(p) if prawdziwa(p) => {
                     let Value::Object(pm) = p else {
-                        return Err(BladStan::from(Blad::komunikat(
+                        return Err(E::z_rdzenia(Blad::komunikat(
                             Rodzaj::BrakAtrybutu,
                             format!("'{}' object has no attribute 'get'", typ_pythona(p)),
                         )));
@@ -1265,17 +1302,19 @@ pub fn czesc_flota(u: &Uklad) -> Result<Vec<String>, BladStan> {
             elementy.join(", ")
         ));
     }
-    let max_in = z_yaml(&zlacz(&u.dane, "config.yaml"), "kanban", "max_in_progress")?;
+    let max_in = z_yaml(&zlacz(&u.dane, "config.yaml"), "kanban", "max_in_progress").map_err(E::z_rdzenia)?;
     let max_per = z_yaml(
         &zlacz(&u.dane, "config.yaml"),
         "kanban",
         "max_in_progress_per_profile",
-    )?;
+    )
+    .map_err(E::z_rdzenia)?;
     let dzieci = z_yaml(
         &zlacz_wiele(&u.dane, &["profiles", "jarvo", "config.yaml"]),
         "delegation",
         "max_concurrent_children",
-    )?;
+    )
+    .map_err(E::z_rdzenia)?;
     let mut limity = Vec::new();
     if !max_in.is_empty() {
         limity.push(format!("zadań naraz najwyżej {max_in}"));
@@ -1289,7 +1328,7 @@ pub fn czesc_flota(u: &Uklad) -> Result<Vec<String>, BladStan> {
     if !limity.is_empty() {
         w.push(format!("limity: {}", limity.join(", ")));
     }
-    w.extend(zadania(&zlacz(&u.dane, "kanban.db"))?);
+    w.extend(zadania(&zlacz(&u.dane, "kanban.db"), przerwanie)?);
     Ok(w)
 }
 
@@ -1601,29 +1640,33 @@ pub fn czesc_polecenia(u: &Uklad) -> Vec<String> {
     }
 }
 
-pub fn czesc_raporty(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
+pub fn czesc_raporty<E: BladModulu>(
+    u: &Uklad,
+    teraz: f64,
+    przerwanie: &mut Przerwanie<'_, E>,
+) -> Result<Vec<String>, E> {
     let mut w = vec!["raporty rutyn czyta się w panelu: w rozmowie agenta i w zakładce Aktualizacje".to_owned()];
     let baza = zlacz_wiele(&u.jarvo_dane(), &["state", "raporty.db"]);
     if !baza.is_file() {
         w.push("żadnego raportu jeszcze nie ma".to_owned());
         return Ok(w);
     }
-    let c = sqlite::otworz_ro(&baza, Duration::from_secs(2)).map_err(blad_sqlite)?;
-    let mut stmt = c
-        .prepare("select profil, nazwa, ts, blad from raporty order by ts desc limit ?")
-        .map_err(blad_sqlite)?;
-    let wiersze = stmt
-        .query_map(rusqlite::params![NAJWYZEJ_RAPORTOW as i64], |r| {
+    let wynik = czytaj_baze(&baza, przerwanie, |c| {
+        let mut stmt = c.prepare("select profil, nazwa, ts, blad from raporty order by ts desc limit ?")?;
+        let wiersze = stmt.query_map(rusqlite::params![NAJWYZEJ_RAPORTOW as i64], |r| {
             Ok((
                 r.get::<_, WartoscSql>(0)?,
                 r.get::<_, WartoscSql>(1)?,
                 r.get::<_, WartoscSql>(2)?,
                 r.get::<_, WartoscSql>(3)?,
             ))
-        })
-        .map_err(blad_sqlite)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(blad_sqlite)?;
+        })?;
+        wiersze.collect::<Result<Vec<_>, _>>()
+    })?;
+    let wiersze = match wynik {
+        Ok(w) => w,
+        Err(e) => return Err(E::z_stanu(blad_sqlite(e))),
+    };
     for (profil, nazwa, ts, blad) in wiersze {
         let ts = match ts {
             WartoscSql::Integer(i) => i as f64,
@@ -2011,11 +2054,12 @@ mod testy {
             t.sciezka().join("cache"),
             t.sciezka().join("build"),
         ]);
+        let mut przerwanie = || Ok::<(), BladStan>(());
         assert_eq!(
-            zadania(&zlacz(&u.dane, "kanban.db")).unwrap(),
+            zadania(&zlacz(&u.dane, "kanban.db"), &mut przerwanie).unwrap(),
             vec!["lista zadań: brak bazy".to_owned()]
         );
-        let raporty = czesc_raporty(&u, 0.0).unwrap();
+        let raporty = czesc_raporty(&u, 0.0, &mut przerwanie).unwrap();
         assert!(raporty.iter().any(|x| x.contains("żadnego raportu jeszcze nie ma")));
         let wpisy = czesc_poczekalnia(&u, 0.0).unwrap();
         assert!(wpisy[0].starts_with("nic nie czeka"));

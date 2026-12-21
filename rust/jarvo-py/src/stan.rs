@@ -429,7 +429,8 @@ fn czesc_flota(
     _teraz: f64,
 ) -> PyResult<Vec<String>> {
     let u_rdzen = uklad_z(u)?;
-    wynik_stanu(py, rdzen::czesc_flota(&u_rdzen))
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::czesc_flota::<BladWywolania>(&u_rdzen, &mut przerwanie).map_err(|e| e.0)
 }
 
 #[pyfunction]
@@ -486,7 +487,8 @@ fn czesc_raporty(
     teraz: f64,
 ) -> PyResult<Vec<String>> {
     let u_rdzen = uklad_z(u)?;
-    wynik_stanu(py, rdzen::czesc_raporty(&u_rdzen, teraz))
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::czesc_raporty::<BladWywolania>(&u_rdzen, teraz, &mut przerwanie).map_err(|e| e.0)
 }
 
 #[pyfunction]
