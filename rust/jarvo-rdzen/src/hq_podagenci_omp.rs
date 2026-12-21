@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::blad::{Blad, Rodzaj};
 
@@ -237,10 +237,11 @@ impl Podagent {
         }
         let rola = szukaj_rola(przod).unwrap_or(b"");
         if rola != b"assistant" {
-            if matches!(
-                rola,
-                b"toolResult" | b"user" | b"developer" | b"bashExecution"
-            ) {
+            if rola == b"toolResult"
+                || rola == b"user"
+                || rola == b"developer"
+                || rola == b"bashExecution"
+            {
                 self.pracuje("model", None);
             }
             return;
@@ -248,15 +249,17 @@ impl Podagent {
         let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
         let stop = szukaj_pola(tyl, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true)
             .unwrap_or(b"");
-        if matches!(stop, b"stop" | b"aborted" | b"error") {
+        if stop == b"stop" || stop == b"aborted" || stop == b"error" {
             let kiedy = match szukaj_czas(przod) {
                 Some(g) => epoka(Some(g)),
                 None => Some(ruch),
             };
-            let stan = match stop {
-                b"stop" => "gotowe",
-                b"aborted" => "przerwany",
-                _ => "blad",
+            let stan = if stop == b"stop" {
+                "gotowe"
+            } else if stop == b"aborted" {
+                "przerwany"
+            } else {
+                "blad"
             };
             self.koniec(stan, kiedy);
         } else {
@@ -585,13 +588,13 @@ fn szukaj_rola(dane: &[u8]) -> Option<&[u8]> {
     None
 }
 
-fn szukaj_pola(
-    dane: &[u8],
+fn szukaj_pola<'a>(
+    dane: &'a [u8],
     prefiks: &[u8],
     maks: Option<usize>,
     dozwolone: impl Fn(u8) -> bool,
     ostatnie: bool,
-) -> Option<&[u8]> {
+) -> Option<&'a [u8]> {
     let mut od = 0;
     let mut wynik = None;
     while let Some(i) = znajdz_literal(dane, od, prefiks) {
@@ -606,10 +609,8 @@ fn szukaj_pola(
             while j < dane.len() && dozwolone(dane[j]) {
                 j += 1;
                 ile += 1;
-                if let Some(m) = maks {
-                    if ile == m {
-                        break;
-                    }
+                if maks.is_some_and(|m| ile == m) {
+                    break;
                 }
             }
             if ile > 0 && dane.get(j) == Some(&b'"') {
@@ -788,9 +789,6 @@ fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
         (linie_wejsciowe, ile) = linie(&dane, false);
         start = p.bajt as usize;
     } else {
-        linie_wejsciowe.clear();
-        ile = 0;
-        start = 0;
         for okno in [OKNO_START, OKNO_MAKS] {
             start = (rozmiar - okno as i64).max(0) as usize;
             if plik.seek(SeekFrom::Start(start as u64)).is_err() {
@@ -832,9 +830,9 @@ fn glowa_podagenta(p: &mut Podagent) {
         return;
     }
     let czesci: Vec<&[u8]> = if dane.len() == GLOWA {
-        let mut_czesci: Vec<&[u8]> = dane.split(|&b| b == b'\n').collect();
-        mut_czesci.pop();
-        mut_czesci
+        let mut podzielone: Vec<&[u8]> = dane.split(|&b| b == b'\n').collect();
+        podzielone.pop();
+        podzielone
     } else {
         dane.split(|&b| b == b'\n').collect()
     };
@@ -915,7 +913,6 @@ fn sprawdz_jednego(
     p: &mut Podagent,
     gorace: &mut Vec<String>,
     zimne: &mut Vec<String>,
-    teraz: f64,
 ) -> bool {
     let Ok(info) = stat_plik(&p.sciezka) else {
         return false;
@@ -925,10 +922,7 @@ fn sprawdz_jednego(
         return false;
     }
     let przed = p.widok();
-    if p.syg.is_none()
-        || p.syg.is_some_and(|s| s.ino != syg.ino)
-        || syg.rozmiar < p.bajt
-    {
+    if p.syg.is_none_or(|s| s.ino != syg.ino) || syg.rozmiar < p.bajt {
         p.bajt = -1;
         p.stan = None;
         p.faza.clear();
@@ -944,7 +938,6 @@ fn sprawdz_jednego(
     if !p.glowa && p.stan.is_some() {
         glowa_podagenta(p);
     }
-    let _ = teraz;
     p.widok() != przed
 }
 
@@ -972,7 +965,7 @@ impl Inotify {
             | CREATE
             | DELETE
             | DELETE_SELF
-            | MOVE_SELF) as libc::uint32_t;
+            | MOVE_SELF) as u32;
         let sciezka = match std::ffi::CString::new(katalog) {
             Ok(s) => s,
             Err(_) => {
@@ -1010,6 +1003,7 @@ impl Inotify {
         self.fd
     }
 
+    #[cfg(target_os = "linux")]
     pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
         let mut zm = BTreeSet::new();
         let mut nowe = BTreeSet::new();
@@ -1035,8 +1029,7 @@ impl Inotify {
             let dane = &bufor[..n as usize];
             let mut i = 0usize;
             while i + 16 <= dane.len() {
-                let wd = i32::from_ne_bytes(dane[i..i + 4].try_into().unwrap_or([0; 4]));
-                let _ = wd;
+                let _wd = i32::from_ne_bytes(dane[i..i + 4].try_into().unwrap_or([0; 4]));
                 let maska = u32::from_ne_bytes(dane[i + 4..i + 8].try_into().unwrap_or([0; 4]));
                 let _c = u32::from_ne_bytes(dane[i + 8..i + 12].try_into().unwrap_or([0; 4]));
                 let nlen = u32::from_ne_bytes(dane[i + 12..i + 16].try_into().unwrap_or([0; 4]));
@@ -1070,12 +1063,28 @@ impl Inotify {
         (zm, nowe, usun, tryb)
     }
 
+    #[cfg(target_os = "linux")]
     pub fn zamknij(&mut self) {
         if self.fd >= 0 {
             // SAFETY: fd jest otwartym deskryptorem inotify.
             unsafe { libc::close(self.fd) };
             self.fd = -1;
         }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
+        (
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            "koniec".to_string(),
+        )
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn zamknij(&mut self) {
+        self.fd = -1;
     }
 
     #[cfg(target_os = "linux")]
@@ -1209,7 +1218,7 @@ impl Katalog {
         }
     }
 
-    fn sprawdz_nazwa(&mut self, nazwa: &str, teraz: f64) -> bool {
+    fn sprawdz_nazwa(&mut self, nazwa: &str, _teraz: f64) -> bool {
         let Some(idx) = self.znajdz_idx(nazwa) else {
             return false;
         };
@@ -1220,7 +1229,7 @@ impl Katalog {
             ..
         } = self;
         let p = &mut podagenci[idx].1;
-        sprawdz_jednego(p, gorace, zimne, teraz)
+        sprawdz_jednego(p, gorace, zimne)
     }
 
     pub fn tik<E>(
@@ -1236,7 +1245,7 @@ impl Katalog {
         self.ochlodz(teraz);
         let zmiana = zmiana | self.martwi(teraz);
         if !zmiana
-            && (self.wygasa.is_none() || teraz < self.wygasa.unwrap_or(f64::INFINITY))
+            && (self.wygasa.is_none() || self.wygasa.is_some_and(|w| teraz < w))
             && self.jest
         {
             return Ok(false);
@@ -1895,8 +1904,10 @@ impl Czujnik {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use std::cell::Cell;
     use std::fs::{self, File, OpenOptions};
     use std::io::Write;
+    use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
@@ -2076,17 +2087,17 @@ mod testy {
         let t = 1_795_900_000.0;
         let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
         assert_eq!(p.widok().stan, None);
-        p.linia(&format!("{{\"type\":\"session\",\"timestamp\":\"{}\"}}", iso(t - 30)).into_bytes(), t - 30.0);
+        p.linia(&format!("{{\"type\":\"session\",\"timestamp\":\"{}\"}}", iso(t - 30.0)).into_bytes(), t - 30.0);
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
         assert_eq!(p.faza, "model");
         assert_eq!(p.od, Some(t - 30.0));
         assert!(p.glowa);
-        p.linia(&format!("{{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{{\"toolName\":\"bash\"}},\"timestamp\":\"{}\"}}", iso(t - 5)).into_bytes(), t - 5.0);
+        p.linia(&format!("{{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{{\"toolName\":\"bash\"}},\"timestamp\":\"{}\"}}", iso(t - 5.0)).into_bytes(), t - 5.0);
         assert_eq!(p.faza, "narzedzie");
         assert_eq!(p.narzedzie, "bash");
-        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"toolResult\"}},\"timestamp\":\"{}\"}}", iso(t - 4)).into_bytes(), t - 4.0);
+        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"toolResult\"}},\"timestamp\":\"{}\"}}", iso(t - 4.0)).into_bytes(), t - 4.0);
         assert_eq!(p.faza, "model");
-        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"assistant\",\"stopReason\":\"stop\"}},\"timestamp\":\"{}\"}}", iso(t - 2)).into_bytes(), t - 2.0);
+        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"assistant\",\"stopReason\":\"stop\"}},\"timestamp\":\"{}\"}}", iso(t - 2.0)).into_bytes(), t - 2.0);
         assert_eq!(p.stan.as_deref(), Some("gotowe"));
         assert_eq!(p.faza, "");
         assert_eq!(p.koniec, Some(t - 2.0));
@@ -2290,22 +2301,20 @@ mod testy {
     #[test]
     fn katalog_ziarno_mtime_katalogu_powtarza_przeglad() {
         let katalog = TempKatalog::nowy("ziarno");
-        let t = teraz();
         let mt_ns = stat_mtime_ns(&katalog.str()).unwrap();
         let mt = mt_ns as f64 / 1e9;
-        let mut skany = 0;
+        let skany = Cell::new(0);
         let mut skanuj = |sciezka: &str| -> Result<Option<Vec<String>>, ()> {
-            skany += 1;
+            skany.set(skany.get() + 1);
             skanuj_std(sciezka)
         };
         let mut k = Katalog::nowy(katalog.str(), None, false, false);
         assert!(!k.tik(mt + 0.5, &mut skanuj).unwrap());
-        assert_eq!(skany, 1);
+        assert_eq!(skany.get(), 1);
         assert!(!k.tik(mt + 3.0, &mut skanuj).unwrap());
-        assert_eq!(skany, 2);
+        assert_eq!(skany.get(), 2);
         assert!(!k.tik(mt + 3.0, &mut skanuj).unwrap());
-        assert_eq!(skany, 2);
-        let _ = t;
+        assert_eq!(skany.get(), 2);
     }
 
     #[cfg(unix)]
@@ -2460,7 +2469,6 @@ mod testy {
         pomocnicy: HashMap<String, Vec<Wartosc>>,
         pomocnicy_czytane: usize,
         pomocnicy_nie: bool,
-        katalogi: HashMap<String, Vec<String>>,
         zdarzenia: Vec<(String, Zdarzenie)>,
         logi: Vec<String>,
         proc: Option<PathBuf>,
@@ -2487,7 +2495,6 @@ mod testy {
                 pomocnicy: HashMap::new(),
                 pomocnicy_czytane: 0,
                 pomocnicy_nie: false,
-                katalogi: HashMap::new(),
                 zdarzenia: Vec::new(),
                 logi: Vec::new(),
                 proc: None,
@@ -2562,7 +2569,7 @@ mod testy {
 
         fn skanuj(&mut self, katalog: &str) -> Result<Option<Vec<String>>, Self::Blad> {
             self.skan.push(katalog.to_string());
-            Ok(self.katalogi.get(katalog).cloned())
+            skanuj_std(katalog).map_err(|_| BladAtrapy("OSError".to_string()))
         }
     }
 

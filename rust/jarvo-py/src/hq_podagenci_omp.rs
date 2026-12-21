@@ -7,9 +7,7 @@ use jarvo_rdzen::hq_podagenci_omp as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyList, PySet, PyString, PyTuple,
-};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyList, PySet, PyString, PyTuple};
 
 use crate::wspolne::{sciezka_py, sciezka_z, wyjatek};
 
@@ -49,10 +47,7 @@ fn proc_path_z(py: Python<'_>, obiekt: &Bound<'_, PyAny>) -> PyResult<Option<Pat
     if obiekt.is_none() {
         return Ok(None);
     }
-    let p = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((obiekt,))?;
+    let p = py.import("pathlib")?.getattr("Path")?.call1((obiekt,))?;
     if p.call_method0("is_dir")?.is_truthy()? {
         Ok(Some(sciezka_z(&p)?))
     } else {
@@ -101,10 +96,7 @@ fn wartosc_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Wartosc> {
     if let Ok(slownik) = obiekt.cast::<PyDict>() {
         let mut out = Vec::new();
         for (klucz, wartosc) in slownik.iter() {
-            out.push((
-                klucz.str()?.to_string_lossy().into_owned(),
-                wartosc_z_py(&wartosc)?,
-            ));
+            out.push((klucz.str()?.to_string_lossy().into_owned(), wartosc_z_py(&wartosc)?));
         }
         return Ok(Wartosc::Slownik(out));
     }
@@ -185,43 +177,63 @@ fn stan_do_py<'py>(py: Python<'py>, s: &rdzen::StanCzujnika) -> PyResult<Bound<'
     wartosc_do_py(py, &s.do_wartosci())
 }
 
-fn skanuj_os(py: Python<'_>, katalog: &str) -> PyResult<Option<Vec<String>>> {
-    let wynik: PyResult<Option<Vec<String>>> = (|| {
-        let os = py.import("os")?;
-        let skaner = os.getattr("scandir")?;
-        let iterator = skaner.call1((katalog,))?;
-        let wejscie = iterator.call_method0("__enter__")?;
-        let mut nazwy = Vec::new();
-        let mut blad = None;
-        match wejscie.try_iter() {
-            Ok(iter) => {
-                for element in iter {
-                    match element
-                        .and_then(|e| e.getattr("name"))
-                        .and_then(|n| n.str().map(|s| s.to_string_lossy().into_owned()))
-                    {
-                        Ok(n) => nazwy.push(n),
-                        Err(e) => {
-                            blad = Some(e);
-                            break;
-                        }
+fn skanuj_os_wewnatrz(py: Python<'_>, katalog: &str) -> PyResult<Vec<String>> {
+    let os = py.import("os")?;
+    let skaner = os.getattr("scandir")?;
+    let iterator = skaner.call1((katalog,))?;
+    let wejscie = iterator.call_method0("__enter__")?;
+    let mut nazwy = Vec::new();
+    let mut blad = None;
+    match wejscie.try_iter() {
+        Ok(iter) => {
+            for element in iter {
+                match element
+                    .and_then(|e| e.getattr("name"))
+                    .and_then(|n| n.str().map(|s| s.to_string_lossy().into_owned()))
+                {
+                    Ok(n) => nazwy.push(n),
+                    Err(e) => {
+                        blad = Some(e);
+                        break;
                     }
                 }
             }
-            Err(e) => blad = Some(e),
         }
-        let wyjscie = wejscie.call_method1("__exit__", (py.None(), py.None(), py.None()));
-        if let Some(e) = blad {
-            return Err(e);
-        }
-        wyjscie?;
-        Ok(Some(nazwy))
-    })();
-    match wynik {
-        Ok(v) => Ok(v),
+        Err(e) => blad = Some(e),
+    }
+    let wyjscie = wejscie.call_method1("__exit__", (py.None(), py.None(), py.None()));
+    if let Some(e) = blad {
+        return Err(e);
+    }
+    wyjscie?;
+    Ok(nazwy)
+}
+
+fn skanuj_os(py: Python<'_>, katalog: &str) -> PyResult<Option<Vec<String>>> {
+    match skanuj_os_wewnatrz(py, katalog) {
+        Ok(nazwy) => Ok(Some(nazwy)),
         Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+fn sygnatura_katalogu_wewnatrz(
+    py: Python<'_>,
+    wb: &Bound<'_, PyAny>,
+) -> PyResult<rdzen::SygKatalogu> {
+    let sesje = wb.getattr("sesje")?;
+    let os = py.import("os")?;
+    let stat = os.getattr("stat")?.call1((&sesje,))?;
+    let sesje_tekst = sesje.str()?.to_string_lossy().into_owned();
+    let sesja = wb.getattr("sesja")?.str()?.to_string_lossy().into_owned();
+    let ino = stat.getattr("st_ino")?.extract::<u64>()?;
+    let mtime_ns = stat.getattr("st_mtime_ns")?.extract::<i64>()?;
+    Ok(rdzen::SygKatalogu {
+        sesje: sesje_tekst,
+        sesja,
+        ino,
+        mtime_ns,
+    })
 }
 
 fn getattr_domyslnie<'py>(
@@ -681,8 +693,7 @@ impl KatalogPy {
 }
 
 #[pyfunction]
-fn _epoka(py: Python<'_>, surowy: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
-    let _ = py;
+fn _epoka(surowy: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
     if surowy.is_none() || !surowy.is_truthy()? {
         return Ok(None);
     }
@@ -810,24 +821,8 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         w: &Self::Wpis,
     ) -> Result<Option<rdzen::SygKatalogu>, Self::Blad> {
         let py = self.py;
-        let wynik: PyResult<Option<rdzen::SygKatalogu>> = (|| {
-            let wb = w.bind(py);
-            let sesje = wb.getattr("sesje")?;
-            let os = py.import("os")?;
-            let stat = os.getattr("stat")?.call1((&sesje,))?;
-            let sesje_tekst = sesje.str()?.to_string_lossy().into_owned();
-            let sesja = wb.getattr("sesja")?.str()?.to_string_lossy().into_owned();
-            let ino = stat.getattr("st_ino")?.extract::<u64>()?;
-            let mtime_ns = stat.getattr("st_mtime_ns")?.extract::<i64>()?;
-            Ok(Some(rdzen::SygKatalogu {
-                sesje: sesje_tekst,
-                sesja,
-                ino,
-                mtime_ns,
-            }))
-        })();
-        match wynik {
-            Ok(v) => Ok(v),
+        match sygnatura_katalogu_wewnatrz(py, &w.bind(py)) {
+            Ok(syg) => Ok(Some(syg)),
             Err(e)
                 if e.is_instance_of::<PyOSError>(py)
                     || e.is_instance_of::<PyTypeError>(py) =>
@@ -1056,12 +1051,12 @@ impl CzujnikPy {
         } = self;
         let mut ot = OtoczeniePy {
             py,
-            hub,
-            wpisy,
-            plik_sesji,
+            hub: &*hub,
+            wpisy: &*wpisy,
+            plik_sesji: &*plik_sesji,
             pomocnicy: pomocnicy.as_ref(),
-            proc_raw,
-            log,
+            proc_raw: &*proc_raw,
+            log: &*log,
         };
         let wynik = rdzen.tik(teraz, &mut ot).map_err(|e| e.err)?;
         let lista = PyList::empty(py);
