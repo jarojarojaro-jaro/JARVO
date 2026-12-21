@@ -694,9 +694,9 @@ mod testy {
 
     fn przygotuj_venv(u: &Uklad) -> PathBuf {
         let venv = u.program.join("venvs").join("narzedzia-abc");
-        let python = venv
-            .join(if WINDOWS { "Scripts" } else { "bin" })
-            .join(if WINDOWS { "python.exe" } else { "python" });
+        let python =
+            venv.join(if WINDOWS { "Scripts" } else { "bin" })
+                .join(if WINDOWS { "python.exe" } else { "python" });
         fs::create_dir_all(python.parent().unwrap()).unwrap();
         fs::write(&python, b"").unwrap();
         python
@@ -992,15 +992,7 @@ mod testy {
             logi.borrow_mut().push(tekst.to_owned());
             Ok(())
         };
-        let zmiany = przygotuj(
-            &u,
-            &venv_python,
-            None,
-            Some(&tess),
-            &mut log,
-            &mut atrapa,
-        )
-        .unwrap();
+        let zmiany = przygotuj(&u, &venv_python, None, Some(&tess), &mut log, &mut atrapa).unwrap();
         assert_eq!(
             zmiany,
             vec![
