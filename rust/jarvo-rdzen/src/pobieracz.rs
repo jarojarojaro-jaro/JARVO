@@ -396,7 +396,7 @@ pub fn pobierz<E: From<Blad>>(
             "{etykieta}: w manifeście brak pełnej sumy sha256"
         ))));
     }
-    if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")) {
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") {
         return Err(E::from(blad_pobierania(format!(
             "{etykieta}: tylko adresy https (dostałem {}…)",
             pierwsze(url, 40)
@@ -2437,10 +2437,12 @@ mod testy {
             .unwrap()
             .map(|w| w.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(nazwy3.contains(&"adb.exe".to_owned()));
-        assert!(nazwy3.contains(&"exiftool.exe".to_owned()));
-        assert!(!nazwy3.contains(&"sqlite3.exe".to_owned()));
-        assert!(!nazwy3.contains(&"lib64".to_owned()));
+        for oczekiwane in ["adb.exe", "exiftool.exe"] {
+            assert!(nazwy3.iter().any(|n| n.as_str() == oczekiwane));
+        }
+        for nieoczekiwane in ["sqlite3.exe", "lib64"] {
+            assert!(!nazwy3.iter().any(|n| n.as_str() == nieoczekiwane));
+        }
 
         let zle = WpisPliku {
             usun: vec!["nie-ma.exe".to_owned()],

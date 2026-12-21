@@ -25,62 +25,91 @@ pyo3::create_exception!(
 type PostepPy<'a> = &'a mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>;
 
 /// Wyjście paska postępu jako obiekt Pythona (`write`, `flush`, `isatty`); `None` albo wartość fałszywa to
-/// `sys.stderr`, jak `wyjscie or sys.stderr` w Pythonie.
-struct PyWyjscie<'py> {
-    py: Python<'py>,
-    obiekt: Option<Bound<'py, PyAny>>,
-    rozwiazane: Option<Bound<'py, PyAny>>,
+/// `sys.stderr`, jak `wyjscie or sys.stderr` w Pythonie. Obiekty trzymamy bez GIL i sięgamy po nie przez
+/// `Python::attach`, bo pobieranie i rozpakowanie idą z puszczonym GIL (serwery testów działają w wątkach Pythona).
+struct PyWyjscie {
+    obiekt: Option<Py<PyAny>>,
+    rozwiazane: Option<Py<PyAny>>,
 }
 
-impl<'py> PyWyjscie<'py> {
-    fn nowy(py: Python<'py>, obiekt: Option<&Bound<'py, PyAny>>) -> Self {
-        let obiekt = obiekt.filter(|o| !o.is_none()).cloned();
+impl PyWyjscie {
+    fn nowy(obiekt: Option<Py<PyAny>>) -> Self {
         PyWyjscie {
-            py,
             obiekt,
             rozwiazane: None,
         }
     }
 
-    fn obiekt(&mut self) -> Result<Bound<'py, PyAny>, BladWywolania> {
-        if let Some(o) = &self.rozwiazane {
-            return Ok(o.clone());
-        }
-        let wybrany = match &self.obiekt {
-            Some(o) if o.is_truthy().map_err(BladWywolania)? => o.clone(),
-            _ => self
-                .py
-                .import("sys")
-                .and_then(|s| s.getattr("stderr"))
-                .map_err(BladWywolania)?,
-        };
-        self.rozwiazane = Some(wybrany.clone());
-        Ok(wybrany)
+    fn obiekt(&mut self) -> Result<Py<PyAny>, BladWywolania> {
+        Python::attach(|py| {
+            if let Some(o) = &self.rozwiazane {
+                return Ok(o.clone_ref(py));
+            }
+            let wybrany = match &self.obiekt {
+                Some(o) if o.bind(py).is_truthy().map_err(BladWywolania)? => o.clone_ref(py),
+                _ => py
+                    .import("sys")
+                    .and_then(|s| s.getattr("stderr"))
+                    .map_err(BladWywolania)?
+                    .unbind(),
+            };
+            self.rozwiazane = Some(wybrany.clone_ref(py));
+            Ok(wybrany)
+        })
     }
 }
 
-impl rdzen::Wyjscie<BladWywolania> for PyWyjscie<'_> {
+impl rdzen::Wyjscie<BladWywolania> for PyWyjscie {
     fn isatty(&mut self) -> Result<bool, BladWywolania> {
         let obiekt = self.obiekt()?;
-        let isatty = match obiekt.getattr("isatty") {
-            Ok(f) => f,
-            Err(e) if e.is_instance_of::<PyAttributeError>(self.py) => return Ok(false),
-            Err(e) => return Err(BladWywolania(e)),
-        };
-        isatty.call0().and_then(|w| w.is_truthy()).map_err(BladWywolania)
+        Python::attach(|py| {
+            let obiekt = obiekt.bind(py);
+            let isatty = match obiekt.getattr("isatty") {
+                Ok(f) => f,
+                Err(e) if e.is_instance_of::<PyAttributeError>(py) => return Ok(false),
+                Err(e) => return Err(BladWywolania(e)),
+            };
+            isatty.call0().and_then(|w| w.is_truthy()).map_err(BladWywolania)
+        })
     }
 
     fn pisz(&mut self, tekst: &str) -> Result<(), BladWywolania> {
         let obiekt = self.obiekt()?;
-        obiekt
-            .call_method1("write", (tekst,))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        Python::attach(|py| {
+            obiekt
+                .bind(py)
+                .call_method1("write", (tekst,))
+                .map(|_| ())
+                .map_err(BladWywolania)
+        })
     }
 
     fn oproznij(&mut self) -> Result<(), BladWywolania> {
         let obiekt = self.obiekt()?;
-        obiekt.call_method0("flush").map(|_| ()).map_err(BladWywolania)
+        Python::attach(|py| obiekt.bind(py).call_method0("flush").map(|_| ()).map_err(BladWywolania))
+    }
+}
+
+/// Obiekt wyjścia paska jako `Py<PyAny>` (do wywołania z puszczonym GIL).
+fn wyjscie_z(obiekt: Option<&Bound<'_, PyAny>>) -> Option<Py<PyAny>> {
+    obiekt.filter(|o| !o.is_none()).map(|o| o.clone().unbind())
+}
+
+/// Callback postępu jako `Py<PyAny>` (do wywołania z puszczonym GIL).
+fn postep_z(obiekt: Option<&Bound<'_, PyAny>>) -> Option<Py<PyAny>> {
+    obiekt.filter(|f| !f.is_none()).map(|f| f.clone().unbind())
+}
+
+/// Callback postępu wołany z puszczonym GIL: sam bierze GIL na czas wywołania Pythona.
+fn callback_postepu(obiekt: Py<PyAny>) -> impl FnMut(i64, i64, &str) -> Result<(), BladWywolania> {
+    move |mam, razem, nazwa| {
+        Python::attach(|py| {
+            obiekt
+                .bind(py)
+                .call1((mam, razem, nazwa))
+                .map(|_| ())
+                .map_err(BladWywolania)
+        })
     }
 }
 
@@ -210,12 +239,14 @@ fn model_z(model: &Bound<'_, PyAny>) -> PyResult<rdzen::Model> {
 #[pyfunction]
 fn sha256_pliku(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::sha256_pliku(&p))
+    let wynik = py.detach(|| rdzen::sha256_pliku(&p));
+    py_wynik(py, wynik)
 }
 
 /// Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`.
 #[pyfunction]
 #[pyo3(signature = (url, cel, sha256, rozmiar=None, *, nazwa=None, naglowki=None, proby=7, pasek=true, wyjscie=None, postep=None))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma wszystkie opcje jako nazwane argumenty PyO3.
 fn pobierz<'py>(
     py: Python<'py>,
     url: &str,
@@ -231,21 +262,23 @@ fn pobierz<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let cel = sciezka_z(cel)?;
     let naglowki = naglowki_z(naglowki)?;
-    let mut wyj = PyWyjscie::nowy(py, wyjscie);
-    let postep_obiekt = postep.filter(|f| !f.is_none());
-    let mut cb = postep_obiekt.map(|f| {
-        move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
-        }
+    let url = url.to_owned();
+    let sha256 = sha256.to_owned();
+    let wyjscie = wyjscie_z(wyjscie);
+    let postep_obiekt = postep_z(postep);
+    let wynik = py.detach(|| {
+        let mut wyj = PyWyjscie::nowy(wyjscie);
+        let mut cb = postep_obiekt.map(callback_postepu);
+        let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
+        let opcje = rdzen::OpcjePobierania {
+            nazwa: nazwa.as_deref(),
+            naglowki: &naglowki,
+            proby,
+            pasek,
+        };
+        rdzen::pobierz(&url, &cel, &sha256, rozmiar, &opcje, &mut wyj, postep_arg)
     });
-    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
-    let opcje = rdzen::OpcjePobierania {
-        nazwa: nazwa.as_deref(),
-        naglowki: &naglowki,
-        proby,
-        pasek,
-    };
-    let wynik = rdzen::pobierz(url, &cel, sha256, rozmiar, &opcje, &mut wyj, postep_arg).map_err(|e| e.0)?;
+    let wynik = wynik.map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -262,10 +295,9 @@ fn rozpakuj(
 ) -> PyResult<()> {
     let archiwum = sciezka_z(archiwum)?;
     let katalog = sciezka_z(katalog)?;
-    py_wynik(
-        py,
-        rdzen::rozpakuj(&archiwum, &katalog, format, usun_poziom, nazwa.as_deref()),
-    )
+    let format = format.to_owned();
+    let wynik = py.detach(|| rdzen::rozpakuj(&archiwum, &katalog, &format, usun_poziom, nazwa.as_deref()));
+    py_wynik(py, wynik)
 }
 
 /// Kroki z manifestu po rozpakowaniu: `usun`, potem `zmien_nazwe`.
@@ -280,7 +312,8 @@ fn po_rozpakowaniu(
     let katalog = sciezka_z(katalog)?;
     let usun = lista_tekstow(usun)?;
     let zmien_nazwe = pary_tekstow(zmien_nazwe)?;
-    py_wynik(py, rdzen::po_rozpakowaniu(&katalog, &usun, &zmien_nazwe))
+    let wynik = py.detach(|| rdzen::po_rozpakowaniu(&katalog, &usun, &zmien_nazwe));
+    py_wynik(py, wynik)
 }
 
 /// Nazwa pliku z końcówki adresu, zdekodowana, bez zapytania.
@@ -303,11 +336,7 @@ fn _zamien(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, prob: i6
     let na = sciezka_z(na)?;
     let os = py.import("os")?;
     let czas = py.import("time")?;
-    let windows = os
-        .getattr("name")?
-        .extract::<String>()
-        .map(|n| n == "nt")
-        .unwrap_or(false);
+    let windows = os.getattr("name")?.extract::<String>().is_ok_and(|n| n == "nt");
     let mut podmien = |z: &Path, na: &Path| -> Result<(), BladWywolania> {
         let z_py = sciezka_py(py, z).map_err(BladWywolania)?;
         let na_py = sciezka_py(py, na).map_err(BladWywolania)?;
@@ -324,6 +353,7 @@ fn _zamien(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, prob: i6
 /// Narzędzie z wpisu manifestu do `katalog_narzedzi/nazwa/<wersja bez dopisku budowy>`.
 #[pyfunction]
 #[pyo3(signature = (nazwa, wersja, plik, katalog_narzedzi, pobrane, *, pasek=true, wyjscie=None, usun_archiwum=false, postep=None))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma wszystkie opcje jako nazwane argumenty PyO3.
 fn zainstaluj<'py>(
     py: Python<'py>,
     nazwa: &str,
@@ -339,21 +369,23 @@ fn zainstaluj<'py>(
     let wpis = wpis_pliku(plik)?;
     let katalog_narzedzi = sciezka_z(katalog_narzedzi)?;
     let pobrane = sciezka_z(pobrane)?;
-    let mut wyj = PyWyjscie::nowy(py, wyjscie);
-    let postep_obiekt = postep.filter(|f| !f.is_none());
-    let mut cb = postep_obiekt.map(|f| {
-        move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
-        }
+    let nazwa = nazwa.to_owned();
+    let wersja = wersja.to_owned();
+    let wyjscie = wyjscie_z(wyjscie);
+    let postep_obiekt = postep_z(postep);
+    let wynik = py.detach(|| {
+        let mut wyj = PyWyjscie::nowy(wyjscie);
+        let mut cb = postep_obiekt.map(callback_postepu);
+        let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
+        let mut opcje = rdzen::OpcjeInstalacji {
+            pasek,
+            wyjscie: &mut wyj,
+            usun_archiwum,
+            postep: postep_arg,
+        };
+        rdzen::zainstaluj(&nazwa, &wersja, &wpis, &katalog_narzedzi, &pobrane, &mut opcje)
     });
-    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
-    let mut opcje = rdzen::OpcjeInstalacji {
-        pasek,
-        wyjscie: &mut wyj,
-        usun_archiwum,
-        postep: postep_arg,
-    };
-    let wynik = rdzen::zainstaluj(nazwa, wersja, &wpis, &katalog_narzedzi, &pobrane, &mut opcje).map_err(|e| e.0)?;
+    let wynik = wynik.map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -371,21 +403,22 @@ fn zainstaluj_model<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let model = model_z(model)?;
     let katalog_modeli = sciezka_z(katalog_modeli)?;
-    let mut wyj = PyWyjscie::nowy(py, wyjscie);
-    let postep_obiekt = postep.filter(|f| !f.is_none());
-    let mut cb = postep_obiekt.map(|f| {
-        move |mam: i64, razem: i64, nazwa: &str| -> Result<(), BladWywolania> {
-            f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
-        }
+    let nazwa = nazwa.to_owned();
+    let wyjscie = wyjscie_z(wyjscie);
+    let postep_obiekt = postep_z(postep);
+    let wynik = py.detach(|| {
+        let mut wyj = PyWyjscie::nowy(wyjscie);
+        let mut cb = postep_obiekt.map(callback_postepu);
+        let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
+        let mut opcje = rdzen::OpcjeInstalacji {
+            pasek,
+            wyjscie: &mut wyj,
+            usun_archiwum: false,
+            postep: postep_arg,
+        };
+        rdzen::zainstaluj_model(&nazwa, &model, &katalog_modeli, &mut opcje)
     });
-    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
-    let mut opcje = rdzen::OpcjeInstalacji {
-        pasek,
-        wyjscie: &mut wyj,
-        usun_archiwum: false,
-        postep: postep_arg,
-    };
-    let wynik = rdzen::zainstaluj_model(nazwa, &model, &katalog_modeli, &mut opcje).map_err(|e| e.0)?;
+    let wynik = wynik.map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -399,7 +432,8 @@ fn _w_srodku<'py>(
     let katalog = sciezka_z(katalog)?;
     let nazwa_path = sciezka_z(nazwa)?;
     let nazwa_s = nazwa_path.to_string_lossy().into_owned();
-    let wynik = py_wynik(py, rdzen::w_srodku(&katalog, &nazwa_s))?;
+    let wynik = py.detach(|| rdzen::w_srodku(&katalog, &nazwa_s));
+    let wynik = py_wynik(py, wynik)?;
     sciezka_py(py, &wynik)
 }
 
@@ -408,7 +442,8 @@ fn _w_srodku<'py>(
 fn _wewnatrz(py: Python<'_>, katalog: &Bound<'_, PyAny>, sciezka: &Bound<'_, PyAny>) -> PyResult<bool> {
     let katalog = sciezka_z(katalog)?;
     let sciezka = sciezka_z(sciezka)?;
-    py_wynik(py, rdzen::wewnatrz(&katalog, &sciezka))
+    let wynik = py.detach(|| rdzen::wewnatrz(&katalog, &sciezka));
+    py_wynik(py, wynik)
 }
 
 /// Ścieżka z manifestu albo z dowiązania: względna, bez „..” i bez litery dysku.
@@ -428,7 +463,9 @@ fn _w_katalogu<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let katalog = sciezka_z(katalog)?;
     let rel = rel.str()?.to_string_lossy().into_owned();
-    let wynik = py_wynik(py, rdzen::w_katalogu(&katalog, &rel, pole))?;
+    let pole = pole.to_owned();
+    let wynik = py.detach(|| rdzen::w_katalogu(&katalog, &rel, &pole));
+    let wynik = py_wynik(py, wynik)?;
     sciezka_py(py, &wynik)
 }
 
@@ -436,7 +473,8 @@ fn _w_katalogu<'py>(
 #[pyfunction]
 fn _usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::usun_drzewo(&p))
+    let wynik = py.detach(|| rdzen::usun_drzewo(&p));
+    py_wynik(py, wynik)
 }
 
 /// Wypełnia podmoduł `pobieracz`.
