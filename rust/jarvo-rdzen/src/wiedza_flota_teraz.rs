@@ -758,15 +758,15 @@ fn parsuj_json(tekst: &str) -> Option<Json> {
 }
 
 fn dekoduj_utf16(b: &[u8], duzy: bool) -> Option<String> {
-    if b.len() % 2 != 0 {
+    if !b.len().is_multiple_of(2) {
         return None;
     }
     let mut jednostki = Vec::with_capacity(b.len() / 2);
-    for para in b.chunks_exact(2) {
+    for para in b.as_chunks::<2>().0 {
         let wartosc = if duzy {
-            u16::from_be_bytes([para[0], para[1]])
+            u16::from_be_bytes(*para)
         } else {
-            u16::from_le_bytes([para[0], para[1]])
+            u16::from_le_bytes(*para)
         };
         jednostki.push(wartosc);
     }
@@ -781,15 +781,15 @@ fn dekoduj_utf16(b: &[u8], duzy: bool) -> Option<String> {
 }
 
 fn dekoduj_utf32(b: &[u8], duzy: bool) -> Option<String> {
-    if b.len() % 4 != 0 {
+    if !b.len().is_multiple_of(4) {
         return None;
     }
     let mut wynik = String::with_capacity(b.len());
-    for czworka in b.chunks_exact(4) {
+    for czworka in b.as_chunks::<4>().0 {
         let wartosc = if duzy {
-            u32::from_be_bytes([czworka[0], czworka[1], czworka[2], czworka[3]])
+            u32::from_be_bytes(*czworka)
         } else {
-            u32::from_le_bytes([czworka[0], czworka[1], czworka[2], czworka[3]])
+            u32::from_le_bytes(*czworka)
         };
         match char::from_u32(wartosc) {
             Some(z) => wynik.push(z),
@@ -986,10 +986,10 @@ pub fn w_toku(
         match wykonaj_zapytanie(&conn, prog) {
             Ok(wiersze) => break wiersze,
             Err(BladZapytania::Sqlite(blad)) if czy_zajeta(&blad) => {
+                przerwanie().map_err(BladFloty::z_io)?;
                 if poczatek.elapsed() >= Duration::from_millis(CZAS_OCZEKIWANIA_MS) {
                     return Err(blad_sqlite(blad));
                 }
-                przerwanie().map_err(BladFloty::z_io)?;
                 thread::sleep(Duration::from_millis(KROK_CZEKANIA_MS));
             }
             Err(BladZapytania::Sqlite(blad)) => return Err(blad_sqlite(blad)),
@@ -1012,7 +1012,7 @@ fn parsuj_zasoby(v: &Wartosc) -> Result<Vec<String>, BladFloty> {
             Some(w) => w,
             None => return Ok(Vec::new()),
         },
-        Wartosc::Bajty(b) => match tekst_z_bajtow_json(b).and_then(|t| parsuj_json(&t)) {
+        Wartosc::Bajty(b) => match tekst_z_bajtow_json(b).and_then(|t| parsuj_json(t.as_str())) {
             Some(w) => w,
             None => return Ok(Vec::new()),
         },
@@ -2013,7 +2013,7 @@ mod testy {
         conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
         PRZERWANE_SIGINT.store(false, Ordering::SeqCst);
         // SAFETY: `obsluz_sigint` tylko ustawia atomową flagę, więc nadaje się do obsługi sygnału.
-        let poprzedni = unsafe { libc::signal(libc::SIGINT, obsluz_sigint as libc::sighandler_t) };
+        let poprzedni = unsafe { libc::signal(libc::SIGINT, obsluz_sigint as *const () as libc::sighandler_t) };
         let _przywroc = PrzywrocHandler(poprzedni);
         let watek = thread::spawn(|| {
             thread::sleep(Duration::from_millis(30));
