@@ -1853,7 +1853,7 @@ mod testy {
         assert!(pusty.is_dir());
 
         let pary_w = vec![
-            ("Path".to_owned(), "C:\\bin;rel;\"C:\\bin\";C:\\x".to_owned()),
+            ("PATH".to_owned(), "C:\\bin;rel;\"C:\\bin\";C:\\x".to_owned()),
             ("uv_python".to_owned(), "obcy".to_owned()),
         ];
         let env_w = env_uv_z_bazy(&u, "C:\\py\\python.exe", &pary_w, true).unwrap();
