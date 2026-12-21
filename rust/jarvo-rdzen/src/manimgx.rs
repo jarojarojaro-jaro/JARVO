@@ -1831,8 +1831,7 @@ mod testy {
         fs::write(&zrodlo, b"print(1)\n").unwrap();
         let python = przygotuj_pythona_windows(&t.sciezka().join("py"), 0x8664);
         let mut p = Przerwanie::nowe(2);
-        let blad =
-            zainstaluj_z_przerwaniem(&bin_floty, &python, &zrodlo, None, &mut || p.sprawdz()).unwrap_err();
+        let blad = zainstaluj_z_przerwaniem(&bin_floty, &python, &zrodlo, None, &mut || p.sprawdz()).unwrap_err();
         assert!(przerwany(&blad));
         let cel = bin_floty.join(if WINDOWS { "manimgx.exe" } else { "manimgx" });
         assert!(!cel.exists());
