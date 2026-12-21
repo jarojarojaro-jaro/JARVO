@@ -143,46 +143,24 @@ fn wersja_ok(v: Option<&Value>) -> bool {
     }
 }
 
-fn int_wartosci_or_zero(v: Option<&Value>) -> i64 {
-    let Some(v) = v else { return 0 };
-    if !prawdziwa(v) {
-        return 0;
-    }
+fn liczba_do_i64(v: &Value) -> Option<i64> {
     match v {
-        Value::Bool(b) => {
-            if *b {
-                1
-            } else {
-                0
-            }
-        }
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i
-            } else if let Some(u) = n.as_u64() {
-                u as i64
-            } else {
-                n.as_f64().map_or(0, |f| f.trunc() as i64)
-            }
-        }
-        Value::String(s) => system::py_strip(s).parse::<i64>().unwrap_or(0),
-        _ => 0,
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_u64().map(|u| u as i64))
+            .or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
+        _ => None,
     }
 }
 
-fn int_python_liczba(v: &Value) -> Option<i64> {
+fn int_wartosci_or_zero(v: Option<&Value>) -> i64 {
+    let Some(v) = v.filter(|v| prawdziwa(v)) else {
+        return 0;
+    };
     match v {
-        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(i)
-            } else if let Some(u) = n.as_u64() {
-                Some(u as i64)
-            } else {
-                n.as_f64().map(|f| f.trunc() as i64)
-            }
-        }
-        _ => None,
+        Value::String(s) => system::py_strip(s).parse::<i64>().unwrap_or(0),
+        inne => liczba_do_i64(inne).unwrap_or(0),
     }
 }
 
@@ -218,32 +196,16 @@ fn typ_elementu(c: &Value) -> Option<&str> {
     c.as_object().and_then(|m| m.get("type")).and_then(Value::as_str)
 }
 
-fn splitlines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut start = 0usize;
-    let mut iter = s.char_indices().peekable();
-    while let Some((idx, c)) = iter.next() {
-        let przerwanie = matches!(
+fn pierwsza_linia(s: &str) -> &str {
+    for (idx, c) in s.char_indices() {
+        if matches!(
             c,
             '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if !przerwanie {
-            continue;
+        ) {
+            return &s[..idx];
         }
-        wynik.push(&s[start..idx]);
-        let mut nastepny = idx + c.len_utf8();
-        if c == '\r'
-            && let Some(&(_, '\n')) = iter.peek()
-        {
-            iter.next();
-            nastepny = idx + 2;
-        }
-        start = nastepny;
     }
-    if start < s.len() {
-        wynik.push(&s[start..]);
-    }
-    wynik
+    s
 }
 
 /// `_tekst(tresc)`: napis albo sklejone części `text` z listy bloków treści.
@@ -306,6 +268,98 @@ pub fn liczba(v: &Value) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// `argumenty_urzadzenia(nazwa, args)`: bezpieczne pola kroku telefonu, Komputera albo pulpitu.
+pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
+    let z_tekstu: Option<Value> = match args {
+        Value::String(s) => serde_json::from_str(s).ok(),
+        _ => None,
+    };
+    let puste = Map::new();
+    let a = match args {
+        Value::Object(m) => m,
+        _ => z_tekstu.as_ref().and_then(Value::as_object).unwrap_or(&puste),
+    };
+    let mut out = Map::new();
+    let (mut x, mut y, mut i) = (None, None, None);
+    if let Some(m) = RE_TELEFON.captures(nazwa) {
+        let action = m.get(1)?.as_str();
+        if action != "act" {
+            out.insert("cmd".into(), Value::String(action.to_owned()));
+        }
+        if let Some(Value::String(phone)) = a.get("phone")
+            && RE_NAZWA_TELEFONU.is_match(phone)
+        {
+            out.insert("phone".into(), Value::String(phone.clone()));
+        }
+        if action == "act"
+            && let Some(Value::String(cmd)) = a.get("cmd")
+            && RE_DZIALANIE.is_match(cmd)
+        {
+            out.insert("cmd".into(), Value::String(cmd.clone()));
+        }
+        let mut g = match a.get("args") {
+            Some(Value::Object(m)) => m,
+            _ => a,
+        };
+        if action == "batch"
+            && let Some(Value::Array(steps)) = a.get("steps")
+        {
+            g = steps
+                .iter()
+                .find_map(|s| {
+                    let m = s.as_object()?;
+                    liczba(m.get("x").unwrap_or(&Value::Null)).is_some().then_some(m)
+                })
+                .unwrap_or(&puste);
+        }
+        x = liczba(g.get("x").unwrap_or(&Value::Null));
+        y = liczba(g.get("y").unwrap_or(&Value::Null));
+        i = liczba(g.get("index").unwrap_or(&Value::Null));
+    } else if nazwa == "computer_use" || nazwa == "komputer" {
+        if let Some(Value::String(action)) = a.get("action")
+            && RE_DZIALANIE.is_match(action)
+        {
+            out.insert("cmd".into(), Value::String(action.clone()));
+        }
+        let lista = match a.get("coordinate") {
+            Some(Value::Array(v)) if v.len() == 2 => Some(v.as_slice()),
+            _ => None,
+        };
+        if let Some(v) = lista {
+            x = liczba(&v[0]);
+            y = liczba(&v[1]);
+        }
+        i = liczba(a.get("element").unwrap_or(&Value::Null));
+    } else if nazwa == NARZEDZIE_PULPITU {
+        if let Some(Value::String(action)) = a.get("akcja")
+            && RE_DZIALANIE.is_match(action)
+        {
+            out.insert("cmd".into(), Value::String(action.clone()));
+        }
+        let lista = match a.get("xy") {
+            Some(Value::Array(v)) if v.len() == 2 => Some(v.as_slice()),
+            _ => None,
+        };
+        if let Some(v) = lista {
+            x = liczba(&v[0]);
+            y = liczba(&v[1]);
+        }
+        i = liczba(a.get("numer").unwrap_or(&Value::Null));
+    } else {
+        return None;
+    }
+    if let (Some(xv), Some(yv)) = (x, y) {
+        out.insert("x".into(), xv);
+        out.insert("y".into(), yv);
+    }
+    if let Some(iv) = i
+        && matches!(&iv, Value::Number(n) if n.is_i64() || n.is_u64())
+    {
+        out.insert("index".into(), iv);
+    }
+    Some(Value::Object(out))
 }
 
 struct Naglowek {
@@ -457,7 +511,7 @@ pub fn opis_kroku(nazwa: &str, args: &Value, intent: &str) -> String {
                 tytul
             } else {
                 let przyciety = system::py_strip(code);
-                splitlines_py(przyciety).into_iter().next().unwrap_or("").to_owned()
+                pierwsza_linia(przyciety).to_owned()
             };
         } else if let Some(m) = a {
             t = opis_z_argumentow(m);
@@ -467,7 +521,7 @@ pub fn opis_kroku(nazwa: &str, args: &Value, intent: &str) -> String {
     if przyciety.is_empty() {
         return String::new();
     }
-    let pierwsza = splitlines_py(przyciety).into_iter().next().unwrap_or("");
+    let pierwsza = pierwsza_linia(przyciety);
     let linia = system::py_split(pierwsza).collect::<Vec<_>>().join(" ");
     linia.chars().take(200).collect()
 }
@@ -1581,7 +1635,7 @@ impl Czytnik {
             }
             let czas_ms = det
                 .and_then(|d| d.get("wallTimeMs"))
-                .and_then(int_python_liczba)
+                .and_then(liczba_do_i64)
                 .or_else(|| {
                     roznica_ms_wartosci(
                         e.get("timestamp").unwrap_or(&Value::Null),
@@ -2005,7 +2059,7 @@ mod testy {
         let s = skrot_wartosc(&asystent);
         assert_eq!(s["typ"], "asystent");
         assert_eq!(s["tekst"], "Gotowe.");
-        assert_eq!(s["oddane"], true);
+        assert_eq!(s["oddane"], Value::Bool(true));
     }
 
     fn skrot_wartosc(e: &Value) -> Value {
