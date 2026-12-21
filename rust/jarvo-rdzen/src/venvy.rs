@@ -111,6 +111,13 @@ fn sprawdz_przerwanie(
     przerwanie()
 }
 
+/// Wynik czekania na wątki czytające potoki: gotowe, przerwane albo po terminie.
+enum Czekanie {
+    Gotowe,
+    Przerwane(io::Error),
+    PoCzasie,
+}
+
 /// Otoczenie procesu jako pary w kolejności słownika.
 pub type Env = Vec<(String, String)>;
 
@@ -373,6 +380,14 @@ fn sha256_hex(dane: &[u8]) -> String {
 
 /// SHA-256 pliku czytanego kawałkami (jak `_sha256` w Pythonie).
 pub fn sha256(p: &Path) -> Result<String, Blad> {
+    sha256_z_przerwaniem(p, &mut || Ok(()))
+}
+
+/// SHA-256 pliku z przerwaniem sprawdzanym po każdej przeczytanej porcji.
+pub fn sha256_z_przerwaniem(
+    p: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<String, Blad> {
     let mut plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
     let mut h = Sha256::nowy();
     let mut bufor = vec![0u8; 1 << 16];
@@ -382,6 +397,7 @@ pub fn sha256(p: &Path) -> Result<String, Blad> {
             break;
         }
         h.aktualizuj(&bufor[..n]);
+        przerwanie().map_err(Blad::bez_sciezki)?;
     }
     Ok(hex_bajtow(&h.zakoncz()))
 }
@@ -540,7 +556,7 @@ fn sprobuj_po_odblokowaniu(mut operacja: impl FnMut() -> io::Result<()>, sciezka
     }
 }
 
-fn usun_katalog(p: &Path) -> io::Result<()> {
+fn usun_katalog(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
     let wpisy: Vec<fs::DirEntry> = match fs::read_dir(p) {
         Ok(iter) => iter.collect::<io::Result<Vec<_>>>()?,
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied || system::odmowa_dostepu(&e) => {
@@ -550,6 +566,7 @@ fn usun_katalog(p: &Path) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     for wpis in wpisy {
+        przerwanie()?;
         let sciezka = wpis.path();
         let meta = match fs::symlink_metadata(&sciezka) {
             Ok(meta) => meta,
@@ -559,7 +576,7 @@ fn usun_katalog(p: &Path) -> io::Result<()> {
         if meta.file_type().is_symlink() || !meta.is_dir() {
             sprobuj_po_odblokowaniu(|| fs::remove_file(&sciezka), &sciezka)?;
         } else {
-            usun_katalog(&sciezka)?;
+            usun_katalog(&sciezka, przerwanie)?;
         }
     }
     sprobuj_po_odblokowaniu(|| fs::remove_dir(p), p)
@@ -567,6 +584,14 @@ fn usun_katalog(p: &Path) -> io::Result<()> {
 
 /// `shutil.rmtree(p, onexc=odblokuj)`: usuwa drzewo, w tym pliki tylko do odczytu.
 pub fn usun(p: &Path) -> Result<(), Blad> {
+    usun_z_przerwaniem(p, &mut || Ok(()))
+}
+
+/// Jak `usun`, z przerwaniem sprawdzanym przy każdym wpisie usuwanego drzewa.
+pub fn usun_z_przerwaniem(
+    p: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
     let meta = fs::symlink_metadata(p).map_err(|e| Blad::systemu(e, p))?;
     if meta.file_type().is_symlink() {
         return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
@@ -574,7 +599,7 @@ pub fn usun(p: &Path) -> Result<(), Blad> {
     if !meta.is_dir() {
         return fs::read_dir(p).map(|_| ()).map_err(|e| Blad::systemu(e, p));
     }
-    usun_katalog(p).map_err(|e| Blad::systemu(e, p))
+    usun_katalog(p, przerwanie).map_err(|e| Blad::systemu(e, p))
 }
 
 fn pary_procesu() -> Vec<(String, String)> {
@@ -783,6 +808,24 @@ fn ma_konsole() -> bool {
     unsafe { !GetConsoleWindow().is_null() }
 }
 
+#[cfg(unix)]
+fn ustaw_nowa_sesje(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: pre_exec uruchamia tylko async-signal-safe setsid w procesie potomnym przed exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn ustaw_nowa_sesje(_cmd: &mut Command) {}
+
 fn polecenie_procesu(argv: &[String], cwd: &Path, env: &Env, stdin_null: bool, nowa_sesja: bool) -> Command {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]);
@@ -792,25 +835,11 @@ fn polecenie_procesu(argv: &[String], cwd: &Path, env: &Env, stdin_null: bool, n
     if stdin_null {
         cmd.stdin(Stdio::null());
     }
-    #[cfg(unix)]
-    {
-        if nowa_sesja {
-            use std::os::unix::process::CommandExt;
-            // SAFETY: pre_exec uruchamia tylko async-signal-safe setsid w procesie potomnym przed exec.
-            unsafe {
-                cmd.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        Err(io::Error::last_os_error())
-                    } else {
-                        Ok(())
-                    }
-                });
-            }
-        }
+    if nowa_sesja {
+        ustaw_nowa_sesje(&mut cmd);
     }
     #[cfg(windows)]
     {
-        let _ = nowa_sesja;
         use std::os::windows::process::CommandExt;
         let flagi = if ma_konsole() { 0 } else { CREATE_NO_WINDOW };
         if flagi != 0 {
@@ -835,11 +864,56 @@ fn kod_status(status: ExitStatus) -> i32 {
     }
 }
 
-fn zakoncz_drzewo(child: &mut Child) {
-    if matches!(child.try_wait(), Ok(Some(_))) {
-        let _ = child.wait();
-        return;
+fn czekaj_na_dziecko(
+    child: &mut Child,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<ExitStatus, Blad> {
+    let mut ostatnie_przerwanie = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {
+                sprawdz_przerwanie(przerwanie, &mut ostatnie_przerwanie).map_err(Blad::bez_sciezki)?;
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(Blad::bez_sciezki(e)),
+        }
     }
+}
+
+fn czekaj_na_strumienie(
+    h_out: &thread::JoinHandle<io::Result<Vec<u8>>>,
+    h_err: &thread::JoinHandle<io::Result<Vec<u8>>>,
+    koniec: Option<Instant>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ostatnie_przerwanie: &mut Option<Instant>,
+) -> Czekanie {
+    loop {
+        if h_out.is_finished() && h_err.is_finished() {
+            return Czekanie::Gotowe;
+        }
+        if let Err(e) = sprawdz_przerwanie(przerwanie, ostatnie_przerwanie) {
+            return Czekanie::Przerwane(e);
+        }
+        if koniec.is_some_and(|k| Instant::now() >= k) {
+            return Czekanie::PoCzasie;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn dolacz_ograniczone<T>(handle: thread::JoinHandle<T>) -> Option<T> {
+    let koniec = Instant::now() + Duration::from_millis(500);
+    while !handle.is_finished() {
+        if Instant::now() >= koniec {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    handle.join().ok()
+}
+
+fn zakoncz_drzewo(child: &mut Child) {
     #[cfg(unix)]
     {
         let pid = child.id() as libc::pid_t;
@@ -849,16 +923,15 @@ fn zakoncz_drzewo(child: &mut Child) {
         }
         let koniec = Instant::now() + Duration::from_secs(5);
         while Instant::now() < koniec {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                break;
+            match child.try_wait() {
+                Ok(Some(_)) | Err(_) => break,
+                Ok(None) => thread::sleep(Duration::from_millis(50)),
             }
-            thread::sleep(Duration::from_millis(50));
         }
-        if !matches!(child.try_wait(), Ok(Some(_))) {
-            // SAFETY: pid to identyfikator procesu potomnego w jego własnej grupie (setsid).
-            unsafe {
-                libc::killpg(pid, libc::SIGKILL);
-            }
+        // Zabij całą grupę także wtedy, gdy dziecko już wyszło, bo potomek może trzymać potoki.
+        // SAFETY: pid to identyfikator procesu potomnego w jego własnej grupie (setsid).
+        unsafe {
+            libc::killpg(pid, libc::SIGKILL);
         }
     }
     #[cfg(windows)]
@@ -984,12 +1057,27 @@ fn wywolaj(
     }
     if przerwane {
         zakoncz_drzewo(&mut child);
-        let _ = h_out.join();
-        let _ = h_err.join();
+        let _ = dolacz_ograniczone(h_out);
+        let _ = dolacz_ograniczone(h_err);
         if let Some(blad) = blad_przerwania {
             return Err(blad);
         }
         return Err(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s.")));
+    }
+    match czekaj_na_strumienie(&h_out, &h_err, koniec, &mut *przerwanie, &mut ostatnie_przerwanie) {
+        Czekanie::Gotowe => {}
+        Czekanie::Przerwane(e) => {
+            zakoncz_drzewo(&mut child);
+            let _ = dolacz_ograniczone(h_out);
+            let _ = dolacz_ograniczone(h_err);
+            return Err(Blad::bez_sciezki(e));
+        }
+        Czekanie::PoCzasie => {
+            zakoncz_drzewo(&mut child);
+            let _ = dolacz_ograniczone(h_out);
+            let _ = dolacz_ograniczone(h_err);
+            return Err(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s.")));
+        }
     }
     let wyjscie = dolacz(h_out)?;
     let bledy = dolacz(h_err)?;
@@ -1214,14 +1302,19 @@ fn strumien<E: From<Blad>>(
     if let Some(e) = blad {
         zakoncz_drzewo(&mut child);
         drop(rx);
-        let _ = h_out.join();
-        let _ = h_err.join();
+        let _ = dolacz_ograniczone(h_out);
+        let _ = dolacz_ograniczone(h_err);
         return Err(e);
     }
     let _ = h_out.join();
     let _ = h_err.join();
-    let status = child.wait().map_err(|e| E::from(Blad::bez_sciezki(e)))?;
-    Ok((kod_status(status), ogon.into_iter().collect()))
+    match czekaj_na_dziecko(&mut child, &mut *przerwanie) {
+        Ok(status) => Ok((kod_status(status), ogon.into_iter().collect())),
+        Err(blad) => {
+            zakoncz_drzewo(&mut child);
+            Err(E::from(blad))
+        }
+    }
 }
 
 fn powod_bledu(ogon: &[String]) -> &'static str {
@@ -1386,7 +1479,9 @@ pub fn sprzatnij_cache<E: From<Blad>>(
 fn oserror_tekst(blad: &Blad) -> Option<String> {
     match blad {
         Blad::System { zrodlo, .. } => {
-            if let Some(kod) = zrodlo.raw_os_error() {
+            if zrodlo.kind() == io::ErrorKind::Interrupted {
+                None
+            } else if let Some(kod) = zrodlo.raw_os_error() {
                 Some(system::opis_bledu(kod))
             } else if zrodlo.kind() == io::ErrorKind::InvalidInput && zrodlo.to_string().contains("NUL") {
                 None
@@ -1430,6 +1525,8 @@ fn znacznik_json(nazwa: &str, wpis_map: &Map<String, Value>, python: &Path) -> R
 }
 
 /// Venv `nazwa` z locka manifestu; zwraca (wpis do narzedzia.json, czy coś zainstalowano).
+// Osiem argumentów wynika z publicznej sygnatury używanej przez wiązanie PyO3 i testy; grupowanie w strukturę
+// zmieniłoby to API, więc wyciszamy tylko ten lint.
 #[allow(clippy::too_many_arguments)]
 pub fn zainstaluj<E: From<Blad>>(
     u: &Uklad,
@@ -1457,7 +1554,7 @@ pub fn zainstaluj<E: From<Blad>>(
             format!("venv {nazwa}: brak locka {} w kodzie Jarva", sciezka_tekst(&lock)),
         )));
     }
-    let suma = sha256(&lock).map_err(E::from)?;
+    let suma = sha256_z_przerwaniem(&lock, &mut *przerwanie).map_err(E::from)?;
     let manifest_sha = element_klucz(wpis, "sha256").map_err(E::from)?;
     if !wartosci_rowne(&Value::String(suma.clone()), &manifest_sha) {
         let manifest_sha_tekst = match &manifest_sha {
@@ -1511,7 +1608,7 @@ pub fn zainstaluj<E: From<Blad>>(
     }
     if kat.exists() {
         log(&format!("venv {nazwa}: resztka przerwanej instalacji, buduję od nowa"))?;
-        if let Err(blad) = usun(&kat) {
+        if let Err(blad) = usun_z_przerwaniem(&kat, &mut *przerwanie) {
             if let Some(opis) = oserror_tekst(&blad) {
                 return Err(E::from(Blad::komunikat(
                     Rodzaj::Venv,
@@ -1600,6 +1697,7 @@ pub fn sprawdz(
     let mut cmd = Command::new(sciezka_tekst(py));
     cmd.args(["-I", "-c", kod]);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    ustaw_nowa_sesje(&mut cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1610,8 +1708,7 @@ pub fn sprawdz(
         Err(_) => return Ok(String::new()),
     };
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
+        zakoncz_drzewo(&mut child);
         return Ok(String::new());
     };
     let h_out = thread::spawn(move || {
@@ -1654,14 +1751,28 @@ pub fn sprawdz(
         }
     }
     if przerwane {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = h_out.join();
-        let _ = h_err.join();
+        zakoncz_drzewo(&mut child);
+        let _ = dolacz_ograniczone(h_out);
+        let _ = dolacz_ograniczone(h_err);
         if let Some(blad) = blad_przerwania {
             return Err(blad);
         }
         return Ok(String::new());
+    }
+    match czekaj_na_strumienie(&h_out, &h_err, koniec, &mut *przerwanie, &mut ostatnie_przerwanie) {
+        Czekanie::Gotowe => {}
+        Czekanie::Przerwane(e) => {
+            zakoncz_drzewo(&mut child);
+            let _ = dolacz_ograniczone(h_out);
+            let _ = dolacz_ograniczone(h_err);
+            return Err(Blad::bez_sciezki(e));
+        }
+        Czekanie::PoCzasie => {
+            zakoncz_drzewo(&mut child);
+            let _ = dolacz_ograniczone(h_out);
+            let _ = dolacz_ograniczone(h_err);
+            return Ok(String::new());
+        }
     }
     let wyjscie = h_out.join().ok().and_then(|r| r.ok()).unwrap_or_default();
     let _ = h_err.join();
@@ -1727,6 +1838,29 @@ mod testy {
         fs::write(&p, format!("#!/bin/sh\n{tresc}\n")).unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
         p
+    }
+
+    #[cfg(unix)]
+    fn proces_zywy(pid: i32) -> bool {
+        // SAFETY: kill z sygnałem 0 tylko sprawdza istnienie procesu.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    #[cfg(unix)]
+    fn czekaj_na_smierc(pids: &[i32]) -> bool {
+        let koniec = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < koniec {
+            if pids.iter().all(|&p| !proces_zywy(p)) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        pids.iter().all(|&p| !proces_zywy(p))
+    }
+
+    #[cfg(unix)]
+    fn pid_z_pliku(p: &Path) -> i32 {
+        fs::read_to_string(p).unwrap().trim().parse().unwrap()
     }
 
     #[test]
@@ -2597,7 +2731,10 @@ fi
             &mut |_: &str| Ok::<(), Blad>(()),
             &mut przerwanie,
         );
-        assert!(wynik.is_err());
+        assert_eq!(
+            wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
         assert!(poczatek.elapsed() < Duration::from_secs(1));
         let pid_glowny: i32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
         let pid_dziecka: i32 = fs::read_to_string(&dziecko).unwrap().trim().parse().unwrap();
@@ -2619,7 +2756,10 @@ fi
             30,
             &mut przerwanie,
         );
-        assert!(wynik.is_err());
+        assert_eq!(
+            wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
         assert!(poczatek.elapsed() < Duration::from_secs(1));
         let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_czas]));
@@ -2633,9 +2773,291 @@ fi
         let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
         let poczatek = Instant::now();
         let wynik = sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie);
-        assert!(wynik.is_err());
+        assert_eq!(
+            wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
         assert!(poczatek.elapsed() < Duration::from_secs(1));
         let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_sprawdz]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przerwanie_strumienia_po_zamknieciu_potokow() {
+        let t = Katalog::nowy();
+        let pid = t.sciezka().join("pid");
+        let skrypt_dlugie = skrypt(
+            &t.sciezka().join("bin"),
+            "dlugie",
+            &format!("echo $$ > '{}'\nexec >/dev/null 2>&1\nsleep 30", pid.display()),
+        );
+        let mut przerwanie = || -> io::Result<()> {
+            if pid.is_file() {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let poczatek = Instant::now();
+        let blad = uruchom(
+            &[sciezka_tekst(&skrypt_dlugie)],
+            &Vec::new(),
+            t.sciezka(),
+            &mut |_: &str| Ok::<(), Blad>(()),
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(czekaj_na_smierc(&[pid_z_pliku(&pid)]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn potomek_trzymajacy_potoki_nie_blokuje_join() {
+        let t = Katalog::nowy();
+        let skrypt_potomka = |katalog: &Path, pid: &Path, dziecko: &Path| {
+            skrypt(
+                katalog,
+                "potomek",
+                &format!(
+                    "echo $$ > '{}'\nsleep 30 &\necho $! > '{}'\necho gotowe",
+                    pid.display(),
+                    dziecko.display()
+                ),
+            )
+        };
+
+        let pid = t.sciezka().join("w-pid");
+        let dziecko = t.sciezka().join("w-dziecko");
+        let skrypt_w = skrypt_potomka(&t.sciezka().join("bin"), &pid, &dziecko);
+        let poczatek = Instant::now();
+        let blad = wywolaj(
+            &[sciezka_tekst(&skrypt_w)],
+            &Vec::new(),
+            t.sciezka(),
+            "test",
+            1,
+            &mut || Ok(()),
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("brak odpowiedzi po 1 s."), "{blad}");
+        assert!(poczatek.elapsed() < Duration::from_secs(2));
+        assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
+
+        let pid = t.sciezka().join("w-przerwanie-pid");
+        let dziecko = t.sciezka().join("w-przerwanie-dziecko");
+        let skrypt_w = skrypt_potomka(&t.sciezka().join("bin2"), &pid, &dziecko);
+        let mut przerwanie = || -> io::Result<()> {
+            if pid.is_file() && dziecko.is_file() {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let poczatek = Instant::now();
+        let blad = wywolaj(
+            &[sciezka_tekst(&skrypt_w)],
+            &Vec::new(),
+            t.sciezka(),
+            "test",
+            30,
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
+
+        let dziecko = t.sciezka().join("s-dziecko");
+        let skrypt_s = skrypt(
+            &t.sciezka().join("bin3"),
+            "potomek",
+            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
+        );
+        let poczatek = Instant::now();
+        assert_eq!(sprawdz(&skrypt_s, "kod", 0.2, &mut || Ok(())).unwrap(), "");
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
+
+        let dziecko = t.sciezka().join("s-przerwanie-dziecko");
+        let skrypt_s = skrypt(
+            &t.sciezka().join("bin4"),
+            "potomek",
+            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
+        );
+        let mut przerwanie = || -> io::Result<()> {
+            if dziecko.is_file() {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let poczatek = Instant::now();
+        let blad = sprawdz(&skrypt_s, "kod", 30.0, &mut przerwanie).unwrap_err();
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
+    }
+
+    #[test]
+    fn przerwanie_sha256_w_trakcie_czytania() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("duzy");
+        let dane = vec![b'a'; 3 * (1 << 16)];
+        fs::write(&p, &dane).unwrap();
+        let mut porcje = 0;
+        let mut przerwanie = || -> io::Result<()> {
+            porcje += 1;
+            if porcje == 2 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let blad = sha256_z_przerwaniem(&p, &mut przerwanie).unwrap_err();
+        assert_eq!(porcje, 2);
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert_eq!(sha256(&p).unwrap(), sha256_hex(&dane));
+    }
+
+    #[test]
+    fn przerwanie_usuwania_drzewa() {
+        let t = Katalog::nowy();
+        let k = t.sciezka().join("drzewo");
+        fs::create_dir_all(k.join("a")).unwrap();
+        fs::write(k.join("a").join("1"), b"1").unwrap();
+        fs::write(k.join("a").join("2"), b"2").unwrap();
+        fs::write(k.join("b"), b"3").unwrap();
+        let mut wywolania = 0;
+        let mut przerwanie = || -> io::Result<()> {
+            wywolania += 1;
+            if wywolania == 2 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let blad = usun_z_przerwaniem(&k, &mut przerwanie).unwrap_err();
+        assert_eq!(wywolania, 2);
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(k.exists());
+        usun(&k).unwrap();
+        assert!(!k.exists());
+    }
+
+    #[test]
+    fn zainstaluj_przerywa_sha256() {
+        let t = Katalog::nowy();
+        let u = uklad_z_root(&t.sciezka().join("j"));
+        let app = t.sciezka().join("app");
+        let rel = "lock.txt";
+        let lock = app.join(rel);
+        fs::create_dir_all(&app).unwrap();
+        let dane = vec![b'a'; 3 * (1 << 16)];
+        fs::write(&lock, &dane).unwrap();
+        let wpis = json!({"lock": rel, "sha256": sha256_hex(&dane), "paczek": 1});
+        let python = t.sciezka().join("py").join("python.exe");
+        let uv = t.sciezka().join("bin").join("uv");
+        for p in [&python, &uv] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"").unwrap();
+        }
+        let mut log: Vec<String> = Vec::new();
+        let mut porcje = 0;
+        let mut przerwanie = || -> io::Result<()> {
+            porcje += 1;
+            if porcje == 2 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let blad = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert_eq!(porcje, 2);
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+    }
+
+    #[test]
+    fn zainstaluj_przerywa_usuwanie() {
+        let t = Katalog::nowy();
+        let u = uklad_z_root(&t.sciezka().join("j"));
+        let app = t.sciezka().join("app");
+        let rel = "lock.txt";
+        let lock = app.join(rel);
+        fs::create_dir_all(&app).unwrap();
+        let tresc = b"x==1\n";
+        fs::write(&lock, tresc).unwrap();
+        let wpis = json!({"lock": rel, "sha256": sha256_hex(tresc), "paczek": 1});
+        let python = t.sciezka().join("py").join("python.exe");
+        let uv = t.sciezka().join("bin").join("uv");
+        for p in [&python, &uv] {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"").unwrap();
+        }
+        let kat = katalog(&u, "narzedzia", &wpis).unwrap();
+        fs::create_dir_all(kat.join("a")).unwrap();
+        fs::write(kat.join("a").join("plik"), b"x").unwrap();
+        fs::write(kat.join("inny"), b"y").unwrap();
+        let mut log: Vec<String> = Vec::new();
+        let mut wywolania = 0;
+        let mut przerwanie = || -> io::Result<()> {
+            wywolania += 1;
+            if wywolania == 2 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let blad = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert_eq!(wywolania, 2);
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+        assert!(kat.exists());
+        assert!(kat.join("a").join("plik").exists());
+        assert!(kat.join("inny").exists());
+        let zamek = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
+        assert!(zamek.zajmij(&mut || Ok(())).is_ok());
     }
 }

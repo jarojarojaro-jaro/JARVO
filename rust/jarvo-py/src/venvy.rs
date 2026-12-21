@@ -113,7 +113,9 @@ fn pary_env(env: &Bound<'_, PyAny>) -> PyResult<rdzen::Env> {
 fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
     move || {
         Python::attach(|py| py.check_signals()).map_err(|e| {
-            *zapamietany = Some(e);
+            if zapamietany.is_none() {
+                *zapamietany = Some(e);
+            }
             io::Error::from(io::ErrorKind::Interrupted)
         })
     }
@@ -185,7 +187,16 @@ fn bin_venvu<'py>(py: Python<'py>, kat: &Bound<'py, PyAny>) -> PyResult<Bound<'p
 #[pyfunction]
 fn _sha256(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::sha256(&p))
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::sha256_z_przerwaniem(&p, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (_, Some(e)) => Err(e),
+        (Ok(w), None) => Ok(w),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Wpis `venv-<nazwa>` dla narzedzia.json.
@@ -206,7 +217,16 @@ fn wpis_spisu<'py>(
 #[pyfunction]
 fn _usun(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::usun(&p))
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::usun_z_przerwaniem(&p, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (_, Some(e)) => Err(e),
+        (Ok(()), None) => Ok(()),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Polecenie uv z wyjściem w logu (paski co 5 s, linie paczek „ + …” pomijane), błąd = BladVenvu z ogonem.
@@ -232,8 +252,8 @@ fn _uruchom(
         rdzen::uruchom(&argv, &env, &cwd, &mut log_cb, &mut przerwanie_cb)
     });
     match (wynik, przerwanie) {
-        (Ok(()), _) => Ok(()),
-        (Err(_), Some(e)) => Err(e),
+        (_, Some(e)) => Err(e),
+        (Ok(()), None) => Ok(()),
         (Err(e), None) => Err(e.0),
     }
 }
@@ -302,8 +322,8 @@ fn sprzatnij_cache(
         rdzen::sprzatnij_cache(&u, &uv, &mut log_cb, czas, &mut przerwanie_cb)
     });
     match (wynik, przerwanie) {
-        (Ok(w), _) => Ok(w),
-        (Err(_), Some(e)) => Err(e),
+        (_, Some(e)) => Err(e),
+        (Ok(w), None) => Ok(w),
         (Err(e), None) => Err(e.0),
     }
 }
@@ -336,8 +356,8 @@ fn zainstaluj<'py>(
         rdzen::zainstaluj(&u, &app, nazwa, &wpis, &uv, &python, &mut log_cb, &mut przerwanie_cb)
     });
     let (spis, zmiana) = match (wynik, przerwanie) {
-        (Ok(w), _) => w,
-        (Err(_), Some(e)) => return Err(e),
+        (_, Some(e)) => return Err(e),
+        (Ok(w), None) => w,
         (Err(e), None) => return Err(e.0),
     };
     Ok((z_json(py, &spis)?, zmiana))
@@ -355,8 +375,8 @@ fn sprawdz(py: &Bound<'_, PyAny>, kod: &str, czas: f64) -> PyResult<String> {
         rdzen::sprawdz(&p, kod, czas, &mut przerwanie_cb)
     });
     match (wynik, przerwanie) {
-        (Ok(w), _) => Ok(w),
-        (Err(_), Some(e)) => Err(e),
+        (_, Some(e)) => Err(e),
+        (Ok(w), None) => Ok(w),
         (Err(b), None) => Err(wyjatek(python, b)),
     }
 }
