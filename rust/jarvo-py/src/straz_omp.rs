@@ -293,9 +293,7 @@ fn _sciezka<'py>(py: Python<'py>, rodzic: &Bound<'py, PyDict>, od: &str) -> PyRe
 #[pyfunction]
 fn koniec<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let plik = sciezka_z(plik)?;
-    let wynik = z_przerwaniem(py, move |przerwanie| {
-        rdzen::koniec_z_przerwaniem(&plik, przerwanie)
-    })?;
+    let wynik = z_przerwaniem(py, move |przerwanie| rdzen::koniec_z_przerwaniem(&plik, przerwanie))?;
     z_json(py, &wynik)
 }
 
@@ -303,9 +301,7 @@ fn koniec<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
 #[pyfunction]
 fn napraw<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let plik = sciezka_z(plik)?;
-    let wynik = z_przerwaniem(py, move |przerwanie| {
-        rdzen::napraw_z_przerwaniem(&plik, przerwanie)
-    })?;
+    let wynik = z_przerwaniem(py, move |przerwanie| rdzen::napraw_z_przerwaniem(&plik, przerwanie))?;
     z_json(py, &wynik)
 }
 

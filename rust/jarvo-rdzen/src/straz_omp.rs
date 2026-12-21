@@ -505,9 +505,7 @@ pub fn apt_pracuje() -> Vec<String> {
 }
 
 /// Jak `apt_pracuje`, z przerwaniem sprawdzanym przy każdym wpisie `/proc`.
-pub fn apt_pracuje_z_przerwaniem(
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<String>, Blad> {
+pub fn apt_pracuje_z_przerwaniem(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<String>, Blad> {
     przerwanie().map_err(Blad::bez_sciezki)?;
     if !Path::new("/proc").is_dir() {
         return Ok(Vec::new());
@@ -905,7 +903,7 @@ pub fn koniec_z_przerwaniem(
         kolejnosc,
         wyjscia,
         wiadomosc,
-        wersja_wiadomosci,
+        ..
     } = stan;
     if kolejnosc.is_empty() {
         return Ok(Value::Object(wynik));
