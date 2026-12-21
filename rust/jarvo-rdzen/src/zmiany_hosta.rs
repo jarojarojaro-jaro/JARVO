@@ -1345,11 +1345,12 @@ fn czas_iso() -> String {
                 format_offset(tm.tm_gmtoff)
             );
         }
+        czas_iso_utc()
     }
     #[cfg(windows)]
     {
         let (st, offset) = lokalny_czas_windows();
-        return format!(
+        format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
             st.0,
             st.1,
@@ -1358,9 +1359,8 @@ fn czas_iso() -> String {
             st.4,
             st.5,
             format_offset(offset)
-        );
+        )
     }
-    czas_iso_utc()
 }
 
 fn format_offset(offset: i64) -> String {
@@ -1369,6 +1369,7 @@ fn format_offset(offset: i64) -> String {
     format!("{znak}{:02}:{:02}", abs / 3600, (abs % 3600) / 60)
 }
 
+#[cfg(unix)]
 fn czas_iso_utc() -> String {
     let teraz = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1378,6 +1379,7 @@ fn czas_iso_utc() -> String {
     format!("{rok:04}-{mon:02}-{dzien:02}T{godz:02}:{min:02}:{sek:02}+00:00")
 }
 
+#[cfg(unix)]
 fn cywilny_z_epoki(sekundy: i64) -> (i64, i64, i64, i64, i64, i64) {
     let dni = sekundy.div_euclid(86400);
     let reszta = sekundy.rem_euclid(86400);
