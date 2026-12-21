@@ -42,11 +42,7 @@ impl rdzen::BladOperacji for BladPy {
     fn sieci(&self) -> Option<String> {
         Python::attach(|py| {
             if self.0.is_instance_of::<BladSieci>(py) {
-                self.0
-                    .value(py)
-                    .str()
-                    .ok()
-                    .map(|s| s.to_string_lossy().into_owned())
+                self.0.value(py).str().ok().map(|s| s.to_string_lossy().into_owned())
             } else {
                 None
             }
@@ -81,9 +77,7 @@ fn modul_natywny<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
             return Ok(m);
         }
     }
-    Err(PyRuntimeError::new_err(
-        "brak modułu jarvo.jarvo_rdzen.panel_siec",
-    ))
+    Err(PyRuntimeError::new_err("brak modułu jarvo.jarvo_rdzen.panel_siec"))
 }
 
 fn modul_publiczny<'py>(py: Python<'py>) -> Option<Bound<'py, PyAny>> {
@@ -134,8 +128,7 @@ fn plugin<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let spec = importlib.call_method1("spec_from_file_location", (nazwa, sciezka_py(py, &sciezka)?))?;
     let modul = importlib.call_method1("module_from_spec", (&spec,))?;
     modules.set_item(nazwa, &modul)?;
-    spec.getattr("loader")?
-        .call_method1("exec_module", (&modul,))?;
+    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
     Ok(modul)
 }
 

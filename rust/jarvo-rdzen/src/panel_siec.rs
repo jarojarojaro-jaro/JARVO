@@ -653,9 +653,7 @@ pub fn do_statusu<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> Resu
 
 /// Opis trybu sieci dla `jarvo status` z wyniku `do_statusu` albo `None`.
 pub fn opis_do_statusu(r: Option<&Value>) -> Option<String> {
-    let Some(r) = r else {
-        return None;
-    };
+    let r = r?;
     let wlaczony = r.get("wlaczony");
     if wlaczony.is_none_or(Value::is_null) {
         let blad = r
@@ -1264,6 +1262,12 @@ mod testy {
         }
     }
 
+    fn zapisz_sekret(f: &Fake) {
+        let sc = &f.sciezki;
+        fs::create_dir_all(sc.sekret.parent().unwrap()).unwrap();
+        fs::write(&sc.sekret, "sekret\n").unwrap();
+    }
+
     struct Fake {
         natywnie: bool,
         port: i64,
@@ -1643,6 +1647,7 @@ mod testy {
 
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
+        zapisz_sekret(&f);
         f.sprawdz = ("bramka".to_owned(), "odpowiada, bez sesji 401 (logowanie kluczem)".to_owned());
         let w = sprawdzenia(&mut f, &u).unwrap();
         assert_eq!(w[0]["stan"], json!("ok"));
