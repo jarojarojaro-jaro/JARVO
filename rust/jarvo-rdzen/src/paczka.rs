@@ -122,7 +122,8 @@ fn czas_lokalny_ts(ts: f64) -> Pola {
         // SAFETY: `zeroed` wypełnia `libc::tm` poprawnie dla `localtime_r`.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         // SAFETY: wskaźniki na poprawne struktury `time_t` i `tm`.
-        if !unsafe { libc::localtime_r(&czas_t, &mut tm) }.is_null() {
+        let wynik = unsafe { libc::localtime_r(&czas_t, &mut tm) };
+        if !wynik.is_null() {
             return (
                 tm.tm_year + 1900,
                 (tm.tm_mon + 1) as u32,
