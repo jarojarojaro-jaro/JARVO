@@ -305,7 +305,13 @@ mod testy {
             Err(Blad::komunikat(Rodzaj::Model, "suma sha256 się nie zgadza"))
         };
         let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
-        assert!(matches!(err, Blad::Komunikat { rodzaj: Rodzaj::Model, .. }));
+        assert!(matches!(
+            err,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Model,
+                ..
+            }
+        ));
         assert!(!kat.join(ZRODLO).exists() && !kat.join(ZNACZNIK).exists());
         let brak = json!({});
         assert_eq!(katalog(&baza, &brak).unwrap_err().to_string(), "'katalog'");
@@ -317,7 +323,12 @@ mod testy {
                             "zero": {"kiedy": 0}, "inny": {"kiedy": "przy-uzyciu"}, "x": "y"});
         assert_eq!(
             do_instalacji(&modele).unwrap(),
-            vec!["puste".to_owned(), "brak".to_owned(), "null".to_owned(), "zero".to_owned()]
+            vec![
+                "puste".to_owned(),
+                "brak".to_owned(),
+                "null".to_owned(),
+                "zero".to_owned()
+            ]
         );
         let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), "/m").unwrap();
         assert_eq!(wpis["wersja"].as_str(), Some("łąka12345678"));
