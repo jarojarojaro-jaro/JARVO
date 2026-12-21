@@ -78,10 +78,7 @@ fn zmienna(nazwa: &str) -> Option<OsString> {
 
 fn z_dyskiem_str(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() >= 2
-        && b[0].is_ascii_alphabetic()
-        && b[1] == b':'
-        && (b.len() == 2 || b[2] == b'\\' || b[2] == b'/')
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b.len() == 2 || b[2] == b'\\' || b[2] == b'/')
 }
 
 fn jako_tekst(korzen: &Path) -> String {
@@ -573,7 +570,15 @@ pub fn main(
     for raw in argv {
         match link(raw, &roots, now, przerwanie) {
             Ok(url) => wypisz(&url, false)?,
-            Err(blad) if matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlaWartosc, .. }) => {
+            Err(blad)
+                if matches!(
+                    blad,
+                    Blad::Komunikat {
+                        rodzaj: Rodzaj::ZlaWartosc,
+                        ..
+                    }
+                ) =>
+            {
                 wypisz(&format!("✗ {blad}"), true)?;
                 bad += 1;
             }
@@ -592,7 +597,13 @@ mod testy {
     fn link_for_i_link_root_granice() {
         let t = Katalog::nowy();
         let links = t.sciezka().join("state").join("preview-links.json");
-        let site = t.sciezka().join("jarvo").join("missions").join("M-1").join("web").join("out");
+        let site = t
+            .sciezka()
+            .join("jarvo")
+            .join("missions")
+            .join("M-1")
+            .join("web")
+            .join("out");
         let now = 1_800_000_000.0;
         let mut nic = || Ok(());
         let t1 = link_for(&links, &site, now, LINK_TTL, &mut nic).unwrap();
@@ -620,17 +631,10 @@ mod testy {
         let now = 1_000_000.0;
         let mut mapa = Map::new();
         for i in 0..(LINKS_MAX + 5) {
-            let exp = if i < 5 {
-                now - 10.0
-            } else {
-                now + 100.0 + i as f64
-            };
+            let exp = if i < 5 { now - 10.0 } else { now + 100.0 + i as f64 };
             let mut wpis = Map::new();
             wpis.insert("root".to_owned(), Value::String(format!("/r/{i}")));
-            wpis.insert(
-                "exp".to_owned(),
-                Value::Number(Number::from_f64(exp).unwrap()),
-            );
+            wpis.insert("exp".to_owned(), Value::Number(Number::from_f64(exp).unwrap()));
             mapa.insert(format!("t{i:04}"), Value::Object(wpis));
         }
         fs::write(&links, dumps(&Value::Object(mapa), true, false, None)).unwrap();
@@ -690,12 +694,19 @@ mod testy {
         assert_eq!(safe_path(out.to_string_lossy().as_ref(), &roots).unwrap(), None);
         assert_eq!(safe_path("", &roots).unwrap(), None);
         let alias = "/opt/data/jarvo/workspaces/agent/out/blog/index.html";
-        assert_eq!(safe_path(alias, &roots).unwrap(), Some(prawdziwy));
+        assert_eq!(safe_path(alias, &roots).unwrap(), Some(prawdziwy.clone()));
         assert_eq!(
             site_root(&prawdziwy, &roots).unwrap(),
             system::pathlib(system::realpath(out.as_os_str()).unwrap().as_os_str())
         );
-        let gleboko = ws.join("site").join("dist").join("a").join("b").join("c").join("d").join("index.html");
+        let gleboko = ws
+            .join("site")
+            .join("dist")
+            .join("a")
+            .join("b")
+            .join("c")
+            .join("d")
+            .join("index.html");
         fs::create_dir_all(gleboko.parent().unwrap()).unwrap();
         fs::write(&gleboko, "x").unwrap();
         let gleboki = system::pathlib(system::realpath(gleboko.as_os_str()).unwrap().as_os_str());
@@ -704,7 +715,10 @@ mod testy {
 
     #[test]
     fn na_dysk_alias_i_poufne_pliki() {
-        assert_eq!(na_dysk("/opt/data/jarvo/x", Path::new("/opt/data")), "/opt/data/jarvo/x");
+        assert_eq!(
+            na_dysk("/opt/data/jarvo/x", Path::new("/opt/data")),
+            "/opt/data/jarvo/x"
+        );
         assert_eq!(
             na_dysk("/opt/data/jarvo/x", Path::new("/tmp/dane")),
             "/tmp/dane/jarvo/x"
@@ -768,7 +782,7 @@ mod testy {
 
     #[test]
     fn main_pomoc_i_kody() {
-        let mut uruchom = |argv: &[String]| {
+        let uruchom = |argv: &[String]| {
             let mut wyjscie = Vec::new();
             let mut bledy = Vec::new();
             let kod = main(

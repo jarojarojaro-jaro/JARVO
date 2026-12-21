@@ -39,11 +39,7 @@ struct Roots {
 impl Roots {
     #[new]
     #[pyo3(signature = (jarvo_dir=None, korzen=None))]
-    fn new(
-        py: Python<'_>,
-        jarvo_dir: Option<&Bound<'_, PyAny>>,
-        korzen: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Self> {
+    fn new(py: Python<'_>, jarvo_dir: Option<&Bound<'_, PyAny>>, korzen: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
         let jarvo_dir = match jarvo_dir {
             Some(v) if !v.is_none() => system::pathlib(sciezka_z(v)?.as_os_str()),
             _ => py_wynik(py, rdzen::jarvo_dir())?,
@@ -277,9 +273,7 @@ fn main(py: Python<'_>, argv: &Bound<'_, PyAny>) -> PyResult<i32> {
                         if slot.is_none() {
                             *slot = Some(e);
                         }
-                        Err(jarvo_rdzen::Blad::bez_sciezki(io::Error::other(
-                            "błąd wypisania",
-                        )))
+                        Err(jarvo_rdzen::Blad::bez_sciezki(io::Error::other("błąd wypisania")))
                     }
                 }
             };
