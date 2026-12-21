@@ -156,10 +156,7 @@ fn join_py(v: &Value, separator: &str) -> Result<String, Blad> {
                     inne => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "sequence item {i}: expected str instance, {} found",
-                                typ_pythona(inne)
-                            ),
+                            format!("sequence item {i}: expected str instance, {} found", typ_pythona(inne)),
                         ));
                     }
                 }
@@ -359,11 +356,7 @@ pub fn trafien(n: i64) -> String {
 }
 
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
-pub fn linia<E: From<Blad>>(
-    z: &Value,
-    stany: &Value,
-    zegar: &mut dyn Zegar<E>,
-) -> Result<String, E> {
+pub fn linia<E: From<Blad>>(z: &Value, stany: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let start = get_metoda(z, "start_at")?;
     let koniec = get_metoda(z, "koniec_at")?;
     let czas = format!("{}-{}", godz_opcja(start, zegar)?, godz_opcja(koniec, zegar)?);
@@ -392,11 +385,7 @@ pub fn linia<E: From<Blad>>(
 }
 
 /// Skrót dnia: nagłówek z liczbą zadań i dniami, potem otwarte i skończone.
-pub fn tekst_dnia<E: From<Blad>>(
-    d: &Value,
-    stany: &Value,
-    zegar: &mut dyn Zegar<E>,
-) -> Result<String, E> {
+pub fn tekst_dnia<E: From<Blad>>(d: &Value, stany: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let zadania = element(d, "zadania")?;
     let lista = zadania.as_array().ok_or_else(|| {
         Blad::komunikat(
@@ -418,12 +407,9 @@ pub fn tekst_dnia<E: From<Blad>>(
     let dni = element(d, "dni")?;
     let mut naglowek = format!("Oś floty {}: {} zadań", tekst_pythona(dzien), lista.len());
     if prawdziwa(dni) {
-        let dni_lista = dni.as_array().ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", typ_pythona(dni)),
-            )
-        })?;
+        let dni_lista = dni
+            .as_array()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, format!("'{}' object is not iterable", typ_pythona(dni))))?;
         let pierwsze: Vec<String> = dni_lista.iter().take(7).map(tekst_pythona).collect();
         naglowek.push_str(&format!(" (dni z wpisami: {}", pierwsze.join(", ")));
         if dni_lista.len() > 7 {
@@ -455,11 +441,7 @@ pub fn tekst_dnia<E: From<Blad>>(
 }
 
 /// Trafienia szukania od najnowszego: dzień przed linią, pod nią fragment promptu albo wyniku.
-pub fn tekst_szukania<E: From<Blad>>(
-    d: &Value,
-    stany: &Value,
-    zegar: &mut dyn Zegar<E>,
-) -> Result<String, E> {
+pub fn tekst_szukania<E: From<Blad>>(d: &Value, stany: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let q = element(d, "q")?;
     let trafien_v = element(d, "trafien")?;
     let zadania = element(d, "zadania")?;
@@ -470,11 +452,7 @@ pub fn tekst_szukania<E: From<Blad>>(
         )
     })?;
     let liczba_trafien = liczba_i64(trafien_v)?;
-    let mut naglowek = format!(
-        "Oś floty, szukanie „{}”: {}",
-        tekst_pythona(q),
-        trafien(liczba_trafien)
-    );
+    let mut naglowek = format!("Oś floty, szukanie „{}”: {}", tekst_pythona(q), trafien(liczba_trafien));
     if liczba_trafien > lista.len() as i64 {
         naglowek.push_str(&format!(" (pokazane {} najnowszych)", lista.len()));
     }
@@ -511,11 +489,7 @@ pub fn tekst_szukania<E: From<Blad>>(
 }
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
-pub fn tekst_wpisu<E: From<Blad>>(
-    z: &Value,
-    stany: &Value,
-    zegar: &mut dyn Zegar<E>,
-) -> Result<String, E> {
+pub fn tekst_wpisu<E: From<Blad>>(z: &Value, stany: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let id = element(z, "id")?;
     let tytul = element(z, "tytul")?;
     let mut w = vec![format!("{}  {}", tekst_pythona(id), tekst_pythona(tytul))];
@@ -586,11 +560,7 @@ pub trait ZaleznosciStop<E> {
 }
 
 /// `jarvo flota stop [--json] <zadanie> <powód>`: sprawdza argumenty, woła `odwolaj` i wypisuje wynik.
-pub fn polecenie_stop<E, A, Z>(
-    argumenty: &mut A,
-    zaleznosci: &mut Z,
-    wyjscie: &mut dyn Wyjscie<E>,
-) -> Result<i64, E>
+pub fn polecenie_stop<E, A, Z>(argumenty: &mut A, zaleznosci: &mut Z, wyjscie: &mut dyn Wyjscie<E>) -> Result<i64, E>
 where
     E: From<Blad>,
     A: ArgumentyStop<E>,
@@ -656,22 +626,12 @@ pub trait ZaleznosciOdwolania<E> {
     fn zapisz_odwolanie(&mut self, karta: &str, powod: &str) -> Result<(), E>;
     fn biezace(&mut self) -> Result<Value, E>;
     fn srodowisko(&mut self) -> Result<Self::Env, E>;
-    fn uruchom_hermes(
-        &mut self,
-        checkout: &Value,
-        argumenty: &[String],
-        env: &Self::Env,
-    ) -> Result<Kod, E>;
+    fn uruchom_hermes(&mut self, checkout: &Value, argumenty: &[String], env: &Self::Env) -> Result<Kod, E>;
     fn zatrzymaj_karte(&mut self, karta: &str) -> Result<(Vec<String>, Vec<String>), E>;
 }
 
 /// Wspólne dla terminala i panelu: zapis odwołania, komentarz i archiwum w Hermesie, zatrzymanie procesów zadania.
-pub fn odwolaj<E, Z>(
-    karta: &str,
-    powod: &str,
-    zaleznosci: &mut Z,
-    zegar: &mut dyn Zegar<E>,
-) -> Result<Value, E>
+pub fn odwolaj<E, Z>(karta: &str, powod: &str, zaleznosci: &mut Z, zegar: &mut dyn Zegar<E>) -> Result<Value, E>
 where
     E: From<Blad>,
     Z: ZaleznosciOdwolania<E>,
@@ -710,10 +670,7 @@ where
         lista = if ostatni.zero() {
             "zarchiwizowane na liście zadań".to_string()
         } else {
-            format!(
-                "lista zadań: kod {} (sprawdź numer zadania)",
-                ostatni.opis()
-            )
+            format!("lista zadań: kod {} (sprawdź numer zadania)", ostatni.opis())
         };
     }
     let (zatrzymane, zywe) = zaleznosci.zatrzymaj_karte(karta)?;
@@ -808,10 +765,7 @@ where
     if prawdziwa(&pelne) {
         let z = zaleznosci.wpis(&plik, &pelne)?;
         let Some(z) = z else {
-            wyjscie.stderr(&format!(
-                "Nie ma zadania {} na osi floty.",
-                tekst_pythona(&pelne)
-            ))?;
+            wyjscie.stderr(&format!("Nie ma zadania {} na osi floty.", tekst_pythona(&pelne)))?;
             return Ok(1);
         };
         if argumenty.json()? {
@@ -1000,10 +954,7 @@ mod testy {
                 teraz: teraz.to_string(),
                 dzien: dzien.to_string(),
                 data: data.to_string(),
-                godziny: godziny
-                    .iter()
-                    .map(|(ts, tekst)| (*ts, tekst.to_string()))
-                    .collect(),
+                godziny: godziny.iter().map(|(ts, tekst)| (*ts, tekst.to_string())).collect(),
             }
         }
     }
@@ -1141,12 +1092,7 @@ mod testy {
             Ok("env".to_string())
         }
 
-        fn uruchom_hermes(
-            &mut self,
-            checkout: &Value,
-            argumenty: &[String],
-            _env: &Self::Env,
-        ) -> Result<Kod, Blad> {
+        fn uruchom_hermes(&mut self, checkout: &Value, argumenty: &[String], _env: &Self::Env) -> Result<Kod, Blad> {
             self.uruchomienia.push((checkout.clone(), argumenty.to_vec()));
             Ok(self.kody.next().unwrap_or(Kod::Liczba(-1)))
         }
@@ -1228,8 +1174,7 @@ mod testy {
 
         fn slowa_frazy(&mut self, fraza: &Value) -> Result<bool, Blad> {
             self.kroki.push("slowa_frazy".to_string());
-            self.argumenty_szukaj
-                .push((fraza.clone(), None));
+            self.argumenty_szukaj.push((fraza.clone(), None));
             Ok(self.slowa)
         }
 
@@ -1246,15 +1191,9 @@ mod testy {
             Ok(self.dzien_ok)
         }
 
-        fn lista(
-            &mut self,
-            _plik: &Path,
-            dzien: Option<&Value>,
-            agent: Option<&Value>,
-        ) -> Result<Value, Blad> {
+        fn lista(&mut self, _plik: &Path, dzien: Option<&Value>, agent: Option<&Value>) -> Result<Value, Blad> {
             self.kroki.push("lista".to_string());
-            self.argumenty_listy
-                .push((dzien.cloned(), agent.cloned()));
+            self.argumenty_listy.push((dzien.cloned(), agent.cloned()));
             Ok(self.lista.clone())
         }
     }
@@ -1444,7 +1383,10 @@ mod testy {
         });
         let wynik = tekst_szukania(&d, &stany_domyslne(), &mut zegar).unwrap();
         let linie: Vec<&str> = wynik.split('\n').collect();
-        assert_eq!(linie[0], "Oś floty, szukanie „ZOLW”: 3 trafienia (pokazane 2 najnowszych)");
+        assert_eq!(
+            linie[0],
+            "Oś floty, szukanie „ZOLW”: 3 trafienia (pokazane 2 najnowszych)"
+        );
         assert!(linie[1].starts_with("2026-11-26 ") && linie[1].ends_with("#t:z1"));
         assert_eq!(linie[2], "           prompt: …kup żółwia w sklepie…");
         assert!(linie[3].starts_with("2026-11-26 ") && linie[3].ends_with("#t:z2"));
@@ -1688,67 +1630,137 @@ mod testy {
         };
         let mut zegar = ZegarStaly::nowy("28.11 10:00", "2026-11-28", "2026-11-28 10:00:00", &[]);
 
-        let mut a = argumenty(TrybFloty::Inny, json!(null), json!(null), json!(null), json!(null), false);
+        let mut a = argumenty(
+            TrybFloty::Inny,
+            json!(null),
+            json!(null),
+            json!(null),
+            json!(null),
+            false,
+        );
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 2);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            2
+        );
         assert_eq!(w.out, vec![UZYCIE_FLOTA.to_string()]);
         assert!(z.kroki.is_empty());
 
-        let mut a = argumenty(TrybFloty::Stop, json!(null), json!(null), json!(null), json!(null), false);
+        let mut a = argumenty(
+            TrybFloty::Stop,
+            json!(null),
+            json!(null),
+            json!(null),
+            json!(null),
+            false,
+        );
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 7);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            7
+        );
         assert_eq!(z.kroki, vec!["stop".to_string()]);
 
-        let mut a = argumenty(TrybFloty::Os, json!("p:p1"), json!(null), json!(null), json!(null), false);
+        let mut a = argumenty(
+            TrybFloty::Os,
+            json!("p:p1"),
+            json!(null),
+            json!(null),
+            json!(null),
+            false,
+        );
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 0);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            0
+        );
         assert_eq!(z.kroki.first().map(String::as_str), Some("os_floty"));
         assert_eq!(z.kroki.get(1).map(String::as_str), Some("plik_bazy"));
         assert_eq!(z.kroki[2], "wpis".to_string());
         assert_eq!(z.argumenty_wpisu, vec!["p:p1".to_string()]);
         assert!(w.out[0].starts_with("p:p1  Tytuł\nrodzaj "));
 
-        let mut a = argumenty(TrybFloty::Os, json!("p:nie-ma"), json!(null), json!(null), json!(null), false);
+        let mut a = argumenty(
+            TrybFloty::Os,
+            json!("p:nie-ma"),
+            json!(null),
+            json!(null),
+            json!(null),
+            false,
+        );
         let mut z = zaleznosci();
         z.wpis = None;
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 1);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            1
+        );
         assert_eq!(w.err, vec!["Nie ma zadania p:nie-ma na osi floty.".to_string()]);
 
         let mut a = argumenty(TrybFloty::Os, json!(null), json!("  "), json!(null), json!(null), false);
         let mut z = zaleznosci();
         z.slowa = false;
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 2);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            2
+        );
         assert_eq!(w.err, vec!["Podaj tekst do szukania.".to_string()]);
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!("zolw"), json!(null), json!("op"), true);
+        let mut a = argumenty(
+            TrybFloty::Os,
+            json!(null),
+            json!("zolw"),
+            json!(null),
+            json!("op"),
+            true,
+        );
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 0);
         assert_eq!(
-            z.argumenty_szukaj,
-            vec![(json!("zolw"), Some(json!("op")))]
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            0
         );
+        assert_eq!(z.argumenty_szukaj, vec![(json!("zolw"), Some(json!("op")))]);
         assert_eq!(
             w.out,
             vec![json_dumps(&json!({"q": "zolw", "trafien": 1, "zadania": []}), Some(1))]
         );
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("28.11.2026"), json!(null), false);
+        let mut a = argumenty(
+            TrybFloty::Os,
+            json!(null),
+            json!(null),
+            json!("28.11.2026"),
+            json!(null),
+            false,
+        );
         let mut z = zaleznosci();
         z.dzien_ok = false;
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 2);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            2
+        );
         assert_eq!(w.err, vec!["Dzień podaj jako RRRR-MM-DD.".to_string()]);
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("2026-11-28"), json!(""), false);
+        let mut a = argumenty(
+            TrybFloty::Os,
+            json!(null),
+            json!(null),
+            json!("2026-11-28"),
+            json!(""),
+            false,
+        );
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
-        assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 0);
+        assert_eq!(
+            polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(),
+            0
+        );
         assert_eq!(z.argumenty_listy, vec![(Some(json!("2026-11-28")), None)]);
         assert!(w.out[0].starts_with("Oś floty 2026-11-28: 0 zadań"));
     }
