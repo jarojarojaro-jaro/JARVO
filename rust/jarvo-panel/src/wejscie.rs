@@ -2,6 +2,8 @@
 //! (`web_server.py` + lokalny token z `siec.py`), trasy `hq` bez zmian, a strony, API i WS
 //! Hermesa przekazywane na prywatny `127.0.0.1:hermes_port`. W próbach nieprzeniesione trasy
 //! pluginów Jarva (`jarvo-hq`, `jarvo-wiedza`) idą do Hermesa i są liczone (`przekazane`).
+//! Ochrona sesji i normalizacja `HEAD`/404/405 działają przed dispatch całego routera; normalizacja
+//! dotyczy tylko ścieżek pluginów Jarva, a bilety plikowe Hermesa trafiają wyłącznie do Hermesa.
 
 use std::borrow::Cow;
 use std::convert::Infallible;
@@ -26,6 +28,7 @@ use url::form_urlencoded;
 
 const PREFIX_HQ: &str = "/api/plugins/jarvo-hq";
 const PREFIX_WIEDZA: &str = "/api/plugins/jarvo-wiedza";
+const METODA_SONDY: &str = "JARVO-HEAD";
 const LIMIT_HTML: usize = 16 * 1024 * 1024;
 const ODMOWA_HOSTA: &str = concat!(
     "Invalid Host header. Dashboard requests must use the ",
@@ -41,6 +44,7 @@ const PUBLICZNE_API: [&str; 8] = [
     "/api/dashboard/plugins",
     "/api/cron/fire",
 ];
+const BILETY_HERMESA: [&str; 2] = ["/api/fs/download", "/api/files/stream"];
 
 static PRZEKAZANE: AtomicU64 = AtomicU64::new(0);
 
@@ -89,10 +93,10 @@ pub(crate) fn router(
         klucz,
         proba,
     });
-    hq.route_layer(middleware::from_fn(normalizacja_hq))
-        .fallback_service(Przelot {
+    Router::new()
+        .fallback_service(hq.fallback_service(Przelot {
             stan: stan.clone(),
-        })
+        }))
         .layer(middleware::from_fn_with_state(stan, brama))
 }
 
@@ -101,7 +105,7 @@ pub(crate) fn przekazane() -> u64 {
     PRZEKAZANE.load(Ordering::Relaxed)
 }
 
-async fn brama(State(stan): State<Arc<Stan>>, req: Request, next: Next) -> Response {
+async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> Response {
     let ws = jest_ws(&req);
     let host = match host_z_naglowkow(req.headers()) {
         Some(host) if host_poprawny(host) => host.to_owned(),
@@ -110,39 +114,49 @@ async fn brama(State(stan): State<Arc<Stan>>, req: Request, next: Next) -> Respo
     if !origin_dobry(req.headers(), &host, stan.port) {
         return odmowa_originu(ws);
     }
-    let http_dopuszczony = if ws {
-        true
-    } else {
-        let sciezka = sciezka_zdekodowana(req.uri().path());
-        !wymaga_sesji(sciezka.as_ref())
-            || token_http(
+    let (jest_plugin, sesja_ok, wymaga, bilet) = {
+        let sciezka = sciezka_kanoniczna(req.uri().path());
+        let sciezka = sciezka.as_ref();
+        let jest_plugin = jest_sciezka_pluginu_jarva(sciezka);
+        let sesja_ok = if ws {
+            token_ws(req.uri().query(), stan.klucz.as_str())
+        } else {
+            token_http(
                 req.headers(),
-                sciezka.as_ref(),
+                sciezka,
                 req.uri().query(),
                 stan.klucz.as_str(),
             )
+        };
+        (
+            jest_plugin,
+            sesja_ok,
+            !ws && wymaga_sesji(sciezka),
+            !ws && !jest_plugin && jest_bilet_hermesa(&req, sciezka),
+        )
     };
-    if ws && !token_ws(req.uri().query(), stan.klucz.as_str()) {
+    if ws && !sesja_ok {
         return odmowa_ws();
     }
-    if !ws && !http_dopuszczony {
+    if !ws && wymaga && !sesja_ok && !bilet {
         return crate::odpowiedz_json(401, &json!({"detail": "Unauthorized"}));
     }
-    next.run(req).await
-}
-
-async fn normalizacja_hq(mut req: Request, next: Next) -> Response {
-    if req.method() == Method::HEAD {
-        *req.method_mut() = Method::from_bytes(b"JARVO-HEAD").expect("metoda sondy");
+    if req.headers().contains_key("x-jarvo-silnik") && (!stan.proba || !sesja_ok) {
+        return odmowa_silnika(ws);
+    }
+    if jest_plugin && *req.method() == Method::HEAD {
+        *req.method_mut() = Method::from_bytes(METODA_SONDY.as_bytes()).expect("metoda sondy");
     }
     let mut odp = next.run(req).await;
-    if odp.status() == StatusCode::NOT_FOUND && !jest_json(&odp) {
-        zamien_na_json(&mut odp, 404, &json!({"detail": "Not Found"}));
-    }
-    if odp.status() == StatusCode::METHOD_NOT_ALLOWED {
-        popraw_allow(&mut odp);
-        if !jest_json(&odp) {
-            zamien_na_json(&mut odp, 405, &json!({"detail": "Method Not Allowed"}));
+    if jest_plugin {
+        if odp.status() == StatusCode::NOT_FOUND && !jest_json(&odp) {
+            zamien_na_json(&mut odp, 404, &json!({"detail": "Not Found"}));
+        }
+        if odp.status() == StatusCode::METHOD_NOT_ALLOWED {
+            popraw_allow(&mut odp);
+            if !jest_json(&odp) {
+                zamien_na_json(&mut odp, 405, &json!({"detail": "Method Not Allowed"}));
+            }
         }
     }
     odp
@@ -213,6 +227,13 @@ fn odmowa_originu(ws: bool) -> Response {
 
 fn odmowa_ws() -> Response {
     pusta(StatusCode::FORBIDDEN)
+}
+
+fn odmowa_silnika(ws: bool) -> Response {
+    if ws {
+        return odmowa_ws();
+    }
+    crate::odpowiedz_json(403, &json!({"detail": "Forbidden"}))
 }
 
 fn blad_hermesa() -> Response {
@@ -352,6 +373,12 @@ fn token_ws(query: Option<&str>, klucz: &str) -> bool {
             .is_some_and(|t| rowne(t.as_bytes(), klucz.as_bytes()))
 }
 
+fn jest_bilet_hermesa(req: &Request, sciezka: &str) -> bool {
+    *req.method() == Method::GET
+        && BILETY_HERMESA.iter().any(|p| *p == sciezka)
+        && parametr_zapytania(req.uri().query(), "ticket").is_some_and(|t| !t.is_empty())
+}
+
 fn token_z_naglowkow(headers: &HeaderMap, klucz: &[u8]) -> bool {
     if klucz.is_empty() {
         return false;
@@ -391,16 +418,53 @@ fn parametr_zapytania(query: Option<&str>, nazwa: &str) -> Option<String> {
     wynik
 }
 
-fn sciezka_zdekodowana(sciezka: &str) -> Cow<'_, str> {
-    if sciezka.contains('%') {
-        Cow::Owned(
-            percent_encoding::percent_decode_str(sciezka)
-                .decode_utf8_lossy()
-                .into_owned(),
-        )
-    } else {
-        Cow::Borrowed(sciezka)
+/// Ścieżka do decyzji o bezpieczeństwie: dekoduje procenty, traktuje `\` jak `/` i rozwiązuje
+/// puste segmenty, `.` oraz `..`, żeby walidacja nie dała się ominąć wariantem URI.
+fn sciezka_kanoniczna(sciezka: &str) -> Cow<'_, str> {
+    if (sciezka.starts_with('/') || sciezka == "*")
+        && !sciezka.contains('%')
+        && !sciezka.contains('\\')
+        && !sciezka.contains("//")
+        && !sciezka.contains("/.")
+    {
+        return Cow::Borrowed(sciezka);
     }
+    let dekodowana = percent_encoding::percent_decode_str(sciezka).decode_utf8_lossy();
+    let zamienione = dekodowana.replace('\\', "/");
+    let zaczyna = zamienione.starts_with('/');
+    let gwiazdka = zamienione == "*";
+    let mut segmenty: Vec<&str> = Vec::new();
+    let mut koncowy_ukosnik = zamienione.ends_with('/');
+    for segment in zamienione.split('/') {
+        match segment {
+            "" | "." => koncowy_ukosnik = true,
+            ".." => {
+                segmenty.pop();
+                koncowy_ukosnik = true;
+            }
+            _ => {
+                segmenty.push(segment);
+                koncowy_ukosnik = false;
+            }
+        }
+    }
+    let mut wynik = String::with_capacity(zamienione.len() + 1);
+    if zaczyna || (!gwiazdka && !zamienione.is_empty()) {
+        wynik.push('/');
+    }
+    for (i, segment) in segmenty.iter().enumerate() {
+        if i > 0 {
+            wynik.push('/');
+        }
+        wynik.push_str(segment);
+    }
+    if koncowy_ukosnik && !wynik.ends_with('/') {
+        wynik.push('/');
+    }
+    if wynik.is_empty() && zaczyna {
+        wynik.push('/');
+    }
+    Cow::Owned(wynik)
 }
 
 fn jest_sciezka_pluginu_jarva(sciezka: &str) -> bool {
@@ -421,8 +485,8 @@ fn jest_ws(req: &Request) -> bool {
 
 async fn przelot(stan: Arc<Stan>, req: Request) -> Response {
     let jest_plugin = {
-        let sciezka = sciezka_zdekodowana(req.uri().path());
-        jest_sciezka_pluginu_jarva(&sciezka)
+        let sciezka = sciezka_kanoniczna(req.uri().path());
+        jest_sciezka_pluginu_jarva(sciezka.as_ref())
     };
     if jest_plugin {
         if !stan.proba {
@@ -518,6 +582,7 @@ fn uri_do_hermesa(uri: &Uri) -> Option<Uri> {
 
 fn naglowki_do_hermesa(zrodlo: &HeaderMap, hermes_port: u16, ws: bool) -> HeaderMap {
     let mut cel = HeaderMap::with_capacity(zrodlo.len() + 2);
+    let nazwane = nazwy_connection(zrodlo);
     for nazwa in zrodlo.keys() {
         if nazwa.as_str() == "host" || nazwa.as_str() == "origin" {
             continue;
@@ -526,7 +591,7 @@ fn naglowki_do_hermesa(zrodlo: &HeaderMap, hermes_port: u16, ws: bool) -> Header
             continue;
         }
         let zachowaj_hop = ws && matches!(nazwa.as_str(), "connection" | "upgrade");
-        if jest_hop_by_hop(nazwa) && !zachowaj_hop {
+        if !zachowaj_hop && (jest_hop_by_hop(nazwa) || nazwane.contains(nazwa)) {
             continue;
         }
         for wartosc in zrodlo.get_all(nazwa.as_str()).iter() {
@@ -576,7 +641,32 @@ fn jest_hop_by_hop(nazwa: &HeaderName) -> bool {
     )
 }
 
+fn nazwy_connection(naglowki: &HeaderMap) -> Vec<HeaderName> {
+    let mut wynik: Vec<HeaderName> = Vec::new();
+    for wartosc in naglowki.get_all(header::CONNECTION).iter() {
+        let Ok(tekst) = wartosc.to_str() else {
+            continue;
+        };
+        for token in tekst.split(',').map(str::trim) {
+            if token.is_empty() {
+                continue;
+            }
+            let Ok(nazwa) = HeaderName::from_bytes(token.as_bytes()) else {
+                continue;
+            };
+            if !wynik.contains(&nazwa) {
+                wynik.push(nazwa);
+            }
+        }
+    }
+    wynik
+}
+
 fn usun_hop_by_hop(naglowki: &mut HeaderMap) {
+    let nazwane = nazwy_connection(naglowki);
+    for nazwa in nazwane {
+        naglowki.remove(nazwa);
+    }
     for nazwa in [
         header::CONNECTION,
         header::KEEP_ALIVE,
