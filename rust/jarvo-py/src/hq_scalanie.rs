@@ -74,9 +74,7 @@ fn odlozone<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 fn zarejestruj(py: Python<'_>, obj: &Bound<'_, PyAny>) -> u64 {
     let id = obj.as_ptr() as usize as u64;
     let mut mapa = REJESTR_ID.lock().unwrap_or_else(|e| e.into_inner());
-    if !mapa.contains_key(&id) {
-        mapa.insert(id, obj.clone().unbind());
-    }
+    mapa.entry(id).or_insert_with(|| obj.clone().unbind());
     let _ = py;
     id
 }
@@ -1511,7 +1509,7 @@ fn _czlonek<'py>(
         && let Ok(d) = obj.cast::<PyDict>()
         && let Some(s) = slad_wynik
     {
-        slad_do_dict(py, &d, &s)?;
+        slad_do_dict(py, d, &s)?;
     }
     let out_py = lista_do_py(py, out)?;
     let inf_py = dane_do_py(py, &inf)?;
@@ -1970,6 +1968,7 @@ fn zbuduj_kontekst_z_kw<'py>(
     utajnij=None,
     omp_os=None
 ))]
+#[allow(clippy::too_many_arguments)]
 fn zrodla<'py>(
     py: Python<'py>,
     db: &Bound<'py, PyAny>,
