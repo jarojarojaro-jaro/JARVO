@@ -136,7 +136,8 @@ fn hermes_python_py(py: Python<'_>, checkout: &Path) -> PyResult<PathBuf> {
             Ok(m) if !m.is_none() => m,
             _ => py
                 .import("jarvo.jarvo_rdzen.srodowisko")
-                .or_else(|_| py.import("jarvo_rdzen.srodowisko"))?,
+                .or_else(|_| py.import("jarvo_rdzen.srodowisko"))?
+                .into_any(),
         };
         let f = modul.getattr("hermes_python")?;
         let wynik = f.call1((sciezka_py(py, checkout)?,))?;
@@ -195,7 +196,7 @@ impl OperacjePy {
         }
     }
 
-    fn u_obj(&self, py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    fn u_obj<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let u = self
             .u_py
             .as_ref()
@@ -936,9 +937,9 @@ fn _zainstalowane(u: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 #[pyfunction]
 fn _brak_instalacji(u: &Bound<'_, PyAny>) -> PyResult<i32> {
-    let u = uklad_z(u)?;
+    let u_rdz = uklad_z(u)?;
     let mut op = OperacjePy::nowy(Some(u));
-    rdzen::brak_instalacji(&u, &mut op).map_err(|e| e.0)
+    rdzen::brak_instalacji(&u_rdz, &mut op).map_err(|e| e.0)
 }
 
 #[pyfunction]
