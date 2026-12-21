@@ -313,27 +313,7 @@ pub fn nazwa_wyjatku_rdzenia(blad: &Blad) -> String {
             _ => "OSError",
         }
         .to_owned(),
-        Blad::Komunikat { rodzaj, .. } => match rodzaj {
-            Rodzaj::System => "OSError",
-            Rodzaj::BrakPliku => "FileNotFoundError",
-            Rodzaj::PlikIstnieje => "FileExistsError",
-            Rodzaj::Zajety => "BlockingIOError",
-            Rodzaj::Nieosiagalne => "AssertionError",
-            Rodzaj::BrakDomu => "RuntimeError",
-            Rodzaj::ZlaWartosc => "ValueError",
-            Rodzaj::BrakKlucza => "KeyError",
-            Rodzaj::ZlyTyp => "TypeError",
-            Rodzaj::BrakAtrybutu => "AttributeError",
-            Rodzaj::Uklad => "BladUkladu",
-            Rodzaj::BrakNarzedzia => "BrakNarzedzia",
-            Rodzaj::Venv => "BladVenvu",
-            Rodzaj::Pobieranie => "BladPobierania",
-            Rodzaj::BadZip => "BadZipFile",
-            Rodzaj::Tar => "ReadError",
-            Rodzaj::Tesseract => "BladTesseracta",
-            Rodzaj::Hermes => "BladHermesa",
-        }
-        .to_owned(),
+        Blad::Komunikat { rodzaj, .. } => rodzaj.nazwa().to_owned(),
         Blad::Utf8 { .. } => "UnicodeDecodeError".to_owned(),
         Blad::Json { .. } => "JSONDecodeError".to_owned(),
     }
