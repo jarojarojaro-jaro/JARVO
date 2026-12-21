@@ -226,7 +226,7 @@ pub fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<O
                 Ok(c) => c,
                 Err(_) => return Ok(None),
             };
-            PathBuf::from(system::join(cwd.as_os_str(), OsStr::new(k)))
+            system::join(cwd.as_os_str(), OsStr::new(k))
         };
         let real = system::realpath(k_sciezka.as_os_str()).map_err(Blad::bez_sciezki)?;
         return Ok(Some(tekst_sciezki(&real)));
