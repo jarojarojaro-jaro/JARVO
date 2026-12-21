@@ -165,10 +165,7 @@ fn na_i64(v: &Value) -> Wynik<i64> {
         Value::String(s) => json::parsuj::<i64>(s).ok_or_else(|| {
             Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "invalid literal for int() with base 10: {}",
-                    json::repr_wartosci(v)
-                ),
+                format!("invalid literal for int() with base 10: {}", json::repr_wartosci(v)),
             )
         }),
         inne => Err(Blad::komunikat(
