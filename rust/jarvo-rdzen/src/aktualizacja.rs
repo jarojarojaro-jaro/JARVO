@@ -1263,7 +1263,7 @@ pub fn magazyn_windows() -> Option<String> {
 
 /// `klucz_github`: JARVO_TOKEN ze zmiennej albo z magazynu systemu; JARVO_FAKE_KOD nie czyta magazynu.
 pub fn klucz_github(
-    ctx: &mut Kontekst<'_>,
+    _ctx: &mut Kontekst<'_>,
     u: &Uklad,
     env: &Map<String, Value>,
     magazyn: &mut MagazynFn<'_>,
@@ -2120,11 +2120,11 @@ pub fn niewidoczne(
     if !cfg!(windows) {
         return Ok(Vec::new());
     }
-    let nasza = z.sesja(z.pid()?)?;
+    let pid = z.pid()?;
+    let nasza = z.sesja(pid)?;
     let Some(nasza) = nasza else {
         return Ok(Vec::new());
     };
-    let pid = z.pid()?;
     let nazwy = programy_wersji(u);
     let mut wynik = Vec::new();
     for p in lista {
@@ -2596,7 +2596,7 @@ pub fn sprzataj(
 
 /// `_przez_stala`: procesy ze stala sciezka w programie albo wierszu polecenia.
 pub fn przez_stala(
-    ctx: &mut Kontekst<'_>,
+    _ctx: &mut Kontekst<'_>,
     link: &Path,
     lista: &[Proces],
     pomin: &HashSet<i32>,
@@ -3634,7 +3634,7 @@ pub fn przebieg_zapisz_wynik(
 /// `_stale_sciezki`: stale sciezki na wersje z current.json po powrocie.
 pub fn przebieg_stale_sciezki(
     p: &Przebieg,
-    ctx: &mut Kontekst<'_>,
+    _ctx: &mut Kontekst<'_>,
 ) -> Result<(), BladAkt> {
     let u = p.u.clone();
     let wynik = srodowisko::uzgodnij_stale(&u, None, None);
@@ -3659,7 +3659,7 @@ pub fn przebieg_awaryjnie(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
-    z: &mut dyn Zaplecze,
+    _z: &mut dyn Zaplecze,
     migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>,
 ) -> Result<(), BladAkt> {
     for (sciezka, tresc) in migawka {
@@ -3673,7 +3673,7 @@ pub fn przebieg_awaryjnie(
         let stan = z_d(ctx, |d, _| d.stan_serwisu(&u, ot))?;
         if stan.is_none() {
             let wsp = p.wspolne.clone();
-            let wynik = z_d(ctx, |d, pr| d.uruchom_serwis(&u, ot, Some(&wsp)))?;
+            let wynik = z_d(ctx, |d, _pr| d.uruchom_serwis(&u, ot, Some(&wsp)))?;
             let _ = wynik;
         }
     }
@@ -5308,8 +5308,8 @@ pub struct OpcjePolecenia {
 
 /// Wyjscie polecenia `jarvo update`.
 pub struct WyjsciePolecenia<'a> {
-    pub log: Box<dyn FnMut(&str) -> Result<(), BladAkt> + 'a>,
-    pub magazyn: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a>,
+    pub log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
+    pub magazyn: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>,
     pub wypisz: &'a mut (dyn FnMut(&str) -> Result<(), BladAkt> + 'a),
 }
 
@@ -6051,7 +6051,7 @@ mod testy {
         assert!(klucz_dobry_pub(Some("ghp_1234567890abcdef")).is_some());
         assert!(klucz_dobry_pub(Some("krotki")).is_none());
         assert!(klucz_dobry_pub(Some("zle znaki w kluczu")).is_none());
-        assert_eq!(bez_klucza_pub("token abc", Some("abc")), "token ***");
+        assert_eq!(bez_klucza_pub("token abc", Some("abc")), "token <ukryty>");
         assert_eq!(liczba_pub(&json!("12.5")), 12.5);
         assert_eq!(liczba_pub(&json!(3)), 3.0);
         assert_eq!(liczba_pub(&json!(null)), 0.0);
@@ -6110,6 +6110,7 @@ mod testy {
         let mut d = TestD::nowy();
         d.przechwyc_proces
             .push_back(Ok((0, b"ghp_1234567890abcdef\n".to_vec())));
+        d.ktory.insert("secret-tool".into(), None);
         let mut pr = || Ok(());
         let mut ctx = Kontekst {
             d: &mut d,
@@ -6131,7 +6132,6 @@ mod testy {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
         }
-        d.ktory.insert("secret-tool".into(), None);
         let mut magazyn =
             |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
         assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), Some("ghp_abcdef1234567890".to_owned()));
@@ -6290,7 +6290,7 @@ mod testy {
         d.rozpakuj.push_back(Err(BladAkt::Wywolanie(Wywolanie {
             typ: "tarfile.ReadError".into(),
             tekst: "uszkodzone".into(),
-            pobieranie: false,
+            pobierania: false,
             oserror: false,
             archivum: true,
         })));
@@ -6389,10 +6389,14 @@ mod testy {
         let n2 = node.join("abcdef012345");
         fs::create_dir_all(&n1).unwrap();
         fs::create_dir_all(&n2).unwrap();
+        let l1 = n1.join(".jarvo-lock");
+        let l2 = n2.join(".jarvo-lock");
+        zapisz(&l1, "1");
+        zapisz(&l2, "2");
         let stary_czas = UNIX_EPOCH + Duration::from_secs(100);
         let nowy_czas = UNIX_EPOCH + Duration::from_secs(200);
-        let _ = File::open(&n1).unwrap().set_times(std::fs::FileTimes::new().set_modified(stary_czas));
-        let _ = File::open(&n2).unwrap().set_times(std::fs::FileTimes::new().set_modified(nowy_czas));
+        let _ = File::open(&l1).unwrap().set_times(std::fs::FileTimes::new().set_modified(stary_czas));
+        let _ = File::open(&l2).unwrap().set_times(std::fs::FileTimes::new().set_modified(nowy_czas));
         let resztka = node.join("stara.new");
         fs::create_dir_all(&resztka).unwrap();
         let stare = stare_node_floty(&u, &HashSet::new());
@@ -6603,9 +6607,9 @@ mod testy {
             logi2.borrow_mut().push(t.to_owned());
             Ok(())
         });
-        let mut magazyn =
+        let magazyn =
             |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
-        let mut mag_box: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> =
+        let mag_box: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> =
             Box::new(move |u| magazyn(u));
         let (kod, raport) = aktualizuj(
             &mut ctx,
@@ -6711,14 +6715,9 @@ mod testy {
         assert!(!przerwana_aktualizacja(&mut ctx, &u, Some(301.0)).unwrap());
 
         let mut d2 = TestD::nowy();
-        let mut pr2 = || Ok(());
-        let mut ctx2 = Kontekst {
-            d: &mut d2,
-            przerwanie: &mut pr2,
-        };
         let mut ot = TestO::nowe();
         let opcje = OpcjePrzebiegu {
-            r#ref: None,
+            ref_jawny: None,
             tylko_sprawdz: false,
             mimo_kart: true,
             po_kartach: false,
@@ -6731,6 +6730,11 @@ mod testy {
             opcje,
         )
         .unwrap();
+        let mut pr2 = || Ok(());
+        let mut ctx2 = Kontekst {
+            d: &mut d2,
+            przerwanie: &mut pr2,
+        };
         let mut zz = TestZ::nowe();
         zz.przechwyc.push_back(Ok((0, "{\"wyniki\": []}".to_owned())));
         let kod = bezpiecznie(&mut p, &mut ctx2, &mut ot, &mut zz).unwrap();
@@ -6747,14 +6751,14 @@ mod testy {
             Box::new(|_t: &str| Ok(())),
             None,
             OpcjePrzebiegu {
-                r#ref: None,
+                ref_jawny: None,
                 tylko_sprawdz: false,
                 mimo_kart: true,
                 po_kartach: false,
             },
         )
         .unwrap();
-        assert!(json_z("abc {\"x\": 1}").unwrap()["x"] == json!(1));
+        assert_eq!(json_z("abc {\"x\": 1}").unwrap()["x"], json!(1));
         assert_eq!(json_z("brak"), None);
         assert_eq!(opis_liczby_zmian(1, true), "1 nowa zmiana");
         assert_eq!(opis_liczby_zmian(2, true), "2 nowe zmiany");
@@ -6770,7 +6774,7 @@ mod testy {
             Err(BladAkt::Wywolanie(Wywolanie {
                 typ: "OSError".into(),
                 tekst: "zamkniety".into(),
-                pobieranie: false,
+                pobierania: false,
                 oserror: true,
                 archivum: false,
             }))

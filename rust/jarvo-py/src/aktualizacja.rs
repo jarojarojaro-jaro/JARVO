@@ -2,31 +2,27 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use jarvo_rdzen::aktualizacja as rdzen;
 use jarvo_rdzen::aktualizacja::{
-    BladAkt, BladHttp, BladSqlite, DaneNieudanej, Kontekst, LogFn, MagazynFn, OpcjeAktualizacji,
-    OpcjePolecenia, OpcjePrzebiegu, Otoczenie, Przebieg, Proces, WspolneLog, WspolneRef,
-    WyjsciePolecenia, Wywolanie, ZadanieHttp, Zaplecze,
+    BladAkt, BladHttp, BladSqlite, DaneNieudanej, Kontekst, MagazynFn, OpcjePrzebiegu, Otoczenie, Proces, Przebieg,
+    WspolneRef, Wywolanie, ZadanieHttp, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
-    PyAttributeError, PyBlockingIOError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError,
-    PyTypeError, PyValueError,
+    PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType,
-};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Aktualizacja Jarva natywnie: `jarvo update` i pomocnik aktualizacji dla panelu \
                         (docs/NATYWNIE.md: N09, c4 „jarvo update”, S09, H16, D07, N15, I30, I40 „wersje obok \
@@ -734,15 +730,8 @@ impl Zaleznosci for KontekstPy {
     fn spij(&mut self, sekundy: f64, przerwanie: &mut rdzen::Przerwanie<'_>) -> Result<(), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         Python::attach(|py| {
-            let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let f = match m.getattr("_spij") {
-                Ok(f) => f,
-                Err(_) => py
-                    .import("time")
-                    .and_then(|t| t.getattr("sleep"))
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?,
-            };
-            f.call1((sekundy,))
+            py.import("time")
+                .and_then(|m| m.call_method1("sleep", (sekundy,)))
                 .map(|_| ())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
         })?;
@@ -1829,7 +1818,7 @@ fn ze_stanu<'py>(self_obj: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, StanPrz
 }
 
 #[pyfunction]
-#[pyo3(signature = (self_obj, u, ot, z, log, ref, tylko_sprawdz, magazyn, mimo_kart=false, po_kartach=false))]
+#[pyo3(signature = (self_obj, u, ot, z, log, r#ref, tylko_sprawdz, magazyn, mimo_kart=false, po_kartach=false))]
 fn _przebieg_nowy(
     py: Python<'_>,
     self_obj: &Bound<'_, PyAny>,
@@ -2408,17 +2397,6 @@ fn modul_attr(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
     Ok(m.getattr(nazwa)?.unbind())
 }
 
-fn log_box(obj: Py<PyAny>) -> Box<dyn FnMut(&str) -> Result<(), BladAkt>> {
-    Box::new(move |tekst| {
-        Python::attach(|py| {
-            let f = obj.bind(py);
-            f.call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
-        })
-    })
-}
-
 fn magazyn_box(obj: Py<PyAny>) -> Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> {
     Box::new(move |u: &Uklad| {
         Python::attach(|py| {
@@ -2461,17 +2439,6 @@ fn z_kontekstem<T>(
         };
         f(&mut k)
     })
-}
-
-fn z_kontekstem_ot_z<T>(
-    py: Python<'_>,
-    ot: &Bound<'_, PyAny>,
-    z: &Bound<'_, PyAny>,
-    f: impl FnOnce(&mut Kontekst<'_>, &mut dyn Otoczenie, &mut dyn Zaplecze) -> Result<T, BladAkt>,
-) -> PyResult<T> {
-    let mut ot_a = PyOtoczenie::nowy(ot.clone().unbind());
-    let mut z_a = PyZaplecze::nowy(z.clone().unbind());
-    z_kontekstem(py, |k| f(k, &mut ot_a, &mut z_a))
 }
 
 fn parse_procesy(obj: &Bound<'_, PyAny>) -> PyResult<Vec<rdzen::Proces>> {
@@ -2724,9 +2691,15 @@ fn blad_http_z_obiektu(py: Python<'_>, e: &Bound<'_, PyAny>) -> BladHttp {
 }
 
 #[pyfunction]
-fn _blad_http(py: Python<'_>, e: &Bound<'_, PyAny>, co: &str, klucz: Option<&str>) -> PyResult<()> {
+fn _blad_http<'py>(
+    py: Python<'py>,
+    e: &Bound<'py, PyAny>,
+    co: &str,
+    klucz: Option<&str>,
+) -> PyResult<Bound<'py, PyAny>> {
     let blad = blad_http_z_obiektu(py, e);
-    Err(z_bledu(py, rdzen::blad_http_pub(&blad, co, klucz)))
+    let wyj = z_bledu(py, rdzen::blad_http_pub(&blad, co, klucz));
+    Ok(wyj.value(py).clone().into_any())
 }
 
 #[pyfunction]
@@ -3452,7 +3425,7 @@ fn handler_sygnalu(py: Python<'_>) -> PyResult<Py<PyAny>> {
     }
     let globals = PyDict::new(py);
     py.import("builtins")?.getattr("exec")?.call1((
-        c"def _koniec(*_):\n    raise KeyboardInterrupt\n",
+        "def _koniec(*_):\n    raise KeyboardInterrupt\n",
         globals,
     ))?;
     let h = globals
@@ -3771,6 +3744,9 @@ class _Aktualizacja:
 /// Wypełnia podmoduł `aktualizacja`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    m.add("LINUX", cfg!(target_os = "linux"))?;
+    m.add("MACOS", cfg!(target_os = "macos"))?;
+    m.add("WINDOWS", cfg!(windows))?;
     m.add("REPO_GH", rdzen::REPO_GH)?;
     m.add("API", rdzen::API)?;
     m.add("KOD", rdzen::KOD)?;
