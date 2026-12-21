@@ -741,8 +741,8 @@ def _ignore(pomin: list[str] | None):
 
 
 def _hermes_rev(root: Path) -> str:
-    """Commit drzewa Hermesa: install-stamp.json obrazu, `.hermes_build_sha` checkoutu bez .git (instalacja
-    natywna, jarvo/hermes.py, jak obraz Hermesa), inaczej HEAD gita."""
+    """Commit drzewa Hermesa: install-stamp.json (jarvo/hermes.py), `.hermes_build_sha` checkoutu bez .git,
+    inaczej HEAD gita."""
     stamp = root / "install-stamp.json"
     if stamp.exists():
         try:
@@ -1519,7 +1519,7 @@ def main(argv: list[str] | None = None) -> int:
     if kp.exists():
         remove_tree(kp)
     shutil.copytree(fl.REPO_ROOT / "komputer" / "plugin", kp, ignore=COPY_IGNORE)
-    # nowe konto agenta z sejfu (docs/KOMPUTER.md „Przeglądarka agentów floty”): każdy profil, w obu układach
+    # nowe konto agenta z sejfu (docs/KOMPUTER.md „Przeglądarka agentów floty”): każdy profil
     pr = out / "plugins" / PRZEGLADARKA_PLUGIN
     if pr.exists():
         remove_tree(pr)

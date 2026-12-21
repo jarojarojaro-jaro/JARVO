@@ -280,14 +280,14 @@ narzedzia:
         usun_poziom: 1
         bin: ["."]
 
-  # jq 1.8.2 (16 CVE i 2 GHSA poprawione względem 1.8.1; obraz ma 1.7.1 z apt): pojedyncze binarki, statycznie
-  # z oniguruma. Kod floty go nie używa, agenci w poleceniach tak, więc jest przy instalacji jak w obrazie (1 MB).
+  # jq 1.8.2 (16 CVE i 2 GHSA poprawione względem 1.8.1): pojedyncze binarki, statycznie z oniguruma.
+  # Kod floty go nie używa, agenci w poleceniach tak (1 MB).
   # Atestacja SLSA z wydania potwierdza build z tagu. Windows arm64 natywnie: importuje tylko UCRT i biblioteki systemu.
   jq:
     zrodlo: jq
     wersja: "1.8.2"
     licencja: MIT (+ oniguruma BSD-2-Clause statycznie, decNumber licencja ICU, jv_dtoa licencja Lucent)
-    rola: "JSON w poleceniach agentów (jak jq z apt w obrazie); kod floty go nie używa"
+    rola: "JSON w poleceniach agentów; kod floty go nie używa"
     kiedy: instalacja
     pliki:
       windows-x64:
@@ -505,7 +505,7 @@ narzedzia:
     zrodlo: inter
     wersja: "4.1"
     licencja: OFL-1.1
-    rola: "krój Inter 4.1 (statyczne OTF, jak fonts-inter w obrazie): napisy ASS filmów (styl „Inter”, pogrubiony), HTML i PDF"
+    rola: "krój Inter 4.1 (statyczne OTF): napisy ASS filmów (styl „Inter”, pogrubiony), HTML i PDF"
     pliki:
       windows-x64: &fonty-inter
         url: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
@@ -1480,8 +1480,8 @@ modele:
 
 # Venvy Jarva (P01, P03, I31; przegląd 2026-10-24): locki z `uv pip compile --universal --generate-hashes` na uv 0.12.13,
 # koła z PyPI dla windows-x64 (windows-arm64 = te same koła x64, I27), macos-arm64 (koła od macOS 14.0) i linux x64
-# i arm64 (manylinux_2_28, glibc >= 2.28); każde koło dla 4 platform policzone też strumieniowo. Locki OCR, CAD
-# i ManimGX to pliki obrazu (kompletne dla 4 platform), nowe locki i ich wejścia są w infra/python/natywne/.
+# i arm64 (manylinux_2_28, glibc >= 2.28); każde koło dla 4 platform policzone też strumieniowo. Locki i ich wejścia
+# leżą w infra/python/natywne/ oraz infra/python/.
 # pobranie_mb = suma kół z locka dla platformy; venv_mb zmierzone na Windows 11 x64 (docling tylko na sucho).
 venvy:
   narzedzia:
