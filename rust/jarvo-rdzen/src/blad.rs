@@ -36,6 +36,12 @@ pub enum Rodzaj {
     BrakNarzedzia,
     /// `venvy.BladVenvu`: venv się nie zbudował.
     Venv,
+    /// `pobieracz.BladPobierania`: pobranie albo rozpakowanie się nie udało.
+    Pobieranie,
+    /// `zipfile.BadZipFile`: złe archiwum zip.
+    BadZip,
+    /// `tarfile.ReadError`: złe archiwum tar albo błąd kompresji.
+    Tar,
     /// `tesseract.BladTesseracta`: Tesseract się nie zainstalował (komunikat po polsku).
     Tesseract,
     /// `hermes.BladHermesa`: program instalacji nie przeszedł albo nie udało się uruchomić programu strumienia

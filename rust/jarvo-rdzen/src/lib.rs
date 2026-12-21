@@ -5,10 +5,14 @@
 pub mod blad;
 pub mod chrome;
 pub mod manifest;
+pub mod manimgx;
+pub mod mozg_sesji;
 pub mod otoczenie;
+pub mod pobieracz;
 pub mod przenosne;
 pub mod sciezki;
 pub mod srodowisko;
+pub mod straz_omp;
 pub mod system;
 pub mod tesseract;
 pub mod venvy;
