@@ -1088,12 +1088,10 @@ static DATA_MIESIACA: LazyLock<Regex> = LazyLock::new(|| {
 static WIEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([IVXLC]{1,6})\s?(w\.|wieku\b|wiek\b)").unwrap());
 static ROK_SUFIKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4})(\s*r\.|\s+roku\b|\s+rok\b)").unwrap());
 static ROK_W: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"((?:1[5-9]|20)\d{2})\b").unwrap());
-static GODZ_GODZ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(godz\.\s*)(\d{1,2})(?:[:.](\d{2}))?\b").unwrap());
+static GODZ_GODZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(godz\.\s*)(\d{1,2})(?:[:.](\d{2}))?\b").unwrap());
 static GODZ_KOLON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,2}):(\d{2})\b").unwrap());
-static TEL_1: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\+\d{2}\s?)?\b(\d{3}[ -]\d{3}[ -]\d{3}|\d{2} \d{3} \d{2} \d{2})\b").unwrap()
-});
+static TEL_1: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\+\d{2}\s?)?\b(\d{3}[ -]\d{3}[ -]\d{3}|\d{2} \d{3} \d{2} \d{2})\b").unwrap());
 static TEL_2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\+\d{2}\s?)(\d{9})\b").unwrap());
 static TYS_SPACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{1,3}(?: \d{3})+(?:,\d+)?\b").unwrap());
 static WALUTA: LazyLock<Regex> =
