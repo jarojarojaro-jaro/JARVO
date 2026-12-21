@@ -258,7 +258,7 @@ fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
 
 fn sekret(nazwa: &str) -> bool {
     let duza = nazwa.to_uppercase();
-    SEKRET_CZESCI.iter().any(|czesci| duza.contains(czesci))
+    SEKRET_CZESCI.iter().any(|czesci| duza.contains(*czesci))
 }
 
 fn nazwa_zmiennej(nazwa: &str) -> bool {
@@ -601,7 +601,7 @@ pub fn commit_hermesa(checkout: &Path) -> Result<Option<String>, Blad> {
     };
     let tekst = std::str::from_utf8(&dane).map_err(|e| Blad::utf8(&dane, e))?;
     let tekst = przenosne::nowe_linie(tekst);
-    let sha = system::py_strip(tekst.as_ref()).to_lowercase();
+    let sha = system::py_strip(&tekst).to_lowercase();
     let ok = sha.chars().count() == 40
         && sha
             .chars()

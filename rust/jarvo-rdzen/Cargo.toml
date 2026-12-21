@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-rdzen"
-description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome"
+description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome, środowisko procesów"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
