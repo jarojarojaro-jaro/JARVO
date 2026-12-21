@@ -309,10 +309,10 @@ fn sha1_hex(dane: &[u8]) -> String {
         wiadomosc.push(0);
     }
     wiadomosc.extend_from_slice(&bity.to_be_bytes());
-    for blok in wiadomosc.chunks_exact(64) {
+    for blok in wiadomosc.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
-        for (i, kawalek) in blok.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([kawalek[0], kawalek[1], kawalek[2], kawalek[3]]);
+        for (i, kawalek) in blok.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*kawalek);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -508,18 +508,18 @@ pub fn czeka_wiersze(rows: &[Value], decyzje: &[Value]) -> Result<Value, Blad> {
         .collect();
     if let Some(pierwsze) = pytania.first() {
         let agent = Value::String(manifest::tekst_pythona(&prawdziwe_albo_pusty(pobierz(
-            *pierwsze, "assignee",
+            pierwsze, "assignee",
         )?)));
-        let task_id = pobierz(*pierwsze, "task_id")?.cloned().unwrap_or(Value::Null);
+        let task_id = pobierz(pierwsze, "task_id")?.cloned().unwrap_or(Value::Null);
         let przebieg = format!("d:{}", manifest::tekst_pythona(&task_id));
         let tytul = if pytania.len() == 1 {
             Value::String(manifest::tekst_pythona(&prawdziwe_albo_pusty(pobierz(
-                *pierwsze, "title",
+                pierwsze, "title",
             )?)))
         } else {
             Value::String(String::new())
         };
-        let at = pobierz(*pierwsze, "since")?.cloned().unwrap_or(Value::Null);
+        let at = pobierz(pierwsze, "since")?.cloned().unwrap_or(Value::Null);
         let mut wiersz = Map::new();
         wiersz.insert("rodzaj".into(), Value::String("decyzja".into()));
         wiersz.insert("agent".into(), agent);
@@ -858,10 +858,12 @@ impl Nawyki {
         fs::create_dir_all(&rodzic).map_err(|e| Blad::systemu(e, &rodzic))?;
         let conn = z_busy(
             || {
-                Connection::open_with_flags(
+                let conn = Connection::open_with_flags(
                     &self.sciezka,
                     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-                )
+                )?;
+                conn.busy_timeout(Duration::ZERO)?;
+                Ok(conn)
             },
             &mut *przerwanie,
         )?;
@@ -899,6 +901,7 @@ impl Nawyki {
             return Ok(None);
         }
         let conn = Connection::open_with_flags(&self.sciezka, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(Duration::ZERO)?;
         Ok(Some(conn))
     }
 
@@ -1036,10 +1039,12 @@ impl Nawyki {
         self.schemat(&mut *zegar, &mut *przerwanie)?;
         let conn = z_busy(
             || {
-                Connection::open_with_flags(
+                let conn = Connection::open_with_flags(
                     &self.sciezka,
                     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-                )
+                )?;
+                conn.busy_timeout(Duration::ZERO)?;
+                Ok(conn)
             },
             &mut *przerwanie,
         )?;
@@ -1449,7 +1454,7 @@ mod testy {
         let szesc = vec![zg.clone(); 6];
         let w6 = czeka_wiersze(&szesc, jedno.as_array().unwrap()).unwrap();
         assert_eq!(w6.as_array().unwrap().len(), CZEKA_MAKS as usize);
-        let bez_decyzji = czeka_wiersze(&[bl.clone()], &[]).unwrap();
+        let bez_decyzji = czeka_wiersze(std::slice::from_ref(&bl), &[]).unwrap();
         assert_eq!(
             bez_decyzji,
             json!([{
