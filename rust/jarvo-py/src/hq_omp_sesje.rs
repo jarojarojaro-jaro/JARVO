@@ -1092,11 +1092,8 @@ impl<'py> Wywolania for Kontekst<'py> {
         if let Some(f) = self.nadpisanie("sygnal") {
             let sig_obj = sig
                 .into_pyobject(self.py)
-                .map_err(|e| {
-                    self.zapisz(e.into());
-                    self.sentinel()
-                })?
-                .into_any();
+                .map(|o| o.into_any())
+                .map_err(|_| self.sentinel())?;
             let mut args = vec![
                 self.w_obj()?,
                 self.json_obj(pid)?,
@@ -1371,7 +1368,7 @@ fn lista_napisow<'py>(py: Python<'py>, lista: &[String]) -> PyResult<Bound<'py, 
     Ok(PyList::new(py, lista)?.into_any())
 }
 
-fn kwargs_wartosci(py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Value> {
+fn kwargs_wartosci(kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Value> {
     let mut mapa = Map::new();
     if let Some(d) = kwargs {
         for (k, v) in d.iter() {
@@ -1575,7 +1572,7 @@ fn zapisz_stan<'py>(
     zmiany: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let zm_val = kwargs_wartosci(py, zmiany)?;
+    let zm_val = kwargs_wartosci(zmiany)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::zapisz_stan(&rdzen_w, &zm_val, k))?;
     z_json(py, &wynik)
 }
@@ -1670,7 +1667,7 @@ fn _rodzic(pid: i64) -> i64 {
 #[pyfunction]
 fn terminal_w_tle(py: Python<'_>, pid: &Bound<'_, PyAny>) -> PyResult<bool> {
     let pid_val = wartosc_py(pid)?;
-    z_kontekstem(py, None, |k, p| rdzen::terminal_w_tle(&pid_val, p))
+    z_kontekstem(py, None, |_k, p| rdzen::terminal_w_tle(&pid_val, p))
 }
 
 #[pyfunction]
@@ -1868,7 +1865,7 @@ fn zapisz_silnik<'py>(
     zmiany: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let zm_val = kwargs_wartosci(py, zmiany)?;
+    let zm_val = kwargs_wartosci(zmiany)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::zapisz_silnik(&rdzen_w, &zm_val, k)
     })?;
@@ -1979,7 +1976,7 @@ fn wyslij<'py>(
         Some(m) if !m.is_none() => lista_stringow(m)?,
         _ => Vec::new(),
     };
-    let dodatki_val = kwargs_wartosci(py, dodatki)?;
+    let dodatki_val = kwargs_wartosci(dodatki)?;
     let dodatki_map = match dodatki_val {
         Value::Object(m) => m,
         _ => Map::new(),
@@ -2055,7 +2052,7 @@ fn ogon<'py>(
 }
 
 #[pyfunction]
-fn rozmiar_tury(py: Python<'_>, w: &Bound<'_, PyAny>, tura: &Bound<'_, PyAny>) -> PyResult<i64> {
+fn rozmiar_tury(w: &Bound<'_, PyAny>, tura: &Bound<'_, PyAny>) -> PyResult<i64> {
     let rdzen_w = wpis_rdzen(w)?;
     let tura_s = str_or_empty(Some(tura))?;
     Ok(rdzen::rozmiar_tury(&rdzen_w, &tura_s))
@@ -2067,7 +2064,7 @@ fn proces_tury(py: Python<'_>, w: &Bound<'_, PyAny>, pid: &Bound<'_, PyAny>, sil
     let rdzen_w = wpis_rdzen(w)?;
     let pid_val = wartosc_py(pid)?;
     let silnik_s = silnik.unwrap_or("");
-    z_kontekstem(py, Some(w_py_any(w)), |k, p| {
+    z_kontekstem(py, Some(w_py_any(w)), |_k, p| {
         rdzen::proces_tury(&rdzen_w, &pid_val, silnik_s, p)
     })
 }
@@ -2110,8 +2107,7 @@ fn komendy_omp<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'p
 fn nazwa_komendy(py: Python<'_>, nazwa: &Bound<'_, PyAny>, w: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let nazwa_s = str_or_empty(Some(nazwa))?;
     let rdzen_w = w.map(wpis_rdzen).transpose()?;
-    let w_py = w.map(w_py_any);
-    z_kontekstem(py, w_py, |k, _p| rdzen::nazwa_komendy(&nazwa_s, rdzen_w.as_ref(), k))
+    rdzen::nazwa_komendy(&nazwa_s, rdzen_w.as_ref()).map_err(|b| wyjatek(py, b))
 }
 
 #[pyfunction]
