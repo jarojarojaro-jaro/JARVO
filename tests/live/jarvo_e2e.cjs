@@ -21,8 +21,22 @@ const DIR = process.env.JARVO_E2E_DIR || fs.mkdtempSync("/tmp/jarvo-e2e-");
 const INBOX = process.env.JARVO_E2E_INBOX || "";                       // fiksturki w inbox
 const STRONA = (process.env.JARVO_E2E_STRONA || "http://localhost:9188").replace(/\/+$/, "");   // zwykła strona tej samej witryny
 const PODGLAD = process.env.JARVO_E2E_PODGLAD || "http://localhost:9120";                      // serwer podglądu „▶ Odpal”
-const KNOWLEDGE = process.env.JARVO_KNOWLEDGE_DIR || "/opt/data/jarvo/knowledge";
 const REPO = path.resolve(__dirname, "..", "..");
+let _daneCache = null;
+function katalogDanych() {
+  const hh = process.env.JARVO_E2E_HERMES_HOME || process.env.HERMES_HOME;
+  if (hh) return path.resolve(hh);
+  if (!_daneCache) {
+    _daneCache = execFileSync("python3", ["-c",
+      "import sys; sys.path.insert(0, sys.argv[1]); from jarvo import sciezki; print(sciezki.uklad().dane)", REPO],
+      { encoding: "utf8" }).trim();
+  }
+  return _daneCache;
+}
+function katalogWtyczki() {
+  return process.env.JARVO_E2E_WTYCZKA || path.join(katalogDanych(), "plugins", "jarvo-hq", "dashboard");
+}
+const KNOWLEDGE = process.env.JARVO_KNOWLEDGE_DIR || path.join(katalogDanych(), "jarvo", "knowledge");
 const PRZEGLADARKA = process.env.JARVO_E2E_CHROMIUM || "/usr/local/bin/chromium";
 const USER = process.env.HERMES_DASHBOARD_BASIC_AUTH_USERNAME || "";
 const PASS = process.env.HERMES_DASHBOARD_BASIC_AUTH_PASSWORD || "";
@@ -445,7 +459,7 @@ async function etap1(browser) {
     const loader = sesje.find((w) => /\/dashboard-plugins\/jarvo-hq\/dist\/index\.js/.test(w.url));
     musi(loader, `/sessions nie pobrało loadera: ${JSON.stringify(sesje.map((w) => w.url))}`);
     const dlugosc = Number(loader.naglowki && loader.naglowki["content-length"]) ||
-      fs.statSync("/opt/data/plugins/jarvo-hq/dashboard/dist/index.js").size;
+      fs.statSync(path.join(katalogWtyczki(), "dist", "index.js")).size;
     musi(dlugosc <= 4096, `loader ${dlugosc} B > 4096 B`);
     musi(!sesje.some((w) => /\/zasoby\/|style\.css/.test(w.url)), `/sessions pobrało pakiet: ${sesje.map((w) => w.url)}`);
     log = new Map();
@@ -518,7 +532,7 @@ async function etap1(browser) {
 
 // ------------------------------------------------------------------------------------------------ etap 2
 /* Silnik rozmów (docs/HQ.md §2e, punkty 1–15 etapu 2): API z zalogowanej strony (page.evaluate(fetch)), zdarzenia
-   ze strumienia SSE zbierane w stronie, sprawdzenia po stronie kontenera przez tests/live/jarvo_e2e_etap2.py
+   ze strumienia SSE zbierane w stronie, sprawdzenia po stronie instalacji przez tests/live/jarvo_e2e_etap2.py
    (state.db, surowa brama profilu testowego, kanban, import, czytnik) i dziennik atrapy modelu
    ($JARVO_E2E_ATRAPA_DZIENNIK: każde ciało zapytania do „modelu” jako linia JSON). Profile test-e2e-a/b/j, atrapę
    i agenci.json przygotowuje otoczenie testu; wątki [E2E] test usuwa sam na końcu. */
@@ -527,7 +541,7 @@ const P = "/api/plugins/jarvo-hq";
 const POMOC = path.join(REPO, "tests", "live", "jarvo_e2e_etap2.py");
 const DZIENNIK = process.env.JARVO_E2E_ATRAPA_DZIENNIK || "";
 const A = "test-e2e-a", B = "test-e2e-b", J = "test-e2e-j";
-const DZIENNIK_HQ = process.env.JARVO_E2E_DZIENNIK_HQ || "/opt/data/logs/jarvo-hq.log";
+const DZIENNIK_HQ = process.env.JARVO_E2E_DZIENNIK_HQ || path.join(katalogDanych(), "logs", "jarvo-hq.log");
 const spij = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const los = () => Math.random().toString(36).slice(2, 8);
 const KONTYNUACJA = /^Poprzednia tura nie dokończyła się \(.+\)\. Odpowiedz jeszcze raz na moją ostatnią wiadomość\.$/;
@@ -835,7 +849,7 @@ async function etap2(browser) {
     musi(/^Walidacja: 0 błędów/.test(linia), `validate.py: ${linia}`);
     const hub = fs.readFileSync(path.join(KNOWLEDGE, "agenci", "jarvo-web", "_hub-web.md"), "utf8");
     musi(/uchwyt: @web\b/.test(hub), "hub Weba bez „uchwyt: @web”");
-    const flota = JSON.parse(fs.readFileSync("/opt/data/plugins/jarvo-hq/dashboard/fleet.json", "utf8")).agents;
+    const flota = JSON.parse(fs.readFileSync(path.join(katalogWtyczki(), "fleet.json"), "utf8")).agents;
     const bez = flota.filter((a) => !a.handle).map((a) => a.name);
     musi(bez.length === 0, `agenci bez uchwytu w fleet.json wtyczki: ${bez}`);
     return { validate: linia, uchwyty: flota.map((a) => `@${a.handle}`) };
