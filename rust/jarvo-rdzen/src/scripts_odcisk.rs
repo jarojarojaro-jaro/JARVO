@@ -51,6 +51,64 @@ fn w_pomin(nazwa: &str) -> bool {
     POMIN.contains(&nazwa)
 }
 
+/// Składowe ścieżki po normalizacji wielkości liter, w kolejności porównania `Path` w Pythonie 3.13.
+fn klucz_sciezki(p: &Path) -> Vec<String> {
+    let n = system::pathlib(p.as_os_str());
+    #[cfg(unix)]
+    {
+        let b = system::bajty(n.as_os_str());
+        if b == b"." {
+            return Vec::new();
+        }
+        let (korzen, reszta) = if b.first() == Some(&b'/') {
+            if b.get(1) != Some(&b'/') || b.get(2) == Some(&b'/') {
+                (&b"/"[..], &b[1..])
+            } else {
+                (&b"//"[..], &b[2..])
+            }
+        } else {
+            (&b""[..], b)
+        };
+        let mut wynik = Vec::new();
+        if !korzen.is_empty() {
+            wynik.push(String::from_utf8_lossy(korzen).into_owned());
+        }
+        wynik.extend(
+            reszta
+                .split(|&c| c == b'/')
+                .filter(|c| !c.is_empty())
+                .map(|c| String::from_utf8_lossy(c).into_owned()),
+        );
+        return wynik;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Component;
+
+        let mut wynik = Vec::new();
+        let mut komponenty = n.components().peekable();
+        while let Some(czesc) = komponenty.next() {
+            let tekst = match czesc {
+                Component::Prefix(_) => {
+                    let mut tekst = system::normcase(czesc.as_os_str()).to_string_lossy().into_owned();
+                    if matches!(komponenty.peek(), Some(Component::RootDir)) {
+                        komponenty.next();
+                        let korzen = system::normcase(Component::RootDir.as_os_str()).to_string_lossy().into_owned();
+                        tekst.push_str(&korzen);
+                    }
+                    tekst
+                }
+                Component::RootDir => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
+                Component::Normal(_) => system::normcase(czesc.as_os_str()).to_string_lossy().into_owned(),
+                Component::CurDir => continue,
+                Component::ParentDir => "..".to_owned(),
+            };
+            wynik.push(tekst);
+        }
+        return wynik;
+    }
+}
+
 fn zbierz_katalog(
     prefiks: &str,
     biezacy: &Path,
@@ -117,12 +175,7 @@ pub fn pliki_z_przerwaniem(
             }
         }
     }
-    wynik.sort_by_cached_key(|(rel, p)| {
-        let klucz = system::normcase(system::pathlib(p.as_os_str()).as_os_str())
-            .to_string_lossy()
-            .into_owned();
-        (rel.clone(), klucz)
-    });
+    wynik.sort_by_cached_key(|(rel, p)| (rel.clone(), klucz_sciezki(p)));
     Ok(wynik)
 }
 
@@ -164,17 +217,14 @@ fn blad_argumentow(prog: &str, komunikat: impl AsRef<str>) -> WynikMain {
     WynikMain::BladArgumentow(format!("{}\n{prog}: error: {}", linia_usage(prog), komunikat.as_ref()))
 }
 
-fn dopasuj_dluga(nazwa: &str) -> Option<&'static str> {
-    let mut znaleziona = None;
+fn dopasuj_dluga(nazwa: &str) -> Vec<&'static str> {
+    let mut dopasowania = Vec::new();
     for opcja in ["help", "sprawdz"] {
         if opcja.starts_with(nazwa) {
-            if znaleziona.is_some() {
-                return None;
-            }
-            znaleziona = Some(opcja);
+            dopasowania.push(opcja);
         }
     }
-    znaleziona
+    dopasowania
 }
 
 /// Czy kolejny argument wygląda na wartość opcji, a nie na inną opcję (jak argparse: liczba ujemna jest wartością).
@@ -227,7 +277,15 @@ pub fn main_z_przerwaniem(
                 Some((nazwa, wartosc)) => (nazwa, Some(wartosc)),
                 None => (reszta, None),
             };
-            match dopasuj_dluga(nazwa) {
+            let dopasowania = dopasuj_dluga(nazwa);
+            if dopasowania.len() > 1 {
+                let opcje: Vec<String> = dopasowania.iter().map(|opcja| format!("--{opcja}")).collect();
+                return Ok(blad_argumentow(
+                    &prog,
+                    format!("ambiguous option: {argument} could match {}", opcje.join(", ")),
+                ));
+            }
+            match dopasowania.first().copied() {
                 Some("help") => {
                     if let Some(wartosc) = wartosc {
                         return Ok(blad_argumentow(
@@ -349,6 +407,19 @@ mod testy {
         let pycache = t.sciezka().join("__pycache__");
         let wpis = zapisz(&pycache, "x.txt", b"x");
         assert_eq!(pliki(&[pycache]).unwrap(), [("__pycache__/x.txt".to_owned(), wpis)]);
+    }
+
+    #[test]
+    fn pliki_rozstrzyga_remisy_po_skladnikach_sciezki() {
+        let t = Katalog::nowy();
+        let a = zapisz(&t.sciezka().join("a"), "wynik.txt", b"a");
+        let ab = zapisz(&t.sciezka().join("a-b"), "wynik.txt", b"b");
+        let wynik = pliki(&[a.clone(), ab.clone()]).unwrap();
+        assert_eq!(
+            wynik,
+            [("wynik.txt".to_owned(), a.clone()), ("wynik.txt".to_owned(), ab.clone())]
+        );
+        assert_eq!(pliki(&[ab, a]).unwrap(), wynik);
     }
 
     #[test]
@@ -501,6 +572,14 @@ mod testy {
         assert!(pomoc.starts_with("usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\n"));
         assert!(pomoc.contains("Odcisk wersji plików"));
         assert!(pomoc.ends_with("zmieniły"));
+        assert_eq!(
+            main("odcisk.py", &["--=x"]).unwrap(),
+            WynikMain::BladArgumentow(
+                "usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
+                 odcisk.py: error: ambiguous option: --=x could match --help, --sprawdz"
+                    .to_owned()
+            )
+        );
         let blad = main("odcisk.py", &["--", "-x"]).unwrap_err();
         assert!(matches!(
             blad,
