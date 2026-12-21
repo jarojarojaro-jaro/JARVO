@@ -4123,16 +4123,25 @@ mod testy {
     #[test]
     fn test_polecenie_help() {
         let m = Mock::nowy();
-        let mut a = ArgumentyTestowe::default();
+        let a = ArgumentyTestowe::default();
         assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
         assert_eq!(m.pomoc.borrow().as_slice(), [None]);
-        a.temat = Some("serwis".to_owned());
+        let a = ArgumentyTestowe {
+            temat: Some("serwis".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
         assert!(m.out_tekst().contains("jarvo serwis: nadzorca bramy i panelu"));
-        a.temat = Some("status".to_owned());
+        let a = ArgumentyTestowe {
+            temat: Some("status".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
         assert_eq!(m.pomoc.borrow().last().cloned(), Some(Some("status".to_owned())));
-        a.temat = Some("nie-ma".to_owned());
+        let a = ArgumentyTestowe {
+            temat: Some("nie-ma".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(polecenie_help(&a, &m).unwrap(), 2);
         let err = m.err_tekst();
         assert!(err.contains("Nie znam polecenia 'nie-ma'"), "{err}");
@@ -4144,11 +4153,13 @@ mod testy {
         let t = Katalog::nowy();
         let m = Mock::nowy();
         let u = uklad_test(&t.sciezka().join("j"));
-        let mut a = ArgumentyTestowe::default();
-        a.bez_autostartu = true;
-        a.web_lokalnie = true;
-        a.bez_startu = true;
-        a.bez_path = true;
+        let a = ArgumentyTestowe {
+            bez_autostartu: true,
+            web_lokalnie: true,
+            bez_startu: true,
+            bez_path: true,
+            ..Default::default()
+        };
         assert_eq!(polecenie_instaluj(&u, &a, &m).unwrap(), 0);
         assert_eq!(*m.instaluj_args.borrow(), Some((false, true, false, true)));
     }
@@ -4219,9 +4230,11 @@ mod testy {
         let t = Katalog::nowy();
         let m = Mock::nowy();
         let u = zainstalowany(&t, &m);
-        let mut a = ArgumentyTestowe::default();
-        a.profil = "default".to_owned();
-        a.tryb = "pelny".to_owned();
+        let a = ArgumentyTestowe {
+            profil: "default".to_owned(),
+            tryb: "pelny".to_owned(),
+            ..Default::default()
+        };
         *m.hermes.borrow_mut() = Some(hermes_wynik_test());
         m.na_pierwszym_planie.replace(Some(7));
         let reszta = vec!["-q".to_owned(), "hej".to_owned()];
@@ -4259,8 +4272,11 @@ mod testy {
                 .collect::<Vec<_>>(),
             vec![dane.as_str(), "/cwd"]
         );
-        a.profil = "web".to_owned();
-        a.tryb = "auto".to_owned();
+        let a = ArgumentyTestowe {
+            profil: "web".to_owned(),
+            tryb: "auto".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("etap E4"));
         fs::write(u.program.join("current.json"), json!({"app": "/app"}).to_string()).unwrap();
@@ -4332,7 +4348,7 @@ mod testy {
         let t = Katalog::nowy();
         let m = Mock::nowy();
         let u = uklad_test(&t.sciezka().join("j"));
-        let mut a = ArgumentyTestowe::default();
+        let a = ArgumentyTestowe::default();
         assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
         let u = zainstalowany(&t, &m);
@@ -4342,7 +4358,10 @@ mod testy {
         assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 0);
         assert!(m.out_tekst().contains("Panel: http://127.0.0.1:19199/"));
         assert_eq!(m.otworz_calls.borrow().as_slice(), ["http://127.0.0.1:19199/"]);
-        a.bez_przegladarki = true;
+        let a = ArgumentyTestowe {
+            bez_przegladarki: true,
+            ..Default::default()
+        };
         assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 0);
         assert_eq!(m.otworz_calls.borrow().len(), 1);
         *m.stan_panelu.borrow_mut() = ("obcy".to_owned(), "opis".to_owned());
@@ -4633,8 +4652,10 @@ mod testy {
         let t = Katalog::nowy();
         let m = Mock::nowy();
         let u = uklad_test(&t.sciezka().join("j"));
-        let mut a = ArgumentyTestowe::default();
-        a.json = true;
+        let a = ArgumentyTestowe {
+            json: true,
+            ..Default::default()
+        };
         *m.json_dumps.borrow_mut() = Some("{\"x\": 1}".to_owned());
         *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
         assert_eq!(polecenie_status(&u, &a, &m, &m).unwrap(), 1);
@@ -4654,7 +4675,7 @@ mod testy {
         fs::write(u.logi.join("brama.log"), brama).unwrap();
         fs::write(u.logi.join("panel.log"), "panel start\nżółć gotowe\n").unwrap();
         fs::write(u.dane.join("logs").join("gateway.log"), "hermes brama\n").unwrap();
-        let mut a = ArgumentyTestowe::default();
+        let a = ArgumentyTestowe::default();
         assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
         let out = m.out_tekst();
         assert!(out.contains("==> brama"), "{out}");
@@ -4665,17 +4686,25 @@ mod testy {
         assert!(out.contains("jarvo logs hermes"), "{out}");
         assert!(!out.contains("hermes brama"), "{out}");
         m.out.borrow_mut().clear();
-        a.usluga = Some("brama".to_owned());
-        a.wiersze = Some(2);
+        let a = ArgumentyTestowe {
+            usluga: Some("brama".to_owned()),
+            wiersze: Some(2),
+            ..Default::default()
+        };
         assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
         assert_eq!(m.out.borrow().as_slice(), ["brama 198", "brama 199"]);
         m.out.borrow_mut().clear();
-        a.usluga = Some("nieznany".to_owned());
-        a.wiersze = None;
+        let a = ArgumentyTestowe {
+            usluga: Some("nieznany".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 2);
         assert!(m.err_tekst().contains("Nie znam logu 'nieznany'"));
-        a.usluga = Some("panel".to_owned());
-        a.sledz = true;
+        let a = ArgumentyTestowe {
+            usluga: Some("panel".to_owned()),
+            sledz: true,
+            ..Default::default()
+        };
         m.czekaj_przerwane.set(true);
         assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
         let pusty = Mock::nowy();
@@ -4715,8 +4744,10 @@ mod testy {
         let t = Katalog::nowy();
         let m = Mock::nowy();
         let u = uklad_test(&t.sciezka().join("j"));
-        let mut a = ArgumentyTestowe::default();
-        a.akcja = Some("on".to_owned());
+        let a = ArgumentyTestowe {
+            akcja: Some("on".to_owned()),
+            ..Default::default()
+        };
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
         let u = zainstalowany(&t, &m);
@@ -4731,11 +4762,17 @@ mod testy {
         let err = m.err_tekst();
         assert!(err.contains("BŁĄD: Brak usług"), "{err}");
         assert!(err.contains("Rada: Rada autostartu."), "{err}");
-        a.akcja = Some("off".to_owned());
+        let a = ArgumentyTestowe {
+            akcja: Some("off".to_owned()),
+            ..Default::default()
+        };
         *m.autostart_wylacz.borrow_mut() = Some(WynikAutostartu::BrakModulu("brak".to_owned()));
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("brak modułu autostartu (brak)"));
-        a.akcja = Some("status".to_owned());
+        let a = ArgumentyTestowe {
+            akcja: Some("status".to_owned()),
+            ..Default::default()
+        };
         *m.autostart_status.borrow_mut() = Some(WynikModulu::Wynik(json!({"wlaczony": false, "opis": "wyłączony"})));
         m.out.borrow_mut().clear();
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 0);
@@ -4879,7 +4916,13 @@ mod testy {
         let w = sprawdz_sqlite(&u, &m).unwrap();
         assert_eq!(w[0]["stan"], json!("ok"));
         let u2 = zainstalowany(&t, &m);
-        let checkout = system::pathlib(OsStr::new("/h"));
+        let checkout = t.sciezka().join("hermes");
+        fs::create_dir_all(&checkout).unwrap();
+        fs::write(
+            u2.program.join("current.json"),
+            json!({"app": "/app", "hermes": checkout.to_string_lossy()}).to_string(),
+        )
+        .unwrap();
         let py = srodowisko::hermes_python(&checkout);
         fs::create_dir_all(py.parent().unwrap()).unwrap();
         fs::write(&py, b"").unwrap();
@@ -5203,6 +5246,7 @@ mod testy {
         assert_eq!(w["stan"], json!("uwaga"));
         assert!(w["opis"].as_str().unwrap().contains("nie sprawdzone"));
         let u = zainstalowany(&t, &m);
+        m.klucz_api_dobry.set(false);
         *m.czytaj_env.borrow_mut() = json!({});
         let w = sprawdz_brame(&u, &m, None, &m).unwrap();
         assert_eq!(w["stan"], json!("blad"));
@@ -5301,8 +5345,10 @@ mod testy {
         let a = ArgumentyTestowe::default();
         assert_eq!(polecenie_doctor(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.out_tekst().contains("Jarvo doctor: "));
-        let mut a2 = ArgumentyTestowe::default();
-        a2.json = true;
+        let a2 = ArgumentyTestowe {
+            json: true,
+            ..Default::default()
+        };
         *m.json_dumps.borrow_mut() = Some("{\"bledy\": 1}".to_owned());
         m.out.borrow_mut().clear();
         assert_eq!(polecenie_doctor(&u, &a2, &m, &m).unwrap(), 1);
@@ -5320,8 +5366,10 @@ mod testy {
             main(Some(vec!["status".into()]), false, &m, &m).unwrap(),
             WynikMain::Kod(2)
         );
-        let mut a = ArgumentyTestowe::default();
-        a.polecenie = Some("status".to_owned());
+        let a = ArgumentyTestowe {
+            polecenie: Some("status".to_owned()),
+            ..Default::default()
+        };
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
             argumenty: Box::new(a),
             reszta: vec!["x".into(), "y".into()],
@@ -5334,10 +5382,12 @@ mod testy {
             m.blad_argumentow_tekst.borrow().as_deref(),
             Some("nieznane argumenty: x y")
         );
-        let mut a = ArgumentyTestowe::default();
-        a.polecenie = Some("chat".to_owned());
+        let a_chat = ArgumentyTestowe {
+            polecenie: Some("chat".to_owned()),
+            ..Default::default()
+        };
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a),
+            argumenty: Box::new(a_chat.clone()),
             reszta: vec!["--".into(), "-q".into(), "hej".into()],
         });
         *m.ustawienia.borrow_mut() = vec![("JARVO_PANEL_PORT".into(), "19199".into())];
@@ -5359,10 +5409,8 @@ mod testy {
             m.uruchom_reszta.borrow().as_deref(),
             Some(&["-q".to_owned(), "hej".to_owned()][..])
         );
-        let mut a = ArgumentyTestowe::default();
-        a.polecenie = Some("chat".to_owned());
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a.clone()),
+            argumenty: Box::new(a_chat.clone()),
             reszta: Vec::new(),
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Przerwanie);
@@ -5371,7 +5419,7 @@ mod testy {
             WynikMain::Kod(130)
         );
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a.clone()),
+            argumenty: Box::new(a_chat.clone()),
             reszta: Vec::new(),
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Wyjatek {
@@ -5388,7 +5436,7 @@ mod testy {
         );
         m.env_ustaw("JARVO_DEBUG", "1").unwrap();
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a.clone()),
+            argumenty: Box::new(a_chat.clone()),
             reszta: Vec::new(),
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Wyjatek {
@@ -5400,8 +5448,10 @@ mod testy {
             WynikMain::Ponow
         );
         m.env_ustaw("JARVO_DEBUG", "0").unwrap();
-        let mut a = ArgumentyTestowe::default();
-        a.wersja = true;
+        let a = ArgumentyTestowe {
+            wersja: true,
+            ..Default::default()
+        };
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
             argumenty: Box::new(a),
             reszta: Vec::new(),
@@ -5411,10 +5461,8 @@ mod testy {
         m.out.borrow_mut().clear();
         assert_eq!(main(Some(Vec::new()), false, &m, &m).unwrap(), WynikMain::Kod(0));
         assert!(m.out_tekst().starts_with("Jarvo abc123 ("));
-        let mut a = ArgumentyTestowe::default();
-        a.polecenie = Some("chat".to_owned());
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a),
+            argumenty: Box::new(a_chat.clone()),
             reszta: Vec::new(),
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(0));
@@ -5424,8 +5472,10 @@ mod testy {
             m.parsuj_argv.borrow().as_deref(),
             Some(&["chat".to_owned(), "--tryb".to_owned(), "pytaj".to_owned()][..])
         );
-        let mut a = ArgumentyTestowe::default();
-        a.polecenie = Some("status".to_owned());
+        let a = ArgumentyTestowe {
+            polecenie: Some("status".to_owned()),
+            ..Default::default()
+        };
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
             argumenty: Box::new(a),
             reszta: Vec::new(),
