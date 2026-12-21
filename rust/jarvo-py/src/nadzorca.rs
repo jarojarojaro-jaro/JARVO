@@ -2100,7 +2100,11 @@ impl StanPy {
 }
 
 fn dziennik_pliku(sciezka: &Path, maks: i64, kopie: i64) -> Arc<dyn rdzen::Dziennik> {
-    Arc::new(rdzen::DziennikPlik::nowy(sciezka, maks.max(0) as u64, kopie.max(0) as u32))
+    Arc::new(rdzen::DziennikPlik::nowy(
+        sciezka,
+        maks.max(0) as u64,
+        kopie.max(0) as u32,
+    ))
 }
 
 #[pyclass(module = "jarvo.nadzorca", name = "Nadzorca")]

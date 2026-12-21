@@ -5409,7 +5409,7 @@ fn formatuj_akcje(z: &dyn GlowneZaleznosci, szerokosc: usize) -> String {
             wynik.push('\n');
             wciecie_pierwsze = help_position;
         }
-        let linie = zawijaj(opis, help_width, "", "");
+        let linie = zawijaj(&opis, help_width, "", "");
         if let Some((pierwsza, reszta)) = linie.split_first() {
             wynik.push_str(&" ".repeat(wciecie_pierwsze));
             wynik.push_str(pierwsza);
@@ -5499,11 +5499,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
             continue;
         }
         if let Some(w) = arg.strip_prefix("-h=") {
-            let wiadomosc = wiadomosc_argumentu(
-                z,
-                "-h/--help",
-                &wiadomosc_ignorowanego_argumentu(z, w),
-            );
+            let wiadomosc = wiadomosc_argumentu(z, "-h/--help", &wiadomosc_ignorowanego_argumentu(z, w));
             return WynikParsowania::Wyjscie {
                 tekst: blad_argparse(z, &wiadomosc),
                 blad: true,
@@ -5546,11 +5542,7 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
         };
         if opcja == "--help" {
             if let Some(w) = wartosc_wprost {
-                let wiadomosc = wiadomosc_argumentu(
-                    z,
-                    "-h/--help",
-                    &wiadomosc_ignorowanego_argumentu(z, w),
-                );
+                let wiadomosc = wiadomosc_argumentu(z, "-h/--help", &wiadomosc_ignorowanego_argumentu(z, w));
                 return WynikParsowania::Wyjscie {
                     tekst: blad_argparse(z, &wiadomosc),
                     blad: true,
@@ -7017,9 +7009,11 @@ mod testy {
         assert!(waska.contains("  --restart USLUGA\n                  uruchom usługę\n"));
         let szeroka = pomoc_tekst(&glowne, 100);
         assert!(szeroka.contains("restart po awarii, logi i stan dla `jarvo status`.\n"));
-        assert!(szeroka.contains(
-            "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)\n"
-        ));
+        assert!(
+            szeroka.contains(
+                "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)\n"
+            )
+        );
         assert_eq!(
             pomoc_tekst(&glowne, 80),
             concat!(
@@ -7040,6 +7034,9 @@ mod testy {
             )
         );
         assert_eq!(uzycie_tekst(&glowne, 40).lines().count(), 3);
-        assert_eq!(uzycie_tekst(&glowne, 100), "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]");
+        assert_eq!(
+            uzycie_tekst(&glowne, 100),
+            "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]"
+        );
     }
 }
