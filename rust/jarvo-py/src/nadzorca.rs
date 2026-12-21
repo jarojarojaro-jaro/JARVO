@@ -1135,7 +1135,6 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
             let koniec = Instant::now() + Duration::from_secs_f64(limit.max(0.05));
             s.call_method1("setblocking", (false,))
                 .map_err(|e| py_do_bladpol(py, e))?;
-            let mut polaczono = false;
             loop {
                 przerwanie
                     .sprawdz()
@@ -1147,7 +1146,6 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
                     .extract::<i64>()
                     .map_err(|e| py_do_bladpol(py, e))?;
                 if kod == 0 {
-                    polaczono = true;
                     break;
                 }
                 if kod != 11 && kod != 115 {
@@ -1170,10 +1168,6 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
                     .getattr("select")
                     .and_then(|f| f.call1((pusta.clone(), lista, pusta, 0.05)))
                     .map_err(|e| py_do_bladpol(py, e))?;
-            }
-            if !polaczono {
-                let _ = s.call_method0("close");
-                return Err(rdzen::BladPol::Ose("nie połączono".to_owned()));
             }
             s.call_method1("setblocking", (true,))
                 .map_err(|e| py_do_bladpol(py, e))?;
@@ -1479,6 +1473,8 @@ impl SluchaczObj {
     }
 }
 
+type MetaPy = (Option<Py<PyAny>>, Option<Py<PyAny>>);
+
 enum FunkcjaWyw {
     Gotowa(rdzen::FGotowa),
     Napis(rdzen::FPowodPostoju),
@@ -1552,7 +1548,7 @@ impl Wywolanie {
     }
 }
 
-fn meta_gotowej(py: Python<'_>, meta: &Option<rdzen::MetaGotowej>) -> PyResult<(Option<Py<PyAny>>, Option<Py<PyAny>>)> {
+fn meta_gotowej(py: Python<'_>, meta: &Option<rdzen::MetaGotowej>) -> PyResult<MetaPy> {
     let Some(meta) = meta else {
         return Ok((None, None));
     };
@@ -2262,16 +2258,11 @@ impl NadzorcaObj {
     fn uruchom(slf: &Bound<'_, Self>) -> PyResult<()> {
         let py = slf.py();
         let self_py = slf.clone().into_any().unbind();
-        let rdzen_n;
-        let z;
-        let cell;
-        {
+        let (rdzen_n, z, cell) = {
             let me = slf.borrow();
             *me.self_cell.lock().unwrap_or_else(|e| e.into_inner()) = Some(self_py);
-            rdzen_n = me.rdzen.clone();
-            z = me.z.clone();
-            cell = me.self_cell.clone();
-        }
+            (me.rdzen.clone(), me.z.clone(), me.self_cell.clone())
+        };
         z.wyczysc();
         let (wynik, syg) = py.detach(move || {
             let syg = Sygnaty::nowy();
