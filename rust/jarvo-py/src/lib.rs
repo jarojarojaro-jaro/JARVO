@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 
 mod __main__;
 mod agenci;
+mod aktualizacja;
 mod android;
 mod autostart;
 mod bin_floty;
@@ -14,6 +15,7 @@ mod dodatki;
 mod hermes;
 mod instalator;
 mod lekki_profil;
+mod local_ai;
 mod lokalny_instalator;
 mod manifest;
 mod manimgx;
@@ -76,5 +78,7 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "stan", stan::OPIS, stan::wypelnij)?;
     wspolne::podmodul(m, "__main__", __main__::OPIS, __main__::wypelnij)?;
     wspolne::podmodul(m, "instalator", instalator::OPIS, instalator::wypelnij)?;
+    wspolne::podmodul(m, "aktualizacja", aktualizacja::OPIS, aktualizacja::wypelnij)?;
+    wspolne::podmodul(m, "local_ai", local_ai::OPIS, local_ai::wypelnij)?;
     Ok(())
 }

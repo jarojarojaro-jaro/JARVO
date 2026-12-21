@@ -4,6 +4,7 @@
 
 pub mod __main__;
 pub mod agenci;
+pub mod aktualizacja;
 pub mod android;
 pub mod autostart;
 pub mod bin_floty;
@@ -15,6 +16,7 @@ pub mod fundament;
 pub mod hermes;
 pub mod instalator;
 pub mod lekki_profil;
+pub mod local_ai;
 pub mod lokalny_instalator;
 pub mod manifest;
 pub mod manimgx;
