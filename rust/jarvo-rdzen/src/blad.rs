@@ -55,6 +55,38 @@ pub enum Rodzaj {
     Hermes,
 }
 
+impl Rodzaj {
+    /// Nazwa wyjątku w komunikatach diagnostycznych polecenia Jarva.
+    pub fn nazwa(self) -> &'static str {
+        match self {
+            Self::System => "OSError",
+            Self::BrakPliku => "FileNotFoundError",
+            Self::PlikIstnieje => "FileExistsError",
+            Self::Zajety => "BlockingIOError",
+            Self::Nieosiagalne => "AssertionError",
+            Self::BrakDomu | Self::Python => "RuntimeError",
+            Self::ZlaWartosc => "ValueError",
+            Self::BrakKlucza => "KeyError",
+            Self::ZlyTyp => "TypeError",
+            Self::BrakAtrybutu => "AttributeError",
+            Self::Indeks => "IndexError",
+            Self::Uklad => "BladUkladu",
+            Self::BrakNarzedzia => "BrakNarzedzia",
+            Self::Venv => "BladVenvu",
+            Self::Pobieranie => "BladPobierania",
+            Self::BadZip => "BadZipFile",
+            Self::Tar => "ReadError",
+            Self::Tesseract => "BladTesseracta",
+            Self::Hermes => "BladHermesa",
+            Self::Autostart => "BladAutostartu",
+            Self::Programy => "BladProgramow",
+            Self::Model => "BladModelu",
+            Self::LokalnyInstalator => "BladInstalacjiLokalnej",
+            Self::Sieci => "BladSieci",
+        }
+    }
+}
+
 /// Błąd operacji rdzenia.
 #[derive(Debug)]
 pub enum Blad {

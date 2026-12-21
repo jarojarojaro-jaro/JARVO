@@ -21,7 +21,7 @@ use rusqlite::types::Value as WartoscSql;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::json::{float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path, tekst_sciezki, zlacz, zlacz_wiele};
 use crate::fundament::sqlite;
@@ -173,26 +173,7 @@ fn nazwa_typu_bladu(blad: &Blad) -> String {
             io::ErrorKind::BrokenPipe => "BrokenPipeError",
             _ => "OSError",
         },
-        Blad::Komunikat { rodzaj, .. } => match rodzaj {
-            Rodzaj::System => "OSError",
-            Rodzaj::BrakPliku => "FileNotFoundError",
-            Rodzaj::PlikIstnieje => "FileExistsError",
-            Rodzaj::Zajety => "BlockingIOError",
-            Rodzaj::Nieosiagalne => "AssertionError",
-            Rodzaj::BrakDomu => "RuntimeError",
-            Rodzaj::ZlaWartosc => "ValueError",
-            Rodzaj::BrakKlucza => "KeyError",
-            Rodzaj::ZlyTyp => "TypeError",
-            Rodzaj::BrakAtrybutu => "AttributeError",
-            Rodzaj::Uklad => "BladUkladu",
-            Rodzaj::BrakNarzedzia => "BrakNarzedzia",
-            Rodzaj::Venv => "BladVenvu",
-            Rodzaj::Pobieranie => "BladPobierania",
-            Rodzaj::BadZip => "BadZipFile",
-            Rodzaj::Tar => "ReadError",
-            Rodzaj::Tesseract => "BladTesseracta",
-            Rodzaj::Hermes => "BladHermesa",
-        },
+        Blad::Komunikat { rodzaj, .. } => rodzaj.nazwa(),
         Blad::Utf8 { .. } => "UnicodeDecodeError",
         Blad::Json { .. } => "JSONDecodeError",
     };
@@ -1298,8 +1279,8 @@ pub fn czesc_flota<E: BladModulu>(u: &Uklad, przerwanie: &mut Przerwanie<'_, E>)
     for (model, agenci) in modele {
         w.push(format!("agenci ({}) na {model}: {}", agenci.len(), agenci.join(", ")));
     }
-    let sesje = wczytaj_json(&zlacz_wiele(&u.jarvo_dane(), &["konfig", "sesje.json"]));
-    if let Value::Object(mapa) = sesje
+    let plik_sesji = zlacz_wiele(&u.jarvo_dane(), &["konfig", "sesje.json"]);
+    if let Some(Value::Object(mapa)) = wczytaj_wartosc_json(&plik_sesji)
         && !mapa.is_empty()
     {
         let mut elementy = Vec::new();
