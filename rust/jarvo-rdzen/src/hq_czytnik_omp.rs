@@ -23,7 +23,7 @@ use crate::system;
 /// Wersje nagłówka sesji omp, które czytnik rozumie.
 pub const WERSJE: [i64; 1] = [3];
 /// Wymagane klucze nagłówka sesji i wpisu.
-pub const SCHEMAT_WYMAGANY: [(&str, [&str; 3]); 2] = [("session", ["type", "version", "id"]), ("wpis", ["type", "id"])];
+pub const SCHEMAT_WYMAGANY: [(&str, &[&str]); 2] = [("session", &["type", "version", "id"]), ("wpis", &["type", "id"])];
 /// Znacznik w tekście asystenta: czeka na zgodę właściciela.
 pub const ZNACZNIK_TAK: &str = "[[czeka-na-tak]]";
 /// Znacznik w tekście asystenta: wiadomość oddana w trakcie tury.

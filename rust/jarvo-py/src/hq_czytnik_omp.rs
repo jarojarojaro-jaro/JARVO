@@ -709,7 +709,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("WERSJE", PyTuple::new(py, rdzen::WERSJE)?)?;
     let schemat = PyDict::new(py);
     for (klucz, wymagane) in rdzen::SCHEMAT_WYMAGANY {
-        schemat.set_item(klucz, PyTuple::new(py, wymagane)?)?;
+        schemat.set_item(klucz, PyTuple::new(py, wymagane.iter().copied())?)?;
     }
     m.add("SCHEMAT_WYMAGANY", schemat)?;
     m.add("ZNACZNIK_TAK", rdzen::ZNACZNIK_TAK)?;
