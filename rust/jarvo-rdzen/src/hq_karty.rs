@@ -1285,10 +1285,10 @@ mod testy {
             let role = m.get("role").and_then(Value::as_str).unwrap_or("");
             let ts = m.get("timestamp").cloned().unwrap_or(Value::Null);
             if role == "assistant" {
-                if let Some(content) = m.get("content").and_then(Value::as_str) {
-                    if !content.trim().is_empty() {
-                        items.push(json!({"ts": ts, "kind": "say", "text": content.trim()}));
-                    }
+                if let Some(content) = m.get("content").and_then(Value::as_str)
+                    && !content.trim().is_empty()
+                {
+                    items.push(json!({"ts": ts, "kind": "say", "text": content.trim()}));
                 }
                 let calls = match m.get("tool_calls") {
                     Some(Value::String(s)) => serde_json::from_str::<Value>(s).unwrap_or(Value::Array(Vec::new())),
@@ -1314,15 +1314,13 @@ mod testy {
                         }
                     }
                 }
-            } else if role == "tool" {
-                if let Some(id) = m.get("tool_call_id").and_then(Value::as_str) {
-                    if let Some(&idx) = pending.get(id) {
-                        if let Value::Object(item) = &mut items[idx] {
-                            item.insert("status".into(), Value::String("done".into()));
-                            item.insert("result".into(), Value::String("{}".into()));
-                        }
-                    }
-                }
+            } else if role == "tool"
+                && let Some(id) = m.get("tool_call_id").and_then(Value::as_str)
+                && let Some(&idx) = pending.get(id)
+                && let Value::Object(item) = &mut items[idx]
+            {
+                item.insert("status".into(), Value::String("done".into()));
+                item.insert("result".into(), Value::String("{}".into()));
             }
         }
         Ok(items)
@@ -1360,17 +1358,17 @@ mod testy {
 
     #[test]
     fn poprawne_id_filtruje_i_skraca() {
-        let ids = vec![
-            " t_abcd ".to_string(),
-            "t_ABCD".to_string(),
-            "t_abc".to_string(),
-            "t_abcd".to_string(),
-            "zle id".to_string(),
-            "t_abcd\n".to_string(),
-            "t_0123456789abcdef".to_string(),
+        let ids = [
+            " t_abcd ",
+            "t_ABCD",
+            "t_abc",
+            "t_abcd",
+            "zle id",
+            "t_abcd\n",
+            "t_0123456789abcdef",
         ];
         assert_eq!(
-            poprawne_id(ids.iter().map(String::as_str)),
+            poprawne_id(ids),
             vec!["t_abcd".to_string(), "t_0123456789abcdef".to_string()]
         );
         let wiele: Vec<String> = (0..60).map(|i| format!("t_{i:08x}")).collect();
@@ -1854,7 +1852,9 @@ mod testy {
         assert_eq!(krok["verb"], "czyta");
         assert_eq!(krok["detail"], "out/a.md");
         assert_eq!(krok["ts"], 12.5);
-        let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
+        let mut etykieta = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> {
+            Ok(etykieta_test(name.as_str().unwrap_or("?"), args))
+        };
         let krok = ostatni_krok_z_wiersza(
             &json!(Option::<String>::None),
             &Value::String(
@@ -1879,25 +1879,9 @@ mod testy {
 
     #[test]
     fn czekanie_jest_przerywalne() {
-        let t = Katalog::nowy();
-        let db = t.sciezka().join("kanban.db");
-        let pisarz = Connection::open(&db).unwrap();
-        pisarz
-            .execute_batch(
-                "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);
-                INSERT INTO tasks VALUES ('t_abcd', 'Tytuł');",
-            )
-            .unwrap();
-        let czytelnik = Connection::open(&db).unwrap();
-        pisarz.execute_batch("BEGIN EXCLUSIVE;").unwrap();
         let mut licznik = 0;
         let wynik = sql_z_ponowieniem(
-            || {
-                let mut stmt = czytelnik.prepare("SELECT * FROM tasks")?;
-                let mut rows = stmt.query([])?;
-                while rows.next()?.is_some() {}
-                Ok(())
-            },
+            || -> rusqlite::Result<()> { Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None)) },
             &mut || -> io::Result<()> {
                 licznik += 1;
                 Err(io::Error::from(io::ErrorKind::Interrupted))
@@ -1905,6 +1889,5 @@ mod testy {
         );
         assert!(wynik.is_err());
         assert!(licznik > 0);
-        drop(pisarz);
     }
 }
