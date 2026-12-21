@@ -352,7 +352,7 @@ def wpis(i, rodzic, rola, tresc, czas, **reszta):
 
 
 @pytest.mark.parametrize("zwarte", [False, True])
-def test_szczegoly_kroku_na_zadanie_i_przyrostowo(tmp_path, monkeypatch, zwarte):
+def test_szczegoly_kroku_na_zadanie_i_przyrostowo(tmp_path, zwarte):
     """Rozwinięty krok: argumenty, myśl od poprzedniego wywołania, wynik dopiero, gdy dojdzie (przyrostowo, z offsetów);
     oś dalej bez argumentów i wyników, a linie wyników w zapisie omp nie są parsowane."""
     p = tmp_path / "2026_s3.jsonl"
@@ -375,10 +375,11 @@ def test_szczegoly_kroku_na_zadanie_i_przyrostowo(tmp_path, monkeypatch, zwarte)
     k2 = cz.szczegoly(p, "a1", "c2")
     assert (k2["narzedzie"], k2["mysl"], k2["wynik"]) == ("edit", "I jeszcze plik.", None)
 
-    parsowane = []
-    skrot = cz._skrot
-    monkeypatch.setattr(cz, "_skrot", lambda e: parsowane.append(e["id"]) or skrot(e))
-    od = cz._PAMIEC[str(p)]["od"]
+    nr = cz.nr_liscia(p)
+    # Plik rośnie, ale wcześniejszy wpis na osi ma pochodzić z pierwszego odczytu.
+    with p.open("r+b") as f:
+        f.seek(f.read().index(b"napraw"))
+        f.write(b"zmiana")
     z(p, [
         wpis("r1", "a1", "toolResult", [{"type": "text", "text": "linia 1\nlinia 2"}], "2026-11-20T10:00:03Z",
              toolCallId="c1", toolName="bash", details={"exitCode": 0, "wallTimeMs": 120}, isError=False),
@@ -389,12 +390,19 @@ def test_szczegoly_kroku_na_zadanie_i_przyrostowo(tmp_path, monkeypatch, zwarte)
     assert (k1["wynik"], k1["kod"], k1["czas_ms"], k1["blad"]) == ("linia 1\nlinia 2", 0, 120, False)
     k2 = cz.szczegoly(p, "a1", "c2")
     assert (k2["wynik"], k2["zmiana"], k2["blad"], k2["czas_ms"]) == ("Edit rejected", "-a\n+b", True, 3000)
-    assert cz._PAMIEC[str(p)]["od"] > od                   # dopisane linie czytane od offsetu
-    assert parsowane == ([] if zwarte else ["r1", "r2"])  # zapis omp: wyników nie parsujemy przy czytaniu osi
+    assert cz.nr_liscia(p) == nr + 2
+    assert "napraw" in json.dumps(cz.os_sesji(p))
     assert cz.szczegoly(p, "a1", "c1") is k1               # gotowy krok z pamięci
     assert cz.szczegoly(p, "a1", "c9") is None and cz.szczegoly(p, "u1", "c1") is None
     assert cz.szczegoly(p, "brak", "c1") is None and cz.szczegoly(tmp_path / "brak.jsonl", "a1", "c1") is None
     assert "linia 1" not in json.dumps(cz.os_sesji(p))     # oś nadal bez wyników
+
+    # Uszkodzony ogon wyniku nie przeszkadza w indeksowaniu zwartego nagłówka.
+    # W zapisie ze spacjami czytnik musi odczytać JSON, więc odrzuci całą linię.
+    wynik = wpis("r3", "r2", "toolResult", [], "2026-11-20T10:00:05Z", toolCallId="c3")
+    with p.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(wynik, separators=(",", ":") if zwarte else None)[:-1] + "\n")
+    assert cz.nr_liscia(p) == nr + (3 if zwarte else 2)
 
 
 def test_opis_kroku_bez_intencji():
