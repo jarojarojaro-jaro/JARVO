@@ -11,7 +11,15 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 
-def dolacz(archiwum, router, home, silnik):
+def dolacz(archiwum, router, home, silnik, hub, m):
+    import aplikacja
+    import glos
+    import podpowiedzi
+    import prace
+    import raporty
+    import siec
+    import trasy_aplikacji
+    m.aplikacja, m.glos, m.podpowiedzi, m.prace = aplikacja, glos, podpowiedzi, prace
     import aplikacje_agentow
     import hq_core
     import mozg_zrodla
@@ -25,17 +33,30 @@ def dolacz(archiwum, router, home, silnik):
     p = archiwum / 'hq/plugin/plugin_api.py'
     drzewo = ast.parse(p.read_text(), str(p))
     funkcje = {'file', 'reveal', '_otworz_folder', 'host_info', '_przyjmij', 'upload', '_zasob', 'zasoby',
-               '_port_podgladu', '_update_state', '_praca', '_po_pracy'}
+               '_port_podgladu', '_update_state', '_praca', '_po_pracy', 'update_status', '_blad_update', 'update_request'}
     stale = {'ZASOBY', 'ZASOB_WZOR', 'ZASOB_TYPY', 'ZASOB_NAGLOWKI', 'PREVIEW_PORT', 'UPDATE_FILE', 'UPDATE_REQUEST',
              'UPDATER_STALE', 'PRACA_FILE', 'PRACA_STALE', 'RADA_POMOCNIKA'}
     drzewo.body = [n for n in drzewo.body if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in funkcje)
                    or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in stale)]
     zakres = dict(globals(), **locals(), core=hq_core, ROOTS=hq_core.Roots(), HOME=home, _HERE=plugin,
-                  _silnik=lambda: silnik, _preview=SimpleNamespace())
+                  _silnik=lambda: silnik, _preview=SimpleNamespace(), HUB=hub, roz=m)
     exec(compile(drzewo, str(p), 'exec'), zakres)
     mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
     aplikacje = aplikacje_agentow.Aplikacje(home, home / 'jarvo', silnik.agenci.nazwy, uruchom=przenosne.uruchom)
     aplikacje_agentow.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, aplikacje=aplikacje)
+    stan = home / 'jarvo/state'
+    rutyny = aplikacja.Rutyny()
+    gotowosc = aplikacja.Gotowosc(home=home, profil=home / 'profiles/jarvo', user_md=home / 'jarvo/knowledge/user/USER.md',
+                                 api_base=os.environ['JARVO_HQ_API_BASE'], rutyny=rutyny.dzialaja,
+                                 watki_z_odpowiedzia=silnik.db.watki_z_odpowiedzia)
+    licznik = raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij)
+    trasy_aplikacji.dolacz(router, m=m, trasy=trasy_rozmow, silnik=lambda: silnik, agenci=silnik.agenci,
+                           gotowosc=gotowosc, nawyki=podpowiedzi.Nawyki(stan / 'nawyki.db'),
+                           stan_aktualizacji=zakres['_update_state'], hello=lambda: {'wersja': '', 'silnik': 'ok'},
+                           decyzje=lambda: hq_core.decisions(hq_core.read_board(home / 'kanban.db', time.time())),
+                           glos=glos.Glos(stan / 'glos'), rutyny=rutyny, agenci_wlasni=aplikacja.AgenciWlasni(),
+                           raporty=licznik.licznik, dostep=lambda: siec.dostep(siec.Sciezki(home / 'jarvo')),
+                           aplikacje=aplikacje.lista)
 
 
 def przygotuj(archiwum, home):
@@ -106,3 +127,14 @@ def seria(c, p, home):
     for tekst in ('', ' ', 'a' * 301, 'Wpis żółć'):
         c.post(p + '/aplikacje/jarvo-gra/akcje/szybko', json={'tekst': tekst})
     c.get(p + '/aplikacje/jarvo-gra/dane/gra')
+    for url in ('/app', '/podpowiedzi', '/podpowiedzi?miejsce=inne', '/app/agenci', '/update'):
+        c.get(p + url)
+        c.get(p + url, headers={'sec-fetch-site': 'cross-site'})
+    for url, dane in [('/app/poznanie', {'imie': '   '}), ('/app/poznanie', {'imie': 'Łukasz', 'cele': ['Firma']}),
+                      ('/app/agenci', {'nazwa': 'Test', 'rola': 'Próba'}), ('/app/glos', {'tekst': 'Dzień dobry'}),
+                      ('/app/glos/przygotuj', {'teksty': ['Dzień dobry']}), ('/update', {'action': 'check'}),
+                      ('/podpowiedzi/nieznana/reakcja', {'rodzaj': 'kliknieta'})]:
+        c.post(p + url, json=dane)
+        for tekst in (b'[]', b'{', b'{}', b'\xf0\x9f'):
+            c.post(p + url, content=tekst, headers={'Content-Type': 'application/json'})
+    c.get(p + '/app')

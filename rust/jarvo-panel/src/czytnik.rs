@@ -290,6 +290,23 @@ fn otworz_baze(sciezka: &Path) -> Result<Connection, Blad> {
     Ok(conn)
 }
 
+pub(crate) fn stan_schematu(home: &Path, agenci: &[Value]) -> &'static str {
+    for agent in agenci.iter().filter_map(|a| a.get("name")?.as_str()) {
+        let Ok(plik) = state_db_dla_agenta(home, agent) else {
+            return "nieznany";
+        };
+        if !plik.exists() {
+            continue;
+        }
+        match otworz_baze(&plik).and_then(|conn| sprawdz_schemat_conn(&conn)) {
+            Ok(braki) if braki.is_empty() => (),
+            Ok(_) => return "zmieniony",
+            Err(_) => return "nieznany",
+        }
+    }
+    "ok"
+}
+
 fn sprawdz_schemat_conn(conn: &Connection) -> Result<Vec<String>, Blad> {
     let mut brak = Vec::new();
     for (tabela, kolumny) in SCHEMAT_WYMAGANY {

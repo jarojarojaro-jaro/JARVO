@@ -32,8 +32,8 @@ use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use jarvo_rdzen::hq_scalanie;
 use regex::Regex;
 use rusqlite::types::Value as SqlValue;
-use rusqlite::{params_from_iter, Connection};
-use serde_json::{json, Map, Value};
+use rusqlite::{Connection, params_from_iter};
+use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
@@ -182,9 +182,8 @@ static ZA_DUZA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)context_compression_timeout|too large to compress|could not bring this session under")
         .expect("wzór za dużej rozmowy")
 });
-static ZA_DUZA_LICZBY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"~?([\d][\d,. ]*)\s*tokens\s*vs\.?\s*([\d][\d,. ]*)").expect("wzór liczb rozmowy")
-});
+static ZA_DUZA_LICZBY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"~?([\d][\d,. ]*)\s*tokens\s*vs\.?\s*([\d][\d,. ]*)").expect("wzór liczb rozmowy"));
 static BLAD_LOGOWANIA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)no codex oauth token|no codex credentials|codex_auth_missing|codex auth is missing|",
@@ -239,15 +238,11 @@ static LOK_PAMIEC_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("wzór")
 });
-static TAGI_PODGLADU_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[\[(?:oddaj|czeka-na-tak|zgoda-platnosc:[^\]\n]*)\]\]").expect("wzór znaczników")
-});
-static CZLONY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[;:]\s+|,\s+(?:a\s+|i\s+)?").expect("wzór członów"));
-static PARAM_DOSTAWCY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[\w.:-]{1,80}\z").expect("wzór dostawcy"));
-static PARAM_MODELU_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[\w./:+@-]{1,200}\z").expect("wzór modelu"));
+static TAGI_PODGLADU_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[(?:oddaj|czeka-na-tak|zgoda-platnosc:[^\]\n]*)\]\]").expect("wzór znaczników"));
+static CZLONY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[;:]\s+|,\s+(?:a\s+|i\s+)?").expect("wzór członów"));
+static PARAM_DOSTAWCY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w.:-]{1,80}\z").expect("wzór dostawcy"));
+static PARAM_MODELU_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w./:+@-]{1,200}\z").expect("wzór modelu"));
 static ZAMOWIENIE_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?:(\d{1,3})|\b(kilkanascie|kilkadziesiat|dziesiec|pietnascie|dwadziescia|trzydziesci|",
@@ -260,11 +255,9 @@ static ZAMOWIENIE_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
 static STEMPEL_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"Lista sprawdzona: (\d+) pozycji, (\d+) sklepów, kategorie: ").expect("wzór stempla listy")
 });
-static LINK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"https?://[^\s)\]>"'<]+"#).expect("wzór linku"));
-static CENA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\d[\d\s]*(?:[.,]\d{2})?\s*(?:zł|zl|pln|€|eur)\b|\$\s*\d").expect("wzór ceny")
-});
+static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"https?://[^\s)\]>"'<]+"#).expect("wzór linku"));
+static CENA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\d[\d\s]*(?:[.,]\d{2})?\s*(?:zł|zl|pln|€|eur)\b|\$\s*\d").expect("wzór ceny"));
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -278,7 +271,9 @@ fn zegar() -> f64 {
 }
 
 fn liczba(v: f64) -> Value {
-    serde_json::Number::from_f64(v).map(Value::Number).unwrap_or(Value::Null)
+    serde_json::Number::from_f64(v)
+        .map(Value::Number)
+        .unwrap_or(Value::Null)
 }
 
 fn jako_tekst(v: Option<&Value>) -> String {
@@ -391,19 +386,15 @@ fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
     let koncowy = hq_rozmowy::STANY_KONCOWE.contains(&nowy);
     match stary {
         "kolejka" => matches!(nowy, "kolejka" | "wysylanie" | "dopisany" | "anulowane" | "blad"),
-        "wysylanie" => {
-            matches!(nowy, "wysylanie" | "kolejka" | "przyjety" | "pracuje" | "zatrzymywanie") || koncowy
-        }
+        "wysylanie" => matches!(nowy, "wysylanie" | "kolejka" | "przyjety" | "pracuje" | "zatrzymywanie") || koncowy,
         "przyjety" => {
-            matches!(nowy, "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie")
-                || koncowy
+            matches!(
+                nowy,
+                "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie"
+            ) || koncowy
         }
-        "pracuje" => {
-            matches!(nowy, "pracuje" | "przyjety" | "czeka_na_zgode" | "zatrzymywanie") || koncowy
-        }
-        "czeka_na_ture" => {
-            matches!(nowy, "czeka_na_ture" | "pracuje" | "czeka_na_zgode" | "zatrzymywanie") || koncowy
-        }
+        "pracuje" => matches!(nowy, "pracuje" | "przyjety" | "czeka_na_zgode" | "zatrzymywanie") || koncowy,
+        "czeka_na_ture" => matches!(nowy, "czeka_na_ture" | "pracuje" | "czeka_na_zgode" | "zatrzymywanie") || koncowy,
         "czeka_na_zgode" => matches!(nowy, "czeka_na_zgode" | "pracuje" | "zatrzymywanie") || koncowy,
         "zatrzymywanie" => nowy == "zatrzymywanie" || koncowy,
         "dopisany" => {
@@ -574,9 +565,7 @@ impl StanWewnetrzny {
     }
 
     fn dziennik(&mut self, pid: &str) -> &mut Dziennik {
-        self.dzienniki
-            .entry(pid.to_owned())
-            .or_insert_with(Dziennik::nowy)
+        self.dzienniki.entry(pid.to_owned()).or_insert_with(Dziennik::nowy)
     }
 }
 
@@ -858,10 +847,7 @@ impl Rejestr {
             .join("jarvo-hq")
             .join("dashboard")
             .join("fleet.json");
-        let jarvo_dir = hq_hq_core::jarvo_dir(
-            &self.wewn.home,
-            std::env::var("JARVO_DATA_DIR").ok().as_deref(),
-        );
+        let jarvo_dir = hq_hq_core::jarvo_dir(&self.wewn.home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
         let agenci_json = jarvo_dir.join("state").join("agenci.json");
         let mut agenci = hq_agenci::Agenci::nowy(fleet, agenci_json);
         let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
@@ -891,12 +877,7 @@ impl Rejestr {
         let rola = jako_tekst(p.get("rola"));
         let rola = if rola.is_empty() { "rozmowa".to_owned() } else { rola };
         let profil = self.profil_bramy(p);
-        let Ok(lista) = db.sesje_watku(
-            db.polaczenie(),
-            &wid,
-            Some(profil.as_str()),
-            Some(rola.as_str()),
-        ) else {
+        let Ok(lista) = db.sesje_watku(db.polaczenie(), &wid, Some(profil.as_str()), Some(rola.as_str())) else {
             return Vec::new();
         };
         lista
@@ -930,7 +911,14 @@ impl Rejestr {
         let mut out = Map::new();
         out.insert(
             "wysilek".to_owned(),
-            Value::String(if WYSILKI_HERMESA.contains(&wysilek) { wysilek } else { "" }.to_owned()),
+            Value::String(
+                if WYSILKI_HERMESA.contains(&wysilek) {
+                    wysilek
+                } else {
+                    ""
+                }
+                .to_owned(),
+            ),
         );
         out.insert("fast".to_owned(), fast.map(Value::Bool).unwrap_or(Value::Null));
         out.insert(
@@ -1021,7 +1009,10 @@ impl Rejestr {
         } else {
             format!("{kod}{}", crate::utajnij(&ogon))
         };
-        out.insert("kod".to_owned(), Value::String(ostatnie_znaki(&tekst, KOD_MIGAWKA_MAKS)));
+        out.insert(
+            "kod".to_owned(),
+            Value::String(ostatnie_znaki(&tekst, KOD_MIGAWKA_MAKS)),
+        );
         out
     }
 
@@ -1081,11 +1072,7 @@ impl Rejestr {
             out.insert("tekst_dotad".to_owned(), Value::String(tekst_dotad.clone()));
             let kroki: Vec<Value> = match dz {
                 Some(d) => d.kroki.iter().map(|k| Value::Object(self.z_kodem(d, k))).collect(),
-                None => p
-                    .get("kroki")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
+                None => p.get("kroki").and_then(Value::as_array).cloned().unwrap_or_default(),
             };
             out.insert("kroki_dotad".to_owned(), Value::Array(kroki));
             out.insert(
@@ -1130,12 +1117,7 @@ impl Rejestr {
         self.widok_z(&st, p, tekst)
     }
 
-    fn zaznacz_ciecie_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        pid: &str,
-        wpis: &Map<String, Value>,
-    ) {
+    fn zaznacz_ciecie_wew(&self, st: &mut StanWewnetrzny, pid: &str, wpis: &Map<String, Value>) {
         let Some(dz) = st.dzienniki.get_mut(pid) else {
             return;
         };
@@ -1174,18 +1156,13 @@ impl Rejestr {
         }
         let mut out = Map::new();
         out.insert("id".to_owned(), Value::String(pid));
-        out.insert(
-            "watek_id".to_owned(),
-            p.get("watek_id").cloned().unwrap_or(Value::Null),
-        );
+        out.insert("watek_id".to_owned(), p.get("watek_id").cloned().unwrap_or(Value::Null));
         out.insert("agent".to_owned(), p.get("agent").cloned().unwrap_or(Value::Null));
         for (k, v) in dane {
             out.insert(k, v);
         }
         let wid = jako_tekst(p.get("watek_id"));
-        self.wewn
-            .hub
-            .nadaj(typ, Value::Object(out), Some(wid.as_str()));
+        self.wewn.hub.nadaj(typ, Value::Object(out), Some(wid.as_str()));
     }
 
     fn nadaj(&self, p: &Map<String, Value>, typ: &str, dane: Map<String, Value>) {
@@ -1209,12 +1186,12 @@ impl Rejestr {
         self.nadaj_stan_wew(&mut st, p);
     }
 
-    fn flush_delta_wew(&self, st: &mut StanWewnetrzny, pid: &str, gen: Option<u64>) {
+    fn flush_delta_wew(&self, st: &mut StanWewnetrzny, pid: &str, generacja: Option<u64>) {
         let tekst = {
             let Some(dz) = st.dzienniki.get_mut(pid) else {
                 return;
             };
-            if let Some(g) = gen {
+            if let Some(g) = generacja {
                 if dz.delta_gen != g || !dz.zaplanowana {
                     return;
                 }
@@ -1236,9 +1213,9 @@ impl Rejestr {
         }
     }
 
-    fn flush_delta(&self, pid: &str, gen: Option<u64>) {
+    fn flush_delta(&self, pid: &str, generacja: Option<u64>) {
         let mut st = self.stan_lock();
-        self.flush_delta_wew(&mut st, pid, gen);
+        self.flush_delta_wew(&mut st, pid, generacja);
     }
 
     fn wyslij_delte(&self, pid: &str) {
@@ -1246,7 +1223,7 @@ impl Rejestr {
     }
 
     fn zaplanuj_delte_wew(&self, st: &mut StanWewnetrzny, pid: &str) {
-        let gen = {
+        let generacja = {
             let Some(dz) = st.dzienniki.get_mut(pid) else {
                 return;
             };
@@ -1262,10 +1239,10 @@ impl Rejestr {
         if let Ok(handle) = Handle::try_current() {
             handle.spawn(async move {
                 tokio::time::sleep(Duration::from_secs_f64(DELTA_S)).await;
-                rej.flush_delta(&pid, Some(gen));
+                rej.flush_delta(&pid, Some(generacja));
             });
         } else {
-            self.flush_delta_wew(st, &pid, Some(gen));
+            self.flush_delta_wew(st, &pid, Some(generacja));
         }
     }
 
@@ -1315,8 +1292,7 @@ impl Rejestr {
         if stary == "kolejka"
             && TRZYMANE.contains(&powod_stary.as_str())
             && !zwolnij
-            && (stan == "wysylanie"
-                || (stan == "kolejka" && !powod.is_some_and(|x| TRZYMANE.contains(&x))))
+            && (stan == "wysylanie" || (stan == "kolejka" && !powod.is_some_and(|x| TRZYMANE.contains(&x))))
         {
             return biezacy;
         }
@@ -1346,7 +1322,7 @@ impl Rejestr {
                 }
             }
         }
-        self.przejdz_po_zmianie(db, st, &pid, &biezacy, &stary, stan, powod, zm)
+        self.przejdz_po_zmianie(db, st, &pid, &biezacy, &stary, powod, zm)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1357,7 +1333,6 @@ impl Rejestr {
         pid: &str,
         biezacy: &Map<String, Value>,
         stary: &str,
-        stan: &str,
         powod: Option<&str>,
         zm: Map<String, Value>,
     ) -> Map<String, Value> {
@@ -1459,10 +1434,7 @@ impl Rejestr {
             .into_iter()
             .filter(|p| jako_tekst(p.get("zrodlo")) != "nadzor")
             .collect();
-        let status = if aktywne
-            .iter()
-            .any(|p| jako_tekst(p.get("stan")) == "czeka_na_zgode")
-        {
+        let status = if aktywne.iter().any(|p| jako_tekst(p.get("stan")) == "czeka_na_zgode") {
             "czeka"
         } else if !aktywne.is_empty() {
             "pracuje"
@@ -1493,8 +1465,7 @@ impl Rejestr {
         let Some(biezacy) = biezacy else {
             return (*p).clone();
         };
-        if jako_tekst(biezacy.get("stan")) != "kolejka"
-            || TRZYMANE.contains(&jako_tekst(biezacy.get("powod")).as_str())
+        if jako_tekst(biezacy.get("stan")) != "kolejka" || TRZYMANE.contains(&jako_tekst(biezacy.get("powod")).as_str())
         {
             return biezacy;
         }
@@ -1506,20 +1477,14 @@ impl Rejestr {
 
     fn do_pracy_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> Map<String, Value> {
         match jako_tekst(p.get("stan")).as_str() {
-            "przyjety" | "czeka_na_ture" => {
-                self.przejdz_wew(st, p, "pracuje", None, false, Map::new())
-            }
+            "przyjety" | "czeka_na_ture" => self.przejdz_wew(st, p, "pracuje", None, false, Map::new()),
             "czeka_na_zgode" => self.po_zgodzie_wew(st, p),
             _ => (*p).clone(),
         }
     }
 
     fn po_zgodzie_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> Map<String, Value> {
-        let z = p
-            .get("zgoda")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let z = p.get("zgoda").and_then(Value::as_object).cloned().unwrap_or_default();
         let wygasla = z.get("wygasla").is_some_and(prawdziwa);
         let rid = jako_tekst(z.get("request_id"));
         let wygasa_at = jako_f64(z.get("wygasa_at"));
@@ -1532,11 +1497,7 @@ impl Rejestr {
         {
             return self.wygas_wew(st, p);
         }
-        let zgoda = if wygasla {
-            Value::Object(z)
-        } else {
-            Value::Null
-        };
+        let zgoda = if wygasla { Value::Object(z) } else { Value::Null };
         let pola = mapa_z_pol(vec![("zgoda", zgoda)]);
         self.przejdz_wew(st, p, "pracuje", None, false, pola)
     }
@@ -1557,11 +1518,8 @@ impl Rejestr {
             .and_then(Value::as_f64)
             .filter(|t| *t != 0.0)
             .unwrap_or_else(zegar);
-        let etykieta = hq_hq_core::tool_label(
-            &nazwa,
-            &json!({"command": &podglad, "path": &podglad}),
-        )
-        .unwrap_or_else(|_| Value::Object(Map::new()));
+        let etykieta = hq_hq_core::tool_label(&nazwa, &json!({"command": &podglad, "path": &podglad}))
+            .unwrap_or_else(|_| Value::Object(Map::new()));
         let verb = etykieta
             .get("verb")
             .filter(|v| prawdziwa(v))
@@ -1665,11 +1623,7 @@ impl Rejestr {
             if let Some(k) = dz.krok_mut(id) {
                 k.remove("trwa");
                 if !ogon.is_empty() {
-                    let stary = k
-                        .get("komentarz")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                    let stary = k.get("komentarz").and_then(Value::as_str).unwrap_or("").to_owned();
                     let nowy = ostatnie_znaki(&crate::utajnij(&format!("{stary}{ogon}")), MYSL_MAKS);
                     k.insert("komentarz".to_owned(), Value::String(nowy));
                 }
@@ -1766,19 +1720,16 @@ impl Rejestr {
                 kid
             } else {
                 let zajete: HashSet<String> = dz.sloty.values().cloned().collect();
-                let id = dz
-                    .generowane
-                    .get(&nazwa)
-                    .and_then(|q| {
-                        q.iter().copied().find(|id| {
-                            dz.kroki
-                                .iter()
-                                .find(|k| id_kroku(k) == Some(*id))
-                                .and_then(|k| k.get("kid"))
-                                .and_then(Value::as_str)
-                                .is_some_and(|kid| !zajete.contains(kid))
-                        })
-                    });
+                let id = dz.generowane.get(&nazwa).and_then(|q| {
+                    q.iter().copied().find(|id| {
+                        dz.kroki
+                            .iter()
+                            .find(|k| id_kroku(k) == Some(*id))
+                            .and_then(|k| k.get("kid"))
+                            .and_then(Value::as_str)
+                            .is_some_and(|kid| !zajete.contains(kid))
+                    })
+                });
                 let Some(id) = id else {
                     return;
                 };
@@ -1826,27 +1777,21 @@ impl Rejestr {
         if !sciezka.is_empty() {
             let zmiana = {
                 let dz = st.dziennik(&pid);
-                let Some(k) = dz.kroki.iter_mut().rev().find(|k| {
-                    k.get("kid").and_then(Value::as_str) == Some(kid.as_str())
-                }) else {
+                let Some(k) = dz
+                    .kroki
+                    .iter_mut()
+                    .rev()
+                    .find(|k| k.get("kid").and_then(Value::as_str) == Some(kid.as_str()))
+                else {
                     return;
                 };
-                if !k.get("generuje").is_some_and(prawdziwa)
-                    || k.get("detail").is_some_and(prawdziwa)
-                {
+                if !k.get("generuje").is_some_and(prawdziwa) || k.get("detail").is_some_and(prawdziwa) {
                     return;
                 }
-                let nazwa_k = k
-                    .get("narzedzie")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let nazwa_k = k.get("narzedzie").and_then(Value::as_str).unwrap_or("");
                 let opis = hq_hq_core::tool_label(nazwa_k, &json!({"path": &sciezka}))
                     .ok()
-                    .and_then(|e| {
-                        e.get("detail")
-                            .filter(|v| prawdziwa(v))
-                            .map(hq_rozmowy::tekst_z_value)
-                    })
+                    .and_then(|e| e.get("detail").filter(|v| prawdziwa(v)).map(hq_rozmowy::tekst_z_value))
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| sciezka.clone());
                 k.insert("detail".to_owned(), Value::String(skroc(&opis, 140)));
@@ -1910,11 +1855,7 @@ impl Rejestr {
     }
 
     fn zdarzenie_wew(&self, st: &mut StanWewnetrzny, pid: &str, ev: &Value) -> bool {
-        let typ = ev
-            .get("event")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let typ = ev.get("event").and_then(Value::as_str).unwrap_or("").to_owned();
         if typ == "tool.args" || typ == "run.tempo" {
             let Some(p) = self.przebieg(pid) else {
                 return true;
@@ -1939,9 +1880,10 @@ impl Rejestr {
             "message.delta" | "reasoning.delta" | "omp.mysl_delta" | "tool.output"
         );
         let p_wczyt = if delta_ev {
-            let strumien = self.db().ok().and_then(|db| {
-                db.przebieg_strumienia(db.polaczenie(), pid).ok().flatten()
-            });
+            let strumien = self
+                .db()
+                .ok()
+                .and_then(|db| db.przebieg_strumienia(db.polaczenie(), pid).ok().flatten());
             match strumien {
                 Some(sp) if jako_tekst(sp.get("stan")) == "pracuje" => Some(sp),
                 Some(_) => self.przebieg(pid),
@@ -1985,18 +1927,13 @@ impl Rejestr {
             ma_postep
         };
         if wyczyscic_postep {
-            let dane = mapa_z_pol(vec![
-                ("ostatnie_at", liczba(ts)),
-                ("postep", Value::Null),
-            ]);
+            let dane = mapa_z_pol(vec![("ostatnie_at", liczba(ts)), ("postep", Value::Null)]);
             self.nadaj_wew(st, &p, "przebieg.postep", dane);
         }
         if typ == "message.delta" {
             p = self.do_pracy_wew(st, &p);
             let surowy = jako_tekst(ev.get("delta"));
-            if !surowy.is_empty()
-                && st.dzienniki.get(pid).and_then(|d| d.mysl).is_some()
-            {
+            if !surowy.is_empty() && st.dzienniki.get(pid).and_then(|d| d.mysl).is_some() {
                 self.zamknij_mysl_wew(st, &p, None);
             }
             let mut tekst = surowy;
@@ -2076,11 +2013,7 @@ impl Rejestr {
                         if let Some(k) = dz.krok_mut(id) {
                             kid = k.get("kid").and_then(Value::as_str).unwrap_or("").to_owned();
                             if !tekst.is_empty() {
-                                let stary = k
-                                    .get("komentarz")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_owned();
+                                let stary = k.get("komentarz").and_then(Value::as_str).unwrap_or("").to_owned();
                                 k.insert(
                                     "komentarz".to_owned(),
                                     Value::String(ostatnie_znaki(&format!("{stary}{tekst}"), MYSL_MAKS)),
@@ -2183,10 +2116,12 @@ impl Rejestr {
             if let Some(id) = istniejacy {
                 let (kid, ts0) = {
                     let dz = st.dzienniki.get(pid);
-                    let k = dz
-                        .and_then(|d| d.kroki.iter().rev().find(|k| id_kroku(k) == Some(id)));
+                    let k = dz.and_then(|d| d.kroki.iter().rev().find(|k| id_kroku(k) == Some(id)));
                     (
-                        k.and_then(|k| k.get("kid")).and_then(Value::as_str).unwrap_or("").to_owned(),
+                        k.and_then(|k| k.get("kid"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
                         k.and_then(|k| k.get("ts")).cloned().unwrap_or(Value::Null),
                     )
                 };
@@ -2345,11 +2280,7 @@ impl Rejestr {
                 let mut kid = String::new();
                 if let Some(k) = dz.krok_mut(id) {
                     kid = k.get("kid").and_then(Value::as_str).unwrap_or("").to_owned();
-                    let stary = k
-                        .get("komentarz")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
+                    let stary = k.get("komentarz").and_then(Value::as_str).unwrap_or("").to_owned();
                     k.insert(
                         "komentarz".to_owned(),
                         Value::String(ostatnie_znaki(&format!("{stary}{tekst}"), MYSL_MAKS)),
@@ -2358,10 +2289,7 @@ impl Rejestr {
                 kid
             };
             if !kid.is_empty() {
-                let dane = mapa_z_pol(vec![
-                    ("kid", Value::String(kid)),
-                    ("tekst", Value::String(tekst)),
-                ]);
+                let dane = mapa_z_pol(vec![("kid", Value::String(kid)), ("tekst", Value::String(tekst))]);
                 self.nadaj_wew(st, &p, "przebieg.krokd", dane);
             }
         } else if typ == "omp.mysl" {
@@ -2383,9 +2311,7 @@ impl Rejestr {
             if zgodny && st.dzienniki.get(pid).and_then(|d| d.mysl).is_some() {
                 self.zamknij_mysl_wew(st, &p, Some(tekst.as_str()));
             } else if !tekst.is_empty() {
-                let ts = od
-                    .or_else(|| float_z(ev.get("timestamp")))
-                    .unwrap_or_else(zegar);
+                let ts = od.or_else(|| float_z(ev.get("timestamp"))).unwrap_or_else(zegar);
                 self.krok_mysli_wew(st, &p, ts, &tekst, false);
             }
         } else if typ.starts_with("subagent.") {
@@ -2400,11 +2326,7 @@ impl Rejestr {
             ]);
             self.nadaj_wew(st, &p, "przebieg.podagent", dane);
         } else if typ == "approval.request" {
-            let komentarz = st
-                .dzienniki
-                .get(pid)
-                .map(|d| d.komentarz.clone())
-                .unwrap_or_default();
+            let komentarz = st.dzienniki.get(pid).map(|d| d.komentarz.clone()).unwrap_or_default();
             let _ = self.prosba_o_zgode_wew(st, &p, ev, &komentarz);
         } else if typ == "approval.responded" {
             let rid = jako_tekst(ev.get("request_id"));
@@ -2414,9 +2336,7 @@ impl Rejestr {
                 .and_then(|z| z.get("request_id"))
                 .map(|v| hq_rozmowy::tekst_z_value(v))
                 .unwrap_or_default();
-            if jako_tekst(p.get("stan")) == "czeka_na_zgode"
-                && (rid.is_empty() || rid == biezacy_rid)
-            {
+            if jako_tekst(p.get("stan")) == "czeka_na_zgode" && (rid.is_empty() || rid == biezacy_rid) {
                 let pola = mapa_z_pol(vec![("zgoda", Value::Null)]);
                 let _ = self.przejdz_wew(st, &p, "pracuje", None, false, pola);
             }
@@ -2515,14 +2435,10 @@ impl Rejestr {
         }
         let od = float_z(ev.get("timestamp")).filter(|v| *v != 0.0).unwrap_or_else(zegar);
         let wybory: Vec<Value> = match ev.get("choices") {
-            Some(Value::Array(a)) if !a.is_empty() => a
-                .iter()
-                .map(|v| Value::String(hq_rozmowy::tekst_z_value(v)))
-                .collect(),
-            _ => vec![
-                Value::String("once".to_owned()),
-                Value::String("deny".to_owned()),
-            ],
+            Some(Value::Array(a)) if !a.is_empty() => {
+                a.iter().map(|v| Value::String(hq_rozmowy::tekst_z_value(v))).collect()
+            }
+            _ => vec![Value::String("once".to_owned()), Value::String("deny".to_owned())],
         };
         let agent = jako_tekst(p.get("agent"));
         let wygasa_at = od + self.czas_zgody(&agent);
@@ -2558,11 +2474,7 @@ impl Rejestr {
     }
 
     fn wygas_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> Map<String, Value> {
-        let mut z = p
-            .get("zgoda")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let mut z = p.get("zgoda").and_then(Value::as_object).cloned().unwrap_or_default();
         let rid = jako_tekst(z.get("request_id"));
         if !rid.is_empty() && st.odpowiedziane.contains(&rid) {
             return (*p).clone();
@@ -2580,7 +2492,10 @@ impl Rejestr {
         };
         let dane = mapa_z_pol(vec![("zgoda", Value::Object(z))]);
         self.nadaj_wew(st, &p2, "przebieg.zgoda", dane);
-        self.loguj(&format!("jarvo-hq: przebieg {}: czas na zgodę minął", jako_tekst(p2.get("id"))));
+        self.loguj(&format!(
+            "jarvo-hq: przebieg {}: czas na zgodę minął",
+            jako_tekst(p2.get("id"))
+        ));
         p2
     }
 
@@ -2642,10 +2557,7 @@ impl Rejestr {
                 break;
             }
             if let Some(reszta) = bez.strip_prefix("provider:") {
-                return reszta
-                    .trim()
-                    .trim_matches(|c| c == '"' || c == '\'')
-                    .to_lowercase();
+                return reszta.trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
             }
         }
         String::new()
@@ -2709,13 +2621,7 @@ impl Rejestr {
         !lista.is_empty()
     }
 
-    fn aktywnosc_po_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        p: &Map<String, Value>,
-        stan: &str,
-        dz_tekst: Option<&str>,
-    ) {
+    fn aktywnosc_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, stan: &str, dz_tekst: Option<&str>) {
         let nazwy = self.nazwy_agentow();
         let agent = jako_tekst(p.get("agent"));
         let nazwa = nazwy.get(&agent).cloned().unwrap_or_else(|| agent.clone());
@@ -2723,7 +2629,11 @@ impl Rejestr {
             "gotowe" => {
                 let t = TAGI_PODGLADU_RE.replace_all(dz_tekst.unwrap_or(""), "");
                 let t = t.trim();
-                if t.is_empty() { "gotowe".to_owned() } else { t.to_owned() }
+                if t.is_empty() {
+                    "gotowe".to_owned()
+                } else {
+                    t.to_owned()
+                }
             }
             "blad" => format!(
                 "błąd: {}",
@@ -2742,11 +2652,7 @@ impl Rejestr {
             return;
         };
         let podglad = format!("{nazwa}: {tekst}");
-        let status = if stan == "blad" {
-            Some("blad".to_owned())
-        } else {
-            None
-        };
+        let status = if stan == "blad" { Some("blad".to_owned()) } else { None };
         let w = z_k(|k| {
             db.aktywnosc(
                 k,
@@ -2821,8 +2727,7 @@ impl Rejestr {
                 pola.insert("zgoda".to_owned(), Value::Null);
             }
         }
-        let zatrzymywany =
-            jako_tekst(p2.get("stan")) == "zatrzymywanie" || jako_prawda(p2.get("stop_lokalny"));
+        let zatrzymywany = jako_tekst(p2.get("stan")) == "zatrzymywanie" || jako_prawda(p2.get("stop_lokalny"));
         let p2 = self.przejdz_wew(st, &p2, stan, None, false, pola);
         if jako_tekst(p2.get("stan")) != stan {
             return Some(p2);
@@ -2892,20 +2797,11 @@ impl Rejestr {
             return None;
         }
         let status = st_txt(status_map, "status");
-        let mut stan = "";
+        let mut stan;
         let mut blad: Option<Value> = None;
-        let powod_v = status_map
-            .get("turn_exit_reason")
-            .cloned()
-            .filter(|v| !v.is_null());
-        let powod_str = powod_v
-            .as_ref()
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
-        let powod_opt = powod_v
-            .as_ref()
-            .filter(|v| !v.is_null())
-            .map(hq_rozmowy::tekst_z_value);
+        let powod_v = status_map.get("turn_exit_reason").cloned().filter(|v| !v.is_null());
+        let powod_str = powod_v.as_ref().map(hq_rozmowy::tekst_z_value).unwrap_or_default();
+        let powod_opt = powod_v.as_ref().filter(|v| !v.is_null()).map(hq_rozmowy::tekst_z_value);
         if status == "completed" {
             stan = "gotowe";
         } else if status == "failed" {
@@ -2913,15 +2809,8 @@ impl Rejestr {
             let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
             let dostawca = self.dostawca_przebiegu(&p);
             let (model, adres) = self.lokalny_kontekst(&p);
-            let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str())).or_else(|| {
-                blad_uwierzytelnienia(
-                    &surowy,
-                    Some(powod_str.as_str()),
-                    &dostawca,
-                    &model,
-                    &adres,
-                )
-            });
+            let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
+                .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dostawca, &model, &adres));
             let klucz = if let Some(i) = powod_str.find('(') {
                 let po = &powod_str[i..];
                 match po.find('\n') {
@@ -2937,8 +2826,13 @@ impl Rejestr {
                 .map(|d| (d.liczba_krokow, d.tekst.clone()))
                 .unwrap_or((0, String::new()));
             let output_pusty = st_txt(status_map, "output").trim().is_empty();
-            let bez_odp = ["max_iterations", "max_iterations_reached", "iteration_budget", "iteration_budget_exhausted"]
-                .contains(&klucz.as_str());
+            let bez_odp = [
+                "max_iterations",
+                "max_iterations_reached",
+                "iteration_budget",
+                "iteration_budget_exhausted",
+            ]
+            .contains(&klucz.as_str());
             let zrodlo = jako_tekst(p.get("zrodlo"));
             let budzenie = czy_budzenie(&p);
             if let Some(b) = b_auth {
@@ -2968,10 +2862,7 @@ impl Rejestr {
             } else if PRZYCZYNY.iter().any(|(k, _)| *k == klucz.as_str()) {
                 blad = Some(Value::Object(mapa_z_pol(vec![
                     ("kod", Value::String("model".to_owned())),
-                    (
-                        "komunikat",
-                        Value::String(przyczyna(Some(klucz.as_str())).to_owned()),
-                    ),
+                    ("komunikat", Value::String(przyczyna(Some(klucz.as_str())).to_owned())),
                     ("szczegoly", Value::String(surowy.clone())),
                 ])));
             } else if (klucz.is_empty() || klucz == "unknown")
@@ -2994,10 +2885,7 @@ impl Rejestr {
                 ])));
             }
             if let Some(Value::Object(m)) = &mut blad {
-                m.insert(
-                    "powod_hermesa".to_owned(),
-                    powod_v.clone().unwrap_or(Value::Null),
-                );
+                m.insert("powod_hermesa".to_owned(), powod_v.clone().unwrap_or(Value::Null));
             }
         } else if status == "cancelled" {
             stan = if jako_prawda(p.get("stop_lokalny")) {
@@ -3030,11 +2918,7 @@ impl Rejestr {
                 odpowiedz = w.trim().to_owned();
             }
         }
-        if stan == "gotowe"
-            && odpowiedz.is_empty()
-            && jako_tekst(p.get("zrodlo")) != "nadzor"
-            && !czy_budzenie(&p)
-        {
+        if stan == "gotowe" && odpowiedz.is_empty() && jako_tekst(p.get("zrodlo")) != "nadzor" && !czy_budzenie(&p) {
             let profil = self.profil_bramy(&p);
             let mut jest_w_sesji = false;
             if let Some(mid) = p.get("user_msg_id").filter(|v| prawdziwa(v)).and_then(Value::as_i64) {
@@ -3053,15 +2937,8 @@ impl Rejestr {
                 let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
                 let dost = self.dostawca_przebiegu(&p);
                 let (model, adres) = self.lokalny_kontekst(&p);
-                let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str())).or_else(|| {
-                    blad_uwierzytelnienia(
-                        &surowy,
-                        Some(powod_str.as_str()),
-                        &dost,
-                        &model,
-                        &adres,
-                    )
-                });
+                let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
+                    .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dost, &model, &adres));
                 stan = "blad";
                 blad = Some(b_auth.unwrap_or_else(|| {
                     let mut m = Map::new();
@@ -3136,11 +3013,7 @@ Settings › Model."
             .map(|d| (d.liczba_krokow, d.tekst.clone()))
             .unwrap_or((0, String::new()));
         let ma_ponowienie = jako_prawda(p2.get("ponowienie_z"));
-        if stan == "blad"
-            && blad_kod == "bez_odpowiedzi"
-            && !ma_ponowienie
-            && tura_tla(&p2).is_empty()
-        {
+        if stan == "blad" && blad_kod == "bez_odpowiedzi" && !ma_ponowienie && tura_tla(&p2).is_empty() {
             self.loguj(&format!(
                 "jarvo-hq: przebieg {pid}: koniec po krokach bez odpowiedzi, proszę agenta o odpowiedź"
             ));
@@ -3270,9 +3143,7 @@ fn tekst_steera(tresc: &str) -> String {
     if t.starts_with(otwarcie) && t.ends_with(zamkniecie) {
         let reszta = t.split_once('\n').map_or("", |(_, r)| r);
         if reszta.len() >= zamkniecie.len() {
-            return reszta[..reszta.len() - zamkniecie.len()]
-                .trim_matches('\n')
-                .to_owned();
+            return reszta[..reszta.len() - zamkniecie.len()].trim_matches('\n').to_owned();
         }
     }
     t.to_owned()
@@ -3292,9 +3163,7 @@ fn dopisek_w_steerze(tresc: &str, tekst: &str) -> bool {
     if linie.len() < szukane.len() {
         return false;
     }
-    linie
-        .windows(szukane.len())
-        .any(|okno| okno == szukane.as_slice())
+    linie.windows(szukane.len()).any(|okno| okno == szukane.as_slice())
 }
 
 impl Rejestr {
@@ -3362,10 +3231,7 @@ AND timestamp >= ? ORDER BY id"
         let mut rows = stmt.query(params_from_iter(args)).ok()?;
         while let Ok(Some(row)) = rows.next() {
             let id: i64 = row.get(0).unwrap_or(0);
-            let raw = row
-                .get_ref(1)
-                .map(sql_tekst)
-                .unwrap_or_default();
+            let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
             let tekst = bez_kontekstu_tury(&tresc_wiersza(&raw)).to_owned();
             if sha256_hex(tekst.as_bytes()) == sha {
                 return Some(id);
@@ -3458,10 +3324,7 @@ WHERE session_id IN ({miejsca})"
             return (0, 0);
         };
         match rows.next() {
-            Ok(Some(row)) => (
-                row.get::<_, i64>(0).unwrap_or(0),
-                row.get::<_, i64>(1).unwrap_or(0),
-            ),
+            Ok(Some(row)) => (row.get::<_, i64>(0).unwrap_or(0), row.get::<_, i64>(1).unwrap_or(0)),
             _ => (0, 0),
         }
     }
@@ -3524,11 +3387,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         if payload_get(q, "klucz_dopisz").is_some_and(prawdziwa) {
             return false;
         }
-        let Some(wpis_id) = q
-            .get("wpis_id")
-            .filter(|v| prawdziwa(v))
-            .and_then(Value::as_str)
-        else {
+        let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) else {
             return false;
         };
         let Ok(db) = self.db() else {
@@ -3614,11 +3473,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         let db = self
             .db()
             .map_err(|e| self.blad_bramy_wewnetrzny(&format!("baza: {}", e.0)))?;
-        let watek = db
-            .watek(db.polaczenie(), &wid)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        let watek = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
         let nazwy = self.nazwy_agentow();
         let nazwa = nazwy.get(&agent).cloned().unwrap_or_else(|| agent.clone());
         let tytul_surowy = watek
@@ -3629,12 +3484,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         let tytul = zwiniety(&tytul_surowy, 60);
         if profil == PROFIL_LEKKI {
             let sesje = db
-                .sesje_watku(
-                    db.polaczenie(),
-                    &wid,
-                    Some(PROFIL_LEKKI),
-                    Some(rola.as_str()),
-                )
+                .sesje_watku(db.polaczenie(), &wid, Some(PROFIL_LEKKI), Some(rola.as_str()))
                 .unwrap_or_default();
             if let Some(ostatnia) = sesje.last() {
                 let sid = jako_tekst(ostatnia.get("sesja_id"));
@@ -3649,22 +3499,8 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             };
             let sid = format!("{baza}-lekki-{WERSJA_LEKKIEJ}");
             let tytul_s = format!("Jarvo · {tytul} · {nazwa} · lekki");
-            self.wewn
-                .brama
-                .utworz_sesje(PROFIL_LEKKI, &sid, &tytul_s)
-                .await?;
-            let _ = z_k(|k| {
-                db.dodaj_sesje_profilu(
-                    k,
-                    &wid,
-                    PROFIL_LEKKI,
-                    &sid,
-                    &rola,
-                    "start",
-                    None,
-                    false,
-                )
-            });
+            self.wewn.brama.utworz_sesje(PROFIL_LEKKI, &sid, &tytul_s).await?;
+            let _ = z_k(|k| db.dodaj_sesje_profilu(k, &wid, PROFIL_LEKKI, &sid, &rola, "start", None, false));
             self.przypnij(PROFIL_LEKKI, &sid).await;
             return Ok(sid);
         }
@@ -3687,22 +3523,8 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 let sid = format!("{baza}_n{}", losowy_hex(3));
                 let ogon = ostatnie_znaki(&sid, 6);
                 let tytul_s = format!("Jarvo · {tytul} · {nazwa} · sesja panelu {ogon}");
-                self.wewn
-                    .brama
-                    .utworz_sesje(&agent, &sid, &tytul_s)
-                    .await?;
-                let _ = z_k(|k| {
-                    db.ustaw_sesje(
-                        k,
-                        &wid,
-                        &agent,
-                        &sid,
-                        &rola,
-                        "rotacja",
-                        Some(tip.as_str()),
-                        false,
-                    )
-                });
+                self.wewn.brama.utworz_sesje(&agent, &sid, &tytul_s).await?;
+                let _ = z_k(|k| db.ustaw_sesje(k, &wid, &agent, &sid, &rola, "rotacja", Some(tip.as_str()), false));
                 self.przypnij(&agent, &sid).await;
                 return Ok(sid);
             }
@@ -3720,10 +3542,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             "Jarvo · {tytul} · {nazwa}{}",
             if rola == "nadzor" { " · nadzór" } else { "" }
         );
-        self.wewn
-            .brama
-            .utworz_sesje(&agent, &sid, &tytul_s)
-            .await?;
+        self.wewn.brama.utworz_sesje(&agent, &sid, &tytul_s).await?;
         let _ = z_k(|k| db.ustaw_sesje(k, &wid, &agent, &sid, &rola, "start", None, false));
         self.przypnij(&agent, &sid).await;
         Ok(sid)
@@ -3731,10 +3550,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
 
     fn wejscie(&self, p: &Map<String, Value>) -> Result<Value, io::Error> {
         let payload = payload_map(p);
-        let tekst = payload
-            .get("tekst")
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
+        let tekst = payload.get("tekst").map(hq_rozmowy::tekst_z_value).unwrap_or_default();
         let obrazy: Vec<Value> = if payload.get("wprost").is_some_and(prawdziwa) {
             payload
                 .get("obrazy")
@@ -3790,19 +3606,12 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         czat: bool,
     ) -> (Vec<Value>, Option<Value>) {
         let mut pozycje: Vec<Value> = Vec::new();
-        let wpisy = z_k(|k| {
-            db.wpisy(k, db.polaczenie(), wid, None, None, 10_000, None)
-        })
-        .unwrap_or_default();
+        let wpisy = z_k(|k| db.wpisy(k, db.polaczenie(), wid, None, None, 10_000, None)).unwrap_or_default();
         for w in wpisy {
             let ts = jako_f64(w.get("utworzony_at")).unwrap_or(0.0);
             let rodzaj = jako_tekst(w.get("rodzaj"));
             if rodzaj == "wlasciciel" {
-                let adresaci: Vec<Value> = w
-                    .get("adresaci")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
+                let adresaci: Vec<Value> = w.get("adresaci").and_then(Value::as_array).cloned().unwrap_or_default();
                 let tekst = w
                     .get("tekst")
                     .filter(|v| prawdziwa(v))
@@ -3812,11 +3621,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 let pliki: Vec<Value> = w
                     .get("zalaczniki")
                     .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|z| z.get("path").cloned())
-                            .collect()
-                    })
+                    .map(|a| a.iter().filter_map(|z| z.get("path").cloned()).collect())
                     .unwrap_or_default();
                 let obrazy: Vec<Value> = w
                     .get("obrazy")
@@ -3841,9 +3646,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                     .and_then(|d| d.get("typ"))
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                if ["dolaczyl", "kompresja", "komenda", "tryb_zmiana", "tryb_flota"]
-                    .contains(&typ)
-                {
+                if ["dolaczyl", "kompresja", "komenda", "tryb_zmiana", "tryb_flota"].contains(&typ) {
                     continue;
                 }
                 let mut m = Map::new();
@@ -3851,9 +3654,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 m.insert("rodzaj".to_owned(), Value::String("system".to_owned()));
                 m.insert(
                     "tekst".to_owned(),
-                    w.get("tekst")
-                        .cloned()
-                        .unwrap_or_else(|| Value::String(String::new())),
+                    w.get("tekst").cloned().unwrap_or_else(|| Value::String(String::new())),
                 );
                 m.insert("pliki".to_owned(), Value::Array(Vec::new()));
                 pozycje.push(Value::Object(m));
@@ -3876,9 +3677,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 pozycje.push(Value::Object(m));
             }
         }
-        let czlonkowie = db
-            .czlonkowie(db.polaczenie(), wid, None)
-            .unwrap_or_default();
+        let czlonkowie = db.czlonkowie(db.polaczenie(), wid, None).unwrap_or_default();
         let mut widziane: HashSet<(String, String, String)> = HashSet::new();
         for cz in czlonkowie {
             let agent = jako_tekst(cz.get("agent"));
@@ -3890,12 +3689,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 if r.is_empty() { "rozmowa".to_owned() } else { r }
             };
             let sesje = db
-                .sesje_watku(
-                    db.polaczenie(),
-                    wid,
-                    Some(agent.as_str()),
-                    Some(rola.as_str()),
-                )
+                .sesje_watku(db.polaczenie(), wid, Some(agent.as_str()), Some(rola.as_str()))
                 .unwrap_or_default();
             if sesje.is_empty() {
                 continue;
@@ -3972,16 +3766,12 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                 .ok()
                 .flatten()
                 .unwrap_or(Value::Null);
-            let aktywne = db
-                .przebiegi_watku(db.polaczenie(), wid, true)
-                .unwrap_or_default();
+            let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true).unwrap_or_default();
             let mut w_toku: Vec<String> = aktywne
                 .iter()
                 .filter(|q| {
                     let a = jako_tekst(q.get("agent"));
-                    a != agent_p
-                        && hq_rozmowy::STANY_W_LIMICIE
-                            .contains(&jako_tekst(q.get("stan")).as_str())
+                    a != agent_p && hq_rozmowy::STANY_W_LIMICIE.contains(&jako_tekst(q.get("stan")).as_str())
                 })
                 .map(|q| jako_tekst(q.get("agent")))
                 .collect();
@@ -4018,29 +3808,18 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         if !ma_cialo_sha {
             if rola == "rozmowa" {
                 let model = self.wybor_czlonka(&wid, &agent).map(Value::Object);
-                let stary = payload
-                    .get("model")
-                    .filter(|v| !v.is_null())
-                    .cloned();
+                let stary = payload.get("model").filter(|v| !v.is_null()).cloned();
                 if stary != model || jako_prawda(payload.get("zmiana_modelu")) {
                     payload.remove("zmiana_modelu");
                     payload.insert("model".to_owned(), model.unwrap_or(Value::Null));
                     if let Ok(Some(np)) = z_k(|k| {
-                        db.zmien_przebieg(
-                            k,
-                            pid,
-                            mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]),
-                        )
+                        db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]))
                     }) {
                         p = np;
                     }
                 }
             }
-            let watek = db
-                .watek(db.polaczenie(), &wid)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+            let watek = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
             let koord = watek
                 .get("koordynator")
                 .filter(|v| prawdziwa(v))
@@ -4063,18 +3842,11 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             if payload.get("tryb").and_then(Value::as_str) != Some(tryb.as_str()) {
                 payload.insert("tryb".to_owned(), Value::String(tryb.clone()));
                 if tryb == "lekki" {
-                    payload.insert(
-                        "tryb_powod".to_owned(),
-                        Value::String(linia_pl.to_owned()),
-                    );
+                    payload.insert("tryb_powod".to_owned(), Value::String(linia_pl.to_owned()));
                 }
-                if let Ok(Some(np)) = z_k(|k| {
-                    db.zmien_przebieg(
-                        k,
-                        pid,
-                        mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]),
-                    )
-                }) {
+                if let Ok(Some(np)) =
+                    z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload.clone()))])))
+                {
                     p = np;
                 }
             }
@@ -4111,9 +3883,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                         let mut dd = Map::new();
                         dd.insert("watek_id".to_owned(), Value::String(wid.clone()));
                         dd.insert("wpis".to_owned(), Value::Object(w));
-                        self.wewn
-                            .hub
-                            .nadaj("watek.wpis", Value::Object(dd), Some(wid.as_str()));
+                        self.wewn.hub.nadaj("watek.wpis", Value::Object(dd), Some(wid.as_str()));
                     }
                 }
                 if poprz != tryb {
@@ -4139,15 +3909,8 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             let wprost = !obrazy.is_empty() && self.obraz_wprost();
             let zlecenie = jako_tekst(p.get("zrodlo")) == "przekaz";
             let kod = hq_kontekst::kod().unwrap_or_default();
-            let watek_ctx = db
-                .watek(db.polaczenie(), &wid)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
-            let tryb_ctx = payload
-                .get("tryb")
-                .and_then(Value::as_str)
-                .unwrap_or("pelny");
+            let watek_ctx = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
+            let tryb_ctx = payload.get("tryb").and_then(Value::as_str).unwrap_or("pelny");
             let blok = if tryb_ctx == "lekki" || jako_prawda(watek_ctx.get("rozmowca")) {
                 String::new()
             } else {
@@ -4162,8 +3925,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                     jako_f64(czl.get("widzial_at")).unwrap_or(0.0)
                 };
                 let czat_ctx = jako_prawda(payload.get("czat"));
-                let (pozycje, koordynator) =
-                    self.zbuduj_pozycje_kontekstu(&db, &wid, &watek_ctx, &p, czat_ctx);
+                let (pozycje, koordynator) = self.zbuduj_pozycje_kontekstu(&db, &wid, &watek_ctx, &p, czat_ctx);
                 let nazwy: Map<String, Value> = self
                     .nazwy_agentow()
                     .into_iter()
@@ -4171,10 +3933,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                     .collect();
                 let nazwy_v = Value::Object(nazwy);
                 let pozycje_v = Value::Array(pozycje);
-                let wpis_id = p
-                    .get("wpis_id")
-                    .filter(|v| prawdziwa(v))
-                    .and_then(Value::as_str);
+                let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
                 let mut ot = ObiektyJson;
                 hq_kontekst::blok(
                     &mut ot,
@@ -4196,10 +3955,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             let mut payload2 = payload_map(&p);
             payload2.insert("tekst".to_owned(), Value::String(tekst.clone()));
             payload2.insert("wprost".to_owned(), Value::Bool(wprost));
-            let sha = hq_kontekst::payload_sha(
-                &tekst,
-                if wprost { obrazy.len() as i64 } else { 0 },
-            );
+            let sha = hq_kontekst::payload_sha(&tekst, if wprost { obrazy.len() as i64 } else { 0 });
             if let Ok(Some(np)) = z_k(|k| {
                 db.zmien_przebieg(
                     k,
@@ -4229,16 +3985,12 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                     let _ = z_k(|k| db.ustaw_meta(k, &klucz, &format!("{teraz}")));
                 }
             } else {
-                let _ = z_k(|k| {
-                    db.zmien_czlonka(k, &wid, &agent, &rola, Some(teraz), None, 0)
-                });
+                let _ = z_k(|k| db.zmien_czlonka(k, &wid, &agent, &rola, Some(teraz), None, 0));
             }
         }
         let payload = payload_map(&p);
         let tekst_ok = payload.get("tekst").is_some_and(prawdziwa);
-        let prosba_ok = payload
-            .get("prosba")
-            .is_some_and(|v| !v.is_null());
+        let prosba_ok = payload.get("prosba").is_some_and(|v| !v.is_null());
         if !tekst_ok && !prosba_ok {
             let blad = Value::Object(mapa_z_pol(vec![
                 ("kod", Value::String("brak_tresci".to_owned())),
@@ -4277,13 +4029,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             ("kod", Value::String("wewnetrzny".to_owned())),
             ("komunikat", Value::String("Wewnętrzny błąd aplikacji.".to_owned())),
         ]));
-        let _ = self.koniec(
-            self.przebieg(pid).as_ref(),
-            "blad",
-            Some(blad),
-            Pending::Nieznane,
-            None,
-        );
+        let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
     }
 
     async fn wyslij(&self, pid: &str) {
@@ -4321,13 +4067,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                             Value::String("Obraz z tej wiadomości zniknął z dysku.".to_owned()),
                         ),
                     ]));
-                    let _ = self.koniec(
-                        self.przebieg(pid).as_ref(),
-                        "blad",
-                        Some(blad),
-                        Pending::Nieznane,
-                        None,
-                    );
+                    let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
                 } else {
                     self.wyjatek_wysylki(pid, &e.to_string());
                 }
@@ -4344,18 +4084,12 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             let st = self.stan_lock();
             st.stop_ponowiony.contains(pid)
         };
-        if jako_prawda(p.get("stop_lokalny"))
-            && !p.get("wyslany_at").is_some_and(prawdziwa)
-            && !stop_ponowiony
-        {
+        if jako_prawda(p.get("stop_lokalny")) && !p.get("wyslany_at").is_some_and(prawdziwa) && !stop_ponowiony {
             let _ = self.koniec(Some(&p), "zatrzymane", None, Pending::Nieznane, None);
             return;
         }
         let payload = payload_map(&p);
-        let tryb = payload
-            .get("tryb")
-            .and_then(Value::as_str)
-            .unwrap_or("pelny");
+        let tryb = payload.get("tryb").and_then(Value::as_str).unwrap_or("pelny");
         let profil = self.profil_bramy(&p);
         let autor = p.get("autor").filter(|v| prawdziwa(v));
         let model = payload.get("model").filter(|v| prawdziwa(v));
@@ -4366,11 +4100,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         };
         let c = crate::brama::cialo(&sesja, &wejscie, autor, model, instrukcje);
         let sha = crate::brama::cialo_sha(&c);
-        if let Some(stary) = p
-            .get("cialo_sha")
-            .filter(|v| prawdziwa(v))
-            .and_then(Value::as_str)
-        {
+        if let Some(stary) = p.get("cialo_sha").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
             if !stary.is_empty() && stary != sha {
                 self.loguj(&format!(
                     "jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam"
@@ -4382,13 +4112,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                         Value::String("Wewnętrzny błąd aplikacji przy ponownym wysłaniu.".to_owned()),
                     ),
                 ]));
-                let _ = self.koniec(
-                    self.przebieg(pid).as_ref(),
-                    "blad",
-                    Some(blad),
-                    Pending::Nieznane,
-                    None,
-                );
+                let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
                 return;
             }
         }
@@ -4466,19 +4190,12 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         if e.kod == "limit" {
             let (pierwszy, nastepna) = {
                 let mut st = self.stan_lock();
-                let (mut pierwszy, oczekiwana) = st
-                    .pierwszy_429
-                    .get(pid)
-                    .copied()
-                    .unwrap_or((teraz, teraz));
+                let (mut pierwszy, oczekiwana) = st.pierwszy_429.get(pid).copied().unwrap_or((teraz, teraz));
                 if teraz - oczekiwana > PRZERWA_429_S {
                     pierwszy = teraz;
                 }
-                let nastepna = teraz
-                    + e.ponow_za.unwrap_or(1.0)
-                    + random_uniform01() * 0.5;
-                st.pierwszy_429
-                    .insert(pid.to_owned(), (pierwszy, nastepna));
+                let nastepna = teraz + e.ponow_za.unwrap_or(1.0) + random_uniform01() * 0.5;
+                st.pierwszy_429.insert(pid.to_owned(), (pierwszy, nastepna));
                 (pierwszy, nastepna)
             };
             if teraz - pierwszy > LIMIT_429_S {
@@ -4486,9 +4203,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                     ("kod", Value::String("limit_bramy".to_owned())),
                     (
                         "komunikat",
-                        Value::String(
-                            "Jarvo ma teraz za dużo pracy naraz, spróbuj za chwilę.".to_owned(),
-                        ),
+                        Value::String("Jarvo ma teraz za dużo pracy naraz, spróbuj za chwilę.".to_owned()),
                     ),
                 ]));
                 let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
@@ -4549,13 +4264,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         let surowy = skroc(&crate::utajnij(&e.komunikat), 300);
         let dostawca = self.dostawca_przebiegu(&p);
         let (model, adres) = self.lokalny_kontekst(&p);
-        if let Some(b) = blad_uwierzytelnienia(
-            &surowy,
-            e.typ.as_deref(),
-            &dostawca,
-            &model,
-            &adres,
-        ) {
+        if let Some(b) = blad_uwierzytelnienia(&surowy, e.typ.as_deref(), &dostawca, &model, &adres) {
             let _ = self.koniec(Some(&p), "blad", Some(b), Pending::Nieznane, None);
             return;
         }
@@ -4566,10 +4275,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         };
         let blad = Value::Object(mapa_z_pol(vec![
             ("kod", Value::String("odrzucone".to_owned())),
-            (
-                "komunikat",
-                Value::String(skroc(&crate::utajnij(&zrodlo), 300)),
-            ),
+            ("komunikat", Value::String(skroc(&crate::utajnij(&zrodlo), 300))),
         ]));
         let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
     }
@@ -4622,10 +4328,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
         if BRAMA_KONCOWE.contains(&status.as_str()) {
             let st_map = match self.wewn.brama.stan(&profil, &run_id).await {
                 Ok(s) => s,
-                Err(_) => Value::Object(mapa_z_pol(vec![(
-                    "status",
-                    Value::String(status.clone()),
-                )])),
+                Err(_) => Value::Object(mapa_z_pol(vec![("status", Value::String(status.clone()))])),
             };
             self.koniec_ze_statusu(Some(&p), &st_map);
             return;
@@ -4634,10 +4337,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
             self.stop_bramy(&p).await;
         }
         if odp.get("replayed").is_some_and(prawdziwa) && !matches!(status.as_str(), "started" | "queued") {
-            self.zmien(
-                &p,
-                mapa_z_pol(vec![("odlaczony", Value::Bool(true))]),
-            );
+            self.zmien(&p, mapa_z_pol(vec![("odlaczony", Value::Bool(true))]));
             self.odpytuj_start(pid);
             return;
         }
@@ -4844,9 +4544,7 @@ impl hq_kontekst::Obiekty for ObiektyJson {
     }
 
     fn iteruj(&mut self, o: &Value) -> Result<Vec<Value>, String> {
-        o.as_array()
-            .cloned()
-            .ok_or_else(|| format!("nie iteruje: {o}"))
+        o.as_array().cloned().ok_or_else(|| format!("nie iteruje: {o}"))
     }
 
     fn zawiera(&mut self, o: &Value, e: &Value) -> Result<bool, String> {
@@ -4943,11 +4641,7 @@ impl Rejestr {
             return out;
         };
         let tekst = match v {
-            Value::Array(a) => a
-                .iter()
-                .map(hq_rozmowy::tekst_z_value)
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Value::Array(a) => a.iter().map(hq_rozmowy::tekst_z_value).collect::<Vec<_>>().join("\n"),
             other if prawdziwa(other) => hq_rozmowy::tekst_z_value(other),
             _ => String::new(),
         };
@@ -4982,13 +4676,7 @@ impl Rejestr {
         out
     }
 
-    fn dopisane_po_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        p: &Map<String, Value>,
-        stan: &str,
-        pending: Pending,
-    ) {
+    fn dopisane_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, stan: &str, pending: Pending) {
         let pid = jako_tekst(p.get("id"));
         let wid = jako_tekst(p.get("watek_id"));
         {
@@ -5004,10 +4692,7 @@ impl Rejestr {
             .przebiegi_watku(db.polaczenie(), &wid, true)
             .unwrap_or_default()
             .into_iter()
-            .filter(|q| {
-                jako_tekst(q.get("stan")) == "dopisany"
-                    && jako_tekst(q.get("dopisany_do")) == pid
-            })
+            .filter(|q| jako_tekst(q.get("stan")) == "dopisany" && jako_tekst(q.get("dopisany_do")) == pid)
             .collect();
         if kandydaci.is_empty() {
             return;
@@ -5020,17 +4705,10 @@ impl Rejestr {
                 decyzje.insert(qid, "sprawdz".to_owned());
                 continue;
             }
-            if !st.w_locie.contains(&qid)
-                && !st.steer_wyslany.contains(&qid)
-                && !st.sprzed_startu.contains(&qid)
-            {
+            if !st.w_locie.contains(&qid) && !st.steer_wyslany.contains(&qid) && !st.sprzed_startu.contains(&qid) {
                 if self.steer_juz_w_state(q, p) {
                     st.steer_wyslany.insert(qid);
-                    if let Some(wpis_id) = q
-                        .get("wpis_id")
-                        .filter(|v| prawdziwa(v))
-                        .and_then(Value::as_str)
-                    {
+                    if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
                         if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
                             self.zaznacz_ciecie_wew(st, &pid, &wpis);
                         }
@@ -5113,9 +4791,7 @@ impl Rejestr {
             .filter(|v| prawdziwa(v))
             .map(hq_rozmowy::tekst_z_value)
             .and_then(|id| self.przebieg(&id));
-        if jako_tekst(q.get("stan")) == "dopisany"
-            && cel.as_ref().is_none_or(hq_rozmowy_koncowy)
-        {
+        if jako_tekst(q.get("stan")) == "dopisany" && cel.as_ref().is_none_or(hq_rozmowy_koncowy) {
             let q2 = self.dopisany_po_koncu_wew(st, &q, cel.as_ref());
             if jako_tekst(q2.get("stan")) != "dopisany" {
                 return q2;
@@ -5126,12 +4802,7 @@ impl Rejestr {
         q
     }
 
-    pub(crate) fn do_dopisania(
-        &self,
-        wid: &str,
-        agent: &str,
-        auto: bool,
-    ) -> (Option<Map<String, Value>>, String) {
+    pub(crate) fn do_dopisania(&self, wid: &str, agent: &str, auto: bool) -> (Option<Map<String, Value>>, String) {
         let Ok(db) = self.db() else {
             return (None, String::new());
         };
@@ -5181,9 +4852,7 @@ impl Rejestr {
             }
             return (Some(p), String::new());
         }
-        if matches!(stan.as_str(), "pracuje" | "czeka_na_ture" | "przyjety")
-            && p.get("run_id").is_some_and(prawdziwa)
-        {
+        if matches!(stan.as_str(), "pracuje" | "czeka_na_ture" | "przyjety") && p.get("run_id").is_some_and(prawdziwa) {
             return (Some(p), String::new());
         }
         (None, "wysylanie".to_owned())
@@ -5247,21 +4916,14 @@ impl Rejestr {
             (q2, powod, payload, tekst)
         };
         if let Ok(db) = self.db() {
-            if let Some(wpis_id) = q
-                .get("wpis_id")
-                .filter(|v| prawdziwa(v))
-                .and_then(Value::as_str)
-            {
+            if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
                 if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
                     self.zaznacz_ciecie(cel_id, &wpis);
                 }
             }
         }
         let cel = self.przebieg(cel_id);
-        if cel
-            .as_ref()
-            .is_some_and(|c| jako_tekst(c.get("zaplecze")) == "omp")
-        {
+        if cel.as_ref().is_some_and(|c| jako_tekst(c.get("zaplecze")) == "omp") {
             let wynik = self.omp_dopisz(&q, pid);
             let mut st = self.stan_lock();
             st.w_locie.remove(pid);
@@ -5282,14 +4944,7 @@ impl Rejestr {
                             ("wyslany_at", liczba(teraz)),
                             ("przyjety_at", liczba(teraz)),
                         ]);
-                        self.przejdz_wew(
-                            &mut st,
-                            &q_akt,
-                            "przyjety",
-                            Some("kolejka"),
-                            false,
-                            pola,
-                        )
+                        self.przejdz_wew(&mut st, &q_akt, "przyjety", Some("kolejka"), false, pola)
                     } else {
                         self.nadaj_stan_wew(&mut st, &q_akt);
                         q_akt
@@ -5304,10 +4959,7 @@ impl Rejestr {
                     let cel_akt = self.przebieg(cel_id);
                     let powod_rew = if cel_akt.as_ref().is_some_and(|c| {
                         jako_prawda(c.get("stop_lokalny"))
-                            || matches!(
-                                jako_tekst(c.get("stan")).as_str(),
-                                "zatrzymywanie" | "zatrzymane"
-                            )
+                            || matches!(jako_tekst(c.get("stan")).as_str(), "zatrzymywanie" | "zatrzymane")
                     }) {
                         "wstrzymane".to_owned()
                     } else {
@@ -5319,14 +4971,7 @@ impl Rejestr {
                     if klucz.is_some() {
                         pola.insert("payload".to_owned(), Value::Object(payload_orig));
                     }
-                    let _ = self.przejdz_wew(
-                        &mut st,
-                        &q_akt,
-                        "kolejka",
-                        Some(powod_rew.as_str()),
-                        false,
-                        pola,
-                    );
+                    let _ = self.przejdz_wew(&mut st, &q_akt, "kolejka", Some(powod_rew.as_str()), false, pola);
                     st.omp_wyslane.remove(pid);
                     drop(st);
                     self.obudz();
@@ -5360,9 +5005,8 @@ impl Rejestr {
                 Ok(self.po_steerze_wew(&mut st, &q_akt))
             }
             Err(e) => {
-                let niepewne = e.dotarlo
-                    || matches!(e.status, Some(200 | 201 | 202 | 408))
-                    || e.status.unwrap_or(0) >= 500;
+                let niepewne =
+                    e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
                     if let Some(dz) = st.dzienniki.get_mut(cel_id) {
@@ -5376,10 +5020,7 @@ impl Rejestr {
                 let cel_akt = self.przebieg(cel_id);
                 let powod_rew = if cel_akt.as_ref().is_some_and(|c| {
                     jako_prawda(c.get("stop_lokalny"))
-                        || matches!(
-                            jako_tekst(c.get("stan")).as_str(),
-                            "zatrzymywanie" | "zatrzymane"
-                        )
+                        || matches!(jako_tekst(c.get("stan")).as_str(), "zatrzymywanie" | "zatrzymane")
                 }) {
                     "wstrzymane".to_owned()
                 } else {
@@ -5391,14 +5032,7 @@ impl Rejestr {
                 if klucz.is_some() {
                     pola.insert("payload".to_owned(), Value::Object(payload_orig));
                 }
-                let _ = self.przejdz_wew(
-                    &mut st,
-                    &q_akt,
-                    "kolejka",
-                    Some(powod_rew.as_str()),
-                    false,
-                    pola,
-                );
+                let _ = self.przejdz_wew(&mut st, &q_akt, "kolejka", Some(powod_rew.as_str()), false, pola);
                 self.obudz();
                 Err(BladRejestru::nowy(
                     409,
@@ -5449,9 +5083,9 @@ impl Rejestr {
 
     pub(crate) async fn anuluj(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
         let mut st = self.stan_lock();
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         if jako_tekst(p.get("stan")) != "kolejka" {
             return Err(BladRejestru::nowy(
                 409,
@@ -5467,9 +5101,9 @@ impl Rejestr {
 
     pub(crate) async fn anuluj_dopisany(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
         let mut st = self.stan_lock();
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         let stan = jako_tekst(p.get("stan"));
         if stan == "dopisany" {
             if st.w_locie.contains(pid) {
@@ -5494,9 +5128,9 @@ impl Rejestr {
 
     pub(crate) async fn wyslij_teraz(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
         let mut st = self.stan_lock();
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         if jako_tekst(p.get("stan")) != "kolejka"
             || !matches!(jako_tekst(p.get("powod")).as_str(), "wstrzymane" | "misja")
         {
@@ -5531,9 +5165,7 @@ impl Rejestr {
         let Ok(db) = self.db() else {
             return;
         };
-        let lista = db
-            .przebiegi_watku(db.polaczenie(), &wid, true)
-            .unwrap_or_default();
+        let lista = db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap_or_default();
         let pid = jako_tekst(p.get("id"));
         for q in lista {
             if jako_tekst(q.get("id")) == pid {
@@ -5556,9 +5188,9 @@ impl Rejestr {
     fn przerwij_lokalny(&self, _p: &Map<String, Value>) {}
 
     pub(crate) async fn stop(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         let stan = jako_tekst(p.get("stan"));
         if jako_tekst(p.get("zaplecze")) == "omp" && stan != "zatrzymywanie" {
             return self.stop_omp(&p);
@@ -5626,14 +5258,10 @@ impl Rejestr {
         wybor: &str,
         request_id: &str,
     ) -> Result<Map<String, Value>, BladRejestru> {
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
-        let z = p
-            .get("zgoda")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
+        let z = p.get("zgoda").and_then(Value::as_object).cloned().unwrap_or_default();
         let wygasla = || {
             BladRejestru::nowy(
                 409,
@@ -5690,21 +5318,13 @@ impl Rejestr {
         }
         let profil = self.profil_bramy(&p);
         let run_id = jako_tekst(p.get("run_id"));
-        let wynik = self
-            .wewn
-            .brama
-            .zgoda(&profil, &run_id, wybor, request_id)
-            .await;
+        let wynik = self.wewn.brama.zgoda(&profil, &run_id, wybor, request_id).await;
         {
             let mut st = self.stan_lock();
             st.odpowiedziane.remove(request_id);
         }
         if let Err(e) = wynik {
-            if e.status == Some(409)
-                || matches!(
-                    e.typ.as_deref(),
-                    Some("approval_not_pending" | "approval_not_active")
-                )
+            if e.status == Some(409) || matches!(e.typ.as_deref(), Some("approval_not_pending" | "approval_not_active"))
             {
                 if let Some(q) = self.przebieg(pid) {
                     let ten_sam = q
@@ -5728,9 +5348,9 @@ impl Rejestr {
                 "Jarvo is not responding right now, try again.",
             ));
         }
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         let ten_sam = p
             .get("zgoda")
             .and_then(Value::as_object)
@@ -5739,13 +5359,7 @@ impl Rejestr {
             .as_deref()
             == Some(request_id);
         let p = if jako_tekst(p.get("stan")) == "czeka_na_zgode" && ten_sam {
-            self.przejdz(
-                &p,
-                "pracuje",
-                None,
-                false,
-                mapa_z_pol(vec![("zgoda", Value::Null)]),
-            )
+            self.przejdz(&p, "pracuje", None, false, mapa_z_pol(vec![("zgoda", Value::Null)]))
         } else {
             p
         };
@@ -5758,9 +5372,9 @@ impl Rejestr {
         pid: &str,
         klucz: Option<&str>,
     ) -> Result<Map<String, Value>, BladRejestru> {
-        let q = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+        let q = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         if let Some(k) = klucz {
             if payload_get(&q, "klucz_dopisz").and_then(Value::as_str) == Some(k) {
                 return Ok(q);
@@ -5786,13 +5400,17 @@ impl Rejestr {
         };
         let Some(akt) = akt else {
             let (pl, en) = powod_dopisku(&powod);
-            return Err(BladRejestru::nowy(409, "nieaktywny", pl, en)
-                .z_danymi("powod", Value::String(if powod.is_empty() { "wolny".to_owned() } else { powod })));
+            return Err(BladRejestru::nowy(409, "nieaktywny", pl, en).z_danymi(
+                "powod",
+                Value::String(if powod.is_empty() { "wolny".to_owned() } else { powod }),
+            ));
         };
         if rola != "rozmowa" {
             let (pl, en) = powod_dopisku(&powod);
-            return Err(BladRejestru::nowy(409, "nieaktywny", pl, en)
-                .z_danymi("powod", Value::String(if powod.is_empty() { "wolny".to_owned() } else { powod })));
+            return Err(BladRejestru::nowy(409, "nieaktywny", pl, en).z_danymi(
+                "powod",
+                Value::String(if powod.is_empty() { "wolny".to_owned() } else { powod }),
+            ));
         }
         self.dopisz_z_kolejki(pid, &jako_tekst(akt.get("id")), klucz, true)
             .await
@@ -5841,9 +5459,8 @@ impl Rejestr {
                 let _ = self.po_steerze_wew(&mut st, &q_akt);
             }
             Err(e) => {
-                let niepewne = e.dotarlo
-                    || matches!(e.status, Some(200 | 201 | 202 | 408))
-                    || e.status.unwrap_or(0) >= 500;
+                let niepewne =
+                    e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
                     if let Some(dz) = st.dzienniki.get_mut(cel_id) {
@@ -5858,10 +5475,7 @@ impl Rejestr {
                 let cel_akt = self.przebieg(cel_id);
                 let powod = if cel_akt.as_ref().is_some_and(|c| {
                     jako_prawda(c.get("stop_lokalny"))
-                        || matches!(
-                            jako_tekst(c.get("stan")).as_str(),
-                            "zatrzymywanie" | "zatrzymane"
-                        )
+                        || matches!(jako_tekst(c.get("stan")).as_str(), "zatrzymywanie" | "zatrzymane")
                 }) {
                     "wstrzymane"
                 } else {
@@ -5875,11 +5489,7 @@ impl Rejestr {
         }
     }
 
-    pub(crate) async fn dopisz_zapisany(
-        &self,
-        q: &Map<String, Value>,
-        cel: &Map<String, Value>,
-    ) -> Map<String, Value> {
+    pub(crate) async fn dopisz_zapisany(&self, q: &Map<String, Value>, cel: &Map<String, Value>) -> Map<String, Value> {
         let qid = jako_tekst(q.get("id"));
         let cid = jako_tekst(cel.get("id"));
         let akt = self.przebieg(&cid);
@@ -5907,8 +5517,7 @@ impl Rejestr {
         for q in lista.into_iter().rev() {
             if jako_tekst(q.get("ponowienie_z")) == pid {
                 let stan = jako_tekst(q.get("stan"));
-                if hq_rozmowy::STANY_AKTYWNE.contains(&stan.as_str())
-                    || matches!(stan.as_str(), "gotowe" | "wlaczony")
+                if hq_rozmowy::STANY_AKTYWNE.contains(&stan.as_str()) || matches!(stan.as_str(), "gotowe" | "wlaczony")
                 {
                     return Some(q);
                 }
@@ -5917,11 +5526,7 @@ impl Rejestr {
         None
     }
 
-    fn zlec_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        z: Zlecenie<'_>,
-    ) -> Result<Map<String, Value>, BladRejestru> {
+    fn zlec_wew(&self, st: &mut StanWewnetrzny, z: Zlecenie<'_>) -> Result<Map<String, Value>, BladRejestru> {
         let Ok(db) = self.db() else {
             return Err(BladRejestru::nowy(
                 500,
@@ -5967,31 +5572,18 @@ impl Rejestr {
         pola.insert("watek_id".to_owned(), Value::String(z.watek_id.to_owned()));
         pola.insert(
             "wpis_id".to_owned(),
-            z.wpis_id
-                .map(|s| Value::String(s.to_owned()))
-                .unwrap_or(Value::Null),
+            z.wpis_id.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
         );
         pola.insert("agent".to_owned(), Value::String(z.agent.to_owned()));
         pola.insert("rola".to_owned(), Value::String(z.rola.to_owned()));
         pola.insert("zrodlo".to_owned(), Value::String(z.zrodlo.to_owned()));
-        let lancuch = z
-            .lancuch_id
-            .map(str::to_owned)
-            .or_else(|| z.wpis_id.map(str::to_owned));
+        let lancuch = z.lancuch_id.map(str::to_owned).or_else(|| z.wpis_id.map(str::to_owned));
         pola.insert(
             "lancuch_id".to_owned(),
-            lancuch
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            lancuch.map(Value::String).unwrap_or(Value::Null),
         );
-        pola.insert(
-            "lancuch_zrodlo".to_owned(),
-            Value::String(z.lancuch_zrodlo.to_owned()),
-        );
-        pola.insert(
-            "autor".to_owned(),
-            z.autor.cloned().unwrap_or(Value::Null),
-        );
+        pola.insert("lancuch_zrodlo".to_owned(), Value::String(z.lancuch_zrodlo.to_owned()));
+        pola.insert("autor".to_owned(), z.autor.cloned().unwrap_or(Value::Null));
         pola.insert("payload".to_owned(), Value::Object(payload));
         pola.insert("nadzorowany".to_owned(), Value::Bool(z.nadzorowany));
         pola.insert(
@@ -6004,43 +5596,27 @@ impl Rejestr {
         pola.insert("zaplecze".to_owned(), Value::String(zaplecze));
         let p = z_k(|k| db.dodaj_przebieg(k, None, pola)).map_err(|e| {
             self.loguj(&format!("jarvo-hq: zlecenie: {}", e.0));
-            BladRejestru::nowy(
-                500,
-                "wewnetrzny",
-                "Błąd zapisu przebiegu.",
-                "Run storage error.",
-            )
+            BladRejestru::nowy(500, "wewnetrzny", "Błąd zapisu przebiegu.", "Run storage error.")
         })?;
         let _ = st;
         Ok(p)
     }
 
-    fn oglos_zlecenia_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        wid: &str,
-        zlecenia: &[Map<String, Value>],
-    ) {
+    fn oglos_zlecenia_wew(&self, st: &mut StanWewnetrzny, wid: &str, zlecenia: &[Map<String, Value>]) {
         for p in zlecenia {
             let pid = jako_tekst(p.get("id"));
             let agent = jako_tekst(p.get("agent"));
-            self.loguj(&format!(
-                "jarvo-hq: przebieg {pid} {agent} —→kolejka(start)"
-            ));
+            self.loguj(&format!("jarvo-hq: przebieg {pid} {agent} —→kolejka(start)"));
             self.nadaj_stan_wew(st, p);
         }
         self.status_watku(wid);
         self.obudz();
     }
 
-    fn ponow_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        pid: &str,
-    ) -> Result<Map<String, Value>, BladRejestru> {
-        let p = self.przebieg(pid).ok_or_else(|| {
-            BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run.")
-        })?;
+    fn ponow_wew(&self, st: &mut StanWewnetrzny, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
+        let p = self
+            .przebieg(pid)
+            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
         let stan = jako_tekst(p.get("stan"));
         if !matches!(stan.as_str(), "blad" | "przerwane" | "zgubione" | "zatrzymane") {
             return Err(BladRejestru::nowy(
@@ -6071,10 +5647,7 @@ impl Rejestr {
             ));
         }
         let mut jest = p.get("user_msg_id").filter(|v| prawdziwa(v)).and_then(Value::as_i64);
-        if jest.is_none()
-            && p.get("payload_sha").is_some_and(prawdziwa)
-            && p.get("wyslany_at").is_some_and(prawdziwa)
-        {
+        if jest.is_none() && p.get("payload_sha").is_some_and(prawdziwa) && p.get("wyslany_at").is_some_and(prawdziwa) {
             let profil = self.profil_bramy(&p);
             let rodowod = self.rodowod(&p);
             let sha = jako_tekst(p.get("payload_sha"));
@@ -6084,11 +5657,7 @@ impl Rejestr {
                 return Ok(juz);
             }
         }
-        let blad = p
-            .get("blad")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let blad = p.get("blad").and_then(Value::as_object).cloned().unwrap_or_default();
         let blad_kod = blad.get("kod").and_then(Value::as_str).unwrap_or("");
         let wid = jako_tekst(p.get("watek_id"));
         let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
@@ -6204,20 +5773,13 @@ impl Rejestr {
         };
         let wid = jako_tekst(p.get("watek_id"));
         let pid = jako_tekst(p.get("id"));
-        let aktywne = db
-            .przebiegi_watku(db.polaczenie(), &wid, true)
-            .unwrap_or_default();
+        let aktywne = db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap_or_default();
         !aktywne
             .iter()
             .any(|q| jako_tekst(q.get("agent")) == agent && jako_tekst(q.get("id")) != pid)
     }
 
-    fn dokoncz_zapowiedz_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        p: &Map<String, Value>,
-        tekst: &str,
-    ) -> bool {
+    fn dokoncz_zapowiedz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, tekst: &str) -> bool {
         let zdanie = zapowiedz_bez_kroku(tekst);
         if zdanie.is_empty() || !self.tura_wlasciciela(p) {
             return false;
@@ -6290,10 +5852,7 @@ impl Rejestr {
             .join("jarvo-hq")
             .join("dashboard")
             .join("fleet.json");
-        let jarvo_dir = hq_hq_core::jarvo_dir(
-            &self.wewn.home,
-            std::env::var("JARVO_DATA_DIR").ok().as_deref(),
-        );
+        let jarvo_dir = hq_hq_core::jarvo_dir(&self.wewn.home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
         let agenci_json = jarvo_dir.join("state").join("agenci.json");
         let mut agenci = hq_agenci::Agenci::nowy(fleet, agenci_json);
         let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
@@ -6304,12 +5863,7 @@ impl Rejestr {
         }
     }
 
-    fn dokoncz_liste_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        p: &Map<String, Value>,
-        tekst: &str,
-    ) -> bool {
+    fn dokoncz_liste_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, tekst: &str) -> bool {
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));
         let klucz = (wid.clone(), agent.clone());
@@ -6327,22 +5881,12 @@ impl Rejestr {
         let Ok(db) = self.db() else {
             return false;
         };
-        let lista = z_k(|k| {
-            db.wpisy(k, db.polaczenie(), &wid, None, Some(od), 200, None)
-        })
-        .unwrap_or_default();
+        let lista = z_k(|k| db.wpisy(k, db.polaczenie(), &wid, None, Some(od), 200, None)).unwrap_or_default();
         let mut cytat = String::new();
         for w in lista.into_iter().rev() {
-            let adresaci: Vec<Value> = w
-                .get("adresaci")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
+            let adresaci: Vec<Value> = w.get("adresaci").and_then(Value::as_array).cloned().unwrap_or_default();
             if jako_tekst(w.get("rodzaj")) == "wlasciciel"
-                && (adresaci.is_empty()
-                    || adresaci
-                        .iter()
-                        .any(|a| hq_rozmowy::tekst_z_value(a) == agent))
+                && (adresaci.is_empty() || adresaci.iter().any(|a| hq_rozmowy::tekst_z_value(a) == agent))
             {
                 cytat = zamowienie_listy(&jako_tekst(w.get("tekst")));
                 if !cytat.is_empty() {
@@ -6369,10 +5913,7 @@ impl Rejestr {
         let prosba = LISTA_DOKONCZ.replace("{cytat}", &skroc(&cytat, 120));
         let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let autor = p.get("autor").filter(|v| prawdziwa(v));
-        let lancuch_id = p
-            .get("lancuch_id")
-            .filter(|v| prawdziwa(v))
-            .and_then(Value::as_str);
+        let lancuch_id = p.get("lancuch_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let hop = jako_i64(p.get("hop"));
         let pid = jako_tekst(p.get("id"));
         match self.zlec_wew(
@@ -6477,15 +6018,25 @@ impl Rejestr {
         self.omp_synchronizuj();
         self.odzyskaj_po_restarcie().await;
         let r1 = self.clone();
-        self.spawn(async move { r1.dyspozytor().await; });
+        self.spawn(async move {
+            r1.dyspozytor().await;
+        });
         let r2 = self.clone();
-        self.spawn(async move { r2.kontrola_petla().await; });
+        self.spawn(async move {
+            r2.kontrola_petla().await;
+        });
         let r3 = self.clone();
-        self.spawn(async move { r3.straznik_petla().await; });
+        self.spawn(async move {
+            r3.straznik_petla().await;
+        });
         let r4 = self.clone();
-        self.spawn(async move { r4.omp_rozmowcy_petla().await; });
+        self.spawn(async move {
+            r4.omp_rozmowcy_petla().await;
+        });
         let r5 = self.clone();
-        self.spawn(async move { r5.omp_czujnik_petla().await; });
+        self.spawn(async move {
+            r5.omp_czujnik_petla().await;
+        });
     }
 
     async fn dyspozytor(&self) {
@@ -6494,11 +6045,8 @@ impl Rejestr {
                 let mut st = self.stan_lock();
                 self.runda_wew(&mut st);
             }
-            let _ = tokio::time::timeout(
-                Duration::from_secs_f64(odstep_odpytania()),
-                self.wewn.budzik.notified(),
-            )
-            .await;
+            let _ =
+                tokio::time::timeout(Duration::from_secs_f64(odstep_odpytania()), self.wewn.budzik.notified()).await;
         }
     }
 
@@ -6520,11 +6068,7 @@ impl Rejestr {
                     let r = jako_tekst(p.get("rola"));
                     if r.is_empty() { "rozmowa".to_owned() } else { r }
                 };
-                zajete.insert((
-                    jako_tekst(p.get("watek_id")),
-                    jako_tekst(p.get("agent")),
-                    rola,
-                ));
+                zajete.insert((jako_tekst(p.get("watek_id")), jako_tekst(p.get("agent")), rola));
             }
         }
         let mut kolejka: Vec<Map<String, Value>> = aktywne
@@ -6542,8 +6086,7 @@ impl Rejestr {
                 jako_f64(b.get("utworzony_at")).unwrap_or(0.0),
                 jako_tekst(b.get("id")),
             );
-            ka.partial_cmp(&kb)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            ka.partial_cmp(&kb).unwrap_or(std::cmp::Ordering::Equal)
         });
         let mut widziane: HashSet<(String, String, String)> = HashSet::new();
         let mut w_koszu: HashMap<String, bool> = HashMap::new();
@@ -6683,9 +6226,7 @@ impl Rejestr {
                     st.stop_proby.remove(pid);
                 }
                 if sierota {
-                    self.loguj(&format!(
-                        "jarvo-hq: przebieg {pid}: zatrzymany w bramie (bez wiersza)"
-                    ));
+                    self.loguj(&format!("jarvo-hq: przebieg {pid}: zatrzymany w bramie (bez wiersza)"));
                 }
             }
             Err(e) => {
@@ -6752,9 +6293,7 @@ impl Rejestr {
             let sierota = s.sierota || p.is_none();
             if !sierota {
                 let pp = p.as_ref().unwrap();
-                if !(jako_tekst(pp.get("stan")) == "zatrzymywanie"
-                    && jako_prawda(pp.get("stop_lokalny")))
-                {
+                if !(jako_tekst(pp.get("stan")) == "zatrzymywanie" && jako_prawda(pp.get("stop_lokalny"))) {
                     st.stop_proby.remove(&pid);
                     continue;
                 }
@@ -6794,11 +6333,7 @@ impl Rejestr {
     async fn kontrola_petla(&self) {
         while self.wewn.dziala.load(Ordering::SeqCst) {
             self.kontrola();
-            let _ = tokio::time::timeout(
-                Duration::from_secs(1),
-                self.wewn.kontrola_budzik.notified(),
-            )
-            .await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.wewn.kontrola_budzik.notified()).await;
         }
     }
 
@@ -6836,11 +6371,7 @@ impl Rejestr {
                     self.przebieg(&cel_id)
                 };
                 if !cel_id.is_empty() {
-                    if let Some(wpis_id) = p
-                        .get("wpis_id")
-                        .filter(|v| prawdziwa(v))
-                        .and_then(Value::as_str)
-                    {
+                    if let Some(wpis_id) = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
                         if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
                             self.zaznacz_ciecie_wew(st, &cel_id, &wpis);
                         }
@@ -6884,22 +6415,12 @@ impl Rejestr {
                 }
                 continue;
             }
-            if stan == "zatrzymywanie"
-                && jako_prawda(p.get("stop_lokalny"))
-                && st.stop_proby.contains_key(&pid)
-            {
+            if stan == "zatrzymywanie" && jako_prawda(p.get("stop_lokalny")) && st.stop_proby.contains_key(&pid) {
                 continue;
             }
             if stan == "czeka_na_zgode" {
-                let z = p
-                    .get("zgoda")
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default();
-                let rid = z
-                    .get("request_id")
-                    .map(hq_rozmowy::tekst_z_value)
-                    .unwrap_or_default();
+                let z = p.get("zgoda").and_then(Value::as_object).cloned().unwrap_or_default();
+                let rid = z.get("request_id").map(hq_rozmowy::tekst_z_value).unwrap_or_default();
                 let wygasla = z.get("wygasla").is_some_and(prawdziwa);
                 let wygasa_at = jako_f64(z.get("wygasa_at")).unwrap_or(teraz + 1.0);
                 if !wygasla && !st.odpowiedziane.contains(&rid) && teraz >= wygasa_at {
@@ -6907,9 +6428,7 @@ impl Rejestr {
                 }
                 continue;
             }
-            if p.get("user_msg_id").is_some_and(prawdziwa)
-                && matches!(stan.as_str(), "przyjety" | "czeka_na_ture")
-            {
+            if p.get("user_msg_id").is_some_and(prawdziwa) && matches!(stan.as_str(), "przyjety" | "czeka_na_ture") {
                 let _ = self.przejdz_wew(st, &p, "pracuje", None, false, Map::new());
                 continue;
             }
@@ -6930,11 +6449,7 @@ impl Rejestr {
                 }
                 if let Some(mid) = mid {
                     let _ = z_k(|k| {
-                        db.zmien_przebieg(
-                            k,
-                            &pid,
-                            mapa_z_pol(vec![("user_msg_id", Value::Number(mid.into()))]),
-                        )
+                        db.zmien_przebieg(k, &pid, mapa_z_pol(vec![("user_msg_id", Value::Number(mid.into()))]))
                     });
                     let p_now = self.przebieg(&pid).unwrap_or(p_akt);
                     if st.konflikty.contains_key(&pid) {
@@ -6952,10 +6467,7 @@ impl Rejestr {
                             false,
                             mapa_z_pol(vec![("odlaczony", Value::Bool(true))]),
                         );
-                    } else if matches!(
-                        jako_tekst(p_now.get("stan")).as_str(),
-                        "przyjety" | "czeka_na_ture"
-                    ) {
+                    } else if matches!(jako_tekst(p_now.get("stan")).as_str(), "przyjety" | "czeka_na_ture") {
                         let _ = self.przejdz_wew(st, &p_now, "pracuje", None, false, Map::new());
                     }
                     continue;
@@ -6967,35 +6479,19 @@ impl Rejestr {
                             ("kod", Value::String("konflikt".to_owned())),
                             (
                                 "komunikat",
-                                Value::String(
-                                    "Wewnętrzny błąd aplikacji przy wysyłce.".to_owned(),
-                                ),
+                                Value::String("Wewnętrzny błąd aplikacji przy wysyłce.".to_owned()),
                             ),
                         ]));
-                        let _ = self.koniec_wew(
-                            st,
-                            Some(&p_akt),
-                            "blad",
-                            Some(blad),
-                            Pending::Nieznane,
-                            None,
-                        );
+                        let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), Pending::Nieznane, None);
                         continue;
                     }
                 }
                 let dz_ostatnie = st.dzienniki.get(&pid).and_then(|d| d.ostatnie_at);
-                if matches!(
-                    jako_tekst(p_akt.get("stan")).as_str(),
-                    "przyjety" | "czeka_na_ture"
-                ) && jako_f64(p_akt.get("przyjety_at"))
-                    .is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S)
+                if matches!(jako_tekst(p_akt.get("stan")).as_str(), "przyjety" | "czeka_na_ture")
+                    && jako_f64(p_akt.get("przyjety_at")).is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S)
                     && dz_ostatnie.is_none()
                 {
-                    if let Some(run_id) = p_akt
-                        .get("run_id")
-                        .filter(|v| prawdziwa(v))
-                        .and_then(Value::as_str)
-                    {
+                    if let Some(run_id) = p_akt.get("run_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
                         let sonda_ok = st
                             .sonda_stanu
                             .get(&pid)
@@ -7008,9 +6504,7 @@ impl Rejestr {
                             let run_id_s = run_id.to_owned();
                             let pid_s = pid.clone();
                             self.spawn(async move {
-                                let Ok(st_map) =
-                                    rej.wewn.brama.stan(&profil_s, &run_id_s).await
-                                else {
+                                let Ok(st_map) = rej.wewn.brama.stan(&profil_s, &run_id_s).await else {
                                     return;
                                 };
                                 let s = st_txt(&st_map, "status");
@@ -7027,14 +6521,7 @@ impl Rejestr {
                     if jako_tekst(p_akt.get("stan")) == "przyjety" {
                         let d = self.dzierzawa(&profil, &rodowod, teraz);
                         if d {
-                            let _ = self.przejdz_wew(
-                                st,
-                                &p_akt,
-                                "czeka_na_ture",
-                                None,
-                                false,
-                                Map::new(),
-                            );
+                            let _ = self.przejdz_wew(st, &p_akt, "czeka_na_ture", None, false, Map::new());
                         }
                     }
                 }
@@ -7132,10 +6619,7 @@ impl Rejestr {
                 self.koniec_ze_statusu(p_akt.as_ref(), &st_map);
                 continue;
             }
-            if matches!(
-                s.as_str(),
-                "running" | "queued" | "stopping" | "waiting_for_approval"
-            ) {
+            if matches!(s.as_str(), "running" | "queued" | "stopping" | "waiting_for_approval") {
                 continue;
             }
             let rodowod = self.rodowod(&p);
@@ -7223,6 +6707,15 @@ impl Rejestr {
             self.kontrola_wew(&mut st);
         }
         self.kontrola_omp();
+    }
+
+    pub(crate) fn stan_bazy(&self) -> Result<Map<String, Value>, BladSqlite> {
+        let db = self.db()?;
+        z_k(|k| db.zdrowie(k, db.polaczenie()))
+    }
+
+    pub(crate) fn dziala(&self) -> bool {
+        self.wewn.dziala.load(Ordering::SeqCst)
     }
 
     pub(crate) fn zdrowie(&self) -> Map<String, Value> {
@@ -7336,17 +6829,9 @@ const ZAPOWIEDZ_VERBS: [&str; 31] = [
     "Działam",
     "Szukam",
 ];
-const ZAPOWIEDZ_ZLE: [&str; 6] = [
-    "Dziękuj",
-    "Proponuj",
-    "Rekomenduj",
-    "Sugeruj",
-    "Polecam",
-    "Potwierdzam",
-];
-static ZAPOWIEDZ_OSOBA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję\b").expect("wzór zapowiedzi")
-});
+const ZAPOWIEDZ_ZLE: [&str; 6] = ["Dziękuj", "Proponuj", "Rekomenduj", "Sugeruj", "Polecam", "Potwierdzam"];
+static ZAPOWIEDZ_OSOBA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję\b").expect("wzór zapowiedzi"));
 
 fn przyczyna(powod: Option<&str>) -> &'static str {
     let szukany = powod.unwrap_or("");
@@ -7374,15 +6859,10 @@ fn bez_odpowiedzi(kroki: i64, powod: Option<&str>) -> Value {
                 "The turn ended after {kroki} steps without a reply. Send “continue” and the agent picks up where it stopped."
             )),
         ),
-        (
-            "szczegoly",
-            Value::String(powod.unwrap_or("").to_owned()),
-        ),
+        ("szczegoly", Value::String(powod.unwrap_or("").to_owned())),
         (
             "powod_hermesa",
-            powod
-                .map(|s| Value::String(s.to_owned()))
-                .unwrap_or(Value::Null),
+            powod.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
         ),
     ]))
 }
@@ -7505,9 +6985,7 @@ fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str
         };
         (
             "lokalny_model",
-            format!(
-                "Serwer modelu{gdzie} nie ma {jaki}. Wybierz model z listy w Ustawienia › Model."
-            ),
+            format!("Serwer modelu{gdzie} nie ma {jaki}. Wybierz model z listy w Ustawienia › Model."),
             format!(
                 "The model server{gdzie_en} does not have {jaki_en}. Pick a model from the list in Settings › Model."
             ),
@@ -7554,12 +7032,7 @@ fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str
     Value::Object(out)
 }
 
-fn blad_braku_logowania(
-    dostawca: &str,
-    sposob: &str,
-    szczegoly: &str,
-    glowny: bool,
-) -> Value {
+fn blad_braku_logowania(dostawca: &str, sposob: &str, szczegoly: &str, glowny: bool) -> Value {
     if czy_lokalny(dostawca) {
         return blad_serwera_lokalnego(szczegoly, dostawca, "", "");
     }
@@ -7602,10 +7075,7 @@ fn blad_braku_logowania(
     out.insert("komunikat".to_owned(), Value::String(pl));
     out.insert("komunikat_en".to_owned(), Value::String(en));
     if !dostawca.is_empty() {
-        out.insert(
-            "dostawca".to_owned(),
-            Value::String(dostawca.trim().to_lowercase()),
-        );
+        out.insert("dostawca".to_owned(), Value::String(dostawca.trim().to_lowercase()));
     }
     if !szczegoly.is_empty() {
         out.insert("szczegoly".to_owned(), Value::String(szczegoly.to_owned()));
@@ -7613,13 +7083,7 @@ fn blad_braku_logowania(
     Value::Object(out)
 }
 
-fn blad_uwierzytelnienia(
-    surowy: &str,
-    powod: Option<&str>,
-    dostawca: &str,
-    model: &str,
-    adres: &str,
-) -> Option<Value> {
+fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, model: &str, adres: &str) -> Option<Value> {
     let tekst = surowy;
     let p = powod.unwrap_or("").trim().to_lowercase();
     if czy_lokalny(dostawca) {
@@ -7703,10 +7167,7 @@ fn wykonawca_z(runtime: Option<&Value>) -> Option<Value> {
     dane.insert("model".to_owned(), Value::String(wynik.1.clone()));
     if let Some(w) = wybrany {
         if w != wynik {
-            dane.insert(
-                "wybrano".to_owned(),
-                Value::String(format!("{} · {}", w.0, w.1)),
-            );
+            dane.insert("wybrano".to_owned(), Value::String(format!("{} · {}", w.0, w.1)));
         }
     }
     Some(Value::Object(dane))
@@ -7796,12 +7257,7 @@ fn wielka(c: &str) -> String {
             *first = f.to_uppercase().collect::<String>() + ch.as_str();
         }
     }
-    if slowa.len() > 1
-        && matches!(
-            slowa[0].as_str(),
-            "Teraz" | "Najpierw" | "Zaraz" | "Dalej" | "Więc"
-        )
-    {
+    if slowa.len() > 1 && matches!(slowa[0].as_str(), "Teraz" | "Najpierw" | "Zaraz" | "Dalej" | "Więc") {
         let mut ch = slowa[1].chars();
         if let Some(f) = ch.next() {
             slowa[1] = f.to_uppercase().collect::<String>() + ch.as_str();
@@ -7865,8 +7321,9 @@ fn liczba_slowna(slowo: &str) -> Option<i64> {
 
 fn zamowienie_listy(tekst: &str) -> String {
     let (folded, mapa) = plasko_z_mapowaniem(tekst);
-    for m in ZAMOWIENIE_LISTY_RE.find_iter(&folded) {
-        let start = m.start();
+    for m in ZAMOWIENIE_LISTY_RE.captures_iter(&folded) {
+        let calosc = m.get(0).expect("pełne dopasowanie");
+        let start = calosc.start();
         if m.get(1).is_some() && start > 0 {
             let prev = folded[..start].chars().next_back().unwrap_or('\0');
             if prev.is_ascii_digit() || matches!(prev, '.' | ',' | ':') {
@@ -7890,7 +7347,7 @@ fn zamowienie_listy(tekst: &str) -> String {
             continue;
         }
         let orig_start = mapa.get(start).copied().unwrap_or(tekst.len());
-        let mut orig_end = mapa.get(m.end()).copied().unwrap_or(tekst.len());
+        let mut orig_end = mapa.get(calosc.end()).copied().unwrap_or(tekst.len());
         let reszta = &tekst[orig_end..];
         let dodatkowe: usize = reszta
             .chars()
@@ -7907,11 +7364,7 @@ fn zamowienie_listy(tekst: &str) -> String {
 }
 
 fn stempel_listy(tekst: &str) -> bool {
-    let Some(ostatni) = STEMPEL_LISTY_RE
-        .find_iter(tekst)
-        .filter_map(|m| m.get(1))
-        .last()
-    else {
+    let Some(ostatni) = STEMPEL_LISTY_RE.captures_iter(tekst).filter_map(|m| m.get(1)).last() else {
         return false;
     };
     let Ok(n) = ostatni.as_str().parse::<usize>() else {
@@ -7929,12 +7382,7 @@ fn lista_w_odpowiedzi(tekst: &str) -> bool {
     for m in LINK_RE.find_iter(tekst) {
         linki.insert(m.as_str());
     }
-    linki.len() >= LISTA_LINKI
-        || tekst
-            .lines()
-            .filter(|linia| CENA_RE.is_match(linia))
-            .count()
-            >= LISTA_CENY
+    linki.len() >= LISTA_LINKI || tekst.lines().filter(|linia| CENA_RE.is_match(linia)).count() >= LISTA_CENY
 }
 
 fn zaczyna_zapowiedz(s: &str) -> bool {

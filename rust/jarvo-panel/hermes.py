@@ -19,15 +19,109 @@ def katalog_profilu(profil):
     return p
 
 
+def katalog():
+    from hermes_cli.auth import PROVIDER_REGISTRY
+    from providers import get_provider_profile, list_providers
+    from hermes_cli.models import get_default_model_for_provider
+
+    wpisy = [(p.id, p.name, p.auth_type, p.api_key_env_vars, p.inference_base_url)
+             for p in PROVIDER_REGISTRY.values()]
+    wpisy.extend((p.name, p.display_name or p.name, p.auth_type, p.env_vars, p.base_url)
+                 for p in list_providers())
+    wynik = []
+    znane = set()
+    for pid, nazwa, typ, zmienne, url in wpisy:
+        klucz = next((v for v in zmienne or () if not v.endswith('_URL')), None)
+        if pid in znane or typ != 'api_key' or not klucz or not str(url).startswith('https://'):
+            continue
+        znane.add(pid)
+        p = get_provider_profile(pid)
+        if not getattr(p, 'supports_health_check', True):
+            continue
+        url = url.rstrip('/')
+        try:
+            model = get_default_model_for_provider(pid)
+        except (KeyError, ValueError):
+            model = None
+        wynik.append(dict(id=pid, nazwa=str(nazwa), zmienna=klucz, url=url,
+                          modele_url=getattr(p, 'models_url', '') or f'{url}/models',
+                          domyslny=model or next(iter(getattr(p, 'fallback_models', ()) or ()), ''),
+                          rejestracja=getattr(p, 'signup_url', '') or ''))
+    return sorted(wynik, key=lambda d: d['nazwa'].lower())
+
+
+def narzedzia():
+    from hermes_cli.auth import PROVIDER_REGISTRY, resolve_external_process_provider_credentials
+    from providers import get_provider_profile
+    wynik = {}
+    for p in PROVIDER_REGISTRY.values():
+        if p.auth_type != 'external_process' or p.id in wynik:
+            continue
+        try:
+            spec = resolve_external_process_provider_credentials(p.id)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if str(spec.get('base_url') or '').startswith('acp://'):
+            profil = get_provider_profile(p.id)
+            wynik[p.id] = dict(id=p.id, nazwa=getattr(profil, 'display_name', '') or p.name,
+                               opis=getattr(profil, 'description', '') or '', polecenie=Path(spec['command']).name)
+    return sorted(wynik.values(), key=lambda d: d['nazwa'].lower())
+
+
+def stan_cli(pid):
+    from providers import get_provider_profile
+    p = get_provider_profile(pid)
+    if p is None:
+        return None
+    return p.sprawdz(30.0) if hasattr(p, 'sprawdz') else p.fetch_models(timeout=30.0)
+
+
 def wywolaj(operacja, dane):
     dostawca = dane.get('dostawca', '')
-    if operacja == 'status':
-        os.environ['HERMES_HOME'] = str(katalog_profilu(dane['profil']))
+    if operacja == 'mozg_katalog':
+        return katalog()
+    if operacja == 'mozg_narzedzia':
+        return narzedzia()
+    if operacja == 'mozg_sprawdz_cli':
+        return {'modele': stan_cli(dane['id'])}
+    if operacja == 'mozg_shareable_names':
+        from hermes_cli.config_defaults import OPTIONAL_ENV_VARS
+        from providers import list_providers
+        nazwy = {k for k, v in OPTIONAL_ENV_VARS.items() if v.get('category') in ('provider', 'tool')}
+        blokada = {'API_SERVER_KEY', 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD', 'SUDO_PASSWORD'}
+        wykluczone = (OPTIONAL_ENV_VARS.keys() - nazwy) | blokada
+        for p in list_providers():
+            nazwy.update(getattr(p, 'env_vars', ()) or ())
+        return {'nazwy': sorted(nazwy - blokada), 'zablokowane': sorted(wykluczone)}
+    if operacja in ('status', 'mozg_status', 'dostawca'):
+        if operacja != 'mozg_status':
+            os.environ['HERMES_HOME'] = str(katalog_profilu(dane['profil']))
         from hermes_cli import auth
         wpis = auth._registry_lookup(dostawca)
         typ = getattr(wpis, 'auth_type', '') or ''
         oauth = dostawca in auth.OAUTH_PROVIDER_FLOWS or typ.startswith('oauth')
         stan = auth.get_auth_status(dostawca) or {}
+        if operacja == 'dostawca':
+            from providers import get_provider_profile
+            pp = get_provider_profile(dostawca)
+            typ = typ or dane.get('auth_type') or getattr(pp, 'auth_type', '')
+            ok = bool(stan.get('logged_in'))
+            if oauth or typ.startswith('oauth'):
+                return {'sposob': 'oauth', 'polaczony': ok}
+            if dane.get('zewnetrzny') or typ == 'external_process':
+                return {'sposob': 'zewnetrzny', 'polaczony': ok or bool(stan.get('configured'))}
+            if wpis and typ == 'api_key':
+                ok = ok or bool(stan.get('configured'))
+                if not ok and dostawca == 'anthropic':
+                    from hermes_cli.inventory import _anthropic_oauth_credentials_present
+                    ok = bool(_anthropic_oauth_credentials_present())
+            else:
+                from agent.secret_scope import get_secret_str
+                nazwy = [v for v in getattr(pp, 'env_vars', ()) or () if not v.endswith('_URL')]
+                if not nazwy:
+                    return None
+                ok = any(get_secret_str(v, '').strip() for v in nazwy)
+            return {'sposob': 'klucz', 'polaczony': ok}
         return {'sposob': 'oauth' if oauth else 'klucz' if typ == 'api_key' else 'brak',
                 'polaczony': bool(stan.get('logged_in') or stan.get('configured')),
                 'zmienne': list(getattr(wpis, 'api_key_env_vars', ()) or ())[:6] if typ == 'api_key' else []}

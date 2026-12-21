@@ -4479,7 +4479,14 @@ fn try_cli_flag_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let sep = &s[name_end..sep_end];
     let flag = &s[pos..name_end];
     let value_start = sep_end;
-    let repl = mask_flag_value(s, (pos, value_end), flag, sep, (value_start, value_end), FlagKind::CliFlag);
+    let repl = mask_flag_value(
+        s,
+        (pos, value_end),
+        flag,
+        sep,
+        (value_start, value_end),
+        FlagKind::CliFlag,
+    );
     Some((value_end, repl))
 }
 
@@ -4891,7 +4898,14 @@ fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
     }
     let (value_start, value_end) = wybrany?;
     let flag = &s[pos..value_start];
-    let repl = mask_flag_value(s, (pos, value_end), flag, "", (value_start, value_end), FlagKind::ConnStr);
+    let repl = mask_flag_value(
+        s,
+        (pos, value_end),
+        flag,
+        "",
+        (value_start, value_end),
+        FlagKind::ConnStr,
+    );
     Some((value_end, repl))
 }
 

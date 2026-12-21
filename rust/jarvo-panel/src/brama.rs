@@ -1,8 +1,7 @@
 //! Klient bramy Hermesa dla silnika rozmów (`hq/plugin/brama.py`): `/v1/runs` i sesje profilu przez jeden gateway
 //! z `multiplex_profiles` (`/p/<profil>/...`; profil domyślny bez prefiksu, `jarvo` pod `/p/jarvo`).
 //!
-//! - **Klucze.** `API_SERVER_KEY` profilu pobiera po stronie Hermesa callback `czytaj_klucz` (Rust nie otwiera
-//!   plików poświadczeń); klucz nie trafia do dziennika, do błędu ani do wyniku.
+//! - **Klucze.** `API_SERVER_KEY` z profilu Hermesa pozostaje w procesie, nie trafia do dziennika ani odpowiedzi.
 //! - **Przebieg.** `POST /v1/runs {input, session_id[, author][, model, provider][, instructions]}` z nagłówkiem
 //!   `Idempotency-Key: jarvo-<id przebiegu>` daje 202 `{run_id, status}`. Ciało jest czystą funkcją zapisanych pól
 //!   (`cialo`, `cialo_sha`): ponowienie daje to samo ciało i ten sam przebieg.
@@ -21,17 +20,14 @@ use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
 use regex::Regex;
-use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
-use serde_json::{json, Map, Value};
+use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-static PROFIL_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[a-z0-9-]+\z").expect("PROFIL_RE"));
-static SESJA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_.:-]{1,128}\z").expect("SESJA_RE"));
-static PRZEBIEG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,128}\z").expect("PRZEBIEG_RE"));
+static PROFIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9-]+\z").expect("PROFIL_RE"));
+static SESJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_.:-]{1,128}\z").expect("SESJA_RE"));
+static PRZEBIEG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,128}\z").expect("PRZEBIEG_RE"));
 
 pub(crate) const CIALO_MAX: usize = 9_500_000;
 const CZAS: Duration = Duration::from_secs(15);
@@ -130,10 +126,47 @@ enum CialoZadania<'a> {
 }
 
 impl Brama {
-    pub(crate) fn nowa(
-        api_base: String,
-        czytaj_klucz: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
-    ) -> Self {
+    pub(crate) fn z_profilami(home: std::path::PathBuf) -> Self {
+        let api = std::env::var("JARVO_HQ_API_BASE")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                let port = std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned());
+                format!("http://127.0.0.1:{port}")
+            });
+        let pamiec =
+            std::sync::Mutex::new(std::collections::HashMap::<String, (std::time::Instant, Option<String>)>::new());
+        Self::nowa(
+            api,
+            Arc::new(move |agent| {
+                let profil = match agent {
+                    "" | "default" => home.clone(),
+                    nazwa if PROFIL_RE.is_match(nazwa) => home.join("profiles").join(nazwa),
+                    _ => return None,
+                };
+                let mut klucze = pamiec.lock().ok()?;
+                if let Some((czas, klucz)) = klucze.get(agent)
+                    && czas.elapsed() < Duration::from_secs(60)
+                {
+                    return klucz.clone();
+                }
+                let klucz = std::fs::read_to_string(profil.join(".env"))
+                    .ok()
+                    .and_then(|tekst| {
+                        tekst.lines().rev().find_map(|linia| {
+                            let (k, v) = linia.split_once('=')?;
+                            let k = k.trim();
+                            (k.strip_prefix("export ").unwrap_or(k).trim() == "API_SERVER_KEY")
+                                .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
+                        })
+                    })
+                    .filter(|v| !v.is_empty());
+                klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
+                klucz
+            }),
+        )
+    }
+    pub(crate) fn nowa(api_base: String, czytaj_klucz: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
         let http = reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()
@@ -167,10 +200,7 @@ impl Brama {
             format!("{}/p/{agent}", self.api_base)
         } else {
             let nazwa = repr_py_str(agent);
-            return Err(BladBramy::nowy(
-                "odrzucone",
-                format!("zła nazwa profilu {nazwa}"),
-            ));
+            return Err(BladBramy::nowy("odrzucone", format!("zła nazwa profilu {nazwa}")));
         };
         let klucz = match (self.czytaj_klucz)(agent) {
             Some(klucz) if !klucz.is_empty() => klucz,
@@ -211,16 +241,13 @@ impl Brama {
                 Some(dane.to_vec())
             }
             CialoZadania::Json(wartosc) => {
-                let dane = serde_json::to_vec(wartosc)
-                    .map_err(|e| BladBramy::nowy("odrzucone", format!("błąd JSON: {e}")))?;
+                let dane =
+                    serde_json::to_vec(wartosc).map_err(|e| BladBramy::nowy("odrzucone", format!("błąd JSON: {e}")))?;
                 naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 Some(dane)
             }
         };
-        let mut zadanie = klient
-            .request(metoda, url.as_str())
-            .headers(naglowki)
-            .timeout(CZAS);
+        let mut zadanie = klient.request(metoda, url.as_str()).headers(naglowki).timeout(CZAS);
         if let Some(dane) = cialo {
             zadanie = zadanie.body(dane);
         }
@@ -258,12 +285,7 @@ impl Brama {
     }
 
     // ------------------------------------------------------------------------------------------- sesje
-    pub(crate) async fn utworz_sesje(
-        &self,
-        agent: &str,
-        sid: &str,
-        tytul: &str,
-    ) -> Result<String, BladBramy> {
+    pub(crate) async fn utworz_sesje(&self, agent: &str, sid: &str, tytul: &str) -> Result<String, BladBramy> {
         sprawdz_sesje(sid)?;
         for proba in 0..2 {
             let t = if proba == 0 {
@@ -289,10 +311,7 @@ impl Brama {
                     if e.status == Some(409) {
                         return Ok(sid.to_owned());
                     }
-                    if e.status == Some(400)
-                        && e.typ.as_deref() == Some("invalid_title")
-                        && proba == 0
-                    {
+                    if e.status == Some(400) && e.typ.as_deref() == Some("invalid_title") && proba == 0 {
                         continue;
                     }
                     return Err(e);
@@ -302,12 +321,7 @@ impl Brama {
         Ok(sid.to_owned())
     }
 
-    pub(crate) async fn zmien_sesje(
-        &self,
-        agent: &str,
-        sid: &str,
-        pola: &Value,
-    ) -> Result<Value, BladBramy> {
+    pub(crate) async fn zmien_sesje(&self, agent: &str, sid: &str, pola: &Value) -> Result<Value, BladBramy> {
         sprawdz_sesje(sid)?;
         let ma_tytul = pola.as_object().is_some_and(|m| m.contains_key("title"));
         for proba in 0..2 {
@@ -320,10 +334,7 @@ impl Brama {
             if let Some(tytul) = tytul {
                 let tekst = na_napis_py(&tytul);
                 let sufiks = losowy_sufiks()?;
-                p.insert(
-                    "title".to_owned(),
-                    Value::String(format!("{tekst} · {sufiks}")),
-                );
+                p.insert("title".to_owned(), Value::String(format!("{tekst} · {sufiks}")));
             }
             let cialo = Value::Object(p);
             let sciezka = format!("/api/sessions/{sid}");
@@ -340,11 +351,7 @@ impl Brama {
             {
                 Ok(odp) => return json_odpowiedzi(&odp),
                 Err(e) => {
-                    if e.status == Some(400)
-                        && e.typ.as_deref() == Some("invalid_title")
-                        && proba == 0
-                        && ma_tytul
-                    {
+                    if e.status == Some(400) && e.typ.as_deref() == Some("invalid_title") && proba == 0 && ma_tytul {
                         continue;
                     }
                     return Err(e);
@@ -355,12 +362,7 @@ impl Brama {
     }
 
     // ------------------------------------------------------------------------------------------- przebiegi
-    pub(crate) async fn start(
-        &self,
-        agent: &str,
-        cialo_: &Value,
-        idem: &str,
-    ) -> Result<Value, BladBramy> {
+    pub(crate) async fn start(&self, agent: &str, cialo_: &Value, idem: &str) -> Result<Value, BladBramy> {
         let tresc = cialo_json(cialo_);
         if tresc.len() > CIALO_MAX {
             return Err(BladBramy {
@@ -385,25 +387,14 @@ impl Brama {
         json_odpowiedzi(&odp)
     }
 
-    pub(crate) async fn opcje_modeli(
-        &self,
-        agent: &str,
-        odswiez: bool,
-    ) -> Result<Value, BladBramy> {
+    pub(crate) async fn opcje_modeli(&self, agent: &str, odswiez: bool) -> Result<Value, BladBramy> {
         let sciezka = if odswiez {
             "/api/model/options?refresh=1"
         } else {
             "/api/model/options"
         };
         let odp = self
-            .zadanie(
-                Method::GET,
-                agent,
-                sciezka,
-                CialoZadania::Brak,
-                &[],
-                &[200],
-            )
+            .zadanie(Method::GET, agent, sciezka, CialoZadania::Brak, &[], &[200])
             .await?;
         json_odpowiedzi(&odp)
     }
@@ -412,14 +403,7 @@ impl Brama {
         sprawdz_przebieg(run_id)?;
         let sciezka = format!("/v1/runs/{run_id}");
         let odp = self
-            .zadanie(
-                Method::GET,
-                agent,
-                &sciezka,
-                CialoZadania::Brak,
-                &[],
-                OK_DOMYSLNE,
-            )
+            .zadanie(Method::GET, agent, &sciezka, CialoZadania::Brak, &[], OK_DOMYSLNE)
             .await?;
         json_odpowiedzi(&odp)
     }
@@ -452,14 +436,8 @@ impl Brama {
         let mut cialo = Map::new();
         cialo.insert("choice".to_owned(), Value::String(wybor.to_owned()));
         cialo.insert("request_id".to_owned(), Value::String(request_id.to_owned()));
-        if let Some(pokolenie) = stan
-            .get("execution_generation")
-            .filter(|v| jest_int_py(*v))
-        {
-            cialo.insert(
-                "execution_generation".to_owned(),
-                Value::clone(pokolenie),
-            );
+        if let Some(pokolenie) = stan.get("execution_generation").filter(|v| jest_int_py(v)) {
+            cialo.insert("execution_generation".to_owned(), Value::clone(pokolenie));
         }
         sprawdz_przebieg(run_id)?;
         let cialo = Value::Object(cialo);
@@ -477,12 +455,7 @@ impl Brama {
         json_odpowiedzi(&odp)
     }
 
-    pub(crate) async fn dopisz(
-        &self,
-        agent: &str,
-        run_id: &str,
-        tekst: &str,
-    ) -> Result<Value, BladBramy> {
+    pub(crate) async fn dopisz(&self, agent: &str, run_id: &str, tekst: &str) -> Result<Value, BladBramy> {
         sprawdz_przebieg(run_id)?;
         let cialo = json!({"input": tekst});
         let sciezka = format!("/v1/runs/{run_id}/steer");
@@ -581,8 +554,7 @@ impl Brama {
 }
 
 fn naglowek_wartosc(wartosc: &str) -> Result<HeaderValue, BladBramy> {
-    HeaderValue::from_str(wartosc)
-        .map_err(|_| BladBramy::niedostepna("LocalProtocolError", true))
+    HeaderValue::from_str(wartosc).map_err(|_| BladBramy::niedostepna("LocalProtocolError", true))
 }
 
 fn sprawdz_sesje(sid: &str) -> Result<(), BladBramy> {
@@ -600,8 +572,7 @@ fn sprawdz_przebieg(run_id: &str) -> Result<(), BladBramy> {
 }
 
 fn losowy_sufiks() -> Result<String, BladBramy> {
-    jarvo_rdzen::hq_kontekst::kod()
-        .map_err(|e| BladBramy::nowy("odrzucone", format!("brak losowego sufiksu: {e}")))
+    jarvo_rdzen::hq_kontekst::kod().map_err(|e| BladBramy::nowy("odrzucone", format!("brak losowego sufiksu: {e}")))
 }
 
 /// Ciało `POST /v1/runs`. `instructions` tylko w zwykłej rozmowie; `model` i `provider` tylko z wyboru `/model`
@@ -619,22 +590,19 @@ pub(crate) fn cialo(
     if let Some(tekst) = instrukcje.filter(|t| !t.is_empty()) {
         out.insert("instructions".to_owned(), Value::String(tekst.to_owned()));
     }
-    if let Some(a) = autor.filter(|v| prawda(*v)) {
+    if let Some(a) = autor.filter(|v| prawda(v)) {
         out.insert("author".to_owned(), Value::clone(a));
     }
-    if let Some(m) = model.filter(|v| prawda(*v)) {
-        if let Some(wartosc) = m.get("model").filter(|v| prawda(*v)) {
+    if let Some(m) = model.filter(|v| prawda(v)) {
+        if let Some(wartosc) = m.get("model").filter(|v| prawda(v)) {
             out.insert("model".to_owned(), Value::String(na_napis_py(wartosc)));
-            if let Some(dostawca) = m.get("provider").filter(|v| prawda(*v)) {
+            if let Some(dostawca) = m.get("provider").filter(|v| prawda(v)) {
                 out.insert("provider".to_owned(), Value::String(na_napis_py(dostawca)));
             }
         }
         let mut opcje = Map::new();
-        if let Some(wysilek) = m.get("wysilek").filter(|v| prawda(*v)) {
-            opcje.insert(
-                "reasoning_effort".to_owned(),
-                Value::String(na_napis_py(wysilek)),
-            );
+        if let Some(wysilek) = m.get("wysilek").filter(|v| prawda(v)) {
+            opcje.insert("reasoning_effort".to_owned(), Value::String(na_napis_py(wysilek)));
         }
         if let Some(Value::Bool(fast)) = m.get("fast") {
             opcje.insert("fast".to_owned(), Value::Bool(*fast));
@@ -853,7 +821,7 @@ fn blad_odpowiedzi(odp: &Odpowiedz) -> BladBramy {
             }
         }
         401 | 403 => BladBramy::z_odpowiedzi("klucz", komunikat, status, typ),
-        502 | 503 | 504 => BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ),
+        502..=504 => BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ),
         409 => {
             let kod = if typ == "run_not_active" || typ == "run_not_accepting_steer" {
                 "nieaktywny"
@@ -890,9 +858,7 @@ fn json_odpowiedzi(odp: &Odpowiedz) -> Result<Value, BladBramy> {
     match serde_json::from_slice::<Value>(&odp.cialo) {
         Ok(Value::Object(mapa)) => Ok(Value::Object(mapa)),
         Ok(_) => Ok(Value::Object(Map::new())),
-        Err(_) => Err(
-            BladBramy::nowy("odrzucone", "brama nie zwróciła JSON-a").ze_statusem(odp.status),
-        ),
+        Err(_) => Err(BladBramy::nowy("odrzucone", "brama nie zwróciła JSON-a").ze_statusem(odp.status)),
     }
 }
 

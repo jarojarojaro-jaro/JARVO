@@ -11,18 +11,18 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use axum::Router;
 use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_rdzen::hq_rozmowy::{BazaSqlite, BladSqlite, Kontekst, Rozmowy};
 use jarvo_rdzen::system;
 use percent_encoding::percent_decode_str;
-use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -168,13 +168,7 @@ fn poprawny_int(s: &str) -> bool {
     let mut jakakolwiek = false;
     while let Some(c) = znaki.next() {
         if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(wartosc_cyfry)
-                    .is_none()
-            {
+            if !ostatnia_cyfra || znaki.peek().copied().and_then(wartosc_cyfry).is_none() {
                 return false;
             }
             ostatnia_cyfra = false;
@@ -350,9 +344,7 @@ impl<'de> Deserialize<'de> for Unikalny {
 }
 
 fn parsuj_bez_duplikatow(dane: &[u8]) -> Result<Value, ()> {
-    serde_json::from_slice::<Unikalny>(dane)
-        .map(|u| u.0)
-        .map_err(|_| ())
+    serde_json::from_slice::<Unikalny>(dane).map(|u| u.0).map_err(|_| ())
 }
 
 fn waliduj_zgode(v: &Value) -> Result<ZgodaBody, Response> {
@@ -367,10 +359,7 @@ fn waliduj_zgode(v: &Value) -> Result<ZgodaBody, Response> {
         Some(Value::String(s)) if (1..=200).contains(&s.chars().count()) => s.clone(),
         _ => return Err(blad_pole("request_id")),
     };
-    if mapa
-        .keys()
-        .any(|k| k.as_str() != "wybor" && k.as_str() != "request_id")
-    {
+    if mapa.keys().any(|k| k.as_str() != "wybor" && k.as_str() != "request_id") {
         return Err(blad_pole(""));
     }
     Ok(ZgodaBody { wybor, request_id })
@@ -387,9 +376,7 @@ async fn czytaj_zgoda(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaBody, Re
 
 fn poprawny_klucz(s: &str) -> bool {
     let b = s.as_bytes();
-    (1..=64).contains(&b.len())
-        && b.iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+    (1..=64).contains(&b.len()) && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
 fn waliduj_dopisz(v: &Value) -> Result<DopiszBody, Response> {
@@ -456,9 +443,7 @@ struct TempoStan {
 
 impl TempoStan {
     fn nowy() -> Self {
-        TempoStan {
-            okna: HashMap::new(),
-        }
+        TempoStan { okna: HashMap::new() }
     }
 }
 
@@ -491,10 +476,7 @@ impl Drop for TempoGuard {
     }
 }
 
-fn rezerwuj_tempo(
-    tempo: &Arc<Mutex<TempoStan>>,
-    naglowki: &HeaderMap,
-) -> Result<TempoGuard, Response> {
+fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap) -> Result<TempoGuard, Response> {
     let (limit, okno_s) = TEMPO_WIADOMIEN;
     let cookie = naglowek_str(naglowki, "cookie").unwrap_or_default();
     let skrot = sha256_hex(cookie.as_bytes());
@@ -503,8 +485,7 @@ fn rezerwuj_tempo(
     let mut g = zablokuj(tempo);
     if g.okna.len() > 1000 {
         let granica = teraz - Duration::from_secs_f64(60.0);
-        g.okna
-            .retain(|_, v| v.back().is_some_and(|t| *t > granica));
+        g.okna.retain(|_, v| v.back().is_some_and(|t| *t > granica));
     }
     let okno = g.okna.entry(klucz.clone()).or_default();
     while let Some(&pierwszy) = okno.front() {
@@ -584,18 +565,11 @@ fn poprawny_przebieg(s: &str) -> bool {
     let Some(ogon) = s.strip_prefix("p_") else {
         return false;
     };
-    ogon.len() == 21
-        && ogon
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn pid_z_sciezki(sciezka: &str) -> String {
-    let raw = sciezka
-        .rsplit('/')
-        .filter(|s| !s.is_empty())
-        .nth(1)
-        .unwrap_or("");
+    let raw = sciezka.rsplit('/').filter(|s| !s.is_empty()).nth(1).unwrap_or("");
     percent_decode_str(raw).decode_utf8_lossy().into_owned()
 }
 
@@ -603,10 +577,7 @@ fn pid_z_sciezki(sciezka: &str) -> String {
 
 fn z_baza<T>(
     home: &Path,
-    f: impl FnOnce(
-        &Rozmowy<BazaSqlite>,
-        &mut Kontekst<'_, crate::rozmowy::System>,
-    ) -> Result<T, BladAkcji>,
+    f: impl FnOnce(&Rozmowy<BazaSqlite>, &mut Kontekst<'_, crate::rozmowy::System>) -> Result<T, BladAkcji>,
 ) -> Result<T, BladAkcji> {
     let db = crate::rozmowy::baza(home).map_err(BladAkcji::Sqlite)?;
     let mut ot = crate::rozmowy::System;
@@ -621,9 +592,7 @@ fn z_baza<T>(
 fn z_tx_akcji<T>(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-    f: impl FnOnce(
-        &mut Kontekst<'_, crate::rozmowy::System>,
-    ) -> Result<T, BladAkcji>,
+    f: impl FnOnce(&mut Kontekst<'_, crate::rozmowy::System>) -> Result<T, BladAkcji>,
 ) -> Result<T, BladAkcji> {
     let guard = db.tx_wejscie(k).map_err(BladAkcji::Sqlite)?;
     match f(k) {
@@ -638,9 +607,7 @@ fn z_tx_akcji<T>(
     }
 }
 
-async fn w_tle<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static,
-) -> Result<T, BladAkcji> {
+async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
@@ -657,12 +624,7 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
         )));
     };
     if !kosz && w.get("usuniety_at").is_some_and(prawdziwa) {
-        return Err(BladAkcji::Http(crate::blad(
-            409,
-            "w_koszu",
-            W_KOSZU_PL,
-            W_KOSZU_EN,
-        )));
+        return Err(BladAkcji::Http(crate::blad(409, "w_koszu", W_KOSZU_PL, W_KOSZU_EN)));
     }
     Ok(w)
 }
@@ -715,24 +677,13 @@ enum DopiszFaza {
     },
 }
 
-fn przygotuj_dopisz(
-    stan: &Stan,
-    pid: &str,
-    body: &DopiszBody,
-    podpis: Option<&str>,
-) -> Result<DopiszFaza, BladAkcji> {
+fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&str>) -> Result<DopiszFaza, BladAkcji> {
     let home = stan.rej.home().to_path_buf();
     z_baza(&home, |db, k| {
         let p = db
             .przebieg_baza(db.polaczenie(), pid)?
-            .ok_or_else(|| {
-                BladAkcji::Http(crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN))
-            })?;
-        let wid = p
-            .get("watek_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+            .ok_or_else(|| BladAkcji::Http(crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN)))?;
+        let wid = p.get("watek_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let w = sprawdz_watek(db.watek_baza(db.polaczenie(), &wid)?, false)?;
         let powtorka_kolejki = body
             .klucz
@@ -740,11 +691,7 @@ fn przygotuj_dopisz(
             .is_some_and(|k| payload_get(&p, "klucz_dopisz").and_then(Value::as_str) == Some(k));
         if p.get("stan").and_then(Value::as_str) == Some("kolejka") || powtorka_kolejki {
             if !body.tekst.is_empty() {
-                let kod = if powtorka_kolejki {
-                    "klucz_zajety"
-                } else {
-                    "nieaktywny"
-                };
+                let kod = if powtorka_kolejki { "klucz_zajety" } else { "nieaktywny" };
                 return Err(BladAkcji::Http(crate::blad(
                     409,
                     kod,
@@ -757,11 +704,7 @@ fn przygotuj_dopisz(
         if let Some(klucz) = body.klucz.as_deref()
             && let Some(jest) = db.wpis_po_kluczu_baza(db.polaczenie(), &wid, klucz)?
         {
-            let dane = jest
-                .get("dane")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let dane = jest.get("dane").and_then(Value::as_object).cloned().unwrap_or_default();
             let dopisane_ok = dane.get("dopisane_do").and_then(Value::as_str) == Some(pid);
             let tekst_ok = jest.get("tekst").and_then(Value::as_str) == Some(body.tekst.as_str());
             let podpis_val = podpis.map(|s| Value::String(s.to_owned()));
@@ -794,11 +737,7 @@ fn przygotuj_dopisz(
                 NIE_MA_DOPISAC_EN,
             )));
         }
-        let agent = p
-            .get("agent")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let agent = p.get("agent").and_then(Value::as_str).unwrap_or("").to_owned();
         let stan_p = p.get("stan").and_then(Value::as_str).unwrap_or("");
         let ma_run = p.get("run_id").is_some_and(prawdziwa);
         let omp_target = p.get("zaplecze").and_then(Value::as_str) == Some("omp");
@@ -815,18 +754,11 @@ fn przygotuj_dopisz(
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .unwrap_or("jarvo");
-        let tryb = if agent == koord {
-            "jarvo"
-        } else {
-            "bezposrednio"
-        };
+        let tryb = if agent == koord { "jarvo" } else { "bezposrednio" };
         let mut dane = Map::new();
         dane.insert("dopisane_do".to_owned(), Value::String(pid.to_owned()));
         if let Some(podpis) = podpis {
-            dane.insert(
-                "odcisk_wysylki".to_owned(),
-                Value::String(podpis.to_owned()),
-            );
+            dane.insert("odcisk_wysylki".to_owned(), Value::String(podpis.to_owned()));
         }
         let rola = p
             .get("rola")
@@ -834,53 +766,45 @@ fn przygotuj_dopisz(
             .filter(|s| !s.is_empty())
             .unwrap_or("rozmowa")
             .to_owned();
-        let lancuch_id = p
-            .get("lancuch_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let lancuch_id = p.get("lancuch_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let adresaci = [Value::String(agent.clone())];
-        let wynik_tx = z_tx_akcji(db, k, |k| -> Result<(Map<String, Value>, Map<String, Value>), BladAkcji> {
-            let w = db.dodaj_wpis(
-                k,
-                &wid,
-                "wlasciciel",
-                &body.tekst,
-                &body.tekst,
-                &adresaci,
-                tryb,
-                &[],
-                &[],
-                &dane,
-                body.klucz.as_deref(),
-                None,
-            )?;
-            if w.get("powtorzony").is_some_and(prawdziwa) {
-                return Err(BladAkcji::Http(crate::blad(
-                    409,
-                    "klucz_zajety",
-                    KLUCZ_ZAJETY_WPIS_PL,
-                    KLUCZ_ZAJETY_WPIS_EN,
-                )));
-            }
-            let w_id = w.get("id").cloned().unwrap_or(Value::Null);
-            let w_at = w
-                .get("utworzony_at")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(czas_systemowy);
-            let q = zlec_dopis(db, k, &wid, &w_id, &agent, &body.tekst, &rola, &lancuch_id)?;
-            db.aktywnosc(
-                k,
-                &wid,
-                w_at,
-                Some(format!("Ty: {}", body.tekst)),
-                0,
-                None,
-                None,
-            )?;
-            db.przeczytane(k, &wid, w_at)?;
-            Ok((w, q))
-        });
+        let wynik_tx = z_tx_akcji(
+            db,
+            k,
+            |k| -> Result<(Map<String, Value>, Map<String, Value>), BladAkcji> {
+                let w = db.dodaj_wpis(
+                    k,
+                    &wid,
+                    "wlasciciel",
+                    &body.tekst,
+                    &body.tekst,
+                    &adresaci,
+                    tryb,
+                    &[],
+                    &[],
+                    &dane,
+                    body.klucz.as_deref(),
+                    None,
+                )?;
+                if w.get("powtorzony").is_some_and(prawdziwa) {
+                    return Err(BladAkcji::Http(crate::blad(
+                        409,
+                        "klucz_zajety",
+                        KLUCZ_ZAJETY_WPIS_PL,
+                        KLUCZ_ZAJETY_WPIS_EN,
+                    )));
+                }
+                let w_id = w.get("id").cloned().unwrap_or(Value::Null);
+                let w_at = w
+                    .get("utworzony_at")
+                    .and_then(Value::as_f64)
+                    .unwrap_or_else(czas_systemowy);
+                let q = zlec_dopis(db, k, &wid, &w_id, &agent, &body.tekst, &rola, &lancuch_id)?;
+                db.aktywnosc(k, &wid, w_at, Some(format!("Ty: {}", body.tekst)), 0, None, None)?;
+                db.przeczytane(k, &wid, w_at)?;
+                Ok((w, q))
+            },
+        );
         let (w, q) = match wynik_tx {
             Ok(v) => v,
             Err(BladAkcji::Sqlite(e)) if e.czy_sqlite() => {
@@ -895,13 +819,7 @@ fn przygotuj_dopisz(
         };
         let watek = db.watek_baza(db.polaczenie(), &wid)?.unwrap_or_default();
         let watek = watek_krotki(&watek);
-        Ok(DopiszFaza::Nowy {
-            w,
-            q,
-            p,
-            wid,
-            watek,
-        })
+        Ok(DopiszFaza::Nowy { w, q, p, wid, watek })
     })
 }
 
@@ -1046,13 +964,7 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
             Ok(q) => odpowiedz_przebieg(200, &q, &stan.rej),
             Err(e) => e.odpowiedz(),
         },
-        DopiszFaza::Nowy {
-            w,
-            q,
-            p,
-            wid,
-            watek,
-        } => {
+        DopiszFaza::Nowy { w, q, p, wid, watek } => {
             guard.keep();
             let rej = &stan.rej;
             rej.zaznacz_ciecie(&pid, &w);

@@ -35,10 +35,7 @@ use serde_json::{Map, Value, json};
 const CIALO_MAKS: usize = 64_000;
 const CIALO_AGENTA_MAKS: usize = 200_000;
 
-const GLOSY: [(&str, &str); 2] = [
-    ("meski", "pl-PL-Matcha-Meski"),
-    ("damski", "pl-PL-Matcha-Damski"),
-];
+const GLOSY: [(&str, &str); 2] = [("meski", "pl-PL-Matcha-Meski"), ("damski", "pl-PL-Matcha-Damski")];
 const GLOS_EN: &str = "en-US-Paradee";
 const PLIK_MATCHA: &str = "matcha_pl_t2.onnx";
 const PLIK_PARADEE: &str = "paradee_int8.onnx";
@@ -48,8 +45,7 @@ const PRZYGOTUJ_MAKS: usize = 12;
 const PLIKI_MAKS: usize = 200;
 const TIMEOUT_S: f64 = 90.0;
 const WERSJA: &str = "1";
-const GLOS_BRAK_PL: &str =
-    "Głos Jarva nie jest zainstalowany (doinstaluj: jarvo dodatki lektor).";
+const GLOS_BRAK_PL: &str = "Głos Jarva nie jest zainstalowany (doinstaluj: jarvo dodatki lektor).";
 const GLOS_BRAK_EN: &str = "Jarvo's voice is not installed (install: jarvo dodatki lektor).";
 const GLOS_BLAD_PL: &str = "Lektor nie odpowiedział.";
 const GLOS_BLAD_EN: &str = "The voice did not respond.";
@@ -65,9 +61,7 @@ const NAGLOWEK_FLEET: &str = concat!(
     "# JSON, który jest też poprawnym YAML (scripts/fleetlib.py wlasni_agenci). Usunięcie wpisu = agent znika\n",
     "# przy następnym wdrożeniu (jego dane w <dane>/profiles zostają).\n"
 );
-const ZAREZERWOWANE: [&str; 8] = [
-    "jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota",
-];
+const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
 
 const UPDATER_STALE_S: f64 = 300.0;
 const PRACA_STALE_S: f64 = 120.0;
@@ -82,8 +76,7 @@ const RADA_EN: &str = concat!(
 const RADA_POLECENIE: &str = "jarvo serwis --restart aktualizacje";
 const ZLE_CIALO_PL: &str = "Treść musi być obiektem JSON.";
 const ZLE_CIALO_EN: &str = "The body must be a JSON object.";
-const ZLE_ACTION_PL: &str =
-    "action: check, update albo cancel; gdy: teraz albo wolne.";
+const ZLE_ACTION_PL: &str = "action: check, update albo cancel; gdy: teraz albo wolne.";
 const ZLE_ACTION_EN: &str = "action: check, update or cancel; gdy: teraz or wolne.";
 const TRWA_PL: &str = "Aktualizacja już trwa.";
 const TRWA_EN: &str = "An update is already running.";
@@ -169,10 +162,7 @@ fn blad_zle_dane(pole: &str) -> Response {
             "Invalid data (body).".to_owned(),
         )
     } else {
-        (
-            format!("Niepoprawne dane ({pole})."),
-            format!("Invalid data ({pole})."),
-        )
+        (format!("Niepoprawne dane ({pole})."), format!("Invalid data ({pole})."))
     };
     let mut blad = Map::new();
     blad.insert("kod".to_owned(), Value::String("zle_dane".to_owned()));
@@ -234,14 +224,10 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok = i == 0
-                || matches!(
-                    b[i - 1],
-                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
-                );
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"\\u0000jarvo_niefinit\":true}");
                 i = koniec;
@@ -255,11 +241,8 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get("\u{0}jarvo_niefinit")
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 fn poprawny_int(s: &str) -> bool {
@@ -272,13 +255,7 @@ fn poprawny_int(s: &str) -> bool {
     let mut jakakolwiek = false;
     while let Some(c) = znaki.next() {
         if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(fjson::wartosc_cyfry)
-                    .is_none()
-            {
+            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
                 return false;
             }
             ostatnia_cyfra = false;
@@ -345,12 +322,7 @@ async fn czytaj_cialo<T>(
     waliduj(&wartosc).map_err(|pole| blad_zle_dane(&pole))
 }
 
-fn wymagany_tekst(
-    mapa: &Map<String, Value>,
-    nazwa: &str,
-    min: usize,
-    max: usize,
-) -> Result<String, String> {
+fn wymagany_tekst(mapa: &Map<String, Value>, nazwa: &str, min: usize, max: usize) -> Result<String, String> {
     let Some(Value::String(s)) = mapa.get(nazwa) else {
         return Err(nazwa.to_owned());
     };
@@ -362,12 +334,7 @@ fn wymagany_tekst(
     }
 }
 
-fn opcjonalny_tekst(
-    mapa: &Map<String, Value>,
-    nazwa: &str,
-    domyslny: &str,
-    max: usize,
-) -> Result<String, String> {
+fn opcjonalny_tekst(mapa: &Map<String, Value>, nazwa: &str, domyslny: &str, max: usize) -> Result<String, String> {
     match mapa.get(nazwa) {
         None => Ok(domyslny.to_owned()),
         Some(Value::String(s)) if s.chars().count() <= max => Ok(s.clone()),
@@ -415,12 +382,7 @@ fn waliduj_glos(v: &Value) -> Result<GlosDane, String> {
     };
     let tekst = wymagany_tekst(mapa, "tekst", 1, TEKST_MAKS)?;
     let glos = opcjonalny_literal(mapa, "glos", &["meski", "damski"], "meski")?;
-    let tempo = opcjonalny_literal(
-        mapa,
-        "tempo",
-        &["spokojnie", "normalnie", "zwawo"],
-        "normalnie",
-    )?;
+    let tempo = opcjonalny_literal(mapa, "tempo", &["spokojnie", "normalnie", "zwawo"], "normalnie")?;
     let jezyk = opcjonalny_literal(mapa, "jezyk", &["pl", "en"], "pl")?;
     Ok(GlosDane {
         tekst,
@@ -451,12 +413,7 @@ fn waliduj_przygotuj(v: &Value) -> Result<PrzygotujDane, String> {
         teksty.push(s.clone());
     }
     let glos = opcjonalny_literal(mapa, "glos", &["meski", "damski"], "meski")?;
-    let tempo = opcjonalny_literal(
-        mapa,
-        "tempo",
-        &["spokojnie", "normalnie", "zwawo"],
-        "normalnie",
-    )?;
+    let tempo = opcjonalny_literal(mapa, "tempo", &["spokojnie", "normalnie", "zwawo"], "normalnie")?;
     let jezyk = opcjonalny_literal(mapa, "jezyk", &["pl", "en"], "pl")?;
     Ok(PrzygotujDane {
         teksty,
@@ -500,13 +457,7 @@ enum Przygotowanie {
 fn tekst_mowy(s: &str) -> String {
     let oczyszczony: String = s
         .chars()
-        .map(|c| {
-            if c <= '\u{1f}' || c == '\u{7f}' {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c <= '\u{1f}' || c == '\u{7f}' { ' ' } else { c })
         .collect();
     let polaczone = system::py_split(&oczyszczony).collect::<Vec<_>>().join(" ");
     let przyciete: String = polaczone.chars().take(TEKST_MAKS).collect();
@@ -595,12 +546,7 @@ fn katalog_modeli(nazwa: &str) -> PathBuf {
         let baza = std::env::var_os("XDG_DATA_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                system::dom()
-                    .unwrap_or_default()
-                    .join(".local")
-                    .join("share")
-            });
+            .unwrap_or_else(|| system::dom().unwrap_or_default().join(".local").join("share"));
         baza.join("jarvo").join("dane")
     };
     dane.join("jarvo").join("models").join(nazwa)
@@ -658,11 +604,7 @@ fn dotknij(p: &Path) -> io::Result<()> {
         .open(p)
         .or_else(|_| std::fs::OpenOptions::new().read(true).open(p))?;
     let teraz = SystemTime::now();
-    plik.set_times(
-        std::fs::FileTimes::new()
-            .set_accessed(teraz)
-            .set_modified(teraz),
-    )
+    plik.set_times(std::fs::FileTimes::new().set_accessed(teraz).set_modified(teraz))
 }
 
 fn tmp_wav(cel: &Path) -> PathBuf {
@@ -710,9 +652,7 @@ fn sprzataj(katalog: &Path, maks: usize) -> io::Result<usize> {
     }
     let mut usuniete = 0;
     for p in &pliki {
-        let kropka = p
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+        let kropka = p.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
         if kropka {
             match std::fs::remove_file(p) {
                 Ok(()) => usuniete += 1,
@@ -723,9 +663,7 @@ fn sprzataj(katalog: &Path, maks: usize) -> io::Result<usize> {
     }
     let mut wav = Vec::new();
     for p in &pliki {
-        let kropka = p
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+        let kropka = p.file_name().is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
         if !kropka && p.extension().and_then(|e| e.to_str()) == Some("wav") {
             wav.push((mtime_pliku(p)?, p.clone()));
         }
@@ -788,9 +726,7 @@ fn glos_mow(katalog: &Path, dane: &GlosDane) -> Result<PlikWav, BladGlos> {
             return Err(BladGlos::Lektor);
         }
     };
-    let ok = kod == 0
-        && std::fs::metadata(&tmp)
-            .is_ok_and(|m| m.is_file() && m.len() >= 64);
+    let ok = kod == 0 && std::fs::metadata(&tmp).is_ok_and(|m| m.is_file() && m.len() >= 64);
     if !ok {
         let _ = std::fs::remove_file(&tmp);
         return Err(BladGlos::Lektor);
@@ -834,18 +770,9 @@ fn przygotuj_glos(katalog: &Path, dane: &PrzygotujDane) -> Result<Przygotowanie,
     })
 }
 
-fn wsad_tts(
-    katalog: &Path,
-    program: PathBuf,
-    brak: Vec<(PathBuf, String)>,
-    model: &str,
-    sz: f64,
-) {
+fn wsad_tts(katalog: &Path, program: PathBuf, brak: Vec<(PathBuf, String)>, model: &str, sz: f64) {
     let _zamek = ZAMEK_TTS.lock().unwrap_or_else(|e| e.into_inner());
-    let brak: Vec<(PathBuf, String)> = brak
-        .into_iter()
-        .filter(|(cel, _)| !cel.is_file())
-        .collect();
+    let brak: Vec<(PathBuf, String)> = brak.into_iter().filter(|(cel, _)| !cel.is_file()).collect();
     if brak.is_empty() {
         return;
     }
@@ -869,10 +796,7 @@ fn wsad_tts(
     for (_, p, tekst) in &tmp {
         let mut m = Map::new();
         m.insert("tekst".to_owned(), Value::String(tekst.clone()));
-        m.insert(
-            "wyjscie".to_owned(),
-            Value::String(tekst_sciezki(p)),
-        );
+        m.insert("wyjscie".to_owned(), Value::String(tekst_sciezki(p)));
         let zaokraglona = fjson::zaokraglij(sz, 2);
         m.insert(
             "szybkosc".to_owned(),
@@ -914,15 +838,9 @@ async fn trasa_glos(State(stan): State<Stan>, request: Request) -> Response {
     let wynik = tokio::task::spawn_blocking(move || glos_mow(&katalog, &dane)).await;
     match wynik {
         Ok(Ok(plik)) => odpowiedz_wav(plik, &czesci.headers),
-        Ok(Err(BladGlos::PustyTekst)) => {
-            crate::blad(422, "zle_dane", PUSTY_TEKST_PL, PUSTY_TEKST_EN)
-        }
-        Ok(Err(BladGlos::BrakGlosu)) => {
-            crate::blad(503, "brak_glosu", GLOS_BRAK_PL, GLOS_BRAK_EN)
-        }
-        Ok(Err(BladGlos::Lektor)) => {
-            crate::blad(502, "glos_blad", GLOS_BLAD_PL, GLOS_BLAD_EN)
-        }
+        Ok(Err(BladGlos::PustyTekst)) => crate::blad(422, "zle_dane", PUSTY_TEKST_PL, PUSTY_TEKST_EN),
+        Ok(Err(BladGlos::BrakGlosu)) => crate::blad(503, "brak_glosu", GLOS_BRAK_PL, GLOS_BRAK_EN),
+        Ok(Err(BladGlos::Lektor)) => crate::blad(502, "glos_blad", GLOS_BLAD_PL, GLOS_BLAD_EN),
         Ok(Err(BladGlos::Wewnetrzny)) | Err(_) => blad_wewnetrzny(),
     }
 }
@@ -937,9 +855,7 @@ async fn trasa_przygotuj(State(stan): State<Stan>, request: Request) -> Response
     let katalog_zadania = katalog.clone();
     let wynik = tokio::task::spawn_blocking(move || przygotuj_glos(&katalog, &dane)).await;
     match wynik {
-        Ok(Ok(Przygotowanie::Zero)) => {
-            crate::odpowiedz_json(202, &json!({"w_kolejce": 0}))
-        }
+        Ok(Ok(Przygotowanie::Zero)) => crate::odpowiedz_json(202, &json!({"w_kolejce": 0})),
         Ok(Ok(Przygotowanie::Zadanie {
             program,
             brak,
@@ -955,9 +871,7 @@ async fn trasa_przygotuj(State(stan): State<Stan>, request: Request) -> Response
             });
             crate::odpowiedz_json(202, &json!({"w_kolejce": n}))
         }
-        Ok(Err(BladGlos::BrakGlosu)) => {
-            crate::blad(503, "brak_glosu", GLOS_BRAK_PL, GLOS_BRAK_EN)
-        }
+        Ok(Err(BladGlos::BrakGlosu)) => crate::blad(503, "brak_glosu", GLOS_BRAK_PL, GLOS_BRAK_EN),
         Ok(Err(_)) | Err(_) => blad_wewnetrzny(),
     }
 }
@@ -974,20 +888,18 @@ fn format_http_date(mtime: f64) -> String {
 
 fn md5_hex(dane: &[u8]) -> String {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20,
-        5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
+        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
+        10, 15, 21,
     ];
     const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
-        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
-        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
-        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
-        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
-        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
-        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8,
+        0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+        0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87,
+        0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039,
+        0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+        0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
         0xeb86d391,
     ];
     let mut wiadomosc = dane.to_vec();
@@ -1001,9 +913,9 @@ fn md5_hex(dane: &[u8]) -> String {
     let mut b0: u32 = 0xefcd_ab89;
     let mut c0: u32 = 0x98ba_dcfe;
     let mut d0: u32 = 0x1032_5476;
-    for blok in wiadomosc.chunks_exact(64) {
+    for blok in wiadomosc.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
-        for (i, slowo) in blok.chunks_exact(4).enumerate() {
+        for (i, slowo) in blok.as_chunks::<4>().0.iter().enumerate() {
             m[i] = u32::from_le_bytes([slowo[0], slowo[1], slowo[2], slowo[3]]);
         }
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
@@ -1014,10 +926,7 @@ fn md5_hex(dane: &[u8]) -> String {
                 32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let suma = f
-                .wrapping_add(a)
-                .wrapping_add(K[i])
-                .wrapping_add(m[g]);
+            let suma = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
             let nowe_b = b.wrapping_add(suma.rotate_left(S[i]));
             a = d;
             d = c;
@@ -1132,10 +1041,7 @@ fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZa
     if zakresy.iter().any(|(s, e)| s >= e) {
         return Err(BladZakresu::Zly("Range header: start must be less than end"));
     }
-    let mut wynik: Vec<(u64, u64)> = zakresy
-        .iter()
-        .map(|(s, e)| (*s as u64, *e as u64))
-        .collect();
+    let mut wynik: Vec<(u64, u64)> = zakresy.iter().map(|(s, e)| (*s as u64, *e as u64)).collect();
     if wynik.len() == 1 {
         return Ok(wynik);
     }
@@ -1187,18 +1093,12 @@ fn odpowiedz_wav(plik: PlikWav, naglowki_req: &HeaderMap) -> Response {
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=86400"),
     );
-    naglowki.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("audio/wav"),
-    );
+    naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
     naglowki.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     let last_modified = format_http_date(plik.mtime);
     let mtime_tekst = fjson::repr_float(plik.mtime);
     let rozmiar_tekst = plik.rozmiar;
-    let etag = format!(
-        "\"{}\"",
-        md5_hex(format!("{mtime_tekst}-{rozmiar_tekst}").as_bytes())
-    );
+    let etag = format!("\"{}\"", md5_hex(format!("{mtime_tekst}-{rozmiar_tekst}").as_bytes()));
     if let Ok(v) = HeaderValue::from_str(&plik.rozmiar.to_string()) {
         naglowki.insert(header::CONTENT_LENGTH, v);
     }
@@ -1218,9 +1118,7 @@ fn odpowiedz_wav(plik: PlikWav, naglowki_req: &HeaderMap) -> Response {
                 Ok(lista) if lista.len() == 1 => {
                     let (start, end) = lista[0];
                     let mut naglowki_zakresu = naglowki.clone();
-                    if let Ok(v) =
-                        HeaderValue::from_str(&format!("bytes {}-{}/{}", start, end - 1, plik.rozmiar))
-                    {
+                    if let Ok(v) = HeaderValue::from_str(&format!("bytes {}-{}/{}", start, end - 1, plik.rozmiar)) {
                         naglowki_zakresu.insert(header::CONTENT_RANGE, v);
                     }
                     if let Ok(v) = HeaderValue::from_str(&(end - start).to_string()) {
@@ -1248,9 +1146,7 @@ fn odpowiedz_wav(plik: PlikWav, naglowki_req: &HeaderMap) -> Response {
                     }
                     cialo.extend_from_slice(format!("--{boundary}--").as_bytes());
                     let mut naglowki_mp = naglowki.clone();
-                    if let Ok(v) = HeaderValue::from_str(&format!(
-                        "multipart/byteranges; boundary={boundary}"
-                    )) {
+                    if let Ok(v) = HeaderValue::from_str(&format!("multipart/byteranges; boundary={boundary}")) {
                         naglowki_mp.insert(header::CONTENT_TYPE, v);
                     }
                     if let Ok(v) = HeaderValue::from_str(&cialo.len().to_string()) {
@@ -1300,11 +1196,7 @@ fn waliduj_agenta(v: &Value) -> Result<AgentDane, String> {
 }
 
 enum BladNowegoAgenta {
-    Agent {
-        kod: &'static str,
-        pl: String,
-        en: String,
-    },
+    Agent { kod: &'static str, pl: String, en: String },
     Zapis,
     Wewnetrzny,
 }
@@ -1348,11 +1240,7 @@ fn lista_agenci(u: &Uklad) -> Result<Vec<Map<String, Value>>, ()> {
         .filter(|l| !system::py_strip(l).starts_with('#'))
         .collect();
     let tresc = pozostale.join("\n");
-    let tresc = if tresc.is_empty() {
-        "{}".to_owned()
-    } else {
-        tresc
-    };
+    let tresc = if tresc.is_empty() { "{}".to_owned() } else { tresc };
     let dane: Value = match serde_json::from_str(&tresc) {
         Ok(v) => v,
         Err(_) => return Ok(Vec::new()),
@@ -1440,9 +1328,7 @@ fn jedna_linia(tekst: &str) -> String {
 fn czas_lokalny(ts: f64) -> String {
     let sekundy = ts.floor() as i64;
     match Local.timestamp_opt(sekundy, 0) {
-        LocalResult::Single(dt) | LocalResult::Ambiguous(dt, _) => {
-            dt.format("%Y-%m-%d %H:%M").to_string()
-        }
+        LocalResult::Single(dt) | LocalResult::Ambiguous(dt, _) => dt.format("%Y-%m-%d %H:%M").to_string(),
         LocalResult::None => String::new(),
     }
 }
@@ -1457,7 +1343,9 @@ fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
                 "Jestem {nazwa}, agent we flocie Jarva. Moja rola: {rola}. Szefem jest @@WLASCICIEL@@: daje cel ",
                 "i ma ostatnie słowo. Szefem floty jest Jarvo: zleca mi zadania, a pracę innych agentów zamawiam ",
                 "przez niego."
-            )
+            ),
+            nazwa = nazwa,
+            rola = rola
         ),
         String::new(),
         "## Głos".to_owned(),
@@ -1480,17 +1368,11 @@ fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
 }
 
 fn prosba_wdrozenia(u: &Uklad) -> bool {
-    u.jarvo_dane()
-        .join("state")
-        .join("agenci-request")
-        .is_file()
+    u.jarvo_dane().join("state").join("agenci-request").is_file()
 }
 
 fn stan_wdrozenia(u: &Uklad) -> Map<String, Value> {
-    let plik = u
-        .jarvo_dane()
-        .join("state")
-        .join("agenci-wdrozenie.json");
+    let plik = u.jarvo_dane().join("state").join("agenci-wdrozenie.json");
     let Value::Object(mut d) = fjson::wczytaj_json(&plik) else {
         return Map::new();
     };
@@ -1504,12 +1386,7 @@ fn stan_wdrozenia(u: &Uklad) -> Map<String, Value> {
     d
 }
 
-fn nowy_agenta(
-    u: &Uklad,
-    nazwa: &str,
-    rola: &str,
-    instrukcja: &str,
-) -> Result<Map<String, Value>, BladNowegoAgenta> {
+fn nowy_agenta(u: &Uklad, nazwa: &str, rola: &str, instrukcja: &str) -> Result<Map<String, Value>, BladNowegoAgenta> {
     let nazwa = jedna_linia(nazwa);
     let rola = jedna_linia(rola);
     let instrukcja = system::py_strip(&instrukcja.replace("\r\n", "\n")).to_owned();
@@ -1518,12 +1395,8 @@ fn nowy_agenta(
     if !(2..=NAZWA_MAKS).contains(&dl_nazwy) || s.chars().count() < 2 {
         return Err(BladNowegoAgenta::Agent {
             kod: "zle_dane",
-            pl: format!(
-                "Nazwa agenta: od 2 do {NAZWA_MAKS} znaków, w tym co najmniej dwie litery albo cyfry."
-            ),
-            en: format!(
-                "Agent name: 2 to {NAZWA_MAKS} characters, with at least two letters or digits."
-            ),
+            pl: format!("Nazwa agenta: od 2 do {NAZWA_MAKS} znaków, w tym co najmniej dwie litery albo cyfry."),
+            en: format!("Agent name: 2 to {NAZWA_MAKS} characters, with at least two letters or digits."),
         });
     }
     let dl_roli = rola.chars().count();
@@ -1558,12 +1431,8 @@ fn nowy_agenta(
     {
         return Err(BladNowegoAgenta::Agent {
             kod: "zajete",
-            pl: format!(
-                "Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę."
-            ),
-            en: format!(
-                "An agent named “{nazwa}” is already in the fleet. Pick another name."
-            ),
+            pl: format!("Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę."),
+            en: format!("An agent named “{nazwa}” is already in the fleet. Pick another name."),
         });
     }
     let mut en = Map::new();
@@ -1580,10 +1449,7 @@ fn nowy_agenta(
     wpis.insert("description".to_owned(), Value::String(rola.clone()));
     wpis.insert("oddaj_gdy".to_owned(), Value::String(rola.clone()));
     wpis.insert("model_tier".to_owned(), Value::String("strong".to_owned()));
-    wpis.insert(
-        "delegation_tier".to_owned(),
-        Value::String("fast".to_owned()),
-    );
+    wpis.insert("delegation_tier".to_owned(), Value::String("fast".to_owned()));
     wpis.insert("autonomy_max".to_owned(), Value::String("A1".to_owned()));
     wpis.insert("hq_room".to_owned(), Value::String("office".to_owned()));
     wpis.insert("en".to_owned(), Value::Object(en));
@@ -1593,13 +1459,8 @@ fn nowy_agenta(
     );
     let katalog = u.jarvo_dane().join("agenci");
     let sciezka_soul = katalog.join("profiles").join(imie.as_str()).join("SOUL.md");
-    przenosne::zapisz_atomowo(
-        &sciezka_soul,
-        soul(&nazwa, &rola, &instrukcja).as_bytes(),
-        None,
-        20,
-    )
-    .map_err(|_| BladNowegoAgenta::Zapis)?;
+    przenosne::zapisz_atomowo(&sciezka_soul, soul(&nazwa, &rola, &instrukcja).as_bytes(), None, 20)
+        .map_err(|_| BladNowegoAgenta::Zapis)?;
     let lista = lista_agenci(u).map_err(|_| BladNowegoAgenta::Wewnetrzny)?;
     let mut agenci: Vec<Value> = lista.into_iter().map(Value::Object).collect();
     agenci.push(Value::Object(wpis.clone()));
@@ -1608,13 +1469,8 @@ fn nowy_agenta(
     let mut tekst = NAGLOWEK_FLEET.to_owned();
     tekst.push_str(&fjson::dumps(&Value::Object(obj), false, false, Some(1)));
     tekst.push('\n');
-    przenosne::zapisz_atomowo(
-        &katalog.join("fleet.yaml"),
-        tekst.as_bytes(),
-        None,
-        20,
-    )
-    .map_err(|_| BladNowegoAgenta::Zapis)?;
+    przenosne::zapisz_atomowo(&katalog.join("fleet.yaml"), tekst.as_bytes(), None, 20)
+        .map_err(|_| BladNowegoAgenta::Zapis)?;
     Ok(wpis)
 }
 
@@ -1668,9 +1524,7 @@ fn stan_agenci_wlasni(u: &Uklad) -> Result<Value, ()> {
             for &pole in &pola {
                 m.insert(
                     pole.to_owned(),
-                    a.get(pole)
-                        .cloned()
-                        .unwrap_or_else(|| Value::String(String::new())),
+                    a.get(pole).cloned().unwrap_or_else(|| Value::String(String::new())),
                 );
             }
             Value::Object(m)
@@ -1695,9 +1549,7 @@ fn wybierz_pola(mapa: &Map<String, Value>, pola: &[&str]) -> Value {
     for &pole in pola {
         out.insert(
             pole.to_owned(),
-            mapa.get(pole)
-                .cloned()
-                .unwrap_or_else(|| Value::String(String::new())),
+            mapa.get(pole).cloned().unwrap_or_else(|| Value::String(String::new())),
         );
     }
     Value::Object(out)
@@ -1708,10 +1560,7 @@ async fn trasa_agenci_lista(State(stan): State<Stan>, request: Request) -> Respo
         return odp;
     }
     if !stan.agenci_wlasni {
-        return crate::odpowiedz_json(
-            200,
-            &json!({"dostepne": false, "agenci": [], "wdrozenie": {}}),
-        );
+        return crate::odpowiedz_json(200, &json!({"dostepne": false, "agenci": [], "wdrozenie": {}}));
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, ()> {
         let u = sciezki::uklad(&Proces).map_err(|_| ())?;
@@ -1804,7 +1653,7 @@ fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     m
 }
 
-fn int_python(v: &Value) -> Option<Value> {
+pub(crate) fn int_python(v: &Value) -> Option<Value> {
     match v {
         Value::Bool(b) => Some(Value::from(if *b { 1i64 } else { 0i64 })),
         Value::Number(n) => {
@@ -1891,11 +1740,7 @@ fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
                 .take(12)
                 .map(|x| Value::String(fjson::tekst_pythona(x).chars().take(120).collect()))
                 .collect(),
-            Value::String(s) => s
-                .chars()
-                .take(12)
-                .map(|c| Value::String(c.to_string()))
-                .collect(),
+            Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
             Value::Object(m) => m
                 .keys()
                 .take(12)
@@ -1952,14 +1797,12 @@ fn po_pracy(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Value {
         return Value::Null;
     }
     match fjson::parsuj::<f64>(&v) {
-        Some(f) if f.is_finite() => {
-            serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
-        }
+        Some(f) if f.is_finite() => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
         _ => Value::Null,
     }
 }
 
-fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value, ()> {
+pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value, ()> {
     let update_file = jarvo_dir.join("state").join("update.json");
     let request_file = jarvo_dir.join("state").join("update-request");
     let (mut stan, z_pliku) = match przenosne::czytaj_tekst(&update_file, Kodowanie::Utf8, 1) {
@@ -2013,9 +1856,7 @@ fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value,
         stan.insert("online".to_owned(), Value::Bool(online));
         stan.insert("pending".to_owned(), Value::Bool(pending));
         stan.insert("silent_for".to_owned(), silent_for);
-        if !online
-            && (stan.get("state").and_then(Value::as_str) == Some("updating") || pending)
-        {
+        if !online && (stan.get("state").and_then(Value::as_str) == Some("updating") || pending) {
             stan.insert("state".to_owned(), Value::String("stalled".to_owned()));
         }
     }
@@ -2024,14 +1865,8 @@ fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value,
     if !online {
         let mut rada = Map::new();
         rada.insert("komunikat".to_owned(), Value::String(RADA_PL.to_owned()));
-        rada.insert(
-            "komunikat_en".to_owned(),
-            Value::String(RADA_EN.to_owned()),
-        );
-        rada.insert(
-            "polecenie".to_owned(),
-            Value::String(RADA_POLECENIE.to_owned()),
-        );
+        rada.insert("komunikat_en".to_owned(), Value::String(RADA_EN.to_owned()));
+        rada.insert("polecenie".to_owned(), Value::String(RADA_POLECENIE.to_owned()));
         stan.insert("rada".to_owned(), Value::Object(rada));
     }
     stan.insert("praca".to_owned(), praca_floty(jarvo_dir)?);
@@ -2054,10 +1889,7 @@ async fn trasa_update_stan(State(stan): State<Stan>, request: Request) -> Respon
     let engine_on = silnik_wlaczony(request.headers());
     let home = (*stan.home).clone();
     let jarvo_dir = (*stan.jarvo_dir).clone();
-    let wynik = tokio::task::spawn_blocking(move || {
-        update_state(&home, &jarvo_dir, engine_on)
-    })
-    .await;
+    let wynik = tokio::task::spawn_blocking(move || update_state(&home, &jarvo_dir, engine_on)).await;
     if let Ok(Ok(v)) = wynik {
         crate::odpowiedz_json(200, &v)
     } else {
@@ -2116,10 +1948,7 @@ async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
     }
     let home = (*stan.home).clone();
     let jarvo_dir = (*stan.jarvo_dir).clone();
-    let wynik = tokio::task::spawn_blocking(move || {
-        update_state(&home, &jarvo_dir, engine_on)
-    })
-    .await;
+    let wynik = tokio::task::spawn_blocking(move || update_state(&home, &jarvo_dir, engine_on)).await;
     let Ok(Ok(state)) = wynik else {
         return blad_wewnetrzny();
     };
@@ -2134,8 +1963,7 @@ async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
         let home_k = (*stan.home).clone();
         let lista = tokio::task::spawn_blocking(move || {
             let mut przerwanie = || Ok::<(), io::Error>(());
-            hq_prace::karty_w_toku(&home_k.join("kanban.db"), &mut przerwanie)
-                .unwrap_or_default()
+            hq_prace::karty_w_toku(&home_k.join("kanban.db"), &mut przerwanie).unwrap_or_default()
         })
         .await
         .unwrap_or_default();
@@ -2171,11 +1999,7 @@ async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
         out.insert("gdy".to_owned(), Value::String(gdy.clone()));
         if !karty.is_empty() {
             out.insert("powod".to_owned(), Value::String("karty".to_owned()));
-            let tytuly: Vec<Value> = karty
-                .iter()
-                .take(5)
-                .map(|k| Value::String(k.tytul.clone()))
-                .collect();
+            let tytuly: Vec<Value> = karty.iter().take(5).map(|k| Value::String(k.tytul.clone())).collect();
             out.insert("karty".to_owned(), Value::Array(tytuly));
         }
         return crate::odpowiedz_json(202, &Value::Object(out));

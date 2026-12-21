@@ -44,13 +44,15 @@ struct Stan {
     home: PathBuf,
     jarvo: PathBuf,
     brama: crate::brama::Brama,
+    rej: crate::rejestr::Rejestr,
     flota: CacheFloty,
     reaktor: Arc<Mutex<ReaktorLokalny>>,
     profil_zamek: Arc<tokio::sync::Mutex<()>>,
     http_reactor: reqwest::Client,
 }
 
-pub(crate) fn router(home: PathBuf, brama: crate::brama::Brama) -> Router {
+pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
+    let home = rej.home().to_owned();
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
     let http_reactor = reqwest::Client::builder()
@@ -62,7 +64,8 @@ pub(crate) fn router(home: PathBuf, brama: crate::brama::Brama) -> Router {
     let stan = Stan {
         home: home.clone(),
         jarvo,
-        brama,
+        brama: rej.brama().clone(),
+        rej,
         flota: Arc::new(Mutex::new(None)),
         reaktor: Arc::new(Mutex::new(ReaktorLokalny::nowy(&home))),
         profil_zamek: Arc::new(tokio::sync::Mutex::new(())),
@@ -167,17 +170,10 @@ fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some((token, zamiana)) = token {
-            let przed_ok = i == 0
-                || matches!(
-                    b[i - 1],
-                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
-                );
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(
-                    b[koniec],
-                    b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':'
-                );
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str(zamiana);
                 i = koniec;
@@ -193,10 +189,10 @@ fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
 fn flota_blokujaco(home: &Path, cache: &CacheFloty) -> Result<Arc<Vec<Value>>, ()> {
     {
         let g = zablokuj(cache);
-        if let Some((kiedy, lista)) = g.as_ref() {
-            if kiedy.elapsed() < Duration::from_secs(CZAS_FLOTY_S) {
-                return Ok(Arc::clone(lista));
-            }
+        if let Some((kiedy, lista)) = g.as_ref()
+            && kiedy.elapsed() < Duration::from_secs(CZAS_FLOTY_S)
+        {
+            return Ok(Arc::clone(lista));
         }
     }
     let plik = home
@@ -389,17 +385,49 @@ async fn health(State(stan): State<Stan>) -> Response {
         agenci.insert(nazwa, Value::Object(entry));
     }
     report.insert("agents".to_owned(), Value::Object(agenci));
-    let silnik = if std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0") {
+    let silnik = if stan.rej.dziala() {
+        "ok"
+    } else if std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0") {
         "wylaczony"
     } else {
         "awaria"
     };
     report.insert("silnik".to_owned(), Value::String(silnik.to_owned()));
     report.insert("pid".to_owned(), Value::from(u64::from(std::process::id())));
-    let mut strumien = Map::new();
-    strumien.insert("polaczenia".to_owned(), Value::from(0u64));
-    report.insert("strumien".to_owned(), Value::Object(strumien));
-    report.insert("csrf_odmowy".to_owned(), Value::from(0u64));
+    if silnik == "ok" {
+        report.insert("czytnik".into(), Value::from("hermes"));
+    }
+    report.insert(
+        "strumien".into(),
+        json!({"polaczenia":stan.rej.hub().liczba_polaczen()}),
+    );
+    if silnik == "ok" {
+        let rej = stan.rej.clone();
+        let wynik = tokio::task::spawn_blocking(move || {
+            (
+                rej.zdrowie(),
+                rej.stan_bazy(),
+                crate::czytnik::stan_schematu(rej.home(), &lista),
+            )
+        })
+        .await;
+        let Ok((zdrowie, Ok(db), schemat)) = wynik else {
+            return blad_wewnetrzny();
+        };
+        let mut rozmowy = Map::new();
+        for k in ["db_ok", "wersja", "watki", "przebiegi_aktywne", "kolejka"] {
+            rozmowy.insert(k.to_owned(), db.get(k).cloned().unwrap_or(Value::Null));
+        }
+        rozmowy.insert("limit".into(), zdrowie["limit"].clone());
+        report.insert("rejestr".into(), Value::Object(zdrowie));
+        report.insert("rozmowy".into(), Value::Object(rozmowy));
+        report.insert(
+            "sesje_nieprzypiete".into(),
+            db.get("sesje_nieprzypiete").cloned().unwrap_or(Value::from(0)),
+        );
+        report.insert("schemat_hermesa".into(), Value::from(schemat));
+    }
+    report.insert("csrf_odmowy".into(), Value::from(crate::ODMOWY.load(Ordering::Relaxed)));
     crate::odpowiedz_json(200, &Value::Object(report))
 }
 
@@ -422,17 +450,15 @@ fn elementy_iterowalne(v: Option<&Value>) -> Result<Vec<Value>, ()> {
 }
 
 fn obrazy_z(v: Option<&Value>) -> Result<Vec<Value>, ()> {
-    let Some(v) = v else { return Ok(Vec::new()); };
+    let Some(v) = v else {
+        return Ok(Vec::new());
+    };
     if !prawdziwa(v) {
         return Ok(Vec::new());
     }
     match v {
         Value::Array(a) => Ok(a.iter().take(4).cloned().collect()),
-        Value::String(s) => Ok(s
-            .chars()
-            .take(4)
-            .map(|c| Value::String(c.to_string()))
-            .collect()),
+        Value::String(s) => Ok(s.chars().take(4).map(|c| Value::String(c.to_string())).collect()),
         _ => Err(()),
     }
 }
@@ -477,9 +503,10 @@ fn session_id_from(body: &Value) -> Option<Value> {
         Some(Value::Object(m)) => m,
         _ => obj,
     };
-    let id = sess.get("id").filter(|v| prawdziwa(v)).or_else(|| {
-        sess.get("session_id").filter(|v| prawdziwa(v))
-    });
+    let id = sess
+        .get("id")
+        .filter(|v| prawdziwa(v))
+        .or_else(|| sess.get("session_id").filter(|v| prawdziwa(v)));
     id.cloned()
 }
 
@@ -489,12 +516,12 @@ fn opis_bledu_httpx(e: &reqwest::Error) -> String {
     }
     let mut zrodlo: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(e);
     while let Some(s) = zrodlo {
-        if let Some(io) = s.downcast_ref::<std::io::Error>() {
-            if let Some(kod) = io.raw_os_error() {
-                let pelny = io.to_string();
-                let opis = pelny.split(" (os error").next().unwrap_or(&pelny);
-                return format!("[Errno {kod}] {opis}");
-            }
+        if let Some(io) = s.downcast_ref::<std::io::Error>()
+            && let Some(kod) = io.raw_os_error()
+        {
+            let pelny = io.to_string();
+            let opis = pelny.split(" (os error").next().unwrap_or(&pelny);
+            return format!("[Errno {kod}] {opis}");
         }
         zrodlo = s.source();
     }
@@ -532,14 +559,9 @@ async fn zapewnij_sesje(
     autoryzacja: &str,
 ) -> Result<String, Response> {
     let plik = stan.jarvo.join("state").join("hq-sessions.json");
-    let dane = wczytaj_sesje_async(plik.clone())
-        .await
-        .map_err(|_| blad_wewnetrzny())?;
+    let dane = wczytaj_sesje_async(plik.clone()).await.map_err(|_| blad_wewnetrzny())?;
     let brak_sesji = Value::String("None".to_owned());
-    let sid_val = dane
-        .get(name)
-        .cloned()
-        .filter(|v| prawdziwa(v) && v != &brak_sesji);
+    let sid_val = dane.get(name).cloned().filter(|v| prawdziwa(v) && v != &brak_sesji);
     if let Some(sid_val) = sid_val {
         let sid_tekst = tekst_pythona(&sid_val);
         let url = format!("{base}/api/sessions/{sid_tekst}");
@@ -550,10 +572,7 @@ async fn zapewnij_sesje(
             .await
         {
             Err(e) => {
-                return Err(detail(
-                    503,
-                    &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e)),
-                ));
+                return Err(detail(503, &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e))));
             }
             Ok(odp) => {
                 let status = odp.status().as_u16();
@@ -564,10 +583,7 @@ async fn zapewnij_sesje(
                     let cialo = match odp.bytes().await {
                         Ok(b) => b,
                         Err(e) => {
-                            return Err(detail(
-                                503,
-                                &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e)),
-                            ));
+                            return Err(detail(503, &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e))));
                         }
                     };
                     let komunikat = match api_error(status, &cialo, name) {
@@ -579,10 +595,7 @@ async fn zapewnij_sesje(
             }
         }
     }
-    let tytul = format!(
-        "Jarvo HQ · {name} · {}",
-        Local::now().format("%Y-%m-%d %H:%M:%S")
-    );
+    let tytul = format!("Jarvo HQ · {name} · {}", Local::now().format("%Y-%m-%d %H:%M:%S"));
     let cialo = json!({"title": tytul});
     let url = format!("{base}/api/sessions");
     let odp = match klient
@@ -594,20 +607,14 @@ async fn zapewnij_sesje(
     {
         Ok(o) => o,
         Err(e) => {
-            return Err(detail(
-                503,
-                &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e)),
-            ));
+            return Err(detail(503, &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e))));
         }
     };
     let status = odp.status().as_u16();
     let bajty = match odp.bytes().await {
         Ok(b) => b,
         Err(e) => {
-            return Err(detail(
-                503,
-                &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e)),
-            ));
+            return Err(detail(503, &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e))));
         }
     };
     if status >= 300 {
@@ -648,11 +655,7 @@ fn ramka_bledu(komunikat: &str) -> Bytes {
     Bytes::from(format!("event: error\ndata: {json}\n\n").into_bytes())
 }
 
-fn wyslij_ramke(
-    tx: &tokio::sync::mpsc::UnboundedSender<Bytes>,
-    nasluchuje: &AtomicBool,
-    dane: Bytes,
-) {
+fn wyslij_ramke(tx: &tokio::sync::mpsc::UnboundedSender<Bytes>, nasluchuje: &AtomicBool, dane: Bytes) {
     if nasluchuje.load(Ordering::Relaxed) && tx.send(dane).is_err() {
         nasluchuje.store(false, Ordering::Relaxed);
     }
@@ -678,10 +681,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
         .iter()
         .any(|a| a.get("name").and_then(Value::as_str) == Some(name.as_str()));
     if !znaleziony {
-        return detail(
-            404,
-            &format!("Nie ma agenta {} we flocie", system::repr_napisu(&name)),
-        );
+        return detail(404, &format!("Nie ma agenta {} we flocie", system::repr_napisu(&name)));
     }
     let (_, cialo) = request.into_parts();
     let bajty = match to_bytes(cialo, CIALO_CZATU_MAKS).await {
@@ -735,22 +735,18 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
     };
     let mut images: Vec<String> = Vec::new();
     for u in images_vals {
-        if let Value::String(s) = u {
-            if s.starts_with("data:image/png;")
+        if let Value::String(s) = u
+            && (s.starts_with("data:image/png;")
                 || s.starts_with("data:image/jpeg;")
                 || s.starts_with("data:image/webp;")
-                || s.starts_with("data:image/gif;")
-            {
-                images.push(s);
-            }
+                || s.starts_with("data:image/gif;"))
+        {
+            images.push(s);
         }
     }
     let suma: usize = images.iter().map(|u| u.chars().count()).sum();
     if suma > OBRAZY_MAKS_ZNAKOW {
-        return detail(
-            413,
-            "Obrazy są za duże (razem ponad ~6 MB). Wyślij mniej naraz.",
-        );
+        return detail(413, "Obrazy są za duże (razem ponad ~6 MB). Wyślij mniej naraz.");
     }
     let payload = if images.is_empty() {
         Value::String(message.clone())
@@ -774,9 +770,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
     let Some(autoryzacja) = stan.brama.autoryzacja(&name) else {
         return detail(
             503,
-            &format!(
-                "Profil {name} nie ma API_SERVER_KEY. Uruchom deploy (install-fleet go generuje)."
-            ),
+            &format!("Profil {name} nie ma API_SERVER_KEY. Uruchom deploy (install-fleet go generuje)."),
         );
     };
     let base = bazowy_profilu(&stan.brama, &name);
@@ -950,10 +944,7 @@ fn odpowiedz_walidacji_float(pole: &str, wartosc: &str) -> Response {
     element.insert("type".to_owned(), Value::String("float_parsing".to_owned()));
     element.insert(
         "loc".to_owned(),
-        Value::Array(vec![
-            Value::String("query".to_owned()),
-            Value::String(pole.to_owned()),
-        ]),
+        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
     );
     element.insert("msg".to_owned(), Value::String(MSG_FLOAT.to_owned()));
     element.insert("input".to_owned(), Value::String(wartosc.to_owned()));
@@ -1018,32 +1009,31 @@ fn probkuj(sekundy: f64) -> Value {
     let czas = py_max(0.1, sekundy);
     let koniec = start + Duration::from_secs_f64(if czas.is_finite() && czas > 0.0 { czas } else { 0.1 });
     while Instant::now() < koniec || probki < 2 {
-        if zegary {
-            if let Some(ja) = ja {
-                if let Some(lista) = lista_watkow() {
-                    for (tid, nazwa, ticks) in lista {
-                        if tid == ja {
-                            continue;
-                        }
-                        let wczesniej = poprzedni.get(&tid).copied().unwrap_or(ticks);
-                        poprzedni.insert(tid, ticks);
-                        let waga_ticks = ticks - wczesniej;
-                        if waga_ticks <= 0 {
-                            continue;
-                        }
-                        let waga = waga_ticks as f64 / 100.0;
-                        let i = match indeks.get(&nazwa) {
-                            Some(&i) => i,
-                            None => {
-                                let i = watki.len();
-                                indeks.insert(nazwa.clone(), i);
-                                watki.push((nazwa.clone(), 0.0));
-                                i
-                            }
-                        };
-                        watki[i].1 += waga;
-                    }
+        if zegary
+            && let Some(ja) = ja
+            && let Some(lista) = lista_watkow()
+        {
+            for (tid, nazwa, ticks) in lista {
+                if tid == ja {
+                    continue;
                 }
+                let wczesniej = poprzedni.get(&tid).copied().unwrap_or(ticks);
+                poprzedni.insert(tid, ticks);
+                let waga_ticks = ticks - wczesniej;
+                if waga_ticks <= 0 {
+                    continue;
+                }
+                let waga = waga_ticks as f64 / 100.0;
+                let i = match indeks.get(&nazwa) {
+                    Some(&i) => i,
+                    None => {
+                        let i = watki.len();
+                        indeks.insert(nazwa.clone(), i);
+                        watki.push((nazwa.clone(), 0.0));
+                        i
+                    }
+                };
+                watki[i].1 += waga;
             }
         }
         probki += 1;
@@ -1122,22 +1112,16 @@ static MLX_PP_RE: LazyLock<BytesRegex> = LazyLock::new(|| {
     BytesRegex::new(r"Prompt processing progress:\s*([0-9]+)\s*/\s*([0-9]+)").expect("wzorzec postępu MLX")
 });
 static MLX_TS_RE: LazyLock<BytesRegex> = LazyLock::new(|| {
-    BytesRegex::new(
-        r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[,.]([0-9]{1,6}))?",
-    )
-    .expect("wzorzec daty MLX")
+    BytesRegex::new(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[ T]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[,.]([0-9]{1,6}))?")
+        .expect("wzorzec daty MLX")
 });
 static MLX_GEN_RE: LazyLock<BytesRegex> = LazyLock::new(|| {
-    BytesRegex::new(
-        r"(?i)Generation:\s*([0-9]+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec",
-    )
-    .expect("wzorzec generowania MLX")
+    BytesRegex::new(r"(?i)Generation:\s*([0-9]+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec")
+        .expect("wzorzec generowania MLX")
 });
 static MLX_PROMPT_RE: LazyLock<BytesRegex> = LazyLock::new(|| {
-    BytesRegex::new(
-        r"(?i)Prompt:\s*([0-9]+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec",
-    )
-    .expect("wzorzec promptu MLX")
+    BytesRegex::new(r"(?i)Prompt:\s*([0-9]+)\s*tokens?,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens[- ]per[- ]sec")
+        .expect("wzorzec promptu MLX")
 });
 
 fn znajdz(tekst: &[u8], wzor: &[u8]) -> Option<usize> {
@@ -1166,10 +1150,7 @@ fn po_str<'a>(tekst: &'a str, pocz: &str, kon: &str) -> Option<&'a str> {
 }
 
 fn czas_z_linii_mlx(ln: &[u8]) -> Option<f64> {
-    let start = ln
-        .iter()
-        .position(|b| !b.is_ascii_whitespace())
-        .unwrap_or(ln.len());
+    let start = ln.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(ln.len());
     let przyciete = &ln[start..];
     let caps = MLX_TS_RE.captures(przyciete)?;
     let liczba = |i: usize| -> Option<i64> {
@@ -1241,9 +1222,11 @@ fn pierwszy_apostrof(ln: &[u8]) -> Option<&[u8]> {
 }
 
 fn czytaj_poczatek(sciezka: &Path, bajty: usize) -> Vec<u8> {
-    let Ok(mut plik) = std::fs::File::open(sciezka) else { return Vec::new(); };
+    let Ok(mut plik) = std::fs::File::open(sciezka) else {
+        return Vec::new();
+    };
     let mut dane = Vec::new();
-    let _ = plik.by_ref().take(bajty as u64).read_to_end(&mut dane);
+    let _ = Read::by_ref(&mut plik).take(bajty as u64).read_to_end(&mut dane);
     dane
 }
 
@@ -1271,7 +1254,9 @@ fn int_z_wartosci(v: &Value) -> Option<i64> {
 fn parsuj_slots(lista: &[Value]) -> Vec<SlotWiersz> {
     let mut wynik = Vec::new();
     for s in lista {
-        let Some(obj) = s.as_object() else { continue; };
+        let Some(obj) = s.as_object() else {
+            continue;
+        };
         let nt0 = match obj.get("next_token") {
             Some(Value::Array(a)) if !a.is_empty() => match a.first() {
                 Some(Value::Object(m)) => Some(m),
@@ -1473,7 +1458,7 @@ impl LlamaLog {
         }
         let limit = size - self.pos;
         let mut dane = Vec::new();
-        if plik.by_ref().take(limit).read_to_end(&mut dane).is_err() {
+        if Read::by_ref(&mut plik).take(limit).read_to_end(&mut dane).is_err() {
             return;
         }
         self.pos += dane.len() as u64;
@@ -1642,10 +1627,10 @@ impl LlamaLog {
             if let Some(v) = tps(ln) {
                 self.last_prompt = Some(v);
                 self.last_prompt_est = false;
-                if let Some(reszta) = po(ln, b"/", b"tokens") {
-                    if let Some(n) = std::str::from_utf8(reszta).ok().and_then(parsuj::<i64>) {
-                        self.last_prompt_n = Some(n);
-                    }
+                if let Some(reszta) = po(ln, b"/", b"tokens")
+                    && let Some(n) = std::str::from_utf8(reszta).ok().and_then(parsuj::<i64>)
+                {
+                    self.last_prompt_n = Some(n);
                 }
             }
             return;
@@ -1656,10 +1641,10 @@ impl LlamaLog {
                 self.rate = Some(v);
                 self.backend_error = None;
                 self.fresh(fresh);
-                if let Some(reszta) = po(ln, b"/", b"tokens") {
-                    if let Some(n) = std::str::from_utf8(reszta).ok().and_then(parsuj::<i64>) {
-                        self.n_gen = Some(n);
-                    }
+                if let Some(reszta) = po(ln, b"/", b"tokens")
+                    && let Some(n) = std::str::from_utf8(reszta).ok().and_then(parsuj::<i64>)
+                {
+                    self.n_gen = Some(n);
                 }
             }
             return;
@@ -1702,7 +1687,9 @@ impl LlamaLog {
     }
 
     fn mlx_prefill_line(&mut self, ln: &[u8], now: f64) {
-        let Some(caps) = MLX_PP_RE.captures(ln) else { return; };
+        let Some(caps) = MLX_PP_RE.captures(ln) else {
+            return;
+        };
         let Some(a) = caps
             .get(1)
             .and_then(|m| std::str::from_utf8(m.as_bytes()).ok())
@@ -1727,15 +1714,16 @@ impl LlamaLog {
         let t_ev = t_linii.filter(|v| *v != 0.0).unwrap_or(now);
         let nowy_prompt = self.mlx_total != Some(b)
             || self.mlx_pp_first.is_none()
-            || self
-                .prefill_n
-                .is_some_and(|poprzednie| a < poprzednie);
+            || self.prefill_n.is_some_and(|poprzednie| a < poprzednie);
         if nowy_prompt {
             self.mlx_pp_dt_logu = 0.0;
-        } else if let (Some(tl), Some(poprz)) = (t_linii, self.mlx_czas_zdarzenia) {
-            if tl != 0.0 && poprz != 0.0 && now == 0.0 && tl > poprz {
-                self.mlx_pp_dt_logu = tl - poprz;
-            }
+        } else if let (Some(tl), Some(poprz)) = (t_linii, self.mlx_czas_zdarzenia)
+            && tl != 0.0
+            && poprz != 0.0
+            && now == 0.0
+            && tl > poprz
+        {
+            self.mlx_pp_dt_logu = tl - poprz;
         }
         self.mlx_czas_zdarzenia = t_linii;
         if nowy_prompt {
@@ -1748,12 +1736,15 @@ impl LlamaLog {
                     self.prefill_rate = Some(r);
                 }
             }
-        } else if let Some((a0, t0)) = self.mlx_pp_first {
-            if t_ev != 0.0 && t0 != 0.0 && t_ev > t0 && a > a0 {
-                let r = (a - a0) as f64 / (t_ev - t0);
-                if r > 0.0 {
-                    self.prefill_rate = Some(r);
-                }
+        } else if let Some((a0, t0)) = self.mlx_pp_first
+            && t_ev != 0.0
+            && t0 != 0.0
+            && t_ev > t0
+            && a > a0
+        {
+            let r = (a - a0) as f64 / (t_ev - t0);
+            if r > 0.0 {
+                self.prefill_rate = Some(r);
             }
         }
         self.prefill_n = Some(a);
@@ -1794,10 +1785,18 @@ impl LlamaLog {
 
     fn prefill_line(&mut self, ln: &[u8], now: f64) {
         let s = String::from_utf8_lossy(ln).into_owned();
-        let Some(n) = po_str(&s, "n_tokens =", ",").and_then(parsuj::<i64>) else { return; };
-        let Some(p) = po_str(&s, "progress =", ",").and_then(parsuj::<f64>) else { return; };
-        let Some(t) = po_str(&s, ", t =", "s /").and_then(parsuj::<f64>) else { return; };
-        let Some(r) = po_str(&s, "s /", "tokens per second").and_then(parsuj::<f64>) else { return; };
+        let Some(n) = po_str(&s, "n_tokens =", ",").and_then(parsuj::<i64>) else {
+            return;
+        };
+        let Some(p) = po_str(&s, "progress =", ",").and_then(parsuj::<f64>) else {
+            return;
+        };
+        let Some(t) = po_str(&s, ", t =", "s /").and_then(parsuj::<f64>) else {
+            return;
+        };
+        let Some(r) = po_str(&s, "s /", "tokens per second").and_then(parsuj::<f64>) else {
+            return;
+        };
         let task = zadanie(ln);
         if task != self.prefill_task || self.pp_first.is_none() {
             self.prefill_task = task;
@@ -1841,12 +1840,12 @@ impl LlamaLog {
     }
 
     fn to_decode(&mut self) {
-        if self.log_phase == "prefill" {
-            if let Some(r) = self.prefill_rate.filter(|r| *r != 0.0) {
-                self.last_prompt = Some(r);
-                self.last_prompt_n = self.prefill_n;
-                self.last_prompt_est = true;
-            }
+        if self.log_phase == "prefill"
+            && let Some(r) = self.prefill_rate.filter(|r| *r != 0.0)
+        {
+            self.last_prompt = Some(r);
+            self.last_prompt_n = self.prefill_n;
+            self.last_prompt_est = true;
         }
         self.log_phase = "decode";
     }
@@ -1884,15 +1883,12 @@ impl LlamaLog {
         if self.backend_error.is_some() {
             return "error";
         }
-        if self.slots_fresh() {
-            if let Some(p) = self.sl_phase {
-                return p;
-            }
-        }
-        if self.mlx_mode
-            && (self.log_phase == "prefill" || self.log_phase == "decode")
-            && self.mlx_last_ev_ts > 0.0
+        if self.slots_fresh()
+            && let Some(p) = self.sl_phase
         {
+            return p;
+        }
+        if self.mlx_mode && (self.log_phase == "prefill" || self.log_phase == "decode") && self.mlx_last_ev_ts > 0.0 {
             let wiek = teraz_mono() - self.mlx_last_ev_ts;
             let okno = if self.log_phase == "prefill" {
                 let a = py_max(10.0, 3.0 * self.mlx_pp_dt);
@@ -1904,10 +1900,13 @@ impl LlamaLog {
             if wiek > okno {
                 return "idle";
             }
-            if let (Some(pn), Some(pt)) = (self.prefill_n, self.prefill_total) {
-                if self.log_phase == "prefill" && pt > 1 && pn >= pt - 1 && wiek >= 1.5 {
-                    return "decode";
-                }
+            if let (Some(pn), Some(pt)) = (self.prefill_n, self.prefill_total)
+                && self.log_phase == "prefill"
+                && pt > 1
+                && pn >= pt - 1
+                && wiek >= 1.5
+            {
+                return "decode";
             }
         }
         self.log_phase
@@ -1935,10 +1934,11 @@ impl LlamaLog {
     }
 
     fn n_generated(&self) -> Option<i64> {
-        if self.slots_fresh() && self.sl_phase == Some("decode") {
-            if let Some(n) = self.sl_n {
-                return Some(n);
-            }
+        if self.slots_fresh()
+            && self.sl_phase == Some("decode")
+            && let Some(n) = self.sl_n
+        {
+            return Some(n);
         }
         self.n_gen
     }
@@ -1953,25 +1953,21 @@ impl LlamaLog {
                 Some(r) if r != 0.0 => Some(r),
                 _ => self.last_prompt.filter(|v| *v != 0.0),
             };
-            if self.mlx_mode {
-                if let (Some(t), Some(tp)) = (tot, tempo) {
-                    if n < t && self.mlx_last_ev_ts > 0.0 {
-                        let dodane = (tp * (teraz_mono() - self.mlx_last_ev_ts).max(0.0)) as i64;
-                        let n2 = (n + dodane).min(t - 1);
-                        return (
-                            Some(n2),
-                            tot,
-                            Some((n2 as f64 / t as f64).min(1.0)),
-                        );
-                    }
-                }
+            if self.mlx_mode
+                && let (Some(t), Some(tp)) = (tot, tempo)
+                && n < t
+                && self.mlx_last_ev_ts > 0.0
+            {
+                let dodane = (tp * (teraz_mono() - self.mlx_last_ev_ts).max(0.0)) as i64;
+                let n2 = (n + dodane).min(t - 1);
+                return (Some(n2), tot, Some((n2 as f64 / t as f64).min(1.0)));
             }
             return (Some(n), tot, self.prefill_progress);
         }
-        if self.slots_fresh() {
-            if let Some(n) = self.sl_prefill_n {
-                return (Some(n), self.sl_prefill_total, self.sl_prefill_progress);
-            }
+        if self.slots_fresh()
+            && let Some(n) = self.sl_prefill_n
+        {
+            return (Some(n), self.sl_prefill_total, self.sl_prefill_progress);
         }
         (None, None, None)
     }
@@ -2037,15 +2033,13 @@ impl LlamaLog {
             self.sl_prefill_total = None;
             self.sl_prefill_progress = None;
             self.sl_hist.push_back((t, nd));
-            while self.sl_hist.len() > 2
-                && self.sl_hist.get(1).is_some_and(|x| x.0 <= t - 1.0)
-            {
+            while self.sl_hist.len() > 2 && self.sl_hist.get(1).is_some_and(|x| x.0 <= t - 1.0) {
                 self.sl_hist.pop_front();
             }
-            if let Some(&(t0, n0)) = self.sl_hist.front() {
-                if t - t0 >= 0.35 {
-                    self.sl_rate = Some((nd - n0) as f64 / (t - t0));
-                }
+            if let Some(&(t0, n0)) = self.sl_hist.front()
+                && t - t0 >= 0.35
+            {
+                self.sl_rate = Some((nd - n0) as f64 / (t - t0));
             }
         } else {
             self.sl_phase = Some("prefill");
@@ -2160,12 +2154,11 @@ impl ReaktorLokalny {
 
     fn konfiguracja(&self) -> Option<KonfReaktora> {
         let mut stan_usl = Map::new();
-        if let Some(dir) = &self.stan_dir {
-            if let Ok(tekst) = std::fs::read_to_string(dir.join("llama-server.json")) {
-                if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&tekst) {
-                    stan_usl = m;
-                }
-            }
+        if let Some(dir) = &self.stan_dir
+            && let Ok(tekst) = std::fs::read_to_string(dir.join("llama-server.json"))
+            && let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&tekst)
+        {
+            stan_usl = m;
         }
         let ust = lokalne_ustawienie();
         let argv: Vec<Value> = match stan_usl.get("argv") {
@@ -2193,33 +2186,29 @@ impl ReaktorLokalny {
             _ if !argv.is_empty() => tekst_pythona(&argv[0]),
             _ => String::new(),
         };
-        let moze_uruchomic = !argv.is_empty()
-            && !binarka.is_empty()
-            && Path::new(&binarka).is_file();
+        let moze_uruchomic = !argv.is_empty() && !binarka.is_empty() && Path::new(&binarka).is_file();
         let mut host = String::new();
         let mut port: i64 = 0;
         if ust.get("wlaczony").is_some_and(prawdziwa) {
             let adres_raw = wartosc_tekstowa(ust.get("adres"));
             let adres = system::py_strip(&adres_raw).to_owned();
-            if !adres.is_empty() {
-                if let Ok(u) = url::Url::parse(&adres) {
-                    let h_ust = match u.host() {
-                        Some(url::Host::Domain(d)) => d.to_lowercase(),
-                        Some(url::Host::Ipv4(ip)) => ip.to_string(),
-                        Some(url::Host::Ipv6(ip)) => ip.to_string(),
-                        None => String::new(),
+            if !adres.is_empty()
+                && let Ok(u) = url::Url::parse(&adres)
+            {
+                let h_ust = match u.host() {
+                    Some(url::Host::Domain(d)) => d.to_lowercase(),
+                    Some(url::Host::Ipv4(ip)) => ip.to_string(),
+                    Some(url::Host::Ipv6(ip)) => ip.to_string(),
+                    None => String::new(),
+                };
+                let p_ust = u.port().map(|p| p as i64).unwrap_or(0);
+                if (h_ust == "127.0.0.1" || h_ust == "localhost" || h_ust == "::1") && p_ust != 0 {
+                    host = if h_ust == "localhost" {
+                        "127.0.0.1".to_owned()
+                    } else {
+                        h_ust
                     };
-                    let p_ust = u.port().map(|p| p as i64).unwrap_or(0);
-                    if (h_ust == "127.0.0.1" || h_ust == "localhost" || h_ust == "::1")
-                        && p_ust != 0
-                    {
-                        host = if h_ust == "localhost" {
-                            "127.0.0.1".to_owned()
-                        } else {
-                            h_ust
-                        };
-                        port = p_ust;
-                    }
+                    port = p_ust;
                 }
             }
         }
@@ -2249,9 +2238,7 @@ impl ReaktorLokalny {
             return None;
         }
         let mut kandydaci: Vec<PathBuf> = Vec::new();
-        let ma_log_file = argv
-            .iter()
-            .any(|a| matches!(a, Value::String(s) if s == "--log-file"));
+        let ma_log_file = argv.iter().any(|a| matches!(a, Value::String(s) if s == "--log-file"));
         if silnik == "mlx" {
             if let Some(p) = sciezka_z_wartosci(stan_usl.get("log_plik")) {
                 kandydaci.push(p);
@@ -2266,10 +2253,9 @@ impl ReaktorLokalny {
             if let Some(idx) = argv
                 .iter()
                 .position(|a| matches!(a, Value::String(s) if s == "--log-file"))
+                && idx + 1 < argv.len()
             {
-                if idx + 1 < argv.len() {
-                    kandydaci.push(PathBuf::from(tekst_pythona(&argv[idx + 1])));
-                }
+                kandydaci.push(PathBuf::from(tekst_pythona(&argv[idx + 1])));
             }
             if let Some(p) = sciezka_z_wartosci(stan_usl.get("log_plik")) {
                 kandydaci.push(p);
@@ -2339,13 +2325,12 @@ impl ReaktorLokalny {
 
     fn modele(&mut self, host: &str, port: i64) -> (i64, Option<Value>) {
         let teraz = teraz_mono();
-        if let Some(p) = &self.modele_pamiec {
-            if p.0.as_str() == host
-                && p.1 == port
-                && teraz - p.2 < (if p.3 == 200 { 5.0 } else { 1.0 })
-            {
-                return (p.3, p.4.clone());
-            }
+        if let Some(p) = &self.modele_pamiec
+            && p.0.as_str() == host
+            && p.1 == port
+            && teraz - p.2 < (if p.3 == 200 { 5.0 } else { 1.0 })
+        {
+            return (p.3, p.4.clone());
         }
         let (kod, dane) = http_json(host, port, "/v1/models", 0.35);
         self.modele_pamiec = Some((host.to_owned(), port, teraz, kod, dane.clone()));
@@ -2356,12 +2341,11 @@ impl ReaktorLokalny {
         let n = self.log.n_generated();
         let now = teraz_mono();
         if self.log.phase() != "decode" || n.is_none() {
-            if let Some(dec) = &self.dec {
-                if let Some(rate) = dec.2 {
-                    if rate != 0.0 {
-                        self.dec_last = Some(rate);
-                    }
-                }
+            if let Some(dec) = &self.dec
+                && let Some(rate) = dec.2
+                && rate != 0.0
+            {
+                self.dec_last = Some(rate);
             }
             self.dec = None;
             return None;
@@ -2373,10 +2357,10 @@ impl ReaktorLokalny {
         };
         if nowy {
             self.dec = Some((now, n, None));
-        } else if let Some(dec) = self.dec.as_mut() {
-            if now - dec.0 >= 0.5 {
-                dec.2 = Some((n - dec.1) as f64 / (now - dec.0));
-            }
+        } else if let Some(dec) = self.dec.as_mut()
+            && now - dec.0 >= 0.5
+        {
+            dec.2 = Some((n - dec.1) as f64 / (now - dec.0));
         }
         self.dec.as_ref().and_then(|d| d.2)
     }
@@ -2391,10 +2375,11 @@ impl ReaktorLokalny {
 
     fn odczyt(&mut self) -> Value {
         let now = teraz_mono();
-        if let Some(wynik) = &self.ost_wynik {
-            if self.min_odstep > 0.0 && now - self.ost_t < self.min_odstep {
-                return wynik.clone();
-            }
+        if let Some(wynik) = &self.ost_wynik
+            && self.min_odstep > 0.0
+            && now - self.ost_t < self.min_odstep
+        {
+            return wynik.clone();
         }
         let Some(konf) = self.konfiguracja() else {
             let wynik = json!({"ok": false});
@@ -2422,10 +2407,10 @@ impl ReaktorLokalny {
             let (kod_m, dane_m) = self.modele(&host, port);
             if kod_m == 200 {
                 dziala = true;
-                if model_id.is_empty() {
-                    if let Some(id) = pierwszy_model_id(&dane_m) {
-                        model_id = id;
-                    }
+                if model_id.is_empty()
+                    && let Some(id) = pierwszy_model_id(&dane_m)
+                {
+                    model_id = id;
                 }
             } else if kod_m == 503 {
                 dziala = true;
@@ -2448,10 +2433,10 @@ impl ReaktorLokalny {
                 let (kod_m, dane_m) = self.modele(&host, port);
                 if kod_m == 200 {
                     dziala = true;
-                    if model_id.is_empty() {
-                        if let Some(id) = pierwszy_model_id(&dane_m) {
-                            model_id = id;
-                        }
+                    if model_id.is_empty()
+                        && let Some(id) = pierwszy_model_id(&dane_m)
+                    {
+                        model_id = id;
                     }
                 }
             }
@@ -2473,12 +2458,11 @@ impl ReaktorLokalny {
             return wynik;
         }
         let mut blad_backendu = self.log.backend_error.clone().filter(|e| !e.is_empty());
-        if blad_backendu.is_none() {
-            if let Some(err) = self.err_log.backend_error.as_ref().filter(|e| !e.is_empty()) {
-                if self.log.mtime == 0.0 || self.err_log.mtime >= self.log.mtime - 2.0 {
-                    blad_backendu = Some(err.clone());
-                }
-            }
+        if blad_backendu.is_none()
+            && let Some(err) = self.err_log.backend_error.as_ref().filter(|e| !e.is_empty())
+            && (self.log.mtime == 0.0 || self.err_log.mtime >= self.log.mtime - 2.0)
+        {
+            blad_backendu = Some(err.clone());
         }
         let tok = self.log.live_rate();
         let pp = self.log.live_prefill();
@@ -2564,10 +2548,7 @@ impl ReaktorLokalny {
         llm.insert("tok_mean".to_owned(), r1(tok_mean));
         llm.insert("tok_mean_last".to_owned(), r1(self.dec_last));
         llm.insert("prefill_n".to_owned(), p_n.map_or(Value::Null, Value::from));
-        llm.insert(
-            "prefill_total".to_owned(),
-            p_tot.map_or(Value::Null, Value::from),
-        );
+        llm.insert("prefill_total".to_owned(), p_tot.map_or(Value::Null, Value::from));
         llm.insert("prefill_progress".to_owned(), rn(p_prog, 3));
         llm.insert("eta".to_owned(), r1(self.log.eta_left()));
         llm.insert(
@@ -2579,10 +2560,7 @@ impl ReaktorLokalny {
             "last_prompt_n".to_owned(),
             self.log.last_prompt_n.map_or(Value::Null, Value::from),
         );
-        llm.insert(
-            "last_prompt_est".to_owned(),
-            Value::Bool(self.log.last_prompt_est),
-        );
+        llm.insert("last_prompt_est".to_owned(), Value::Bool(self.log.last_prompt_est));
         llm.insert("last_eval".to_owned(), r1(self.log.last_eval));
         llm.insert("tok_peak".to_owned(), r1(Some(self.tok_peak())));
         llm.insert(
@@ -2602,10 +2580,7 @@ impl ReaktorLokalny {
         wynik.insert("ok".to_owned(), Value::Bool(true));
         wynik.insert("lokalny".to_owned(), Value::Bool(true));
         wynik.insert("moze_uruchomic".to_owned(), Value::Bool(konf.moze_uruchomic));
-        wynik.insert(
-            "t".to_owned(),
-            liczba_f64(zaokraglij(czas_epoch(), 2)),
-        );
+        wynik.insert("t".to_owned(), liczba_f64(zaokraglij(czas_epoch(), 2)));
         wynik.insert("host".to_owned(), Value::String(hostname()));
         wynik.insert("gpu".to_owned(), Value::Object(Map::new()));
         wynik.insert("cpu".to_owned(), Value::Object(Map::new()));
@@ -2624,11 +2599,7 @@ fn pierwszy_model_id(dane: &Option<Value>) -> Option<String> {
     let lista = obj.get("data")?.as_array()?;
     let pierwszy = lista.first()?.as_object()?;
     let id = pierwszy.get("id")?;
-    if prawdziwa(id) {
-        Some(tekst_pythona(id))
-    } else {
-        None
-    }
+    if prawdziwa(id) { Some(tekst_pythona(id)) } else { None }
 }
 
 fn hostname() -> String {
@@ -2691,7 +2662,9 @@ fn sparsuj_http_odpowiedz(dane: &[u8], eof: bool) -> Option<(i64, Vec<u8>)> {
     let mut content_length: Option<usize> = None;
     let mut chunked = false;
     for linia in linie {
-        let Some((k, v)) = linia.split_once(':') else { continue; };
+        let Some((k, v)) = linia.split_once(':') else {
+            continue;
+        };
         let k = k.trim().to_ascii_lowercase();
         let v = v.trim();
         if k == "content-length" {
@@ -2731,7 +2704,9 @@ fn parsuj_json_cialo(cialo: &[u8]) -> Option<Value> {
 }
 
 fn http_json(host: &str, port: i64, sciezka: &str, timeout_s: f64) -> (i64, Option<Value>) {
-    let Ok(port_u) = u16::try_from(port) else { return (0, None); };
+    let Ok(port_u) = u16::try_from(port) else {
+        return (0, None);
+    };
     let adresy: Vec<SocketAddr> = match (host, port_u).to_socket_addrs() {
         Ok(it) => it.collect(),
         Err(_) => return (0, None),
@@ -2744,7 +2719,9 @@ fn http_json(host: &str, port: i64, sciezka: &str, timeout_s: f64) -> (i64, Opti
             break;
         }
     }
-    let Some(mut s) = strumien else { return (0, None); };
+    let Some(mut s) = strumien else {
+        return (0, None);
+    };
     let _ = s.set_read_timeout(Some(limit));
     let _ = s.set_write_timeout(Some(limit));
     let zadanie = format!(

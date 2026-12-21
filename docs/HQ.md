@@ -26,8 +26,9 @@ Aplikacja (szczegóły: sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)):
 
 ## 2. Architektura
 
-W [próbie serwera Axum](../rust/README.md#osobny-serwer-panelu) można odpytać listę zadań i szczegóły
-zadania pod tymi samymi ścieżkami wtyczki. Próba nie zmienia adresu panelu ani sposobu logowania.
+[Próba serwera Axum](../rust/README.md#osobny-serwer-panelu) korzysta z tych samych ścieżek wtyczki do zadań,
+raportów, osi floty, rozmów, aplikacji agentów, plików i źródeł Mózgu. Przeglądarka łączy się z serwerem
+próbnym, który przekazuje strony, API i WebSocket dashboardu do Hermesa. Próba nie przełącza działającego panelu.
 
 ```
 przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)

@@ -22,9 +22,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{
-    dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij,
-};
+use jarvo_rdzen::fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_rdzen::hq_agenci::{self, Agenci};
 use jarvo_rdzen::hq_hq_core;
 use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
@@ -38,10 +36,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex as TokioMutex, watch};
 
-const SILNIK_PL: &str =
-    "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str =
-    "The conversation engine is not running: reload the page or check Settings › Status.";
+const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
+const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
 const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
@@ -98,23 +94,17 @@ const LOG_PROMPT_OGON: u64 = 400_000;
 static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)\A/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?\z").expect("wzór komendy")
 });
-static WATEK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\Aw_[0-9a-f]{21}\z").expect("wzór wątku"));
-static KLUCZ_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\z").expect("wzór klucza"));
-static SCIEZKA_LOKALNA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:[A-Za-z]:[\\/]|[~.]?[\\/]|\\\\)|\\").expect("wzór ścieżki lokalnej")
-});
+static WATEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Aw_[0-9a-f]{21}\z").expect("wzór wątku"));
+static KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\z").expect("wzór klucza"));
+static SCIEZKA_LOKALNA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[A-Za-z]:[\\/]|[~.]?[\\/]|\\\\)|\\").expect("wzór ścieżki lokalnej"));
 static LOKALNY_URL_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:/|$)").expect("wzór lokalnego adresu")
 });
-static DATOWANY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"-\d{8}\z").expect("wzór daty modelu"));
-static ZMIENNA_ENV_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Z_][A-Z0-9_]*\z").expect("wzór zmiennej"));
-static LOG_PROMPT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"API call #\d+: .*?\bin=(\d+)").expect("wzór wywołania API")
-});
+static DATOWANY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-\d{8}\z").expect("wzór daty modelu"));
+static ZMIENNA_ENV_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Z_][A-Z0-9_]*\z").expect("wzór zmiennej"));
+static LOG_PROMPT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"API call #\d+: .*?\bin=(\d+)").expect("wzór wywołania API"));
 
 static ODSWIEZONE_OMP: LazyLock<Mutex<HashMap<(String, String), Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -310,7 +300,10 @@ fn blad_pole(pole: &str) -> Response {
     };
     let mut wew = Map::new();
     wew.insert("kod".to_owned(), Value::String("zle_dane".to_owned()));
-    wew.insert("komunikat".to_owned(), Value::String(format!("Niepoprawne dane ({pl}).")));
+    wew.insert(
+        "komunikat".to_owned(),
+        Value::String(format!("Niepoprawne dane ({pl}).")),
+    );
     wew.insert(
         "komunikat_en".to_owned(),
         Value::String(format!("Invalid data ({en}).")),
@@ -411,7 +404,7 @@ fn liczba_i(n: i64) -> String {
         out.push('-');
     }
     for (i, c) in cyfry.chars().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
+        if i > 0 && (len - i).is_multiple_of(3) {
             out.push(' ');
         }
         out.push(c);
@@ -454,11 +447,7 @@ fn blad_nazwa(blad: &Blad) -> String {
         _ => "RuntimeError",
     };
     let tekst = blad.to_string();
-    if tekst.is_empty() {
-        nazwa.to_owned()
-    } else {
-        tekst
-    }
+    if tekst.is_empty() { nazwa.to_owned() } else { tekst }
 }
 
 fn czy_niefinit(v: &Value) -> bool {
@@ -856,10 +845,7 @@ fn niezalogowani_bramy(opcje: &Value, dzialajace: &HashSet<String>) -> Vec<Map<S
     let Some(Value::Array(providers)) = root.get("providers") else {
         return Vec::new();
     };
-    let aktywne: HashSet<String> = dzialajace
-        .iter()
-        .map(|s| system::py_strip(s).to_lowercase())
-        .collect();
+    let aktywne: HashSet<String> = dzialajace.iter().map(|s| system::py_strip(s).to_lowercase()).collect();
     let mut widziani: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
     for wv in providers {
@@ -876,8 +862,8 @@ fn niezalogowani_bramy(opcje: &Value, dzialajace: &HashSet<String>) -> Vec<Map<S
         }
         let modele = modele_wiersza(w);
         let source = vstr(w.get("source"));
-        let niezal = matches!(w.get("authenticated"), Some(Value::Bool(false)))
-            || (modele.is_empty() && source == "canonical");
+        let niezal =
+            matches!(w.get("authenticated"), Some(Value::Bool(false))) || (modele.is_empty() && source == "canonical");
         if !niezal {
             continue;
         }
@@ -898,10 +884,7 @@ fn niezalogowani_bramy(opcje: &Value, dzialajace: &HashSet<String>) -> Vec<Map<S
             Value::String(if name.is_empty() { slug.clone() } else { name }),
         );
         m.insert("sposob".to_owned(), Value::String(sposob.to_owned()));
-        m.insert(
-            "zewnetrzny".to_owned(),
-            Value::Bool(czy_zewnetrzny(&slug, Some(w))),
-        );
+        m.insert("zewnetrzny".to_owned(), Value::Bool(czy_zewnetrzny(&slug, Some(w))));
         m.insert("biezacy".to_owned(), Value::Bool(prawda(w.get("is_current"))));
         out.push(m);
     }
@@ -928,13 +911,11 @@ fn znajdz_model(
         .collect();
     if dostawca.is_empty()
         && let Some((przed, po)) = c.clone().split_once('/')
+        && let Some(d) = dostawcy.iter().find(|d| d.slug.to_lowercase() == przed)
+        && d.modele.iter().any(|m| m.to_lowercase() == po)
     {
-        if let Some(d) = dostawcy.iter().find(|d| d.slug.to_lowercase() == przed)
-            && d.modele.iter().any(|m| m.to_lowercase() == po)
-        {
-            wiersze = vec![d];
-            c = po.to_owned();
-        }
+        wiersze = vec![d];
+        c = po.to_owned();
     }
     let mut dokladne: Vec<(&Dostawca, &String)> = Vec::new();
     for d in wiersze.iter().copied() {
@@ -970,7 +951,7 @@ fn znajdz_model(
     let kandydaci = fragment
         .iter()
         .take(KANDYDACI_MAKS)
-        .map(|(d, m)| wybor_modelu(*d, m.as_str()))
+        .map(|(d, m)| wybor_modelu(d, m.as_str()))
         .collect();
     (None, kandydaci)
 }
@@ -1016,17 +997,16 @@ struct ArgModelu {
 }
 
 fn nazwa_lokalna(model: &str) -> String {
-    let mut s = system::py_strip(model)
-        .trim_end_matches(|c| c == '/' || c == '\\')
-        .to_owned();
+    let mut s = system::py_strip(model).trim_end_matches(['/', '\\']).to_owned();
     if s.is_empty() {
         return s;
     }
     if SCIEZKA_LOKALNA_RE.is_match(&s) {
-        if let Some(last) = s.split(|c| c == '/' || c == '\\').filter(|p| !p.is_empty()).last() {
+        if let Some(last) = s.split(['/', '\\']).rfind(|p| !p.is_empty()) {
             s = last.to_owned();
         }
-        if s.contains("--") && !s.to_lowercase().ends_with(".gguf")
+        if s.contains("--")
+            && !s.to_lowercase().ends_with(".gguf")
             && let Some((_, po)) = s.split_once("--")
             && !po.is_empty()
         {
@@ -1091,9 +1071,7 @@ async fn sprawdz_dostawce(
     if LOKALNI_DOSTAWCY.contains(&s_baz.as_str()) || lokalny_url {
         return None;
     }
-    let Ok(Value::Object(obj)) =
-        hermes_wywolaj("status", json!({"profil": profil, "dostawca": s})).await
-    else {
+    let Ok(Value::Object(obj)) = hermes_wywolaj("status", json!({"profil": profil, "dostawca": s})).await else {
         return None;
     };
     let sposob = obj.get("sposob").and_then(Value::as_str).unwrap_or("brak");
@@ -1157,9 +1135,9 @@ fn stat_odcisk(p: &Path) -> Option<(u64, i128, u64)> {
     let mtime = meta
         .modified()
         .ok()
-        .and_then(|t| match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => Some(d.as_nanos() as i128),
-            Err(e) => Some(-(e.duration().as_nanos() as i128)),
+        .map(|t| match t.duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_nanos() as i128,
+            Err(e) => -(e.duration().as_nanos() as i128),
         })
         .unwrap_or(0);
     Some((ino, mtime, meta.len()))
@@ -1226,10 +1204,7 @@ fn yaml_str(v: Option<&serde_yaml::Value>) -> String {
             .unwrap_or_default(),
         Some(serde_yaml::Value::Bool(b)) => (if *b { "True" } else { "False" }).to_owned(),
         Some(serde_yaml::Value::Null) | None => String::new(),
-        Some(inne) => serde_yaml::to_string(inne)
-            .unwrap_or_default()
-            .trim()
-            .to_owned(),
+        Some(inne) => serde_yaml::to_string(inne).unwrap_or_default().trim().to_owned(),
     }
 }
 
@@ -1343,8 +1318,8 @@ fn modele_omp(program: Option<&str>, env: Option<&[(String, String)]>) -> Result
             cmd.env(nazwa.as_str(), wartosc.as_str());
         }
     }
-    let wyjscie = jarvo_rdzen::fundament::proces::proba(&mut cmd, Duration::from_secs(60))
-        .map_err(|e| e.to_string())?;
+    let wyjscie =
+        jarvo_rdzen::fundament::proces::proba(&mut cmd, Duration::from_secs(60)).map_err(|e| e.to_string())?;
     let Some(wyjscie) = wyjscie else {
         return Err("Command timed out after 60 seconds".to_owned());
     };
@@ -1491,9 +1466,7 @@ fn katalog_omp(stan: &Stan, w: Option<&Wpis>, najstarszy_s: f64) -> Vec<Map<Stri
         let mut g = zablokuj(&stan.omp_katalogi);
         let wpis = g.entry(klucz.clone()).or_insert_with(KatalogOmp::nowy);
         let trzeba = !wpis.trwa
-            && (wpis.at == 0.0
-                || wpis.konfig.as_ref() != Some(&konfig)
-                || monotonic_s() - wpis.at > najstarszy_s);
+            && (wpis.at == 0.0 || wpis.konfig.as_ref() != Some(&konfig) || monotonic_s() - wpis.at > najstarszy_s);
         if trzeba {
             wpis.trwa = true;
         }
@@ -1513,7 +1486,7 @@ fn katalog_omp(stan: &Stan, w: Option<&Wpis>, najstarszy_s: f64) -> Vec<Map<Stri
 }
 
 async fn katalog_omp_czekaj(stan: &Stan, w: Option<&Wpis>, najstarszy_s: f64) -> Vec<Map<String, Value>> {
-    let mut kat = katalog_omp(stan, w, najstarszy_s);
+    let kat = katalog_omp(stan, w, najstarszy_s);
     if !kat.is_empty() {
         return kat;
     }
@@ -1706,17 +1679,15 @@ fn zuzycie(home: &Path, profil: &str, sesje: &[String]) -> Zuzycie {
         return Zuzycie::default();
     };
     let params = sesje.iter().map(|s| s.as_str());
-    let Ok((wejscie, wyjscie, cache_odczyt, cache_zapis, koszt)) =
-        stmt.query_row(params_from_iter(params), |r| {
-            Ok((
-                r.get::<_, f64>(0).unwrap_or(0.0) as i64,
-                r.get::<_, f64>(1).unwrap_or(0.0) as i64,
-                r.get::<_, f64>(2).unwrap_or(0.0) as i64,
-                r.get::<_, f64>(3).unwrap_or(0.0) as i64,
-                r.get::<_, f64>(4).unwrap_or(0.0),
-            ))
-        })
-    else {
+    let Ok((wejscie, wyjscie, cache_odczyt, cache_zapis, koszt)) = stmt.query_row(params_from_iter(params), |r| {
+        Ok((
+            r.get::<_, f64>(0).unwrap_or(0.0) as i64,
+            r.get::<_, f64>(1).unwrap_or(0.0) as i64,
+            r.get::<_, f64>(2).unwrap_or(0.0) as i64,
+            r.get::<_, f64>(3).unwrap_or(0.0) as i64,
+            r.get::<_, f64>(4).unwrap_or(0.0),
+        ))
+    }) else {
         return Zuzycie::default();
     };
     let znaki = conn
@@ -1752,15 +1723,7 @@ fn linie_py(s: &str) -> Vec<&str> {
         let clen = c.len_utf8();
         let zlamanie = matches!(
             c,
-            '\n' | '\r'
-                | '\u{0b}'
-                | '\u{0c}'
-                | '\u{1c}'
-                | '\u{1d}'
-                | '\u{1e}'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
+            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if zlamanie {
             out.push(&s[start..i]);
@@ -1793,9 +1756,9 @@ fn prompt_z_logu(home: &Path, profil: &str, sesja: &str) -> i64 {
     let mtime = meta
         .modified()
         .ok()
-        .and_then(|t| match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => Some(d.as_nanos() as i128),
-            Err(e) => Some(-(e.duration().as_nanos() as i128)),
+        .map(|t| match t.duration_since(UNIX_EPOCH) {
+            Ok(d) => d.as_nanos() as i128,
+            Err(e) => -(e.duration().as_nanos() as i128),
         })
         .unwrap_or(0);
     let rozmiar = meta.len();
@@ -1820,7 +1783,7 @@ fn prompt_z_logu(home: &Path, profil: &str, sesja: &str) -> i64 {
                 for w in linie_py(&tekst).iter().rev() {
                     if w.contains(znak.as_str())
                         && w.contains("API call #")
-                        && let Some(caps) = LOG_PROMPT_RE.captures(*w)
+                        && let Some(caps) = LOG_PROMPT_RE.captures(w)
                         && let Some(m) = caps.get(1)
                         && let Ok(n) = m.as_str().parse::<i64>()
                     {
@@ -1872,12 +1835,20 @@ fn opcje_czlonka(
     let mut out = Map::new();
     out.insert(
         "wysilek".to_owned(),
-        Value::String(if WYSILKI_HERMESA.contains(&w.as_str()) { w } else { String::new() }),
+        Value::String(if WYSILKI_HERMESA.contains(&w.as_str()) {
+            w
+        } else {
+            String::new()
+        }),
     );
     out.insert("fast".to_owned(), f);
     out.insert(
         "tryb".to_owned(),
-        Value::String(if TRYBY_WYBOR.contains(&t.as_str()) { t } else { String::new() }),
+        Value::String(if TRYBY_WYBOR.contains(&t.as_str()) {
+            t
+        } else {
+            String::new()
+        }),
     );
     Ok(out)
 }
@@ -1896,9 +1867,7 @@ fn ustaw_opcje_czlonka_sync(
         }
         let mut przefiltrowane = Map::new();
         for (klucz, wartosc) in d {
-            if !matches!(&wartosc, Value::Null)
-                && !matches!(&wartosc, Value::String(s) if s.is_empty())
-            {
+            if !matches!(&wartosc, Value::Null) && !matches!(&wartosc, Value::String(s) if s.is_empty()) {
                 przefiltrowane.insert(klucz, wartosc);
             }
         }
@@ -1991,8 +1960,16 @@ fn tryb_watku_sync(
             dost = p_dost.strip_prefix("custom:").unwrap_or(p_dost.as_str()).to_owned();
         }
     }
-    let tryb = if wybor.is_empty() { "pelny".to_owned() } else { wybor.clone() };
-    let wybor_out = if wybor.is_empty() { "auto".to_owned() } else { wybor.clone() };
+    let tryb = if wybor.is_empty() {
+        "pelny".to_owned()
+    } else {
+        wybor.clone()
+    };
+    let wybor_out = if wybor.is_empty() {
+        "auto".to_owned()
+    } else {
+        wybor.clone()
+    };
     let zrodlo = if wybor.is_empty() { "auto" } else { "reczny" };
     let powod = if wybor == "lekki" { "Tryb lekki" } else { "Pełny Jarvo" };
     let powod_en = if wybor == "lekki" { "Light mode" } else { "Full Jarvo" };
@@ -2074,7 +2051,11 @@ fn uzycie_hermes_sync(
         let cache_odczyt = int_or_zero(u.get("cache_read_tokens"));
         let cache_zapis = int_or_zero(u.get("cache_write_tokens"));
         let w_tip = tip.is_some() && p.get("sesja_id").and_then(Value::as_str) == tip.as_deref();
-        for cel in if w_tip { vec![&mut suma, &mut sesja] } else { vec![&mut suma] } {
+        for cel in if w_tip {
+            vec![&mut suma, &mut sesja]
+        } else {
+            vec![&mut suma]
+        } {
             cel.tury += 1;
             cel.wejscie += wej;
             cel.wyjscie += wyj;
@@ -2086,10 +2067,7 @@ fn uzycie_hermes_sync(
     let mut out = Map::new();
     out.insert("rozmowa".to_owned(), Value::Object(suma.do_map()));
     out.insert("sesja".to_owned(), Value::Object(sesja.do_map()));
-    out.insert(
-        "tip".to_owned(),
-        tip.map(Value::String).unwrap_or(Value::Null),
-    );
+    out.insert("tip".to_owned(), tip.map(Value::String).unwrap_or(Value::Null));
     Ok(out)
 }
 
@@ -2115,10 +2093,7 @@ fn zuzycie_hermes_sync(
     zm.insert("cache_zapis".to_owned(), Value::from(z.cache_zapis));
     zm.insert("koszt".to_owned(), Value::from(z.koszt));
     zm.insert("znaki".to_owned(), Value::from(z.znaki));
-    let prompt = rodowod
-        .last()
-        .map(|s| prompt_z_logu(home, aktywny, s))
-        .unwrap_or(0);
+    let prompt = rodowod.last().map(|s| prompt_z_logu(home, aktywny, s)).unwrap_or(0);
     zm.insert("prompt".to_owned(), Value::from(prompt));
     if agent == "jarvo" {
         let drugi = if lekki { "jarvo" } else { PROFIL_LEKKI };
@@ -2129,22 +2104,10 @@ fn zuzycie_hermes_sync(
             .collect();
         if !rodowod_drugi.is_empty() {
             let z2 = zuzycie(home, drugi, &rodowod_drugi);
-            zm.insert(
-                "wejscie".to_owned(),
-                Value::from(z.wejscie + z2.wejscie),
-            );
-            zm.insert(
-                "wyjscie".to_owned(),
-                Value::from(z.wyjscie + z2.wyjscie),
-            );
-            zm.insert(
-                "cache_odczyt".to_owned(),
-                Value::from(z.cache_odczyt + z2.cache_odczyt),
-            );
-            zm.insert(
-                "cache_zapis".to_owned(),
-                Value::from(z.cache_zapis + z2.cache_zapis),
-            );
+            zm.insert("wejscie".to_owned(), Value::from(z.wejscie + z2.wejscie));
+            zm.insert("wyjscie".to_owned(), Value::from(z.wyjscie + z2.wyjscie));
+            zm.insert("cache_odczyt".to_owned(), Value::from(z.cache_odczyt + z2.cache_odczyt));
+            zm.insert("cache_zapis".to_owned(), Value::from(z.cache_zapis + z2.cache_zapis));
             let koszt = zaokraglij(z.koszt + z2.koszt, 10);
             zm.insert("koszt".to_owned(), Value::from(koszt));
         }
@@ -2157,11 +2120,7 @@ fn zuzycie_hermes_sync(
     Ok((zm, rozmowa))
 }
 
-fn odczyt_kontekstu_z_configu(
-    dane: &serde_yaml::Value,
-    provider: &str,
-    model: &str,
-) -> i64 {
+fn odczyt_kontekstu_z_configu(dane: &serde_yaml::Value, provider: &str, model: &str) -> i64 {
     let klucz_prov = provider.strip_prefix("custom:").unwrap_or(provider);
     let Some(providers) = yaml_get(dane, "providers") else {
         return 0;
@@ -2244,12 +2203,7 @@ fn okno_modelu(home: &Path, profil: &str, wybrany: Option<&Map<String, Value>>) 
     out
 }
 
-async fn zapisz_model_profilu(
-    home: &Path,
-    agent: &str,
-    provider: &str,
-    model: &str,
-) -> Result<(), String> {
+async fn zapisz_model_profilu(home: &Path, agent: &str, provider: &str, model: &str) -> Result<(), String> {
     let profil = home.join("profiles").join(agent);
     if !profil.join("config.yaml").is_file() && !profil.is_dir() {
         return Err("nie ma takiego profilu".to_owned());
@@ -2310,10 +2264,7 @@ fn blad_z_akcji(blad: BladAkcji) -> Response {
 
 fn z_baza<T>(
     home: &Path,
-    f: impl FnOnce(
-        &Rozmowy<BazaSqlite>,
-        &mut KontekstDb<'_, crate::rozmowy::System>,
-    ) -> Result<T, BladAkcji>,
+    f: impl FnOnce(&Rozmowy<BazaSqlite>, &mut KontekstDb<'_, crate::rozmowy::System>) -> Result<T, BladAkcji>,
 ) -> Result<T, BladAkcji> {
     let db = crate::rozmowy::baza(home).map_err(BladAkcji::Sqlite)?;
     let mut ot = crate::rozmowy::System;
@@ -2325,9 +2276,7 @@ fn z_baza<T>(
     f(&db, &mut k)
 }
 
-async fn w_tle<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static,
-) -> Result<T, BladAkcji> {
+async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
@@ -2429,11 +2378,7 @@ async fn kontekst(
             };
             watek = Some(w);
         }
-        let rozmowca = match watek
-            .as_ref()
-            .and_then(|w| w.get("rozmowca"))
-            .filter(|v| prawdziwa(v))
-        {
+        let rozmowca = match watek.as_ref().and_then(|w| w.get("rozmowca")).filter(|v| prawdziwa(v)) {
             Some(v) => {
                 let klucz = tekst_pythona(v);
                 db.rozmowca(baza, &klucz).map_err(BladAkcji::Sqlite)?
@@ -2488,9 +2433,8 @@ async fn kontekst(
                 && let Some(uchwyt) = p.strip_prefix('@')
             {
                 let lista = agenci.lista(tryb).unwrap_or_default();
-                let mapa: HashMap<String, String> = hq_wzmianki::mapa_aliasow(&pary_aliasow(&lista))
-                    .into_iter()
-                    .collect();
+                let mapa: HashMap<String, String> =
+                    hq_wzmianki::mapa_aliasow(&pary_aliasow(&lista)).into_iter().collect();
                 let Some(znany) = mapa.get(&hq_wzmianki::zloz(uchwyt)).cloned() else {
                     return Err(BladAkcji::Http(crate::blad(
                         422,
@@ -2512,10 +2456,7 @@ async fn kontekst(
                 "This conversation's agent is no longer available.",
             )));
         }
-        let nazwa = nazwy
-            .get(&cel)
-            .map(tekst_pythona)
-            .unwrap_or_else(|| cel.clone());
+        let nazwa = nazwy.get(&cel).map(tekst_pythona).unwrap_or_else(|| cel.clone());
         Ok((
             Kontekst {
                 watek,
@@ -2549,11 +2490,7 @@ async fn hermes_rejestr() -> Vec<Map<String, Value>> {
             continue;
         }
         let aliasy = match m.get("aliasy") {
-            Some(Value::Array(a)) => Value::Array(
-                a.iter()
-                    .map(|x| Value::String(tekst_pythona(x)))
-                    .collect(),
-            ),
+            Some(Value::Array(a)) => Value::Array(a.iter().map(|x| Value::String(tekst_pythona(x))).collect()),
             _ => Value::Array(Vec::new()),
         };
         let mut w = Map::new();
@@ -2759,10 +2696,7 @@ async fn licznik_omp(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
         _ => Value::Null,
     };
     let model = vstr(out.get("model"));
-    let dostawca = model
-        .split_once('/')
-        .map(|(a, _)| a.to_owned())
-        .unwrap_or_default();
+    let dostawca = model.split_once('/').map(|(a, _)| a.to_owned()).unwrap_or_default();
     out.insert("wysilek".to_owned(), Value::String(wysilek));
     out.insert("fast".to_owned(), fast);
     out.insert("fast_dostepny".to_owned(), Value::Bool(true));
@@ -2840,14 +2774,8 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
             o: opcje_puste(),
         },
     };
-    let model_wybrany = snap
-        .wybrany
-        .as_ref()
-        .map(|m| vstr(m.get("model")));
-    let provider_wybrany = snap
-        .wybrany
-        .as_ref()
-        .map(|m| vstr(m.get("provider")));
+    let model_wybrany = snap.wybrany.as_ref().map(|m| vstr(m.get("model")));
+    let provider_wybrany = snap.wybrany.as_ref().map(|m| vstr(m.get("provider")));
     let klucz_okna = (k.agent.clone(), model_wybrany.clone(), provider_wybrany);
     let teraz = monotonic_s();
     let trzeba_okna = {
@@ -2861,11 +2789,9 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
         let home2 = stan.rej.home().to_path_buf();
         let agent2 = k.agent.clone();
         let wybrany2 = snap.wybrany.clone();
-        let mut m = tokio::task::spawn_blocking(move || {
-            okno_modelu(&home2, &agent2, wybrany2.as_ref())
-        })
-        .await
-        .unwrap_or_else(|_| Map::new());
+        let mut m = tokio::task::spawn_blocking(move || okno_modelu(&home2, &agent2, wybrany2.as_ref()))
+            .await
+            .unwrap_or_else(|_| Map::new());
         if m.is_empty() {
             let mut fallback = Map::new();
             fallback.insert(
@@ -2920,10 +2846,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
         let wartosc = int_or_zero(snap.z.get(pole)).max(int_or_zero(snap.u.get(pole)));
         out.insert(pole.to_owned(), Value::from(wartosc));
     }
-    out.insert(
-        "koszt".to_owned(),
-        Value::from(float_or_zero(snap.z.get("koszt"))),
-    );
+    out.insert("koszt".to_owned(), Value::from(float_or_zero(snap.z.get("koszt"))));
     out.insert("czas".to_owned(), Value::from(czas_systemowy()));
     out.insert("zaplecze".to_owned(), Value::String("hermes".to_owned()));
     out.insert("szacunek".to_owned(), Value::Bool(prawdziwy == 0));
@@ -2931,10 +2854,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
     out.insert("fast".to_owned(), fast);
     out.insert("fast_dostepny".to_owned(), Value::Bool(fast_dostepny));
     out.insert("dostawca".to_owned(), Value::String(provider));
-    out.insert(
-        "tryb".to_owned(),
-        snap.tryb_info.unwrap_or(Value::Null),
-    );
+    out.insert("tryb".to_owned(), snap.tryb_info.unwrap_or(Value::Null));
     out
 }
 
@@ -2979,14 +2899,8 @@ async fn context(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
         &format!("**{}** · {model_kod}", k.nazwa),
     );
     w.dodaj(
-        &format!(
-            "- Kontekst: {ok_}{} tokenów{okno_pl}",
-            liczba_i(kontekst)
-        ),
-        &format!(
-            "- Context: {ok_}{} tokens{okno_en}",
-            liczba_i(kontekst)
-        ),
+        &format!("- Kontekst: {ok_}{} tokenów{okno_pl}", liczba_i(kontekst)),
+        &format!("- Context: {ok_}{} tokens{okno_en}", liczba_i(kontekst)),
     );
     w.dodaj(
         &format!(
@@ -3034,18 +2948,18 @@ fn poziomy(stan: &Stan, k: &Kontekst, model: &str) -> Vec<String> {
     WYSILKI_HERMESA.iter().map(|x| (*x).to_owned()).collect()
 }
 
-async fn ustaw_opcje(
-    stan: &Stan,
-    k: &Kontekst,
-    zmiany: Map<String, Value>,
-) -> Result<String, Response> {
+async fn ustaw_opcje(stan: &Stan, k: &Kontekst, zmiany: Map<String, Value>) -> Result<String, Response> {
     if k.zaplecze == "omp" {
         let Some(w) = k.wpis_omp.clone().filter(|w| w.blad.is_empty()) else {
             return Err(blad_wewnetrzny());
         };
         let mut nowe = Map::new();
         for (klucz, wartosc) in zmiany {
-            let k2 = if klucz == "wysilek" { "myslenie".to_owned() } else { klucz };
+            let k2 = if klucz == "wysilek" {
+                "myslenie".to_owned()
+            } else {
+                klucz
+            };
             nowe.insert(k2, wartosc);
         }
         let wynik = tokio::task::spawn_blocking(move || {
@@ -3059,7 +2973,12 @@ async fn ustaw_opcje(
         }
         return Ok("od następnej tury skrzynki (terminal zostaje przy swoim)".to_owned());
     }
-    let Some(wid) = k.watek.as_ref().and_then(|w| w.get("id")).and_then(Value::as_str).map(str::to_owned)
+    let Some(wid) = k
+        .watek
+        .as_ref()
+        .and_then(|w| w.get("id"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
     else {
         return Err(blad_wewnetrzny());
     };
@@ -3079,9 +2998,7 @@ fn bez_opcji(k: &Kontekst) -> Option<Wynik> {
             "This is set inside a conversation: open one.",
         ));
     }
-    if k.zaplecze == "omp"
-        && !matches!(k.wpis_omp.as_ref(), Some(w) if w.blad.is_empty())
-    {
+    if k.zaplecze == "omp" && !matches!(k.wpis_omp.as_ref(), Some(w) if w.blad.is_empty()) {
         return Some(Wynik::blad(
             "Sesja omp tej rozmowy jest niedostępna.",
             "This conversation's omp session is unavailable.",
@@ -3098,11 +3015,7 @@ async fn effort(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Response
     let model = vstr(d.get("model"));
     let poziomy_l = poziomy(stan, k, &model);
     let a = system::py_strip(args).to_lowercase();
-    let lista = poziomy_l
-        .iter()
-        .map(|p| kod(p))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let lista = poziomy_l.iter().map(|p| kod(p)).collect::<Vec<_>>().join(", ");
     if a.is_empty() {
         let wys = vstr(d.get("wysilek"));
         let wys_pl = if wys.is_empty() { "domyślny" } else { wys.as_str() };
@@ -3125,18 +3038,18 @@ async fn effort(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Response
     } else if poziomy_l.contains(&a) {
         a.clone()
     } else {
-        let model_nazwa = if model.is_empty() { k.nazwa.clone() } else { model.clone() };
+        let model_nazwa = if model.is_empty() {
+            k.nazwa.clone()
+        } else {
+            model.clone()
+        };
         return Ok(Wynik::blad(
             &format!(
                 "Nie ma poziomu {} dla {}. Poziomy: {lista}.",
                 kod(&a),
                 kod(&model_nazwa)
             ),
-            &format!(
-                "No level {} for {}. Levels: {lista}.",
-                kod(&a),
-                kod(&model_nazwa)
-            ),
+            &format!("No level {} for {}. Levels: {lista}.", kod(&a), kod(&model_nazwa)),
         ));
     };
     let mut zmiany = Map::new();
@@ -3192,10 +3105,7 @@ async fn fast(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Response> 
         ));
     }
     let mut zmiany = Map::new();
-    zmiany.insert(
-        "fast".to_owned(),
-        nowy.map(Value::Bool).unwrap_or(Value::Null),
-    );
+    zmiany.insert("fast".to_owned(), nowy.map(Value::Bool).unwrap_or(Value::Null));
     let gdy = ustaw_opcje(stan, k, zmiany).await?;
     let stan_pl = if nowy.is_none() {
         "domyślny"
@@ -3308,9 +3218,7 @@ async fn tryb_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respon
             &format!(
                 "Zapisane: {tryb_pl} zadziała przy modelu lokalnym. Model w chmurze zawsze pracuje jako pełny Jarvo."
             ),
-            &format!(
-                "Saved: {tryb_en} applies to a local model. A cloud model always runs as full Jarvo."
-            ),
+            &format!("Saved: {tryb_en} applies to a local model. A cloud model always runs as full Jarvo."),
         ));
     }
     if nowy == "lekki" {
@@ -3370,21 +3278,11 @@ fn model_entry(
     m
 }
 
-async fn odfiltruj_dostawcow(
-    profil: &str,
-    surowi: Vec<Dostawca>,
-) -> (Vec<Dostawca>, Vec<Map<String, Value>>) {
+async fn odfiltruj_dostawcow(profil: &str, surowi: Vec<Dostawca>) -> (Vec<Dostawca>, Vec<Map<String, Value>>) {
     let mut dzialaja = Vec::new();
     let mut niezal = Vec::new();
     for mut dost in surowi {
-        let st = sprawdz_dostawce(
-            profil,
-            &dost.slug,
-            dost.zewnetrzny,
-            &dost.api_url,
-            &dost.auth_type,
-        )
-        .await;
+        let st = sprawdz_dostawce(profil, &dost.slug, dost.zewnetrzny, &dost.api_url, &dost.auth_type).await;
         if let Some(st) = st.as_ref()
             && !prawda(st.get("dziala"))
         {
@@ -3433,17 +3331,9 @@ fn odswiez_katalogi_w_tle(stan: &Stan, agent: &str) {
     });
 }
 
-async fn opcje_hermesa(
-    stan: &Stan,
-    k: &Kontekst,
-    odswiez: bool,
-    dostawca: &str,
-) -> Option<Value> {
+async fn opcje_hermesa(stan: &Stan, k: &Kontekst, odswiez: bool, dostawca: &str) -> Option<Value> {
     let brama = stan.rej.brama().clone();
-    let z_bramy = match brama.opcje_modeli(&k.agent, odswiez).await {
-        Ok(v) => Some(v),
-        Err(_) => None,
-    };
+    let z_bramy = brama.opcje_modeli(&k.agent, odswiez).await.ok();
     if !odswiez {
         odswiez_katalogi_w_tle(stan, &k.agent);
     }
@@ -3456,9 +3346,7 @@ async fn opcje_hermesa(
     if z_bramy.is_some() && ma_dost {
         return z_bramy;
     }
-    let z_dysku = hermes_wywolaj("opcje", json!({"profil": k.agent.clone()}))
-        .await
-        .ok();
+    let z_dysku = hermes_wywolaj("opcje", json!({"profil": k.agent.clone()})).await.ok();
     if let Some(z) = z_dysku.as_ref() {
         let wiersze_d = dostawcy_bramy(z);
         if !wiersze_d.is_empty()
@@ -3578,10 +3466,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
                 ));
             }
         }
-        let dzialajace_slugi: HashSet<String> = dostawcy
-            .iter()
-            .map(|d| bazowy_slug(&d.slug))
-            .collect();
+        let dzialajace_slugi: HashSet<String> = dostawcy.iter().map(|d| bazowy_slug(&d.slug)).collect();
         niezalogowani = odrzuceni;
         let mut widz_niezal: HashSet<String> = niezalogowani
             .iter()
@@ -3602,20 +3487,11 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
                 m.insert("dziala".to_owned(), Value::Bool(false));
                 Some(m)
             } else if !slug.is_empty() {
-                sprawdz_dostawce(
-                    &k.agent,
-                    &slug,
-                    czy_zewnetrzny(&slug, None),
-                    "",
-                    "",
-                )
-                .await
+                sprawdz_dostawce(&k.agent, &slug, czy_zewnetrzny(&slug, None), "", "").await
             } else {
                 None
             };
-            let nie_dziala = st_biez
-                .as_ref()
-                .is_some_and(|st| !prawda(st.get("dziala")));
+            let nie_dziala = st_biez.as_ref().is_some_and(|st| !prawda(st.get("dziala")));
             if let Some(st) = st_biez.as_ref().filter(|_| nie_dziala) {
                 if !slug.is_empty() && !widz_niezal.contains(&sl) {
                     let sposob = {
@@ -3631,9 +3507,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
                     m.insert("sposob".to_owned(), Value::String(sposob));
                     m.insert(
                         "zewnetrzny".to_owned(),
-                        Value::Bool(
-                            prawda(st.get("zewnetrzny")) || czy_zewnetrzny(&slug, None),
-                        ),
+                        Value::Bool(prawda(st.get("zewnetrzny")) || czy_zewnetrzny(&slug, None)),
                     );
                     m.insert("biezacy".to_owned(), Value::Bool(true));
                     niezalogowani.insert(0, m);
@@ -3641,8 +3515,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
                 }
             } else {
                 let pozycja = modele.iter().position(|x| {
-                    vstr(x.get("model")) == d_model
-                        && (sl.is_empty() || bazowy_slug(&vstr(x.get("provider"))) == sl)
+                    vstr(x.get("model")) == d_model && (sl.is_empty() || bazowy_slug(&vstr(x.get("provider"))) == sl)
                 });
                 if let Some(pos) = pozycja {
                     modele[pos].insert("biezacy".to_owned(), Value::Bool(true));
@@ -3813,10 +3686,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
         },
         _ => Value::Null,
     };
-    let poziomy_v: Vec<Value> = poziomy(stan, k, &d_model)
-        .into_iter()
-        .map(Value::String)
-        .collect();
+    let poziomy_v: Vec<Value> = poziomy(stan, k, &d_model).into_iter().map(Value::String).collect();
     let mut out = Map::new();
     out.insert("zaplecze".to_owned(), Value::String(k.zaplecze.to_owned()));
     out.insert("model".to_owned(), Value::String(d_model));
@@ -3827,7 +3697,9 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
     out.insert("grupy".to_owned(), Value::Array(grupy));
     out.insert(
         "wysilek".to_owned(),
-        d.get("wysilek").cloned().unwrap_or_else(|| Value::String(String::new())),
+        d.get("wysilek")
+            .cloned()
+            .unwrap_or_else(|| Value::String(String::new())),
     );
     out.insert("poziomy".to_owned(), Value::Array(poziomy_v));
     out.insert("fast".to_owned(), d.get("fast").cloned().unwrap_or(Value::Null));
@@ -3839,10 +3711,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
     out.insert("niepelne".to_owned(), Value::Bool(niepelne));
     out.insert("agent".to_owned(), Value::String(k.agent.clone()));
     out.insert("agent_nazwa".to_owned(), Value::String(k.nazwa.clone()));
-    out.insert(
-        "agent_floty".to_owned(),
-        Value::Bool(k.zaplecze == "hermes"),
-    );
+    out.insert("agent_floty".to_owned(), Value::Bool(k.zaplecze == "hermes"));
     Ok(out)
 }
 
@@ -3866,7 +3735,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
         ));
     }
     if k.zaplecze == "omp" {
-        return model_omp_cmd(stan, k, &a).await;
+        return model_omp_cmd(k, &a).await;
     }
     let mut opcje_opt = opcje_hermesa(stan, k, a.odswiez, &a.dostawca).await;
     let surowi = opcje_opt.as_ref().map(dostawcy_bramy).unwrap_or_default();
@@ -3875,10 +3744,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
     for x in &odrzuceni {
         niezal_mapa.insert(vstr(x.get("slug")).to_lowercase(), x.clone());
     }
-    let mut aktywne: HashSet<String> = dostawcy
-        .iter()
-        .map(|d| d.slug.to_lowercase())
-        .collect();
+    let mut aktywne: HashSet<String> = dostawcy.iter().map(|d| d.slug.to_lowercase()).collect();
     aktywne.extend(niezal_mapa.keys().cloned());
     for n in niezalogowani_bramy(opcje_opt.as_ref().unwrap_or(&Value::Null), &aktywne) {
         niezal_mapa.insert(vstr(n.get("slug")).to_lowercase(), n);
@@ -3886,26 +3752,19 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
     if !a.dostawca.is_empty() {
         let sl_a = system::py_strip(&a.dostawca).to_lowercase();
         let mut st_a = niezal_mapa.get(&sl_a).cloned();
-        if st_a.is_none() && !dostawcy.iter().any(|x| x.slug.to_lowercase() == sl_a) {
-            if let Some(sp) = sprawdz_dostawce(
-                &k.agent,
-                &a.dostawca,
-                czy_zewnetrzny(&a.dostawca, None),
-                "",
-                "",
-            )
-            .await
-                && !prawda(sp.get("dziala"))
-            {
-                let mut m = Map::new();
-                m.insert("slug".to_owned(), Value::String(a.dostawca.clone()));
-                let sposob = {
-                    let x = vstr(sp.get("sposob"));
-                    if x.is_empty() { "oauth".to_owned() } else { x }
-                };
-                m.insert("sposob".to_owned(), Value::String(sposob));
-                st_a = Some(m);
-            }
+        if st_a.is_none()
+            && !dostawcy.iter().any(|x| x.slug.to_lowercase() == sl_a)
+            && let Some(sp) = sprawdz_dostawce(&k.agent, &a.dostawca, czy_zewnetrzny(&a.dostawca, None), "", "").await
+            && !prawda(sp.get("dziala"))
+        {
+            let mut m = Map::new();
+            m.insert("slug".to_owned(), Value::String(a.dostawca.clone()));
+            let sposob = {
+                let x = vstr(sp.get("sposob"));
+                if x.is_empty() { "oauth".to_owned() } else { x }
+            };
+            m.insert("sposob".to_owned(), Value::String(sposob));
+            st_a = Some(m);
         }
         if let Some(st) = st_a {
             let slug = vstr(st.get("slug"));
@@ -3993,19 +3852,17 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
         }
         None => None,
     };
-    let nazwy: HashMap<String, String> = dostawcy
-        .iter()
-        .map(|d| (d.slug.clone(), d.nazwa.clone()))
-        .collect();
+    let nazwy: HashMap<String, String> = dostawcy.iter().map(|d| (d.slug.clone(), d.nazwa.clone())).collect();
     let opis = |x: &Map<String, Value>| -> String {
         let m = {
             let x = vstr(x.get("model"));
             if x.is_empty() { "?".to_owned() } else { x }
         };
         let p = vstr(x.get("provider"));
-        let nazwa = nazwy.get(&p).cloned().unwrap_or_else(|| {
-            if p.is_empty() { "?".to_owned() } else { p.clone() }
-        });
+        let nazwa = nazwy
+            .get(&p)
+            .cloned()
+            .unwrap_or_else(|| if p.is_empty() { "?".to_owned() } else { p.clone() });
         format!("**{m}** ({nazwa})")
     };
     if a.cel.is_empty() {
@@ -4053,10 +3910,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
                 e.insert("model".to_owned(), Value::String(mm.clone()));
                 e.insert("provider".to_owned(), Value::String(d.slug.clone()));
                 e.insert("nazwa".to_owned(), Value::String(d.nazwa.clone()));
-                e.insert(
-                    "biezacy".to_owned(),
-                    Value::Bool(mm == &bm && d.slug == bp),
-                );
+                e.insert("biezacy".to_owned(), Value::Bool(mm == &bm && d.slug == bp));
                 w.wybor.push(Value::Object(e));
             }
         }
@@ -4090,7 +3944,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
                 &format!("„{}” pasuje do kilku modeli, wybierz jeden:", a.cel),
                 &format!("“{}” matches several models, pick one:", a.cel),
             );
-            w.wybor = kandydaci;
+            w.wybor = kandydaci.into_iter().map(Value::Object).collect();
             return Ok(w);
         }
         let u_dost = if a.dostawca.is_empty() {
@@ -4173,9 +4027,8 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
             ),
         ));
     };
-    let domyslny_wybor =
-        vstr(cel.get("model")) == vstr(domyslny.get("model"))
-            && vstr(cel.get("provider")) == vstr(domyslny.get("provider"));
+    let domyslny_wybor = vstr(cel.get("model")) == vstr(domyslny.get("model"))
+        && vstr(cel.get("provider")) == vstr(domyslny.get("provider"));
     let home = stan.rej.home().to_path_buf();
     let wid_own = wid.to_owned();
     let agent = k.agent.clone();
@@ -4213,7 +4066,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
     ))
 }
 
-async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik, Response> {
+async fn model_omp_cmd(k: &Kontekst, a: &ArgModelu) -> Result<Wynik, Response> {
     let Some(w) = k.wpis_omp.clone().filter(|w| w.blad.is_empty()) else {
         return Ok(Wynik::blad(
             "Sesja omp tej rozmowy jest niedostępna.",
@@ -4232,12 +4085,10 @@ async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik
         .map_err(|_| blad_wewnetrzny())?
         .map_err(|_| blad_wewnetrzny())?;
     let w_own = w.clone();
-    let sesja = tokio::task::spawn_blocking(move || {
-        hq_omp_sesje::podsumowanie_sesji(&w_own, &BrakZaleznosci)
-    })
-    .await
-    .map_err(|_| blad_wewnetrzny())?
-    .map_err(|_| blad_wewnetrzny())?;
+    let sesja = tokio::task::spawn_blocking(move || hq_omp_sesje::podsumowanie_sesji(&w_own, &BrakZaleznosci))
+        .await
+        .map_err(|_| blad_wewnetrzny())?
+        .map_err(|_| blad_wewnetrzny())?;
     let sdost = vstr(sesja.get("dostawca"));
     let smodel = vstr(sesja.get("model"));
     let ostatni = if smodel.is_empty() {
@@ -4261,7 +4112,10 @@ async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik
         } else {
             Vec::new()
         };
-        modele_omp(program.as_deref(), if env.is_empty() { None } else { Some(env.as_slice()) })
+        modele_omp(
+            program.as_deref(),
+            if env.is_empty() { None } else { Some(env.as_slice()) },
+        )
     })
     .await
     .map_err(|_| blad_wewnetrzny())?;
@@ -4284,15 +4138,31 @@ async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik
     }
     if a.cel.is_empty() {
         let mut r = Wynik::nowy();
-        let biez_pl = if biezacy.is_empty() { "domyślny omp" } else { biezacy.as_str() };
-        let biez_en = if biezacy.is_empty() { "omp default" } else { biezacy.as_str() };
-        let wybrany_pl = if !wybrany.is_empty() { ", wybrany w panelu." } else { "." };
+        let biez_pl = if biezacy.is_empty() {
+            "domyślny omp"
+        } else {
+            biezacy.as_str()
+        };
+        let biez_en = if biezacy.is_empty() {
+            "omp default"
+        } else {
+            biezacy.as_str()
+        };
+        let wybrany_pl = if !wybrany.is_empty() {
+            ", wybrany w panelu."
+        } else {
+            "."
+        };
         let ostatni_pl = if !ostatni.is_empty() && ostatni != biezacy {
             format!(" Ostatnia odpowiedź: {}.", kod(&ostatni))
         } else {
             String::new()
         };
-        let wybrany_en = if !wybrany.is_empty() { ", picked in the panel." } else { "." };
+        let wybrany_en = if !wybrany.is_empty() {
+            ", picked in the panel."
+        } else {
+            "."
+        };
         let ostatni_en = if !ostatni.is_empty() && ostatni != biezacy {
             format!(" Last reply: {}.", kod(&ostatni))
         } else {
@@ -4330,10 +4200,7 @@ async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik
                 e.insert("model".to_owned(), x.get("model").cloned().unwrap_or(Value::Null));
                 e.insert("provider".to_owned(), Value::String(String::new()));
                 e.insert("nazwa".to_owned(), x.get("nazwa").cloned().unwrap_or(Value::Null));
-                e.insert(
-                    "biezacy".to_owned(),
-                    Value::Bool(vstr(x.get("model")) == biezacy),
-                );
+                e.insert("biezacy".to_owned(), Value::Bool(vstr(x.get("model")) == biezacy));
                 r.wybor.push(Value::Object(e));
             }
         }
@@ -4395,20 +4262,14 @@ async fn model_omp_cmd(stan: &Stan, k: &Kontekst, a: &ArgModelu) -> Result<Wynik
     let cel = vstr(pasujace[0].get("model"));
     let do_zapisu = if cel == arg_model { String::new() } else { cel.clone() };
     let w_own = w.clone();
-    let r = tokio::task::spawn_blocking(move || {
-        hq_omp_sesje::ustaw_model_skrzynki(&w_own, &do_zapisu, &BrakZaleznosci)
-    })
-    .await
-    .map_err(|_| blad_wewnetrzny())?
-    .map_err(|_| blad_wewnetrzny())?;
-    let _ = r;
+    tokio::task::spawn_blocking(move || hq_omp_sesje::ustaw_model_skrzynki(&w_own, &do_zapisu, &BrakZaleznosci))
+        .await
+        .map_err(|_| blad_wewnetrzny())?
+        .map_err(|_| blad_wewnetrzny())?;
+    ();
     Ok(Wynik::nowy().linia(
-        &format!(
-            "Model sesji omp: **{cel}**. Działa od następnej tury skrzynki (terminal zostaje przy swoim)."
-        ),
-        &format!(
-            "omp session model: **{cel}**. Applies from the mailbox's next turn (the terminal keeps its own)."
-        ),
+        &format!("Model sesji omp: **{cel}**. Działa od następnej tury skrzynki (terminal zostaje przy swoim)."),
+        &format!("omp session model: **{cel}**. Applies from the mailbox's next turn (the terminal keeps its own)."),
     ))
 }
 
@@ -4423,7 +4284,7 @@ async fn silnik_cmd(k: &Kontekst, args: &str) -> Result<Wynik, Response> {
     };
     let znane = hq_omp_sesje::SILNIKI
         .iter()
-        .map(|s| kod(*s))
+        .map(|s| kod(s))
         .collect::<Vec<_>>()
         .join(", ");
     let a = system::py_strip(args).to_lowercase();
@@ -4441,11 +4302,9 @@ async fn silnik_cmd(k: &Kontekst, args: &str) -> Result<Wynik, Response> {
     }
     let w_own = w.clone();
     let a_own = a.clone();
-    let wynik = tokio::task::spawn_blocking(move || {
-        hq_omp_sesje::ustaw_silnik(&w_own, &a_own, &BrakZaleznosci)
-    })
-    .await
-    .map_err(|_| blad_wewnetrzny())?;
+    let wynik = tokio::task::spawn_blocking(move || hq_omp_sesje::ustaw_silnik(&w_own, &a_own, &BrakZaleznosci))
+        .await
+        .map_err(|_| blad_wewnetrzny())?;
     match wynik {
         Ok(_) => Ok(Wynik::nowy().linia(
             &format!("Silnik: **{a}**, działa od następnej tury skrzynki."),
@@ -4520,14 +4379,16 @@ async fn czekaj_na_komende(w: &Wpis, klucz: &str, ile_s: f64) -> Option<Value> {
     loop {
         let w_own = w.clone();
         let klucz_own = klucz.to_owned();
-        let st = match tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&w_own, &klucz_own))
-            .await
-        {
+        let st = match tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&w_own, &klucz_own)).await {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => {
                 let t = {
                     let x = blad_nazwa(&e);
-                    if x.is_empty() { "RuntimeError".to_owned() } else { skroc_znaki(&x, 200) }
+                    if x.is_empty() {
+                        "RuntimeError".to_owned()
+                    } else {
+                        skroc_znaki(&x, 200)
+                    }
                 };
                 let mut m = Map::new();
                 m.insert("stan".to_owned(), Value::String("blad".to_owned()));
@@ -4556,12 +4417,13 @@ fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
     let kk = kod(&format!("/{nazwa}"));
     if st.get("stan").and_then(Value::as_str) == Some("blad") {
         let surowy = vstr(st.get("blad"));
-        let surowy = if surowy.is_empty() { "nieznany błąd".to_owned() } else { surowy };
+        let surowy = if surowy.is_empty() {
+            "nieznany błąd".to_owned()
+        } else {
+            surowy
+        };
         let b = skroc_znaki(&crate::utajnij(&surowy), 300);
-        return Wynik::blad(
-            &format!("{kk} się nie udała: {b}"),
-            &format!("{kk} failed: {b}"),
-        );
+        return Wynik::blad(&format!("{kk} się nie udała: {b}"), &format!("{kk} failed: {b}"));
     }
     let utajniony = crate::utajnij(&vstr(st.get("wynik")));
     let tekst = skroc_znaki(system::py_strip(&utajniony), 2000).to_owned();
@@ -4587,8 +4449,7 @@ fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
         };
         let mut w = Wynik::nowy();
         if !liczby.is_empty() {
-            w.dodatki
-                .insert("kompresja".to_owned(), Value::Object(liczby));
+            w.dodatki.insert("kompresja".to_owned(), Value::Object(liczby));
         }
         return w.linia(&pl, &en);
     }
@@ -4597,12 +4458,7 @@ fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
     Wynik::nowy().linia(&format!("{kk}: {pl}"), &format!("{kk}: {en}"))
 }
 
-async fn omp_komenda(
-    stan: &Stan,
-    k: &Kontekst,
-    nazwa: &str,
-    args: &str,
-) -> Result<Wynik, Response> {
+async fn omp_komenda(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Result<Wynik, Response> {
     let Some(w) = k.wpis_omp.clone().filter(|w| w.blad.is_empty()) else {
         return Ok(Wynik::blad(
             "Sesja omp tej rozmowy jest niedostępna.",
@@ -4647,7 +4503,11 @@ async fn omp_komenda(
     if let Err(e) = wynik {
         let err = {
             let x = blad_nazwa(&e);
-            if x.is_empty() { "RuntimeError".to_owned() } else { skroc_znaki(&x, 120) }
+            if x.is_empty() {
+                "RuntimeError".to_owned()
+            } else {
+                skroc_znaki(&x, 120)
+            }
         };
         let kk = kod(&format!("/{nazwa}"));
         return Ok(Wynik::blad(
@@ -4685,10 +4545,7 @@ async fn omp_komenda(
                 let min = (KOMENDA_MAKS_S / 60.0) as i64;
                 let kk = kod(&format!("/{nazwa2}"));
                 Wynik::blad(
-                    &format!(
-                        "{kk} nie skończyła się w {min} min. Stan sesji: {}.",
-                        kod("/context")
-                    ),
+                    &format!("{kk} nie skończyła się w {min} min. Stan sesji: {}.", kod("/context")),
                     &format!(
                         "{kk} did not finish within {min} min. Session state: {}.",
                         kod("/context")
@@ -4708,11 +4565,7 @@ async fn omp_komenda(
 
 // ------------------------------------------------------------------------------------------- /stop, /new, /usage, /status
 
-async fn aktywne(
-    stan: &Stan,
-    k: &Kontekst,
-    agent_filter: Option<&str>,
-) -> Result<Vec<Map<String, Value>>, Response> {
+async fn aktywne(stan: &Stan, k: &Kontekst, agent_filter: Option<&str>) -> Result<Vec<Map<String, Value>>, Response> {
     let Some(wid) = k
         .watek
         .as_ref()
@@ -4732,9 +4585,7 @@ async fn aktywne(
                 .filter(|p| {
                     let stan_s = vstr(p.get("stan"));
                     DO_ZATRZYMANIA.contains(&stan_s.as_str())
-                        && filtr
-                            .as_deref()
-                            .is_none_or(|f| vstr(p.get("agent")) == f)
+                        && filtr.as_deref().is_none_or(|f| vstr(p.get("agent")) == f)
                 })
                 .collect())
         })
@@ -4746,11 +4597,7 @@ async fn aktywne(
     }
 }
 
-async fn zatrzymaj(
-    stan: &Stan,
-    k: &Kontekst,
-    lista: &[Map<String, Value>],
-) -> Result<usize, Response> {
+async fn zatrzymaj(stan: &Stan, k: &Kontekst, lista: &[Map<String, Value>]) -> Result<usize, Response> {
     let mut n = 0usize;
     for p in lista {
         match stop_przebieg(stan, k, p).await {
@@ -4781,9 +4628,7 @@ async fn stop_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
         ));
     }
     Ok(Wynik::nowy().linia(
-        &format!(
-            "Zatrzymuję pracę ({n}). Wiadomości w kolejce czekają na „Wyślij teraz”."
-        ),
+        &format!("Zatrzymuję pracę ({n}). Wiadomości w kolejce czekają na „Wyślij teraz”."),
         &format!("Stopping work ({n}). Queued messages wait for “Send now”."),
     ))
 }
@@ -4813,9 +4658,7 @@ async fn nowa_sesja(stan: &Stan, k: &Kontekst) -> Result<Option<String>, NowaSes
     let wid_names = wid.clone();
     let dane = w_tle(move || {
         z_baza(&home, |db, _k| -> Result<(Map<String, Value>, String), BladAkcji> {
-            let w = db
-                .watek_baza(db.polaczenie(), &wid_names)?
-                .unwrap_or_default();
+            let w = db.watek_baza(db.polaczenie(), &wid_names)?.unwrap_or_default();
             let mut agenci = Agenci::nowy(fleet_file(&home), agenci_json(&home));
             let tryb = tryb_e2e();
             let nazwy = agenci.nazwy_wyswietlane(tryb).unwrap_or_default();
@@ -4852,12 +4695,7 @@ async fn nowa_sesja(stan: &Stan, k: &Kontekst) -> Result<Option<String>, NowaSes
         let wid2 = wid.clone();
         let sesje_l = w_tle(move || {
             z_baza(&home2, |db, _k| -> Result<Vec<Map<String, Value>>, BladAkcji> {
-                Ok(db.sesje_watku(
-                    db.polaczenie(),
-                    &wid2,
-                    Some(PROFIL_LEKKI),
-                    Some("rozmowa"),
-                )?)
+                Ok(db.sesje_watku(db.polaczenie(), &wid2, Some(PROFIL_LEKKI), Some("rozmowa"))?)
             })
         })
         .await
@@ -4872,10 +4710,7 @@ async fn nowa_sesja(stan: &Stan, k: &Kontekst) -> Result<Option<String>, NowaSes
                 .await
                 .map_err(|e| NowaSesjaBlad::Brama(e.kod))?;
             let pola_pin = json!({"pinned": true});
-            let przypieta = brama
-                .zmien_sesje(PROFIL_LEKKI, &sid_l, &pola_pin)
-                .await
-                .is_ok();
+            let przypieta = brama.zmien_sesje(PROFIL_LEKKI, &sid_l, &pola_pin).await.is_ok();
             let home3 = stan.rej.home().to_path_buf();
             let wid3 = wid.clone();
             let sid_l3 = sid_l.clone();
@@ -4932,17 +4767,23 @@ async fn nowa_sesja(stan: &Stan, k: &Kontekst) -> Result<Option<String>, NowaSes
         .await
         .map_err(|e| NowaSesjaBlad::Brama(e.kod))?;
     let pola_pin = json!({"pinned": true});
-    let przypieta = brama
-        .zmien_sesje(&agent, &sid, &pola_pin)
-        .await
-        .is_ok();
+    let przypieta = brama.zmien_sesje(&agent, &sid, &pola_pin).await.is_ok();
     let home5 = stan.rej.home().to_path_buf();
     let wid5 = wid.clone();
     let agent5 = agent.clone();
     let sid5 = sid.clone();
     let r = w_tle(move || {
         z_baza(&home5, |db, kdb| -> Result<(), BladAkcji> {
-            db.ustaw_sesje(kdb, &wid5, &agent5, &sid5, "rozmowa", "rotacja", Some(tip.as_str()), false)?;
+            db.ustaw_sesje(
+                kdb,
+                &wid5,
+                &agent5,
+                &sid5,
+                "rozmowa",
+                "rotacja",
+                Some(tip.as_str()),
+                false,
+            )?;
             if przypieta {
                 db.ustaw_przypieta(kdb, &agent5, &sid5, true)?;
             }
@@ -4980,9 +4821,7 @@ async fn new_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
         Err(NowaSesjaBlad::Brama(kod_b)) => {
             return Ok(Wynik::blad(
                 &format!("Brama Hermesa nie założyła nowej sesji ({kod_b}). Spróbuj za chwilę."),
-                &format!(
-                    "The Hermes gateway did not create a new session ({kod_b}). Try again shortly."
-                ),
+                &format!("The Hermes gateway did not create a new session ({kod_b}). Try again shortly."),
             ));
         }
         Err(NowaSesjaBlad::Wewnetrzny) => return Err(blad_wewnetrzny()),
@@ -5014,10 +4853,7 @@ async fn new_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
     ))
 }
 
-async fn uzycie_hermes_async(
-    stan: &Stan,
-    k: &Kontekst,
-) -> Result<Map<String, Value>, Response> {
+async fn uzycie_hermes_async(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response> {
     let wid = k
         .watek
         .as_ref()
@@ -5050,12 +4886,10 @@ async fn usage_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
         let Some(w) = k.wpis_omp.clone() else {
             return Err(blad_wewnetrzny());
         };
-        let s = tokio::task::spawn_blocking(move || {
-            hq_omp_sesje::podsumowanie_sesji(&w, &BrakZaleznosci)
-        })
-        .await
-        .map_err(|_| blad_wewnetrzny())?
-        .map_err(|_| blad_wewnetrzny())?;
+        let s = tokio::task::spawn_blocking(move || hq_omp_sesje::podsumowanie_sesji(&w, &BrakZaleznosci))
+            .await
+            .map_err(|_| blad_wewnetrzny())?
+            .map_err(|_| blad_wewnetrzny())?;
         let odpowiedzi = int_or_zero(s.get("odpowiedzi"));
         let wej = int_or_zero(s.get("wejscie"));
         let wyj = int_or_zero(s.get("wyjscie"));
@@ -5124,21 +4958,16 @@ async fn usage_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
 
 async fn status_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
     let zap = if k.zaplecze == "omp" { "omp" } else { "Hermes" };
-    let mut w = Wynik::nowy().linia(
-        &format!("**{}** · {zap}", k.nazwa),
-        &format!("**{}** · {zap}", k.nazwa),
-    );
+    let mut w = Wynik::nowy().linia(&format!("**{}** · {zap}", k.nazwa), &format!("**{}** · {zap}", k.nazwa));
     if k.zaplecze == "omp" {
         let Some(wpis) = k.wpis_omp.clone() else {
             return Err(blad_wewnetrzny());
         };
         let w_own = wpis.clone();
-        let s = tokio::task::spawn_blocking(move || {
-            hq_omp_sesje::podsumowanie_sesji(&w_own, &BrakZaleznosci)
-        })
-        .await
-        .map_err(|_| blad_wewnetrzny())?
-        .map_err(|_| blad_wewnetrzny())?;
+        let s = tokio::task::spawn_blocking(move || hq_omp_sesje::podsumowanie_sesji(&w_own, &BrakZaleznosci))
+            .await
+            .map_err(|_| blad_wewnetrzny())?
+            .map_err(|_| blad_wewnetrzny())?;
         let w_own = wpis.clone();
         let wybrany = tokio::task::spawn_blocking(move || hq_omp_sesje::model_skrzynki(&w_own))
             .await
@@ -5162,14 +4991,8 @@ async fn status_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
         let odpowiedzi = int_or_zero(s.get("odpowiedzi"));
         let kontekst = int_or_zero(s.get("kontekst"));
         w.dodaj(
-            &format!(
-                "- Odpowiedzi: {odpowiedzi} · kontekst {} tokenów",
-                liczba_i(kontekst)
-            ),
-            &format!(
-                "- Replies: {odpowiedzi} · context {} tokens",
-                liczba_i(kontekst)
-            ),
+            &format!("- Odpowiedzi: {odpowiedzi} · kontekst {} tokenów", liczba_i(kontekst)),
+            &format!("- Replies: {odpowiedzi} · context {} tokens", liczba_i(kontekst)),
         );
     } else {
         let wid = k
@@ -5223,22 +5046,12 @@ async fn status_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
                 &format!("- Sesja: {}", kod(tip_pl)),
                 &format!("- Session: {}", kod(tip_en)),
             );
-            let r = u
-                .get("rozmowa")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let r = u.get("rozmowa").and_then(Value::as_object).cloned().unwrap_or_default();
             let tury = int_or_zero(r.get("tury"));
             let razem = int_or_zero(r.get("razem"));
             w.dodaj(
-                &format!(
-                    "- Tury w rozmowie: {tury} · razem {} tokenów",
-                    liczba_i(razem)
-                ),
-                &format!(
-                    "- Turns in the conversation: {tury} · total {} tokens",
-                    liczba_i(razem)
-                ),
+                &format!("- Tury w rozmowie: {tury} · razem {} tokenów", liczba_i(razem)),
+                &format!("- Turns in the conversation: {tury} · total {} tokens", liczba_i(razem)),
             );
         }
     }
@@ -5256,11 +5069,7 @@ async fn status_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
 
 // ------------------------------------------------------------------------------------------- zatrzymywanie przebiegów
 
-async fn stop_przebieg(
-    stan: &Stan,
-    _k: &Kontekst,
-    p: &Map<String, Value>,
-) -> Result<bool, Response> {
+async fn stop_przebieg(stan: &Stan, _k: &Kontekst, p: &Map<String, Value>) -> Result<bool, Response> {
     let pid = vstr(p.get("id"));
     if pid.is_empty() {
         return Ok(false);
@@ -5273,12 +5082,7 @@ async fn stop_przebieg(
 
 // ------------------------------------------------------------------------------------------- wykonanie komend
 
-async fn wykonaj(
-    stan: &Stan,
-    k: &Kontekst,
-    nazwa: &str,
-    args: &str,
-) -> Result<Wynik, Response> {
+async fn wykonaj(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Result<Wynik, Response> {
     if let Some(d) = panel_def(nazwa) {
         if !d.zaplecza.contains(&k.zaplecze) {
             let (pl, en) = d
@@ -5288,10 +5092,7 @@ async fn wykonaj(
                 .map(|(_, p, e)| (*p, *e))
                 .unwrap_or(INNE_HERMES);
             let kk = kod(&format!("/{}", d.nazwa));
-            return Ok(Wynik::blad(
-                &format!("{kk}: {pl}"),
-                &format!("{kk}: {en}"),
-            ));
+            return Ok(Wynik::blad(&format!("{kk}: {pl}"), &format!("{kk}: {en}")));
         }
         return match d.nazwa {
             "model" => model_cmd(stan, k, args).await,
@@ -5311,10 +5112,7 @@ async fn wykonaj(
     }
     if k.zaplecze == "omp" {
         let lista = komendy_omp(k).await;
-        if lista
-            .iter()
-            .any(|c| vstr(c.get("nazwa")) == nazwa)
-        {
+        if lista.iter().any(|c| vstr(c.get("nazwa")) == nazwa) {
             return omp_komenda(stan, k, nazwa, args).await;
         }
     }
@@ -5438,26 +5236,16 @@ async fn czytaj_komende(naglowki: &HeaderMap, cialo: Body) -> Result<KomendaBody
 }
 
 fn odpowiedz_powtorka(jest: &Map<String, Value>) -> Value {
-    let dane = jest
-        .get("dane")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let dane = jest.get("dane").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut wynik = Map::new();
     for klucz in ["ok", "wynik", "wynik_en", "wybor"] {
-        wynik.insert(
-            klucz.to_owned(),
-            dane.get(klucz).cloned().unwrap_or(Value::Null),
-        );
+        wynik.insert(klucz.to_owned(), dane.get(klucz).cloned().unwrap_or(Value::Null));
     }
     wynik.insert(
         "polecenie".to_owned(),
         dane.get("polecenie").cloned().unwrap_or(Value::Null),
     );
-    wynik.insert(
-        "agent".to_owned(),
-        dane.get("agent").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("agent".to_owned(), dane.get("agent").cloned().unwrap_or(Value::Null));
     let mut out = Map::new();
     out.insert("wynik".to_owned(), Value::Object(wynik));
     out.insert("wpis".to_owned(), Value::Object(jest.clone()));
@@ -5552,9 +5340,7 @@ async fn komenda_raz(
     for (klucz, wartosc) in &dane_wynik {
         dane.insert(klucz.clone(), wartosc.clone());
     }
-    let cicha = body.cicho
-        && panel_def(nazwa)
-            .is_some_and(|d| matches!(d.nazwa, "model" | "effort" | "fast"));
+    let cicha = body.cicho && panel_def(nazwa).is_some_and(|d| matches!(d.nazwa, "model" | "effort" | "fast"));
     if k.watek.is_none() || cicha {
         let mut wynik_m = dane_wynik;
         wynik_m.insert("polecenie".to_owned(), Value::String(polecenie.to_owned()));
@@ -5602,7 +5388,9 @@ async fn komenda_raz(
         let mut ev = Map::new();
         ev.insert("watek_id".to_owned(), Value::String(wid.clone()));
         ev.insert("wpis".to_owned(), Value::Object(wpis.clone()));
-        stan.rej.hub().nadaj("watek.wpis", Value::Object(ev), Some(wid.as_str()));
+        stan.rej
+            .hub()
+            .nadaj("watek.wpis", Value::Object(ev), Some(wid.as_str()));
     }
     let mut wynik_m = dane_wynik;
     wynik_m.insert("polecenie".to_owned(), Value::String(polecenie.to_owned()));
@@ -5756,10 +5544,7 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
-    if k.watek
-        .as_ref()
-        .is_some_and(|w| prawda(w.get("usuniety_at")))
-    {
+    if k.watek.as_ref().is_some_and(|w| prawda(w.get("usuniety_at"))) {
         return crate::blad(409, "w_koszu", W_KOSZU_PL, W_KOSZU_EN);
     }
     let polecenie: String = body
@@ -5781,14 +5566,7 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
     let cb = match k.watek.as_ref() {
         Some(w) => {
             let wid = vstr(w.get("id"));
-            Some(make_po_czasie(
-                &stan,
-                &k.agent,
-                &wid,
-                &body.klucz,
-                &polecenie,
-                &wspolne,
-            ))
+            Some(make_po_czasie(&stan, &k.agent, &wid, &body.klucz, &polecenie, &wspolne))
         }
         None => None,
     };

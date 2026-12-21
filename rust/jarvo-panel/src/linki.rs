@@ -409,14 +409,17 @@ fn port_z_env() -> Result<i64, String> {
     }
 }
 
+pub(crate) fn stan_podgladu() -> (bool, i64) {
+    let g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
+    let port = g
+        .port
+        .map(i64::from)
+        .unwrap_or_else(|| port_z_env().unwrap_or(PREVIEW_PORT_DOMYSLNY));
+    (g.uruchomiono, port)
+}
+
 fn port_podgladu() -> i64 {
-    {
-        let g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = g.port {
-            return i64::from(p);
-        }
-    }
-    port_z_env().unwrap_or(PREVIEW_PORT_DOMYSLNY)
+    stan_podgladu().1
 }
 
 fn adres_podgladu() -> String {
@@ -1053,7 +1056,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
             Some(v) => float_pythona(v)?,
             None => 1.0,
         };
-        if !(lo < hi) {
+        if lo.partial_cmp(&hi) != Some(std::cmp::Ordering::Less) {
             return Err(BladAnim::Param(format!("pole {klucz}: min < max")));
         }
         let krok = match p.get("krok") {

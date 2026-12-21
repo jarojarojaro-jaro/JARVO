@@ -17,6 +17,7 @@ import agenci
 import brama
 import budzenia
 import kontekst
+import komendy
 import obserwator
 import scalanie
 import wzmianki
@@ -41,6 +42,14 @@ moduly = SimpleNamespace(hq_core=hq_core, ochrona=ochrona, przebiegi=przebiegi, 
 hub = strumien.Hub()
 if len(sys.argv) > 2:
     hub.epoka = sys.argv[2]  # Dokładnie ten sam losowy identyfikator startu co w drugiej instalacji.
+if los := os.environ.get('POROWNANIE_LOS'):
+    # Zgodna losowość dla rozmowy utworzonej po HTTP. Algorytm i zegar pozostają z wyroczni.
+    losy = iter(los.split(','))
+    def token_hex(n):
+        wynik = next(losy)
+        assert len(wynik) == 2 * n
+        return wynik
+    rozmowy.secrets = SimpleNamespace(token_hex=token_hex)
 db = rozmowy.Rozmowy(stan / 'rozmowy.db')
 serwis = rozmowcy.Serwis(db=db, agenci=flota, hub=hub, dane=home)
 moduly.rozmowy, moduly.scalanie, moduly.budzenia = rozmowy, scalanie, budzenia
@@ -53,7 +62,10 @@ router = APIRouter(route_class=ochrona.Trasa)
 trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota, inbox=home / 'jarvo/inbox')
 raporty.dolacz(router, archiwum=raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij), hub=hub)
 os_floty.dolacz(router, plik=stan / 'os-floty.db')
-zasoby.dolacz(Path(sys.argv[1]), router, home, sil)
+komendy.dolacz(router, m=moduly, trasy=trasy_rozmow, silnik=lambda: sil, agenci=flota, hub=hub)
+sil.limit = int(os.environ['JARVO_HQ_MAX_PRZEBIEGOW'])
+sil.wykonaj_fn = asyncio.to_thread
+zasoby.dolacz(Path(sys.argv[1]), router, home, sil, hub, moduly)
 app = FastAPI()
 app.include_router(router, prefix='/api/plugins/jarvo-hq')
 

@@ -175,8 +175,7 @@ async fn host(State(stan): State<Stan>) -> Response {
         Ok(None) => false,
         Err(_) => return blad_wewnetrzny(),
     };
-    let port = port_podgladu();
-    let preview = podglad_dziala(port);
+    let (preview, port) = crate::linki::stan_podgladu();
     let katalog = hq_sciezki::jako_tekst(stan.home.as_os_str())
         .to_string_lossy()
         .into_owned();
@@ -281,6 +280,9 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
             blad = Some(blad_wewnetrzny());
             break;
         }
+    }
+    if blad.is_none() && plik.flush().await.is_err() {
+        blad = Some(blad_wewnetrzny());
     }
     drop(plik);
     drop(strumien);
@@ -1043,27 +1045,6 @@ fn dane_hosta(jarvo_dir: &Path) -> Result<(Value, Value), ()> {
     let data_win = host.get("data_win").cloned().unwrap_or(Value::Null);
     let data_host = host.get("data_host").cloned().unwrap_or(Value::Null);
     Ok((data_win, data_host))
-}
-
-fn port_podgladu() -> i64 {
-    match std::env::var("JARVO_PREVIEW_PORT") {
-        Ok(tekst) => tekst.trim().parse::<i64>().unwrap_or(9120),
-        Err(_) => 9120,
-    }
-}
-
-fn podglad_dziala(port: i64) -> bool {
-    if port == 0 {
-        return false;
-    }
-    let Ok(port) = u16::try_from(port) else {
-        return false;
-    };
-    let bind = std::env::var("JARVO_PREVIEW_BIND")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "127.0.0.1".to_owned());
-    std::net::TcpListener::bind((bind.as_str(), port)).is_ok()
 }
 
 fn polecenie_otwarcia(s: &str) -> Result<Option<Polecenie>, Blad> {

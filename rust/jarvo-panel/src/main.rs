@@ -6,9 +6,12 @@
 
 mod aplikacja;
 mod aplikacje;
+mod brama;
 mod czytnik;
+mod diagnostyka;
 mod hermes;
 mod karty;
+mod komendy;
 mod linki;
 mod mozg_zrodla;
 mod os_floty;
@@ -16,10 +19,13 @@ mod os_rozmowy;
 mod pliki;
 #[cfg(test)]
 mod porownanie;
+mod przebiegi;
 mod raporty;
 mod redakcja;
+mod rejestr;
 mod rozmowy;
 mod strumien;
+mod ustawienia;
 mod wejscie;
 mod zapisy;
 mod zbieracz;
@@ -40,6 +46,7 @@ use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
+static ODMOWY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PORT_DOMYSLNY: u16 = 9119;
 const PORT_HERMESA_DOMYSLNY: u16 = 9121;
@@ -74,14 +81,14 @@ async fn uruchom() -> Result<(), String> {
         ));
     }
     let hub = strumien::Hub::default();
-    let aplikacja = aplikacja(home, Arc::new(klucz), hub.clone(), hermes_port, adres.port(), proba);
+    let (aplikacja, rejestr) = aplikacja(home, Arc::new(klucz), hub.clone(), hermes_port, adres.port(), proba);
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
         wyjscie.flush().map_err(|e| format!("stdout: {e}"))?;
     }
     axum::serve(nasluch, aplikacja)
-        .with_graceful_shutdown(czekaj_na_eof(hub))
+        .with_graceful_shutdown(czekaj_na_eof(hub, rejestr))
         .await
         .map_err(|e| format!("serwer: {e}"))?;
     if proba {
@@ -135,7 +142,7 @@ fn port_z_zmiennej(nazwa: &str, domyslny: u16) -> Result<u16, String> {
     }
 }
 
-async fn czekaj_na_eof(hub: strumien::Hub) {
+async fn czekaj_na_eof(hub: strumien::Hub, rejestr: rejestr::Rejestr) {
     let mut stdin = tokio::io::stdin();
     let mut bufor = [0u8; 1024];
     while let Ok(n) = stdin.read(&mut bufor).await {
@@ -143,6 +150,8 @@ async fn czekaj_na_eof(hub: strumien::Hub) {
             break;
         }
     }
+    rejestr.zamknij();
+    rejestr.brama().zamknij().await;
     hub.zamknij_wszystkie();
 }
 
@@ -153,16 +162,23 @@ fn aplikacja(
     hermes_port: u16,
     port: u16,
     proba: bool,
-) -> Router {
+) -> (Router, rejestr::Rejestr) {
+    let brama = brama::Brama::z_profilami(home.clone());
+    let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama);
     if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        rej.start();
         zbieracz::uruchom(home.clone(), hub.clone());
     }
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone()))
         .merge(os_floty::router(home.clone()))
-        .merge(rozmowy::router(home.clone(), hub.clone()))
+        .merge(rozmowy::router(rej.clone()))
+        .merge(przebiegi::router(rej.clone()))
+        .merge(komendy::router(rej.clone()))
+        .merge(diagnostyka::router(rej.clone()))
+        .merge(ustawienia::router(home.clone(), hub.clone()))
         .merge(os_rozmowy::router(home.clone()))
-        .merge(zapisy::router(home.clone(), hub.clone()))
+        .merge(zapisy::router(rej.clone()))
         .merge(aplikacje::router(home.clone()))
         .merge(aplikacja::router(home.clone(), hub.clone()))
         .merge(pliki::router(home.clone()))
@@ -172,11 +188,12 @@ fn aplikacja(
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
         .route_layer(middleware::from_fn(wymagaj_csrf));
-    wejscie::router(trasy, hermes_port, port, klucz, proba)
+    (wejscie::router(trasy, hermes_port, port, klucz, proba), rej)
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {
     if let Some(powod) = powod_odmowy(req.method().as_str(), req.headers()) {
+        ODMOWY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let skad = naglowek(req.headers(), "sec-fetch-site")
             .map(Cow::into_owned)
             .unwrap_or_else(|| "-".to_owned());
@@ -493,6 +510,7 @@ mod testy {
             9119,
             false,
         )
+        .0
     }
 
     async fn zapytaj(app: &Router, pary: &[(&str, &str)]) -> Response {

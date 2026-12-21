@@ -57,8 +57,6 @@ const ZALACZNIKI_MAKS: i64 = 8;
 const OBRAZY_MAKS: i64 = 4;
 const OBRAZY_BAJTY: i64 = 7_000_000;
 const PODPOWIEDZ_MAKS: usize = 96;
-const UPDATER_STALE_S: f64 = 300.0;
-const PRACA_STALE_S: f64 = 120.0;
 const DEZYCJE_CACHE_S: f64 = 5.0;
 const ZASOBY_WSZYSTKIE: &str = "app-rdzen-";
 
@@ -150,16 +148,6 @@ const PIERWSZA_PROSBA: &str = concat!(
     "a po wynikach podsumuj 3 najważniejsze ruchy na ten tydzień."
 );
 
-const RADA_POMOCNIKA_PL: &str = concat!(
-    "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje ",
-    "(gdy serwis Jarva stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update."
-);
-const RADA_POMOCNIKA_EN: &str = concat!(
-    "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje ",
-    "(if the Jarvo service is stopped: jarvo up). You can also update with: jarvo update."
-);
-const RADA_POMOCNIKA_POLECENIE: &str = "jarvo serwis --restart aktualizacje";
-
 const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
 const ZLY_TYP_EN: &str = "The body must be JSON.";
 const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
@@ -191,6 +179,8 @@ static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
 static ID_RUTYNY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny"));
 
+type PamiecDecyzji = Arc<Mutex<Option<(Instant, Vec<Value>)>>>;
+
 #[derive(Debug, Clone)]
 struct Stan {
     home: Arc<PathBuf>,
@@ -202,7 +192,7 @@ struct Stan {
     hub: crate::strumien::Hub,
     gotowosc: Arc<Gotowosc>,
     nawyki: Arc<Nawyki>,
-    decyzje: Arc<Mutex<Option<(Instant, Vec<Value>)>>>,
+    decyzje: PamiecDecyzji,
     pierwsza_zamek: Arc<Mutex<()>>,
 }
 
@@ -433,7 +423,8 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
         Vec::new()
     };
     let pytania = decyzje(stan);
-    let aktualizacja = stan_aktualizacji(stan, engine_on, db_ref).map_err(|_| BladApp::Wewnetrzny)?;
+    let aktualizacja =
+        crate::ustawienia::update_state(&stan.home, &stan.jarvo_dir, engine_on).map_err(|_| BladApp::Wewnetrzny)?;
     let dostep = dostep_panelu(stan.jarvo_dir.as_path());
     let raporty = crate::raporty::archiwum(stan.home.as_path())
         .licznik()
@@ -978,173 +969,6 @@ fn decyzje(stan: &Stan) -> Vec<Value> {
     lista
 }
 
-fn stan_aktualizacji(stan: &Stan, engine_on: bool, db: Option<&Rozmowy<BazaSqlite>>) -> Result<Value, ()> {
-    let plik = stan.jarvo_dir.join("state").join("update.json");
-    let zadanie = stan.jarvo_dir.join("state").join("update-request");
-    let mut state = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
-        Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
-            Ok(Value::Object(mapa)) => mapa,
-            Ok(_) => return Err(()),
-            Err(_) => domyslny_stan_aktualizacji(),
-        },
-        Err(_) => domyslny_stan_aktualizacji(),
-    };
-    let now = czas_teraz();
-    let mut last_opt: Option<f64> = None;
-    for k in ["checked_at", "started_at", "finished_at", "beat"] {
-        let val = match state.get(k) {
-            None | Some(Value::Null) => 0.0,
-            Some(Value::Bool(b)) => {
-                if *b {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-            Some(Value::String(s)) if s.is_empty() => 0.0,
-            Some(Value::Array(a)) if a.is_empty() => 0.0,
-            Some(Value::Object(m)) if m.is_empty() => 0.0,
-            Some(_) => return Err(()),
-        };
-        last_opt = Some(match last_opt {
-            None => val,
-            Some(cur) => {
-                if val > cur {
-                    val
-                } else {
-                    cur
-                }
-            }
-        });
-    }
-    let last = last_opt.unwrap_or(0.0);
-    if last.is_nan() {
-        return Err(());
-    }
-    let online = now - last < UPDATER_STALE_S;
-    let pending = zadanie.exists();
-    let silent_for = if last != 0.0 {
-        Value::from((now - last) as i64)
-    } else {
-        Value::Null
-    };
-    state.insert("online".to_owned(), Value::Bool(online));
-    state.insert("pending".to_owned(), Value::Bool(pending));
-    state.insert("silent_for".to_owned(), silent_for);
-    if !online && (state.get("state").and_then(Value::as_str) == Some("updating") || pending) {
-        state.insert("state".to_owned(), Value::String("stalled".to_owned()));
-    }
-    state.insert("natywnie".to_owned(), Value::Bool(true));
-    if !online {
-        let mut rada = Map::new();
-        rada.insert("komunikat".to_owned(), Value::String(RADA_POMOCNIKA_PL.to_owned()));
-        rada.insert("komunikat_en".to_owned(), Value::String(RADA_POMOCNIKA_EN.to_owned()));
-        rada.insert(
-            "polecenie".to_owned(),
-            Value::String(RADA_POMOCNIKA_POLECENIE.to_owned()),
-        );
-        state.insert("rada".to_owned(), Value::Object(rada));
-    }
-    state.insert("praca".to_owned(), praca_floty(stan.jarvo_dir.as_path()));
-    state.insert("po_pracy".to_owned(), po_pracy(engine_on, db));
-    Ok(Value::Object(state))
-}
-
-fn domyslny_stan_aktualizacji() -> Map<String, Value> {
-    let mut m = Map::new();
-    m.insert("online".to_owned(), Value::Bool(false));
-    m.insert("state".to_owned(), Value::String("unknown".to_owned()));
-    m.insert("behind".to_owned(), Value::from(0i64));
-    m
-}
-
-fn praca_floty(jarvo_dir: &Path) -> Value {
-    let domyslne = || {
-        let mut m = Map::new();
-        m.insert("aktywne".to_owned(), Value::from(0i64));
-        m.insert("opis".to_owned(), Value::Array(Vec::new()));
-        Value::Object(m)
-    };
-    let plik = jarvo_dir.join("state").join("praca.json");
-    let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) else {
-        return domyslne();
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return domyslne();
-    };
-    let at = match d.get("at") {
-        Some(v) if prawdziwa(v) => match fjson::float_json(v) {
-            Ok(f) => f,
-            Err(_) => return domyslne(),
-        },
-        _ => 0.0,
-    };
-    if czas_teraz() - at < PRACA_STALE_S {
-        let aktywne = match d.get("aktywne") {
-            Some(v) if prawdziwa(v) => match int_python(v) {
-                Some(i) => i,
-                None => return domyslne(),
-            },
-            _ => 0,
-        };
-        let opis: Vec<Value> = match d.get("opis") {
-            Some(v) if prawdziwa(v) => match v {
-                Value::Array(a) => a
-                    .iter()
-                    .take(12)
-                    .map(|x| Value::String(tekst_pythona(x).chars().take(120).collect()))
-                    .collect(),
-                Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
-                Value::Object(m) => m.keys().take(12).map(|k| Value::String(k.clone())).collect(),
-                _ => return domyslne(),
-            },
-            _ => Vec::new(),
-        };
-        let mut m = Map::new();
-        m.insert("aktywne".to_owned(), Value::from(aktywne));
-        m.insert("opis".to_owned(), Value::Array(opis));
-        return Value::Object(m);
-    }
-    domyslne()
-}
-
-fn po_pracy(engine_on: bool, db: Option<&Rozmowy<BazaSqlite>>) -> Value {
-    if !engine_on {
-        return Value::Null;
-    }
-    let Some(db) = db else {
-        return Value::Null;
-    };
-    let Ok(Some(v)) = db.meta(db.polaczenie(), "aktualizacja_po_pracy", None) else {
-        return Value::Null;
-    };
-    if v.is_empty() {
-        return Value::Null;
-    }
-    match fjson::parsuj::<f64>(&v) {
-        Some(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        None => Value::Null,
-    }
-}
-
-fn int_python(v: &Value) -> Option<i64> {
-    match v {
-        Value::Bool(b) => Some(*b as i64),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(i)
-            } else if let Some(u) = n.as_u64() {
-                Some(u.min(i64::MAX as u64) as i64)
-            } else {
-                n.as_f64().filter(|f| f.is_finite()).map(|f| f.trunc() as i64)
-            }
-        }
-        Value::String(s) => fjson::parsuj::<i128>(s).map(|i| i.clamp(i64::MIN as i128, i64::MAX as i128) as i64),
-        _ => None,
-    }
-}
-
 fn dostep_panelu(jarvo_dir: &Path) -> Value {
     let ustawienia = json_pliku_dict(&jarvo_dir.join("konfig").join("panel-siec.json"));
     let adres = system::py_strip(&ustawienia.get("adres").map(tekst_z_wartosci).unwrap_or_default()).to_owned();
@@ -1347,8 +1171,8 @@ fn stan_omp_skrot(st: &Value) -> Map<String, Value> {
     let czeka = st
         .get("czeka")
         .filter(|v| prawdziwa(v))
-        .and_then(int_python)
-        .unwrap_or(0);
+        .and_then(crate::ustawienia::int_python)
+        .unwrap_or(Value::from(0));
     let powod = st
         .get("powod")
         .filter(|v| prawdziwa(v))
@@ -1356,7 +1180,7 @@ fn stan_omp_skrot(st: &Value) -> Map<String, Value> {
         .unwrap_or_default();
     let mut m = Map::new();
     m.insert("stan".to_owned(), Value::String(stan));
-    m.insert("czeka".to_owned(), Value::from(czeka));
+    m.insert("czeka".to_owned(), czeka);
     m.insert("powod".to_owned(), Value::String(powod));
     m.insert(
         "terminal_od".to_owned(),
@@ -1965,11 +1789,8 @@ fn _dopisz_liste(linie: &mut Vec<String>, naglowek: &str, pozycje: &[String]) {
         .iter()
         .filter_map(|l| {
             let s = system::py_strip(l);
-            if s.starts_with('-') {
-                Some(system::py_strip(&s[1..]).to_lowercase())
-            } else {
-                None
-            }
+            s.strip_prefix('-')
+                .map(|reszta| system::py_strip(reszta).to_lowercase())
         })
         .collect();
     sekcja.retain(|l| system::py_strip(l) != "-");

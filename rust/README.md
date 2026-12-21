@@ -8,6 +8,7 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 | [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
+| [`jarvo-panel`](jarvo-panel) | osobny serwer HTTP panelu z Axum, bez ładowania interpretera Pythona |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -22,6 +23,12 @@ Hermes słucha lokalnie za panelem (`JARVO_HERMES_PORT`, domyślnie 9121). Klien
 nieprzeniesione trasy wtyczek Jarva do Hermesa i zlicza je. Bez tej opcji brak trasy Jarva daje 404.
 Przy `JARVO_E2E=1` nagłówek `X-Jarvo-Silnik: 0` symuluje niedostępny silnik rozmów bez przekazywania tras.
 
+`JARVO_PANEL_OBSERWATOR=1` uruchamia obsługę kolejki rozmów, zbieranie osi floty i podgląd plików.
+Włączaj ją tylko na oddzielnej instalacji, bez drugiego procesu prowadzącego te same rozmowy.
+`JARVO_HQ_API_BASE` wskazuje bramę profili Hermesa, domyślnie na `127.0.0.1:8642`.
+`JARVO_HERMES_PYTHON` wskazuje interpreter Hermesa dla wywołań jego prywatnych funkcji oraz skryptów
+aplikacji agentów. Odczyty zadań, raportów, osi i rozmów oraz strumień nie potrzebują tego pomocnika.
+
 Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`,
 Python 3.11 lub nowszy z dynamiczną biblioteką SQLite). Skrypt buduje do próby tę samą wersję SQLite,
 której używa Rust. Dzięki temu porównuje nawet numer wersji w nagłówkach plików baz.
@@ -31,6 +38,11 @@ tmp=$(mktemp -d)
 git archive c69cbc2b hq/plugin/'*.py' tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py tests/test_aplikacje_agentow.py | tar x -C "$tmp"
 bash tests/porownanie_panelu/http.sh "$tmp" rust/target/debug/jarvo-panel
 ```
+
+Test zgodności z przypiętą wersją Hermesa porównuje redakcję, ścieżki i projekcję historii.
+W środowisku testowym Hermesa uruchom `python tests/porownanie_panelu/hermes.py "$tmp" "$hermes" "$tmp/porcja.jsonl"`
+(`hermes` to katalog jego źródeł z wersji w `vendor/natywne.yaml`), potem z katalogu `rust`
+`JARVO_PORCJA_HERMESA="$tmp/porcja.jsonl" cargo test -p jarvo-panel porownanie`.
 
 ## Fundament dla modułów, CLI i panelu
 

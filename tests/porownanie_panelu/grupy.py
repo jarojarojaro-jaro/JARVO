@@ -166,3 +166,17 @@ def rozmowy(c, p):
             c.post(sciezka, content=dane, headers={'content-type': 'application/json'})
     c.post(p + '/rozmowy', json={'koordynator': 'obcy'})
     c.patch(p + '/rozmowcy/zly', json={'kolejnosc': 18})
+    for url in (w + '/licznik', p + '/rozmowy/zly/licznik', p + '/rozmowy/zly/opcje'):
+        c.get(url)
+        c.get(url, headers={'sec-fetch-site': 'cross-site'})
+    for dane in ({}, {'tekst': 'x'}, {'tekst': '/model', 'klucz': 'x', 'watek_id': 'zly'}):
+        c.post(p + '/komendy', json=dane)
+    for pid in ('p_00000000000000000000a', 'zly'):
+        for akcja in ('stop', 'zatrzymaj', 'anuluj', 'wyslij', 'wyslij-teraz', 'ponow', 'dopisz', 'zgoda'):
+            url = f'{p}/przebiegi/{pid}/{akcja}'
+            dane = {'wybor': 'raz', 'request_id': 'a'} if akcja == 'zgoda' else {'tekst': 'Łódź'}
+            c.post(url, json=dane)
+            c.post(url, json=dane, headers={'sec-fetch-site': 'cross-site'})
+            if akcja in ('dopisz', 'zgoda'):
+                for body in (b'{', b'null', b'[]', b'{}', b'\xf0\x9f', b'{"tekst":123}', b'{"wybor":true}'):
+                    c.post(url, content=body, headers={'content-type': 'application/json'})

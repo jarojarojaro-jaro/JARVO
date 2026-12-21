@@ -1707,10 +1707,7 @@ fn powtorka_watku(
     };
     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = Map::new();
-    out.insert(
-        "watek".to_owned(),
-        Value::Object(watek_pelny(db, baza, &w, rej)?),
-    );
+    out.insert("watek".to_owned(), Value::Object(watek_pelny(db, baza, &w, rej)?));
     if let Some(pow) = powtorka(db, baza, &wid, Some(klucz), rej)? {
         for (k, v) in pow {
             out.insert(k, v);
@@ -1836,11 +1833,7 @@ struct PorzadekDane {
     zatrzymaj: Vec<String>,
 }
 
-fn porzadek_przygotuj(
-    stan: &Stan,
-    wid: &str,
-    praca: Option<&str>,
-) -> Result<PorzadekDane, BladAkcji> {
+fn porzadek_przygotuj(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<PorzadekDane, BladAkcji> {
     let db = baza_stanu(stan)?;
     let trwa = praca_trwa(&db, wid)?;
     if let Some(trwa) = trwa.as_ref()
@@ -1925,8 +1918,7 @@ async fn porzadek_pracy(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<(
                 let pid2 = pid.clone();
                 let aktualny = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
                     let db = baza_stanu(&stan2)?;
-                    db.przebieg_baza(db.polaczenie(), &pid2)
-                        .map_err(BladAkcji::from)
+                    db.przebieg_baza(db.polaczenie(), &pid2).map_err(BladAkcji::from)
                 })
                 .await?;
                 if let Some(p) = aktualny {
@@ -2249,16 +2241,7 @@ fn wyslij_zapisz_sync(
             return Ok(ZapisFaza::Powtorka(out));
         }
         if dopisane.is_empty() {
-            let out = dalej_po_zapisie(
-                db,
-                k,
-                ctx.stan,
-                ctx.wid,
-                w,
-                nowe,
-                dolaczyli,
-                &ostrzezenia,
-            )?;
+            let out = dalej_po_zapisie(db, k, ctx.stan, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
             return Ok(ZapisFaza::Gotowe(out));
         }
         Ok(ZapisFaza::Zapisane(Zapisane {
@@ -2286,22 +2269,11 @@ fn wyslij_zapisz_sync(
     }
 }
 
-async fn wyslij_zakoncz(
-    stan: &Stan,
-    faza: ZapisFaza,
-) -> Result<(Map<String, Value>, bool), BladAkcji> {
+async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Value>, bool), BladAkcji> {
     let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, mut dane, wid) = match faza {
         ZapisFaza::Powtorka(out) => return Ok((out, false)),
         ZapisFaza::Gotowe(out) => return Ok((out, true)),
-        ZapisFaza::Zapisane(z) => (
-            z.w,
-            z.nowe,
-            z.dolaczyli,
-            z.ostrzezenia,
-            z.dopisane,
-            z.dane,
-            z.wid,
-        ),
+        ZapisFaza::Zapisane(z) => (z.w, z.nowe, z.dolaczyli, z.ostrzezenia, z.dopisane, z.dane, z.wid),
     };
     if !dopisane.is_empty() {
         for q in &mut nowe {
@@ -2331,8 +2303,7 @@ async fn wyslij_zakoncz(
                     ot: &mut ot,
                     przerwanie: &mut przerwanie,
                 };
-                db.zmien_dane_wpisu(&mut k, &wpis_id, &dane2)
-                    .map_err(BladAkcji::from)
+                db.zmien_dane_wpisu(&mut k, &wpis_id, &dane2).map_err(BladAkcji::from)
             })
             .await?;
             if let Some(nowy_wpis) = nowy_wpis {
@@ -2350,16 +2321,7 @@ async fn wyslij_zakoncz(
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        dalej_po_zapisie(
-            &db,
-            &mut k,
-            &stan2,
-            &wid,
-            w,
-            nowe,
-            dolaczyli,
-            &ostrzezenia,
-        )
+        dalej_po_zapisie(&db, &mut k, &stan2, &wid, w, nowe, dolaczyli, &ostrzezenia)
     })
     .await?;
     Ok((out, true))
@@ -2406,10 +2368,7 @@ fn dalej_po_zapisie(
         hub.nadaj("watek.zmiana", Value::Object(dane), None);
     }
     stan.rej.obudz();
-    let przebiegi: Vec<Value> = nowe
-        .iter()
-        .map(|p| Value::Object(stan.rej.widok(p, false)))
-        .collect();
+    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(stan.rej.widok(p, false))).collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(w));
     out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
@@ -2615,11 +2574,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         } else {
             None
         };
-        Ok(NowaFaza::Utworzono {
-            wid,
-            watek: w,
-            zapis,
-        })
+        Ok(NowaFaza::Utworzono { wid, watek: w, zapis })
     })
     .await
     {
@@ -2641,11 +2596,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                 match wyslij_zakoncz(&stan, zapis).await {
                     Ok(v) => v,
                     Err(e) => {
-                        let msg_klucz = body
-                            .wiadomosc
-                            .as_ref()
-                            .map(|m| m.klucz.clone())
-                            .unwrap_or_default();
+                        let msg_klucz = body.wiadomosc.as_ref().map(|m| m.klucz.clone()).unwrap_or_default();
                         let stan2 = stan.clone();
                         let wid2 = wid.clone();
                         let _ = w_tle(move || -> Result<(), BladAkcji> {
@@ -2687,7 +2638,10 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let swiezy = db.watek_baza(db.polaczenie(), &wid_klon)?.unwrap_or(watek);
         let mut dane_zmiany = Map::new();
         dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&swiezy)));
-        stan_klon.rej.hub().nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
+        stan_klon
+            .rej
+            .hub()
+            .nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
         let mut wynik_mapy = Map::new();
         wynik_mapy.insert(
             "watek".to_owned(),
@@ -2716,9 +2670,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(201, &Value::Object(wynik))
 }
 
-async fn w_tle<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static,
-) -> Result<T, BladAkcji> {
+async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
@@ -2776,8 +2728,7 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     let istnieje = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let baza = db.polaczenie();
-        powtorka(&db, baza, &wid_klon, Some(klucz.as_str()), &stan_klon.rej)
-            .map_err(BladAkcji::from)
+        powtorka(&db, baza, &wid_klon, Some(klucz.as_str()), &stan_klon.rej).map_err(BladAkcji::from)
     })
     .await
     {
@@ -3052,11 +3003,7 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     {
         return blad_z_akcji(e);
     }
-    let praca_opt = if praca.is_empty() {
-        None
-    } else {
-        Some(praca.as_str())
-    };
+    let praca_opt = if praca.is_empty() { None } else { Some(praca.as_str()) };
     if let Err(e) = porzadek_pracy(&stan, &wid, praca_opt).await {
         return blad_z_akcji(e);
     }

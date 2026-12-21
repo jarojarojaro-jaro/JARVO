@@ -149,6 +149,36 @@ def pomiar(klient, proces, nazwa):
         print(f'{nazwa} {url}: mediana {median(czasy)/1e6:.3f} ms, RSS {rss} KiB')
 
 
+def walidacja_rozmow(archiwum, panel, oryginal, env, katalog):
+    # Osobna, początkowo pusta instalacja jak w teście tras. Brak bramy i działających agentów.
+    dom = katalog / 'walidacja'
+    instalacja(dom)
+    zasoby.przygotuj(archiwum, dom)
+    import rozmowy
+    baza = rozmowy.Rozmowy(dom / 'jarvo/state/rozmowy.db')
+    baza.migruj()
+    baza.zamknij()
+    shutil.copytree(dom, katalog / 'walidacja-py', symlinks=True)
+    env = dict(env, HERMES_HOME=str(dom), JARVO_REPO=str(dom), PATH=str(dom / 'bin'))
+    test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_trasy_bledy_i_walidacja', P=P)
+    with serwer([str(panel)], env, katalog) as (k, rust):
+        def wyslij(wid, tekst, **kw):
+            return k.post(f'{P}/rozmowy/{wid}/wiadomosci', json={'tekst': tekst, 'klucz': secrets.token_hex(6), **kw})
+        test(SimpleNamespace(k=k, wyslij=wyslij))
+    utworzony, = [json.loads(dane[2])['watek']['id'] for req, dane in rust if req and dane[0] == 201]
+    po_rust = pliki(dom)
+    dom.rename(katalog / 'walidacja-rs')
+    (katalog / 'walidacja-py').rename(dom)
+    with serwer(oryginal, dict(env, POROWNANIE_LOS=utworzony[-8:]), katalog) as (k, python):
+        for req, _ in rust[:-1]:
+            k.send(req)
+    for i, ((_, a), (_, b)) in enumerate(zip(python, rust, strict=True)):
+        assert a == b, (i, str(a)[:500], str(b)[:500])
+    assert po_rust == pliki(dom)
+    assert rust[-1][1][0] == 0
+    print(f'Walidacja i cykl rozmowy: {len(rust)-1} żądań z pytest, różnice HTTP/proces i plików: 0')
+
+
 def proba(archiwum, panel, zegar, katalog):
     home = katalog / 'dane'
     instalacja(home)
@@ -161,7 +191,8 @@ def proba(archiwum, panel, zegar, katalog):
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
-               PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable)
+               PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable,
+               JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3')
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -232,6 +263,7 @@ def proba(archiwum, panel, zegar, katalog):
     assert po_rust == pliki(home)
     print(f'SSE i wznowienia: {len(rust)-1} żądań, różnice HTTP/proces i plików: 0')
     wejscie.sprawdz(serwer, panel, env, katalog)
+    walidacja_rozmow(archiwum, panel, oryginal, env, katalog)
     if bledy_http:
         raise SystemExit(1)
 
