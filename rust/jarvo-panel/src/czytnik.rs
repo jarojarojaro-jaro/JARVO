@@ -1,11 +1,14 @@
 //! Czytnik sesji Hermesa do osi rozmów panelu (`hq/plugin/czytnik.py`): wiersze jednej sesji ze `state.db`
 //! profilu, tylko do odczytu, bez Pythona.
 //!
-//! Drogą główną jest tu projekcja zapasowa na SQLite (`czytaj_zapasowo`): te same reguły co w Pythonie —
-//! wiersze widoczne (`active = 1 OR compacted = 1`) bez `model_only`, grupowanie po `display_order` przy pełnym
-//! indeksie albo deduplikacja po tożsamości w starych sesjach, streszczenia kompresji, nieudane tury i kontekst
-//! tury w wierszu użytkownika. Opcjonalna projekcja Hermesa wchodzi przez `ProjekcjaHermesa` (`linia_z_projekcja`);
-//! gdy jej odczyt zawiedzie, czytnik przechodzi na drogę zapasową. Wyjście tekstowe jest redagowane `crate::utajnij`.
+//! Drogą główną jest projekcja Hermesa 1.0.8 przeniesiona do Rusta (`projekcja::projektuj`, widoczna też
+//! jako `projektuj`): wiersze widoku DISPLAY ze `state.db` (widoczne, bez `model_only`, grupowanie po
+//! `display_order` przy pełnym indeksie albo deduplikacja po tożsamości w starych sesjach), streszczenia
+//! kompresji, sterowanie, komentarze historii, nieudane tury i kontekst tury w wierszu użytkownika. Gdy
+//! projekcja zawiedzie, czytnik przechodzi na drogę zapasową (`czytaj_zapasowo`). Wyjście tekstowe jest
+//! redagowane `crate::utajnij`.
+
+mod projekcja;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -96,10 +99,10 @@ const SCHEMAT_WYMAGANY: [(&str, &[&str]); 3] = [
     ),
 ];
 
-/// Styk opcjonalnej projekcji Hermesa (np. przez pomocnika HTTP): zwraca znormalizowane pozycje sesji
-/// (`None` = sesji nie ma) albo błąd, po którym czytnik przechodzi na drogę zapasową; `home` to katalog profilu.
-pub(crate) trait ProjekcjaHermesa {
-    fn czytaj(&self, state_db: &Path, sesja_id: &str, home: &Path) -> Result<Option<Vec<Value>>, Blad>;
+/// Projekcja wiadomości Hermesa 1.0.8 (`_project_for_display`) na wierszach z `state.db`, do porównań
+/// z Hermesem; bez argumentu `home` czyta `HERMES_HOME/config.yaml`, gdy jest ustawione.
+pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    projekcja::projektuj(wiersze, None)
 }
 
 /// `Czytnik.linia`: każda sesja rodowodu członka jako `{sesja_id, stan: ok|brak_sesji, wiersze}`.
@@ -107,16 +110,6 @@ pub(crate) fn linia(
     home: &Path,
     agent: &str,
     sesje: &[String],
-) -> Result<Vec<Value>, Blad> {
-    linia_z_projekcja(home, agent, sesje, None)
-}
-
-/// `Czytnik.linia` z opcjonalną projekcją Hermesa; błąd projekcji przełącza na `czytaj_zapasowo` (jak w Pythonie).
-pub(crate) fn linia_z_projekcja(
-    home: &Path,
-    agent: &str,
-    sesje: &[String],
-    projekcja: Option<&dyn ProjekcjaHermesa>,
 ) -> Result<Vec<Value>, Blad> {
     if sesje.is_empty() {
         return Ok(Vec::new());
@@ -136,23 +129,11 @@ pub(crate) fn linia_z_projekcja(
     let katalog = sciezka
         .parent()
         .map_or_else(PathBuf::new, Path::to_path_buf);
-    let mut projekcja = projekcja;
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        let mut wynik_proj: Option<Option<Vec<Value>>> = None;
-        let mut blad_proj = false;
-        if let Some(p) = projekcja {
-            match p.czytaj(&sciezka, sid, &katalog) {
-                Ok(wiersze) => wynik_proj = Some(wiersze),
-                Err(_) => blad_proj = true,
-            }
-        }
-        if blad_proj {
-            projekcja = None;
-        }
-        let wiersze = match wynik_proj {
-            Some(wiersze) => wiersze,
-            None => czytaj_zapasowo(&conn, sid)?,
+        let wiersze = match czytaj_hermesa(&conn, sid, Some(katalog.as_path())) {
+            Ok(wiersze) => wiersze,
+            Err(_) => czytaj_zapasowo(&conn, sid)?,
         };
         out.push(wpis_linii(sid, wiersze));
     }
@@ -423,8 +404,47 @@ fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value
     let mut out = Vec::with_capacity(wiersze.len());
     for w in wiersze {
         let m = jak_hermes(&w);
-        let m = projektuj(m);
+        let m = projektuj_zapasowo(m);
         out.push(normalizuj(&m, sesja_id)?);
+    }
+    Ok(Some(out))
+}
+
+/// Droga główna czytnika: wiersze widoku DISPLAY (jak `open_persistence_reader`) i pełna projekcja Hermesa.
+fn czytaj_hermesa(
+    conn: &Connection,
+    sesja_id: &str,
+    home: Option<&Path>,
+) -> Result<Option<Vec<Value>>, Blad> {
+    let istnieje = conn
+        .query_row(
+            "SELECT 1 FROM sessions WHERE id = ?",
+            rusqlite::params![sesja_id],
+            |_| Ok(1i64),
+        )
+        .optional()?
+        .is_some();
+    if !istnieje {
+        return Ok(None);
+    }
+    conn.execute_batch("BEGIN")?;
+    let wiersze = wiersze_widoku(conn, sesja_id);
+    let _ = conn.execute_batch("ROLLBACK");
+    let wiersze = wiersze?;
+    let wire: Vec<Value> = wiersze
+        .into_iter()
+        .map(|w| Value::Object(jak_hermes(&w)))
+        .collect();
+    let projected = projekcja::projektuj(wire, home);
+    let mut out = Vec::with_capacity(projected.len());
+    for w in projected {
+        let Value::Object(map) = w else {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                "projekcja zwróciła wiersz spoza słownika".to_owned(),
+            ));
+        };
+        out.push(normalizuj(&map, sesja_id)?);
     }
     Ok(Some(out))
 }
@@ -851,7 +871,7 @@ fn jak_hermes(row: &Map<String, Value>) -> Map<String, Value> {
     m
 }
 
-fn projektuj(mut m: Map<String, Value>) -> Map<String, Value> {
+fn projektuj_zapasowo(mut m: Map<String, Value>) -> Map<String, Value> {
     let tresc = m.get("content").cloned().unwrap_or(Value::Null);
     let brak_rodzaju = !m.get("display_kind").is_some_and(prawdziwa);
     let assistant = matches!(m.get("role"), Some(Value::String(s)) if s == "assistant");
