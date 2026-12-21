@@ -406,9 +406,9 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 
 ## Stan instalacji (co naprawdę jest w obrazie `jarvo-hermes`)
 
-Źródło prawdy: [`infra/Dockerfile`](../infra/Dockerfile), [`infra/node/package.json`](../infra/node/package.json),
-[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt), sidecary w
-[`infra/docker-compose.yml`](../infra/docker-compose.yml). Healthchecki: `scripts/healthcheck.sh`.
+Źródło prawdy: [`infra/node/package.json`](../infra/node/package.json),
+[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt),
+[`vendor/natywne.yaml`](../vendor/natywne.yaml).
 
 | Warstwa | Gdzie | Co |
 |---|---|---|

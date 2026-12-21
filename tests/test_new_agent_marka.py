@@ -44,8 +44,6 @@ def kopia(tmp_path):
     for d in ("scripts", "shared", "profiles", "evals"):
         shutil.copytree(REPO / d, tmp_path / d, ignore=ign)
     shutil.copy2(REPO / "fleet.yaml", tmp_path / "fleet.yaml")
-    (tmp_path / "infra").mkdir()
-    shutil.copy2(REPO / "infra" / "docker-compose.yml", tmp_path / "infra" / "docker-compose.yml")
     (tmp_path / "wiedza").mkdir()                       # wiedza/mapa.py: mapa agenta (fleetlib.rdzen_mapy, validate.check_mapa)
     shutil.copy2(REPO / "wiedza" / "mapa.py", tmp_path / "wiedza" / "mapa.py")
     (tmp_path / "vendor").mkdir()                       # lock skilli: agent biznesowy z --publiczny dostaje skill telefon

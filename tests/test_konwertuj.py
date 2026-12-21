@@ -1510,24 +1510,6 @@ def test_test_na_zywo_przegladarka_to_chrome_z_systemu(tmp_path, monkeypatch):
     assert "brak Chromium obrazu" in obraz.blad_przegladarki()
 
 
-def test_obraz_yml_probuje_skryptow_w_zbudowanym_obrazie():
-    """Kontener VPS: po budowie każdej architektury skrypty dokumentów i OCR biegną w tym obrazie (jako hermes),
-    zanim digest trafi do publikacji tagu."""
-    import yaml
-    wf = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github" / "workflows" / "obraz.yml")
-                        .read_text(encoding="utf-8"))
-    kroki = wf["jobs"]["budowa"]["steps"]
-    nazwy = [k.get("name") or k.get("uses") or k.get("id") for k in kroki]
-    i = nazwy.index("Próba skryptów dokumentów i OCR w obrazie")
-    assert kroki[i - 1].get("id") == "build" and nazwy[i + 1] == "Zapisz digest"
-    krok = kroki[i]
-    assert krok["env"]["DIGEST"] == "${{ steps.build.outputs.digest }}" and "continue-on-error" not in krok
-    run = krok["run"]
-    for kawalek in ('docker pull "$IMAGE@$DIGEST"', "--user hermes", "/repo:ro", "PATH=/opt/hermes/bin:/opt/hermes/.venv/bin",
-                    "tests/live/natywnie_dokumenty.py --obraz --wyniki /wyniki"):
-        assert kawalek in run, kawalek
-
-
 # --------------------------------------------------------------------------- jarvo: pack.py natywnie (F05)
 
 PACK = load_script("profiles/jarvo/scripts/pack.py")

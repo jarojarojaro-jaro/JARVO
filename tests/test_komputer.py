@@ -28,10 +28,8 @@ def uruchom(*args: str, gniazdo: str = "/nie/ma/takiego.sock") -> subprocess.Com
                           encoding="utf-8", env=env, timeout=20)
 
 
-def test_bramka_jest_wykonywalna_i_w_compose():
+def test_bramka_jest_wykonywalna():
     assert os.access(BRAMKA, os.X_OK)
-    compose = (REPO / "infra" / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "HERMES_CUA_DRIVER_CMD: /opt/jarvo/repo/komputer/jarvo_cua.py" in compose
 
 
 def test_manifest_spelnia_kontrakt_hermesa():

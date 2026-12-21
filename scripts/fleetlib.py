@@ -702,8 +702,11 @@ def iter_skill_files(root: Path):
 
 
 def compose_services(path: Path | None = None) -> set[str]:
-    """Usługi zdefiniowane w infra/docker-compose.yml: to, co instalacja naprawdę uruchamia."""
-    data = load_yaml(path or COMPOSE_FILE) or {}
+    """Usługi zdefiniowane w compose (instalacja natywna nie uruchamia compose: zwraca pusty zbiór)."""
+    p = path or COMPOSE_FILE
+    if not p.exists():
+        return set()
+    data = load_yaml(p) or {}
     return set((data.get("services") or {}).keys())
 
 
