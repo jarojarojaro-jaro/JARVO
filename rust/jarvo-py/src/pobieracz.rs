@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use jarvo_rdzen::Blad;
 use jarvo_rdzen::pobieracz as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyPermissionError, PyRuntimeError};
 use pyo3::prelude::*;
@@ -21,6 +20,9 @@ pyo3::create_exception!(
     PyRuntimeError,
     "Pobranie albo rozpakowanie się nie udało (komunikat po polsku, bez sekretów)."
 );
+
+/// Wywołanie zwrotne postępu z Pythona: `(mam, razem, nazwa)`.
+type PostepPy<'a> = &'a mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>;
 
 /// Wyjście paska postępu jako obiekt Pythona (`write`, `flush`, `isatty`); `None` albo wartość fałszywa to
 /// `sys.stderr`, jak `wyjscie or sys.stderr` w Pythonie.
@@ -62,12 +64,8 @@ impl rdzen::Wyjscie<BladWywolania> for PyWyjscie<'_> {
         let obiekt = self.obiekt()?;
         let isatty = match obiekt.getattr("isatty") {
             Ok(f) => f,
-            Err(e) => {
-                if e.is_instance_of::<PyAttributeError>(self.py) {
-                    return Ok(false);
-                }
-                return Err(BladWywolania(e));
-            }
+            Err(e) if e.is_instance_of::<PyAttributeError>(self.py) => return Ok(false),
+            Err(e) => return Err(BladWywolania(e)),
         };
         isatty.call0().and_then(|w| w.is_truthy()).map_err(BladWywolania)
     }
@@ -240,10 +238,7 @@ fn pobierz<'py>(
             f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
-        Some(f) => Some(f),
-        None => None,
-    };
+    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
     let opcje = rdzen::OpcjePobierania {
         nazwa: nazwa.as_deref(),
         naglowki: &naglowki,
@@ -351,10 +346,7 @@ fn zainstaluj<'py>(
             f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
-        Some(f) => Some(f),
-        None => None,
-    };
+    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
     let mut opcje = rdzen::OpcjeInstalacji {
         pasek,
         wyjscie: &mut wyj,
@@ -386,10 +378,7 @@ fn zainstaluj_model<'py>(
             f.call1((mam, razem, nazwa)).map(|_| ()).map_err(BladWywolania)
         }
     });
-    let postep_arg: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladWywolania>> = match cb.as_mut() {
-        Some(f) => Some(f),
-        None => None,
-    };
+    let postep_arg: Option<PostepPy<'_>> = cb.as_mut().map(|f| f as PostepPy<'_>);
     let mut opcje = rdzen::OpcjeInstalacji {
         pasek,
         wyjscie: &mut wyj,

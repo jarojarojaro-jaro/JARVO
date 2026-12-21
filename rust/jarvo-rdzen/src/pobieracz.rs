@@ -270,6 +270,13 @@ enum WynikProby {
     Transport(String),
 }
 
+fn reborrow_postep<'b, 'a, E>(
+    p: &'b mut Option<&'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>>,
+) -> Option<Postep<'b, E>> {
+    let f = p.as_mut()?;
+    Some(&mut **f)
+}
+
 fn parse_int_py(s: &str) -> Result<i64, Blad> {
     let t = system::py_strip(s);
     t.parse::<i64>().map_err(|_| {
@@ -316,7 +323,7 @@ fn strumien<E: From<Blad>>(
     };
     let mut bylo = mam;
     let mut ostatni_cb: Option<Instant> = None;
-    if let Some(cb) = postep.as_deref_mut() {
+    if let Some(cb) = reborrow_postep(postep) {
         cb(bylo, razem.unwrap_or(0), &nazwa)?;
     }
     let mut opcje = OpenOptions::new();
@@ -349,7 +356,7 @@ fn strumien<E: From<Blad>>(
         if let Some(p) = pasek_obj.as_mut() {
             p.dodaj(n as i64)?;
         }
-        if let Some(cb) = postep.as_deref_mut() {
+        if let Some(cb) = reborrow_postep(postep) {
             let teraz = Instant::now();
             let wyslij = ostatni_cb.is_none_or(|o| teraz.duration_since(o).as_secs_f64() >= 0.25);
             if wyslij {
@@ -362,7 +369,7 @@ fn strumien<E: From<Blad>>(
     if let Some(p) = pasek_obj.as_mut() {
         p.koniec()?;
     }
-    if let Some(cb) = postep.as_deref_mut() {
+    if let Some(cb) = reborrow_postep(postep) {
         cb(bylo, razem.unwrap_or(bylo), &nazwa)?;
     }
     Ok(WynikProby::Udalo)
@@ -398,7 +405,7 @@ pub fn pobierz<E: From<Blad>>(
         ))));
     }
     if cel.is_file() && sha256_pliku(&cel).map_err(E::from)? == sha256 {
-        if let Some(cb) = postep.as_deref_mut() {
+        if let Some(cb) = reborrow_postep(&mut postep) {
             let rozm = match rozmiar {
                 Some(r) => r,
                 None => cel.metadata().map_err(|e| E::from(Blad::systemu(e, &cel)))?.len() as i64,
@@ -802,10 +809,13 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
         #[cfg(not(unix))]
         let _ = tryb;
     }
+    #[cfg(windows)]
     let mut kopie: Vec<(PathBuf, PathBuf)> = Vec::new();
+    #[cfg(unix)]
+    let kopie: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (cel, rel, tekst_org) in &dowiazania {
         let tekst = tekst_org.replace('\\', "/");
-        let rodzic = cel.parent().unwrap_or_else(|| Path::new(""));
+        let rodzic = cel.parent().unwrap_or(Path::new(""));
         let polaczone = system::join(rodzic.as_os_str(), std::ffi::OsStr::new(&tekst));
         let docelowy = system::normpath(polaczone.as_os_str());
         if system::py_strip(&tekst).is_empty() || tekst.contains('\0') {
@@ -819,7 +829,6 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
         #[cfg(windows)]
         {
             kopie.push((cel.clone(), docelowy));
-            continue;
         }
         #[cfg(unix)]
         {
@@ -935,7 +944,7 @@ fn filtruj_tar(
 ) -> Result<CzlonTar, Blad> {
     let name = if nazwa.starts_with('/') || (cfg!(windows) && nazwa.starts_with('\\')) {
         let wyciete = if cfg!(windows) {
-            nazwa.trim_start_matches(|c| c == '/' || c == '\\')
+            nazwa.trim_start_matches(&['/', '\\'][..])
         } else {
             nazwa.trim_start_matches('/')
         };
@@ -1371,7 +1380,7 @@ pub fn zainstaluj<E: From<Blad>>(
     if znacznik.is_file() {
         let tekst = czytaj_tekst(&znacznik, Kodowanie::Utf8, 10).map_err(E::from)?;
         if system::py_strip(&tekst) == plik.sha256 {
-            if let Some(cb) = postep.as_deref_mut() {
+            if let Some(cb) = reborrow_postep(&mut postep) {
                 let rozm = plik.rozmiar.unwrap_or(0);
                 cb(rozm, rozm, &format!("{nazwa} {wersja}"))?;
             }
@@ -1395,8 +1404,8 @@ pub fn zainstaluj<E: From<Blad>>(
             proby: 7,
             pasek,
         },
-        &mut *wyjscie,
-        postep.as_deref_mut(),
+        wyjscie,
+        reborrow_postep(&mut postep),
     )?;
     let mut nazwa_nowego = system::nazwa(&docelowy).to_os_string();
     nazwa_nowego.push(".new");
@@ -1469,7 +1478,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
         let b = przed;
         let ma_postep = postep.is_some();
         let mut cb = |mam: i64, r: i64, nm: &str| -> Result<(), E> {
-            match postep.as_deref_mut() {
+            match reborrow_postep(&mut postep) {
                 Some(f) => f(b + mam, if razem_wszystkie != 0 { razem_wszystkie } else { b + r }, nm),
                 None => Ok(()),
             }
@@ -1996,12 +2005,13 @@ mod testy {
                 0o644
             );
         }
-        for (zly, cel) in [
-            ("poza", b"../../poza".as_slice()),
+        let zle: [(&str, &[u8]); 4] = [
+            ("poza", b"../../poza"),
             ("abs", b"/etc/passwd"),
             ("dysk", b"C:/Windows/notepad.exe"),
             ("pusty", b""),
-        ] {
+        ];
+        for (zly, cel) in zle {
             let z = t.sciezka().join(format!("{zly}.zip"));
             {
                 let plik = File::create(&z).unwrap();
@@ -2178,7 +2188,7 @@ mod testy {
         )
         .unwrap();
         assert_eq!(proby, 3);
-        assert_eq!(czasy, [0.25, 0.5]);
+        assert_eq!(czasy, vec![0.25, 0.5]);
         let mut proby2 = 0;
         let mut podmien2 = |_: &Path, _: &Path| -> Result<(), Blad> {
             proby2 += 1;
@@ -2369,7 +2379,7 @@ mod testy {
             .map(|w| w.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         nazwy.sort();
-        assert_eq!(nazwy, [".jarvo-suma", "jq.exe"]);
+        assert_eq!(nazwy, vec![".jarvo-suma".to_owned(), "jq.exe".to_owned()]);
         assert_eq!(fs::read(kat.join("jq.exe")).unwrap(), tresc);
         #[cfg(unix)]
         {
@@ -2561,7 +2571,11 @@ mod testy {
             postep: Some(&mut cb),
         };
         zainstaluj_model("m", &model, &t.sciezka().join("models"), &mut opcje).unwrap();
-        assert!(postepy.iter().any(|(m, r, n)| *m == 7 && *r == 7 && n == "m: b"));
+        assert!(
+            postepy
+                .iter()
+                .any(|(m, r, n)| *m == 7 && *r == 7 && n.as_str() == "m: b")
+        );
     }
 
     #[test]
