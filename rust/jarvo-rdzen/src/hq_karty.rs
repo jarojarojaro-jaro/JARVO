@@ -52,6 +52,12 @@ const ISTOTNE: [&str; 8] = [
     "timed_out",
 ];
 
+type ZwrotState<'a, E> = &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, E>;
+type ZwrotEtykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
+type ZwrotUtajnij<'a, E> = &'a mut dyn FnMut(&str) -> Result<String, E>;
+type ZwrotWiadomosci<'a, E> = &'a mut dyn FnMut(&Path, &str) -> Result<Vec<Value>, E>;
+type ZwrotAktywnosc<'a, E> = &'a mut dyn FnMut(&[Value]) -> Result<Vec<Value>, E>;
+
 /// Połączenie z bazą SQLite otwarte tylko do odczytu (dla wiązania i funkcji prywatnych).
 pub struct Baza {
     conn: Option<Connection>,
@@ -73,24 +79,26 @@ impl Baza {
 /// Źródła dla `stan_kart`: recenzent, ścieżki sesji, etykiety narzędzi i utajnianie tekstów.
 pub struct StanZrodla<'a, E> {
     pub recenzent: Option<&'a str>,
-    pub state_db: &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, E>,
-    pub etykieta: &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
-    pub utajnij: &'a mut dyn FnMut(&str) -> Result<String, E>,
+    pub state_db: ZwrotState<'a, E>,
+    pub etykieta: ZwrotEtykieta<'a, E>,
+    pub utajnij: ZwrotUtajnij<'a, E>,
 }
 
 impl<E> fmt::Debug for StanZrodla<'_, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StanZrodla").field("recenzent", &self.recenzent).finish()
+        f.debug_struct("StanZrodla")
+            .field("recenzent", &self.recenzent)
+            .finish()
     }
 }
 
 /// Źródła dla `przebieg`: recenzent, ścieżki sesji, wiadomości, aktywność i utajnianie tekstów.
 pub struct PrzebiegZrodla<'a, E> {
     pub recenzent: Option<&'a str>,
-    pub state_db: &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, E>,
-    pub wiadomosci: &'a mut dyn FnMut(&Path, &str) -> Result<Vec<Value>, E>,
-    pub aktywnosc: &'a mut dyn FnMut(&[Value]) -> Result<Vec<Value>, E>,
-    pub utajnij: &'a mut dyn FnMut(&str) -> Result<String, E>,
+    pub state_db: ZwrotState<'a, E>,
+    pub wiadomosci: ZwrotWiadomosci<'a, E>,
+    pub aktywnosc: ZwrotAktywnosc<'a, E>,
+    pub utajnij: ZwrotUtajnij<'a, E>,
 }
 
 impl<E> fmt::Debug for PrzebiegZrodla<'_, E> {
@@ -148,7 +156,7 @@ fn tekst_z_ref(v: ValueRef<'_>) -> Option<String> {
         ValueRef::Null => None,
         ValueRef::Integer(i) => Some(i.to_string()),
         ValueRef::Real(f) => Some(tekst_pythona(&Value::Number(
-            serde_json::Number::from_f64(f).unwrap_or_else(|| serde_json::Number::from(0)),
+            serde_json::Number::from_f64(f).unwrap_or(serde_json::Number::from(0)),
         ))),
         ValueRef::Text(b) => Some(String::from_utf8_lossy(b).into_owned()),
         ValueRef::Blob(b) => Some(String::from_utf8_lossy(b).into_owned()),
@@ -161,11 +169,7 @@ fn wartosc_z_ref(v: ValueRef<'_>) -> Value {
         ValueRef::Integer(i) => Value::Number(i.into()),
         ValueRef::Real(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
         ValueRef::Text(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
-        ValueRef::Blob(b) => Value::Array(
-            b.iter()
-                .map(|x| Value::Number((*x as u64).into()))
-                .collect(),
-        ),
+        ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::Number((*x as u64).into())).collect()),
     }
 }
 
@@ -247,9 +251,7 @@ fn poprawne_id_pojedyncze(s: &str) -> bool {
     if reszta.len() < 4 || reszta.len() > 32 {
         return false;
     }
-    reszta
-        .bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    reszta.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Identyfikatory kart z zapytania: tylko `t_<hex>`, bez powtórek, najwyżej NAJWIECEJ.
@@ -328,10 +330,8 @@ pub fn etap(
         };
     }
     if status == "running" {
-        if let Some(r) = recenzent.filter(|r| !r.is_empty()) {
-            if assignee == r && wykonawca != r {
-                return "ocena";
-            }
+        if recenzent.is_some_and(|r| !r.is_empty() && assignee == r && wykonawca != r) {
+            return "ocena";
         }
         return if ostatnie == Some("changes_requested") {
             "poprawki"
@@ -457,9 +457,8 @@ fn pobierz_zdarzenia(
 ) -> Result<rusqlite::Result<Vec<Zdarzenie>>, Blad> {
     sql_z_ponowieniem(
         || {
-            let mut stmt = conn.prepare(
-                "SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id",
-            )?;
+            let mut stmt = conn
+                .prepare("SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id")?;
             let mut rows = stmt.query(rusqlite::params![tid])?;
             let mut wynik = Vec::new();
             while let Some(row) = rows.next()? {
@@ -518,7 +517,7 @@ pub fn sesja_przebiegu(
     let po_tytule = rows
         .iter()
         .find(|(_, t)| t.as_deref().unwrap_or("").trim() == tytul.trim());
-    let wybrany = po_tytule.or_else(|| rows.first()).expect("rows niepuste");
+    let wybrany = po_tytule.or(rows.first()).expect("rows niepuste");
     Ok((wybrany.0.clone(), Some(baza)))
 }
 
@@ -527,7 +526,7 @@ pub fn ostatni_krok_z_wiersza<E>(
     content: &Value,
     tool_calls: &Value,
     timestamp: &Value,
-    etykieta: &mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
+    etykieta: ZwrotEtykieta<'_, E>,
 ) -> Result<Option<Value>, E> {
     let wywolania = if prawdziwa(tool_calls) {
         match tool_calls {
@@ -578,7 +577,7 @@ pub fn ostatni_krok_z_wiersza<E>(
 pub fn ostatni_krok<E: From<Blad>>(
     baza: &Baza,
     sesja: &str,
-    etykieta: &mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
+    etykieta: ZwrotEtykieta<'_, E>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Option<Value>, E> {
     let Some(conn) = baza.conn.as_ref() else {
@@ -632,19 +631,16 @@ pub fn stan_kart<E: From<Blad>>(
     };
     let recenzent = zrodla.recenzent;
     let mut out = Map::new();
-    let zadania = match pobierz_zadania(conn, &ids, przerwanie).map_err(E::from)? {
-        Ok(z) => z,
-        Err(_) => return Ok(out),
+    let Ok(zadania) = pobierz_zadania(conn, &ids, przerwanie).map_err(E::from)? else {
+        return Ok(out);
     };
     for t in zadania {
         let tid = t.id.clone();
-        let runs = match pobierz_uruchomienia(conn, &tid, przerwanie).map_err(E::from)? {
-            Ok(r) => r,
-            Err(_) => return Ok(out),
+        let Ok(runs) = pobierz_uruchomienia(conn, &tid, przerwanie).map_err(E::from)? else {
+            return Ok(out);
         };
-        let zdarzenia = match pobierz_zdarzenia(conn, &tid, przerwanie).map_err(E::from)? {
-            Ok(z) => z,
-            Err(_) => return Ok(out),
+        let Ok(zdarzenia) = pobierz_zdarzenia(conn, &tid, przerwanie).map_err(E::from)? else {
+            return Ok(out);
         };
         let assignee = t.assignee.clone().unwrap_or_default();
         let status = t.status.clone().unwrap_or_default();
@@ -681,15 +677,12 @@ pub fn stan_kart<E: From<Blad>>(
         let mut powod = Value::Null;
         for z in &zdarzenia {
             let p = json(&z.payload);
-            if z.kind.as_deref() == Some("heartbeat") {
-                if let Some(n) = p.get("note").filter(|v| prawdziwa(v)) {
-                    notatka = n.clone();
-                }
+            if z.kind.as_deref() == Some("heartbeat")
+                && let Some(n) = p.get("note").filter(|v| prawdziwa(v))
+            {
+                notatka = n.clone();
             }
-            if matches!(
-                z.kind.as_deref(),
-                Some("blocked" | "changes_requested" | "gave_up")
-            ) {
+            if matches!(z.kind.as_deref(), Some("blocked" | "changes_requested" | "gave_up")) {
                 let reason = p.get("reason").filter(|v| prawdziwa(v));
                 let summary = p.get("summary").filter(|v| prawdziwa(v));
                 if reason.is_some() || summary.is_some() {
@@ -708,20 +701,20 @@ pub fn stan_kart<E: From<Blad>>(
             .find_map(|r| r.summary.as_deref().filter(|s| !s.is_empty()).map(str::to_owned))
             .unwrap_or_default();
         let metadane: Vec<Map<String, Value>> = runs.iter().rev().map(|r| json(&r.metadata)).collect();
-        let pliki = pliki(&metadane);
+        let lista_plikow = pliki(&metadane);
         let etap_karty = etap(&status, &assignee, &wykonawca, recenzent, ostatnie.as_deref());
         let notatka_tekst = przytnij(&tekst_z_opcji(Some(&notatka)), NOTATKA_MAKS as i64);
-        let notatka_out = (&mut *zrodla.utajnij)(&notatka_tekst)?;
+        let notatka_out = (*zrodla.utajnij)(&notatka_tekst)?;
         let podsumowanie_tekst = przytnij(&podsumowanie, PODSUMOWANIE_MAKS as i64);
-        let podsumowanie_out = (&mut *zrodla.utajnij)(&podsumowanie_tekst)?;
+        let podsumowanie_out = (*zrodla.utajnij)(&podsumowanie_tekst)?;
         let ocena_out = if etap_karty == "gotowe" {
             let ocena_tekst = przytnij(&ocena, NOTATKA_MAKS as i64);
-            (&mut *zrodla.utajnij)(&ocena_tekst)?
+            (*zrodla.utajnij)(&ocena_tekst)?
         } else {
             String::new()
         };
         let powod_tekst = przytnij(&tekst_z_opcji(Some(&powod)), NOTATKA_MAKS as i64);
-        let powod_out = (&mut *zrodla.utajnij)(&powod_tekst)?;
+        let powod_out = (*zrodla.utajnij)(&powod_tekst)?;
         let mut karta = Map::new();
         karta.insert("task_id".into(), Value::String(tid.clone()));
         karta.insert("tytul".into(), Value::String(tytul.clone()));
@@ -750,40 +743,38 @@ pub fn stan_kart<E: From<Blad>>(
         karta.insert("ocena".into(), Value::String(ocena_out));
         karta.insert(
             "pliki".into(),
-            Value::Array(pliki.into_iter().map(Value::String).collect()),
+            Value::Array(lista_plikow.into_iter().map(Value::String).collect()),
         );
         karta.insert("proby".into(), Value::Number((prace.len() as u64).into()));
         karta.insert("powod".into(), Value::String(powod_out));
         karta.insert("teraz".into(), Value::Null);
         if status == "running" && !runs.is_empty() {
+            let ostatni_uruch = runs.last().expect("runs niepuste");
             let biezacy = runs
                 .iter()
                 .find(|r| wartosci_rowne(&r.id, &t.current_run_id))
-                .unwrap_or_else(|| runs.last().expect("runs niepuste"));
+                .unwrap_or(ostatni_uruch);
             let profil = biezacy
                 .profile
                 .as_deref()
                 .filter(|p| !p.is_empty())
                 .unwrap_or(assignee.as_str());
-            if let Some(sciezka) = (&mut *zrodla.state_db)(profil)? {
+            if let Some(sciezka) = (*zrodla.state_db)(profil)? {
                 let (sesja, sconn) =
                     sesja_przebiegu(&sciezka, &biezacy.started_at, &tytul, przerwanie).map_err(E::from)?;
-                if let Some(sesja) = sesja.as_deref().filter(|s| !s.is_empty()) {
-                    if let Some(sconn) = sconn.as_ref() {
-                        if let Some(Value::Object(krok)) =
-                            ostatni_krok(sconn, sesja, &mut *zrodla.etykieta, przerwanie)?
-                        {
-                            let mut nowy = Map::new();
-                            for (k, v) in krok {
-                                let v = match v {
-                                    Value::String(s) => Value::String((&mut *zrodla.utajnij)(&s)?),
-                                    inne => inne,
-                                };
-                                nowy.insert(k, v);
-                            }
-                            karta.insert("teraz".into(), Value::Object(nowy));
-                        }
+                if let Some(sesja) = sesja.as_deref().filter(|s| !s.is_empty())
+                    && let Some(sconn) = sconn.as_ref()
+                    && let Some(Value::Object(krok)) = ostatni_krok(sconn, sesja, zrodla.etykieta, przerwanie)?
+                {
+                    let mut nowy = Map::new();
+                    for (k, v) in krok {
+                        let v = match v {
+                            Value::String(s) => Value::String((*zrodla.utajnij)(&s)?),
+                            inne => inne,
+                        };
+                        nowy.insert(k, v);
                     }
+                    karta.insert("teraz".into(), Value::Object(nowy));
                 }
             }
         }
@@ -802,9 +793,8 @@ pub fn przebieg<E: From<Blad>>(
     if poprawne_id([tid]).is_empty() {
         return Ok(Vec::new());
     }
-    let baza = match polacz(kanban_db, przerwanie).map_err(E::from)? {
-        Some(b) => b,
-        None => return Ok(Vec::new()),
+    let Some(baza) = polacz(kanban_db, przerwanie).map_err(E::from)? else {
+        return Ok(Vec::new());
     };
     let (tytul, runs) = {
         let Some(conn) = baza.conn.as_ref() else {
@@ -822,16 +812,14 @@ pub fn przebieg<E: From<Blad>>(
             przerwanie,
         )
         .map_err(E::from)?;
-        let zadanie = match zadanie {
-            Ok(v) => v,
-            Err(_) => return Ok(Vec::new()),
+        let Ok(zadanie) = zadanie else {
+            return Ok(Vec::new());
         };
         let Some(tytul) = zadanie else {
             return Ok(Vec::new());
         };
-        let runs = match pobierz_uruchomienia(conn, tid, przerwanie).map_err(E::from)? {
-            Ok(r) => r,
-            Err(_) => return Ok(Vec::new()),
+        let Ok(runs) = pobierz_uruchomienia(conn, tid, przerwanie).map_err(E::from)? else {
+            return Ok(Vec::new());
         };
         (tytul.unwrap_or_default(), runs)
     };
@@ -846,18 +834,17 @@ pub fn przebieg<E: From<Blad>>(
     let mut out = Vec::new();
     for r in &runs {
         let sciezka = if let Some(profil) = r.profile.as_deref().filter(|p| !p.is_empty()) {
-            (&mut *zrodla.state_db)(profil)?
+            (*zrodla.state_db)(profil)?
         } else {
             None
         };
         let mut kroki = Vec::new();
         if let Some(sciezka) = sciezka {
-            let (sesja, sconn) =
-                sesja_przebiegu(&sciezka, &r.started_at, &tytul, przerwanie).map_err(E::from)?;
+            let (sesja, sconn) = sesja_przebiegu(&sciezka, &r.started_at, &tytul, przerwanie).map_err(E::from)?;
             drop(sconn);
             if let Some(sesja) = sesja.as_deref().filter(|s| !s.is_empty()) {
-                let wiadomosci = (&mut *zrodla.wiadomosci)(&sciezka, sesja)?;
-                let aktywnosc = (&mut *zrodla.aktywnosc)(&wiadomosci)?;
+                let wiadomosci = (*zrodla.wiadomosci)(&sciezka, sesja)?;
+                let aktywnosc = (*zrodla.aktywnosc)(&wiadomosci)?;
                 for k in aktywnosc {
                     let Value::Object(mapa) = k else {
                         continue;
@@ -868,7 +855,7 @@ pub fn przebieg<E: From<Blad>>(
                     let mut nowy = Map::new();
                     for (klucz, wartosc) in mapa {
                         let wartosc = match wartosc {
-                            Value::String(s) => Value::String((&mut *zrodla.utajnij)(&s)?),
+                            Value::String(s) => Value::String((*zrodla.utajnij)(&s)?),
                             inne => inne,
                         };
                         nowy.insert(klucz, wartosc);
@@ -993,27 +980,82 @@ mod testy {
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-            params!["t_e4911a62", AUDYT, "jarvo", "running", T0, T0 + 10, Option::<i64>::None, T0 + 200, 20, Option::<String>::None],
+            params![
+                "t_e4911a62",
+                AUDYT,
+                "jarvo",
+                "running",
+                T0,
+                T0 + 10,
+                Option::<i64>::None,
+                T0 + 200,
+                20,
+                Option::<String>::None
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-            params!["t_2d67cf6c", KONK, "jarvo", "done", T0, T0 + 10, T0 + 500, T0 + 480, Option::<i64>::None, Option::<String>::None],
+            params![
+                "t_2d67cf6c",
+                KONK,
+                "jarvo",
+                "done",
+                T0,
+                T0 + 10,
+                T0 + 500,
+                T0 + 480,
+                Option::<i64>::None,
+                Option::<String>::None
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-            params!["t_06f3c3fc", LEADY, "jarvo-lowca", "running", T0, T0 + 10, Option::<i64>::None, T0 + 900, 19, Option::<String>::None],
+            params![
+                "t_06f3c3fc",
+                LEADY,
+                "jarvo-lowca",
+                "running",
+                T0,
+                T0 + 10,
+                Option::<i64>::None,
+                T0 + 900,
+                19,
+                Option::<String>::None
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-            params!["t_00000aaa", "[Z-1] Grafiki", "jarvo-studio", "blocked", T0, Option::<i64>::None, Option::<i64>::None, Option::<i64>::None, Option::<i64>::None, Option::<String>::None],
+            params![
+                "t_00000aaa",
+                "[Z-1] Grafiki",
+                "jarvo-studio",
+                "blocked",
+                T0,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<String>::None
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
-            params!["t_00000bbb", "[Z-1] Stopka", "jarvo-web", "ready", T0, Option::<i64>::None, Option::<i64>::None, Option::<i64>::None, Option::<i64>::None, Option::<String>::None],
+            params![
+                "t_00000bbb",
+                "[Z-1] Stopka",
+                "jarvo-web",
+                "ready",
+                T0,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<i64>::None,
+                Option::<String>::None
+            ],
         )
         .unwrap();
         conn.execute(
@@ -1092,11 +1134,35 @@ mod testy {
         )
         .unwrap();
         let zdarzenia = [
-            ("t_06f3c3fc", Some(19i64), "heartbeat", Some(json!({"note": "Rozumiem zlecenie: 10 firm z sygnałem zakupu."}).to_string()), T0 + 20),
+            (
+                "t_06f3c3fc",
+                Some(19i64),
+                "heartbeat",
+                Some(json!({"note": "Rozumiem zlecenie: 10 firm z sygnałem zakupu."}).to_string()),
+                T0 + 20,
+            ),
             ("t_06f3c3fc", Some(19i64), "heartbeat", None, T0 + 900),
-            ("t_e4911a62", Some(17i64), "review_requested", Some(json!({"summary": "Audyt gotowy", "reviewer": "jarvo"}).to_string()), T0 + 180),
-            ("t_2d67cf6c", Some(21i64), "completed", Some(json!({"summary": "Recenzja: zatwierdzam"}).to_string()), T0 + 500),
-            ("t_00000aaa", None, "blocked", Some(json!({"reason": "Potrzebne logo w SVG"}).to_string()), T0 + 50),
+            (
+                "t_e4911a62",
+                Some(17i64),
+                "review_requested",
+                Some(json!({"summary": "Audyt gotowy", "reviewer": "jarvo"}).to_string()),
+                T0 + 180,
+            ),
+            (
+                "t_2d67cf6c",
+                Some(21i64),
+                "completed",
+                Some(json!({"summary": "Recenzja: zatwierdzam"}).to_string()),
+                T0 + 500,
+            ),
+            (
+                "t_00000aaa",
+                None,
+                "blocked",
+                Some(json!({"reason": "Potrzebne logo w SVG"}).to_string()),
+                T0 + 50,
+            ),
         ];
         for (tid, run, kind, payload, created) in zdarzenia {
             conn.execute(
@@ -1119,7 +1185,9 @@ mod testy {
                     "s-stara",
                     "[Z-0] inna karta",
                     (T0 - 4000) as f64,
-                    vec![json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64})],
+                    vec![
+                        json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64}),
+                    ],
                 ),
                 (
                     "s-lowca",
@@ -1139,7 +1207,9 @@ mod testy {
                 "s-sedzia",
                 AUDYT,
                 (T0 + 192) as f64,
-                vec![json!({"role": "assistant", "content": "Sprawdzam raport na zimno.", "tool_calls": [wywolanie("read_file", json!({"path": "out/audyt.md"}), "c1")], "ts": (T0 + 197) as f64})],
+                vec![
+                    json!({"role": "assistant", "content": "Sprawdzam raport na zimno.", "tool_calls": [wywolanie("read_file", json!({"path": "out/audyt.md"}), "c1")], "ts": (T0 + 197) as f64}),
+                ],
             )],
         );
         profile
@@ -1260,9 +1330,9 @@ mod testy {
 
     fn zrodla_stan<'a>(
         recenzent: Option<&'a str>,
-        state_db: &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, Blad>,
-        etykieta: &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, Blad>,
-        utajnij: &'a mut dyn FnMut(&str) -> Result<String, Blad>,
+        state_db: ZwrotState<'a, Blad>,
+        etykieta: ZwrotEtykieta<'a, Blad>,
+        utajnij: ZwrotUtajnij<'a, Blad>,
     ) -> StanZrodla<'a, Blad> {
         StanZrodla {
             recenzent,
@@ -1274,10 +1344,10 @@ mod testy {
 
     fn zrodla_przebieg<'a>(
         recenzent: Option<&'a str>,
-        state_db: &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, Blad>,
-        wiadomosci: &'a mut dyn FnMut(&Path, &str) -> Result<Vec<Value>, Blad>,
-        aktywnosc: &'a mut dyn FnMut(&[Value]) -> Result<Vec<Value>, Blad>,
-        utajnij: &'a mut dyn FnMut(&str) -> Result<String, Blad>,
+        state_db: ZwrotState<'a, Blad>,
+        wiadomosci: ZwrotWiadomosci<'a, Blad>,
+        aktywnosc: ZwrotAktywnosc<'a, Blad>,
+        utajnij: ZwrotUtajnij<'a, Blad>,
     ) -> PrzebiegZrodla<'a, Blad> {
         PrzebiegZrodla {
             recenzent,
@@ -1312,12 +1382,42 @@ mod testy {
 
     #[test]
     fn etapy_kart() {
-        assert_eq!(etap("review", "jarvo", "jarvo-web", Some("jarvo"), Some("review_requested")), "do_oceny");
-        assert_eq!(etap("running", "jarvo-web", "jarvo-web", Some("jarvo"), Some("changes_requested")), "poprawki");
-        assert_eq!(etap("ready", "jarvo-web", "jarvo-web", Some("jarvo"), Some("changes_requested")), "poprawki");
-        assert_eq!(etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("gave_up")), "porzucona");
-        assert_eq!(etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("blocked")), "zablokowana");
-        assert_eq!(etap("archived", "jarvo-web", "jarvo-web", Some("jarvo"), None), "gotowe");
+        assert_eq!(
+            etap("review", "jarvo", "jarvo-web", Some("jarvo"), Some("review_requested")),
+            "do_oceny"
+        );
+        assert_eq!(
+            etap(
+                "running",
+                "jarvo-web",
+                "jarvo-web",
+                Some("jarvo"),
+                Some("changes_requested")
+            ),
+            "poprawki"
+        );
+        assert_eq!(
+            etap(
+                "ready",
+                "jarvo-web",
+                "jarvo-web",
+                Some("jarvo"),
+                Some("changes_requested")
+            ),
+            "poprawki"
+        );
+        assert_eq!(
+            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("gave_up")),
+            "porzucona"
+        );
+        assert_eq!(
+            etap("blocked", "jarvo-web", "jarvo-web", Some("jarvo"), Some("blocked")),
+            "zablokowana"
+        );
+        assert_eq!(
+            etap("archived", "jarvo-web", "jarvo-web", Some("jarvo"), None),
+            "gotowe"
+        );
         assert_eq!(etap("running", "jarvo", "jarvo", Some("jarvo"), None), "pracuje");
         assert_eq!(etap("running", "jarvo", "jarvo-web", Some("jarvo"), None), "ocena");
         assert_eq!(etap("running", "jarvo-web", "jarvo-web", Some(""), None), "pracuje");
@@ -1421,7 +1521,10 @@ mod testy {
         assert_eq!(audyt["podsumowanie"], "Audyt gotowy: 5 problemów.");
         assert_eq!(audyt["proby"], 1);
         assert_eq!(audyt["koniec"], Value::Null);
-        assert_eq!(audyt["pliki"], json!(["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"]));
+        assert_eq!(
+            audyt["pliki"],
+            json!(["D:/Jarvo/dane/jarvo/missions/Z-1/audyt/out/audyt.md"])
+        );
         assert_eq!(audyt["ocena"], "");
         assert_eq!(audyt["teraz"]["verb"], "czyta");
         assert_eq!(audyt["teraz"]["detail"], "out/audyt.md");
@@ -1469,8 +1572,13 @@ mod testy {
         let mut utajnij = |t: &str| -> Result<String, Blad> { Ok(t.to_owned()) };
         let puste = {
             let mut zrodla = zrodla_stan(Some("jarvo"), &mut state_db, &mut etykieta, &mut utajnij);
-            stan_kart::<Blad>(&t.sciezka().join("nie-ma.db"), &["t_e4911a62".to_owned()], &mut zrodla, &mut || Ok(()))
-                .unwrap()
+            stan_kart::<Blad>(
+                &t.sciezka().join("nie-ma.db"),
+                &["t_e4911a62".to_owned()],
+                &mut zrodla,
+                &mut || Ok(()),
+            )
+            .unwrap()
         };
         assert!(puste.is_empty());
     }
@@ -1491,7 +1599,16 @@ mod testy {
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            params!["t_beef1234", "[Z-2] Strona salonu", "jarvo-web", "done", T0 + 10, T0 + 250, T0 + 240, 1],
+            params![
+                "t_beef1234",
+                "[Z-2] Strona salonu",
+                "jarvo-web",
+                "done",
+                T0 + 10,
+                T0 + 250,
+                T0 + 240,
+                1
+            ],
         )
         .unwrap();
         conn.execute(
@@ -1562,9 +1679,8 @@ mod testy {
         let db = kanban_swiat(&t);
         let profile = stan_swiat(&t);
         let mut state_db = state_db_z(&profile);
-        let mut wiadomosci = |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> {
-            wiadomosci_test(sciezka, sesja)
-        };
+        let mut wiadomosci =
+            |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> { wiadomosci_test(sciezka, sesja) };
         let mut aktywnosc = |lista: &[Value]| -> Result<Vec<Value>, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |tekst: &str| -> Result<String, Blad> { Ok(tekst.to_owned()) };
         let p = {
@@ -1588,9 +1704,8 @@ mod testy {
         assert_eq!(p[1]["kroki"][1]["kind"], "tool");
         assert_eq!(p[1]["kroki"][1]["verb"], "czyta");
         let mut state_db = state_db_z(&profile);
-        let mut wiadomosci = |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> {
-            wiadomosci_test(sciezka, sesja)
-        };
+        let mut wiadomosci =
+            |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> { wiadomosci_test(sciezka, sesja) };
         let mut aktywnosc = |lista: &[Value]| -> Result<Vec<Value>, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |tekst: &str| -> Result<String, Blad> { Ok(tekst.to_owned()) };
         let p = {
@@ -1611,9 +1726,8 @@ mod testy {
         assert_eq!(kroki[0]["status"], "done");
         assert_eq!(kroki[2]["status"], "running");
         let mut state_db = state_db_z(&profile);
-        let mut wiadomosci = |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> {
-            wiadomosci_test(sciezka, sesja)
-        };
+        let mut wiadomosci =
+            |sciezka: &Path, sesja: &str| -> Result<Vec<Value>, Blad> { wiadomosci_test(sciezka, sesja) };
         let mut aktywnosc = |lista: &[Value]| -> Result<Vec<Value>, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |tekst: &str| -> Result<String, Blad> { Ok(tekst.to_owned()) };
         let zle = {
@@ -1640,7 +1754,8 @@ mod testy {
                 ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);",
         )
         .unwrap();
-        conn.execute("INSERT INTO tasks VALUES ('t_abcd', 'Tytuł')", []).unwrap();
+        conn.execute("INSERT INTO tasks VALUES ('t_abcd', 'Tytuł')", [])
+            .unwrap();
         conn.execute(
             "INSERT INTO task_runs VALUES (1, 't_abcd', 'jarvo-web', 10, 20, 'completed', 'ok', NULL)",
             [],
@@ -1648,7 +1763,10 @@ mod testy {
         .unwrap();
         drop(conn);
         let state = t.sciezka().join("state.db");
-        sesje_db(&state, &[("s1", "Tytuł", 15.0, vec![json!({"role": "assistant", "content": "x"})])]);
+        sesje_db(
+            &state,
+            &[("s1", "Tytuł", 15.0, vec![json!({"role": "assistant", "content": "x"})])],
+        );
         let mut state_db = |profil: &str| -> Result<Option<PathBuf>, Blad> {
             if profil == "jarvo-web" {
                 Ok(Some(state.clone()))
@@ -1719,7 +1837,8 @@ mod testy {
                 "s1",
                 "assistant",
                 Option::<String>::None,
-                json!([{"id": "c1", "function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string(),
+                json!([{"id": "c1", "function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}])
+                    .to_string(),
                 12.5
             ],
         )
@@ -1729,14 +1848,18 @@ mod testy {
         let mut etykieta = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> {
             Ok(etykieta_test(name.as_str().unwrap_or("?"), args))
         };
-        let krok = ostatni_krok::<Blad>(&baza, "s1", &mut etykieta, &mut || Ok(())).unwrap().unwrap();
+        let krok = ostatni_krok::<Blad>(&baza, "s1", &mut etykieta, &mut || Ok(()))
+            .unwrap()
+            .unwrap();
         assert_eq!(krok["verb"], "czyta");
         assert_eq!(krok["detail"], "out/a.md");
         assert_eq!(krok["ts"], 12.5);
         let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
         let krok = ostatni_krok_z_wiersza(
             &json!(Option::<String>::None),
-            &json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]),
+            &Value::String(
+                json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string(),
+            ),
             &json!(10.5),
             &mut etykieta,
         )
@@ -1758,26 +1881,30 @@ mod testy {
     fn czekanie_jest_przerywalne() {
         let t = Katalog::nowy();
         let db = t.sciezka().join("kanban.db");
-        let conn = Connection::open(&db).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);
-            BEGIN EXCLUSIVE;",
-        )
-        .unwrap();
-        let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
-        let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
-        let mut utajnij = |t: &str| -> Result<String, Blad> { Ok(t.to_owned()) };
+        let pisarz = Connection::open(&db).unwrap();
+        pisarz
+            .execute_batch(
+                "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);
+                INSERT INTO tasks VALUES ('t_abcd', 'Tytuł');",
+            )
+            .unwrap();
+        let czytelnik = Connection::open(&db).unwrap();
+        pisarz.execute_batch("BEGIN EXCLUSIVE;").unwrap();
         let mut licznik = 0;
-        let wynik = {
-            let mut zrodla = zrodla_stan(Some("jarvo"), &mut state_db, &mut etykieta, &mut utajnij);
-            let mut przerwanie = || -> io::Result<()> {
+        let wynik = sql_z_ponowieniem(
+            || {
+                let mut stmt = czytelnik.prepare("SELECT * FROM tasks")?;
+                let mut rows = stmt.query([])?;
+                while rows.next()?.is_some() {}
+                Ok(())
+            },
+            &mut || -> io::Result<()> {
                 licznik += 1;
                 Err(io::Error::from(io::ErrorKind::Interrupted))
-            };
-            stan_kart::<Blad>(&db, &["t_abcd".to_owned()], &mut zrodla, &mut przerwanie)
-        };
+            },
+        );
         assert!(wynik.is_err());
         assert!(licznik > 0);
-        drop(conn);
+        drop(pisarz);
     }
 }
