@@ -495,7 +495,10 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         let u = self.u_py()?;
         let zmiany = self.zmiany_hosta()?;
         let szczeg_py = z_json(py, szczegoly)?;
-        let kwargs = szczeg_py.cast::<PyDict>()?.clone();
+        let kwargs = szczeg_py
+            .cast::<PyDict>()
+            .map_err(|e| BladWywolania(PyErr::from(e)))?
+            .clone();
         let w = zmiany.getattr("dopisz")?.call((u, rodzaj), Some(&kwargs))?;
         Ok(wartosc_py(&w)?)
     }
@@ -516,7 +519,10 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         let u = self.u_py()?;
         let zmiany = self.zmiany_hosta()?;
         let szczeg_py = z_json(py, szczegoly)?;
-        let kwargs = szczeg_py.cast::<PyDict>()?.clone();
+        let kwargs = szczeg_py
+            .cast::<PyDict>()
+            .map_err(|e| BladWywolania(PyErr::from(e)))?
+            .clone();
         let w = zmiany.getattr("zapomnij")?.call((u, rodzaj), Some(&kwargs))?;
         Ok(w.extract::<i64>()?)
     }
@@ -669,7 +675,7 @@ impl<'py> rdzen::UrzadzenieFloty<BladWywolania> for UrzadzeniePy<'py> {
         kwargs.set_item("env", slownik_z_par(py, env)?)?;
         let adb = self.modul.getattr("Adb")?.call((serial, program), Some(&kwargs))?;
         let w = self.modul.getattr("przywroc_zalegle")?.call1((adb,))?;
-        let para = w.cast::<PyTuple>()?;
+        let para = w.cast::<PyTuple>().map_err(|e| BladWywolania(PyErr::from(e)))?;
         let przywrocone: Vec<String> = para.get_item(0)?.extract()?;
         let nie: Vec<String> = para.get_item(1)?.extract()?;
         Ok((przywrocone, nie))
@@ -1200,8 +1206,9 @@ fn polecenie_status(
 fn sprawdzenia<'py>(
     py: Python<'py>,
     u: &Bound<'py, PyAny>,
-    _ot: Option<&Bound<'py, PyAny>>,
+    ot: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyList>> {
+    let _ = ot;
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let mut sygnaly = Sygnaly::nowe();
     let wynik = {

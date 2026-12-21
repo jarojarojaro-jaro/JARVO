@@ -3235,9 +3235,9 @@ mod testy {
     #[test]
     fn uruchom_adb_bledy_i_wyjscie() {
         let mut bez = || -> io::Result<()> { Ok(()) };
-        let (kod, tekst) = uruchom_adb("jarvo-nie-ma-takiego-programu-xyz", &[], &[], 1.0, &mut bez).unwrap();
+        let (kod, wyjscie) = uruchom_adb("jarvo-nie-ma-takiego-programu-xyz", &[], &[], 1.0, &mut bez).unwrap();
         assert_eq!(kod, 127);
-        assert!(tekst.starts_with("nie uruchomię "));
+        assert!(wyjscie.starts_with("nie uruchomię "));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
