@@ -8,6 +8,8 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
@@ -15,7 +17,7 @@ use serde_json::{Map, Value};
 use tar::Archive;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, z_nazwa, zlacz, zlacz_wiele};
 use crate::fundament::siec::{BladHttp, Klient};
@@ -242,29 +244,138 @@ fn z_io<'a, E>(
     }
 }
 
+fn opis_http(kod: u16) -> &'static str {
+    match kod {
+        100 => "Continue",
+        101 => "Switching Protocols",
+        102 => "Processing",
+        103 => "Early Hints",
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        203 => "Non-Authoritative Information",
+        204 => "No Content",
+        205 => "Reset Content",
+        206 => "Partial Content",
+        207 => "Multi-Status",
+        208 => "Already Reported",
+        226 => "IM Used",
+        300 => "Multiple Choices",
+        301 => "Moved Permanently",
+        302 => "Found",
+        303 => "See Other",
+        304 => "Not Modified",
+        305 => "Use Proxy",
+        307 => "Temporary Redirect",
+        308 => "Permanent Redirect",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        402 => "Payment Required",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        406 => "Not Acceptable",
+        407 => "Proxy Authentication Required",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        410 => "Gone",
+        411 => "Length Required",
+        412 => "Precondition Failed",
+        413 => "Content Too Large",
+        414 => "URI Too Long",
+        415 => "Unsupported Media Type",
+        416 => "Range Not Satisfiable",
+        417 => "Expectation Failed",
+        418 => "I'm a Teapot",
+        421 => "Misdirected Request",
+        422 => "Unprocessable Content",
+        423 => "Locked",
+        424 => "Failed Dependency",
+        425 => "Too Early",
+        426 => "Upgrade Required",
+        428 => "Precondition Required",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        451 => "Unavailable For Legal Reasons",
+        500 => "Internal Server Error",
+        501 => "Not Implemented",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
+        505 => "HTTP Version Not Supported",
+        506 => "Variant Also Negotiates",
+        507 => "Insufficient Storage",
+        508 => "Loop Detected",
+        510 => "Not Extended",
+        511 => "Network Authentication Required",
+        _ => "",
+    }
+}
+
+fn tekst_http(kod: u16) -> String {
+    format!("HTTP Error {kod}: {}", opis_http(kod))
+}
+
+enum ZdarzeniePobierania {
+    Porcja(Vec<u8>),
+    Koniec,
+    Blad(String),
+}
+
+fn watek_pobierania(klient: Klient, url: String, nadawca: mpsc::SyncSender<ZdarzeniePobierania>) {
+    let odpowiedz = match klient.pobierz(&url, "graf-kodu/0.11.0", &[], 0) {
+        Ok(odpowiedz) => odpowiedz,
+        Err(BladHttp::Status(kod)) => {
+            let _ = nadawca.send(ZdarzeniePobierania::Blad(tekst_http(kod)));
+            return;
+        }
+        Err(BladHttp::Transport(tekst)) => {
+            let _ = nadawca.send(ZdarzeniePobierania::Blad(tekst));
+            return;
+        }
+    };
+    let mut czytnik = odpowiedz.into_reader();
+    let mut bufor = [0u8; 64 * 1024];
+    loop {
+        match czytnik.read(&mut bufor) {
+            Ok(0) => {
+                let _ = nadawca.send(ZdarzeniePobierania::Koniec);
+                break;
+            }
+            Ok(n) => {
+                if nadawca.send(ZdarzeniePobierania::Porcja(bufor[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => {
+                let _ = nadawca.send(ZdarzeniePobierania::Blad(e.to_string()));
+                break;
+            }
+        }
+    }
+}
+
 fn pobierz_z_przerwaniem<E: From<Blad>>(
     url: &str,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Result<Vec<u8>, String>, E> {
+    przerwanie()?;
     let klient = match Klient::z_limitem(Duration::from_secs(300)) {
         Ok(klient) => klient,
         Err(blad) => return Ok(Err(blad.to_string())),
     };
-    let odpowiedz = match klient.pobierz(url, "graf-kodu/0.11.0", &[], 0) {
-        Ok(odpowiedz) => odpowiedz,
-        Err(BladHttp::Status(kod)) => return Ok(Err(format!("HTTP Error {kod}"))),
-        Err(BladHttp::Transport(tekst)) => return Ok(Err(tekst)),
-    };
-    let mut czytnik = odpowiedz.into_reader();
+    let (nadawca, odbiorca) = mpsc::sync_channel(1);
+    let adres = url.to_owned();
+    thread::spawn(move || watek_pobierania(klient, adres, nadawca));
     let mut dane = Vec::new();
-    let mut bufor = [0u8; 64 * 1024];
     loop {
-        przerwanie()?;
-        match czytnik.read(&mut bufor) {
-            Ok(0) => return Ok(Ok(dane)),
-            Ok(n) => dane.extend_from_slice(&bufor[..n]),
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Ok(Err(e.to_string())),
+        match odbiorca.recv_timeout(crate::fundament::KROK_PRZERWANIA) {
+            Ok(ZdarzeniePobierania::Porcja(porcja)) => dane.extend_from_slice(&porcja),
+            Ok(ZdarzeniePobierania::Koniec) => return Ok(Ok(dane)),
+            Ok(ZdarzeniePobierania::Blad(tekst)) => return Ok(Err(tekst)),
+            Err(mpsc::RecvTimeoutError::Timeout) => przerwanie()?,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(Err("połączenie przerwane".to_owned())),
         }
     }
 }
@@ -408,17 +519,7 @@ pub fn run_z_przerwaniem<E: From<Blad>>(
     let wynik = match wynik {
         Ok(Some(wynik)) => wynik,
         Ok(None) => {
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Timeout,
-                format!(
-                    "[{}]",
-                    pelne
-                        .iter()
-                        .map(|a| system::repr_napisu(a))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            )));
+            return Err(E::from(Blad::komunikat(Rodzaj::Timeout, tekst_timeout(&pelne))));
         }
         Err(e) => return Err(E::from(Blad::systemu(e, &program))),
     };
@@ -439,6 +540,10 @@ pub fn run_z_przerwaniem<E: From<Blad>>(
         stdout,
         stderr,
     })
+}
+
+fn tekst_timeout(pelne: &[String]) -> String {
+    serde_json::to_string(pelne).unwrap_or_else(|_| "[]".to_owned())
 }
 
 fn znajdz_projekt(out: &str, repo: &Path) -> Option<String> {
@@ -770,6 +875,43 @@ fn blad_argumentow(prog: &str, pod: Option<&str>, szerokosc: usize, tekst: &str)
     WynikParsowania::Blad(format!("{uzycie}\n{kto}: error: {tekst}\n"))
 }
 
+fn podziel_dluga(arg: &str) -> (&str, Option<&str>) {
+    match arg.split_once('=') {
+        Some((nazwa, wartosc)) => (nazwa, Some(wartosc)),
+        None => (arg, None),
+    }
+}
+
+fn dopasuj_dluga<'a>(nazwa: &str, opcje: &[&'a str]) -> Result<Option<&'a str>, Vec<&'a str>> {
+    if !nazwa.starts_with("--") || nazwa.len() <= 2 {
+        return Ok(None);
+    }
+    let trafione: Vec<&'a str> = opcje.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
+    match trafione.len() {
+        0 => Ok(None),
+        1 => Ok(Some(trafione[0])),
+        _ => Err(trafione),
+    }
+}
+
+fn wyglada_na_opcje(arg: &str) -> bool {
+    if !arg.starts_with('-') || arg == "-" {
+        return false;
+    }
+    let reszta = &arg[1..];
+    let same_cyfry = |s: &str| !s.is_empty() && s.chars().all(|c| wartosc_cyfry(c).is_some());
+    if same_cyfry(reszta) {
+        return false;
+    }
+    if let Some((cala, ulamek)) = reszta.split_once('.') {
+        let cala_ok = cala.is_empty() || same_cyfry(cala);
+        if cala_ok && same_cyfry(ulamek) {
+            return false;
+        }
+    }
+    true
+}
+
 fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParsowania {
     let mut i = 0;
     let mut po_kresce = false;
@@ -783,8 +925,40 @@ fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParso
                 i += 1;
                 continue;
             }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
+            if arg == "-h" {
                 return WynikParsowania::Pomoc(pomoc_glowna(prog, szerokosc));
+            }
+            if arg.starts_with("--") {
+                let (nazwa, wartosc) = podziel_dluga(arg);
+                match dopasuj_dluga(nazwa, &["--help"]) {
+                    Err(trafione) => {
+                        return blad_argumentow(
+                            prog,
+                            None,
+                            szerokosc,
+                            &format!("ambiguous option: {arg} could match {}", trafione.join(", ")),
+                        );
+                    }
+                    Ok(None) => {
+                        nieznane.push(arg.clone());
+                        i += 1;
+                        continue;
+                    }
+                    Ok(Some(_)) => {
+                        if let Some(wartosc) = wartosc {
+                            return blad_argumentow(
+                                prog,
+                                None,
+                                szerokosc,
+                                &format!(
+                                    "argument -h/--help: ignored explicit argument {}",
+                                    system::repr_napisu(wartosc)
+                                ),
+                            );
+                        }
+                        return WynikParsowania::Pomoc(pomoc_glowna(prog, szerokosc));
+                    }
+                }
             }
             if arg.starts_with('-') && arg != "-" {
                 nieznane.push(arg.clone());
@@ -822,33 +996,69 @@ fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParso
 fn parsuj_surowo(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nieznane: &[String]) -> WynikParsowania {
     let mut narzedzie: Option<String> = None;
     let mut pozostale: Vec<String> = Vec::new();
+    let mut wszystkie_nieznane: Vec<String> = nieznane.to_vec();
     let mut po_kresce = false;
     let mut i = 0;
     while i < reszta.len() {
         let arg = &reszta[i];
-        if narzedzie.is_none() && !po_kresce {
-            if arg == "--" {
-                po_kresce = true;
-                i += 1;
-                continue;
-            }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
-                return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
-            }
-            if arg.starts_with('-') && arg != "-" {
-                let mut wszystkie: Vec<String> = nieznane.to_vec();
-                wszystkie.push(arg.clone());
-                return blad_argumentow(
-                    prog,
-                    None,
-                    szerokosc,
-                    &format!("unrecognized arguments: {}", wszystkie.join(" ")),
-                );
+        if narzedzie.is_none() {
+            if !po_kresce {
+                if arg == "--" {
+                    po_kresce = true;
+                    i += 1;
+                    continue;
+                }
+                if arg == "-h" {
+                    return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
+                }
+                if arg.starts_with("--") {
+                    let (nazwa, wartosc) = podziel_dluga(arg);
+                    match dopasuj_dluga(nazwa, &["--help"]) {
+                        Err(trafione) => {
+                            return blad_argumentow(
+                                prog,
+                                Some(pod),
+                                szerokosc,
+                                &format!("ambiguous option: {arg} could match {}", trafione.join(", ")),
+                            );
+                        }
+                        Ok(None) => {
+                            wszystkie_nieznane.push(arg.clone());
+                            i += 1;
+                            continue;
+                        }
+                        Ok(Some(_)) => {
+                            if let Some(wartosc) = wartosc {
+                                return blad_argumentow(
+                                    prog,
+                                    Some(pod),
+                                    szerokosc,
+                                    &format!(
+                                        "argument -h/--help: ignored explicit argument {}",
+                                        system::repr_napisu(wartosc)
+                                    ),
+                                );
+                            }
+                            return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
+                        }
+                    }
+                }
+                if arg.starts_with('-') && arg != "-" {
+                    wszystkie_nieznane.push(arg.clone());
+                    i += 1;
+                    continue;
+                }
             }
             narzedzie = Some(arg.clone());
-        } else {
-            pozostale.push(arg.clone());
+            i += 1;
+            continue;
         }
+        if !po_kresce && arg == "--" {
+            po_kresce = true;
+            i += 1;
+            continue;
+        }
+        pozostale.push(arg.clone());
         i += 1;
     }
     let Some(narzedzie) = narzedzie else {
@@ -859,12 +1069,12 @@ fn parsuj_surowo(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nie
             "the following arguments are required: narzedzie",
         );
     };
-    if !nieznane.is_empty() {
+    if !wszystkie_nieznane.is_empty() {
         return blad_argumentow(
             prog,
             None,
             szerokosc,
-            &format!("unrecognized arguments: {}", nieznane.join(" ")),
+            &format!("unrecognized arguments: {}", wszystkie_nieznane.join(" ")),
         );
     }
     WynikParsowania::Polecenie(Polecenie::Surowo {
@@ -880,6 +1090,14 @@ fn parsuj_zwykle(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nie
         "szukaj" => (&["repo", "wzorzec"], false, true),
         _ => (&[], false, false),
     };
+    let mut opcje: Vec<&str> = vec!["--help"];
+    if ma_glebokosc {
+        opcje.push("--glebokosc");
+    }
+    if ma_rodzaj {
+        opcje.push("--rodzaj");
+    }
+    let mut wszystkie_nieznane: Vec<String> = nieznane.to_vec();
     let mut pozycyjne: Vec<String> = Vec::new();
     let mut glebokosc = 2i32;
     let mut rodzaj: Option<String> = None;
@@ -893,81 +1111,113 @@ fn parsuj_zwykle(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nie
                 i += 1;
                 continue;
             }
-            if arg == "-h" || arg == "--help" || (arg.starts_with("--") && "--help".starts_with(arg) && arg.len() > 2) {
+            if arg == "-h" {
                 return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
             }
-            if ma_glebokosc && (arg == "--glebokosc" || arg.starts_with("--glebokosc=")) {
-                let (wartosc, nastepny) = match arg.split_once('=') {
-                    Some((_, wartosc)) => (wartosc.to_owned(), i + 1),
-                    None => match reszta.get(i + 1) {
-                        Some(wartosc) => (wartosc.clone(), i + 2),
-                        None => {
-                            return blad_argumentow(
-                                prog,
-                                Some(pod),
-                                szerokosc,
-                                "argument --glebokosc: expected one argument",
-                            );
-                        }
-                    },
-                };
-                let liczba = match parsuj::<i32>(&wartosc) {
-                    Some(liczba) => liczba,
-                    None => {
+            if arg.starts_with("--") {
+                let (nazwa, wartosc_w_opcji) = podziel_dluga(arg);
+                match dopasuj_dluga(nazwa, &opcje) {
+                    Err(trafione) => {
                         return blad_argumentow(
                             prog,
                             Some(pod),
                             szerokosc,
-                            &format!(
-                                "argument --glebokosc: invalid int value: {}",
-                                system::repr_napisu(&wartosc)
-                            ),
+                            &format!("ambiguous option: {arg} could match {}", trafione.join(", ")),
                         );
                     }
-                };
-                if !(1..=5).contains(&liczba) {
-                    return blad_argumentow(
-                        prog,
-                        Some(pod),
-                        szerokosc,
-                        &format!(
-                            "argument --glebokosc: invalid choice: {} (choose from 1, 2, 3, 4, 5)",
-                            system::repr_napisu(&wartosc)
-                        ),
-                    );
-                }
-                glebokosc = liczba;
-                i = nastepny;
-                continue;
-            }
-            if ma_rodzaj && (arg == "--rodzaj" || arg.starts_with("--rodzaj=")) {
-                let (wartosc, nastepny) = match arg.split_once('=') {
-                    Some((_, wartosc)) => (wartosc.to_owned(), i + 1),
-                    None => match reszta.get(i + 1) {
-                        Some(wartosc) => (wartosc.clone(), i + 2),
-                        None => {
+                    Ok(None) => {
+                        wszystkie_nieznane.push(arg.clone());
+                        i += 1;
+                        continue;
+                    }
+                    Ok(Some("--help")) => {
+                        if let Some(wartosc) = wartosc_w_opcji {
                             return blad_argumentow(
                                 prog,
                                 Some(pod),
                                 szerokosc,
-                                "argument --rodzaj: expected one argument",
+                                &format!(
+                                    "argument -h/--help: ignored explicit argument {}",
+                                    system::repr_napisu(wartosc)
+                                ),
                             );
                         }
-                    },
-                };
-                rodzaj = Some(wartosc);
-                i = nastepny;
-                continue;
+                        return WynikParsowania::Pomoc(pomoc_podpolecenia(prog, pod, szerokosc));
+                    }
+                    Ok(Some("--glebokosc")) => {
+                        let (wartosc, nastepny) = match wartosc_w_opcji {
+                            Some(wartosc) => (wartosc.to_owned(), i + 1),
+                            None => match reszta.get(i + 1) {
+                                Some(nastepny) if !wyglada_na_opcje(nastepny) => (nastepny.clone(), i + 2),
+                                _ => {
+                                    return blad_argumentow(
+                                        prog,
+                                        Some(pod),
+                                        szerokosc,
+                                        "argument --glebokosc: expected one argument",
+                                    );
+                                }
+                            },
+                        };
+                        let liczba = match parsuj::<i32>(&wartosc) {
+                            Some(liczba) => liczba,
+                            None => {
+                                return blad_argumentow(
+                                    prog,
+                                    Some(pod),
+                                    szerokosc,
+                                    &format!(
+                                        "argument --glebokosc: invalid int value: {}",
+                                        system::repr_napisu(&wartosc)
+                                    ),
+                                );
+                            }
+                        };
+                        if !(1..=5).contains(&liczba) {
+                            return blad_argumentow(
+                                prog,
+                                Some(pod),
+                                szerokosc,
+                                &format!(
+                                    "argument --glebokosc: invalid choice: {} (choose from 1, 2, 3, 4, 5)",
+                                    system::repr_napisu(&wartosc)
+                                ),
+                            );
+                        }
+                        glebokosc = liczba;
+                        i = nastepny;
+                        continue;
+                    }
+                    Ok(Some("--rodzaj")) => {
+                        let (wartosc, nastepny) = match wartosc_w_opcji {
+                            Some(wartosc) => (wartosc.to_owned(), i + 1),
+                            None => match reszta.get(i + 1) {
+                                Some(nastepny) if !wyglada_na_opcje(nastepny) => (nastepny.clone(), i + 2),
+                                _ => {
+                                    return blad_argumentow(
+                                        prog,
+                                        Some(pod),
+                                        szerokosc,
+                                        "argument --rodzaj: expected one argument",
+                                    );
+                                }
+                            },
+                        };
+                        rodzaj = Some(wartosc);
+                        i = nastepny;
+                        continue;
+                    }
+                    Ok(Some(_)) => {
+                        wszystkie_nieznane.push(arg.clone());
+                        i += 1;
+                        continue;
+                    }
+                }
             }
             if arg.starts_with('-') && arg != "-" {
-                let mut wszystkie: Vec<String> = nieznane.to_vec();
-                wszystkie.push(arg.clone());
-                return blad_argumentow(
-                    prog,
-                    None,
-                    szerokosc,
-                    &format!("unrecognized arguments: {}", wszystkie.join(" ")),
-                );
+                wszystkie_nieznane.push(arg.clone());
+                i += 1;
+                continue;
             }
         }
         pozycyjne.push(arg.clone());
@@ -987,7 +1237,7 @@ fn parsuj_zwykle(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nie
             &format!("the following arguments are required: {}", brakujace.join(", ")),
         );
     }
-    let mut nadmiarowe: Vec<String> = nieznane.to_vec();
+    let mut nadmiarowe = wszystkie_nieznane;
     if pozycyjne.len() > nazwy_pozycyjnych.len() {
         nadmiarowe.extend(pozycyjne[nazwy_pozycyjnych.len()..].iter().cloned());
     }
