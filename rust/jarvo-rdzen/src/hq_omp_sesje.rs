@@ -964,6 +964,7 @@ pub fn bezpieczna(surowa: &str, dom: Option<&Path>) -> Result<Option<PathBuf>, B
     {
         if let Ok(meta) = fs::metadata(&r) {
             use std::os::unix::fs::MetadataExt;
+            // SAFETY: geteuid nie przyjmuje wskaźników i nie zmienia stanu procesu.
             if meta.uid() != unsafe { libc::geteuid() } {
                 return Ok(None);
             }
@@ -1402,23 +1403,34 @@ pub fn rozmowcy(
     Ok(wynik)
 }
 
+/// omp z podanego otoczenia (testy bez zmiany zmiennych procesu).
+pub fn program_omp_z(
+    jarvo_omp: Option<&OsStr>,
+    which: Option<&OsStr>,
+    dom: &Path,
+) -> Option<String> {
+    if let Some(v) = jarvo_omp {
+        if !v.is_empty() {
+            return Some(v.to_string_lossy().into_owned());
+        }
+    }
+    if let Some(p) = which {
+        return Some(p.to_string_lossy().into_owned());
+    }
+    let zapas = dom.join(".local").join("bin").join("omp");
+    if is_file(&zapas) {
+        Some(path_string(&zapas))
+    } else {
+        None
+    }
+}
+
 /// omp z JARVO_OMP, z PATH albo z ~/.local/bin.
 pub fn program_omp() -> Result<Option<String>, Blad> {
     let dom = system::dom()?;
-    let zapas = dom.join(".local").join("bin").join("omp");
-    if let Some(v) = std::env::var_os("JARVO_OMP") {
-        if !v.is_empty() {
-            return Ok(Some(v.to_string_lossy().into_owned()));
-        }
-    }
-    if let Some(p) = system::ktory(OsStr::new("omp"), None) {
-        return Ok(Some(p.to_string_lossy().into_owned()));
-    }
-    if is_file(&zapas) {
-        Ok(Some(path_string(&zapas)))
-    } else {
-        Ok(None)
-    }
+    let env = std::env::var_os("JARVO_OMP");
+    let which = system::ktory(OsStr::new("omp"), None);
+    Ok(program_omp_z(env.as_deref(), which.as_deref(), &dom))
 }
 
 #[cfg(unix)]
@@ -1722,6 +1734,7 @@ pub fn nazwa_sygnalu(sig: i64) -> Result<String, Blad> {
     Ok(nazwa.to_owned())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sygnal_z_nazwa(
     w: &Wpis,
     pid: &Value,
@@ -1774,6 +1787,7 @@ fn libc_pid(pid: i64) -> Result<i32, ()> {
 }
 
 /// Jedyna droga sygnału do procesu omp sesji wpisu (z nazwą i wołającym z Pythona).
+#[allow(clippy::too_many_arguments)]
 pub fn sygnal_z_nazwa_public(
     w: &Wpis,
     pid: &Value,
@@ -1833,13 +1847,13 @@ pub fn nadawca_sygnalu(w: &Wpis, pid: i64, od: f64) -> Result<Option<String>, Bl
     plik.read_to_end(&mut dane).map_err(|e| Blad::systemu(e, &p))?;
     let tekst = String::from_utf8_lossy(&dane);
     let mut wynik = None;
-        let szukany = format!("{pid} od ");
+    let szukany = format!("{pid} od ");
     for linia in tekst.split('\n') {
         if linia.len() < 19 {
             continue;
         }
         let data = &linia[..19];
-        let Ok(dt) = NaiveDateTime::parse_from_str(data, "%Y-%m-%d %H:%M:%S") else {
+        let Some(czas) = czas_z_napisu(data) else {
             continue;
         };
         let reszta = &linia[19..];
@@ -1857,10 +1871,6 @@ pub fn nadawca_sygnalu(w: &Wpis, pid: i64, od: f64) -> Result<Option<String>, Bl
         }
         let Some(reszta3) = reszta2.strip_prefix(&szukany) else {
             continue;
-        };
-        let czas = match Local.from_local_datetime(&dt).earliest() {
-            Some(l) => l.timestamp() as f64,
-            None => continue,
         };
         if czas >= od.trunc() {
             wynik = Some(format!("{nazwa} od {reszta3}"));
@@ -2489,7 +2499,8 @@ fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy
 }
 
 fn dolicz(s: &mut StanSesji, linia: &[u8]) {
-    s.wpis = wpis_drzewa(s, linia);
+    let wpis = wpis_drzewa(s, linia);
+    s.wpis = wpis;
     if ZMIANY.iter().any(|p| linia.starts_with(p)) {
         zmiana(s, linia);
         return;
@@ -2912,7 +2923,7 @@ pub fn stan(
             }
         };
         if do_f > teraz_epoch() {
-            let do = match lim.get("do").and_then(float_z_value) {
+            let limit_do = match lim.get("do").and_then(float_z_value) {
                 Some(v) => v,
                 None => {
                     return Err(Blad::komunikat(
@@ -2922,10 +2933,10 @@ pub fn stan(
                 }
             };
             wynik.insert("stan".to_owned(), Value::String("limit".to_owned()));
-            wynik.insert("limit_do".to_owned(), Value::from(do));
+            wynik.insert("limit_do".to_owned(), Value::from(limit_do));
             wynik.insert(
                 "powod".to_owned(),
-                Value::String(format!("limit konta do {}", heure_minute(do))),
+                Value::String(format!("limit konta do {}", heure_minute(limit_do))),
             );
             return Ok(Value::Object(wynik));
         }
@@ -3493,7 +3504,7 @@ pub fn proces_tury(
     let Some(pid_int) = int_z_value(pid) else {
         return Ok(false);
     };
-    let mut argv: Vec<String>;
+    let argv: Vec<String>;
     match fs::read(format!("/proc/{pid_int}/cmdline")) {
         Ok(dane) => {
             argv = dane
@@ -3566,7 +3577,7 @@ pub fn zatrzymaj(
         return Ok(false);
     }
     if let Some(id) = id_tury {
-        if klucz.is_some() || id != ident {
+        if klucz.is_some() || id != ident.as_str() {
             return Ok(false);
         }
     } else {
@@ -4439,14 +4450,10 @@ fn uruchom_proces(
         })
     });
     let start = Instant::now();
-    let mut status = None;
     let mut przekroczono = false;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(st)) => {
-                status = Some(st);
-                break;
-            }
+            Ok(Some(st)) => break Some(st),
             Ok(None) => {}
             Err(e) => {
                 let _ = child.kill();
@@ -4457,9 +4464,8 @@ fn uruchom_proces(
         if let Some(limit) = timeout {
             if start.elapsed() >= limit {
                 let _ = child.kill();
-                status = child.wait().ok();
                 przekroczono = true;
-                break;
+                break child.wait().ok();
             }
         }
         if let Err(e) = przerwanie() {
@@ -4468,7 +4474,7 @@ fn uruchom_proces(
             return Err(BladUruchomienia::Przerwanie(e));
         }
         thread::sleep(Duration::from_millis(10));
-    }
+    };
     let stdout = stdout_handle
         .take()
         .and_then(|h| h.join().ok())
@@ -4513,5 +4519,955 @@ fn kod_status(status: std::process::ExitStatus) -> i32 {
     #[cfg(not(unix))]
     {
         status.code().unwrap_or(1)
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::io;
+
+    pub(crate) fn wpis_testowy(k: &Katalog) -> Wpis {
+        let mut w = Wpis::nowy("gpu", "Kernel");
+        w.skrzynka = Some(k.sciezka().join("skrzynka"));
+        w.sesje = Some(k.sciezka().join("sesje"));
+        w.sesja = "01a13b13-14db".to_owned();
+        fs::create_dir_all(w.sesje.as_ref().unwrap()).unwrap();
+        katalogi_wpisu(&w).unwrap();
+        w
+    }
+
+    pub(crate) fn zapisz_json(p: &Path, v: &Value) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, serde_json::to_string(v).unwrap()).unwrap();
+    }
+
+    #[derive(Default)]
+    pub(crate) struct ZStub {
+        pub(crate) program: Option<String>,
+        pub(crate) stan: Value,
+        pub(crate) czekajace: Vec<PathBuf>,
+        pub(crate) zyje: bool,
+        pub(crate) rpc: Option<Value>,
+        pub(crate) blokada: bool,
+        pub(crate) dzierzawa: Option<bool>,
+        pub(crate) terminal: bool,
+        pub(crate) ostatni: f64,
+        pub(crate) tlo: Vec<Value>,
+        pub(crate) proces_tury: bool,
+        pub(crate) sygnaly: RefCell<Vec<(i64, String)>>,
+    }
+
+    impl Wywolania for ZStub {
+        fn bezpieczna(&self, surowa: &str, dom: Option<&Path>) -> Result<Option<PathBuf>, Blad> {
+            BrakZaleznosci.bezpieczna(surowa, dom)
+        }
+        fn wpis_z(
+            &self,
+            klucz: &str,
+            surowy: &Value,
+            dom: Option<&Path>,
+        ) -> Result<Option<Wpis>, Blad> {
+            BrakZaleznosci.wpis_z(klucz, surowy, dom)
+        }
+        fn wpisy(&self, dane: &Path, dom: Option<&Path>) -> Result<Vec<(String, Wpis)>, Blad> {
+            BrakZaleznosci.wpisy(dane, dom)
+        }
+        fn program_omp(&self) -> Result<Option<String>, Blad> {
+            Ok(self.program.clone())
+        }
+        fn plik_sesji(&self, w: &Wpis) -> Result<Option<PathBuf>, Blad> {
+            BrakZaleznosci.plik_sesji(w)
+        }
+        fn czytaj_stan(&self, _w: &Wpis) -> Result<Value, Blad> {
+            if self.stan.is_object() {
+                Ok(self.stan.clone())
+            } else {
+                Ok(Value::Object(Map::new()))
+            }
+        }
+        fn zapisz_atomowo(&self, plik: &Path, dane: &Value) -> Result<(), Blad> {
+            BrakZaleznosci.zapisz_atomowo(plik, dane)
+        }
+        fn zyje(&self, _pid: &Value) -> bool {
+            self.zyje
+        }
+        fn log(&self, w: &Wpis, tekst: &str) -> Result<(), Blad> {
+            BrakZaleznosci.log(w, tekst)
+        }
+        fn czekajace(&self, _w: &Wpis) -> Result<Vec<PathBuf>, Blad> {
+            Ok(self.czekajace.clone())
+        }
+        fn ostatni_ruch_s(&self, _w: &Wpis) -> Result<f64, Blad> {
+            Ok(self.ostatni)
+        }
+        fn terminal_w_tle(&self, _pid: &Value, _p: Przerwanie<'_>) -> Result<bool, Blad> {
+            Ok(self.terminal)
+        }
+        fn dzierzawa(
+            &self,
+            _w: &Wpis,
+            _pamiec: f64,
+            _teraz: f64,
+            _p: Przerwanie<'_>,
+        ) -> Result<Option<bool>, Blad> {
+            Ok(self.dzierzawa)
+        }
+        fn blokada_zajeta(&self, _w: &Wpis) -> Result<bool, Blad> {
+            Ok(self.blokada)
+        }
+        fn proces_skrzynki(&self, _w: &Wpis, _s: Option<&Value>) -> Result<Option<Value>, Blad> {
+            Ok(self.rpc.clone())
+        }
+        fn w_tle(&self, _w: &Wpis) -> Result<Vec<Value>, Blad> {
+            Ok(self.tlo.clone())
+        }
+        fn proces_tury(
+            &self,
+            _w: &Wpis,
+            _pid: &Value,
+            _silnik: &str,
+            _p: Przerwanie<'_>,
+        ) -> Result<bool, Blad> {
+            Ok(self.proces_tury)
+        }
+        fn stan(
+            &self,
+            _w: &Wpis,
+            _teraz: f64,
+            _p: Przerwanie<'_>,
+        ) -> Result<Value, Blad> {
+            if self.stan.is_object() {
+                Ok(self.stan.clone())
+            } else {
+                Ok(Value::Object(Map::new()))
+            }
+        }
+        fn sygnal(
+            &self,
+            _w: &Wpis,
+            _pid: &Value,
+            sig: i64,
+            kto: &str,
+            _dlaczego: &str,
+            _grupa: bool,
+        ) -> Result<bool, Blad> {
+            self.sygnaly.borrow_mut().push((sig, kto.to_owned()));
+            Ok(true)
+        }
+        fn podsumowanie_sesji(&self, w: &Wpis) -> Result<Value, Blad> {
+            BrakZaleznosci.podsumowanie_sesji(w)
+        }
+        fn silnik_skrzynki(&self, w: &Wpis) -> Result<Value, Blad> {
+            BrakZaleznosci.silnik_skrzynki(w)
+        }
+        fn zapisz_silnik(&self, w: &Wpis, zmiany: &Value) -> Result<Value, Blad> {
+            BrakZaleznosci.zapisz_silnik(w, zmiany)
+        }
+        fn obudz(&self, w: &Wpis) -> Result<(), Blad> {
+            BrakZaleznosci.obudz(w)
+        }
+        fn opcje_skrzynki(&self, w: &Wpis) -> Result<Value, Blad> {
+            BrakZaleznosci.opcje_skrzynki(w)
+        }
+        fn model_skrzynki(&self, w: &Wpis) -> Result<String, Blad> {
+            BrakZaleznosci.model_skrzynki(w)
+        }
+        fn myslenie_z_argumentow(&self, arg: &[String]) -> String {
+            BrakZaleznosci.myslenie_z_argumentow(arg)
+        }
+        fn nazwa_komendy(&self, nazwa: &str, w: Option<&Wpis>) -> Result<String, Blad> {
+            BrakZaleznosci.nazwa_komendy(nazwa, w)
+        }
+        fn wyslij(
+            &self,
+            w: &Wpis,
+            tekst: &str,
+            klucz: &str,
+            media: &[String],
+            dodatki: &Map<String, Value>,
+        ) -> Result<Value, Blad> {
+            BrakZaleznosci.wyslij(w, tekst, klucz, media, dodatki)
+        }
+    }
+
+    #[test]
+    fn test_bezpieczna() {
+        let k = Katalog::nowy();
+        let dom = k.sciezka();
+        let ok = dom.join("skrzynka");
+        let ok_rozw = system::pathlib(system::realpath(ok.as_os_str()).unwrap().as_os_str());
+        assert_eq!(bezpieczna(ok.to_str().unwrap(), Some(dom)).unwrap(), Some(ok_rozw));
+        assert_eq!(bezpieczna("/etc/skrzynka", Some(dom)).unwrap(), None);
+        assert_eq!(bezpieczna("", Some(dom)).unwrap(), None);
+        assert_eq!(bezpieczna("wzgledna", Some(dom)).unwrap(), None);
+        #[cfg(unix)]
+        {
+            let link = dom.join("link");
+            std::os::unix::fs::symlink("/tmp", &link).unwrap();
+            assert_eq!(
+                bezpieczna(link.join("sesje").to_str().unwrap(), Some(dom)).unwrap(),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn test_arg_i_program_narzedzi() {
+        assert_eq!(arg("/inne/skrypt.py"), "/inne/skrypt.py");
+        let k = Katalog::nowy();
+        let venvs = k.sciezka().join("venvs");
+        let nowy = venvs.join("narzedzia-7a424e7199dd").join("bin").join("python");
+        fs::create_dir_all(nowy.parent().unwrap()).unwrap();
+        fs::write(&nowy, "").unwrap();
+        let stary = format!("{}/narzedzia-bcc37257827c/bin/python", venvs.display());
+        assert_eq!(program_narzedzi(&stary).unwrap(), nowy.to_string_lossy().into_owned());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(venvs.join("narzedzia-7a424e7199dd"), venvs.join("narzedzia"))
+                .unwrap();
+            assert_eq!(
+                program_narzedzi(&stary).unwrap(),
+                format!("{}/narzedzia/bin/python", venvs.display())
+            );
+        }
+        assert_eq!(
+            program_narzedzi(nowy.to_str().unwrap()).unwrap(),
+            nowy.to_string_lossy().into_owned()
+        );
+        assert_eq!(program_narzedzi("/inne/skrypt.py").unwrap(), "/inne/skrypt.py");
+    }
+
+    #[test]
+    fn test_wpis_z_i_wpisy_rozmowcy() {
+        let k = Katalog::nowy();
+        let dom = k.sciezka();
+        let skrzynka = dom.join("k").join("skrzynka");
+        let sesje = dom.join("k").join("sesje");
+        let surowy = json!({
+            "nazwa": "Kernel",
+            "skrzynka": skrzynka.to_str().unwrap(),
+            "czat": "-1001",
+            "watek": "7",
+            "panel": {
+                "zaplecze": "omp",
+                "sesje": sesje.to_str().unwrap(),
+                "sesja": "01a13b13-14db",
+                "cwd": dom.to_str().unwrap(),
+                "omp_arg": ["--no-context-files", "--append-system-prompt", "~/k/system.md"],
+                "kolejnosc": 2,
+                "komendy": {
+                    "Kolejka": {"opis": "Otwarte", "polecenie": ["/bin/echo", "ok"]},
+                    "compress": {"polecenie": ["x"]},
+                    "zła nazwa": {"polecenie": ["x"]},
+                    "pusta": {"polecenie": []}
+                }
+            }
+        });
+        let w = wpis_z("gpu", &surowy, Some(dom), &BrakZaleznosci)
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.klucz, "gpu");
+        assert_eq!(w.nazwa, "Kernel");
+        assert_eq!(w.kolejnosc, 2);
+        assert_eq!(w.blad, "");
+        assert_eq!(w.sesja, "01a13b13-14db");
+        assert!(w.omp_arg.last().unwrap().ends_with("k/system.md"));
+        assert!(w.komendy_wpisu.get("kolejka").is_some());
+        assert!(w.komendy_wpisu.get("compress").is_none());
+        assert!(w.komendy_wpisu.get("pusta").is_none());
+        let zly = json!({"skrzynka": "/etc/skrzynka", "panel": {"zaplecze": "omp", "sesje": sesje.to_str().unwrap(), "sesja": "01a13b13-14db"}});
+        let wz = wpis_z("zly", &zly, Some(dom), &BrakZaleznosci)
+            .unwrap()
+            .unwrap();
+        assert_eq!(wz.blad, "niebezpieczna ścieżka");
+        assert_eq!(
+            wpis_z("x", &json!({"panel": {"zaplecze": "hermes"}}), Some(dom), &BrakZaleznosci).unwrap().map(|w| w.klucz),
+            None
+        );
+        let konfig = dom.join("jarvo").join("konfig");
+        fs::create_dir_all(&konfig).unwrap();
+        let sesje_json = json!({
+            "GPU": surowy,
+            "op": {
+                "nazwa": "Operator",
+                "skrzynka": dom.join("op").join("skrzynka").to_str().unwrap(),
+                "panel": {"zaplecze": "omp", "sesje": dom.join("op").join("sesje").to_str().unwrap(),
+                          "sesja": "01a13b13-14db", "kolejnosc": 0, "potwierdzenia": true}
+            }
+        });
+        zapisz_json(&konfig.join(PLIK_KONFIGURACJI), &sesje_json);
+        let lista = wpisy(dom, Some(dom), &BrakZaleznosci).unwrap();
+        assert_eq!(lista.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["gpu", "op"]);
+        let rozm = rozmowcy(dom, Some(dom), &BrakZaleznosci).unwrap();
+        assert_eq!(rozm.len(), 2);
+        assert_eq!(rozm[0].get("klucz").and_then(Value::as_str), Some("op"));
+        assert_eq!(rozm[0].get("potwierdzenia"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn test_sekrety_odswiez_odcisk_env() {
+        let k = Katalog::nowy();
+        let dom = k.sciezka();
+        let plik = dom.join("konfig").join("numes.env");
+        fs::create_dir_all(plik.parent().unwrap()).unwrap();
+        fs::write(&plik, "# konto\nEMAIL=a@b.pl\nexport NUMES_API_KEY='nk-123'\nZLA LINIA\n").unwrap();
+        let mut w = wpis_testowy(&k);
+        w.sekrety = vec![("NUMES_API_KEY".to_owned(), plik.clone())];
+        assert_eq!(env_sekretow(&w), vec![("NUMES_API_KEY".to_owned(), "nk-123".to_owned())]);
+        let odcisk = odcisk_sekretow(&w);
+        assert_eq!(odcisk.len(), 1);
+        assert!(odcisk[0].3 > 0);
+        let konfig = dom.join("jarvo").join("konfig").join(PLIK_KONFIGURACJI);
+        let surowy = json!({"gpu": {"nazwa": "Kernel", "skrzynka": w.skrzynka.as_ref().unwrap().to_str().unwrap(), "panel": {
+            "zaplecze": "omp", "sesje": w.sesje.as_ref().unwrap().to_str().unwrap(), "sesja": w.sesja,
+            "sekrety": {"NUMES_API_KEY": plik.to_str().unwrap(), "ZLY": "/etc/passwd", "zla nazwa": plik.to_str().unwrap()}
+        }}});
+        zapisz_json(&konfig, &surowy);
+        w.konfig = Some(konfig);
+        assert!(odswiez_sekrety(&mut w, Some(dom), &BrakZaleznosci).unwrap());
+        assert_eq!(w.sekrety.len(), 1);
+        assert_eq!(w.sekrety[0].0, "NUMES_API_KEY");
+    }
+
+    #[test]
+    fn test_program_omp_i_blokada() {
+        let k = Katalog::nowy();
+        let dom = k.sciezka();
+        assert_eq!(program_omp_z(Some(OsStr::new("/x/omp")), None, dom).as_deref(), Some("/x/omp"));
+        assert_eq!(program_omp_z(Some(OsStr::new("")), Some(OsStr::new("/y/omp")), dom).as_deref(), Some("/y/omp"));
+        let zapas = dom.join(".local").join("bin").join("omp");
+        fs::create_dir_all(zapas.parent().unwrap()).unwrap();
+        fs::write(&zapas, "").unwrap();
+        assert_eq!(program_omp_z(None, None, dom), Some(zapas.to_string_lossy().into_owned()));
+        assert!(program_omp().is_ok());
+        let w = wpis_testowy(&k);
+        assert!(!blokada_zajeta(&w).unwrap());
+        let blok = skrzynka_path(&w).unwrap().join("sesja.lock");
+        fs::create_dir_all(blok.parent().unwrap()).unwrap();
+        fs::write(&blok, "").unwrap();
+        let zamek = crate::przenosne::Zamek::new(&blok, false);
+        let trzymana = zamek.zajmij(&mut || Ok(())).unwrap();
+        assert!(blokada_zajeta(&w).unwrap());
+        drop(trzymana);
+        assert!(!blokada_zajeta(&w).unwrap());
+    }
+
+    #[test]
+    fn test_czytaj_zapisz_stan_i_atomowo() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        assert_eq!(czytaj_stan(&w).unwrap(), Value::Object(Map::new()));
+        let s = zapisz_stan(&w, &json!({"tura": {"id": "t1"}}), &BrakZaleznosci).unwrap();
+        assert_eq!(s.get("tura").and_then(|v| v.get("id")).and_then(Value::as_str), Some("t1"));
+        let s2 = zapisz_stan(&w, &json!({"limit": null}), &BrakZaleznosci).unwrap();
+        assert_eq!(s2.get("tura").and_then(|v| v.get("id")).and_then(Value::as_str), Some("t1"));
+        let plik = skrzynka_path(&w).unwrap().join("proba.json");
+        zapisz_atomowo(&plik, &json!({"a": 1, "b": "ż"})).unwrap();
+        let tekst = fs::read_to_string(&plik).unwrap();
+        assert!(tekst.contains("\n \"a\": 1,"));
+        assert!(tekst.contains("\"b\": \"ż\""));
+        let wczytane: Value = serde_json::from_str(&tekst).unwrap();
+        assert_eq!(wczytane.get("a"), Some(&Value::from(1)));
+    }
+
+    #[test]
+    fn test_zyje_log_sygnal_konca() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        assert!(!zyje(&Value::Null));
+        assert!(!zyje(&Value::from(0)));
+        assert!(!zyje(&Value::from(-1)));
+        assert!(!zyje(&Value::from("")));
+        assert!(zyje(&Value::from(std::process::id() as i64)));
+        log(&w, "próba").unwrap();
+        let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
+        assert!(tekst.contains(" próba\n"));
+        assert_eq!(sygnal_konca(Some(-15.0)).as_deref(), Some("SIGTERM"));
+        assert_eq!(sygnal_konca(Some(130.0)).as_deref(), Some("SIGINT"));
+        assert_eq!(sygnal_konca(Some(0.0)), None);
+        assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
+        assert!(nazwa_sygnalu(999).is_err());
+        assert!(!sygnal(&w, &Value::from(0), 15, "test", "powód", false).unwrap());
+        let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
+        assert!(tekst.contains("sygnał SIGTERM dla omp 0 od test"));
+    }
+
+    #[test]
+    fn test_nadawca_sygnalu() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        fs::create_dir_all(&skrzynka).unwrap();
+        let plik = skrzynka.join("sesja.log");
+        fs::write(
+            &plik,
+            "2026-12-21 10:00:00 sygnał SIGTERM dla omp 123 od ktoś (pid 1: x): powód\n\
+             2026-12-21 10:05:00 sygnał SIGKILL dla omp 123 od inny (pid 1: x): powód2\n",
+        )
+        .unwrap();
+        let wynik = nadawca_sygnalu(&w, 123, 0.0).unwrap();
+        assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
+        let wynik2 = nadawca_sygnalu(&w, 999, 0.0).unwrap();
+        assert_eq!(wynik2, None);
+    }
+
+    #[test]
+    fn test_czekajace_plik_sesji_ostatni_ruch() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let nowe = skrzynka_path(&w).unwrap().join("nowe");
+        fs::create_dir_all(&nowe).unwrap();
+        fs::write(nowe.join("b.json"), "{}").unwrap();
+        fs::write(nowe.join("a.json"), "{}").unwrap();
+        fs::write(nowe.join(".budzik"), "1").unwrap();
+        let lista = czekajace(&w).unwrap();
+        assert_eq!(lista.len(), 2);
+        assert!(lista[0].ends_with("a.json"));
+        let sesje = w.sesje.as_ref().unwrap();
+        let p1 = sesje.join(format!("2026_{}.jsonl", w.sesja));
+        let p2 = sesje.join(format!("x_{}.jsonl", w.sesja));
+        fs::write(&p1, "{}\n").unwrap();
+        assert_eq!(plik_sesji(&w).unwrap(), Some(p1.clone()));
+        fs::write(&p2, "{}\n").unwrap();
+        assert_eq!(plik_sesji(&w).unwrap(), Some(p1));
+        let ruch = ostatni_ruch_s(&w, &BrakZaleznosci).unwrap();
+        assert!(ruch.is_finite());
+        let mut bez = Wpis::nowy("x", "X");
+        bez.sesje = Some(k.sciezka().join("brak"));
+        bez.sesja = "abcdef".to_owned();
+        assert_eq!(plik_sesji(&bez).unwrap(), None);
+        assert!(ostatni_ruch_s(&bez, &BrakZaleznosci).unwrap().is_infinite());
+    }
+
+    #[test]
+    fn test_terminal_w_tle_falsy() {
+        let mut p = || -> io::Result<()> { Ok(()) };
+        assert!(!terminal_w_tle(&Value::Null, &mut p).unwrap());
+        assert!(!terminal_w_tle(&Value::from(0), &mut p).unwrap());
+        assert_eq!(rodzic_procesu(-1), 0);
+    }
+
+    #[test]
+    fn test_model_i_opcje_skrzynki() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        assert_eq!(model_skrzynki(&w).unwrap(), "");
+        ustaw_model_skrzynki(&w, "anthropic/claude-opus-5", &BrakZaleznosci).unwrap();
+        assert_eq!(model_skrzynki(&w).unwrap(), "anthropic/claude-opus-5");
+        let opcje = ustaw_opcje_skrzynki(
+            &w,
+            &json!({"myslenie": "high", "fast": true}),
+            &BrakZaleznosci,
+        )
+        .unwrap();
+        assert_eq!(opcje.get("myslenie").and_then(Value::as_str), Some("high"));
+        assert_eq!(opcje.get("fast"), Some(&Value::Bool(true)));
+        assert_eq!(opcje_skrzynki(&w).unwrap(), opcje);
+        let blad = ustaw_opcje_skrzynki(&w, &json!({"myslenie": "bardzo"}), &BrakZaleznosci);
+        assert!(blad.is_err());
+        assert_eq!(opcje_skrzynki(&w).unwrap().get("myslenie").and_then(Value::as_str), Some("high"));
+        let _ = ustaw_opcje_skrzynki(
+            &w,
+            &json!({"myslenie": "", "fast": null}),
+            &BrakZaleznosci,
+        )
+        .unwrap();
+        assert_eq!(opcje_skrzynki(&w).unwrap(), json!({"myslenie": "", "fast": null}));
+        ustaw_model_skrzynki(&w, "", &BrakZaleznosci).unwrap();
+        assert!(!k.sciezka().join("skrzynka").join(PLIK_MODELU).exists());
+        assert_eq!(myslenie_z_argumentow(&["--thinking".to_owned(), "high".to_owned()]), "high");
+        assert_eq!(myslenie_z_argumentow(&["--thinking=xhigh".to_owned()]), "xhigh");
+        assert_eq!(myslenie_z_argumentow(&["--model".to_owned(), "x".to_owned()]), "");
+        let mut w2 = wpis_testowy(&k);
+        w2.omp_arg = vec!["--model".to_owned(), "stary".to_owned(), "--x".to_owned()];
+        ustaw_model_skrzynki(&w2, "nowy", &BrakZaleznosci).unwrap();
+        assert_eq!(
+            argumenty_tury(&w2, &BrakZaleznosci).unwrap(),
+            vec!["--x", "--model", "nowy"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod testy_drugie {
+    use super::testy::*;
+    use super::*;
+    use crate::testowe::Katalog;
+    use chrono::Local;
+    use serde_json::json;
+    use std::io;
+
+    pub(crate) fn wpis_testowy(k: &Katalog) -> Wpis {
+        let mut w = Wpis::nowy("gpu", "Kernel");
+        w.skrzynka = Some(k.sciezka().join("skrzynka"));
+        w.sesje = Some(k.sciezka().join("sesje"));
+        w.sesja = "01a13b13-14db".to_owned();
+        fs::create_dir_all(w.sesje.as_ref().unwrap()).unwrap();
+        katalogi_wpisu(&w).unwrap();
+        w
+    }
+
+    pub(crate) fn zapisz_json(p: &Path, v: &Value) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, serde_json::to_string(v).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn test_podsumowanie_sesji_i_liczba() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        wyczysc_podsumowania();
+        let teraz = Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string();
+        let plik = w.sesje.as_ref().unwrap().join(format!("2026_{}.jsonl", w.sesja));
+        let linie = [
+            json!({"type": "message", "id": "a", "parentId": null, "timestamp": teraz,
+                   "message": {"role": "assistant", "provider": "anthropic", "model": "claude-opus-5",
+                               "usage": {"input": 10, "output": 20, "cacheRead": 100, "cacheWrite": 5,
+                                         "cost": {"total": 0.25}}}}),
+            json!({"type": "message", "id": "b", "parentId": "a", "timestamp": teraz,
+                   "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5",
+                               "usage": {"input": 1, "output": 2, "cacheRead": 300, "cacheWrite": 0,
+                                         "cost": {"total": 0.05}}}}),
+        ];
+        let tekst: String = linie
+            .iter()
+            .map(|v| serde_json::to_string(v).unwrap() + "\n")
+            .collect();
+        fs::write(&plik, tekst).unwrap();
+        let s = podsumowanie_sesji(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(s.get("odpowiedzi").and_then(Value::as_i64), Some(2));
+        assert_eq!(s.get("wejscie").and_then(Value::as_i64), Some(11));
+        assert_eq!(s.get("wyjscie").and_then(Value::as_i64), Some(22));
+        assert_eq!(s.get("kontekst").and_then(Value::as_i64), Some(301));
+        assert_eq!(s.get("model").and_then(Value::as_str), Some("claude-sonnet-5"));
+        assert!((s.get("koszt").and_then(Value::as_f64).unwrap() - 0.30).abs() < 1e-9);
+        assert!((s.get("koszt_dzis").and_then(Value::as_f64).unwrap() - 0.30).abs() < 1e-9);
+        let s2 = podsumowanie_sesji(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(s2.get("odpowiedzi").and_then(Value::as_i64), Some(2));
+        let zmiana = json!({"type": "compaction", "id": "c1", "parentId": "b", "timestamp": teraz,
+                            "tokensBefore": 5000, "tokensAfter": 1200});
+        let mut f = fs::OpenOptions::new().append(true).open(&plik).unwrap();
+        use std::io::Write;
+        writeln!(f, "{}", serde_json::to_string(&zmiana).unwrap()).unwrap();
+        let s3 = podsumowanie_sesji(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(s3.get("kontekst").and_then(Value::as_i64), Some(1200));
+        assert_eq!(
+            s3.get("kompresja").and_then(|v| v.get("przed")).and_then(Value::as_i64),
+            Some(5000)
+        );
+        assert_eq!(liczba_public(&json!({"x": 12.9, "b": true}), "x"), 12);
+        assert_eq!(liczba_public(&json!({"b": true}), "b"), 0);
+        assert_eq!(liczba_public(&json!({}), "brak"), 0);
+    }
+
+    #[test]
+    fn test_pomocnicze_podsumowania() {
+        assert_eq!(podsumowanie_puste_public().get("odpowiedzi"), Some(&Value::from(0)));
+        assert_eq!(epoka_public("2026-12-21T10:00:00+00:00"), 1797847200.0);
+        assert_eq!(epoka_public("zle"), 0.0);
+        let linia = br#"{"type":"message","id":"a","parentId":null,"message":{"role":"assistant"}}"#;
+        let mut s = StanSesji::nowy(0);
+        assert_eq!(wpis_drzewa_public(&mut s, linia).as_deref(), Some("a"));
+        assert_eq!(napis_po_public(br#"xx"model":"m1","usage":{"a":1}"#, br#""model":""#, 100), "m1");
+        assert_eq!(bez_tury_public(0, &json!({"najstarsza_s": 5})), "wolny");
+        assert_eq!(bez_tury_public(1, &json!({"najstarsza_s": 5})), "pracuje");
+        assert_eq!(bez_tury_public(1, &json!({"najstarsza_s": 35})), "kolejka");
+        let mut s = StanSesji::nowy(0);
+        let wpis = json!({"type": "message", "id": "a", "parentId": null,
+                          "message": {"role": "assistant", "usage": {"input": 10, "cacheRead": 5}}});
+        dolicz_public(&mut s, serde_json::to_string(&wpis).unwrap().as_bytes());
+        let st = stan_do_value(&s);
+        assert_eq!(st.get("wynik").and_then(|v| v.get("kontekst")).and_then(Value::as_i64), Some(15));
+        let s2 = stan_z_value(&st);
+        assert_eq!(stan_do_value(&s2).get("wynik").and_then(|v| v.get("kontekst")), Some(&Value::from(15)));
+    }
+
+    #[test]
+    fn test_silniki_i_obce_tury() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        assert_eq!(
+            silnik_skrzynki(&w).unwrap(),
+            json!({"silnik": "omp", "sesja_obca": "", "omp_wie_do": 0})
+        );
+        let s = ustaw_silnik(&w, "grok", &BrakZaleznosci).unwrap();
+        assert_eq!(s.get("silnik").and_then(Value::as_str), Some("grok"));
+        assert_eq!(silnik_skrzynki(&w).unwrap().get("silnik").and_then(Value::as_str), Some("grok"));
+        assert_eq!(
+            ustaw_silnik(&w, "OMP", &BrakZaleznosci).unwrap(),
+            json!({"silnik": "omp", "sesja_obca": "", "omp_wie_do": 0})
+        );
+        assert!(ustaw_silnik(&w, "claude", &BrakZaleznosci).is_err());
+        let skrzynka = skrzynka_path(&w).unwrap();
+        fs::create_dir_all(&skrzynka).unwrap();
+        fs::write(
+            skrzynka.join(PLIK_OBCYCH),
+            "{\"a\": 1}\nzepsute\n[1, 2]\n{\"b\": 2}\n",
+        )
+        .unwrap();
+        let obce = obce_tury(&w).unwrap();
+        assert_eq!(obce.len(), 2);
+        let mut w2 = w.clone();
+        w2.silniki = json!({"agy": {"program": "agy", "model": "x"}, "zle": 1});
+        assert_eq!(
+            konfig_silnika(&w2, "agy"),
+            json!({"program": "agy", "model": "x"})
+        );
+        assert_eq!(konfig_silnika(&w2, "zle"), json!({}));
+        assert_eq!(konfig_silnika(&w2, "brak"), json!({}));
+    }
+
+    #[test]
+    fn test_proces_skrzynki_i_plik_klucza() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        fs::create_dir_all(&skrzynka).unwrap();
+        zapisz_json(
+            &skrzynka.join("stan.json"),
+            &json!({"rpc": {"pid": std::process::id(), "skrzynka": std::process::id(), "od": 5}}),
+        );
+        let rpc = proces_skrzynki(&w, None, &BrakZaleznosci).unwrap().unwrap();
+        assert_eq!(rpc.get("od"), Some(&Value::from(5)));
+        let brak = proces_skrzynki(
+            &w,
+            Some(&json!({"rpc": {"pid": 0, "skrzynka": 0, "od": 5}})),
+            &BrakZaleznosci,
+        )
+        .unwrap();
+        assert_eq!(brak, None);
+        assert_eq!(plik_klucza_public("k1").unwrap(), "panel-k1.json");
+        assert!(plik_klucza_public("../zly").is_err());
+    }
+
+    #[test]
+    fn test_stan_i_przebieg() {
+        let k = Katalog::nowy();
+        let mut w = wpis_testowy(&k);
+        let p = || -> io::Result<()> { Ok(()) };
+        let mut przerw = p;
+        let z = ZStub {
+            program: None,
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("offline"));
+        w.blad = "zły wpis".to_owned();
+        assert_eq!(stan(&w, 1000.0, &mut przerw, &z).unwrap().get("powod").and_then(Value::as_str), Some("zły wpis"));
+        w.blad.clear();
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            stan: json!({"tura": {"id": "t1", "pid": 7, "start": 1.0, "klucze": ["k1"]}}),
+            zyje: true,
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
+        let tura = s.get("tura").unwrap();
+        assert_eq!(tura.get("id").and_then(Value::as_str), Some("t1"));
+        assert!(tura.get("sama").is_some());
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            stan: json!({"limit": {"do": 4_000_000_000.0}}),
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("limit"));
+        assert!(s.get("powod").and_then(Value::as_str).unwrap().starts_with("limit konta do "));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            rpc: Some(json!({"pid": 1, "skrzynka": 2, "od": 9})),
+            zyje: true,
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("proces_od"), Some(&Value::from(9)));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            blokada: true,
+            zyje: true,
+            stan: json!({"skrzynka": {"pid": 9, "od": 1.0}}),
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("pracuje"));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            blokada: true,
+            zyje: true,
+            terminal: true,
+            ostatni: 100.0,
+            stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("wolny"));
+        assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle"));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            blokada: true,
+            zyje: true,
+            terminal: true,
+            ostatni: 1.0,
+            stan: json!({"terminal": {"pid": 9, "od": 2.0}}),
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("terminal"));
+        assert_eq!(s.get("powod").and_then(Value::as_str), Some("terminal w tle, pracuje"));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            tlo: vec![json!({"opis": "wgranie 177", "od": 1})],
+            ..Default::default()
+        };
+        let s = stan(&w, 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(s.get("stan").and_then(Value::as_str), Some("w_tle"));
+        assert_eq!(s.get("powod").and_then(Value::as_str), Some("wgranie 177"));
+        let z = ZStub {
+            program: Some("omp".to_owned()),
+            stan: json!({"stan": "pracuje", "tura": null}),
+            ..Default::default()
+        };
+        let _ = wyslij(&w, "x", "k1", &[], &Map::new(), &BrakZaleznosci).unwrap();
+        let pr = przebieg(&w, "k1", 1000.0, &mut przerw, &z).unwrap();
+        assert_eq!(pr.get("stan").and_then(Value::as_str), Some("kolejka"));
+        assert_eq!(pr.get("start"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn test_wyslij_dopisz_przebieg_ogon_wycofaj() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let r1 = wyslij(&w, "zrób test", "k1", &["/x/a.png".to_owned()], &Map::new(), &BrakZaleznosci).unwrap();
+        assert_eq!(r1.get("nowy"), Some(&Value::Bool(true)));
+        let r2 = wyslij(&w, "zrób test", "k1", &[], &Map::new(), &BrakZaleznosci).unwrap();
+        assert_eq!(r2.get("nowy"), Some(&Value::Bool(false)));
+        assert_eq!(r1.get("plik"), r2.get("plik"));
+        let plik = skrzynka_path(&w).unwrap().join("nowe").join("panel-k1.json");
+        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        assert_eq!(d.get("zrodlo").and_then(Value::as_str), Some("panel"));
+        assert_eq!(d.get("media"), Some(&json!(["/x/a.png"])));
+        assert!(wyslij(&w, "x", "../zly", &[], &Map::new(), &BrakZaleznosci).is_err());
+        let dop = dopisz(&w, "i jeszcze", "k2", &[], &BrakZaleznosci).unwrap();
+        assert_eq!(dop.get("tryb").and_then(Value::as_str), Some("kolejka"));
+        let d2: Value = serde_json::from_str(
+            &fs::read_to_string(skrzynka_path(&w).unwrap().join("nowe").join("panel-k2.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(d2.get("steer"), Some(&Value::Bool(true)));
+        fs::create_dir_all(skrzynka_path(&w).unwrap().join("zrobione")).unwrap();
+        let cel = skrzynka_path(&w).unwrap().join("zrobione").join("panel-k1.json");
+        fs::rename(&plik, &cel).unwrap();
+        zapisz_atomowo(&cel, &json!({"odpowiedz": "ok", "tura": "20261117-120000-abcdef"})).unwrap();
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        let p = przebieg(&w, "k1", 0.0, &mut nic, &BrakZaleznosci).unwrap();
+        assert_eq!(p.get("stan").and_then(Value::as_str), Some("gotowe"));
+        assert_eq!(p.get("odpowiedz").and_then(Value::as_str), Some("ok"));
+        fs::create_dir_all(skrzynka_path(&w).unwrap().join("bledy")).unwrap();
+        fs::write(
+            skrzynka_path(&w).unwrap().join("bledy").join("panel-k3.json"),
+            r#"{"tura":"t","blad":"błąd"}"#,
+        )
+        .unwrap();
+        let p = przebieg(&w, "k3", 0.0, &mut nic, &BrakZaleznosci).unwrap();
+        assert_eq!(p.get("stan").and_then(Value::as_str), Some("blad"));
+        assert_eq!(p.get("blad").and_then(Value::as_str), Some("błąd"));
+        assert!(wycofaj(&w, "k2", &BrakZaleznosci).unwrap());
+        assert!(skrzynka_path(&w).unwrap().join("wycofane").join("panel-k2.json").exists());
+        assert!(!wycofaj(&w, "k2", &BrakZaleznosci).unwrap());
+        let p = przebieg(&w, "k2", 0.0, &mut nic, &BrakZaleznosci).unwrap();
+        assert_eq!(p.get("stan").and_then(Value::as_str), Some("zatrzymane"));
+        let tura = "20261117-120000-abcdef";
+        let plik_tury = skrzynka_path(&w).unwrap().join("tura").join(format!("{tura}.jsonl"));
+        fs::create_dir_all(plik_tury.parent().unwrap()).unwrap();
+        fs::write(
+            &plik_tury,
+            "{\"typ\": \"delta\", \"tekst\": \"Ala\"}\n{\"typ\": \"narzedzie\", \"nazwa\": \"bash\"}\n{\"typ\": \"del",
+        )
+        .unwrap();
+        let (z, od) = ogon(&w, tura, 0).unwrap();
+        assert_eq!(z.len(), 2);
+        let mut f = fs::OpenOptions::new().append(true).open(&plik_tury).unwrap();
+        use std::io::Write;
+        write!(f, "ta\", \"tekst\": \" ma\"}}\n").unwrap();
+        let (z2, od2) = ogon(&w, tura, od).unwrap();
+        assert_eq!(z2, vec![json!({"typ": "delta", "tekst": " ma"})]);
+        assert_eq!(od2, plik_tury.metadata().unwrap().len() as i64);
+        assert_eq!(ogon(&w, "../../etc/passwd", 0).unwrap(), (Vec::new(), 0));
+        assert_eq!(rozmiar_tury(&w, tura), plik_tury.metadata().unwrap().len() as i64);
+        assert_eq!(rozmiar_tury(&w, "../../x"), -1);
+    }
+
+    #[test]
+    fn test_w_tle_i_pomocnicy() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let katalog = skrzynka_path(&w).unwrap().join("w-tle");
+        fs::create_dir_all(&katalog).unwrap();
+        let pid = std::process::id();
+        zapisz_json(&katalog.join(format!("{pid}.json")), &json!({"pid": pid, "opis": "wgranie 177", "od": 1}));
+        let tlo = w_tle(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(tlo.len(), 1);
+        assert_eq!(tlo[0].get("opis").and_then(Value::as_str), Some("wgranie 177"));
+        zapisz_json(&katalog.join("0.json"), &json!({"pid": 0, "opis": "x"}));
+        let tlo = w_tle(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(tlo.len(), 1);
+        assert!(!katalog.join("0.json").exists());
+        zapisz_json(
+            &katalog.join(format!("{pid}.json")),
+            &json!({"pid": pid, "opis": "Neon", "od": 2,
+                    "pomocnik": {"nazwa": "Neon: przegląd", "model": "gemini-4-neon", "poziom": "high", "narzedzie": "agy"}}),
+        );
+        let pom = pomocnicy(&w, &BrakZaleznosci).unwrap();
+        assert_eq!(pom.len(), 1);
+        assert_eq!(pom[0].get("nazwa").and_then(Value::as_str), Some("Neon: przegląd"));
+        assert_eq!(pom[0].get("model").and_then(Value::as_str), Some("gemini-4-neon"));
+        assert_eq!(pom[0].get("poziom").and_then(Value::as_str), Some("high"));
+        assert_eq!(pom[0].get("narzedzie").and_then(Value::as_str), Some("agy"));
+    }
+
+    #[test]
+    fn test_dzierzawa_z_pamieci() {
+        wyczysc_dzierzawy();
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        {
+            let mut mapa = DZIERZAWY.lock().unwrap();
+            mapa.insert(
+                w.sesja.clone(),
+                WpisLease {
+                    czas: 1000.0,
+                    wynik: Some(false),
+                    slad: None,
+                },
+            );
+        }
+        let wynik = dzierzawa(&w, 2.0, 1001.0, &mut || Ok(()), &BrakZaleznosci).unwrap();
+        assert_eq!(wynik, Some(false));
+        wyczysc_dzierzawy();
+        let _ = slad_sesji_public(&w, &BrakZaleznosci).unwrap();
+    }
+
+    #[test]
+    fn test_proces_tury_i_zatrzymaj() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        assert!(!proces_tury(&w, &Value::from(0), "", &mut || Ok(())).unwrap());
+        assert!(!proces_tury(&w, &Value::from("zle"), "", &mut || Ok(())).unwrap());
+        let z = ZStub {
+            stan: json!({"tura": {"id": "t", "pid": 123, "klucze": ["k1"]}}),
+            zyje: true,
+            proces_tury: true,
+            ..Default::default()
+        };
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        let ok = zatrzymaj(&w, Some("k1"), None, &mut nic, &z).unwrap();
+        assert!(ok);
+        let plik = skrzynka_path(&w).unwrap().join(PLIK_ZATRZYMAJ);
+        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        assert_eq!(d.get("id").and_then(Value::as_str), Some("t"));
+        assert_eq!(z.sygnaly.borrow().len(), 1);
+        assert_eq!(z.sygnaly.borrow()[0].0, 15);
+        let z = ZStub {
+            stan: json!({"tura": {"id": "t", "pid": 123, "klucze": ["k1"]}}),
+            zyje: true,
+            proces_tury: true,
+            rpc: Some(json!({"pid": 1, "skrzynka": 2})),
+            ..Default::default()
+        };
+        assert!(zatrzymaj(&w, Some("k1"), None, &mut nic, &z).unwrap());
+        assert_eq!(z.sygnaly.borrow().len(), 0);
+        assert!(zatrzymaj(&w, Some("k1"), Some("t"), &mut nic, &z).is_ok());
+        assert!(!zatrzymaj(&w, Some("k1"), Some("t"), &mut nic, &z).unwrap());
+        assert!(!zatrzymaj(&w, Some("k2"), None, &mut nic, &z).unwrap());
+    }
+
+    #[test]
+    fn test_nowa_tura_obudz_komendy() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let tura = nowa_tura();
+        assert!(pelna_tura(&tura));
+        obudz(&w).unwrap();
+        let budzik = skrzynka_path(&w).unwrap().join("nowe").join(BUDZIK);
+        assert!(budzik.exists());
+        assert!(fs::read_to_string(&budzik).unwrap().parse::<f64>().is_ok());
+        let kom = komendy_omp(&w);
+        assert_eq!(kom.len(), 1);
+        assert_eq!(kom[0].get("nazwa").and_then(Value::as_str), Some("compact"));
+        assert_eq!(kom[0].get("aliasy"), Some(&json!(["compress"])));
+        assert_eq!(nazwa_komendy("/compact", None).unwrap(), "compact");
+        assert_eq!(nazwa_komendy("compress", Some(&w)).unwrap(), "compact");
+        assert!(nazwa_komendy("reboot", Some(&w)).is_err());
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        let r = komenda(&w, "/compact", &json!("skup się"), "c1", &mut nic, &BrakZaleznosci).unwrap();
+        assert_eq!(r.get("nowy"), Some(&Value::Bool(true)));
+        let plik = skrzynka_path(&w).unwrap().join("komendy").join("c1.json");
+        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        assert_eq!(d.get("stan").and_then(Value::as_str), Some("kolejka"));
+        assert_eq!(d.get("argumenty").and_then(Value::as_str), Some("skup się"));
+        assert!(budzik.exists());
+        assert!(komendy_czekajace(&w).unwrap().iter().any(|p| p.ends_with("c1.json")));
+        assert_eq!(wynik_komendy(&w, "c1").unwrap().get("stan").and_then(Value::as_str), Some("kolejka"));
+        let zrobione = skrzynka_path(&w).unwrap().join("komendy").join("zrobione");
+        fs::create_dir_all(&zrobione).unwrap();
+        zapisz_json(
+            &zrobione.join("c1.json"),
+            &json!({"stan": "gotowe", "wynik": "ok", "blad": null,
+                    "kompresja": {"przed": 100, "po": 20, "procent": 1.0}}),
+        );
+        let wynik = wynik_komendy(&w, "c1").unwrap();
+        assert_eq!(wynik.get("stan").and_then(Value::as_str), Some("gotowe"));
+        assert_eq!(wynik.get("wynik").and_then(Value::as_str), Some("ok"));
+        assert_eq!(wynik.get("kompresja").and_then(|v| v.get("przed")).and_then(Value::as_i64), Some(100));
+        assert!(wynik_komendy(&w, "../x").is_err());
+    }
+
+    #[test]
+    fn test_komenda_wlasna_i_licznik() {
+        let k = Katalog::nowy();
+        let mut w = wpis_testowy(&k);
+        let polecenie = if cfg!(windows) {
+            vec!["cmd", "/C", "echo Otwarte"]
+        } else {
+            vec!["/bin/echo", "Otwarte"]
+        };
+        w.komendy_wpisu = json!({"kolejka": {"opis": "Otwarte polecenia", "polecenie": polecenie}});
+        let mut nic = || -> io::Result<()> { Ok(()) };
+        let r = komenda(&w, "/kolejka", &json!("ignorowane"), "k1", &mut nic, &BrakZaleznosci).unwrap();
+        assert_eq!(r.get("nowy"), Some(&Value::Bool(true)));
+        let wynik = wynik_komendy(&w, "k1").unwrap();
+        assert_eq!(wynik.get("stan").and_then(Value::as_str), Some("gotowe"));
+        assert_eq!(wynik.get("wynik").and_then(Value::as_str), Some("Otwarte"));
+        let _ = r;
+        assert_eq!(licznik(&w, &BrakZaleznosci), licznik_pusty_public());
+        let skrzynka = skrzynka_path(&w).unwrap();
+        zapisz_json(
+            &skrzynka.join(PLIK_LICZNIKA),
+            &json!({"model": "a/b", "okno": 1000, "kontekst": 10, "procent": 1.0,
+                    "myslenie": "high", "fast": true}),
+        );
+        let lic = licznik(&w, &BrakZaleznosci);
+        assert_eq!(lic.get("model").and_then(Value::as_str), Some("a/b"));
+        assert_eq!(lic.get("okno").and_then(Value::as_i64), Some(1000));
+        assert_eq!(lic.get("procent").and_then(Value::as_f64), Some(1.0));
+        assert_eq!(lic.get("myslenie").and_then(Value::as_str), Some("high"));
+        assert_eq!(lic.get("fast"), Some(&Value::Bool(true)));
+        fs::remove_file(skrzynka.join(PLIK_LICZNIKA)).unwrap();
+        let sesja = w.sesje.as_ref().unwrap().join(format!("2026_{}.jsonl", w.sesja));
+        let linia = json!({"type": "message", "id": "a", "parentId": null,
+                           "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5",
+                                       "usage": {"input": 10, "output": 20, "cacheRead": 100, "cacheWrite": 5,
+                                                 "cost": {"total": 0.25}}}});
+        fs::write(&sesja, serde_json::to_string(&linia).unwrap() + "\n").unwrap();
+        let lic = licznik(&w, &BrakZaleznosci);
+        assert_eq!(lic.get("model").and_then(Value::as_str), Some("anthropic/claude-sonnet-5"));
+        assert_eq!(lic.get("kontekst").and_then(Value::as_i64), Some(115));
+        assert_eq!(lic.get("okno").and_then(Value::as_i64), Some(0));
+        assert_eq!(lic.get("procent").and_then(Value::as_f64), Some(0.0));
     }
 }

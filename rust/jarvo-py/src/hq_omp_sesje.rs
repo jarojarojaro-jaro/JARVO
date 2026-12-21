@@ -263,6 +263,7 @@ impl WpisPy {
 impl WpisPy {
     #[new]
     #[pyo3(signature = (klucz, nazwa, skrzynka=None, sesje=None, sesja=String::new(), cwd=None, omp_arg=None, czat=String::new(), watek=String::new(), opis=String::new(), kolejnosc=99, potwierdzenia=false, zamykaj_bezczynna_min=0.0, pobierz_linki=None, przed_tura=None, na_start=None, komendy_wpisu=None, wiedza=None, tozsamosc=None, silniki=None, sekrety=None, konfig=None, blad=String::new()))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         klucz: String,
@@ -785,16 +786,10 @@ impl<'py> Kontekst<'py> {
     }
 
     fn obj_wpis(&self, obj: &Bound<'py, PyAny>) -> Result<WpisR, Blad> {
-        match obj.cast::<WpisPy>() {
-            Ok(w) => match w.borrow().do_rdzenia(self.py) {
-                Ok(w) => Ok(w),
-                Err(e) => {
-                    self.zapisz(e);
-                    Err(self.sentinel())
-                }
-            },
-            Err(_) => {
-                self.zapisz(PyTypeError::new_err("oczekiwano Wpis"));
+        match wpis_rdzen(obj) {
+            Ok(w) => Ok(w),
+            Err(e) => {
+                self.zapisz(e);
                 Err(self.sentinel())
             }
         }
@@ -1336,12 +1331,89 @@ fn z_kontekstem<'py, T>(
     }
 }
 
-fn wpis_rdzen(w: &Bound<'_, WpisPy>) -> PyResult<WpisR> {
+fn wpis_rdzen(w: &Bound<'_, PyAny>) -> PyResult<WpisR> {
     let py = w.py();
-    w.borrow().do_rdzenia(py)
+    if let Ok(wpis) = w.cast::<WpisPy>() {
+        return wpis.borrow().do_rdzenia(py);
+    }
+    let attr = |nazwa: &str| w.getattr(nazwa).ok();
+    let attr_str = |nazwa: &str| -> PyResult<Option<String>> {
+        match attr(nazwa) {
+            Some(v) => Ok(Some(v.str()?.to_string_lossy().into_owned())),
+            None => Ok(None),
+        }
+    };
+    let attr_path = |nazwa: &str| -> PyResult<Option<PathBuf>> {
+        match attr(nazwa) {
+            Some(v) if !v.is_none() => Ok(Some(sciezka_z(&v)?)),
+            _ => Ok(None),
+        }
+    };
+    let attr_lista = |nazwa: &str| -> PyResult<Vec<String>> {
+        match attr(nazwa) {
+            Some(v) if !v.is_none() => lista_stringow(&v),
+            _ => Ok(Vec::new()),
+        }
+    };
+    let attr_value = |nazwa: &str| -> PyResult<Value> {
+        match attr(nazwa) {
+            Some(v) if !v.is_none() => wartosc_py(&v),
+            _ => Ok(Value::Object(Map::new())),
+        }
+    };
+    let mut wynik = WpisR::nowy("", "");
+    wynik.klucz = attr_str("klucz")?.unwrap_or_default();
+    wynik.nazwa = attr_str("nazwa")?.unwrap_or_default();
+    wynik.skrzynka = attr_path("skrzynka")?;
+    wynik.sesje = attr_path("sesje")?;
+    wynik.sesja = attr_str("sesja")?.unwrap_or_default();
+    wynik.cwd = attr_path("cwd")?;
+    wynik.omp_arg = attr_lista("omp_arg")?;
+    wynik.czat = attr_str("czat")?.unwrap_or_default();
+    wynik.watek = attr_str("watek")?.unwrap_or_default();
+    wynik.opis = attr_str("opis")?.unwrap_or_default();
+    wynik.kolejnosc = match attr("kolejnosc") {
+        Some(v) => v
+            .extract::<i64>()
+            .or_else(|_| int_py_obj(&v))?,
+        None => 99,
+    };
+    wynik.potwierdzenia = match attr("potwierdzenia") {
+        Some(v) => v.is_truthy()?,
+        None => false,
+    };
+    wynik.zamykaj_bezczynna_min = match attr("zamykaj_bezczynna_min") {
+        Some(v) => v.extract::<f64>()?,
+        None => 0.0,
+    };
+    wynik.pobierz_linki = attr_lista("pobierz_linki")?;
+    wynik.przed_tura = attr_lista("przed_tura")?;
+    wynik.na_start = attr_lista("na_start")?;
+    wynik.komendy_wpisu = attr_value("komendy_wpisu")?;
+    wynik.wiedza = attr_value("wiedza")?;
+    wynik.tozsamosc = attr_value("tozsamosc")?;
+    wynik.silniki = attr_value("silniki")?;
+    if let Some(sek) = attr("sekrety") {
+        if sek.is_truthy()? {
+            let d = sek.cast::<PyDict>().map_err(|_| {
+                PyAttributeError::new_err(format!(
+                    "'{}' object has no attribute 'items'",
+                    sek.get_type().name()?.to_string_lossy()
+                ))
+            })?;
+            let mut lista = Vec::new();
+            for (k, v) in d.iter() {
+                lista.push((k.str()?.to_string_lossy().into_owned(), sciezka_z(&v)?));
+            }
+            wynik.sekrety = lista;
+        }
+    }
+    wynik.konfig = attr_path("konfig")?;
+    wynik.blad = attr_str("blad")?.unwrap_or_default();
+    Ok(wynik)
 }
 
-fn w_py_any(w: &Bound<'_, WpisPy>) -> Py<PyAny> {
+fn w_py_any(w: &Bound<'_, PyAny>) -> Py<PyAny> {
     w.clone().into_any().unbind()
 }
 
@@ -1449,7 +1521,7 @@ fn _sekrety_z<'py>(
 #[pyo3(signature = (w, dom=None))]
 fn odswiez_sekrety(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     dom: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let dom_p = opcjonalny_path(dom)?;
@@ -1459,13 +1531,13 @@ fn odswiez_sekrety(
     })?;
     if zmienione {
         let nowe = dict_sekretow(py, &rdzen_w.sekrety)?;
-        w.borrow_mut().sekrety = nowe;
+        w.setattr("sekrety", nowe)?;
     }
     Ok(())
 }
 
 #[pyfunction]
-fn odcisk_sekretow<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn odcisk_sekretow<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = rdzen::odcisk_sekretow(&rdzen_w);
     let elementy = wynik
@@ -1487,7 +1559,7 @@ fn odcisk_sekretow<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bou
 }
 
 #[pyfunction]
-fn env_sekretow<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyDict>> {
+fn env_sekretow<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let rdzen_w = wpis_rdzen(w)?;
     let d = PyDict::new(py);
     for (k, v) in rdzen::env_sekretow(&rdzen_w) {
@@ -1537,13 +1609,13 @@ fn program_omp(py: Python<'_>) -> PyResult<Option<String>> {
 }
 
 #[pyfunction]
-fn blokada_zajeta(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<bool> {
+fn blokada_zajeta(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<bool> {
     let rdzen_w = wpis_rdzen(w)?;
     rdzen::blokada_zajeta(&rdzen_w).map_err(|b| wyjatek(py, b))
 }
 
 #[pyfunction]
-fn _slad_sesji<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn _slad_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::slad_sesji_public(&rdzen_w, k)
@@ -1563,7 +1635,7 @@ fn _slad_sesji<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'
 
 #[pyfunction]
 #[pyo3(signature = (w, *, pamiec=0.0))]
-fn dzierzawa(py: Python<'_>, w: &Bound<'_, WpisPy>, pamiec: f64) -> PyResult<Option<bool>> {
+fn dzierzawa(py: Python<'_>, w: &Bound<'_, PyAny>, pamiec: f64) -> PyResult<Option<bool>> {
     let rdzen_w = wpis_rdzen(w)?;
     let teraz = teraz_monotonic(py)?;
     z_kontekstem(py, Some(w_py_any(w)), |k, p| {
@@ -1572,7 +1644,7 @@ fn dzierzawa(py: Python<'_>, w: &Bound<'_, WpisPy>, pamiec: f64) -> PyResult<Opt
 }
 
 #[pyfunction]
-fn czytaj_stan<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn czytaj_stan<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::czytaj_stan(&rdzen_w, k)
@@ -1584,7 +1656,7 @@ fn czytaj_stan<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'
 #[pyo3(signature = (w, **zmiany))]
 fn zapisz_stan<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     zmiany: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1611,7 +1683,7 @@ fn zyje(pid: &Bound<'_, PyAny>) -> bool {
 }
 
 #[pyfunction]
-fn log(py: Python<'_>, w: &Bound<'_, WpisPy>, tekst: &str) -> PyResult<()> {
+fn log(py: Python<'_>, w: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
     let rdzen_w = wpis_rdzen(w)?;
     rdzen::log(&rdzen_w, tekst).map_err(|b| wyjatek(py, b))
 }
@@ -1620,7 +1692,7 @@ fn log(py: Python<'_>, w: &Bound<'_, WpisPy>, tekst: &str) -> PyResult<()> {
 #[pyo3(signature = (w, pid, sig, kto, dlaczego, grupa=false))]
 fn sygnal(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     pid: &Bound<'_, PyAny>,
     sig: i64,
     kto: &str,
@@ -1652,7 +1724,7 @@ fn sygnal_konca(kod: &Bound<'_, PyAny>) -> Option<String> {
 #[pyo3(signature = (w, pid, od=0.0))]
 fn nadawca_sygnalu(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     pid: &Bound<'_, PyAny>,
     od: f64,
 ) -> PyResult<Option<String>> {
@@ -1662,7 +1734,7 @@ fn nadawca_sygnalu(
 }
 
 #[pyfunction]
-fn czekajace<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn czekajace<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let lista = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::czekajace(&rdzen_w, k)
@@ -1671,7 +1743,7 @@ fn czekajace<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py
 }
 
 #[pyfunction]
-fn plik_sesji<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn plik_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::plik_sesji(&rdzen_w, k)
@@ -1683,8 +1755,7 @@ fn plik_sesji<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'p
 }
 
 #[pyfunction]
-#[pyo3(signature = (w,))]
-fn ostatni_ruch_s(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<f64> {
+fn ostatni_ruch_s(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<f64> {
     let rdzen_w = wpis_rdzen(w)?;
     z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::ostatni_ruch_s(&rdzen_w, k)
@@ -1703,7 +1774,7 @@ fn terminal_w_tle(py: Python<'_>, pid: &Bound<'_, PyAny>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn _wybor_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn _wybor_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = rdzen::wybor_skrzynki_public(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     z_json(py, &wynik)
@@ -1712,7 +1783,7 @@ fn _wybor_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bou
 #[pyfunction]
 fn _zapisz_wybor(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     d: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1723,7 +1794,7 @@ fn _zapisz_wybor(
 }
 
 #[pyfunction]
-fn model_skrzynki(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<String> {
+fn model_skrzynki(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<String> {
     let rdzen_w = wpis_rdzen(w)?;
     rdzen::model_skrzynki(&rdzen_w).map_err(|b| wyjatek(py, b))
 }
@@ -1731,26 +1802,18 @@ fn model_skrzynki(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<String> {
 #[pyfunction]
 fn ustaw_model_skrzynki(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     model: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<()> {
     let rdzen_w = wpis_rdzen(w)?;
     let model_s = str_or_empty(model)?;
-    z_kontekstem_unit(py, w, |k, _p| {
+    z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::ustaw_model_skrzynki(&rdzen_w, &model_s, k)
     })
 }
 
-fn z_kontekstem_unit(
-    py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
-    f: impl FnOnce(&Kontekst<'_>, Przerwanie<'_>) -> Result<(), Blad>,
-) -> PyResult<()> {
-    z_kontekstem(py, Some(w_py_any(w)), f)
-}
-
 #[pyfunction]
-fn opcje_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn opcje_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = rdzen::opcje_skrzynki(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     z_json(py, &wynik)
@@ -1760,7 +1823,7 @@ fn opcje_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Boun
 #[pyo3(signature = (w, **zmiany))]
 fn ustaw_opcje_skrzynki<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     zmiany: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1792,7 +1855,7 @@ fn myslenie_z_argumentow(arg: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 #[pyfunction]
-fn argumenty_tury<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn argumenty_tury<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let lista = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::argumenty_tury(&rdzen_w, k)
@@ -1892,7 +1955,7 @@ fn _dolicz_usage(
 #[pyfunction]
 fn podsumowanie_sesji<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
@@ -1914,7 +1977,7 @@ fn _znak_skrzynki(pid: &Bound<'_, PyAny>) -> String {
 }
 
 #[pyfunction]
-fn silnik_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn silnik_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::silnik_skrzynki(&rdzen_w, k)
@@ -1926,7 +1989,7 @@ fn silnik_skrzynki<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bou
 #[pyo3(signature = (w, **zmiany))]
 fn zapisz_silnik<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     zmiany: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1940,7 +2003,7 @@ fn zapisz_silnik<'py>(
 #[pyfunction]
 fn ustaw_silnik<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     nazwa: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1952,7 +2015,7 @@ fn ustaw_silnik<'py>(
 }
 
 #[pyfunction]
-fn obce_tury<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn obce_tury<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = rdzen::obce_tury(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     lista_wartosci(py, &wynik)
@@ -1961,7 +2024,7 @@ fn obce_tury<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py
 #[pyfunction]
 fn konfig_silnika<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     nazwa: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1972,7 +2035,7 @@ fn konfig_silnika<'py>(
 #[pyo3(signature = (w, s=None))]
 fn proces_skrzynki<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     s: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -1990,7 +2053,7 @@ fn proces_skrzynki<'py>(
 }
 
 #[pyfunction]
-fn stan<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn stan<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let teraz = teraz_monotonic(py)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, p| {
@@ -2007,7 +2070,7 @@ fn _bez_tury(nowe: &Bound<'_, PyAny>, wynik: &Bound<'_, PyAny>) -> PyResult<Stri
 }
 
 #[pyfunction]
-fn w_tle<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn w_tle<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let lista = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::w_tle(&rdzen_w, k)
@@ -2016,7 +2079,7 @@ fn w_tle<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, Py
 }
 
 #[pyfunction]
-fn pomocnicy<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn pomocnicy<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let lista = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::pomocnicy(&rdzen_w, k)
@@ -2033,7 +2096,7 @@ fn _plik_klucza(py: Python<'_>, klucz: &Bound<'_, PyAny>) -> PyResult<String> {
 #[pyfunction]
 fn _znajdz<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     nazwa: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -2054,7 +2117,7 @@ fn _znajdz<'py>(
 #[pyo3(signature = (w, tekst, klucz, media=None, **dodatki))]
 fn wyslij<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     tekst: &Bound<'py, PyAny>,
     klucz: &Bound<'py, PyAny>,
     media: Option<&Bound<'py, PyAny>>,
@@ -2079,7 +2142,7 @@ fn wyslij<'py>(
 }
 
 #[pyfunction]
-fn _tura_trwa(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<bool> {
+fn _tura_trwa(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<bool> {
     let rdzen_w = wpis_rdzen(w)?;
     z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         rdzen::tura_trwa_public(&rdzen_w, k)
@@ -2087,7 +2150,7 @@ fn _tura_trwa(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn wycofaj(py: Python<'_>, w: &Bound<'_, WpisPy>, klucz: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn wycofaj(py: Python<'_>, w: &Bound<'_, PyAny>, klucz: &Bound<'_, PyAny>) -> PyResult<bool> {
     let rdzen_w = wpis_rdzen(w)?;
     let klucz_s = str_or_empty(Some(klucz))?;
     z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
@@ -2099,7 +2162,7 @@ fn wycofaj(py: Python<'_>, w: &Bound<'_, WpisPy>, klucz: &Bound<'_, PyAny>) -> P
 #[pyo3(signature = (w, tekst, klucz, media=None))]
 fn dopisz<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     tekst: &Bound<'py, PyAny>,
     klucz: &Bound<'py, PyAny>,
     media: Option<&Bound<'py, PyAny>>,
@@ -2120,7 +2183,7 @@ fn dopisz<'py>(
 #[pyfunction]
 fn przebieg<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     klucz: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -2136,7 +2199,7 @@ fn przebieg<'py>(
 #[pyo3(signature = (w, tura, od=0))]
 fn ogon<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     tura: Option<&Bound<'py, PyAny>>,
     od: i64,
 ) -> PyResult<Bound<'py, PyAny>> {
@@ -2154,7 +2217,7 @@ fn ogon<'py>(
 }
 
 #[pyfunction]
-fn rozmiar_tury(py: Python<'_>, w: &Bound<'_, WpisPy>, tura: &Bound<'_, PyAny>) -> PyResult<i64> {
+fn rozmiar_tury(py: Python<'_>, w: &Bound<'_, PyAny>, tura: &Bound<'_, PyAny>) -> PyResult<i64> {
     let rdzen_w = wpis_rdzen(w)?;
     let tura_s = str_or_empty(Some(tura))?;
     Ok(rdzen::rozmiar_tury(&rdzen_w, &tura_s))
@@ -2164,7 +2227,7 @@ fn rozmiar_tury(py: Python<'_>, w: &Bound<'_, WpisPy>, tura: &Bound<'_, PyAny>) 
 #[pyo3(signature = (w, pid, silnik=None))]
 fn proces_tury(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     pid: &Bound<'_, PyAny>,
     silnik: Option<&str>,
 ) -> PyResult<bool> {
@@ -2180,7 +2243,7 @@ fn proces_tury(
 #[pyo3(signature = (w, klucz=None, *, id_tury=None))]
 fn zatrzymaj(
     py: Python<'_>,
-    w: &Bound<'_, WpisPy>,
+    w: &Bound<'_, PyAny>,
     klucz: Option<&Bound<'_, PyAny>>,
     id_tury: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<bool> {
@@ -2204,13 +2267,13 @@ fn nowa_tura() -> String {
 }
 
 #[pyfunction]
-fn obudz(py: Python<'_>, w: &Bound<'_, WpisPy>) -> PyResult<()> {
+fn obudz(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<()> {
     let rdzen_w = wpis_rdzen(w)?;
     z_kontekstem(py, Some(w_py_any(w)), |k, _p| rdzen::obudz(&rdzen_w, k))
 }
 
 #[pyfunction]
-fn komendy_omp<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn komendy_omp<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     lista_wartosci(py, &rdzen::komendy_omp(&rdzen_w))
 }
@@ -2220,14 +2283,15 @@ fn komendy_omp<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'
 fn nazwa_komendy(
     py: Python<'_>,
     nazwa: &Bound<'_, PyAny>,
-    w: Option<&Bound<'_, WpisPy>>,
+    w: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<String> {
     let nazwa_s = str_or_empty(Some(nazwa))?;
     let rdzen_w = match w {
         Some(w) => Some(wpis_rdzen(w)?),
         None => None,
     };
-    z_kontekstem(py, w.map(w_py_any), |k, _p| {
+    let w_py = w.map(w_py_any);
+    z_kontekstem(py, w_py, |k, _p| {
         rdzen::nazwa_komendy(&nazwa_s, rdzen_w.as_ref(), k)
     })
 }
@@ -2235,7 +2299,7 @@ fn nazwa_komendy(
 #[pyfunction]
 fn komenda<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     nazwa: &Bound<'py, PyAny>,
     argumenty: &Bound<'py, PyAny>,
     klucz: &Bound<'py, PyAny>,
@@ -2251,7 +2315,7 @@ fn komenda<'py>(
 }
 
 #[pyfunction]
-fn komendy_czekajace<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn komendy_czekajace<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let lista = rdzen::komendy_czekajace(&rdzen_w).map_err(|b| wyjatek(py, b))?;
     lista_sciezek(py, &lista)
@@ -2260,7 +2324,7 @@ fn komendy_czekajace<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<B
 #[pyfunction]
 fn wynik_komendy<'py>(
     py: Python<'py>,
-    w: &Bound<'py, WpisPy>,
+    w: &Bound<'py, PyAny>,
     klucz: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
@@ -2270,7 +2334,7 @@ fn wynik_komendy<'py>(
 }
 
 #[pyfunction]
-fn licznik<'py>(py: Python<'py>, w: &Bound<'py, WpisPy>) -> PyResult<Bound<'py, PyAny>> {
+fn licznik<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
     let wynik = z_kontekstem(py, Some(w_py_any(w)), |k, _p| {
         Ok::<Value, Blad>(rdzen::licznik(&rdzen_w, k))
