@@ -164,6 +164,9 @@ impl Proces {
 }
 
 /// Otoczenie instalatora (`jarvo.instalator.Otoczenie`): zmienne procesu i dostęp do obiektu Pythona dla sąsiadów.
+/// Typ wywołania sprawdzającego sygnał Pythona (Ctrl+C daje `KeyboardInterrupt`).
+pub type Przerwanie<'a> = dyn FnMut() -> io::Result<()> + 'a;
+
 pub trait Otoczenie {
     fn env(&self) -> Result<Map<String, Value>, BladOd>;
     fn jako_any(&self) -> &dyn Any;
@@ -979,7 +982,7 @@ pub fn przodkowie(pid: i32, lista: &[Proces]) -> HashSet<i32> {
 
 // ---------------------------------------------------------------- dopasowanie ścieżek
 
-fn postaci(p: &Path) -> Vec<String> {
+pub fn postaci(p: &Path) -> Vec<String> {
     let mut wynik: HashSet<String> = HashSet::new();
     let abspath = system::abspath(p.as_os_str())
         .map(|x| x.to_string_lossy().into_owned())
@@ -1162,7 +1165,7 @@ pub fn procesy_jarva(
 // ---------------------------------------------------------------- usuwanie plików
 
 /// Windows: ścieżka z przedrostkiem `\\?\` (bez limitu MAX_PATH, np. node_modules w checkoucie Hermesa).
-fn dluga(p: &Path) -> String {
+pub fn dluga(p: &Path) -> String {
     let s = system::abspath(p.as_os_str())
         .map(|x| x.to_string_lossy().into_owned())
         .unwrap_or_else(|_| p.to_string_lossy().into_owned());
@@ -1176,7 +1179,7 @@ fn dluga(p: &Path) -> String {
     }
 }
 
-fn krotka(s: &str) -> String {
+pub fn krotka(s: &str) -> String {
     if let Some(bez) = s.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{bez}");
     }
@@ -1186,7 +1189,7 @@ fn krotka(s: &str) -> String {
     s.to_owned()
 }
 
-fn klucz(p: &Path) -> String {
+pub fn klucz(p: &Path) -> String {
     let dluga_sciezka = dluga(p);
     let skrocona = krotka(&dluga_sciezka);
     system::normcase(OsStr::new(&skrocona)).to_string_lossy().into_owned()
@@ -1396,17 +1399,17 @@ pub fn rozmiar_z(p: &Path, limit: i64) -> i64 {
 
 /// Pytanie do właściciela: wiązanie podaje strumienie Pythona (stderr i stdin).
 pub trait Pytanie {
-    fn wypisz(&mut self, tekst: &str);
-    fn czytaj(&mut self) -> String;
+    fn wypisz(&mut self, tekst: &str) -> Result<(), BladOd>;
+    fn czytaj(&mut self) -> Result<String, BladOd>;
 }
 
 /// Pytanie i odpowiedź bez końca wiersza (`linia.rstrip("\r\n")`).
-pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> String {
-    p.wypisz(tekst);
-    let linia = p.czytaj();
-    linia
+pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> Result<String, BladOd> {
+    p.wypisz(tekst)?;
+    let linia = p.czytaj()?;
+    Ok(linia
         .trim_end_matches(|z| z == '\r' || z == '\n')
-        .to_owned()
+        .to_owned())
 }
 
 /// `str(odp or "").strip().casefold() in TAK`.
@@ -1417,7 +1420,7 @@ pub fn czy_tak(odp: Option<&str>) -> bool {
 }
 
 #[cfg(windows)]
-fn cred_windows(usun: bool) -> bool {
+pub fn cred_windows(usun: bool) -> bool {
     let cel = win::szeroki(MAGAZYN_KLUCZA);
     if usun {
         // SAFETY: napis zakończony zerem.
@@ -1437,11 +1440,11 @@ fn cred_windows(usun: bool) -> bool {
 }
 
 #[cfg(not(windows))]
-fn cred_windows(_usun: bool) -> bool {
+pub fn cred_windows(_usun: bool) -> bool {
     false
 }
 
-fn magazyn_posix(
+pub fn magazyn_posix(
     usun: bool,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, BladOd> {
@@ -1998,14 +2001,14 @@ fn wpis_aplikacji_windows(_nazwa: &str) -> Option<Map<String, Value>> {
     None
 }
 
-fn wpis_aplikacji(nazwa: &str) -> Option<Map<String, Value>> {
+pub fn wpis_aplikacji(nazwa: &str) -> Option<Map<String, Value>> {
     if !WINDOWS {
         return None;
     }
     wpis_aplikacji_windows(nazwa)
 }
 
-fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
+pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
     if !WINDOWS {
         return Ok(());
     }
@@ -2977,7 +2980,7 @@ impl<'a> Przebieg<'a> {
         self.skan_i_koniec("odinstalowane")
     }
 
-    fn zgoda(&mut self) -> Result<bool, BladOd> {
+    pub fn zgoda(&mut self) -> Result<bool, BladOd> {
         if self.stan.tak {
             self.stan.usun_dane = self.stan.wszystko;
             return Ok(true);
@@ -3371,7 +3374,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    fn sprzatanie(&mut self) -> Result<(), BladOd> {
+    pub fn sprzatanie(&mut self) -> Result<(), BladOd> {
         if self.stan.na_pozniej.is_empty() {
             return Ok(());
         }
@@ -3456,7 +3459,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    fn skan_i_koniec(&mut self, wynik: &str) -> Result<i32, BladOd> {
+    pub fn skan_i_koniec(&mut self, wynik: &str) -> Result<i32, BladOd> {
         let u = self.stan.u.clone();
         let dane_zostaja = u.dane.exists() && !self.stan.usun_dane;
         let pomin = if self.stan.pomin.is_empty() {
@@ -4358,18 +4361,19 @@ mod testy {
             odpowiedz: String,
         }
         impl Pytanie for PytanieTest {
-            fn wypisz(&mut self, tekst: &str) {
+            fn wypisz(&mut self, tekst: &str) -> Result<(), BladOd> {
                 self.wypisane.push_str(tekst);
+                Ok(())
             }
-            fn czytaj(&mut self) -> String {
-                self.odpowiedz.clone()
+            fn czytaj(&mut self) -> Result<String, BladOd> {
+                Ok(self.odpowiedz.clone())
             }
         }
         let mut p = PytanieTest {
             wypisane: String::new(),
             odpowiedz: "tak\r\n".to_owned(),
         };
-        assert_eq!(pytaj_z("Pytanie? ", &mut p), "tak");
+        assert_eq!(pytaj_z("Pytanie? ", &mut p).unwrap(), "tak");
         assert_eq!(p.wypisane, "Pytanie? ");
         assert!(czy_tak(Some(" TAK ")));
         assert!(czy_tak(Some("y")));
