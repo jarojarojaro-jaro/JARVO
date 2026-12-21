@@ -733,26 +733,16 @@ pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String
         }
         let plik = klucz_sciezka(u);
         if plik.is_file() {
-            let ok_prawa = if cfg!(windows) {
-                true
-            } else {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::metadata(&plik)
-                        .map(|m| m.permissions().mode() & 0o077 == 0)
-                        .unwrap_or(false)
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if !fs::metadata(&plik).is_ok_and(|m| m.permissions().mode() & 0o077 == 0) {
+                    return Ok(None);
                 }
-                #[cfg(not(unix))]
-                {
-                    true
-                }
-            };
-            if ok_prawa {
-                let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
-                let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
-                return Ok(klucz_dobry(Some(pierwsza)));
             }
+            let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
+            let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
+            return Ok(klucz_dobry(Some(pierwsza)));
         }
         Ok(None)
     })();
@@ -800,60 +790,32 @@ fn z_d<T>(
 fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
-        use std::ptr;
-        #[repr(C)]
-        struct FilTime {
-            low: u32,
-            high: u32,
-        }
-        #[repr(C)]
-        struct CredentialW {
-            flags: u32,
-            typ: u32,
-            target_name: *mut u16,
-            comment: *mut u16,
-            last_written: FilTime,
-            credential_blob_size: u32,
-            credential_blob: *mut u8,
-            persist: u32,
-            attribute_count: u32,
-            attributes: *mut u8,
-            target_alias: *mut u16,
-            user_name: *mut u16,
-        }
-        #[link(name = "advapi32")]
-        unsafe extern "system" {
-            fn CredReadW(target: *const u16, typ: u32, flags: u32, credential: *mut *mut CredentialW) -> i32;
-            fn CredFree(buffer: *mut u8);
-        }
+        use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredFree, CredReadW};
         let cel: Vec<u16> = MAGAZYN.encode_utf16().chain(Some(0)).collect();
-        let mut wsk: *mut CredentialW = ptr::null_mut();
-        // SAFETY: wskazuje na napis szeroki zakonczony zerem i na wskaznik wyniku.
-        let ok = unsafe { CredReadW(cel.as_ptr(), 1, 0, &mut wsk) };
-        if ok == 0 || wsk.is_null() {
+        let mut wsk = std::ptr::null_mut();
+        // SAFETY: cel jest zakończony zerem, wsk to lokalny wskaźnik wyniku.
+        if unsafe { CredReadW(cel.as_ptr(), CRED_TYPE_GENERIC, 0, &mut wsk) } == 0 {
             return None;
         }
-        let dane = {
-            // SAFETY: wsk nie jest null, pochodzi z CredReadW i zyje do CredFree.
-            let c = unsafe { &*wsk };
-            if c.credential_blob.is_null() || c.credential_blob_size == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: blob ma podana dlugosc.
-                unsafe { std::slice::from_raw_parts(c.credential_blob, c.credential_blob_size as usize).to_vec() }
-            }
+        // SAFETY: po sukcesie CredReadW struktura i jej bufor są ważne do CredFree.
+        let c = unsafe { &*wsk };
+        let dane = if c.CredentialBlob.is_null() {
+            &[][..]
+        } else {
+            // SAFETY: rozmiar bufora w bajtach pochodzi z tej samej struktury.
+            unsafe { std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize) }
         };
-        // SAFETY: wsk pochodzi z CredReadW.
-        unsafe { CredFree(wsk.cast()) };
-        if dane.len() % 2 == 0 && dane.contains(&0) {
-            return Some(String::from_utf16_lossy(
-                &dane
-                    .chunks(2)
-                    .map(|p| u16::from_le_bytes([p[0], p[1]]))
-                    .collect::<Vec<_>>(),
-            ));
+        let tekst = if dane.len().is_multiple_of(2) && dane.contains(&0) {
+            char::decode_utf16(dane.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes))
+                .collect::<Result<String, _>>()
+                .ok()
+        } else {
+            None
         }
-        Some(String::from_utf8_lossy(&dane).into_owned())
+        .unwrap_or_else(|| String::from_utf8_lossy(dane).into_owned());
+        // SAFETY: wskaźnik zwrócony przez CredReadW zwalniamy raz po odczycie.
+        unsafe { CredFree(wsk.cast()) };
+        Some(tekst)
     }
     #[cfg(not(windows))]
     {

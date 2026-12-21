@@ -1404,9 +1404,12 @@ pub fn rejestr_czytaj(klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>,
         if kod != ERROR_SUCCESS {
             return Err(blad_rejestru(kod, klucz, nazwa));
         }
-        let jednostki: Vec<u16> = bufor
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        let jednostki: Vec<u16> = bufor[..dlugosc as usize]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
             .collect();
         let koniec = jednostki.iter().position(|&x| x == 0).unwrap_or(jednostki.len());
         Ok(Some((String::from_utf16_lossy(&jednostki[..koniec]), typ as i64)))

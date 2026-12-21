@@ -59,8 +59,10 @@ pub fn uruchom_w_zadaniu(proces: &std::process::Child) -> io::Result<std::os::wi
             return Err(io::Error::last_os_error());
         }
         let lista = OwnedHandle::from_raw_handle(lista);
-        let mut wpis = THREADENTRY32::default();
-        wpis.dwSize = mem::size_of::<THREADENTRY32>() as u32;
+        let mut wpis = THREADENTRY32 {
+            dwSize: mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
         wynik(Thread32First(lista.as_raw_handle(), &mut wpis))?;
         while wpis.th32OwnerProcessID != proces.id() {
             wpis.dwSize = mem::size_of::<THREADENTRY32>() as u32;
@@ -103,12 +105,12 @@ pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
         let mut bufor = vec![0usize; (n as usize).div_ceil(mem::size_of::<usize>())];
         let dane = bufor.as_mut_ptr().cast();
         wynik(GetTokenInformation(token.as_raw_handle(), TokenUser, dane, n, &mut n))?;
-        let mut wpis = EXPLICIT_ACCESS_W::default();
-        wpis.grfAccessMode = SET_ACCESS;
-        wpis.grfAccessPermissions = FILE_ALL_ACCESS;
-        if katalog {
-            wpis.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-        }
+        let mut wpis = EXPLICIT_ACCESS_W {
+            grfAccessMode: SET_ACCESS,
+            grfAccessPermissions: FILE_ALL_ACCESS,
+            grfInheritance: if katalog { SUB_CONTAINERS_AND_OBJECTS_INHERIT } else { 0 },
+            ..Default::default()
+        };
         wpis.Trustee.TrusteeForm = TRUSTEE_IS_SID;
         wpis.Trustee.TrusteeType = TRUSTEE_IS_USER;
         wpis.Trustee.ptstrName = (*dane.cast::<TOKEN_USER>()).User.Sid.cast();
@@ -133,6 +135,46 @@ pub fn chron(p: &Path, katalog: bool) -> io::Result<()> {
             Err(io::Error::from_raw_os_error(kod as i32))
         }
     }
+}
+
+/// Zmienia tylko atrybut odczytu na otwartym wpisie, bez ponownego rozwiązywania ścieżki.
+pub fn zdejmij_tylko_odczyt(plik: &File) -> io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle,
+    };
+    let atrybuty = plik.metadata()?.file_attributes();
+    if atrybuty & FILE_ATTRIBUTE_READONLY == 0 {
+        return Ok(());
+    }
+    let pozostale = atrybuty & !FILE_ATTRIBUTE_READONLY;
+    // Zero oznaczałoby „nie zmieniaj atrybutów”. Zerowe czasy pozostają bez zmian.
+    let info = FILE_BASIC_INFO {
+        FileAttributes: if pozostale == 0 {
+            FILE_ATTRIBUTE_NORMAL
+        } else {
+            pozostale
+        },
+        ..Default::default()
+    };
+    // SAFETY: otwarty uchwyt, wskaźnik i rozmiar odpowiadają klasie FileBasicInfo.
+    wynik(unsafe {
+        SetFileInformationByHandle(
+            plik.as_raw_handle(),
+            FileBasicInfo,
+            (&info as *const FILE_BASIC_INFO).cast(),
+            mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    })
+}
+
+pub fn ustaw_zapisywalne(p: &Path) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::FILE_WRITE_ATTRIBUTES;
+    let plik = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(p)?;
+    zdejmij_tylko_odczyt(&plik)
 }
 
 /// Napis szeroki zakończony zerem.

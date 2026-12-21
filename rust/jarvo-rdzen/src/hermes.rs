@@ -605,18 +605,14 @@ fn koncowka_ogon(ogon: &[String]) -> String {
     koncowka(&refs, 8)
 }
 
+#[cfg(windows)]
+use crate::system::windows::ustaw_zapisywalne;
+
+#[cfg(unix)]
 fn ustaw_zapisywalne(p: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(p)?;
-    let mut perms = meta.permissions();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        perms.set_mode(perms.mode() | 0o200);
-    }
-    #[cfg(windows)]
-    {
-        perms.set_readonly(false);
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = fs::symlink_metadata(p)?.permissions();
+    perms.set_mode(perms.mode() | 0o200);
     fs::set_permissions(p, perms)
 }
 

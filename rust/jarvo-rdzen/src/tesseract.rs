@@ -162,10 +162,7 @@ fn ustaw_do_zapisu(p: &Path) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        let meta = fs::metadata(p)?;
-        let mut uprawnienia = meta.permissions();
-        uprawnienia.set_readonly(false);
-        fs::set_permissions(p, uprawnienia)
+        system::windows::ustaw_zapisywalne(p)
     }
     #[cfg(not(any(unix, windows)))]
     {

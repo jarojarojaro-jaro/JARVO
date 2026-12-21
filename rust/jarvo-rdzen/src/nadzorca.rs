@@ -571,8 +571,10 @@ pub mod potoki {
             }
             // SAFETY: h jest poprawnym uchwytem zdarzenia zwróconym przez CreateEventW.
             let event = unsafe { OwnedHandle::from_raw_handle(h) };
-            let mut ov = OVERLAPPED::default();
-            ov.hEvent = event.as_raw_handle();
+            let ov = OVERLAPPED {
+                hEvent: event.as_raw_handle(),
+                ..Default::default()
+            };
             Ok(Operacja { ov, _event: event })
         }
     }
@@ -799,7 +801,7 @@ pub mod potoki {
 
         fn nowy_uchwyt(&self, pierwszy: bool) -> io::Result<OwnedHandle> {
             let sd = *self.sd.lock().unwrap_or_else(|e| e.into_inner());
-            let sa = (sd != 0).then(|| SECURITY_ATTRIBUTES {
+            let sa = (sd != 0).then_some(SECURITY_ATTRIBUTES {
                 nLength: mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
                 lpSecurityDescriptor: sd as *mut c_void,
                 bInheritHandle: 0,
@@ -1876,7 +1878,6 @@ pub enum WynikOdcisk {
 #[cfg(windows)]
 mod win_proc {
     use std::ffi::c_void;
-    use std::os::windows::ffi::OsStringExt;
 
     pub type Handle = *mut c_void;
     pub const INVALID_HANDLE: Handle = usize::MAX as Handle;
@@ -1924,11 +1925,6 @@ mod win_proc {
     pub fn nazwa_z_szerokiej(s: &[u16]) -> String {
         let koniec = s.iter().position(|&z| z == 0).unwrap_or(s.len());
         String::from_utf16_lossy(&s[..koniec])
-    }
-
-    pub fn z_szerokiej_os(s: &[u16]) -> std::ffi::OsString {
-        let koniec = s.iter().position(|&z| z == 0).unwrap_or(s.len());
-        std::ffi::OsString::from_wide(&s[..koniec])
     }
 }
 
@@ -2603,6 +2599,7 @@ pub fn panel_gotowy(adres: &str, dane: &Path, limit: f64) -> bool {
     panel_gotowy_z(adres, dane, limit, &BezPrzerwania).unwrap_or(false)
 }
 
+#[cfg(unix)]
 fn gniazdo_bramy(dane: &Path) -> Option<PathBuf> {
     let bezposrednie = dane.join("gateway.sock");
     if bezposrednie.exists() {

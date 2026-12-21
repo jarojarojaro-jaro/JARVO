@@ -1401,11 +1401,13 @@ mod testy {
         }
     }
 
+    #[cfg(unix)]
     struct FlotyTest {
         app_domyslny: PathBuf,
         lekki: Value,
     }
 
+    #[cfg(unix)]
     impl ZaleznosciFloty<Blad> for FlotyTest {
         fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, Blad> {
             katalog_kodu(u, &self.app_domyslny)
@@ -2377,7 +2379,7 @@ mod testy {
         assert!(logi.iter().any(|x| x == "Instalacja floty (pierwsza)"));
         assert!(logi.iter().any(|x| x == "  ▶ Katalogi floty"));
         let ust_plik = u.stan.join(USTAWIENIA_PROFILI);
-        let ust: Value = serde_json_parse(&fs::read_to_string(&ust_plik).unwrap());
+        let ust: Value = serde_json::from_slice(&fs::read(&ust_plik).unwrap()).unwrap();
         assert_eq!(ust["wersja"], json!(1));
         assert_eq!(ust["wszystkie"], klucze_wszystkich());
         let mut opcje2 = OpcjeFloty {
@@ -2418,10 +2420,6 @@ mod testy {
                 .iter()
                 .any(|x| x.contains("nie zna --bez-zrodla: buduję wszystkie skille"))
         );
-    }
-
-    fn serde_json_parse(tekst: &str) -> Value {
-        serde_json::from_str(tekst).unwrap()
     }
 
     #[cfg(unix)]

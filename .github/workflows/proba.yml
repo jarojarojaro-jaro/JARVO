@@ -48,6 +48,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Testy Rusta
+        if: ${{ !cancelled() }}
         run: cargo test --workspace
 
   modul:

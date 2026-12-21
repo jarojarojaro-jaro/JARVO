@@ -2653,7 +2653,7 @@ pub fn dyski_windows_core() -> Vec<PathBuf> {
         if let Some(w) = wolumin_windows_core(Path::new(&litera))
             && polecany(&w, "windows", false)
         {
-            wynik.push(PathBuf::from(system::pathlib(OsStr::new(&litera))));
+            wynik.push(system::pathlib(OsStr::new(&litera)));
         }
     }
     wynik
@@ -2762,9 +2762,7 @@ fn usun_plik_odpornie(p: &Path) -> io::Result<()> {
             }
             #[cfg(windows)]
             {
-                let mut perms = fs::metadata(p)?.permissions();
-                perms.set_readonly(false);
-                let _ = fs::set_permissions(p, perms);
+                let _ = system::windows::ustaw_zapisywalne(p);
             }
             fs::remove_file(p)
         }
