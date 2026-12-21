@@ -162,13 +162,7 @@ pub trait Http<E> {
     /// `(kod, treść JSON albo None)` albo `None`, gdy nikt nie odpowiada.
     fn zapytaj_http(&mut self, url: &str, czas: f64) -> Result<Option<(i64, Value)>, E>;
     /// Adresy panelu w sieci; domyślnie z ustawień.
-    fn adresy(
-        &mut self,
-        ust: &Value,
-        port: i64,
-        sciezka: &str,
-        bezposrednie: bool,
-    ) -> Result<Vec<String>, E> {
+    fn adresy(&mut self, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Result<Vec<String>, E> {
         Ok(crate::panel_siec::adresy(ust, port, sciezka, bezposrednie))
     }
 }
@@ -668,10 +662,7 @@ pub fn wazne_klucze_w(katalog: &Path, teraz: f64) -> i64 {
         let wygasa = match mapa.get("wygasa") {
             None => Some(0i128),
             Some(Value::Bool(b)) => Some(if *b { 1 } else { 0 }),
-            Some(Value::Number(n)) => n
-                .as_i64()
-                .map(i128::from)
-                .or_else(|| n.as_u64().map(i128::from)),
+            Some(Value::Number(n)) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
             Some(_) => None,
         };
         if wygasa.is_some_and(|w| w as f64 > teraz) {
@@ -1392,13 +1383,7 @@ mod testy {
             Ok(self.http_odp.clone())
         }
 
-        fn adresy(
-            &mut self,
-            ust: &Value,
-            port: i64,
-            sciezka: &str,
-            bezposrednie: bool,
-        ) -> Result<Vec<String>, Blad> {
+        fn adresy(&mut self, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Result<Vec<String>, Blad> {
             if let Some(lista) = &self.adresy_wynik {
                 return Ok(lista.clone());
             }
