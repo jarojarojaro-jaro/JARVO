@@ -1,15 +1,15 @@
 """Wejście Komputera natywnie (docs/NATYWNIE.md J04, J09): jedyna droga floty do przeglądarki Jarva.
 
-Rdzeń jest ten sam co w kontenerze (`infra/komputer/wejscie.py`: sesja MCP, kontrola protokołu, migawki tej sesji,
-świeża migawka przed działaniem na element, ukrywanie sekretów, dziennik bez treści, limit działań) i te same twarde
-zasady (`infra/komputer/zasady.py`) z zasadami natywnymi przed nimi (`zasady_natywne.py`). Inne jest pięć rzeczy:
-  - zamiast jednego ekranu na sesję naraz każde zadanie agenta (klucz ekranu sesji: rozmowa Hermesa, karta kanbana
-    albo sama sesja) ma własne okno przeglądarki (sterownik_cdp.okno_dla): sterownik dostaje każde wywołanie
-    z kluczem zadania, zasady oceniają kartę tego zadania, `window_id` cudzej karty to odmowa `cudze_okno`, a koniec
-    ostatniej sesji zadania zwalnia jego karty; dwa zadania pracują naraz i żadne nie widzi strony drugiego;
-  - kontekst zasad to KontekstCDP: element, punkt i fokus opisuje na żywo sterownik CDP (zamiast AT-SPI i X11);
-  - sterownik działa w tym samym procesie (sterownik_cdp.Sterownik), więc wiadomość MCP po ocenie idzie do niego
-    przez kolejkę sesji, a odpowiedź wraca tą samą drogą co w kontenerze (ukrywanie sekretów, migawki);
+Rdzeń wspólnych klas pochodzi z `infra/komputer/wejscie.py` (sesja MCP, kontrola protokołu, migawki tej sesji,
+świeża migawka przed działaniem na element, ukrywanie sekretów, dziennik bez treści, limit działań), a twarde
+zasady z `infra/komputer/zasady.py` z zasadami natywnymi przed nimi (`zasady_natywne.py`). Główne cechy:
+  - każde zadanie agenta (klucz ekranu sesji: rozmowa Hermesa, karta kanbana albo sama sesja) ma własne okno
+    przeglądarki (`sterownik_cdp.okno_dla`): sterownik dostaje każde wywołanie z kluczem zadania, zasady oceniają
+    kartę tego zadania, `window_id` cudzej karty to odmowa `cudze_okno`, a koniec ostatniej sesji zadania zwalnia
+    jego karty; dwa zadania pracują naraz i żadne nie widzi strony drugiego;
+  - kontekst zasad to KontekstCDP: element, punkt i fokus opisuje na żywo sterownik CDP;
+  - sterownik działa w tym samym procesie (`sterownik_cdp.Sterownik`), więc wiadomość MCP po ocenie idzie do niego
+    przez kolejkę sesji, a odpowiedź wraca tą samą drogą (ukrywanie sekretów, migawki);
   - kanały to potok nazwany z DACL właściciela albo gniazdo 0600 (komputer/kanal.py), a wznowienie po pauzie
     i polecenia usługi (stop, okno, wyczyść) wymagają tokenu właściciela z `<stan>/komputer/wlasciciel.klucz`
     (`jarvo komputer wznow`, HQ po zalogowaniu). Token przeczyta każdy proces właściciela, także agent z pełnym

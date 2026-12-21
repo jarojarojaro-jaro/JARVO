@@ -6,8 +6,8 @@ Rozmawia z wejściem Komputera przez gniazdo sterowania (`ster.sock`, docs/KOMPU
   oddaj      prośba do właściciela: pauza z powodem („kliknij Zapłać w oknie Komputera”). Komputer stoi, dopóki
              właściciel go nie wznowi (`jarvo komputer wznow`); krok robi w oknie Komputera na pulpicie serwera
              (VNC do pulpitu serwera, Tailscale).
-Wznowić agent nie może: wejście przepuszcza `wznow` tylko od właściciela (kontener: SO_PEERCRED; natywnie: token
-właściciela, którego narzędzie nie zna i nie wysyła).
+Wznowić agent nie może: wejście przepuszcza `wznow` tylko od właściciela (token właściciela, którego narzędzie
+nie zna i nie wysyła).
 
 Strony jak telefon (natywnie, sterownik CDP; docs/KOMPUTER.md §7): wtyczka rozmawia MCP z tym samym wejściem co
 computer_use, przez tę samą bramkę (`$HERMES_CUA_DRIVER_CMD mcp`), więc każde wywołanie oceniają te same twarde
@@ -27,9 +27,8 @@ nagrywa w pamięci tej rozmowy, a
                    każdym kroku), sprawdzając cel i adres po każdym kroku; krok, który nie pasuje, oddaje agentowi
                    z widokiem strony, a po jego kroku `odtworz` z `od` kończy i zapisuje poprawioną ścieżkę.
 Rozmowa trwa na sesję Hermesa (snapshot_id ostatniego `patrz` dokłada się do `kroki`) i kończy się po BEZCZYNNOSC s
-bez wywołań. Ekran: każde zadanie agenta (rozmowa Hermesa, karta kanbana) ma natywnie własne okno przeglądarki,
-a w kontenerze dostaje ekran jedno naraz (inne: `zajete` z tym, kto ma ekran, czasem do zwolnienia i miejscem
-w kolejce). Zadanie rozpoznaje wejście po kluczu: grupa ekranu procesu (JARVO_KOMPUTER_GRUPA, klucz z PID procesu:
+bez wywołań. Okno: każde zadanie agenta (rozmowa Hermesa, karta kanbana) ma własne okno przeglądarki.
+Zadanie rozpoznaje wejście po kluczu: grupa ekranu procesu (JARVO_KOMPUTER_GRUPA, klucz z PID procesu:
 pracownik karty kanbana dostaje otoczenie bramy Hermesa z jej kluczem, więc tu bierze własny; 16.11 dwie karty
 z kluczem bramy sterowały ekranem naraz), karta kanbana (JARVO_KOMPUTER_KARTA) i rozmowa (JARVO_KOMPUTER_ROZMOWA:
 skrót id sesji Hermesa). Bramki tej wtyczki dostają rozmowę wprost, a bramki computer_use przez `zwiaz_computer_use`:

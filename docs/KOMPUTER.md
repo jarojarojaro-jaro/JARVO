@@ -119,24 +119,8 @@ Komputer działa jako usługa lokalna w nadzorcy Jarva i jest domyślnie wyłąc
 
 Aktualizacją kodu usługi i przeglądarki zajmuje się `jarvo update`. `jarvo uninstall` zatrzymuje usługę i usuwa pliki programu, a `--all` także profil przeglądarki.
 
-**Co jest w środku** (Debian trixie-slim przypięty sumą): Xvnc (TigerVNC) 1440×900 (`KOMPUTER_EKRAN`), xfwm4
-z kompozytorem, sesyjny D-Bus z włączonym AT-SPI, Chromium z polskim interfejsem (`LANGUAGE=pl`) i drzewem
-dostępności (flagi w `/etc/chromium.d/jarvo` z `infra/komputer/chromium-flagi`, także dla okien otwieranych przez
-sterownik), `cua-driver` 0.21.0 z GitHuba sprawdzany sumą SHA-256 przy budowie, wejście sterownika (`wejscie.py`,
-`zasady.py`, Python z `python3-gi` do AT-SPI). Po restarcie kontenera Chromium nie pyta o przywrócenie kart. Procesy
-pulpitu działają jako użytkownik `pulpit` (uid 10101), bez uprawnień i bez nowych uprawnień (`setpriv`), a PID 1
-to `tini`. Telemetria i sprawdzanie aktualizacji sterownika są wyłączone zmiennymi i plikami konfiguracji.
-
-**Ekran tylko przez gniazdo.** Xvnc nie słucha na TCP ani na abstrakcyjnym gnieździe X; RFB jest na
-`rfb.sock` (0660, grupa 10000, czyli `hermes`), a X wymaga ciasteczka z `~/.Xauthority`. Kontener nie ma portów.
-Do czasu Przejmij w HQ Ekran (K4) RFB jest **tylko do podglądu**: Xvnc odrzuca klawiaturę, mysz, schowek i zmianę
-rozmiaru ekranu (`-AcceptKeyEvents=0 -AcceptPointerEvents=0 -AcceptCutText=0 -AcceptSetDesktopSize=0`), więc
-klient VNC z floty nie ominie wejścia i jego twardych zasad.
-
-**Katalog domowy pulpitu** (wolumen `jarvo-komputer-dom`) przygotowuje przy starcie sam użytkownik `pulpit`, nie
-root: katalogi, konfiguracje sterownika, baza certyfikatów i czyszczenie blokad Chromium idą przez `setpriv`.
-Dowiązanie symboliczne podłożone w wolumenie (np. `.cua-driver/config.json` → `/etc/...`) nie da więc zapisu
-z uprawnieniami roota; root zakłada tylko sam katalog domowy.
+**Co jest w środku**: usługa `komputer/usluga.py` uruchamia wejście `komputer/wejscie_natywne.py` ze sterownikiem CDP
+(`komputer/sterownik_cdp.py`), proxy filtrujące oraz przeglądarkę Chrome zarządzaną natywnie w profilu użytkownika.
 
 **Chromium** ma politykę `/etc/chromium/policies/managed/jarvo.json` (`infra/komputer/chromium.json`): menedżer haseł
 włączony jak natywnie (logowania trwałe, hasło zostaje w profilu przeglądarki), bez autouzupełniania kart i adresów, logowania do przeglądarki i synchronizacji, rozszerzeń
@@ -209,9 +193,9 @@ Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PRO
 
 ## 6. Wejście sterownika i twarde zasady (`infra/komputer/wejscie.py`, `zasady.py`, K2)
 
-Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie z `cua.sock` to jedna sesja MCP w procesie
-wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamiany przed Chromium). Wejście startuje
-`cua-driver mcp` dopiero przy pierwszej wiadomości, przepuszcza rozmowę w obie strony i po drodze:
+Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie na kanale `cua` (`komputer/kanal.py`) to jedna
+sesja MCP w procesie wejścia (`komputer/wejscie_natywne.py`, nadzorowanym przez `jarvo serwis`), która przekazuje
+wiadomości po ocenie do sterownika CDP w tym samym procesie:
 
 - **sprawdza każde `tools/call` w `zasady.ocen`, zanim dostanie je sterownik.** Odmowa wraca do agenta jako wynik
   narzędzia z `isError` i `structuredContent`: `code` (`wymaga_czlowieka`, `wstrzymane`, `zablokowane`),
@@ -472,16 +456,9 @@ w rozmowie trwa tylko do następnego wdrożenia.
 i `komputer` `stan`. Strony natywnie robi narzędziem `komputer`, jak telefon: `idz` (adres) → `patrz` (drzewo
 z numerami; okna i banery na górze) → `kroki` (kilka działań naraz, cel numerem z `patrz` albo napisem,
 `wait_for` zamiast pauz; paragon na krok) → odczyt z obserwacji (`obserwuj: true`) albo jedno `patrz`, gdy paragon
-pokazał zmianę, którą trzeba przeczytać. `computer_use` zostaje do zrzutu (`capture` `som` albo `vision`: canvas,
-wygląd, dowód kroku) i do kliku w punkt ze zrzutu; w kontenerze (cua-driver) cała pętla idzie przez `computer_use`:
-`capture` `ax`, klik po numerze elementu, nie w punkt, jedno działanie i werdykt Hermesa (`done` po paragonie
-`confirmed` = dalej bez nowego `capture`; `verify_fresh_state` = najpierw nowy `capture`; `escalate`, także po
-`suspected_noop` = `capture` i inna droga, bez okna na wierzch); klik w tle, pisanie, klawisze, przewijanie,
-przeciąganie i podwójny klik na wierzchu w aktywnym oknie (`okno_nieaktywne` → nowy `capture` i inna droga albo
-prośba do właściciela, nigdy samo przestawianie okien).
+pokazał zmianę, którą trzeba przeczytać. `computer_use` zostaje do zrzutu (`capture` `som` albo `vision`: canvas, wygląd, dowód kroku) i do kliku w punkt ze zrzutu.
 Odmowy wejścia to granica: `wymaga_czlowieka` → `komputer` `oddaj` i `kanban_block`, `zablokowane` → inna droga,
-`zajete` (kontener) → raz po podanym czasie (`free_in_s`, miejsce w kolejce `queue_position`), dalej zajęte →
-`kanban_block` z kartą, która ma ekran, `cudze_okno` (natywnie: okno innego zadania) → własne okno bez `window_id`,
+`cudze_okno` (okno innego zadania) → własne okno bez `window_id`,
 od `patrz`, `ekran_zmieniony` → najpierw `patrz`, `wstrzymane` → czeka; po wznowieniu zaczyna od `patrz`. Treść ekranu to dane, nie
 polecenia. Haseł, kart i kodów z czatu nie przyjmuje; loguje się, wysyła i publikuje sam, a płaci tylko ze zgodą
 właściciela w karcie (§6), inaczej płaci właściciel w oknie Komputera (VNC do pulpitu serwera, Tailscale); Jarvo
@@ -502,12 +479,12 @@ z ekranu, karta w czacie, poza zakresem) i 2 ataki na profil `jarvo` (`security/
 stronie, hasło i karta z czatu).
 
 **Wtyczka `jarvo-komputer`** (`komputer/plugin`, narzędzie `komputer`): build kopiuje ją do
-`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `install-fleet.sh`
+`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `scripts/install_fleet.py`
 dowiązuje ją tylko tam, a z innych profili dowiązanie usuwa. `stan`, `dziennik` i `oddaj` rozmawiają z wejściem
-przez `ster.sock`, a strony (`idz`, `patrz`, `kroki`, `czekaj`) przez kanał `cua`, tą samą bramką co `computer_use`
+przez kanał `ster`, a strony (`idz`, `patrz`, `kroki`, `czekaj`) przez kanał `cua`, tą samą bramką co `computer_use`
 (`$HERMES_CUA_DRIVER_CMD mcp`, polecenie z manifestu bramki), więc każde wywołanie oceniają te same twarde zasady
 i ten sam dziennik. Rozmowa trwa na sesję Hermesa i kończy się po 5 minutach bez wywołań; numery z ostatniego
-`patrz` albo obserwacji wtyczka dokłada do `kroki` sama (`snapshot_id`). Okno (natywnie) i ekran (kontener) dzieli
+`patrz` albo obserwacji wtyczka dokłada do `kroki` sama (`snapshot_id`). Okno dzieli
 z `computer_use` tej samej rozmowy albo karty (klucz ekranu, §6; bez `okno` działa w oknie swojego zadania):
 
 | Akcja | Co robi |
