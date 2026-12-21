@@ -1751,36 +1751,6 @@ pub fn lib_file_z(rel: &str, lib_root: &Path, kroje_domyslne: &Path, opcje: &[Op
     )
 }
 
-/// `lib_file` z opcjami z Pythonowego słownika (`root` z argumentu pozycyjnego, reszta z kwargów).
-pub fn lib_file_py(
-    rel: &str,
-    lib: &Path,
-    kroje_domyslne: &Path,
-    root: Option<&Path>,
-    kwargs: &Value,
-) -> Option<PathBuf> {
-    let mapa = kwargs.as_object();
-    let sciezka = |nazwa: &str| -> Option<PathBuf> {
-        let v = mapa?.get(nazwa)?;
-        if !prawdziwa_hq(v) {
-            return None;
-        }
-        match v {
-            Value::String(s) => Some(system::pathlib(OsStr::new(s))),
-            _ => None,
-        }
-    };
-    let opcje = [
-        root.map(Path::to_path_buf),
-        sciezka("jarvo_root"),
-        sciezka("kroje_root"),
-        sciezka("huashu_root"),
-        sciezka("silnikjava_root"),
-        sciezka("malarz_root"),
-    ];
-    lib_file_z(rel, lib, kroje_domyslne, &opcje)
-}
-
 /// `compose_message(text, attachments)`: wiadomość do agenta z listą załączników.
 pub fn compose_message(text: &str, attachments: &[String]) -> String {
     let text = system::py_strip(text);
@@ -1962,8 +1932,11 @@ pub fn uri_ro(path: &Path) -> Result<String, BladHq> {
         .map_err(|e| BladHq::Rdzen(Blad::systemu(e, &p)))?;
     let s = as_posix(&abs);
     let mut out = String::from(if cfg!(windows) { "file:///" } else { "file://" });
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~') {
+    for (i, b) in s.bytes().enumerate() {
+        if b.is_ascii_alphanumeric()
+            || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~')
+            || (cfg!(windows) && i == 1 && b == b':')
+        {
             out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));

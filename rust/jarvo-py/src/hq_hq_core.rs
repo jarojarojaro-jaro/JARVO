@@ -412,6 +412,13 @@ fn upload_target<'py>(
     sciezka_py(py, &p)
 }
 
+fn opcjonalna_sciezka(o: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
+    match o {
+        Some(w) if w.is_truthy()? => Ok(Some(sciezka_z(w)?)),
+        _ => Ok(None),
+    }
+}
+
 /// `file_entry(p, base)`: wpis pliku (załącznik, plik w rozmowie).
 #[pyfunction]
 #[pyo3(signature = (p, base=None))]
@@ -420,34 +427,36 @@ fn file_entry<'py>(
     p: &Bound<'py, PyAny>,
     base: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let bp = match base {
-        Some(b) if b.is_truthy()? => Some(sciezka_z(b)?),
-        _ => None,
-    };
+    let bp = opcjonalna_sciezka(base)?;
     let w = rdzen::file_entry(&sciezka_z(p)?, bp.as_deref()).map_err(|b| blad_hq_py(py, b))?;
     z_wartosc(py, &w)
 }
 
 /// `lib_file(rel, ...)`: plik biblioteki spod node_modules narzędzi albo modułów Wideografa.
 #[pyfunction]
-#[pyo3(signature = (rel, root=None, **kwargs))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma 7 parametrów: rel i 6 opcjonalnych ścieżek.
+#[pyo3(signature = (rel, root=None, jarvo_root=None, kroje_root=None, huashu_root=None, silnikjava_root=None, malarz_root=None))]
 fn lib_file<'py>(
     py: Python<'py>,
     rel: &str,
     root: Option<&Bound<'py, PyAny>>,
-    kwargs: Option<&Bound<'py, PyDict>>,
+    jarvo_root: Option<&Bound<'py, PyAny>>,
+    kroje_root: Option<&Bound<'py, PyAny>>,
+    huashu_root: Option<&Bound<'py, PyAny>>,
+    silnikjava_root: Option<&Bound<'py, PyAny>>,
+    malarz_root: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let (_, _, lib) = sciezki_danych(py)?;
     let kroje_dom = rdzen::kroje_root(&plik_wtyczki(py)?).map_err(|b| blad_hq_py(py, b))?;
-    let root = match root {
-        Some(o) if o.is_truthy()? => Some(sciezka_z(o)?),
-        _ => None,
-    };
-    let kw = kwargs
-        .map(|k| wartosc_py_hq(k.as_any()))
-        .transpose()?
-        .unwrap_or(Value::Null);
-    let wynik = rdzen::lib_file_py(rel, &lib, &kroje_dom, root.as_deref(), &kw);
+    let opcje = [
+        opcjonalna_sciezka(root)?,
+        opcjonalna_sciezka(jarvo_root)?,
+        opcjonalna_sciezka(kroje_root)?,
+        opcjonalna_sciezka(huashu_root)?,
+        opcjonalna_sciezka(silnikjava_root)?,
+        opcjonalna_sciezka(malarz_root)?,
+    ];
+    let wynik = rdzen::lib_file_z(rel, &lib, &kroje_dom, &opcje);
     Ok(match wynik {
         Some(p) => Some(sciezka_py(py, &p)?),
         None => None,
