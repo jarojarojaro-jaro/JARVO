@@ -1,4 +1,4 @@
-#!/opt/jarvo/venv/bin/python
+#!/usr/bin/env python3
 """Zapytanie do innego modelu z kont podłączonych w Jarvie, bez zmiany modelu agenta (12.12, właściciel: „to są dwa
 konta w Hermesie, czemu agent nie może skorzystać z innego modelu?”).
 
