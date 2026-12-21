@@ -1,13 +1,14 @@
 //! Wiązanie `jarvo.pobieracz`: pobieranie narzędzi z sumą sha256, pasek postępu i bezpieczne archiwa
 //! (jarvo-rdzen `pobieracz`).
 
+use std::io;
 use std::path::Path;
 
-use jarvo_rdzen::pobieracz as rdzen;
+use jarvo_rdzen::{Blad, pobieracz as rdzen};
 use pyo3::exceptions::{PyAttributeError, PyPermissionError, PyRuntimeError};
 use pyo3::prelude::*;
 
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Pobieranie narzędzi z przypiętą sumą sha256 (docs/NATYWNIE.md, c3 i L03): pasek postępu, \
                         wznawianie, suma przed rozpakowaniem, bezpieczne archiwa zip i tar, kroki manifestu po \
@@ -110,6 +111,147 @@ fn callback_postepu(obiekt: Py<PyAny>) -> impl FnMut(i64, i64, &str) -> Result<(
                 .map(|_| ())
                 .map_err(BladWywolania)
         })
+    }
+}
+
+/// Zamienia błąd `check_signals` na `io::Error` dla rdzenia i zapamiętuje wyjątek Pythona (Ctrl+C).
+fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
+    move || {
+        Python::attach(|py| py.check_signals()).map_err(|e| {
+            *zapamietany = Some(e);
+            io::Error::from(io::ErrorKind::Interrupted)
+        })
+    }
+}
+
+/// `pobieracz._Pasek`: pasek postępu dostępny z Pythona, z tymi samymi polami i metodami co w oryginale.
+#[pyclass(name = "_Pasek")]
+struct PyPasek {
+    stan: rdzen::Pasek,
+    wyjscie: PyWyjscie,
+    obiekt: Py<PyAny>,
+}
+
+#[pymethods]
+impl PyPasek {
+    #[new]
+    #[pyo3(signature = (nazwa, razem, start=0, wyjscie=None))]
+    fn new(
+        py: Python<'_>,
+        nazwa: String,
+        razem: Option<i64>,
+        start: i64,
+        wyjscie: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let obiekt = match wyjscie_z(wyjscie) {
+            Some(o) if o.bind(py).is_truthy()? => o,
+            _ => py.import("sys")?.getattr("stderr")?.unbind(),
+        };
+        let tty = match obiekt.bind(py).getattr("isatty") {
+            Ok(f) => f.call0().and_then(|w| w.is_truthy())?,
+            Err(e) if e.is_instance_of::<PyAttributeError>(py) => false,
+            Err(e) => return Err(e),
+        };
+        let stan = rdzen::Pasek::nowy_tty(nazwa, razem, start, tty);
+        Ok(PyPasek {
+            stan,
+            wyjscie: PyWyjscie::nowy(Some(obiekt.clone_ref(py))),
+            obiekt,
+        })
+    }
+
+    fn dodaj(&mut self, n: i64) -> PyResult<()> {
+        self.stan.dodaj(n, &mut self.wyjscie).map_err(|e| e.0)
+    }
+
+    #[pyo3(name = "_pisz")]
+    fn pisz(&mut self, koniec: bool) -> PyResult<()> {
+        self.stan.pisz(koniec, &mut self.wyjscie).map_err(|e| e.0)
+    }
+
+    fn koniec(&mut self) -> PyResult<()> {
+        self.stan.koniec(&mut self.wyjscie).map_err(|e| e.0)
+    }
+
+    #[getter]
+    fn nazwa(&self) -> String {
+        self.stan.nazwa().to_owned()
+    }
+
+    #[setter]
+    fn set_nazwa(&mut self, nazwa: String) {
+        self.stan.ustaw_nazwe(nazwa);
+    }
+
+    #[getter]
+    fn razem(&self) -> Option<i64> {
+        self.stan.razem()
+    }
+
+    #[setter]
+    fn set_razem(&mut self, razem: Option<i64>) {
+        self.stan.ustaw_razem(razem);
+    }
+
+    #[getter]
+    fn mam(&self) -> i64 {
+        self.stan.mam()
+    }
+
+    #[setter]
+    fn set_mam(&mut self, mam: i64) {
+        self.stan.ustaw_mam(mam);
+    }
+
+    #[getter]
+    fn wyjscie(&self, py: Python<'_>) -> Py<PyAny> {
+        self.obiekt.clone_ref(py)
+    }
+
+    #[setter]
+    fn set_wyjscie(&mut self, obiekt: &Bound<'_, PyAny>) {
+        self.wyjscie = PyWyjscie::nowy(Some(obiekt.clone().unbind()));
+        self.obiekt = obiekt.clone().unbind();
+    }
+
+    #[getter]
+    fn tty(&self) -> bool {
+        self.stan.tty()
+    }
+
+    #[setter]
+    fn set_tty(&mut self, tty: bool) {
+        self.stan.ustaw_tty(tty);
+    }
+
+    #[getter]
+    fn t0(&self) -> f64 {
+        self.stan.t0()
+    }
+
+    #[getter]
+    fn ostatni(&self) -> f64 {
+        self.stan.ostatni()
+    }
+
+    #[getter]
+    fn ostatni_proc(&self) -> i64 {
+        self.stan.ostatni_proc()
+    }
+
+    #[setter]
+    fn set_ostatni_proc(&mut self, ostatni_proc: i64) {
+        self.stan.ustaw_ostatni_proc(ostatni_proc);
+    }
+
+    #[getter]
+    fn start(&self) -> i64 {
+        self.stan.start()
+    }
+
+    #[setter]
+    fn set_start(&mut self, start: i64) {
+        self.stan.ustaw_start(start);
     }
 }
 
@@ -239,8 +381,16 @@ fn model_z(model: &Bound<'_, PyAny>) -> PyResult<rdzen::Model> {
 #[pyfunction]
 fn sha256_pliku(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(p)?;
-    let wynik = py.detach(|| rdzen::sha256_pliku(&p));
-    py_wynik(py, wynik)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::sha256_pliku(&p, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(w), _) => Ok(w),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`.
@@ -266,6 +416,7 @@ fn pobierz<'py>(
     let sha256 = sha256.to_owned();
     let wyjscie = wyjscie_z(wyjscie);
     let postep_obiekt = postep_z(postep);
+    let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let mut wyj = PyWyjscie::nowy(wyjscie);
         let mut cb = postep_obiekt.map(callback_postepu);
@@ -276,9 +427,23 @@ fn pobierz<'py>(
             proby,
             pasek,
         };
-        rdzen::pobierz(&url, &cel, &sha256, rozmiar, &opcje, &mut wyj, postep_arg)
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::pobierz(
+            &url,
+            &cel,
+            &sha256,
+            rozmiar,
+            &opcje,
+            &mut wyj,
+            postep_arg,
+            &mut przerwanie_cb,
+        )
     });
-    let wynik = wynik.map_err(|e| e.0)?;
+    let wynik = match (wynik, przerwanie) {
+        (Ok(w), _) => w,
+        (Err(_), Some(e)) => return Err(e),
+        (Err(e), None) => return Err(e.0),
+    };
     sciezka_py(py, &wynik)
 }
 
@@ -296,8 +461,23 @@ fn rozpakuj(
     let archiwum = sciezka_z(archiwum)?;
     let katalog = sciezka_z(katalog)?;
     let format = format.to_owned();
-    let wynik = py.detach(|| rdzen::rozpakuj(&archiwum, &katalog, &format, usun_poziom, nazwa.as_deref()));
-    py_wynik(py, wynik)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::rozpakuj(
+            &archiwum,
+            &katalog,
+            &format,
+            usun_poziom,
+            nazwa.as_deref(),
+            &mut przerwanie_cb,
+        )
+    });
+    match (wynik, przerwanie) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Kroki z manifestu po rozpakowaniu: `usun`, potem `zmien_nazwe`.
@@ -312,8 +492,16 @@ fn po_rozpakowaniu(
     let katalog = sciezka_z(katalog)?;
     let usun = lista_tekstow(usun)?;
     let zmien_nazwe = pary_tekstow(zmien_nazwe)?;
-    let wynik = py.detach(|| rdzen::po_rozpakowaniu(&katalog, &usun, &zmien_nazwe));
-    py_wynik(py, wynik)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::po_rozpakowaniu(&katalog, &usun, &zmien_nazwe, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Nazwa pliku z końcówki adresu, zdekodowana, bez zapytania.
@@ -339,13 +527,40 @@ fn _zamien<'py>(py: Python<'py>, z: &Bound<'py, PyAny>, na: &Bound<'py, PyAny>, 
     let windows = os.getattr("name")?.extract::<String>().is_ok_and(|n| n == "nt");
     // Podajemy oryginalne obiekty Pythona (np. PosixPath), bo `pathlib.Path` po podmianie `os.name` na „nt”
     // tworzyłby WindowsPath; `os.replace` przyjmuje ścieżki i napisy bez konwersji.
-    let mut podmien = |_z: &Path, _na: &Path| -> Result<(), BladWywolania> {
-        os.call_method1("replace", (z, na)).map(|_| ()).map_err(BladWywolania)
+    let mut przerwanie_err: Option<PyErr> = None;
+    let wynik = {
+        let mut przerwanie_cb = || -> io::Result<()> {
+            py.check_signals().map_err(|e| {
+                przerwanie_err = Some(e);
+                io::Error::from(io::ErrorKind::Interrupted)
+            })
+        };
+        let mut podmien = |_z: &Path, _na: &Path| -> Result<(), BladWywolania> {
+            os.call_method1("replace", (z, na)).map(|_| ()).map_err(BladWywolania)
+        };
+        let mut odmowa = |e: &BladWywolania| -> bool { e.0.is_instance_of::<PyPermissionError>(py) };
+        let mut czekaj = |s: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>| -> Result<(), BladWywolania> {
+            przerwanie().map_err(|e| BladWywolania(wyjatek(py, Blad::bez_sciezki(e))))?;
+            czas.call_method1("sleep", (s,)).map(|_| ()).map_err(BladWywolania)?;
+            przerwanie().map_err(|e| BladWywolania(wyjatek(py, Blad::bez_sciezki(e))))?;
+            Ok(())
+        };
+        rdzen::zamien_ponawiaj(
+            &z_path,
+            &na_path,
+            prob,
+            windows,
+            &mut podmien,
+            &mut odmowa,
+            &mut czekaj,
+            &mut przerwanie_cb,
+        )
     };
-    let mut odmowa = |e: &BladWywolania| -> bool { e.0.is_instance_of::<PyPermissionError>(py) };
-    let mut czekaj =
-        |s: f64| -> Result<(), BladWywolania> { czas.call_method1("sleep", (s,)).map(|_| ()).map_err(BladWywolania) };
-    rdzen::zamien_ponawiaj(&z_path, &na_path, prob, windows, &mut podmien, &mut odmowa, &mut czekaj).map_err(|e| e.0)
+    match (wynik, przerwanie_err) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(e)) => Err(e),
+        (Err(e), None) => Err(e.0),
+    }
 }
 
 /// Narzędzie z wpisu manifestu do `katalog_narzedzi/nazwa/<wersja bez dopisku budowy>`.
@@ -371,6 +586,7 @@ fn zainstaluj<'py>(
     let wersja = wersja.to_owned();
     let wyjscie = wyjscie_z(wyjscie);
     let postep_obiekt = postep_z(postep);
+    let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let mut wyj = PyWyjscie::nowy(wyjscie);
         let mut cb = postep_obiekt.map(callback_postepu);
@@ -381,9 +597,22 @@ fn zainstaluj<'py>(
             usun_archiwum,
             postep: postep_arg,
         };
-        rdzen::zainstaluj(&nazwa, &wersja, &wpis, &katalog_narzedzi, &pobrane, &mut opcje)
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::zainstaluj(
+            &nazwa,
+            &wersja,
+            &wpis,
+            &katalog_narzedzi,
+            &pobrane,
+            &mut opcje,
+            &mut przerwanie_cb,
+        )
     });
-    let wynik = wynik.map_err(|e| e.0)?;
+    let wynik = match (wynik, przerwanie) {
+        (Ok(w), _) => w,
+        (Err(_), Some(e)) => return Err(e),
+        (Err(e), None) => return Err(e.0),
+    };
     sciezka_py(py, &wynik)
 }
 
@@ -404,6 +633,7 @@ fn zainstaluj_model<'py>(
     let nazwa = nazwa.to_owned();
     let wyjscie = wyjscie_z(wyjscie);
     let postep_obiekt = postep_z(postep);
+    let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let mut wyj = PyWyjscie::nowy(wyjscie);
         let mut cb = postep_obiekt.map(callback_postepu);
@@ -414,9 +644,14 @@ fn zainstaluj_model<'py>(
             usun_archiwum: false,
             postep: postep_arg,
         };
-        rdzen::zainstaluj_model(&nazwa, &model, &katalog_modeli, &mut opcje)
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::zainstaluj_model(&nazwa, &model, &katalog_modeli, &mut opcje, &mut przerwanie_cb)
     });
-    let wynik = wynik.map_err(|e| e.0)?;
+    let wynik = match (wynik, przerwanie) {
+        (Ok(w), _) => w,
+        (Err(_), Some(e)) => return Err(e),
+        (Err(e), None) => return Err(e.0),
+    };
     sciezka_py(py, &wynik)
 }
 
@@ -471,8 +706,16 @@ fn _w_katalogu<'py>(
 #[pyfunction]
 fn _usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = sciezka_z(p)?;
-    let wynik = py.detach(|| rdzen::usun_drzewo(&p));
-    py_wynik(py, wynik)
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
+        rdzen::usun_drzewo(&p, &mut przerwanie_cb)
+    });
+    match (wynik, przerwanie) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(e)) => Err(e),
+        (Err(b), None) => Err(wyjatek(py, b)),
+    }
 }
 
 /// Wypełnia podmoduł `pobieracz`.
@@ -482,6 +725,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AGENT", rdzen::AGENT)?;
     m.add("DOWIAZANIE_MAX", rdzen::DOWIAZANIE_MAX)?;
     m.add("BladPobierania", py.get_type::<BladPobierania>())?;
+    m.add_class::<PyPasek>()?;
     m.add("os", py.import("os")?)?;
     m.add("time", py.import("time")?)?;
     m.add_function(wrap_pyfunction!(sha256_pliku, m)?)?;
