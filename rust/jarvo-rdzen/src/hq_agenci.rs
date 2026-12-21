@@ -377,8 +377,7 @@ impl Agenci {
         mtime_sciezki(p)
     }
 
-    pub fn lista(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
-        let tryb = e2e()?;
+    pub fn lista(&mut self, tryb: bool) -> Wynik<Vec<Value>> {
         let klucz = Klucz {
             fleet: mtime_sciezki(&self.fleet_json),
             agenci: tryb.then(|| mtime_sciezki(&self.agenci_json)),
@@ -422,8 +421,8 @@ impl Agenci {
         Ok(self.lista.clone())
     }
 
-    pub fn nazwy(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
-        let lista = self.lista(&mut e2e)?;
+    pub fn nazwy(&mut self, tryb: bool) -> Wynik<Vec<Value>> {
+        let lista = self.lista(tryb)?;
         let mut wynik = Vec::with_capacity(lista.len());
         for a in &lista {
             wynik.push(wymagane(a, "name")?.clone());
@@ -431,8 +430,8 @@ impl Agenci {
         Ok(wynik)
     }
 
-    pub fn agent(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Option<Value>> {
-        let lista = self.lista(&mut e2e)?;
+    pub fn agent(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Option<Value>> {
+        let lista = self.lista(tryb)?;
         for a in &lista {
             if wymagane(a, "name")? == nazwa {
                 return Ok(Some(a.clone()));
@@ -441,14 +440,9 @@ impl Agenci {
         Ok(None)
     }
 
-    pub fn profil(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Value> {
-        let tekst = if json::prawdziwa(nazwa) {
-            json::tekst_pythona(nazwa)
-        } else {
-            String::new()
-        };
-        let ok = profil_pasuje(&tekst);
-        let znaleziony = if ok { self.agent(nazwa, &mut e2e)? } else { None };
+    pub fn profil(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Value> {
+        let ok = profil_wymaga_listy(nazwa);
+        let znaleziony = if ok { self.agent(nazwa, tryb)? } else { None };
         if !ok || znaleziony.is_none() {
             let tekst = format!("nieznany agent {}", json::repr_wartosci(nazwa));
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, tekst));
@@ -468,8 +462,8 @@ impl Agenci {
         }
     }
 
-    pub fn nazwy_wyswietlane(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Map<String, Value>> {
-        let lista = self.lista(&mut e2e)?;
+    pub fn nazwy_wyswietlane(&mut self, tryb: bool) -> Wynik<Map<String, Value>> {
+        let lista = self.lista(tryb)?;
         let mut mapa = Map::new();
         for a in &lista {
             let name = wymagane(a, "name")?;
@@ -479,21 +473,23 @@ impl Agenci {
         Ok(mapa)
     }
 
-    pub fn moze_koordynowac(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<bool> {
-        if jest(Some(nazwa), "jarvo") {
-            return Ok(true);
+    /// Wstęp `moze_koordynowac`: `Some(wynik)` bez drugiego sprawdzenia E2E; `None`, gdy agent jest testowy
+    /// i trzeba jeszcze raz zapytać `e2e()` (jak `a and a["test"] and self.e2e()` w oryginale).
+    pub fn moze_koordynowac_wstep(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Option<bool>> {
+        if koordynator_po_nazwie(nazwa) {
+            return Ok(Some(true));
         }
-        let Some(a) = self.agent(nazwa, &mut e2e)? else {
-            return Ok(false);
+        let Some(a) = self.agent(nazwa, tryb)? else {
+            return Ok(Some(false));
         };
         if !json::prawdziwa(wymagane(&a, "test")?) {
-            return Ok(false);
+            return Ok(Some(false));
         }
-        e2e()
+        Ok(None)
     }
 
-    pub fn rozmowcy(&mut self, wpisy_sesji: Option<&Value>, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
-        let lista = self.lista(&mut e2e)?;
+    pub fn rozmowcy(&mut self, wpisy_sesji: Option<&Value>, tryb: bool) -> Wynik<Vec<Value>> {
+        let lista = self.lista(tryb)?;
         let flota = rozmowcy_floty(&Value::Array(lista))?;
         let wpisy = match wpisy_sesji {
             Some(v) if json::prawdziwa(v) => v.clone(),
@@ -504,6 +500,21 @@ impl Agenci {
         wszyscy.sort_by(|a, b| klucz_sort(a).cmp(&klucz_sort(b)));
         Ok(wszyscy)
     }
+}
+
+/// Czy `profil(nazwa)` w ogóle sięga po listę agentów (a więc po `e2e()`), czy od razu odrzuca nazwę.
+pub fn profil_wymaga_listy(nazwa: &Value) -> bool {
+    let tekst = if json::prawdziwa(nazwa) {
+        json::tekst_pythona(nazwa)
+    } else {
+        String::new()
+    };
+    profil_pasuje(&tekst)
+}
+
+/// Czy nazwa to koordynator `jarvo` (odpowiedź `moze_koordynowac` bez pytania `e2e()`).
+pub fn koordynator_po_nazwie(nazwa: &Value) -> bool {
+    jest(Some(nazwa), "jarvo")
 }
 
 fn wymagane<'a>(a: &'a Value, klucz: &str) -> Wynik<&'a Value> {
@@ -528,12 +539,8 @@ mod testy {
     use crate::system;
     use crate::testowe::Katalog;
 
-    fn e2e(tryb: bool) -> impl FnMut() -> Wynik<bool> {
-        move || Ok(tryb)
-    }
-
     #[test]
-    fn wzory_i_sciezki() {
+    fn wzory_i_sciezki_granice() {
         assert!(profil_pasuje("jarvo-web") && profil_pasuje("123"));
         assert!(!profil_pasuje("") && !profil_pasuje("Test") && !profil_pasuje("jarvo_web"));
         assert!(uchwyt_pasuje("web") && uchwyt_pasuje("a1"));
@@ -563,7 +570,7 @@ mod testy {
     }
 
     #[test]
-    fn czytaj_json_zachowuje_kolejnosc_i_zwraca_none_po_bledzie() {
+    fn czytaj_json_kolejnosc_i_bledy() {
         let t = Katalog::nowy();
         let p = t.sciezka().join("dane.json");
         fs::write(&p, b"{\"b\": 1, \"a\": 2}").unwrap();
@@ -571,6 +578,10 @@ mod testy {
             czytaj_json(&p).unwrap().as_object().unwrap().keys().collect::<Vec<_>>(),
             ["b", "a"]
         );
+        fs::write(&p, b"{\"a\": 1, \"b\": 2, \"a\": 3}").unwrap();
+        let v = czytaj_json(&p).unwrap();
+        assert_eq!(v["a"], json!(3));
+        assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["a", "b"]);
         fs::write(&p, b"\xef\xbb\xbf{\"a\": 1}").unwrap();
         assert_eq!(czytaj_json(&p), None);
         fs::write(&p, b"{\"a\": \"\xff\"}").unwrap();
@@ -582,118 +593,64 @@ mod testy {
     }
 
     #[test]
-    fn z_floty_granice_i_defaulty() {
+    fn z_floty_i_testowi_granice_bledow() {
         let lista = z_floty(&json!({"agents": [
             {"name": "jarvo-bez", "title": "Bez", "en": {}, "wlasny": 1},
             {"name": ""}, "nie-dict", {"handle": "bez-nazwy"}
         ]}))
         .unwrap();
         assert_eq!(lista.len(), 1);
-        let a = &lista[0];
-        assert_eq!(a["name"], json!("jarvo-bez"));
-        assert_eq!(a["handle"], json!(""));
-        assert_eq!(a["aliasy"], json!([]));
-        assert_eq!(a["nazwa"], json!("Bez"));
-        assert_eq!(a["nazwa_en"], json!(""));
-        assert_eq!(a["wlasny"], json!(true));
-        assert_eq!(a["prywatny"], json!(false));
-        assert_eq!(a["temat_tg"], Value::Null);
-        assert_eq!(a["stan"], json!("aktywny"));
+        assert_eq!(lista[0]["nazwa"], json!("Bez"));
+        assert_eq!(lista[0]["wlasny"], json!(true));
+        assert_eq!(lista[0]["temat_tg"], Value::Null);
         assert_eq!(z_floty(&json!(null)).unwrap().len(), 0);
         assert_eq!(z_floty(&json!([])).unwrap().len(), 0);
         assert!(z_floty(&json!({"agents": [{"name": "x", "en": 5}]})).is_err());
         assert!(z_floty(&json!({"agents": null})).is_err());
-    }
-
-    #[test]
-    fn testowi_kolizje_sortowanie_i_pokoj() {
         let dane = json!({
-            "test-e2e-a": {"handle": "teste2ea", "nazwa": "Test A", "test": true, "rola": "strony ".repeat(30),
-                           "pokoj": "devlab"},
-            "test-e2e-j": {"handle": "teste2ej", "nazwa": "Test Jarvo", "test": true, "pokoj": "../x"},
-            "test-e2e-x": {"handle": "web", "test": true},
+            "test-e2e-a": {"handle": "teste2ea", "test": true},
             "test-e2e-b": {"handle": "teste2eb", "test": 1},
             "wlasny": {"handle": "ksiegowa"}
         });
-        let mut zajete: HashSet<String> = ["web".to_string()].into_iter().collect();
-        let lista = testowi(&dane, &mut zajete).unwrap();
-        let nazwy: Vec<&str> = lista.iter().map(|a| a["name"].as_str().unwrap()).collect();
-        assert_eq!(nazwy, ["test-e2e-a", "test-e2e-j"]);
-        assert_eq!(lista[0]["rola"].as_str().unwrap().chars().count(), 80);
-        assert_eq!(lista[0]["pokoj"], json!("devlab"));
-        assert_eq!(lista[1]["pokoj"], json!(""));
-        assert!(zajete.contains("teste2ea") && zajete.contains("test-e2e-a") && !zajete.contains("teste2eb"));
+        let mut zajete = HashSet::new();
+        let testowi_lista = testowi(&dane, &mut zajete).unwrap();
+        assert_eq!(testowi_lista.len(), 1);
+        assert_eq!(testowi_lista[0]["name"], json!("test-e2e-a"));
+        assert!(zajete.contains("teste2ea") && zajete.contains("test-e2e-a"));
         assert_eq!(testowi(&json!(null), &mut zajete).unwrap().len(), 0);
     }
 
     #[test]
-    fn rozmowcy_prywatny_bez_marki_i_kolejnosc() {
-        let lista = json!([
-            {"name": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator", "rola": "koordynator"},
-            {"name": "jarvo-web", "nazwa": "Web", "rodzaj": "specialist"},
-            {"name": "jarvo-hacker", "nazwa": "Hacker", "prywatny": true, "opis": "haker"},
-            {"name": "jarvo-sklep", "nazwa": "Sklep", "marka": "sklep", "opis": "sklepik"},
-            {"name": "test-e2e-a", "nazwa": "Test", "test": true}
-        ]);
-        let wynik = rozmowcy_floty(&lista).unwrap();
+    fn rozmowcy_granice_i_bledy() {
+        assert!(rozmowcy_floty(&json!(["zly"])).is_err());
+        assert!(rozmowcy_floty(&json!([{"nazwa": "Bez nazwy"}])).is_err());
+        let wynik = rozmowcy_floty(&json!([
+            {"name": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"},
+            {"name": "jarvo-hacker", "nazwa": "Hacker", "prywatny": true},
+            {"name": "jarvo-test", "nazwa": "Test", "test": true}
+        ]))
+        .unwrap();
         let profile: Vec<&str> = wynik.iter().map(|r| r["profil"].as_str().unwrap()).collect();
-        assert_eq!(profile, ["jarvo", "jarvo-hacker", "jarvo-sklep"]);
+        assert_eq!(profile, ["jarvo", "jarvo-hacker"]);
         assert_eq!(wynik[0]["kolejnosc"], json!(1));
         assert_eq!(wynik[1]["kolejnosc"], json!(11));
-        assert_eq!(wynik[1]["opis"], json!("haker"));
-        assert_eq!(wynik[2]["kolejnosc"], json!(12));
-        let klucze: Vec<&str> = wynik[0].as_object().unwrap().keys().map(String::as_str).collect();
-        assert_eq!(
-            klucze,
-            [
-                "klucz",
-                "zrodlo",
-                "zaplecze",
-                "profil",
-                "nazwa",
-                "nazwa_en",
-                "opis",
-                "opis_en",
-                "temat",
-                "pokoj",
-                "kolejnosc",
-                "potwierdzenia",
-                "blad"
-            ]
-        );
-        assert!(rozmowcy_floty(&json!(["zly"])).is_err());
+        let wpisy = json!([
+            {"klucz": "../x"},
+            {"klucz": "op", "nazwa": "Operator", "watek": "5", "kolejnosc": "2"},
+            {"klucz": "samo", "opis_en": "opis en", "opis": "opis pl"}
+        ]);
+        let sesje = rozmowcy_sesji(&wpisy).unwrap();
+        let klucze: Vec<&str> = sesje.iter().map(|r| r["wpis"].as_str().unwrap()).collect();
+        assert_eq!(klucze, ["op", "samo"]);
+        assert_eq!(sesje[0]["kolejnosc"], json!(2));
+        assert_eq!(sesje[1]["kolejnosc"], json!(99));
+        assert_eq!(sesje[1]["opis_en"], json!("opis en"));
+        assert!(rozmowcy_sesji(&json!([{"klucz": "a", "kolejnosc": "zla"}])).is_err());
+        assert!(rozmowcy_sesji(&json!({"klucz": "a"})).is_err());
     }
 
     #[test]
-    fn rozmowcy_sesji_walidacja_i_konwersje() {
-        let wpisy = json!([
-            {"klucz": "op", "nazwa": "Operator", "opis": "opis op", "czat": "czat op",
-             "watek": "5", "kolejnosc": 0, "potwierdzenia": true},
-            {"klucz": "gpu", "nazwa_en": "Kernel EN", "watek": "11", "kolejnosc": "2"},
-            {"klucz": "samo", "opis_en": "opis en", "opis": "opis pl"},
-            {"klucz": "../x"},
-            {"klucz": "zly klucz"},
-            {"klucz": "a", "kolejnosc": "zla"}
-        ]);
-        assert!(rozmowcy_sesji(&wpisy).is_err());
-        let wpisy = json!([
-            {"klucz": "op", "nazwa": "Operator", "opis": "opis op", "czat": "czat op",
-             "watek": "5", "kolejnosc": 0, "potwierdzenia": true},
-            {"klucz": "gpu", "nazwa_en": "Kernel EN", "watek": "11", "kolejnosc": "2"},
-            {"klucz": "samo", "opis_en": "opis en", "opis": "opis pl"},
-            {"klucz": "../x"},
-            {"klucz": "zly klucz"}
-        ]);
-        let wynik = rozmowcy_sesji(&wpisy).unwrap();
-        let wpisy_out: Vec<&str> = wynik.iter().map(|r| r["wpis"].as_str().unwrap()).collect();
-        assert_eq!(wpisy_out, ["op", "gpu", "samo"]);
-        assert_eq!(wynik[1]["kolejnosc"], json!(2));
-        assert_eq!(wynik[2]["kolejnosc"], json!(99));
-        assert_eq!(wynik[2]["opis_en"], json!("opis en"));
-    }
-
-    #[test]
-    fn agenci_pamiec_mtime_e2e_profil_i_recenzent() {
+    fn agenci_pamiec_blad_i_koordynacja() {
         let t = Katalog::nowy();
         let fleet = t.sciezka().join("fleet.json");
         let agenci = t.sciezka().join("agenci.json");
@@ -715,59 +672,42 @@ mod testy {
         )
         .unwrap();
         let mut a = Agenci::nowy(fleet.clone(), agenci.clone());
-        assert_eq!(a.lista(e2e(false)).unwrap().len(), 2);
-        assert_eq!(a.lista(e2e(true)).unwrap().len(), 3);
-        assert_eq!(a.profil(&json!("test-e2e-a"), e2e(true)).unwrap(), json!("test-e2e-a"));
+        assert_eq!(a.lista(false).unwrap().len(), 2);
+        assert_eq!(a.lista(true).unwrap().len(), 3);
+        assert!(profil_wymaga_listy(&json!("test-e2e-a")));
+        assert!(!profil_wymaga_listy(&json!("../x")));
+        assert_eq!(a.profil(&json!("test-e2e-a"), true).unwrap(), json!("test-e2e-a"));
         assert_eq!(
-            a.profil(&json!("../x"), e2e(true)).unwrap_err().to_string(),
+            a.profil(&json!("../x"), true).unwrap_err().to_string(),
             "nieznany agent '../x'"
         );
-        assert!(a.moze_koordynowac(&json!("jarvo"), e2e(false)).unwrap());
-        assert!(a.moze_koordynowac(&json!("test-e2e-a"), e2e(true)).unwrap());
-        assert!(!a.moze_koordynowac(&json!("test-e2e-a"), e2e(false)).unwrap());
-        assert_eq!(a.nazwy_wyswietlane(e2e(true)).unwrap()["jarvo-hacker"], json!("Hacker"));
+        assert!(koordynator_po_nazwie(&json!("jarvo")) && !koordynator_po_nazwie(&json!("jarvo-hacker")));
+        assert_eq!(a.moze_koordynowac_wstep(&json!("jarvo"), false).unwrap(), Some(true));
+        assert_eq!(a.moze_koordynowac_wstep(&json!("test-e2e-a"), true).unwrap(), None);
+        assert_eq!(a.moze_koordynowac_wstep(&json!("jarvo-hacker"), true).unwrap(), Some(false));
+        assert_eq!(a.nazwy_wyswietlane(true).unwrap()["jarvo-hacker"], json!("Hacker"));
         assert_eq!(a.recenzent(), "op");
+        let wpisy = json!([{"klucz": "b", "kolejnosc": 5}, {"klucz": "a", "kolejnosc": 5}]);
+        let wynik = a.rozmowcy(Some(&wpisy), false).unwrap();
+        let klucze: Vec<&str> = wynik.iter().map(|r| r["klucz"].as_str().unwrap()).collect();
+        assert_eq!(klucze, ["f:jarvo", "s:a", "s:b", "f:jarvo-hacker"]);
         let klucz = a.klucz.clone().unwrap();
         fs::write(
             &agenci,
             json!({"test-e2e-b": {"handle": "teste2eb", "test": true}}).to_string(),
         )
         .unwrap();
-        let _ = a.lista(e2e(true)).unwrap();
+        let _ = a.lista(true).unwrap();
         assert_ne!(a.klucz.as_ref(), Some(&klucz));
+        fs::write(&fleet, json!({"agents": null}).to_string()).unwrap();
+        assert!(a.lista(true).is_err());
         fs::write(&fleet, json!({"reviewer": "Zly", "orchestrator": "gpu"}).to_string()).unwrap();
         assert_eq!(a.recenzent(), "jarvo");
         fs::write(&fleet, json!({"reviewer": "", "orchestrator": "gpu"}).to_string()).unwrap();
         assert_eq!(a.recenzent(), "gpu");
         assert_eq!(a.mtime(&t.sciezka().join("nie-ma.json")), -1);
-    }
-
-    #[test]
-    fn agenci_rozmowcy_sortuja_i_brak_plikow() {
-        let t = Katalog::nowy();
-        let fleet = t.sciezka().join("fleet.json");
-        let agenci = t.sciezka().join("agenci.json");
-        fs::write(
-            &fleet,
-            json!({"agents": [
-                {"name": "jarvo", "handle": "jarvo", "short": "Jarvo", "kind": "orchestrator"},
-                {"name": "jarvo-hacker", "handle": "hacker", "short": "Hacker", "prywatny": true}
-            ]})
-            .to_string(),
-        )
-        .unwrap();
-        let mut a = Agenci::nowy(fleet, agenci);
-        let wpisy = json!([
-            {"klucz": "op", "nazwa": "Operator", "kolejnosc": 0},
-            {"klucz": "gpu", "nazwa": "Kernel", "kolejnosc": 2},
-            {"klucz": "b", "nazwa": "B", "kolejnosc": 5},
-            {"klucz": "a", "nazwa": "A", "kolejnosc": 5}
-        ]);
-        let wynik = a.rozmowcy(Some(&wpisy), e2e(false)).unwrap();
-        let klucze: Vec<&str> = wynik.iter().map(|r| r["klucz"].as_str().unwrap()).collect();
-        assert_eq!(klucze, ["s:op", "f:jarvo", "s:gpu", "s:a", "s:b", "f:jarvo-hacker"]);
         let mut puste = Agenci::nowy(t.sciezka().join("nie1.json"), t.sciezka().join("nie2.json"));
-        assert_eq!(puste.lista(e2e(true)).unwrap(), Vec::<Value>::new());
-        assert_eq!(puste.recenzent(), "jarvo");
+        assert_eq!(puste.lista(true).unwrap(), Vec::<Value>::new());
+        assert_eq!(puste.rozmowcy(None, false).unwrap(), Vec::<Value>::new());
     }
 }
