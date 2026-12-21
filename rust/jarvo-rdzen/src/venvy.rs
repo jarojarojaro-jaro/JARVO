@@ -173,13 +173,9 @@ fn wartosci_rowne(a: &Value, b: &Value) -> bool {
             matches!((liczba(a), liczba(b)), (Some(x), Some(y)) if x == y)
         }
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| wartosci_rowne(x, y))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| wartosci_rowne(x, y)),
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len()
-                && x.iter()
-                    .all(|(k, v)| y.get(k).is_some_and(|w| wartosci_rowne(v, w)))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| wartosci_rowne(v, w)))
         }
         _ => false,
     }
@@ -261,26 +257,23 @@ impl Sha256 {
 
     fn przetworz(&mut self, blok: &[u8]) {
         const K: [u32; 64] = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+            0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+            0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+            0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+            0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+            0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+            0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+            0xc67178f2,
         ];
         let mut w = [0u32; 64];
-        for (i, kawalek) in blok.chunks_exact(4).take(16).enumerate() {
-            w[i] = u32::from_be_bytes([kawalek[0], kawalek[1], kawalek[2], kawalek[3]]);
+        for (i, kawalek) in blok.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*kawalek);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.stan;
         for i in 0..64 {
@@ -303,11 +296,7 @@ impl Sha256 {
             b = a;
             a = temp1.wrapping_add(temp2);
         }
-        for (stan, wartosc) in self
-            .stan
-            .iter_mut()
-            .zip([a, b, c, d, e, f, g, h].into_iter())
-        {
+        for (stan, wartosc) in self.stan.iter_mut().zip([a, b, c, d, e, f, g, h]) {
             *stan = stan.wrapping_add(wartosc);
         }
     }
@@ -486,21 +475,15 @@ pub fn wpis_spisu(nazwa: &str, wpis: &Value, kat: &Path) -> Result<Value, Blad> 
     let sha = element_klucz(wpis, "sha256")?;
     let py = python_venvu(kat);
     let py_tekst = sciezka_tekst(&py);
-    let zmienna = ZMIENNE
-        .iter()
-        .find(|(n, _)| *n == nazwa)
-        .map(|(_, zmienna)| *zmienna);
+    let zmienna = ZMIENNE.iter().find(|(n, _)| *n == nazwa).map(|(_, zmienna)| *zmienna);
     let mut mapa = Map::new();
     mapa.insert(
         "wersja".to_owned(),
         Value::String(pierwsze_znaki(&tekst_wartosci(&sha), 12)),
     );
-    mapa.insert(
-        "katalog".to_owned(),
-        Value::String(sciezka_tekst(kat)),
-    );
+    mapa.insert("katalog".to_owned(), Value::String(sciezka_tekst(kat)));
     mapa.insert("python".to_owned(), Value::String(py_tekst.clone()));
-    let bin = if W_PATH.iter().any(|n| *n == nazwa) {
+    let bin = if W_PATH.contains(&nazwa) {
         vec![Value::String(sciezka_tekst(&bin_venvu(kat)))]
     } else {
         Vec::new()
@@ -573,10 +556,7 @@ fn usun_katalog(p: &Path) -> io::Result<()> {
 pub fn usun(p: &Path) -> Result<(), Blad> {
     let meta = fs::symlink_metadata(p).map_err(|e| Blad::systemu(e, p))?;
     if meta.file_type().is_symlink() {
-        return Err(Blad::komunikat(
-            Rodzaj::System,
-            "Cannot call rmtree on a symbolic link",
-        ));
+        return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
     }
     if !meta.is_dir() {
         return fs::read_dir(p).map(|_| ()).map_err(|e| Blad::systemu(e, p));
@@ -586,22 +566,14 @@ pub fn usun(p: &Path) -> Result<(), Blad> {
 
 fn pary_procesu() -> Vec<(String, String)> {
     std::env::vars_os()
-        .map(|(k, v)| {
-            (
-                k.to_string_lossy().into_owned(),
-                v.to_string_lossy().into_owned(),
-            )
-        })
+        .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
         .collect()
 }
 
 fn bezwzgledna_pathlib(k: &str, windows: bool) -> bool {
     if windows {
         let b = k.as_bytes();
-        (b.len() >= 3
-            && b[0].is_ascii_alphabetic()
-            && b[1] == b':'
-            && (b[2] == b'\\' || b[2] == b'/'))
+        (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
             || k.starts_with("\\\\")
             || k.starts_with("//")
     } else {
@@ -637,10 +609,7 @@ fn env_bez(env: &Env, przedrostki: &[&str], zostaw: &[&str]) -> Env {
     env.iter()
         .filter(|(k, _)| {
             let duza = k.to_uppercase();
-            !przedrostki
-                .iter()
-                .any(|p| duza.starts_with(&p.to_uppercase()))
-                || zostaw_duze.contains(&duza)
+            !przedrostki.iter().any(|p| duza.starts_with(&p.to_uppercase())) || zostaw_duze.contains(&duza)
         })
         .cloned()
         .collect()
@@ -671,12 +640,7 @@ fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
     env
 }
 
-fn env_uv_z_bazy(
-    u: &Uklad,
-    python: &str,
-    pary: &[(String, String)],
-    windows: bool,
-) -> Result<Env, Blad> {
+fn env_uv_z_bazy(u: &Uklad, python: &str, pary: &[(String, String)], windows: bool) -> Result<Env, Blad> {
     let mut env = env_bez(&baza_z(pary, windows), &["UV_"], &UV_ZOSTAJE);
     let pusty = system::pathlib(u.stan.join("bez-konfiguracji-uv").as_os_str());
     fs::create_dir_all(&pusty).map_err(|e| Blad::systemu(e, &pusty))?;
@@ -734,8 +698,7 @@ pub fn gotowy(kat: &Path, wpis: &Value, python: &Path) -> Result<bool, Blad> {
         String::new()
     };
     let python_tekst = sciezka_tekst(python);
-    let python_ok =
-        system::normcase(OsStr::new(&python_bazowy)) == system::normcase(OsStr::new(&python_tekst));
+    let python_ok = system::normcase(OsStr::new(&python_bazowy)) == system::normcase(OsStr::new(&python_tekst));
     Ok(sha_ok && torch_ok && python_ok && python_venvu(kat).is_file())
 }
 
@@ -788,10 +751,7 @@ pub fn miejsce(wpis: &Value, platforma: &str) -> Result<(i64, i64), Blad> {
     } else {
         mb * WSP_VENVU
     };
-    Ok((
-        (venv * 1_000_000.0) as i64,
-        (venv * WSP_CACHE * 1_000_000.0) as i64,
-    ))
+    Ok(((venv * 1_000_000.0) as i64, (venv * WSP_CACHE * 1_000_000.0) as i64))
 }
 
 fn nazwa_programu(argv0: &str) -> String {
@@ -810,13 +770,7 @@ fn ma_konsole() -> bool {
     unsafe { !GetConsoleWindow().is_null() }
 }
 
-fn polecenie_procesu(
-    argv: &[String],
-    cwd: &Path,
-    env: &Env,
-    stdin_null: bool,
-    nowa_sesja: bool,
-) -> Command {
+fn polecenie_procesu(argv: &[String], cwd: &Path, env: &Env, stdin_null: bool, nowa_sesja: bool) -> Command {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..]);
     cmd.current_dir(cwd);
@@ -899,9 +853,7 @@ fn zakoncz_drzewo(child: &mut Child) {
         use std::os::windows::process::CommandExt;
         let pid = child.id().to_string();
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-        let taskkill = Path::new(&system_root)
-            .join("System32")
-            .join("taskkill.exe");
+        let taskkill = Path::new(&system_root).join("System32").join("taskkill.exe");
         let mut polecenie = Command::new(taskkill);
         polecenie
             .arg("/PID")
@@ -939,10 +891,7 @@ fn dolacz(handle: thread::JoinHandle<io::Result<Vec<u8>>>) -> Result<Vec<u8>, Bl
     match handle.join() {
         Ok(Ok(dane)) => Ok(dane),
         Ok(Err(e)) => Err(Blad::bez_sciezki(e)),
-        Err(_) => Err(Blad::komunikat(
-            Rodzaj::System,
-            "wątek odczytu zakończył się błędem",
-        )),
+        Err(_) => Err(Blad::komunikat(Rodzaj::System, "wątek odczytu zakończył się błędem")),
     }
 }
 
@@ -954,21 +903,12 @@ fn limit_czasu(sekundy: f64) -> Duration {
     }
 }
 
-fn wywolaj(
-    argv: &[String],
-    env: &Env,
-    cwd: &Path,
-    opis: &str,
-    czas: i64,
-) -> Result<WynikProcesu, Blad> {
+fn wywolaj(argv: &[String], env: &Env, cwd: &Path, opis: &str, czas: i64) -> Result<WynikProcesu, Blad> {
     let mut cmd = polecenie_procesu(argv, cwd, env, true, true);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| {
         let blad = Blad::systemu(e, Path::new(argv[0].as_str())).to_string();
-        blad_hermes(format!(
-            "{opis}: nie uruchomię {}: {blad}",
-            nazwa_programu(&argv[0])
-        ))
+        blad_hermes(format!("{opis}: nie uruchomię {}: {blad}", nazwa_programu(&argv[0])))
     })?;
     let stdout = child
         .stdout
@@ -1074,11 +1014,7 @@ fn bez_sekretow(tekst: &str) -> String {
             if j + 2 < znaki.len() && znaki[j] == ':' && znaki[j + 1] == '/' && znaki[j + 2] == '/' {
                 let poczatek = j + 3;
                 let mut k = poczatek;
-                while k < znaki.len()
-                    && znaki[k] != '@'
-                    && znaki[k] != '/'
-                    && !system::py_isspace(znaki[k])
-                {
+                while k < znaki.len() && znaki[k] != '@' && znaki[k] != '/' && !system::py_isspace(znaki[k]) {
                     k += 1;
                 }
                 if k > poczatek && k < znaki.len() && znaki[k] == '@' {
@@ -1244,9 +1180,7 @@ fn powod_bledu(ogon: &[String]) -> &'static str {
     let niski = ogon.join("\n").to_lowercase();
     if niski.contains("hash") && (niski.contains("mismatch") || niski.contains("does not match")) {
         "suma pliku z PyPI nie zgadza się z lockiem"
-    } else if niski.contains("no matching distribution")
-        || (niski.contains("wheel") && niski.contains("platform"))
-    {
+    } else if niski.contains("no matching distribution") || (niski.contains("wheel") && niski.contains("platform")) {
         "w locku nie ma gotowej paczki (koła) dla tego systemu"
     } else {
         "uv zakończył się błędem"
@@ -1296,8 +1230,7 @@ pub fn uruchom<E: From<Blad>>(
 fn zamek_zajety(blad: &Blad) -> bool {
     match blad {
         Blad::Komunikat {
-            rodzaj: Rodzaj::Zajety,
-            ..
+            rodzaj: Rodzaj::Zajety, ..
         } => true,
         Blad::System { zrodlo, .. } => {
             #[cfg(unix)]
@@ -1336,8 +1269,10 @@ pub fn sprzatnij_cache<E: From<Blad>>(
         match zamek.zajmij(&mut || Ok(())) {
             Ok(blokada) => blokady.push(blokada),
             Err(blad) if zamek_zajety(&blad) => {
-                log("cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje \
-                     Hermesa)")?;
+                log(
+                    "cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje \
+                     Hermesa)",
+                )?;
                 return Ok(false);
             }
             Err(blad) => return Err(E::from(blad)),
@@ -1360,9 +1295,7 @@ pub fn sprzatnij_cache<E: From<Blad>>(
             rodzaj: Rodzaj::Hermes,
             tekst,
         }) => {
-            log(&format!(
-                "cache uv zostaje do następnej instalacji ({tekst})"
-            ))?;
+            log(&format!("cache uv zostaje do następnej instalacji ({tekst})"))?;
             return Ok(false);
         }
         Err(blad) => return Err(E::from(blad)),
@@ -1425,10 +1358,7 @@ fn znacznik_json(nazwa: &str, wpis_map: &Map<String, Value>, python: &Path) -> R
     mapa.insert("nazwa".to_owned(), Value::String(nazwa.to_owned()));
     mapa.insert("lock".to_owned(), lock);
     mapa.insert("lock_sha256".to_owned(), sha);
-    mapa.insert(
-        "python_bazowy".to_owned(),
-        Value::String(sciezka_tekst(python)),
-    );
+    mapa.insert("python_bazowy".to_owned(), Value::String(sciezka_tekst(python)));
     mapa.insert(
         "torch_backend".to_owned(),
         wpis_map.get("torch_backend").cloned().unwrap_or(Value::Null),
@@ -1465,10 +1395,7 @@ pub fn zainstaluj<E: From<Blad>>(
     if !lock.is_file() {
         return Err(E::from(Blad::komunikat(
             Rodzaj::Venv,
-            format!(
-                "venv {nazwa}: brak locka {} w kodzie Jarva",
-                sciezka_tekst(&lock)
-            ),
+            format!("venv {nazwa}: brak locka {} w kodzie Jarva", sciezka_tekst(&lock)),
         )));
     }
     let suma = sha256(&lock).map_err(E::from)?;
@@ -1524,9 +1451,7 @@ pub fn zainstaluj<E: From<Blad>>(
         ))?;
     }
     if kat.exists() {
-        log(&format!(
-            "venv {nazwa}: resztka przerwanej instalacji, buduję od nowa"
-        ))?;
+        log(&format!("venv {nazwa}: resztka przerwanej instalacji, buduję od nowa"))?;
         if let Err(blad) = usun(&kat) {
             if let Some(opis) = oserror_tekst(&blad) {
                 return Err(E::from(Blad::komunikat(
@@ -1544,7 +1469,7 @@ pub fn zainstaluj<E: From<Blad>>(
     let rodzic = rodzic_pathlib(&kat);
     fs::create_dir_all(&rodzic).map_err(|e| E::from(Blad::systemu(e, &rodzic)))?;
     let python_norm = sciezka_tekst(&python_path);
-    let mut env = env_uv_dla(u, &python_norm).map_err(E::from)?;
+    let env = env_uv_dla(u, &python_norm).map_err(E::from)?;
     let paczek = wpis_map
         .get("paczek")
         .map(tekst_wartosci)
@@ -1599,13 +1524,7 @@ pub fn zainstaluj<E: From<Blad>>(
         )));
     }
     let znacznik = znacznik_json(nazwa, wpis_map, python).map_err(E::from)?;
-    przenosne::zapisz_atomowo(
-        &z_lacz(&kat, ZNACZNIK),
-        znacznik.as_bytes(),
-        None,
-        20,
-    )
-    .map_err(E::from)?;
+    przenosne::zapisz_atomowo(&z_lacz(&kat, ZNACZNIK), znacznik.as_bytes(), None, 20).map_err(E::from)?;
     blokada.zwolnij().map_err(E::from)?;
     log(&format!("venv {nazwa}: gotowy ({kat_tekst})"))?;
     let spis = wpis_spisu(nazwa, wpis, &kat).map_err(E::from)?;
@@ -1713,11 +1632,7 @@ mod testy {
 
     fn zapisz_znacznik(kat: &Path, dane: &Value) {
         fs::create_dir_all(kat).unwrap();
-        fs::write(
-            z_lacz(kat, ZNACZNIK),
-            serde_json::to_string(dane).unwrap(),
-        )
-        .unwrap();
+        fs::write(z_lacz(kat, ZNACZNIK), serde_json::to_string(dane).unwrap()).unwrap();
     }
 
     fn zrob_python_venvu(kat: &Path) {
@@ -1757,22 +1672,17 @@ mod testy {
         );
         let repo = repo();
         let venvy = manifest::venvy(&repo).unwrap();
-        let do_instalacji_: BTreeSet<&str> = do_instalacji(&venvy)
-            .unwrap()
-            .iter()
-            .map(String::as_str)
-            .collect();
+        let do_instalacji_: BTreeSet<String> = do_instalacji(&venvy).unwrap().into_iter().collect();
         assert_eq!(
             do_instalacji_,
-            ["narzedzia", "ocr", "claude-seo"].into_iter().collect()
+            ["narzedzia", "ocr", "claude-seo"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
         );
         for (nazwa, wpis) in venvy.as_object().unwrap() {
             let lock = repo.join(wpis["lock"].as_str().unwrap());
-            assert_eq!(
-                sha256(&lock).unwrap(),
-                wpis["sha256"].as_str().unwrap(),
-                "{nazwa}"
-            );
+            assert_eq!(sha256(&lock).unwrap(), wpis["sha256"].as_str().unwrap(), "{nazwa}");
         }
     }
 
@@ -1787,10 +1697,7 @@ mod testy {
             "f": {"kiedy": ""},
             "g": {"kiedy": "instalacja"}
         });
-        assert_eq!(
-            do_instalacji(&venvy).unwrap(),
-            ["a", "c", "d", "f", "g"]
-        );
+        assert_eq!(do_instalacji(&venvy).unwrap(), ["a", "c", "d", "f", "g"]);
     }
 
     #[test]
@@ -1800,22 +1707,13 @@ mod testy {
         let sha = "a".repeat(64);
         let wpis = wpis_sha(&sha);
         let kat = katalog(&u, "narzedzia", &wpis).unwrap();
-        assert_eq!(
-            kat,
-            u.program.join("venvs").join("narzedzia-aaaaaaaaaaaa")
-        );
+        assert_eq!(kat, u.program.join("venvs").join("narzedzia-aaaaaaaaaaaa"));
         assert_eq!(
             python_venvu(&kat),
             kat.join(if WINDOWS { "Scripts/python.exe" } else { "bin/python" })
         );
-        assert_eq!(
-            bin_venvu(&kat),
-            kat.join(if WINDOWS { "Scripts" } else { "bin" })
-        );
-        assert_eq!(
-            python_venvu_dla(&kat, true),
-            kat.join("Scripts").join("python.exe")
-        );
+        assert_eq!(bin_venvu(&kat), kat.join(if WINDOWS { "Scripts" } else { "bin" }));
+        assert_eq!(python_venvu_dla(&kat, true), kat.join("Scripts").join("python.exe"));
         assert_eq!(python_venvu_dla(&kat, false), kat.join("bin").join("python"));
         assert_eq!(bin_venvu_dla(&kat, true), kat.join("Scripts"));
         assert_eq!(bin_venvu_dla(&kat, false), kat.join("bin"));
@@ -1883,10 +1781,7 @@ mod testy {
         assert_eq!(spis["katalog"], sciezka_tekst(&kat));
         let py = sciezka_tekst(&python_venvu(&kat));
         assert_eq!(spis["python"], py);
-        assert_eq!(
-            spis["bin"],
-            json!([sciezka_tekst(&bin_venvu(&kat))])
-        );
+        assert_eq!(spis["bin"], json!([sciezka_tekst(&bin_venvu(&kat))]));
         assert_eq!(spis["env"], json!({"JARVO_TOOLS_PYTHON": py.clone()}));
         let ocr = wpis_spisu("ocr", &wpis, &kat).unwrap();
         assert_eq!(ocr["env"], json!({"JARVO_OCR_PYTHON": py.clone()}));
@@ -1927,10 +1822,7 @@ mod testy {
             ("UV_NATIVE_TLS".to_owned(), "1".to_owned()),
             ("UV_PYTHON".to_owned(), "obcy".to_owned()),
             ("UV_HTTP_TIMEOUT".to_owned(), "30".to_owned()),
-            (
-                "PATH".to_owned(),
-                " \"/a b\" : relative : /a b :: /c ".to_owned(),
-            ),
+            ("PATH".to_owned(), " \"/a b\" : relative : /a b :: /c ".to_owned()),
             ("XDG_CONFIG_HOME".to_owned(), "/stare".to_owned()),
         ];
         let t = Katalog::nowy();
@@ -2105,23 +1997,16 @@ mod testy {
         let mut log: Vec<String> = Vec::new();
         let z1 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
         let blokada = z1.zajmij(&mut || Ok(())).unwrap();
-        assert!(
-            !sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap()
-        );
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje Hermesa)"]
         );
         drop(blokada);
         log.clear();
-        let z2 = przenosne::Zamek::new(
-            &system::pathlib(u.stan.join("hermes.lock").as_os_str()),
-            false,
-        );
+        let z2 = przenosne::Zamek::new(&system::pathlib(u.stan.join("hermes.lock").as_os_str()), false);
         let blokada = z2.zajmij(&mut || Ok(())).unwrap();
-        assert!(
-            !sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap()
-        );
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje Hermesa)"]
@@ -2130,9 +2015,7 @@ mod testy {
         let z3 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
         z3.zajmij(&mut || Ok(())).unwrap().zwolnij().unwrap();
         log.clear();
-        assert!(
-            !sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap()
-        );
+        assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
         assert!(log[0].starts_with("cache uv zostaje do następnej instalacji (uv cache clean: nie uruchomię "));
         assert!(log[0].contains("nie-ma-uv"));
     }
@@ -2140,10 +2023,7 @@ mod testy {
     #[test]
     fn sprawdz_brak_programu() {
         let t = Katalog::nowy();
-        assert_eq!(
-            sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0),
-            ""
-        );
+        assert_eq!(sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0), "");
     }
 
     #[test]
@@ -2169,20 +2049,14 @@ mod testy {
             powod_bledu(&["wheel not found for platform".to_owned()]),
             "w locku nie ma gotowej paczki (koła) dla tego systemu"
         );
-        assert_eq!(
-            powod_bledu(&["błąd".to_owned()]),
-            "uv zakończył się błędem"
-        );
+        assert_eq!(powod_bledu(&["błąd".to_owned()]), "uv zakończył się błędem");
     }
 
     #[test]
     fn czytaj_linie_universalne() {
         let (tx, rx) = mpsc::channel();
         czytaj_linie(io::Cursor::new(b"a\r\nb\rc\n\n".to_vec()), tx);
-        let linie: Vec<String> = rx
-            .iter()
-            .map(|w| String::from_utf8(w.unwrap()).unwrap())
-            .collect();
+        let linie: Vec<String> = rx.iter().map(|w| String::from_utf8(w.unwrap()).unwrap()).collect();
         assert_eq!(linie, ["a", "b", "c", ""]);
     }
 
@@ -2204,9 +2078,7 @@ echo "Removed 2 files (2.0MiB)"
         fs::create_dir_all(u.cache.join("uv").join("archive-v0")).unwrap();
         fs::write(u.cache.join("uv").join("archive-v0").join("a.bin"), b"x").unwrap();
         let mut log: Vec<String> = Vec::new();
-        assert!(
-            sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap()
-        );
+        assert!(sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
         assert_eq!(log, ["cache uv: Removed 2 files (2.0MiB)"]);
         let zapisany = fs::read_to_string(&dziennik).unwrap();
         let linie: Vec<&str> = zapisany.lines().collect();
@@ -2224,9 +2096,7 @@ echo "Removed 2 files (2.0MiB)"
             "echo 'error: cache in use' >&2\nexit 2",
         );
         log.clear();
-        assert!(
-            !sprzatnij_cache(&u, &blad, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap()
-        );
+        assert!(!sprzatnij_cache(&u, &blad, &mut |t: &str| zbieraj(&mut log, t), 120.0).unwrap());
         assert_eq!(
             log,
             ["cache uv zostaje do następnej instalacji (uv cache clean: kod 2, error: cache in use)"]
@@ -2301,7 +2171,8 @@ printf '20%%\n'"#,
         let u = uklad_z_root(&t.sciezka().join("j"));
         let app = t.sciezka().join("app");
         let rel = "infra/python/natywne/narzedzia.lock";
-        let tresc_locka = "numpy==2.5.4 --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
+        let tresc_locka =
+            "numpy==2.5.4 --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
         let lock = app.join(rel);
         fs::create_dir_all(lock.parent().unwrap()).unwrap();
         fs::write(&lock, tresc_locka).unwrap();
@@ -2336,15 +2207,9 @@ fi
             .replace("__FAIL__", &fail.to_string_lossy());
         let uv = skrypt(&t.sciezka().join("bin"), "uv", &tresc);
         let mut log: Vec<String> = Vec::new();
-        let (spis, zmiana) = zainstaluj(
-            &u,
-            &app,
-            "narzedzia",
-            &wpis,
-            &uv,
-            &python,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let (spis, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap();
         assert!(zmiana);
         let kat = katalog(&u, "narzedzia", &wpis).unwrap();
@@ -2353,8 +2218,7 @@ fi
         assert_eq!(spis["python"], py_venvu);
         assert_eq!(spis["env"], json!({"JARVO_TOOLS_PYTHON": py_venvu}));
         assert_eq!(spis["bin"], json!([sciezka_tekst(&bin_venvu(&kat))]));
-        let marker: Value =
-            serde_json::from_str(&fs::read_to_string(z_lacz(&kat, ZNACZNIK)).unwrap()).unwrap();
+        let marker: Value = serde_json::from_str(&fs::read_to_string(z_lacz(&kat, ZNACZNIK)).unwrap()).unwrap();
         assert_eq!(marker["lock_sha256"], sha.as_str());
         assert_eq!(marker["torch_backend"], Value::Null);
         assert_eq!(marker["python_bazowy"], sciezka_tekst(&python));
@@ -2368,22 +2232,13 @@ fi
         assert!(wywolania.contains(&"--only-binary".to_owned()));
         assert!(wywolania.contains(&"-r".to_owned()));
         assert!(!wywolania.contains(&"--torch-backend".to_owned()));
-        let (spis2, zmiana2) = zainstaluj(
-            &u,
-            &app,
-            "narzedzia",
-            &wpis,
-            &uv,
-            &python,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let (spis2, zmiana2) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap();
         assert_eq!(spis2, spis);
         assert!(!zmiana2);
-        assert_eq!(
-            fs::read_to_string(&dziennik).unwrap().lines().count(),
-            wywolania.len()
-        );
+        assert_eq!(fs::read_to_string(&dziennik).unwrap().lines().count(), wywolania.len());
         fs::remove_file(z_lacz(&kat, ZNACZNIK)).unwrap();
         fs::write(kat.join("resztka.txt"), b"x").unwrap();
         let wpis_ocr = json!({
@@ -2394,15 +2249,9 @@ fi
             "kiedy": "instalacja",
             "torch_backend": "cpu"
         });
-        let (spis_ocr, zmiana_ocr) = zainstaluj(
-            &u,
-            &app,
-            "ocr",
-            &wpis_ocr,
-            &uv,
-            &python,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let (spis_ocr, zmiana_ocr) = zainstaluj(&u, &app, "ocr", &wpis_ocr, &uv, &python, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap();
         assert!(zmiana_ocr);
         let ocr = katalog(&u, "ocr", &wpis_ocr).unwrap();
@@ -2416,25 +2265,15 @@ fi
             .lines()
             .map(str::to_owned)
             .collect();
-        let idx = wywolania_ocr
-            .iter()
-            .position(|x| x == "--torch-backend")
-            .unwrap();
+        let idx = wywolania_ocr.iter().position(|x| x == "--torch-backend").unwrap();
         assert_eq!(wywolania_ocr[idx + 1], "cpu");
-        let marker_ocr: Value =
-            serde_json::from_str(&fs::read_to_string(z_lacz(&ocr, ZNACZNIK)).unwrap()).unwrap();
+        let marker_ocr: Value = serde_json::from_str(&fs::read_to_string(z_lacz(&ocr, ZNACZNIK)).unwrap()).unwrap();
         assert_eq!(marker_ocr["torch_backend"], "cpu");
 
         fs::write(&fail, b"1").unwrap();
-        let blad = zainstaluj(
-            &u,
-            &app,
-            "claude-seo",
-            &wpis,
-            &uv,
-            &python,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let blad = zainstaluj(&u, &app, "claude-seo", &wpis, &uv, &python, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap_err();
         let tekst = blad.to_string();
         assert!(tekst.contains("suma pliku z PyPI nie zgadza się z lockiem"), "{tekst}");
@@ -2442,15 +2281,9 @@ fi
         assert!(!z_lacz(&claude, ZNACZNIK).exists());
 
         fs::write(&lock, "numpy==9.9.9\n").unwrap();
-        let blad = zainstaluj(
-            &u,
-            &app,
-            "inna",
-            &wpis,
-            &uv,
-            &python,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let blad = zainstaluj(&u, &app, "inna", &wpis, &uv, &python, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap_err();
         assert!(blad.to_string().contains("natywne.py generuj"));
     }
@@ -2488,35 +2321,20 @@ fi
             &szablon.replace("__LOG__", &dziennik.to_string_lossy()),
         );
         let mut log: Vec<String> = Vec::new();
-        let (pierwszy, _) = zainstaluj(
-            &u,
-            &app,
-            "narzedzia",
-            &wpis,
-            &uv,
-            &stary,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let (pierwszy, _) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap();
         let pierwszy_kat = PathBuf::from(pierwszy["katalog"].as_str().unwrap());
         let znacznik = fs::read_to_string(z_lacz(&pierwszy_kat, ZNACZNIK)).unwrap();
-        let (drugi, zmiana) = zainstaluj(
-            &u,
-            &app,
-            "narzedzia",
-            &wpis,
-            &uv,
-            &nowy,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let (drugi, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap();
         assert!(zmiana);
         let drugi_kat = PathBuf::from(drugi["katalog"].as_str().unwrap());
         assert_ne!(drugi_kat, pierwszy_kat);
-        assert_eq!(
-            fs::read_to_string(z_lacz(&pierwszy_kat, ZNACZNIK)).unwrap(),
-            znacznik
-        );
+        assert_eq!(fs::read_to_string(z_lacz(&pierwszy_kat, ZNACZNIK)).unwrap(), znacznik);
         assert_eq!(
             drugi_kat.file_name().unwrap().to_string_lossy(),
             format!(
@@ -2526,42 +2344,24 @@ fi
             )
         );
         assert_eq!(
-            zainstaluj(
-                &u,
-                &app,
-                "narzedzia",
-                &wpis,
-                &uv,
-                &nowy,
-                &mut |t: &str| zbieraj(&mut log, t),
-            )
+            zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| zbieraj(
+                &mut log, t
+            ),)
             .unwrap(),
             (drugi.clone(), false)
         );
         assert_eq!(
-            zainstaluj(
-                &u,
-                &app,
-                "narzedzia",
-                &wpis,
-                &uv,
-                &stary,
-                &mut |t: &str| zbieraj(&mut log, t),
-            )
+            zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| zbieraj(
+                &mut log, t
+            ),)
             .unwrap(),
             (pierwszy, false)
         );
 
         let puste = json!({"lock": "nie-ma.lock", "sha256": sha.clone()});
-        let blad = zainstaluj(
-            &u,
-            &app,
-            "brak",
-            &puste,
-            &uv,
-            &stary,
-            &mut |t: &str| zbieraj(&mut log, t),
-        )
+        let blad = zainstaluj(&u, &app, "brak", &puste, &uv, &stary, &mut |t: &str| {
+            zbieraj(&mut log, t)
+        })
         .unwrap_err();
         assert!(blad.to_string().contains("brak locka"));
         let blad = zainstaluj(
@@ -2582,10 +2382,7 @@ fi
     fn sprawdz_interpreter() {
         let t = Katalog::nowy();
         let dziennik = t.sciezka().join("args");
-        let tresc = format!(
-            "printf '%s\\n' \"$@\" > '{}'\necho ' 3.12.0 '",
-            dziennik.display()
-        );
+        let tresc = format!("printf '%s\\n' \"$@\" > '{}'\necho ' 3.12.0 '", dziennik.display());
         let py = skrypt(&t.sciezka().join("bin"), "py", &tresc);
         assert_eq!(sprawdz(&py, "kod testowy", 5.0), "3.12.0");
         let linie: Vec<String> = fs::read_to_string(&dziennik)
@@ -2594,17 +2391,9 @@ fi
             .map(str::to_owned)
             .collect();
         assert_eq!(linie, ["-I", "-c", "kod testowy"]);
-        let zly = skrypt(
-            &t.sciezka().join("bin2"),
-            "py",
-            "echo 3.12.0\nexit 2",
-        );
+        let zly = skrypt(&t.sciezka().join("bin2"), "py", "echo 3.12.0\nexit 2");
         assert_eq!(sprawdz(&zly, "kod", 5.0), "");
-        let wolny = skrypt(
-            &t.sciezka().join("bin3"),
-            "py",
-            "sleep 2\necho 3.12.0",
-        );
+        let wolny = skrypt(&t.sciezka().join("bin3"), "py", "sleep 2\necho 3.12.0");
         assert_eq!(sprawdz(&wolny, "kod", 0.05), "");
     }
 }

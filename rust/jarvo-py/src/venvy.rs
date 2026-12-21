@@ -7,7 +7,7 @@ use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, z_json, BladWywolania};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Venvy Jarva z locków z sumami (docs/NATYWNIE.md: c3 krok 6, P01, P03, I31, E10, V01): \
                         budowa venv z uv, sprawdzanie sum locka, wpisy narzedzia.json, miejsce i sprzątanie \
@@ -212,22 +212,14 @@ fn _uruchom(
     let cwd = sciezka_z(cwd)?;
     let log_obj = log.clone_ref(py);
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj
-            .bind(py)
-            .call1((tekst,))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
     };
     rdzen::uruchom(&argv, &env, &cwd, &mut log_cb).map_err(|e| e.0)
 }
 
 /// Środowisko uv bez konfiguracji właściciela.
 #[pyfunction]
-fn env_uv<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    python: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn env_uv<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, python: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let u = uklad_z(u)?;
     let python = sciezka_z(python)?;
     let env = py_wynik(py, rdzen::env_uv(&u, &python))?;
@@ -262,11 +254,7 @@ fn zainstalowany(py: Python<'_>, kat: &Bound<'_, PyAny>, wpis: &Bound<'_, PyAny>
 
 /// `(venv, koła w cache uv)` w bajtach z manifestu dla platformy.
 #[pyfunction]
-fn miejsce(
-    py: Python<'_>,
-    wpis: &Bound<'_, PyAny>,
-    platforma: &str,
-) -> PyResult<(i64, i64)> {
+fn miejsce(py: Python<'_>, wpis: &Bound<'_, PyAny>, platforma: &str) -> PyResult<(i64, i64)> {
     let wpis = slownik_py(wpis)?;
     py_wynik(py, rdzen::miejsce(&wpis, platforma))
 }
@@ -285,11 +273,7 @@ fn sprzatnij_cache(
     let uv = sciezka_z(uv)?;
     let log_obj = log.clone_ref(py);
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj
-            .bind(py)
-            .call1((tekst,))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
     };
     rdzen::sprzatnij_cache(&u, &uv, &mut log_cb, czas).map_err(|e| e.0)
 }
@@ -314,14 +298,9 @@ fn zainstaluj<'py>(
     let python = sciezka_z(python)?;
     let log_obj = log.clone_ref(py);
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-        log_obj
-            .bind(py)
-            .call1((tekst,))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
     };
-    let (spis, zmiana) =
-        rdzen::zainstaluj(&u, &app, nazwa, &wpis, &uv, &python, &mut log_cb).map_err(|e| e.0)?;
+    let (spis, zmiana) = rdzen::zainstaluj(&u, &app, nazwa, &wpis, &uv, &python, &mut log_cb).map_err(|e| e.0)?;
     Ok((z_json(py, &spis)?, zmiana))
 }
 
