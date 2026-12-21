@@ -1426,7 +1426,9 @@ pub fn dzierzawa(
         let mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(jest) = mapa.get(&w.sesja).filter(|_| pamiec != 0.0) {
             let wiek = teraz - jest.czas;
-            if wiek < pamiec || (jest.wynik == Some(false) && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S) {
+            if wiek < pamiec
+                || (jest.wynik == Some(false) && slad.is_some() && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S)
+            {
                 return Ok(jest.wynik);
             }
         }
