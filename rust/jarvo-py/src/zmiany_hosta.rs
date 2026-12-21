@@ -327,7 +327,7 @@ fn uruchom_domyslnie(py: Python<'_>, argv: &Bound<'_, PyAny>, czas: f64) -> PyRe
     let mut lista = Vec::new();
     for a in argv.try_iter()? {
         let a = a?;
-        lista.push(napis_py_do_rdzen(&a.str()?)?);
+        lista.push(napis_py_do_rdzen(a.str()?.as_any())?);
     }
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
@@ -422,7 +422,7 @@ fn dopisz<'py>(
     szczegoly: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let rodzaj = napis_py_do_rdzen(&rodzaj.str()?)?;
+    let rodzaj = napis_py_do_rdzen(rodzaj.str()?.as_any())?;
     let rodzaje = rodzaje_z_modulu(py)?;
     let szczegoly = match szczegoly {
         Some(d) => py_do_json(py, d.as_any(), "", true)?,
@@ -444,7 +444,7 @@ fn zapomnij(
     szczegoly: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<usize> {
     let u = uklad_z(u)?;
-    let rodzaj = napis_py_do_rdzen(&rodzaj.str()?)?;
+    let rodzaj = napis_py_do_rdzen(rodzaj.str()?.as_any())?;
     let szczegoly = match szczegoly {
         Some(d) => py_do_json(py, d.as_any(), "", true)?,
         None => Value::Object(Map::new()),
@@ -475,7 +475,7 @@ fn cofnij<'py>(
     } else {
         None
     };
-    let mut filtr = match rodzaje.filter(|r| !r.is_none()) {
+    let filtr = match rodzaje.filter(|r| !r.is_none()) {
         Some(r) => Some(r.clone().unbind()),
         None => None,
     };
@@ -556,7 +556,8 @@ fn _cofnij_jeden(
         &w,
         &mut wykonaj_cb,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
-    )?;
+    )
+    .map_err(|e| e.0)?;
     Ok(wynik)
 }
 
@@ -636,7 +637,7 @@ fn zapisz_plik(
 #[pyfunction]
 fn _cofnij_plik(py: Python<'_>, p: &Bound<'_, PyAny>, sha: &Bound<'_, PyAny>) -> PyResult<(String, String)> {
     let p = sciezka_z(p)?;
-    let sha = napis_py_do_rdzen(&sha.str()?)?;
+    let sha = napis_py_do_rdzen(sha.str()?.as_any())?;
     py_wynik(py, rdzen::cofnij_plik(&p, &sha))
 }
 
@@ -644,7 +645,7 @@ fn _cofnij_plik(py: Python<'_>, p: &Bound<'_, PyAny>, sha: &Bound<'_, PyAny>) ->
 #[pyfunction]
 #[pyo3(signature = (tresc, znacznik="jarvo"))]
 fn blok_rc<'py>(py: Python<'py>, tresc: &Bound<'py, PyAny>, znacznik: &str) -> PyResult<Bound<'py, PyAny>> {
-    let tresc = napis_py_do_rdzen(&tresc.str()?)?;
+    let tresc = napis_py_do_rdzen(tresc.str()?.as_any())?;
     let kody: Vec<u32> = znacznik.chars().map(|c| c as u32).collect();
     let znacznik = rdzen::napis_z_kodow(&kody);
     napis_rdzen_do_py(py, &rdzen::blok_rc(&tresc, &znacznik))
@@ -684,7 +685,7 @@ fn dodaj_blok_rc(
 ) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let sciezka = sciezka_z(sciezka)?;
-    let tresc = napis_py_do_rdzen(&tresc.str()?)?;
+    let tresc = napis_py_do_rdzen(tresc.str()?.as_any())?;
     let kody: Vec<u32> = znacznik.chars().map(|c| c as u32).collect();
     let znacznik = rdzen::napis_z_kodow(&kody);
     let wynik = z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(
@@ -702,8 +703,8 @@ fn _cofnij_blok(
     sha: &Bound<'_, PyAny>,
 ) -> PyResult<(String, String)> {
     let p = sciezka_z(p)?;
-    let znacznik = napis_py_do_rdzen(&znacznik.str()?)?;
-    let sha = napis_py_do_rdzen(&sha.str()?)?;
+    let znacznik = napis_py_do_rdzen(znacznik.str()?.as_any())?;
+    let sha = napis_py_do_rdzen(sha.str()?.as_any())?;
     py_wynik(py, rdzen::cofnij_blok(&p, &znacznik, &sha))
 }
 
@@ -728,7 +729,7 @@ impl Rejestr {
         };
         let wynik = winreg.getattr("QueryValueEx")?.call1((&k, nazwa));
         let zamknij = winreg.getattr("CloseKey")?.call1((&k,));
-        let (wartosc, typ) = match wynik {
+        let w = match wynik {
             Ok(w) => w,
             Err(e) => {
                 let _ = zamknij;
@@ -736,6 +737,8 @@ impl Rejestr {
             }
         };
         let _ = zamknij;
+        let wartosc = w.get_item(0)?;
+        let typ = w.get_item(1)?;
         let typ_i = typ.extract::<i64>()?;
         if wartosc.cast::<PyString>().is_err() {
             return Err(PyOSError::new_err(format!(
@@ -819,7 +822,7 @@ fn oglos_srodowisko(py: Python<'_>) -> PyResult<()> {
 /// Klucz porównania wpisu PATH.
 #[pyfunction]
 fn _klucz_path<'py>(py: Python<'py>, wpis: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let wpis = napis_py_do_rdzen(&wpis.str()?)?;
+    let wpis = napis_py_do_rdzen(wpis.str()?.as_any())?;
     napis_rdzen_do_py(py, &rdzen::klucz_path(&wpis))
 }
 
@@ -833,7 +836,7 @@ fn dodaj_do_path(
     rejestr: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<bool> {
     let u = uklad_z(u)?;
-    let wartosc = napis_py_do_rdzen(&katalog.str()?)?;
+    let wartosc = napis_py_do_rdzen(katalog.str()?.as_any())?;
     let r = rejestr_z(py, rejestr, true)?;
     let rejestr_py = RejestrPy { obiekt: r.unwrap() };
     let wynik = z_przerwaniem!(py, |cb| rdzen::dodaj_do_path::<BladWywolania>(
@@ -854,14 +857,15 @@ fn _cofnij_path(
     rejestr: Option<&Bound<'_, PyAny>>,
     srednik: bool,
 ) -> PyResult<(String, String)> {
-    let wartosc = napis_py_do_rdzen(&wartosc.str()?)?;
+    let wartosc = napis_py_do_rdzen(wartosc.str()?.as_any())?;
     let r = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?;
     let rejestr_py = r.map(|obiekt| RejestrPy { obiekt });
     let wynik = rdzen::cofnij_path::<BladWywolania>(
         &wartosc,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
         srednik,
-    )?;
+    )
+    .map_err(|e| e.0)?;
     Ok(wynik)
 }
 
@@ -871,7 +875,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let abc = py.import("collections.abc")?;
     let locals = PyDict::new(py);
     locals.set_item("Callable", abc.getattr("Callable")?)?;
-    let wykonaj_typ = py.eval(c"Callable[[list], tuple[int, str]]", None, Some(&locals))?;
+    let wykonaj_typ = py.eval(c"Callable[[list], tuple[int, str]]", Some(&locals), None)?;
     m.add("PLIK", rdzen::PLIK)?;
     m.add("RODZAJE", PyTuple::new(py, rdzen::RODZAJE)?)?;
     m.add("_AUTOSTART", PyTuple::new(py, rdzen::AUTOSTART)?)?;

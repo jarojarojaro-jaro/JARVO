@@ -91,8 +91,8 @@ fn zmienne_arg(py: Python<'_>, zmienne: Option<&Bound<'_, PyAny>>) -> PyResult<O
         let para = para?;
         let k = para.get_item(0)?;
         let v = para.get_item(1)?;
-        let klucz = napis_py_do_rdzen(&k.str()?)?;
-        let wartosc = napis_py_do_rdzen(&v.str()?)?;
+        let klucz = napis_py_do_rdzen(k.str()?.as_any())?;
+        let wartosc = napis_py_do_rdzen(v.str()?.as_any())?;
         wynik.push((klucz, wartosc));
     }
     let _ = py;
@@ -104,7 +104,7 @@ fn argv_py(py: Python<'_>, argv: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     for a in argv.try_iter()? {
         let a = a?;
         let s = a.str()?;
-        lista.push(napis_py_do_rdzen(&s)?);
+        lista.push(napis_py_do_rdzen(s.as_any())?);
     }
     let _ = py;
     Ok(lista)
@@ -132,7 +132,10 @@ fn slownik_menedzera(py: Python<'_>, menedzer: Option<&Bound<'_, PyAny>>) -> PyR
     };
     let mut mapa = HashMap::new();
     for (k, v) in dykt.iter() {
-        mapa.insert(k.str()?.to_string_lossy().into_owned(), napis_py_do_rdzen(&v.str()?)?);
+        mapa.insert(
+            k.str()?.to_string_lossy().into_owned(),
+            napis_py_do_rdzen(v.str()?.as_any())?,
+        );
     }
     Ok(Some(mapa))
 }
@@ -158,7 +161,7 @@ fn wywolaj_attr(
 ) -> PyResult<String> {
     if let Some(f) = atrybut_modulu(py, atrybut)? {
         let wynik = f.bind(py).call0()?;
-        return napis_py_do_rdzen(&wynik.str()?);
+        return napis_py_do_rdzen(wynik.str()?.as_any());
     }
     fallback().map_err(|b| wyjatek(py, b))
 }
@@ -250,7 +253,7 @@ fn _dom<'py>(py: Python<'py>, dom: Option<&Bound<'py, PyAny>>) -> PyResult<Bound
 #[pyo3(signature = (tekst))]
 fn _linia(tekst: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let s = match tekst {
-        Some(t) if t.is_truthy()? => napis_py_do_rdzen(&t.str()?)?,
+        Some(t) if t.is_truthy()? => napis_py_do_rdzen(t.str()?.as_any())?,
         _ => String::new(),
     };
     Ok(rdzen::linia(&s))
@@ -293,7 +296,7 @@ fn _przyrostek(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAn
 
 #[pyfunction]
 fn _konto_w_nazwie(py: Python<'_>, kto: &Bound<'_, PyAny>) -> PyResult<String> {
-    let kto = napis_py_do_rdzen(&kto.str()?)?;
+    let kto = napis_py_do_rdzen(kto.str()?.as_any())?;
     py_wynik(py, rdzen::konto_w_nazwie(&kto))
 }
 
@@ -308,7 +311,7 @@ fn nazwa_zadania(
     let u = uklad_z(u)?;
     let env = env_mapa(py, env)?;
     let kto = match kto {
-        Some(k) if k.is_truthy()? => napis_py_do_rdzen(&k.str()?)?,
+        Some(k) if k.is_truthy()? => napis_py_do_rdzen(k.str()?.as_any())?,
         _ => kto_windows(py)?,
     };
     py_wynik(py, rdzen::nazwa_zadania(&u, &env, &kto))
@@ -369,7 +372,7 @@ fn _pusty_stan<'py>(
     nazwa: &Bound<'py, PyAny>,
     plik: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let plik = match plik {
         Some(p) if p.is_truthy()? => Some(sciezka_z(p)?),
         _ => None,
@@ -415,9 +418,9 @@ fn _xml(
     odcisk: &Bound<'_, PyAny>,
 ) -> PyResult<String> {
     let lista = argv_py(py, argv)?;
-    let uzytkownik = napis_py_do_rdzen(&uzytkownik.str()?)?;
+    let uzytkownik = napis_py_do_rdzen(uzytkownik.str()?.as_any())?;
     let katalog = katalog_arg(katalog)?;
-    let odcisk = napis_py_do_rdzen(&odcisk.str()?)?;
+    let odcisk = napis_py_do_rdzen(odcisk.str()?.as_any())?;
     Ok(rdzen::xml(&lista, &uzytkownik, katalog.as_deref(), zapasowe, &odcisk))
 }
 
@@ -431,7 +434,7 @@ fn _xml_i_odcisk<'py>(
     zapasowe: bool,
 ) -> PyResult<(Bound<'py, PyBytes>, String)> {
     let lista = argv_py(py, argv)?;
-    let uzytkownik = napis_py_do_rdzen(&uzytkownik.str()?)?;
+    let uzytkownik = napis_py_do_rdzen(uzytkownik.str()?.as_any())?;
     let katalog = katalog_arg(katalog)?;
     let (dane, odcisk) = py_wynik(
         py,
@@ -450,7 +453,7 @@ fn xml_zadania<'py>(
     zapasowe: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let lista = argv_py(py, argv)?;
-    let uzytkownik = napis_py_do_rdzen(&uzytkownik.str()?)?;
+    let uzytkownik = napis_py_do_rdzen(uzytkownik.str()?.as_any())?;
     let katalog = katalog_arg(katalog)?;
     let dane = py_wynik(
         py,
@@ -461,7 +464,7 @@ fn xml_zadania<'py>(
 
 #[pyfunction]
 fn _czytaj_xml<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let tekst = napis_py_do_rdzen(&tekst.str()?)?;
+    let tekst = napis_py_do_rdzen(tekst.str()?.as_any())?;
     z_json_zmiany(py, &rdzen::czytaj_xml(&tekst))
 }
 
@@ -471,7 +474,7 @@ fn _zadanie<'py>(
     wykonaj: Py<PyAny>,
     nazwa: &Bound<'py, PyAny>,
 ) -> PyResult<(String, Option<Bound<'py, PyAny>>)> {
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     let (stan, pola) = rdzen::zadanie::<BladWywolania>(&mut cb, &nazwa).map_err(|e| e.0)?;
     let pola = match pola {
@@ -484,7 +487,7 @@ fn _zadanie<'py>(
 
 #[pyfunction]
 fn _dziala_windows(py: Python<'_>, wykonaj: Py<PyAny>, nazwa: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     rdzen::dziala_windows::<BladWywolania>(&mut cb, &nazwa).map_err(|e| e.0)
 }
@@ -500,7 +503,7 @@ fn rejestr_autostart_wrapper(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>)
 
 #[pyfunction]
 fn _run_nasz(wartosc: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let wartosc = napis_py_do_rdzen(&wartosc.str()?)?;
+    let wartosc = napis_py_do_rdzen(wartosc.str()?.as_any())?;
     let u = uklad_z(u)?;
     Ok(rdzen::run_nasz(&wartosc, &u))
 }
@@ -508,7 +511,7 @@ fn _run_nasz(wartosc: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> PyResult<bool>
 #[pyfunction]
 fn _usun_run(py: Python<'_>, u: &Bound<'_, PyAny>, nazwa: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let rejestr = RejestrPy {
         obiekt: r.clone().unbind(),
     };
@@ -558,8 +561,8 @@ fn _windows_run<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let argv = argv_py(py, argv)?;
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
-    let powod = napis_py_do_rdzen(&powod.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
+    let powod = napis_py_do_rdzen(powod.str()?.as_any())?;
     let rejestr = rejestr_wrap(py, rejestr)?;
     let v = py_do_json(py, wynik.as_any(), "", false)?;
     let mut mapa = match v {
@@ -581,7 +584,7 @@ fn _windows_run<'py>(
             wynik.set_item(napis_rdzen_do_py(py, k)?, z_json_zmiany(py, x)?)?;
         }
     }
-    z_json_zmiany(py, &wartosc)
+    Ok(wynik.as_any().clone())
 }
 
 #[pyfunction]
@@ -662,7 +665,7 @@ fn _plik_agenta<'py>(
     etykieta: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let dom = dom_arg(dom)?;
-    let etykieta = napis_py_do_rdzen(&etykieta.str()?)?;
+    let etykieta = napis_py_do_rdzen(etykieta.str()?.as_any())?;
     let p = py_wynik(py, rdzen::plik_agenta(dom.as_deref(), &etykieta))?;
     sciezka_py(py, &p)
 }
@@ -694,7 +697,7 @@ fn _bootstrap(
     plik: &Bound<'_, PyAny>,
     proby: i64,
 ) -> PyResult<(i32, String)> {
-    let domena = napis_py_do_rdzen(&domena.str()?)?;
+    let domena = napis_py_do_rdzen(domena.str()?.as_any())?;
     let plik = sciezka_z(plik)?;
     let przerwa = przerwa_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
@@ -710,8 +713,8 @@ fn _wylaczony_w_launchd(
     domena: &Bound<'_, PyAny>,
     etykieta: &Bound<'_, PyAny>,
 ) -> PyResult<Option<bool>> {
-    let domena = napis_py_do_rdzen(&domena.str()?)?;
-    let etykieta = napis_py_do_rdzen(&etykieta.str()?)?;
+    let domena = napis_py_do_rdzen(domena.str()?.as_any())?;
+    let etykieta = napis_py_do_rdzen(etykieta.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     rdzen::wylaczony_w_launchd::<BladWywolania>(&mut cb, &domena, &etykieta).map_err(|e| e.0)
 }
@@ -846,7 +849,7 @@ fn _katalog_jednostek<'py>(
     let env = env_mapa(py, env)?;
     let dom = dom_arg(dom)?;
     let menedzer = slownik_menedzera(py, menedzer)?;
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     let p = rdzen::katalog_jednostek::<BladWywolania>(&mut cb, &env, dom.as_deref(), menedzer.as_ref(), &nazwa)
         .map_err(|e| e.0)?;
@@ -861,7 +864,7 @@ fn _obca_jednostka<'py>(
     nazwa: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let plik = sciezka_z(plik)?;
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     let wynik = rdzen::obca_jednostka::<BladWywolania>(&mut cb, &plik, &nazwa).map_err(|e| e.0)?;
     wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
@@ -870,7 +873,7 @@ fn _obca_jednostka<'py>(
 #[pyfunction]
 #[pyo3(signature = (s, *, dolar=true))]
 fn _slowo_systemd<'py>(py: Python<'py>, s: &Bound<'py, PyAny>, dolar: bool) -> PyResult<Bound<'py, PyAny>> {
-    let s = napis_py_do_rdzen(&s.str()?)?;
+    let s = napis_py_do_rdzen(s.str()?.as_any())?;
     napis_rdzen_do_py(py, &rdzen::slowo_systemd(&s, dolar))
 }
 
@@ -891,7 +894,7 @@ fn jednostka_systemd<'py>(
 
 #[pyfunction]
 fn _bez_busa<'py>(py: Python<'py>, wyj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let wyj = napis_py_do_rdzen(&wyj.str()?)?;
+    let wyj = napis_py_do_rdzen(wyj.str()?.as_any())?;
     let msg = rdzen::bez_busa(&wyj);
     let err = BladAutostartu::new_err(msg);
     Ok(err.value(py).clone().into_any())
@@ -933,7 +936,7 @@ fn _usun_jednostke(
     nazwa: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let plik = sciezka_z(plik)?;
-    let nazwa = napis_py_do_rdzen(&nazwa.str()?)?;
+    let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     rdzen::usun_jednostke::<BladWywolania>(&mut cb, &plik, &nazwa).map_err(|e| e.0)
 }
@@ -982,7 +985,7 @@ fn _cofnij_linux(py: Python<'_>, s: &Bound<'_, PyAny>, wykonaj: Py<PyAny>) -> Py
 
 #[pyfunction]
 fn _linger(py: Python<'_>, wykonaj: Py<PyAny>, kto: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
-    let kto = napis_py_do_rdzen(&kto.str()?)?;
+    let kto = napis_py_do_rdzen(kto.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     rdzen::linger::<BladWywolania>(&mut cb, &kto).map_err(|e| e.0)
 }
@@ -1201,20 +1204,16 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .iter()
         .map(|(n, d)| ((*n).to_owned(), d.iter().map(|s| (*s).to_owned()).collect()))
         .collect();
-    m.add(
-        "XDG",
-        PyTuple::new(
-            py,
-            xdg.iter()
-                .map(|(n, d)| {
-                    PyTuple::new(
-                        py,
-                        std::iter::once(PyString::new(py, n)).chain(d.iter().map(|s| PyString::new(py, s))),
-                    )
-                })
-                .collect::<PyResult<Vec<_>>>()?,
-        )?,
-    )?;
+    let mut xdg_py = Vec::with_capacity(xdg.len());
+    for (n, d) in xdg {
+        let mut elementy = Vec::with_capacity(1 + d.len());
+        elementy.push(PyString::new(py, &n));
+        for s in d {
+            elementy.push(PyString::new(py, &s));
+        }
+        xdg_py.push(PyTuple::new(py, elementy)?);
+    }
+    m.add("XDG", PyTuple::new(py, xdg_py)?)?;
     let re = py.import("re")?;
     m.add(
         "NAZWA_ZMIENNEJ",
