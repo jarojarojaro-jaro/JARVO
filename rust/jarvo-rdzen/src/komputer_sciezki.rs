@@ -21,7 +21,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use crate::fundament::sciezka::{nazwa_path, tekst_sciezki};
-use crate::przenosne::{czytaj_tekst, zapisz_platformowo, Kodowanie};
+use crate::przenosne::{Kodowanie, czytaj_tekst, zapisz_platformowo};
 use crate::system;
 
 pub const PLIK: &str = "sciezki-komputera.json";
@@ -498,7 +498,8 @@ pub fn zmien<T, E: From<BladSciezki>>(
                 "{klasa}({}) has an empty name",
                 system::repr_napisu(&tekst_sciezki(&pelna))
             ),
-        )));
+        ))
+        .into());
     }
     let mut dokument = Map::new();
     dokument.insert("wersja".to_owned(), Value::from(WERSJA));
@@ -540,11 +541,7 @@ fn sprawdz_host_w_nawiasach(host: &str) -> Result<(), ()> {
         let Some((hex, dalej)) = reszta.split_once('.') else {
             return Err(());
         };
-        if hex.is_empty()
-            || !hex.chars().all(|z| z.is_ascii_hexdigit())
-            || dalej.is_empty()
-            || dalej.contains('\n')
-        {
+        if hex.is_empty() || !hex.chars().all(|z| z.is_ascii_hexdigit()) || dalej.is_empty() || dalej.contains('\n') {
             return Err(());
         }
         return Ok(());
@@ -585,10 +582,7 @@ fn sprawdz_netloc_nfkc(netloc: &str) -> Result<(), ()> {
     if netloc.is_empty() || netloc.is_ascii() {
         return Ok(());
     }
-    let bez: String = netloc
-        .chars()
-        .filter(|z| !matches!(z, '@' | ':' | '#' | '?'))
-        .collect();
+    let bez: String = netloc.chars().filter(|z| !matches!(z, '@' | ':' | '#' | '?')).collect();
     let zlozone: String = bez.as_str().nfkc().collect();
     if zlozone == bez {
         return Ok(());
@@ -2743,7 +2737,7 @@ mod testy {
     #[test]
     fn czekanie_i_zmiana_sa_przerywalne() {
         let mut wywolania = 0;
-        let mut przerwanie = || {
+        let mut przerwanie_czekania = || {
             wywolania += 1;
             if wywolania >= 2 {
                 Err(io::Error::from(io::ErrorKind::Interrupted))
@@ -2751,7 +2745,7 @@ mod testy {
                 Ok(())
             }
         };
-        let wynik = czekaj_sygnal(1.0, &mut przerwanie);
+        let wynik = czekaj_sygnal(1.0, &mut przerwanie_czekania);
         assert!(matches!(wynik, Err(BladSciezki::Blad(Blad::System { .. }))));
         assert_eq!(wywolania, 2);
 
@@ -2762,9 +2756,8 @@ mod testy {
         assert!(matches!(wynik, Err(BladSciezki::Blad(Blad::System { .. }))));
         assert!(!p.exists());
 
-        let mut przer = przerwanie();
-        let blad: BladSciezki = zmien(&mut |_| Ok::<_, BladSciezki>(()), Some(Path::new(".")), &mut przer)
-            .unwrap_err();
+        let mut przer = || Ok(());
+        let blad: BladSciezki = zmien(&mut |_| Ok::<_, BladSciezki>(()), Some(Path::new(".")), &mut przer).unwrap_err();
         assert!(blad.to_string().contains("has an empty name"));
     }
 
