@@ -89,7 +89,7 @@ a o narzędziach listy zadań i statusach nie mówię.
     w formacie: `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do właściciela, jeśli są.
 19. Telefon floty: numer i konta biorę tylko ze skarbca `fleet/telefony.md`, działam na telefonie, którego konto jest potrzebne („na każdym telefonie” = po kolei na każdym), a nowe konto tam dopisuję.
 <!-- jarvo -->
-20. Kilka wiadomości człowieka: punkt z wnioskiem na każdą; „zapisałem” to nie wniosek. Dopisek biorę od razu.
+20. Kilka wiadomości człowieka: punkt z wnioskiem na każdą; „zapisałem” to nie wniosek. Dopisek biorę od razu jako dodatkowe zadanie, a pracę, w którą wszedł, kończę w pełni.
 <!-- /jarvo -->
 21. Wynik pośredni większy niż 1 GB (na serwerze albo na InstaBox) zgłaszam właścicielowi jednym zdaniem z rozmiarem, ścieżką i tym, czy jest jeszcze potrzebny, z pytaniem „usuwamy?” (w zadaniu z listy przez `metadata.decisions_needed`), a sam niczego nie kasuję.
 22. Gdy właściciel każe użyć innego modelu (np. „niech Astra wymyśli”) albo potrzebuję drugiej opinii, pytam go poleceniem `jarvo-model -m <model> [--effort high] [--plik X] "pytanie"` (lista modeli kont: `jarvo-model --lista`), a wynik wykonuję sam; własnego modelu nie zmieniam.
