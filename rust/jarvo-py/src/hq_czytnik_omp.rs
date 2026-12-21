@@ -616,11 +616,11 @@ fn os_sesji<'py>(
     let wynik = uruchom_z_skrotem(py, |skrot| {
         guard.os_sesji(sciezka.as_deref(), ostatnie, &obce_wartosci, obce_prawda, skrot)
     })?;
-    if let Some(plik) = &sciezka {
-        let klucz = klucz_sciezki(plik);
-        if let Some(stan) = guard.stan(&klucz) {
-            zaktualizuj_pamiec(py, &klucz, stan)?;
-        }
+    if let Some(plik) = &sciezka
+        && let klucz = klucz_sciezki(plik)
+        && let Some(stan) = guard.stan(&klucz)
+    {
+        zaktualizuj_pamiec(py, &klucz, stan)?;
     }
     z_json(py, &wynik)
 }

@@ -260,14 +260,9 @@ pub fn tekst_wyniku(tresc: &Dane) -> String {
 }
 
 fn starts_with_chars(chars: &[char], i: usize, s: &str) -> bool {
-    let mut idx = i;
-    for c in s.chars() {
-        if chars.get(idx) != Some(&c) {
-            return false;
-        }
-        idx += 1;
-    }
-    true
+    s.chars()
+        .enumerate()
+        .all(|(offset, c)| chars.get(i + offset) == Some(&c))
 }
 
 fn delimiter_naglowka(chars: &[char], pos: usize) -> bool {
@@ -293,7 +288,7 @@ fn dopasuj_naglowek(chars: &[char], start: usize) -> Option<Naglowek> {
             (poczatek_g1 + 5, poczatek_g1 + 8)
         } else {
             let pierwszy = *chars.get(poczatek_g1)?;
-            if !(pierwszy.is_ascii_uppercase() || "ŁŚŻŹĆŃÓĘĄ".contains(pierwszy)) {
+            if !pierwszy.is_ascii_uppercase() && !"ŁŚŻŹĆŃÓĘĄ".contains(pierwszy) {
                 return None;
             }
             let mut max_extra = 0usize;
@@ -423,14 +418,15 @@ pub fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     let mut p = 0usize;
     let mut szukaj_od = 0usize;
     while p < n {
-        if p >= szukaj_od && (p == 0 || chars[p - 1] == '\n') {
-            if let Some(h) = dopasuj_naglowek(&chars, p) {
-                let koniec = h.end;
-                naglowki.push(h);
-                szukaj_od = koniec;
-                p = koniec;
-                continue;
-            }
+        if p >= szukaj_od
+            && (p == 0 || chars[p - 1] == '\n')
+            && let Some(h) = dopasuj_naglowek(&chars, p)
+        {
+            let koniec = h.end;
+            naglowki.push(h);
+            szukaj_od = koniec;
+            p = koniec;
+            continue;
         }
         p += 1;
     }
@@ -495,11 +491,11 @@ fn splitlines_py(s: &str) -> Vec<&str> {
         }
         wynik.push(&s[start..idx]);
         let mut nastepny = idx + c.len_utf8();
-        if c == '\r' {
-            if let Some(&(_, '\n')) = iter.peek() {
-                iter.next();
-                nastepny = idx + 2;
-            }
+        if c == '\r'
+            && let Some(&(_, '\n')) = iter.peek()
+        {
+            iter.next();
+            nastepny = idx + 2;
         }
         start = nastepny;
     }
@@ -538,57 +534,57 @@ pub fn opis_kroku(nazwa: &str, args: &Dane, intent: &str) -> String {
     t = system::py_strip(&t).to_owned();
     if t.is_empty() {
         let mut zrobione = false;
-        if nazwa == "edit" {
-            if let Some(Dane::Str(input)) = args.pobierz("input") {
-                t = znajdz_grupe_edit(input).unwrap_or_default();
-                zrobione = true;
-            }
+        if nazwa == "edit"
+            && let Some(Dane::Str(input)) = args.pobierz("input")
+        {
+            t = znajdz_grupe_edit(input).unwrap_or_default();
+            zrobione = true;
         }
-        if !zrobione && nazwa == "task" {
-            if let Some(Dane::Lista(lista)) = args.pobierz("tasks") {
-                let nazwy: Vec<String> = lista
-                    .iter()
-                    .filter_map(|x| match x {
-                        Dane::Slownik(_) => Some(
-                            x.pobierz("name")
-                                .filter(|v| v.prawda())
-                                .map(Dane::tekst)
-                                .unwrap_or_default(),
-                        ),
-                        _ => None,
-                    })
-                    .collect();
-                t = nazwy.join(", ");
-                zrobione = true;
-            }
+        if !zrobione
+            && nazwa == "task"
+            && let Some(Dane::Lista(lista)) = args.pobierz("tasks")
+        {
+            let nazwy: Vec<String> = lista
+                .iter()
+                .filter_map(|x| match x {
+                    Dane::Slownik(_) => Some(
+                        x.pobierz("name")
+                            .filter(|v| v.prawda())
+                            .map(Dane::tekst)
+                            .unwrap_or_default(),
+                    ),
+                    _ => None,
+                })
+                .collect();
+            t = nazwy.join(", ");
+            zrobione = true;
         }
-        if !zrobione && nazwa == "eval" {
-            if let Some(Dane::Str(code)) = args.pobierz("code") {
-                let tytul = args
-                    .pobierz("title")
-                    .filter(|v| v.prawda())
-                    .map(Dane::tekst)
-                    .unwrap_or_default();
-                t = if !tytul.is_empty() {
-                    tytul
-                } else {
-                    let przyciety = system::py_strip(code);
-                    splitlines_py(przyciety).into_iter().next().unwrap_or("").to_owned()
-                };
-                zrobione = true;
-            }
+        if !zrobione
+            && nazwa == "eval"
+            && let Some(Dane::Str(code)) = args.pobierz("code")
+        {
+            let tytul = args
+                .pobierz("title")
+                .filter(|v| v.prawda())
+                .map(Dane::tekst)
+                .unwrap_or_default();
+            t = if !tytul.is_empty() {
+                tytul
+            } else {
+                let przyciety = system::py_strip(code);
+                splitlines_py(przyciety).into_iter().next().unwrap_or("").to_owned()
+            };
+            zrobione = true;
         }
         if !zrobione {
             let mut wybrany = String::new();
             for k in OPIS_ARGUMENTOW {
-                if let Some(v) = args.pobierz(k) {
-                    if matches!(v, Dane::Str(_) | Dane::Int(_) | Dane::Bool(_)) {
-                        let s = v.tekst();
-                        if !system::py_strip(&s).is_empty() {
-                            wybrany = s;
-                            break;
-                        }
-                    }
+                if let Some(v) = args.pobierz(k)
+                    && matches!(v, Dane::Str(_) | Dane::Int(_) | Dane::Bool(_))
+                    && !system::py_strip(&v.tekst()).is_empty()
+                {
+                    wybrany = v.tekst();
+                    break;
                 }
             }
             t = wybrany;
@@ -670,43 +666,41 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Dane) -> Option<Value> {
         if action != "act" {
             out.insert("cmd".into(), Value::String(action.to_owned()));
         }
-        if let Some(Dane::Str(phone)) = pobierz_ze_slownika(&a, "phone") {
-            if pasuje_nazwa_telefonu(phone) {
-                out.insert("phone".into(), Value::String(phone.clone()));
-            }
+        if let Some(Dane::Str(phone)) = pobierz_ze_slownika(&a, "phone")
+            && pasuje_nazwa_telefonu(phone)
+        {
+            out.insert("phone".into(), Value::String(phone.clone()));
         }
-        if action == "act" {
-            if let Some(Dane::Str(cmd)) = pobierz_ze_slownika(&a, "cmd") {
-                if pasuje_dzialanie(cmd) {
-                    out.insert("cmd".into(), Value::String(cmd.clone()));
-                }
-            }
+        if action == "act"
+            && let Some(Dane::Str(cmd)) = pobierz_ze_slownika(&a, "cmd")
+            && pasuje_dzialanie(cmd)
+        {
+            out.insert("cmd".into(), Value::String(cmd.clone()));
         }
-        let g: &[(String, Dane)] = match pobierz_ze_slownika(&a, "args") {
+        let mut g: &[(String, Dane)] = match pobierz_ze_slownika(&a, "args") {
             Some(Dane::Slownik(m)) => m.as_slice(),
             _ => a.as_slice(),
         };
-        let mut g = g;
-        if action == "batch" {
-            if let Some(Dane::Lista(steps)) = pobierz_ze_slownika(&a, "steps") {
-                let znaleziony = steps.iter().find(|s| match s {
-                    Dane::Slownik(m) => liczba(pobierz_ze_slownika(m, "x").unwrap_or(&Dane::Null)).is_some(),
-                    _ => false,
-                });
-                g = match znaleziony {
-                    Some(Dane::Slownik(m)) => m.as_slice(),
-                    _ => &[],
-                };
-            }
+        if action == "batch"
+            && let Some(Dane::Lista(steps)) = pobierz_ze_slownika(&a, "steps")
+        {
+            let znaleziony = steps.iter().find(|s| match s {
+                Dane::Slownik(m) => liczba(pobierz_ze_slownika(m, "x").unwrap_or(&Dane::Null)).is_some(),
+                _ => false,
+            });
+            g = match znaleziony {
+                Some(Dane::Slownik(m)) => m.as_slice(),
+                _ => &[],
+            };
         }
         x = liczba(pobierz_ze_slownika(g, "x").unwrap_or(&Dane::Null));
         y = liczba(pobierz_ze_slownika(g, "y").unwrap_or(&Dane::Null));
         i = liczba(pobierz_ze_slownika(g, "index").unwrap_or(&Dane::Null));
     } else if nazwa == "computer_use" || nazwa == "komputer" {
-        if let Some(Dane::Str(action)) = pobierz_ze_slownika(&a, "action") {
-            if pasuje_dzialanie(action) {
-                out.insert("cmd".into(), Value::String(action.clone()));
-            }
+        if let Some(Dane::Str(action)) = pobierz_ze_slownika(&a, "action")
+            && pasuje_dzialanie(action)
+        {
+            out.insert("cmd".into(), Value::String(action.clone()));
         }
         let k = pobierz_ze_slownika(&a, "coordinate");
         let lista = match k {
@@ -719,10 +713,10 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Dane) -> Option<Value> {
         };
         i = liczba(pobierz_ze_slownika(&a, "element").unwrap_or(&Dane::Null));
     } else if nazwa == NARZEDZIE_PULPITU {
-        if let Some(Dane::Str(action)) = pobierz_ze_slownika(&a, "akcja") {
-            if pasuje_dzialanie(action) {
-                out.insert("cmd".into(), Value::String(action.clone()));
-            }
+        if let Some(Dane::Str(action)) = pobierz_ze_slownika(&a, "akcja")
+            && pasuje_dzialanie(action)
+        {
+            out.insert("cmd".into(), Value::String(action.clone()));
         }
         let k = pobierz_ze_slownika(&a, "xy");
         let lista = match k {
@@ -787,10 +781,10 @@ fn dopasuj_oddaj_chars(chars: &[char], i: usize) -> Option<usize> {
         return None;
     }
     j += 5;
-    if let Some(&c) = chars.get(j) {
-        if is_word_char(c) || c == '-' {
-            return None;
-        }
+    if let Some(&c) = chars.get(j)
+        && (is_word_char(c) || c == '-')
+    {
+        return None;
     }
     Some(j)
 }
@@ -822,10 +816,12 @@ fn dopasuj_heredoc_chars(chars: &[char], i: usize) -> Option<(usize, String)> {
         return None;
     }
     let koniec_delim = j;
-    if let Some(q) = cytat {
-        if chars.get(j) != Some(&q) {
-            return None;
-        }
+    if let Some(q) = cytat
+        && chars.get(j) != Some(&q)
+    {
+        return None;
+    }
+    if cytat.is_some() {
         j += 1;
     }
     let delimiter: String = chars[poczatek..koniec_delim].iter().collect();
@@ -916,6 +912,8 @@ fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
     Ok(tokeny)
 }
 
+type TrescHeredocu = Rc<RefCell<Vec<String>>>;
+
 /// `teksty_oddania(nazwa, argumenty)`: treści poleceń `jarvo oddaj` z wywołania `bash`.
 pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
     let Dane::Slownik(slownik) = argumenty else {
@@ -932,8 +930,8 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
     let n = chars.len();
     let mut i = 0usize;
     let mut start = true;
-    let mut czekaja: Vec<(String, Option<Rc<RefCell<Vec<String>>>>)> = Vec::new();
-    let mut zapisane: Vec<(Option<Rc<RefCell<Vec<String>>>>, String)> = Vec::new();
+    let mut czekaja: Vec<(String, Option<TrescHeredocu>)> = Vec::new();
+    let mut zapisane: Vec<(Option<TrescHeredocu>, String)> = Vec::new();
     while i < n {
         let c = chars[i];
         let oddaj_koniec = if start { dopasuj_oddaj_chars(&chars, i) } else { None };
@@ -962,16 +960,17 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
         } else if let Some(koniec_oddaj) = oddaj_koniec {
             i = koniec_oddaj;
             let mut surowe = String::new();
-            let mut tresc: Option<Rc<RefCell<Vec<String>>>> = None;
+            let mut tresc: Option<TrescHeredocu> = None;
             while i < n && !matches!(chars[i], '\n' | ';' | '&' | '|' | ')') {
-                if starts_with_chars(&chars, i, "<<") && !starts_with_chars(&chars, i, "<<<") {
-                    if let Some((koniec_h, delim)) = dopasuj_heredoc_chars(&chars, i) {
-                        let cel = Rc::new(RefCell::new(Vec::new()));
-                        tresc = Some(cel.clone());
-                        czekaja.push((delim, Some(cel)));
-                        i = koniec_h;
-                        continue;
-                    }
+                if starts_with_chars(&chars, i, "<<")
+                    && !starts_with_chars(&chars, i, "<<<")
+                    && let Some((koniec_h, delim)) = dopasuj_heredoc_chars(&chars, i)
+                {
+                    let cel = Rc::new(RefCell::new(Vec::new()));
+                    tresc = Some(cel.clone());
+                    czekaja.push((delim, Some(cel)));
+                    i = koniec_h;
+                    continue;
                 }
                 if chars[i] == '\'' || chars[i] == '"' {
                     let j = za_cudzyslowem_chars(&chars, i);
@@ -998,11 +997,10 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
             if let Some((koniec_h, delim)) = dopasuj_heredoc_chars(&chars, i) {
                 czekaja.push((delim, None));
                 i = koniec_h;
-                start = false;
             } else {
                 i += 1;
-                start = false;
             }
+            start = false;
         } else if matches!(c, ';' | '&' | '(' | '{') {
             i += 1;
             start = true;
@@ -1011,11 +1009,7 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
             start = podwojny;
             i = if podwojny { (i + 2).min(n) } else { i + 1 };
         } else if c == '#' && start {
-            if let Some(j) = chars[i..].iter().position(|&x| x == '\n') {
-                i += j;
-            } else {
-                i = n;
-            }
+            i = chars[i..].iter().position(|&x| x == '\n').map_or(n, |j| i + j);
         } else {
             i += 1;
             start = false;
@@ -1245,10 +1239,10 @@ pub fn skrot(e: &Value) -> Option<Value> {
             if let Some(cm) = c.as_object() {
                 let nazwa = tekst_or(cm.get("name"), "");
                 let argumenty = Dane::z_value(cm.get("arguments").unwrap_or(&Value::Null));
-                if let Some(t) = tekst_oddania(&nazwa, &argumenty) {
-                    if !t.is_empty() {
-                        polecenia.push(t);
-                    }
+                if let Some(t) = tekst_oddania(&nazwa, &argumenty)
+                    && !t.is_empty()
+                {
+                    polecenia.push(t);
                 }
             }
         }
@@ -1580,10 +1574,10 @@ fn szukaj_id_fast(slice: &[u8]) -> Option<String> {
     let mut pos = 0usize;
     while let Some(idx) = znajdz_podciag(slice, wzor, pos) {
         let start = idx + wzor.len();
-        if let Some(k) = slice[start..].iter().position(|&b| b == b'"') {
-            if k > 0 {
-                return Some(String::from_utf8_lossy(&slice[start..start + k]).into_owned());
-            }
+        if let Some(k) = slice[start..].iter().position(|&b| b == b'"')
+            && k > 0
+        {
+            return Some(String::from_utf8_lossy(&slice[start..start + k]).into_owned());
         }
         pos = idx + 1;
     }
@@ -1598,12 +1592,11 @@ fn szukaj_rodzica_fast(slice: &[u8]) -> Option<String> {
         if slice[start..].starts_with(b"null") {
             return None;
         }
-        if slice.get(start) == Some(&b'"') {
-            let poczatek = start + 1;
-            if let Some(k) = slice[poczatek..].iter().position(|&b| b == b'"') {
-                let wartosc = String::from_utf8_lossy(&slice[poczatek..poczatek + k]).into_owned();
-                return if wartosc.is_empty() { None } else { Some(wartosc) };
-            }
+        if slice.get(start) == Some(&b'"')
+            && let Some(k) = slice[start + 1..].iter().position(|&b| b == b'"')
+        {
+            let wartosc = String::from_utf8_lossy(&slice[start + 1..start + 1 + k]).into_owned();
+            return if wartosc.is_empty() { None } else { Some(wartosc) };
         }
         pos = idx + 1;
     }
@@ -1618,13 +1611,11 @@ fn szukaj_wywolania_fast(slice: &[u8]) -> Option<String> {
         while j < slice.len() && matches!(slice[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
             j += 1;
         }
-        if slice.get(j) == Some(&b'"') {
-            let poczatek = j + 1;
-            if let Some(k) = slice[poczatek..].iter().position(|&b| b == b'"') {
-                if k > 0 {
-                    return Some(String::from_utf8_lossy(&slice[poczatek..poczatek + k]).into_owned());
-                }
-            }
+        if slice.get(j) == Some(&b'"')
+            && let Some(k) = slice[j + 1..].iter().position(|&b| b == b'"')
+            && k > 0
+        {
+            return Some(String::from_utf8_lossy(&slice[j + 1..j + 1 + k]).into_owned());
         }
         pos = idx + 1;
     }
@@ -1663,10 +1654,10 @@ fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
         let Some(wpis) = wpisy.get(&id) else {
             break;
         };
-        if let Some(sk) = &wpis.skrot {
-            if sk.get("typ").and_then(Value::as_str) == Some("uzytkownik") {
-                return sk.get("klucze").is_some_and(prawdziwa);
-            }
+        if let Some(sk) = &wpis.skrot
+            && sk.get("typ").and_then(Value::as_str) == Some("uzytkownik")
+        {
+            return sk.get("klucze").is_some_and(prawdziwa);
         }
         aktualny = wpis.rodzic.clone();
     }
@@ -1812,26 +1803,24 @@ impl Czytnik {
                 let n = p.nr.len();
                 p.nr.insert(id.clone(), n);
             }
-            if let Some(sk) = &skrot_wart {
-                if let Some(kroki) = sk.get("kroki").filter(|v| prawdziwa(v)) {
-                    p.wywolania.insert(id.clone(), od_linii);
-                    if let Some(arr) = kroki.as_array() {
-                        for k in arr {
-                            if let Some(kid) = k.get("id") {
-                                p.wpis_wywolania.insert(klucz_id(kid), id.clone());
-                            }
+            if let Some(sk) = &skrot_wart
+                && let Some(kroki) = sk.get("kroki").filter(|v| prawdziwa(v))
+            {
+                p.wywolania.insert(id.clone(), od_linii);
+                if let Some(arr) = kroki.as_array() {
+                    for k in arr {
+                        if let Some(kid) = k.get("id") {
+                            p.wpis_wywolania.insert(klucz_id(kid), id.clone());
                         }
                     }
                 }
             }
-            if mapa.get("type").and_then(Value::as_str) == Some("message") {
-                if let Some(m) = mapa.get("message").and_then(Value::as_object) {
-                    if m.get("role").and_then(Value::as_str) == Some("toolResult") {
-                        if let Some(tc) = m.get("toolCallId").filter(|v| prawdziwa(v)) {
-                            p.wyniki.entry(klucz_id(tc)).or_default().push(od_linii);
-                        }
-                    }
-                }
+            if mapa.get("type").and_then(Value::as_str) == Some("message")
+                && let Some(m) = mapa.get("message").and_then(Value::as_object)
+                && m.get("role").and_then(Value::as_str) == Some("toolResult")
+                && let Some(tc) = m.get("toolCallId").filter(|v| prawdziwa(v))
+            {
+                p.wyniki.entry(klucz_id(tc)).or_default().push(od_linii);
             }
             if let Some(sk) = &skrot_wart {
                 let typ_asystent = sk.get("typ").and_then(Value::as_str) == Some("asystent");
@@ -1984,16 +1973,18 @@ impl Czytnik {
                     krok.insert("n".into(), Value::from(n));
                     wpisy.push(Value::Object(krok));
                 }
-            } else if typ == "kroki" && wpisy.last().and_then(|v| v.get("typ")).and_then(Value::as_str) == Some("kroki")
-            {
-                if let Some(Value::Object(ostatni)) = wpisy.last_mut() {
-                    if let Some(Value::Array(arr)) = ostatni.get_mut("kroki") {
-                        arr.extend(kroki);
-                    }
-                }
             } else if typ == "kroki" {
-                w.insert("kroki".into(), Value::Array(kroki));
-                wpisy.push(Value::Object(w));
+                let ostatni_typ_kroki =
+                    wpisy.last().and_then(|v| v.get("typ")).and_then(Value::as_str) == Some("kroki");
+                if ostatni_typ_kroki
+                    && let Some(Value::Object(ostatni)) = wpisy.last_mut()
+                    && let Some(Value::Array(arr)) = ostatni.get_mut("kroki")
+                {
+                    arr.extend(kroki);
+                } else {
+                    w.insert("kroki".into(), Value::Array(kroki));
+                    wpisy.push(Value::Object(w));
+                }
             } else {
                 wpisy.push(Value::Object(w));
             }
@@ -2019,12 +2010,10 @@ impl Czytnik {
             wpisy.sort_by_key(|v| v.get("n").and_then(Value::as_i64).unwrap_or(0));
         }
         let dlugosc = wpisy.len() as i64;
-        let start = if ostatnie > 0 {
-            (dlugosc - ostatnie).max(0) as usize
-        } else if ostatnie == 0 {
-            0
-        } else {
-            (-ostatnie).min(dlugosc) as usize
+        let start = match ostatnie.cmp(&0) {
+            std::cmp::Ordering::Greater => (dlugosc - ostatnie).max(0) as usize,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Less => (-ostatnie).min(dlugosc) as usize,
         };
         let wpisy_koncowe = wpisy[start..].to_vec();
         let n_obj = p.naglowek.as_ref().and_then(Value::as_object);
@@ -2105,14 +2094,14 @@ impl Czytnik {
                     break;
                 }
                 mysl.clear();
-            } else if typ == Some("thinking") {
-                if let Some(v) = cm.get("thinking").filter(|v| prawdziwa(v)) {
-                    mysl.push(tekst_pythona(v));
-                }
-            } else if typ == Some("text") {
-                if let Some(v) = cm.get("text").filter(|v| prawdziwa(v)) {
-                    mysl.push(tekst_pythona(v));
-                }
+            } else if typ == Some("thinking")
+                && let Some(v) = cm.get("thinking").filter(|v| prawdziwa(v))
+            {
+                mysl.push(tekst_pythona(v));
+            } else if typ == Some("text")
+                && let Some(v) = cm.get("text").filter(|v| prawdziwa(v))
+            {
+                mysl.push(tekst_pythona(v));
             }
         }
         let c_wyw = c_wyw?;
@@ -2171,10 +2160,10 @@ impl Czytnik {
             if let Some(Value::String(diff)) = det.and_then(|d| d.get("diff")) {
                 out.insert("zmiana".into(), Value::String(diff.clone()));
             }
-            if let Some(v) = det.and_then(|d| d.get("exitCode")) {
-                if is_int_python(v) {
-                    out.insert("kod".into(), v.clone());
-                }
+            if let Some(v) = det.and_then(|d| d.get("exitCode"))
+                && is_int_python(v)
+            {
+                out.insert("kod".into(), v.clone());
             }
             let czas_ms = det
                 .and_then(|d| d.get("wallTimeMs"))
@@ -2191,11 +2180,11 @@ impl Czytnik {
         }
         let wartosc = Value::Object(out);
         let mut usuniety = None;
-        if self.szczegoly_pamiec.len() >= SZCZEGOLY_PAMIEC {
-            if let Some(stary) = self.kolejka.pop_front() {
-                self.szczegoly_pamiec.remove(&stary);
-                usuniety = Some(stary);
-            }
+        if self.szczegoly_pamiec.len() >= SZCZEGOLY_PAMIEC
+            && let Some(stary) = self.kolejka.pop_front()
+        {
+            self.szczegoly_pamiec.remove(&stary);
+            usuniety = Some(stary);
         }
         self.szczegoly_pamiec.insert(klucz.clone(), wartosc.clone());
         self.kolejka.push_back(klucz.clone());
@@ -2579,7 +2568,7 @@ mod testy {
 
     #[test]
     fn test_bez_powtorki() {
-        let oddane = vec!["Wynik: 17.".to_owned()];
+        let oddane = ["Wynik: 17.".to_owned()];
         assert_eq!(bez_powtorki("Wynik: 17.", &oddane), "");
         assert_eq!(bez_powtorki("Wynik: 17.\n\nDrugi: 20.", &oddane), "Drugi: 20.");
         assert_eq!(bez_powtorki("Wynik: 18.", &oddane), "Wynik: 18.");
@@ -2696,7 +2685,7 @@ mod testy {
         let mut cz = Czytnik::new();
         let o = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         assert_eq!(o["blad"], Value::Null);
-        assert_eq!(o["pelny"], true);
+        assert_eq!(o["pelny"], Value::Bool(true));
         assert_eq!(o["sesja"], "01a13b13");
         let typy: Vec<&str> = lista(&o).iter().map(|w| w["typ"].as_str().unwrap()).collect();
         assert_eq!(
@@ -2717,7 +2706,7 @@ mod testy {
                 {"nazwa": "read", "intencja": "Czytam log", "id": "c2", "wpis": "a2"}
             ])
         );
-        assert_eq!(w[3]["czeka_na_tak"], true);
+        assert_eq!(w[3]["czeka_na_tak"], Value::Bool(true));
         assert_eq!(w[3]["tekst"], "Plan: restart bramy.");
         assert_eq!(w[4]["zrodlo"], "terminal");
         let calosc = serde_json::to_string(&o).unwrap();
@@ -2822,7 +2811,7 @@ mod testy {
             .collect();
         assert_eq!(wpisy["u2"]["tekst"], "Jak odpalić panel na minion?");
         assert!(wpisy["u2"].get("dopisek").is_none());
-        assert_eq!(wpisy["a2"]["oddane"], true);
+        assert_eq!(wpisy["a2"]["oddane"], Value::Bool(true));
         assert_eq!(wpisy["a2"]["tekst"], "Otwórz link z kluczem, podaję go niżej.");
         for id in ["a1", "a3", "a4"] {
             assert!(wpisy[id].get("oddane").is_none(), "{id}");
@@ -2878,7 +2867,7 @@ mod testy {
             spodziewane.push("Wynik: 17.");
             assert_eq!(teksty, spodziewane, "{final_tekst}");
             if final_tekst.contains("[[czeka-na-tak]]") {
-                assert_eq!(odpowiedzi[1]["czeka_na_tak"], true);
+                assert_eq!(odpowiedzi[1]["czeka_na_tak"], Value::Bool(true));
             }
         }
     }
@@ -2930,7 +2919,7 @@ mod testy {
         let o = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         let w = lista(&o);
         assert_eq!(w[1]["typ"], "asystent");
-        assert_eq!(w[1]["oddane"], true);
+        assert_eq!(w[1]["oddane"], Value::Bool(true));
         assert_eq!(
             w[1]["tekst"],
             "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz."
@@ -2954,7 +2943,7 @@ mod testy {
             .iter()
             .map(|w| (w["id"].as_str().unwrap().to_owned(), w.clone()))
             .collect();
-        assert_eq!(wpisy["a3"]["oddane"], true);
+        assert_eq!(wpisy["a3"]["oddane"], Value::Bool(true));
         assert_eq!(wpisy["a3"]["tekst"], "Koniec.");
 
         let p2 = k.sciezka().join("przyrost.jsonl");
@@ -3039,7 +3028,7 @@ mod testy {
                 ),
             ],
         );
-        let obce = vec![
+        let obce = [
             json!({"typ": "asystent", "id": "o1", "tekst": "obcy", "kotwica": 1}),
             json!({"typ": "uzytkownik", "id": "o2", "tekst": "obcy 2", "kotwica": 1}),
             json!({"typ": "inny", "id": "o3"}),
@@ -3324,11 +3313,11 @@ mod testy {
             assert_eq!(k1["wynik"], "linia 1\nlinia 2");
             assert_eq!(k1["kod"], 0);
             assert_eq!(k1["czas_ms"], 120);
-            assert_eq!(k1["blad"], false);
+            assert_eq!(k1["blad"], Value::Bool(false));
             let k2 = cz.szczegoly(&p, "a1", "c2", &mut skrot_z).unwrap().wartosc;
             assert_eq!(k2["wynik"], "Edit rejected");
             assert_eq!(k2["zmiana"], "-a\n+b");
-            assert_eq!(k2["blad"], true);
+            assert_eq!(k2["blad"], Value::Bool(true));
             assert_eq!(k2["czas_ms"], 3000);
             assert!(cz.stan(&klucz).unwrap().od > od);
             if zwarte {
