@@ -701,7 +701,7 @@ pub fn odmiana(n: i64, formy: &[String; 3]) -> String {
 
 fn odmiana_cyfr(cyfry: &str) -> usize {
     let znaki: Vec<u32> = cyfry.chars().filter_map(wartosc_cyfry).collect();
-    if znaki.as_slice() == [1] {
+    if znaki.len() == 1 && znaki[0] == 1 {
         return 0;
     }
     let ostatnia = znaki.last().copied().unwrap_or(0);
