@@ -38,7 +38,10 @@ def katalog_danych(env: dict | None = None) -> Path:
     repo = str(Path(__file__).resolve().parent.parent)
     if repo not in sys.path:
         sys.path.insert(0, repo)
-    from jarvo import sciezki
+    try:
+        from jarvo import sciezki
+    except ImportError:                 # kopia samych skryptów (szkielet nakładki): bez instalacji nie ma jej danych
+        return Path(repo) / "build" / "dane"
     return sciezki.uklad(dict(e)).dane
 
 
@@ -53,7 +56,10 @@ def katalog_buildu(env: dict | None = None) -> Path:
     repo = Path(__file__).resolve().parent.parent
     if str(repo) not in sys.path:
         sys.path.insert(0, str(repo))
-    from jarvo import sciezki
+    try:
+        from jarvo import sciezki
+    except ImportError:                 # kopia samych skryptów (szkielet nakładki)
+        return repo / "build"
     inst = sciezki.uklad(dict(e)).build
     if e.get("JARVO_ROOT") or inst.is_dir():
         return inst
