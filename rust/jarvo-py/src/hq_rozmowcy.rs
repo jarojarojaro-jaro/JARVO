@@ -1,36 +1,21 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowcy`: rozmówcy panelu w silniku (jarvo-rdzen `hq_rozmowcy`).
 
-use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
-use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, Otoczenie, RaportDoDodania, Stat};
-use pyo3::exceptions::{PyAttributeError, PyException, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
+use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stan, Stat, Zaleznosci};
+use pyo3::exceptions::{PyAttributeError, PyException, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
+use serde_json::{Map, Value};
+
+use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan \
                         na bieżąco, raporty rutyn, stany Hermesa i omp; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/hq_rozmowcy.rs).";
-
-const NAZWY_NADPISAN: [&str; 13] = [
-    "zdanie_bledu",
-    "do_rozmowy",
-    "STANY",
-    "AKTYWNE",
-    "POWIADOM_PO_S",
-    "SYNCHRONIZUJ_S",
-    "TEMAT_S",
-    "TYLKO_DECYZJE",
-    "DECYZJA",
-    "_BLAD_KLASA",
-    "_MODEL_MILCZY",
-    "_SLAD_LINIA",
-    "_MYSLNIK_RE",
-];
-
-static ORYGINALY: PyOnceLock<HashMap<&'static str, Py<PyAny>>> = PyOnceLock::new();
-static KLASA_SERWISU: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 /// Obiekt Pythona trzymany w rdzeniu; klonowanie zwiększa licznik odwołań.
 struct ObiektPy(Py<PyAny>);
@@ -41,13 +26,15 @@ impl Clone for ObiektPy {
     }
 }
 
+impl std::fmt::Debug for ObiektPy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ObiektPy")
+    }
+}
+
 impl ObiektPy {
     fn z_bound(o: Bound<'_, PyAny>) -> Self {
         ObiektPy(o.unbind())
-    }
-
-    fn z_py(o: Py<PyAny>) -> Self {
-        ObiektPy(o)
     }
 
     fn do_bound<'py>(&self, py: Python<'py>) -> Bound<'py, PyAny> {
@@ -82,16 +69,29 @@ impl BladPy {
             .and_then(|n| n.str().ok())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Exception".to_string());
-        let zwykly = err.is_instance_of::<PyException>(py);
-        let value_lub_runtime = err.is_instance_of::<PyValueError>(py) || err.is_instance_of::<PyRuntimeError>(py);
-        let oserror = err.is_instance_of::<PyOSError>(py);
         BladPy {
+            zwykly: err.is_instance_of::<PyException>(py),
+            value_lub_runtime: err.is_instance_of::<PyValueError>(py) || err.is_instance_of::<PyRuntimeError>(py),
+            oserror: err.is_instance_of::<PyOSError>(py),
             err,
             nazwa,
-            zwykly,
-            value_lub_runtime,
-            oserror,
         }
+    }
+
+    fn wartosci(py: Python<'_>, tekst: &str) -> Self {
+        BladPy::nowy(py, PyValueError::new_err(tekst.to_owned()))
+    }
+
+    fn atrybutu(py: Python<'_>, tekst: &str) -> Self {
+        BladPy::nowy(py, PyAttributeError::new_err(tekst.to_owned()))
+    }
+
+    fn klucza(py: Python<'_>, tekst: &str) -> Self {
+        BladPy::nowy(py, PyKeyError::new_err(tekst.to_owned()))
+    }
+
+    fn typu(py: Python<'_>, tekst: &str) -> Self {
+        BladPy::nowy(py, PyTypeError::new_err(tekst.to_owned()))
     }
 }
 
@@ -135,23 +135,27 @@ fn str_py<'py>(py: Python<'py>, s: &str) -> Bound<'py, PyAny> {
     PyString::new(py, s).into_any()
 }
 
+fn obiekt<'py>(py: Python<'py>, o: &Py<PyAny>) -> Bound<'py, PyAny> {
+    o.clone_ref(py).into_bound(py)
+}
+
 fn wywolaj<'py>(
     py: Python<'py>,
     f: &Bound<'py, PyAny>,
     args: Vec<Bound<'py, PyAny>>,
     kwargs: Vec<(&str, Bound<'py, PyAny>)>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let args = PyTuple::new(py, args)?;
-    let kwargs = if kwargs.is_empty() {
+) -> Result<Bound<'py, PyAny>, BladPy> {
+    let args = PyTuple::new(py, args).map_err(|e| bp(py, e))?;
+    let kw = if kwargs.is_empty() {
         None
     } else {
         let d = PyDict::new(py);
         for (k, v) in kwargs {
-            d.set_item(k, v)?;
+            d.set_item(k, v).map_err(|e| bp(py, e))?;
         }
         Some(d)
     };
-    f.call(&args, kwargs.as_ref())
+    f.call(&args, kw.as_ref()).map_err(|e| bp(py, e))
 }
 
 fn wywolaj_metode<'py>(
@@ -162,22 +166,35 @@ fn wywolaj_metode<'py>(
     kwargs: Vec<(&str, Bound<'py, PyAny>)>,
 ) -> Result<Bound<'py, PyAny>, BladPy> {
     let f = o.getattr(nazwa).map_err(|e| bp(py, e))?;
-    wywolaj(py, &f, args, kwargs).map_err(|e| bp(py, e))
+    wywolaj(py, &f, args, kwargs)
 }
 
-fn stat_z_py(s: &Bound<'_, PyAny>) -> PyResult<Stat> {
-    let ino = s.getattr("st_ino")?.extract::<u64>()?;
-    let mtime_ns = s.getattr("st_mtime_ns")?.extract::<i64>()?;
-    let size = s.getattr("st_size")?.extract::<i64>()?;
-    Ok(Stat { ino, mtime_ns, size })
+fn wartosc_z(o: &Bound<'_, PyAny>) -> Result<Value, BladPy> {
+    wartosc_py(o).map_err(|e| bp(o.py(), e))
 }
 
-fn stat_z_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<Option<Stat>, BladPy> {
-    match o.call_method0("stat") {
-        Ok(s) => stat_z_py(&s).map(Some).map_err(|e| bp(py, e)),
-        Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(None),
-        Err(e) => Err(bp(py, e)),
+fn lista_wartosci(o: &Bound<'_, PyAny>) -> Result<Vec<Value>, BladPy> {
+    let py = o.py();
+    let mut out = Vec::new();
+    for el in o.try_iter().map_err(|e| bp(py, e))? {
+        let el = el.map_err(|e| bp(py, e))?;
+        out.push(wartosc_py(&el).map_err(|e| bp(py, e))?);
     }
+    Ok(out)
+}
+
+fn lista_napisow(o: &Bound<'_, PyAny>) -> Result<Vec<String>, BladPy> {
+    let py = o.py();
+    let mut out = Vec::new();
+    for el in o.try_iter().map_err(|e| bp(py, e))? {
+        let el = el.map_err(|e| bp(py, e))?;
+        out.push(el.str().map_err(|e| bp(py, e))?.to_string_lossy().into_owned());
+    }
+    Ok(out)
+}
+
+fn prawda_z(o: &Bound<'_, PyAny>) -> Result<bool, BladPy> {
+    o.is_truthy().map_err(|e| bp(o.py(), e))
 }
 
 fn float_py(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<f64, BladPy> {
@@ -185,1152 +202,754 @@ fn float_py(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<f64, BladPy> {
         .import("builtins")
         .and_then(|m| m.getattr("float"))
         .map_err(|e| bp(py, e))?;
-    let wynik = f.call1((o,)).map_err(|e| bp(py, e))?;
-    wynik.extract::<f64>().map_err(|e| bp(py, e))
+    let w = f.call1((o,)).map_err(|e| bp(py, e))?;
+    w.extract::<f64>().map_err(|e| bp(py, e))
 }
 
-fn int_py_z(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<i64, BladPy> {
-    let f = py
-        .import("builtins")
-        .and_then(|m| m.getattr("int"))
+fn stat_z_py(py: Python<'_>, s: &Bound<'_, PyAny>) -> Result<Stat, BladPy> {
+    let ino = s
+        .getattr("st_ino")
+        .and_then(|v| v.extract::<u64>())
         .map_err(|e| bp(py, e))?;
-    let wynik = f.call1((o,)).map_err(|e| bp(py, e))?;
-    wynik.extract::<i64>().map_err(|e| bp(py, e))
+    let mtime_ns = s
+        .getattr("st_mtime_ns")
+        .and_then(|v| v.extract::<i64>())
+        .map_err(|e| bp(py, e))?;
+    let size = s
+        .getattr("st_size")
+        .and_then(|v| v.extract::<i64>())
+        .map_err(|e| bp(py, e))?;
+    Ok(Stat { ino, mtime_ns, size })
 }
 
-fn napis_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<String, BladPy> {
-    o.str().map(|s| s.to_string_lossy().into_owned()).map_err(|e| bp(py, e))
-}
-
-fn prawda_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<bool, BladPy> {
-    o.is_truthy().map_err(|e| bp(py, e))
-}
-
-fn tekst_or_pusty(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<String, BladPy> {
-    if prawda_obiektu(py, o)? {
-        napis_obiektu(py, o)
-    } else {
-        Ok(String::new())
+fn zablokuj<'a>(py: Python<'_>, m: &'a Mutex<Stan<ObiektPy>>) -> MutexGuard<'a, Stan<ObiektPy>> {
+    loop {
+        match m.try_lock() {
+            Ok(g) => return g,
+            Err(TryLockError::Poisoned(e)) => return e.into_inner(),
+            Err(TryLockError::WouldBlock) => py.detach(|| std::thread::sleep(Duration::from_millis(1))),
+        }
     }
 }
 
-struct Kontekst<'py> {
+struct Kontekst<'a, 'py> {
     py: Python<'py>,
-    nadpisania: HashMap<&'static str, Py<PyAny>>,
+    serwis: &'a SerwisPy,
 }
 
-impl<'py> Kontekst<'py> {
-    fn nowy(py: Python<'py>) -> PyResult<Self> {
-        let sys = py.import("sys")?;
-        let modules = sys.getattr("modules")?;
-        let modules = modules.cast::<PyDict>()?;
-        let pusta = HashMap::new();
-        let oryginaly = ORYGINALY.get(py).unwrap_or(&pusta);
-        let mut nadpisania = HashMap::new();
-        for (_k, v) in modules.iter() {
-            let Ok(module) = v.cast::<PyModule>() else {
-                continue;
-            };
-            let nazwa_mod = module
-                .getattr("__name__")
-                .and_then(|n| n.extract::<String>())
-                .unwrap_or_default();
-            let plik_ok = module
-                .getattr("__file__")
-                .and_then(|f| f.extract::<String>())
-                .is_ok_and(|p| p.ends_with("rozmowcy.py"));
-            if !plik_ok && nazwa_mod != "jarvo.jarvo_rdzen.hq_rozmowcy" {
-                continue;
-            }
-            let d = module.dict();
-            for nazwa in NAZWY_NADPISAN {
-                let Some(oryg) = oryginaly.get(nazwa) else {
-                    continue;
-                };
-                let Ok(Some(wart)) = d.get_item(nazwa) else {
-                    continue;
-                };
-                if wart.as_ptr() != oryg.as_ptr() {
-                    nadpisania.insert(nazwa, wart.unbind());
-                }
-            }
+impl<'a, 'py> Kontekst<'a, 'py> {
+    fn omp(&mut self) -> Result<Bound<'py, PyAny>, BladPy> {
+        match self.serwis.omp.as_ref() {
+            Some(o) => Ok(obiekt(self.py, o)),
+            None => Err(self.blad_atrybutu("'NoneType' object has no attribute 'rozmowcy'")),
         }
-        Ok(Kontekst { py, nadpisania })
-    }
-
-    fn oryginal(&self, nazwa: &str) -> Option<&Py<PyAny>> {
-        ORYGINALY.get(self.py)?.get(nazwa)
-    }
-
-    fn nadpisanie(&self, nazwa: &str) -> Option<&Py<PyAny>> {
-        self.nadpisania.get(nazwa)
-    }
-
-    fn liczba_override(&self, nazwa: &str, domyslna: f64) -> Result<f64, BladPy> {
-        match self.nadpisanie(nazwa) {
-            Some(p) => p.bind(self.py).extract::<f64>().map_err(|e| bp(self.py, e)),
-            None => Ok(domyslna),
-        }
-    }
-
-    fn zawiera_zbior(&self, nazwa: &str, element: &ObiektPy, domyslne: &[&str]) -> Result<bool, BladPy> {
-        let py = self.py;
-        let wynik = if let Some(p) = self.nadpisanie(nazwa) {
-            p.bind(py).contains(element.do_bound(py))
-        } else if let Some(oryg) = self.oryginal(nazwa) {
-            oryg.bind(py).contains(element.do_bound(py))
-        } else {
-            let tuple = PyTuple::new(py, domyslne.iter().copied()).map_err(|e| bp(py, e))?;
-            tuple.contains(element.do_bound(py))
-        };
-        wynik.map_err(|e| bp(py, e))
     }
 }
 
-impl<'py> Otoczenie for Kontekst<'py> {
-    type Obiekt = ObiektPy;
+impl Zaleznosci for Kontekst<'_, '_> {
     type Blad = BladPy;
+    type Wpisy = ObiektPy;
+    type Wpis = ObiektPy;
 
-    fn zadne(&mut self) -> Self::Obiekt {
-        ObiektPy::z_py(self.py.None())
+    fn teraz(&mut self) -> Result<f64, Self::Blad> {
+        let z = obiekt(self.py, &self.serwis.zegar);
+        let w = z.call0().map_err(|e| bp(self.py, e))?;
+        float_py(self.py, &w)
     }
 
-    fn prawda(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        prawda_obiektu(self.py, &o.do_bound(self.py))
-    }
-
-    fn tekst(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad> {
-        napis_obiektu(self.py, &o.do_bound(self.py))
-    }
-
-    fn f64(&mut self, o: &Self::Obiekt) -> Result<f64, Self::Blad> {
-        float_py(self.py, &o.do_bound(self.py))
-    }
-
-    fn i64(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad> {
-        int_py_z(self.py, &o.do_bound(self.py))
-    }
-
-    fn czy_none(&mut self, o: &Self::Obiekt) -> bool {
-        o.do_bound(self.py).is_none()
-    }
-
-    fn bool_obiekt(&mut self, b: bool) -> Self::Obiekt {
-        ObiektPy::z_bound(bool_py(self.py, b))
-    }
-
-    fn int_obiekt(&mut self, i: i64) -> Self::Obiekt {
-        ObiektPy::z_bound(int_py(self.py, i))
-    }
-
-    fn f64_obiekt(&mut self, x: f64) -> Self::Obiekt {
-        ObiektPy::z_bound(f64_py(self.py, x))
-    }
-
-    fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt {
-        ObiektPy::z_bound(str_py(self.py, s))
-    }
-
-    fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let lista = PyList::empty(py);
-        for e in elementy {
-            lista.append(e.do_bound(py)).map_err(|err| bp(py, err))?;
+    fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
+        if let Some(log) = &self.serwis.log {
+            obiekt(self.py, log)
+                .call1((tekst,))
+                .map_err(|e| bp(self.py, e))?;
         }
-        Ok(ObiektPy::z_bound(lista.into_any()))
+        Ok(())
     }
 
-    fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let krotka =
-            PyTuple::new(py, elementy.iter().map(|e| e.do_bound(py)).collect::<Vec<_>>()).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(krotka.into_any()))
-    }
-
-    fn slownik_obiekt(&mut self, pary: Vec<(String, Self::Obiekt)>) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let d = PyDict::new(py);
-        for (k, v) in pary {
-            d.set_item(k, v.do_bound(py)).map_err(|err| bp(py, err))?;
+    fn ma(&self, co: &str) -> bool {
+        match co {
+            "omp" => self.serwis.omp.is_some(),
+            "czytnik" => self.serwis.czytnik.is_some(),
+            "czytnik_omp" => self.serwis.czytnik_omp.is_some(),
+            "podagenci" => self.serwis.podagenci.is_some(),
+            _ => false,
         }
-        Ok(ObiektPy::z_bound(d.into_any()))
     }
 
-    fn zbior_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let s = PySet::empty(py).map_err(|err| bp(py, err))?;
-        for e in elementy {
-            s.add(e.do_bound(py)).map_err(|err| bp(py, err))?;
+    fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, Self::Blad> {
+        let omp = self.omp()?;
+        let d = sciezka_py(self.py, dane).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(self.py, &omp, "rozmowcy", vec![d], vec![])?;
+        lista_wartosci(&w)
+    }
+
+    fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, Self::Blad> {
+        let agenci = match self.serwis.agenci.as_ref() {
+            Some(a) => obiekt(self.py, a),
+            None => return Err(self.blad_atrybutu("'NoneType' object has no attribute 'rozmowcy'")),
+        };
+        let lista = z_json(self.py, &Value::Array(wpisy.to_vec())).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(self.py, &agenci, "rozmowcy", vec![lista], vec![])?;
+        lista_wartosci(&w)
+    }
+
+    fn db_zsynchronizuj_rozmowcow(&mut self, lista: &[Value]) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let l = z_json(self.py, &Value::Array(lista.to_vec())).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(self.py, &db, "zsynchronizuj_rozmowcow", vec![l], vec![])?;
+        wartosc_z(&w)
+    }
+
+    fn db_rozmowcy(&mut self) -> Result<Vec<Value>, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(self.py, &db, "rozmowcy", vec![], vec![])?;
+        lista_wartosci(&w)
+    }
+
+    fn db_watek(&mut self, wid: &str) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(self.py, &db, "watek", vec![str_py(self.py, wid)], vec![])?;
+        wartosc_z(&w)
+    }
+
+    fn db_rozmowca(&mut self, klucz: &str) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(self.py, &db, "rozmowca", vec![str_py(self.py, klucz)], vec![])?;
+        wartosc_z(&w)
+    }
+
+    fn db_wpisy(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(
+            self.py,
+            &db,
+            "wpisy",
+            vec![str_py(self.py, wid)],
+            vec![("limit", int_py(self.py, limit as i64))],
+        )?;
+        lista_wartosci(&w)
+    }
+
+    fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let dane = z_json(self.py, &raport.dane).map_err(|e| bp(self.py, e))?;
+        let kwargs = vec![
+            ("tekst", str_py(self.py, &raport.tekst)),
+            ("klucz", str_py(self.py, &raport.klucz)),
+            ("at", f64_py(self.py, raport.at)),
+            ("otwarty", bool_py(self.py, raport.otwarty)),
+            ("podglad", str_py(self.py, &raport.podglad)),
+            ("dane", dane),
+        ];
+        let w = wywolaj_metode(self.py, &db, "dodaj_raport", vec![str_py(self.py, wid)], kwargs)?;
+        wartosc_z(&w)
+    }
+
+    fn db_przebiegi_watku(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(
+            self.py,
+            &db,
+            "przebiegi_watku",
+            vec![str_py(self.py, wid)],
+            vec![("aktywne", bool_py(self.py, true))],
+        )?;
+        lista_wartosci(&w)
+    }
+
+    fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(
+            self.py,
+            &db,
+            "sesje_watku",
+            vec![str_py(self.py, wid)],
+            vec![("agent", str_py(self.py, agent))],
+        )?;
+        lista_wartosci(&w)
+    }
+
+    fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(
+            self.py,
+            &db,
+            "zmien_rozmowce",
+            vec![str_py(self.py, klucz)],
+            vec![("stan", str_py(self.py, stan))],
+        )?;
+        wartosc_z(&w)
+    }
+
+    fn db_aktywnosc(&mut self, wid: &str, at: f64, plus: i64) -> Result<Value, Self::Blad> {
+        let db = obiekt(self.py, &self.serwis.db);
+        let w = wywolaj_metode(
+            self.py,
+            &db,
+            "aktywnosc",
+            vec![str_py(self.py, wid)],
+            vec![
+                ("at", f64_py(self.py, at)),
+                ("nieprzeczytane_plus", int_py(self.py, plus)),
+            ],
+        )?;
+        wartosc_z(&w)
+    }
+
+    fn hub_nadaj(&mut self, typ: &str, dane: &Value, watek_id: Option<&Value>) -> Result<(), Self::Blad> {
+        let hub = obiekt(self.py, &self.serwis.hub);
+        let d = z_json(self.py, dane).map_err(|e| bp(self.py, e))?;
+        let kwargs = match watek_id {
+            Some(w) => vec![("watek_id", z_json(self.py, w).map_err(|e| bp(self.py, e))?)],
+            None => vec![],
+        };
+        wywolaj_metode(self.py, &hub, "nadaj", vec![str_py(self.py, typ), d], kwargs)?;
+        Ok(())
+    }
+
+    fn hub_subskrybowane_watki(&mut self) -> Result<Vec<String>, Self::Blad> {
+        let hub = obiekt(self.py, &self.serwis.hub);
+        let w = wywolaj_metode(self.py, &hub, "subskrybowane_watki", vec![], vec![])?;
+        lista_napisow(&w)
+    }
+
+    fn czytnik_dzierzawa(&mut self, agent: &str, rodowod: &[String], teraz: f64) -> Result<bool, Self::Blad> {
+        let cz = obiekt(
+            self.py,
+            self.serwis.czytnik.as_ref().expect("czytnik jest wtedy, gdy ma_czytnik"),
+        );
+        let lista = PyList::new(self.py, rodowod.iter().map(String::as_str)).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(
+            self.py,
+            &cz,
+            "dzierzawa",
+            vec![str_py(self.py, agent), lista.into_any(), f64_py(self.py, teraz)],
+            vec![],
+        )?;
+        prawda_z(&w)
+    }
+
+    fn czytnik_omp_odpowiedzi(&mut self, plik: &Path) -> Result<Option<i64>, Self::Blad> {
+        let cz = obiekt(
+            self.py,
+            self.serwis
+                .czytnik_omp
+                .as_ref()
+                .expect("czytnik_omp jest wtedy, gdy ma_czytnik_omp"),
+        );
+        let p = sciezka_py(self.py, plik).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(self.py, &cz, "odpowiedzi", vec![p], vec![])?;
+        if w.is_none() {
+            return Ok(None);
         }
-        Ok(ObiektPy::z_bound(s.into_any()))
-    }
-
-    fn frozenset_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let lista = PyList::empty(py);
-        for e in elementy {
-            lista.append(e.do_bound(py)).map_err(|err| bp(py, err))?;
+        if w.is_instance_of::<PyBool>() {
+            return Ok(Some(i64::from(w.extract::<bool>().map_err(|e| bp(self.py, e))?)));
         }
-        let f = py
-            .import("builtins")
-            .and_then(|m| m.getattr("frozenset"))
-            .map_err(|err| bp(py, err))?;
-        let wynik = f.call1((lista,)).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
+        w.extract::<i64>().map(Some).map_err(|e| bp(self.py, e))
     }
 
-    fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .call_method1("get", (klucz, domyslny.do_bound(py)))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
+    fn podagenci_stan(&mut self, klucz: &str) -> Result<Value, Self::Blad> {
+        let pod = obiekt(
+            self.py,
+            self.serwis
+                .podagenci
+                .as_ref()
+                .expect("podagenci są wtedy, gdy ma_podagenci"),
+        );
+        let w = wywolaj_metode(self.py, &pod, "stan", vec![str_py(self.py, klucz)], vec![])?;
+        wartosc_z(&w)
     }
 
-    fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .call_method1("get", (klucz,))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
+    fn plik_konfiguracji(&mut self) -> Result<PathBuf, Self::Blad> {
+        let omp = self.omp()?;
+        let v = match omp.getattr("PLIK_KONFIGURACJI") {
+            Ok(v) => v,
+            Err(e) if e.is_instance_of::<PyAttributeError>(self.py) => str_py(self.py, "sesje.json"),
+            Err(e) => return Err(bp(self.py, e)),
+        };
+        sciezka_z(&v).map_err(|e| bp(self.py, e))
     }
 
-    fn get_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .call_method1("get", (klucz.do_bound(py),))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
+    fn stat(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad> {
+        let p_py = sciezka_py(self.py, p).map_err(|e| bp(self.py, e))?;
+        match p_py.call_method0("stat") {
+            Ok(s) => stat_z_py(self.py, &s).map(Some),
+            Err(e) if e.is_instance_of::<PyOSError>(self.py) => Ok(None),
+            Err(e) => Err(bp(self.py, e)),
+        }
     }
 
-    fn get_klucz_domyslny(
+    fn omp_wpisy(&mut self, dane: &Path) -> Result<Self::Wpisy, Self::Blad> {
+        let omp = self.omp()?;
+        let d = sciezka_py(self.py, dane).map_err(|e| bp(self.py, e))?;
+        let w = wywolaj_metode(self.py, &omp, "wpisy", vec![d], vec![])?;
+        Ok(ObiektPy::z_bound(w))
+    }
+
+    fn wpisy_puste(&mut self) -> Self::Wpisy {
+        ObiektPy::z_bound(PyDict::new(self.py).into_any())
+    }
+
+    fn wpis_pobierz(&mut self, wpisy: &Self::Wpisy, cel: &str) -> Result<Option<Self::Wpis>, Self::Blad> {
+        let obj = wpisy.do_bound(self.py);
+        let jest = obj.contains(cel).map_err(|e| bp(self.py, e))?;
+        if !jest {
+            return Ok(None);
+        }
+        let w = obj.call_method1("get", (cel,)).map_err(|e| bp(self.py, e))?;
+        Ok(Some(ObiektPy::z_bound(w)))
+    }
+
+    fn wpis_czy_none(&mut self, w: &Self::Wpis) -> bool {
+        w.do_bound(self.py).is_none()
+    }
+
+    fn wpis_atrybut(
         &mut self,
-        o: &Self::Obiekt,
-        klucz: &Self::Obiekt,
-        domyslny: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .call_method1("get", (klucz.do_bound(py), domyslny.do_bound(py)))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o.do_bound(py).get_item(klucz).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o.do_bound(py).get_item(klucz.do_bound(py)).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn get_indeks(&mut self, o: &Self::Obiekt, indeks: i64) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o.do_bound(py).get_item(indeks).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn przekroj(&mut self, o: &Self::Obiekt, start: i64, koniec: i64) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let slice = py
-            .import("builtins")
-            .and_then(|m| m.getattr("slice"))
-            .and_then(|f| f.call1((start, koniec)))
-            .map_err(|err| bp(py, err))?;
-        let wynik = o.do_bound(py).get_item(slice).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .set_item(klucz, wartosc.do_bound(py))
-            .map_err(|err| bp(py, err))
-    }
-
-    fn ustaw_item_klucz(
-        &mut self,
-        o: &mut Self::Obiekt,
-        klucz: Self::Obiekt,
-        wartosc: Self::Obiekt,
-    ) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .set_item(klucz.do_bound(py), wartosc.do_bound(py))
-            .map_err(|err| bp(py, err))
-    }
-
-    fn ustaw_indeks(&mut self, o: &mut Self::Obiekt, indeks: i64, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .set_item(indeks, wartosc.do_bound(py))
-            .map_err(|err| bp(py, err))
-    }
-
-    fn pop_klucz(&mut self, o: &mut Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .call_method1("pop", (klucz.do_bound(py), py.None()))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        let py = self.py;
-        o.do_bound(py).contains(element.do_bound(py)).map_err(|err| bp(py, err))
-    }
-
-    fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
-        let py = self.py;
-        let mut wynik = Vec::new();
-        for element in o.do_bound(py).try_iter().map_err(|err| bp(py, err))? {
-            let element = element.map_err(|err| bp(py, err))?;
-            wynik.push(ObiektPy::z_bound(element));
-        }
-        Ok(wynik)
-    }
-
-    fn wartosci(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
-        let py = self.py;
-        let widok = o.do_bound(py).call_method0("values").map_err(|err| bp(py, err))?;
-        let mut wynik = Vec::new();
-        for element in widok.try_iter().map_err(|err| bp(py, err))? {
-            let element = element.map_err(|err| bp(py, err))?;
-            wynik.push(ObiektPy::z_bound(element));
-        }
-        Ok(wynik)
-    }
-
-    fn dlugosc(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad> {
-        let py = self.py;
-        let f = py
-            .import("builtins")
-            .and_then(|m| m.getattr("len"))
-            .map_err(|err| bp(py, err))?;
-        let wynik = f.call1((o.do_bound(py),)).map_err(|err| bp(py, err))?;
-        wynik.extract::<i64>().map_err(|err| bp(py, err))
-    }
-
-    fn rowne(&mut self, a: &Self::Obiekt, b: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        let py = self.py;
-        a.do_bound(py).eq(b.do_bound(py)).map_err(|err| bp(py, err))
-    }
-
-    fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        Ok(o.do_bound(self.py).is_instance_of::<PyDict>())
-    }
-
-    fn czy_lista(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        Ok(o.do_bound(self.py).is_instance_of::<PyList>())
-    }
-
-    fn kopia_slownika(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let f = py
-            .import("builtins")
-            .and_then(|m| m.getattr("dict"))
-            .map_err(|err| bp(py, err))?;
-        let wynik = f.call1((o.do_bound(py),)).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn aktualizuj_slownik(&mut self, cel: &mut Self::Obiekt, zrodlo: &Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        let zrodlo_b = zrodlo.do_bound(py);
-        let ma_klucze = zrodlo_b.hasattr("keys").map_err(|err| bp(py, err))?;
-        if !ma_klucze {
-            let typ = zrodlo_b
-                .get_type()
-                .name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| "object".to_string());
-            return Err(bp(py, PyTypeError::new_err(format!("'{typ}' object is not a mapping"))));
-        }
-        cel.do_bound(py)
-            .call_method1("update", (zrodlo_b,))
-            .map(|_| ())
-            .map_err(|err| bp(py, err))
-    }
-
-    fn lista_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .call_method1("append", (el.do_bound(py),))
-            .map(|_| ())
-            .map_err(|err| bp(py, err))
-    }
-
-    fn zbior_dodaj(&mut self, o: &mut Self::Obiekt, el: Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .call_method1("add", (el.do_bound(py),))
-            .map(|_| ())
-            .map_err(|err| bp(py, err))
-    }
-
-    fn zbior_usun(&mut self, o: &mut Self::Obiekt, el: &Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .call_method1("discard", (el.do_bound(py),))
-            .map(|_| ())
-            .map_err(|err| bp(py, err))
-    }
-
-    fn getattr(
-        &mut self,
-        o: &Self::Obiekt,
+        w: &Self::Wpis,
         nazwa: &str,
-        domyslna: Option<&Self::Obiekt>,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let ob = o.do_bound(py);
-        let wynik = match domyslna {
+        domyslny: Option<&Value>,
+    ) -> Result<Value, Self::Blad> {
+        let obj = w.do_bound(self.py);
+        let wynik = match domyslny {
             Some(d) => {
-                let f = py
+                let f = self
+                    .py
                     .import("builtins")
                     .and_then(|m| m.getattr("getattr"))
-                    .map_err(|err| bp(py, err))?;
-                f.call1((ob, nazwa, d.do_bound(py))).map_err(|err| bp(py, err))?
+                    .map_err(|e| bp(self.py, e))?;
+                let d_py = z_json(self.py, d).map_err(|e| bp(self.py, e))?;
+                f.call1((obj, nazwa, d_py)).map_err(|e| bp(self.py, e))?
             }
-            None => ob.getattr(nazwa).map_err(|err| bp(py, err))?,
+            None => obj.getattr(nazwa).map_err(|e| bp(self.py, e))?,
         };
-        Ok(ObiektPy::z_bound(wynik))
+        wartosc_z(&wynik)
     }
 
-    fn ustaw_atrybut(&mut self, o: &mut Self::Obiekt, nazwa: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        o.do_bound(py)
-            .setattr(nazwa, wartosc.do_bound(py))
-            .map_err(|err| bp(py, err))
+    fn omp_stan(&mut self, w: &Self::Wpis) -> Result<Value, Self::Blad> {
+        let omp = self.omp()?;
+        let obj = w.do_bound(self.py);
+        let wynik = wywolaj_metode(self.py, &omp, "stan", vec![obj], vec![])?;
+        wartosc_z(&wynik)
+    }
+
+    fn omp_plik_sesji(&mut self, w: &Self::Wpis) -> Result<Option<PathBuf>, Self::Blad> {
+        let omp = self.omp()?;
+        let obj = w.do_bound(self.py);
+        let wynik = wywolaj_metode(self.py, &omp, "plik_sesji", vec![obj], vec![])?;
+        if wynik.is_none() {
+            Ok(None)
+        } else {
+            sciezka_z(&wynik).map(Some).map_err(|e| bp(self.py, e))
+        }
     }
 
     fn blad_wartosci(&mut self, tekst: &str) -> Self::Blad {
-        BladPy::nowy(self.py, PyValueError::new_err(tekst.to_owned()))
+        BladPy::wartosci(self.py, tekst)
     }
 
     fn blad_atrybutu(&mut self, tekst: &str) -> Self::Blad {
-        BladPy::nowy(self.py, PyAttributeError::new_err(tekst.to_owned()))
+        BladPy::atrybutu(self.py, tekst)
     }
 
-    fn wywolaj_metode_ja(
-        &mut self,
-        ja: &mut Self::Obiekt,
-        nazwa: &str,
-        args: Vec<Self::Obiekt>,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let metoda = ja.do_bound(py).getattr(nazwa).map_err(|err| bp(py, err))?;
-        let argumenty: Vec<Bound<'py, PyAny>> = args.iter().map(|a| a.do_bound(py)).collect();
-        let wynik = wywolaj(py, &metoda, argumenty, Vec::new()).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
+    fn blad_klucza(&mut self, tekst: &str) -> Self::Blad {
+        BladPy::klucza(self.py, tekst)
     }
 
-    fn wywolaj_obiekt(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o.do_bound(py).call0().map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn wywolaj_metode0(&mut self, o: &Self::Obiekt, nazwa: &str) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = o.do_bound(py).call_method0(nazwa).map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn sklej_spacja(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad> {
-        let py = self.py;
-        let spacja = PyString::new(py, " ");
-        let wynik = spacja
-            .call_method1("join", (o.do_bound(py),))
-            .map_err(|err| bp(py, err))?;
-        wynik.extract::<String>().map_err(|err| bp(py, err))
-    }
-
-    fn podziel_sciezke(&mut self, baza: &Self::Obiekt, element: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let truediv = py
-            .import("operator")
-            .and_then(|m| m.getattr("truediv"))
-            .map_err(|err| bp(py, err))?;
-        let wynik = truediv
-            .call1((baza.do_bound(py), element.do_bound(py)))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn log(&mut self, log: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
-        let py = self.py;
-        log.do_bound(py).call1((tekst,)).map(|_| ()).map_err(|err| bp(py, err))
-    }
-
-    fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &omp.do_bound(py), "rozmowcy", vec![dane.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &omp.do_bound(py), "wpisy", vec![dane.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn omp_stan(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &omp.do_bound(py), "stan", vec![w.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn omp_plik_sesji(&mut self, omp: &Self::Obiekt, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &omp.do_bound(py), "plik_sesji", vec![w.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn omp_plik_konfiguracji(&mut self, omp: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let f = py
-            .import("builtins")
-            .and_then(|m| m.getattr("getattr"))
-            .map_err(|err| bp(py, err))?;
-        let dom = str_py(py, "sesje.json");
-        let wynik = f
-            .call1((omp.do_bound(py), "PLIK_KONFIGURACJI", dom))
-            .map_err(|err| bp(py, err))?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn agenci_rozmowcy(&mut self, agenci: &Self::Obiekt, wpisy: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &agenci.do_bound(py), "rozmowcy", vec![wpisy.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_zsynchronizuj_rozmowcow(
-        &mut self,
-        db: &Self::Obiekt,
-        lista: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "zsynchronizuj_rozmowcow",
-            vec![lista.do_bound(py)],
-            vec![],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_rozmowcy(&mut self, db: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &db.do_bound(py), "rozmowcy", vec![], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_watek(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &db.do_bound(py), "watek", vec![wid.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_rozmowca(&mut self, db: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &db.do_bound(py), "rozmowca", vec![klucz.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_wpisy_limit(
-        &mut self,
-        db: &Self::Obiekt,
-        wid: &Self::Obiekt,
-        limit: i64,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "wpisy",
-            vec![wid.do_bound(py)],
-            vec![("limit", int_py(py, limit))],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_dodaj_raport(
-        &mut self,
-        db: &Self::Obiekt,
-        wid: &Self::Obiekt,
-        raport: RaportDoDodania<Self::Obiekt>,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let kwargs = vec![
-            ("tekst", raport.tekst.do_bound(py)),
-            ("klucz", str_py(py, &raport.klucz)),
-            ("at", f64_py(py, raport.at)),
-            ("otwarty", bool_py(py, raport.otwarty)),
-            ("podglad", str_py(py, &raport.podglad)),
-            ("dane", raport.dane.do_bound(py)),
-        ];
-        let wynik = wywolaj_metode(py, &db.do_bound(py), "dodaj_raport", vec![wid.do_bound(py)], kwargs)?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_przebiegi_watku(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "przebiegi_watku",
-            vec![wid.do_bound(py)],
-            vec![("aktywne", bool_py(py, true))],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_sesje_watku(
-        &mut self,
-        db: &Self::Obiekt,
-        wid: &Self::Obiekt,
-        agent: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "sesje_watku",
-            vec![wid.do_bound(py)],
-            vec![("agent", agent.do_bound(py))],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_zmien_rozmowce(
-        &mut self,
-        db: &Self::Obiekt,
-        klucz: &Self::Obiekt,
-        stan: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "zmien_rozmowce",
-            vec![klucz.do_bound(py)],
-            vec![("stan", stan.do_bound(py))],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn db_aktywnosc(
-        &mut self,
-        db: &Self::Obiekt,
-        wid: &Self::Obiekt,
-        at: f64,
-        nieprzeczytane_plus: i64,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "aktywnosc",
-            vec![wid.do_bound(py)],
-            vec![
-                ("at", f64_py(py, at)),
-                ("nieprzeczytane_plus", int_py(py, nieprzeczytane_plus)),
-            ],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn hub_nadaj(&mut self, hub: &Self::Obiekt, typ: &str, dane: &Self::Obiekt) -> Result<(), Self::Blad> {
-        let py = self.py;
-        let _ = wywolaj_metode(
-            py,
-            &hub.do_bound(py),
-            "nadaj",
-            vec![str_py(py, typ), dane.do_bound(py)],
-            vec![],
-        )?;
-        Ok(())
-    }
-
-    fn hub_nadaj_watek(
-        &mut self,
-        hub: &Self::Obiekt,
-        typ: &str,
-        dane: &Self::Obiekt,
-        watek_id: &Self::Obiekt,
-    ) -> Result<(), Self::Blad> {
-        let py = self.py;
-        let _ = wywolaj_metode(
-            py,
-            &hub.do_bound(py),
-            "nadaj",
-            vec![str_py(py, typ), dane.do_bound(py)],
-            vec![("watek_id", watek_id.do_bound(py))],
-        )?;
-        Ok(())
-    }
-
-    fn hub_subskrybowane_watki(&mut self, hub: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &hub.do_bound(py), "subskrybowane_watki", vec![], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn czytnik_dzierzawa(
-        &mut self,
-        czytnik: &Self::Obiekt,
-        agent: &Self::Obiekt,
-        rodowod: &Self::Obiekt,
-        teraz: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &czytnik.do_bound(py),
-            "dzierzawa",
-            vec![agent.do_bound(py), rodowod.do_bound(py), teraz.do_bound(py)],
-            vec![],
-        )?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn czytnik_omp_odpowiedzi(
-        &mut self,
-        czytnik_omp: &Self::Obiekt,
-        plik: &Self::Obiekt,
-    ) -> Result<Option<i64>, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &czytnik_omp.do_bound(py),
-            "odpowiedzi",
-            vec![plik.do_bound(py)],
-            vec![],
-        )?;
-        if wynik.is_none() {
-            return Ok(None);
-        }
-        if wynik.is_instance_of::<PyBool>() {
-            let b = wynik.extract::<bool>().map_err(|err| bp(py, err))?;
-            return Ok(Some(if b { 1 } else { 0 }));
-        }
-        wynik.extract::<i64>().map(Some).map_err(|err| bp(py, err))
-    }
-
-    fn podagenci_stan(&mut self, podagenci: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        let wynik = wywolaj_metode(py, &podagenci.do_bound(py), "stan", vec![klucz.do_bound(py)], vec![])?;
-        Ok(ObiektPy::z_bound(wynik))
-    }
-
-    fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad> {
-        let py = self.py;
-        stat_z_obiektu(py, &o.do_bound(py))
-    }
-
-    fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
-        let py = self.py;
-        if let Some(f) = self.nadpisanie("do_rozmowy") {
-            let wynik = f.bind(py).call1((rap.do_bound(py),)).map_err(|e| bp(py, e))?;
-            return Ok(ObiektPy::z_bound(wynik));
-        }
-        do_rozmowy_obiekt(&*self, rap)
-    }
-
-    fn aktywne(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        self.zawiera_zbior("AKTYWNE", stan, &rdzen::AKTYWNE)
-    }
-
-    fn stan_znany(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        self.zawiera_zbior("STANY", stan, &rdzen::STANY)
-    }
-
-    fn powiadom_po_s(&mut self) -> Result<f64, Self::Blad> {
-        self.liczba_override("POWIADOM_PO_S", rdzen::POWIADOM_PO_S)
-    }
-
-    fn synchronizuj_s(&mut self) -> Result<f64, Self::Blad> {
-        self.liczba_override("SYNCHRONIZUJ_S", rdzen::SYNCHRONIZUJ_S)
+    fn blad_typu(&mut self, tekst: &str) -> Self::Blad {
+        BladPy::typu(self.py, tekst)
     }
 }
 
-struct WzorcePy<'a, 'py> {
-    py: Python<'py>,
-    nadpisania: &'a HashMap<&'static str, Py<PyAny>>,
-}
-
-impl WzorcePy<'_, '_> {
-    fn wzorzec(&self, nazwa: &str) -> Option<&Py<PyAny>> {
-        self.nadpisania.get(nazwa)
-    }
-}
-
-impl rdzen::Wzorce for WzorcePy<'_, '_> {
-    type Blad = BladPy;
-
-    fn blad_klasa_match(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
-        if let Some(p) = self.wzorzec("_BLAD_KLASA") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("match", (tekst,))
-                .map_err(|e| bp(self.py, e))?;
-            Ok(!wynik.is_none())
-        } else {
-            Ok(rdzen::wzorzec_blad_klasa_match(tekst))
-        }
-    }
-
-    fn blad_klasa_sub(&mut self, tekst: &str) -> Result<String, Self::Blad> {
-        if let Some(p) = self.wzorzec("_BLAD_KLASA") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("sub", ("", tekst))
-                .map_err(|e| bp(self.py, e))?;
-            napis_obiektu(self.py, &wynik)
-        } else {
-            Ok(rdzen::wzorzec_blad_klasa_sub(tekst))
-        }
-    }
-
-    fn slad_linia_match(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
-        if let Some(p) = self.wzorzec("_SLAD_LINIA") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("match", (tekst,))
-                .map_err(|e| bp(self.py, e))?;
-            Ok(!wynik.is_none())
-        } else {
-            Ok(rdzen::wzorzec_slad_linia_match(tekst))
-        }
-    }
-
-    fn myslnik_sub(&mut self, tekst: &str) -> Result<String, Self::Blad> {
-        if let Some(p) = self.wzorzec("_MYSLNIK_RE") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("sub", (": ", tekst))
-                .map_err(|e| bp(self.py, e))?;
-            napis_obiektu(self.py, &wynik)
-        } else {
-            Ok(rdzen::wzorzec_myslnik_sub(tekst))
-        }
-    }
-
-    fn model_milczy_search(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
-        if let Some(p) = self.wzorzec("_MODEL_MILCZY") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("search", (tekst,))
-                .map_err(|e| bp(self.py, e))?;
-            Ok(!wynik.is_none())
-        } else {
-            Ok(rdzen::wzorzec_model_milczy_search(tekst))
-        }
-    }
-
-    fn decyzja_search(&mut self, tekst: &str) -> Result<Option<String>, Self::Blad> {
-        if let Some(p) = self.wzorzec("DECYZJA") {
-            let wynik = p
-                .bind(self.py)
-                .call_method1("search", (tekst,))
-                .map_err(|e| bp(self.py, e))?;
-            if wynik.is_none() {
-                return Ok(None);
-            }
-            let grupa = wynik.call_method1("group", (1,)).map_err(|e| bp(self.py, e))?;
-            Ok(Some(napis_obiektu(self.py, &grupa)?))
-        } else {
-            Ok(rdzen::wzorzec_decyzja_search(tekst))
-        }
-    }
-}
-
-fn zdanie_bledu_obiekt(ot: &Kontekst<'_>, rap: &ObiektPy) -> Result<ObiektPy, BladPy> {
-    let py = ot.py;
-    if let Some(f) = ot.nadpisanie("zdanie_bledu") {
-        let wynik = f.bind(py).call1((rap.do_bound(py),)).map_err(|e| bp(py, e))?;
-        return Ok(ObiektPy::z_bound(wynik));
-    }
-    let rap_b = rap.do_bound(py);
-    let tekst_obj = rap_b.call_method1("get", ("tekst",)).map_err(|e| bp(py, e))?;
-    let tekst = tekst_or_pusty(py, &tekst_obj)?;
-    let nazwa_obj = rap_b.call_method1("get", ("nazwa",)).map_err(|e| bp(py, e))?;
-    let nazwa = if prawda_obiektu(py, &nazwa_obj)? {
-        napis_obiektu(py, &nazwa_obj)?
-    } else {
-        "Rutyna".to_string()
-    };
-    let mut wzorce = WzorcePy {
-        py,
-        nadpisania: &ot.nadpisania,
-    };
-    let wynik = rdzen::zdanie_bledu_z(&tekst, &nazwa, &mut wzorce)?;
-    Ok(ObiektPy::z_bound(str_py(py, &wynik)))
-}
-
-fn do_rozmowy_obiekt(ot: &Kontekst<'_>, rap: &ObiektPy) -> Result<ObiektPy, BladPy> {
-    let py = ot.py;
-    let rap_b = rap.do_bound(py);
-    let tekst_obj = rap_b.call_method1("get", ("tekst",)).map_err(|e| bp(py, e))?;
-    let tekst = tekst_or_pusty(py, &tekst_obj)?;
-    let rodzaj_obj = rap_b.call_method1("get", ("rodzaj",)).map_err(|e| bp(py, e))?;
-    let zawiera = (if let Some(p) = ot.nadpisanie("TYLKO_DECYZJE") {
-        p.bind(py).contains(rodzaj_obj.clone())
-    } else if let Some(p) = ot.oryginal("TYLKO_DECYZJE") {
-        p.bind(py).contains(rodzaj_obj.clone())
-    } else {
-        let frozenset = py
-            .import("builtins")
-            .and_then(|m| m.getattr("frozenset"))
-            .map_err(|e| bp(py, e))?;
-        let zbior = frozenset
-            .call1((PyTuple::new(py, rdzen::TYLKO_DECYZJE).map_err(|e| bp(py, e))?,))
-            .map_err(|e| bp(py, e))?;
-        zbior.contains(rodzaj_obj.clone())
+fn domyslny_zegar() -> Py<PyAny> {
+    Python::attach(|py| {
+        py.import("time")
+            .and_then(|m| m.getattr("time"))
+            .map(|b| b.unbind())
+            .unwrap_or_else(|_| py.None())
     })
-    .map_err(|e| bp(py, e))?;
-    let blad_obj = rap_b.call_method1("get", ("blad",)).map_err(|e| bp(py, e))?;
-    let blad = prawda_obiektu(py, &blad_obj)?;
-    let mut wzorce = WzorcePy {
-        py,
-        nadpisania: &ot.nadpisania,
-    };
-    let wynik = rdzen::do_rozmowy_wybor(&tekst, zawiera, blad, &mut wzorce)?;
-    match wynik {
-        rdzen::RozmowaWynik::Tekst(s) => Ok(ObiektPy::z_bound(str_py(py, &s))),
-        rdzen::RozmowaWynik::ZdanieBledu => zdanie_bledu_obiekt(ot, rap),
+}
+
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_rozmowcy", name = "Serwis", weakref)]
+struct SerwisPy {
+    db: Py<PyAny>,
+    agenci: Option<Py<PyAny>>,
+    hub: Py<PyAny>,
+    omp: Option<Py<PyAny>>,
+    czytnik: Option<Py<PyAny>>,
+    czytnik_omp: Option<Py<PyAny>>,
+    log: Option<Py<PyAny>>,
+    zegar: Py<PyAny>,
+    podagenci: Option<Py<PyAny>>,
+    stan: Mutex<Stan<ObiektPy>>,
+}
+
+impl SerwisPy {
+    fn wykonaj<'py, T>(
+        &self,
+        py: Python<'py>,
+        f: impl FnOnce(&mut Stan<ObiektPy>, &mut Kontekst<'_, 'py>) -> Result<T, BladPy>,
+    ) -> PyResult<T> {
+        let mut stan = zablokuj(py, &self.stan);
+        let mut k = Kontekst { py, serwis: self };
+        f(&mut stan, &mut k).map_err(|e| e.err)
+    }
+
+    fn wpisy_omp_wynik(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::wpisy_omp(stan, k))?;
+        Ok(wynik.do_py(py))
+    }
+}
+
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_rozmowcy", name = "_WpisyOmp")]
+struct WpisyOmp {
+    serwis: Py<PyAny>,
+}
+
+#[pymethods]
+impl WpisyOmp {
+    fn __call__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let s = self.serwis.bind(py).call0()?;
+        if s.is_none() {
+            return Err(PyRuntimeError::new_err("weakly-referenced object no longer exists"));
+        }
+        let serwis: PyRef<'_, SerwisPy> = s.extract()?;
+        serwis.wpisy_omp_wynik(py)
+    }
+}
+
+#[pymethods]
+impl SerwisPy {
+    #[new]
+    #[pyo3(signature = (*, db, agenci, hub, dane, omp=None, czytnik=None, czytnik_omp=None, log=None, zegar=domyslny_zegar()))]
+    fn new(
+        py: Python<'_>,
+        db: Py<PyAny>,
+        agenci: Option<Py<PyAny>>,
+        hub: Py<PyAny>,
+        dane: &Bound<'_, PyAny>,
+        omp: Option<Py<PyAny>>,
+        czytnik: Option<Py<PyAny>>,
+        czytnik_omp: Option<Py<PyAny>>,
+        log: Option<Py<PyAny>>,
+        zegar: Py<PyAny>,
+    ) -> PyResult<Self> {
+        let dane_path = py.import("pathlib")?.getattr("Path")?.call1((dane,))?;
+        let dane_buf = sciezka_z(&dane_path)?;
+        let log = match log {
+            Some(l) if l.bind(py).is_truthy()? => Some(l),
+            _ => None,
+        };
+        Ok(SerwisPy {
+            db,
+            agenci,
+            hub,
+            omp,
+            czytnik,
+            czytnik_omp,
+            log,
+            zegar,
+            podagenci: None,
+            stan: Mutex::new(Stan::nowy(dane_buf)),
+        })
+    }
+
+    fn konfiguracja(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::konfiguracja(stan, k))?;
+        Ok(z_json(py, &Value::Array(wynik))?.unbind())
+    }
+
+    fn synchronizuj(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::synchronizuj(stan, k))?;
+        Ok(z_json(py, &wynik)?.unbind())
+    }
+
+    fn lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::lista(stan, k))?;
+        Ok(z_json(py, &Value::Array(wynik))?.unbind())
+    }
+
+    fn raporty(&self, py: Python<'_>, raporty: &Bound<'_, PyAny>) -> PyResult<i64> {
+        let raporty = lista_wartosci(raporty).map_err(|e| e.err)?;
+        self.wykonaj(py, |stan, k| rdzen::raporty(stan, k, &raporty))
+    }
+
+    fn _stan_hermes(&self, py: Python<'_>, r: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let r_val = wartosc_z(r).map_err(|e| e.err)?;
+        let mut k = Kontekst { py, serwis: self };
+        let wynik = rdzen::stan_hermes(&mut k, &r_val).map_err(|e| e.err)?;
+        Ok(z_json(py, &wynik)?.unbind())
+    }
+
+    fn _stan_omp(&self, py: Python<'_>, r: &Bound<'_, PyAny>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let r_val = wartosc_z(r).map_err(|e| e.err)?;
+        let wpisy = ObiektPy::z_bound(wpisy.clone());
+        let wynik = self.wykonaj(py, |stan, k| rdzen::stan_omp(stan, k, &r_val, &wpisy))?;
+        Ok(z_json(py, &wynik)?.unbind())
+    }
+
+    fn tury_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let wynik = rdzen::tury_omp(&stan);
+        Ok(z_json(py, &Value::Array(wynik))?.unbind())
+    }
+
+    #[getter]
+    fn wpisy_omp(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        let py = slf.py();
+        let weak = py.import("weakref")?.getattr("ref")?.call1((slf,))?.unbind();
+        let w = Bound::new(py, WpisyOmp { serwis: weak })?;
+        Ok(w.into_any().unbind())
+    }
+
+    fn _plik_sesji(&self, py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let w = ObiektPy::z_bound(w.clone());
+        let wynik = self.wykonaj(py, |stan, k| rdzen::plik_sesji(stan, k, &w))?;
+        match wynik {
+            Some(p) => Ok(sciezka_py(py, &p)?.unbind()),
+            None => Ok(py.None()),
+        }
+    }
+
+    fn sygnatura_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::sygnatura_omp(stan, k))?;
+        let mut elementy = Vec::with_capacity(wynik.len());
+        for (s, mtime, size) in wynik {
+            let mtime = match mtime {
+                Some(v) => int_py(py, v),
+                None => py.None().into_bound(py),
+            };
+            let size = match size {
+                Some(v) => int_py(py, v),
+                None => py.None().into_bound(py),
+            };
+            elementy.push(PyTuple::new(py, [str_py(py, &s), mtime, size])?);
+        }
+        Ok(PyTuple::new(py, elementy)?.into_any().unbind())
+    }
+
+    #[pyo3(signature = (tylko_omp=false))]
+    fn stany(&self, py: Python<'_>, tylko_omp: bool) -> PyResult<Py<PyAny>> {
+        let wynik = self.wykonaj(py, |stan, k| rdzen::stany(stan, k, tylko_omp))?;
+        Ok(z_json(py, &Value::Array(wynik))?.unbind())
+    }
+
+    fn _os_omp(&self, py: Python<'_>, r: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<()> {
+        let r_val = wartosc_z(r).map_err(|e| e.err)?;
+        let w = ObiektPy::z_bound(w.clone());
+        self.wykonaj(py, |stan, k| rdzen::os_omp(stan, k, &r_val, &w))
+    }
+
+    #[getter]
+    fn podagenci(&self, py: Python<'_>) -> Py<PyAny> {
+        self.podagenci
+            .as_ref()
+            .map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[setter]
+    fn set_podagenci(&mut self, podagenci: Option<Py<PyAny>>) {
+        self.podagenci = podagenci;
+    }
+
+    #[getter]
+    fn watki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let lista = PyList::new(py, stan.watki.iter().map(String::as_str))?;
+        let frozenset = py.import("builtins")?.getattr("frozenset")?.call1((lista,))?;
+        Ok(frozenset.unbind())
+    }
+
+    #[getter]
+    fn dane(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        Ok(sciezka_py(py, &stan.dane)?.unbind())
+    }
+
+    #[getter]
+    fn db(&self, py: Python<'_>) -> Py<PyAny> {
+        self.db.clone_ref(py)
+    }
+
+    #[getter]
+    fn agenci(&self, py: Python<'_>) -> Py<PyAny> {
+        self.agenci.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[getter]
+    fn hub(&self, py: Python<'_>) -> Py<PyAny> {
+        self.hub.clone_ref(py)
+    }
+
+    #[getter]
+    fn omp(&self, py: Python<'_>) -> Py<PyAny> {
+        self.omp.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[getter]
+    fn czytnik(&self, py: Python<'_>) -> Py<PyAny> {
+        self.czytnik.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[getter]
+    fn czytnik_omp(&self, py: Python<'_>) -> Py<PyAny> {
+        self.czytnik_omp
+            .as_ref()
+            .map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[getter]
+    fn log(&self, py: Python<'_>) -> Py<PyAny> {
+        self.log.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
+    }
+
+    #[getter]
+    fn zegar(&self, py: Python<'_>) -> Py<PyAny> {
+        self.zegar.clone_ref(py)
+    }
+
+    #[getter]
+    fn _lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        Ok(z_json(py, &Value::Array(stan.lista.clone()))?.unbind())
+    }
+
+    #[getter]
+    fn _stany(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        Ok(z_json(py, &Value::Object(stan.stany.clone()))?.unbind())
+    }
+
+    #[getter]
+    fn _powiadomione(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let set = PySet::empty(py)?;
+        for k in &stan.powiadomione {
+            set.add(k.as_str())?;
+        }
+        Ok(set.into_any().unbind())
+    }
+
+    #[getter]
+    fn _sync_at(&self, py: Python<'_>) -> f64 {
+        zablokuj(py, &self.stan).sync_at
+    }
+
+    #[getter]
+    fn _wpisy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        match &stan.wpisy {
+            Some(w) => Ok(w.do_py(py)),
+            None => Ok(PyDict::new(py).into_any().unbind()),
+        }
+    }
+
+    #[getter]
+    fn _wpisy_syg(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        match stan.wpisy_syg {
+            Some(s) => Ok(PyTuple::new(py, [int_py(py, s.ino as i64), int_py(py, s.mtime_ns), int_py(py, s.size)])?
+                .into_any()
+                .unbind()),
+            None => Ok(py.None()),
+        }
+    }
+
+    #[getter]
+    fn _cele_omp(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let lista = PyList::new(py, stan.cele_omp.iter().map(String::as_str))?;
+        Ok(lista.into_any().unbind())
+    }
+
+    #[getter]
+    fn _tury(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        Ok(z_json(py, &Value::Object(stan.tury.clone()))?.unbind())
+    }
+
+    #[getter]
+    fn _pliki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let d = PyDict::new(py);
+        for (klucz, (syg, n)) in &stan.pliki {
+            let syg = match syg {
+                Some(s) => PyTuple::new(
+                    py,
+                    [
+                        str_py(py, &s.sciezka),
+                        int_py(py, s.ino as i64),
+                        int_py(py, s.mtime_ns),
+                        int_py(py, s.size),
+                    ],
+                )?
+                .into_any(),
+                None => py.None().into_bound(py),
+            };
+            let n = match n {
+                Some(v) => int_py(py, *v),
+                None => py.None().into_bound(py),
+            };
+            d.set_item(klucz, PyTuple::new(py, [syg, n])?)?;
+        }
+        Ok(d.into_any().unbind())
+    }
+
+    #[getter]
+    fn _sesje_pliki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let stan = zablokuj(py, &self.stan);
+        let d = PyDict::new(py);
+        for (klucz, (syg, plik)) in &stan.sesje_pliki {
+            let syg = match syg {
+                Some(s) => PyTuple::new(
+                    py,
+                    [
+                        str_py(py, &s.sciezka),
+                        int_py(py, s.ino as i64),
+                        int_py(py, s.mtime_ns),
+                    ],
+                )?
+                .into_any(),
+                None => py.None().into_bound(py),
+            };
+            let plik = match plik {
+                Some(p) => sciezka_py(py, p)?,
+                None => py.None().into_bound(py),
+            };
+            d.set_item(klucz, PyTuple::new(py, [syg, plik])?)?;
+        }
+        Ok(d.into_any().unbind())
+    }
+}
+
+fn tekst_pola_rap(py: Python<'_>, rap: &Bound<'_, PyAny>, klucz: &str, domyslny: &str) -> PyResult<String> {
+    let v = rap.call_method1("get", (klucz,))?;
+    if v.is_truthy()? {
+        Ok(v.str()?.to_string_lossy().into_owned())
+    } else {
+        Ok(domyslny.to_string())
     }
 }
 
 #[pyfunction]
 fn zdanie_bledu(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let ot = Kontekst::nowy(py)?;
-    let rap = ObiektPy::z_bound(rap.clone());
-    let wynik = zdanie_bledu_obiekt(&ot, &rap).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
+    let tekst = tekst_pola_rap(py, rap, "tekst", "")?;
+    let nazwa = tekst_pola_rap(py, rap, "nazwa", "Rutyna")?;
+    Ok(str_py(py, &rdzen::zdanie_bledu(&tekst, &nazwa)).unbind())
 }
 
 #[pyfunction]
 fn do_rozmowy(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let ot = Kontekst::nowy(py)?;
-    let rap = ObiektPy::z_bound(rap.clone());
-    let wynik = do_rozmowy_obiekt(&ot, &rap).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _konfiguracja(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::konfiguracja(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _synchronizuj(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::synchronizuj(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _lista(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::lista(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _raporty(py: Python<'_>, ja: &Bound<'_, PyAny>, raporty: &Bound<'_, PyAny>) -> PyResult<i64> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let raporty = ObiektPy::z_bound(raporty.clone());
-    rdzen::raporty(&mut ot, &mut ja, &raporty).map_err(|e| e.err)
-}
-
-#[pyfunction]
-fn _stan_hermes(py: Python<'_>, ja: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let r = ObiektPy::z_bound(r.clone());
-    let wynik = rdzen::stan_hermes(&mut ot, &mut ja, &r).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _stan_omp(
-    py: Python<'_>,
-    ja: &Bound<'_, PyAny>,
-    r: &Bound<'_, PyAny>,
-    wpisy: &Bound<'_, PyAny>,
-) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let r = ObiektPy::z_bound(r.clone());
-    let wpisy = ObiektPy::z_bound(wpisy.clone());
-    let wynik = rdzen::stan_omp(&mut ot, &mut ja, &r, &wpisy).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _tury_omp(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::tury_omp(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _wpisy_omp(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::wpisy_omp(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _plik_sesji(py: Python<'_>, ja: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let w = ObiektPy::z_bound(w.clone());
-    let wynik = rdzen::plik_sesji(&mut ot, &mut ja, &w).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _sygnatura_omp(py: Python<'_>, ja: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::sygnatura_omp(&mut ot, &mut ja).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-#[pyo3(signature = (ja, tylko_omp = false))]
-fn _stany(py: Python<'_>, ja: &Bound<'_, PyAny>, tylko_omp: bool) -> PyResult<Py<PyAny>> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let wynik = rdzen::stany(&mut ot, &mut ja, tylko_omp).map_err(|e| e.err)?;
-    Ok(wynik.do_py(py))
-}
-
-#[pyfunction]
-fn _os_omp(py: Python<'_>, ja: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<()> {
-    let mut ot = Kontekst::nowy(py)?;
-    let mut ja = ObiektPy::z_bound(ja.clone());
-    let r = ObiektPy::z_bound(r.clone());
-    let w = ObiektPy::z_bound(w.clone());
-    rdzen::os_omp(&mut ot, &mut ja, &r, &w).map_err(|e| e.err)
-}
-
-const ZRODLO_SERWISU: &str = r##"from __future__ import annotations
-
-class Serwis:
-    def __init__(self, *, db, agenci, hub, dane: Path | str, omp=None, czytnik=None, czytnik_omp=None,
-                 log: Callable[[str], None] | None = None, zegar: Callable[[], float] = time.time):
-        self.db, self.agenci, self.hub = db, agenci, hub
-        self.dane = Path(dane)
-        self.omp, self.czytnik, self.czytnik_omp = omp, czytnik, czytnik_omp
-        self._pliki: dict[str, tuple] = {}
-        self.log = log or (lambda _m: None)
-        self.zegar = zegar
-        self._lista: list[dict] = []
-        self._stany: dict[str, dict] = {}
-        self._powiadomione: set[str] = set()
-        self._sync_at = 0.0
-        self._wpisy: dict[str, Any] = {}
-        self._wpisy_syg: tuple | None = None
-        self._cele_omp: list[str] = []
-        self._sesje_pliki: dict[str, tuple] = {}
-        self.watki: frozenset[str] = frozenset()
-        self._tury: dict[str, dict] = {}
-        self.podagenci = None
-
-    def konfiguracja(self) -> list[dict]:
-        return _konfiguracja(self)
-
-    def synchronizuj(self) -> dict:
-        return _synchronizuj(self)
-
-    def lista(self) -> list[dict]:
-        """Rozmówcy dla aplikacji (GET /rozmowcy, GET /app): konfiguracja + zapis w bazie + stan."""
-        return _lista(self)
-
-    def raporty(self, raporty: Iterable[Mapping]) -> int:
-        """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty.
-        Zwraca liczbę dodanych wpisów. Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo
-        zdanie z linii „Do decyzji:”."""
-        return _raporty(self, raporty)
-
-    def _stan_hermes(self, r: dict) -> dict:
-        return _stan_hermes(self, r)
-
-    def _stan_omp(self, r: dict, wpisy: dict) -> dict:
-        return _stan_omp(self, r, wpisy)
-
-    def tury_omp(self) -> list[dict]:
-        """Trwające tury sesji omp rozmówców z ostatniej rundy stanów: [{watek_id, agent, tura {id, start, klucze, sama}}]."""
-        return _tury_omp(self)
-
-    def wpisy_omp(self) -> dict:
-        """`omp.wpisy` z pamięci; sesje.json czytany ponownie tylko po zmianie (i-węzeł, mtime, rozmiar)."""
-        return _wpisy_omp(self)
-
-    def _plik_sesji(self, w) -> Path | None:
-        """Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie (nowy plik)."""
-        return _plik_sesji(self, w)
-
-    def sygnatura_omp(self) -> tuple:
-        """Sam `stat` (mtime, rozmiar) plików, których zmiana zmienia stan albo oś rozmówców omp: stan.json skrzynki,
-        katalogi `nowe/`, `zrobione/`, `bledy/` i plik sesji. Czujnik silnika porównuje kolejne sygnatury."""
-        return _sygnatura_omp(self)
-
-    def stany(self, tylko_omp: bool = False) -> list[dict]:
-        """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`.
-        `tylko_omp`: budzenie samym czujnikiem plików omp (krok tury, koniec tury) liczy tylko rozmówców omp; stan
-        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa obcej tury (runda co 2 s)."""
-        return _stany(self, tylko_omp)
-
-    def _os_omp(self, r: dict, w) -> None:
-        """Plik sesji omp urósł (tura z terminala, panelu albo innego kanału, także każdy krok narzędzia): oś wątku na żywo
-        (`watek.os`). Aktywność i nieprzeczytane tylko o nowe odpowiedzi kończące turę spoza panelu
-        (`czytnik_omp.odpowiedzi`; turę z panelu liczy koniec przebiegu), więc tura z dwudziestoma krokami to jedna
-        wiadomość. Pierwszy odczyt po starcie i nowy plik sesji (inna ścieżka albo i-węzeł) tylko zapamiętują stan."""
-        _os_omp(self, r, w)
-"##;
-
-#[pyfunction]
-fn _modul_getattr(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
-    if nazwa == "Serwis" {
-        let klasa = KLASA_SERWISU
-            .get(py)
-            .ok_or_else(|| PyRuntimeError::new_err("brak klasy Serwis"))?
-            .clone_ref(py);
-        let init = klasa.bind(py).getattr("__init__")?;
-        let kw = init.getattr("__kwdefaults__")?;
-        if let Ok(kw) = kw.cast::<PyDict>() {
-            let czas = py.import("time")?.getattr("time")?;
-            kw.set_item("zegar", czas)?;
-        }
-        return Ok(klasa);
-    }
-    Err(PyAttributeError::new_err(format!(
-        "module 'jarvo.jarvo_rdzen.hq_rozmowcy' has no attribute '{nazwa}'"
-    )))
+    let tekst = tekst_pola_rap(py, rap, "tekst", "")?;
+    let nazwa = tekst_pola_rap(py, rap, "nazwa", "Rutyna")?;
+    let rodzaj_v = rap.call_method1("get", ("rodzaj",))?;
+    let rodzaj = if rodzaj_v.is_truthy()? {
+        rodzaj_v.str()?.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    };
+    let blad = rap.call_method1("get", ("blad",))?.is_truthy()?;
+    Ok(str_py(py, &rdzen::do_rozmowy(&tekst, &nazwa, &rodzaj, blad)).unbind())
 }
 
 /// Wypełnia podmoduł `hq_rozmowcy`.
@@ -1343,10 +962,11 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("POWIADOM_PO_S", rdzen::POWIADOM_PO_S)?;
     m.add("SYNCHRONIZUJ_S", rdzen::SYNCHRONIZUJ_S)?;
     m.add("TEMAT_S", rdzen::TEMAT_S)?;
-    let frozenset = builtins.getattr("frozenset")?;
     m.add(
         "TYLKO_DECYZJE",
-        frozenset.call1((PyTuple::new(py, rdzen::TYLKO_DECYZJE)?,))?,
+        builtins
+            .getattr("frozenset")?
+            .call1((PyTuple::new(py, rdzen::TYLKO_DECYZJE)?,))?,
     )?;
     m.add("DECYZJA", re.call_method1("compile", (rdzen::WZOR_DECYZJA, 10))?)?;
     m.add("_BLAD_KLASA", re.call_method1("compile", (rdzen::WZOR_BLAD_KLASA,))?)?;
@@ -1365,38 +985,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add_function(wrap_pyfunction!(zdanie_bledu, m)?)?;
     m.add_function(wrap_pyfunction!(do_rozmowy, m)?)?;
-    m.add_function(wrap_pyfunction!(_konfiguracja, m)?)?;
-    m.add_function(wrap_pyfunction!(_synchronizuj, m)?)?;
-    m.add_function(wrap_pyfunction!(_lista, m)?)?;
-    m.add_function(wrap_pyfunction!(_raporty, m)?)?;
-    m.add_function(wrap_pyfunction!(_stan_hermes, m)?)?;
-    m.add_function(wrap_pyfunction!(_stan_omp, m)?)?;
-    m.add_function(wrap_pyfunction!(_tury_omp, m)?)?;
-    m.add_function(wrap_pyfunction!(_wpisy_omp, m)?)?;
-    m.add_function(wrap_pyfunction!(_plik_sesji, m)?)?;
-    m.add_function(wrap_pyfunction!(_sygnatura_omp, m)?)?;
-    m.add_function(wrap_pyfunction!(_stany, m)?)?;
-    m.add_function(wrap_pyfunction!(_os_omp, m)?)?;
-    let nazwa_pliku = "<jarvo_rdzen.hq_rozmowcy>";
-    let kod = builtins
-        .getattr("compile")?
-        .call1((ZRODLO_SERWISU, nazwa_pliku, "exec"))?;
-    builtins.getattr("exec")?.call1((kod, m.dict()))?;
-    let klasa = m.getattr("Serwis")?.unbind();
-    let _ = KLASA_SERWISU.set(py, klasa);
-    m.dict().del_item("Serwis")?;
-    let f = wrap_pyfunction!(_modul_getattr, m)?;
-    m.add("__getattr__", f)?;
-    let linecache = py.import("linecache")?;
-    let cache = linecache.getattr("cache")?;
-    let linie = PyList::new(py, ZRODLO_SERWISU.split_inclusive('\n'))?;
-    cache.set_item(nazwa_pliku, (ZRODLO_SERWISU.len(), py.None(), linie, nazwa_pliku))?;
-    let mut oryginaly = HashMap::new();
-    for nazwa in NAZWY_NADPISAN {
-        if let Ok(wart) = m.getattr(nazwa) {
-            oryginaly.insert(nazwa, wart.unbind());
-        }
-    }
-    let _ = ORYGINALY.set(py, oryginaly);
+    m.add_class::<SerwisPy>()?;
+    m.add_class::<WpisyOmp>()?;
     Ok(())
 }
