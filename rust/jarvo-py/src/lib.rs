@@ -1,6 +1,6 @@
 //! Moduł natywny jarvo_rdzen: logika Jarva z Rusta (skrzynia jarvo-rdzen) dla pakietu jarvo. Leży w pakiecie jako
-//! jarvo/jarvo_rdzen.abi3.so; pliki jarvo/sciezki.py, przenosne.py, manifest.py, chrome.py i srodowisko.py
-//! re-eksportują jego podmoduły o tych samych nazwach.
+//! jarvo/jarvo_rdzen.abi3.so; pliki jarvo/sciezki.py, przenosne.py, manifest.py, chrome.py, srodowisko.py i
+//! venvy.py re-eksportują jego podmoduły o tych samych nazwach.
 
 use pyo3::prelude::*;
 
@@ -9,9 +9,10 @@ mod manifest;
 mod przenosne;
 mod sciezki;
 mod srodowisko;
+mod venvy;
 mod wspolne;
 
-/// Logika Jarva z Rusta: podmoduły sciezki, przenosne, manifest, chrome i srodowisko (re-eksportowane przez
+/// Logika Jarva z Rusta: podmoduły sciezki, przenosne, manifest, chrome, srodowisko i venvy (re-eksportowane przez
 /// jarvo/*.py).
 #[pymodule]
 fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -20,5 +21,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "manifest", manifest::OPIS, manifest::wypelnij)?;
     wspolne::podmodul(m, "chrome", chrome::OPIS, chrome::wypelnij)?;
     wspolne::podmodul(m, "srodowisko", srodowisko::OPIS, srodowisko::wypelnij)?;
+    wspolne::podmodul(m, "venvy", venvy::OPIS, venvy::wypelnij)?;
     Ok(())
 }

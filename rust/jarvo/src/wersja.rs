@@ -31,6 +31,8 @@ impl Awaria {
                 Rodzaj::ZlaWartosc => "ValueError",
                 Rodzaj::BrakKlucza => "KeyError",
                 Rodzaj::Uklad => "BladUkladu",
+                Rodzaj::Venv => "BladVenvu",
+                Rodzaj::Hermes => "BladHermesa",
                 _ => "OSError",
             },
             Blad::System { zrodlo, .. } if zrodlo.kind() == std::io::ErrorKind::NotFound => "FileNotFoundError",
