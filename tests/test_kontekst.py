@@ -160,7 +160,8 @@ def test_sciezki_floty_przy_korzeniu_natywnym(monkeypatch):
 
 
 def test_utajnij_domyslne_z_pliku_obok():
-    assert kt._czysc(f"x {KLUCZ}", None) == "x [ukryte]"
+    wiersz = kt.wpis({"rodzaj": "system", "tekst": f"x {KLUCZ}", "ts": 1792584120.0}, teraz=DANE["teraz"])
+    assert wiersz.partition("): ")[2] == "x [ukryte]"
 
 
 def test_neutralizuj_liniowo_dla_tekstu_pelnego_nawiasow():
