@@ -4,6 +4,7 @@ use std::io;
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::infra_okna as rdzen;
+use pyo3::ffi;
 use pyo3::prelude::*;
 
 use crate::wspolne::{przerwanie_py, wyjatek};
@@ -15,6 +16,17 @@ pub const OPIS: &str = "Okna X11 pulpitu Komputera Jarva (docs/KOMPUTER.md §6):
 #[pyclass(module = "jarvo.jarvo_rdzen.infra_okna", name = "X11", frozen)]
 struct X11 {
     rdzen: rdzen::X11,
+}
+
+/// Identyfikator okna z Pythona jak `ctypes.c_ulong`: wartość zawinięta do szerokości `unsigned long`.
+fn okno_z(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Okno> {
+    let py = obiekt.py();
+    // SAFETY: `obiekt` jest żywym obiektem Pythona, a GIL jest trzymany.
+    let wartosc = unsafe { ffi::PyLong_AsUnsignedLongMask(obiekt.as_ptr()) };
+    if PyErr::occurred(py) {
+        return Err(PyErr::fetch(py));
+    }
+    Ok(wartosc)
 }
 
 /// Wywołuje operację rdzenia bez GIL, sprawdzając sygnały Pythona przy czekaniu na zamek; przerwanie oddaje
@@ -42,10 +54,11 @@ impl X11 {
     }
 
     /// (x, y, szerokość, wysokość) okna na ekranie: początek okna tak, jak liczy go sterownik.
-    fn geometria(slf: &Bound<'_, Self>, okno: u64) -> PyResult<Option<(i32, i32, i32, i32)>> {
+    fn geometria(slf: &Bound<'_, Self>, okno: &Bound<'_, PyAny>) -> PyResult<Option<(i32, i32, i32, i32)>> {
         let py = slf.py();
         let this = slf.get();
-        z_przerwaniem(py, |przerwanie| this.rdzen.geometria(okno as rdzen::Okno, przerwanie))
+        let okno = okno_z(okno)?;
+        z_przerwaniem(py, |przerwanie| this.rdzen.geometria(okno, przerwanie))
     }
 
     /// Rozmiar ekranu (okno główne).
@@ -60,11 +73,12 @@ impl X11 {
     /// widoczne, które przyjmuje wskaźnik, więc nakładka sterownika z kursorem agenta, przezroczysta dla
     /// kliknięć, nie przesłania celu. False, gdy kliknięcie dostałoby inne okno albo okienko podręczne (lista,
     /// menu, podpowiedź przeglądarki: override-redirect); None, gdy nie da się tego sprawdzić.
-    fn na_wierzchu(slf: &Bound<'_, Self>, px: f64, py: f64, okno: u64) -> PyResult<Option<bool>> {
+    fn na_wierzchu(slf: &Bound<'_, Self>, px: f64, py: f64, okno: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
         let py_token = slf.py();
         let this = slf.get();
+        let okno = okno_z(okno)?;
         z_przerwaniem(py_token, |przerwanie| {
-            this.rdzen.na_wierzchu(px, py, okno as rdzen::Okno, przerwanie)
+            this.rdzen.na_wierzchu(px, py, okno, przerwanie)
         })
     }
 }
