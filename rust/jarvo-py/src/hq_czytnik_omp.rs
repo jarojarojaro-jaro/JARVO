@@ -188,7 +188,7 @@ fn pamiec_dict<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let obiekt = aktywny_atrybut(py, "_PAMIEC", dom.as_any())?;
     obiekt
         .cast::<PyDict>()
-        .map(|d| d.clone())
+        .cloned()
         .map_err(|_| PyValueError::new_err("_PAMIEC: oczekiwano słownika"))
 }
 
@@ -200,7 +200,7 @@ fn szczegoly_dict<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let obiekt = aktywny_atrybut(py, "_SZCZEGOLY", dom.as_any())?;
     obiekt
         .cast::<PyDict>()
-        .map(|d| d.clone())
+        .cloned()
         .map_err(|_| PyValueError::new_err("_SZCZEGOLY: oczekiwano słownika"))
 }
 
