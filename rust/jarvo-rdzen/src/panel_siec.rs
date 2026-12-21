@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::LazyLock;
@@ -315,13 +315,13 @@ pub fn z_tailscale_status(dane: &Value) -> Result<Value, Blad> {
 
 /// Adres źródłowy trasy do resolvera Tailscale (connect UDP nie wysyła pakietu); "" bez trasy.
 pub fn adres_trasy() -> String {
-    let Ok(s) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
+    let Ok(s) = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))) else {
         return String::new();
     };
     let Ok(resolver) = RESOLVER_TAILSCALE.parse::<Ipv4Addr>() else {
         return String::new();
     };
-    if s.connect((resolver, 53)).is_err() {
+    if s.connect(SocketAddr::from((resolver, 53))).is_err() {
         return String::new();
     }
     match s.local_addr() {
@@ -1432,8 +1432,12 @@ mod testy {
             Ok(self.stan.clone())
         }
 
-        fn nowy_sekret(&mut self, _sc: &Sciezki) -> Result<(), Blad> {
+        fn nowy_sekret(&mut self, sc: &Sciezki) -> Result<(), Blad> {
             self.nowe_sekrety += 1;
+            if let Some(parent) = sc.sekret.parent() {
+                fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
+            }
+            fs::write(&sc.sekret, "sekret\n").map_err(|e| Blad::systemu(e, &sc.sekret))?;
             Ok(())
         }
 
