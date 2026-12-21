@@ -1218,6 +1218,7 @@ fn stan_instalatora_katalogi_i_kroki() {
         .unwrap();
     let p = st.polecenia(&s).unwrap();
     assert!(p.starts_with("Polecenia: jarvo panel"));
+    assert!(p.contains("jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)"));
     let pusty = t.p().join("pusty");
     fs::create_dir_all(&pusty).unwrap();
     let mut st2 = Stan::nowy(u.clone(), &pusty, false, false, false, false, Some("linux-x64".into())).unwrap();
@@ -1337,6 +1338,66 @@ fn zapytaj_http_401_redirect_i_gzip() {
     assert_eq!(kod, 200);
     assert_eq!(tresc, Some(json!({"zip": true})));
     watek.join().unwrap();
+}
+
+#[test]
+fn zapytaj_http_nie_http_i_przerwanie() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let watek = thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = s.read(&mut buf);
+        let _ = s.write_all(b"to nie jest HTTP\r\n");
+    });
+    let url = format!("http://127.0.0.1:{port}/");
+    let odp = zapytaj_http_core(&url, 2.0, &mut || Ok(())).unwrap().unwrap();
+    assert_eq!(odp.0, 0);
+    assert_eq!(odp.1, None);
+    watek.join().unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let watek = thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 1024];
+        let _ = s.read(&mut buf);
+        thread::sleep(std::time::Duration::from_millis(400));
+        drop(s);
+    });
+    let url = format!("http://127.0.0.1:{port}/");
+    let start = std::time::Instant::now();
+    let mut wywolania = 0;
+    let blad = zapytaj_http_core(&url, 2.0, &mut || {
+        wywolania += 1;
+        if wywolania >= 8 {
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap_err();
+    assert!(blad.jest_przerwaniem());
+    assert!(start.elapsed() < std::time::Duration::from_millis(350));
+    watek.join().unwrap();
+}
+
+#[test]
+fn program_narzedzia_znajduje_plik_bez_bitu_wykonywalnego() {
+    let t = Temp::nowy();
+    let katalog = t.p().join("bin");
+    fs::create_dir_all(&katalog).unwrap();
+    let nazwa = if WINDOWS { "git.exe" } else { "git" };
+    let program = katalog.join(nazwa);
+    fs::write(&program, b"").unwrap();
+    let u = uklad(&t);
+    let app = app_z_manifestem(&t, &manifest_min());
+    let mut st = Stan::nowy(u, &app, false, false, false, false, Some("linux-x64".into())).unwrap();
+    st.narz = json!({"git": {"bin": [katalog.to_string_lossy()]}});
+    assert_eq!(
+        st.program_narzedzia("git", "git", WINDOWS).unwrap(),
+        Some(program)
+    );
 }
 
 #[test]
