@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Tekst, który Jarvo i agenci floty piszą właścicielowi w trakcie pracy, stoi w rozmowie panelu widoczny ze swoją godziną, a zwinięte są tylko kroki między tekstami.
 - Odinstalowanie Jarva usuwa też usługę `jarvo-llama.service` modelu lokalnego na Linuksie.
 - Dopisek właściciela wysłany w trakcie pracy agenta nie pokazuje się w panelu drugi raz z podpisem "z Telegrama".
 - Licznik kontekstu pod rozmową pokazuje prawdziwą liczbę tokenów ostatniego wywołania modelu (instrukcje, narzędzia, obrazy i historia), a szacunek tylko przed pierwszym wywołaniem.

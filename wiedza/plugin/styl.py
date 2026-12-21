@@ -64,10 +64,10 @@ def bez_myslnikow(tekst: str) -> str:
 
 # „karta” (zadanie z listy zadań) → „zadanie”: właściciel 26.11 („karta to jest kredytowa”); SOUL tego zakazuje, a model
 # i tak pisze „Karta wróciła do oceny”. Odmiana rzeczownika, czasownik w czasie przeszłym zaraz po nim (wróciła →
-# wróciło) i przymiotnik zaraz przed nim (nowa → nowe). Karta graficzna, kredytowa, SIM, pamięci, przeglądarki zostają.
+# wróciło) i przymiotnik zaraz przed nim (nowa → nowe). Karta graficzna, kredytowa, SIM, pamięci, przeglądarki i karta z końcówką numeru (5713) zostają.
 _KARTA = {"karta": "zadanie", "karty": "zadania", "kartę": "zadanie", "kartą": "zadaniem", "karcie": "zadaniu",
           "kart": "zadań", "kartom": "zadaniom", "kartami": "zadaniami", "kartach": "zadaniach"}
-_INNA_KARTA = r"(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))"
+_INNA_KARTA = r"(?!\s+(?:\d{4}\b|graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))"
 _SLOWO_KARTA = re.compile(r"(?<![\w`/.-])(?:(\w+a)\s+)?(" + "|".join(sorted(_KARTA, key=len, reverse=True)) + r")\b"
                           + _INNA_KARTA + r"(\s+\w+ła\b)?", re.I)
 _PRZYMIOTNIK = {"ta": "to", "ona": "ono", "moja": "moje", "twoja": "twoje", "nasza": "nasze", "jego": "jego"}
