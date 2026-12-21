@@ -1107,17 +1107,7 @@ pub fn cofnij<E: From<Blad>>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<Value>, E> {
     let mut lapaj = |_: &E| true;
-    cofnij_z_opcjami(
-        u,
-        wykonaj,
-        filtr,
-        rejestr,
-        log,
-        na_opis,
-        &mut lapaj,
-        przerwanie,
-        None,
-    )
+    cofnij_z_opcjami(u, wykonaj, filtr, rejestr, log, na_opis, &mut lapaj, przerwanie, None)
 }
 
 /// `cofnij` z filtrem wyjątków (Python łapie tylko `Exception`, nie `BaseException`), własnym uid dla
@@ -2882,7 +2872,10 @@ mod testy {
         assert_eq!(casefold("zażółć"), "zażółć");
         assert_eq!(klucz_path(" \"C:/ẞ/ﬁ/\" "), "c:\\ss\\fi");
         assert_eq!(dozwolone_z_value(Some(&Value::Bool(false))).unwrap(), Vec::<String>::new());
-        let mapa = obiekt(&[("a", Value::Number(1.into())), ("b", Value::Number(2.into()))]);
+        let mapa = obiekt(&[
+            ("a", Value::Number(1.into())),
+            ("b", Value::Number(2.into())),
+        ]);
         assert_eq!(dozwolone_z_value(Some(&mapa)).unwrap(), vec!["a".to_owned(), "b".to_owned()]);
     }
 
@@ -2901,10 +2894,7 @@ mod testy {
                     WartoscJson::Float(1e16),
                 ]),
             ),
-            (
-                "b".to_owned(),
-                WartoscJson::Str("zażółć\u{2028}\u{7f}\u{1}".to_owned()),
-            ),
+            ("b".to_owned(), WartoscJson::Str("zażółć\u{2028}\u{7f}\u{1}".to_owned())),
             ("c".to_owned(), WartoscJson::Object(Vec::new())),
         ]);
         assert_eq!(
@@ -3005,8 +2995,9 @@ mod testy {
         assert!(!plik.exists());
         fs::write(&plik, b"tresc").unwrap();
         zapisz_liste(&u, std::slice::from_ref(&wpis)).unwrap();
-        let mut blad_wykonaj =
-            |_: &[String]| -> Result<(i32, String), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "bum")) };
+        let mut blad_wykonaj = |_: &[String]| -> Result<(i32, String), Blad> {
+            Err(Blad::komunikat(Rodzaj::ZlaWartosc, "bum"))
+        };
         let mut lapaj_nie = |_: &Blad| false;
         assert!(
             cofnij_z_opcjami::<Blad>(
@@ -3024,6 +3015,16 @@ mod testy {
         );
         assert!(plik.exists());
         assert_eq!(wpisy(&u).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn zapisz_tekst_i_liczba_json() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        zapisz_tekst(&u, "{\"a\": 1}\n").unwrap();
+        assert_eq!(fs::read_to_string(sciezka(&u)).unwrap(), "{\"a\": 1}\n");
+        assert_eq!(liczba_json(1e16), "1e+16");
+        assert_eq!(liczba_json(-0.0), "-0.0");
     }
 
     #[cfg(unix)]

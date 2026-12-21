@@ -4466,10 +4466,7 @@ mod testy {
   </Actions>
 </Task>
 "#;
-        assert_eq!(
-            xml(&argv, SID, Some(Path::new(r"C:\Jarvo")), true, "abc"),
-            oczekiwany
-        );
+        assert_eq!(xml(&argv, SID, Some(Path::new(r"C:\Jarvo")), true, "abc"), oczekiwany);
         let bez_odcisku = xml(&argv, SID, Some(Path::new(r"C:\Jarvo")), true, "");
         let odcisk = zmiany_hosta::sha_napisu(&bez_odcisku).unwrap()[..12].to_owned();
         let pelny = oczekiwany.replace("odcisk=abc", &format!("odcisk={odcisk}"));
@@ -4646,7 +4643,12 @@ c	"&amp;&lt;&gt;</string>
         let user = uzytkownik_posix_fallback(&|n| (n == "USER").then(|| "jan".to_owned())).unwrap();
         assert_eq!(user, "jan");
         let pusty = uzytkownik_posix_fallback(&|_| Some(String::new()));
-        assert!(pusty.unwrap_err().to_string().contains("No username set in the environment"));
+        assert!(
+            pusty
+                .unwrap_err()
+                .to_string()
+                .contains("No username set in the environment")
+        );
         let brak = uzytkownik_posix_fallback(&|_| None);
         assert!(brak.is_err());
     }
