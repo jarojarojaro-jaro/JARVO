@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::{dumps, tekst_pythona, zaokraglij};
+use crate::fundament::sciezka::zlacz_wiele;
 use crate::system;
 
 /// Etykiety stanów zlecenia na osi (kolejność jak w słowniku Pythona).
@@ -39,25 +41,16 @@ pub trait Wyjscie<E> {
 
 /// `u.jarvo_dane / "state" / "os-floty.db"`.
 pub fn plik_bazy(jarvo_dane: &Path) -> PathBuf {
-    system::pathlib(jarvo_dane.join("state").join("os-floty.db").as_os_str())
+    zlacz_wiele(jarvo_dane, &["state", "os-floty.db"])
 }
 
 /// `_REPO / "hq" / "plugin" / "os_floty.py"`.
 pub fn sciezka_wtyczki(repo: &Path) -> PathBuf {
-    system::pathlib(repo.join("hq").join("plugin").join("os_floty.py").as_os_str())
+    zlacz_wiele(repo, &["hq", "plugin", "os_floty.py"])
 }
 
 fn pole<'a>(v: &'a Value, klucz: &str) -> &'a Value {
     v.get(klucz).unwrap_or(&NIC)
-}
-
-fn tekst(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "None".to_string(),
-        Value::Number(n) => n.to_string(),
-        _ => v.to_string(),
-    }
 }
 
 fn liczba(v: &Value) -> i64 {
@@ -73,11 +66,11 @@ fn czas(v: Option<&Value>) -> Option<f64> {
 }
 
 fn polacz(v: &[Value]) -> String {
-    v.iter().map(tekst).collect::<Vec<_>>().join(", ")
+    v.iter().map(tekst_pythona).collect::<Vec<_>>().join(", ")
 }
 
 fn etykieta(stan: &Value) -> String {
-    let klucz = tekst(stan);
+    let klucz = tekst_pythona(stan);
     STANY
         .iter()
         .find(|(k, _)| *k == klucz)
@@ -115,19 +108,6 @@ fn trafien(n: i64) -> String {
     format!("{n} {forma}")
 }
 
-/// `json.dumps(v, ensure_ascii=False[, indent=indent])` dla wartości JSON; `None` = bez wcięć.
-fn json_dumps(v: &Value, indent: Option<usize>) -> String {
-    crate::mozg_sesji::json_dumps_pythona(v, false, false, indent)
-}
-
-/// `round(x, 1)` z Pythona: poprawnie zaokrąglona liczba dziesiętna z formatowania float (także dokładna połowa).
-fn zaokraglij_jedna(x: f64) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    format!("{x:.1}").parse::<f64>().unwrap_or(x)
-}
-
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
 pub fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let czas = format!(
@@ -143,12 +123,12 @@ pub fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<Strin
         "{:<11} {:<9} {} ← {} ({})  {}{}  #{}",
         czas,
         etykieta(pole(z, "stan")),
-        tekst(pole(z, "agent")),
-        tekst(pole(z, "zlecil")),
-        tekst(pole(z, "kanal")),
-        tekst(pole(z, "tytul")),
+        tekst_pythona(pole(z, "agent")),
+        tekst_pythona(pole(z, "zlecil")),
+        tekst_pythona(pole(z, "kanal")),
+        tekst_pythona(pole(z, "tytul")),
         zasoby,
-        tekst(pole(z, "id"))
+        tekst_pythona(pole(z, "id"))
     ))
 }
 
@@ -163,9 +143,13 @@ pub fn tekst_dnia<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<
         .iter()
         .filter(|z| !matches!(pole(z, "stan").as_str(), Some("w_toku" | "pytanie")))
         .collect();
-    let mut naglowek = format!("Oś floty {}: {} zadań", tekst(pole(d, "dzien")), zadania.len());
+    let mut naglowek = format!(
+        "Oś floty {}: {} zadań",
+        tekst_pythona(pole(d, "dzien")),
+        zadania.len()
+    );
     if let Some(dni) = d.get("dni").and_then(Value::as_array).filter(|a| !a.is_empty()) {
-        let pierwsze: Vec<String> = dni.iter().take(7).map(tekst).collect();
+        let pierwsze: Vec<String> = dni.iter().take(7).map(tekst_pythona).collect();
         naglowek.push_str(&format!(" (dni z wpisami: {}", pierwsze.join(", ")));
         if dni.len() > 7 {
             naglowek.push_str(", …");
@@ -200,7 +184,11 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
     let q = pole(d, "q");
     let liczba_trafien = liczba(pole(d, "trafien"));
     let zadania = lista(pole(d, "zadania"));
-    let mut naglowek = format!("Oś floty, szukanie „{}”: {}", tekst(q), trafien(liczba_trafien));
+    let mut naglowek = format!(
+        "Oś floty, szukanie „{}”: {}",
+        tekst_pythona(q),
+        trafien(liczba_trafien)
+    );
     if liczba_trafien > zadania.len() as i64 {
         naglowek.push_str(&format!(" (pokazane {} najnowszych)", zadania.len()));
     }
@@ -215,7 +203,11 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
         if let Some(trafienie) = z.get("trafienie").and_then(Value::as_object).filter(|m| !m.is_empty()) {
             let pole_v = trafienie.get("pole").unwrap_or(&NIC);
             let tekst_v = trafienie.get("tekst").unwrap_or(&NIC);
-            w.push(format!("           {}: {}", tekst(pole_v), tekst(tekst_v)));
+            w.push(format!(
+                "           {}: {}",
+                tekst_pythona(pole_v),
+                tekst_pythona(tekst_v)
+            ));
         }
     }
     if !zadania.is_empty() {
@@ -227,20 +219,24 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
 pub fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
-    let mut w = vec![format!("{}  {}", tekst(pole(z, "id")), tekst(pole(z, "tytul")))];
+    let mut w = vec![format!(
+        "{}  {}",
+        tekst_pythona(pole(z, "id")),
+        tekst_pythona(pole(z, "tytul"))
+    )];
     w.push(format!(
         "rodzaj {} · agent {} · zlecił {} · kanał {} · stan {}",
-        tekst(pole(z, "rodzaj")),
-        tekst(pole(z, "agent")),
-        tekst(pole(z, "zlecil")),
-        tekst(pole(z, "kanal")),
+        tekst_pythona(pole(z, "rodzaj")),
+        tekst_pythona(pole(z, "agent")),
+        tekst_pythona(pole(z, "zlecil")),
+        tekst_pythona(pole(z, "kanal")),
         etykieta(pole(z, "stan"))
     ));
     let start = czas_str(czas(z.get("start_at")), "%Y-%m-%d %H:%M:%S", "-", zegar)?;
     let koniec = czas_str(czas(z.get("koniec_at")), "%Y-%m-%d %H:%M:%S", "-", zegar)?;
     let mut trzecia = format!("start {start} · koniec {koniec}");
     if let Some(wywolania) = z.get("wywolania").filter(|v| !v.is_null()) {
-        trzecia.push_str(&format!(" · wywołania {}", tekst(wywolania)));
+        trzecia.push_str(&format!(" · wywołania {}", tekst_pythona(wywolania)));
     }
     w.push(trzecia);
     if let Some(zasoby) = z.get("zasoby").and_then(Value::as_array).filter(|a| !a.is_empty()) {
@@ -310,10 +306,10 @@ pub fn polecenie_stop<E: From<Blad>, Z: ZaleznosciStop<E>>(
         .as_i64()
         .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "wynik odwołania bez kodu"))?;
     if argumenty.json {
-        wyjscie.stdout(&json_dumps(&w, None))?;
+        wyjscie.stdout(&dumps(&w, false, false, None))?;
         return Ok(kod);
     }
-    let lista_tekst = tekst(pole(&w, "lista"));
+    let lista_tekst = tekst_pythona(pole(&w, "lista"));
     let zatrzymane = pole(&w, "zatrzymane").as_array().map_or(0, Vec::len);
     let zywe = lista(pole(&w, "zywe"));
     let zywe_tekst = if zywe.is_empty() {
@@ -334,7 +330,7 @@ pub trait ZaleznosciOdwolania<E> {
     fn zapisz_odwolanie(&mut self, karta: &str, powod: &str) -> Result<(), E>;
     fn checkout(&mut self) -> Result<Option<String>, E>;
     fn srodowisko(&mut self) -> Result<Self::Env, E>;
-    fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i32, E>;
+    fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i64, E>;
     fn zatrzymaj_karte(&mut self, karta: &str) -> Result<(Vec<String>, Vec<String>), E>;
 }
 
@@ -350,7 +346,7 @@ pub fn odwolaj<E: From<Blad>, Z: ZaleznosciOdwolania<E>>(
     let checkout = zaleznosci.checkout()?;
     let ma_checkout = checkout.is_some();
     let mut lista = "brak Hermesa".to_string();
-    let mut kody: Vec<i32> = Vec::new();
+    let mut kody: Vec<i64> = Vec::new();
     if let Some(checkout) = checkout {
         let env = zaleznosci.srodowisko()?;
         let teraz = zegar.strftime("%d.%m %H:%M", None)?;
@@ -370,7 +366,7 @@ pub fn odwolaj<E: From<Blad>, Z: ZaleznosciOdwolania<E>>(
     }
     let (zatrzymane, zywe) = zaleznosci.zatrzymaj_karte(karta)?;
     let lista_ok = ma_checkout.then_some(kody.last() == Some(&0));
-    let czas_s = zaokraglij_jedna(zegar.monotonic()? - t0);
+    let czas_s = zaokraglij(zegar.monotonic()? - t0, 1);
     let kod = i64::from(!zywe.is_empty() || lista_ok == Some(false));
     Ok(serde_json::json!({
         "zadanie": karta,
@@ -437,7 +433,7 @@ pub fn polecenie_flota<E: From<Blad>, Z: ZaleznosciFlota<E>>(
             return Ok(1);
         };
         if argumenty.json {
-            wyjscie.stdout(&json_dumps(&serde_json::json!({"zadanie": z}), Some(1)))?;
+            wyjscie.stdout(&dumps(&serde_json::json!({"zadanie": z}), false, false, Some(1)))?;
         } else {
             wyjscie.stdout(&tekst_wpisu(&z, zegar)?)?;
         }
@@ -450,7 +446,7 @@ pub fn polecenie_flota<E: From<Blad>, Z: ZaleznosciFlota<E>>(
         }
         let d = zaleznosci.szukaj(&plik, szukaj, argumenty.agent.as_deref())?;
         if argumenty.json {
-            wyjscie.stdout(&json_dumps(&d, Some(1)))?;
+            wyjscie.stdout(&dumps(&d, false, false, Some(1)))?;
         } else {
             wyjscie.stdout(&tekst_szukania(&d, zegar)?)?;
         }
@@ -464,7 +460,7 @@ pub fn polecenie_flota<E: From<Blad>, Z: ZaleznosciFlota<E>>(
     }
     let d = zaleznosci.lista(&plik, argumenty.dzien.as_deref(), argumenty.agent.as_deref())?;
     if argumenty.json {
-        wyjscie.stdout(&json_dumps(&d, Some(1)))?;
+        wyjscie.stdout(&dumps(&d, false, false, Some(1)))?;
     } else {
         wyjscie.stdout(&tekst_dnia(&d, zegar)?)?;
     }
@@ -540,7 +536,7 @@ mod testy {
 
     struct ZaleznosciOdwolaniaTest {
         checkout: Option<String>,
-        kody: Vec<i32>,
+        kody: Vec<i64>,
         zywe: Vec<String>,
         blad: bool,
         zatrzymano: bool,
@@ -548,7 +544,7 @@ mod testy {
         uruchomienia: usize,
     }
 
-    fn odwolania(checkout: Option<&str>, kody: &[i32], zywe: &[&str]) -> ZaleznosciOdwolaniaTest {
+    fn odwolania(checkout: Option<&str>, kody: &[i64], zywe: &[&str]) -> ZaleznosciOdwolaniaTest {
         ZaleznosciOdwolaniaTest {
             checkout: checkout.map(str::to_string),
             kody: kody.to_vec(),
@@ -576,7 +572,7 @@ mod testy {
             Ok(())
         }
 
-        fn uruchom_hermes(&mut self, _checkout: &str, _argumenty: &[String], _env: &()) -> Result<i32, Blad> {
+        fn uruchom_hermes(&mut self, _checkout: &str, _argumenty: &[String], _env: &()) -> Result<i64, Blad> {
             if self.blad {
                 return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano"));
             }
