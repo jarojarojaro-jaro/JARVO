@@ -497,13 +497,14 @@ fn raport(
     py: Python<'_>,
     u: &Bound<'_, PyAny>,
     ot: &Bound<'_, PyAny>,
-    tematy: &Bound<'_, PyAny>,
+    tematy: Py<PyAny>,
     wolaj_: Py<PyAny>,
     teraz: Option<f64>,
 ) -> PyResult<String> {
     let u_rdzen = uklad_z(u)?;
     let teraz = teraz.unwrap_or_else(rdzen::teraz);
     let mut lista_tematow = Vec::new();
+    let tematy = tematy.bind(py);
     if tematy.is_truthy()? {
         for element in tematy.try_iter()? {
             lista_tematow.push(element?.extract::<String>()?);
