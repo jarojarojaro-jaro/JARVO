@@ -10,9 +10,13 @@ mod scripts_odswiez_prompt;
 
 ## rust/jarvo-rdzen/src/blad.rs
     Sqlite,
+    SqliteBaza,
+    SqliteIntegralnosc,
 
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Sqlite => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteBaza => wyjatek_biblioteki(py, "sqlite3", "DatabaseError", tekst),
+            Rodzaj::SqliteIntegralnosc => wyjatek_biblioteki(py, "sqlite3", "IntegrityError", tekst),
 
 ## rust/Cargo.toml
 
