@@ -9,6 +9,7 @@
 //! podlegające podmianom w testach (`adb`, `scrcpy`, `katalog_adb`, `katalog_klucza`, `klucz_wlasciciela`,
 //! `uruchom_okno`, `sciezki.platforma`) też idą przez `Sasiad`.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 #[cfg(windows)]
@@ -396,6 +397,308 @@ fn splitlines_py(s: &str) -> Vec<&str> {
     wynik
 }
 
+/// Klucz słownika w wartości JSON z Pythona. Zachowuje typ klucza, bo `json.dumps(sort_keys=True)`
+/// sortuje oryginalne klucze, a dopiero potem zamienia je na napisy.
+#[derive(Debug, Clone)]
+pub enum KluczJson {
+    Null,
+    Logiczna(bool),
+    Calkowita(String),
+    Zmiennoprzecinkowa(f64),
+    Napis(String),
+}
+
+impl KluczJson {
+    /// Napis klucza w JSON, jak `json.dumps`: `None` daje `"null"`, bool `"true"`/`"false"`, liczby i napisy.
+    pub fn napis(&self) -> String {
+        match self {
+            KluczJson::Null => "null".to_owned(),
+            KluczJson::Logiczna(b) => {
+                if *b {
+                    "true".to_owned()
+                } else {
+                    "false".to_owned()
+                }
+            }
+            KluczJson::Calkowita(s) => s.clone(),
+            KluczJson::Zmiennoprzecinkowa(f) => napis_float(*f),
+            KluczJson::Napis(s) => s.clone(),
+        }
+    }
+
+    fn typ_pythona(&self) -> &'static str {
+        match self {
+            KluczJson::Null => "NoneType",
+            KluczJson::Logiczna(_) => "bool",
+            KluczJson::Calkowita(_) => "int",
+            KluczJson::Zmiennoprzecinkowa(_) => "float",
+            KluczJson::Napis(_) => "str",
+        }
+    }
+
+    fn jest_liczba(&self) -> bool {
+        matches!(
+            self,
+            KluczJson::Logiczna(_) | KluczJson::Calkowita(_) | KluczJson::Zmiennoprzecinkowa(_)
+        )
+    }
+
+    fn porownaj(&self, inny: &KluczJson) -> Result<Ordering, Blad> {
+        match (self, inny) {
+            (KluczJson::Napis(a), KluczJson::Napis(b)) => Ok(a.cmp(b)),
+            (KluczJson::Null, KluczJson::Null) => Ok(Ordering::Equal),
+            (a, b) if a.jest_liczba() && b.jest_liczba() => Ok(porownaj_liczby_kluczy(a, b)),
+            (a, b) => Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!(
+                    "'<' not supported between instances of '{}' and '{}'",
+                    a.typ_pythona(),
+                    b.typ_pythona()
+                ),
+            )),
+        }
+    }
+}
+
+/// Wartość JSON z zachowaniem semantyki Pythona: dowolnie duże liczby całkowite, `NaN` i nieskończoności,
+/// typy kluczy słownika i kolejność wpisów.
+#[derive(Debug, Clone)]
+pub enum Json {
+    Null,
+    Logiczna(bool),
+    Calkowita(String),
+    Zmiennoprzecinkowa(f64),
+    Napis(String),
+    Lista(Vec<Json>),
+    Slownik(Vec<(KluczJson, Json)>),
+}
+
+impl Json {
+    /// Wartość z `serde_json::Value`: klucze są napisami, kolejność zostaje.
+    pub fn z_value(v: &Value) -> Json {
+        match v {
+            Value::Null => Json::Null,
+            Value::Bool(b) => Json::Logiczna(*b),
+            Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+                (Some(i), _, _) => Json::Calkowita(i.to_string()),
+                (_, Some(u), _) => Json::Calkowita(u.to_string()),
+                (_, _, Some(f)) => Json::Zmiennoprzecinkowa(f),
+                _ => Json::Calkowita(n.to_string()),
+            },
+            Value::String(s) => Json::Napis(s.clone()),
+            Value::Array(lista) => Json::Lista(lista.iter().map(Json::z_value).collect()),
+            Value::Object(mapa) => Json::Slownik(
+                mapa.iter()
+                    .map(|(k, v)| (KluczJson::Napis(k.clone()), Json::z_value(v)))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// Wartość `serde_json::Value` dla funkcji rdzenia (duże liczby i `NaN` tracą dokładność).
+    pub fn do_value(&self) -> Value {
+        match self {
+            Json::Null => Value::Null,
+            Json::Logiczna(b) => Value::Bool(*b),
+            Json::Calkowita(s) => {
+                if let Ok(i) = s.parse::<i64>() {
+                    Value::Number(i.into())
+                } else if let Ok(u) = s.parse::<u64>() {
+                    Value::Number(u.into())
+                } else {
+                    s.parse::<f64>()
+                        .ok()
+                        .and_then(Number::from_f64)
+                        .map_or(Value::Null, Value::Number)
+                }
+            }
+            Json::Zmiennoprzecinkowa(f) => Number::from_f64(*f).map_or(Value::Null, Value::Number),
+            Json::Napis(s) => Value::String(s.clone()),
+            Json::Lista(lista) => Value::Array(lista.iter().map(Json::do_value).collect()),
+            Json::Slownik(wpisy) => {
+                let mut mapa = Map::new();
+                for (k, v) in wpisy {
+                    mapa.insert(k.napis(), v.do_value());
+                }
+                Value::Object(mapa)
+            }
+        }
+    }
+}
+
+fn normalizuj_calkowita(s: &str) -> (bool, String) {
+    let (ujemna, cyfry) = match s.strip_prefix('-') {
+        Some(reszta) => (true, reszta),
+        None => (false, s),
+    };
+    let cyfry = cyfry.trim_start_matches('0');
+    if cyfry.is_empty() {
+        (false, "0".to_owned())
+    } else {
+        (ujemna, cyfry.to_owned())
+    }
+}
+
+fn porownaj_calkowite(a: &str, b: &str) -> Ordering {
+    let (ujemna_a, cyfry_a) = normalizuj_calkowita(a);
+    let (ujemna_b, cyfry_b) = normalizuj_calkowita(b);
+    if cyfry_a == "0" && cyfry_b == "0" {
+        return Ordering::Equal;
+    }
+    if ujemna_a != ujemna_b {
+        return if ujemna_a {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+    }
+    let wartosc = if cyfry_a.len() != cyfry_b.len() {
+        cyfry_a.len().cmp(&cyfry_b.len())
+    } else {
+        cyfry_a.as_bytes().cmp(cyfry_b.as_bytes())
+    };
+    if ujemna_a { wartosc.reverse() } else { wartosc }
+}
+
+fn podwoj_dziesietna(s: &str) -> String {
+    let mut wynik = Vec::with_capacity(s.len() + 1);
+    let mut przeniesienie = 0u8;
+    for b in s.bytes().rev() {
+        let wartosc = (b - b'0') * 2 + przeniesienie;
+        wynik.push(b'0' + wartosc % 10);
+        przeniesienie = wartosc / 10;
+    }
+    if przeniesienie > 0 {
+        wynik.push(b'0' + przeniesienie);
+    }
+    wynik.reverse();
+    wynik.into_iter().map(char::from).collect()
+}
+
+/// Część całkowita liczby zmiennoprzecinkowej w zapisie dziesiętnym i czy jest część ułamkowa.
+fn rozloz_float(f: f64) -> (bool, String, bool) {
+    let bity = f.to_bits();
+    let znak = (bity >> 63) != 0;
+    if f == 0.0 {
+        return (znak, "0".to_owned(), false);
+    }
+    let wykladnik = ((bity >> 52) & 0x7ff) as i32;
+    let ulamek = bity & ((1u64 << 52) - 1);
+    let (mantysa, exp) = if wykladnik == 0 {
+        (ulamek, -1074)
+    } else {
+        ((1u64 << 52) | ulamek, wykladnik - 1023 - 52)
+    };
+    if exp >= 0 {
+        let mut dziesietna = mantysa.to_string();
+        for _ in 0..exp {
+            dziesietna = podwoj_dziesietna(&dziesietna);
+        }
+        (znak, dziesietna, false)
+    } else {
+        let shift = (-exp) as u32;
+        if shift >= 64 {
+            (znak, "0".to_owned(), mantysa != 0)
+        } else {
+            let calosc = mantysa >> shift;
+            let reszta = mantysa & ((1u64 << shift) - 1);
+            (znak, calosc.to_string(), reszta != 0)
+        }
+    }
+}
+
+fn porownaj_calkowita_float(calkowita: &str, f: f64) -> Ordering {
+    if f.is_nan() {
+        return Ordering::Equal;
+    }
+    if f == f64::INFINITY {
+        return Ordering::Less;
+    }
+    if f == f64::NEG_INFINITY {
+        return Ordering::Greater;
+    }
+    let (ujemna_c, cyfry_c) = normalizuj_calkowita(calkowita);
+    if f == 0.0 {
+        if cyfry_c == "0" {
+            return Ordering::Equal;
+        }
+        return if ujemna_c {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+    }
+    let (ujemna_f, calosc_f, ulamek_f) = rozloz_float(f);
+    if ujemna_c != ujemna_f {
+        return if ujemna_c {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        };
+    }
+    let wartosc = if cyfry_c.len() != calosc_f.len() {
+        cyfry_c.len().cmp(&calosc_f.len())
+    } else {
+        cyfry_c.as_bytes().cmp(calosc_f.as_bytes())
+    };
+    let wynik = if wartosc == Ordering::Equal {
+        if ulamek_f {
+            if ujemna_c {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            }
+        } else {
+            Ordering::Equal
+        }
+    } else {
+        wartosc
+    };
+    if ujemna_c { wynik.reverse() } else { wynik }
+}
+
+fn porownaj_liczby_kluczy(a: &KluczJson, b: &KluczJson) -> Ordering {
+    fn calkowita(k: &KluczJson) -> Option<&str> {
+        match k {
+            KluczJson::Logiczna(false) => Some("0"),
+            KluczJson::Logiczna(true) => Some("1"),
+            KluczJson::Calkowita(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+    match (a, b) {
+        (KluczJson::Zmiennoprzecinkowa(x), KluczJson::Zmiennoprzecinkowa(y)) => {
+            x.partial_cmp(y).unwrap_or(Ordering::Equal)
+        }
+        (KluczJson::Zmiennoprzecinkowa(x), inna) => {
+            let c = calkowita(inna).unwrap_or("0");
+            porownaj_calkowita_float(c, *x).reverse()
+        }
+        (inna, KluczJson::Zmiennoprzecinkowa(y)) => {
+            let c = calkowita(inna).unwrap_or("0");
+            porownaj_calkowita_float(c, *y)
+        }
+        _ => porownaj_calkowite(calkowita(a).unwrap_or("0"), calkowita(b).unwrap_or("0")),
+    }
+}
+
+fn napis_float(x: f64) -> String {
+    if x.is_nan() {
+        "NaN".to_owned()
+    } else if x.is_infinite() {
+        if x.is_sign_negative() {
+            "-Infinity".to_owned()
+        } else {
+            "Infinity".to_owned()
+        }
+    } else {
+        Number::from_f64(x).map_or_else(
+            || x.to_string(),
+            |n| manifest::tekst_pythona(&Value::Number(n)),
+        )
+    }
+}
+
 fn escape_json(s: &str, out: &mut String) {
     out.push('"');
     for z in s.chars() {
@@ -414,16 +717,23 @@ fn escape_json(s: &str, out: &mut String) {
     out.push('"');
 }
 
-fn dumps_json(v: &Value, indent: Option<usize>, sort_keys: bool, poziom: usize, out: &mut String) {
+fn dumps_json(
+    v: &Json,
+    indent: Option<usize>,
+    sort_keys: bool,
+    poziom: usize,
+    out: &mut String,
+) -> Result<(), Blad> {
     match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(_) => out.push_str(&manifest::tekst_pythona(v)),
-        Value::String(s) => escape_json(s, out),
-        Value::Array(lista) => {
+        Json::Null => out.push_str("null"),
+        Json::Logiczna(b) => out.push_str(if *b { "true" } else { "false" }),
+        Json::Calkowita(s) => out.push_str(s),
+        Json::Zmiennoprzecinkowa(f) => out.push_str(&napis_float(*f)),
+        Json::Napis(s) => escape_json(s, out),
+        Json::Lista(lista) => {
             if lista.is_empty() {
                 out.push_str("[]");
-                return;
+                return Ok(());
             }
             out.push('[');
             for (i, x) in lista.iter().enumerate() {
@@ -438,7 +748,7 @@ fn dumps_json(v: &Value, indent: Option<usize>, sort_keys: bool, poziom: usize, 
                 } else if i > 0 {
                     out.push(' ');
                 }
-                dumps_json(x, indent, sort_keys, poziom + 1, out);
+                dumps_json(x, indent, sort_keys, poziom + 1, out)?;
             }
             if let Some(n) = indent {
                 out.push('\n');
@@ -448,31 +758,44 @@ fn dumps_json(v: &Value, indent: Option<usize>, sort_keys: bool, poziom: usize, 
             }
             out.push(']');
         }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
+        Json::Slownik(wpisy) => {
+            if wpisy.is_empty() {
                 out.push_str("{}");
-                return;
+                return Ok(());
             }
-            let mut klucze: Vec<&String> = mapa.keys().collect();
+            let mut kolejnosc: Vec<usize> = (0..wpisy.len()).collect();
             if sort_keys {
-                klucze.sort();
+                let mut blad = None;
+                kolejnosc.sort_by(|&a, &b| match wpisy[a].0.porownaj(&wpisy[b].0) {
+                    Ok(wartosc) => wartosc,
+                    Err(e) => {
+                        if blad.is_none() {
+                            blad = Some(e);
+                        }
+                        Ordering::Equal
+                    }
+                });
+                if let Some(e) = blad {
+                    return Err(e);
+                }
             }
             out.push('{');
-            for (i, k) in klucze.iter().enumerate() {
+            for (i, indeks) in kolejnosc.into_iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
                 if let Some(n) = indent {
                     out.push('\n');
-                    for _ in 0..(poziom + 1) * n {
+                    for _ in 0..(poziom_plus(poziom, n)) {
                         out.push(' ');
                     }
                 } else if i > 0 {
                     out.push(' ');
                 }
-                escape_json(k, out);
+                let (klucz, wartosc) = &wpisy[indeks];
+                escape_json(&klucz.napis(), out);
                 out.push_str(": ");
-                dumps_json(&mapa[*k], indent, sort_keys, poziom + 1, out);
+                dumps_json(wartosc, indent, sort_keys, poziom + 1, out)?;
             }
             if let Some(n) = indent {
                 out.push('\n');
@@ -483,12 +806,290 @@ fn dumps_json(v: &Value, indent: Option<usize>, sort_keys: bool, poziom: usize, 
             out.push('}');
         }
     }
+    Ok(())
 }
 
-fn json_dumps(v: &Value, indent: Option<usize>, sort_keys: bool) -> String {
+fn poziom_plus(poziom: usize, n: usize) -> usize {
+    (poziom + 1) * n
+}
+
+fn json_dumps(v: &Json, indent: Option<usize>, sort_keys: bool) -> Result<String, Blad> {
     let mut out = String::new();
-    dumps_json(v, indent, sort_keys, 0, &mut out);
-    out
+    dumps_json(v, indent, sort_keys, 0, &mut out)?;
+    Ok(out)
+}
+
+struct ParserJson {
+    znaki: Vec<char>,
+    i: usize,
+}
+
+impl ParserJson {
+    fn nowy(tekst: &str) -> Self {
+        ParserJson {
+            znaki: tekst.chars().collect(),
+            i: 0,
+        }
+    }
+
+    fn podglad(&self) -> Option<char> {
+        self.znaki.get(self.i).copied()
+    }
+
+    fn zjedz(&mut self) -> Option<char> {
+        let z = self.podglad()?;
+        self.i += 1;
+        Some(z)
+    }
+
+    fn odstepy(&mut self) {
+        while matches!(self.podglad(), Some(' ' | '\t' | '\n' | '\r')) {
+            self.i += 1;
+        }
+    }
+
+    fn literal(&mut self, s: &str) -> bool {
+        let n = s.chars().count();
+        if self.i + n <= self.znaki.len() && self.znaki[self.i..self.i + n].iter().copied().eq(s.chars()) {
+            self.i += n;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let mut wart = 0u32;
+        for _ in 0..4 {
+            let z = self.zjedz()?;
+            wart = wart * 16 + z.to_digit(16)?;
+        }
+        Some(wart)
+    }
+
+    fn napis(&mut self) -> Option<String> {
+        if self.zjedz()? != '"' {
+            return None;
+        }
+        let mut wynik = String::new();
+        loop {
+            let z = self.zjedz()?;
+            match z {
+                '"' => return Some(wynik),
+                '\\' => match self.zjedz()? {
+                    '"' => wynik.push('"'),
+                    '\\' => wynik.push('\\'),
+                    '/' => wynik.push('/'),
+                    'b' => wynik.push('\u{08}'),
+                    'f' => wynik.push('\u{0c}'),
+                    'n' => wynik.push('\n'),
+                    'r' => wynik.push('\r'),
+                    't' => wynik.push('\t'),
+                    'u' => {
+                        let kod = self.hex4()?;
+                        if (0xD800..=0xDBFF).contains(&kod) {
+                            let zapas = self.i;
+                            if self.zjedz() == Some('\\')
+                                && self.zjedz() == Some('u')
+                                && let Some(dolny) = self.hex4()
+                                && (0xDC00..=0xDFFF).contains(&dolny)
+                            {
+                                let cp = 0x10000 + ((kod - 0xD800) << 10) + (dolny - 0xDC00);
+                                if let Some(znak) = char::from_u32(cp) {
+                                    wynik.push(znak);
+                                    continue;
+                                }
+                            }
+                            self.i = zapas;
+                            wynik.push('\u{FFFD}');
+                        } else if let Some(znak) = char::from_u32(kod) {
+                            wynik.push(znak);
+                        } else {
+                            wynik.push('\u{FFFD}');
+                        }
+                    }
+                    _ => return None,
+                },
+                z if (z as u32) < 0x20 => return None,
+                z => wynik.push(z),
+            }
+        }
+    }
+
+    fn liczba(&mut self) -> Option<Json> {
+        let start = self.i;
+        if self.podglad() == Some('-') {
+            self.i += 1;
+        }
+        match self.podglad() {
+            Some('0') => {
+                self.i += 1;
+                if matches!(self.podglad(), Some('0'..='9')) {
+                    return None;
+                }
+            }
+            Some('1'..='9') => {
+                self.i += 1;
+                while matches!(self.podglad(), Some('0'..='9')) {
+                    self.i += 1;
+                }
+            }
+            _ => return None,
+        }
+        let mut ulamek = false;
+        if self.podglad() == Some('.') {
+            ulamek = true;
+            self.i += 1;
+            if !matches!(self.podglad(), Some('0'..='9')) {
+                return None;
+            }
+            while matches!(self.podglad(), Some('0'..='9')) {
+                self.i += 1;
+            }
+        }
+        if matches!(self.podglad(), Some('e' | 'E')) {
+            ulamek = true;
+            self.i += 1;
+            if matches!(self.podglad(), Some('+' | '-')) {
+                self.i += 1;
+            }
+            if !matches!(self.podglad(), Some('0'..='9')) {
+                return None;
+            }
+            while matches!(self.podglad(), Some('0'..='9')) {
+                self.i += 1;
+            }
+        }
+        let tekst: String = self.znaki[start..self.i].iter().collect();
+        if ulamek {
+            let f = tekst.parse::<f64>().ok()?;
+            Some(Json::Zmiennoprzecinkowa(f))
+        } else {
+            let (ujemna, cyfry) = normalizuj_calkowita(&tekst);
+            let napis = if ujemna { format!("-{cyfry}") } else { cyfry };
+            Some(Json::Calkowita(napis))
+        }
+    }
+
+    fn wartosc(&mut self, glebokosc: usize) -> Option<Json> {
+        if glebokosc > 1000 {
+            return None;
+        }
+        self.odstepy();
+        match self.podglad()? {
+            'n' => {
+                if self.literal("null") {
+                    Some(Json::Null)
+                } else {
+                    None
+                }
+            }
+            't' => {
+                if self.literal("true") {
+                    Some(Json::Logiczna(true))
+                } else {
+                    None
+                }
+            }
+            'f' => {
+                if self.literal("false") {
+                    Some(Json::Logiczna(false))
+                } else {
+                    None
+                }
+            }
+            'N' => {
+                if self.literal("NaN") {
+                    Some(Json::Zmiennoprzecinkowa(f64::NAN))
+                } else {
+                    None
+                }
+            }
+            'I' => {
+                if self.literal("Infinity") {
+                    Some(Json::Zmiennoprzecinkowa(f64::INFINITY))
+                } else {
+                    None
+                }
+            }
+            '-' => {
+                if self.literal("-Infinity") {
+                    Some(Json::Zmiennoprzecinkowa(f64::NEG_INFINITY))
+                } else {
+                    self.liczba()
+                }
+            }
+            '"' => self.napis().map(Json::Napis),
+            '[' => {
+                self.i += 1;
+                self.odstepy();
+                let mut lista = Vec::new();
+                if self.podglad() == Some(']') {
+                    self.i += 1;
+                    return Some(Json::Lista(lista));
+                }
+                loop {
+                    lista.push(self.wartosc(glebokosc + 1)?);
+                    self.odstepy();
+                    match self.zjedz()? {
+                        ',' => self.odstepy(),
+                        ']' => break,
+                        _ => return None,
+                    }
+                }
+                Some(Json::Lista(lista))
+            }
+            '{' => {
+                self.i += 1;
+                self.odstepy();
+                let mut wpisy: Vec<(KluczJson, Json)> = Vec::new();
+                if self.podglad() == Some('}') {
+                    self.i += 1;
+                    return Some(Json::Slownik(wpisy));
+                }
+                loop {
+                    self.odstepy();
+                    if self.podglad() != Some('"') {
+                        return None;
+                    }
+                    let klucz = self.napis()?;
+                    self.odstepy();
+                    if self.zjedz()? != ':' {
+                        return None;
+                    }
+                    let wartosc = self.wartosc(glebokosc + 1)?;
+                    if let Some((_, stara)) = wpisy
+                        .iter_mut()
+                        .find(|(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz))
+                    {
+                        *stara = wartosc;
+                    } else {
+                        wpisy.push((KluczJson::Napis(klucz), wartosc));
+                    }
+                    self.odstepy();
+                    match self.zjedz()? {
+                        ',' => self.odstepy(),
+                        '}' => break,
+                        _ => return None,
+                    }
+                }
+                Some(Json::Slownik(wpisy))
+            }
+            '0'..='9' => self.liczba(),
+            _ => None,
+        }
+    }
+}
+
+fn parsuj_json(tekst: &str) -> Option<Json> {
+    let mut parser = ParserJson::nowy(tekst);
+    let wartosc = parser.wartosc(0)?;
+    parser.odstepy();
+    if parser.i == parser.znaki.len() {
+        Some(wartosc)
+    } else {
+        None
+    }
 }
 
 fn cywilny_z_epoki(sekundy: i64) -> (i64, i64, i64, i64, i64, i64) {
@@ -855,16 +1456,34 @@ pub fn _wynik(nazwa: &str, stan: &str, opis: &str, rada: &str) -> Value {
     Value::Object(m)
 }
 
+/// `<stan>/android.json` jako wartość JSON z zachowaniem dużych liczb, `NaN` i nieskończoności (brak albo błąd
+/// to pusty słownik).
+pub fn stan_androida_json(u: &Uklad) -> Json {
+    let sciezka = zlacz(&u.stan, STAN);
+    let Ok(tekst) = przenosne::czytaj_tekst(&sciezka, przenosne::Kodowanie::Utf8Sig, 10) else {
+        return Json::Slownik(Vec::new());
+    };
+    match parsuj_json(&tekst) {
+        Some(wartosc @ Json::Slownik(_)) => wartosc,
+        _ => Json::Slownik(Vec::new()),
+    }
+}
+
 /// `<stan>/android.json` jako słownik (brak albo błąd to `{}`).
 pub fn stan_androida(u: &Uklad) -> Value {
-    srodowisko::wczytaj_json(&zlacz(&u.stan, STAN))
+    stan_androida_json(u).do_value()
+}
+
+/// Zapis `<stan>/android.json` atomowo z wartości JSON, `ensure_ascii=False, indent=2, sort_keys=True`.
+pub fn zapisz_stan_json(u: &Uklad, dane: &Json) -> Result<(), Blad> {
+    let mut tekst = json_dumps(dane, Some(2), true)?;
+    tekst.push('\n');
+    przenosne::zapisz_atomowo(&zlacz(&u.stan, STAN), tekst.as_bytes(), None, 20)
 }
 
 /// Zapis `<stan>/android.json` atomowo, `ensure_ascii=False, indent=2, sort_keys=True`.
 pub fn zapisz_stan(u: &Uklad, dane: &Value) -> Result<(), Blad> {
-    let mut tekst = json_dumps(dane, Some(2), true);
-    tekst.push('\n');
-    przenosne::zapisz_atomowo(&zlacz(&u.stan, STAN), tekst.as_bytes(), None, 20)
+    zapisz_stan_json(u, &Json::z_value(dane))
 }
 
 /// `adb` z platform-tools tej instalacji; na Linuksie arm64 adb z systemu.
@@ -2533,7 +3152,8 @@ pub fn polecenie_status<S: Sasiad>(
     }
     let stan = opis_stanu(s, u, przerwanie)?;
     if a.json {
-        wypisz(s, Wyjscie::Stdout, &json_dumps(&stan, Some(2), false))?;
+        let tekst = json_dumps(&Json::z_value(&stan), Some(2), false).map_err(S::Blad::from)?;
+        wypisz(s, Wyjscie::Stdout, &tekst)?;
         return Ok(0);
     }
     let opis = if prawda(stan.get("wlaczony")) {
@@ -3107,6 +3727,69 @@ mod testy {
     }
 
     #[test]
+    fn json_jak_python() {
+        let dane = Json::Slownik(vec![
+            (KluczJson::Napis("b".to_owned()), Json::Calkowita("2".to_owned())),
+            (KluczJson::Napis("a".to_owned()), Json::Napis("żółć".to_owned())),
+            (KluczJson::Napis("nan".to_owned()), Json::Zmiennoprzecinkowa(f64::NAN)),
+            (KluczJson::Napis("inf".to_owned()), Json::Zmiennoprzecinkowa(f64::INFINITY)),
+            (
+                KluczJson::Napis("big".to_owned()),
+                Json::Calkowita("1267650600228229401496703205376".to_owned()),
+            ),
+            (KluczJson::Napis("ujemna".to_owned()), Json::Calkowita("-12".to_owned())),
+        ]);
+        assert_eq!(
+            json_dumps(&dane, Some(2), true).unwrap(),
+            "{\n  \"a\": \"żółć\",\n  \"b\": 2,\n  \"big\": 1267650600228229401496703205376,\n  \"inf\": Infinity,\n  \"nan\": NaN,\n  \"ujemna\": -12\n}"
+        );
+        let mieszane = Json::Slownik(vec![
+            (KluczJson::Calkowita("10".to_owned()), Json::Calkowita("1".to_owned())),
+            (KluczJson::Null, Json::Calkowita("2".to_owned())),
+            (KluczJson::Logiczna(true), Json::Calkowita("3".to_owned())),
+            (KluczJson::Zmiennoprzecinkowa(f64::NAN), Json::Calkowita("4".to_owned())),
+        ]);
+        assert_eq!(
+            json_dumps(&mieszane, None, false).unwrap(),
+            "{\"10\": 1, \"null\": 2, \"true\": 3, \"NaN\": 4}"
+        );
+        let liczby = Json::Slownik(vec![
+            (KluczJson::Calkowita("10".to_owned()), Json::Calkowita("1".to_owned())),
+            (KluczJson::Calkowita("2".to_owned()), Json::Calkowita("2".to_owned())),
+        ]);
+        assert_eq!(
+            json_dumps(&liczby, None, true).unwrap(),
+            "{\"2\": 2, \"10\": 1}"
+        );
+        let mieszane_klucze = Json::Slownik(vec![
+            (KluczJson::Calkowita("1".to_owned()), Json::Calkowita("1".to_owned())),
+            (KluczJson::Napis("1".to_owned()), Json::Calkowita("2".to_owned())),
+        ]);
+        let blad = json_dumps(&mieszane_klucze, Some(2), true).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            }
+        ));
+        assert!(blad.to_string().contains("'<' not supported between instances"));
+
+        let tekst = "{\"a\": NaN, \"b\": Infinity, \"c\": -Infinity, \
+            \"d\": 123456789012345678901234567890, \"e\": \"\\u017c\\u00f3\\u0142\\u0107\", \
+            \"f\": [1, 2.5, true, null]}";
+        let wartosc = parsuj_json(tekst).unwrap();
+        assert_eq!(
+            json_dumps(&wartosc, None, false).unwrap(),
+            "{\"a\": NaN, \"b\": Infinity, \"c\": -Infinity, \
+             \"d\": 123456789012345678901234567890, \"e\": \"żółć\", \"f\": [1, 2.5, true, null]}"
+        );
+        assert!(parsuj_json("{zly").is_none());
+        assert!(parsuj_json("[1,]").is_none());
+        assert!(parsuj_json("01").is_none());
+    }
+
+    #[test]
     fn stan_zapis_i_odczyt() {
         let t = Katalog::nowy();
         let u = uklad_testowy(&t);
@@ -3119,6 +3802,22 @@ mod testy {
             "{\n  \"a\": \"żółć\",\n  \"b\": 1,\n  \"c\": [\n    1,\n    2\n  ],\n  \"d\": {}\n}\n"
         );
         assert_eq!(stan_androida(&u), dane);
+        let dane_json = Json::Slownik(vec![
+            (KluczJson::Napis("a".to_owned()), Json::Zmiennoprzecinkowa(f64::NAN)),
+            (
+                KluczJson::Napis("b".to_owned()),
+                Json::Calkowita("1267650600228229401496703205376".to_owned()),
+            ),
+        ]);
+        zapisz_stan_json(&u, &dane_json).unwrap();
+        assert_eq!(
+            fs::read_to_string(zlacz(&u.stan, STAN)).unwrap(),
+            "{\n  \"a\": NaN,\n  \"b\": 1267650600228229401496703205376\n}\n"
+        );
+        assert_eq!(
+            json_dumps(&stan_androida_json(&u), None, false).unwrap(),
+            "{\"a\": NaN, \"b\": 1267650600228229401496703205376}"
+        );
         fs::write(zlacz(&u.stan, STAN), "{zly").unwrap();
         assert_eq!(stan_androida(&u), json!({}));
     }
