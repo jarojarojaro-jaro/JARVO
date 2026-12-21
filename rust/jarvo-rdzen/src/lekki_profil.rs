@@ -1022,10 +1022,7 @@ mod testy {
             json!(WSKAZOWKA_PLATFORMY)
         );
         assert_eq!(cfg["terminal"]["backend"], json!("local"));
-        assert_eq!(
-            cfg["terminal"]["cwd"],
-            json!(katalog(&u).to_string_lossy().into_owned())
-        );
+        assert_eq!(cfg["terminal"]["cwd"], json!(as_posix(&katalog(&u))));
         assert_eq!(cfg["security"], json!({"protected_instruction_files": false}));
         assert_eq!(cfg["updates"], json!({"check": false}));
         assert_eq!(s.model_wywolania[0].1, Some(lista.clone()));
@@ -1081,7 +1078,7 @@ mod testy {
         assert!(yaml.contains("plugins:\n  enabled:\n    - \"jarvo-styl\"\n  load_timeout_seconds: 120\n"));
         assert!(yaml.contains(&format!(
             "terminal:\n  backend: \"local\"\n  cwd: \"{}\"\n",
-            katalog(&u).to_string_lossy()
+            as_posix(&katalog(&u))
         )));
     }
 
