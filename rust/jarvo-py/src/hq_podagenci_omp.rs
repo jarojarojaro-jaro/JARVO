@@ -168,10 +168,6 @@ fn zdarzenie_do_py<'py>(py: Python<'py>, z: &rdzen::Zdarzenie) -> PyResult<Bound
     wartosc_do_py(py, &z.do_wartosci())
 }
 
-fn stan_do_py<'py>(py: Python<'py>, s: &rdzen::StanCzujnika) -> PyResult<Bound<'py, PyAny>> {
-    wartosc_do_py(py, &s.do_wartosci())
-}
-
 fn skanuj_os_wewnatrz(py: Python<'_>, katalog: &str) -> PyResult<Vec<String>> {
     let os = py.import("os")?;
     let skaner = os.getattr("scandir")?;
@@ -1472,7 +1468,7 @@ impl CzujnikPy {
         self.zsynchronizuj_stan(py)?;
         let lista = PyList::empty(py);
         if nadane.len() == wynik.len() {
-            for (z, obiekt) in wynik.iter().zip(nadane.into_iter()) {
+            for (z, obiekt) in wynik.iter().zip(nadane) {
                 let obj = obiekt.bind(py);
                 if let Some(lista_stanu) = self.lista_stanu(py, &z.klucz) {
                     obj.set_item("podagenci", lista_stanu)?;
@@ -1602,10 +1598,10 @@ impl CzujnikPy {
 
     fn stan<'py>(&self, py: Python<'py>, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
         let dict = self.stan_py.bind(py);
-        if let Some(v) = dict.get_item(klucz)? {
-            if v.is_truthy()? {
-                return Ok(v);
-            }
+        if let Some(v) = dict.get_item(klucz)?
+            && v.is_truthy()?
+        {
+            return Ok(v);
         }
         let d = PyDict::new(py);
         d.set_item("podagenci", PyList::empty(py))?;
