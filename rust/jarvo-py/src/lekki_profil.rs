@@ -64,15 +64,15 @@ impl Sasiad for SasiadPy {
     }
 
     fn nazwa_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| Ok(lokalny_ai(py)?.getattr("NAZWA")?.extract::<String>()?)).map_err(BladPy)
+        Python::attach(|py| lokalny_ai(py)?.getattr("NAZWA")?.extract::<String>()).map_err(BladPy)
     }
 
     fn adres_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| Ok(lokalny_ai(py)?.getattr("ADRES")?.extract::<String>()?)).map_err(BladPy)
+        Python::attach(|py| lokalny_ai(py)?.getattr("ADRES")?.extract::<String>()).map_err(BladPy)
     }
 
     fn klucz_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| Ok(lokalny_ai(py)?.getattr("KLUCZ")?.extract::<String>()?)).map_err(BladPy)
+        Python::attach(|py| lokalny_ai(py)?.getattr("KLUCZ")?.extract::<String>()).map_err(BladPy)
     }
 
     fn ustawienie_local_ai(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<Value, BladPy> {
