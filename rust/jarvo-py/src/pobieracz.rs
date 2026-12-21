@@ -331,23 +331,21 @@ fn katalog_wersji(wersja: &str) -> String {
 /// `os.replace` z ponowieniem na Windows (test podmienia `os.replace`, `os.name` i `time.sleep`).
 #[pyfunction]
 #[pyo3(signature = (z, na, prob=12))]
-fn _zamien(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, prob: i64) -> PyResult<()> {
-    let z = sciezka_z(z)?;
-    let na = sciezka_z(na)?;
+fn _zamien<'py>(py: Python<'py>, z: &Bound<'py, PyAny>, na: &Bound<'py, PyAny>, prob: i64) -> PyResult<()> {
+    let z_path = sciezka_z(z)?;
+    let na_path = sciezka_z(na)?;
     let os = py.import("os")?;
     let czas = py.import("time")?;
     let windows = os.getattr("name")?.extract::<String>().is_ok_and(|n| n == "nt");
-    let mut podmien = |z: &Path, na: &Path| -> Result<(), BladWywolania> {
-        let z_py = sciezka_py(py, z).map_err(BladWywolania)?;
-        let na_py = sciezka_py(py, na).map_err(BladWywolania)?;
-        os.call_method1("replace", (z_py, na_py))
-            .map(|_| ())
-            .map_err(BladWywolania)
+    // Podajemy oryginalne obiekty Pythona (np. PosixPath), bo `pathlib.Path` po podmianie `os.name` na „nt”
+    // tworzyłby WindowsPath; `os.replace` przyjmuje ścieżki i napisy bez konwersji.
+    let mut podmien = |_z: &Path, _na: &Path| -> Result<(), BladWywolania> {
+        os.call_method1("replace", (z, na)).map(|_| ()).map_err(BladWywolania)
     };
     let mut odmowa = |e: &BladWywolania| -> bool { e.0.is_instance_of::<PyPermissionError>(py) };
     let mut czekaj =
         |s: f64| -> Result<(), BladWywolania> { czas.call_method1("sleep", (s,)).map(|_| ()).map_err(BladWywolania) };
-    rdzen::zamien_ponawiaj(&z, &na, prob, windows, &mut podmien, &mut odmowa, &mut czekaj).map_err(|e| e.0)
+    rdzen::zamien_ponawiaj(&z_path, &na_path, prob, windows, &mut podmien, &mut odmowa, &mut czekaj).map_err(|e| e.0)
 }
 
 /// Narzędzie z wpisu manifestu do `katalog_narzedzi/nazwa/<wersja bez dopisku budowy>`.
