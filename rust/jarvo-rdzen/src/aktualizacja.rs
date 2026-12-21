@@ -362,6 +362,46 @@ pub trait Zaleznosci {
         magazyn: &mut MagazynFn<'_>,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<Value, BladAkt>;
+
+    /// Polecenie `jarvo` wersji z katalogu `app` (doctor, instalator): domyślnie interpreter i `app/jarvo/start.py`,
+    /// natywnie binarka `jarvo` wersji obok.
+    fn polecenie_wersji(
+        &mut self,
+        u: &Uklad,
+        app: &Path,
+        argumenty: &[String],
+        env: &Map<String, Value>,
+    ) -> Result<Vec<String>, BladAkt> {
+        let python = self.python_jarva(u)?;
+        let korzen = self.argumenty_korzenia(u, env)?;
+        let start = sciezka_wiele(app, &["jarvo", "start.py"]);
+        let mut argv = vec![
+            tekst_sciezki(&python),
+            "-I".to_owned(),
+            "-u".to_owned(),
+            "-X".to_owned(),
+            "utf8".to_owned(),
+            tekst_sciezki(&start),
+        ];
+        argv.extend(korzen);
+        argv.extend(argumenty.iter().cloned());
+        Ok(argv)
+    }
+
+    /// Wykonanie instalatora wersji `app` natywnie; `None` = uruchom polecenie z `polecenie_wersji`.
+    fn zainstaluj_wersje(&mut self, _u: &Uklad, _app: &Path, _opcje: &[String]) -> Result<Option<i32>, BladAkt> {
+        Ok(None)
+    }
+
+    /// Czy przed instalatorem uruchomić `scripts/rdzen.py zapewnij` (PyO3 tak, natywnie bez Pythona).
+    fn rdzen_python(&mut self) -> bool {
+        true
+    }
+
+    /// Czy katalog kodu wersji ma komplet plików (domyślnie `jarvo/start.py`).
+    fn kod_wersji_ok(&mut self, katalog: &Path) -> bool {
+        katalog.join("jarvo").join("start.py").is_file()
+    }
 }
 
 /// Dane wycofania przy nieudanej aktualizacji.
@@ -409,7 +449,7 @@ fn dobry_sha(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
-fn klucz_dobry(k: Option<&str>) -> Option<String> {
+pub fn klucz_dobry(k: Option<&str>) -> Option<String> {
     let k = system::py_strip(k.unwrap_or(""));
     let dlugosc = k.chars().count();
     if (8..=512).contains(&dlugosc) && k.is_ascii() && k.chars().all(|z| !z.is_control()) && !k.contains(' ') {
@@ -797,7 +837,7 @@ fn z_d<T>(
 }
 
 /// `_magazyn_windows`: menedzer poswiadczen Windows (CredReadW); poza Windows None.
-fn magazyn_windows() -> Option<String> {
+pub fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
         use std::ffi::OsString;
@@ -1001,8 +1041,8 @@ pub fn zdalna_wersja(
     if let Some(fake) = env_tekst(env, FAKE) {
         let fake_path = system::pathlib(std::ffi::OsStr::new(&fake));
         let sha = wersja_kodu(ctx, Some(&fake_path))?;
-        let start = sciezka_wiele(&fake_path, &["jarvo", "start.py"]);
-        if sha.is_none() || !start.is_file() {
+        let ma_kod = ctx.d.kod_wersji_ok(&fake_path);
+        if sha.is_none() || !ma_kod {
             return Err(BladAkt::akt(format!(
                 "{FAKE}={fake}: to nie katalog kodu Jarva z wersją (.jarvo-wersja albo git)."
             )));
@@ -1367,8 +1407,8 @@ pub fn pobierz_kod(
     log: &mut LogFn<'_>,
 ) -> Result<PathBuf, BladAkt> {
     let cel = sciezka_wiele(&u.program, &["app", &skroc_znaki(sha, 12)]);
-    let start = sciezka_wiele(&cel, &["jarvo", "start.py"]);
-    if start.is_file() && wersja_kodu(ctx, Some(&cel))?.as_deref() == Some(sha) {
+    let ma_kod = ctx.d.kod_wersji_ok(&cel);
+    if ma_kod && wersja_kodu(ctx, Some(&cel))?.as_deref() == Some(sha) {
         log(&format!(
             "kod {}: już jest ({})",
             skroc_znaki(sha, 12),
@@ -1429,7 +1469,7 @@ pub fn pobierz_kod(
                 }
             }
         }
-        if !sciezka_wiele(&nowy, &["jarvo", "start.py"]).is_file() {
+        if !ctx.d.kod_wersji_ok(&nowy) {
             return Err(BladAkt::akt(format!(
                 "w kodzie wersji {} nie ma jarvo/start.py (zły ref?).",
                 skroc_znaki(sha, 12)
@@ -3201,21 +3241,9 @@ pub fn przebieg_argv(
     argumenty: &[String],
 ) -> Result<Vec<String>, BladAkt> {
     let u = p.u.clone();
-    let python = z_d(ctx, |d, _| d.python_jarva(&u))?;
     let env = ot.env()?;
-    let korzen = z_d(ctx, |d, _| d.argumenty_korzenia(&u, &env))?;
-    let start = sciezka_wiele(app, &["jarvo", "start.py"]);
-    let mut argv = vec![
-        tekst_sciezki(&python),
-        "-I".to_owned(),
-        "-u".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        tekst_sciezki(&start),
-    ];
-    argv.extend(korzen);
-    argv.extend(argumenty.iter().cloned());
-    Ok(argv)
+    let d = &mut *ctx.d;
+    d.polecenie_wersji(&u, app, argumenty, &env)
 }
 
 fn klucz_github_przebiegu(
@@ -3449,6 +3477,18 @@ pub fn przebieg_instalator(
     opcje: &[String],
 ) -> Result<i32, BladAkt> {
     let env = ot.env()?;
+    match ctx.d.zainstaluj_wersje(&p.u, app, opcje) {
+        Ok(Some(kod)) => return Ok(kod),
+        Ok(None) => {}
+        Err(e) if czy_oserror(&e) => {
+            podlog_przebiegu(
+                &p.wspolne,
+                &format!("BŁĄD: instalator się nie uruchomił ({})", e.tekst()),
+            )?;
+            return Ok(126);
+        }
+        Err(e) => return Err(e),
+    }
     let czas = env_float(&env, "JARVO_UPDATE_TIMEOUT", CZAS_INSTALATORA)?;
     let mut argumenty = vec!["instaluj".to_owned()];
     argumenty.extend(opcje.iter().cloned());
@@ -3714,7 +3754,7 @@ pub fn przebieg_kroki(
         }
     }
     let skrypt_rdzen = sciezka_wiele(&nowa, &["scripts", "rdzen.py"]);
-    if skrypt_rdzen.is_file() {
+    if skrypt_rdzen.is_file() && ctx.d.rdzen_python() {
         przebieg_log(p, &format!("[Moduł natywny wersji {}]", skroc_znaki(zdalna, 12)))?;
         let kod = przebieg_rdzen(p, ctx, ot, z, &nowa, &skrypt_rdzen)?;
         if kod != 0 {
