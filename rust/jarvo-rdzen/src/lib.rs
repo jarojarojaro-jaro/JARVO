@@ -8,6 +8,7 @@ pub mod manifest;
 pub mod otoczenie;
 pub mod przenosne;
 pub mod sciezki;
+pub mod srodowisko;
 pub mod system;
 
 pub use blad::{Blad, Rodzaj};
