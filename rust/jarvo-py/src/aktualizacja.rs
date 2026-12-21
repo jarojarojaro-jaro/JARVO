@@ -832,7 +832,6 @@ impl Zaleznosci for KontekstPy {
         });
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         match wynik {
-            Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
             Err(e) => Err(e),
             Ok(Err(e)) => Err(BladAkt::Blad(Blad::systemu(e, Path::new(pierwszy.as_str())))),
             Ok(Ok(None)) => Err(BladAkt::Wywolanie(Wywolanie {

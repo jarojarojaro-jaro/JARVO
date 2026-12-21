@@ -2389,10 +2389,11 @@ fn sqlite_wiersze(
         let conn = match sqlite::otworz_ro(db, (crate::fundament::KROK_PRZERWANIA / 2).min(limit)) {
             Ok(c) => c,
             Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
-                if start.elapsed() >= limit {
+                let pozostalo = limit.saturating_sub(start.elapsed());
+                if pozostalo.is_zero() {
                     return Err(BladSqlite::Inny(tekst_bledu_sqlite(&e)));
                 }
-                let sen = (limit - start.elapsed()).min(Duration::from_millis(100)).as_secs_f64();
+                let sen = pozostalo.min(Duration::from_millis(100)).as_secs_f64();
                 if let Err(b) = z_d(ctx, |d, pr| d.sen(sen, pr)) {
                     return Err(BladSqlite::Przerwanie(b));
                 }
@@ -2419,10 +2420,11 @@ fn sqlite_wiersze(
         match wynik {
             Ok(w) => return Ok(w),
             Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
-                if start.elapsed() >= limit {
+                let pozostalo = limit.saturating_sub(start.elapsed());
+                if pozostalo.is_zero() {
                     return Err(BladSqlite::Inny(tekst_bledu_sqlite(&e)));
                 }
-                let sen = (limit - start.elapsed()).min(Duration::from_millis(100)).as_secs_f64();
+                let sen = pozostalo.min(Duration::from_millis(100)).as_secs_f64();
                 if let Err(b) = z_d(ctx, |d, pr| d.sen(sen, pr)) {
                     return Err(BladSqlite::Przerwanie(b));
                 }
@@ -5949,24 +5951,26 @@ mod testy {
         z.przechwyc.push_back(Ok((0, doctor_ok)));
         let logi = Rc::new(RefCell::new(Vec::new()));
         let logi2 = Rc::clone(&logi);
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let opcje = OpcjeAktualizacji {
-            r#ref: None,
-            tylko_sprawdz: false,
-            mimo_kart: true,
-            po_kartach: false,
-        };
         let log = Box::new(move |t: &str| -> Result<(), BladAkt> {
             logi2.borrow_mut().push(t.to_owned());
             Ok(())
         });
         let magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
         let mag_box: MagazynBox = Box::new(move |u| magazyn(u));
-        let (kod, raport) = aktualizuj(&mut ctx, &u, &mut ot, &mut z, &opcje, log, Some(mag_box)).unwrap();
+        let opcje = OpcjePrzebiegu {
+            ref_jawny: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let mut p = przebieg_nowy(&mut d, u.clone(), log, Some(mag_box), opcje).unwrap();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let kod = bezpiecznie(&mut p, &mut ctx, &mut ot, &mut z).unwrap();
+        let raport = Value::Object(p.wynik.clone());
         assert_eq!(kod, 0);
         assert_eq!(raport["wynik"], json!("zaktualizowano"));
         assert_eq!(raport["wersja_po"], json!(&sha('5')[..12]));
@@ -6097,28 +6101,21 @@ mod testy {
             json!({"wyniki": [{"nazwa": "python", "stan": "ok"}]}).to_string(),
         )));
         z.strumien.push_back(Err(BladAkt::Przerwanie));
+        let magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let mag_box: MagazynBox = Box::new(move |u| magazyn(u));
+        let opcje = OpcjePrzebiegu {
+            ref_jawny: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let mut p2 = przebieg_nowy(&mut d2, u2.clone(), Box::new(|_t: &str| Ok(())), Some(mag_box), opcje).unwrap();
         let mut pr = || Ok(());
         let mut ctx = Kontekst {
             d: &mut d2,
             przerwanie: &mut pr,
         };
-        let opcje = OpcjeAktualizacji {
-            r#ref: None,
-            tylko_sprawdz: false,
-            mimo_kart: true,
-            po_kartach: false,
-        };
-        let magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
-        let mag_box: MagazynBox = Box::new(move |u| magazyn(u));
-        let wynik = aktualizuj(
-            &mut ctx,
-            &u2,
-            &mut ot,
-            &mut z,
-            &opcje,
-            Box::new(|_t: &str| Ok(())),
-            Some(mag_box),
-        );
+        let wynik = bezpiecznie(&mut p2, &mut ctx, &mut ot, &mut z);
         assert!(matches!(wynik, Err(BladAkt::Przerwanie)));
         assert_eq!(stan_panelu(&u2)["state"], json!("failed"));
         assert_eq!(stan_panelu(&u2)["error"], json!("aktualizację przerwano (Ctrl+C)"));
