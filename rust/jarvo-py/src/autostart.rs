@@ -171,10 +171,10 @@ fn kto_windows(py: Python<'_>) -> PyResult<String> {
 }
 
 fn kto_posix(py: Python<'_>) -> PyResult<String> {
-    wywolaj_attr(py, "_uzytkownik_posix", || Ok(rdzen::uzytkownik_posix()))
+    wywolaj_attr(py, "_uzytkownik_posix", rdzen::uzytkownik_posix)
 }
 
-fn uid_modul(py: Python<'_>) -> PyResult<i64> {
+pub(crate) fn uid_modul(py: Python<'_>) -> PyResult<i64> {
     if let Some(f) = atrybut_modulu(py, "_uid")? {
         return f.bind(py).call0()?.extract::<i64>();
     }
@@ -403,8 +403,8 @@ fn _uzytkownik_windows(py: Python<'_>) -> PyResult<String> {
 }
 
 #[pyfunction]
-fn _uzytkownik_posix() -> String {
-    rdzen::uzytkownik_posix()
+fn _uzytkownik_posix(py: Python<'_>) -> PyResult<String> {
+    py_wynik(py, rdzen::uzytkownik_posix())
 }
 
 #[pyfunction]
@@ -1166,12 +1166,14 @@ fn cofnij_wpis(
     let u = uklad_z(u)?;
     let wpis = py_do_json(py, wpis, "", false)?;
     let rejestr = rejestr_wrap(py, rejestr)?;
+    let uid = uid_modul(py)?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
-    rdzen::cofnij_wpis::<BladWywolania>(
+    rdzen::cofnij_wpis_z_uid::<BladWywolania>(
         &u,
         &wpis,
         &mut cb,
         rejestr.as_ref().map(|r| r as &dyn Rejestr<BladWywolania>),
+        uid,
     )
     .map_err(|e| e.0)
 }

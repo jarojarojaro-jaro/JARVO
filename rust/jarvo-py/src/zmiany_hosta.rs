@@ -4,9 +4,12 @@ use std::io;
 
 use jarvo_rdzen::system;
 use jarvo_rdzen::zmiany_hosta as rdzen;
-use pyo3::exceptions::{PyAttributeError, PyFileNotFoundError, PyOSError, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyAttributeError, PyException, PyFileNotFoundError, PyIndexError, PyOSError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::sciezki::uklad_z;
@@ -15,6 +18,23 @@ use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
 pub const OPIS: &str = "Dziennik zmian hosta (docs/NATYWNIE.md: D08, N08 i c4 \"jarvo uninstall\", krok 4): wpisy JSONL \
                         w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/zmiany_hosta.rs).";
+
+/// Domyślne `wykonaj` funkcji `cofnij` (Pythonowe `uruchom_domyslnie` z chwili definicji).
+static DOMYSLNY_WYKONAJ_COFNIJ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
+fn domyslny_wykonaj_cofnij() -> Py<PyAny> {
+    Python::attach(|py| {
+        if let Some(f) = DOMYSLNY_WYKONAJ_COFNIJ.get(py) {
+            return f.clone_ref(py);
+        }
+        if let Ok(m) = py.import("jarvo.jarvo_rdzen.zmiany_hosta")
+            && let Ok(f) = m.getattr("uruchom_domyslnie")
+        {
+            return f.unbind();
+        }
+        py.None()
+    })
+}
 
 /// Domyślny `log` (Pythonowe `print`).
 pub(crate) fn domyslny_log() -> Py<PyAny> {
@@ -165,6 +185,100 @@ pub(crate) fn py_do_json(
     let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
     Err(PyTypeError::new_err(format!(
         "dziennik zmian hosta: wartości {nazwa} nie zapiszę jako JSON"
+    )))
+}
+
+fn nazwa_typu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    Ok(obj.get_type().name()?.to_string_lossy().into_owned())
+}
+
+fn klucz_json_z_py(klucz: &Bound<'_, PyAny>) -> PyResult<String> {
+    if let Ok(s) = klucz.cast::<PyString>() {
+        return napis_py_do_rdzen(s.as_any());
+    }
+    if klucz.is_instance_of::<PyBool>() {
+        return Ok(if klucz.extract::<bool>()? { "true" } else { "false" }.to_owned());
+    }
+    if klucz.is_instance_of::<PyInt>() {
+        let s = klucz.str()?;
+        return napis_py_do_rdzen(s.as_any());
+    }
+    if klucz.is_instance_of::<PyFloat>() {
+        let f = klucz.extract::<f64>()?;
+        return Ok(rdzen::liczba_json(f));
+    }
+    if klucz.is_none() {
+        return Ok("null".to_owned());
+    }
+    let nazwa = nazwa_typu(klucz)?;
+    Err(PyTypeError::new_err(format!(
+        "keys must be str, int, float, bool or None, not {nazwa}"
+    )))
+}
+
+/// Wartość Pythona jak `json.dumps`: listy, krotki, słowniki, napisy, liczby, bool i None; bez Path i obcych typów.
+fn json_z_py(obj: &Bound<'_, PyAny>, stos: &mut Vec<usize>) -> PyResult<rdzen::WartoscJson> {
+    if obj.is_none() {
+        return Ok(rdzen::WartoscJson::Null);
+    }
+    if obj.is_instance_of::<PyBool>() {
+        return Ok(rdzen::WartoscJson::Bool(obj.extract::<bool>()?));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(rdzen::WartoscJson::Str(napis_py_do_rdzen(s.as_any())?));
+    }
+    if obj.is_instance_of::<PyInt>() {
+        let s = obj.str()?;
+        return Ok(rdzen::WartoscJson::Int(napis_py_do_rdzen(s.as_any())?));
+    }
+    if obj.is_instance_of::<PyFloat>() {
+        let f = obj.extract::<f64>()?;
+        return Ok(rdzen::WartoscJson::Float(f));
+    }
+    if let Ok(slownik) = obj.cast::<PyDict>() {
+        let adres = obj.as_ptr() as usize;
+        if stos.contains(&adres) {
+            return Err(PyValueError::new_err("Circular reference detected"));
+        }
+        stos.push(adres);
+        let mut pary = Vec::with_capacity(slownik.len());
+        for (k, v) in slownik.iter() {
+            let klucz = klucz_json_z_py(&k)?;
+            let wartosc = json_z_py(&v, stos)?;
+            pary.push((klucz, wartosc));
+        }
+        stos.pop();
+        return Ok(rdzen::WartoscJson::Object(pary));
+    }
+    if let Ok(lista) = obj.cast::<PyList>() {
+        let adres = obj.as_ptr() as usize;
+        if stos.contains(&adres) {
+            return Err(PyValueError::new_err("Circular reference detected"));
+        }
+        stos.push(adres);
+        let mut wynik = Vec::with_capacity(lista.len());
+        for x in lista.iter() {
+            wynik.push(json_z_py(&x, stos)?);
+        }
+        stos.pop();
+        return Ok(rdzen::WartoscJson::Array(wynik));
+    }
+    if let Ok(krotka) = obj.cast::<PyTuple>() {
+        let adres = obj.as_ptr() as usize;
+        if stos.contains(&adres) {
+            return Err(PyValueError::new_err("Circular reference detected"));
+        }
+        stos.push(adres);
+        let mut wynik = Vec::with_capacity(krotka.len());
+        for x in krotka.iter() {
+            wynik.push(json_z_py(&x, stos)?);
+        }
+        stos.pop();
+        return Ok(rdzen::WartoscJson::Array(wynik));
+    }
+    let nazwa = nazwa_typu(obj)?;
+    Err(PyTypeError::new_err(format!(
+        "Object of type {nazwa} is not JSON serializable"
     )))
 }
 
@@ -322,13 +436,17 @@ fn _dekoduj(dane: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// Domyślne `wykonaj`: program z listy argv bez okna konsoli; (kod, stdout razem ze stderr).
 #[pyfunction]
-#[pyo3(signature = (argv, czas=60.0))]
-fn uruchom_domyslnie(py: Python<'_>, argv: &Bound<'_, PyAny>, czas: f64) -> PyResult<(i32, String)> {
+#[pyo3(signature = (argv, czas=Some(60.0)))]
+fn uruchom_domyslnie(py: Python<'_>, argv: &Bound<'_, PyAny>, czas: Option<f64>) -> PyResult<(i32, String)> {
     let mut lista = Vec::new();
     for a in argv.try_iter()? {
         let a = a?;
         lista.push(napis_py_do_rdzen(a.str()?.as_any())?);
     }
+    if lista.is_empty() {
+        return Err(PyIndexError::new_err("list index out of range"));
+    }
+    let czas = czas.unwrap_or(f64::INFINITY);
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let mut cb = || match Python::attach(|py| py.check_signals()) {
@@ -395,21 +513,24 @@ fn wpisy<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyL
 
 /// Wiersz dziennika jako JSON (json.dumps + LF).
 #[pyfunction]
-fn _wiersz(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<String> {
-    let v = slownik_json(py, w)?;
-    Ok(rdzen::wiersz_json(&v))
+fn _wiersz(_py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<String> {
+    let mut stos = Vec::new();
+    let v = json_z_py(w, &mut stos)?;
+    Ok(rdzen::wiersz_json_wartosc(&v))
 }
 
 /// Zapis całej listy wpisów atomowo.
 #[pyfunction]
 fn _zapisz(py: Python<'_>, u: &Bound<'_, PyAny>, lista: &Bound<'_, PyAny>) -> PyResult<()> {
     let u = uklad_z(u)?;
-    let mut wpisy = Vec::new();
+    let mut tekst = String::new();
     for w in lista.try_iter()? {
         let w = w?;
-        wpisy.push(slownik_json(py, &w)?);
+        let mut stos = Vec::new();
+        let v = json_z_py(&w, &mut stos)?;
+        tekst.push_str(&rdzen::wiersz_json_wartosc(&v));
     }
-    py_wynik(py, rdzen::zapisz_liste(&u, &wpisy))
+    py_wynik(py, rdzen::zapisz_tekst(&u, &tekst))
 }
 
 /// Zapisuje zmianę hosta przed jej wykonaniem.
@@ -454,20 +575,17 @@ fn zapomnij(
 
 /// Cofa zmiany z dziennika od końca, tylko tam, gdzie dalej jest nasza wartość.
 #[pyfunction]
-#[pyo3(signature = (u, wykonaj=None, *, rodzaje=None, rejestr=None, log=domyslny_log()))]
+#[pyo3(signature = (u, wykonaj=domyslny_wykonaj_cofnij(), *, rodzaje=None, rejestr=None, log=domyslny_log()))]
 fn cofnij<'py>(
     py: Python<'py>,
     u: &Bound<'py, PyAny>,
-    wykonaj: Option<Py<PyAny>>,
+    wykonaj: Py<PyAny>,
     rodzaje: Option<&Bound<'py, PyAny>>,
     rejestr: Option<&Bound<'py, PyAny>>,
     log: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
-    let wykonaj = match wykonaj {
-        Some(w) if !w.is_none(py) => w,
-        _ => domyslny_wykonaj(),
-    };
+    let uid = crate::autostart::uid_modul(py)?;
     let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let log_obiekt = if !log.is_none(py) && log.bind(py).is_truthy()? {
         Some(log)
@@ -506,25 +624,33 @@ fn cofnij<'py>(
             let nazwa = v
                 .get_type()
                 .name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| "Exception".to_owned());
-            let tekst = v.str().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                .ok()
+                .and_then(|s| napis_py_do_rdzen(s.as_any()).ok())
+                .unwrap_or_else(|| "Exception".to_owned());
+            let tekst = v
+                .str()
+                .ok()
+                .and_then(|s| napis_py_do_rdzen(s.as_any()).ok())
+                .unwrap_or_default();
             format!("{nazwa}: {tekst}")
         })
     };
+    let mut lapaj = |e: &BladWywolania| -> bool { Python::attach(|py| e.0.is_instance_of::<PyException>(py)) };
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     let filtr_opt: Option<&mut rdzen::FiltrRodzaju<'_, BladWywolania>> =
         if filtr.is_some() { Some(&mut filtr_cb) } else { None };
     let log_opt: Option<&mut rdzen::Log<'_, BladWywolania>> =
         if log_obiekt.is_some() { Some(&mut log_cb) } else { None };
-    let wynik = z_przerwaniem!(py, |cb| rdzen::cofnij::<BladWywolania>(
+    let wynik = z_przerwaniem!(py, |cb| rdzen::cofnij_z_opcjami::<BladWywolania>(
         &u,
         &mut wykonaj_cb,
         filtr_opt,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
         log_opt,
         &mut na_opis,
+        &mut lapaj,
         cb,
+        Some(uid),
     ))?;
     let elementy: Vec<Bound<'py, PyAny>> = wynik
         .iter()
@@ -545,13 +671,15 @@ fn _cofnij_jeden(
 ) -> PyResult<(String, String)> {
     let u = uklad_z(u)?;
     let w = slownik_json(py, w)?;
+    let uid = crate::autostart::uid_modul(py)?;
     let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
-    rdzen::cofnij_jeden::<BladWywolania>(
+    rdzen::cofnij_jeden_z_uid::<BladWywolania>(
         &u,
         &w,
         &mut wykonaj_cb,
         rejestr_py.as_ref().map(|r| r as &dyn rdzen::Rejestr<BladWywolania>),
+        Some(uid),
     )
     .map_err(|e| e.0)
 }
@@ -882,6 +1010,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Rejestr", py.get_type::<Rejestr>())?;
     m.add_function(wrap_pyfunction!(_dekoduj, m)?)?;
     m.add_function(wrap_pyfunction!(uruchom_domyslnie, m)?)?;
+    let uruchom = m.getattr("uruchom_domyslnie")?.unbind();
+    let _ = DOMYSLNY_WYKONAJ_COFNIJ.set(py, uruchom);
     m.add_function(wrap_pyfunction!(sciezka, m)?)?;
     m.add_function(wrap_pyfunction!(_zamek, m)?)?;
     m.add_function(wrap_pyfunction!(_sha, m)?)?;
