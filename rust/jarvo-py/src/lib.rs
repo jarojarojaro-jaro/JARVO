@@ -23,6 +23,7 @@ mod manimgx;
 mod modele;
 mod mozg_sesji;
 mod nadzorca;
+mod odinstalowanie;
 mod os_floty_cli;
 mod paczka;
 mod panel_siec;
@@ -37,6 +38,7 @@ mod stan;
 mod straz_omp;
 mod tesseract;
 mod venvy;
+mod wiedza_cli;
 mod wspolne;
 mod zmiany_hosta;
 
@@ -84,5 +86,7 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "local_ai", local_ai::OPIS, local_ai::wypelnij)?;
     wspolne::podmodul(m, "nadzorca", nadzorca::OPIS, nadzorca::wypelnij)?;
     wspolne::podmodul(m, "flota", flota::OPIS, flota::wypelnij)?;
+    wspolne::podmodul(m, "odinstalowanie", odinstalowanie::OPIS, odinstalowanie::wypelnij)?;
+    wspolne::podmodul(m, "wiedza_cli", wiedza_cli::OPIS, wiedza_cli::wypelnij)?;
     Ok(())
 }

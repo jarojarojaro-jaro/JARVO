@@ -24,6 +24,7 @@ pub mod manimgx;
 pub mod modele;
 pub mod mozg_sesji;
 pub mod nadzorca;
+pub mod odinstalowanie;
 pub mod os_floty_cli;
 pub mod otoczenie;
 pub mod paczka;
@@ -40,6 +41,7 @@ pub mod straz_omp;
 pub mod system;
 pub mod tesseract;
 pub mod venvy;
+pub mod wiedza_cli;
 pub mod zmiany_hosta;
 
 pub use blad::{Blad, Rodzaj};
