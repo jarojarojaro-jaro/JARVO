@@ -139,7 +139,7 @@ fn zajete<'py>(
     let telefony: PathBuf = sciezka_z(telefony)?;
     let wlasne = zbior_kluczy(wlasne)?;
     let teraz: f64 = teraz.extract()?;
-    let wynik = rdzen::zajete(&telefony, &wlasne, teraz);
+    let wynik = rdzen::zajete(&telefony, &wlasne, teraz).map_err(|blad| wyjatek_floty(py, blad))?;
     let dykt = PyDict::new(py);
     for (urzadzenie, (klucz, t)) in wynik {
         dykt.set_item(urzadzenie, (klucz, t))?;
