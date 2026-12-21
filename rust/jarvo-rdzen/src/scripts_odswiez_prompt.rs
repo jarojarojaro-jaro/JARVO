@@ -37,10 +37,6 @@ pub const UZYCIE: &str = "użycie: odswiez_prompt.py <state.db>";
 /// Czas czekania na zajętą bazę (jak `timeout=30` w `sqlite3.connect`).
 const CZAS_NA_BAZE: Duration = Duration::from_secs(30);
 
-/// Flagi połączenia jak `sqlite3.connect(path)` bez URI: odczyt, zapis, utworzenie, jeden wątek.
-const FLAGI: OpenFlags =
-    OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-
 /// SQL czyszczący prompt trwających rozmów; cztery parametry to `WZNAWIANE`.
 const SQL_ODSWIEZ: &str = "UPDATE sessions SET system_prompt_hash = NULL, system_prompt = NULL \
     WHERE (ended_at IS NULL OR end_reason IN (?, ?, ?, ?)) \
@@ -61,10 +57,7 @@ pub fn odswiez(baza: &Path) -> Result<i64, Blad> {
 }
 
 /// Jak `odswiez`, z czekaniem na zajętą bazę przerywalnym sygnałem (Ctrl+C daje `KeyboardInterrupt`).
-pub fn odswiez_z_przerwaniem(
-    baza: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<i64, Blad> {
+pub fn odswiez_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<i64, Blad> {
     odswiez_z_przerwaniem_czas(baza, CZAS_NA_BAZE, przerwanie)
 }
 
@@ -77,7 +70,8 @@ fn odswiez_z_przerwaniem_czas(
     if !baza.is_file() {
         return Err(Blad::komunikat(Rodzaj::BrakPliku, tekst_sciezki(baza)));
     }
-    let db = Connection::open_with_flags(baza, FLAGI).map_err(blad_sqlite)?;
+    let flagi = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let db = Connection::open_with_flags(baza, flagi).map_err(blad_sqlite)?;
     let start = Instant::now();
     loop {
         match db.execute(

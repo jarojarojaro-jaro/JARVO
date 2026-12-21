@@ -34,10 +34,7 @@ fn odswiez(py: Python<'_>, baza: &Bound<'_, PyAny>) -> PyResult<i64> {
 }
 
 /// Jeden argument `argv` (albo `sys.argv[1:]` dla `None`), gdy jest dokładnie jeden; inaczej `None`.
-fn pierwszy_argument<'py>(
-    py: Python<'py>,
-    argv: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn pierwszy_argument<'py>(py: Python<'py>, argv: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyAny>>> {
     match argv {
         Some(lista) => {
             if lista.len()? == 1 {
@@ -65,7 +62,9 @@ fn main(py: Python<'_>, argv: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
         let stderr = py.import("sys")?.getattr("stderr")?;
         let nazwane = PyDict::new(py);
         nazwane.set_item("file", stderr)?;
-        py.import("builtins")?.getattr("print")?.call((rdzen::UZYCIE,), Some(&nazwane))?;
+        py.import("builtins")?
+            .getattr("print")?
+            .call((rdzen::UZYCIE,), Some(&nazwane))?;
         return Ok(2);
     };
     let baza = sciezka_z(&pierwszy)?;
