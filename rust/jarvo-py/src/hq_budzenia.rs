@@ -1,17 +1,15 @@
 //! Wiązanie `jarvo.hq_budzenia`: wiersze budzenia kanbana (jarvo-rdzen `hq_budzenia`).
 
 use std::collections::HashMap;
-use std::io;
 
 use jarvo_rdzen::hq_budzenia as rdzen;
-use jarvo_rdzen::hq_budzenia::{BladBudzenia, RodzajSqlite};
-use jarvo_rdzen::system;
-use pyo3::exceptions::{PyMemoryError, PyOverflowError};
+use jarvo_rdzen::hq_budzenia::BladBudzenia;
+use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 use serde_json::Map;
 
-use crate::wspolne::{sciezka_z, wartosc_py, wyjatek};
+use crate::wspolne::{przerwanie_py, sciezka_z, wartosc_py, wyjatek};
 
 pub const OPIS: &str = "Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): parsowanie i \
                         formatowanie wiadomości budzenia, raport rutyny, zdarzenia api_server z kanban.db; logika \
@@ -23,10 +21,6 @@ fn domyslny_pusty() -> Py<PyAny> {
 
 fn domyslny_board() -> Py<PyAny> {
     Python::attach(|py| PyString::new(py, "default").into_any().unbind())
-}
-
-fn domyslny_limit() -> Py<PyAny> {
-    Python::attach(|py| PyInt::new(py, 200i64).into_any().unbind())
 }
 
 /// `str(x or "")` z Pythona: bool(x), a przy prawdzie str(x).
@@ -78,19 +72,6 @@ fn rutyna<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Option<Bo
     out.set_item("nazwa", r.nazwa)?;
     out.set_item("tekst", r.tekst)?;
     Ok(Some(out))
-}
-
-/// Pierwsza linia tekstu (do 200 znaków domyślnie), z przycinaniem do `limit`.
-#[pyfunction]
-#[pyo3(signature = (tekst, limit=domyslny_limit()))]
-fn _pierwsza_linia(py: Python<'_>, tekst: &Bound<'_, PyAny>, limit: Py<PyAny>) -> PyResult<String> {
-    let tekst = tekst_or_pusty(tekst)?;
-    let limit = if limit.bind(py).is_none() {
-        None
-    } else {
-        Some(limit.bind(py).extract::<i64>()?)
-    };
-    Ok(rdzen::pierwsza_linia(&tekst, limit))
 }
 
 fn zdarzenia_z_py(zdarzenia: &Bound<'_, PyAny>) -> PyResult<Vec<rdzen::ZdarzenieBudzenia>> {
@@ -175,31 +156,8 @@ fn kursory_z_py(kursory: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<String, 
     Ok(wynik)
 }
 
-fn wyjatek_sqlite(py: Python<'_>, rodzaj: RodzajSqlite, tekst: String) -> PyErr {
-    let nazwa = match rodzaj {
-        RodzajSqlite::Operacyjny | RodzajSqlite::Zajety => "OperationalError",
-        RodzajSqlite::Bazy => "DatabaseError",
-        RodzajSqlite::Integralnosci => "IntegrityError",
-        RodzajSqlite::Danych => "DataError",
-        RodzajSqlite::Wewnetrzny => "InternalError",
-        RodzajSqlite::Interfejsu => "InterfaceError",
-        RodzajSqlite::Programowania => "ProgrammingError",
-        RodzajSqlite::Nieobslugiwany => "NotSupportedError",
-        RodzajSqlite::Pamiec => return PyMemoryError::new_err(tekst),
-    };
-    match py
-        .import("sqlite3")
-        .and_then(|modul| modul.getattr(nazwa))
-        .and_then(|klasa| klasa.call1((tekst.as_str(),)))
-    {
-        Ok(wyjatek) => PyErr::from_value(wyjatek),
-        Err(blad) => blad,
-    }
-}
-
 fn blad_zbierania(py: Python<'_>, blad: BladBudzenia) -> PyErr {
     match blad {
-        BladBudzenia::Sqlite { rodzaj, tekst } => wyjatek_sqlite(py, rodzaj, tekst),
         BladBudzenia::Rdzen(blad) => wyjatek(py, blad),
         BladBudzenia::Overflow(tekst) => PyOverflowError::new_err(tekst),
     }
@@ -215,20 +173,14 @@ fn zbierz_budzenia<'py>(
     board: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let sciezka = sciezka_z(kanban_db)?;
-    if !system::pathlib(sciezka.as_os_str()).is_file() {
+    if !rdzen::baza_istnieje(&sciezka) {
         return Ok(PyList::empty(py));
     }
     let kursory = kursory_z_py(kursory)?;
     let board_tekst = tekst_or_pusty(board.bind(py))?;
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
-        let mut sygnal = || match Python::attach(|py| py.check_signals()) {
-            Ok(()) => Ok(()),
-            Err(blad) => {
-                przerwanie = Some(blad);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
-            }
-        };
+        let mut sygnal = przerwanie_py(&mut przerwanie);
         rdzen::zbierz_budzenia(&sciezka, &kursory, &board_tekst, &mut sygnal)
     });
     let lista = match (wynik, przerwanie) {
@@ -260,35 +212,28 @@ fn zbierz_budzenia<'py>(
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let re = py.import("re")?;
-    let rodzaje: Vec<&str> = rdzen::ZDARZENIA.iter().map(|(kind, _)| *kind).collect();
+    let rodzaje: Vec<&str> = rdzen::ZDARZENIA.iter().map(|(kind, ..)| *kind).collect();
     m.add("ZDARZENIA_BUDZENIA", PyTuple::new(py, rodzaje)?)?;
     let opis = PyDict::new(py);
-    for (kind, tekst) in rdzen::ZDARZENIA {
-        opis.set_item(kind, tekst)?;
+    let statusy = PyDict::new(py);
+    let statusy_en = PyDict::new(py);
+    for (kind, en_raw, pl, en, ton) in rdzen::ZDARZENIA {
+        opis.set_item(kind, en_raw)?;
+        statusy.set_item(en_raw, (pl, ton))?;
+        statusy_en.set_item(en_raw, en)?;
     }
+    let (status, (pl, ton), en) = rdzen::STATUS_ZMIANA;
+    statusy.set_item(status, (pl, ton))?;
+    statusy_en.set_item(status, en)?;
     m.add("OPIS_ZDARZENIA", opis)?;
     m.add("WZOR", re.call_method1("compile", (rdzen::WZOR, re.getattr("S")?))?)?;
     m.add("WYNIK", re.call_method1("compile", (rdzen::WYNIK, re.getattr("M")?))?)?;
     m.add("UWAGI", re.call_method1("compile", (rdzen::UWAGI, re.getattr("M")?))?)?;
     m.add("RUTYNA", re.call_method1("compile", (rdzen::RUTYNA,))?)?;
-    let statusy = PyDict::new(py);
-    let statusy_en = PyDict::new(py);
-    for (status, (pl, ton), angielski) in rdzen::STATUSY {
-        statusy.set_item(status, (pl, ton))?;
-        statusy_en.set_item(status, angielski)?;
-    }
     m.add("STATUSY", statusy)?;
     m.add("STATUSY_EN", statusy_en)?;
-    m.add("json", py.import("json")?)?;
-    m.add("re", re)?;
-    m.add("sqlite3", py.import("sqlite3")?)?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    let typing = py.import("typing")?;
-    m.add("Any", typing.getattr("Any")?)?;
-    m.add("Mapping", typing.getattr("Mapping")?)?;
     m.add_function(wrap_pyfunction!(parsuj, m)?)?;
     m.add_function(wrap_pyfunction!(rutyna, m)?)?;
-    m.add_function(wrap_pyfunction!(_pierwsza_linia, m)?)?;
     m.add_function(wrap_pyfunction!(formatuj_budzenie, m)?)?;
     m.add_function(wrap_pyfunction!(zbierz_budzenia, m)?)?;
     Ok(())
