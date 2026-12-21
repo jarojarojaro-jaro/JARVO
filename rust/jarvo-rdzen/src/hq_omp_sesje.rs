@@ -1347,9 +1347,7 @@ pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
         opcje.mode(0o666);
     }
     let mut plik_tmp = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
-    plik_tmp
-        .write_all(tekst.as_bytes())
-        .map_err(Blad::bez_sciezki)?;
+    plik_tmp.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
     drop(plik_tmp);
     zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik))
 }
