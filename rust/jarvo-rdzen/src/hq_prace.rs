@@ -434,9 +434,7 @@ mod testy {
 
         let katalog = t.sciezka().join("katalog");
         fs::create_dir(&katalog).unwrap();
-        let tmp = t
-            .sciezka()
-            .join(format!(".katalog.{}.tmp", std::process::id()));
+        let tmp = t.sciezka().join(format!(".katalog.{}.tmp", std::process::id()));
         assert!(zapisz(&katalog, &json!({"a": 3}), 1, &mut || Ok(())).is_err());
         assert!(katalog.is_dir());
         assert_eq!(fs::read_to_string(&tmp).unwrap(), "{\"a\": 3}");
