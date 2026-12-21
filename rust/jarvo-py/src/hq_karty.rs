@@ -4,12 +4,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::hq_karty as rdzen;
-use pyo3::exceptions::PyAttributeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z \
                         tablicy kanbana i z sesji pracowników; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_karty.rs).";
@@ -51,6 +51,16 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(s) = obj.cast::<PyString>() {
         return Ok(Value::String(s.to_string_lossy().into_owned()));
     }
+    if let Ok(b) = obj.cast::<PyBytes>() {
+        return Ok(Value::Array(
+            b.as_bytes().iter().map(|x| Value::Number((*x as u64).into())).collect(),
+        ));
+    }
+    if let Ok(b) = obj.cast::<PyByteArray>() {
+        return Ok(Value::Array(
+            b.to_vec().iter().map(|x| Value::Number((*x as u64).into())).collect(),
+        ));
+    }
     if let Ok(d) = obj.cast::<PyDict>() {
         return slownik_z_dict(d);
     }
@@ -74,21 +84,19 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(Value::String(tekst))
 }
 
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
+/// Wynik `etykieta(...)` jako słownik: `e.get(klucz)` z domyślnym `""` dla `detail`, jak w Pythonie.
+fn etykieta_wynik_py(wynik: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
+    let get = wynik.getattr("get")?;
+    let mut mapa = Map::new();
+    for klucz in ["verb", "verb_en", "detail", "icon"] {
+        let wartosc = if klucz == "detail" {
+            get.call1((klucz, ""))?
+        } else {
+            get.call1((klucz,))?
+        };
+        mapa.insert(klucz.to_owned(), wartosc_py(&wartosc)?);
     }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
-}
-
-fn mapa_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
-    match slownik_py(obj)? {
-        Value::Object(map) => Ok(map),
-        _ => Ok(Map::new()),
-    }
+    Ok(mapa)
 }
 
 fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
@@ -132,73 +140,64 @@ fn zakoncz<T>(wynik: Result<T, BladWywolania>, sygnaly: Sygnaly) -> PyResult<T> 
     }
 }
 
-/// Połączenie SQLite z rdzenia (dla prywatnych funkcji modułu).
-#[pyclass(module = "jarvo.jarvo_rdzen.hq_karty", name = "_Polaczenie", unsendable)]
-struct Polaczenie {
-    baza: Option<rdzen::Baza>,
-}
-
-#[pymethods]
-impl Polaczenie {
-    fn close(&mut self) {
-        if let Some(baza) = self.baza.as_mut() {
-            baza.zamknij();
+/// Połączenie SQLite tylko do odczytu jak w Pythonie (prawdziwe `sqlite3.Connection`).
+fn polacz_py<'py>(py: Python<'py>, db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let modul = py.import("jarvo.jarvo_rdzen.hq_karty")?;
+    let sciezka = modul.getattr("Path")?.call1((db,))?;
+    if !sciezka.call_method0("is_file")?.is_truthy()? {
+        return Ok(None);
+    }
+    let uri = sciezka.call_method0("resolve")?.call_method0("as_uri")?;
+    let adres = format!("{}?mode=ro", uri.str()?.to_string_lossy());
+    let sqlite3 = modul.getattr("sqlite3")?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("uri", true)?;
+    kwargs.set_item("timeout", 2)?;
+    let conn = match sqlite3.getattr("connect")?.call((adres,), Some(&kwargs)) {
+        Ok(c) => c,
+        Err(e) => {
+            if e.is_instance(&sqlite3.getattr("Error")?)? {
+                return Ok(None);
+            }
+            return Err(e);
         }
-        self.baza = None;
-    }
-
-    fn __enter__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
-        slf
-    }
-
-    #[pyo3(signature = (*_wyjatek))]
-    fn __exit__(&mut self, _wyjatek: &Bound<'_, PyTuple>) {
-        self.close();
-    }
+    };
+    conn.setattr("row_factory", sqlite3.getattr("Row")?)?;
+    Ok(Some(conn))
 }
 
 /// `_polacz(db)`: połączenie SQLite tylko do odczytu albo None.
 #[pyfunction]
-fn _polacz<'py>(db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, Polaczenie>>> {
-    let py = db.py();
-    let p = sciezka_z(db)?;
-    let mut sygnaly = Sygnaly { blad: None };
-    let wynik = {
-        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
-        rdzen::polacz(&p, &mut sprawdz)
-    };
-    match (wynik, sygnaly.blad) {
-        (Ok(Some(baza)), _) => Ok(Some(Py::new(py, Polaczenie { baza: Some(baza) })?.into_bound(py))),
-        (Ok(None), _) => Ok(None),
-        (Err(_), Some(e)) => Err(e),
-        (Err(b), None) => Err(wyjatek(py, b)),
-    }
+fn _polacz<'py>(py: Python<'py>, db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    polacz_py(py, db)
 }
 
 /// `_json(raw)`: słownik albo pusty słownik; napis z JSON-em będący obiektem jest parsowany.
 #[pyfunction]
-fn _json<'py>(raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let py = raw.py();
+fn _json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     if raw.cast::<PyDict>().is_ok() {
         return Ok(raw.clone());
     }
     if !raw.is_truthy()? {
         return Ok(PyDict::new(py).into_any());
     }
-    let tekst = if let Ok(s) = raw.cast::<PyString>() {
-        Some(s.to_string_lossy().into_owned())
-    } else if let Ok(b) = raw.cast::<PyBytes>() {
-        std::str::from_utf8(b.as_bytes()).ok().map(str::to_owned)
-    } else if let Ok(b) = raw.cast::<PyByteArray>() {
-        std::str::from_utf8(&b.to_vec()).ok().map(str::to_owned)
+    let json = py.import("json")?;
+    let wynik = match json.call_method1("loads", (raw,)) {
+        Ok(v) => v,
+        Err(e) => {
+            let value_error = py.get_type::<PyValueError>();
+            let type_error = py.get_type::<PyTypeError>();
+            if e.is_instance(value_error.as_any())? || e.is_instance(type_error.as_any())? {
+                return Ok(PyDict::new(py).into_any());
+            }
+            return Err(e);
+        }
+    };
+    if wynik.cast::<PyDict>().is_ok() {
+        Ok(wynik)
     } else {
-        None
-    };
-    let mapa = match tekst {
-        Some(t) => rdzen::json(&Value::String(t)),
-        None => Map::new(),
-    };
-    z_json(py, &Value::Object(mapa))
+        Ok(PyDict::new(py).into_any())
+    }
 }
 
 /// `_przytnij(tekst, n)`: skrót tekstu do n znaków z wielokropkiem.
@@ -225,18 +224,15 @@ fn poprawne_id(ids: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 /// `_pliki(*metadane)`: ścieżki plików z pól `artifacts` w kolejności, bez katalogów i powtórek, najwyżej 12.
 #[pyfunction]
 #[pyo3(signature = (*metadane))]
-fn _pliki(metadane: &Bound<'_, PyTuple>) -> PyResult<Vec<String>> {
+fn _pliki(py: Python<'_>, metadane: &Bound<'_, PyTuple>) -> PyResult<Vec<String>> {
     let mut mapa = Vec::new();
     for m in metadane.iter() {
-        let Value::Object(obj) = wartosc_py(&m)? else {
-            let typ = m.get_type().name()?.to_string_lossy().into_owned();
-            return Err(PyAttributeError::new_err(format!(
-                "'{typ}' object has no attribute 'get'"
-            )));
-        };
+        let artefakty = m.getattr("get")?.call1(("artifacts",))?;
+        let mut obj = Map::new();
+        obj.insert("artifacts".into(), wartosc_py(&artefakty)?);
         mapa.push(obj);
     }
-    Ok(rdzen::pliki(&mapa))
+    py_wynik(py, rdzen::pliki(&mapa))
 }
 
 /// `_etap(status, assignee, wykonawca, recenzent, ostatnie)`.
@@ -245,24 +241,85 @@ fn _etap(status: &str, assignee: &str, wykonawca: &str, recenzent: Option<&str>,
     rdzen::etap(status, assignee, wykonawca, recenzent, ostatnie).to_owned()
 }
 
+/// Sesja kanbana na podstawionym albo podklasowanym połączeniu Pythona (jak w oryginale).
+fn sesja_przebiegu_py<'py>(
+    py: Python<'py>,
+    conn: Bound<'py, PyAny>,
+    start: &Bound<'py, PyAny>,
+    tytul: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let wynik = (|| -> PyResult<Vec<Bound<'py, PyAny>>> {
+        let float = py.import("builtins")?.getattr("float")?;
+        let poczatek = float.call1((start,))?.extract::<f64>()?;
+        let param = PyTuple::new(py, [poczatek - 5.0, poczatek + rdzen::OKNO_SESJI])?;
+        let sql = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
+        let kursor = conn.call_method1("execute", (sql, param))?;
+        let rows = kursor.call_method0("fetchall")?;
+        let mut lista = Vec::new();
+        for row in rows.try_iter()? {
+            lista.push(row?);
+        }
+        Ok(lista)
+    })();
+    let sqlite3 = py.import("sqlite3")?;
+    let rows = match wynik {
+        Ok(r) => r,
+        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => {
+            return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
+        }
+        Err(e) => return Err(e),
+    };
+    if rows.is_empty() {
+        return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
+    }
+    let tytul_py = PyString::new(py, tytul);
+    let tytul_strip = tytul_py.call_method0("strip")?;
+    let mut wybrany = &rows[0];
+    for row in &rows {
+        let title = row.get_item("title")?;
+        let t = if title.is_truthy()? {
+            title.call_method0("strip")?
+        } else {
+            PyString::new(py, "").into_any()
+        };
+        if t.eq(&tytul_strip)? {
+            wybrany = row;
+            break;
+        }
+    }
+    let id = wybrany.get_item("id")?;
+    Ok(PyTuple::new(py, [id, conn.into_any()])?.into_any())
+}
+
 /// `_sesja_przebiegu(state_db, run, tytul)`: sesja kanbana profilu w oknie startu przebiegu.
 #[pyfunction]
 fn _sesja_przebiegu<'py>(
+    py: Python<'py>,
     state_db: &Bound<'py, PyAny>,
     run: &Bound<'py, PyAny>,
     tytul: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let py = state_db.py();
-    let p = sciezka_z(state_db)?;
+    let Some(conn) = polacz_py(py, state_db)? else {
+        return Ok(PyTuple::new(py, [py.None().into_bound(py), py.None().into_bound(py)])?.into_any());
+    };
     let start_py = run.get_item("started_at")?;
+    if !start_py.is_truthy()? {
+        return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
+    }
+    let sqlite3 = py.import("sqlite3")?;
+    let conn_typ = sqlite3.getattr("Connection")?;
+    if !conn.is_exact_instance(conn_typ.as_any()) {
+        return sesja_przebiegu_py(py, conn, &start_py, tytul);
+    }
+    let p = sciezka_z(state_db)?;
     let start = wartosc_py(&start_py)?;
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
         let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
         rdzen::sesja_przebiegu(&p, &start, tytul, &mut sprawdz)
     };
-    let (sesja, baza) = match (wynik, sygnaly.blad) {
-        (Ok(v), _) => v,
+    let sesja = match (wynik, sygnaly.blad) {
+        (Ok((sesja, _)), _) => sesja,
         (Err(_), Some(e)) => return Err(e),
         (Err(b), None) => return Err(wyjatek(py, b)),
     };
@@ -270,21 +327,17 @@ fn _sesja_przebiegu<'py>(
         Some(s) => PyString::new(py, &s).into_any(),
         None => py.None().into_bound(py),
     };
-    let baza_obj: Bound<'py, PyAny> = match baza {
-        Some(b) => Py::new(py, Polaczenie { baza: Some(b) })?.into_bound(py).into_any(),
-        None => py.None().into_bound(py),
-    };
-    Ok(PyTuple::new(py, [sesja_obj, baza_obj])?.into_any())
+    Ok(PyTuple::new(py, [sesja_obj, conn.into_any()])?.into_any())
 }
 
 /// `_ostatni_krok(conn, sesja, etykieta)`: ostatni krok z wiadomości asystenta w sesji.
 #[pyfunction]
 fn _ostatni_krok<'py>(
+    py: Python<'py>,
     conn: &Bound<'py, PyAny>,
     sesja: &str,
     etykieta: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let py = conn.py();
     let mut etykieta_cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, BladWywolania> {
         let name_py = z_json(py, name).map_err(BladWywolania)?;
         let args_py = match args {
@@ -292,53 +345,38 @@ fn _ostatni_krok<'py>(
             None => py.None().into_bound(py),
         };
         let wynik = etykieta.call1((name_py, args_py)).map_err(BladWywolania)?;
-        mapa_z_py(&wynik).map_err(BladWywolania)
+        etykieta_wynik_py(&wynik).map_err(BladWywolania)
     };
-    if let Ok(pol) = conn.extract::<PyRef<'_, Polaczenie>>() {
-        let mut sygnaly = Sygnaly { blad: None };
-        let wynik = {
-            let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
-            match pol.baza.as_ref() {
-                Some(baza) => rdzen::ostatni_krok::<BladWywolania>(baza, sesja, &mut etykieta_cb, &mut sprawdz),
-                None => Ok(None),
-            }
-        };
-        let krok = zakoncz(wynik, sygnaly)?;
-        return match krok {
-            Some(v) => Ok(Some(z_json(py, &v)?)),
-            None => Ok(None),
-        };
-    }
     let sql = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
-    if !conn.hasattr("execute")? {
-        let typ = conn.get_type().name()?.to_string_lossy().into_owned();
-        return Err(PyAttributeError::new_err(format!(
-            "'{typ}' object has no attribute 'execute'"
-        )));
-    }
     let param = PyTuple::new(py, [sesja])?;
-    let Ok(kursor) = conn.call_method1("execute", (sql, param)) else {
-        return Ok(None);
+    let sqlite3 = py.import("sqlite3")?;
+    let kursor = match conn.call_method1("execute", (sql, param)) {
+        Ok(k) => k,
+        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => return Ok(None),
+        Err(e) => return Err(e),
     };
-    let Ok(wiersz) = kursor.call_method0("fetchone") else {
-        return Ok(None);
+    let wiersz = match kursor.call_method0("fetchone") {
+        Ok(w) => w,
+        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => return Ok(None),
+        Err(e) => return Err(e),
     };
     if wiersz.is_none() {
         return Ok(None);
     }
-    let pobierz = |nazwa: &str, idx: usize| -> PyResult<Value> {
-        match wiersz.get_item(nazwa) {
-            Ok(v) => wartosc_py(&v),
-            Err(_) => {
-                let v = wiersz.get_item(idx)?;
-                wartosc_py(&v)
-            }
+    let content = wartosc_py(&wiersz.get_item("content")?)?;
+    let tool_calls_py = wiersz.get_item("tool_calls")?;
+    let timestamp = wartosc_py(&wiersz.get_item("timestamp")?)?;
+    let wywolania = if tool_calls_py.is_truthy()? {
+        let json = py.import("json")?;
+        match json.call_method1("loads", (tool_calls_py,)) {
+            Ok(v) => wartosc_py(&v)?,
+            Err(e) if e.is_instance(py.get_type::<PyValueError>().as_any())? => Value::Array(Vec::new()),
+            Err(e) => return Err(e),
         }
+    } else {
+        Value::Array(Vec::new())
     };
-    let content = pobierz("content", 0)?;
-    let tool_calls = pobierz("tool_calls", 1)?;
-    let timestamp = pobierz("timestamp", 2)?;
-    let krok = rdzen::ostatni_krok_z_wiersza(&content, &tool_calls, &timestamp, &mut etykieta_cb).map_err(|e| e.0)?;
+    let krok = rdzen::ostatni_krok_z_wartosci(&content, &wywolania, &timestamp, &mut etykieta_cb).map_err(|e| e.0)?;
     match krok {
         Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),
@@ -377,7 +415,7 @@ fn stan_kart<'py>(
             None => py.None().into_bound(py),
         };
         let wynik = etykieta.call1((name_py, args_py)).map_err(BladWywolania)?;
-        mapa_z_py(&wynik).map_err(BladWywolania)
+        etykieta_wynik_py(&wynik).map_err(BladWywolania)
     };
     let mut utajnij_cb = |tekst: &str| -> Result<String, BladWywolania> {
         let wynik = utajnij.bind(py).call1((tekst,)).map_err(BladWywolania)?;
@@ -469,7 +507,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("Any", typing.getattr("Any")?)?;
     m.add("Callable", typing.getattr("Callable")?)?;
     m.add("Iterable", typing.getattr("Iterable")?)?;
-    m.add_class::<Polaczenie>()?;
     m.add_function(wrap_pyfunction!(_polacz, m)?)?;
     m.add_function(wrap_pyfunction!(_json, m)?)?;
     m.add_function(wrap_pyfunction!(_przytnij, m)?)?;
