@@ -11,8 +11,8 @@ use pyo3::exceptions::{
     PyOSError, PyRuntimeError, PyTypeError, PyUnicodeDecodeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString};
-use serde_json::Value;
+use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
+use serde_json::{Map, Number, Value};
 
 /// Podmoduł `<moduł>.<nazwa>` (np. `jarvo.jarvo_rdzen.sciezki`), zapisany w `sys.modules`, żeby
 /// `from .jarvo_rdzen.sciezki import ...` działało jak import zwykłego modułu.
@@ -53,6 +53,11 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::BrakAtrybutu => PyAttributeError::new_err(tekst),
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
+            Rodzaj::Venv => crate::venvy::BladVenvu::new_err(tekst),
+            Rodzaj::Pobieranie => crate::pobieracz::BladPobierania::new_err(tekst),
+            Rodzaj::BadZip => wyjatek_biblioteki(py, "zipfile", "BadZipFile", tekst),
+            Rodzaj::Tar => wyjatek_biblioteki(py, "tarfile", "ReadError", tekst),
+            Rodzaj::Tesseract => crate::tesseract::BladTesseracta::new_err(tekst),
             Rodzaj::Hermes => crate::hermes::BladHermesa::new_err(tekst),
         },
         Blad::Utf8 {
@@ -81,6 +86,18 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
                 Err(e) => e,
             }
         }
+    }
+}
+
+/// Wyjątek z biblioteki standardowej Pythona (`zipfile.BadZipFile`, `tarfile.ReadError`) z komunikatem.
+fn wyjatek_biblioteki(py: Python<'_>, modul: &str, klasa: &str, tekst: String) -> PyErr {
+    let wynik = py
+        .import(modul)
+        .and_then(|m| m.getattr(klasa))
+        .and_then(|k| k.call1((tekst,)));
+    match wynik {
+        Ok(w) => PyErr::from_value(w),
+        Err(e) => e,
     }
 }
 
@@ -178,6 +195,50 @@ pub fn otoczenie(
         mapa.insert(nazwa.to_owned(), tekst);
     }
     Ok(mapa)
+}
+
+/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
+/// `pathlib.Path`) jako `str(obiekt)`.
+pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
+    if obj.cast::<PyBool>().is_ok() {
+        return Ok(Value::Bool(obj.extract::<bool>()?));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(Value::String(s.to_string_lossy().into_owned()));
+    }
+    if let Ok(d) = obj.cast::<PyDict>() {
+        let mut mapa = Map::new();
+        for (k, v) in d.iter() {
+            let klucz = if let Ok(s) = k.cast::<PyString>() {
+                s.to_string_lossy().into_owned()
+            } else {
+                k.str()?.to_string_lossy().into_owned()
+            };
+            mapa.insert(klucz, wartosc_py(&v)?);
+        }
+        return Ok(Value::Object(mapa));
+    }
+    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
+        let mut lista = Vec::new();
+        for element in obj.try_iter()? {
+            lista.push(wartosc_py(&element?)?);
+        }
+        return Ok(Value::Array(lista));
+    }
+    if let Ok(i) = obj.extract::<i64>() {
+        return Ok(Value::Number(i.into()));
+    }
+    if let Ok(u) = obj.extract::<u64>() {
+        return Ok(Value::Number(u.into()));
+    }
+    if let Ok(f) = obj.extract::<f64>() {
+        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
+    }
+    let tekst = obj.str()?.to_string_lossy().into_owned();
+    Ok(Value::String(tekst))
 }
 
 /// Obiekt Pythona z wartości JSON, jak z `json.loads`.

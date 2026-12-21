@@ -152,9 +152,9 @@ pub fn isabs(p: &OsStr) -> bool {
     os_path::isabs(bajty(p))
 }
 
-/// `os.path.dirname`: część ścieżki przed ostatnim separatorem (pusta dla samej nazwy).
-pub fn dirname(p: &OsStr) -> PathBuf {
-    sciezka(os_path::split(bajty(p)).0)
+/// `os.path.join(a, b)`.
+pub fn join(a: &OsStr, b: &OsStr) -> PathBuf {
+    sciezka(os_path::join(bajty(a), bajty(b)))
 }
 
 /// `os.path.abspath`. Błąd tylko wtedy, gdy nie ma katalogu bieżącego (jak `os.getcwd()` w Pythonie).
@@ -188,6 +188,16 @@ pub fn abspath(p: &OsStr) -> io::Result<PathBuf> {
         };
         Ok(sciezka(nt::normpath(&pelna)))
     }
+}
+
+/// `os.path.basename(p)`.
+pub fn basename(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).1)
+}
+
+/// `os.path.dirname(p)`.
+pub fn dirname(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).0)
 }
 
 /// `os.path.normcase`: bez zmian na POSIX, na Windows `/` na `\` i małe litery.
