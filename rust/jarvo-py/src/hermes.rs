@@ -70,9 +70,17 @@ impl ZamkiPnpm {
 
     #[pyo3(signature = (*_wyjatek))]
     fn __exit__(&self, _wyjatek: &Bound<'_, PyTuple>) -> PyResult<()> {
+        let py = _wyjatek.py();
         let nowe = std::mem::take(&mut *self.nowe.lock().unwrap_or_else(|e| e.into_inner()));
-        rdzen::zamki_pnpm_usun(&nowe);
-        Ok(())
+        let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+        let wynik = rdzen::zamki_pnpm_usun(&nowe, &mut przerwanie);
+        match wynik {
+            Ok(()) => Ok(()),
+            Err(BladWywolania(e)) => {
+                let ma_wyjatek = _wyjatek.get_item(0).map(|v| !v.is_none()).unwrap_or(true);
+                if ma_wyjatek { Ok(()) } else { Err(e) }
+            }
+        }
     }
 }
 
@@ -449,14 +457,19 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         )
     }
 
-    fn usun_drzewo(&mut self, p: &Path) -> Result<(), BladWywolania> {
+    fn usun_drzewo(
+        &mut self,
+        p: &Path,
+        przerwanie: &mut dyn FnMut() -> Result<(), BladWywolania>,
+    ) -> Result<(), BladWywolania> {
         let py = self.py;
         if podmienione(py, "_usun_drzewo").map_err(BladWywolania)? {
+            przerwanie()?;
             let f = attr_publiczny(py, "_usun_drzewo").map_err(BladWywolania)?;
             let p_py = sciezka_py(py, p).map_err(BladWywolania)?;
             f.call1((p_py,)).map(|_| ()).map_err(BladWywolania)
         } else {
-            rdzen::usun_drzewo(p).map_err(|b| BladWywolania(wyjatek(py, b)))
+            rdzen::usun_drzewo(p, przerwanie)
         }
     }
 
@@ -836,7 +849,8 @@ fn _koncowka(_py: Python<'_>, teksty: &Bound<'_, PyTuple>, linie: usize) -> PyRe
 #[pyfunction]
 fn _usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::usun_drzewo(&p))
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::usun_drzewo(&p, &mut przerwanie).map_err(|e| e.0)
 }
 
 /// Zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
@@ -881,7 +895,8 @@ fn _head(py: Python<'_>, git: &str, katalog: &Bound<'_, PyAny>, env: &Bound<'_, 
 fn _odchudz(py: Python<'_>, katalog: &Bound<'_, PyAny>, commit: &str) -> PyResult<()> {
     let katalog = sciezka_z(katalog)?;
     let mut op = nowe_operacje(py, None, None)?;
-    rdzen::odchudz(&katalog, commit, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::odchudz(&katalog, commit, &mut przerwanie, &mut op).map_err(|e| e.0)
 }
 
 /// Polecenie gita do sieci z ponowieniem po przerwaniu sieci.
@@ -903,7 +918,9 @@ fn _git_z_sieci(
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
     let przed_obj = przed_proba.filter(|o| !o.is_none()).cloned();
-    let mut przed = |_op: &mut dyn Operacje<BladWywolania>| -> Result<(), BladWywolania> {
+    let mut przed = |_op: &mut dyn Operacje<BladWywolania>,
+                     _przerwanie: &mut dyn FnMut() -> Result<(), BladWywolania>|
+     -> Result<(), BladWywolania> {
         let Some(f) = &przed_obj else {
             return Ok(());
         };
@@ -986,7 +1003,18 @@ fn _pm(
     let mut op = nowe_operacje(py, Some(log), None)?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    rdzen::pm(python, &argumenty, opis, &checkout, &env, &mut log_cb, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::pm(
+        python,
+        &argumenty,
+        opis,
+        &checkout,
+        &env,
+        &mut log_cb,
+        &mut przerwanie,
+        &mut op,
+    )
+    .map_err(|e| e.0)
 }
 
 /// Pieczęć instalacji Hermesa (`install-stamp.json`) skryptem Hermesa.
@@ -1060,6 +1088,7 @@ fn _zaleznosci<'py>(
     let mut op = nowe_operacje(py, Some(log), Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
     let venv = rdzen::zaleznosci(rdzen::Zaleznosci {
         u: &u_r,
         docelowy: &docelowy,
@@ -1067,6 +1096,7 @@ fn _zaleznosci<'py>(
         wersja,
         dodatki: &dodatki,
         python,
+        przerwanie: &mut przerwanie,
         log: &mut log_cb,
         op: &mut op,
     })
@@ -1087,7 +1117,8 @@ fn _usun_zbedne_srodowiska(
     let mut op = nowe_operacje(py, Some(log), None)?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    rdzen::usun_zbedne_srodowiska(&checkout, &venv, &mut log_cb, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::usun_zbedne_srodowiska(&checkout, &venv, &mut log_cb, &mut przerwanie, &mut op).map_err(|e| e.0)
 }
 
 /// `<checkout>/venv` wskazuje środowisko ze znacznika.
@@ -1176,9 +1207,10 @@ fn _web_gotowy(checkout: &Bound<'_, PyAny>, dist: &Bound<'_, PyAny>, commit: &Bo
 
 /// Rozmiar plików drzewa bez wchodzenia w dowiązania i punkty połączenia.
 #[pyfunction]
-fn _bajty(katalog: &Bound<'_, PyAny>) -> PyResult<u64> {
+fn _bajty(py: Python<'_>, katalog: &Bound<'_, PyAny>) -> PyResult<u64> {
     let katalog = sciezka_z(katalog)?;
-    Ok(rdzen::bajty(&katalog))
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::bajty(&katalog, &mut przerwanie).map_err(|e| e.0)
 }
 
 /// node_modules po zbudowaniu frontu (korzeń checkoutu i web/).
@@ -1188,7 +1220,8 @@ fn _usun_node_modules(py: Python<'_>, checkout: &Bound<'_, PyAny>, log: &Bound<'
     let mut op = nowe_operacje(py, Some(log), None)?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-    rdzen::usun_node_modules(&checkout, &mut log_cb, &mut op).map_err(|e| e.0)
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::usun_node_modules(&checkout, &mut log_cb, &mut przerwanie, &mut op).map_err(|e| e.0)
 }
 
 /// Buduje front dashboardu z `web/` do `hermes_cli/web_dist`.
@@ -1216,7 +1249,8 @@ fn web_dist<'py>(
 fn _skrot_dista(py: Python<'_>, dist: &Bound<'_, PyAny>, brand: &Bound<'_, PyAny>) -> PyResult<String> {
     let dist = sciezka_z(dist)?;
     let brand = sciezka_z(brand)?;
-    py_wynik(py, rdzen::skrot_dista(&dist, &brand))
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    rdzen::skrot_dista(&dist, &brand, &mut przerwanie).map_err(|e| e.0)
 }
 
 /// Wiersze „✓ …” i „· …” łatki (nie zasypują logu instalacji).
@@ -1474,7 +1508,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(skrot_srodowiska, m)?)?;
     m.add_function(wrap_pyfunction!(_bez_sekretow, m)?)?;
     m.add_function(wrap_pyfunction!(_ustaw, m)?)?;
-    m.add_function(wrap_pyfunction!(_bez, m)?)?;
+    m.setattr("_bez_natywne", wrap_pyfunction!(_bez, m)?)?;
     m.add_function(wrap_pyfunction!(_jawne, m)?)?;
     m.add_function(wrap_pyfunction!(_katalogi_path, m)?)?;
     m.add_function(wrap_pyfunction!(_baza, m)?)?;
@@ -1515,10 +1549,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_web_gotowy, m)?)?;
     m.add_function(wrap_pyfunction!(_bajty, m)?)?;
     m.add_function(wrap_pyfunction!(_usun_node_modules, m)?)?;
-    m.add_function(wrap_pyfunction!(web_dist, m)?)?;
+    m.setattr("_web_dist_natywne", wrap_pyfunction!(web_dist, m)?)?;
     m.add_function(wrap_pyfunction!(_skrot_dista, m)?)?;
     m.add_function(wrap_pyfunction!(_linia_latki, m)?)?;
-    m.add_function(wrap_pyfunction!(dist_jarva, m)?)?;
+    m.setattr("_dist_jarva_natywne", wrap_pyfunction!(dist_jarva, m)?)?;
     m.add_function(wrap_pyfunction!(_env_cli, m)?)?;
     m.add_function(wrap_pyfunction!(_cytat_bash, m)?)?;
     m.add_function(wrap_pyfunction!(_dom_windows, m)?)?;
@@ -1526,8 +1560,18 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_przygotuj_powloke, m)?)?;
     m.add_function(wrap_pyfunction!(_klucze_profilu, m)?)?;
     m.add_function(wrap_pyfunction!(_config_get, m)?)?;
-    m.add_function(wrap_pyfunction!(konfiguracja_bezpieczna, m)?)?;
+    m.setattr(
+        "_konfiguracja_bezpieczna_natywna",
+        wrap_pyfunction!(konfiguracja_bezpieczna, m)?,
+    )?;
     m.add_function(wrap_pyfunction!(_zmienna, m)?)?;
     m.add_function(wrap_pyfunction!(wersja, m)?)?;
+    let adaptery = c"def _bez(env, *przedrostki, zostaw=()):\n    return _bez_natywne(env, *przedrostki, zostaw=zostaw)\n\ndef web_dist(u, checkout, *, log=print, jarva=True):\n    return _web_dist_natywne(u, checkout, log=log, jarva=jarva)\n\ndef dist_jarva(u, dist, *, brand=None, log=print):\n    return _dist_jarva_natywne(u, dist, brand=brand, log=log)\n\ndef konfiguracja_bezpieczna(u, checkout, env, log=print, *, profile=()):\n    return _konfiguracja_bezpieczna_natywna(u, checkout, env, log=log, profile=profile)\n";
+    let d = m.dict();
+    py.run(adaptery, Some(&d), None)?;
+    for nazwa in ["_bez", "web_dist", "dist_jarva", "konfiguracja_bezpieczna"] {
+        let f = m.getattr(nazwa)?;
+        m.add(nazwa, f)?;
+    }
     Ok(())
 }

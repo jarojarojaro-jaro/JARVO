@@ -8,11 +8,11 @@
 use std::collections::{HashSet, VecDeque};
 use std::ffi::{CString, OsStr, OsString};
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{LazyLock, mpsc};
-use std::thread;
+use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -83,6 +83,11 @@ pub const CZAS_CLI: i64 = 180;
 /// Zmienna Windows wyłączająca szukanie programów w bieżącym katalogu.
 pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
 
+/// Ile czekać na zakończenie wątków czytających potoki po zakończeniu bezpośredniego dziecka.
+const CZAS_WATKOW: Duration = Duration::from_millis(500);
+/// Odstęp między sprawdzeniami gotowości wątków i przerwania.
+const KROK_WATKOW: Duration = Duration::from_millis(10);
+
 /// Wzór komunikatu pm o dodatku bez paczek na ten system.
 pub const WZOR_BEZ_WSPARCIA: &str = r"extras \[([^\]]*)\] are not supported by this Python/platform";
 /// Wzór błędów sieci przy pnpm install.
@@ -130,7 +135,8 @@ pub type PrzerwanieFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
 /// Wywołanie zwrotne snu.
 pub type SenFn<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), E>;
 /// Wywołanie zwrotne przed kolejną próbą gita.
-pub type PrzedProbaFn<'a, E> = &'a mut dyn FnMut(&mut dyn Operacje<E>) -> Result<(), E>;
+pub type PrzedProbaFn<'a, E> =
+    &'a mut dyn FnMut(&mut dyn Operacje<E>, &mut dyn FnMut() -> Result<(), E>) -> Result<(), E>;
 
 /// Sterowanie wywołaniem `_wywolaj`: konsola, sygnały i sen.
 pub struct Sterowanie<'a, E> {
@@ -211,7 +217,7 @@ pub trait Operacje<E: BladOperacji> {
     /// `_wywolaj`: krótkie wywołanie z przechwyconym wyjściem i limitem czasu.
     fn wywolaj(&mut self, argv: &[String], env: &EnvMap, cwd: &Path, opis: &str, czas: i64) -> Result<Wynik, E>;
     /// `_usun_drzewo`: usuwa drzewo plików (także tylko do odczytu).
-    fn usun_drzewo(&mut self, p: &Path) -> Result<(), E>;
+    fn usun_drzewo(&mut self, p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E>;
     /// `_web_gotowy`: znacznik frontu i index.html dla tego commitu.
     fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, E>;
     /// `dist_jarva`: kopia frontu z łatkami Jarva.
@@ -874,13 +880,67 @@ fn czekaj_na_dziecko<E: BladOperacji>(
     }
 }
 
+fn zakoncz_grupe(pid: u32) {
+    #[cfg(unix)]
+    {
+        let pid = pid as libc::pid_t;
+        // SAFETY: pid to grupa procesów dziecka (process_group(0)); killpg wysyła sygnał do grupy.
+        unsafe {
+            libc::killpg(pid, libc::SIGTERM);
+        }
+        let koniec = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < koniec {
+            // SAFETY: sygnał 0 sprawdza tylko, czy grupa procesów jeszcze istnieje.
+            if unsafe { libc::killpg(pid, 0) } != 0 {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        // SAFETY: jak wyżej.
+        unsafe {
+            libc::killpg(pid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let root = std::env::var_os("SystemRoot")
+            .filter(|w| !w.is_empty())
+            .unwrap_or_else(|| OsString::from(r"C:\Windows"));
+        let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
+        let mut cmd = Command::new(taskkill);
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000);
+        if let Ok(mut proc) = cmd.spawn() {
+            let koniec = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < koniec {
+                if proc.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            let _ = proc.kill();
+            let _ = proc.wait();
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+    }
+}
+
 fn zakoncz_dziecko(child: &mut Child) {
+    let pid = child.id();
     if child.try_wait().ok().flatten().is_some() {
+        zakoncz_grupe(pid);
         return;
     }
     #[cfg(unix)]
     {
-        let pid = child.id() as libc::pid_t;
+        let pid = pid as libc::pid_t;
         // SAFETY: pid to grupa procesów dziecka (process_group(0)); killpg wysyła sygnał do grupy.
         unsafe {
             libc::killpg(pid, libc::SIGTERM);
@@ -913,7 +973,7 @@ fn zakoncz_dziecko(child: &mut Child) {
             .unwrap_or_else(|| OsString::from(r"C:\Windows"));
         let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
         let mut cmd = Command::new(taskkill);
-        cmd.args(["/PID", &child.id().to_string(), "/T", "/F"])
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -945,6 +1005,116 @@ fn zakoncz_dziecko(child: &mut Child) {
     }
 }
 
+struct Czytnik {
+    dane: Arc<Mutex<Vec<u8>>>,
+    watek: Option<JoinHandle<()>>,
+}
+
+impl Czytnik {
+    fn nowy<R: Read + Send + 'static>(strumien: Option<R>) -> Self {
+        let dane = Arc::new(Mutex::new(Vec::new()));
+        let cel = Arc::clone(&dane);
+        let watek = thread::spawn(move || {
+            let Some(mut strumien) = strumien else {
+                return;
+            };
+            let mut bufor = [0u8; 8192];
+            loop {
+                match strumien.read(&mut bufor) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let mut dane = cel.lock().unwrap_or_else(|e| e.into_inner());
+                        dane.extend_from_slice(&bufor[..n]);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+        Czytnik {
+            dane,
+            watek: Some(watek),
+        }
+    }
+
+    fn gotowy(&self) -> bool {
+        self.watek.as_ref().is_none_or(|w| w.is_finished())
+    }
+
+    fn dolacz_jesli_gotowy(&mut self) {
+        if self.gotowy()
+            && let Some(watek) = self.watek.take()
+        {
+            let _ = watek.join();
+        }
+    }
+
+    fn dane(&self) -> Vec<u8> {
+        self.dane.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+fn dolacz_gotowe(watki: &mut [&mut Option<JoinHandle<()>>]) -> bool {
+    let mut wszystkie = true;
+    for w in watki.iter_mut() {
+        let slot = &mut **w;
+        let gotowy = slot.as_ref().is_some_and(|h| h.is_finished());
+        if gotowy && let Some(h) = slot.take() {
+            let _ = h.join();
+        } else if slot.is_some() {
+            wszystkie = false;
+        }
+    }
+    wszystkie
+}
+
+fn czekaj_na_watki<E: BladOperacji>(
+    watki: &mut [&mut Option<JoinHandle<()>>],
+    koniec: Instant,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    sen: &mut dyn FnMut(f64) -> Result<(), E>,
+) -> Result<bool, E> {
+    loop {
+        if dolacz_gotowe(watki) {
+            return Ok(true);
+        }
+        if Instant::now() >= koniec {
+            return Ok(false);
+        }
+        przerwanie()?;
+        sen(KROK_WATKOW.as_secs_f64())?;
+    }
+}
+
+fn czekaj_na_czytniki<E: BladOperacji>(
+    czytniki: &mut [&mut Czytnik],
+    koniec: Instant,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    sen: &mut dyn FnMut(f64) -> Result<(), E>,
+) -> Result<bool, E> {
+    loop {
+        let mut wszystkie = true;
+        for czytnik in czytniki.iter_mut() {
+            czytnik.dolacz_jesli_gotowy();
+            if !czytnik.gotowy() {
+                wszystkie = false;
+            }
+        }
+        if wszystkie {
+            return Ok(true);
+        }
+        if Instant::now() >= koniec {
+            return Ok(false);
+        }
+        przerwanie()?;
+        let przed = Instant::now();
+        sen(KROK_WATKOW.as_secs_f64())?;
+        if przed.elapsed() < Duration::from_millis(1) {
+            thread::sleep(KROK_WATKOW);
+        }
+    }
+}
+
 fn blad_spawnu<E: BladOperacji>(e: io::Error, argv0: &str, opis: Option<&str>) -> E {
     let nazwa = nazwa_path(Path::new(argv0));
     let tekst = Blad::systemu(e, Path::new(argv0)).to_string();
@@ -972,21 +1142,22 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
         Ok(c) => c,
         Err(e) => return Err(blad_spawnu(e, &argv[0], None)),
     };
+    let pid = child.id();
     let (nadawca, odbiorca) = mpsc::channel::<String>();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let nadawca1 = nadawca.clone();
-    let h_out = thread::spawn(move || {
+    let mut h_out = Some(thread::spawn(move || {
         if let Some(s) = stdout {
             czytaj_linie(s, nadawca1);
         }
-    });
+    }));
     let nadawca2 = nadawca.clone();
-    let h_err = thread::spawn(move || {
+    let mut h_err = Some(thread::spawn(move || {
         if let Some(s) = stderr {
             czytaj_linie(s, nadawca2);
         }
-    });
+    }));
     drop(nadawca);
 
     let mut ogon: VecDeque<String> = VecDeque::new();
@@ -1042,30 +1213,51 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    if let Some(e) = blad {
-        zakoncz_dziecko(&mut child);
-        let _ = h_out.join();
-        let _ = h_err.join();
-        return Err(e);
-    }
     let mut sen = |s: f64| -> Result<(), E> {
         if s > 0.0 && s.is_finite() {
             thread::sleep(Duration::from_secs_f64(s));
         }
         Ok(())
     };
-    let kod = match czekaj_na_dziecko(&mut child, None, przerwanie, &mut sen) {
+    if let Some(e) = blad {
+        zakoncz_dziecko(&mut child);
+        {
+            let mut watki = [&mut h_out, &mut h_err];
+            let koniec = Instant::now() + CZAS_WATKOW;
+            let _ = czekaj_na_watki(&mut watki, koniec, &mut *przerwanie, &mut sen);
+        }
+        return Err(e);
+    }
+    let kod = match czekaj_na_dziecko(&mut child, None, &mut *przerwanie, &mut sen) {
         Ok(Some(kod)) => kod,
         Ok(None) => 0,
         Err(e) => {
             zakoncz_dziecko(&mut child);
-            let _ = h_out.join();
-            let _ = h_err.join();
+            {
+                let mut watki = [&mut h_out, &mut h_err];
+                let koniec = Instant::now() + CZAS_WATKOW;
+                let _ = czekaj_na_watki(&mut watki, koniec, &mut *przerwanie, &mut sen);
+            }
             return Err(e);
         }
     };
-    let _ = h_out.join();
-    let _ = h_err.join();
+    {
+        let mut watki = [&mut h_out, &mut h_err];
+        match czekaj_na_watki(&mut watki, Instant::now() + CZAS_WATKOW, &mut *przerwanie, &mut sen) {
+            Ok(true) => {}
+            Ok(false) => {
+                zakoncz_grupe(pid);
+                let koniec = Instant::now() + CZAS_WATKOW;
+                czekaj_na_watki(&mut watki, koniec, &mut *przerwanie, &mut sen)?;
+            }
+            Err(e) => {
+                zakoncz_grupe(pid);
+                let koniec = Instant::now() + CZAS_WATKOW;
+                let _ = czekaj_na_watki(&mut watki, koniec, &mut *przerwanie, &mut sen);
+                return Err(e);
+            }
+        }
+    }
     Ok((kod, ogon.into_iter().collect()))
 }
 
@@ -1089,27 +1281,35 @@ pub fn wywolaj<E: BladOperacji>(
         Ok(c) => c,
         Err(e) => return Err(blad_spawnu(e, &argv[0], Some(opis))),
     };
+    let pid = child.id();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let h_out = thread::spawn(move || {
-        let mut dane = Vec::new();
-        if let Some(mut s) = stdout {
-            let _ = s.read_to_end(&mut dane);
-        }
-        dane
-    });
-    let h_err = thread::spawn(move || {
-        let mut dane = Vec::new();
-        if let Some(mut s) = stderr {
-            let _ = s.read_to_end(&mut dane);
-        }
-        dane
-    });
+    let mut out = Czytnik::nowy(stdout);
+    let mut err = Czytnik::nowy(stderr);
     let limit = Some(Duration::from_secs(if czas > 0 { czas as u64 } else { 0 }));
-    match czekaj_na_dziecko(&mut child, limit, przerwanie, sen) {
+    match czekaj_na_dziecko(&mut child, limit, &mut *przerwanie, &mut *sen) {
         Ok(Some(kod)) => {
-            let d_out = h_out.join().unwrap_or_default();
-            let d_err = h_err.join().unwrap_or_default();
+            {
+                let mut czytniki = [&mut out, &mut err];
+                match czekaj_na_czytniki(&mut czytniki, Instant::now() + CZAS_WATKOW, &mut *przerwanie, &mut *sen) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        zakoncz_grupe(pid);
+                        let koniec = Instant::now() + CZAS_WATKOW;
+                        if let Err(e) = czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen) {
+                            return Err(e);
+                        }
+                    }
+                    Err(e) => {
+                        zakoncz_grupe(pid);
+                        let koniec = Instant::now() + CZAS_WATKOW;
+                        let _ = czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen);
+                        return Err(e);
+                    }
+                }
+            }
+            let d_out = out.dane();
+            let d_err = err.dane();
             let dekoduj = |d: Vec<u8>| {
                 let s = String::from_utf8_lossy(&d);
                 przenosne::nowe_linie(&s).into_owned()
@@ -1122,14 +1322,20 @@ pub fn wywolaj<E: BladOperacji>(
         }
         Ok(None) => {
             zakoncz_dziecko(&mut child);
-            let _ = h_out.join();
-            let _ = h_err.join();
+            {
+                let mut czytniki = [&mut out, &mut err];
+                let koniec = Instant::now() + CZAS_WATKOW;
+                let _ = czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen);
+            }
             Err(E::from(blad_hermes(format!("{opis}: brak odpowiedzi po {czas} s."))))
         }
         Err(e) => {
             zakoncz_dziecko(&mut child);
-            let _ = h_out.join();
-            let _ = h_err.join();
+            {
+                let mut czytniki = [&mut out, &mut err];
+                let koniec = Instant::now() + CZAS_WATKOW;
+                let _ = czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen);
+            }
             Err(e)
         }
     }
@@ -1192,7 +1398,8 @@ fn usun_sciezke(p: &Path, katalog: bool) -> Result<(), Blad> {
     }
 }
 
-fn usun_katalog(katalog: &Path) -> Result<(), Blad> {
+fn usun_katalog<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E> {
+    przerwanie()?;
     let wpisy = match fs::read_dir(katalog) {
         Ok(w) => w,
         Err(_) => {
@@ -1202,10 +1409,12 @@ fn usun_katalog(katalog: &Path) -> Result<(), Blad> {
     };
     let mut lista = Vec::new();
     for w in wpisy {
+        przerwanie()?;
         let w = w.map_err(|e| Blad::systemu(e, katalog))?;
         lista.push(w.path());
     }
     for sciezka in lista {
+        przerwanie()?;
         let meta = match fs::symlink_metadata(&sciezka) {
             Ok(m) => m,
             Err(_) => {
@@ -1219,7 +1428,7 @@ fn usun_katalog(katalog: &Path) -> Result<(), Blad> {
                 przenosne::usun_dowiazanie(&sciezka)?;
             }
         } else if meta.is_dir() {
-            usun_katalog(&sciezka)?;
+            usun_katalog(&sciezka, &mut *przerwanie)?;
             usun_sciezke(&sciezka, true)?;
         } else {
             usun_sciezke(&sciezka, false)?;
@@ -1229,19 +1438,22 @@ fn usun_katalog(katalog: &Path) -> Result<(), Blad> {
 }
 
 /// `_usun_drzewo`: rmtree, który radzi sobie z plikami tylko do odczytu; nie wchodzi w dowiązania.
-pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
+pub fn usun_drzewo<E: BladOperacji>(p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E> {
+    przerwanie()?;
     let p = system::pathlib(p.as_os_str());
     let meta = fs::symlink_metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
     if meta.file_type().is_symlink() {
-        return Err(Blad::bez_sciezki(io::Error::other(
+        return Err(E::from(Blad::bez_sciezki(io::Error::other(
             "Cannot call rmtree on a symbolic link",
-        )));
+        ))));
     }
     if !meta.is_dir() {
-        return fs::read_dir(&p).map(|_| ()).map_err(|e| Blad::systemu(e, &p));
+        return fs::read_dir(&p).map(|_| ()).map_err(|e| E::from(Blad::systemu(e, &p)));
     }
-    usun_katalog(&p)?;
-    usun_sciezke(&p, true)
+    usun_katalog(&p, &mut *przerwanie)?;
+    usun_sciezke(&p, true)?;
+    przerwanie()?;
+    Ok(())
 }
 
 /// `_przenies`: zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
@@ -1350,14 +1562,20 @@ pub fn head<E: BladOperacji>(
 }
 
 /// `_odchudz`: commit w `.hermes_build_sha`, potem bez ODCHUDZANIE (plik commitu najpierw).
-pub fn odchudz<E: BladOperacji>(katalog: &Path, commit: &str, op: &mut dyn Operacje<E>) -> Result<(), E> {
+pub fn odchudz<E: BladOperacji>(
+    katalog: &Path,
+    commit: &str,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    op: &mut dyn Operacje<E>,
+) -> Result<(), E> {
     let katalog = system::pathlib(katalog.as_os_str());
     let plik = dolacz(&katalog, srodowisko::PLIK_COMMITU_HERMESA);
     przenosne::zapisz_atomowo(&plik, format!("{commit}\n").as_bytes(), None, 20)?;
     for nazwa in ODCHUDZANIE {
+        przerwanie()?;
         let p = dolacz(&katalog, nazwa);
         if p.exists() {
-            op.usun_drzewo(&p)?;
+            op.usun_drzewo(&p, &mut *przerwanie)?;
         }
     }
     Ok(())
@@ -1395,7 +1613,7 @@ pub fn git_z_sieci<E: BladOperacji>(
         ))?;
         op.spij(czekaj, &mut *przerwanie)?;
         if let Some(cb) = przed_proba.as_mut() {
-            cb(op)?;
+            cb(op, &mut *przerwanie)?;
         }
     }
     unreachable!()
@@ -1437,7 +1655,7 @@ pub fn checkout<E: BladOperacji>(
     }
     let nowy = z_nazwa(&docelowy, &format!("{}.new", nazwa_path(&docelowy)))?;
     if nowy.exists()
-        && let Err(e) = op.usun_drzewo(&nowy)
+        && let Err(e) = op.usun_drzewo(&nowy, &mut *przerwanie)
     {
         let Some(tekst) = e.oserror() else {
             return Err(e);
@@ -1471,9 +1689,9 @@ pub fn checkout<E: BladOperacji>(
         .map(|s| (*s).to_owned()),
     );
     argv.push(tekst_sciezki(&nowy));
-    let mut przed = |op: &mut dyn Operacje<E>| -> Result<(), E> {
+    let mut przed = |op: &mut dyn Operacje<E>, przerwanie: &mut dyn FnMut() -> Result<(), E>| -> Result<(), E> {
         if nowy.exists() {
-            op.usun_drzewo(&nowy)?;
+            op.usun_drzewo(&nowy, przerwanie)?;
         }
         Ok(())
     };
@@ -1569,7 +1787,7 @@ pub fn checkout<E: BladOperacji>(
             "Po checkoucie HEAD to {opis}, a przypięty jest {commit}: nie instaluję kodu innego niż przypięty."
         ))));
     }
-    odchudz(&nowy, commit, op)?;
+    odchudz(&nowy, commit, &mut *przerwanie, op)?;
     przenies::<E>(&nowy, &docelowy, 40, &mut *przerwanie)?;
     Ok(())
 }
@@ -1613,8 +1831,12 @@ pub fn zamki_pnpm_nowe(env: &EnvMap, windows: bool) -> Vec<PathBuf> {
 }
 
 /// Usuwa katalogi zamków pnpm, które mają same pliki `.lock`; resztę i błędy (np. trzymany zamek) zostawia.
-pub fn zamki_pnpm_usun(nowe: &[PathBuf]) {
+pub fn zamki_pnpm_usun<E: BladOperacji>(
+    nowe: &[PathBuf],
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(), E> {
     for k in nowe {
+        przerwanie()?;
         let k = system::pathlib(k.as_os_str());
         if !k.is_dir() {
             continue;
@@ -1625,6 +1847,7 @@ pub fn zamki_pnpm_usun(nowe: &[PathBuf]) {
         };
         let mut tylko_lock = true;
         for w in wpisy {
+            przerwanie()?;
             let Ok(w) = w else {
                 tylko_lock = false;
                 break;
@@ -1640,12 +1863,19 @@ pub fn zamki_pnpm_usun(nowe: &[PathBuf]) {
             }
         }
         if tylko_lock {
-            let _ = usun_drzewo(&k);
+            match usun_drzewo(&k, &mut *przerwanie) {
+                Ok(()) => {}
+                Err(e) if e.oserror().is_some() => {}
+                Err(e) => return Err(e),
+            }
         }
     }
+    Ok(())
 }
 
 /// `_pm`: krok menedżera Hermesa (pm.cli) z sumami z locków.
+// 8 argumentów: sygnatura `_pm` z Pythona plus `przerwanie` do sprzątania zamków pnpm.
+#[allow(clippy::too_many_arguments)]
 pub fn pm<E: BladOperacji>(
     python: &str,
     argumenty: &[String],
@@ -1653,6 +1883,7 @@ pub fn pm<E: BladOperacji>(
     checkout: &Path,
     env: &EnvMap,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(), E> {
     let mut argv = vec![python.to_owned(), "-m".to_owned(), "pm.cli".to_owned()];
@@ -1663,8 +1894,14 @@ pub fn pm<E: BladOperacji>(
         Vec::new()
     };
     let wynik = op.strumien(&argv, checkout, env, log, None);
-    zamki_pnpm_usun(&nowe);
-    let (kod, ogon) = wynik?;
+    let sprzatanie = zamki_pnpm_usun(&nowe, &mut *przerwanie);
+    let (kod, ogon) = match wynik {
+        Ok(w) => {
+            sprzatanie?;
+            w
+        }
+        Err(e) => return Err(e),
+    };
     if kod != 0 {
         return Err(E::from(blad_hermes(format!(
             "Hermes: `{opis}` nie przeszedł (kod {kod}). Menedżer Hermesa sprawdza sumy z pm/lock.json i uv.lock i niczego nie instaluje w zastępstwie. Ostatnie linie:\n{}",
@@ -1814,6 +2051,7 @@ pub struct Zaleznosci<'a, E: BladOperacji> {
     pub wersja: &'a str,
     pub dodatki: &'a [String],
     pub python: &'a str,
+    pub przerwanie: PrzerwanieFn<'a, E>,
     pub log: LogFn<'a, E>,
     pub op: &'a mut dyn Operacje<E>,
 }
@@ -1837,6 +2075,7 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
         wersja,
         dodatki,
         python,
+        przerwanie,
         log,
         op,
     } = z;
@@ -1849,7 +2088,16 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
         argumenty.push("--without".to_owned());
         argumenty.push(n.to_owned());
     }
-    pm(python, &argumenty, "pm install", &docelowy, &env, log, op)?;
+    pm(
+        python,
+        &argumenty,
+        "pm install",
+        &docelowy,
+        &env,
+        log,
+        &mut *przerwanie,
+        op,
+    )?;
     let reszta: Vec<&String> = dodatki.iter().filter(|d| d.as_str() != "all").collect();
     if !reszta.is_empty() {
         let lista = reszta.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
@@ -1859,7 +2107,16 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
             argumenty.push("--extra".to_owned());
             argumenty.push((*d).clone());
         }
-        match pm(python, &argumenty, "pm install --extra", &docelowy, &env, log, op) {
+        match pm(
+            python,
+            &argumenty,
+            "pm install --extra",
+            &docelowy,
+            &env,
+            log,
+            &mut *przerwanie,
+            op,
+        ) {
             Ok(()) => {}
             Err(e) => {
                 let hermes_tekst = e.hermes();
@@ -1899,7 +2156,16 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
                         argumenty.push("--extra".to_owned());
                         argumenty.push((*d).clone());
                     }
-                    pm(python, &argumenty, "pm install --extra", &docelowy, &env, log, op)?;
+                    pm(
+                        python,
+                        &argumenty,
+                        "pm install --extra",
+                        &docelowy,
+                        &env,
+                        log,
+                        &mut *przerwanie,
+                        op,
+                    )?;
                 }
             }
         }
@@ -1917,20 +2183,22 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
         ))));
     }
     dopisz_sciezke(&docelowy, &venv_python, &env, op)?;
-    usun_zbedne_srodowiska(&docelowy, &venv, log, op)?;
+    usun_zbedne_srodowiska(&docelowy, &venv, log, &mut *przerwanie, op)?;
     Ok(venv)
 }
 
 /// `_bajty`: rozmiar plików drzewa bez wchodzenia w dowiązania i punkty połączenia.
-pub fn bajty(katalog: &Path) -> u64 {
+pub fn bajty<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<u64, E> {
     let mut razem: u64 = 0;
     let mut stos: Vec<PathBuf> = vec![system::pathlib(katalog.as_os_str())];
     while let Some(kat) = stos.pop() {
+        przerwanie()?;
         let wpisy = match fs::read_dir(&kat) {
             Ok(w) => w,
             Err(_) => continue,
         };
         for w in wpisy {
+            przerwanie()?;
             let Ok(w) = w else {
                 continue;
             };
@@ -1949,7 +2217,7 @@ pub fn bajty(katalog: &Path) -> u64 {
             }
         }
     }
-    razem
+    Ok(razem)
 }
 
 /// `_usun_zbedne_srodowiska`: środowiska pm tego checkoutu, których nikt nie użyje.
@@ -1957,6 +2225,7 @@ pub fn usun_zbedne_srodowiska<E: BladOperacji>(
     checkout: &Path,
     venv: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(), E> {
     let checkout = system::pathlib(checkout.as_os_str());
@@ -1982,6 +2251,7 @@ pub fn usun_zbedne_srodowiska<E: BladOperacji>(
     };
     let mut katalogi = Vec::new();
     for w in wpisy {
+        przerwanie()?;
         let Ok(w) = w else {
             continue;
         };
@@ -1998,14 +2268,15 @@ pub fn usun_zbedne_srodowiska<E: BladOperacji>(
         }
     }
     for k in katalogi {
+        przerwanie()?;
         let Ok(r) = system::realpath(k.as_os_str()) else {
             continue;
         };
         if zostaja.contains(&system::normcase(r.as_os_str())) {
             continue;
         }
-        let mb = bajty(&k) as f64 / 1e6;
-        match op.usun_drzewo(&k) {
+        let mb = bajty(&k, &mut *przerwanie)? as f64 / 1e6;
+        match op.usun_drzewo(&k, &mut *przerwanie) {
             Ok(()) => {
                 log(&format!(
                     "Hermes: usunięte zbędne środowisko pm {} ({mb:.0} MB)",
@@ -2224,6 +2495,7 @@ pub fn zainstaluj<E: BladOperacji>(
             wersja: &wersja,
             dodatki: &dodatki,
             python: &python,
+            przerwanie: &mut *przerwanie,
             log: &mut *log,
             op: &mut *op,
         })?;
@@ -2356,6 +2628,7 @@ fn wzgledna_posix(p: &Path, przodek: &Path) -> String {
 pub fn usun_node_modules<E: BladOperacji>(
     checkout: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
     op: &mut dyn Operacje<E>,
 ) -> Result<(), E> {
     let checkout = system::pathlib(checkout.as_os_str());
@@ -2363,14 +2636,15 @@ pub fn usun_node_modules<E: BladOperacji>(
         dolacz(&checkout, "node_modules"),
         dolacz(&dolacz(&checkout, "web"), "node_modules"),
     ] {
+        przerwanie()?;
         let jest_symlinkiem = fs::symlink_metadata(&katalog)
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(false);
         if !katalog.is_dir() || jest_symlinkiem {
             continue;
         }
-        let mb = bajty(&katalog) as f64 / 1e6;
-        match op.usun_drzewo(&katalog) {
+        let mb = bajty(&katalog, &mut *przerwanie)? as f64 / 1e6;
+        match op.usun_drzewo(&katalog, &mut *przerwanie) {
             Ok(()) => {
                 let rel = wzgledna_posix(&katalog, &checkout);
                 log(&format!("Hermes: usunięte {rel} ({mb:.0} MB): front jest zbudowany"))?;
@@ -2422,7 +2696,7 @@ pub fn web_dist<E: BladOperacji>(
             match op.sprobuj(&dolacz(&u.stan, "hermes.lock"))? {
                 Some(_blokada) => {
                     if op.web_gotowy(&checkout, &dist, &commit)? {
-                        usun_node_modules(&checkout, log, op)?;
+                        usun_node_modules(&checkout, log, &mut *przerwanie, op)?;
                     }
                 }
                 None => {
@@ -2524,11 +2798,14 @@ pub fn web_dist<E: BladOperacji>(
             mapa.insert("zbudowano".to_owned(), Value::String(teraz()));
             let tekst = format!("{}\n", dumps_json(&Value::Object(mapa), 2, true));
             przenosne::zapisz_atomowo(&dolacz(&checkout, ZNACZNIK_WEB), tekst.as_bytes(), None, 20)?;
-            usun_node_modules(&checkout, log, op)?;
+            usun_node_modules(&checkout, log, &mut *przerwanie, op)?;
             Ok(())
         })();
-        zamki_pnpm_usun(&nowe);
-        wynik_budowy?;
+        let sprzatanie = zamki_pnpm_usun(&nowe, &mut *przerwanie);
+        match wynik_budowy {
+            Ok(()) => sprzatanie?,
+            Err(e) => return Err(e),
+        }
         drop(_blokada);
         Ok(None)
     })()?;
@@ -2551,14 +2828,21 @@ fn sciezka_brand(brand: &Path, nazwa: &str) -> PathBuf {
     system::pathlib(p.as_os_str())
 }
 
-fn zbierz_pliki(katalog: &Path, baza: &Path, wynik: &mut Vec<(String, PathBuf)>) -> Result<(), Blad> {
+fn zbierz_pliki<E: BladOperacji>(
+    katalog: &Path,
+    baza: &Path,
+    wynik: &mut Vec<(String, PathBuf)>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(), E> {
+    przerwanie()?;
     let wpisy = fs::read_dir(katalog).map_err(|e| Blad::systemu(e, katalog))?;
     for w in wpisy {
+        przerwanie()?;
         let w = w.map_err(|e| Blad::systemu(e, katalog))?;
         let p = w.path();
         let meta = fs::symlink_metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
         if meta.file_type().is_dir() {
-            zbierz_pliki(&p, baza, wynik)?;
+            zbierz_pliki(&p, baza, wynik, &mut *przerwanie)?;
         } else if meta.file_type().is_file() || (meta.file_type().is_symlink() && p.is_file()) {
             let rel = p.strip_prefix(baza).unwrap_or(&p).to_string_lossy().replace('\\', "/");
             wynik.push((rel, p));
@@ -2567,27 +2851,53 @@ fn zbierz_pliki(katalog: &Path, baza: &Path, wynik: &mut Vec<(String, PathBuf)>)
     Ok(())
 }
 
+fn sha256_pliku<E: BladOperacji>(p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<[u8; 32], E> {
+    let mut plik = fs::File::open(p).map_err(|e| Blad::systemu(e, p))?;
+    let mut h = Sha256::new();
+    let mut bufor = [0u8; 64 * 1024];
+    loop {
+        przerwanie()?;
+        let n = match plik.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(E::from(Blad::systemu(e, p))),
+        };
+        h.update(&bufor[..n]);
+    }
+    let w = h.finalize();
+    let mut wynik = [0u8; 32];
+    wynik.copy_from_slice(&w);
+    Ok(wynik)
+}
+
 /// `_skrot_dista`: sha256 treści dista (ścieżki względne z `/` i skróty plików) i plików brandingu.
-pub fn skrot_dista(dist: &Path, brand: &Path) -> Result<String, Blad> {
+pub fn skrot_dista<E: BladOperacji>(
+    dist: &Path,
+    brand: &Path,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<String, E> {
     let dist = system::pathlib(dist.as_os_str());
     let brand = system::pathlib(brand.as_os_str());
     let mut pliki = Vec::new();
-    zbierz_pliki(&dist, &dist, &mut pliki)?;
+    zbierz_pliki(&dist, &dist, &mut pliki, &mut *przerwanie)?;
     pliki.sort_by(|a, b| a.0.cmp(&b.0));
     let mut h = Sha256::new();
     h.update(b"jarvo-dist/1\0");
     for (rel, p) in pliki {
-        let dane = fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
+        przerwanie()?;
+        let skrot = sha256_pliku(&p, &mut *przerwanie)?;
         h.update(rel.as_bytes());
         h.update(b"\0");
-        h.update(sha256_dane(&dane));
+        h.update(skrot);
     }
     for nazwa in PLIKI_BRANDINGU {
+        przerwanie()?;
         let p = sciezka_brand(&brand, nazwa);
         h.update(format!("branding/{nazwa}\0").as_bytes());
         if p.is_file() {
-            let dane = fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
-            h.update(sha256_dane(&dane));
+            let skrot = sha256_pliku(&p, &mut *przerwanie)?;
+            h.update(skrot);
         } else {
             h.update(b"-");
         }
@@ -2604,19 +2914,48 @@ pub fn linia_latki(linia: &str) -> bool {
     l.starts_with("✓") || l.starts_with("·")
 }
 
-fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
+fn kopiuj_plik<E: BladOperacji>(
+    z: &Path,
+    c: &Path,
+    meta: &fs::Metadata,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(), E> {
+    let mut wej = fs::File::open(z).map_err(|e| Blad::systemu(e, z))?;
+    let mut wyj = fs::File::create(c).map_err(|e| Blad::systemu(e, c))?;
+    let mut bufor = [0u8; 64 * 1024];
+    loop {
+        przerwanie()?;
+        let n = match wej.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(E::from(Blad::systemu(e, z))),
+        };
+        wyj.write_all(&bufor[..n]).map_err(|e| Blad::systemu(e, c))?;
+    }
+    drop(wyj);
+    let _ = fs::set_permissions(c, meta.permissions());
+    Ok(())
+}
+
+fn kopiuj_drzewo<E: BladOperacji>(
+    zrodlo: &Path,
+    cel: &Path,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<(), E> {
+    przerwanie()?;
     fs::create_dir(cel).map_err(|e| Blad::systemu(e, cel))?;
     let wpisy = fs::read_dir(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
     for w in wpisy {
+        przerwanie()?;
         let w = w.map_err(|e| Blad::systemu(e, zrodlo))?;
         let z = w.path();
         let c = cel.join(w.file_name());
         let meta = fs::metadata(&z).map_err(|e| Blad::systemu(e, &z))?;
         if meta.is_dir() {
-            kopiuj_drzewo(&z, &c)?;
+            kopiuj_drzewo(&z, &c, &mut *przerwanie)?;
         } else {
-            fs::copy(&z, &c).map_err(|e| Blad::systemu2(e, &z, &c))?;
-            let _ = fs::set_permissions(&c, meta.permissions());
+            kopiuj_plik(&z, &c, &meta, &mut *przerwanie)?;
         }
     }
     if let Ok(meta) = fs::metadata(zrodlo) {
@@ -2658,7 +2997,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
         ))?;
         return Ok(dist);
     }
-    let skrot = skrot_dista(&dist, &brand)?;
+    let skrot = skrot_dista(&dist, &brand, &mut *przerwanie)?;
     let katalog = dolacz(&u.program, "web-dist");
     let skrot16 = wycinek(&skrot, 16);
     let docelowy = dolacz(&katalog, &skrot16);
@@ -2677,12 +3016,13 @@ pub fn dist_jarva_core<E: BladOperacji>(
         }
         let nowy = dolacz(&katalog, &format!("{skrot16}.new"));
         for stary in [&nowy, &docelowy] {
+            przerwanie()?;
             if stary.exists() {
-                op.usun_drzewo(stary)?;
+                op.usun_drzewo(stary, &mut *przerwanie)?;
             }
         }
         fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
-        kopiuj_drzewo(&dist, &nowy)?;
+        kopiuj_drzewo(&dist, &nowy, &mut *przerwanie)?;
         log("Hermes: łatki Jarva we froncie panelu (powłoka /jarvo, marka, polski, bez „Update Hermes”)…")?;
         let python = op.python()?;
         let argv = vec![
@@ -2707,7 +3047,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
             }
         };
         if kod != 0 {
-            if let Err(e) = op.usun_drzewo(&nowy)
+            if let Err(e) = op.usun_drzewo(&nowy, &mut *przerwanie)
                 && e.oserror().is_none()
             {
                 return Err(e);
@@ -3177,8 +3517,8 @@ impl Operacje<Blad> for Zwykle {
         )
     }
 
-    fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
-        usun_drzewo(p)
+    fn usun_drzewo(&mut self, p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
+        usun_drzewo(p, przerwanie)
     }
 
     fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
@@ -3314,6 +3654,18 @@ mod testy {
         || -> Result<(), Blad> { Ok(()) }
     }
 
+    fn przerwanie_po(prog: usize) -> impl FnMut() -> Result<(), Blad> {
+        let mut wywolania = 0;
+        move || {
+            wywolania += 1;
+            if wywolania >= prog {
+                Err(Blad::komunikat(Rodzaj::System, "przerwano"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
     #[derive(Debug)]
     struct OpProsty {
         env: EnvMap,
@@ -3328,6 +3680,7 @@ mod testy {
         wywolaj_wolania: Vec<Vec<String>>,
         przerwa_git: f64,
         przerwa_pnpm: f64,
+        windows: bool,
     }
 
     impl OpProsty {
@@ -3345,6 +3698,7 @@ mod testy {
                 wywolaj_wolania: Vec::new(),
                 przerwa_git: 0.0,
                 przerwa_pnpm: 0.0,
+                windows: false,
             }
         }
     }
@@ -3388,11 +3742,11 @@ mod testy {
             }
         }
 
-        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
+        fn usun_drzewo(&mut self, p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
             if self.usun_blad {
                 return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
             }
-            usun_drzewo(p)
+            usun_drzewo(p, przerwanie)
         }
 
         fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
@@ -3414,6 +3768,10 @@ mod testy {
 
         fn ma_konsole(&mut self) -> Result<bool, Blad> {
             Ok(false)
+        }
+
+        fn windows(&mut self) -> Result<bool, Blad> {
+            Ok(self.windows)
         }
 
         fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
@@ -3756,11 +4114,11 @@ mod testy {
             })
         }
 
-        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
+        fn usun_drzewo(&mut self, p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
             if self.usun_blad {
                 return Err(Blad::systemu(io::Error::from_raw_os_error(32), p));
             }
-            usun_drzewo(p)
+            usun_drzewo(p, przerwanie)
         }
 
         fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
@@ -3979,7 +4337,7 @@ mod testy {
         ustaw_plik(&cel.join("zostaje.txt"), "x");
         #[cfg(unix)]
         std::os::unix::fs::symlink(&cel, katalog.join("link")).unwrap();
-        usun_drzewo(&katalog).unwrap();
+        usun_drzewo(&katalog, &mut przerwanie_nic()).unwrap();
         assert!(!katalog.exists());
         assert!(cel.join("zostaje.txt").is_file());
 
@@ -4052,12 +4410,12 @@ mod testy {
         let nowe = zamki_pnpm_nowe(&env, true);
         assert_eq!(nowe, vec![lad.join("pnpm-dir-locks")]);
         ustaw_plik(&lad.join("pnpm-dir-locks").join("abc.lock"), "");
-        zamki_pnpm_usun(&nowe);
+        zamki_pnpm_usun(&nowe, &mut przerwanie_nic()).unwrap();
         assert!(!lad.join("pnpm-dir-locks").exists());
         assert!(lad.join("pnpm-store-operation-locks").join("all-stores.lock").is_file());
         let nowe = zamki_pnpm_nowe(&env, true);
         ustaw_plik(&lad.join("pnpm-dir-locks").join("notatka.txt"), "cudze");
-        zamki_pnpm_usun(&nowe);
+        zamki_pnpm_usun(&nowe, &mut przerwanie_nic()).unwrap();
         assert!(lad.join("pnpm-dir-locks").join("notatka.txt").is_file());
         assert!(zamki_pnpm_nowe(&env, false).is_empty());
     }
@@ -4627,21 +4985,21 @@ mod testy {
         ustaw_plik(&zewnatrz.join("b.bin"), "123456789");
         #[cfg(unix)]
         std::os::unix::fs::symlink(&zewnatrz, drzewo.join("link")).unwrap();
-        assert_eq!(bajty(&drzewo), 5);
+        assert_eq!(bajty(&drzewo, &mut przerwanie_nic()).unwrap(), 5);
 
         let brand = t.sciezka().join("brand");
         for nazwa in PLIKI_BRANDINGU {
             ustaw_plik(&sciezka_brand(&brand, nazwa), "x");
         }
-        let a = skrot_dista(&dist, &brand).unwrap();
-        let b = skrot_dista(&dist, &brand).unwrap();
+        let a = skrot_dista(&dist, &brand, &mut przerwanie_nic()).unwrap();
+        let b = skrot_dista(&dist, &brand, &mut przerwanie_nic()).unwrap();
         assert_eq!(a.len(), 64);
         assert_eq!(a, b);
         ustaw_plik(&dist.join("index.html"), "y");
-        let c = skrot_dista(&dist, &brand).unwrap();
+        let c = skrot_dista(&dist, &brand, &mut przerwanie_nic()).unwrap();
         assert_ne!(a, c);
         ustaw_plik(&sciezka_brand(&brand, "powloka.js"), "zmiana");
-        let d = skrot_dista(&dist, &brand).unwrap();
+        let d = skrot_dista(&dist, &brand, &mut przerwanie_nic()).unwrap();
         assert_ne!(c, d);
     }
 
@@ -4977,8 +5335,8 @@ mod testy {
             })
         }
 
-        fn usun_drzewo(&mut self, p: &Path) -> Result<(), Blad> {
-            usun_drzewo(p)
+        fn usun_drzewo(&mut self, p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), Blad>) -> Result<(), Blad> {
+            usun_drzewo(p, przerwanie)
         }
 
         fn web_gotowy(&mut self, checkout: &Path, dist: &Path, commit: &str) -> Result<bool, Blad> {
@@ -5351,5 +5709,185 @@ mod testy {
             "czekanie trwało {:?}",
             start.elapsed()
         );
+    }
+
+    #[cfg(unix)]
+    fn polecenie_potomka(t: &Katalog) -> (Vec<String>, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let puls = t.sciezka().join("puls.txt");
+        let skrypt = t.sciezka().join("potomek.sh");
+        let tresc = "#!/bin/sh\n(\n echo x > \"$1\"\n while true; do sleep 0.05; echo x >> \"$1\"; done\n) &\nwhile [ ! -s \"$1\" ]; do sleep 0.01; done\nprintf out\nprintf err >&2\nexit 0\n";
+        fs::write(&skrypt, tresc).unwrap();
+        fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
+        let argv = vec![tekst_sciezki(&skrypt), tekst_sciezki(&puls)];
+        (argv, puls)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wywolaj_nie_czeka_na_potomka_trzymajacego_potok() {
+        let t = Katalog::nowy();
+        let (argv, puls) = polecenie_potomka(&t);
+        let mut przerwanie = przerwanie_nic();
+        let mut sen = |_s: f64| -> Result<(), Blad> { Ok(()) };
+        let start = Instant::now();
+        let w = wywolaj(
+            &argv,
+            &env_pary(&[]),
+            t.sciezka(),
+            "potomek",
+            5,
+            Sterowanie {
+                ma_konsole: false,
+                przerwanie: &mut przerwanie,
+                sen: &mut sen,
+            },
+        )
+        .unwrap();
+        assert_eq!((w.returncode, w.stdout.as_str(), w.stderr.as_str()), (0, "out", "err"));
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "czekanie trwało {:?}",
+            start.elapsed()
+        );
+        assert!(puls.exists());
+        let przed = fs::read_to_string(&puls).unwrap_or_default();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(fs::read_to_string(&puls).unwrap_or_default(), przed);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wywolaj_przerwanie_przerywa_czekanie_na_potomka_trzymajacego_potok() {
+        let t = Katalog::nowy();
+        let (argv, puls) = polecenie_potomka(&t);
+        let start = Instant::now();
+        let mut przerwanie = || -> Result<(), Blad> {
+            if start.elapsed() >= Duration::from_millis(100) {
+                Err(Blad::komunikat(Rodzaj::System, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut sen = |_s: f64| -> Result<(), Blad> { Ok(()) };
+        let wynik = wywolaj(
+            &argv,
+            &env_pary(&[]),
+            t.sciezka(),
+            "potomek",
+            5,
+            Sterowanie {
+                ma_konsole: false,
+                przerwanie: &mut przerwanie,
+                sen: &mut sen,
+            },
+        );
+        assert!(wynik.is_err());
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "czekanie trwało {:?}",
+            start.elapsed()
+        );
+        let przed = fs::read_to_string(&puls).unwrap_or_default();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(fs::read_to_string(&puls).unwrap_or_default(), przed);
+    }
+
+    #[test]
+    fn drzewa_i_zamki_pnpm_przerywalne() {
+        let t = Katalog::nowy();
+        let drzewo = t.sciezka().join("drzewo");
+        ustaw_plik(&drzewo.join("a.txt"), "12345");
+        ustaw_plik(&drzewo.join("pod").join("b.txt"), "123456789");
+        let blad = bajty(&drzewo, &mut przerwanie_po(2)).unwrap_err();
+        assert!(blad.to_string().contains("przerwano"), "{blad}");
+        assert_eq!(bajty(&drzewo, &mut przerwanie_nic()).unwrap(), 14);
+
+        let kopia = t.sciezka().join("do-usuniecia");
+        ustaw_plik(&kopia.join("a.txt"), "x");
+        assert!(usun_drzewo(&kopia, &mut przerwanie_po(2)).is_err());
+        assert!(kopia.exists());
+        usun_drzewo(&kopia, &mut przerwanie_nic()).unwrap();
+        assert!(!kopia.exists());
+
+        let dist = t.sciezka().join("dist");
+        ustaw_plik(&dist.join("index.html"), "x");
+        let brand = t.sciezka().join("brand");
+        for nazwa in PLIKI_BRANDINGU {
+            ustaw_plik(&sciezka_brand(&brand, nazwa), "x");
+        }
+        assert!(skrot_dista(&dist, &brand, &mut przerwanie_po(2)).is_err());
+        assert_eq!(skrot_dista(&dist, &brand, &mut przerwanie_nic()).unwrap().len(), 64);
+
+        let zrodlo = t.sciezka().join("zrodlo");
+        ustaw_plik(&zrodlo.join("duzy.bin"), &"a".repeat(200_000));
+        let cel = t.sciezka().join("cel");
+        assert!(kopiuj_drzewo(&zrodlo, &cel, &mut przerwanie_po(4)).is_err());
+        let cel_ok = t.sciezka().join("cel-ok");
+        kopiuj_drzewo(&zrodlo, &cel_ok, &mut przerwanie_nic()).unwrap();
+        assert_eq!(fs::read_to_string(cel_ok.join("duzy.bin")).unwrap().len(), 200_000);
+
+        let lad = t.sciezka().join("lad");
+        ustaw_plik(&lad.join("pnpm-dir-locks").join("abc.lock"), "");
+        let nowe = vec![lad.join("pnpm-dir-locks")];
+        assert!(zamki_pnpm_usun(&nowe, &mut przerwanie_po(1)).is_err());
+        assert!(lad.join("pnpm-dir-locks").exists());
+        zamki_pnpm_usun(&nowe, &mut przerwanie_nic()).unwrap();
+        assert!(!lad.join("pnpm-dir-locks").exists());
+
+        let checkout = t.sciezka().join("checkout");
+        let venv = t
+            .sciezka()
+            .join("installs")
+            .join("k")
+            .join("environments")
+            .join("g")
+            .join("venv");
+        ustaw_plik(
+            &venv.parent().unwrap().parent().unwrap().join("stary").join("plik"),
+            "x",
+        );
+        let mut op = OpProsty::nowy();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = usun_zbedne_srodowiska(&checkout, &venv, &mut log_cb, &mut przerwanie_po(1), &mut op).unwrap_err();
+        assert!(blad.to_string().contains("przerwano"), "{blad}");
+
+        let moduly = t.sciezka().join("moduly");
+        ustaw_plik(&moduly.join("node_modules").join("a"), "x");
+        let mut op = OpProsty::nowy();
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let blad = usun_node_modules(&moduly, &mut log_cb, &mut przerwanie_po(1), &mut op).unwrap_err();
+        assert!(blad.to_string().contains("przerwano"), "{blad}");
+    }
+
+    #[test]
+    fn pm_nie_gubi_bledu_gdy_sprzatanie_zamkow_tez_zwraca_blad() {
+        let t = Katalog::nowy();
+        let lad = t.sciezka().join("lad");
+        fs::create_dir_all(&lad).unwrap();
+        let checkout = t.sciezka().join("checkout");
+        let env = env_pary(&[("LOCALAPPDATA", &tekst_sciezki(&lad))]);
+        let mut op = OpProsty::nowy();
+        op.windows = true;
+        op.env = env.clone();
+        op.strumien_odp
+            .push_back(Err(Blad::komunikat(Rodzaj::Hermes, "pierwotny blad")));
+        let mut logi = Vec::new();
+        let mut log_cb = |l: &str| loguj(&mut logi, l);
+        let mut przerwanie = || -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::System, "blad sprzatania")) };
+        let blad = pm(
+            "python",
+            &[],
+            "test",
+            &checkout,
+            &env,
+            &mut log_cb,
+            &mut przerwanie,
+            &mut op,
+        )
+        .unwrap_err();
+        assert!(blad.to_string().contains("pierwotny blad"), "{blad}");
     }
 }
