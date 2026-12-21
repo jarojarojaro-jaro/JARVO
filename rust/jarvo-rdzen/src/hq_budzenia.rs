@@ -18,11 +18,13 @@
 //! `_cron_mirror_message`) wpisany do sesji tematu jako wiadomość użytkownika `[Cron delivery: <nazwa rutyny>]\\n<tekst>`.
 //! `rutyna` rozpoznaje go; oś pokazuje go jako wiadomość agenta z nazwą rutyny (nie dymek właściciela).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
+use regex::Regex;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, Error as SqliteError, OpenFlags};
 use serde_json::{Map, Value};
@@ -69,6 +71,12 @@ pub const WYNIK: &str = r"^Result: (.*)$";
 pub const UWAGI: &str = r"^Review feedback: (.*)$";
 /// Wzór raportu rutyny (jak `RUTYNA` w Pythonie).
 pub const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
+
+static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
+    let wzor = WZOR.replace(r"\S", r"[^\s\x{1c}-\x{1f}]");
+    Regex::new(&format!("(?s){wzor}")).unwrap()
+});
+static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
 /// Tłumaczenia statusu i ton karty (jak `STATUSY` w Pythonie).
 pub const STATUSY: [(&str, (&str, &str)); 9] = [
@@ -146,11 +154,10 @@ pub struct RaportRutyny {
 }
 
 /// Zdarzenie kanbana w postaci potrzebnej do zbudowania wiadomości budzenia.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ZdarzenieBudzenia {
     pub kind: String,
-    pub podsumowanie: Option<String>,
-    pub powod: Option<String>,
+    pub payload: Map<String, Value>,
 }
 
 /// Jedno budzenie zebrane z kanban.db dla subskrypcji api_server.
@@ -191,39 +198,24 @@ pub enum RodzajSqlite {
     Pamiec,
 }
 
-/// Błąd zbierania budzeń: błąd SQLite, błąd wywołania zwrotnego z wiązania, błąd rdzenia albo zbyt duża liczba.
+/// Błąd zbierania budzeń: błąd SQLite, błąd rdzenia albo zbyt duża liczba.
 #[derive(Debug)]
-pub enum BladBudzenia<E> {
+pub enum BladBudzenia {
     Sqlite { rodzaj: RodzajSqlite, tekst: String },
-    Kursor(E),
     Rdzen(Blad),
     Overflow(String),
 }
 
-trait KodSqlite {
-    fn kod(self) -> i32;
-}
-
-impl KodSqlite for i32 {
-    fn kod(self) -> i32 {
-        self
-    }
-}
-
-impl KodSqlite for std::num::NonZero<i32> {
-    fn kod(self) -> i32 {
-        self.get()
-    }
-}
-
-impl<E> From<SqliteError> for BladBudzenia<E> {
+impl From<SqliteError> for BladBudzenia {
     fn from(blad: SqliteError) -> Self {
         match blad {
             SqliteError::SqliteFailure(blad_sqlite, komunikat) => {
-                let kod = blad_sqlite.extended_code.kod();
+                let kod = blad_sqlite.extended_code;
                 let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
-                let rodzaj = rodzaj_sqlite(kod & 0xff);
-                BladBudzenia::Sqlite { rodzaj, tekst }
+                BladBudzenia::Sqlite {
+                    rodzaj: rodzaj_sqlite(kod & 0xff),
+                    tekst,
+                }
             }
             inne => BladBudzenia::Sqlite {
                 rodzaj: RodzajSqlite::Operacyjny,
@@ -279,102 +271,11 @@ fn status_angielski(status: &str) -> &str {
         .unwrap_or(status)
 }
 
-struct DopasowanieWzoru {
-    task_id: String,
-    status: String,
-    tytul: String,
-    wykonawca: String,
-    tablica: String,
-    koniec: usize,
-}
-
-fn koniec_niespacjow(tekst: &str, start: usize) -> usize {
-    for (wzgledny, znak) in tekst[start..].char_indices() {
-        if system::py_isspace(znak) {
-            return start + wzgledny;
-        }
-    }
-    tekst.len()
-}
-
-/// Dopasowanie `WZOR` z `re.S` od początku tekstu: grupę tytułu bierzemy zachłannie (ostatni ważny
-/// `\nAssignee: @...\nBoard: ...`), grupę statusu leniwie (pierwszy `.` z kontynuacją `\nTitle: `).
-fn dopasuj_wzor(tekst: &str) -> Option<DopasowanieWzoru> {
-    const PREFIKS: &str = "[kanban] Task ";
-    const PO_TYTULE: &str = "\nTitle: ";
-    const PRZED_WYKONAWCA: &str = "\nAssignee: @";
-    const PRZED_TABLICA: &str = "\nBoard: ";
-
-    if !tekst.starts_with(PREFIKS) {
-        return None;
-    }
-    let po_task = PREFIKS.len();
-    let koniec_id = koniec_niespacjow(tekst, po_task);
-    if koniec_id == po_task {
-        return None;
-    }
-    let task_id = tekst[po_task..koniec_id].to_owned();
-    if tekst.as_bytes().get(koniec_id) != Some(&b' ') {
-        return None;
-    }
-    let poczatek_statusu = koniec_id + 1;
-
-    let mut pozycja_kropki = None;
-    for (wzgledny, znak) in tekst[poczatek_statusu..].char_indices() {
-        let pozycja = poczatek_statusu + wzgledny;
-        if znak == '.' && pozycja > poczatek_statusu && tekst[pozycja + 1..].starts_with(PO_TYTULE) {
-            pozycja_kropki = Some(pozycja);
-            break;
-        }
-    }
-    let kropka = pozycja_kropki?;
-    let status = tekst[poczatek_statusu..kropka].to_owned();
-    let po_tytule = kropka + 1 + PO_TYTULE.len();
-
-    let mut szukaj_do = tekst.len();
-    let mut dopasowanie_ogona = None;
-    while let Some(pozycja) = tekst[..szukaj_do].rfind(PRZED_WYKONAWCA) {
-        if pozycja < po_tytule {
-            break;
-        }
-        let poczatek_wykonawcy = pozycja + PRZED_WYKONAWCA.len();
-        let koniec_wykonawcy = koniec_niespacjow(tekst, poczatek_wykonawcy);
-        if koniec_wykonawcy > poczatek_wykonawcy && tekst[koniec_wykonawcy..].starts_with(PRZED_TABLICA) {
-            let poczatek_tablicy = koniec_wykonawcy + PRZED_TABLICA.len();
-            let koniec_tablicy = koniec_niespacjow(tekst, poczatek_tablicy);
-            if koniec_tablicy > poczatek_tablicy {
-                dopasowanie_ogona = Some((
-                    pozycja,
-                    poczatek_wykonawcy,
-                    koniec_wykonawcy,
-                    poczatek_tablicy,
-                    koniec_tablicy,
-                ));
-                break;
-            }
-        }
-        if pozycja == 0 {
-            break;
-        }
-        szukaj_do = pozycja;
-    }
-    let (pozycja_tytulu, poczatek_wykonawcy, koniec_wykonawcy, poczatek_tablicy, koniec_tablicy) = dopasowanie_ogona?;
-    Some(DopasowanieWzoru {
-        task_id,
-        status,
-        tytul: tekst[po_tytule..pozycja_tytulu].to_owned(),
-        wykonawca: tekst[poczatek_wykonawcy..koniec_wykonawcy].to_owned(),
-        tablica: tekst[poczatek_tablicy..koniec_tablicy].to_owned(),
-        koniec: koniec_tablicy,
-    })
-}
-
 /// Pierwsza linia po pozycji `od` zaczynająca się od `prefiks` (wzór `^<prefiks>(.*)$` z re.M).
 fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str> {
     let mut pozycja = od;
     if pozycja > 0 && tekst.as_bytes().get(pozycja - 1) != Some(&b'\n') {
-        let wzgledna = tekst[pozycja..].find('\n')?;
-        pozycja += wzgledna + 1;
+        pozycja += tekst[pozycja..].find('\n')? + 1;
     }
     loop {
         if tekst[pozycja..].starts_with(prefiks) {
@@ -382,28 +283,32 @@ fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str>
             let koniec = reszta.find('\n').unwrap_or(reszta.len());
             return Some(&reszta[..koniec]);
         }
-        let wzgledna = tekst[pozycja..].find('\n')?;
-        pozycja += wzgledna + 1;
+        pozycja += tekst[pozycja..].find('\n')? + 1;
     }
 }
 
 /// `{task_id, status, status_pl, status_en, ton, tytul, wykonawca, tablica, wynik?, uwagi?}` albo None.
 pub fn parsuj(tekst: &str) -> Option<Budzenie> {
-    let wzor = dopasuj_wzor(tekst)?;
-    let (status_pl, ton) = status_polski(&wzor.status);
-    let status_en = status_angielski(&wzor.status).to_owned();
-    let status_pl = status_pl.to_owned();
-    let wynik = znajdz_linie(tekst, wzor.koniec, "Result: ").map(|s| system::py_strip(s).to_owned());
-    let uwagi = znajdz_linie(tekst, wzor.koniec, "Review feedback: ").map(|s| system::py_strip(s).to_owned());
+    let m = WZOR_RE.captures(tekst)?;
+    let grupa = |i: usize| m.get(i).map_or("", |g| g.as_str());
+    let task_id = grupa(1);
+    let status = grupa(2);
+    let tytul = grupa(3);
+    let wykonawca = grupa(4);
+    let tablica = grupa(5);
+    let (status_pl, ton) = status_polski(status);
+    let koniec = m.get(0)?.end();
+    let wynik = znajdz_linie(tekst, koniec, "Result: ").map(|s| system::py_strip(s).to_owned());
+    let uwagi = znajdz_linie(tekst, koniec, "Review feedback: ").map(|s| system::py_strip(s).to_owned());
     Some(Budzenie {
-        task_id: wzor.task_id,
-        status: wzor.status,
-        status_pl,
-        status_en,
+        task_id: task_id.to_owned(),
+        status: status.to_owned(),
+        status_pl: status_pl.to_owned(),
+        status_en: status_angielski(status).to_owned(),
         ton: ton.to_owned(),
-        tytul: system::py_strip(&wzor.tytul).to_owned(),
-        wykonawca: wzor.wykonawca,
-        tablica: wzor.tablica,
+        tytul: system::py_strip(tytul).to_owned(),
+        wykonawca: wykonawca.to_owned(),
+        tablica: tablica.to_owned(),
         wynik,
         uwagi,
     })
@@ -411,36 +316,12 @@ pub fn parsuj(tekst: &str) -> Option<Budzenie> {
 
 /// Raport rutyny w sesji (lustro dostarczenia crona): `{nazwa, tekst}` albo None.
 pub fn rutyna(tekst: &str) -> Option<RaportRutyny> {
-    const PREFIKS: &str = "[Cron delivery: ";
-    if !tekst.starts_with(PREFIKS) {
-        return None;
-    }
-    let poczatek = PREFIKS.len();
-    let reszta = &tekst[poczatek..];
-    let mut liczba = 0usize;
-    let mut koniec_grupy = 0usize;
-    let mut za_duzo = false;
-    for (wzgledny, znak) in reszta.char_indices() {
-        if znak == ']' || znak == '\n' {
-            break;
-        }
-        liczba += 1;
-        if liczba > 200 {
-            za_duzo = true;
-            break;
-        }
-        koniec_grupy = wzgledny + znak.len_utf8();
-    }
-    if za_duzo || liczba == 0 || !reszta[koniec_grupy..].starts_with(']') {
-        return None;
-    }
-    let mut koniec = poczatek + koniec_grupy + 1;
-    if tekst.as_bytes().get(koniec) == Some(&b'\n') {
-        koniec += 1;
-    }
+    let m = RUTYNA_RE.captures(tekst)?;
+    let calosc = m.get(0)?;
+    let nazwa = m.get(1)?;
     Some(RaportRutyny {
-        nazwa: system::py_strip(&tekst[poczatek..poczatek + koniec_grupy]).to_owned(),
-        tekst: system::py_strip(&tekst[koniec..]).to_owned(),
+        nazwa: system::py_strip(nazwa.as_str()).to_owned(),
+        tekst: system::py_strip(&tekst[calosc.end()..]).to_owned(),
     })
 }
 
@@ -452,12 +333,10 @@ fn czy_koniec_linii(znak: char) -> bool {
 }
 
 fn pierwsza_linia_splitlines(tekst: &str) -> &str {
-    for (pozycja, znak) in tekst.char_indices() {
-        if czy_koniec_linii(znak) {
-            return &tekst[..pozycja];
-        }
+    match tekst.char_indices().find(|&(_, znak)| czy_koniec_linii(znak)) {
+        Some((pozycja, _)) => &tekst[..pozycja],
+        None => tekst,
     }
-    tekst
 }
 
 /// `tekst[:limit]` z Pythona (limit None: cały napis, ujemny liczy od końca).
@@ -487,64 +366,65 @@ pub fn pierwsza_linia(tekst: &str, limit: Option<i64>) -> String {
 pub fn formatuj_budzenie(
     task_id: &str,
     zdarzenia: &[ZdarzenieBudzenia],
-    title: Option<&str>,
-    assignee: Option<&str>,
-    board: Option<&str>,
-    task_result: Option<&str>,
+    title: &str,
+    assignee: &str,
+    board: &str,
+    task_result: &str,
 ) -> String {
     let rodzaje: HashSet<&str> = zdarzenia
         .iter()
         .map(|z| z.kind.as_str())
         .filter(|kind| opis_zdarzenia(kind).is_some())
         .collect();
-    let opisy: Vec<&str> = ZDARZENIA_BUDZENIA
+    let status = ZDARZENIA_BUDZENIA
         .iter()
         .filter(|kind| rodzaje.contains(**kind))
         .filter_map(|kind| opis_zdarzenia(kind))
-        .collect();
-    let status = if opisy.is_empty() {
+        .collect::<Vec<_>>()
+        .join("; ");
+    let status = if status.is_empty() {
         "status changed".to_owned()
     } else {
-        opisy.join("; ")
+        status
     };
 
     let mut wynik = String::new();
     let mut uwagi = String::new();
     for zdarzenie in zdarzenia {
-        if (zdarzenie.kind == "completed" || zdarzenie.kind == "review_requested")
-            && let Some(podsumowanie) = &zdarzenie.podsumowanie
-        {
-            wynik = pierwsza_linia(podsumowanie, Some(200));
-        }
-        if zdarzenie.kind == "completed"
-            && zdarzenie.podsumowanie.is_none()
-            && let Some(wynik_zadania) = task_result
-        {
-            wynik = pierwsza_linia(wynik_zadania, Some(160));
-        }
-        if zdarzenie.kind == "changes_requested"
-            && let Some(powod) = &zdarzenie.powod
-        {
-            let slowa: Vec<&str> = system::py_split(powod).collect();
-            uwagi = przytnij(&slowa.join(" "), Some(160));
+        match zdarzenie.kind.as_str() {
+            "completed" | "review_requested" => {
+                if let Some(podsumowanie) = zdarzenie.payload.get("summary").filter(|v| manifest::prawdziwa(v)) {
+                    wynik = pierwsza_linia(&manifest::tekst_pythona(podsumowanie), Some(200));
+                } else if zdarzenie.kind == "completed" && !task_result.is_empty() {
+                    wynik = pierwsza_linia(task_result, Some(160));
+                }
+            }
+            "changes_requested" => {
+                if let Some(powod) = zdarzenie.payload.get("reason").filter(|v| manifest::prawdziwa(v)) {
+                    let powod = manifest::tekst_pythona(powod);
+                    let slowa: Vec<&str> = system::py_split(&powod).collect();
+                    uwagi = przytnij(&slowa.join(" "), Some(160));
+                }
+            }
+            _ => {}
         }
     }
 
-    let tytul_baza = title.unwrap_or(task_id);
-    let tytul_obciety = system::py_strip(tytul_baza);
-    let tytul_zrodlo = if tytul_obciety.is_empty() {
+    let tytul_zrodlo = if title.is_empty() { task_id } else { title };
+    let tytul_obciety = system::py_strip(tytul_zrodlo);
+    let tytul_baza = if tytul_obciety.is_empty() {
         task_id
     } else {
         tytul_obciety
     };
-    let tytul = przytnij(tytul_zrodlo, Some(120));
-    let wykonawca_obciety = system::py_strip(assignee.unwrap_or(""));
+    let tytul = przytnij(tytul_baza, Some(120));
+    let wykonawca_obciety = system::py_strip(assignee);
     let wykonawca = if wykonawca_obciety.is_empty() {
         "unassigned"
     } else {
         wykonawca_obciety
     };
-    let board_tekst = board.unwrap_or("default");
+    let board_tekst = if board.is_empty() { "default" } else { board };
 
     let mut linie = vec![
         format!("[kanban] Task {task_id} {status}."),
@@ -563,7 +443,7 @@ pub fn formatuj_budzenie(
     linie.join("\n")
 }
 
-fn jest_zajety<E>(blad: &BladBudzenia<E>) -> bool {
+fn jest_zajety(blad: &BladBudzenia) -> bool {
     matches!(
         blad,
         BladBudzenia::Sqlite {
@@ -581,10 +461,10 @@ fn opoznienie_busy(numer: usize) -> u64 {
 }
 
 /// Ponawia operację przy SQLITE_BUSY przez 2 s (jak timeout=2.0 sqlite3), z przerwaniem sygnałem.
-pub fn ponawiaj<E, T>(
+pub fn ponawiaj<T>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    mut proba: impl FnMut() -> Result<T, BladBudzenia<E>>,
-) -> Result<T, BladBudzenia<E>> {
+    mut proba: impl FnMut() -> Result<T, BladBudzenia>,
+) -> Result<T, BladBudzenia> {
     const LIMIT_MS: u64 = 2000;
     let mut suma_ms: u64 = 0;
     let mut numer: usize = 0;
@@ -609,148 +489,17 @@ pub fn ponawiaj<E, T>(
     }
 }
 
-#[derive(Debug, Clone)]
-pub enum SqlWartosc {
-    Null,
-    Integer(i64),
-    Real(f64),
-    Tekst(Vec<u8>),
-    Blob(Vec<u8>),
-}
-
-impl SqlWartosc {
-    fn z_ref(wartosc: ValueRef<'_>) -> Self {
-        match wartosc {
-            ValueRef::Null => SqlWartosc::Null,
-            ValueRef::Integer(i) => SqlWartosc::Integer(i),
-            ValueRef::Real(f) => SqlWartosc::Real(f),
-            ValueRef::Text(b) => SqlWartosc::Tekst(b.to_vec()),
-            ValueRef::Blob(b) => SqlWartosc::Blob(b.to_vec()),
+fn sprawdz_tekst(wartosc: ValueRef<'_>, kolumna: &str) -> Result<(), BladBudzenia> {
+    if let ValueRef::Text(bajty) = wartosc {
+        if std::str::from_utf8(bajty).is_err() {
+            return Err(blad_tekstu(kolumna, bajty));
         }
     }
-
-    fn sprawdz_tekst<E>(&self, kolumna: &str) -> Result<(), BladBudzenia<E>> {
-        if let SqlWartosc::Tekst(bajty) = self {
-            std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
-        }
-        Ok(())
-    }
-
-    fn prawdziwa(&self) -> bool {
-        match self {
-            SqlWartosc::Null => false,
-            SqlWartosc::Integer(i) => *i != 0,
-            SqlWartosc::Real(f) => *f != 0.0,
-            SqlWartosc::Tekst(b) | SqlWartosc::Blob(b) => !b.is_empty(),
-        }
-    }
-
-    fn na_napis<E>(&self, kolumna: &str) -> Result<String, BladBudzenia<E>> {
-        match self {
-            SqlWartosc::Null => Ok(String::new()),
-            SqlWartosc::Integer(i) => Ok(if *i == 0 { String::new() } else { i.to_string() }),
-            SqlWartosc::Real(f) => Ok(if *f == 0.0 { String::new() } else { napis_float(*f) }),
-            SqlWartosc::Tekst(bajty) => {
-                let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
-                Ok(tekst.to_owned())
-            }
-            SqlWartosc::Blob(bajty) => Ok(if bajty.is_empty() {
-                String::new()
-            } else {
-                napis_bytes(bajty)
-            }),
-        }
-    }
-
-    /// `str(x or "")` po sprawdzeniu UTF-8 (tekst jest już poprawny, więc nigdy nie zwraca błędu).
-    fn na_napis_bez_bledow(&self) -> String {
-        match self {
-            SqlWartosc::Null => String::new(),
-            SqlWartosc::Integer(i) => {
-                if *i == 0 {
-                    String::new()
-                } else {
-                    i.to_string()
-                }
-            }
-            SqlWartosc::Real(f) => {
-                if *f == 0.0 {
-                    String::new()
-                } else {
-                    napis_float(*f)
-                }
-            }
-            SqlWartosc::Tekst(bajty) => String::from_utf8_lossy(bajty).into_owned(),
-            SqlWartosc::Blob(bajty) => {
-                if bajty.is_empty() {
-                    String::new()
-                } else {
-                    napis_bytes(bajty)
-                }
-            }
-        }
-    }
-
-    fn na_int<E>(&self, kolumna: &str) -> Result<i64, BladBudzenia<E>> {
-        match self {
-            SqlWartosc::Null => Ok(0),
-            SqlWartosc::Integer(i) => Ok(*i),
-            SqlWartosc::Real(f) => {
-                if f.is_nan() {
-                    return Err(BladBudzenia::Rdzen(Blad::komunikat(
-                        Rodzaj::ZlaWartosc,
-                        "cannot convert float NaN to integer",
-                    )));
-                }
-                if f.is_infinite() {
-                    return Err(BladBudzenia::Overflow(
-                        "cannot convert float infinity to integer".to_owned(),
-                    ));
-                }
-                let obcieta = f.trunc();
-                if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&obcieta) {
-                    return Err(BladBudzenia::Overflow(
-                        "Python int too large to convert to SQLite INTEGER".to_owned(),
-                    ));
-                }
-                Ok(obcieta as i64)
-            }
-            SqlWartosc::Tekst(bajty) => {
-                let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
-                if tekst.is_empty() {
-                    return Ok(0);
-                }
-                parsuj_int(tekst).map_err(|blad| blad_int(blad, system::repr_napisu(tekst)))
-            }
-            SqlWartosc::Blob(bajty) => {
-                if bajty.is_empty() {
-                    return Ok(0);
-                }
-                parsuj_int_bytes(bajty).map_err(|blad| blad_int(blad, napis_bytes(bajty)))
-            }
-        }
-    }
-
-    /// `int(x)` bez domyślnego zera (id zdarzenia): `None`, pusty tekst i pusty BLOB to błąd jak w Pythonie.
-    fn na_int_id<E>(&self, kolumna: &str) -> Result<i64, BladBudzenia<E>> {
-        match self {
-            SqlWartosc::Null => Err(BladBudzenia::Rdzen(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
-            ))),
-            SqlWartosc::Integer(i) => Ok(*i),
-            SqlWartosc::Real(_) => self.na_int(kolumna),
-            SqlWartosc::Tekst(bajty) => {
-                let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
-                parsuj_int(tekst).map_err(|blad| blad_int(blad, system::repr_napisu(tekst)))
-            }
-            SqlWartosc::Blob(bajty) => parsuj_int_bytes(bajty).map_err(|blad| blad_int(blad, napis_bytes(bajty))),
-        }
-    }
+    Ok(())
 }
 
 /// Tekst błędu CPython dla niepoprawnego UTF-8 w kolumnie SQLite: C-string kończy się na pierwszym zerze,
-/// a każdy bajt od 0x80 w górę zastępuje U+FFFD (sprawdzone na Pythonie 3.12 i 3.14).
+/// a każdy bajt od 0x80 w górę zastępuje U+FFFD.
 fn tekst_nieutf8(bajty: &[u8]) -> String {
     let koniec = bajty.iter().position(|&b| b == 0).unwrap_or(bajty.len());
     let mut wynik = String::new();
@@ -764,7 +513,7 @@ fn tekst_nieutf8(bajty: &[u8]) -> String {
     wynik
 }
 
-fn blad_tekstu<E>(kolumna: &str, bajty: &[u8]) -> BladBudzenia<E> {
+fn blad_tekstu(kolumna: &str, bajty: &[u8]) -> BladBudzenia {
     BladBudzenia::Sqlite {
         rodzaj: RodzajSqlite::Operacyjny,
         tekst: format!(
@@ -811,231 +560,171 @@ fn napis_bytes(bajty: &[u8]) -> String {
     wynik
 }
 
-enum BladInt {
-    Zly,
-    ZaDuzy,
-}
-
-fn blad_int<E>(blad: BladInt, zapis: String) -> BladBudzenia<E> {
-    match blad {
-        BladInt::Zly => BladBudzenia::Rdzen(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("invalid literal for int() with base 10: {zapis}"),
-        )),
-        BladInt::ZaDuzy => BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned()),
-    }
-}
-
-fn parsuj_int(tekst: &str) -> Result<i64, BladInt> {
-    let obciety = system::py_strip(tekst);
-    parsuj_int_znaki(obciety.chars())
-}
-
-fn parsuj_int_bytes(bajty: &[u8]) -> Result<i64, BladInt> {
-    let odstep = |b: &u8| matches!(*b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
-    let start = bajty.iter().position(|b| !odstep(b)).unwrap_or(bajty.len());
-    let koniec = bajty.iter().rposition(|b| !odstep(b)).map_or(start, |i| i + 1);
-    let kawalek = &bajty[start..koniec];
-    if kawalek.is_empty() {
-        return Err(BladInt::Zly);
-    }
-    let mut znaki = Vec::with_capacity(kawalek.len());
-    for &bajt in kawalek {
-        if bajt.is_ascii() {
-            znaki.push(bajt as char);
-        } else {
-            return Err(BladInt::Zly);
-        }
-    }
-    parsuj_int_znaki(znaki.into_iter())
-}
-
-fn parsuj_int_znaki<I: Iterator<Item = char>>(znaki: I) -> Result<i64, BladInt> {
-    let mut iter = znaki.peekable();
-    let mut ujemny = false;
-    match iter.peek().copied() {
-        Some('+') => {
-            iter.next();
-        }
-        Some('-') => {
-            ujemny = true;
-            iter.next();
-        }
-        _ => {}
-    }
-    let mut cyfry = String::new();
-    let mut poprzedni_digit = false;
-    let mut jakakolwiek = false;
-    for znak in iter {
-        if znak == '_' {
-            if !poprzedni_digit {
-                return Err(BladInt::Zly);
+fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudzenia> {
+    Ok(match wartosc {
+        ValueRef::Null => String::new(),
+        ValueRef::Integer(i) => {
+            if i == 0 {
+                String::new()
+            } else {
+                i.to_string()
             }
-            poprzedni_digit = false;
-            continue;
         }
-        if znak.is_ascii_digit() {
-            cyfry.push(znak);
-            jakakolwiek = true;
-            poprzedni_digit = true;
-        } else {
-            return Err(BladInt::Zly);
+        ValueRef::Real(f) => {
+            if f == 0.0 {
+                String::new()
+            } else {
+                napis_float(f)
+            }
         }
-    }
-    if !jakakolwiek || !poprzedni_digit {
-        return Err(BladInt::Zly);
+        ValueRef::Text(bajty) => std::str::from_utf8(bajty)
+            .map_err(|_| blad_tekstu(kolumna, bajty))?
+            .to_owned(),
+        ValueRef::Blob(bajty) => {
+            if bajty.is_empty() {
+                String::new()
+            } else {
+                napis_bytes(bajty)
+            }
+        }
+    })
+}
+
+fn zla_wartosc_int(zapis: &str) -> BladBudzenia {
+    BladBudzenia::Rdzen(Blad::komunikat(
+        Rodzaj::ZlaWartosc,
+        format!("invalid literal for int() with base 10: {zapis}"),
+    ))
+}
+
+fn parsuj_int(tekst: &str, zapis: &str) -> Result<i64, BladBudzenia> {
+    let tekst = system::py_strip(tekst);
+    let (ujemny, reszta) = match tekst.strip_prefix('-') {
+        Some(reszta) => (true, reszta),
+        None => (false, tekst.strip_prefix('+').unwrap_or(tekst)),
+    };
+    if reszta.is_empty() {
+        return Err(zla_wartosc_int(zapis));
     }
     let mut wartosc: i128 = 0;
-    for znak in cyfry.chars() {
-        let cyfra = i128::from(znak as u8 - b'0');
+    let mut cyfra_przed = false;
+    for znak in reszta.chars() {
+        if znak == '_' {
+            if !cyfra_przed {
+                return Err(zla_wartosc_int(zapis));
+            }
+            cyfra_przed = false;
+            continue;
+        }
+        if !znak.is_ascii_digit() {
+            return Err(zla_wartosc_int(zapis));
+        }
         wartosc = wartosc
             .checked_mul(10)
-            .and_then(|w| w.checked_add(cyfra))
-            .ok_or(BladInt::ZaDuzy)?;
+            .and_then(|w| w.checked_add(i128::from(znak as u8 - b'0')))
+            .ok_or_else(|| BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned()))?;
+        cyfra_przed = true;
+    }
+    if !cyfra_przed {
+        return Err(zla_wartosc_int(zapis));
     }
     if ujemny {
         wartosc = -wartosc;
     }
     if wartosc < i128::from(i64::MIN) || wartosc > i128::from(i64::MAX) {
-        return Err(BladInt::ZaDuzy);
+        return Err(BladBudzenia::Overflow(
+            "Python int too large to convert to SQLite INTEGER".to_owned(),
+        ));
     }
     Ok(wartosc as i64)
 }
 
-#[derive(Debug)]
-struct Subskrypcja {
-    task_id: SqlWartosc,
-    chat_id: SqlWartosc,
-    thread_id: SqlWartosc,
-    notifier_profile: SqlWartosc,
-    delivery_mode: SqlWartosc,
-    last_event_id: SqlWartosc,
+fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Result<i64, BladBudzenia> {
+    let prawdziwa = match &wartosc {
+        ValueRef::Null => false,
+        ValueRef::Integer(i) => *i != 0,
+        ValueRef::Real(f) => *f != 0.0,
+        ValueRef::Text(bajty) | ValueRef::Blob(bajty) => !bajty.is_empty(),
+    };
+    if domyslne_zero && !prawdziwa {
+        return Ok(0);
+    }
+    match wartosc {
+        ValueRef::Null => Err(BladBudzenia::Rdzen(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+        ))),
+        ValueRef::Integer(i) => Ok(i),
+        ValueRef::Real(f) => {
+            if f.is_nan() {
+                return Err(BladBudzenia::Rdzen(Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    "cannot convert float NaN to integer",
+                )));
+            }
+            if f.is_infinite() {
+                return Err(BladBudzenia::Overflow("cannot convert float infinity to integer".to_owned()));
+            }
+            let obcieta = f.trunc();
+            if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&obcieta) {
+                return Err(BladBudzenia::Overflow(
+                    "Python int too large to convert to SQLite INTEGER".to_owned(),
+                ));
+            }
+            Ok(obcieta as i64)
+        }
+        ValueRef::Text(bajty) => {
+            let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
+            parsuj_int(tekst, &system::repr_napisu(tekst))
+        }
+        ValueRef::Blob(bajty) => match std::str::from_utf8(bajty) {
+            Ok(tekst) => parsuj_int(tekst, &napis_bytes(bajty)),
+            Err(_) => Err(zla_wartosc_int(&napis_bytes(bajty))),
+        },
+    }
 }
 
-#[derive(Debug)]
-struct WierszZdarzenia {
-    id: SqlWartosc,
-    kind: SqlWartosc,
-    payload: SqlWartosc,
-}
-
-#[derive(Debug)]
-struct WierszZadania {
-    title: SqlWartosc,
-    assignee: SqlWartosc,
-    result: SqlWartosc,
-}
-
-/// Źródło bazy kanbana: ścieżka (rdzeń sprawdza plik i otwiera go) albo URI `file:...?mode=ro` (wiązanie Pythona).
-#[derive(Debug)]
-pub enum ZrodloBazy<'a> {
-    Sciezka(&'a Path),
-    Uri(&'a str),
-}
-
-/// Zdarzenie z `task_events` przekazane do formatowania (payload po `json.loads` albo pusty słownik).
-#[derive(Debug)]
-pub struct ZdarzenieDane<P> {
-    pub id: i64,
-    pub kind: String,
-    pub payload: P,
-}
-
-/// Kolumny `title`, `assignee`, `result` z `tasks` jako surowe wartości SQLite (wiązanie zamienia je jak Python).
-#[derive(Debug)]
-pub struct ZadanieDane {
-    pub title: SqlWartosc,
-    pub assignee: SqlWartosc,
-    pub result: SqlWartosc,
-}
-
-/// Jedno budzenie z bazy z tekstem i rodzajami zwróconymi przez formatowanie.
-#[derive(Debug)]
-pub struct WynikBudzenia<K, T, Z> {
-    pub klucz: K,
-    pub task_id: String,
-    pub chat_id: String,
-    pub agent: String,
-    pub kursor: i64,
-    pub tekst: T,
-    pub zdarzenia: Vec<Z>,
-}
-
-type ZwrotLiczba<'a, E> = &'a mut dyn FnMut() -> Result<usize, BladBudzenia<E>>;
-type ZwrotParametry<'a, E> = &'a mut dyn FnMut() -> Result<Vec<String>, BladBudzenia<E>>;
-type ZwrotTekstSql<'a, E> = &'a mut dyn FnMut(&SqlWartosc, &str) -> Result<String, BladBudzenia<E>>;
-type ZwrotIntSql<'a, E> = &'a mut dyn FnMut(&SqlWartosc, &str, bool) -> Result<i64, BladBudzenia<E>>;
-type ZwrotKlucz<'a, E, K> = &'a mut dyn FnMut(&str, &str) -> Result<K, BladBudzenia<E>>;
-type ZwrotKursory<'a, E, K> = &'a mut dyn FnMut(&K) -> Result<i64, BladBudzenia<E>>;
-type ZwrotJson<'a, E, P> = &'a mut dyn FnMut(Option<&str>) -> Result<P, BladBudzenia<E>>;
-type ZwrotFormatuj<'a, E, P, T, Z> =
-    &'a mut dyn FnMut(&str, &[ZdarzenieDane<P>], Option<&ZadanieDane>) -> Result<(T, Vec<Z>), BladBudzenia<E>>;
-
-/// Operacje zależne od języka wołającego (Python w wiązaniu albo domyślne w rdzeniu).
-pub struct ZrodlaBudzenia<'a, E, P, T, Z, K> {
-    pub liczba_zdarzen: ZwrotLiczba<'a, E>,
-    pub parametry_zdarzen: ZwrotParametry<'a, E>,
-    pub tekst_sql: ZwrotTekstSql<'a, E>,
-    pub int_sql: ZwrotIntSql<'a, E>,
-    pub klucz: ZwrotKlucz<'a, E, K>,
-    pub kursory: ZwrotKursory<'a, E, K>,
-    pub json: ZwrotJson<'a, E, P>,
-    pub formatuj: ZwrotFormatuj<'a, E, P, T, Z>,
-}
-
-impl<E, P, T, Z, K> std::fmt::Debug for ZrodlaBudzenia<'_, E, P, T, Z, K> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ZrodlaBudzenia").finish_non_exhaustive()
+fn parsuj_payload(tekst: &str) -> Map<String, Value> {
+    match serde_json::from_str::<Value>(tekst) {
+        Ok(Value::Object(mapa)) => mapa,
+        _ => Map::new(),
     }
 }
 
 fn nazwy_kolumn(stmt: &rusqlite::Statement<'_>) -> rusqlite::Result<Vec<String>> {
     let mut wynik = Vec::with_capacity(stmt.column_count());
     for i in 0..stmt.column_count() {
-        wynik.push(stmt.column_name(i).map(|s| s.to_string())?);
+        wynik.push(stmt.column_name(i)?.to_owned());
     }
     Ok(wynik)
 }
 
-/// Nowe zdarzenia budzenia kanbana z operacjami języka wołającego (Python w wiązaniu).
-pub fn zbierz_budzenia_ogolne<E, P, T, Z, K>(
-    zrodlo: ZrodloBazy<'_>,
-    zrodla: &mut ZrodlaBudzenia<'_, E, P, T, Z, K>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<WynikBudzenia<K, T, Z>>, BladBudzenia<E>> {
-    let liczba_zdarzen = &mut *zrodla.liczba_zdarzen;
-    let parametry_zdarzen = &mut *zrodla.parametry_zdarzen;
-    let tekst_sql = &mut *zrodla.tekst_sql;
-    let int_sql = &mut *zrodla.int_sql;
-    let cb_klucz = &mut *zrodla.klucz;
-    let kursory = &mut *zrodla.kursory;
-    let json = &mut *zrodla.json;
-    let formatuj = &mut *zrodla.formatuj;
+struct Subskrypcja {
+    task_id: String,
+    chat_id: String,
+    notifier_profile: String,
+    last_event_id: i64,
+}
 
-    let conn = match zrodlo {
-        ZrodloBazy::Sciezka(kanban_db) => {
-            let p = system::pathlib(kanban_db.as_os_str());
-            if !p.is_file() {
-                return Ok(Vec::new());
-            }
-            let prawdziwa: PathBuf =
-                system::realpath(p.as_os_str()).map_err(|e| BladBudzenia::Rdzen(Blad::bez_sciezki(e)))?;
-            ponawiaj(przerwanie, || {
-                Connection::open_with_flags(&prawdziwa, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(BladBudzenia::from)
-            })?
-        }
-        ZrodloBazy::Uri(uri) => ponawiaj(przerwanie, || {
-            Connection::open_with_flags(
-                Path::new(uri),
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-            )
-            .map_err(BladBudzenia::from)
-        })?,
-    };
+/// Nowe zdarzenia budzenia kanbana dla subskrypcji `api_server` (tylko odczyt `kanban.db`).
+pub fn zbierz_budzenia(
+    kanban_db: &Path,
+    kursory: &HashMap<String, i64>,
+    board: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<BudzenieKanbana>, BladBudzenia> {
+    let p = system::pathlib(kanban_db.as_os_str());
+    if !p.is_file() {
+        return Ok(Vec::new());
+    }
+    let prawdziwa = system::realpath(p.as_os_str()).map_err(|e| BladBudzenia::Rdzen(Blad::bez_sciezki(e)))?;
+    let conn = ponawiaj(przerwanie, || {
+        Connection::open_with_flags(&prawdziwa, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(BladBudzenia::from)
+    })?;
     conn.busy_timeout(Duration::ZERO).map_err(BladBudzenia::from)?;
     ponawiaj(przerwanie, || conn.execute_batch("BEGIN").map_err(BladBudzenia::from))?;
 
-    let istnieje = ponawiaj(przerwanie, || -> Result<bool, BladBudzenia<E>> {
+    let istnieje = ponawiaj(przerwanie, || -> Result<bool, BladBudzenia> {
         let mut stmt = conn.prepare("SELECT 1 FROM sqlite_master WHERE name='kanban_notify_subs'")?;
         let mut rows = stmt.query([])?;
         Ok(rows.next()?.is_some())
@@ -1044,286 +733,111 @@ pub fn zbierz_budzenia_ogolne<E, P, T, Z, K>(
         return Ok(Vec::new());
     }
 
-    let (nazwy_subs, subs) = ponawiaj(
-        przerwanie,
-        || -> Result<(Vec<String>, Vec<Subskrypcja>), BladBudzenia<E>> {
-            let mut stmt = conn.prepare(
-                "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id \
+    let subs = ponawiaj(przerwanie, || -> Result<Vec<Subskrypcja>, BladBudzenia> {
+        let mut stmt = conn.prepare(
+            "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id \
              FROM kanban_notify_subs \
              WHERE LOWER(platform) = 'api_server' AND delivery_mode IN ('notify+wake', 'wake') \
              ORDER BY created_at ASC, task_id ASC",
-            )?;
-            let nazwy = nazwy_kolumn(&stmt)?;
-            let mut rows = stmt.query([])?;
-            let mut wynik = Vec::new();
-            while let Some(row) = rows.next()? {
-                wynik.push(Subskrypcja {
-                    task_id: SqlWartosc::z_ref(row.get_ref(0)?),
-                    chat_id: SqlWartosc::z_ref(row.get_ref(1)?),
-                    thread_id: SqlWartosc::z_ref(row.get_ref(2)?),
-                    notifier_profile: SqlWartosc::z_ref(row.get_ref(3)?),
-                    delivery_mode: SqlWartosc::z_ref(row.get_ref(4)?),
-                    last_event_id: SqlWartosc::z_ref(row.get_ref(5)?),
-                });
+        )?;
+        let nazwy = nazwy_kolumn(&stmt)?;
+        let mut rows = stmt.query([])?;
+        let mut wynik = Vec::new();
+        while let Some(row) = rows.next()? {
+            for i in 0..5 {
+                sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
             }
-            Ok((nazwy, wynik))
-        },
-    )?;
+            wynik.push(Subskrypcja {
+                task_id: napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
+                chat_id: napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
+                notifier_profile: napis_z_sql(row.get_ref(3)?, &nazwy[3])?,
+                last_event_id: int_z_sql(row.get_ref(5)?, &nazwy[5], true)?,
+            });
+        }
+        Ok(wynik)
+    })?;
     if subs.is_empty() {
         return Ok(Vec::new());
     }
-    for sub in &subs {
-        sub.task_id.sprawdz_tekst(&nazwy_subs[0])?;
-        sub.chat_id.sprawdz_tekst(&nazwy_subs[1])?;
-        sub.thread_id.sprawdz_tekst(&nazwy_subs[2])?;
-        sub.notifier_profile.sprawdz_tekst(&nazwy_subs[3])?;
-        sub.delivery_mode.sprawdz_tekst(&nazwy_subs[4])?;
-        sub.last_event_id.sprawdz_tekst(&nazwy_subs[5])?;
-    }
-    let liczba_miejsc = liczba_zdarzen()?;
-    let miejsca = vec!["?"; liczba_miejsc].join(",");
 
+    let miejsca = vec!["?"; ZDARZENIA_BUDZENIA.len()].join(",");
     let mut out = Vec::new();
     for sub in subs {
-        let task_id = tekst_sql(&sub.task_id, &nazwy_subs[0])?;
-        let chat_id = tekst_sql(&sub.chat_id, &nazwy_subs[1])?;
-        if task_id.is_empty() || chat_id.is_empty() {
+        if sub.task_id.is_empty() || sub.chat_id.is_empty() {
             continue;
         }
-        let klucz = cb_klucz(&task_id, &chat_id)?;
-        let z_bazy = if sub.last_event_id.prawdziwa() {
-            int_sql(&sub.last_event_id, &nazwy_subs[5], true)?
-        } else {
-            0
-        };
-        let z_kursorow = kursory(&klucz)?;
-        let kursor_od = z_bazy.max(z_kursorow);
-        let parametry = parametry_zdarzen()?;
+        let klucz = format!("{board}:{}:{}", sub.task_id, sub.chat_id);
+        let kursor_od = sub.last_event_id.max(*kursory.get(&klucz).unwrap_or(&0));
         let sql = format!(
             "SELECT id, kind, payload FROM task_events \
              WHERE task_id = ? AND id > ? AND kind IN ({miejsca}) ORDER BY id ASC"
         );
-        let (nazwy_zdarzen, wiersze) = ponawiaj(
-            przerwanie,
-            || -> Result<(Vec<String>, Vec<WierszZdarzenia>), BladBudzenia<E>> {
-                let mut stmt = conn.prepare(&sql)?;
-                let nazwy = nazwy_kolumn(&stmt)?;
-                let mut wartosci = Vec::with_capacity(parametry.len() + 2);
-                wartosci.push(SqlValue::Text(task_id.clone()));
-                wartosci.push(SqlValue::Integer(kursor_od));
-                for parametr in &parametry {
-                    wartosci.push(SqlValue::Text(parametr.clone()));
+        let (zdarzenia, max_id) = ponawiaj(przerwanie, || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
+            let mut stmt = conn.prepare(&sql)?;
+            let nazwy = nazwy_kolumn(&stmt)?;
+            let mut wartosci: Vec<SqlValue> = Vec::with_capacity(ZDARZENIA_BUDZENIA.len() + 2);
+            wartosci.push(SqlValue::Text(sub.task_id.clone()));
+            wartosci.push(SqlValue::Integer(kursor_od));
+            for kind in ZDARZENIA_BUDZENIA {
+                wartosci.push(SqlValue::Text(kind.to_owned()));
+            }
+            let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
+            let mut zdarzenia = Vec::new();
+            let mut max_id = kursor_od;
+            while let Some(row) = rows.next()? {
+                for i in 0..3 {
+                    sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
                 }
-                let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
-                let mut wynik = Vec::new();
-                while let Some(row) = rows.next()? {
-                    wynik.push(WierszZdarzenia {
-                        id: SqlWartosc::z_ref(row.get_ref(0)?),
-                        kind: SqlWartosc::z_ref(row.get_ref(1)?),
-                        payload: SqlWartosc::z_ref(row.get_ref(2)?),
-                    });
+                let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
+                if eid > max_id {
+                    max_id = eid;
                 }
-                Ok((nazwy, wynik))
-            },
-        )?;
-        if wiersze.is_empty() {
+                let payload = match row.get_ref(2)? {
+                    ValueRef::Text(bajty) if !bajty.is_empty() => {
+                        let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy[2], bajty))?;
+                        parsuj_payload(tekst)
+                    }
+                    _ => Map::new(),
+                };
+                let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
+                zdarzenia.push(ZdarzenieBudzenia { kind, payload });
+            }
+            Ok((zdarzenia, max_id))
+        })?;
+        if zdarzenia.is_empty() {
             continue;
         }
-        for wiersz in &wiersze {
-            wiersz.id.sprawdz_tekst(&nazwy_zdarzen[0])?;
-            wiersz.kind.sprawdz_tekst(&nazwy_zdarzen[1])?;
-            wiersz.payload.sprawdz_tekst(&nazwy_zdarzen[2])?;
-        }
 
-        let mut zdarzenia = Vec::with_capacity(wiersze.len());
-        let mut max_id = kursor_od;
-        for wiersz in wiersze {
-            let eid = int_sql(&wiersz.id, &nazwy_zdarzen[0], false)?;
-            if eid > max_id {
-                max_id = eid;
-            }
-            let tekst_payload = match &wiersz.payload {
-                SqlWartosc::Tekst(bajty) if !bajty.is_empty() => {
-                    Some(std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy_zdarzen[2], bajty))?)
-                }
-                _ => None,
+        let (title, assignee, task_result) = ponawiaj(przerwanie, || -> Result<(String, String, String), BladBudzenia> {
+            let mut stmt = conn.prepare("SELECT title, assignee, result FROM tasks WHERE id = ?")?;
+            let nazwy = nazwy_kolumn(&stmt)?;
+            let mut rows = stmt.query(rusqlite::params![sub.task_id])?;
+            let Some(row) = rows.next()? else {
+                return Ok((String::new(), String::new(), String::new()));
             };
-            let payload = json(tekst_payload)?;
-            let kind = tekst_sql(&wiersz.kind, &nazwy_zdarzen[1])?;
-            zdarzenia.push(ZdarzenieDane { id: eid, kind, payload });
-        }
-
-        let (nazwy_zadania, zadanie) = ponawiaj(
-            przerwanie,
-            || -> Result<(Vec<String>, Option<WierszZadania>), BladBudzenia<E>> {
-                let mut stmt = conn.prepare("SELECT title, assignee, result FROM tasks WHERE id = ?")?;
-                let nazwy = nazwy_kolumn(&stmt)?;
-                let mut rows = stmt.query(rusqlite::params![task_id])?;
-                let wynik = if let Some(row) = rows.next()? {
-                    Some(WierszZadania {
-                        title: SqlWartosc::z_ref(row.get_ref(0)?),
-                        assignee: SqlWartosc::z_ref(row.get_ref(1)?),
-                        result: SqlWartosc::z_ref(row.get_ref(2)?),
-                    })
-                } else {
-                    None
-                };
-                Ok((nazwy, wynik))
-            },
-        )?;
-        let zadanie_dane = match zadanie {
-            Some(zadanie) => {
-                zadanie.title.sprawdz_tekst(&nazwy_zadania[0])?;
-                zadanie.assignee.sprawdz_tekst(&nazwy_zadania[1])?;
-                zadanie.result.sprawdz_tekst(&nazwy_zadania[2])?;
-                Some(ZadanieDane {
-                    title: zadanie.title,
-                    assignee: zadanie.assignee,
-                    result: zadanie.result,
-                })
+            for i in 0..3 {
+                sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
             }
-            None => None,
-        };
-        let (tekst, rodzaje) = formatuj(&task_id, &zdarzenia, zadanie_dane.as_ref())?;
-        let agent = system::py_strip(&tekst_sql(&sub.notifier_profile, &nazwy_subs[3])?).to_owned();
-        out.push(WynikBudzenia {
+            Ok((
+                napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
+                napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
+                napis_z_sql(row.get_ref(2)?, &nazwy[2])?,
+            ))
+        })?;
+        let tekst = formatuj_budzenie(&sub.task_id, &zdarzenia, &title, &assignee, board, &task_result);
+        let agent = system::py_strip(&sub.notifier_profile).to_owned();
+        out.push(BudzenieKanbana {
             klucz,
-            task_id,
-            chat_id,
+            board: board.to_owned(),
+            task_id: sub.task_id,
+            chat_id: sub.chat_id,
             agent,
             kursor: max_id,
             tekst,
-            zdarzenia: rodzaje,
+            zdarzenia: zdarzenia.iter().map(|z| z.kind.clone()).collect(),
         });
     }
     Ok(out)
-}
-
-fn json_domyslny(tekst: Option<&str>) -> Map<String, Value> {
-    let Some(tekst) = tekst else {
-        return Map::new();
-    };
-    match serde_json::from_str::<Value>(tekst) {
-        Ok(Value::Object(mapa)) => mapa,
-        _ => Map::new(),
-    }
-}
-
-/// Nowe zdarzenia budzenia kanbana dla subskrypcji `api_server` (tylko odczyt `kanban.db`).
-pub fn zbierz_budzenia<E>(
-    kanban_db: &Path,
-    kursory: &mut dyn FnMut(&str) -> Result<i64, E>,
-    board: &str,
-    board_format: Option<&str>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<BudzenieKanbana>, BladBudzenia<E>> {
-    let mut liczba_zdarzen = || -> Result<usize, BladBudzenia<E>> { Ok(ZDARZENIA_BUDZENIA.len()) };
-    let mut parametry_zdarzen =
-        || -> Result<Vec<String>, BladBudzenia<E>> { Ok(ZDARZENIA_BUDZENIA.iter().map(|s| (*s).to_owned()).collect()) };
-    let mut tekst_sql =
-        |wartosc: &SqlWartosc, kolumna: &str| -> Result<String, BladBudzenia<E>> { wartosc.na_napis(kolumna) };
-    let mut int_sql = |wartosc: &SqlWartosc, kolumna: &str, z_zero: bool| -> Result<i64, BladBudzenia<E>> {
-        if z_zero {
-            wartosc.na_int(kolumna)
-        } else {
-            wartosc.na_int_id(kolumna)
-        }
-    };
-    let mut klucz = |task_id: &str, chat_id: &str| -> Result<String, BladBudzenia<E>> {
-        Ok(format!("{board}:{task_id}:{chat_id}"))
-    };
-    let mut kursory_cb =
-        |klucz: &String| -> Result<i64, BladBudzenia<E>> { kursory(klucz.as_str()).map_err(BladBudzenia::Kursor) };
-    let mut json = |tekst: Option<&str>| -> Result<Map<String, Value>, BladBudzenia<E>> { Ok(json_domyslny(tekst)) };
-    let mut formatuj = |task_id: &str,
-                        zdarzenia: &[ZdarzenieDane<Map<String, Value>>],
-                        zadanie: Option<&ZadanieDane>|
-     -> Result<(String, Vec<String>), BladBudzenia<E>> {
-        let zdarzenia_formatu: Vec<ZdarzenieBudzenia> = zdarzenia
-            .iter()
-            .map(|z| {
-                let payload = &z.payload;
-                let podsumowanie = if z.kind == "completed" || z.kind == "review_requested" {
-                    payload
-                        .get("summary")
-                        .filter(|v| manifest::prawdziwa(v))
-                        .map(manifest::tekst_pythona)
-                } else {
-                    None
-                };
-                let powod = if z.kind == "changes_requested" {
-                    payload
-                        .get("reason")
-                        .filter(|v| manifest::prawdziwa(v))
-                        .map(manifest::tekst_pythona)
-                } else {
-                    None
-                };
-                ZdarzenieBudzenia {
-                    kind: z.kind.clone(),
-                    podsumowanie,
-                    powod,
-                }
-            })
-            .collect();
-        let (title, assignee, task_result) = match zadanie {
-            Some(z) => (
-                z.title.na_napis_bez_bledow(),
-                z.assignee.na_napis_bez_bledow(),
-                z.result.na_napis_bez_bledow(),
-            ),
-            None => (String::new(), String::new(), String::new()),
-        };
-        let title_opt = if title.is_empty() { None } else { Some(title.as_str()) };
-        let assignee_opt = if assignee.is_empty() {
-            None
-        } else {
-            Some(assignee.as_str())
-        };
-        let task_result_opt = if task_result.is_empty() {
-            None
-        } else {
-            Some(task_result.as_str())
-        };
-        let tekst = formatuj_budzenie(
-            task_id,
-            &zdarzenia_formatu,
-            title_opt,
-            assignee_opt,
-            board_format,
-            task_result_opt,
-        );
-        let rodzaje = zdarzenia.iter().map(|z| z.kind.clone()).collect();
-        Ok((tekst, rodzaje))
-    };
-    let mut zrodla: ZrodlaBudzenia<'_, E, Map<String, Value>, String, String, String> = ZrodlaBudzenia {
-        liczba_zdarzen: &mut liczba_zdarzen,
-        parametry_zdarzen: &mut parametry_zdarzen,
-        tekst_sql: &mut tekst_sql,
-        int_sql: &mut int_sql,
-        klucz: &mut klucz,
-        kursory: &mut kursory_cb,
-        json: &mut json,
-        formatuj: &mut formatuj,
-    };
-    let wynik = zbierz_budzenia_ogolne::<E, Map<String, Value>, String, String, String>(
-        ZrodloBazy::Sciezka(kanban_db),
-        &mut zrodla,
-        przerwanie,
-    )?;
-    Ok(wynik
-        .into_iter()
-        .map(|w| BudzenieKanbana {
-            klucz: w.klucz,
-            board: board.to_owned(),
-            task_id: w.task_id,
-            chat_id: w.chat_id,
-            agent: w.agent,
-            kursor: w.kursor,
-            tekst: w.tekst,
-            zdarzenia: w.zdarzenia,
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -1339,7 +853,18 @@ mod testy {
         )
     }
 
-    fn katalog_testowy(nazwa: &str) -> PathBuf {
+    fn mapa(pary: &[(&str, Value)]) -> Map<String, Value> {
+        pary.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect()
+    }
+
+    fn zdarzenie(kind: &str, payload: Map<String, Value>) -> ZdarzenieBudzenia {
+        ZdarzenieBudzenia {
+            kind: kind.to_owned(),
+            payload,
+        }
+    }
+
+    fn katalog_testowy(nazwa: &str) -> std::path::PathBuf {
         static NUMER: AtomicU64 = AtomicU64::new(0);
         let numer = NUMER.fetch_add(1, Ordering::Relaxed);
         let katalog = std::env::temp_dir().join(format!("jarvo-hq-budzenia-{}-{nazwa}-{numer}", std::process::id()));
@@ -1459,18 +984,14 @@ mod testy {
 
     #[test]
     fn formatuj_budzenie_zgodne_z_parsuj() {
-        let zdarzenia = vec![ZdarzenieBudzenia {
-            kind: "completed".to_owned(),
-            podsumowanie: None,
-            powod: None,
-        }];
+        let zdarzenia = vec![zdarzenie("completed", Map::new())];
         let tekst = formatuj_budzenie(
             "t_ab12",
             &zdarzenia,
-            Some("Stopka. Wersja 2"),
-            Some("jarvo-web"),
-            Some("default"),
-            None,
+            "Stopka. Wersja 2",
+            "jarvo-web",
+            "default",
+            "",
         );
         let b = parsuj(&tekst).unwrap();
         assert_eq!(b.task_id, "t_ab12");
@@ -1484,23 +1005,14 @@ mod testy {
     #[test]
     fn formatuj_budzenie_statusy_wynik_uwagi_i_domyslne() {
         let zdarzenia = vec![
-            ZdarzenieBudzenia {
-                kind: "blocked".to_owned(),
-                podsumowanie: None,
-                powod: None,
-            },
-            ZdarzenieBudzenia {
-                kind: "completed".to_owned(),
-                podsumowanie: Some("pierwsza linia\ndruga".to_owned()),
-                powod: None,
-            },
-            ZdarzenieBudzenia {
-                kind: "nieznany".to_owned(),
-                podsumowanie: None,
-                powod: None,
-            },
+            zdarzenie("blocked", Map::new()),
+            zdarzenie(
+                "completed",
+                mapa(&[("summary", Value::String("pierwsza linia\ndruga".to_owned()))]),
+            ),
+            zdarzenie("nieznany", Map::new()),
         ];
-        let tekst = formatuj_budzenie("t_1", &zdarzenia, None, None, None, Some("wynik zadania"));
+        let tekst = formatuj_budzenie("t_1", &zdarzenia, "", "", "", "wynik zadania");
         assert!(tekst.starts_with(
             "[kanban] Task t_1 completed; blocked; needs attention.\nTitle: t_1\nAssignee: @unassigned\n\
                  Board: default\n"
@@ -1508,28 +1020,19 @@ mod testy {
         assert!(tekst.contains("\nResult: pierwsza linia\n"));
         assert!(tekst.ends_with("\n\nCheck the result or decide the next step."));
 
-        let zdarzenia = vec![ZdarzenieBudzenia {
-            kind: "completed".to_owned(),
-            podsumowanie: None,
-            powod: None,
-        }];
-        let tekst = formatuj_budzenie("t_2", &zdarzenia, None, None, None, Some("krótki wynik"));
+        let zdarzenia = vec![zdarzenie("completed", Map::new())];
+        let tekst = formatuj_budzenie("t_2", &zdarzenia, "", "", "", "krótki wynik");
         assert!(tekst.contains("\nResult: krótki wynik\n"));
 
-        let zdarzenia = vec![ZdarzenieBudzenia {
-            kind: "review_requested".to_owned(),
-            podsumowanie: None,
-            powod: None,
-        }];
-        let tekst = formatuj_budzenie("t_3", &zdarzenia, None, None, None, Some("nie używaj"));
+        let zdarzenia = vec![zdarzenie("review_requested", Map::new())];
+        let tekst = formatuj_budzenie("t_3", &zdarzenia, "", "", "", "nie używaj");
         assert!(!tekst.contains("Result:"));
 
-        let zdarzenia = vec![ZdarzenieBudzenia {
-            kind: "changes_requested".to_owned(),
-            podsumowanie: None,
-            powod: Some("  brak   testów\nproszę  ".to_owned()),
-        }];
-        let tekst = formatuj_budzenie("t_4", &zdarzenia, Some("  "), Some("  "), Some("plansza"), None);
+        let zdarzenia = vec![zdarzenie(
+            "changes_requested",
+            mapa(&[("reason", Value::String("  brak   testów\nproszę  ".to_owned()))]),
+        )];
+        let tekst = formatuj_budzenie("t_4", &zdarzenia, "  ", "  ", "plansza", "");
         assert!(tekst.contains("\nReview feedback: brak testów proszę\n"));
         assert!(tekst.contains("\nTitle: t_4\n"));
         assert!(tekst.contains("\nAssignee: @unassigned\n"));
@@ -1538,17 +1041,28 @@ mod testy {
 
     #[test]
     fn formatuj_budzenie_pusty_status_i_limity() {
-        let tekst = formatuj_budzenie("t_1", &[], None, None, None, None);
+        let tekst = formatuj_budzenie("t_1", &[], "", "", "", "");
         assert!(tekst.starts_with("[kanban] Task t_1 status changed.\n"));
         let dlugi_tytul = "a".repeat(130);
-        let zdarzenia = vec![ZdarzenieBudzenia {
-            kind: "changes_requested".to_owned(),
-            podsumowanie: None,
-            powod: Some("b".repeat(170)),
-        }];
-        let tekst = formatuj_budzenie("t_2", &zdarzenia, Some(&dlugi_tytul), None, None, None);
+        let zdarzenia = vec![zdarzenie(
+            "changes_requested",
+            mapa(&[("reason", Value::String("b".repeat(170)))]),
+        )];
+        let tekst = formatuj_budzenie("t_2", &zdarzenia, &dlugi_tytul, "", "", "");
         assert!(tekst.contains(&format!("\nTitle: {}\n", "a".repeat(120))));
         assert!(tekst.contains(&format!("\nReview feedback: {}\n", "b".repeat(160))));
+    }
+
+    #[test]
+    fn formatuj_budzenie_payload_z_json() {
+        let payload = parsuj_payload(r#"{"summary": "  pierwsza\n druga", "reason": [1, "x"]}"#);
+        let zdarzenia = vec![zdarzenie("changes_requested", payload)];
+        let tekst = formatuj_budzenie("t_1", &zdarzenia, "", "", "", "");
+        assert!(tekst.contains("\nReview feedback: [1, 'x']\n"));
+        let payload = parsuj_payload(r#"{"summary": "  pierwsza\n druga"}"#);
+        let zdarzenia = vec![zdarzenie("completed", payload)];
+        let tekst = formatuj_budzenie("t_1", &zdarzenia, "", "", "", "");
+        assert!(tekst.contains("\nResult: pierwsza\n"));
     }
 
     fn otworz_baze(sciezka: &Path) -> Connection {
@@ -1605,9 +1119,8 @@ mod testy {
         .unwrap();
         drop(conn);
 
-        let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut przerwanie = || Ok::<(), io::Error>(());
-        let lista = zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie).unwrap();
+        let lista = zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie).unwrap();
         assert_eq!(lista.len(), 1);
         let b = &lista[0];
         assert_eq!(b.task_id, "t_blk");
@@ -1622,12 +1135,8 @@ mod testy {
         assert_eq!(p.tytul, "Test blokady");
         assert_eq!(p.wykonawca, "jarvo-web");
 
-        let mut kursor = |klucz: &str| Ok::<i64, ()>(if klucz == "default:t_blk:jarvo_w1_jarvo" { 2 } else { 0 });
-        assert!(
-            zbierz_budzenia(&sciezka, &mut kursor, "default", Some("default"), &mut przerwanie)
-                .unwrap()
-                .is_empty()
-        );
+        let kursory = HashMap::from([("default:t_blk:jarvo_w1_jarvo".to_owned(), 2i64)]);
+        assert!(zbierz_budzenia(&sciezka, &kursory, "default", &mut przerwanie).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(katalog);
     }
 
@@ -1678,9 +1187,8 @@ mod testy {
         .unwrap();
         drop(conn);
 
-        let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut przerwanie = || Ok::<(), io::Error>(());
-        let lista = zbierz_budzenia(&sciezka, &mut zero, "plansza", Some("plansza"), &mut przerwanie).unwrap();
+        let lista = zbierz_budzenia(&sciezka, &HashMap::new(), "plansza", &mut przerwanie).unwrap();
         assert_eq!(lista.len(), 1);
         let b = &lista[0];
         assert_eq!(b.klucz, "plansza:t_a:chat_a");
@@ -1713,10 +1221,9 @@ mod testy {
     fn zbierz_budzenia_brak_pliku_tabeli_i_zly_plik() {
         let katalog = katalog_testowy("brak");
         let sciezka = katalog.join("brak.db");
-        let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut przerwanie = || Ok::<(), io::Error>(());
         assert!(
-            zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie)
+            zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie)
                 .unwrap()
                 .is_empty()
         );
@@ -1725,14 +1232,14 @@ mod testy {
         conn.execute_batch("CREATE TABLE inne (x INT)").unwrap();
         drop(conn);
         assert!(
-            zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie)
+            zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie)
                 .unwrap()
                 .is_empty()
         );
 
         let zly = katalog.join("zly.db");
         std::fs::write(&zly, b"to nie jest baza sqlite").unwrap();
-        let wynik = zbierz_budzenia(&zly, &mut zero, "default", Some("default"), &mut przerwanie);
+        let wynik = zbierz_budzenia(&zly, &HashMap::new(), "default", &mut przerwanie);
         assert!(matches!(
             wynik,
             Err(BladBudzenia::Sqlite {
@@ -1760,13 +1267,12 @@ mod testy {
         blokada
             .execute("INSERT INTO tasks VALUES ('t_lock', '', '', '', '', 0)", [])
             .unwrap();
-        let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut licznik = 0usize;
         let mut przerwanie = || {
             licznik += 1;
             Err(io::Error::from(io::ErrorKind::Interrupted))
         };
-        let wynik = zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie);
+        let wynik = zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie);
         assert!(matches!(wynik, Err(BladBudzenia::Rdzen(_))), "wynik: {wynik:?}");
         assert!(licznik >= 1);
         drop(blokada);
@@ -1776,7 +1282,7 @@ mod testy {
     #[test]
     fn ponawiaj_przerywa_przy_zajetej_bazie() {
         let mut proba = || {
-            Err::<(), _>(BladBudzenia::<()>::Sqlite {
+            Err::<(), _>(BladBudzenia::Sqlite {
                 rodzaj: RodzajSqlite::Zajety,
                 tekst: "database is locked".to_owned(),
             })
@@ -1811,18 +1317,18 @@ mod testy {
 
     #[test]
     fn blad_tekstu_sqlite_jak_python() {
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu::<()>("payload", b"\xe2\x82") else {
+        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"\xe2\x82") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(
             tekst,
             "Could not decode to UTF-8 column 'payload' with text '\u{FFFD}\u{FFFD}'"
         );
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu::<()>("payload", b"\xff\x00abc") else {
+        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"\xff\x00abc") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(tekst, "Could not decode to UTF-8 column 'payload' with text '\u{FFFD}'");
-        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu::<()>("payload", b"ok \xc3\xa9 \xff") else {
+        let BladBudzenia::Sqlite { tekst, .. } = blad_tekstu("payload", b"ok \xc3\xa9 \xff") else {
             panic!("oczekiwano bledu SQLite");
         };
         assert_eq!(
@@ -1854,9 +1360,8 @@ mod testy {
         )
         .unwrap();
         drop(conn);
-        let mut zero = |_klucz: &str| Ok::<i64, ()>(0);
         let mut przerwanie = || Ok::<(), io::Error>(());
-        let wynik = zbierz_budzenia(&sciezka, &mut zero, "default", Some("default"), &mut przerwanie);
+        let wynik = zbierz_budzenia(&sciezka, &HashMap::new(), "default", &mut przerwanie);
         let Err(BladBudzenia::Sqlite {
             rodzaj: RodzajSqlite::Operacyjny,
             tekst,
@@ -1868,80 +1373,6 @@ mod testy {
             tekst,
             "Could not decode to UTF-8 column 'PAYLOAD' with text '\u{FFFD}\u{FFFD}'"
         );
-        let _ = std::fs::remove_dir_all(katalog);
-    }
-
-    #[test]
-    fn zbierz_budzenia_ogolne_przekazuje_payload_i_zadanie() {
-        let katalog = katalog_testowy("ogolne");
-        let sciezka = katalog.join("kanban.db");
-        let conn = otworz_baze(&sciezka);
-        conn.execute(
-            "INSERT INTO kanban_notify_subs VALUES ('t_a', 'api_server', 'chat', '', 'jarvo', 'wake', 1, 0)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO task_events (id, task_id, kind, payload, created_at) VALUES (1, 't_a', 'completed', '{\"summary\": \"x\"}', 1)",
-            [],
-        )
-        .unwrap();
-        conn.execute("INSERT INTO tasks VALUES ('t_a', 'Tytul', 'w', 'done', 'wynik', 1)", [])
-            .unwrap();
-        drop(conn);
-        let mut liczba = || -> Result<usize, BladBudzenia<()>> { Ok(ZDARZENIA_BUDZENIA.len()) };
-        let mut parametry = || -> Result<Vec<String>, BladBudzenia<()>> {
-            Ok(ZDARZENIA_BUDZENIA.iter().map(|s| (*s).to_owned()).collect())
-        };
-        let mut tekst_sql = |w: &SqlWartosc, k: &str| -> Result<String, BladBudzenia<()>> { w.na_napis(k) };
-        let mut int_sql = |w: &SqlWartosc, k: &str, z: bool| -> Result<i64, BladBudzenia<()>> {
-            if z { w.na_int(k) } else { w.na_int_id(k) }
-        };
-        let mut klucz =
-            |task_id: &str, chat_id: &str| -> Result<String, BladBudzenia<()>> { Ok(format!("{task_id}:{chat_id}")) };
-        let mut kursory = |_k: &String| -> Result<i64, BladBudzenia<()>> { Ok(0) };
-        let mut json = |t: Option<&str>| -> Result<Map<String, Value>, BladBudzenia<()>> { Ok(json_domyslny(t)) };
-        let mut widziane = Vec::new();
-        let wynik = {
-            let mut formatuj = |task_id: &str,
-                                zdarzenia: &[ZdarzenieDane<Map<String, Value>>],
-                                zadanie: Option<&ZadanieDane>|
-             -> Result<(String, Vec<String>), BladBudzenia<()>> {
-                widziane.push((
-                    task_id.to_owned(),
-                    zdarzenia[0].payload.clone(),
-                    zadanie.map(|z| z.title.na_napis_bez_bledow()).unwrap_or_default(),
-                ));
-                Ok((
-                    format!("{task_id}:{}", zdarzenia.len()),
-                    zdarzenia.iter().map(|z| z.kind.clone()).collect(),
-                ))
-            };
-            let mut zrodla: ZrodlaBudzenia<'_, (), Map<String, Value>, String, String, String> = ZrodlaBudzenia {
-                liczba_zdarzen: &mut liczba,
-                parametry_zdarzen: &mut parametry,
-                tekst_sql: &mut tekst_sql,
-                int_sql: &mut int_sql,
-                klucz: &mut klucz,
-                kursory: &mut kursory,
-                json: &mut json,
-                formatuj: &mut formatuj,
-            };
-            let mut przerwanie = || Ok::<(), io::Error>(());
-            zbierz_budzenia_ogolne::<(), Map<String, Value>, String, String, String>(
-                ZrodloBazy::Sciezka(&sciezka),
-                &mut zrodla,
-                &mut przerwanie,
-            )
-            .unwrap()
-        };
-        assert_eq!(wynik.len(), 1);
-        assert_eq!(wynik[0].tekst, "t_a:1");
-        assert_eq!(wynik[0].klucz, "t_a:chat");
-        assert_eq!(widziane.len(), 1);
-        assert_eq!(widziane[0].0, "t_a");
-        assert_eq!(widziane[0].1.get("summary").and_then(|v| v.as_str()), Some("x"));
-        assert_eq!(widziane[0].2, "Tytul");
         let _ = std::fs::remove_dir_all(katalog);
     }
 }
