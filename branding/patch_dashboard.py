@@ -415,8 +415,24 @@ def _jarvo_klucz(haslo: str) -> bool:
     kod = (haslo or "").strip().upper()
     if not _re.fullmatch(r"JRV(-[0-9A-HJKMNP-TV-Z]{4}){3}", kod):
         return False
-    plik = os.path.join(os.environ.get("JARVO_WEJSCIE_DIR") or "/opt/data/jarvo/wejscie",
-                        hashlib.sha256(kod.encode()).hexdigest())
+    katalog = os.environ.get("JARVO_WEJSCIE_DIR")
+    if not katalog:
+        import sys as _sys
+        if os.environ.get("HERMES_HOME"):
+            dane = os.path.expanduser(os.environ["HERMES_HOME"])
+        elif os.environ.get("JARVO_ROOT"):
+            dane = os.path.join(os.path.expanduser(os.environ["JARVO_ROOT"]), "dane")
+        elif os.name == "nt":
+            baza = os.environ.get("LOCALAPPDATA") or os.path.join(
+                os.environ.get("USERPROFILE") or os.path.expanduser("~"), "AppData", "Local")
+            dane = os.path.join(baza, "Jarvo", "dane")
+        elif _sys.platform == "darwin":
+            dane = os.path.join(os.path.expanduser("~"), ".jarvo", "dane")
+        else:
+            baza = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+            dane = os.path.join(baza, "jarvo", "dane")
+        katalog = os.path.join(dane, "jarvo", "wejscie")
+    plik = os.path.join(katalog, hashlib.sha256(kod.encode()).hexdigest())
     zuzyty = plik + ".zuzyty"
     try:
         os.rename(plik, zuzyty)

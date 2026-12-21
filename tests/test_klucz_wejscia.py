@@ -171,3 +171,28 @@ def test_ttl_ograniczony(dostawca, capsys):
     klucz, _, _, katalog = dostawca
     kod = _nowy(klucz, capsys, ttl=999999)
     assert json.loads((katalog / klucz.skrot(kod)).read_text(encoding="utf-8"))["wygasa"] - time.time() <= 3600
+
+
+def test_domyslny_katalog_przy_samym_jarvo_root(tmp_path, monkeypatch, capsys):
+    """Bez JARVO_WEJSCIE_DIR i HERMES_HOME generator i weryfikator używają <JARVO_ROOT>/dane/jarvo/wejscie."""
+    root = tmp_path / "root"
+    monkeypatch.delenv("JARVO_WEJSCIE_DIR", raising=False)
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    path = REPO / "infra" / "bin" / "jarvo-klucz"
+    loader = importlib.machinery.SourceFileLoader("jarvo_klucz_root_test", str(path))
+    spec = importlib.util.spec_from_loader("jarvo_klucz_root_test", loader)
+    klucz = importlib.util.module_from_spec(spec)
+    loader.exec_module(klucz)
+    assert klucz.KATALOG == root / "dane" / "jarvo" / "wejscie"
+    pd = load_script("branding/patch_dashboard.py")
+    basic = tmp_path / "basic.py"
+    basic.write_text(BASIC_FIXTURE, encoding="utf-8")
+    pd.patch_klucz(basic)
+    capsys.readouterr()
+    ns: dict = {"Session": dict}
+    exec(compile(basic.read_text(encoding="utf-8"), "basic.py", "exec"), ns)
+    kod = _nowy(klucz, capsys)
+    p = ns["BasicAuthProvider"]("jarvo", "tajne-haslo")
+    assert p.complete_password_login(username="x", password=kod) == {"user": "jarvo"}
+    assert list(klucz.KATALOG.iterdir()) == []
