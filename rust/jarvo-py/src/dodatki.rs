@@ -7,11 +7,11 @@ use jarvo_rdzen::dodatki::{self as rdzen, BladZaleznosci, BudowniczyPolecenia, Z
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyKeyError, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyList};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{prawdziwa_sciezka, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{prawdziwa_sciezka, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Dodatki lekkiej instalacji: `jarvo dodatki [nazwa…|--wszystkie]` (docs/INSTALER.md „Lekka \
                         instalacja”); logika w jarvo-rdzen (rust/jarvo-rdzen/src/dodatki.rs).";
@@ -315,69 +315,12 @@ impl<'py> Zaleznosci for ZaleznosciPy<'py> {
     }
 }
 
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty jako
-/// `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
 fn lista_napisow(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut wynik = Vec::new();
     for element in obiekt.try_iter()? {
         wynik.push(element?.extract::<String>()?);
     }
     Ok(wynik)
-}
-
-/// Platforma manifestu Jarva albo None, gdy `sciezki.platforma` rzuci `BladUkladu`.
-#[pyfunction]
-fn _platforma(py: Python<'_>) -> PyResult<Option<String>> {
-    rdzen::platforma().map_err(|b| wyjatek(py, b))
 }
 
 /// Bajty, które zostaną na dysku po doinstalowaniu dodatków `nazwy`.
@@ -530,7 +473,6 @@ fn dodaj_polecenia(sub: &Bound<'_, PyAny>) -> PyResult<()> {
 /// Wypełnia podmoduł `dodatki`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("POLECENIE", rdzen::POLECENIE)?;
-    m.add_function(wrap_pyfunction!(_platforma, m)?)?;
     m.add_function(wrap_pyfunction!(miejsce, m)?)?;
     m.add_function(wrap_pyfunction!(stan, m)?)?;
     m.add_function(wrap_pyfunction!(opis, m)?)?;
