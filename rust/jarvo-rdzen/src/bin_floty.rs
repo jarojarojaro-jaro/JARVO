@@ -46,7 +46,14 @@ pub const ZNACZNIK_SH: &str = "# Jarvo: program floty (jarvo/bin_floty.py). Inst
 /// Skrypty z infra/bin aktywnej wersji.
 pub const SKRYPTY: [&str; 5] = ["jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-ekran"];
 /// Programy zawsze obecne w bin-floty (tesseract tylko z instalacją pixi).
-pub const NA_ZYWO: [&str; 6] = ["python3", "jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-ekran"];
+pub const NA_ZYWO: [&str; 6] = [
+    "python3",
+    "jarvo-tts",
+    "jarvo-stt",
+    "jarvo-klucz",
+    "jarvo-model",
+    "jarvo-ekran",
+];
 /// Wszystkie programy floty, które sprząta przygotuj.
 pub const WSZYSTKIE: [&str; 7] = [
     "python3",
@@ -69,12 +76,7 @@ pub trait Sasiedzi<E> {
     /// Treść `jarvo/programy_floty.py` z LF (`_zrodlo`).
     fn zrodlo(&mut self) -> Result<Vec<u8>, E>;
     /// `jarvo.hermes._strumien(argv, cwd=cwd, env=env, log=log)`.
-    fn strumien(
-        &mut self,
-        argv: &[String],
-        cwd: &Path,
-        env: &[(String, String)],
-    ) -> Result<(i32, Vec<String>), E>;
+    fn strumien(&mut self, argv: &[String], cwd: &Path, env: &[(String, String)]) -> Result<(i32, Vec<String>), E>;
     /// `jarvo.venvy.env_uv(u, venv_python)`.
     fn env_uv(&mut self, venv_python: &Path) -> Result<Vec<(String, String)>, E>;
 }
@@ -603,13 +605,19 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
+    struct WywolanieStrumienia {
+        argv: Vec<String>,
+        cwd: PathBuf,
+        env: Vec<(String, String)>,
+    }
+
     struct Atrapa {
         punkty: Vec<(String, String)>,
         wejscia: HashMap<String, String>,
         zrodlo: Vec<u8>,
         strumien: (i32, Vec<String>),
         env: Vec<(String, String)>,
-        wywolania_strumien: Vec<(Vec<String>, PathBuf, Vec<(String, String)>)>,
+        wywolania_strumien: Vec<WywolanieStrumienia>,
         wywolania_env: Vec<PathBuf>,
     }
 
@@ -667,8 +675,11 @@ mod testy {
             cwd: &Path,
             env: &[(String, String)],
         ) -> Result<(i32, Vec<String>), Blad> {
-            self.wywolania_strumien
-                .push((argv.to_vec(), cwd.to_path_buf(), env.to_vec()));
+            self.wywolania_strumien.push(WywolanieStrumienia {
+                argv: argv.to_vec(),
+                cwd: cwd.to_path_buf(),
+                env: env.to_vec(),
+            });
             Ok(self.strumien.clone())
         }
 
@@ -920,21 +931,21 @@ mod testy {
             )]
         );
         assert_eq!(atrapa.wywolania_env, vec![venv_python.clone()]);
-        let (argv, cwd, env) = &atrapa.wywolania_strumien[0];
-        assert_eq!(argv[0], tekst(&uv));
-        assert_eq!(argv[1].as_str(), "pip");
-        assert_eq!(argv[2].as_str(), "install");
-        assert_eq!(argv[3].as_str(), "--no-config");
-        assert_eq!(argv[4].as_str(), "--python");
-        assert_eq!(argv[5], tekst(&venv_python));
-        assert_eq!(argv[6].as_str(), "--offline");
-        assert_eq!(argv[7].as_str(), "--no-index");
-        assert_eq!(argv[8].as_str(), "--no-deps");
-        assert_eq!(argv[9].as_str(), "--no-cache");
-        assert_eq!(argv[10].as_str(), "--reinstall");
-        assert_eq!(argv[11], tekst(&plik));
-        assert_eq!(cwd, &u.stan);
-        assert_eq!(env, &atrapa.env);
+        let wywolanie = &atrapa.wywolania_strumien[0];
+        assert_eq!(wywolanie.argv[0], tekst(&uv));
+        assert_eq!(wywolanie.argv[1].as_str(), "pip");
+        assert_eq!(wywolanie.argv[2].as_str(), "install");
+        assert_eq!(wywolanie.argv[3].as_str(), "--no-config");
+        assert_eq!(wywolanie.argv[4].as_str(), "--python");
+        assert_eq!(wywolanie.argv[5], tekst(&venv_python));
+        assert_eq!(wywolanie.argv[6].as_str(), "--offline");
+        assert_eq!(wywolanie.argv[7].as_str(), "--no-index");
+        assert_eq!(wywolanie.argv[8].as_str(), "--no-deps");
+        assert_eq!(wywolanie.argv[9].as_str(), "--no-cache");
+        assert_eq!(wywolanie.argv[10].as_str(), "--reinstall");
+        assert_eq!(wywolanie.argv[11], tekst(&plik));
+        assert_eq!(wywolanie.cwd, u.stan);
+        assert_eq!(wywolanie.env, atrapa.env);
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
         let wpis: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&znacznik).unwrap()).unwrap();
