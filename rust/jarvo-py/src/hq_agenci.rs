@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
@@ -44,11 +44,6 @@ fn brak_argumentu() -> Py<PyAny> {
 
 fn czy_brak(py: Python<'_>, obj: &Py<PyAny>) -> bool {
     BRAK_ARGUMENTU.get(py).is_some_and(|b| obj.as_ptr() == b.as_ptr())
-}
-
-fn sciezka_path(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
-    let p = py.import("pathlib")?.getattr("Path")?.call1((obj,))?;
-    sciezka_z(&p)
 }
 
 fn wartosc_do_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
@@ -123,7 +118,7 @@ fn e2e(py: Python<'_>) -> PyResult<bool> {
 /// `_czytaj(sciezka)`: JSON z pliku albo None.
 #[pyfunction]
 fn _czytaj(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let p = sciezka_path(py, sciezka)?;
+    let p = sciezka_z(sciezka)?;
     match rdzen::czytaj_json(&p) {
         Some(v) => wartosc_do_py(py, &v),
         None => Ok(py.None().into_bound(py).unbind()),
@@ -143,10 +138,12 @@ fn z_floty(py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 fn testowi(py: Python<'_>, dane: &Bound<'_, PyAny>, zajete: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let v = wartosc_py(dane)?;
     let mut zbior = HashSet::new();
-    for el in zajete.try_iter()? {
-        let el = el?;
-        if let Ok(s) = el.cast::<PyString>() {
-            zbior.insert(s.to_string_lossy().into_owned());
+    if v.is_object() {
+        for el in zajete.try_iter()? {
+            let el = el?;
+            if let Ok(s) = el.cast::<PyString>() {
+                zbior.insert(s.to_string_lossy().into_owned());
+            }
         }
     }
     let wynik = rdzen::testowi(&v, &mut zbior).map_err(|b| wyjatek(py, b))?;
@@ -201,18 +198,18 @@ fn modul_sasiada<'py>(py: Python<'py>, plik: &Path, nazwa: &str) -> PyResult<Bou
 /// Wiąże ścieżki i klasę `Agenci` z konkretnym importem wtyczki (moduł dostaje własne stałe i podklasę).
 #[pyfunction]
 fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
-    let plik_pb = sciezka_path(py, plik)?;
+    let plik_pb = sciezka_z(plik)?;
     let globals = globals.cast::<PyDict>()?;
     let sciezki_mod = modul_sasiada(py, &plik_pb, "sciezki")?;
     let home_obj = sciezki_mod.getattr("korzen_danych")?.call0()?;
-    let home_pb = sciezka_path(py, &home_obj)?;
+    let home_pb = sciezka_z(&home_obj)?;
     let os = py.import("os")?;
     let environ = os.getattr("environ")?;
     let wartosc = environ.call_method1("get", ("JARVO_DATA_DIR",))?;
     let env_path = if wartosc.is_none() {
         None
     } else {
-        Some(sciezka_path(py, &wartosc)?)
+        Some(sciezka_z(&wartosc)?)
     };
     let s = rdzen::sciezki(&plik_pb, &home_pb, env_path.as_deref()).map_err(|b| wyjatek(py, b))?;
     let home_py = sciezka_py(py, &s.home)?;
@@ -302,8 +299,8 @@ impl AgenciPy {
         } else {
             e2e
         };
-        let fleet_pb = sciezka_path(py, fleet_obj.bind(py))?;
-        let agenci_pb = sciezka_path(py, agenci_obj.bind(py))?;
+        let fleet_pb = sciezka_z(fleet_obj.bind(py))?;
+        let agenci_pb = sciezka_z(agenci_obj.bind(py))?;
         Ok(AgenciPy {
             rdzen: Mutex::new(rdzen::Agenci::nowy(fleet_pb, agenci_pb)),
             e2e: Mutex::new(e2e_obj),
@@ -311,8 +308,8 @@ impl AgenciPy {
     }
 
     #[pyo3(name = "_mtime")]
-    fn mtime(&self, py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<i64> {
-        let p = sciezka_path(py, p)?;
+    fn mtime(&self, p: &Bound<'_, PyAny>) -> PyResult<i64> {
+        let p = sciezka_z(p)?;
         Ok(rdzen::mtime_sciezki(&p))
     }
 
@@ -389,7 +386,7 @@ impl AgenciPy {
 
     #[setter(fleet_json)]
     fn set_fleet_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let p = sciezka_path(py, value)?;
+        let p = sciezka_z(value)?;
         let mut r = zajmij(py, &self.rdzen)?;
         r.fleet_json = p;
         Ok(())
@@ -403,7 +400,7 @@ impl AgenciPy {
 
     #[setter(agenci_json)]
     fn set_agenci_json(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        let p = sciezka_path(py, value)?;
+        let p = sciezka_z(value)?;
         let mut r = zajmij(py, &self.rdzen)?;
         r.agenci_json = p;
         Ok(())
@@ -464,16 +461,19 @@ impl AgenciPy {
 /// Wypełnia podmoduł `hq_agenci`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    let _ = BRAK_ARGUMENTU.set(py, PyDict::new(py).into_any().unbind());
     let re = py.import("re")?;
     let prof = re.call_method1("compile", (rdzen::WZOR_PROFILU,))?;
     let uchwyt = re.call_method1("compile", (rdzen::WZOR_UCHWYTU,))?;
     let test = re.call_method1("compile", (rdzen::WZOR_TESTU,))?;
     let pokoje = PySet::new(py, rdzen::POKOJE)?;
+    let importlib = py.import("importlib")?;
+    py.import("importlib.util")?;
     m.add("PROFIL_RE", prof)?;
     m.add("UCHWYT_RE", uchwyt)?;
     m.add("TEST_RE", test)?;
     m.add("POKOJE", &pokoje)?;
-    m.add("importlib", py.import("importlib")?)?;
+    m.add("importlib", importlib)?;
     m.add("json", py.import("json")?)?;
     m.add("os", py.import("os")?)?;
     m.add("re", &re)?;
@@ -487,8 +487,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rozmowcy_floty, m)?)?;
     m.add_function(wrap_pyfunction!(rozmowcy_sesji, m)?)?;
     m.add_function(wrap_pyfunction!(_zainicjalizuj, m)?)?;
-    m.add_class::<AgenciPy>()?;
-    let _ = BRAK_ARGUMENTU.set(py, PyDict::new(py).into_any().unbind());
     let _ = E2E_FN.set(py, m.getattr("e2e")?.unbind());
+    m.add_class::<AgenciPy>()?;
     Ok(())
 }
