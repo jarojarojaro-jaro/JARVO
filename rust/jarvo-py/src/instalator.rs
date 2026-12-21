@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::instalator as rdzen;
 use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Uklad, Wolumin, WynikAutostartu};
+use jarvo_rdzen::manifest::tekst_pythona;
 use jarvo_rdzen::system;
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit,
@@ -200,7 +201,7 @@ fn profil_z(obj: &Bound<'_, PyAny>) -> PyResult<Profil> {
         if let Value::Object(m) = mapa {
             for (sekcja, wartosc) in m {
                 let zbior = match wartosc {
-                    Value::Array(lista) => lista.into_iter().map(|v| rdzen::tekst_pythona(&v)).collect(),
+                    Value::Array(lista) => lista.into_iter().map(|v| tekst_pythona(&v)).collect(),
                     Value::String(s) => s.chars().map(|z| z.to_string()).collect(),
                     _ => BTreeSet::new(),
                 };
@@ -1861,7 +1862,7 @@ fn dysk(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<i64> {
 #[pyfunction]
 fn punkt_dysku(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(sciezka)?;
-    py_wynik(py, rdzen::punkt_dysku(&p, windows_dyn(py)))
+    py_wynik_i(py, rdzen::punkt_dysku(&p, windows_dyn(py)), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -1915,7 +1916,10 @@ fn _woluminy<'py>(py: Python<'py>) -> PyResult<Vec<Bound<'py, PyAny>>> {
 }
 
 #[pyfunction]
-fn wolumin_posix(sciezka: &Bound<'_, PyAny>, woluminy: &Bound<'_, PyAny>) -> PyResult<Option<Bound<'_, PyAny>>> {
+fn wolumin_posix<'py>(
+    sciezka: &Bound<'py, PyAny>,
+    woluminy: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let p = sciezka_z(sciezka)?;
     let mut oryginaly = Vec::new();
     let mut rdzenie = Vec::new();
@@ -2038,14 +2042,14 @@ fn env_biezace_z(py: Python<'_>) -> PyResult<HashMap<String, String>> {
 #[pyfunction]
 fn _klucz(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::klucz(&p))
+    py_wynik_i(py, rdzen::klucz(&p), &RefCell::new(None))
 }
 
 #[pyfunction]
 fn ten_sam_katalog(py: Python<'_>, a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<bool> {
     let a = sciezka_z(a)?;
     let b = sciezka_z(b)?;
-    py_wynik(py, rdzen::ten_sam_katalog(&a, &b))
+    py_wynik_i(py, rdzen::ten_sam_katalog(&a, &b), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2064,7 +2068,7 @@ fn korzen_domyslny(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, 
         Some(m) => m,
         None => env_biezace_z(py)?,
     };
-    py_wynik(py, rdzen::korzen_domyslny(&u, Some(&map)))
+    py_wynik_i(py, rdzen::korzen_domyslny(&u, Some(&map)), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2105,7 +2109,7 @@ fn argumenty_korzenia(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'
         Some(m) => m,
         None => env_biezace_z(py)?,
     };
-    py_wynik(py, rdzen::argumenty_korzenia(&u, Some(&map)))
+    py_wynik_i(py, rdzen::argumenty_korzenia(&u, Some(&map)), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2180,7 +2184,7 @@ fn port_api(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAny>>
         Some(m) => m,
         None => env_biezace_z(py)?,
     };
-    py_wynik(py, rdzen::port_api(&u, Some(&map)))
+    py_wynik_i(py, rdzen::port_api(&u, Some(&map)), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2192,7 +2196,7 @@ fn klucz_api_dobry(klucz: &Bound<'_, PyAny>) -> PyResult<bool> {
 #[pyfunction]
 fn narzedzia_instalacji(py: Python<'_>, narz: &Bound<'_, PyAny>, platforma: &str) -> PyResult<Vec<String>> {
     let narz = slownik_py(narz)?;
-    py_wynik(py, rdzen::narzedzia_instalacji(&narz, platforma))
+    py_wynik_i(py, rdzen::narzedzia_instalacji(&narz, platforma), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2220,7 +2224,11 @@ fn wartosc_ustawienia(
         Some(m) => m,
         None => env_biezace_z(py)?,
     };
-    py_wynik(py, rdzen::wartosc_ustawienia(&u, Some(&map), nazwa))
+    py_wynik_i(
+        py,
+        rdzen::wartosc_ustawienia(&u, Some(&map), nazwa),
+        &RefCell::new(None),
+    )
 }
 
 #[pyfunction]
@@ -2236,7 +2244,7 @@ fn lista_dodatkow(tekst: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 #[pyfunction]
 fn jest_lekka(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_arg(u)?;
-    py_wynik(py, rdzen::jest_lekka(&u))
+    py_wynik_i(py, rdzen::jest_lekka(&u), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2671,13 +2679,13 @@ fn uruchom_serwis(
 #[pyfunction]
 fn head_gita(py: Python<'_>, katalog: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     let katalog = sciezka_z(katalog)?;
-    py_wynik(py, rdzen::head_gita(&katalog))
+    py_wynik_i(py, rdzen::head_gita(&katalog), &RefCell::new(None))
 }
 
 #[pyfunction]
 fn wersja_aplikacji(py: Python<'_>, app: &Bound<'_, PyAny>) -> PyResult<String> {
     let app = sciezka_z(app)?;
-    py_wynik(py, rdzen::wersja_aplikacji(&app))
+    py_wynik_i(py, rdzen::wersja_aplikacji(&app), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -2775,7 +2783,7 @@ fn gb(bajty: &Bound<'_, PyAny>) -> PyResult<String> {
 #[pyfunction]
 fn _tekst_pliku(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::tekst_pliku(&p))
+    py_wynik_i(py, rdzen::tekst_pliku(&p), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -3055,13 +3063,13 @@ fn rozmiar_katalogu(
 fn _w_korzeniu(py: Python<'_>, katalog: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>) -> PyResult<bool> {
     let katalog = sciezka_z(katalog)?;
     let root = sciezka_z(root)?;
-    py_wynik(py, rdzen::w_korzeniu(&katalog, &root))
+    py_wynik_i(py, rdzen::w_korzeniu(&katalog, &root), &RefCell::new(None))
 }
 
 #[pyfunction]
 fn usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = sciezka_z(p)?;
-    py_wynik(py, rdzen::usun_drzewo(&p))
+    py_wynik_i(py, rdzen::usun_drzewo(&p), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -3182,7 +3190,7 @@ fn _zapisz_jesli_inne(py: Python<'_>, cel: &Bound<'_, PyAny>, tresc: &Bound<'_, 
     } else {
         tresc.str()?.to_string_lossy().as_bytes().to_vec()
     };
-    py_wynik(py, rdzen::zapisz_jesli_inne(&cel, &dane))
+    py_wynik_i(py, rdzen::zapisz_jesli_inne(&cel, &dane), &RefCell::new(None))
 }
 
 #[pyfunction]
@@ -3557,7 +3565,9 @@ fn _inst_metoda(
                     .map_err(|e| adapter_blad_z(&adapter, e))?;
                 stan.zatrzymaj(&powod, &adapter, &mut przerwanie).map(|_| py.None())
             }
-            "_slad" => stan.slad(&adapter, &mut log_c).map(|_| py.None()),
+            "_slad" => stan
+                .slad(&adapter, &mut log_c, &BladI::Instalator("błąd instalacji".to_owned()))
+                .map(|_| py.None()),
             "_polecenia" => stan.polecenia(&adapter).map(|s| str_py(py, &s)),
             "_pod_zamkiem" => {
                 let zamek = wymagany_arg(args, kwargs, 0, "zamek")
@@ -3759,7 +3769,7 @@ fn wymagany_arg_str(
         .map_err(|e| adapter_blad_z(adapter, e))
 }
 
-#[pyclass(module = "jarvo.jarvo_rdzen.instalator", name = "_KatalogBiezacy")]
+#[pyclass(module = "jarvo.jarvo_rdzen.instalator", name = "_KatalogBiezacy", unsendable)]
 struct KatalogBiezacy {
     katalog: PathBuf,
     stary: RefCell<Option<PathBuf>>,
