@@ -54,9 +54,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   `~/.profile`). Windows: Windows Terminal daje nowym kartom zmienne z chwili swojego startu, więc po instalacji
   zamknij wszystkie jego okna albo w otwartym oknie PowerShella wpisz
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
-  (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>in\jarvo.cmd` działa zawsze.
-- Stara droga z Dockerem (sekcje niżej: `install.sh`, `install.ps1`, `bin/jarvo` w katalogu głównym repo) zostaje do
-  usunięcia w następnym kroku etapu E13; serwer (VPS) dalej działa na obrazie (RUNBOOK.md).
+  (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>\bin\jarvo.cmd` działa zawsze.
 
 ## Lekka instalacja (małe komputery, np. Raspberry Pi)
 
@@ -174,9 +172,9 @@ i rzadkie klony źródeł skilli ok. 40 MB (szacunek).
 
 ---
 
-**Sekcje 1 do 8 opisują aktualne pliki instalatora i archiwalny projekt drogi z Dockerem.** Na wszystkich systemach
-(Linux, macOS, Windows) instalacja jest natywna bez Dockera i WSL (`jarvo/bootstrap/install.sh`,
-`jarvo/bootstrap/install.ps1`). Pliki `install.sh` i `install.ps1` w katalogu głównym przekierowują do bootstrapu.
+**Instalacja jest natywna na wszystkich systemach** (Linux, macOS, Windows), bez Dockera i WSL
+(`jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`). Pliki `install.sh` i `install.ps1` w katalogu
+głównym przekierowują do bootstrapu.
 
 ## 1. Co jest dziś
 
@@ -195,39 +193,10 @@ Zależności floty (narzędzia, Python, venvy, modele, Node) instalator pobiera 
 `vendor/natywne.lock.json` z przypiętą wersją i sumą SHA-256. Aktualizacje kodu, zależności i buildu floty wykonuje
 `jarvo update`.
 
-**`HOST_VERSION` 4:** adres dashboardu to `/jarvo` (zakładka Jarvo, [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).
-Na komputerze nic nowego do zainstalowania: `jarvo open` i `jarvo haslo` podają nowy adres już po samym `git pull`
-(polecenie `jarvo` to dowiązanie do repo), a `install.sh` zmienia tylko końcowy komunikat. Po aktualizacji `deploy.sh`
-raz poprosi o `jarvo update` (zapisana wersja instalatora jest starsza); ono niczego nie doinstalowuje, tylko zapisuje
-`compose/.host-version` 4. Na Windowsie strona otwierana na końcu `install.ps1` to `/jarvo` przy następnym uruchomieniu
-instalatora. Stare zakładki przeglądarki z adresem Bazy działają dalej (przekierowanie w dashboardzie).
-
-**Wejście bez hasła (2026-10-22):** na końcu instalacji przeglądarka otwiera się od razu zalogowana: `install.sh`
-woła `jarvo open`, `install.ps1` bierze adres z `jarvo link` (w Linuksie WSL). Adres niesie klucz jednorazowy
-(15 min, jedno użycie, [HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)); bez działającej floty otwiera się zwykła
-strona logowania. `jarvo open` loguje tak samo przy każdym kolejnym otwarciu, hasło dalej pokazuje `jarvo haslo`.
-Bez nowego `HOST_VERSION`: kod jest w repo i w obrazie, więc wystarczy `jarvo update`; na Windowsie nowe
-`install.ps1` (otwarcie z kluczem) działa przy następnym uruchomieniu instalatora.
-
-**`jarvo` w PowerShellu (2026-10-22):** wcześniej na Windowsie `jarvo` było tylko w Linuksie (WSL), a PowerShell
-odpowiadał „The term 'jarvo' is not recognized”. `install.ps1` zakłada teraz `jarvo.cmd` w PATH użytkownika (§3
-Windows, pkt 6). Bez nowego `HOST_VERSION` (zmiana tylko na Windowsie): istniejąca instalacja dostaje polecenie po
-ponownym `irm https://jarvo.pl/install.ps1 | iex` (to zarazem aktualizacja całej floty); do tego czasu działa
-`wsl -d Jarvo -- jarvo update`.
-
-**`HOST_VERSION` 5 (2026-10-23): `jarvo` w PowerShellu także z `jarvo update`.** Kto zaktualizował Jarvo tylko z Linuksu
-(`wsl -d Ubuntu -- jarvo update`), dalej nie miał `jarvo` w PowerShellu, bo zakładał je tylko `install.ps1`. Teraz
-`install.sh` na WSL (krok `windows_cli`, przed uruchomieniem floty) zapisuje ten sam `%LOCALAPPDATA%\Jarvo\bin\jarvo.cmd`
-dla swojej dystrybucji (`WSL_DISTRO_NAME`) i swojego użytkownika, a PATH użytkownika dopisuje przez `powershell.exe`
-(rejestr bez rozwijania, raz). Ścieżkę Windows podaje `cmd.exe` (`%LOCALAPPDATA%`), `wslpath` tłumaczy ją dla Linuksa.
-Bez połączenia z Windowsem (interop WSL wyłączony) jest tylko ostrzeżenie z poleceniem `wsl -d <dystrybucja> -- jarvo …`;
-instalacja idzie dalej. Wystarczy raz `wsl -d <dystrybucja> -- jarvo update`, potem nowe okno PowerShella.
-
-**Port zwalniany z opóźnieniem (2026-10-24).** Docker Desktop na Windowsie (integracja WSL) i Macu odtwarza kontener
-szybciej, niż zwalnia jego port: `jarvo update` kończył się „ports are not available: exposing port TCP 127.0.0.1:9120 …
-/forwards/expose returned unexpected status: 500” i flota stała. `deploy.sh` ponawia teraz start usług do 4 razy
-(po 5, 10 i 20 s), gdy Docker zgłasza zajęty port; po czwartej porażce kończy się radą (`wsl --shutdown`, 10 s,
-`jarvo up` albo restart Docker Desktop; inny program na porcie: zamknąć go). Inne błędy startu przerywają od razu.
+Panel działa pod adresem `/jarvo` ([HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)). `jarvo panel` i
+`jarvo open` logują kluczem jednorazowym (15 min, jedno użycie, [HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
+Polecenie `jarvo` działa bezpośrednio w systemie operacyjnym (Linux i macOS: `~/.local/bin/jarvo`, Windows:
+`<root>\bin\jarvo.cmd` w PATH użytkownika).
 
 ## 2. Diagnoza: co przeszkadza na każdym systemie
 
@@ -264,17 +233,12 @@ Windows  irm https://jarvo.pl/install.ps1 | iex        (PowerShell, jako zwykły
 najnowszy instalator z `main` bez ponownego wgrywania strony; `curl -L`, `wget` i `irm` idą za przekierowaniem.
 Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywatnej kopii repo pyta o klucz dostępu.)
 
-### Linux (zrobione, §4a)
-1. Menedżer pakietów (`apt`, `dnf`/`yum`, `pacman`, `zypper`) doinstalowuje `git curl python3 openssl`.
-2. Docker Engine z oficjalnego skryptu (`get.docker.com`, przy chwilowym błędzie sieci pobieranie ponawia do 3 razy; Arch i openSUSE z pakietów; AlmaLinux i Oracle Linux
-   z repo Dockera dla CentOS, bo skrypt ich nie zna; Amazon Linux: komunikat, co zainstalować), `apt-get` czeka do
-   10 minut na blokadę dpkg (świeży Ubuntu robi aktualizacje w tle), `docker compose` v2 (Docker z dystrybucji:
-   `docker-compose-v2` albo `docker-compose`) i wtyczka `docker buildx` (Docker z pakietów dystrybucji, np. `docker.io`, bywa bez niej, a `docker compose build`
-   obrazu Komputera bez niej nie ruszy), użytkownik do grupy `docker`; do ponownego zalogowania polecenie `jarvo` samo uruchamia się przez
-   `sg docker`, więc instalacja nie czeka na wylogowanie.
-3. `jarvo up` (`local-up.sh`) jak dotąd. Autostart: kontenery wstają same z Dockerem
-   (`restart: unless-stopped`), a pomocnik aktualizacji jako usługa `systemd --user`
-   `jarvo-updater` z `loginctl enable-linger` (`jarvo autostart on|off|status`).
+### Linux (instalacja natywna)
+1. Systemowy `git` musi być zainstalowany (w razie braku instalator podaje polecenie menedżera pakietów).
+2. `jarvo/bootstrap/install.sh` pobiera `uv`, Pythona 3.13 i kod Jarva do katalogu instalacji (`$XDG_DATA_HOME/jarvo`
+   lub `~/.local/share/jarvo`), potem uruchamia `jarvo instaluj`.
+3. Nadzorca `jarvo serwis` uruchamia bramę i panel. Autostart: usługa `systemd --user` (`jarvo.service`,
+   `jarvo autostart on|off|status`).
 
 ### macOS (zbudowane, §4b)
 1. Homebrew, gdy brak (oficjalny skrypt w trybie `NONINTERACTIVE=1`, pobranie ponawiane do 3 razy; sam instaluje narzędzia Xcode bez okna;
@@ -484,13 +448,13 @@ albo wyłączeniu Komputera liczą się od nowa. Limit wpisany ręcznie (inny ni
 
 ## 6. Protokół testu ręcznego (macOS, Windows)
 
-Na świeżym koncie użytkownika (albo maszynie wirtualnej), bez Dockera:
-1. Wklej polecenie ze strony. Zapisz, ile razy pytało o hasło i o co jeszcze pytało.
-2. Po zakończeniu: dashboard otwarty sam? Logowanie działa? Czat z Jarvem odpowiada (z kluczem)?
+Na świeżym koncie użytkownika (albo maszynie wirtualnej):
+1. Wklej polecenie ze strony. Zapisz, czy pojawiły się pytania lub błędy.
+2. Po zakończeniu: panel otwarty sam? Logowanie działa? Czat z Jarvem odpowiada (z kluczem)?
 3. Restart komputera → flota wstaje sama (`jarvo status`)?
 4. Wklej polecenie drugi raz → aktualizacja bez pytań, dane i klucze zachowane?
-5. `jarvo uninstall` → brak kontenerów, obrazu i autostartu.
-6. Log instalacji (`~/jarvo-local/install.log`) do repo jako załącznik zgłoszenia.
+5. `jarvo uninstall` → brak programu i autostartu (dane zostają do użycia `--all`).
+6. Logi usługi (`jarvo logs`) dołącz do zgłoszenia.
 
 ## 7. Decyzje do podjęcia
 
