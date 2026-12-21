@@ -4,15 +4,16 @@ use std::path::PathBuf;
 
 use jarvo_rdzen::paczka::{self as rdzen, Sasiad};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
+use pyo3::types::{PyDict, PyString, PyTuple};
 
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Paczka przejęcia dla obcego silnika, blok powrotny dla omp i zapis obcej tury do \
                         `<skrzynka>/obce.jsonl`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/paczka.rs).";
 
+/// Referencja do obiektu Pythona z `Clone` przez `clone_ref` (PyO3 bez cechy `py-clone` nie klonuje `Py`).
 #[derive(Debug)]
-struct PyObiekt(Py<PyAny>);
+pub(crate) struct PyObiekt(pub(crate) Py<PyAny>);
 
 impl Clone for PyObiekt {
     fn clone(&self) -> Self {
@@ -20,58 +21,12 @@ impl Clone for PyObiekt {
     }
 }
 
-fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+pub(crate) fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
         Ok(s.to_string_lossy().into_owned())
     } else {
         Ok(obj.str()?.to_string_lossy().into_owned())
     }
-}
-
-/// Wartość Pythona jako wartość JSON: słowniki, listy, krotki, zbiory, napisy, liczby, logiczne i None; inne obiekty
-/// (np. ścieżki) jako `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
-    use serde_json::{Map, Number, Value};
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(tekst_py(&k)?, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if obj.is_instance_of::<PySet>() || obj.is_instance_of::<PyFrozenSet>() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(tekst_py(obj)?))
 }
 
 fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Value>> {
@@ -380,18 +335,18 @@ fn zapisz_ture(
     }
     py_wynik(
         py,
-        rdzen::zapisz_ture(
-            &plik,
+        rdzen::zapisz_ture(&rdzen::ObcaTura {
+            plik: &plik,
             tura,
             silnik,
             model,
-            &wiadomosci,
-            &plik_tury,
-            &oddane_v,
+            wiadomosci: &wiadomosci,
+            plik_tury: &plik_tury,
+            oddane: &oddane_v,
             odpowiedz,
             kotwica,
             wynik,
-        ),
+        }),
     )
 }
 
