@@ -645,6 +645,7 @@ safe_dump
 safe_load
 samefile
 scan_skill
+scandir
 scroll_into_view_if_needed
 segment_batch
 select_option

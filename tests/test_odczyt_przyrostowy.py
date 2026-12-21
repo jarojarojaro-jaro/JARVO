@@ -679,23 +679,20 @@ def wiersz(i, rola, tresc="", **kw):
 
 def kroki(i, cid, tresc=""):
     return wiersz(i, "assistant", tresc, tool_calls=[{"id": cid, "function": {
-        "name": "terminal", "arguments": '{"command": "ls"}'}}])
+        "name": "terminal", "arguments": json.dumps({"command": f"echo {cid}"})}}])
 
 
-def os_(db, czytnik):
-    return json.dumps(sc.os_watku(db, czytnik, WID, budzenia=bz, plik=None, utajnij=str), ensure_ascii=False)
-
-
-def test_scalanie_liczy_tylko_ogon(monkeypatch):
-    sc._czlonkowie.clear()
+def test_scalanie_liczy_tylko_ogon():
     wolania = []
-    prawdziwy = sc._czlonek
 
-    def czlonek(*a, **k):
-        wolania.append(k.get("wznow") is not None)
-        return prawdziwy(*a, **k)
+    def etykieta(nazwa, args):
+        wolania.append(args["command"])
+        return {}
 
-    monkeypatch.setattr(sc, "_czlonek", czlonek)
+    def os_(db, czytnik):
+        wynik = sc.os_watku(db, czytnik, WID, budzenia=bz, plik=None, utajnij=str, etykieta=etykieta)
+        return json.dumps(wynik, ensure_ascii=False)
+
     w1 = {"id": "e_" + "0" * 21, "rodzaj": "wlasciciel", "utworzony_at": 100.0, "tekst": "zrób",
           "tryb": "bezposrednio", "zalaczniki": []}
     p1 = {"id": "p_1", "agent": "web", "rola": "rozmowa", "stan": "pracuje", "wyslany_at": 100.0, "user_msg_id": 1,
@@ -711,21 +708,23 @@ def test_scalanie_liczy_tylko_ogon(monkeypatch):
         assert wynik == os_(db, Zwykly(czyt.wiersze))      # bez pamięci: znak w znak to samo
         return wynik, jak
 
-    assert liczone()[1] == [False]                         # pierwszy raz: całość
+    assert liczone()[1] == ["echo c1"]                     # pierwszy raz: całość
     assert liczone()[1] == []                              # nic się nie zmieniło: z pamięci
     czyt.dopisz(wiersz(5, "user", "dalej"), kroki(6, "c2"))
     wynik, jak = liczone()
-    assert jak == [True] and "dalej" in wynik              # dopisek: sam ogon, grupa kroków zostaje otwarta
+    assert jak == ["echo c2"] and "dalej" in wynik         # sam ogon, grupa kroków zostaje otwarta
     czyt.dopisz(wiersz(7, "tool", "y.txt", tool_call_id="c2"), wiersz(8, "assistant", "Koniec."))
     wynik, jak = liczone()
-    assert jak == [True] and '"podglad": "y.txt"' in wynik and "Koniec." in wynik
-    czyt.dopisz(wiersz(9, "tool", "Error: późny wynik", tool_call_id="c1"))
-    assert liczone()[1] == [True, False]                   # wynik kroku sprzed granicy: wznowienie odrzucone, całość
-    czyt.wiersze = [wiersz(1, "user", "zrób"), *czyt.wiersze[1:]]
-    assert liczone()[1] == [False]                         # podmieniony wiersz (nowy obiekt): całość
-    czyt.dopisz(wiersz(10, "assistant", "I jeszcze to."))
+    assert jak == ["echo c2"] and '"podglad": "y.txt"' in wynik and "Koniec." in wynik
+    czyt.dopisz(kroki(9, "c3", "Zamknięte."), wiersz(10, "tool", "Error: późny wynik", tool_call_id="c1"))
     wynik, jak = liczone()
-    assert jak == [True] and "I jeszcze to." in wynik
+    assert jak == ["echo c3", "echo c1", "echo c2", "echo c3"]  # późny wynik: po próbie ogona przelicz całość
+    assert "Error: późny wynik" in wynik
+    czyt.wiersze = [wiersz(1, "user", "zrób"), *czyt.wiersze[1:]]
+    assert liczone()[1] == ["echo c1", "echo c2", "echo c3"]
+    czyt.dopisz(wiersz(11, "assistant", "I jeszcze to."))
+    wynik, jak = liczone()
+    assert jak == [] and "I jeszcze to." in wynik           # nowy tekst, bez powtórki zamkniętych kroków
 
 
 def test_hermes_108_powtorzony_message_uid_i_absorbed_wymuszaja_pelny_odczyt(tmp_path, monkeypatch):
