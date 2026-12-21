@@ -3550,6 +3550,30 @@ def _adb_ekranu(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]
                  "`pm list`, `dumpsys`, `getprop` i `logcat` przez adb są wolne.")
 
 
+# Sterownik ciała PhoneUse wołany z terminala: `tools/body.py tap 4`, `PHONEUSE_PHONE=third … body.py screen`.
+CIALO_Z_TERMINALA = re.compile(r"(?:^|[\s/'\"=])body\.py['\"]?\s+[a-z]", re.I)
+_CIALO_TELEFON = re.compile(r"PHONEUSE_PHONE=['\"]?([A-Za-z0-9_-]+)")
+
+
+def _cialo_z_terminala(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Agent z narzędziami telefonu steruje telefonem nimi, nie skryptem ciała w terminalu: terminal omija
+    bramkę zgód, paragon, przydział telefonu zadaniu i podgląd telefonu w panelu."""
+    pole = POLE_KODU.get(tool_name)
+    tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
+    if not CIALO_Z_TERMINALA.search(tekst):
+        return None
+    wolno = _telefony_profilu()
+    if not wolno:
+        return None
+    m = _CIALO_TELEFON.search(tekst)
+    t = m.group(1) if m and m.group(1) in wolno else sorted(wolno)[0]
+    logger.warning("jarvo-zgody: sterownik ciała PhoneUse z terminala zamiast narzędzi telefonu (%s)", tool_name)
+    return _blok(f"Telefonem sterujesz narzędziami telefonu z phone=\"{t}\", które masz w zestawie (`mcp__phone__task` "
+                 "z `goal` i `done_when` do krótkiego zadania, `mcp__phone__screen`, `act`, `batch`, `wait`, `find`, "
+                 "`shot`; pętla w skillu `telefon`), a nie skryptem `body.py` w terminalu, bo terminal omija bramkę "
+                 "zgód, paragon i podgląd telefonu w panelu.")
+
+
 def _blok_werdyktow(werdykty: List[_Werdykt], m: _Miejsca, co: str) -> Dict[str, str]:
     flota = [w for w in werdykty if w.powod.startswith(KOD_FLOTY)]
     if flota:
@@ -4821,6 +4845,7 @@ def straznik_zgod(tool_name: str = "", args: Optional[Dict[str, Any]] = None, ta
         tool_name, args = str(tool_name or ""), args if isinstance(args, dict) else {}
         wynik = (_straznik_kluczy(tool_name, args, str(task_id or "")) or _prywatny_numer(tool_name, args)
                  or _adb_niszczace(tool_name, args) or _adb_ekranu(tool_name, args)
+                 or _cialo_z_terminala(tool_name, args)
                  or _decyzja(tool_name, args, str(task_id or "")))
         if not wynik or wynik.get("action") != "block":     # zablokowane wywołanie nie zajmuje telefonu ani pulpitu
             wynik = (_telefon_wolny(tool_name, args, str(task_id or ""), str(session_id or ""))
