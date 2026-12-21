@@ -2,7 +2,7 @@
 //! Plik czytany przyrostowo; linie `toolResult` w zapisie zwartym idą szybką ścieżką bez parsowania JSON.
 //! Logika bez Pythona; wiązanie PyO3 jest w `rust/jarvo-py/src/hq_czytnik_omp.rs`.
 use crate::blad::Blad;
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{prawdziwa, tekst_pythona};
 use crate::system;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
 use regex::Regex;
