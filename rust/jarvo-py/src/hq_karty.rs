@@ -396,11 +396,7 @@ fn _json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
 
 /// `_przytnij(tekst, n)`: skrót tekstu do n znaków z wielokropkiem.
 #[pyfunction]
-fn _przytnij<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    n: &Bound<'py, PyAny>,
-) -> PyResult<String> {
+fn _przytnij<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, n: &Bound<'py, PyAny>) -> PyResult<String> {
     let k = Konwersja::nowa(py);
     let tekst = k.do_wartosci(tekst)?;
     let n = k.do_wartosci(n)?;
@@ -452,9 +448,7 @@ fn _pliki<'py>(py: Python<'py>, metadane: &Bound<'py, PyTuple>) -> PyResult<Vec<
                 )));
             };
             let s = s.to_string_lossy().into_owned();
-            zbieracz
-                .dodaj_tekst(&s, &mut is_dir)
-                .map_err(|e| e.do_pyerr())?;
+            zbieracz.dodaj_tekst(&s, &mut is_dir).map_err(|e| e.do_pyerr())?;
         }
     }
     Ok(zbieracz.wynik())
@@ -489,11 +483,7 @@ fn _sesja_przebiegu<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let k = Kontekst::nowy(py)?;
     let Some(conn) = k.polacz(state_db)? else {
-        return Ok(PyTuple::new(
-            py,
-            [py.None().into_bound(py), py.None().into_bound(py)],
-        )?
-        .into_any());
+        return Ok(PyTuple::new(py, [py.None().into_bound(py), py.None().into_bound(py)])?.into_any());
     };
     let started = run.get_item("started_at")?;
     if !started.is_truthy()? {
@@ -701,9 +691,7 @@ fn przebieg<'py>(
     let mut wiadomosci_cb = |sciezka: &Wartosc, sesja: &Wartosc| -> Result<Wartosc, BladPy> {
         let sciezka_py = k.konw.do_py(sciezka).map_err(|e| k.blad(e))?;
         let sesja_py = k.konw.do_py(sesja).map_err(|e| k.blad(e))?;
-        let wynik = wiadomosci
-            .call1((sciezka_py, sesja_py))
-            .map_err(|e| k.blad(e))?;
+        let wynik = wiadomosci.call1((sciezka_py, sesja_py)).map_err(|e| k.blad(e))?;
         Ok(k.konw.obcy_lekki(&wynik))
     };
     let mut aktywnosc_cb = |wiad: &Wartosc| -> Result<Wartosc, BladPy> {
