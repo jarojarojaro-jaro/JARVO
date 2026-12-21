@@ -3,12 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jarvo_rdzen::fundament::json::tekst_pythona;
+use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona};
 use jarvo_rdzen::scripts_atrapa_modelu as rdzen;
 use pyo3::exceptions::PySystemExit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wartosc_py, wyjatek, z_json};
 
@@ -29,11 +29,62 @@ fn gotowe_z_py(py: Python<'_>) -> PyResult<Vec<(String, String)>> {
     Ok(wynik)
 }
 
-/// Funkcja odpowiedzi serwera czytająca bieżące `GOTOWE` z modułu natywnego.
-fn odpowiedz_cb() -> Arc<rdzen::Odpowiadacz> {
-    let callback: Arc<rdzen::Odpowiadacz> = Arc::new(|wiadomosci: &[Value], model: &str| {
-        let gotowe = Python::attach(|py| gotowe_z_py(py).unwrap_or_default());
-        rdzen::odpowiedz(wiadomosci, model, &gotowe)
+/// Plan z wyniku funkcji `odpowiedz` modułu (także podmienionej przez test).
+fn plan_z_wartosci(wartosc: &Value) -> rdzen::Plan {
+    let Some(mapa) = wartosc.as_object() else {
+        return rdzen::Plan::TekstWolno {
+            tekst: String::new(),
+            wolno: false,
+            wolno_s: None,
+        };
+    };
+    if mapa.get("blad").is_some_and(prawdziwa) {
+        return rdzen::Plan::Blad;
+    }
+    if let Some(narzedzie) = mapa.get("narzedzie") {
+        let (nazwa, argumenty) = match narzedzie {
+            Value::Array(lista) if lista.len() >= 2 => {
+                let nazwa = match &lista[0] {
+                    Value::String(s) => s.clone(),
+                    inne => tekst_pythona(inne),
+                };
+                (nazwa, lista[1].clone())
+            }
+            inne => (tekst_pythona(inne), Value::Object(Map::new())),
+        };
+        return rdzen::Plan::Narzedzie { nazwa, argumenty };
+    }
+    let tekst = match mapa.get("tekst") {
+        Some(v) if prawdziwa(v) => match v {
+            Value::String(s) => s.clone(),
+            inne => tekst_pythona(inne),
+        },
+        _ => String::new(),
+    };
+    if mapa.contains_key("wolno") {
+        let wolno = mapa.get("wolno").is_some_and(prawdziwa);
+        let wolno_s = mapa.get("wolno_s").filter(|v| prawdziwa(v)).and_then(|v| float_json(v).ok());
+        rdzen::Plan::TekstWolno { tekst, wolno, wolno_s }
+    } else {
+        rdzen::Plan::Tekst { tekst }
+    }
+}
+
+/// Funkcja odpowiedzi serwera: woła bieżące `odpowiedz` modułu obsługi, a bez niego logikę rdzenia z `GOTOWE`.
+fn odpowiedz_cb(modul: String) -> Arc<rdzen::Odpowiadacz> {
+    let callback: Arc<rdzen::Odpowiadacz> = Arc::new(move |wiadomosci: &[Value], model: &str| {
+        Python::attach(|py| {
+            if let Ok(modul_py) = py.import(modul.as_str())
+                && let Ok(funkcja) = modul_py.getattr("odpowiedz")
+                && let Ok(lista) = z_json(py, &Value::Array(wiadomosci.to_vec()))
+                && let Ok(wynik) = funkcja.call1((lista, model))
+                && let Ok(wartosc) = wartosc_py(&wynik)
+            {
+                return plan_z_wartosci(&wartosc);
+            }
+            let gotowe = gotowe_z_py(py).unwrap_or_default();
+            rdzen::odpowiedz(wiadomosci, model, &gotowe)
+        })
     });
     callback
 }
@@ -139,9 +190,10 @@ fn main(py: Python<'_>) -> PyResult<()> {
     };
     obsluga.setattr("dziennik", dziennik_py)?;
     let dziennik = argumenty.dziennik.as_ref().filter(|s| !s.is_empty()).map(PathBuf::from);
+    let nazwa_modulu = obsluga.getattr("__module__")?.extract::<String>()?;
     let serwer = py_wynik(
         py,
-        rdzen::Serwer::nowy(&argumenty.host, argumenty.port, dziennik, odpowiedz_cb()),
+        rdzen::Serwer::nowy(&argumenty.host, argumenty.port, dziennik, odpowiedz_cb(nazwa_modulu)),
     )?;
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| serwer.serve_forever(&mut przerwanie_py(&mut przerwanie)));
@@ -170,7 +222,15 @@ impl Serwer {
         } else {
             None
         };
-        let serwer = py_wynik(py, rdzen::Serwer::nowy(&host, port, dziennik, odpowiedz_cb()))?;
+        let nazwa_modulu = obsluga
+            .getattr("__module__")
+            .ok()
+            .and_then(|v| v.extract::<String>().ok())
+            .unwrap_or_else(|| "jarvo.jarvo_rdzen.scripts_atrapa_modelu".to_owned());
+        let serwer = py_wynik(
+            py,
+            rdzen::Serwer::nowy(&host, port, dziennik, odpowiedz_cb(nazwa_modulu)),
+        )?;
         Ok(Serwer {
             rdzen: Arc::new(serwer),
         })

@@ -15,7 +15,8 @@ from jarvo.jarvo_rdzen import scripts_atrapa_modelu as _rdzen
 from jarvo.jarvo_rdzen.scripts_atrapa_modelu import (DLUGI_TEKST, GOTOWE, POLECENIE, POLECENIE_NARZEDZIA,  # noqa: F401
                                                      POLECENIE_PLIK, POLECENIE_WOLNO, WOLNO_MAKS, Obsluga, Serwer,
                                                      kawalki, main, odpowiedz)
+Obsluga.__module__ = __name__
 if __name__ == "__main__":
     main()
-else:
+elif __name__ == "atrapa_modelu":
     _sys.modules[__name__] = _rdzen
