@@ -1029,7 +1029,10 @@ mod testy {
             String::from_utf8(skrypt_sh(&[tekst(&tess)])).unwrap()
         );
         use std::os::unix::fs::PermissionsExt;
-        assert_ne!(fs::metadata(bin_dir.join("python3")).unwrap().permissions().mode() & 0o100, 0);
+        assert_ne!(
+            fs::metadata(bin_dir.join("python3")).unwrap().permissions().mode() & 0o100,
+            0
+        );
         assert_eq!(logi.borrow().len(), 8);
         assert_eq!(
             przygotuj(&u, &venv_python, None, Some(&tess), &mut log, &mut atrapa).unwrap(),

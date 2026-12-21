@@ -263,7 +263,10 @@ fn przygotuj<'py>(
 ) -> PyResult<Vec<String>> {
     let u_rdzen = uklad_z(u)?;
     let venv_python = sciezka_z(venv_python)?;
-    let uv = prawdziwa_sciezka(uv)?;
+    let uv = match uv {
+        Some(wartosc) if !wartosc.is_none() => Some(sciezka_z(wartosc)?),
+        _ => None,
+    };
     let tesseract = prawdziwa_sciezka(tesseract)?;
     let zrodlo = zrodlo_sciezka(py)?;
     let log = log.bind(py);
