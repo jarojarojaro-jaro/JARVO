@@ -348,7 +348,7 @@ def _tylko_wlasciciel(sciezka: Path) -> None:
 
 class Zbieracz:
     """Zbiera wpisy osi ze źródeł (wołać z jednego wątku naraz: `runda` z pętli silnika). `czytnik`: czytnik.Czytnik
-    panelu (obce tury, odpowiedź Hermesa), `omp`: moduł omp_sesje, `agenci()`: profile Hermesa floty."""
+    panelu (odpowiedź Hermesa), `omp`: moduł omp_sesje."""
 
     def __init__(self, plik: Path | str, *, dane: Path | str, rozmowy_db: Path | str, kanban_db: Path | str,
                  raporty_db: Path | str, telefony: Path | str, omp=None, czytnik=None,
@@ -464,9 +464,6 @@ class Zbieracz:
     def _ustaw_znak(self, klucz: str, wartosc: Any) -> None:
         self._baza().execute("INSERT INTO stan (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET "
                              "wartosc = excluded.wartosc", (klucz, str(wartosc)))
-
-    def _usun_znak(self, klucz: str) -> None:
-        self._baza().execute("DELETE FROM stan WHERE klucz = ?", (klucz,))
 
     def _stary(self, id_: str) -> dict | None:
         r = self._baza().execute("SELECT * FROM zadania WHERE id = ?", (id_,)).fetchone()

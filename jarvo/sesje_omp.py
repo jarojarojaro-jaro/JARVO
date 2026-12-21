@@ -37,8 +37,8 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              blok `<memory-context>` (notatki z bazy sesji, linki od właściciela) między wstępem a wiadomościami tury
              i dopisku, po udanej turze sprawdzenie linków, wektory zmienionych notatek i graf Mózgu.
 
-Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości czekają, po 2 min jedno powiadomienie
-w wątku wpisu; `panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
+Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości czekają w kolejce.
+`panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
 `--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, starsze
 wiadomości bez `zrodlo` dostają `[Telegram · …]`.
 Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
@@ -72,7 +72,6 @@ from .sciezki import Uklad
 
 _REPO = Path(__file__).resolve().parents[1]
 NA_RAZ = 6
-CZEKA_POWIADOM = 120
 BEZCZYNNA_S = 300.0          # proces RPC bez pracy (wpis bez `zamykaj_bezczynna_min`): potem koniec, sesja wolna
 PODAGENCI_RUCH_S = 600.0     # transkrypt podagenta zmieniony w tym czasie = podagent pracuje (długie narzędzie bez linii)
 PODAGENCI_SPRAWDZ_S = 60.0   # proces bez tury, a podagenci pracują: następne sprawdzenie po tylu sekundach
@@ -1169,12 +1168,8 @@ class Sesja:
     (`zamykaj_bezczynna_min`, inaczej BEZCZYNNA_S) albo prośby terminalu (`zwolnij`); bez procesu i bez pracy
     skrzynka kończy się i zwalnia blokadę."""
 
-    def __init__(self, w, wyslij=None):
-        def tg(tekst: str, czat: str, watek: str) -> bool:
-            if wyslij is None:
-                return False
-            return bool(wyslij(tekst, czat, watek))
-        self.w, self.tg = w, tg
+    def __init__(self, w):
+        self.w = w
         self.rpc: Rpc | None = None
         self.tura: Tura | None = None
         self.komendy: dict[str, dict] = {}         # id żądania RPC → komenda w toku
@@ -1538,7 +1533,7 @@ class Sesja:
 
     def na_limicie(self, t: Tura, wszystkie: list[tuple[Path, dict]], sekundy: int) -> None:
         """Tura padła na limicie konta: wiadomości zostają w nowe/ (bez znaku „włączony”), stan skrzynki `limit`,
-        jedna wiadomość do tematu; pętla czeka do odnowienia i wznawia pracę sama."""
+        pętla czeka do odnowienia i wznawia pracę sama."""
         w = self.w
         for p, m in wszystkie:
             if p.exists() and "wlaczony" in m:
@@ -1547,10 +1542,6 @@ class Sesja:
         rdzen.zapisz_stan(w, wznow_o=None, wznow_tura=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
                                                   "model": wybrany or self.model, "wybrany": wybrany})
         log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
-        gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
-        if gdzie:
-            self.tg(f"⏸ {w.nazwa}: limit konta modelu. Wracam sam o {godzina(t.limit_do)}, wiadomości czekają "
-                    "w skrzynce.", *gdzie)
 
     def _model_z_licznika(self) -> str:
         try:
@@ -1626,7 +1617,6 @@ class Sesja:
         if not wszystkie:
             log(w, f"tura {t.id} (omp ruszył sam): {'ok' if ok else 'błąd'} po {sekundy} s")
             return
-        gdzie = self.ostatnie_gdzie = t.gdzie
         if not ok and t.zatrzymana:
             # Stop właściciela to jego decyzja, nie błąd skrzynki: zrobione/ ze znakiem `zatrzymana` (panel:
             # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez komunikatu błędu tury
@@ -1645,8 +1635,6 @@ class Sesja:
                 rdzen.zapisz_stan(w, ostatni_blad=time.time())
                 log(w, f"tura {t.id}: przerwana po {sekundy} s ({t.przerwanie[:300]}); wiadomości wracają do kolejki "
                        f"(ponowienie, najwyżej {PRZERWANIA_PONOW}): {', '.join(p.name for p, _ in wracaja)}")
-                self.tg(f"⚠️ {w.nazwa}: tura przerwana w trakcie ({t.przerwanie[:160]}). Wiadomość wraca do kolejki, "
-                        "ponawiam ją raz.", *gdzie)
                 ponowione = {p for p, _ in wracaja}
                 wszystkie = [x for x in wszystkie if x[0] not in ponowione]
                 if not wszystkie:
@@ -1656,8 +1644,6 @@ class Sesja:
                 przenies(p, m, w.bledy, blad=t.blad[-2000:] or f"kod {t.kod}", kod=t.kod, tura=t.id)
             rdzen.zapisz_stan(w, ostatni_blad=time.time())
             log(w, f"tura {t.id}: błąd {t.kod} po {sekundy} s")
-            self.tg(f"⚠️ {w.nazwa}: tura nie wyszła ({t.blad[-200:] or f'kod {t.kod}'}). Wiadomości czekają "
-                    "w skrzynce (bledy/).", *gdzie)
             return
         for p, m in wszystkie:
             przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
@@ -1872,14 +1858,13 @@ def zamknij_bezczynna(w, dlaczego: str) -> bool:
     return False
 
 
-def _zajeta(w, wyslij=None) -> int:
+def _zajeta(w) -> int:
     """Sesja zajęta: terminal w tle (tmux bez ekranu, bez ruchu W_TLE_S) zamknięty od razu, bezczynny terminal po
-    `zamykaj_bezczynna_min` (gdy wpis tak chce), inaczej jedno powiadomienie po 2 min.
+    `zamykaj_bezczynna_min` (gdy wpis tak chce).
     Blokadę trzyma działająca skrzynka (proces RPC): nic, ona weźmie wiadomości sama."""
     if rdzen.proces_skrzynki(w) is not None:
         return 0
-    pliki = rdzen.czekajace(w)
-    n = len(pliki)
+    n = len(rdzen.czekajace(w))
     if not n:                                   # same komendy: czekają, aż sesja będzie wolna
         return 0
     term = rdzen.czytaj_stan(w).get("terminal")
@@ -1887,22 +1872,13 @@ def _zajeta(w, wyslij=None) -> int:
             and rdzen.ostatni_ruch_s(w) >= rdzen.W_TLE_S \
             and zamknij_bezczynna(w, f"terminal w tle (tmux bez ekranu) bez ruchu, w skrzynce czeka {n}"):
         log(w, f"terminal w tle (tmux bez ekranu) bez ruchu: zamknięty, w skrzynce {n}")   # 28.11: panel ma być na żywo
-        return skrzynka(w, wyslij)
+        return skrzynka(w)
     ostatni_ruch = max((p.stat().st_mtime for p in w.sesje.glob("*.jsonl")), default=time.time())
     bezczynna = time.time() - ostatni_ruch
     if w.zamykaj_bezczynna_min and bezczynna > w.zamykaj_bezczynna_min * 60 and rdzen.blokada_zajeta(w) \
             and zamknij_bezczynna(w, f"terminal bez ruchu {round(bezczynna / 60)} min, w skrzynce czeka {n}"):
         log(w, f"terminal bez ruchu {round(bezczynna / 60)} min: zamknięty, w skrzynce {n}")
-        if wyslij is not None:
-            wyslij(f"{w.nazwa}: sesja w terminalu stała bez ruchu {round(bezczynna / 60)} min i blokowała {n} "
-                   "wiadomość(i). Zamknąłem ją (rozmowa zapisana) i biorę wiadomości.", w.czat, w.watek)
-        return skrzynka(w, wyslij)
-    najstarsza = min((p.stat().st_mtime for p in pliki), default=time.time())
-    if time.time() - najstarsza > CZEKA_POWIADOM and not rdzen.czytaj_stan(w).get("powiadomiono"):
-        if wyslij is not None and wyslij(
-                f"⏳ {w.nazwa}: sesja jest otwarta w terminalu, {n} wiadomość(i) czeka. Zamknij sesję, a skrzynka "
-                "ruszy sama.", w.czat, w.watek):
-            rdzen.zapisz_stan(w, powiadomiono=time.time())
+        return skrzynka(w)
     return 0
 
 
@@ -1922,7 +1898,7 @@ def wez_blokade(blok) -> bool:
     return False
 
 
-def skrzynka(w, wyslij=None) -> int:
+def skrzynka(w) -> int:
     import fcntl
     w.katalogi()
     st = rdzen.czytaj_stan(w)
@@ -1933,7 +1909,7 @@ def skrzynka(w, wyslij=None) -> int:
     with w.blokada.open("a") as blok:
         if not wez_blokade(blok):
             blok.close()
-            return _zajeta(w, wyslij)
+            return _zajeta(w)
         # skrzynka trzyma blokadę: panel pokazuje „pracuje” od razu, zanim wstanie proces RPC (25.11: chwilowe „terminal”)
         rdzen.zapisz_stan(w, skrzynka={"pid": os.getpid(), "od": time.time()})
         try:
@@ -1941,9 +1917,8 @@ def skrzynka(w, wyslij=None) -> int:
             straz(w)
             if rdzen.dzierzawa(w):   # sesję trzyma omp spoza blokady (np. zwykłe `omp --resume`): nigdy odgałęzienia
                 fcntl.flock(blok, fcntl.LOCK_UN)
-                return _zajeta(w, wyslij)
-            rdzen.zapisz_stan(w, powiadomiono=None)
-            return Sesja(w, wyslij).petla()
+                return _zajeta(w)
+            return Sesja(w).petla()
         finally:
             rdzen.zapisz_stan(w, skrzynka=None)
 

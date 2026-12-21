@@ -1,9 +1,6 @@
 """Centrum (krok 1b/1d) od końca do końca w silniku: czterech rozmówców (Operator i Kernel na omp, Jarvo i Jarodev na
 Hermesie), atrapa bramy Hermesa (tests/atrapa_bramy.py), atrapa `omp` z prawdziwą skrzynką (`jarvo sesja … skrzynka`
-w wątku testu, tests/atrapa_omp.py) i atrapa Bot API Telegrama (tests/atrapa_telegrama.py).
-
-Wymaganie właściciela: jedna historia na rozmówcę w panelu, Telegramie i terminalu, na żywo, bez dubli, ten sam stan
-niezależnie od kanału. Sprawdzamy oba kierunki (Telegram → panel, panel → Telegram) dla rozmówcy Hermesa i omp."""
+w wątku testu, tests/atrapa_omp.py). Panel pokazuje jedną historię na rozmówcę, ze źródłem wiadomości z Telegrama."""
 from __future__ import annotations
 
 import json
@@ -36,7 +33,6 @@ M = SimpleNamespace(**{n: load_script(f"hq/plugin/{n}.py", f"jarvo_test_cs_{n}")
 trasy = load_script("hq/plugin/trasy_rozmow.py", "jarvo_test_cs_trasy")
 P = "/api/plugins/jarvo-hq"
 CZAT = "-1001234567890"
-TOKEN = "123456:TEST-token-atrapy"
 SESJA_OP, SESJA_GPU = "0a0b0c0d-op", "0a0b0c0d-gpu"
 
 
@@ -48,17 +44,6 @@ def czekaj(warunek, czas: float = 15.0, opis: str = ""):
             return wynik
         time.sleep(0.05)
     raise AssertionError(f"nie doczekałem się: {opis or warunek}")
-
-
-class Telegram:
-    """Wysyłka skrzynki omp do tematu (zamiast `jarvo telegram wyslij`)."""
-
-    def __init__(self):
-        self.wyslane: list[tuple[str, str, str]] = []
-
-    def __call__(self, tekst, czat, watek):
-        self.wyslane.append((tekst, czat, watek))
-        return True
 
 
 class Centrum:
@@ -79,26 +64,17 @@ class Centrum:
         so.rdzen._dzierzawy.clear()
         monkeypatch.setattr(so, "BEZCZYNNA_S", 0.0)    # pętla testu woła skrzynki po kolei: bez czekania na ruch
         M.czytnik_omp.zapomnij()
-        (self.home / ".env").write_text(f"TELEGRAM_BOT_TOKEN={TOKEN}\n", encoding="utf-8")
         klucze = {}
         for a in ("jarvo", "jarvo-jarodev"):
             klucze[a] = secrets.token_hex(8)
             (self.home / "profiles" / a).mkdir(parents=True)
             (self.home / "profiles" / a / ".env").write_text(f"API_SERVER_KEY={klucze[a]}\n", encoding="utf-8")
-            db = atrapa_bramy.baza_profilu(self.home / "profiles" / a / "state.db")
-            c = sqlite3.connect(db)
-            c.execute("CREATE TABLE gateway_routing (scope TEXT NOT NULL DEFAULT '', session_key TEXT NOT NULL, "
-                      "entry_json TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (scope, session_key))")
-            c.commit()
-            c.close()
+            atrapa_bramy.baza_profilu(self.home / "profiles" / a / "state.db")
         fleet = tmp / "fleet.json"
         fleet.write_text(json.dumps({"agents": [
             {"name": "jarvo", "handle": "jarvo", "short": "Jarvo", "kind": "orchestrator"},
             {"name": "jarvo-jarodev", "handle": "jarodev", "short": "Jarodev", "marka": "jarodev"},
             {"name": "jarvo-web", "handle": "web", "short": "Web"}]}), encoding="utf-8")
-        (self.jarvo / "state" / "telegram-grupy.json").write_text(json.dumps({"grupy": {CZAT: {
-            "od": "2026-11-17", "watki": {"7": {"nazwa": "JARODEV"}, "5": {"nazwa": "OPERATOR"}, "11": {"nazwa": "KERNEL"}}}}}),
-            encoding="utf-8")
         sesje = {}
         for klucz, nazwa, sid, kol, watek in (("op", "Operator", SESJA_OP, 0, "5"), ("gpu", "Kernel", SESJA_GPU, 2, "11")):
             (dom / klucz / "sesje").mkdir(parents=True)
@@ -122,7 +98,6 @@ class Centrum:
         app.include_router(router, prefix=P)
         self.k = TestClient(app, headers={"X-Jarvo-Request": "1"})
         # usługa skrzynki (`jarvo sesja <klucz> skrzynka`): w teście pętla w wątku
-        self.tg = Telegram()
         self._stop = threading.Event()
         self._skrzynka = threading.Thread(target=self._petla_skrzynki, daemon=True)
         self._skrzynka.start()
@@ -131,7 +106,7 @@ class Centrum:
         while not self._stop.is_set():
             for w in self.so.rdzen.wpisy(self.home).values():
                 try:
-                    self.so.skrzynka(w, self.tg)
+                    self.so.skrzynka(w)
                 except Exception as e:                 # pragma: no cover (widać w teście)
                     self.logi.append(f"skrzynka: {e!r}")
             self._stop.wait(0.1)
@@ -172,33 +147,6 @@ class Centrum:
             if linie[1].split(": ", 1)[1] == typ:
                 out.append(json.loads(linie[2].split(": ", 1)[1]))
         return out
-
-    def tura_z_telegrama_hermes(self, profil: str, watek: str, sid: str, tekst: str, odp: str):
-        """Brama Hermesa przyjmuje wiadomość w temacie: trasa tematu → sesja, wiersz właściciela i odpowiedź."""
-        db = self.home / "profiles" / profil / "state.db"
-        c = sqlite3.connect(db)
-        try:
-            if not c.execute("SELECT 1 FROM sessions WHERE id = ?", (sid,)).fetchone():
-                c.execute("INSERT INTO sessions (id, source, started_at, chat_id, thread_id) VALUES (?, 'telegram', ?, ?, ?)",
-                          (sid, time.time(), CZAT, watek))
-            klucz = f"agent:{profil}:telegram:group:{CZAT}:{watek}"
-            c.execute("INSERT OR REPLACE INTO gateway_routing VALUES (?, ?, ?, ?)",
-                      (str(self.home), klucz, json.dumps({"session_id": sid}), time.time()))
-            c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', ?, ?)",
-                      (sid, tekst, time.time()))
-            c.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'assistant', ?, ?)",
-                      (sid, odp, time.time() + 0.01))
-            c.commit()
-        finally:
-            c.close()
-
-    def tura_z_telegrama_omp(self, klucz: str, tekst: str):
-        """Hak jarvo-sesje kładzie wiadomość z tematu do skrzynki wpisu."""
-        w = self.so.rdzen.wpisy(self.home)[klucz]
-        w.katalogi()
-        self.so.rdzen.zapisz_atomowo(w.nowe / f"tg-{secrets.token_hex(3)}.json", {
-            "dopisek": klucz, "tekst": tekst, "czas": "2026-11-17 12:00:00", "chat_id": CZAT, "watek": w.watek,
-            "media": []})
 
 
 @pytest.fixture
@@ -420,8 +368,7 @@ def _ramki_z_czasem(c, typ: str) -> list[tuple[float, dict]]:
 
 
 def test_omp_koniec_z_pliku_tury_bez_czekania_na_skrzynke(c, monkeypatch):
-    """28.11 właściciel: Telegram miał już odpowiedź, a panel dalej „pracował”. Skrzynka stoi na lustrze do Telegrama
-    (wiadomość wciąż w nowe/, `omp_sesje.przebieg` mówi `kolejka`), a linia `koniec` w pliku tury kończy przebieg
+    """Wiadomość wciąż jest w nowe/, `omp_sesje.przebieg` mówi `kolejka`, a linia `koniec` w pliku tury kończy przebieg
     od razu: `gotowe` z tekstem z ogona; nieudana linia z `blad` daje `blad` z tym komunikatem, a linia ze znakiem
     `zatrzymana` (Stop właściciela) daje `zatrzymane`, nie błąd, także gdy przebieg nie jest w `zatrzymywanie`."""
     om = M.omp_sesje
@@ -583,12 +530,11 @@ def test_omp_tura_ktora_zaczal_sam_ma_zywy_przebieg_z_krokami_i_czasem(c):
          "message": {"role": "assistant", "content": [{"type": "text", "text": "Zakładam fork."}]}})), encoding="utf-8")
     (poz,) = czekaj(lambda: _agent(c.os("s:op"), "Zakładam fork."), opis="oś z pliku sesji")
     assert poz["przebieg_id"] == p["id"] and poz["przebiegi"] == [p["id"]]
-    # Ponów nie ma czego wysłać (tura nie zaczęła się wiadomością); koniec tury kończy przebieg bez lustra do Telegrama
+    # Ponów nie ma czego wysłać (tura nie zaczęła się wiadomością); koniec tury kończy przebieg
     _koniec_tury(c, w, tid, ok=True, kod=0, odpowiedz="Fork założony, gotowe.")
     p = c.do_stanu(p["id"], "gotowe", czas=5)
     assert any(d["id"] == p["id"] and d["stan"] == "gotowe" for d in c.ramki("przebieg.koniec"))
     assert c.k.post(f"{P}/przebiegi/{p['id']}/ponow").status_code == 409
-    assert c.tg.wyslane == [] and not p.get("lustro")
     assert c.k.get(f"{P}/rozmowy/{wid}").json()["watek"]["przebiegi_aktywne"] == []
     time.sleep(0.2)                    # odpowiedź tury bez wiadomości z panelu liczy plik sesji, nie koniec przebiegu
     assert "Fork" not in (c.sil.db.watek(wid).get("podglad") or "")

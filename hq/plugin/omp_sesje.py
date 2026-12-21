@@ -28,8 +28,8 @@ stała część promptu z SOUL, ZASADY i rdzenia mapy); opis pól i obiegu: jarv
 
 Układ skrzynki: `nowe/` (czeka), `wycofane/` (Stop przed startem), `zrobione/`, `bledy/`, `tura/<tura>.jsonl` (strumień tury), `sesja.lock` (flock:
 skrzynka i terminal), `stan.json` (`tura {id, pid, start, klucze, sama}` (`sama`: omp ruszył sam, bez wiadomości,
-np. po wyniku zadania w tle), `rpc {pid, skrzynka, od}` (proces `omp --mode rpc` skrzynki), `terminal {pid, od}`,
-`powiadomiono`), `komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
+np. po wyniku zadania w tle), `rpc {pid, skrzynka, od}` (proces `omp --mode rpc` skrzynki), `terminal {pid, od}`),
+`komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
 /compact), `licznik.json` (zużycie sesji, skrzynka odświeża je w trakcie tury), `zatrzymaj` (prośba o abort tury),
 `zwolnij` (terminal czeka na sesję: proces RPC kończy się po turze), `nowe/.budzik` (budzi usługę skrzynki: jednostka
 systemd `.path` patrzy na `nowe/`).
