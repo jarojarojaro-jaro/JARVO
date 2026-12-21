@@ -1,22 +1,8 @@
 //! Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): Hermes po zmianie karty utworzonej
-//! w sesji api_server zaczyna turę w tej sesji wiadomością użytkownika według szablonu (po angielsku w każdym języku,
-//! `<hermes>/locales/en.yaml`):
-//!
-//! ```text
-//! [kanban] Task {task_id} {status}.
-//! Title: {title}
-//! Assignee: @{assignee}
-//! Board: {board}
-//!
-//! Check the result or decide the next step.
-//! ```
-//!
-//! czasem z `Result: {summary}` (przekazanie) albo `Review feedback: {reason}` (ocena). Oś czasu pokazuje taki wiersz
-//! jako kartę systemową; wzmianek w nim nie szukamy. Nieznany status zostaje po angielsku z tonem `info`.
-//!
-//! Druga obca tura systemu: raport rutyny (cron z `attach_to_session`, Hermes `cron/scheduler_delivery.py`
-//! `_cron_mirror_message`) wpisany do sesji tematu jako wiadomość użytkownika `[Cron delivery: <nazwa rutyny>]\\n<tekst>`.
-//! `rutyna` rozpoznaje go; oś pokazuje go jako wiadomość agenta z nazwą rutyny (nie dymek właściciela).
+//! w sesji api_server zaczyna turę wiadomością użytkownika według szablonu (`<hermes>/locales/en.yaml`):
+//! `[kanban] Task {task_id} {status}.\nTitle: {title}\nAssignee: @{assignee}\nBoard: {board}`, czasem z `Result:`
+//! albo `Review feedback:`. Raport rutyny: `[Cron delivery: <nazwa>]\n<tekst>`. Nieznany status zostaje po
+//! angielsku z tonem `info`; oś pokazuje budzenie jako kartę systemową, a rutynę jako wiadomość agenta z nazwą rutyny.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -33,34 +19,16 @@ use crate::blad::{Blad, Rodzaj};
 use crate::manifest;
 use crate::system;
 
-/// Rodzaje zdarzeń kanbana, które budzą sesję (kolejność z szablonu Hermesa).
-pub const ZDARZENIA_BUDZENIA: [&str; 8] = [
-    "completed",
-    "gave_up",
-    "crashed",
-    "timed_out",
-    "blocked",
-    "review_requested",
-    "changes_requested",
-    "block_loop_detected",
-];
-
-/// Opisy zdarzeń w wiadomości budzenia (angielskie, jak w szablonie Hermesa).
-pub const OPIS_ZDARZENIA: [(&str, &str); 8] = [
+/// Rodzaje zdarzeń kanbana, które budzą sesję, i ich opisy (kolejność z szablonu Hermesa).
+pub const ZDARZENIA: [(&str, &str); 8] = [
     ("completed", "completed"),
     ("gave_up", "gave up (retries exhausted)"),
     ("crashed", "crashed (worker exited); dispatcher will retry"),
     ("timed_out", "timed out; dispatcher will retry"),
     ("blocked", "blocked; needs attention"),
     ("review_requested", "handed off for review; the implementation is done"),
-    (
-        "changes_requested",
-        "review requested changes (BLOCK); implementation is not approved",
-    ),
-    (
-        "block_loop_detected",
-        "routed to triage after repeated blocks; orchestration attention needed",
-    ),
+    ("changes_requested", "review requested changes (BLOCK); implementation is not approved"),
+    ("block_loop_detected", "routed to triage after repeated blocks; orchestration attention needed"),
 ];
 
 /// Wzór wiadomości budzenia (jak `WZOR` w Pythonie, flaga re.S).
@@ -78,57 +46,29 @@ static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
-/// Tłumaczenia statusu i ton karty (jak `STATUSY` w Pythonie).
-pub const STATUSY: [(&str, (&str, &str)); 9] = [
-    ("completed", ("zakończona", "ok")),
-    ("gave up (retries exhausted)", ("porzucona po próbach", "blad")),
+/// Status karty: polska nazwa, ton i angielski opis (jak `STATUSY` i `STATUSY_EN` w Pythonie).
+pub const STATUSY: [(&str, (&str, &str), &str); 9] = [
+    ("completed", ("zakończona", "ok"), "completed"),
+    ("gave up (retries exhausted)", ("porzucona po próbach", "blad"), "gave up after retries"),
     (
         "crashed (worker exited); dispatcher will retry",
         ("pracownik padł, ponowi", "ostrzezenie"),
+        "worker crashed, will retry",
     ),
-    (
-        "timed out; dispatcher will retry",
-        ("przekroczony czas, ponowi", "ostrzezenie"),
-    ),
-    ("blocked; needs attention", ("zablokowana, wymaga uwagi", "ostrzezenie")),
-    (
-        "handed off for review; the implementation is done",
-        ("oddana do oceny", "info"),
-    ),
+    ("timed out; dispatcher will retry", ("przekroczony czas, ponowi", "ostrzezenie"), "timed out, will retry"),
+    ("blocked; needs attention", ("zablokowana, wymaga uwagi", "ostrzezenie"), "blocked, needs attention"),
+    ("handed off for review; the implementation is done", ("oddana do oceny", "info"), "handed off for review"),
     (
         "review requested changes (BLOCK); implementation is not approved",
         ("ocena: do poprawy", "ostrzezenie"),
-    ),
-    (
-        "routed to triage after repeated blocks; orchestration attention needed",
-        ("do rozpisania po blokadach", "ostrzezenie"),
-    ),
-    ("status changed", ("zmiana statusu", "info")),
-];
-
-/// Angielskie statusy w wiadomości budzenia (jak `STATUSY_EN` w Pythonie).
-pub const STATUSY_EN: [(&str, &str); 9] = [
-    ("completed", "completed"),
-    ("gave up (retries exhausted)", "gave up after retries"),
-    (
-        "crashed (worker exited); dispatcher will retry",
-        "worker crashed, will retry",
-    ),
-    ("timed out; dispatcher will retry", "timed out, will retry"),
-    ("blocked; needs attention", "blocked, needs attention"),
-    (
-        "handed off for review; the implementation is done",
-        "handed off for review",
-    ),
-    (
-        "review requested changes (BLOCK); implementation is not approved",
         "review: changes requested",
     ),
     (
         "routed to triage after repeated blocks; orchestration attention needed",
+        ("do rozpisania po blokadach", "ostrzezenie"),
         "routed to triage after blocks",
     ),
-    ("status changed", "status changed"),
+    ("status changed", ("zmiana statusu", "info"), "status changed"),
 ];
 
 /// Rozpoznana wiadomość budzenia.
@@ -176,25 +116,15 @@ pub struct BudzenieKanbana {
 /// Rodzaj błędu SQLite tłumaczony w wiązaniu na klasę wyjątku sqlite3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RodzajSqlite {
-    /// sqlite3.OperationalError.
     Operacyjny,
-    /// sqlite3.OperationalError przy zajętej bazie (SQLITE_BUSY, ponawiane do 2 s).
     Zajety,
-    /// sqlite3.DatabaseError.
     Bazy,
-    /// sqlite3.IntegrityError.
     Integralnosci,
-    /// sqlite3.DataError.
     Danych,
-    /// sqlite3.InternalError.
     Wewnetrzny,
-    /// sqlite3.InterfaceError.
     Interfejsu,
-    /// sqlite3.ProgrammingError.
     Programowania,
-    /// sqlite3.NotSupportedError.
     Nieobslugiwany,
-    /// MemoryError.
     Pamiec,
 }
 
@@ -209,12 +139,11 @@ pub enum BladBudzenia {
 impl From<SqliteError> for BladBudzenia {
     fn from(blad: SqliteError) -> Self {
         match blad {
-            SqliteError::SqliteFailure(blad_sqlite, komunikat) => {
-                let kod = blad_sqlite.extended_code;
-                let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
+            SqliteError::SqliteFailure(err, tekst) => {
+                let kod = err.extended_code;
                 BladBudzenia::Sqlite {
                     rodzaj: rodzaj_sqlite(kod & 0xff),
-                    tekst,
+                    tekst: tekst.unwrap_or_else(|| format!("SQLite error code {kod}")),
                 }
             }
             inne => BladBudzenia::Sqlite {
@@ -227,48 +156,42 @@ impl From<SqliteError> for BladBudzenia {
 
 fn rodzaj_sqlite(kod: i32) -> RodzajSqlite {
     match kod {
-        1 => RodzajSqlite::Operacyjny,
         2 => RodzajSqlite::Wewnetrzny,
-        3 | 4 => RodzajSqlite::Bazy,
-        5 => RodzajSqlite::Zajety,
-        6 => RodzajSqlite::Bazy,
         7 => RodzajSqlite::Pamiec,
-        8..=10 => RodzajSqlite::Operacyjny,
-        11 => RodzajSqlite::Bazy,
-        12 => RodzajSqlite::Operacyjny,
-        13 => RodzajSqlite::Bazy,
-        14 => RodzajSqlite::Operacyjny,
-        15 | 16 => RodzajSqlite::Bazy,
-        17 => RodzajSqlite::Operacyjny,
-        18 => RodzajSqlite::Danych,
+        5 => RodzajSqlite::Zajety,
+        18 | 20 => RodzajSqlite::Danych,
         19 => RodzajSqlite::Integralnosci,
-        20 => RodzajSqlite::Danych,
-        21 => RodzajSqlite::Interfejsu,
-        22 => RodzajSqlite::Operacyjny,
-        23 | 24 => RodzajSqlite::Bazy,
-        25 => RodzajSqlite::Interfejsu,
-        26 => RodzajSqlite::Bazy,
+        21 | 25 => RodzajSqlite::Interfejsu,
+        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => RodzajSqlite::Bazy,
+        1 | 8..=10 | 12 | 14 | 17 | 22 => RodzajSqlite::Operacyjny,
         _ => RodzajSqlite::Bazy,
     }
 }
 
+fn rdzen(rodzaj: Rodzaj, tekst: impl Into<String>) -> BladBudzenia {
+    BladBudzenia::Rdzen(Blad::komunikat(rodzaj, tekst))
+}
+
+fn blad_io(e: io::Error) -> BladBudzenia {
+    BladBudzenia::Rdzen(Blad::bez_sciezki(e))
+}
+
 fn opis_zdarzenia(kind: &str) -> Option<&'static str> {
-    OPIS_ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
+    ZDARZENIA.iter().find(|(k, _)| *k == kind).map(|(_, v)| *v)
 }
 
 fn status_polski(status: &str) -> (&str, &'static str) {
-    match STATUSY.iter().find(|(k, _)| *k == status) {
-        Some((_, (pl, ton))) => (*pl, *ton),
+    match STATUSY.iter().find(|(k, _, _)| *k == status) {
+        Some((_, (pl, ton), _)) => (*pl, *ton),
         None => (status, "info"),
     }
 }
 
 fn status_angielski(status: &str) -> &str {
-    STATUSY_EN
-        .iter()
-        .find(|(k, _)| *k == status)
-        .map(|(_, v)| *v)
-        .unwrap_or(status)
+    match STATUSY.iter().find(|(k, _, _)| *k == status) {
+        Some((_, _, en)) => *en,
+        None => status,
+    }
 }
 
 /// Pierwsza linia po pozycji `od` zaczynająca się od `prefiks` (wzór `^<prefiks>(.*)$` z re.M).
@@ -291,11 +214,7 @@ fn znajdz_linie<'a>(tekst: &'a str, od: usize, prefiks: &str) -> Option<&'a str>
 pub fn parsuj(tekst: &str) -> Option<Budzenie> {
     let m = WZOR_RE.captures(tekst)?;
     let grupa = |i: usize| m.get(i).map_or("", |g| g.as_str());
-    let task_id = grupa(1);
-    let status = grupa(2);
-    let tytul = grupa(3);
-    let wykonawca = grupa(4);
-    let tablica = grupa(5);
+    let (task_id, status, tytul, wykonawca, tablica) = (grupa(1), grupa(2), grupa(3), grupa(4), grupa(5));
     let (status_pl, ton) = status_polski(status);
     let koniec = m.get(0)?.end();
     let wynik = znajdz_linie(tekst, koniec, "Result: ").map(|s| system::py_strip(s).to_owned());
@@ -318,9 +237,8 @@ pub fn parsuj(tekst: &str) -> Option<Budzenie> {
 pub fn rutyna(tekst: &str) -> Option<RaportRutyny> {
     let m = RUTYNA_RE.captures(tekst)?;
     let calosc = m.get(0)?;
-    let nazwa = m.get(1)?;
     Some(RaportRutyny {
-        nazwa: system::py_strip(nazwa.as_str()).to_owned(),
+        nazwa: system::py_strip(m.get(1)?.as_str()).to_owned(),
         tekst: system::py_strip(&tekst[calosc.end()..]).to_owned(),
     })
 }
@@ -371,21 +289,22 @@ pub fn formatuj_budzenie(
     board: &str,
     task_result: &str,
 ) -> String {
-    let rodzaje: HashSet<&str> = zdarzenia
-        .iter()
-        .map(|z| z.kind.as_str())
-        .filter(|kind| opis_zdarzenia(kind).is_some())
-        .collect();
-    let status = ZDARZENIA_BUDZENIA
-        .iter()
-        .filter(|kind| rodzaje.contains(**kind))
-        .filter_map(|kind| opis_zdarzenia(kind))
-        .collect::<Vec<_>>()
-        .join("; ");
-    let status = if status.is_empty() {
+    let mut rodzaje: HashSet<&str> = HashSet::new();
+    for z in zdarzenia {
+        if opis_zdarzenia(&z.kind).is_some() {
+            rodzaje.insert(z.kind.as_str());
+        }
+    }
+    let mut opisy = Vec::new();
+    for (kind, opis) in ZDARZENIA {
+        if rodzaje.contains(kind) {
+            opisy.push(opis);
+        }
+    }
+    let status = if opisy.is_empty() {
         "status changed".to_owned()
     } else {
-        status
+        opisy.join("; ")
     };
 
     let mut wynik = String::new();
@@ -410,20 +329,10 @@ pub fn formatuj_budzenie(
         }
     }
 
-    let tytul_zrodlo = if title.is_empty() { task_id } else { title };
-    let tytul_obciety = system::py_strip(tytul_zrodlo);
-    let tytul_baza = if tytul_obciety.is_empty() {
-        task_id
-    } else {
-        tytul_obciety
-    };
-    let tytul = przytnij(tytul_baza, Some(120));
-    let wykonawca_obciety = system::py_strip(assignee);
-    let wykonawca = if wykonawca_obciety.is_empty() {
-        "unassigned"
-    } else {
-        wykonawca_obciety
-    };
+    let tytul_baza = system::py_strip(if title.is_empty() { task_id } else { title });
+    let tytul = przytnij(if tytul_baza.is_empty() { task_id } else { tytul_baza }, Some(120));
+    let wykonawca = system::py_strip(assignee);
+    let wykonawca = if wykonawca.is_empty() { "unassigned" } else { wykonawca };
     let board_tekst = if board.is_empty() { "default" } else { board };
 
     let mut linie = vec![
@@ -444,13 +353,7 @@ pub fn formatuj_budzenie(
 }
 
 fn jest_zajety(blad: &BladBudzenia) -> bool {
-    matches!(
-        blad,
-        BladBudzenia::Sqlite {
-            rodzaj: RodzajSqlite::Zajety,
-            ..
-        }
-    )
+    matches!(blad, BladBudzenia::Sqlite { rodzaj: RodzajSqlite::Zajety, .. })
 }
 
 /// Kolejne odstępy (ms) domyślnego busy handlera SQLite: 0, 1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100,
@@ -476,12 +379,12 @@ pub fn ponawiaj<T>(
                     return Err(blad);
                 }
                 let opoznienie = opoznienie_busy(numer).min(LIMIT_MS - suma_ms);
-                przerwanie().map_err(|e| BladBudzenia::Rdzen(Blad::bez_sciezki(e)))?;
+                przerwanie().map_err(blad_io)?;
                 if opoznienie > 0 {
                     std::thread::sleep(Duration::from_millis(opoznienie));
                     suma_ms += opoznienie;
                 }
-                przerwanie().map_err(|e| BladBudzenia::Rdzen(Blad::bez_sciezki(e)))?;
+                przerwanie().map_err(blad_io)?;
                 numer += 1;
             }
             Err(blad) => return Err(blad),
@@ -491,9 +394,7 @@ pub fn ponawiaj<T>(
 
 fn sprawdz_tekst(wartosc: ValueRef<'_>, kolumna: &str) -> Result<(), BladBudzenia> {
     if let ValueRef::Text(bajty) = wartosc {
-        if std::str::from_utf8(bajty).is_err() {
-            return Err(blad_tekstu(kolumna, bajty));
-        }
+        std::str::from_utf8(bajty).map_err(|_| blad_tekstu(kolumna, bajty))?;
     }
     Ok(())
 }
@@ -536,102 +437,41 @@ fn napis_float(f: f64) -> String {
     }
 }
 
-/// `str(bytes)` z Pythona, czyli `repr(bytes)` z literą `b`.
-fn napis_bytes(bajty: &[u8]) -> String {
-    let apostrof = bajty.contains(&b'\'') && !bajty.contains(&b'"');
-    let cudzyslow = if apostrof { b'"' } else { b'\'' };
-    let mut wynik = String::from("b");
-    wynik.push(cudzyslow as char);
-    for &bajt in bajty {
-        match bajt {
-            b'\\' => wynik.push_str("\\\\"),
-            b'\t' => wynik.push_str("\\t"),
-            b'\n' => wynik.push_str("\\n"),
-            b'\r' => wynik.push_str("\\r"),
-            x if x == cudzyslow => {
-                wynik.push('\\');
-                wynik.push(x as char);
-            }
-            x if (0x20..0x7f).contains(&x) => wynik.push(x as char),
-            x => wynik.push_str(&format!("\\x{x:02x}")),
-        }
-    }
-    wynik.push(cudzyslow as char);
-    wynik
-}
-
 fn napis_z_sql(wartosc: ValueRef<'_>, kolumna: &str) -> Result<String, BladBudzenia> {
-    Ok(match wartosc {
-        ValueRef::Null => String::new(),
-        ValueRef::Integer(i) => {
-            if i == 0 {
-                String::new()
-            } else {
-                i.to_string()
-            }
-        }
-        ValueRef::Real(f) => {
-            if f == 0.0 {
-                String::new()
-            } else {
-                napis_float(f)
-            }
-        }
+    match wartosc {
+        ValueRef::Null | ValueRef::Integer(0) => Ok(String::new()),
+        ValueRef::Integer(i) => Ok(i.to_string()),
+        ValueRef::Real(f) if f == 0.0 => Ok(String::new()),
+        ValueRef::Real(f) => Ok(napis_float(f)),
         ValueRef::Text(bajty) => std::str::from_utf8(bajty)
-            .map_err(|_| blad_tekstu(kolumna, bajty))?
-            .to_owned(),
-        ValueRef::Blob(bajty) => {
-            if bajty.is_empty() {
-                String::new()
-            } else {
-                napis_bytes(bajty)
-            }
-        }
-    })
+            .map(str::to_owned)
+            .map_err(|_| blad_tekstu(kolumna, bajty)),
+        ValueRef::Blob(bajty) => Ok(String::from_utf8_lossy(bajty).into_owned()),
+    }
 }
 
 fn zla_wartosc_int(zapis: &str) -> BladBudzenia {
-    BladBudzenia::Rdzen(Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        format!("invalid literal for int() with base 10: {zapis}"),
-    ))
+    rdzen(Rodzaj::ZlaWartosc, format!("invalid literal for int() with base 10: {zapis}"))
 }
 
 fn parsuj_int(tekst: &str, zapis: &str) -> Result<i64, BladBudzenia> {
     let tekst = system::py_strip(tekst);
-    let (ujemny, reszta) = match tekst.strip_prefix('-') {
-        Some(reszta) => (true, reszta),
-        None => (false, tekst.strip_prefix('+').unwrap_or(tekst)),
+    let (znak, cyfry) = match tekst.strip_prefix('-') {
+        Some(reszta) => (-1i128, reszta),
+        None => (1, tekst.strip_prefix('+').unwrap_or(tekst)),
     };
-    if reszta.is_empty() {
+    if cyfry.is_empty() || cyfry.starts_with('_') || cyfry.ends_with('_') || cyfry.contains("__") {
         return Err(zla_wartosc_int(zapis));
     }
-    let mut wartosc: i128 = 0;
-    let mut cyfra_przed = false;
-    for znak in reszta.chars() {
-        if znak == '_' {
-            if !cyfra_przed {
-                return Err(zla_wartosc_int(zapis));
-            }
-            cyfra_przed = false;
-            continue;
-        }
-        if !znak.is_ascii_digit() {
-            return Err(zla_wartosc_int(zapis));
-        }
-        wartosc = wartosc
-            .checked_mul(10)
-            .and_then(|w| w.checked_add(i128::from(znak as u8 - b'0')))
-            .ok_or_else(|| BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned()))?;
-        cyfra_przed = true;
-    }
-    if !cyfra_przed {
+    let bez: String = cyfry.chars().filter(|&z| z != '_').collect();
+    if !bez.chars().all(|z| z.is_ascii_digit()) {
         return Err(zla_wartosc_int(zapis));
     }
-    if ujemny {
-        wartosc = -wartosc;
-    }
-    if wartosc < i128::from(i64::MIN) || wartosc > i128::from(i64::MAX) {
+    let wartosc = bez
+        .parse::<i128>()
+        .map_err(|_| BladBudzenia::Overflow("Python int too large to convert to SQLite INTEGER".to_owned()))?;
+    let wartosc = wartosc * znak;
+    if !(i128::from(i64::MIN)..=i128::from(i64::MAX)).contains(&wartosc) {
         return Err(BladBudzenia::Overflow(
             "Python int too large to convert to SQLite INTEGER".to_owned(),
         ));
@@ -650,21 +490,16 @@ fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Resul
         return Ok(0);
     }
     match wartosc {
-        ValueRef::Null => Err(BladBudzenia::Rdzen(Blad::komunikat(
+        ValueRef::Null => Err(rdzen(
             Rodzaj::ZlyTyp,
             "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
-        ))),
+        )),
         ValueRef::Integer(i) => Ok(i),
+        ValueRef::Real(f) if f.is_nan() => Err(rdzen(Rodzaj::ZlaWartosc, "cannot convert float NaN to integer")),
+        ValueRef::Real(f) if f.is_infinite() => Err(BladBudzenia::Overflow(
+            "cannot convert float infinity to integer".to_owned(),
+        )),
         ValueRef::Real(f) => {
-            if f.is_nan() {
-                return Err(BladBudzenia::Rdzen(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "cannot convert float NaN to integer",
-                )));
-            }
-            if f.is_infinite() {
-                return Err(BladBudzenia::Overflow("cannot convert float infinity to integer".to_owned()));
-            }
             let obcieta = f.trunc();
             if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&obcieta) {
                 return Err(BladBudzenia::Overflow(
@@ -678,8 +513,8 @@ fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Resul
             parsuj_int(tekst, &system::repr_napisu(tekst))
         }
         ValueRef::Blob(bajty) => match std::str::from_utf8(bajty) {
-            Ok(tekst) => parsuj_int(tekst, &napis_bytes(bajty)),
-            Err(_) => Err(zla_wartosc_int(&napis_bytes(bajty))),
+            Ok(tekst) => parsuj_int(tekst, tekst),
+            Err(_) => Err(zla_wartosc_int(&String::from_utf8_lossy(bajty))),
         },
     }
 }
@@ -699,11 +534,27 @@ fn nazwy_kolumn(stmt: &rusqlite::Statement<'_>) -> rusqlite::Result<Vec<String>>
     Ok(wynik)
 }
 
-struct Subskrypcja {
-    task_id: String,
-    chat_id: String,
-    notifier_profile: String,
-    last_event_id: i64,
+fn zadanie_z_bazy(
+    conn: &Connection,
+    task_id: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(String, String, String), BladBudzenia> {
+    ponawiaj(przerwanie, || -> Result<(String, String, String), BladBudzenia> {
+        let mut stmt = conn.prepare("SELECT title, assignee, result FROM tasks WHERE id = ?")?;
+        let nazwy = nazwy_kolumn(&stmt)?;
+        let mut rows = stmt.query(rusqlite::params![task_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok((String::new(), String::new(), String::new()));
+        };
+        for (i, nazwa) in nazwy.iter().enumerate() {
+            sprawdz_tekst(row.get_ref(i)?, nazwa)?;
+        }
+        Ok((
+            napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
+            napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
+            napis_z_sql(row.get_ref(2)?, &nazwy[2])?,
+        ))
+    })
 }
 
 /// Nowe zdarzenia budzenia kanbana dla subskrypcji `api_server` (tylko odczyt `kanban.db`).
@@ -717,7 +568,7 @@ pub fn zbierz_budzenia(
     if !p.is_file() {
         return Ok(Vec::new());
     }
-    let prawdziwa = system::realpath(p.as_os_str()).map_err(|e| BladBudzenia::Rdzen(Blad::bez_sciezki(e)))?;
+    let prawdziwa = system::realpath(p.as_os_str()).map_err(blad_io)?;
     let conn = ponawiaj(przerwanie, || {
         Connection::open_with_flags(&prawdziwa, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(BladBudzenia::from)
     })?;
@@ -733,7 +584,7 @@ pub fn zbierz_budzenia(
         return Ok(Vec::new());
     }
 
-    let subs = ponawiaj(przerwanie, || -> Result<Vec<Subskrypcja>, BladBudzenia> {
+    let subs = ponawiaj(przerwanie, || -> Result<Vec<(String, String, String, i64)>, BladBudzenia> {
         let mut stmt = conn.prepare(
             "SELECT task_id, chat_id, thread_id, notifier_profile, delivery_mode, last_event_id \
              FROM kanban_notify_subs \
@@ -744,15 +595,15 @@ pub fn zbierz_budzenia(
         let mut rows = stmt.query([])?;
         let mut wynik = Vec::new();
         while let Some(row) = rows.next()? {
-            for i in 0..5 {
-                sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
+            for (i, nazwa) in nazwy.iter().enumerate() {
+                sprawdz_tekst(row.get_ref(i)?, nazwa)?;
             }
-            wynik.push(Subskrypcja {
-                task_id: napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
-                chat_id: napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
-                notifier_profile: napis_z_sql(row.get_ref(3)?, &nazwy[3])?,
-                last_event_id: int_z_sql(row.get_ref(5)?, &nazwy[5], true)?,
-            });
+            wynik.push((
+                napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
+                napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
+                napis_z_sql(row.get_ref(3)?, &nazwy[3])?,
+                int_z_sql(row.get_ref(5)?, &nazwy[5], true)?,
+            ));
         }
         Ok(wynik)
     })?;
@@ -760,14 +611,14 @@ pub fn zbierz_budzenia(
         return Ok(Vec::new());
     }
 
-    let miejsca = vec!["?"; ZDARZENIA_BUDZENIA.len()].join(",");
+    let miejsca = vec!["?"; ZDARZENIA.len()].join(",");
     let mut out = Vec::new();
-    for sub in subs {
-        if sub.task_id.is_empty() || sub.chat_id.is_empty() {
+    for (task_id, chat_id, notifier_profile, last_event_id) in subs {
+        if task_id.is_empty() || chat_id.is_empty() {
             continue;
         }
-        let klucz = format!("{board}:{}:{}", sub.task_id, sub.chat_id);
-        let kursor_od = sub.last_event_id.max(*kursory.get(&klucz).unwrap_or(&0));
+        let klucz = format!("{board}:{task_id}:{chat_id}");
+        let kursor_od = last_event_id.max(*kursory.get(&klucz).unwrap_or(&0));
         let sql = format!(
             "SELECT id, kind, payload FROM task_events \
              WHERE task_id = ? AND id > ? AND kind IN ({miejsca}) ORDER BY id ASC"
@@ -775,18 +626,18 @@ pub fn zbierz_budzenia(
         let (zdarzenia, max_id) = ponawiaj(przerwanie, || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
             let mut stmt = conn.prepare(&sql)?;
             let nazwy = nazwy_kolumn(&stmt)?;
-            let mut wartosci: Vec<SqlValue> = Vec::with_capacity(ZDARZENIA_BUDZENIA.len() + 2);
-            wartosci.push(SqlValue::Text(sub.task_id.clone()));
+            let mut wartosci: Vec<SqlValue> = Vec::with_capacity(ZDARZENIA.len() + 2);
+            wartosci.push(SqlValue::Text(task_id.clone()));
             wartosci.push(SqlValue::Integer(kursor_od));
-            for kind in ZDARZENIA_BUDZENIA {
+            for (kind, _) in ZDARZENIA {
                 wartosci.push(SqlValue::Text(kind.to_owned()));
             }
             let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
             let mut zdarzenia = Vec::new();
             let mut max_id = kursor_od;
             while let Some(row) = rows.next()? {
-                for i in 0..3 {
-                    sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
+                for (i, nazwa) in nazwy.iter().enumerate() {
+                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
                 }
                 let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
                 if eid > max_id {
@@ -807,30 +658,14 @@ pub fn zbierz_budzenia(
         if zdarzenia.is_empty() {
             continue;
         }
-
-        let (title, assignee, task_result) = ponawiaj(przerwanie, || -> Result<(String, String, String), BladBudzenia> {
-            let mut stmt = conn.prepare("SELECT title, assignee, result FROM tasks WHERE id = ?")?;
-            let nazwy = nazwy_kolumn(&stmt)?;
-            let mut rows = stmt.query(rusqlite::params![sub.task_id])?;
-            let Some(row) = rows.next()? else {
-                return Ok((String::new(), String::new(), String::new()));
-            };
-            for i in 0..3 {
-                sprawdz_tekst(row.get_ref(i)?, &nazwy[i])?;
-            }
-            Ok((
-                napis_z_sql(row.get_ref(0)?, &nazwy[0])?,
-                napis_z_sql(row.get_ref(1)?, &nazwy[1])?,
-                napis_z_sql(row.get_ref(2)?, &nazwy[2])?,
-            ))
-        })?;
-        let tekst = formatuj_budzenie(&sub.task_id, &zdarzenia, &title, &assignee, board, &task_result);
-        let agent = system::py_strip(&sub.notifier_profile).to_owned();
+        let (title, assignee, task_result) = zadanie_z_bazy(&conn, &task_id, przerwanie)?;
+        let tekst = formatuj_budzenie(&task_id, &zdarzenia, &title, &assignee, board, &task_result);
+        let agent = system::py_strip(&notifier_profile).to_owned();
         out.push(BudzenieKanbana {
             klucz,
             board: board.to_owned(),
-            task_id: sub.task_id,
-            chat_id: sub.chat_id,
+            task_id,
+            chat_id,
             agent,
             kursor: max_id,
             tekst,
@@ -899,13 +734,12 @@ mod testy {
 
     #[test]
     fn parsuj_statusy_i_nieznany() {
-        for (status, (pl, ton)) in STATUSY {
+        for (status, (pl, ton), en) in STATUSY {
             let tekst = szablon("t_1", status, "X", "a", "b");
             let b = parsuj(&tekst).unwrap();
             assert_eq!(b.status_pl, pl);
             assert_eq!(b.ton, ton);
-            let oczekiwany_en = STATUSY_EN.iter().find(|(k, _)| *k == status).unwrap().1;
-            assert_eq!(b.status_en, oczekiwany_en);
+            assert_eq!(b.status_en, en);
         }
         let b = parsuj(&szablon("t_1", "exploded", "X", "a", "b")).unwrap();
         assert_eq!(b.status_pl, "exploded");
@@ -985,14 +819,7 @@ mod testy {
     #[test]
     fn formatuj_budzenie_zgodne_z_parsuj() {
         let zdarzenia = vec![zdarzenie("completed", Map::new())];
-        let tekst = formatuj_budzenie(
-            "t_ab12",
-            &zdarzenia,
-            "Stopka. Wersja 2",
-            "jarvo-web",
-            "default",
-            "",
-        );
+        let tekst = formatuj_budzenie("t_ab12", &zdarzenia, "Stopka. Wersja 2", "jarvo-web", "default", "");
         let b = parsuj(&tekst).unwrap();
         assert_eq!(b.task_id, "t_ab12");
         assert_eq!(b.status, "completed");

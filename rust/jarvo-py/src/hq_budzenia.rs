@@ -136,14 +136,7 @@ fn formatuj_budzenie(
     let assignee = tekst_or_pusty(assignee.bind(py))?;
     let board = tekst_or_pusty(board.bind(py))?;
     let task_result = tekst_or_pusty(task_result.bind(py))?;
-    Ok(rdzen::formatuj_budzenie(
-        &task_id,
-        &zdarzenia,
-        &title,
-        &assignee,
-        &board,
-        &task_result,
-    ))
+    Ok(rdzen::formatuj_budzenie(&task_id, &zdarzenia, &title, &assignee, &board, &task_result))
 }
 
 fn kursory_z_py(kursory: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<String, i64>> {
@@ -248,7 +241,7 @@ fn zbierz_budzenia<'py>(
         slownik.set_item("tekst", budzenie.tekst)?;
         let zdarzenia = PyList::empty(py);
         for kind in &budzenie.zdarzenia {
-            zdarzenia.append(kind)?;
+            zdarzenia.append(kind.as_str())?;
         }
         slownik.set_item("zdarzenia", zdarzenia)?;
         wynik.append(slownik)?;
@@ -260,9 +253,10 @@ fn zbierz_budzenia<'py>(
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let re = py.import("re")?;
-    m.add("ZDARZENIA_BUDZENIA", PyTuple::new(py, rdzen::ZDARZENIA_BUDZENIA)?)?;
+    let rodzaje: Vec<&str> = rdzen::ZDARZENIA.iter().map(|(kind, _)| *kind).collect();
+    m.add("ZDARZENIA_BUDZENIA", PyTuple::new(py, rodzaje)?)?;
     let opis = PyDict::new(py);
-    for (kind, tekst) in rdzen::OPIS_ZDARZENIA {
+    for (kind, tekst) in rdzen::ZDARZENIA {
         opis.set_item(kind, tekst)?;
     }
     m.add("OPIS_ZDARZENIA", opis)?;
@@ -271,14 +265,12 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("UWAGI", re.call_method1("compile", (rdzen::UWAGI, re.getattr("M")?))?)?;
     m.add("RUTYNA", re.call_method1("compile", (rdzen::RUTYNA,))?)?;
     let statusy = PyDict::new(py);
-    for (status, (pl, ton)) in rdzen::STATUSY {
-        statusy.set_item(status, (pl, ton))?;
-    }
-    m.add("STATUSY", statusy)?;
     let statusy_en = PyDict::new(py);
-    for (status, angielski) in rdzen::STATUSY_EN {
+    for (status, (pl, ton), angielski) in rdzen::STATUSY {
+        statusy.set_item(status, (pl, ton))?;
         statusy_en.set_item(status, angielski)?;
     }
+    m.add("STATUSY", statusy)?;
     m.add("STATUSY_EN", statusy_en)?;
     m.add("json", py.import("json")?)?;
     m.add("re", re)?;
