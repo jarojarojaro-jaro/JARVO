@@ -149,6 +149,21 @@ def test_migawka_formularza_z_rolami_zasad_i_ramka_platnosci(przegl):
     assert all(e["element_token"].startswith(sc["snapshot_id"] + ":") for e in sc["elements"])
 
 
+def test_niewczytana_ramka_bez_zgody_na_klikniecie(przegl):
+    """Przeglądarka ładuje odległą ramkę dopiero po przewinięciu. Do tego czasu nie wolno w nią klikać."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/formularz.html")
+    js(st, nr, """const f = document.createElement('iframe');
+        f.title = 'Druga płatność'; f.loading = 'lazy'; f.style.marginTop = '100000px';
+        f.src = 'https://jarvo-platnosci.test/platnosci.html'; document.body.append(f); true""")
+    sc, el = migawka(st, nr)
+    ramka = el["Druga płatność"]
+    assert "unloaded" in ramka["states"] and "niewczytana" in sc["warning"]
+    args = {"pid": st.pid, "window_id": nr, "element_token": ramka["element_token"]}
+    assert ocen(Ctx(st), "click", args).kod == "nieznany_cel"
+    assert el["Numer karty"]["frame"]["w"] > 0
+
+
 def test_jarvo_wypelnia_formularz_a_wrazliwe_konczy_oddaj(przegl):
     st, _, _ = przegl
     nr = otworz(st, "https://sklep.jarvo.test/formularz.html")
