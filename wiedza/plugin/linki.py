@@ -13,5 +13,7 @@ if _app and _app not in _sys.path:
 
 _HERE = _Path(__file__).resolve().parent
 
-from jarvo.jarvo_rdzen.wiedza_linki import (CZAS, CZAS_FILMU, MAX_LINKOW, MAX_WYNIKU, SCHEMA, SKRYPT,  # noqa: F401
-                                            _blad, _klucz_linku, _korzen, obsluz, python_narzedzi, skrypt, znane)
+from jarvo.jarvo_rdzen.wiedza_linki import (CZAS, CZAS_FILMU, MAX_LINKOW, MAX_WYNIKU, Path, SCHEMA, SKRYPT,  # noqa: F401
+                                            _blad, _klucz_linku, _korzen, _zbinduj, json, obsluz, os,
+                                            python_narzedzi, re, skrypt, subprocess, sys, znane)
+_zbinduj(globals())
