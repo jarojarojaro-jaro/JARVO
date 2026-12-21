@@ -56,10 +56,7 @@ pub const APT: [&str; 5] = ["apt", "apt-get", "aptitude", "dpkg", "unattended-up
 
 /// Katalog plików terminal-sessions omp (`~/.omp/agent/terminal-sessions`).
 pub fn terminale() -> Result<PathBuf, Blad> {
-    let sciezka = system::dom()?
-        .join(".omp")
-        .join("agent")
-        .join("terminal-sessions");
+    let sciezka = system::dom()?.join(".omp").join("agent").join("terminal-sessions");
     Ok(system::pathlib(sciezka.as_os_str()))
 }
 
@@ -117,9 +114,7 @@ pub fn start_systemu() -> f64 {
     let tekst = czytaj(Path::new("/proc/stat"));
     for linia in tekst.split('\n') {
         if let Some(reszta) = linia.strip_prefix("btime ") {
-            let koniec = reszta
-                .find(|c: char| !c.is_ascii_digit())
-                .unwrap_or(reszta.len());
+            let koniec = reszta.find(|c: char| !c.is_ascii_digit()).unwrap_or(reszta.len());
             let cyfry = &reszta[..koniec];
             if !cyfry.is_empty() {
                 return cyfry.parse::<f64>().unwrap_or(0.0);
@@ -135,9 +130,7 @@ pub fn stat(pid: i64) -> Vec<String> {
     if let Some((pozycja, _)) = s.char_indices().rev().find(|(_, z)| *z == ')') {
         let mut reszta = s[pozycja + 1..].chars();
         reszta.next();
-        return system::py_split(reszta.as_str())
-            .map(str::to_owned)
-            .collect();
+        return system::py_split(reszta.as_str()).map(str::to_owned).collect();
     }
     Vec::new()
 }
@@ -146,19 +139,13 @@ pub fn stat(pid: i64) -> Vec<String> {
 pub fn pts(tty_nr: i64) -> Option<i64> {
     let glowny = (tty_nr >> 8) & 0xFFF;
     let poboczny = (tty_nr & 0xFF) | ((tty_nr >> 12) & 0xFFF00);
-    (136..=143)
-        .contains(&glowny)
-        .then_some((glowny - 136) * 256 + poboczny)
+    (136..=143).contains(&glowny).then_some((glowny - 136) * 256 + poboczny)
 }
 
 /// Sesja z argumentów omp: `--resume`, `--restore` albo `-r` (osobno albo `=wartość`).
 pub fn sesja_z_argumentow(argv: &[String]) -> Option<String> {
     for (i, a) in argv.iter().enumerate() {
-        for (flaga, z_rownaniem) in [
-            ("--resume", "--resume="),
-            ("--restore", "--restore="),
-            ("-r", "-r="),
-        ] {
+        for (flaga, z_rownaniem) in [("--resume", "--resume="), ("--restore", "--restore="), ("-r", "-r=")] {
             if a == flaga && i + 1 < argv.len() {
                 return Some(argv[i + 1].clone());
             }
@@ -300,7 +287,7 @@ pub fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String])
     }
     let tekst = czytaj(&plik);
     let linie = splitlines_py(&tekst);
-    let druga = system::py_strip(*linie.get(1)?);
+    let druga = system::py_strip(linie.get(1)?);
     if druga.ends_with(".jsonl") {
         Some(druga.to_owned())
     } else {
@@ -348,10 +335,7 @@ pub fn procesy(terminale: &Path) -> Result<Vec<Proces>, Blad> {
         if nazwa_b.is_empty() || !nazwa_b.iter().all(|z| z.is_ascii_digit()) {
             continue;
         }
-        let Some(pid) = std::str::from_utf8(nazwa_b)
-            .ok()
-            .and_then(|s| s.parse::<i64>().ok())
-        else {
+        let Some(pid) = std::str::from_utf8(nazwa_b).ok().and_then(|s| s.parse::<i64>().ok()) else {
             continue;
         };
         let exe = match fs::read_link(Path::new(&format!("/proc/{pid}/exe"))) {
@@ -448,10 +432,7 @@ fn sen<E>(czas: Duration, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Resu
             tv_sec: pozostalo.as_secs() as libc::time_t,
             tv_nsec: pozostalo.subsec_nanos() as libc::c_long,
         };
-        let mut reszta = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
+        let mut reszta = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: oba wskaźniki wskazują poprawne, żywe struktury timespec.
         let wynik = unsafe { libc::nanosleep(&zadanie, &mut reszta) };
         if wynik == 0 {
@@ -460,10 +441,7 @@ fn sen<E>(czas: Duration, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Resu
         let blad = io::Error::last_os_error();
         if blad.kind() == io::ErrorKind::Interrupted {
             przerwanie()?;
-            pozostalo = Duration::new(
-                reszta.tv_sec.max(0) as u64,
-                reszta.tv_nsec.max(0) as u32,
-            );
+            pozostalo = Duration::new(reszta.tv_sec.max(0) as u64, reszta.tv_nsec.max(0) as u32);
             continue;
         }
         break;
@@ -586,10 +564,7 @@ fn znajdz_od(dane: &[u8], wzor: &[u8], od: usize) -> Option<usize> {
     if od > dane.len() || wzor.is_empty() {
         return None;
     }
-    dane[od..]
-        .windows(wzor.len())
-        .position(|w| w == wzor)
-        .map(|i| i + od)
+    dane[od..].windows(wzor.len()).position(|w| w == wzor).map(|i| i + od)
 }
 
 fn znajdz_czas(linia: &[u8]) -> Option<String> {
@@ -599,8 +574,7 @@ fn znajdz_czas(linia: &[u8]) -> Option<String> {
         let poczatek = i + PREFIKS.len();
         let mut koniec = poczatek;
         while koniec < linia.len()
-            && (linia[koniec].is_ascii_digit()
-                || matches!(linia[koniec], b'T' | b':' | b'.' | b'Z' | b'-'))
+            && (linia[koniec].is_ascii_digit() || matches!(linia[koniec], b'T' | b':' | b'.' | b'Z' | b'-'))
         {
             koniec += 1;
         }
@@ -647,12 +621,16 @@ const WPIS_PREFIKS: &[u8] = b"\"id\":\"";
 const WPIS_SRODEK: &[u8] = b"\",\"parentId\":";
 
 fn hex8(b: &[u8]) -> bool {
-    b.len() == 8
-        && b.iter()
-            .all(|z| z.is_ascii_digit() || (b'a'..=b'f').contains(z))
+    b.len() == 8 && b.iter().all(|z| z.is_ascii_digit() || (b'a'..=b'f').contains(z))
 }
 
-fn dopasuj_wpis(linia: &[u8], start: usize) -> Option<(usize, &[u8], Option<&[u8]>)> {
+struct DopasowanieWpisu<'a> {
+    koniec: usize,
+    id: &'a [u8],
+    rodzic: Option<&'a [u8]>,
+}
+
+fn dopasuj_wpis(linia: &[u8], start: usize) -> Option<DopasowanieWpisu<'_>> {
     let reszta = linia.get(start..)?;
     if !reszta.starts_with(WPIS_PREFIKS) {
         return None;
@@ -668,13 +646,21 @@ fn dopasuj_wpis(linia: &[u8], start: usize) -> Option<(usize, &[u8], Option<&[u8
     }
     let r = q + WPIS_SRODEK.len();
     if linia.get(r..)?.starts_with(b"null") {
-        return Some((r + 4, id, None));
+        return Some(DopasowanieWpisu {
+            koniec: r + 4,
+            id,
+            rodzic: None,
+        });
     }
     if linia.get(r) == Some(&b'"') {
         let s = r + 1;
         let par = linia.get(s..s + 8)?;
         if hex8(par) && linia.get(s + 8) == Some(&b'"') {
-            return Some((s + 9, id, Some(par)));
+            return Some(DopasowanieWpisu {
+                koniec: s + 9,
+                id,
+                rodzic: Some(par),
+            });
         }
     }
     None
@@ -683,10 +669,10 @@ fn dopasuj_wpis(linia: &[u8], start: usize) -> Option<(usize, &[u8], Option<&[u8
 fn znajdz_wpis(linia: &[u8]) -> Option<(String, Option<String>)> {
     let mut od = 0;
     while let Some(i) = znajdz_od(linia, WPIS_PREFIKS, od) {
-        if let Some((_, id, par)) = dopasuj_wpis(linia, i) {
+        if let Some(dop) = dopasuj_wpis(linia, i) {
             return Some((
-                String::from_utf8_lossy(id).into_owned(),
-                par.map(|p| String::from_utf8_lossy(p).into_owned()),
+                String::from_utf8_lossy(dop.id).into_owned(),
+                dop.rodzic.map(|p| String::from_utf8_lossy(p).into_owned()),
             ));
         }
         od = i + 1;
@@ -698,12 +684,12 @@ fn wpisy_wszystkie(dane: &[u8]) -> Vec<(String, Option<String>)> {
     let mut wynik = Vec::new();
     let mut od = 0;
     while let Some(i) = znajdz_od(dane, WPIS_PREFIKS, od) {
-        if let Some((koniec, id, par)) = dopasuj_wpis(dane, i) {
+        if let Some(dop) = dopasuj_wpis(dane, i) {
             wynik.push((
-                String::from_utf8_lossy(id).into_owned(),
-                par.map(|p| String::from_utf8_lossy(p).into_owned()),
+                String::from_utf8_lossy(dop.id).into_owned(),
+                dop.rodzic.map(|p| String::from_utf8_lossy(p).into_owned()),
             ));
-            od = koniec;
+            od = dop.koniec;
         } else {
             od = i + 1;
         }
@@ -727,11 +713,7 @@ fn opcjonalny(v: Option<String>) -> Value {
 }
 
 fn powod_wyjscia(dane: &Map<String, Value>) -> String {
-    let opis = |klucz: &str| {
-        dane.get(klucz)
-            .filter(|v| prawdziwa(v))
-            .map(tekst_pythona)
-    };
+    let opis = |klucz: &str| dane.get(klucz).filter(|v| prawdziwa(v)).map(tekst_pythona);
     opis("reason")
         .or_else(|| opis("kind"))
         .unwrap_or_else(|| "?".to_owned())
@@ -741,11 +723,7 @@ fn wersja_tekst(wersja: &[u64]) -> String {
     if wersja.is_empty() {
         "?".to_owned()
     } else {
-        wersja
-            .iter()
-            .map(|x| x.to_string())
-            .collect::<Vec<_>>()
-            .join(".")
+        wersja.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".")
     }
 }
 
@@ -946,9 +924,7 @@ fn data_z_dni(dni: i64) -> (i64, u32, u32) {
 }
 
 fn teraz_iso() -> String {
-    let teraz = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let teraz = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let sekundy = teraz.as_secs() as i64;
     let milisekundy = teraz.subsec_millis();
     let dni = sekundy.div_euclid(86_400);
@@ -974,10 +950,7 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
         return Ok(Value::Object(wynik));
     }
     let tresc = fs::read(plik).map_err(|e| Blad::systemu(e, plik))?;
-    let zajete: HashSet<String> = wpisy_wszystkie(&tresc)
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect();
+    let zajete: HashSet<String> = wpisy_wszystkie(&tresc).into_iter().map(|(id, _)| id).collect();
     let mut nowe = losowy_hex8();
     while zajete.contains(&nowe) {
         nowe = losowy_hex8();
@@ -1000,8 +973,8 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
     wpis.insert("id".into(), Value::String(nowe.clone()));
     wpis.insert("parentId".into(), Value::String(cel_txt));
     wpis.insert("timestamp".into(), Value::String(teraz));
-    let json = serde_json::to_string(&Value::Object(wpis))
-        .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
+    let json =
+        serde_json::to_string(&Value::Object(wpis)).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     let mut dane_linii = Vec::with_capacity(json.len() + 2);
     if !tresc.ends_with(b"\n") {
         dane_linii.push(b'\n');
@@ -1150,7 +1123,10 @@ mod testy {
             proces(3, Some("01a2227b"), None),
         ];
         let wynik = procesy_sesji("01a1df72", &wszystkie, None).unwrap();
-        assert_eq!(wynik, vec![proces(1, Some("01a1df72-2c8b-76c1-99d5-f4865d11da9b"), None)]);
+        assert_eq!(
+            wynik,
+            vec![proces(1, Some("01a1df72-2c8b-76c1-99d5-f4865d11da9b"), None)]
+        );
     }
 
     #[test]
@@ -1160,12 +1136,7 @@ mod testy {
         let test = t.sciezka().join("test").join("sesje");
         fs::create_dir_all(&kernel).unwrap();
         fs::create_dir_all(&test).unwrap();
-        let oczekiwany = |p: &Path| {
-            system::realpath(p.as_os_str())
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
-        };
+        let oczekiwany = |p: &Path| system::realpath(p.as_os_str()).unwrap().to_string_lossy().into_owned();
         let (kernel_s, test_s) = (
             kernel.to_string_lossy().into_owned(),
             test.to_string_lossy().into_owned(),
@@ -1191,10 +1162,7 @@ mod testy {
             Some(oczekiwany(&kernel))
         );
         let argv = vec!["omp".into(), format!("--session-dir={test_s}")];
-        assert_eq!(
-            katalog_sesji(1, &argv, None).unwrap(),
-            Some(oczekiwany(&test))
-        );
+        assert_eq!(katalog_sesji(1, &argv, None).unwrap(), Some(oczekiwany(&test)));
         let sesja = format!("{kernel_s}/2026_01a13b13.jsonl");
         let argv = vec!["omp".into(), "--resume".into(), "x".into()];
         assert_eq!(
@@ -1202,10 +1170,7 @@ mod testy {
             Some(oczekiwany(&kernel))
         );
         let argv = vec!["omp".into(), "--resume".into(), "01a13b13".into()];
-        assert_eq!(
-            katalog_sesji(1, &argv, Some("01a13b13")).unwrap(),
-            None
-        );
+        assert_eq!(katalog_sesji(1, &argv, Some("01a13b13")).unwrap(), None);
     }
 
     #[cfg(target_os = "linux")]
@@ -1236,19 +1201,13 @@ mod testy {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs_f64();
-        let pola: Vec<String> = ["S", "1", "1", "1", "34816"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
+        let pola: Vec<String> = ["S", "1", "1", "1", "34816"].iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(
             sesja_terminala(t.sciezka(), 1, mtime, &pola),
             Some("/x/ses.jsonl".to_owned())
         );
         assert_eq!(sesja_terminala(t.sciezka(), 1, mtime + 2.0, &pola), None);
-        let zly: Vec<String> = ["S", "1", "1", "1", "1025"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
+        let zly: Vec<String> = ["S", "1", "1", "1", "1025"].iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(sesja_terminala(t.sciezka(), 1, mtime, &zly), None);
         assert_eq!(sesja_terminala(t.sciezka(), 1, mtime, &pola[..4]), None);
     }
@@ -1375,11 +1334,7 @@ mod testy {
         let pid = dziecko.id() as i64;
         let mut znaleziony = None;
         for _ in 0..100 {
-            if let Some(p) = procesy(t.sciezka())
-                .unwrap()
-                .into_iter()
-                .find(|p| p.pid == pid)
-            {
+            if let Some(p) = procesy(t.sciezka()).unwrap().into_iter().find(|p| p.pid == pid) {
                 znaleziony = Some(p);
                 break;
             }
@@ -1417,28 +1372,22 @@ mod testy {
         .unwrap();
         assert_eq!(wynik, vec![999_999_999]);
         assert_eq!(sygnaly, vec![(999_999_999, Sygnal::Term)]);
-        let przerwane: Result<Vec<i64>, &str> = zamknij(
-            &[],
-            0.0,
-            &mut |_, _| Ok(()),
-            &mut || Err("przerwano"),
-        );
+        let przerwane: Result<Vec<i64>, &str> = zamknij(&[], 0.0, &mut |_, _| Ok(()), &mut || Err("przerwano"));
         assert_eq!(przerwane, Err("przerwano"));
         let mut dziecko = std::process::Command::new("sleep").arg("5").spawn().unwrap();
         let pid = dziecko.id() as i64;
-        let wynik = zamknij(
+        let wynik: Result<Vec<i64>, ()> = zamknij(
             &[pid],
             5.0,
-            &mut |_, sygnal| {
+            &mut |_, sygnal| -> Result<(), ()> {
                 if sygnal == Sygnal::Term {
                     dziecko.kill().map_err(|_| ())?;
                 }
                 Ok(())
             },
             &mut || Ok(()),
-        )
-        .unwrap();
-        assert_eq!(wynik, vec![pid]);
+        );
+        assert_eq!(wynik.unwrap(), vec![pid]);
         let _ = dziecko.wait();
     }
 
@@ -1447,9 +1396,7 @@ mod testy {
     fn apt_pracuje_bez_straznika() {
         let wynik = apt_pracuje();
         assert!(wynik.iter().all(|x| x.chars().count() <= 120));
-        assert!(wynik
-            .iter()
-            .all(|x| !x.contains("unattended-upgrade-shutdown")));
+        assert!(wynik.iter().all(|x| !x.contains("unattended-upgrade-shutdown")));
     }
 
     #[test]
@@ -1457,10 +1404,7 @@ mod testy {
         let t = Katalog::nowy();
         let k = koniec(&t.sciezka().join("nie-ma.jsonl")).unwrap();
         assert_eq!(k["ok"], json!(false));
-        assert!(k["powod"]
-            .as_str()
-            .unwrap()
-            .starts_with("brak pliku sesji: "));
+        assert!(k["powod"].as_str().unwrap().starts_with("brak pliku sesji: "));
         assert_eq!(k["lisc"], Value::Null);
         let p = t.sciezka().join("pusty.jsonl");
         fs::write(&p, b"").unwrap();

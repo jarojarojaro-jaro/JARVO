@@ -118,23 +118,13 @@ fn id_sesji(sesja: Option<String>) -> Option<String> {
 
 /// Katalog sesji procesu: `--session-dir` albo katalog pliku sesji.
 #[pyfunction]
-fn katalog_sesji(
-    py: Python<'_>,
-    pid: i64,
-    argv: Vec<String>,
-    sesja: Option<String>,
-) -> PyResult<Option<String>> {
+fn katalog_sesji(py: Python<'_>, pid: i64, argv: Vec<String>, sesja: Option<String>) -> PyResult<Option<String>> {
     py_wynik(py, rdzen::katalog_sesji(pid, &argv, sesja.as_deref()))
 }
 
 /// Sesja omp w terminalu z pliku `~/.omp/agent/terminal-sessions/pts-N`.
 #[pyfunction]
-fn _sesja_terminala(
-    py: Python<'_>,
-    pid: i64,
-    start: f64,
-    pola: Vec<String>,
-) -> PyResult<Option<String>> {
+fn _sesja_terminala(py: Python<'_>, pid: i64, start: f64, pola: Vec<String>) -> PyResult<Option<String>> {
     let terminale = terminale_z(py)?;
     Ok(rdzen::sesja_terminala(&terminale, pid, start, &pola))
 }
@@ -163,10 +153,7 @@ fn procesy_sesji<'py>(
     let k = match katalog {
         Some(k) if k.is_truthy()? => {
             let sciezka = sciezka_z(k)?;
-            let real = py_wynik(
-                py,
-                system::realpath(sciezka.as_os_str()).map_err(Blad::bez_sciezki),
-            )?;
+            let real = py_wynik(py, system::realpath(sciezka.as_os_str()).map_err(Blad::bez_sciezki))?;
             Some(real.to_string_lossy().into_owned())
         }
         _ => None,
@@ -257,11 +244,7 @@ fn _wersja<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'p
 
 /// Ścieżka w grafie rodziców od wpisu `od` do korzenia (zbiór id).
 #[pyfunction]
-fn _sciezka<'py>(
-    py: Python<'py>,
-    rodzic: &Bound<'py, PyDict>,
-    od: &str,
-) -> PyResult<Bound<'py, PySet>> {
+fn _sciezka<'py>(py: Python<'py>, rodzic: &Bound<'py, PyDict>, od: &str) -> PyResult<Bound<'py, PySet>> {
     let mut mapa = HashMap::new();
     for (klucz, wartosc) in rodzic.iter() {
         let klucz = klucz.extract::<String>()?;
@@ -300,7 +283,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TERMINALE", sciezka_py(py, &terminale)?)?;
     m.add("TYP_NAPRAWY", rdzen::TYP_NAPRAWY)?;
     m.add("ZAMKNIJ_S", ZAMKNIJ_S)?;
-    m.add("_CZAS", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_CZAS),))?)?;
+    m.add(
+        "_CZAS",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_CZAS),))?,
+    )?;
     m.add(
         "_WERSJA",
         re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_WERSJA),))?,
@@ -309,11 +295,11 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "_WPIS",
         re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_WPIS),))?,
     )?;
-    m.add("_TYP", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?)?;
     m.add(
-        "_ID_SESJI",
-        re.call_method1("compile", (rdzen::WZOR_ID_SESJI,))?,
+        "_TYP",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?,
     )?;
+    m.add("_ID_SESJI", re.call_method1("compile", (rdzen::WZOR_ID_SESJI,))?)?;
     m.add("_APT", PyTuple::new(py, rdzen::APT)?)?;
     m.add_function(wrap_pyfunction!(_czytaj, m)?)?;
     m.add_function(wrap_pyfunction!(_argumenty, m)?)?;
