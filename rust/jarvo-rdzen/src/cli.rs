@@ -1964,7 +1964,11 @@ pub fn sledz_logi(
             pozycje[indeks] += kompletne.len() as u64;
             let tekst = String::from_utf8_lossy(kompletne);
             for wiersz in linie_pythona(&tekst) {
-                let linia = if prefiks { format!("[{nazwa}] {wiersz}") } else { wiersz.to_owned() };
+                let linia = if prefiks {
+                    format!("[{nazwa}] {wiersz}")
+                } else {
+                    wiersz.to_owned()
+                };
                 z.wypisz_flush(&linia)?;
             }
         }
