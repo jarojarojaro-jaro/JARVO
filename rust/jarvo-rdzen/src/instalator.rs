@@ -1303,8 +1303,7 @@ fn uruchom_captured_env(
     } else {
         None
     };
-    let mut status = None;
-    loop {
+    let status = loop {
         if let Some(l) = limit
             && Instant::now() >= l
         {
@@ -1329,10 +1328,7 @@ fn uruchom_captured_env(
             });
         }
         match proces.try_wait() {
-            Ok(Some(s)) => {
-                status = Some(s);
-                break;
-            }
+            Ok(Some(s)) => break s,
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => {
                 let _ = proces.kill();
@@ -1342,10 +1338,9 @@ fn uruchom_captured_env(
                 return Err(BladI::from(Blad::bez_sciezki(e)));
             }
         }
-    }
+    };
     let wyjscie = watek_wy.join().unwrap_or_default();
     let bledy = watek_bl.join().unwrap_or_default();
-    let status = status.expect("status po try_wait");
     let kod = kod_wyjscia(status);
     Ok(WynikProcesu {
         kod,
@@ -1391,6 +1386,7 @@ fn uruchom_polecenie_env(
 
 /// Proces odłączony od terminala, wyjście dopisywane do `log`.
 pub fn uruchom_w_tle_core(argv: &[String], env: &[(String, String)], log: &Path, windows: bool) -> Result<i64, BladI> {
+    let _ = windows;
     if argv.is_empty() {
         return Err(BladI::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, "empty argv")));
     }
@@ -1496,7 +1492,7 @@ pub fn port_zajety(
         return Ok(false);
     }
     let addr: SocketAddr = format!("127.0.0.1:{port}")
-        .parse()
+        .parse::<SocketAddr>()
         .map_err(|e| BladI::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
     let koniec = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
     loop {
@@ -2741,7 +2737,7 @@ pub fn lista_dodatkow(tekst: &str) -> Vec<String> {
     let mut wynik = Vec::new();
     let mut biezacy = String::new();
     let mut widziane = HashSet::new();
-    let mut dodaj = |czesci: &mut Vec<String>, biezacy: &mut String, widziane: &mut HashSet<String>| {
+    let dodaj = |czesci: &mut Vec<String>, biezacy: &mut String, widziane: &mut HashSet<String>| {
         if !biezacy.is_empty() && widziane.insert(biezacy.clone()) {
             czesci.push(biezacy.clone());
         }
@@ -3139,14 +3135,16 @@ pub fn tresc_jarvo_cmd(python: &Path, start: &Path, korzen: &[String]) -> Result
         .iter()
         .map(|a| if a == "--korzen" { " --korzen".to_owned() } else { format!(" \"{a}\"") })
         .collect();
+    let python_tekst = tekst_sciezki(python);
+    let start_tekst = tekst_sciezki(start);
     let tekst = format!(
         "@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n\
-         \"{python}\" -I -X utf8 \"{start}\"{dodatki} %*\r\nexit /b %ERRORLEVEL%\r\n"
+         \"{python_tekst}\" -I -X utf8 \"{start_tekst}\"{dodatki} %*\r\nexit /b %ERRORLEVEL%\r\n"
     );
     let ma_procent = korzen.iter().any(|k| k.contains('%'));
     if !tekst.is_ascii() || ma_procent {
         return Err(BladI::Instalator(format!(
-            "ścieżka {python}, {start} albo {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. Ustaw \
+            "ścieżka {python_tekst}, {start_tekst} albo {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. Ustaw \
              JARVO_ROOT na katalog z samymi literami ASCII (np. C:\\Jarvo) i zainstaluj ponownie.",
             korzen.join(" ")
         )));
@@ -5195,7 +5193,7 @@ impl Stan {
         self.opis_profilu(swiat, log)?;
         let n = kroki.len();
         for (i, (nazwa, krok)) in kroki.into_iter().enumerate() {
-            log(&format!("{}  {nazwa}", pasek(i + 1, n)))?;
+            log(&format!("{}  {nazwa}", pasek(i + 1, n, 24)))?;
             if let Err(e) = self.wykonaj_krok(&krok, swiat, log, przerwanie) {
                 if e.jest_przerwaniem() {
                     return Err(e);
@@ -5598,7 +5596,7 @@ impl Stan {
         &mut self,
         zamek: &str,
         katalog: &Path,
-        swiat: &dyn Swiat,
+        _swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
         let zamek_sciezka = zlacz(&self.u.stan, zamek);
@@ -5796,7 +5794,14 @@ impl Stan {
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
         let n = manifest::wczytaj(&self.app)?;
-        let wpis = manifest::plik(&n, nazwa, &self.platforma()?)?;
+        let platforma = self.platforma()?;
+        let wpis = match manifest::plik(&n, nazwa, &platforma) {
+            Ok(w) => w,
+            Err(manifest::BladPliku::BrakNarzedzia(t)) => {
+                return Err(BladI::Rdzen(Blad::komunikat(Rodzaj::BrakNarzedzia, t)));
+            }
+            Err(manifest::BladPliku::Wartosc(e)) => return Err(BladI::Rdzen(e)),
+        };
         let wersja = manifest::wersja(&n, nazwa)?;
         let kat_wersji = swiat.pobieracz_katalog_wersji(&wersja)?;
         let docelowy = self

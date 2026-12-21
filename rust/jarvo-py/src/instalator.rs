@@ -104,7 +104,7 @@ fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         return slownik_z_dict(d);
     }
     let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
+    let d = py.get_type::<PyDict>().call1((obj.clone(),))?;
     let d = d.cast::<PyDict>()?;
     slownik_z_dict(d)
 }
@@ -1584,7 +1584,7 @@ impl<'py> Swiat for Adapter<'py> {
         let modul = modul_kodu_impl(self.py, &plik, "jarvo_node_floty").map_err(|e| self.zapisz(e))?;
         Ok(Some(Box::new(NodeFlotyPy {
             modul: modul.unbind(),
-            log_py: self.log_py.as_ref().map(|l| l.clone().unbind()),
+            log_py: self.log_py.as_ref().map(|l| Bound::clone(l).unbind()),
             blad: RefCell::new(None),
         })))
     }
@@ -1976,7 +1976,7 @@ fn _kernel32(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let lpcwstr = wintypes.getattr("LPCWSTR")?.into_any();
     let lpwstr = wintypes.getattr("LPWSTR")?.into_any();
     let dword = wintypes.getattr("DWORD")?.into_any();
-    let wsk = wintypes.getattr("POINTER")?.call1((wintypes.getattr("DWORD")?,))?.into_any();
+    let wsk = ctypes.getattr("POINTER")?.call1((wintypes.getattr("DWORD")?,))?.into_any();
     let c_int = ctypes.getattr("c_int")?.into_any();
     let f = k32.getattr("GetVolumePathNameW")?;
     f.setattr("argtypes", PyTuple::new(py, [lpcwstr.clone(), lpwstr.clone(), dword.clone()])?)?;
@@ -3551,10 +3551,10 @@ fn _inst_inicjuj(
     let abspath = os.getattr("path")?.getattr("abspath")?.call1((app,))?;
     let app = sciezka_z(&abspath)?;
     let app_py = sciezka_py(py, &app)?;
-    slf.setattr("u", u.clone())?;
+    slf.setattr("u", Bound::clone(u))?;
     slf.setattr("app", app_py)?;
-    slf.setattr("ot", ot.clone())?;
-    slf.setattr("_log", log.clone())?;
+    slf.setattr("ot", Bound::clone(ot))?;
+    slf.setattr("_log", Bound::clone(log))?;
     slf.setattr("autostart", autostart)?;
     slf.setattr("web_lokalnie", web_lokalnie)?;
     slf.setattr("start", start)?;
@@ -4240,17 +4240,17 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     py.import("builtins")?
         .getattr("exec")?
-        .call1((KOD_KLAS, &glob))?;
+        .call1((KOD_KLAS, glob.clone()))?;
     let wolumin = glob.get_item("Wolumin")?;
     let potrzeba = glob.get_item("Potrzeba")?;
     let profil = glob.get_item("Profil")?;
     let otoczenie = glob.get_item("Otoczenie")?;
     let instalacja = glob.get_item("_Instalacja")?;
-    let _ = WOLUMIN.set(py, wolumin.cast::<PyType>()?.clone().unbind());
-    let _ = POTRZEBA.set(py, potrzeba.cast::<PyType>()?.clone().unbind());
-    let _ = PROFIL.set(py, profil.cast::<PyType>()?.clone().unbind());
-    let _ = OTOCZENIE.set(py, otoczenie.cast::<PyType>()?.clone().unbind());
-    let _ = INSTALACJA.set(py, instalacja.cast::<PyType>()?.clone().unbind());
+    let _ = WOLUMIN.set(py, Bound::clone(wolumin.cast::<PyType>()?).unbind());
+    let _ = POTRZEBA.set(py, Bound::clone(potrzeba.cast::<PyType>()?).unbind());
+    let _ = PROFIL.set(py, Bound::clone(profil.cast::<PyType>()?).unbind());
+    let _ = OTOCZENIE.set(py, Bound::clone(otoczenie.cast::<PyType>()?).unbind());
+    let _ = INSTALACJA.set(py, Bound::clone(instalacja.cast::<PyType>()?).unbind());
     m.add("Wolumin", wolumin)?;
     m.add("Potrzeba", potrzeba)?;
     m.add("Profil", profil)?;
