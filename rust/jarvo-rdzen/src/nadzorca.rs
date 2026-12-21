@@ -5429,7 +5429,11 @@ fn pomoc_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
     let usage = uzycie_tekst(z, kolumny);
     let opis = zawijaj(OPIS, szerokosc.max(11), "", "").join("\n");
     let akcje = formatuj_akcje(z, szerokosc);
-    format!("{usage}\n\n{opis}\n\n{}:\n{akcje}", z.tlumacz("options"))
+    let mut tekst = format!("{usage}\n\n{opis}\n\n{}:\n{akcje}", z.tlumacz("options"));
+    if tekst.ends_with('\n') {
+        tekst.pop();
+    }
+    tekst
 }
 
 fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
@@ -7032,7 +7036,7 @@ mod testy {
                 "  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n",
                 "                    aż do `jarvo up`\n",
                 "  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n",
-                "                    nadzorcę\n",
+                "                    nadzorcę",
             )
         );
         assert_eq!(uzycie_tekst(&glowne, 40).lines().count(), 3);
