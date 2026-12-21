@@ -6,7 +6,7 @@
 `kimi.md`, reszta → `generic.md` (lista w `MODEL_FAMILIES`, `scripts/fleetlib.py`).
 Z pliku trafia sekcja `### Wszyscy` i sekcja roli: `### Orkiestrator` (Jarvo) albo `### Wykonawca`; komentarze
 HTML w pliku to notatki autora i do SOUL nie trafiają. Blok siedzi między znacznikami `<!-- Jarvo:CALIBRATION … -->`:
-gdy w panelu wybierzesz agentowi inny model, `install-fleet.sh` (`scripts/profile_model.py`) podmienia go pod
+gdy w panelu wybierzesz agentowi inny model, `scripts/install_fleet.py` (`scripts/profile_model.py`) podmienia go pod
 nową rodzinę. Sekcje i limit reguł pilnuje `scripts/validate.py`.
 
 Zasady pisania (za oh-my-hermes, `MODEL_OPTI.md`, MIT):
