@@ -2982,23 +2982,27 @@ pub fn pozycje_omp<C: Kontekst>(
                 break;
             }
         }
-        if nr >= 0 {
+        let w_turze = if nr >= 0 {
             let t = &tla[nr as usize];
-            if t.1.is_none_or(|koniec| ts <= koniec) {
-                let dopiski: Vec<String> = if tura_ts >= t.0 { tura.clone() } else { Vec::new() };
-                let ostatni = dopiski.last().cloned().unwrap_or_else(|| t.2.clone());
-                let mut przebiegi = vec![t.2.clone()];
-                for d in &dopiski {
-                    if !przebiegi.contains(d) {
-                        przebiegi.push(d.clone());
-                    }
+            t.1.is_none_or(|koniec| ts <= koniec)
+        } else {
+            false
+        };
+        if w_turze {
+            let t = &tla[nr as usize];
+            let dopiski: Vec<String> = if tura_ts >= t.0 { tura.clone() } else { Vec::new() };
+            let ostatni = dopiski.last().cloned().unwrap_or_else(|| t.2.clone());
+            let mut przebiegi = vec![t.2.clone()];
+            for d in &dopiski {
+                if !przebiegi.contains(d) {
+                    przebiegi.push(d.clone());
                 }
-                wsp.push(("przebieg_id".to_owned(), Dane::Str(ostatni)));
-                wsp.push((
-                    "przebiegi".to_owned(),
-                    Dane::Lista(przebiegi.into_iter().map(Dane::Str).collect()),
-                ));
             }
+            wsp.push(("przebieg_id".to_owned(), Dane::Str(ostatni)));
+            wsp.push((
+                "przebiegi".to_owned(),
+                Dane::Lista(przebiegi.into_iter().map(Dane::Str).collect()),
+            ));
         } else if !tura.is_empty() {
             wsp.push((
                 "przebieg_id".to_owned(),
@@ -3597,7 +3601,6 @@ fn nowe_ustaw(nowe: &mut Vec<(String, [i64; 2])>, klucz: &str, wartosc: [i64; 2]
 }
 
 /// `os_watku(db, czytnik, wid, ...)`: strona osi czasu.
-#[allow(clippy::too_many_arguments)]
 pub fn os_watku<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci,

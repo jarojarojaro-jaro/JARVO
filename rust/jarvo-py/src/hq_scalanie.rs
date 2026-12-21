@@ -1594,7 +1594,6 @@ fn domyslne_false() -> Py<PyAny> {
 
 #[pyfunction]
 #[pyo3(signature = (r, os_, utajnij=None, tury=domyslna_krotka(), dopisane=None))]
-#[allow(clippy::too_many_arguments)]
 fn pozycje_omp<'py>(
     py: Python<'py>,
     r: &Bound<'py, PyAny>,
