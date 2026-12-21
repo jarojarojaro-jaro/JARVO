@@ -2,28 +2,32 @@
 
 #![allow(clippy::too_many_arguments)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use jarvo_rdzen::fundament::sciezka::zlacz_wiele;
 use jarvo_rdzen::hq_rozmowy as rdzen;
 use jarvo_rdzen::hq_rozmowy::{Baza, Otoczenie, Wartosc};
-use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{
-    PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
-};
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, slownik_py, wartosc_py, z_json};
 
 pub const OPIS: &str = "Magazyn rozmów aplikacji Jarvo: <dane>/jarvo/state/rozmowy.db (SQLite, tryb 0600); wątki, \
                         członkowie, rodowód sesji, wpisy, przebiegi, karty, migracje i import Bazy; logika w \
                         jarvo-rdzen (rust/jarvo-rdzen/src/hq_rozmowy.rs).";
 
 type KrotkaWersji = (i64, i64, i64, i64, i64);
+
+static BRAK_ARGUMENTU: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static PLIK_WTYCZKI: Mutex<Option<PathBuf>> = Mutex::new(None);
+static ZALOGOWANI: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 impl From<PyErr> for BladWywolania {
     fn from(e: PyErr) -> Self {
@@ -40,69 +44,11 @@ fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     }
 }
 
-/// Wartość Pythona jako wartość JSON (napisy, liczby, logiczne, None, listy, krotki, słowniki, bajty).
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(b) = obj.cast::<PyBytes>() {
-        return Ok(Value::Array(
-            b.as_bytes().iter().map(|x| Value::Number((*x as u64).into())).collect(),
-        ));
-    }
-    if let Ok(b) = obj.cast::<PyByteArray>() {
-        return Ok(Value::Array(
-            b.to_vec().iter().map(|x| Value::Number((*x as u64).into())).collect(),
-        ));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(obj.str()?.to_string_lossy().into_owned()))
-}
-
 fn slownik_z_obj(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
-    let py = obj.py();
-    let d = if let Ok(d) = obj.cast::<PyDict>() {
-        d.clone()
-    } else {
-        py.import("builtins")?
-            .getattr("dict")?
-            .call1((obj,))?
-            .cast::<PyDict>()?
-            .clone()
-    };
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
+    match slownik_py(obj)? {
+        Value::Object(mapa) => Ok(mapa),
+        _ => Ok(Map::new()),
     }
-    Ok(mapa)
 }
 
 fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
@@ -201,6 +147,17 @@ fn domyslny_limit() -> Py<PyAny> {
     Python::attach(|py| PyInt::new(py, 50i64).into_any().unbind())
 }
 
+fn brak_argumentu() -> Py<PyAny> {
+    Python::attach(|py| match BRAK_ARGUMENTU.get(py) {
+        Some(o) => o.clone_ref(py),
+        None => py.None(),
+    })
+}
+
+fn czy_brak(py: Python<'_>, obj: &Py<PyAny>) -> bool {
+    BRAK_ARGUMENTU.get(py).is_some_and(|b| obj.as_ptr() == b.as_ptr())
+}
+
 fn domyslny_zegar() -> Py<PyAny> {
     Python::attach(|py| match py.import("time").and_then(|m| m.getattr("time")) {
         Ok(v) => v.unbind(),
@@ -215,18 +172,6 @@ fn modul_atrybut(nazwa: &str) -> Py<PyAny> {
             Err(_) => py.None(),
         },
     )
-}
-
-fn domyslna_sciezka() -> Py<PyAny> {
-    modul_atrybut("SCIEZKA")
-}
-
-fn domyslna_hq_sesje() -> Py<PyAny> {
-    modul_atrybut("HQ_SESJE")
-}
-
-fn domyslny_profile() -> Py<PyAny> {
-    modul_atrybut("PROFILE")
 }
 
 /// Połączenie SQLite jako `sqlite3.Connection` (właściwe dla Pythona i testów).
@@ -450,68 +395,6 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
 }
 
 /// Wczytuje sąsiedni moduł wtyczki (`sciezki.py`, `przenosne.py`): z `sys.modules` albo z pliku obok `rozmowy.py`.
-static OSTATNI_PLIK: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-fn czy_rozmowy(v: &Bound<'_, PyAny>) -> bool {
-    let Ok(f) = v.getattr("__file__") else {
-        return false;
-    };
-    let Ok(s) = f.extract::<String>() else {
-        return false;
-    };
-    let norm = s.replace('\\', "/");
-    norm == "rozmowy.py" || norm.ends_with("/rozmowy.py")
-}
-
-fn plik_wtyczki(py: Python<'_>) -> PyResult<PathBuf> {
-    let sys = py.import("sys")?;
-    if let Ok(getframe) = sys.getattr("_getframe") {
-        let mut ramka = match getframe.call0() {
-            Ok(f) => f,
-            Err(_) => py.None().into_bound(py),
-        };
-        for _ in 0..64 {
-            if ramka.is_none() {
-                break;
-            }
-            if let Ok(globals) = ramka.getattr("f_globals")
-                && let Ok(d) = globals.cast::<PyDict>()
-                && let Ok(Some(f)) = d.get_item("__file__")
-                && let Ok(s) = f.extract::<String>()
-            {
-                let norm = s.replace('\\', "/");
-                if norm == "rozmowy.py" || norm.ends_with("/rozmowy.py") {
-                    let p = PathBuf::from(s);
-                    if let Ok(mut g) = OSTATNI_PLIK.lock() {
-                        *g = Some(p.clone());
-                    }
-                    return Ok(p);
-                }
-            }
-            ramka = match ramka.getattr("f_back") {
-                Ok(f) => f,
-                Err(_) => break,
-            };
-        }
-    }
-    if let Ok(g) = OSTATNI_PLIK.lock()
-        && let Some(p) = g.as_ref()
-    {
-        return Ok(p.clone());
-    }
-    let modules = sys.getattr("modules")?;
-    if let Ok(d) = modules.cast::<PyDict>() {
-        for (_, v) in d.iter() {
-            if czy_rozmowy(&v)
-                && let Ok(s) = v.getattr("__file__").and_then(|f| f.extract::<String>())
-            {
-                return Ok(PathBuf::from(s));
-            }
-        }
-    }
-    Err(PyRuntimeError::new_err("nie znaleziono pliku rozmowy.py wtyczki"))
-}
-
 fn modul_sasiada<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let klucz = format!("jarvo_hq_{nazwa}");
     let sys = py.import("sys")?;
@@ -520,7 +403,11 @@ fn modul_sasiada<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny
     if !modul.is_none() {
         return Ok(modul);
     }
-    let plik = plik_wtyczki(py)?;
+    let plik = PLIK_WTYCZKI
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .ok_or_else(|| PyRuntimeError::new_err("nie znaleziono pliku rozmowy.py wtyczki"))?;
     let rodzenstwo = plik.with_file_name(format!("{nazwa}.py"));
     let sciezka = sciezka_py(py, &rodzenstwo)?;
     let util = py.import("importlib.util")?;
@@ -746,30 +633,23 @@ fn wersja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::WersjaDanych>> 
     }))
 }
 
-fn domyslny_obiekt<'py>(py: Python<'py>, domyslna: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    if domyslna.is_none() {
-        Ok(py.None().into_bound(py))
-    } else if domyslna.cast::<PyList>().is_ok() {
-        Ok(PyList::empty(py).into_any())
-    } else if domyslna.cast::<PyDict>().is_ok() {
-        Ok(PyDict::new(py).into_any())
-    } else {
-        domyslna.get_type().call0().map(|v| v.into_any())
-    }
-}
-
 #[pymethods]
 impl RozmowyPy {
     #[new]
-    #[pyo3(signature = (sciezka=domyslna_sciezka(), zegar=domyslny_zegar()))]
+    #[pyo3(signature = (sciezka=brak_argumentu(), zegar=brak_argumentu()))]
     fn new(py: Python<'_>, sciezka: Py<PyAny>, zegar: Py<PyAny>) -> PyResult<Self> {
-        let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka.bind(py),))?;
-        let pathbuf = sciezka_z(&p)?;
+        let sciezka_obj = if czy_brak(py, &sciezka) {
+            modul_atrybut("SCIEZKA")
+        } else {
+            sciezka
+        };
+        let pathbuf = sciezka_z(sciezka_obj.bind(py))?;
+        let zegar_obj = if czy_brak(py, &zegar) { domyslny_zegar() } else { zegar };
         let rdzen = z_core(py, None, |k| rdzen::Rozmowy::nowy(pathbuf, k))?;
         let watek_py = py.import("threading")?.call_method0("get_ident")?.extract::<i64>()?;
         Ok(RozmowyPy {
             rdzen: Arc::new(rdzen),
-            zegar: Mutex::new(zegar),
+            zegar: Mutex::new(zegar_obj),
             watek_py,
         })
     }
@@ -1917,12 +1797,6 @@ impl RozmowyPy {
     }
 }
 
-/// `_sciezki()`: moduł `sciezki.py` wtyczki.
-#[pyfunction]
-fn _sciezki(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    Ok(modul_sasiada(py, "sciezki")?.unbind())
-}
-
 /// `_przenosne()`: moduł `przenosne.py` wtyczki.
 #[pyfunction]
 fn _przenosne(py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -1982,106 +1856,6 @@ fn podglad_z(tekst: &Bound<'_, PyAny>, maks: i64) -> PyResult<String> {
     Ok(rdzen::podglad_z(&tekst_s, maks))
 }
 
-/// `_json(v)`: `json.dumps(v, ensure_ascii=False, separators=(",", ":"))` albo None.
-#[pyfunction]
-fn _json(v: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
-    if v.is_none() {
-        return Ok(None);
-    }
-    let wartosc = wartosc_py(v)?;
-    Ok(rdzen::json_wartosc(&wartosc))
-}
-
-/// `_z_json(raw, domyslna)`: JSON z tekstu, inaczej domyślna wartość.
-#[pyfunction]
-fn _z_json(py: Python<'_>, raw: &Bound<'_, PyAny>, domyslna: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let domyslna_py = || domyslny_obiekt(py, domyslna);
-    if raw.is_none() {
-        return Ok(domyslna_py()?.unbind());
-    }
-    let tekst: Option<String> = if let Ok(s) = raw.cast::<PyString>() {
-        Some(s.to_string_lossy().into_owned())
-    } else if let Ok(b) = raw.cast::<PyBytes>() {
-        std::str::from_utf8(b.as_bytes()).ok().map(str::to_owned)
-    } else if let Ok(b) = raw.cast::<PyByteArray>() {
-        std::str::from_utf8(&b.to_vec()).ok().map(str::to_owned)
-    } else {
-        None
-    };
-    let Some(tekst) = tekst else {
-        return Ok(domyslna_py()?.unbind());
-    };
-    if tekst == "[]" {
-        return Ok(PyList::empty(py).into_any().unbind());
-    }
-    if tekst == "{}" {
-        return Ok(PyDict::new(py).into_any().unbind());
-    }
-    match serde_json::from_str::<Value>(&tekst) {
-        Ok(v) => Ok(z_json(py, &v)?.unbind()),
-        Err(_) => Ok(domyslna_py()?.unbind()),
-    }
-}
-
-/// `_wiersz(tabela, row)`: wiersz jako słownik z dekodowaniem JSON i bool.
-#[pyfunction]
-fn _wiersz(py: Python<'_>, tabela: &str, row: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    if row.is_none() {
-        return Ok(None);
-    }
-    let mapa = slownik_z_obj(row)?;
-    let wynik = rdzen::wiersz_z_mapy(tabela, &mapa);
-    Ok(Some(mapa_do_py(py, &wynik)?.into_any().unbind()))
-}
-
-/// `_do_bazy(tabela, pola)`: koduje pola JSON i bool do zapisu.
-#[pyfunction]
-fn _do_bazy<'py>(py: Python<'py>, tabela: &str, pola: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let mut mapa = Map::new();
-    let pary = pola.call_method0("items")?;
-    for para in pary.try_iter()? {
-        let para = para?;
-        let k = klucz_py(&para.get_item(0)?)?;
-        let v = wartosc_py(&para.get_item(1)?)?;
-        mapa.insert(k, v);
-    }
-    let wynik = rdzen::do_bazy(tabela, &mapa);
-    Ok(mapa_do_py(py, &wynik)?.into_any())
-}
-
-/// `_like(q)`: wzór LIKE z ucieczkami.
-#[pyfunction]
-fn _like(q: &Bound<'_, PyAny>) -> PyResult<String> {
-    let q_s = str_or_pusty(q)?;
-    Ok(rdzen::like(&q_s))
-}
-
-/// `_tryb_0600(sciezka)`: chmod 0600 (na Windows ACL) przez `przenosne.tryb_pliku`.
-#[pyfunction]
-fn _tryb_0600(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<()> {
-    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
-    let modul = modul_sasiada(py, "przenosne")?;
-    modul.call_method1("tryb_pliku", (p, 0o600))?;
-    Ok(())
-}
-
-/// `_plik_0600(sciezka)`: pusty plik 0600 przed otwarciem sqlite; istniejący zostaje.
-#[pyfunction]
-fn _plik_0600(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<()> {
-    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
-    let pathbuf = sciezka_z(&p)?;
-    z_core(py, None, |k| rdzen::plik_0600(&pathbuf, k))
-}
-
-/// `_kursor(przed)`: kursor listy jako (aktywnosc_at, id, strefa).
-#[pyfunction]
-fn _kursor(py: Python<'_>, przed: &Bound<'_, PyAny>) -> PyResult<(f64, String, i64)> {
-    kursor_z_py(py, przed)
-}
-
 /// `kursor_tekst(kursor)`: kursor listy dla klienta (`<ts>:<id>` albo `p:<ts>:<id>`).
 #[pyfunction]
 fn kursor_tekst(kursor: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
@@ -2100,56 +1874,17 @@ fn kursor_tekst(kursor: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
 /// `agenci_z_fleet_json(sciezka)`: {profil: nazwa wyświetlana} z fleet.json.
 #[pyfunction]
 fn agenci_z_fleet_json<'py>(py: Python<'py>, sciezka: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
-    let pathbuf = sciezka_z(&p)?;
+    let pathbuf = sciezka_z(sciezka)?;
     let mapa = rdzen::agenci_z_fleet_json_path(&pathbuf).map_err(|b| BladWywolania::from(b).0)?;
     Ok(mapa_do_py(py, &mapa)?.into_any())
-}
-
-fn sesja_w_profilu_rdzen(py: Python<'_>, sciezka: &Path, sesja_id: &str) -> PyResult<Option<rdzen::SesjaWProfilu>> {
-    let p = sciezka_py(py, sciezka)?;
-    if !p.call_method0("is_file")?.is_truthy()? {
-        return Ok(None);
-    }
-    let uri = p.call_method0("resolve")?.call_method0("as_uri")?;
-    let adres = format!("{}?mode=ro", uri.str()?.to_string_lossy());
-    let sqlite3 = py.import("sqlite3")?;
-    let kwargs = PyDict::new(py);
-    kwargs.set_item("uri", true)?;
-    kwargs.set_item("timeout", 2)?;
-    let conn = sqlite3.getattr("connect")?.call((adres,), Some(&kwargs))?;
-    let baza = BazaPy::z_obj(conn.clone());
-    let wynik = rdzen::sesja_w_profilu_baza(&baza, sesja_id);
-    let _ = conn.call_method0("close");
-    wynik.map_err(|b| b.0)
-}
-
-/// `_sesja_w_profilu(state_db, sesja_id)`: aktywność i liczba wiadomości właściciela w state.db.
-#[pyfunction]
-fn _sesja_w_profilu<'py>(
-    py: Python<'py>,
-    state_db: &Bound<'py, PyAny>,
-    sesja_id: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let p = py.import("pathlib")?.getattr("Path")?.call1((state_db,))?;
-    let pathbuf = sciezka_z(&p)?;
-    match sesja_w_profilu_rdzen(py, &pathbuf, sesja_id)? {
-        Some(s) => {
-            let d = PyDict::new(py);
-            d.set_item("aktywnosc_at", s.aktywnosc_at)?;
-            d.set_item("uzytkownika", s.uzytkownika)?;
-            Ok(Some(d.into_any()))
-        }
-        None => Ok(None),
-    }
 }
 
 /// `migruj_hq_sessions(db, plik=HQ_SESJE, profile_root=PROFILE, *, agenci=None, fleet_json=None, log=None)`.
 #[pyfunction]
 #[pyo3(signature = (
     db,
-    plik=domyslna_hq_sesje(),
-    profile_root=domyslny_profile(),
+    plik=brak_argumentu(),
+    profile_root=brak_argumentu(),
     *,
     agenci=None,
     fleet_json=None,
@@ -2165,11 +1900,18 @@ fn migruj_hq_sessions<'py>(
     log: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_arc = db.cast::<RozmowyPy>()?.borrow().rdzen.clone();
-    let path_cls = py.import("pathlib")?.getattr("Path")?;
-    let plik_obj = path_cls.call1((plik.bind(py),))?;
-    let plik_path = sciezka_z(&plik_obj)?;
-    let root_obj = path_cls.call1((profile_root.bind(py),))?.call_method0("resolve")?;
-    let root_path = sciezka_z(&root_obj)?;
+    let plik_obj = if czy_brak(py, &plik) {
+        modul_atrybut("HQ_SESJE")
+    } else {
+        plik
+    };
+    let root_obj = if czy_brak(py, &profile_root) {
+        modul_atrybut("PROFILE")
+    } else {
+        profile_root
+    };
+    let plik_path = sciezka_z(plik_obj.bind(py))?;
+    let root_path = sciezka_z(root_obj.bind(py))?;
     let agenci_map: HashMap<String, String> = match agenci {
         Some(a) if !a.is_none() => {
             let mut mapa = HashMap::new();
@@ -2184,11 +1926,15 @@ fn migruj_hq_sessions<'py>(
         }
         _ => {
             let fleet_path = match fleet_json {
-                Some(f) if !f.is_none() && f.is_truthy()? => {
-                    let fo = path_cls.call1((f,))?;
-                    sciezka_z(&fo)?
+                Some(f) if !f.is_none() && f.is_truthy()? => sciezka_z(f)?,
+                _ => {
+                    let plik = PLIK_WTYCZKI
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone()
+                        .ok_or_else(|| PyRuntimeError::new_err("nie znaleziono pliku rozmowy.py wtyczki"))?;
+                    plik.with_file_name("fleet.json")
                 }
-                _ => plik_wtyczki(py)?.with_file_name("fleet.json"),
             };
             let mapa = rdzen::agenci_z_fleet_json_path(&fleet_path).map_err(|b| BladWywolania::from(b).0)?;
             let mut out = HashMap::new();
@@ -2202,9 +1948,6 @@ fn migruj_hq_sessions<'py>(
             out
         }
     };
-    let mut sesja_cb = |sciezka: &Path, sid: &str| -> Result<Option<rdzen::SesjaWProfilu>, BladWywolania> {
-        sesja_w_profilu_rdzen(py, sciezka, sid).map_err(BladWywolania)
-    };
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
         if let Some(l) = log
             && !l.is_none()
@@ -2215,15 +1958,8 @@ fn migruj_hq_sessions<'py>(
         Ok(())
     };
     let mut zaloguj_cb = |agent: &str| -> Result<bool, BladWywolania> {
-        let modul = py.import("jarvo.jarvo_rdzen.hq_rozmowy")?;
-        let zbior = modul.getattr("_ZALOGOWANI")?;
-        let jest = zbior.call_method1("__contains__", (agent,))?.is_truthy()?;
-        if jest {
-            Ok(false)
-        } else {
-            zbior.call_method1("add", (agent,))?;
-            Ok(true)
-        }
+        let mut g = ZALOGOWANI.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(g.insert(agent.to_owned()))
     };
     let wynik = z_core(py, Some(db), |k| {
         rdzen::migruj_hq_sessions(
@@ -2232,7 +1968,6 @@ fn migruj_hq_sessions<'py>(
             &plik_path,
             &root_path,
             &agenci_map,
-            &mut sesja_cb,
             &mut log_cb,
             &mut zaloguj_cb,
         )
@@ -2240,68 +1975,51 @@ fn migruj_hq_sessions<'py>(
     Ok(mapa_do_py(py, &wynik)?.into_any())
 }
 
-/// Wylicza i zapisuje stałe ścieżek (`HOME`, `JARVO_DIR`, `SCIEZKA`, `HQ_SESJE`, `PROFILE`) przy pierwszym dostępie.
-fn zaladuj_stale_sciezek(py: Python<'_>) -> PyResult<()> {
-    let modul = py.import("jarvo.jarvo_rdzen.hq_rozmowy")?;
-    let d = modul.dict();
-    if d.get_item("HOME")?.is_some() {
-        return Ok(());
-    }
-    let path_cls = py.import("pathlib")?.getattr("Path")?;
+/// `_zainicjalizuj(plik, globals)`: stałe ścieżek i ścieżka pliku wtyczki do ładowania sąsiadów.
+#[pyfunction]
+fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
+    let plik_pb = sciezka_z(plik)?;
+    *PLIK_WTYCZKI.lock().unwrap_or_else(|e| e.into_inner()) = Some(plik_pb);
+    let globals = globals.cast::<PyDict>()?;
     let sciezki = modul_sasiada(py, "sciezki")?;
     let home = sciezki.call_method0("korzen_danych")?;
-    let dom_jarvo = home.call_method1("joinpath", ("jarvo",))?;
-    let env = py.import("os")?.getattr("environ")?;
-    let wartosc = env.call_method1("get", ("JARVO_DATA_DIR", dom_jarvo.str()?))?;
-    let jarvo_dir = path_cls.call1((wartosc,))?;
-    let sciezka = jarvo_dir.call_method1("joinpath", ("state", "rozmowy.db"))?;
-    let hq_sesje = jarvo_dir.call_method1("joinpath", ("state", "hq-sessions.json"))?;
-    let profile = home.call_method1("joinpath", ("profiles",))?;
-    d.set_item("HOME", home)?;
-    d.set_item("JARVO_DIR", jarvo_dir)?;
-    d.set_item("SCIEZKA", sciezka)?;
-    d.set_item("HQ_SESJE", hq_sesje)?;
-    d.set_item("PROFILE", profile)?;
-    Ok(())
-}
-
-/// `__getattr__`: leniwe stałe ścieżek (import natywnego modułu nie wymaga pliku wtyczki).
-#[pyfunction]
-#[pyo3(name = "__getattr__")]
-fn getattr_mod(py: Python<'_>, nazwa: &str) -> PyResult<Py<PyAny>> {
-    if matches!(nazwa, "HOME" | "JARVO_DIR" | "SCIEZKA" | "HQ_SESJE" | "PROFILE") {
-        zaladuj_stale_sciezek(py)?;
-        let modul = py.import("jarvo.jarvo_rdzen.hq_rozmowy")?;
-        if let Some(v) = modul.dict().get_item(nazwa)? {
-            return Ok(v.unbind());
-        }
+    let home_pb = sciezka_z(&home)?;
+    let environ = py.import("os")?.getattr("environ")?;
+    let wartosc = environ.call_method1("get", ("JARVO_DATA_DIR",))?;
+    let jarvo_dir_pb = if wartosc.is_none() {
+        zlacz_wiele(&home_pb, &["jarvo"])
+    } else {
+        sciezka_z(&wartosc)?
+    };
+    let jarvo_dir = sciezka_py(py, &jarvo_dir_pb)?;
+    let sciezka_pb = zlacz_wiele(&jarvo_dir_pb, &["state", "rozmowy.db"]);
+    let hq_sesje_pb = zlacz_wiele(&jarvo_dir_pb, &["state", "hq-sessions.json"]);
+    let profile_pb = zlacz_wiele(&home_pb, &["profiles"]);
+    let sciezka = sciezka_py(py, &sciezka_pb)?;
+    let hq_sesje = sciezka_py(py, &hq_sesje_pb)?;
+    let profile = sciezka_py(py, &profile_pb)?;
+    for (nazwa, wartosc) in [
+        ("HOME", &home),
+        ("JARVO_DIR", &jarvo_dir),
+        ("SCIEZKA", &sciezka),
+        ("HQ_SESJE", &hq_sesje),
+        ("PROFILE", &profile),
+    ] {
+        globals.set_item(nazwa, wartosc)?;
     }
-    Err(PyAttributeError::new_err(format!(
-        "module 'jarvo.jarvo_rdzen.hq_rozmowy' has no attribute '{nazwa}'"
-    )))
+    let nasz = py.import("jarvo.jarvo_rdzen.hq_rozmowy")?;
+    nasz.setattr("HOME", &home)?;
+    nasz.setattr("JARVO_DIR", &jarvo_dir)?;
+    nasz.setattr("SCIEZKA", &sciezka)?;
+    nasz.setattr("HQ_SESJE", &hq_sesje)?;
+    nasz.setattr("PROFILE", &profile)?;
+    Ok(())
 }
 
 /// Wypełnia podmoduł `hq_rozmowy`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    let path_cls = py.import("pathlib")?.getattr("Path")?;
-
-    m.add("importlib", py.import("importlib")?)?;
-    m.add("json", py.import("json")?)?;
-    m.add("os", py.import("os")?)?;
-    m.add("re", py.import("re")?)?;
-    m.add("secrets", py.import("secrets")?)?;
-    m.add("sqlite3", py.import("sqlite3")?)?;
-    m.add("sys", py.import("sys")?)?;
-    m.add("threading", py.import("threading")?)?;
-    m.add("time", py.import("time")?)?;
-    m.add("unicodedata", py.import("unicodedata")?)?;
-    m.add("contextmanager", py.import("contextlib")?.getattr("contextmanager")?)?;
-    m.add("Path", path_cls)?;
-    let typing = py.import("typing")?;
-    for nazwa in ["Any", "Callable", "Iterable", "Iterator", "Mapping"] {
-        m.add(nazwa, typing.getattr(nazwa)?)?;
-    }
+    let _ = BRAK_ARGUMENTU.set(py, PyDict::new(py).into_any().unbind());
 
     m.add("KOSZ_DNI", rdzen::KOSZ_DNI)?;
     m.add("PAYLOAD_DNI", rdzen::PAYLOAD_DNI)?;
@@ -2311,7 +2029,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("OSTATNI_MAX", rdzen::OSTATNI_MAX as i64)?;
     m.add("KOPIE_MIGRACJI", rdzen::KOPIE_MIGRACJI as i64)?;
     m.add("PULA_ODCZYTU", rdzen::PULA_ODCZYTU as i64)?;
-    m.add("_MODEL", rdzen::MODEL_PREFIX)?;
     m.add("STANY_AKTYWNE", PyTuple::new(py, rdzen::STANY_AKTYWNE)?)?;
     m.add("SQL_AKTYWNE", rdzen::SQL_AKTYWNE)?;
     m.add("STANY_KONCOWE", PyTuple::new(py, rdzen::STANY_KONCOWE)?)?;
@@ -2350,27 +2067,15 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "PROFIL_RE",
         py.import("re")?.call_method1("compile", (rdzen::WZOR_PROFILU,))?,
     )?;
-    let zalogowani = PySet::empty(py)?;
-    m.add("_ZALOGOWANI", zalogowani)?;
 
-    m.add_function(wrap_pyfunction!(getattr_mod, m)?)?;
-    m.add_function(wrap_pyfunction!(_sciezki, m)?)?;
     m.add_function(wrap_pyfunction!(_przenosne, m)?)?;
+    m.add_function(wrap_pyfunction!(_zainicjalizuj, m)?)?;
     m.add_function(wrap_pyfunction!(zloz, m)?)?;
     m.add_function(wrap_pyfunction!(nowe_id, m)?)?;
     m.add_function(wrap_pyfunction!(tytul_z_tresci, m)?)?;
     m.add_function(wrap_pyfunction!(podglad_z, m)?)?;
-    m.add_function(wrap_pyfunction!(_json, m)?)?;
-    m.add_function(wrap_pyfunction!(_z_json, m)?)?;
-    m.add_function(wrap_pyfunction!(_wiersz, m)?)?;
-    m.add_function(wrap_pyfunction!(_do_bazy, m)?)?;
-    m.add_function(wrap_pyfunction!(_like, m)?)?;
-    m.add_function(wrap_pyfunction!(_tryb_0600, m)?)?;
-    m.add_function(wrap_pyfunction!(_plik_0600, m)?)?;
-    m.add_function(wrap_pyfunction!(_kursor, m)?)?;
     m.add_function(wrap_pyfunction!(kursor_tekst, m)?)?;
     m.add_function(wrap_pyfunction!(agenci_z_fleet_json, m)?)?;
-    m.add_function(wrap_pyfunction!(_sesja_w_profilu, m)?)?;
     m.add_function(wrap_pyfunction!(migruj_hq_sessions, m)?)?;
     m.add_class::<RozmowyPy>()?;
     Ok(())

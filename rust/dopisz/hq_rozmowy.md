@@ -15,12 +15,7 @@ mod hq_rozmowy;
             Rodzaj::Runtime => PyRuntimeError::new_err(tekst),
 
 ## rust/Cargo.toml
-rusqlite = { version = "0.44", features = ["bundled"] }
-unicode-normalization = "0.1.26"
 
 ## rust/jarvo-rdzen/Cargo.toml
-rusqlite.workspace = true
-unicode-normalization.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
-

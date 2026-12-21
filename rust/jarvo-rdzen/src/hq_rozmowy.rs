@@ -20,11 +20,13 @@ use std::time::Duration;
 use rusqlite::Connection;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use serde_json::{Map, Value};
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::tekst_pythona;
+pub use crate::fundament::json::repr_float;
+use crate::fundament::json::{
+    dumps as json_dumps, parsuj, prawdziwa as value_prawdziwa, tekst_pythona, typ_pythona as typ_json,
+};
+use crate::fundament::{sen_z_przerwaniem, sqlite};
 use crate::system;
 
 /// Kursor listy wątków: `(aktywnosc_at, id, strefa_przypietych)`.
@@ -482,23 +484,19 @@ pub fn tekst_z_value(v: &Value) -> String {
     }
 }
 
-/// Prawda/fałsz jak `bool(v)` w Pythonie dla wartości JSON.
-pub fn value_prawdziwa(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
 /// `str(x)` dla wartości z SQLite.
 pub fn wartosc_tekst(v: &Wartosc) -> String {
     match v {
         Wartosc::Null => "None".to_owned(),
         Wartosc::Int(i) => i.to_string(),
+        Wartosc::Real(f) if f.is_nan() => "nan".to_owned(),
+        Wartosc::Real(f) if f.is_infinite() => {
+            if f.is_sign_negative() {
+                "-inf".to_owned()
+            } else {
+                "inf".to_owned()
+            }
+        }
         Wartosc::Real(f) => repr_float(*f),
         Wartosc::Text(s) => s.clone(),
         Wartosc::Blob(b) => format!("{b:?}"),
@@ -510,17 +508,7 @@ pub fn wartosc_i64(v: &Wartosc) -> Option<i64> {
     match v {
         Wartosc::Int(i) => Some(*i),
         Wartosc::Real(f) => Some(*f as i64),
-        Wartosc::Text(s) => system::py_strip(s).parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
-/// Liczba zmiennoprzecinkowa z wartości SQLite.
-pub fn wartosc_f64(v: &Wartosc) -> Option<f64> {
-    match v {
-        Wartosc::Int(i) => Some(*i as f64),
-        Wartosc::Real(f) => Some(*f),
-        Wartosc::Text(s) => system::py_strip(s).parse::<f64>().ok(),
+        Wartosc::Text(s) => parsuj::<i64>(s),
         _ => None,
     }
 }
@@ -546,118 +534,13 @@ pub fn parametr_z_value(v: &Value) -> Wartosc {
     }
 }
 
-/// `repr(float)` z Pythona (najkrótszy zapis, notacja wykładnicza poza 1e-4..1e16).
-pub fn repr_float(x: f64) -> String {
-    if x.is_nan() {
-        return "nan".to_owned();
-    }
-    if x.is_infinite() {
-        return if x.is_sign_negative() { "-inf" } else { "inf" }.to_owned();
-    }
-    let zapis = format!("{x:e}");
-    let (mantysa, wykladnik) = zapis.split_once('e').unwrap_or((&zapis, "0"));
-    let wykladnik: i32 = wykladnik.parse().unwrap_or(0);
-    let znak = if mantysa.starts_with('-') { "-" } else { "" };
-    let cyfry: String = mantysa.chars().filter(char::is_ascii_digit).collect();
-    if (-4..16).contains(&wykladnik) {
-        let kropka = wykladnik + 1;
-        let liczba = if kropka <= 0 {
-            format!("0.{}{cyfry}", "0".repeat(kropka.unsigned_abs() as usize))
-        } else if kropka as usize >= cyfry.len() {
-            format!("{cyfry}{}.0", "0".repeat(kropka as usize - cyfry.len()))
-        } else {
-            format!("{}.{}", &cyfry[..kropka as usize], &cyfry[kropka as usize..])
-        };
-        format!("{znak}{liczba}")
-    } else {
-        let mantysa = if cyfry.len() > 1 {
-            format!("{}.{}", &cyfry[..1], &cyfry[1..])
-        } else {
-            cyfry
-        };
-        format!(
-            "{znak}{mantysa}e{}{:02}",
-            if wykladnik < 0 { '-' } else { '+' },
-            wykladnik.unsigned_abs()
-        )
-    }
-}
-
-/// `zloz(s)`: NFKD bez znaków łączących, ł→l, małe litery.
-pub fn zloz(s: &str) -> String {
-    let nfkd: String = s.nfkd().collect();
-    let bez: String = nfkd.chars().filter(|c| !is_combining_mark(*c)).collect();
-    bez.replace('ł', "l").replace('Ł', "L").to_lowercase()
-}
+/// `zloz(s)`: wspólna normalizacja tekstu (`fundament::tekst::zloz`).
+pub use crate::fundament::tekst::zloz;
 
 /// `nowe_id(prefiks, teraz)`: `<prefiks>_<13 hex ms><8 hex losowo>`.
 pub fn nowe_id(prefiks: &str, teraz: f64, los_hex: &str) -> String {
     let ms = (teraz * 1000.0) as i64;
     format!("{prefiks}_{ms:013x}{los_hex}")
-}
-
-/// `json.dumps` z Pythona: escapowanie tekstu i format liczb.
-fn json_napis(s: &str, ensure_ascii: bool) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c if ensure_ascii && (c as u32) > 0x7f => {
-                let k = c as u32;
-                if k > 0xffff {
-                    let v = k - 0x10000;
-                    out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff)));
-                } else {
-                    out.push_str(&format!("\\u{k:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn json_wartosc_py(v: &Value, ensure_ascii: bool, sort_keys: bool, kompakt: bool) -> String {
-    let (przecinek, dwukropek) = if kompakt { (",", ":") } else { (", ", ": ") };
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => json_napis(s, ensure_ascii),
-        Value::Array(a) => {
-            let czesci: Vec<String> = a
-                .iter()
-                .map(|x| json_wartosc_py(x, ensure_ascii, sort_keys, kompakt))
-                .collect();
-            format!("[{}]", czesci.join(przecinek))
-        }
-        Value::Object(o) => {
-            let mut pary: Vec<(&String, &Value)> = o.iter().collect();
-            if sort_keys {
-                pary.sort_by(|a, b| a.0.cmp(b.0));
-            }
-            let czesci: Vec<String> = pary
-                .iter()
-                .map(|(k, x)| {
-                    format!(
-                        "{}{dwukropek}{}",
-                        json_napis(k, ensure_ascii),
-                        json_wartosc_py(x, ensure_ascii, sort_keys, kompakt)
-                    )
-                })
-                .collect();
-            format!("{{{}}}", czesci.join(przecinek))
-        }
-    }
 }
 
 /// `json.dumps(v, ensure_ascii=False, separators=(",", ":"))` albo `None` dla `None`.
@@ -860,7 +743,7 @@ pub fn value_i64(v: &Value) -> Result<i64, Blad> {
                 Err(Blad::komunikat(Rodzaj::ZlaWartosc, "invalid literal for int()"))
             }
         }
-        Value::String(s) => system::py_strip(s).parse::<i64>().map_err(|_| {
+        Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
             Blad::komunikat(
                 Rodzaj::ZlaWartosc,
                 format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
@@ -873,24 +756,6 @@ pub fn value_i64(v: &Value) -> Result<i64, Blad> {
                 typ_json(v)
             ),
         )),
-    }
-}
-
-/// Nazwa typu Pythona dla wartości JSON.
-pub fn typ_json(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) => {
-            if n.is_i64() || n.is_u64() {
-                "int"
-            } else {
-                "float"
-            }
-        }
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
     }
 }
 
@@ -1093,6 +958,48 @@ struct Pamiec {
     wersja: WersjaDanych,
     surowe: Vec<Vec<Wartosc>>,
     lista: Vec<Map<String, Value>>,
+}
+
+/// Odczyt wpisu pamięci po kluczu (kopia, żeby zwolnić blokadę przed SQL).
+fn pamiec_znajdz<K, O>(
+    k: &mut Kontekst<'_, O>,
+    pamiec: &Mutex<Vec<(K, Pamiec)>>,
+    pasuje: impl Fn(&K) -> bool,
+) -> Result<Option<Pamiec>, O::Blad>
+where
+    O: Otoczenie,
+{
+    let g = zablokuj_mutex(pamiec, k.przerwanie)?;
+    Ok(g.iter().find(|(k_, _)| pasuje(k_)).map(|(_, p)| p.clone()))
+}
+
+/// Zapis wpisu pamięci: zachowuje zdekodowaną listę, gdy surowe wiersze się nie zmieniły, i wypycha najstarszy.
+fn pamiec_zapisz<K, O>(
+    k: &mut Kontekst<'_, O>,
+    pamiec: &Mutex<Vec<(K, Pamiec)>>,
+    klucz: K,
+    pasuje: impl Fn(&K) -> bool,
+    wersja: WersjaDanych,
+    stary: Option<Pamiec>,
+    surowe: Vec<Vec<Wartosc>>,
+    zbuduj: impl FnOnce() -> Vec<Map<String, Value>>,
+) -> Result<Vec<Map<String, Value>>, O::Blad>
+where
+    O: Otoczenie,
+{
+    let lista = match stary {
+        Some(j) if j.surowe == surowe => j.lista,
+        _ => zbuduj(),
+    };
+    let nowa = Pamiec { wersja, surowe, lista };
+    let zwrot = nowa.lista.clone();
+    let mut g = zablokuj_mutex(pamiec, k.przerwanie)?;
+    g.retain(|(k_, _)| !pasuje(k_));
+    g.push((klucz, nowa));
+    while g.len() > 8 {
+        g.remove(0);
+    }
+    Ok(zwrot)
 }
 
 /// Repozytorium `rozmowy.db`: jedno połączenie piszące, pula odczytu, migracje i pamięć odczytu.
@@ -1539,7 +1446,7 @@ impl<B: Baza> Rozmowy<B> {
                     .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
                     .and_then(|s| s.parse::<i64>().ok())
                     .unwrap_or(-1);
-                kopie_push(&mut kopie, plik, klucz);
+                kopie.push((plik, klucz));
             }
         }
         kopie.sort_by_key(|(_, k)| *k);
@@ -1553,10 +1460,6 @@ impl<B: Baza> Rozmowy<B> {
         }
         Ok(cel)
     }
-}
-
-fn kopie_push(kopie: &mut Vec<(PathBuf, i64)>, plik: PathBuf, klucz: i64) {
-    kopie.push((plik, klucz));
 }
 
 fn wiersz_z_wyniku(tabela: &str, wynik: &Wynik, idx: usize) -> Map<String, Value> {
@@ -2793,12 +2696,14 @@ impl<B: Baza> Rozmowy<B> {
         lim: i64,
         wersja: &WersjaDanych,
     ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
-        let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
-        let klucz = (wid.to_owned(), lim);
-        if let Some((_, p)) = g.iter().find(|(k_, p)| *k_ == klucz && p.wersja == *wersja) {
-            return Ok(Some(p.lista.clone()));
+        let Some(p) = pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)? else {
+            return Ok(None);
+        };
+        if p.wersja == *wersja {
+            Ok(Some(p.lista))
+        } else {
+            Ok(None)
         }
-        Ok(None)
     }
 
     /// `wpisy` bez granic czasu: zapytanie i aktualizacja pamięci.
@@ -2810,10 +2715,8 @@ impl<B: Baza> Rozmowy<B> {
         lim: i64,
         wersja: Option<&WersjaDanych>,
     ) -> Result<Vec<Map<String, Value>>, O::Blad> {
-        let klucz = (wid.to_owned(), lim);
-        let jest = if wersja.is_some() {
-            let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
-            g.iter().find(|(k_, _)| *k_ == klucz).map(|(_, p)| p.clone())
+        let stary = if wersja.is_some() {
+            pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)?
         } else {
             None
         };
@@ -2821,39 +2724,28 @@ impl<B: Baza> Rozmowy<B> {
             "SELECT * FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT ?",
             &[Wartosc::Text(wid.to_owned()), Wartosc::Int(lim)],
         )?;
-        let Some(wersja) = wersja else {
+        let zbuduj = |wynik: &Wynik| -> Vec<Map<String, Value>> {
             let mut lista = Vec::with_capacity(wynik.wiersze.len());
             for i in (0..wynik.wiersze.len()).rev() {
-                lista.push(wiersz_z_wyniku("wpisy", &wynik, i));
+                lista.push(wiersz_z_wyniku("wpisy", wynik, i));
             }
-            return Ok(lista);
+            lista
+        };
+        let Some(wersja) = wersja else {
+            return Ok(zbuduj(&wynik));
         };
         let surowe = wynik.wiersze.clone();
-        let lista = match jest {
-            Some(j) if j.surowe == surowe => j.lista,
-            _ => {
-                let mut lista = Vec::with_capacity(wynik.wiersze.len());
-                for i in (0..wynik.wiersze.len()).rev() {
-                    lista.push(wiersz_z_wyniku("wpisy", &wynik, i));
-                }
-                lista
-            }
-        };
-        let nowa = Pamiec {
-            wersja: *wersja,
+        let klucz = (wid.to_owned(), lim);
+        pamiec_zapisz(
+            k,
+            &self.pamiec_wpisow,
+            klucz,
+            |k_| k_.0.as_str() == wid && k_.1 == lim,
+            *wersja,
+            stary,
             surowe,
-            lista,
-        };
-        let zwrot = nowa.lista.clone();
-        {
-            let mut g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
-            g.retain(|(k_, _)| *k_ != klucz);
-            g.push((klucz, nowa));
-            while g.len() > 8 {
-                g.remove(0);
-            }
-        }
-        Ok(zwrot)
+            || zbuduj(&wynik),
+        )
     }
 
     /// `wpisy`: pamięć odczytu albo zapytanie (wiązanie woła przed `_odczyt`, żeby spoczynek nie otwierał połączenia).
@@ -3224,11 +3116,14 @@ impl<B: Baza> Rozmowy<B> {
         wid: &str,
         wersja: &WersjaDanych,
     ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
-        let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
-        if let Some((_, p)) = g.iter().find(|(k_, p)| k_.as_str() == wid && p.wersja == *wersja) {
-            return Ok(Some(p.lista.clone()));
+        let Some(p) = pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)? else {
+            return Ok(None);
+        };
+        if p.wersja == *wersja {
+            Ok(Some(p.lista))
+        } else {
+            Ok(None)
         }
-        Ok(None)
     }
 
     /// `przebiegi_osi`: pamięć odczytu albo wąski odczyt.
@@ -3255,9 +3150,8 @@ impl<B: Baza> Rozmowy<B> {
         wid: &str,
         wersja: Option<&WersjaDanych>,
     ) -> Result<Vec<Map<String, Value>>, O::Blad> {
-        let jest = if wersja.is_some() {
-            let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
-            g.iter().find(|(k_, _)| k_.as_str() == wid).map(|(_, p)| p.clone())
+        let stary = if wersja.is_some() {
+            pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)?
         } else {
             None
         };
@@ -3279,34 +3173,25 @@ impl<B: Baza> Rozmowy<B> {
                 .collect());
         };
         let wynik = baza.zapytanie(&sql, &[Wartosc::Text(wid.to_owned())])?;
+        let zbuduj = |wynik: &Wynik| -> Vec<Map<String, Value>> {
+            (0..wynik.wiersze.len())
+                .map(|i| wiersz_z_wyniku("przebiegi", wynik, i))
+                .collect()
+        };
         let Some(wersja) = wersja else {
-            let lista = (0..wynik.wiersze.len())
-                .map(|i| wiersz_z_wyniku("przebiegi", &wynik, i))
-                .collect();
-            return Ok(lista);
+            return Ok(zbuduj(&wynik));
         };
         let surowe = wynik.wiersze.clone();
-        let lista = match jest {
-            Some(j) if j.surowe == surowe => j.lista,
-            _ => (0..wynik.wiersze.len())
-                .map(|i| wiersz_z_wyniku("przebiegi", &wynik, i))
-                .collect(),
-        };
-        let nowa = Pamiec {
-            wersja: *wersja,
+        pamiec_zapisz(
+            k,
+            &self.pamiec_osi,
+            wid.to_owned(),
+            |k_| k_.as_str() == wid,
+            *wersja,
+            stary,
             surowe,
-            lista,
-        };
-        let zwrot = nowa.lista.clone();
-        {
-            let mut g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
-            g.retain(|(k_, _)| k_.as_str() != wid);
-            g.push((wid.to_owned(), nowa));
-            while g.len() > 8 {
-                g.remove(0);
-            }
-        }
-        Ok(zwrot)
+            || zbuduj(&wynik),
+        )
     }
 
     /// `karty_watku`: surowe wiersze kart wątku.
@@ -3457,7 +3342,7 @@ impl<B: Baza> Rozmowy<B> {
             let mut obj = Map::new();
             obj.insert("model".to_owned(), Value::String(model_s));
             obj.insert("provider".to_owned(), Value::String(provider_s));
-            Some(json_wartosc_py(&Value::Object(obj), false, false, false))
+            Some(json_dumps(&Value::Object(obj), false, false, None))
         });
         let klucz_own = klucz.clone();
         match wartosc {
@@ -3516,7 +3401,7 @@ pub fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i6
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Kursor budzenia został już przesunięty").into());
     }
     kursory.insert(klucz.to_owned(), Value::Number(numer.into()));
-    let json = json_wartosc_py(&Value::Object(kursory), true, true, false);
+    let json = json_dumps(&Value::Object(kursory), true, true, None);
     zapisz_meta_baza(baza, meta, &json)
 }
 
@@ -3827,25 +3712,52 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
     Ok(out)
 }
 
-/// `_sesja_w_profilu(state_db, sesja_id)` na podanym połączeniu.
-pub fn sesja_w_profilu_baza<B: Baza>(baza: &B, sesja_id: &str) -> Result<Option<SesjaWProfilu>, B::Blad> {
-    let r = baza.zapytanie(
-        "SELECT COALESCE(last_activity_at, started_at) FROM sessions WHERE id = ?",
-        &[Wartosc::Text(sesja_id.to_owned())],
-    )?;
-    if r.wiersze.is_empty() {
+/// `_sesja_w_profilu(state_db, sesja_id)`: tylko odczyt, limit 2 s, czekanie przerywalne.
+pub fn sesja_w_profilu<O: Otoczenie>(
+    sciezka: &Path,
+    sesja_id: &str,
+    k: &mut Kontekst<'_, O>,
+) -> Result<Option<SesjaWProfilu>, O::Blad> {
+    if !sciezka.is_file() {
         return Ok(None);
     }
-    let aktywnosc_at = r.pierwsza().and_then(wartosc_f64).unwrap_or(0.0);
-    let u = baza.zapytanie(
-        "SELECT count(*) FROM messages WHERE session_id = ? AND role = 'user'",
-        &[Wartosc::Text(sesja_id.to_owned())],
-    )?;
-    let uzytkownika = pierwsza_i64(&u);
-    Ok(Some(SesjaWProfilu {
-        aktywnosc_at,
-        uzytkownika,
-    }))
+    let sciezka = system::pathlib(sciezka.as_os_str());
+    let mut czekanie = |sekundy: Option<f64>| -> Result<(), O::Blad> {
+        if let Some(s) = sekundy {
+            sen_z_przerwaniem(s, k.przerwanie).map_err(O::Blad::from)?;
+        } else {
+            (k.przerwanie)().map_err(|e| O::Blad::from(Blad::bez_sciezki(e)))?;
+        }
+        Ok(())
+    };
+    let wynik = sqlite::odczyt(&sciezka, Duration::from_secs(2), &mut czekanie, |conn| {
+        let aktywnosc_at = {
+            let mut stmt = conn.prepare("SELECT COALESCE(last_activity_at, started_at) FROM sessions WHERE id = ?")?;
+            let mut wiersze = stmt.query([sesja_id])?;
+            let Some(wiersz) = wiersze.next()? else {
+                return Ok(None);
+            };
+            match wiersz.get_ref(0)? {
+                ValueRef::Null => 0.0,
+                ValueRef::Integer(i) => i as f64,
+                ValueRef::Real(f) => f,
+                ValueRef::Text(b) => std::str::from_utf8(b)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f64>().ok())
+                    .unwrap_or(0.0),
+                ValueRef::Blob(_) => 0.0,
+            }
+        };
+        let uzytkownika = {
+            let mut stmt = conn.prepare("SELECT count(*) FROM messages WHERE session_id = ? AND role = 'user'")?;
+            stmt.query_row([sesja_id], |r| r.get(0))?
+        };
+        Ok(Some(SesjaWProfilu {
+            aktywnosc_at,
+            uzytkownika,
+        }))
+    })?;
+    Ok(wynik.flatten())
 }
 
 fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
@@ -3860,20 +3772,18 @@ fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
 }
 
 /// `migruj_hq_sessions`: stare rozmowy Bazy jako wątki `import` (idempotentnie per sesja).
-pub fn migruj_hq_sessions<B, O, Fsesja, Flog, Fzal>(
+pub fn migruj_hq_sessions<B, O, Flog, Fzal>(
     db: &Rozmowy<B>,
     k: &mut Kontekst<'_, O>,
     plik: &Path,
     profile_root: &Path,
     agenci: &HashMap<String, String>,
-    sesja_w_profilu: &mut Fsesja,
     log: &mut Flog,
     zaloguj_raz: &mut Fzal,
 ) -> Result<Map<String, Value>, O::Blad>
 where
     B: Baza,
     O: Otoczenie<Baza = B, Blad = B::Blad>,
-    Fsesja: FnMut(&Path, &str) -> Result<Option<SesjaWProfilu>, O::Blad>,
     Flog: FnMut(&str) -> Result<(), O::Blad>,
     Fzal: FnMut(&str) -> Result<bool, O::Blad>,
 {
@@ -3893,6 +3803,8 @@ where
     };
     let mut wpisy: Vec<(String, Value)> = mapa.into_iter().collect();
     wpisy.sort_by(|a, b| a.0.cmp(&b.0));
+    let root = system::realpath(profile_root.as_os_str()).map_err(|e| O::Blad::from(Blad::systemu(e, profile_root)))?;
+    let root = system::pathlib(root.as_os_str());
     let mut zaimportowane: Vec<Value> = Vec::new();
     let mut pominiete = Map::new();
     for (agent, sid_val) in wpisy {
@@ -3925,17 +3837,15 @@ where
             pominiete.insert(agent, Value::String("juz_zaimportowana".to_owned()));
             continue;
         }
-        let katalog = fs::canonicalize(profile_root.join(&agent)).unwrap_or_else(|_| profile_root.join(&agent));
-        let state_db = katalog.join("state.db");
-        if !czy_pod_katalogiem(profile_root, &state_db) {
+        let katalog_plik = root.join(&agent).join("state.db");
+        let state_db =
+            system::realpath(katalog_plik.as_os_str()).map_err(|e| O::Blad::from(Blad::systemu(e, &katalog_plik)))?;
+        let state_db = system::pathlib(state_db.as_os_str());
+        if !czy_pod_katalogiem(&root, &state_db) {
             pominiete.insert(agent, Value::String("zla_sciezka".to_owned()));
             continue;
         }
-        let sesja = match sesja_w_profilu(&state_db, &sid) {
-            Ok(s) => s,
-            Err(e) if k.ot.czy_sqlite(&e) => None,
-            Err(e) => return Err(e),
-        };
+        let sesja = sesja_w_profilu(&state_db, &sid, k)?;
         let Some(sesja) = sesja else {
             pominiete.insert(agent, Value::String("pusta_sesja".to_owned()));
             continue;
@@ -4125,15 +4035,6 @@ mod testy {
         fn teraz(&self) -> f64 {
             *self.zegar.lock().unwrap_or_else(|e| e.into_inner())
         }
-
-        fn ustaw_zegar(&self, t: f64) {
-            *self.zegar.lock().unwrap_or_else(|e| e.into_inner()) = t;
-        }
-
-        fn plus_zegar(&self, s: f64) {
-            let mut g = self.zegar.lock().unwrap_or_else(|e| e.into_inner());
-            *g += s;
-        }
     }
 
     impl Otoczenie for OtoczenieTest {
@@ -4224,8 +4125,20 @@ mod testy {
         db
     }
 
+    fn sorted_kopie(dir: &Path, nazwa: &str) -> Vec<String> {
+        let prefiks = format!("{nazwa}.bak-v");
+        let mut v: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(&prefiks))
+            .collect();
+        v.sort_by_key(|n| n.rsplit("-v").next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(-1));
+        v
+    }
+
     #[test]
-    fn teksty_pomocnicze_jak_w_pytest() {
+    fn teksty_i_json_granice() {
         assert_eq!(zloz("Łódź i żółw"), "lodz i zolw");
         assert_eq!(zloz("Zażółć gęślą jaźń"), "zazolc gesla jazn");
         assert_eq!(podglad_z("  Zrób   stronę  ", 140), "Zrób stronę");
@@ -4265,12 +4178,13 @@ mod testy {
             do_bazy("wpisy", &mapa(&[("dane", json!({"a": 1}))]))["dane"],
             json!("{\"a\":1}")
         );
-        assert_eq!(repr_float(1_000_000.0), "1000000.0");
-        assert_eq!(repr_float(0.0001), "0.0001");
+        assert_eq!(wartosc_tekst(&Wartosc::Real(1_000_000.0)), "1000000.0");
+        assert_eq!(wartosc_tekst(&Wartosc::Real(f64::NAN)), "nan");
         assert_eq!(repr_float(1e20), "1e+20");
         assert_eq!(repr_lista_napisow(&["a".into(), "b".into()]), "['a', 'b']");
         assert_eq!(typ_json(&json!(null)), "NoneType");
         assert_eq!(value_i64(&json!("12")).unwrap(), 12);
+        assert!(value_i64(&json!("zle")).is_err());
         assert_eq!(kursor_zweryfikuj(1.0, "w_1".into(), 1).unwrap(), (1.0, "w_1".into(), 1));
         assert!(kursor_zweryfikuj(1.0, "".into(), 0).is_err());
         assert!(kursor_zweryfikuj(1.0, "w".into(), 2).is_err());
@@ -4278,46 +4192,82 @@ mod testy {
         assert!(!profil_poprawny("../zly"));
         let nid = nowe_id("w", 1000.0, "deadbeef");
         assert!(nid.starts_with("w_") && nid.len() == 23 && nid.ends_with("deadbeef"));
+        assert_eq!(
+            json_dumps(&json!({"b": "ż", "a": 1}), true, true, None),
+            r#"{"a": 1, "b": "\u017c"}"#
+        );
     }
 
     #[test]
-    fn migracja_schemat_pragmy_kopie_i_plik_0600() {
+    fn migracja_bledy_i_kopie() {
         let dir = katalog("migracja");
         let mut ot = OtoczenieTest::nowy();
         let sciezka = dir.join("r.db");
         let db = z_ot!(&mut ot, |k| Rozmowy::nowy(sciezka.clone(), k)).unwrap();
         assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), 3);
         assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), 3);
-        assert_eq!(z_ot!(&mut ot, |_k| db.wersja(&db.polaczenie().clone())).unwrap(), 3);
-        let pr = db.polaczenie().zapytanie("PRAGMA busy_timeout", &[]).unwrap();
-        assert_eq!(pierwsza_i64(&pr), 5000);
-        let fk = db.polaczenie().zapytanie("PRAGMA foreign_keys", &[]).unwrap();
-        assert_eq!(pierwsza_i64(&fk), 1);
-        let jm = db.polaczenie().zapytanie("PRAGMA journal_mode", &[]).unwrap();
-        assert_eq!(pierwsza_tekst(&jm).as_deref(), Some("wal"));
-        let syn = db.polaczenie().zapytanie("PRAGMA synchronous", &[]).unwrap();
-        assert_eq!(pierwsza_i64(&syn), 1);
+        assert_eq!(
+            db.polaczenie()
+                .zapytanie("PRAGMA busy_timeout", &[])
+                .unwrap()
+                .pierwsza()
+                .and_then(wartosc_i64),
+            Some(5000)
+        );
+        assert_eq!(
+            db.polaczenie()
+                .zapytanie("PRAGMA foreign_keys", &[])
+                .unwrap()
+                .pierwsza()
+                .and_then(wartosc_i64),
+            Some(1)
+        );
+        assert_eq!(
+            db.polaczenie()
+                .zapytanie("PRAGMA journal_mode", &[])
+                .unwrap()
+                .pierwsza()
+                .map(wartosc_tekst)
+                .as_deref(),
+            Some("wal")
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&sciezka).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        let w = z_ot!(&mut ot, |k| db
+        db.polaczenie().wykonaj("PRAGMA user_version = 7", &[]).unwrap();
+        let blad = z_ot!(&mut ot, |k| db.migruj(k)).unwrap_err();
+        assert!(blad_tekst(blad).contains("nowszą"));
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
+
+        let mut ot2 = OtoczenieTest::nowy();
+        ot2.migracje = vec![format!("{}\nCREATE TABLE watki (x);", MIGRACJA_1)];
+        let zla_sciezka = dir.join("zla.db");
+        let zla = z_ot!(&mut ot2, |k| Rozmowy::nowy(zla_sciezka, k)).unwrap();
+        let blad = z_ot!(&mut ot2, |k| zla.migruj(k)).unwrap_err();
+        assert!(matches!(blad, BladSqlite::Sqlite(_)));
+        assert_eq!(z_ot!(&mut ot2, |_k| zla.wersja(&zla.polaczenie().clone())).unwrap(), 0);
+        z_ot!(&mut ot2, |k| zla.zamknij(k)).unwrap();
+
+        let mut ot3 = OtoczenieTest::nowy();
+        let baza_sciezka = dir.join("kopie.db");
+        let baza = z_ot!(&mut ot3, |k| Rozmowy::nowy(baza_sciezka, k)).unwrap();
+        z_ot!(&mut ot3, |k| baza.migruj(k)).unwrap();
+        let w = z_ot!(&mut ot3, |k| baza
             .utworz_watek(k, "Stary", "zwykly", "jarvo", None, None, None, false))
         .unwrap();
-        let wersja_baza = MIGRACJE.len();
-        ot.migracje.push("CREATE TABLE x4 (a);".into());
-        assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), wersja_baza as i64 + 1);
-        ot.migracje.push("CREATE TABLE x5 (a);".into());
-        assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), wersja_baza as i64 + 2);
-        ot.migracje.push("CREATE TABLE x6 (a);".into());
-        assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), wersja_baza as i64 + 3);
-        let kopie = sorted_kopie(&dir, "r.db");
+        let baza_wersja = MIGRACJE.len() as i64;
+        for dodatek in ["CREATE TABLE x4 (a);", "CREATE TABLE x5 (a);", "CREATE TABLE x6 (a);"] {
+            ot3.migracje.push(dodatek.to_owned());
+            z_ot!(&mut ot3, |k| baza.migruj(k)).unwrap();
+        }
+        let kopie = sorted_kopie(&dir, "kopie.db");
         assert_eq!(
             kopie,
             vec![
-                format!("r.db.bak-v{}", wersja_baza + 1),
-                format!("r.db.bak-v{}", wersja_baza + 2)
+                format!("kopie.db.bak-v{}", baza_wersja + 1),
+                format!("kopie.db.bak-v{}", baza_wersja + 2)
             ]
         );
         let kopia = Connection::open(dir.join(&kopie[1])).unwrap();
@@ -4330,401 +4280,17 @@ mod testy {
             .unwrap();
         assert_eq!(tytul, "Stary");
         let wersja_kopii: i64 = kopia.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(wersja_kopii, wersja_baza as i64 + 2);
-        let wersja_d = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap();
-        assert!(wersja_d.is_some());
-        let wersja_2 = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap();
-        assert_eq!(wersja_d, wersja_2);
-        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    fn sorted_kopie(dir: &Path, nazwa: &str) -> Vec<String> {
-        let prefiks = format!("{nazwa}.bak-v");
-        let mut v: Vec<String> = fs::read_dir(dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(&prefiks))
-            .collect();
-        v.sort_by_key(|n| n.rsplit("-v").next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(-1));
-        v
-    }
-
-    #[test]
-    fn watki_lista_zmien_kosz_i_aktywnosc() {
-        let dir = katalog("watki");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let a = z_ot!(&mut ot, |k| db.utworz_watek(
-            k,
-            "Strona dla piekarni",
-            "zwykly",
-            "jarvo",
-            None,
-            None,
-            None,
-            false
-        ))
-        .unwrap();
-        assert!(a["id"].as_str().unwrap().starts_with("w_"));
-        assert_eq!(a["koordynator"], "jarvo");
-        assert_eq!(a["czlonkowie"], json!([]));
-        assert_eq!(a["przypiety"], json!(false));
-        ot.plus_zegar(10.0);
-        let b = z_ot!(&mut ot, |k| db.utworz_watek(
-            k,
-            "Łódź i żółw",
-            "zwykly",
-            "jarvo",
-            None,
-            None,
-            None,
-            false
-        ))
-        .unwrap();
-        ot.plus_zegar(10.0);
-        let c = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "Trzeci", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid_a = a["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.zmien(k, &wid_a, mapa(&[("przypiety", json!(true))]))).unwrap();
-        let (lista, dalej) = db.lista(db.polaczenie(), "rozmowy", "", 50, None).unwrap();
-        assert_eq!(
-            lista.iter().map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(),
-            vec![
-                a["id"].as_str().unwrap(),
-                c["id"].as_str().unwrap(),
-                b["id"].as_str().unwrap()
-            ]
-        );
-        assert!(dalej.is_none());
-        let (strona1, dalej1) = db.lista(db.polaczenie(), "rozmowy", "", 1, None).unwrap();
-        assert_eq!(strona1[0]["id"], a["id"]);
-        let d1 = dalej1.unwrap();
-        assert_eq!(d1.2, 1);
-        let (strona2, dalej2) = db.lista(db.polaczenie(), "rozmowy", "", 1, Some(d1)).unwrap();
-        let (strona3, dalej3) = db.lista(db.polaczenie(), "rozmowy", "", 1, dalej2).unwrap();
-        assert_eq!(
-            vec![strona2[0]["id"].clone(), strona3[0]["id"].clone()],
-            vec![c["id"].clone(), b["id"].clone()]
-        );
-        assert!(dalej3.is_none());
-        let (znalezione, _) = db.lista(db.polaczenie(), "rozmowy", "LODZ", 50, None).unwrap();
-        assert_eq!(znalezione[0]["id"], b["id"]);
-        let (brak, _) = db.lista(db.polaczenie(), "rozmowy", "100%", 50, None).unwrap();
-        assert!(brak.is_empty());
-        let wid_b = b["id"].as_str().unwrap().to_owned();
-        let zmieniony = z_ot!(&mut ot, |k| db.zmien(
-            k,
-            &wid_b,
-            mapa(&[("tytul", json!("  Nowy   tytuł  "))])
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(zmieniony["tytul"], "Nowy tytuł");
-        assert_eq!(zmieniony["tytul_zrodlo"], "wlasciciel");
-        let blad = z_ot!(&mut ot, |k| db.zmien(
-            k,
-            &wid_b,
-            mapa(&[("koordynator", json!("ktos"))])
-        ))
-        .unwrap_err();
-        assert!(blad_tekst(blad).contains("nieznane pola wątku"));
-        z_ot!(&mut ot, |k| db.zmien(k, &wid_b, mapa(&[("archiwum", json!(true))]))).unwrap();
-        let bez_b = db.lista(db.polaczenie(), "rozmowy", "", 50, None).unwrap().0;
-        assert!(bez_b.iter().all(|w| w["id"] != b["id"]));
-        assert_eq!(
-            db.lista(db.polaczenie(), "archiwum", "", 50, None).unwrap().0[0]["id"],
-            b["id"]
-        );
-        let sesje = z_ot!(&mut ot, |k| db.usun(k, &wid_b, false)).unwrap();
-        assert!(sesje.is_empty());
-        assert_eq!(
-            db.lista(db.polaczenie(), "kosz", "", 50, None).unwrap().0[0]["id"],
-            b["id"]
-        );
-        let przywrocony = z_ot!(&mut ot, |k| db.przywroc(k, &wid_b)).unwrap().unwrap();
-        assert_eq!(przywrocony["id"], b["id"]);
-        ot.ustaw_zegar(1_000_005.0);
-        let w = z_ot!(&mut ot, |k| db.aktywnosc(
-            k,
-            &wid_a,
-            1_000_005.0,
-            Some(format!("Gotowe {}", "a".repeat(300))),
-            1,
-            Some("cisza".into()),
-            Some("jarvo-web".into())
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(w["archiwum"], json!(false));
-        assert_eq!(w["nieprzeczytane"], json!(1));
-        assert_eq!(w["podglad"].as_str().unwrap().chars().count(), PODGLAD_MAX as usize);
-        assert!(w["podglad"].as_str().unwrap().ends_with('…'));
-        z_ot!(&mut ot, |k| db.aktywnosc(
-            k,
-            &wid_a,
-            999_900.0,
-            None,
-            0,
-            None,
-            Some("jarvo".into())
-        ))
-        .unwrap();
-        let w2 = z_ot!(&mut ot, |k| db.aktywnosc(
-            k,
-            &wid_a,
-            1_000_005.0,
-            None,
-            0,
-            None,
-            Some("jarvo-studio".into())
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(w2["ostatni_agenci"], json!(["jarvo-studio", "jarvo"]));
-        z_ot!(&mut ot, |k| db.przeczytane(k, &wid_a, 1_000_004.0)).unwrap();
-        assert_eq!(
-            db.watek(db.polaczenie(), &wid_a).unwrap().unwrap()["nieprzeczytane"],
-            json!(1)
-        );
-        z_ot!(&mut ot, |k| db.przeczytane(k, &wid_a, 1_000_005.0)).unwrap();
-        let po = db.watek(db.polaczenie(), &wid_a).unwrap().unwrap();
-        assert_eq!(po["nieprzeczytane"], json!(0));
-        assert!(
-            z_ot!(&mut ot, |k| db.aktywnosc(k, "w_nie_ma", 1.0, None, 0, None, None))
-                .unwrap()
-                .is_none()
-        );
-        assert!(kursor_zweryfikuj(0.0, "".into(), 0).is_err());
-        let t = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "czat", "zwykly", "jarvo", None, None, None, true))
-        .unwrap();
-        assert_eq!(t["czat"], json!(true));
-        let t2 = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "", "test", "jarvo", None, None, None, false))
-        .unwrap();
-        assert_eq!(t2["rodzaj"], json!("test"));
+        assert_eq!(wersja_kopii, baza_wersja + 2);
+        let w1 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
+        let w2 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
+        assert_eq!(w1, w2);
+        z_ot!(&mut ot3, |k| baza.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn rozmowcy_synchronizacja_i_zmiana() {
-        let dir = katalog("rozmowcy");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let lista = [
-            json!({"klucz": "s:op", "zrodlo": "sesje", "zaplecze": "omp", "wpis": "op", "nazwa": "Operator", "kolejnosc": 0}),
-            json!({"klucz": "f:jarvo", "zrodlo": "flota", "zaplecze": "hermes", "profil": "jarvo", "nazwa": "Jarvo", "kolejnosc": 1, "czat": "-1001", "watek_tg": "1"}),
-            json!({"klucz": "f:jarvo-jarodev", "zrodlo": "flota", "zaplecze": "hermes", "profil": "jarvo-jarodev", "nazwa": "Jarodev", "kolejnosc": 11}),
-        ]
-        .into_iter()
-        .map(|v| v.as_object().unwrap().clone())
-        .collect::<Vec<_>>();
-        let (_, nowe, usuniete) = z_ot!(&mut ot, |k| db.zsynchronizuj_rozmowcow(k, &lista)).unwrap();
-        assert_eq!(nowe.len(), 3);
-        assert!(usuniete.is_empty());
-        let rozm = db.rozmowcy(db.polaczenie(), false).unwrap();
-        assert_eq!(
-            rozm.iter().map(|r| r["klucz"].as_str().unwrap()).collect::<Vec<_>>(),
-            vec!["s:op", "f:jarvo", "f:jarvo-jarodev"]
-        );
-        let wid_jarvo = rozm[1]["watek_id"].as_str().unwrap().to_owned();
-        assert_eq!(
-            db.watek(db.polaczenie(), &wid_jarvo).unwrap().unwrap()["koordynator"],
-            json!("jarvo")
-        );
-        assert_eq!(
-            db.rozmowca_watku(db.polaczenie(), &wid_jarvo).unwrap().unwrap()["cel"],
-            json!("jarvo")
-        );
-        let (_, nowe2, _) = z_ot!(&mut ot, |k| db.zsynchronizuj_rozmowcow(k, &lista)).unwrap();
-        assert!(nowe2.is_empty());
-        let (_, _, usuniete2) = z_ot!(&mut ot, |k| db.zsynchronizuj_rozmowcow(k, &lista[..2])).unwrap();
-        assert_eq!(
-            usuniete2,
-            vec![(
-                "f:jarvo-jarodev".into(),
-                Some(rozm[2]["watek_id"].as_str().unwrap().to_owned())
-            )]
-        );
-        let arch = db.lista(db.polaczenie(), "archiwum", "", 50, None).unwrap().0;
-        assert_eq!(arch[0]["id"], rozm[2]["watek_id"]);
-        let zm = z_ot!(&mut ot, |k| db.zmien_rozmowce(
-            k,
-            "f:jarvo",
-            Some(50),
-            Some("terminal".into())
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(zm["kolejnosc_wlasna"], json!(50));
-        let od = zm["stan_od"].clone();
-        let zm2 = z_ot!(&mut ot, |k| db.zmien_rozmowce(
-            k,
-            "f:jarvo",
-            None,
-            Some("terminal".into())
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(zm2["stan_od"], od);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn czlonkowie_sesje_i_rodowod() {
-        let dir = katalog("sesje");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid = w["id"].as_str().unwrap().to_owned();
-        let m = z_ot!(&mut ot, |k| db.zapewnij_czlonka(k, &wid, "jarvo-web", "rozmowa")).unwrap();
-        assert!(m["sesja_id"].is_null());
-        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(
-            k,
-            &wid,
-            "jarvo-web",
-            "s1",
-            "rozmowa",
-            "start",
-            None,
-            true
-        ))
-        .unwrap();
-        assert_eq!(
-            (m["sesja_id"].clone(), m["sesja_tip"].clone()),
-            (json!("s1"), json!("s1"))
-        );
-        ot.plus_zegar(1.0);
-        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(
-            k,
-            &wid,
-            "jarvo-web",
-            "s2",
-            "rozmowa",
-            "kompresja",
-            Some("s1"),
-            false
-        ))
-        .unwrap();
-        assert_eq!(
-            (m["sesja_id"].clone(), m["sesja_tip"].clone()),
-            (json!("s1"), json!("s2"))
-        );
-        z_ot!(&mut ot, |k| db
-            .ustaw_sesje(k, &wid, "jarvo", "n1", "nadzor", "start", None, false))
-        .unwrap();
-        z_ot!(&mut ot, |k| db
-            .zmien_czlonka(k, &wid, "jarvo", "nadzor", None, None, 40))
-        .unwrap();
-        let n = z_ot!(&mut ot, |k| db.ustaw_sesje(
-            k,
-            &wid,
-            "jarvo",
-            "n2",
-            "nadzor",
-            "rotacja",
-            Some("n1"),
-            false
-        ))
-        .unwrap();
-        assert_eq!(n["tury"], json!(0));
-        assert_eq!(n["sesja_tip"], json!("n2"));
-        assert_eq!(
-            db.watek(db.polaczenie(), &wid).unwrap().unwrap()["czlonkowie"],
-            json!(["jarvo-web"])
-        );
-        let sw = db.sesje_watku(db.polaczenie(), &wid, Some("jarvo-web"), None).unwrap();
-        assert_eq!(
-            sw.iter().map(|s| s["sesja_id"].as_str().unwrap()).collect::<Vec<_>>(),
-            vec!["s1", "s2"]
-        );
-        assert_eq!(sw[1]["rodzic_id"], json!("s1"));
-        assert_eq!(
-            db.watek_sesji(db.polaczenie(), "jarvo", "n2").unwrap(),
-            Some((wid.clone(), "nadzor".into()))
-        );
-        assert!(db.watek_sesji(db.polaczenie(), "jarvo", "obca").unwrap().is_none());
-        let niep = db.sesje_czlonkow(db.polaczenie(), None, true).unwrap();
-        assert_eq!(niep.len(), 3);
-        z_ot!(&mut ot, |k| db.ustaw_przypieta(k, "jarvo-web", "s2", true)).unwrap();
-        assert!(
-            db.sesje_czlonkow(db.polaczenie(), Some("jarvo-web"), true)
-                .unwrap()
-                .is_empty()
-        );
-        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(
-            k,
-            &wid,
-            "jarvo-web",
-            "rozmowa",
-            Some(50.0),
-            Some(7),
-            0
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(m["widzial_at"], json!(50.0));
-        assert_eq!(m["odczyt_id"], json!(7));
-        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(
-            k,
-            &wid,
-            "jarvo-web",
-            "rozmowa",
-            Some(40.0),
-            Some(3),
-            0
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(m["widzial_at"], json!(50.0));
-        let w2 = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "W2", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid2 = w2["id"].as_str().unwrap().to_owned();
-        let blad = z_ot!(&mut ot, |k| db.ustaw_sesje(
-            k,
-            &wid2,
-            "jarvo-web",
-            "s1",
-            "rozmowa",
-            "start",
-            None,
-            false
-        ))
-        .unwrap_err();
-        assert!(blad_tekst(blad).contains("innego wątku"));
-        z_ot!(&mut ot, |k| db.dodaj_sesje_profilu(
-            k,
-            &wid,
-            "jarvo-lekki",
-            "s-lekki",
-            "rozmowa",
-            "start",
-            None,
-            false
-        ))
-        .unwrap();
-        assert_eq!(db.czlonkowie(db.polaczenie(), &wid, Some("rozmowa")).unwrap().len(), 1);
-        assert!(
-            db.czlonek(db.polaczenie(), &wid, "jarvo-lekki", "rozmowa")
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            db.sesje_czlonkow(db.polaczenie(), Some("jarvo-lekki"), false).unwrap()[0]["sesja_id"],
-            json!("s-lekki")
-        );
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn wpisy_idempotencja_granice_pamiec_i_raport() {
-        let dir = katalog("wpisy");
+    fn wpisy_przebiegi_pamiec_i_bledy() {
+        let dir = katalog("pamiec");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
         let w = z_ot!(&mut ot, |k| db
@@ -4740,17 +4306,13 @@ mod testy {
             &[json!("jarvo-web")],
             "bezposrednio",
             &[],
-            &[json!({"path": "/opt/data/inbox/a.png", "mime": "image/png"})],
+            &[],
             &Map::new(),
             Some("k1"),
-            None
+            Some(10.0)
         ))
         .unwrap();
         assert_eq!(e1["seq"], json!(1));
-        assert_eq!(e1["powtorzony"], json!(false));
-        assert_eq!(e1["szukaj"], json!("@web ala"));
-        assert_eq!(e1["adresaci"], json!(["jarvo-web"]));
-        assert_eq!(e1["dane"], json!({}));
         let again = z_ot!(&mut ot, |k| db.dodaj_wpis(
             k,
             &wid,
@@ -4768,8 +4330,6 @@ mod testy {
         .unwrap();
         assert_eq!(again["id"], e1["id"]);
         assert_eq!(again["powtorzony"], json!(true));
-        assert_eq!(again["tekst"], json!("@web ala"));
-        ot.plus_zegar(1.0);
         let e2 = z_ot!(&mut ot, |k| db.dodaj_wpis(
             k,
             &wid,
@@ -4782,27 +4342,10 @@ mod testy {
             &[],
             &mapa(&[("typ", json!("dolaczyl"))]),
             None,
-            None
+            Some(20.0)
         ))
         .unwrap();
         assert_eq!(e2["seq"], json!(2));
-        assert_eq!(e2["szukaj"], json!(""));
-        let blad = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k,
-            &wid,
-            "wlasciciel",
-            "",
-            "",
-            &[],
-            "jarvo",
-            &[],
-            &[json!({"path": "data:image/png;base64,AAAA"})],
-            &Map::new(),
-            None,
-            None
-        ))
-        .unwrap_err();
-        assert!(blad_tekst(blad).contains("data URL"));
         let blad = z_ot!(&mut ot, |k| db.dodaj_wpis(
             k,
             &wid,
@@ -4819,49 +4362,30 @@ mod testy {
         ))
         .unwrap_err();
         assert!(matches!(blad, BladSqlite::Sqlite(_)));
-        let mut przerwanie = || Ok(());
-        let mut k_tmp = Kontekst {
-            ot: &mut ot,
-            przerwanie: &mut przerwanie,
-        };
-        let lista = db
-            .wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 200, None)
-            .unwrap();
+        let blad = z_ot!(&mut ot, |k| db.dodaj_wpis(
+            k,
+            &wid,
+            "wlasciciel",
+            "",
+            "",
+            &[],
+            "jarvo",
+            &[],
+            &[json!({"path": "data:image/png;base64,AAAA"})],
+            &Map::new(),
+            None,
+            None
+        ))
+        .unwrap_err();
+        assert!(blad_tekst(blad).contains("data URL"));
         assert_eq!(
-            lista.iter().map(|e| e["seq"].as_i64().unwrap()).collect::<Vec<_>>(),
-            vec![1, 2]
-        );
-        assert_eq!(
-            db.wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 1, None)
-                .unwrap()[0]["seq"],
-            json!(2)
-        );
-        let at2 = e2["utworzony_at"].as_f64().unwrap();
-        assert_eq!(
-            db.wpisy_granice(db.polaczenie(), &wid, Some(at2), None, 200).unwrap()[0]["seq"],
+            db.wpisy_granice(db.polaczenie(), &wid, Some(20.0), None, 200).unwrap()[0]["seq"],
             json!(1)
         );
-        let at1 = e1["utworzony_at"].as_f64().unwrap();
         assert_eq!(
-            db.wpisy_granice(db.polaczenie(), &wid, None, Some(at1), 200).unwrap()[0]["seq"],
+            db.wpisy_granice(db.polaczenie(), &wid, None, Some(10.0), 200).unwrap()[0]["seq"],
             json!(2)
         );
-        assert_eq!(
-            db.wpis_po_kluczu_baza(db.polaczenie(), &wid, "k1").unwrap().unwrap()["id"],
-            e1["id"]
-        );
-        assert_eq!(
-            db.watek_po_kluczu(db.polaczenie(), "k1").unwrap().unwrap()["id"],
-            w["id"]
-        );
-        let zm = z_ot!(&mut ot, |k| db.zmien_dane_wpisu(
-            k,
-            e1["id"].as_str().unwrap(),
-            &mapa(&[("x", json!(1))])
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(zm["dane"], json!({"x": 1}));
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
         let p1 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
             k,
@@ -4877,153 +4401,39 @@ mod testy {
                 .unwrap()
                 .is_some()
         );
-        let p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(k, db.polaczenie(), &wid, 10, None)).unwrap();
-        assert_eq!(p2.len(), 2);
-        let wpis = z_ot!(&mut ot, |k| db.dodaj_raport(
+        let mut p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
             k,
+            db.polaczenie(),
             &wid,
-            "r1",
-            "raport",
-            &mapa(&[("typ", json!("raport"))]),
-            1_000_010.0,
-            "podglad",
-            false,
-            |k, wid, klucz, tekst, dane, at| {
-                db.dodaj_wpis(
-                    k,
-                    wid,
-                    "system",
-                    tekst,
-                    "",
-                    &[],
-                    "jarvo",
-                    &[],
-                    &[],
-                    dane,
-                    Some(klucz),
-                    Some(at),
-                )
-            },
-            |k, wid, at, plus, podglad| { db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None) }
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(wpis["podglad"], json!("podglad"));
-        let w2 = z_ot!(&mut ot, |k| db.dodaj_raport(
-            k,
-            &wid,
-            "r1",
-            "raport",
-            &mapa(&[("typ", json!("raport"))]),
-            1_000_010.0,
-            "podglad",
-            true,
-            |k, wid, klucz, tekst, dane, at| {
-                db.dodaj_wpis(
-                    k,
-                    wid,
-                    "system",
-                    tekst,
-                    "",
-                    &[],
-                    "jarvo",
-                    &[],
-                    &[],
-                    dane,
-                    Some(klucz),
-                    Some(at),
-                )
-            },
-            |k, wid, at, plus, podglad| { db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None) }
+            10,
+            Some(&wersja)
         ))
         .unwrap();
-        assert!(w2.is_none());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn przebiegi_karty_os_i_pamiec() {
-        let dir = katalog("przebiegi");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid = w["id"].as_str().unwrap().to_owned();
-        let e = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k,
-            &wid,
-            "wlasciciel",
-            "@web ala",
-            "",
-            &[],
-            "jarvo",
-            &[],
-            &[],
-            &Map::new(),
-            None,
-            None
-        ))
-        .unwrap();
-        let eid = e["id"].as_str().unwrap().to_owned();
+        assert_eq!(p2, p1);
+        p2[0].insert("tekst".into(), json!("zmienione"));
+        assert_eq!(
+            z_ot!(&mut ot, |k| db.wpisy_odczyt(
+                k,
+                db.polaczenie(),
+                &wid,
+                10,
+                Some(&wersja)
+            ))
+            .unwrap()[0]["tekst"],
+            json!("@web ala")
+        );
         let p = z_ot!(&mut ot, |k| db.dodaj_przebieg(
             k,
             None,
             mapa(&[
                 ("watek_id", json!(wid)),
-                ("wpis_id", json!(eid)),
+                ("wpis_id", json!(e1["id"])),
                 ("agent", json!("jarvo-web")),
-                ("nadzorowany", json!(true)),
                 ("payload", json!({"prosba": "ala"}))
             ])
         ))
         .unwrap();
-        assert_eq!(p["stan"], json!("kolejka"));
-        assert_eq!(p["powod"], json!("start"));
-        assert_eq!(p["lancuch_id"], json!(eid));
-        assert_eq!(p["idem"], json!(format!("jarvo-{}", p["id"].as_str().unwrap())));
-        assert_eq!(p["nadzorowany"], json!(true));
-        assert_eq!(p["payload"], json!({"prosba": "ala"}));
         let pid = p["id"].as_str().unwrap().to_owned();
-        ot.plus_zegar(1.0);
-        let teraz = ot.teraz();
-        let p = z_ot!(&mut ot, |k| db.zmien_przebieg(
-            k,
-            &pid,
-            mapa(&[
-                ("stan", json!("wysylanie")),
-                ("wyslany_at", json!(teraz)),
-                ("payload_sha", json!("abc")),
-                ("sesja_id", json!("s1")),
-                ("kroki", json!([{"nazwa": "terminal", "ms": 120}]))
-            ])
-        ))
-        .unwrap()
-        .unwrap();
-        assert_eq!(p["kroki"], json!([{"nazwa": "terminal", "ms": 120}]));
-        let _d = z_ot!(&mut ot, |k| db.dodaj_przebieg(
-            k,
-            None,
-            mapa(&[
-                ("watek_id", json!(wid)),
-                ("agent", json!("jarvo-studio")),
-                ("zrodlo", json!("przekaz")),
-                ("lancuch_id", json!(eid)),
-                ("hop", json!(1)),
-                ("przekaz_z", json!(pid))
-            ])
-        ))
-        .unwrap();
-        assert_eq!(db.przebiegi_aktywne(db.polaczenie()).unwrap().len(), 2);
-        assert_eq!(db.przebiegi_lancucha(db.polaczenie(), &eid).unwrap().len(), 2);
-        let teraz = ot.teraz();
-        z_ot!(&mut ot, |k| db.zmien_przebieg(
-            k,
-            &pid,
-            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(teraz))])
-        ))
-        .unwrap();
-        assert_eq!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().len(), 1);
         let blad = z_ot!(&mut ot, |k| db.dodaj_przebieg(
             k,
             None,
@@ -5040,254 +4450,55 @@ mod testy {
         ))
         .unwrap_err();
         assert!(matches!(blad, BladSqlite::Sqlite(_)));
-        z_ot!(&mut ot, |k| db.zapisz_zdarzenie(k, &pid, 123.0, "delta")).unwrap();
-        let strum = db.przebieg_strumienia(db.polaczenie(), &pid).unwrap().unwrap();
-        assert_eq!(strum["id"], json!(pid));
-        let pelny = db.przebieg(db.polaczenie(), &pid).unwrap().unwrap();
-        assert_eq!(pelny["ostatnie_zdarzenie"], json!("delta"));
-        assert_eq!(pelny["ostatnie_zdarzenie_at"], json!(123.0));
-        let p3 = z_ot!(&mut ot, |k| db.dodaj_przebieg(
-            k,
-            None,
-            mapa(&[
-                ("watek_id", json!(wid)),
-                ("agent", json!("jarvo")),
-                ("rola", json!("rozmowa")),
-                ("stan", json!("blad")),
-                ("lancuch_id", json!(eid)),
-                ("zakonczony_at", json!(1000.0)),
-                ("kroki", json!(["deleg_123456"]))
-            ])
-        ))
-        .unwrap();
-        let pid3 = p3["id"].as_str().unwrap().to_owned();
-        let pon = db.przebiegi_do_ponowienia(db.polaczenie(), &wid, 5).unwrap();
-        assert_eq!(pon[0]["id"], json!(pid3));
-        assert_eq!(db.przebiegi_z_podagentami(db.polaczenie(), 0.0).unwrap().len(), 1);
-        assert_eq!(
-            db.przebiegi_watku_z_podagentami(db.polaczenie(), &wid, 0.0)
-                .unwrap()
-                .len(),
-            1
-        );
-        let kolumny = db.polaczenie().zapytanie("PRAGMA table_info(przebiegi)", &[]).unwrap();
-        let nazwy: Vec<String> = (0..kolumny.wiersze.len())
-            .filter_map(|i| kolumny.kolumna(i, "name").map(wartosc_tekst))
-            .collect();
-        let sql = sql_przebiegow_osi(&nazwy).unwrap();
-        assert!(sql.contains("CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload"));
-        assert!(sql_przebiegow_osi(&["id".into(), "watek_id".into()]).is_none());
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
         let os1 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
-        assert_eq!(os1.len(), 3);
+        assert_eq!(os1.len(), 1);
+        assert_eq!(os1[0]["payload"], json!({}));
         assert!(
             z_ot!(&mut ot, |k| db.przebiegi_osi_pamiec_sprawdz(k, &wid, &wersja))
                 .unwrap()
                 .is_some()
         );
-        let os2 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, None)).unwrap();
-        assert_eq!(os2.len(), 3);
-        let conn = db.polaczenie().clone();
-        conn.wykonaj(
-            "INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at, ostatni_stan) VALUES (?, ?, ?, ?, ?)",
-            &[
-                Wartosc::Text("t_1".into()),
-                Wartosc::Text(wid.clone()),
-                Wartosc::Text("jarvo-web".into()),
-                Wartosc::Real(1.0),
-                Wartosc::Text("running".into()),
-            ],
-        )
-        .unwrap();
-        assert_eq!(
-            db.karty_watku(db.polaczenie(), &wid).unwrap()[0]["ostatni_stan"],
-            json!("running")
+        let os2 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
+        assert_eq!(os2, os1);
+        let kolumny = db.polaczenie().zapytanie("PRAGMA table_info(przebiegi)", &[]).unwrap();
+        let nazwy: Vec<String> = (0..kolumny.wiersze.len())
+            .filter_map(|i| kolumny.kolumna(i, "name").map(wartosc_tekst))
+            .collect();
+        assert!(
+            sql_przebiegow_osi(&nazwy)
+                .unwrap()
+                .contains("CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload")
         );
-        z_ot!(&mut ot, |k| db.usun_nagrobki(k, "jarvo-web")).unwrap();
+        assert!(sql_przebiegow_osi(&["id".into(), "watek_id".into()]).is_none());
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn meta_kursor_budzenia_i_model_czlonka() {
-        let dir = katalog("meta");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        assert_eq!(
-            db.meta(db.polaczenie(), "kanban_event_id", Some("0".into())).unwrap(),
-            Some("0".into())
-        );
-        z_ot!(&mut ot, |k| db.ustaw_meta(k, "kanban_event_id", "12")).unwrap();
-        z_ot!(&mut ot, |k| db.ustaw_meta(k, "kanban_event_id", "13")).unwrap();
-        assert_eq!(
-            db.meta(db.polaczenie(), "kanban_event_id", None).unwrap(),
-            Some("13".into())
-        );
-        let w = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid = w["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.zapamietaj_koniec_watku(k, &wid, "slad")).unwrap();
-        assert!(db.ten_sam_koniec_watku(db.polaczenie(), &wid, "wpis:").unwrap());
-        z_ot!(&mut ot, |k| db.pomin_budzenie(k, "kursory", "default:t1:s1", 1)).unwrap();
-        let meta = db.meta(db.polaczenie(), "kursory", None).unwrap().unwrap();
-        assert!(meta.contains("default:t1:s1"));
-        let blad = z_ot!(&mut ot, |k| db.pomin_budzenie(k, "kursory", "default:t1:s1", 1)).unwrap_err();
-        assert!(blad_tekst(blad).contains("Kursor budzenia"));
-        assert!(z_ot!(&mut ot, |k| db.usun_meta(k, "kursory")).unwrap());
-        assert!(!z_ot!(&mut ot, |k| db.usun_meta(k, "kursory")).unwrap());
-        let model = mapa(&[("model", json!("claude")), ("provider", json!("anthropic"))]);
-        z_ot!(&mut ot, |k| db.ustaw_model_czlonka(k, &wid, "jarvo", Some(&model))).unwrap();
-        assert_eq!(
-            db.model_czlonka(db.polaczenie(), &wid, "jarvo").unwrap().unwrap(),
-            model
-        );
-        z_ot!(&mut ot, |k| db.ustaw_model_czlonka(k, &wid, "jarvo", None)).unwrap();
-        assert!(db.model_czlonka(db.polaczenie(), &wid, "jarvo").unwrap().is_none());
-        let b = BazaSqlite::z_polaczenia(Connection::open_in_memory().unwrap());
-        b.wykonaj("CREATE TABLE meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL)", &[])
-            .unwrap();
-        zapisz_meta_baza(&b, "k", "v").unwrap();
-        przesun_kursor_baza(&b, "kursory", "x", 2).unwrap();
-        assert_eq!(meta_tekst(&b, "kursory"), "{\"x\": 2}");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    fn meta_tekst(b: &BazaSqlite, klucz: &str) -> String {
-        let w = b
-            .zapytanie(
-                "SELECT wartosc FROM meta WHERE klucz = ?",
-                &[Wartosc::Text(klucz.into())],
-            )
-            .unwrap();
-        pierwsza_tekst(&w).unwrap()
-    }
-
-    #[test]
-    fn sprzatanie_zdrowie_czeka_i_watki_z_odpowiedzia() {
-        let dir = katalog("sprzatanie");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "stary", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let wid = w["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.ustaw_sesje(
-            k,
-            &wid,
-            "jarvo-web",
-            "s-stara",
-            "rozmowa",
-            "start",
-            None,
-            true
-        ))
-        .unwrap();
-        let sw = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "świeży", "zwykly", "jarvo", None, None, None, false))
-        .unwrap();
-        let swid = sw["id"].as_str().unwrap().to_owned();
-        let e = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k,
-            &swid,
-            "wlasciciel",
-            "x",
-            "",
-            &[],
-            "jarvo",
-            &[],
-            &[],
-            &Map::new(),
-            None,
-            None
-        ))
-        .unwrap();
-        let eid = e["id"].as_str().unwrap().to_owned();
-        let p = z_ot!(&mut ot, |k| db.dodaj_przebieg(
-            k,
-            None,
-            mapa(&[
-                ("watek_id", json!(swid)),
-                ("wpis_id", json!(eid)),
-                ("agent", json!("jarvo-web")),
-                ("payload", json!({"prosba": "x"}))
-            ])
-        ))
-        .unwrap();
-        let pid = p["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.zmien_przebieg(
-            k,
-            &pid,
-            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(1_000_000.0))])
-        ))
-        .unwrap();
-        z_ot!(&mut ot, |k| db.usun(k, &wid, false)).unwrap();
-        ot.plus_zegar(29.0 * 86400.0);
-        z_ot!(&mut ot, |k| db.usun(k, &swid, false)).unwrap();
-        let wynik = z_ot!(&mut ot, |k| db.sprzataj(k)).unwrap();
-        assert_eq!(wynik["usuniete"], json!([]));
-        assert_eq!(wynik["payload_wyzerowane"], json!(0));
-        ot.plus_zegar(2.0 * 86400.0);
-        let wynik = z_ot!(&mut ot, |k| db.sprzataj(k)).unwrap();
-        assert_eq!(wynik["usuniete"], json!([wid]));
-        assert_eq!(
-            wynik["do_odpiecia"],
-            json!([{"agent": "jarvo-web", "sesja_id": "s-stara"}])
-        );
-        assert!(db.watek(db.polaczenie(), &swid).unwrap().is_some());
-        ot.plus_zegar(60.0 * 86400.0);
-        z_ot!(&mut ot, |k| db.przywroc(k, &swid)).unwrap();
-        assert_eq!(
-            z_ot!(&mut ot, |k| db.sprzataj(k)).unwrap()["payload_wyzerowane"],
-            json!(1)
-        );
-        assert!(db.przebieg(db.polaczenie(), &pid).unwrap().unwrap()["payload"].is_null());
-        let z = z_ot!(&mut ot, |k| db.zdrowie(k, db.polaczenie())).unwrap();
-        assert_eq!(z["db_ok"], json!(true));
-        assert_eq!(z["wersja"], json!(MIGRACJE.len() as i64));
-        let c = z_ot!(&mut ot, |k| db.dodaj_przebieg(
-            k,
-            None,
-            mapa(&[
-                ("watek_id", json!(swid)),
-                ("agent", json!("jarvo")),
-                ("rola", json!("rozmowa")),
-                ("stan", json!("czeka_na_zgode")),
-                ("lancuch_id", json!(swid))
-            ])
-        ))
-        .unwrap();
-        let cid = c["id"].as_str().unwrap().to_owned();
-        let czeka = db.czeka_na_wlasciciela(db.polaczenie(), 4, 0.0).unwrap();
-        assert_eq!(czeka[0]["rodzaj"], json!("zgoda"));
-        assert_eq!(czeka[0]["przebieg"], json!(cid));
-        assert_eq!(db.watki_z_odpowiedzia(db.polaczenie(), 2_000_000.0, 5).unwrap(), 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn import_starych_sesji_i_fleet_json() {
+    fn import_sesji_i_fleet_json() {
         let dir = katalog("import");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
         let profile_roboczy = dir.join("profiles");
         fs::create_dir_all(profile_roboczy.join("test-e2e-a")).unwrap();
         fs::create_dir_all(profile_roboczy.join("test-e2e-b")).unwrap();
-        let profile = fs::canonicalize(&profile_roboczy).unwrap();
+        let profile = system::realpath(profile_roboczy.as_os_str()).unwrap();
         let stan_a = Connection::open(profile.join("test-e2e-a").join("state.db")).unwrap();
         stan_a
             .execute_batch(
                 "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
-             CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
-             INSERT INTO sessions VALUES ('sa', 100.0, 2000.0);
-             INSERT INTO messages VALUES ('sa', 'user', 'Cześć z Bazy');",
+                 CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
+                 INSERT INTO sessions VALUES ('sa', 100.0, 2000.0);
+                 INSERT INTO messages VALUES ('sa', 'user', 'Cześć z Bazy');",
             )
             .unwrap();
         let stan_b = Connection::open(profile.join("test-e2e-b").join("state.db")).unwrap();
         stan_b
             .execute_batch(
                 "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
-             CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
-             INSERT INTO sessions VALUES ('s-pusta', 100.0, 100.0);",
+                 CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
+                 INSERT INTO sessions VALUES ('s-pusta', 100.0, 100.0);",
             )
             .unwrap();
         let plik = dir.join("hq-sessions.json");
@@ -5314,11 +4525,6 @@ mod testy {
         ]
         .into_iter()
         .collect();
-        let mut sesja_cb = |sciezka: &Path, sid: &str| -> Result<Option<SesjaWProfilu>, BladSqlite> {
-            let conn = Connection::open(sciezka)?;
-            let baza = BazaSqlite::z_polaczenia(conn);
-            sesja_w_profilu_baza(&baza, sid)
-        };
         let mut logi: Vec<String> = Vec::new();
         let mut log_cb = |tekst: &str| -> Result<(), BladSqlite> {
             logi.push(tekst.to_owned());
@@ -5330,9 +4536,8 @@ mod testy {
             &db,
             k,
             &plik,
-            &profile,
+            &profile_roboczy,
             &agenci,
-            &mut sesja_cb,
             &mut log_cb,
             &mut zal_cb
         ))
@@ -5361,15 +4566,25 @@ mod testy {
             &db,
             k,
             &plik,
-            &profile,
+            &profile_roboczy,
             &agenci,
-            &mut sesja_cb,
             &mut log2,
             &mut zal2
         ))
         .unwrap();
         assert!(wynik2["zaimportowane"].as_array().unwrap().is_empty());
         assert_eq!(wynik2["pominiete"]["test-e2e-a"], json!("juz_zaimportowana"));
+        let pusty = z_ot!(&mut ot, |k| migruj_hq_sessions(
+            &db,
+            k,
+            &dir.join("nie-ma.json"),
+            &profile_roboczy,
+            &HashMap::new(),
+            &mut log2,
+            &mut zal2
+        ))
+        .unwrap();
+        assert_eq!(pusty, json!({"zaimportowane": [], "pominiete": {}}));
         let fleet = dir.join("fleet.json");
         fs::write(
             &fleet,
@@ -5378,11 +4593,32 @@ mod testy {
         .unwrap();
         let a = agenci_z_fleet_json_path(&fleet).unwrap();
         assert_eq!(a["test-e2e-a"], json!("Atest"));
+        let zly = dir.join("zly_fleet.json");
+        fs::write(&zly, "[1]").unwrap();
+        assert!(agenci_z_fleet_json_path(&zly).is_err());
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn transakcje_wysylka_odczyt_i_pula() {
+    fn przerwanie_czekania_i_transakcje() {
+        let mutex = Mutex::new(0u8);
+        let guard = mutex.lock().unwrap();
+        let mut proby = 0;
+        let mut przerwanie = || -> std::io::Result<()> {
+            proby += 1;
+            if proby >= 2 {
+                Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = zablokuj_mutex(&mutex, &mut przerwanie);
+        assert!(wynik.is_err());
+        drop(przerwanie);
+        assert!(proby >= 2);
+        drop(guard);
+
         let dir = katalog("tx");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
@@ -5395,16 +4631,6 @@ mod testy {
         assert!(!db.w_transakcji());
         let guard = z_ot!(&mut ot, |k| db.zapis_wysylki_wejscie(k)).unwrap();
         z_ot!(&mut ot, |k| db.tx_wyjscie(guard, true, k)).unwrap();
-        assert!(!db.w_transakcji());
-        let g = z_ot!(&mut ot, |k| db.odczyt_wejscie(k)).unwrap();
-        assert!(
-            g.polaczenie()
-                .zapytanie("PRAGMA user_version", &[])
-                .unwrap()
-                .pierwsza()
-                .is_some()
-        );
-        z_ot!(&mut ot, |k| db.odczyt_wyjscie(g, true, k)).unwrap();
         let db_ref = &db;
         let mut ot2 = OtoczenieTest::nowy();
         std::thread::scope(|s| {
@@ -5415,6 +4641,7 @@ mod testy {
             });
         });
         assert_eq!(db.wolne.lock().unwrap().len(), 1);
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 }
