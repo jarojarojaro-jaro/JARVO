@@ -27,14 +27,13 @@ const NAZWY_NADPISAN: [&str; 7] = [
     "wyslij",
 ];
 
-const FUNKCJE_Z_STANEM: [&str; 29] = [
+const FUNKCJE_Z_STANEM: [&str; 28] = [
     "wpis_z",
     "odswiez_sekrety",
     "wpisy",
     "rozmowcy",
     "dzierzawa",
     "zapisz_stan",
-    "sygnal",
     "ostatni_ruch_s",
     "terminal_w_tle",
     "ustaw_model_skrzynki",
@@ -595,7 +594,9 @@ fn ma_nadpisania(stan: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
         return Ok(false);
     };
     for nazwa in NAZWY_NADPISAN {
-        if let Some(v) = stan.get_item(nazwa)? && !jest_owiniety(&v, stan) {
+        if let Some(v) = stan.get_item(nazwa)?
+            && !jest_owiniety(&v, stan)
+        {
             return Ok(true);
         }
     }
@@ -1393,7 +1394,7 @@ fn log(py: Python<'_>, w: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (w, pid, sig, kto, dlaczego, grupa=false, *, _stan=None))]
+#[pyo3(signature = (w, pid, sig, kto, dlaczego, grupa=false))]
 fn sygnal(
     py: Python<'_>,
     w: &Bound<'_, PyAny>,
@@ -1402,13 +1403,12 @@ fn sygnal(
     kto: &str,
     dlaczego: &str,
     grupa: bool,
-    _stan: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<bool> {
     let nazwa = nazwa_sygnalu_py(py, sig)?;
     let wolajacy = wolajacy_py(py)?;
     let pid_val = wartosc_py(pid)?;
     let rdzen_w = wpis_rdzen(w)?;
-    z_kontekstem(py, Some(w.clone().unbind()), _stan, |k, _p| {
+    z_kontekstem(py, Some(w.clone().unbind()), None, |k, _p| {
         rdzen::sygnal_z_nazwa(&rdzen_w, &pid_val, sig, &nazwa, kto, dlaczego, grupa, &wolajacy, k)
     })
 }
@@ -1455,11 +1455,7 @@ fn plik_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py
 
 #[pyfunction]
 #[pyo3(signature = (w, *, _stan=None))]
-fn ostatni_ruch_s(
-    py: Python<'_>,
-    w: &Bound<'_, PyAny>,
-    _stan: Option<&Bound<'_, PyDict>>,
-) -> PyResult<f64> {
+fn ostatni_ruch_s(py: Python<'_>, w: &Bound<'_, PyAny>, _stan: Option<&Bound<'_, PyDict>>) -> PyResult<f64> {
     let rdzen_w = wpis_rdzen(w)?;
     z_kontekstem(py, Some(w.clone().unbind()), _stan, |k, _p| {
         rdzen::ostatni_ruch_s(&rdzen_w, k)
@@ -1468,11 +1464,7 @@ fn ostatni_ruch_s(
 
 #[pyfunction]
 #[pyo3(signature = (pid, *, _stan=None))]
-fn terminal_w_tle(
-    py: Python<'_>,
-    pid: &Bound<'_, PyAny>,
-    _stan: Option<&Bound<'_, PyDict>>,
-) -> PyResult<bool> {
+fn terminal_w_tle(py: Python<'_>, pid: &Bound<'_, PyAny>, _stan: Option<&Bound<'_, PyDict>>) -> PyResult<bool> {
     let pid_val = wartosc_py(pid)?;
     if !ma_nadpisania(_stan)? {
         return z_bez_podmian(py, |_z, p| rdzen::terminal_w_tle(&pid_val, p));
