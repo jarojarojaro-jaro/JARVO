@@ -152,6 +152,22 @@ def test_wiadomosc_z_obrazem_z_hermesa_1_0_8_jest_nasza():
     assert [p["rodzaj"] for p in wynik["pozycje"]].count("wlasciciel") == 1
 
 
+def test_dopisek_w_znaczniku_bez_rodzaju_steer_nie_jest_obca_wiadomoscia():
+    """21.12: Hermes 1.0.8 zapisał dopiski właściciela dostarczone między turami jako zwykły wiersz `user` w znaczniku
+    OUT-OF-BAND (bez display_kind `steer`); panel pokazywał je drugi raz jako obcą wiadomość „z Telegrama”."""
+    w1 = wpis(1, tekst="@web zrób stopkę", ts=100.9, tryb="bezposrednio")
+    p1 = przebieg("p_1", payload_sha=hashlib.sha256(BLOK.encode()).hexdigest(), wyslany_at=101.0, wpis_id=w1["id"])
+    p2 = przebieg("p_2", dopisany_do="p_1", payload={"prosba": "i jeszcze logo"}, wyslany_at=None, user_msg_id=None)
+    linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [
+        wiersz(1, "user", BLOK, ts=100.5),
+        wiersz(2, "assistant", "Robię."),
+        wiersz(3, "user", STEER.format("i jeszcze logo")),          # nasz dopisek bez rodzaju: ukryty
+        wiersz(4, "user", STEER.format("obcy dopisek")),            # cudzy: dopisano, bez znacznika
+    ]}]
+    wynik = sc.os_watku(Baza([w1], [p1, p2], {"web": ["s1"]}), Czytnik({"web": linia}), WID, budzenia=bz)
+    assert [(p["rodzaj"], p.get("tekst")) for p in wynik["pozycje"]][2:] == [("dopisano", "obcy dopisek")]
+
+
 def test_rodzaje_pozycji_i_ukrywanie_naszych():
     w1 = wpis(1, tekst="@web zrób stopkę", ts=100.9, tryb="bezposrednio")
     p1 = przebieg("p_1", payload_sha=hashlib.sha256(BLOK.encode()).hexdigest(), wyslany_at=101.0, wpis_id=w1["id"],

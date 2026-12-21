@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Dopisek właściciela wysłany w trakcie pracy agenta nie pokazuje się w panelu drugi raz z podpisem "z Telegrama".
 - Licznik kontekstu pod rozmową pokazuje prawdziwą liczbę tokenów ostatniego wywołania modelu (instrukcje, narzędzia, obrazy i historia), a szacunek tylko przed pierwszym wywołaniem.
 - Wiadomość z obrazem nie pokazuje się w panelu drugi raz z podpisem „z Telegrama”, a rozmowa na modelu wybranym automatycznie nie dostaje fałszywego komunikatu o streszczaniu historii.
 - Na Windows ARM64 budowa OpenSSL przez vcpkg nie zapisuje archiwów paczek, więc odinstalowanie nie zostawia ich w `%LOCALAPPDATA%\vcpkg`, a `jarvo update` do tej samej wersji niczego nie zmienia.

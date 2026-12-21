@@ -290,7 +290,9 @@ def _czlonek(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
                 continue
             if rola_m == "user":
                 grupa = None
-                if rodzaj == "steer":
+                # Hermes 1.0.8 zapisuje też dopisek dostarczony między turami jako zwykły wiersz `user` w znaczniku
+                # OUT-OF-BAND (bez display_kind `steer`); bez tej reguły stał na osi drugi raz jako „z Telegrama”
+                if rodzaj == "steer" or (not rodzaj and czytnik.tekst_steera(tresc) != tresc.strip()):
                     if any(czytnik.dopisek_w_steerze(tresc, d) for d in dopisane):
                         continue
                     out.append(_pozycja(id=klucz, rodzaj="dopisano", **wspolne(m, idx),
