@@ -26,7 +26,7 @@ pub const WZOR_DYSKU: &str = r"^([A-Za-z]):(?:[\\/]|$)";
 /// Wzór zapisu Git Bash: `/c/...` albo samo `/c`.
 pub const WZOR_GIT_BASH: &str = r"^/([A-Za-z])(?=/|$)";
 
-/// Klasa separatora ścieżki z literą dysku w wyrażeniu: backslash albo ukośnik.
+/// Klasa separatora ścieżki z literą dysku w wyrażeniu: `\` albo `/`.
 const SEPARATOR_DYSKU: &[u8] = br"[\\/]";
 
 /// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
