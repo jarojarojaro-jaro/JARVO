@@ -147,6 +147,16 @@ pub fn normpath(p: &OsStr) -> PathBuf {
     sciezka(os_path::normpath(bajty(p)))
 }
 
+/// `os.path.isabs`.
+pub fn isabs(p: &OsStr) -> bool {
+    os_path::isabs(bajty(p))
+}
+
+/// `os.path.join(a, b)`.
+pub fn join(a: &OsStr, b: &OsStr) -> PathBuf {
+    sciezka(os_path::join(bajty(a), bajty(b)))
+}
+
 /// `os.path.abspath`. Błąd tylko wtedy, gdy nie ma katalogu bieżącego (jak `os.getcwd()` w Pythonie).
 pub fn abspath(p: &OsStr) -> io::Result<PathBuf> {
     #[cfg(unix)]
@@ -178,6 +188,16 @@ pub fn abspath(p: &OsStr) -> io::Result<PathBuf> {
         };
         Ok(sciezka(nt::normpath(&pelna)))
     }
+}
+
+/// `os.path.basename(p)`.
+pub fn basename(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).1)
+}
+
+/// `os.path.dirname(p)`.
+pub fn dirname(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).0)
 }
 
 /// `os.path.normcase`: bez zmian na POSIX, na Windows `/` na `\` i małe litery.
@@ -456,6 +476,16 @@ fn uruchamialny(p: &[u8]) -> bool {
 
 /// `shutil.which(program, path=sciezka)` z Pythona 3.13 (tryb `F_OK | X_OK`).
 pub fn ktory(program: &OsStr, sciezka_szukania: Option<&OsStr>) -> Option<OsString> {
+    ktory_wew(program, sciezka_szukania, true)
+}
+
+/// `shutil.which` bez dokładania bieżącego katalogu (na Windows także z ustawionym
+/// `NoDefaultCurrentDirectoryInExePath`): jak `shutil.which(nazwa, path=...)` z listą samych katalogów bezwzględnych.
+pub fn ktory_bez_biezacego(program: &OsStr, sciezka_szukania: Option<&OsStr>) -> Option<OsString> {
+    ktory_wew(program, sciezka_szukania, false)
+}
+
+fn ktory_wew(program: &OsStr, sciezka_szukania: Option<&OsStr>, z_biezacym: bool) -> Option<OsString> {
     let (katalog, nazwa) = os_path::split(bajty(program));
     let katalogi: Vec<Vec<u8>> = if !katalog.is_empty() {
         vec![katalog]
@@ -467,7 +497,12 @@ pub fn ktory(program: &OsStr, sciezka_szukania: Option<&OsStr>) -> Option<OsStri
         if lista.is_empty() {
             return None;
         }
-        z_katalogiem_biezacym(lista.split(|&b| b == SEP_LISTY).map(<[u8]>::to_vec).collect(), &nazwa)
+        let czesci: Vec<Vec<u8>> = lista.split(|&b| b == SEP_LISTY).map(<[u8]>::to_vec).collect();
+        if z_biezacym {
+            z_katalogiem_biezacym(czesci, &nazwa)
+        } else {
+            czesci
+        }
     };
     let pliki = pliki_programu(nazwa);
     let mut widziane = HashSet::new();
