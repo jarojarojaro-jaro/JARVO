@@ -12,15 +12,16 @@
 //! moduły sąsiadów. Logika bez Pythona.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use crate::fundament::sciezka::{rodzic_pathlib, zlacz};
 use crate::przenosne;
 use crate::sciezki::Uklad;
-use crate::srodowisko;
 use crate::system;
 
 /// Plik ustawienia w `<stan>`.
@@ -304,7 +305,7 @@ fn elementy_iterowalne(v: &Value) -> Result<Vec<Value>, Blad> {
     }
 }
 
-/// `f"{x:.0f}"` z Pythona.
+/// `f"{x:.0f}"` z Pythona: zaokrąglenie do parzystej na połówkach.
 fn format_float0(x: f64) -> String {
     if x.is_nan() {
         "nan".to_owned()
@@ -315,76 +316,39 @@ fn format_float0(x: f64) -> String {
             "inf".to_owned()
         }
     } else {
-        format!("{x:.0}")
+        format!("{:.0}", x.round_ties_even())
     }
 }
 
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-/// `json.dumps(v, ensure_ascii=False, indent=2)` z Pythona (kolejność kluczy zostaje).
-fn dumps_py(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
+/// `Path(p).mkdir(parents=True, exist_ok=True)` z Pythona: błąd nosi ścieżkę tego katalogu, którego
+/// utworzenie się nie udało (np. wiszącego dowiązania pośredniego), a nie zawsze `<stan>`.
+fn mkdir_python(p: &Path, rodzice: bool) -> Result<(), Blad> {
+    match fs::create_dir(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if !rodzice {
+                return Err(Blad::systemu(e, p));
             }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_py(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
+            let wyzej = rodzic_pathlib(p);
+            if wyzej == p {
+                return Err(Blad::systemu(e, p));
             }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let pary: Vec<String> = mapa
-                .iter()
-                .map(|(k, x)| format!("{wciecie}{}: {}", napis_json(k), dumps_py(x, poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", pary.join(",\n"))
+            mkdir_python(&wyzej, true)?;
+            mkdir_python(p, false)
+        }
+        Err(e) => {
+            if p.is_dir() {
+                Ok(())
+            } else {
+                Err(Blad::systemu(e, p))
+            }
         }
     }
-}
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
 }
 
 /// Ustawienie z `<stan>/local-ai.json`; brak pliku albo inna wartość niż słownik = `{}`.
 pub fn ustawienie(u: &Uklad) -> Value {
-    srodowisko::wczytaj_json(&zlacz(&u.stan, PLIK))
+    wczytaj_json(&zlacz(&u.stan, PLIK))
 }
 
 /// `{id: {"context_length": n}}` z `<adres>/models`; serwer niedostępny = `{}`.
@@ -504,7 +468,7 @@ pub fn model_zapasowy(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Str
     {
         return Ok(tekst_pythona(model));
     }
-    let stan_u = srodowisko::wczytaj_json(&zlacz(&u.stan, "llama-server.json"));
+    let stan_u = wczytaj_json(&zlacz(&u.stan, "llama-server.json"));
     let argv = pobierz(&stan_u, "argv")?;
     if let Some(Value::Array(lista_argv)) = argv
         && let Some(idx) = lista_argv.iter().position(|x| x.as_str() == Some("--alias"))
@@ -645,7 +609,7 @@ pub fn zapisz_ustawienie<I: Interfejs>(
     domyslny: bool,
     i: &mut I,
 ) -> Result<Value, I::Blad> {
-    fs::create_dir_all(&u.stan).map_err(|e| I::Blad::from(Blad::systemu(e, &u.stan)))?;
+    mkdir_python(&u.stan, true).map_err(I::Blad::from)?;
     let brak = Value::Null;
     let lista_arg = match lista {
         Some(v) => ListaArg::Wartosc(v),
@@ -668,7 +632,7 @@ pub fn zapisz_ustawienie<I: Interfejs>(
         d_obiekt.insert("domyslny".to_owned(), Value::Bool(true));
     }
     let d_zmienione = Value::Object(d_obiekt);
-    let tekst = format!("{}\n", dumps_py(&d_zmienione, 0));
+    let tekst = format!("{}\n", dumps(&d_zmienione, false, false, Some(2)));
     przenosne::zapisz_atomowo(&zlacz(&u.stan, PLIK), tekst.as_bytes(), None, 20)?;
     let profil_lekkiego = i.wywolaj_profil_lekkiego()?;
     let mut agenci = Vec::new();
@@ -1976,5 +1940,56 @@ mod testy {
         assert_eq!(z.argumenty[1].domyslna, Some(""));
         assert_eq!(z.argumenty[2].akcja, AkcjaArgumentu::StoreTrue);
         assert_eq!(z.argumenty[3].akcja, AkcjaArgumentu::StoreTrue);
+    }
+
+    #[test]
+    fn format_float0_zaokragla_jak_python() {
+        assert_eq!(format_float0(2.5), "2");
+        assert_eq!(format_float0(3.5), "4");
+        assert_eq!(format_float0(0.5), "0");
+        assert_eq!(format_float0(-0.5), "-0");
+        assert_eq!(format_float0(1e20), "100000000000000000000");
+        assert_eq!(format_float0(f64::NAN), "nan");
+        assert_eq!(format_float0(f64::INFINITY), "inf");
+        assert_eq!(format_float0(f64::NEG_INFINITY), "-inf");
+    }
+
+    #[test]
+    fn zapisz_ustawienie_json_jak_python() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let mut a = Atrapa::nowa();
+        let d = json!({
+            "wlaczony": true,
+            "nazwa": "Łódź",
+            "adres": ADRES,
+            "ulamek": 1.5,
+            "lista": [true, null, {"k": "a\nb"}],
+            "puste": {}
+        });
+        let lista = json!({"qwen3-4b": {"context_length": 65536}});
+        zapisz_ustawienie(&u, &d, Some(&lista), false, &mut a).unwrap();
+        let oczek = format!(
+            "{{\n  \"wlaczony\": true,\n  \"nazwa\": \"Łódź\",\n  \"adres\": \"{ADRES}\",\n  \"ulamek\": 1.5,\n  \"lista\": [\n    true,\n    null,\n    {{\n      \"k\": \"a\\nb\"\n    }}\n  ],\n  \"puste\": {{}},\n  \"model\": \"qwen3-4b\"\n}}\n"
+        );
+        assert_eq!(fs::read_to_string(u.stan.join(PLIK)).unwrap(), oczek);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zapisz_ustawienie_blad_katalogu_posredniego_z_nazwa_dowiazania() {
+        let t = Katalog::nowy();
+        let mut u = uklad_testowy(&t);
+        let rodzic = u.stan.parent().unwrap().to_path_buf();
+        fs::create_dir_all(&rodzic).unwrap();
+        let link = rodzic.join("uszkodzone");
+        std::os::unix::fs::symlink(rodzic.join("nie-ma"), &link).unwrap();
+        u.stan = link.join("stan");
+        let mut a = Atrapa::nowa();
+        let wynik = zapisz_ustawienie(&u, &json!({}), None, false, &mut a);
+        match wynik {
+            Err(Blad::System { sciezka, .. }) => assert_eq!(sciezka.as_deref(), Some(link.as_path())),
+            inne => panic!("oczekiwano błędu systemu, było {inne:?}"),
+        }
     }
 }
