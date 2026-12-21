@@ -65,6 +65,38 @@ def test_dluga_sciezka_gniazda_w_katalogu_tymczasowym():
     assert len(os.fsencode(adres)) <= kanal.MAKS_GNIAZDA and f"jarvo-{os.getuid()}-" in adres
 
 
+@pytest.mark.posix_only
+@pytest.mark.parametrize("zmienna", ["TEMP", "TMP"])
+def test_wtyczka_laczy_sie_przy_niedostepnym_tmpdir(zmienna):
+    kod = r"""
+import json
+import os
+import sys
+from pathlib import Path
+from komputer import kanal, plugin
+root = Path(sys.argv[1]) / ("x" * 130)
+os.environ["JARVO_ROOT"] = str(root)
+adres = kanal.adres(root, "ster")
+assert Path(adres).parent.parent == Path(sys.argv[1]), adres
+assert plugin.adres_natywny(str(root)) == adres
+
+def odpowiedz(s):
+    with s:
+        if json.loads(kanal.czytaj_wiersz(s))["polecenie"] == "stan":
+            s.sendall(b'{"ok": true, "sesje": 7}\n')
+
+serwer = kanal.Serwer(adres, odpowiedz, "ster").start()
+try:
+    assert json.loads(plugin.obsluz({"akcja": "stan"}))["sesje"] == 7
+finally:
+    serwer.zamknij()
+"""
+    with tempfile.TemporaryDirectory(dir="/tmp") as katalog:
+        env = dict(os.environ, TMPDIR=str(Path(katalog) / "brak"), TEMP="", TMP="")
+        env[zmienna] = katalog
+        subprocess.run([sys.executable, "-c", kod, katalog], cwd=REPO, env=env, check=True, timeout=15)
+
+
 def _echo_json(s):
     linia = kanal.czytaj_wiersz(s)
     s.sendall((json.dumps({"ok": True, "echo": json.loads(linia), "pid": kanal.pid_klienta(s)}) + "\n").encode())

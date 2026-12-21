@@ -96,13 +96,28 @@ fn uid_uzytkownika() -> u32 {
     0
 }
 
-/// Katalog tymczasowy systemu (podstawowy mechanizm, jak `tempfile.gettempdir` w zwykłym otoczeniu).
+/// Długie adresy POSIX: pomiń nieistniejący lub niedostępny TMPDIR, tak jak klient usługi.
 fn katalog_tymczasowy() -> PathBuf {
-    let p = std::env::temp_dir();
-    match system::abspath(p.as_os_str()) {
-        Ok(abs) => system::pathlib(abs.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let katalogi = ["TMPDIR", "TEMP", "TMP"].into_iter().filter_map(std::env::var_os);
+        for p in katalogi.chain(["/tmp", "/var/tmp", "/usr/tmp"].map(Into::into)) {
+            if p.is_empty() || !Path::new(&p).is_dir() {
+                continue;
+            }
+            let Ok(c) = CString::new(p.as_bytes()) else {
+                continue;
+            };
+            // SAFETY: c jest zakończoną zerem ścieżką, żywą do końca wywołania.
+            if unsafe { libc::access(c.as_ptr(), libc::W_OK | libc::X_OK) } == 0 {
+                return system::abspath(&p).unwrap_or_else(|_| PathBuf::from(p));
+            }
+        }
     }
+    std::env::temp_dir()
 }
 
 /// Adres kanału `nazwa` ("cua" albo "ster") usługi Komputera tego korzenia.
