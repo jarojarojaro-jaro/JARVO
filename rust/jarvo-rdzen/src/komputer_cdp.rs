@@ -902,13 +902,14 @@ pub fn uruchom_windows(
 ) -> Result<(Arc<Proces>, Uchwyt, Uchwyt), io::Error> {
     use std::ffi::c_void;
     use std::mem::size_of;
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::AsRawHandle;
     use std::ptr;
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Threading::{
-        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList,
-        LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-        STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
+        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+        InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
     };
 
     przerwanie()?;
@@ -1026,7 +1027,7 @@ pub fn uruchom_windows(
     blok_env.push(0);
 
     let mut info = PROCESS_INFORMATION::default();
-    let flagi = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT;
+    let flagi = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT;
     // SAFETY: wszystkie wskaźniki są ważne przez czas wywołania CreateProcessW.
     let ok = unsafe {
         windows_sys::Win32::System::Threading::CreateProcessW(

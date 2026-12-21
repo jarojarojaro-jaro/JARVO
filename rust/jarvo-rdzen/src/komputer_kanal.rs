@@ -1195,18 +1195,18 @@ pub fn zapytaj(
 
 #[cfg(windows)]
 mod potoki {
+    use std::cell::UnsafeCell;
     use std::ffi::c_void;
 
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA,
         ERROR_OPERATION_ABORTED, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
-        ERROR_SEM_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_FAILED, WAIT_OBJECT_0,
-        WAIT_TIMEOUT,
+        ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenUser};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING,
-        ReadFile, WriteFile,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, ReadFile, WriteFile,
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Threading::{
@@ -1301,16 +1301,44 @@ mod potoki {
     }
 
     struct Nakladanie {
-        ov: OVERLAPPED,
+        ov: UnsafeCell<OVERLAPPED>,
         zdarzenie: Zdarzenie,
     }
 
     impl Nakladanie {
         fn nowe() -> Result<Self, Blad> {
             let zdarzenie = Zdarzenie::nowe().map_err(Blad::bez_sciezki)?;
-            let mut ov = OVERLAPPED::default();
-            ov.hEvent = zdarzenie.0;
+            let ov = UnsafeCell::new(OVERLAPPED {
+                hEvent: zdarzenie.0,
+                ..Default::default()
+            });
             Ok(Nakladanie { ov, zdarzenie })
+        }
+    }
+
+    // Powstaje wyłącznie po ERROR_IO_PENDING. Na przerwaniu lub przekroczeniu czasu
+    // trzeba zakończyć operację, zanim zniknie bufor przekazany do Windows.
+    struct WTrakcie<'a>(HANDLE, &'a Nakladanie);
+
+    impl WTrakcie<'_> {
+        fn wynik(mut self, bajty: &mut u32) -> bool {
+            // SAFETY: uchwyt, zdarzenie i bufor nadal żyją, czekamy do końca operacji.
+            let ok = unsafe { GetOverlappedResult(self.0, self.1.ov.get(), bajty, 1) };
+            self.0 = std::ptr::null_mut();
+            ok != 0
+        }
+    }
+
+    impl Drop for WTrakcie<'_> {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                let mut bajty = 0;
+                // SAFETY: dotyczy tylko tej operacji. Po anulowaniu Windows może nadal pisać do bufora.
+                unsafe {
+                    CancelIoEx(self.0, self.1.ov.get());
+                    GetOverlappedResult(self.0, self.1.ov.get(), &mut bajty, 1);
+                }
+            }
         }
     }
 
@@ -1387,7 +1415,7 @@ mod potoki {
             if ok == 0 || tekst.is_null() {
                 return None;
             }
-            let mut_len = 0usize;
+            let mut mut_len = 0usize;
             // SAFETY: tekst to napis zakończony zerem.
             while unsafe { *tekst.add(mut_len) } != 0 {
                 mut_len += 1;
@@ -1515,7 +1543,7 @@ mod potoki {
         let h = uchwyt as HANDLE;
         let nakladanie = Nakladanie::nowe()?;
         // SAFETY: uchwyt potoku i struktura OVERLAPPED są poprawne.
-        let ok = unsafe { ConnectNamedPipe(h, &nakladanie.ov as *const OVERLAPPED as *mut OVERLAPPED) };
+        let ok = unsafe { ConnectNamedPipe(h, nakladanie.ov.get()) };
         if ok == 0 {
             // SAFETY: GetLastError nie przyjmuje argumentów.
             let kod = unsafe { GetLastError() };
@@ -1528,17 +1556,9 @@ mod potoki {
         } else {
             return Ok(Some(true));
         }
+        let operacja = WTrakcie(h, &nakladanie);
         loop {
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                // SAFETY: anulujemy operację na otwartym uchwycie.
-                unsafe {
-                    CancelIoEx(h, &nakladanie.ov);
-                }
-                let mut przniesione: u32 = 0;
-                // SAFETY: struktura należy do tej operacji.
-                unsafe {
-                    GetOverlappedResult(h, &nakladanie.ov, &mut przniesione, 1);
-                }
                 return Ok(None);
             }
             let signaled = czekaj_zdarzenia(
@@ -1550,10 +1570,7 @@ mod potoki {
             if !signaled {
                 continue;
             }
-            let mut przniesione: u32 = 0;
-            // SAFETY: struktura należy do tej operacji.
-            let ok = unsafe { GetOverlappedResult(h, &nakladanie.ov, &mut przniesione, 1) };
-            if ok != 0 {
+            if operacja.wynik(&mut 0) {
                 return Ok(Some(true));
             }
             // SAFETY: GetLastError nie przyjmuje argumentów.
@@ -1594,7 +1611,7 @@ mod potoki {
             let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
-            let mut kod = 0u32;
+            let kod;
             if ok == 0 {
                 // SAFETY: GetLastError nie przyjmuje argumentów.
                 kod = unsafe { GetLastError() };
@@ -1678,7 +1695,7 @@ mod potoki {
                     bufor.as_mut_ptr(),
                     n as u32,
                     &mut przeczytane,
-                    &nakladanie.ov as *const OVERLAPPED as *mut OVERLAPPED,
+                    nakladanie.ov.get(),
                 )
             };
             if ok == 0 {
@@ -1690,27 +1707,16 @@ mod potoki {
                     }
                     return Err(blad_windows(kod));
                 }
+                let operacja = WTrakcie(potok.uchwyt as HANDLE, &nakladanie);
                 let timeout = self.limit();
                 let zero = timeout == Some(0.0);
                 let deadline = timeout
                     .filter(|t| *t > 0.0)
                     .map(|t| Instant::now() + Duration::from_secs_f64(t));
                 if !czekaj_zdarzenia(nakladanie.zdarzenie.0, deadline, zero, przerwanie)? {
-                    // SAFETY: anulujemy operację na otwartym uchwycie.
-                    unsafe {
-                        CancelIoEx(potok.uchwyt as HANDLE, &nakladanie.ov);
-                    }
-                    let mut przniesione: u32 = 0;
-                    // SAFETY: struktura należy do tej operacji.
-                    unsafe {
-                        GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przniesione, 1);
-                    }
                     return Err(timeout_potoku());
                 }
-                let mut przeczytane2: u32 = 0;
-                // SAFETY: struktura należy do tej operacji.
-                let ok = unsafe { GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przeczytane2, 1) };
-                if ok == 0 {
+                if !operacja.wynik(&mut przeczytane) {
                     // SAFETY: GetLastError nie przyjmuje argumentów.
                     let kod = unsafe { GetLastError() };
                     if BLAD_POTOKU.contains(&kod) {
@@ -1718,7 +1724,6 @@ mod potoki {
                     }
                     return Err(blad_windows(kod));
                 }
-                przeczytane = przeczytane2;
             }
             bufor.truncate(przeczytane as usize);
             Ok(bufor)
@@ -1750,34 +1755,22 @@ mod potoki {
                         porcja.as_ptr(),
                         porcja.len() as u32,
                         &mut zapisane,
-                        &nakladanie.ov as *const OVERLAPPED as *mut OVERLAPPED,
+                        nakladanie.ov.get(),
                     )
                 };
                 if ok == 0 {
                     // SAFETY: GetLastError nie przyjmuje argumentów.
                     let kod = unsafe { GetLastError() };
                     if kod == ERROR_IO_PENDING {
+                        let operacja = WTrakcie(potok.uchwyt as HANDLE, &nakladanie);
                         let deadline = timeout.map(|t| {
                             let limit = t.max(30.0);
                             Instant::now() + Duration::from_secs_f64(limit)
                         });
                         if !czekaj_zdarzenia(nakladanie.zdarzenie.0, deadline, false, przerwanie)? {
-                            // SAFETY: anulujemy operację na otwartym uchwycie.
-                            unsafe {
-                                CancelIoEx(potok.uchwyt as HANDLE, &nakladanie.ov);
-                            }
-                            let mut przniesione: u32 = 0;
-                            // SAFETY: struktura należy do tej operacji.
-                            unsafe {
-                                GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przniesione, 1);
-                            }
                             return Err(timeout_potoku());
                         }
-                        let mut zapisane2: u32 = 0;
-                        // SAFETY: struktura należy do tej operacji.
-                        let ok =
-                            unsafe { GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut zapisane2, 1) };
-                        if ok == 0 {
+                        if !operacja.wynik(&mut zapisane) {
                             // SAFETY: GetLastError nie przyjmuje argumentów.
                             let kod = unsafe { GetLastError() };
                             if BLAD_POTOKU.contains(&kod) {
@@ -1785,7 +1778,6 @@ mod potoki {
                             }
                             return Err(blad_potoku(&format!("kanał Komputera: błąd zapisu {kod}")));
                         }
-                        zapisane = zapisane2;
                     } else if BLAD_POTOKU.contains(&kod) {
                         return Err(blad_potoku("kanał Komputera zamknięty"));
                     } else {
