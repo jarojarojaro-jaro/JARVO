@@ -903,7 +903,13 @@ pub fn wdroz<Z: ZaleznosciWdrozenia>(
             Err(blad) if zajety(&blad) => {
                 if proba == 5 {
                     z.log("Trwa aktualizacja Jarva: nowi agenci wejdą razem z nią.")?;
-                    z.zapisz_stan(u, &[("stan", wartosc_str("czeka")), ("opis", wartosc_str("trwa aktualizacja"))])?;
+                    z.zapisz_stan(
+                        u,
+                        &[
+                            ("stan", wartosc_str("czeka")),
+                            ("opis", wartosc_str("trwa aktualizacja")),
+                        ],
+                    )?;
                     return Ok(75);
                 }
                 z.czekaj(0.2)?;
@@ -2018,11 +2024,7 @@ mod testy {
         let u = uklad_testowy(&t);
         let stan_plik = u.jarvo_dane().join("state").join("agenci-wdrozenie.json");
         fs::create_dir_all(stan_plik.parent().unwrap()).unwrap();
-        fs::write(
-            &stan_plik,
-            r#"{"opis": "", "agenci": [], "stan": "gotowe", "at": 1.0}"#,
-        )
-        .unwrap();
+        fs::write(&stan_plik, r#"{"opis": "", "agenci": [], "stan": "gotowe", "at": 1.0}"#).unwrap();
         let s = stan(&u);
         let klucze: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(klucze, ["opis", "agenci", "stan", "at"]);
