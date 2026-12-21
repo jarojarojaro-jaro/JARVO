@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
 use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stan, Stat, Zaleznosci};
+use jarvo_rdzen::system;
 use pyo3::exceptions::{
     PyAttributeError, PyException, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError,
 };
@@ -633,7 +634,8 @@ impl SerwisPy {
         log: Option<Py<PyAny>>,
         zegar: Py<PyAny>,
     ) -> PyResult<Self> {
-        let dane_buf = sciezka_z(dane)?;
+        let dane_sciezka = sciezka_z(dane)?;
+        let dane_buf = system::pathlib(dane_sciezka.as_os_str());
         let log = match log {
             Some(l) if l.bind(py).is_truthy()? => Some(l),
             _ => None,
@@ -934,7 +936,6 @@ fn zdanie_bledu(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
 #[pyfunction]
 fn do_rozmowy(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let tekst = tekst_pola_rap(rap, "tekst", "")?;
-    let nazwa = tekst_pola_rap(rap, "nazwa", "Rutyna")?;
     let rodzaj_v = rap.call_method1("get", ("rodzaj",))?;
     let rodzaj = if rodzaj_v.is_truthy()? {
         rodzaj_v.str()?.to_string_lossy().into_owned()
@@ -942,6 +943,11 @@ fn do_rozmowy(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         String::new()
     };
     let blad = rap.call_method1("get", ("blad",))?.is_truthy()?;
+    let nazwa = if blad && !rdzen::TYLKO_DECYZJE.contains(&rodzaj.as_str()) {
+        tekst_pola_rap(rap, "nazwa", "Rutyna")?
+    } else {
+        String::new()
+    };
     Ok(str_py(py, &rdzen::do_rozmowy(&tekst, &nazwa, &rodzaj, blad)).unbind())
 }
 
