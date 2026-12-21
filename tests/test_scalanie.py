@@ -195,16 +195,22 @@ def test_pliki_z_odpowiedzi_przy_korzeniu_natywnym(monkeypatch):
     tekst = (f"Gotowe: `{korzen}\\jarvo\\workspaces\\web\\out\\index.html` i C:/Users/Michał Żółć/AppData/Local/Jarvo/"
              "dane/jarvo/inbox/a.png. Stary: /opt/data/jarvo/x.txt, obcy: C:/Windows/win.ini")
 
+    db = Baza(sesje={"web": ["s1"]})
+    linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [wiersz(1, "assistant", tekst)]}]
+    czytnik = Czytnik({"web": linia})
+    czytnik.linie_niezmienne = True
+    czytnik.wiersze_niezmienne = True
+
     def pliki(modul):
-        db = Baza(sesje={"web": ["s1"]})
-        linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [wiersz(1, "assistant", tekst)]}]
-        wynik = modul.os_watku(db, Czytnik({"web": linia}), WID, plik=lambda s: {"path": s})
+        wynik = modul.os_watku(db, czytnik, WID, plik=lambda s: {"path": s})
         return wynik["pozycje"][0]["pliki"]
 
     assert [p["path"] for p in pliki(nat)] == [
         f"{korzen}\\jarvo\\workspaces\\web\\out\\index.html",
         "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane/jarvo/inbox/a.png", "/opt/data/jarvo/x.txt"]
     assert pliki(sc) == [{"path": "/opt/data/jarvo/x.txt"}]        # kontener: tylko /opt/data
+    linia[0]["wiersze"] = [*linia[0]["wiersze"], wiersz(2, "assistant", "Koniec.")]
+    assert pliki(nat)[0]["path"] == f"{korzen}\\jarvo\\workspaces\\web\\out\\index.html"
 
 
 def test_tura_w_toku_wraca_po_kursorze():
