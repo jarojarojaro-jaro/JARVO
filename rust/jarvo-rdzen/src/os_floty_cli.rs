@@ -1635,7 +1635,15 @@ mod testy {
     fn polecenie_flota_jak_w_pytest() {
         let zaleznosci = || ZaleznosciFlotaTest {
             stop_kod: 7,
-            wpis: Some(json!({"id": "p:p1", "tytul": "Tytuł"})),
+            wpis: Some(json!({
+                "id": "p:p1",
+                "tytul": "Tytuł",
+                "rodzaj": "panel",
+                "agent": "jarvo",
+                "zlecil": "JARO",
+                "kanal": "panel",
+                "stan": "w_toku"
+            })),
             slowa: true,
             szukaj: json!({"q": "zolw", "trafien": 1, "zadania": []}),
             dzien_ok: true,
