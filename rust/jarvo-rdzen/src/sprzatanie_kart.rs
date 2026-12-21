@@ -14,14 +14,17 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use rusqlite::params;
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags, params};
 use serde_json::{Map, Value};
 
-use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::blad::Blad;
+use crate::fundament::json::{dumps, float_json, parsuj, prawdziwa, wartosc_cyfry, zaokraglij};
+use crate::fundament::sciezka::{zlacz, zlacz_wiele};
+use crate::fundament::{sqlite, tekst};
+use crate::przenosne;
 use crate::system;
 
 /// Wzór nazwy scope'a pracownika karty (jak `re.compile` w Pythonie).
@@ -38,19 +41,6 @@ pub const PLIK_ODWOLANYCH: [&str; 3] = ["jarvo", "state", "odwolane-zadania.json
 pub const CZAS_NA_KONIEC: f64 = 4.0;
 /// Łączny czas czekania na zajętą bazę kanbana (jak `timeout=2` w Pythonie).
 const CZAS_NA_BAZE: Duration = Duration::from_secs(2);
-/// Najdłuższy odcinek czekania na zwolnienie bazy; między odcinkami sprawdzamy sygnał.
-const ODCINEK_CZEKANIA: Duration = Duration::from_millis(100);
-
-/// Początki bloków cyfr dziesiętnych Unicode (kategoria Nd, Unicode 15.0): Python `\d` i `int`/`float` znają je
-/// wszystkie, po 10 kolejnych znaków na blok.
-const ND_STARTS: [u32; 68] = [
-    0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0,
-    0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620,
-    0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, 0x110f0, 0x11136, 0x111d0,
-    0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0, 0x11730, 0x118e0, 0x11950, 0x11c50, 0x11d50, 0x11da0, 0x11f50,
-    0x16a60, 0x16ac0, 0x16b50, 0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6, 0x1e140, 0x1e2f0, 0x1e4f0, 0x1e950,
-    0x1fbf0,
-];
 
 /// Źródło ścieżki `systemctl` (`_systemctl` w wiązaniu; testy podmieniają je na stałą ścieżkę).
 pub type Systemctl<'a, E> = dyn FnMut() -> Result<Option<OsString>, E> + 'a;
@@ -91,16 +81,8 @@ pub trait Uruchom<E> {
     fn odczytaj(&mut self, wynik: &Self::Wynik) -> Result<WynikUruchomienia, E>;
 }
 
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
 fn sciezka_odwolanych(dane: &Path) -> PathBuf {
-    let mut wynik = system::pathlib(dane.as_os_str());
-    for element in PLIK_ODWOLANYCH {
-        wynik = zlacz(&wynik, element);
-    }
-    wynik
+    zlacz_wiele(dane, &PLIK_ODWOLANYCH)
 }
 
 /// `shutil.which("systemctl", path="/usr/bin:/bin")`.
@@ -138,101 +120,6 @@ pub fn bazy_kanbana_z_przerwaniem<E>(dane: &Path, przerwanie: &mut Przerwanie<'_
     Ok(bazy)
 }
 
-fn wartosc_cyfry(z: char) -> Option<u32> {
-    let kod = u32::from(z);
-    for poczatek in ND_STARTS {
-        if (poczatek..poczatek + 10).contains(&kod) {
-            return Some(kod - poczatek);
-        }
-    }
-    None
-}
-
-fn int_python(s: &str) -> Option<i64> {
-    let tekst = system::py_strip(s);
-    let znaki: Vec<char> = tekst.chars().collect();
-    let (ujemny, poczatek) = match znaki.first().copied() {
-        Some('+') => (false, 1),
-        Some('-') => (true, 1),
-        Some(_) => (false, 0),
-        None => return None,
-    };
-    let mut wartosc: i128 = 0;
-    let mut jakas_cyfra = false;
-    let mut i = poczatek;
-    while i < znaki.len() {
-        let z = znaki[i];
-        if z == '_' {
-            let przed = i > 0 && wartosc_cyfry(znaki[i - 1]).is_some();
-            let po = znaki.get(i + 1).is_some_and(|&n| wartosc_cyfry(n).is_some());
-            if !przed || !po {
-                return None;
-            }
-            i += 1;
-            continue;
-        }
-        let cyfra = wartosc_cyfry(z)?;
-        wartosc = wartosc.checked_mul(10)?.checked_add(i128::from(cyfra))?;
-        if wartosc > i128::from(i64::MAX) + 1 {
-            return None;
-        }
-        jakas_cyfra = true;
-        i += 1;
-    }
-    if !jakas_cyfra {
-        return None;
-    }
-    if ujemny {
-        if wartosc == i128::from(i64::MAX) + 1 {
-            Some(i64::MIN)
-        } else {
-            Some(-(wartosc as i64))
-        }
-    } else if wartosc <= i128::from(i64::MAX) {
-        Some(wartosc as i64)
-    } else {
-        None
-    }
-}
-
-/// `float(napis)` z Pythona: odstępy, znak, cyfry Unicode, podkreślenia między cyframi, `inf`/`infinity`/`nan`.
-fn float_python(s: &str) -> Option<f64> {
-    let tekst = system::py_strip(s);
-    if tekst.is_empty() {
-        return None;
-    }
-    let znaki: Vec<char> = tekst.chars().collect();
-    let mut bez = String::with_capacity(tekst.len());
-    for (i, &z) in znaki.iter().enumerate() {
-        if z == '_' {
-            let przed = i > 0 && wartosc_cyfry(znaki[i - 1]).is_some();
-            let po = znaki.get(i + 1).is_some_and(|&n| wartosc_cyfry(n).is_some());
-            if !przed || !po {
-                return None;
-            }
-            continue;
-        }
-        match wartosc_cyfry(z) {
-            Some(cyfra) => bez.push(char::from_digit(cyfra, 10)?),
-            None => bez.push(z),
-        }
-    }
-    let mala = bez.to_ascii_lowercase();
-    let (znak, reszta) = if let Some(reszta) = mala.strip_prefix('+') {
-        (1.0, reszta)
-    } else if let Some(reszta) = mala.strip_prefix('-') {
-        (-1.0, reszta)
-    } else {
-        (1.0, mala.as_str())
-    };
-    match reszta {
-        "inf" | "infinity" => return Some(znak * f64::INFINITY),
-        "nan" => return Some(znak * f64::NAN),
-        _ => {}
-    }
-    bez.parse::<f64>().ok()
-}
-
 fn tekst_sqlita<'a>(v: &ValueRef<'a>) -> Result<Option<&'a str>, ()> {
     match v {
         ValueRef::Text(b) => std::str::from_utf8(b).map(Some).map_err(|_| ()),
@@ -255,7 +142,7 @@ fn float_sqlita(v: &ValueRef<'_>) -> Result<f64, ()> {
         ValueRef::Real(f) => Ok(*f),
         ValueRef::Text(b) | ValueRef::Blob(b) => {
             let tekst = std::str::from_utf8(b).map_err(|_| ())?;
-            float_python(tekst).ok_or(())
+            parsuj(tekst).ok_or(())
         }
         ValueRef::Null => Err(()),
     }
@@ -266,64 +153,6 @@ enum WynikBazy {
     Koniec(Option<f64>),
 }
 
-enum BladProby {
-    Zajeta,
-    Nieczytelna,
-}
-
-fn blad_proby(blad: rusqlite::Error) -> BladProby {
-    match blad {
-        rusqlite::Error::SqliteFailure(err, _) if err.code == rusqlite::ErrorCode::DatabaseBusy => BladProby::Zajeta,
-        _ => BladProby::Nieczytelna,
-    }
-}
-
-fn koniec_w_bazie_proba(baza: &Path, karta: &str, przebieg: &str, numer: Option<i64>) -> Result<WynikBazy, BladProby> {
-    let polaczenie =
-        Connection::open_with_flags(baza, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .map_err(blad_proby)?;
-    polaczenie.busy_timeout(Duration::ZERO).map_err(blad_proby)?;
-    if przebieg == "missing" {
-        let mut zapytanie = polaczenie
-            .prepare("SELECT status, completed_at FROM tasks WHERE id = ?")
-            .map_err(blad_proby)?;
-        let mut wiersze = zapytanie.query(params![karta]).map_err(blad_proby)?;
-        let Some(wiersz) = wiersze.next().map_err(blad_proby)? else {
-            return Ok(WynikBazy::BrakWiersza);
-        };
-        let status = wiersz.get_ref(0).map_err(|_| BladProby::Nieczytelna)?;
-        let zakonczono = wiersz.get_ref(1).map_err(|_| BladProby::Nieczytelna)?;
-        let status_tekst = tekst_sqlita(&status).map_err(|_| BladProby::Nieczytelna)?;
-        let _ = tekst_sqlita(&zakonczono).map_err(|_| BladProby::Nieczytelna)?;
-        let zamknieta = status_tekst.is_some_and(|s| STANY_ZAMKNIETE.contains(&s));
-        if zamknieta && prawdziwa_sqlita(&zakonczono) {
-            Ok(WynikBazy::Koniec(Some(
-                float_sqlita(&zakonczono).map_err(|_| BladProby::Nieczytelna)?,
-            )))
-        } else {
-            Ok(WynikBazy::Koniec(None))
-        }
-    } else {
-        let numer = numer.ok_or(BladProby::Nieczytelna)?;
-        let mut zapytanie = polaczenie
-            .prepare("SELECT ended_at FROM task_runs WHERE id = ? AND task_id = ?")
-            .map_err(blad_proby)?;
-        let mut wiersze = zapytanie.query(params![numer, karta]).map_err(blad_proby)?;
-        let Some(wiersz) = wiersze.next().map_err(blad_proby)? else {
-            return Ok(WynikBazy::BrakWiersza);
-        };
-        let koniec = wiersz.get_ref(0).map_err(|_| BladProby::Nieczytelna)?;
-        let _ = tekst_sqlita(&koniec).map_err(|_| BladProby::Nieczytelna)?;
-        if prawdziwa_sqlita(&koniec) {
-            Ok(WynikBazy::Koniec(Some(
-                float_sqlita(&koniec).map_err(|_| BladProby::Nieczytelna)?,
-            )))
-        } else {
-            Ok(WynikBazy::Koniec(None))
-        }
-    }
-}
-
 fn koniec_w_bazie<E>(
     baza: &Path,
     karta: &str,
@@ -332,35 +161,37 @@ fn koniec_w_bazie<E>(
 ) -> Result<Option<WynikBazy>, E> {
     let numer = if przebieg == "missing" {
         None
+    } else if let Some(n) = parsuj::<i64>(przebieg) {
+        Some(n)
     } else {
-        match int_python(przebieg) {
-            Some(numer) => Some(numer),
-            None => return Ok(None),
-        }
+        return Ok(None);
     };
     let baza = system::pathlib(baza.as_os_str());
-    let termin = Instant::now() + CZAS_NA_BAZE;
-    let mut pierwsza = true;
-    loop {
-        if !pierwsza {
-            czekanie(None)?;
-            let teraz = Instant::now();
-            if teraz >= termin {
-                return Ok(None);
-            }
-            let odcinek = termin.saturating_duration_since(teraz).min(ODCINEK_CZEKANIA);
-            czekanie(Some(odcinek.as_secs_f64()))?;
-            if Instant::now() >= termin {
-                return Ok(None);
-            }
-        }
-        pierwsza = false;
-        match koniec_w_bazie_proba(&baza, karta, przebieg, numer) {
-            Ok(wynik) => return Ok(Some(wynik)),
-            Err(BladProby::Nieczytelna) => return Ok(None),
-            Err(BladProby::Zajeta) => {}
-        }
-    }
+    sqlite::odczyt(&baza, CZAS_NA_BAZE, czekanie, |db| {
+        let mut zapytanie;
+        let mut wiersze = if let Some(n) = numer {
+            zapytanie = db.prepare("SELECT ended_at FROM task_runs WHERE id = ? AND task_id = ?")?;
+            zapytanie.query(params![n, karta])?
+        } else {
+            zapytanie = db.prepare("SELECT completed_at, status FROM tasks WHERE id = ?")?;
+            zapytanie.query([karta])?
+        };
+        let Some(wiersz) = wiersze.next()? else {
+            return Ok(WynikBazy::BrakWiersza);
+        };
+        let blad = |_| rusqlite::Error::InvalidQuery;
+        let koniec = wiersz.get_ref(0)?;
+        tekst_sqlita(&koniec).map_err(blad)?;
+        let zamkniety = numer.is_some()
+            || tekst_sqlita(&wiersz.get_ref(1)?)
+                .map_err(blad)?
+                .is_some_and(|s| STANY_ZAMKNIETE.contains(&s));
+        Ok(WynikBazy::Koniec(if zamkniety && prawdziwa_sqlita(&koniec) {
+            Some(float_sqlita(&koniec).map_err(blad)?)
+        } else {
+            None
+        }))
+    })
 }
 
 /// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
@@ -410,117 +241,6 @@ pub fn odwolane(dane: &Path) -> Map<String, Value> {
         .collect()
 }
 
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn liczba_json(x: f64) -> String {
-    if x.is_nan() {
-        return "NaN".to_owned();
-    }
-    if x == f64::INFINITY {
-        return "Infinity".to_owned();
-    }
-    if x == f64::NEG_INFINITY {
-        return "-Infinity".to_owned();
-    }
-    match serde_json::Number::from_f64(x) {
-        Some(n) => tekst_pythona(&Value::Number(n)),
-        None => "NaN".to_owned(),
-    }
-}
-
-/// `json.dumps(v, ensure_ascii=False, indent=1)` dla wartości z `json.loads`.
-fn dumps_py(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(_) => tekst_pythona(v),
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            let wciecie = " ".repeat(poziom + 1);
-            let koncowe = " ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_py(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let wciecie = " ".repeat(poziom + 1);
-            let koncowe = " ".repeat(poziom);
-            let elementy: Vec<String> = mapa
-                .iter()
-                .map(|(k, v)| format!("{wciecie}{}: {}", napis_json(k), dumps_py(v, poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-        }
-    }
-}
-
-enum WpisOdwolania {
-    Json(Value),
-    Nowy { t: f64, powod: String },
-}
-
-fn dumps_wpis(wpis: &WpisOdwolania, poziom: usize) -> String {
-    match wpis {
-        WpisOdwolania::Json(v) => dumps_py(v, poziom),
-        WpisOdwolania::Nowy { t, powod } => {
-            let wciecie = " ".repeat(poziom + 1);
-            let koncowe = " ".repeat(poziom);
-            format!(
-                "{{\n{wciecie}\"t\": {},\n{wciecie}\"powod\": {}\n{koncowe}}}",
-                liczba_json(*t),
-                napis_json(powod)
-            )
-        }
-    }
-}
-
-fn dumps_odwolane(lista: &[(String, WpisOdwolania)]) -> String {
-    if lista.is_empty() {
-        return "{}".to_owned();
-    }
-    let wciecie = " ";
-    let elementy: Vec<String> = lista
-        .iter()
-        .map(|(k, w)| format!("{wciecie}{}: {}", napis_json(k), dumps_wpis(w, 1)))
-        .collect();
-    format!("{{\n{}\n}}", elementy.join(",\n"))
-}
-
-/// `round(x, 3)` z Pythona (poprawnie zaokrąglona liczba dziesiętna z formatowania float).
-fn zaokraglij(x: f64, miejsca: usize) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    format!("{:.*}", miejsca, x).parse::<f64>().unwrap_or(x)
-}
-
-/// `zapisz_odwolanie`: zapis wpisu odwołanego zadania (wzorzec przez plik tymczasowy i `os.replace`).
 pub fn zapisz_odwolanie<E: From<Blad>>(
     dane: &Path,
     karta: &str,
@@ -530,65 +250,27 @@ pub fn zapisz_odwolanie<E: From<Blad>>(
 ) -> Result<(), E> {
     let dane = system::pathlib(dane.as_os_str());
     let plik = sciezka_odwolanych(&dane);
-    let wpisy = odwolane(&dane);
+    let mut wpisy = odwolane(&dane);
     let moment = match teraz {
         Some(t) => t,
         None => czas()?,
     };
     let powod = system::py_split(powod).collect::<Vec<_>>().join(" ");
     let powod: String = powod.chars().take(300).collect();
-    let wpis = WpisOdwolania::Nowy {
-        t: zaokraglij(moment, 3),
-        powod,
-    };
-    let mut lista: Vec<(String, WpisOdwolania)> = wpisy.into_iter().map(|(k, v)| (k, WpisOdwolania::Json(v))).collect();
-    if let Some(pozycja) = lista.iter().position(|(k, _)| k.as_str() == karta) {
-        lista[pozycja].1 = wpis;
-    } else {
-        lista.push((karta.to_owned(), wpis));
+    wpisy.insert(
+        karta.to_owned(),
+        serde_json::json!({"t": zaokraglij(moment, 3), "powod": powod}),
+    );
+    let mut nadmiar = wpisy.len().saturating_sub(500);
+    if nadmiar > 0 {
+        wpisy.retain(|_, _| {
+            let zostaw = nadmiar == 0;
+            nadmiar = nadmiar.saturating_sub(1);
+            zostaw
+        });
     }
-    if lista.len() > 500 {
-        let nadmiar = lista.len() - 500;
-        lista.drain(..nadmiar);
-    }
-    let tekst = dumps_odwolane(&lista);
-    let rodzic = plik.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(rodzic).map_err(|e| E::from(Blad::systemu(e, rodzic)))?;
-    let tymczasowy = plik.with_extension("tmp");
-    let tekst = if cfg!(windows) {
-        tekst.replace('\n', "\r\n")
-    } else {
-        tekst
-    };
-    fs::write(&tymczasowy, tekst.as_bytes()).map_err(|e| E::from(Blad::systemu(e, &tymczasowy)))?;
-    fs::rename(&tymczasowy, &plik).map_err(|e| E::from(Blad::systemu2(e, &tymczasowy, &plik)))?;
-    Ok(())
-}
-
-fn splitlines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut poczatek = 0;
-    let mut iter = s.char_indices().peekable();
-    while let Some((i, z)) = iter.next() {
-        let granica = matches!(
-            z,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if granica {
-            wynik.push(&s[poczatek..i]);
-            let koniec = if z == '\r' && iter.peek().is_some_and(|&(_, n)| n == '\n') {
-                let (j, _) = iter.next().unwrap();
-                j + 1
-            } else {
-                i + z.len_utf8()
-            };
-            poczatek = koniec;
-        }
-    }
-    if poczatek < s.len() {
-        wynik.push(&s[poczatek..]);
-    }
-    wynik
+    let tekst = dumps(&Value::Object(wpisy), false, false, Some(1));
+    przenosne::zapisz_platformowo(&plik, &tekst).map_err(E::from)
 }
 
 fn dopasuj_scope(nazwa: &str) -> Option<(&str, &str)> {
@@ -635,7 +317,7 @@ pub fn scope_kart<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &
         return Ok(Vec::new());
     }
     let mut lista = Vec::new();
-    for linia in splitlines_py(&r.stdout) {
+    for linia in tekst::linie(&r.stdout) {
         if let Some(pierwszy) = system::py_split(linia).next()
             && !system::py_strip(linia).is_empty()
         {
@@ -721,31 +403,6 @@ pub fn zatrzymaj_karte<E, U: Uruchom<E>>(
     }
     let koncowe = if zostaly.is_empty() { Vec::new() } else { zywe!() };
     Ok((scope, koncowe))
-}
-
-fn float_json(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Null | Value::Array(_) | Value::Object(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "float() argument must be a string or a real number, not '{}'",
-                typ_pythona(v)
-            ),
-        )),
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64().ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "float() argument must be a string or a real number, not 'int'",
-            )
-        }),
-        Value::String(s) => float_python(s).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("could not convert string to float: {}", system::repr_napisu(s)),
-            )
-        }),
-    }
 }
 
 /// Zatrzymuje (`systemctl --user stop --no-block`) scope'y zakończonych przebiegów kart.
@@ -846,9 +503,11 @@ where
 
 #[cfg(test)]
 mod testy {
+    use crate::blad::Rodzaj;
     use std::collections::VecDeque;
 
-    use rusqlite::params;
+    use rusqlite::{Connection, params};
+    use std::time::Instant;
 
     use super::*;
     use crate::testowe::Katalog;
@@ -1171,12 +830,10 @@ mod testy {
         // Unicode cyfry w numerze przebiegu (Python \d i int)
         assert_eq!(koniec_przebiegu(&bazy, "t_aa", "١٢"), Some(910.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_aa", "  +12_ "), None);
-        assert_eq!(int_python("  +1_2  "), Some(12));
-        assert_eq!(int_python("١٢"), Some(12));
-        assert_eq!(int_python("1__2"), None);
-        assert_eq!(int_python("_1"), None);
-        assert_eq!(int_python("1_"), None);
-        assert_eq!(int_python(""), None);
+        assert_eq!(koniec_przebiegu(&bazy, "t_aa", "  +1_2  "), Some(910.0));
+        for zly in ["1__2", "_1", "1_", ""] {
+            assert_eq!(koniec_przebiegu(&bazy, "t_aa", zly), None);
+        }
     }
 
     #[test]
@@ -1264,20 +921,6 @@ mod testy {
         assert_eq!(wynik.unwrap(), None);
         assert_eq!(czekania.get(), 0);
         drop(blokada);
-    }
-
-    #[test]
-    fn float_python_jak_w_pythonie() {
-        assert_eq!(float_python(" 1.5 "), Some(1.5));
-        assert_eq!(float_python("1_0"), Some(10.0));
-        assert_eq!(float_python("١٢"), Some(12.0));
-        assert_eq!(float_python("+inf"), Some(f64::INFINITY));
-        assert_eq!(float_python("-Infinity"), Some(f64::NEG_INFINITY));
-        assert!(float_python("nan").unwrap().is_nan());
-        assert_eq!(float_python("1__0"), None);
-        assert_eq!(float_python("1_.5"), None);
-        assert_eq!(float_python(""), None);
-        assert_eq!(float_python("abc"), None);
     }
 
     #[test]
