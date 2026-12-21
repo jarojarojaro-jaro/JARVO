@@ -2508,7 +2508,7 @@ async def update_status():
 
 
 def _blad_update(status: int, kod: str, pl: str, en: str) -> JSONResponse:
-    # `detail` zostaje dla starego widżetu (95-update.js czyta detail), `blad` dla aplikacji
+    # `detail` zostaje dla zgodności, `blad` dla aplikacji
     return JSONResponse({"detail": pl, "blad": {"kod": kod, "komunikat": pl, "komunikat_en": en}}, status_code=status)
 
 

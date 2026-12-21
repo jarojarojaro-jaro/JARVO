@@ -45,10 +45,6 @@ class Wynik:
     wiodace: bool                    # były wiodące wzmianki (UI: „Do: Web · tylko ta wiadomość”)
     ostrzezenia: tuple[str, ...]     # pusta_tresc | nieznany:<w> | zarezerwowane:<w> | srodek:<agent> | wielu:<n> | koordynuje:<a,b>
 
-    def jako_slownik(self) -> dict:
-        return {"adresaci": list(self.adresaci), "bezposrednio": list(self.bezposrednio), "tresc": self.tresc,
-                "wiodace": self.wiodace, "ostrzezenia": list(self.ostrzezenia)}
-
 
 def aliasy_agenta(agent: Mapping) -> list[str]:
     """Złożone aliasy jednego agenta: pole `aliasy` (fleet.json z hqbuild), inaczej uchwyt i nazwa profilu."""
@@ -65,11 +61,6 @@ def mapa_aliasow(agenci: Iterable[Mapping]) -> dict[str, str]:
             if alias not in ZAREZERWOWANE:
                 mapa.setdefault(alias, str(a["name"]))
     return mapa
-
-
-def nazwy_agentow(agenci: Iterable[Mapping]) -> dict[str, str]:
-    """{nazwa profilu: nazwa wyświetlana} (pole `nazwa`, `short` z fleet.json albo nazwa profilu)."""
-    return {str(a["name"]): str(a.get("nazwa") or a.get("short") or a["name"]) for a in agenci}
 
 
 def _nazwa(agent: str, nazwy: Mapping[str, str] | None) -> str:

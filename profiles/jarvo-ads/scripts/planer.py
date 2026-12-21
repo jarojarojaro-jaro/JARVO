@@ -5,7 +5,7 @@
   planer.py test --metryka cpa  --warianty 3 --budzet-dzienny 150 --dni 7 --cpa 40 --roznica 0.3
   planer.py prognoza --budzet 1500 --dni 14 --cpm 20 --ctr 0.012 --cvr 0.04
 
-Założenia (CPM, CTR, CVR) podawaj z konta klienta (ads.py statystyki) albo oznacz jako założenie.
+Założenia (CPM, CTR, CVR) podawaj z eksportu konta klienta albo oznacz jako założenie.
 Liczebność: test dwóch proporcji / dwóch częstości Poissona, alfa 0,05 (dwustronnie), moc 80%.
 Kod wyjścia: 0 = test wykonalny w czasie, 1 = niewykonalny (z rekomendacją), 2 = złe dane. --json dla maszyn.
 """

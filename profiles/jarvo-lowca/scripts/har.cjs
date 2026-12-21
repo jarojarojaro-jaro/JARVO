@@ -26,8 +26,6 @@ function pozycyjne() {
 
 function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const f = '/etc/hermes/agent-browser-executable-path';
-  if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
   throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 

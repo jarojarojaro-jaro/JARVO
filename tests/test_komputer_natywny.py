@@ -1207,27 +1207,6 @@ def test_ster_odpowiada_na_wiele_klientow_naraz(usluga):
     assert wyniki == [True] * 8
 
 
-def test_migracja_z_kontenera_bez_profilu(tmp_path):
-    """J16: z wolumenu jarvo-komputer-dom pobrane pliki (bez programów), dziennik i pauza; profilu nie."""
-    dom = tmp_path / "pulpit"
-    (dom / "Pobrane").mkdir(parents=True)
-    (dom / "Pobrane" / "faktura.pdf").write_bytes(b"%PDF")
-    (dom / "Pobrane" / "instalator.exe").write_bytes(b"MZ")
-    (dom / ".jarvo").mkdir()
-    (dom / ".jarvo" / "dziennik.jsonl").write_text('{"t": "2", "decyzja": "tak"}\n', encoding="utf-8")
-    (dom / ".jarvo" / "dziennik.jsonl.1").write_text('{"t": "1", "decyzja": "czlowiek"}\n', encoding="utf-8")
-    (dom / ".jarvo" / "pauza").write_text('{"kto": "wlasciciel", "powod": ""}\n', encoding="utf-8")
-    (dom / ".config" / "chromium" / "Default").mkdir(parents=True)
-    (dom / ".config" / "chromium" / "Default" / "Cookies").write_bytes(b"x")
-    u = _uklad(tmp_path / "korzen")
-    assert jk.przenies_z_kontenera(u, dom) == {"pobrane": 1, "odrzucone": 1, "dziennik": 2, "pauza": True}
-    k = jk.katalogi(u)
-    assert (k["pobrane"] / "faktura.pdf").is_file() and not (k["pobrane"] / "instalator.exe").exists()
-    assert k["dziennik"].read_text(encoding="utf-8").splitlines()[0] == '{"t": "1", "decyzja": "czlowiek"}'
-    assert not k["profil"].exists()
-    assert jk.przenies_z_kontenera(u, dom) == {"pobrane": 0, "odrzucone": 1, "dziennik": 0, "pauza": False}
-
-
 def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
     """Chrome trzyma raporty awarii w domyślnym katalogu danych mimo --user-data-dir: na Linuksie XDG
     przeglądarki w katalogu Komputera (bez ~/.config, ~/.local/share/pki, ~/.cache/fontconfig), na macOS i Windows

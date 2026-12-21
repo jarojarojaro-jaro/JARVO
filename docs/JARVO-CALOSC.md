@@ -79,8 +79,7 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 
 **Kanał floty to panel Jarvo:** rozmowy z rozmówcami (Jarvo, agenci z nakładki z własną rozmową, sesje omp Kernel
 i Operator przez skrzynkę), raporty rutyn w rozmowie agenta i w kanale „Aktualizacje”. Specjaliści z repo własnej
-rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość). Wiadomość do sesji omp wrzuca też
-ręcznie `profiles/jarvo/scripts/wrzuc_do_kernel.py <id>:<tekst>` (domyślnie Kernel, `--sesja <klucz>` inna).
+rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość).
 Telegram (jeden bot, grupa z tematami na rozmówców) to opcja włączana `JARVO_TELEGRAM=1`:
 [RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq).
 
@@ -164,7 +163,7 @@ Specjalista Ads Managera dla **Meta (FB/IG) i Google**. Planuje kampanie, robi t
 A/B, A/B/C), audytuje konta, optymalizuje i raportuje. Wyniki liczy **statystyką bayesowską**
 (P(best)). 11 skilli: `plan-kampanii`, `plan-testu`, `publikacja-reczna`, `start-kampanii`, `podlacz-konto`,
 `audyt-konta`, `optymalizacja`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
-Skrypty: `ads.py` (klient Skarbca, exit 3 gdy nie podłączony), `planer.py`, `eksperyment.py`, `eksport.py`,
+Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`,
 `paczka.py` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
 **Stan: BEZ kluczy, z wyboru.** Agent przygotowuje kampanię, właściciel ją publikuje. Sejf na tokeny (Skarbiec) odłożony — patrz §10.
 

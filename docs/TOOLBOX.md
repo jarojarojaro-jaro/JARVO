@@ -164,7 +164,6 @@ Odrzucone: ComfyUI self-host (GPL-3.0, wymaga GPU; generowanie idzie przez API),
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | Skarbiec (`jarvo-skarbiec`, własny) | tokeny Meta/Google, polityka budżetu, koperty i kody zgody; agent nie ma tokenów | MIT | n/d | sidecar (**w planie, jeszcze nie zbudowany**: brak usługi w `infra/docker-compose.yml`) |
-| `ads.py` | jedyne wejście do kont reklamowych przez Skarbiec; bez niego kod wyjścia 3 | własny kod | n/d | skrypt |
 | `eksport.py`, `planer.py`, `eksperyment.py` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
 
 Bez Skarbca agent pracuje na eksportach CSV. Wydatki tylko na poziomie A2, w kopercie zatwierdzonej kodem ([ADS.md](ADS.md)).
@@ -228,7 +227,7 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 | sterownik ekranu w Komputerze (AT-SPI, zrzuty, wejście w tle); telemetria i aktualizacje wyłączone, suma SHA-256 w `vendor/zrodla.yaml` | MIT | 2026-10 | binarka w obrazie `jarvo-komputer` |
 | wtyczka `jarvo-komputer` (`komputer/plugin`) | narzędzie `komputer`: `stan` (czy Komputer działa, pauza, kto steruje), `dziennik` (ostatnie działania bez treści), `oddaj` (prośba do właściciela jako pauza z powodem); natywnie strony przez bramkę i wejście z twardymi zasadami: `idz` (navigate), `patrz` (drzewo z numerami), `kroki` (run_steps: do 20 działań, każdy krok oceniony), `czekaj` (wait_for do 30 s); wznowić nie umie | własny kod (MIT) | n/d | wtyczka Hermesa, healthcheck `komputer/plugin/__init__.py stan` (opcjonalny) |
 | [Pandoc](https://github.com/jgm/pandoc) | konwersje dokumentów (MD ↔ DOCX ↔ PDF ↔ HTML), skill `dokumenty` | GPL-2.0 | 2026-09 | CLI |
-| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`to_pdf.py`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
+| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`konwertuj.py`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
 | [LibreOffice](https://www.libreoffice.org) | XLSX/PPTX/DOC → PDF (dodatek `office`) | MPL-2.0 | 2026-09 | CLI |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) | OCR skanów | MPL-2.0 | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) | operacje na PDF (łączenie, naprawa) | Apache-2.0 | 2026-09 | CLI |
@@ -237,7 +236,7 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 Ekran: stałe zgody na działania w tle (`cua:<działanie>:background`) i na działania wejścia na wierzchu w aktywnym
 oknie (`cua:<działanie>:foreground`); okno na wierzch zatwierdza człowiek. Szczegóły: [KOMPUTER.md](KOMPUTER.md).
 
-Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py`, PDF robi `to_pdf.py` (oba w `profiles/jarvo/scripts/`),
+Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py` (w `profiles/jarvo/scripts/`), PDF robi `konwertuj.py` (wspólny skill `konwersja-plikow`),
 listę do wyboru sprawdza `lista-wyboru/scripts/lista.py` (plan, model raz na sklep, kategorie, źródła, linki zapytaniem
 jak przeglądarka, wynik ze stemplem); wtyczka Hermesa `document-reader` czyta dokumenty.
 

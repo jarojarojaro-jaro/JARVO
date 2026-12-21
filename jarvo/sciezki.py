@@ -127,11 +127,6 @@ class Uklad:
         return self.program / "bin-floty"
 
     @property
-    def bin_wlasciciela(self) -> Path:
-        """Katalog z poleceniem `jarvo` w PATH właściciela (Windows: jarvo.cmd; macOS i Linux: ~/.local/bin)."""
-        return self.root / "bin" if WINDOWS else Path.home() / ".local" / "bin"
-
-    @property
     def nakladka_domyslna(self) -> Path:
         """<root>/nakladka: miejsce nakładki prywatnej (klon prywatnego repo agentów), gdy nie ma JARVO_NAKLADKA."""
         return self.root / "nakladka"

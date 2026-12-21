@@ -219,7 +219,6 @@ def uklad_z_argumentow(args: argparse.Namespace) -> Uklad:
     if args.dane:
         dane = sciezka_ukladu(args.dane, system, "dane")
     elif system == system_tego_komputera():
-        sys.path.insert(0, str(fl.REPO_ROOT))
         from jarvo import sciezki            # katalogi tej instalacji (JARVO_ROOT, %LOCALAPPDATA%\Jarvo, ~/.jarvo…)
         try:
             dane = sciezka_ukladu(sciezki.uklad().dane, system, "dane")

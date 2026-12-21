@@ -113,7 +113,7 @@ z rejestru ich nie ma, więc z `rembg`, `media`, `office`, `docling` albo `manim
 | `mgaudio` | Wideograf: muzyka i efekty pisane kodem pod obraz (`muzyka.py`, mgaudio z mg-styles-15); w `instaluj wszystko` tylko z tym dodatkiem, osobno `narzedzia.py instaluj mgaudio` bez przebudowy obrazu (Wideograf instaluje go sam, gdy film potrzebuje muzyki pod obraz) | ~450 MB w `/opt/data` |
 
 Co zmieniliśmy względem pierwszej wersji (9,5 GB obrazu, sidecary 5 GB, limit 10 GB RAM):
-- **Gotenberg** (LibreOffice + Chromium w osobnym kontenerze, 1,7 GB) → `to_pdf.py`: pandoc + Chromium z obrazu;
+- **Gotenberg** (LibreOffice + Chromium w osobnym kontenerze, 1,7 GB) → `konwertuj.py`: pandoc + Chromium z obrazu;
   LibreOffice tylko jako dodatek `office`.
 - **Crawl4AI** (drugi Chromium + Python, ~3 GB obrazu, do 3 GB RAM) → trafilatura (`extract.py`), `web_extract`
   Hermesa i `browser_exec` na jednym wspólnym Chromium.
@@ -158,7 +158,7 @@ Rekomendacje:
 | `jarvo-hermes` | agent, gateway, wszystkie profile, dashboard (hasło) | MIT | ✅ w compose |
 | `searxng` (+ `valkey`) | darmowa metawyszukiwarka (JSON) dla Sherlocka i Jarva | AGPL-3.0 | ✅ w compose |
 | ~~`crawl4ai`~~ | zastąpiony: trafilatura + Lightpanda w obrazie (bez stałego kontenera) | | ❌ usunięty (RAM) |
-| ~~`gotenberg`~~ | zastąpiony: `to_pdf.py` (pandoc + Chromium, LibreOffice jako dodatek) | | ❌ usunięty (RAM) |
+| ~~`gotenberg`~~ | zastąpiony: `konwertuj.py` (pandoc + Chromium, LibreOffice jako dodatek) | | ❌ usunięty (RAM) |
 | `uptime-kuma` | healthchecki i alerty | MIT | ✅ profil `monitoring` |
 | `beszel` (+ agent) | CPU/RAM/dysk, alerty | MIT | ✅ profil `monitoring` |
 | `android` (Redroid) / `android-emulator` (emulator Google, KVM) + `android-ekran` (ws-scrcpy) | telefon testowy Twórcy aplikacji: adb w sieci floty, ekran w HQ przez proxy `:9122` z tokenem | Apache-2.0 / MIT / MIT | ✅ profile `android` i `android-kvm` (`jarvo android on`) |

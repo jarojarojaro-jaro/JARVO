@@ -13,7 +13,7 @@ alias zasłoniłby polecenie jarvo, H14; katalog <profil>/home dla terminal.home
 nie zakładamy, bo zmieniłby HOME agentów) i `--bez-sekretow`, gdy sekrety są od razu w .env w <dane>.
 
 Kroki (numeracja jak w install-fleet.sh):
-  1.  migracja TARS → Jarvo (scripts/migrate_jarvo.py container), profile usuniętych agentów (USUNIETE_PROFILE,
+  1.  profile usuniętych agentów (USUNIETE_PROFILE,
       np. jarvo-operator po 2026-11-14) przeniesione do <dane>/profiles/.usuniete/<agent>-<RRRR-MM-DD> (nazwa z kropką:
       Hermes nie widzi jej jako profilu; dane zostają, nic nie kasujemy), katalogi floty, szablony wiedzy (INDEX.md
       misji, USER.md, brands/_szablon),
@@ -54,7 +54,7 @@ Polecenia Hermesa: `<python venvu Hermesa> -P -m hermes_cli.main -p default …`
 polecenia do innego profilu, a -P nie wpuszcza do sys.path katalogu bieżącego. Skrypty pomocnicze (S08) działają
 w tym procesie, więc skrypt uruchamiamy Pythonem Hermesa (share_keys czyta katalog zmiennych Hermesa); ich zapis
 YAML idzie na czas wywołania przez _zapis_yaml_lf (LF na każdym systemie, zapis tylko przy zmianie treści).
-wiedza.py i migrate_jarvo.py idą jako osobne procesy. Bez bash, sed, diff, cp i ln: filecmp, shutil, hashlib.
+wiedza.py idzie jako osobny proces. Bez bash, sed, diff, cp i ln: filecmp, shutil, hashlib.
 Każda linia logu (także wyjście Hermesa i ślad błędu) przechodzi przez maskowanie znanych sekretów z plików .env.
 Drugi przebieg niczego nie zmienia (sprawdzone na Windows 11 z Hermesem f97608f: 10 profili, puste `zmiany`, bez
 restartu), poza historią skarbca (LOG.md, git, indeks wiedza.db) i znacznikami czasu, które Hermes stawia przy każdym
@@ -612,7 +612,6 @@ class Flota:
         self.sprawdz()
         for plik in [self.dane / ".env", *sorted((self.dane / "profiles").glob("*/.env"))]:
             self.log.z_pliku(plik)
-        self.migracja()
         self.usun_stare_profile()
         self.katalogi()
         self.profil_hosta()
@@ -653,20 +652,6 @@ class Flota:
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BladFloty(f"{build_json}: nie rozumiem listy agentów ({e}); zbuduj flotę ponownie.") from None
         self.dane.mkdir(parents=True, exist_ok=True)
-
-    def launcher_hermesa(self) -> str:
-        """Polecenie `hermes` venvu Hermesa (migrate_jarvo.py przyjmuje jeden program): obok jego Pythona
-        (Scripts\\hermes.exe, bin/hermes), a bez niego goła nazwa jak w install-fleet.sh."""
-        return shutil.which("hermes", path=str(Path(self.hermes_python).parent)) or "hermes"
-
-    def migracja(self) -> None:
-        """Dane i profile sprzed zmiany nazwy (TARS → Jarvo); sesje i pamięć przechodzą z profilem."""
-        kod, linie = self.uruchom([sys.executable, SKRYPTY / "migrate_jarvo.py", "container", "--data", self.dane,
-                                   "--hermes", self.launcher_hermesa()], wciecie="  ")
-        if kod:
-            self.uwaga("migracja Jarvo z ostrzeżeniami (patrz wyżej)")
-        elif linie:
-            self.zmiana("migracja TARS → Jarvo")
 
     def usun_stare_profile(self) -> None:
         """Profil agenta usuniętego z floty (USUNIETE_PROFILE) przenosimy do <dane>/profiles/.usuniete/<agent>-<data>

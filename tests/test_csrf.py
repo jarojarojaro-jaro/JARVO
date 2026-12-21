@@ -139,15 +139,19 @@ def _sprawdz_router(api, nazwa):
     obce = [f"{type(t).__name__} {getattr(t, 'path', '?')}" for t in api.router.routes
             if not isinstance(t, api.ochrona.Trasa) and getattr(t, "path", None) not in WEBSOCKETY.get(nazwa, ())]
     assert not obce, f"{nazwa}: trasy spoza ochrona.Trasa: {obce}"
+    def _ma_ochrone(route) -> bool:
+        return any(getattr(d, "call", None) is api.ochrona.wymagaj_zapisu
+                   for d in getattr(getattr(route, "dependant", None), "dependencies", []))
+
     zapis = [t for t in _trasy(api.router) if set(t.methods) & api.ochrona.METODY_ZAPISU]
     assert zapis, f"{nazwa}: brak tras zapisu"
-    bez = [f"{sorted(t.methods)} {t.path}" for t in zapis if not api.ochrona.ma_ochrone(t)]
+    bez = [f"{sorted(t.methods)} {t.path}" for t in zapis if not _ma_ochrone(t)]
     assert not bez, f"{nazwa}: trasy zapisu bez ochrony: {bez}"
     # odczyt bez ochrony (GET nie zmienia stanu) i bez metod spoza listy
     for t in _trasy(api.router):
         assert set(t.methods) <= {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}, t.path
         if not set(t.methods) & api.ochrona.METODY_ZAPISU:
-            assert not api.ochrona.ma_ochrone(t), t.path
+            assert not _ma_ochrone(t), t.path
     return zapis
 
 

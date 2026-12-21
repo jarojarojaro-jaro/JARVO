@@ -27,7 +27,7 @@ i linki tylko z zakresu marki, notatki tylko w `brands/<marka>/` albo `agenci/<a
 Uruchomienie: nadzorca Jarva co minutę (natywnie), a w bramie bez nadzorcy (VPS) hak wtyczki na tik dyspozytora
 kanbana (przy szkicach: najnowszy ≥ 5 min albo najstarszy ≥ 15 min; co noc, także nadrabiane po uśpieniu), przycisk
 w zakładce Wiedza i `jarvo wiedza kompiluj` (jarvo/wiedza_cli.py) wołają ten plik Pythonem z venvu Hermesa, bez basha
-(na Windows bash z Pythona to WSL). Ręcznie w kontenerze: scripts/wiedza-kompiluj.sh [--na-sucho] [--limit N].
+(na Windows bash z Pythona to WSL). Ręcznie w kontenerze: python3 wiedza/kompilacja.py [--na-sucho] [--limit N].
 Model: zadanie pomocnicze Hermesa `jarvo_wiedza` (auxiliary.jarvo_wiedza.model, poziom frontier) w HERMES_HOME profilu
 `--profil` (domyślnie jarvo: gdy HERMES_HOME to katalog danych, main() przestawia go na <dane>/profiles/jarvo); kod
 Hermesa z HERMES_SRC (domyślnie /opt/hermes w kontenerze). Testy podstawiają funkcję modelu.
@@ -1205,7 +1205,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     + (["--json"] if a.json else [])
                 return subprocess.run(argv_jarvo, env=env).returncode
             print(f"✗ brak dostępu do modelu Hermesa ({e}); uruchom `jarvo wiedza kompiluj` (Python z venvu Hermesa, "
-                  "HERMES_HOME profilu jarvo; w kontenerze scripts/wiedza-kompiluj.sh) albo użyj --na-sucho", file=sys.stderr)
+                  "HERMES_HOME profilu jarvo) albo użyj --na-sucho", file=sys.stderr)
             return 2
     r = Kompilacja(sk, model, limit_szkicow=a.limit, na_sucho=a.na_sucho).uruchom()
     if a.json:

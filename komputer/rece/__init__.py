@@ -76,7 +76,6 @@ ZAKAZANE_NARZEDZIA = (
 # set_config tylko z tym kluczem i wartością z profilu (Hermes: computer_use.max_image_dimension)
 KONFIGURACJA = {"max_image_dimension": 1456}
 
-CZAS_DOMYSLNY = 30 * 60                 # s
 CZAS_MIN = 60
 CZAS_MAKS = 8 * 60 * 60                 # sterownik przyjmuje do 24 h; na ekranie właściciela najwyżej 8 h
 BEZCZYNNOSC = 10 * 60                   # idle_timeout sterownika: bez działań przez 10 min ręce gasną same

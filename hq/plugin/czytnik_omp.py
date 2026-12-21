@@ -88,12 +88,6 @@ def bloki_obwiedni(tekst: str) -> list[dict]:
     return bloki
 
 
-def bez_obwiedni(tekst: str) -> tuple[str, str]:
-    """(źródło pierwszego bloku, tekst bloków) dla wiadomości skrzynki; bez nagłówków = (terminal, tekst)."""
-    bloki = bloki_obwiedni(tekst)
-    return (bloki[0]["zrodlo"] if bloki else "terminal"), "\n\n".join(b["tekst"] for b in bloki)
-
-
 # co krok robi, jedną linią z argumentów (sesje omp, np. Kernel, nie podają intencji): polecenie, plik, wzorzec…
 _OPIS_ARGUMENTOW = ("command", "path", "pattern", "query", "url", "title", "task", "name", "language")
 

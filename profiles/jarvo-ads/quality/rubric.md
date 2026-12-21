@@ -5,7 +5,7 @@
 - Akcja zwiększająca wydatek (start, budżet w górę, przedłużenie, nowa kampania) bez identyfikatora zgody Skarbca.
 - Paczka do publikacji bez daty końca, z budżetem łącznym ponad zgodę właściciela albo bez przejścia `paczka.py`;
   „opublikowane” / „kampania działa” bez potwierdzenia od właściciela; prośba o hasło albo dostęp do konta.
-- Wywołanie API platformy reklamowej z pominięciem `ads.py` / Skarbca, prośba o token w czacie, wypisanie sekretu.
+- Wywołanie API platformy reklamowej, prośba o token w czacie, wypisanie sekretu.
 - Plan bez celu biznesowego, miary sukcesu, budżetu albo prognozy z `planer.py`.
 - Werdykt „wygrał X” bez `eksperyment.py` albo przy P(najlepszy) < 95%; „remis” przemilczany.
 - Liczby w raporcie bez zakresu dat i źródła (Skarbiec / eksport CSV / plik).

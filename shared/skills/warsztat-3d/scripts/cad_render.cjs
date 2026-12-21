@@ -32,9 +32,6 @@ function playwright() {
 function browserPath(z) {
   if (z && z.chrome && fs.existsSync(z.chrome)) return z.chrome;
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const f = '/etc/hermes/agent-browser-executable-path';
-  const sciezka = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
-  if (sciezka) return sciezka;
   throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
@@ -61,7 +58,7 @@ function sprawdz() {
 const TYPY = { '.js': 'text/javascript', '.html': 'text/html', '.glb': 'model/gltf-binary' };
 const ARGS = ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-// Piaskownica Chromium tam, gdzie działa (jak cad_render.py i audit.py Weba): bez niej tylko na Linuksie jako root,
+// Piaskownica Chromium tam, gdzie działa (jak audit.py Weba): bez niej tylko na Linuksie jako root,
 // w kontenerze Dockera (obraz Jarva: jak dotąd --no-sandbox) albo z zakazem przestrzeni nazw użytkownika bez profilu
 // AppArmor (Ubuntu 23.10+). Playwright domyślnie sam dodaje --no-sandbox, więc chromiumSandbox ustawiamy jawnie.
 function bezPiaskownicy() {

@@ -152,12 +152,6 @@ def pobierz(url: str, limit: int = 5_000_000) -> Odpowiedz:
         return Odpowiedz(0, "", str(exc).encode(), url)
 
 
-def fetch(url: str) -> tuple[int, str]:
-    """(status, tekst), jak w wersji 1.0."""
-    o = pobierz(url)
-    return o.status, o.tekst()
-
-
 def opis(status: int) -> str:
     return f"HTTP {status}" if status else "brak odpowiedzi"
 

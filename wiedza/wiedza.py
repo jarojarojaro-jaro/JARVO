@@ -1947,17 +1947,12 @@ def tekst_wektora(tytul: str, streszczenie: str, tresc: str) -> str:
 
 def wektor_do_bajtow(v) -> bytes:
     """float32 little-endian (ten sam układ na każdym systemie i w odpowiedzi usługi)."""
-    a = array.array("f", v)
-    if sys.byteorder == "big":
-        a.byteswap()
-    return a.tobytes()
+    return array.array("f", v).tobytes()
 
 
 def wektor_z_bajtow(b: bytes) -> array.array:
     a = array.array("f")
     a.frombytes(b[:len(b) - len(b) % 4])
-    if sys.byteorder == "big":
-        a.byteswap()
     return a
 
 

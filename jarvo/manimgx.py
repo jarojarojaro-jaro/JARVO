@@ -347,10 +347,6 @@ def _zapisz(cel: Path, tresc: bytes, tryb: int) -> bool:
     return True
 
 
-def tresc_programu(python: Path, *, windows: bool = WINDOWS) -> bytes:
-    return program(python, Path(__file__).read_bytes(), windows=windows, opis=NAGLOWEK_SH)
-
-
 def zainstaluj(bin_floty: Path, python: Path) -> list[Path]:
     """Program `manimgx` (Windows: manimgx.exe) w bin-floty dla Pythona `python` z instalacji (python313, bez venvu).
     Zwraca zmienione pliki; ta sama treść = bez zapisu (drugi przebieg instalacji niczego nie zmienia)."""

@@ -1305,7 +1305,6 @@ def kontrola_osi(os_: dict, cel: tuple[float, float] | None) -> list[str]:
 def zloz_lektor(mowy_pliki: list[Path], kawalki: list[dict], dlugosc: float, out: Path) -> None:
     """Wycinki mowy wklejone w swoje chwile osi, cisza między nimi: jeden plik, dokładnie co do próbki."""
     import array
-    import subprocess
     import wave
     bufor = array.array("h", bytes(2 * int(round(dlugosc * SR_LEKTORA))))
     for plik, k in zip(mowy_pliki, kawalki):

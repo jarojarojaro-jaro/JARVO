@@ -118,8 +118,7 @@ Jakości pilnuje sam specjalista (swoja lista DoD i rubryka `quality/rubric.md`)
 uruchomienia modelu:
 1. wtyczka `jarvo-wiedza` przy `kanban_complete` na własnej karcie sprawdza dziury w `out/`, `out/zrodla.json` u Sherlocka,
    niepuste i istniejące `artifacts` oraz `dod_check`,
-2. linter kontraktu `kontrakt.py` potrafi bez modelu sprawdzić sekcje karty, artefakty i `dod_check` z przebiegu `completed`,
-3. zamknięta karta budzi Jarva zdarzeniem `completed`, a Jarvo odbiera wynik i przekazuje go właścicielowi.
+2. zamknięta karta budzi Jarva zdarzeniem `completed`, a Jarvo odbiera wynik i przekazuje go właścicielowi.
 
 ### 3.5 Zamknięcie misji
 

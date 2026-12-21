@@ -197,12 +197,6 @@ def skanuj_ladowanie(u: Uklad, start: float, *, strefa: dt.tzinfo | None = None)
     return braki, niepelne
 
 
-def niezaladowane(u: Uklad, start: float) -> list[tuple[str, str]]:
-    """(profil, wtyczka), których ładowanie nie powiodło się w `logs/errors.log(.1)` hosta i aktywnych profili
-    od `start` (epoka)."""
-    return skanuj_ladowanie(u, start)[0]
-
-
 def sprawdzenie_ladowania(u: Uklad, *, start: float | None = ..., pid: int | None = None) -> dict:
     """Jeden wiersz doctora: błędy ładowania wtyczek Jarva od startu działającej bramy.
     Zwraca najwyżej `uwaga` (nigdy `blad`), bo `errors.log` jest wspólny z innymi wywołaniami Hermesa; log, który

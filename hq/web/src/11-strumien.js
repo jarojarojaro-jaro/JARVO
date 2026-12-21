@@ -102,8 +102,7 @@ class ZrodloFetch {
 const Strumien = (() => {
   const ZDARZENIA = ["hello", "reset", "kursor", "koniec", "watek.zmiana", "watek.usuniety", "watek.wpis", "watek.os", "przebieg.stan",
     "przebieg.delta", "przebieg.komentarz", "przebieg.krokd", "przebieg.narzedzie", "przebieg.podagent", "przebieg.zgoda",
-    "przebieg.postep", "przebieg.koniec", "przebieg.nadzor", "karta.zmiana", "decyzje.zmiana", "flota.stan", "lista.zmiana", "sesja.os",
-    "misje.zmiana", "aktualizacja", "agenci.zmiana", "efekty.zmiana",
+    "przebieg.postep", "przebieg.koniec", "aktualizacja", "agenci.zmiana",
     // centrum: stan rozmówcy co 2 s bez odpytywania (pracuje, czeka, terminal, kolejka…), lista i lustro do Telegrama
     "rozmowca.stan", "rozmowcy.lista", "przebieg.lustro",
     // podagenci sesji omp rozmówcy tylko przy zmianie ({klucz, podagenci, at}, 37-podagenci.js)

@@ -769,10 +769,6 @@ def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple]) -> str:
     return "\n".join(l for glowa, tresc in sekcje for l in ([glowa] if glowa else []) + tresc)
 
 
-def _orzeczenia_z_pliku(sk, rel: str) -> List[str]:
-    return _lib().linie_orzeczen(sk, rel)
-
-
 _ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
 
 
@@ -784,10 +780,6 @@ def _bez_zrodla(linia: str) -> str:
 
 def _rdzen(tekst: str) -> str:
     return " ".join(re.findall(r"\w+", _bez_ogonkow(tekst)))
-
-
-def _uchylenia(linie: List[str]) -> Dict[str, List[str]]:
-    return _lib().uchylenia_orzeczen(linie)
 
 
 _ZGLOSZONE_LIMITY: set = set()           # (plik, ile ponad limit): ostrzeżenie w logu raz na proces, nie co turę

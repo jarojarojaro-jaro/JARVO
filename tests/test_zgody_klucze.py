@@ -446,15 +446,33 @@ def test_czas_maskowania_200_kb_150_wartosci(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ zgodność list
 
+PRZYKLADY_POUFNE = (
+    "/home/x/.ssh/id_ed25519", "/home/x/.ssh/klucz-serwera", "/home/x/.config/gh/hosts.yml", "/home/x/.secrets/x",
+    "/home/x/deploy3/a.txt", "/home/x/.phoneuse/body_token", "/home/x/.phoneuse/cialo.env", "/home/x/.android/adbkey",
+    "/home/x/.vnc/passwd", "/home/x/.agy-konta/konto.json", "/home/x/.local/share/keyrings/login.keyring",
+    "/home/x/.grok/auth.json", "/home/x/.gnupg/private-keys-v1.d/a.key", "/p/.env", "/p/.env.local", "/p/prod.env",
+    "/p/auth.json", "/p/x.token", "/p/cert.pem", "/p/server.key", "/p/app.jks", "/p/release.keystore", "/p/c.p12",
+    "/p/.netrc", "/p/.git-credentials", "/p/credentials.json", "/p/.aws/credentials", "/d/jarvo/konfig/github-token",
+    "/d/jarvo/konfig/jarvo.env", "/d/jarvo/konfig/numes-konta/third.env", "/d/jarvo/konfig/panel-siec.sekret",
+    "/d/profiles/jarvo/.env", "/d/profiles/jarvo/auth.json", "/d/profiles/jarvo/state.db",
+    "/d/jarvo/komputer/profil/Default/Cookies", "/d/jarvo/komputer/profil/Default/Login Data", "/proc/123/environ",
+)
+PRZYKLADY_JAWNE = (
+    "/home/x/.ssh/config", "/home/x/.ssh/id_ed25519.pub", "/home/x/.ssh/known_hosts", "/home/x/.phoneuse/README.md",
+    "/p/.env.example", "/p/docs/environment.md", "/p/README.md", "/p/.venv/bin/python", "/d/jarvo/konfig/sesje.json",
+    "/d/jarvo/konfig/mozg.json", "/p/src/token.py", "/p/klucze.md",
+)
+
+
 def test_lista_miejsc_poufnych_zgodna_z_panelem():
     """Jedna lista w klucze.py; panel (hq/plugin/ochrona.py: poufny_krok) rozpoznaje każdy przykład poufny."""
     m = K.Miejsca(["/home/x"], ["/d/jarvo/konfig"])
-    for p in K.PRZYKLADY_POUFNE:
+    for p in PRZYKLADY_POUFNE:
         assert m.poufna(p), p
-    for p in K.PRZYKLADY_JAWNE:
+    for p in PRZYKLADY_JAWNE:
         assert not m.poufna(p), p
     ochrona = load_script("hq/plugin/ochrona.py", "jarvo_test_klucze_ochrona")
-    for p in K.PRZYKLADY_POUFNE:
+    for p in PRZYKLADY_POUFNE:
         assert ochrona.poufny_krok(p), p
     for p in ("/home/x/.ssh/config", "/home/x/.ssh/id_ed25519.pub", "/p/docs/environment.md", "/p/README.md",
               "/p/.venv/bin/python", "/p/src/token.py"):
@@ -463,7 +481,7 @@ def test_lista_miejsc_poufnych_zgodna_z_panelem():
 
 def test_sekrety_to_kopia_wzorcow_komputera():
     zasady = load_script("infra/komputer/zasady.py", "jarvo_test_klucze_zasady")
-    assert K.SEKRETY.pattern == zasady.SEKRETY.pattern
+    assert "|".join(K._WZORY_SEKRETOW) == zasady.SEKRETY.pattern
 
 
 def test_rejestracja_maskowania():

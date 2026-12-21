@@ -57,7 +57,7 @@ def _kolumny(conn, tabela):
 def test_migracja_1_ma_pelny_schemat(db):
     c = sqlite3.connect(db.sciezka)
     tabele = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {"watki", "czlonkowie", "sesje", "wpisy", "przebiegi", "przekazy", "karty", "blokady_kart", "meta",
+    assert {"watki", "czlonkowie", "sesje", "wpisy", "przebiegi", "karty", "meta",
             "migracje"} <= tabele
     assert {"koordynator", "kanal", "ostatni_agenci", "tytul_szukaj", "nieprzeczytane"} <= _kolumny(c, "watki")
     assert {"rola", "tury", "odczyt_id", "widzial_at", "sesja_tip"} <= _kolumny(c, "czlonkowie")
@@ -65,10 +65,9 @@ def test_migracja_1_ma_pelny_schemat(db):
     assert {"lancuch_id", "lancuch_zrodlo", "hop", "przekaz_z", "nadzorowany", "nadzor_stan", "nadzor_przez",
             "nadzor_zgoda", "nadzor_zgoda_przez", "nadzor_dla", "zrodlo", "rola", "user_msg_id", "cialo_sha",
             "payload_sha", "idem", "ponowienie_z", "dopisany_do", "stop_lokalny"} <= _kolumny(c, "przebiegi")
-    assert {"klucz", "akcja", "spoznione", "z_przebiegu", "przebieg_id"} <= _kolumny(c, "przekazy")
     indeksy = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {"watki_lista", "sesje_watek", "wpisy_czas", "przebiegi_aktywne", "przebiegi_watek", "przebiegi_sha",
-            "przebiegi_lancuch", "przebiegi_nadzor", "karty_watek"} <= indeksy
+            "przebiegi_lancuch", "karty_watek"} <= indeksy
     assert c.execute("PRAGMA user_version").fetchone()[0] == len(rz.MIGRACJE)
     assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert [r[0] for r in c.execute("SELECT wersja FROM migracje")] == list(range(1, len(rz.MIGRACJE) + 1))
@@ -317,11 +316,8 @@ def test_przebiegi(db, zegar):
                           przekaz_z=p["id"])
     assert [x["id"] for x in db.przebiegi_aktywne()] == [p["id"], d["id"]]
     assert [x["id"] for x in db.przebiegi_lancucha(e["id"])] == [p["id"], d["id"]]
-    nasze = db.nasze_wiersze(w["id"])
-    assert set(nasze) == {p["id"]} and nasze[p["id"]]["payload_sha"] == "abc" and nasze[p["id"]]["aktywny"]
-    db.zmien_przebieg(p["id"], stan="gotowe", zakonczony_at=zegar(), nadzor_stan="czeka")
+    db.zmien_przebieg(p["id"], stan="gotowe", zakonczony_at=zegar())
     assert [x["id"] for x in db.przebiegi_watku(w["id"], aktywne=True)] == [d["id"]]
-    assert [x["id"] for x in db.do_nadzoru(w["id"])] == [p["id"]]
     with pytest.raises(ValueError):
         db.dodaj_przebieg(watek_id=w["id"], agent="x")                       # bez łańcucha
     with pytest.raises(ValueError):
@@ -353,26 +349,12 @@ def test_aktywne_przebiegi_czytane_indeksem_a_nie_skanem_historii(db):
         assert "SCAN przebiegi" not in plan, (q, plan)
 
 
-def test_przekaz_idempotentny(db):
+def test_karty_meta(db):
     w = db.utworz_watek()
-    k = "jarvo:s1:call_1"
-    a = db.dodaj_przekaz(klucz=k, watek_id=w["id"], akcja="przekaz", od_agenta="jarvo", do_agenta="jarvo-web",
-                         tresc="popraw", stan="przyjety", pliki=["/opt/data/a.txt"])
-    b = db.dodaj_przekaz(klucz=k, watek_id=w["id"], akcja="przekaz", od_agenta="jarvo", tresc="inna",
-                         stan="odrzucony")
-    assert a == b and a["pliki"] == ["/opt/data/a.txt"] and a["spoznione"] is False
-    with pytest.raises(ValueError):
-        db.dodaj_przekaz(watek_id=w["id"])
-
-
-def test_karty_blokady_meta(db):
-    w = db.utworz_watek()
-    assert db.przypnij_karte("t_1", w["id"], "jarvo-web") is True
-    assert db.przypnij_karte("t_1", w["id"], "jarvo-web") is False
-    db.zmien_karte("t_1", stan="running")
+    with db._tx() as c:
+        c.execute("INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at, ostatni_stan) VALUES (?, ?, ?, ?, ?)",
+                  ("t_1", w["id"], "jarvo-web", db.zegar(), "running"))
     assert db.karty_watku(w["id"])[0]["ostatni_stan"] == "running"
-    assert db.zablokuj_karte("t_1", "watek_usuniety") is True
-    assert db.zablokuj_karte("t_1", "watek_usuniety") is False
     assert db.meta("kanban_event_id", "0") == "0"
     db.ustaw_meta("kanban_event_id", 12)
     db.ustaw_meta("kanban_event_id", 13)
@@ -386,7 +368,9 @@ def test_usun_na_stale_zostawia_nagrobki(db):
     db.ustaw_sesje(w["id"], "jarvo-web", "s1", przypieta=True)
     e = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="x")
     db.dodaj_przebieg(watek_id=w["id"], wpis_id=e["id"], agent="jarvo-web")
-    db.przypnij_karte("t_1", w["id"], "jarvo-web")
+    with db._tx() as c:
+        c.execute("INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at) VALUES (?, ?, ?, ?)",
+                  ("t_1", w["id"], "jarvo-web", db.zegar()))
     sesje = db.usun(w["id"], trwale=True)
     assert [s["sesja_id"] for s in sesje] == ["s1"]
     assert db.watek(w["id"]) is None and db.wpisy(w["id"]) == [] and db.przebiegi_watku(w["id"]) == []
@@ -402,9 +386,6 @@ def test_sprzataj(db, zegar):
     e = db.dodaj_wpis(swiezy["id"], rodzaj="wlasciciel", tekst="x")
     p = db.dodaj_przebieg(watek_id=swiezy["id"], wpis_id=e["id"], agent="jarvo-web", payload={"prosba": "x"})
     db.zmien_przebieg(p["id"], stan="gotowe", zakonczony_at=zegar())
-    db.przypnij_karte("t_done", swiezy["id"], "jarvo-web")
-    db.zmien_karte("t_done", stan="done")
-    db.zablokuj_karte("t_done", "watek_usuniety")
     db.usun(stary["id"])
     zegar.plus(29 * 86400)
     db.usun(swiezy["id"])
@@ -414,7 +395,6 @@ def test_sprzataj(db, zegar):
     wynik = db.sprzataj()
     assert wynik["usuniete"] == [stary["id"]] and wynik["do_odpiecia"] == [{"agent": "jarvo-web", "sesja_id": "s-stara"}]
     assert db.watek(swiezy["id"]) is not None
-    assert db._conn.execute("SELECT count(*) FROM blokady_kart").fetchone()[0] == 0
     zegar.plus(60 * 86400)
     db.przywroc(swiezy["id"])
     assert db.sprzataj()["payload_wyzerowane"] == 1 and db.przebieg(p["id"])["payload"] is None

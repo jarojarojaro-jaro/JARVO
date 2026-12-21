@@ -178,7 +178,6 @@ Object.assign(api, {
     zgoda: (id, wybor, requestId) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/zgoda`, { wybor, request_id: requestId }),
     dopisz: (id, tekst, klucz) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/dopisz`, { tekst, klucz }, { ponawiaj: !!klucz }),
     ponow: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/ponow`),
-    nadzor: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/nadzor`),
   },
   // komendy po „/” (komendy.py): katalog rozmowy {zaplecze, agent, nazwa, komendy} i wykonanie {wynik, wpis}
   komendy: {
@@ -190,16 +189,8 @@ Object.assign(api, {
     stan: (ids) => zadanie("GET", `/karty${zapytanieUrl({ id: (ids || []).join(",") })}`),
     wez: (id) => zadanie("GET", `/karty/${kodujUrl(id)}`),
   },
-  // trasy z kolejnych etapów (§6.3): klient gotowy, serwer odpowie 404, dopóki ich nie ma
-  sesje: {
-    os: (profil, id, p) => zadanie("GET", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/os${zapytanieUrl(p)}`),
-    kontynuuj: (profil, id, wiadomosc) => zadanie("POST", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/kontynuuj`, { wiadomosc }),
-    kopiuj: (profil, id) => zadanie("POST", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/kopiuj`, {}),
-  },
-  efekty: { lista: (p) => zadanie("GET", `/efekty${zapytanieUrl(p)}`) },
-  // rozmówcy (centrum §1): lista ze stanem i PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
+  // rozmówcy (centrum §1): PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
   rozmowcy: {
-    lista: () => zadanie("GET", "/rozmowcy"),
     zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {lustro?, kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)

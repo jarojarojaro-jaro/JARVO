@@ -328,7 +328,6 @@ def test_import_ze_srednikiem_w_adresie_zostaje_caly(hqbuild):
 def test_pakiet_pliku(hqbuild):
     assert hqbuild.pakiet_pliku("47-animacja.js") == "edytor" and hqbuild.pakiet_pliku("45-edytor.js") == "edytor"
     assert hqbuild.pakiet_pliku("37-poznajmy.js") == "poznajmy" and hqbuild.pakiet_pliku("30-pasek.js") == "rdzen"
-    assert hqbuild.pakiet_pliku("95-update.js") == "rdzen"           # pozycja aktualizacji w menu dashboardu
     assert hqbuild.nazwy_globalne("const a = 1, b = 2;\nfunction c() {}\nconst { d, e: f } = x;\nclass G {}\n  const h = 1;\n") \
         == ["a", "b", "c", "d", "f", "G"]
 

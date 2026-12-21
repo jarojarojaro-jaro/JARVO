@@ -451,17 +451,6 @@ def polecany(w: Wolumin, system: str = SYSTEM, *, systemowy: bool = False) -> bo
     return typ in LOKALNE_FS and "ro" not in w.opcje and (w.urzadzenie.startswith("/dev/") or typ == "zfs")
 
 
-def punkty_linux(tekst: str) -> list[str]:
-    """Punkty montowania z treści /proc/self/mounts, które instalator może polecić (polecany)."""
-    return [w.punkt for w in woluminy_linux(tekst) if polecany(w, "linux")]
-
-
-def punkty_macos(tekst: str) -> list[str]:
-    """Punkty montowania z wyjścia `mount` na macOS, które instalator może polecić (polecany; katalog domowy liczy
-    dyski_lokalne osobno)."""
-    return [w.punkt for w in woluminy_macos(tekst) if polecany(w, "macos")]
-
-
 def _woluminy() -> list[Wolumin]:
     """Woluminy macOS (`mount` z /sbin) albo Linuksa (/proc/self/mounts); OSError, gdy system nie odpowie."""
     if MACOS:

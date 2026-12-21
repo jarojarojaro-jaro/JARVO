@@ -1241,10 +1241,7 @@ def _znacznik_planowanego_stopu(python: Path, env: dict[str, str], pidy: list[in
 
 
 def _argv_hermesa(checkout: Path, *argumenty: str) -> list[str]:
-    try:
-        from .hermes import argv_hermesa
-    except ImportError:                   # do czasu jarvo/hermes.py: python venvu Hermesa -m hermes_cli.main
-        return [str(srodowisko.hermes_python(checkout)), "-m", "hermes_cli.main", *argumenty]
+    from .hermes import argv_hermesa
     return list(argv_hermesa(checkout, *argumenty))
 
 

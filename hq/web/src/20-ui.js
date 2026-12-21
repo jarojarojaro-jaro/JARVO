@@ -19,7 +19,7 @@ const Warstwy = (() => {
       if (!stos.length) document.removeEventListener("keydown", naKlawisz);
     };
   }
-  return { dodaj, ile: () => stos.length };
+  return { dodaj };
 })();
 
 // Fokus odłożony na po zmianie widoku: akcja (wysłanie ze startu, odpowiedź na zgodę, kosz, Alt+↑/↓, wyjście ze Starej
@@ -216,15 +216,6 @@ function Okno({ tytul, onZamknij, children, stopka, klasa }) {
         <${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("ui.zamknij")} onClick=${onZamknij}/></header>
       <div class="j-okno-t">${children}</div>${stopka && html`<footer class="j-okno-s">${stopka}</footer>`}
     </div>`;
-}
-
-// arkusz z prawej (szuflada ustawień, podgląd na telefonie): pod nim zasłona, na telefonie cały ekran
-function Arkusz({ tytul, onZamknij, children, klasa, ...reszta }) {
-  const ref = useRef(null);
-  useWarstwa(true, onZamknij, ref);
-  return html`<div class="j-scrim" onClick=${onZamknij}></div>
-    <section class=${cx("j-arkusz", klasa)} role="dialog" aria-modal="true" aria-label=${tytul} ref=${ref} tabIndex="-1" ...${reszta}>
-      ${children}</section>`;
 }
 
 // krótkie komunikaty na dole ekranu (najwyżej 3); akcja opcjonalna („Cofnij”)

@@ -101,7 +101,7 @@ jobs:
           provenance: false
       # Skrypty dokumentów i OCR z tego commitu w zbudowanym obrazie (kontener VPS, docs/NATYWNIE.md E8):
       # tests/live/natywnie_dokumenty.py --obraz na próbnych plikach w „Michał Żółć” (md/docx → PDF, PDF → PNG i tekst
-      # przez PDFium, mniejszy PDF, metadane, OCR Indrą i Tesseractem, SVG → PNG, to_pdf.py, pack.py), jako hermes
+      # przez PDFium, mniejszy PDF, metadane, OCR Indrą i Tesseractem, SVG → PNG, pack.py), jako hermes
       # z PATH jak w kontenerze floty. Obraz pobrany po digeście (build wysyła go bez wczytania do Dockera runnera);
       # błąd zatrzymuje publikację tagu.
       - name: Próba skryptów dokumentów i OCR w obrazie

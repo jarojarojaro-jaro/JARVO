@@ -3,7 +3,6 @@
 //                          urządzenia, także „Zwykła rozmowa”; na świeżej instalacji Jarvo)
 //   #/o/<rozmówca>         stała rozmowa z rozmówcą (klucz f:<profil> albo s:<wpis>, centrum §4)
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
-//   #/s/<profil>/<sesja>   obca sesja (tylko odczyt)
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
 //   #/aktualizacje[/<dzień RRRR-MM-DD>][/<rodzaj>]   Aktualizacje: Historia (raporty dnia z kalendarzem,
 //                          domyślnie najnowszy dzień z raportami), filtr = agent albo jarvo-daily-brief; stare adresy
@@ -17,10 +16,10 @@
 // parsuj/zbuduj są czyste (testy node); reszta dotyka location i sessionStorage.
 
 const Trasa = (() => {
-  const WATEK = /^w_[0-9a-f]{21}$/, PROFIL = /^[a-z0-9-]{1,64}$/, SESJA = /^[A-Za-z0-9_.:-]{1,128}$/;
-  const POZYCJA = /^[A-Za-z0-9_:.-]{1,200}$/, SEKCJA = /^[a-z0-9-]{1,32}$/, ROZMOWCA = /^[fs]:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const WATEK = /^w_[0-9a-f]{21}$/, PROFIL = /^[a-z0-9-]{1,64}$/;
+  const SEKCJA = /^[a-z0-9-]{1,32}$/, ROZMOWCA = /^[fs]:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const RODZAJ = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, DZIEN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-  const NARZEDZIA = ["edytor", "wiedza"];
+  const NARZEDZIA = ["edytor"];
   const KLUCZ_PO_LOGOWANIU = "jarvo.po_logowaniu";
   const dekoduj = (s) => { try { return decodeURIComponent(s); } catch (_) { return ""; } };
 
@@ -34,10 +33,7 @@ const Trasa = (() => {
     if (a === "nowa" && !b) t = { widok: "nowa" };
     else if (a === "nowa" && PROFIL.test(b || "")) t = { widok: "nowa", agent: b };
     else if (a === "o" && ROZMOWCA.test(b || "")) t = { widok: "rozmowca", rozmowca: b };
-    else if (a === "r" && WATEK.test(b || "")) {
-      t = { widok: "watek", watek: b };
-      if (c === "m" && POZYCJA.test(d || "")) t.pozycja = d;
-    } else if (a === "s" && PROFIL.test(b || "") && SESJA.test(c || "")) t = { widok: "sesja", profil: b, sesja: c };
+    else if (a === "r" && WATEK.test(b || "")) t = { widok: "watek", watek: b };
     else if (a === "mozg" && !b) {
       t = { widok: "mozg" };                               // źródło, część, grupa i notatka Mózgu (pola 63-mozg.js)
       const mq = ["z", "k", "g", "o"].filter((p) => q.get(p)).map((p) => `${p}=${encodeURIComponent(q.get(p))}`).join("&");
@@ -78,8 +74,7 @@ const Trasa = (() => {
     let s = "#/";
     if (t.widok === "nowa") s += t.agent ? `nowa/${e(t.agent)}` : "nowa";
     else if (t.widok === "rozmowca" && t.rozmowca) s += `o/${e(t.rozmowca).replace(/%3A/g, ":")}`;
-    else if (t.widok === "watek" && t.watek) s += `r/${e(t.watek)}` + (t.pozycja ? `/m/${e(t.pozycja)}` : "");
-    else if (t.widok === "sesja" && t.profil && t.sesja) s += `s/${e(t.profil)}/${e(t.sesja)}`;
+    else if (t.widok === "watek" && t.watek) s += `r/${e(t.watek)}`;
     else if (t.widok === "mozg") return s + "mozg" + (t.mq ? "?" + t.mq : "");
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
     else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.przeglad ? "/przeglad"

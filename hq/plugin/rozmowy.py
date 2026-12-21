@@ -38,7 +38,6 @@ HQ_SESJE = JARVO_DIR / "state" / "hq-sessions.json"      # stare rozmowy Bazy: {
 PROFILE = HOME / "profiles"
 
 KOSZ_DNI = 30              # wątek w koszu tyle dni, potem usunięty na stałe (sesje i karty zostają jako nagrobki)
-BLOKADY_DNI = 30           # blokada karty zostaje tyle dni po tym, jak karta skończyła się albo trafiła do archiwum
 PAYLOAD_DNI = 90           # treść wysłana agentowi (payload) zerowana tyle dni po końcu przebiegu
 PODGLAD_MAX = 140
 TYTUL_MAX = 120
@@ -179,25 +178,6 @@ CREATE INDEX przebiegi_aktywne ON przebiegi (stan)
 CREATE INDEX przebiegi_watek ON przebiegi (watek_id, utworzony_at);
 CREATE INDEX przebiegi_sha ON przebiegi (payload_sha);
 CREATE INDEX przebiegi_lancuch ON przebiegi (lancuch_id);
-CREATE INDEX przebiegi_nadzor ON przebiegi (watek_id, nadzor_stan) WHERE nadzor_stan = 'czeka';
-
-CREATE TABLE przekazy (
-  klucz          TEXT PRIMARY KEY,
-  watek_id       TEXT REFERENCES watki(id) ON DELETE CASCADE,
-  akcja          TEXT NOT NULL CHECK (akcja IN ('przekaz','zapytaj')),
-  od_agenta      TEXT NOT NULL,
-  do_agenta      TEXT,
-  tresc          TEXT NOT NULL,
-  pliki          TEXT NOT NULL DEFAULT '[]',
-  stan           TEXT NOT NULL CHECK (stan IN ('przyjety','odrzucony')),
-  powod          TEXT NOT NULL DEFAULT '',
-  rola           TEXT NOT NULL DEFAULT 'rozmowa',
-  lancuch_id     TEXT,
-  przebieg_id    TEXT REFERENCES przebiegi(id),
-  z_przebiegu    TEXT REFERENCES przebiegi(id),
-  spoznione      INTEGER NOT NULL DEFAULT 0,
-  at             REAL NOT NULL
-);
 
 CREATE TABLE karty (
   task_id        TEXT PRIMARY KEY,
@@ -209,12 +189,6 @@ CREATE TABLE karty (
   zmieniona_at   REAL
 );
 CREATE INDEX karty_watek ON karty (watek_id, utworzona_at);
-
-CREATE TABLE blokady_kart (
-  task_id   TEXT PRIMARY KEY,
-  powod     TEXT NOT NULL,
-  at        REAL NOT NULL
-);
 
 CREATE TABLE meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 
@@ -264,12 +238,10 @@ JSON_POLA = {
     "wpisy": {"adresaci": [], "zalaczniki": [], "obrazy": [], "dane": {}},
     "przebiegi": {"payload": None, "autor": None, "zgoda": None, "blad": None, "uzycie": None, "kroki": None,
                   "nadzor_dla": None},
-    "przekazy": {"pliki": []},
 }
 BOOL_POLA = {
     "watki": ("przypiety", "archiwum", "czat"),
     "przebiegi": ("nadzorowany", "odlaczony", "stop_lokalny"),
-    "przekazy": ("spoznione",),
     "sesje": ("przypieta",),
     "rozmowcy": ("lustro",),
 }
@@ -281,8 +253,6 @@ POLA_PRZEBIEGU = frozenset({
     "ostatnie_zdarzenie", "zgoda", "blad", "uzycie", "payload", "payload_sha", "autor", "ponowienie_z", "zaplecze",
     "lustro_at", "lustro",
 })
-POLA_PRZEKAZU = frozenset({"klucz", "watek_id", "akcja", "od_agenta", "do_agenta", "tresc", "pliki", "stan", "powod",
-                           "rola", "lancuch_id", "przebieg_id", "z_przebiegu", "spoznione", "at"})
 POLA_WATKU_ZMIANA = frozenset({"tytul", "tytul_zrodlo", "przypiety", "archiwum", "status", "podglad", "kanal"})
 PROFIL_RE = re.compile(r"^[a-z0-9-]+$")
 
@@ -1136,55 +1106,10 @@ class Rozmowy:
         """Przebiegi wątku zlecone od `od` (także trwające), których kroki niosą `deleg_…`: pasek podagentów w panelu."""
         return self._przebiegi("watek_id = ? AND utworzony_at >= ? AND kroki LIKE '%deleg\\_%' ESCAPE '\\'", (wid, od))
 
-    def nasze_wiersze(self, wid: str) -> dict[str, dict]:
-        """Przebiegi wątku, które wysłały turę: po czym scalanie rozpozna nasze wiersze użytkownika w state.db
-        (`user_msg_id`, a przed nim `payload_sha` od `wyslany_at − 2 s`) i wiersze tury w toku."""
-        with self._odczyt() as c:
-            rows = c.execute("SELECT id, agent, rola, sesja_id, user_msg_id, payload_sha, wyslany_at, stan, zrodlo "
-                             "FROM przebiegi WHERE watek_id = ? AND (wyslany_at IS NOT NULL OR user_msg_id IS NOT NULL)",
-                             (wid,)).fetchall()
-        return {r["id"]: {**dict(r), "aktywny": r["stan"] in STANY_AKTYWNE} for r in rows}
-
-    def do_nadzoru(self, wid: str) -> list[dict]:
-        return self._przebiegi("watek_id = ? AND nadzor_stan = 'czeka'", (wid,))
-
-    # ------------------------------------------------------------------------------------------- przekazania, karty, meta
-    def dodaj_przekaz(self, **pola) -> dict:
-        """Prośba narzędzia `rozmowa` (przyjęta albo odrzucona); idempotentna po kluczu `<profil>:<sesja>:<id wywołania>`."""
-        nieznane = set(pola) - POLA_PRZEKAZU
-        if nieznane or not pola.get("klucz"):
-            raise ValueError(f"przekaz: brak klucza albo nieznane pola {sorted(nieznane)}")
-        pola.setdefault("at", self.zegar())
-        dane = _do_bazy("przekazy", pola)
-        with self._tx() as c:
-            c.execute(f"INSERT OR IGNORE INTO przekazy ({', '.join(dane)}) VALUES ({', '.join('?' * len(dane))})",
-                      tuple(dane.values()))
-        return self.przekaz(pola["klucz"])
-
-    def przekaz(self, klucz: str) -> dict | None:
-        with self._odczyt() as c:
-            return _wiersz("przekazy", c.execute("SELECT * FROM przekazy WHERE klucz = ?", (klucz,)).fetchone())
-
-    def przypnij_karte(self, task_id: str, wid: str | None, agent_zrodlo: str, rodzic: str | None = None) -> bool:
-        """Karta kanbana wątku (powiązanie po sesji pochodzenia); True, gdy nowa."""
-        with self._tx() as c:
-            cur = c.execute("INSERT OR IGNORE INTO karty (task_id, watek_id, agent_zrodlo, rodzic_task_id, utworzona_at) "
-                            "VALUES (?, ?, ?, ?, ?)", (task_id, wid, agent_zrodlo, rodzic, self.zegar()))
-            return cur.rowcount == 1
-
+    # ------------------------------------------------------------------------------------------- karty, meta
     def karty_watku(self, wid: str) -> list[dict]:
         with self._odczyt() as c:
             return [dict(r) for r in c.execute("SELECT * FROM karty WHERE watek_id = ? ORDER BY utworzona_at, task_id", (wid,))]
-
-    def zmien_karte(self, task_id: str, *, stan: str) -> None:
-        with self._tx() as c:
-            c.execute("UPDATE karty SET ostatni_stan = ?, zmieniona_at = ? WHERE task_id = ?", (stan, self.zegar(), task_id))
-
-    def zablokuj_karte(self, task_id: str, powod: str) -> bool:
-        """Karta zatrzymana przez aplikację (usunięty wątek, nieaktywny agent): True tylko za pierwszym razem."""
-        with self._tx() as c:
-            return c.execute("INSERT OR IGNORE INTO blokady_kart (task_id, powod, at) VALUES (?, ?, ?)",
-                             (task_id, powod, self.zegar())).rowcount == 1
 
     def meta(self, klucz: str, domyslna: str | None = None) -> str | None:
         with self._odczyt() as c:
@@ -1280,8 +1205,8 @@ class Rozmowy:
     # ------------------------------------------------------------------------------------------- sprzątanie, zdrowie
     def sprzataj(self) -> dict:
         """Codziennie: wątki w koszu dłużej niż 30 dni usunięte na stałe (sesje i karty zostają jako nagrobki,
-        silnik odpina przypięte sesje z wyniku i woła `ustaw_przypieta(..., False)`), blokady kart 30 dni po końcu
-        albo archiwum karty, `payload` wyzerowany 90 dni po końcu przebiegu."""
+        silnik odpina przypięte sesje z wyniku i woła `ustaw_przypieta(..., False)`), `payload` wyzerowany
+        90 dni po końcu przebiegu."""
         teraz = self.zegar()
         with self._tx() as c:
             stare = [r["id"] for r in c.execute("SELECT id FROM watki WHERE usuniety_at IS NOT NULL AND usuniety_at < ?",
@@ -1291,8 +1216,6 @@ class Rozmowy:
             for wid in stare:
                 c.execute("DELETE FROM watki WHERE id = ?", (wid,))
                 c.execute("DELETE FROM meta WHERE substr(klucz, 1, ?) = ?", (len(_MODEL + wid) + 1, f"{_MODEL}{wid}:"))
-            c.execute("DELETE FROM blokady_kart WHERE task_id IN (SELECT task_id FROM karty WHERE ostatni_stan IN "
-                      "('done', 'archived') AND zmieniona_at < ?)", (teraz - BLOKADY_DNI * 86400,))
             zerowane = c.execute(
                 f"UPDATE przebiegi SET payload = NULL WHERE payload IS NOT NULL AND zakonczony_at IS NOT NULL "
                 f"AND zakonczony_at < ? AND stan IN ({', '.join('?' * len(STANY_KONCOWE))})",

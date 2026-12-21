@@ -204,7 +204,7 @@ def test_jarvo_has_warsztat_skills_and_scripts(built):
         assert (jarvo / f"skills/warsztat/{skill}/SKILL.md").is_file(), skill
     assert (jarvo / "skills/warsztat/lista-wyboru/scripts/lista.py").is_file()
     assert (jarvo / "skills/warsztat/DESCRIPTION.md").is_file()
-    for skrypt in ("to_pdf.py", "pack.py"):
+    for skrypt in ("pack.py",):
         assert (jarvo / "scripts" / skrypt).is_file(), skrypt
 
 

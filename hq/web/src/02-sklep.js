@@ -37,7 +37,7 @@ function utworzSklep(poczatek) {
 // `podglad_sam`: podgląd na żywo telefonu i Komputera otwiera się sam, gdy agent na nich pracuje (41-na-zywo.js),
 // domyślnie włączony od 25.11 (właściciel: „nie pokazały się same live”); `zywo: 1` = zapis po tej zmianie, więc
 // wcześniejsze `false` (stara domyślna, nie wybór) nie przechodzi, a wyłączenie w Ustawieniach zostaje
-const USTAWIENIA_DOMYSLNE = { motyw: "ciemny", szczegoly: false, gestosc: "wygodna", dzwiek: false, powiadomienia: true,
+const USTAWIENIA_DOMYSLNE = { motyw: "ciemny", szczegoly: false, dzwiek: false, powiadomienia: true,
   zapytano_o_powiadomienia: false, tars: 1, podglad_sam: true, zywo: 1 };
 // wybór motywu zapisany przed TARS (jasny albo „jak w systemie” starego wyglądu) nie przechodzi: każdy zaczyna od TARS
 // ciemnego, a własny wybór z Ustawień zostaje już na stałe (zapis niesie `tars`)
@@ -49,7 +49,7 @@ function ustawieniaZPamieci() {
 
 function stanPoczatkowy() {
   return {
-    gotowe: false, wersja: null, silnik: null,
+    wersja: null, silnik: null,
     agenci: {}, kolejnosc: [], gotowosc: null,
     rozmowcy: [],      // rozmówcy lewej kolumny (GET /app, rozmowcy.lista, rozmowca.stan) w stałej kolejności
     aplikacje: [],     // agenci z własną aplikacją (GET /app `aplikacje`, 66-aplikacje.js): [{agent, nazwa, ikona, akcent}]
@@ -68,9 +68,7 @@ function stanPoczatkowy() {
     podglad: null,     // plik w oknie podglądu {path, name, kind, …}
     pytanie: null,     // okno z pytaniem (praca w toku przy archiwum i koszu, trwałe usunięcie, wysyłka do wielu) + odpowiedz(wartość)
     karty: {},         // id karty kanbana → karta pracy z GET /karty (35-karty.js: etap, agent, teraz, wynik)
-    decyzje: { liczba: 0 },
     strumien: { stan: "laczy", epoka: null, lider: false, wielokarty: false, nowa_wersja: false },
-    podzial: Pamiec.wez("jarvo.podzial.v1", null) || { tryb: "jeden", panele: [], proporcja: 0.5, aktywny: 0 },
     ustawienia: ustawieniaZPamieci(),
     szkice: Pamiec.wez("jarvo.szkice.v1", null) || {},
     pasek: { otwarty: false, zwiniety: !!Pamiec.wez("jarvo.pasek_zwiniety", false) },
@@ -90,7 +88,6 @@ const sklep = utworzSklep(stanPoczatkowy());
   sklep.subskrybuj(() => {
     const s = sklep.stan();
     if (s.ustawienia !== byl.ustawienia) Pamiec.daj("jarvo.ustawienia.v1", s.ustawienia);
-    if (s.podzial !== byl.podzial) Pamiec.daj("jarvo.podzial.v1", s.podzial);
     if (s.pasek.zwiniety !== byl.pasek.zwiniety) Pamiec.daj("jarvo.pasek_zwiniety", s.pasek.zwiniety || null);
     if (s.inne_otwarte !== byl.inne_otwarte) Pamiec.daj("jarvo.inne_rozmowy", s.inne_otwarte || null);
     if (s.szkice !== byl.szkice) {

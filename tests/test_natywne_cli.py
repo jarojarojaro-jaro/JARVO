@@ -738,7 +738,6 @@ def test_komputer_rece_i_migruj_przekazuja_argumenty(tmp_path, capsys):
     assert cli.main(["komputer", "status"], otoczenie=_ot(tmp_path)) == 1
     assert "brak modułu Komputera" in capsys.readouterr().err
     assert cli.main(["migruj"], otoczenie=_ot(tmp_path)) == 1
-    assert cli.W_BUDOWIE == {}                       # update, uninstall i migruj działają
 
 
 def test_version_i_help(tmp_path, capsys):

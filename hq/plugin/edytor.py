@@ -2843,7 +2843,6 @@ def wyodrebnij_cmd(src: Path, dest: Path, acodec: str | None, ffmpeg: str = "ffm
 
 def lektor_cel(film: Path, tekst: str, glos: str, tempo: str) -> Path:
     """<katalog filmu>/lektor/lektor-<początek tekstu>-<skrót>.mp3 (ten sam tekst i głos = ten sam plik)."""
-    import hashlib
     h = hashlib.sha256(f"{glos}|{tempo}|{tekst}".encode()).hexdigest()[:8]
     return film.parent / LEKTOR_DIR / f"lektor-{_nazwa_pliku(tekst.lower(), 24)}-{h}.mp3"
 
@@ -2922,7 +2921,6 @@ NIE_NA_KONCU = frozenset(
 # przed tymi słowami podział jest naturalny (nowe zdanie składowe)
 NOWA_FRAZA = frozenset("a i ale bo że żeby aby gdy kiedy jeśli który która które którzy oraz lub albo czyli "
                        "and but or because so when while if which who that where although".split())
-_KONIEC_ZDANIA = re.compile(r"[.!?…][\"'”»)\]]*$")
 _PRZECINEK = re.compile(r"[,;:–—][\"'”»)\]]*$")
 
 
@@ -3535,7 +3533,6 @@ def mowa_v2(data: dict, cisze: list) -> dict:
 
 
 def proxy_key(src: Path, sdr: str = "") -> str:
-    import hashlib
     st = src.stat()
     return hashlib.sha1(f"{src}|{st.st_size}|{int(st.st_mtime)}{'|sdr' if sdr else ''}".encode()).hexdigest()[:20]
 

@@ -544,7 +544,7 @@ narzedzia:
     zrodlo: pandoc
     wersja: "3.15"
     licencja: GPL-2.0-or-later (pandoc-types BSD-3-Clause, wbudowany Lua MIT)
-    rola: "konwersje dokumentów: DOCX, ODT, Markdown, HTML, EPUB, RTF (konwertuj.py, to_pdf.py)"
+    rola: "konwersje dokumentów: DOCX, ODT, Markdown, HTML, EPUB, RTF (konwertuj.py)"
     pliki:
       windows-x64: &pandoc-win-x64
         url: https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip

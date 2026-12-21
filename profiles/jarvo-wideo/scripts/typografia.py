@@ -87,8 +87,6 @@ sys.path.insert(0, str(HERE))
 import projekt as pr  # noqa: E402  (silnik edytora: pr.ed)
 
 ed = pr.ed
-TYPO_JS = next((p for p in (HERE / "edytor_typografia.js", pr._REPO / "hq" / "web" / "src" / "48-typografia.js")
-                if p.exists()), None)
 
 # słowa funkcyjne: małe, chyba że wykrzyczane (PL + EN, bez polskich znaków też: transkrypcja bywa bez nich)
 STOP = set("""

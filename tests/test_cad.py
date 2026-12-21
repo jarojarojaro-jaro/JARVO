@@ -1,11 +1,10 @@
-"""Warsztat 3D (shared/skills/warsztat-3d): cad.py, cad_model.py, cad_render.py, przypięcie silnika w obrazie
+"""Warsztat 3D (shared/skills/warsztat-3d): cad.py, cad_model.py, cad_render.cjs, przypięcie silnika w obrazie
 i instalacja natywna (venv cad przy pierwszym użyciu, Three.js i playwright-core z narzędzi npm floty: wpis
 node-floty w narzedzia.json, docs/NATYWNIE.md E11, P02), sonda Node z katalogu skryptu (`cad_render.cjs --sprawdz`).
 
 Część z prawdziwym silnikiem (build123d) i podglądem idzie tylko tam, gdzie są: kontener Jarva (node + three +
-Chromium), instalacja natywna albo JARVO_CAD_PYTHON z CHROME_PATH i NODE_PATH albo JARVO_THREE_DIR (Playwright dla
-Pythona w tym interpreterze albo w JARVO_TOOLS_PYTHON); reszta działa bez nich. Na żywo w instalacji:
-tests/live/natywnie_telefon_3d.py i tests/live/natywnie_media.py (punkt narzędzi npm floty).
+Chromium), instalacja natywna albo JARVO_CAD_PYTHON z CHROME_PATH i NODE_PATH; reszta działa bez nich. Na żywo
+w instalacji: tests/live/natywnie_telefon_3d.py i tests/live/natywnie_media.py (punkt narzędzi npm floty).
 """
 
 from __future__ import annotations
@@ -29,7 +28,6 @@ from conftest import REPO, load_script
 SKILL = REPO / "shared" / "skills" / "warsztat-3d"
 cad = load_script("shared/skills/warsztat-3d/scripts/cad.py")
 model = load_script("shared/skills/warsztat-3d/scripts/cad_model.py")
-render = load_script("shared/skills/warsztat-3d/scripts/cad_render.py")
 
 
 def args(**kw):
@@ -250,11 +248,9 @@ class AtrapaPrzyUzyciu:
 def natywnie(monkeypatch, tmp_path):
     """Instalacja natywna bez silnika w obrazie: JARVO_CAD_PYTHON i ścieżki obrazu wskazują w próżnię."""
     monkeypatch.delenv("JARVO_CAD_PYTHON", raising=False)
-    monkeypatch.delenv("JARVO_THREE_DIR", raising=False)
     monkeypatch.delenv("JARVO_NARZEDZIA", raising=False)
     monkeypatch.setenv("NODE_PATH", "")
     monkeypatch.setattr(cad, "CAD_PYTHON", str(tmp_path / "nie-ma" / "python"))
-    monkeypatch.setattr(cad, "THREE_KONTENER", str(tmp_path / "nie-ma" / "three"))
 
     def ustaw(**kw) -> AtrapaPrzyUzyciu:
         pu = AtrapaPrzyUzyciu(tmp_path, **kw)
@@ -295,31 +291,6 @@ def test_silnik_natywnie_instaluje_sie_przy_pierwszym_uzyciu(natywnie, capsys):
         cad.cad_python()
 
 
-def test_three_z_narzedzi_npm_floty_bez_pobierania(natywnie, monkeypatch, tmp_path):
-    """Three.js natywnie z narzędzi npm floty (wpis node-floty z NODE_PATH w narzedzia.json, kontrola-19: bez wpisu
-    three w manifeście), potem JARVO_THREE_DIR i NODE_PATH; nigdy pobranie przy podglądzie. Bez niczego w instalacji
-    natywnej: komunikat z krokiem instalacji, a nie z wpisem manifestu."""
-    pu = natywnie()
-    with pytest.raises(cad.Blad, match="Narzędzia npm floty") as e:
-        cad.three_root()
-    assert "manifeście" not in str(e.value)
-    (tmp_path / "niepelny" / "three").mkdir(parents=True)                      # katalog bez plików paczki: pomijany
-    z_node = _paczka_three(tmp_path / "node_modules" / "three")
-    monkeypatch.setenv("NODE_PATH", os.pathsep.join([str(tmp_path / "niepelny"), str(tmp_path / "node_modules")]))
-    assert cad.three_root() == z_node                                          # paczka z NODE_PATH procesu
-    pu = natywnie(three=True)
-    assert cad.three_root() == pu.three              # instalacja: node-floty z narzedzia.json, nie zmienna sprzed restartu
-    wlasny = _paczka_three(tmp_path / "wlasny-three")
-    monkeypatch.setenv("JARVO_THREE_DIR", str(wlasny))
-    assert cad.three_root() == pu.three
-    monkeypatch.setattr(cad, "_przy_uzyciu", lambda: (None, None))
-    assert cad.three_root() == wlasny                                          # bez instalacji natywnej: zmienna
-    monkeypatch.delenv("JARVO_THREE_DIR")
-    monkeypatch.setenv("NODE_PATH", "")
-    with pytest.raises(cad.Blad, match="JARVO_THREE_DIR"):
-        cad.three_root()
-
-
 def test_silnik_natywnie_wygrywa_ze_zmienna_sprzed_aktualizacji(natywnie, monkeypatch, tmp_path):
     """Po aktualizacji locka JARVO_CAD_PYTHON bramy wskazuje jeszcze stary venv: instalacja natywna bierze venv dla
     locka tej wersji (gotowy albo instalowany teraz), a sama zmienna liczy się tylko poza nią."""
@@ -333,71 +304,45 @@ def test_silnik_natywnie_wygrywa_ze_zmienna_sprzed_aktualizacji(natywnie, monkey
     assert cad.cad_python() == str(stary)
 
 
-def test_render_node_w_obrazie_python_natywnie(monkeypatch):
+def test_node_env_i_render_tylko_przez_node(natywnie, monkeypatch, tmp_path):
+    """Node dostaje NODE_PATH z wpisu node-floty w narzedzia.json, nawet gdy proces go nie odziedziczył;
+    brak Node z paczkami kończy się czytelnym błędem z krokiem instalacji."""
+    natywnie()
+    assert cad._node_env() is None
+    monkeypatch.setattr(cad, "node_podglad", lambda: None)
+    with pytest.raises(cad.Blad, match="Narzędzia npm floty"):
+        cad.render({"tryb": "png"})
+    pu = natywnie(three=True)
+    monkeypatch.setenv("NODE_PATH", str(tmp_path / "inny"))
+    env = cad._node_env()
+    assert env["NODE_PATH"].split(os.pathsep) == [str(pu.node_modules), str(tmp_path / "inny")]
     wywolane = []
-    monkeypatch.setattr(cad, "_node", lambda z, limit=900, node=None: wywolane.append(("node", node)) or {"ok": 1})
-    monkeypatch.setattr(cad, "_python", lambda z, limit=900: wywolane.append(("python", None)) or {"ok": 1})
-    monkeypatch.delenv("JARVO_CAD_RENDER", raising=False)
     monkeypatch.setattr(cad, "node_podglad", lambda: "/usr/bin/node")
-    cad.render({"tryb": "png"})
+    monkeypatch.setattr(cad, "_node", lambda z, limit=900, node=None: wywolane.append(node) or {"ok": 1})
+    assert cad.render({"tryb": "png"}) == {"ok": 1} and wywolane == ["/usr/bin/node"]
+    monkeypatch.setattr(cad, "_przy_uzyciu", lambda: (None, None))
     monkeypatch.setattr(cad, "node_podglad", lambda: None)
-    cad.render({"tryb": "png"})
-    monkeypatch.setenv("JARVO_CAD_RENDER", "python")
-    monkeypatch.setattr(cad, "node_podglad", lambda: pytest.fail("python wymuszony: bez sprawdzania Node"))
-    cad.render({"tryb": "png"})
-    assert wywolane == [("node", "/usr/bin/node"), ("python", None), ("python", None)]
-    monkeypatch.setenv("JARVO_CAD_RENDER", "node")
-    monkeypatch.setattr(cad, "node_podglad", lambda: None)
-    with pytest.raises(cad.Blad, match="JARVO_CAD_RENDER=node"):
+    with pytest.raises(cad.Blad, match="NODE_PATH"):
         cad.render({"tryb": "png"})
 
 
-def test_podglad_python_przekazuje_chromium_i_three(natywnie, monkeypatch, tmp_path):
-    pu = natywnie(three=True)
-    chrome = tmp_path / "chrome-headless-shell.exe"
-    chrome.write_bytes(b"")
-    monkeypatch.setenv("CHROME_PATH", str(chrome))
-    zlecone = {}
-
-    def uruchom(argv, zadanie, limit, nazwa):
-        zlecone.update(argv=argv, zadanie=zadanie, nazwa=nazwa)
-        return {"plik": zadanie.get("out"), "bledy": []}
-    monkeypatch.setattr(cad, "_uruchom_render", uruchom)
-    monkeypatch.setattr(cad, "python_playwright", lambda: sys.executable)
-    cad._python({"tryb": "png", "out": "x.png"})
-    assert zlecone["argv"][:2] == [sys.executable, "-I"] and zlecone["argv"][-1] == str(cad.RENDER_PY)
-    assert zlecone["zadanie"]["chrome"] == str(chrome) and zlecone["zadanie"]["three"] == str(pu.three)
-    monkeypatch.delenv("CHROME_PATH")
-    monkeypatch.setattr(cad, "PRZEGLADARKA_KONTENER", tmp_path / "nie-ma")
-    monkeypatch.setenv("JARVO_CHROME_PROBA", str(tmp_path / "nie-ma"))      # bez Google Chrome w systemie
-    monkeypatch.setenv("JARVO_CHROME_BRAK", "Brak Google Chrome: zainstaluj go.")
-    with pytest.raises(cad.Blad, match="Brak Google Chrome"):
-        cad._python({"tryb": "png"})
-    monkeypatch.setattr(cad, "python_playwright", lambda: None)
-    with pytest.raises(cad.Blad, match="Playwright"):
-        cad._python({"tryb": "png"})
-
-
 def test_stan_mowi_co_pobierze_pierwsze_uzycie(natywnie, monkeypatch, tmp_path):
-    pu = natywnie(three=True)
+    natywnie(three=True)
     chrome = tmp_path / "chrome.exe"
     chrome.write_bytes(b"")
     monkeypatch.setenv("CHROME_PATH", str(chrome))
-    monkeypatch.setattr(cad, "node_podglad", lambda: None)
-    monkeypatch.setattr(cad, "python_playwright", lambda: sys.executable)
+    monkeypatch.setattr(cad, "node_podglad", lambda: "/usr/bin/node")
     monkeypatch.setattr(cad, "program_ffmpeg", lambda: str(tmp_path / "ffmpeg.exe"))
     r = cad.stan()
     assert r["silnik"] is None and r["silnik_przy_uzyciu"]["pobranie_mb"] == 215
-    assert r["podglad"]["sposob"] == "python" and r["podglad"]["three"] == pu.three.as_posix()
-    assert "three_przy_uzyciu_mb" not in r["podglad"]                       # Three.js nie pobiera się przy użyciu
+    assert r["podglad"]["sposob"] == "node" and r["podglad"]["gotowy"] is True
     assert cad.stan_gotowy(r) and "pobierze się przy pierwszym" in cad._opis_stanu(r)
     assert not cad.stan_gotowy({**r, "ffmpeg": None})
     assert not cad.stan_gotowy({**r, "silnik_przy_uzyciu": None})
-    shutil.rmtree(pu.node_modules)
-    natywnie()                                                               # instalacja bez narzędzi npm floty
+    monkeypatch.setattr(cad, "node_podglad", lambda: None)
     r = cad.stan()
-    assert not cad.stan_gotowy(r) and r["podglad"]["three"] is None
-    assert "Narzędzia npm floty" in r["podglad"]["blad"] and "Narzędzia npm floty" in cad._opis_stanu(r)
+    assert not cad.stan_gotowy(r) and "Narzędzia npm floty" in r["podglad"]["blad"]
+    assert "Narzędzia npm floty" in cad._opis_stanu(r)
 
 
 def test_zbuduj_z_podgladem_zostawia_raport_gdy_podglad_padnie(natywnie, monkeypatch, tmp_path, capsys):
@@ -478,25 +423,6 @@ def test_skrypty_warsztatu_bez_surowych_tokenow_buildu():
             assert not re.search(r"@@[A-Z_]+@@", p.read_text(encoding="utf-8")), p.name
 
 
-def test_cad_render_adresy_bez_sieci_i_piaskownica(tmp_path):
-    three = tmp_path / "three"
-    (three / "build").mkdir(parents=True)
-    z = {"glb": str(tmp_path / "m.glb"), "three": str(three)}
-    assert render.plik_adresu("http://cad.jarvo/", z) == render.TU / "cad_podglad.html"
-    assert render.plik_adresu("http://cad.jarvo/model.glb", z) == Path(z["glb"])
-    assert render.plik_adresu("http://cad.jarvo/three/build/three.module.js", z) == (three / "build" /
-                                                                                    "three.module.js").resolve()
-    assert render.plik_adresu("http://cad.jarvo/three/../../sekret.txt", z) is None          # poza paczką three
-    assert render.plik_adresu("http://cad.jarvo/three/%2e%2e/%2e%2e/sekret.txt", z) is None
-    assert render.plik_adresu("https://example.com/three/build/three.module.js", z) is None   # inny host
-    assert render.plik_adresu("http://cad.jarvo/inne", z) is None
-    assert not render.bez_piaskownicy("win32") and not render.bez_piaskownicy("darwin")
-    o = render.opcje({"tryb": "obrot", "w": 10, "h": 20, "kat": 5, "wysokosc": 25, "tlo": "#FFFFFF"})
-    assert o["obrot"] and o["w"] == 10 and "three" not in o
-    html = (SKILL / "scripts" / "cad_podglad.html").read_text(encoding="utf-8")
-    assert '"/three/build/three.module.js"' in html                            # te same adresy co page.route
-
-
 def test_ffmpeg_pelna_sciezka_z_instalacji():
     cmd = cad.polecenie_ffmpeg(24, Path("o.mp4"), "k%05d.png", "C:/Jarvo/ffmpeg/bin/ffmpeg.exe")
     assert cmd[0] == "C:/Jarvo/ffmpeg/bin/ffmpeg.exe" and cmd[cmd.index("-framerate") + 1] == "24"
@@ -512,17 +438,8 @@ def _silnik() -> str | None:
 
 
 def _podglad_dostepny() -> bool:
-    """Podgląd przez Node (three i playwright-core w NODE_PATH: obraz albo narzędzia npm floty) albo przez Playwright
-    dla Pythona (CHROME_PATH, three); w obu potrzebna przeglądarka."""
-    if not cad.przegladarka():
-        return False
-    if cad.node_podglad():
-        return True
-    try:
-        cad.three_root()
-    except cad.Blad:
-        return False
-    return bool(cad.python_playwright())
+    """Podgląd przez Node (three i playwright-core w NODE_PATH: obraz albo narzędzia npm floty) i przeglądarka."""
+    return bool(cad.przegladarka() and cad.node_podglad())
 
 
 @pytest.mark.skipif(_silnik() is None, reason="brak venvu CAD (kontener Jarva albo JARVO_CAD_PYTHON)")

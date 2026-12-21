@@ -432,8 +432,8 @@ startu komputera, także gdy nikt nie rozmawia; osobny proces jak `jarvo wiedza 
 idzie razem) albo najstarszy ≥ 15 min (ciągły dopływ nie odkłada kompilacji), oraz co noc o 03:10; po przebiegu przerwanym
 błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 min), a bez szkiców nie rusza wcale. Od rozmowy
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
-pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładce Wiedza, `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego) albo `scripts/wiedza-kompiluj.sh` w kontenerze
-(`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
+pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładce Wiedza albo `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego;
+`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
 1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku. Kompilator przetwarza wszystkie wyniki
    odpowiedzi: podsumowanie i osobne notatki dla trwałych ustaleń.
    Kompilator wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
@@ -666,7 +666,7 @@ Co widać:
   z Twoją uwagą, kompilacja poprawi).
 - **Szukaj:** to samo FTS5, którym agent dostaje przypomnienia (wyniki z typem, streszczeniem i ścieżką).
 - **Skrzynka:** szkice czekające na kompilację (typ, kto, skąd, próby), **Skompiluj teraz** (osobny proces
-  `scripts/wiedza-kompiluj.sh` z modelem profilu `jarvo`), **Odśwież indeks**, wynik ostatniej kompilacji.
+  `wiedza/kompilacja.py` z modelem profilu `jarvo`), **Odśwież indeks**, wynik ostatniej kompilacji.
 - **Orzeczenia:** lista per agent/marka, formularz „Dodaj orzeczenie” (Ty piszesz zdanie, wybierasz kogo dotyczy; zapis
   natychmiast, punkt zapisu git; od następnej tury w przypomnieniach agentów).
 - **Lint:** błędy, ostrzeżenia, informacje z linkami do notatek, „Sprawdź ponownie”; **Dziennik:** wpisy `LOG.md` (zmiany
@@ -841,7 +841,6 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `tests/test_wiedza_plugin.py` | testy wtyczki na stubie `agent.memory_provider` |
 | `wiedza/plugin/ksiega_bledow.py`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |
 | `wiedza/kompilacja.py` | kompilacja (jeden piszący): szkice → notatki głównym modelem, LOG, INDEX, punkt zapisu; CLI z `--na-sucho` |
-| `scripts/wiedza-kompiluj.sh` | ręczna kompilacja w kontenerze (profil `jarvo`, jego `auxiliary.jarvo_wiedza`) |
 | `tests/test_kompilacja.py` | testy kompilacji z podstawionym modelem |
 | `tests/test_wiedza_marki.py` | zakres agenta biznesowego (§4a): szukanie, czytanie, przypomnienia, szkice, orzeczenia, strażnik, kompilacja |
 | `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.py}` | zakładka „Wiedza”: manifest (`/wiedza`), trasy FastAPI, logika bez FastAPI |

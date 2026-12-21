@@ -100,8 +100,6 @@ CZAS_W_LINII = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})")
 OKNO_LOGU_B = 4 * 2 ** 20                              # tyle końcówki każdego logu przegląda szukanie 409
 OKNO_409_S = 24 * 3600
 KOMPILACJA_STARA_S = 26 * 3600                         # szkice czekają dłużej niż doba z hakiem: kompilacja nie biegnie
-SYNCHRONIZOWANE = ("onedrive", "dropbox", "google drive", "googledrive", "my drive", "mobile documents", "icloud",
-                   "cloudstorage")
 SCIEZKA_KORZENIA_MAKS = 100                            # Z25: dłuższy korzeń przy LongPathsEnabled=0 to ryzyko MAX_PATH
 CZAS_HERMESA = 120.0
 

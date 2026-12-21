@@ -75,7 +75,6 @@ SQLITE_MIN = (3, 51, 3)                      # błąd WAL-reset naprawiony w 3.5
 PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120), ("ekran telefonu", 9122))
 NASZE_PORTY = {"panel", "API bramy"}         # bez działającego serwisu muszą być wolne
 CZAS_STOPU = instalator.CZAS_STOPU
-W_BUDOWIE: dict[str, tuple[str, str]] = {}     # polecenie → (etap, opis): podpowiedź dla planowanych poleceń
 Z_RESZTA = ("chat", "serwis", "komputer", "migruj", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)
 BOOTSTRAP = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap"
 RADA_INSTALACJI = ("Zainstaluj Jarvo jednym poleceniem: "
@@ -249,10 +248,6 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("help", aliases=["pomoc"], help="pomoc: lista poleceń albo opis jednego (jarvo help status)")
     s.add_argument("temat", nargs="?", metavar="polecenie", help="polecenie, którego opis pokazać")
     s.set_defaults(funkcja=polecenie_help)
-
-    for nazwa, (etap, _opis) in W_BUDOWIE.items():
-        s = sub.add_parser(nazwa, add_help=False, help=f"w budowie (etap {etap})")
-        s.set_defaults(funkcja=polecenie_w_budowie)
     return p
 
 
@@ -387,7 +382,7 @@ def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -
         with _po_polsku():
             parser = _parser()
             args, reszta = parser.parse_known_args(argv)
-            if reszta and args.polecenie not in (*Z_RESZTA, *W_BUDOWIE):
+            if reszta and args.polecenie not in Z_RESZTA:
                 parser.error(f"nieznane argumenty: {' '.join(reszta)}")
     except SystemExit as e:                       # --help albo błąd argumentów: argparse już wypisał komunikat
         return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
@@ -524,12 +519,6 @@ def polecenie_migruj(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
         return 1
     with _po_polsku():
         return int(migracja.main(list(reszta), uklad=u, otoczenie=ot) or 0)
-
-
-def polecenie_w_budowie(_u: Uklad, a, _reszta, _ot: Otoczenie) -> int:
-    etap, opis = W_BUDOWIE[a.polecenie]
-    print(f"jarvo {a.polecenie} jest w budowie (etap {etap} planu docs/NATYWNIE.md): {opis}", file=sys.stderr)
-    return 2
 
 
 def uruchom_na_pierwszym_planie(argv: list[str], env: dict) -> int:

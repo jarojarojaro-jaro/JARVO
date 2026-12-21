@@ -432,11 +432,6 @@ const Md = (() => {
   }
   const granica = (tekst) => granice(tekst, null).ost;
 
-  // zwykły tekst bloków (podgląd, kopiowanie, testy)
-  function tekstWezlow(w) {
-    return (w || []).map((x) => (x.t === "br" ? "\n" : x.v != null && !x.d ? x.v : x.href && !x.d ? x.href : tekstWezlow(x.d))).join("");
-  }
-
   // tekst właściciela bez Markdownu (gwiazdki i podkreślenia zostają jak napisał), tylko adresy i ścieżki floty klikalne
   function linki(t) {
     const out = [];
@@ -444,7 +439,7 @@ const Md = (() => {
     return out;
   }
 
-  return { MAKS, parsuj, inline, linki, granica, granice, ogon, bezpiecznyUrl, sciezkaFloty, obrazData, tekstWezlow, plikLinia };
+  return { MAKS, parsuj, inline, linki, granica, granice, ogon, bezpiecznyUrl, sciezkaFloty, obrazData, plikLinia };
 })();
 
 // ------------------------------------------------------------------------------------------------- render

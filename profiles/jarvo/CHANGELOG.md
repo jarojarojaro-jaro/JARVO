@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
 - Specjalista sam sprawdza wynik ze swoją listą DoD i zamyka zadanie przez `kanban_complete` pod kontrolą wtyczki `jarvo-wiedza`, a Jarvo odbiera zamknięty wynik i przekazuje go właścicielowi.
 - Silnik Jarva to Hermes 1.0.8, instalowany jego własnym menedżerem razem z Pythonem, Node i ffmpeg; lekka instalacja zajmuje 3,3 GB.
 - Agenci pracują w przeglądarce narzędziem `browser_exec` na Google Chrome z trwałym profilem agenta, także w zadaniach z listy i rutynach; kod przeglądarki przechodzi przez strażnika zgód.

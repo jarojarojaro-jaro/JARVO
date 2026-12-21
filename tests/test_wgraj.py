@@ -19,6 +19,23 @@ pytestmark = pytest.mark.skipif(os.name == "nt" or not shutil.which("rsync") or 
 
 w = load_script("profiles/jarvo/scripts/wgraj.py", "jarvo_wgraj_test")
 
+
+class PolaczenieLokalne(w.Polaczenie):
+    """Serwer na tym komputerze: `dom` udaje katalog domowy konta hostingu (testy bez sieci)."""
+
+    def __init__(self, dom: Path):
+        self.dom = Path(dom)
+
+    def uruchom(self, skrypt: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["sh", "-s"], input=skrypt.encode(), capture_output=True, cwd=self.dom)
+
+    def rsync_cel(self, katalog: str) -> str:
+        return f"{self.dom / katalog}/"
+
+    def opis(self) -> str:
+        return f"lokalnie:{self.dom}"
+
+
 DOMENA = "przyklad.pl"
 KAT = f"domains/{DOMENA}/public_html"
 KONF = {"domena": DOMENA, "katalog_na_serwerze": KAT, "zrodlo": "test", "kopie_na_serwerze": 2,
@@ -70,7 +87,7 @@ def strona(tmp_path, monkeypatch):
     zapisz(dom / KAT, {"index.html": "<h1>stara</h1>\n", "js/app.js": "var a=0;\n", "stary.html": "stary\n",
                        "api/config.php": "<?php $haslo='x';\n", "dane.sqlite": "SQL", "cgi-bin/.htaccess": "serwer\n",
                        ".well-known/acme": "token\n"})
-    return {"repo": repo, "origin": origin, "dom": dom, "srv": dom / KAT, "pol": w.PolaczenieLokalne(dom),
+    return {"repo": repo, "origin": origin, "dom": dom, "srv": dom / KAT, "pol": PolaczenieLokalne(dom),
             "tmp": tmp_path}
 
 

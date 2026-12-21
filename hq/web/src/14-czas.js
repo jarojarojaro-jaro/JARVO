@@ -37,18 +37,6 @@ const Czas = (() => {
     return format(o).format(d);
   }
 
-  // „teraz”, „5 min temu”, „2 godz. temu”, „wczoraj”, potem data
-  function wzgledny(ts, t = teraz()) {
-    if (!ts) return "";
-    const s = Math.max(0, t - ts);
-    if (s < 45) return T("czas.teraz");
-    if (s < 3600) return T("czas.min", { n: Math.max(1, Math.round(s / 60)) });
-    const g = grupa(ts, t);
-    if (g === "dzis") return T("czas.godz", { n: Math.round(s / 3600) });
-    if (g === "wczoraj") return T("czas.wczoraj");
-    return data(ts, t);
-  }
-
   // 43 → „0:43”, 3725 → „1:02:05”
   function trwanie(sekundy) {
     const s = Math.max(0, Math.floor(sekundy || 0)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -62,5 +50,5 @@ const Czas = (() => {
     return { zostalo, tekst: trwanie(zostalo), minelo: zostalo === 0 };
   }
 
-  return { grupa, godzina, data, wzgledny, trwanie, odliczanie };
+  return { grupa, godzina, data, trwanie, odliczanie };
 })();

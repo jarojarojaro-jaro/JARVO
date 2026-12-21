@@ -100,8 +100,6 @@ def test_wyslij_idempotentnie_i_przebieg(w):
     assert om.wyslij(w, "zrób test", "k1")["nowy"] is False
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "ok"
-    r = om.ponow(w, "k1")
-    assert r["klucz"] == "k1-p1" and (w.nowe / "panel-k1-p1.json").exists()
     with pytest.raises(ValueError):
         om.wyslij(w, "x", "../zly")
 

@@ -865,9 +865,6 @@ class Rejestr:
                                      "przyjety_at", "zakonczony_at", "zgoda", "blad", "dopisany_do", "ponowienie_z",
                                      "proby", "nastepna_proba_at")}
         out["odlaczony"] = bool(p.get("odlaczony"))
-        out["nadzor"] = ({"stan": p["nadzor_stan"], "przez": p.get("nadzor_przez")} if p.get("nadzor_stan") else None)
-        out["nadzor_zgoda"] = ({"stan": p["nadzor_zgoda"], "przez": p.get("nadzor_zgoda_przez")}
-                               if p.get("nadzor_zgoda") else None)
         out["dlugo"] = p["id"] in self._dlugo
         out["lustro_nie"] = '"nie_doszlo"' in str(p.get("lustro") or "")     # „nie doszło do Telegrama” (lustro.py)
         out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")
@@ -1219,8 +1216,7 @@ class Rejestr:
                 if agent == watek.get("koordynator") and rola == "rozmowa" and not payload.get("czat"):
                     w_toku = sorted({q["agent"] for q in self.db.przebiegi_watku(wid, aktywne=True)
                                      if q["agent"] != agent and q["stan"] in STANY_W_LIMICIE})
-                    koord = {"ostatnia": self.scalanie.ostatnia_praca(pozycje, agent), "w_toku": w_toku,
-                             "do_sprawdzenia": []}
+                    koord = {"ostatnia": self.scalanie.ostatnia_praca(pozycje, agent), "w_toku": w_toku}
                 # blok w wątku roboczym: wpisy są czyszczone (sekrety, podróbki znaczników) w całości, zanim zostaną
                 # przycięte, a długie odpowiedzi agentów nie mogą wstrzymać pętli silnika (strumienie, inne przebiegi)
                 widzial = float(czl.get("widzial_at") or 0)
@@ -3176,9 +3172,7 @@ class Rejestr:
 
     def _ze_statusu(self, p: dict, st: Mapping) -> None:
         s = str(st.get("status") or "")
-        if s in BRAMA_KONCOWE:
-            self._koniec_ze_statusu(p, st)
-        elif s == "waiting_for_approval":
+        if s == "waiting_for_approval":
             a = st.get("approval") or {}
             rid = str(a.get("request_id") or "")
             if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:

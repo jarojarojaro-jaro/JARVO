@@ -124,12 +124,6 @@ if APIRoute is not None:
             return handler
 
 
-def ma_ochrone(route) -> bool:
-    """Czy trasa FastAPI ma zależność wymagaj_zapisu (dla testów i diagnozy)."""
-    return any(getattr(d, "call", None) is wymagaj_zapisu
-               for d in getattr(getattr(route, "dependant", None), "dependencies", []))
-
-
 # ------------------------------------------------------------------------------------------- utajnij
 
 SEKRETY = re.compile("|".join([          # kopia infra/komputer/zasady.py: SEKRETY (tests/test_kontekst.py pilnuje)
