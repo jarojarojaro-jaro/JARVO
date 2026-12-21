@@ -79,7 +79,11 @@ pub enum Plan {
     /// `[dlugo]`: sam tekst, bez znacznika tempa.
     Tekst { tekst: String },
     /// Zwykła odpowiedź z polem `wolno` i opcjonalnym `wolno_s`.
-    TekstWolno { tekst: String, wolno: bool, wolno_s: Option<f64> },
+    TekstWolno {
+        tekst: String,
+        wolno: bool,
+        wolno_s: Option<f64>,
+    },
 }
 
 impl Plan {
@@ -168,13 +172,8 @@ pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)])
     }
     if let Some(m) = RE_NARZEDZIE.captures(&tekst) {
         let nazwa = m.get(1).map(|g| g.as_str().to_owned()).unwrap_or_default();
-        let argumenty_tekst = m
-            .get(2)
-            .map(|g| g.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("{}");
-        let argumenty =
-            serde_json::from_str::<Value>(argumenty_tekst).unwrap_or_else(|_| Value::Object(Map::new()));
+        let argumenty_tekst = m.get(2).map(|g| g.as_str()).filter(|s| !s.is_empty()).unwrap_or("{}");
+        let argumenty = serde_json::from_str::<Value>(argumenty_tekst).unwrap_or_else(|_| Value::Object(Map::new()));
         return Plan::Narzedzie { nazwa, argumenty };
     }
     if tekst.contains("[dlugo]") {
@@ -182,7 +181,10 @@ pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)])
             tekst: DLUGI_TEKST.to_owned(),
         };
     }
-    if let Some((_, gotowa)) = gotowe.iter().find(|(fragment, _)| !fragment.is_empty() && tekst.contains(fragment)) {
+    if let Some((_, gotowa)) = gotowe
+        .iter()
+        .find(|(fragment, _)| !fragment.is_empty() && tekst.contains(fragment))
+    {
         return wolno(
             Plan::TekstWolno {
                 tekst: gotowa.clone(),
@@ -195,7 +197,10 @@ pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)])
     let bez_polecen = RE_POLECENIE.replace_all(&tekst, "");
     let czysty = system::py_strip(&bez_polecen).to_owned();
     let kawalek: String = czysty.chars().take(400).collect();
-    let mut odp = format!("Atrapa ({model}): {}", if kawalek.is_empty() { "gotowe." } else { &kawalek });
+    let mut odp = format!(
+        "Atrapa ({model}): {}",
+        if kawalek.is_empty() { "gotowe." } else { &kawalek }
+    );
     for caps in RE_PLIK.captures_iter(&tekst) {
         if let Some(sciezka) = caps.get(1) {
             odp.push_str(&format!("\nPlik: {}", system::py_strip(sciezka.as_str())));
@@ -284,9 +289,7 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("atrapa_modelu.py");
-    let usage = format!(
-        "usage: {prog} [-h] [--host HOST] [--port PORT] [--dziennik PLIK] [--odpowiedzi PLIK]"
-    );
+    let usage = format!("usage: {prog} [-h] [--host HOST] [--port PORT] [--dziennik PLIK] [--odpowiedzi PLIK]");
     let pomoc = format!(
         "{usage}\n\nAtrapa modelu zgodna z OpenAI (tylko testy)\n\noptions:\n  -h, --help            show this help message and exit\n  --host HOST\n  --port PORT\n  --dziennik PLIK       dopisuj każde ciało zapytania jako jedną linię JSON\n  --odpowiedzi PLIK     JSON {{fragment wiadomości: gotowa odpowiedź}} (zrzuty ekranu)\n"
     );
@@ -327,9 +330,7 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
                 Err(e) => return e,
             },
             _ => {
-                return WynikArgumentow::Blad(format!(
-                    "{usage}\n{prog}: error: unrecognized arguments: {arg}\n"
-                ));
+                return WynikArgumentow::Blad(format!("{usage}\n{prog}: error: unrecognized arguments: {arg}\n"));
             }
         }
         i += 1;
@@ -407,17 +408,11 @@ fn dane_models() -> Value {
 }
 
 fn blad_nie_ma() -> Value {
-    obiekt(vec![(
-        "error",
-        obiekt(vec![("message", tekst("nie ma"))]),
-    )])
+    obiekt(vec![("error", obiekt(vec![("message", tekst("nie ma"))]))])
 }
 
 fn blad_zly_json() -> Value {
-    obiekt(vec![(
-        "error",
-        obiekt(vec![("message", tekst("zły JSON"))]),
-    )])
+    obiekt(vec![("error", obiekt(vec![("message", tekst("zły JSON"))]))])
 }
 
 fn blad_celowy() -> Value {
@@ -460,10 +455,7 @@ fn powod(kod: u16) -> &'static str {
 }
 
 fn przerwany_klient(blad: &io::Error) -> bool {
-    matches!(
-        blad.kind(),
-        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
-    )
+    matches!(blad.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset)
 }
 
 fn wyslij_json<W: Write>(wyjscie: &mut W, kod: u16, dane: &Value) -> Result<bool, Blad> {
@@ -506,10 +498,7 @@ fn cala(ident: &str, model: &str, plan: &Plan) -> Value {
         ]),
         _ => obiekt(vec![
             ("role", tekst("assistant")),
-            (
-                "content",
-                plan.tekst().map(tekst).unwrap_or(Value::Null),
-            ),
+            ("content", plan.tekst().map(tekst).unwrap_or(Value::Null)),
         ]),
     };
     let koniec = if matches!(plan, Plan::Narzedzie { .. }) {
@@ -588,10 +577,7 @@ fn wyslij_chunk<W: Write>(
             Value::Array(vec![obiekt(vec![
                 ("index", liczba(0)),
                 ("delta", delta),
-                (
-                    "finish_reason",
-                    koniec.map(tekst).unwrap_or(Value::Null),
-                ),
+                ("finish_reason", koniec.map(tekst).unwrap_or(Value::Null)),
             ])]),
         ),
     ]);
@@ -607,7 +593,8 @@ fn wyslij_strumien<W: Write>(
     plan: &Plan,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
-    let naglowki = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
+    let naglowki =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
     let wynik = wyjscie.write_all(naglowki.as_bytes()).and_then(|_| wyjscie.flush());
     match wynik {
         Ok(()) => {}
@@ -698,9 +685,7 @@ fn zapisz(
         use std::os::unix::fs::OpenOptionsExt;
         opcje.mode(0o600);
     }
-    let mut plik = opcje
-        .open(sciezka_pliku)
-        .map_err(|e| Blad::systemu(e, sciezka_pliku))?;
+    let mut plik = opcje.open(sciezka_pliku).map_err(|e| Blad::systemu(e, sciezka_pliku))?;
     let dane = if cfg!(windows) {
         linia.replace('\n', "\r\n")
     } else {
@@ -711,9 +696,7 @@ fn zapisz(
 
 fn czytaj_linie(czytnik: &mut BufReader<TcpStream>) -> Result<Option<String>, Blad> {
     let mut bufor = Vec::new();
-    let n = czytnik
-        .read_until(b'\n', &mut bufor)
-        .map_err(Blad::bez_sciezki)?;
+    let n = czytnik.read_until(b'\n', &mut bufor).map_err(Blad::bez_sciezki)?;
     if n == 0 {
         return Ok(None);
     }
@@ -761,9 +744,9 @@ fn obsluz_polaczenie(
                 let nazwa = nazwa.trim().to_ascii_lowercase();
                 let wartosc = wartosc.trim();
                 if nazwa == "content-length" {
-                    dlugosc = wartosc.parse::<usize>().map_err(|_| {
-                        Blad::komunikat(Rodzaj::ZlaWartosc, format!("zły Content-Length: {wartosc}"))
-                    })?;
+                    dlugosc = wartosc
+                        .parse::<usize>()
+                        .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, format!("zły Content-Length: {wartosc}")))?;
                 } else if nazwa == "connection" {
                     let wartosc = wartosc.to_ascii_lowercase();
                     if wersja == "HTTP/1.0" {
@@ -874,12 +857,7 @@ impl std::fmt::Debug for Serwer {
 
 impl Serwer {
     /// Otwiera gniazdo na `host:port` (port 0 = wolny port systemu) i przygotowuje serwer.
-    pub fn nowy(
-        host: &str,
-        port: u16,
-        dziennik: Option<PathBuf>,
-        odpowiedz: Arc<Odpowiadacz>,
-    ) -> Result<Self, Blad> {
+    pub fn nowy(host: &str, port: u16, dziennik: Option<PathBuf>, odpowiedz: Arc<Odpowiadacz>) -> Result<Self, Blad> {
         let host_bind = if host.is_empty() { "0.0.0.0" } else { host };
         let gniazdo = TcpListener::bind((host_bind, port)).map_err(Blad::bez_sciezki)?;
         gniazdo.set_nonblocking(true).map_err(Blad::bez_sciezki)?;
@@ -1018,12 +996,18 @@ mod testy {
         assert!(odp.starts_with("Atrapa (m): "));
         assert_eq!(odp.chars().count(), "Atrapa (m): ".chars().count() + 400);
         let plan = odpowiedz(
-            &[wiadomosc("user", tekst("x")), wiadomosc("tool", tekst(&"x".repeat(305)))],
+            &[
+                wiadomosc("user", tekst("x")),
+                wiadomosc("tool", tekst(&"x".repeat(305))),
+            ],
             "m",
             &[],
         );
         assert!(matches!(&plan, Plan::TekstWolno { .. }));
-        assert_eq!(tekst_planu(&plan).chars().count(), "Narzędzie zwróciło: ".chars().count() + 300);
+        assert_eq!(
+            tekst_planu(&plan).chars().count(),
+            "Narzędzie zwróciło: ".chars().count() + 300
+        );
         let plan = odpowiedz(&[wiadomosc("user", tekst("[narzedzie:todo\n{\"a\": 1}]"))], "m", &[]);
         match plan {
             Plan::Narzedzie { nazwa, argumenty } => {
@@ -1096,9 +1080,7 @@ mod testy {
             wolno: false,
             wolno_s: None,
         });
-        let serwer = Arc::new(
-            Serwer::nowy("127.0.0.1", 0, Some(dziennik.clone()), odpowiedz).unwrap(),
-        );
+        let serwer = Arc::new(Serwer::nowy("127.0.0.1", 0, Some(dziennik.clone()), odpowiedz).unwrap());
         let port = serwer.adres().1;
         let serwer_watku = Arc::clone(&serwer);
         let watek = thread::spawn(move || serwer_watku.serve_forever(&mut || Ok(())));
@@ -1123,9 +1105,9 @@ mod testy {
         serwer.shutdown();
         watek.join().unwrap().unwrap();
         let linia = std::fs::read_to_string(&dziennik).unwrap();
-        assert!(linia.starts_with(
-            "{\"model\": \"m\", \"_sciezka\": \"/p/test/v1/chat/completions\", \"messages\": []}"
-        ));
+        assert!(
+            linia.starts_with("{\"model\": \"m\", \"_sciezka\": \"/p/test/v1/chat/completions\", \"messages\": []}")
+        );
     }
 
     #[test]

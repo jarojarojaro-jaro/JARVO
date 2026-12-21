@@ -45,23 +45,13 @@ fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAn
             slownik.set_item("blad", true)?;
         }
         rdzen::Plan::Narzedzie { nazwa, argumenty } => {
-            let para = PyTuple::new(
-                py,
-                [
-                    PyString::new(py, nazwa).into_any(),
-                    z_json(py, argumenty)?,
-                ],
-            )?;
+            let para = PyTuple::new(py, [PyString::new(py, nazwa).into_any(), z_json(py, argumenty)?])?;
             slownik.set_item("narzedzie", para)?;
         }
         rdzen::Plan::Tekst { tekst } => {
             slownik.set_item("tekst", tekst)?;
         }
-        rdzen::Plan::TekstWolno {
-            tekst,
-            wolno,
-            wolno_s,
-        } => {
+        rdzen::Plan::TekstWolno { tekst, wolno, wolno_s } => {
             slownik.set_item("tekst", tekst)?;
             slownik.set_item("wolno", *wolno)?;
             if let Some(s) = wolno_s {
@@ -74,11 +64,7 @@ fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAn
 
 /// Co atrapa „powie”: tekst, narzędzie, błąd albo tempo z `[wolno:<s>]`.
 #[pyfunction]
-fn odpowiedz<'py>(
-    py: Python<'py>,
-    wiadomosci: &Bound<'py, PyAny>,
-    model: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn odpowiedz<'py>(py: Python<'py>, wiadomosci: &Bound<'py, PyAny>, model: &str) -> PyResult<Bound<'py, PyAny>> {
     let wartosc = wartosc_py(wiadomosci)?;
     let lista = match wartosc {
         Value::Array(lista) => lista,
@@ -134,10 +120,7 @@ fn main(py: Python<'_>) -> PyResult<()> {
         }
     };
     let odpowiedzi = match &argumenty.odpowiedzi {
-        Some(sciezka) => Some(py_wynik(
-            py,
-            rdzen::wczytaj_odpowiedzi(Path::new(sciezka)),
-        )?),
+        Some(sciezka) => Some(py_wynik(py, rdzen::wczytaj_odpowiedzi(Path::new(sciezka)))?),
         None => None,
     };
     let modul = py.import("jarvo.jarvo_rdzen.scripts_atrapa_modelu")?;
@@ -155,11 +138,7 @@ fn main(py: Python<'_>) -> PyResult<()> {
         None => py.None().into_bound(py),
     };
     obsluga.setattr("dziennik", dziennik_py)?;
-    let dziennik = argumenty
-        .dziennik
-        .as_ref()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
+    let dziennik = argumenty.dziennik.as_ref().filter(|s| !s.is_empty()).map(PathBuf::from);
     let serwer = py_wynik(
         py,
         rdzen::Serwer::nowy(&argumenty.host, argumenty.port, dziennik, odpowiedz_cb()),
@@ -191,10 +170,7 @@ impl Serwer {
         } else {
             None
         };
-        let serwer = py_wynik(
-            py,
-            rdzen::Serwer::nowy(&host, port, dziennik, odpowiedz_cb()),
-        )?;
+        let serwer = py_wynik(py, rdzen::Serwer::nowy(&host, port, dziennik, odpowiedz_cb()))?;
         Ok(Serwer {
             rdzen: Arc::new(serwer),
         })
@@ -244,32 +220,20 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let re = py.import("re")?;
     m.add(
         "POLECENIE_NARZEDZIA",
-        re.call_method1(
-            "compile",
-            (rdzen::POLECENIE_NARZEDZIA, re.getattr("S")?),
-        )?,
+        re.call_method1("compile", (rdzen::POLECENIE_NARZEDZIA, re.getattr("S")?))?,
     )?;
     m.add(
         "POLECENIE_WOLNO",
         re.call_method1("compile", (rdzen::POLECENIE_WOLNO,))?,
     )?;
-    m.add(
-        "POLECENIE_PLIK",
-        re.call_method1("compile", (rdzen::POLECENIE_PLIK,))?,
-    )?;
-    m.add(
-        "POLECENIE",
-        re.call_method1("compile", (rdzen::POLECENIE,))?,
-    )?;
+    m.add("POLECENIE_PLIK", re.call_method1("compile", (rdzen::POLECENIE_PLIK,))?)?;
+    m.add("POLECENIE", re.call_method1("compile", (rdzen::POLECENIE,))?)?;
     m.add("WOLNO_MAKS", rdzen::WOLNO_MAKS)?;
     m.add("DLUGI_TEKST", rdzen::DLUGI_TEKST)?;
     m.add("GOTOWE", PyDict::new(py))?;
     let globals = PyDict::new(py);
     globals.set_item("__name__", "jarvo.jarvo_rdzen.scripts_atrapa_modelu")?;
-    globals.set_item(
-        "_Base",
-        py.import("http.server")?.getattr("BaseHTTPRequestHandler")?,
-    )?;
+    globals.set_item("_Base", py.import("http.server")?.getattr("BaseHTTPRequestHandler")?)?;
     py.run(
         c"class Obsluga(_Base):\n    protocol_version = 'HTTP/1.1'\n    dziennik = None\n\n    def log_message(self, *args):\n        pass\n",
         Some(&globals),
