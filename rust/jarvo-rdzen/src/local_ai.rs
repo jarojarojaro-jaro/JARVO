@@ -642,7 +642,7 @@ pub fn zapisz_ustawienie<I: Interfejs>(
             if nazwa == profil_lekkiego {
                 continue;
             }
-            if wpis.path().join("config.yaml").is_file() {
+            if wpis.path().join("config.yaml").symlink_metadata().is_ok() {
                 agenci.push(nazwa);
             }
         }
