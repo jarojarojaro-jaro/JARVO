@@ -2,7 +2,7 @@
 
 Właściciel 20.11: „wypierdol pisanie double myślników, to tak wkurwia i jest takie AI slop… w briefie jest tego od
 groma” (brief z 20.11: 46 myślników). Model i tak je pisze, więc poza promptem tekst każdej odpowiedzi przechodzi
-przez `bez_myslnikow` (hak `transform_llm_output` wtyczki jarvo-wiedza), zanim trafi do Telegrama, panelu i historii.
+przez `bez_myslnikow` (hak `transform_llm_output` wtyczki jarvo-wiedza), zanim trafi do panelu i historii.
 
 Zasady zamiany (kod w ``` i w `…` oraz adresy URL zostają bez zmian):
 - jeden myślnik ze spacjami w zdaniu („X — Y”) → dwukropek („X: Y”), a gdy przed nim już jest dwukropek, przecinek;

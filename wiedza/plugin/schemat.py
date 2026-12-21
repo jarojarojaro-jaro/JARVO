@@ -1,8 +1,8 @@
 """Narzędzie `schemat`: SVG od agenta → PNG w rozmowie (pomysł Karpathy'ego: schemat rozumie się szybciej niż tekst).
 
-Jarvo na Telegramie i w czacie HQ nie ma terminala, więc rysunek renderuje serwer: SVG trafia do strony z polityką
+Jarvo w czacie HQ nie ma terminala, więc rysunek renderuje serwer: SVG trafia do strony z polityką
 CSP bez sieci i skryptów (`default-src 'none'`), headless Chromium robi zrzut w rozmiarze rysunku (×2 dla ostrości),
-a PNG ląduje w `<dane>/jarvo/workspaces/jarvo/schematy/` (podgląd w czacie HQ; Telegram wysyła świeży plik). Wynik ma
+a PNG ląduje w `<dane>/jarvo/workspaces/jarvo/schematy/` (podgląd w czacie HQ). Wynik ma
 linię `MEDIA:<ścieżka>`, którą agent dokleja do odpowiedzi. Na Windows (docs/NATYWNIE.md K05) przeglądarka to
 JARVO_CHROMIUM, CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py) albo zainstalowany Chrome lub Edge, a potok DevTools
 idzie przez uchwyty z `--remote-debugging-io-pipes`, bo fd 3/4 i preexec_fn tam nie istnieją.
