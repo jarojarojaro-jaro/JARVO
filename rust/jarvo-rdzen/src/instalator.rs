@@ -10,22 +10,30 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use flate2::read::GzDecoder;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::chrome;
-use crate::manifest::{self, prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
+use crate::fundament::proces;
+use crate::fundament::sciezka::{nazwa_path as nazwa_pathlib, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
+use crate::fundament::siec::{BladHttp, Klient};
+use crate::manifest;
 use crate::otoczenie::Otoczenie;
 use crate::przenosne::{self, Kodowanie, Zamek};
 use crate::sciezki::{self, Uklad};
 use crate::srodowisko;
 use crate::system;
 use crate::tesseract;
+
+// --------------------------------------------------------------------------- stałe i typy publiczne
 
 pub const WINDOWS: bool = sciezki::WINDOWS;
 pub const MACOS: bool = sciezki::MACOS;
@@ -443,6 +451,8 @@ pub enum WynikAutostartu {
     Blad(String),
 }
 
+// --------------------------------------------------------------------------- interfejs świata i zależności Pythona
+
 /// Moduł `infra/node/node_floty.py` wersji `app`.
 pub trait NodeFloty {
     fn suma_locka(&self) -> Result<String, BladI>;
@@ -854,6 +864,8 @@ impl Swiat for SwiatRdzen {
     }
 }
 
+// --------------------------------------------------------------------------- dane JSON, ścieżki i przerwania
+
 fn czas_epoka() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -868,7 +880,7 @@ fn int_wartosci(v: &Value) -> Option<i64> {
             .as_i64()
             .or_else(|| n.as_u64().map(|u| u as i64))
             .or_else(|| n.as_f64().map(|f| f as i64)),
-        Value::String(s) => system::py_strip(s).parse::<i64>().ok(),
+        Value::String(s) => crate::fundament::json::parsuj::<i64>(s),
         _ => None,
     }
 }
@@ -913,70 +925,9 @@ fn lista_napisow(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-/// `json.dumps(..., ensure_ascii=False, indent=2, sort_keys=True)` bez końcowego nowego wiersza.
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn dumps_py(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_py(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let wciecie = "  ".repeat(poziom + 1);
-            let koncowe = "  ".repeat(poziom);
-            let mut klucze: Vec<&String> = mapa.keys().collect();
-            klucze.sort();
-            let elementy: Vec<String> = klucze
-                .into_iter()
-                .map(|k| format!("{wciecie}{}: {}", napis_json(k), dumps_py(&mapa[k], poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-        }
-    }
-}
-
 /// `json.dumps(dane, ensure_ascii=False, indent=2, sort_keys=True) + "\n"`.
 pub fn json_instalatora(dane: &Value) -> String {
-    format!("{}\n", dumps_py(dane, 0))
+    format!("{}\n", dumps(dane, false, true, Some(2)))
 }
 
 fn wartosc_z_par(par: &[(String, String)]) -> Value {
@@ -1068,31 +1019,9 @@ fn shlex_pierwszy(token: &str) -> String {
 
 /// `os.path.isabs` (ścieżka napisu).
 pub fn isabs(p: &str) -> bool {
-    if WINDOWS {
-        let b = p.as_bytes();
-        (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
-            || p.starts_with('\\')
-            || p.starts_with('/')
-    } else {
-        p.starts_with('/')
-    }
+    system::isabs(OsStr::new(p))
 }
 
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
 
 pub fn klucz(p: &Path) -> Result<String, BladI> {
     let pelna = system::abspath(p.as_os_str()).map_err(|e| BladI::from(Blad::bez_sciezki(e)))?;
@@ -1124,35 +1053,6 @@ fn samefile(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// `Path(p).name` z pathlib (ostatni element, dla korzenia puste).
-fn nazwa_pathlib(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if WINDOWS && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
 
 fn z_nazwa_plus(p: &Path, koncowka: &str) -> Result<PathBuf, BladI> {
     let nazwa = nazwa_pathlib(p);
@@ -1198,6 +1098,17 @@ fn tekst_oserror(e: &Blad) -> String {
     }
 }
 
+// --------------------------------------------------------------------------- procesy, programy systemu i HTTP
+
+/// Zamienia błąd przerwania wywołania zwrotnego na błąd instalatora (Ctrl+C to `KeyboardInterrupt`).
+fn przerwanie_do_blad(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladI> {
+    match przerwanie() {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(BladI::Obcy),
+        Err(e) => Err(BladI::from(Blad::bez_sciezki(e))),
+    }
+}
+
 /// Uruchomienie procesu z przechwyconym wyjściem, z limitem czasu i przerywaniem sygnałem.
 pub fn uruchom_captured(
     argv: &[OsString],
@@ -1218,99 +1129,41 @@ fn uruchom_captured_env(
     }
     let mut polecenie = Command::new(&argv[0]);
     polecenie.args(&argv[1..]);
-    polecenie.stdout(Stdio::piped()).stderr(Stdio::piped());
+    polecenie.stdin(Stdio::null());
     if let Some(env) = env {
         polecenie.env_clear();
         polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    let mut proces = polecenie
-        .spawn()
-        .map_err(|e| BladI::from(Blad::systemu(e, Path::new(&argv[0]))))?;
-    let mut wyjscie = proces.stdout.take();
-    let mut bledy = proces.stderr.take();
-    let watek_wy = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut s) = wyjscie.take() {
-            let _ = s.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let watek_bl = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut s) = bledy.take() {
-            let _ = s.read_to_end(&mut buf);
-        }
-        buf
-    });
     let limit = if czas.is_finite() && czas >= 0.0 {
-        Some(Instant::now() + Duration::from_secs_f64(czas))
+        Duration::try_from_secs_f64(czas).unwrap_or(Duration::MAX)
     } else {
-        None
+        Duration::MAX
     };
-    let status = loop {
-        if let Some(l) = limit
-            && Instant::now() >= l
-        {
-            let _ = proces.kill();
-            let _ = proces.wait();
-            let _ = watek_wy.join();
-            let _ = watek_bl.join();
-            return Err(BladI::TimeoutProcesu {
-                argv: argv.iter().map(|x| x.to_string_lossy().into_owned()).collect(),
-                czas,
-            });
-        }
-        if let Err(e) = przerwanie() {
-            let _ = proces.kill();
-            let _ = proces.wait();
-            let _ = watek_wy.join();
-            let _ = watek_bl.join();
-            return Err(if e.kind() == io::ErrorKind::Interrupted {
-                BladI::Obcy
-            } else {
-                BladI::from(Blad::bez_sciezki(e))
-            });
-        }
-        match proces.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => {
-                let _ = proces.kill();
-                let _ = proces.wait();
-                let _ = watek_wy.join();
-                let _ = watek_bl.join();
-                return Err(BladI::from(Blad::bez_sciezki(e)));
-            }
-        }
-    };
-    let wyjscie = watek_wy.join().unwrap_or_default();
-    let bledy = watek_bl.join().unwrap_or_default();
-    let kod = kod_wyjscia(status);
-    Ok(WynikProcesu {
-        kod,
-        stdout: String::from_utf8_lossy(&wyjscie).into_owned(),
-        stderr: String::from_utf8_lossy(&bledy).into_owned(),
-        timeout: false,
-    })
-}
-
-fn kod_wyjscia(status: std::process::ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
+    let mut sprawdz = || przerwanie_do_blad(przerwanie);
+    let wynik = proces::wynik(
+        &mut polecenie,
+        limit,
+        false,
+        Some(Duration::from_millis(500)),
+        &mut sprawdz,
+        &mut |s| {
+            std::thread::sleep(Duration::from_secs_f64(s));
+            Ok(())
+        },
+    )?;
+    match wynik {
+        Err(e) => Err(BladI::from(Blad::systemu(e, Path::new(&argv[0])))),
+        Ok(None) => Err(BladI::TimeoutProcesu {
+            argv: argv.iter().map(|x| x.to_string_lossy().into_owned()).collect(),
+            czas,
+        }),
+        Ok(Some(wyjscie)) => Ok(WynikProcesu {
+            kod: proces::kod(wyjscie.status),
+            stdout: proces::tekst(&wyjscie.stdout),
+            stderr: proces::tekst(&wyjscie.stderr),
+            timeout: false,
+        }),
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(sygnal) = status.signal() {
-            return -sygnal;
-        }
-    }
-    -1
 }
 
 /// `_uruchom(argv, czas=20)`.
@@ -1415,20 +1268,15 @@ pub fn systemowy_core(nazwa: &str, windows: bool, env: &HashMap<String, String>)
         return p.is_file().then(|| tekst_sciezki(&p));
     }
     let path = env.get("PATH").cloned().unwrap_or_default();
-    let mut katalogi: Vec<String> = Vec::new();
-    let mut widziane = HashSet::new();
-    for k in path.split(':') {
-        if isabs(k) && widziane.insert(k.to_owned()) {
-            katalogi.push(k.to_owned());
-        }
-    }
+    let czesci: Vec<String> = path.split(':').map(str::to_owned).collect();
+    let mut katalogi = crate::hermes::jawne(&czesci);
     for k in ["/usr/sbin", "/sbin", "/usr/bin", "/bin"] {
-        if widziane.insert(k.to_owned()) {
+        if !katalogi.iter().any(|x| x == k) {
             katalogi.push(k.to_owned());
         }
     }
     let szukaj = katalogi.join(":");
-    system::ktory(OsStr::new(nazwa), Some(OsStr::new(&szukaj))).map(|p| p.to_string_lossy().into_owned())
+    przenosne::program(OsStr::new(nazwa), Some(OsStr::new(&szukaj))).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// `port_zajety(port, czas=0.3)`.
@@ -1615,211 +1463,123 @@ pub fn kto_slucha_z(port: i64, sluchacz: Option<(i64, String)>) -> Option<String
     sluchacz.map(|(pid, nazwa)| format!("{nazwa} (PID {pid})"))
 }
 
-fn odpowiedz_pelna(dane: &[u8]) -> bool {
-    let Some(podzial) = dane.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return false;
-    };
-    let naglowki = String::from_utf8_lossy(&dane[..podzial]);
-    let mut dlugosc: Option<usize> = None;
-    let mut chunked = false;
-    for linia in naglowki.lines().skip(1) {
-        if let Some((k, v)) = linia.split_once(':') {
-            let k = k.trim().to_ascii_lowercase();
-            let v = v.trim();
-            if k == "content-length" {
-                dlugosc = v.parse::<usize>().ok();
-            } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
-                chunked = true;
+fn czas_http(czas: f64) -> Duration {
+    if czas.is_finite() && czas > 0.0 {
+        Duration::try_from_secs_f64(czas).unwrap_or(Duration::from_secs(60))
+    } else {
+        Duration::from_millis(1)
+    }
+}
+
+fn czytaj_odpowiedz(odp: ureq::Response, maks: usize) -> Vec<u8> {
+    let gzip = odp
+        .header("content-encoding")
+        .is_some_and(|v| v.split(',').any(|x| x.trim().eq_ignore_ascii_case("gzip")));
+    let mut dane = Vec::new();
+    let mut czytnik = odp.into_reader().take(maks as u64);
+    let _ = czytnik.read_to_end(&mut dane);
+    if gzip {
+        let mut dek = Vec::new();
+        let mut gz = GzDecoder::new(&dane[..]).take(maks as u64);
+        if gz.read_to_end(&mut dek).is_ok() {
+            dane = dek;
+        }
+    }
+    dane
+}
+
+fn json_z_bajtow(dane: &[u8]) -> Option<Value> {
+    let tekst = std::str::from_utf8(dane).ok()?;
+    serde_json::from_str(tekst).ok()
+}
+
+fn zapytaj_http_ureq(url: &str, limit: Duration) -> Option<(i64, Vec<u8>)> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(limit)
+        .timeout_read(limit)
+        .timeout_write(limit)
+        .redirects(10)
+        .build();
+    let zadanie = agent
+        .get(url)
+        .set("User-Agent", "jarvo")
+        .set("Accept", "application/json");
+    match zadanie.call() {
+        Ok(odp) => {
+            let kod = i64::from(odp.status());
+            Some((kod, czytaj_odpowiedz(odp, 1 << 20)))
+        }
+        Err(ureq::Error::Status(kod, odp)) => {
+            Some((i64::from(kod), czytaj_odpowiedz(odp, 1 << 20)))
+        }
+        Err(_) => None,
+    }
+}
+
+fn zapytaj_http_w_tle(url: &str, limit: Duration) -> Option<(i64, Option<Value>)> {
+    let naglowki = [("Accept".to_owned(), "application/json".to_owned())];
+    if let Ok(klient) = Klient::instalator() {
+        match klient.pobierz(url, "jarvo", &naglowki, 0) {
+            Ok(odp) => {
+                let kod = i64::from(odp.status());
+                let dane = czytaj_odpowiedz(odp, 1 << 20);
+                return Some((kod, json_z_bajtow(&dane)));
+            }
+            Err(BladHttp::Status(kod)) => {
+                if url.starts_with("http://")
+                    && let Some((kod2, dane)) = zapytaj_http_ureq(url, limit)
+                {
+                    return Some((kod2, json_z_bajtow(&dane)));
+                }
+                return Some((i64::from(kod), None));
+            }
+            Err(BladHttp::Transport(_)) => {
+                if url.starts_with("http://")
+                    && let Some((kod, dane)) = zapytaj_http_ureq(url, limit)
+                {
+                    return Some((kod, json_z_bajtow(&dane)));
+                }
+                return None;
             }
         }
     }
-    let cialo = &dane[podzial + 4..];
-    if let Some(d) = dlugosc {
-        return cialo.len() >= d;
+    if url.starts_with("http://") {
+        let (kod, dane) = zapytaj_http_ureq(url, limit)?;
+        return Some((kod, json_z_bajtow(&dane)));
     }
-    if chunked {
-        return cialo.starts_with(b"0\r\n\r\n") || cialo.windows(5).any(|w| w == b"\r\n0\r\n\r\n");
-    }
-    false
+    None
 }
 
-/// `zapytaj_http(url, czas=2.0)`: GET na 127.0.0.1 bez proxy, zwraca (kod, JSON albo None).
+/// `zapytaj_http(url, czas=2.0)`: GET na tym komputerze, bez proxy z ustawień systemu; (kod HTTP, treść JSON albo
+/// None) albo None, gdy nikt nie odpowiada. Kod 0: ktoś słucha, ale nie mówi po HTTP.
 pub fn zapytaj_http_core(
     url: &str,
     czas: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Option<(i64, Option<Value>)>, BladI> {
-    let reszta = match url.strip_prefix("http://") {
-        Some(r) => r,
-        None => return Ok(None),
-    };
-    let (host_port, sciezka) = match reszta.find('/') {
-        Some(i) => (&reszta[..i], &reszta[i..]),
-        None => (reszta, "/"),
-    };
-    let (host, port) = if let Some(w) = host_port.strip_prefix('[') {
-        match w.find(']') {
-            Some(i) => {
-                let host = &w[..i];
-                let reszta = &w[i + 1..];
-                let port = reszta
-                    .strip_prefix(':')
-                    .and_then(|p| p.parse::<u16>().ok())
-                    .unwrap_or(80);
-                (host.to_owned(), port)
-            }
-            None => return Ok(None),
-        }
-    } else if let Some((h, p)) = host_port.rsplit_once(':') {
-        (h.to_owned(), p.parse::<u16>().unwrap_or(80))
-    } else {
-        (host_port.to_owned(), 80)
-    };
-    let addr = format!("{host}:{port}");
-    let Some(mut sock_addr) = addr.to_socket_addrs().ok().and_then(|mut it| it.next()) else {
-        return Ok(None);
-    };
-    if host == "localhost" {
-        sock_addr = SocketAddr::from(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port));
-    }
-    let koniec = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
-    let mut strumien = loop {
-        if let Err(e) = przerwanie() {
-            return Err(if e.kind() == io::ErrorKind::Interrupted {
-                BladI::Obcy
-            } else {
-                BladI::from(Blad::bez_sciezki(e))
-            });
-        }
-        let zostalo = koniec.saturating_duration_since(Instant::now());
-        if zostalo.is_zero() {
-            return Ok(None);
-        }
-        match TcpStream::connect_timeout(&sock_addr, zostalo.min(Duration::from_millis(50))) {
-            Ok(s) => break s,
-            Err(e) if e.kind() == io::ErrorKind::TimedOut || e.kind() == io::ErrorKind::WouldBlock => {
-                if Instant::now() >= koniec {
-                    return Ok(None);
-                }
-            }
-            Err(_) => return Ok(None),
-        }
-    };
-    let _ = strumien.set_read_timeout(Some(Duration::from_millis(100)));
-    let _ = strumien.set_write_timeout(Some(Duration::from_millis(100)));
-    let zadanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host_port}\r\nUser-Agent: jarvo\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
-    );
-    if strumien.write_all(zadanie.as_bytes()).is_err() {
-        return Ok(None);
-    }
-    let mut dane = Vec::new();
-    let mut bufor = [0u8; 4096];
+    przerwanie_do_blad(przerwanie)?;
+    let limit = czas_http(czas);
+    let (tx, rx) = mpsc::channel();
+    let url_w = url.to_owned();
+    std::thread::spawn(move || {
+        let _ = tx.send(zapytaj_http_w_tle(&url_w, limit));
+    });
+    let koniec = Instant::now() + limit;
     loop {
-        if let Err(e) = przerwanie() {
-            return Err(if e.kind() == io::ErrorKind::Interrupted {
-                BladI::Obcy
-            } else {
-                BladI::from(Blad::bez_sciezki(e))
-            });
-        }
-        if Instant::now() >= koniec {
-            return Ok(None);
-        }
-        match strumien.read(&mut bufor) {
-            Ok(0) => break,
-            Ok(n) => {
-                dane.extend_from_slice(&bufor[..n]);
-                if dane.len() > (1 << 20) + 65536 || odpowiedz_pelna(&dane) {
-                    break;
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::TimedOut => {
+        przerwanie_do_blad(przerwanie)?;
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(wynik) => return Ok(wynik),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
                 if Instant::now() >= koniec {
                     return Ok(None);
                 }
             }
-            Err(_) => {
-                if dane.is_empty() {
-                    return Ok(None);
-                }
-                break;
-            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
         }
     }
-    if dane.is_empty() {
-        return Ok(None);
-    }
-    let Some(podzial) = dane.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return Ok(Some((0, None)));
-    };
-    let naglowki = String::from_utf8_lossy(&dane[..podzial]);
-    let mut linie = naglowki.lines();
-    let Some(pierwsza) = linie.next() else {
-        return Ok(Some((0, None)));
-    };
-    let czesci: Vec<&str> = pierwsza.split_whitespace().collect();
-    let Ok(kod) = czesci.get(1).and_then(|k| k.parse::<i64>().ok()).ok_or(()) else {
-        return Ok(Some((0, None)));
-    };
-    let mut dlugosc: Option<usize> = None;
-    let mut chunked = false;
-    for linia in linie {
-        if let Some((k, v)) = linia.split_once(':') {
-            let k = k.trim().to_ascii_lowercase();
-            let v = v.trim();
-            if k == "content-length" {
-                dlugosc = v.parse::<usize>().ok();
-            } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
-                chunked = true;
-            }
-        }
-    }
-    let cialo = &dane[podzial + 4..];
-    let cialo: Vec<u8> = if chunked {
-        let mut wynik = Vec::new();
-        let mut reszta = cialo;
-        while let Some(koniec_linii) = reszta.windows(2).position(|w| w == b"\r\n") {
-            let Ok(rozmiar) = usize::from_str_radix(
-                std::str::from_utf8(&reszta[..koniec_linii])
-                    .unwrap_or("")
-                    .split(';')
-                    .next()
-                    .unwrap_or("")
-                    .trim(),
-                16,
-            ) else {
-                break;
-            };
-            if rozmiar == 0 {
-                break;
-            }
-            reszta = &reszta[koniec_linii + 2..];
-            if reszta.len() < rozmiar {
-                break;
-            }
-            wynik.extend_from_slice(&reszta[..rozmiar]);
-            reszta = &reszta[rozmiar..];
-            if reszta.starts_with(b"\r\n") {
-                reszta = &reszta[2..];
-            }
-        }
-        wynik
-    } else if let Some(d) = dlugosc {
-        cialo[..cialo.len().min(d)].to_vec()
-    } else {
-        cialo.to_vec()
-    };
-    let tresc = if cialo.is_empty() {
-        None
-    } else {
-        match std::str::from_utf8(&cialo) {
-            Ok(tekst) => serde_json::from_str::<Value>(tekst).ok(),
-            Err(_) => None,
-        }
-    };
-    Ok(Some((kod, tresc)))
 }
+
+// --------------------------------------------------------------------------- dyski, miejsce i systemy plików
 
 /// `istniejacy(sciezka)`: najbliższy istniejący katalog nad ścieżką (albo ona sama).
 pub fn istniejacy(sciezka: &Path) -> Result<PathBuf, BladI> {
@@ -1886,20 +1646,20 @@ pub fn dysk(sciezka: &Path) -> Result<i64, Blad> {
         BladI::Rdzen(b) => b,
         _ => Blad::komunikat(Rodzaj::System, e.tekst()),
     })?;
-    let meta = fs::metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        let meta = fs::metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
         Ok(meta.dev() as i64)
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        Ok(meta.volume_serial_number().unwrap_or(0) as i64)
+        let info = informacje_wolumenu_windows(&p).map_err(|e| Blad::systemu(e, &p))?;
+        Ok(i64::from(info.numer_seryjny))
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = meta;
+        let _ = p;
         Ok(0)
     }
 }
@@ -2142,10 +1902,18 @@ pub fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usiz
         .or_else(|| trafione.first().copied())
 }
 
-/// `wolumin_windows(sciezka)` na Windows.
 #[cfg(windows)]
-pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
-    use std::os::windows::ffi::OsStrExt;
+struct InformacjeWolumenu {
+    punkt: String,
+    typ: String,
+    opcje: BTreeSet<String>,
+    numer_seryjny: u32,
+}
+
+/// Stabilne API Win32: GetVolumePathNameW, GetVolumeInformationW (typ, flagi, numer seryjny) i GetDriveTypeW.
+#[cfg(windows)]
+fn informacje_wolumenu_windows(sciezka: &Path) -> io::Result<InformacjeWolumenu> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW};
     let szeroki = |s: &OsStr| -> Vec<u16> { s.encode_wide().chain(Some(0)).collect() };
     let sciezka = system::pathlib(sciezka.as_os_str());
@@ -2153,20 +1921,21 @@ pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
     let mut bufor = vec![0u16; (sciezka_w.len() + 2).max(1024)];
     // SAFETY: bufor ma podaną długość, ścieżka kończy się zerem.
     if unsafe { GetVolumePathNameW(sciezka_w.as_ptr(), bufor.as_mut_ptr(), bufor.len() as u32) } == 0 {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     let koniec = bufor.iter().position(|&z| z == 0).unwrap_or(bufor.len());
     let punkt = OsString::from_wide(&bufor[..koniec]).to_string_lossy().into_owned();
     let punkt_w = szeroki(OsStr::new(&punkt));
     let mut typ = vec![0u16; 64];
     let mut flagi: u32 = 0;
+    let mut numer_seryjny: u32 = 0;
     // SAFETY: wskaźniki na poprawne bufory o podanych długościach.
     if unsafe {
         GetVolumeInformationW(
             punkt_w.as_ptr(),
             std::ptr::null_mut(),
             0,
-            std::ptr::null_mut(),
+            &mut numer_seryjny,
             std::ptr::null_mut(),
             &mut flagi,
             typ.as_mut_ptr(),
@@ -2174,7 +1943,7 @@ pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
         )
     } == 0
     {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     let koniec_typu = typ.iter().position(|&z| z == 0).unwrap_or(typ.len());
     let typ = OsString::from_wide(&typ[..koniec_typu]).to_string_lossy().into_owned();
@@ -2190,11 +1959,23 @@ pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
     if flagi & FILE_PERSISTENT_ACLS != 0 {
         opcje.insert("acl".to_owned());
     }
-    Some(Wolumin {
-        urzadzenie: punkt.clone(),
+    Ok(InformacjeWolumenu {
         punkt,
         typ,
         opcje,
+        numer_seryjny,
+    })
+}
+
+/// `wolumin_windows(sciezka)` na Windows.
+#[cfg(windows)]
+pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
+    let info = informacje_wolumenu_windows(sciezka).ok()?;
+    Some(Wolumin {
+        urzadzenie: info.punkt.clone(),
+        punkt: info.punkt,
+        typ: info.typ,
+        opcje: info.opcje,
     })
 }
 
@@ -2538,6 +2319,8 @@ fn dopasuj_linie_env(linia: &str) -> Option<(String, String)> {
     let wartosc: String = znaki[i..].iter().collect();
     Some((nazwa, wartosc))
 }
+
+// --------------------------------------------------------------------------- konfiguracja, manifest i profil lekkiej instalacji
 
 /// `czytaj_env(plik)`: {nazwa: wartość} z pliku .env; brak pliku = {}.
 pub fn czytaj_env(plik: &Path) -> Result<Map<String, Value>, BladI> {
@@ -3217,7 +3000,7 @@ pub fn obca_instalacja(
         }
         let cmd = u.root.join("bin").join("jarvo.cmd");
         if cmd.is_file() {
-            let tekst = fs::read(&cmd).map_err(|e| BladI::from(Blad::systemu(e, &cmd)))?;
+            let tekst = przenosne::czytaj(&cmd, 20)?;
             let tekst = String::from_utf8_lossy(&tekst);
             if !tekst.contains(ZNACZNIK) {
                 return Ok(Some(format!(
@@ -3239,7 +3022,7 @@ pub fn obca_instalacja(
     if przenosne::jest_dowiazaniem(&cel) || cel.exists() {
         let nasz = cel.is_file()
             && !przenosne::jest_dowiazaniem(&cel)
-            && fs::read(&cel)
+            && przenosne::czytaj(&cel, 20)
                 .ok()
                 .is_some_and(|d| String::from_utf8_lossy(&d).contains(ZNACZNIK));
         if !nasz {
@@ -4329,6 +4112,8 @@ pub fn aktywne_tury(u: &Uklad) -> i64 {
         .unwrap_or(0)
 }
 
+// --------------------------------------------------------------------------- serwis, panel i znacznik zatrzymania
+
 /// `stan_serwisu(u, ot)`.
 pub fn stan_serwisu(u: &Uklad, swiat: &dyn Swiat) -> Result<(Option<Value>, String), BladI> {
     if !u.stan.is_dir() {
@@ -4832,6 +4617,8 @@ fn zamek_zajety(blad: &Blad) -> bool {
     }
 }
 
+// --------------------------------------------------------------------------- przebieg instalacji, dziennik i kroki
+
 /// Stan jednego przebiegu instalatora (pola klasy `_Instalacja`).
 #[derive(Debug, Clone)]
 pub struct Stan {
@@ -5228,12 +5015,13 @@ impl Stan {
         _log: &mut dyn FnMut(&str) -> Result<(), BladI>,
         blad: &BladI,
     ) -> Result<(), BladI> {
+        let tresc = swiat.slad(blad);
+        self.slad_tekst(&tresc)
+    }
+
+    pub fn slad_tekst(&mut self, tresc: &str) -> Result<(), BladI> {
         if self.u.logi.is_dir() {
-            let tresc = swiat.slad(blad);
-            let plik = zlacz(&self.u.logi, "instalacja.log");
-            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&plik) {
-                let _ = f.write_all(tresc.as_bytes());
-            }
+            let _ = dopisz_dziennik(&self.u.logi, tresc);
         }
         Ok(())
     }
@@ -5242,7 +5030,7 @@ impl Stan {
         let chat = if self.u.dane.join("profiles").join("jarvo").is_dir() {
             "jarvo chat"
         } else {
-            "jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)"
+            "jarvo chat --profil default"
         };
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
@@ -5310,11 +5098,23 @@ fn klucz_wymagany<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladI> {
 }
 
 pub fn zapisz_jesli_inne(cel: &Path, dane: &[u8]) -> Result<bool, BladI> {
-    if cel.is_file() && fs::read(cel).ok().as_deref() == Some(dane) {
+    if cel.is_file() && przenosne::czytaj(cel, 20).ok().as_deref() == Some(dane) {
         return Ok(false);
     }
     przenosne::zapisz_atomowo(cel, dane, None, 20)?;
     Ok(true)
+}
+
+/// Dopisuje tekst do `<logi>/instalacja.log` w UTF-8; na Windows końce linii jak w trybie tekstowym Pythona.
+pub fn dopisz_dziennik(logi: &Path, tresc: &str) -> io::Result<()> {
+    let plik = zlacz(logi, "instalacja.log");
+    let tresc = if WINDOWS {
+        std::borrow::Cow::Owned(tresc.replace("\r\n", "\n").replace('\n', "\r\n"))
+    } else {
+        std::borrow::Cow::Borrowed(tresc)
+    };
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&plik)?;
+    f.write_all(tresc.as_bytes())
 }
 
 fn token_hex(ile: usize) -> String {
@@ -5831,7 +5631,7 @@ fn mierz_sprzatanie(
 }
 
 fn czytaj_tekst_replace(p: &Path) -> Result<String, BladI> {
-    let dane = fs::read(p).map_err(|e| BladI::from(Blad::systemu(e, p)))?;
+    let dane = przenosne::czytaj(p, 20)?;
     let tekst = String::from_utf8_lossy(&dane);
     Ok(przenosne::nowe_linie(&tekst).into_owned())
 }
@@ -6066,10 +5866,12 @@ impl Stan {
         if let Some(bin) = pobierz(wpis, "bin").and_then(Value::as_array) {
             for katalog in bin {
                 let katalog = PathBuf::from(tekst_pythona(katalog));
+                if !system::isabs(katalog.as_os_str()) {
+                    continue;
+                }
                 for n in &nazwy {
-                    let p = system::pathlib(katalog.join(n).as_os_str());
-                    if p.is_file() {
-                        return Ok(Some(p));
+                    if let Some(p) = przenosne::program(OsStr::new(n), Some(katalog.as_os_str())) {
+                        return Ok(Some(system::pathlib(p.as_os_str())));
                     }
                 }
             }
@@ -6114,8 +5916,7 @@ impl Stan {
             return Ok(system::pathlib(Path::new(&git).as_os_str()));
         }
         let rada = if windows {
-            "Na razie potrzebny jest Git for Windows w PATH (https://git-scm.com/download/win); własny Git for Windows \
-             z sumą (wpis w vendor/natywne.yaml) instalator podłączy w etapie E4 (decyzja I05)."
+            "Na razie potrzebny jest Git for Windows w PATH (https://git-scm.com/download/win)."
         } else if MACOS {
             "Zainstaluj narzędzia wiersza poleceń Xcode: xcode-select --install."
         } else {
@@ -6341,14 +6142,14 @@ impl Stan {
         }
         let cel = zlacz(&self.u.stan, "srodowisko.json");
         let przed = if cel.is_file() {
-            fs::read(&cel).map_err(|e| BladI::from(Blad::systemu(e, &cel)))?
+            przenosne::czytaj(&cel, 20)?
         } else {
             Vec::new()
         };
         let narz = self.narz(swiat)?;
         let env_s = srodowisko::srodowisko(&self.u, &wartosc_z_par(&ust), None, Some(&narz), None)?;
         srodowisko::zapisz(&self.u, &env_s, Some(&narz), None)?;
-        let po = fs::read(&cel).map_err(|e| BladI::from(Blad::systemu(e, &cel)))?;
+        let po = przenosne::czytaj(&cel, 20)?;
         if po != przed {
             self.zmiany.push("srodowisko.json".to_owned());
             self.restart = true;
@@ -6401,13 +6202,6 @@ impl Stan {
             self.podlog("ta wersja nie ma venvu narzędzi: programy floty pominięte", log)?;
         }
         zmiany.extend(self.manimgx(swiat)?);
-        for nazwa in ["agent-browser.exe", "agent-browser"] {
-            let stary = self.u.bin_floty().join(nazwa);
-            if stary.is_file() {
-                fs::remove_file(&stary).map_err(|e| BladI::from(Blad::systemu(e, &stary)))?;
-                zmiany.push(format!("-{nazwa}"));
-            }
-        }
         let bin = self.u.bin_floty();
         self.podlog(
             &format!(
