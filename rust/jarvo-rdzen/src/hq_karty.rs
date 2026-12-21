@@ -464,10 +464,10 @@ pub fn stan_kart<E: BladKarty>(
             {
                 notatka = tekst_pythona(n);
             }
-            if matches!(z.kind.as_deref(), Some("blocked" | "changes_requested" | "gave_up")) {
-                if let Some(w) = prawdziwe(&p, "reason").or_else(|| prawdziwe(&p, "summary")) {
-                    powod = tekst_pythona(w);
-                }
+            if matches!(z.kind.as_deref(), Some("blocked" | "changes_requested" | "gave_up"))
+                && let Some(w) = prawdziwe(&p, "reason").or_else(|| prawdziwe(&p, "summary"))
+            {
+                powod = tekst_pythona(w);
             }
         }
         let podsumowanie = ostatni_summary(&prace).unwrap_or("");
@@ -481,10 +481,12 @@ pub fn stan_kart<E: BladKarty>(
             ocena_out = albo_out!((zrodla.utajnij)(&przytnij(ocena, NOTATKA_MAKS as i64)));
         }
         let powod_out = albo_out!((zrodla.utajnij)(&przytnij(&powod, NOTATKA_MAKS as i64)));
-        let agent = [assignee.as_str(), wykonawca.as_str()][usize::from(wykonawca.is_empty())];
-        let koniec = (etap_karty == "gotowe")
-            .then(|| t.completed_at.clone())
-            .unwrap_or(Value::Null);
+        let agent = [assignee.as_str(), wykonawca.as_str()][usize::from(!wykonawca.is_empty())];
+        let koniec = if etap_karty == "gotowe" {
+            t.completed_at.clone()
+        } else {
+            Value::Null
+        };
         let Value::Object(mut karta) = serde_json::json!({
             "task_id": &tid, "tytul": &tytul, "agent": agent, "przypisany": &assignee,
             "etap": etap_karty, "od": &t.started_at, "koniec": koniec, "ostatnio": &t.last_heartbeat_at,
