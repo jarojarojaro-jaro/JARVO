@@ -2792,7 +2792,7 @@ pub fn wydanie<C: Kontekst>(
         zrodlo_obcej.map(|s| Dane::Str(s.to_owned())).unwrap_or(Dane::Null),
     ];
     let stary = {
-        let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
+        let mut guard = zablokuj(&pamieci.czlonkowie, c).map_err(BladCzlonek::Zwykly)?;
         guard.wez(&slot)
     };
     if let Some(j) = &stary
@@ -2833,7 +2833,7 @@ pub fn wydanie<C: Kontekst>(
         wznow: slad,
     };
     {
-        let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
+        let mut guard = zablokuj(&pamieci.czlonkowie, c).map_err(BladCzlonek::Zwykly)?;
         guard.zapisz(slot, nowy);
     }
     Ok((pozycje, inf))
@@ -3214,7 +3214,7 @@ pub struct ZrodlaWynik {
     pub bledy: Vec<Dane>,
 }
 
-fn info_pobierz(inf: &Dane, klucz: &str) -> Option<&Dane> {
+fn info_pobierz<'a>(inf: &'a Dane, klucz: &str) -> Option<&'a Dane> {
     inf.pobierz(klucz)
 }
 
