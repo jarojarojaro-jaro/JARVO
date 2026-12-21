@@ -538,7 +538,7 @@ impl Wiedza for SilnikPy {
     }
 
     fn stan_wektorow_instalacji(&self) -> Result<PathBuf, BladWywolania> {
-        z_py(Python::attach(|py| domyslny_stan_wektorow(py)))
+        z_py(Python::attach(domyslny_stan_wektorow))
     }
 }
 
@@ -1178,88 +1178,47 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     let puste = py.get_type::<PyTuple>().call0()?.into_any();
     let lista_typ = py.import("builtins")?.getattr("list")?;
-    let mut pola = Vec::new();
-    pola.push(pole_dataclass(py, "katalog", "Path", None, None)?);
-    pola.push(pole_dataclass(py, "stan", "Path", None, None)?);
-    pola.push(pole_dataclass(
-        py,
-        "pomin",
-        "tuple[str, ...]",
-        Some(puste.clone()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "pierwszenstwo",
-        "tuple[str, ...]",
-        Some(puste.clone()),
-        None,
-    )?);
-    pola.push(pole_dataclass(py, "w_prompcie", "tuple[str, ...]", Some(puste), None)?);
-    pola.push(pole_dataclass(py, "ranking", "list[str]", None, Some(lista_typ))?);
-    pola.push(pole_dataclass(
-        py,
-        "ranking_prefiks",
-        "str",
-        Some(PyString::new(py, "").into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "notatek",
-        "int",
-        Some(5i64.into_pyobject(py)?.into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "znakow",
-        "int",
-        Some(1500i64.into_pyobject(py)?.into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "wektory_czas_s",
-        "float",
-        Some(1.0f64.into_pyobject(py)?.into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "powtorka_tur",
-        "int",
-        Some(3i64.into_pyobject(py)?.into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "zrodla",
-        "Path | None",
-        Some(py.None().into_bound(py)),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "linki_z",
-        "tuple[str, ...]",
-        Some(PyTuple::new(py, rdzen::LINKI_Z)?.into_any()),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "graf",
-        "Path | None",
-        Some(py.None().into_bound(py)),
-        None,
-    )?);
-    pola.push(pole_dataclass(
-        py,
-        "klucz",
-        "str",
-        Some(PyString::new(py, "").into_any()),
-        None,
-    )?);
+    let pola = vec![
+        pole_dataclass(py, "katalog", "Path", None, None)?,
+        pole_dataclass(py, "stan", "Path", None, None)?,
+        pole_dataclass(py, "pomin", "tuple[str, ...]", Some(puste.clone()), None)?,
+        pole_dataclass(py, "pierwszenstwo", "tuple[str, ...]", Some(puste.clone()), None)?,
+        pole_dataclass(py, "w_prompcie", "tuple[str, ...]", Some(puste), None)?,
+        pole_dataclass(py, "ranking", "list[str]", None, Some(lista_typ))?,
+        pole_dataclass(
+            py,
+            "ranking_prefiks",
+            "str",
+            Some(PyString::new(py, "").into_any()),
+            None,
+        )?,
+        pole_dataclass(py, "notatek", "int", Some(5i64.into_pyobject(py)?.into_any()), None)?,
+        pole_dataclass(py, "znakow", "int", Some(1500i64.into_pyobject(py)?.into_any()), None)?,
+        pole_dataclass(
+            py,
+            "wektory_czas_s",
+            "float",
+            Some(1.0f64.into_pyobject(py)?.into_any()),
+            None,
+        )?,
+        pole_dataclass(
+            py,
+            "powtorka_tur",
+            "int",
+            Some(3i64.into_pyobject(py)?.into_any()),
+            None,
+        )?,
+        pole_dataclass(py, "zrodla", "Path | None", Some(py.None().into_bound(py)), None)?,
+        pole_dataclass(
+            py,
+            "linki_z",
+            "tuple[str, ...]",
+            Some(PyTuple::new(py, rdzen::LINKI_Z)?.into_any()),
+            None,
+        )?,
+        pole_dataclass(py, "graf", "Path | None", Some(py.None().into_bound(py)), None)?,
+        pole_dataclass(py, "klucz", "str", Some(PyString::new(py, "").into_any()), None)?,
+    ];
     let pola_lista = PyList::new(py, pola)?;
     let opcje = PyDict::new(py);
     let baza = py.get_type::<KonfigRdzen>().into_any();
