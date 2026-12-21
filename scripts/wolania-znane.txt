@@ -608,6 +608,7 @@ readuntil
 receive_text
 recognize
 rectangle
+recv
 recvfrom
 redact_registered_vault_values
 redirect_stderr
@@ -653,6 +654,7 @@ send_header
 send_response
 send_signal
 send_text
+sendall
 serve_forever
 server_close
 setFormatter
@@ -683,6 +685,7 @@ setnchannels
 setparams
 setsampwidth
 setsockopt
+settimeout
 sha1
 shield
 shuffle
