@@ -1522,6 +1522,7 @@ mod testy {
             .execute_batch("CREATE TABLE x (a INTEGER); BEGIN EXCLUSIVE;")
             .unwrap();
         let drugie = Connection::open(&sciezka).unwrap();
+        drugie.busy_timeout(Duration::ZERO).unwrap();
         let mut przerwanie = || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
         let wynik = z_busy(|| drugie.execute("INSERT INTO x VALUES (1)", []), &mut przerwanie);
         assert!(matches!(wynik, Err(BladPodpowiedzi::Rdzen(Blad::System { .. }))));
