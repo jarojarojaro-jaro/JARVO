@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use jarvo_rdzen::wiedza_ksiega_bledow as rdzen;
 use jarvo_rdzen::wiedza_ksiega_bledow::{
-    BladPolicz, BlokadaPolicz, SrodowiskoPolicz, UstawieniaDopiska, WezelNapisy, Wpis, WpisCache, ZmianaWpisow,
-    ZrodloWpisow,
+    ArgumentyDopiska, BladPolicz, BlokadaPolicz, SrodowiskoPolicz, UstawieniaDopiska, WezelNapisy, Wpis, WpisCache,
+    ZmianaWpisow, ZrodloWpisow,
 };
 use pyo3::exceptions::{
     PyKeyError, PyNameError, PyOSError, PyRuntimeError, PyStopIteration, PyTypeError, PyValueError,
@@ -588,7 +588,7 @@ fn bound_wpisy<'py>(
             })?;
         }
     }
-    Ok(lista.obj.into_bound(py))
+    Ok(lista.obj)
 }
 
 fn bound_napisy(
@@ -842,7 +842,7 @@ impl<'py> SrodowiskoPolicz for SrodowiskoPy<'py> {
             let dane = self.lib.getattr("licznik_bledow")?.call1((&self.stan_py,))?;
             let dict = dane.cast::<PyDict>()?;
             self.licznik_py = Some(dane.clone().unbind());
-            let wpis_obj = dict.get_item(self.rel_py.bind(py))?;
+            let wpis_obj = dict.get_item(&self.rel_py)?;
             let stare = match &wpis_obj {
                 Some(w) => match w.cast::<PyDict>() {
                     Ok(wd) => wd.get_item("przypomnien")?,
@@ -1033,7 +1033,7 @@ impl<'py> SrodowiskoPolicz for SrodowiskoPy<'py> {
                 };
                 wpis.set_item("przypomnien", n_obj)?;
                 wpis.set_item("ostatnio", czas_obj)?;
-                dykt.set_item(self.rel_py.bind(py), wpis)?;
+                dykt.set_item(&self.rel_py, wpis)?;
             }
             let json = z_slownika(py, &self.k, "json")?;
             let dumps = json.getattr("dumps")?;
@@ -1233,6 +1233,18 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
         })();
         wynik.map_err(BladWywolania)
     }
+
+    fn policz_i_suma(&mut self, notatka: &NotatkaPy, _stan: &Path, rel: &str) -> Result<String, BladWywolania> {
+        let wynik = (|| -> PyResult<String> {
+            let py = self.lib.py();
+            let wystapienia = notatka.obj.bind(py).get_item("wystapienia")?;
+            let f = z_slownika(py, &self.k, "policz")?;
+            let przyrost = f.call1((&self.lib, &self.stan_py, rel, &self.zamek, &self.zamien))?;
+            let suma = py.import("operator")?.call_method1("add", (wystapienia, przyrost))?;
+            Ok(suma.str()?.to_string_lossy().into_owned())
+        })();
+        wynik.map_err(BladWywolania)
+    }
 }
 
 struct WejscieDopiska {
@@ -1318,12 +1330,14 @@ fn bound_dopisek<'py>(py: Python<'py>, k: &Arc<Kontekst>, wejscie: WejscieDopisk
     };
     let wynik = rdzen::dopisek_z(
         &mut dopisek,
-        &narzedzie_str,
-        pobierz_result,
-        blad,
-        "",
-        Path::new(""),
-        Path::new(""),
+        ArgumentyDopiska {
+            narzedzie: &narzedzie_str,
+            pobierz_result,
+            blad,
+            sesja: "",
+            skarbiec: Path::new(""),
+            stan: Path::new(""),
+        },
         &ustawienia,
     )
     .map_err(|e| e.0)?;
@@ -1392,7 +1406,6 @@ fn zbinduj(py: Python<'_>, slownik: &Bound<'_, PyDict>) -> PyResult<()> {
     )?;
     slownik.set_item("wpisy", f)?;
 
-    let k = Arc::clone(&kontekst);
     let f = PyCFunction::new_closure(
         py,
         Some(c"_napisy"),
@@ -1429,7 +1442,6 @@ fn zbinduj(py: Python<'_>, slownik: &Bound<'_, PyDict>) -> PyResult<()> {
     )?;
     slownik.set_item("tekst_wyniku", f)?;
 
-    let k = Arc::clone(&kontekst);
     let f = PyCFunction::new_closure(
         py,
         Some(c"_narzedzie_pasuje"),

@@ -205,10 +205,11 @@ pub fn tekst_wyniku_z<E>(
     parsuj: impl FnOnce(&str) -> Result<Option<String>, E>,
 ) -> Result<String, E> {
     let mut t = result.to_owned();
-    if (result.starts_with('{') || result.starts_with('[')) && result.chars().count() <= max_json {
-        if let Some(tekst) = parsuj(result)? {
-            t = tekst;
-        }
+    if (result.starts_with('{') || result.starts_with('['))
+        && result.chars().count() <= max_json
+        && let Some(tekst) = parsuj(result)?
+    {
+        t = tekst;
     }
     Ok(przytnij_tekst(&t, max_skan, koniec_skan))
 }
@@ -670,6 +671,11 @@ pub trait ZrodloWpisow {
     fn suma_wystapien(&mut self, notatka: &Self::Notatka, przyrost: i64) -> Result<String, Self::Blad> {
         Ok((notatka.wystapienia()? + przyrost).to_string())
     }
+    /// `w["wystapienia"] + policz(...)` jako napis do komunikatu.
+    fn policz_i_suma(&mut self, notatka: &Self::Notatka, stan: &Path, rel: &str) -> Result<String, Self::Blad> {
+        let przyrost = self.policz(stan, rel)?;
+        self.suma_wystapien(notatka, przyrost)
+    }
 }
 
 /// Limity i napisy `dopisek` brane z modułu wtyczki (monkeypatch na module działa).
@@ -708,31 +714,64 @@ pub fn dopisek<Z: ZrodloWpisow>(
 ) -> Result<String, Z::Blad> {
     dopisek_z(
         zrodlo,
-        narzedzie,
-        || Ok(result.to_owned()),
-        status == "error",
-        sesja,
-        skarbiec,
-        stan,
+        ArgumentyDopiska {
+            narzedzie,
+            pobierz_result: || Ok(result.to_owned()),
+            blad: status == "error",
+            sesja,
+            skarbiec,
+            stan,
+        },
         &UstawieniaDopiska::default(),
     )
+}
+
+/// Argumenty `dopisek_z` poza źródłem notatek.
+pub struct ArgumentyDopiska<'a, R> {
+    /// Narzędzie.
+    pub narzedzie: &'a str,
+    /// Leniwy odczyt wyniku.
+    pub pobierz_result: R,
+    /// Czy status to `error`.
+    pub blad: bool,
+    /// Sesja, pusta zostaje `bez-sesji`.
+    pub sesja: &'a str,
+    /// Katalog skarbca.
+    pub skarbiec: &'a Path,
+    /// Katalog stanu.
+    pub stan: &'a Path,
+}
+
+impl<R> std::fmt::Debug for ArgumentyDopiska<'_, R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArgumentyDopiska")
+            .field("narzedzie", &self.narzedzie)
+            .field("blad", &self.blad)
+            .field("sesja", &self.sesja)
+            .field("skarbiec", &self.skarbiec)
+            .field("stan", &self.stan)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `dopisek` z jawnymi ustawieniami, statusem błędu i leniwym odczytem wyniku.
 pub fn dopisek_z<Z, R>(
     zrodlo: &mut Z,
-    narzedzie: &str,
-    pobierz_result: R,
-    blad: bool,
-    sesja: &str,
-    skarbiec: &Path,
-    stan: &Path,
+    argumenty: ArgumentyDopiska<'_, R>,
     ustawienia: &UstawieniaDopiska,
 ) -> Result<String, Z::Blad>
 where
     Z: ZrodloWpisow,
     R: FnOnce() -> Result<String, Z::Blad>,
 {
+    let ArgumentyDopiska {
+        narzedzie,
+        pobierz_result,
+        blad,
+        sesja,
+        skarbiec,
+        stan,
+    } = argumenty;
     if narzedzie.is_empty() || narzedzie.starts_with(&ustawienia.wlasne) || !zrodlo.katalog_jest(skarbiec)? {
         return Ok(String::new());
     }
@@ -757,8 +796,7 @@ where
         let sciezka = w.sciezka()?;
         if zrodlo.pierwszy_raz(sesja, &format!("n:{sciezka}"))? {
             let tytul = w.tytul()?;
-            let przyrost = zrodlo.policz(stan, &sciezka)?;
-            let n = zrodlo.suma_wystapien(w, przyrost)?;
+            let n = zrodlo.policz_i_suma(w, stan, &sciezka)?;
             let jak = zrodlo.skroc(&w.jak()?, ustawienia.max_znakow_kroku)?;
             linie.push(format!(
                 "To już było: {tytul} (wystąpień: {n}) → jak poprawnie: {jak} Zrób to zamiast ponawiać; całość: \
