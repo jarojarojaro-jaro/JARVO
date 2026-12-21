@@ -613,7 +613,7 @@ fn schemat_pod_zamkiem(
         if ok {
             break;
         }
-        k.przerwij().map_err(BladPodpowiedzi::Rdzen)?;
+        k.przerwij().map_err(|e| BladPodpowiedzi::Rdzen(Blad::bez_sciezki(e)))?;
         thread::sleep(Duration::from_millis(1));
     }
     let wynik = (|| -> Result<(), BladPodpowiedzi> {
@@ -988,7 +988,7 @@ impl Polaczenie {
         Ok(conn_py)
     }
 
-    #[pyo3(signature = (*_wyjatek))]
+    #[pyo3(signature = (*wyjatek))]
     fn __exit__(&self, py: Python<'_>, wyjatek: &Bound<'_, PyTuple>) -> PyResult<()> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some(conn) = conn else {
