@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
 use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stan, Stat, Zaleznosci};
-use pyo3::exceptions::{PyAttributeError, PyException, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyAttributeError, PyException, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Value};
@@ -259,9 +261,7 @@ impl Zaleznosci for Kontekst<'_, '_> {
 
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
         if let Some(log) = &self.serwis.log {
-            obiekt(self.py, log)
-                .call1((tekst,))
-                .map_err(|e| bp(self.py, e))?;
+            obiekt(self.py, log).call1((tekst,)).map_err(|e| bp(self.py, e))?;
         }
         Ok(())
     }
@@ -416,7 +416,10 @@ impl Zaleznosci for Kontekst<'_, '_> {
     fn czytnik_dzierzawa(&mut self, agent: &str, rodowod: &[String], teraz: f64) -> Result<bool, Self::Blad> {
         let cz = obiekt(
             self.py,
-            self.serwis.czytnik.as_ref().expect("czytnik jest wtedy, gdy ma_czytnik"),
+            self.serwis
+                .czytnik
+                .as_ref()
+                .expect("czytnik jest wtedy, gdy ma_czytnik"),
         );
         let lista = PyList::new(self.py, rodowod.iter().map(String::as_str)).map_err(|e| bp(self.py, e))?;
         let w = wywolaj_metode(
@@ -504,12 +507,7 @@ impl Zaleznosci for Kontekst<'_, '_> {
         w.do_bound(self.py).is_none()
     }
 
-    fn wpis_atrybut(
-        &mut self,
-        w: &Self::Wpis,
-        nazwa: &str,
-        domyslny: Option<&Value>,
-    ) -> Result<Value, Self::Blad> {
+    fn wpis_atrybut(&mut self, w: &Self::Wpis, nazwa: &str, domyslny: Option<&Value>) -> Result<Value, Self::Blad> {
         let obj = w.do_bound(self.py);
         let wynik = match domyslny {
             Some(d) => {
@@ -742,9 +740,7 @@ impl SerwisPy {
 
     #[getter]
     fn podagenci(&self, py: Python<'_>) -> Py<PyAny> {
-        self.podagenci
-            .as_ref()
-            .map_or_else(|| py.None(), |p| p.clone_ref(py))
+        self.podagenci.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
     }
 
     #[setter]
@@ -793,9 +789,7 @@ impl SerwisPy {
 
     #[getter]
     fn czytnik_omp(&self, py: Python<'_>) -> Py<PyAny> {
-        self.czytnik_omp
-            .as_ref()
-            .map_or_else(|| py.None(), |p| p.clone_ref(py))
+        self.czytnik_omp.as_ref().map_or_else(|| py.None(), |p| p.clone_ref(py))
     }
 
     #[getter]
@@ -848,9 +842,12 @@ impl SerwisPy {
     fn _wpisy_syg(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let stan = zablokuj(py, &self.stan);
         match stan.wpisy_syg {
-            Some(s) => Ok(PyTuple::new(py, [int_py(py, s.ino as i64), int_py(py, s.mtime_ns), int_py(py, s.size)])?
-                .into_any()
-                .unbind()),
+            Some(s) => Ok(PyTuple::new(
+                py,
+                [int_py(py, s.ino as i64), int_py(py, s.mtime_ns), int_py(py, s.size)],
+            )?
+            .into_any()
+            .unbind()),
             None => Ok(py.None()),
         }
     }
@@ -903,11 +900,7 @@ impl SerwisPy {
             let syg = match syg {
                 Some(s) => PyTuple::new(
                     py,
-                    [
-                        str_py(py, &s.sciezka),
-                        int_py(py, s.ino as i64),
-                        int_py(py, s.mtime_ns),
-                    ],
+                    [str_py(py, &s.sciezka), int_py(py, s.ino as i64), int_py(py, s.mtime_ns)],
                 )?
                 .into_any(),
                 None => py.None().into_bound(py),
