@@ -724,11 +724,7 @@ where
     };
     let t1 = zegar.monotonic()?;
     let czas_s = zaokraglij_jedna(t1 - t0);
-    let kod: i64 = if !zywe.is_empty() || lista_ok == Some(false) {
-        1
-    } else {
-        0
-    };
+    let kod = i64::from(!zywe.is_empty() || lista_ok == Some(false));
     let mut wynik = Map::new();
     wynik.insert("zadanie".to_string(), Value::String(karta.to_string()));
     wynik.insert("lista".to_string(), Value::String(lista));
@@ -1006,7 +1002,7 @@ mod testy {
                 data: data.to_string(),
                 godziny: godziny
                     .iter()
-                    .map(|(ts, tekst)| (*ts, (*tekst).to_string()))
+                    .map(|(ts, tekst)| (*ts, tekst.to_string()))
                     .collect(),
             }
         }
