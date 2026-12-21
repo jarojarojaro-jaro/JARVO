@@ -405,7 +405,7 @@ mod testy {
                 return null_mut();
             }
             stan.otwarte += 1;
-            1usize as *mut c_void
+            std::ptr::dangling_mut::<c_void>()
         })
     }
 
