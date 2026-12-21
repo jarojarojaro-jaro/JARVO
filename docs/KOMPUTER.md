@@ -1,7 +1,7 @@
 # Komputer Jarva: computer use i server use
 
 Jarvo dostaje ręce i oczy: sam klika, pisze, przegląda strony, wypełnia formularze i pracuje
-w terminalu na **własnym komputerze** (pulpit Linux w osobnym kontenerze, bez kluczy floty). Widzisz go na żywo
+w terminalu na **własnym komputerze** (przeglądarka Chromium sterowana przez CDP w usłudze Komputera, bez kluczy floty). Widzisz go na żywo
 w HQ i w każdej chwili przejmujesz mysz. Na Twoje polecenie Jarvo dostaje też na chwilę **Twój** komputer
 (Windows, macOS albo Linux). Wzorem było działanie Codex Computer Use (OpenAI): badaliśmy je tylko z materiałów
 publicznych, otwartego kodu Codex CLI i opisu interfejsu w LCU, bez rozbierania programu OpenAI. Zachowanie
@@ -11,7 +11,7 @@ odtwarzamy własnym kodem na Hermesie i otwartym sterowniku `cua-driver` (MIT).
 
 | Co | Gdzie działa | Stan |
 |---|---|---|
-| **Komputer Jarva**: pulpit z Chromium i terminalem w osobnym kontenerze `jarvo-komputer`, włączany `jarvo komputer on` | Linux, macOS (Colima), Windows (WSL), VPS bez monitora | pulpit, wejście sterownika i twarde zasady działają (K1, K2); sprawdzone na Linuksie amd64, macOS i arm64 czekają na pierwszą próbę na prawdziwym sprzęcie |
+| **Komputer Jarva**: przeglądarka Chromium sterowana przez CDP w usłudze Komputera, włączany `jarvo komputer on` | Linux, macOS, Windows | usługa Komputera, wejście sterownika i twarde zasady działają (K1, K2) |
 | **Jarvo przy ekranie** (`jarvo`, `komputer: true`): sam steruje ekranem (najpierw drzewo dostępności, zrzut tylko gdy trzeba) | wszędzie tam, gdzie Komputer | działa (K3) |
 | **Agent biznesowy przy ekranie** (dowolny agent z `marka` i `komputer: true`): ta sama przeglądarka, ta sama bramka i twarde zasady, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz (§7) | wszędzie tam, gdzie Komputer | w kodzie, pierwsza próba przed nami |
 | **Ekran w HQ**: podgląd na żywo, Przejmij, Oddaj, Zatrzymaj | zalogowany dashboard | etap K4 |
@@ -43,7 +43,7 @@ Czego agent nigdy nie zrobi sam:
 |---|---|---|
 | K0 | Bramka sterownika (`komputer/jarvo_cua.py`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
 | K1 | Usługa Komputera: przeglądarka Chromium sterowana przez CDP, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
-| K2 | Wejście sterownika w Komputerze (`wejscie.py`, `zasady.py`): kanał MCP przez gniazdo unix, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik`, test na żywo `scripts/komputer-test.sh` | zrobione |
+| K2 | Wejście sterownika w Komputerze (`infra/komputer/wejscie.py`, `zasady.py`, `komputer/wejscie_natywne.py`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
 | K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
 | K5 | Terminal Jarva w Komputerze (SSH przez gniazdo), ekrany programów tekstowych (tmux), serwery | planowane |
@@ -102,25 +102,22 @@ Reguły walidatora (`scripts/validate.py`, `check_komputer`):
 (`computer-use install`, `trycua/cua`, `cua-driver`) i sięganie do gniazd Komputera (`/opt/jarvo/komputer`).
 To podpowiedź dla modelu, nie granica bezpieczeństwa: granicą są twarde zasady po stronie Komputera (§6).
 
-## 5. Komputer Jarva (`infra/komputer`, K1)
+## 5. Komputer Jarva (`komputer/`, K1)
 
-Komputer jest profilem compose `komputer`: nie działa, dopóki go nie włączysz. Polecenia na komputerze z Jarvem:
+Komputer działa jako usługa lokalna w nadzorcy Jarva i jest domyślnie wyłączony. Polecenia na komputerze z Jarvem:
 
 | Polecenie | Co robi |
 |---|---|
-| `jarvo komputer on` | buduje obraz `jarvo-komputer:local` (pierwszy raz kilka minut, ok. 400 MB pobrania), dopisuje profil do `COMPOSE_PROFILES` i czeka, aż pulpit będzie zdrowy; potem ok. 3 s. Odmawia, gdy Docker ma mniej niż 4 GB pamięci (na macOS podpowiada `colima start --memory 8`) |
-| `jarvo komputer off` | zatrzymuje Komputer i zdejmuje profil; stan przeglądarki zostaje |
-| `jarvo komputer status` | włączony czy nie, zdrowie pulpitu, wersja sterownika, wersja Chromium i data obrazu (ostrzeżenie, gdy obraz ma ponad 14 dni), stan wejścia (pauza, sesje agentów, AT-SPI), pamięć, czy flota widzi gniazdo Komputera |
+| `jarvo komputer on` | pobiera przeglądarkę z pinu (jeśli brak), uruchamia usługę Komputera i czeka na gotowość kanału CDP |
+| `jarvo komputer off` | zatrzymuje Komputer; profil przeglądarki zostaje |
+| `jarvo komputer status` | włączony czy nie, stan usługi i wejścia (pauza, sesje agentów), ścieżka kanału |
 | `jarvo komputer pauza` | zatrzymuje agenta od razu: patrzeć może, klikać i pisać nie; pauza trwa także po restarcie |
 | `jarvo komputer wznow` | zdejmuje pauzę; robi to tylko właściciel (agent floty dostaje odmowę) |
 | `jarvo komputer dziennik [N]` | ostatnie N decyzji wejścia (domyślnie 30): narzędzie, decyzja, zasada, cel, bez wpisywanych treści |
-| `jarvo komputer wyczysc` | po potwierdzeniu kasuje stan pulpitu (wolumen `jarvo-komputer-dom`: zalogowania, ciasteczka, historia, pobrane pliki) |
-| `jarvo komputer odswiez` | buduje obraz od nowa z bieżącymi poprawkami Debiana i Chromium |
+| `jarvo komputer wyczysc` | po potwierdzeniu kasuje profil przeglądarki Komputera (zalogowania, ciasteczka, historia, pobrane pliki) |
+| `jarvo komputer odswiez` | aktualizuje przeglądarkę z pinu i restartuje usługę |
 
-`scripts/deploy.sh` (a więc `jarvo update`) przebudowuje obraz po zmianie `infra/komputer/` i raz w tygodniu: argument
-budowy `KOMPUTER_POPRAWKI` (tydzień roku) unieważnia warstwę z pakietami, więc wdrożenie w nowym tygodniu bierze bieżące
-poprawki bezpieczeństwa Debiana i Chromium (sam cache Dockera trzymałby Chromium z dnia pierwszej budowy). Po healthcheckach
-sprawdza, czy pulpit i wejście działają i czy flota widzi `rfb.sock` i `cua.sock`. `jarvo uninstall` usuwa obraz, a `--all` także wolumeny.
+Aktualizacją kodu usługi i przeglądarki zajmuje się `jarvo update`. `jarvo uninstall` zatrzymuje usługę i usuwa pliki programu, a `--all` także profil przeglądarki.
 
 **Co jest w środku** (Debian trixie-slim przypięty sumą): Xvnc (TigerVNC) 1440×900 (`KOMPUTER_EKRAN`), xfwm4
 z kompozytorem, sesyjny D-Bus z włączonym AT-SPI, Chromium z polskim interfejsem (`LANGUAGE=pl`) i drzewem
@@ -447,12 +444,7 @@ Pauza jest zapisana w `~/.jarvo/pauza` (JSON: kto, od kiedy, powód) i trwa po r
 zasada, cel (rola i napis, sekrety ukryte), liczba wpisanych znaków albo naciśnięte klawisze, liczba ukrytych
 sekretów. Wpisanego tekstu w nim nie ma.
 
-**Test na żywo**: `bash scripts/komputer-test.sh` (Komputer włączony) stawia w Komputerze stronę testową
-(wyszukiwarka i koszyk z polami hasła, karty, BLIK, przyciskami płatności i kluczem API w treści) i prowadzi
-rozmowę MCP z `jarvo-hermes` jako `hermes`, tą samą drogą co Hermes: 79 sprawdzeń (narzędzia, aplikacje,
-ukrywanie, kliknięcia elementem i w punkt, klik w punkt w tle, numer elementu po zmianie strony, pisanie, okno nieaktywne, okienko podręczne nad oknem
-i przesunięte okno, Enter w formularzach, Tab i znaki sterujące, skróty i `accesskey`, powtórzone id, druga sesja
-naraz, prośba Jarva, pauza i wznowienie, dziennik).
+**Test na żywo**: testy natywnego Komputera uruchamia `tests/live/natywnie_e2e.py komputer` (wymaga włączonego Komputera i Chrome/Chromium). Testy jednostkowe zasad, świeżego elementu, pauzy, limitu i dziennika są w `tests/test_komputer_wejscie.py` i `tests/test_komputer_natywny.py`.
 
 ## 7. Jarvo przy ekranie (K3)
 
