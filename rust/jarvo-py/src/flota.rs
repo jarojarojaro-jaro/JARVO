@@ -8,13 +8,13 @@ use jarvo_rdzen::flota as rdzen;
 use jarvo_rdzen::flota::{ZaleznosciFloty, ZaleznosciHermes, ZaleznosciProfili};
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
 use jarvo_rdzen::system as sys;
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: \
                         S05, S06, S07, E4); logika w jarvo-rdzen (rust/jarvo-rdzen/src/flota.rs).";
@@ -148,9 +148,37 @@ fn lista_napisow(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 fn zbior_napisow(obiekt: &Bound<'_, PyAny>) -> PyResult<HashSet<String>> {
     let mut wynik = HashSet::new();
     for el in obiekt.try_iter()? {
-        wynik.insert(el?.extract::<String>()?);
+        let el = el?;
+        if let Ok(s) = el.extract::<String>() {
+            wynik.insert(s);
+        }
     }
     Ok(wynik)
+}
+
+fn slownik_env<'py>(py: Python<'py>, env: &[(String, String)]) -> PyResult<Bound<'py, PyDict>> {
+    let dykt = PyDict::new(py);
+    for (k, v) in env {
+        dykt.set_item(k, v)?;
+    }
+    Ok(dykt)
+}
+
+fn unpack_dwa<'py>(wynik: &Bound<'py, PyAny>) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
+    let mut iter = wynik.try_iter()?;
+    let pierwszy = iter.next().transpose()?;
+    let drugi = iter.next().transpose()?;
+    let trzeci = iter.next().transpose()?;
+    match (pierwszy, drugi, trzeci) {
+        (Some(a), Some(b), None) => Ok((a, b)),
+        (None, _, _) => Err(PyValueError::new_err(
+            "not enough values to unpack (expected 2, got 0)",
+        )),
+        (Some(_), None, _) => Err(PyValueError::new_err(
+            "not enough values to unpack (expected 2, got 1)",
+        )),
+        (Some(_), Some(_), Some(_)) => Err(PyValueError::new_err("too many values to unpack (expected 2)")),
+    }
 }
 
 fn katalog_app(py: Python<'_>) -> PathBuf {
@@ -176,6 +204,7 @@ struct ZaleznosciFlotyPy<'py> {
     modul: Bound<'py, PyModule>,
     u_py: Bound<'py, PyAny>,
     env_py: Bound<'py, PyAny>,
+    log_py: Py<PyAny>,
 }
 
 impl ZaleznosciFlotyPy<'_> {
@@ -360,12 +389,59 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         self.czas_modulu("CZAS_INSTALACJI", rdzen::CZAS_INSTALACJI)
     }
 
-    fn czas_pull(&mut self) -> f64 {
-        self.czas_modulu("CZAS_PULL", rdzen::CZAS_PULL)
+    fn nakladka_floty(
+        &mut self,
+        _u: &Uklad,
+        env: &[(String, String)],
+        _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
+        _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<Option<String>, BladWywolania> {
+        let env_py = bw(slownik_env(self.py, env))?;
+        let wynik = bw(self
+            .modul
+            .getattr("nakladka_floty")
+            .and_then(|f| f.call1((self.u_py.clone(), env_py, self.log_py.clone_ref(self.py)))))?;
+        if wynik.is_none() {
+            Ok(None)
+        } else {
+            Ok(Some(bw(wynik.str())?.to_string_lossy().into_owned()))
+        }
     }
 
-    fn cisza(&mut self) -> f64 {
-        self.czas_modulu("CISZA", rdzen::CISZA)
+    fn strumien(
+        &mut self,
+        argv: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
+        czas: f64,
+        wciecie: Option<&str>,
+        opis_ciszy: Option<&str>,
+        _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(bool, String, Vec<String>), BladWywolania> {
+        let argv_py = bw(PyList::new(self.py, argv.iter().map(|s| s.as_str())))?;
+        let cwd_py = bw(sciezka_py(self.py, cwd))?;
+        let env_py = bw(slownik_env(self.py, env))?;
+        let kwargs = PyDict::new(self.py);
+        bw(kwargs.set_item("cwd", cwd_py))?;
+        bw(kwargs.set_item("env", env_py))?;
+        bw(kwargs.set_item("log", self.log_py.clone_ref(self.py)))?;
+        bw(kwargs.set_item("czas", czas))?;
+        if let Some(w) = wciecie {
+            bw(kwargs.set_item("wciecie", w))?;
+        }
+        if let Some(o) = opis_ciszy {
+            bw(kwargs.set_item("opis_ciszy", o))?;
+        }
+        let wynik = bw(self
+            .modul
+            .getattr("_strumien")
+            .and_then(|f| f.call((argv_py,), Some(&kwargs))))?;
+        let (kod_obj, ogon_obj) = bw(unpack_dwa(&wynik))?;
+        let blad_kodu = bw(kod_obj.is_truthy())?;
+        let kod_tekst = bw(kod_obj.str())?.to_string_lossy().into_owned();
+        let ogon = bw(lista_napisow(&ogon_obj))?;
+        Ok((blad_kodu, kod_tekst, ogon))
     }
 }
 
@@ -518,7 +594,7 @@ fn katalog_kodu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'
         Ok(v) => sciezka_z(&v)?,
         Err(_) => PathBuf::from("."),
     };
-    let wynik = rdzen::katalog_kodu(&u, &app);
+    let wynik = py_wynik(py, rdzen::katalog_kodu(&u, &app))?;
     sciezka_py(py, &wynik)
 }
 
@@ -619,7 +695,7 @@ fn argv_instalacji(
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let python = sciezka_z(python)?;
-    let ustawienia = prawdziwa_sciezka(ustawienia)?;
+    let ustawienia = prawdziwy_napis(ustawienia)?.map(PathBuf::from);
     Ok(rdzen::argv_instalacji(
         &u,
         &app,
@@ -638,8 +714,9 @@ fn pierwsza_instalacja(u: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 /// Agenci z `<root>/build/BUILD.json` (pusta lista, gdy plik nieczytelny).
 #[pyfunction]
-fn agenci_buildu(u: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    Ok(rdzen::agenci_buildu(&uklad_z(u)?))
+fn agenci_buildu(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    let u = uklad_z(u)?;
+    py_wynik(py, rdzen::agenci_buildu(&u))
 }
 
 /// `<stan>/powloka/<agent>.sh`: plik terminal.shell_init_files profilu na Windows.
@@ -744,6 +821,7 @@ fn zainstaluj_flote<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let u_rdzen = uklad_z(u)?;
     let env_pary = pary_env(env)?;
+    let pierwsza_orig = pierwsza.map(|o| o.clone().unbind());
     let pierwsza_opt = match pierwsza {
         Some(o) => Some(o.is_truthy()?),
         None => None,
@@ -763,11 +841,13 @@ fn zainstaluj_flote<'py>(
         bez_zrodel: bez,
     };
     let modul = modul_floty(py)?;
+    let log_py = log.clone_ref(py);
     let mut zaleznosci = ZaleznosciFlotyPy {
         py,
         modul,
         u_py: u.clone(),
         env_py: env.clone(),
+        log_py,
     };
     let log_ref = log.bind(py);
     let mut log_fn = |tekst: &str| log_ref.call1((tekst,)).map(|_| ()).map_err(BladWywolania);
@@ -793,7 +873,11 @@ fn zainstaluj_flote<'py>(
         (Ok(w), None) => w,
         (Ok(_), Some(e)) => return Err(e),
     };
-    z_json(py, &wynik)
+    let wynik_json = z_json(py, &wynik)?;
+    if let Some(orig) = pierwsza_orig {
+        wynik_json.cast::<PyDict>()?.set_item("pierwsza", orig)?;
+    }
+    Ok(wynik_json)
 }
 
 /// Nazwy usług nadzorcy do restartu po instalacji floty (kolejność startu nadzorcy: brama, potem panel).
