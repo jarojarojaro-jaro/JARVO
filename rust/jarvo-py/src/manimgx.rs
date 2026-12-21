@@ -56,6 +56,15 @@ impl From<PyErr> for BladPy {
     }
 }
 
+impl From<rdzen::BladOperacji> for BladPy {
+    fn from(blad: rdzen::BladOperacji) -> Self {
+        match blad {
+            rdzen::BladOperacji::Manimgx(b) => BladPy::Manimgx(b),
+            rdzen::BladOperacji::Rdzen(b) => BladPy::Rdzen(b),
+        }
+    }
+}
+
 impl rdzen::BladManimgxOps for BladPy {
     fn manimgx(&self) -> Option<&rdzen::BladManimgx> {
         match self {
@@ -72,6 +81,10 @@ fn wynik_py<T>(py: Python<'_>, wynik: Result<T, BladPy>) -> PyResult<T> {
         Err(BladPy::Rdzen(b)) => Err(wyjatek(py, b)),
         Err(BladPy::Python(e)) => Err(e),
     }
+}
+
+fn wynik_rdzen_py<T>(py: Python<'_>, wynik: Result<T, rdzen::BladOperacji>) -> PyResult<T> {
+    wynik_py(py, wynik.map_err(BladPy::from))
 }
 
 fn zlacz(p: &Path, element: &str) -> PathBuf {
@@ -793,7 +806,7 @@ fn main_z_impl<'py>(py: Python<'py>, modul: &Bound<'py, PyDict>, argv: Option<&B
 
 #[pyfunction]
 #[pyo3(signature = (argv=None))]
-fn main(py: Python<'_>, argv: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
+fn main<'py>(py: Python<'py>, argv: Option<&Bound<'py, PyAny>>) -> PyResult<i32> {
     let modul = modul_natywny(py)?;
     main_z_impl(py, &modul, argv)
 }
@@ -861,20 +874,20 @@ fn uruchom<'py>(
 #[pyfunction]
 fn _zip_kodu<'py>(py: Python<'py>, kod: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
     let kod = bajty(kod)?;
-    let wynik = wynik_py(py, rdzen::zip_kodu(&kod))?;
+    let wynik = wynik_rdzen_py(py, rdzen::zip_kodu(&kod))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
 #[pyfunction]
-fn _maszyna_pe(py: Python<'_>, exe: &Bound<'_, PyAny>) -> PyResult<u16> {
+fn _maszyna_pe<'py>(py: Python<'py>, exe: &Bound<'py, PyAny>) -> PyResult<u16> {
     let exe = sciezka_z(exe)?;
-    wynik_py(py, rdzen::maszyna_pe(&exe))
+    wynik_rdzen_py(py, rdzen::maszyna_pe(&exe))
 }
 
 #[pyfunction]
 fn launcher_windows<'py>(py: Python<'py>, python: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
-    let wynik = wynik_py(py, rdzen::launcher_windows(&python))?;
+    let wynik = wynik_rdzen_py(py, rdzen::launcher_windows(&python))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
@@ -894,15 +907,15 @@ fn program<'py>(
 ) -> PyResult<Bound<'py, PyBytes>> {
     let python = sciezka_z(python)?;
     let kod = bajty(kod)?;
-    let wynik = wynik_py(py, rdzen::program(&python, &kod, windows, opis))?;
+    let wynik = wynik_rdzen_py(py, rdzen::program(&python, &kod, windows, opis))?;
     Ok(PyBytes::new(py, &wynik))
 }
 
 #[pyfunction]
-fn _zapisz(py: Python<'_>, cel: &Bound<'_, PyAny>, tresc: &Bound<'_, PyAny>, tryb: u32) -> PyResult<bool> {
+fn _zapisz<'py>(py: Python<'py>, cel: &Bound<'py, PyAny>, tresc: &Bound<'py, PyAny>, tryb: u32) -> PyResult<bool> {
     let cel = sciezka_z(cel)?;
     let tresc = bajty(tresc)?;
-    wynik_py(py, rdzen::zapisz_program(&cel, &tresc, tryb))
+    wynik_rdzen_py(py, rdzen::zapisz_program(&cel, &tresc, tryb))
 }
 
 fn zrodlo_manimgx(py: Python<'_>) -> PyResult<PathBuf> {
@@ -945,7 +958,7 @@ fn zainstaluj_z_impl<'py>(
     let python = sciezka_z(python)?;
     let zrodlo = sciezka_z(zrodlo)?;
     let modul = plik_natywny(py);
-    let zmiany = wynik_py(py, rdzen::zainstaluj(&bin_floty, &python, &zrodlo, modul.as_deref()))?;
+    let zmiany = wynik_rdzen_py(py, rdzen::zainstaluj(&bin_floty, &python, &zrodlo, modul.as_deref()))?;
     let lista: Vec<Bound<'py, PyAny>> = zmiany.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     Ok(PyList::new(py, lista)?)
 }
