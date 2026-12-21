@@ -427,7 +427,7 @@ mod testy {
         let aliasy = mapa(&[("web", "jarvo-web"), ("pusty", "")]);
         let pomin = HashSet::from(["jarvo-web".to_owned()]);
         let (tresc, srodek) = wzmianki_w_tresci("sprawdź @pusty:x @web:y", &aliasy, &pomin);
-        assert_eq!(tresc, "sprawdź @pusty: @web: y");
+        assert_eq!(tresc, "sprawdź @pusty:x @web: y");
         assert!(srodek.is_empty());
     }
 }

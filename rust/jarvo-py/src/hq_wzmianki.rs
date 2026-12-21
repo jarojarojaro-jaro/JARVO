@@ -117,11 +117,17 @@ fn parsuj<'py>(
     )?;
     let bezposrednio = PyTuple::new(
         py,
-        wynik.bezposrednio.iter().map(|a| PyString::new(py, a.as_str()).into_any()),
+        wynik
+            .bezposrednio
+            .iter()
+            .map(|a| PyString::new(py, a.as_str()).into_any()),
     )?;
     let ostrzezenia = PyTuple::new(
         py,
-        wynik.ostrzezenia.iter().map(|a| PyString::new(py, a.as_str()).into_any()),
+        wynik
+            .ostrzezenia
+            .iter()
+            .map(|a| PyString::new(py, a.as_str()).into_any()),
     )?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("adresaci", adresaci)?;
