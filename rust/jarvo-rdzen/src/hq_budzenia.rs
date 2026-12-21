@@ -146,14 +146,13 @@ impl From<SqliteError> for BladBudzenia {
 
 fn rodzaj_sqlite(kod: i32) -> Rodzaj {
     match kod {
-        2 => Rodzaj::SqliteWewnetrzny,
-        7 => Rodzaj::SqlitePamiec,
+        2 | 12 => Rodzaj::SqliteWewnetrzny,
         5 => Rodzaj::SqliteZajety,
-        18 | 20 => Rodzaj::SqliteDane,
-        19 => Rodzaj::SqliteIntegralnosc,
+        7 => Rodzaj::SqlitePamiec,
+        18 => Rodzaj::SqliteDane,
+        19 | 20 => Rodzaj::SqliteIntegralnosc,
         21 | 25 => Rodzaj::SqliteInterfejs,
-        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => Rodzaj::SqliteBaza,
-        1 | 8..=10 | 12 | 14 | 17 | 22 => Rodzaj::Sqlite,
+        1 | 3 | 4 | 6 | 8..=10 | 13..=17 => Rodzaj::Sqlite,
         _ => Rodzaj::SqliteBaza,
     }
 }

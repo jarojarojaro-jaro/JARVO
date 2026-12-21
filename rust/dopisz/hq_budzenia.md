@@ -26,7 +26,7 @@ mod hq_budzenia;
             Rodzaj::SqliteDane => wyjatek_biblioteki(py, "sqlite3", "DataError", tekst),
             Rodzaj::SqliteWewnetrzny => wyjatek_biblioteki(py, "sqlite3", "InternalError", tekst),
             Rodzaj::SqliteInterfejs => wyjatek_biblioteki(py, "sqlite3", "InterfaceError", tekst),
-            Rodzaj::SqlitePamiec => wyjatek_biblioteki(py, "builtins", "MemoryError", tekst),
+            Rodzaj::SqlitePamiec => pyo3::exceptions::PyMemoryError::new_err(tekst),
 
 ## rust/Cargo.toml
 rusqlite = { version = "0.32", features = ["bundled"] }
