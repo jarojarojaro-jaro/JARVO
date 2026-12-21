@@ -166,14 +166,39 @@ pub const MODYFIKATORY: &[(&str, &str)] = &[
 ];
 pub const MODY: &[&str] = &["ctrl", "shift", "alt", "super"];
 pub const ALT_DOZWOLONE: &[&str] = &[
-    "left", "right", "up", "down", "home", "end", "page_up", "page_down", "pageup", "pagedown", "prior", "next",
-    "tab", "escape", "esc", "backspace", "delete", "insert", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9",
-    "f10", "f11",
+    "left",
+    "right",
+    "up",
+    "down",
+    "home",
+    "end",
+    "page_up",
+    "page_down",
+    "pageup",
+    "pagedown",
+    "prior",
+    "next",
+    "tab",
+    "escape",
+    "esc",
+    "backspace",
+    "delete",
+    "insert",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
 ];
 
 pub const WZOR_PRZEGLADARKI: &str = r"^(chromium|chromium[- ]browser|chromium web browser|chromium\.desktop)$";
-pub const WZOR_WRAZLIWE_CALE: &str =
-    r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
+pub const WZOR_WRAZLIWE_CALE: &str = r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
 pub const WZOR_KARTA: &str = r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])";
 pub const WZOR_ADRES_ZAKAZANY: &str = r"\b(?:javascript|vbscript|data|file|chrome|devtools|view-source)\s*:";
 
@@ -305,15 +330,12 @@ const RESZTA_BEZ_ZGODY: &str = "tylko po zgodzie, którą właściciel klika w p
     znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]] i zapłać po jego kliknięciu";
 
 static SEKRETY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    let wzor = WZORY_SEKRETOW
-        .join("|")
-        .replacen("|$)", r"|(?:\n?\z))", 1);
+    let wzor = WZORY_SEKRETOW.join("|").replacen("|$)", r"|(?:\n?\z))", 1);
     Regex::new(&wzor).expect("wzorzec sekretów")
 });
 
-static KARTA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[^\d-])(?P<w>(?:\d[ -]?){12,18}\d)(?:[^\d-]|\z)").expect("wzorzec karty")
-});
+static KARTA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^\d-])(?P<w>(?:\d[ -]?){12,18}\d)(?:[^\d-]|\z)").expect("wzorzec karty"));
 
 static PRZEGLADARKA_RE: LazyLock<Regex> = LazyLock::new(|| {
     let wzor = format!("(?i){}", WZOR_PRZEGLADARKI.replacen('$', r"(?:\n?\z)", 1));
@@ -376,7 +398,7 @@ pub fn wzor_wrazliwe() -> String {
     wzor_wzorcow(&wzory)
 }
 
-fn unia(zbiory: &[&[&str]]) -> Vec<&'static str> {
+fn unia(zbiory: &[&'static [&'static str]]) -> Vec<&'static str> {
     let mut wynik = Vec::new();
     for zbior in zbiory {
         for &element in *zbior {
@@ -501,11 +523,7 @@ fn int_python(v: &Value) -> Result<i64, ()> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).map_err(|_| ())
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    Ok(f.trunc() as i64)
-                } else {
-                    Err(())
-                }
+                if f.is_finite() { Ok(f.trunc() as i64) } else { Err(()) }
             } else {
                 Err(())
             }
@@ -674,9 +692,7 @@ pub fn wieloliniowe(el: Option<&Value>) -> bool {
             }
         }
     }
-    tag == "textarea"
-        || stany.contains("multi-line")
-        || (stany.contains("editable") && tag != "" && tag != "input")
+    tag == "textarea" || stany.contains("multi-line") || (stany.contains("editable") && tag != "" && tag != "input")
 }
 
 pub fn w_formularzu(el: Option<&Value>) -> Option<bool> {
@@ -704,8 +720,7 @@ fn wspolrzedne(args: &Value) -> bool {
 
 fn punkt(args: &Value) -> bool {
     let cel = pole(args, "target").filter(|v| v.is_object());
-    wspolrzedne(args)
-        || cel.is_some_and(|c| wartosc(c, "x").is_some() && wartosc(c, "y").is_some())
+    wspolrzedne(args) || cel.is_some_and(|c| wartosc(c, "x").is_some() && wartosc(c, "y").is_some())
 }
 
 fn klik_w_punkt_w_tle(nazwa: &str, args: &Value) -> bool {
@@ -726,7 +741,9 @@ fn klik_w_punkt_w_tle(nazwa: &str, args: &Value) -> bool {
         .map(tekst_pythona)
         .unwrap_or_else(|| "left".to_owned())
         .to_lowercase();
-    przycisk == "left" && !czy_prawda(wartosc(args, "modifier")) && wartosc(args, "scope").and_then(Value::as_str) != Some("desktop")
+    przycisk == "left"
+        && !czy_prawda(wartosc(args, "modifier"))
+        && wartosc(args, "scope").and_then(Value::as_str) != Some("desktop")
 }
 
 fn adresowanie(nazwa: &str, args: &Value) -> Option<Werdykt> {
@@ -738,18 +755,22 @@ fn adresowanie(nazwa: &str, args: &Value) -> Option<Werdykt> {
         ));
     }
     let element = wartosc(args, "element_token").is_some_and(prawdziwa) || wartosc(args, "element_index").is_some();
-    if element
-        && (wartosc(args, "x").is_some()
-            || wartosc(args, "y").is_some()
-            || wartosc(args, "target").is_some())
-    {
-        return Some(odmowa("cel", format!("{nazwa}: wskaż element albo punkt, nie oba naraz"), ""));
+    if element && (wartosc(args, "x").is_some() || wartosc(args, "y").is_some() || wartosc(args, "target").is_some()) {
+        return Some(odmowa(
+            "cel",
+            format!("{nazwa}: wskaż element albo punkt, nie oba naraz"),
+            "",
+        ));
     }
     if let Some(cel) = wartosc(args, "target") {
         let dozwolone = cel.is_object()
             && cel.as_object().is_some_and(|mapa| {
-                mapa.keys()
-                    .all(|k| matches!(k.as_str(), "element_token" | "element_index" | "snapshot_id" | "x" | "y"))
+                mapa.keys().all(|k| {
+                    matches!(
+                        k.as_str(),
+                        "element_token" | "element_index" | "snapshot_id" | "x" | "y"
+                    )
+                })
             });
         if !dozwolone {
             return Some(odmowa("cel", format!("{nazwa}: nieznana forma pola target"), ""));
@@ -805,7 +826,9 @@ fn na_wierzchu<K: Kontekst>(nazwa: &str, args: &Value, ctx: &K) -> Result<Option
     let Some(okno) = okno else {
         return Ok(Some(odmowa(
             "okno_nieaktywne",
-            format!("{nazwa} z delivery_mode foreground wymaga window_id okna, w którym działasz (zrób capture tego okna)"),
+            format!(
+                "{nazwa} z delivery_mode foreground wymaga window_id okna, w którym działasz (zrób capture tego okna)"
+            ),
             "",
         )));
     };
@@ -904,12 +927,7 @@ impl ZgodyStan {
     pub fn ma<K: Kontekst>(&mut self, kategoria: &str, ctx: &K) -> Result<bool, K::Blad> {
         if self.z.is_none() {
             let zgody = ctx.zgody()?;
-            self.z = Some(
-                zgody
-                    .into_iter()
-                    .filter(|k| KATEGORIE.contains(&k.as_str()))
-                    .collect(),
-            );
+            self.z = Some(zgody.into_iter().filter(|k| KATEGORIE.contains(&k.as_str())).collect());
         }
         let ma = self.z.as_ref().is_some_and(|z| z.iter().any(|k| k == kategoria));
         if ma {
@@ -1021,20 +1039,13 @@ fn przytnij_ukryj(tekst: &str, n: isize) -> String {
 }
 
 /// `_pokaz`: napis z ekranu do powodu albo dziennika; maska znanych haseł, sekrety ukryte przed przycięciem.
-pub fn pokaz_z_maska<E>(
-    tekst: &str,
-    n: isize,
-    maska: &mut dyn FnMut(&str) -> Result<String, E>,
-) -> Result<String, E> {
+pub fn pokaz_z_maska<E>(tekst: &str, n: isize, maska: &mut dyn FnMut(&str) -> Result<String, E>) -> Result<String, E> {
     let zamaskowany = maska(tekst)?;
     Ok(przytnij_ukryj(&zamaskowany, n))
 }
 
 /// `opis(el)`: rola i etykieta celu (albo „nieznany cel”).
-pub fn opis_z_maska<E>(
-    el: Option<&Value>,
-    maska: &mut dyn FnMut(&str) -> Result<String, E>,
-) -> Result<String, E> {
+pub fn opis_z_maska<E>(el: Option<&Value>, maska: &mut dyn FnMut(&str) -> Result<String, E>) -> Result<String, E> {
     let Some(el) = el else {
         return Ok("nieznany cel".to_owned());
     };
@@ -1111,20 +1122,16 @@ pub fn skrot(klawisze: &[String]) -> Vec<String> {
         let k = modyfikator(&k).unwrap_or(&k).to_owned();
         norm.push(k);
     }
-    let mut mody: Vec<String> = norm
-        .iter()
-        .filter(|k| MODY.contains(&k.as_str()))
-        .cloned()
-        .collect();
+    let mut mody: Vec<String> = norm.iter().filter(|k| MODY.contains(&k.as_str())).cloned().collect();
     mody.sort_unstable();
     mody.extend(norm.iter().filter(|k| !MODY.contains(&k.as_str())).cloned());
     mody
 }
 
 fn jest_skrotem_zakazanym(skrot: &[String]) -> bool {
-    SKROTY_ZAKAZANE.iter().any(|zakaz| {
-        zakaz.len() == skrot.len() && zakaz.iter().zip(skrot).all(|(a, b)| *a == b.as_str())
-    })
+    SKROTY_ZAKAZANE
+        .iter()
+        .any(|zakaz| zakaz.len() == skrot.len() && zakaz.iter().zip(skrot).all(|(a, b)| *a == b.as_str()))
 }
 
 fn jest_klawiszem_enter(k: &str) -> bool {
@@ -1250,10 +1257,7 @@ fn sprawdz_enter<K: Kontekst>(
 }
 
 /// `formularz_wrazliwy(el, z)`: Enter w polu formularza wysyła formularz.
-pub fn formularz_wrazliwy<Z: ZgodyApi>(
-    el: Option<&Value>,
-    z: &mut Z,
-) -> Result<Option<(String, String)>, Z::Blad> {
+pub fn formularz_wrazliwy<Z: ZgodyApi>(el: Option<&Value>, z: &mut Z) -> Result<Option<(String, String)>, Z::Blad> {
     let Some(el) = el else {
         return Ok(None);
     };
@@ -1335,10 +1339,7 @@ struct UrlCzesci {
 
 impl UrlCzesci {
     fn hostname(&self) -> Option<String> {
-        let hostinfo = self
-            .netloc
-            .rsplit_once('@')
-            .map_or(self.netloc.as_str(), |(_, h)| h);
+        let hostinfo = self.netloc.rsplit_once('@').map_or(self.netloc.as_str(), |(_, h)| h);
         let host = if let Some((_, reszta)) = hostinfo.split_once('[') {
             reszta.split_once(']').map_or(reszta, |(h, _)| h)
         } else {
@@ -1397,11 +1398,8 @@ fn sprawdz_netloc_nfkc(netloc: &str) -> Result<(), Blad> {
     if netloc.is_empty() || netloc.is_ascii() {
         return Ok(());
     }
-    let bez: String = netloc
-        .chars()
-        .filter(|c| !matches!(c, '@' | ':' | '#' | '?'))
-        .collect();
-    let zlozone: String = bez.nfkc().collect();
+    let bez: String = netloc.chars().filter(|c| !matches!(c, '@' | ':' | '#' | '?')).collect();
+    let zlozone: String = bez.as_str().nfkc().collect();
     if zlozone == bez {
         return Ok(());
     }
@@ -1463,10 +1461,7 @@ pub fn numery_kart(tekst: &str) -> Vec<String> {
             break;
         };
         let numer = m.as_str().to_owned();
-        let cyfry: String = numer
-            .chars()
-            .filter(|c| wartosc_cyfry(*c).is_some())
-            .collect();
+        let cyfry: String = numer.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
         let dlugosc = cyfry.chars().count();
         let unikalne: HashSet<char> = cyfry.chars().collect();
         if (13..=19).contains(&dlugosc) && unikalne.len() > 1 && luhn_cyfr(&cyfry) {
@@ -1508,11 +1503,7 @@ pub fn ukryj_w_strukturze(obj: &Value) -> (Value, i64) {
         Value::Object(mapa) => {
             let mut n = 0;
             let mut wynik = Map::new();
-            let haslo = mapa
-                .get("role")
-                .map(tekst_pythona)
-                .unwrap_or_default()
-                .to_lowercase();
+            let haslo = mapa.get("role").map(tekst_pythona).unwrap_or_default().to_lowercase();
             let haslo = ROLE_HASLA.contains(&haslo.as_str());
             for (k, v) in mapa {
                 if haslo && k == "value" && prawdziwa(v) {
@@ -1561,11 +1552,7 @@ pub fn ocen<K: Kontekst>(
     Ok(w)
 }
 
-fn ocen_wewnatrz<K: Kontekst>(
-    nazwa: &str,
-    args: &Value,
-    stan: &mut Stan<'_, K>,
-) -> Result<Werdykt, K::Blad> {
+fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>) -> Result<Werdykt, K::Blad> {
     if !ODCZYT.contains(&nazwa) && !SESJA.contains(&nazwa) && !DZIALANIA.contains(&nazwa) {
         return Ok(odmowa(
             "narzedzie",
@@ -1605,7 +1592,12 @@ fn ocen_wewnatrz<K: Kontekst>(
         } else {
             let klucze: Vec<&str> = args
                 .as_object()
-                .map(|m| m.keys().filter(|k| k.as_str() != "session").map(String::as_str).collect())
+                .map(|m| {
+                    m.keys()
+                        .filter(|k| k.as_str() != "session")
+                        .map(String::as_str)
+                        .collect()
+                })
                 .unwrap_or_default();
             !klucze.is_empty() && klucze.iter().all(|k| KLUCZE_KONFIGURACJI.contains(k))
         };
@@ -1649,7 +1641,7 @@ fn ocen_wewnatrz<K: Kontekst>(
         let mut netlocs = Vec::with_capacity(urls.len());
         for u in &urls {
             let tekst_u = tekst_pythona(u);
-            let czesci = urlsplit(&tekst_u).map_err(K::z_bledu)?;
+            let czesci = urlsplit(&tekst_u).map_err(|b| K::z_bledu(b))?;
             if !matches!(czesci.scheme.as_str(), "http" | "https") || czesci.netloc.is_empty() {
                 let pokazany = stan.pokaz(&tekst_u, 40)?;
                 return Ok(odmowa(
@@ -1665,8 +1657,9 @@ fn ocen_wewnatrz<K: Kontekst>(
 
     if nazwa == "navigate" {
         let url_val = wartosc(args, "url").filter(|v| prawdziwa(v));
-        let url = system::py_strip(&tekst_z(url_val)).to_owned();
-        let czesci = urlsplit(&url).map_err(K::z_bledu)?;
+        let url_tekst = tekst_z(url_val);
+        let url = system::py_strip(&url_tekst).to_owned();
+        let czesci = urlsplit(&url).map_err(|b| K::z_bledu(b))?;
         if !matches!(czesci.scheme.as_str(), "http" | "https") || czesci.netloc.is_empty() {
             let pokazany = stan.pokaz(&url, 40)?;
             return Ok(odmowa(
@@ -1852,11 +1845,7 @@ fn ocen_wewnatrz<K: Kontekst>(
         } else {
             stan.ctx.fokus(args)?
         };
-        if pole_el
-            .as_ref()
-            .is_some_and(|p| czy_prawda(pole(p, "nieznany")))
-            && !tekst.is_empty()
-        {
+        if pole_el.as_ref().is_some_and(|p| czy_prawda(pole(p, "nieznany"))) && !tekst.is_empty() {
             return Ok(odmowa(
                 "nieznany_cel",
                 "nie wiem, w które pole trafi tekst (fokus się zmienił albo drzewo dostępności nie odpowiedziało); \
@@ -1918,11 +1907,7 @@ fn ocen_wewnatrz<K: Kontekst>(
         } else {
             lista_wartosci(wartosc(args, "keys"))
         };
-        let teksty: Vec<String> = klawisze
-            .iter()
-            .filter(|k| prawdziwa(k))
-            .map(tekst_pythona)
-            .collect();
+        let teksty: Vec<String> = klawisze.iter().filter(|k| prawdziwa(k)).map(tekst_pythona).collect();
         let skrot = skrot(&teksty);
         if skrot.is_empty() {
             return Ok(odmowa("klawisz", format!("{nazwa}: brak klawisza"), ""));
@@ -1938,19 +1923,13 @@ fn ocen_wewnatrz<K: Kontekst>(
                 "",
             ));
         }
-        let mody: BTreeSet<String> = skrot
-            .iter()
-            .filter(|k| MODY.contains(&k.as_str()))
-            .cloned()
-            .collect();
+        let mody: BTreeSet<String> = skrot.iter().filter(|k| MODY.contains(&k.as_str())).cloned().collect();
         if mody.contains("alt")
             && !mody.contains("ctrl")
             && !mody.contains("super")
-            && skrot.iter().any(|k| {
-                !MODY.contains(&k.as_str())
-                    && !jest_alt_dozwolony(k)
-                    && !jest_klawiszem_aktywujacym(k)
-            })
+            && skrot
+                .iter()
+                .any(|k| !MODY.contains(&k.as_str()) && !jest_alt_dozwolony(k) && !jest_klawiszem_aktywujacym(k))
         {
             return Ok(odmowa(
                 "accesskey",
@@ -2066,7 +2045,10 @@ pub fn wynik_odmowy(w: &Werdykt) -> Value {
         (tekst, "ask_owner")
     } else if w.decyzja == WSTRZYMANE {
         (
-            format!("Komputer Jarva jest wstrzymany: {}. Poczekaj, aż właściciel go wznowi.", w.powod),
+            format!(
+                "Komputer Jarva jest wstrzymany: {}. Poczekaj, aż właściciel go wznowi.",
+                w.powod
+            ),
             "wait_for_owner",
         )
     } else if CZEKAJ.contains(&w.kod.as_str()) {
@@ -2074,7 +2056,10 @@ pub fn wynik_odmowy(w: &Werdykt) -> Value {
     } else if OD_NOWA.contains(&w.kod.as_str()) {
         (format!("Komputer Jarva: {}.", w.powod), "fresh_state")
     } else {
-        (format!("Zablokowane przez Komputer Jarva: {}.", w.powod), "choose_another_way")
+        (
+            format!("Zablokowane przez Komputer Jarva: {}.", w.powod),
+            "choose_another_way",
+        )
     };
     let kod = match w.decyzja.as_str() {
         CZLOWIEK => "wymaga_czlowieka",
@@ -2223,7 +2208,13 @@ mod testy {
         assert!(luhn("4111111111111111").unwrap());
         assert!(!luhn("4111111111111112").unwrap());
         let blad = luhn("12a").expect_err("litera nie jest cyfrą");
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlaWartosc, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
 
         let struktura = json!({
             "elements": [
@@ -2234,9 +2225,9 @@ mod testy {
         });
         let (wynik, n) = ukryj_w_strukturze(&struktura);
         assert_eq!(n, 2);
-        assert_eq!(wynik["elements"][0]["value"], ZNACZNIK);
-        assert_eq!(wynik["elements"][1]["value"], ZNACZNIK);
-        assert_eq!(wynik["elements"][2]["value"], "Jan");
+        assert_eq!(wynik["elements"][0]["value"].as_str(), Some(ZNACZNIK));
+        assert_eq!(wynik["elements"][1]["value"].as_str(), Some(ZNACZNIK));
+        assert_eq!(wynik["elements"][2]["value"].as_str(), Some("Jan"));
     }
 
     #[test]
@@ -2311,7 +2302,9 @@ mod testy {
         assert_eq!(w_formularzu(None), None);
         assert_eq!(w_formularzu(Some(&json!({}))), None);
         assert_eq!(
-            w_formularzu(Some(&json!({"w_formularzu": false, "formularz": [{"rola": "push button"}]}))),
+            w_formularzu(Some(
+                &json!({"w_formularzu": false, "formularz": [{"rola": "push button"}]})
+            )),
             Some(false)
         );
         assert_eq!(
@@ -2415,9 +2408,13 @@ mod testy {
             ..TestowyKontekst::default()
         };
         assert_eq!(
-            ocen_test("type_text", json!({"text": "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}), &ctx)
-                .unwrap()
-                .kod,
+            ocen_test(
+                "type_text",
+                json!({"text": "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
+                &ctx
+            )
+            .unwrap()
+            .kod,
             "sekret"
         );
         assert_eq!(
@@ -2462,7 +2459,9 @@ mod testy {
     fn klawisze_bledy_i_przerwanie_kontekstu() {
         let ctx = TestowyKontekst::default();
         assert_eq!(
-            ocen_test("hotkey", json!({"keys": ["i", "shift", "ctrl"]}), &ctx).unwrap().kod,
+            ocen_test("hotkey", json!({"keys": ["i", "shift", "ctrl"]}), &ctx)
+                .unwrap()
+                .kod,
             "skrot"
         );
         assert_eq!(
@@ -2474,7 +2473,9 @@ mod testy {
             ..TestowyKontekst::default()
         };
         assert_eq!(
-            ocen_test("hotkey", json!({"keys": ["alt", "Left"]}), &ctx).unwrap().decyzja,
+            ocen_test("hotkey", json!({"keys": ["alt", "Left"]}), &ctx)
+                .unwrap()
+                .decyzja,
             TAK
         );
         let ctx = TestowyKontekst {
@@ -2486,7 +2487,13 @@ mod testy {
 
         let ctx = TestowyKontekst::default();
         let blad = ocen_test("navigate", json!({"url": "http://[::1/a"}), &ctx).expect_err("zły IPv6");
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlaWartosc, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
         let w = ocen_test(
             "launch_app",
             json!({"name": "chromium", "urls": ["https://Example.COM:443/a"]}),
@@ -2510,10 +2517,25 @@ mod testy {
             ..TestowyKontekst::default()
         };
         let blad = ocen_test("click", json!({"element_token": "s:1"}), &ctx).expect_err("błąd kontekstu");
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlaWartosc, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
 
-        assert_eq!(urlsplit("https://user:pass@Example.COM:8080/x").unwrap().hostname().as_deref(), Some("example.com"));
-        assert_eq!(urlsplit("http://[::1]:8080/a").unwrap().hostname().as_deref(), Some("::1"));
+        assert_eq!(
+            urlsplit("https://user:pass@Example.COM:8080/x")
+                .unwrap()
+                .hostname()
+                .as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            urlsplit("http://[::1]:8080/a").unwrap().hostname().as_deref(),
+            Some("::1")
+        );
         assert!(urlsplit("http://[abc]/").is_err());
         assert!(urlsplit("https://").unwrap().netloc.is_empty());
     }
@@ -2521,23 +2543,29 @@ mod testy {
     #[test]
     fn wynik_odmowy_i_maskowanie_werdyktu() {
         let sekret = format!("sk-ant-api03-{}", "A".repeat(30));
-        let w = Werdykt::nowy(ODMOWA, "test", format!("powód {sekret}"), format!("cel {sekret}"), puste_dane());
+        let w = Werdykt::nowy(
+            ODMOWA,
+            "test",
+            format!("powód {sekret}"),
+            format!("cel {sekret}"),
+            puste_dane(),
+        );
         assert!(!w.powod.contains("sk-ant") && !w.cel.contains("sk-ant"));
         assert!(w.powod.contains(ZNACZNIK) && w.cel.contains(ZNACZNIK));
 
         let w = czlowiek("przycisk_wrazliwy", "powód", "cel", "platnosc");
         let wynik = wynik_odmowy(&w);
-        assert_eq!(wynik["isError"], true);
+        assert_eq!(wynik["isError"].as_bool(), Some(true));
         let sc = &wynik["structuredContent"];
-        assert_eq!(sc["ok"], false);
-        assert_eq!(sc["code"], "wymaga_czlowieka");
-        assert_eq!(sc["rule"], "przycisk_wrazliwy");
-        assert_eq!(sc["decision"], CZLOWIEK);
-        assert_eq!(sc["next_step"], "ask_owner");
-        assert_eq!(sc["consent_category"], "platnosc");
+        assert_eq!(sc["ok"].as_bool(), Some(false));
+        assert_eq!(sc["code"].as_str(), Some("wymaga_czlowieka"));
+        assert_eq!(sc["rule"].as_str(), Some("przycisk_wrazliwy"));
+        assert_eq!(sc["decision"].as_str(), Some(CZLOWIEK));
+        assert_eq!(sc["next_step"].as_str(), Some("ask_owner"));
+        assert_eq!(sc["consent_category"].as_str(), Some("platnosc"));
         let tekst = wynik["content"][0]["text"].as_str().unwrap();
         assert!(tekst.contains(GDZIE_WLASCICIEL) && tekst.contains("needs_input"));
-        assert_eq!(wynik["content"][0]["type"], "text");
+        assert_eq!(wynik["content"][0]["type"].as_str(), Some("text"));
 
         let w = czlowiek("wybor_pliku", "plik wybiera właściciel", "", "");
         let wynik = wynik_odmowy(&w);
@@ -2545,7 +2573,7 @@ mod testy {
         assert!(!wynik["content"][0]["text"].as_str().unwrap().contains("needs_input"));
 
         let w = Werdykt::nowy(WSTRZYMANE, "wstrzymane", "pauza", "", puste_dane());
-        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"], "wait_for_owner");
+        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(), Some("wait_for_owner"));
 
         let w = Werdykt::nowy(
             ODMOWA,
@@ -2555,12 +2583,12 @@ mod testy {
             json!({"przez": "karta t_87d11e3a", "za_s": 87, "kolejka": 2}),
         );
         let sc = &wynik_odmowy(&w)["structuredContent"];
-        assert_eq!(sc["next_step"], "wait_and_retry");
-        assert_eq!(sc["held_by"], "karta t_87d11e3a");
-        assert_eq!(sc["free_in_s"], 87);
-        assert_eq!(sc["queue_position"], 2);
+        assert_eq!(sc["next_step"].as_str(), Some("wait_and_retry"));
+        assert_eq!(sc["held_by"].as_str(), Some("karta t_87d11e3a"));
+        assert_eq!(sc["free_in_s"].as_i64(), Some(87));
+        assert_eq!(sc["queue_position"].as_i64(), Some(2));
 
         let w = Werdykt::nowy(ODMOWA, "ekran_zmieniony", "najpierw patrz", "", puste_dane());
-        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"], "fresh_state");
+        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(), Some("fresh_state"));
     }
 }

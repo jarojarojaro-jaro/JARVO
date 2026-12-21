@@ -1,7 +1,7 @@
 //! Wiązanie `jarvo.infra_zasady`: twarde zasady Komputera Jarva (jarvo-rdzen `infra_zasady`).
 
-use jarvo_rdzen::infra_zasady as rdzen;
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::infra_zasady as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyException, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -28,11 +28,7 @@ fn zmienna_maski<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 fn maska_teraz<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let cv = zmienna_maski(py)?;
     let wartosc = cv.call_method1("get", (py.None(),))?;
-    if wartosc.is_none() {
-        Ok(None)
-    } else {
-        Ok(Some(wartosc))
-    }
+    if wartosc.is_none() { Ok(None) } else { Ok(Some(wartosc)) }
 }
 
 fn z_maska<'py, T>(
@@ -112,9 +108,7 @@ impl rdzen::Kontekst for KontekstPy<'_> {
         let py = self.obiekt.py();
         match self.obiekt.call_method1("program", (pid,)) {
             Ok(v) => Ok(v.str()?.to_string_lossy().into_owned()),
-            Err(e) if e.is_instance_of::<PyTypeError>(py) || e.is_instance_of::<PyValueError>(py) => {
-                Ok(String::new())
-            }
+            Err(e) if e.is_instance_of::<PyTypeError>(py) || e.is_instance_of::<PyValueError>(py) => Ok(String::new()),
             Err(e) => Err(e),
         }
     }
@@ -318,10 +312,7 @@ fn ukryj_sekrety(tekst: &str) -> (String, i64) {
 }
 
 #[pyfunction]
-fn ukryj_w_strukturze<'py>(
-    py: Python<'py>,
-    obj: &Bound<'py, PyAny>,
-) -> PyResult<(Bound<'py, PyAny>, i64)> {
+fn ukryj_w_strukturze<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<(Bound<'py, PyAny>, i64)> {
     let wartosc = wartosc_py(obj)?;
     let (wynik, n) = rdzen::ukryj_w_strukturze(&wartosc);
     let wynik_py = z_json(py, &wynik)?;
@@ -446,20 +437,14 @@ fn formularz_wrazliwy(
 }
 
 #[pyfunction]
-fn ocen(
-    py: Python<'_>,
-    nazwa: &str,
-    args: &Bound<'_, PyAny>,
-    ctx: &Bound<'_, PyAny>,
-) -> PyResult<Werdykt> {
+fn ocen(py: Python<'_>, nazwa: &str, args: &Bound<'_, PyAny>, ctx: &Bound<'_, PyAny>) -> PyResult<Werdykt> {
     let args_val = if args.is_instance_of::<PyDict>() {
         wartosc_py(args)?
     } else {
         Value::Object(Map::new())
     };
     let ktx = KontekstPy { obiekt: ctx };
-    z_maska(py, |maska| rdzen::ocen(nazwa, &args_val, &ktx, maska))
-        .map(|wewn| Werdykt { wewn })
+    z_maska(py, |maska| rdzen::ocen(nazwa, &args_val, &ktx, maska)).map(|wewn| Werdykt { wewn })
 }
 
 #[pyfunction]
@@ -469,10 +454,7 @@ fn wynik_odmowy<'py>(py: Python<'py>, w: &Bound<'py, Werdykt>) -> PyResult<Bound
     z_json(py, &wynik)
 }
 
-fn frozenset_py<'py>(
-    py: Python<'py>,
-    elementy: impl IntoIterator<Item = &'static str>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn frozenset_py<'py>(py: Python<'py>, elementy: impl IntoIterator<Item = &'static str>) -> PyResult<Bound<'py, PyAny>> {
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let lista = PyList::new(py, elementy)?;
     frozenset.call1((lista,))
@@ -505,10 +487,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         frozenset_py(py, rdzen::SESJA_BEZ_EKRANU.iter().copied())?,
     )?;
     m.add("ZMIANY_EKRANU", frozenset_py(py, rdzen::zmiany_ekranu())?)?;
-    m.add(
-        "ODCZYT_EKRANU",
-        frozenset_py(py, rdzen::ODCZYT_EKRANU.iter().copied())?,
-    )?;
+    m.add("ODCZYT_EKRANU", frozenset_py(py, rdzen::ODCZYT_EKRANU.iter().copied())?)?;
     m.add("EKRAN_SESJI", frozenset_py(py, rdzen::ekran_sesji())?)?;
     m.add("WIDOK", frozenset_py(py, rdzen::widok())?)?;
     m.add("CZEKAJ", frozenset_py(py, rdzen::CZEKAJ.iter().copied())?)?;
@@ -517,12 +496,15 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "KLUCZE_KONFIGURACJI",
         frozenset_py(py, rdzen::KLUCZE_KONFIGURACJI.iter().copied())?,
     )?;
-    m.add("ROLE_DZIALANIA", frozenset_py(py, rdzen::ROLE_DZIALANIA.iter().copied())?)?;
+    m.add(
+        "ROLE_DZIALANIA",
+        frozenset_py(py, rdzen::ROLE_DZIALANIA.iter().copied())?,
+    )?;
     m.add("ROLE_HASLA", frozenset_py(py, rdzen::ROLE_HASLA.iter().copied())?)?;
     m.add("KATEGORIE", PyTuple::new(py, rdzen::KATEGORIE.iter().copied())?)?;
 
     let opisy = PyDict::new(py);
-    for (klucz, opis) in rdzen::OPIS_KATEGORII {
+    for &(klucz, opis) in rdzen::OPIS_KATEGORII {
         opisy.set_item(klucz, opis)?;
     }
     m.add("OPIS_KATEGORII", opisy)?;
@@ -533,20 +515,14 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     m.add("PRZEGLADARKA", kompiluj_wzor(py, rdzen::WZOR_PRZEGLADARKI, true)?)?;
     m.add("WRAZLIWE", kompiluj_wzor(py, &rdzen::wzor_wrazliwe(), true)?)?;
-    m.add(
-        "WRAZLIWE_CALE",
-        kompiluj_wzor(py, rdzen::WZOR_WRAZLIWE_CALE, true)?,
-    )?;
+    m.add("WRAZLIWE_CALE", kompiluj_wzor(py, rdzen::WZOR_WRAZLIWE_CALE, true)?)?;
     m.add(
         "POLE_PLATNOSCI",
         kompiluj_wzor(py, &rdzen::wzor_pola_platnosci(), true)?,
     )?;
     m.add("SEKRETY", kompiluj_wzor(py, &rdzen::wzor_sekretow(), false)?)?;
     m.add("KARTA", kompiluj_wzor(py, rdzen::WZOR_KARTA, false)?)?;
-    m.add(
-        "ADRES_ZAKAZANY",
-        kompiluj_wzor(py, rdzen::WZOR_ADRES_ZAKAZANY, true)?,
-    )?;
+    m.add("ADRES_ZAKAZANY", kompiluj_wzor(py, rdzen::WZOR_ADRES_ZAKAZANY, true)?)?;
 
     m.add("PROGRAM_PRZEGLADARKI", rdzen::PROGRAM_PRZEGLADARKI)?;
     m.add("ZNACZNIK", rdzen::ZNACZNIK)?;
@@ -567,7 +543,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SKROTY_ZAKAZANE", frozenset.call1((lista_zakazane,))?)?;
 
     let modyfikatory = PyDict::new(py);
-    for (klucz, wartosc) in rdzen::MODYFIKATORY {
+    for &(klucz, wartosc) in rdzen::MODYFIKATORY {
         modyfikatory.set_item(klucz, wartosc)?;
     }
     m.add("MODYFIKATORY", modyfikatory)?;
