@@ -4176,11 +4176,7 @@ impl Baza for BazaSqlite {
         Ok(())
     }
 
-    fn kopia_do(
-        &self,
-        cel: &Path,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(), BladSqlite> {
+    fn kopia_do(&self, cel: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladSqlite> {
         let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
         let mut dst = Connection::open(cel)?;
@@ -4891,9 +4887,7 @@ mod testy {
         let db = nowa_baza(&dir, &mut ot);
         let cel = dir.join("kopia.db");
         z_ot!(&mut ot, |k| plik_0600(&cel, k)).unwrap();
-        let mut przerwane = || -> std::io::Result<()> {
-            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
-        };
+        let mut przerwane = || -> std::io::Result<()> { Err(std::io::Error::from(std::io::ErrorKind::Interrupted)) };
         let blad = db.polaczenie().kopia_do(&cel, &mut przerwane).unwrap_err();
         assert!(!blad.czy_sqlite());
         assert!(!db.w_transakcji());
