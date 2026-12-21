@@ -134,7 +134,7 @@ fn plugin<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 
 fn sciezki_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Sciezki> {
     Ok(rdzen::Sciezki {
-        jazvo: sciezka_z(&obiekt.getattr("jarvo")?)?,
+        jarvo: sciezka_z(&obiekt.getattr("jarvo")?)?,
         ustawienia: sciezka_z(&obiekt.getattr("ustawienia")?)?,
         sekret: sciezka_z(&obiekt.getattr("sekret")?)?,
         klucze: sciezka_z(&obiekt.getattr("klucze")?)?,
@@ -145,18 +145,14 @@ fn sciezki_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::Sciezki> {
 fn plugin_sciezki<'py>(py: Python<'py>, sc: &rdzen::Sciezki) -> PyResult<Bound<'py, PyAny>> {
     let m = plugin(py)?;
     let klasa = m.getattr("Sciezki")?;
-    klasa.call1((sciezka_py(py, &sc.jazvo)?,))
+    klasa.call1((sciezka_py(py, &sc.jarvo)?,))
 }
 
 fn plugin_funkcja<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     plugin(py)?.getattr(nazwa)
 }
 
-fn plugin_sc_wynik<'py>(
-    py: Python<'py>,
-    sc: &rdzen::Sciezki,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn plugin_sc_wynik<'py>(py: Python<'py>, sc: &rdzen::Sciezki, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let pysc = plugin_sciezki(py, sc)?;
     plugin_funkcja(py, nazwa)?.call1((pysc,))
 }
@@ -310,9 +306,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
     fn natywnie(&mut self) -> Result<bool, BladPy> {
         let py = self.py;
         let modul = py.import("jarvo.przy_uzyciu")?;
-        let wynik = modul
-            .getattr("natywnie")?
-            .call1((self.u.clone_ref(py),))?;
+        let wynik = modul.getattr("natywnie")?.call1((self.u.clone_ref(py),))?;
         wynik.is_truthy().map_err(BladPy)
     }
 
@@ -374,9 +368,7 @@ impl rdzen::Operacje<BladPy> for Kontekst<'_> {
         let py = self.py;
         let time = py.import("time")?;
         let lokalny = time.getattr("localtime")?.call1((epoch,))?;
-        let wynik = time
-            .getattr("strftime")?
-            .call1(("%Y-%m-%d %H:%M", lokalny))?;
+        let wynik = time.getattr("strftime")?.call1(("%Y-%m-%d %H:%M", lokalny))?;
         wynik.extract::<String>().map_err(BladPy)
     }
 
@@ -507,12 +499,7 @@ fn tailscale<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
 
 #[pyfunction]
 #[pyo3(signature = (ust, port, sciezka="/jarvo", *, bezposrednie=false))]
-fn adresy(
-    ust: &Bound<'_, PyAny>,
-    port: i64,
-    sciezka: &str,
-    bezposrednie: bool,
-) -> PyResult<Vec<String>> {
+fn adresy(ust: &Bound<'_, PyAny>, port: i64, sciezka: &str, bezposrednie: bool) -> PyResult<Vec<String>> {
     let ust = slownik_py(ust)?;
     Ok(rdzen::adresy(&ust, port, sciezka, bezposrednie))
 }
@@ -738,17 +725,11 @@ fn dodaj_polecenia(py: Python<'_>, panel: &Bound<'_, PyAny>) -> PyResult<()> {
     let p = k.call_method("add_parser", ("on",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("metavar", "IP")?;
-    kw.set_item(
-        "help",
-        "adres tego komputera zamiast wykrytego z Tailscale",
-    )?;
+    kw.set_item("help", "adres tego komputera zamiast wykrytego z Tailscale")?;
     p.call_method("add_argument", ("--adres",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("metavar", "NAZWA")?;
-    kw.set_item(
-        "help",
-        "nazwa hosta (MagicDNS) zamiast wykrytej z Tailscale",
-    )?;
+    kw.set_item("help", "nazwa hosta (MagicDNS) zamiast wykrytej z Tailscale")?;
     p.call_method("add_argument", ("--nazwa",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("funkcja", funkcja_on.clone())?;
@@ -762,10 +743,7 @@ fn dodaj_polecenia(py: Python<'_>, panel: &Bound<'_, PyAny>) -> PyResult<()> {
     p.call_method("set_defaults", (), Some(&kw))?;
 
     let kw = PyDict::new(py);
-    kw.set_item(
-        "help",
-        "ustawienia, nasłuch, próba w sieci, klucze, adres Tailscale",
-    )?;
+    kw.set_item("help", "ustawienia, nasłuch, próba w sieci, klucze, adres Tailscale")?;
     let p = k.call_method("add_parser", ("status",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("action", "store_true")?;
@@ -775,10 +753,7 @@ fn dodaj_polecenia(py: Python<'_>, panel: &Bound<'_, PyAny>) -> PyResult<()> {
     p.call_method("set_defaults", (), Some(&kw))?;
 
     let kw = PyDict::new(py);
-    kw.set_item(
-        "help",
-        "nowy sekret: wyloguj od razu wszystkie urządzenia",
-    )?;
+    kw.set_item("help", "nowy sekret: wyloguj od razu wszystkie urządzenia")?;
     let p = k.call_method("add_parser", ("wyloguj",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("funkcja", funkcja_wyloguj.clone())?;
@@ -806,10 +781,7 @@ fn dodaj_polecenia(py: Python<'_>, panel: &Bound<'_, PyAny>) -> PyResult<()> {
     let kw = PyDict::new(py);
     kw.set_item("default", "1h")?;
     kw.set_item("metavar", "CZAS")?;
-    kw.set_item(
-        "help",
-        "jak długo ważny: 30m, 1h (domyślnie), najwyżej 1d",
-    )?;
+    kw.set_item("help", "jak długo ważny: 30m, 1h (domyślnie), najwyżej 1d")?;
     s.call_method("add_argument", ("--waznosc",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("funkcja", funkcja_klucz.clone())?;

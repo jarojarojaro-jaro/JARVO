@@ -215,17 +215,13 @@ pub fn program_tailscale() -> Option<String> {
     }
     let mut kandydaci: Vec<PathBuf> = Vec::new();
     if MACOS {
-        kandydaci.push(PathBuf::from(
-            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-        ));
+        kandydaci.push(PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
     }
     if WINDOWS {
         let program_files = std::env::var_os("ProgramFiles")
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| OsString::from(r"C:\Program Files"));
-        let p = PathBuf::from(program_files)
-            .join("Tailscale")
-            .join("tailscale.exe");
+        let p = PathBuf::from(program_files).join("Tailscale").join("tailscale.exe");
         kandydaci.push(system::pathlib(p.as_os_str()));
     }
     kandydaci
@@ -273,10 +269,7 @@ fn tailscale_z_danych(dane: &Value) -> Result<Tailscale, Blad> {
             ));
         }
     };
-    let adres = adresy_
-        .into_iter()
-        .find(|a| !a.contains(':'))
-        .unwrap_or_default();
+    let adres = adresy_.into_iter().find(|a| !a.contains(':')).unwrap_or_default();
     if adres.is_empty() {
         return Err(blad_sieci(
             "Tailscale nie podał adresu IPv4 tego komputera; podaj go sam: --adres 100.x.y.z",
@@ -364,12 +357,7 @@ pub fn tailscale<E: BladOperacji, P: Procesy<E>>(procesy: &mut P) -> Result<Tail
             OsString::from("--json"),
             OsString::from("--peers=false"),
         ];
-        let wynik = uruchom_proces(
-            procesy,
-            &program,
-            &argumenty,
-            Duration::from_secs_f64(CZAS_TAILSCALE),
-        )?;
+        let wynik = uruchom_proces(procesy, &program, &argumenty, Duration::from_secs_f64(CZAS_TAILSCALE))?;
         let r = match wynik {
             Ok(Some(r)) => r,
             Ok(None) => {
@@ -474,10 +462,7 @@ pub fn serve<E: BladOperacji, P: Procesy<E>>(
     let r = match wynik {
         Ok(Some(r)) => r,
         Ok(None) => {
-            return Ok((
-                false,
-                "`tailscale serve` nie odpowiedział (TimeoutExpired)".to_owned(),
-            ));
+            return Ok((false, "`tailscale serve` nie odpowiedział (TimeoutExpired)".to_owned()));
         }
         Err(e) => {
             return Ok((
@@ -526,11 +511,7 @@ pub fn adresy(ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Vec<
     hosty
         .into_iter()
         .map(|h| {
-            let host = if h.contains(':') {
-                format!("[{h}]")
-            } else {
-                h
-            };
+            let host = if h.contains(':') { format!("[{h}]") } else { h };
             format!("http://{host}:{port}{sciezka}")
         })
         .collect()
@@ -545,10 +526,7 @@ pub fn sprawdz_nasluch<E: BladOperacji, H: Http<E>>(
 ) -> Result<(String, String), E> {
     let lista = adresy(ust, port, "/api/status", true);
     let Some(adres) = lista.into_iter().next() else {
-        return Err(E::from(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "list index out of range",
-        )));
+        return Err(E::from(Blad::komunikat(Rodzaj::ZlaWartosc, "list index out of range")));
     };
     let Some((kod, tresc)) = http.zapytaj_http(&adres, 3.0)? else {
         return Ok(("brak".to_owned(), format!("{adres}: nikt nie odpowiada")));
@@ -563,10 +541,7 @@ pub fn sprawdz_nasluch<E: BladOperacji, H: Http<E>>(
         ));
     }
     if kod == 200 {
-        return Ok((
-            "otwarty".to_owned(),
-            format!("{adres} odpowiada 200 bez logowania"),
-        ));
+        return Ok(("otwarty".to_owned(), format!("{adres} odpowiada 200 bez logowania")));
     }
     Ok((
         "inny".to_owned(),
@@ -617,11 +592,7 @@ fn bez_instalacji<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> Resu
     Ok(Some(1))
 }
 
-fn odmowa_floty<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-    co: &str,
-) -> Result<Option<i32>, E> {
+fn odmowa_floty<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, co: &str) -> Result<Option<i32>, E> {
     let env = z.env_procesu()?;
     if let Some(znak) = crate::srodowisko::proces_floty(&env, &u.dane).map_err(E::from)? {
         z.wypisz_blad(&format!(
@@ -656,10 +627,7 @@ pub fn opis_do_statusu(r: Option<&Value>) -> Option<String> {
     let r = r?;
     let wlaczony = r.get("wlaczony");
     if wlaczony.is_none_or(Value::is_null) {
-        let blad = r
-            .get("blad")
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "None".to_owned());
+        let blad = r.get("blad").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
         return Some(format!("nie sprawdzony ({blad})"));
     }
     if !wlaczony.is_some_and(prawdziwa) {
@@ -668,9 +636,7 @@ pub fn opis_do_statusu(r: Option<&Value>) -> Option<String> {
     let adres = lista_tekstu(r.get("adresy")).join(" i ");
     let proba = r.get("proba");
     if matches!(proba, Some(Value::String(s)) if s == "bramka") {
-        return Some(format!(
-            "{adres} (słucha, logowanie kluczem: jarvo panel klucz)"
-        ));
+        return Some(format!("{adres} (słucha, logowanie kluczem: jarvo panel klucz)"));
     }
     if matches!(proba, Some(Value::String(s)) if s == "otwarty") {
         return Some(format!("{adres} (BŁĄD: odpowiada bez logowania)"));
@@ -686,10 +652,7 @@ pub fn opis_do_statusu(r: Option<&Value>) -> Option<String> {
 }
 
 /// Wyniki dla `jarvo doctor` (niczego nie zapisują). Tryb sieci jest opcjonalny.
-pub fn sprawdzenia<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-) -> Result<Vec<Value>, E> {
+pub fn sprawdzenia<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> Result<Vec<Value>, E> {
     if !z.natywnie()? {
         return Ok(Vec::new());
     }
@@ -760,10 +723,7 @@ pub fn sprawdzenia<E: BladOperacji, Z: Operacje<E>>(
             )]);
         }
     }
-    let klucze = r
-        .get("klucze")
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "0".to_owned());
+    let klucze = r.get("klucze").map(tekst_pythona).unwrap_or_else(|| "0".to_owned());
     Ok(vec![wynik(
         NAZWA,
         "ok",
@@ -773,11 +733,7 @@ pub fn sprawdzenia<E: BladOperacji, Z: Operacje<E>>(
 }
 
 /// Opis ustawień, nasłuchu i próby w sieci (bez CLI Tailscale).
-pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-    proba: bool,
-) -> Result<Value, E> {
+pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, proba: bool) -> Result<Value, E> {
     let dane = u.jarvo_dane();
     let sc = z.sciezki(&dane)?;
     let ust = z.ustawienia(&sc)?;
@@ -805,15 +761,9 @@ pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(
         "nasluch".to_owned(),
         Value::Bool(matches!(st.get("nasluch"), Some(Value::Bool(true)))),
     );
-    wynik.insert(
-        "blad".to_owned(),
-        st.get("blad").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("blad".to_owned(), st.get("blad").cloned().unwrap_or(Value::Null));
     wynik.insert("od".to_owned(), st.get("od").cloned().unwrap_or(Value::Null));
-    wynik.insert(
-        "klucze".to_owned(),
-        Value::Number(wazne_klucze(&sc.klucze).into()),
-    );
+    wynik.insert("klucze".to_owned(), Value::Number(wazne_klucze(&sc.klucze).into()));
     if prawdziwa(&wlaczony) && proba {
         let (stan, opis) = z.sprawdz_nasluch(&ust, port)?;
         wynik.insert("proba".to_owned(), Value::String(stan));
@@ -822,10 +772,7 @@ pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(
     Ok(Value::Object(wynik))
 }
 
-fn wybierz_tailscale<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    adres: Option<&str>,
-) -> Result<Tailscale, E> {
+fn wybierz_tailscale<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, adres: Option<&str>) -> Result<Tailscale, E> {
     if let Some(a) = adres.filter(|s| !s.is_empty()) {
         if !z.adres_poprawny(a)? {
             return Err(E::from(blad_sieci(format!(
@@ -858,11 +805,7 @@ fn sen_z_przerwaniem<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, sekundy: f64) -
     }
 }
 
-fn czekaj<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    ust: &Value,
-    port: i64,
-) -> Result<(String, String), E> {
+fn czekaj<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, ust: &Value, port: i64) -> Result<(String, String), E> {
     let limit = crate::fundament::limit_czasu(z.czekanie_na_panel()?);
     let start = Instant::now();
     loop {
@@ -901,9 +844,7 @@ pub fn polecenie_on<E: BladOperacji, Z: Operacje<E>>(
         .filter(|s| !s.is_empty())
         .or_else(|| (!ts.nazwa.is_empty()).then_some(ts.nazwa.as_str()))
         .unwrap_or("");
-    let nazwa = system::py_strip(nazwa_zrodlo)
-        .trim_end_matches('.')
-        .to_lowercase();
+    let nazwa = system::py_strip(nazwa_zrodlo).trim_end_matches('.').to_lowercase();
     if !nazwa.is_empty() && !z.nazwa_poprawna(&nazwa)? {
         z.wypisz_blad(&format!(
             "BŁĄD: --nazwa {} to nie nazwa hosta (np. serwer.tail1234.ts.net).",
@@ -936,9 +877,7 @@ pub fn polecenie_on<E: BladOperacji, Z: Operacje<E>>(
     if https {
         let (ok, opis_serve) = serve(z, &ts.adres, port, true)?;
         if !ok {
-            z.wypisz_blad(&format!(
-                "Uwaga: https nie działa ({opis_serve}); panel dalej po http."
-            ))?;
+            z.wypisz_blad(&format!("Uwaga: https nie działa ({opis_serve}); panel dalej po http."))?;
         }
     }
     let adresy_ = adresy(&ust, port, "/jarvo", false);
@@ -952,9 +891,7 @@ pub fn polecenie_on<E: BladOperacji, Z: Operacje<E>>(
     if stan == "bramka" {
         z.wypisz(&format!("Panel słucha w sieci: {opis}."))?;
     } else if stan == "otwarty" {
-        z.wypisz_blad(&format!(
-            "BŁĄD: {opis}. Wyłącz: jarvo panel siec off, i zgłoś to."
-        ))?;
+        z.wypisz_blad(&format!("BŁĄD: {opis}. Wyłącz: jarvo panel siec off, i zgłoś to."))?;
         return Ok(1);
     } else {
         let st = z.stan(&sc)?;
@@ -991,11 +928,7 @@ pub fn polecenie_off<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> R
 }
 
 /// `jarvo panel siec https on|off`.
-pub fn polecenie_https<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-    stan: &str,
-) -> Result<i32, E> {
+pub fn polecenie_https<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, stan: &str) -> Result<i32, E> {
     if let Some(k) = bez_instalacji(z, u)? {
         return Ok(k);
     }
@@ -1035,10 +968,7 @@ pub fn polecenie_https<E: BladOperacji, Z: Operacje<E>>(
 }
 
 /// `jarvo panel siec wyloguj`.
-pub fn polecenie_wyloguj<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-) -> Result<i32, E> {
+pub fn polecenie_wyloguj<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> Result<i32, E> {
     if let Some(k) = bez_instalacji(z, u)? {
         return Ok(k);
     }
@@ -1096,9 +1026,7 @@ pub fn polecenie_klucz<E: BladOperacji, Z: Operacje<E>>(
     let ust = z.ustawienia(&sc)?;
     let wlaczony = ust.get("wlaczony").is_some_and(prawdziwa);
     if !wlaczony || !z.ma_sekret(&sc)? {
-        z.wypisz_blad(
-            "BŁĄD: panel w sieci jest wyłączony, klucz nic by nie otworzył. Najpierw: jarvo panel siec on",
-        )?;
+        z.wypisz_blad("BŁĄD: panel w sieci jest wyłączony, klucz nic by nie otworzył. Najpierw: jarvo panel siec on")?;
         return Ok(1);
     }
     let sekundy = match waznosc(waznosc_arg) {
@@ -1124,9 +1052,7 @@ pub fn polecenie_klucz<E: BladOperacji, Z: Operacje<E>>(
     let (kod_, wygasa) = z.wydaj_klucz(&sc, sekundy)?;
     let port = z.port_panelu()?;
     let czas = z.formatuj_czas(wygasa)?;
-    z.wypisz(&format!(
-        "Klucz jednorazowy (działa raz, ważny do {czas}): {kod_}"
-    ))?;
+    z.wypisz(&format!("Klucz jednorazowy (działa raz, ważny do {czas}): {kod_}"))?;
     z.wypisz("Link dla właściciela (klucz jest w części po #: nie idzie do serwera z adresem i nie trafia do logów):")?;
     for adres in adresy(&ust, port, "/login?next=%2Fjarvo", false) {
         z.wypisz(&format!("  {adres}#klucz={kod_}"))?;
@@ -1136,11 +1062,7 @@ pub fn polecenie_klucz<E: BladOperacji, Z: Operacje<E>>(
 }
 
 /// `jarvo panel siec status [--json]`.
-pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(
-    z: &mut Z,
-    u: &Uklad,
-    json: bool,
-) -> Result<i32, E> {
+pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, json: bool) -> Result<i32, E> {
     let mut r = opis_stanu(z, u, true)?;
     match z.tailscale() {
         Ok(ts) => {
@@ -1179,10 +1101,7 @@ pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(
             let od = tekst_albo(r.get("od"), "?");
             z.wypisz(&format!("  nasłuch:   słucha od {od}"))?;
         } else {
-            let blad = tekst_albo(
-                r.get("blad"),
-                "panel nie działa albo nie ma wersji z trybem sieci",
-            );
+            let blad = tekst_albo(r.get("blad"), "panel nie działa albo nie ma wersji z trybem sieci");
             z.wypisz(&format!("  nasłuch:   nie słucha ({blad})"))?;
         }
         let proba_opis = r
@@ -1190,13 +1109,8 @@ pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(
             .map(tekst_pythona)
             .unwrap_or_else(|| "None".to_owned());
         z.wypisz(&format!("  próba:     {proba_opis}"))?;
-        let klucze = r
-            .get("klucze")
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "0".to_owned());
-        z.wypisz(&format!(
-            "  klucze:    {klucze} ważnych (nowy: jarvo panel klucz)"
-        ))?;
+        let klucze = r.get("klucze").map(tekst_pythona).unwrap_or_else(|| "0".to_owned());
+        z.wypisz(&format!("  klucze:    {klucze} ważnych (nowy: jarvo panel klucz)"))?;
         if !r.get("sekret").is_some_and(prawdziwa) {
             z.wypisz("  sekret:    brak (jarvo panel siec on)")?;
         }
@@ -1207,8 +1121,7 @@ pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(
     if let Some(ts_adres_val) = ts.get("adres").filter(|v| prawdziwa(v)) {
         let ts_adres = tekst_pythona(ts_adres_val);
         let r_adres = r.get("adres");
-        let inny = r_adres.is_some_and(prawdziwa)
-            && r_adres.map(tekst_pythona).as_deref() != Some(ts_adres.as_str());
+        let inny = r_adres.is_some_and(prawdziwa) && r_adres.map(tekst_pythona).as_deref() != Some(ts_adres.as_str());
         let mut linia = format!("  Tailscale: {ts_adres}");
         if let Some(n) = ts.get("nazwa").filter(|v| prawdziwa(v)) {
             linia.push_str(&format!(" ({})", tekst_pythona(n)));
@@ -1218,10 +1131,7 @@ pub fn polecenie_status<E: BladOperacji, Z: Operacje<E>>(
         }
         z.wypisz(&linia)?;
     } else {
-        let blad = ts
-            .get("blad")
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "None".to_owned());
+        let blad = ts.get("blad").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
         z.wypisz(&format!("  Tailscale: {blad}"))?;
     }
     Ok(0)
@@ -1502,13 +1412,22 @@ mod testy {
         assert!(blad.to_string().contains("nie podał adresu IPv4"));
         let blad = z_tailscale_status(&json!({"BackendState": "Stopped"})).unwrap_err();
         assert!(blad.to_string().contains("nie jest połączony (stan Stopped)"));
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::Sieci, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Sieci,
+                ..
+            }
+        ));
     }
 
     #[test]
     fn adresy_https_ipv6_i_puste() {
         let ust = json!({"https": true, "adres": ADRES, "nazwa": NAZWA_HOSTA});
-        assert_eq!(adresy(&ust, 9119, "/jarvo", false), [format!("https://{NAZWA_HOSTA}/jarvo")]);
+        assert_eq!(
+            adresy(&ust, 9119, "/jarvo", false),
+            [format!("https://{NAZWA_HOSTA}/jarvo")]
+        );
         assert_eq!(
             adresy(&ust, 9119, "/api/status", true),
             [
@@ -1531,7 +1450,10 @@ mod testy {
         let ust = json!({"adres": ADRES, "nazwa": ""});
         assert_eq!(
             sprawdz_nasluch(&mut f, &ust, 9119).unwrap(),
-            ("brak".to_owned(), format!("http://{ADRES}:9119/api/status: nikt nie odpowiada"))
+            (
+                "brak".to_owned(),
+                format!("http://{ADRES}:9119/api/status: nikt nie odpowiada")
+            )
         );
         f.http_odp = Some((401, json!({"jarvo": "panel-siec"})));
         assert_eq!(sprawdz_nasluch(&mut f, &ust, 9119).unwrap().0, "bramka");
@@ -1612,12 +1534,19 @@ mod testy {
         assert!(f.bledy[0].contains("--waznosc 'dużo'"));
         assert_eq!(polecenie_klucz(&mut f, &u, Some("30m")).unwrap(), 0);
         assert!(f.wypis[0].contains("ważny do 2026-01-02 03:04"));
-        assert!(f.wypis.iter().any(|w| w.contains(&format!("http://{ADRES}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"))));
-        assert!(f.wypis.iter().any(|w| w.contains(&format!("http://{NAZWA_HOSTA}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"))));
+        assert!(f.wypis.iter().any(|w| w.contains(&format!(
+            "http://{ADRES}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"
+        ))));
+        assert!(f.wypis.iter().any(|w| w.contains(&format!(
+            "http://{NAZWA_HOSTA}:9119/login?next=%2Fjarvo#klucz=JRV-AAAA-BBBB-CCCC"
+        ))));
 
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
-        f.sprawdz = ("bramka".to_owned(), "odpowiada, bez sesji 401 (logowanie kluczem)".to_owned());
+        f.sprawdz = (
+            "bramka".to_owned(),
+            "odpowiada, bez sesji 401 (logowanie kluczem)".to_owned(),
+        );
         assert_eq!(polecenie_status(&mut f, &u, true).unwrap(), 0);
         let r: Value = serde_json::from_str(&f.wypis[0]).unwrap();
         assert_eq!(r["wlaczony"], json!(true));
@@ -1638,7 +1567,11 @@ mod testy {
         let mut f = Fake::nowy(&t);
         let w = sprawdzenia(&mut f, &u).unwrap();
         assert_eq!(w[0]["stan"], json!("ok"));
-        assert!(opis_do_statusu(do_statusu(&mut f, &u).unwrap().as_ref()).unwrap().contains("wyłączony"));
+        assert!(
+            opis_do_statusu(do_statusu(&mut f, &u).unwrap().as_ref())
+                .unwrap()
+                .contains("wyłączony")
+        );
 
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
@@ -1648,7 +1581,10 @@ mod testy {
         let mut f = Fake::nowy(&t);
         f.ust = json!({"wlaczony": true, "adres": ADRES, "nazwa": NAZWA_HOSTA, "https": false, "kiedy": null});
         zapisz_sekret(&f);
-        f.sprawdz = ("bramka".to_owned(), "odpowiada, bez sesji 401 (logowanie kluczem)".to_owned());
+        f.sprawdz = (
+            "bramka".to_owned(),
+            "odpowiada, bez sesji 401 (logowanie kluczem)".to_owned(),
+        );
         let w = sprawdzenia(&mut f, &u).unwrap();
         assert_eq!(w[0]["stan"], json!("ok"));
         f.tailscale_ok = Some(Tailscale {
@@ -1658,14 +1594,23 @@ mod testy {
         });
         let w = sprawdzenia(&mut f, &u).unwrap();
         assert_eq!(w[0]["stan"], json!("uwaga"));
-        assert!(w[0]["opis"].as_str().unwrap().contains("a Tailscale ma teraz 100.99.1.1"));
+        assert!(
+            w[0]["opis"]
+                .as_str()
+                .unwrap()
+                .contains("a Tailscale ma teraz 100.99.1.1")
+        );
 
         let mut f = Fake::nowy(&t);
         f.blad_ustawien = Some("wpadka".to_owned());
         let r = do_statusu(&mut f, &u).unwrap().unwrap();
         assert_eq!(r["wlaczony"], Value::Null);
         assert_eq!(r["blad"], json!("BladSieci: wpadka"));
-        assert!(opis_do_statusu(Some(&r)).unwrap().contains("nie sprawdzony (BladSieci: wpadka)"));
+        assert!(
+            opis_do_statusu(Some(&r))
+                .unwrap()
+                .contains("nie sprawdzony (BladSieci: wpadka)")
+        );
     }
 
     #[test]
