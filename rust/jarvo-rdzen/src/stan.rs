@@ -778,9 +778,6 @@ fn lista_plikow_profili(dane: &Path, reszta: &[&str]) -> Vec<(String, PathBuf)> 
     let mut pliki = Vec::new();
     for wpis in wpisy.flatten() {
         let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if nazwa.starts_with('.') {
-            continue;
-        }
         let plik = zlacz_wiele(&wpis.path(), reszta);
         if plik.exists() {
             pliki.push((nazwa, plik));
@@ -1728,24 +1725,18 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
     if let Ok(iter) = fs::read_dir(&profile) {
         for profil_wpis in iter.flatten() {
             let profil = profil_wpis.file_name().to_string_lossy().into_owned();
-            if profil.starts_with('.') {
-                continue;
-            }
             let pending = zlacz(&profil_wpis.path(), "pending");
             let Ok(podsystemy) = fs::read_dir(&pending) else {
                 continue;
             };
             for podsystem_wpis in podsystemy.flatten() {
                 let podsystem = podsystem_wpis.file_name().to_string_lossy().into_owned();
-                if podsystem.starts_with('.') {
-                    continue;
-                }
                 let Ok(pliki) = fs::read_dir(podsystem_wpis.path()) else {
                     continue;
                 };
                 for plik_wpis in pliki.flatten() {
                     let nazwa_pliku = plik_wpis.file_name().to_string_lossy().into_owned();
-                    if nazwa_pliku.starts_with('.') || !nazwa_pliku.ends_with(".json") {
+                    if !nazwa_pliku.ends_with(".json") {
                         continue;
                     }
                     let p = plik_wpis.path();
@@ -2131,6 +2122,47 @@ mod testy {
         let blad = rutyny_profili(&u, 0.0).unwrap_err();
         assert_eq!(blad.nazwa_typu(), "TypeError");
         assert_eq!(blad.komunikat(), "'int' object is not iterable");
+    }
+
+    #[test]
+    fn glob_profili_i_pending_uwzglednia_nazwy_z_kropka() {
+        let t = Katalog::nowy();
+        let u = Uklad::z_pol([
+            t.sciezka().to_path_buf(),
+            t.sciezka().join("program"),
+            t.sciezka().join("dane"),
+            t.sciezka().join("stan"),
+            t.sciezka().join("logi"),
+            t.sciezka().join("cache"),
+            t.sciezka().join("build"),
+        ]);
+        let profil = zlacz_wiele(&u.dane, &["profiles", ".ukryty"]);
+        fs::create_dir_all(zlacz(&profil, "cron")).unwrap();
+        fs::write(
+            zlacz_wiele(&profil, &["cron", "jobs.json"]),
+            r#"[{"name":"Ukryta","enabled":false,"schedule_display":"co dzień"}]"#,
+        )
+        .unwrap();
+        fs::write(zlacz(&profil, "config.yaml"), "model:\n  default: ukryty/model\n").unwrap();
+        let pending = zlacz_wiele(&profil, &["pending", ".skills"]);
+        fs::create_dir_all(&pending).unwrap();
+        fs::write(zlacz(&pending, ".zmiana.json"), r#"{"summary":"ukryta zmiana"}"#).unwrap();
+        fs::write(zlacz(&pending, "pomijana.txt"), "{}").unwrap();
+
+        assert_eq!(
+            rutyny_profili(&u, 0.0).unwrap(),
+            vec![".ukryty: Ukryta · co dzień · wstrzymana, sama nie ruszy".to_owned()]
+        );
+        let mut przerwanie = || Ok::<(), BladStan>(());
+        let flota = czesc_flota(&u, &mut przerwanie).unwrap();
+        assert!(flota.contains(&"agenci (1) na ukryty/model: .ukryty".to_owned()));
+        let czekajace = czesc_poczekalnia(&u, 0.0).unwrap();
+        assert!(
+            czekajace
+                .iter()
+                .any(|x| x.contains(".ukryty · .skills · .zmiana · ukryta zmiana · czeka od nigdy"))
+        );
+        assert!(!czekajace.iter().any(|x| x.contains("pomijana")));
     }
 
     #[test]
