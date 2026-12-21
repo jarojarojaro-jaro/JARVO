@@ -565,13 +565,20 @@ pub trait Otoczenie {
 }
 
 /// Domyślne otoczenie rdzenia (testy i wołania bez Pythona).
-struct OtoczenieDomyslne<V, A, N> {
+pub struct OtoczenieDomyslne<V, A, N> {
     _znacznik: PhantomData<(V, A, N)>,
 }
 
 impl<V, A, N> OtoczenieDomyslne<V, A, N> {
-    fn nowe() -> Self {
+    /// Nowe domyślne otoczenie.
+    pub fn nowe() -> Self {
         OtoczenieDomyslne { _znacznik: PhantomData }
+    }
+}
+
+impl<V, A, N> fmt::Debug for OtoczenieDomyslne<V, A, N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OtoczenieDomyslne").finish()
     }
 }
 
@@ -689,24 +696,25 @@ where
             break;
         };
         let dopasowanie = env.dopasuj_slowo(tresc, k + 1)?;
-        if let Some((w, koniec)) = dopasowanie {
-            if env.granica_przed(tresc, k)? && env.granica_po(tresc, koniec)? {
-                let klucz = env.zloz_tekst(&w)?;
-                let agent = aliasy.pobierz(&klucz)?;
-                let mut j = koniec;
-                wyjscie.push_kody(&kody[i..j]);
-                if let Some(agent) = agent {
-                    if !pomin(&agent)? && !zawiera(&srodek, &agent)? {
-                        srodek.push(agent.clone());
-                    }
-                    if j < n && kody[j] == u32::from(':') && j + 1 < n && !czy_spacja_kod(kody[j + 1]) {
-                        wyjscie.push_str(": ");
-                        j += 1;
-                    }
+        if let Some((w, koniec)) = dopasowanie
+            && env.granica_przed(tresc, k)?
+            && env.granica_po(tresc, koniec)?
+        {
+            let klucz = env.zloz_tekst(&w)?;
+            let agent = aliasy.pobierz(&klucz)?;
+            let mut j = koniec;
+            wyjscie.push_kody(&kody[i..j]);
+            if let Some(agent) = agent {
+                if !pomin(&agent)? && !zawiera(&srodek, &agent)? {
+                    srodek.push(agent.clone());
                 }
-                i = j;
-                continue;
+                if j < n && kody[j] == u32::from(':') && j + 1 < n && !czy_spacja_kod(kody[j + 1]) {
+                    wyjscie.push_str(": ");
+                    j += 1;
+                }
             }
+            i = j;
+            continue;
         }
         wyjscie.push_kody(&kody[i..=k]);
         i = k + 1;
@@ -1033,7 +1041,7 @@ mod testy {
     #[test]
     fn mapa_aliasow_jak_w_pytest() {
         let env = Env::nowe();
-        let agenci = vec![
+        let agenci = [
             agent("a", "", Some(&["all", "Ala"])),
             agent("b", "", Some(&["ala", "bob"])),
             agent("c", "cecylia", None),
@@ -1248,7 +1256,14 @@ mod testy {
             wynik(&["test-e2e-j"], &[], "dalej", false, &[])
         );
         assert_eq!(
-            parsuj(&t("@teste2ej @teste2ea razem"), &mapa_e2e, &t("test-e2e-j"), Some(&nazwy_e2e), &env).unwrap(),
+            parsuj(
+                &t("@teste2ej @teste2ea razem"),
+                &mapa_e2e,
+                &t("test-e2e-j"),
+                Some(&nazwy_e2e),
+                &env
+            )
+            .unwrap(),
             wynik(
                 &["test-e2e-j"],
                 &[],
@@ -1342,8 +1357,7 @@ mod testy {
             ("@web:popraw", "@web: popraw", vec![t("jarvo-web")]),
             ("@web: @web", "@web: @web", vec![t("jarvo-web")]),
         ] {
-            let (tresc, srodek) =
-                wzmianki_w_tresci(&t(wejscie), &mapa, |_agent| Ok::<bool, ()>(false), &env).unwrap();
+            let (tresc, srodek) = wzmianki_w_tresci(&t(wejscie), &mapa, |_agent| Ok::<bool, ()>(false), &env).unwrap();
             assert_eq!(tresc, oczekiwane, "{wejscie}");
             assert_eq!(srodek, oczekiwany_srodek, "{wejscie}");
         }
