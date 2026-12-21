@@ -2336,12 +2336,9 @@ def _uruchom_systemd(u: Uklad, argv: list[str], katalog: Path, nazwa_modelu: str
     katalog_u.mkdir(parents=True, exist_ok=True)
     nazwa = _nazwa_jednostki_systemd(u)
     plik = katalog_u / nazwa
-    przenosne.zapisz_atomowo(plik, tresc_jednostki_systemd(argv, katalog, nazwa_modelu=nazwa_modelu))
-    try:
-        from . import zmiany_hosta
-        zmiany_hosta.dopisz(u, "plik", str(plik), "usługa systemd --user dla llama-server (jarvo local-ai)")
-    except Exception:
-        pass
+    from . import zmiany_hosta
+    # wpis w dzienniku zmian hosta, potem zapis: odinstalowanie usuwa jednostkę, jeśli dalej ma naszą treść
+    zmiany_hosta.zapisz_plik(u, plik, tresc_jednostki_systemd(argv, katalog, nazwa_modelu=nazwa_modelu))
     kod1, _ = _wykonaj_cicho(["systemctl", "--user", "daemon-reload"], timeout=10.0)
     if kod1 != 0:
         return False, "brak user busa systemd"

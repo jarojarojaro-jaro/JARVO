@@ -124,6 +124,22 @@ def test_plan_instalacji_ma_sumy_sha256_z_manifestu():
 
 
 # ----------------------------------------------------------------------------------------------- polecenie serwera, usługi, SAC
+def test_jednostka_systemd_trafia_do_dziennika_zmian_hosta(tmp_path, monkeypatch):
+    """21.12: wpis do dziennika padał po cichu (argumenty pozycyjne zamiast szczegółów), więc odinstalowanie
+    zostawiało jarvo-llama.service w ~/.config/systemd/user."""
+    from jarvo import zmiany_hosta
+    u = _uklad(tmp_path)
+    monkeypatch.setattr(LI.sys, "platform", "linux")
+    monkeypatch.setattr(LI.shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setattr(LI, "_wykonaj_cicho", lambda argv, timeout: (0, ""))
+    assert LI._uruchom_systemd(u, ["/x/llama-server"], tmp_path, "M")[0]
+    plik = tmp_path / "cfg" / "systemd" / "user" / LI._nazwa_jednostki_systemd(u)
+    assert plik.is_file()
+    assert [(w["rodzaj"], w["szczegoly"]["sciezka"]) for w in zmiany_hosta.wpisy(u)] == [("plik", str(plik))]
+    assert zmiany_hosta.cofnij(u, log=lambda *_: None)[0]["wynik"] == "cofniete" and not plik.exists()
+
+
 def test_polecenie_serwera_systemd_i_nadzorca(tmp_path):
     u = _uklad(tmp_path)
     rtx = LI.Sprzet("linux", "x64", "linux-x64", 32.0, "nvidia", "RTX 5070", 12.0, "572.83")
