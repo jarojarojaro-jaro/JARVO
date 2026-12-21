@@ -4,7 +4,7 @@ use crate::blad::{Blad, Rodzaj};
 use crate::sciezki::WINDOWS;
 use crate::system;
 
-pub fn zlacz(p: &Path, element: impl AsRef<Path>) -> PathBuf {
+pub fn zlacz(p: &Path, element: &(impl AsRef<Path> + ?Sized)) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
 }
 

@@ -20,7 +20,7 @@ use rusqlite::params;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
-use crate::blad::{Blad, Rodzaj};
+use crate::blad::Blad;
 use crate::fundament::json::{dumps, float_json, parsuj, prawdziwa, wartosc_cyfry, zaokraglij};
 use crate::fundament::sciezka::{zlacz, zlacz_wiele};
 use crate::fundament::{sqlite, tekst};
@@ -503,6 +503,7 @@ where
 
 #[cfg(test)]
 mod testy {
+    use crate::blad::Rodzaj;
     use std::collections::VecDeque;
 
     use rusqlite::{Connection, params};

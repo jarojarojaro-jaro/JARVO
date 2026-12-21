@@ -248,10 +248,6 @@ fn lstrip_py(s: &str) -> &str {
     s.trim_start_matches(system::py_isspace)
 }
 
-fn rstrip_py(s: &str) -> &str {
-    s.trim_end_matches(system::py_isspace)
-}
-
 fn wartosc_str_or_empty(v: Option<&Value>) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
@@ -2803,6 +2799,7 @@ impl Operacje<Blad> for Zwykle {
 
 #[cfg(test)]
 mod testy {
+    use std::collections::VecDeque;
     use std::fs;
     use std::io;
     use std::path::Path;

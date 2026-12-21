@@ -19,7 +19,7 @@
 //! instalacji w `JARVO_CHROME_BRAK`: skrypty floty wypisują je zamiast własnego komunikatu.
 
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
