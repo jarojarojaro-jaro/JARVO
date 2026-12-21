@@ -22,6 +22,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::dumps;
+use crate::fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use crate::system;
 
 /// Ten kod działa na Windows.
@@ -72,10 +74,6 @@ pub fn katalog_stanu(root: &Path) -> PathBuf {
     system::pathlib(root.join("stan").join("komputer").as_os_str())
 }
 
-fn tekst_sciezki(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
-
 #[cfg(unix)]
 fn dlugosc_bajtow_sciezki(p: &Path) -> usize {
     use std::os::unix::ffi::OsStrExt;
@@ -98,105 +96,13 @@ fn uid_uzytkownika() -> u32 {
     0
 }
 
-/// `tempfile._candidate_tempdir_list`: TMPDIR, TEMP, TMP, katalogi systemowe i bieżący.
-fn kandydaci_katalogu_tymczasowego() -> Vec<PathBuf> {
-    let mut lista = Vec::new();
-    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
-        if let Some(wartosc) = std::env::var_os(zmienna)
-            && !wartosc.is_empty()
-        {
-            lista.push(system::pathlib(&wartosc));
-        }
+/// Katalog tymczasowy systemu (podstawowy mechanizm, jak `tempfile.gettempdir` w zwykłym otoczeniu).
+fn katalog_tymczasowy() -> PathBuf {
+    let p = std::env::temp_dir();
+    match system::abspath(p.as_os_str()) {
+        Ok(abs) => system::pathlib(abs.as_os_str()),
+        Err(_) => system::pathlib(p.as_os_str()),
     }
-    #[cfg(windows)]
-    {
-        if let Ok(dom) = system::rozwin_dom(std::ffi::OsStr::new("~")) {
-            lista.push(system::pathlib(
-                dom.join("AppData").join("Local").join("Temp").as_os_str(),
-            ));
-        }
-        if let Some(sysroot) = std::env::var_os("SYSTEMROOT") {
-            let p = Path::new(sysroot.as_os_str()).join("Temp");
-            lista.push(system::pathlib(p.as_os_str()));
-        }
-        for p in [r"c:\temp", r"c:\tmp", r"\temp", r"\tmp"] {
-            lista.push(PathBuf::from(p));
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        lista.extend([
-            PathBuf::from("/tmp"),
-            PathBuf::from("/var/tmp"),
-            PathBuf::from("/usr/tmp"),
-        ]);
-    }
-    match std::env::current_dir() {
-        Ok(p) => lista.push(system::pathlib(p.as_os_str())),
-        Err(_) => lista.push(PathBuf::from(".")),
-    }
-    lista
-}
-
-/// Sprawdza, czy w katalogu można utworzyć plik tymczasowy (jak `tempfile._get_default_tempdir`).
-fn katalog_zapisywalny(katalog: &Path) -> bool {
-    use std::hash::{BuildHasher, Hasher};
-    for numer in 0..10u64 {
-        let mut skrot = std::collections::hash_map::RandomState::new().build_hasher();
-        skrot.write_u64(numer);
-        skrot.write_u32(std::process::id());
-        let nazwa = format!("jarvo-{:016x}.tmp", skrot.finish());
-        let sciezka = katalog.join(nazwa);
-        let mut opcje = std::fs::OpenOptions::new();
-        opcje.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600);
-        }
-        match opcje.open(&sciezka) {
-            Ok(mut plik) => {
-                let zapis = std::io::Write::write_all(&mut plik, b"blat").is_ok();
-                drop(plik);
-                let usunieto = std::fs::remove_file(&sciezka).is_ok();
-                return zapis && usunieto;
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return false,
-        }
-    }
-    false
-}
-
-/// Pierwszy zapisywalny katalog z listy kandydatów (jak `tempfile._get_default_tempdir`).
-fn wybierz_katalog_tymczasowy(kandydaci: &[PathBuf]) -> Result<PathBuf, Blad> {
-    for kandydat in kandydaci {
-        let sciezka = if kandydat == Path::new(".") {
-            PathBuf::from(".")
-        } else {
-            match system::abspath(kandydat.as_os_str()) {
-                Ok(p) => system::pathlib(p.as_os_str()),
-                Err(_) => continue,
-            }
-        };
-        if katalog_zapisywalny(&sciezka) {
-            return Ok(sciezka);
-        }
-    }
-    let lista = kandydaci
-        .iter()
-        .map(|p| system::repr_napisu(&tekst_sciezki(p)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(Blad::komunikat(
-        Rodzaj::BrakPliku,
-        format!("No usable temporary directory found in [{lista}]"),
-    ))
-}
-
-/// `tempfile.gettempdir()`: TMPDIR, TEMP, TMP, katalogi systemowe, bieżący; pierwszy zapisywalny.
-fn katalog_tymczasowy() -> Result<PathBuf, Blad> {
-    wybierz_katalog_tymczasowy(&kandydaci_katalogu_tymczasowego())
 }
 
 /// Adres kanału `nazwa` ("cua" albo "ster") usługi Komputera tego korzenia.
@@ -214,7 +120,7 @@ pub fn adres(root: &Path, nazwa: &str) -> Result<String, Blad> {
     }
     let uid = uid_uzytkownika();
     let mut ostatni = p;
-    for baza in [katalog_tymczasowy()?, PathBuf::from("/tmp")] {
+    for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
         let katalog = system::pathlib(baza.join(format!("jarvo-{uid}-{s}-k")).as_os_str());
         let p2 = system::pathlib(katalog.join(format!("{nazwa}.sock")).as_os_str());
         if dlugosc_bajtow_sciezki(&p2) <= MAKS_GNIAZDA {
@@ -245,16 +151,6 @@ pub fn pid_uslugi(root: &Path) -> Option<Value> {
         // w Pythonie bool jest podklasą int: True > 0 przechodzi
         Value::Bool(true) => Some(Value::Bool(true)),
         _ => None,
-    }
-}
-
-/// `Path(p).parent` z pathlib: `"."` dla samej nazwy, korzeń dla korzenia.
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let p = system::pathlib(p.as_os_str());
-    match p.parent() {
-        Some(rodzic) if !rodzic.as_os_str().is_empty() => system::pathlib(rodzic.as_os_str()),
-        Some(_) => PathBuf::from("."),
-        None => p,
     }
 }
 
@@ -543,8 +439,9 @@ impl Strumien {
         }
     }
 
-    /// `stream.settimeout(czas)`: None = bez limitu, 0 = nieblokująco, ujemne i NaN = ValueError.
+    /// `socket.settimeout(czas)` na POSIX; `_UchwytPotoku.settimeout(czas)` na Windows tylko zapisuje limit.
     pub fn ustaw_timeout(&self, czas: Option<f64>) -> Result<(), Blad> {
+        #[cfg(unix)]
         if let Some(wartosc) = czas {
             if wartosc.is_nan() {
                 return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN (not a number)"));
@@ -587,7 +484,8 @@ impl Strumien {
             let zero = timeout == Some(0.0);
             let deadline = timeout
                 .filter(|t| *t > 0.0)
-                .map(|t| Instant::now() + Duration::from_secs_f64(t));
+                .and_then(|t| Duration::try_from_secs_f64(t).ok())
+                .and_then(|d| Instant::now().checked_add(d));
             let mut bufor = vec![0u8; n];
             loop {
                 // SAFETY: fd jest otwartym gniazdem, a bufor ma co najmniej n bajtów.
@@ -643,7 +541,8 @@ impl Strumien {
             let zero = timeout == Some(0.0);
             let deadline = timeout
                 .filter(|t| *t > 0.0)
-                .map(|t| Instant::now() + Duration::from_secs_f64(t));
+                .and_then(|t| Duration::try_from_secs_f64(t).ok())
+                .and_then(|d| Instant::now().checked_add(d));
             let mut wyslane = 0usize;
             while wyslane < dane.len() {
                 // SAFETY: fd jest otwartym gniazdem, wskaźnik obejmuje pozostałe bajty porcji.
@@ -951,7 +850,9 @@ fn polacz_gniazdo(
             return Err(Blad::bez_sciezki(e));
         }
         let deadline = if timeout > 0.0 {
-            Some(Instant::now() + Duration::from_secs_f64(timeout))
+            Duration::try_from_secs_f64(timeout)
+                .ok()
+                .and_then(|d| Instant::now().checked_add(d))
         } else {
             None
         };
@@ -1018,6 +919,30 @@ where
     Ok(wynik)
 }
 
+/// Zwykły zapis liczby, gdy zgadza się z `:g` (wykładnik -4..5 i najwyżej 6 cyfr znaczących).
+fn format_g_zwykly(x: f64) -> Option<String> {
+    let zwykly = format!("{x}");
+    let bez_znaku = zwykly.strip_prefix('-').unwrap_or(zwykly.as_str());
+    if bez_znaku.contains('e') || bez_znaku.contains('E') {
+        return None;
+    }
+    let pierwsza = bez_znaku
+        .char_indices()
+        .find(|(_, c)| c.is_ascii_digit() && *c != '0')
+        .map(|(i, _)| i)?;
+    let wykladnik = match bez_znaku.find('.') {
+        Some(kropka) if pierwsza < kropka => (kropka - pierwsza - 1) as i32,
+        Some(kropka) => -((pierwsza - kropka) as i32),
+        None => (bez_znaku.len() - pierwsza - 1) as i32,
+    };
+    let przed = bez_znaku[..pierwsza]
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .count();
+    let wszystkie = bez_znaku.chars().filter(|c| c.is_ascii_digit()).count();
+    ((-4..6).contains(&wykladnik) && wszystkie - przed <= 6).then_some(zwykly)
+}
+
 /// `{x:g}` z Pythona: 6 cyfr znaczących, wykładnik poza -4..6.
 fn format_g(x: f64) -> String {
     if x.is_nan() {
@@ -1028,6 +953,9 @@ fn format_g(x: f64) -> String {
     }
     if x == 0.0 {
         return if x.is_sign_negative() { "-0" } else { "0" }.to_owned();
+    }
+    if let Some(zwykly) = format_g_zwykly(x) {
+        return zwykly;
     }
     let ujemny = x < 0.0;
     let abs = x.abs();
@@ -1081,64 +1009,10 @@ fn format_g(x: f64) -> String {
     wynik
 }
 
-/// `json.loads` z Pythona dla bajtów: wykrywa BOM UTF-8/16/32, resztę dekoduje jako UTF-8.
-fn dekoduj_json(bajty: &[u8]) -> Option<String> {
-    if let Some(reszta) = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(reszta).ok().map(str::to_owned);
-    }
-    if let Some(reszta) = bajty.strip_prefix(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return dekoduj_utf32(reszta, false);
-    }
-    if let Some(reszta) = bajty.strip_prefix(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return dekoduj_utf32(reszta, true);
-    }
-    if let Some(reszta) = bajty.strip_prefix(&[0xFF, 0xFE]) {
-        return dekoduj_utf16(reszta, false);
-    }
-    if let Some(reszta) = bajty.strip_prefix(&[0xFE, 0xFF]) {
-        return dekoduj_utf16(reszta, true);
-    }
-    std::str::from_utf8(bajty).ok().map(str::to_owned)
-}
-
-fn dekoduj_utf16(bajty: &[u8], duzy: bool) -> Option<String> {
-    if !bajty.len().is_multiple_of(2) {
-        return None;
-    }
-    let jednostki: Vec<u16> = bajty
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| {
-            if duzy {
-                u16::from_be_bytes([c[0], c[1]])
-            } else {
-                u16::from_le_bytes([c[0], c[1]])
-            }
-        })
-        .collect();
-    String::from_utf16(&jednostki).ok()
-}
-
-fn dekoduj_utf32(bajty: &[u8], duzy: bool) -> Option<String> {
-    if !bajty.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut wynik = String::new();
-    for c in bajty.as_chunks::<4>().0 {
-        let kod = if duzy {
-            u32::from_be_bytes([c[0], c[1], c[2], c[3]])
-        } else {
-            u32::from_le_bytes([c[0], c[1], c[2], c[3]])
-        };
-        wynik.push(char::from_u32(kod)?);
-    }
-    Some(wynik)
-}
-
+/// `json.loads` z Pythona dla bajtów UTF-8 (z opcjonalnym BOM).
 fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    let tekst = dekoduj_json(bajty)?;
-    serde_json::from_str(&tekst).ok()
+    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
+    serde_json::from_slice(bajty).ok()
 }
 
 /// Jedno polecenie JSON na kanale `ster` i odpowiedź (słownik). `maks`: najdłuższa odpowiedź w bajtach.
@@ -1153,9 +1027,7 @@ pub fn zapytaj(
     let strumien = polacz(adres_kanalu, czas, oczekiwany_pid, przerwanie)?;
     let wynik = (|| -> Result<Vec<u8>, Blad> {
         strumien.ustaw_timeout(Some(czas))?;
-        let tekst = serde_json::to_string(polecenie)
-            .map_err(|e| blad_kanalu(format!("Komputer: błąd kodowania polecenia ({e}).")))?;
-        let mut dane = tekst.into_bytes();
+        let mut dane = dumps(polecenie, false, false, None).into_bytes();
         dane.push(b'\n');
         strumien.sendall(&dane, przerwanie)?;
         czytaj_wiersz(|n| strumien.recv(n, przerwanie), maks)
@@ -1342,41 +1214,65 @@ mod potoki {
         }
     }
 
-    fn czekaj_zdarzenia(
+    /// Limit czasu jak `_czekaj`: `None` = bez limitu, `Some(0)` = sprawdzenie bez czekania.
+    fn czas_ms(czas: Option<f64>) -> Result<Option<u32>, Blad> {
+        let Some(wartosc) = czas else {
+            return Ok(None);
+        };
+        if wartosc.is_nan() {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                "cannot convert float NaN to integer",
+            ));
+        }
+        if wartosc.is_infinite() {
+            return Err(Blad::komunikat(
+                Rodzaj::Przepelnienie,
+                "cannot convert float infinity to integer",
+            ));
+        }
+        if wartosc <= 0.0 {
+            return Ok(Some(0));
+        }
+        let ms = (wartosc * 1000.0).trunc();
+        Ok(Some(if ms >= u32::MAX as f64 { u32::MAX } else { ms as u32 }))
+    }
+
+    /// Czeka na zdarzenie w kawałkach po 100 ms, wołając `przerwanie`.
+    fn czekaj_ms(
         h: HANDLE,
-        deadline: Option<Instant>,
-        zero: bool,
+        ms: Option<u32>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<bool, Blad> {
+        let mut pozostalo = ms;
         loop {
-            let ms: u32 = if zero {
-                0
-            } else {
-                match deadline {
-                    Some(koniec) => {
-                        let pozostalo = koniec.saturating_duration_since(Instant::now());
-                        if pozostalo.is_zero() {
-                            return Ok(false);
-                        }
-                        pozostalo.as_millis().clamp(1, 100) as u32
-                    }
-                    None => 100,
-                }
+            let krok = match pozostalo {
+                None => 100,
+                Some(0) => 0,
+                Some(n) => n.min(100),
             };
             // SAFETY: uchwyt zdarzenia jest poprawny.
-            let wynik = unsafe { WaitForSingleObject(h, ms) };
+            let wynik = unsafe { WaitForSingleObject(h, krok) };
             if wynik == WAIT_OBJECT_0 {
                 return Ok(true);
             }
             if wynik == WAIT_TIMEOUT {
-                if zero {
-                    return Ok(false);
+                match pozostalo {
+                    None => {
+                        przerwanie().map_err(Blad::bez_sciezki)?;
+                        continue;
+                    }
+                    Some(0) => return Ok(false),
+                    Some(n) => {
+                        let nowe = n.saturating_sub(krok);
+                        if nowe == 0 {
+                            return Ok(false);
+                        }
+                        pozostalo = Some(nowe);
+                        przerwanie().map_err(Blad::bez_sciezki)?;
+                        continue;
+                    }
                 }
-                if deadline.is_some_and(|koniec| Instant::now() >= koniec) {
-                    return Ok(false);
-                }
-                przerwanie().map_err(Blad::bez_sciezki)?;
-                continue;
             }
             if wynik == WAIT_FAILED {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
@@ -1561,16 +1457,11 @@ mod potoki {
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 return Ok(None);
             }
-            let signaled = czekaj_zdarzenia(
-                nakladanie.zdarzenie.0,
-                Some(Instant::now() + Duration::from_millis(500)),
-                false,
-                przerwanie,
-            )?;
-            if !signaled {
+            if !czekaj_ms(nakladanie.zdarzenie.0, Some(500), przerwanie)? {
                 continue;
             }
-            if operacja.wynik(&mut 0) {
+            let mut bajty = 0;
+            if operacja.wynik(&mut bajty) {
                 return Ok(Some(true));
             }
             // SAFETY: GetLastError nie przyjmuje argumentów.
@@ -1604,10 +1495,13 @@ mod potoki {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Strumien, Blad> {
         let nazwa = szeroki(adres);
-        let koniec = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
+        let start = Instant::now();
+        let koniec = Duration::try_from_secs_f64(czas.max(0.0))
+            .ok()
+            .and_then(|d| start.checked_add(d));
         let mut brak_od: Option<Instant> = None;
         let h = loop {
-            let pozostalo = koniec.saturating_duration_since(Instant::now());
+            let pozostalo = koniec.map_or(Duration::from_millis(1000), |k| k.saturating_duration_since(Instant::now()));
             let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
@@ -1637,13 +1531,13 @@ mod potoki {
             let teraz = Instant::now();
             if kod == ERROR_FILE_NOT_FOUND || kod == ERROR_PATH_NOT_FOUND {
                 let od = *brak_od.get_or_insert(teraz);
-                if teraz.duration_since(od) > Duration::from_millis(300) || teraz >= koniec {
+                if teraz.duration_since(od) > Duration::from_millis(300) || koniec.is_some_and(|k| teraz >= k) {
                     return Err(blad_kanalu("Komputer Jarva nie działa (brak kanału usługi)."));
                 }
                 spij(Duration::from_millis(30), przerwanie)?;
                 continue;
             }
-            if (kod != ERROR_SEM_TIMEOUT && kod != ERROR_PIPE_BUSY) || teraz >= koniec {
+            if (kod != ERROR_SEM_TIMEOUT && kod != ERROR_PIPE_BUSY) || koniec.is_some_and(|k| teraz >= k) {
                 return Err(blad_kanalu(format!(
                     "Kanał Komputera nie odpowiada ({}).",
                     system::opis_bledu(kod as i32)
@@ -1665,8 +1559,7 @@ mod potoki {
         let timeout = if czas == 0.0 {
             None
         } else {
-            let pozostalo = koniec.saturating_duration_since(Instant::now());
-            Some(pozostalo.as_secs_f64().max(0.05))
+            koniec.map(|k| k.saturating_duration_since(Instant::now()).as_secs_f64().max(0.05))
         };
         strumien.ustaw_timeout(timeout)?;
         Ok(strumien)
@@ -1708,12 +1601,8 @@ mod potoki {
                     return Err(blad_windows(kod));
                 }
                 let operacja = WTrakcie(potok.uchwyt as HANDLE, &nakladanie);
-                let timeout = self.limit();
-                let zero = timeout == Some(0.0);
-                let deadline = timeout
-                    .filter(|t| *t > 0.0)
-                    .map(|t| Instant::now() + Duration::from_secs_f64(t));
-                if !czekaj_zdarzenia(nakladanie.zdarzenie.0, deadline, zero, przerwanie)? {
+                let ms = czas_ms(self.limit())?;
+                if !czekaj_ms(nakladanie.zdarzenie.0, ms, przerwanie)? {
                     return Err(timeout_potoku());
                 }
                 if !operacja.wynik(&mut przeczytane) {
@@ -1741,7 +1630,9 @@ mod potoki {
                     None => return Err(blad_potoku("kanał Komputera zamknięty")),
                 }
             };
-            let timeout = self.limit();
+            let timeout = self
+                .limit()
+                .map(|t| if t.is_nan() { t } else { t.max(30.0) });
             let mut wyslane = 0usize;
             while wyslane < dane.len() {
                 let koniec = wyslane + BUFOR.min(dane.len() - wyslane);
@@ -1763,11 +1654,8 @@ mod potoki {
                     let kod = unsafe { GetLastError() };
                     if kod == ERROR_IO_PENDING {
                         let operacja = WTrakcie(potok.uchwyt as HANDLE, &nakladanie);
-                        let deadline = timeout.map(|t| {
-                            let limit = t.max(30.0);
-                            Instant::now() + Duration::from_secs_f64(limit)
-                        });
-                        if !czekaj_zdarzenia(nakladanie.zdarzenie.0, deadline, false, przerwanie)? {
+                        let ms = czas_ms(timeout)?;
+                        if !czekaj_ms(nakladanie.zdarzenie.0, ms, przerwanie)? {
                             return Err(timeout_potoku());
                         }
                         if !operacja.wynik(&mut zapisane) {
@@ -1878,7 +1766,15 @@ mod testy {
             let dlugi = PathBuf::from("/tmp").join("k".repeat(120));
             let adres = adres(&dlugi, "cua").unwrap();
             assert!(dlugosc_bajtow_sciezki(Path::new(&adres)) <= MAKS_GNIAZDA);
-            assert!(adres.contains(&format!("jarvo-{}-", uid_uzytkownika())));
+            let skrot = skrot(&dlugi).unwrap();
+            let uid = uid_uzytkownika();
+            let nazwa_katalogu = format!("jarvo-{uid}-{skrot}-k");
+            let mut oczekiwany = katalog_tymczasowy().join(&nazwa_katalogu).join("cua.sock");
+            if dlugosc_bajtow_sciezki(&oczekiwany) > MAKS_GNIAZDA {
+                oczekiwany = PathBuf::from("/tmp").join(&nazwa_katalogu).join("cua.sock");
+            }
+            assert_eq!(adres, tekst_sciezki(&oczekiwany));
+            assert!(adres.contains(&format!("jarvo-{uid}-")));
         }
     }
 
@@ -1912,6 +1808,9 @@ mod testy {
         przygotuj_katalog_gniazda(&sciezka).unwrap();
         let katalog = sciezka.parent().unwrap();
         assert_eq!(std::fs::metadata(katalog).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::set_permissions(katalog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        przygotuj_katalog_gniazda(&sciezka).unwrap();
+        assert_eq!(std::fs::metadata(katalog).unwrap().permissions().mode() & 0o777, 0o700);
         std::fs::write(&sciezka, "stare").unwrap();
         przygotuj_katalog_gniazda(&sciezka).unwrap();
         assert!(!sciezka.exists());
@@ -1921,10 +1820,12 @@ mod testy {
         usun_gniazdo(sciezka.to_str().unwrap());
         let inny = t.sciezka().join("prawdziwy");
         std::fs::create_dir_all(&inny).unwrap();
+        std::fs::set_permissions(&inny, std::fs::Permissions::from_mode(0o755)).unwrap();
         let link = t.sciezka().join("link");
         std::os::unix::fs::symlink(&inny, &link).unwrap();
         let blad = przygotuj_katalog_gniazda(&link.join("cua.sock")).unwrap_err();
         assert!(blad.to_string().contains("nie należy do bieżącego użytkownika"));
+        assert_eq!(std::fs::metadata(&inny).unwrap().permissions().mode() & 0o777, 0o755);
         assert!(matches!(
             blad,
             Blad::Komunikat {
@@ -2170,37 +2071,31 @@ mod testy {
         assert_eq!(format_g(5.0), "5");
         assert_eq!(format_g(1.0), "1");
         assert_eq!(format_g(0.5), "0.5");
+        assert_eq!(format_g(-0.5), "-0.5");
         assert_eq!(format_g(10.0), "10");
         assert_eq!(format_g(0.001), "0.001");
+        assert_eq!(format_g(0.0001), "0.0001");
         assert_eq!(format_g(0.00001), "1e-05");
         assert_eq!(format_g(1_000_000.0), "1e+06");
+        assert_eq!(format_g(999_999.0), "999999");
+        assert_eq!(format_g(999_999.9), "1e+06");
         assert_eq!(format_g(1_234_567.0), "1.23457e+06");
+        assert_eq!(format_g(1.234567), "1.23457");
         assert_eq!(format_g(0.0), "0");
+        assert_eq!(format_g(-0.0), "-0");
+        assert_eq!(format_g(f64::NAN), "nan");
+        assert_eq!(format_g(f64::INFINITY), "inf");
+        assert_eq!(format_g(f64::NEG_INFINITY), "-inf");
     }
 
     #[test]
-    fn katalog_tymczasowy_wybor() {
-        let t = Katalog::nowy();
-        let plik = t.sciezka().join("plik");
-        std::fs::write(&plik, b"x").unwrap();
-        let brak = t.sciezka().join("brak");
-        let ok = t.sciezka().join("ok");
-        std::fs::create_dir_all(&ok).unwrap();
-        let wynik = wybierz_katalog_tymczasowy(&[brak, plik, ok.clone()]).unwrap();
+    fn parsuj_json_bom_i_bledy() {
         assert_eq!(
-            wynik,
-            system::pathlib(system::abspath(ok.as_os_str()).unwrap().as_os_str())
+            parsuj_json(b"\xEF\xBB\xBF{\"a\": 1}"),
+            Some(serde_json::json!({"a": 1}))
         );
-        let blad = wybierz_katalog_tymczasowy(&[]).unwrap_err();
-        assert_eq!(blad.to_string(), "No usable temporary directory found in []");
-        assert!(matches!(
-            blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::BrakPliku,
-                ..
-            }
-        ));
-        assert!(katalog_tymczasowy().unwrap().is_dir());
+        assert!(parsuj_json(b"{}").is_some());
+        assert!(parsuj_json(b"nie-json").is_none());
     }
 
     #[cfg(unix)]
