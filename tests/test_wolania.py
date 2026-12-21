@@ -56,5 +56,19 @@ def test_wolanie_funkcji_ktorej_nie_ma_w_module_repo(tmp_path, monkeypatch):
     assert bledy == ["pakiet/a.py:8: `sciezki.domyslny_korzen` nie istnieje w pakiet/sciezki.py"], bledy
 
 
+def test_metody_wiazania_bez_pomijania_literowek(tmp_path):
+    korzen = _repo(tmp_path, {
+        "rust/jarvo-py/src/proba.rs": (
+            "#[pymethods]\nimpl Obiekt {\n    fn pobierz<'py>(&self) -> i32 { 3 }\n}\n"
+            "impl Obiekt {\n    fn wewnetrzna(&self) -> i32 { 4 }\n}\n"
+            'const KOD_KLAS: &str = r#"\nclass Klasa:\n    def pokaz(self): return 5\n"#;\n'
+        ),
+        "klient.py": "def f(x):\n    x.pobierz()\n    x.pokaz()\n    x.wewnetrzna()\n    x.pokazz()\n",
+    })
+    assert wolania.nieznane_metody([korzen / "klient.py"], korzen) == {
+        "pokazz": ["klient.py:5"], "wewnetrzna": ["klient.py:4"],
+    }
+
+
 def test_repo_nie_wola_nieistniejacych_nazw():
     assert wolania.sprawdz() == []

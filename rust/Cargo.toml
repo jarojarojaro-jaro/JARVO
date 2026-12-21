@@ -9,8 +9,10 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+sha1 = "0.10"
 bzip2 = "0.6"
-flate2 = "1"
+# Koło programów floty musi być identyczne bajtowo z zipfile Pythona.
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
 jarvo-rdzen = { path = "jarvo-rdzen" }
 libc = "0.2.192"
 liblzma = "0.4"

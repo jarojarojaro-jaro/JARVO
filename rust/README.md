@@ -68,6 +68,7 @@ cargo fmt --check
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 
+## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
 * `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
 * `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
@@ -78,3 +79,28 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 * `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
+
+## Moduły pakietu Jarvo
+* `jarvo/autostart.py`: `jarvo.jarvo_rdzen.autostart`.
+* `jarvo/zmiany_hosta.py`: `jarvo.jarvo_rdzen.zmiany_hosta`.
+* `jarvo/bin_floty.py`: `jarvo.jarvo_rdzen.bin_floty`.
+* `jarvo/modele.py`: `jarvo.jarvo_rdzen.modele`.
+* `jarvo/os_floty_cli.py`: `jarvo.jarvo_rdzen.os_floty_cli`.
+* `jarvo/paczka.py`: `jarvo.jarvo_rdzen.paczka`.
+* `jarvo/sesje_omp.py`: `jarvo.jarvo_rdzen.sesje_omp`.
+* `jarvo/agenci.py`: `jarvo.jarvo_rdzen.agenci`.
+* `jarvo/android.py`: `jarvo.jarvo_rdzen.android`.
+* `jarvo/cli.py`: `jarvo.jarvo_rdzen.cli`.
+* `jarvo/dodatki.py`: `jarvo.jarvo_rdzen.dodatki`.
+* `jarvo/lekki_profil.py`: `jarvo.jarvo_rdzen.lekki_profil`.
+* `jarvo/lokalny_instalator.py`: `jarvo.jarvo_rdzen.lokalny_instalator`.
+* `jarvo/panel_siec.py`: `jarvo.jarvo_rdzen.panel_siec`.
+* `jarvo/przy_uzyciu.py`: `jarvo.jarvo_rdzen.przy_uzyciu`.
+* `jarvo/stan.py`: `jarvo.jarvo_rdzen.stan`.
+* `jarvo/instalator.py`: `jarvo.jarvo_rdzen.instalator`.
+* `jarvo/aktualizacja.py`: `jarvo.jarvo_rdzen.aktualizacja`.
+* `jarvo/local_ai.py`: `jarvo.jarvo_rdzen.local_ai`.
+* `jarvo/nadzorca.py`: `jarvo.jarvo_rdzen.nadzorca`.
+* `jarvo/flota.py`: `jarvo.jarvo_rdzen.flota`.
+* `jarvo/odinstalowanie.py`: `jarvo.jarvo_rdzen.odinstalowanie`.
+* `jarvo/wiedza_cli.py`: `jarvo.jarvo_rdzen.wiedza_cli`.

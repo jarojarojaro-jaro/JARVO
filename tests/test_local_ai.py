@@ -1,8 +1,9 @@
 """`jarvo local-ai`: własne modele (llama-swap na GPU) jako dostawca Hermesa „Local AI” we wszystkich profilach."""
 from __future__ import annotations
 
-import io
+import http.server
 import json
+import threading
 import time
 
 from jarvo import flota, local_ai, sciezki, telefon
@@ -20,17 +21,29 @@ def _uklad(tmp_path) -> Uklad:
     return u
 
 
-def test_modele_z_listy_z_oknem_kontekstu(monkeypatch):
-    """29.11: llama-swap bez okna w liście dawał w panelu 128k; okno z context_length albo meta.n_ctx."""
-    monkeypatch.setattr(local_ai.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(json.dumps(LISTA).encode()))
-    assert local_ai.modele("http://x/v1") == {"qwen3.8-27b": {"context_length": 262144},
+def test_modele_z_listy_z_oknem_kontekstu():
+    """Okno z context_length albo meta.n_ctx; po wyłączeniu serwera lista jest pusta."""
+    class Modele(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/v1/models":
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(LISTA).encode())
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Modele) as serwer:
+        adres = f"http://127.0.0.1:{serwer.server_port}/v1"
+        watek = threading.Thread(target=serwer.serve_forever, args=(0.05,))
+        watek.start()
+        try:
+            assert local_ai.modele(adres) == {"qwen3.8-27b": {"context_length": 262144},
                                               "inkling-2-mini": {"context_length": 696969}, "bez-okna": {}}
-
-    def pada(url, timeout):
-        raise OSError("serwer wyłączony")
-
-    monkeypatch.setattr(local_ai.urllib.request, "urlopen", pada)
-    assert local_ai.modele("http://x/v1") == {}
+        finally:
+            serwer.shutdown()
+            watek.join()
+    assert local_ai.modele(adres) == {}
 
 
 def test_wpis_trafia_do_wszystkich_profili_tylko_po_wlaczeniu(tmp_path, monkeypatch):

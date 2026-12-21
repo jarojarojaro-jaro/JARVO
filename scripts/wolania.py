@@ -17,6 +17,7 @@ przeszły, a błąd wyszedł u właściciela. Dwie kontrole:
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -204,10 +205,28 @@ def znane_metody() -> set[str]:
     return {n for n in (linia.split("#", 1)[0].strip() for linia in linie) if n}
 
 
+def metody_wiazania(korzen: Path) -> set[str]:
+    """Metody PyO3 i klas Pythona osadzonych w wiązaniu, bez importowania biblioteki."""
+    nazwy: set[str] = set()
+    for plik in (korzen / "rust/jarvo-py/src").glob("*.rs"):
+        if plik.is_symlink():
+            continue
+        kod = plik.read_text(encoding="utf-8")
+        for blok in re.finditer(r"^#\[pymethods\]\s+impl \w+ \{(.*?)^\}", kod, re.M | re.S):
+            nazwy.update(re.findall(r"^    (?:pub )?fn (\w+)[<(]", blok[1], re.M))
+        for klasy in re.finditer(r'^const \w*KLAS: &str = r#"(.*?)^"#;', kod, re.M | re.S):
+            for w in ast.walk(ast.parse(klasy[1], filename=str(plik))):
+                if isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    nazwy.add(w.name)
+                elif isinstance(w, ast.Constant) and isinstance(w.value, str) and w.value.isidentifier():
+                    nazwy.add(w.value)  # metody nadawane przez setattr jak w plikach .py
+    return nazwy
+
+
 def nieznane_metody(pliki: list[Path], korzen: Path = REPO, zrodla: _Pliki | None = None) -> dict[str, list[str]]:
     """{nazwa: [plik:linia, …]} dla wołań `x.nazwa(...)`, których nazwy nie definiuje repo ani lista znanych."""
     zrodla = zrodla or _Pliki()
-    zdefiniowane: set[str] = set()
+    zdefiniowane = metody_wiazania(korzen)
     wolane: dict[str, list[str]] = {}
     for plik in pliki:
         d = zrodla.wezly(plik)
