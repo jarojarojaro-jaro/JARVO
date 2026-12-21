@@ -27,7 +27,8 @@ fn domyslny_log() -> Py<PyAny> {
 
 /// Ścieżka `jarvo/programy_floty.py` z katalogu pakietu jarvo.
 fn domyslne_zrodlo(py: Python<'_>) -> PyResult<std::path::PathBuf> {
-    let plik = sciezka_z(&py.import("jarvo")?.getattr("__file__")?)?;
+    let modul = py.import("jarvo").or_else(|_| py.import("jarvo_rdzen"))?;
+    let plik = sciezka_z(&modul.getattr("__file__")?)?;
     Ok(rdzen::zrodlo_w(plik.parent().unwrap_or(std::path::Path::new("."))))
 }
 
