@@ -190,6 +190,16 @@ pub fn abspath(p: &OsStr) -> io::Result<PathBuf> {
     }
 }
 
+/// `os.path.basename(p)`.
+pub fn basename(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).1)
+}
+
+/// `os.path.dirname(p)`.
+pub fn dirname(p: &OsStr) -> OsString {
+    z_bajtow(os_path::split(bajty(p)).0)
+}
+
 /// `os.path.normcase`: bez zmian na POSIX, na Windows `/` na `\` i małe litery.
 pub fn normcase(p: &OsStr) -> OsString {
     #[cfg(windows)]

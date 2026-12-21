@@ -11,10 +11,12 @@ mod pobieracz;
 mod przenosne;
 mod sciezki;
 mod srodowisko;
+mod straz_omp;
 mod tesseract;
 mod wspolne;
 
-/// Logika Jarva z Rusta: sciezki, przenosne, manifest, chrome, srodowisko, tesseract, pobieracz, mozg_sesji i manimgx.
+/// Logika Jarva z Rusta: sciezki, przenosne, manifest, chrome, srodowisko, tesseract, pobieracz, mozg_sesji,
+/// straz_omp i manimgx.
 #[pymodule]
 fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "sciezki", sciezki::OPIS, sciezki::wypelnij)?;
@@ -25,6 +27,7 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "tesseract", tesseract::OPIS, tesseract::wypelnij)?;
     wspolne::podmodul(m, "pobieracz", pobieracz::OPIS, pobieracz::wypelnij)?;
     wspolne::podmodul(m, "mozg_sesji", mozg_sesji::OPIS, mozg_sesji::wypelnij)?;
+    wspolne::podmodul(m, "straz_omp", straz_omp::OPIS, straz_omp::wypelnij)?;
     wspolne::podmodul(m, "manimgx", manimgx::OPIS, manimgx::wypelnij)?;
     Ok(())
 }

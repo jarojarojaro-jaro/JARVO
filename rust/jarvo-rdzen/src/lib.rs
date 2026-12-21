@@ -12,6 +12,7 @@ pub mod pobieracz;
 pub mod przenosne;
 pub mod sciezki;
 pub mod srodowisko;
+pub mod straz_omp;
 pub mod system;
 pub mod tesseract;
 
