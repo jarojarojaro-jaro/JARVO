@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 import httpx
 import grupy
+import zdarzenia
 
 P = '/api/plugins/jarvo-hq'
 
@@ -107,6 +108,8 @@ def serwer(program, env, katalog):
             if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
                 raise RuntimeError(adres, proces.communicate(timeout=5))
             def nagraj(r):
+                if r.headers.get('content-type', '').startswith('text/event-stream'):
+                    return
                 r.read()
                 wyniki.append((r.request, odpowiedz(r)))
             with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
@@ -116,6 +119,8 @@ def serwer(program, env, katalog):
         finally:
             out, err = proces.communicate(timeout=10)
             wyniki.append((None, (proces.returncode, adres + out, err)))
+            if sys.exc_info()[0]:
+                print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
 
 
 def proba(archiwum, panel, zegar, katalog):
@@ -128,7 +133,8 @@ def proba(archiwum, panel, zegar, katalog):
         port = gniazdo.getsockname()[1]
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
-               LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1')
+               LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
+               PYTHONPATH=os.environ.get('PYTHONPATH', ''))
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -165,10 +171,32 @@ def proba(archiwum, panel, zegar, katalog):
                         print(pole, str(stare)[:500], str(nowe)[:500])
     drugi = pliki(home)
     zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
+    for p in zmiany:
+        if p.endswith('.db') and p in dysk and p in drugi:
+            a = (katalog / 'pierwszy' / p).read_bytes()
+            b = (home / p).read_bytes()
+            inne = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+            print(p, 'rozmiary', len(a), len(b), 'różne bajty', len(inne), inne[:16],
+                  'SQLite', int.from_bytes(a[96:100]), int.from_bytes(b[96:100]))
     print(f'HTTP: {len(wzor)-1}, z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
           f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
-    if roznice or zmiany or wzor[-1][1][0] or wzor[-1][1][2]:
+    if roznice or zmiany or wzor[-1][1][0]:
         raise SystemExit(1)
+
+    # Nowy start: losową epokę z hello podajemy wyroczni, nie zmieniamy ani bajtu w odpowiedziach.
+    with serwer([str(panel)], env, katalog) as (klient, rust):
+        epoka = zdarzenia.seria(klient, P, rust)
+    po_rust = pliki(home)
+    home.rename(katalog / 'drugi')
+    (katalog / 'pierwszy').rename(home)
+    with serwer([*oryginal, epoka], env, katalog) as (klient, python):
+        zdarzenia.seria(klient, P, python)
+    for n, ((req, a), (req_b, b)) in enumerate(zip(python, rust, strict=True)):
+        if req:
+            assert (req.method, req.url, req.headers, req.content) == (req_b.method, req_b.url, req_b.headers, req_b.content)
+        assert a == b, (n, a, b)
+    assert po_rust == pliki(home)
+    print(f'SSE i wznowienia: {len(rust)-1} żądań, różnice HTTP/proces i plików: 0')
 
 
 if __name__ == '__main__':

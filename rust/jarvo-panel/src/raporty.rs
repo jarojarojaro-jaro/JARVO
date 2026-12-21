@@ -1396,13 +1396,7 @@ fn odczytaj_int_domyslny(
         Some(s) => match crate::parsuj_int_pydantic(s) {
             Ok(v) => v,
             Err(blad) => {
-                blad_pola(
-                    bledy,
-                    blad.typ(),
-                    pole,
-                    blad.komunikat(),
-                    Value::String(s.clone()),
-                );
+                blad_pola(bledy, blad.typ(), pole, blad.komunikat(), Value::String(s.clone()));
                 domyslny
             }
         },

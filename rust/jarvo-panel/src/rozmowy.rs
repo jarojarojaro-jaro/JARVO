@@ -748,7 +748,7 @@ async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
     let limit = match parametr(&pary, "limit") {
         None => 50,
         Some(s) => match crate::parsuj_int_pydantic(s) {
-            Ok(v) if v == 0 => 50,
+            Ok(0) => 50,
             Ok(v) => v.clamp(1, 50),
             Err(blad) => return blad_pydantic(blad.typ(), blad.komunikat(), s),
         },

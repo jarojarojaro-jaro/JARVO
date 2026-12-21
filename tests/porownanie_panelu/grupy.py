@@ -84,7 +84,8 @@ def raporty(c, p):
     for stan in (None, 'pominiete', 'gotowe'):
         c.post(przeglad, json={'ids': ids, 'stan': stan})
         c.get(przeglad, params={'od': 0, 'przed': 86400})
-    for q in ('limit=0', 'limit=1', 'limit=999999999999999999999999999999', 'limit=zle', 'od=x', 'od=1&przed=2'):
+    for q in ('limit=0', 'limit=1', 'limit=1.0', 'limit=1_0', 'limit=1.01', 'limit=999999999999999999999999999999',
+              'limit=zle', 'od=x', 'od=1&przed=2'):
         c.get(url + '?' + q)
     for dopisek in ('/przeglad', '/kalendarz'):
         c.get(url + dopisek)

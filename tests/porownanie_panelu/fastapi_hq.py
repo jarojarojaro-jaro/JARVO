@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, FastAPI
 import httpx
+import zdarzenia
 
 sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
 import agenci
@@ -31,6 +32,8 @@ flota = agenci.Agenci(home / 'plugins/jarvo-hq/dashboard/fleet.json', stan / 'ag
 czytanie = czytnik.Czytnik(home / 'profiles', flota.nazwy)
 moduly = SimpleNamespace(hq_core=hq_core, ochrona=ochrona, przebiegi=przebiegi, silnik=silnik, karty=karty)
 hub = strumien.Hub()
+if len(sys.argv) > 2:
+    hub.epoka = sys.argv[2]  # Dokładnie ten sam losowy identyfikator startu co w drugiej instalacji.
 db = rozmowy.Rozmowy(stan / 'rozmowy.db')
 serwis = rozmowcy.Serwis(db=db, agenci=flota, hub=hub, dane=home)
 moduly.rozmowy = rozmowy
@@ -49,6 +52,8 @@ class HTTP(BaseHTTPRequestHandler):
 
     def obsluz(self):
         sil.dziala = lambda: self.headers.get('x-jarvo-silnik') != '0'
+        if self.headers.get('Accept') == 'text/event-stream':
+            return petla.run(zdarzenia.asgi(app, self))
         r = petla.run(klient.request(self.command, self.path, headers=list(self.headers.items()),
                                     content=self.rfile.read(int(self.headers.get('content-length', 0)))))
         self.send_response_only(r.status_code)

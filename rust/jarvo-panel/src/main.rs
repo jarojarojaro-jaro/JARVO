@@ -216,9 +216,7 @@ async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -
 }
 
 fn linia_odmowy_csrf(metoda: &str, sciezka: &str, powod: &str, sec_fetch_site: &str) -> String {
-    format!(
-        "jarvo: odrzucony zapis (csrf) {metoda} {sciezka}: {powod} (sec-fetch-site={sec_fetch_site})"
-    )
+    format!("jarvo: odrzucony zapis (csrf) {metoda} {sciezka}: {powod} (sec-fetch-site={sec_fetch_site})")
 }
 
 /// Reguły `ochrona.powod_odmowy` dla zapisu (POST, PUT, PATCH, DELETE): Sec-Fetch-Site, Origin wobec Host,
@@ -446,11 +444,7 @@ fn clean_int_str(mut s: &str) -> Option<String> {
     if len_before == s.len() {
         return None;
     }
-    Some(if is_negative {
-        format!("-{s}")
-    } else {
-        s.to_owned()
-    })
+    Some(if is_negative { format!("-{s}") } else { s.to_owned() })
 }
 
 /// `NumberInt::try_from` z jiter 0.18: ścisły JSON-owy int (opcjonalny `-`, cyfry ASCII, bez wiodących
@@ -920,11 +914,7 @@ mod testy {
         ];
         for &(metoda, pary, odrzucone) in przypadki {
             let nag = naglowki(pary);
-            assert_eq!(
-                powod_odmowy(metoda, &nag).is_some(),
-                odrzucone,
-                "{metoda} {pary:?}"
-            );
+            assert_eq!(powod_odmowy(metoda, &nag).is_some(), odrzucone, "{metoda} {pary:?}");
         }
     }
 
@@ -947,10 +937,7 @@ mod testy {
         assert_eq!(
             powod_odmowy(
                 "POST",
-                &naglowki(&[
-                    ("sec-fetch-site", "cross-site"),
-                    ("content-type", "application/json"),
-                ])
+                &naglowki(&[("sec-fetch-site", "cross-site"), ("content-type", "application/json"),])
             ),
             Some("sec-fetch-site=cross-site".to_owned())
         );
@@ -983,7 +970,7 @@ mod testy {
             powod_odmowy("POST", &naglowki(&[("sec-fetch-site", "same-origin")])),
             Some("content-type=brak".to_owned())
         );
-        let dlugi = format!("http://localhost:9119/{}", "a".repeat(100));
+        let dlugi = format!("http://{}.example.test:9119", "a".repeat(100));
         assert_eq!(
             powod_odmowy(
                 "POST",
@@ -1067,18 +1054,9 @@ mod testy {
         }
         let za_dlugi = "1".repeat(4301);
         assert_eq!(parsuj_int_pydantic(&za_dlugi), Err(BladInt::Size));
-        assert_eq!(
-            parsuj_int_pydantic(&format!("-{za_dlugi}")),
-            Err(BladInt::Size)
-        );
-        assert_eq!(
-            parsuj_int_pydantic(&format!("{za_dlugi}.0")),
-            Err(BladInt::Size)
-        );
-        assert_eq!(
-            parsuj_int_pydantic(&format!(" {za_dlugi}")),
-            Err(BladInt::Parsing)
-        );
+        assert_eq!(parsuj_int_pydantic(&format!("-{za_dlugi}")), Err(BladInt::Size));
+        assert_eq!(parsuj_int_pydantic(&format!("{za_dlugi}.0")), Err(BladInt::Size));
+        assert_eq!(parsuj_int_pydantic(&format!(" {za_dlugi}")), Err(BladInt::Parsing));
     }
 
     #[test]

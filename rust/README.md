@@ -21,13 +21,14 @@ W porównaniu testowym klient przekazuje klucz nagłówkiem `X-Jarvo-Panel`.
 `GET /api/plugins/jarvo-hq/karty` i `GET /api/plugins/jarvo-hq/karty/{tid}` korzystają z danych instalacji.
 Wewnętrzny `X-Jarvo-Silnik: 0` oznacza niedostępny silnik rozmów.
 
-Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`):
+Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`,
+Python 3.11 lub nowszy z dynamiczną biblioteką SQLite). Skrypt buduje do próby tę samą wersję SQLite,
+której używa Rust. Dzięki temu porównuje nawet numer wersji w nagłówkach plików baz.
 
 ```sh
 tmp=$(mktemp -d)
 git archive c69cbc2b hq/plugin/'*.py' tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py | tar x -C "$tmp"
-cc -shared -fPIC tests/porownanie_panelu/zegar.c -o "$tmp/zegar.so"
-python tests/porownanie_panelu/porownaj.py "$tmp" rust/target/debug/jarvo-panel "$tmp/zegar.so"
+bash tests/porownanie_panelu/http.sh "$tmp" rust/target/debug/jarvo-panel
 ```
 
 ## Fundament dla modułów, CLI i panelu
