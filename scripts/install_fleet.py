@@ -455,9 +455,10 @@ class Flota:
         self.build = Path(a.build).absolute()
         self.repo = Path(a.repo).absolute()
         self.sekrety = None if (a.bez_sekretow or not a.sekrety) else Path(a.sekrety)
-        self.narzedzia = Path(a.narzedzia).absolute() if a.narzedzia else self.dane / "jarvo" / "narzedzia"
+        self.narzedzia = (Path(a.narzedzia).absolute() if a.narzedzia
+                          else sciezki.uklad().program / "narzedzia-floty")
         self.hermes_python = str(a.hermes_python or sys.executable)
-        self.pierwsza, self.wznow, self.natywnie = a.first_run, a.resume_cron, a.natywnie
+        self.pierwsza, self.wznow, self.natywnie = a.first_run, a.resume_cron, True
         self.czekaj_skarbiec = float(a.czekaj_na_skarbiec)
         self.plik_ustawien = Path(a.ustawienia_profili) if getattr(a, "ustawienia_profili", None) else None
         self._ustawienia: dict | None = None
@@ -811,7 +812,7 @@ class Flota:
                 raise BladFloty(f"hermes profile update {agent}: kod {kod} (wyjście wyżej)")
         else:
             self.krok(f"Instalacja profilu {agent}")
-            dodatki = [] if self.natywnie else ["--alias"]
+            dodatki = []
             if home.is_dir():
                 # np. katalog założony przez `hermes -p <agent> config set` przed flotą: --force zostawia dane profilu
                 self.log(f"  ! {home} nie ma distribution.yaml: instaluję z --force (sesje, pamięć i .env zostają)")
@@ -829,8 +830,7 @@ class Flota:
                 self.pomocnik("merge_env", [plik, home / ".env"])
             else:
                 self.log(f"  ! brak {plik} (agent nie ma klucza OpenRouter)")
-        if self.natywnie:
-            (home / "home").mkdir(parents=True, exist_ok=True)   # terminal.home_mode: profile (H24)
+        (home / "home").mkdir(parents=True, exist_ok=True)   # terminal.home_mode: profile (H24)
         zasiej_pamiec(home)
         self.ustaw_klucze_profilu(agent, home / "config.yaml")
         self.odswiez_prompty(agent, home, soul)
@@ -1163,13 +1163,12 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--repo", default=str(SKRYPTY.parent), help="kod Jarva (domyślnie repo tego skryptu)")
     ap.add_argument("--sekrety", default=None, help="opcjonalny katalog sekretów (host.env i <agent>.env)")
     ap.add_argument("--bez-sekretow", action="store_true", help="bez katalogu sekretów (natywnie są w .env w <dane>)")
-    ap.add_argument("--narzedzia", default=None,
-                    help="narzędzia floty instalowane w locie (kontener <dane>/jarvo/narzedzia, natywnie "
-                         "<program>/narzedzia-floty)")
+    ap.add_argument("--narzedzia", default=str(u.program / "narzedzia-floty"),
+                    help="narzędzia floty instalowane w locie (domyślnie <program>/narzedzia-floty)")
     ap.add_argument("--hermes-python", default=None,
                     help="Python venvu Hermesa (domyślnie ten, który uruchamia skrypt)")
-    ap.add_argument("--natywnie", action="store_true",
-                    help="układ natywny: profile bez --alias (H14), katalog <profil>/home (H24)")
+    ap.add_argument("--natywnie", action="store_true", default=True,
+                    help="opcja zgodności: instalator działa zawsze w układzie natywnym (profile bez --alias, katalog <profil>/home)")
     ap.add_argument("--first-run", action="store_true",
                     help="pierwsza instalacja: model floty w hoście, tablica kanban")
     ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva")

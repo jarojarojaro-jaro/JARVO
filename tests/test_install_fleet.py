@@ -716,4 +716,31 @@ def test_argumenty_namespace_domyslne_z_ukladu_natywnego(tmp_path, monkeypatch):
     a = install_fleet.parser().parse_args([])
     assert isinstance(a, argparse.Namespace)
     assert (a.dane, a.build, a.sekrety) == (str(u.dane), str(u.build), None)
-    assert not a.natywnie and not a.bez_sekretow
+    assert a.narzedzia == str(u.program / "narzedzia-floty")
+    assert a.natywnie and not a.bez_sekretow
+
+
+def test_samodzielna_instalacja_profilu_bez_alias_i_z_home(tmp_path, monkeypatch):
+    """Samodzielne wywołanie bez argumentów trybu tworzy <profil>/home, nie przekazuje --alias i bierze narzędzia
+    z układu natywnego."""
+    from jarvo import sciezki
+
+    root = tmp_path / "root"
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    u = sciezki.uklad()
+    a = install_fleet.parser().parse_args([])
+    f = install_fleet.Flota(a, wypisz=lambda _t: None)
+    assert f.natywnie is True
+    assert f.narzedzia == (u.program / "narzedzia-floty").absolute()
+
+    wywolania = []
+    monkeypatch.setattr(f, "hermes", lambda *args: (wywolania.append(args), (0, []))[1])
+    monkeypatch.setattr(f, "pomocnik", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "ustaw_klucze_profilu", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "odswiez_prompty", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "odcisk_profilu", lambda _h: "")
+    (u.build / "profiles" / "jarvo").mkdir(parents=True)
+    f.profil_agenta("jarvo")
+    instalacje = [x for x in wywolania if x[:4] == ("-p", "default", "profile", "install")]
+    assert len(instalacje) == 1 and "--alias" not in instalacje[0]
+    assert (u.dane / "profiles" / "jarvo" / "home").is_dir()
