@@ -2282,7 +2282,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
 - **Podgląd stron w sieci.** Póki panel słucha w sieci, „▶ Odpal” (podgląd :9120, link z losowym tokenem, CSP
   sandbox) słucha też na tym samym adresie Tailscale, więc strona agenta otwiera się na telefonie i Macu, a
   `scripts/jarvo_link.py` daje link z adresu w sieci (`url_siec` w `state/preview.json`).
-- **Granice.** Ekran telefonu (:9122) słucha tylko na 127.0.0.1. `on`, `off`, `wyloguj` i `klucz` robi tylko
+- **Granice.** Operacje `on`, `off`, `wyloguj` i `klucz` robi tylko
   właściciel albo operator w swoim terminalu (proces Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
 - Testy: `tests/test_panel_siec.py` (bramka, klucz, sesje, kompresja, polecenia, doctor; z `JARVO_TEST_HERMES_SRC`
   także próba na prawdziwej aplikacji Hermesa: loopback bez hasła, sieć z kluczem).
@@ -2421,13 +2421,6 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `narzedzia/node/node_modules`, bez plików ukrytych i symlinków na zewnątrz) i figurę floty `/_jarvo/flota.html`
   (strona z kodu: nazwy i role agentów z `fleet.json`, nic z katalogów floty; ten sam `CSP: sandbox`). Mostek trafia do strony tylko z
   `?jarvo-podglad=1` (okno **◐ Animacja**) i przyjmuje wiadomości wyłącznie od okna nadrzędnego.
-- **📱 Ekran telefonu**: ws-scrcpy nie ma logowania, więc działa tylko w sieci floty (bez portów); jedyne wejście to
-  proxy w pluginie na porcie 9122 (ten sam `JARVO_BIND_IP`). Link `/<token>/` wydaje zalogowany dashboard albo agent
-  (`scripts/jarvo_link.py --android`; ten sam plik linków, znacznik `@android-ekran`, ważny 12 h). Wejście z tokenem
-  zamienia go na ciasteczko `HttpOnly` (`SameSite=Lax`) i przekierowuje na `/`; każde żądanie bez ważnego ciasteczka
-  dostaje 403. Zwykłe żądania idą do ws-scrcpy z `Connection: close`, więc każde następne przechodzi kontrolę od nowa;
-  WebSocket po kontroli to czysty strumień. Ciasteczka przeglądarki (także dashboardu, bo ciasteczka nie znają portów)
-  nie idą dalej. Token ekranu nie otwiera niczego na `:9120` i odwrotnie.
 - **Pokaż w folderze**: dashboard zapisuje tylko prośbę ze ścieżką (`state/reveal-request`); `scripts/updater.py`
   na hoście sprawdza ją ponownie (tylko `jarvo/{workspaces,missions,knowledge,inbox}`) i woła `explorer.exe /select,…`.
   Prośby odbiera co 2 s, gdy jest Eksplorator (WSL); bez niego (VPS, Linux) co 6 s, bo czekają tylko „sprawdź” i „aktualizuj”.
@@ -2596,7 +2589,6 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | agent podaje `localhost:8000` albo inny port z kontenera | taki adres nie działa w Twojej przeglądarce. Agenci mają to w zasadach; link do wyniku daje `python3 /opt/jarvo/repo/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
 | „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | port 9120 nieopublikowany: kontener sprzed tej wersji, `bash scripts/local-up.sh` (lokalnie) albo `deploy.sh` go odtworzy |
 | brak przycisku „📱 Ekran telefonu” | telefon testowy wyłączony: `jarvo android status`, włączenie `jarvo android on` (docs/MOBILE.md §5) |
-| ekran telefonu: „Telefon testowy jest wyłączony” (503) | kontener `jarvo-android-ekran` nie działa: `jarvo android on`; pusta lista urządzeń w ws-scrcpy = Android jeszcze startuje (do 4 min) |
 | brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | pomocnik hosta nie działa albo to nie WSL: `bash scripts/local-up.sh` (uruchamia `scripts/updater.py`) |
 | `/api/plugins/jarvo-hq/health` | pokazuje, czy każdy profil ma klucz i czy gateway odpowiada na `/p/<agent>` |
 | `/jarvo`: „Coś poszło nie tak przy otwieraniu Jarva” | pakiet aplikacji rzucił błąd przy starcie albo nie wczytał się w 7 s (osłona loadera; sieć, stary plugin w pamięci przeglądarki). **Odśwież** wczytuje go jeszcze raz, **Otwórz klasyczny panel** prowadzi do Sesji; menu Hermesa wraca najpóźniej po 8 s. Błąd jest w konsoli przeglądarki; gdy powtarza się po odświeżeniu, `deploy.sh` (nowy build pluginu) |

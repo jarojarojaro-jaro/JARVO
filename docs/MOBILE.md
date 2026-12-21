@@ -100,12 +100,7 @@ telefon właściciela przez Expo Go albo TestFlight i wynajęty na minuty Mac w 
 
 | Gdzie stoi flota | Urządzenie do testów | Uwagi |
 |---|---|---|
-| **Komputer właściciela, Jarvo bez kontenera** (Windows, macOS, Linux) | **telefon właściciela** przez USB z debugowaniem albo przez Wi-Fi (Android 11+: `jarvo android on --paruj ADRES:PORT --kod KOD`, potem `--wifi ADRES:PORT`), albo emulator z Android Studio | adb z Android SDK Platform-Tools r37.0.3 (pierwsze `jarvo android on` pobiera je od Google po akceptacji licencji przez właściciela; Linux arm64: adb z systemu); ekran w osobnym oknie scrcpy 5.1 (`jarvo android ekran`); podgląd 📱 w HQ wyłączony (I24) |
-| **Serwer Ubuntu z KVM** (`ls /dev/kvm`) | **oficjalny emulator Androida (AVD) w Dockerze**: obraz [docker-android](https://github.com/HQarroum/docker-android) `api-33` (MIT, x86_64 `google_apis`, gotowy na Docker Hub, aktualizowany 05.2026); nowsze API przez jego `API_LEVEL` przy własnym budowaniu | emulator Google z usługami Google, pełna zgodność z Expo; 3–4 GB RAM, 2–4 rdzenie. [budtmo/docker-android](https://github.com/budtmo/docker-android) odrzucony: licencja wymaga zgody na zbieranie danych |
-| **Windows 11 (WSL2)** | ten sam emulator w Docker Engine **wewnątrz** dystrybucji WSL (zagnieżdżona wirtualizacja jest domyślnie włączona, [wsl-config](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)) | Docker Desktop może nie przekazać kontenerom KVM, dlatego `jarvo android on` sprawdza to próbnym kontenerem zamiast zgadywać; Redroid w WSL wymaga własnego jądra, więc odpada |
-| **Serwer Ubuntu bez KVM, VPS 8 GB** | **[Redroid](https://github.com/remote-android/redroid-doc)** (Android 14 w kontenerze, bez wirtualizacji), moduł jądra `binder_linux` z pakietu `linux-modules-extra` | ok. 1,5–2 GB RAM; obraz `14.0.0` (15 i 16 mają znany błąd bindera); kontener `--privileged`; grafika programowa (ok. 15 kl./s); **bez usług Google** |
-| VPS bez możliwości ładowania modułów (OpenVZ, LXC) | brak urządzenia lokalnie | telefon właściciela + chmura (§5.4) |
-| **Serwer z procesorem ARM** (Ampere, Graviton, Raspberry Pi) | Redroid (obraz jest też dla arm64) | obraz emulatora jest tylko dla x86_64, więc `jarvo android on` na ARM od razu wybiera Redroid (`--emulator` odmawia); Windows na ARM (WSL2): prawdziwy telefon |
+| **Komputer właściciela** (Windows, macOS, Linux) | **telefon właściciela** przez USB z debugowaniem albo przez Wi-Fi (Android 11+: `jarvo android on --paruj ADRES:PORT --kod KOD`, potem `--wifi ADRES:PORT`), albo emulator z Android Studio | adb z Android SDK Platform-Tools r37.0.3 (pierwsze `jarvo android on` pobiera je od Google po akceptacji licencji przez właściciela; Linux arm64: adb z systemu); ekran w osobnym oknie scrcpy 5.1 (`jarvo android ekran`) |
 
 **Na komputerze właściciela** (instalacja natywna, jarvo/android.py) `jarvo android on` uruchamia serwer adb
 (ADB_MDNS=0: bez szukania telefonów w sieci lokalnej; log w `<logi>/adb.log`, na macOS i Linuksie katalog domowy adb
@@ -161,59 +156,12 @@ a `jarvo telefon status` i `jarvo doctor` go pokazują. Przydział i zabranie ro
 procesów floty i ta sama zasada restartu bramy co `on`). Nazwa profilu: `jarvo-<nazwa>` (nie `jarvo`), nazwa
 telefonu jak w PHONEUSE.
 
-**Włączenie jednym poleceniem (serwer z kontenerem):** `jarvo android on` wybiera wariant sam: `/dev/kvm` dostępne dla Dockera → emulator
-(profil compose `android-kvm`), inaczej binder w jądrze → Redroid (profil `android`; brakujący moduł `binder_linux`
-ładuje, w razie potrzeby doinstalowuje `linux-modules-extra`, i zapisuje go w `modules-load.d`), inaczej wyjaśnia, czemu
-się nie da (macOS, WSL bez KVM albo z Docker Desktop, VPS na OpenVZ/LXC) i odsyła do prawdziwego telefonu. Wybór
-ręczny: `--emulator` / `--redroid`. O emulatorze decyduje próba, a nie samo `/dev/kvm` na hoście: krótki kontener
-z obrazu floty z `--device /dev/kvm` musi zobaczyć urządzenie (Docker Desktop bywa bez niego). Profil trafia do `COMPOSE_PROFILES` w `compose/.env`, więc `jarvo up`, `update`
-i `deploy.sh` go pamiętają; `jarvo android off` zwalnia RAM, `jarvo android status` pokazuje jądro, wariant i Androida.
-Oba warianty mają w sieci floty tę samą nazwę `jarvo-android:5555`, więc agent i ekran nie wiedzą, który działa.
+**Podgląd ekranu telefonu.** W instalacji natywnej ekran telefonu otwiera osobne okno `jarvo android ekran`
+(scrcpy 5.1). Polecenie `jarvo_link.py --android` kończy się kodem 3 z komunikatem.
 
-**Nasza piaskownica:** brak `/dev/kvm` i `CONFIG_ANDROID_BINDER_IPC is not set`, więc żadnego Androida tu nie uruchomimy.
-Sam telefon testujemy na serwerze Ubuntu albo komputerze z Windows 11; w piaskownicy sprawdzamy resztę łańcucha
-(obraz ekranu, proxy z tokenem, `adb` w obrazie floty, komunikaty `jarvo android`).
-
-**Android w dashboardzie.** [ws-scrcpy](https://github.com/NetrisTV/ws-scrcpy) (MIT, przypięty commit, obraz
-`infra/android/Dockerfile.ws-scrcpy`) pokazuje ekran urządzenia w przeglądarce i przyjmuje kliknięcia; działa z emulatorem
-i z Redroidem. Sam nie ma żadnej autoryzacji, więc działa tylko w sieci floty, a właściciel wchodzi przez proxy w pluginie
-HQ na porcie 9122: link z tokenem (12 h) z przycisku **📱 Ekran telefonu** w panelu Twórcy aplikacji albo od agenta
-(`scripts/jarvo_link.py --android`), token zamieniany na ciasteczko `HttpOnly`, każde żądanie i WebSocket sprawdzane
-(szczegóły: [HQ.md](HQ.md)). Port adb (5555) nigdy nie jest publikowany na zewnątrz, urządzenie żyje w sieci wewnętrznej floty.
-W instalacji natywnej tego podglądu nie ma (decyzja I24): `jarvo_link.py --android` kończy się tam kodem 3
-z komunikatem zamiast linku, który by nie działał, a ekran telefonu pokazuje okno `jarvo android ekran`.
-
-**Automatyzacja.** `adb` w kontenerze agenta (instalacja, zrzuty `screencap`, logi `logcat`), przepływy
-[Maestro](https://github.com/mobile-dev-inc/Maestro) 2.11 (Apache-2.0, Java 17, wbudowany serwer MCP; rozmawia tylko z adb na
-`localhost:5037`, więc serwer adb działa w kontenerze agenta i łączy się z urządzeniem przez `adb connect`).
-Usługi są w `infra/docker-compose.yml` (profile `android` i `android-kvm`); ręcznie wygląda to tak:
-
-```bash
-# host, raz (robi to jarvo android on)
-sudo apt install -y linux-modules-extra-$(uname -r)
-echo 'options binder_linux devices=binder,hwbinder,vndbinder' | sudo tee /etc/modprobe.d/jarvo-android.conf
-echo binder_linux | sudo tee /etc/modules-load.d/jarvo-android.conf
-sudo modprobe binder_linux devices=binder,hwbinder,vndbinder
-# urządzenie tylko w sieci floty, port 5555 nie wychodzi na zewnątrz (compose: usługa android)
-docker run -d --name jarvo-android --privileged --network jarvo_jarvo-net --memory 2g --cpus 2 \
-  -v /srv/jarvo/data/android:/data \
-  redroid/redroid:14.0.0_64only-240527@sha256:0a611199ba2e0b5d60af39b3327a517f6407231f4352114ed3bd3cbfe2be69aa \
-  androidboot.use_memfd=1 androidboot.redroid_gpu_mode=guest \
-  androidboot.redroid_width=1080 androidboot.redroid_height=2340 androidboot.redroid_dpi=420
-# w kontenerze agenta
-adb connect jarvo-android:5555
-adb -s jarvo-android:5555 install -r app-preview.apk     # albo Expo Go, które Expo CLI instaluje samo
-maestro --device jarvo-android:5555 test .maestro/
-adb -s jarvo-android:5555 exec-out screencap -p > shot.png
-```
-
-Na VPS 8 GB cały zestaw (Redroid, Metro, Maestro, ws-scrcpy) zajmuje szacunkowo 3,5–5 GB, więc urządzenie startuje
-na czas testów i gaśnie po nich. Ryzyka Redroida: `--privileged` to praktycznie root na hoście (izolacja sieci, żadnych
-portów na zewnątrz), projekt jest słabo utrzymywany (ostatni obraz 09.2025), nowsze jądra z binderem w Ruście
-mają zgłoszone awarie (niepotwierdzone dla Ubuntu). Dlatego Redroid to opcja, a nie fundament: przy KVM wybieramy
-oficjalny emulator. Ani Redroid, ani emulator nie pytają o klucz adb: obraz docker-android ma wbudowaną parę kluczy
-z publicznego repo (`keys/adbkey`) i domyślnie `SKIP_AUTH=true`, więc adb chroni tylko sieć: urządzenie słucha
-wyłącznie w `jarvo-net` (bez portów na hoście), a Komputer Jarva, który otwiera dowolne strony, jest w osobnej sieci.
+**Automatyzacja.** `adb` z instalacji Jarva (instalacja, zrzuty `screencap`, logi `logcat`) oraz przepływy
+[Maestro](https://github.com/mobile-dev-inc/Maestro) 2.11 (Apache-2.0, Java 17, wbudowany serwer MCP).
+`urzadzenie.py` odczytuje wybrane urządzenie ze `<stan>/android.json`.
 
 **Telefon właściciela z Androidem:** Expo Go ze Sklepu Play działa dziś bez logowania (Expo zapowiada logowanie także
 na Androidzie, bez daty), plik APK z buildu `preview` przez link EAS albo kod QR.
@@ -266,7 +214,7 @@ w kolejce (licencja Apple ogranicza wirtualizację macOS).
 
 **Uczciwie:** wersja webowa to nie aplikacja natywna (część komponentów React Native jest w przeglądarce tylko
 zaślepiona). Raport oznacza każdą funkcję natywną (aparat, powiadomienia, logowanie Google, mapy, płatności) jako
-„niesprawdzone na urządzeniu”, dopóki nie przejdzie testu na telefonie właściciela; Redroid nie ma usług Google, więc
+„niesprawdzone na urządzeniu”, dopóki nie przejdzie testu na telefonie właściciela; w emulacji bez usług Google
 powiadomień FCM, logowania Google i Map nie sprawdzi.
 
 ### 5.4. Chmura i darmowe testy w sklepach
@@ -478,7 +426,7 @@ Najczęstszy błąd małych aplikacji to zrzuty z samym logowaniem albo ekranem 
    - iOS: symulator iPhone 17 Pro Max (6,9″, 1320×2868) i iPad Pro 13″ (2064×2752, gdy jest tablet) w GitHub Actions
      albo Codemagic; czysty pasek stanu `xcrun simctl status_bar booted override --time 9:41 --batteryState charged
      --batteryLevel 100 --cellularBars 4`; artefakt `ios_ci.py` (`jasny-<trasa>.png`).
-   - Android: telefon testowy floty (emulator albo Redroid, 1080×2340) albo telefon właściciela przez adb, pasek stanu
+   - Android: telefon właściciela albo emulator z Android Studio przez adb, pasek stanu
      w trybie demo (`settings put global sysui_demo_allowed 1` i polecenia `com.android.systemui.demo`: 9:41, pełna
      bateria, bez powiadomień), trasy otwierane przez `schemat://trasa`.
 4. **Kompozycja** (`kadry.cjs`): HTML z `pakiet.py` (gradient z koloru marki, nagłówek bez polskich „sierotek”
@@ -629,7 +577,7 @@ zewnętrznych skilli od HIG i Material; reguły sklepów w `sklep_check.py` i `r
 - **Klucze** (App Store Connect `.p8`, konto usługi Google, token robota Expo, token GitHub tylko z prawem uruchamiania
   workflowów w repo aplikacji) tylko w `.env` profilu, czytane przez skrypty; model ich nie widzi. Klucz Google z rolą
   tylko do wydań testowych. **Nigdy** osobisty token Expo właściciela (pełny dostęp do konta).
-- **Urządzenie z Androidem** (`--privileged`) w sieci wewnętrznej floty; adb i ws-scrcpy nigdy bez uwierzytelnienia.
+- **Urządzenie z Androidem** przez adb z uwierzytelnieniem USB albo parowaniem Wi-Fi (Android 11+).
 - **Opinie ze sklepów i wiadomości recenzentów to obce treści** (wstrzykiwanie poleceń): czytane jako dane, odpowiedzi tylko jako szkice (A2).
 - **Zależności npm:** nowa paczka najpierw przez `paczki.py sprawdz` (literówka albo podszycie pod paczkę z listy Expo
   i popularnych, nazwa zmyślona, paczka świeża i mało używana, skrypty instalacyjne przy małej popularności = ✗), potem
@@ -642,9 +590,9 @@ zewnętrznych skilli od HIG i Material; reguły sklepów w `sklep_check.py` i `r
 ok. 200 MB), `bundletool`. Opcjonalnie dodatek `JARVO_EXTRAS=android` (JDK 17, Android SDK i NDK do lokalnych buildów;
 3–5 GB dysku, pomiar RAM przed włączeniem domyślnie). Projekty w katalogu roboczym agenta, wspólna pamięć podręczna npm.
 
-**Urządzenie z Androidem** jako opcjonalna usługa floty, wybierana przez `jarvo android on` według tego, co ma maszyna:
-`/dev/kvm` → emulator Google, moduł `binder_linux` → Redroid, nic z tego → bez urządzenia (telefon właściciela i chmura).
-Do tego ws-scrcpy za proxy HQ (`:9122`, link z tokenem). Domyślnie wyłączone, startuje na czas testów.
+**Urządzenie z Androidem** obsługuje `jarvo android on`: telefon właściciela przez USB albo Wi-Fi oraz emulator
+z Android Studio. Ekran telefonu otwiera osobne okno `jarvo android ekran` (scrcpy). Domyślnie wyłączone, startuje
+na czas testów.
 
 **iOS:** szablon workflowu GitHub Actions (`macos-26`, Maestro, zrzuty) wkładany do repo aplikacji właściciela;
 alternatywnie konfiguracja Codemagic.
@@ -682,7 +630,7 @@ Współpraca z flotą: **Web** (PWA, pliki `.well-known`, baner, strony polityki
 | M5 | iOS bez Maca | **EAS Build** (15 buildów/mies. za darmo); GitHub Actions jako zapas |
 | M6 | Nazwa | `jarvo-mobile`, „Twórca aplikacji”, pokój „Pracownia aplikacji” |
 | M7 | Kolejność | **Etap 1 najpierw** (audyt bez kont daje wartość od razu), potem 2–4, wydanie na końcu |
-| M8 | Android do testów | **Usługa opcjonalna wybierana przez `jarvo android on`:** KVM → emulator Google, binder → Redroid (obraz 14), nic → telefon i chmura; podgląd przez ws-scrcpy za proxy HQ (`:9122`, link z tokenem wydawany zalogowanemu dashboardowi) |
+| M8 | Android do testów | **Opcjonalnie przez `jarvo android on`:** telefon właściciela (USB albo Wi-Fi) albo emulator z Android Studio przez adb; podgląd w oknie `jarvo android ekran` (scrcpy) |
 | M9 | Testy i zrzuty iOS | **GitHub Actions `macos-26`** w repo aplikacji właściciela (publiczne za darmo), Codemagic dla repo prywatnych; zapis na listę EAS Simulator |
 | M10 | Zgodność ze sklepami | **Od planu, nie na końcu:** profil zgodności w kroku 1, elementy w szablonie, `sklep_check.py` (44 punkty) blokuje wysłanie, każde odrzucenie dopisuje punkt |
 | M11 | Konto Google | **Konto organizacji** (D-U-N-S), bo osobiste wymaga testu 12 osób przez 14 dni; przy osobistym agent planuje test z klientami właściciela |

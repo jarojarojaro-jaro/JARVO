@@ -261,7 +261,7 @@ Jarvo działa **natywnie** na komputerze właściciela
 narzędzia z sumą sha256, venvy), `dane/` (HERMES_HOME: profile, skarbiec, misje, kanban), `build/` (build floty),
 `nakladka/` (prywatna nakładka) i `stan/`. Usługa `systemd --user` `jarvo.service` (autostart z linger, także bez
 logowania) uruchamia nadzorcę `jarvo serwis` z procesami: brama, panel, Komputer Jarva, aktualizacje, wektory.
-Porty: 9119 panel, 8642 API bramy, 9120 podgląd HQ, 9122 ekran telefonu (gdy włączony). Panel z Maca albo telefonu
+Porty: 9119 panel, 8642 API bramy, 9120 podgląd HQ. Panel z Maca albo telefonu
 przez Tailscale (`jarvo panel siec on`, logowanie kluczem `jarvo panel klucz`).
 
 **Narzędzia** (`vendor/natywne.yaml`, wersje w `jarvo status`): Google Chrome z systemu (`jarvo/chrome.py`, Komputer Jarva i `browser_exec`),
@@ -459,27 +459,10 @@ SOURCES (licencje).
   `jarvo doctor`, `jarvo status`, nowa funkcja użyta naprawdę, GUI przez panel
   (`tests/live/natywnie_panel.py`); pełna próba jak w CI: `tests/live/natywnie_e2e.py sprawdz|panel|komputer`,
   a na pięciu systemach `natywnie.yml` po każdym pushu.
-- **Stara piaskownica z Dockerem (kontener floty jak na VPS):** `JARVO_LOCAL=<scratchpad>/jarvo-local bash scripts/sandbox-up.sh` robi wszystko:
-  `dockerd` (po restarcie piaskownicy usuwa stare pliki pid demona), obraz `hermes-ca:test` (Hermes + certyfikat proxy), `jarvo-hermes:local` przez
-  `docker build --network host` (compose nie widzi proxy), instalację w `jarvo-local` i
-  `deploy.sh --no-pull --no-build`. Obraz przebudowuje się tylko po zmianie `infra/` lub `branding/` albo z `--rebuild`; dodatki obrazu
-  przez `JARVO_EXTRAS="manim"` przed poleceniem (z `--rebuild`); Komputer Jarva przez `JARVO_KOMPUTER=1` (obraz
-  `komputer-ca:test` = Debian + certyfikat proxy, `jarvo-komputer:local` po zmianie `infra/komputer/`), a potem
-  test twardych zasad na żywo `scripts/komputer-test.sh`. Piaskownica ma w `compose/.env` `JARVO_E2E=1` (trasy testowe
-  wtyczek), a test aplikacji w przeglądarce na żywo to `bash /opt/jarvo/repo/scripts/jarvo-e2e.sh etap1` w kontenerze
-  (Playwright i Chromium z obrazu, logowanie hasłem z env kontenera, raport JSON, sprzątanie przy każdym wyjściu);
-  `… etap2` sprawdza silnik rozmów: własna atrapa modelu na `127.0.0.1:9197` z `--dziennik`, profile jednorazowe
-  `test-e2e-a`, `test-e2e-b`, `test-e2e-j` usuwane przy każdym wyjściu, punkty 1–15 etapu 2 (docs/HQ.md §2e);
-  `… etap3` sprawdza aplikację z tą samą atrapą i profilami: powłoka, jeden strumień na dwie karty, lista i wątek
-  na żywo, szuflada, klawiatura, telefon, wygasła sesja (punkty 1–9) i rozmowę etapu 3b: „Hej” przez kompozytor
-  z odpowiedzią na żywo, Markdown i ładunek XSS jako tekst, adresat na jedną wiadomość i pytanie przy 4 adresatach,
-  zgoda z odliczaniem, Odmów, „Czas minął” i Poproś ponownie (punkty 10–13) oraz kryteria etapu 3c: ekran startu
-  z kartą gotowości i powitaniem z `USER.md`, nowy wątek ze startu, bez przyklejania adresata, załączniki i karty
-  plików, Zatrzymaj / Esc Esc / Ponów, odświeżenie w trakcie strumienia, 5 kart i połączenia, bezpieczna aktualizacja
-  i nowa wersja, wylogowanie między kartami, tylko klawiatura (punkty 14–23, docs/HQ.md §2f;
-  `JARVO_E2E_ZRZUT=<plik.png>` zapisuje zrzuty, `JARVO_E2E_ZRZUTY=<katalog>` zestaw jasny/ciemny × 1440/390 px dla
-  właściciela, `JARVO_E2E_PUNKTY=14,15` uruchamia wybrane punkty). Testy czystych modułów frontu
-  w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`).
+- **Testy aplikacji i frontu:** testy czystych modułów frontu
+  w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`). Testy E2E w przeglądarce
+  uruchamia `tests/live/jarvo_e2e.cjs` (`etap1`, `etap2`, `etap3`) z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
+  i atrapą modelu `scripts/atrapa_modelu.py` (szczegóły: docs/HQ.md §2e, §2f).
 - **Rozmowa bez klucza dostawcy (piaskownica, CI):** `scripts/atrapa_modelu.py --port 9199` to atrapa modelu zgodna
   z OpenAI (strumień, wywołanie narzędzia `[narzedzie:NAZWA {…}]`, `[wolno]`, `[wolno:<s>]` = strumień rozłożony na
   `<s>` sekund (razem z `[narzedzie:…]`: odpowiedź po wyniku narzędzia), `[plik:<ścieżka>]` = linia `Plik: <ścieżka>` w odpowiedzi (karta pliku), `[blad]`, `[dlugo]`;

@@ -417,9 +417,9 @@ def czytaj(url: str, tryb: str = "markdown", zrzut: str | None = None, czekaj_s:
 # (od 158 w grupach fonts/{L,LM,LMW,LW}: litery = systemy, które je czytają; fonts/groups.json, L = tylko Linux)
 PLIKI_PACZKI = {"linux": ("fontconfig/linux/fonts.conf", "fonts/groups.json", "fonts/L", "properties.json"),
                 "windows": ("application.ini", "properties.json"), "macos": ("application.ini", "properties.json")}
-BRAK_PACZKI = ("Camoufox nie jest zainstalowany na tym komputerze: w instalacji natywnej to dodatek pobierany przy "
-               "pierwszym użyciu (pierwsza strona przez ostrozna.py pobiera go sama, ok. 1,3 GB, z sumą z manifestu; "
-               "nie instaluj go `camoufox fetch` ani nie proś właściciela), w obrazie Jarva jest w /opt/jarvo/camoufox")
+BRAK_PACZKI = ("Camoufox nie jest zainstalowany na tym komputerze: to dodatek pobierany przy pierwszym użyciu "
+               "(pierwsza strona przez ostrozna.py pobiera go sama, ok. 1,3 GB, z sumą z manifestu; nie instaluj go "
+               "poleceniem `camoufox fetch` ani nie proś właściciela).")
 
 
 def jest_paczka() -> bool:

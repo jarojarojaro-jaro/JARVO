@@ -42,7 +42,7 @@ Czego agent nigdy nie zrobi sam:
 | Etap | Zakres | Stan |
 |---|---|---|
 | K0 | Bramka sterownika (`komputer/jarvo_cua.py`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
-| K1 | Obraz i usługa `jarvo-komputer`: pulpit Xvnc, Chromium z drzewem dostępności, `cua-driver` 0.21.0 z sumą, filtr ruchu do sieci lokalnej, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
+| K1 | Usługa Komputera: przeglądarka Chromium sterowana przez CDP, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
 | K2 | Wejście sterownika w Komputerze (`wejscie.py`, `zasady.py`): kanał MCP przez gniazdo unix, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik`, test na żywo `scripts/komputer-test.sh` | zrobione |
 | K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
@@ -64,10 +64,9 @@ Czego agent nigdy nie zrobi sam:
 Części z dopiskiem K4 i K5 są jeszcze w planie (§2): dziś Komputer nie ma terminala ani tmux, a ekran widać
 przez `rfb.sock` tylko do podglądu.
 
-Wolumen `jarvo-komputer-gniazda` jest w `jarvo-hermes` pod `/opt/jarvo/komputer`, a w Komputerze pod
-`/run/jarvo-komputer`. Leżą w nim tylko gniazda: `rfb.sock` (ekran, K1), `cua.sock` (wejście sterownika, K2)
-i `ster.sock` (pauza, stan i dziennik wejścia, K2).
-Kontenery nie mają wspólnej sieci, więc poza gniazdami nie widzą się wcale.
+Kanały usługi Komputera (`cua` dla bramki MCP i `ster` dla pauzy, stanu i dziennika) tworzy `komputer/kanal.py`:
+potok nazwany z DACL właściciela na Windows oraz gniazda unix 0600 w `<stan>/komputer/` (`cua.sock`, `ster.sock`)
+na macOS i Linuksie.
 
 - Narzędzie `computer_use` jest w Hermesie: zrzut i drzewo dostępności (`capture` w trybie `ax`, `som`, `vision`),
   klik w element albo w punkt, pisanie, klawisze, przewijanie, przeciąganie. Zgody mają klucze
@@ -77,8 +76,8 @@ Kontenery nie mają wspólnej sieci, więc poza gniazdami nie widzą się wcale.
 
 ## 4. Bramka sterownika (`komputer/jarvo_cua.py`, K0)
 
-`infra/docker-compose.yml` ustawia `HERMES_CUA_DRIVER_CMD=/opt/jarvo/repo/komputer/jarvo_cua.py` (repo jest
-w kontenerze tylko do odczytu, więc agent nie zmieni bramki). Bramka odpowiada na:
+`jarvo/srodowisko.py` ustawia `HERMES_CUA_DRIVER_CMD` na nakładkę `<program>/bin-floty/jarvo-cua`
+(`jarvo-cua.cmd` na Windows), która uruchamia `komputer/jarvo_cua.py` Pythonem Jarva. Bramka odpowiada na:
 
 | Czasownik | Co robi |
 |---|---|
