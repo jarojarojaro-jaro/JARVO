@@ -182,7 +182,10 @@ fn parsuj_int(s: &str) -> Result<i64, Blad> {
         let Some(cyfra) = z.to_digit(10) else {
             return Err(zly_int(s));
         };
-        wynik = wynik * 10 + i128::from(cyfra);
+        wynik = wynik
+            .checked_mul(10)
+            .and_then(|w| w.checked_add(i128::from(cyfra)))
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("int too large: {s}")))?;
         poprzednia_cyfra = true;
         jakakolwiek = true;
     }
@@ -199,7 +202,7 @@ fn parsuj_int(s: &str) -> Result<i64, Blad> {
 fn jako_calkowita(v: &Value) -> Option<i128> {
     match v {
         Value::Bool(b) => Some(if *b { 1 } else { 0 }),
-        Value::Number(n) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
+        Value::Number(n) => n.as_i64().map(i128::from).or(n.as_u64().map(i128::from)),
         _ => None,
     }
 }
@@ -769,6 +772,8 @@ mod testy {
                 {"cel": "LICENSE", "sha256": "b".repeat(64), "rozmiar": 13.0}
             ]
         });
+        zapisz_znacznik(&kat, &jako_napis);
+        assert!(gotowy(&kat, &jako_napis).unwrap());
         let znacznik_z_liczb = json!({
             "rewizja": rewizja_9(),
             "pliki": [
@@ -776,8 +781,15 @@ mod testy {
                 {"cel": "LICENSE", "sha256": "b".repeat(64), "rozmiar": 13}
             ]
         });
+        let z_floatem = json!({
+            "rewizja": rewizja_9(),
+            "pliki": [
+                {"cel": "meski/model.onnx", "sha256": "a".repeat(64), "rozmiar": 4.0},
+                {"cel": "LICENSE", "sha256": "b".repeat(64), "rozmiar": 13.0}
+            ]
+        });
         zapisz_znacznik(&kat, &znacznik_z_liczb);
-        assert!(gotowy(&kat, &jako_napis).unwrap());
+        assert!(gotowy(&kat, &z_floatem).unwrap());
         let zly_rozmiar = json!({
             "rewizja": rewizja_9(),
             "pliki": [{"cel": "meski/model.onnx", "sha256": "a".repeat(64), "rozmiar": "x"}]
@@ -906,7 +918,7 @@ mod testy {
         assert_eq!(wpis2, wpis);
         assert!(logi2.is_empty());
         assert!(pobieracz2.pobrania.is_empty());
-        assert_eq!(pobieracz2.postepy, vec![(506, "matcha-pl".to_owned())]);
+        assert_eq!(pobieracz2.postepy, vec![(616, "matcha-pl".to_owned())]);
     }
 
     #[test]
