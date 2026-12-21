@@ -288,7 +288,7 @@ fn mapa(py: Python<'_>) -> PyResult<Py<PyAny>> {
     mapa_module(py)
 }
 
-fn funkcja_skarbiec(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+fn funkcja_skarbiec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     if let Some(f) = SKARBIEC_FN.get(py) {
         return Ok(f.bind(py).clone());
     }
@@ -560,13 +560,13 @@ impl Wiedza for SilnikPy {
     fn notatka_mapy(&self, tekst: &str, tytul: &str) -> Result<String, BladWywolania> {
         z_py(Python::attach(|py| {
             let m = mapa_module(py)?;
-            let gen = PyDict::new(py);
+            let generowane = PyDict::new(py);
             let kw = PyDict::new(py);
             kw.set_item("tytul", tytul)?;
             let wynik = m
                 .bind(py)
                 .getattr("notatka")?
-                .call((tekst, py.None(), gen), Some(&kw))?;
+                .call((tekst, py.None(), generowane), Some(&kw))?;
             wynik.extract::<String>()
         }))
     }
@@ -1249,7 +1249,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     let puste = py.get_type::<PyTuple>().call0()?.into_any();
     let lista_typ = py.import("builtins")?.getattr("list")?;
-    let mut pola: Vec<Bound<'_, PyAny>> = Vec::new();
+    let mut pola = Vec::new();
     pola.push(pole_dataclass(py, "katalog", "Path", None, None)?);
     pola.push(pole_dataclass(py, "stan", "Path", None, None)?);
     pola.push(pole_dataclass(py, "pomin", "tuple[str, ...]", Some(puste.clone()), None)?);

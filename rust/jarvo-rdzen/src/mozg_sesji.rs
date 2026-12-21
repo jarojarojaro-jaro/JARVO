@@ -216,10 +216,6 @@ fn element<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     }
 }
 
-/// `str(v)` dla wartości JSON.
-fn fstring(v: &Value) -> String {
-    tekst_pythona(v)
-}
 
 /// `str(v or "")`: pusta wartość dla fałszywych, inaczej `str(v)`.
 fn str_or_empty(v: Option<&Value>) -> String {
@@ -405,7 +401,7 @@ pub fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
     let nazwa_tekst = nazwa.to_string_lossy();
     let tmp_nazwa = format!(".{}.{}.tmp", nazwa_tekst, std::process::id());
     let tmp = zlacz_pathlib(&katalog, Path::new(&tmp_nazwa));
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
+    zapisz_tekst_lf(&tmp, tekst)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -441,6 +437,7 @@ fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
     (y as i32, m as u32, d as u32)
 }
 
+#[cfg(windows)]
 fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - i64::from(miesiac <= 2);
     let era = if y >= 0 { y } else { y - 399 }.div_euclid(400);
@@ -451,6 +448,7 @@ fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
+#[cfg(windows)]
 fn czas_z_systemtime(st: &CzasLokalny) -> i64 {
     let dni = dni_z_cywilu(st.rok, st.miesiac, st.dzien);
     dni * 86_400 + i64::from(st.godzina) * 3600 + i64::from(st.minuta) * 60 + i64::from(st.sekunda)
@@ -689,7 +687,9 @@ fn pisz_json(
                 }
                 pisz_napis_json(k, ensure_ascii, out);
                 out.push_str(": ");
-                pisz_json(&mapa[*k], ensure_ascii, sort_keys, indent, poziom + 1, out);
+                if let Some(wartosc) = mapa.get(k.as_str()) {
+                    pisz_json(wartosc, ensure_ascii, sort_keys, indent, poziom + 1, out);
+                }
             }
             if let Some(ind) = indent {
                 out.push('\n');
@@ -1203,7 +1203,7 @@ pub fn igla(klucz: &str) -> String {
     klucz.strip_prefix("status/").unwrap_or(klucz).to_owned()
 }
 
-fn klucz_sortowania(p: &Path) -> Vec<String> {
+fn klucz_sortowania(p: &PathBuf) -> Vec<String> {
     p.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect()
@@ -1745,7 +1745,7 @@ pub fn sprawdz_linki<E: From<Blad>>(
         return Ok(Value::Object(Map::new()));
     }
     let _blokada = zablokuj(cfg, &mut *przerwanie)?;
-    Ok(sprawdz_linki_wewnatrz(cfg, wiadomosci, odpowiedz)?)
+    sprawdz_linki_wewnatrz(cfg, wiadomosci, odpowiedz).map_err(E::from)
 }
 
 fn json_napis_z_quoted(group: &str) -> Option<String> {
@@ -2362,14 +2362,14 @@ pub fn szukaj<W: Wiedza>(
         Ok(s.split_once('/').map_or(s, |(f, _)| f).to_owned())
     };
     let mut out = wycinek_do(&kolejne, cfg.notatek);
-    if !cfg.pierwszenstwo.is_empty()
-        && !out
-            .iter()
-            .map(|t| folder(t))
-            .collect::<Result<Vec<_>, _>>()?
-            .iter()
-            .any(|f| cfg.pierwszenstwo.contains(f))
-    {
+    let mut ma_pierwszenstwo = false;
+    for t in &out {
+        if cfg.pierwszenstwo.contains(&folder(t)?) {
+            ma_pierwszenstwo = true;
+            break;
+        }
+    }
+    if !cfg.pierwszenstwo.is_empty() && !ma_pierwszenstwo {
         let reszta = wycinek_od(&kolejne, cfg.notatek);
         for t in reszta {
             if cfg.pierwszenstwo.contains(&folder(&t)?) {
@@ -2937,20 +2937,19 @@ pub fn stan<W: Wiedza>(w: &W, cfg: &Konfig) -> Result<Value, W::Blad> {
         let linie: Vec<&str> = linie_pythona(&tekst);
         if let Some(ostatnia) = linie.last()
             && let Ok(dane) = serde_json::from_str::<Value>(ostatnia)
+            && prawdziwa(&dane)
         {
-            if prawdziwa(&dane) {
-                if !matches!(dane, Value::Object(_)) {
-                    return Err(W::Blad::from(attr_get(&dane)));
-                }
-                let mut m = Map::new();
-                for klucz in ["data", "kanal", "ms", "znakow", "silnik", "notatki"] {
-                    m.insert(
-                        klucz.to_owned(),
-                        pobierz(&dane, klucz)?.cloned().unwrap_or(Value::Null),
-                    );
-                }
-                ostatnie = Value::Object(m);
+            if !matches!(dane, Value::Object(_)) {
+                return Err(W::Blad::from(attr_get(&dane)));
             }
+            let mut m = Map::new();
+            for klucz in ["data", "kanal", "ms", "znakow", "silnik", "notatki"] {
+                m.insert(
+                    klucz.to_owned(),
+                    pobierz(&dane, klucz)?.cloned().unwrap_or(Value::Null),
+                );
+            }
+            ostatnie = Value::Object(m);
         }
     }
     let czek = czekajace(cfg);
@@ -3585,9 +3584,10 @@ mod testy {
             sciezka(Some(&json!("plik/a.md")), Some(baza)).unwrap(),
             Some(baza.join("plik").join("a.md"))
         );
+        let absolut = if cfg!(windows) { "C:/x/a.md" } else { "/x/a.md" };
         assert_eq!(
-            sciezka(Some(&json!("/x/a.md")), Some(baza)).unwrap(),
-            Some(PathBuf::from("/x/a.md"))
+            sciezka(Some(&json!(absolut)), Some(baza)).unwrap(),
+            Some(system::pathlib(Path::new(absolut).as_os_str()))
         );
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("wiki");
@@ -3690,8 +3690,9 @@ mod testy {
         assert_eq!(nr, 3);
         assert_eq!(line, "link https://example.com/a tutaj");
         assert!(gdzie_link(&cfg, &klucz, None, line.as_str()).unwrap().is_none());
-        zmien_wiersz(&cfg, idx, Some("| x | y | z | Nic dla nas | – | – |")).unwrap();
-        assert_eq!(wiersz_rejestru(&cfg, &klucz).unwrap().unwrap().1, "| x | y | z | Nic dla nas | – | – |");
+        let nowy = "| https://example.com/a | 2026-11-17 | – | Nic dla nas | – | – |";
+        zmien_wiersz(&cfg, idx, Some(nowy)).unwrap();
+        assert_eq!(wiersz_rejestru(&cfg, &klucz).unwrap().unwrap().1, nowy);
         zmien_wiersz(&cfg, idx, None).unwrap();
         assert!(wiersz_rejestru(&cfg, &klucz).unwrap().is_none());
         let cfg2 = cfg_z(&t, &katalog, json!({"zrodla": null}));
