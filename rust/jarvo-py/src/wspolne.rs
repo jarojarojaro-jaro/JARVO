@@ -41,6 +41,13 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::NodeFloty => crate::infra_node_floty::BladNodeFloty::new_err(tekst),
+            Rodzaj::SystemExit => pyo3::exceptions::PySystemExit::new_err(tekst),
+            Rodzaj::Sqlite => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteBaza => wyjatek_biblioteki(py, "sqlite3", "DatabaseError", tekst),
+            Rodzaj::SqliteIntegralnosc => wyjatek_biblioteki(py, "sqlite3", "IntegrityError", tekst),
+            Rodzaj::WyjscieKod => pyo3::exceptions::PySystemExit::new_err(tekst.parse::<i32>().unwrap_or(1)),
+            Rodzaj::Timeout => crate::shared_graf_kodu::wyjatek_timeout(py, tekst),
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
             Rodzaj::PlikIstnieje => PyFileExistsError::new_err(tekst),

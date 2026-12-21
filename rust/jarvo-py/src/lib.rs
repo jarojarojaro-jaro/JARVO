@@ -5,12 +5,22 @@ use pyo3::prelude::*;
 
 mod chrome;
 mod hermes;
+mod infra_jarvo_tts_pl;
+mod infra_node_floty;
+mod infra_okna;
+mod infra_zasady;
 mod manifest;
 mod manimgx;
 mod mozg_sesji;
 mod pobieracz;
 mod przenosne;
 mod sciezki;
+mod scripts_atrapa_modelu;
+mod scripts_jarvo_link;
+mod scripts_odcisk;
+mod scripts_odswiez_prompt;
+mod scripts_prune_skills;
+mod shared_graf_kodu;
 mod sprzatanie_kart;
 mod srodowisko;
 mod straz_omp;
@@ -35,5 +45,50 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "venvy", venvy::OPIS, venvy::wypelnij)?;
     wspolne::podmodul(m, "hermes", hermes::OPIS, hermes::wypelnij)?;
     wspolne::podmodul(m, "sprzatanie_kart", sprzatanie_kart::OPIS, sprzatanie_kart::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "infra_jarvo_tts_pl",
+        infra_jarvo_tts_pl::OPIS,
+        infra_jarvo_tts_pl::wypelnij,
+    )?;
+    wspolne::podmodul(m, "infra_okna", infra_okna::OPIS, infra_okna::wypelnij)?;
+    wspolne::podmodul(m, "infra_zasady", infra_zasady::OPIS, infra_zasady::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "infra_node_floty",
+        infra_node_floty::OPIS,
+        infra_node_floty::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "scripts_atrapa_modelu",
+        scripts_atrapa_modelu::OPIS,
+        scripts_atrapa_modelu::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "scripts_jarvo_link",
+        scripts_jarvo_link::OPIS,
+        scripts_jarvo_link::wypelnij,
+    )?;
+    wspolne::podmodul(m, "scripts_odcisk", scripts_odcisk::OPIS, scripts_odcisk::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "scripts_odswiez_prompt",
+        scripts_odswiez_prompt::OPIS,
+        scripts_odswiez_prompt::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "scripts_prune_skills",
+        scripts_prune_skills::OPIS,
+        scripts_prune_skills::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "shared_graf_kodu",
+        shared_graf_kodu::OPIS,
+        shared_graf_kodu::wypelnij,
+    )?;
     Ok(())
 }

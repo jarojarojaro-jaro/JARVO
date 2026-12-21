@@ -66,3 +66,14 @@ cargo fmt --check
 ```
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
+
+* `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
+* `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
+* `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
+* `infra/node/node_floty.py`: `jarvo.jarvo_rdzen.infra_node_floty`.
+* `scripts/atrapa_modelu.py`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
+* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link`.
+* `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
+* `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
+* `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
+* `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
