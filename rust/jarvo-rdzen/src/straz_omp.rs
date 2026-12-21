@@ -1360,7 +1360,7 @@ mod testy {
         assert!(zyje(ja));
         assert!(!zyje(999_999_999));
         let mut sygnaly = Vec::new();
-        let wynik = zamknij(
+        let wynik: Result<Vec<i64>, ()> = zamknij(
             &[999_999_999],
             0.0,
             &mut |pid, sygnal| {
@@ -1368,9 +1368,8 @@ mod testy {
                 Ok(())
             },
             &mut || Ok(()),
-        )
-        .unwrap();
-        assert_eq!(wynik, vec![999_999_999]);
+        );
+        assert_eq!(wynik.unwrap(), vec![999_999_999]);
         assert_eq!(sygnaly, vec![(999_999_999, Sygnal::Term)]);
         let przerwane: Result<Vec<i64>, &str> = zamknij(&[], 0.0, &mut |_, _| Ok(()), &mut || Err("przerwano"));
         assert_eq!(przerwane, Err("przerwano"));
