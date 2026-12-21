@@ -817,7 +817,6 @@ pub fn cofnij<E: From<Blad>>(
     Ok(raport)
 }
 
-
 /// Cofa jeden wpis dziennika.
 pub fn cofnij_jeden<E: From<Blad>>(
     u: &Uklad,
@@ -1349,7 +1348,13 @@ fn czas_iso() -> String {
         let (st, offset) = lokalny_czas_windows();
         return format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
-            st.0, st.1, st.2, st.3, st.4, st.5, format_offset(offset)
+            st.0,
+            st.1,
+            st.2,
+            st.3,
+            st.4,
+            st.5,
+            format_offset(offset)
         );
     }
     czas_iso_utc()
@@ -1511,14 +1516,24 @@ pub fn rejestr_czytaj(klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>,
         let mut bufor = vec![0u8; dlugosc as usize];
         // SAFETY: bufor ma rozmiar podany przez poprzednie wywołanie.
         let kod = unsafe {
-            RegQueryValueExW(hkey, n.as_ptr(), std::ptr::null(), &mut typ, bufor.as_mut_ptr(), &mut dlugosc)
+            RegQueryValueExW(
+                hkey,
+                n.as_ptr(),
+                std::ptr::null(),
+                &mut typ,
+                bufor.as_mut_ptr(),
+                &mut dlugosc,
+            )
         };
         // SAFETY: zamykamy uchwyt otwarty powyżej.
         unsafe { RegCloseKey(hkey) };
         if kod != ERROR_SUCCESS {
             return Err(blad_rejestru(kod, klucz, nazwa));
         }
-        let jednostki: Vec<u16> = bufor.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let jednostki: Vec<u16> = bufor
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         let koniec = jednostki.iter().position(|&x| x == 0).unwrap_or(jednostki.len());
         Ok(Some((String::from_utf16_lossy(&jednostki[..koniec]), typ as i64)))
     }
@@ -1672,10 +1687,7 @@ fn szeroki(s: &str) -> Vec<u16> {
 fn blad_rejestru(kod: u32, klucz: &str, nazwa: &str) -> Blad {
     Blad::komunikat(
         Rodzaj::System,
-        format!(
-            "HKCU\\{klucz}\\{nazwa}: {}",
-            system::opis_bledu(kod as i32)
-        ),
+        format!("HKCU\\{klucz}\\{nazwa}: {}", system::opis_bledu(kod as i32)),
     )
 }
 
@@ -1877,16 +1889,7 @@ mod testy {
             Ok(())
         };
         let mut na_opis = |e: &Blad| Some(format!("Blad: {e}"));
-        let raport = cofnij::<Blad>(
-            &u,
-            &mut wykonaj,
-            None,
-            None,
-            Some(&mut log),
-            &mut na_opis,
-            &mut p,
-        )
-        .unwrap();
+        let raport = cofnij::<Blad>(&u, &mut wykonaj, None, None, Some(&mut log), &mut na_opis, &mut p).unwrap();
         assert_eq!(raport.len(), 1);
         assert_eq!(raport[0]["wynik"], "cofniete");
         assert_eq!(fs::read(&rc).unwrap(), b"export A=1\r\nalias ll='ls -l'\n");
@@ -1901,7 +1904,11 @@ mod testy {
         assert_eq!(uruchom_domyslnie(&brak, 5.0, &mut p).unwrap().0, 127);
         #[cfg(unix)]
         {
-            let argv = vec!["sh".into(), "-c".into(), "printf 'zażółć'; printf 'E' >&2; exit 3".into()];
+            let argv = vec![
+                "sh".into(),
+                "-c".into(),
+                "printf 'zażółć'; printf 'E' >&2; exit 3".into(),
+            ];
             let (kod, wyj) = uruchom_domyslnie(&argv, 5.0, &mut p).unwrap();
             assert_eq!(kod, 3);
             assert!(wyj.contains("zażółć") && wyj.contains('E'));

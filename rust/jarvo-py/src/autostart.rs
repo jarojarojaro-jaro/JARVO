@@ -88,7 +88,9 @@ fn zmienne_arg(zmienne: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<(Strin
 }
 
 fn argv_py(argv: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    argv.try_iter()?.map(|a| napis_py_do_rdzen(a?.str()?.as_any())).collect()
+    argv.try_iter()?
+        .map(|a| napis_py_do_rdzen(a?.str()?.as_any()))
+        .collect()
 }
 
 fn katalog_arg(katalog: Option<&Bound<'_, PyAny>>) -> PyResult<Option<std::path::PathBuf>> {
@@ -178,7 +180,7 @@ fn system_biezacy(py: Python<'_>) -> PyResult<String> {
 
 #[pyfunction]
 #[pyo3(signature = (u, env=None))]
-fn _przyrostek(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
+fn przyrostek(py: Python<'_>, u: &Bound<'_, PyAny>, env: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let u = uklad_z(u)?;
     let env = env_mapa(py, env)?;
     py_wynik(py, rdzen::przyrostek(&u, &env))
@@ -238,32 +240,32 @@ fn zmienne_uslugi<'py>(
 }
 
 #[pyfunction]
-fn _schtasks() -> String {
+fn schtasks() -> String {
     rdzen::schtasks()
 }
 
 #[pyfunction]
-fn _systemctl() -> String {
+fn systemctl() -> String {
     rdzen::systemctl()
 }
 
 #[pyfunction]
-fn _sid(py: Python<'_>) -> PyResult<String> {
+fn sid(py: Python<'_>) -> PyResult<String> {
     py_wynik(py, rdzen::sid())
 }
 
 #[pyfunction]
-fn _uzytkownik_windows(py: Python<'_>) -> PyResult<String> {
+fn uzytkownik_windows(py: Python<'_>) -> PyResult<String> {
     py_wynik(py, rdzen::uzytkownik_windows())
 }
 
 #[pyfunction]
-fn _uzytkownik_posix(py: Python<'_>) -> PyResult<String> {
+fn uzytkownik_posix(py: Python<'_>) -> PyResult<String> {
     py_wynik(py, rdzen::uzytkownik_posix())
 }
 
 #[pyfunction]
-fn _uid() -> i64 {
+fn uid() -> i64 {
     rdzen::uid()
 }
 
@@ -279,12 +281,15 @@ fn xml_zadania<'py>(
     let lista = argv_py(argv)?;
     let uzytkownik = napis_py_do_rdzen(uzytkownik.str()?.as_any())?;
     let katalog = katalog_arg(katalog)?;
-    let dane = py_wynik(py, rdzen::xml_zadania(&lista, &uzytkownik, katalog.as_deref(), zapasowe))?;
+    let dane = py_wynik(
+        py,
+        rdzen::xml_zadania(&lista, &uzytkownik, katalog.as_deref(), zapasowe),
+    )?;
     Ok(PyBytes::new(py, &dane))
 }
 
 #[pyfunction]
-fn _czytaj_xml<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn czytaj_xml<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let tekst = napis_py_do_rdzen(tekst.str()?.as_any())?;
     z_json_zmiany(py, &rdzen::czytaj_xml(&tekst))
 }
@@ -306,8 +311,7 @@ fn plist_agenta<'py>(
 }
 
 #[pyfunction]
-fn _wylaczony_w_launchd(
-    py: Python<'_>,
+fn wylaczony_w_launchd(
     wykonaj: Py<PyAny>,
     domena: &Bound<'_, PyAny>,
     etykieta: &Bound<'_, PyAny>,
@@ -369,7 +373,11 @@ fn wlacz<'py>(
                 .map_err(BladWywolania)
         })
     };
-    let kto = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let uid = if s == "macos" { rdzen::uid() } else { 0 };
     let przerwa = if s == "macos" {
         przerwa_modul(py)?
@@ -428,7 +436,11 @@ fn wylacz<'py>(
                 .map_err(BladWywolania)
         })
     };
-    let kto = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let uid = if s == "macos" { rdzen::uid() } else { 0 };
     let log_opt_cb: Option<&mut rdzen::Log<'_, BladWywolania>> = if log_on { Some(&mut log_cb) } else { None };
     let wynik = rdzen::wylacz::<BladWywolania>(
@@ -463,7 +475,11 @@ fn stan<'py>(
     let env = env_mapa(py, env)?;
     let dom = dom_arg(dom)?;
     let rejestr = rejestr_wrap(py, rejestr)?;
-    let kto_w = if s == "windows" { kto_windows(py)? } else { String::new() };
+    let kto_w = if s == "windows" {
+        kto_windows(py)?
+    } else {
+        String::new()
+    };
     let kto_p = if s == "linux" { kto_posix(py)? } else { String::new() };
     let uid = if s == "macos" { rdzen::uid() } else { 0 };
     let wynik = rdzen::stan::<BladWywolania>(
@@ -521,21 +537,21 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("BladAutostartu", py.get_type::<BladAutostartu>())?;
     m.add_function(wrap_pyfunction!(system_biezacy, m)?)?;
-    m.add_function(wrap_pyfunction!(_przyrostek, m)?)?;
+    m.add_function(wrap_pyfunction!(przyrostek, m)?)?;
     m.add_function(wrap_pyfunction!(nazwa_zadania, m)?)?;
     m.add_function(wrap_pyfunction!(etykieta_agenta, m)?)?;
     m.add_function(wrap_pyfunction!(nazwa_jednostki, m)?)?;
     m.add_function(wrap_pyfunction!(zmienne_uslugi, m)?)?;
-    m.add_function(wrap_pyfunction!(_schtasks, m)?)?;
-    m.add_function(wrap_pyfunction!(_systemctl, m)?)?;
-    m.add_function(wrap_pyfunction!(_sid, m)?)?;
-    m.add_function(wrap_pyfunction!(_uzytkownik_windows, m)?)?;
-    m.add_function(wrap_pyfunction!(_uzytkownik_posix, m)?)?;
-    m.add_function(wrap_pyfunction!(_uid, m)?)?;
+    m.add_function(wrap_pyfunction!(schtasks, m)?)?;
+    m.add_function(wrap_pyfunction!(systemctl, m)?)?;
+    m.add_function(wrap_pyfunction!(sid, m)?)?;
+    m.add_function(wrap_pyfunction!(uzytkownik_windows, m)?)?;
+    m.add_function(wrap_pyfunction!(uzytkownik_posix, m)?)?;
+    m.add_function(wrap_pyfunction!(uid, m)?)?;
     m.add_function(wrap_pyfunction!(xml_zadania, m)?)?;
-    m.add_function(wrap_pyfunction!(_czytaj_xml, m)?)?;
+    m.add_function(wrap_pyfunction!(czytaj_xml, m)?)?;
     m.add_function(wrap_pyfunction!(plist_agenta, m)?)?;
-    m.add_function(wrap_pyfunction!(_wylaczony_w_launchd, m)?)?;
+    m.add_function(wrap_pyfunction!(wylaczony_w_launchd, m)?)?;
     m.add_function(wrap_pyfunction!(jednostka_systemd, m)?)?;
     m.add_function(wrap_pyfunction!(wlacz, m)?)?;
     m.add_function(wrap_pyfunction!(wylacz, m)?)?;

@@ -2784,8 +2784,18 @@ mod testy {
             }
         );
         assert_eq!(system_wybierz(None).unwrap(), s);
-        assert!(system_wybierz(Some("plan9")).unwrap_err().to_string().contains("znane są"));
-        assert!(sprawdz_argv(&[], "linux").unwrap_err().to_string().contains("puste polecenie"));
+        assert!(
+            system_wybierz(Some("plan9"))
+                .unwrap_err()
+                .to_string()
+                .contains("znane są")
+        );
+        assert!(
+            sprawdz_argv(&[], "linux")
+                .unwrap_err()
+                .to_string()
+                .contains("puste polecenie")
+        );
         assert!(
             sprawdz_argv(&["python3".into()], "linux")
                 .unwrap_err()
@@ -2822,8 +2832,14 @@ mod testy {
         let nazwa = nazwa_zadania(&proba, &puste, SID).unwrap();
         assert!(nazwa.starts_with(&format!("Jarvo-{SID}-")));
         let skrot = nazwa.rsplit('-').next().unwrap();
-        assert_eq!(etykieta_agenta(&proba, &puste).unwrap(), format!("pl.jarvo.nadzorca-{skrot}"));
-        assert_eq!(nazwa_jednostki(&proba, &puste).unwrap(), format!("jarvo-{skrot}.service"));
+        assert_eq!(
+            etykieta_agenta(&proba, &puste).unwrap(),
+            format!("pl.jarvo.nadzorca-{skrot}")
+        );
+        assert_eq!(
+            nazwa_jednostki(&proba, &puste).unwrap(),
+            format!("jarvo-{skrot}.service")
+        );
         assert_eq!(konto_w_nazwie(SID).unwrap(), SID);
         let konto = konto_w_nazwie("DOM\\Michał Żółć").unwrap();
         assert!(konto.starts_with("DOM-Micha-"));
@@ -2919,10 +2935,10 @@ mod testy {
             "serwis".to_owned(),
         ];
         let dane = plist_agenta(&argv, &u, ETYKIETA, None).unwrap();
+        assert_eq!(plist_label(&dane).as_deref(), Some(ETYKIETA));
         let xml = String::from_utf8(dane).unwrap();
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(xml.contains("<key>Label</key>") && xml.contains("<string>pl.jarvo.nadzorca</string>"));
-        assert_eq!(plist_label(&dane).as_deref(), Some(ETYKIETA));
         assert!(xml.contains("<key>RunAtLoad</key>\n\t<true/>"));
         assert!(!xml.contains("EnvironmentVariables"));
         let zle = vec![("ZŁA NAZWA".to_owned(), "x".to_owned())];
@@ -2930,7 +2946,11 @@ mod testy {
         assert!(plist_agenta(&["python3".into()], &u, ETYKIETA, None).is_err());
         assert_eq!(
             plik_agenta(Some(&t.sciezka().join("dom")), ETYKIETA).unwrap(),
-            t.sciezka().join("dom").join("Library").join("LaunchAgents").join("pl.jarvo.nadzorca.plist")
+            t.sciezka()
+                .join("dom")
+                .join("Library")
+                .join("LaunchAgents")
+                .join("pl.jarvo.nadzorca.plist")
         );
         let jednostka = jednostka_systemd(&argv, &u, None).unwrap();
         assert!(jednostka.starts_with(&format!("# {ZNACZNIK}")));

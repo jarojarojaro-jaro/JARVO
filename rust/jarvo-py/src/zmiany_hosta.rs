@@ -5,7 +5,7 @@ use std::io;
 use jarvo_rdzen::zmiany_hosta as rdzen;
 use pyo3::exceptions::{PyException, PyIndexError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -39,7 +39,11 @@ pub(crate) fn napis_py_do_rdzen(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(cow) = s.to_cow() {
         return Ok(cow.into_owned());
     }
-    Ok(rdzen::napis_z_wtf8(s.call_method1("encode", ("utf-8", "surrogatepass"))?.cast::<PyBytes>()?.as_bytes()))
+    Ok(rdzen::napis_z_wtf8(
+        s.call_method1("encode", ("utf-8", "surrogatepass"))?
+            .cast::<PyBytes>()?
+            .as_bytes(),
+    ))
 }
 
 /// Napis rdzenia do Pythona (samotne surrogaty wracają).
@@ -51,88 +55,80 @@ pub(crate) fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound
 }
 
 pub(crate) fn bajty_arg(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
-    if let Ok(b) = obj.cast::<PyBytes>() {
-        return Ok(b.as_bytes().to_vec());
-    }
-    obj.cast::<PyByteArray>().map(|b| b.to_vec()).map_err(|_| PyTypeError::new_err("a bytes-like object is required"))
+    obj.cast::<PyBytes>()
+        .map(|b| b.as_bytes().to_vec())
+        .map_err(|_| PyTypeError::new_err("a bytes-like object is required"))
 }
 
 pub(crate) fn tresc_bajty(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(s.call_method1("encode", ("utf-8",))?.cast::<PyBytes>()?.as_bytes().to_vec());
+        let b = s.call_method1("encode", ("utf-8",))?;
+        return Ok(b.cast::<PyBytes>()?.as_bytes().to_vec());
     }
     bajty_arg(obj)
 }
 
 /// JSON z wartości rdzenia do Pythona, z samotnymi surrogatami.
 pub(crate) fn z_json_zmiany<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match v {
-        Value::String(s) => napis_rdzen_do_py(py, s)?,
+    match v {
+        Value::String(s) => napis_rdzen_do_py(py, s),
         Value::Array(lista) => {
-            let elementy: Vec<Bound<'py, PyAny>> = lista
+            let elementy = lista
                 .iter()
                 .map(|x| z_json_zmiany(py, x))
                 .collect::<PyResult<Vec<_>>>()?;
-            PyList::new(py, elementy)?.into_any()
+            Ok(PyList::new(py, elementy)?.into_any())
         }
         Value::Object(mapa) => {
             let slownik = PyDict::new(py);
             for (k, x) in mapa {
                 slownik.set_item(napis_rdzen_do_py(py, k)?, z_json_zmiany(py, x)?)?;
             }
-            slownik.into_any()
+            Ok(slownik.into_any())
         }
-        _ => z_json(py, v)?,
-    })
+        _ => z_json(py, v),
+    }
 }
 
 /// Wartość Pythona jako JSON dla szczegółów wpisu (Path -> str, krotki -> listy).
-pub(crate) fn py_do_json(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.is_instance_of::<PyBool>() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
+pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(s) = obj.cast::<PyString>() {
         return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));
     }
     if let Ok(i) = obj.extract::<i64>() {
         return Ok(Value::Number(i.into()));
     }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
     if let Ok(d) = obj.cast::<PyDict>() {
         let mut mapa = Map::new();
         for (k, v) in d.iter() {
-            mapa.insert(napis_py_do_rdzen(k.str()?.as_any())?, py_do_json(py, &v)?);
+            mapa.insert(napis_py_do_rdzen(k.str()?.as_any())?, py_do_json(&v)?);
         }
         return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let lista = obj.try_iter()?.map(|x| py_do_json(py, &x?)).collect::<PyResult<Vec<_>>>()?;
-        return Ok(Value::Array(lista));
     }
     if obj.hasattr("__fspath__")? {
         return Ok(Value::String(napis_py_do_rdzen(obj.str()?.as_any())?));
     }
     let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
-    Err(PyTypeError::new_err(format!("dziennik zmian hosta: wartości {nazwa} nie zapiszę jako JSON")))
+    Err(PyTypeError::new_err(format!(
+        "dziennik zmian hosta: wartości {nazwa} nie zapiszę jako JSON"
+    )))
 }
 
 pub(crate) fn wykonaj_z_py(obiekt: &Py<PyAny>, argv: &[String]) -> Result<(i32, String), BladWywolania> {
     Python::attach(|py| {
-        let lista = PyList::new(
-            py,
-            argv.iter()
-                .map(|s| napis_rdzen_do_py(py, s))
-                .collect::<PyResult<Vec<_>>>()
-                .map_err(BladWywolania)?,
-        )
-        .map_err(BladWywolania)?;
-        let wynik = obiekt.bind(py).call1((lista,)).map_err(BladWywolania)?;
-        let kod = wynik.get_item(0).map_err(BladWywolania)?.extract::<i32>().map_err(BladWywolania)?;
+        let lista = argv
+            .iter()
+            .map(|s| napis_rdzen_do_py(py, s))
+            .collect::<PyResult<Vec<_>>>()
+            .map_err(BladWywolania)?;
+        let lista = PyList::new(py, lista).map_err(BladWywolania)?;
+        let wynik = obiekt.call1(py, (lista,)).map_err(BladWywolania)?;
+        let wynik = wynik.bind(py);
+        let kod = wynik
+            .get_item(0)
+            .map_err(BladWywolania)?
+            .extract::<i32>()
+            .map_err(BladWywolania)?;
         let wyj = napis_py_do_rdzen(&wynik.get_item(1).map_err(BladWywolania)?).map_err(BladWywolania)?;
         Ok((kod, wyj))
     })
@@ -145,12 +141,20 @@ pub(crate) struct RejestrPy {
 impl rdzen::Rejestr<BladWywolania> for RejestrPy {
     fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, BladWywolania> {
         Python::attach(|py| {
-            let w = self.obiekt.bind(py).call_method1("czytaj", (klucz, nazwa)).map_err(BladWywolania)?;
-            if w.is_none() {
+            let w = self
+                .obiekt
+                .call_method1(py, "czytaj", (klucz, nazwa))
+                .map_err(BladWywolania)?;
+            if w.is_none(py) {
                 return Ok(None);
             }
+            let w = w.bind(py);
             let wartosc = napis_py_do_rdzen(&w.get_item(0).map_err(BladWywolania)?).map_err(BladWywolania)?;
-            let typ = w.get_item(1).map_err(BladWywolania)?.extract::<i64>().map_err(BladWywolania)?;
+            let typ = w
+                .get_item(1)
+                .map_err(BladWywolania)?
+                .extract::<i64>()
+                .map_err(BladWywolania)?;
             Ok(Some((wartosc, typ)))
         })
     }
@@ -158,8 +162,7 @@ impl rdzen::Rejestr<BladWywolania> for RejestrPy {
     fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), BladWywolania> {
         Python::attach(|py| {
             self.obiekt
-                .bind(py)
-                .call_method1("zapisz", (klucz, nazwa, wartosc, typ))
+                .call_method1(py, "zapisz", (klucz, nazwa, wartosc, typ))
                 .map(|_| ())
                 .map_err(BladWywolania)
         })
@@ -168,8 +171,7 @@ impl rdzen::Rejestr<BladWywolania> for RejestrPy {
     fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), BladWywolania> {
         Python::attach(|py| {
             self.obiekt
-                .bind(py)
-                .call_method1("usun", (klucz, nazwa))
+                .call_method1(py, "usun", (klucz, nazwa))
                 .map(|_| ())
                 .map_err(BladWywolania)
         })
@@ -178,8 +180,7 @@ impl rdzen::Rejestr<BladWywolania> for RejestrPy {
     fn oglos(&self) -> Result<(), BladWywolania> {
         Python::attach(|py| {
             self.obiekt
-                .bind(py)
-                .call_method0("oglos")
+                .call_method1(py, "oglos", ())
                 .map(|_| ())
                 .map_err(BladWywolania)
         })
@@ -203,11 +204,7 @@ pub(crate) fn rejestr_z(
     {
         return Ok(Some(r.clone().unbind()));
     }
-    if wymagaj {
-        Ok(Some(domyslny_rejestr(py)?))
-    } else {
-        Ok(None)
-    }
+    Ok(if wymagaj { Some(domyslny_rejestr(py)?) } else { None })
 }
 
 macro_rules! z_przerwaniem {
@@ -234,7 +231,7 @@ macro_rules! z_przerwaniem {
 
 /// Wyjście programu jako tekst (najpierw ścisłe UTF-8, na Windows strony OEM i ANSI).
 #[pyfunction]
-fn _dekoduj(dane: &Bound<'_, PyAny>) -> PyResult<String> {
+fn dekoduj(dane: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(rdzen::dekoduj(&bajty_arg(dane)?))
 }
 
@@ -277,7 +274,7 @@ fn sciezka<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
 
 /// SHA-256 danych (napisu w UTF-8 albo bajtów).
 #[pyfunction]
-fn _sha(dane: &Bound<'_, PyAny>) -> PyResult<String> {
+fn sha(dane: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(rdzen::sha_bajtow(&tresc_bajty(dane)?))
 }
 
@@ -305,7 +302,7 @@ fn dopisz<'py>(
     let u = uklad_z(u)?;
     let rodzaj = napis_py_do_rdzen(rodzaj.str()?.as_any())?;
     let szczegoly = match szczegoly {
-        Some(d) => py_do_json(py, d.as_any())?,
+        Some(d) => py_do_json(d.as_any())?,
         None => Value::Object(Map::new()),
     };
     let wynik = z_przerwaniem!(py, |cb| rdzen::dopisz::<BladWywolania>(&u, &rodzaj, szczegoly, cb))?;
@@ -324,7 +321,7 @@ fn zapomnij(
     let u = uklad_z(u)?;
     let rodzaj = napis_py_do_rdzen(rodzaj.str()?.as_any())?;
     let szczegoly = match szczegoly {
-        Some(d) => py_do_json(py, d.as_any())?,
+        Some(d) => py_do_json(d.as_any())?,
         None => Value::Object(Map::new()),
     };
     z_przerwaniem!(py, |cb| rdzen::zapomnij::<BladWywolania>(&u, &rodzaj, szczegoly, cb))
@@ -342,14 +339,10 @@ fn cofnij<'py>(
     log: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
-    let rodzaje = match rodzaje {
-        Some(r) if !r.is_none() => Some(
-            r.try_iter()?
-                .map(|x| napis_py_do_rdzen(&x?))
-                .collect::<PyResult<Vec<_>>>()?,
-        ),
-        _ => None,
-    };
+    let rodzaje = rodzaje
+        .filter(|r| !r.is_none())
+        .map(|r| -> PyResult<_> { r.try_iter()?.map(|x| napis_py_do_rdzen(&x?)).collect() })
+        .transpose()?;
     let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let log_on = !log.is_none(py) && log.bind(py).is_truthy()?;
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
@@ -360,18 +353,19 @@ fn cofnij<'py>(
     };
     let mut na_opis = |e: &BladWywolania| -> Option<String> {
         Python::attach(|py| {
-            if !e.0.is_instance_of::<PyException>(py) {
-                return None;
-            }
             let v = e.0.value(py);
-            let nazwa = v
-                .get_type()
-                .name()
-                .ok()
-                .and_then(|s| napis_py_do_rdzen(s.as_any()).ok())
-                .unwrap_or_else(|| "Exception".to_owned());
-            let tekst = v.str().ok().and_then(|s| napis_py_do_rdzen(s.as_any()).ok()).unwrap_or_default();
-            Some(format!("{nazwa}: {tekst}"))
+            e.0.is_instance_of::<PyException>(py).then(|| {
+                let nazwa = v
+                    .get_type()
+                    .name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| "Exception".to_owned());
+                let tekst = v
+                    .str()
+                    .map(|s| napis_py_do_rdzen(s.as_any()).unwrap_or_default())
+                    .unwrap_or_default();
+                format!("{nazwa}: {tekst}")
+            })
         })
     };
     let log_opt: Option<&mut rdzen::Log<'_, BladWywolania>> = if log_on { Some(&mut log_cb) } else { None };
@@ -384,10 +378,7 @@ fn cofnij<'py>(
         &mut na_opis,
         cb,
     ))?;
-    let elementy: Vec<Bound<'py, PyAny>> = wynik
-        .iter()
-        .map(|w| z_json_zmiany(py, w))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elementy: Vec<Bound<'py, PyAny>> = wynik.iter().map(|w| z_json_zmiany(py, w)).collect::<PyResult<_>>()?;
     PyList::new(py, elementy)
 }
 
@@ -405,7 +396,9 @@ fn katalog_przed_zmiana<'py>(
         .try_iter()?
         .map(|d| napis_py_do_rdzen(&d?))
         .collect::<PyResult<Vec<_>>>()?;
-    let wynik = z_przerwaniem!(py, |cb| rdzen::katalog_przed_zmiana::<BladWywolania>(&u, &cel, &lista, cb))?;
+    let wynik = z_przerwaniem!(py, |cb| rdzen::katalog_przed_zmiana::<BladWywolania>(
+        &u, &cel, &lista, cb
+    ))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
 }
 
@@ -422,7 +415,9 @@ fn zapisz_plik(
     let u = uklad_z(u)?;
     let sciezka = sciezka_z(sciezka)?;
     let dane = tresc_bajty(tresc)?;
-    z_przerwaniem!(py, |cb| rdzen::zapisz_plik::<BladWywolania>(&u, &sciezka, &dane, tryb, cb))
+    z_przerwaniem!(py, |cb| rdzen::zapisz_plik::<BladWywolania>(
+        &u, &sciezka, &dane, tryb, cb
+    ))
 }
 
 /// Oznaczony blok w pliku startowym powłoki; true, gdy plik się zmienił.
@@ -438,12 +433,14 @@ fn dodaj_blok_rc(
     let u = uklad_z(u)?;
     let sciezka = sciezka_z(sciezka)?;
     let tresc = napis_py_do_rdzen(tresc.str()?.as_any())?;
-    z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(&u, &sciezka, &tresc, znacznik, cb))
+    z_przerwaniem!(py, |cb| rdzen::dodaj_blok_rc::<BladWywolania>(
+        &u, &sciezka, &tresc, znacznik, cb
+    ))
 }
 
 /// Klucz porównania wpisu PATH.
 #[pyfunction]
-fn _klucz_path<'py>(py: Python<'py>, wpis: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn klucz_path<'py>(py: Python<'py>, wpis: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let wpis = napis_py_do_rdzen(wpis.str()?.as_any())?;
     napis_rdzen_do_py(py, &rdzen::klucz_path(&wpis))
 }
@@ -459,9 +456,15 @@ fn dodaj_do_path(
 ) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let wartosc = napis_py_do_rdzen(katalog.str()?.as_any())?;
-    let r = rejestr_z(py, rejestr, true)?;
-    let rejestr_py = RejestrPy { obiekt: r.unwrap() };
-    z_przerwaniem!(py, |cb| rdzen::dodaj_do_path::<BladWywolania>(&u, &wartosc, &rejestr_py, cb))
+    let rejestr_py = RejestrPy {
+        obiekt: rejestr_z(py, rejestr, true)?.unwrap(),
+    };
+    z_przerwaniem!(py, |cb| rdzen::dodaj_do_path::<BladWywolania>(
+        &u,
+        &wartosc,
+        &rejestr_py,
+        cb
+    ))
 }
 
 /// Wartości w HKEY_CURRENT_USER przez rejestr Windows (tylko Windows).
@@ -500,10 +503,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("REG_SZ", rdzen::REG_SZ)?;
     m.add("REG_EXPAND_SZ", rdzen::REG_EXPAND_SZ)?;
     m.add("Rejestr", py.get_type::<Rejestr>())?;
-    m.add_function(wrap_pyfunction!(_dekoduj, m)?)?;
+    m.add_function(wrap_pyfunction!(dekoduj, m)?)?;
     m.add_function(wrap_pyfunction!(uruchom_domyslnie, m)?)?;
     m.add_function(wrap_pyfunction!(sciezka, m)?)?;
-    m.add_function(wrap_pyfunction!(_sha, m)?)?;
+    m.add_function(wrap_pyfunction!(sha, m)?)?;
     m.add_function(wrap_pyfunction!(wpisy, m)?)?;
     m.add_function(wrap_pyfunction!(dopisz, m)?)?;
     m.add_function(wrap_pyfunction!(zapomnij, m)?)?;
@@ -511,7 +514,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(katalog_przed_zmiana, m)?)?;
     m.add_function(wrap_pyfunction!(zapisz_plik, m)?)?;
     m.add_function(wrap_pyfunction!(dodaj_blok_rc, m)?)?;
-    m.add_function(wrap_pyfunction!(_klucz_path, m)?)?;
+    m.add_function(wrap_pyfunction!(klucz_path, m)?)?;
     m.add_function(wrap_pyfunction!(dodaj_do_path, m)?)?;
     Ok(())
 }
