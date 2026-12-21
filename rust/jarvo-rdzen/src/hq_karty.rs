@@ -538,7 +538,7 @@ pub fn sesja_przebiegu(
 }
 
 /// Ostatni krok z wiersza wiadomości asystenta: wywołanie narzędzia przez `etykieta` albo tekst.
-pub fn ostatni_krok_z_wiersza<E>(
+pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
     content: &Value,
     tool_calls: &Value,
     timestamp: &Value,
@@ -564,7 +564,7 @@ pub fn ostatni_krok_z_wiersza<E>(
 }
 
 /// Ostatni krok z wiersza wiadomości asystenta na już rozpakowanych `tool_calls` (jak `json.loads` w Pythonie).
-pub fn ostatni_krok_z_wartosci<E>(
+pub fn ostatni_krok_z_wartosci<E: From<Blad>>(
     content: &Value,
     wywolania: &Value,
     timestamp: &Value,
