@@ -2740,8 +2740,7 @@ def wypisz(tekst: str) -> None:
 def instaluj(u: Uklad, app: Path, *, autostart: bool = True, web_lokalnie: bool = False, start: bool = True,
              bez_path: bool = False, log: Callable[[str], None] = wypisz, otoczenie: Otoczenie | None = None,
              platforma: str | None = None) -> int:
-    """Instalacja albo naprawa Jarva w układzie `u` z kodu w `app`; 0 = gotowe, 1 = błąd (komunikat wypisany), 3 =
-    gotowe bez przeniesienia danych starej instalacji z Dockerem (brak zgody: stara flota pracuje dalej, ta stoi).
+    """Instalacja albo naprawa Jarva w układzie `u` z kodu w `app`; 0 = gotowe, 1 = błąd (komunikat wypisany).
     `start=False` kończy po poleceniu jarvo i autostarcie (bez startu serwisu); `bez_path=True`: polecenie tylko
     w `<root>/bin`, bez PATH i plików startowych powłoki (próby na komputerze właściciela)."""
     inst = _Instalacja(bezwzgledny(u), app, otoczenie or Otoczenie(), log, autostart=autostart,
