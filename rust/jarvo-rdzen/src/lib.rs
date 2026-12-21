@@ -4,6 +4,9 @@
 
 pub mod blad;
 pub mod chrome;
+pub mod komputer_cdp;
+pub mod komputer_kanal;
+pub mod komputer_sciezki;
 pub mod manifest;
 pub mod otoczenie;
 pub mod przenosne;
@@ -11,6 +14,10 @@ pub mod sciezki;
 pub mod srodowisko;
 pub mod system;
 pub mod tesseract;
+pub mod wiedza_flota_teraz;
+pub mod wiedza_ksiega_bledow;
+pub mod wiedza_linki;
+pub mod wiedza_styl;
 
 pub use blad::{Blad, Rodzaj};
 pub use otoczenie::Otoczenie;

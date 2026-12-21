@@ -41,6 +41,8 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Kanalu => crate::komputer_kanal::BladKanalu::new_err(tekst),
+            Rodzaj::Przepelnienie => pyo3::exceptions::PyOverflowError::new_err(tekst),
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
             Rodzaj::PlikIstnieje => PyFileExistsError::new_err(tekst),
