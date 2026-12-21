@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::manifest::{prawdziwa, tekst_pythona};
@@ -207,6 +207,8 @@ pub fn zainstaluj<E: From<Blad>>(
 
 #[cfg(test)]
 mod testy {
+    use serde_json::json;
+
     use super::*;
     use crate::testowe::Katalog;
 
@@ -308,8 +310,10 @@ mod testy {
     fn do_instalacji_wpis_spisu_i_opis_granice() {
         let modele = json!({"puste": {"kiedy": ""}, "brak": {}, "null": {"kiedy": null},
                             "zero": {"kiedy": 0}, "inny": {"kiedy": "przy-uzyciu"}, "x": "y"});
-        let nazwy: Vec<&str> = do_instalacji(&modele).unwrap().iter().map(String::as_str).collect();
-        assert_eq!(nazwy, ["puste", "brak", "null", "zero"]);
+        assert_eq!(
+            do_instalacji(&modele).unwrap(),
+            vec!["puste".to_owned(), "brak".to_owned(), "null".to_owned(), "zero".to_owned()]
+        );
         let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), "/m").unwrap();
         assert_eq!(wpis["wersja"].as_str(), Some("łąka12345678"));
         assert_eq!(wpis["env"]["INDRA_OCR_MODEL_DIR"].as_str(), Some("/m"));
