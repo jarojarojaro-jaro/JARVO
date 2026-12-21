@@ -3,16 +3,15 @@
 //! Inne wpisy agenci.json są pomijane; własni agenci są w fleet.json. Kolejność kluczy JSON zostaje (preserve_order).
 
 use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest;
+use crate::fundament::json;
+use crate::fundament::sciezka as fsciezka;
 use crate::przenosne::{self, Kodowanie};
-use crate::system;
 
 type Wynik<T> = Result<T, Blad>;
 
@@ -74,31 +73,18 @@ pub struct Sciezki {
     pub fleet_json: PathBuf,
 }
 
-fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    if system::nazwa(&p).is_empty() {
-        let klasa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
-        let opis = system::repr_napisu(&p.to_string_lossy());
-        let tekst = format!("{klasa}({opis}) has an empty name");
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, tekst));
-    }
-    let rodzic = system::dirname(p.as_os_str());
-    let rodzic = if rodzic.is_empty() { OsString::from(".") } else { rodzic };
-    Ok(system::pathlib(system::join(&rodzic, OsStr::new(nazwa)).as_os_str()))
-}
-
 pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<Sciezki, Blad> {
-    let home = system::pathlib(home.as_os_str());
+    let home = crate::system::pathlib(home.as_os_str());
     let jarvo_dir = match env_data_dir {
-        Some(v) => system::pathlib(v.as_os_str()),
-        None => system::pathlib(home.join("jarvo").as_os_str()),
+        Some(v) => crate::system::pathlib(v.as_os_str()),
+        None => fsciezka::zlacz_wiele(&home, &["jarvo"]),
     };
-    let agenci_json = system::pathlib(jarvo_dir.join("state").join("agenci.json").as_os_str());
+    let agenci_json = fsciezka::zlacz_wiele(&jarvo_dir, &["state", "agenci.json"]);
     Ok(Sciezki {
         home,
         jarvo_dir,
         agenci_json,
-        fleet_json: z_nazwa(plik, "fleet.json")?,
+        fleet_json: fsciezka::z_nazwa(plik, "fleet.json")?,
     })
 }
 
@@ -108,11 +94,16 @@ pub fn czytaj_json(sciezka: &Path) -> Option<Value> {
 }
 
 pub fn mtime_sciezki(p: &Path) -> i64 {
-    fs::metadata(p)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(-1, |d| d.as_nanos() as i64)
+    let Ok(meta) = fs::metadata(p) else {
+        return -1;
+    };
+    let Ok(czas) = meta.modified() else {
+        return -1;
+    };
+    match czas.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i64,
+        Err(e) => -(e.duration().as_nanos() as i64),
+    }
 }
 
 macro_rules! slownik {
@@ -127,16 +118,16 @@ fn tekst(v: impl Into<String>) -> Value {
     Value::String(v.into())
 }
 fn prawda(wartosc: Option<&Value>) -> bool {
-    wartosc.is_some_and(manifest::prawdziwa)
+    wartosc.is_some_and(json::prawdziwa)
 }
 fn prawdziwa_wartosc(wartosc: Option<&Value>) -> Option<Value> {
-    wartosc.filter(|v| manifest::prawdziwa(v)).cloned()
+    wartosc.filter(|v| json::prawdziwa(v)).cloned()
 }
 fn albo_pusty(wartosc: Option<&Value>) -> Value {
     prawdziwa_wartosc(wartosc).unwrap_or_else(|| tekst(""))
 }
 fn tekst_pole(wartosc: Option<&Value>) -> Option<String> {
-    prawdziwa_wartosc(wartosc).map(|v| manifest::tekst_pythona(&v))
+    prawdziwa_wartosc(wartosc).map(|v| json::tekst_pythona(&v))
 }
 fn tekst_wartosc(wartosc: Option<&Value>) -> String {
     tekst_pole(wartosc).unwrap_or_default()
@@ -145,16 +136,12 @@ fn jest(wartosc: Option<&Value>, oczekiwany: &str) -> bool {
     matches!(wartosc, Some(Value::String(s)) if s == oczekiwany)
 }
 fn blad_atrybutu_get(v: &Value) -> Blad {
-    let opis = format!("'{}' object has no attribute 'get'", manifest::typ_pythona(v));
+    let opis = format!("'{}' object has no attribute 'get'", json::typ_pythona(v));
     Blad::komunikat(Rodzaj::BrakAtrybutu, opis)
 }
 fn nieiterowalne(v: &Value) -> Blad {
-    let opis = format!("'{}' object is not iterable", manifest::typ_pythona(v));
+    let opis = format!("'{}' object is not iterable", json::typ_pythona(v));
     Blad::komunikat(Rodzaj::ZlyTyp, opis)
-}
-fn blad_kolejnosci(v: &Value) -> Blad {
-    let opis = format!("invalid literal for int() with base 10: {}", repr_wartosci(v));
-    Blad::komunikat(Rodzaj::ZlaWartosc, opis)
 }
 fn lista_py(wartosc: Option<&Value>) -> Value {
     wartosc
@@ -162,25 +149,39 @@ fn lista_py(wartosc: Option<&Value>) -> Value {
         .cloned()
         .map_or_else(|| Value::Array(Vec::new()), Value::Array)
 }
-fn na_i64(v: &Value) -> Option<i64> {
+fn na_i64(v: &Value) -> Wynik<i64> {
     match v {
-        Value::Bool(b) => Some(i64::from(*b)),
+        Value::Bool(b) => Ok(i64::from(*b)),
         Value::Number(n) => n
             .as_i64()
             .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok()))
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
-        Value::String(s) => system::py_strip(s).parse().ok(),
-        _ => None,
+            .or_else(|| n.as_f64().map(|f| f.trunc() as i64))
+            .ok_or_else(|| {
+                Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    format!("cannot convert {} to int", json::repr_wartosci(v)),
+                )
+            }),
+        Value::String(s) => json::parsuj::<i64>(s).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!(
+                    "invalid literal for int() with base 10: {}",
+                    json::repr_wartosci(v)
+                ),
+            )
+        }),
+        inne => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!(
+                "int() argument must be a string, a bytes-like object or a real number, not '{}'",
+                json::typ_pythona(inne)
+            ),
+        )),
     }
 }
 fn tablica(v: &Value) -> Wynik<&Vec<Value>> {
     v.as_array().ok_or_else(|| nieiterowalne(v))
-}
-fn repr_wartosci(v: &Value) -> String {
-    match v {
-        Value::String(s) => system::repr_napisu(s),
-        inne => manifest::tekst_pythona(inne),
-    }
 }
 pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
     let Some(obj) = dane.as_object() else {
@@ -199,7 +200,7 @@ pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
             continue;
         };
         let en = match a_obj.get("en") {
-            Some(v) if manifest::prawdziwa(v) => Some(v.as_object().ok_or_else(|| blad_atrybutu_get(v))?),
+            Some(v) if json::prawdziwa(v) => Some(v.as_object().ok_or_else(|| blad_atrybutu_get(v))?),
             _ => None,
         };
         let en_pole = |k: &str| en.and_then(|m| m.get(k));
@@ -300,7 +301,7 @@ pub fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
             .or_else(|| prawdziwa_wartosc(obj.get("opis_en")))
             .unwrap_or_else(|| tekst(""));
         out.push(slownik! {
-            "klucz" => tekst(format!("f:{}", manifest::tekst_pythona(name))),
+            "klucz" => tekst(format!("f:{}", json::tekst_pythona(name))),
             "zrodlo" => tekst("flota"), "zaplecze" => tekst("hermes"),
             "profil" => name.clone(), "nazwa" => nazwa.clone(),
             "nazwa_en" => prawdziwa_wartosc(obj.get("nazwa_en")).unwrap_or_else(|| nazwa.clone()),
@@ -333,7 +334,7 @@ pub fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
             .or_else(|| tekst_pole(obj.get("opis")))
             .unwrap_or_default();
         let kolejnosc = match obj.get("kolejnosc") {
-            Some(v) if !v.is_null() => na_i64(v).ok_or_else(|| blad_kolejnosci(v))?,
+            Some(v) if !v.is_null() => na_i64(v)?,
             _ => 99,
         };
         out.push(slownik! {
@@ -444,15 +445,15 @@ impl Agenci {
     }
 
     pub fn profil(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Value> {
-        let tekst = if manifest::prawdziwa(nazwa) {
-            manifest::tekst_pythona(nazwa)
+        let tekst = if json::prawdziwa(nazwa) {
+            json::tekst_pythona(nazwa)
         } else {
             String::new()
         };
         let ok = profil_pasuje(&tekst);
         let znaleziony = if ok { self.agent(nazwa, &mut e2e)? } else { None };
         if !ok || znaleziony.is_none() {
-            let tekst = format!("nieznany agent {}", repr_wartosci(nazwa));
+            let tekst = format!("nieznany agent {}", json::repr_wartosci(nazwa));
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, tekst));
         }
         Ok(nazwa.clone())
@@ -476,7 +477,7 @@ impl Agenci {
         for a in &lista {
             let name = wymagane(a, "name")?;
             let nazwa = wymagane(a, "nazwa")?;
-            mapa.insert(manifest::tekst_pythona(name), nazwa.clone());
+            mapa.insert(json::tekst_pythona(name), nazwa.clone());
         }
         Ok(mapa)
     }
@@ -488,7 +489,7 @@ impl Agenci {
         let Some(a) = self.agent(nazwa, &mut e2e)? else {
             return Ok(false);
         };
-        if !manifest::prawdziwa(wymagane(&a, "test")?) {
+        if !json::prawdziwa(wymagane(&a, "test")?) {
             return Ok(false);
         }
         e2e()
@@ -498,7 +499,7 @@ impl Agenci {
         let lista = self.lista(&mut e2e)?;
         let flota = rozmowcy_floty(&Value::Array(lista))?;
         let wpisy = match wpisy_sesji {
-            Some(v) if manifest::prawdziwa(v) => v.clone(),
+            Some(v) if json::prawdziwa(v) => v.clone(),
             _ => Value::Array(Vec::new()),
         };
         let mut wszyscy = flota;
@@ -527,6 +528,7 @@ mod testy {
     use serde_json::json;
 
     use super::*;
+    use crate::system;
     use crate::testowe::Katalog;
 
     fn e2e(tryb: bool) -> impl FnMut() -> Wynik<bool> {
