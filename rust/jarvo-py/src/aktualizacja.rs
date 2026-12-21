@@ -10,7 +10,7 @@ use std::rc::Rc;
 use jarvo_rdzen::aktualizacja as rdzen;
 use jarvo_rdzen::aktualizacja::{
     BladAkt, BladHttp, BladSqlite, DaneNieudanej, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie,
-    Proces, Przebieg, WspolneRef, Wywolanie, ZadanieHttp, Zaplecze,
+    Przebieg, WspolneRef, WynikDoctora, Wywolanie, ZadanieHttp, Zaleznosci, Zaplecze,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
@@ -1718,7 +1718,7 @@ impl Zaleznosci for KontekstPy {
         app: &Path,
         przed: Option<&Value>,
         przerwanie: &mut rdzen::Przerwanie<'_>,
-    ) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt> {
+    ) -> Result<WynikDoctora, BladAkt> {
         Python::attach(|py| {
             if podmieniono_metode(py, "_doctor_po", &ORYG_DOCTOR_PO) {
                 let self_obj = self.obj_self(py)?;

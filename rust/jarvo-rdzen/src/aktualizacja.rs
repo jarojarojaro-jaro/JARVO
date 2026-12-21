@@ -175,6 +175,7 @@ pub type LogFn<'a> = dyn FnMut(&str) -> Result<(), BladAkt> + 'a;
 pub type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a;
 pub type LogBox = Box<dyn FnMut(&str) -> Result<(), BladAkt>>;
 pub type MagazynBox = Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>;
+pub type WynikDoctora = (Option<Value>, Vec<String>, Vec<String>);
 
 /// Proces użytkownika (jarvo/odinstalowanie.Proces): PID, rodzic, program, wiersz polecenia i czas startu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,7 +412,7 @@ pub trait Zaleznosci {
         app: &Path,
         przed: Option<&Value>,
         przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt>;
+    ) -> Result<WynikDoctora, BladAkt>;
     fn nieudana(
         &mut self,
         p: &mut Przebieg,
@@ -459,15 +460,6 @@ fn nazwa_sciezki(p: &Path) -> String {
 
 fn skroc_znaki(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
-}
-
-fn skroc_od_tylu(s: &str, max: usize) -> String {
-    let wszystkie: Vec<char> = s.chars().collect();
-    if wszystkie.len() <= max {
-        s.to_owned()
-    } else {
-        wszystkie[wszystkie.len() - max..].iter().collect()
-    }
 }
 
 fn znak_w_granicy(z: char) -> bool {
@@ -564,13 +556,6 @@ fn tekst_wartosci(v: &Value) -> String {
     }
 }
 
-fn liczba_tekst(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        _ => tekst_pythona(v),
-    }
-}
-
 fn prawda_wartosci(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwe)
 }
@@ -584,10 +569,6 @@ fn env_tekst(env: &Map<String, Value>, nazwa: &str) -> Option<String> {
         Some(v) if prawdziwe(v) => Some(tekst_wartosci(v)),
         _ => None,
     }
-}
-
-fn mapa_env(env: &Map<String, Value>) -> Map<String, Value> {
-    env.clone()
 }
 
 fn zapisz_json_bezpiecznie(p: &Path, tekst: &str) {
@@ -723,10 +704,6 @@ fn python_float_str(x: f64) -> String {
 fn zaokraglij(x: f64, miejsca: i32) -> f64 {
     let skala = 10f64.powi(miejsca);
     (x * skala).round_ties_even() / skala
-}
-
-fn ustaw_wartosc(mapa: &mut Map<String, Value>, klucz: &str, wartosc: Value) {
-    mapa.insert(klucz.to_owned(), wartosc);
 }
 
 fn mapa_z_par(pary: Vec<(&str, Value)>) -> Map<String, Value> {
@@ -866,7 +843,7 @@ fn glob_w(katalog: &Path, wzor: &str) -> Vec<PathBuf> {
     for czesc in czesci {
         let mut nastepne = Vec::new();
         for k in &biezace {
-            if czesc == "" || czesc == "." {
+            if czesc.is_empty() || czesc == "." {
                 nastepne.push(k.clone());
                 continue;
             }
@@ -935,19 +912,16 @@ pub fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<
     let Some(app) = app else { return Ok(None) };
     let plik = sciezka_join(app, PLIK_WERSJI);
     let mut sha: Option<String> = None;
-    match fs::read(&plik) {
-        Ok(dane) => {
-            let tekst = String::from_utf8(dane).map_err(|e| {
-                let bajty = e.as_bytes().to_vec();
-                BladAkt::Blad(Blad::utf8(&bajty, e.utf8_error()))
-            })?;
-            let tekst = przenosne::nowe_linie(&tekst);
-            let czesci: Vec<&str> = system::py_split(&tekst).collect();
-            if let Some(pierwszy) = czesci.first() {
-                sha = Some(pierwszy.to_lowercase());
-            }
+    if let Ok(dane) = fs::read(&plik) {
+        let tekst = String::from_utf8(dane).map_err(|e| {
+            let bajty = e.as_bytes().to_vec();
+            BladAkt::Blad(Blad::utf8(&bajty, e.utf8_error()))
+        })?;
+        let tekst = przenosne::nowe_linie(&tekst);
+        let czesci: Vec<&str> = system::py_split(&tekst).collect();
+        if let Some(pierwszy) = czesci.first() {
+            sha = Some(pierwszy.to_lowercase());
         }
-        Err(_) => {}
     }
     if sha.is_none() {
         let z_gita = ctx.d.head_gita(app)?;
@@ -1416,10 +1390,7 @@ pub fn zdalna_wersja(
         "{api}/repos/{REPO_GH}/commits/{}",
         quote_py(r, '/')
     );
-    let zadanie = match otworz_zadanie(&adres, klucz, "application/vnd.github.sha", 30.0, &api) {
-        Ok(z) => z,
-        Err(e) => return Err(e),
-    };
+    let zadanie = otworz_zadanie(&adres, klucz, "application/vnd.github.sha", 30.0, &api)?;
     let d = &mut *ctx.d;
     let wynik = http_pobierz_male(d, &zadanie, Some(200), ctx.przerwanie);
     let dane = match wynik {
@@ -1743,7 +1714,6 @@ pub fn pobierz_plik(
                 log(&s)?;
             }
         }
-        let _ = proba;
         if let Some(BladHttp::Http { kod, .. }) = &ostatni
             && matches!(kod, 401 | 403 | 404)
         {
@@ -3168,6 +3138,7 @@ pub fn strftime_lokalny(format: &str) -> String {
     #[cfg(unix)]
     {
         use std::ffi::CString;
+        // SAFETY: libc::tm wypelnione zerami jest poprawna wartoscia poczatkowa.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         let czas = teraz as libc::time_t;
         // SAFETY: tm jest poprawna struktura lokalna, czas wskazuje na zmienna.
@@ -3189,7 +3160,7 @@ pub fn strftime_lokalny(format: &str) -> String {
             )
         };
         bufor.truncate(n);
-        return String::from_utf8_lossy(&bufor).into_owned();
+        String::from_utf8_lossy(&bufor).into_owned()
     }
     #[cfg(windows)]
     {
@@ -3670,8 +3641,7 @@ pub fn przebieg_awaryjnie(
         let stan = z_d(ctx, |d, _| d.stan_serwisu(&u, ot))?;
         if stan.is_none() {
             let wsp = p.wspolne.clone();
-            let wynik = z_d(ctx, |d, _pr| d.uruchom_serwis(&u, ot, Some(&wsp)))?;
-            let _ = wynik;
+            let _ = z_d(ctx, |d, _pr| d.uruchom_serwis(&u, ot, Some(&wsp)));
         }
     }
     Ok(())
@@ -3966,7 +3936,7 @@ pub fn przebieg_doctor_po(
     z: &mut dyn Zaplecze,
     app: &Path,
     przed: Option<&Value>,
-) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt> {
+) -> Result<WynikDoctora, BladAkt> {
     let env = ot.env()?;
     let rozgrzewka = env_float(&env, "JARVO_UPDATE_ROZGRZEWKA", CZAS_ROZGRZEWKI)?;
     let koniec = ot.zegar()? + rozgrzewka;
@@ -5159,7 +5129,7 @@ pub fn pierwsze_sprawdzenie(
     let obecna = skroc_znaki(&w, 7);
     let blad = s.get("error").is_some_and(prawdziwe);
     let current_rowne = matches!(s.get("current"), Some(Value::String(x)) if x == &obecna);
-    if blad || !current_rowne || !(minelo >= 0.0 && minelo < co_ile) {
+    if blad || !current_rowne || !(0.0..co_ile).contains(&minelo) {
         return Ok(0.0);
     }
     Ok(co_ile - minelo)
@@ -5948,7 +5918,7 @@ mod testy {
             app: &Path,
             przed: Option<&Value>,
             przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt> {
+        ) -> Result<WynikDoctora, BladAkt> {
             let mut k = Kontekst {
                 d: &mut *self,
                 przerwanie,
@@ -6050,12 +6020,6 @@ mod testy {
     fn test_stan_zapisz_i_ustal_ref() {
         let (_k, u) = nowy_uklad();
         let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let _ = &mut ctx;
         let pola = mapa(&[("wynik", json!("ok")), ("wersja", json!("abc"))]);
         zapisz_stan(&u, &pola);
         assert_eq!(stan(&u)["wynik"], json!("ok"));
