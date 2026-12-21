@@ -20,7 +20,7 @@
   w dokumentach przeglądowych i liczby w kolumnach „Skille” / „Workflowy własne” / „Evals” tabel.
 - **Skarbiec wiedzy (knowledge base) też zgodny z kodem.** Agenci czytają skarbiec (`<dane>/jarvo/knowledge` instalacji
   natywnej: Windows `%LOCALAPPDATA%\Jarvo\dane\jarvo\knowledge`, macOS `~/.jarvo/dane/…`, Linux
-  `~/.local/share/jarvo/dane/…`, `JARVO_ROOT` przenosi; na VPS `/opt/data/jarvo/knowledge`), więc
+  `~/.local/share/jarvo/dane/…`, `JARVO_ROOT` przenosi), więc
   zmiana w kodzie albo flocie musi do niego dotrzeć. Zasiew przy każdej instalacji i aktualizacji (krok „Flota”,
   `wiedza.py zasiej`) odświeża sam:
   lustro `docs/*.md` w `zrodla/jarvo-repo/` i tam też, w układzie repo, SOUL, README, CHANGELOG i rubryka każdego profilu,
@@ -39,9 +39,8 @@
   z sumą sha256 albo jawne „brak”, `kiedy: instalacja | przy-uzyciu | dodatek`), lock z `scripts/natywne.py generuj`
   (`sprawdz` w CI), venvy z locków w `infra/python/natywne/`; instalator i `jarvo update` pobiorą ją same. Zmiana na
   komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `jarvo/zmiany_hosta.py` (dziennik
-  cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`; obraz dla VPS
-  bierze ten sam tag przez `ARG HERMES_IMAGE`, pilnuje `natywne.py`). Opis zmian instalacji w `docs/INSTALER.md`.
-  Serwer (VPS) zostaje na obrazie: nowa zależność, której potrzebuje VPS, idzie też do `infra/Dockerfile`.
+  cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`).
+  Opis zmian instalacji w `docs/INSTALER.md`.
 - Przed commitem: `python -m pytest -q` i `python scripts/validate.py` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.

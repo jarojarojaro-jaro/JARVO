@@ -404,45 +404,26 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 
 ---
 
-## Stan instalacji (co naprawdę jest w obrazie `jarvo-hermes`)
+## Stan instalacji natywnej
 
-Źródło prawdy: [`infra/node/package.json`](../infra/node/package.json),
-[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt),
-[`vendor/natywne.yaml`](../vendor/natywne.yaml).
+Źródło prawdy: [`vendor/natywne.yaml`](../vendor/natywne.yaml), [`infra/node/package.json`](../infra/node/package.json),
+[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt) i locki w `infra/python/natywne/`.
 
-| Warstwa | Gdzie | Co |
-|---|---|---|
-| obraz Hermesa | `/opt/hermes` | Python 3.13 Hermesa (Debian 13; nie ruszamy), Node, `uv`, ffmpeg/ffprobe, Chromium |
-| pakiety systemowe | apt | pandoc, qpdf, ocrmypdf + tesseract (pol, eng), exiftool, jq, sqlite3, adb, GTK 3 (dla Camoufoxa), fonty z polskimi znakami |
-| przeglądarki | `/usr/local/bin/chromium` (`CHROME_PATH`), `/opt/jarvo/camoufox` | jedna Chromium z obrazu Hermesa dla `browser_exec`, zrzutów, PDF, Lighthouse, Playwright i dembrandta; Camoufox (Firefox) tylko dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
-| narzędzia Node | `/opt/jarvo/node/node_modules` (`NODE_PATH`, `.bin` w `PATH`) | lighthouse, axe-core, playwright-core, sharp, svgo, favicons, linkinator, html-validate, dembrandt, inspo-mcp (serwer MCP Weba), three (podgląd warsztatu 3D) |
-| narzędzia Pythona | venv `/opt/jarvo/venv` (Python 3.12, na końcu `PATH`) | trafilatura, yt-dlp, onnx-asr (Parakeet), misaki + spaCy `en_core_web_sm` (lektor Paradee), phonemizer + espeak-ng (`espeakng-loader`, fonemy lektorów), camoufox + Playwright 1.62 (sterownik na Node z obrazu); dodatki `JARVO_EXTRAS`: rembg, auto-editor, docling, manim |
-| warsztat 3D | venv `/opt/jarvo/venvs/cad` (Python 3.12) | build123d 0.13.0 na OpenCascade 8.0 (OCP), ~0,77 GB; koła z sumami sha256 ([`requirements-cad.txt`](../infra/python/requirements-cad.txt)), build kończy się próbną częścią (STEP, STL, GLB, 3MF) |
-| odczyt ekranu (OCR) | venv `/opt/jarvo/venvs/ocr` (Python 3.12), modele `/opt/jarvo/models/indra-ocr` | Indra OCR 0.3.2 (onnxruntime, opencv-headless, pypdfium2), ~0,25 GB + modele ONNX ~37 MB; koła z sumami sha256 ([`requirements-ocr.txt`](../infra/python/requirements-ocr.txt), bez `huggingface_hub`), modele z sumami sha256 z przypiętej rewizji, build kończy się próbnym odczytem bez sieci |
-| claude-seo | `/opt/jarvo/vendor/claude-seo` (`CLAUDE_PLUGIN_ROOT`, własny venv) | skrypty skilli SEO, ten sam commit co w locku skilli |
-| sidecary | sieć `jarvo-net` | SearXNG (`SEARXNG_URL`) + Valkey 8.1.10 (obrazy przypięte wersją i digestem w `infra/docker-compose.yml`, [SOURCES.md](SOURCES.md#1-platforma)); nic więcej (reszta działa w obrazie na żądanie) |
+| Warstwa | Co |
+|---|---|
+| Hermes | wersja przypięta w `vendor/natywne.yaml` (sekcja `hermes`), instalowana własnym menedżerem z Pythonem, Node i ffmpeg |
+| przeglądarki | Google Chrome z systemu (`jarvo/chrome.py`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
+| narzędzia Node | `infra/node/package.json` (`lighthouse`, `axe-core`, `playwright-core`, `sharp`, `svgo`, `favicons`, `linkinator`, `html-validate`, `dembrandt`, `inspo-mcp`, `three`) |
+| narzędzia Pythona | venv `narzedzia` z `infra/python/natywne/` (trafilatura, yt-dlp, onnx-asr, misaki + `en_core_web_sm`, phonemizer, camoufox, Playwright) |
+| warsztat 3D | venv `cad` (`build123d` na OpenCascade, lock z sumami sha256) |
+| odczyt ekranu (OCR) | venv `ocr` (Indra OCR) i Tesseract (`vendor/pixi/tesseract/`) |
+| ManimGX | venv instalowany przy pierwszym użyciu (`jarvo/manimgx.py`, `manimgx --jarvo-zainstaluj`) |
 
-Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmianą):
-- o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno));
-  globalny npmrc obrazu ma `min-release-age = 14`, ale npm 11.17 z obrazu instaluje dokładne piny bez względu na wiek
-  (sprawdzone 2026-10-11: `eas-cli@24.12.1` sprzed 3 dni), a uv obrazu (`exclude-newer`) zwalniamy dla dokładnych
-  pinów w `narzedzia.py` i `lemo_wake.py`. Wersje npm muszą być zgodne z Node obrazu (`engine-strict`),
-- interpreter Pythona dla venv pobiera `uv` do `/opt/jarvo/uv-python` (nie do `/root`, niedostępnego dla `hermes`),
-- Camoufox: binarka z wydania przypięta wersją i SHA-256 (amd64, arm64), bez fontów macOS i Windows z paczki (0,9 GB);
-  build kończy się startem bez sieci (`navigator.webdriver` = false). Biblioteka `camoufox` dostaje `executable_path`
-  i `ff_version`, więc niczego nie pobiera przy starcie (dodatek uBlock wyłączony, GeoIP wyłączone),
-- jedna Chromium: `playwright-core` (także dembrandta, przez `overrides`) i Playwright claude-seo są przypięte do wersji,
-  której przeglądarka jest w obrazie Hermesa (chrome-headless-shell rewizji 1243, Chromium 153, na amd64 i arm64);
-  Dockerfile sprawdza, że ta rewizja jest w obrazie, a `/usr/local/bin/chromium` wskazuje tę samą binarkę, i uruchamia
-  ją testowo. Niczego nie dociąga: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak rewizji zatrzymuje build,
-- przeglądarka agentów (`browser_exec`): Hermes 1.0.8 steruje przeglądarką przez `browser-harness` po CDP (w obrazie Chromium z obrazu, natywnie Google Chrome z systemu przez `browser.executable_path` z trwałym profilem `browser.user_data_dir` w `<dane>/profiles/<agent>/przegladarka/profil`),
-- bez cache instalatorów w warstwach (`UV_NO_CACHE`, `npm cache clean`) i bez `chmod -R` (kopiuje całe drzewo do nowej warstwy),
-- auto-editor (dodatek `media`) pobiera swoją binarkę przy budowie obrazu (w runtime katalog pakietów jest tylko do odczytu),
-- ManimGX (dodatek `manim`): osobny venv `/opt/jarvo/venvs/manimgx` na Pythonie 3.13 z obrazu Hermesa (Debian 13,
-  `/usr/bin/python3.13`; koło manimgx jest cp313-abi3), wszystkie paczki z sumami sha256
-  ([`requirements-manimgx.txt`](../infra/python/requirements-manimgx.txt), `--require-hashes`, same koła), bez apt
-  (silnik niesie Mesę lavapipe, x264 i Typst: ~0,3 GB zamiast ~1 GB Manim CE z cairo, pango i texlive). Komenda
-  `/opt/jarvo/bin/manimgx` (cache `/opt/data/jarvo/cache/manimgx`), build kończy się próbnym renderem 1 s 640×360.
+Zasady doboru i przypięć (`make pins` sprawdza piny):
+- o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno)),
+- każda nowa zależność trafia do `vendor/natywne.yaml` (pliki na pięć platform z sumami sha256 albo jawne `brak`), lock odświeża `scripts/natywne.py generuj`,
+- przeglądarka agentów (`browser_exec`): Google Chrome z systemu przez CDP z trwałym profilem `<dane>/profiles/<agent>/przegladarka/profil`,
+- ManimGX: instalowany na żądanie przez `manimgx --jarvo-zainstaluj` za zgodą właściciela (`jarvo/manimgx.py`).
   Przegląd 2026-10-11 (decyzja właściciela): licencje (kod MIT, koło GPL-3.0-or-later), brak telemetrii i sieci w czasie
   renderu (sprawdzone bez sieci), koła przypięte sha256, wydanie 2026-10-07. Instalacja przez `uv pip install --no-config`:
   bez `[tool.uv]` Hermesa z `/opt/hermes` (jego ograniczenia paczek i okno `exclude-newer`), tylko plik z sumami,

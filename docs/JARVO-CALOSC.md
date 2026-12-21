@@ -42,8 +42,7 @@ Inspiracja: firstmate. Rozmawiasz z jednym agentem, a on prowadzi załogę.
   zawsze idzie przez szefa.
 - **Nowy agent nie może być „niewidzialny”.** Każdy specjalista ma w `fleet.yaml` pole `oddaj_gdy`, z którego build
   generuje roster Jarva, i występuje we wzorcach misji Jarva; walidator nie przepuści go bez tego.
-- **Bez martwych ścieżek.** Skill, który potrzebuje usługi (np. Skarbca), deklaruje `metadata.jarvo.wymaga`; dopóki usługi
-  nie ma w `infra/docker-compose.yml`, nie trafia do profilu, a SOUL agenta mówi, czego dziś nie zrobi.
+- **Bez martwych ścieżek.** Do profilu trafiają tylko aktywne workflowy i narzędzia działające w instalacji natywnej.
 - **Wspólne:** wiedza o Tobie (USER.md), brand kity (`knowledge/brands`) i **skarbiec wiedzy** (`knowledge/`, [WIEDZA.md](WIEDZA.md):
   notatki z linkami, orzeczenia z Twoich korekt, wyciągi z rozmów i kart, księga błędów `bledy/`; wtyczka `jarvo-wiedza` daje
   każdemu agentowi przypomnienia przed turą, narzędzia `wiedza_*` i pod wynikiem narzędzia ze znanym błędem krok
@@ -341,19 +340,14 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
 - **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `komputer/jarvo_cua.py`
   (`HERMES_CUA_DRIVER_CMD`), która odmawia aktualizacji, instalacji i trybu bez ograniczeń; walidator pozwala na
   `computer_use` i klucze `cua:*` tylko agentowi z `komputer: true` i zabrania `approvals.mode: off`.
-  Komputer Jarva (`infra/komputer`, profil compose `komputer`, `jarvo komputer on|off|status|wyczysc|odswiez`
-  i `pauza|wznow|dziennik`): pulpit Xvnc z Chromium i drzewem dostępności w osobnym kontenerze bez kluczy floty
-  i bez portów; ekran (do K4 tylko podgląd: Xvnc odrzuca klawiaturę, mysz i schowek) i sterownik tylko przez gniazda
-  unix w wolumenie `jarvo-komputer-gniazda` (w `jarvo-hermes` `/opt/jarvo/komputer`); obraz co tydzień z bieżącymi
-  poprawkami Chromium (`KOMPUTER_POPRAWKI` przy wdrożeniu); filtr ruchu przed pulpitem: internet tak, sieć lokalna, metadane chmury, adresy hosta
-  i port 25 nie. Wejście sterownika (`infra/komputer/wejscie.py`, `zasady.py`) sprawdza każde wywołanie, zanim
-  dostanie je sterownik: płatności, zakupy, logowanie, wysyłkę, publikację, Enter w takim formularzu i wpisywanie
-  haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie wpisuje i ukrywa je w odpowiedziach, wyłącza
-  JavaScript, schowek i DevTools, uruchamia tylko Chromium; cel działania zna z migawek sterownika i z AT-SPI.
-  Pauzę włączy każdy, zdejmie tylko właściciel (`SO_PEERCRED`); pauza od floty to prośba Jarva do właściciela
-  z powodem (widać ją w `jarvo komputer status`); ekranem steruje jedna sesja naraz (`zajete` z kolejką; natywnie
-  każde zadanie ma własne okno przeglądarki, `cudze_okno`); dziennik bez treści.
-  Test na żywo: `scripts/komputer-test.sh`.
+  Komputer Jarva działa natywnie (`komputer/sterownik_cdp.py`, `jarvo komputer on|off|status|wyczysc|odswiez`
+  i `pauza|wznow|dziennik`): własna przeglądarka sterowana po CDP przez proxy filtrujące (internet tak, sieć lokalna,
+  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`infra/komputer/wejscie.py`, `zasady.py`,
+  `komputer/zasady_natywne.py`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
+  publikację, Enter w takim formularzu i wpisywanie haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie
+  wpisuje i ukrywa je w odpowiedziach, wyłącza schowek i DevTools. Pauzę zdejmie tylko właściciel; każde zadanie ma
+  własne okno przeglądarki (`cudze_okno`); dziennik bez treści.
+  Test na żywo: `scripts/komputer_natywny_test.py`.
   Agent z `komputer: true` (dziś tylko `jarvo`) dostaje wtyczkę `jarvo-komputer` (narzędzie `komputer`: stan,
   dziennik, prośba do właściciela jako pauza z powodem; wznowić nie umie); sesja z narzędziem ekranu albo telefonu
   nie daje wyciągu rozmowy do skarbca (treść ekranu).

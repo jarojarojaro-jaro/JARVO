@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
 - Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
 - Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).
 - Jedynym kanałem floty jest panel HQ, brama Hermesa wyłącza adapter Telegrama, a rozmówcy panelu (koordynator, agenci prywatni i biznesowi oraz sesje omp) działają bez tematów i lustra Telegrama.
