@@ -41,6 +41,8 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Kanalu => crate::komputer_kanal::BladKanalu::new_err(tekst),
+            Rodzaj::Przepelnienie => pyo3::exceptions::PyOverflowError::new_err(tekst),
             Rodzaj::NodeFloty => crate::infra_node_floty::BladNodeFloty::new_err(tekst),
             Rodzaj::SystemExit => pyo3::exceptions::PySystemExit::new_err(tekst),
             Rodzaj::Sqlite => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),

@@ -78,3 +78,11 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 * `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
+
+* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
+* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
+* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
+* `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
+* `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.
+* `wiedza/plugin/styl.py`: `jarvo.jarvo_rdzen.wiedza_styl`.
