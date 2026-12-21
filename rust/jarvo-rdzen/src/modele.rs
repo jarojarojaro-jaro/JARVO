@@ -245,10 +245,15 @@ mod testy {
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
         let (_wpis, zmiana) = zainstaluj("matcha-pl", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap();
         assert!(zmiana);
-        assert_eq!(logi, vec!["model matcha-pl: 2 plików, 0 MB (rewizja 93744740ae64)".to_owned()]);
+        assert_eq!(
+            logi,
+            vec!["model matcha-pl: 2 plików, 0 MB (rewizja 93744740ae64)".to_owned()]
+        );
         assert_eq!(
             fs::read_to_string(kat.join(ZRODLO)).unwrap(),
-            format!("matcha-pl: pliki bez zmian z atrapa-tts w rewizji {REVIZJA}.\nLicencja: CC-BY-SA-4.0. Rola: lektor.\nPobrane przez instalator Jarva z sumą sha256 każdego pliku (vendor/natywne.yaml, sekcja modele; przegląd: vendor/zrodla.yaml).\n")
+            format!(
+                "matcha-pl: pliki bez zmian z atrapa-tts w rewizji {REVIZJA}.\nLicencja: CC-BY-SA-4.0. Rola: lektor.\nPobrane przez instalator Jarva z sumą sha256 każdego pliku (vendor/natywne.yaml, sekcja modele; przegląd: vendor/zrodla.yaml).\n"
+            )
         );
         let znacznik_oczekiwany = format!(
             "{{\n  \"rewizja\": \"{REVIZJA}\",\n  \"pliki\": {{\n    \"meski/model.onnx\": [\n      \"{SHA_A}\",\n      4\n    ],\n    \"LICENSE\": [\n      \"{SHA_B}\",\n      13\n    ]\n  }}\n}}\n"
@@ -278,7 +283,10 @@ mod testy {
         assert!(!gotowy(&kat, &m).unwrap());
         fs::write(kat.join(ZNACZNIK), "{}").unwrap();
         assert!(!gotowy(&kat, &m).unwrap());
-        assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
+        assert_eq!(
+            znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(),
+            "'cel'"
+        );
     }
 
     #[test]
