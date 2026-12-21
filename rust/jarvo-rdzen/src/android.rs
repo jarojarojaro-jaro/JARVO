@@ -870,6 +870,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
         use std::os::windows::ffi::OsStringExt;
         use std::ptr::null_mut;
         #[link(name = "shell32")]
+        // SAFETY: deklaracja funkcji systemowej shell32 o ustalonym ABI i sygnaturze.
         unsafe extern "system" {
             fn SHGetFolderPathW(
                 hwnd: *mut std::ffi::c_void,
@@ -3344,6 +3345,7 @@ mod testy {
         let vendor = format!("inny{PATHSEP}{}", tekst(&klucz));
         assert_eq!(mapa.get("ADB_VENDOR_KEYS").copied(), Some(vendor.as_str()));
 
+        a.gotowe.remove(PLATFORM_TOOLS);
         let baza = vec![
             ("ADB_MDNS".to_owned(), "1".to_owned()),
             ("ADB_VENDOR_KEYS".to_owned(), String::new()),
@@ -3577,7 +3579,9 @@ mod testy {
         ur2.przywrocone = vec!["rozmiar czcionki (było: 1.15)".to_owned()];
         ur2.nie = vec!["tryb ciemny (było: auto)".to_owned()];
         a.urzadzenie = Some(ur2);
-        let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], None).unwrap();
+        let widoczne_r58: HashSet<String> = HashSet::from(["R58".to_owned()]);
+        let zostaly =
+            przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_r58)).unwrap();
         assert_eq!(zostaly, vec!["tryb ciemny (było: auto)".to_owned()]);
         assert!(a.stdout.contains("Przywróciłem ustawienia R58"));
         assert!(a.stderr.contains("Na telefonie zostały ustawienia"));
@@ -3589,12 +3593,14 @@ mod testy {
                 wywolania[0].1.clone(),
             )
         };
-        assert_eq!(ile_wywolan, 2);
+        assert_eq!(ile_wywolan, 1);
         assert_eq!(pierwszy_serial, "R58");
         assert_eq!(pierwszy_program, "/x/adb");
-        let widoczne: HashSet<String> = HashSet::from(["B".to_owned()]);
-        let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne)).unwrap();
+        let widoczne_b: HashSet<String> = HashSet::from(["B".to_owned()]);
+        let zostaly =
+            przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], Some(&widoczne_b)).unwrap();
         assert!(zostaly.contains(&"rozmiar czcionki (było: 1.15)".to_owned()));
+        assert!(zostaly.contains(&"tryb ciemny (było: auto)".to_owned()));
         a.urzadzenie = None;
         let zostaly = przywroc_zalegle(&mut a, &u, Path::new("/x/adb"), &[], None).unwrap();
         assert_eq!(zostaly.len(), 2);
@@ -3656,6 +3662,7 @@ mod testy {
         let st = stan_androida(&u);
         assert_eq!(st["licencja_sdk"]["adres"], json!(LICENCJA_URL));
         assert!(st["licencja_sdk"]["zaakceptowano"].is_string());
+        let _ = fs::remove_file(zlacz(&u.stan, STAN));
 
         let mut b = atrapa(&t);
         b.podane_do_wyjscia = true;
@@ -3663,6 +3670,7 @@ mod testy {
         let u2 = b.u.clone();
         assert!(zgoda_na_licencje(&mut b, &u2, true).unwrap());
         assert!(stan_androida(&u2).get("licencja_sdk").is_some());
+        let _ = fs::remove_file(zlacz(&u2.stan, STAN));
 
         let mut c = atrapa(&t);
         c.podane_do_wyjscia = true;
@@ -3745,18 +3753,24 @@ mod testy {
 
         let mut c = atrapa(&t);
         let uc = c.u.clone();
-        let mut arg = ArgOn::default();
-        arg.wifi = Some("192.168.1.20;calc".to_owned());
+        let arg = ArgOn {
+            wifi: Some("192.168.1.20;calc".to_owned()),
+            ..ArgOn::default()
+        };
         assert_eq!(polecenie_on(&mut c, &uc, &arg, &mut || Ok(())).unwrap(), 2);
         assert!(c.stderr.contains("--wifi"));
         assert!(c.stderr.contains("ADRES:PORT"));
         c.stderr.clear();
-        let mut arg = ArgOn::default();
-        arg.paruj = Some("zly".to_owned());
+        let arg = ArgOn {
+            paruj: Some("zly".to_owned()),
+            ..ArgOn::default()
+        };
         assert_eq!(polecenie_on(&mut c, &uc, &arg, &mut || Ok(())).unwrap(), 2);
         c.stderr.clear();
-        let mut arg = ArgOn::default();
-        arg.urzadzenie = Some("zle;urzadzenie".to_owned());
+        let arg = ArgOn {
+            urzadzenie: Some("zle;urzadzenie".to_owned()),
+            ..ArgOn::default()
+        };
         assert_eq!(polecenie_on(&mut c, &uc, &arg, &mut || Ok(())).unwrap(), 2);
         assert!(c.stderr.contains("adb devices"));
         c.stderr.clear();
@@ -4208,7 +4222,8 @@ mod testy {
         assert_eq!(stan["wlaczano"], json!(true));
         assert_eq!(stan["zalegle_przywrocenia"], json!({}));
 
-        let mut b = atrapa(&t);
+        let t2 = Katalog::nowy();
+        let mut b = atrapa(&t2);
         let ub = b.u.clone();
         let stan = opis_stanu(&mut b, &ub, &mut || Ok(())).unwrap();
         assert_eq!(stan["adb"], json!(null));
@@ -4270,13 +4285,15 @@ mod testy {
         assert_eq!(mapa["telefon (adb)"]["stan"], json!("uwaga"));
         assert!(napis(&mapa["telefon (adb)"], "opis").contains("brak adb"));
 
-        let mut c = atrapa(&t);
+        let tc = Katalog::nowy();
+        let mut c = atrapa(&tc);
         let uc = c.u.clone();
         c.platforma = "linux-arm64".to_owned();
         let w = sprawdzenia_test(&mut c, &uc).unwrap();
         assert!(w.iter().any(|x| napis(x, "opis").contains("nie ma wydania na Linux arm64")));
 
-        let mut d = atrapa(&t);
+        let td = Katalog::nowy();
+        let mut d = atrapa(&td);
         let ud = d.u.clone();
         d.adb = Some(PathBuf::from("/x/adb"));
         odpowiedz(&mut d, 0, "Version 37.0.1-15733141");
