@@ -18,7 +18,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use crate::przenosne::nowe_linie;
 use crate::system;
 
@@ -525,7 +525,7 @@ fn int_pythona(v: &Value) -> Result<i64, BladSciezki> {
             Rodzaj::ZlyTyp,
             format!(
                 "int() argument must be a string, a bytes-like object or a real number, not '{}'",
-                crate::manifest::typ_pythona(inne)
+                typ_pythona(inne)
             ),
         ))),
     }
@@ -1907,7 +1907,7 @@ pub fn zapisz(sc: &Value, p: Option<&Path>, przerwanie: &mut dyn FnMut() -> io::
     let Some(sc_map) = sc.as_object() else {
         return Err(BladSciezki::Blad(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", crate::manifest::typ_pythona(sc)),
+            format!("'{}' object is not subscriptable", typ_pythona(sc)),
         )));
     };
     let Some(Value::String(nazwa)) = sc_map.get("nazwa") else {

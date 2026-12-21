@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest;
+use crate::fundament::json::{prawdziwa, tekst_pythona};
 use crate::system;
 
 /// Najwyżej tyle notatek w dopisku pod wynikiem.
@@ -459,7 +459,7 @@ fn dumps_json(v: &Value, poziom: usize) -> String {
         Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
             (Some(i), _, _) => i.to_string(),
             (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => manifest::tekst_pythona(v),
+            (_, _, Some(_)) => tekst_pythona(v),
             _ => n.to_string(),
         },
         Value::String(s) => napis_json(s),
@@ -561,7 +561,7 @@ fn policz_licznik<S: SrodowiskoPolicz>(
     };
     let n = match poprzedni {
         None => 1,
-        Some(v) if !manifest::prawdziwa(v) => 1,
+        Some(v) if !prawdziwa(v) => 1,
         Some(v) => int_z_json(v).map_or(1, |i| i.saturating_add(1)),
     };
     let czas = srodowisko.czas_lokalny()?;

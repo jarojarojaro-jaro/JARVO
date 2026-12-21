@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
+
 pub const WINDOWS: bool = cfg!(windows);
 pub const MAKS_WIADOMOSC: usize = 64 << 20;
 pub const CZAS_POLECENIA: f64 = 30.0;
@@ -165,79 +167,12 @@ fn czekaj_do(deadline: Option<Instant>, przerwanie: &mut dyn FnMut() -> io::Resu
     Ok(())
 }
 
-/// `json.dumps(..., ensure_ascii=False)` dla wartości JSON (domyślne separatory Pythona `, ` i `: `).
-fn json_dumps_py(v: &Value) -> String {
-    let mut wynik = String::new();
-    dumps_wartosc(v, &mut wynik);
-    wynik
-}
-
-fn dumps_wartosc(v: &Value, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(_) => out.push_str(&crate::manifest::tekst_pythona(v)),
-        Value::String(s) => out.push_str(&napis_json(s)),
-        Value::Array(lista) => {
-            out.push('[');
-            for (i, x) in lista.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                dumps_wartosc(x, out);
-            }
-            out.push(']');
-        }
-        Value::Object(mapa) => {
-            out.push('{');
-            for (i, (k, x)) in mapa.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                out.push_str(&napis_json(k));
-                out.push_str(": ");
-                dumps_wartosc(x, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
 /// `e.strerror or e` dla błędu zapisu potoku.
 fn opis_oserror(e: &io::Error) -> String {
     match e.raw_os_error() {
         Some(kod) => crate::system::opis_bledu(kod),
         None => e.to_string(),
     }
-}
-
-/// `str(x)` dla wartości z odpowiedzi CDP.
-fn tekst_pythona(v: &Value) -> String {
-    crate::manifest::tekst_pythona(v)
-}
-
-fn prawdziwa(v: &Value) -> bool {
-    crate::manifest::prawdziwa(v)
 }
 
 fn wynik_z_wiadomosci(msg: &Value, metoda: &str) -> Result<Value, BladCdp> {
@@ -1525,7 +1460,7 @@ impl Przegladarka {
         }
         let wpis = Arc::new(Wpis::nowy(sesja));
         zablokuj(&self.stan.czeka).insert(ident, wpis.clone());
-        let mut dane = json_dumps_py(&Value::Object(wiadomosc)).into_bytes();
+        let mut dane = dumps(&Value::Object(wiadomosc), false, false, None).into_bytes();
         dane.push(0);
         if let Err(e) = self.zapisz(&dane, przerwanie) {
             if e.kind() == io::ErrorKind::Interrupted {
@@ -2252,11 +2187,11 @@ while True:
         mapa.insert("method".to_owned(), json!("Test.x"));
         mapa.insert("params".to_owned(), json!({"a": "zażółć"}));
         assert_eq!(
-            json_dumps_py(&Value::Object(mapa)),
+            dumps(&Value::Object(mapa), false, false, None),
             "{\"id\": 1, \"method\": \"Test.x\", \"params\": {\"a\": \"zażółć\"}}"
         );
-        assert_eq!(json_dumps_py(&json!("a\"b\nc")), "\"a\\\"b\\nc\"");
-        assert_eq!(json_dumps_py(&json!([1, true, null])), "[1, true, null]");
+        assert_eq!(dumps(&json!("a\"b\nc"), false, false, None), "\"a\\\"b\\nc\"");
+        assert_eq!(dumps(&json!([1, true, null]), false, false, None), "[1, true, null]");
     }
 
     #[test]

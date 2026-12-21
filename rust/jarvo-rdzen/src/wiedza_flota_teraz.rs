@@ -16,7 +16,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 
-use crate::manifest;
+use crate::fundament::json::tekst_pythona;
 use crate::system;
 
 /// Maksymalna liczba linii bloku razem z nagłówkiem.
@@ -1069,7 +1069,7 @@ fn tekst_float(f: f64) -> String {
         return (if f > 0.0 { "inf" } else { "-inf" }).to_string();
     }
     match serde_json::Number::from_f64(f) {
-        Some(n) => manifest::tekst_pythona(&Value::Number(n)),
+        Some(n) => tekst_pythona(&Value::Number(n)),
         None => f.to_string(),
     }
 }

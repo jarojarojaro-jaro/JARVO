@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{prawdziwa, tekst_pythona};
 use crate::otoczenie::Otoczenie;
 use crate::przenosne;
 use crate::sciezki::WINDOWS;
