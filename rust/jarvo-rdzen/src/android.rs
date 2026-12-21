@@ -290,23 +290,6 @@ fn klucze_adb() -> Vec<String> {
     KLUCZE_ADB.iter().map(|s| (*s).to_owned()).collect()
 }
 
-#[cfg(test)]
-fn wartosci_rowne(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Object(ma), Value::Object(mb)) => {
-            if ma.len() != mb.len() {
-                return false;
-            }
-            ma.iter()
-                .all(|(k, va)| mb.get(k).is_some_and(|vb| wartosci_rowne(va, vb)))
-        }
-        (Value::Array(la), Value::Array(lb)) => {
-            la.len() == lb.len() && la.iter().zip(lb).all(|(x, y)| wartosci_rowne(x, y))
-        }
-        _ => a == b,
-    }
-}
-
 fn env_value(pary: &[(String, String)]) -> Value {
     let mut mapa = Map::new();
     for (k, v) in pary {
@@ -2276,6 +2259,22 @@ mod testy {
     use super::*;
     use crate::otoczenie::slownik;
     use crate::testowe::Katalog;
+
+    fn wartosci_rowne(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Object(ma), Value::Object(mb)) => {
+                if ma.len() != mb.len() {
+                    return false;
+                }
+                ma.iter()
+                    .all(|(k, va)| mb.get(k).is_some_and(|vb| wartosci_rowne(va, vb)))
+            }
+            (Value::Array(la), Value::Array(lb)) => {
+                la.len() == lb.len() && la.iter().zip(lb).all(|(x, y)| wartosci_rowne(x, y))
+            }
+            _ => a == b,
+        }
+    }
 
     const URZADZENIA: &str = "List of devices attached\n\
         R58M123ABC             device usb:1-1 product:a51 model:SM_A515F device:a51 transport_id:3\n\
