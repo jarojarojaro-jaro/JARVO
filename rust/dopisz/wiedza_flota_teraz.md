@@ -19,4 +19,3 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 rusqlite.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
-

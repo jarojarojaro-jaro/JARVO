@@ -120,9 +120,7 @@ fn w_toku<'py>(
     let baza: PathBuf = sciezka_z(baza)?;
     let wlasne = zbior_kluczy(wlasne)?;
     let teraz: f64 = teraz.extract()?;
-    let wiersze = z_przerwaniem(py, |przerwanie| {
-        rdzen::w_toku(&baza, &wlasne, teraz, przerwanie)
-    })?;
+    let wiersze = z_przerwaniem(py, |przerwanie| rdzen::w_toku(&baza, &wlasne, teraz, przerwanie))?;
     let lista = wiersze
         .iter()
         .map(|w| wiersz_py(py, w).map(|d| d.into_any()))

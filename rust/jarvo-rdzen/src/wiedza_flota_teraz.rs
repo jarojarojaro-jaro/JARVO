@@ -148,6 +148,7 @@ fn przepelnienie_czasu() -> BladFloty {
 
 #[cfg(unix)]
 fn czas_lokalny(sekundy: i64) -> Result<(u32, u32), BladFloty> {
+    // SAFETY: `libc::tm` to zwykła struktura danych bez wskaźników, zero jest poprawnym stanem początkowym.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let czas = sekundy as libc::time_t;
     // SAFETY: `czas` i `tm` to poprawne wskaźniki dla `localtime_r`.
@@ -188,11 +189,13 @@ fn czas_lokalny(sekundy: i64) -> Result<(u32, u32), BladFloty> {
         dwLowDateTime: sto as u32,
         dwHighDateTime: (sto >> 32) as u32,
     };
+    // SAFETY: `SYSTEMTIME` to zwykła struktura danych bez wskaźników, zero jest poprawnym stanem początkowym.
     let mut utc: SYSTEMTIME = unsafe { mem::zeroed() };
     // SAFETY: `ft` i `utc` to poprawne struktury dla `FileTimeToSystemTime`.
     if unsafe { FileTimeToSystemTime(&ft, &mut utc) } == 0 {
         return Err(przepelnienie_czasu());
     }
+    // SAFETY: `SYSTEMTIME` to zwykła struktura danych bez wskaźników, zero jest poprawnym stanem początkowym.
     let mut lokal: SYSTEMTIME = unsafe { mem::zeroed() };
     // SAFETY: `utc` i `lokal` to poprawne struktury, a null oznacza bieżącą strefę czasu.
     if unsafe { SystemTimeToTzSpecificLocalTime(ptr::null(), &utc, &mut lokal) } == 0 {
@@ -320,7 +323,7 @@ fn parsuj_float(s: &str) -> Option<f64> {
     if czysty.starts_with('.') {
         czysty.insert(0, '0');
     }
-    if let Some(pozycja) = czysty.find(|z| z == 'e' || z == 'E') {
+    if let Some(pozycja) = czysty.find(['e', 'E']) {
         if czysty.as_bytes().get(pozycja - 1) == Some(&b'.') {
             czysty.insert(pozycja, '0');
         }
@@ -649,10 +652,7 @@ pub fn blok(
             inne => {
                 return Err(BladFloty::nowy(
                     "TypeError",
-                    format!(
-                        "sequence item 0: expected str instance, {} found",
-                        inne.typ_pythona()
-                    ),
+                    format!("sequence item 0: expected str instance, {} found", inne.typ_pythona()),
                 ));
             }
         };
@@ -722,6 +722,7 @@ mod testy {
         conn
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn dodaj_zadanie(
         conn: &Connection,
         id: &str,
@@ -758,6 +759,7 @@ mod testy {
 
     #[cfg(unix)]
     fn czas_lokalny_test(rok: i32, mies: i32, dzien: i32, godzina: i32, minuta: i32, sekunda: i32) -> f64 {
+        // SAFETY: `libc::tm` to zwykła struktura danych bez wskaźników, zero jest poprawnym stanem początkowym.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         tm.tm_year = rok - 1900;
         tm.tm_mon = mies - 1;
@@ -875,7 +877,8 @@ mod testy {
         assert_eq!(tekst.as_bytes()[2], b':');
         assert!(tekst.bytes().enumerate().all(|(i, z)| i == 2 || z.is_ascii_digit()));
         assert_eq!(godz(-0.1).unwrap(), godz(-1.0).unwrap());
-        assert_ne!(godz(-1.1).unwrap(), godz(-1.0).unwrap());
+        assert_eq!(godz(-60.1).unwrap(), godz(-61.0).unwrap());
+        assert_ne!(godz(-60.1).unwrap(), godz(-60.0).unwrap());
         let nan = godz(f64::NAN).unwrap_err();
         assert_eq!(nan.klasa, "ValueError");
         assert_eq!(nan.tekst, "Invalid value NaN (not a number)");
@@ -997,13 +1000,17 @@ mod testy {
         assert_eq!(wiersze[1].agent, Wartosc::Tekst("jarvo-web".to_string()));
         assert_eq!(wiersze[1].start_at, Wartosc::Rzeczywista(t0 + 100.0));
         assert_eq!(wiersze[2].stan, Wartosc::Tekst("pytanie".to_string()));
-        assert_eq!(
-            wiersze[3].zasoby,
-            Wartosc::Tekst("[]".to_string())
-        );
-        assert!(w_toku(&t.sciezka().join("brak.db"), &HashSet::new(), teraz, &mut bez_przerwania())
+        assert_eq!(wiersze[3].zasoby, Wartosc::Tekst("[]".to_string()));
+        assert!(
+            w_toku(
+                &t.sciezka().join("brak.db"),
+                &HashSet::new(),
+                teraz,
+                &mut bez_przerwania()
+            )
             .unwrap()
-            .is_empty());
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1090,7 +1097,7 @@ mod testy {
         assert_eq!(nazwy, vec!["pulpit", "telefon:second", "telefon:tekstowy"]);
         assert_eq!(wynik[0].1, ("karta:t1".to_string(), t0 + 3600.0));
         assert_eq!(wynik[1].1, ("sesja:TG1".to_string(), t0 + 3690.0));
-        assert_eq!(wynik[2].1, (String::new(), 3695.0));
+        assert_eq!(wynik[2].1, (String::new(), t0 + 3695.0));
         assert!(zajete(&t.sciezka().join("brak.json"), &HashSet::new(), teraz).is_empty());
         zapisz_json(&telefony, "{nie-json");
         assert!(zajete(&telefony, &HashSet::new(), teraz).is_empty());
@@ -1125,19 +1132,33 @@ mod testy {
         let g120 = godz(t0 + 120.0).unwrap();
         let g300 = godz(t0 + 300.0).unwrap();
         let g3690 = godz(t0 + 3690.0).unwrap();
-        assert!(linie
-            .iter()
-            .any(|l| *l == format!("jarvo-web · Strona OLX · od {g100} · pulpit")));
-        assert!(linie
-            .iter()
-            .any(|l| *l == format!("jarvo-ads · Hasło do panelu (czeka na odpowiedź) · od {g120}")));
-        assert!(linie
-            .iter()
-            .any(|l| *l == format!("jarvo (twoja inna rozmowa) · Wyślij SMS do Michała · od {g300}")));
+        assert!(
+            linie
+                .iter()
+                .any(|l| *l == format!("jarvo-web · Strona OLX · od {g100} · pulpit"))
+        );
+        assert!(
+            linie
+                .iter()
+                .any(|l| *l == format!("jarvo-ads · Hasło do panelu (czeka na odpowiedź) · od {g120}"))
+        );
+        assert!(
+            linie
+                .iter()
+                .any(|l| *l == format!("jarvo (twoja inna rozmowa) · Wyślij SMS do Michała · od {g300}"))
+        );
         assert!(linie.iter().any(|l| *l
             == format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}")));
-        assert!(linie.iter().all(|l| !l.contains("Znajdź 5 ofert") && !l.contains("i jeszcze ceny")));
-        assert!(linie.iter().all(|l| !l.contains("telefon:first") && !l.contains("third")));
+        assert!(
+            linie
+                .iter()
+                .all(|l| !l.contains("Znajdź 5 ofert") && !l.contains("i jeszcze ceny"))
+        );
+        assert!(
+            linie
+                .iter()
+                .all(|l| !l.contains("telefon:first") && !l.contains("third"))
+        );
         #[cfg(unix)]
         {
             assert_eq!(g60, "10:01");
@@ -1146,10 +1167,20 @@ mod testy {
             assert_eq!(g300, "10:05");
         }
 
-        let wynik = blok(&baza, &telefony, "jarvo-web", &HashSet::new(), teraz, &mut bez_przerwania()).unwrap();
-        assert!(wynik
-            .lines()
-            .any(|l| l == format!("jarvo · Znajdź 5 ofert OLX na telefonie · od {g60} · telefon:first")));
+        let wynik = blok(
+            &baza,
+            &telefony,
+            "jarvo-web",
+            &HashSet::new(),
+            teraz,
+            &mut bez_przerwania(),
+        )
+        .unwrap();
+        assert!(
+            wynik
+                .lines()
+                .any(|l| l == format!("jarvo · Znajdź 5 ofert OLX na telefonie · od {g60} · telefon:first"))
+        );
 
         let wynik = blok(
             &baza,
@@ -1195,9 +1226,11 @@ mod testy {
         let g60 = godz(t0 + 60.0).unwrap();
         assert!(linie.iter().any(|l| *l
             == format!("jarvo (twoja inna rozmowa) · Znajdź 5 ofert OLX na telefonie · od {g60} · telefon:first")));
-        assert!(linie
-            .iter()
-            .any(|l| *l == format!("jarvo (twoja inna rozmowa) · i jeszcze ceny · od {g60} · telefon:first")));
+        assert!(
+            linie
+                .iter()
+                .any(|l| *l == format!("jarvo (twoja inna rozmowa) · i jeszcze ceny · od {g60} · telefon:first"))
+        );
         assert!(linie.iter().all(|l| !l.contains("Wyślij SMS do Michała")));
         assert!(linie.iter().all(|l| !l.starts_with("telefon:first ·")));
 
@@ -1224,15 +1257,16 @@ mod testy {
         let conn = zrob_baze(&baza);
         let t0 = 1_800_000_000.0;
         for i in 0..15 {
+            let klucz = format!("p:{i:02}");
             dodaj_zadanie(
                 &conn,
-                &format!("p:{i:02}"),
+                &klucz,
                 "jarvo-web",
                 &format!("Zadanie {i}"),
                 "w_toku",
                 Some(t0 + i as f64),
                 "[]",
-                None,
+                Some(klucz.as_str()),
                 t0 + i as f64,
             );
         }
@@ -1251,9 +1285,7 @@ mod testy {
         assert_eq!(linie.len(), MAKS_LINII);
         assert_eq!(linie[0], NAGLOWEK);
         let g0 = godz(t0).unwrap();
-        assert!(linie
-            .iter()
-            .any(|l| *l == format!("jarvo-web · Zadanie 0 · od {g0}")));
+        assert!(linie.iter().any(|l| *l == format!("jarvo-web · Zadanie 0 · od {g0}")));
         assert!(!tekst.contains("Zadanie 14"));
         let tylko_wlasne: HashSet<String> = (0..15).map(|i| format!("p:{i:02}")).collect();
         let tekst = blok(
