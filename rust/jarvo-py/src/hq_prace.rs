@@ -90,7 +90,7 @@ impl rdzen::Przebieg for ElementPy<'_> {
     }
 }
 
-impl rdzen::Karta for ElementPy<'_> {
+impl rdzen::KartaPracy for ElementPy<'_> {
     type Klucz = Py<PyAny>;
     type Blad = PyErr;
 

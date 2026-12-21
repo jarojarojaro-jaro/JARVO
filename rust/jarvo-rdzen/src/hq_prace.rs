@@ -95,7 +95,7 @@ pub trait Przebieg {
 }
 
 /// Element `karty` czytany w kolejności pól z pętli `praca`.
-pub trait Karta {
+pub trait KartaPracy {
     type Klucz;
     type Blad;
 
@@ -245,7 +245,7 @@ where
     I: Iterator<Item = Result<P, E>>,
     P: Przebieg<Klucz = N::Klucz, Blad = E>,
     K: Iterator<Item = Result<Kp, E>>,
-    Kp: Karta<Klucz = N::Klucz, Blad = E>,
+    Kp: KartaPracy<Klucz = N::Klucz, Blad = E>,
     T: Iterator<Item = Result<Tp, E>>,
     Tp: Tura<Klucz = N::Klucz, Blad = E>,
     C: FnOnce() -> Result<W, E>,
@@ -550,7 +550,7 @@ mod testy {
         }
     }
 
-    impl Karta for Element {
+    impl KartaPracy for Element {
         type Klucz = Option<String>;
         type Blad = &'static str;
 
@@ -755,11 +755,7 @@ mod testy {
             Ok(Element::karta("X", Some(""))),
         ];
         let obce = [Ok::<_, &'static str>(Element::tura(Some("jarvo"), Some("telegram")))];
-        let nazwy = NazwyTest::nowy(&[
-            ("jarvo-web", "Web"),
-            ("jarvo", "Jarvo"),
-            ("jarvo-studio", "Studio"),
-        ]);
+        let nazwy = NazwyTest::nowy(&[("jarvo-web", "Web"), ("jarvo", "Jarvo"), ("jarvo-studio", "Studio")]);
         let stan = praca(
             przebiegi.into_iter(),
             karty.into_iter(),
@@ -850,17 +846,10 @@ mod testy {
         let nazwy = NazwyTest::nowy(&[]);
         let (at, wolane) = {
             let mut wolane = false;
-            let stan = praca(
-                brak(),
-                brak(),
-                brak(),
-                &nazwy,
-                Some("podane".to_owned()),
-                || {
-                    wolane = true;
-                    Ok::<_, &'static str>("z_zegara".to_owned())
-                },
-            )
+            let stan = praca(brak(), brak(), brak(), &nazwy, Some("podane".to_owned()), || {
+                wolane = true;
+                Ok::<_, &'static str>("z_zegara".to_owned())
+            })
             .unwrap();
             (stan.at, wolane)
         };
