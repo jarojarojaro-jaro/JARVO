@@ -185,7 +185,11 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
         if let Some(trafienie) = z.get("trafienie").and_then(Value::as_object).filter(|m| !m.is_empty()) {
             let pole_v = trafienie.get("pole").unwrap_or(&NIC);
             let tekst_v = trafienie.get("tekst").unwrap_or(&NIC);
-            w.push(format!("           {}: {}", tekst_pythona(pole_v), tekst_pythona(tekst_v)));
+            w.push(format!(
+                "           {}: {}",
+                tekst_pythona(pole_v),
+                tekst_pythona(tekst_v)
+            ));
         }
     }
     if !zadania.is_empty() {
@@ -197,7 +201,11 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
 pub fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
-    let mut w = vec![format!("{}  {}", tekst_pythona(pole(z, "id")), tekst_pythona(pole(z, "tytul")))];
+    let mut w = vec![format!(
+        "{}  {}",
+        tekst_pythona(pole(z, "id")),
+        tekst_pythona(pole(z, "tytul"))
+    )];
     w.push(format!(
         "rodzaj {} · agent {} · zlecił {} · kanał {} · stan {}",
         tekst_pythona(pole(z, "rodzaj")),
