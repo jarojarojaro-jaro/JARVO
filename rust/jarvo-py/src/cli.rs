@@ -232,7 +232,7 @@ fn funkcja_cli<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>>
     if let Some(f) = modul_cli_attr(py, nazwa) {
         return Ok(f);
     }
-    Ok(py.import("jarvo.jarvo_rdzen.cli")?.getattr(nazwa)?)
+    py.import("jarvo.jarvo_rdzen.cli")?.getattr(nazwa)
 }
 
 fn modul_instalator<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -1176,8 +1176,7 @@ impl rdzen::Zaplecze for ZapleczePy {
         self.py(|py| {
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let plik = lista.get_item(0)?;
-            modul_std(py, "os")?
-                .call_method1("execvpe", (plik, lista, z_json(py, env)?))?;
+            modul_std(py, "os")?.call_method1("execvpe", (plik, lista, z_json(py, env)?))?;
             Ok(())
         })
     }
