@@ -91,9 +91,9 @@ fn timeout_expired(py: Python<'_>, timeout: Py<PyAny>) -> PyErr {
     }
 }
 
-fn z_przerwaniem<T>(
+fn z_przerwaniem<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladCdp>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladCdp> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
@@ -115,9 +115,9 @@ fn z_przerwaniem<T>(
     }
 }
 
-fn z_przerwaniem_io<T>(
+fn z_przerwaniem_io<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> io::Result<T>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> io::Result<T> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
@@ -323,7 +323,7 @@ impl ProcesPy {
             _ => (None, py.None()),
         };
         let mut przerwanie: Option<PyErr> = None;
-        let rdzen = self.rdzen.clone();
+        let proces_rdzen = self.rdzen.clone();
         let wynik = py.detach(|| {
             let mut sprawdz = || {
                 Python::attach(|py| py.check_signals()).map_err(|e| {
@@ -331,7 +331,7 @@ impl ProcesPy {
                     io::Error::from(io::ErrorKind::Interrupted)
                 })
             };
-            rdzen.wait(czas, &mut sprawdz)
+            proces_rdzen.wait(czas, &mut sprawdz)
         });
         match wynik {
             Ok(kod) => Ok(kod),
