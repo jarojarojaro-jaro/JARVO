@@ -1377,8 +1377,8 @@ mod testy {
             Err(BladTest::nowy("AttributeError"))
         }
         fn omp_stan(&mut self, _w: &Self::Wpis) -> Result<Value, Self::Blad> {
-            match self.omp_stan.take() {
-                Some(w) => w,
+            match &self.omp_stan {
+                Some(w) => w.clone(),
                 None => Ok(Value::Object(Map::new())),
             }
         }
@@ -1937,6 +1937,27 @@ mod testy {
         ])];
         fake.db_zmienione.clear();
         fake.hub.clear();
+        fake.omp = true;
+        let plik = PathBuf::from("dane").join("jarvo").join("konfig").join("sesje.json");
+        fake.staty.insert(
+            plik,
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 2,
+                size: 3,
+            }),
+        );
+        fake.omp_wpisy = Some(Ok(obj(vec![(
+            "op",
+            obj(vec![("klucz", t("op")), ("sesje", Value::Null)]),
+        )])));
+        fake.omp_stan = Some(Ok(obj(vec![
+            ("stan", t("czeka")),
+            ("czeka", Value::from(1)),
+            ("powod", t("czekam")),
+            ("terminal_od", Value::Null),
+            ("limit_do", Value::Null),
+        ])));
         fake.db_zmien_wynik.insert(
             "s:op".to_string(),
             obj(vec![

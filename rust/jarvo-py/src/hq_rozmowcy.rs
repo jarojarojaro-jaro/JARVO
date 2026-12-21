@@ -11,7 +11,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, z_json};
 
@@ -618,6 +618,7 @@ impl WpisyOmp {
 
 #[pymethods]
 impl SerwisPy {
+    #[allow(clippy::too_many_arguments)]
     #[new]
     #[pyo3(signature = (*, db, agenci, hub, dane, omp=None, czytnik=None, czytnik_omp=None, log=None, zegar=domyslny_zegar()))]
     fn new(
@@ -915,7 +916,7 @@ impl SerwisPy {
     }
 }
 
-fn tekst_pola_rap(py: Python<'_>, rap: &Bound<'_, PyAny>, klucz: &str, domyslny: &str) -> PyResult<String> {
+fn tekst_pola_rap(rap: &Bound<'_, PyAny>, klucz: &str, domyslny: &str) -> PyResult<String> {
     let v = rap.call_method1("get", (klucz,))?;
     if v.is_truthy()? {
         Ok(v.str()?.to_string_lossy().into_owned())
@@ -926,15 +927,15 @@ fn tekst_pola_rap(py: Python<'_>, rap: &Bound<'_, PyAny>, klucz: &str, domyslny:
 
 #[pyfunction]
 fn zdanie_bledu(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let tekst = tekst_pola_rap(py, rap, "tekst", "")?;
-    let nazwa = tekst_pola_rap(py, rap, "nazwa", "Rutyna")?;
+    let tekst = tekst_pola_rap(rap, "tekst", "")?;
+    let nazwa = tekst_pola_rap(rap, "nazwa", "Rutyna")?;
     Ok(str_py(py, &rdzen::zdanie_bledu(&tekst, &nazwa)).unbind())
 }
 
 #[pyfunction]
 fn do_rozmowy(py: Python<'_>, rap: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-    let tekst = tekst_pola_rap(py, rap, "tekst", "")?;
-    let nazwa = tekst_pola_rap(py, rap, "nazwa", "Rutyna")?;
+    let tekst = tekst_pola_rap(rap, "tekst", "")?;
+    let nazwa = tekst_pola_rap(rap, "nazwa", "Rutyna")?;
     let rodzaj_v = rap.call_method1("get", ("rodzaj",))?;
     let rodzaj = if rodzaj_v.is_truthy()? {
         rodzaj_v.str()?.to_string_lossy().into_owned()
