@@ -373,9 +373,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         konce.set_item(k, v)?;
     }
     m.add("KONCE_TURY", konce)?;
-    m.add("datetime", py.import("datetime")?)?;
-    m.add("json", py.import("json")?)?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
     m.add_function(wrap_pyfunction!(utnij, m)?)?;
     m.add_function(wrap_pyfunction!(tekst_wpisu, m)?)?;
     m.add_function(wrap_pyfunction!(historia, m)?)?;

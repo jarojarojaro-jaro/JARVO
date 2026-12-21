@@ -2475,24 +2475,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PLIK_NA_START", rdzen::PLIK_NA_START)?;
     m.add("PO_KOMPRESJI", rdzen::PO_KOMPRESJI)?;
 
-    for (nazwa, plik) in [
-        ("time", "time"),
-        ("subprocess", "subprocess"),
-        ("signal", "signal"),
-        ("os", "os"),
-        ("sys", "sys"),
-        ("threading", "threading"),
-        ("json", "json"),
-        ("base64", "base64"),
-        ("collections", "collections"),
-        ("queue", "queue"),
-        ("re", "re"),
-        ("shutil", "shutil"),
-        ("importlib", "importlib"),
-    ] {
+    for (nazwa, plik) in [("time", "time"), ("subprocess", "subprocess"), ("sys", "sys")] {
         m.add(nazwa, py.import(plik)?)?;
     }
-    m.add("ExitStack", py.import("contextlib")?.getattr("ExitStack")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
 
     m.add_class::<BlokadyPy>()?;
