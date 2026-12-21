@@ -281,7 +281,6 @@ pub trait Zaleznosci {
     fn mono(&mut self) -> Result<f64, BladAkt>;
     fn strftime(&mut self, format: &str) -> Result<String, BladAkt>;
     fn sen(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt>;
-    fn spij(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt>;
     fn ktory(&mut self, nazwa: &str, path: Option<&str>) -> Result<Option<String>, BladAkt>;
     fn getpid(&mut self) -> Result<i32, BladAkt>;
     fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt>;
@@ -363,23 +362,6 @@ pub trait Zaleznosci {
         magazyn: &mut MagazynFn<'_>,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<Value, BladAkt>;
-    fn doctor_po(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        app: &Path,
-        przed: Option<&Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<WynikDoctora, BladAkt>;
-    fn nieudana(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        dane: &DaneNieudanej,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt>;
 }
 
 /// Dane wycofania przy nieudanej aktualizacji.
@@ -1080,10 +1062,7 @@ pub fn wyprzedza(
     }
     let api = ctx.d.api()?;
     let adres = format!("{api}/repos/{REPO_GH}/compare/{cel}...{}", obecna.unwrap_or_default());
-    let zadanie = match otworz_zadanie(&adres, klucz, "application/vnd.github+json", 30.0, &api) {
-        Ok(z) => z,
-        Err(_) => return Ok(false),
-    };
+    let zadanie = otworz_zadanie(&adres, klucz, "application/vnd.github+json", 30.0, &api)?;
     let d = &mut *ctx.d;
     let dane = match http_pobierz_male(d, &zadanie, Some(8 << 20), ctx.przerwanie) {
         Ok(d) => d,
@@ -1124,10 +1103,7 @@ pub fn nowe_zmiany(
     };
     let api = ctx.d.api()?;
     let adres = format!("{api}/repos/{REPO_GH}/commits?sha={cel}&per_page={ZMIANY_NAJWYZEJ}");
-    let zadanie = match otworz_zadanie(&adres, klucz, "application/vnd.github+json", 30.0, &api) {
-        Ok(z) => z,
-        Err(_) => return Ok((1, Vec::new(), false)),
-    };
+    let zadanie = otworz_zadanie(&adres, klucz, "application/vnd.github+json", 30.0, &api)?;
     let d = &mut *ctx.d;
     let dane = match http_pobierz_male(d, &zadanie, Some(8 << 20), ctx.przerwanie) {
         Ok(d) => d,
@@ -3694,7 +3670,7 @@ pub fn przebieg_kroki(
                 migawka: migawka.clone(),
                 wycofaj: false,
             };
-            return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+            return przebieg_nieudana(p, ctx, ot, z, &dane);
         }
         Err(e) => return Err(e),
     };
@@ -3710,7 +3686,7 @@ pub fn przebieg_kroki(
                 &format!("W trakcie pobierania ruszyło {} kart: czekam na ich koniec", nowe.len()),
             )?;
             while !nowe.is_empty() {
-                z_d(ctx, |d, pr| d.spij(CZEKAJ_NA_KARTY_S, pr))?;
+                ot.czekaj(CZEKAJ_NA_KARTY_S, &mut *ctx.przerwanie)?;
                 let karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
                 nowe = karty
                     .into_iter()
@@ -3736,7 +3712,7 @@ pub fn przebieg_kroki(
                     migawka: migawka.clone(),
                     wycofaj: false,
                 };
-                return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+                return przebieg_nieudana(p, ctx, ot, z, &dane);
             }
             e => return Err(e),
         }
@@ -3756,7 +3732,7 @@ pub fn przebieg_kroki(
                 migawka: migawka.clone(),
                 wycofaj: false,
             };
-            return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+            return przebieg_nieudana(p, ctx, ot, z, &dane);
         }
     }
     przebieg_log(p, &format!("[Instalator wersji {}]", skroc_znaki(zdalna, 12)))?;
@@ -3773,7 +3749,7 @@ pub fn przebieg_kroki(
             migawka: migawka.clone(),
             wycofaj: true,
         };
-        return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+        return przebieg_nieudana(p, ctx, ot, z, &dane);
     }
     p.biez = srodowisko::biezace(&u);
     let app_biez = match p.biez.get("app") {
@@ -3794,10 +3770,10 @@ pub fn przebieg_kroki(
             migawka: migawka.clone(),
             wycofaj: true,
         };
-        return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+        return przebieg_nieudana(p, ctx, ot, z, &dane);
     }
     przebieg_log(p, "[Diagnoza nowej wersji]")?;
-    let (po, reg, nowe) = z_d(ctx, |d, pr| d.doctor_po(p, ot, z, &nowa, przed_doctor.as_ref(), pr))?;
+    let (po, reg, nowe) = przebieg_doctor_po(p, ctx, ot, z, &nowa, przed_doctor.as_ref())?;
     if po.is_none() {
         let dane = DaneNieudanej {
             powod: "jarvo doctor nowej wersji nie działa".to_owned(),
@@ -3806,7 +3782,7 @@ pub fn przebieg_kroki(
             migawka: migawka.clone(),
             wycofaj: true,
         };
-        return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+        return przebieg_nieudana(p, ctx, ot, z, &dane);
     }
     p.wynik.insert(
         "regresje".into(),
@@ -3827,7 +3803,7 @@ pub fn przebieg_kroki(
             migawka: migawka.clone(),
             wycofaj: true,
         };
-        return z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr));
+        return przebieg_nieudana(p, ctx, ot, z, &dane);
     }
     if !nowe.is_empty() {
         przebieg_podlog(
@@ -3940,9 +3916,15 @@ pub fn przebieg_aktualizuj(
                 migawka: p.migawka.clone(),
                 wycofaj: true,
             };
-            z_d(ctx, |d, pr| d.nieudana(p, ot, z, &dane, pr))
+            przebieg_nieudana(p, ctx, ot, z, &dane)
         }
     }
+}
+
+/// Błąd wspólnego sprawdzenia wersji: z pierwszego sprawdzenia albo z dalszych kroków.
+enum BladSprawdzenia {
+    Poczatek(BladAkt),
+    Dalszy(BladAkt),
 }
 
 /// Wynik wspólnego sprawdzenia wersji dla CLI i panelu.
@@ -3967,15 +3949,20 @@ fn sprawdz_wersje(
     klucz: Option<&str>,
     ref_jawny: Option<&str>,
     updater_pid: Option<i32>,
-) -> Result<WynikSprawdzenia, BladAkt> {
-    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr))?;
+    wynik: Option<&mut Map<String, Value>>,
+) -> Result<WynikSprawdzenia, BladSprawdzenia> {
+    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr))
+        .map_err(BladSprawdzenia::Poczatek)?;
     if ref_jawny.is_some_and(|x| !x.is_empty()) {
-        zapamietaj_ref(ctx, u, r)?;
+        zapamietaj_ref(ctx, u, r).map_err(BladSprawdzenia::Dalszy)?;
+    }
+    if let Some(w) = wynik.as_deref_mut() {
+        w.insert("zdalna".into(), Value::String(skroc_znaki(&zdalna, 12)));
     }
     let wersja_biez = wartosc_lub(biez.get("wersja"), "");
     let mut aktualne = przed == Some(zdalna.as_str()) || (przed.is_none() && wersja_biez == skroc_znaki(&zdalna, 12));
     let nowsza = if !aktualne && r == REF_DOMYSLNY {
-        wyprzedza(ctx, przed, &zdalna, klucz, env)?
+        wyprzedza(ctx, przed, &zdalna, klucz, env).map_err(BladSprawdzenia::Dalszy)?
     } else {
         false
     };
@@ -3983,9 +3970,14 @@ fn sprawdz_wersje(
     let (behind, zmiany, pelna) = if aktualne {
         (0i64, Vec::new(), true)
     } else {
-        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr))?
+        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr))
+            .map_err(BladSprawdzenia::Dalszy)?
     };
-    let teraz = z_d(ctx, |d, _| d.teraz())?;
+    if let Some(w) = wynik {
+        w.insert("behind".into(), Value::from(behind));
+        w.insert("zmiany".into(), Value::Array(zmiany.clone()));
+    }
+    let teraz = z_d(ctx, |d, _| d.teraz()).map_err(BladSprawdzenia::Dalszy)?;
     let stan_p = stan_po_sprawdzeniu(u, aktualne);
     let mut pola = Map::new();
     pola.insert("branch".into(), Value::String(r.to_owned()));
@@ -4000,7 +3992,7 @@ fn sprawdz_wersje(
         pola.insert("updater_pid".into(), Value::from(pid));
     }
     zapisz_panel(u, &pola);
-    let sprawdzono = z_d(ctx, |d, _| d.strftime("%Y-%m-%dT%H:%M:%S"))?;
+    let sprawdzono = z_d(ctx, |d, _| d.strftime("%Y-%m-%dT%H:%M:%S")).map_err(BladSprawdzenia::Dalszy)?;
     let mut stan_pola = Map::new();
     stan_pola.insert("ref".into(), Value::String(r.to_owned()));
     stan_pola.insert("repo".into(), Value::String(REPO_GH.to_owned()));
@@ -4008,7 +4000,7 @@ fn sprawdz_wersje(
     stan_pola.insert("zdalna".into(), Value::String(zdalna.clone()));
     zapisz_stan(u, &stan_pola);
     if aktualne {
-        uzgodnij_wynik(ctx, u, wersja_przed, r)?;
+        uzgodnij_wynik(ctx, u, wersja_przed, r).map_err(BladSprawdzenia::Dalszy)?;
     }
     Ok(WynikSprawdzenia {
         zdalna,
@@ -4046,7 +4038,6 @@ pub fn przebieg_uruchom(
     z: &mut dyn Zaplecze,
 ) -> Result<i32, BladAkt> {
     let u = p.u.clone();
-    let env = ot.env()?;
     let app_val = match p.biez.get("app") {
         Some(v) if prawdziwa(v) => Some(tekst_pythona(v)),
         _ => None,
@@ -4057,12 +4048,13 @@ pub fn przebieg_uruchom(
         return przebieg_koniec(p, ctx, "brak instalacji", &opis, 1);
     };
     let app = system::pathlib(std::ffi::OsStr::new(&app_str));
-    let start = (|| -> Result<(String, Option<String>, String, WynikSprawdzenia), BladAkt> {
-        let r = ustal_ref(ctx, &u, &env, p.ref_jawny.as_deref())?;
+    let start = (|| -> Result<(String, Option<String>, String, WynikSprawdzenia, Map<String, Value>), BladSprawdzenia> {
+        let env = ot.env().map_err(BladSprawdzenia::Poczatek)?;
+        let r = ustal_ref(ctx, &u, &env, p.ref_jawny.as_deref()).map_err(BladSprawdzenia::Poczatek)?;
         p.wynik.insert("ref".into(), Value::String(r.clone()));
-        let klucz = klucz_github_przebiegu(ctx, p, &env)?;
+        let klucz = klucz_github_przebiegu(ctx, p, &env).map_err(BladSprawdzenia::Poczatek)?;
         ustaw_klucz_wspolnego(&p.wspolne, klucz.clone());
-        let przed = wersja_kodu(ctx, Some(&app))?;
+        let przed = wersja_kodu(ctx, Some(&app)).map_err(BladSprawdzenia::Poczatek)?;
         let wersja_przed = skroc_znaki(
             &przed
                 .clone()
@@ -4071,35 +4063,37 @@ pub fn przebieg_uruchom(
         );
         p.wynik
             .insert("wersja_przed".into(), Value::String(wersja_przed.clone()));
-        przebieg_log(p, &format!("Jarvo update: {}", tekst_sciezki(&u.root)))?;
+        przebieg_log(p, &format!("Jarvo update: {}", tekst_sciezki(&u.root))).map_err(BladSprawdzenia::Poczatek)?;
         let dopisek = if klucz.is_some() {
             ", klucz do prywatnej kopii: jest"
         } else {
             ""
         };
-        przebieg_podlog(p, &format!("wersja {wersja_przed} (ref {r}){dopisek}"))?;
+        przebieg_podlog(p, &format!("wersja {wersja_przed} (ref {r}){dopisek}"))
+            .map_err(BladSprawdzenia::Poczatek)?;
+        let biez = p.biez.clone();
         let sprawdzenie = sprawdz_wersje(
             ctx,
             &u,
             &env,
-            &p.biez,
+            &biez,
             przed.as_deref(),
             &wersja_przed,
             &r,
             klucz.as_deref(),
             p.ref_jawny.as_deref(),
             None,
+            Some(&mut p.wynik),
         )?;
-        Ok((r, przed, wersja_przed, sprawdzenie))
+        Ok((r, przed, wersja_przed, sprawdzenie, env))
     })();
-    let (r, przed, wersja_przed, sprawdzenie) = match start {
+    let (r, przed, wersja_przed, sprawdzenie, env) = match start {
         Ok(x) => x,
-        Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
-        Err(e) if czy_aktualizacja(&e) => {
+        Err(BladSprawdzenia::Poczatek(e)) if czy_aktualizacja(&e) => {
             zapisz_blad_sprawdzenia(ctx, &u, &e, None)?;
             return przebieg_koniec(p, ctx, "blad", &format!("BŁĄD: {}", e.tekst()), 1);
         }
-        Err(e) => return Err(e),
+        Err(BladSprawdzenia::Poczatek(e)) | Err(BladSprawdzenia::Dalszy(e)) => return Err(e),
     };
     let WynikSprawdzenia {
         zdalna,
@@ -4178,7 +4172,7 @@ pub fn przebieg_uruchom(
                 ),
             )?;
             while !karty.is_empty() {
-                z_d(ctx, |d, pr| d.spij(CZEKAJ_NA_KARTY_S, pr))?;
+                ot.czekaj(CZEKAJ_NA_KARTY_S, &mut *ctx.przerwanie)?;
                 karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
             }
         }
@@ -4433,7 +4427,6 @@ pub fn sprawdz_dla_panelu(
     ot: &mut dyn Otoczenie,
     magazyn: &mut MagazynFn<'_>,
 ) -> Result<Value, BladAkt> {
-    let env = ot.env()?;
     let biez = srodowisko::biezace(u);
     let app = match biez.get("app") {
         Some(v) if prawdziwa(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_pythona(v)))),
@@ -4442,9 +4435,10 @@ pub fn sprawdz_dla_panelu(
     let przed = wersja_kodu(ctx, app.as_deref())?;
     let obecna = skroc_znaki_12(&przed.clone().unwrap_or_else(|| wartosc_lub(biez.get("wersja"), "dev")));
     let pid = z_d(ctx, |d, _| d.getpid())?;
-    let start = (|| -> Result<(), BladAkt> {
-        let r = ustal_ref(ctx, u, &env, None)?;
-        let klucz = klucz_github(ctx, u, &env, magazyn)?;
+    let start = (|| -> Result<(), BladSprawdzenia> {
+        let env = ot.env().map_err(BladSprawdzenia::Poczatek)?;
+        let r = ustal_ref(ctx, u, &env, None).map_err(BladSprawdzenia::Poczatek)?;
+        let klucz = klucz_github(ctx, u, &env, magazyn).map_err(BladSprawdzenia::Poczatek)?;
         sprawdz_wersje(
             ctx,
             u,
@@ -4456,17 +4450,17 @@ pub fn sprawdz_dla_panelu(
             klucz.as_deref(),
             None,
             Some(pid),
+            None,
         )?;
         Ok(())
     })();
     match start {
         Ok(()) => Ok(stan_panelu(u)),
-        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
-        Err(e) if czy_aktualizacja(&e) => {
+        Err(BladSprawdzenia::Poczatek(e)) if czy_aktualizacja(&e) => {
             zapisz_blad_sprawdzenia(ctx, u, &e, Some(pid))?;
             Ok(stan_panelu(u))
         }
-        Err(e) => Err(e),
+        Err(BladSprawdzenia::Poczatek(e)) | Err(BladSprawdzenia::Dalszy(e)) => Err(e),
     }
 }
 
@@ -5006,7 +5000,6 @@ mod testy {
         teraz: f64,
         mono: f64,
         sen: Vec<f64>,
-        spij: Vec<f64>,
         ktory: HashMap<String, Option<String>>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         pliki_odczytane: Vec<PathBuf>,
@@ -5044,7 +5037,6 @@ mod testy {
                 teraz: 1_000.0,
                 mono: 10.0,
                 sen: Vec::new(),
-                spij: Vec::new(),
                 ktory: HashMap::new(),
                 http: VecDeque::new(),
                 pliki_odczytane: Vec::new(),
@@ -5090,11 +5082,6 @@ mod testy {
         }
         fn sen(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
             self.sen.push(sekundy);
-            przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-            Ok(())
-        }
-        fn spij(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
-            self.spij.push(sekundy);
             przerwanie().map_err(|_| BladAkt::Przerwanie)?;
             Ok(())
         }
@@ -5375,35 +5362,6 @@ mod testy {
                 przerwanie,
             };
             sprawdz_dla_panelu(&mut k, u, ot, magazyn)
-        }
-        fn doctor_po(
-            &mut self,
-            p: &mut Przebieg,
-            ot: &mut dyn Otoczenie,
-            z: &mut dyn Zaplecze,
-            app: &Path,
-            przed: Option<&Value>,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<WynikDoctora, BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            przebieg_doctor_po(p, &mut k, ot, z, app, przed)
-        }
-        fn nieudana(
-            &mut self,
-            p: &mut Przebieg,
-            ot: &mut dyn Otoczenie,
-            z: &mut dyn Zaplecze,
-            dane: &DaneNieudanej,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<i32, BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            przebieg_nieudana(p, &mut k, ot, z, dane)
         }
     }
 
