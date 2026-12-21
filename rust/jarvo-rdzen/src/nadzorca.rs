@@ -5274,6 +5274,18 @@ fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowani
             po_kresce = true;
             continue;
         }
+        if let Some(w) = arg.strip_prefix("-h=") {
+            let wiadomosc = wiadomosc_argumentu(
+                z,
+                "-h/--help",
+                &format!("ignored explicit argument {}", system::repr_napisu(w)),
+            );
+            return WynikParsowania::Wyjscie {
+                tekst: blad_argparse(z, &wiadomosc),
+                blad: true,
+                kod: 2,
+            };
+        }
         if arg.starts_with("-h") && !arg.starts_with("--") {
             return WynikParsowania::Wyjscie {
                 tekst: pomoz_tekst(z),
@@ -6719,6 +6731,14 @@ mod testy {
                 assert_eq!(kod, 0);
             }
             _ => panic!("oczekiwano pomocy"),
+        }
+        match parsuj_argumenty(&["-h=x".to_owned()], &glowne) {
+            WynikParsowania::Wyjscie { tekst, blad, kod } => {
+                assert!(blad);
+                assert_eq!(kod, 2);
+                assert!(tekst.contains("argument -h/--help: ignored explicit argument 'x'"));
+            }
+            _ => panic!("oczekiwano błędu"),
         }
         match parsuj_argumenty(&["--status".to_owned(), "--stop".to_owned()], &glowne) {
             WynikParsowania::Wyjscie { tekst, blad, kod } => {

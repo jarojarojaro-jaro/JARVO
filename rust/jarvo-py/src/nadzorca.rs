@@ -489,14 +489,12 @@ fn uruchom_popen_py<'py>(
     if breakaway.load(Ordering::Acquire) {
         match wywolaj(Some(flagi | rdzen::CREATE_BREAKAWAY_FROM_JOB)) {
             Ok(p) => return Ok(p.unbind()),
-            Err(e) if e.is_instance_of::<PyPermissionError>(py) => match wywolaj(Some(flagi)) {
-                Ok(p) => {
-                    breakaway.store(false, Ordering::Release);
-                    log("nadzorca: job rodzica nie pozwala na CREATE_BREAKAWAY_FROM_JOB, startuję bez tej flagi");
-                    return Ok(p.unbind());
-                }
-                Err(e2) => return Err(e2),
-            },
+            Err(e) if e.is_instance_of::<PyPermissionError>(py) => {
+                let p = wywolaj(Some(flagi))?;
+                breakaway.store(false, Ordering::Release);
+                log("nadzorca: job rodzica nie pozwala na CREATE_BREAKAWAY_FROM_JOB, startuję bez tej flagi");
+                return Ok(p.unbind());
+            }
             Err(e) => return Err(e),
         }
     }
