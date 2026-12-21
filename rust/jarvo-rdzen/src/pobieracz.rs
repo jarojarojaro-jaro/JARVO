@@ -6,9 +6,12 @@
 //! połowy narzędzia. Plik z inną sumą zatrzymuje instalację: niczego nie uruchamiamy bez zgodnej sumy. Po rozpakowaniu
 //! manifest może usunąć zbędne pliki (`usun`) i zmienić nazwy (`zmien_nazwe`), zanim wersja trafi na swoje miejsce.
 
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
@@ -25,6 +28,160 @@ pub const PORCJA: usize = 1 << 16;
 pub const AGENT: &str = "jarvo-instalator/1";
 /// Najdłuższa treść wpisu-dowiązania w zipie (to ścieżka celu, nie dane).
 pub const DOWIAZANIE_MAX: u64 = 4096;
+/// Najdłuższy odstęp między sprawdzeniami przerwania w pętli czekania.
+const KROK_PRZERWANIA: Duration = Duration::from_millis(100);
+
+fn sprawdz_przerwanie(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    przerwanie().map_err(Blad::bez_sciezki)
+}
+
+/// Sen przerywalny: sprawdza przerwanie co najwyżej co 100 ms.
+fn sen_z_przerwaniem(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    let mut pozostalo = if sekundy.is_finite() && sekundy > 0.0 {
+        Duration::from_secs_f64(sekundy)
+    } else {
+        Duration::ZERO
+    };
+    loop {
+        sprawdz_przerwanie(przerwanie)?;
+        if pozostalo.is_zero() {
+            return Ok(());
+        }
+        let krok = pozostalo.min(KROK_PRZERWANIA);
+        std::thread::sleep(krok);
+        pozostalo = pozostalo.saturating_sub(krok);
+    }
+}
+
+/// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
+#[derive(Debug, Default)]
+struct UstawieniaProxy {
+    http: Option<String>,
+    https: Option<String>,
+    all: Option<String>,
+    no: Option<String>,
+}
+
+fn proxy_z_listy(zmienne: impl Iterator<Item = (String, String)>, cgi: bool) -> UstawieniaProxy {
+    let mut wpisy: Vec<(String, String, bool)> = Vec::new();
+    for (nazwa, wartosc) in zmienne {
+        let dolna = nazwa.to_ascii_lowercase();
+        if dolna.len() > 5 && dolna.ends_with("_proxy") {
+            let klucz = dolna[..dolna.len() - 6].to_owned();
+            let mala = nazwa.ends_with("_proxy");
+            wpisy.push((wartosc, klucz, mala));
+        }
+    }
+    let mut mapa: HashMap<String, String> = HashMap::new();
+    for (wartosc, klucz, _) in &wpisy {
+        if !wartosc.is_empty() {
+            mapa.insert(klucz.clone(), wartosc.clone());
+        }
+    }
+    // CVE-2016-1000110: w CGI (REQUEST_METHOD) HTTP_PROXY może pochodzić z nagłówka Proxy klienta.
+    if cgi {
+        mapa.remove("http");
+    }
+    for (wartosc, klucz, mala) in &wpisy {
+        if *mala {
+            if wartosc.is_empty() {
+                mapa.remove(klucz);
+            } else {
+                mapa.insert(klucz.clone(), wartosc.clone());
+            }
+        }
+    }
+    let wez = |klucz: &str| mapa.get(klucz).cloned();
+    UstawieniaProxy {
+        http: wez("http"),
+        https: wez("https"),
+        all: wez("all"),
+        no: wez("no"),
+    }
+}
+
+fn proxy_z_otoczenia() -> UstawieniaProxy {
+    let zmienne = std::env::vars_os().filter_map(|(nazwa, wartosc)| {
+        let nazwa = nazwa.into_string().ok()?;
+        let wartosc = wartosc.into_string().ok()?;
+        Some((nazwa, wartosc))
+    });
+    proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
+}
+
+fn host_z_adresu(url: &str) -> Option<&str> {
+    let (_, reszta) = url.split_once("://")?;
+    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
+    let authority = &reszta[..koniec];
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    (!hostport.is_empty()).then_some(hostport)
+}
+
+/// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
+fn podziel_host_port(host: &str) -> (&str, Option<&str>) {
+    if let Some((przed, po)) = host.rsplit_once(':')
+        && !po.is_empty()
+        && po.bytes().all(|b| b.is_ascii_digit())
+    {
+        return (przed, Some(po));
+    }
+    (host, None)
+}
+
+fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
+    let Some(no_proxy) = no_proxy else {
+        return false;
+    };
+    if no_proxy == "*" {
+        return true;
+    }
+    let host = host.to_lowercase();
+    let (hostonly, _) = podziel_host_port(&host);
+    for nazwa in no_proxy.split(',') {
+        let nazwa = system::py_strip(nazwa);
+        if nazwa.is_empty() {
+            continue;
+        }
+        let nazwa = nazwa.trim_start_matches('.').to_lowercase();
+        if hostonly == nazwa || host == nazwa {
+            return true;
+        }
+        let z_kropka = format!(".{nazwa}");
+        if hostonly.ends_with(&z_kropka) || host.ends_with(&z_kropka) {
+            return true;
+        }
+    }
+    false
+}
+
+fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
+    if let Some(host) = host_z_adresu(url)
+        && proxy_bypass(host, ustawienia.no.as_deref())
+    {
+        return None;
+    }
+    let scheme = url.split_once(':').map_or("", |(s, _)| s).to_ascii_lowercase();
+    let wlasny = match scheme.as_str() {
+        "https" => ustawienia.https.as_ref(),
+        "http" => ustawienia.http.as_ref(),
+        _ => None,
+    };
+    wlasny.or(ustawienia.all.as_ref()).cloned()
+}
+
+/// Certyfikaty z magazynu systemu (firmowe pośredniki) i wbudowana lista jako uzupełnienie.
+fn konfiguracja_tls() -> Result<Arc<rustls::ClientConfig>, Blad> {
+    let mut korzenie = rustls::RootCertStore::empty();
+    let wynik = rustls_native_certs::load_native_certs();
+    let _ = korzenie.add_parsable_certificates(wynik.certs);
+    korzenie.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let budowniczy = rustls::ClientConfig::builder_with_provider(rustls::crypto::ring::default_provider().into())
+        .with_protocol_versions(&[&rustls::version::TLS12, &rustls::version::TLS13])
+        .map_err(|e| blad_pobierania(format!("nie udało się ustawić TLS: {e}")))?;
+    Ok(Arc::new(
+        budowniczy.with_root_certificates(korzenie).with_no_client_auth(),
+    ))
+}
 
 /// Wywołanie zwrotne postępu: `(mam, razem, nazwa)`.
 pub type Postep<'a, E> = &'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>;
@@ -155,11 +312,12 @@ fn skroc(s: &str, n: usize) -> String {
 }
 
 /// Suma SHA-256 pliku (małymi literami).
-pub fn sha256_pliku(p: &Path) -> Result<String, Blad> {
+pub fn sha256_pliku(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     let mut plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
     let mut h = Sha256::new();
     let mut bufor = vec![0u8; 1 << 20];
     loop {
+        sprawdz_przerwanie(przerwanie)?;
         let n = plik.read(&mut bufor).map_err(Blad::bez_sciezki)?;
         if n == 0 {
             break;
@@ -169,11 +327,12 @@ pub fn sha256_pliku(p: &Path) -> Result<String, Blad> {
     Ok(hex(h.finalize().as_slice()))
 }
 
-struct Pasek<'a, E> {
+/// Pasek postępu: procent, MB i prędkość; wspólny dla pobierania i klasy `_Pasek` z Pythona.
+#[derive(Debug)]
+pub struct Pasek {
     nazwa: String,
     razem: Option<i64>,
     mam: i64,
-    wyjscie: &'a mut dyn Wyjscie<E>,
     tty: bool,
     t0: Instant,
     ostatni: Option<Instant>,
@@ -181,23 +340,37 @@ struct Pasek<'a, E> {
     start: i64,
 }
 
-impl<'a, E: From<Blad>> Pasek<'a, E> {
-    fn nowy(nazwa: String, razem: Option<i64>, start: i64, wyjscie: &'a mut dyn Wyjscie<E>) -> Result<Self, E> {
+static POCZATEK_PASKA: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+fn sekundy_od_poczatku(t: Instant) -> f64 {
+    t.saturating_duration_since(*POCZATEK_PASKA).as_secs_f64()
+}
+
+impl Pasek {
+    pub fn nowy<E>(nazwa: String, razem: Option<i64>, start: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<Self, E> {
         let tty = wyjscie.isatty()?;
-        Ok(Pasek {
+        Ok(Self::nowy_tty(nazwa, razem, start, tty))
+    }
+
+    pub fn nowy_tty(nazwa: String, razem: Option<i64>, start: i64, tty: bool) -> Self {
+        std::sync::LazyLock::force(&POCZATEK_PASKA);
+        Pasek {
             nazwa,
-            razem: razem.filter(|&r| r != 0),
+            razem,
             mam: start,
-            wyjscie,
             tty,
             t0: Instant::now(),
             ostatni: None,
             ostatni_proc: -10,
             start,
-        })
+        }
     }
 
-    fn dodaj(&mut self, n: i64) -> Result<(), E> {
+    fn razem_znane(&self) -> Option<i64> {
+        self.razem.filter(|&r| r != 0)
+    }
+
+    pub fn dodaj<E>(&mut self, n: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         self.mam += n;
         let teraz = Instant::now();
         if self.tty
@@ -207,7 +380,9 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
         {
             return Ok(());
         }
-        let proc = self.razem.map(|r| ((self.mam as f64) * 100.0 / (r as f64)) as i64);
+        let proc = self
+            .razem_znane()
+            .map(|r| ((self.mam as f64) * 100.0 / (r as f64)) as i64);
         if !self.tty && proc.is_none_or(|p| p < self.ostatni_proc + 10) {
             return Ok(());
         }
@@ -215,13 +390,13 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
         if let Some(p) = proc {
             self.ostatni_proc = p;
         }
-        self.pisz(false)
+        self.pisz(false, wyjscie)
     }
 
-    fn pisz(&mut self, koniec: bool) -> Result<(), E> {
+    pub fn pisz<E>(&mut self, koniec: bool, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         let mb = self.mam as f64 / 1e6;
         let szybkosc = (self.mam - self.start) as f64 / 1e6 / self.t0.elapsed().as_secs_f64().max(1e-6);
-        let tekst = if let Some(razem) = self.razem {
+        let tekst = if let Some(razem) = self.razem_znane() {
             format!(
                 "  {}: {:3}%  {:7.1}/{:.1} MB  {:5.1} MB/s",
                 self.nazwa,
@@ -244,15 +419,71 @@ impl<'a, E: From<Blad>> Pasek<'a, E> {
             wynik.push_str(&tekst);
             wynik.push('\n');
         }
-        self.wyjscie.pisz(&wynik)?;
-        self.wyjscie.oproznij()
+        wyjscie.pisz(&wynik)?;
+        wyjscie.oproznij()
     }
 
-    fn koniec(&mut self) -> Result<(), E> {
+    pub fn koniec<E>(&mut self, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         if self.tty || self.ostatni_proc < 100 {
-            self.pisz(true)?;
+            self.pisz(true, wyjscie)?;
         }
         Ok(())
+    }
+
+    pub fn nazwa(&self) -> &str {
+        &self.nazwa
+    }
+
+    pub fn razem(&self) -> Option<i64> {
+        self.razem
+    }
+
+    pub fn mam(&self) -> i64 {
+        self.mam
+    }
+
+    pub fn tty(&self) -> bool {
+        self.tty
+    }
+
+    pub fn start(&self) -> i64 {
+        self.start
+    }
+
+    pub fn ostatni_proc(&self) -> i64 {
+        self.ostatni_proc
+    }
+
+    pub fn t0(&self) -> f64 {
+        sekundy_od_poczatku(self.t0)
+    }
+
+    pub fn ostatni(&self) -> f64 {
+        self.ostatni.map_or(0.0, sekundy_od_poczatku)
+    }
+
+    pub fn ustaw_nazwe(&mut self, nazwa: String) {
+        self.nazwa = nazwa;
+    }
+
+    pub fn ustaw_razem(&mut self, razem: Option<i64>) {
+        self.razem = razem;
+    }
+
+    pub fn ustaw_mam(&mut self, mam: i64) {
+        self.mam = mam;
+    }
+
+    pub fn ustaw_tty(&mut self, tty: bool) {
+        self.tty = tty;
+    }
+
+    pub fn ustaw_start(&mut self, start: i64) {
+        self.start = start;
+    }
+
+    pub fn ustaw_ostatni_proc(&mut self, ostatni_proc: i64) {
+        self.ostatni_proc = ostatni_proc;
     }
 }
 
@@ -289,12 +520,78 @@ fn blad_transportu(blad: Blad) -> String {
     skroc(&blad.to_string(), 200)
 }
 
+enum Zdarzenie {
+    Naglowki { status: u16, dlugosc: Option<String> },
+    Status(u16),
+    Transport(String),
+    Porcja(Vec<u8>),
+    Blad(String),
+    Koniec,
+}
+
+fn watek_pobierania(zadanie: ureq::Request, nadawca: mpsc::SyncSender<Zdarzenie>) {
+    match zadanie.call() {
+        Ok(odp) => {
+            let status = odp.status();
+            let dlugosc = odp.header("Content-Length").map(str::to_owned);
+            if nadawca.send(Zdarzenie::Naglowki { status, dlugosc }).is_err() {
+                return;
+            }
+            let mut reader = odp.into_reader();
+            let mut bufor = vec![0u8; PORCJA];
+            loop {
+                match reader.read(&mut bufor) {
+                    Ok(0) => {
+                        let _ = nadawca.send(Zdarzenie::Koniec);
+                        break;
+                    }
+                    Ok(n) => {
+                        if nadawca.send(Zdarzenie::Porcja(bufor[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = nadawca.send(Zdarzenie::Blad(skroc(&e.to_string(), 200)));
+                        break;
+                    }
+                }
+            }
+        }
+        Err(ureq::Error::Status(kod, _)) => {
+            let _ = nadawca.send(Zdarzenie::Status(kod));
+        }
+        Err(inne) => {
+            let _ = nadawca.send(Zdarzenie::Transport(skroc(&inne.to_string(), 200)));
+        }
+    }
+}
+
 fn strumien<E: From<Blad>>(
-    odp: ureq::Response,
+    zadanie: ureq::Request,
     mut mam: i64,
     czesc: &Path,
     kontekst: &mut Kontekst<'_, '_, E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<WynikProby, E> {
+    let (nadawca, odbiorca) = mpsc::sync_channel::<Zdarzenie>(1);
+    std::thread::spawn(move || watek_pobierania(zadanie, nadawca));
+    let (status, dlugosc_tekst) = loop {
+        match odbiorca.recv_timeout(KROK_PRZERWANIA) {
+            Ok(Zdarzenie::Naglowki { status, dlugosc }) => break (status, dlugosc),
+            Ok(Zdarzenie::Status(kod)) => return Ok(WynikProby::Http(kod)),
+            Ok(Zdarzenie::Transport(tekst)) => return Ok(WynikProby::Transport(tekst)),
+            Ok(Zdarzenie::Porcja(_) | Zdarzenie::Blad(_) | Zdarzenie::Koniec) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))?;
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Ok(WynikProby::Transport("połączenie przerwane".to_owned()));
+            }
+        }
+    };
+    if mam != 0 && status != 206 {
+        mam = 0;
+    }
     let Kontekst {
         rozmiar,
         nazwa,
@@ -302,11 +599,8 @@ fn strumien<E: From<Blad>>(
         wyjscie,
         postep,
     } = kontekst;
-    if mam != 0 && odp.status() != 206 {
-        mam = 0;
-    }
-    let dlugosc = match odp.header("Content-Length") {
-        Some(h) if !h.is_empty() => parse_int_py(h).map_err(E::from)?,
+    let dlugosc = match dlugosc_tekst {
+        Some(h) if !h.is_empty() => parse_int_py(&h).map_err(E::from)?,
         _ => 0,
     };
     let razem = (*rozmiar).or_else(|| {
@@ -337,22 +631,28 @@ fn strumien<E: From<Blad>>(
             return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(e, czesc))));
         }
     };
-    let mut reader = odp.into_reader();
-    let mut bufor = vec![0u8; PORCJA];
     loop {
-        let n = match reader.read(&mut bufor) {
-            Ok(n) => n,
-            Err(e) => return Ok(WynikProby::Transport(skroc(&e.to_string(), 200))),
+        let porcja = match odbiorca.recv_timeout(KROK_PRZERWANIA) {
+            Ok(Zdarzenie::Porcja(dane)) => dane,
+            Ok(Zdarzenie::Koniec) => break,
+            Ok(Zdarzenie::Blad(tekst)) => return Ok(WynikProby::Transport(tekst)),
+            Ok(Zdarzenie::Transport(tekst)) => return Ok(WynikProby::Transport(tekst)),
+            Ok(Zdarzenie::Status(_) | Zdarzenie::Naglowki { .. }) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))?;
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Ok(WynikProby::Transport("połączenie przerwane".to_owned()));
+            }
         };
-        if n == 0 {
-            break;
-        }
-        if let Err(e) = plik.write_all(&bufor[..n]) {
+        przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))?;
+        if let Err(e) = plik.write_all(&porcja) {
             return Ok(WynikProby::Transport(blad_transportu(Blad::systemu(e, czesc))));
         }
-        bylo += n as i64;
+        bylo += porcja.len() as i64;
         if let Some(p) = pasek_obj.as_mut() {
-            p.dodaj(n as i64)?;
+            p.dodaj(porcja.len() as i64, &mut **wyjscie)?;
         }
         if let Some(cb) = reborrow_postep(postep) {
             let teraz = Instant::now();
@@ -365,7 +665,7 @@ fn strumien<E: From<Blad>>(
     }
     drop(plik);
     if let Some(p) = pasek_obj.as_mut() {
-        p.koniec()?;
+        p.koniec(&mut **wyjscie)?;
     }
     if let Some(cb) = reborrow_postep(postep) {
         cb(bylo, razem.unwrap_or(bylo), &nazwa)?;
@@ -374,6 +674,7 @@ fn strumien<E: From<Blad>>(
 }
 
 /// Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`.
+#[allow(clippy::too_many_arguments)] // 8 argumentów: adres, cel, suma, rozmiar, opcje, wyjście, postęp i przerwanie sygnałem.
 pub fn pobierz<E: From<Blad>>(
     url: &str,
     cel: &Path,
@@ -382,6 +683,7 @@ pub fn pobierz<E: From<Blad>>(
     opcje: &OpcjePobierania<'_>,
     wyjscie: &mut dyn Wyjscie<E>,
     mut postep: Option<Postep<'_, E>>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<PathBuf, E> {
     let cel = system::pathlib(cel.as_os_str());
     let sha256 = system::py_strip(&sha256.to_lowercase()).to_owned();
@@ -402,7 +704,7 @@ pub fn pobierz<E: From<Blad>>(
             pierwsze(url, 40)
         ))));
     }
-    if cel.is_file() && sha256_pliku(&cel).map_err(E::from)? == sha256 {
+    if cel.is_file() && sha256_pliku(&cel, &mut *przerwanie).map_err(E::from)? == sha256 {
         if let Some(cb) = reborrow_postep(&mut postep) {
             let rozm = match rozmiar {
                 Some(r) => r,
@@ -418,14 +720,23 @@ pub fn pobierz<E: From<Blad>>(
     let mut nazwa_czesci = system::nazwa(&cel).to_os_string();
     nazwa_czesci.push(".czesc");
     let czesc = cel.with_file_name(nazwa_czesci);
-    let mut ostatni_blad = String::new();
-    let mut sukces = false;
-    let agent = ureq::AgentBuilder::new()
+    let ustawienia_proxy = proxy_z_otoczenia();
+    let proxy = proxy_dla_adresu(url, &ustawienia_proxy);
+    let tls = konfiguracja_tls().map_err(E::from)?;
+    let mut budowniczy = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(60))
         .timeout_read(Duration::from_secs(60))
         .timeout_write(Duration::from_secs(60))
         .redirects(10)
-        .build();
+        .tls_config(tls);
+    let mut blad_proxy = None;
+    if let Some(tekst) = proxy {
+        match ureq::Proxy::new(&tekst) {
+            Ok(p) => budowniczy = budowniczy.proxy(p),
+            Err(e) => blad_proxy = Some(skroc(&e.to_string(), 200)),
+        }
+    }
+    let agent = budowniczy.build();
     let mut kontekst = Kontekst {
         rozmiar,
         nazwa: etykieta.clone(),
@@ -433,75 +744,97 @@ pub fn pobierz<E: From<Blad>>(
         wyjscie,
         postep,
     };
-    for proba in 0..opcje.proby {
-        let mut mam = if czesc.exists() {
-            fs::metadata(&czesc)
-                .map_err(|e| E::from(Blad::systemu(e, &czesc)))?
-                .len() as i64
-        } else {
-            0
-        };
-        if rozmiar.is_some_and(|r| mam > r) {
-            fs::remove_file(&czesc).map_err(|e| E::from(Blad::systemu(e, &czesc)))?;
-            mam = 0;
-        }
-        let mut zadanie = agent.get(url).set("User-Agent", AGENT);
-        for (klucz, wartosc) in opcje.naglowki {
-            zadanie = zadanie.set(klucz, wartosc);
-        }
-        if mam != 0 {
-            zadanie = zadanie.set("Range", &format!("bytes={mam}-"));
-        }
-        let wynik_proby = match zadanie.call() {
-            Ok(odp) => strumien(odp, mam, &czesc, &mut kontekst)?,
-            Err(ureq::Error::Status(kod, _)) => WynikProby::Http(kod),
-            Err(inne) => WynikProby::Transport(skroc(&inne.to_string(), 200)),
-        };
-        match wynik_proby {
-            WynikProby::Udalo => {
-                sukces = true;
-                break;
-            }
-            WynikProby::Http(kod) => {
-                if kod == 416 && czesc.exists() {
-                    sukces = true;
-                    break;
-                }
-                ostatni_blad = format!("HTTP {kod}");
-                if matches!(kod, 401 | 403 | 404) {
-                    return Err(E::from(blad_pobierania(format!(
-                        "{etykieta}: {ostatni_blad} dla {url}"
-                    ))));
+    let mut przerwane = false;
+    let wynik = {
+        let mut sprawdz = || -> io::Result<()> {
+            match przerwanie() {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    przerwane = true;
+                    Err(e)
                 }
             }
-            WynikProby::Transport(tekst) => {
-                ostatni_blad = tekst;
+        };
+        (|| -> Result<(), E> {
+            let mut ostatni_blad = String::new();
+            let mut sukces = false;
+            for proba in 0..opcje.proby {
+                sprawdz().map_err(|e| E::from(Blad::bez_sciezki(e)))?;
+                let mut mam = if czesc.exists() {
+                    fs::metadata(&czesc)
+                        .map_err(|e| E::from(Blad::systemu(e, &czesc)))?
+                        .len() as i64
+                } else {
+                    0
+                };
+                if rozmiar.is_some_and(|r| mam > r) {
+                    fs::remove_file(&czesc).map_err(|e| E::from(Blad::systemu(e, &czesc)))?;
+                    mam = 0;
+                }
+                let wynik_proby = if let Some(tekst) = &blad_proxy {
+                    WynikProby::Transport(tekst.clone())
+                } else {
+                    let mut zadanie = agent.get(url).set("User-Agent", AGENT);
+                    for (klucz, wartosc) in opcje.naglowki {
+                        zadanie = zadanie.set(klucz, wartosc);
+                    }
+                    if mam != 0 {
+                        zadanie = zadanie.set("Range", &format!("bytes={mam}-"));
+                    }
+                    strumien(zadanie, mam, &czesc, &mut kontekst, &mut sprawdz)?
+                };
+                match wynik_proby {
+                    WynikProby::Udalo => {
+                        sukces = true;
+                        break;
+                    }
+                    WynikProby::Http(kod) => {
+                        if kod == 416 && czesc.exists() {
+                            sukces = true;
+                            break;
+                        }
+                        ostatni_blad = format!("HTTP {kod}");
+                        if matches!(kod, 401 | 403 | 404) {
+                            return Err(E::from(blad_pobierania(format!(
+                                "{etykieta}: {ostatni_blad} dla {url}"
+                            ))));
+                        }
+                    }
+                    WynikProby::Transport(tekst) => {
+                        ostatni_blad = tekst;
+                    }
+                }
+                if proba + 1 < opcje.proby {
+                    let sekundy = if proba >= 5 { 30.0 } else { (1_i64 << proba) as f64 };
+                    sen_z_przerwaniem(sekundy, &mut sprawdz).map_err(E::from)?;
+                }
             }
-        }
-        if proba + 1 < opcje.proby {
-            let sekundy = if proba >= 5 { 30 } else { 1_i64 << proba };
-            std::thread::sleep(Duration::from_secs(sekundy as u64));
-        }
+            if !sukces {
+                return Err(E::from(blad_pobierania(format!(
+                    "{etykieta}: nie udało się pobrać ({ostatni_blad})"
+                ))));
+            }
+            let suma = sha256_pliku(&czesc, &mut sprawdz).map_err(E::from)?;
+            if suma != sha256 {
+                match fs::remove_file(&czesc) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(E::from(Blad::systemu(e, &czesc))),
+                }
+                return Err(E::from(blad_pobierania(format!(
+                    "{etykieta}: suma sha256 się nie zgadza (jest {}…, ma być {}…). Plik usunięty, niczego nie uruchomiłem.",
+                    pierwsze(&suma, 12),
+                    pierwsze(&sha256, 12)
+                ))));
+            }
+            zamien_os(&czesc, &cel).map_err(|e| E::from(Blad::systemu2(e, &czesc, &cel)))?;
+            Ok(())
+        })()
+    };
+    if przerwane {
+        let _ = fs::remove_file(&czesc);
     }
-    if !sukces {
-        return Err(E::from(blad_pobierania(format!(
-            "{etykieta}: nie udało się pobrać ({ostatni_blad})"
-        ))));
-    }
-    let suma = sha256_pliku(&czesc).map_err(E::from)?;
-    if suma != sha256 {
-        match fs::remove_file(&czesc) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(E::from(Blad::systemu(e, &czesc))),
-        }
-        return Err(E::from(blad_pobierania(format!(
-            "{etykieta}: suma sha256 się nie zgadza (jest {}…, ma być {}…). Plik usunięty, niczego nie uruchomiłem.",
-            pierwsze(&suma, 12),
-            pierwsze(&sha256, 12)
-        ))));
-    }
-    zamien_os(&czesc, &cel).map_err(|e| E::from(Blad::systemu2(e, &czesc, &cel)))?;
+    wynik?;
     Ok(cel)
 }
 
@@ -612,7 +945,8 @@ fn usun_z_ponowieniem(sciezka: &Path, katalog: bool) -> Result<(), Blad> {
     druga.map_err(|e| Blad::systemu(e, sciezka))
 }
 
-fn usun_drzewo_wew(p: &Path) -> Result<(), Blad> {
+fn usun_drzewo_wew(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let wpisy = match fs::read_dir(p) {
         Ok(w) => w,
         Err(_) => {
@@ -622,10 +956,12 @@ fn usun_drzewo_wew(p: &Path) -> Result<(), Blad> {
     };
     let mut lista = Vec::new();
     for wpis in wpisy {
+        sprawdz_przerwanie(przerwanie)?;
         let wpis = wpis.map_err(|e| Blad::systemu(e, p))?;
         lista.push(wpis.path());
     }
     for sciezka in lista {
+        sprawdz_przerwanie(przerwanie)?;
         let meta = match fs::symlink_metadata(&sciezka) {
             Ok(m) => m,
             Err(_) => {
@@ -640,7 +976,7 @@ fn usun_drzewo_wew(p: &Path) -> Result<(), Blad> {
                 przenosne::usun_dowiazanie(&sciezka)?;
             }
         } else if meta.is_dir() {
-            usun_drzewo_wew(&sciezka)?;
+            usun_drzewo_wew(&sciezka, &mut *przerwanie)?;
             usun_z_ponowieniem(&sciezka, true)?;
         } else {
             usun_z_ponowieniem(&sciezka, false)?;
@@ -650,7 +986,8 @@ fn usun_drzewo_wew(p: &Path) -> Result<(), Blad> {
 }
 
 /// `shutil.rmtree` z ponowieniem po zdjęciu atrybutu tylko do odczytu.
-pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
+pub fn usun_drzewo(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let p = system::pathlib(p.as_os_str());
     let meta = fs::symlink_metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
     if meta.file_type().is_symlink() {
@@ -662,7 +999,8 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
         // rmtree na pliku: Python woła scandir, czyli NotADirectoryError z nazwą pliku
         return fs::read_dir(&p).map(|_| ()).map_err(|e| Blad::systemu(e, &p));
     }
-    usun_drzewo_wew(&p)?;
+    usun_drzewo_wew(&p, &mut *przerwanie)?;
+    sprawdz_przerwanie(przerwanie)?;
     usun_z_ponowieniem(&p, true)
 }
 
@@ -672,30 +1010,41 @@ fn ustaw_czasy_pliku(plik: &File, meta: &fs::Metadata) -> io::Result<()> {
     plik.set_times(fs::FileTimes::new().set_accessed(dostep).set_modified(modyfikacja))
 }
 
-fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
+fn kopiuj_plik(zrodlo: &Path, cel: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let mut zrodlo_plik = File::open(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
     let meta = zrodlo_plik.metadata().map_err(|e| Blad::systemu(e, zrodlo))?;
     let mut cel_plik = File::create(cel).map_err(|e| Blad::systemu(e, cel))?;
-    io::copy(&mut zrodlo_plik, &mut cel_plik).map_err(|e| Blad::systemu(e, cel))?;
+    let mut bufor = vec![0u8; PORCJA];
+    loop {
+        sprawdz_przerwanie(przerwanie)?;
+        let n = zrodlo_plik.read(&mut bufor).map_err(|e| Blad::systemu(e, cel))?;
+        if n == 0 {
+            break;
+        }
+        cel_plik.write_all(&bufor[..n]).map_err(|e| Blad::systemu(e, cel))?;
+    }
     ustaw_czasy_pliku(&cel_plik, &meta).map_err(|e| Blad::systemu(e, cel))?;
     cel_plik
         .set_permissions(meta.permissions())
         .map_err(|e| Blad::systemu(e, cel))
 }
 
-fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
+fn kopiuj_drzewo(zrodlo: &Path, cel: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     utworz_katalogi(cel)?;
     let wpisy = fs::read_dir(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
     for wpis in wpisy {
+        sprawdz_przerwanie(przerwanie)?;
         let wpis = wpis.map_err(|e| Blad::systemu(e, zrodlo))?;
         let nazwa = wpis.file_name();
         let z = zrodlo.join(&nazwa);
         let c = cel.join(&nazwa);
         let meta = fs::metadata(&z).map_err(|e| Blad::systemu(e, &z))?;
         if meta.is_dir() {
-            kopiuj_drzewo(&z, &c)?;
+            kopiuj_drzewo(&z, &c, &mut *przerwanie)?;
         } else {
-            kopiuj_plik(&z, &c)?;
+            kopiuj_plik(&z, &c, &mut *przerwanie)?;
         }
     }
     let meta = fs::metadata(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
@@ -703,17 +1052,23 @@ fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
     Ok(())
 }
 
-fn kopiuj_cele(dowiazania: &[(PathBuf, PathBuf)], katalogi: bool) -> Result<(), Blad> {
+fn kopiuj_cele(
+    dowiazania: &[(PathBuf, PathBuf)],
+    katalogi: bool,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
     let mut zostale: Vec<(PathBuf, PathBuf)> = dowiazania.to_vec();
     while !zostale.is_empty() {
+        sprawdz_przerwanie(przerwanie)?;
         let ile = zostale.len();
         let mut reszta = Vec::new();
         for (cel, docelowy) in zostale {
+            sprawdz_przerwanie(przerwanie)?;
             if docelowy.is_file() {
                 if let Some(rodzic) = cel.parent() {
                     utworz_katalogi(rodzic)?;
                 }
-                kopiuj_plik(&docelowy, &cel)?;
+                kopiuj_plik(&docelowy, &cel, &mut *przerwanie)?;
             } else if docelowy.is_dir() && katalogi {
                 if wewnatrz(&docelowy, &cel)? {
                     return Err(blad_pobierania(format!(
@@ -721,7 +1076,7 @@ fn kopiuj_cele(dowiazania: &[(PathBuf, PathBuf)], katalogi: bool) -> Result<(), 
                         system::nazwa(&cel).to_string_lossy()
                     )));
                 }
-                kopiuj_drzewo(&docelowy, &cel)?;
+                kopiuj_drzewo(&docelowy, &cel, &mut *przerwanie)?;
             } else {
                 reszta.push((cel, docelowy));
             }
@@ -751,11 +1106,18 @@ fn przytnij(n: &str, usun_poziom: i64) -> Option<String> {
     }
 }
 
-fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(), Blad> {
+fn rozpakuj_zip(
+    archiwum: &Path,
+    katalog: &Path,
+    usun_poziom: i64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let plik = File::open(archiwum).map_err(|e| Blad::systemu(e, archiwum))?;
     let mut archiwum_zip = zip::ZipArchive::new(plik).map_err(blad_zip)?;
     let mut dowiazania: Vec<(PathBuf, String, String)> = Vec::new();
     for i in 0..archiwum_zip.len() {
+        sprawdz_przerwanie(przerwanie)?;
         let mut info = archiwum_zip.by_index(i).map_err(blad_zip)?;
         let nazwa_oryginalna = info.name().to_owned();
         let Some(rel) = przytnij(&nazwa_oryginalna, usun_poziom) else {
@@ -770,6 +1132,7 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
                     "archiwum: dowiązanie {rel} ma {rozmiar} B zamiast ścieżki celu"
                 )));
             }
+            sprawdz_przerwanie(przerwanie)?;
             let mut dane = Vec::new();
             info.read_to_end(&mut dane)
                 .map_err(|e| Blad::komunikat(Rodzaj::BadZip, e.to_string()))?;
@@ -787,6 +1150,7 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
         let mut wyjscie = File::create(&cel).map_err(|e| Blad::systemu(e, &cel))?;
         let mut bufor = vec![0u8; PORCJA];
         loop {
+            sprawdz_przerwanie(przerwanie)?;
             let n = info
                 .read(&mut bufor)
                 .map_err(|e| Blad::komunikat(Rodzaj::BadZip, e.to_string()))?;
@@ -809,6 +1173,7 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
     #[cfg(unix)]
     let kopie: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (cel, rel, tekst_org) in &dowiazania {
+        sprawdz_przerwanie(przerwanie)?;
         let tekst = tekst_org.replace('\\', "/");
         let rodzic = cel.parent().unwrap_or(Path::new(""));
         let polaczone = system::join(rodzic.as_os_str(), std::ffi::OsStr::new(&tekst));
@@ -838,6 +1203,7 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
     }
     #[cfg(unix)]
     for (cel, rel, tekst) in &dowiazania {
+        sprawdz_przerwanie(przerwanie)?;
         let prawdziwy = system::realpath(cel.as_os_str()).map_err(Blad::bez_sciezki)?;
         if !wewnatrz(katalog, &prawdziwy)? {
             return Err(blad_pobierania(format!(
@@ -845,7 +1211,7 @@ fn rozpakuj_zip(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             )));
         }
     }
-    kopiuj_cele(&kopie, true)
+    kopiuj_cele(&kopie, true, &mut *przerwanie)
 }
 
 fn posix_dirname(s: &str) -> &str {
@@ -1063,7 +1429,13 @@ fn ustaw_czasy_sciezki(p: &Path, mtime: u64) -> io::Result<()> {
     plik.set_times(fs::FileTimes::new().set_accessed(czas).set_modified(czas))
 }
 
-fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(), Blad> {
+fn rozpakuj_tar(
+    archiwum: &Path,
+    katalog: &Path,
+    usun_poziom: i64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let plik = File::open(archiwum).map_err(|e| Blad::systemu(e, archiwum))?;
     let reader = otworz_tar(plik).map_err(blad_tar)?;
     let mut arch = tar::Archive::new(reader);
@@ -1071,6 +1443,7 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
     let mut katalogi: Vec<(PathBuf, u64)> = Vec::new();
     let wpisy = arch.entries().map_err(blad_tar)?;
     for wpis in wpisy {
+        sprawdz_przerwanie(przerwanie)?;
         let mut wpis = wpis.map_err(blad_tar)?;
         let nazwa_org = String::from_utf8_lossy(&wpis.path_bytes()).into_owned();
         let Some(rel) = przytnij(&nazwa_org, usun_poziom) else {
@@ -1110,7 +1483,17 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             let mut wyjscie = File::create(&cel).map_err(|e| Blad::systemu(e, &cel))?;
             let rozmiar = wpis.size();
             let mut ograniczone = (&mut wpis).take(rozmiar);
-            let skopiowane = io::copy(&mut ograniczone, &mut wyjscie).map_err(blad_tar)?;
+            let mut bufor = vec![0u8; PORCJA];
+            let mut skopiowane = 0_u64;
+            while skopiowane < rozmiar {
+                sprawdz_przerwanie(przerwanie)?;
+                let n = ograniczone.read(&mut bufor).map_err(blad_tar)?;
+                if n == 0 {
+                    break;
+                }
+                wyjscie.write_all(&bufor[..n]).map_err(blad_tar)?;
+                skopiowane += n as u64;
+            }
             if skopiowane != rozmiar {
                 return Err(blad_tar(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -1143,9 +1526,9 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
             if fs::hard_link(&zrodlo, &cel).is_err() {
                 let meta = fs::metadata(&zrodlo).map_err(|e| Blad::systemu(e, &zrodlo))?;
                 if meta.is_dir() {
-                    kopiuj_drzewo(&zrodlo, &cel)?;
+                    kopiuj_drzewo(&zrodlo, &cel, &mut *przerwanie)?;
                 } else {
-                    kopiuj_plik(&zrodlo, &cel)?;
+                    kopiuj_plik(&zrodlo, &cel, &mut *przerwanie)?;
                 }
             }
             if let Some(mode) = czlon.mode {
@@ -1168,11 +1551,12 @@ fn rozpakuj_tar(archiwum: &Path, katalog: &Path, usun_poziom: i64) -> Result<(),
     }
     katalogi.sort_by(|a, b| b.0.cmp(&a.0));
     for (sciezka, mtime) in katalogi {
+        sprawdz_przerwanie(przerwanie)?;
         if fs::symlink_metadata(&sciezka).is_ok_and(|m| m.is_dir()) {
             let _ = ustaw_czasy_sciezki(&sciezka, mtime);
         }
     }
-    kopiuj_cele(&kopie, false)
+    kopiuj_cele(&kopie, false, &mut *przerwanie)
 }
 
 /// Bezpieczne rozpakowanie (bez ścieżek poza `katalog`, bez urządzeń i dowiązań na zewnątrz). `usun_poziom`
@@ -1184,20 +1568,22 @@ pub fn rozpakuj(
     format: &str,
     usun_poziom: i64,
     nazwa: Option<&str>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let archiwum = system::pathlib(archiwum.as_os_str());
     let katalog = system::realpath(katalog.as_os_str()).map_err(|e| Blad::systemu(e, katalog))?;
     utworz_katalogi(&katalog)?;
     match format {
-        "zip" => rozpakuj_zip(&archiwum, &katalog, usun_poziom),
-        "tar.gz" | "tgz" | "tar.xz" | "tar.bz2" | "tar" => rozpakuj_tar(&archiwum, &katalog, usun_poziom),
+        "zip" => rozpakuj_zip(&archiwum, &katalog, usun_poziom, przerwanie),
+        "tar.gz" | "tgz" | "tar.xz" | "tar.bz2" | "tar" => rozpakuj_tar(&archiwum, &katalog, usun_poziom, przerwanie),
         "plik" => {
             let nazwa_pliku = match nazwa.filter(|n| !n.is_empty()) {
                 Some(n) => n.to_owned(),
                 None => system::nazwa(&archiwum).to_string_lossy().into_owned(),
             };
             let cel = w_srodku(&katalog, &nazwa_pliku)?;
-            kopiuj_plik(&archiwum, &cel)?;
+            kopiuj_plik(&archiwum, &cel, przerwanie)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -1230,9 +1616,16 @@ pub fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad
 
 /// Kroki z manifestu po rozpakowaniu: najpierw `usun` (zbędne programy, np. sqlite3 z błędem WAL-reset
 /// w platform-tools), potem `zmien_nazwe` (np. exiftool(-k).exe → exiftool.exe). Brak pliku = błąd manifestu.
-pub fn po_rozpakowaniu(katalog: &Path, usun: &[String], zmien_nazwe: &[(String, String)]) -> Result<(), Blad> {
+pub fn po_rozpakowaniu(
+    katalog: &Path,
+    usun: &[String],
+    zmien_nazwe: &[(String, String)],
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
     let katalog = system::realpath(katalog.as_os_str()).map_err(|e| Blad::systemu(e, katalog))?;
     for rel in usun {
+        sprawdz_przerwanie(przerwanie)?;
         let p = w_katalogu(&katalog, rel, "usun")?;
         let meta = fs::symlink_metadata(&p).ok();
         let jest_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
@@ -1240,12 +1633,13 @@ pub fn po_rozpakowaniu(katalog: &Path, usun: &[String], zmien_nazwe: &[(String, 
         if jest_link || p.is_file() {
             usun_plik_os(&p).map_err(|e| Blad::systemu(e, &p))?;
         } else if jest_katalog {
-            usun_drzewo(&p)?;
+            usun_drzewo(&p, &mut *przerwanie)?;
         } else {
             return Err(blad_pobierania(format!("usun: nie ma {rel} w archiwum")));
         }
     }
     for (stara, nowa) in zmien_nazwe {
+        sprawdz_przerwanie(przerwanie)?;
         let z = w_katalogu(&katalog, stara, "zmien_nazwe")?;
         let na = w_katalogu(&katalog, nowa, "zmien_nazwe")?;
         if fs::symlink_metadata(&z).is_err() && !z.exists() {
@@ -1305,6 +1699,7 @@ pub fn katalog_wersji(wersja: &str) -> String {
 
 /// `os.replace` z ponowieniem: na Windows antywirus (Defender) przez kilka sekund trzyma świeżo rozpakowane pliki,
 /// a zmiana nazwy katalogu daje wtedy WinError 5.
+#[allow(clippy::too_many_arguments)] // 8 argumentów: ścieżki, próby, Windows, podmiana, odmowa, czekanie i przerwanie sygnałem.
 pub fn zamien_ponawiaj<E: From<Blad>>(
     z: &Path,
     na: &Path,
@@ -1312,10 +1707,12 @@ pub fn zamien_ponawiaj<E: From<Blad>>(
     windows: bool,
     podmien: &mut dyn FnMut(&Path, &Path) -> Result<(), E>,
     odmowa: &mut dyn FnMut(&E) -> bool,
-    czekaj: &mut dyn FnMut(f64) -> Result<(), E>,
+    czekaj: &mut dyn FnMut(f64, &mut dyn FnMut() -> io::Result<()>) -> Result<(), E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), E> {
     const PRZERWY: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
     for i in 0..prob {
+        sprawdz_przerwanie(przerwanie).map_err(E::from)?;
         match podmien(z, na) {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -1327,7 +1724,7 @@ pub fn zamien_ponawiaj<E: From<Blad>>(
                 } else {
                     PRZERWY[usize::try_from(i).unwrap_or(3)]
                 };
-                czekaj(sekundy)?;
+                czekaj(sekundy, &mut *przerwanie)?;
             }
         }
     }
@@ -1335,16 +1732,15 @@ pub fn zamien_ponawiaj<E: From<Blad>>(
 }
 
 /// `os.replace` z ponowieniem na Windows (domyślne wywołanie systemu).
-pub fn zamien(z: &Path, na: &Path, prob: i64) -> Result<(), Blad> {
+pub fn zamien(z: &Path, na: &Path, prob: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     let windows = cfg!(windows);
     let mut podmien =
         |z: &Path, na: &Path| -> Result<(), Blad> { zamien_os(z, na).map_err(|e| Blad::systemu2(e, z, na)) };
     let mut odmowa = |b: &Blad| -> bool { b.zrodlo_systemu().is_some_and(system::odmowa_dostepu) };
-    let mut czekaj = |s: f64| -> Result<(), Blad> {
-        std::thread::sleep(Duration::from_secs_f64(s));
-        Ok(())
+    let mut czekaj = |s: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>| -> Result<(), Blad> {
+        sen_z_przerwaniem(s, przerwanie)
     };
-    zamien_ponawiaj(z, na, prob, windows, &mut podmien, &mut odmowa, &mut czekaj)
+    zamien_ponawiaj(z, na, prob, windows, &mut podmien, &mut odmowa, &mut czekaj, przerwanie)
 }
 
 fn czas_unix() -> i64 {
@@ -1364,7 +1760,9 @@ pub fn zainstaluj<E: From<Blad>>(
     katalog_narzedzi: &Path,
     pobrane: &Path,
     opcje: &mut OpcjeInstalacji<'_, E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<PathBuf, E> {
+    sprawdz_przerwanie(przerwanie).map_err(E::from)?;
     let katalog_narzedzi = system::pathlib(katalog_narzedzi.as_os_str());
     let pobrane = system::pathlib(pobrane.as_os_str());
     let docelowy = katalog_narzedzi.join(nazwa).join(katalog_wersji(wersja));
@@ -1402,20 +1800,29 @@ pub fn zainstaluj<E: From<Blad>>(
         },
         wyjscie,
         reborrow_postep(&mut postep),
+        &mut *przerwanie,
     )?;
     let mut nazwa_nowego = system::nazwa(&docelowy).to_os_string();
     nazwa_nowego.push(".new");
     let nowy = docelowy.with_file_name(nazwa_nowego);
     if nowy.exists() {
-        usun_drzewo(&nowy).map_err(E::from)?;
+        usun_drzewo(&nowy, &mut *przerwanie).map_err(E::from)?;
     }
     let format = plik.format.as_deref().filter(|f| !f.is_empty()).unwrap_or("zip");
     let wynik = (|| -> Result<(), Blad> {
-        rozpakuj(&archiwum, &nowy, format, plik.usun_poziom, Some(&nazwa_pliku))?;
-        po_rozpakowaniu(&nowy, &plik.usun, &plik.zmien_nazwe)
+        rozpakuj(
+            &archiwum,
+            &nowy,
+            format,
+            plik.usun_poziom,
+            Some(&nazwa_pliku),
+            &mut *przerwanie,
+        )?;
+        po_rozpakowaniu(&nowy, &plik.usun, &plik.zmien_nazwe, &mut *przerwanie)
     })();
     if let Err(e) = wynik {
-        match usun_drzewo(&nowy) {
+        // Sprzątanie po błędzie i przerwaniu (Ctrl+C) nie może samo przerwać się na tym samym sygnale.
+        match usun_drzewo(&nowy, &mut || Ok(())) {
             Ok(()) => {}
             Err(Blad::System { .. }) => {}
             Err(c) => return Err(E::from(c)),
@@ -1433,14 +1840,20 @@ pub fn zainstaluj<E: From<Blad>>(
         let mut nazwa_starego = system::nazwa(&docelowy).to_os_string();
         nazwa_starego.push(format!(".stary-{}", czas_unix()));
         let stary = docelowy.with_file_name(nazwa_starego);
-        zamien(&docelowy, &stary, 12).map_err(E::from)?;
-        match usun_drzewo(&stary) {
+        zamien(&docelowy, &stary, 12, &mut *przerwanie).map_err(E::from)?;
+        match usun_drzewo(&stary, &mut *przerwanie) {
             Ok(()) => {}
-            Err(Blad::System { .. }) => {}
-            Err(c) => return Err(E::from(c)),
+            Err(b) => {
+                if matches!(&b, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted) {
+                    return Err(E::from(b));
+                }
+                if !matches!(&b, Blad::System { .. }) {
+                    return Err(E::from(b));
+                }
+            }
         }
     }
-    zamien(&nowy, &docelowy, 12).map_err(E::from)?;
+    zamien(&nowy, &docelowy, 12, &mut *przerwanie).map_err(E::from)?;
     if usun_archiwum {
         let _ = usun_plik_os(&archiwum);
     }
@@ -1454,6 +1867,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
     model: &Model,
     katalog_modeli: &Path,
     opcje: &mut OpcjeInstalacji<'_, E>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<PathBuf, E> {
     let katalog_modeli = system::pathlib(katalog_modeli.as_os_str());
     let katalog = katalog_modeli.join(&model.katalog);
@@ -1468,6 +1882,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
     let mut postep = opcje.postep.take();
     let mut przed = 0_i64;
     for p in &model.pliki {
+        sprawdz_przerwanie(przerwanie).map_err(E::from)?;
         let cel = w_srodku(&baza, &p.cel).map_err(E::from)?;
         let rozm = p.rozmiar.unwrap_or(0);
         let nazwa_pliku = format!("{nazwa}: {}", p.cel);
@@ -1493,6 +1908,7 @@ pub fn zainstaluj_model<E: From<Blad>>(
             },
             &mut *wyjscie,
             postep_arg,
+            &mut *przerwanie,
         )?;
         przed = przed.saturating_add(if rozm != 0 {
             rozm
@@ -1515,6 +1931,39 @@ mod testy {
 
     use super::*;
     use crate::testowe::Katalog;
+
+    static BLOKADA_ENV: Mutex<()> = Mutex::new(());
+
+    struct ZmiennaEnv {
+        nazwa: &'static str,
+        stara: Option<std::ffi::OsString>,
+    }
+
+    impl ZmiennaEnv {
+        fn ustaw(nazwa: &'static str, wartosc: Option<&str>) -> Self {
+            let stara = std::env::var_os(nazwa);
+            // SAFETY: test zmienia zmienne pod `BLOKADA_ENV` i przywraca je w `Drop`; żaden inny test nie czyta proxy równolegle.
+            unsafe {
+                match wartosc {
+                    Some(w) => std::env::set_var(nazwa, w),
+                    None => std::env::remove_var(nazwa),
+                }
+            }
+            ZmiennaEnv { nazwa, stara }
+        }
+    }
+
+    impl Drop for ZmiennaEnv {
+        fn drop(&mut self) {
+            // SAFETY: przywracamy wartość zmiennej ustawionej przez `ZmiennaEnv::ustaw` w tym samym teście.
+            unsafe {
+                match &self.stara {
+                    Some(w) => std::env::set_var(self.nazwa, w),
+                    None => std::env::remove_var(self.nazwa),
+                }
+            }
+        }
+    }
 
     fn pamiec() -> Pamiec {
         Pamiec {
@@ -1700,10 +2149,10 @@ mod testy {
         let p = t.sciezka().join("abc");
         fs::write(&p, b"abc").unwrap();
         assert_eq!(
-            sha256_pliku(&p).unwrap(),
+            sha256_pliku(&p, &mut || Ok(())).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        let brak = sha256_pliku(&t.sciezka().join("nie-ma")).unwrap_err();
+        let brak = sha256_pliku(&t.sciezka().join("nie-ma"), &mut || Ok(())).unwrap_err();
         assert_eq!(
             brak.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::NotFound)
@@ -1743,6 +2192,7 @@ mod testy {
 
     #[test]
     fn pobierz_suma_wznowienie_i_odrzucenie() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tresc: Vec<u8> = (0..300_000).map(|i| ((i * 37) % 251) as u8).collect();
         let suma = hex_sha(&tresc);
         let serwer = Serwer::nowy(&[("/plik.bin", &tresc)]);
@@ -1768,6 +2218,7 @@ mod testy {
             &opcje,
             &mut wyj,
             Some(&mut cb),
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(wynik, cel);
@@ -1793,6 +2244,7 @@ mod testy {
             &opcje2,
             &mut wyj2,
             None,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(serwer.zapytania(), przed);
@@ -1808,6 +2260,7 @@ mod testy {
             &opcje2,
             &mut pamiec(),
             None,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(fs::read(&cel2).unwrap(), tresc);
@@ -1820,6 +2273,7 @@ mod testy {
             &opcje2,
             &mut pamiec(),
             None,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("suma sha256 się nie zgadza"));
@@ -1834,6 +2288,7 @@ mod testy {
             &opcje2,
             &mut pamiec(),
             None,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("tylko adresy https"));
@@ -1846,6 +2301,7 @@ mod testy {
             &opcje2,
             &mut pamiec(),
             None,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("HTTP 404"));
@@ -1858,6 +2314,7 @@ mod testy {
             &opcje2,
             &mut pamiec(),
             None,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("brak pełnej sumy sha256"));
@@ -1865,6 +2322,7 @@ mod testy {
 
     #[test]
     fn pasek_tty_i_bez_razem() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let tresc = b"1234567890";
         let serwer = Serwer::nowy(&[("/a.bin", tresc)]);
@@ -1886,14 +2344,15 @@ mod testy {
             &opcje,
             &mut wyj,
             None,
+            &mut || Ok(()),
         )
         .unwrap();
         assert!(wyj.tekst.starts_with('\r'));
         assert!(wyj.tekst.ends_with('\n'));
         let mut wyj2 = pamiec();
         let mut pasek = Pasek::nowy("brak-razem".to_owned(), None, 0, &mut wyj2).unwrap();
-        pasek.dodaj(5).unwrap();
-        pasek.koniec().unwrap();
+        pasek.dodaj(5, &mut wyj2).unwrap();
+        pasek.koniec(&mut wyj2).unwrap();
         assert!(wyj2.tekst.contains("brak-razem"));
         assert!(!wyj2.tekst.contains('%'));
     }
@@ -1906,7 +2365,7 @@ mod testy {
             &z,
             &[("narzedzie-1.0/bin/prog.txt", b"ok"), ("narzedzie-1.0/README", b"r")],
         );
-        rozpakuj(&z, &t.sciezka().join("z"), "zip", 1, None).unwrap();
+        rozpakuj(&z, &t.sciezka().join("z"), "zip", 1, None, &mut || Ok(())).unwrap();
         assert_eq!(
             fs::read_to_string(t.sciezka().join("z").join("bin").join("prog.txt")).unwrap(),
             "ok"
@@ -1914,19 +2373,22 @@ mod testy {
         let tar = t.sciezka().join("a.tar.gz");
         let dane = tar_bajty(|b| dodaj_tar_plik(b, "python/bin/x.txt", b"tar-ok", 0o755));
         tar_plik(&tar, &dane, false);
-        rozpakuj(&tar, &t.sciezka().join("t"), "tar.gz", 1, None).unwrap();
+        rozpakuj(&tar, &t.sciezka().join("t"), "tar.gz", 1, None, &mut || Ok(())).unwrap();
         assert_eq!(
             fs::read(t.sciezka().join("t").join("bin").join("x.txt")).unwrap(),
             b"tar-ok"
         );
         let zly = t.sciezka().join("zly.zip");
         zip_plik(&zly, &[("../../poza.txt", b"x")]);
-        let blad = rozpakuj(&zly, &t.sciezka().join("zz"), "zip", 0, None).unwrap_err();
+        let blad = rozpakuj(&zly, &t.sciezka().join("zz"), "zip", 0, None, &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().contains("poza katalog"));
         assert!(!t.sciezka().join("poza.txt").exists());
         let plik = t.sciezka().join("jq-windows-amd64.exe");
         fs::write(&plik, b"MZ").unwrap();
-        rozpakuj(&plik, &t.sciezka().join("plik"), "plik", 0, Some("jq.exe")).unwrap();
+        rozpakuj(&plik, &t.sciezka().join("plik"), "plik", 0, Some("jq.exe"), &mut || {
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(fs::read(t.sciezka().join("plik").join("jq.exe")).unwrap(), b"MZ");
         #[cfg(unix)]
         {
@@ -1940,7 +2402,7 @@ mod testy {
                 0o755
             );
         }
-        let blad = rozpakuj(&plik, &t.sciezka().join("zlyf"), "rar", 0, None).unwrap_err();
+        let blad = rozpakuj(&plik, &t.sciezka().join("zlyf"), "rar", 0, None, &mut || Ok(())).unwrap_err();
         assert_eq!(blad.to_string(), "nieznany format archiwum: rar");
     }
 
@@ -1970,7 +2432,7 @@ mod testy {
             zip.finish().unwrap();
         }
         let kat = t.sciezka().join("q");
-        rozpakuj(&z, &kat, "zip", 1, None).unwrap();
+        rozpakuj(&z, &kat, "zip", 1, None, &mut || Ok(())).unwrap();
         let so = kat.join("lib").join("libqpdf.so.30");
         let lua = kat.join("bin").join("pandoc-lua");
         let server = kat.join("bin").join("pandoc-server");
@@ -2022,7 +2484,15 @@ mod testy {
                 .unwrap();
                 zip.finish().unwrap();
             }
-            let blad = rozpakuj(&z, &t.sciezka().join(format!("r-{zly}")), "zip", 1, None).unwrap_err();
+            let blad = rozpakuj(
+                &z,
+                &t.sciezka().join(format!("r-{zly}")),
+                "zip",
+                1,
+                None,
+                &mut || Ok(()),
+            )
+            .unwrap_err();
             let tekst = blad.to_string();
             assert!(
                 tekst.contains("poza katalog") || tekst.contains("bez celu"),
@@ -2042,17 +2512,22 @@ mod testy {
         }
         let kat_petli = t.sciezka().join("r-petla");
         if cfg!(windows) {
-            let blad = rozpakuj(&petla, &kat_petli, "zip", 1, None).unwrap_err();
+            let blad = rozpakuj(&petla, &kat_petli, "zip", 1, None, &mut || Ok(())).unwrap_err();
             assert!(blad.to_string().contains("pętla"));
         } else {
-            rozpakuj(&petla, &kat_petli, "zip", 1, None).unwrap();
+            rozpakuj(&petla, &kat_petli, "zip", 1, None, &mut || Ok(())).unwrap();
             #[cfg(unix)]
             assert_eq!(
                 fs::read_link(kat_petli.join("k").join("petla")).unwrap(),
                 PathBuf::from(".")
             );
         }
-        let blad = kopiuj_cele(&[(kat_petli.join("k").join("petla2"), kat_petli.join("k"))], true).unwrap_err();
+        let blad = kopiuj_cele(
+            &[(kat_petli.join("k").join("petla2"), kat_petli.join("k"))],
+            true,
+            &mut || Ok(()),
+        )
+        .unwrap_err();
         assert!(blad.to_string().contains("pętla"));
     }
 
@@ -2079,7 +2554,7 @@ mod testy {
         });
         tar_plik(&tar, &dane, true);
         let kat = t.sciezka().join("g");
-        rozpakuj(&tar, &kat, "tar.bz2", 1, None).unwrap();
+        rozpakuj(&tar, &kat, "tar.bz2", 1, None, &mut || Ok(())).unwrap();
         let https = kat
             .join("ucrt64")
             .join("libexec")
@@ -2102,13 +2577,13 @@ mod testy {
         tar_plik(&proc, &dane, true);
         #[cfg(unix)]
         {
-            let blad = rozpakuj(&proc, &t.sciezka().join("p"), "tar.bz2", 1, None).unwrap_err();
+            let blad = rozpakuj(&proc, &t.sciezka().join("p"), "tar.bz2", 1, None, &mut || Ok(())).unwrap_err();
             assert!(blad.to_string().contains("archiwum"), "{blad}");
         }
         #[cfg(windows)]
         {
             let katp = t.sciezka().join("p");
-            rozpakuj(&proc, &katp, "tar.bz2", 1, None).unwrap();
+            rozpakuj(&proc, &katp, "tar.bz2", 1, None, &mut || Ok(())).unwrap();
             assert!(katp.join("etc").join("profile").is_file());
             assert!(!katp.join("dev").join("fd").exists());
         }
@@ -2126,19 +2601,26 @@ mod testy {
             &k,
             &["adb.exe".to_owned(), "lib64".to_owned()],
             &[("exiftool(-k).exe".to_owned(), "exiftool.exe".to_owned())],
+            &mut || Ok(()),
         )
         .unwrap();
         assert!(!k.join("adb.exe").exists());
         assert!(!k.join("lib64").exists());
         assert_eq!(fs::read(k.join("exiftool.exe")).unwrap(), b"exif");
-        let blad = po_rozpakowaniu(&k, &["nie-ma.exe".to_owned()], &[]).unwrap_err();
+        let blad = po_rozpakowaniu(&k, &["nie-ma.exe".to_owned()], &[], &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().contains("usun: nie ma nie-ma.exe"));
-        let blad = po_rozpakowaniu(&k, &["../poza".to_owned()], &[]).unwrap_err();
+        let blad = po_rozpakowaniu(&k, &["../poza".to_owned()], &[], &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().contains("ścieżką względną"));
         fs::write(k.join("fastboot.exe"), b"f").unwrap();
-        let blad = po_rozpakowaniu(&k, &[], &[("exiftool.exe".to_owned(), "fastboot.exe".to_owned())]).unwrap_err();
+        let blad = po_rozpakowaniu(
+            &k,
+            &[],
+            &[("exiftool.exe".to_owned(), "fastboot.exe".to_owned())],
+            &mut || Ok(()),
+        )
+        .unwrap_err();
         assert!(blad.to_string().contains("fastboot.exe już jest"));
-        let blad = po_rozpakowaniu(&k, &[], &[("nie-ma".to_owned(), "x".to_owned())]).unwrap_err();
+        let blad = po_rozpakowaniu(&k, &[], &[("nie-ma".to_owned(), "x".to_owned())], &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().contains("zmien_nazwe: nie ma nie-ma"));
         let blad = w_katalogu(&k, "C:/x", "pole").unwrap_err();
         assert!(blad.to_string().contains("ścieżką względną"));
@@ -2151,7 +2633,7 @@ mod testy {
         let nowy = t.sciezka().join("a.new");
         fs::create_dir(&nowy).unwrap();
         let docelowy = t.sciezka().join("a");
-        zamien(&nowy, &docelowy, 12).unwrap();
+        zamien(&nowy, &docelowy, 12, &mut || Ok(())).unwrap();
         assert!(docelowy.is_dir());
         let mut proby = 0;
         let mut czasy = Vec::new();
@@ -2168,7 +2650,7 @@ mod testy {
             }
         };
         let mut odmowa = |b: &Blad| b.zrodlo_systemu().is_some_and(system::odmowa_dostepu);
-        let mut czekaj = |s: f64| -> Result<(), Blad> {
+        let mut czekaj = |s: f64, _przerwanie: &mut dyn FnMut() -> io::Result<()>| -> Result<(), Blad> {
             czasy.push(s);
             Ok(())
         };
@@ -2180,6 +2662,7 @@ mod testy {
             &mut podmien,
             &mut odmowa,
             &mut czekaj,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(proby, 3);
@@ -2193,7 +2676,7 @@ mod testy {
             let e = io::Error::from_raw_os_error(5);
             Err(Blad::systemu(e, Path::new("a")))
         };
-        let mut czekaj2 = |_: f64| -> Result<(), Blad> { Ok(()) };
+        let mut czekaj2 = |_: f64, _: &mut dyn FnMut() -> io::Result<()>| -> Result<(), Blad> { Ok(()) };
         assert!(
             zamien_ponawiaj(
                 Path::new("z"),
@@ -2202,7 +2685,8 @@ mod testy {
                 false,
                 &mut podmien2,
                 &mut odmowa,
-                &mut czekaj2
+                &mut czekaj2,
+                &mut || Ok(())
             )
             .is_err()
         );
@@ -2218,7 +2702,8 @@ mod testy {
                 true,
                 &mut podmien3,
                 &mut odmowa,
-                &mut czekaj2
+                &mut czekaj2,
+                &mut || Ok(())
             )
             .is_err()
         );
@@ -2231,7 +2716,8 @@ mod testy {
                 true,
                 &mut nic,
                 &mut odmowa,
-                &mut czekaj2
+                &mut czekaj2,
+                &mut || Ok(())
             )
             .is_ok()
         );
@@ -2248,11 +2734,11 @@ mod testy {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(k.join("a").join("b").join("plik"), fs::Permissions::from_mode(0o400)).unwrap();
         }
-        usun_drzewo(&k).unwrap();
+        usun_drzewo(&k, &mut || Ok(())).unwrap();
         assert!(!k.exists());
         let plik = t.sciezka().join("plik");
         fs::write(&plik, b"y").unwrap();
-        let blad = usun_drzewo(&plik).unwrap_err();
+        let blad = usun_drzewo(&plik, &mut || Ok(())).unwrap_err();
         #[cfg(unix)]
         assert_eq!(
             blad.zrodlo_systemu().map(|e| e.raw_os_error()),
@@ -2265,23 +2751,24 @@ mod testy {
         {
             let link = t.sciezka().join("link");
             std::os::unix::fs::symlink(&plik, &link).unwrap();
-            assert!(usun_drzewo(&link).is_err());
+            assert!(usun_drzewo(&link, &mut || Ok(())).is_err());
             assert!(plik.exists());
         }
         let zrodlo = t.sciezka().join("zrodlo");
         fs::create_dir_all(&zrodlo).unwrap();
         fs::write(zrodlo.join("f"), b"dane").unwrap();
         let cel = t.sciezka().join("cel");
-        kopiuj_cele(&[(cel.clone(), zrodlo.clone())], true).unwrap();
+        kopiuj_cele(&[(cel.clone(), zrodlo.clone())], true, &mut || Ok(())).unwrap();
         assert_eq!(fs::read(cel.join("f")).unwrap(), b"dane");
         let cel2 = t.sciezka().join("cel2");
         let brak = t.sciezka().join("nie-ma");
-        kopiuj_cele(&[(cel2, brak)], false).unwrap();
+        kopiuj_cele(&[(cel2, brak)], false, &mut || Ok(())).unwrap();
         assert!(!t.sciezka().join("cel2").exists());
     }
 
     #[test]
     fn zainstaluj_atomowo_i_bez_ponownego_pobrania() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let zrodlo = t.sciezka().join("uv.zip");
         zip_plik(&zrodlo, &[("uv.exe", b"udawany")]);
@@ -2308,6 +2795,7 @@ mod testy {
             &t.sciezka().join("n"),
             &t.sciezka().join("pob"),
             &mut opcje,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(kat, t.sciezka().join("n").join("uv").join("0.12.13"));
@@ -2328,7 +2816,8 @@ mod testy {
                 &wpis,
                 &t.sciezka().join("n"),
                 &t.sciezka().join("pob"),
-                &mut opcje2
+                &mut opcje2,
+                &mut || Ok(())
             )
             .unwrap(),
             kat
@@ -2342,6 +2831,7 @@ mod testy {
 
     #[test]
     fn zainstaluj_format_plik_nazwa_i_blad_manifestu() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let tresc = b"MZ udawane jq";
         let serwer = Serwer::nowy(&[("/jq-windows-amd64.exe", tresc), ("/agent%2Bb", b"ab")]);
@@ -2367,6 +2857,7 @@ mod testy {
             &t.sciezka().join("n"),
             &t.sciezka().join("pob"),
             &mut opcje,
+            &mut || Ok(()),
         )
         .unwrap();
         let mut nazwy: Vec<String> = fs::read_dir(&kat)
@@ -2398,6 +2889,7 @@ mod testy {
             &t.sciezka().join("n"),
             &t.sciezka().join("pob"),
             &mut opcje,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(fs::read(kat2.join("agent+b")).unwrap(), b"ab");
@@ -2431,6 +2923,7 @@ mod testy {
             &t.sciezka().join("n"),
             &t.sciezka().join("pob"),
             &mut opcje,
+            &mut || Ok(()),
         )
         .unwrap();
         let nazwy3: Vec<String> = fs::read_dir(&kat3)
@@ -2455,6 +2948,7 @@ mod testy {
             &t.sciezka().join("n"),
             &t.sciezka().join("pob"),
             &mut opcje,
+            &mut || Ok(()),
         )
         .unwrap_err();
         assert!(blad.to_string().contains("usun: nie ma nie-ma.exe"));
@@ -2489,7 +2983,8 @@ mod testy {
                 &wpis,
                 &t.sciezka().join("n"),
                 &t.sciezka().join("pob"),
-                &mut opcje
+                &mut opcje,
+                &mut || Ok(())
             )
             .unwrap(),
             kat
@@ -2498,6 +2993,7 @@ mod testy {
 
     #[test]
     fn zainstaluj_model_wszystkie_pliki_i_poza_katalog() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let tresc = b"wagi";
         let serwer = Serwer::nowy(&[("/w.onnx", tresc)]);
@@ -2517,7 +3013,7 @@ mod testy {
             usun_archiwum: false,
             postep: None,
         };
-        let kat = zainstaluj_model("glos", &model, &t.sciezka().join("models"), &mut opcje).unwrap();
+        let kat = zainstaluj_model("glos", &model, &t.sciezka().join("models"), &mut opcje, &mut || Ok(())).unwrap();
         assert_eq!(kat, t.sciezka().join("models").join("glos"));
         assert_eq!(fs::read(kat.join("meski").join("w.onnx")).unwrap(), tresc);
         let zly = Model {
@@ -2529,13 +3025,14 @@ mod testy {
                 rozmiar: Some(tresc.len() as i64),
             }],
         };
-        let blad = zainstaluj_model("glos", &zly, &t.sciezka().join("models"), &mut opcje).unwrap_err();
+        let blad = zainstaluj_model("glos", &zly, &t.sciezka().join("models"), &mut opcje, &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().contains("poza katalog"));
         assert!(!t.sciezka().join("models").join("poza.onnx").exists());
     }
 
     #[test]
     fn zainstaluj_model_postep_zbiera_pliki() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let serwer = Serwer::nowy(&[("/a", b"abc"), ("/b", b"defg")]);
         let model = Model {
@@ -2567,7 +3064,7 @@ mod testy {
             usun_archiwum: false,
             postep: Some(&mut cb),
         };
-        zainstaluj_model("m", &model, &t.sciezka().join("models"), &mut opcje).unwrap();
+        zainstaluj_model("m", &model, &t.sciezka().join("models"), &mut opcje, &mut || Ok(())).unwrap();
         assert!(
             postepy
                 .iter()
@@ -2596,9 +3093,281 @@ mod testy {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&cel, k.join("link")).unwrap();
-            po_rozpakowaniu(&k, &["link".to_owned()], &[]).unwrap();
+            po_rozpakowaniu(&k, &["link".to_owned()], &[], &mut || Ok(())).unwrap();
             assert!(!k.join("link").exists());
             assert!(cel.exists());
         }
+    }
+
+    #[test]
+    fn proxy_z_zmiennych_i_no_proxy() {
+        let zmienne = |pary: &[(&str, &str)]| -> Vec<(String, String)> {
+            pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+        };
+        let u = proxy_z_listy(
+            zmienne(&[
+                ("HTTP_PROXY", "http://gorny:1"),
+                ("http_proxy", "http://maly:2"),
+                ("HTTPS_PROXY", "http://https:3"),
+                ("ALL_PROXY", "http://all:4"),
+                ("NO_PROXY", "localhost, .example.com, 127.0.0.1:8080"),
+            ])
+            .into_iter(),
+            false,
+        );
+        assert_eq!(u.http.as_deref(), Some("http://maly:2"));
+        assert_eq!(
+            proxy_dla_adresu("http://x.test/a", &u).as_deref(),
+            Some("http://maly:2")
+        );
+        assert_eq!(
+            proxy_dla_adresu("https://x.test/a", &u).as_deref(),
+            Some("http://https:3")
+        );
+        assert!(proxy_dla_adresu("http://localhost/a", &u).is_none());
+        assert!(proxy_dla_adresu("https://sub.example.com/a", &u).is_none());
+        assert!(proxy_dla_adresu("http://127.0.0.1:8080/a", &u).is_none());
+        assert!(proxy_dla_adresu("http://127.0.0.1:9999/a", &u).is_some());
+
+        let z_all = proxy_z_listy(zmienne(&[("ALL_PROXY", "http://all:4")]).into_iter(), false);
+        assert_eq!(
+            proxy_dla_adresu("https://x.test/", &z_all).as_deref(),
+            Some("http://all:4")
+        );
+        assert_eq!(
+            proxy_dla_adresu("http://x.test/", &z_all).as_deref(),
+            Some("http://all:4")
+        );
+
+        let cgi = proxy_z_listy(
+            zmienne(&[("HTTP_PROXY", "http://gorny:1"), ("http_proxy", "http://maly:2")]).into_iter(),
+            true,
+        );
+        assert_eq!(cgi.http.as_deref(), Some("http://maly:2"));
+        let cgi_tylko_gora = proxy_z_listy(zmienne(&[("HTTP_PROXY", "http://gorny:1")]).into_iter(), true);
+        assert_eq!(cgi_tylko_gora.http, None);
+
+        let gwiazda = proxy_z_listy(
+            zmienne(&[("HTTPS_PROXY", "http://p:1"), ("NO_PROXY", "*")]).into_iter(),
+            false,
+        );
+        assert!(proxy_dla_adresu("https://x.test/", &gwiazda).is_none());
+    }
+
+    #[test]
+    fn https_przez_martwy_proxy_to_blad_pobierania() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _https = ZmiennaEnv::ustaw("HTTPS_PROXY", Some("http://127.0.0.1:9"));
+        let _https_mala = ZmiennaEnv::ustaw("https_proxy", None);
+        let _no = ZmiennaEnv::ustaw("NO_PROXY", None);
+        let _no_mala = ZmiennaEnv::ustaw("no_proxy", None);
+
+        let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
+        gniazdo.set_nonblocking(true).unwrap();
+        let port = gniazdo.local_addr().unwrap().port();
+        let polaczenia = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let p2 = Arc::clone(&polaczenia);
+        let s2 = Arc::clone(&stop);
+        let watek = std::thread::spawn(move || {
+            while !s2.load(Ordering::Relaxed) {
+                match gniazdo.accept() {
+                    Ok((strumien, _)) => {
+                        p2.fetch_add(1, Ordering::Relaxed);
+                        let _ = strumien.shutdown(std::net::Shutdown::Both);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("x.bin");
+        let opcje = OpcjePobierania {
+            nazwa: Some("proxy"),
+            naglowki: &[],
+            proby: 1,
+            pasek: false,
+        };
+        let wynik = pobierz(
+            &format!("https://127.0.0.1:{port}/plik.bin"),
+            &cel,
+            &"0".repeat(64),
+            None,
+            &opcje,
+            &mut pamiec(),
+            None,
+            &mut || Ok(()),
+        );
+        stop.store(true, Ordering::Relaxed);
+        let _ = watek.join();
+        let blad = wynik.unwrap_err();
+        assert_eq!(polaczenia.load(Ordering::Relaxed), 0);
+        assert!(
+            matches!(
+                &blad,
+                Blad::Komunikat {
+                    rodzaj: Rodzaj::Pobieranie,
+                    ..
+                }
+            ),
+            "{blad}"
+        );
+        assert!(blad.to_string().contains("nie udało się pobrać"), "{blad}");
+    }
+
+    #[test]
+    fn przerwanie_pobierania_sprzata_czesc() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tresc: Vec<u8> = (0..300_000).map(|i| ((i * 13) % 251) as u8).collect();
+        let suma = hex_sha(&tresc);
+        let serwer = Serwer::nowy(&[("/plik.bin", &tresc)]);
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("p.bin");
+        let czesc = cel.with_file_name("p.bin.czesc");
+        let mut przerwanie = || -> io::Result<()> {
+            if czesc.metadata().is_ok_and(|m| m.len() > 0) {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let opcje = OpcjePobierania {
+            nazwa: Some("przerwanie"),
+            naglowki: &[],
+            proby: 1,
+            pasek: false,
+        };
+        let poczatek = Instant::now();
+        let blad = pobierz(
+            &serwer.url("/plik.bin"),
+            &cel,
+            &suma,
+            Some(tresc.len() as i64),
+            &opcje,
+            &mut pamiec(),
+            None,
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(
+            matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
+            "{blad}"
+        );
+        assert!(!czesc.exists());
+        assert!(!cel.exists());
+    }
+
+    #[test]
+    fn przerwanie_rozpakowania_sprzata_nowy() {
+        let _blokada = BLOKADA_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Katalog::nowy();
+        let z = t.sciezka().join("a.zip");
+        zip_plik(&z, &[("narzedzie-1/a.txt", b"a"), ("narzedzie-1/b.txt", b"b")]);
+        let dane = fs::read(&z).unwrap();
+        let serwer = Serwer::nowy(&[("/a.zip", &dane)]);
+        let wpis = WpisPliku {
+            url: serwer.url("/a.zip"),
+            sha256: hex_sha(&dane),
+            rozmiar: Some(dane.len() as i64),
+            format: Some("zip".to_owned()),
+            usun_poziom: 1,
+            ..WpisPliku::default()
+        };
+        let nowy = t.sciezka().join("n").join("narz").join("1.new");
+        let znacznik = nowy.join("a.txt");
+        let mut przerwanie = || -> io::Result<()> {
+            if znacznik.is_file() {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut wyj = pamiec();
+        let mut opcje = OpcjeInstalacji {
+            pasek: false,
+            wyjscie: &mut wyj,
+            usun_archiwum: false,
+            postep: None,
+        };
+        let poczatek = Instant::now();
+        let blad = zainstaluj(
+            "narz",
+            "1",
+            &wpis,
+            &t.sciezka().join("n"),
+            &t.sciezka().join("pob"),
+            &mut opcje,
+            &mut przerwanie,
+        )
+        .unwrap_err();
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(
+            matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
+            "{blad}"
+        );
+        assert!(!nowy.exists());
+        assert!(!t.sciezka().join("n").join("narz").join("1").exists());
+    }
+
+    #[test]
+    fn przerwanie_podczas_zamiany() {
+        let mut licznik = 0;
+        let mut przerwanie = || -> io::Result<()> {
+            licznik += 1;
+            if licznik >= 2 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let poczatek = Instant::now();
+        let blad = sen_z_przerwaniem(5.0, &mut przerwanie).unwrap_err();
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert_eq!(
+            blad.zrodlo_systemu().map(io::Error::kind),
+            Some(io::ErrorKind::Interrupted)
+        );
+
+        let mut podmien = |_: &Path, _: &Path| -> Result<(), Blad> {
+            #[cfg(unix)]
+            let e = io::Error::from_raw_os_error(libc::EACCES);
+            #[cfg(windows)]
+            let e = io::Error::from_raw_os_error(5);
+            Err(Blad::systemu(e, Path::new("a")))
+        };
+        let mut odmowa = |b: &Blad| b.zrodlo_systemu().is_some_and(system::odmowa_dostepu);
+        let mut czekaj = |s: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>| -> Result<(), Blad> {
+            sen_z_przerwaniem(s, przerwanie)
+        };
+        let mut wywolania = 0;
+        let mut przerwanie2 = || -> io::Result<()> {
+            wywolania += 1;
+            if wywolania >= 3 {
+                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
+            } else {
+                Ok(())
+            }
+        };
+        let poczatek = Instant::now();
+        let blad = zamien_ponawiaj(
+            Path::new("z"),
+            Path::new("na"),
+            12,
+            true,
+            &mut podmien,
+            &mut odmowa,
+            &mut czekaj,
+            &mut przerwanie2,
+        )
+        .unwrap_err();
+        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(
+            matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
+            "{blad}"
+        );
     }
 }
