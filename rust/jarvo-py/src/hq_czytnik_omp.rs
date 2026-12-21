@@ -317,13 +317,14 @@ fn skrot_aktywny(py: Python<'_>) -> PyResult<Skrot> {
         if os_sesji.as_ptr() != sesji_domyslna.as_ptr() {
             continue;
         }
-        if let Ok(Some(sk)) = d.get_item("_skrot") {
-            if sk.as_ptr() != domyslna.as_ptr() && sk.is_callable() {
-                return Ok(Skrot::Py {
-                    funkcja: sk.unbind(),
-                    blad: None,
-                });
-            }
+        if let Ok(Some(sk)) = d.get_item("_skrot")
+            && sk.as_ptr() != domyslna.as_ptr()
+            && sk.is_callable()
+        {
+            return Ok(Skrot::Py {
+                funkcja: sk.unbind(),
+                blad: None,
+            });
         }
     }
     Ok(Skrot::Domyslny)
@@ -552,10 +553,10 @@ fn szczegoly<'py>(
     };
     let szczegoly = szczegoly_dict(py)?;
     let klucz_py = klucz_szczegolow_py(py, &wynik.klucz)?;
-    if wynik.z_pamieci {
-        if let Some(v) = szczegoly.get_item(&klucz_py)? {
-            return Ok(Some(v));
-        }
+    if wynik.z_pamieci
+        && let Some(v) = szczegoly.get_item(&klucz_py)?
+    {
+        return Ok(Some(v));
     } else if let Some(usuniety) = &wynik.usuniety {
         let k = klucz_szczegolow_py(py, usuniety)?;
         let _ = szczegoly.call_method1("pop", (k, py.None()))?;
@@ -656,10 +657,10 @@ fn zapomnij(py: Python<'_>, plik: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         Some(p) => {
             let mut klucze = vec![p.str()?.to_string_lossy().into_owned()];
             let fspath = py.import("os")?.getattr("fspath")?.call1((p,))?;
-            if let Ok(s) = fspath.extract::<String>() {
-                if !klucze.contains(&s) {
-                    klucze.push(s);
-                }
+            if let Ok(s) = fspath.extract::<String>()
+                && !klucze.contains(&s)
+            {
+                klucze.push(s);
             }
             {
                 let mut guard = zablokuj_czytnik();
@@ -671,14 +672,12 @@ fn zapomnij(py: Python<'_>, plik: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
             let do_usuniecia: Vec<Bound<'_, PyAny>> = {
                 let mut v = Vec::new();
                 for k in szczegoly.keys() {
-                    if let Ok(t) = k.cast::<PyTuple>() {
-                        if let Ok(pierwszy) = t.get_item(0) {
-                            if let Ok(tekst) = pierwszy.extract::<String>() {
-                                if klucze.contains(&tekst) {
-                                    v.push(k);
-                                }
-                            }
-                        }
+                    if let Ok(t) = k.cast::<PyTuple>()
+                        && let Ok(pierwszy) = t.get_item(0)
+                        && let Ok(tekst) = pierwszy.extract::<String>()
+                        && klucze.contains(&tekst)
+                    {
+                        v.push(k);
                     }
                 }
                 v
