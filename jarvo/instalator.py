@@ -5,28 +5,6 @@ rust/README.md.
 """
 from __future__ import annotations
 
-import contextlib  # noqa: F401
-import importlib  # noqa: F401
-import dataclasses  # noqa: F401
-import http  # noqa: F401
-import inspect  # noqa: F401
-import json  # noqa: F401
-import os  # noqa: F401
-import re  # noqa: F401
-import secrets  # noqa: F401
-import shlex  # noqa: F401
-import shutil  # noqa: F401
-import socket  # noqa: F401
-import stat  # noqa: F401
-import subprocess  # noqa: F401
-import sys  # noqa: F401
-import time  # noqa: F401
-import traceback  # noqa: F401
-import urllib  # noqa: F401
-from dataclasses import dataclass, field  # noqa: F401
-from pathlib import Path  # noqa: F401
-from typing import Any, Callable  # noqa: F401
-
 from . import chrome, manifest, pobieracz, przenosne, sciezki, srodowisko  # noqa: F401
 from .sciezki import MACOS, WINDOWS, Uklad  # noqa: F401
 from .jarvo_rdzen.instalator import (  # noqa: F401
