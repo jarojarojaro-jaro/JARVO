@@ -1,12 +1,17 @@
 //! Serwer panelu Jarva w Ruście (Axum) na pętli zwrotnej: wspólny styk HTTP wtyczki `jarvo-hq` i ochrona jak w
 //! FastAPI (`404`, `405`, kolejność i bajty JSON) oraz `ochrona.py` (CSRF zapisu i odczytu). Trasy grup `karty`,
-//! `raporty`, `os_floty`, `rozmowy` i `strumien` są w osobnych plikach.
+//! `raporty`, `os_floty`, `rozmowy`, `os_rozmowy`, `zapisy` i `strumien` są w osobnych plikach; `czytnik` czyta
+//! sesje Hermesa, a `zbieracz` (tylko przy `JARVO_PANEL_OBSERWATOR=1`) zbiera oś floty.
 
+mod czytnik;
 mod karty;
 mod os_floty;
+mod os_rozmowy;
 mod raporty;
 mod rozmowy;
 mod strumien;
+mod zapisy;
+mod zbieracz;
 
 use std::borrow::Cow;
 use std::io::Write;
@@ -108,10 +113,15 @@ async fn czekaj_na_eof(hub: strumien::Hub) {
 }
 
 fn aplikacja(home: PathBuf, klucz: Arc<String>, hub: strumien::Hub) -> Router {
+    if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        zbieracz::uruchom(home.clone(), hub.clone());
+    }
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone()))
         .merge(os_floty::router(home.clone()))
-        .merge(rozmowy::router(home, hub.clone()))
+        .merge(rozmowy::router(home.clone(), hub.clone()))
+        .merge(os_rozmowy::router(home.clone()))
+        .merge(zapisy::router(home, hub.clone()))
         .merge(strumien::router(hub));
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
