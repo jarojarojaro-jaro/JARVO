@@ -2641,8 +2641,6 @@ mod testy {
     struct Wywolanie {
         serial: String,
         program: String,
-        korzen: PathBuf,
-        env: Vec<(String, String)>,
     }
 
     #[derive(Clone, Default)]
@@ -2669,14 +2667,12 @@ mod testy {
             &mut self,
             serial: &str,
             program: &str,
-            korzen: &Path,
-            env: &[(String, String)],
+            _korzen: &Path,
+            _env: &[(String, String)],
         ) -> Result<(Vec<String>, Vec<String>), Blad> {
             self.wywolania.borrow_mut().push(Wywolanie {
                 serial: serial.to_owned(),
                 program: program.to_owned(),
-                korzen: korzen.to_path_buf(),
-                env: env.to_vec(),
             });
             Ok((self.przywrocone.clone(), self.nie.clone()))
         }
