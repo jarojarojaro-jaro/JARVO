@@ -4,7 +4,7 @@
 //!   (WinError 5/32/33).
 //! - `czytaj`: odczyt pliku podmienianego przez `zapisz_atomowo` w innym procesie (Windows: chwilowa odmowa dostępu).
 //! - `Zamek`: blokada między procesami na pliku (Windows: pierwszy bajt pliku, jak `msvcrt.locking`; POSIX: `flock`).
-//! - `chron`: plik albo katalog tylko dla właściciela (POSIX chmod 0600/0700, Windows ACL przez icacls).
+//! - `chron`: plik albo katalog tylko dla właściciela (POSIX chmod 0600/0700, Windows ACL według SID).
 //! - `program`: pełna ścieżka programu jak `shutil.which` (na Windows także .exe i .cmd).
 //! - `flagi_tla`: creationflags dla procesów w tle bez okna konsoli (Windows) i nowej grupy procesów.
 //! - `ustaw_dowiazanie`, `cel_dowiazania`, `jest_dowiazaniem`: stała ścieżka do katalogu (POSIX dowiązanie
@@ -20,6 +20,8 @@ use std::thread;
 use std::time::Duration;
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::sciezka::rodzic_pathlib as rodzic;
+use crate::fundament::{KROK_PRZERWANIA, sprawdz_przerwanie};
 use crate::system;
 
 /// Ten kod działa na Windows.
@@ -47,16 +49,6 @@ fn ponawiaj<T>(
     None
 }
 
-/// Rodzic ścieżki jak `Path.parent`: `.` dla samej nazwy, korzeń dla korzenia.
-fn rodzic(p: &Path) -> PathBuf {
-    match p.parent() {
-        Some(r) if !r.as_os_str().is_empty() => r.to_path_buf(),
-        Some(_) => PathBuf::from("."),
-        None => p.to_path_buf(),
-    }
-}
-
-/// `Path(p).mkdir(parents=True, exist_ok=True)`.
 fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
     match fs::create_dir(p) {
         Ok(()) => Ok(()),
@@ -78,7 +70,7 @@ fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
 }
 
 /// `os.replace`: na POSIX `rename`, na Windows `MoveFileExW` z zastąpieniem.
-fn zamien(z: &Path, na: &Path) -> io::Result<()> {
+pub fn zamien(z: &Path, na: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         system::windows::zamien(z, na)
@@ -90,7 +82,7 @@ fn zamien(z: &Path, na: &Path) -> io::Result<()> {
 }
 
 /// `os.unlink`.
-fn usun_plik(p: &Path) -> io::Result<()> {
+pub fn usun_plik(p: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         system::windows::usun_plik(p)
@@ -137,7 +129,7 @@ fn losowa_nazwa(ziarno: &mut u64) -> String {
 }
 
 /// `tempfile.mkstemp(prefix=".<nazwa>.", suffix=".tmp", dir=katalog)`: nowy plik tylko dla właściciela.
-fn plik_tymczasowy(katalog: &Path, nazwa: &OsStr) -> Result<(File, PathBuf), Blad> {
+fn plik_tymczasowy(katalog: &Path, nazwa: &OsStr, _tryb: u32) -> Result<(File, PathBuf), Blad> {
     const PROB: u64 = 10_000;
     let katalog = system::abspath(katalog.as_os_str()).map_err(Blad::bez_sciezki)?;
     let mut ziarno = 0u64;
@@ -151,7 +143,7 @@ fn plik_tymczasowy(katalog: &Path, nazwa: &OsStr) -> Result<(File, PathBuf), Bla
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+            opcje.mode(_tryb).custom_flags(libc::O_NOFOLLOW);
         }
         match opcje.open(&sciezka) {
             Ok(f) => return Ok((f, sciezka)),
@@ -171,38 +163,75 @@ fn plik_tymczasowy(katalog: &Path, nazwa: &OsStr) -> Result<(File, PathBuf), Bla
 /// prawa 0600 (jak `tempfile.mkstemp`), chyba że podano `tryb` (POSIX). `proby` podmian na Windows, gdy plik trzyma
 /// inny proces; zero prób: cel zostaje bez zmian.
 pub fn zapisz_atomowo(cel: &Path, dane: &[u8], tryb: Option<u32>, proby: i64) -> Result<(), Blad> {
-    let cel = system::pathlib(cel.as_os_str());
-    utworz_katalogi(&rodzic(&cel))?;
-    let (plik, tymczasowy) = plik_tymczasowy(&rodzic(&cel), system::nazwa(&cel))?;
-    let wynik = zapisz_i_podmien(plik, &tymczasowy, &cel, dane, tryb, proby);
-    if tymczasowy.exists() {
-        let _ = usun_plik(&tymczasowy);
-    }
-    wynik
+    zapisz(cel, dane, 0o600, tryb, &mut || Ok(()), |tmp, cel| {
+        ponawiaj(proby, Duration::from_millis(50), WINDOWS, || zamien(tmp, cel)).unwrap_or(Ok(()))
+    })
 }
 
-fn zapisz_i_podmien(
-    mut plik: File,
-    tymczasowy: &Path,
+pub fn zapisz_platformowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
+    #[cfg(windows)]
+    let tekst = &tekst.replace('\n', "\r\n");
+    zapisz_tekst(cel, tekst, None)
+}
+
+/// Pliki tworzone jak przez open("w"): 0666 ograniczone maską użytkownika, opcjonalnie prawa poprzedniego pliku.
+pub fn zapisz_tekst(cel: &Path, tekst: &str, tryb: Option<u32>) -> Result<(), Blad> {
+    zapisz(cel, tekst.as_bytes(), 0o666, tryb, &mut || Ok(()), zamien)
+}
+
+pub fn zapisz_program(
     cel: &Path,
     dane: &[u8],
-    tryb: Option<u32>,
-    proby: i64,
+    tryb: u32,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
-    plik.write_all(dane).map_err(Blad::bez_sciezki)?;
-    synchronizuj(&plik).map_err(Blad::bez_sciezki)?;
-    drop(plik);
-    #[cfg(unix)]
-    if let Some(tryb) = tryb {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(tymczasowy, fs::Permissions::from_mode(tryb)).map_err(|e| Blad::systemu(e, tymczasowy))?;
+    zapisz(cel, dane, 0o600, Some(tryb), przerwanie, |tmp, cel| {
+        match zamien(tmp, cel) {
+            Err(e) if WINDOWS && e.kind() == io::ErrorKind::PermissionDenied && cel.exists() => {
+                let stary = tmp.with_extension("stary");
+                zamien(cel, &stary)?;
+                zamien(tmp, cel).inspect_err(|_| {
+                    let _ = zamien(&stary, cel);
+                })
+            }
+            wynik => wynik,
+        }
+    })
+}
+
+fn zapisz(
+    cel: &Path,
+    dane: &[u8],
+    poczatkowy: u32,
+    _tryb: Option<u32>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    podmien: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<(), Blad> {
+    sprawdz_przerwanie(przerwanie)?;
+    let cel = system::pathlib(cel.as_os_str());
+    let katalog = rodzic(&cel);
+    utworz_katalogi(&katalog)?;
+    let (mut plik, tmp) = plik_tymczasowy(&katalog, system::nazwa(&cel), poczatkowy)?;
+    let wynik = (|| {
+        for porcja in dane.chunks(64 * 1024) {
+            sprawdz_przerwanie(przerwanie)?;
+            plik.write_all(porcja).map_err(Blad::bez_sciezki)?;
+        }
+        #[cfg(unix)]
+        if let Some(tryb) = _tryb {
+            use std::os::unix::fs::PermissionsExt;
+            plik.set_permissions(fs::Permissions::from_mode(tryb))
+                .map_err(|e| Blad::systemu(e, &tmp))?;
+        }
+        synchronizuj(&plik).map_err(Blad::bez_sciezki)?;
+        drop(plik);
+        sprawdz_przerwanie(przerwanie)?;
+        podmien(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))
+    })();
+    if tmp.exists() {
+        let _ = usun_plik(&tmp);
     }
-    #[cfg(windows)]
-    let _ = tryb;
-    match ponawiaj(proby, Duration::from_millis(50), WINDOWS, || zamien(tymczasowy, cel)) {
-        Some(Err(e)) => Err(Blad::systemu2(e, tymczasowy, cel)),
-        _ => Ok(()),
-    }
+    wynik
 }
 
 /// Cały plik. Na Windows otwarcie w chwili, gdy inny proces podmienia plik (`zapisz_atomowo`), kończy się odmową
@@ -298,17 +327,21 @@ impl Zamek {
 #[cfg(unix)]
 fn zablokuj(plik: &File, czekaj: bool, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     use std::os::unix::io::AsRawFd;
-    let tryb = libc::LOCK_EX | if czekaj { 0 } else { libc::LOCK_NB };
+    let tryb = libc::LOCK_EX | libc::LOCK_NB;
     loop {
         // SAFETY: deskryptor otwartego pliku.
         if unsafe { libc::flock(plik.as_raw_fd(), tryb) } == 0 {
             return Ok(());
         }
         let blad = io::Error::last_os_error();
-        if blad.kind() != io::ErrorKind::Interrupted {
-            return Err(Blad::bez_sciezki(blad));
+        match blad.kind() {
+            io::ErrorKind::Interrupted => sprawdz_przerwanie(przerwanie)?,
+            io::ErrorKind::WouldBlock if czekaj => {
+                sprawdz_przerwanie(przerwanie)?;
+                thread::sleep(KROK_PRZERWANIA);
+            }
+            _ => return Err(Blad::bez_sciezki(blad)),
         }
-        przerwanie().map_err(Blad::bez_sciezki)?;
     }
 }
 
@@ -318,13 +351,24 @@ fn zablokuj(plik: &File, czekaj: bool, przerwanie: &mut dyn FnMut() -> io::Resul
         match system::windows::zablokuj(plik) {
             Ok(()) => return Ok(()),
             // LK_LOCK z msvcrt ponawia tylko 10 razy co sekundę: czekamy sami
+            Err(e) if e.raw_os_error() != Some(33) => return Err(Blad::bez_sciezki(e)),
             Err(_) if czekaj => {
-                przerwanie().map_err(Blad::bez_sciezki)?;
-                thread::sleep(Duration::from_millis(100));
+                sprawdz_przerwanie(przerwanie)?;
+                thread::sleep(KROK_PRZERWANIA);
             }
             // komunikat jak BlockingIOError(str(e)) z błędu msvcrt.locking (errno EACCES)
             Err(_) => return Err(Blad::komunikat(Rodzaj::Zajety, "[Errno 13] Permission denied")),
         }
+    }
+}
+
+pub fn zajety(blad: &Blad) -> bool {
+    match blad {
+        Blad::Komunikat {
+            rodzaj: Rodzaj::Zajety, ..
+        } => true,
+        Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::WouldBlock,
+        _ => false,
     }
 }
 
@@ -348,7 +392,7 @@ impl Blokada {
 }
 
 /// Dostęp tylko dla bieżącego użytkownika. POSIX: 0700 dla katalogu, 0600 dla pliku. Windows: chmod tego nie
-/// potrafi, więc ACL bez dziedziczenia z jednym wpisem dla użytkownika (icacls jest w każdym Windows).
+/// potrafi, więc ACL bez dziedziczenia z jednym wpisem dla SID użytkownika.
 /// `katalog = None`: sprawdzane na dysku.
 pub fn chron(sciezka: &Path, katalog: Option<bool>) -> Result<(), Blad> {
     let p = system::pathlib(sciezka.as_os_str());
@@ -361,43 +405,7 @@ pub fn chron(sciezka: &Path, katalog: Option<bool>) -> Result<(), Blad> {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        let zmienna = |n: &str| std::env::var(n).ok().filter(|w| !w.is_empty()).unwrap_or_default();
-        let (uzytkownik, domena) = (zmienna("USERNAME"), zmienna("USERDOMAIN"));
-        let kto = if !domena.is_empty() && !uzytkownik.is_empty() {
-            format!("{domena}\\{uzytkownik}")
-        } else {
-            uzytkownik
-        };
-        if kto.is_empty() {
-            return Err(Blad::komunikat(
-                Rodzaj::System,
-                "nie wiem, kim jest bieżący użytkownik (brak USERNAME)",
-            ));
-        }
-        let prawo = if katalog { "(OI)(CI)F" } else { "F" };
-        let wynik = std::process::Command::new("icacls")
-            .arg(&p)
-            .args(["/inheritance:r", "/grant:r"])
-            .arg(format!("{kto}:{prawo}"))
-            .stdin(std::process::Stdio::inherit())
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
-            .output()
-            .map_err(Blad::bez_sciezki)?;
-        if wynik.status.success() {
-            return Ok(());
-        }
-        let wyjscie = if wynik.stderr.is_empty() {
-            &wynik.stdout
-        } else {
-            &wynik.stderr
-        };
-        let tekst = String::from_utf8_lossy(wyjscie);
-        let tekst: String = system::py_strip(&nowe_linie(&tekst)).chars().take(200).collect();
-        Err(Blad::komunikat(
-            Rodzaj::System,
-            format!("icacls {}: {tekst}", p.display()),
-        ))
+        system::windows::chron(&p, katalog).map_err(|e| Blad::systemu(e, &p))
     }
 }
 
