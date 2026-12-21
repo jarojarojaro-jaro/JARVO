@@ -1476,9 +1476,10 @@ mod testy {
         assert_eq!(gotowy["bin"], json!([tekst_sciezki(&katalog)]));
 
         let mut sasiedzi = TestSasiedzi::nowy();
-        let mut logi = Vec::new();
-        let mut log = |tekst: &str| -> Result<(), BladOperacji> {
-            logi.push(tekst.to_owned());
+        let logi = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let logi_c = logi.clone();
+        let mut log = move |tekst: &str| -> Result<(), BladOperacji> {
+            logi_c.borrow_mut().push(tekst.to_owned());
             Ok(())
         };
         let mut wyjscie = PusteWyjscie;
@@ -1500,7 +1501,7 @@ mod testy {
         )
         .unwrap();
         assert_eq!(spis, gotowy);
-        assert_eq_ostatni_log(&logi, "atrapa 1.0: gotowe");
+        assert_eq_ostatni_log(logi.borrow().as_slice(), "atrapa 1.0: gotowe");
         assert_eq!(sasiedzi.zapisy.len(), 1);
         assert!(sasiedzi.zapisy[0].1.ends_with('\n'));
         assert_eq!(wpis(&u, "atrapa"), Some(spis.clone()));

@@ -263,6 +263,8 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
         })
     }
 
+    // Sygnatura metody interfejsu `Sasiedzi` ma wszystkie argumenty wywołania venvy.zainstaluj.
+    #[allow(clippy::too_many_arguments)]
     fn zainstaluj_venv(
         &mut self,
         u: &Uklad,
