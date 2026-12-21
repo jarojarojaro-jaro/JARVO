@@ -16,12 +16,10 @@ use crate::system;
 
 type Wynik<T> = Result<T, Blad>;
 
-/// Wzory `PROFIL_RE`, `UCHWYT_RE`, `TEST_RE` i klucza sesji omp.
 pub const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
 pub const WZOR_UCHWYTU: &str = r"^[a-z][a-z0-9]{1,15}$";
 pub const WZOR_TESTU: &str = r"^test-e2e-[a-z0-9]{1,12}$";
 pub const WZOR_KLUCZA_SESJI: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
-/// Pokoje aplikacji (`POKOJE` = fleetlib.HQ_ROOMS).
 pub const POKOJE: [&str; 10] = [
     "bridge",
     "study",
@@ -64,12 +62,10 @@ pub fn klucz_sesji_pasuje(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
-/// `e2e()`: `os.environ.get("JARVO_E2E") == "1"`.
 pub fn e2e_z_wartosci(wartosc: Option<&str>) -> bool {
     wartosc == Some("1")
 }
 
-/// Ścieżki modułu: `HOME`, `JARVO_DIR`, `AGENCI_JSON`, `FLEET_JSON`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sciezki {
     pub home: PathBuf,
@@ -83,17 +79,14 @@ fn z_nazwa(p: &Path, nazwa: &str) -> Result<PathBuf, Blad> {
     if system::nazwa(&p).is_empty() {
         let klasa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
         let opis = system::repr_napisu(&p.to_string_lossy());
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("{klasa}({opis}) has an empty name"),
-        ));
+        let tekst = format!("{klasa}({opis}) has an empty name");
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, tekst));
     }
     let rodzic = system::dirname(p.as_os_str());
     let rodzic = if rodzic.is_empty() { OsString::from(".") } else { rodzic };
     Ok(system::pathlib(system::join(&rodzic, OsStr::new(nazwa)).as_os_str()))
 }
 
-/// Ścieżki modułu z pliku wtyczki (`__file__`), korzenia danych i `JARVO_DATA_DIR`.
 pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<Sciezki, Blad> {
     let home = system::pathlib(home.as_os_str());
     let jarvo_dir = match env_data_dir {
@@ -109,13 +102,11 @@ pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<
     })
 }
 
-/// `_czytaj(sciezka)`: `json.loads(Path(sciezka).read_text(encoding="utf-8"))` albo `None` przy błędzie.
 pub fn czytaj_json(sciezka: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
     serde_json::from_str::<Value>(&tekst).ok()
 }
 
-/// `Path.stat().st_mtime_ns` w nanosekundach; `-1` przy `OSError`.
 pub fn mtime_sciezki(p: &Path) -> i64 {
     fs::metadata(p)
         .ok()
@@ -135,45 +126,42 @@ macro_rules! slownik {
 fn tekst(v: impl Into<String>) -> Value {
     Value::String(v.into())
 }
-
 fn prawda(wartosc: Option<&Value>) -> bool {
     wartosc.is_some_and(manifest::prawdziwa)
 }
-
 fn prawdziwa_wartosc(wartosc: Option<&Value>) -> Option<Value> {
     wartosc.filter(|v| manifest::prawdziwa(v)).cloned()
 }
-
 fn albo_pusty(wartosc: Option<&Value>) -> Value {
     prawdziwa_wartosc(wartosc).unwrap_or_else(|| tekst(""))
 }
-
 fn tekst_pole(wartosc: Option<&Value>) -> Option<String> {
     prawdziwa_wartosc(wartosc).map(|v| manifest::tekst_pythona(&v))
 }
-
 fn tekst_wartosc(wartosc: Option<&Value>) -> String {
     tekst_pole(wartosc).unwrap_or_default()
 }
-
 fn jest(wartosc: Option<&Value>, oczekiwany: &str) -> bool {
     matches!(wartosc, Some(Value::String(s)) if s == oczekiwany)
 }
-
 fn blad_atrybutu_get(v: &Value) -> Blad {
-    Blad::komunikat(
-        Rodzaj::BrakAtrybutu,
-        format!("'{}' object has no attribute 'get'", manifest::typ_pythona(v)),
-    )
+    let opis = format!("'{}' object has no attribute 'get'", manifest::typ_pythona(v));
+    Blad::komunikat(Rodzaj::BrakAtrybutu, opis)
 }
-
+fn nieiterowalne(v: &Value) -> Blad {
+    let opis = format!("'{}' object is not iterable", manifest::typ_pythona(v));
+    Blad::komunikat(Rodzaj::ZlyTyp, opis)
+}
+fn blad_kolejnosci(v: &Value) -> Blad {
+    let opis = format!("invalid literal for int() with base 10: {}", repr_wartosci(v));
+    Blad::komunikat(Rodzaj::ZlaWartosc, opis)
+}
 fn lista_py(wartosc: Option<&Value>) -> Value {
-    match wartosc {
-        Some(Value::Array(a)) => Value::Array(a.clone()),
-        _ => Value::Array(Vec::new()),
-    }
+    wartosc
+        .and_then(Value::as_array)
+        .cloned()
+        .map_or_else(|| Value::Array(Vec::new()), Value::Array)
 }
-
 fn na_i64(v: &Value) -> Option<i64> {
     match v {
         Value::Bool(b) => Some(i64::from(*b)),
@@ -185,24 +173,15 @@ fn na_i64(v: &Value) -> Option<i64> {
         _ => None,
     }
 }
-
 fn tablica(v: &Value) -> Wynik<&Vec<Value>> {
-    v.as_array().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", manifest::typ_pythona(v)),
-        )
-    })
+    v.as_array().ok_or_else(|| nieiterowalne(v))
 }
-
 fn repr_wartosci(v: &Value) -> String {
     match v {
         Value::String(s) => system::repr_napisu(s),
         inne => manifest::tekst_pythona(inne),
     }
 }
-
-/// Agenci floty w kształcie aplikacji (Agent, docs/HQ.md „Rozmowy”); kolejność jak we fleet.yaml.
 pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
     let Some(obj) = dane.as_object() else {
         return Ok(Vec::new());
@@ -211,12 +190,7 @@ pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
         None => return Ok(Vec::new()),
         Some(Value::Array(a)) => a,
         Some(Value::String(_)) | Some(Value::Object(_)) => return Ok(Vec::new()),
-        Some(v) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", manifest::typ_pythona(v)),
-            ));
-        }
+        Some(v) => return Err(nieiterowalne(v)),
     };
     let mut out = Vec::new();
     for a in agents {
@@ -233,33 +207,22 @@ pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
             .or_else(|| prawdziwa_wartosc(a_obj.get("title")))
             .unwrap_or_else(|| nazwa.clone());
         out.push(slownik! {
-            "name" => nazwa,
-            "handle" => albo_pusty(a_obj.get("handle")),
-            "aliasy" => lista_py(a_obj.get("aliasy")),
-            "nazwa" => nazwa_wysw,
+            "name" => nazwa, "handle" => albo_pusty(a_obj.get("handle")),
+            "aliasy" => lista_py(a_obj.get("aliasy")), "nazwa" => nazwa_wysw,
             "nazwa_en" => prawdziwa_wartosc(en_pole("title")).unwrap_or_else(|| albo_pusty(a_obj.get("short"))),
-            "emoji" => albo_pusty(a_obj.get("emoji")),
-            "rodzaj" => albo_pusty(a_obj.get("kind")),
-            "opis" => albo_pusty(a_obj.get("description")),
-            "opis_en" => albo_pusty(en_pole("description")),
-            "rola" => albo_pusty(a_obj.get("rola")),
-            "rola_en" => albo_pusty(en_pole("rola")),
-            "pokoj" => albo_pusty(a_obj.get("room")),
-            "model" => albo_pusty(a_obj.get("model")),
-            "autonomia" => albo_pusty(a_obj.get("autonomy_max")),
-            "marka" => albo_pusty(a_obj.get("marka")),
+            "emoji" => albo_pusty(a_obj.get("emoji")), "rodzaj" => albo_pusty(a_obj.get("kind")),
+            "opis" => albo_pusty(a_obj.get("description")), "opis_en" => albo_pusty(en_pole("description")),
+            "rola" => albo_pusty(a_obj.get("rola")), "rola_en" => albo_pusty(en_pole("rola")),
+            "pokoj" => albo_pusty(a_obj.get("room")), "model" => albo_pusty(a_obj.get("model")),
+            "autonomia" => albo_pusty(a_obj.get("autonomy_max")), "marka" => albo_pusty(a_obj.get("marka")),
             "wlasny" => Value::Bool(prawda(a_obj.get("wlasny"))),
             "prywatny" => Value::Bool(prawda(a_obj.get("prywatny"))),
-            "temat_tg" => Value::Null,
-            "test" => Value::Bool(false),
-            "stan" => tekst("aktywny"),
+            "temat_tg" => Value::Null, "test" => Value::Bool(false), "stan" => tekst("aktywny"),
         });
     }
     Ok(out)
 }
 
-/// Wpisy `"test": true` z agenci.json (klucz = nazwa profilu `test-e2e-*`); uchwyt zajęty przez flotę albo alias
-/// innego agenta odpada (mapa wzmianek ma zostać jednoznaczna).
 pub fn testowi(dane: &Value, zajete: &mut HashSet<String>) -> Wynik<Vec<Value>> {
     let mut out = Vec::new();
     let Some(obj) = dane.as_object() else { return Ok(out) };
@@ -286,31 +249,19 @@ pub fn testowi(dane: &Value, zajete: &mut HashSet<String>) -> Wynik<Vec<Value>> 
             _ => String::new(),
         };
         out.push(slownik! {
-            "name" => tekst(nazwa_profilu.clone()),
-            "handle" => tekst(uchwyt.clone()),
+            "name" => tekst(nazwa_profilu.clone()), "handle" => tekst(uchwyt.clone()),
             "aliasy" => Value::Array(vec![tekst(uchwyt), tekst(nazwa_profilu.clone())]),
-            "nazwa" => tekst(nazwa_w.clone()),
-            "nazwa_en" => tekst(nazwa_w),
-            "emoji" => tekst("🧪"),
-            "rodzaj" => tekst("test"),
-            "opis" => tekst(opis),
-            "opis_en" => tekst("E2E test agent"),
-            "rola" => tekst(rola),
-            "rola_en" => tekst(""),
-            "pokoj" => tekst(pokoj),
-            "model" => tekst(""),
-            "autonomia" => tekst(""),
-            "temat_tg" => Value::Null,
-            "wlasny" => Value::Bool(false),
-            "test" => Value::Bool(true),
-            "stan" => tekst("aktywny"),
+            "nazwa" => tekst(nazwa_w.clone()), "nazwa_en" => tekst(nazwa_w),
+            "emoji" => tekst("🧪"), "rodzaj" => tekst("test"), "opis" => tekst(opis),
+            "opis_en" => tekst("E2E test agent"), "rola" => tekst(rola), "rola_en" => tekst(""),
+            "pokoj" => tekst(pokoj), "model" => tekst(""), "autonomia" => tekst(""),
+            "temat_tg" => Value::Null, "wlasny" => Value::Bool(false),
+            "test" => Value::Bool(true), "stan" => tekst("aktywny"),
         });
     }
     Ok(out)
 }
 
-/// Rozmówcy z floty i nakładki: koordynator (`jarvo`), agenci właściciela (`wlasny`), agenci nakładki prywatnej
-/// (`prywatny`) i agenci biznesowi (`marka`). Koordynator stoi na miejscu 1, pozostali od 10 w kolejności floty.
 pub fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
     let arr = tablica(lista)?;
     let mut kandydaci: Vec<&Value> = Vec::new();
@@ -350,24 +301,18 @@ pub fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
             .unwrap_or_else(|| tekst(""));
         out.push(slownik! {
             "klucz" => tekst(format!("f:{}", manifest::tekst_pythona(name))),
-            "zrodlo" => tekst("flota"),
-            "zaplecze" => tekst("hermes"),
-            "profil" => name.clone(),
-            "nazwa" => nazwa.clone(),
+            "zrodlo" => tekst("flota"), "zaplecze" => tekst("hermes"),
+            "profil" => name.clone(), "nazwa" => nazwa.clone(),
             "nazwa_en" => prawdziwa_wartosc(obj.get("nazwa_en")).unwrap_or_else(|| nazwa.clone()),
-            "opis" => opis,
-            "opis_en" => opis_en,
-            "temat" => tekst(""),
+            "opis" => opis, "opis_en" => opis_en, "temat" => tekst(""),
             "pokoj" => albo_pusty(obj.get("pokoj")),
             "kolejnosc" => Value::from(if koord { 1i64 } else { 10 + i as i64 }),
-            "potwierdzenia" => Value::Bool(false),
-            "blad" => tekst(""),
+            "potwierdzenia" => Value::Bool(false), "blad" => tekst(""),
         });
     }
     Ok(out)
 }
 
-/// Rozmówcy z sesje.json (`panel.zaplecze = omp`, omp_sesje.rozmowcy): klucz `s:<wpis>`.
 pub fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
     let arr = tablica(wpisy)?;
     let mut out = Vec::new();
@@ -388,26 +333,15 @@ pub fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
             .or_else(|| tekst_pole(obj.get("opis")))
             .unwrap_or_default();
         let kolejnosc = match obj.get("kolejnosc") {
-            Some(v) if !v.is_null() => na_i64(v).ok_or_else(|| {
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("invalid literal for int() with base 10: {}", repr_wartosci(v)),
-                )
-            })?,
+            Some(v) if !v.is_null() => na_i64(v).ok_or_else(|| blad_kolejnosci(v))?,
             _ => 99,
         };
         out.push(slownik! {
-            "klucz" => tekst(format!("s:{klucz}")),
-            "zrodlo" => tekst("sesje"),
-            "zaplecze" => tekst("omp"),
-            "wpis" => tekst(klucz),
-            "nazwa" => tekst(nazwa),
-            "nazwa_en" => tekst(nazwa_en),
-            "opis" => tekst(opis),
-            "opis_en" => tekst(opis_en),
+            "klucz" => tekst(format!("s:{klucz}")), "zrodlo" => tekst("sesje"), "zaplecze" => tekst("omp"),
+            "wpis" => tekst(klucz), "nazwa" => tekst(nazwa), "nazwa_en" => tekst(nazwa_en),
+            "opis" => tekst(opis), "opis_en" => tekst(opis_en),
             "czat" => tekst(tekst_wartosc(obj.get("czat"))),
-            "watek_tg" => tekst(tekst_wartosc(obj.get("watek"))),
-            "pokoj" => tekst(""),
+            "watek_tg" => tekst(tekst_wartosc(obj.get("watek"))), "pokoj" => tekst(""),
             "kolejnosc" => Value::from(kolejnosc),
             "potwierdzenia" => Value::Bool(prawda(obj.get("potwierdzenia"))),
             "blad" => tekst(tekst_wartosc(obj.get("blad"))),
@@ -416,7 +350,6 @@ pub fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-/// Klucz pamięci `Agenci`: mtime obu plików (agenci.json tylko w trybie E2E) i tryb E2E.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Klucz {
     pub fleet: i64,
@@ -424,7 +357,6 @@ pub struct Klucz {
     pub tryb: bool,
 }
 
-/// Lista agentów z pamięcią po mtime obu plików.
 #[derive(Debug, Clone)]
 pub struct Agenci {
     pub fleet_json: PathBuf,
@@ -443,12 +375,10 @@ impl Agenci {
         }
     }
 
-    /// `_mtime(self, p)`: `p.stat().st_mtime_ns`, a przy `OSError` -1.
     pub fn mtime(&self, p: &Path) -> i64 {
         mtime_sciezki(p)
     }
 
-    /// Flota, a z `JARVO_E2E=1` także agenci testowi.
     pub fn lista(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
         let tryb = e2e()?;
         let klucz = Klucz {
@@ -494,7 +424,6 @@ impl Agenci {
         Ok(self.lista.clone())
     }
 
-    /// Nazwy profili w kolejności listy.
     pub fn nazwy(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
         let lista = self.lista(&mut e2e)?;
         let mut wynik = Vec::with_capacity(lista.len());
@@ -504,7 +433,6 @@ impl Agenci {
         Ok(wynik)
     }
 
-    /// Agent o nazwie albo `None`.
     pub fn agent(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Option<Value>> {
         let lista = self.lista(&mut e2e)?;
         for a in &lista {
@@ -515,7 +443,6 @@ impl Agenci {
         Ok(None)
     }
 
-    /// Nazwa profilu sprawdzona przed zbudowaniem ścieżki (`^[a-z0-9-]+$` i na liście), inaczej ValueError.
     pub fn profil(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Value> {
         let tekst = if manifest::prawdziwa(nazwa) {
             manifest::tekst_pythona(nazwa)
@@ -531,7 +458,6 @@ impl Agenci {
         Ok(nazwa.clone())
     }
 
-    /// Koordynator floty do rozpoznawania starych kart z historią recenzji.
     pub fn recenzent(&self) -> String {
         let dane = czytaj_json(&self.fleet_json).unwrap_or(Value::Null);
         let obj = dane.as_object();
@@ -544,7 +470,6 @@ impl Agenci {
         }
     }
 
-    /// `{name: nazwa}` z listy agentów.
     pub fn nazwy_wyswietlane(&mut self, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Map<String, Value>> {
         let lista = self.lista(&mut e2e)?;
         let mut mapa = Map::new();
@@ -556,7 +481,6 @@ impl Agenci {
         Ok(mapa)
     }
 
-    /// Koordynator wątku: `jarvo` zawsze, agent testowy tylko w trybie E2E (wątki `[E2E]`).
     pub fn moze_koordynowac(&mut self, nazwa: &Value, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<bool> {
         if jest(Some(nazwa), "jarvo") {
             return Ok(true);
@@ -570,7 +494,6 @@ impl Agenci {
         e2e()
     }
 
-    /// Rozmówcy panelu: koordynator, agenci prywatni i biznesowi oraz wpisy sesji omp, posortowani po `kolejnosc`.
     pub fn rozmowcy(&mut self, wpisy_sesji: Option<&Value>, mut e2e: impl FnMut() -> Wynik<bool>) -> Wynik<Vec<Value>> {
         let lista = self.lista(&mut e2e)?;
         let flota = rozmowcy_floty(&Value::Array(lista))?;
