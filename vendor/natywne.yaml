@@ -35,8 +35,7 @@
 version: 1
 
 # Hermes: jedno miejsce przypięcia instalacji natywnej. Instalator robi checkout dokładnie tego commitu (sprawdza HEAD)
-# i `uv sync --locked` z dodatkami jak w obrazie (bez matrix: python-olm ma tylko źródła, na Windows bez kompilatora).
-# Obraz dla VPS (infra/Dockerfile, ARG HERMES_IMAGE) ma do etapu E13 ten sam tag: scripts/natywne.py porównuje.
+# i `uv sync --locked` z dodatkami (bez matrix: python-olm ma tylko źródła, na Windows bez kompilatora).
 hermes:
   repo: https://github.com/NousResearch/hermes-agent
   tag: v1.0.8
@@ -366,7 +365,7 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Camoufox 159.0-beta.49 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
+  # Camoufox 159.0-beta.49 (digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,33–1,35 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
   # Repo, program, plik konfiguracji i pliki wydania nazywają się Camoucat (daijro/camoucat, camoucat-*.zip,
   # camoucat-bin, camoucat.exe, Camoucat.app, camoucat.cfg); biblioteka camoufox 0.5.6 zostaje pod dotychczasową nazwą.
@@ -1061,10 +1060,10 @@ narzedzia:
         bin: ["."]
 
 # Modele i dane niezależne od platformy (przegląd 2026-10-24): pliki z przypiętej rewizji repo modelu, każdy z sumą.
-# Wagi lektorów i OCR to te same pliki i sumy co w infra/Dockerfile. JARVO-ZRODLO.txt (jak w obrazie) pisze instalator.
+# JARVO-ZRODLO.txt pisze instalator.
 modele:
   # Polski lektor jarvo-tts (Matcha-TTS-PL v2, machinekind): meski/ = onnx/ (male_voxcpm_1), damski/ =
-  # onnx/female_voxcpm_2/; te same pliki i sumy co infra/Dockerfile (MATCHA_PL_URL).
+  # onnx/female_voxcpm_2/.
   matcha-pl:
     zrodlo: matcha-tts-pl-v2
     rewizja: 93744740ae645648c003abb09e8c617d9c5e34cd
@@ -1102,8 +1101,7 @@ modele:
         sha256: 61363f244e4e85534ef47d0d85e3bedd64f9ac384fbab16bef5fc06dd7daae6f
         rozmiar: 8766
 
-  # Angielski lektor jarvo-tts (Paradee-8M v1.0): tag v1.0 jest adnotowany (obiekt 6566cefd), commit = 8f34b01e;
-  # pliki i sumy jak w infra/Dockerfile (tam dziś przez tag: PARADEE_URL .../resolve/v1.0).
+  # Angielski lektor jarvo-tts (Paradee-8M v1.0): tag v1.0 jest adnotowany (obiekt 6566cefd), commit = 8f34b01e.
   paradee:
     zrodlo: paradee-8m
     rewizja: 8f34b01ef8adcb0bec470b89bf2fd62a7b2369e6
@@ -1125,8 +1123,8 @@ modele:
         sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
         rozmiar: 11358
 
-  # Modele Indra OCR 0.3.2 (tag v3.1.1 = ed345c7f, HF_REVISION paczki): 15 plików i sumy jak w infra/Dockerfile
-  # (INDRA_OCR_URL). Licencja OpenRAIL-M (zmodyfikowana przez Datalab): § 7 i § 8 czekają na decyzję właściciela.
+  # Modele Indra OCR 0.3.2 (tag v3.1.1 = ed345c7f, HF_REVISION paczki): 15 plików z sumami.
+  # Licencja OpenRAIL-M (zmodyfikowana przez Datalab): § 7 i § 8 czekają na decyzję właściciela.
   indra-ocr:
     zrodlo: indra-ocr-modele
     rewizja: ed345c7f158eddbc7dee0c6a7269afb75a94f7e8

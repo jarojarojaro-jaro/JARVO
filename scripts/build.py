@@ -847,7 +847,7 @@ def glos_floty() -> dict | None:
 
 
 def build_wiedza_plugin(out: Path) -> Path:
-    """Wtyczka skarbca (wiedza/plugin + wiedza.py obok): install-fleet.sh kopiuje ją do <dane>/plugins/ i dowiązuje
+    """Wtyczka skarbca (wiedza/plugin + wiedza.py obok): install_fleet.py kopiuje ją do <dane>/plugins/ i dowiązuje
     w każdym profilu (dostawcy pamięci są szukani w <HERMES_HOME profilu>/plugins/)."""
     if out.exists():
         remove_tree(out)
@@ -1506,7 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
     hq_dir = hqbuild.build_plugin(out / "plugins" / "jarvo-hq", fleet)
     print(f"✓ Jarvo HQ: {hq_dir.relative_to(out).as_posix()}")
 
-    # skarbiec wiedzy (docs/WIEDZA.md): huby agentów zasiewa install-fleet.sh z tego pliku (wiedza/wiedza.py zasiej)
+    # skarbiec wiedzy (docs/WIEDZA.md): huby agentów zasiewa install_fleet.py z tego pliku (wiedza/wiedza.py zasiej)
     dane_wiedzy = wiedza_fleet(fleet, profiles_out)
     fl.write_json(out / "wiedza" / "fleet.json", dane_wiedzy)
     n_repo = repo_do_skarbca(fleet, out / "wiedza" / "repo", dane_wiedzy)
@@ -1514,7 +1514,7 @@ def main(argv: list[str] | None = None) -> int:
     build_wiedza_plugin(out / "plugins" / WIEDZA_PLUGIN)
     print(f"✓ skarbiec wiedzy: wiedza/fleet.json, wiedza/repo ({n_repo} plików), wiedza/tozsamosc ({n_toz} plików), "
           f"plugins/{WIEDZA_PLUGIN}")
-    # Komputer Jarva (docs/KOMPUTER.md §7): wtyczka z narzędziem `komputer`; install-fleet.sh dowiązuje ją tam, gdzie włączona
+    # Komputer Jarva (docs/KOMPUTER.md §7): wtyczka z narzędziem `komputer`; install_fleet.py dowiązuje ją tam, gdzie włączona
     kp = out / "plugins" / KOMPUTER_PLUGIN
     if kp.exists():
         remove_tree(kp)
