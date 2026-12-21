@@ -397,7 +397,7 @@ mod testy {
 
     #[test]
     fn wzorzec_alias_i_korzen_natywny() {
-        let reszta = r"[^\s,;\"'<>()\[\]{}]+";
+        let reszta = r#"[^\s,;\"'<>()\[\]{}]+"#;
         assert_eq!(wzorzec(reszta, Some("/opt/data")), format!("(?:/opt/data/{reszta})"));
         assert_eq!(wzorzec(reszta, None), wzorzec(reszta, Some("/opt/data/")));
         let win = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
