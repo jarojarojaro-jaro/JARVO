@@ -1,5 +1,5 @@
-# Manifest narzędzi agenta. Instalator VPS czyta te pliki i buduje obraz / sidecary.
-# Każda wersja przypięta. Healthcheck musi przejść na VPS, zanim agent dostanie status active.
+# Manifest narzędzi agenta.
+# Każda wersja przypięta. Healthcheck sprawdza dostępność narzędzia w instalacji.
 
 agent: jarvo-xyz
 
@@ -7,9 +7,9 @@ tools:
   - name: example-cli
     source: https://github.com/owner/repo
     license: MIT
-    version: "1.2.3"                 # przypięta wersja (albo digest obrazu)
+    version: "1.2.3"                 # przypięta wersja
     install:
-      method: npm                    # npm | pip | uv | apt | binary | docker-sidecar | hermes-plugin | mcp
+      method: npm                    # npm | pip | uv | apt | binary | hermes-plugin | mcp
       spec: "example-cli@1.2.3"
     integration: cli                 # cli | skill-script | sidecar | hermes-plugin | mcp
     used_by_skills: [nazwa-workflowu]

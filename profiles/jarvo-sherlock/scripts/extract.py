@@ -8,7 +8,7 @@ Przy pobraniu strona trafia do rejestru źródeł (`sources.py`, domyślnie out/
 a cały jej tekst zostaje w `strony/<n>.txt` obok rejestru jako dowód do cytatów (`sources.py quote`).
 --tier/--type od razu oceniają źródło. --bez-rejestru: tylko odczyt (np. strona, której nie zacytujesz).
 
-Trafilatura jest instalowana w obrazie Jarvo (infra/Dockerfile). Bez niej skrypt robi prosty
+Trafilatura jest w venvie narzędzi Jarva. Bez niej skrypt robi prosty
 fallback (HTML → tekst), a w wyniku ustawia "degraded": true.
 """
 

@@ -315,7 +315,7 @@ zrodla:
     status: uzywane
     przejrzane: 7e89746a687bb88271253698fa108b1dd59825d0
     notatka: "three@0.187.0 (npm, gitHead r187): w obrazie (/opt/jarvo/node) do podglądu PNG i filmu obrotu warsztatu 3D (cad_render.cjs, strona z page.route bez sieci); ta sama wersja co /_lib/three Wideografa (narzedzia.py HTML_LIBS). MIT. Przegląd 2026-10-13"
-  # — usługi obok floty (obrazy przypięte wersją i digestem w infra/docker-compose.yml) —
+  # — usługi obok floty —
   uptime-kuma:
     repo: https://github.com/louislam/uptime-kuma
     galaz: "2.5.X"
