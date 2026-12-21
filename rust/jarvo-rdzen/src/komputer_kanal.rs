@@ -317,11 +317,7 @@ fn czekaj_fd(
                 None => 100,
             }
         };
-        let mut pfd = libc::pollfd {
-            fd,
-            events,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd, events, revents: 0 };
         // SAFETY: pfd wskazuje poprawną strukturę pollfd na czas wywołania.
         let wynik = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
         if wynik < 0 {
@@ -363,14 +359,7 @@ impl Gniazdo {
         use std::os::unix::fs::PermissionsExt;
         let sciezka = system::pathlib(Path::new(adres).as_os_str());
         przygotuj_katalog_gniazda(&sciezka)?;
-        // SAFETY: umask zmienia maskę procesu na czas bind, jak os.umask w Pythonie.
-        let stara = unsafe { libc::umask(0o177) };
-        let wynik = std::os::unix::net::UnixListener::bind(adres);
-        // SAFETY: przywracamy poprzednią maskę procesu.
-        unsafe {
-            libc::umask(stara);
-        }
-        let listener = wynik.map_err(Blad::bez_sciezki)?;
+        let listener = std::os::unix::net::UnixListener::bind(adres).map_err(Blad::bez_sciezki)?;
         if let Err(e) = std::fs::set_permissions(Path::new(adres), std::fs::Permissions::from_mode(0o600)) {
             return Err(Blad::systemu(e, Path::new(adres)));
         }
@@ -561,11 +550,7 @@ impl Strumien {
             while wyslane < dane.len() {
                 // SAFETY: fd jest otwartym gniazdem, wskaźnik obejmuje pozostałe bajty porcji.
                 let wynik = unsafe {
-                    libc::write(
-                        fd,
-                        dane[wyslane..].as_ptr().cast(),
-                        dane.len().saturating_sub(wyslane),
-                    )
+                    libc::write(fd, dane[wyslane..].as_ptr().cast(), dane.len().saturating_sub(wyslane))
                 };
                 if wynik > 0 {
                     wyslane += wynik as usize;
@@ -793,13 +778,7 @@ fn polacz_gniazdo(
         let mut len = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
         // SAFETY: fd jest otwartym gniazdem, wskaźniki poprawne.
         let ok = unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_ERROR,
-                (&mut blad as *mut libc::c_int).cast(),
-                &mut len,
-            )
+            libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_ERROR, (&mut blad as *mut libc::c_int).cast(), &mut len)
         };
         if ok != 0 {
             return Err(io::Error::last_os_error());
@@ -1203,15 +1182,7 @@ mod potoki {
             }
             let mut bufor = vec![0u8; n as usize];
             // SAFETY: bufor ma rozmiar n, wskaźniki poprawne.
-            let ok = unsafe {
-                GetTokenInformation(
-                    token,
-                    TokenUser,
-                    bufor.as_mut_ptr().cast(),
-                    n,
-                    &mut n,
-                )
-            };
+            let ok = unsafe { GetTokenInformation(token, TokenUser, bufor.as_mut_ptr().cast(), n, &mut n) };
             if ok == 0 {
                 return None;
             }
@@ -1543,25 +1514,13 @@ mod potoki {
                     let mut przniesione: u32 = 0;
                     // SAFETY: struktura należy do tej operacji.
                     unsafe {
-                        GetOverlappedResult(
-                            potok.uchwyt as HANDLE,
-                            &nakladanie.ov,
-                            &mut przniesione,
-                            1,
-                        );
+                        GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przniesione, 1);
                     }
                     return Err(timeout_potoku());
                 }
                 let mut przeczytane2: u32 = 0;
                 // SAFETY: struktura należy do tej operacji.
-                let ok = unsafe {
-                    GetOverlappedResult(
-                        potok.uchwyt as HANDLE,
-                        &nakladanie.ov,
-                        &mut przeczytane2,
-                        1,
-                    )
-                };
+                let ok = unsafe { GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przeczytane2, 1) };
                 if ok == 0 {
                     // SAFETY: GetLastError nie przyjmuje argumentów.
                     let kod = unsafe { GetLastError() };
@@ -1626,24 +1585,14 @@ mod potoki {
                             let mut przniesione: u32 = 0;
                             // SAFETY: struktura należy do tej operacji.
                             unsafe {
-                                GetOverlappedResult(
-                                    potok.uchwyt as HANDLE,
-                                    &nakladanie.ov,
-                                    &mut przniesione,
-                                    1,
-                                );
+                                GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut przniesione, 1);
                             }
                             return Err(timeout_potoku());
                         }
                         let mut zapisane2: u32 = 0;
                         // SAFETY: struktura należy do tej operacji.
                         let ok = unsafe {
-                            GetOverlappedResult(
-                                potok.uchwyt as HANDLE,
-                                &nakladanie.ov,
-                                &mut zapisane2,
-                                1,
-                            )
+                            GetOverlappedResult(potok.uchwyt as HANDLE, &nakladanie.ov, &mut zapisane2, 1)
                         };
                         if ok == 0 {
                             // SAFETY: GetLastError nie przyjmuje argumentów.

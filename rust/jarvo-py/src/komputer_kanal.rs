@@ -146,6 +146,7 @@ struct Strumien {
 
 #[pymethods]
 impl Strumien {
+    #[pyo3(signature = (czas))]
     fn settimeout(&self, py: Python<'_>, czas: Option<f64>) -> PyResult<()> {
         py_wynik(py, self.rdzen.ustaw_timeout(czas))
     }
@@ -190,8 +191,8 @@ impl Strumien {
         self.rdzen.zamknij();
     }
 
-    fn __enter__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
-        slf
+    fn __enter__(slf: Bound<'_, Self>) -> PyResult<Bound<'_, Self>> {
+        Ok(slf)
     }
 
     #[pyo3(signature = (*_wyjatek))]
@@ -367,7 +368,8 @@ impl Serwer {
         #[cfg(windows)]
         {
             let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref()).map_err(|b| wyjatek(py, b))
+            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref())
+                .map_err(|b| wyjatek(py, b))
         }
         #[cfg(not(windows))]
         {
@@ -518,18 +520,18 @@ impl Serwer {
     }
 
     fn _obsluz(&self, py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<()> {
-        if let Err(e) = self.obsluga.bind(py).call1((strumien,)) {
-            if e.is_instance_of::<PyException>(py) {
-                if let Err(bliskosc) = strumien.call_method0("close") {
-                    if !bliskosc.is_instance_of::<PyOSError>(py) {
-                        return Err(bliskosc);
-                    }
+        match self.obsluga.bind(py).call1((strumien,)) {
+            Ok(_) => Ok(()),
+            Err(e) if e.is_instance_of::<PyException>(py) => {
+                if let Err(bliskosc) = strumien.call_method0("close")
+                    && !bliskosc.is_instance_of::<PyOSError>(py)
+                {
+                    return Err(bliskosc);
                 }
-                return Ok(());
+                Ok(())
             }
-            return Err(e);
+            Err(e) => Err(e),
         }
-        Ok(())
     }
 
     /// Zamyka kanał: stop, dołączenie wątku (3 s), zamknięcie gniazda i usunięcie pliku.
@@ -563,6 +565,7 @@ impl Serwer {
     }
 }
 
+#[cfg(windows)]
 impl Serwer {
     fn stop_ustawione(&self, py: Python<'_>) -> PyResult<bool> {
         self.stop.bind(py).call_method0("is_set")?.is_truthy()
@@ -665,13 +668,9 @@ fn pid_klienta(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<Option<i
 /// Jeden wiersz (bez końca wiersza) albo to, co przyszło przed zamknięciem połączenia.
 #[pyfunction]
 #[pyo3(signature = (strumien, maks=1048576))]
-fn czytaj_wiersz<'py>(
-    py: Python<'py>,
-    strumien: &Bound<'py, PyAny>,
-    maks: i64,
-) -> PyResult<Bound<'py, PyBytes>> {
+fn czytaj_wiersz<'py>(py: Python<'py>, strumien: &Bound<'py, PyAny>, maks: i64) -> PyResult<Bound<'py, PyBytes>> {
     let dane: Result<Vec<u8>, PyErr> = rdzen::czytaj_wiersz(
-        |n| {
+        |n| -> PyResult<Vec<u8>> {
             let obj = strumien.call_method1("recv", (n,))?;
             bajty_obiektu(&obj)
         },
