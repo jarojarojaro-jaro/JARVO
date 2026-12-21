@@ -1707,7 +1707,11 @@ def test_programy_floty_maja_manimgx_z_kodu_tej_wersji(tmp_path, stanowisko):
         pytest.skip(f"brak {inst._bin_narzedzia('python313')} (Python w innym układzie niż z manifestu)")
     s["u"].bin_floty.mkdir(parents=True, exist_ok=True)
     program = s["u"].bin_floty / ("manimgx.exe" if WINDOWS else "manimgx")
+    sciezki_przed = sys.path.copy()
     assert inst._manimgx() == [str(program)] and inst._manimgx() == []
+    assert sys.path == sciezki_przed
+    from komputer import przegladarka
+    assert przegladarka.program({"JARVO_KOMPUTER_CHROME_PROBA": "chrome-test"}) == "chrome-test"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("JARVO_", "MANIMGX_"))}
     r = subprocess.run([str(program), "--jarvo-stan"], capture_output=True, text=True, encoding="utf-8", env=env,
                        cwd=tmp_path, timeout=120)
