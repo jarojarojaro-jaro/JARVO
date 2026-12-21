@@ -16,7 +16,6 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use flate2::read::GzDecoder;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
@@ -2150,17 +2149,7 @@ fn zapytaj_http_raz(
         }
         return Ok(None);
     };
-    let gzip = naglowki
-        .get("content-encoding")
-        .is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("gzip")));
-    let dane = if gzip {
-        let mut dek = Vec::new();
-        let mut gz = GzDecoder::new(&cialo[..]).take(LIMIT_HTTP as u64);
-        if gz.read_to_end(&mut dek).is_ok() { dek } else { cialo }
-    } else {
-        cialo
-    };
-    Ok(odpowiedz_http(i64::from(status), json_z_bajtow(&dane), None))
+    Ok(odpowiedz_http(i64::from(status), json_z_bajtow(&cialo), None))
 }
 
 /// `zapytaj_http(url, czas=2.0)`: GET na tym komputerze, bez proxy z ustawień systemu; (kod HTTP, treść JSON albo

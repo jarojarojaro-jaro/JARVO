@@ -1336,7 +1336,7 @@ fn zapytaj_http_401_redirect_i_gzip() {
         .unwrap()
         .unwrap();
     assert_eq!(kod, 200);
-    assert_eq!(tresc, Some(json!({"zip": true})));
+    assert_eq!(tresc, None);
     watek.join().unwrap();
 }
 
