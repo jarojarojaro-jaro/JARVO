@@ -38,9 +38,8 @@ fn main(py: Python<'_>, argv: Vec<String>) -> PyResult<i32> {
     if argv.len() < 2 {
         return Err(PyIndexError::new_err("list index out of range"));
     }
-    let mut wypisz_cb = |tekst: &str, blad: bool| -> Result<(), BladWywolania> {
-        wypisz(py, tekst, blad).map_err(BladWywolania)
-    };
+    let mut wypisz_cb =
+        |tekst: &str, blad: bool| -> Result<(), BladWywolania> { wypisz(py, tekst, blad).map_err(BladWywolania) };
     let mut przerwanie = || -> Result<(), BladWywolania> { py.check_signals().map_err(BladWywolania) };
     rdzen::main_z_przerwaniem(&argv, &mut wypisz_cb, &mut przerwanie).map_err(|blad| blad.0)
 }

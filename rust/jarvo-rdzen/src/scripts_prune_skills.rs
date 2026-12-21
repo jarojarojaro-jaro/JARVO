@@ -77,10 +77,7 @@ where
     let (build_arg, profile_arg) = match (argv.first(), argv.get(1)) {
         (Some(build), Some(profile)) => (build, profile),
         _ => {
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "list index out of range",
-            )));
+            return Err(E::from(Blad::komunikat(Rodzaj::ZlaWartosc, "list index out of range")));
         }
     };
     let build_root = system::pathlib(Path::new(build_arg).as_os_str());
@@ -255,17 +252,18 @@ mod testy {
         let argumenty: Vec<String> = argv.iter().map(|argument| (*argument).to_owned()).collect();
         let mut wyjscie = Vec::new();
         let mut bledy = Vec::new();
-        let mut wypisz = |tekst: &str, blad: bool| -> Result<(), Blad> {
-            if blad {
-                bledy.push(tekst.to_owned());
-            } else {
-                wyjscie.push(tekst.to_owned());
-            }
-            Ok(())
+        let kod = {
+            let mut wypisz = |tekst: &str, blad: bool| -> Result<(), Blad> {
+                if blad {
+                    bledy.push(tekst.to_owned());
+                } else {
+                    wyjscie.push(tekst.to_owned());
+                }
+                Ok(())
+            };
+            let mut przerwanie = || Ok::<(), Blad>(());
+            main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie)?
         };
-        let mut przerwanie = || Ok::<(), Blad>(());
-        let kod = main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie)?;
-        drop(wypisz);
         Ok((kod, wyjscie, bledy))
     }
 
@@ -324,8 +322,7 @@ mod testy {
             vec!["Pominięto porządki: brak pewnego katalogu źródła lub profilu.".to_owned()]
         );
         assert!(profil.join("stary").exists());
-        let (kod, wyjscie, bledy) =
-            uruchom(&[build.to_str().unwrap(), baza.join("brak").to_str().unwrap()]).unwrap();
+        let (kod, wyjscie, bledy) = uruchom(&[build.to_str().unwrap(), baza.join("brak").to_str().unwrap()]).unwrap();
         assert_eq!(kod, 0);
         assert!(wyjscie.is_empty() && bledy.is_empty());
         fs::create_dir_all(&build).unwrap();
@@ -346,12 +343,7 @@ mod testy {
         skill(&profil, "a/nowy", "metadata:\n  jarvo:\n");
         skill(&profil, "", "metadata:\n  jarvo:\n");
 
-        let (kod, wyjscie, bledy) = uruchom(&[
-            build.to_str().unwrap(),
-            profil.to_str().unwrap(),
-            "--dry-run",
-        ])
-        .unwrap();
+        let (kod, wyjscie, bledy) = uruchom(&[build.to_str().unwrap(), profil.to_str().unwrap(), "--dry-run"]).unwrap();
         assert_eq!(kod, 0);
         assert!(bledy.is_empty());
         assert_eq!(
@@ -372,17 +364,15 @@ mod testy {
         skill(&build, "obecny", "metadata:\n  jarvo:\n");
         fs::write(&profil, b"plik").unwrap();
         let mut wyjscie = Vec::new();
-        let mut wypisz = |tekst: &str, _blad: bool| -> Result<(), Blad> {
-            wyjscie.push(tekst.to_owned());
-            Ok(())
+        let argumenty = vec![build.to_str().unwrap().to_owned(), profil.to_str().unwrap().to_owned()];
+        let blad = {
+            let mut wypisz = |tekst: &str, _blad: bool| -> Result<(), Blad> {
+                wyjscie.push(tekst.to_owned());
+                Ok(())
+            };
+            let mut przerwanie = || Ok::<(), Blad>(());
+            main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie).unwrap_err()
         };
-        let mut przerwanie = || Ok::<(), Blad>(());
-        let argumenty = vec![
-            build.to_str().unwrap().to_owned(),
-            profil.to_str().unwrap().to_owned(),
-        ];
-        let blad = main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie).unwrap_err();
-        drop(wypisz);
         assert!(blad.zrodlo_systemu().is_some(), "{blad}");
         assert!(wyjscie.is_empty());
 
@@ -390,23 +380,21 @@ mod testy {
         skill(&profil, "stary", "metadata:\n  jarvo:\n");
         let stary = profil.join("stary");
         let mut wyjscie = Vec::new();
-        let mut wypisz = |tekst: &str, _blad: bool| -> Result<(), Blad> {
-            wyjscie.push(tekst.to_owned());
-            Ok(())
-        };
-        let mut przerwanie = || -> Result<(), Blad> {
-            if stary.join("SKILL.md").exists() {
+        let argumenty = vec![build.to_str().unwrap().to_owned(), profil.to_str().unwrap().to_owned()];
+        let blad = {
+            let mut wypisz = |tekst: &str, _blad: bool| -> Result<(), Blad> {
+                wyjscie.push(tekst.to_owned());
                 Ok(())
-            } else {
-                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano"))
-            }
+            };
+            let mut przerwanie = || -> Result<(), Blad> {
+                if stary.join("SKILL.md").exists() {
+                    Ok(())
+                } else {
+                    Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano"))
+                }
+            };
+            main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie).unwrap_err()
         };
-        let argumenty = vec![
-            build.to_str().unwrap().to_owned(),
-            profil.to_str().unwrap().to_owned(),
-        ];
-        let blad = main_z_przerwaniem(&argumenty, &mut wypisz, &mut przerwanie).unwrap_err();
-        drop(wypisz);
         assert_eq!(blad.to_string(), "przerwano");
         assert!(stary.exists());
         assert!(!stary.join("SKILL.md").exists());
