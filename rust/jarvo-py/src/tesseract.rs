@@ -252,7 +252,8 @@ fn _zainstaluj<'py>(
         baza_env: &baza,
     };
     let mut f = |tekst: &str| wywolaj_log(log, tekst);
-    let (spis, zmiana) = rdzen::zainstaluj(&dane, &mut f).map_err(|e| e.0)?;
+    let mut przerwanie = || py.check_signals().map_err(BladWywolania);
+    let (spis, zmiana) = rdzen::zainstaluj_z_przerwaniem(&dane, &mut f, &mut przerwanie).map_err(|e| e.0)?;
     let spis = z_json(py, &spis)?;
     let zmiana = PyBool::new(py, zmiana).to_owned().into_any();
     Ok(PyTuple::new(py, [spis, zmiana])?.into_any())
@@ -273,7 +274,7 @@ fn sprawdz(
     let tess = sciezka_z(tess)?;
     let tessdata = sciezka_z(tessdata)?;
     let baza = zmienne_os(py)?;
-    Ok(rdzen::sprawdz(&tess, &tessdata, czas, &baza))
+    Ok(py.detach(|| rdzen::sprawdz(&tess, &tessdata, czas, &baza)))
 }
 
 const ZRODLO_ZAINSTALUJ: &str = concat!(
