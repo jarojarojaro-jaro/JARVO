@@ -723,6 +723,33 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         Ok(w.extract::<(i32, String)>()?)
     }
 
+    fn lista_urzadzen(
+        &mut self,
+        program: &str,
+        env: &[(String, String)],
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(Vec<Value>, Option<String>), BladWywolania> {
+        let py = self.py;
+        let (f, podmieniona) = funkcja_modulu(py, "lista_urzadzen")?;
+        if !podmieniona {
+            return rdzen::lista_urzadzen(self, program, env, przerwanie).map_err(BladWywolania::from);
+        }
+        let env_py = slownik_z_par(py, env)?;
+        let w = f.call1((program, env_py))?;
+        let lista_py = w.get_item(0)?;
+        let mut lista = Vec::new();
+        for x in lista_py.try_iter()? {
+            lista.push(wartosc_py(&x?)?);
+        }
+        let blad_py = w.get_item(1)?;
+        let blad = if blad_py.is_none() {
+            None
+        } else {
+            Some(tekst_py(&blad_py)?)
+        };
+        Ok((lista, blad))
+    }
+
     fn uruchom_okno(
         &mut self,
         argv: &[String],
