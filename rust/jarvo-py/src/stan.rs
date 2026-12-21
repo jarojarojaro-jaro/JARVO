@@ -3,9 +3,9 @@
 use std::thread;
 use std::time::Duration;
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::stan::{self as rdzen, BladModulu, BladStan, OpisCzesci, ProgiWiedzy};
-use jarvo_rdzen::Blad;
 use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple};
@@ -72,11 +72,7 @@ fn wynik_stanu<T>(py: Python<'_>, wynik: Result<T, BladStan>) -> PyResult<T> {
     wynik.map_err(|blad| blad_stanu_py(py, blad))
 }
 
-fn attr_z_modulow<'py>(
-    py: Python<'py>,
-    nazwy: &[&str],
-    attr: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn attr_z_modulow<'py>(py: Python<'py>, nazwy: &[&str], attr: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     let modules = py.import("sys")?.getattr("modules")?;
     for nazwa in nazwy {
         let modul = modules.call_method1("get", (*nazwa,))?;
@@ -91,8 +87,7 @@ fn attr_z_modulow<'py>(
 }
 
 fn funkcja_z_modulu<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    attr_z_modulow(py, &MODULY, nazwa)?
-        .ok_or_else(|| PyRuntimeError::new_err(format!("jarvo_rdzen.stan bez {nazwa}")))
+    attr_z_modulow(py, &MODULY, nazwa)?.ok_or_else(|| PyRuntimeError::new_err(format!("jarvo_rdzen.stan bez {nazwa}")))
 }
 
 fn domyslne_tematy() -> Py<PyAny> {
@@ -108,10 +103,7 @@ fn domyslny_wolaj() -> Py<PyAny> {
 
 fn wywolaj_wolaj(py: Python<'_>, funkcja: &Py<PyAny>, argv: &[String]) -> Result<String, BladWywolania> {
     let lista = PyList::new(py, argv.iter().map(|s| PyString::new(py, s))).map_err(BladWywolania)?;
-    let wynik = funkcja
-        .bind(py)
-        .call1((lista,))
-        .map_err(BladWywolania)?;
+    let wynik = funkcja.bind(py).call1((lista,)).map_err(BladWywolania)?;
     wynik.extract::<String>().map_err(BladWywolania)
 }
 
@@ -268,16 +260,8 @@ impl rdzen::Czesci<BladWywolania> for CzesciPy<'_> {
             };
             return Err(BladWywolania(PyValueError::new_err(tekst)));
         }
-        let tytul = elementy[0]
-            .str()
-            .map_err(BladWywolania)?
-            .to_string_lossy()
-            .into_owned();
-        let zrodlo = elementy[1]
-            .str()
-            .map_err(BladWywolania)?
-            .to_string_lossy()
-            .into_owned();
+        let tytul = elementy[0].str().map_err(BladWywolania)?.to_string_lossy().into_owned();
+        let zrodlo = elementy[1].str().map_err(BladWywolania)?.to_string_lossy().into_owned();
         Ok((OpisCzesci { tytul, zrodlo }, elementy[2].clone().unbind()))
     }
 
@@ -301,13 +285,7 @@ impl rdzen::Czesci<BladWywolania> for CzesciPy<'_> {
         let mut lista = Vec::new();
         for element in wynik.try_iter().map_err(BladWywolania)? {
             let element = element.map_err(BladWywolania)?;
-            lista.push(
-                element
-                    .str()
-                    .map_err(BladWywolania)?
-                    .to_string_lossy()
-                    .into_owned(),
-            );
+            lista.push(element.str().map_err(BladWywolania)?.to_string_lossy().into_owned());
         }
         Ok(lista)
     }
@@ -382,11 +360,7 @@ fn rutyny_profili(py: Python<'_>, u: &Bound<'_, PyAny>, teraz: f64) -> PyResult<
 }
 
 #[pyfunction]
-fn zegary_systemu(
-    py: Python<'_>,
-    wolaj_: &Bound<'_, PyAny>,
-    teraz: f64,
-) -> PyResult<Vec<String>> {
+fn zegary_systemu(py: Python<'_>, wolaj_: &Bound<'_, PyAny>, teraz: f64) -> PyResult<Vec<String>> {
     let funkcja = wolaj_.clone().unbind();
     let mut wolaj_fn = |argv: &[String]| wywolaj_wolaj(py, &funkcja, argv);
     rdzen::zegary_systemu::<BladWywolania>(&mut wolaj_fn, teraz).map_err(|e| e.0)
@@ -566,10 +540,7 @@ fn polecenie_stan(
         let _ = druk.call1((rdzen::komunikat_tematow(&wybor.zle),))?;
     }
     let raport_fn = funkcja_z_modulu(py, "raport")?;
-    let tematy_py = PyTuple::new(
-        py,
-        wybor.tematy.iter().map(|s| PyString::new(py, s.as_str())),
-    )?;
+    let tematy_py = PyTuple::new(py, wybor.tematy.iter().map(|s| PyString::new(py, s.as_str())))?;
     let wynik = raport_fn.call1((u.clone(), ot.clone(), tematy_py))?;
     let _ = druk.call1((wynik,))?;
     Ok(0)
@@ -592,10 +563,7 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
     let kwargs = PyDict::new(py);
     kwargs.set_item("nargs", "*")?;
     kwargs.set_item("metavar", "temat")?;
-    kwargs.set_item(
-        "help",
-        format!("części do pokazania: {}", rdzen::TEMATY.join(", ")),
-    )?;
+    kwargs.set_item("help", format!("części do pokazania: {}", rdzen::TEMATY.join(", ")))?;
     let _ = s.call_method("add_argument", ("tematy",), Some(&kwargs))?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("funkcja", funkcja_z_modulu(py, "polecenie_stan")?)?;

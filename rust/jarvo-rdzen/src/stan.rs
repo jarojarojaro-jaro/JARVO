@@ -87,7 +87,11 @@ pub const NAJWYZEJ_ZADAN: i64 = 12;
 
 /// Opisy części w kolejności `CZESCI`: temat, tytuł, źródło.
 pub const OPISY_CZESCI: [(&str, &str, &str); 10] = [
-    ("serwis", "serwis i panel", "nadzorca serwisu i panel, jak `jarvo status`"),
+    (
+        "serwis",
+        "serwis i panel",
+        "nadzorca serwisu i panel, jak `jarvo status`",
+    ),
     (
         "rutyny",
         "co działa samo i kiedy",
@@ -104,10 +108,18 @@ pub const OPISY_CZESCI: [(&str, &str, &str); 10] = [
         "flota i lista zadań",
         "profiles/*/config.yaml (model, delegation), config.yaml (kanban), kanban.db, jarvo/konfig/sesje.json",
     ),
-    ("poczekalnia", "zmiany czekające na zgodę", "profiles/*/pending/*/*.json"),
+    (
+        "poczekalnia",
+        "zmiany czekające na zgodę",
+        "profiles/*/pending/*/*.json",
+    ),
     ("telefony", "telefony floty", "jak `jarvo telefon status`"),
     ("sprzet", "sprzęt", "/proc, /sys, `systemctl --user show jarvo.service`"),
-    ("porty", "porty i kto na nich słucha", "`ss -ltnp`, /proc/<pid>, opisy usług systemd"),
+    (
+        "porty",
+        "porty i kto na nich słucha",
+        "`ss -ltnp`, /proc/<pid>, opisy usług systemd",
+    ),
     ("polecenia", "własne polecenia", "jarvo/polecenia"),
 ];
 
@@ -237,10 +249,7 @@ fn czytaj_baze<E, T>(
         przerwanie()?;
         let c = match sqlite::otworz_ro(baza, KROK) {
             Ok(c) => c,
-            Err(e)
-                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
-                    && start.elapsed() < LIMIT =>
-            {
+            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) && start.elapsed() < LIMIT => {
                 std::thread::sleep(KROK);
                 continue;
             }
@@ -251,8 +260,7 @@ fn czytaj_baze<E, T>(
             match czytaj(&c) {
                 Ok(w) => return Ok(Ok(w)),
                 Err(e)
-                    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
-                        && start.elapsed() < LIMIT =>
+                    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) && start.elapsed() < LIMIT =>
                 {
                     std::thread::sleep(KROK);
                 }
@@ -686,10 +694,7 @@ fn parsuj_iso(tekst: &str) -> Option<f64> {
         }
     }
     let dni = dni_cywilne(rok, miesiac, dzien);
-    let baza = dni * 86_400
-        + i64::from(godzina) * 3600
-        + i64::from(minuta) * 60
-        + i64::from(sekunda);
+    let baza = dni * 86_400 + i64::from(godzina) * 3600 + i64::from(minuta) * 60 + i64::from(sekunda);
     let sekundy = match offset {
         Some(offset) => (baza - offset) as f64,
         None => lokalny_epoch(rok, miesiac, dzien, godzina, minuta, sekunda)? as f64,
@@ -718,20 +723,14 @@ pub fn z_yaml(p: &Path, sekcja: &str, klucz: &str) -> Result<String, Blad> {
         Err(blad @ Blad::Utf8 { .. }) => return Err(blad),
         Err(_) => return Ok(String::new()),
     };
-    let wzor = format!(
-        r"(?m)^{}:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)",
-        regex::escape(sekcja)
-    );
+    let wzor = format!(r"(?m)^{}:[ \t]*\n((?:[ \t]+.*\n?|[ \t]*\n)*)", regex::escape(sekcja));
     let Ok(blok_re) = Regex::new(&wzor) else {
         return Ok(String::new());
     };
     let Some(blok) = blok_re.captures(&tekst).and_then(|c| c.get(1)) else {
         return Ok(String::new());
     };
-    let wzor = format!(
-        r"(?m)^[ \t]+{}:[ \t]*([^#\n]*)",
-        regex::escape(klucz)
-    );
+    let wzor = format!(r"(?m)^[ \t]+{}:[ \t]*([^#\n]*)", regex::escape(klucz));
     let Ok(klucz_re) = Regex::new(&wzor) else {
         return Ok(String::new());
     };
@@ -838,7 +837,10 @@ fn dysk(p: &Path) -> Option<(u64, u64)> {
         let frsize = u128::from(stat.f_frsize);
         let total = u128::from(stat.f_blocks).saturating_mul(frsize);
         let free = u128::from(stat.f_bavail).saturating_mul(frsize);
-        Some((u64::try_from(total).unwrap_or(u64::MAX), u64::try_from(free).unwrap_or(u64::MAX)))
+        Some((
+            u64::try_from(total).unwrap_or(u64::MAX),
+            u64::try_from(free).unwrap_or(u64::MAX),
+        ))
     }
     #[cfg(windows)]
     {
@@ -930,10 +932,7 @@ fn wlasciwosci<E: BladModulu>(
 }
 
 fn znajdz<'a>(lista: &'a [(String, Vec<(String, String)>)], klucz: &str) -> Option<&'a [(String, String)]> {
-    lista
-        .iter()
-        .find(|(k, _)| k == klucz)
-        .map(|(_, pary)| pary.as_slice())
+    lista.iter().find(|(k, _)| k == klucz).map(|(_, pary)| pary.as_slice())
 }
 
 /// Zadania cron Hermesa ze wszystkich profili (`<dane>/profiles/*/cron/jobs.json`).
@@ -1108,10 +1107,7 @@ fn liczba_lub_zero(x: &Value, klucz: &str) -> Result<f64, Blad> {
             Value::Bool(_) => Ok(1.0),
             inne => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "unsupported operand type(s) for /: '{}' and 'float'",
-                    typ_pythona(inne)
-                ),
+                format!("unsupported operand type(s) for /: '{}' and 'float'", typ_pythona(inne)),
             )),
         },
         _ => Ok(0.0),
@@ -1259,11 +1255,7 @@ pub fn czesc_flota<E: BladModulu>(u: &Uklad, przerwanie: &mut Przerwanie<'_, E>)
         }
     }
     for (model, agenci) in modele {
-        w.push(format!(
-            "agenci ({}) na {model}: {}",
-            agenci.len(),
-            agenci.join(", ")
-        ));
+        w.push(format!("agenci ({}) na {model}: {}", agenci.len(), agenci.join(", ")));
     }
     let sesje = wczytaj_json(&zlacz_wiele(&u.jarvo_dane(), &["konfig", "sesje.json"]));
     if let Value::Object(mapa) = sesje
@@ -1304,12 +1296,8 @@ pub fn czesc_flota<E: BladModulu>(u: &Uklad, przerwanie: &mut Przerwanie<'_, E>)
         ));
     }
     let max_in = z_yaml(&zlacz(&u.dane, "config.yaml"), "kanban", "max_in_progress").map_err(E::z_rdzenia)?;
-    let max_per = z_yaml(
-        &zlacz(&u.dane, "config.yaml"),
-        "kanban",
-        "max_in_progress_per_profile",
-    )
-    .map_err(E::z_rdzenia)?;
+    let max_per =
+        z_yaml(&zlacz(&u.dane, "config.yaml"), "kanban", "max_in_progress_per_profile").map_err(E::z_rdzenia)?;
     let dzieci = z_yaml(
         &zlacz_wiele(&u.dane, &["profiles", "jarvo", "config.yaml"]),
         "delegation",
@@ -1460,14 +1448,10 @@ pub fn czesc_porty<E: BladModulu>(wolaj: &mut Wolaj<'_, E>) -> Result<Vec<String
             katalog: String::new(),
         });
         let adres = adres.trim_matches(|c| c == '[' || c == ']');
-        wpis.lokalny = wpis.lokalny
-            && matches!(adres, "127.0.0.1" | "::1" | "127.0.0.53" | "127.0.0.54");
+        wpis.lokalny = wpis.lokalny && matches!(adres, "127.0.0.1" | "::1" | "127.0.0.53" | "127.0.0.54");
         if let Some(c) = m {
             wpis.program = c.get(1).map(|g| g.as_str().to_owned()).unwrap_or_default();
-            wpis.pid = c
-                .get(2)
-                .and_then(|g| g.as_str().parse::<u32>().ok())
-                .unwrap_or(0);
+            wpis.pid = c.get(2).and_then(|g| g.as_str().parse::<u32>().ok()).unwrap_or(0);
         }
     }
     for wpis in porty.values_mut() {
@@ -1576,11 +1560,7 @@ fn pierwszy_komentarz(linia: &str) -> Option<String> {
         bez_konca
     };
     let wynik = system::py_strip(bez_triple);
-    if wynik.is_empty() {
-        None
-    } else {
-        Some(wynik.to_owned())
-    }
+    if wynik.is_empty() { None } else { Some(wynik.to_owned()) }
 }
 
 pub fn czesc_polecenia(u: &Uklad) -> Vec<String> {
@@ -1611,7 +1591,8 @@ pub fn czesc_polecenia(u: &Uklad) -> Vec<String> {
         }
         let mut opis = String::new();
         if let Ok(dane) = fs::read(&p) {
-            let tekst = przenosne::nowe_linie(&String::from_utf8_lossy(&dane));
+            let surowy = String::from_utf8_lossy(&dane);
+            let tekst = przenosne::nowe_linie(&surowy);
             for linia in tekst::linie(&tekst).into_iter().take(8) {
                 if let Some(m) = pierwszy_komentarz(linia)
                     && !m.is_empty()
@@ -1759,9 +1740,7 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
     for (_, x) in wpisy.iter().take(NAJWYZEJ_RAPORTOW) {
         w.push(format!("  {x}"));
     }
-    w.push(
-        "zatwierdza albo odrzuca właściciel (`/skills pending`); do tego czasu zmiana nie jest zapisana".to_owned(),
-    );
+    w.push("zatwierdza albo odrzuca właściciel (`/skills pending`); do tego czasu zmiana nie jest zapisana".to_owned());
     Ok(w)
 }
 
@@ -1783,11 +1762,7 @@ pub trait Zaleznosci<E> {
     fn telefony_status(&mut self, u: &Uklad, ot: &Self::Ot) -> Result<String, E>;
 }
 
-pub fn czesc_serwis<E, Z: Zaleznosci<E>>(
-    u: &Uklad,
-    ot: &Z::Ot,
-    zaleznosci: &mut Z,
-) -> Result<Vec<String>, E> {
+pub fn czesc_serwis<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut Z) -> Result<Vec<String>, E> {
     let opis = zaleznosci.serwis_status(u, ot)?;
     let pomin = [
         "Jarvo:",
@@ -1807,11 +1782,7 @@ pub fn czesc_serwis<E, Z: Zaleznosci<E>>(
     Ok(w)
 }
 
-pub fn czesc_wiedza<E, Z: Zaleznosci<E>>(
-    u: &Uklad,
-    ot: &Z::Ot,
-    zaleznosci: &mut Z,
-) -> Result<Vec<String>, E> {
+pub fn czesc_wiedza<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut Z) -> Result<Vec<String>, E> {
     let (kod, tekst) = zaleznosci.wiedza_status(u, ot)?;
     let mut w: Vec<String> = tekst::linie(&tekst)
         .into_iter()
@@ -1832,20 +1803,14 @@ pub fn czesc_wiedza<E, Z: Zaleznosci<E>>(
     Ok(w)
 }
 
-pub fn czesc_telefony<E, Z: Zaleznosci<E>>(
-    u: &Uklad,
-    ot: &Z::Ot,
-    zaleznosci: &mut Z,
-) -> Result<Vec<String>, E> {
+pub fn czesc_telefony<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut Z) -> Result<Vec<String>, E> {
     let tekst = zaleznosci.telefony_status(u, ot)?;
     let mut w: Vec<String> = tekst::linie(&tekst)
         .into_iter()
         .map(|x| system::py_strip(x).to_owned())
         .filter(|x| !x.is_empty())
         .collect();
-    w.push(
-        "nazwy i stan telefonów na żywo: narzędzia `mcp__phone__list_phones` i `mcp__phone__ping`".to_owned(),
-    );
+    w.push("nazwy i stan telefonów na żywo: narzędzia `mcp__phone__list_phones` i `mcp__phone__ping`".to_owned());
     Ok(w)
 }
 
@@ -1866,12 +1831,7 @@ pub trait Czesci<E> {
     fn lapac(&self, blad: &E) -> bool;
 }
 
-pub fn raport<E, C: Czesci<E>>(
-    u: &Uklad,
-    tematy: &[String],
-    teraz: f64,
-    czesci: &mut C,
-) -> Result<String, E> {
+pub fn raport<E, C: Czesci<E>>(u: &Uklad, tematy: &[String], teraz: f64, czesci: &mut C) -> Result<String, E> {
     let c = czas_lokalny(teraz).unwrap_or(Czas {
         rok: 1970,
         miesiac: 1,
@@ -2018,20 +1978,9 @@ mod testy {
             .unwrap();
             assert_eq!(out, "a\nb");
             let mut przerwij = || Err("przerwano");
-            let wynik = wolaj_z_przerwaniem(
-                &lista_argow(&["sh", "-c", "sleep 5"]),
-                10.0,
-                &mut przerwij,
-                &mut sen,
-            );
+            let wynik = wolaj_z_przerwaniem(&lista_argow(&["sh", "-c", "sleep 5"]), 10.0, &mut przerwij, &mut sen);
             assert!(matches!(wynik, Err("przerwano")));
-            let out = wolaj_z_przerwaniem(
-                &lista_argow(&["sh", "-c", "sleep 5"]),
-                0.02,
-                &mut bez,
-                &mut sen,
-            )
-            .unwrap();
+            let out = wolaj_z_przerwaniem(&lista_argow(&["sh", "-c", "sleep 5"]), 0.02, &mut bez, &mut sen).unwrap();
             assert_eq!(out, "");
         }
     }
@@ -2062,15 +2011,14 @@ mod testy {
     #[test]
     fn pierwszy_komentarz_i_tematy() {
         assert_eq!(pierwszy_komentarz("#!/bin/sh"), None::<String>);
-        assert_eq!(
-            pierwszy_komentarz("#   opis   "),
-            Some("opis".to_owned())
-        );
-        assert_eq!(
-            pierwszy_komentarz("// \"\"\"opis\"\"\""),
-            Some("\"\"\"opis".to_owned())
-        );
-        let wybor = wybierz_tematy(&["zadania".to_owned(), "flota".to_owned(), "kopia".to_owned(), "zly".to_owned()]);
+        assert_eq!(pierwszy_komentarz("#   opis   "), Some("opis".to_owned()));
+        assert_eq!(pierwszy_komentarz("// \"\"\"opis\"\"\""), Some("\"\"\"opis".to_owned()));
+        let wybor = wybierz_tematy(&[
+            "zadania".to_owned(),
+            "flota".to_owned(),
+            "kopia".to_owned(),
+            "zly".to_owned(),
+        ]);
         assert_eq!(wybor.zle, vec!["zly".to_owned()]);
         assert!(wybor.tematy.is_empty());
         let wybor = wybierz_tematy(&["zadania".to_owned(), "flota".to_owned(), "kopia".to_owned()]);
@@ -2124,13 +2072,7 @@ mod testy {
             t.sciezka().join("cache"),
             t.sciezka().join("build"),
         ]);
-        let r = raport::<String, _>(
-            &u,
-            &["blad".to_owned(), "pusty".to_owned()],
-            0.0,
-            &mut CzesciTest,
-        )
-        .unwrap();
+        let r = raport::<String, _>(&u, &["blad".to_owned(), "pusty".to_owned()], 0.0, &mut CzesciTest).unwrap();
         assert!(r.contains("## blad: tytuł (źródło: źródło)"));
         assert!(r.contains("(nie udało się odczytać: ZeroDivisionError: division by zero)"));
         assert!(r.contains("## pusty: tytuł (źródło: źródło)\n(pusto)"));
