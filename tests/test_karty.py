@@ -6,6 +6,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "hq" / "plugin"))
 spec = importlib.util.spec_from_file_location("jarvo_hq_karty", REPO / "hq" / "plugin" / "karty.py")
@@ -106,6 +108,27 @@ def swiat(tmp_path):
         p = profile / profil / "state.db"
         return p if p.exists() else None
     return db, state_db
+
+
+def test_zbiorczy_odczyt_zachowuje_gotowe_wyniki_tylko_przy_bledzie_sqlite(tmp_path):
+    ids = ["t_00000001", "t_00000002", "t_00000003"]
+    db = kanban(tmp_path / "kanban.db", [
+        (tid, tid, tid, "running", T0, T0, None, T0, i, None) for i, tid in enumerate(ids, 1)
+    ], [(i, tid, tid, "running", T0, None, None, None, None) for i, tid in enumerate(ids, 1)], [])
+
+    def odczytaj(blad):
+        def sesja(profil):
+            if profil == ids[1]:
+                raise blad
+            return None
+
+        return karty.stan_kart(db, ids, recenzent=None, state_db=sesja, etykieta=core.tool_label)
+
+    assert list(odczytaj(sqlite3.OperationalError("zajęta baza"))) == ids[:1]
+    with pytest.raises(ValueError, match="błędny profil"):
+        odczytaj(ValueError("błędny profil"))
+    with pytest.raises(KeyboardInterrupt):
+        odczytaj(KeyboardInterrupt())
 
 
 def test_stan_kart_pierwszej_sesji(tmp_path):
