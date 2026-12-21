@@ -336,28 +336,20 @@ pub fn uruchom_domyslnie(
         limit_czasu(czas)
     };
     let mut przerwanie_b = || sprawdz_przerwanie(&mut *przerwanie);
-    let wynik = proces::wynik::<Blad>(
-        &mut polecenie,
-        limit,
-        false,
-        None,
-        &mut przerwanie_b,
-        &mut proces::spij,
-    )?;
+    let wynik = proces::wynik::<Blad>(&mut polecenie, limit, false, None, &mut przerwanie_b, &mut proces::spij)?;
     match wynik {
-        Ok(Ok(Some(out))) => {
+        Ok(Some(out)) => {
             let kod = proces::kod(out.status);
             let mut dane = out.stdout;
             dane.extend_from_slice(&out.stderr);
             Ok((kod, dekoduj(&dane)))
         }
-        Ok(Ok(None)) => Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas))),
-        Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => Ok((127, format!("nie ma programu {}", argv[0]))),
-        Ok(Err(e)) => {
+        Ok(None) => Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((127, format!("nie ma programu {}", argv[0]))),
+        Err(e) => {
             let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
             Ok((126, format!("{}: {opis}", argv[0])))
         }
-        Err(blad) => Err(blad),
     }
 }
 
