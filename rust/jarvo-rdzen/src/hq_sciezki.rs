@@ -297,7 +297,10 @@ mod testy {
         assert_eq!(na_dysk(OsStr::new("/c?"), OsStr::new("C:/x")), OsString::from("/c?"));
         assert_eq!(zrodlo(OsStr::new("")), Some(OsString::from(r"/\.")));
         assert_eq!(zrodlo(OsStr::new("/")), Some(OsString::new()));
-        assert_eq!(wzorzec(OsStr::new("x"), Some(OsStr::new("/"))), OsString::from("(?:/opt/data/x)"));
+        assert_eq!(
+            wzorzec(OsStr::new("x"), Some(OsStr::new("/"))),
+            OsString::from("(?:/opt/data/x)")
+        );
     }
 
     #[cfg(unix)]
