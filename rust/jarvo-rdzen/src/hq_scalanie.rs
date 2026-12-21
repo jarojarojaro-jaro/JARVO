@@ -394,7 +394,7 @@ pub struct Wznow {
 /// Wpis pamięci pozycji członka.
 #[derive(Debug, Clone)]
 pub struct WpisCache<K> {
-    pub obiekty: [K; 3],
+    pub obiekty: [K; 4],
     pub wartosci: [Value; 2],
     pub przebiegi: Vec<Value>,
     pub wpisy: Vec<Value>,
@@ -609,7 +609,7 @@ pub trait Kontekst: Sized {
         false
     }
 
-    fn id_obiekty(&self) -> [Self::Klucz; 3];
+    fn id_obiekty(&mut self) -> Result<[Self::Klucz; 4], Self::Blad>;
 }
 
 /// Domyślna odpowiedź `zrodla`, gdy nie ma czytnika omp.
@@ -2172,7 +2172,7 @@ fn ogon<C: Kontekst>(
     przebiegi: &[Value],
     wpisy_id: &WpisyId<'_>,
     wpisy_lista: &[Value],
-    obiekty: &[C::Klucz; 3],
+    obiekty: &[C::Klucz; 4],
     wartosci: &[Value; 2],
     nadpisz: Option<&Value>,
     import_: bool,
@@ -2266,7 +2266,7 @@ pub fn wydanie<C: Kontekst>(
         return Ok((pozycje, inf));
     }
     let slot = (wid.to_owned(), agent.to_owned(), rola.to_owned());
-    let obiekty = c.id_obiekty();
+    let obiekty = c.id_obiekty()?;
     let wartosci = [
         Value::Bool(import_),
         zrodlo_obcej.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
@@ -3690,8 +3690,8 @@ mod testy {
             true
         }
 
-        fn id_obiekty(&self) -> [Self::Klucz; 3] {
-            [1, 2, 3]
+        fn id_obiekty(&mut self) -> Result<[Self::Klucz; 4], Self::Blad> {
+            Ok([1, 2, 3, 4])
         }
     }
 
