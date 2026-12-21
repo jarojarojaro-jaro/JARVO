@@ -79,6 +79,7 @@ impl Rodzaj {
             Self::Tar => "ReadError",
             Self::Tesseract => "BladTesseracta",
             Self::Hermes => "BladHermesa",
+            Self::Aktualizacja => "BladAktualizacji",
             Self::Autostart => "BladAutostartu",
             Self::Programy => "BladProgramow",
             Self::Model => "BladModelu",

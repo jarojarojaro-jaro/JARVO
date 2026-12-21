@@ -2930,16 +2930,17 @@ pub fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
     }
 }
 
-/// Pelny slad nieprzewidzianego bledu tylko do pliku logu.
-pub fn slad_przebiegu(wsp: &WspolneRef, blad: Option<&BladAkt>) {
-    let tresc = match blad {
-        Some(b) => match b.slad() {
-            Some(s) => s.to_owned(),
-            None => format!("Traceback (most recent call last):\n{}: {}\n", b.typ(), b.tekst()),
-        },
-        None => "Traceback (most recent call last):\n".to_owned(),
-    };
-    slad_przebiegu_tekst(wsp, &tresc);
+/// Ślad wywołania Pythona lub stos obsługi błędu rdzenia trafia wyłącznie do dziennika.
+fn przebieg_slad(p: &Przebieg, blad: &BladAkt) {
+    if let Some(slad) = blad.slad() {
+        slad_przebiegu_tekst(&p.wspolne, slad);
+    } else {
+        let stos = std::backtrace::Backtrace::force_capture();
+        let typ = blad.typ();
+        let tekst = blad.tekst();
+        let opis = format!("Traceback (most recent call last):\n{stos}\n{typ}: {tekst}\n");
+        slad_przebiegu_tekst(&p.wspolne, &opis);
+    }
 }
 
 /// Opcje utworzenia przebiegu aktualizacji.
@@ -3180,11 +3181,6 @@ pub fn przebieg_podlog(p: &Przebieg, tekst: &str) -> Result<(), BladAkt> {
     podlog_przebiegu(&p.wspolne, tekst)
 }
 
-/// Pelny slad bledu do pliku logu.
-pub fn przebieg_slad(p: &Przebieg, blad: Option<&BladAkt>) {
-    slad_przebiegu(&p.wspolne, blad);
-}
-
 /// `_env`: otoczenie podprocesu bez sekretow.
 pub fn przebieg_env(
     ctx: &mut Kontekst<'_>,
@@ -3341,7 +3337,7 @@ pub fn przebieg_sprzatanie(
         }
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
         Err(e) => {
-            przebieg_slad(p, Some(&e));
+            przebieg_slad(p, &e);
             let opis = format!("{}: {}", e.typ(), skroc_znaki(&e.tekst(), 160));
             przebieg_podlog(
                 p,
@@ -3385,7 +3381,7 @@ pub fn przebieg_nieudana(
             Ok(k) => k,
             Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
             Err(e) => {
-                przebieg_slad(p, Some(&e));
+                przebieg_slad(p, &e);
                 przebieg_podlog(
                     p,
                     &format!(
@@ -3899,8 +3895,7 @@ pub fn przebieg_aktualizuj(
             Err(BladAkt::Przerwanie)
         }
         Err(e) => {
-            przebieg_stop_pulsu(p);
-            przebieg_slad(p, Some(&e));
+            przebieg_slad(p, &e);
             let klucz = przebieg_klucz(p);
             let opis_bledu = bez_klucza(&e.tekst(), klucz.as_deref());
             let powod = format!(
@@ -3916,7 +3911,9 @@ pub fn przebieg_aktualizuj(
                 migawka: p.migawka.clone(),
                 wycofaj: true,
             };
-            przebieg_nieudana(p, ctx, ot, z, &dane)
+            let wynik = przebieg_nieudana(p, ctx, ot, z, &dane);
+            przebieg_stop_pulsu(p);
+            wynik
         }
     }
 }
@@ -4259,7 +4256,7 @@ pub fn bezpiecznie(
         Ok(kod) => Ok(kod),
         Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
         Err(e) => {
-            przebieg_slad(p, Some(&e));
+            przebieg_slad(p, &e);
             let klucz = przebieg_klucz(p);
             let tekst = format!(
                 "{}: {}",
@@ -6058,12 +6055,12 @@ mod testy {
             archivum: false,
             slad: Some(slad.to_owned()),
         });
-        przebieg_slad(&p, Some(&e));
+        przebieg_slad(&p, &e);
         let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
         assert!(tekst.contains("Traceback (most recent call last):"));
         assert!(tekst.contains("ValueError: zly <ukryty>"));
         assert!(!tekst.contains("sekret123"));
-        przebieg_slad(&p, Some(&BladAkt::akt("zly blad")));
+        przebieg_slad(&p, &BladAkt::akt("zly blad"));
         let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
         assert!(tekst.contains("BladAktualizacji: zly blad"));
 
