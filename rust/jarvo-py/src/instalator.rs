@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::instalator as rdzen;
 use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
-use jarvo_rdzen::manifest::tekst_pythona;
 use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::system;
 use pyo3::exceptions::{
@@ -372,26 +371,6 @@ impl<'py> Adapter<'py> {
         self.zapisz_blad(e, None)
     }
 
-    fn wywolaj_metode(
-        &self,
-        obiekt: &Bound<'py, PyAny>,
-        nazwa: &str,
-        argumenty: &Bound<'py, PyTuple>,
-        nazwane: Option<&Bound<'py, PyDict>>,
-    ) -> Result<Bound<'py, PyAny>, BladI> {
-        let f = obiekt.getattr(nazwa).map_err(|e| self.zapisz_blad(e, None))?;
-        self.wywolaj_funkcje(&f, argumenty, nazwane)
-    }
-
-    fn wywolaj_funkcje(
-        &self,
-        f: &Bound<'py, PyAny>,
-        argumenty: &Bound<'py, PyTuple>,
-        nazwane: Option<&Bound<'py, PyDict>>,
-    ) -> Result<Bound<'py, PyAny>, BladI> {
-        wywolaj_py(self.py, f, argumenty, nazwane).map_err(|e| self.zapisz_blad(e, None))
-    }
-
     fn modul_ot(&self, nazwa: &str) -> Result<Bound<'py, PyAny>, BladI> {
         let f = self.ot.getattr("modul").map_err(|e| self.zapisz(e))?;
         f.call1((nazwa,)).map_err(|e| self.zapisz(e))
@@ -399,7 +378,7 @@ impl<'py> Adapter<'py> {
 
     fn modul_publiczny(&self, nazwa: &str) -> Result<Bound<'py, PyAny>, BladI> {
         self.py
-            .import(&format!("jarvo.{nazwa}"))
+            .import(format!("jarvo.{nazwa}"))
             .map(|m| m.into_any())
             .map_err(|e| self.zapisz(e))
     }
@@ -1829,18 +1808,19 @@ fn kto_slucha(py: Python<'_>, port: i64) -> PyResult<Option<String>> {
 #[pyfunction]
 #[pyo3(signature = (url, czas=2.0))]
 fn zapytaj_http<'py>(py: Python<'py>, url: &str, czas: f64) -> PyResult<Option<(i64, Option<Bound<'py, PyAny>>)>> {
-    let slot = RefCell::new(None);
-    let wynik = {
-        let mut przerwanie = || match py.check_signals() {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                *slot.borrow_mut() = Some(e);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
-            }
-        };
-        rdzen::zapytaj_http_core(url, czas, &mut przerwanie)
-    };
-    let odp = py_wynik_i(py, wynik, &slot)?;
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| {
+        rdzen::zapytaj_http_core(url, czas, &mut || {
+            Python::attach(|py| py.check_signals()).map_err(|e| {
+                przerwanie = Some(e);
+                io::Error::from(io::ErrorKind::Interrupted)
+            })
+        })
+    });
+    if let Some(e) = przerwanie {
+        return Err(e);
+    }
+    let odp = py_wynik_i(py, wynik, &RefCell::new(None))?;
     match odp {
         None => Ok(None),
         Some((kod, tresc)) => {
