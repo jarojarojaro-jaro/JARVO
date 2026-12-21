@@ -729,7 +729,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         let py = self.py;
         let (f, podmieniona) = funkcja_modulu(py, "lista_urzadzen")?;
         if !podmieniona {
-            return rdzen::lista_urzadzen(self, program, env, przerwanie).map_err(BladWywolania::from);
+            return rdzen::lista_urzadzen(self, program, env, przerwanie);
         }
         let env_py = slownik_z_par(py, env)?;
         let w = f.call1((program, env_py))?;

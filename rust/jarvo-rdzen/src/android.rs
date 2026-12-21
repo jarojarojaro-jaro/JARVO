@@ -1163,12 +1163,7 @@ fn lokalna_na_utc_windows(rok: i64, mies: i64, dzien: i64, godz: i64, min: i64, 
         uniwersalny.wMonth as i64,
         uniwersalny.wDay as i64,
     );
-    Some(
-        dni * 86400
-            + uniwersalny.wHour as i64 * 3600
-            + uniwersalny.wMinute as i64 * 60
-            + uniwersalny.wSecond as i64,
-    )
+    Some(dni * 86400 + uniwersalny.wHour as i64 * 3600 + uniwersalny.wMinute as i64 * 60 + uniwersalny.wSecond as i64)
 }
 
 fn data_na_epoke(c: DataCzas) -> Option<f64> {
@@ -1363,15 +1358,9 @@ fn iso_epoch(s: &str) -> Option<f64> {
                         s_off = pobierz_liczbe(&znaki, &mut i, 2)?;
                         ma_s_off = true;
                     }
-                } else if i + 2 <= znaki.len()
-                    && znaki[i].is_ascii_digit()
-                    && znaki[i + 1].is_ascii_digit()
-                {
+                } else if i + 2 <= znaki.len() && znaki[i].is_ascii_digit() && znaki[i + 1].is_ascii_digit() {
                     m = pobierz_liczbe(&znaki, &mut i, 2)?;
-                    if i + 2 <= znaki.len()
-                        && znaki[i].is_ascii_digit()
-                        && znaki[i + 1].is_ascii_digit()
-                    {
+                    if i + 2 <= znaki.len() && znaki[i].is_ascii_digit() && znaki[i + 1].is_ascii_digit() {
                         s_off = pobierz_liczbe(&znaki, &mut i, 2)?;
                         ma_s_off = true;
                     }
@@ -3923,7 +3912,7 @@ mod testy {
     fn iso_epoch_jak_python() {
         assert_eq!(iso_epoch("2020-01-02T03:04:05Z"), Some(1577934245.0));
         assert_eq!(iso_epoch("2020-01-02T03:04:05+02:00"), Some(1577927045.0));
-        assert_eq!(iso_epoch("2020-01-02T03:04:05+0230"), Some(1577927045.0));
+        assert_eq!(iso_epoch("2020-01-02T03:04:05+0230"), Some(1577925245.0));
         assert_eq!(iso_epoch("20200102T030405Z"), Some(1577934245.0));
         assert_eq!(iso_epoch("2020-01-02 03:04:05,5Z"), Some(1577934245.5));
         assert_eq!(iso_epoch("2020-01-02X03:04:05Z"), Some(1577934245.0));
