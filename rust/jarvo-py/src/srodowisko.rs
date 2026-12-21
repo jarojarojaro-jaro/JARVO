@@ -267,10 +267,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let nazwa_zmiennej = re.call_method1("compile", (rdzen::WZOR_NAZWY_ZMIENNEJ,))?;
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let obce_upper: Vec<String> = rdzen::OBCE.iter().map(|o| o.to_uppercase()).collect();
-    let potrzebne_upper: Vec<String> = rdzen::POTRZEBNE_MIMO_NAZWY
-        .iter()
-        .map(|z| z.to_uppercase())
-        .collect();
+    let potrzebne_upper: Vec<String> = rdzen::POTRZEBNE_MIMO_NAZWY.iter().map(|z| z.to_uppercase()).collect();
     let modele = PyDict::new(py);
     for (zmienna, katalog) in rdzen::MODELE {
         modele.set_item(zmienna, katalog)?;
@@ -284,29 +281,17 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("SEKRET", sekret)?;
     m.add("_NAZWA_ZMIENNEJ", nazwa_zmiennej)?;
     m.add("OBCE", PyTuple::new(py, rdzen::OBCE)?)?;
-    m.add(
-        "POTRZEBNE_MIMO_NAZWY",
-        PyTuple::new(py, rdzen::POTRZEBNE_MIMO_NAZWY)?,
-    )?;
-    m.add(
-        "PRZEDROSTKI_PLIKU",
-        PyTuple::new(py, rdzen::PRZEDROSTKI_PLIKU)?,
-    )?;
+    m.add("POTRZEBNE_MIMO_NAZWY", PyTuple::new(py, rdzen::POTRZEBNE_MIMO_NAZWY)?)?;
+    m.add("PRZEDROSTKI_PLIKU", PyTuple::new(py, rdzen::PRZEDROSTKI_PLIKU)?)?;
     m.add("NAZWY_PLIKU", PyTuple::new(py, rdzen::NAZWY_PLIKU)?)?;
-    m.add(
-        "ZNACZNIKI_FLOTY",
-        PyTuple::new(py, rdzen::ZNACZNIKI_FLOTY)?,
-    )?;
+    m.add("ZNACZNIKI_FLOTY", PyTuple::new(py, rdzen::ZNACZNIKI_FLOTY)?)?;
     m.add("MODELE", modele)?;
     m.add("TESSDATA", rdzen::TESSDATA)?;
     m.add("ZNACZNIK_HERMESA", rdzen::ZNACZNIK_HERMESA)?;
     m.add("PLIK_COMMITU_HERMESA", rdzen::PLIK_COMMITU_HERMESA)?;
     m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
     m.add("_OBCE", frozenset.call1((PyTuple::new(py, obce_upper)?,))?)?;
-    m.add(
-        "_POTRZEBNE",
-        frozenset.call1((PyTuple::new(py, potrzebne_upper)?,))?,
-    )?;
+    m.add("_POTRZEBNE", frozenset.call1((PyTuple::new(py, potrzebne_upper)?,))?)?;
     m.add_function(wrap_pyfunction!(wczytaj_json, m)?)?;
     m.add_function(wrap_pyfunction!(biezace, m)?)?;
     m.add_function(wrap_pyfunction!(narzedzia, m)?)?;

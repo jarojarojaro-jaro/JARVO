@@ -279,7 +279,7 @@ fn wylaczona_z_buildu(nazwa: &str) -> bool {
         || nazwa.starts_with("PYTHON")
 }
 
-fn mapa_get<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, Blad> {
+fn mapa_get(v: &Value) -> Result<&Map<String, Value>, Blad> {
     match v {
         Value::Object(mapa) => Ok(mapa),
         inne => Err(Blad::komunikat(
@@ -304,10 +304,7 @@ fn sciezka_z_value(v: &Value) -> Result<PathBuf, Blad> {
         Value::String(s) => Ok(system::pathlib(OsStr::new(s))),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "expected str, bytes or os.PathLike object, not {}",
-                typ_pythona(inne)
-            ),
+            format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(inne)),
         )),
     }
 }
@@ -602,10 +599,7 @@ pub fn commit_hermesa(checkout: &Path) -> Result<Option<String>, Blad> {
     let tekst = std::str::from_utf8(&dane).map_err(|e| Blad::utf8(&dane, e))?;
     let tekst = przenosne::nowe_linie(tekst);
     let sha = system::py_strip(&tekst).to_lowercase();
-    let ok = sha.chars().count() == 40
-        && sha
-            .chars()
-            .all(|z| z.is_ascii_digit() || matches!(z, 'a'..='f'));
+    let ok = sha.chars().count() == 40 && sha.chars().all(|z| z.is_ascii_digit() || matches!(z, 'a'..='f'));
     Ok(ok.then_some(sha))
 }
 
@@ -623,11 +617,11 @@ pub fn przechodzi(nazwa: &str) -> bool {
 struct EnvMapa<'a>(&'a Map<String, Value>);
 
 impl Otoczenie for EnvMapa<'_> {
-    fn surowa(&self, nazwa: &str) -> Option<std::ffi::OsString> {
+    fn surowa(&self, nazwa: &str) -> Option<OsString> {
         match self.0.get(nazwa) {
             None | Some(Value::Null) => None,
-            Some(v) if prawdziwa(v) => Some(std::ffi::OsString::from(tekst_pythona(v))),
-            Some(_) => Some(std::ffi::OsString::new()),
+            Some(v) if prawdziwa(v) => Some(OsString::from(tekst_pythona(v))),
+            Some(_) => Some(OsString::new()),
         }
     }
 }
@@ -672,10 +666,7 @@ pub fn srodowisko(
         Value::String(tekst_sciezki(&zlacz(&u.stan, "gateway-locks"))),
     );
     env.insert("HERMES_WRITE_SAFE_ROOT".into(), Value::String(dane));
-    env.insert(
-        "HERMES_DISABLE_LAZY_INSTALLS".into(),
-        Value::String("1".into()),
-    );
+    env.insert("HERMES_DISABLE_LAZY_INSTALLS".into(), Value::String("1".into()));
     env.insert("JARVO_ROOT".into(), Value::String(tekst_sciezki(&u.root)));
     env.insert("JARVO_BUILD_DIR".into(), Value::String(tekst_sciezki(&u.build)));
     env.insert("JARVO_DATA_DIR".into(), Value::String(tekst_sciezki(&jd)));
@@ -698,10 +689,7 @@ pub fn srodowisko(
     );
     env.insert("PYTHONUTF8".into(), Value::String("1".into()));
     env.insert("PYTHONIOENCODING".into(), Value::String("utf-8".into()));
-    env.insert(
-        "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD".into(),
-        Value::String("1".into()),
-    );
+    env.insert("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD".into(), Value::String("1".into()));
     env.insert("PUPPETEER_SKIP_DOWNLOAD".into(), Value::String("1".into()));
     env.insert("ORT_DISABLE_TELEMETRY".into(), Value::String("1".into()));
     env.insert(
@@ -725,24 +713,15 @@ pub fn srodowisko(
         Value::String(tekst_sciezki(&zlacz(&u.cache, "huggingface"))),
     );
     for (zmienna, katalog) in MODELE {
-        env.insert(
-            zmienna.into(),
-            Value::String(tekst_sciezki(&zlacz(&modele, katalog))),
-        );
+        env.insert(zmienna.into(), Value::String(tekst_sciezki(&zlacz(&modele, katalog))));
     }
     let tessdata = zlacz(&modele, TESSDATA);
     if ma_traineddata(&tessdata) {
         let p = sciezki::krotka_sciezka(&tessdata).unwrap_or(tessdata);
-        env.insert(
-            "TESSDATA_PREFIX".into(),
-            Value::String(tekst_sciezki(&p)),
-        );
+        env.insert("TESSDATA_PREFIX".into(), Value::String(tekst_sciezki(&p)));
     }
     if WINDOWS {
-        env.insert(
-            "NoDefaultCurrentDirectoryInExePath".into(),
-            Value::String("1".into()),
-        );
+        env.insert("NoDefaultCurrentDirectoryInExePath".into(), Value::String("1".into()));
     }
     env.insert(
         "XDG_CACHE_HOME".into(),
@@ -757,23 +736,14 @@ pub fn srodowisko(
         && prawdziwa(w)
     {
         let checkout = sciezka_z_value(w)?;
-        env.insert(
-            "HERMES_SRC".into(),
-            Value::String(tekst_sciezki(&checkout)),
-        );
+        env.insert("HERMES_SRC".into(), Value::String(tekst_sciezki(&checkout)));
         env.insert(
             "HERMES_INSTALL_STATE_DIR".into(),
             Value::String(tekst_sciezki(&stan_pm(u))),
         );
-        let hermes = z_nazwa(
-            &hermes_python(&checkout),
-            if WINDOWS { "hermes.exe" } else { "hermes" },
-        )?;
+        let hermes = z_nazwa(&hermes_python(&checkout), if WINDOWS { "hermes.exe" } else { "hermes" })?;
         if hermes.is_file() {
-            env.insert(
-                "JARVO_HERMES_BIN".into(),
-                Value::String(tekst_sciezki(&hermes)),
-            );
+            env.insert("JARVO_HERMES_BIN".into(), Value::String(tekst_sciezki(&hermes)));
         } else {
             env.remove("JARVO_HERMES_BIN");
         }
@@ -836,7 +806,7 @@ pub fn srodowisko(
     }
     env.remove(chrome::ZMIENNA_BRAKU);
     let program = {
-        let mut szukaj = |nazwa: &str, sciezka_szukania: Option<&OsStr>| -> Result<Option<std::ffi::OsString>, Blad> {
+        let mut szukaj = |nazwa: &str, sciezka_szukania: Option<&OsStr>| -> Result<Option<OsString>, Blad> {
             Ok(system::ktory(OsStr::new(nazwa), sciezka_szukania))
         };
         let mut istnieje = |p: &OsStr| -> Result<bool, Blad> { Ok(chrome::jest_plikiem(p)) };
@@ -872,14 +842,8 @@ pub fn srodowisko(
         wartosc_path.pop();
     }
     env.insert("PATH".into(), Value::String(wartosc_path));
-    let bramka = zlacz(
-        &bin_floty(u),
-        if WINDOWS { "jarvo-cua.cmd" } else { "jarvo-cua" },
-    );
-    env.insert(
-        "HERMES_CUA_DRIVER_CMD".into(),
-        Value::String(tekst_sciezki(&bramka)),
-    );
+    let bramka = zlacz(&bin_floty(u), if WINDOWS { "jarvo-cua.cmd" } else { "jarvo-cua" });
+    env.insert("HERMES_CUA_DRIVER_CMD".into(), Value::String(tekst_sciezki(&bramka)));
     Ok(Value::Object(env))
 }
 
@@ -889,11 +853,7 @@ pub fn proces_floty(env: &Value, dane: &Path) -> Result<Option<String>, Blad> {
     let mapa = mapa_get(env)?;
     for nazwa in ZNACZNIKI_FLOTY {
         if let Some(w) = mapa.get(nazwa) {
-            let tekst = if prawdziwa(w) {
-                tekst_pythona(w)
-            } else {
-                String::new()
-            };
+            let tekst = if prawdziwa(w) { tekst_pythona(w) } else { String::new() };
             if !system::py_strip(&tekst).is_empty() {
                 return Ok(Some(nazwa.to_owned()));
             }
@@ -1025,16 +985,8 @@ mod testy {
         let u = uklad_z_root(&t.sciezka().join("j"));
         fs::create_dir_all(&u.program).unwrap();
         fs::create_dir_all(&u.stan).unwrap();
-        fs::write(
-            u.program.join("current.json"),
-            r#"{"app": "/a", "hermes": "/h"}"#,
-        )
-        .unwrap();
-        fs::write(
-            u.stan.join("narzedzia.json"),
-            r#"{"git": {"env": {"A": "1"}}}"#,
-        )
-        .unwrap();
+        fs::write(u.program.join("current.json"), r#"{"app": "/a", "hermes": "/h"}"#).unwrap();
+        fs::write(u.stan.join("narzedzia.json"), r#"{"git": {"env": {"A": "1"}}}"#).unwrap();
         assert_eq!(biezace(&u)["app"], json!("/a"));
         assert_eq!(narzedzia(&u)["git"]["env"]["A"], json!("1"));
         fs::remove_file(u.program.join("current.json")).unwrap();
@@ -1069,12 +1021,7 @@ mod testy {
                 (zlacz_wiele(&u.program, &STALY_VENV), Some(venv)),
             ]
         );
-        let puste = stale_cele(
-            &u,
-            Some(&json!({})),
-            Some(&json!({"venv-narzedzia": "x"})),
-        )
-        .unwrap();
+        let puste = stale_cele(&u, Some(&json!({})), Some(&json!({"venv-narzedzia": "x"}))).unwrap();
         assert_eq!(
             puste,
             vec![
@@ -1084,10 +1031,7 @@ mod testy {
         );
         let biez = json!({"app": 1});
         let blad = stale_cele(&u, Some(&biez), Some(&json!({}))).unwrap_err();
-        assert_eq!(
-            blad.to_string(),
-            "expected str, bytes or os.PathLike object, not int"
-        );
+        assert_eq!(blad.to_string(), "expected str, bytes or os.PathLike object, not int");
         let blad = stale_cele(&u, Some(&json!({})), Some(&json!([]))).unwrap_err();
         assert_eq!(blad.to_string(), "'list' object has no attribute 'get'");
     }
@@ -1098,10 +1042,7 @@ mod testy {
         let u = uklad_z_root(&t.sciezka().join("j"));
         let kod = zlacz_wiele(&u.program, &STALY_KOD);
         let venv = zlacz_wiele(&u.program, &STALY_VENV);
-        assert_eq!(
-            stala_wersji(&u, &u.program.join("app").join("abc")),
-            Some(kod.clone())
-        );
+        assert_eq!(stala_wersji(&u, &u.program.join("app").join("abc")), Some(kod.clone()));
         assert_eq!(
             stala_wersji(&u, &u.program.join("venvs").join("narzedzia-123")),
             Some(venv.clone())
@@ -1109,10 +1050,7 @@ mod testy {
         assert_eq!(stala_wersji(&u, &u.program.join("venvs").join("inna")), None);
         assert_eq!(stala_wersji(&u, &kod), None);
         assert_eq!(stala_wersji(&u, &venv), None);
-        assert_eq!(
-            stala_wersji(&u, &u.program.join("app").join("inny")),
-            Some(kod)
-        );
+        assert_eq!(stala_wersji(&u, &u.program.join("app").join("inny")), Some(kod));
     }
 
     #[cfg(unix)]
@@ -1153,10 +1091,7 @@ mod testy {
         );
         assert!(bledy.is_empty());
         assert!(przenosne::jest_dowiazaniem(&kod) && przenosne::jest_dowiazaniem(&venv));
-        assert_eq!(
-            stala_sciezka(&u, &py1).unwrap(),
-            venv.join("bin").join("python")
-        );
+        assert_eq!(stala_sciezka(&u, &py1).unwrap(), venv.join("bin").join("python"));
         assert_eq!(stala_sciezka(&u, &stara).unwrap(), kod);
         assert_eq!(
             stala_sciezka(&u, &stara.join("jarvo").join("start.py")).unwrap(),
@@ -1243,10 +1178,7 @@ mod testy {
         ] {
             assert!(!m.contains_key(zly), "{zly}");
         }
-        assert_eq!(
-            env_buildu(&uklad_z_root(&t.sciezka().join("inny"))),
-            json!({})
-        );
+        assert_eq!(env_buildu(&uklad_z_root(&t.sciezka().join("inny"))), json!({}));
     }
 
     #[test]
@@ -1267,15 +1199,11 @@ mod testy {
             json!({"srodowisko": venv.to_string_lossy()}).to_string(),
         )
         .unwrap();
-        let z_venv = venv
-            .join(if WINDOWS { "Scripts" } else { "bin" })
-            .join(if WINDOWS { "python.exe" } else { "python" });
+        let z_venv =
+            venv.join(if WINDOWS { "Scripts" } else { "bin" })
+                .join(if WINDOWS { "python.exe" } else { "python" });
         assert_eq!(hermes_python(&checkout), z_venv);
-        fs::write(
-            checkout.join(ZNACZNIK_HERMESA),
-            json!({"srodowisko": ""}).to_string(),
-        )
-        .unwrap();
+        fs::write(checkout.join(ZNACZNIK_HERMESA), json!({"srodowisko": ""}).to_string()).unwrap();
         assert_eq!(hermes_python(&checkout), domyslny);
         fs::write(checkout.join(ZNACZNIK_HERMESA), "[]").unwrap();
         assert_eq!(hermes_python(&checkout), domyslny);
@@ -1358,7 +1286,7 @@ mod testy {
         let bin_s = tekst_sciezki(&bin_floty(&u));
         let node_s = tekst_sciezki(&node);
         assert_eq!(czesci[..2], [bin_s.as_str(), node_s.as_str()]);
-        assert!(czesci.iter().any(|x| *x == "/usr/bin"));
+        assert!(czesci.contains(&"/usr/bin"));
         assert_eq!(tekst(m, "NODE_PATH"), tekst_sciezki(&nm));
         assert_eq!(tekst(m, "JARVO_REPO"), app.to_string_lossy().into_owned());
         assert_eq!(tekst(m, "HERMES_SRC"), hermes.to_string_lossy().into_owned());
@@ -1445,9 +1373,9 @@ mod testy {
             json!({"srodowisko": venv.to_string_lossy()}).to_string(),
         )
         .unwrap();
-        let hermes_bin = venv
-            .join(if WINDOWS { "Scripts" } else { "bin" })
-            .join(if WINDOWS { "hermes.exe" } else { "hermes" });
+        let hermes_bin =
+            venv.join(if WINDOWS { "Scripts" } else { "bin" })
+                .join(if WINDOWS { "hermes.exe" } else { "hermes" });
         fs::create_dir_all(hermes_bin.parent().unwrap()).unwrap();
         fs::write(&hermes_bin, b"").unwrap();
         let env = srodowisko(&u, &baza, Some(&biez), Some(&narz), Some(&json!({}))).unwrap();
@@ -1489,14 +1417,8 @@ mod testy {
         });
         let env3 = srodowisko(&u, &baza3, Some(&json!({})), Some(&json!({})), Some(&json!({}))).unwrap();
         let m3 = env3.as_object().unwrap();
-        let bramka = zlacz(
-            &bin_floty(&u),
-            if WINDOWS { "jarvo-cua.cmd" } else { "jarvo-cua" },
-        );
-        assert_eq!(
-            tekst(m3, "HERMES_CUA_DRIVER_CMD"),
-            tekst_sciezki(&bramka)
-        );
+        let bramka = zlacz(&bin_floty(&u), if WINDOWS { "jarvo-cua.cmd" } else { "jarvo-cua" });
+        assert_eq!(tekst(m3, "HERMES_CUA_DRIVER_CMD"), tekst_sciezki(&bramka));
     }
 
     #[test]
@@ -1601,12 +1523,9 @@ mod testy {
             Some("HERMES_HOME")
         );
         assert_eq!(
-            proces_floty(
-                &json!({"HERMES_HOME": format!("{}/", dane.display())}),
-                &dane
-            )
-            .unwrap()
-            .as_deref(),
+            proces_floty(&json!({"HERMES_HOME": format!("{}/", dane.display())}), &dane)
+                .unwrap()
+                .as_deref(),
             Some("HERMES_HOME")
         );
         let obcy = t.sciezka().join("prywatny-hermes");
