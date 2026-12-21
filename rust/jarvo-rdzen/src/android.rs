@@ -2932,7 +2932,7 @@ mod testy {
 
         fn uruchom_okno(&mut self, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<Blad>> {
             self.okno_wywolania.push((argv.to_vec(), kw.clone()));
-            Ok(self.okno_wynik.take().unwrap_or(Ok(WynikOkna::Czeka)))
+            self.okno_wynik.take().unwrap_or(Ok(WynikOkna::Czeka))
         }
     }
 

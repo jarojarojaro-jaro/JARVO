@@ -172,7 +172,7 @@ fn atrybut_bool(a: &Bound<'_, PyAny>, nazwa: &str, domyslna: bool) -> PyResult<b
 }
 
 fn atrybut_bool_wymagany(a: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<bool> {
-    Ok(a.getattr(nazwa)?.is_truthy()?)
+    a.getattr(nazwa)?.is_truthy()
 }
 
 fn atrybut_napis_wymagany(a: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<Option<String>> {
@@ -1380,10 +1380,11 @@ fn main(py: Python<'_>, argv: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
         if let Ok(strumien) = sys.getattr(nazwa) {
             let kw = PyDict::new(py);
             kw.set_item("errors", "replace")?;
-            if let Err(e) = strumien.call_method("reconfigure", (), Some(&kw)) {
-                if !e.is_instance_of::<PyAttributeError>(py) && !e.is_instance_of::<PyValueError>(py) {
-                    return Err(e);
-                }
+            if let Err(e) = strumien.call_method("reconfigure", (), Some(&kw))
+                && !e.is_instance_of::<PyAttributeError>(py)
+                && !e.is_instance_of::<PyValueError>(py)
+            {
+                return Err(e);
             }
         }
     }
