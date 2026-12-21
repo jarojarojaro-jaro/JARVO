@@ -10,7 +10,7 @@ use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
 use pyo3::exceptions::{PyAttributeError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::wspolne::{prawdziwa_sciezka, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
@@ -54,7 +54,6 @@ fn str_or_empty(obj: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
 fn str_obiektu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
 }
-
 
 fn opcjonalny_obj(obj: Option<&Bound<'_, PyAny>>) -> Option<Py<PyAny>> {
     obj.filter(|o| !o.is_none()).map(|o| o.clone().unbind())

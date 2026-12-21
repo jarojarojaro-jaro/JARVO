@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use crate::fundament::tekst::linie;
-use crate::przenosne::{Zamek, nowe_linie, zapisz_platformowo, zapisz_tekst, zajety};
+use crate::przenosne::{Zamek, nowe_linie, zajety, zapisz_platformowo, zapisz_tekst};
 use crate::system;
 
 pub const PLIK_KONFIGURACJI: &str = "sesje.json";
