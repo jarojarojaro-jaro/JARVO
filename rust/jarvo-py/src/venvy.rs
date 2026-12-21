@@ -333,16 +333,7 @@ fn zainstaluj<'py>(
             Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
         };
         let mut przerwanie_cb = przerwanie_py(&mut przerwanie);
-        rdzen::zainstaluj(
-            &u,
-            &app,
-            nazwa,
-            &wpis,
-            &uv,
-            &python,
-            &mut log_cb,
-            &mut przerwanie_cb,
-        )
+        rdzen::zainstaluj(&u, &app, nazwa, &wpis, &uv, &python, &mut log_cb, &mut przerwanie_cb)
     });
     let (spis, zmiana) = match (wynik, przerwanie) {
         (Ok(w), _) => w,

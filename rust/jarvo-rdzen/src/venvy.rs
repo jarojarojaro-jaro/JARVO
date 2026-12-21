@@ -2286,9 +2286,16 @@ fi
             .replace("__FAIL__", &fail.to_string_lossy());
         let uv = skrypt(&t.sciezka().join("bin"), "uv", &tresc);
         let mut log: Vec<String> = Vec::new();
-        let (spis, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let (spis, zmiana) = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap();
         assert!(zmiana);
         let kat = katalog(&u, "narzedzia", &wpis).unwrap();
@@ -2311,9 +2318,16 @@ fi
         assert!(wywolania.contains(&"--only-binary".to_owned()));
         assert!(wywolania.contains(&"-r".to_owned()));
         assert!(!wywolania.contains(&"--torch-backend".to_owned()));
-        let (spis2, zmiana2) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &python, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let (spis2, zmiana2) = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap();
         assert_eq!(spis2, spis);
         assert!(!zmiana2);
@@ -2328,9 +2342,16 @@ fi
             "kiedy": "instalacja",
             "torch_backend": "cpu"
         });
-        let (spis_ocr, zmiana_ocr) = zainstaluj(&u, &app, "ocr", &wpis_ocr, &uv, &python, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let (spis_ocr, zmiana_ocr) = zainstaluj(
+            &u,
+            &app,
+            "ocr",
+            &wpis_ocr,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap();
         assert!(zmiana_ocr);
         let ocr = katalog(&u, "ocr", &wpis_ocr).unwrap();
@@ -2350,9 +2371,16 @@ fi
         assert_eq!(marker_ocr["torch_backend"], "cpu");
 
         fs::write(&fail, b"1").unwrap();
-        let blad = zainstaluj(&u, &app, "claude-seo", &wpis, &uv, &python, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let blad = zainstaluj(
+            &u,
+            &app,
+            "claude-seo",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap_err();
         let tekst = blad.to_string();
         assert!(tekst.contains("suma pliku z PyPI nie zgadza się z lockiem"), "{tekst}");
@@ -2360,9 +2388,16 @@ fi
         assert!(!z_lacz(&claude, ZNACZNIK).exists());
 
         fs::write(&lock, "numpy==9.9.9\n").unwrap();
-        let blad = zainstaluj(&u, &app, "inna", &wpis, &uv, &python, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let blad = zainstaluj(
+            &u,
+            &app,
+            "inna",
+            &wpis,
+            &uv,
+            &python,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap_err();
         assert!(blad.to_string().contains("natywne.py generuj"));
     }
@@ -2400,15 +2435,29 @@ fi
             &szablon.replace("__LOG__", &dziennik.to_string_lossy()),
         );
         let mut log: Vec<String> = Vec::new();
-        let (pierwszy, _) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let (pierwszy, _) = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &stary,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap();
         let pierwszy_kat = PathBuf::from(pierwszy["katalog"].as_str().unwrap());
         let znacznik = fs::read_to_string(z_lacz(&pierwszy_kat, ZNACZNIK)).unwrap();
-        let (drugi, zmiana) = zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let (drugi, zmiana) = zainstaluj(
+            &u,
+            &app,
+            "narzedzia",
+            &wpis,
+            &uv,
+            &nowy,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap();
         assert!(zmiana);
         let drugi_kat = PathBuf::from(drugi["katalog"].as_str().unwrap());
@@ -2423,24 +2472,45 @@ fi
             )
         );
         assert_eq!(
-            zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &nowy, &mut |t: &str| zbieraj(
-                &mut log, t
-            ), &mut || Ok(()))
+            zainstaluj(
+                &u,
+                &app,
+                "narzedzia",
+                &wpis,
+                &uv,
+                &nowy,
+                &mut |t: &str| zbieraj(&mut log, t),
+                &mut || Ok(())
+            )
             .unwrap(),
             (drugi.clone(), false)
         );
         assert_eq!(
-            zainstaluj(&u, &app, "narzedzia", &wpis, &uv, &stary, &mut |t: &str| zbieraj(
-                &mut log, t
-            ), &mut || Ok(()))
+            zainstaluj(
+                &u,
+                &app,
+                "narzedzia",
+                &wpis,
+                &uv,
+                &stary,
+                &mut |t: &str| zbieraj(&mut log, t),
+                &mut || Ok(())
+            )
             .unwrap(),
             (pierwszy, false)
         );
 
         let puste = json!({"lock": "nie-ma.lock", "sha256": sha.clone()});
-        let blad = zainstaluj(&u, &app, "brak", &puste, &uv, &stary, &mut |t: &str| {
-            zbieraj(&mut log, t)
-        }, &mut || Ok(()))
+        let blad = zainstaluj(
+            &u,
+            &app,
+            "brak",
+            &puste,
+            &uv,
+            &stary,
+            &mut |t: &str| zbieraj(&mut log, t),
+            &mut || Ok(()),
+        )
         .unwrap_err();
         assert!(blad.to_string().contains("brak locka"));
         let blad = zainstaluj(
