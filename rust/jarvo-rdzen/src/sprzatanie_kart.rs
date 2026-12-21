@@ -221,7 +221,7 @@ fn float_python(s: &str) -> Option<f64> {
 
 fn tekst_sqlita<'a>(v: &ValueRef<'a>) -> Result<Option<&'a str>, ()> {
     match v {
-        ValueRef::Text(b) => std::str::from_utf8(*b).map(Some).map_err(|_| ()),
+        ValueRef::Text(b) => std::str::from_utf8(b).map(Some).map_err(|_| ()),
         _ => Ok(None),
     }
 }
@@ -240,7 +240,7 @@ fn float_sqlita(v: &ValueRef<'_>) -> Result<f64, ()> {
         ValueRef::Integer(i) => Ok(*i as f64),
         ValueRef::Real(f) => Ok(*f),
         ValueRef::Text(b) | ValueRef::Blob(b) => {
-            let tekst = std::str::from_utf8(*b).map_err(|_| ())?;
+            let tekst = std::str::from_utf8(b).map_err(|_| ())?;
             float_python(tekst).ok_or(())
         }
         ValueRef::Null => Err(()),
@@ -419,7 +419,7 @@ fn dumps_odwolane(lista: &[(String, WpisOdwolania)]) -> String {
     if lista.is_empty() {
         return "{}".to_owned();
     }
-    let wciecie = " ".repeat(1);
+    let wciecie = " ";
     let elementy: Vec<String> = lista
         .iter()
         .map(|(k, w)| format!("{wciecie}{}: {}", napis_json(k), dumps_wpis(w, 1)))
@@ -456,10 +456,7 @@ pub fn zapisz_odwolanie<E: From<Blad>>(
         t: zaokraglij(moment, 3),
         powod,
     };
-    let mut lista: Vec<(String, WpisOdwolania)> = wpisy
-        .into_iter()
-        .map(|(k, v)| (k, WpisOdwolania::Json(v)))
-        .collect();
+    let mut lista: Vec<(String, WpisOdwolania)> = wpisy.into_iter().map(|(k, v)| (k, WpisOdwolania::Json(v))).collect();
     if let Some(pozycja) = lista.iter().position(|(k, _)| k.as_str() == karta) {
         lista[pozycja].1 = wpis;
     } else {
@@ -490,15 +487,7 @@ fn splitlines_py(s: &str) -> Vec<&str> {
     while let Some((i, z)) = iter.next() {
         let granica = matches!(
             z,
-            '\n' | '\r'
-                | '\u{0b}'
-                | '\u{0c}'
-                | '\u{1c}'
-                | '\u{1d}'
-                | '\u{1e}'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
+            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if granica {
             wynik.push(&s[poczatek..i]);
@@ -534,10 +523,7 @@ fn dopasuj_scope(nazwa: &str) -> Option<(&str, &str)> {
 }
 
 /// Działające scope'y pracowników kart (nazwy jednostek).
-pub fn scope_kart<E, U: Uruchom<E>>(
-    systemctl: &mut Systemctl<'_, E>,
-    uruchom: &mut U,
-) -> Result<Vec<String>, E> {
+pub fn scope_kart<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &mut U) -> Result<Vec<String>, E> {
     let Some(systemctl) = systemctl()? else {
         return Ok(Vec::new());
     };
@@ -648,11 +634,7 @@ pub fn zatrzymaj_karte<E, U: Uruchom<E>>(
             &["kill", "--kill-whom=all", "--signal=SIGKILL", nazwa.as_str()],
         )?;
     }
-    let koncowe = if zostaly.is_empty() {
-        Vec::new()
-    } else {
-        zywe!()
-    };
+    let koncowe = if zostaly.is_empty() { Vec::new() } else { zywe!() };
     Ok((scope, koncowe))
 }
 
@@ -761,11 +743,7 @@ mod testy {
 
     const TERAZ: f64 = 1_800_000_000.0;
 
-    fn baza(
-        sciezka: &Path,
-        karty: &[(&str, &str, Option<i64>)],
-        przebiegi: &[(i64, &str, Option<i64>)],
-    ) {
+    fn baza(sciezka: &Path, karty: &[(&str, &str, Option<i64>)], przebiegi: &[(i64, &str, Option<i64>)]) {
         if let Some(rodzic) = sciezka.parent() {
             fs::create_dir_all(rodzic).unwrap();
         }
@@ -778,18 +756,12 @@ mod testy {
             .unwrap();
         for &(id, status, completed) in karty {
             polaczenie
-                .execute(
-                    "INSERT INTO tasks VALUES (?1, ?2, ?3)",
-                    params![id, status, completed],
-                )
+                .execute("INSERT INTO tasks VALUES (?1, ?2, ?3)", params![id, status, completed])
                 .unwrap();
         }
         for &(id, task, ended) in przebiegi {
             polaczenie
-                .execute(
-                    "INSERT INTO task_runs VALUES (?1, ?2, ?3)",
-                    params![id, task, ended],
-                )
+                .execute("INSERT INTO task_runs VALUES (?1, ?2, ?3)", params![id, task, ended])
                 .unwrap();
         }
     }
@@ -939,11 +911,7 @@ mod testy {
         }
     }
 
-    fn sprzataj_z(
-        dane: &Path,
-        uruchom: &mut Systemd,
-        teraz: f64,
-    ) -> Result<Vec<(String, f64)>, Blad> {
+    fn sprzataj_z(dane: &Path, uruchom: &mut Systemd, teraz: f64) -> Result<Vec<(String, f64)>, Blad> {
         let mut systemctl = systemctl_present;
         let mut czas = || Ok::<f64, Blad>(0.0);
         sprzataj::<Blad, _>(dane, Some(teraz), ZAPAS, &mut systemctl, uruchom, &mut czas)
@@ -962,7 +930,11 @@ mod testy {
         fs::create_dir_all(dane.join("kanban").join("boards").join("ads")).unwrap();
         fs::create_dir_all(dane.join("kanban").join("boards").join("pusty")).unwrap();
         fs::write(dane.join("kanban.db"), b"x").unwrap();
-        fs::write(dane.join("kanban").join("boards").join("strony").join("kanban.db"), b"x").unwrap();
+        fs::write(
+            dane.join("kanban").join("boards").join("strony").join("kanban.db"),
+            b"x",
+        )
+        .unwrap();
         fs::write(dane.join("kanban").join("boards").join("ads").join("kanban.db"), b"x").unwrap();
         fs::write(dane.join("kanban").join("boards").join("kanban.db"), b"x").unwrap();
         let bazy = bazy_kanbana(dane);
@@ -1008,7 +980,7 @@ mod testy {
             &[("t_done", "done", Some(1900)), ("t_only2", "archived", Some(1901))],
             &[(20, "t_only2", Some(1920))],
         );
-        let bazy = vec![db1.clone(), db2.clone()];
+        let bazy = [db1.clone(), db2.clone()];
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "missing"), Some(900.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_arch", "missing"), Some(901.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_run", "missing"), None);
@@ -1020,7 +992,7 @@ mod testy {
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "10"), Some(910.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "11"), None);
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "12"), None);
-        assert_eq!(koniec_przebiegu(&bazy, "t_done", "13"), Some(913.0));
+        assert_eq!(koniec_przebiegu(&bazy, "t_text", "13"), Some(913.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_only2", "20"), Some(1920.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "14"), Some(914.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_done", "999"), None);
@@ -1048,7 +1020,7 @@ mod testy {
                  INSERT INTO task_runs VALUES (13, 't_aa', 'zły');",
             )
             .unwrap();
-        let bazy = vec![db];
+        let bazy = [db];
         assert_eq!(koniec_przebiegu(&bazy, "t_aa", "missing"), Some(900.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_bb", "missing"), None);
         assert_eq!(koniec_przebiegu(&bazy, "t_cc", "missing"), Some(901.5));
@@ -1190,7 +1162,10 @@ mod testy {
         let wyjscie = "hermes-worker-kanban-t_aa-run-1.scope loaded active running [systemd-run] hermes\n\n  \nhermes-worker-cron-x.scope loaded active running x\n";
         let mut uruchom = Atrapa::nowa(vec![Atrapa::ok(wyjscie, 0)]);
         let lista = scope_kart(&mut systemctl, &mut uruchom).unwrap();
-        assert_eq!(lista, ["hermes-worker-kanban-t_aa-run-1.scope", "hermes-worker-cron-x.scope"]);
+        assert_eq!(
+            lista,
+            ["hermes-worker-kanban-t_aa-run-1.scope", "hermes-worker-cron-x.scope"]
+        );
         assert_eq!(
             uruchom.wywolania[0],
             [
@@ -1215,7 +1190,10 @@ mod testy {
             Rodzaj::Nieosiagalne,
             "boom",
         )))]);
-        assert_eq!(scope_kart(&mut systemctl, &mut uruchom).unwrap_err().to_string(), "boom");
+        assert_eq!(
+            scope_kart(&mut systemctl, &mut uruchom).unwrap_err().to_string(),
+            "boom"
+        );
     }
 
     #[test]
@@ -1231,7 +1209,10 @@ mod testy {
         let mut uruchom = Atrapa::nowa(vec![Atrapa::ok(wyjscie, 0)]);
         assert_eq!(
             scope_karty("t_aa", &mut systemctl, &mut uruchom).unwrap(),
-            ["hermes-worker-kanban-t_aa-run-1.scope", "hermes-worker-kanban-t_aa-run-missing.scope"]
+            [
+                "hermes-worker-kanban-t_aa-run-1.scope",
+                "hermes-worker-kanban-t_aa-run-missing.scope"
+            ]
         );
         assert!(dopasuj_scope("hermes-worker-kanban-t_aa-run-١٢.scope").is_some());
         assert!(dopasuj_scope("hermes-worker-kanban-t_aa-run-12.scope.x").is_none());
@@ -1305,9 +1286,10 @@ mod testy {
         let mut zegar = || -> Result<f64, Blad> {
             let i = indeks.get();
             indeks.set(i + 1);
-            wartosci.get(i).copied().ok_or_else(|| {
-                Blad::komunikat(Rodzaj::Nieosiagalne, "za dużo odczytów zegara")
-            })
+            wartosci
+                .get(i)
+                .copied()
+                .ok_or_else(|| Blad::komunikat(Rodzaj::Nieosiagalne, "za dużo odczytów zegara"))
         };
         let mut spania = Vec::new();
         let mut spij = |s: f64| -> Result<(), Blad> {
@@ -1363,8 +1345,7 @@ mod testy {
         let mut systemctl = systemctl_present;
         let scope = ["hermes-worker-kanban-t_aa-run-1.scope"];
         let mut systemd = Systemd::nowy(&scope);
-        systemd.kod_stopu = 0;
-        // po kill atrapa usuwa scope; sprawdzimy gałąź z niepustą drugą listą przez zegar, który kończy czekanie
+        // zatrzymany scope znika z listy i druga lista jest pusta
         let wartosci = [0.0, 5.0, 10.0, 15.0];
         let indeks = std::cell::Cell::new(0);
         let mut zegar = || -> Result<f64, Blad> {
@@ -1405,6 +1386,35 @@ mod testy {
             &mut przerwanie,
         );
         assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
+        // proces, który przetrwał kill, zostaje w drugiej liście
+        let mut systemctl = systemctl_present;
+        let mut systemd = Systemd::z_upartym(&scope, &scope);
+        systemd.blad_killa = true;
+        let wartosci = [0.0, 1.0, 5.0, 6.0, 7.0, 11.0];
+        let indeks = std::cell::Cell::new(0);
+        let mut zegar = || -> Result<f64, Blad> {
+            let i = indeks.get();
+            indeks.set(i + 1);
+            wartosci
+                .get(i)
+                .copied()
+                .ok_or_else(|| Blad::komunikat(Rodzaj::Nieosiagalne, "koniec zegara"))
+        };
+        let mut spij = |_: f64| Ok::<(), Blad>(());
+        let mut przerwanie = || Ok::<(), Blad>(());
+        let (zatrzymane, zywe) = zatrzymaj_karte(
+            "t_aa",
+            CZAS_NA_KONIEC,
+            &mut systemctl,
+            &mut systemd,
+            &mut spij,
+            &mut zegar,
+            &mut przerwanie,
+        )
+        .unwrap();
+        assert_eq!(zatrzymane, scope);
+        assert_eq!(zywe, scope);
+
         // błąd spij idzie dalej
         let mut systemctl = systemctl_present;
         let mut systemd = Systemd::z_upartym(&scope, &scope);
@@ -1454,7 +1464,10 @@ mod testy {
             "hermes-worker-cron-abc-exec-1.scope",
         ]);
         let wynik = sprzataj_z(t.sciezka(), &mut systemd, TERAZ).unwrap();
-        assert_eq!(zatrzymane_nazwy(&wynik), systemd.zatrzymane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            zatrzymane_nazwy(&wynik),
+            systemd.zatrzymane.iter().map(String::as_str).collect::<Vec<_>>()
+        );
         assert_eq!(
             systemd.zatrzymane,
             [
@@ -1489,7 +1502,10 @@ mod testy {
             "hermes-worker-kanban-t_cc-run-missing.scope",
         ]);
         let wynik = sprzataj_z(t.sciezka(), &mut systemd, TERAZ).unwrap();
-        assert_eq!(zatrzymane_nazwy(&wynik), ["hermes-worker-kanban-t_aa-run-missing.scope"]);
+        assert_eq!(
+            zatrzymane_nazwy(&wynik),
+            ["hermes-worker-kanban-t_aa-run-missing.scope"]
+        );
     }
 
     #[test]
@@ -1497,7 +1513,11 @@ mod testy {
         let t = Katalog::nowy();
         baza(&t.sciezka().join("kanban.db"), &[], &[]);
         baza(
-            &t.sciezka().join("kanban").join("boards").join("strony").join("kanban.db"),
+            &t.sciezka()
+                .join("kanban")
+                .join("boards")
+                .join("strony")
+                .join("kanban.db"),
             &[("t_dd", "done", Some(TERAZ as i64 - 900))],
             &[(7, "t_dd", Some(TERAZ as i64 - 900))],
         );
@@ -1612,14 +1632,7 @@ mod testy {
             Err(BladUruchomienia::Inne(Blad::komunikat(Rodzaj::Nieosiagalne, "wybuch"))),
         ]);
         let mut czas = || Ok::<f64, Blad>(0.0);
-        let wynik = sprzataj::<Blad, _>(
-            t.sciezka(),
-            Some(TERAZ),
-            ZAPAS,
-            &mut systemctl,
-            &mut uruchom,
-            &mut czas,
-        );
+        let wynik = sprzataj::<Blad, _>(t.sciezka(), Some(TERAZ), ZAPAS, &mut systemctl, &mut uruchom, &mut czas);
         assert_eq!(wynik.unwrap_err().to_string(), "wybuch");
         // zły wpis "t" w odwołanych daje ValueError
         let plik = t.sciezka().join("jarvo").join("state").join("odwolane-zadania.json");
@@ -1656,15 +1669,7 @@ mod testy {
         let mut systemctl = systemctl_brak;
         let mut uruchom = Atrapa::nowa(vec![]);
         let mut czas = || -> Result<f64, Blad> { panic!("czas nie powinien być wołany") };
-        let wynik = sprzataj::<Blad, _>(
-            t.sciezka(),
-            None,
-            ZAPAS,
-            &mut systemctl,
-            &mut uruchom,
-            &mut czas,
-        )
-        .unwrap();
+        let wynik = sprzataj::<Blad, _>(t.sciezka(), None, ZAPAS, &mut systemctl, &mut uruchom, &mut czas).unwrap();
         assert!(wynik.is_empty());
         assert!(uruchom.wywolania.is_empty());
 
@@ -1674,15 +1679,7 @@ mod testy {
             Atrapa::ok("", 0),
         ]);
         let mut czas = || Ok::<f64, Blad>(TERAZ);
-        let wynik = sprzataj::<Blad, _>(
-            t.sciezka(),
-            None,
-            ZAPAS,
-            &mut systemctl,
-            &mut uruchom,
-            &mut czas,
-        )
-        .unwrap();
+        let wynik = sprzataj::<Blad, _>(t.sciezka(), None, ZAPAS, &mut systemctl, &mut uruchom, &mut czas).unwrap();
         assert_eq!(zatrzymane_nazwy(&wynik), ["hermes-worker-kanban-t_aa-run-1.scope"]);
         assert_eq!(wynik[0].1, 900.0);
     }

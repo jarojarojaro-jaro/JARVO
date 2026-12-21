@@ -8,9 +8,9 @@ pub mod manifest;
 pub mod otoczenie;
 pub mod przenosne;
 pub mod sciezki;
- pub mod srodowisko;
- pub mod sprzatanie_kart;
- pub mod system;
+pub mod sprzatanie_kart;
+pub mod srodowisko;
+pub mod system;
 pub mod tesseract;
 
 pub use blad::{Blad, Rodzaj};

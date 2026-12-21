@@ -46,6 +46,15 @@ fn czy_oczekiwany(py: Python<'_>, blad: &PyErr) -> bool {
         .is_ok_and(|typ| blad.is_instance(py, &typ))
 }
 
+fn wywolaj_py<'py>(py: Python<'py>, funkcja: &Bound<'py, PyAny>, argv: &[OsString]) -> PyResult<Bound<'py, PyAny>> {
+    let lista = PyList::new(py, argv.iter().map(|a| a.as_os_str()))?;
+    let nazwane = PyDict::new(py);
+    nazwane.set_item("capture_output", true)?;
+    nazwane.set_item("text", true)?;
+    nazwane.set_item("timeout", 10)?;
+    funkcja.call((lista,), Some(&nazwane))
+}
+
 struct Wywolanie<'py> {
     py: Python<'py>,
     funkcja: Bound<'py, PyAny>,
@@ -57,15 +66,7 @@ impl<'py> Uruchom<BladWywolania> for Wywolanie<'py> {
     fn uruchom(&mut self, argv: &[OsString]) -> Result<Py<PyAny>, BladUruchomienia<BladWywolania>> {
         let py = self.py;
         let funkcja = self.funkcja.clone();
-        let wynik = (|| -> PyResult<Bound<'py, PyAny>> {
-            let lista = PyList::new(py, argv.iter().map(|a| a.as_os_str()))?;
-            let nazwane = PyDict::new(py);
-            nazwane.set_item("capture_output", true)?;
-            nazwane.set_item("text", true)?;
-            nazwane.set_item("timeout", 10)?;
-            funkcja.call((lista,), Some(&nazwane))
-        })();
-        match wynik {
+        match wywolaj_py(py, &funkcja, argv) {
             Ok(w) => Ok(w.unbind()),
             Err(e) if czy_oczekiwany(py, &e) => Err(BladUruchomienia::Nieudane),
             Err(e) => Err(BladUruchomienia::Inne(BladWywolania(e))),
@@ -123,9 +124,7 @@ fn bazy_kanbana<'py>(py: Python<'py>, dane: &Bound<'py, PyAny>) -> PyResult<Boun
     let bazy = rdzen::bazy_kanbana(&dane);
     PyList::new(
         py,
-        bazy.iter()
-            .map(|p| sciezka_py(py, p))
-            .collect::<PyResult<Vec<_>>>()?,
+        bazy.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
     )
 }
 
@@ -211,10 +210,7 @@ fn zatrzymaj_karte(
         funkcja: uruchom.bind(py).clone(),
     };
     let mut spij_f = |sekundy: f64| -> Result<(), BladWywolania> {
-        spij.bind(py)
-            .call1((sekundy,))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        spij.bind(py).call1((sekundy,)).map(|_| ()).map_err(BladWywolania)
     };
     let mut zegar_f = || -> Result<f64, BladWywolania> {
         zegar
@@ -254,14 +250,7 @@ fn sprzataj(
         funkcja: uruchom.bind(py).clone(),
     };
     let mut czas = || czas_py(py);
-    let wynik = rdzen::sprzataj::<BladWywolania, _>(
-        &dane,
-        teraz,
-        zapas,
-        &mut systemctl,
-        &mut wywolanie,
-        &mut czas,
-    );
+    let wynik = rdzen::sprzataj::<BladWywolania, _>(&dane, teraz, zapas, &mut systemctl, &mut wywolanie, &mut czas);
     wynik.map_err(|e| e.0)
 }
 

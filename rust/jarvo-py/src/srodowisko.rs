@@ -94,8 +94,8 @@ fn wczytaj_json<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'
 /// `<program>/current.json`: {"app", "hermes", "wersja", "web_dist"} albo `{}`.
 #[pyfunction]
 fn biezace<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
-    z_json(py, &rdzen::biezace(&u))
+    let program = sciezka_z(&u.getattr("program")?)?;
+    z_json(py, &rdzen::biezace_z_programu(&program))
 }
 
 /// `<stan>/narzedzia.json`: {nazwa: {"wersja", "katalog", "bin", "env", opcjonalnie "python"}} albo `{}`.
