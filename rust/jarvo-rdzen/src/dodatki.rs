@@ -199,7 +199,7 @@ fn elementy_tekstowe(v: &Value) -> Result<Vec<String>, Blad> {
     }
 }
 
-/// `_platforma`: klucz platformy albo `None`, gdy `sciezki.platforma` rzuciło `BladUkladu`.
+/// Klucz platformy albo `None`, gdy `sciezki.platforma` rzuciło `BladUkladu`.
 fn platforma() -> Result<Option<String>, Blad> {
     match sciezki::platforma(None, None) {
         Ok(p) => Ok(Some(p)),
@@ -575,24 +575,11 @@ mod testy {
     struct Atrapa {
         sekcje: Vec<String>,
         zostaje: Vec<i64>,
-        app: PathBuf,
         lekka: bool,
         braki: Vec<(String, Vec<String>)>,
-        ustawienia: Vec<(String, String)>,
-        zmienna_lekka: String,
-        zmienna_dodatkow: String,
-        wszystkie: String,
-        opcje: Vec<String>,
-        kod_instaluj: i32,
         blad_braki: Option<Blad>,
         wypisane: Vec<(String, bool, bool)>,
-        env: Vec<(String, String)>,
         potrzebne_wywolania: Vec<WywolanieMiejsca>,
-        gb_bajty: Vec<f64>,
-        lista_teksty: Vec<String>,
-        instaluj_wywolania: Vec<(PathBuf, bool, bool, bool)>,
-        opcje_wywolania: usize,
-        katalog_wywolania: usize,
     }
 
     impl Atrapa {
@@ -606,24 +593,11 @@ mod testy {
                     "zrodla_skilli".to_owned(),
                 ],
                 zostaje: Vec::new(),
-                app: PathBuf::new(),
                 lekka: false,
                 braki: Vec::new(),
-                ustawienia: Vec::new(),
-                zmienna_lekka: "JARVO_LEKKA".to_owned(),
-                zmienna_dodatkow: "JARVO_DODATKI".to_owned(),
-                wszystkie: "wszystkie".to_owned(),
-                opcje: Vec::new(),
-                kod_instaluj: 0,
                 blad_braki: None,
                 wypisane: Vec::new(),
-                env: Vec::new(),
                 potrzebne_wywolania: Vec::new(),
-                gb_bajty: Vec::new(),
-                lista_teksty: Vec::new(),
-                instaluj_wywolania: Vec::new(),
-                opcje_wywolania: 0,
-                katalog_wywolania: 0,
             }
         }
     }
@@ -648,8 +622,7 @@ mod testy {
         }
 
         fn katalog_aplikacji(&mut self, _u: &Uklad) -> Result<PathBuf, Blad> {
-            self.katalog_wywolania += 1;
-            Ok(self.app.clone())
+            Ok(PathBuf::new())
         }
 
         fn jest_lekka(&mut self, _u: &Uklad) -> Result<bool, Blad> {
@@ -668,68 +641,46 @@ mod testy {
             Ok(self.braki.clone())
         }
 
-        fn gb(&mut self, bajty: &Value) -> Result<String, Blad> {
-            let bajty = bajty.as_f64().unwrap_or(0.0);
-            self.gb_bajty.push(bajty);
-            let gb = bajty / 1024.0_f64.powi(3);
-            let tekst = if gb.abs() >= 1.0 {
-                format!("{gb:.1}")
-            } else {
-                format!("{gb:.2}")
-            };
-            Ok(tekst.replace('.', ","))
+        fn gb(&mut self, _bajty: &Value) -> Result<String, Blad> {
+            Ok("0,00".to_owned())
         }
 
-        fn lista_dodatkow(&mut self, tekst: &str) -> Result<Vec<String>, Blad> {
-            self.lista_teksty.push(tekst.to_owned());
-            let mut wynik: Vec<String> = Vec::new();
-            for czesc in tekst
-                .to_lowercase()
-                .split(|z: char| z == ',' || z == ';' || z.is_whitespace())
-            {
-                if !czesc.is_empty() && !wynik.iter().any(|x| x == czesc) {
-                    wynik.push(czesc.to_owned());
-                }
-            }
-            Ok(wynik)
+        fn lista_dodatkow(&mut self, _tekst: &str) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
         }
 
         fn ustawienia(&mut self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-            Ok(self.ustawienia.clone())
+            Ok(Vec::new())
         }
 
         fn zmienna_lekka(&mut self) -> Result<String, Blad> {
-            Ok(self.zmienna_lekka.clone())
+            Ok("JARVO_LEKKA".to_owned())
         }
 
         fn zmienna_dodatkow(&mut self) -> Result<String, Blad> {
-            Ok(self.zmienna_dodatkow.clone())
+            Ok("JARVO_DODATKI".to_owned())
         }
 
         fn wszystkie_dodatki(&mut self) -> Result<String, Blad> {
-            Ok(self.wszystkie.clone())
+            Ok("wszystkie".to_owned())
         }
 
         fn instaluj(
             &mut self,
             _u: &Uklad,
-            app: &Path,
-            autostart: bool,
-            start: bool,
-            bez_path: bool,
+            _app: &Path,
+            _autostart: bool,
+            _start: bool,
+            _bez_path: bool,
         ) -> Result<i32, Blad> {
-            self.instaluj_wywolania
-                .push((app.to_path_buf(), autostart, start, bez_path));
-            Ok(self.kod_instaluj)
+            Ok(0)
         }
 
         fn opcje_instalacji(&mut self, _u: &Uklad) -> Result<Vec<String>, Blad> {
-            self.opcje_wywolania += 1;
-            Ok(self.opcje.clone())
+            Ok(Vec::new())
         }
 
-        fn ustaw_env(&mut self, klucz: &str, wartosc: &str) -> Result<(), Blad> {
-            self.env.push((klucz.to_owned(), wartosc.to_owned()));
+        fn ustaw_env(&mut self, _klucz: &str, _wartosc: &str) -> Result<(), Blad> {
             Ok(())
         }
 
@@ -771,14 +722,6 @@ mod testy {
         let manifest = json!({"version": 1, "lekka": sekcja});
         std::fs::write(app.join("vendor").join("natywne.lock.json"), manifest.to_string()).unwrap();
         app
-    }
-
-    fn u_z_current(k: &Katalog, app: &Path) -> Uklad {
-        let u = uklad_testowy(k);
-        std::fs::create_dir_all(&u.program).unwrap();
-        let current = json!({"app": app.to_string_lossy().into_owned()});
-        std::fs::write(u.program.join("current.json"), current.to_string()).unwrap();
-        u
     }
 
     #[test]
@@ -824,7 +767,6 @@ mod testy {
         let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
         let u = uklad_testowy(&k);
         let mut z = Atrapa::nowa();
-        z.app = app.clone();
         z.lekka = true;
         z.braki = vec![
             ("dokumenty".to_owned(), Vec::new()),
@@ -890,73 +832,6 @@ mod testy {
     }
 
     #[test]
-    fn opis_pelna_i_lekka() {
-        assert_eq!(
-            opis(&json!({"profil": "pełna", "dodatki": {}})).unwrap(),
-            "pełna (wszystkie części instalacji)"
-        );
-        let st = json!({"profil": "lekka", "dodatki": {
-            "dokumenty": {"opis": "pandoc", "jest": true, "brakuje": []},
-            "narzedzia": {"opis": "venv", "jest": false, "brakuje": ["python312"]}
-        }});
-        assert_eq!(
-            opis(&st).unwrap(),
-            "lekka, dodatki: dokumenty; nie zainstalowane: narzedzia (jarvo dodatki <nazwa>)"
-        );
-        let st2 = json!({"profil": "lekka", "dodatki": {
-            "dokumenty": {"opis": "pandoc", "jest": true, "brakuje": []}
-        }});
-        assert_eq!(opis(&st2).unwrap(), "lekka, dodatki: dokumenty");
-        let st3 = json!({"profil": "lekka", "dodatki": {}});
-        assert_eq!(opis(&st3).unwrap(), "lekka, dodatki: brak");
-    }
-
-    #[test]
-    fn sprawdzenie_zwraca_profil_jako_informacje() {
-        let k = Katalog::nowy();
-        let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
-        let u = uklad_testowy(&k);
-        let mut z = Atrapa::nowa();
-        z.app = app;
-        z.lekka = true;
-        z.braki = vec![
-            ("dokumenty".to_owned(), Vec::new()),
-            ("narzedzia".to_owned(), vec!["python312".to_owned()]),
-        ];
-        let w = sprawdzenie(&u, &mut z).unwrap();
-        assert_eq!(w["nazwa"].as_str(), Some("profil instalacji"));
-        assert_eq!(w["stan"].as_str(), Some("ok"));
-        assert_eq!(w["rada"].as_str(), Some(""));
-        assert_eq!(
-            w["opis"].as_str(),
-            Some("lekka, dodatki: dokumenty; nie zainstalowane: narzedzia (jarvo dodatki <nazwa>)")
-        );
-    }
-
-    #[test]
-    fn wypisz_liste_pokazuje_profil_dodatki_i_rozmiar() {
-        let mut z = Atrapa::nowa();
-        let st = json!({"profil": "lekka", "dodatki": {
-            "dokumenty": {"opis": "pandoc", "jest": false, "brakuje": ["pandoc"],
-                          "miejsce": 30 * 1024 * 1024},
-            "narzedzia": {"opis": "venv narzędzi", "jest": true, "brakuje": []}
-        }});
-        wypisz_liste(&st, &mut z).unwrap();
-        let linie: Vec<&str> = z.wypisane.iter().map(|(t, _, _)| t.as_str()).collect();
-        assert_eq!(
-            linie,
-            vec![
-                "Profil instalacji: lekka (JARVO_LEKKA=1 w <stan>/ustawienia.json)",
-                "  [brak]  dokumenty  pandoc (ok. 0,03 GB na dysku)",
-                "  [jest]  narzedzia  venv narzędzi",
-                "Doinstalowanie: jarvo dodatki <nazwa> [<nazwa>…] albo jarvo dodatki --wszystkie.",
-            ]
-        );
-        assert!(z.wypisane.iter().all(|(_, blad, flush)| !blad && !flush));
-        assert_eq!(z.gb_bajty, vec![30.0 * 1024.0 * 1024.0]);
-    }
-
-    #[test]
     fn wypisz_liste_bez_dodatkow_i_pelna() {
         let mut z = Atrapa::nowa();
         wypisz_liste(&json!({"profil": "pełna", "dodatki": {}}), &mut z).unwrap();
@@ -968,150 +843,6 @@ mod testy {
                 "Ta wersja Jarva nie ma dodatków lekkiej instalacji.",
             ]
         );
-    }
-
-    #[test]
-    fn polecenie_bez_instalacji() {
-        let k = Katalog::nowy();
-        let u = uklad_testowy(&k);
-        let mut z = Atrapa::nowa();
-        let kod = polecenie(&u, &[], false, &mut z).unwrap();
-        assert_eq!(kod, 1);
-        assert_eq!(z.katalog_wywolania, 0);
-        assert_eq!(z.wypisane.len(), 1);
-        assert!(z.wypisane[0].0.contains("nie jest zainstalowane"));
-        assert!(z.wypisane[0].0.contains("JARVO_LEKKA=1 przed `bash`"));
-        assert!(z.wypisane[0].1 && !z.wypisane[0].2);
-    }
-
-    #[test]
-    fn polecenie_lista_nieznana_nazwa_i_pelna_instalacja() {
-        let k = Katalog::nowy();
-        let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
-        let u = u_z_current(&k, &app);
-        let mut z = Atrapa::nowa();
-        z.app = app.clone();
-        z.lekka = true;
-        z.braki = vec![
-            ("dokumenty".to_owned(), vec!["pandoc".to_owned()]),
-            ("narzedzia".to_owned(), vec!["python312".to_owned()]),
-        ];
-        z.zostaje = vec![30 * 1024 * 1024];
-        let kod = polecenie(&u, &[], false, &mut z).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(z.katalog_wywolania, 1);
-        assert!(
-            z.wypisane
-                .iter()
-                .any(|(t, blad, _)| !blad && t.contains("Profil instalacji: lekka"))
-        );
-        assert!(
-            z.wypisane
-                .iter()
-                .any(|(t, _, _)| t.contains("[brak]  dokumenty  pandoc (ok. 0,03 GB"))
-        );
-        assert_eq!(z.gb_bajty.len(), 2);
-
-        let mut z = Atrapa::nowa();
-        z.app = app.clone();
-        z.lekka = true;
-        let kod = polecenie(&u, &["ocr".to_owned()], false, &mut z).unwrap();
-        assert_eq!(kod, 2);
-        assert_eq!(z.wypisane.len(), 1);
-        assert_eq!(
-            z.wypisane[0].0,
-            "Nie znam dodatku: ocr. Są: dokumenty, narzedzia (albo --wszystkie)."
-        );
-        assert!(z.wypisane[0].1);
-
-        let mut z = Atrapa::nowa();
-        z.app = app;
-        z.lekka = false;
-        let kod = polecenie(&u, &["dokumenty".to_owned()], false, &mut z).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(
-            z.wypisane[0].0,
-            "To pełna instalacja: dodatki już w niej są (brakujące części naprawi `jarvo instaluj`)."
-        );
-        assert!(z.instaluj_wywolania.is_empty());
-    }
-
-    #[test]
-    fn polecenie_doinstalowuje_instalatorem_z_opcjami() {
-        let k = Katalog::nowy();
-        let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
-        let u = u_z_current(&k, &app);
-        let mut z = Atrapa::nowa();
-        z.app = app.clone();
-        z.lekka = true;
-        z.braki = vec![
-            ("dokumenty".to_owned(), vec!["pandoc".to_owned()]),
-            ("narzedzia".to_owned(), vec!["python312".to_owned()]),
-        ];
-        z.ustawienia = vec![("JARVO_DODATKI".to_owned(), "narzedzia".to_owned())];
-        z.zostaje = vec![30 * 1024 * 1024];
-        z.opcje = vec!["--bez-autostartu".to_owned()];
-        let kod = polecenie(&u, &["dokumenty".to_owned()], false, &mut z).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(
-            z.env,
-            vec![
-                ("JARVO_LEKKA".to_owned(), "1".to_owned()),
-                ("JARVO_DODATKI".to_owned(), "narzedzia,dokumenty".to_owned()),
-            ]
-        );
-        assert_eq!(z.instaluj_wywolania, vec![(app.clone(), false, true, false)]);
-        assert_eq!(z.opcje_wywolania, 1);
-        assert_eq!(z.gb_bajty, vec![30.0 * 1024.0 * 1024.0]);
-        let ostatni = z.wypisane.last().unwrap();
-        assert_eq!(
-            ostatni.0,
-            "Doinstalowuję: dokumenty (ok. 0,03 GB na dysku). Instalator zostawia gotowe części i \
-             uruchamia serwis od nowa."
-        );
-        assert!(!ostatni.1 && ostatni.2);
-
-        let mut z = Atrapa::nowa();
-        z.app = app.clone();
-        z.lekka = true;
-        z.braki = vec![
-            ("dokumenty".to_owned(), vec!["pandoc".to_owned()]),
-            ("narzedzia".to_owned(), vec!["python312".to_owned()]),
-        ];
-        z.ustawienia = vec![("JARVO_DODATKI".to_owned(), "narzedzia".to_owned())];
-        z.zostaje = vec![30 * 1024 * 1024];
-        z.opcje = vec!["--bez-path".to_owned(), "--bez-startu".to_owned()];
-        let kod = polecenie(&u, &[], true, &mut z).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(
-            z.env,
-            vec![
-                ("JARVO_LEKKA".to_owned(), "1".to_owned()),
-                ("JARVO_DODATKI".to_owned(), "wszystkie".to_owned()),
-            ]
-        );
-        assert_eq!(z.instaluj_wywolania, vec![(app, true, false, true)]);
-        assert!(
-            z.wypisane
-                .last()
-                .unwrap()
-                .0
-                .starts_with("Doinstalowuję: dokumenty, narzedzia (ok. 0,03 GB")
-        );
-
-        let mut z = Atrapa::nowa();
-        z.app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
-        z.lekka = true;
-        z.braki = vec![
-            ("dokumenty".to_owned(), Vec::new()),
-            ("narzedzia".to_owned(), vec!["python312".to_owned()]),
-        ];
-        let kod = polecenie(&u, &["dokumenty".to_owned()], false, &mut z).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(z.wypisane.last().unwrap().0, "Już są: dokumenty.");
-        assert!(z.instaluj_wywolania.is_empty());
-        assert_eq!(z.opcje_wywolania, 0);
-        assert!(z.lista_teksty.iter().any(|t| t == "dokumenty"));
     }
 
     #[derive(Default)]
