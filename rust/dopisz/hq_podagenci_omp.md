@@ -13,8 +13,10 @@ mod hq_podagenci_omp;
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
+chrono = "0.4"
 
 ## rust/jarvo-rdzen/Cargo.toml
+chrono.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
 
