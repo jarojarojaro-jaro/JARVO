@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -10,15 +10,15 @@ use std::rc::Rc;
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::aktualizacja as rdzen;
 use jarvo_rdzen::aktualizacja::{
-    BladAkt, BladHttp, DaneNieudanej, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie, Przebieg,
-    WspolneRef, WynikDoctora, Wywolanie, ZadanieHttp, Zaleznosci, Zaplecze,
+    BladAkt, BladHttp, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie, WspolneRef, Wywolanie,
+    ZadanieHttp, Zaleznosci, Zaplecze,
 };
 use jarvo_rdzen::fundament::{json::dumps, limit_czasu, proces};
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -42,12 +42,6 @@ static ORYG_NOWE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_SPRZATAJ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_JEDNOSTKA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static ORYG_SPRAWDZ: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static ORYG_METODY: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
-static KLASA_AKTUALIZACJA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-
-thread_local! {
-    static STOS_PRZEBIEGOW: RefCell<HashMap<usize, Vec<Przebieg>>> = RefCell::new(HashMap::new());
-}
 
 fn slad_wyjatku(py: Python<'_>, e: &PyErr) -> Option<String> {
     let tb = py.import("traceback").ok()?;
@@ -68,6 +62,15 @@ fn slad_wyjatku(py: Python<'_>, e: &PyErr) -> Option<String> {
     Some(wynik)
 }
 
+fn slad_wyjatku_py(py: Python<'_>, e: &PyErr) -> Option<String> {
+    if let Ok(v) = e.value(py).getattr("__jarvo_slad__")
+        && let Ok(s) = v.extract::<String>()
+    {
+        return Some(s);
+    }
+    slad_wyjatku(py, e)
+}
+
 fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
     if e.is_instance_of::<PyKeyboardInterrupt>(py) {
         return BladAkt::Przerwanie;
@@ -82,7 +85,7 @@ fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladAkt {
         .str()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let slad = slad_wyjatku(py, &e);
+    let slad = slad_wyjatku_py(py, &e);
     let oserror = e.is_instance_of::<PyOSError>(py);
     let pobierania = py
         .import("jarvo.pobieracz")
@@ -122,20 +125,15 @@ fn z_bledu(py: Python<'_>, blad: BladAkt) -> PyErr {
         BladAkt::Blad(b) => wyjatek(py, b),
         BladAkt::Przerwanie => PyKeyboardInterrupt::new_err(""),
         BladAkt::Wywolanie(w) => {
-            if w.typ == "BladAktualizacji" {
-                return BladAktualizacji::new_err(w.tekst);
-            }
-            if w.pobierania
+            let wynik = if w.typ == "BladAktualizacji" {
+                BladAktualizacji::new_err(w.tekst.clone())
+            } else if w.pobierania
                 && let Ok(m) = py.import("jarvo.pobieracz")
                 && let Ok(klasa) = m.getattr("BladPobierania")
                 && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
             {
-                return PyErr::from_value(wyj);
-            }
-            if w.oserror {
-                return PyOSError::new_err(w.tekst);
-            }
-            if let Ok(builtins) = py.import("builtins")
+                PyErr::from_value(wyj)
+            } else if let Ok(builtins) = py.import("builtins")
                 && let Ok(klasa) = builtins.getattr(w.typ.as_str())
                 && let Ok(typ) = klasa.cast::<PyType>()
                 && typ
@@ -143,9 +141,16 @@ fn z_bledu(py: Python<'_>, blad: BladAkt) -> PyErr {
                     .unwrap_or(false)
                 && let Ok(wyj) = klasa.call1((w.tekst.as_str(),))
             {
-                return PyErr::from_value(wyj);
+                PyErr::from_value(wyj)
+            } else if w.oserror {
+                PyOSError::new_err(w.tekst.clone())
+            } else {
+                PyRuntimeError::new_err(format!("{}: {}", w.typ, w.tekst))
+            };
+            if let Some(slad) = &w.slad {
+                let _ = wynik.value(py).setattr("__jarvo_slad__", slad.as_str());
             }
-            PyRuntimeError::new_err(format!("{}: {}", w.typ, w.tekst))
+            wynik
         }
     }
 }
@@ -240,37 +245,6 @@ fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
     })
 }
 
-fn migawka_do_py<'py>(py: Python<'py>, migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>) -> PyResult<Bound<'py, PyDict>> {
-    let d = PyDict::new(py);
-    for (sciezka, tresc) in migawka {
-        let klucz = sciezka_py(py, sciezka)?;
-        match tresc {
-            Some(b) => d.set_item(klucz, PyBytes::new(py, b))?,
-            None => d.set_item(klucz, py.None())?,
-        }
-    }
-    Ok(d)
-}
-
-fn migawka_z_py(obj: &Bound<'_, PyAny>) -> PyResult<BTreeMap<PathBuf, Option<Vec<u8>>>> {
-    let d = obj.cast::<PyDict>()?;
-    let mut wynik = BTreeMap::new();
-    for (k, v) in d.iter() {
-        let sciezka = sciezka_z(&k)?;
-        let tresc = if v.is_none() {
-            None
-        } else if let Ok(b) = v.cast::<PyBytes>() {
-            Some(b.as_bytes().to_vec())
-        } else if let Ok(b) = v.cast::<PyByteArray>() {
-            Some(b.to_vec())
-        } else {
-            Some(v.extract::<Vec<u8>>()?)
-        };
-        wynik.insert(sciezka, tresc);
-    }
-    Ok(wynik)
-}
-
 fn modul_aktualizacji<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let sys = py.import("sys")?;
     let moduly = sys.getattr("modules")?;
@@ -292,26 +266,6 @@ fn podmieniono(py: Python<'_>, nazwa: &str, oryginal: &PyOnceLock<Py<PyAny>>) ->
         return false;
     };
     !teraz.is(oryg.bind(py))
-}
-
-fn metoda_podmieniona(py: Python<'_>, self_obj: &Bound<'_, PyAny>, nazwa: &str) -> bool {
-    if let Ok(d) = self_obj.getattr("__dict__")
-        && d.call_method1("__contains__", (nazwa,))
-            .and_then(|x| x.extract::<bool>())
-            .unwrap_or(false)
-    {
-        return true;
-    }
-    let Some(oryginaly) = ORYG_METODY.get(py) else {
-        return false;
-    };
-    let Ok(Some(oryg)) = oryginaly.bind(py).get_item(nazwa) else {
-        return false;
-    };
-    let Ok(teraz) = self_obj.get_type().getattr(nazwa) else {
-        return true;
-    };
-    !teraz.is(&oryg)
 }
 
 /// Otoczenie z Pythona (`jarvo.instalator.Otoczenie`).
@@ -587,28 +541,7 @@ fn http_blad_pyerr(py: Python<'_>, e: PyErr) -> BladHttp {
 }
 
 struct KontekstPy {
-    self_weak: Option<Py<PyAny>>,
     magazyn_py: Option<Py<PyAny>>,
-}
-
-impl KontekstPy {
-    fn nowy() -> Self {
-        KontekstPy {
-            self_weak: None,
-            magazyn_py: None,
-        }
-    }
-
-    fn obj_self<'py>(&self, py: Python<'py>) -> Result<Bound<'py, PyAny>, BladAkt> {
-        let Some(weak) = &self.self_weak else {
-            return Err(BladAkt::akt("brak obiektu _Aktualizacja"));
-        };
-        let obj = weak.bind(py).call0().map_err(|e| wywolanie_z_pyerr(py, e))?;
-        if obj.is_none() {
-            return Err(BladAkt::akt("brak obiektu _Aktualizacja"));
-        }
-        Ok(obj)
-    }
 }
 
 impl Zaleznosci for KontekstPy {
@@ -646,17 +579,6 @@ impl Zaleznosci for KontekstPy {
                 .and_then(|m| m.call_method1("sleep", (sekundy,)))
                 .map(|_| ())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
-        })?;
-        przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        Ok(())
-    }
-
-    fn spij(&mut self, sekundy: f64, przerwanie: &mut rdzen::Przerwanie<'_>) -> Result<(), BladAkt> {
-        przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        Python::attach(|py| {
-            let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let f = m.getattr("_spij").map_err(|e| wywolanie_z_pyerr(py, e))?;
-            f.call1((sekundy,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
         })?;
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         Ok(())
@@ -1446,457 +1368,6 @@ impl Zaleznosci for KontekstPy {
             rdzen::sprawdz_dla_panelu(&mut k, u, ot, magazyn)
         })
     }
-
-    fn doctor_po(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        app: &Path,
-        przed: Option<&Value>,
-        przerwanie: &mut rdzen::Przerwanie<'_>,
-    ) -> Result<WynikDoctora, BladAkt> {
-        Python::attach(|py| {
-            let self_obj = self.obj_self(py)?;
-            if metoda_podmieniona(py, &self_obj, "_doctor_po") {
-                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-                let app_py = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let przed_py = match przed {
-                    Some(v) => z_json(py, v).map_err(|e| wywolanie_z_pyerr(py, e))?,
-                    None => py.None().into_bound(py),
-                };
-                let wynik =
-                    wywolaj_z_przebiegiem(py, &self_obj, p, |o| o.call_method1("_doctor_po", (app_py, przed_py)))?;
-                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
-                let po_py = t.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let po = if po_py.is_none() {
-                    None
-                } else {
-                    Some(wartosc_py(&po_py).map_err(|e| wywolanie_z_pyerr(py, e))?)
-                };
-                let reg = lista_stringow(&t.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let nowe = lista_stringow(&t.get_item(2).map_err(|e| wywolanie_z_pyerr(py, e))?)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-                return Ok((po, reg, nowe));
-            }
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            rdzen::przebieg_doctor_po(p, &mut k, ot, z, app, przed)
-        })
-    }
-
-    fn nieudana(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        dane: &DaneNieudanej,
-        przerwanie: &mut rdzen::Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        Python::attach(|py| {
-            let self_obj = self.obj_self(py)?;
-            if metoda_podmieniona(py, &self_obj, "_nieudana") {
-                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-                let stara_py = sciezka_py(py, &dane.stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let opcje_py =
-                    PyList::new(py, dane.opcje.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let mig_py = migawka_do_py(py, &dane.migawka).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let kw = PyDict::new(py);
-                kw.set_item("wycofaj", dane.wycofaj)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let wynik = wywolaj_z_przebiegiem(py, &self_obj, p, |o| {
-                    o.call_method(
-                        "_nieudana",
-                        (dane.powod.as_str(), stara_py, opcje_py, mig_py),
-                        Some(&kw),
-                    )
-                })?;
-                przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
-            }
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            rdzen::przebieg_nieudana(p, &mut k, ot, z, dane)
-        })
-    }
-}
-
-struct StanWewnatrz {
-    ot: Py<PyAny>,
-    z: Py<PyAny>,
-    self_weak: Option<Py<PyAny>>,
-    magazyn_py: Option<Py<PyAny>>,
-    przebieg: Option<Przebieg>,
-}
-
-#[pyclass(unsendable, name = "_StanPrzebiegu")]
-struct StanPrzebiegu {
-    stan: Rc<RefCell<StanWewnatrz>>,
-}
-
-fn klucz_self(self_obj: &Bound<'_, PyAny>) -> usize {
-    self_obj.as_ptr() as usize
-}
-
-fn stos_push(self_obj: &Bound<'_, PyAny>, p: Przebieg) {
-    STOS_PRZEBIEGOW.with(|s| {
-        s.borrow_mut().entry(klucz_self(self_obj)).or_default().push(p);
-    });
-}
-
-fn stos_pop(self_obj: &Bound<'_, PyAny>) -> Option<Przebieg> {
-    STOS_PRZEBIEGOW.with(|s| s.borrow_mut().get_mut(&klucz_self(self_obj)).and_then(|v| v.pop()))
-}
-
-fn stos_podglad<T>(self_obj: &Bound<'_, PyAny>, f: impl FnOnce(&Przebieg) -> T) -> Option<T> {
-    STOS_PRZEBIEGOW.with(|s| s.borrow().get(&klucz_self(self_obj)).and_then(|v| v.last().map(f)))
-}
-
-fn stan_rc(self_obj: &Bound<'_, PyAny>) -> PyResult<Rc<RefCell<StanWewnatrz>>> {
-    let obiekt = self_obj.getattr("_stan")?;
-    let stan = obiekt.extract::<PyRef<'_, StanPrzebiegu>>()?;
-    let rc = Rc::clone(&stan.stan);
-    drop(stan);
-    Ok(rc)
-}
-
-fn aktualizuj_slownik(self_obj: &Bound<'_, PyAny>, nazwa: &str, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
-    if let Ok(obecny) = self_obj.getattr(nazwa)
-        && let Ok(d) = obecny.cast::<PyDict>()
-        && let Ok(nowy) = wartosc.cast::<PyDict>()
-    {
-        d.call_method0("clear")?;
-        for (k, v) in nowy.iter() {
-            d.set_item(k, v)?;
-        }
-        return Ok(());
-    }
-    self_obj.setattr(nazwa, wartosc.clone())
-}
-
-fn aktualizuj_liste(self_obj: &Bound<'_, PyAny>, nazwa: &str, wartosci: &[String]) -> PyResult<()> {
-    if let Ok(obecny) = self_obj.getattr(nazwa)
-        && let Ok(l) = obecny.cast::<PyList>()
-    {
-        l.call_method0("clear")?;
-        for x in wartosci {
-            l.call_method1("append", (x.as_str(),))?;
-        }
-        return Ok(());
-    }
-    self_obj.setattr(nazwa, PyList::new(self_obj.py(), wartosci.iter().map(String::as_str))?)
-}
-
-fn atrybuty_z_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>, p: &mut Przebieg) -> PyResult<()> {
-    if let Ok(v) = self_obj.getattr("wynik")
-        && let Ok(d) = v.cast::<PyDict>()
-    {
-        p.wynik = slownik_py(d.as_any())?;
-    }
-    if let Ok(v) = self_obj.getattr("ogon") {
-        let ogon = lista_stringow(&v)?;
-        *p.wspolne.borrow().ogon.lock().unwrap_or_else(|e| e.into_inner()) = ogon;
-    }
-    if let Ok(v) = self_obj.getattr("klucz") {
-        let klucz = if v.is_none() {
-            None
-        } else {
-            Some(v.str()?.to_string_lossy().into_owned())
-        };
-        *p.wspolne.borrow().klucz.lock().unwrap_or_else(|e| e.into_inner()) = klucz;
-    }
-    if let Ok(v) = self_obj.getattr("biez") {
-        p.biez = wartosc_py(&v)?;
-    }
-    if let Ok(v) = self_obj.getattr("dzialal") {
-        p.dzialal = v.is_truthy()?;
-    }
-    if let Ok(v) = self_obj.getattr("opcje") {
-        p.opcje = lista_stringow(&v)?;
-    }
-    if let Ok(v) = self_obj.getattr("migawka") {
-        p.migawka = migawka_z_py(&v)?;
-    }
-    if let Ok(v) = self_obj.getattr("t0") {
-        p.t0 = v.extract::<f64>()?;
-    }
-    if let Ok(v) = self_obj.getattr("ref_jawny") {
-        p.ref_jawny = if v.is_none() {
-            None
-        } else {
-            Some(v.str()?.to_string_lossy().into_owned())
-        };
-    }
-    if let Ok(v) = self_obj.getattr("tylko_sprawdz") {
-        p.tylko_sprawdz = v.is_truthy()?;
-    }
-    if let Ok(v) = self_obj.getattr("mimo_kart") {
-        p.mimo_kart = v.is_truthy()?;
-    }
-    if let Ok(v) = self_obj.getattr("po_kartach") {
-        p.po_kartach = v.is_truthy()?;
-    }
-    if let Ok(v) = self_obj.getattr("_dopuszczone") {
-        p.dopuszczone = lista_stringow(&v)?.into_iter().collect();
-    }
-    let _ = py;
-    Ok(())
-}
-
-fn atrybuty_do_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>, p: &Przebieg) -> PyResult<()> {
-    let wynik_val = z_json(py, &Value::Object(p.wynik.clone()))?;
-    aktualizuj_slownik(self_obj, "wynik", &wynik_val)?;
-    let ogon = rdzen::przebieg_ogon(p);
-    aktualizuj_liste(self_obj, "ogon", &ogon)?;
-    match rdzen::przebieg_klucz(p) {
-        Some(k) => self_obj.setattr("klucz", k)?,
-        None => self_obj.setattr("klucz", py.None())?,
-    }
-    let biez_val = z_json(py, &p.biez)?;
-    aktualizuj_slownik(self_obj, "biez", &biez_val)?;
-    self_obj.setattr("dzialal", p.dzialal)?;
-    aktualizuj_liste(self_obj, "opcje", &p.opcje)?;
-    let mig_val = migawka_do_py(py, &p.migawka)?;
-    aktualizuj_slownik(self_obj, "migawka", mig_val.as_any())?;
-    self_obj.setattr("t0", p.t0)?;
-    match &p.ref_jawny {
-        Some(k) => self_obj.setattr("ref_jawny", k)?,
-        None => self_obj.setattr("ref_jawny", py.None())?,
-    }
-    self_obj.setattr("tylko_sprawdz", p.tylko_sprawdz)?;
-    self_obj.setattr("mimo_kart", p.mimo_kart)?;
-    self_obj.setattr("po_kartach", p.po_kartach)?;
-    Ok(())
-}
-
-fn z_przebiegiem<T>(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    f: impl FnOnce(&mut Przebieg, &mut PyOtoczenie, &mut PyZaplecze, &mut KontekstPy) -> PyResult<T>,
-) -> PyResult<T> {
-    let rc = stan_rc(self_obj)?;
-    let (mut p, ot_py, z_py, weak, magazyn_py, ze_stosu) = {
-        let mut s = rc.borrow_mut();
-        let (p, ze_stosu) = match s.przebieg.take() {
-            Some(p) => (p, false),
-            None => match stos_pop(self_obj) {
-                Some(p) => (p, true),
-                None => return Err(PyRuntimeError::new_err("stan przebiegu niedostępny")),
-            },
-        };
-        let ot_py = s.ot.clone_ref(py);
-        let z_py = s.z.clone_ref(py);
-        let weak = s.self_weak.as_ref().map(|w| w.clone_ref(py));
-        let magazyn_py = s.magazyn_py.as_ref().map(|m| m.clone_ref(py));
-        (p, ot_py, z_py, weak, magazyn_py, ze_stosu)
-    };
-    let wynik = match atrybuty_z_py(py, self_obj, &mut p) {
-        Ok(()) => {
-            let mut ot = PyOtoczenie::nowy(ot_py);
-            let mut z = PyZaplecze::nowy(z_py);
-            let mut k = KontekstPy {
-                self_weak: weak,
-                magazyn_py,
-            };
-            f(&mut p, &mut ot, &mut z, &mut k)
-        }
-        Err(e) => Err(e),
-    };
-    let sync = atrybuty_do_py(py, self_obj, &p);
-    {
-        let mut s = rc.borrow_mut();
-        if ze_stosu {
-            stos_push(self_obj, p);
-        } else {
-            s.przebieg = Some(p);
-        }
-    }
-    match wynik {
-        Ok(v) => {
-            sync?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = sync;
-            Err(e)
-        }
-    }
-}
-
-fn wywolaj_z_przebiegiem<'py, T>(
-    py: Python<'py>,
-    self_obj: &Bound<'py, PyAny>,
-    p: &mut Przebieg,
-    f: impl FnOnce(&Bound<'py, PyAny>) -> PyResult<T>,
-) -> Result<T, BladAkt> {
-    atrybuty_do_py(py, self_obj, p).map_err(|e| wywolanie_z_pyerr(py, e))?;
-    let zastepca = rdzen::przebieg_zastepczy(p);
-    let real = std::mem::replace(p, zastepca);
-    stos_push(self_obj, real);
-    let wynik = f(self_obj);
-    let przywrocony = stos_pop(self_obj).unwrap_or_else(|| rdzen::przebieg_zastepczy(p));
-    let _ = std::mem::replace(p, przywrocony);
-    let sync = atrybuty_z_py(py, self_obj, p);
-    match wynik {
-        Ok(v) => {
-            sync.map_err(|e| wywolanie_z_pyerr(py, e))?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = sync;
-            Err(wywolanie_z_pyerr(py, e))
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-#[pyfunction]
-#[pyo3(signature = (self_obj, u, ot, z, log, r#ref, tylko_sprawdz, magazyn, mimo_kart=false, po_kartach=false))]
-fn _przebieg_nowy(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-    z: &Bound<'_, PyAny>,
-    log: &Bound<'_, PyAny>,
-    r#ref: Option<String>,
-    tylko_sprawdz: bool,
-    magazyn: Option<&Bound<'_, PyAny>>,
-    mimo_kart: bool,
-    po_kartach: bool,
-) -> PyResult<StanPrzebiegu> {
-    let u_uklad = uklad_z(u)?;
-    let weak = py.import("weakref")?.call_method1("ref", (self_obj,))?.unbind();
-    let log_obj: Py<PyAny> = log.clone().unbind();
-    let log_box: LogBox = Box::new(move |tekst: &str| {
-        Python::attach(|py| {
-            let f = log_obj.bind(py);
-            f.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
-        })
-    });
-    let magazyn_box = match magazyn {
-        Some(m) if !m.is_none() => {
-            let m_obj: Py<PyAny> = m.clone().unbind();
-            Some(Box::new(move |u: &Uklad| -> Result<Option<String>, BladAkt> {
-                Python::attach(|py| {
-                    let f = m_obj.bind(py);
-                    let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    let r = f.call1((u_py,)).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    if r.is_none() {
-                        Ok(None)
-                    } else {
-                        Ok(Some(
-                            r.str()
-                                .map_err(|e| wywolanie_z_pyerr(py, e))?
-                                .to_string_lossy()
-                                .into_owned(),
-                        ))
-                    }
-                })
-            }) as MagazynBox)
-        }
-        _ => None,
-    };
-    let mut kontekst = KontekstPy {
-        self_weak: Some(weak.clone_ref(py)),
-        magazyn_py: None,
-    };
-    let opcje = OpcjePrzebiegu {
-        ref_jawny: r#ref,
-        tylko_sprawdz,
-        mimo_kart,
-        po_kartach,
-    };
-    let p = rdzen::przebieg_nowy(&mut kontekst, u_uklad, log_box, magazyn_box, opcje).map_err(|e| z_bledu(py, e))?;
-    Ok(StanPrzebiegu {
-        stan: Rc::new(RefCell::new(StanWewnatrz {
-            ot: ot.clone().unbind(),
-            z: z.clone().unbind(),
-            self_weak: Some(weak),
-            magazyn_py: None,
-            przebieg: Some(p),
-        })),
-    })
-}
-
-#[pyfunction]
-fn _przebieg_na_py(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
-    let rc = stan_rc(self_obj)?;
-    let s = rc.borrow();
-    if let Some(p) = s.przebieg.as_ref() {
-        return atrybuty_do_py(py, self_obj, p);
-    }
-    drop(s);
-    if let Some(wynik) = stos_podglad(self_obj, |p| atrybuty_do_py(py, self_obj, p)) {
-        return wynik;
-    }
-    Ok(())
-}
-
-#[pyfunction]
-fn _przebieg_doctor_po<'py>(
-    py: Python<'py>,
-    self_obj: &Bound<'py, PyAny>,
-    app: &Bound<'py, PyAny>,
-    przed: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let app = sciezka_z(app)?;
-    let przed_val = if przed.is_none() {
-        None
-    } else {
-        Some(wartosc_py(przed)?)
-    };
-    let (po, reg, nowe) = z_przebiegiem(py, self_obj, |p, ot, z, k| {
-        uruchom_z_przerwaniem(py, |pr| {
-            let mut kk = Kontekst {
-                d: &mut *k,
-                przerwanie: pr,
-            };
-            rdzen::przebieg_doctor_po(p, &mut kk, ot, z, &app, przed_val.as_ref())
-        })
-    })?;
-    let po_py = match po {
-        Some(v) => z_json(py, &v)?,
-        None => py.None().into_bound(py),
-    };
-    let reg_py = PyList::new(py, reg.iter().map(String::as_str))?;
-    let nowe_py = PyList::new(py, nowe.iter().map(String::as_str))?;
-    Ok(PyTuple::new(py, [po_py, reg_py.into_any(), nowe_py.into_any()])?.into_any())
-}
-
-#[pyfunction]
-#[pyo3(signature = (self_obj, powod, stara, opcje, migawka, wycofaj=true))]
-fn _przebieg_nieudana(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    powod: &str,
-    stara: &Bound<'_, PyAny>,
-    opcje: &Bound<'_, PyAny>,
-    migawka: &Bound<'_, PyAny>,
-    wycofaj: bool,
-) -> PyResult<i32> {
-    let dane = DaneNieudanej {
-        powod: powod.to_owned(),
-        stara: sciezka_z(stara)?,
-        opcje: lista_stringow(opcje)?,
-        migawka: migawka_z_py(migawka)?,
-        wycofaj,
-    };
-    z_przebiegiem(py, self_obj, |p, ot, z, k| {
-        uruchom_z_przerwaniem(py, |pr| {
-            let mut kk = Kontekst {
-                d: &mut *k,
-                przerwanie: pr,
-            };
-            rdzen::przebieg_nieudana(p, &mut kk, ot, z, &dane)
-        })
-    })
 }
 
 fn domyslny_magazyn() -> Py<PyAny> {
@@ -1938,6 +1409,15 @@ fn magazyn_box(obj: Py<PyAny>) -> MagazynBox {
     })
 }
 
+fn log_box(obj: Py<PyAny>) -> LogBox {
+    Box::new(move |tekst: &str| {
+        Python::attach(|py| {
+            let f = obj.bind(py);
+            f.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
+        })
+    })
+}
+
 fn otoczenie_domyslne(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let m = py.import("jarvo.instalator")?;
     Ok(m.getattr("Otoczenie")?.call0()?.unbind())
@@ -1950,7 +1430,7 @@ fn zaplecze_domyslne(py: Python<'_>) -> PyResult<Py<PyAny>> {
 
 fn z_kontekstem<T>(py: Python<'_>, f: impl FnOnce(&mut Kontekst<'_>) -> Result<T, BladAkt>) -> PyResult<T> {
     uruchom_z_przerwaniem(py, |pr| {
-        let mut d = KontekstPy::nowy();
+        let mut d = KontekstPy { magazyn_py: None };
         let mut k = Kontekst {
             d: &mut d,
             przerwanie: pr,
@@ -2285,7 +1765,6 @@ fn sprawdz_dla_panelu<'py>(
     let mut ot_a = PyOtoczenie::nowy(ot.clone().unbind());
     let mut mag = magazyn_box(magazyn.clone_ref(py));
     let mut d = KontekstPy {
-        self_weak: None,
         magazyn_py: Some(magazyn),
     };
     let wynik = uruchom_z_przerwaniem(py, |pr| {
@@ -2366,36 +1845,27 @@ fn aktualizuj_rdzen(
     po_kartach: bool,
 ) -> PyResult<(i32, Value)> {
     let u0 = uklad_z(u)?;
-    let mut ot_a = PyOtoczenie::nowy(ot_obj.clone_ref(py));
+    let mut ot_a = PyOtoczenie::nowy(ot_obj);
     let u_norm = z_kontekstem(py, |ctx| rdzen::przygotuj_uklad(ctx, &u0, &mut ot_a))?;
-    let u_py = uklad_do_py(py, &u_norm)?;
-    let klasa = KLASA_AKTUALIZACJA
-        .get(py)
-        .ok_or_else(|| PyRuntimeError::new_err("brak klasy _Aktualizacja"))?
-        .bind(py);
-    let kw = PyDict::new(py);
-    kw.set_item("ref", opcjonalny_napis(py, r#ref.as_deref()))?;
-    kw.set_item("tylko_sprawdz", tylko_sprawdz)?;
-    kw.set_item("magazyn", magazyn.clone_ref(py))?;
-    kw.set_item("mimo_kart", mimo_kart)?;
-    kw.set_item("po_kartach", po_kartach)?;
-    let instancja = klasa.call(
-        (
-            u_py,
-            ot_obj.bind(py).clone(),
-            z_obj.bind(py).clone(),
-            log_obj.bind(py).clone(),
-        ),
-        Some(&kw),
-    )?;
-    z_przebiegiem(py, &instancja, |p, ot, z, k| {
-        uruchom_z_przerwaniem(py, |pr| {
-            let mut kk = Kontekst {
-                d: &mut *k,
-                przerwanie: pr,
-            };
-            rdzen::aktualizuj_stan(p, &mut kk, ot, z)
-        })
+    let log = log_box(log_obj);
+    let mag = magazyn_box(magazyn);
+    let opcje = OpcjePrzebiegu {
+        ref_jawny: r#ref,
+        tylko_sprawdz,
+        mimo_kart,
+        po_kartach,
+    };
+    let mut d = KontekstPy { magazyn_py: None };
+    let mut p = uruchom_z_przerwaniem(py, |_pr| {
+        rdzen::przebieg_nowy(&mut d, u_norm, log, Some(mag), opcje)
+    })?;
+    let mut z_a = PyZaplecze::nowy(z_obj);
+    uruchom_z_przerwaniem(py, |pr| {
+        let mut k = Kontekst {
+            d: &mut d,
+            przerwanie: pr,
+        };
+        rdzen::aktualizuj_stan(&mut p, &mut k, &mut ot_a, &mut z_a)
     })
 }
 
@@ -2549,7 +2019,6 @@ fn pomocnik_rdzen(
         })
     };
     let mut d = KontekstPy {
-        self_weak: None,
         magazyn_py: Some(magazyn),
     };
     let mut sygnaly = SygnalyKonca {
@@ -2656,36 +2125,6 @@ fn polecenie(
     Ok(kod)
 }
 
-const ZRODLO_AKTUALIZACJA: &str = r#"
-class _Aktualizacja:
-    def __init__(self, u, ot, z, log, *, ref, tylko_sprawdz, magazyn, mimo_kart=False, po_kartach=False):
-        self.u = u
-        self.ot = ot
-        self.z = z
-        self._log = log
-        self.ref_jawny = ref
-        self.tylko_sprawdz = tylko_sprawdz
-        self.magazyn = magazyn
-        self.mimo_kart = mimo_kart
-        self.po_kartach = po_kartach
-        self.wynik = {"root": str(u.root), "wynik": None, "ref": None, "wersja_przed": None, "wersja_po": None,
-                      "zdalna": None, "behind": 0, "zmiany": [], "regresje": [], "nowe_bledy": [],
-                      "sprzatanie": None, "opis": "", "czas_s": None}
-        self.ogon = []
-        self.klucz = None
-        self.biez = {}
-        self.dzialal = False
-        self.opcje = []
-        self.migawka = {}
-        self.t0 = 0.0
-        self._stan = _przebieg_nowy(self, u, ot, z, log, ref, tylko_sprawdz, magazyn, mimo_kart, po_kartach)
-        _przebieg_na_py(self)
-    def _doctor_po(self, app, przed):
-        return _przebieg_doctor_po(self, app, przed)
-    def _nieudana(self, powod, stara, opcje, migawka, *, wycofaj=True):
-        return _przebieg_nieudana(self, powod, stara, opcje, migawka, wycofaj)
-"#;
-
 /// Wypełnia podmoduł `aktualizacja`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -2740,8 +2179,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PRZEBIEG_SWIEZY_S", rdzen::PRZEBIEG_SWIEZY_S as i64)?;
     m.add("PRACA_SWIEZA_S", rdzen::PRACA_SWIEZA_S as i64)?;
     m.add("MAX_PLIKU", rdzen::MAX_PLIKU)?;
-    let time = py.import("time")?;
-    m.add("_spij", time.getattr("sleep")?)?;
     m.add("BladAktualizacji", py.get_type::<BladAktualizacji>())?;
     m.add_function(wrap_pyfunction!(wersja_kodu, m)?)?;
     m.add_function(wrap_pyfunction!(ref_kodu, m)?)?;
@@ -2780,10 +2217,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_sygnaly_konca, m)?)?;
     m.add_function(wrap_pyfunction!(pomocnik, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie, m)?)?;
-    m.add_function(wrap_pyfunction!(_przebieg_nowy, m)?)?;
-    m.add_function(wrap_pyfunction!(_przebieg_na_py, m)?)?;
-    m.add_function(wrap_pyfunction!(_przebieg_doctor_po, m)?)?;
-    m.add_function(wrap_pyfunction!(_przebieg_nieudana, m)?)?;
     let _ = DOMYSLNY_MAGAZYN.set(py, m.getattr("czytaj_magazyn")?.unbind());
     let _ = ORYG_KARTY.set(py, m.getattr("karty_w_toku")?.unbind());
     let _ = ORYG_ZDALNA.set(py, m.getattr("zdalna_wersja")?.unbind());
@@ -2791,17 +2224,5 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = ORYG_SPRZATAJ.set(py, m.getattr("sprzataj")?.unbind());
     let _ = ORYG_JEDNOSTKA.set(py, m.getattr("w_jednostce_jarva")?.unbind());
     let _ = ORYG_SPRAWDZ.set(py, m.getattr("sprawdz_dla_panelu")?.unbind());
-    let builtins = py.import("builtins")?;
-    let kod = builtins
-        .getattr("compile")?
-        .call1((ZRODLO_AKTUALIZACJA, "<jarvo_rdzen.aktualizacja>", "exec"))?;
-    builtins.getattr("exec")?.call1((kod, m.dict()))?;
-    let klasa = m.getattr("_Aktualizacja")?.cast_into::<PyType>()?;
-    let metody = PyDict::new(py);
-    for nazwa in ["_doctor_po", "_nieudana"] {
-        metody.set_item(nazwa, klasa.getattr(nazwa)?)?;
-    }
-    let _ = ORYG_METODY.set(py, metody.unbind());
-    let _ = KLASA_AKTUALIZACJA.set(py, klasa.unbind());
     Ok(())
 }
