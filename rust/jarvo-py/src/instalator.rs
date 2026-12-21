@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -3217,11 +3216,10 @@ fn arg_py<'py>(
         Ok(v) => return Ok(Some(v)),
         Err(_) => {}
     }
-    if let Some(kw) = kwargs {
-        match kw.get_item(nazwa) {
-            Ok(v) => return Ok(Some(v)),
-            Err(_) => {}
-        }
+    if let Some(kw) = kwargs
+        && let Ok(Some(v)) = kw.get_item(nazwa)
+    {
+        return Ok(Some(v));
     }
     Ok(None)
 }
@@ -4235,11 +4233,12 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     py.import("builtins")?
         .getattr("exec")?
         .call1((KOD_KLAS, glob.clone()))?;
-    let wolumin = glob.get_item("Wolumin")?;
-    let potrzeba = glob.get_item("Potrzeba")?;
-    let profil = glob.get_item("Profil")?;
-    let otoczenie = glob.get_item("Otoczenie")?;
-    let instalacja = glob.get_item("_Instalacja")?;
+    let brak_klasy = |nazwa: &str| PyRuntimeError::new_err(format!("brak klasy {nazwa} w module instalatora"));
+    let wolumin = glob.get_item("Wolumin")?.ok_or_else(|| brak_klasy("Wolumin"))?;
+    let potrzeba = glob.get_item("Potrzeba")?.ok_or_else(|| brak_klasy("Potrzeba"))?;
+    let profil = glob.get_item("Profil")?.ok_or_else(|| brak_klasy("Profil"))?;
+    let otoczenie = glob.get_item("Otoczenie")?.ok_or_else(|| brak_klasy("Otoczenie"))?;
+    let instalacja = glob.get_item("_Instalacja")?.ok_or_else(|| brak_klasy("_Instalacja"))?;
     let _ = WOLUMIN.set(py, Bound::clone(wolumin.cast::<PyType>()?).unbind());
     let _ = POTRZEBA.set(py, Bound::clone(potrzeba.cast::<PyType>()?).unbind());
     let _ = PROFIL.set(py, Bound::clone(profil.cast::<PyType>()?).unbind());

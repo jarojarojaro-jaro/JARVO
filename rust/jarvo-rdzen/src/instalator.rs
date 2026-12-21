@@ -397,7 +397,7 @@ impl Potrzeba {
 }
 
 /// Wybór części instalacji.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Profil {
     pub lekka: bool,
     pub dodatki: Vec<String>,
@@ -405,19 +405,6 @@ pub struct Profil {
     pub wszystkie: bool,
     pub nieznane: Vec<String>,
     pub bez_zrodel: Vec<String>,
-}
-
-impl Default for Profil {
-    fn default() -> Self {
-        Profil {
-            lekka: false,
-            dodatki: Vec::new(),
-            czesci: None,
-            wszystkie: false,
-            nieznane: Vec::new(),
-            bez_zrodel: Vec::new(),
-        }
-    }
 }
 
 impl Profil {
@@ -873,16 +860,6 @@ fn czas_epoka() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// `str.isspace()` dla całego napisu.
-fn czy_pusty(tekst: &str) -> bool {
-    system::py_strip(tekst).is_empty()
-}
-
-/// `bool(x)` dla wartości JSON.
-fn bool_wartosci(v: &Value) -> bool {
-    prawdziwa(v)
-}
-
 /// `int(x)` z wartości JSON; `None`, gdy nie da się (jak ValueError/TypeError).
 fn int_wartosci(v: &Value) -> Option<i64> {
     match v {
@@ -894,11 +871,6 @@ fn int_wartosci(v: &Value) -> Option<i64> {
         Value::String(s) => system::py_strip(s).parse::<i64>().ok(),
         _ => None,
     }
-}
-
-/// `str(x)` z wartości JSON.
-fn napis_wartosci(v: &Value) -> String {
-    tekst_pythona(v)
 }
 
 /// Wartość słownika jako obiekt albo pusty obiekt.
@@ -1195,10 +1167,6 @@ fn z_nazwa_plus(p: &Path, koncowka: &str) -> Result<PathBuf, BladI> {
     Ok(zlacz(&rodzic, &format!("{nazwa}{koncowka}")))
 }
 
-fn nazwa_wyjatku(e: &BladI) -> String {
-    e.typ_py()
-}
-
 fn oserror_strerror(e: &Blad) -> String {
     match e {
         Blad::System { zrodlo, .. } => {
@@ -1210,10 +1178,6 @@ fn oserror_strerror(e: &Blad) -> String {
         }
         _ => e.to_string(),
     }
-}
-
-fn blad_systemu(blad: Blad) -> BladI {
-    BladI::Rdzen(blad)
 }
 
 /// `str(e)` dla błędu systemowego jak w Pythonie.
@@ -1407,7 +1371,7 @@ pub fn uruchom_w_tle_core(argv: &[String], env: &[(String, String)], log: &Path,
             });
         }
         let proces = polecenie.spawn().map_err(|e| BladI::from(Blad::systemu(e, rodzic)))?;
-        return Ok(i64::from(proces.id()));
+        Ok(i64::from(proces.id()))
     }
     #[cfg(windows)]
     {
@@ -1784,10 +1748,7 @@ pub fn zapytaj_http_core(
     let cialo: Vec<u8> = if chunked {
         let mut wynik = Vec::new();
         let mut reszta = cialo;
-        loop {
-            let Some(koniec_linii) = reszta.windows(2).position(|w| w == b"\r\n") else {
-                break;
-            };
+        while let Some(koniec_linii) = reszta.windows(2).position(|w| w == b"\r\n") {
             let Ok(rozmiar) = usize::from_str_radix(
                 std::str::from_utf8(&reszta[..koniec_linii])
                     .unwrap_or("")
@@ -1860,6 +1821,7 @@ pub fn wolne_miejsce(sciezka: &Path) -> Result<i64, Blad> {
         };
         // SAFETY: wskaźnik na ścieżkę zakończoną zerem i strukturę statvfs.
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c` to napis zakończony zerem, a `st` to poprawna, zainicjowana struktura statvfs.
         if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
             return Err(Blad::systemu(io::Error::last_os_error(), &p));
         }
@@ -4195,10 +4157,6 @@ pub fn korzen_domyslny(u: &Uklad, env: Option<&HashMap<String, String>>) -> Resu
         }) => Ok(false),
         Err(e) => Err(BladI::Rdzen(e)),
     }
-}
-
-fn klucz_bez_sciezki(p: &Path) -> Result<String, BladI> {
-    klucz(p)
 }
 
 /// `korzen_nieosobny(u)`.
