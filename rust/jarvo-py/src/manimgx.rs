@@ -960,7 +960,7 @@ fn zainstaluj_z_impl<'py>(
     let modul = plik_natywny(py);
     let zmiany = wynik_rdzen_py(py, rdzen::zainstaluj(&bin_floty, &python, &zrodlo, modul.as_deref()))?;
     let lista: Vec<Bound<'py, PyAny>> = zmiany.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
-    Ok(PyList::new(py, lista)?)
+    PyList::new(py, lista)
 }
 
 #[pyfunction]
