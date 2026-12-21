@@ -315,6 +315,15 @@ impl rdzen::Czesci<BladWywolania> for CzesciPy<'_> {
     fn opis_bledu(&self, blad: &BladWywolania) -> String {
         format!("{}: {}", blad.nazwa_typu(), blad.komunikat())
     }
+
+    fn lapac(&self, blad: &BladWywolania) -> bool {
+        Python::attach(|py| {
+            py.import("builtins")
+                .and_then(|b| b.getattr("Exception"))
+                .map(|klasa| blad.0.is_instance(py, &klasa))
+                .unwrap_or(true)
+        })
+    }
 }
 
 /// Wyjście programu z systemu albo pusty napis (brak programu, błąd, przekroczony czas).

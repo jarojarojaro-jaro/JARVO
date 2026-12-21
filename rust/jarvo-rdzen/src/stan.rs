@@ -1818,6 +1818,8 @@ pub trait Czesci<E> {
     fn pobierz(&mut self, temat: &str) -> Result<(OpisCzesci, Self::Funkcja), E>;
     fn uruchom(&mut self, funkcja: Self::Funkcja) -> Result<Vec<String>, E>;
     fn opis_bledu(&self, blad: &E) -> String;
+    /// Czy błąd części złapać i pokazać w raporcie (`except Exception`); `BaseException` (Ctrl+C) idzie dalej.
+    fn lapac(&self, blad: &E) -> bool;
 }
 
 pub fn raport<E, C: Czesci<E>>(
@@ -1857,7 +1859,13 @@ pub fn raport<E, C: Czesci<E>>(
                     w.extend(linie);
                 }
             }
-            Err(blad) => w.push(format!("(nie udało się odczytać: {})", czesci.opis_bledu(&blad))),
+            Err(blad) => {
+                if czesci.lapac(&blad) {
+                    w.push(format!("(nie udało się odczytać: {})", czesci.opis_bledu(&blad)));
+                } else {
+                    return Err(blad);
+                }
+            }
         }
     }
     Ok(w.join("\n"))
@@ -2059,6 +2067,10 @@ mod testy {
 
         fn opis_bledu(&self, blad: &String) -> String {
             blad.clone()
+        }
+
+        fn lapac(&self, _blad: &String) -> bool {
+            true
         }
     }
 
