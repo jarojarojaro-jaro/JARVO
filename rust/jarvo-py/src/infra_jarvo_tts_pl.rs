@@ -72,9 +72,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("JEDNOSTKI", jednostki)?;
 
-    let zenskie = zbior.call1((
-        PyList::new(py, rdzen::zenskie().iter().map(|s| s.as_str()))?,
-    ))?;
+    let zenskie = zbior.call1((PyList::new(py, rdzen::zenskie().iter().map(|s| s.as_str()))?,))?;
     m.add("ZENSKIE", zenskie)?;
 
     let mnozniki = PyDict::new(py);
@@ -83,15 +81,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("MNOZNIKI", mnozniki)?;
 
-    m.add(
-        "PRZYIMKI_D",
-        zbior.call1((PyList::new(py, rdzen::PRZYIMKI_D)?,))?,
-    )?;
+    m.add("PRZYIMKI_D", zbior.call1((PyList::new(py, rdzen::PRZYIMKI_D)?,))?)?;
     m.add("MIESIACE", PyList::new(py, rdzen::MIESIACE)?)?;
-    m.add(
-        "PRZYIMKI_MS",
-        zbior.call1((PyList::new(py, rdzen::PRZYIMKI_MS)?,))?,
-    )?;
+    m.add("PRZYIMKI_MS", zbior.call1((PyList::new(py, rdzen::PRZYIMKI_MS)?,))?)?;
 
     let skroty = PyDict::new(py);
     for (klucz, wartosc) in rdzen::SKROTY {
