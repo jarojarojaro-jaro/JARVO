@@ -1850,7 +1850,7 @@ pub fn rodzic_procesu(pid: i64) -> i64 {
     let Some(i) = tekst.rfind(')') else {
         return 0;
     };
-    let reszta = &tekst[i + 2..];
+    let reszta = tekst.get(i + 2..).unwrap_or("");
     let Some(czesc) = reszta.split_whitespace().nth(1) else {
         return 0;
     };
@@ -1932,7 +1932,9 @@ pub fn zapisz_wybor_public(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(),
 }
 
 fn zapisz_wybor(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
-    let skrzynka = skrzynka_path(w)?;
+    let Some(skrzynka) = &w.skrzynka else {
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "wpis bez skrzynki"));
+    };
     let plik = skrzynka.join(PLIK_MODELU);
     let mut mapa = Map::new();
     if let Value::Object(obj) = d {
