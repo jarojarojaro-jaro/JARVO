@@ -19,4 +19,3 @@ mod bin_floty;
 ## rust/jarvo-rdzen/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
-flate2 = { version = "1", default-features = false, features = ["zlib"] }

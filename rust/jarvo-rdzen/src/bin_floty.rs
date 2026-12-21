@@ -15,10 +15,12 @@ use flate2::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::wczytaj_json;
+use crate::fundament::proces::ma_konsole;
+use crate::fundament::sciezka::{rodzic_pathlib as rodzic, tekst_sciezki as tekst, zlacz};
 use crate::hermes::{self, BladOperacji};
 use crate::przenosne;
 use crate::sciezki::{Uklad, WINDOWS};
-use crate::srodowisko;
 use crate::system;
 use crate::venvy;
 
@@ -57,23 +59,6 @@ pub type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 
 fn blad_programow<E: From<Blad>>(tekst: impl Into<String>) -> E {
     E::from(Blad::komunikat(Rodzaj::Programy, tekst))
-}
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn tekst(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
-fn rodzic(p: &Path) -> PathBuf {
-    let p = system::pathlib(p.as_os_str());
-    match p.parent() {
-        Some(r) if !r.as_os_str().is_empty() => system::pathlib(r.as_os_str()),
-        Some(_) => PathBuf::from("."),
-        None => p,
-    }
 }
 
 pub fn zrodlo_w(katalog: &Path) -> PathBuf {
@@ -320,7 +305,7 @@ where
     let suma = sha256_hex(&tresc);
     let venv = rodzic(&rodzic(&venv_python));
     let znacznik = zlacz(&venv, ZNACZNIK);
-    let zgadza = srodowisko::wczytaj_json(&znacznik)["sha256"].as_str() == Some(suma.as_str());
+    let zgadza = wczytaj_json(&znacznik)["sha256"].as_str() == Some(suma.as_str());
     if zgadza
         && WSZYSTKIE.iter().try_fold(true, |ok, &n| {
             Ok::<bool, E>(ok && trampolina(&venv_python, n, sasiedzi)?.is_file())
@@ -342,7 +327,7 @@ where
     argv.extend(["--offline", "--no-index", "--no-deps", "--no-cache", "--reinstall"].map(str::to_owned));
     argv.push(tekst(&plik));
     let cwd = system::pathlib(u.stan.as_os_str());
-    let (kod, ogon) = hermes::strumien_z_predykatem(&argv, &cwd, &env, log, None, hermes::ma_konsole(), przerwanie)?;
+    let (kod, ogon) = hermes::strumien_z_predykatem(&argv, &cwd, &env, log, None, ma_konsole(), przerwanie)?;
     if kod != 0 {
         let koncowka: Vec<String> = ogon.iter().rev().take(6).rev().map(|x| format!("    {x}")).collect();
         return Err(blad_programow(format!(
