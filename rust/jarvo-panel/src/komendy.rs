@@ -106,14 +106,20 @@ static ZMIENNA_ENV_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Z_][
 static LOG_PROMPT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"API call #\d+: .*?\bin=(\d+)").expect("wzór wywołania API"));
 
+type MapaWartosci = Map<String, Value>;
+type KluczZuzycia = (String, Vec<String>);
+type WartoscZuzycia = (Vec<String>, Zuzycie);
+type PamiecZuzycia = HashMap<KluczZuzycia, WartoscZuzycia>;
+type KluczPromptu = (String, String);
+type WartoscPromptu = (i128, u64, i64);
+type PamiecPromptow = HashMap<KluczPromptu, WartoscPromptu>;
+
 static ODSWIEZONE_OMP: LazyLock<Mutex<HashMap<(String, String), Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static ODSWIEZ_OMP_ZAMKI: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-static PAMIEC_ZUZYCIA: LazyLock<Mutex<HashMap<(String, Vec<String>), (Vec<String>, Zuzycie)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static PAMIEC_PROMPTOW: LazyLock<Mutex<HashMap<(String, String), (i128, u64, i64)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static PAMIEC_ZUZYCIA: LazyLock<Mutex<PamiecZuzycia>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static PAMIEC_PROMPTOW: LazyLock<Mutex<PamiecPromptow>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Clone, Copy)]
 struct Def {
@@ -266,8 +272,6 @@ fn panel_def(nazwa: &str) -> Option<&'static Def> {
 }
 
 // ------------------------------------------------------------------------------------------- narzędzia
-
-type KontekstDbAlias<'a> = KontekstDb<'a, crate::rozmowy::System>;
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -899,11 +903,13 @@ fn wybor_modelu(d: &Dostawca, m: &str) -> Map<String, Value> {
     out
 }
 
+type WynikZnajdzModelu = (Option<MapaWartosci>, Vec<MapaWartosci>);
+
 fn znajdz_model(
     dostawcy: &[Dostawca],
     cel: &str,
     dostawca: &str,
-) -> (Option<Map<String, Value>>, Vec<Map<String, Value>>) {
+) -> WynikZnajdzModelu {
     let mut c = system::py_strip(cel).to_lowercase();
     let mut wiersze: Vec<&Dostawca> = dostawcy
         .iter()
@@ -975,9 +981,7 @@ fn argumenty_modelu(args: &str) -> ArgModelu {
             a.globalnie = false;
         } else if s == "--refresh" {
             a.odswiez = true;
-        } else if s.starts_with('-') {
-            a.bledy.push(s.to_owned());
-        } else if !a.cel.is_empty() {
+        } else if s.starts_with('-') || !a.cel.is_empty() {
             a.bledy.push(s.to_owned());
         } else {
             a.cel = s.to_owned();
@@ -1071,31 +1075,25 @@ async fn sprawdz_dostawce(
     if LOKALNI_DOSTAWCY.contains(&s_baz.as_str()) || lokalny_url {
         return None;
     }
-    let Ok(Value::Object(obj)) = hermes_wywolaj("status", json!({"profil": profil, "dostawca": s})).await else {
+    let Ok(Value::Object(obj)) = hermes_wywolaj(
+        "dostawca",
+        json!({"profil": profil, "dostawca": s, "zewnetrzny": zewn, "auth_type": auth_type}),
+    )
+    .await
+    else {
         return None;
     };
-    let sposob = obj.get("sposob").and_then(Value::as_str).unwrap_or("brak");
-    let polaczony = prawda(obj.get("polaczony"));
+    let sposob = obj.get("sposob").and_then(Value::as_str).unwrap_or("");
+    let zewn_wynik = match sposob {
+        "oauth" | "klucz" => false,
+        "zewnetrzny" => true,
+        _ => return None,
+    };
     let mut out = Map::new();
-    if sposob == "oauth" {
-        out.insert("dziala".to_owned(), Value::Bool(polaczony));
-        out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
-        out.insert("zewnetrzny".to_owned(), Value::Bool(false));
-        return Some(out);
-    }
-    if zewn {
-        out.insert("dziala".to_owned(), Value::Bool(polaczony));
-        out.insert("sposob".to_owned(), Value::String("zewnetrzny".to_owned()));
-        out.insert("zewnetrzny".to_owned(), Value::Bool(true));
-        return Some(out);
-    }
-    if sposob == "klucz" {
-        out.insert("dziala".to_owned(), Value::Bool(polaczony));
-        out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-        out.insert("zewnetrzny".to_owned(), Value::Bool(false));
-        return Some(out);
-    }
-    None
+    out.insert("dziala".to_owned(), Value::Bool(prawda(obj.get("polaczony"))));
+    out.insert("sposob".to_owned(), Value::String(sposob.to_owned()));
+    out.insert("zewnetrzny".to_owned(), Value::Bool(zewn_wynik));
+    Some(out)
 }
 
 // ------------------------------------------------------------------------------------------- omp: katalog modeli
@@ -2071,6 +2069,8 @@ fn uzycie_hermes_sync(
     Ok(out)
 }
 
+type WynikZuzyciaHermesa = Result<(MapaWartosci, MapaWartosci), BladSqlite>;
+
 fn zuzycie_hermes_sync(
     home: &Path,
     db: &Rozmowy<BazaSqlite>,
@@ -2078,7 +2078,7 @@ fn zuzycie_hermes_sync(
     wid: &str,
     agent: &str,
     lekki: bool,
-) -> Result<(Map<String, Value>, Map<String, Value>), BladSqlite> {
+) -> WynikZuzyciaHermesa {
     let aktywny = if lekki { PROFIL_LEKKI } else { agent };
     let rodowod: Vec<String> = db
         .sesje_watku(baza, wid, Some(aktywny), Some("rozmowa"))?
@@ -2234,31 +2234,38 @@ struct Kontekst {
     po_czasie: Option<PoCzasie>,
 }
 
+type KluczOkna = (String, Option<String>, Option<String>);
+type WartoscOkna = (f64, MapaWartosci);
+type OknaMap = HashMap<KluczOkna, WartoscOkna>;
+type WLocieWynik = Option<Result<Value, ()>>;
+type WLocieNadawca = Arc<watch::Sender<WLocieWynik>>;
+type WLocieMap = HashMap<(String, String), WLocieNadawca>;
+
 #[derive(Clone)]
 struct Stan {
     rej: Arc<crate::rejestr::Rejestr>,
-    okna: Arc<Mutex<HashMap<(String, Option<String>, Option<String>), (f64, Map<String, Value>)>>>,
+    okna: Arc<Mutex<OknaMap>>,
     omp_katalogi: Arc<Mutex<HashMap<String, KatalogOmp>>>,
     omp_trwa: Arc<Mutex<HashSet<(String, String)>>>,
     odswiezone: Arc<Mutex<HashMap<String, f64>>>,
-    w_locie: Arc<TokioMutex<HashMap<(String, String), Arc<watch::Sender<Option<Result<Value, ()>>>>>>>,
+    w_locie: Arc<TokioMutex<WLocieMap>>,
 }
 
 enum BladAkcji {
     Http(Response),
-    Sqlite(BladSqlite),
+    Sqlite,
 }
 
 impl From<BladSqlite> for BladAkcji {
-    fn from(blad: BladSqlite) -> Self {
-        BladAkcji::Sqlite(blad)
+    fn from(_blad: BladSqlite) -> Self {
+        BladAkcji::Sqlite
     }
 }
 
 fn blad_z_akcji(blad: BladAkcji) -> Response {
     match blad {
         BladAkcji::Http(r) => r,
-        BladAkcji::Sqlite(_) => blad_wewnetrzny(),
+        BladAkcji::Sqlite => blad_wewnetrzny(),
     }
 }
 
@@ -2266,7 +2273,7 @@ fn z_baza<T>(
     home: &Path,
     f: impl FnOnce(&Rozmowy<BazaSqlite>, &mut KontekstDb<'_, crate::rozmowy::System>) -> Result<T, BladAkcji>,
 ) -> Result<T, BladAkcji> {
-    let db = crate::rozmowy::baza(home).map_err(BladAkcji::Sqlite)?;
+    let db = crate::rozmowy::baza(home).map_err(|_| BladAkcji::Sqlite)?;
     let mut ot = crate::rozmowy::System;
     let mut przerwanie = || Ok::<(), io::Error>(());
     let mut k = KontekstDb {
@@ -2353,7 +2360,7 @@ async fn kontekst(
     let agent_s = agent.map(str::to_owned);
     let args_s = args;
     let wynik = tokio::task::spawn_blocking(move || -> Result<(Kontekst, String), BladAkcji> {
-        let db = crate::rozmowy::baza(&home).map_err(BladAkcji::Sqlite)?;
+        let db = crate::rozmowy::baza(&home).map_err(|_| BladAkcji::Sqlite)?;
         let baza = db.polaczenie();
         let tryb = tryb_e2e();
         let mut agenci = Agenci::nowy(fleet_file(&home), agenci_json(&home));
@@ -2368,7 +2375,7 @@ async fn kontekst(
                     BRAK_ROZMOWY_EN,
                 )));
             }
-            let Some(w) = db.watek_baza(baza, wid).map_err(BladAkcji::Sqlite)? else {
+            let Some(w) = db.watek_baza(baza, wid).map_err(|_| BladAkcji::Sqlite)? else {
                 return Err(BladAkcji::Http(crate::blad(
                     404,
                     "brak",
@@ -2381,7 +2388,7 @@ async fn kontekst(
         let rozmowca = match watek.as_ref().and_then(|w| w.get("rozmowca")).filter(|v| prawdziwa(v)) {
             Some(v) => {
                 let klucz = tekst_pythona(v);
-                db.rozmowca(baza, &klucz).map_err(BladAkcji::Sqlite)?
+                db.rozmowca(baza, &klucz).map_err(|_| BladAkcji::Sqlite)?
             }
             None => None,
         };
@@ -2780,10 +2787,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
     let teraz = monotonic_s();
     let trzeba_okna = {
         let g = zablokuj(&stan.okna);
-        match g.get(&klucz_okna) {
-            Some((t, _)) if teraz - *t <= OKNO_PAMIEC_S => false,
-            _ => true,
-        }
+        !matches!(g.get(&klucz_okna), Some((t, _)) if teraz - *t <= OKNO_PAMIEC_S)
     };
     let okno_mapa = if trzeba_okna {
         let home2 = stan.rej.home().to_path_buf();
@@ -4266,7 +4270,6 @@ async fn model_omp_cmd(k: &Kontekst, a: &ArgModelu) -> Result<Wynik, Response> {
         .await
         .map_err(|_| blad_wewnetrzny())?
         .map_err(|_| blad_wewnetrzny())?;
-    ();
     Ok(Wynik::nowy().linia(
         &format!("Model sesji omp: **{cel}**. Działa od następnej tury skrzynki (terminal zostaje przy swoim)."),
         &format!("omp session model: **{cel}**. Applies from the mailbox's next turn (the terminal keeps its own)."),
