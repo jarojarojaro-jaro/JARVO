@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -49,10 +49,6 @@ fn uklad(t: &Temp) -> Uklad {
         p("cache"),
         p("build"),
     ])
-}
-
-fn przerwanie_brak() -> io::Result<()> {
-    Ok(())
 }
 
 #[test]
@@ -196,26 +192,31 @@ fn woluminy_bez_ochrony_i_polecany() {
     assert_eq!(m.len(), 2);
     assert_eq!(m[1].punkt, "/Volumes/Dane");
     assert!(m[1].ma_opcje("noowners"));
-    let ntfs = Wolumin::z_opcjami("C:\\", "C:\\", "NTFS", ["staly", "acl"]);
+    let ntfs = Wolumin::z_opcjami("C:\\", "C:\\", "NTFS", vec!["staly".to_owned(), "acl".to_owned()]);
     assert_eq!(bez_ochrony(&ntfs, "windows"), None);
     assert!(polecany(&ntfs, "windows", false));
-    let exfat = Wolumin::z_opcjami("E:\\", "E:\\", "exFAT", ["staly"]);
+    let exfat = Wolumin::z_opcjami("E:\\", "E:\\", "exFAT", vec!["staly".to_owned()]);
     assert!(bez_ochrony(&exfat, "windows").unwrap().contains("nie przechowuje"));
     assert!(!polecany(&exfat, "windows", false));
-    let zewn = Wolumin::z_opcjami("/dev/disk5s1", "/Volumes/Dane", "apfs", ["local", "noowners"]);
+    let zewn = Wolumin::z_opcjami(
+        "/dev/disk5s1",
+        "/Volumes/Dane",
+        "apfs",
+        vec!["local".to_owned(), "noowners".to_owned()],
+    );
     assert!(bez_ochrony(&zewn, "macos").unwrap().contains("noowners"));
     assert!(!polecany(&zewn, "macos", false));
-    let ext4 = Wolumin::z_opcjami("/dev/sda1", "/mnt/d", "ext4", ["rw"]);
+    let ext4 = Wolumin::z_opcjami("/dev/sda1", "/mnt/d", "ext4", vec!["rw".to_owned()]);
     assert_eq!(bez_ochrony(&ext4, "linux"), None);
     assert!(polecany(&ext4, "linux", false));
-    let vfat = Wolumin::z_opcjami("/dev/sda1", "/mnt/d", "vfat", ["rw"]);
+    let vfat = Wolumin::z_opcjami("/dev/sda1", "/mnt/d", "vfat", vec!["rw".to_owned()]);
     assert!(bez_ochrony(&vfat, "linux").unwrap().contains("nie przechowuje"));
 }
 
 #[test]
 fn woluminy_core_wolumin_posix_windows_dyski() {
     let t = Temp::nowy();
-    let w = Wolumin::nowy("/dev/proba", t.p(), "ext4");
+    let w = Wolumin::nowy("/dev/proba", t.p().to_string_lossy().into_owned(), "ext4");
     assert_eq!(wolumin_posix_indeks(t.p(), &[w]), Some(0));
     assert_eq!(wolumin_posix_indeks(t.p(), &[]), None);
     let mut systemowy = |_n: &str| Ok(Some("/dev/x on / (apfs, local)\n".to_owned()));
@@ -483,15 +484,21 @@ fn katalog_aliasow_i_obca_instalacja() {
     assert_eq!(katalog_aliasow(&HashMap::new(), true).unwrap(), None);
     let dom = t.p().join("dom");
     fs::create_dir_all(dom.join(".local").join("bin")).unwrap();
-    assert_eq!(obca_instalacja(&u, Some(&dom), true, &SwiatRdzen).unwrap(), None);
+    assert_eq!(
+        obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen).unwrap(),
+        None
+    );
     fs::write(dom.join(".local").join("bin").join("jarvo"), b"#!/bin/sh\necho obce\n").unwrap();
     assert!(
-        obca_instalacja(&u, Some(&dom), true, &SwiatRdzen)
+        obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen)
             .unwrap()
             .unwrap()
             .contains("innej instalacji")
     );
-    assert_eq!(obca_instalacja(&u, Some(&dom), false, &SwiatRdzen).unwrap(), None);
+    assert_eq!(
+        obca_instalacja(&u, Some(dom.as_path()), false, &SwiatRdzen).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -686,7 +693,7 @@ impl Swiat for SwiatAtrapa {
         Ok(false)
     }
     fn nadzorca_status(&self, _u: &Uklad) -> Result<Value, BladI> {
-        match self.nadzorca.borrow().clone() {
+        match self.nadzorca.borrow().as_ref().cloned() {
             Some(v) => Ok(v),
             None => Err(BladI::Wyjatek {
                 typ: "ImportError".into(),
@@ -1058,7 +1065,7 @@ fn miejsce_bilans_inne_dyski_i_komunikaty() {
     fs::write(u.program.join("current.json"), b"{}").unwrap();
     let tekst2 = komunikat_braku_miejsca(&u, &app, "linux-x64", &brak, &s, true).unwrap();
     assert!(tekst2.contains("Działająca wersja zostaje bez zmian"));
-    let w = Wolumin::z_opcjami("/dev/sdb1", "/media/ola/USB", "exfat", ["rw"]);
+    let w = Wolumin::z_opcjami("/dev/sdb1", "/media/ola/USB", "exfat", vec!["rw".to_owned()]);
     let powod = bez_ochrony(&w, "linux").unwrap();
     let tekst = komunikat_dysku_bez_ochrony(&u, &app, "linux-x64", &w, &powod, &s).unwrap();
     assert!(tekst.contains("Niczego nie zainstalowałem"));
