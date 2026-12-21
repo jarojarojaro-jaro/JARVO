@@ -69,12 +69,11 @@ fn z_preview(klucz: &str, jarvo_dir: &Path) -> Option<Value> {
     let tekst = fs::read_to_string(sciezka).ok()?;
     let info: Value = serde_json::from_str(&tekst).ok()?;
     let mapa = info.as_object()?;
-    if klucz == "url" {
-        if let Some(v) = mapa.get("url_siec") {
-            if prawdziwa(v) {
-                return Some(v.clone());
-            }
-        }
+    if klucz == "url"
+        && let Some(v) = mapa.get("url_siec")
+        && prawdziwa(v)
+    {
+        return Some(v.clone());
     }
     mapa.get(klucz).cloned()
 }
@@ -122,13 +121,7 @@ fn jako_posix(p: &Path) -> String {
 
 /// `link`: adres podglądu pliku albo katalogu (`index.html`). Tylko pliki z dozwolonych katalogów; inaczej
 /// `ValueError` z komunikatem jak w Pythonie.
-pub fn link<E, O>(
-    raw: &str,
-    roots: &O::Roots,
-    now: f64,
-    env: &impl Otoczenie,
-    op: &mut O,
-) -> Result<String, E>
+pub fn link<E, O>(raw: &str, roots: &O::Roots, now: f64, env: &impl Otoczenie, op: &mut O) -> Result<String, E>
 where
     E: BladOperacji,
     O: Operacje<E> + ?Sized,
@@ -218,9 +211,7 @@ mod testy {
         fn zrob(&self) -> Blad {
             match self {
                 BladTest::Komunikat(rodzaj, tekst) => Blad::komunikat(*rodzaj, tekst.clone()),
-                BladTest::Przerwanie => {
-                    Blad::bez_sciezki(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C"))
-                }
+                BladTest::Przerwanie => Blad::bez_sciezki(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C")),
             }
         }
     }
@@ -365,16 +356,10 @@ mod testy {
         );
         for zla in ["[]", "\"x\"", "{nie"] {
             fs::write(&plik, zla).unwrap();
-            assert_eq!(
-                base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(),
-                DOMYSLNY_URL
-            );
+            assert_eq!(base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(), DOMYSLNY_URL);
         }
         fs::remove_file(&plik).unwrap();
-        assert_eq!(
-            base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(),
-            DOMYSLNY_URL
-        );
+        assert_eq!(base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(), DOMYSLNY_URL);
     }
 
     #[test]
@@ -394,10 +379,7 @@ mod testy {
             inne => panic!("zly blad: {inne}"),
         }
         fs::write(&plik, r#"{"url": []}"#).unwrap();
-        assert_eq!(
-            base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(),
-            DOMYSLNY_URL
-        );
+        assert_eq!(base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap(), DOMYSLNY_URL);
         fs::write(&plik, r#"{"url_siec": ["x"], "url": "http://a/"}"#).unwrap();
         let blad = base_url_z(None, "url", DOMYSLNY_URL, &jarvo).unwrap_err();
         assert!(matches!(
@@ -430,11 +412,7 @@ mod testy {
                 format!("safe_path:{}:7", tekst_sciezki(&zlacz(&katalog, "index.html"))),
                 format!("site_root:{}:7", tekst_sciezki(&index)),
                 "links_file".to_owned(),
-                format!(
-                    "link_for:{}:{}:1234.5",
-                    tekst_sciezki(&links),
-                    tekst_sciezki(&root)
-                ),
+                format!("link_for:{}:{}:1234.5", tekst_sciezki(&links), tekst_sciezki(&root)),
                 "jarvo_dir".to_owned(),
             ]
         );
@@ -577,10 +555,7 @@ mod testy {
 
         let mut op = OperacjeTest::nowe(&jarvo, &links, &root);
         op.f = Some(plik.clone());
-        let argv = vec![
-            plik.to_string_lossy().into_owned(),
-            plik.to_string_lossy().into_owned(),
-        ];
+        let argv = vec![plik.to_string_lossy().into_owned(), plik.to_string_lossy().into_owned()];
         let mut wyjscie = Vec::new();
         let kod = main(
             &argv,
@@ -602,10 +577,7 @@ mod testy {
                 (false, format!("{DOMYSLNY_URL}/TOKEN/index.html")),
             ]
         );
-        assert_eq!(
-            op.wywolania.iter().filter(|w| w.as_str() == "roots").count(),
-            1
-        );
+        assert_eq!(op.wywolania.iter().filter(|w| w.as_str() == "roots").count(), 1);
 
         let mut op = OperacjeTest::nowe(&jarvo, &links, &root);
         op.f = Some(plik.clone());
@@ -626,9 +598,11 @@ mod testy {
         assert_eq!(kod, 1);
         assert_eq!(wyjscie[0], (false, format!("{DOMYSLNY_URL}/TOKEN/index.html")));
         assert!(wyjscie[1].0);
-        assert!(wyjscie[1]
-            .1
-            .starts_with(&format!("✗ {zly}: nie istnieje albo leży poza ")));
+        assert!(
+            wyjscie[1]
+                .1
+                .starts_with(&format!("✗ {zly}: nie istnieje albo leży poza "))
+        );
 
         let mut op = OperacjeTest::nowe(&jarvo, &links, &root);
         op.blad_safe = Some(BladTest::Przerwanie);
