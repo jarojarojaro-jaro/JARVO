@@ -2,7 +2,7 @@
 #
 # Każde źródło jest przypięte do konkretnego commita. Aktualizacja = zmiana `rev` w PR
 # (przejrzyj diff upstreamu!). Licencja jest kopiowana razem ze skillem (LICENSE-UPSTREAM).
-# Źródło `hermes` to drzewo Hermesa z obrazu Docker (/opt/hermes), więc jego wersja
+# Źródło `hermes` to drzewo Hermesa z instalacji (`--hermes-src`), więc jego wersja
 # jest zawsze zgodna z wersją uruchomionego Hermesa.
 #
 # `dest` = <kategoria>/<nazwa> w skills/ profilu. Rodziny skilli, które odwołują się do
@@ -21,7 +21,7 @@ sources:
   jarvo:
     type: repo-tree          # skille własne floty wspólne dla kilku agentów: shared/skills w tym repo
     license: MIT
-    notice: "Jarvo. Silnik graf-kodu: codebase-memory-mcp (c) DeusData, MIT, pobierany przy pierwszym użyciu. Izometria: szablon iso-glow (c) April Zhu i iso-figure (c) Tolga Cohce, MIT (assets/iso-glow/LICENSE). Ostrożna przeglądarka: Camoufox (daijro), MPL-2.0, binarka w obrazie Jarvo (infra/Dockerfile), nie w skillu."
+    notice: "Jarvo. Silnik graf-kodu: codebase-memory-mcp (c) DeusData, MIT, pobierany przy pierwszym użyciu. Izometria: szablon iso-glow (c) April Zhu i iso-figure (c) Tolga Cohce, MIT (assets/iso-glow/LICENSE). Ostrożna przeglądarka: Camoufox (daijro), MPL-2.0, pobierana przy pierwszym użyciu (nie w skillu)."
   hermes:
     type: hermes-tree
     license: MIT
@@ -62,8 +62,8 @@ sources:
     rev: e77e783e38eeb738424eb72117abbd2dacdd88af
     license: MIT
     license_file: LICENSE
-    # Skille wołają "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"; obraz Dockera instaluje
-    # ten sam commit do /opt/jarvo/vendor/claude-seo i ustawia CLAUDE_PLUGIN_ROOT.
+    # Skille wołają "${CLAUDE_PLUGIN_ROOT}/scripts/claude-seo"; środowisko ustawia CLAUDE_PLUGIN_ROOT
+    # z katalogu instalacji.
   anthropic-skills:
     type: git
     repo: https://github.com/anthropics/skills
@@ -251,7 +251,7 @@ sources:
     rev: 114ea1d3838fca73b253af45f873b9c4f5f213c8
     license: Apache-2.0
     license_file: LICENSE
-    # silnik detektora (program, wersja z scripts/VERSION) pobiera raz install-fleet.sh do IMPECCABLE_HOME
+    # silnik detektora (program, wersja z scripts/VERSION) pobiera raz instalator do IMPECCABLE_HOME
 
   expo-skills:
     type: git                # oficjalne skille Expo; bez expo-skill-feedback, eas-observe (wysyłka danych do Expo)

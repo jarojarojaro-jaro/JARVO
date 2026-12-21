@@ -6,7 +6,7 @@
     python3 scripts/evals-wyniki.py porownaj <przebieg A> <przebieg B> --agent jarvo-web [--json]
     python3 scripts/evals-wyniki.py porownaj odniesienie <przebieg B> --agent jarvo-web
 
-Katalog wyników (--wyniki): domyślnie /opt/data/jarvo/evals (kopia ze stagingu, czyta ją HQ i przegląd tygodnia),
+Katalog wyników (--wyniki): domyślnie <dane>/jarvo/evals (JARVO_EVAL_RESULTS albo JARVO_DATA_DIR/evals),
 inaczej evals/results w repo. Przebieg to nazwa katalogu <data> albo ścieżka do niego.
 """
 

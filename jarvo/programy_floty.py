@@ -1,9 +1,8 @@
 """Programy floty Jarva w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V01, V05, V11, E05).
 
-W kontenerze jarvo-tts, jarvo-stt i jarvo-klucz to skrypty z infra/bin z shebangiem /opt/jarvo/venv/bin/python,
-a python3 i tesseract są w PATH obrazu. Natywnie Windows nie uruchomi skryptu z shebangiem (WinError 193), a build
-floty wpisuje do poleceń bramy pełną ścieżkę `<program>/bin-floty/jarvo-stt.exe` (HERMES_LOCAL_STT_COMMAND)
-i `jarvo-tts.exe` (tts.providers.matcha.command). Ten moduł to wspólne wejście tych programów:
+Skrypty z infra/bin (jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran) uruchamiane są przez wspólne
+wejście w `<program>/bin-floty`, a build floty wpisuje do poleceń bramy pełną ścieżkę `<program>/bin-floty/jarvo-stt`
+(HERMES_LOCAL_STT_COMMAND) i `jarvo-tts` (tts.providers.matcha.command; na Windows `.exe`):
 
   Windows  instalator pakuje ten plik do koła `jarvo_programy_floty` i instaluje je w venvie narzędzi; uv robi
            z punktów wejścia programy .exe (trampoliny ze ścieżką Pythona venvu), a instalator kopiuje je do
