@@ -5,6 +5,7 @@
 pub mod blad;
 pub mod chrome;
 pub mod manifest;
+pub mod manimgx;
 pub mod otoczenie;
 pub mod przenosne;
 pub mod sciezki;

@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-rdzen"
-description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome, środowisko procesów, Tesseract"
+description = "Logika Jarva bez Pythona: katalogi, przenośne prymitywy plików, manifest narzędzi, Google Chrome, środowisko procesów, Tesseract, ManimGX"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 serde_json.workspace = true
 sha2.workspace = true
+zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
