@@ -20,12 +20,6 @@ use crate::system;
 /// Alias ścieżek w starych rozmowach i projektach.
 pub const ALIAS: &str = "/opt/data";
 
-/// Wzór korzenia z literą dysku: litera, dwukropek, separator albo koniec.
-pub const WZOR_DYSKU: &str = r"^([A-Za-z]):(?:[\\/]|$)";
-
-/// Wzór zapisu Git Bash: `/c/...` albo samo `/c`.
-pub const WZOR_GIT_BASH: &str = r"^/([A-Za-z])(?=/|$)";
-
 /// Klasa separatora ścieżki z literą dysku w wyrażeniu: `\` albo `/`.
 const SEPARATOR_DYSKU: &[u8] = br"[\\/]";
 
@@ -93,7 +87,7 @@ pub fn z_dyskiem(korzen: &OsStr) -> bool {
 }
 
 /// Wyrażenie faktycznego korzenia bez separatora na końcu; None, gdy korzeń to alias.
-pub fn zrodlo(korzen: &OsStr) -> Option<OsString> {
+fn zrodlo(korzen: &OsStr) -> Option<OsString> {
     let s = jako_tekst(korzen);
     let b = system::bajty(&s);
     if b == ALIAS.as_bytes() {
