@@ -428,60 +428,64 @@ mod testy {
         dzieci: *mut *mut Okno,
         n: *mut c_uint,
     ) -> c_int {
-        let mut stan = STAN.with(|s| s.borrow_mut());
-        if stan.blad_drzewa.contains(&okno) {
-            return 0;
-        }
-        let Some(&rodzic_okna) = stan.rodzice.get(&okno) else {
-            return 0;
-        };
-        let root = stan.root;
-        let lista = stan.dzieci.get(&okno).cloned().unwrap_or_default();
-        // SAFETY: wywołujący XQueryTree przekazał wskaźniki na poprawne zmienne wyjściowe.
-        unsafe {
-            *korzen = root;
-            *rodzic = rodzic_okna;
-            *n = lista.len() as c_uint;
-        }
-        if lista.is_empty() {
-            // SAFETY: wywołujący przekazał wskaźnik na wskaźnik dzieci.
-            unsafe {
-                *dzieci = null_mut();
+        STAN.with(|s| {
+            let mut stan = s.borrow_mut();
+            if stan.blad_drzewa.contains(&okno) {
+                return 0;
             }
-        } else {
-            let tablica: Box<[Okno]> = lista.into_boxed_slice();
-            let wskaznik = tablica.as_ptr().cast_mut();
-            stan.alokacje.push(tablica);
-            // SAFETY: wskaźnik wskazuje tablicę `n` okien trzymaną w `stan.alokacje` do końca testu.
+            let Some(&rodzic_okna) = stan.rodzice.get(&okno) else {
+                return 0;
+            };
+            let root = stan.root;
+            let lista = stan.dzieci.get(&okno).cloned().unwrap_or_default();
+            // SAFETY: wywołujący XQueryTree przekazał wskaźniki na poprawne zmienne wyjściowe.
             unsafe {
-                *dzieci = wskaznik;
+                *korzen = root;
+                *rodzic = rodzic_okna;
+                *n = lista.len() as c_uint;
             }
-        }
-        1
+            if lista.is_empty() {
+                // SAFETY: wywołujący przekazał wskaźnik na wskaźnik dzieci.
+                unsafe {
+                    *dzieci = null_mut();
+                }
+            } else {
+                let tablica: Box<[Okno]> = lista.into_boxed_slice();
+                let wskaznik = tablica.as_ptr().cast_mut();
+                stan.alokacje.push(tablica);
+                // SAFETY: wskaźnik wskazuje tablicę `n` okien trzymaną w `stan.alokacje` do końca testu.
+                unsafe {
+                    *dzieci = wskaznik;
+                }
+            }
+            1
+        })
     }
 
     unsafe extern "C" fn atrybuty_okna(_d: *mut c_void, okno: Okno, atrybuty: *mut Atrybuty) -> c_int {
-        let mut stan = STAN.with(|s| s.borrow_mut());
-        if stan.blad_atrybutow.contains(&okno) {
-            return 0;
-        }
-        if stan.blad_w_atrybutach {
-            obsluga_bledu(null_mut(), null_mut());
-        }
-        let map_state = if stan.niewidoczne.contains(&okno) {
-            0
-        } else {
-            MAPA_WIDOCZNE
-        };
-        let override_redirect = i32::from(stan.podreczne.contains(&okno));
-        // SAFETY: wywołujący XGetWindowAttributes przekazał wskaźnik na poprawną strukturę.
-        unsafe {
-            (*atrybuty).width = stan.szerokosc;
-            (*atrybuty).height = stan.wysokosc;
-            (*atrybuty).map_state = map_state;
-            (*atrybuty).override_redirect = override_redirect;
-        }
-        1
+        STAN.with(|s| {
+            let stan = s.borrow_mut();
+            if stan.blad_atrybutow.contains(&okno) {
+                return 0;
+            }
+            if stan.blad_w_atrybutach {
+                obsluga_bledu(null_mut(), null_mut());
+            }
+            let map_state = if stan.niewidoczne.contains(&okno) {
+                0
+            } else {
+                MAPA_WIDOCZNE
+            };
+            let override_redirect = i32::from(stan.podreczne.contains(&okno));
+            // SAFETY: wywołujący XGetWindowAttributes przekazał wskaźnik na poprawną strukturę.
+            unsafe {
+                (*atrybuty).width = stan.szerokosc;
+                (*atrybuty).height = stan.wysokosc;
+                (*atrybuty).map_state = map_state;
+                (*atrybuty).override_redirect = override_redirect;
+            }
+            1
+        })
     }
 
     #[allow(clippy::too_many_arguments)] // sygnatura C XTranslateCoordinates ma 8 argumentów
@@ -495,22 +499,24 @@ mod testy {
         gy: *mut c_int,
         dziecko: *mut Okno,
     ) -> c_int {
-        let mut stan = STAN.with(|s| s.borrow_mut());
-        stan.punkty.push((z, do_okna, x, y));
-        if stan.blad_przetlumaczenia {
-            return 0;
-        }
-        if stan.blad_w_przetlumaczeniu {
-            obsluga_bledu(null_mut(), null_mut());
-        }
-        let okno = stan.w_punkcie.as_ref().map_or(0, |f| f(x, y));
-        // SAFETY: wywołujący XTranslateCoordinates przekazał wskaźniki na poprawne zmienne wyjściowe.
-        unsafe {
-            *gx = 0;
-            *gy = 0;
-            *dziecko = okno;
-        }
-        1
+        STAN.with(|s| {
+            let mut stan = s.borrow_mut();
+            stan.punkty.push((z, do_okna, x, y));
+            if stan.blad_przetlumaczenia {
+                return 0;
+            }
+            if stan.blad_w_przetlumaczeniu {
+                obsluga_bledu(null_mut(), null_mut());
+            }
+            let okno = stan.w_punkcie.as_ref().map_or(0, |f| f(x, y));
+            // SAFETY: wywołujący XTranslateCoordinates przekazał wskaźniki na poprawne zmienne wyjściowe.
+            unsafe {
+                *gx = 0;
+                *gy = 0;
+                *dziecko = okno;
+            }
+            1
+        })
     }
 
     unsafe extern "C" fn zwolnij(wskaznik: *mut c_void) -> c_int {
