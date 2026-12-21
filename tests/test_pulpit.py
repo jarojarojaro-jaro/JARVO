@@ -239,7 +239,7 @@ def test_build_linux_wlacza_pulpit_tylko_z_flaga(tmp_path):
     dane, program = "/home/ola/.local/share/jarvo/dane", "/home/ola/.local/share/jarvo/program"
     env = {"TELEGRAM_OWNER_ID": "1", "TELEGRAM_HQ_CHAT_ID": "-100"}
     for system in ("linux", "windows"):
-        u = build.Uklad(nazwa="natywny", system=system, dane=dane, repo=program + "/app/1", build="/tmp/b",
+        u = build.Uklad(system=system, dane=dane, repo=program + "/app/1", build="/tmp/b",
                         narzedzia=program + "/narzedzia-floty", bin=program + "/bin-floty",
                         py=f"{program}/venvs/n/bin/python", dom="/home/ola",
                         node_modules=program + "/node-floty/node_modules", chrome=program + "/chrome")
