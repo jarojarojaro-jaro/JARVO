@@ -228,7 +228,7 @@ class Sesja:
 
     def __init__(self, w):
         self.__dict__["_core"] = _SesjaCore(w)
-        self._core._ustaw_wrapper(self)
+        getattr(self._core, "_ustaw_wrapper")(self)
 
     def __getattr__(self, name):
         return getattr(self.__dict__["_core"], name)
