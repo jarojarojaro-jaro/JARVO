@@ -10,6 +10,4 @@ if _app and _app not in _sys.path:
     _sys.path.append(_app)
 
 from jarvo.jarvo_rdzen.hq_karty import (ID_RE, NAJWIECEJ, OKNO_SESJI, KROKI_PRZEBIEGU, NOTATKA_MAKS,  # noqa: F401
-                                        PODSUMOWANIE_MAKS, Any, Callable, Iterable, Path, _etap, _json, _ostatni_krok,
-                                        _pliki, _polacz, _przytnij, _sesja_przebiegu, json, poprawne_id, przebieg, re,
-                                        sqlite3, stan_kart)
+                                        PODSUMOWANIE_MAKS, poprawne_id, przebieg, stan_kart)
