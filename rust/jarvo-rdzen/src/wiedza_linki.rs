@@ -12,19 +12,21 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::sync::LazyLock;
+use std::time::Duration;
 
+use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::proces;
+use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
+use crate::fundament::tekst::linie;
 use crate::otoczenie::Otoczenie;
-use crate::przenosne;
 use crate::sciezki::WINDOWS;
 use crate::system;
 
@@ -42,6 +44,14 @@ pub const CZAS_FILMU: u64 = 1500;
 const ZNANE_UWAGA: &str = "Ten link już był. Zacznij odpowiedź od 1–2 zdań przypomnienia z teczki i notatek: co już \
                            ustaliliśmy i na czym stanęło. Potem tylko to, co nowe; nie badaj od nowa tego, co jest w \
                            teczce, i nie zakładaj drugiej teczki ani szkicu.";
+
+const WZOR_STATUSU: &str = r"\*?\*?status:?\*?\*?:?[\s\x{1c}-\x{1f}]*([^\n]+)";
+static STATUS: LazyLock<Regex> = LazyLock::new(|| {
+    RegexBuilder::new(WZOR_STATUSU)
+        .case_insensitive(true)
+        .build()
+        .expect("wzór statusu")
+});
 
 /// Schemat narzędzia `pobierz_link` (opis i parametry dla modelu).
 pub fn schema() -> Value {
@@ -97,96 +107,6 @@ pub fn schema() -> Value {
     Value::Object(schemat)
 }
 
-/// `Path(p).name` z pathlib: ostatni element, `..` zostaje, dla korzenia i `.` puste.
-fn nazwa_path(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if WINDOWS && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
-/// `Path(p).parent` z pathlib: `"."` dla samej nazwy i dla `.`, korzeń dla korzenia.
-pub fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-/// Ścieżka jak `Path(p) / element1 / element2` z pathlib.
-pub fn zlacz_sciezki(p: &Path, elementy: &[&str]) -> PathBuf {
-    zlacz_wiele(p, elementy)
-}
-
-/// Katalog linków w workspace Jarva: `<korzen>/jarvo/workspaces/jarvo/linki`.
-pub fn katalog_linkow(korzen: &Path) -> PathBuf {
-    zlacz_wiele(&zlacz(korzen, "jarvo"), &["workspaces", "jarvo", "linki"])
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
-/// `p.relative_to(przodek)` dla przodka leksykalnego z `(p, *p.parents)`.
-fn wzgledna(p: &Path, przodek: &Path) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(p.as_os_str());
-    let przodek = system::pathlib(przodek.as_os_str());
-    if przodek == Path::new(".") {
-        return Ok(p);
-    }
-    let sep = if WINDOWS { b'\\' } else { b'/' };
-    let bp = system::bajty(p.as_os_str());
-    let ba = system::bajty(przodek.as_os_str());
-    if bp == ba {
-        return Ok(PathBuf::from("."));
-    }
-    if bp.starts_with(ba) {
-        let reszta = &bp[ba.len()..];
-        if ba.last() == Some(&sep) {
-            if !reszta.is_empty() {
-                return Ok(PathBuf::from(system::z_bajtow(reszta.to_vec())));
-            }
-        } else if reszta.first() == Some(&sep) && reszta.len() > 1 {
-            return Ok(PathBuf::from(system::z_bajtow(reszta[1..].to_vec())));
-        }
-    }
-    Err(Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        format!(
-            "{} is not in the subpath of {}",
-            system::repr_napisu(&tekst_sciezki(&p)),
-            system::repr_napisu(&tekst_sciezki(&przodek))
-        ),
-    ))
-}
-
 /// `Path(p).with_suffix("")` z pathlib: usuwa ostatni sufiks (także samą kropkę na końcu nazwy).
 fn bez_rozszerzenia(p: &Path) -> PathBuf {
     let p = system::pathlib(p.as_os_str());
@@ -223,92 +143,70 @@ pub fn korzen(hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Pa
     }
 }
 
-/// Skrypt profilu (wdrożenie) albo z repo (wtyczka uruchomiona z checkoutu, testy).
-pub fn skrypt(here: &Path, hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Option<PathBuf> {
-    skrypt_o_nazwie(here, hermes_home, env, SKRYPT)
+/// Katalog linków w workspace Jarva: `<korzen>/jarvo/workspaces/jarvo/linki`.
+pub fn katalog_linkow(korzen: &Path) -> PathBuf {
+    zlacz_wiele(&zlacz(korzen, "jarvo"), &["workspaces", "jarvo", "linki"])
 }
 
-/// `skrypt` z nazwą skryptu z globalnej stałej modułu (monkeypatch `SKRYPT`).
-pub fn skrypt_o_nazwie(
-    here: &Path,
-    hermes_home: Option<&Path>,
-    env: &HashMap<String, OsString>,
-    nazwa: &str,
-) -> Option<PathBuf> {
+/// Skrypt profilu (wdrożenie) albo z repo (wtyczka uruchomiona z checkoutu, testy).
+pub fn skrypt(here: &Path, hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Option<PathBuf> {
     let mut kandydaci = Vec::new();
     if let Some(h) = hermes_home {
         let h = system::pathlib(h.as_os_str());
-        kandydaci.push(zlacz_wiele(&h, &["scripts", nazwa]));
+        kandydaci.push(zlacz_wiele(&h, &["scripts", SKRYPT]));
     }
     if let Some(repo) = env.zmienna("JARVO_REPO") {
         let repo = system::pathlib(&repo);
-        kandydaci.push(zlacz_wiele(&repo, &["profiles", "jarvo", "scripts", nazwa]));
+        kandydaci.push(zlacz_wiele(&repo, &["profiles", "jarvo", "scripts", SKRYPT]));
     }
     let here = system::pathlib(here.as_os_str());
     let korzen = rodzic_pathlib(&rodzic_pathlib(&here));
-    kandydaci.push(zlacz_wiele(&korzen, &["profiles", "jarvo", "scripts", nazwa]));
+    kandydaci.push(zlacz_wiele(&korzen, &["profiles", "jarvo", "scripts", SKRYPT]));
     kandydaci.into_iter().find(|k| k.is_file())
 }
 
-/// Python venvu narzędzi (`JARVO_TOOLS_PYTHON`) albo interpreter bieżący (`sys.executable`).
-pub fn python_narzedzi(env: &HashMap<String, OsString>, wyjscie: &OsStr) -> OsString {
+/// Python venvu narzędzi (`JARVO_TOOLS_PYTHON`) albo `wyjscie` (`sys.executable`).
+pub fn python_narzedzi(env: &HashMap<String, OsString>, wyjscie: Option<&OsStr>) -> Option<OsString> {
     if let Some(p) = env.zmienna("JARVO_TOOLS_PYTHON") {
         let sciezka = system::pathlib(&p);
         if sciezka.is_file() {
-            return p;
+            return Some(p);
         }
     }
-    wyjscie.to_owned()
-}
-
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn dumps_json(v: &Value, element: &str, klucz: &str) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(_) => tekst_pythona(v),
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            let czesci: Vec<String> = lista.iter().map(|x| dumps_json(x, element, klucz)).collect();
-            format!("[{}]", czesci.join(element))
-        }
-        Value::Object(mapa) => {
-            let czesci: Vec<String> = mapa
-                .iter()
-                .map(|(k, v)| format!("{}{klucz}{}", napis_json(k), dumps_json(v, element, klucz)))
-                .collect();
-            format!("{{{}}}", czesci.join(element))
-        }
-    }
+    wyjscie.map(OsStr::to_os_string)
 }
 
 /// `json.dumps({"error": tekst}, ensure_ascii=False)`.
 pub fn blad(tekst: &str) -> String {
-    format!("{{\"error\": {}}}", napis_json(tekst))
+    blad_wartosc(&Value::String(tekst.to_owned()))
+}
+
+/// `json.dumps({"error": wartosc}, ensure_ascii=False)`.
+pub fn blad_wartosc(wartosc: &Value) -> String {
+    let mut mapa = Map::new();
+    mapa.insert("error".to_owned(), wartosc.clone());
+    dumps(&Value::Object(mapa), false, false, None)
 }
 
 /// `json.dumps(v, ensure_ascii=False, separators=(",", ":"))`.
 pub fn dumps_zwiezly(v: &Value) -> String {
-    dumps_json(v, ",", ":")
+    match v {
+        Value::Array(lista) => {
+            let czesci: Vec<String> = lista.iter().map(dumps_zwiezly).collect();
+            format!("[{}]", czesci.join(","))
+        }
+        Value::Object(mapa) => {
+            let czesci: Vec<String> = mapa
+                .iter()
+                .map(|(klucz, wartosc)| {
+                    let klucz = dumps(&Value::String(klucz.clone()), false, false, None);
+                    format!("{klucz}:{}", dumps_zwiezly(wartosc))
+                })
+                .collect();
+            format!("{{{}}}", czesci.join(","))
+        }
+        inne => dumps(inne, false, false, None),
+    }
 }
 
 /// Adres do porównań: bez schematu, `www.`, zapytania i końcowego `/`; twitter.com = x.com.
@@ -382,112 +280,14 @@ fn posortuj(sciezki: &mut [PathBuf]) {
 
 fn wczytaj_tekst(p: &Path) -> Option<String> {
     let dane = fs::read(p).ok()?;
-    let tekst = String::from_utf8_lossy(&dane).into_owned();
-    Some(przenosne::nowe_linie(&tekst).into_owned())
-}
-
-fn dopasuj_status_po_status(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token4: `:?`
-    if z.get(i) == Some(&':')
-        && let Some(wynik) = dopasuj_status_star5(z, i + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_star5(z, i)
-}
-
-fn dopasuj_status_star5(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token5: `\*?`
-    if z.get(i) == Some(&'*')
-        && let Some(wynik) = dopasuj_status_star6(z, i + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_star6(z, i)
-}
-
-fn dopasuj_status_star6(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token6: `\*?`
-    if z.get(i) == Some(&'*')
-        && let Some(wynik) = dopasuj_status_colon7(z, i + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_colon7(z, i)
-}
-
-fn dopasuj_status_colon7(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token7: `:?`
-    if z.get(i) == Some(&':')
-        && let Some(wynik) = dopasuj_status_spacja(z, i + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_spacja(z, i)
-}
-
-fn dopasuj_status_spacja(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token8: `\s*` zachłannie, z cofaniem; token9: `[^\n]+` zachłannie do końca wiersza
-    let mut koniec = i;
-    while koniec < z.len() && system::py_isspace(z[koniec]) {
-        koniec += 1;
-    }
-    for start in (i..=koniec).rev() {
-        if start >= z.len() || z[start] == '\n' {
-            continue;
-        }
-        let mut kon = start;
-        while kon < z.len() && z[kon] != '\n' {
-            kon += 1;
-        }
-        return Some((start, kon));
-    }
-    None
-}
-
-fn dopasuj_status_lit(z: &[char], i: usize) -> Option<(usize, usize)> {
-    let slowo = ['s', 't', 'a', 't', 'u', 's'];
-    if i + slowo.len() > z.len() {
-        return None;
-    }
-    for (k, &oczekiwany) in slowo.iter().enumerate() {
-        if !z[i + k].eq_ignore_ascii_case(&oczekiwany) {
-            return None;
-        }
-    }
-    dopasuj_status_po_status(z, i + slowo.len())
-}
-
-fn dopasuj_status_star2(z: &[char], i: usize) -> Option<(usize, usize)> {
-    // token2: `\*?`
-    if z.get(i) == Some(&'*')
-        && let Some(wynik) = dopasuj_status_lit(z, i + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_lit(z, i)
-}
-
-fn dopasuj_status_star1(z: &[char], start: usize) -> Option<(usize, usize)> {
-    // token1: `\*?`
-    if z.get(start) == Some(&'*')
-        && let Some(wynik) = dopasuj_status_star2(z, start + 1)
-    {
-        return Some(wynik);
-    }
-    dopasuj_status_star2(z, start)
+    Some(proces::tekst(&dane))
 }
 
 /// `re.search(r"\*?\*?status:?\*?\*?:?\s*([^\n]+)", tekst, re.I)`, grupa 1 bez `" *"` na brzegach.
 pub fn status_z_teczki(tekst: &str) -> Option<String> {
-    let znaki: Vec<char> = tekst.chars().collect();
-    for start in 0..=znaki.len() {
-        if let Some((poczatek, koniec)) = dopasuj_status_star1(&znaki, start) {
-            let trafienie: String = znaki[poczatek..koniec].iter().collect();
-            return Some(trafienie.trim_matches(|z| z == ' ' || z == '*').to_owned());
-        }
-    }
-    None
+    let trafienie = STATUS.captures(tekst)?;
+    let grupa = trafienie.get(1)?;
+    Some(grupa.as_str().trim_matches(|z| z == ' ' || z == '*').to_owned())
 }
 
 /// Linki, które już były: teczki tematów pobocznych (ze statusem) i notatki albo szkice skarbca z tym adresem.
@@ -501,54 +301,30 @@ pub fn znane(urle: &[String], hermes_home: Option<&Path>, env: &HashMap<String, 
         Some(w) => system::pathlib(&w),
         None => zlacz(&korzen_jarva, "knowledge"),
     };
-    znane_z(
-        urle,
-        &misje,
-        &skarbiec,
-        |url| Ok(klucz_linku(url)),
-        |tekst| Ok(status_z_teczki(tekst)),
-    )
-}
-
-/// Linki, które już były, z funkcjami modułu przekazanymi przez wołającego (`_klucz_linku` i status z `re.search`).
-pub fn znane_z<E, K, S>(
-    urle: &[String],
-    misje: &Path,
-    skarbiec: &Path,
-    mut klucz_linku: K,
-    mut status_z_teczki: S,
-) -> Result<Value, E>
-where
-    E: From<Blad>,
-    K: FnMut(&str) -> Result<String, E>,
-    S: FnMut(&str) -> Result<Option<String>, E>,
-{
-    let mut teczki = Vec::new();
-    if let Ok(wpisy) = fs::read_dir(zlacz(misje, "poboczne")) {
+    let mut pliki: Vec<(bool, PathBuf)> = Vec::new();
+    if let Ok(wpisy) = fs::read_dir(zlacz(&misje, "poboczne")) {
+        let mut teczki = Vec::new();
         for wpis in wpisy.flatten() {
             if pasuje_md(&wpis.file_name()) {
                 teczki.push(system::pathlib(wpis.path().as_os_str()));
             }
         }
+        posortuj(&mut teczki);
+        for p in teczki {
+            pliki.push((true, p));
+        }
     }
-    posortuj(&mut teczki);
-
     let mut notatki = Vec::new();
-    zbierz_md_rek(skarbiec, &mut notatki);
+    zbierz_md_rek(&skarbiec, &mut notatki);
     notatki.retain(|p| !wylaczona(p));
     posortuj(&mut notatki);
-
-    let mut pliki: Vec<(bool, PathBuf)> = Vec::new();
-    for p in teczki {
-        pliki.push((true, p));
-    }
     for p in notatki {
         pliki.push((false, p));
     }
 
     let mut wynik = Vec::new();
     for url in urle {
-        let klucz = klucz_linku(url)?;
+        let klucz = klucz_linku(url);
         if klucz.chars().count() < 8 {
             continue;
         }
@@ -562,13 +338,13 @@ where
                 continue;
             }
             if *teczka {
-                let status = status_z_teczki(&tekst)?.unwrap_or_else(|| "?".to_owned());
+                let status = status_z_teczki(&tekst).unwrap_or_else(|| "?".to_owned());
                 let mut wpis = Map::new();
                 wpis.insert("plik".to_owned(), Value::String(tekst_sciezki(p)));
                 wpis.insert("status".to_owned(), Value::String(status));
                 traf_teczki.push(Value::Object(wpis));
             } else if traf_notatki.len() < 5 {
-                let rel = wzgledna(p, skarbiec)?;
+                let rel = wzgledna(p, &skarbiec)?;
                 let rel = bez_rozszerzenia(&rel);
                 traf_notatki.push(Value::String(as_posix(&rel)));
             }
@@ -587,100 +363,12 @@ where
 /// Argumenty wywołania `obsluz` (bez Pythona).
 #[derive(Debug)]
 pub struct Wejscie<'a> {
-    pub linki: Vec<String>,
-    pub wideo: bool,
-    pub transkrypcja: bool,
+    pub args: &'a Value,
     pub here: &'a Path,
     pub hermes_home: Option<&'a Path>,
     pub env: &'a HashMap<String, OsString>,
     pub pelne_env: &'a [(OsString, OsString)],
-    pub wyjscie: &'a OsStr,
-}
-
-/// Zależności wywołania `obsluz`: w Pythonie funkcje i stałe modułu mogą być podmienione (monkeypatch).
-pub trait Zaleznosci {
-    fn skrypt(&mut self, hermes_home: Option<&Path>) -> Result<Option<OsString>, Blad>;
-    fn python_narzedzi(&mut self) -> Result<OsString, Blad>;
-    fn znane(&mut self, urle: &[String], hermes_home: Option<&Path>) -> Result<Value, Blad>;
-
-    fn blad(&mut self, tekst: &str) -> Result<String, Blad> {
-        Ok(blad(tekst))
-    }
-
-    fn nazwa_skryptu(&mut self) -> Result<String, Blad> {
-        Ok(SKRYPT.to_owned())
-    }
-
-    fn max_linkow(&mut self) -> Result<(i64, String), Blad> {
-        Ok((MAX_LINKOW as i64, MAX_LINKOW.to_string()))
-    }
-
-    fn max_wyniku(&mut self) -> Result<i64, Blad> {
-        Ok(MAX_WYNIKU as i64)
-    }
-
-    fn film(&mut self, wideo: bool, transkrypcja: bool) -> Result<bool, Blad> {
-        Ok(wideo || transkrypcja)
-    }
-
-    fn flaga(&mut self, _nazwa: &str, wartosc: bool) -> Result<bool, Blad> {
-        Ok(wartosc)
-    }
-
-    fn skrypt_tekst(&mut self, plik: &OsStr) -> Result<OsString, Blad> {
-        Ok(plik.to_os_string())
-    }
-
-    fn korzen(&mut self, hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Result<PathBuf, Blad> {
-        Ok(korzen(hermes_home, env))
-    }
-
-    fn env_procesu(&mut self, pelne_env: &[(OsString, OsString)]) -> Result<Vec<(OsString, OsString)>, Blad> {
-        Ok(pelne_env.to_vec())
-    }
-
-    fn czas(&mut self, film: bool) -> Result<(Duration, String), Blad> {
-        let czas = if film { CZAS_FILMU } else { CZAS };
-        Ok((Duration::from_secs(czas), czas.to_string()))
-    }
-
-    fn uruchom(
-        &mut self,
-        argv: &[OsString],
-        env: &[(OsString, OsString)],
-        czas: Duration,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<WynikProcesu, BladUruchomienia> {
-        uruchom_proces(argv, env, czas, przerwanie)
-    }
-
-    fn json_loads(&mut self, tekst: &str) -> Result<Option<Value>, Blad> {
-        Ok(serde_json::from_str(tekst).ok())
-    }
-
-    fn json_dumps(&mut self, v: &Value) -> Result<String, Blad> {
-        Ok(dumps_zwiezly(v))
-    }
-}
-
-struct Rdzen<'a> {
-    here: &'a Path,
-    env: &'a HashMap<String, OsString>,
-    wyjscie: &'a OsStr,
-}
-
-impl Zaleznosci for Rdzen<'_> {
-    fn skrypt(&mut self, hermes_home: Option<&Path>) -> Result<Option<OsString>, Blad> {
-        Ok(skrypt(self.here, hermes_home, self.env).map(|p| OsString::from(tekst_sciezki(&p))))
-    }
-
-    fn python_narzedzi(&mut self) -> Result<OsString, Blad> {
-        Ok(python_narzedzi(self.env, self.wyjscie))
-    }
-
-    fn znane(&mut self, urle: &[String], hermes_home: Option<&Path>) -> Result<Value, Blad> {
-        znane(urle, hermes_home, self.env)
-    }
+    pub wyjscie: Option<&'a OsStr>,
 }
 
 /// Walidacja listy linków: gotowy tekst błędu albo None.
@@ -696,7 +384,50 @@ pub fn sprawdz_linki(linki: &[String], max_linkow: usize) -> Option<String> {
     }
 }
 
-/// Wynik procesu skryptu profilu: kod wyjścia i teksty stdout/stderr.
+fn linki_z_mapy(mapa: &Map<String, Value>) -> Result<Vec<String>, Blad> {
+    let Some(surowe) = mapa.get("linki") else {
+        return Ok(Vec::new());
+    };
+    if let Value::String(tekst) = surowe {
+        return Ok(system::py_split(tekst).map(str::to_owned).collect());
+    }
+    if !prawdziwa(surowe) {
+        return Ok(Vec::new());
+    }
+    match surowe {
+        Value::Array(lista) => Ok(lista
+            .iter()
+            .filter_map(|element| {
+                let tekst = system::py_strip(&tekst_pythona(element)).to_owned();
+                (!tekst.is_empty()).then_some(tekst)
+            })
+            .collect()),
+        Value::Object(mapa) => Ok(mapa
+            .keys()
+            .filter_map(|klucz| {
+                let tekst = system::py_strip(klucz).to_owned();
+                (!tekst.is_empty()).then_some(tekst)
+            })
+            .collect()),
+        inne => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("'{}' object is not iterable", typ_pythona(inne)),
+        )),
+    }
+}
+
+fn argumenty(args: &Value) -> Result<Vec<String>, Blad> {
+    match args {
+        Value::Object(mapa) => linki_z_mapy(mapa),
+        inne if !prawdziwa(inne) => Ok(Vec::new()),
+        inne => Err(Blad::komunikat(
+            Rodzaj::BrakAtrybutu,
+            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
+        )),
+    }
+}
+
+/// Wynik zakończonego procesu skryptu profilu.
 #[derive(Debug)]
 pub struct WynikProcesu {
     pub kod: i32,
@@ -704,209 +435,45 @@ pub struct WynikProcesu {
     pub stderr: String,
 }
 
-/// Błąd uruchomienia albo przerwania procesu skryptu profilu.
+/// Wynik uruchomienia: zakończony proces, przekroczony limit albo błąd uruchomienia (OSError).
 #[derive(Debug)]
-pub enum BladUruchomienia {
+pub enum WynikUruchomienia {
+    Zakonczony(WynikProcesu),
     LimitCzasu,
-    Uruchomienie(io::Error),
-    UruchomienieTekst(String),
-    Przerwanie(io::Error),
-    Inny(Blad),
+    BladUruchomienia(io::Error),
 }
 
-fn czytaj_strumien<R: Read>(mut strumien: R) -> io::Result<Vec<u8>> {
-    let mut dane = Vec::new();
-    strumien.read_to_end(&mut dane)?;
-    Ok(dane)
-}
-
-fn zakoncz_proces(proces: &mut Child) {
-    let _ = proces.kill();
-    let _ = proces.wait();
-}
-
-fn kod_wyjscia(status: std::process::ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().map_or(-1, |s| -s)
-    }
-    #[cfg(not(unix))]
-    {
-        -1
-    }
-}
-
-fn dekoduj(bajty: Vec<u8>) -> String {
-    let tekst = String::from_utf8_lossy(&bajty).into_owned();
-    przenosne::nowe_linie(&tekst).into_owned()
-}
-
-/// Uruchamia program z limitem czasu i przerwalnym czekaniem (`przerwanie` woła `py.check_signals()`).
+/// Uruchamia program z limitem czasu i przerwaniem sygnałem; `przerwanie` zwraca błąd przy Ctrl+C.
 pub fn uruchom_proces(
     argv: &[OsString],
     env: &[(OsString, OsString)],
     czas: Duration,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<WynikProcesu, BladUruchomienia> {
+) -> Result<WynikUruchomienia, Blad> {
     let Some(program) = argv.first() else {
-        return Err(BladUruchomienia::Uruchomienie(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "brak programu",
-        )));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak programu"));
     };
     let mut polecenie = Command::new(program);
     polecenie.args(&argv[1..]);
     polecenie.env_clear();
     polecenie.envs(env.iter().map(|(k, v)| (k, v)));
-    polecenie.stdout(Stdio::piped());
-    polecenie.stderr(Stdio::piped());
-    let mut proces = polecenie.spawn().map_err(BladUruchomienia::Uruchomienie)?;
-
-    let (nadawca, odbiorca) = mpsc::channel::<(u8, io::Result<Vec<u8>>)>();
-    let mut watki = Vec::new();
-    if let Some(stdout) = proces.stdout.take() {
-        let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || {
-            let wynik = czytaj_strumien(stdout);
-            let _ = nadawca.send((0u8, wynik));
-        }));
+    let mut sprawdz = || przerwanie().map_err(Blad::bez_sciezki);
+    match proces::wynik(
+        &mut polecenie,
+        czas,
+        proces::ma_konsole(),
+        None,
+        &mut sprawdz,
+        &mut proces::spij,
+    )? {
+        Ok(Some(wynik)) => Ok(WynikUruchomienia::Zakonczony(WynikProcesu {
+            kod: proces::kod(wynik.status),
+            stdout: proces::tekst(&wynik.stdout),
+            stderr: proces::tekst(&wynik.stderr),
+        })),
+        Ok(None) => Ok(WynikUruchomienia::LimitCzasu),
+        Err(e) => Ok(WynikUruchomienia::BladUruchomienia(e)),
     }
-    if let Some(stderr) = proces.stderr.take() {
-        let nadawca = nadawca.clone();
-        watki.push(thread::spawn(move || {
-            let wynik = czytaj_strumien(stderr);
-            let _ = nadawca.send((1u8, wynik));
-        }));
-    }
-    drop(nadawca);
-
-    let poczatek = Instant::now();
-    let mut status: Option<i32> = None;
-    let mut wyjscie: Option<io::Result<Vec<u8>>> = None;
-    let mut bledy: Option<io::Result<Vec<u8>>> = None;
-    let mut przerwanie_blad: Option<io::Error> = None;
-    let mut limit = false;
-    loop {
-        while wyjscie.is_none() || bledy.is_none() {
-            match odbiorca.try_recv() {
-                Ok((0, wynik)) => wyjscie = Some(wynik),
-                Ok((_, wynik)) => bledy = Some(wynik),
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    if wyjscie.is_none() {
-                        wyjscie = Some(Ok(Vec::new()));
-                    }
-                    if bledy.is_none() {
-                        bledy = Some(Ok(Vec::new()));
-                    }
-                    break;
-                }
-            }
-        }
-        if status.is_none() {
-            match proces.try_wait() {
-                Ok(Some(st)) => status = Some(kod_wyjscia(st)),
-                Ok(None) => {}
-                Err(e) => {
-                    zakoncz_proces(&mut proces);
-                    for watek in watki {
-                        let _ = watek.join();
-                    }
-                    return Err(BladUruchomienia::Inny(Blad::bez_sciezki(e)));
-                }
-            }
-        }
-        if status.is_some() && wyjscie.is_some() && bledy.is_some() {
-            break;
-        }
-        if poczatek.elapsed() >= czas {
-            limit = true;
-            break;
-        }
-        if let Err(e) = przerwanie() {
-            przerwanie_blad = Some(e);
-            break;
-        }
-        let pozostalo = czas.saturating_sub(poczatek.elapsed());
-        let czekaj = pozostalo.min(Duration::from_millis(10));
-        if wyjscie.is_none() || bledy.is_none() {
-            match odbiorca.recv_timeout(czekaj) {
-                Ok((0, wynik)) => wyjscie = Some(wynik),
-                Ok((_, wynik)) => bledy = Some(wynik),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if wyjscie.is_none() {
-                        wyjscie = Some(Ok(Vec::new()));
-                    }
-                    if bledy.is_none() {
-                        bledy = Some(Ok(Vec::new()));
-                    }
-                }
-            }
-        } else {
-            thread::sleep(czekaj);
-        }
-    }
-
-    if limit || przerwanie_blad.is_some() {
-        zakoncz_proces(&mut proces);
-        for watek in watki {
-            let _ = watek.join();
-        }
-        if let Some(e) = przerwanie_blad {
-            return Err(BladUruchomienia::Przerwanie(e));
-        }
-        return Err(BladUruchomienia::LimitCzasu);
-    }
-    for watek in watki {
-        let _ = watek.join();
-    }
-    let kod = status.unwrap_or(-1);
-    let wyjscie = match wyjscie {
-        Some(Ok(bajty)) => dekoduj(bajty),
-        Some(Err(e)) => return Err(BladUruchomienia::Inny(Blad::bez_sciezki(e))),
-        None => String::new(),
-    };
-    let bledy = match bledy {
-        Some(Ok(bajty)) => dekoduj(bajty),
-        Some(Err(e)) => return Err(BladUruchomienia::Inny(Blad::bez_sciezki(e))),
-        None => String::new(),
-    };
-    Ok(WynikProcesu {
-        kod,
-        stdout: wyjscie,
-        stderr: bledy,
-    })
-}
-
-fn split_lines_py(s: &str) -> Vec<&str> {
-    let mut wynik = Vec::new();
-    let mut poczatek = 0;
-    let mut iter = s.char_indices().peekable();
-    while let Some((i, z)) = iter.next() {
-        let koniec = matches!(
-            z,
-            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        );
-        if koniec {
-            wynik.push(&s[poczatek..i]);
-            let dlugosc = if z == '\r' && matches!(iter.peek(), Some(&(_, '\n'))) {
-                iter.next();
-                2
-            } else {
-                z.len_utf8()
-            };
-            poczatek = i + dlugosc;
-        }
-    }
-    if poczatek < s.len() {
-        wynik.push(&s[poczatek..]);
-    }
-    wynik
 }
 
 fn skroc_znaki(s: &str, max: usize) -> String {
@@ -946,139 +513,113 @@ fn linki_z_wyniku(wynik: &Value) -> Option<Vec<String>> {
     )
 }
 
-/// Wywołanie narzędzia `pobierz_link` z zależnościami (wiązanie PyO3 podmienia funkcje i stałe modułu).
-pub fn obsluz_z<Z: Zaleznosci>(
-    wejscie: &Wejscie<'_>,
-    z: &mut Z,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, Blad> {
-    if wejscie.linki.is_empty() {
-        return z.blad("Podaj co najmniej jeden link w `linki`.");
+/// Handler narzędzia: walidacja, skrypt w osobnym procesie, zwięzły JSON.
+pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+    let linki = argumenty(wejscie.args)?;
+    if let Some(tekst) = sprawdz_linki(&linki, MAX_LINKOW) {
+        return Ok(tekst);
     }
-    let (max_linkow, max_linkow_tekst) = z.max_linkow()?;
-    if wejscie.linki.len() as i64 > max_linkow {
-        let tekst = format!("Najwyżej {max_linkow_tekst} linków naraz; resztę podaj w kolejnym wywołaniu.");
-        return z.blad(&tekst);
-    }
-    let Some(plik) = z.skrypt(wejscie.hermes_home)? else {
-        let nazwa = z.nazwa_skryptu()?;
-        let tekst = format!("Brak skryptu {nazwa} w profilu: wdrożenie floty jest niepełne (`jarvo update`).");
-        return z.blad(&tekst);
+    let Some(plik) = skrypt(wejscie.here, wejscie.hermes_home, wejscie.env) else {
+        return Ok(blad(&format!(
+            "Brak skryptu {SKRYPT} w profilu: wdrożenie floty jest niepełne (`jarvo update`)."
+        )));
     };
-    let film = z.film(wejscie.wideo, wejscie.transkrypcja)?;
-    let python = z.python_narzedzi()?;
-    let plik_tekst = z.skrypt_tekst(&plik)?;
+    let mapa_args = wejscie.args.as_object();
+    let wideo = mapa_args.and_then(|mapa| mapa.get("wideo")).is_some_and(prawdziwa);
+    let transkrypcja = mapa_args
+        .and_then(|mapa| mapa.get("transkrypcja"))
+        .is_some_and(prawdziwa);
+    let film = wideo || transkrypcja;
+    let python = match python_narzedzi(wejscie.env, wejscie.wyjscie) {
+        Some(p) => p,
+        None => {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                "expected str, bytes or os.PathLike object, not NoneType",
+            ));
+        }
+    };
     let mut argv: Vec<OsString> = Vec::new();
     argv.push(python);
-    argv.push(plik_tekst);
-    for link in &wejscie.linki {
-        argv.push(OsString::from(link));
+    argv.push(OsString::from(tekst_sciezki(&plik)));
+    for link in &linki {
+        argv.push(OsString::from(link.as_str()));
     }
     argv.push(OsString::from("-o"));
-    let korzen_jarva = z.korzen(wejscie.hermes_home, wejscie.env)?;
-    let katalog = katalog_linkow(&korzen_jarva);
+    let katalog = katalog_linkow(&korzen(wejscie.hermes_home, wejscie.env));
     argv.push(OsString::from(tekst_sciezki(&katalog)));
-    if z.flaga("wideo", wejscie.wideo)? {
+    if wideo {
         argv.push(OsString::from("--wideo"));
     }
-    if z.flaga("transkrypcja", wejscie.transkrypcja)? {
+    if transkrypcja {
         argv.push(OsString::from("--transkrypcja"));
     }
-    let pelne_env = z.env_procesu(wejscie.pelne_env)?;
-    let (czas, czas_tekst) = z.czas(film)?;
-    let wynik = match z.uruchom(&argv, &pelne_env, czas, przerwanie) {
-        Ok(wynik) => wynik,
-        Err(BladUruchomienia::LimitCzasu) => {
-            let tekst = format!(
-                "Pobieranie trwało dłużej niż {czas_tekst} s i zostało przerwane; spróbuj bez filmu albo z jednym linkiem."
-            );
-            return z.blad(&tekst);
+    let czas = if film { CZAS_FILMU } else { CZAS };
+    let wyjscie = match uruchom_proces(&argv, wejscie.pelne_env, Duration::from_secs(czas), przerwanie)? {
+        WynikUruchomienia::Zakonczony(wynik) => wynik,
+        WynikUruchomienia::LimitCzasu => {
+            return Ok(blad(&format!(
+                "Pobieranie trwało dłużej niż {czas} s i zostało przerwane; spróbuj bez filmu albo z jednym linkiem."
+            )));
         }
-        Err(BladUruchomienia::Uruchomienie(e)) => {
-            let program = argv.first().map(PathBuf::from).unwrap_or_default();
-            let tekst = Blad::systemu(e, &program).to_string();
-            let nazwa = z.nazwa_skryptu()?;
-            let opis = format!("Nie uruchomię {nazwa}: {tekst}");
-            return z.blad(&opis);
+        WynikUruchomienia::BladUruchomienia(e) => {
+            let tekst = Blad::systemu(e, Path::new(&argv[0])).to_string();
+            return Ok(blad(&format!("Nie uruchomię {SKRYPT}: {tekst}")));
         }
-        Err(BladUruchomienia::UruchomienieTekst(tekst)) => {
-            let nazwa = z.nazwa_skryptu()?;
-            let opis = format!("Nie uruchomię {nazwa}: {tekst}");
-            return z.blad(&opis);
-        }
-        Err(BladUruchomienia::Przerwanie(e)) => return Err(Blad::bez_sciezki(e)),
-        Err(BladUruchomienia::Inny(blad_rdzenia)) => return Err(blad_rdzenia),
     };
-
-    let mut wynik_json: Value = match z.json_loads(&wynik.stdout)? {
-        Some(wartosc) => wartosc,
-        None => {
-            let stderr = system::py_strip(&wynik.stderr);
-            let linie = split_lines_py(stderr);
-            let ogon = linie.last().copied().unwrap_or("brak komunikatu");
-            let nazwa = z.nazwa_skryptu()?;
-            let opis = format!(
-                "{nazwa} nie oddał wyniku (kod {}): {}",
-                wynik.kod,
+    let WynikProcesu { kod, stdout, stderr } = wyjscie;
+    let mut wynik_json: Value = match serde_json::from_str(&stdout) {
+        Ok(wartosc) => wartosc,
+        Err(_) => {
+            let stderr = system::py_strip(&stderr);
+            let wiersze = linie(stderr);
+            let ogon = wiersze.last().copied().unwrap_or("brak komunikatu");
+            return Ok(blad(&format!(
+                "{SKRYPT} nie oddał wyniku (kod {kod}): {}",
                 skroc_znaki(ogon, 300)
-            );
-            return z.blad(&opis);
+            )));
         }
     };
-
     let juz = match linki_z_wyniku(&wynik_json) {
         Some(lista) => {
-            let urle_znane: &[String] = if lista.is_empty() { &wejscie.linki } else { &lista };
-            z.znane(urle_znane, wejscie.hermes_home)
-                .unwrap_or(Value::Array(Vec::new()))
+            let urle: &[String] = if lista.is_empty() { &linki } else { &lista };
+            znane(urle, wejscie.hermes_home, wejscie.env).unwrap_or_else(|_| Value::Array(Vec::new()))
         }
         None => Value::Array(Vec::new()),
     };
-
     if prawdziwa(&juz) {
         wynik_json = match wynik_json {
             Value::Object(mapa) => {
                 let mut nowy = Map::new();
                 nowy.insert("znane".to_owned(), juz);
                 nowy.insert("znane_uwaga".to_owned(), Value::String(ZNANE_UWAGA.to_owned()));
-                for (k, v) in mapa {
-                    nowy.insert(k, v);
+                for (klucz, wartosc) in mapa {
+                    nowy.insert(klucz, wartosc);
                 }
                 Value::Object(nowy)
             }
             inne => inne,
         };
     }
-    let tekst = z.json_dumps(&wynik_json)?;
-    let max_wyniku = z.max_wyniku()?;
-    let dlugosc = tekst.chars().count() as i64;
-    if dlugosc > max_wyniku {
-        let obciete: String = if max_wyniku >= 0 {
-            tekst.chars().take(max_wyniku as usize).collect()
-        } else {
-            let zostaw = (dlugosc + max_wyniku).max(0) as usize;
-            tekst.chars().take(zostaw).collect()
-        };
+    let tekst = dumps_zwiezly(&wynik_json);
+    if tekst.chars().count() > MAX_WYNIKU {
+        let obciete: String = tekst.chars().take(MAX_WYNIKU).collect();
         return Ok(format!("{obciete}…[ucięte: za dużo treści naraz; podaj mniej linków]"));
     }
     Ok(tekst)
 }
 
-/// Handler narzędzia: walidacja, skrypt w osobnym procesie, zwięzły JSON.
-pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
-    let mut z = Rdzen {
-        here: wejscie.here,
-        env: wejscie.env,
-        wyjscie: wejscie.wyjscie,
-    };
-    obsluz_z(wejscie, &mut z, przerwanie)
-}
-
 #[cfg(test)]
 mod testy {
     use std::fs;
+    #[cfg(unix)]
+    use std::time::Instant;
+
+    use serde_json::json;
 
     use super::*;
+    #[cfg(unix)]
+    use crate::przenosne;
     use crate::testowe::Katalog;
 
     fn pary(pary: &[(&str, &str)]) -> HashMap<String, OsString> {
@@ -1088,17 +629,15 @@ mod testy {
     }
 
     fn wejscie<'a>(
-        linki: Vec<String>,
+        args: &'a Value,
         here: &'a Path,
         hermes_home: Option<&'a Path>,
         env: &'a HashMap<String, OsString>,
         pelne_env: &'a [(OsString, OsString)],
-        wyjscie: &'a OsStr,
+        wyjscie: Option<&'a OsStr>,
     ) -> Wejscie<'a> {
         Wejscie {
-            linki,
-            wideo: false,
-            transkrypcja: false,
+            args,
             here,
             hermes_home,
             env,
@@ -1161,19 +700,20 @@ mod testy {
         let p = tekst_sciezki(&plik);
         let env = pary(&[("JARVO_TOOLS_PYTHON", p.as_str())]);
         assert_eq!(
-            python_narzedzi(&env, OsStr::new("/usr/bin/python3")),
-            OsString::from(&p)
+            python_narzedzi(&env, Some(OsStr::new("/usr/bin/python3"))),
+            Some(OsString::from(&p))
         );
         let env2 = pary(&[("JARVO_TOOLS_PYTHON", "/nie/ma/python")]);
         assert_eq!(
-            python_narzedzi(&env2, OsStr::new("/usr/bin/python3")),
-            OsString::from("/usr/bin/python3")
+            python_narzedzi(&env2, Some(OsStr::new("/usr/bin/python3"))),
+            Some(OsString::from("/usr/bin/python3"))
         );
         let env3 = pary(&[("JARVO_TOOLS_PYTHON", "")]);
         assert_eq!(
-            python_narzedzi(&env3, OsStr::new("/usr/bin/python3")),
-            OsString::from("/usr/bin/python3")
+            python_narzedzi(&env3, Some(OsStr::new("/usr/bin/python3"))),
+            Some(OsString::from("/usr/bin/python3"))
         );
+        assert_eq!(python_narzedzi(&env3, None), None);
     }
 
     #[test]
@@ -1283,20 +823,27 @@ mod testy {
     #[test]
     fn obsluz_walidacja_linkow() {
         let t = Katalog::nowy();
-        let here = t.sciezka();
+        let here = t.sciezka().join("wiedza").join("plugin");
         let env = pary(&[]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsStr::new("python");
-        let puste = wejscie(Vec::new(), here, None, &env, &pelne, wyjscie);
+        let puste_args = json!({"linki": []});
+        let puste = wejscie(&puste_args, &here, None, &env, &pelne, Some(wyjscie));
         assert_eq!(
             obsluz(&puste, &mut || Ok(())).unwrap(),
             blad("Podaj co najmniej jeden link w `linki`.")
         );
-        let duzo: Vec<String> = (0..6).map(|i| format!("https://e.pl/{i}")).collect();
-        let za_duzo = wejscie(duzo, here, None, &env, &pelne, wyjscie);
+        let duzo_args = json!({"linki": (0..6).map(|i| format!("https://e.pl/{i}")).collect::<Vec<_>>()});
+        let za_duzo = wejscie(&duzo_args, &here, None, &env, &pelne, Some(wyjscie));
         assert_eq!(
             obsluz(&za_duzo, &mut || Ok(())).unwrap(),
             blad("Najwyżej 5 linków naraz; resztę podaj w kolejnym wywołaniu.")
+        );
+        let napis_args = json!({"linki": "https://a.pl https://b.pl"});
+        let napis = wejscie(&napis_args, &here, None, &env, &pelne, Some(wyjscie));
+        assert_eq!(
+            obsluz(&napis, &mut || Ok(())).unwrap(),
+            blad("Brak skryptu pobierz_link.py w profilu: wdrożenie floty jest niepełne (`jarvo update`).")
         );
     }
 
@@ -1308,14 +855,8 @@ mod testy {
         let env = pary(&[]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsStr::new("python");
-        let w = wejscie(
-            vec!["https://e.pl".to_owned()],
-            &here,
-            Some(&home),
-            &env,
-            &pelne,
-            wyjscie,
-        );
+        let args = json!({"linki": ["https://e.pl"]});
+        let w = wejscie(&args, &here, Some(&home), &env, &pelne, Some(wyjscie));
         assert_eq!(
             obsluz(&w, &mut || Ok(())).unwrap(),
             blad("Brak skryptu pobierz_link.py w profilu: wdrożenie floty jest niepełne (`jarvo update`).")
@@ -1343,14 +884,8 @@ mod testy {
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
-        let w = wejscie(
-            vec!["https://x.com/a/status/1".to_owned()],
-            &here,
-            Some(&home),
-            &env,
-            &pelne,
-            &wyjscie,
-        );
+        let args = json!({"linki": ["https://x.com/a/status/1"]});
+        let w = wejscie(&args, &here, Some(&home), &env, &pelne, Some(&wyjscie));
         let wynik = obsluz(&w, &mut || Ok(())).unwrap();
         assert!(!wynik.contains('\n'));
         let v: Value = serde_json::from_str(&wynik).unwrap();
@@ -1386,14 +921,8 @@ mod testy {
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
-        let w = wejscie(
-            vec!["https://twitter.com/laanlabs/status/21202?s=52".to_owned()],
-            &here,
-            Some(&home),
-            &env,
-            &pelne,
-            &wyjscie,
-        );
+        let args = json!({"linki": ["https://twitter.com/laanlabs/status/21202?s=52"]});
+        let w = wejscie(&args, &here, Some(&home), &env, &pelne, Some(&wyjscie));
         let wynik = obsluz(&w, &mut || Ok(())).unwrap();
         assert!(wynik.starts_with("{\"znane\":"));
         let v: Value = serde_json::from_str(&wynik).unwrap();
@@ -1412,14 +941,8 @@ mod testy {
         let env = pary(&[("JARVO_TOOLS_PYTHON", "/bin/sh")]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = OsString::from("/usr/bin/python3");
-        let w = wejscie(
-            vec!["https://e.pl".to_owned()],
-            &here,
-            Some(&home),
-            &env,
-            &pelne,
-            &wyjscie,
-        );
+        let args = json!({"linki": ["https://e.pl"]});
+        let w = wejscie(&args, &here, Some(&home), &env, &pelne, Some(&wyjscie));
         assert_eq!(
             obsluz(&w, &mut || Ok(())).unwrap(),
             blad("pobierz_link.py nie oddał wyniku (kod 3): Traceback: boom")
@@ -1437,14 +960,8 @@ mod testy {
         let env = pary(&[]);
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wyjscie = t.sciezka().join("nie-ma-programu");
-        let w = wejscie(
-            vec!["https://e.pl".to_owned()],
-            &here,
-            Some(&home),
-            &env,
-            &pelne,
-            wyjscie.as_os_str(),
-        );
+        let args = json!({"linki": ["https://e.pl"]});
+        let w = wejscie(&args, &here, Some(&home), &env, &pelne, Some(wyjscie.as_os_str()));
         let wynik = obsluz(&w, &mut || Ok(())).unwrap();
         let v: Value = serde_json::from_str(&wynik).unwrap();
         let tekst = v["error"].as_str().unwrap();
@@ -1461,7 +978,7 @@ mod testy {
         let env = vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin:/usr/local/bin"))];
         let start = Instant::now();
         let wynik = uruchom_proces(&argv, &env, Duration::from_millis(80), &mut || Ok(()));
-        assert!(matches!(wynik, Err(BladUruchomienia::LimitCzasu)));
+        assert!(matches!(wynik, Ok(WynikUruchomienia::LimitCzasu)));
         assert!(start.elapsed() < Duration::from_secs(2));
 
         let mut liczba = 0;
@@ -1473,7 +990,7 @@ mod testy {
                 Ok(())
             }
         });
-        assert!(matches!(wynik, Err(BladUruchomienia::Przerwanie(_))));
+        assert!(wynik.is_err());
         assert!(liczba >= 2);
     }
 
@@ -1483,7 +1000,7 @@ mod testy {
         let argv = vec![t.sciezka().join("nie-ma").into_os_string()];
         let pelne: Vec<(OsString, OsString)> = Vec::new();
         let wynik = uruchom_proces(&argv, &pelne, Duration::from_secs(1), &mut || Ok(()));
-        assert!(matches!(wynik, Err(BladUruchomienia::Uruchomienie(_))));
+        assert!(matches!(wynik, Ok(WynikUruchomienia::BladUruchomienia(_))));
     }
 
     #[test]
@@ -1499,17 +1016,6 @@ mod testy {
                 .as_os_str(),
         );
         assert_eq!(katalog, oczekiwany);
-        assert_eq!(
-            zlacz_sciezki(baza, &["jarvo", "missions"]),
-            system::pathlib(baza.join("jarvo").join("missions").as_os_str())
-        );
-    }
-
-    #[test]
-    fn rodzic_pathlib_jak_pathlib() {
-        assert_eq!(rodzic_pathlib(Path::new("a/b")), PathBuf::from("a"));
-        assert_eq!(rodzic_pathlib(Path::new("a")), PathBuf::from("."));
-        assert_eq!(rodzic_pathlib(Path::new(".")), PathBuf::from("."));
     }
 
     #[test]
@@ -1518,42 +1024,5 @@ mod testy {
         mapa.insert("a".to_owned(), Value::Number(1.into()));
         mapa.insert("b".to_owned(), Value::String("ż".to_owned()));
         assert_eq!(dumps_zwiezly(&Value::Object(mapa)), "{\"a\":1,\"b\":\"ż\"}");
-    }
-
-    #[test]
-    fn znane_z_uzywa_funkcji_klucza_i_statusu() {
-        let t = Katalog::nowy();
-        let misje = t.sciezka().join("missions");
-        let skarbiec = t.sciezka().join("knowledge");
-        let teczki = misje.join("poboczne");
-        fs::create_dir_all(&teczki).unwrap();
-        fs::write(
-            teczki.join("temat.md"),
-            "- **Status:** otwarty\nhttps://x.com/a/status/12345\n",
-        )
-        .unwrap();
-        let notatki = skarbiec.join("podmioty");
-        fs::create_dir_all(&notatki).unwrap();
-        fs::write(notatki.join("wpis.md"), "https://x.com/a/status/12345").unwrap();
-        let mut klucze = 0;
-        let mut statusy = 0;
-        let wynik = znane_z::<Blad, _, _>(
-            &["https://x.com/a/status/12345".to_owned()],
-            &misje,
-            &skarbiec,
-            |url| {
-                klucze += 1;
-                Ok(klucz_linku(url))
-            },
-            |tekst| {
-                statusy += 1;
-                Ok(status_z_teczki(tekst))
-            },
-        )
-        .unwrap();
-        assert_eq!(klucze, 1);
-        assert_eq!(statusy, 1);
-        assert_eq!(wynik[0]["teczki"][0]["status"], "otwarty");
-        assert_eq!(wynik[0]["notatki"][0], "podmioty/wpis");
     }
 }
