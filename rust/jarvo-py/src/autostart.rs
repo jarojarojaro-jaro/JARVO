@@ -237,7 +237,7 @@ fn _env<'py>(py: Python<'py>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Bound
         _ => py.import("os")?.getattr("environ")?,
     };
     let dykt = py.get_type::<PyDict>().call1((zrodlo,))?;
-    dykt.cast_into::<PyDict>()
+    Ok(dykt.cast_into::<PyDict>()?)
 }
 
 #[pyfunction]
@@ -486,7 +486,7 @@ fn _zadanie<'py>(
 }
 
 #[pyfunction]
-fn _dziala_windows(py: Python<'_>, wykonaj: Py<PyAny>, nazwa: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
+fn _dziala_windows(_py: Python<'_>, wykonaj: Py<PyAny>, nazwa: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
     let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let mut cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     rdzen::dziala_windows::<BladWywolania>(&mut cb, &nazwa).map_err(|e| e.0)
@@ -509,7 +509,7 @@ fn _run_nasz(wartosc: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> PyResult<bool>
 }
 
 #[pyfunction]
-fn _usun_run(py: Python<'_>, u: &Bound<'_, PyAny>, nazwa: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn _usun_run(_py: Python<'_>, u: &Bound<'_, PyAny>, nazwa: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let nazwa = napis_py_do_rdzen(nazwa.str()?.as_any())?;
     let rejestr = RejestrPy {
@@ -708,7 +708,7 @@ fn _bootstrap(
 
 #[pyfunction]
 fn _wylaczony_w_launchd(
-    py: Python<'_>,
+    _py: Python<'_>,
     wykonaj: Py<PyAny>,
     domena: &Bound<'_, PyAny>,
     etykieta: &Bound<'_, PyAny>,
@@ -930,7 +930,7 @@ fn _linux_wlacz<'py>(
 
 #[pyfunction]
 fn _usun_jednostke(
-    py: Python<'_>,
+    _py: Python<'_>,
     wykonaj: Py<PyAny>,
     plik: &Bound<'_, PyAny>,
     nazwa: &Bound<'_, PyAny>,
@@ -984,7 +984,7 @@ fn _cofnij_linux(py: Python<'_>, s: &Bound<'_, PyAny>, wykonaj: Py<PyAny>) -> Py
 }
 
 #[pyfunction]
-fn _linger(py: Python<'_>, wykonaj: Py<PyAny>, kto: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
+fn _linger(_py: Python<'_>, wykonaj: Py<PyAny>, kto: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
     let kto = napis_py_do_rdzen(kto.str()?.as_any())?;
     let mut cb = |a: &[String]| wykonaj_z_py(&wykonaj, a);
     rdzen::linger::<BladWywolania>(&mut cb, &kto).map_err(|e| e.0)
