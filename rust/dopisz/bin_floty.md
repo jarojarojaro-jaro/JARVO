@@ -15,9 +15,7 @@ mod bin_floty;
             Rodzaj::Programy => crate::bin_floty::BladProgramow::new_err(tekst),
 
 ## rust/Cargo.toml
-flate2 = { version = "1.1", default-features = false, features = ["zlib"] }
 
 ## rust/jarvo-rdzen/Cargo.toml
-flate2.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
