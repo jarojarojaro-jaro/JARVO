@@ -32,7 +32,25 @@ impl From<Blad> for BladPy {
     }
 }
 
-impl BladKarty for BladPy {}
+impl BladKarty for BladPy {
+    fn jest_sqlite(&self) -> bool {
+        Python::attach(|py| {
+            let Ok(sys) = py.import("sys") else {
+                return false;
+            };
+            let Ok(moduly) = sys.getattr("modules") else {
+                return false;
+            };
+            let Ok(sqlite3) = moduly.get_item("sqlite3") else {
+                return false;
+            };
+            let Ok(klasa) = sqlite3.getattr("Error") else {
+                return false;
+            };
+            self.0.is_instance(py, &klasa)
+        })
+    }
+}
 
 fn zakoncz<T>(wynik: Result<T, BladPy>, sygnal: Option<PyErr>) -> PyResult<T> {
     match (wynik, sygnal) {
