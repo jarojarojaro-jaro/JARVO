@@ -325,9 +325,8 @@ def test_manimgx_katalog_wyniku_i_cache(tmp_path, monkeypatch):
 
 
 def test_manimgx_znajduje_venv_albo_mowi_co_zrobic(tmp_path, monkeypatch):
-    monkeypatch.setattr(MG, "VENV_KONTENER", tmp_path / "nie-ma")
     monkeypatch.setattr(MG.sys, "argv", [str(tmp_path / "bin-floty" / "manimgx")])
-    with pytest.raises(MG.BladManimgx, match="dodatek `manim`"):
+    with pytest.raises(MG.BladManimgx, match="instalacji natywnej"):
         MG.znajdz({})
     program = tmp_path / "venv" / ("Scripts/manimgx.exe" if WINDOWS else "bin/manimgx")
     program.parent.mkdir(parents=True)
@@ -371,7 +370,6 @@ def test_manimgx_bez_zgody_nie_pobiera_a_za_zgoda_instaluje(tmp_path, monkeypatc
     właściciela przez agenta) instaluje przez przy_uzyciu.venv. Potem argumenty bez zmian, MANIMGX_CACHE_DIR
     w <dane>/jarvo/cache/manimgx, katalog pliku z -o założony przed renderem."""
     u, app = _instalacja(tmp_path)
-    monkeypatch.setattr(MG, "VENV_KONTENER", tmp_path / "nie-ma")
     monkeypatch.setattr(MG.sys, "stdin", io.StringIO(""))                          # bez terminala
     venv = tmp_path / "venvs" / "manimgx-abc"
     zlecone = []
@@ -415,7 +413,6 @@ def test_manimgx_pyta_tylko_w_terminalu_wlasciciela(tmp_path, monkeypatch, capsy
     """Pytanie „Pobrać teraz? [t/N]” tylko w terminalu właściciela; proces floty (agent z terminalem, który może być
     pseudoterminalem) nie dostaje pytania, tylko kod 127 z radą."""
     u, _app = _instalacja(tmp_path)
-    monkeypatch.setattr(MG, "VENV_KONTENER", tmp_path / "nie-ma")
     venv = tmp_path / "venvs" / "manimgx-abc"
     zlecone = []
     monkeypatch.setattr(MG, "przy_uzyciu", lambda env: (_atrapa_przy_uzyciu(venv, zlecone), u))

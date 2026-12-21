@@ -248,15 +248,7 @@ def test_judge_prompt_and_request(monkeypatch):
     assert seen["body"]["model"] == "anthropic/claude-sonnet-5.5" and seen["body"]["temperature"] == 0
 
 
-def test_staging_isolated_on_volumes():
-    """macOS (wolumeny): staging musi nadpisać JARVO_VOL_HERMES, inaczej pracowałby na danych produkcji."""
-    text = (REPO / "scripts/evals-staging.sh").read_text(encoding="utf-8")
-    assert 'export JARVO_VOL_HERMES="$STAGING/hermes"' in text
-    assert "! -name eval-results" in text                   # --reset nie kasuje historii wyników
-    assert Path(REPO / "scripts/evals-wyniki.py").is_file()
-
-
-# ---------- klucz i model w jednorazowym kontenerze (staging, kuźnia) ----------
+# ---------- klucz i model ----------
 
 def test_klucz_sedziego_z_env_hosta(tmp_path):
     """`docker compose run` nie dziedziczy zmiennych hosta: klucz sędziego z .env hosta Hermesa (host.env)."""

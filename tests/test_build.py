@@ -541,8 +541,6 @@ def test_tokeny_kontenera_jak_przed_ukladem_natywnym():
     assert build.sciezki_floty(fleet, build.KONTENER) == KONTENER_TOKENY
     tokeny = build.base_tokens(fleet, jarvo, "/opt/jarvo/build", ENV)
     assert {k: tokeny[k] for k in KONTENER_TOKENY} == KONTENER_TOKENY
-    docker = (fl.REPO_ROOT / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    assert f'HERMES_LOCAL_STT_COMMAND="{build.polecenie_stt(build.KONTENER)}"' in docker
     deny = ["*rm -*r* /opt/data", "*/opt/jarvo/komputer*"]
     assert build.zakazy(deny, fleet, build.KONTENER) is deny
     tts = fl.load_yaml(fl.REPO_ROOT / "profiles/_host/config.yaml")["tts"]["providers"]["matcha"]["command"]

@@ -39,6 +39,7 @@ Element
 EnumKey
 EnumValue
 EspeakFallback
+Event
 Exif
 ExitStack
 FILETIME

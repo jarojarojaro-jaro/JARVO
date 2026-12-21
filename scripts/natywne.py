@@ -23,7 +23,6 @@ import fleetlib as fl  # noqa: E402
 MANIFEST = fl.REPO_ROOT / "vendor" / "natywne.yaml"
 LOCK = fl.REPO_ROOT / "vendor" / "natywne.lock.json"
 ZRODLA = fl.REPO_ROOT / "vendor" / "zrodla.yaml"
-DOCKERFILE = fl.REPO_ROOT / "infra" / "Dockerfile"
 PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64")
 FORMATY = {"zip", "tar.gz", "tar.xz", "tar.bz2", "plik"}
 KIEDY = {"instalacja", "przy-uzyciu", "dodatek"}
@@ -92,10 +91,6 @@ def bledy(dane: dict, zrodla: dict | None = None, repo: Path | None = None) -> l
         wynik.append("natywne.yaml/hermes: brak tagu albo wersji")
     if not isinstance(h.get("dodatki"), list) or not all(isinstance(x, str) for x in h["dodatki"]):
         wynik.append("natywne.yaml/hermes: dodatki to lista nazw extras z pyproject.toml Hermesa")
-    obraz = DOCKERFILE.read_text(encoding="utf-8") if DOCKERFILE.is_file() else ""
-    m = re.search(r"^ARG HERMES_IMAGE=[^:\s]+:([^@\s]+)", obraz, re.M)
-    if m and h.get("tag") and m.group(1) != h["tag"]:
-        wynik.append(f"natywne.yaml/hermes: tag {h['tag']} różni się od obrazu VPS ({m.group(1)} w infra/Dockerfile)")
     narzedzia = dane.get("narzedzia") or {}
     if not isinstance(narzedzia, dict) or not narzedzia:
         wynik.append("natywne.yaml: brak sekcji narzedzia")

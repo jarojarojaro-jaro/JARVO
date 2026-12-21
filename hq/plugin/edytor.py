@@ -2598,7 +2598,7 @@ def stt_bin() -> str | None:
     env = os.environ.get("JARVO_STT_BIN")
     if env:
         return env if Path(env).exists() else None
-    return shutil.which("jarvo-stt") or ("/opt/jarvo/bin/jarvo-stt" if Path("/opt/jarvo/bin/jarvo-stt").exists() else None)
+    return shutil.which("jarvo-stt")
 
 
 def kroje_css(root: Path | None, rodziny: set[str] | None = None) -> str:
@@ -2623,8 +2623,7 @@ def kroje_css(root: Path | None, rodziny: set[str] | None = None) -> str:
 
 
 def tools() -> dict:
-    """ffmpeg, ffprobe i jarvo-stt z PATH procesu: w obrazie /usr/bin i /opt/jarvo/bin, natywnie narzędzia
-    z manifestu (`<program>/narzedzia/ffmpeg/<wersja>/bin`) i bin-floty, które jarvo/srodowisko.py daje panelowi."""
+    """ffmpeg, ffprobe i jarvo-stt z PATH procesu (narzędzia z manifestu i bin-floty z jarvo/srodowisko.py)."""
     return {"ffmpeg": shutil.which("ffmpeg"), "ffprobe": shutil.which("ffprobe"), "stt": stt_bin()}
 
 

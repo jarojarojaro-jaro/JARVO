@@ -41,7 +41,6 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 VENV = "manimgx"                                  # wpis venvy.manimgx w vendor/natywne.yaml
-VENV_KONTENER = Path("/opt/jarvo/venvs/manimgx")
 NAGLOWEK_SH = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze instalacja Jarva, zmiany znikną"
 ARGUMENTY_PYTHONA = ("-I", "-S", "-X", "utf8")   # bez PYTHONPATH, site-packages i katalogu bieżącego; UTF-8 zawsze
 LAUNCHERY = {0x8664: "t64.exe", 0xAA64: "t64-arm.exe"}     # maszyna z nagłówka PE python.exe → launcher distlib
@@ -145,12 +144,10 @@ def znajdz(env: dict, instaluj: bool = False) -> Path:
         kandydaci.append(program_venvu(Path(env["JARVO_MANIMGX_VENV"])))
     if env.get("JARVO_MANIMGX_PYTHON"):
         kandydaci.append(Path(env["JARVO_MANIMGX_PYTHON"]).with_name("manimgx.exe" if WINDOWS else "manimgx"))
-    kandydaci.append(VENV_KONTENER / "bin" / "manimgx")
     for p in kandydaci:
         if p.is_file():
             return p
-    raise BladManimgx("brak ManimGX: w obrazie to dodatek `manim` (JARVO_EXTRAS=\"manim\" w compose/.env, potem "
-                      "deploy.sh --rebuild); w instalacji natywnej instaluje go za zgodą właściciela program manimgx "
+    raise BladManimgx("brak ManimGX: w instalacji natywnej instaluje go za zgodą właściciela program manimgx "
                       "(manimgx --jarvo-zainstaluj)")
 
 

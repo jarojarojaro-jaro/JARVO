@@ -637,12 +637,11 @@ class Flota:
             try:                                       # os.listdir, nie glob: glob nieczytelny katalog przemilcza
                 pliki = [self.sekrety / n for n in sorted(os.listdir(self.sekrety)) if n.endswith(".env")]
             except PermissionError:
-                raise BladFloty(f"{self.sekrety} jest nieczytelny dla tego użytkownika. Na hoście: sudo chgrp -R "
-                                "10000 /srv/jarvo/secrets && sudo chmod 2750 /srv/jarvo/secrets && sudo chmod 640 "
-                                "/srv/jarvo/secrets/*.env") from None
+                raise BladFloty(f"{self.sekrety} jest nieczytelny dla tego użytkownika (sprawdź uprawnienia katalogu "
+                                "i plików .env).") from None
             for f in pliki:
                 if not os.access(f, os.R_OK):
-                    raise BladFloty(f"{f} nieczytelny (uprawnienia): sudo chgrp 10000 {f} && sudo chmod 640 {f}")
+                    raise BladFloty(f"{f} nieczytelny (sprawdź uprawnienia pliku).")
         if os.path.dirname(self.hermes_python) and not Path(self.hermes_python).is_file():
             raise BladFloty(f"Brak Pythona Hermesa {self.hermes_python} (opcja --hermes-python).")
         try:

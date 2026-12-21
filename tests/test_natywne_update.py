@@ -1621,24 +1621,21 @@ def test_panel_natywnie_mowi_co_zrobic_gdy_pomocnik_nie_dziala(tmp_path, monkeyp
     upd.write_text(json.dumps({"state": "idle", "checked_at": time.time() - 3600}), encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
-    for natywnie, oczekiwana in ((True, "jarvo serwis --restart aktualizacje"), (False, "bash scripts/local-up.sh")):
-        if natywnie:
-            monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "j"))
-        else:
-            monkeypatch.delenv("JARVO_ROOT", raising=False)
-        api = load_script("hq/plugin/plugin_api.py", f"jarvo_hq_plugin_api_rada_{natywnie}")
-        monkeypatch.setattr(api, "UPDATE_FILE", upd)
-        monkeypatch.setattr(api, "UPDATE_REQUEST", tmp_path / "update-request")
-        app = FastAPI()
-        app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
-        r = TestClient(app, headers={"X-Jarvo-Request": "1"}).post("/api/plugins/jarvo-hq/update",
-                                                                    json={"action": "update"})
-        assert r.status_code == 503 and r.json()["blad"]["kod"] == "pomocnik"
-        assert oczekiwana in r.json()["blad"]["komunikat"] and r.json()["detail"] == r.json()["blad"]["komunikat"]
-        stan = api._update_state()
-        assert stan["natywnie"] is natywnie and not stan["online"]
-        assert (stan["rada"]["polecenie"] == "jarvo serwis --restart aktualizacje") is natywnie
-        assert not (tmp_path / "update-request").exists()
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "j"))
+    api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_rada")
+    monkeypatch.setattr(api, "UPDATE_FILE", upd)
+    monkeypatch.setattr(api, "UPDATE_REQUEST", tmp_path / "update-request")
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
+    r = TestClient(app, headers={"X-Jarvo-Request": "1"}).post("/api/plugins/jarvo-hq/update",
+                                                                json={"action": "update"})
+    assert r.status_code == 503 and r.json()["blad"]["kod"] == "pomocnik"
+    assert "jarvo serwis --restart aktualizacje" in r.json()["blad"]["komunikat"]
+    assert r.json()["detail"] == r.json()["blad"]["komunikat"]
+    stan = api._update_state()
+    assert not stan["online"]
+    assert stan["rada"]["polecenie"] == "jarvo serwis --restart aktualizacje"
+    assert not (tmp_path / "update-request").exists()
 
 
 def test_test_na_zywo_aktualizacji_gotowy_dla_ci(tmp_path, monkeypatch, capsys):

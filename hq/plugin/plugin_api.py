@@ -336,9 +336,8 @@ async def edit_wyodrebnij(request: Request):
 # ------------------------------------------------------------------ edytor: strona koloru
 # Tor koloru jest jeden (edytor.kolor_*): klatkę po grade, scopes i przybliżenie podglądu liczy panel tym samym
 # łańcuchem co eksport (kolor_lancuch, kolor_scopes_vf, kolor_lut). Pomiar, Auto, dopasowanie ujęć i nauka looku to
-# kolor.py Wideografa wołany Pythonem narzędzi z numpy (natywnie JARVO_TOOLS_PYTHON, w obrazie /opt/jarvo/venv);
+# kolor.py Wideografa wołany Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`);
 # bez niego Auto idzie starą drogą (kolor_z_pomiaru), a pomiar, dopasowanie i nauka są wyłączone z powodem.
-KOLOR_PY_OBRAZ = Path("/opt/jarvo/venv/bin/python")
 KOLOR_AUTO_POLA = ("ekspozycja", "balans", "srodek", "swiatla", "cienie", "gestosc")   # Auto liczy je od nowa
 KOLOR_BOK = (64, 1920)                     # dłuższy bok klatki z serwera: miniatura looku … pełny podgląd
 KOLOR_PAMIEC = 48 * 2**20                  # bajtów klatek i scopes w pamięci podręcznej (po kluczu grade'u, pliku i chwili)
@@ -444,7 +443,7 @@ async def _kolor_narzedzia() -> tuple[str, Path] | str:
     skrypt = _wideo_skrypt("kolor.py")
     if skrypt is None:
         return "brak kolor.py (profil Wideografa nie jest zainstalowany)"
-    py = os.environ.get("JARVO_TOOLS_PYTHON") or (str(KOLOR_PY_OBRAZ) if KOLOR_PY_OBRAZ.is_file() else sys.executable)
+    py = os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable
     if py not in _kolor_numpy:
         try:
             code, _ = await _proc(py, "-c", "import numpy", timeout=60)
@@ -2076,11 +2075,8 @@ except Exception as _exc:
 
 
 # ------------------------------------------------------ „Pokaż w folderze”
-# Natywnie (W13) folder otwiera sam dashboard: Eksplorator z zaznaczonym plikiem (Windows), Finder (`open -R`, macOS),
+# Folder otwiera sam dashboard: Eksplorator z zaznaczonym plikiem (Windows), Finder (`open -R`, macOS),
 # menedżer plików z katalogiem (`xdg-open`, Linux z pulpitem); ścieżka po safe_path, program bez powłoki.
-# W kontenerze otwiera go pomocnik na hoście (scripts/updater.py), bo tylko on ma explorer.exe (WSL): dashboard
-# zostawia prośbę z samą ścieżką pliku, a pomocnik sprawdza ją jeszcze raz po swojej stronie.
-REVEAL_REQUEST = core.JARVO_DIR / "state" / "reveal-request"
 
 
 def _otworz_folder(polecenie: list[str] | str) -> None:
@@ -2100,36 +2096,25 @@ async def reveal(request: Request):
     p = core.safe_path(str(body.get("path") or ""), ROOTS)
     if p is None:
         raise HTTPException(404, "Plik poza katalogami floty albo nie istnieje")
-    if NATYWNIE:
-        polecenie = core.polecenie_folderu(p)
-        if polecenie is None:
-            raise HTTPException(503, "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz "
-                                     "skopiować.")
-        try:
-            await asyncio.to_thread(_otworz_folder, polecenie)
-        except OSError as exc:
-            raise HTTPException(503, f"Nie udało się otworzyć folderu ({exc.__class__.__name__}). Ścieżkę możesz "
-                                     "skopiować.") from None
-        return JSONResponse({"ok": True}, status_code=202)
-    host = _update_state()
-    if not host.get("online") or not (host.get("host") or {}).get("explorer"):
-        raise HTTPException(503, "Otwieranie folderu działa w lokalnej instalacji (WSL) z uruchomionym "
-                                 "scripts/local-up.sh. Ścieżkę możesz skopiować.")
-    REVEAL_REQUEST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = REVEAL_REQUEST.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"path": str(p), "at": time.time()}), encoding="utf-8")
-    tmp.replace(REVEAL_REQUEST)
+    polecenie = core.polecenie_folderu(p)
+    if polecenie is None:
+        raise HTTPException(503, "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz "
+                                 "skopiować.")
+    try:
+        await asyncio.to_thread(_otworz_folder, polecenie)
+    except OSError as exc:
+        raise HTTPException(503, f"Nie udało się otworzyć folderu ({exc.__class__.__name__}). Ścieżkę możesz "
+                                 "skopiować.") from None
     return JSONResponse({"ok": True}, status_code=202)
 
 
 @router.get("/host")
 async def host_info():
-    """Co umie host: otwieranie folderów (natywnie sam dashboard, w kontenerze pomocnik w WSL), ścieżka danych po
-    stronie Windows, port podglądu, korzeń danych (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki
-    floty w tekście, 07-sciezki.js)."""
+    """Co umie host: otwieranie folderów, ścieżka danych po stronie Windows, port podglądu, korzeń danych
+    (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki floty w tekście, 07-sciezki.js)."""
     st = _update_state()
     h = st.get("host") or {}
-    folder = core.polecenie_folderu(HOME) is not None if NATYWNIE else bool(st.get("online") and h.get("explorer"))
+    folder = core.polecenie_folderu(HOME) is not None
     return {"explorer": folder, "data_win": h.get("data_win"),
             "data_host": h.get("data_host"), "preview": bool(getattr(_preview, "server", None)),
             "preview_port": _port_podgladu(), "katalog_danych": sciezki.jako_tekst(HOME)}
@@ -2436,22 +2421,19 @@ async def diag_profil(sekundy: float = 10.0):
 
 
 # ----------------------------------------------------------------------------- aktualizacje
-# Stan pisze pomocnik aktualizacji: w kontenerze proces na hoście (scripts/updater.py), natywnie usługa `aktualizacje`
-# nadzorcy Jarva (`jarvo update --pomocnik`, jarvo/aktualizacja.py). Dashboard może tylko poprosić o sprawdzenie albo
-# aktualizację tej samej gałęzi (plik update-request); poleceń nie wykonuje.
+# Stan pisze pomocnik aktualizacji: usługa `aktualizacje` nadzorcy Jarva (`jarvo update --pomocnik`,
+# jarvo/aktualizacja.py). Dashboard może tylko poprosić o sprawdzenie albo aktualizację tej samej gałęzi
+# (plik update-request); poleceń nie wykonuje.
 UPDATE_FILE = core.JARVO_DIR / "state" / "update.json"
 UPDATE_REQUEST = core.JARVO_DIR / "state" / "update-request"
 UPDATER_STALE = 5 * 60  # pomocnik daje znać co minutę (puls); dłuższa cisza = nie działa
-# co zrobić, gdy pomocnik nie działa: natywnie to usługa nadzorcy, w kontenerze proces hosta (docs/RUNBOOK.md)
-RADA_POMOCNIKA = {
-    True: ("Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva "
-           "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
-           "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo "
-           "service is stopped: jarvo up). You can also update with: jarvo update.",
-           "jarvo serwis --restart aktualizacje"),
-    False: ("Pomocnik aktualizacji nie działa. Lokalnie: bash scripts/local-up.sh, na serwerze: sudo systemctl start "
-            "jarvo-updater.", "The update helper is not running.", "sudo systemctl start jarvo-updater"),
-}
+RADA_POMOCNIKA = (
+    "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva "
+    "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
+    "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo "
+    "service is stopped: jarvo up). You can also update with: jarvo update.",
+    "jarvo serwis --restart aktualizacje",
+)
 PRACA_FILE = core.JARVO_DIR / "state" / "praca.json"
 PRACA_STALE = 2 * 60     # silnik odświeża praca.json co minutę
 
@@ -2494,8 +2476,7 @@ def _update_state() -> dict:
             state["state"] = "stalled"
     state["natywnie"] = NATYWNIE
     if not state.get("online"):
-        # natywnie (usługa nadzorcy) inna rada niż w kontenerze; front może pokazać `rada.polecenie` do skopiowania
-        pl, en, polecenie = RADA_POMOCNIKA[NATYWNIE]
+        pl, en, polecenie = RADA_POMOCNIKA
         state["rada"] = {"komunikat": pl, "komunikat_en": en, "polecenie": polecenie}
     state["praca"] = _praca()
     state["po_pracy"] = _po_pracy()
@@ -2536,7 +2517,7 @@ async def update_request(request: Request):
         return JSONResponse({"ok": True, "action": action}, status_code=200)
     state = await asyncio.to_thread(_update_state)
     if not state.get("online"):
-        pl, en, _polecenie = RADA_POMOCNIKA[NATYWNIE]
+        pl, en, _polecenie = RADA_POMOCNIKA
         return _blad_update(503, "pomocnik", pl, en)
     if state.get("state") == "updating":
         return _blad_update(409, "trwa", "Aktualizacja już trwa.", "An update is already running.")

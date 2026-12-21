@@ -689,31 +689,6 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
     assert r.status_code == 202 and "gdy" not in r.json() and req.read_text() == "update"
 
 
-# scripts/updater.py to pomocnik hosta instalacji z Dockerem (deploy.sh w bashu, grupa procesów): kod tylko kontenerowy
-@pytest.mark.posix_only
-def test_updater_heartbeat_and_timeout(tmp_path, monkeypatch):
-    up = load_script("scripts/updater.py", "jarvo_updater_test")
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "deploy.sh").write_text("echo start; sleep 30; echo koniec\n")
-    writes = []
-    monkeypatch.setattr(up, "ROOT", tmp_path)
-    monkeypatch.setattr(up, "put_state", lambda s: writes.append(dict(s)) or True)
-    monkeypatch.setattr(up, "check", lambda s: dict(s))
-    monkeypatch.setattr(up, "UPDATE_TIMEOUT", 1)
-    real_event = up.threading.Event
-    class Fast(real_event):
-        def wait(self, timeout=None):
-            return super().wait(min(timeout or 0, 0.3))
-    monkeypatch.setattr(up.threading, "Event", Fast)
-    args = type("A", (), {"compose": None, "build": None})()
-    t0 = __import__("time").time()
-    final = up.update(args, {"state": "idle"})
-    assert __import__("time").time() - t0 < 15                 # zawieszony deploy przerwany
-    assert final["state"] == "failed" and "Przerwano" in final["log"]
-    assert any(w.get("beat") for w in writes)                    # znak życia bez nowych linii logu
-    assert writes[-1]["state"] == "failed"                       # ostatni zapis to wynik, nie „updating”
-
-
 # ------------------------------------------------------------ instalacja natywna: panel (docs/NATYWNIE.md E6)
 
 def test_nazwa_pliku_z_przegladarki_bez_nazw_urzadzen_i_w_nfc():
@@ -882,7 +857,6 @@ def test_pokaz_w_folderze_natywnie_z_dashboardu(api_natywnie, monkeypatch):
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})
     assert r.status_code == 202 and otwarte == [["menedzer", str(plik.resolve())]]
     assert k.post("/api/plugins/jarvo-hq/reveal", json={"path": str(dane / "config.yaml")}).status_code == 404
-    assert not api.REVEAL_REQUEST.exists()                    # bez prośby do pomocnika hosta
     monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: None)
     assert k.get("/api/plugins/jarvo-hq/host").json()["explorer"] is False
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})
