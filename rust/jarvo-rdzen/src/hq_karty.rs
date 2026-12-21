@@ -1163,6 +1163,108 @@ mod testy {
     }
 
     #[test]
+    fn blad_danych_pozniejszego_zadania_zachowuje_prefiks() {
+        let tk = Katalog::nowy();
+        let db = tk.sciezka().join("kanban.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, assignee TEXT, status TEXT NOT NULL,
+                created_at INTEGER, started_at INTEGER, completed_at INTEGER, last_heartbeat_at INTEGER,
+                current_run_id INTEGER, result TEXT);
+            CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
+                ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
+            CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, run_id INTEGER, kind TEXT,
+                payload TEXT, created_at INTEGER);",
+        )
+        .unwrap();
+        for (id, status) in [
+            ("t_00000aaa", "blocked"),
+            ("t_00000bbb", "ready"),
+            ("t_00000ccc", "ready"),
+        ] {
+            conn.execute(
+                "INSERT INTO tasks VALUES (?, ?, 'jarvo', ?, ?, NULL, NULL, NULL, NULL, NULL)",
+                params![id, id, status, T0],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO task_runs VALUES (1, 't_00000aaa', 'jarvo', 'running', ?, NULL, NULL, 'ok', NULL)",
+            params![T0],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_events (task_id, run_id, kind, payload, created_at) VALUES ('t_00000bbb', NULL, 'heartbeat', CAST(x'80' AS TEXT), 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_runs VALUES (2, 't_00000ccc', 'jarvo', 'running', ?, NULL, NULL, 'ok', CAST(x'80' AS TEXT))",
+            params![T0],
+        )
+        .unwrap();
+        drop(conn);
+        let mut state_db = |_: &str| -> Result<Option<PathBuf>, Blad> { Ok(None) };
+        let mut etykieta = |_: &Value, _: Option<&Value>| -> Result<Map<String, Value>, Blad> { Ok(Map::new()) };
+        let mut utajnij = |t: &str| -> Result<Value, Blad> { Ok(json!(t)) };
+        let mut zrodla = StanZrodla {
+            recenzent: Some("jarvo"),
+            state_db: &mut state_db,
+            etykieta: &mut etykieta,
+            utajnij: &mut utajnij,
+        };
+        let przez_zdarzenie = stan_kart::<Blad>(
+            &db,
+            &["t_00000aaa".to_owned(), "t_00000bbb".to_owned()],
+            &mut zrodla,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(przez_zdarzenie.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_00000aaa"]);
+        let przez_uruchomienie = stan_kart::<Blad>(
+            &db,
+            &["t_00000aaa".to_owned(), "t_00000ccc".to_owned()],
+            &mut zrodla,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(przez_uruchomienie.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_00000aaa"]);
+    }
+
+    #[test]
+    fn przebieg_nie_lapie_bledu_callbacku() {
+        let tk = Katalog::nowy();
+        let db = tk.sciezka().join("kanban.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT);
+            CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, status TEXT, started_at INTEGER,
+                ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);",
+        )
+        .unwrap();
+        conn.execute("INSERT INTO tasks VALUES ('t_abcd', 'Tytuł')", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO task_runs VALUES (1, 't_abcd', 'jarvo-web', 'done', 10, 20, 'completed', 'ok', NULL)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let mut state_db = |_: &str| -> Result<Option<PathBuf>, BladSqlite> { Err(BladSqlite) };
+        let mut wiadomosci = |_: &Path, _: &str| -> Result<Value, BladSqlite> { Ok(Value::Array(Vec::new())) };
+        let mut aktywnosc = |_: &Value| -> Result<Value, BladSqlite> { Ok(Value::Array(Vec::new())) };
+        let mut utajnij = |t: &str| -> Result<Value, BladSqlite> { Ok(json!(t)) };
+        let mut zrodla = PrzebiegZrodla {
+            recenzent: None,
+            state_db: &mut state_db,
+            wiadomosci: &mut wiadomosci,
+            aktywnosc: &mut aktywnosc,
+            utajnij: &mut utajnij,
+        };
+        assert!(matches!(przebieg::<BladSqlite>(&db, "t_abcd", &mut zrodla, &mut || Ok(())), Err(BladSqlite)));
+    }
+
+    #[test]
     fn czekanie_jest_przerywalne() {
         let mut licznik = 0;
         let wynik = sql_z_ponowieniem(
