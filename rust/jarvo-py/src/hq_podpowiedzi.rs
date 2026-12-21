@@ -224,6 +224,11 @@ impl Nawyki {
         self.zegar.clone_ref(py)
     }
 
+    #[setter(zegar)]
+    fn ustaw_zegar(&mut self, wartosc: Py<PyAny>) {
+        self.zegar = wartosc;
+    }
+
     #[getter]
     fn _gotowa(&self) -> bool {
         self.rdzen.gotowa()
