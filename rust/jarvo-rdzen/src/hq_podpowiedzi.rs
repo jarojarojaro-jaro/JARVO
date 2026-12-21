@@ -775,10 +775,7 @@ impl Nawyki {
             if wy.klikniecia == 0 && wy.odrzucenia >= 3 {
                 continue;
             }
-            if wy.klikniecia == 0
-                && wy.odrzucenia >= 2
-                && teraz - wy.ostatnie_odrzucenie < USPIENIE_S
-            {
+            if wy.klikniecia == 0 && wy.odrzucenia >= 2 && teraz - wy.ostatnie_odrzucenie < USPIENIE_S {
                 continue;
             }
             kandydaci.push((-zaokraglij(wy.wynik, 9), i, st, wy));
@@ -833,10 +830,7 @@ impl Nawyki {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<bool, BladPodpowiedzi> {
         if !rodzaj_znany(rodzaj) {
-            return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                rodzaj,
-            )));
+            return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, rodzaj)));
         }
         let teraz = (zegar)()?;
         self.schemat(&mut *zegar, &mut *przerwanie)?;
@@ -860,9 +854,8 @@ impl Nawyki {
                     )
                     .optional()?;
                 if w.is_none() {
-                    let st = starter_po_id(pid).ok_or_else(|| {
-                        BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieznana, pid))
-                    })?;
+                    let st = starter_po_id(pid)
+                        .ok_or_else(|| BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieznana, pid)))?;
                     conn.execute(
                         "INSERT OR IGNORE INTO podpowiedzi (id, typ, regula, miejsce, tytul, powod, agent, \
                          prompt, generator_wersja, utworzona_at) \
@@ -893,10 +886,7 @@ impl Nawyki {
                         .optional()?;
                 }
                 let w = w.ok_or_else(|| {
-                    BladPodpowiedzi::Rdzen(Blad::komunikat(
-                        Rodzaj::Nieosiagalne,
-                        "brak wiersza podpowiedzi",
-                    ))
+                    BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::Nieosiagalne, "brak wiersza podpowiedzi"))
                 })?;
                 let nowa = conn.execute(
                     "INSERT OR IGNORE INTO reakcje (podpowiedz_id, rodzaj, ts, klucz, dane) \
@@ -909,10 +899,7 @@ impl Nawyki {
                          VALUES (?, ?, '', ?)",
                         params![w.2, w.1, teraz],
                     )?;
-                    conn.execute(
-                        "UPDATE podpowiedzi SET stan = 'zakazana' WHERE id = ?",
-                        params![pid],
-                    )?;
+                    conn.execute("UPDATE podpowiedzi SET stan = 'zakazana' WHERE id = ?", params![pid])?;
                 }
                 conn.execute_batch("COMMIT")?;
                 Ok(nowa)
