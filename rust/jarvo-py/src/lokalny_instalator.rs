@@ -16,11 +16,11 @@ use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyException, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyBytes, PyCFunction, PyDict, PyList, PyModule, PyString, PyTuple, PyType};
-use serde_json::{Map, Value};
+use pyo3::types::{PyBytes, PyCFunction, PyDict, PyList, PyModule, PyTuple, PyType};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Instalacja lokalnego modelu jednym kliknięciem (`jarvo local-ai zainstaluj` i panel Jarva): \
                         wykrywanie sprzętu, dobór modelu i okna, plany GGUF i MLX z manifestu i Hugging Face, \
@@ -167,55 +167,6 @@ fn str_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
 }
 
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(str_py(obj)?))
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(str_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    slownik_z_dict(d.cast::<PyDict>()?)
-}
-
 fn opcjonalny_slownik(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obj {
         Some(o) if !o.is_none() => Ok(Some(slownik_py(o)?)),
@@ -248,6 +199,21 @@ fn zapisz_blad(blad: &Arc<Mutex<Option<PyErr>>>, e: PyErr) {
 fn lista_value_py<'py>(py: Python<'py>, lista: &[Value]) -> PyResult<Bound<'py, PyList>> {
     let elems: Vec<Bound<'py, PyAny>> = lista.iter().map(|x| z_json(py, x)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elems)
+}
+
+/// Wynik instalacji z `restart` z `local_ai.wlacz` z powrotem jako krotka Pythona, jak w oryginale.
+fn z_json_z_krotka_restart<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
+    let obj = z_json(py, v)?;
+    if let Ok(d) = obj.cast::<PyDict>() {
+        if let Ok(restart) = d.get_item("restart") {
+            if let Ok(lista) = restart.cast::<PyList>() {
+                let elems: Vec<Bound<'py, PyAny>> = lista.iter().collect();
+                let krotka = PyTuple::new(py, elems)?;
+                d.set_item("restart", krotka)?;
+            }
+        }
+    }
+    Ok(obj)
 }
 
 fn sprzet_z(obiekt: &Bound<'_, PyAny>) -> PyResult<Sprzet> {
@@ -321,7 +287,7 @@ struct SwiatPy {
     pobierz_json_py: Option<Py<PyAny>>,
     log_py: Py<PyAny>,
     blad: Arc<Mutex<Option<PyErr>>>,
-    krok_prefillu: i64,
+    krok_prefillu: Option<i64>,
 }
 
 impl SwiatPy {
@@ -343,17 +309,12 @@ impl SwiatPy {
             Some(o) if !o.is_none() => o.clone().unbind(),
             _ => noop_log(py),
         };
-        let krok_prefillu = py
-            .import("jarvo.mlx_serwer")
-            .and_then(|m| m.getattr("KROK_PREFILLU"))
-            .and_then(|x| x.extract::<i64>())
-            .unwrap_or(256);
         SwiatPy {
             u_obj,
             pobierz_json_py,
             log_py,
             blad: Arc::new(Mutex::new(None)),
-            krok_prefillu,
+            krok_prefillu: None,
         }
     }
 
@@ -782,8 +743,6 @@ impl Swiat for SwiatPy {
         let wynik = Python::attach(|py| -> PyResult<Result<ProcesPy, BladUruchomienia>> {
             let subprocess = py.import("subprocess")?;
             let open = py.import("builtins")?.getattr("open")?;
-            let log_py = sciezka_py(py, &opis.log_plik)?;
-            let uchwyt = open.call1((log_py, "ab"))?;
             let kw = PyDict::new(py);
             kw.set_item("cwd", opis.katalog.to_string_lossy().into_owned())?;
             let env = PyDict::new(py);
@@ -792,15 +751,22 @@ impl Swiat for SwiatPy {
             }
             kw.set_item("env", env)?;
             kw.set_item("stdin", subprocess.getattr("DEVNULL")?)?;
-            kw.set_item("stdout", &uchwyt)?;
-            kw.set_item("stderr", &uchwyt)?;
             if let Some(cf) = opis.creationflags {
                 kw.set_item("creationflags", cf)?;
             } else if opis.start_new_session {
                 kw.set_item("start_new_session", true)?;
             }
             let argv = PyList::new(py, opis.argv.iter().map(|s| s.as_str()))?;
-            let wynik = subprocess.getattr("Popen")?.call((argv,), Some(&kw));
+            let log_py = sciezka_py(py, &opis.log_plik)?;
+            let uchwyt = open.call1((log_py, "ab"))?;
+            let przygotowanie = kw.set_item("stdout", &uchwyt).and_then(|_| kw.set_item("stderr", &uchwyt));
+            let wynik = match przygotowanie {
+                Ok(()) => match subprocess.getattr("Popen") {
+                    Ok(popen) => popen.call((argv,), Some(&kw)),
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(e),
+            };
             let _ = uchwyt.call_method0("close");
             match wynik {
                 Ok(obj) => Ok(Ok(ProcesPy {
@@ -842,17 +808,26 @@ impl Swiat for SwiatPy {
 
     fn domyslna_sciezka_mlx(&mut self) -> PathBuf {
         Python::attach(|py| -> PyResult<PathBuf> {
-            let jarvo = py.import("jarvo")?;
-            let plik: String = jarvo.getattr("__file__")?.extract()?;
-            let p = PathBuf::from(plik);
-            let p = p.parent().unwrap_or(Path::new("")).join("mlx_serwer.py");
+            let modul = py.import("jarvo.mlx_serwer")?;
+            let plik: String = modul.getattr("__file__")?.extract()?;
+            let p = jarvo_rdzen::fundament::sciezka::rodzic_pathlib(Path::new(&plik)).join("mlx_serwer.py");
             Ok(jarvo_rdzen::system::realpath(p.as_os_str()).unwrap_or(p))
         })
         .unwrap_or_else(|_| PathBuf::from("mlx_serwer.py"))
     }
 
     fn mlx_krok_prefillu(&mut self) -> i64 {
-        self.krok_prefillu
+        if let Some(krok) = self.krok_prefillu {
+            return krok;
+        }
+        let krok = Python::attach(|py| {
+            py.import("jarvo.mlx_serwer")
+                .and_then(|m| m.getattr("KROK_PREFILLU"))
+                .and_then(|x| x.extract::<i64>())
+                .unwrap_or(256)
+        });
+        self.krok_prefillu = Some(krok);
+        krok
     }
 
     fn http_get_json(
@@ -2947,7 +2922,7 @@ fn _zainstaluj_mlx(
             przerwanie,
         )
     })?;
-    Ok(z_json(py, &wynik)?.unbind())
+    Ok(z_json_z_krotka_restart(py, &wynik)?.unbind())
 }
 
 #[pyfunction]
@@ -2999,7 +2974,7 @@ fn zainstaluj<'py>(
             przerwanie,
         )
     })?;
-    z_json(py, &wynik)
+    z_json_z_krotka_restart(py, &wynik)
 }
 
 #[pyfunction]
