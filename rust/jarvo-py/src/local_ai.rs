@@ -729,7 +729,6 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
 
 /// Wypełnia podmoduł `local_ai`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let py = m.py();
     m.add("PLIK", rdzen::PLIK)?;
     m.add("KLUCZ", rdzen::KLUCZ)?;
     m.add("NAZWA", rdzen::NAZWA)?;
