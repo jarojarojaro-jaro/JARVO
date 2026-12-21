@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Instalacja albo aktualizacja floty z buildu: Python zamiast scripts/install-fleet.sh (docs/NATYWNIE.md: S07, S08,
+"""Instalacja albo aktualizacja floty z buildu (docs/NATYWNIE.md: S07, S08,
 K02, H05, H06, H14, H24, H27, W01, W02, W04).
 
     python install_fleet.py [--dane DIR] [--build DIR] [--repo DIR] [--sekrety DIR | --bez-sekretow]
-                            [--narzedzia DIR] [--hermes-python PY] [--natywnie] [--first-run] [--resume-cron]
+                            [--narzedzia DIR] [--hermes-python PY] [--first-run] [--resume-cron]
                             [--podsumowanie PLIK.json] [--czekaj-na-skarbiec S] [--ustawienia-profili PLIK.json]
 
-Wartości domyślne to kontener (/opt/data, /opt/jarvo/build, /opt/jarvo/secrets, <dane>/jarvo/narzedzia, profile
-z aliasem), więc tam skrypt robi te same kroki co install-fleet.sh (scripts/deploy.sh woła na razie install-fleet.sh).
-Natywnie woła go jarvo/flota.py Pythonem venvu Hermesa: ścieżki instalacji, `--natywnie` (profile bez --alias, bo
-alias zasłoniłby polecenie jarvo, H14; katalog <profil>/home dla terminal.home_mode: profile, H24; w kontenerze go
-nie zakładamy, bo zmieniłby HOME agentów) i `--bez-sekretow`, gdy sekrety są od razu w .env w <dane>.
+Wartości domyślne pochodzą z układu natywnego (`jarvo.sciezki.uklad()`): `<dane>`, `<build>`, `<program>/narzedzia-floty`.
+Profile instalujemy bez `--alias` (alias zasłoniłby polecenie `jarvo`, H14) i z katalogiem `<profil>/home`
+(`terminal.home_mode: profile`, H24). Wywołanie z `jarvo/flota.py` przekazuje te ścieżki jawnie Pythonem venvu Hermesa
+oraz `--bez-sekretow`, gdy sekrety leżą w `.env` w `<dane>`.
 
-Kroki (numeracja jak w install-fleet.sh):
+Kroki:
   1.  profile usuniętych agentów (USUNIETE_PROFILE,
       np. jarvo-operator po 2026-11-14) przeniesione do <dane>/profiles/.usuniete/<agent>-<RRRR-MM-DD> (nazwa z kropką:
       Hermes nie widzi jej jako profilu; dane zostają, nic nie kasujemy), katalogi floty, szablony wiedzy (INDEX.md
@@ -43,11 +42,11 @@ Kroki (numeracja jak w install-fleet.sh):
       enable`, a gdy Hermes jej nie zna (wtyczka samego panelu), enable_plugin.py,
   3d. skórka terminala, 3e. motywy panelu (install_themes.py), 3f. wspólne klucze (share_keys.py),
   4.  tablica kanban (`hermes kanban init` przy --first-run albo bez kanban.db), 5. rutyny Jarva (--resume-cron),
-  6.  restart: bez s6 i bez restartu (opcja --no-restart zostaje dla zgodności). Wynik mówi, czy restart jest
-      potrzebny (natywnie robi go nadzorca): brama, gdy zmieniło się coś, co czyta (config, profile, klucze,
+  6.  restart: ten skrypt nigdy nie restartuje usług (opcja --no-restart zostaje dla zgodności). Wynik mówi, czy restart
+      jest potrzebny (robi go nadzorca): brama, gdy zmieniło się coś, co czyta (config, profile, klucze,
       wtyczki bramy, tablica); panel, gdy odcisk wtyczek jarvo-hq i jarvo-wiedza różni się od zapisanego po
-      ostatnim restarcie panelu (<dane>/plugins/.odcisk-panelu, ten sam wzór co w install-fleet.sh; zapisuje go
-      ten, kto zrestartował panel: jarvo.flota.potwierdz_restart_panelu).
+      ostatnim restarcie panelu (<dane>/plugins/.odcisk-panelu; zapisuje go
+      jarvo.flota.potwierdz_restart_panelu).
 
 Polecenia Hermesa: `<python venvu Hermesa> -P -m hermes_cli.main -p default …` (albo `-p jarvo`) z HERMES_HOME =
 --dane, nigdy z domyślnym katalogiem Hermesa właściciela; `-p default` nie pozwala lepkiemu active_profile przenieść
@@ -298,7 +297,7 @@ def _odcisk(dane: object) -> str:
 
 
 def odcisk_wtyczek_panelu(dane: Path) -> str:
-    """Odcisk jarvo-hq i jarvo-wiedza w <dane>/plugins, ten sam wzór co w install-fleet.sh: sha256 z linii
+    """Odcisk jarvo-hq i jarvo-wiedza w <dane>/plugins: sha256 z linii
     `sha256sum` (posortowane ścieżki od <dane>/plugins, bez __pycache__), pierwsze 16 znaków. Brak wtyczek = ""."""
     linie = []
     for nazwa in PANEL:
@@ -905,7 +904,7 @@ class Flota:
     def klucze_api(self) -> None:
         """API_SERVER_KEY: multipleksowana brama obsługuje /p/<profil>/ tylko z własnym kluczem profilu (z niego
         korzysta Jarvo HQ), a serwer API hosta bez klucza nie wstaje. Brakujące generujemy, istniejących nie ruszamy;
-        klucz hosta z otoczenia procesu (operator kontenera) ma pierwszeństwo, jak w obrazie Hermesa."""
+        klucz hosta z otoczenia procesu ma pierwszeństwo."""
         self.krok("Klucze API")
         for nazwa, home in [("host", self.dane), *((a, self.profil(a)) for a in self.agenci)]:
             plik = home / ".env"
@@ -944,7 +943,7 @@ class Flota:
 
     def impeccable(self) -> None:
         """impeccable (detektor „znaków AI” w projektach): program w wersji z VERSION skilla, raz, do trwałego katalogu
-        narzędzi floty. Ścieżka w .env idzie za instalacją (kontener: <dane>/jarvo/narzedzia/impeccable). Pobiera go
+        narzędzi floty. Ścieżka w .env idzie za instalacją (domyślnie <program>/narzedzia-floty/impeccable). Pobiera go
         launcher `sh` skilla; na Windows zrobi to agent przy pierwszym użyciu (Git Bash)."""
         dom = self.narzedzia / "impeccable"
         powiedziane = False
@@ -1173,7 +1172,7 @@ def parser() -> argparse.ArgumentParser:
                     help="pierwsza instalacja: model floty w hoście, tablica kanban")
     ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva")
     ap.add_argument("--no-restart", action="store_true",
-                    help="zgodność z install-fleet.sh: ten skrypt nigdy nie restartuje (mówi, czy trzeba)")
+                    help="opcja zgodności: ten skrypt nigdy nie restartuje (mówi, czy trzeba)")
     ap.add_argument("--podsumowanie", default=None, help="plik JSON z wynikiem (agenci, wtyczki, czy restart)")
     ap.add_argument("--czekaj-na-skarbiec", type=float, default=300.0,
                     help="ile sekund czekać na koniec kompilacji skarbca przed zasiewem")
