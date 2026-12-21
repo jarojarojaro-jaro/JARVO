@@ -67,6 +67,13 @@ fn czas_wywolania(py: Python<'_>) -> Result<f64, BladWywolania> {
     czas_teraz(py).map_err(BladWywolania)
 }
 
+fn tekst_wyjatku_py(py: Python<'_>, err: &PyErr) -> String {
+    err.value(py)
+        .str()
+        .map(|tekst| tekst.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 fn oserror_tekst_py(py: Python<'_>, err: &PyErr) -> String {
     let wartosc = err.value(py);
     if let Ok(strerror) = wartosc.getattr("strerror")
@@ -306,7 +313,7 @@ impl rdzen::Tlo for TloPy {
             Ok(pid) => Ok(pid),
             Err(err) => {
                 let (oserror, tekst) =
-                    Python::attach(|py| (err.value(py).is_instance_of::<PyOSError>(), oserror_tekst_py(py, &err)));
+                    Python::attach(|py| (err.value(py).is_instance_of::<PyOSError>(), tekst_wyjatku_py(py, &err)));
                 if oserror {
                     Err(rdzen::BladTla::OsError(tekst))
                 } else {
