@@ -11,6 +11,8 @@ async-stream.workspace = true
 axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
+crc32fast.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
@@ -21,11 +23,12 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tokio-util.workspace = true
 tower.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
-zip.workspace = true
 
 [lints]
 workspace = true

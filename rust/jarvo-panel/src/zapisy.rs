@@ -1313,10 +1313,7 @@ fn usun_obrazy(obrazy: &[Map<String, Value>]) {
     }
 }
 
-fn zapisz_obrazy(
-    obrazy: &[ObrazDoZapisu],
-    jarvo_dir: &Path,
-) -> Result<Vec<Map<String, Value>>, BladAkcji> {
+fn zapisz_obrazy(obrazy: &[ObrazDoZapisu], jarvo_dir: &Path) -> Result<Vec<Map<String, Value>>, BladAkcji> {
     let inbox = jarvo_dir.join("inbox");
     let teraz = czas_systemowy();
     let dzien = data_lokalna(teraz);

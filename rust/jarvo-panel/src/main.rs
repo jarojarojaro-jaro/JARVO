@@ -54,7 +54,6 @@ async fn uruchom() -> Result<(), String> {
     let port = port_z_otoczenia()?;
     let hermes_port = port_hermesa_z_otoczenia()?;
     let proba = std::env::var("JARVO_PANEL_PROBA").as_deref() == Ok("1");
-    let e2e = std::env::var("JARVO_E2E").as_deref() == Ok("1");
     let nasluch = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("nie można nasłuchiwać na 127.0.0.1:{port}: {e}"))?;
@@ -66,14 +65,7 @@ async fn uruchom() -> Result<(), String> {
         ));
     }
     let hub = strumien::Hub::default();
-    let aplikacja = aplikacja(
-        home,
-        Arc::new(klucz),
-        hub.clone(),
-        hermes_port,
-        adres.port(),
-        proba || e2e,
-    );
+    let aplikacja = aplikacja(home, Arc::new(klucz), hub.clone(), hermes_port, adres.port(), proba);
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
@@ -493,10 +485,7 @@ mod testy {
     fn aplikacja_testowa(klucz: &str) -> Router {
         static LICZNIK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = LICZNIK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let home = std::env::temp_dir().join(format!(
-            "jarvo-panel-test-{}-{n}",
-            std::process::id()
-        ));
+        let home = std::env::temp_dir().join(format!("jarvo-panel-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).expect("katalog testowy");
         aplikacja(

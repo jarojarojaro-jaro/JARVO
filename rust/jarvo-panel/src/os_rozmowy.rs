@@ -214,8 +214,15 @@ enum BladTrasy {
 #[derive(Debug)]
 enum WynikEksportu {
     Pusty,
-    Md { nazwa: String, tresc: String },
-    Zip { nazwa: String, plik: std::fs::File, rozmiar: u64 },
+    Md {
+        nazwa: String,
+        tresc: String,
+    },
+    Zip {
+        nazwa: String,
+        plik: std::fs::File,
+        rozmiar: u64,
+    },
 }
 
 /// Wykonanie `hq_scalanie::Kontekst` na repozytorium rozmów, plikach floty i pamięci procesu.
@@ -1654,9 +1661,8 @@ fn zip_czas_lokalny() -> std::io::Result<(u16, u16)> {
     if !(1980..=2107).contains(&rok) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "rok spoza ZIP"));
     }
-    let data = ((((rok - 1980) as u32) << 9) | ((teraz.month() as u32) << 5) | teraz.day() as u32) as u16;
-    let czas =
-        (((teraz.hour() as u32) << 11) | ((teraz.minute() as u32) << 5) | ((teraz.second() as u32) / 2)) as u16;
+    let data = ((((rok - 1980) as u32) << 9) | (teraz.month() << 5) | teraz.day()) as u16;
+    let czas = ((teraz.hour() << 11) | (teraz.minute() << 5) | (teraz.second() / 2)) as u16;
     Ok((czas, data))
 }
 
@@ -1695,7 +1701,11 @@ fn zip_naglowek_lokalny(wpis: &WpisZip, crc: u32, skompresowany: u64, rozmiar: u
 
 fn zip_dodaj(plik: &mut std::fs::File, nazwa: &str, tresc: &[u8]) -> std::io::Result<WpisZip> {
     let (czas, data) = zip_czas_lokalny()?;
-    let nazwa = if cfg!(windows) { nazwa.replace('\\', "/") } else { nazwa.to_owned() };
+    let nazwa = if cfg!(windows) {
+        nazwa.replace('\\', "/")
+    } else {
+        nazwa.to_owned()
+    };
     let nazwa = nazwa.split('\0').next().unwrap_or("");
     let flagi = if nazwa.is_ascii() { 0 } else { ZIP_UTF8 };
     let rozmiar = tresc.len() as u64;
@@ -1717,14 +1727,20 @@ fn zip_dodaj(plik: &mut std::fs::File, nazwa: &str, tresc: &[u8]) -> std::io::Re
     plik.write_all(&start)?;
     let crc = crc32fast::hash(tresc);
     let skompresowany = {
-        let mut licznik = LicznikZip { plik: &mut *plik, ile: 0 };
+        let mut licznik = LicznikZip {
+            plik: &mut *plik,
+            ile: 0,
+        };
         let mut koder = flate2::write::DeflateEncoder::new(&mut licznik, flate2::Compression::new(6));
         koder.write_all(tresc)?;
         let _ = koder.finish()?;
         licznik.ile
     };
     if !zip64 && (rozmiar > ZIP_LIMIT64 || skompresowany > ZIP_LIMIT64) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "plik wymaga ZIP64"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "plik wymaga ZIP64",
+        ));
     }
     let koniec = offset + start.len() as u64 + skompresowany;
     plik.seek(SeekFrom::Start(offset))?;
@@ -1740,14 +1756,13 @@ fn zip_zakoncz(plik: &mut std::fs::File, wpisy: &[WpisZip]) -> std::io::Result<u
     let start = plik.stream_position()?;
     for wpis in wpisy {
         let mut wartosci64: Vec<u64> = Vec::new();
-        let (rozmiar_pole, skompresowany_pole) =
-            if wpis.rozmiar > ZIP_LIMIT64 || wpis.skompresowany > ZIP_LIMIT64 {
-                wartosci64.push(wpis.rozmiar);
-                wartosci64.push(wpis.skompresowany);
-                (u32::MAX, u32::MAX)
-            } else {
-                (wpis.rozmiar as u32, wpis.skompresowany as u32)
-            };
+        let (rozmiar_pole, skompresowany_pole) = if wpis.rozmiar > ZIP_LIMIT64 || wpis.skompresowany > ZIP_LIMIT64 {
+            wartosci64.push(wpis.rozmiar);
+            wartosci64.push(wpis.skompresowany);
+            (u32::MAX, u32::MAX)
+        } else {
+            (wpis.rozmiar as u32, wpis.skompresowany as u32)
+        };
         let offset_pole = if wpis.offset > ZIP_LIMIT64 {
             wartosci64.push(wpis.offset);
             u32::MAX
@@ -1762,7 +1777,11 @@ fn zip_zakoncz(plik: &mut std::fs::File, wpisy: &[WpisZip]) -> std::io::Result<u
                 extra.extend_from_slice(&v.to_le_bytes());
             }
         }
-        let wersja = if extra.is_empty() { wpis.wersja } else { ZIP_WERSJA64.max(wpis.wersja) };
+        let wersja = if extra.is_empty() {
+            wpis.wersja
+        } else {
+            ZIP_WERSJA64.max(wpis.wersja)
+        };
         let mut h = Vec::with_capacity(46 + wpis.nazwa.len() + extra.len());
         h.extend_from_slice(b"PK\x01\x02");
         h.push(wersja);

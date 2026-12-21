@@ -94,9 +94,7 @@ pub(crate) fn router(
         proba,
     });
     Router::new()
-        .fallback_service(hq.fallback_service(Przelot {
-            stan: stan.clone(),
-        }))
+        .fallback_service(hq.fallback_service(Przelot { stan: stan.clone() }))
         .layer(middleware::from_fn_with_state(stan, brama))
 }
 
@@ -121,12 +119,7 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
         let sesja_ok = if ws {
             token_ws(req.uri().query(), stan.klucz.as_str())
         } else {
-            token_http(
-                req.headers(),
-                sciezka,
-                req.uri().query(),
-                stan.klucz.as_str(),
-            )
+            token_http(req.headers(), sciezka, req.uri().query(), stan.klucz.as_str())
         };
         (
             jest_plugin,
@@ -141,7 +134,7 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
     if !ws && wymaga && !sesja_ok && !bilet {
         return crate::odpowiedz_json(401, &json!({"detail": "Unauthorized"}));
     }
-    if req.headers().contains_key("x-jarvo-silnik") && (!stan.proba || !sesja_ok) {
+    if req.headers().contains_key("x-jarvo-silnik") && (!sesja_ok || std::env::var("JARVO_E2E").as_deref() != Ok("1")) {
         return odmowa_silnika(ws);
     }
     if jest_plugin && *req.method() == Method::HEAD {
@@ -261,13 +254,8 @@ fn autorytet(tekst: &str) -> Option<(String, Option<u16>)> {
     let v = tekst.trim();
     if v.is_empty()
         || v.contains("://")
-        || v.chars().any(|c| {
-            c.is_control()
-                || matches!(
-                    c,
-                    '"' | '\'' | '<' | '>' | ' ' | '/' | '?' | '#' | '@' | '\\'
-                )
-        })
+        || v.chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\'' | '<' | '>' | ' ' | '/' | '?' | '#' | '@' | '\\'))
     {
         return None;
     }
@@ -336,11 +324,7 @@ fn origin_poprawny(origin: &str, host: &str, port: u16) -> bool {
     if reszta.eq_ignore_ascii_case(host) {
         return true;
     }
-    let efektywny = port_orig.unwrap_or(if schemat.eq_ignore_ascii_case("https") {
-        443
-    } else {
-        80
-    });
+    let efektywny = port_orig.unwrap_or(if schemat.eq_ignore_ascii_case("https") { 443 } else { 80 });
     let zaufany = if port != 0 {
         Some(port)
     } else {
@@ -351,7 +335,7 @@ fn origin_poprawny(origin: &str, host: &str, port: u16) -> bool {
 
 fn wymaga_sesji(sciezka: &str) -> bool {
     sciezka.starts_with("/api/")
-        && !PUBLICZNE_API.iter().any(|p| *p == sciezka)
+        && !PUBLICZNE_API.contains(&sciezka)
         && !sciezka.starts_with("/api/mcp/oauth/callback/")
 }
 
@@ -363,19 +347,16 @@ fn token_http(headers: &HeaderMap, sciezka: &str, query: Option<&str>, klucz: &s
         return true;
     }
     sciezka == "/api/files/download"
-        && parametr_zapytania(query, "token")
-            .is_some_and(|t| rowne(t.as_bytes(), klucz.as_bytes()))
+        && parametr_zapytania(query, "token").is_some_and(|t| rowne(t.as_bytes(), klucz.as_bytes()))
 }
 
 fn token_ws(query: Option<&str>, klucz: &str) -> bool {
-    !klucz.is_empty()
-        && parametr_zapytania(query, "token")
-            .is_some_and(|t| rowne(t.as_bytes(), klucz.as_bytes()))
+    !klucz.is_empty() && parametr_zapytania(query, "token").is_some_and(|t| rowne(t.as_bytes(), klucz.as_bytes()))
 }
 
 fn jest_bilet_hermesa(req: &Request, sciezka: &str) -> bool {
     *req.method() == Method::GET
-        && BILETY_HERMESA.iter().any(|p| *p == sciezka)
+        && BILETY_HERMESA.contains(&sciezka)
         && parametr_zapytania(req.uri().query(), "ticket").is_some_and(|t| !t.is_empty())
 }
 
@@ -468,19 +449,16 @@ fn sciezka_kanoniczna(sciezka: &str) -> Cow<'_, str> {
 }
 
 fn jest_sciezka_pluginu_jarva(sciezka: &str) -> bool {
-    [PREFIX_HQ, PREFIX_WIEDZA].iter().any(|p| {
-        sciezka == *p || sciezka.strip_prefix(*p).is_some_and(|r| r.starts_with('/'))
-    })
+    [PREFIX_HQ, PREFIX_WIEDZA]
+        .iter()
+        .any(|p| sciezka == *p || sciezka.strip_prefix(*p).is_some_and(|r| r.starts_with('/')))
 }
 
 fn jest_ws(req: &Request) -> bool {
     req.headers()
         .get(header::UPGRADE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(',')
-                .any(|t| t.trim().eq_ignore_ascii_case("websocket"))
-        })
+        .is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("websocket")))
 }
 
 async fn przelot(stan: Arc<Stan>, req: Request) -> Response {
@@ -508,11 +486,10 @@ async fn przelot_http(stan: Arc<Stan>, req: Request) -> Response {
     };
     let metoda = czesci.method;
     let naglowki = naglowki_do_hermesa(&czesci.headers, stan.hermes_port, false);
-    let (res, _sender) =
-        match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
-            Ok(pary) => pary,
-            Err(odp) => return odp,
-        };
+    let (res, _sender) = match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
+        Ok(pary) => pary,
+        Err(odp) => return odp,
+    };
     odpowiedz_http(res, &metoda, stan.klucz.as_str()).await
 }
 
@@ -524,11 +501,10 @@ async fn przelot_ws(stan: Arc<Stan>, mut req: Request) -> Response {
     };
     let metoda = czesci.method;
     let naglowki = naglowki_do_hermesa(&czesci.headers, stan.hermes_port, true);
-    let (mut res, sender) =
-        match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
-            Ok(pary) => pary,
-            Err(odp) => return odp,
-        };
+    let (mut res, sender) = match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
+        Ok(pary) => pary,
+        Err(odp) => return odp,
+    };
     if res.status() != StatusCode::SWITCHING_PROTOCOLS {
         return odpowiedz_http(res, &metoda, stan.klucz.as_str()).await;
     }
@@ -537,7 +513,7 @@ async fn przelot_ws(stan: Arc<Stan>, mut req: Request) -> Response {
     let odp = Response::from_parts(czesci, Body::empty());
     tokio::spawn(async move {
         let _sender = sender;
-        if let Ok((klient, hermes)) = tokio::try_join!(klient_upgrade, hermes_upgrade).await {
+        if let Ok((klient, hermes)) = tokio::try_join!(klient_upgrade, hermes_upgrade) {
             let mut klient = TokioIo::new(klient);
             let mut hermes = TokioIo::new(hermes);
             let _ = tokio::io::copy_bidirectional(&mut klient, &mut hermes).await;
@@ -554,9 +530,7 @@ async fn wyslij_do_hermesa(
     cialo: Body,
 ) -> Result<(axum::http::Response<Incoming>, http1::SendRequest<Body>), Response> {
     let adres = std::net::SocketAddr::from(([127, 0, 0, 1], stan.hermes_port));
-    let strumien = TcpStream::connect(adres)
-        .await
-        .map_err(|_| blad_hermesa())?;
+    let strumien = TcpStream::connect(adres).await.map_err(|_| blad_hermesa())?;
     let (mut sender, conn) = http1::handshake::<_, Body>(TokioIo::new(strumien))
         .await
         .map_err(|_| blad_hermesa())?;
@@ -568,10 +542,7 @@ async fn wyslij_do_hermesa(
     *out.uri_mut() = uri;
     *out.version_mut() = axum::http::Version::HTTP_11;
     *out.headers_mut() = naglowki;
-    let res = sender
-        .send_request(out)
-        .await
-        .map_err(|_| blad_hermesa())?;
+    let res = sender.send_request(out).await.map_err(|_| blad_hermesa())?;
     Ok((res, sender))
 }
 
@@ -601,10 +572,10 @@ fn naglowki_do_hermesa(zrodlo: &HeaderMap, hermes_port: u16, ws: bool) -> Header
     if let Ok(wartosc) = HeaderValue::from_str(&format!("127.0.0.1:{hermes_port}")) {
         cel.insert(header::HOST, wartosc);
     }
-    if zrodlo.contains_key(header::ORIGIN) {
-        if let Ok(wartosc) = HeaderValue::from_str(&format!("http://127.0.0.1:{hermes_port}")) {
-            cel.insert(header::ORIGIN, wartosc);
-        }
+    if zrodlo.contains_key(header::ORIGIN)
+        && let Ok(wartosc) = HeaderValue::from_str(&format!("http://127.0.0.1:{hermes_port}"))
+    {
+        cel.insert(header::ORIGIN, wartosc);
     }
     cel
 }
@@ -669,7 +640,7 @@ fn usun_hop_by_hop(naglowki: &mut HeaderMap) {
     }
     for nazwa in [
         header::CONNECTION,
-        header::KEEP_ALIVE,
+        HeaderName::from_static("keep-alive"),
         header::PROXY_AUTHENTICATE,
         header::PROXY_AUTHORIZATION,
         header::TE,
@@ -681,22 +652,14 @@ fn usun_hop_by_hop(naglowki: &mut HeaderMap) {
     }
 }
 
-async fn odpowiedz_http(
-    res: axum::http::Response<Incoming>,
-    metoda: &Method,
-    klucz: &str,
-) -> Response {
+async fn odpowiedz_http(res: axum::http::Response<Incoming>, metoda: &Method, klucz: &str) -> Response {
     let html = *metoda == Method::GET
         && res.status() == StatusCode::OK
         && res
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| {
-                v.trim_start()
-                    .to_ascii_lowercase()
-                    .starts_with("text/html")
-            })
+            .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/html"))
         && !res.headers().contains_key(header::CONTENT_ENCODING);
     let (mut czesci, cialo) = res.into_parts();
     if html {

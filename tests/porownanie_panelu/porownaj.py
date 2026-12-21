@@ -1,6 +1,8 @@
 """Porównanie po HTTP: porownaj.py <git archive c69cbc2b> <jarvo-panel> <zegar.so>."""
 import ast
 import hashlib
+import io
+import zipfile
 import json
 import os
 import random
@@ -20,6 +22,7 @@ from urllib.parse import quote
 import httpx
 import grupy
 import zdarzenia
+import wejscie
 
 P = '/api/plugins/jarvo-hq'
 
@@ -113,7 +116,7 @@ def serwer(program, env, katalog):
                 r.read()
                 wyniki.append((r.request, odpowiedz(r)))
             with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
-                              headers={'X-Jarvo-Panel': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
+                              headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
                               event_hooks={'response': [nagraj]}) as klient:
                 yield klient, wyniki
         finally:
@@ -166,6 +169,12 @@ def proba(archiwum, panel, zegar, katalog):
             roznice += 1
             if roznice <= 15:
                 print(n, f'{req.method} {str(req.url)[:100]}' if req else 'proces')
+                if req and a[2].startswith(b'PK\x03\x04') and b[2].startswith(b'PK\x03\x04'):
+                    with zipfile.ZipFile(io.BytesIO(a[2])) as z1, zipfile.ZipFile(io.BytesIO(b[2])) as z2:
+                        for i, (x, y) in enumerate(zip(z1.infolist(), z2.infolist())):
+                            if x.compress_size != y.compress_size or x.CRC != y.CRC or x.filename != y.filename:
+                                print('ZIP', i, 'te same dane:', z1.read(x) == z2.read(y), 'te same nazwy:',
+                                      x.filename == y.filename, 'długości:', x.compress_size, y.compress_size)
                 for pole, stare, nowe in zip(('status', 'nagłówki', 'ciało') if req else ('kod', 'stdout', 'stderr'), a, b):
                     if stare != nowe:
                         print(pole, str(stare)[:500], str(nowe)[:500])
@@ -180,8 +189,7 @@ def proba(archiwum, panel, zegar, katalog):
                   'SQLite', int.from_bytes(a[96:100]), int.from_bytes(b[96:100]))
     print(f'HTTP: {len(wzor)-1}, z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
           f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
-    if roznice or zmiany or wzor[-1][1][0]:
-        raise SystemExit(1)
+    bledy_http = roznice or zmiany or wzor[-1][1][0]
 
     # Nowy start: losową epokę z hello podajemy wyroczni, nie zmieniamy ani bajtu w odpowiedziach.
     with serwer([str(panel)], env, katalog) as (klient, rust):
@@ -197,6 +205,9 @@ def proba(archiwum, panel, zegar, katalog):
         assert a == b, (n, a, b)
     assert po_rust == pliki(home)
     print(f'SSE i wznowienia: {len(rust)-1} żądań, różnice HTTP/proces i plików: 0')
+    wejscie.sprawdz(serwer, panel, env, katalog)
+    if bledy_http:
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':

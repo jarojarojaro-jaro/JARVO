@@ -1908,10 +1908,7 @@ impl Zbieracz {
         Ok(())
     }
 
-    fn karty_z_rozmow(
-        &mut self,
-        karty: &[&Map<String, Value>],
-    ) -> Wynik<PowiazaniaKart> {
+    fn karty_z_rozmow(&mut self, karty: &[&Map<String, Value>]) -> Wynik<PowiazaniaKart> {
         if karty.is_empty() {
             return Ok(HashMap::new());
         }

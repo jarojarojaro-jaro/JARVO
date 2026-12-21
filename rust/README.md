@@ -15,11 +15,12 @@ Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobi
 
 `jarvo-panel` jest osobnym procesem Axum, nie wymaga modułu Pythona. Budowa: `cargo build -p jarvo-panel`.
 To próba poza działającym dashboardem. Samo zbudowanie nie przełącza żadnej trasy. Nadzorca podaje
-`HERMES_HOME`, losowy `JARVO_PANEL_KEY` (co najmniej 32 bajty) i opcjonalnie `JARVO_PANEL_PORT` (domyślnie
-9121, 0 wybiera wolny port). Proces wypisuje adres `127.0.0.1:port` i kończy pracę po zamknięciu stdin.
-W porównaniu testowym klient przekazuje klucz nagłówkiem `X-Jarvo-Panel`.
-`GET /api/plugins/jarvo-hq/karty` i `GET /api/plugins/jarvo-hq/karty/{tid}` korzystają z danych instalacji.
-Wewnętrzny `X-Jarvo-Silnik: 0` oznacza niedostępny silnik rozmów.
+`HERMES_HOME`, token sesji dashboardu `JARVO_PANEL_KEY` (co najmniej 32 bajty) i opcjonalnie `JARVO_PANEL_PORT`
+(domyślnie 9119, 0 wybiera wolny port). Proces wypisuje adres `127.0.0.1:port` i kończy pracę po zamknięciu stdin.
+Hermes słucha lokalnie za panelem (`JARVO_HERMES_PORT`, domyślnie 9121). Klient używa
+`X-Hermes-Session-Token` jak w dashboardzie. Tylko podczas porównania `JARVO_PANEL_PROBA=1` przekazuje
+nieprzeniesione trasy wtyczek Jarva do Hermesa i zlicza je. Bez tej opcji brak trasy Jarva daje 404.
+Przy `JARVO_E2E=1` nagłówek `X-Jarvo-Silnik: 0` symuluje niedostępny silnik rozmów bez przekazywania tras.
 
 Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`,
 Python 3.11 lub nowszy z dynamiczną biblioteką SQLite). Skrypt buduje do próby tę samą wersję SQLite,
