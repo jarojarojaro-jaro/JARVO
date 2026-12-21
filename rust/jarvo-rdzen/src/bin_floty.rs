@@ -24,9 +24,11 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
@@ -66,6 +68,35 @@ pub const WSZYSTKIE: [&str; 7] = [
 ];
 /// Stała data wpisów zip: (1980, 1, 1, 0, 0, 0).
 pub const DATA_ZIP: [u16; 6] = [1980, 1, 1, 0, 0, 0];
+
+/// Stałe modułu, które w Pythonie można podmienić (monkeypatch). Wiązanie czyta je z modułu przy każdym
+/// wywołaniu, a rdzeń dostaje je jawnie; wartości domyślne to stałe tego modułu.
+#[derive(Debug, Clone)]
+pub struct Stale {
+    pub windows: bool,
+    pub modul: String,
+    pub wersja_kola: String,
+    pub znacznik: String,
+    pub znacznik_sh: String,
+    pub na_zywo: Vec<String>,
+    pub wszystkie: Vec<String>,
+    pub data_zip: [u16; 6],
+}
+
+impl Default for Stale {
+    fn default() -> Self {
+        Self {
+            windows: WINDOWS,
+            modul: MODUL.to_owned(),
+            wersja_kola: WERSJA_KOLA.to_owned(),
+            znacznik: ZNACZNIK.to_owned(),
+            znacznik_sh: ZNACZNIK_SH.to_owned(),
+            na_zywo: NA_ZYWO.iter().map(|nazwa| (*nazwa).to_owned()).collect(),
+            wszystkie: WSZYSTKIE.iter().map(|nazwa| (*nazwa).to_owned()).collect(),
+            data_zip: DATA_ZIP,
+        }
+    }
+}
 
 /// Zależności spoza rdzenia: dane i wywołania sąsiadów z Pythona (albo atrapy w testach).
 pub trait Sasiedzi<E> {
@@ -118,13 +149,22 @@ pub fn zrodlo_w(katalog: &Path) -> PathBuf {
     zlacz(&system::pathlib(katalog.as_os_str()), "programy_floty.py")
 }
 
-/// `f"{nazwa}.exe" if WINDOWS else nazwa`.
-pub fn nazwa_pliku(nazwa: &str) -> String {
-    if WINDOWS {
+fn nazwa_pliku_z(nazwa: &str, windows: bool) -> String {
+    if windows {
         format!("{nazwa}.exe")
     } else {
         nazwa.to_owned()
     }
+}
+
+/// `f"{nazwa}.exe" if WINDOWS else nazwa`.
+pub fn nazwa_pliku(nazwa: &str) -> String {
+    nazwa_pliku_z(nazwa, WINDOWS)
+}
+
+/// `f"{nazwa}.exe" if stale.windows else nazwa` (stałe z Pythona, monkeypatch).
+pub fn nazwa_pliku_ze_stalymi(nazwa: &str, stale: &Stale) -> String {
+    nazwa_pliku_z(nazwa, stale.windows)
 }
 
 /// `bytes.replace(b"\r\n", b"\n")`.
@@ -201,14 +241,23 @@ fn shlex_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
 
-/// Skrypt sh: `exec <argv> "$@"` (sygnały i kod wyjścia idą wprost). Bez PYTHONPATH i PYTHONHOME wołającego.
-pub fn skrypt_sh(argv: &[String]) -> Vec<u8> {
+fn skrypt_sh_z(argv: &[String], znacznik_sh: &str) -> Vec<u8> {
     let cytowane: Vec<String> = argv.iter().map(|a| shlex_quote(a)).collect();
     format!(
-        "#!/bin/sh\n{ZNACZNIK_SH}\nunset PYTHONPATH PYTHONHOME\nexec {} \"$@\"\n",
+        "#!/bin/sh\n{znacznik_sh}\nunset PYTHONPATH PYTHONHOME\nexec {} \"$@\"\n",
         cytowane.join(" ")
     )
     .into_bytes()
+}
+
+/// Skrypt sh: `exec <argv> "$@"` (sygnały i kod wyjścia idą wprost). Bez PYTHONPATH i PYTHONHOME wołającego.
+pub fn skrypt_sh(argv: &[String]) -> Vec<u8> {
+    skrypt_sh_z(argv, ZNACZNIK_SH)
+}
+
+/// Skrypt sh z nagłówkiem `stale.znacznik_sh` (stałe z Pythona, monkeypatch).
+pub fn skrypt_sh_ze_stalymi(argv: &[String], stale: &Stale) -> Vec<u8> {
+    skrypt_sh_z(argv, &stale.znacznik_sh)
 }
 
 #[cfg(unix)]
@@ -238,12 +287,11 @@ fn ustaw_tryb(_p: &Path, _tryb: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// Zapisuje plik, gdy treść się różni (albo gdy plik wykonywalny nie ma prawa wykonywania). True = zmieniono.
-pub fn zapisz_jesli_inne(cel: &Path, tresc: &[u8], wykonywalny: bool) -> Result<bool, Blad> {
+fn zapisz_jesli_inne_z(cel: &Path, tresc: &[u8], wykonywalny: bool, windows: bool) -> Result<bool, Blad> {
     let cel = system::pathlib(cel.as_os_str());
     let ten_sam = cel.is_file() && matches!(fs::read(&cel), Ok(dane) if dane.as_slice() == tresc);
     if ten_sam {
-        let trzeba_tryb = wykonywalny && !WINDOWS && !ma_wykonanie(&cel);
+        let trzeba_tryb = wykonywalny && !windows && !ma_wykonanie(&cel);
         if !trzeba_tryb {
             return Ok(false);
         }
@@ -254,6 +302,16 @@ pub fn zapisz_jesli_inne(cel: &Path, tresc: &[u8], wykonywalny: bool) -> Result<
     let tryb = if wykonywalny { Some(0o755) } else { None };
     przenosne::zapisz_atomowo(&cel, tresc, tryb, 20)?;
     Ok(true)
+}
+
+/// Zapisuje plik, gdy treść się różni (albo gdy plik wykonywalny nie ma prawa wykonywania). True = zmieniono.
+pub fn zapisz_jesli_inne(cel: &Path, tresc: &[u8], wykonywalny: bool) -> Result<bool, Blad> {
+    zapisz_jesli_inne_z(cel, tresc, wykonywalny, WINDOWS)
+}
+
+/// Zapisuje plik ze stałą `stale.windows` (monkeypatch z Pythona).
+pub fn zapisz_jesli_inne_ze_stalymi(cel: &Path, tresc: &[u8], wykonywalny: bool, stale: &Stale) -> Result<bool, Blad> {
+    zapisz_jesli_inne_z(cel, tresc, wykonywalny, stale.windows)
 }
 
 fn crc32(dane: &[u8]) -> u32 {
@@ -271,41 +329,36 @@ fn crc32(dane: &[u8]) -> u32 {
     !crc
 }
 
-/// Poprawny strumień raw deflate ze wpisami bez kompresji (BTYPE 00): wpisy zip mają metodę 8 jak w Pythonie,
-/// a kod nie potrzebuje zewnętrznej biblioteki do kompresji.
-fn deflate_stored(dane: &[u8]) -> Vec<u8> {
-    if dane.is_empty() {
-        return vec![0x01, 0x00, 0x00, 0xff, 0xff];
-    }
-    let mut wynik = Vec::with_capacity(dane.len() + 5 * dane.len().div_ceil(65535));
-    let mut reszta = dane;
-    while !reszta.is_empty() {
-        let ile = reszta.len().min(65535);
-        let ostatni = ile == reszta.len();
-        wynik.push(if ostatni { 0x01 } else { 0x00 });
-        let dlugosc = ile as u16;
-        wynik.extend_from_slice(&dlugosc.to_le_bytes());
-        wynik.extend_from_slice(&(!dlugosc).to_le_bytes());
-        wynik.extend_from_slice(&reszta[..ile]);
-        reszta = &reszta[ile..];
-    }
-    wynik
+/// Strumień raw deflate z zlib (poziom domyślny, okno 15 bitów): te same bajty co `zipfile` z Pythona.
+fn deflate_zlib(dane: &[u8]) -> Result<Vec<u8>, Blad> {
+    let mut koder = DeflateEncoder::new(Vec::new(), Compression::default());
+    koder.write_all(dane).map_err(Blad::bez_sciezki)?;
+    koder.finish().map_err(Blad::bez_sciezki)
 }
 
-fn zbuduj_zip(pliki: &[(String, Vec<u8>)]) -> Vec<u8> {
+fn zbuduj_zip(pliki: &[(String, Vec<u8>)], data_zip: [u16; 6]) -> Result<Vec<u8>, Blad> {
+    if data_zip[0] < 1980 {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "ZIP does not support timestamps before 1980",
+        ));
+    }
+    let dosdate = ((data_zip[0] - 1980) << 9) | (data_zip[1] << 5) | data_zip[2];
+    let dostime = (data_zip[3] << 11) | (data_zip[4] << 5) | (data_zip[5] / 2);
+    let system = if WINDOWS { 0u16 } else { 3u16 };
     let mut wynik = Vec::new();
     let mut centralne = Vec::new();
     for (nazwa, dane) in pliki {
         let offset = wynik.len() as u32;
         let nazwa_b = nazwa.as_bytes();
         let crc = crc32(dane);
-        let skompresowane = deflate_stored(dane);
+        let skompresowane = deflate_zlib(dane)?;
         wynik.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
         wynik.extend_from_slice(&20u16.to_le_bytes());
         wynik.extend_from_slice(&0u16.to_le_bytes());
         wynik.extend_from_slice(&8u16.to_le_bytes());
-        wynik.extend_from_slice(&0u16.to_le_bytes());
-        wynik.extend_from_slice(&0x21u16.to_le_bytes());
+        wynik.extend_from_slice(&dostime.to_le_bytes());
+        wynik.extend_from_slice(&dosdate.to_le_bytes());
         wynik.extend_from_slice(&crc.to_le_bytes());
         wynik.extend_from_slice(&(skompresowane.len() as u32).to_le_bytes());
         wynik.extend_from_slice(&(dane.len() as u32).to_le_bytes());
@@ -314,12 +367,12 @@ fn zbuduj_zip(pliki: &[(String, Vec<u8>)]) -> Vec<u8> {
         wynik.extend_from_slice(nazwa_b);
         wynik.extend_from_slice(&skompresowane);
         centralne.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        centralne.extend_from_slice(&((3u16 << 8) | 20).to_le_bytes());
+        centralne.extend_from_slice(&((system << 8) | 20).to_le_bytes());
         centralne.extend_from_slice(&20u16.to_le_bytes());
         centralne.extend_from_slice(&0u16.to_le_bytes());
         centralne.extend_from_slice(&8u16.to_le_bytes());
-        centralne.extend_from_slice(&0u16.to_le_bytes());
-        centralne.extend_from_slice(&0x21u16.to_le_bytes());
+        centralne.extend_from_slice(&dostime.to_le_bytes());
+        centralne.extend_from_slice(&dosdate.to_le_bytes());
         centralne.extend_from_slice(&crc.to_le_bytes());
         centralne.extend_from_slice(&(skompresowane.len() as u32).to_le_bytes());
         centralne.extend_from_slice(&(dane.len() as u32).to_le_bytes());
@@ -343,7 +396,7 @@ fn zbuduj_zip(pliki: &[(String, Vec<u8>)]) -> Vec<u8> {
     wynik.extend_from_slice(&cd_size.to_le_bytes());
     wynik.extend_from_slice(&cd_offset.to_le_bytes());
     wynik.extend_from_slice(&0u16.to_le_bytes());
-    wynik
+    Ok(wynik)
 }
 
 /// Koło `jarvo_programy_floty`: moduł z jarvo/programy_floty.py i punkty wejścia console_scripts; stałe daty i
@@ -353,22 +406,32 @@ where
     E: From<Blad>,
     S: Sasiedzi<E> + ?Sized,
 {
+    zbuduj_kolo_ze_stalymi(sasiedzi, &Stale::default())
+}
+
+/// Koło z jawnymi stałymi modułu (monkeypatch z Pythona).
+pub fn zbuduj_kolo_ze_stalymi<E, S>(sasiedzi: &mut S, stale: &Stale) -> Result<(String, Vec<u8>), E>
+where
+    E: From<Blad>,
+    S: Sasiedzi<E> + ?Sized,
+{
     let pary = sasiedzi.punkty_wejscia()?;
     let zrodlo = sasiedzi.zrodlo()?;
-    let dist = format!("{MODUL}-{WERSJA_KOLA}.dist-info");
+    let dist = format!("{}-{}.dist-info", stale.modul, stale.wersja_kola);
     let mut punkty = String::new();
     for (n, f) in &pary {
-        punkty.push_str(&format!("{n} = {MODUL}:{f}\n"));
+        punkty.push_str(&format!("{n} = {}:{f}\n", stale.modul));
     }
     let metadane = format!(
-        "Metadata-Version: 2.1\nName: {MODUL}\nVersion: {WERSJA_KOLA}\nSummary: Programy floty Jarva (python3, \
-         jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran, tesseract)\n"
+        "Metadata-Version: 2.1\nName: {}\nVersion: {}\nSummary: Programy floty Jarva (python3, \
+         jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran, tesseract)\n",
+        stale.modul, stale.wersja_kola
     )
     .into_bytes();
     let wheel = b"Wheel-Version: 1.0\nGenerator: jarvo\nRoot-Is-Purelib: true\nTag: py3-none-any\n".to_vec();
     let wejscia = format!("[console_scripts]\n{punkty}").into_bytes();
     let mut pliki: Vec<(String, Vec<u8>)> = vec![
-        (format!("{MODUL}.py"), zrodlo),
+        (format!("{}.py", stale.modul), zrodlo),
         (format!("{dist}/METADATA"), metadane),
         (format!("{dist}/WHEEL"), wheel),
         (format!("{dist}/entry_points.txt"), wejscia),
@@ -380,8 +443,18 @@ where
     }
     rekordy.push(format!("{dist}/RECORD,,"));
     pliki.push((format!("{dist}/RECORD"), (rekordy.join("\n") + "\n").into_bytes()));
-    let bufor = zbuduj_zip(&pliki);
-    Ok((format!("{MODUL}-{WERSJA_KOLA}-py3-none-any.whl"), bufor))
+    let bufor = zbuduj_zip(&pliki, stale.data_zip).map_err(E::from)?;
+    Ok((format!("{}-{}-py3-none-any.whl", stale.modul, stale.wersja_kola), bufor))
+}
+
+fn trampolina_z<E, S>(venv_python: &Path, nazwa: &str, sasiedzi: &mut S, windows: bool) -> Result<PathBuf, E>
+where
+    S: Sasiedzi<E> + ?Sized,
+{
+    let venv = system::pathlib(venv_python.as_os_str());
+    let rodzic = rodzic_pathlib(&venv);
+    let wejscie = sasiedzi.wejscie_programu(nazwa)?;
+    Ok(zlacz(&rodzic, &nazwa_pliku_z(&wejscie, windows)))
 }
 
 /// Program `nazwa` z bin-floty w Scripts venvu narzędzi: trampolina uv punktu wejścia.
@@ -389,10 +462,20 @@ pub fn trampolina<E, S>(venv_python: &Path, nazwa: &str, sasiedzi: &mut S) -> Re
 where
     S: Sasiedzi<E> + ?Sized,
 {
-    let venv = system::pathlib(venv_python.as_os_str());
-    let rodzic = rodzic_pathlib(&venv);
-    let wejscie = sasiedzi.wejscie_programu(nazwa)?;
-    Ok(zlacz(&rodzic, &nazwa_pliku(&wejscie)))
+    trampolina_z(venv_python, nazwa, sasiedzi, WINDOWS)
+}
+
+/// Trampolina ze stałą `stale.windows` (monkeypatch z Pythona).
+pub fn trampolina_ze_stalymi<E, S>(
+    venv_python: &Path,
+    nazwa: &str,
+    sasiedzi: &mut S,
+    stale: &Stale,
+) -> Result<PathBuf, E>
+where
+    S: Sasiedzi<E> + ?Sized,
+{
+    trampolina_z(venv_python, nazwa, sasiedzi, stale.windows)
 }
 
 /// Koło programów w venvie narzędzi (Windows). True = zainstalowano (inna treść niż w znaczniku venvu).
@@ -407,18 +490,34 @@ where
     E: From<Blad>,
     S: Sasiedzi<E> + ?Sized,
 {
+    zainstaluj_kolo_ze_stalymi(u, venv_python, uv, log, sasiedzi, &Stale::default())
+}
+
+/// Koło programów ze stałymi modułu (monkeypatch z Pythona).
+pub fn zainstaluj_kolo_ze_stalymi<E, S>(
+    u: &Uklad,
+    venv_python: &Path,
+    uv: &Path,
+    log: &mut dyn FnMut(&str) -> Result<(), E>,
+    sasiedzi: &mut S,
+    stale: &Stale,
+) -> Result<bool, E>
+where
+    E: From<Blad>,
+    S: Sasiedzi<E> + ?Sized,
+{
     let venv_python = system::pathlib(venv_python.as_os_str());
     let uv = system::pathlib(uv.as_os_str());
-    let (nazwa, tresc) = zbuduj_kolo(sasiedzi)?;
+    let (nazwa, tresc) = zbuduj_kolo_ze_stalymi(sasiedzi, stale)?;
     let suma = sha256_hex(&tresc);
     let venv = rodzic_pathlib(&rodzic_pathlib(&venv_python));
-    let znacznik = zlacz(&venv, ZNACZNIK);
+    let znacznik = zlacz(&venv, &stale.znacznik);
     let wpis = srodowisko::wczytaj_json(&znacznik);
     let zgadza = wpis.get("sha256").and_then(|v| v.as_str()) == Some(suma.as_str());
     if zgadza {
         let mut wszystkie = true;
-        for n in WSZYSTKIE {
-            if !trampolina(&venv_python, n, sasiedzi)?.is_file() {
+        for n in &stale.wszystkie {
+            if !trampolina_ze_stalymi(&venv_python, n, sasiedzi, stale)?.is_file() {
                 wszystkie = false;
                 break;
             }
@@ -428,7 +527,7 @@ where
         }
     }
     let plik = zlacz_wiele(&system::pathlib(u.cache.as_os_str()), &["bin-floty", &nazwa]);
-    zapisz_jesli_inne(&plik, &tresc, false).map_err(E::from)?;
+    zapisz_jesli_inne_z(&plik, &tresc, false, stale.windows).map_err(E::from)?;
     log(&format!("programy floty: koło {nazwa} w venvie narzędzi (bez sieci)"))?;
     let env = sasiedzi.env_uv(&venv_python)?;
     let argv = vec![
@@ -476,6 +575,23 @@ where
     E: From<Blad>,
     S: Sasiedzi<E> + ?Sized,
 {
+    przygotuj_ze_stalymi(u, venv_python, uv, tesseract, log, sasiedzi, &Stale::default())
+}
+
+/// Programy floty ze stałymi modułu (monkeypatch z Pythona).
+pub fn przygotuj_ze_stalymi<E, S>(
+    u: &Uklad,
+    venv_python: &Path,
+    uv: Option<&Path>,
+    tesseract: Option<&Path>,
+    log: &mut dyn FnMut(&str) -> Result<(), E>,
+    sasiedzi: &mut S,
+    stale: &Stale,
+) -> Result<Vec<String>, E>
+where
+    E: From<Blad>,
+    S: Sasiedzi<E> + ?Sized,
+{
     let venv_python = system::pathlib(venv_python.as_os_str());
     if !venv_python.is_file() {
         return Err(E::from(Blad::komunikat(
@@ -490,13 +606,14 @@ where
     fs::create_dir_all(&bin_dir).map_err(|e| E::from(Blad::systemu(e, &bin_dir)))?;
     let tesseract = tesseract.map(|p| system::pathlib(p.as_os_str()));
     let ma_tesseract = tesseract.as_ref().is_some_and(|p| p.is_file());
-    let chce: Vec<&str> = NA_ZYWO
+    let chce: Vec<&str> = stale
+        .na_zywo
         .iter()
-        .copied()
+        .map(String::as_str)
         .chain(ma_tesseract.then_some("tesseract"))
         .collect();
     let mut zmiany: Vec<String> = Vec::new();
-    if WINDOWS {
+    if stale.windows {
         let uv_ok = uv.map(|p| system::pathlib(p.as_os_str())).filter(|p| p.is_file());
         let Some(uv) = uv_ok else {
             return Err(E::from(Blad::komunikat(
@@ -504,11 +621,11 @@ where
                 "brak uv (krok narzędzi się nie wykonał): programy floty na Windows robi uv",
             )));
         };
-        if zainstaluj_kolo(u, &venv_python, &uv, log, sasiedzi)? {
-            zmiany.push(format!("koło {MODUL}"));
+        if zainstaluj_kolo_ze_stalymi(u, &venv_python, &uv, log, sasiedzi, stale)? {
+            zmiany.push(format!("koło {}", stale.modul));
         }
-        for nazwa in &chce {
-            let zrodlo = trampolina(&venv_python, nazwa, sasiedzi)?;
+        for nazwa in chce.iter().copied() {
+            let zrodlo = trampolina_ze_stalymi(&venv_python, nazwa, sasiedzi, stale)?;
             if !zrodlo.is_file() {
                 return Err(E::from(Blad::komunikat(
                     Rodzaj::Programy,
@@ -516,35 +633,38 @@ where
                 )));
             }
             let dane = fs::read(&zrodlo).map_err(|e| E::from(Blad::systemu(e, &zrodlo)))?;
-            let plik_nazwa = nazwa_pliku(nazwa);
-            if zapisz_jesli_inne(&zlacz(&bin_dir, &plik_nazwa), &dane, false).map_err(E::from)? {
+            let plik_nazwa = nazwa_pliku_z(nazwa, stale.windows);
+            if zapisz_jesli_inne_z(&zlacz(&bin_dir, &plik_nazwa), &dane, false, stale.windows).map_err(E::from)? {
                 zmiany.push(plik_nazwa);
             }
         }
     } else {
-        let dyspozytor = zlacz(&bin_dir, &format!("{MODUL}.py"));
+        let dyspozytor = zlacz(&bin_dir, &format!("{}.py", stale.modul));
         let zrodlo = sasiedzi.zrodlo()?;
-        if zapisz_jesli_inne(&dyspozytor, &zrodlo, false).map_err(E::from)? {
-            zmiany.push(format!("{MODUL}.py"));
+        if zapisz_jesli_inne_z(&dyspozytor, &zrodlo, false, stale.windows).map_err(E::from)? {
+            zmiany.push(format!("{}.py", stale.modul));
         }
-        for nazwa in &chce {
-            let tresc = match *nazwa {
-                "python3" => skrypt_sh(&[tekst(&venv_python)]),
+        for nazwa in chce.iter().copied() {
+            let tresc = match nazwa {
+                "python3" => skrypt_sh_z(&[tekst(&venv_python)], &stale.znacznik_sh),
                 "tesseract" => match &tesseract {
-                    Some(t) => skrypt_sh(&[tekst(t)]),
+                    Some(t) => skrypt_sh_z(&[tekst(t)], &stale.znacznik_sh),
                     None => continue,
                 },
-                _ => skrypt_sh(&[tekst(&venv_python), tekst(&dyspozytor), (*nazwa).to_owned()]),
+                _ => skrypt_sh_z(
+                    &[tekst(&venv_python), tekst(&dyspozytor), nazwa.to_owned()],
+                    &stale.znacznik_sh,
+                ),
             };
-            if zapisz_jesli_inne(&zlacz(&bin_dir, nazwa), &tresc, true).map_err(E::from)? {
-                zmiany.push((*nazwa).to_owned());
+            if zapisz_jesli_inne_z(&zlacz(&bin_dir, nazwa), &tresc, true, stale.windows).map_err(E::from)? {
+                zmiany.push(nazwa.to_owned());
             }
         }
     }
-    for nazwa in WSZYSTKIE {
-        let plik_nazwa = nazwa_pliku(nazwa);
+    for nazwa in &stale.wszystkie {
+        let plik_nazwa = nazwa_pliku_z(nazwa, stale.windows);
         let p = zlacz(&bin_dir, &plik_nazwa);
-        if !chce.contains(&nazwa) && p.is_file() {
+        if !chce.iter().any(|x| *x == nazwa.as_str()) && p.is_file() {
             fs::remove_file(&p).map_err(|e| E::from(Blad::systemu(e, &p)))?;
             zmiany.push(format!("-{plik_nazwa}"));
         }
@@ -555,13 +675,13 @@ where
     Ok(zmiany)
 }
 
-fn jest_program(p: &Path) -> Result<bool, Blad> {
+fn jest_program(p: &Path, windows: bool) -> Result<bool, Blad> {
     if !p.is_file() {
         return Ok(false);
     }
     #[cfg(unix)]
     {
-        if WINDOWS {
+        if windows {
             return Ok(true);
         }
         use std::os::unix::fs::PermissionsExt;
@@ -570,18 +690,23 @@ fn jest_program(p: &Path) -> Result<bool, Blad> {
     }
     #[cfg(not(unix))]
     {
-        let _ = p;
+        let _ = (p, windows);
         Ok(true)
     }
 }
 
 /// Który program floty jest w bin-floty i da się go uruchomić (doctor), w kolejności `WSZYSTKIE`.
 pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
+    sprawdz_ze_stalymi(u, &Stale::default())
+}
+
+/// Programy floty ze stałymi modułu (monkeypatch z Pythona).
+pub fn sprawdz_ze_stalymi(u: &Uklad, stale: &Stale) -> Result<Vec<(String, bool)>, Blad> {
     let bin_dir = system::pathlib(u.bin_floty().as_os_str());
-    let mut wynik = Vec::with_capacity(WSZYSTKIE.len());
-    for nazwa in WSZYSTKIE {
-        let p = zlacz(&bin_dir, &nazwa_pliku(nazwa));
-        wynik.push((nazwa.to_owned(), jest_program(&p)?));
+    let mut wynik = Vec::with_capacity(stale.wszystkie.len());
+    for nazwa in &stale.wszystkie {
+        let p = zlacz(&bin_dir, &nazwa_pliku_z(nazwa, stale.windows));
+        wynik.push((nazwa.clone(), jest_program(&p, stale.windows)?));
     }
     Ok(wynik)
 }
@@ -590,6 +715,7 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
 mod testy {
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::io::Read as _;
 
     use super::*;
     use crate::testowe::Katalog;
@@ -706,6 +832,53 @@ mod testy {
         usize::try_from(u32::from_le_bytes([dane[i], dane[i + 1], dane[i + 2], dane[i + 3]])).unwrap()
     }
 
+    fn hex_bajty(tekst: &str) -> Vec<u8> {
+        let cyfra = |c: u8| match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("zły znak hex"),
+        };
+        tekst
+            .as_bytes()
+            .chunks_exact(2)
+            .map(|para| (cyfra(para[0]) << 4) | cyfra(para[1]))
+            .collect()
+    }
+
+    /// Koło wygenerowane przez Pythona (`zipfile.ZipFile(..., ZIP_DEFLATED)` z zlib) dla danych z `Atrapa::nowa`.
+    const KOLO_PYTHON: &str = concat!(
+        "504b030414000000080000002100e78e03d3110000000f000000170000006a6172766f5f70726f6772616d795f666c6f",
+        "74792e70792b28cacc2bd1504fcbc92f4954d7e40200504b030414000000080000002100cb1255547d000000ae000000",
+        "2b0000006a6172766f5f70726f6772616d795f666c6f74792d312e302e646973742d696e666f2f4d455441444154413d",
+        "8ccb0ac2400c45f7f315592ab4c5ea6e3e415004c16d096d7c753229995418bf5e51c7dd3970eedd91e18086f58934dd",
+        "247a5837addb2393873bea43ba49e5a2c8b93b07b1ecfe5ddbacdc716646cd1e0ebf083e116cdf4b84c594ed2a71537d",
+        "9f6ab3543099151cc3dc3f8bb00c148ad0a8182b304a89147b5bba17504b030414000000080000002100b2b831184e00",
+        "00004c000000280000006a6172766f5f70726f6772616d795f666c6f74792d312e302e646973742d696e666f2f574845",
+        "454c0bcf484dcdd10d4b2d2acecccfb35230d433e0724fcd4b2d4a2cc92fb252c84a2c2acbe70acacf2fd1f52cd60d28",
+        "2d4acdc94cb25228292a4de50a494cb75228a834d6cdcbcf4bd54dccabe40200504b03041400000008000000210096de",
+        "72707800000053010000330000006a6172766f5f70726f6772616d795f666c6f74792d312e302e646973742d696e666f",
+        "2f656e7472795f706f696e74732e7478747dd03d0e83300c05e09d5370814e6c483d495545516a7e4a8823db450aa727",
+        "0a2e1bd92cbfcfc3f3cb6160f460d8d11c85dfcdd7d2860f116e9f6d994d241cc9aec90c1e25f5e73203a52c52a71928",
+        "5dfccfed755c88f2153fe0ebbc10e5b0900d755e88f29864c2d0dd1d68fcff07300359775bf502cd01504b0304140000",
+        "0008000000210045723b2803010000a7010000290000006a6172766f5f70726f6772616d795f666c6f74792d312e302e",
+        "646973742d696e666f2f5245434f52448dcdbb7682300000d0dd6f099400913a7488125f8787200abae4a015e4950448",
+        "45faf59ddc3af803f79669f7e054743cefd266a459cde5a88a11f4f75447d3af30fdb4baf238a31e94ae7f34ed1da289",
+        "132515c37de2e8d8ab7ec9da3bef722700104dca7f3405aa9afa5df4522958c63f5c12611b47f8355c42a1633f674eb0",
+        "9eef6f8d5db16899b9712d5637b4d0379e965cbc6b7536eedb0d8096f94e11af09715efe322f60dc36e7bba1e70c0d54",
+        "0c0dba56e1617f50da945eb6cf95e22f09acb398036bfa0e7f63b21ba9e00593bd2a9ff235514a0e3f9e29e43370ac2a",
+        "81fc34a00df4497b7aa4c46afad69c0fd7635e47a5060c63f64e1592851fda004cfe00504b0102140314000000080000",
+        "002100e78e03d3110000000f000000170000000000000000000000a401000000006a6172766f5f70726f6772616d795f",
+        "666c6f74792e7079504b0102140314000000080000002100cb1255547d000000ae0000002b0000000000000000000000",
+        "a401460000006a6172766f5f70726f6772616d795f666c6f74792d312e302e646973742d696e666f2f4d455441444154",
+        "41504b0102140314000000080000002100b2b831184e0000004c000000280000000000000000000000a4010c0100006a",
+        "6172766f5f70726f6772616d795f666c6f74792d312e302e646973742d696e666f2f574845454c504b01021403140000",
+        "0008000000210096de72707800000053010000330000000000000000000000a401a00100006a6172766f5f70726f6772",
+        "616d795f666c6f74792d312e302e646973742d696e666f2f656e7472795f706f696e74732e747874504b010214031400",
+        "000008000000210045723b2803010000a7010000290000000000000000000000a401690200006a6172766f5f70726f67",
+        "72616d795f666c6f74792d312e302e646973742d696e666f2f5245434f5244504b05060000000005000500ac010000b3",
+        "0300000000",
+    );
+
     /// Parsuje wpisy lokalne zipa zbudowanego przez `zbuduj_zip` i zwraca (nazwa, treść, metoda).
     fn czytaj_zip(dane: &[u8]) -> Vec<(String, Vec<u8>, u16)> {
         let mut wynik = Vec::new();
@@ -726,16 +899,9 @@ mod testy {
             let koniec = start_danych + skompresowane;
             let strumien = &dane[start_danych..koniec];
             let mut tresc = Vec::new();
-            let mut j = 0usize;
-            loop {
-                let naglowek = strumien[j];
-                let dlugosc = usize::from(u16::from_le_bytes([strumien[j + 1], strumien[j + 2]]));
-                tresc.extend_from_slice(&strumien[j + 5..j + 5 + dlugosc]);
-                j += 5 + dlugosc;
-                if naglowek & 1 == 1 {
-                    break;
-                }
-            }
+            flate2::read::DeflateDecoder::new(strumien)
+                .read_to_end(&mut tresc)
+                .unwrap();
             wynik.push((nazwa, tresc, metoda));
             i = koniec;
         }
@@ -776,6 +942,17 @@ mod testy {
         let (nazwa2, kolo2) = zbuduj_kolo(&mut atrapa).unwrap();
         assert_eq!(nazwa, nazwa2);
         assert_eq!(kolo, kolo2);
+        let mut oczekiwane = hex_bajty(KOLO_PYTHON);
+        if WINDOWS {
+            let mut i = 0;
+            while i + 46 <= oczekiwane.len() {
+                if oczekiwane[i..i + 4] == [0x50, 0x4b, 0x01, 0x02] {
+                    oczekiwane[i + 5] = 0;
+                }
+                i += 1;
+            }
+        }
+        assert_eq!(kolo, oczekiwane);
         let wpisy = czytaj_zip(&kolo);
         let nazwy: Vec<&str> = wpisy.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(
@@ -804,14 +981,131 @@ mod testy {
         }
         assert!(!punkty.contains("\npython3 = ") && !punkty.contains("\ntesseract = "));
         let rekord = String::from_utf8(wpisy[4].1.clone()).unwrap();
-        assert!(rekord.contains("jarvo_programy_floty.py,sha256="));
-        assert!(rekord.ends_with("jarvo_programy_floty-1.0.dist-info/RECORD,,\n"));
+        assert_eq!(
+            rekord,
+            "jarvo_programy_floty.py,sha256=Ra87rjV9_N1tMOV4DP5_XLTXknAsXL2ANkzEHNZPgLQ,15\n\
+             jarvo_programy_floty-1.0.dist-info/METADATA,sha256=bRp2AOgnLQHBSemDknTFfMWlpGe5C2IN0XbNckZ3hJI,174\n\
+             jarvo_programy_floty-1.0.dist-info/WHEEL,sha256=Fgi1WqmZh32gn5w_pwm5ckRUSU-qa_bJxG-OFE1lfWo,76\n\
+             jarvo_programy_floty-1.0.dist-info/entry_points.txt,sha256=__EUuN4ptxQL7kX1oYw5I1OEqYvaE7msq4BwcVglTj0,339\n\
+             jarvo_programy_floty-1.0.dist-info/RECORD,,\n"
+        );
         let metadane = String::from_utf8(wpisy[1].1.clone()).unwrap();
         assert!(metadane.starts_with("Metadata-Version: 2.1\nName: jarvo_programy_floty\nVersion: 1.0\n"));
         let wheel = String::from_utf8(wpisy[2].1.clone()).unwrap();
         assert_eq!(
             wheel,
             "Wheel-Version: 1.0\nGenerator: jarvo\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+        );
+    }
+
+    #[test]
+    fn deflate_zlib_jak_python() {
+        assert_eq!(
+            deflate_zlib(b"print('flota')\n").unwrap(),
+            hex_bajty("2b28cacc2bd1504fcbc92f4954d7e40200")
+        );
+        assert_eq!(deflate_zlib(b"").unwrap(), hex_bajty("0300"));
+    }
+
+    #[test]
+    fn zbuduj_kolo_ze_stalymi_zmienia_nazwy_i_date() {
+        let mut atrapa = Atrapa::nowa();
+        let stale = Stale {
+            modul: "inny_modul".to_owned(),
+            wersja_kola: "2.0".to_owned(),
+            data_zip: [2024, 5, 6, 7, 8, 10],
+            ..Stale::default()
+        };
+        let (nazwa, kolo) = zbuduj_kolo_ze_stalymi(&mut atrapa, &stale).unwrap();
+        assert_eq!(nazwa, "inny_modul-2.0-py3-none-any.whl");
+        assert_eq!(u16::from_le_bytes([kolo[10], kolo[11]]), 0x3905);
+        assert_eq!(u16::from_le_bytes([kolo[12], kolo[13]]), 0x58a6);
+        let wpisy = czytaj_zip(&kolo);
+        let nazwy: Vec<&str> = wpisy.iter().map(|(n, _, _)| n.as_str()).collect();
+        assert_eq!(
+            nazwy,
+            vec![
+                "inny_modul.py",
+                "inny_modul-2.0.dist-info/METADATA",
+                "inny_modul-2.0.dist-info/WHEEL",
+                "inny_modul-2.0.dist-info/entry_points.txt",
+                "inny_modul-2.0.dist-info/RECORD",
+            ]
+        );
+        let punkty = String::from_utf8(wpisy[3].1.clone()).unwrap();
+        assert!(punkty.contains("jarvo-tts = inny_modul:jarvo_tts"));
+        let rekord = String::from_utf8(wpisy[4].1.clone()).unwrap();
+        assert!(rekord.contains("inny_modul.py,sha256="));
+        assert!(rekord.ends_with("inny_modul-2.0.dist-info/RECORD,,\n"));
+    }
+
+    #[test]
+    fn zbuduj_kolo_ze_stalymi_odrzuca_rok_przed_1980() {
+        let mut atrapa = Atrapa::nowa();
+        let stale = Stale {
+            data_zip: [1979, 1, 1, 0, 0, 0],
+            ..Stale::default()
+        };
+        match zbuduj_kolo_ze_stalymi(&mut atrapa, &stale).unwrap_err() {
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                tekst,
+            } => assert_eq!(tekst, "ZIP does not support timestamps before 1980"),
+            inny => panic!("zły błąd: {inny}"),
+        }
+    }
+
+    #[test]
+    fn nazwa_pliku_skrypt_i_zapis_ze_stalymi() {
+        let stale = Stale {
+            windows: true,
+            znacznik_sh: "# inny".to_owned(),
+            ..Stale::default()
+        };
+        assert_eq!(nazwa_pliku_ze_stalymi("python3", &stale), "python3.exe");
+        let bez = Stale {
+            windows: false,
+            ..stale.clone()
+        };
+        assert_eq!(nazwa_pliku_ze_stalymi("python3", &bez), "python3");
+        let sh = skrypt_sh_ze_stalymi(&["/x/python".to_owned()], &stale);
+        let tekst = String::from_utf8(sh).unwrap();
+        assert_eq!(
+            tekst,
+            "#!/bin/sh\n# inny\nunset PYTHONPATH PYTHONHOME\nexec /x/python \"$@\"\n"
+        );
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("bin-floty").join("program");
+        assert!(zapisz_jesli_inne_ze_stalymi(&cel, b"abc", false, &stale).unwrap());
+        assert_eq!(fs::read(&cel).unwrap(), b"abc");
+        assert!(!zapisz_jesli_inne_ze_stalymi(&cel, b"abc", false, &stale).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sprawdz_ze_stalymi_zmienia_windows() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let bin_dir = u.program.join("bin-floty");
+        fs::create_dir_all(&bin_dir).unwrap();
+        let p = bin_dir.join("python3");
+        fs::write(&p, b"").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        let stale = Stale {
+            windows: false,
+            wszystkie: vec!["python3".to_owned()],
+            ..Stale::default()
+        };
+        assert_eq!(
+            sprawdz_ze_stalymi(&u, &stale).unwrap(),
+            vec![("python3".to_owned(), false)]
+        );
+        fs::write(bin_dir.join("python3.exe"), b"").unwrap();
+        let stale_windows = Stale { windows: true, ..stale };
+        assert_eq!(
+            sprawdz_ze_stalymi(&u, &stale_windows).unwrap(),
+            vec![("python3".to_owned(), true)]
         );
     }
 
