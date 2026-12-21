@@ -415,7 +415,7 @@ pub trait SrodowiskoPolicz {
     }
     /// `plik.with_name(f"{plik.name}.{pid}.tmp")`.
     fn tmp_licznika(&mut self, plik: &Path, pid: &str) -> Result<PathBuf, BladPolicz<Self::Blad>> {
-        plik_tymczasowy(plik, pid).map_err(BladPolicz::Inny)
+        plik_tymczasowy(plik, pid).map_err(|blad| BladPolicz::Inny(blad.into()))
     }
     /// `json.dumps(dane, ensure_ascii=False, indent=1)`.
     fn json_dumps(&mut self, dane: &Map<String, Value>) -> Result<String, BladPolicz<Self::Blad>> {
@@ -646,7 +646,12 @@ pub trait ZrodloWpisow {
         Ok(skarbiec.is_dir())
     }
     /// `kandydaci(lista, narzedzie, blad)`.
-    fn kandydaci(&mut self, lista: &[Self::Notatka], narzedzie: &str, blad: bool) -> Result<Vec<Self::Notatka>, Self::Blad> {
+    fn kandydaci(
+        &mut self,
+        lista: &[Self::Notatka],
+        narzedzie: &str,
+        blad: bool,
+    ) -> Result<Vec<Self::Notatka>, Self::Blad> {
         kandydaci(lista, narzedzie, blad)
     }
     /// `dopasuj(lista, tekst)`.

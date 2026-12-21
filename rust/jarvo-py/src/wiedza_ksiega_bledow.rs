@@ -138,11 +138,7 @@ fn pobierz_arg_opcjonalny(
     Ok(pozycyjny.or(keyword))
 }
 
-fn pobierz_kwonly(
-    kwargs: Option<&Bound<'_, PyDict>>,
-    nazwa_funkcji: &str,
-    nazwa: &str,
-) -> PyResult<Py<PyAny>> {
+fn pobierz_kwonly(kwargs: Option<&Bound<'_, PyDict>>, nazwa_funkcji: &str, nazwa: &str) -> PyResult<Py<PyAny>> {
     let wartosc = match kwargs {
         Some(k) => k.get_item(nazwa)?,
         None => None,
@@ -202,11 +198,7 @@ where
                 None => py.None().into_bound(py),
             };
             let wycisz = cm.call_method1("__exit__", (typ, wartosc, tb))?;
-            if wycisz.is_truthy()? {
-                Ok(None)
-            } else {
-                Err(e)
-            }
+            if wycisz.is_truthy()? { Ok(None) } else { Err(e) }
         }
     }
 }
@@ -447,7 +439,9 @@ fn cache_z_wpisu(wpis: Option<&Bound<'_, PyAny>>) -> PyResult<Option<WpisCache<L
         .get_item("spr")?
         .ok_or_else(|| PyKeyError::new_err("spr"))?
         .extract::<f64>()?;
-    let stempel_obj = dykt.get_item("stempel")?.ok_or_else(|| PyKeyError::new_err("stempel"))?;
+    let stempel_obj = dykt
+        .get_item("stempel")?
+        .ok_or_else(|| PyKeyError::new_err("stempel"))?;
     let stempel = stempel_z_py(&stempel_obj)?;
     let lista = dykt.get_item("wpisy")?.ok_or_else(|| PyKeyError::new_err("wpisy"))?;
     Ok(Some(WpisCache {
@@ -646,7 +640,9 @@ fn bound_tekst_wyniku(py: Python<'_>, k: &Arc<Kontekst>, result: &Bound<'_, PyAn
             let joined = PyString::new(py, "\n")
                 .call_method1("join", (napisy,))
                 .map_err(BladWywolania)?;
-            Ok(Some(joined.str().map_err(BladWywolania)?.to_string_lossy().into_owned()))
+            Ok(Some(
+                joined.str().map_err(BladWywolania)?.to_string_lossy().into_owned(),
+            ))
         },
     )
     .map_err(|e| e.0)?;
@@ -843,10 +839,7 @@ impl<'py> SrodowiskoPolicz for SrodowiskoPy<'py> {
     fn licznik_bledow(&mut self, _stan: &Path) -> Result<Map<String, Value>, BladWywolania> {
         let wynik = (|| -> PyResult<Map<String, Value>> {
             let py = self.lib.py();
-            let dane = self
-                .lib
-                .getattr("licznik_bledow")?
-                .call1((&self.stan_py,))?;
+            let dane = self.lib.getattr("licznik_bledow")?.call1((&self.stan_py,))?;
             let dict = dane.cast::<PyDict>()?;
             self.licznik_py = Some(dane.clone().unbind());
             let wpis_obj = dict.get_item(self.rel_py.bind(py))?;
@@ -1185,18 +1178,11 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
     }
 
     fn katalog_jest(&mut self, _skarbiec: &Path) -> Result<bool, BladWywolania> {
-        let wynik = (|| -> PyResult<bool> {
-            self.skarbiec_py.call_method0("is_dir")?.is_truthy()
-        })();
+        let wynik = (|| -> PyResult<bool> { self.skarbiec_py.call_method0("is_dir")?.is_truthy() })();
         wynik.map_err(BladWywolania)
     }
 
-    fn kandydaci(
-        &mut self,
-        lista: &[NotatkaPy],
-        narzedzie: &str,
-        blad: bool,
-    ) -> Result<Vec<NotatkaPy>, BladWywolania> {
+    fn kandydaci(&mut self, lista: &[NotatkaPy], narzedzie: &str, blad: bool) -> Result<Vec<NotatkaPy>, BladWywolania> {
         let wynik = (|| -> PyResult<Vec<NotatkaPy>> {
             let py = self.lib.py();
             let f = z_slownika(py, &self.k, "kandydaci")?;
@@ -1242,9 +1228,7 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
         let wynik = (|| -> PyResult<String> {
             let py = self.lib.py();
             let wystapienia = notatka.obj.bind(py).get_item("wystapienia")?;
-            let suma = py
-                .import("operator")?
-                .call_method1("add", (wystapienia, przyrost))?;
+            let suma = py.import("operator")?.call_method1("add", (wystapienia, przyrost))?;
             Ok(suma.str()?.to_string_lossy().into_owned())
         })();
         wynik.map_err(BladWywolania)
@@ -1297,11 +1281,7 @@ fn bound_policz<'py>(
     }
 }
 
-fn bound_dopisek<'py>(
-    py: Python<'py>,
-    k: &Arc<Kontekst>,
-    wejscie: WejscieDopiska,
-) -> PyResult<Py<PyAny>> {
+fn bound_dopisek<'py>(py: Python<'py>, k: &Arc<Kontekst>, wejscie: WejscieDopiska) -> PyResult<Py<PyAny>> {
     let wlasne_obj = z_slownika(py, k, "WLASNE")?;
     let narzedzie_obj = wejscie.narzedzie.bind(py);
     if !narzedzie_obj.is_truthy()? {
@@ -1533,7 +1513,15 @@ fn zbinduj(py: Python<'_>, slownik: &Bound<'_, PyDict>) -> PyResult<()> {
             let rel = pobierz_arg(args, kwargs, "policz", 2, "rel")?;
             let zamek = pobierz_arg(args, kwargs, "policz", 3, "zamek")?;
             let zamien = pobierz_arg(args, kwargs, "policz", 4, "zamien")?;
-            bound_policz(py, &k, lib.bind(py), stan.bind(py), rel.bind(py), zamek.bind(py), zamien.bind(py))
+            bound_policz(
+                py,
+                &k,
+                lib.bind(py),
+                stan.bind(py),
+                rel.bind(py),
+                zamek.bind(py),
+                zamien.bind(py),
+            )
         },
     )?;
     slownik.set_item("policz", f)?;
