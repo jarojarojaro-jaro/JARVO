@@ -1615,6 +1615,34 @@ pub fn kto_slucha_z(port: i64, sluchacz: Option<(i64, String)>) -> Option<String
     sluchacz.map(|(pid, nazwa)| format!("{nazwa} (PID {pid})"))
 }
 
+fn odpowiedz_pelna(dane: &[u8]) -> bool {
+    let Some(podzial) = dane.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let naglowki = String::from_utf8_lossy(&dane[..podzial]);
+    let mut dlugosc: Option<usize> = None;
+    let mut chunked = false;
+    for linia in naglowki.lines().skip(1) {
+        if let Some((k, v)) = linia.split_once(':') {
+            let k = k.trim().to_ascii_lowercase();
+            let v = v.trim();
+            if k == "content-length" {
+                dlugosc = v.parse::<usize>().ok();
+            } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
+                chunked = true;
+            }
+        }
+    }
+    let cialo = &dane[podzial + 4..];
+    if let Some(d) = dlugosc {
+        return cialo.len() >= d;
+    }
+    if chunked {
+        return cialo.starts_with(b"0\r\n\r\n") || cialo.windows(5).any(|w| w == b"\r\n0\r\n\r\n");
+    }
+    false
+}
+
 /// `zapytaj_http(url, czas=2.0)`: GET na 127.0.0.1 bez proxy, zwraca (kod, JSON albo None).
 pub fn zapytaj_http_core(
     url: &str,
@@ -1702,7 +1730,7 @@ pub fn zapytaj_http_core(
             Ok(0) => break,
             Ok(n) => {
                 dane.extend_from_slice(&bufor[..n]);
-                if dane.len() > (1 << 20) + 65536 {
+                if dane.len() > (1 << 20) + 65536 || odpowiedz_pelna(&dane) {
                     break;
                 }
             }

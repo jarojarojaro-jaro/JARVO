@@ -197,17 +197,17 @@ fn profil_z(obj: &Bound<'_, PyAny>) -> PyResult<Profil> {
     let czesci = if czesci_obj.is_none() {
         None
     } else {
-        let mapa = slownik_py(&czesci_obj)?;
+        let mapa = czesci_obj
+            .cast::<PyDict>()
+            .map_err(|e| PyTypeError::new_err(e.to_string()))?;
         let mut wynik: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        if let Value::Object(m) = mapa {
-            for (sekcja, wartosc) in m {
-                let zbior = match wartosc {
-                    Value::Array(lista) => lista.into_iter().map(|v| tekst_pythona(&v)).collect(),
-                    Value::String(s) => s.chars().map(|z| z.to_string()).collect(),
-                    _ => BTreeSet::new(),
-                };
-                wynik.insert(sekcja, zbior);
-            }
+        for (sekcja, wartosc) in mapa.iter() {
+            let zbior: BTreeSet<String> = if wartosc.is_none() {
+                BTreeSet::new()
+            } else {
+                lista_napisow_py(&wartosc)?.into_iter().collect()
+            };
+            wynik.insert(klucz_py(&sekcja)?, zbior);
         }
         Some(wynik)
     };
@@ -507,7 +507,7 @@ impl<'py> Adapter<'py> {
             .import("time")
             .and_then(|t| t.call_method0("time"))
             .and_then(|v| v.extract::<f64>())
-            .unwrap_or_else(|_| 0.0)
+            .unwrap_or(0.0)
     }
 
     fn program(&self, nazwa: &str) -> Result<Option<String>, BladI> {
@@ -732,7 +732,7 @@ impl rdzen::NodeFloty for NodeFlotyPy {
         Python::attach(|py| {
             let m = self.modul.bind(py);
             let wynik = m.call_method0("suma_locka").map_err(|e| self.zapisz(e))?;
-            Ok(klucz_py(&wynik).map_err(|e| self.zapisz(e))?)
+            klucz_py(&wynik).map_err(|e| self.zapisz(e))
         })
     }
 
@@ -760,7 +760,7 @@ impl rdzen::NodeFloty for NodeFlotyPy {
         Python::attach(|py| {
             let m = self.modul.bind(py);
             let wynik = m.getattr("CACHE_NPM").map_err(|e| self.zapisz(e))?;
-            Ok(klucz_py(&wynik).map_err(|e| self.zapisz(e))?)
+            klucz_py(&wynik).map_err(|e| self.zapisz(e))
         })
     }
 
@@ -1644,7 +1644,7 @@ fn macos_dyn(py: Python<'_>) -> bool {
 }
 
 fn domyslny_log(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
-    Ok(py.import("builtins")?.getattr("print")?)
+    py.import("builtins")?.getattr("print")
 }
 
 fn adapter_z<'py>(
@@ -1719,7 +1719,12 @@ fn adapter_blad_z(adapter: &Adapter<'_>, e: PyErr) -> BladI {
 
 #[pyfunction]
 fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py.import(&format!("jarvo.{nazwa}"))?.into_any())
+    Ok(py.import(format!("jarvo.{nazwa}"))?.into_any())
+}
+
+#[pyfunction]
+fn _program_systemowy(nazwa: &str) -> Option<String> {
+    jarvo_rdzen::przenosne::program(std::ffi::OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
 #[pyfunction]
@@ -2985,6 +2990,7 @@ fn polecenie_instalacji(py: Python<'_>, korzen: &str, windows: Option<bool>) -> 
 
 #[pyfunction]
 #[pyo3(signature = (u, app, platforma, pelne, ot, punkt, *, zwolnij, instalacja))]
+#[allow(clippy::too_many_arguments)]
 fn _gdzie_indziej(
     py: Python<'_>,
     u: &Bound<'_, PyAny>,
@@ -3244,9 +3250,8 @@ fn arg_py<'py>(
     idx: usize,
     nazwa: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    match args.get_item(idx) {
-        Ok(v) => return Ok(Some(v)),
-        Err(_) => {}
+    if let Ok(v) = args.get_item(idx) {
+        return Ok(Some(v));
     }
     if let Some(kw) = kwargs
         && let Ok(Some(v)) = kw.get_item(nazwa)
@@ -3398,7 +3403,6 @@ fn stan_do_py(py: Python<'_>, slf: &Bound<'_, PyAny>, stan: &rdzen::Stan) -> PyR
     }
     slf.setattr("zmiany", PyList::new(py, &stan.zmiany)?)?;
     slf.setattr("uwagi", PyList::new(py, &stan.uwagi)?)?;
-    slf.setattr("_bufor", PyList::new(py, &stan.bufor)?)?;
     match &stan.wynik_floty {
         Some(v) => slf.setattr("wynik_floty", z_json(py, v)?)?,
         None => slf.setattr("wynik_floty", py.None())?,
@@ -3459,6 +3463,7 @@ fn _inst_podlog(slf: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
 
 #[pyfunction]
 #[pyo3(signature = (slf, u, app, ot, log, *, autostart, web_lokalnie, start, bez_path, platforma))]
+#[allow(clippy::too_many_arguments)]
 fn _inst_inicjuj(
     py: Python<'_>,
     slf: &Bound<'_, PyAny>,
@@ -3853,6 +3858,7 @@ fn wypisz(py: Python<'_>, tekst: &str) -> PyResult<()> {
 
 #[pyfunction]
 #[pyo3(signature = (u, app, *, autostart=true, web_lokalnie=false, start=true, bez_path=false, log=None, otoczenie=None, platforma=None))]
+#[allow(clippy::too_many_arguments)]
 fn instaluj(
     py: Python<'_>,
     u: &Bound<'_, PyAny>,
@@ -4229,6 +4235,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         _katalog_biezacy,
         wypisz,
         instaluj,
+        _program_systemowy,
     );
 
     // klasy Pythona
@@ -4240,7 +4247,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     glob.set_item("field", dc.getattr("field")?)?;
     glob.set_item("os", py.import("os")?)?;
     glob.set_item("time", py.import("time")?)?;
-    glob.set_item("przenosne_program", py.import("jarvo.przenosne")?.getattr("program")?)?;
+    glob.set_item("przenosne_program", m.getattr("_program_systemowy")?)?;
     for nazwa in [
         "modul",
         "wywolaj",
