@@ -791,9 +791,10 @@ fn _w_korzeniu(py: Python<'_>, p: &Bound<'_, PyAny>, u: &Bound<'_, PyAny>) -> Py
 
 #[pyfunction]
 #[pyo3(signature = (u, nazwy=domyslne_nazwy()))]
-fn slady_przed<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, nazwy: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+fn slady_przed<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, nazwy: Py<PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
     let mut lista = Vec::new();
+    let nazwy = nazwy.bind(py);
     for x in nazwy.try_iter()? {
         lista.push(x?.extract::<String>()?);
     }

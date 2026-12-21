@@ -4010,12 +4010,12 @@ mod testy {
         assert_eq!(polecenie_ekran(&mut i, &ui, &arg, &mut || Ok(())).unwrap(), 0);
         assert_eq!(i.okno_wywolania.len(), 1);
         let (argv, kw) = &i.okno_wywolania[0];
-        assert_eq!(argv[0], "/x/scrcpy/scrcpy");
-        assert_eq!(argv[1], "-s");
-        assert_eq!(argv[2], "R58");
+        assert_eq!(argv[0].as_str(), "/x/scrcpy/scrcpy");
+        assert_eq!(argv[1].as_str(), "-s");
+        assert_eq!(argv[2].as_str(), "R58");
         assert!(argv.contains(&"--no-audio".to_owned()));
-        assert_eq!(argv[argv.len() - 2], "--max-size");
-        assert_eq!(argv[argv.len() - 1], "1024");
+        assert_eq!(argv[argv.len() - 2].as_str(), "--max-size");
+        assert_eq!(argv[argv.len() - 1].as_str(), "1024");
         assert_eq!(
             kw.env.iter().find(|(k, _)| k == "ADB").map(|(_, v)| v.as_str()),
             Some("/x/adb")
