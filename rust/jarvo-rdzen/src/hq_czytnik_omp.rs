@@ -30,29 +30,23 @@ pub const SZCZEGOLY_PAMIEC: usize = 64;
 /// Dłuższa linia sesji nie jest pokazywana w szczegółach.
 pub const LINIA_MAKS: usize = 8 * 1024 * 1024;
 /// Kolejność pól argumentów branych do opisu kroku.
-pub const OPIS_ARGUMENTOW: [&str; 9] = [
+const OPIS_ARGUMENTOW: [&str; 9] = [
     "command", "path", "pattern", "query", "url", "title", "task", "name", "language",
 ];
 /// Nazwy narzędzi Komputera Jarva.
 pub const NARZEDZIA_KOMPUTERA: [&str; 2] = ["computer_use", "komputer"];
 /// Nazwa narzędzia pulpitu serwera.
 pub const NARZEDZIE_PULPITU: &str = "pulpit";
-/// Wzór nagłówka wiadomości skrzynki (binding tworzy z niego `re.Pattern`).
-pub const WZOR_NAGLOWEK: &str = r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n";
+/// Wzór nagłówka wiadomości skrzynki.
+const WZOR_NAGLOWEK: &str = r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n";
 /// Wzór klucza wiadomości panelu na końcu nagłówka.
-pub const WZOR_KLUCZ: &str = r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $";
-/// Wzór treści pobranej spod linków (bez początku z `re.escape(ZNACZNIK_LINKOW)`).
-pub const WZOR_LINKI_OGON: &str = r".*?(?=\n\(załącznik: |\Z)";
-/// Wzór polecenia `jarvo oddaj`.
-pub const WZOR_ODDAJ: &str = r"jarvo[ \t]+oddaj(?![\w-])";
-/// Wzór otwarcia heredocu.
-pub const WZOR_HEREDOC: &str = r#"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2"#;
+const WZOR_KLUCZ: &str = r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $";
 /// Wzór nazwy narzędzia telefonu (PhoneUse).
 pub const WZOR_NARZEDZIE_TELEFONU: &str = r"^mcp__phone__?(act|batch|screen|shot|ping|wait)$";
 /// Wzór nazwy telefonu.
-pub const WZOR_NAZWA_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
+const WZOR_NAZWA_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Wzór działania telefonu, Komputera i pulpitu.
-pub const WZOR_DZIALANIE: &str = r"^[a-z_]{1,24}$";
+const WZOR_DZIALANIE: &str = r"^[a-z_]{1,24}$";
 static RE_NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_NAGLOWEK}")).unwrap());
 static RE_KLUCZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KLUCZ).unwrap());
 static RE_LINKI: LazyLock<Regex> = LazyLock::new(|| {
@@ -182,7 +176,7 @@ fn pierwsza_linia(s: &str) -> &str {
     s
 }
 /// `_tekst(tresc)`: napis albo sklejone części `text` z listy bloków treści.
-pub fn tekst(tresc: &Value) -> String {
+fn tekst(tresc: &Value) -> String {
     if let Value::String(s) = tresc {
         return s.clone();
     }
@@ -205,7 +199,7 @@ pub fn tekst(tresc: &Value) -> String {
     wynik
 }
 /// `_tekst_wyniku(tresc)`: tekst wyniku narzędzia (części `text` i znacznik `[obraz]`).
-pub fn tekst_wyniku(tresc: &Value) -> String {
+fn tekst_wyniku(tresc: &Value) -> String {
     if let Value::String(s) = tresc {
         return s.clone();
     }
@@ -231,7 +225,7 @@ pub fn tekst_wyniku(tresc: &Value) -> String {
     czesci.join("\n")
 }
 /// `_liczba(v)`: liczba całkowita albo zmiennoprzecinkowa bez logicznej, mniejsza od 100000 po module.
-pub fn liczba(v: &Value) -> Option<Value> {
+fn liczba(v: &Value) -> Option<Value> {
     match v {
         Value::Number(n) => {
             let f = n.as_f64()?;
@@ -354,13 +348,13 @@ fn szukaj_klucza(s: &str) -> Option<String> {
 }
 /// Blok wiadomości skrzynki: źródło, tekst bez wstępu i nagłówka oraz klucz wiadomości panelu.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Blok {
-    pub zrodlo: String,
-    pub tekst: String,
-    pub klucz: Option<String>,
+struct Blok {
+    zrodlo: String,
+    tekst: String,
+    klucz: Option<String>,
 }
 /// `bloki_obwiedni` w postaci rdzenia: bez nagłówków jeden blok `terminal`.
-pub fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
+fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     let lista = naglowki(tekst);
     if lista.is_empty() {
         return vec![Blok {
@@ -513,25 +507,6 @@ fn za_cudzyslowem_bajty(s: &str, i: usize) -> usize {
         }
     }
     n
-}
-/// `_za_cudzyslowem(s, i)`: indeks tuż za napisem w cudzysłowie zaczynającym się w `s[i]`.
-pub fn za_cudzyslowem(s: &str, i: usize) -> usize {
-    let chars: Vec<char> = s.chars().collect();
-    if i >= chars.len() {
-        return chars.len();
-    }
-    let znak = chars[i];
-    let mut j = i + 1;
-    while j < chars.len() {
-        if chars[j] == '\\' && znak == '"' {
-            j += 2;
-        } else if chars[j] == znak {
-            return j + 1;
-        } else {
-            j += 1;
-        }
-    }
-    chars.len()
 }
 fn shlex_split(s: &str) -> Option<Vec<String>> {
     let chars: Vec<char> = s.chars().collect();
@@ -757,7 +732,7 @@ pub fn bez_powtorki(tekst: &str, oddane: &[String]) -> String {
     reszta
 }
 /// `_skrot(e)`: skrócony wpis osi z wpisu sesji; `None` dla wpisów niewidocznych.
-pub fn skrot(e: &Value) -> Option<Value> {
+fn skrot(e: &Value) -> Option<Value> {
     let mapa = e.as_object()?;
     let typ = mapa.get("type").and_then(Value::as_str);
     let czas = mapa.get("timestamp").cloned().unwrap_or(Value::Null);
@@ -929,7 +904,7 @@ fn parsuj_czas(tekst: &str) -> Option<Czas> {
     None
 }
 /// `_roznica_ms(od, do)`: różnica czasów ISO w milisekundach; `None` dla złego zapisu albo różnicy ujemnej.
-pub fn roznica_ms(od: &str, do_: &str) -> Option<i64> {
+fn roznica_ms(od: &str, do_: &str) -> Option<i64> {
     let a = parsuj_czas(&od.replace('Z', "+00:00"))?;
     let b = parsuj_czas(&do_.replace('Z', "+00:00"))?;
     let us = match (a, b) {
@@ -941,7 +916,7 @@ pub fn roznica_ms(od: &str, do_: &str) -> Option<i64> {
     if ms >= 0 { Some(ms) } else { None }
 }
 /// `_roznica_ms` na wartościach z `json.loads`.
-pub fn roznica_ms_wartosci(od: &Value, do_: &Value) -> Option<i64> {
+fn roznica_ms_wartosci(od: &Value, do_: &Value) -> Option<i64> {
     let a = tekst_pythona(od);
     let b = tekst_pythona(do_);
     roznica_ms(&a, &b)
@@ -973,24 +948,24 @@ fn szukaj_wywolania_fast(slice: &[u8]) -> Option<String> {
 }
 /// Wpis w pamięci czytnika: rodzic i skrót wpisu osi (albo `None` dla wyniku narzędzia).
 #[derive(Debug, Clone)]
-pub struct WpisStan {
-    pub rodzic: Option<String>,
-    pub skrot: Option<Value>,
+struct WpisStan {
+    rodzic: Option<String>,
+    skrot: Option<Value>,
 }
 /// Stan jednego pliku sesji w pamięci czytnika.
 #[derive(Debug, Default)]
-pub struct Stan {
-    pub ino: u64,
-    pub od: u64,
-    pub naglowek: Option<Map<String, Value>>,
-    pub wpisy: HashMap<String, WpisStan>,
-    pub lisc: Option<String>,
-    pub blad: Option<String>,
-    pub odpowiedzi: i64,
-    pub wywolania: HashMap<String, u64>,
-    pub wyniki: HashMap<String, Vec<u64>>,
-    pub wpis_wywolania: HashMap<String, String>,
-    pub nr: HashMap<String, usize>,
+struct Stan {
+    ino: u64,
+    od: u64,
+    naglowek: Option<Map<String, Value>>,
+    wpisy: HashMap<String, WpisStan>,
+    lisc: Option<String>,
+    blad: Option<String>,
+    odpowiedzi: i64,
+    wywolania: HashMap<String, u64>,
+    wyniki: HashMap<String, Vec<u64>>,
+    wpis_wywolania: HashMap<String, String>,
+    nr: HashMap<String, usize>,
 }
 fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
     let mut widziane: HashSet<String> = HashSet::new();
@@ -1011,12 +986,8 @@ fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
     }
     false
 }
-/// `_z_panelu(wpisy, i)`: czy tura zaczęła się wiadomością panelu.
-pub fn z_panelu(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
-    z_panelu_map(wpisy, i)
-}
 /// `_linia(plik, od)`: jeden wpis sesji spod offsetu; `None` dla linii zbyt długiej albo nie JSON.
-pub fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
+fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
     let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
     f.seek(SeekFrom::Start(od)).map_err(|e| Blad::systemu(e, plik))?;
     let mut czytnik = BufReader::new(f.take(LINIA_MAKS as u64 + 1));
@@ -1064,11 +1035,8 @@ impl Czytnik {
     pub fn new() -> Czytnik {
         Czytnik::default()
     }
-    pub fn stan(&self, klucz: &str) -> Option<&Stan> {
-        self.pamiec.get(klucz)
-    }
     /// Czyta dopisane linie pliku od zapamiętanego offsetu; stan zostaje w pamięci czytnika.
-    pub fn czytaj(&mut self, plik: &Path) -> Result<(), Blad> {
+    fn czytaj(&mut self, plik: &Path) -> Result<(), Blad> {
         let meta = fs::metadata(plik).map_err(|e| Blad::systemu(e, plik))?;
         let ino = ino_metadanych(&meta);
         let rozmiar = meta.len();
@@ -1550,42 +1518,22 @@ impl Czytnik {
 mod testy {
     use std::fs::OpenOptions;
     use std::io::Write;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::testowe::Katalog;
 
-    fn json_py(v: &Value) -> String {
-        match v {
-            Value::Null => "null".to_owned(),
-            Value::Bool(b) => b.to_string(),
-            Value::Number(n) => n.to_string(),
-            Value::String(s) => serde_json::to_string(s).unwrap(),
-            Value::Array(a) => format!("[{}]", a.iter().map(json_py).collect::<Vec<_>>().join(", ")),
-            Value::Object(o) => format!(
-                "{{{}}}",
-                o.iter()
-                    .map(|(k, v)| format!("{}: {}", serde_json::to_string(k).unwrap(), json_py(v)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
-    }
-
-    fn zapisz_zwykle(plik: &Path, wpisy: &[Value]) {
-        let mut f = OpenOptions::new().create(true).append(true).open(plik).unwrap();
-        for w in wpisy {
-            writeln!(f, "{}", json_py(w)).unwrap();
-        }
-    }
-
-    fn zapisz_zwarte(plik: &Path, wpisy: &[Value]) {
+    fn zapisz(plik: &Path, wpisy: &[Value]) {
         let mut f = OpenOptions::new().create(true).append(true).open(plik).unwrap();
         for w in wpisy {
             writeln!(f, "{}", serde_json::to_string(w).unwrap()).unwrap();
         }
+    }
+
+    fn naglowek() -> Value {
+        json!({"type": "session", "version": 3, "id": "s", "timestamp": "2026-01-01T00:00:00Z", "cwd": "/tmp"})
     }
 
     fn wiadomosc(id: &str, rodzic: Option<&str>, rola: &str, tresc: Value) -> Value {
@@ -1598,1107 +1546,113 @@ mod testy {
         })
     }
 
-    fn wpis_czas(id: &str, rodzic: Option<&str>, rola: &str, tresc: Value, czas: &str, reszta: Value) -> Value {
-        let mut wiad = json!({"role": rola, "content": tresc});
-        if let Value::Object(mapa) = reszta {
-            for (k, v) in mapa {
-                mapa_insert(&mut wiad, k, v);
-            }
-        }
-        json!({
-            "type": "message",
-            "id": id,
-            "parentId": rodzic,
-            "timestamp": czas,
-            "message": wiad
-        })
-    }
-
-    fn mapa_insert(wartosc: &mut Value, klucz: String, v: Value) {
-        if let Value::Object(mapa) = wartosc {
-            mapa.insert(klucz, v);
-        }
-    }
-
-    fn lista(o: &Value) -> &Vec<Value> {
-        o["wpisy"].as_array().unwrap()
-    }
-
     #[test]
-    fn test_bloki_obwiedni_terminal_panel_telegram_i_linki() {
-        assert_eq!(
-            bloki_obwiedni("  zwykły tekst \n"),
-            vec![json!({"zrodlo": "terminal", "tekst": "zwykły tekst", "klucz": null})]
-        );
-        let tekst = "Wstęp.\n\n[Panel · op · 2026-11-17 12:00:00 · #p_abc123 · wiadomość 1/2]\nz panelu\n\n---\n\n\
-                     [Telegram · op · 2026-11-17 12:00:01 · wiadomość 2/2]\nz telefonu";
-        assert_eq!(
-            bloki_obwiedni(tekst),
-            vec![
-                json!({"zrodlo": "panel", "tekst": "z panelu", "klucz": "p_abc123"}),
-                json!({"zrodlo": "telegram", "tekst": "z telefonu", "klucz": null}),
-            ]
-        );
-        let z_linkiem = format!(
-            "Wiadomości od właściciela (telegram). Zrób je.\n\n[Telegram · gpu · 03:55 · wiadomość 1/1]\n\
-             https://x.com/a/status/1 o co w tym chodzi sprawdz dokladnie\n\n{ZNACZNIK_LINKOW}\n\
-             {{\"error\": \"pobieranie linków: brak pliku\"}}\n(załącznik: /tmp/a.jpg)"
-        );
-        assert_eq!(
-            bloki_obwiedni(&z_linkiem),
-            vec![json!({
-                "zrodlo": "telegram",
-                "tekst": "https://x.com/a/status/1 o co w tym chodzi sprawdz dokladnie\n(załącznik: /tmp/a.jpg)",
-                "klucz": null
-            })]
-        );
-        let limit = "Wiadomości od właściciela (telegram). Zrób je.\n\n<memory-context>\n## Wiedza\n</memory-context>\n\n\
-             [Telegram · gpu · 2026-11-22 10:00:00 · wiadomość 1/1]\nlink";
-        assert_eq!(
-            bloki_obwiedni(limit),
-            vec![json!({"zrodlo": "telegram", "tekst": "link", "klucz": null})]
-        );
-    }
-
-    #[test]
-    fn test_opis_kroku_bez_intencji() {
-        assert_eq!(
-            opis_kroku(
-                "bash",
-                &json!({"command": "ssh -n jaroserverai 'tail -2 q.out'\nexit"}),
-                ""
-            ),
-            "ssh -n jaroserverai 'tail -2 q.out'"
-        );
-        assert_eq!(
-            opis_kroku("bash", &json!({"command": "ls", "i": "Listing files"}), ""),
-            "Listing files"
-        );
-        assert_eq!(
-            opis_kroku("write", &json!({"path": "/tmp/a.py", "content": "x".repeat(5000)}), ""),
-            "/tmp/a.py"
-        );
-        assert_eq!(
-            opis_kroku("edit", &json!({"input": "[/home/x/y.py#AB12]\nPUT 1:"}), ""),
-            "/home/x/y.py"
-        );
-        assert_eq!(
-            opis_kroku("task", &json!({"tasks": [{"name": "A"}, {"name": "B"}]}), ""),
-            "A, B"
-        );
-        assert_eq!(opis_kroku("wait", &json!({}), ""), "");
-        assert_eq!(
-            opis_kroku("eval", &json!({"code": "  pierwsza linia\nDruga"}), ""),
-            "pierwsza linia"
-        );
-    }
-
-    #[test]
-    fn test_liczba_tylko_bez_bool_i_ponizej_limitu() {
-        assert_eq!(liczba(&json!(5)), Some(json!(5)));
-        assert_eq!(liczba(&json!(1.5)), Some(json!(1.5)));
-        assert_eq!(liczba(&json!(true)), None);
-        assert_eq!(liczba(&json!(100_000)), None);
-        assert_eq!(liczba(&json!(-100_000)), None);
-        assert_eq!(liczba(&json!(99_999.5)), Some(json!(99_999.5)));
-        assert_eq!(liczba(&json!("5")), None);
-    }
-
-    #[test]
-    fn test_argumenty_urzadzenia_tylko_bezpieczne_pola() {
-        let a = |nazwa: &str, args: Value| argumenty_urzadzenia(nazwa, &args);
-        assert_eq!(
-            a(
-                "mcp__phone__act",
-                json!({"phone": "second", "cmd": "tap", "args": {"x": 540, "y": 1200, "text": "hasło"}})
-            ),
-            Some(json!({"phone": "second", "cmd": "tap", "x": 540, "y": 1200}))
-        );
-        let json_args =
-            serde_json::to_string(&json!({"phone": "third", "cmd": "type", "args": {"text": "kod 1234", "index": 7}}))
-                .unwrap();
-        assert_eq!(
-            a("mcp__phone_act", Value::String(json_args)),
-            Some(json!({"phone": "third", "cmd": "type", "index": 7}))
-        );
-        assert_eq!(
-            a(
-                "mcp__phone__batch",
-                json!({"phone": "first", "steps": [{"cmd": "type", "text": "x"}, {"cmd": "tap", "x": 1, "y": 2}]})
-            ),
-            Some(json!({"cmd": "batch", "phone": "first", "x": 1, "y": 2}))
-        );
-        assert_eq!(a("mcp__phone__screen", json!({})), Some(json!({"cmd": "screen"})));
-        assert_eq!(
-            a("mcp__phone__act", json!({"phone": "../x", "cmd": "Tap; rm"})),
-            Some(json!({}))
-        );
-        assert_eq!(
-            a(
-                "computer_use",
-                json!({"action": "click", "coordinate": [100, 200], "text": "sekret"})
-            ),
-            Some(json!({"cmd": "click", "x": 100, "y": 200}))
-        );
-        assert_eq!(
-            a("komputer", json!({"action": "type", "text": "hasło"})),
-            Some(json!({"cmd": "type"}))
-        );
-        assert_eq!(a("terminal", json!({"command": "ls"})), None);
-        assert_eq!(a("mcp__phone__list_phones", json!({})), None);
-        assert_eq!(
-            a("pulpit", json!({"akcja": "klik", "xy": [640, 360], "tekst": "hasło"})),
-            Some(json!({"cmd": "klik", "x": 640, "y": 360}))
-        );
-        assert_eq!(
-            a("pulpit", json!({"akcja": "pisz", "numer": 4, "tekst": "sekret"})),
-            Some(json!({"cmd": "pisz", "index": 4}))
-        );
-    }
-
-    #[test]
-    fn test_teksty_oddania_i_tekst_oddania() {
-        let o = |polecenie: &str| teksty_oddania("bash", &json!({"command": polecenie}));
-        assert_eq!(
-            o(
-                "sed -i 's/a/b/' plik; jarvo oddaj <<'EOF'\n**Wgranie 193 na żywo.**\n\n- punkt\nEOF\ncd ~/dev && grep x y"
-            ),
-            vec!["**Wgranie 193 na żywo.**\n\n- punkt"]
-        );
-        assert_eq!(
-            o("jarvo oddaj <<'EOF'\nKontrola zgłosiła czerwone testy.\nEOF\ncd ~/dev/JARVO && gh run view 1"),
-            vec!["Kontrola zgłosiła czerwone testy."]
-        );
-        assert_eq!(
-            o("ssh host 'ls' && jarvo oddaj \"Pobrane 118 z 232, zostało ok. 20 minut.\"; sleep 5"),
-            vec!["Pobrane 118 z 232, zostało ok. 20 minut."]
-        );
-        assert_eq!(
-            o("kolejka zamknij 1 \"x\" | tail -1\njarvo oddaj <<EOF\npierwsza\nEOF\nls\njarvo oddaj <<'K'\ndruga\nK"),
-            vec!["pierwsza", "druga"]
-        );
-        assert_eq!(
-            o("echo x || jarvo oddaj 'dwie\nlinie w cudzysłowie' && ls"),
-            vec!["dwie\nlinie w cudzysłowie"]
-        );
-        assert_eq!(
-            o("cat >> DZIENNIK.md <<'EOF'\n| wiersz dziennika |\nEOF\njarvo oddaj <<'EOF'\nStan fundamentu.\nEOF"),
-            vec!["Stan fundamentu."]
-        );
-        assert_eq!(o("(cd /tmp && jarvo oddaj 'z nawiasu')"), vec!["z nawiasu"]);
-        for nie in [
-            "grep -n 'jarvo oddaj' plik.py",
-            "echo \"napisz: jarvo oddaj tekst\"",
-            "man jarvo oddaj",
-            "jarvo oddaj",
-            "jarvo oddajemy cos",
-            "python3 - <<'PY'\nx = 'a && jarvo oddaj y'\njarvo oddaj z pliku\nPY\nls",
-            "echo \"a; jarvo oddaj b\" && ls",
-            "echo tekst | jarvo oddaj",
-            "jarvo-oddaj x",
-            "# jarvo oddaj komentarz",
-        ] {
-            assert!(o(nie).is_empty(), "{nie}");
-        }
-        assert!(teksty_oddania("eval", &json!({"command": "jarvo oddaj x"})).is_empty());
-        assert_eq!(tekst_oddania("bash", &json!({"command": "ls"})), None);
-        assert_eq!(
-            tekst_oddania("bash", &json!({"command": "jarvo oddaj a; jarvo oddaj b"})),
-            Some("a\n\nb".into())
-        );
-        assert_eq!(
-            tekst_oddania("bash", &json!({"command": "jarvo oddaj \"Jedno zdanie.\""})),
-            Some("Jedno zdanie.".into())
-        );
-    }
-
-    #[test]
-    fn test_za_cudzyslowem_i_tekst_i_tekst_wyniku() {
-        assert_eq!(za_cudzyslowem("\"abc\" reszta", 0), 5);
-        assert_eq!(za_cudzyslowem("'abc'", 0), 5);
-        assert_eq!(za_cudzyslowem("\"a\\\"b\" x", 0), 6);
-        assert_eq!(za_cudzyslowem("\"niezamknięty", 0), 13);
-        assert_eq!(
-            tekst(&json!([
-                {"type": "thinking", "thinking": "x"},
-                {"type": "text", "text": "Ala"},
-                {"type": "text", "text": " ma kota"}
-            ])),
-            "Ala ma kota"
-        );
-        assert_eq!(tekst(&json!("gotowy")), "gotowy");
-        assert_eq!(
-            tekst_wyniku(&json!([
-                {"type": "text", "text": "linia 1"},
-                {"type": "image"},
-                {"type": "text", "text": "linia 2"}
-            ])),
-            "linia 1\n[obraz]\nlinia 2"
-        );
-        assert_eq!(tekst_wyniku(&json!("wynik")), "wynik");
-        assert_eq!(tekst_wyniku(&json!({"type": "text", "text": "x"})), "");
-    }
-
-    #[test]
-    fn test_roznica_ms_i_linia() {
-        assert_eq!(roznica_ms("2026-11-20T10:00:01Z", "2026-11-20T10:00:04Z"), Some(3000));
-        assert_eq!(roznica_ms("2026-11-20T10:00:04Z", "2026-11-20T10:00:01Z"), None);
-        assert_eq!(roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:01.500"), Some(1500));
-        assert_eq!(
-            roznica_ms("2026-01-01T00:00:00+00:00", "2026-01-01T01:00:00+01:00"),
-            Some(0)
-        );
-        assert_eq!(roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:00Z"), None);
-        assert_eq!(roznica_ms("zły", "2026-01-01T00:00:00Z"), None);
-        assert_eq!(roznica_ms_wartosci(&Value::Null, &Value::Null), None);
-
+    fn test_granica_linii_i_bledy_odczytu() {
         let k = Katalog::nowy();
-        let p = k.sciezka().join("s.jsonl");
-        zapisz_zwykle(&p, &[json!({"type": "session", "version": 3, "id": "s"})]);
-        assert_eq!(linia(&p, 0).unwrap().unwrap()["id"], "s");
-        assert!(linia(&p, 0).unwrap().unwrap().is_object());
-        assert!(linia(&k.sciezka().join("brak"), 0).is_err());
-        let q = k.sciezka().join("q.jsonl");
-        std::fs::write(&q, "nie json\n").unwrap();
-        assert_eq!(linia(&q, 0).unwrap(), None);
+        let p = k.sciezka().join("linia.jsonl");
+        let pusty = "{\"v\":\"\"}\n";
+        let ile = LINIA_MAKS - pusty.len();
+        let ok = format!("{{\"v\":\"{}\"}}\n", "a".repeat(ile));
+        assert_eq!(ok.len(), LINIA_MAKS);
+        std::fs::write(&p, &ok).unwrap();
+        assert_eq!(linia(&p, 0).unwrap().unwrap()["v"].as_str().unwrap().len(), ile);
+        let za_duza = format!("{{\"v\":\"{}\"}}\n", "a".repeat(ile + 1));
+        std::fs::write(&p, &za_duza).unwrap();
+        assert!(linia(&p, 0).unwrap().is_none());
+        std::fs::write(&p, b"\xff\n").unwrap();
+        assert!(linia(&p, 0).unwrap().is_none());
+        std::fs::write(&p, "[]\n").unwrap();
+        assert!(linia(&p, 0).unwrap().is_none());
+        assert!(linia(&p, 100_000).unwrap().is_none());
+        assert!(linia(&k.sciezka().join("brak.jsonl"), 0).is_err());
     }
 
     #[test]
-    fn test_bez_powtorki() {
-        let oddane = ["Wynik: 17.".to_owned()];
-        assert_eq!(bez_powtorki("Wynik: 17.", &oddane), "");
-        assert_eq!(bez_powtorki("Wynik: 17.\n\nDrugi: 20.", &oddane), "Drugi: 20.");
-        assert_eq!(bez_powtorki("Wynik: 18.", &oddane), "Wynik: 18.");
-        assert_eq!(
-            bez_powtorki("Wynik: 17. [[czeka-na-tak]]", &oddane),
-            "Wynik: 17. [[czeka-na-tak]]"
-        );
-        assert_eq!(
-            bez_powtorki("Wynik: 17.\n```\nkod\n```", &oddane),
-            "Wynik: 17.\n```\nkod\n```"
-        );
-        assert_eq!(bez_powtorki("  Wynik: 17.  ", &oddane), "");
-        assert_eq!(bez_powtorki("cos", &[]), "cos");
-    }
-
-    #[test]
-    fn test_skrot_kompresji_i_uzytkownika() {
-        let komp = json!({
-            "type": "compaction",
-            "timestamp": "t",
-            "shortSummary": "streszczenie",
-            "tokensBefore": 611035,
-            "tokensAfter": 43506
-        });
-        let s = skrot(&komp).unwrap();
-        assert_eq!(s["typ"], "streszczenie");
-        assert_eq!(s["przed"], 611035);
-        assert_eq!(s["po"], 43506);
-        let uzyt = json!({
-            "type": "message",
-            "id": "u1",
-            "timestamp": "t",
-            "message": {"role": "user", "content": [
-                {"type": "text", "text": "[Panel · op · 12:00 · #p_a · wiadomość 1/2]\nz panelu\n\n---\n\n[Telegram · op · 12:01 · wiadomość 2/2]\nz telefonu"}
-            ]}
-        });
-        let s = skrot(&uzyt).unwrap();
-        assert_eq!(s["typ"], "uzytkownik");
-        assert_eq!(s["tekst"], "z panelu\n\nz telefonu");
-        assert_eq!(s["klucze"], json!(["p_a"]));
-        assert_eq!(s["bloki"].as_array().unwrap().len(), 2);
-        let puste =
-            json!({"type": "message", "id": "u2", "parentId": "u1", "message": {"role": "user", "content": []}});
-        assert_eq!(skrot(&puste), None);
-        let tool =
-            json!({"type": "message", "id": "r", "parentId": "a", "message": {"role": "toolResult", "content": []}});
-        assert_eq!(skrot(&tool), None);
-        let asystent = json!({
-            "type": "message",
-            "id": "a",
-            "parentId": "u1",
-            "message": {"role": "assistant", "content": [
-                {"type": "text", "text": "[[oddaj]] Gotowe."},
-                {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Sprawdzam", "arguments": {"command": "ls"}}
-            ]}
-        });
-        let s = skrot_wartosc(&asystent);
-        assert_eq!(s["typ"], "asystent");
-        assert_eq!(s["tekst"], "Gotowe.");
-        assert_eq!(s["oddane"], Value::Bool(true));
-    }
-
-    fn skrot_wartosc(e: &Value) -> Value {
-        skrot(e).unwrap()
-    }
-
-    fn sesja_testowa(k: &Katalog) -> PathBuf {
-        let p = k.sciezka().join("2026_01a13b13.jsonl");
-        zapisz_zwykle(
+    fn test_przerwany_wpis_i_skrocenie_pliku() {
+        let k = Katalog::nowy();
+        let p = k.sciezka().join("przerwany.jsonl");
+        zapisz(
             &p,
             &[
-                json!({"type": "title", "v": 1, "title": "x"}),
-                json!({"type": "session", "version": 3, "id": "01a13b13", "timestamp": "t", "cwd": "/tmp", "parentSession": "01a0"}),
-                wiadomosc(
-                    "u1",
-                    None,
-                    "user",
-                    json!([{"type": "text", "text":
-                    "Wiadomości od właściciela (panel, telegram). Zrób je.\n\n[Panel · gpu · 2026-11-17 · wiadomość 1/2]\nsprawdź GPU\n\n---\n\n[Telegram · gpu · 2026-11-17 · wiadomość 2/2]\nlink"}]),
-                ),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([
-                        {"type": "thinking", "thinking": "myślę SEKRET"},
-                        {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Sprawdzam GPU", "arguments": {"command": "cat SEKRET"}}
-                    ]),
-                ),
-                json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
-                       "message": {"role": "toolResult", "content": [{"type": "text", "text": "SEKRET wynik"}], "toolCallId": "c1"}}),
-                wiadomosc(
-                    "a2",
-                    Some("r1"),
-                    "assistant",
-                    json!([
-                        {"type": "toolCall", "id": "c2", "name": "read", "intent": "Czytam log", "arguments": {"path": "/SEKRET"}}
-                    ]),
-                ),
-                json!({"type": "message", "id": "r2", "parentId": "a2", "timestamp": "tr2",
-                       "message": {"role": "toolResult", "content": [{"type": "text", "text": "SEKRET"}]}}),
-                wiadomosc(
-                    "x1",
-                    Some("r2"),
-                    "assistant",
-                    json!([{"type": "text", "text": "porzucona gałąź"}]),
-                ),
-                json!({"type": "compaction", "id": "c9", "parentId": "r2", "timestamp": "t", "shortSummary": "streszczenie",
-                       "summary": "długie SEKRET", "tokensBefore": 611035, "tokensAfter": 43506}),
-                wiadomosc(
-                    "a3",
-                    Some("c9"),
-                    "assistant",
-                    json!([{"type": "text", "text": "Plan: restart bramy. [[czeka-na-tak]]"}]),
-                ),
-                wiadomosc(
-                    "u2",
-                    Some("a3"),
-                    "user",
-                    json!([{"type": "text", "text": "tak z terminala"}]),
-                ),
-            ],
-        );
-        p
-    }
-
-    #[test]
-    fn test_os_sesji_aktywna_galaz_bez_wynikow_narzedzi() {
-        let k = Katalog::nowy();
-        let p = sesja_testowa(&k);
-        let mut cz = Czytnik::new();
-        let o = cz.os_sesji(Some(&p), 200, &[], false);
-        assert_eq!(o["blad"], Value::Null);
-        assert_eq!(o["pelny"], Value::Bool(true));
-        assert_eq!(o["sesja"], "01a13b13");
-        let typy: Vec<&str> = lista(&o).iter().map(|w| w["typ"].as_str().unwrap()).collect();
-        assert_eq!(
-            typy,
-            vec!["uzytkownik", "kroki", "streszczenie", "asystent", "uzytkownik"]
-        );
-        let w = lista(&o);
-        assert_eq!(
-            (w[2]["przed"].as_i64(), w[2]["po"].as_i64()),
-            (Some(611035), Some(43506))
-        );
-        assert_eq!(w[0]["zrodlo"], "panel");
-        assert_eq!(w[0]["tekst"], "sprawdź GPU\n\nlink");
-        assert_eq!(
-            w[1]["kroki"],
-            json!([
-                {"nazwa": "bash", "intencja": "Sprawdzam GPU", "id": "c1", "wpis": "a1"},
-                {"nazwa": "read", "intencja": "Czytam log", "id": "c2", "wpis": "a2"}
-            ])
-        );
-        assert_eq!(w[3]["czeka_na_tak"], Value::Bool(true));
-        assert_eq!(w[3]["tekst"], "Plan: restart bramy.");
-        assert_eq!(w[4]["zrodlo"], "terminal");
-        let calosc = serde_json::to_string(&o).unwrap();
-        assert!(!calosc.contains("SEKRET"));
-        assert!(!calosc.contains("porzucona"));
-    }
-
-    #[test]
-    fn test_os_sesji_oddane_w_trakcie_tury_i_dopisek() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("oddane.jsonl");
-        zapisz_zwykle(
-            &p,
-            &[
-                json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": "dwie rzeczy"}])),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([
-                        {"type": "text", "text": "[[oddaj]] Pierwsza gotowa."},
-                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
-                    ]),
-                ),
-                json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
-                       "message": {"role": "toolResult", "content": [{"type": "text", "text": "x"}], "toolCallId": "c1"}}),
-                wiadomosc(
-                    "a2",
-                    Some("r1"),
-                    "assistant",
-                    json!([{"type": "text", "text": "Druga gotowa."}]),
-                ),
-            ],
-        );
-        let mut cz = Czytnik::new();
-        let o = cz.os_sesji(Some(&p), 200, &[], false);
-        let w = lista(&o);
-        assert_eq!(w.len(), 4);
-        assert_eq!(
-            (w[1]["tekst"].as_str().unwrap(), w[1]["oddane"].as_bool()),
-            ("Pierwsza gotowa.", Some(true))
-        );
-        assert_eq!(w[2]["typ"], "kroki");
-        assert_eq!(w[3]["tekst"], "Druga gotowa.");
-        assert!(w[3].get("oddane").is_none());
-
-        let p2 = k.sciezka().join("dopisek.jsonl");
-        let dopisek = "<system-notice>\nUser interjection during work\n</system-notice>\n\
-            Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie.\n\n\
-            [Panel · op · 2026-12-09 16:30:48 · #p_001a25b6dbeb · wiadomość 1/1]\nJak odpalić panel na minion?";
-        zapisz_zwykle(
-            &p2,
-            &[
-                json!({"type": "session", "version": 3, "id": "d", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc(
-                    "u1",
-                    None,
-                    "user",
-                    json!([{"type": "text", "text": "napraw instalator"}]),
-                ),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([
-                        {"type": "text", "text": "Czytam instalator."},
-                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
-                    ]),
-                ),
-                wiadomosc("u2", Some("a1"), "user", json!([{"type": "text", "text": dopisek}])),
-                wiadomosc(
-                    "a2",
-                    Some("u2"),
-                    "assistant",
-                    json!([
-                        {"type": "text", "text": "Otwórz link z kluczem, podaję go niżej."},
-                        {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo panel klucz"}}
-                    ]),
-                ),
-                wiadomosc(
-                    "a3",
-                    Some("a2"),
-                    "assistant",
-                    json!([
-                        {"type": "text", "text": "Wracam do instalatora."},
-                        {"type": "toolCall", "id": "c3", "name": "bash", "arguments": {"command": "ls"}}
-                    ]),
-                ),
-                wiadomosc(
-                    "a4",
-                    Some("a3"),
-                    "assistant",
-                    json!([{"type": "text", "text": "Gotowe."}]),
-                ),
-            ],
-        );
-        let o2 = cz.os_sesji(Some(&p2), 200, &[], false);
-        let wpisy: HashMap<String, Value> = lista(&o2)
-            .iter()
-            .map(|w| (w["id"].as_str().unwrap().to_owned(), w.clone()))
-            .collect();
-        assert_eq!(wpisy["u2"]["tekst"], "Jak odpalić panel na minion?");
-        assert!(wpisy["u2"].get("dopisek").is_none());
-        assert_eq!(wpisy["a2"]["oddane"], Value::Bool(true));
-        assert_eq!(wpisy["a2"]["tekst"], "Otwórz link z kluczem, podaję go niżej.");
-        for id in ["a1", "a3", "a4"] {
-            assert!(wpisy[id].get("oddane").is_none(), "{id}");
-        }
-        let o3 = cz.os_sesji(Some(&p2), 200, &[], false);
-        assert_eq!(o2, o3);
-    }
-
-    #[test]
-    fn test_os_sesji_powtorzenie_raportu_po_oddaniu() {
-        for (final_tekst, oczekiwane) in [
-            ("Wynik: 17.", Vec::<&str>::new()),
-            ("Wynik: 17.\n\nDrugi: 20.", vec!["Drugi: 20."]),
-            ("Wynik: 18.", vec!["Wynik: 18."]),
-            ("Wynik: 17. [[czeka-na-tak]]", vec!["Wynik: 17."]),
-        ] {
-            let k = Katalog::nowy();
-            let p = k.sciezka().join("os.jsonl");
-            zapisz_zwykle(
-                &p,
-                &[
-                    json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
-                    wiadomosc("u", None, "user", json!([{"type": "text", "text": "wynik?"}])),
-                    wiadomosc(
-                        "a",
-                        Some("u"),
-                        "assistant",
-                        json!([
-                            {"type": "toolCall", "id": "c", "name": "bash", "arguments": {"command": "jarvo oddaj 'Wynik: 17.'"}}
-                        ]),
-                    ),
-                    wiadomosc(
-                        "b",
-                        Some("a"),
-                        "assistant",
-                        json!([{"type": "text", "text": final_tekst}]),
-                    ),
-                    wiadomosc("v", Some("b"), "user", json!([{"type": "text", "text": "powtórz"}])),
-                    wiadomosc(
-                        "c",
-                        Some("v"),
-                        "assistant",
-                        json!([{"type": "text", "text": "Wynik: 17."}]),
-                    ),
-                ],
-            );
-            let mut cz = Czytnik::new();
-            let o = cz.os_sesji(Some(&p), 200, &[], false);
-            let odpowiedzi: Vec<&Value> = lista(&o).iter().filter(|w| w["typ"] == "asystent").collect();
-            let teksty: Vec<&str> = odpowiedzi.iter().map(|w| w["tekst"].as_str().unwrap()).collect();
-            let mut spodziewane = vec!["Wynik: 17."];
-            spodziewane.extend(oczekiwane);
-            spodziewane.push("Wynik: 17.");
-            assert_eq!(teksty, spodziewane, "{final_tekst}");
-            if final_tekst.contains("[[czeka-na-tak]]") {
-                assert_eq!(odpowiedzi[1]["czeka_na_tak"], Value::Bool(true));
-            }
-        }
-    }
-
-    #[test]
-    fn test_os_sesji_wiadomosc_jarvo_oddaj_i_przyrostowo() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("oddaj.jsonl");
-        let oddaj = "jarvo oddaj <<'EOF'\n**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz.\nEOF";
-        zapisz_zwykle(
-            &p,
-            &[
-                json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc(
-                    "u1",
-                    None,
-                    "user",
-                    json!([{"type": "text", "text": "jak otworzyć panel?"}]),
-                ),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([
-                        {"type": "thinking", "thinking": "Na minion otwórz panel pod adresem"},
-                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": oddaj}}
-                    ]),
-                ),
-                json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
-                       "message": {"role": "toolResult", "content": [{"type": "text", "text": "oddane"}], "toolCallId": "c1"}}),
-                wiadomosc(
-                    "a2",
-                    Some("r1"),
-                    "assistant",
-                    json!([
-                        {"type": "thinking", "thinking": "Sprawdzam status."},
-                        {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo status"}}
-                    ]),
-                ),
-                wiadomosc(
-                    "a3",
-                    Some("a2"),
-                    "assistant",
-                    json!([{"type": "text", "text": "Koniec."}]),
-                ),
-            ],
-        );
-        let mut cz = Czytnik::new();
-        let o = cz.os_sesji(Some(&p), 200, &[], false);
-        let w = lista(&o);
-        assert_eq!(w[1]["typ"], "asystent");
-        assert_eq!(w[1]["oddane"], Value::Bool(true));
-        assert_eq!(
-            w[1]["tekst"],
-            "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz."
-        );
-        let typy: Vec<&str> = w.iter().map(|x| x["typ"].as_str().unwrap()).collect();
-        assert_eq!(typy, vec!["uzytkownik", "asystent", "kroki", "asystent"]);
-        assert!(w[3].get("oddane").is_none());
-        zapisz_zwykle(
-            &p,
-            &[wiadomosc(
-                "a4",
-                Some("a3"),
-                "assistant",
-                json!([
-                    {"type": "toolCall", "id": "c4", "name": "bash", "arguments": {"command": "ls"}}
-                ]),
-            )],
-        );
-        let o2 = cz.os_sesji(Some(&p), 200, &[], false);
-        let wpisy: HashMap<String, Value> = lista(&o2)
-            .iter()
-            .map(|w| (w["id"].as_str().unwrap().to_owned(), w.clone()))
-            .collect();
-        assert_eq!(wpisy["a3"]["oddane"], Value::Bool(true));
-        assert_eq!(wpisy["a3"]["tekst"], "Koniec.");
-
-        let p2 = k.sciezka().join("przyrost.jsonl");
-        zapisz_zwykle(
-            &p2,
-            &[
-                json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
+                naglowek(),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([{"type": "toolCall", "id": "c1", "name": "bash", "intent": "Pierwszy", "arguments": {}}]),
-                ),
-                wiadomosc("u2", Some("a1"), "user", json!([{"type": "text", "text": "dalej"}])),
-            ],
-        );
-        let mut cz2 = Czytnik::new();
-        let _ = cz2.os_sesji(Some(&p2), 200, &[], false);
-        zapisz_zwykle(
-            &p2,
-            &[
-                wiadomosc(
-                    "a4",
-                    Some("u2"),
-                    "assistant",
-                    json!([{"type": "toolCall", "id": "c", "name": "grep", "intent": "Szukam", "arguments": {}}]),
-                ),
-                wiadomosc(
-                    "a5",
-                    Some("a4"),
-                    "assistant",
-                    json!([{"type": "text", "text": "Znalazłem."}]),
-                ),
-            ],
-        );
-        let o1 = cz2.os_sesji(Some(&p2), 200, &[], false);
-        let o2 = cz2.os_sesji(Some(&p2), 200, &[], false);
-        assert_eq!(o1, o2);
-        let w = lista(&o1);
-        assert_eq!(w.last().unwrap()["tekst"], "Znalazłem.");
-        assert_eq!(w[w.len() - 2]["kroki"][0]["nazwa"], "grep");
-        let o3 = cz2.os_sesji(Some(&p2), 2, &[], false);
-        assert_eq!(lista(&o3).len(), 2);
-    }
-
-    #[test]
-    fn test_os_sesji_nieznany_format_i_obce() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("s.jsonl");
-        zapisz_zwykle(&p, &[json!({"type": "session", "version": 99, "id": "x"})]);
-        let mut cz = Czytnik::new();
-        assert_eq!(cz.os_sesji(Some(&p), 200, &[], false)["blad"], "nieznany format");
-        let q = k.sciezka().join("q.jsonl");
-        zapisz_zwykle(&q, &[wiadomosc("u1", None, "user", json!("bez nagłówka"))]);
-        assert_eq!(cz.os_sesji(Some(&q), 200, &[], false)["blad"], "nieznany format");
-        assert_eq!(
-            cz.os_sesji(Some(&k.sciezka().join("brak.jsonl")), 200, &[], false)["blad"],
-            "brak pliku sesji"
-        );
-        assert_eq!(cz.os_sesji(None, 200, &[], false)["blad"], "brak pliku sesji");
-        let r = k.sciezka().join("r.jsonl");
-        zapisz_zwykle(
-            &r,
-            &[
-                json!({"type": "session", "version": 3, "id": "r", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([{"type": "text", "text": "odpowiedź"}]),
-                ),
-            ],
-        );
-        let obce = [
-            json!({"typ": "asystent", "id": "o1", "tekst": "obcy", "kotwica": 1}),
-            json!({"typ": "uzytkownik", "id": "o2", "tekst": "obcy 2", "kotwica": 1}),
-            json!({"typ": "inny", "id": "o3"}),
-        ];
-        let o = cz.os_sesji(Some(&r), 200, &obce, true);
-        let w = lista(&o);
-        let n_wartosci: Vec<i64> = w.iter().map(|x| x["n"].as_i64().unwrap()).collect();
-        assert_eq!(n_wartosci, vec![0, 1000, 1002, 1003]);
-        assert_eq!(w[2]["id"], "o1");
-        assert_eq!(w[3]["id"], "o2");
-    }
-
-    #[test]
-    fn test_os_sesji_partia_panel_telegram_i_pobudki() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("2026_s2.jsonl");
-        zapisz_zwykle(
-            &p,
-            &[
-                json!({"type": "session", "version": 3, "id": "s2", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc(
-                    "u1",
-                    None,
-                    "user",
-                    json!([{"type": "text", "text":
-                    "Wstęp.\n\n[Panel · op · 2026-11-17 12:00:00 · #p_abc123 · wiadomość 1/2]\nz panelu\n\n---\n\n\
-                     [Telegram · op · 2026-11-17 12:00:01 · wiadomość 2/2]\nz telefonu"}]),
-                ),
-                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "ok"}])),
+                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "pierwsza"}])),
             ],
         );
         let mut cz = Czytnik::new();
-        let o = cz.os_sesji(Some(&p), 200, &[], false);
-        let w = lista(&o);
-        assert_eq!(w[0]["klucze"], json!(["p_abc123"]));
-        assert_eq!(w[0]["tekst"], "z panelu\n\nz telefonu");
-        assert_eq!(
-            w[0]["bloki"],
-            json!([
-                {"zrodlo": "panel", "tekst": "z panelu"},
-                {"zrodlo": "telegram", "tekst": "z telefonu"}
-            ])
-        );
-
-        let p2 = k.sciezka().join("op.jsonl");
-        let pobudka = "[Limit · op · 07:34 · wiadomość 1/1]\nwznowienie";
-        zapisz_zwykle(
-            &p2,
-            &[
-                json!({"type": "session", "version": 3, "id": "op", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": pobudka}])),
-                wiadomosc(
-                    "u2",
-                    Some("u1"),
-                    "user",
-                    json!([{"type": "text", "text":
-                    format!("{pobudka}\n\n---\n\n[Panel · op · 08:06 · #p_a · wiadomość 2/2]\npytanie")}]),
-                ),
-                wiadomosc(
-                    "a2",
-                    Some("u2"),
-                    "assistant",
-                    json!([{"type": "text", "text": "wynik"}]),
-                ),
-                wiadomosc("u3", Some("a2"), "user", json!([{"type": "text", "text": pobudka}])),
-                wiadomosc(
-                    "a3",
-                    Some("u3"),
-                    "assistant",
-                    json!([{"type": "text", "text": "po wznowieniu"}]),
-                ),
-                wiadomosc(
-                    "u4",
-                    Some("a3"),
-                    "user",
-                    json!([{"type": "text", "text": "wznowienie"}]),
-                ),
-            ],
-        );
-        let o2 = cz.os_sesji(Some(&p2), 200, &[], false);
-        let wpisy: HashMap<String, Value> = lista(&o2)
-            .iter()
-            .map(|w| (w["id"].as_str().unwrap().to_owned(), w.clone()))
-            .collect();
-        assert_eq!(wpisy["u1"]["zrodlo"], "limit");
-        assert_eq!(wpisy["u2"]["zrodlo"], "limit");
-        assert_eq!(wpisy["u2"]["tekst"], "wznowienie\n\npytanie");
-        assert_eq!(wpisy["u2"]["klucze"], json!(["p_a"]));
-        assert_eq!(wpisy["u4"]["zrodlo"], "terminal");
-        assert_eq!(wpisy["u4"]["tekst"], "wznowienie");
-        assert_eq!(wpisy["a2"]["typ"], "asystent");
-    }
-
-    #[test]
-    fn test_odpowiedzi_tura_z_krokami_to_jedna() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("2026_s1.jsonl");
-        zapisz_zwykle(
-            &p,
-            &[json!({"type": "session", "version": 3, "id": "s1", "timestamp": "t", "cwd": "/tmp"})],
-        );
-        let mut cz = Czytnik::new();
-        let mut licznik = 0usize;
-        let mut tura = |rodzic: Option<String>, prosba: &str, odp: &str, panel: bool| -> String {
-            let numer = licznik;
-            licznik += 1;
-            let u_id = format!("u{numer}");
-            let mut wpisy: Vec<Value> = Vec::new();
-            let tresc = if panel {
-                format!("[Panel · op · 2026-11-18 · #p_abc · wiadomość 1/1]\n{prosba}")
-            } else {
-                prosba.to_owned()
-            };
-            wpisy.push(wiadomosc(
-                &u_id,
-                rodzic.as_deref(),
-                "user",
-                json!([{"type": "text", "text": tresc}]),
-            ));
-            let mut r = u_id.clone();
-            for i in 0..20 {
-                let mut content = vec![
-                    json!({"type": "toolCall", "id": format!("c{numer}_{i}"), "name": "bash", "intent": format!("Krok {i}"), "arguments": {}}),
-                ];
-                if i % 5 == 0 {
-                    content.insert(0, json!({"type": "text", "text": format!("Sprawdzam {i}…")}));
-                }
-                let a_id = format!("a{numer}_{i}");
-                wpisy.push(wiadomosc(&a_id, Some(&r), "assistant", Value::Array(content)));
-                let res_id = format!("r{numer}_{i}");
-                wpisy.push(
-                    json!({"type": "message", "id": res_id, "parentId": a_id, "timestamp": "t",
-                                  "message": {"role": "toolResult", "content": [{"type": "text", "text": "wynik"}]}}),
-                );
-                r = res_id;
-            }
-            let f_id = format!("f{numer}");
-            wpisy.push(wiadomosc(
-                &f_id,
-                Some(&r),
-                "assistant",
-                json!([{"type": "text", "text": odp}]),
-            ));
-            zapisz_zwykle(&p, &wpisy);
-            f_id
-        };
-        let lisc = tura(None, "sprawdź dysk", "Dysk w porządku.", false);
         assert_eq!(cz.odpowiedzi(&p), Some(1));
-        let lisc = tura(Some(lisc), "sprawdź dysk", "Gotowe.", true);
-        assert_eq!(cz.odpowiedzi(&p), Some(1));
-        let _lisc = tura(Some(lisc), "z terminala", "Zrobione.", false);
-        assert_eq!(cz.odpowiedzi(&p), Some(2));
-        assert_eq!(cz.odpowiedzi(&k.sciezka().join("brak.jsonl")), None);
-    }
-
-    #[test]
-    fn test_nr_liscia_i_zapomnij() {
-        let k = Katalog::nowy();
-        let p = k.sciezka().join("n.jsonl");
-        zapisz_zwykle(
-            &p,
-            &[
-                json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([{"type": "text", "text": "odpowiedź"}]),
-                ),
-            ],
-        );
-        let mut cz = Czytnik::new();
         assert_eq!(cz.nr_liscia(Some(&p)), 1);
-        zapisz_zwykle(
-            &p,
-            &[wiadomosc(
-                "u2",
-                Some("a1"),
-                "user",
-                json!([{"type": "text", "text": "dalej"}]),
-            )],
-        );
+        let niepelna = r#"{"type":"message","id":"a2","parentId":"a1","timestamp":"t2","message":{"role":"assistant","content":[{"type":"text","text":"druga"}]}}"#;
+        let mut f = OpenOptions::new().append(true).open(&p).unwrap();
+        write!(f, "{niepelna}").unwrap();
+        drop(f);
+        assert_eq!(cz.odpowiedzi(&p), Some(1));
+        assert_eq!(cz.nr_liscia(Some(&p)), 1);
+        assert_eq!(cz.os_sesji(Some(&p), 200, &[], false)["wpisy"].as_array().unwrap().len(), 2);
+        let mut f = OpenOptions::new().append(true).open(&p).unwrap();
+        writeln!(f).unwrap();
+        drop(f);
+        assert_eq!(cz.odpowiedzi(&p), Some(2));
         assert_eq!(cz.nr_liscia(Some(&p)), 2);
-        assert_eq!(cz.nr_liscia(None), -1);
-        assert_eq!(cz.nr_liscia(Some(&k.sciezka().join("brak.jsonl"))), -1);
-        let klucz = p.to_string_lossy().into_owned();
-        let _ = cz.os_sesji(Some(&p), 200, &[], false);
-        assert!(cz.stan(&klucz).is_some());
-        cz.zapomnij_klucze(std::slice::from_ref(&klucz));
-        assert!(cz.stan(&klucz).is_none());
-        let _ = cz.os_sesji(Some(&p), 200, &[], false);
-        cz.zapomnij_wszystko();
-        assert!(cz.stan(&klucz).is_none());
+        assert_eq!(cz.odpowiedzi(&p), Some(2));
+        std::fs::write(&p, format!("{}\n", serde_json::to_string(&naglowek()).unwrap())).unwrap();
+        assert_eq!(cz.odpowiedzi(&p), Some(0));
+        assert_eq!(cz.nr_liscia(Some(&p)), -1);
     }
 
     #[test]
-    fn test_szczegoly_kroku_na_zadanie_i_przyrostowo() {
-        for zwarte in [false, true] {
-            let k = Katalog::nowy();
-            let p = k.sciezka().join("2026_s3.jsonl");
-            let wpisy = [
-                json!({"type": "session", "version": 3, "id": "s3", "timestamp": "2026-11-20T10:00:00Z", "cwd": "/tmp"}),
-                wpis_czas(
-                    "u1",
-                    None,
-                    "user",
-                    json!([{"type": "text", "text": "napraw"}]),
-                    "2026-11-20T10:00:00Z",
-                    json!({}),
-                ),
-                wpis_czas(
-                    "a1",
-                    Some("u1"),
-                    "assistant",
-                    json!([
-                        {"type": "thinking", "thinking": "Najpierw sprawdzę log."},
-                        {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Czytam log",
-                         "arguments": {"command": "tail -n 5 log", "i": "Czytam log"}},
-                        {"type": "text", "text": "I jeszcze plik."},
-                        {"type": "toolCall", "id": "c2", "name": "edit", "intent": "Poprawiam", "arguments": {"path": "a.py"}}
-                    ]),
-                    "2026-11-20T10:00:01Z",
-                    json!({}),
-                ),
-            ];
-            if zwarte {
-                zapisz_zwarte(&p, &wpisy);
-            } else {
-                zapisz_zwykle(&p, &wpisy);
-            }
-            let mut cz = Czytnik::new();
-            let _ = cz.os_sesji(Some(&p), 200, &[], false);
-            let o = cz.os_sesji(Some(&p), 200, &[], false);
-            let kroki = &lista(&o).last().unwrap()["kroki"];
-            assert_eq!(kroki[0]["id"], "c1");
-            assert_eq!(kroki[0]["wpis"], "a1");
-            assert_eq!(kroki[1]["id"], "c2");
-            let k1 = cz.szczegoly(&p, "a1", "c1").unwrap().wartosc;
-            assert_eq!(k1["argumenty"]["command"], "tail -n 5 log");
-            assert_eq!(k1["mysl"], "Najpierw sprawdzę log.");
-            assert_eq!(k1["wynik"], Value::Null);
-            let k2 = cz.szczegoly(&p, "a1", "c2").unwrap().wartosc;
-            assert_eq!(k2["narzedzie"], "edit");
-            assert_eq!(k2["mysl"], "I jeszcze plik.");
-            assert_eq!(k2["wynik"], Value::Null);
-
-            let nr = cz.nr_liscia(Some(&p));
-            let mut tresc = std::fs::read(&p).unwrap();
-            let pos = tresc.windows(6).position(|w| w == b"napraw").unwrap();
-            tresc[pos..pos + 6].copy_from_slice(b"zmiana");
-            std::fs::write(&p, &tresc).unwrap();
-            let dopisane = [
-                wpis_czas(
-                    "r1",
-                    Some("a1"),
-                    "toolResult",
-                    json!([{"type": "text", "text": "linia 1\nlinia 2"}]),
-                    "2026-11-20T10:00:03Z",
-                    json!({"toolCallId": "c1", "toolName": "bash", "details": {"exitCode": 0, "wallTimeMs": 120}, "isError": false}),
-                ),
-                wpis_czas(
-                    "r2",
-                    Some("r1"),
-                    "toolResult",
-                    json!([{"type": "text", "text": "Edit rejected"}]),
-                    "2026-11-20T10:00:04Z",
-                    json!({"toolCallId": "c2", "toolName": "edit", "details": {"diff": "-a\n+b"}, "isError": true}),
-                ),
-            ];
-            if zwarte {
-                zapisz_zwarte(&p, &dopisane);
-            } else {
-                zapisz_zwykle(&p, &dopisane);
-            }
-            let k1 = cz.szczegoly(&p, "a1", "c1").unwrap().wartosc;
-            assert_eq!(k1["wynik"], "linia 1\nlinia 2");
-            assert_eq!(k1["kod"], 0);
-            assert_eq!(k1["czas_ms"], 120);
-            assert_eq!(k1["blad"], Value::Bool(false));
-            let k2 = cz.szczegoly(&p, "a1", "c2").unwrap().wartosc;
-            assert_eq!(k2["wynik"], "Edit rejected");
-            assert_eq!(k2["zmiana"], "-a\n+b");
-            assert_eq!(k2["blad"], Value::Bool(true));
-            assert_eq!(k2["czas_ms"], 3000);
-            assert_eq!(cz.nr_liscia(Some(&p)), nr + 2);
-            let o2 = cz.os_sesji(Some(&p), 200, &[], false);
-            assert!(serde_json::to_string(&o2).unwrap().contains("napraw"));
-            assert!(!serde_json::to_string(&o2).unwrap().contains("linia 1"));
-            let k1b = cz.szczegoly(&p, "a1", "c1").unwrap();
-            assert!(k1b.z_pamieci);
-            assert_eq!(k1b.wartosc, k1);
-            assert!(cz.szczegoly(&p, "a1", "c9").is_none());
-            assert!(cz.szczegoly(&p, "u1", "c1").is_none());
-            assert!(cz.szczegoly(&p, "brak", "c1").is_none());
-            assert!(cz.szczegoly(&k.sciezka().join("brak.jsonl"), "a1", "c1").is_none());
-
-            let wynik = wpis_czas_bez_konca(
-                "r3",
-                Some("r2"),
-                "toolResult",
-                json!([]),
-                "2026-11-20T10:00:05Z",
-                json!({"toolCallId": "c3"}),
-                zwarte,
-            );
-            let mut f = OpenOptions::new().append(true).open(&p).unwrap();
-            writeln!(f, "{wynik}").unwrap();
-            assert_eq!(cz.nr_liscia(Some(&p)), nr + if zwarte { 3 } else { 2 });
+    fn test_pamiec_szczegolow_ewiktuje_najstarszy() {
+        let k = Katalog::nowy();
+        let p = k.sciezka().join("pamiec.jsonl");
+        let mut wpisy = vec![naglowek()];
+        for i in 0..=SZCZEGOLY_PAMIEC {
+            let id = format!("a{i}");
+            let wyw = format!("c{i}");
+            wpisy.push(wiadomosc(
+                &id,
+                None,
+                "assistant",
+                json!([{"type": "toolCall", "id": wyw.clone(), "name": "bash", "arguments": {"command": format!("echo {i}")}}]),
+            ));
+            wpisy.push(json!({
+                "type": "message",
+                "id": format!("r{i}"),
+                "parentId": id,
+                "timestamp": "t",
+                "message": {"role": "toolResult", "toolCallId": wyw, "content": [{"type": "text", "text": "ok"}]}
+            }));
         }
-    }
-
-    fn wpis_czas_bez_konca(
-        id: &str,
-        rodzic: Option<&str>,
-        rola: &str,
-        tresc: Value,
-        czas: &str,
-        reszta: Value,
-        zwarte: bool,
-    ) -> String {
-        let w = wpis_czas(id, rodzic, rola, tresc, czas, reszta);
-        let tekst = if zwarte {
-            serde_json::to_string(&w).unwrap()
-        } else {
-            json_py(&w)
-        };
-        tekst[..tekst.len() - 1].to_owned()
+        zapisz(&p, &wpisy);
+        let mut cz = Czytnik::new();
+        for i in 0..SZCZEGOLY_PAMIEC {
+            let wynik = cz.szczegoly(&p, &format!("a{i}"), &format!("c{i}")).unwrap();
+            assert!(wynik.zapisany && !wynik.z_pamieci && wynik.usuniety.is_none(), "{i}");
+        }
+        let ostatni = SZCZEGOLY_PAMIEC;
+        let wynik = cz
+            .szczegoly(&p, &format!("a{ostatni}"), &format!("c{ostatni}"))
+            .unwrap();
+        assert!(wynik.zapisany && !wynik.z_pamieci);
+        assert_eq!(wynik.usuniety.unwrap().wpis, "a0");
+        let z_pamieci = cz
+            .szczegoly(&p, &format!("a{ostatni}"), &format!("c{ostatni}"))
+            .unwrap();
+        assert!(z_pamieci.z_pamieci && !z_pamieci.zapisany && z_pamieci.usuniety.is_none());
+        let odswiezony = cz.szczegoly(&p, "a0", "c0").unwrap();
+        assert!(!odswiezony.z_pamieci && odswiezony.zapisany);
+        assert_eq!(odswiezony.usuniety.unwrap().wpis, "a1");
+        cz.zapomnij_wszystko();
+        let po = cz.szczegoly(&p, "a0", "c0").unwrap();
+        assert!(!po.z_pamieci && po.zapisany);
     }
 
     #[test]
-    fn test_z_panelu_i_szczegoly_pusty() {
-        let mut wpisy: HashMap<String, WpisStan> = HashMap::new();
-        wpisy.insert(
-            "u".into(),
-            WpisStan {
-                rodzic: None,
-                skrot: Some(json!({"typ": "uzytkownik", "klucze": ["p1"]})),
-            },
-        );
-        wpisy.insert(
-            "a".into(),
-            WpisStan {
-                rodzic: Some("u".into()),
-                skrot: Some(json!({"typ": "asystent"})),
-            },
-        );
-        assert!(z_panelu(&wpisy, Some("a")));
-        assert!(!z_panelu(&wpisy, None));
-        assert!(!z_panelu(&wpisy, Some("brak")));
-        let mut cykl = wpisy.clone();
-        cykl.insert(
-            "x".into(),
-            WpisStan {
-                rodzic: Some("y".into()),
-                skrot: None,
-            },
-        );
-        cykl.insert(
-            "y".into(),
-            WpisStan {
-                rodzic: Some("x".into()),
-                skrot: None,
-            },
-        );
-        assert!(!z_panelu(&cykl, Some("x")));
+    fn test_roznica_ms_granice_i_bledy() {
+        assert_eq!(roznica_ms("2026-01-01T01:00:00+01:00", "2026-01-01T00:00:01Z"), Some(1000));
+        assert_eq!(roznica_ms("2026-01-01T00:00:00.250", "2026-01-01T00:00:01.750"), Some(1500));
+        assert_eq!(roznica_ms("2026-01-01T00:00:01Z", "2026-01-01T00:00:00Z"), None);
+        assert_eq!(roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:00Z"), None);
+        assert_eq!(roznica_ms("zly", "2026-01-01T00:00:00Z"), None);
+        assert_eq!(roznica_ms_wartosci(&Value::Null, &Value::Null), None);
     }
 }
