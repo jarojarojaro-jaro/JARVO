@@ -282,6 +282,7 @@ fn koniec_w_bazie_proba(baza: &Path, karta: &str, przebieg: &str, numer: Option<
     let polaczenie =
         Connection::open_with_flags(baza, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map_err(blad_proby)?;
+    polaczenie.busy_timeout(Duration::ZERO).map_err(blad_proby)?;
     if przebieg == "missing" {
         let mut zapytanie = polaczenie
             .prepare("SELECT status, completed_at FROM tasks WHERE id = ?")
@@ -1224,7 +1225,7 @@ mod testy {
                 Ok(())
             }
         };
-        let wynik = koniec_przebiegu_z_przerwaniem::<Blad>(&[db.clone()], "t_aa", "missing", &mut czekanie);
+        let wynik = koniec_przebiegu_z_przerwaniem::<Blad>(std::slice::from_ref(&db), "t_aa", "missing", &mut czekanie);
         assert_eq!(wynik.unwrap_err().to_string(), "ctrl-c");
         let uplynelo = start.elapsed();
         assert!(uplynelo < Duration::from_secs(1), "czekanie trwało {uplynelo:?}");
