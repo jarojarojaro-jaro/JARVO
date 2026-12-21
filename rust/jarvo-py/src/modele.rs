@@ -1,13 +1,14 @@
 //! Wiązanie `jarvo.modele`: modele z manifestu do `<dane>/jarvo/models` (jarvo-rdzen `modele`).
 
 use jarvo_rdzen::modele as rdzen;
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
-use crate::wspolne::{py_wynik, sciezka_py, wartosc_py, z_json, BladWywolania};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wartosc_py, z_json};
 
-pub const OPIS: &str = "Modele z manifestu do `<dane>/jarvo/models`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/modele.rs).";
+pub const OPIS: &str = "Modele z manifestu do `<dane>/jarvo/models`; logika: rust/jarvo-rdzen/src/modele.rs.";
 
-pyo3::create_exception!(jarvo.modele, BladModelu, pyo3::exceptions::PyRuntimeError, "Model się nie pobrał (komunikat po polsku).");
+pyo3::create_exception!(jarvo.modele, BladModelu, PyRuntimeError, "Model się nie pobrał (komunikat po polsku).");
 
 type P<'py> = Bound<'py, PyAny>;
 
@@ -30,7 +31,8 @@ fn do_instalacji(modele: &P<'_>) -> PyResult<Vec<String>> {
 /// Katalog modelu: `Path(katalog_modeli) / str(model["katalog"])`.
 #[pyfunction]
 fn katalog<'py>(py: Python<'py>, katalog_modeli: std::path::PathBuf, model: &P<'py>) -> PyResult<P<'py>> {
-    py_wynik(py, rdzen::katalog(&katalog_modeli, &wartosc_py(model)?)).and_then(|k| sciezka_py(py, &k))
+    let wynik = py_wynik(py, rdzen::katalog(&katalog_modeli, &wartosc_py(model)?))?;
+    sciezka_py(py, &wynik)
 }
 
 /// Opis źródła modelu do `JARVO-ZRODLO.txt`.
@@ -48,7 +50,8 @@ fn gotowy(kat: std::path::PathBuf, model: &P<'_>) -> PyResult<bool> {
 /// Wpis `model-<nazwa>` dla narzedzia.json.
 #[pyfunction]
 fn wpis_spisu<'py>(py: Python<'py>, nazwa: &str, model: &P<'py>, kat: std::path::PathBuf) -> PyResult<P<'py>> {
-    z_json(py, &py_wynik(py, rdzen::wpis_spisu(nazwa, &wartosc_py(model)?, &kat.to_string_lossy()))?)
+    let wynik = py_wynik(py, rdzen::wpis_spisu(nazwa, &wartosc_py(model)?, &kat.to_string_lossy()))?;
+    z_json(py, &wynik)
 }
 
 /// Model `nazwa` do `<katalog_modeli>/<katalog>`; zwraca (wpis narzedzia.json, czy coś pobrano/zapisano).
@@ -65,16 +68,20 @@ fn zainstaluj<'py>(
 ) -> PyResult<(P<'py>, bool)> {
     let model = wartosc_py(model)?;
     let mut przerwanie: Option<PyErr> = None;
+    let stderr = py.import("sys")?.getattr("stderr")?.unbind();
+    let tty = stderr.bind(py).call_method0("isatty").and_then(|w| w.is_truthy()).unwrap_or(false);
+    let (write, flush) = (stderr.bind(py).getattr("write")?.unbind(), stderr.bind(py).getattr("flush")?.unbind());
     let wynik = py.detach(|| {
-        let mut log_cb = |t: &str| wolaj(&log, (t,));
-        let mut postep_cb = |a: i64, b: i64, n: &str| postep.as_ref().map_or(Ok(()), |p| wolaj(p, (a, b, n)));
-        let mut przerwanie_cb = || {
+        let mut log_f = |t: &str| wolaj(&log, (t,));
+        let mut postep_f = |a: i64, b: i64, n: &str| postep.as_ref().map_or(Ok(()), |p| wolaj(p, (a, b, n)));
+        let mut wyj = |t: &str| wolaj(&write, (t,)).and_then(|_| wolaj(&flush, ()));
+        let mut prz = || {
             Python::attach(|py| py.check_signals()).map_err(|e| {
                 przerwanie = Some(e);
                 std::io::Error::from(std::io::ErrorKind::Interrupted)
             })
         };
-        rdzen::zainstaluj(nazwa, &model, &katalog_modeli, pasek, &mut log_cb, &mut postep_cb, &mut przerwanie_cb)
+        rdzen::zainstaluj(nazwa, &model, &katalog_modeli, pasek, &mut log_f, &mut postep_f, &mut wyj, tty, &mut prz)
     });
     przerwanie.map_or(Ok(()), Err::<(), PyErr>)?;
     let (wpis, zmiana) = wynik.map_err(|e| e.0)?;

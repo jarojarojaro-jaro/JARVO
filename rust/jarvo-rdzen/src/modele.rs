@@ -222,6 +222,30 @@ fn model_pobieracza(model: &Value) -> Result<pobieracz::Model, Blad> {
     Ok(pobieracz::Model { katalog, pliki })
 }
 
+/// Kanał paska postępu: pisze do strumienia wywołującego, a błąd wywołania oddaje po pobraniu.
+struct Kanal<'a, E> {
+    pisz: &'a mut dyn FnMut(&str) -> Result<(), E>,
+    blad: &'a mut Option<E>,
+    tty: bool,
+}
+
+impl<E> pobieracz::Wyjscie<Blad> for Kanal<'_, E> {
+    fn isatty(&mut self) -> Result<bool, Blad> {
+        Ok(self.tty)
+    }
+
+    fn pisz(&mut self, tekst: &str) -> Result<(), Blad> {
+        (self.pisz)(tekst).map_err(|e| {
+            *self.blad = Some(e);
+            Blad::komunikat(Rodzaj::ZlaWartosc, "błąd wyjścia".to_owned())
+        })
+    }
+
+    fn oproznij(&mut self) -> Result<(), Blad> {
+        Ok(())
+    }
+}
+
 /// Błąd pobierania staje się `BladModelu` z tym samym komunikatem, inne błędy idą bez zmian.
 fn blad_modelu(blad: Blad) -> Blad {
     match blad {
@@ -241,6 +265,8 @@ pub fn zainstaluj<E: From<Blad>>(
     pasek: bool,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     postep: &mut dyn FnMut(i64, i64, &str) -> Result<(), E>,
+    wyjscie: &mut dyn FnMut(&str) -> Result<(), E>,
+    tty: bool,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Value, bool), E> {
     let kat = katalog(katalog_modeli, model)?;
@@ -270,8 +296,8 @@ pub fn zainstaluj<E: From<Blad>>(
     log(&komunikat)?;
     sprawdz_przerwanie(przerwanie)?;
     let model_pob = model_pobieracza(model)?;
-    let mut wyjscie = pobieracz::Stderr;
     let mut blad_postepu: Option<E> = None;
+    let mut blad_kanalu: Option<E> = None;
     let wynik = {
         let mut postep_cb = |mam: i64, razem: i64, nazwa_pliku: &str| -> Result<(), Blad> {
             match postep(mam, razem, nazwa_pliku) {
@@ -282,15 +308,20 @@ pub fn zainstaluj<E: From<Blad>>(
                 }
             }
         };
+        let mut kanal = Kanal {
+            pisz: wyjscie,
+            blad: &mut blad_kanalu,
+            tty,
+        };
         let mut opcje = pobieracz::OpcjeInstalacji {
             pasek,
-            wyjscie: &mut wyjscie,
+            wyjscie: &mut kanal,
             usun_archiwum: false,
             postep: Some(&mut postep_cb),
         };
         pobieracz::zainstaluj_model::<Blad>(nazwa, &model_pob, katalog_modeli, &mut opcje, &mut *przerwanie)
     };
-    if let Some(e) = blad_postepu {
+    if let Some(e) = blad_postepu.or(blad_kanalu) {
         return Err(e);
     }
     match wynik {
@@ -356,8 +387,20 @@ mod testy {
         let kat = katalog(&baza, &m).unwrap();
         let mut log = |_: &str| -> Result<(), Blad> { Ok(()) };
         let mut postep = |_: i64, _: i64, _: &str| -> Result<(), Blad> { panic!("postep przed pobraniem") };
+        let mut wyj = |_: &str| -> Result<(), Blad> { Ok(()) };
         let mut przerwanie = || Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
-        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut przerwanie).unwrap_err();
+        let err = zainstaluj(
+            "m",
+            &m,
+            &baza,
+            false,
+            &mut log,
+            &mut postep,
+            &mut wyj,
+            false,
+            &mut przerwanie,
+        )
+        .unwrap_err();
         assert!(matches!(err, Blad::System { .. }) && !kat.join(ZRODLO).exists());
         fs::create_dir_all(&kat).unwrap();
         fs::write(kat.join("a"), b"abc").unwrap();
@@ -368,7 +411,8 @@ mod testy {
             Ok(())
         };
         let mut przerwanie = || Ok(());
-        let (wpis, zmiana) = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut przerwanie).unwrap();
+        let (wpis, zmiana) =
+            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut wyj, false, &mut przerwanie).unwrap();
         assert!(!zmiana && wpis["wersja"] == "93744740ae64");
         assert_eq!(blad_modelu(Blad::komunikat(Rodzaj::Pobieranie, "suma")).to_string(), "suma");
         let zly = json!({"katalog": "m", "pliki": [{"cel": 5, "url": "https://x", "sha256": SHA}]});
