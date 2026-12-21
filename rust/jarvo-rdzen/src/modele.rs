@@ -109,9 +109,7 @@ fn suma_rozmiarow(pliki: &[&Map<String, Value>]) -> Result<i64, Blad> {
 }
 
 /// Sygnał przerwania jako błąd rdzenia (binding zamienia go na `KeyboardInterrupt`).
-fn sprawdz_przerwanie<E: From<Blad>>(
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), E> {
+fn sprawdz_przerwanie<E: From<Blad>>(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), E> {
     przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))
 }
 
