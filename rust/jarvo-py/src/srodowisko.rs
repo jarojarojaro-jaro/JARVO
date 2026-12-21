@@ -4,78 +4,15 @@ use std::path::Path;
 
 use jarvo_rdzen::srodowisko as rdzen;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyTuple};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, z_json};
 
 pub const OPIS: &str = "Środowisko procesów Jarva (docs/NATYWNIE.md, S11 i c1): zmienne z otoczenia właściciela bez \
                         obcych i sekretów, katalogi narzędzi, modele, stałe ścieżki, znaczniki procesów floty i \
                         zapis srodowisko.json; logika w jarvo-rdzen (rust/jarvo-rdzen/src/srodowisko.rs).";
-
-/// Klucz słownika jako napis (`str(k)` dla kluczy spoza napisów).
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
-/// `pathlib.Path`) jako `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
-/// Słownik Pythona (albo to, co przyjmie `dict(x)`) jako wartość JSON.
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
-}
 
 fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obiekt {
@@ -88,21 +25,21 @@ fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Valu
 #[pyfunction]
 fn wczytaj_json<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let p = sciezka_z(p)?;
-    z_json(py, &rdzen::wczytaj_json(&p))
+    z_json(py, &jarvo_rdzen::fundament::json::wczytaj_json(&p))
 }
 
 /// `<program>/current.json`: {"app", "hermes", "wersja", "web_dist"} albo `{}`.
 #[pyfunction]
 fn biezace<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
-    z_json(py, &rdzen::biezace(&u))
+    let program = sciezka_z(&u.getattr("program")?)?;
+    z_json(py, &rdzen::biezace_programu(&program))
 }
 
 /// `<stan>/narzedzia.json`: {nazwa: {"wersja", "katalog", "bin", "env", opcjonalnie "python"}} albo `{}`.
 #[pyfunction]
 fn narzedzia<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
-    z_json(py, &rdzen::narzedzia(&u))
+    let stan = sciezka_z(&u.getattr("stan")?)?;
+    z_json(py, &rdzen::narzedzia_stanu(&stan))
 }
 
 /// `{stała ścieżka: katalog aktywnej wersji albo None}`.
@@ -263,7 +200,10 @@ fn zapisz<'py>(
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let re = py.import("re")?;
-    let sekret = re.call_method1("compile", (rdzen::WZOR_SEKRETU, re.getattr("I")?))?;
+    let sekret = re.call_method1(
+        "compile",
+        (jarvo_rdzen::fundament::tekst::WZOR_SEKRETU, re.getattr("I")?),
+    )?;
     let nazwa_zmiennej = re.call_method1("compile", (rdzen::WZOR_NAZWY_ZMIENNEJ,))?;
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let obce_upper: Vec<String> = rdzen::OBCE.iter().map(|o| o.to_uppercase()).collect();

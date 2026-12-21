@@ -5,11 +5,31 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 
 | skrzynia | co |
 |---|---|
-| [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
-| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py` i `tesseract.py` re-eksportują jego podmoduły |
+| [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
+| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
+
+## Fundament dla modułów, CLI i panelu
+
+Dla modułów, CLI i przyszłego serwera panelu używaj biblioteki `jarvo-rdzen`, bez PyO3 w logice.
+
+* `sciezki::uklad` wyznacza katalogi instalacji z `otoczenie::Proces` lub przekazanego słownika.
+* `fundament::sciezka` łączy ścieżki i wyznacza rodzica, nazwę oraz ścieżkę względną, a `system` obsługuje różnice systemów.
+* `przenosne::zapisz_atomowo` zapisuje prywatny plik z synchronizacją, `zapisz_tekst` zachowuje podany tryb, a `zapisz_program` obsługuje zajęty plik wykonywalny.
+* `przenosne::Zamek` blokuje plik do zwolnienia lub końca życia blokady, `zajety` rozpoznaje konflikt, a `chron` ustawia dostęp właściciela.
+* `fundament::proces::wynik` uruchamia polecenie z limitem i przerwaniem całego drzewa, a `strumien` przekazuje oczyszczone wiersze do logu.
+* `Blad` przenosi rodzaj błędu i ścieżki, `fundament::sprawdz_przerwanie` przekazuje przerwanie IO, a `wspolne::przerwanie_py` w wiązaniu zachowuje wyjątek Ctrl+C.
+* `fundament::sqlite::otworz_ro` otwiera bazę tylko do odczytu z limitem zajętości, a `odczyt` pozwala przerwać czekanie.
+* `fundament::json::wczytaj_json` czyta słownik stanu, `dumps` zapisuje JSON w kolejności wstawienia lub jawnie posortowany, a `repr_float` formatuje liczby.
+* `fundament::tekst::zloz` normalizuje nazwy do porównań, `sekret` rozpoznaje nazwy zmiennych, a `bez_sekretow` maskuje dane logowania w URL.
+* `fundament::skrot::plik_hex` liczy SHA-256 porcjami, a `skrot_srodowiska` wyznacza wspólny identyfikator środowiska.
+* `fundament::siec::Klient` pobiera przez HTTPS z kontrolą celu i przekierowań, a wyjątek dla lokalnego HTTP służy wyłącznie instalatorowi.
+
+`venvy.py` i `hermes.py` zachowują funkcję `zainstaluj` widoczną dla `inspect.getsource`.
+`manimgx.py` jest też punktem wejścia programu w `bin-floty`: ładuje moduł natywny obok programu przy `-I -S`
+i przekazuje do niego wywołania z uwzględnieniem podmian w testach.
 
 ## Moduł w repo i w instalacji
 
