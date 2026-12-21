@@ -144,7 +144,10 @@ class Rpc:
         return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(self.__dict__["_core"], name, value)
+        if name == "_core":
+            self.__dict__[name] = value
+        else:
+            setattr(self.__dict__["_core"], name, value)
 
     def ramka(self, d):
         return self._core.ramka(d)
@@ -178,7 +181,10 @@ class Tura:
         return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(self.__dict__["_core"], name, value)
+        if name == "_core":
+            self.__dict__[name] = value
+        else:
+            setattr(self.__dict__["_core"], name, value)
 
     def znak_silnika(self):
         return self._core.znak_silnika()
@@ -234,7 +240,10 @@ class Sesja:
         return getattr(self.__dict__["_core"], name)
 
     def __setattr__(self, name, value):
-        setattr(self.__dict__["_core"], name, value)
+        if name == "_core":
+            self.__dict__[name] = value
+        else:
+            setattr(self.__dict__["_core"], name, value)
 
     def proces(self, tura=False):
         return self._core.proces(tura)
