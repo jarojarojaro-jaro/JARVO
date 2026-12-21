@@ -851,29 +851,29 @@ impl<'py> SrodowiskoPolicz for SrodowiskoPy<'py> {
                 None => None,
             };
             let mut mapa = mapa_z_dict(dict)?;
-            if wpis_obj.as_ref().is_some_and(|w| w.cast::<PyDict>().is_ok()) {
-                if let Some(stare_obj) = stare {
-                    let normalized = if !stare_obj.is_truthy()? {
-                        Value::Null
-                    } else {
-                        let int_f = py.import("builtins")?.getattr("int")?;
-                        match int_f.call1((&stare_obj,)) {
-                            Ok(n) => match n.extract::<i64>() {
-                                Ok(i) => Value::Number(i.into()),
-                                Err(_) => Value::String(n.str()?.to_string_lossy().into_owned()),
-                            },
-                            Err(e) => {
-                                if e.is_instance_of::<PyTypeError>(py) || e.is_instance_of::<PyValueError>(py) {
-                                    Value::Null
-                                } else {
-                                    return Err(e);
-                                }
+            if wpis_obj.as_ref().is_some_and(|w| w.cast::<PyDict>().is_ok())
+                && let Some(stare_obj) = stare
+            {
+                let normalized = if !stare_obj.is_truthy()? {
+                    Value::Null
+                } else {
+                    let int_f = py.import("builtins")?.getattr("int")?;
+                    match int_f.call1((&stare_obj,)) {
+                        Ok(n) => match n.extract::<i64>() {
+                            Ok(i) => Value::Number(i.into()),
+                            Err(_) => Value::String(n.str()?.to_string_lossy().into_owned()),
+                        },
+                        Err(e) => {
+                            if e.is_instance_of::<PyTypeError>(py) || e.is_instance_of::<PyValueError>(py) {
+                                Value::Null
+                            } else {
+                                return Err(e);
                             }
                         }
-                    };
-                    if let Some(Value::Object(entry)) = mapa.get_mut(&self.rel) {
-                        entry.insert("przypomnien".to_owned(), normalized);
                     }
+                };
+                if let Some(Value::Object(entry)) = mapa.get_mut(&self.rel) {
+                    entry.insert("przypomnien".to_owned(), normalized);
                 }
             }
             Ok(mapa)
@@ -1140,7 +1140,6 @@ impl<'py> ZrodloWpisow for DopisekPy<'py> {
 
     fn norm_komunikatu(&mut self, tekst: &str) -> Result<String, BladWywolania> {
         let wynik = (|| -> PyResult<String> {
-            let py = self.lib.py();
             self.lib
                 .getattr("norm_komunikatu")?
                 .call1((tekst,))?
