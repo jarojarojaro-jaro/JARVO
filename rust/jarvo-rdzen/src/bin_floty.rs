@@ -702,6 +702,10 @@ mod testy {
         python
     }
 
+    fn u32_le(dane: &[u8], i: usize) -> usize {
+        usize::try_from(u32::from_le_bytes([dane[i], dane[i + 1], dane[i + 2], dane[i + 3]])).unwrap()
+    }
+
     /// Parsuje wpisy lokalne zipa zbudowanego przez `zbuduj_zip` i zwraca (nazwa, treść, metoda).
     fn czytaj_zip(dane: &[u8]) -> Vec<(String, Vec<u8>, u16)> {
         let mut wynik = Vec::new();
@@ -718,12 +722,7 @@ mod testy {
             let start_nazwy = i + 30;
             let nazwa = String::from_utf8(dane[start_nazwy..start_nazwy + dlugosc_nazwy].to_vec()).unwrap();
             let start_danych = start_nazwy + dlugosc_nazwy + dlugosc_extra;
-            let skompresowane = usize::from(u32::from_le_bytes([
-                dane[i + 18],
-                dane[i + 19],
-                dane[i + 20],
-                dane[i + 21],
-            ]));
+            let skompresowane = u32_le(dane, i + 18);
             let koniec = start_danych + skompresowane;
             let strumien = &dane[start_danych..koniec];
             let mut tresc = Vec::new();
@@ -881,14 +880,14 @@ mod testy {
             .join(if WINDOWS { "python.exe" } else { "python" });
         let rodzic = venv_python.parent().unwrap();
         assert_eq!(
-            trampolina(venv_python, "python3", &mut atrapa).unwrap(),
+            trampolina(&venv_python, "python3", &mut atrapa).unwrap(),
             rodzic.join(nazwa_pliku("jarvo-python3"))
         );
         assert_eq!(
-            trampolina(venv_python, "jarvo-tts", &mut atrapa).unwrap(),
+            trampolina(&venv_python, "jarvo-tts", &mut atrapa).unwrap(),
             rodzic.join(nazwa_pliku("jarvo-tts"))
         );
-        let blad = trampolina(venv_python, "nie-ma", &mut atrapa).unwrap_err();
+        let blad = trampolina(&venv_python, "nie-ma", &mut atrapa).unwrap_err();
         match blad {
             Blad::Komunikat {
                 rodzaj: Rodzaj::BrakKlucza,

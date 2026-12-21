@@ -126,9 +126,7 @@ impl rdzen::Sasiedzi<BladWywolania> for SasiedziPy<'_> {
         nazwane.set_item("cwd", cwd_py).map_err(BladWywolania)?;
         nazwane.set_item("env", env_py).map_err(BladWywolania)?;
         nazwane.set_item("log", self.log.clone()).map_err(BladWywolania)?;
-        let wynik = funkcja
-            .call((argv_py,), Some(&nazwane))
-            .map_err(BladWywolania)?;
+        let wynik = funkcja.call((argv_py,), Some(&nazwane)).map_err(BladWywolania)?;
         wynik.extract::<(i32, Vec<String>)>().map_err(BladWywolania)
     }
 
@@ -137,9 +135,7 @@ impl rdzen::Sasiedzi<BladWywolania> for SasiedziPy<'_> {
         let modul = py.import("jarvo.venvy").map_err(BladWywolania)?;
         let funkcja = modul.getattr("env_uv").map_err(BladWywolania)?;
         let sciezka = sciezka_py(py, venv_python).map_err(BladWywolania)?;
-        let wynik = funkcja
-            .call1((self.u.clone(), sciezka))
-            .map_err(BladWywolania)?;
+        let wynik = funkcja.call1((self.u.clone(), sciezka)).map_err(BladWywolania)?;
         let pary = wynik.call_method0("items").map_err(BladWywolania)?;
         let mut lista = Vec::new();
         for para in pary.try_iter().map_err(BladWywolania)? {
@@ -216,11 +212,7 @@ fn _sh<'py>(py: Python<'py>, argv: &Bound<'py, PyTuple>) -> PyResult<Bound<'py, 
 
 /// Program `nazwa` z bin-floty w Scripts venvu narzędzi: trampolina uv punktu wejścia.
 #[pyfunction]
-fn trampolina<'py>(
-    py: Python<'py>,
-    venv_python: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn trampolina<'py>(py: Python<'py>, venv_python: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let venv_python = sciezka_z(venv_python)?;
     let zrodlo = zrodlo_sciezka(py)?;
     let nic = py.None().into_bound(py);
