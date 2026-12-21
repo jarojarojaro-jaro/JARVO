@@ -6,7 +6,7 @@ use std::sync::{LazyLock, Mutex};
 use jarvo_rdzen::hq_podpowiedzi as rdzen;
 use jarvo_rdzen::hq_podpowiedzi::BladPodpowiedzi;
 use jarvo_rdzen::{Blad, Rodzaj};
-use pyo3::exceptions::{PyException, PyRuntimeError};
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
@@ -50,7 +50,7 @@ fn blad_py(py: Python<'_>, blad: BladPodpowiedzi) -> PyErr {
             tekst,
         }) => Nieznana::new_err(tekst),
         BladPodpowiedzi::Rdzen(blad) => wyjatek(py, blad),
-        BladPodpowiedzi::Sqlite { tekst, .. } => PyRuntimeError::new_err(tekst),
+        BladPodpowiedzi::Sqlite { rodzaj, tekst, .. } => wyjatek(py, Blad::komunikat(rodzaj, tekst)),
     }
 }
 
