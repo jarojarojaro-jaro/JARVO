@@ -1,6 +1,7 @@
 //! Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z tablicy kanbana
 //! i z sesji pracowników. Czysty Rust (SQLite przez rusqlite tylko do odczytu); testy: tests/test_karty.py.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -15,6 +16,7 @@ use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
 use crate::system;
 
 type Przerwanie<'a> = &'a mut dyn FnMut() -> io::Result<()>;
+type Etykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
 type Sql<T> = Result<rusqlite::Result<T>, Blad>;
 
 pub const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
@@ -108,15 +110,19 @@ pub trait BladKarty: From<Blad> {
 }
 impl BladKarty for Blad {}
 /// Połączenie z bazą SQLite otwarte tylko do odczytu.
-#[allow(missing_debug_implementations)]
 pub struct Baza {
     conn: Connection,
+}
+impl fmt::Debug for Baza {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Baza").finish()
+    }
 }
 #[allow(missing_debug_implementations)]
 pub struct StanZrodla<'a, E> {
     pub recenzent: Option<&'a str>,
     pub state_db: &'a mut dyn FnMut(&str) -> Result<Option<PathBuf>, E>,
-    pub etykieta: &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
+    pub etykieta: Etykieta<'a, E>,
     pub utajnij: &'a mut dyn FnMut(&str) -> Result<Value, E>,
 }
 #[allow(missing_debug_implementations)]
@@ -335,7 +341,7 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
     content: Option<&str>,
     tool_calls: Option<&str>,
     timestamp: &Value,
-    etykieta: &mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
+    etykieta: Etykieta<'_, E>,
 ) -> Result<Option<Value>, E> {
     let wywolania: Vec<Value> = tool_calls
         .filter(|s| !s.is_empty())
@@ -370,7 +376,7 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
 pub fn ostatni_krok<E: From<Blad>>(
     baza: &Baza,
     sesja: &str,
-    etykieta: &mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>,
+    etykieta: Etykieta<'_, E>,
     p: Przerwanie<'_>,
 ) -> Result<Option<Value>, E> {
     let parametry: [&dyn ToSql; 1] = [&sesja];
@@ -1145,7 +1151,7 @@ mod testy {
         assert_eq!(pole(&tekst, "tekst"), &json!("x"));
     }
 
-    fn ostatni_krok_helper(baza: &Baza, sesja: &str, etykieta: &mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, Blad>) -> Value {
+    fn ostatni_krok_helper(baza: &Baza, sesja: &str, etykieta: Etykieta<'_, Blad>) -> Value {
         ostatni_krok::<Blad>(baza, sesja, etykieta, &mut || Ok(())).unwrap().unwrap()
     }
 
