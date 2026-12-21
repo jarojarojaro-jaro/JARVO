@@ -2,9 +2,11 @@
 
 use std::collections::HashSet;
 use std::io;
+use std::thread;
+use std::time::Duration;
 
 use jarvo_rdzen::komputer_sciezki as rdzen;
-use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PyModule, PySet, PyString, PyTuple};
@@ -29,6 +31,7 @@ pyo3::create_exception!(
 );
 
 static GEN_NAPISY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static MODUL: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
 
 enum BladWyw {
     Sciezki(rdzen::BladSciezki),
@@ -57,6 +60,7 @@ fn wyjatek_sciezki(py: Python<'_>, blad: rdzen::BladSciezki) -> PyErr {
                 Err(e) => e,
             }
         }
+        rdzen::BladSciezki::Indeks => PyIndexError::new_err("list index out of range"),
         rdzen::BladSciezki::Blad(blad) => wyjatek(py, blad),
     }
 }
@@ -220,6 +224,43 @@ fn sprawdz_sygnaly(py: Python<'_>, zapisany: &mut Option<PyErr>) -> io::Result<(
     }
 }
 
+struct BlokadaPy {
+    lock: Py<PyAny>,
+}
+
+impl Drop for BlokadaPy {
+    fn drop(&mut self) {
+        Python::attach(|py| {
+            let _ = self.lock.bind(py).call_method0("release");
+        });
+    }
+}
+
+fn lock_modulu(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let modul = MODUL
+        .get(py)
+        .ok_or_else(|| PyRuntimeError::new_err("brak modułu komputer_sciezki"))?;
+    Ok(modul.bind(py).getattr("_LOCK")?.unbind())
+}
+
+fn zajmij_lock(lock: Py<PyAny>, zapisany: &mut Option<PyErr>) -> Option<BlokadaPy> {
+    loop {
+        let proba = Python::attach(|py| -> PyResult<bool> {
+            py.check_signals()?;
+            let wynik = lock.bind(py).call_method1("acquire", (false,))?;
+            wynik.extract::<bool>()
+        });
+        match proba {
+            Ok(true) => return Some(BlokadaPy { lock }),
+            Ok(false) => thread::sleep(Duration::from_millis(5)),
+            Err(e) => {
+                *zapisany = Some(e);
+                return None;
+            }
+        }
+    }
+}
+
 /// `<HERMES_HOME>/sciezki-komputera.json` albo `~/.hermes/sciezki-komputera.json`.
 #[pyfunction]
 fn plik<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -241,9 +282,13 @@ fn wczytaj<'py>(py: Python<'py>, p: Option<&Bound<'py, PyAny>>) -> PyResult<Boun
 #[pyo3(signature = (r#fn, p=None))]
 fn zmien<'py>(py: Python<'py>, r#fn: &Bound<'py, PyAny>, p: Option<&Bound<'py, PyAny>>) -> PyResult<Py<PyAny>> {
     let p = prawdziwa_sciezka(p)?;
+    let lock = lock_modulu(py)?;
     let fn_py: Py<PyAny> = r#fn.clone().unbind();
     let (wynik, przerwany) = py.detach(move || {
         let mut zapisany: Option<PyErr> = None;
+        let Some(_blokada) = zajmij_lock(lock, &mut zapisany) else {
+            return (None, zapisany);
+        };
         let mut wywolaj = |sciezki: &mut Map<String, Value>| -> Result<Py<PyAny>, BladWyw> {
             Python::attach(|py| {
                 let py_dict = z_json(py, &Value::Object(sciezki.clone())).map_err(BladWyw::Py)?;
@@ -259,14 +304,15 @@ fn zmien<'py>(py: Python<'py>, r#fn: &Bound<'py, PyAny>, p: Option<&Bound<'py, P
             let mut przerwanie = || Python::attach(|py| sprawdz_sygnaly(py, &mut zapisany));
             rdzen::zmien(&mut wywolaj, p.as_deref(), &mut przerwanie)
         };
-        (wynik, zapisany)
+        (Some(wynik), zapisany)
     });
     if let Some(e) = przerwany {
         return Err(e);
     }
     match wynik {
-        Ok(w) => Ok(w),
-        Err(e) => Err(na_pyerr(py, e)),
+        Some(Ok(w)) => Ok(w),
+        Some(Err(e)) => Err(na_pyerr(py, e)),
+        None => Err(PyRuntimeError::new_err("przerwano zmien")),
     }
 }
 
@@ -388,15 +434,18 @@ fn wpis_kroku<'py>(
     py: Python<'py>,
     krok: &Bound<'py, PyAny>,
     cel: Option<&Bound<'py, PyAny>>,
-    adres_przed: &str,
-    adres_po: &str,
+    adres_przed: Option<&str>,
+    adres_po: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let krok = wartosc_z_py(krok)?;
     let cel = match cel {
         Some(c) if !c.is_none() => Some(wartosc_z_py(c)?),
         _ => None,
     };
-    let wpis = wynik_sciezki(py, rdzen::wpis_kroku(&krok, cel.as_ref(), adres_przed, adres_po))?;
+    let wpis = wynik_sciezki(
+        py,
+        rdzen::wpis_kroku(&krok, cel.as_ref(), adres_przed, adres_po.unwrap_or("")),
+    )?;
     z_json(py, &Value::Object(wpis))
 }
 
@@ -508,11 +557,11 @@ fn nowa_sciezka<'py>(
     nazwa: &Bound<'py, PyAny>,
     kroki: &Bound<'py, PyAny>,
     parametry: &Bound<'py, PyAny>,
-    opis: &str,
-    sprawdz: &str,
+    opis: Option<&str>,
+    sprawdz: Option<&str>,
     tajne: Py<PyAny>,
     stara: Option<&Bound<'py, PyAny>>,
-    skrot: &str,
+    skrot: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let nazwa = nazwa_argumentu_py(nazwa)?;
     let kroki = lista_z_py(kroki)?;
@@ -522,6 +571,9 @@ fn nowa_sciezka<'py>(
         Some(o) if !o.is_none() => Some(wartosc_z_py(o)?),
         _ => None,
     };
+    let opis = opis.unwrap_or("");
+    let sprawdz = sprawdz.unwrap_or("");
+    let skrot = skrot.unwrap_or("");
     let dane = rdzen::DaneNowejSciezki {
         nazwa: &nazwa,
         kroki: &kroki,
@@ -542,18 +594,25 @@ fn nowa_sciezka<'py>(
 fn zapisz(py: Python<'_>, sc: &Bound<'_, PyAny>, p: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
     let sc = wartosc_z_py(sc)?;
     let p = prawdziwa_sciezka(p)?;
+    let lock = lock_modulu(py)?;
     let (wynik, przerwany) = py.detach(move || {
         let mut zapisany: Option<PyErr> = None;
+        let Some(_blokada) = zajmij_lock(lock, &mut zapisany) else {
+            return (None, zapisany);
+        };
         let wynik = {
             let mut przerwanie = || Python::attach(|py| sprawdz_sygnaly(py, &mut zapisany));
             rdzen::zapisz(&sc, p.as_deref(), &mut przerwanie)
         };
-        (wynik, zapisany)
+        (Some(wynik), zapisany)
     });
     if let Some(e) = przerwany {
         return Err(e);
     }
-    wynik_sciezki(py, wynik)
+    match wynik {
+        Some(wynik) => wynik_sciezki(py, wynik),
+        None => Err(PyRuntimeError::new_err("przerwano zapis")),
+    }
 }
 
 /// Lista linii opisu ścieżki.
@@ -576,7 +635,7 @@ fn paczka_py<'py>(py: Python<'py>, paczka: &rdzen::Paczka) -> PyResult<Bound<'py
         let para = PyTuple::new(
             py,
             [
-                z_json(py, &Value::from(*i as i64))?,
+                z_json(py, &Value::from(*i))?,
                 z_json(py, &Value::String((*rodzaj).to_owned()))?,
             ],
         )?;
@@ -718,7 +777,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ALIASY", aliasy)?;
     let threading = py.import("threading")?;
     m.add("threading", threading.clone().into_any())?;
-    m.add("_LOCK", threading.call_method0("Lock")?)?;
+    let lock = threading.call_method0("Lock")?;
+    m.add("_LOCK", &lock)?;
     m.add("json", py.import("json")?.into_any())?;
     m.add("os", py.import("os")?.into_any())?;
     m.add("time", py.import("time")?.into_any())?;
@@ -773,5 +833,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(opis_sciezki, m)?)?;
     m.add_function(wrap_pyfunction!(plan, m)?)?;
     m.add_function(wrap_pyfunction!(odtworz, m)?)?;
+    let _ = MODUL.set(py, m.clone().unbind());
     Ok(())
 }
