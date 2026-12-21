@@ -199,8 +199,49 @@ fn modul_cli_attr<'py>(py: Python<'py>, nazwa: &str) -> Option<Bound<'py, PyAny>
     modul_cli(py)?.getattr(nazwa).ok()
 }
 
+/// Moduł standardowy albo podmieniony w `jarvo.cli` (albo w module natywnym) przez monkeypatch.
+fn modul_std<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+    let prawdziwy = py.import(nazwa)?;
+    let wskaznik = prawdziwy.as_ptr();
+    if let Some(w) = modul_cli_attr(py, nazwa)
+        && w.as_ptr() != wskaznik
+    {
+        return Ok(w);
+    }
+    if let Ok(natywny) = py.import("jarvo.jarvo_rdzen.cli")
+        && let Ok(v) = natywny.getattr(nazwa)
+        && v.as_ptr() != wskaznik
+    {
+        return Ok(v);
+    }
+    Ok(prawdziwy.into_any())
+}
+
+/// Moduł z `_PO_POLSKU`: `jarvo.cli`, gdy istnieje (widzi podmianę `cli._PO_POLSKU`), inaczej natywny.
+fn modul_tlumacza<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(w) = modul_cli(py)
+        && w.hasattr("_PO_POLSKU").unwrap_or(false)
+    {
+        return Ok(w);
+    }
+    Ok(py.import("jarvo.jarvo_rdzen.cli")?.into_any())
+}
+
+/// Funkcja z `jarvo.cli` (widzi monkeypatch), a bez niego z modułu natywnego.
+fn funkcja_cli<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(f) = modul_cli_attr(py, nazwa) {
+        return Ok(f);
+    }
+    Ok(py.import("jarvo.jarvo_rdzen.cli")?.getattr(nazwa)?)
+}
+
 fn modul_instalator<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     if let Some(m) = modul_cli_attr(py, "instalator") {
+        return Ok(m);
+    }
+    if let Ok(natywny) = py.import("jarvo.jarvo_rdzen.cli")
+        && let Ok(m) = natywny.getattr("instalator")
+    {
         return Ok(m);
     }
     Ok(py.import("jarvo.instalator")?.into_any())
@@ -418,12 +459,19 @@ impl rdzen::ArgumentyCli for ArgumentyPy {
 
 /// Tłumacz napisów argparse po polsku (`argparse._` na czas budowy i parsowania).
 #[pyclass]
-struct Tlumacz;
+struct Tlumacz {
+    modul: Py<PyAny>,
+}
 
 #[pymethods]
 impl Tlumacz {
-    fn __call__(&self, tekst: &str) -> String {
-        rdzen::tlumacz_argparse(tekst)
+    fn __call__(&self, py: Python<'_>, tekst: &str) -> PyResult<String> {
+        let mapa = self.modul.bind(py).getattr("_PO_POLSKU")?;
+        let w = mapa.call_method1("get", (tekst, tekst))?;
+        match w.extract::<String>() {
+            Ok(s) => Ok(s),
+            Err(_) => Ok(w.str()?.to_string_lossy().into_owned()),
+        }
     }
 }
 
@@ -436,9 +484,10 @@ struct PoPolsku {
 #[pymethods]
 impl PoPolsku {
     fn __enter__(&mut self, py: Python<'_>) -> PyResult<()> {
-        let argparse = py.import("argparse")?;
+        let modul = modul_tlumacza(py)?;
+        let argparse = modul_std(py, "argparse")?;
         let stary = argparse.getattr("_")?.unbind();
-        let tlumacz = Py::new(py, Tlumacz)?;
+        let tlumacz = Py::new(py, Tlumacz { modul: modul.unbind() })?;
         argparse.setattr("_", tlumacz)?;
         self.stary = Some(stary);
         Ok(())
@@ -453,7 +502,7 @@ impl PoPolsku {
         _traceback: &Bound<'_, PyAny>,
     ) -> PyResult<bool> {
         if let Some(stary) = self.stary.take() {
-            py.import("argparse")?.setattr("_", stary.bind(py))?;
+            modul_std(py, "argparse")?.setattr("_", stary.bind(py))?;
         }
         Ok(false)
     }
@@ -513,8 +562,7 @@ impl LogBledowRdzen {
                 Err(_) => return Ok(dlugosc),
             };
             self.plik = Some(plik);
-            let czas: String = py
-                .import("time")?
+            let czas: String = modul_std(py, "time")?
                 .call_method1("strftime", ("%Y-%m-%d %H:%M:%S",))?
                 .extract()?;
             let naglowek = rdzen::naglowek_logu(&self.argv, &czas, i64::from(std::process::id()));
@@ -543,12 +591,13 @@ impl LogBledowRdzen {
 }
 
 fn z_po_polsku<T>(py: Python<'_>, f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
-    let argparse = py.import("argparse")?;
+    let modul = modul_tlumacza(py)?;
+    let argparse = modul_std(py, "argparse")?;
     let stary = argparse.getattr("_")?;
-    let tlumacz = Py::new(py, Tlumacz)?;
+    let tlumacz = Py::new(py, Tlumacz { modul: modul.unbind() })?;
     argparse.setattr("_", tlumacz)?;
     let wynik = f();
-    let przywroc = argparse.setattr("_", &stary);
+    let przywroc = modul_std(py, "argparse").and_then(|a| a.setattr("_", &stary));
     match (wynik, przywroc) {
         (Ok(v), Ok(())) => Ok(v),
         (Err(e), _) => Err(e),
@@ -579,7 +628,6 @@ fn nazwa_funkcji(f: rdzen::NazwaFunkcji) -> &'static str {
 fn dodaj_argument(
     py: Python<'_>,
     argparse: &Bound<'_, PyAny>,
-    modul: &Bound<'_, PyAny>,
     parser: &Bound<'_, PyAny>,
     arg: &rdzen::SpecArg,
 ) -> PyResult<()> {
@@ -618,10 +666,10 @@ fn dodaj_argument(
     }
     match arg.typ {
         rdzen::TypArg::Int => {
-            kw.set_item("type", py.import("builtins")?.getattr("int")?)?;
+            kw.set_item("type", modul_std(py, "builtins")?.getattr("int")?)?;
         }
         rdzen::TypArg::Profil => {
-            kw.set_item("type", modul.getattr("_profil")?)?;
+            kw.set_item("type", funkcja_cli(py, "_profil")?)?;
         }
         rdzen::TypArg::Str => {}
     }
@@ -641,14 +689,13 @@ fn dodaj_polecenia_modulu(py: Python<'_>, nazwa: &str, obiekt: &Bound<'_, PyAny>
 
 fn zbuduj_parser(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     let spec = rdzen::specyfikacja_parsera();
-    let argparse = py.import("argparse")?;
-    let modul = py.import("jarvo.jarvo_rdzen.cli")?;
+    let argparse = modul_std(py, "argparse")?;
     let kw = PyDict::new(py);
     kw.set_item("prog", spec.prog)?;
     kw.set_item("description", spec.opis)?;
     let p = argparse.getattr("ArgumentParser")?.call((), Some(&kw))?;
     for arg in &spec.argumenty {
-        dodaj_argument(py, &argparse, &modul, &p, arg)?;
+        dodaj_argument(py, &argparse, &p, arg)?;
     }
     let sub_kw = PyDict::new(py);
     sub_kw.set_item("dest", "polecenie")?;
@@ -676,9 +723,9 @@ fn zbuduj_parser(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
                 }
                 let sp = sub.call_method("add_parser", (s.nazwa,), Some(&kw))?;
                 for arg in &s.argumenty {
-                    dodaj_argument(py, &argparse, &modul, &sp, arg)?;
+                    dodaj_argument(py, &argparse, &sp, arg)?;
                 }
-                let funkcja = modul.getattr(nazwa_funkcji(s.domyslna))?;
+                let funkcja = funkcja_cli(py, nazwa_funkcji(s.domyslna))?;
                 let kw2 = PyDict::new(py);
                 kw2.set_item("funkcja", funkcja)?;
                 sp.call_method("set_defaults", (), Some(&kw2))?;
@@ -715,7 +762,7 @@ impl ZapleczePy {
 impl rdzen::Zaplecze for ZapleczePy {
     fn wypisz(&self, tekst: &str) -> Result<(), Blad> {
         self.py(|py| {
-            let out = py.import("sys")?.getattr("stdout")?;
+            let out = modul_std(py, "sys")?.getattr("stdout")?;
             out.call_method1("write", (format!("{tekst}\n"),))?;
             Ok(())
         })
@@ -723,7 +770,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn wypisz_flush(&self, tekst: &str) -> Result<(), Blad> {
         self.py(|py| {
-            let out = py.import("sys")?.getattr("stdout")?;
+            let out = modul_std(py, "sys")?.getattr("stdout")?;
             out.call_method1("write", (format!("{tekst}\n"),))?;
             out.call_method0("flush")?;
             Ok(())
@@ -732,7 +779,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn wypisz_blad(&self, tekst: &str) -> Result<(), Blad> {
         self.py(|py| {
-            let err = py.import("sys")?.getattr("stderr")?;
+            let err = modul_std(py, "sys")?.getattr("stderr")?;
             err.call_method1("write", (format!("{tekst}\n"),))?;
             Ok(())
         })
@@ -740,7 +787,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn flush_wyjscia(&self) -> Result<(), Blad> {
         self.py(|py| {
-            let sys = py.import("sys")?;
+            let sys = modul_std(py, "sys")?;
             sys.getattr("stdout")?.call_method0("flush")?;
             sys.getattr("stderr")?.call_method0("flush")?;
             Ok(())
@@ -749,14 +796,18 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn bezpieczne_wyjscie(&self) -> Result<(), Blad> {
         self.py(|py| {
-            let sys = py.import("sys")?;
+            let sys = modul_std(py, "sys")?;
             for nazwa in ["stdout", "stderr"] {
                 let strumien = sys.getattr(nazwa)?;
                 if strumien.is_none() {
                     continue;
                 }
                 let kod = match strumien.getattr("encoding") {
-                    Ok(v) if v.is_truthy()? => v.str()?.to_string_lossy().to_lowercase().replace(['-', '_'], ""),
+                    Ok(v) if v.is_truthy()? => {
+                        let male = v.call_method0("lower")?;
+                        let bez = male.call_method1("replace", ("-", ""))?;
+                        bez.call_method1("replace", ("_", ""))?.extract::<String>()?
+                    }
                     Ok(_) => String::new(),
                     Err(e) if e.is_instance_of::<PyAttributeError>(py) => String::new(),
                     Err(e) => return Err(e),
@@ -779,7 +830,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn argv_procesu(&self) -> Result<Vec<String>, Blad> {
         self.py(|py| {
-            let argv = py.import("sys")?.getattr("argv")?;
+            let argv = modul_std(py, "sys")?.getattr("argv")?;
             let mut wynik = Vec::new();
             for (i, x) in argv.try_iter()?.enumerate() {
                 let x = x?;
@@ -794,7 +845,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn brak_konsoli(&self) -> Result<bool, Blad> {
         self.py(|py| {
-            let sys = py.import("sys")?;
+            let sys = modul_std(py, "sys")?;
             Ok(sys.getattr("stdout")?.is_none() || sys.getattr("stderr")?.is_none())
         })
     }
@@ -807,7 +858,7 @@ impl rdzen::Zaplecze for ZapleczePy {
             };
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let log = klasa.call1((sciezka_py(py, sciezka)?, lista))?;
-            let sys = py.import("sys")?;
+            let sys = modul_std(py, "sys")?;
             if !sys.getattr("stdout")?.is_truthy()? {
                 sys.setattr("stdout", &log)?;
             }
@@ -819,26 +870,26 @@ impl rdzen::Zaplecze for ZapleczePy {
     }
 
     fn getcwd(&self) -> Result<String, Blad> {
-        self.py(|py| py.import("os")?.call_method0("getcwd")?.extract::<String>())
+        self.py(|py| modul_std(py, "os")?.call_method0("getcwd")?.extract::<String>())
     }
 
     fn ustaw_os_env(&self, nazwa: &str, wartosc: &str) -> Result<(), Blad> {
         self.py(|py| {
-            py.import("os")?.getattr("environ")?.set_item(nazwa, wartosc)?;
+            modul_std(py, "os")?.getattr("environ")?.set_item(nazwa, wartosc)?;
             Ok(())
         })
     }
 
     fn tempdir(&self) -> Result<PathBuf, Blad> {
         self.py(|py| {
-            let s: String = py.import("tempfile")?.call_method0("gettempdir")?.extract()?;
+            let s: String = modul_std(py, "tempfile")?.call_method0("gettempdir")?.extract()?;
             Ok(PathBuf::from(s))
         })
     }
 
     fn strftime(&self, format: &str) -> Result<String, Blad> {
         self.py(|py| {
-            py.import("time")?
+            modul_std(py, "time")?
                 .call_method1("strftime", (format,))?
                 .extract::<String>()
         })
@@ -854,7 +905,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad> {
         self.py(|py| {
-            let v = py.import("sys")?.getattr("version_info")?;
+            let v = modul_std(py, "sys")?.getattr("version_info")?;
             Ok((
                 v.get_item(0)?.extract::<i64>()?,
                 v.get_item(1)?.extract::<i64>()?,
@@ -865,8 +916,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sys_executable(&self) -> Result<String, Blad> {
         self.py(|py| {
-            Ok(py
-                .import("sys")?
+            Ok(modul_std(py, "sys")?
                 .getattr("executable")?
                 .str()?
                 .to_string_lossy()
@@ -876,8 +926,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sqlite_wersja(&self) -> Result<String, Blad> {
         self.py(|py| {
-            Ok(py
-                .import("sqlite3")?
+            Ok(modul_std(py, "sqlite3")?
                 .getattr("sqlite_version")?
                 .str()?
                 .to_string_lossy()
@@ -887,7 +936,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad> {
         self.py(|py| {
-            let v = py.import("sqlite3")?.getattr("sqlite_version_info")?;
+            let v = modul_std(py, "sqlite3")?.getattr("sqlite_version_info")?;
             Ok((
                 v.get_item(0)?.extract::<i64>()?,
                 v.get_item(1)?.extract::<i64>()?,
@@ -898,7 +947,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn fts5_ok(&self) -> Result<bool, Blad> {
         self.py(|py| {
-            let sqlite3 = py.import("sqlite3")?;
+            let sqlite3 = modul_std(py, "sqlite3")?;
             let typ_bledu = sqlite3.getattr("Error")?;
             let con = match sqlite3.call_method1("connect", (":memory:",)) {
                 Ok(c) => c,
@@ -916,11 +965,14 @@ impl rdzen::Zaplecze for ZapleczePy {
                 let n: i64 = wiersz.get_item(0)?.extract()?;
                 Ok(n == 1)
             })();
-            let _ = con.call_method0("close");
-            match wynik {
-                Ok(b) => Ok(b),
-                Err(e) if e.is_instance(py, &typ_bledu) => Ok(false),
-                Err(e) => Err(e),
+            let zamkniecie = con.call_method0("close");
+            match (wynik, zamkniecie) {
+                (Ok(b), Ok(_)) => Ok(b),
+                (Ok(_), Err(e)) if e.is_instance(py, &typ_bledu) => Ok(false),
+                (Ok(_), Err(e)) => Err(e),
+                (Err(e), Ok(_)) if e.is_instance(py, &typ_bledu) => Ok(false),
+                (Err(e), Err(_)) if e.is_instance(py, &typ_bledu) => Ok(false),
+                (Err(e), _) => Err(e),
             }
         })
     }
@@ -936,7 +988,7 @@ impl rdzen::Zaplecze for ZapleczePy {
             match wynik {
                 Ok(s) => Ok(rdzen::Uruchomienie::Stdout(s)),
                 Err(e) => {
-                    let sub = py.import("subprocess")?.getattr("SubprocessError")?;
+                    let sub = modul_std(py, "subprocess")?.getattr("SubprocessError")?;
                     if e.is_instance_of::<PyOSError>(py) || e.is_instance(py, &sub) {
                         Ok(rdzen::Uruchomienie::BladSubprocess(tekst_wyjatku(py, &e)))
                     } else {
@@ -984,53 +1036,42 @@ impl rdzen::Zaplecze for ZapleczePy {
         })
     }
 
-    fn zbierz_polecenia(&self) -> Result<Vec<String>, Blad> {
+    fn pomoc(&self, temat: Option<&str>) -> Result<rdzen::WynikPomocy, Blad> {
         self.py(|py| {
             z_po_polsku(py, || {
+                let argparse = modul_std(py, "argparse")?;
                 let parser = zbuduj_parser(py)?;
+                let Some(temat) = temat else {
+                    parser.call_method0("print_help")?;
+                    return Ok(rdzen::WynikPomocy::Wypisano);
+                };
                 let actions = parser.getattr("_actions")?;
-                let typ = py.import("argparse")?.getattr("_SubParsersAction")?;
-                let mut wynik = Vec::new();
+                let typ = argparse.getattr("_SubParsersAction")?;
+                let mut nazwy = Vec::new();
+                let mut wybrane: Option<Py<PyAny>> = None;
                 for ak in actions.try_iter()? {
                     let ak = ak?;
                     if ak.is_instance(&typ)? {
                         let choices = ak.getattr("choices")?;
                         let choices = choices.cast::<PyDict>()?;
-                        for (k, _) in choices.iter() {
-                            wynik.push(klucz_py(&k)?);
+                        for (k, v) in choices.iter() {
+                            let nazwa = klucz_py(&k)?;
+                            if nazwa == temat {
+                                wybrane = Some(v.unbind());
+                            }
+                            nazwy.push(nazwa);
                         }
                         break;
                     }
                 }
-                Ok(wynik)
-            })
-        })
-    }
-
-    fn wypisz_pomoc(&self, temat: Option<&str>) -> Result<(), Blad> {
-        self.py(|py| {
-            z_po_polsku(py, || {
-                let parser = zbuduj_parser(py)?;
-                match temat {
-                    None => {
-                        parser.call_method0("print_help")?;
-                    }
-                    Some(t) => {
-                        let actions = parser.getattr("_actions")?;
-                        let typ = py.import("argparse")?.getattr("_SubParsersAction")?;
-                        for ak in actions.try_iter()? {
-                            let ak = ak?;
-                            if ak.is_instance(&typ)? {
-                                let choices = ak.getattr("choices")?;
-                                let choices = choices.cast::<PyDict>()?;
-                                let sp = choices.as_any().get_item(t)?;
-                                sp.call_method0("print_help")?;
-                                break;
-                            }
-                        }
-                    }
+                let Some(wybrane) = wybrane else {
+                    return Ok(rdzen::WynikPomocy::Nieznane(nazwy));
+                };
+                if temat == "serwis" {
+                    return Ok(rdzen::WynikPomocy::Serwis);
                 }
-                Ok(())
+                wybrane.bind(py).call_method0("print_help")?;
+                Ok(rdzen::WynikPomocy::Wypisano)
             })
         })
     }
@@ -1083,7 +1124,7 @@ impl rdzen::Zaplecze for ZapleczePy {
             let kw = PyDict::new(py);
             kw.set_item("ensure_ascii", false)?;
             kw.set_item("indent", 2)?;
-            py.import("json")?
+            modul_std(py, "json")?
                 .getattr("dumps")?
                 .call((obj,), Some(&kw))?
                 .extract::<String>()
@@ -1092,7 +1133,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn ignoruj_sigint(&self) -> Result<(), Blad> {
         self.py(|py| {
-            let signal = py.import("signal")?;
+            let signal = modul_std(py, "signal")?;
             let stary = signal.call_method1("signal", (signal.getattr("SIGINT")?, signal.getattr("SIG_IGN")?))?;
             *self.sigint.borrow_mut() = Some(stary.unbind());
             Ok(())
@@ -1103,7 +1144,7 @@ impl rdzen::Zaplecze for ZapleczePy {
         self.py(|py| {
             let stary = self.sigint.borrow_mut().take();
             if let Some(stary) = stary {
-                let signal = py.import("signal")?;
+                let signal = modul_std(py, "signal")?;
                 signal.call_method1("signal", (signal.getattr("SIGINT")?, stary.bind(py)))?;
             }
             Ok(())
@@ -1112,7 +1153,7 @@ impl rdzen::Zaplecze for ZapleczePy {
 
     fn popen_wait(&self, argv: &[String], env: &Value) -> Result<i32, Blad> {
         self.py(|py| {
-            let subprocess = py.import("subprocess")?;
+            let subprocess = modul_std(py, "subprocess")?;
             let kw = PyDict::new(py);
             kw.set_item("env", z_json(py, env)?)?;
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
@@ -1135,7 +1176,7 @@ impl rdzen::Zaplecze for ZapleczePy {
         self.py(|py| {
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let plik = lista.get_item(0)?;
-            py.import("os")?
+            modul_std(py, "os")?
                 .call_method1("execvpe", (plik, lista, z_json(py, env)?))?;
             Ok(())
         })
@@ -1468,11 +1509,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             if otworz.is_truthy()? {
                 otworz.call1((adres,))?;
             } else {
-                let wb = match modul_cli_attr(py, "webbrowser") {
-                    Some(w) => w,
-                    None => py.import("webbrowser")?.into_any(),
-                };
-                wb.getattr("open")?.call1((adres,))?;
+                modul_std(py, "webbrowser")?.getattr("open")?.call1((adres,))?;
             }
             Ok(())
         })
@@ -1942,7 +1979,7 @@ fn _profil(py: Python<'_>, wartosc: &str) -> PyResult<String> {
     match rdzen::profil(wartosc) {
         Ok(w) => Ok(w),
         Err(msg) => {
-            let typ = py.import("argparse")?.getattr("ArgumentTypeError")?;
+            let typ = modul_std(py, "argparse")?.getattr("ArgumentTypeError")?;
             let e = typ.call1((msg,))?;
             Err(PyErr::from_value(e))
         }
@@ -2610,13 +2647,76 @@ fn _funkcja_wersja(
     _r: &Bound<'_, PyAny>,
     _ot: &Bound<'_, PyAny>,
 ) -> PyResult<i32> {
+    if let Some(f) = modul_cli_attr(py, "polecenie_wersja") {
+        let w = f.call1((u.clone(),))?;
+        return jako_int_py(py, &w);
+    }
     let u = uklad_z(u)?;
     let bledy = Bledy::nowe();
     let z = ZapleczePy::nowe(bledy.clone());
     mapuj_wynik(py, &bledy, rdzen::polecenie_wersja(&u, &z))
 }
 
-/// Atrybuty spoza rdzenia (moduły i nazwy z instalatora i `sciezki`) ładowane dopiero po starcie modułu natywnego.
+/// Czy moduł Pythona jest w trakcie importu (cykl: `jarvo.sciezki` importuje `jarvo_rdzen`).
+fn modul_w_trakcie(py: Python<'_>, nazwa: &str) -> bool {
+    let Ok(sys) = py.import("sys") else {
+        return false;
+    };
+    let Ok(modules) = sys.getattr("modules") else {
+        return false;
+    };
+    let Ok(m) = modules.get_item(nazwa) else {
+        return false;
+    };
+    if m.is_none() {
+        return false;
+    }
+    m.getattr("__spec__")
+        .ok()
+        .and_then(|s| s.getattr("_initializing").ok())
+        .and_then(|b| b.extract::<bool>().ok())
+        .unwrap_or(false)
+}
+
+/// Ładuje moduły rodzeństwa i nazwy z instalatora od razu, gdy żaden z nich nie jest w trakcie importu.
+fn dodaj_zalezne(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let w_trakcie = [
+        "jarvo.instalator",
+        "jarvo.chrome",
+        "jarvo.manifest",
+        "jarvo.sciezki",
+        "jarvo.srodowisko",
+        "jarvo.przenosne",
+    ]
+    .iter()
+    .any(|nazwa| modul_w_trakcie(py, nazwa));
+    if w_trakcie {
+        return Ok(());
+    }
+    for nazwa in ["chrome", "instalator", "manifest", "sciezki", "srodowisko"] {
+        m.add(nazwa, py.import(format!("jarvo.{nazwa}"))?)?;
+    }
+    let instalator = py.import("jarvo.instalator")?;
+    for nazwa in [
+        "Otoczenie",
+        "_uruchom",
+        "adres_panelu",
+        "kto_slucha",
+        "port_panelu",
+        "port_zajety",
+        "stan_serwisu",
+        "CZAS_STOPU",
+    ] {
+        m.add(nazwa, instalator.getattr(nazwa)?)?;
+    }
+    let sciezki = py.import("jarvo.sciezki")?;
+    for nazwa in ["BladUkladu", "Uklad"] {
+        m.add(nazwa, sciezki.getattr(nazwa)?)?;
+    }
+    Ok(())
+}
+
+/// Zapasowe ładowanie atrybutów spoza rdzenia, gdy import `jarvo_rdzen` wszedł w cykl z `jarvo.*`.
 #[pyfunction]
 fn __getattr__<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let wartosc = match nazwa {
@@ -2745,5 +2845,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(polecenie_doctor, m)?)?;
     m.add_function(wrap_pyfunction!(_funkcja_wersja, m)?)?;
     m.add_function(wrap_pyfunction!(__getattr__, m)?)?;
+    dodaj_zalezne(py, m)?;
     Ok(())
 }
