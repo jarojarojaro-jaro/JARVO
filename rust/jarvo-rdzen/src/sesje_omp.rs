@@ -2320,20 +2320,14 @@ impl<W: Swiat> RpcRdzen<W> {
         let rx_arc = self.zdarzenia.clone();
         let rx = rx_arc.lock().unwrap_or_else(|e| e.into_inner());
         if czas <= 0.0 {
-            return Ok(match rx.try_recv() {
-                Ok(v) => Some(v),
-                Err(_) => None,
-            });
+            return Ok(rx.try_recv().ok());
         }
         let deadline = Instant::now() + Duration::from_secs_f64(czas);
         loop {
             przerwanie().map_err(|e| W::Blad::from(Blad::bez_sciezki(e)))?;
             let pozostalo = deadline.saturating_duration_since(Instant::now());
             if pozostalo.is_zero() {
-                return Ok(match rx.try_recv() {
-                    Ok(v) => Some(v),
-                    Err(_) => None,
-                });
+                return Ok(rx.try_recv().ok());
             }
             let kawalek = pozostalo.min(Duration::from_millis(50));
             match rx.recv_timeout(kawalek) {
@@ -2451,6 +2445,10 @@ impl<W: Swiat> RpcRdzen<W> {
             }
         }
         Ok(())
+    }
+
+    pub fn w_obiekt(&self) -> &W::Obiekt {
+        &self.w
     }
 
     pub fn argumenty(&self) -> Vec<String> {
@@ -2962,10 +2960,7 @@ fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Resu
     if otwarta && st.zatrzymana.is_none() && dopiski_on {
         zbierz_dopiski_locked(sw, st, ja)?;
     }
-    loop {
-        let Some((nazwa, tekst, obrazy)) = st.przygotowane.pop_front() else {
-            break;
-        };
+    while let Some((nazwa, tekst, obrazy)) = st.przygotowane.pop_front() {
         let Some(idx) = st.dopiski.iter().position(|d| d.nazwa == nazwa) else {
             continue;
         };
@@ -3198,10 +3193,8 @@ fn zdarzenie_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt, e: V
                 st.cisza = truthy_opt(get(&e, "sessionSettled")) || !st.koncowe.is_empty();
             }
         }
-        "session_settled" => {
-            if st.wynik.is_some() {
-                st.cisza = true;
-            }
+        "session_settled" if st.wynik.is_some() => {
+            st.cisza = true;
         }
         _ => {}
     }
@@ -3354,11 +3347,11 @@ impl<W: Swiat> TuraRdzen<W> {
         let mut powod = format!("proces {} skończył się w trakcie tury (kod {})", st.silnik, kod);
         if st.zatrzymana.is_some_and(|x| x != 0.0) {
             powod.push_str("; zatrzymana przez właściciela (Stop w panelu)");
-        } else if let Some(p) = przerwanie {
-            if !p.is_empty() {
-                st.przerwanie = Some(p.to_owned());
-                powod.push_str(&format!("; {p}"));
-            }
+        } else if let Some(p) = przerwanie
+            && !p.is_empty()
+        {
+            st.przerwanie = Some(p.to_owned());
+            powod.push_str(&format!("; {p}"));
         }
         st.blad = strip_py(&format!("{}\n{}", skroc_koniec(bledy, 1500), powod)).to_owned();
         st.kod = if kod != 0 { kod } else { 1 };
@@ -3955,10 +3948,9 @@ impl<W: Swiat> SesjaRdzen<W> {
             && truthy_opt(get(&e, "result"))
             && !truthy_opt(get(&e, "aborted"))
             && !w_na_start(sw, &self.w)?.is_empty()
+            && let Some(t) = self.tura_klon()
         {
-            if let Some(t) = self.tura_klon() {
-                sw.uruchom_w_tle_po_kompresji(&t)?;
-            }
+            sw.uruchom_w_tle_po_kompresji(&t)?;
         }
         if typ != "koniec_procesu"
             && let Some(t) = self.tura_klon()
@@ -4193,7 +4185,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         );
         mapa.insert("wynik".into(), Value::String(wynik.clone()));
         mapa.insert("blad".into(), blad.clone().map(Value::String).unwrap_or(Value::Null));
-        if let Some(komp) = kompresja.filter(|v| prawdziwa(v)) {
+        if let Some(komp) = kompresja.filter(prawdziwa) {
             mapa.insert("kompresja".into(), komp);
         }
         mapa.insert("koniec".into(), Value::String(format_pelny(sw.teraz())));
@@ -4968,7 +4960,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         }
         let limit_do = sw
             .atrybut_opcjonalny(t, "limit_do")?
-            .filter(|v| prawdziwa(v))
+            .filter(prawdziwa)
             .map(|v| val_f64(&v));
         if limit_do.is_some_and(|v| v != 0.0) && !zatrzymana {
             self.na_limicie(sw, t, &wszystkie, sekundy)?;

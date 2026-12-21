@@ -1012,14 +1012,14 @@ impl TuraPy {
     }
 
     fn zdarzenie(slf: &Bound<'_, Self>, e: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let e = wartosc_py(e)?;
         let b = slf.borrow();
         b.core.zdarzenie(&PySwiat, &ja, e).map_err(|e| e.0)
     }
 
     fn pilnuj(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.pilnuj(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1044,7 +1044,7 @@ impl TuraPy {
     }
 
     fn _zbierz_dopiski(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.zbierz_dopiski(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1374,7 +1374,7 @@ impl SesjaPy {
 
     #[pyo3(signature = (tura=false))]
     fn proces(slf: &Bound<'_, Self>, tura: bool) -> PyResult<Py<PyAny>> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.proces(&PySwiat, &ja, tura).map_err(|e| e.0)
     }
@@ -1393,13 +1393,13 @@ impl SesjaPy {
     }
 
     fn krok(slf: &Bound<'_, Self>, czas: f64) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.krok(&PySwiat, &ja, czas).map_err(|e| e.0)
     }
 
     fn obsluz(slf: &Bound<'_, Self>, e: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let e = wartosc_py(e)?;
         let b = slf.borrow();
         b.core.obsluz(&PySwiat, &ja, e).map_err(|e| e.0)
@@ -1411,7 +1411,7 @@ impl SesjaPy {
     }
 
     fn komendy_z_plikow(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.komendy_z_plikow(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1441,7 +1441,7 @@ impl SesjaPy {
 
     #[pyo3(signature = (wszystkie, blokady=None))]
     fn tura_z(slf: &Bound<'_, Self>, wszystkie: &Bound<'_, PyAny>, blokady: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let wszystkie = partia_z_py(wszystkie)?;
         let blokady = blokady_z(slf.py(), blokady)?;
         let b = slf.borrow();
@@ -1460,7 +1460,7 @@ impl SesjaPy {
         gdzie: &Bound<'_, PyAny>,
         blokady: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let partia = partia_z_py(partia)?;
         let gdzie =
             gdzie_z_py(Some(gdzie))?.ok_or_else(|| PyTypeError::new_err("gdzie: oczekiwano pary (czat, wątek)"))?;
@@ -1480,14 +1480,14 @@ impl SesjaPy {
     }
 
     fn prowadz(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let t = t.clone().unbind();
         let b = slf.borrow();
         b.core.prowadz(&PySwiat, &ja, &t).map_err(|e| e.0)
     }
 
     fn straz_limitu(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let t = t.clone().unbind();
         let b = slf.borrow();
         b.core.straz_limitu(&PySwiat, &ja, &t).map_err(|e| e.0)
@@ -1522,7 +1522,7 @@ impl SesjaPy {
     }
 
     fn po_turze(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>, ok: bool, sekundy: i64) -> PyResult<()> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let t = t.clone().unbind();
         let b = slf.borrow();
         b.core.po_turze(&PySwiat, &ja, &t, ok, sekundy).map_err(|e| e.0)
@@ -1533,7 +1533,7 @@ impl SesjaPy {
     }
 
     fn petla(slf: &Bound<'_, Self>) -> PyResult<i32> {
-        let ja = slf.as_any().unbind();
+        let ja = slf.as_any().clone().unbind();
         let b = slf.borrow();
         b.core.petla(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1749,7 +1749,7 @@ impl RpcPy {
 
     #[getter]
     fn w(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core.w.clone_ref(py)
+        self.core.w_obiekt().clone_ref(py)
     }
 
     #[getter]
