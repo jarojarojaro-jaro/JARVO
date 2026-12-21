@@ -72,6 +72,7 @@ fn odswiez_z_przerwaniem_czas(
     }
     let flagi = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let db = Connection::open_with_flags(baza, flagi).map_err(blad_sqlite)?;
+    db.busy_timeout(Duration::ZERO).map_err(blad_sqlite)?;
     let start = Instant::now();
     loop {
         match db.execute(
@@ -109,7 +110,9 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
-    fn utworz_baze(sciezka: &Path, wiersze: &[(Option<i64>, Option<&str>, Option<&str>, Option<&str>)]) {
+    type Wiersz<'a> = (Option<i64>, Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
+    fn utworz_baze(sciezka: &Path, wiersze: &[Wiersz<'_>]) {
         let db = Connection::open(sciezka).unwrap();
         db.execute_batch(
             "CREATE TABLE sessions (ended_at INTEGER, end_reason TEXT, \
