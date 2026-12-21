@@ -1440,7 +1440,10 @@ mod testy {
         let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie, &mut srodowisko).unwrap_err();
         assert!(blad.to_string().contains("npm ci w"));
         let proby: Vec<String> = fs::read_to_string(&zapis).unwrap().lines().map(str::to_owned).collect();
-        assert_eq!(proby, vec!["poczatkowa".to_owned(), "po-logu".to_owned(), "po-logu".to_owned()]);
+        assert_eq!(
+            proby,
+            vec!["poczatkowa".to_owned(), "po-logu".to_owned(), "po-logu".to_owned()]
+        );
         assert!(!nowy.exists());
     }
 

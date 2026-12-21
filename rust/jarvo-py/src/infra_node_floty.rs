@@ -138,7 +138,7 @@ fn env_npm<'py>(
     z_json(py, &wynik)
 }
 
-/// Instancja modułu dla konkretnej kopii `node_floty.py`: jej katalog `infra/node` i getter `PRERWA_NPM_S`.
+/// Instancja modułu dla konkretnej kopii `node_floty.py`: jej katalog `infra/node` i getter `PRZERWA_NPM_S`.
 #[pyclass(module = "jarvo.jarvo_rdzen.infra_node_floty", name = "InstancjaNodeFloty")]
 struct InstancjaNodeFloty {
     tu: PathBuf,
@@ -148,9 +148,12 @@ struct InstancjaNodeFloty {
 impl InstancjaNodeFloty {
     fn przerwa_npm_s(&self, py: Python<'_>) -> PyResult<f64> {
         if let Some(weak) = &self.przerwa {
-            let wartosc = weak.bind(py).call0()?;
-            if !wartosc.is_none() {
-                return wartosc.extract::<f64>();
+            let funkcja = weak.bind(py).call0()?;
+            if !funkcja.is_none() {
+                let wartosc = funkcja.call0()?;
+                if !wartosc.is_none() {
+                    return wartosc.extract::<f64>();
+                }
             }
         }
         Ok(rdzen::PRZERWA_NPM_S)
@@ -300,7 +303,7 @@ impl InstancjaNodeFloty {
     }
 }
 
-/// Tworzy instancję modułu dla konkretnej kopii `node_floty.py`: katalog `infra/node` i getter `PRERWA_NPM_S`.
+/// Tworzy instancję modułu dla konkretnej kopii `node_floty.py`: katalog `infra/node` i getter `PRZERWA_NPM_S`.
 #[pyfunction]
 #[pyo3(signature = (tu, przerwa=None))]
 fn instancja(
@@ -327,7 +330,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let re = py.import("re")?;
     m.add("SIEC_NPM", re.call_method1("compile", (rdzen::WZOR_SIEC_NPM,))?)?;
     m.add("PROBY_NPM", rdzen::PROBY_NPM)?;
-    m.add("PRERWA_NPM_S", rdzen::PRZERWA_NPM_S)?;
+    m.add("PRZERWA_NPM_S", rdzen::PRZERWA_NPM_S)?;
     m.add("PREFIX", rdzen::PREFIX)?;
     m.add("GLOBALNE", PyTuple::new(py, rdzen::GLOBALNE)?)?;
     m.add("CMD_GLOBALNY", rdzen::CMD_GLOBALNY)?;

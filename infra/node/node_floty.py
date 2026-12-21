@@ -12,7 +12,7 @@ if _app and _app not in _sys.path:
     _sys.path.append(_app)
 
 from jarvo.jarvo_rdzen.infra_node_floty import (ALIAS, BEZ_OKNA, CACHE_NPM, CMD_GLOBALNY, GLOBALNE, PLIKI,  # noqa: E402
-                                                PREFIX, PROBY_NPM, PRERWA_NPM_S, SIEC_NPM, SPRAWDZ, ZNACZNIK,
+                                                PREFIX, PROBY_NPM, PRZERWA_NPM_S, SIEC_NPM, SPRAWDZ, ZNACZNIK,
                                                 WINDOWS, BladNodeFloty, alias_biezacy, env_npm, gotowy,
                                                 katalog_wersji, prefix_npm, wpis)
 from jarvo.jarvo_rdzen.infra_node_floty import instancja as _instancja  # noqa: E402
@@ -21,7 +21,7 @@ TU = _Path(_os.path.abspath(__file__)).parent
 
 
 def _przerwa_npm():
-    return PRERWA_NPM_S
+    return PRZERWA_NPM_S
 
 
 _i = _instancja(TU, _przerwa_npm)
