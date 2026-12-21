@@ -10,9 +10,11 @@ mod flota;
 
 ## rust/jarvo-rdzen/src/blad.rs
     Flota,
+    Indeks,
 
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Flota => crate::flota::BladFloty::new_err(tekst),
+            Rodzaj::Indeks => pyo3::exceptions::PyIndexError::new_err(tekst),
 
 ## rust/Cargo.toml
 
