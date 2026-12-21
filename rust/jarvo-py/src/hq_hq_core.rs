@@ -1,17 +1,17 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_hq_core`: logika pluginu HQ (jarvo-rdzen `hq_hq_core`).
 
+use std::cell::RefCell;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_hq_core as rdzen;
-use jarvo_rdzen::hq_hq_core::{BladHq, RodzajSqlite};
-use pyo3::exceptions::{PyAttributeError, PyMemoryError, PyRuntimeError};
+use pyo3::exceptions::{PyAttributeError, PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Value};
 
-use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa (da się ją testować): tablica \
                         kanbana i sesje pracowników z SQLite, oś aktywności, decyzje, podgląd plików, załączniki \
@@ -19,35 +19,14 @@ pub const OPIS: &str = "Jarvo HQ: logika pluginu bez FastAPI i bez importów Her
                         (rust/jarvo-rdzen/src/hq_hq_core.rs).";
 
 const NASZ_MODUL: &str = "jarvo.jarvo_rdzen.hq_hq_core";
-fn modul_py<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyModule>> {
-    py.import(nazwa)
-}
 
-fn zblad(e: PyErr) -> BladHq {
-    BladHq::Rdzen(Blad::komunikat(jarvo_rdzen::Rodzaj::ZlaWartosc, e.to_string()))
-}
-
-fn wyjatek_sqlite(py: Python<'_>, rodzaj: RodzajSqlite, tekst: String) -> PyErr {
-    if rodzaj == RodzajSqlite::Pamiec {
-        return PyMemoryError::new_err(tekst);
+fn zapamietaj(slot: &RefCell<Option<PyErr>>, e: PyErr) -> Blad {
+    let mut s = slot.borrow_mut();
+    if s.is_none() {
+        *s = Some(e);
     }
-    let Ok(sqlite3) = modul_py(py, "sqlite3") else {
-        return PyRuntimeError::new_err(tekst);
-    };
-    match sqlite3
-        .getattr(rodzaj.nazwa_py())
-        .and_then(|k| k.call1((tekst.as_str(),)))
-    {
-        Ok(w) => PyErr::from_value(w),
-        Err(e) => e,
-    }
-}
-
-fn blad_hq_py(py: Python<'_>, blad: BladHq) -> PyErr {
-    match blad {
-        BladHq::Rdzen(b) => wyjatek(py, b),
-        BladHq::Sqlite { rodzaj, tekst } => wyjatek_sqlite(py, rodzaj, tekst),
-    }
+    drop(s);
+    Blad::komunikat(jarvo_rdzen::Rodzaj::ZlaWartosc, "wyjątek Pythona")
 }
 
 fn wartosc_py_hq(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
@@ -101,50 +80,68 @@ fn lista_z<'py>(py: Python<'py>, lista: Vec<Value>) -> PyResult<Bound<'py, PyLis
 
 fn z_przerwaniem<T: Send>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladHq> + Send,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
-    let wynik = py.detach(|| f(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
+    let wynik = py.detach(|| f(&mut przerwanie_py(&mut przerwanie)));
     match (wynik, przerwanie) {
         (Ok(v), _) => Ok(v),
         (Err(_), Some(e)) => Err(e),
-        (Err(b), None) => Err(blad_hq_py(py, b)),
+        (Err(b), None) => Err(wyjatek(py, b)),
     }
 }
 
-fn plik_wtyczki(py: Python<'_>) -> PyResult<PathBuf> {
-    for (_, v) in py.import("sys")?.getattr("modules")?.cast::<PyDict>()?.iter() {
-        if let Ok(s) = v.getattr("__file__").and_then(|f| f.extract::<String>()) {
-            let n = s.replace('\\', "/");
-            if n == "hq_core.py" || n.ends_with("/hq_core.py") {
-                return Ok(PathBuf::from(s));
-            }
-        }
+fn plik_opcjonalny(stan: Option<&Bound<'_, PyDict>>) -> PyResult<Option<PathBuf>> {
+    let Some(stan) = stan else {
+        return Ok(None);
+    };
+    match stan.get_item("__file__")? {
+        Some(plik) => Ok(Some(sciezka_z(&plik)?)),
+        None => Ok(None),
     }
-    Err(PyRuntimeError::new_err("nie znaleziono pliku hq_core.py wtyczki"))
 }
 
-/// `_modul(nazwa)`: sąsiad wtyczki z `sys.modules["jarvo_hq_<nazwa>"]` albo z pliku obok `hq_core.py`.
-fn modul_sasiada<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+fn plik_ze_stanu(py: Python<'_>, stan: Option<&Bound<'_, PyDict>>) -> PyResult<PathBuf> {
+    let Some(stan) = stan else {
+        return Err(PyRuntimeError::new_err(
+            "brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())",
+        ));
+    };
+    let plik = stan
+        .get_item("__file__")?
+        .ok_or_else(|| PyKeyError::new_err("__file__"))?;
+    sciezka_z(&plik)
+}
+
+/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok `__file__` wtyczki.
+fn modul_sasiada<'py>(
+    py: Python<'py>,
+    plik: Option<&Path>,
+    nazwa: &str,
+) -> PyResult<Bound<'py, PyAny>> {
     let klucz = format!("jarvo_hq_{nazwa}");
     let modules = py.import("sys")?.getattr("modules")?;
     let modul = modules.call_method1("get", (klucz.as_str(),))?;
     if !modul.is_none() {
         return Ok(modul);
     }
-    let plik = plik_wtyczki(py)?.with_file_name(format!("{nazwa}.py"));
+    let Some(plik) = plik else {
+        return Err(PyRuntimeError::new_err(format!(
+            "brak pliku wtyczki dla modułu {nazwa}"
+        )));
+    };
+    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
     let util = py.import("importlib.util")?;
     let spec = util
         .getattr("spec_from_file_location")?
-        .call1((klucz.as_str(), sciezka_py(py, &plik)?))?;
+        .call1((klucz.as_str(), sciezka_py(py, &sciezka)?))?;
     let modul = util.getattr("module_from_spec")?.call1((&spec,))?;
     modules.set_item(&klucz, &modul)?;
     spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
     Ok(modul)
 }
 
-fn home_obj<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    let sciezki = modul_sasiada(py, "sciezki")?;
+fn home_z_modulu<'py>(py: Python<'py>, sciezki: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let hermes = py
         .import("os")?
         .getattr("environ")?
@@ -157,22 +154,32 @@ fn home_obj<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     sciezki.call_method1("korzen_danych", (raw,))
 }
 
+fn home_obj<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    let sciezki = modul_sasiada(py, None, "sciezki")?;
+    home_z_modulu(py, &sciezki)
+}
+
+fn zmienna_env(py: Python<'_>, nazwa: &str) -> PyResult<Option<String>> {
+    let w = py
+        .import("os")?
+        .getattr("environ")?
+        .call_method1("get", (nazwa,))?;
+    if w.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some(w.str()?.to_string_lossy().into_owned()))
+    }
+}
+
 fn sciezki_danych(py: Python<'_>) -> PyResult<(PathBuf, PathBuf, PathBuf)> {
-    let home = sciezka_z(&home_obj(py)?)?;
-    let env = |n: &str| -> PyResult<Option<String>> {
-        let w = py.import("os")?.getattr("environ")?.call_method1("get", (n,))?;
-        Ok(if w.is_none() {
-            None
-        } else {
-            Some(w.str()?.to_string_lossy().into_owned())
-        })
-    };
-    let jarvo = rdzen::jarvo_dir(&home, env("JARVO_DATA_DIR")?.as_deref());
-    let lib = rdzen::lib_root(&jarvo, env("JARVO_NARZEDZIA")?.as_deref());
+    let sciezki = modul_sasiada(py, None, "sciezki")?;
+    let home = sciezka_z(&home_z_modulu(py, &sciezki)?)?;
+    let jarvo = rdzen::jarvo_dir(&home, zmienna_env(py, "JARVO_DATA_DIR")?.as_deref());
+    let lib = rdzen::lib_root(&jarvo, zmienna_env(py, "JARVO_NARZEDZIA")?.as_deref());
     Ok((home, jarvo, lib))
 }
 
-fn allowed_z_py(roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
+fn allowed_do_listy(roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
     let mut lista = Vec::new();
     for r in roots.call_method0("allowed")?.try_iter()? {
         lista.push(sciezka_z(&r?)?);
@@ -180,35 +187,73 @@ fn allowed_z_py(roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
     Ok(lista)
 }
 
-fn na_dysk_cb(py: Python<'_>, raw: &str, korzen: &Py<PyAny>) -> Result<PathBuf, BladHq> {
-    let m = modul_sasiada(py, "sciezki").map_err(zblad)?;
-    let w = m.call_method1("na_dysk", (raw, korzen.bind(py))).map_err(zblad)?;
-    sciezka_z(&w).map_err(zblad)
+fn na_dysk_cb(
+    py: Python<'_>,
+    raw: &str,
+    korzen: &Py<PyAny>,
+    plik: Option<&Path>,
+    slot: &RefCell<Option<PyErr>>,
+) -> Result<PathBuf, Blad> {
+    let m = modul_sasiada(py, plik, "sciezki").map_err(|e| zapamietaj(slot, e))?;
+    let w = m
+        .call_method1("na_dysk", (raw, korzen.bind(py)))
+        .map_err(|e| zapamietaj(slot, e))?;
+    sciezka_z(&w).map_err(|e| zapamietaj(slot, e))
 }
-fn poufny_cb(py: Python<'_>, tekst: &str) -> Result<bool, BladHq> {
-    let m = modul_sasiada(py, "ochrona").map_err(zblad)?;
+
+fn poufny_cb(
+    py: Python<'_>,
+    tekst: &str,
+    plik: Option<&Path>,
+    slot: &RefCell<Option<PyErr>>,
+) -> Result<bool, Blad> {
+    let m = modul_sasiada(py, plik, "ochrona").map_err(|e| zapamietaj(slot, e))?;
     m.call_method1("poufny_krok", (tekst,))
         .and_then(|w| w.is_truthy())
-        .map_err(zblad)
+        .map_err(|e| zapamietaj(slot, e))
 }
-type NaDysk<'a> = &'a mut dyn FnMut(&str) -> Result<PathBuf, BladHq>;
-type Allowed<'a> = &'a mut dyn FnMut() -> Result<Vec<PathBuf>, BladHq>;
-type Poufny<'a> = &'a mut dyn FnMut(&str) -> Result<bool, BladHq>;
+
+type NaDysk<'a> = &'a mut dyn FnMut(&str) -> Result<PathBuf, Blad>;
+type Allowed<'a> = &'a mut dyn FnMut() -> Result<Vec<PathBuf>, Blad>;
+type Poufny<'a> = &'a mut dyn FnMut(&str) -> Result<bool, Blad>;
+
 fn z_rootsami<T>(
     py: Python<'_>,
     roots: &Bound<'_, PyAny>,
-    f: impl FnOnce(NaDysk<'_>, Allowed<'_>, Poufny<'_>) -> Result<T, BladHq>,
+    stan: Option<&Bound<'_, PyDict>>,
+    f: impl FnOnce(NaDysk<'_>, Allowed<'_>, Poufny<'_>) -> Result<T, Blad>,
 ) -> PyResult<T> {
+    let plik = plik_opcjonalny(stan)?;
+    let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let korzen = match roots.getattr("korzen") {
         Ok(o) => o.unbind(),
-        Err(e) if e.is_instance_of::<PyAttributeError>(py) => home_obj(py)?.unbind(),
+        Err(e) if e.is_instance_of::<PyAttributeError>(py) => {
+            let dom = match stan {
+                Some(s) => match s.get_item("HOME")? {
+                    Some(h) => h,
+                    None => home_obj(py)?,
+                },
+                None => home_obj(py)?,
+            };
+            dom.unbind()
+        }
         Err(e) => return Err(e),
     };
-    let mut na = |r: &str| na_dysk_cb(py, r, &korzen);
-    let mut al = || allowed_z_py(roots).map_err(zblad);
-    let mut po = |t: &str| poufny_cb(py, t);
-    f(&mut na, &mut al, &mut po).map_err(|b| blad_hq_py(py, b))
+    let wynik = {
+        let mut na = |r: &str| na_dysk_cb(py, r, &korzen, plik.as_deref(), &wyjatki);
+        let mut al = || match allowed_do_listy(roots) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(zapamietaj(&wyjatki, e)),
+        };
+        let mut po = |t: &str| poufny_cb(py, t, plik.as_deref(), &wyjatki);
+        f(&mut na, &mut al, &mut po)
+    };
+    if let Some(e) = wyjatki.into_inner() {
+        return Err(e);
+    }
+    wynik.map_err(|b| wyjatek(py, b))
 }
+
 fn tekst_prawdziwy(w: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     if w.is_truthy()? {
         Ok(Some(w.str()?.to_string_lossy().into_owned()))
@@ -217,47 +262,143 @@ fn tekst_prawdziwy(w: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     }
 }
 
-/// Stałe zależne od środowiska i pliku wtyczki oraz sąsiednie moduły (`sciezki`, `przenosne`).
+fn domyslna_krotka() -> Py<PyAny> {
+    Python::attach(|py| PyTuple::empty(py).into_any().unbind())
+}
+
+/// Wiąże moduł wtyczki z jego stałymi ścieżkami, modułami sąsiadów i `__file__`: wywoływane raz przy
+/// imporcie `hq_core.py` (`powiaz_wtyczke(globals())`), jak w `hq_kontekst`.
 #[pyfunction]
-#[pyo3(name = "__getattr__")]
-fn getattr_mod<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    if nazwa == "sciezki" || nazwa == "przenosne" {
-        return modul_sasiada(py, nazwa);
+fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
+    let plik = globals
+        .get_item("__file__")?
+        .ok_or_else(|| PyKeyError::new_err("__file__"))?;
+    let plik = sciezka_z(&plik)?;
+    let sciezki = modul_sasiada(py, Some(&plik), "sciezki")?;
+    let przenosne = modul_sasiada(py, Some(&plik), "przenosne")?;
+    globals.set_item("sciezki", &sciezki)?;
+    globals.set_item("przenosne", &przenosne)?;
+    let home = sciezka_z(&home_z_modulu(py, &sciezki)?)?;
+    let jarvo = rdzen::jarvo_dir(&home, zmienna_env(py, "JARVO_DATA_DIR")?.as_deref());
+    let lib = rdzen::lib_root(&jarvo, zmienna_env(py, "JARVO_NARZEDZIA")?.as_deref());
+    let js = rdzen::jarvo_js_root(&lib);
+    let kroje = rdzen::kroje_root(&plik).map_err(|b| wyjatek(py, b))?;
+    let huashu = rdzen::huashu_root(&lib);
+    let silnikjava = rdzen::silnikjava_root(&lib);
+    let malarz = rdzen::malarz_root(&silnikjava);
+    let links = rdzen::links_file(&jarvo);
+    let tu = rdzen::tu_wtyczki(&plik).map_err(|b| wyjatek(py, b))?;
+    globals.set_item("HOME", sciezka_py(py, &home)?)?;
+    globals.set_item("JARVO_DIR", sciezka_py(py, &jarvo)?)?;
+    globals.set_item("LIB_ROOT", sciezka_py(py, &lib)?)?;
+    globals.set_item("JARVO_JS_ROOT", sciezka_py(py, &js)?)?;
+    globals.set_item("KROJE_ROOT", sciezka_py(py, &kroje)?)?;
+    globals.set_item("HUASHU_ROOT", sciezka_py(py, &huashu)?)?;
+    globals.set_item("SILNIKJAVA_ROOT", sciezka_py(py, &silnikjava)?)?;
+    globals.set_item("MALARZ_ROOT", sciezka_py(py, &malarz)?)?;
+    globals.set_item("LINKS_FILE", sciezka_py(py, &links)?)?;
+    globals.set_item("_TU", sciezka_py(py, &tu)?)?;
+    let nasz = py.import(NASZ_MODUL)?;
+    let partial = py.import("functools")?.getattr("partial")?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("_stan", globals)?;
+    for nazwa in ["safe_path", "site_file", "lib_file", "Roots"] {
+        let f = nasz.getattr(nazwa)?;
+        globals.set_item(nazwa, partial.call((f,), Some(&kwargs))?)?;
     }
-    if nazwa == "HOME" {
-        return home_obj(py);
-    }
-    let (_, jarvo, lib) = sciezki_danych(py)?;
-    let plugin = plik_wtyczki(py)?;
-    if let Some(w) = rdzen::stala_z_danych(nazwa, &jarvo, &lib, Some(&plugin)) {
-        return sciezka_py(py, &w.map_err(|b| blad_hq_py(py, b))?);
-    }
-    Err(PyAttributeError::new_err(format!(
-        "module '{NASZ_MODUL}' has no attribute '{nazwa}'"
-    )))
+    Ok(())
 }
 
 /// Agenci z `fleet.json` z niepustym `name`.
 #[pyfunction]
 fn load_fleet<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    lista_z(py, rdzen::load_fleet(&sciezka_z(path)?).map_err(|b| blad_hq_py(py, b))?)
+    lista_z(py, rdzen::load_fleet(&sciezka_z(path)?).map_err(|b| wyjatek(py, b))?)
 }
 
-/// `_connect_ro(path)`: połączenie SQLite tylko do odczytu (prawdziwe `sqlite3.Connection`) albo None.
+/// Połączenie SQLite tylko do odczytu z prawdziwego `rusqlite` albo None dla braku pliku.
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_hq_core", name = "PolaczenieRo")]
+#[derive(Debug)]
+struct PolaczenieRo {
+    wewn: rdzen::PolaczenieRo,
+}
+
+/// Kursor wyniku `execute`: `fetchone()` oddaje wiersz jako słownik z nazwanymi polami.
+#[pyclass(module = "jarvo.jarvo_rdzen.hq_hq_core", name = "KursorRo")]
+#[derive(Debug)]
+struct KursorRo {
+    wiersze: Vec<Value>,
+    indeks: usize,
+}
+
+#[pymethods]
+impl KursorRo {
+    fn fetchone<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let Some(v) = self.wiersze.get(self.indeks) else {
+            return Ok(None);
+        };
+        self.indeks += 1;
+        Ok(Some(z_wartosc(py, v)?))
+    }
+}
+
+#[pymethods]
+impl PolaczenieRo {
+    #[pyo3(signature = (sql, parameters=domyslna_krotka()))]
+    fn execute<'py>(
+        &self,
+        py: Python<'py>,
+        sql: &str,
+        parameters: Py<PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let parametry = if parameters.bind(py).is_none() {
+            Value::Null
+        } else {
+            wartosc_py_hq(parameters.bind(py))?
+        };
+        let sql = sql.to_owned();
+        let mut przerwanie: Option<PyErr> = None;
+        let wynik = py.detach(|| {
+            let mut cb = przerwanie_py(&mut przerwanie);
+            self.wewn.zapytanie(&sql, &parametry, &mut cb)
+        });
+        if let Some(e) = przerwanie {
+            return Err(e);
+        }
+        let wiersze = wynik.map_err(|b| wyjatek(py, b))?;
+        let kursor = KursorRo {
+            wiersze: wiersze.into_iter().map(Value::Object).collect(),
+            indeks: 0,
+        };
+        Ok(Py::new(py, kursor)?.into_bound(py).into_any())
+    }
+
+    fn close(&self) {
+        self.wewn.zamknij();
+    }
+
+    fn __enter__(slf: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
+        Ok(slf)
+    }
+
+    fn __exit__(&self, _wyjatek: &Bound<'_, PyTuple>) -> PyResult<()> {
+        self.wewn.zamknij();
+        Ok(())
+    }
+}
+
+/// `_connect_ro(path)`: połączenie SQLite tylko do odczytu albo None dla braku pliku.
 #[pyfunction]
 fn polacz_ro<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let p = sciezka_z(path)?;
-    if !p.exists() {
-        return Ok(None);
+    let conn = z_przerwaniem(py, |przerwanie| rdzen::PolaczenieRo::otworz(&p, przerwanie))?;
+    match conn {
+        Some(c) => Ok(Some(
+            Py::new(py, PolaczenieRo { wewn: c })?
+                .into_bound(py)
+                .into_any(),
+        )),
+        None => Ok(None),
     }
-    let uri = rdzen::uri_ro(&p).map_err(|b| blad_hq_py(py, b))?;
-    let sqlite3 = modul_py(py, "sqlite3")?;
-    let kw = PyDict::new(py);
-    kw.set_item("uri", true)?;
-    kw.set_item("timeout", 2)?;
-    let conn = sqlite3.getattr("connect")?.call((uri,), Some(&kw))?;
-    conn.setattr("row_factory", sqlite3.getattr("Row")?)?;
-    Ok(Some(conn))
 }
 
 /// `read_board(db_path, now, window_s)`: karty otwarte i zakończone w oknie, zdarzenia i pracownicy.
@@ -286,7 +427,8 @@ fn tool_label<'py>(
         Some(a) => wartosc_py_hq(a)?,
         None => Value::Null,
     };
-    let wynik = rdzen::tool_label_z(&wartosc_py_hq(name)?, &args_val).map_err(|b| blad_hq_py(py, b))?;
+    let wynik =
+        rdzen::tool_label_z(&wartosc_py_hq(name)?, &args_val).map_err(|b| wyjatek(py, b))?;
     z_wartosc(py, &wynik)
 }
 
@@ -302,7 +444,7 @@ fn activity_from_messages<'py>(
     for e in messages.try_iter()? {
         lista.push(wartosc_py_hq(&e?)?);
     }
-    let w = rdzen::activity_from_messages(&lista, limit).map_err(|b| blad_hq_py(py, b))?;
+    let w = rdzen::activity_from_messages(&lista, limit).map_err(|b| wyjatek(py, b))?;
     lista_z(py, w)
 }
 
@@ -320,14 +462,17 @@ fn read_session_messages<'py>(
     let (sid, wiersze) = z_przerwaniem(py, |przerwanie| {
         rdzen::read_session_messages(&p, session_id, since, limit, przerwanie)
     })?;
-    let sid_obj = sid.map_or_else(|| py.None().into_bound(py), |s| PyString::new(py, &s).into_any());
+    let sid_obj = sid.map_or_else(
+        || py.None().into_bound(py),
+        |s| PyString::new(py, &s).into_any(),
+    );
     PyTuple::new(py, [sid_obj, lista_z(py, wiersze)?.into_any()])
 }
 
 /// `decisions(board)`: pytania zespołu z tablicy, od najstarszej.
 #[pyfunction]
 fn decisions<'py>(py: Python<'py>, board: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let w = rdzen::decisions(&wartosc_py_hq(board)?).map_err(|b| blad_hq_py(py, b))?;
+    let w = rdzen::decisions(&wartosc_py_hq(board)?).map_err(|b| wyjatek(py, b))?;
     lista_z(py, w)
 }
 
@@ -343,37 +488,64 @@ struct Roots {
 #[pymethods]
 impl Roots {
     #[new]
-    #[pyo3(signature = (jarvo_dir=None, korzen=None))]
-    fn new(py: Python<'_>, jarvo_dir: Option<PathBuf>, korzen: Option<PathBuf>) -> PyResult<Self> {
-        let (home, jarvo, _) = sciezki_danych(py)?;
+    #[pyo3(signature = (jarvo_dir=None, korzen=None, *, _stan=None))]
+    fn new(
+        py: Python<'_>,
+        jarvo_dir: Option<PathBuf>,
+        korzen: Option<PathBuf>,
+        _stan: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        let (dom_home, dom_jarvo) = match _stan {
+            Some(stan) => {
+                let home = stan
+                    .get_item("HOME")?
+                    .ok_or_else(|| PyKeyError::new_err("HOME"))?;
+                let jarvo = stan
+                    .get_item("JARVO_DIR")?
+                    .ok_or_else(|| PyKeyError::new_err("JARVO_DIR"))?;
+                (sciezka_z(&home)?, sciezka_z(&jarvo)?)
+            }
+            None => {
+                let (home, jarvo, _) = sciezki_danych(py)?;
+                (home, jarvo)
+            }
+        };
         Ok(Roots {
-            jarvo_dir: jarvo_dir.unwrap_or(jarvo),
-            korzen: korzen.unwrap_or(home),
+            jarvo_dir: jarvo_dir.unwrap_or(dom_jarvo),
+            korzen: korzen.unwrap_or(dom_home),
         })
     }
+
     fn allowed<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        let lista = rdzen::allowed(&self.jarvo_dir).map_err(|b| blad_hq_py(py, b))?;
+        let lista = rdzen::allowed(&self.jarvo_dir).map_err(|b| wyjatek(py, b))?;
         PyList::new(
             py,
-            lista.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?,
+            lista
+                .iter()
+                .map(|p| sciezka_py(py, p))
+                .collect::<PyResult<Vec<_>>>()?,
         )
     }
 }
 
 /// `safe_path(raw, roots)`: ścieżka pliku do podglądu tylko wewnątrz dozwolonych katalogów.
 #[pyfunction]
+#[pyo3(signature = (raw, roots, *, _stan=None))]
 fn safe_path<'py>(
     py: Python<'py>,
     raw: &Bound<'py, PyAny>,
     roots: &Bound<'py, PyAny>,
+    _stan: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     if !raw.is_truthy()? {
         return Ok(None);
     }
     let raw: String = raw.extract()?;
-    z_rootsami(py, roots, |na, al, po| rdzen::safe_path(&raw, na, al, po))?
-        .map(|p| sciezka_py(py, &p))
-        .transpose()
+    z_rootsami(py, roots, _stan, |na, al, po| {
+        rdzen::safe_path(&raw, na, al, po)
+    })?
+    .map(|p| sciezka_py(py, &p))
+    .transpose()
 }
 
 /// `_within(p, root)`: czy `p` leży leksykalnie pod `root`.
@@ -422,14 +594,14 @@ fn file_entry<'py>(
     base: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let bp = opcjonalna_sciezka(base)?;
-    let w = rdzen::file_entry(&sciezka_z(p)?, bp.as_deref()).map_err(|b| blad_hq_py(py, b))?;
+    let w = rdzen::file_entry(&sciezka_z(p)?, bp.as_deref()).map_err(|b| wyjatek(py, b))?;
     z_wartosc(py, &w)
 }
 
 /// `lib_file(rel, ...)`: plik biblioteki spod node_modules narzędzi albo modułów Wideografa.
 #[pyfunction]
-#[pyo3(signature = (rel, root=None, jarvo_root=None, kroje_root=None, huashu_root=None, silnikjava_root=None, malarz_root=None))]
-#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma 7 parametrów: rel i 6 opcjonalnych ścieżek.
+#[pyo3(signature = (rel, root=None, jarvo_root=None, kroje_root=None, huashu_root=None, silnikjava_root=None, malarz_root=None, *, _stan=None))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma 7 parametrów, plus `_stan` i `py`.
 fn lib_file<'py>(
     py: Python<'py>,
     rel: &str,
@@ -439,9 +611,22 @@ fn lib_file<'py>(
     huashu_root: Option<&Bound<'py, PyAny>>,
     silnikjava_root: Option<&Bound<'py, PyAny>>,
     malarz_root: Option<&Bound<'py, PyAny>>,
+    _stan: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let (_, _, lib) = sciezki_danych(py)?;
-    let kroje_dom = rdzen::kroje_root(&plik_wtyczki(py)?).map_err(|b| blad_hq_py(py, b))?;
+    let stan = _stan
+        .ok_or_else(|| PyRuntimeError::new_err("brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())"))?;
+    let pole = |nazwa: &str| -> PyResult<PathBuf> {
+        let w = stan
+            .get_item(nazwa)?
+            .ok_or_else(|| PyKeyError::new_err(nazwa))?;
+        sciezka_z(&w)
+    };
+    let lib = pole("LIB_ROOT")?;
+    let jarvo_dom = pole("JARVO_JS_ROOT")?;
+    let kroje_dom = pole("KROJE_ROOT")?;
+    let huashu_dom = pole("HUASHU_ROOT")?;
+    let sj_dom = pole("SILNIKJAVA_ROOT")?;
+    let mal_dom = pole("MALARZ_ROOT")?;
     let opcje = [
         opcjonalna_sciezka(root)?,
         opcjonalna_sciezka(jarvo_root)?,
@@ -450,7 +635,15 @@ fn lib_file<'py>(
         opcjonalna_sciezka(silnikjava_root)?,
         opcjonalna_sciezka(malarz_root)?,
     ];
-    let wynik = rdzen::lib_file_z(rel, &lib, &kroje_dom, &opcje);
+    let wynik = rdzen::lib_file(
+        rel,
+        opcje[0].as_deref().unwrap_or(&lib),
+        opcje[1].as_deref().unwrap_or(&jarvo_dom),
+        opcje[2].as_deref().unwrap_or(&kroje_dom),
+        opcje[3].as_deref().unwrap_or(&huashu_dom),
+        opcje[4].as_deref().unwrap_or(&sj_dom),
+        opcje[5].as_deref().unwrap_or(&mal_dom),
+    );
     Ok(match wynik {
         Some(p) => Some(sciezka_py(py, &p)?),
         None => None,
@@ -466,13 +659,17 @@ fn compose_message(text: &Bound<'_, PyAny>, attachments: &Bound<'_, PyAny>) -> P
             lista.push(wartosc_py_hq(&a?)?);
         }
     }
-    rdzen::compose_message_z(&wartosc_py_hq(text)?, &lista).map_err(|b| blad_hq_py(text.py(), b))
+    rdzen::compose_message_z(&wartosc_py_hq(text)?, &lista).map_err(|b| wyjatek(text.py(), b))
 }
 
 /// `site_root(file, roots)`: katalog serwowany jako strona dla pliku.
 #[pyfunction]
-fn site_root<'py>(py: Python<'py>, file: &Bound<'py, PyAny>, roots: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    sciezka_py(py, &rdzen::site_root(&sciezka_z(file)?, &allowed_z_py(roots)?))
+fn site_root<'py>(
+    py: Python<'py>,
+    file: &Bound<'py, PyAny>,
+    roots: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    sciezka_py(py, &rdzen::site_root(&sciezka_z(file)?, &allowed_do_listy(roots)?))
 }
 
 /// `links_load(path)`: słownik linków podglądu.
@@ -484,25 +681,37 @@ fn links_load<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 /// `link_for(path, root, now, ttl)`: token linku podglądu (ten sam, póki ważny co najmniej pół terminu).
 #[pyfunction]
 #[pyo3(signature = (path, root, now, ttl=604800.0))]
-fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, now: f64, ttl: f64) -> PyResult<String> {
+fn link_for(
+    py: Python<'_>,
+    path: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
+    now: f64,
+    ttl: f64,
+) -> PyResult<String> {
     let p = sciezka_z(path)?;
     let r = sciezka_z(root)?;
     let mut przerwanie: Option<PyErr> = None;
-    let mut token = || -> Result<String, BladHq> {
-        let s = modul_py(py, "secrets").map_err(zblad)?;
-        s.getattr("token_urlsafe")
-            .and_then(|f| f.call1((18,)))
-            .and_then(|w| w.extract::<String>())
-            .map_err(zblad)
-    };
+    let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let wynik = {
-        let mut sygnal_cb = crate::wspolne::przerwanie_py(&mut przerwanie);
+        let mut token = || -> Result<String, Blad> {
+            let s = py
+                .import("secrets")
+                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            s.getattr("token_urlsafe")
+                .and_then(|f| f.call1((18,)))
+                .and_then(|w| w.extract::<String>())
+                .map_err(|e| zapamietaj(&wyjatki, e))
+        };
+        let mut sygnal_cb = przerwanie_py(&mut przerwanie);
         rdzen::link_for(&p, &r, now, ttl, &mut token, &mut sygnal_cb)
     };
     if let Some(e) = przerwanie {
         return Err(e);
     }
-    wynik.map_err(|b| blad_hq_py(py, b))
+    if let Some(e) = wyjatki.into_inner() {
+        return Err(e);
+    }
+    wynik.map_err(|b| wyjatek(py, b))
 }
 
 /// `link_root(path, token, now)`: katalog strony z ważnego linku podglądu.
@@ -514,34 +723,50 @@ fn link_root<'py>(
     now: f64,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     rdzen::link_root(&sciezka_z(path)?, token, now)
-        .map_err(|b| blad_hq_py(py, b))?
+        .map_err(|b| wyjatek(py, b))?
         .map(|p| sciezka_py(py, &p))
         .transpose()
 }
 
 /// `site_file(root, rel, roots)`: plik strony pod `root` dla ścieżki z adresu.
 #[pyfunction]
+#[pyo3(signature = (root, rel, roots, *, _stan=None))]
 fn site_file<'py>(
     py: Python<'py>,
     root: &Bound<'py, PyAny>,
     rel: &str,
     roots: &Bound<'py, PyAny>,
+    _stan: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let root_p = sciezka_z(root)?;
-    z_rootsami(py, roots, |na, al, po| rdzen::site_file(&root_p, rel, na, al, po))?
-        .map(|p| sciezka_py(py, &p))
-        .transpose()
+    z_rootsami(py, roots, _stan, |na, al, po| {
+        rdzen::site_file(&root_p, rel, na, al, po)
+    })?
+    .map(|p| sciezka_py(py, &p))
+    .transpose()
 }
 
 /// `typ_pliku(nazwa)`: Content-Type pliku strony.
 #[pyfunction]
 fn typ_pliku(py: Python<'_>, nazwa: &str) -> PyResult<String> {
-    let mut guess = |n: &str| -> Result<Option<String>, BladHq> {
-        let m = py.import("mimetypes").map_err(zblad)?;
-        let p = m.call_method1("guess_type", (n,)).map_err(zblad)?;
-        tekst_prawdziwy(&p.get_item(0).map_err(zblad)?).map_err(zblad)
+    let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
+    let wynik = {
+        let mut guess = |n: &str| -> Result<Option<String>, Blad> {
+            let m = py
+                .import("mimetypes")
+                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            let p = m
+                .call_method1("guess_type", (n,))
+                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            let pierwszy = p.get_item(0).map_err(|e| zapamietaj(&wyjatki, e))?;
+            tekst_prawdziwy(&pierwszy).map_err(|e| zapamietaj(&wyjatki, e))
+        };
+        rdzen::typ_pliku(nazwa, &mut guess)
     };
-    rdzen::typ_pliku(nazwa, &mut guess).map_err(|b| blad_hq_py(py, b))
+    if let Some(e) = wyjatki.into_inner() {
+        return Err(e);
+    }
+    wynik.map_err(|b| wyjatek(py, b))
 }
 
 /// `polecenie_folderu(plik, system, env, which)`: „Pokaż w folderze” natywnie.
@@ -564,23 +789,31 @@ fn polecenie_folderu(
         Some(w) if w.is_truthy()? => Some(w.clone()),
         _ => None,
     };
-    let mut env_get = |n: &str| -> Result<Option<String>, BladHq> {
-        let w = env_obj.call_method1("get", (n,)).map_err(zblad)?;
-        tekst_prawdziwy(&w).map_err(zblad)
+    let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
+    let wynik = {
+        let mut env_get = |n: &str| -> Result<Option<String>, Blad> {
+            let w = env_obj
+                .call_method1("get", (n,))
+                .map_err(|e| zapamietaj(&wyjatki, e))?;
+            tekst_prawdziwy(&w).map_err(|e| zapamietaj(&wyjatki, e))
+        };
+        let mut which_cb = |n: &str| -> Result<Option<String>, Blad> {
+            let w = match &which_obj {
+                Some(f) => f.call1((n,)),
+                None => py
+                    .import("shutil")
+                    .and_then(|m| m.getattr("which"))
+                    .and_then(|f| f.call1((n,))),
+            }
+            .map_err(|e| zapamietaj(&wyjatki, e))?;
+            tekst_prawdziwy(&w).map_err(|e| zapamietaj(&wyjatki, e))
+        };
+        rdzen::polecenie_folderu(&s, &system_name, &mut env_get, &mut which_cb)
     };
-    let mut which_cb = |n: &str| -> Result<Option<String>, BladHq> {
-        let w = match &which_obj {
-            Some(f) => f.call1((n,)),
-            None => py
-                .import("shutil")
-                .and_then(|m| m.getattr("which"))
-                .and_then(|f| f.call1((n,))),
-        }
-        .map_err(zblad)?;
-        tekst_prawdziwy(&w).map_err(zblad)
-    };
-    let wynik =
-        rdzen::polecenie_folderu(&s, &system_name, &mut env_get, &mut which_cb).map_err(|b| blad_hq_py(py, b))?;
+    if let Some(e) = wyjatki.into_inner() {
+        return Err(e);
+    }
+    let wynik = wynik.map_err(|b| wyjatek(py, b))?;
     Ok(match wynik {
         Some(rdzen::Polecenie::Tekst(t)) => PyString::new(py, &t).into_any().unbind(),
         Some(rdzen::Polecenie::Lista(l)) => PyList::new(py, l)?.into_any().unbind(),
@@ -617,7 +850,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         typy.set_item(ext, typ)?;
     }
     stale!(m, "OPEN" => PySet::new(py, rdzen::OPEN)?, "ACTIVITY_LIMIT" => rdzen::ACTIVITY_LIMIT, "PREVIEW_ROOTS" => PyTuple::new(py, rdzen::PREVIEW_ROOTS)?, "PREVIEW_KANBAN" => PyTuple::new(py, kanban)?, "KIND_BY_EXT" => rodzaje, "TASK_COLS" => PyTuple::new(py, rdzen::TASK_COLS)?, "TOOL_LABELS" => etykiety, "TOOL_VERBS_EN" => czasowniki, "ATTACH_MARK" => rdzen::ATTACH_MARK, "UPLOAD_MAX" => rdzen::UPLOAD_MAX, "ZAREZERWOWANE" => PyFrozenSet::new(py, rdzen::ZAREZERWOWANE)?, "SITE_DIRS" => PySet::new(py, rdzen::SITE_DIRS)?, "LINK_TTL" => rdzen::LINK_TTL, "LINKS_MAX" => rdzen::LINKS_MAX as i64, "TYPY_MIME" => typy, "TEKSTOWE" => PyTuple::new(py, rdzen::TEKSTOWE)?);
-    m.add("__getattr__", wrap_pyfunction!(getattr_mod, m)?)?;
+    m.add_function(wrap_pyfunction!(powiaz_wtyczke, m)?)?;
     m.add_class::<Roots>()?;
     dodaj!(m, load_fleet, polacz_ro, read_board, tool_label);
     dodaj!(m, activity_from_messages, read_session_messages, decisions);
