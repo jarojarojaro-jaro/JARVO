@@ -4326,7 +4326,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             Some(obj(vec![("wznow", Value::String(wznow.clone()))])),
         )?;
         let linia = tekst_pythona(&sw.wywolaj_metode(&rpc, "linia_modelu", vec![], None)?);
-        let (mut tresc, _obrazy) = prompt(sw, &w, partia, "", "", None, Some(linia))?;
+        let (mut tresc, _obrazy) = prompt(sw, &w, partia, "", "", None, Some(&linia))?;
         if wznow.is_empty() {
             match paczka_przejecie(sw, &w) {
                 Ok(p) => tresc = format!("{p}\n\n{tresc}"),
