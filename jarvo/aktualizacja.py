@@ -3,11 +3,9 @@
 logika: rust/jarvo-rdzen/src/aktualizacja.rs, wiązanie z Pythonem: rust/jarvo-py/src/aktualizacja.rs, budowa
 modułu: rust/README.md.
 """
-import shutil  # noqa: F401
-
 from .jarvo_rdzen.aktualizacja import (API, BladAktualizacji, CZAS_STARTU, CZEKAJ_NA_KARTY_S,  # noqa: F401
                                        FAKE, KOD, LINUX, LOG_PANELU, PROSBA_PANELU, STAN, ZAMEK,
-                                       _Aktualizacja, _sygnaly_konca, _spij, _wypisz, aktualizuj,
+                                       _sygnaly_konca, _wypisz, aktualizuj,
                                        argv_aktualizacji, argv_w_tle, czytaj_magazyn, do_sprzatniecia,
                                        karty_w_toku, klucz_github, niewidoczne,
                                        nowe_zmiany, opcje_instalacji, opis_liczby_zmian,
