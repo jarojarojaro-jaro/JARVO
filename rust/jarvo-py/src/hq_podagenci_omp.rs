@@ -600,6 +600,13 @@ impl KatalogPy {
         let lista = self.lista_obj.as_ref().map(|l| l.clone_ref(py).into_any());
         Ok(lista.unwrap_or_else(|| PyList::empty(py).into_any().unbind()))
     }
+
+    fn zainicjuj_libc_jesli_inotify(&self, py: Python<'_>) -> PyResult<()> {
+        if zablokuj(&self.rdzen).in_.is_some() {
+            inicjuj_libc(py)?;
+        }
+        Ok(())
+    }
 }
 
 fn podagent_arc_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::WspolnyPodagent> {
@@ -684,6 +691,7 @@ impl KatalogPy {
             self.in_py = None;
             return Ok(None);
         };
+        inicjuj_libc(py)?;
         if let Some(obiekt) = &self.in_py {
             let same = {
                 let b = obiekt.bind(py).borrow();
@@ -838,6 +846,7 @@ impl KatalogPy {
         let wynik = zablokuj(&self.rdzen).tik(teraz, &mut skanuj);
         self.zsynchronizuj_podagentow(py)?;
         self.zsynchronizuj_liste(py)?;
+        self.zainicjuj_libc_jesli_inotify(py)?;
         wynik.map_err(|e| e.err)
     }
 
@@ -856,6 +865,7 @@ impl KatalogPy {
         let wynik = zablokuj(&self.rdzen).zdarzenia(teraz, &mut skanuj);
         self.zsynchronizuj_podagentow(py)?;
         self.zsynchronizuj_liste(py)?;
+        self.zainicjuj_libc_jesli_inotify(py)?;
         wynik.map_err(|e| e.err)
     }
 
@@ -873,6 +883,7 @@ impl KatalogPy {
         let wynik = zablokuj(&self.rdzen).odpytaj(teraz, &mut skanuj);
         self.zsynchronizuj_podagentow(py)?;
         self.zsynchronizuj_liste(py)?;
+        self.zainicjuj_libc_jesli_inotify(py)?;
         wynik.map_err(|e| e.err)
     }
 
@@ -883,6 +894,7 @@ impl KatalogPy {
         let wynik = zablokuj(&self.rdzen).przeglad(teraz, &mut skanuj);
         self.zsynchronizuj_podagentow(py)?;
         self.zsynchronizuj_liste(py)?;
+        self.zainicjuj_libc_jesli_inotify(py)?;
         wynik.map_err(|e| e.err)
     }
 
@@ -1266,14 +1278,21 @@ impl CzujnikPy {
         let katalogi_core = self.rdzen.katalogi.clone();
         let dict = self.katalogi_py.bind(py);
         let mut nowe = HashMap::new();
+        let mut ma_inotify = false;
         for (klucz, arc) in katalogi_core {
             let ptr = Arc::as_ptr(&arc) as usize;
+            if zablokuj(&arc).in_.is_some() {
+                ma_inotify = true;
+            }
             let obiekt = match self.katalogi_wrappery.get(&klucz) {
                 Some((p, o)) if *p == ptr => o.clone_ref(py),
                 _ => Py::new(py, KatalogPy::z_rdzeniem(py, arc))?,
             };
             dict.set_item(&klucz, &obiekt)?;
             nowe.insert(klucz, (ptr, obiekt));
+        }
+        if ma_inotify {
+            inicjuj_libc(py)?;
         }
         for klucz in self.katalogi_wrappery.keys() {
             if !nowe.contains_key(klucz) {

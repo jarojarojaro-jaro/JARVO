@@ -377,20 +377,8 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
         bajty
     };
     let (rok, mies, dzien, czas, offset_us) = parsuj_iso(bajty)?;
-    let (rok, mies, dzien, godz) = if czas.godz == 24 {
-        if czas.min != 0 || czas.sek != 0 || czas.mik != 0 {
-            return None;
-        }
-        let (r, m, d) = kalendarz_z_dni(dni_od_1970(rok, mies, dzien) + 1);
-        if !(1..=9999).contains(&r) {
-            return None;
-        }
-        (r, m, d, 0)
-    } else {
-        (rok, mies, dzien, czas.godz)
-    };
     let dni = dni_od_1970(rok, mies, dzien);
-    let lokal_us = (dni * 86400 + godz * 3600 + czas.min * 60 + czas.sek) * 1_000_000 + czas.mik;
+    let lokal_us = (dni * 86400 + czas.godz * 3600 + czas.min * 60 + czas.sek) * 1_000_000 + czas.mik;
     let total_us = lokal_us - offset_us;
     Some(total_us as f64 / 1_000_000.0)
 }
@@ -530,10 +518,7 @@ fn parsuj_czas(b: &[u8], start: usize) -> Option<(Czas, usize)> {
             return None;
         }
     }
-    if godz > 24 || min > 59 || sek > 59 || mik > 999_999 {
-        return None;
-    }
-    if godz == 24 && (min != 0 || sek != 0 || mik != 0) {
+    if godz > 23 || min > 59 || sek > 59 || mik > 999_999 {
         return None;
     }
     Some((Czas { godz, min, sek, mik }, i))
@@ -2211,7 +2196,6 @@ mod testy {
             (b"2026-11-28T21:06:40+01:00:30.5", t - 3630.5),
             (b"2026-11-28T21:06:40.123456+01:00:30.999999", t - 3630.876543),
             (b"2026-11-28T21:06:40 Z", t),
-            (b"2026-11-28T24:00", 1_795_910_400.0),
             (b"2026-W47-6", 1_795_219_200.0),
             (b"2026W476", 1_795_219_200.0),
             (b"2026-W47", 1_794_787_200.0),
@@ -2227,6 +2211,7 @@ mod testy {
         }
         for zly in [
             b"2026-11-28T23:59:60".as_slice(),
+            b"2026-11-28T24:00",
             b"2026-11-28T24:00:01",
             b"2026-11-28T21:06:40z",
             b"2021-W53-1",
