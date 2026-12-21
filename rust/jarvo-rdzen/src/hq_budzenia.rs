@@ -581,7 +581,7 @@ fn opoznienie_busy(numer: usize) -> u64 {
 }
 
 /// Ponawia operację przy SQLITE_BUSY przez 2 s (jak timeout=2.0 sqlite3), z przerwaniem sygnałem.
-fn ponawiaj<E, T>(
+pub fn ponawiaj<E, T>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
     mut proba: impl FnMut() -> Result<T, BladBudzenia<E>>,
 ) -> Result<T, BladBudzenia<E>> {

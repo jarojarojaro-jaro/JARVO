@@ -418,6 +418,70 @@ fn blad_zbierania(py: Python<'_>, blad: BladBudzenia<BladWywolania>) -> PyErr {
     }
 }
 
+fn blad_wywolania(blad: PyErr) -> BladBudzenia<BladWywolania> {
+    BladBudzenia::Kursor(BladWywolania(blad))
+}
+
+fn blad_pythona_sqlite(py: Python<'_>, blad: PyErr) -> BladBudzenia<BladWywolania> {
+    let (zajety, tekst) = {
+        let wartosc = blad.value(py);
+        let kod = wartosc
+            .getattr("sqlite_errorcode")
+            .ok()
+            .and_then(|v| v.extract::<i64>().ok());
+        let tekst = wartosc
+            .str()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let zajety = kod.is_some_and(|k| k & 0xff == 5)
+            || tekst.contains("database is locked")
+            || tekst.contains("database table is locked")
+            || tekst.contains("database schema is locked");
+        (zajety, tekst)
+    };
+    if zajety {
+        BladBudzenia::Sqlite {
+            rodzaj: RodzajSqlite::Zajety,
+            tekst: if tekst.is_empty() {
+                "database is locked".to_owned()
+            } else {
+                tekst
+            },
+        }
+    } else {
+        blad_wywolania(blad)
+    }
+}
+
+fn otworz_polaczenie_proby(py: Python<'_>, uri: &str) -> Result<Py<PyAny>, BladBudzenia<BladWywolania>> {
+    let modul = modul_budzenia(py).map_err(blad_wywolania)?;
+    let sqlite3 = modul.getattr("sqlite3").map_err(blad_wywolania)?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("uri", true).map_err(blad_wywolania)?;
+    kwargs.set_item("timeout", 0.0f64).map_err(blad_wywolania)?;
+    match sqlite3.call_method("connect", (uri,), Some(&kwargs)) {
+        Ok(polaczenie) => Ok(polaczenie.unbind()),
+        Err(blad) => Err(blad_pythona_sqlite(py, blad)),
+    }
+}
+
+fn proba_zajecia_pythona(py: Python<'_>, polaczenie: &Bound<'_, PyAny>) -> Result<(), BladBudzenia<BladWywolania>> {
+    if let Err(blad) = polaczenie.call_method1("execute", ("BEGIN",)) {
+        return Err(blad_pythona_sqlite(py, blad));
+    }
+    let wynik = polaczenie
+        .call_method1(
+            "execute",
+            ("SELECT 1 FROM sqlite_master WHERE name='kanban_notify_subs'",),
+        )
+        .and_then(|kursor| kursor.call_method0("fetchone"));
+    if let Err(blad) = wynik {
+        let _ = polaczenie.call_method0("rollback");
+        return Err(blad_pythona_sqlite(py, blad));
+    }
+    Ok(())
+}
+
 /// Nowe zdarzenia budzenia kanbana dla subskrypcji `api_server` (tylko odczyt `kanban.db`).
 #[pyfunction]
 #[pyo3(signature = (kanban_db, kursory=None, *, board=domyslny_board()))]
@@ -584,29 +648,53 @@ fn zbierz_budzenia<'py>(
             })
             .map_err(|e| BladBudzenia::Kursor(BladWywolania(e)))
         };
-        let mut sygnal = || match Python::attach(|py| py.check_signals()) {
-            Ok(()) => Ok(()),
-            Err(blad) => {
-                przerwanie = Some(blad);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
+        let polaczenie_proby = Python::attach(|py| otworz_polaczenie_proby(py, &uri));
+        match polaczenie_proby {
+            Err(blad) => Err(blad),
+            Ok(polaczenie_proby) => {
+                let mut sygnal = || match Python::attach(|py| py.check_signals()) {
+                    Ok(()) => Ok(()),
+                    Err(blad) => {
+                        przerwanie = Some(blad);
+                        Err(io::Error::from(io::ErrorKind::Interrupted))
+                    }
+                };
+                let wynik_proby = rdzen::ponawiaj(&mut sygnal, || {
+                    Python::attach(|py| proba_zajecia_pythona(py, polaczenie_proby.bind(py)))
+                });
+                let wynik = match wynik_proby {
+                    Ok(()) => {
+                        let mut zrodla: rdzen::ZrodlaBudzenia<
+                            '_,
+                            BladWywolania,
+                            Py<PyAny>,
+                            Py<PyAny>,
+                            Py<PyAny>,
+                            Py<PyAny>,
+                        > = rdzen::ZrodlaBudzenia {
+                            liczba_zdarzen: &mut liczba_zdarzen,
+                            parametry_zdarzen: &mut parametry_zdarzen,
+                            tekst_sql: &mut tekst_sql,
+                            int_sql: &mut int_sql,
+                            klucz: &mut klucz,
+                            kursory: &mut kursory_cb,
+                            json: &mut json,
+                            formatuj: &mut formatuj,
+                        };
+                        rdzen::zbierz_budzenia_ogolne::<BladWywolania, Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>>(
+                            rdzen::ZrodloBazy::Uri(&uri),
+                            &mut zrodla,
+                            &mut sygnal,
+                        )
+                    }
+                    Err(blad) => Err(blad),
+                };
+                Python::attach(|py| {
+                    let _ = polaczenie_proby.bind(py).call_method0("close");
+                });
+                wynik
             }
-        };
-        let mut zrodla: rdzen::ZrodlaBudzenia<'_, BladWywolania, Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>> =
-            rdzen::ZrodlaBudzenia {
-                liczba_zdarzen: &mut liczba_zdarzen,
-                parametry_zdarzen: &mut parametry_zdarzen,
-                tekst_sql: &mut tekst_sql,
-                int_sql: &mut int_sql,
-                klucz: &mut klucz,
-                kursory: &mut kursory_cb,
-                json: &mut json,
-                formatuj: &mut formatuj,
-            };
-        rdzen::zbierz_budzenia_ogolne::<BladWywolania, Py<PyAny>, Py<PyAny>, Py<PyAny>, Py<PyAny>>(
-            rdzen::ZrodloBazy::Uri(&uri),
-            &mut zrodla,
-            &mut sygnal,
-        )
+        }
     });
     match (wynik, przerwanie) {
         (Ok(lista), _) => {
