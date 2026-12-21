@@ -2276,7 +2276,7 @@ pub fn brama_gotowa(dane: &Path) -> bool {
 /// `_powod_bramy`: powód zatrzymania z gateway_state.json bez tokenów.
 pub fn powod_bramy(dane: &Path) -> Option<String> {
     let dane_json = srodowisko::wczytaj_json(&dane.join("gateway_state.json"));
-    let powod = dane_json.get("exit_reason").filter(jest_prawdziwa);
+    let powod = dane_json.get("exit_reason").filter(|v| jest_prawdziwa(v));
     powod.map(|v| {
         let tekst = bez_sekretow(&tekst_pythona(v));
         tekst.chars().take(300).collect()
@@ -2920,7 +2920,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     let biez = srodowisko::biezace(u);
     let hermes = biez
         .get("hermes")
-        .filter(jest_prawdziwa)
+        .filter(|v| jest_prawdziwa(v))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     let Some(hermes) = hermes else {
@@ -2948,7 +2948,10 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     ustaw_zmienna(&mut env_bramy, "HERMES_SUPERVISED_CHILD", "1");
     let mut env_panelu = env.to_vec();
     ustaw_zmienna(&mut env_panelu, "HERMES_SUPERVISED_CHILD", "1");
-    if let Some(web) = biez.get("web_dist").filter(jest_prawdziwa).and_then(Value::as_str)
+    if let Some(web) = biez
+        .get("web_dist")
+        .filter(|v| jest_prawdziwa(v))
+        .and_then(Value::as_str)
         && Path::new(web).join("index.html").is_file()
     {
         ustaw_zmienna(&mut env_panelu, "HERMES_WEB_DIST", web);
@@ -3011,7 +3014,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         dane: dane.clone(),
     });
 
-    let app = biez.get("app").filter(jest_prawdziwa).and_then(Value::as_str);
+    let app = biez.get("app").filter(|v| jest_prawdziwa(v)).and_then(Value::as_str);
     let app_path = app.filter(|s| !s.is_empty()).map(Path::new);
     let komputer = usluga_komputera(z, u, env, app_path)?;
     let pomocnik = usluga_pomocnika(z, u, env, app_path)?;
