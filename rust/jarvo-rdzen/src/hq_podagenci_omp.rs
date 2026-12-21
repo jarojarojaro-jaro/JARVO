@@ -571,7 +571,9 @@ fn parsuj_strefe(b: &[u8], i: &mut usize) -> Option<i64> {
                 *i = nowy_i;
             }
         } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-            return None;
+            let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
+            mik = wart;
+            *i = nowy_i;
         }
     } else if b.get(*i).is_some_and(u8::is_ascii_digit) {
         min = pobierz_liczbe(b, i, 2)?;
@@ -583,8 +585,14 @@ fn parsuj_strefe(b: &[u8], i: &mut usize) -> Option<i64> {
                 *i = nowy_i;
             }
         } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-            return None;
+            let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
+            mik = wart;
+            *i = nowy_i;
         }
+    } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
+        let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
+        mik = wart;
+        *i = nowy_i;
     }
     let calkowite = (godz * 3600 + min * 60 + sek) * 1_000_000 + mik;
     let total = znak * calkowite;
@@ -2199,6 +2207,9 @@ mod testy {
             (b"2026-11-28T21:06:40+0100", t - 3600.0),
             (b"2026-11-28T21:06:40+01:60", t - 7200.0),
             (b"2026-11-28T21:06:40+01:00:30.5", t - 3630.5),
+            (b"2026-11-28T21:06:40+01.5", t - 3600.5),
+            (b"2026-11-28T21:06:40+01:30.5", t - 5400.5),
+            (b"2026-11-28T21:06:40+0100.5", t - 3600.5),
             (b"2026-11-28T21:06:40+00:00:00.5", t - 0.5),
             (b"2026-11-28T21:06.5", 1_795_899_960.5),
             (b"2026-11-28T21.5", 1_795_899_600.5),
