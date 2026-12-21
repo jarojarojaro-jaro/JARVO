@@ -9,12 +9,12 @@
     python3 ocr.py skan.pdf --strony 3 --silnik tesseract --jezyk pol
     python3 ocr.py --stan                           # który silnik działa tutaj (JSON)
 
-Silniki: Indra OCR (datalab-to; modele ONNX na CPU z INDRA_OCR_MODEL_DIR: w obrazie /opt/jarvo/models/indra-ocr,
+Silniki: Indra OCR (datalab-to; modele ONNX na CPU z INDRA_OCR_MODEL_DIR,
 natywnie <dane>/jarvo/models/indra-ocr) jest główny: zrzut ekranu w ~0,3–0,5 s, czyta też obrócone strony, kolumny,
 tabele i chińskie znaki. Tesseract (pol+eng) jest zapasem: gdy Indry brak, gdy padnie albo na życzenie
 (--silnik tesseract). Bez sieci: modele leżą w instalacji, a paczki do pobierania modeli nie ma; gniazda są
 dodatkowo zablokowane w czasie odczytu.
-Skrypt uruchomiony zwykłym python3 sam przechodzi do venvu OCR (JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr;
+Skrypt uruchomiony zwykłym python3 sam przechodzi do venvu OCR (JARVO_OCR_PYTHON;
 domyślne ścieżki obrazu tylko na Linuksie i macOS: na Windows `\\opt\\…` na bieżącym dysku mógłby założyć każdy).
 Natywnie (docs/NATYWNIE.md E05, E10, B13): obraz z polskimi znakami w ścieżce Indra dostaje przez np.fromfile
 i cv2.imdecode (cv2.imread go nie otworzy), Tesseract przez wejście (stdin), a strony PDF renderuje mu pypdfium2

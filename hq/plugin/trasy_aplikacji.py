@@ -44,7 +44,7 @@
 - `GET /app/agenci`: agenci właściciela i stan ich wdrożenia (aplikacja.AgenciWlasni, jarvo/agenci.py);
   `POST /app/agenci` `{nazwa, rola, instrukcja}`: nowy agent z własną rozmową (Ustawienia › Zespół › Nowy agent),
   zapis w `<dane>/jarvo/agenci` i prośba o wdrożenie dla pomocnika aktualizacji; 202 `{agent, agenci, wdrozenie}`,
-  422 `zle_dane`, 409 `zajete`, 503 `brak_agentow` (kontener albo testy bez instalacji natywnej).
+  422 `zle_dane`, 409 `zajete`, 503 `brak_agentow` (testy albo brak instalacji natywnej).
 GET tylko z karty panelu (`Sec-Fetch-Site` same-origin/none), błędy w kształcie `{"blad": {kod, komunikat, …}}`.
 Testy: tests/test_aplikacja.py.
 """

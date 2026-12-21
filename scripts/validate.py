@@ -690,7 +690,7 @@ def check_scripts(r: Report, root: Path | None = None) -> None:
         if _pominiety(path, root) or not path.is_file():
             continue
         if path.suffix == ".py":
-            # kompilacja w pamięci: repo w kontenerze jest tylko do odczytu (py_compile chce zapisać .pyc)
+            # kompilacja w pamięci: bez zapisu .pyc obok źródeł
             try:
                 compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True)
             except SyntaxError as exc:
@@ -849,7 +849,7 @@ def check_hq(r: Report) -> None:
                 "web/vendor/htm.umd.js", "web/vendor/LICENSE-htm"):
         if not (hq / rel).exists():
             r.err(f"hq: brak {rel}")
-    # każdy moduł wtyczki trafia do builda (hqbuild.PLUGIN_FILES), inaczej _load w plugin_api.py padnie w kontenerze
+    # każdy moduł wtyczki trafia do builda (hqbuild.PLUGIN_FILES), inaczej _load w plugin_api.py padnie po instalacji
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location("_hqbuild_walidacja", fl.REPO_ROOT / "scripts" / "hqbuild.py")

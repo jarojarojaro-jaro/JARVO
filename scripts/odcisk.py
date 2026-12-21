@@ -4,8 +4,8 @@
 Zgoda człowieka dotyczy dokładnie tej wersji: wykonawca podaje odcisk, prosząc o zgodę, a przed akcją sprawdza,
 że pliki się nie zmieniły. Poprawka po zgodzie zmienia odcisk, więc wymaga nowej zgody (za ECC operator-approval-loop).
 
-  python3 /opt/jarvo/repo/scripts/odcisk.py out/do-publikacji out/kalendarz.csv
-  python3 /opt/jarvo/repo/scripts/odcisk.py out/site/dist --sprawdz 3f9c0a1b2d4e     # 0 = ta sama wersja, 1 = zmiana
+  python3 scripts/odcisk.py out/do-publikacji out/kalendarz.csv
+  python3 scripts/odcisk.py out/site/dist --sprawdz 3f9c0a1b2d4e     # 0 = ta sama wersja, 1 = zmiana
 
 Odcisk = pierwsze 12 znaków SHA-256 z listy (ścieżka względna, zawartość) wszystkich plików, posortowanej.
 Pliki systemowe (.DS_Store, __pycache__) nie wchodzą do odcisku.

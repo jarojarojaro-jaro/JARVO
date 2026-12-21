@@ -3,7 +3,7 @@
     JARVO_ROOT=<korzeń próby> [JARVO_KOMPUTER_CHROME_PROBA=<chrome albo chrome-headless-shell>] \\
         python -I -X utf8 scripts/komputer_natywny_test.py [--uruchom]
 
-Natywna wersja scripts/komputer_test.py (kontener). Usługa Komputera musi działać ze stroną testową
+Test działania usługi Komputera na żywo. Usługa Komputera musi działać ze stroną testową
 (`jarvo komputer on --strona-testowa komputer/strona_testowa`); z `--uruchom` skrypt włącza ją sam w tym korzeniu
 i wyłącza na końcu. Strona testowa (sklep z polem hasła, karty, BLIK, przyciskami płatności, kluczem API w treści
 i w nazwie przycisku; formularz zamówienia z ramką płatności z innej witryny, oknem potwierdzenia, wyborem pliku,
@@ -211,7 +211,7 @@ def przebieg(root: str) -> int:
                 tekst(w))
     x, y = srodek(el["Zapłać 129 zł"])
     w = k.narzedzie("click", {"pid": pid, "window_id": wid, "x": x, "y": y})
-    sprawdz(zasada(w) == "punkt_w_tle", "klik w punkt w tle: zablokowany (zasada wspólna z kontenerem)", tekst(w))
+    sprawdz(zasada(w) == "punkt_w_tle", "klik w punkt w tle: zablokowany", tekst(w))
     w = k.narzedzie("click", {"pid": pid, "window_id": wid, "x": x, "y": y, "delivery_mode": "foreground"})
     sprawdz(kod(w) == "wymaga_czlowieka", "klik „Zapłać” w punkt na wierzchu (trafienie silnika strony): wymaga "
             "człowieka", tekst(w))

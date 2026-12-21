@@ -1,6 +1,6 @@
 """Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): Hermes po zmianie karty utworzonej
 w sesji api_server zaczyna turę w tej sesji wiadomością użytkownika według szablonu (po angielsku w każdym języku,
-`/opt/hermes/locales/en.yaml`):
+`<hermes>/locales/en.yaml`):
 
     [kanban] Task {task_id} {status}.
     Title: {title}

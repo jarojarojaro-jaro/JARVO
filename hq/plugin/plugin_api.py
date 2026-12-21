@@ -174,7 +174,7 @@ async def edit_info(path: str):
         raise HTTPException(404, "Film poza katalogami floty albo nie istnieje")
     t = ed.tools()
     if not t["ffprobe"]:
-        raise HTTPException(503, "Brak ffprobe w kontenerze: edytor potrzebuje ffmpeg")
+        raise HTTPException(503, "Brak ffprobe: edytor potrzebuje ffmpeg")
 
     def gather():
         # pliki robocze kontroli (qa-*.jpg, arkusze, zrzuty telefonu) to nie materiał filmu: lista ich nie pokazuje
@@ -318,7 +318,7 @@ async def edit_wyodrebnij(request: Request):
         raise HTTPException(400, "Ten film nie ma dźwięku")
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     dest = ed.wyodrebnij_cel(film, src)
     if not dest.is_file() or dest.stat().st_mtime < src.stat().st_mtime:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -547,7 +547,7 @@ async def _kolor_obraz(body: dict, scopes: bool) -> bytes:
         raise HTTPException(404, "Klip poza katalogami floty albo to nie obraz")
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     info = await asyncio.to_thread(_probe, src)
     chwila = ed._num(body.get("t"), 0, max(0.0, (info.get("duration") or 0) - 0.05), 0)
     grade = _kolor_grade(body.get("grade"))
@@ -672,7 +672,7 @@ async def edit_kolor_auto(request: Request):
     klip = _kolor_klip(body)
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     narz = await _kolor_narzedzia()
     if isinstance(narz, str):
         src = Path(klip["src"])
@@ -759,7 +759,7 @@ def _glos_body(body: dict) -> tuple[Path, float, float]:
     if src is None or ed.media_kind(src) not in ("video", "audio"):
         raise HTTPException(404, "Plik poza katalogami floty albo bez dźwięku")
     if not ed.tools()["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     a = ed._num(body.get("in"), 0, ed.MAX_DURATION, 0)
     return src, a, ed._num(body.get("out"), a, ed.MAX_DURATION, a + 3)
 
@@ -928,7 +928,7 @@ async def edit_nagranie(request: Request):
     film = _film(unquote(request.headers.get("X-Film-Path", "")))
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     dest = ed.nagranie_cel(film, time.time())
     dest.parent.mkdir(parents=True, exist_ok=True)
     raw = dest.with_name(f".{dest.stem}.surowe")
@@ -1266,7 +1266,7 @@ async def edit_speech(request: Request):
         job = {"id": jid, "kind": "speech", "state": "done", "progress": 1.0, "speech": cached, "ended": time.time()}
     else:
         if not ed.tools()["ffmpeg"]:
-            raise HTTPException(503, "Brak ffmpeg w kontenerze")
+            raise HTTPException(503, "Brak ffmpeg")
         if any(j.get("state") == "running" and j.get("kind") == "speech" for j in _edit.jobs.values()):
             raise HTTPException(409, "Trwa już analiza mowy: poczekaj, aż się skończy")
         job = {"id": jid, "kind": "speech", "state": "running", "progress": 0.0, "started": time.time()}
@@ -1315,7 +1315,7 @@ async def edit_proxy(request: Request):
         job = {"id": jid, "kind": "proxy", "src": src.as_posix(), "state": "done", "progress": 1.0, "ended": time.time()}
     else:
         if not ed.tools()["ffmpeg"]:
-            raise HTTPException(503, "Brak ffmpeg w kontenerze")
+            raise HTTPException(503, "Brak ffmpeg")
         out.parent.mkdir(parents=True, exist_ok=True)
         for old in out.parent.glob("*.webm"):     # stare kopie (ponad 7 dni) sprzątamy przy okazji
             if time.time() - old.stat().st_mtime > 7 * 86400:
@@ -1454,7 +1454,7 @@ async def edit_export(request: Request):
     _do_zapisu(p)
     t = ed.tools()
     if not (t["ffmpeg"] and t["ffprobe"]):
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     if any(j.get("state") == "running" and j.get("kind", "export") == "export" for j in _edit.jobs.values()):
         raise HTTPException(409, "Trwa inny eksport: poczekaj, aż się skończy")
     try:

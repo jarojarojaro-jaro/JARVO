@@ -16,7 +16,7 @@ reviewed: 2026-10-01
 ## Co robi właściciel (raz, ok. 10 minut)
 1. Konto na expo.dev (bezpłatne) i **organizacja** firmy (Account → Create organization), np. `salon-ola`.
 2. W organizacji: Settings → Access tokens → **Robot user** z rolą Developer → token.
-3. Token do `/srv/jarvo/secrets/jarvo-mobile.env` jako `EXPO_TOKEN=…` (lokalnie: plik sekretów agenta), potem wdrożenie.
+3. Token do pliku sekretów agenta jako `EXPO_TOKEN=…`, potem wdrożenie (`jarvo update` albo restart bramy).
 4. Nazwa organizacji do konfiguracji aplikacji: `wlasciciel_expo: salon-ola` (agent wpisuje ją w `aplikacja.yaml`).
 5. Telefon: Expo Go z App Store albo Google Play, zalogowany kontem z tej organizacji.
 

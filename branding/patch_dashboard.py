@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Branding Jarvo w statycznych zasobach dashboardu Hermesa (budowa obrazu i instalacja natywna).
 
-    python3 patch_dashboard.py <katalog-z-favicon>                              # obraz: /opt/hermes
+    python3 patch_dashboard.py <katalog-z-favicon>                              # ścieżka z JARVO_HERMES_DIR
     python3 patch_dashboard.py <katalog-z-favicon> --web <dist> --natywnie      # instalacja natywna: kopia dista
 
 Zmienia teksty i ikony widoczne dla użytkownika (tytuł karty, logo w menu, nazwę marki, etykiety motywów,
@@ -14,7 +14,7 @@ Podmiany tekstów są opcjonalne: nowa wersja Hermesa z innym układem plików n
 czego nie znalazła. Powłoka jest ścisła: każdy wzór z powloka.json musi trafić dokładnie tyle razy, ile zapisano,
 inaczej skrypt kończy się kodem 1 i budowa obrazu staje (tak samo brak tytułu karty).
 
-    JARVO_HERMES_DIR=<katalog>   inny katalog Hermesa niż /opt/hermes (testy na dist z próbki)
+    JARVO_HERMES_DIR=<katalog>   katalog Hermesa (np. testowy dist z próbki)
     --web <dist>                 łata tylko ten katalog dista (instalacja natywna: kopia web_dist w
                                  <program>/web-dist/, jarvo/hermes.py; docs/NATYWNIE.md S12, I12). Pliki Pythona
                                  Hermesa (strona logowania, motywy na serwerze, klucz jednorazowy) zostają bez zmian,
@@ -22,7 +22,7 @@ inaczej skrypt kończy się kodem 1 i budowa obrazu staje (tak samo brak tytułu
                                  LAN logowanie daje dostawca Hermesa.
     --natywnie                   także grupa „natywnie” z powloka.json, tak samo ściśle: bez przycisku „Update
                                  Hermes” i bez sprawdzania aktualizacji w panelu (H16: `hermes update` zerwałby pin
-                                 z vendor/natywne.yaml; Jarvo aktualizuje `jarvo update`). W kontenerze Hermes sam
+                                 z vendor/natywne.yaml; Jarvo aktualizuje `jarvo update`).
                                  chowa ten przycisk (aktualizację robi obraz).
 """
 
@@ -107,7 +107,7 @@ def powloka_css(dane: dict) -> str:
 
 def patch_powloka(assets: list[Path], index: Path, brand: Path, natywnie: bool = False) -> int:
     """Powłoka /jarvo: menu, przekierowania i dowody selektorów w dist (ściśle), CSS i skrypt w index.html (raz).
-    `natywnie`: także grupa „natywnie” (instalacja bez kontenera: bez aktualizacji Hermesa z panelu, H16)."""
+    `natywnie`: także grupa „natywnie” (bez aktualizacji Hermesa z panelu, H16)."""
     dane = json.loads((brand / "powloka.json").read_text(encoding="utf-8"))
     n = 0
     for w in dane["js"] + ((dane.get("natywnie") or []) if natywnie else []):
@@ -338,7 +338,7 @@ KROJE_LOGOWANIA = ("Instrument Serif", "Inter", "JetBrains Mono", "Caveat")
 
 
 def kroje_dir(brand: Path) -> Path:
-    """Kroje strony logowania: w obrazie obok brandingu (Dockerfile), w repo z hq/web/fonts/kroje."""
+    """Kroje strony logowania: z katalogu obok brandingu albo w repo z hq/web/fonts/kroje."""
     return brand / "kroje" if (brand / "kroje").is_dir() else brand.parent / "hq" / "web" / "fonts" / "kroje"
 
 

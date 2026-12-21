@@ -14,7 +14,7 @@ odczyty listy i osi idą przez `asyncio.to_thread` (krótkie połączenia tylko 
   sygnał zamknięcia od razu kończył otwarte strumienie SSE (`Hub.zamknij_wszystkie`); uvicorn czeka na otwarte
   odpowiedzi bez limitu. Wtyczki ładują się przy imporcie web_server, przed `capture_signals`, więc owinięta metoda
   trafia do `signal.signal`.
-- **Dziennik** `jarvo.hq`: stdout dashboardu (docker logs, natywnie plik logu panelu u nadzorcy) i
+- **Dziennik** `jarvo.hq`: stdout dashboardu (plik logu panelu u nadzorcy) i
   `<HERMES_HOME>/logs/jarvo-hq.log` (5 × 2 MB, tryb 0600, na Windows ACL właściciela i rotacja przez
   ConcurrentRotatingFileHandler); linie bez treści rozmów: wyjątki tylko nazwą typu, także nieodebrane wyjątki zadań
   pętli (własna obsługa `loop.set_exception_handler` zamiast domyślnej, która wypisuje pełny tekst i ślad).
@@ -75,7 +75,7 @@ class SilnikNiedostepny(RuntimeError):
 
 
 class _Stdout(logging.StreamHandler):
-    """Strumień = bieżące `sys.stdout` (docker logs dashboardu; testy podmieniają stdout)."""
+    """Strumień = bieżące `sys.stdout` (dziennik panelu; testy podmieniają stdout)."""
 
     @property
     def stream(self):

@@ -10,7 +10,7 @@
 
 Tylko po blokadzie zwykłej drogi (extract.py, strona.py, browser_exec): 403/429,
 „Just a moment…”, „Human Verification”, captcha. Nigdy domyślnie. Camoufox to Firefox z podmienionym odciskiem
-przeglądarki (MPL-2.0): w obrazie `/opt/jarvo/camoufox`, natywnie paczka z manifestu instalacji (JARVO_CAMOUFOX;
+przeglądarki (MPL-2.0): paczka z manifestu instalacji (JARVO_CAMOUFOX;
 brak = pierwsza strona pobiera ją sama przez jarvo/przy_uzyciu.py, ok. 1,3 GB z sumą); RAM ok. 800 MB na czas
 jednej strony. Odcisk przeglądarki udaje system, na którym działa (Windows, macOS, Linux), bo strona widzi fonty
 tego systemu.

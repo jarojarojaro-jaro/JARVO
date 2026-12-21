@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kuźnia skilli (docs/RSI.md §6): poprawka jednego skilla agenta, pojedynek w evals i raport do decyzji właściciela.
 
-Całość prowadzi `scripts/kuznia.sh` (host); ten skrypt robi kroki w kontenerze, bez dostępu do produkcji:
+Skrypt wykonuje kolejne kroki kuźni bez dostępu do produkcji:
 
     python3 scripts/kuznia.py proponuj --agent jarvo-web --skill web/nowa-strona --przebieg <agent>.jsonl --out kandydat.md
     python3 scripts/kuznia.py sprawdz  --agent jarvo-web --skill web/nowa-strona --kandydat kandydat.md --out <katalog>
@@ -424,7 +424,8 @@ def main(argv: list[str] | None = None) -> int:
         plik_skilla(args.agent, args.skill)
         k, s = koszt(args.agent, args.powtorzenia), sedzia(args.agent)
         try:
-            commit = json.loads(Path("/opt/jarvo/build/BUILD.json").read_text(encoding="utf-8")).get("repo_rev", "?")
+            bdir = Path(os.environ.get("JARVO_BUILD_DIR") or fl.REPO_ROOT / "build")
+            commit = json.loads((bdir / "BUILD.json").read_text(encoding="utf-8")).get("repo_rev", "?")
         except (OSError, ValueError):
             commit = "?"
         meta = {"agent": args.agent, "skill": args.skill, "powtorzenia": args.powtorzenia, "koszt": k,

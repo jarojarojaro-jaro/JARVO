@@ -26,8 +26,8 @@ ZBIORY = ("roboczy", "odlozony")
 ODLOZONY_CO = 4                      # co czwarty scenariusz (wg skrótu id) trafia do zbioru odłożonego
 KANAREK_RE = re.compile(r"^JARVO-KANAREK-[0-9a-f]{12}$")
 REMIS = 0.05                         # różnica wyniku scenariusza poniżej tego progu = remis w teście znaków
-ENV_HOSTA = Path("/opt/data/.env")   # secrets/host.env po instalacji (install-fleet.sh); klucz sędziego i kuźni
-BUILD = Path("/opt/jarvo/build")     # build zamontowany w kontenerze (staging: build bazy albo kandydata)
+ENV_HOSTA = Path(os.environ.get("HERMES_HOME") or Path.home() / ".jarvo" / "dane") / ".env"   # klucz sędziego i kuźni
+BUILD = Path(os.environ.get("JARVO_BUILD_DIR") or Path(__file__).resolve().parent.parent / "build")     # build floty
 
 
 # ---------- scenariusze ----------
@@ -248,9 +248,8 @@ def rodzina(model: str) -> str:
     return m.split("/", 1)[0] if "/" in m else m
 
 
-# ---------- klucz i model w kontenerze ----------
-# Evals i kuźnia działają w jednorazowych kontenerach (`docker compose run`): nie dziedziczą zmiennych hosta ani
-# compose/jarvo.env. Klucz sędziego bierzemy więc z .env hosta Hermesa, a model agenta z buildu, który agent naprawdę
+# ---------- klucz i model ----------
+# Klucz sędziego bierzemy ze środowiska albo z .env hosta Hermesa, a model agenta z buildu, który agent naprawdę
 # uruchamia (fleet.yaml bez JARVO_MODEL_* podałby domyślny model i sędzia mógłby oceniać „swoich”).
 
 def czytaj_env(plik: Path) -> dict[str, str]:
@@ -269,7 +268,7 @@ def czytaj_env(plik: Path) -> dict[str, str]:
 
 
 def klucz_openroutera(env: dict | None = None, plik: Path = ENV_HOSTA) -> str:
-    """OPENROUTER_API_KEY ze środowiska, a bez niego z .env hosta Hermesa (w kontenerze stagingu i kuźni)."""
+    """OPENROUTER_API_KEY ze środowiska, a bez niego z .env hosta Hermesa."""
     return (os.environ if env is None else env).get("OPENROUTER_API_KEY") or czytaj_env(plik).get("OPENROUTER_API_KEY", "")
 
 

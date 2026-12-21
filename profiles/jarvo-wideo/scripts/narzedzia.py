@@ -19,8 +19,8 @@ podawany stronom pod /_lib/huashu/, polska nakładka /_lib/jarvo/huashu_pl.js), 
 z ręką i lektorem w 21 stylach, malarz obrazów pędzlem i na papierze, voxel ASCII; ok. 40 MB z gitem i krojami stylów;
 podawany stronom pod /_lib/silnikjava/, zmienne SILNIKJAVA, MALARZ, VOXEL).
 
-Zasady (VPS 8 GB, bez dubli):
-- przeglądarka: Chromium headless z obrazu Hermesa (PLAYWRIGHT_BROWSERS_PATH), nic nie pobieramy; wersja
+Zasady (8 GB RAM, bez dubli):
+- przeglądarka: Chromium/Chrome z instalacji (PLAYWRIGHT_BROWSERS_PATH / CHROME_PATH), nic nie pobieramy; wersja
   playwright (Node i Python) przypięta do tej przeglądarki (PW_VERSION),
 - pakiety npm i Python raz do JARVO_NARZEDZIA (przeżywają restart), a nie w każdym projekcie,
 - biblioteki z repo (lemo-opuscar, video-shotcraft, player Lottie) przypięte do commitów z vendor/skills.lock.yaml

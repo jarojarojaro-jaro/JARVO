@@ -16,7 +16,7 @@
   listowej zawsze ukryte, komentarze Codex (`codex_message_items`) pomijane, w starych sesjach bez indeksu nośnik
   przekazania użytkownika liczony po surowej treści.
 - Obie drogi dają tę samą listę pozycji (`normalizuj`), a `python3 czytnik.py --porownaj <state.db> <sesja>`
-  sprawdza to na prawdziwej sesji w kontenerze (i że state.db zostaje bajt w bajt ten sam).
+  sprawdza to na prawdziwej sesji (i że state.db zostaje bajt w bajt ten sam).
 Czysty Python (sqlite3); Hermes tylko w imporcie z osłoną. Testy: tests/test_czytnik.py.
 """
 

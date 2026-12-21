@@ -208,7 +208,10 @@ def przegladarka() -> str | None:
     p = os.environ.get("CHROME_PATH")
     if p and Path(p).is_file():
         return p
-    base = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/.playwright"))
+    env_base = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if not env_base:
+        return None
+    base = Path(env_base)
     for d in sorted(base.glob("chromium_headless_shell-*"), key=lambda p: int(re.sub(r"\D", "", p.name) or 0), reverse=True):
         for katalog, plik in POWLOKA:
             exe = d / katalog / plik

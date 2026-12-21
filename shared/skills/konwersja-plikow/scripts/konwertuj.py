@@ -20,7 +20,7 @@ Natywnie (docs/NATYWNIE.md E04, E07, E09): programy z instalacji Jarva pełną �
 qpdf, exiftool, ffmpeg; Chromium z CHROME_PATH), na Windows bez okna konsoli. Venv narzędzi floty ma Pillow,
 pillow-heif, pypdfium2 i pikepdf; w Pythonie bez Pillow (np. starszy venv) skrypt sam przechodzi do Pythona Hermesa
 z instalacji, a gdzie brak pypdfium2 albo pikepdf (Konwerter panelu w Pythonie Hermesa), strony PDF renderuje Python
-venvu OCR (JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr), a mniejszy PDF robi Python venvu narzędzi
+venvu OCR (JARVO_OCR_PYTHON), a mniejszy PDF robi Python venvu narzędzi
 (JARVO_TOOLS_PYTHON), ten sam skrypt z zadaniem JSON na wejściu. Domyślne ścieżki obrazu tylko na Linuksie i macOS.
 Wynik obok pliku (albo -o / --katalog); istniejącego pliku nie nadpisuje: nazwa-2.ext.
 --rozmiar: 1080 = dłuższy bok najwyżej 1080 px, 720p = krótszy bok 720, 50% = połowa, 1920x1080 = zmieść w polu;

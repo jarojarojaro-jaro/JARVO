@@ -186,9 +186,6 @@ skills:
   creation_nudge_interval: 20
   write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, poczekalnia.py)
 
-web:
-  search_backend: searxng        # natywnie build zdejmuje: autodetekcja wyszukiwarki Hermesa (NATYWNIE.md I14)
-
 # Ekranu (computer_use) nigdy w api_server ani cron: brama czatu HQ to jeden proces dla
 # wszystkich profili, a w cronie nie ma człowieka (docs/KOMPUTER.md §6, §7). Praca na ekranie idzie na kartę kanbana.
 platform_toolsets:

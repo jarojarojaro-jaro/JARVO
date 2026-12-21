@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""Bramka sterownika ekranu dla Hermesa: HERMES_CUA_DRIVER_CMD wskazuje ten plik (infra/docker-compose.yml) albo,
-natywnie, nakładkę `jarvo-cua` (`jarvo komputer on`: `<program>/bin-floty/jarvo-cua.cmd` na Windows,
+"""Bramka sterownika ekranu dla Hermesa: HERMES_CUA_DRIVER_CMD wskazuje ten plik albo
+nakładkę `jarvo-cua` (`jarvo komputer on`: `<program>/bin-floty/jarvo-cua.cmd` na Windows,
 `<program>/bin-floty/jarvo-cua` na macOS i Linuksie), która uruchamia ją Pythonem Jarva.
 
 Hermes woła „cua-driver” z kilkoma czasownikami. Bramka przepuszcza tylko te, których potrzebuje narzędzie

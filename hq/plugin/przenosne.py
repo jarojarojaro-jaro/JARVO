@@ -1,4 +1,4 @@
-"""Przenośne pomocniki wtyczki HQ (docs/NATYWNIE.md, etap E1: W06, W07, W09): ten sam kod w kontenerze (Linux),
+"""Przenośne pomocniki wtyczki HQ (docs/NATYWNIE.md, etap E1: W06, W07, W09): ten sam kod na Linuksie,
 na macOS i na Windows; na Linuksie zachowanie bez zmian.
 
 - **Podprocesy w wątkach** (`uruchom`): dashboard Hermesa na Windows działa na SelectorEventLoop, a tam

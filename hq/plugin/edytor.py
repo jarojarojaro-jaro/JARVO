@@ -558,7 +558,7 @@ def _even(n: float) -> int:
     return max(2, n - (n % 2))       # libx264 + yuv420p wymaga parzystych wymiarów
 
 
-MAX_KROTSZY = 1080   # krótszy bok kadru: platformy pokazują najwyżej 1080p, a 4K z warstwami typografii i maską nie mieści się w pamięci VPS
+MAX_KROTSZY = 1080   # krótszy bok kadru: platformy pokazują najwyżej 1080p, a 4K z warstwami typografii i maską zużywa dużo pamięci
 
 
 def kadr_eksportu(w: int, h: int) -> tuple[int, int]:
@@ -2148,14 +2148,14 @@ def xfade_graph(tr: list[dict | None], dlug: list[float], F: int) -> list[str]:
 # ------------------------------------------------------------------ koder H.264
 # Wspólny z Wideografem (wideo_lib bierze ten moduł jako `ed`): eksport edytora, projekt.py i skrypty filmów.
 
-# RAM na VPS 8 GB: x264 domyślnie bierze wątki i bufory lookahead ze wszystkich rdzeni (~0,65 GB samego kodera
+# RAM 8 GB: x264 domyślnie bierze wątki i bufory lookahead ze wszystkich rdzeni (~0,65 GB samego kodera
 # przy 1080×1920, a z filtrami ~0,9 GB). 2 wątki + lookahead 10 ≈ 0,3 GB kodera; jakość przy CRF 19–20 bez różnicy.
 # Więcej rdzeni i RAM-u: JARVO_WIDEO_WATKI=4.
 THREADS = os.environ.get("JARVO_WIDEO_WATKI", "2")
 ENC_LIMITS = ["-threads", THREADS, "-filter_threads", "2", "-x264-params", "rc-lookahead=10"]
 # Karta graficzna (VA-API, h264_vaapi; zmierzone na Intelu Gen9) koduje H.264 bez rdzeni procesora potrzebnych
 # agentom. auto: karta, gdy próbne kodowanie na niej przechodzi (raz na proces); bez niej (komputer bez karty Intela,
-# Windows, macOS, VPS) x264 z dotychczasowymi ustawieniami. JARVO_WIDEO_KODER=cpu albo vaapi wymusza.
+# Windows, macOS, komputer bez GPU) x264 z dotychczasowymi ustawieniami. JARVO_WIDEO_KODER=cpu albo vaapi wymusza.
 KODER_ENV = "JARVO_WIDEO_KODER"
 KODERY = ("auto", "vaapi", "cpu")
 KARTA_DOMYSLNA = "/dev/dri/renderD128"

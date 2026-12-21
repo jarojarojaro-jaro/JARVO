@@ -50,7 +50,7 @@ JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 
 
 def natywnie(env: dict | None = None) -> bool:
-    """Instalacja natywna (docs/NATYWNIE.md): procesy Jarva mają JARVO_ROOT z jarvo/srodowisko.py; kontener go nie ma."""
+    """Instalacja natywna (docs/NATYWNIE.md): procesy Jarva mają JARVO_ROOT z jarvo/srodowisko.py."""
     return bool(str((os.environ if env is None else env).get("JARVO_ROOT") or "").strip())
 
 OPEN = {"triage", "todo", "ready", "running", "blocked", "review", "scheduled"}

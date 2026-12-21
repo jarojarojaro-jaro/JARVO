@@ -178,7 +178,7 @@ def sciezka_ukladu(wartosc: str | os.PathLike, system: str, opcja: str) -> str:
 
 
 def slowo_polecenia(sciezka: str) -> str:
-    """Program jako słowo polecenia powłoki: bez zmian, gdy ma same bezpieczne znaki (kontener: `python3`),
+    """Program jako słowo polecenia powłoki: bez zmian, gdy ma same bezpieczne znaki (np. `python3`),
     inaczej w podwójnym cudzysłowie (spacja albo polskie litery w nazwie użytkownika)."""
     return sciezka if re.fullmatch(r"[A-Za-z0-9_./:@%+=,-]+", sciezka) else f'"{sciezka}"'
 
@@ -398,7 +398,7 @@ def _sekcja(cfg: dict, klucz: str) -> dict:
 
 
 def ustaw_bezpieczenstwo(cfg: dict) -> None:
-    """Natywnie bez kontenera (docs/NATYWNIE.md (d), H03, H15, H23, H24, I13): bez skanera tirith pobieranego bez pinu,
+    """Ustawienia bezpieczeństwa instalacji natywnej (docs/NATYWNIE.md (d), H03, H15, H23, H24, I13): bez skanera tirith pobieranego bez pinu,
     bez leniwych instalacji Hermesa, bez cudzych logowań (~/.codex, ~/.claude), HOME agenta w <profil>/home (katalog
     zakłada instalacja; bez niego Hermes zostawia prawdziwy HOME) i bez wczytywania ~/.bashrc właściciela."""
     sec = _sekcja(cfg, "security")
@@ -546,7 +546,7 @@ class SourceResolver:
             path = fl.REPO_ROOT
         elif spec["type"] == "hermes-tree":
             if not self.hermes_src:
-                raise SystemExit("Źródło 'hermes' wymaga --hermes-src (np. /opt/hermes w kontenerze).")
+                raise SystemExit("Źródło 'hermes' wymaga --hermes-src (checkout Hermesa).")
             path = self.hermes_src
         elif name in self.local_src:
             path = self.local_src[name]

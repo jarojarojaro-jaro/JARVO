@@ -399,7 +399,7 @@ def _mono(path: Path) -> bool:
 
 def zbuduj(cache: Path) -> int:
     if not shutil.which("ffmpeg"):
-        raise SystemExit("brak ffmpeg (zbuduj w kontenerze jarvo-hermes albo z ffmpeg w PATH)")
+        raise SystemExit("brak ffmpeg (wymagany ffmpeg w PATH)")
     paczki = {p: zipfile.ZipFile(cache / f"kenney_{p}.zip") for p in {d[4]["kenney"] for d in DZWIEKI if "kenney" in d[4]}}
     wpisy = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -451,7 +451,7 @@ def wpis(d: tuple, path: Path) -> dict:
 def zmierz() -> int:
     """Szczyty, role i flagi „gra” do istniejącego katalog.json: pliki i sumy zostają (bez pamięci podręcznej)."""
     if not shutil.which("ffmpeg"):
-        raise SystemExit("brak ffmpeg (zmierz w kontenerze jarvo-hermes albo z ffmpeg w PATH)")
+        raise SystemExit("brak ffmpeg (wymagany ffmpeg w PATH)")
     kat = katalog(json.loads(KATALOG.read_text(encoding="utf-8"))["dzwieki"])   # role w kolejności wyboru
     po_id = {d[0]: d for d in DZWIEKI}
     for w in kat["dzwieki"]:

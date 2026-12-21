@@ -172,8 +172,6 @@ def test_manimgx_pinned_by_hash():
     assert "26ecbdbaf99d35aa62e4a363fc64689c8b40383cc98b6e31bbfac05bdb74957c" in lock   # manylinux_2_28 aarch64
     optional = (REPO / "infra" / "python" / "requirements-optional.txt").read_text(encoding="utf-8")
     assert not re.search(r"^manim==", optional, re.M)
-    wrapper = REPO / "infra" / "bin" / "manimgx"
-    assert os.access(wrapper, os.X_OK)
     tb = yaml.safe_load((REPO / "profiles" / "jarvo-wideo" / "toolbox.yaml").read_text(encoding="utf-8"))
     mg = next(t for t in tb["tools"] if t["name"] == "manimgx")
     assert mg["optional"] is True and mg["version"] == "0.1.1" and mg["healthcheck"] == "manimgx --version"
