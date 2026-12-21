@@ -9,7 +9,7 @@ use jarvo_rdzen::android as rdzen;
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use serde_json::{Map, Number, Value};
 
 use crate::sciezki::uklad_z;
@@ -117,6 +117,97 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     Err(PyTypeError::new_err(format!(
         "Object of type {nazwa} is not JSON serializable"
     )))
+}
+
+fn klucz_json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::KluczJson> {
+    if obj.is_none() {
+        return Ok(rdzen::KluczJson::Null);
+    }
+    if obj.cast::<PyBool>().is_ok() {
+        return Ok(rdzen::KluczJson::Logiczna(obj.extract::<bool>()?));
+    }
+    if obj.is_instance_of::<PyInt>() {
+        return Ok(rdzen::KluczJson::Calkowita(obj.str()?.to_string_lossy().into_owned()));
+    }
+    if obj.is_instance_of::<PyFloat>() {
+        return Ok(rdzen::KluczJson::Zmiennoprzecinkowa(obj.extract::<f64>()?));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(rdzen::KluczJson::Napis(s.to_string_lossy().into_owned()));
+    }
+    let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
+    Err(PyTypeError::new_err(format!(
+        "keys must be str, int, float, bool or None, not {nazwa}"
+    )))
+}
+
+fn json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Json> {
+    if obj.is_none() {
+        return Ok(rdzen::Json::Null);
+    }
+    if obj.cast::<PyBool>().is_ok() {
+        return Ok(rdzen::Json::Logiczna(obj.extract::<bool>()?));
+    }
+    if obj.is_instance_of::<PyInt>() {
+        return Ok(rdzen::Json::Calkowita(obj.str()?.to_string_lossy().into_owned()));
+    }
+    if obj.is_instance_of::<PyFloat>() {
+        return Ok(rdzen::Json::Zmiennoprzecinkowa(obj.extract::<f64>()?));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(rdzen::Json::Napis(s.to_string_lossy().into_owned()));
+    }
+    if let Ok(d) = obj.cast::<PyDict>() {
+        let mut wpisy = Vec::with_capacity(d.len());
+        for (k, v) in d.iter() {
+            wpisy.push((klucz_json_z_py(&k)?, json_z_py(&v)?));
+        }
+        return Ok(rdzen::Json::Slownik(wpisy));
+    }
+    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
+        let mut lista = Vec::new();
+        for x in obj.try_iter()? {
+            lista.push(json_z_py(&x?)?);
+        }
+        return Ok(rdzen::Json::Lista(lista));
+    }
+    let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
+    Err(PyTypeError::new_err(format!(
+        "Object of type {nazwa} is not JSON serializable"
+    )))
+}
+
+fn json_do_py<'py>(py: Python<'py>, v: &rdzen::Json) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match v {
+        rdzen::Json::Null => py.None().into_bound(py),
+        rdzen::Json::Logiczna(b) => PyBool::new(py, *b).to_owned().into_any(),
+        rdzen::Json::Calkowita(s) => {
+            if let Ok(i) = s.parse::<i64>() {
+                i.into_pyobject(py)?.into_any()
+            } else if let Ok(u) = s.parse::<u64>() {
+                u.into_pyobject(py)?.into_any()
+            } else {
+                py.import("builtins")?.getattr("int")?.call1((s.as_str(),))?
+            }
+        }
+        rdzen::Json::Zmiennoprzecinkowa(f) => f.into_pyobject(py)?.into_any(),
+        rdzen::Json::Napis(s) => PyString::new(py, s).into_any(),
+        rdzen::Json::Lista(lista) => PyList::new(
+            py,
+            lista
+                .iter()
+                .map(|x| json_do_py(py, x))
+                .collect::<PyResult<Vec<_>>>()?,
+        )?
+        .into_any(),
+        rdzen::Json::Slownik(wpisy) => {
+            let d = PyDict::new(py);
+            for (k, x) in wpisy {
+                d.set_item(k.napis(), json_do_py(py, x)?)?;
+            }
+            d.into_any()
+        }
+    })
 }
 
 fn pary_slownika(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
@@ -739,14 +830,15 @@ fn _sha(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
 #[pyfunction]
 fn stan_androida<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    z_json(py, &rdzen::stan_androida(&u))
+    let wartosc = rdzen::stan_androida_json(&u);
+    json_do_py(py, &wartosc)
 }
 
 #[pyfunction]
 fn zapisz_stan(py: Python<'_>, u: &Bound<'_, PyAny>, dane: &Bound<'_, PyAny>) -> PyResult<()> {
     let u = uklad_z(u)?;
-    let dane = wartosc_py(dane)?;
-    py_wynik(py, rdzen::zapisz_stan(&u, &dane))
+    let dane = json_z_py(dane)?;
+    py_wynik(py, rdzen::zapisz_stan_json(&u, &dane))
 }
 
 #[pyfunction]
