@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use jarvo_rdzen::hq_scalanie::{
-    self as rdzen, BladCzlonek, BladCzytnika, CzlonekWejscie, Dane, Kursor, Linia, Pamieci, PlikArg, Pliki, SesjaCache,
+    self as rdzen, BladCzlonek, BladCzytnika, CzlonekWejscie, Dane, Linia, Pamieci, PlikArg, Pliki, SesjaCache,
     SesjaLinii, Slad, Wiersz, WpisCache, WpisyId,
 };
 use pyo3::exceptions::{PyAttributeError, PyException, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
@@ -1012,7 +1012,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let czytnik = self.czytnik_obj().map_err(BladCzytnika::Inny)?;
         let lista = PyList::empty(self.py);
         for s in sesje {
-            lista.append(s)?;
+            lista.append(s).map_err(|e| BladCzytnika::Inny(BladWywolania(e)))?;
         }
         let wynik = czytnik.bind(self.py).call_method1("linia", (agent, lista));
         match wynik {
@@ -1350,7 +1350,8 @@ fn _etykieta_domyslna<'py>(
 }
 
 #[pyfunction]
-fn _args<'py>(py: Python<'py>, tc: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+#[pyo3(name = "_args")]
+fn args_funkcja<'py>(py: Python<'py>, tc: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let d = dane_py(tc)?;
     dane_do_py(py, &rdzen::args(&d))
 }
@@ -1639,11 +1640,7 @@ fn pozycje_omp<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (rodzaj, *czesci))]
-fn ref_kroku<'py>(
-    py: Python<'py>,
-    rodzaj: &Bound<'py, PyAny>,
-    czesci: &Bound<'py, PyTuple>,
-) -> PyResult<Option<String>> {
+fn ref_kroku(rodzaj: &Bound<'_, PyAny>, czesci: &Bound<'_, PyTuple>) -> PyResult<Option<String>> {
     let Ok(rodzaj_s) = rodzaj.extract::<String>() else {
         return Ok(None);
     };
@@ -2384,7 +2381,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_podglad, m)?)?;
     m.add_function(wrap_pyfunction!(_intencja, m)?)?;
     m.add_function(wrap_pyfunction!(_etykieta_domyslna, m)?)?;
-    m.add_function(wrap_pyfunction!(_args, m)?)?;
+    m.add_function(wrap_pyfunction!(args_funkcja, m)?)?;
     m.add_function(wrap_pyfunction!(_nazwa_narzedzia, m)?)?;
     m.add_function(wrap_pyfunction!(koduj_kursor, m)?)?;
     m.add_function(wrap_pyfunction!(dekoduj_kursor, m)?)?;

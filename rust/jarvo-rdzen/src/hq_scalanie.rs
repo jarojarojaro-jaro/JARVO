@@ -4146,6 +4146,7 @@ mod testy {
     type FOmpOs = Box<dyn FnMut(Option<&Dane>) -> Dane>;
     type FPlik = Box<dyn FnMut(&str) -> Option<Dane>>;
 
+    #[derive(Default)]
     struct TestKontekst {
         sciezki: Vec<String>,
         utajnij_fn: Option<FUtajnij>,
@@ -4171,37 +4172,6 @@ mod testy {
         id_obiekty: [u64; 3],
         pliki_fn: Option<FPlik>,
         przerwania: usize,
-    }
-
-    impl Default for TestKontekst {
-        fn default() -> Self {
-            TestKontekst {
-                sciezki: Vec::new(),
-                utajnij_fn: None,
-                poufny_fn: None,
-                etykieta_fn: None,
-                parsuj_fn: None,
-                rutyna_fn: None,
-                dopisek_fn: None,
-                tekst_steera_fn: None,
-                argumenty_fn: None,
-                tool_label_fn: None,
-                blad_tury_fn: None,
-                watek: None,
-                wpisy: Vec::new(),
-                przebiegi: Vec::new(),
-                rozmowca: None,
-                czlonkowie: Vec::new(),
-                sesje: HashMap::new(),
-                linia_fn: None,
-                omp_os_fn: None,
-                linie_niezmienne: false,
-                wiersze_niezmienne: false,
-                id_obiekty: [0, 0, 0],
-                pliki_fn: None,
-                przerwania: 0,
-            }
-        }
     }
 
     impl Kontekst for TestKontekst {
