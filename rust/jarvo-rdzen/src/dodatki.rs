@@ -569,6 +569,8 @@ mod testy {
     use crate::testowe::Katalog;
     use serde_json::json;
 
+    type WywolanieMiejsca = (PathBuf, String, Vec<(String, Vec<String>)>);
+
     struct Atrapa {
         sekcje: Vec<String>,
         zostaje: Vec<i64>,
@@ -584,7 +586,7 @@ mod testy {
         blad_braki: Option<Blad>,
         wypisane: Vec<(String, bool, bool)>,
         env: Vec<(String, String)>,
-        potrzebne_wywolania: Vec<(PathBuf, String, Vec<(String, Vec<String>)>)>,
+        potrzebne_wywolania: Vec<WywolanieMiejsca>,
         gb_bajty: Vec<f64>,
         lista_teksty: Vec<String>,
         instaluj_wywolania: Vec<(PathBuf, bool, bool, bool)>,
