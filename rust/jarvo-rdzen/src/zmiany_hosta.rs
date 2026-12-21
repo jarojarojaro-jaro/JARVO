@@ -10,14 +10,18 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::prawdziwa;
+use crate::fundament::json::{dumps, prawdziwa, typ_pythona};
+use crate::fundament::proces;
+use crate::fundament::sciezka::rodzic_pathlib as rodzic_path;
+use crate::fundament::skrot::sha256_hex;
+use crate::fundament::tekst::sekret;
+use crate::fundament::{limit_czasu, sprawdz_przerwanie};
 use crate::przenosne::{self, Zamek};
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::system;
@@ -56,15 +60,8 @@ pub const REG_SZ: i64 = 1;
 /// Typ wartości tekstowej z rozwijaniem zmiennych w rejestrze Windows.
 pub const REG_EXPAND_SZ: i64 = 2;
 
-const SEKRET_CZESCI: [&str; 8] = ["TOKEN", "KEY", "SECRET", "PASS", "HASLO", "KLUCZ", "AUTH", "COOKIE"];
 /// Znacznik samotnego surrogatu w napisie rdzenia (para z U+E000..U+E7FF).
 const ZNACZNIK_SURROGATU: char = '\u{fffe}';
-
-/// Pole o nazwie wyglądającej na sekret (bez wielkości liter).
-pub fn klucz_sekretem(klucz: &str) -> bool {
-    let duza = klucz.to_uppercase();
-    SEKRET_CZESCI.iter().any(|czesci| duza.contains(*czesci))
-}
 
 /// Kody znaków Pythona (także samotne surrogaty) do napisu rdzenia.
 pub fn napis_z_kodow(kody: &[u32]) -> String {
@@ -233,26 +230,9 @@ fn tekst(p: &Path) -> String {
     sciezka_tekst(&system::pathlib(p.as_os_str()))
 }
 
-/// `Path(p).parent` z pathlib (`.` dla samej nazwy, korzeń zostaje korzeniem).
-fn rodzic_path(p: &Path) -> PathBuf {
-    let p = system::pathlib(p.as_os_str());
-    match p.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => p,
-    }
-}
-
 /// `hashlib.sha256(dane).hexdigest()`.
 pub fn sha_bajtow(dane: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(dane);
-    let wynik = h.finalize();
-    let mut out = String::with_capacity(64);
-    for b in wynik {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+    sha256_hex(dane)
 }
 
 /// `_sha(napis)`: SHA-256 tekstu w UTF-8.
@@ -276,21 +256,6 @@ pub trait Rejestr<E> {
     fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E>;
     fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E>;
     fn oglos(&self) -> Result<(), E>;
-}
-
-fn kod_wyjscia(status: std::process::ExitStatus) -> i32 {
-    if let Some(kod) = status.code() {
-        return kod;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().map_or(-1, |s| -s)
-    }
-    #[cfg(not(unix))]
-    {
-        -1
-    }
 }
 
 /// `_dekoduj`: ścisłe UTF-8, na Windows strony OEM i ANSI, na końcu UTF-8 z zamiennikami.
@@ -352,177 +317,132 @@ fn dekoduj_strone(dane: &[u8], strona: u32) -> Option<String> {
     String::from_utf16(&bufor).ok()
 }
 
-#[cfg(unix)]
-fn strumien_z_pipe<T: std::os::fd::AsFd>(p: &T) -> io::Result<fs::File> {
-    Ok(fs::File::from(p.as_fd().try_clone_to_owned()?))
-}
-
-#[cfg(windows)]
-fn strumien_z_pipe<T: std::os::windows::io::AsHandle>(p: &T) -> io::Result<fs::File> {
-    Ok(fs::File::from(p.as_handle().try_clone_to_owned()?))
-}
-
 /// `uruchom_domyslnie(argv, czas)`: program bez okna konsoli, (kod, stdout razem ze stderr).
-/// Stderr idzie do tego samego potoku co stdout. Czekanie jest przerywalne przez `przerwanie`.
+/// Proces idzie przez `fundament::proces::wynik`: limit i przerwanie obejmują całe drzewo procesów,
+/// a błąd potoku sprząta potomków przy zamknięciu drzewa.
 pub fn uruchom_domyslnie(
     argv: &[String],
     czas: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(i32, String), Blad> {
-    use std::process::{Command, Stdio};
     if argv.is_empty() {
         return Ok((126, "nie ma programu ".to_owned()));
     }
-    let (czytnik, pisarz) = std::io::pipe().map_err(Blad::bez_sciezki)?;
-    let pisarz2 = pisarz.try_clone().map_err(Blad::bez_sciezki)?;
     let mut polecenie = Command::new(&argv[0]);
-    polecenie
-        .args(&argv[1..])
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(strumien_z_pipe(&pisarz).map_err(Blad::bez_sciezki)?))
-        .stderr(Stdio::from(strumien_z_pipe(&pisarz2).map_err(Blad::bez_sciezki)?));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    drop(pisarz);
-    drop(pisarz2);
-    let mut proces = match polecenie.spawn() {
-        Ok(p) => p,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Ok((127, format!("nie ma programu {}", argv[0])));
-        }
-        Err(e) => {
-            let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
-            return Ok((126, format!("{}: {opis}", argv[0])));
-        }
+    polecenie.args(&argv[1..]).stdin(Stdio::null());
+    let limit = if czas.is_infinite() && czas > 0.0 {
+        Duration::MAX
+    } else {
+        limit_czasu(czas)
     };
-    drop(polecenie);
-    let mut czytnik = strumien_z_pipe(&czytnik).map_err(Blad::bez_sciezki)?;
-    let (nadawca, odbiorca) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        let mut dane = Vec::new();
-        let wynik = io::Read::read_to_end(&mut czytnik, &mut dane).map(|_| dane);
-        let _ = nadawca.send(wynik);
-    });
-    let start = Instant::now();
-    let limit = czas.is_finite().then(|| Duration::from_secs_f64(czas.max(0.0)));
-    let mut status: Option<std::process::ExitStatus> = None;
-    let mut dane: Option<Vec<u8>> = None;
-    loop {
-        if status.is_none() {
-            match proces.try_wait() {
-                Ok(Some(st)) => status = Some(st),
-                Ok(None) => {}
-                Err(e) => {
-                    let _ = proces.kill();
-                    let _ = proces.wait();
-                    return Err(Blad::bez_sciezki(e));
-                }
-            }
+    let mut przerwanie_b = || sprawdz_przerwanie(&mut *przerwanie);
+    let wynik = proces::wynik::<Blad>(
+        &mut polecenie,
+        limit,
+        false,
+        None,
+        &mut przerwanie_b,
+        &mut proces::spij,
+    )?;
+    match wynik {
+        Ok(Ok(Some(out))) => {
+            let kod = proces::kod(out.status);
+            let mut dane = out.stdout;
+            dane.extend_from_slice(&out.stderr);
+            Ok((kod, dekoduj(&dane)))
         }
-        if dane.is_none() {
-            match odbiorca.try_recv() {
-                Ok(Ok(d)) => dane = Some(d),
-                Ok(Err(e)) => return Err(Blad::bez_sciezki(e)),
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => dane = Some(Vec::new()),
-            }
+        Ok(Ok(None)) => Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas))),
+        Ok(Err(e)) if e.kind() == io::ErrorKind::NotFound => Ok((127, format!("nie ma programu {}", argv[0]))),
+        Ok(Err(e)) => {
+            let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
+            Ok((126, format!("{}: {opis}", argv[0])))
         }
-        if status.is_some() && dane.is_some() {
-            break;
-        }
-        if limit.is_some_and(|l| start.elapsed() >= l) {
-            let _ = proces.kill();
-            let _ = proces.wait();
-            return Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas)));
-        }
-        if let Err(e) = przerwanie() {
-            let _ = proces.kill();
-            let _ = proces.wait();
-            return Err(Blad::bez_sciezki(e));
-        }
-        thread::sleep(Duration::from_millis(5));
+        Err(blad) => Err(blad),
     }
-    let kod = status.map_or(-1, kod_wyjscia);
-    Ok((kod, dekoduj(&dane.unwrap_or_default())))
+}
+
+fn ma_znacznik_tekstu(s: &str) -> bool {
+    let mut znaki = s.chars().peekable();
+    while let Some(z) = znaki.next() {
+        if z == ZNACZNIK_SURROGATU && znaki.peek().is_some_and(|d| ('\u{e000}'..='\u{e7ff}').contains(d)) {
+            return true;
+        }
+    }
+    false
 }
 
 fn ma_znacznik(v: &Value) -> bool {
     match v {
-        Value::String(s) => s.contains(ZNACZNIK_SURROGATU),
+        Value::String(s) => ma_znacznik_tekstu(s),
         Value::Array(a) => a.iter().any(ma_znacznik),
-        Value::Object(m) => m.keys().any(|k| k.contains(ZNACZNIK_SURROGATU)) || m.values().any(ma_znacznik),
+        Value::Object(m) => m.keys().any(|k| ma_znacznik_tekstu(k)) || m.values().any(ma_znacznik),
         _ => false,
     }
 }
 
-fn napis_json(s: &str, ascii: bool, out: &mut String) {
-    if !ascii && !s.contains(ZNACZNIK_SURROGATU) {
-        out.push_str(&serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned()));
-        return;
+fn hex4(b: &[u8]) -> Option<u32> {
+    if b.len() < 4 {
+        return None;
     }
-    out.push('"');
-    for kod in kody_z_napisu(s) {
-        match kod {
-            0x22 => out.push_str("\\\""),
-            0x5c => out.push_str("\\\\"),
-            0x08 => out.push_str("\\b"),
-            0x0c => out.push_str("\\f"),
-            0x0a => out.push_str("\\n"),
-            0x0d => out.push_str("\\r"),
-            0x09 => out.push_str("\\t"),
-            k if k < 0x20 => out.push_str(&format!("\\u{k:04x}")),
-            k if (0xd800..=0xdfff).contains(&k) => out.push_str(&format!("\\u{k:04x}")),
-            k if !ascii => out.push(char::from_u32(k).unwrap_or('\u{fffd}')),
-            k if k <= 0x7f => out.push(char::from_u32(k).unwrap_or('\u{fffd}')),
-            k if k <= 0xffff => out.push_str(&format!("\\u{k:04x}")),
-            k => {
-                let k = k - 0x10000;
-                out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xd800 + (k >> 10), 0xdc00 + (k & 0x3ff)));
-            }
-        }
+    let mut n = 0u32;
+    for &c in &b[..4] {
+        let d = match c {
+            b'0'..=b'9' => u32::from(c - b'0'),
+            b'a'..=b'f' => u32::from(c - b'a') + 10,
+            b'A'..=b'F' => u32::from(c - b'A') + 10,
+            _ => return None,
+        };
+        n = n * 16 + d;
     }
-    out.push('"');
+    Some(n)
 }
 
-fn dumps_json(v: &Value, ascii: bool, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(&n.to_string()),
-        Value::String(s) => napis_json(s, ascii, out),
-        Value::Array(lista) => {
-            out.push('[');
-            for (i, x) in lista.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                dumps_json(x, ascii, out);
+/// Samotny surrogat w wyjściu `dumps(..., ascii=true)` wraca jako `\udcXX` (jak `json.dumps(w)` w Pythonie).
+fn podmien_surrogaty_json(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 1 < b.len() {
+            if b[i + 1] == b'\\' {
+                out.push_str("\\\\");
+                i += 2;
+                continue;
             }
-            out.push(']');
-        }
-        Value::Object(mapa) => {
-            out.push('{');
-            for (i, (k, x)) in mapa.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                napis_json(k, ascii, out);
-                out.push_str(": ");
-                dumps_json(x, ascii, out);
+            if b[i + 1] == b'u'
+                && hex4(&b[i + 2..]) == Some(0xfffe)
+                && b.get(i + 6) == Some(&b'\\')
+                && b.get(i + 7) == Some(&b'u')
+                && let Some(dolny) = hex4(&b[i + 8..])
+                && (0xe000..=0xe7ff).contains(&dolny)
+            {
+                let kod = 0xd800 + (dolny - 0xe000);
+                out.push_str(&format!("\\u{kod:04x}"));
+                i += 12;
+                continue;
             }
-            out.push('}');
+            out.push('\\');
+            i += 1;
+            continue;
         }
+        let z = s[i..].chars().next().unwrap();
+        if z == '\u{7f}' {
+            out.push_str("\\u007f");
+        } else {
+            out.push(z);
+        }
+        i += z.len_utf8();
     }
+    out
 }
 
 /// `json.dumps(w, ensure_ascii=False) + "\n"`, z ucieczkami przy samotnym surrogacie.
 pub fn wiersz_json(w: &Value) -> String {
     let ascii = ma_znacznik(w);
-    let mut out = String::new();
-    dumps_json(w, ascii, &mut out);
+    let mut out = dumps(w, ascii, false, None);
+    if ascii {
+        out = podmien_surrogaty_json(&out);
+    }
     out.push('\n');
     out
 }
@@ -619,7 +539,7 @@ pub fn zapisz_liste(u: &Uklad, lista: &[Value]) -> Result<(), Blad> {
 }
 
 fn sprawdz_sekrety_wartosci(v: &Value, klucz: &str) -> Result<(), Blad> {
-    if !klucz.is_empty() && klucz_sekretem(klucz) {
+    if !klucz.is_empty() && sekret(klucz) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!(
@@ -720,7 +640,7 @@ fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", crate::manifest::typ_pythona(inne)),
+            format!("'{}' object is not subscriptable", typ_pythona(inne)),
         )),
     }
 }
@@ -730,7 +650,7 @@ fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
         Value::String(s) => Ok(s),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("expected str, got {}", crate::manifest::typ_pythona(inne)),
+            format!("expected str, got {}", typ_pythona(inne)),
         )),
     }
 }
@@ -749,7 +669,7 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
                 Value::String(s) => Ok(s.clone()),
                 inne => Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!("expected str, got {}", crate::manifest::typ_pythona(inne)),
+                    format!("expected str, got {}", typ_pythona(inne)),
                 )),
             })
             .collect(),
@@ -757,7 +677,7 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
         Value::Object(mapa) => Ok(mapa.keys().cloned().collect()),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", crate::manifest::typ_pythona(inne)),
+            format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
     }
 }
@@ -867,6 +787,7 @@ fn wzgledna_posix(p: &Path) -> String {
         .components()
         .filter_map(|c| match c {
             std::path::Component::Normal(os) => Some(tekst_z_os(os)),
+            std::path::Component::ParentDir => Some("..".to_owned()),
             _ => None,
         })
         .collect();
@@ -881,23 +802,17 @@ fn wzgledna_posix(p: &Path) -> String {
 pub fn wzgledne(gora: &Path, cel: &Path, dozwolone: &[String]) -> Result<Vec<String>, Blad> {
     let gora = system::pathlib(gora.as_os_str());
     let cel = system::pathlib(cel.as_os_str());
-    let przedrostek = if cel == gora {
-        ".".to_owned()
-    } else {
-        match cel.strip_prefix(&gora) {
-            Ok(rel) => wzgledna_posix(rel),
-            Err(_) => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!(
-                        "{} is not in the subpath of {}",
-                        system::repr_napisu(&tekst(&cel)),
-                        system::repr_napisu(&tekst(&gora))
-                    ),
-                ));
-            }
-        }
-    };
+    let rel = crate::fundament::sciezka::wzgledna(&cel, &gora).map_err(|_| {
+        Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!(
+                "{} is not in the subpath of {}",
+                system::repr_napisu(&tekst(&cel)),
+                system::repr_napisu(&tekst(&gora))
+            ),
+        )
+    })?;
+    let przedrostek = wzgledna_posix(&rel);
     Ok(dozwolone
         .iter()
         .map(|d| {
@@ -1342,7 +1257,7 @@ fn czas_iso() -> String {
                 tm.tm_hour,
                 tm.tm_min,
                 tm.tm_sec,
-                format_offset(tm.tm_gmtoff)
+                format_offset(tm.tm_gmtoff as i64)
             );
         }
         czas_iso_utc()
@@ -1398,57 +1313,36 @@ fn cywilny_z_epoki(sekundy: i64) -> (i64, i64, i64, i64, i64, i64) {
 
 #[cfg(windows)]
 fn lokalny_czas_windows() -> ((i64, i64, i64, i64, i64, i64), i64) {
-    let mut st = SystemTimeW::default();
-    let mut info = TimeZoneInformationW::default();
-    let offset_min;
-    // SAFETY: lokalne struktury mają poprawne typy i rozmiary wymagane przez funkcje systemowe.
-    unsafe {
-        win_kernel::GetLocalTime(&mut st);
-        let typ = win_kernel::GetTimeZoneInformation(&mut info);
-        let mut bias = i64::from(info.bias);
-        if typ == 2 {
-            bias += i64::from(info.daylight_bias);
-        }
-        offset_min = -bias;
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    use windows_sys::Win32::System::SystemServices::TIME_ZONE_ID_DAYLIGHT;
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    // SAFETY: zerowe struktury są poprawne przed wypełnieniem przez funkcje systemowe.
+    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: zerowa struktura strefy czasowej jest poprawna przed wypełnieniem.
+    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: obie funkcje wypełniają podane lokalne struktury.
+    let typ = unsafe {
+        GetLocalTime(&mut st);
+        GetTimeZoneInformation(&mut info)
+    };
+    let mut bias = i64::from(info.Bias);
+    if typ == TIME_ZONE_ID_DAYLIGHT {
+        bias += i64::from(info.DaylightBias);
+    } else {
+        bias += i64::from(info.StandardBias);
     }
     (
         (
-            i64::from(st.w_year),
-            i64::from(st.w_month),
-            i64::from(st.w_day),
-            i64::from(st.w_hour),
-            i64::from(st.w_minute),
-            i64::from(st.w_second),
+            i64::from(st.wYear),
+            i64::from(st.wMonth),
+            i64::from(st.wDay),
+            i64::from(st.wHour),
+            i64::from(st.wMinute),
+            i64::from(st.wSecond),
         ),
-        offset_min * 60,
+        -bias * 60,
     )
-}
-
-#[cfg(windows)]
-#[repr(C)]
-#[derive(Default)]
-struct SystemTimeW {
-    w_year: u16,
-    w_month: u16,
-    w_day_of_week: u16,
-    w_day: u16,
-    w_hour: u16,
-    w_minute: u16,
-    w_second: u16,
-    w_milliseconds: u16,
-}
-
-#[cfg(windows)]
-#[repr(C)]
-#[derive(Default)]
-struct TimeZoneInformationW {
-    bias: i32,
-    standard_name: [u16; 32],
-    standard_date: SystemTimeW,
-    standard_bias: i32,
-    daylight_name: [u16; 32],
-    daylight_date: SystemTimeW,
-    daylight_bias: i32,
 }
 
 #[cfg(windows)]
@@ -1467,8 +1361,6 @@ mod win_kernel {
             cel: *mut u16,
             dlugosc_celu: i32,
         ) -> i32;
-        pub fn GetLocalTime(st: *mut super::SystemTimeW);
-        pub fn GetTimeZoneInformation(info: *mut super::TimeZoneInformationW) -> u32;
     }
 }
 
@@ -1775,6 +1667,13 @@ mod testy {
         )
         .unwrap();
         assert_eq!(w["rodzaj"], "plik");
+        let czas = w["czas"].as_str().unwrap();
+        assert_eq!(czas.len(), 25, "{czas}");
+        assert_eq!(&czas[4..5], "-");
+        assert_eq!(&czas[7..8], "-");
+        assert_eq!(&czas[10..11], "T");
+        assert!(matches!(czas.as_bytes()[19], b'+' | b'-'));
+        assert_eq!(&czas[22..23], ":");
         assert_eq!(
             dopisz::<Blad>(
                 &u,
