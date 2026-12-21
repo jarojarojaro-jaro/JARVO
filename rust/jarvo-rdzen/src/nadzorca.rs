@@ -7009,7 +7009,9 @@ mod testy {
         ));
         assert!(waska.contains("  --restart USLUGA\n                  uruchom usługę\n"));
         let szeroka = pomoc_tekst(&glowne, 100);
-        assert!(szeroka.contains("restart po awarii, logi i stan dla `jarvo status`.\n"));
+        assert!(szeroka.contains(
+            "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i\nstan dla `jarvo status`.\n"
+        ));
         assert!(
             szeroka.contains(
                 "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)\n"
