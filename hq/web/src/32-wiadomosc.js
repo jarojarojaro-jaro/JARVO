@@ -139,13 +139,17 @@ const ZNACZNIK_TAK = "[[czeka-na-tak]]";
 // odpowiedzi; ta sama zamiana co wiedza/plugin/styl.py `bez_karty`: odmiana, czasownik -ła → -ło, kod w `…` bez zmian)
 const KARTA = { karta: "zadanie", karty: "zadania", "kartę": "zadanie", "kartą": "zadaniem", karcie: "zadaniu", kart: "zadań",
   kartom: "zadaniom", kartami: "zadaniami", kartach: "zadaniach" };
-const KARTA_RE = /(^|[^\p{L}`/.-])(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:\d{4}(?!\d)|graficzn|kredytow|płatnicz|debetow|SIM|pamięci|sieciow|przeglądark|telefon|NFC))(\s+\p{L}+ła(?![\p{L}]))?/giu;
+const KARTA_RE = /(^|[^\p{L}`/.-])(?:(\p{L}+a)(\s+))?(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:\d{4}(?!\d)|graficzn|kredytow|płatnicz|debetow|SIM|pamięci|sieciow|przeglądark|telefon|NFC))(\s+\p{L}+ła(?![\p{L}]))?/giu;
 const zJak = (wzor, s) => (wzor[0] === wzor[0].toUpperCase() ? s[0].toUpperCase() + s.slice(1) : s);
-// w wiadomości o płatności „karta” to karta płatnicza (21.12: „Nowa zadanie przeszło i drugie konto ma aktywny Pass”);
-// te same słowa co _PLATNOSC i _ROZMOWA_O_PLATNOSCI w styl.py
-const O_PLATNOSCI = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
-const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_PLATNOSCI.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
-  (_, przed, r, czas) => przed + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
+// przymiotnik przed „karta” (nowa → nowe), jak _PRZYMIOTNIK w styl.py
+const PRZYMIOTNIK = { ta: "to", ona: "ono", moja: "moje", twoja: "twoje", nasza: "nasze", jego: "jego" };
+const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
+  return r.toLowerCase() !== "karta" || !(PRZYMIOTNIK[m] || /(owa|na|ta|ja|ia)$/.test(m)) ? p : zJak(p, PRZYMIOTNIK[m] || m.slice(0, -1) + "e"); };
+// w wiadomości o płatności „karta” to karta płatnicza, a w wiadomości o sprzęcie karta graficzna (22.12: „Do środka zadania”);
+// te same słowa co _PLATNOSC, _ROZMOWA_O_PLATNOSCI i _ROZMOWA_O_SPRZECIE w styl.py
+const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
+const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
+  (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
 // „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
 const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
   ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);

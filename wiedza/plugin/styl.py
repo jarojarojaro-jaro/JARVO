@@ -78,6 +78,8 @@ _GRANICA_FRAZY = re.compile(r"(?<=[!?;|.,])(?!\d)")    # przecinek w kwocie 23,7
 # jest o płatności, „karta” zostaje, a zmienia się tylko we frazie, która wprost mówi o zadaniu z listy
 _ROZMOWA_O_PLATNOSCI = re.compile(r"\b(?:cv[vc]|3-?d ?secure|3ds|bank\w*|zapła[tc]\w*|zakup\w*|kup(?:i[łćl]\w*|ion\w*|uj\w*)?|"
                                   r"sklep\w*|transakcj\w*|obciąż\w*|declin\w*|wydawc\w*|stripe|checkout|blik)\b", re.I)
+# tak samo rozmowa o karcie graficznej (22.12: „Do środka karty” wyszło jako „Do środka zadania”)
+_ROZMOWA_O_SPRZECIE = re.compile(r"\b(?:graficzn\w*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)\b", re.I)
 _FRAZA_O_ZADANIU = re.compile(r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b", re.I)
 
 
@@ -103,7 +105,7 @@ def bez_karty(tekst: str) -> str:
     if not tekst or not re.search(r"(?i)\bkar(t|ci)", tekst):
         return tekst
     wyjscie, w_kodzie = [], False
-    o_platnosci = bool(_ROZMOWA_O_PLATNOSCI.search(tekst) or _PLATNOSC.search(tekst))
+    o_innej = bool(_ROZMOWA_O_PLATNOSCI.search(tekst) or _PLATNOSC.search(tekst) or _ROZMOWA_O_SPRZECIE.search(tekst))
     for w in tekst.split("\n"):
         if w.lstrip().startswith("```"):
             w_kodzie = not w_kodzie
@@ -115,7 +117,7 @@ def bez_karty(tekst: str) -> str:
         czesci = _KOD.split(w)
         for i in range(0, len(czesci), 2):
             fragment = czesci[i]
-            if o_platnosci:
+            if o_innej:
                 czesci[i] = "".join(_SLOWO_KARTA.sub(_karta, f) if _FRAZA_O_ZADANIU.search(f) and not _PLATNOSC.search(f)
                                     else f for f in _GRANICA_FRAZY.split(fragment))
             else:
