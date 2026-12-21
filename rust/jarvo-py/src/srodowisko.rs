@@ -272,10 +272,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     for (zmienna, katalog) in rdzen::MODELE {
         modele.set_item(zmienna, katalog)?;
     }
-    let env_buildu = Path::new(rdzen::ENV_BUILDU[0]).join(rdzen::ENV_BUILDU[1]);
+    let plik_buildu = Path::new(rdzen::ENV_BUILDU[0]).join(rdzen::ENV_BUILDU[1]);
     let staly_kod = Path::new(rdzen::STALY_KOD[0]).join(rdzen::STALY_KOD[1]);
     let staly_venv = Path::new(rdzen::STALY_VENV[0]).join(rdzen::STALY_VENV[1]);
-    m.add("ENV_BUILDU", sciezka_py(py, &env_buildu)?)?;
+    m.add("ENV_BUILDU", sciezka_py(py, &plik_buildu)?)?;
     m.add("STALY_KOD", sciezka_py(py, &staly_kod)?)?;
     m.add("STALY_VENV", sciezka_py(py, &staly_venv)?)?;
     m.add("SEKRET", sekret)?;
