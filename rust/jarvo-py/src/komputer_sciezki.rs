@@ -202,7 +202,10 @@ fn przygotuj_generator_napisow(py: Python<'_>) -> PyResult<()> {
     ))?;
     let lokalne = PyDict::new(py);
     builtins.getattr("exec")?.call1((kod, lokalne.clone()))?;
-    let funkcja = lokalne.get_item("_generator_napisow")?.unbind();
+    let funkcja = lokalne
+        .get_item("_generator_napisow")?
+        .ok_or_else(|| PyRuntimeError::new_err("brak _generator_napisow"))?
+        .unbind();
     let _ = GEN_NAPISY.set(py, funkcja);
     Ok(())
 }
@@ -434,8 +437,8 @@ fn _wypelnij_napis(
 
 /// Krok ze znacznikami zastąpionymi wartościami (w adresie zakodowanymi); BrakParametru bez wartości.
 #[pyfunction]
-#[pyo3(signature = (krok, wartosci, tajne=domyslne_tajne(), zostaw_tajne=false))]
-fn wypelnij<'py>(
+#[pyo3(name = "wypelnij", signature = (krok, wartosci, tajne=domyslne_tajne(), zostaw_tajne=false))]
+fn wypelnij_krok<'py>(
     py: Python<'py>,
     krok: &Bound<'py, PyAny>,
     wartosci: &Bound<'py, PyAny>,
@@ -672,7 +675,9 @@ fn dodaj_brak_parametru(py: Python<'_>) -> PyResult<()> {
     ))?;
     let lokalne = PyDict::new(py);
     builtins.getattr("exec")?.call1((kod, lokalne.clone()))?;
-    let init = lokalne.get_item("__init__")?;
+    let init = lokalne
+        .get_item("__init__")?
+        .ok_or_else(|| PyRuntimeError::new_err("brak __init__"))?;
     typ.setattr("__init__", init)?;
     Ok(())
 }
@@ -757,7 +762,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_zastap, m)?)?;
     m.add_function(wrap_pyfunction!(szablon, m)?)?;
     m.add_function(wrap_pyfunction!(_wypelnij_napis, m)?)?;
-    m.add_function(wrap_pyfunction!(wypelnij, m)?)?;
+    m.add_function(wrap_pyfunction!(wypelnij_krok, m)?)?;
     m.add_function(wrap_pyfunction!(znaczniki, m)?)?;
     m.add_function(wrap_pyfunction!(opis_kroku, m)?)?;
     m.add_function(wrap_pyfunction!(odcinek, m)?)?;
