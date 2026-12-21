@@ -3501,8 +3501,7 @@ fn _inst_inicjuj(
     platforma: Option<&str>,
 ) -> PyResult<()> {
     let app = sciezka_z(app)?;
-    let app = system::abspath(app.as_os_str())
-        .map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
     let app = system::pathlib(app.as_os_str());
     let app_py = sciezka_py(py, &app)?;
     slf.setattr("u", Bound::clone(u))?;

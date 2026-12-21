@@ -3497,11 +3497,7 @@ pub fn potrzebne_miejsce(
     if !commit.is_empty() {
         let checkout = swiat.hermes_katalog_checkoutu(u, &commit)?;
         let jest = !wszystko
-            && pobierz(
-                &wczytaj_json(&checkout.join(srodowisko::ZNACZNIK_HERMESA)),
-                "commit",
-            )
-            .and_then(Value::as_str)
+            && pobierz(&wczytaj_json(&checkout.join(srodowisko::ZNACZNIK_HERMESA)), "commit").and_then(Value::as_str)
                 == Some(commit.as_str());
         if !jest {
             let checkout_mb = wartosc_mb(&HERMES_MB, "checkout") * MB;
@@ -3529,8 +3525,7 @@ pub fn potrzebne_miejsce(
             }
         }
         let znacznik_web = swiat.hermes_znacznik_web_staly()?;
-        let jest_web = pobierz(&wczytaj_json(&checkout.join(&znacznik_web)), "commit")
-            .and_then(Value::as_str)
+        let jest_web = pobierz(&wczytaj_json(&checkout.join(&znacznik_web)), "commit").and_then(Value::as_str)
             == Some(commit.as_str());
         if !jest || !jest_web {
             let nm = wartosc_mb(&HERMES_MB, "node_modules") * MB;

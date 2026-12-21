@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
+use jarvo_rdzen::fundament::json::tekst_pythona;
 use jarvo_rdzen::instalator::*;
-use jarvo_rdzen::manifest::tekst_pythona;
 use jarvo_rdzen::sciezki::Uklad;
 use serde_json::{Value, json};
 
@@ -1251,7 +1251,7 @@ fn uruchom_captured_utf8_nowe_linie_i_drzewo() {
     let start = std::time::Instant::now();
     let blad = uruchom_polecenie(&drzewo, 0.1, &mut || Ok(())).unwrap_err();
     assert!(matches!(blad, BladI::TimeoutProcesu { .. }));
-    assert!(start.elapsed() < std::time::Duration::from_secs(3.0));
+    assert!(start.elapsed() < std::time::Duration::from_secs(3));
 }
 
 #[test]
