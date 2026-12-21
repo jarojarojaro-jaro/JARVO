@@ -141,8 +141,9 @@ CZAS_STOPU = 120.0              # drenaż bramy i zatrzymanie panelu; dłużej, 
 PATH_RC = ('case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac  '
            "# polecenie jarvo (usunie je jarvo uninstall)")
 # korzeń to osobny katalog Jarva: chron obejmuje całe drzewo, więc katalogu z cudzymi plikami nie ruszamy
+# `migracja` to katalog kopii po przeniesieniu starej instalacji: zostaje dozwolony, żeby aktualizacja go nie odrzucała
 # `nakladka` to klon prywatnego repo agentów (sciezki.Uklad.nakladka_domyslna): bez niej pierwsze `jarvo update` z nakładką odmawiało (15.11)
-W_KORZENIU = frozenset({"program", "dane", "stan", "logi", "cache", "build", "bin", "nakladka",
+W_KORZENIU = frozenset({"program", "dane", "stan", "logi", "cache", "build", "bin", "migracja", "nakladka",
                         "desktop.ini", "thumbs.db", ".ds_store"})
 PRZYKLAD_KORZENIA = "D:\\Jarvo" if WINDOWS else "~/jarvo-natywnie"
 # zmienne instalacji w <stan>/ustawienia.json: polecenie jarvo bierze je, gdy nie ma ich w otoczeniu, bo zadanie
