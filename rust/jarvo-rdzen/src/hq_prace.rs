@@ -2,14 +2,16 @@
 //! `praca.json` i zapis atomowy. Baza kanbana czytana jest tylko do odczytu (SQLite), a błędy bazy dają pustą
 //! listę kart, jak w module Pythona.
 
+use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
 use crate::blad::Blad;
 use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
+use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib as rodzic, z_nazwa};
 use crate::fundament::{sen_z_przerwaniem, sprawdz_przerwanie, sqlite};
 use crate::przenosne;
 use crate::system;
@@ -157,31 +159,82 @@ pub fn praca(
     StanPracy { aktywne: n, opis, at }
 }
 
-/// Zapis atomowy (plik tymczasowy obok i rename), JSON jak `json.dumps(dict(dane), ensure_ascii=False)`:
-/// kolejność kluczy, Unicode bez ucieczek i separatory `, ` / `: `, bez końcowego `\n`. Próby podmiany `proby`
-/// z odstępem 50 ms na Windows, gdy plik trzyma inny proces. Czekanie między próbami sprawdza `przerwanie`,
-/// więc Ctrl+C daje KeyboardInterrupt.
-pub fn zapisz(
-    sciezka: &Path,
+/// `Path.mkdir(parents=True, exist_ok=True)`: tworzy brakujące katalogi; istniejący katalog to nie błąd.
+fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
+    match fs::create_dir(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let wyzej = rodzic(p);
+            if wyzej == p {
+                return Err(Blad::systemu(e, p));
+            }
+            utworz_katalogi(&wyzej)?;
+            match fs::create_dir(p) {
+                Err(e) if !p.is_dir() => Err(Blad::systemu(e, p)),
+                _ => Ok(()),
+            }
+        }
+        Err(_) if p.is_dir() => Ok(()),
+        Err(e) => Err(Blad::systemu(e, p)),
+    }
+}
+
+/// Przygotowanie zapisu `praca.json`: znormalizowana ścieżka celu, utworzony katalog nadrzędny i ścieżka pliku
+/// tymczasowego `.<nazwa>.<pid>.tmp`. Robione przed konwersją `dane`, jak w oryginalnym `zapisz`.
+#[derive(Debug)]
+pub struct Przygotowanie {
+    sciezka: PathBuf,
+    tmp: PathBuf,
+}
+
+/// Normalizuje ścieżkę, tworzy katalog nadrzędny i ustala nazwę pliku tymczasowego `.<nazwa>.<pid>.tmp`.
+pub fn przygotuj(sciezka: &Path) -> Result<Przygotowanie, Blad> {
+    let sciezka = system::pathlib(sciezka.as_os_str());
+    utworz_katalogi(&rodzic(&sciezka))?;
+    let nazwa = format!(".{}.{}.tmp", nazwa_path(&sciezka), std::process::id());
+    let tmp = z_nazwa(&sciezka, &nazwa)?;
+    Ok(Przygotowanie { sciezka, tmp })
+}
+
+/// Zapisuje `dane` jako JSON do przygotowanego pliku tymczasowego i podmienia cel przez `przenosne::zamien`.
+/// Plik tymczasowy ma prawa z `std::fs::write` (0666 ograniczone maską użytkownika) i zostaje przy błędzie
+/// podmiany albo zerze prób. Na Windows ponawia podmianę po 50 ms przy odmowie dostępu, przerywalnie sygnałem.
+pub fn zapisz_przygotowane(
+    przygotowanie: &Przygotowanie,
     dane: &Value,
     proby: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
     let tekst = dumps(dane, false, false, None);
+    fs::write(&przygotowanie.tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &przygotowanie.tmp))?;
     for proba in 0..proby {
         sprawdz_przerwanie(przerwanie)?;
-        match przenosne::zapisz_atomowo(sciezka, tekst.as_bytes(), Some(0o644), 1) {
+        match przenosne::zamien(&przygotowanie.tmp, &przygotowanie.sciezka) {
             Ok(()) => return Ok(()),
-            Err(blad) => {
-                let odmowa = blad.zrodlo_systemu().is_some_and(system::odmowa_dostepu);
-                if !odmowa || !przenosne::WINDOWS || proba == proby - 1 {
-                    return Err(blad);
+            Err(e) => {
+                if !system::odmowa_dostepu(&e) || !przenosne::WINDOWS || proba == proby - 1 {
+                    return Err(Blad::systemu2(e, &przygotowanie.tmp, &przygotowanie.sciezka));
                 }
                 sen_z_przerwaniem(ODSTEP_PROBY_S, przerwanie)?;
             }
         }
     }
     Ok(())
+}
+
+/// Zapis atomowy (plik tymczasowy obok i rename), JSON jak `json.dumps(dict(dane), ensure_ascii=False)`:
+/// kolejność kluczy, Unicode bez ucieczek i separatory `, ` / `: `, bez końcowego `\n`. Tworzy katalog nadrzędny
+/// przed konwersją, plik tymczasowy `.<nazwa>.<pid>.tmp` ma tryb z `std::fs::write` (0666 ograniczone maską)
+/// i zostaje przy błędzie podmiany albo `proby = 0`. Próby podmiany `proby` z odstępem 50 ms na Windows, gdy plik
+/// trzyma inny proces; czekanie sprawdza `przerwanie`, więc Ctrl+C daje KeyboardInterrupt.
+pub fn zapisz(
+    sciezka: &Path,
+    dane: &Value,
+    proby: i64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
+    let przygotowanie = przygotuj(sciezka)?;
+    zapisz_przygotowane(&przygotowanie, dane, proby, przerwanie)
 }
 
 #[cfg(test)]
@@ -330,11 +383,34 @@ mod testy {
             .map(|w| w.unwrap().file_name().into_string().unwrap())
             .collect();
         assert_eq!(nazwy, vec!["praca.json"]);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&cel).unwrap().permissions().mode() & 0o777, 0o644);
-        }
+    }
+
+    #[test]
+    fn przygotuj_tworzy_katalog_przed_konwersja() {
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("stan").join("praca.json");
+        let przygotowanie = przygotuj(&cel).unwrap();
+        assert!(cel.parent().unwrap().is_dir());
+        let tmp = cel
+            .parent()
+            .unwrap()
+            .join(format!(".praca.json.{}.tmp", std::process::id()));
+        assert_eq!(przygotowanie.tmp, tmp);
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn zapisz_proby_zero_zostawia_plik_tymczasowy() {
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("stan").join("praca.json");
+        zapisz(&cel, &json!({"a": 2}), 0, &mut || Ok(())).unwrap();
+        assert!(!cel.exists());
+        let tmp = cel
+            .parent()
+            .unwrap()
+            .join(format!(".praca.json.{}.tmp", std::process::id()));
+        assert_eq!(fs::read_to_string(&tmp).unwrap(), "{\"a\": 2}");
+        assert_eq!(fs::read_dir(cel.parent().unwrap()).unwrap().count(), 1);
     }
 
     #[test]
@@ -350,13 +426,51 @@ mod testy {
         );
         assert_eq!(fs::read_to_string(&cel).unwrap(), "stare");
 
-        zapisz(&cel, &json!({"a": 2}), 0, &mut || Ok(())).unwrap();
-        assert_eq!(fs::read_to_string(&cel).unwrap(), "stare");
-
         let plik = t.sciezka().join("plik");
         fs::write(&plik, "x").unwrap();
         let cel_w_pliku = plik.join("praca.json");
         assert!(zapisz(&cel_w_pliku, &json!({"a": 1}), 1, &mut || Ok(())).is_err());
         assert_eq!(fs::read_to_string(&plik).unwrap(), "x");
+
+        let katalog = t.sciezka().join("katalog");
+        fs::create_dir(&katalog).unwrap();
+        let tmp = t
+            .sciezka()
+            .join(format!(".katalog.{}.tmp", std::process::id()));
+        assert!(zapisz(&katalog, &json!({"a": 3}), 1, &mut || Ok(())).is_err());
+        assert!(katalog.is_dir());
+        assert_eq!(fs::read_to_string(&tmp).unwrap(), "{\"a\": 3}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zapisz_prawa_z_umask_077_w_osobnym_procesie() {
+        use std::os::unix::fs::PermissionsExt;
+        const NAZWA: &str = "hq_prace::testy::zapisz_prawa_z_umask_077_w_osobnym_procesie";
+        const ZMIENNA: &str = "JARVO_HQ_PRACE_TEST_UMASK";
+        if let Some(cel) = std::env::var_os(ZMIENNA) {
+            // SAFETY: zmieniamy maskę tylko w procesie potomnym testu, nie w procesie testowym.
+            unsafe {
+                libc::umask(0o077);
+            }
+            let cel = PathBuf::from(cel);
+            zapisz(&cel, &json!({"aktywne": 1}), 1, &mut || Ok(())).unwrap();
+            assert_eq!(fs::metadata(&cel).unwrap().permissions().mode() & 0o777, 0o600);
+            return;
+        }
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("state").join("praca.json");
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", NAZWA])
+            .env(ZMIENNA, &cel)
+            .output()
+            .unwrap();
+        assert!(
+            wynik.status.success(),
+            "test potomny nie przeszedł\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&wynik.stdout),
+            String::from_utf8_lossy(&wynik.stderr)
+        );
+        assert_eq!(fs::metadata(&cel).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
