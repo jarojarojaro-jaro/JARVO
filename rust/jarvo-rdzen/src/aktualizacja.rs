@@ -220,7 +220,7 @@ pub trait Zaplecze {
         argv: &[String],
         env: &Map<String, Value>,
         cwd: &Path,
-        log: &mut LogFn<'_>,
+        log: Option<&WspolneRef>,
         czas: f64,
     ) -> Result<i32, BladAkt>;
     fn przechwyc(
@@ -337,7 +337,7 @@ pub trait Zaleznosci {
         &mut self,
         u: &Uklad,
         ot: &dyn Otoczenie,
-        log: &mut LogFn<'_>,
+        log: Option<&WspolneRef>,
     ) -> Result<(), BladAkt>;
     fn wpisy_zmian_hosta(&mut self, u: &Uklad) -> Result<Vec<Value>, BladAkt>;
     fn rada_instalacji(&mut self) -> Result<String, BladAkt>;
@@ -348,7 +348,7 @@ pub trait Zaleznosci {
         u: &Uklad,
         ot: &dyn Otoczenie,
     ) -> Result<Option<i32>, BladAkt>;
-    fn rozpakuj(&mut self, archiwum: &Path, cel: &Path) -> Result<(), Wywolanie>;
+    fn rozpakuj(&mut self, archiwum: &Path, cel: &Path) -> Result<(), BladAkt>;
     fn venvy_katalog(&mut self) -> Result<String, BladAkt>;
     fn venvy_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAkt>;
     fn usun_drzewo(&mut self, p: &Path, bledy: &mut Vec<String>) -> bool;
@@ -385,7 +385,7 @@ pub trait Zaleznosci {
         &mut self,
         u: &Uklad,
         z: &mut dyn Zaplecze,
-        log: &mut LogFn<'_>,
+        log: Option<&WspolneRef>,
         app: Option<&Path>,
         dom: Option<&Path>,
         przerwanie: &mut Przerwanie<'_>,
@@ -398,7 +398,7 @@ pub trait Zaleznosci {
     fn sprawdz_dla_panelu_global(
         &mut self,
         u: &Uklad,
-        ot: &dyn Otoczenie,
+        ot: &mut dyn Otoczenie,
         magazyn: &mut MagazynFn<'_>,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<Value, BladAkt>;
@@ -787,7 +787,8 @@ fn normcase_abspath(s: &str) -> Option<String> {
     Some(system::normcase(p.as_os_str()).to_string_lossy().into_owned())
 }
 
-fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
+/// `_w_uzyciu`: czy katalog albo cos w nim jest w biezacej instalacji.
+pub fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
     let Some(klucz) = normcase_abspath(&tekst_sciezki(k)) else {
         return false;
     };
@@ -796,7 +797,8 @@ fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
     zostaja.contains(&klucz) || zostaja.iter().any(|z| z.starts_with(&prefiks))
 }
 
-fn sciezki_w(dane: &Value) -> HashSet<String> {
+/// `_sciezki_w`: wszystkie bezwzgledne sciezki z wartosci.
+pub fn sciezki_w(dane: &Value) -> HashSet<String> {
     let mut wynik = HashSet::new();
     fn zbierz(dane: &Value, wynik: &mut HashSet<String>) {
         match dane {
@@ -823,7 +825,8 @@ fn sciezki_w(dane: &Value) -> HashSet<String> {
     wynik
 }
 
-fn katalogi_w(katalog: &Path) -> Vec<PathBuf> {
+/// `_katalogi_w`: podkatalogi bez dowiazan i junction.
+pub fn katalogi_w(katalog: &Path) -> Vec<PathBuf> {
     let Ok(wpisy) = fs::read_dir(katalog) else {
         return Vec::new();
     };
@@ -1243,11 +1246,12 @@ pub fn magazyn_windows() -> Option<String> {
         // SAFETY: wsk pochodzi z CredReadW.
         unsafe { CredFree(wsk.cast()) };
         if dane.len() % 2 == 0 && dane.contains(&0) {
-            if let Ok(tekst) = String::from_utf16_lossy(&dane.chunks(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect::<Vec<_>>())
-                .parse::<String>()
-            {
-                return Some(tekst);
-            }
+            return Some(String::from_utf16_lossy(
+                &dane
+                    .chunks(2)
+                    .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                    .collect::<Vec<_>>(),
+            ));
         }
         Some(String::from_utf8_lossy(&dane).into_owned())
     }
@@ -1811,7 +1815,7 @@ pub fn pobierz_kod(
                         usun_plik_cicho(&archiwum);
                         break;
                     }
-                    Err(w) if w.archivum => {
+                    Err(BladAkt::Wywolanie(w)) if w.archivum => {
                         let mut bledy = Vec::new();
                         ctx.d.usun_drzewo(&nowy, &mut bledy);
                         usun_plik_cicho(&archiwum);
@@ -1827,9 +1831,9 @@ pub fn pobierz_kod(
                             "    archiwum uszkodzone ({opis}): pobieram jeszcze raz"
                         ))?;
                     }
-                    Err(w) => {
+                    Err(e) => {
                         usun_plik_cicho(&archiwum);
-                        return Err(BladAkt::Wywolanie(w));
+                        return Err(e);
                     }
                 }
             }
@@ -2064,7 +2068,7 @@ pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
             && nazwa.as_bytes()[16] == b'-'
             && nazwa[..16].chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z));
         let znany = szesnastka && znane.contains(&nazwa[..16]);
-        let archiwum = nazwa.len() == 57
+        let archiwum = nazwa.len() == 53
             && nazwa.starts_with("jarvo-")
             && nazwa.ends_with(".tar.gz")
             && nazwa[6..46].chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z));
@@ -2590,7 +2594,8 @@ pub fn sprzataj(
     Ok(Value::Object(wynik))
 }
 
-fn przez_stala(
+/// `_przez_stala`: procesy ze stala sciezka w programie albo wierszu polecenia.
+pub fn przez_stala(
     ctx: &mut Kontekst<'_>,
     link: &Path,
     lista: &[Proces],
@@ -3667,9 +3672,8 @@ pub fn przebieg_awaryjnie(
         let u = p.u.clone();
         let stan = z_d(ctx, |d, _| d.stan_serwisu(&u, ot))?;
         if stan.is_none() {
-            let wsp = Rc::clone(&p.wspolne);
-            let mut log = |tekst: &str| podlog_przebiegu(&wsp, tekst);
-            let wynik = z_d(ctx, |d, pr| d.uruchom_serwis(&u, ot, &mut log))?;
+            let wsp = p.wspolne.clone();
+            let wynik = z_d(ctx, |d, pr| d.uruchom_serwis(&u, ot, Some(&wsp)))?;
             let _ = wynik;
         }
     }
@@ -3684,9 +3688,8 @@ pub fn przebieg_sprzatanie(
     app: Option<&Path>,
 ) -> Result<(), BladAkt> {
     let u = p.u.clone();
-    let wsp = Rc::clone(&p.wspolne);
-    let mut log = |tekst: &str| podlog_przebiegu(&wsp, tekst);
-    let wynik = z_d(ctx, |d, pr| d.sprzataj_global(&u, z, &mut log, app, None, pr));
+    let wsp = p.wspolne.clone();
+    let wynik = z_d(ctx, |d, pr| d.sprzataj_global(&u, z, Some(&wsp), app, None, pr));
     match wynik {
         Ok(wynik) => {
             p.wynik.insert("sprzatanie".into(), wynik.clone());
@@ -3837,9 +3840,7 @@ pub fn przebieg_instalator(
     argumenty.extend(opcje.iter().cloned());
     let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
     let env_pod = przebieg_env(ctx, ot, p)?;
-    let wsp = Rc::clone(&p.wspolne);
-    let mut log = |tekst: &str| podlog_przebiegu(&wsp, tekst);
-    let wynik = z.strumien(&argv, &env_pod, app, &mut log, czas);
+    let wynik = z.strumien(&argv, &env_pod, app, Some(&p.wspolne), czas);
     let kod = match wynik {
         Ok(k) => k,
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
@@ -3884,9 +3885,7 @@ pub fn przebieg_rdzen(
         tekst_sciezki(skrypt),
         "zapewnij".to_owned(),
     ];
-    let wsp = Rc::clone(&p.wspolne);
-    let mut log = |tekst: &str| podlog_przebiegu(&wsp, tekst);
-    match z.strumien(&argv, &env, app, &mut log, CZAS_RDZENIA) {
+    match z.strumien(&argv, &env, app, Some(&p.wspolne), CZAS_RDZENIA) {
         Ok(k) => Ok(k),
         Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
         Err(e) if czy_oserror(&e) => {
@@ -4704,28 +4703,27 @@ pub fn bezpiecznie(
     }
 }
 
-/// `aktualizuj`: `jarvo update` z blokada i raportem.
-pub fn aktualizuj(
+/// Uklad instalacji po `odinstalowanie.uklad_instalacji` i `instalator.bezwzgledny`.
+pub fn przygotuj_uklad(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     ot: &mut dyn Otoczenie,
-    z: &mut dyn Zaplecze,
-    opcje: &OpcjeAktualizacji<'_>,
-    log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
-    magazyn: Option<Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>>,
-) -> Result<(i32, Value), BladAkt> {
+) -> Result<Uklad, BladAkt> {
     let env = ot.env()?;
     let u1 = z_d(ctx, |d, _| d.uklad_instalacji(u, &env))?;
-    let u = z_d(ctx, |d, _| d.bezwzgledny(&u1))?;
-    let p_opcje = OpcjePrzebiegu {
-        ref_jawny: opcje.r#ref.map(str::to_owned),
-        tylko_sprawdz: opcje.tylko_sprawdz,
-        mimo_kart: opcje.mimo_kart,
-        po_kartach: opcje.po_kartach,
-    };
-    let mut p = przebieg_nowy(ctx.d, u.clone(), log, magazyn, p_opcje)?;
+    z_d(ctx, |d, _| d.bezwzgledny(&u1))
+}
+
+/// Przebieg `jarvo update` z blokada, katalogiem biezacym i raportem.
+pub fn aktualizuj_stan(
+    p: &mut Przebieg,
+    ctx: &mut Kontekst<'_>,
+    ot: &mut dyn Otoczenie,
+    z: &mut dyn Zaplecze,
+) -> Result<(i32, Value), BladAkt> {
+    let u = p.u.clone();
     if !u.stan.is_dir() {
-        let kod = bezpiecznie(&mut p, ctx, ot, z)?;
+        let kod = bezpiecznie(p, ctx, ot, z)?;
         return Ok((kod, Value::Object(p.wynik.clone())));
     }
     let zamek = Zamek::new(&zamek_sciezka(&u), false);
@@ -4743,7 +4741,7 @@ pub fn aktualizuj(
             Err(e) if zajety(&e) => {
                 if proba == 5 {
                     let kod = przebieg_koniec(
-                        &mut p,
+                        p,
                         ctx,
                         "trwa",
                         "Aktualizacja już trwa (z panelu albo z innego okna): poczekaj na jej koniec \
@@ -4761,7 +4759,7 @@ pub fn aktualizuj(
     }
     let stary_katalog = std::env::current_dir().ok();
     let zmieniony = std::env::set_current_dir(&u.root).is_ok();
-    let wynik = bezpiecznie(&mut p, ctx, ot, z);
+    let wynik = bezpiecznie(p, ctx, ot, z);
     if zmieniony {
         if let Some(stary) = stary_katalog {
             let _ = std::env::set_current_dir(stary);
@@ -4772,6 +4770,27 @@ pub fn aktualizuj(
     }
     let kod = wynik?;
     Ok((kod, Value::Object(p.wynik.clone())))
+}
+
+/// `aktualizuj`: `jarvo update` z blokada i raportem.
+pub fn aktualizuj(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    ot: &mut dyn Otoczenie,
+    z: &mut dyn Zaplecze,
+    opcje: &OpcjeAktualizacji<'_>,
+    log: Box<dyn FnMut(&str) -> Result<(), BladAkt>>,
+    magazyn: Option<Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>>,
+) -> Result<(i32, Value), BladAkt> {
+    let u = przygotuj_uklad(ctx, u, ot)?;
+    let p_opcje = OpcjePrzebiegu {
+        ref_jawny: opcje.r#ref.map(str::to_owned),
+        tylko_sprawdz: opcje.tylko_sprawdz,
+        mimo_kart: opcje.mimo_kart,
+        po_kartach: opcje.po_kartach,
+    };
+    let mut p = przebieg_nowy(ctx.d, u, log, magazyn, p_opcje)?;
+    aktualizuj_stan(&mut p, ctx, ot, z)
 }
 
 /// `trwa`: czy dziala aktualizacja tej instalacji (blokada zajeta).
@@ -5353,4 +5372,1423 @@ pub fn sygnaly_konca_plan(
         }
     }
     wynik
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+    use serde_json::json;
+    use std::collections::VecDeque;
+
+    struct TestO {
+        env: Map<String, Value>,
+        zegar: f64,
+        czekaj: Vec<f64>,
+        uruchomienia: Vec<(Vec<String>, Map<String, Value>, PathBuf)>,
+        pid: Option<i32>,
+        przerwij_czekaj: bool,
+    }
+
+    impl TestO {
+        fn nowe() -> Self {
+            TestO {
+                env: Map::new(),
+                zegar: 0.0,
+                czekaj: Vec::new(),
+                uruchomienia: Vec::new(),
+                pid: Some(4242),
+                przerwij_czekaj: false,
+            }
+        }
+    }
+
+    impl Otoczenie for TestO {
+        fn env(&self) -> Result<Map<String, Value>, BladAkt> {
+            Ok(self.env.clone())
+        }
+        fn zegar(&mut self) -> Result<f64, BladAkt> {
+            Ok(self.zegar)
+        }
+        fn czekaj(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
+            self.czekaj.push(sekundy);
+            if self.przerwij_czekaj {
+                return Err(BladAkt::Przerwanie);
+            }
+            przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+            Ok(())
+        }
+        fn uruchom_w_tle(
+            &mut self,
+            argv: &[String],
+            env: &Map<String, Value>,
+            log: &Path,
+        ) -> Result<Option<i32>, BladAkt> {
+            self.uruchomienia
+                .push((argv.to_vec(), env.clone(), log.to_path_buf()));
+            Ok(self.pid)
+        }
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    struct TestZ {
+        procesy: Vec<Proces>,
+        wykonaj: (i32, String),
+        strumien: VecDeque<Result<i32, BladAkt>>,
+        strumien_wywolania: Vec<Vec<String>>,
+        przechwyc: VecDeque<Result<(i32, String), BladAkt>>,
+        przechwyc_wywolania: Vec<Vec<String>>,
+        sesja: Option<i64>,
+        pid: i32,
+        przelacz: Option<(PathBuf, PathBuf)>,
+    }
+
+    impl TestZ {
+        fn nowe() -> Self {
+            TestZ {
+                procesy: Vec::new(),
+                wykonaj: (1, String::new()),
+                strumien: VecDeque::new(),
+                strumien_wywolania: Vec::new(),
+                przechwyc: VecDeque::new(),
+                przechwyc_wywolania: Vec::new(),
+                sesja: None,
+                pid: 100,
+                przelacz: None,
+            }
+        }
+    }
+
+    impl Zaplecze for TestZ {
+        fn procesy(&mut self) -> Result<Vec<Proces>, BladAkt> {
+            Ok(self.procesy.clone())
+        }
+        fn wykonaj(&mut self, argv: &[String]) -> Result<(i32, String), BladAkt> {
+            self.przechwyc_wywolania.push(argv.to_vec());
+            Ok(self.wykonaj.clone())
+        }
+        fn strumien(
+            &mut self,
+            argv: &[String],
+            _env: &Map<String, Value>,
+            _cwd: &Path,
+            _log: Option<&WspolneRef>,
+            _czas: f64,
+        ) -> Result<i32, BladAkt> {
+            self.strumien_wywolania.push(argv.to_vec());
+            if let Some((current, nowa)) = self.przelacz.take() {
+                let mut dane = srodowisko::wczytaj_json(&current);
+                if let Value::Object(mapa) = &mut dane {
+                    mapa.insert("app".into(), Value::String(tekst_sciezki(&nowa)));
+                    mapa.insert(
+                        "wersja".into(),
+                        Value::String(
+                            nowa.file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        ),
+                    );
+                }
+                let tekst = format!("{}\n", json_dumps(&dane, None, false));
+                let _ = fs::write(&current, tekst);
+            }
+            self.strumien.pop_front().unwrap_or(Ok(0))
+        }
+        fn przechwyc(
+            &mut self,
+            argv: &[String],
+            _env: &Map<String, Value>,
+            _cwd: &Path,
+            _czas: f64,
+        ) -> Result<(i32, String), BladAkt> {
+            self.przechwyc_wywolania.push(argv.to_vec());
+            self.przechwyc.pop_front().unwrap_or_else(|| Ok((0, String::new())))
+        }
+        fn sesja(&mut self, _pid: i32) -> Result<Option<i64>, BladAkt> {
+            Ok(self.sesja)
+        }
+        fn pid(&mut self) -> Result<i32, BladAkt> {
+            Ok(self.pid)
+        }
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    struct TestD {
+        teraz: f64,
+        mono: f64,
+        sen: Vec<f64>,
+        spij: Vec<f64>,
+        ktory: HashMap<String, Option<String>>,
+        http: VecDeque<Result<Vec<u8>, BladHttp>>,
+        pliki_odczytane: Vec<PathBuf>,
+        sqlite: VecDeque<Result<Vec<Vec<Value>>, BladSqlite>>,
+        api: String,
+        kod: String,
+        linux: bool,
+        w_jednostce: bool,
+        head_gita: Option<String>,
+        uklad_instalacji: Option<Uklad>,
+        bezwzgledny: Option<Uklad>,
+        env_podprocesu: Option<Map<String, Value>>,
+        env_floty: Option<Map<String, Value>>,
+        stan_autostartu: Map<String, Value>,
+        stan_serwisu: Option<Value>,
+        wpisy: Vec<Value>,
+        rada: String,
+        agenci_prosba: bool,
+        agenci_wez: bool,
+        agenci_pid: Option<i32>,
+        rozpakuj: VecDeque<Result<(), BladAkt>>,
+        venvy_zmienne: HashMap<String, String>,
+        usun_wynik: bool,
+        procesy: Vec<Proces>,
+        wykonaj: (i32, String),
+        przechwyc_proces: VecDeque<Result<(i32, Vec<u8>), BladAkt>>,
+        sesja: Option<i64>,
+        pid: i32,
+        katalog_aplikacji: Option<PathBuf>,
+        python: PathBuf,
+        argumenty_korzenia: Vec<String>,
+        polecenie_prefix: Vec<String>,
+        ten_sam: bool,
+    }
+
+    impl TestD {
+        fn nowy() -> Self {
+            TestD {
+                teraz: 1_000.0,
+                mono: 10.0,
+                sen: Vec::new(),
+                spij: Vec::new(),
+                ktory: HashMap::new(),
+                http: VecDeque::new(),
+                pliki_odczytane: Vec::new(),
+                sqlite: VecDeque::new(),
+                api: API.to_owned(),
+                kod: KOD.to_owned(),
+                linux: cfg!(target_os = "linux"),
+                w_jednostce: false,
+                head_gita: None,
+                uklad_instalacji: None,
+                bezwzgledny: None,
+                env_podprocesu: None,
+                env_floty: None,
+                stan_autostartu: Map::new(),
+                stan_serwisu: None,
+                wpisy: Vec::new(),
+                rada: "zainstaluj Jarva".to_owned(),
+                agenci_prosba: false,
+                agenci_wez: false,
+                agenci_pid: None,
+                rozpakuj: VecDeque::new(),
+                venvy_zmienne: HashMap::new(),
+                usun_wynik: true,
+                procesy: Vec::new(),
+                wykonaj: (1, String::new()),
+                przechwyc_proces: VecDeque::new(),
+                sesja: None,
+                pid: 100,
+                katalog_aplikacji: None,
+                python: PathBuf::from("/usr/bin/python3"),
+                argumenty_korzenia: Vec::new(),
+                polecenie_prefix: Vec::new(),
+                ten_sam: false,
+            }
+        }
+    }
+
+    impl Zaleznosci for TestD {
+        fn teraz(&mut self) -> Result<f64, BladAkt> {
+            Ok(self.teraz)
+        }
+        fn mono(&mut self) -> Result<f64, BladAkt> {
+            Ok(self.mono)
+        }
+        fn strftime(&mut self, _format: &str) -> Result<String, BladAkt> {
+            Ok("2026-01-01T00:00:00".to_owned())
+        }
+        fn sen(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
+            self.sen.push(sekundy);
+            przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+            Ok(())
+        }
+        fn spij(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
+            self.spij.push(sekundy);
+            przerwanie().map_err(|_| BladAkt::Przerwanie)?;
+            Ok(())
+        }
+        fn ktory(&mut self, nazwa: &str, _path: Option<&str>) -> Result<Option<String>, BladAkt> {
+            Ok(self.ktory.get(nazwa).cloned().flatten())
+        }
+        fn getpid(&mut self) -> Result<i32, BladAkt> {
+            Ok(self.pid)
+        }
+        fn zmienna_os(&mut self, nazwa: &str) -> Option<String> {
+            self.env_podprocesu
+                .as_ref()
+                .and_then(|m| m.get(nazwa))
+                .filter(|v| prawdziwe(v))
+                .map(tekst_wartosci)
+        }
+        fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
+            self.pliki_odczytane.push(p.to_path_buf());
+            let dane = fs::read(p).map_err(|e| {
+                BladAkt::Wywolanie(Wywolanie {
+                    typ: "OSError".into(),
+                    tekst: e.to_string(),
+                    pobierania: false,
+                    oserror: true,
+                    archivum: false,
+                })
+            })?;
+            Ok(dane[..dane.len().min(limit)].to_vec())
+        }
+        fn http(
+            &mut self,
+            _zadanie: &ZadanieHttp,
+            limit: Option<usize>,
+            odbiornik: &mut dyn FnMut(&[u8]) -> Result<(), BladAkt>,
+        ) -> Result<(), BladHttp> {
+            let wynik = self.http.pop_front().unwrap_or_else(|| {
+                Err(BladHttp::Http {
+                    kod: 404,
+                    naglowki: Vec::new(),
+                })
+            });
+            match wynik {
+                Ok(dane) => {
+                    let max = limit.unwrap_or(usize::MAX);
+                    for kawalek in dane.chunks(64.min(max.max(1))) {
+                        odbiornik(&kawalek[..kawalek.len().min(max)])
+                            .map_err(BladHttp::Odbior)?;
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
+        }
+        fn proces_przechwyc(
+            &mut self,
+            _argv: &[String],
+            _czas: f64,
+            _przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<(i32, Vec<u8>), BladAkt> {
+            self.przechwyc_proces
+                .pop_front()
+                .unwrap_or_else(|| Ok((1, Vec::new())))
+        }
+        fn head_gita(&mut self, _app: &Path) -> Result<Option<String>, BladAkt> {
+            Ok(self.head_gita.clone())
+        }
+        fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
+            Ok(self
+                .katalog_aplikacji
+                .clone()
+                .unwrap_or_else(|| u.program.join("app")))
+        }
+        fn python_jarva(&mut self, _u: &Uklad) -> Result<PathBuf, BladAkt> {
+            Ok(self.python.clone())
+        }
+        fn argumenty_korzenia(
+            &mut self,
+            _u: &Uklad,
+            _env: &Map<String, Value>,
+        ) -> Result<Vec<String>, BladAkt> {
+            Ok(self.argumenty_korzenia.clone())
+        }
+        fn polecenie_jarva(
+            &mut self,
+            _u: &Uklad,
+            argumenty: &[String],
+            _env: &Map<String, Value>,
+        ) -> Result<Vec<String>, BladAkt> {
+            let mut argv = if self.polecenie_prefix.is_empty() {
+                vec![
+                    tekst_sciezki(&self.python),
+                    "-I".to_owned(),
+                    "-X".to_owned(),
+                    "utf8".to_owned(),
+                    "start.py".to_owned(),
+                ]
+            } else {
+                self.polecenie_prefix.clone()
+            };
+            argv.extend_from_slice(argumenty);
+            Ok(argv)
+        }
+        fn ten_sam_katalog(&mut self, _a: &str, _b: &Path) -> Result<bool, BladAkt> {
+            Ok(self.ten_sam)
+        }
+        fn bezwzgledny(&mut self, u: &Uklad) -> Result<Uklad, BladAkt> {
+            Ok(self.bezwzgledny.clone().unwrap_or_else(|| u.clone()))
+        }
+        fn uklad_instalacji(
+            &mut self,
+            u: &Uklad,
+            _env: &Map<String, Value>,
+        ) -> Result<Uklad, BladAkt> {
+            Ok(self.uklad_instalacji.clone().unwrap_or_else(|| u.clone()))
+        }
+        fn env_podprocesu(
+            &mut self,
+            _u: &Uklad,
+            env: &Map<String, Value>,
+        ) -> Result<Map<String, Value>, BladAkt> {
+            Ok(self.env_podprocesu.clone().unwrap_or_else(|| env.clone()))
+        }
+        fn env_floty(&mut self, env: &Map<String, Value>) -> Result<Map<String, Value>, BladAkt> {
+            Ok(self.env_floty.clone().unwrap_or_else(|| env.clone()))
+        }
+        fn stan_autostartu(
+            &mut self,
+            _u: &Uklad,
+            _ot: &dyn Otoczenie,
+        ) -> Result<Map<String, Value>, BladAkt> {
+            Ok(self.stan_autostartu.clone())
+        }
+        fn stan_serwisu(
+            &mut self,
+            _u: &Uklad,
+            _ot: &dyn Otoczenie,
+        ) -> Result<Option<Value>, BladAkt> {
+            Ok(self.stan_serwisu.clone())
+        }
+        fn uruchom_serwis(
+            &mut self,
+            _u: &Uklad,
+            _ot: &dyn Otoczenie,
+            _log: Option<&WspolneRef>,
+        ) -> Result<(), BladAkt> {
+            Ok(())
+        }
+        fn wpisy_zmian_hosta(&mut self, _u: &Uklad) -> Result<Vec<Value>, BladAkt> {
+            Ok(self.wpisy.clone())
+        }
+        fn rada_instalacji(&mut self) -> Result<String, BladAkt> {
+            Ok(self.rada.clone())
+        }
+        fn agenci_prosba(&mut self, _u: &Uklad) -> Result<bool, BladAkt> {
+            Ok(self.agenci_prosba)
+        }
+        fn agenci_wez_prosbe(&mut self, _u: &Uklad) -> Result<bool, BladAkt> {
+            if self.agenci_wez {
+                self.agenci_wez = false;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        fn agenci_uruchom_w_tle(
+            &mut self,
+            _u: &Uklad,
+            _ot: &dyn Otoczenie,
+        ) -> Result<Option<i32>, BladAkt> {
+            Ok(self.agenci_pid)
+        }
+        fn rozpakuj(&mut self, _archiwum: &Path, cel: &Path) -> Result<(), BladAkt> {
+            if let Some(wynik) = self.rozpakuj.pop_front() {
+                if let Err(e) = wynik {
+                    return Err(e);
+                }
+            }
+            let start = cel.join("jarvo").join("start.py");
+            fs::create_dir_all(start.parent().unwrap()).unwrap();
+            fs::write(start, "# start\n").unwrap();
+            Ok(())
+        }
+        fn venvy_katalog(&mut self) -> Result<String, BladAkt> {
+            Ok("venvs".to_owned())
+        }
+        fn venvy_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAkt> {
+            Ok(self.venvy_zmienne.get(nazwa).cloned())
+        }
+        fn usun_drzewo(&mut self, p: &Path, bledy: &mut Vec<String>) -> bool {
+            if !self.usun_wynik {
+                return false;
+            }
+            let Ok(meta) = fs::symlink_metadata(p) else {
+                return true;
+            };
+            let wynik = if meta.is_dir() {
+                fs::remove_dir_all(p)
+            } else {
+                fs::remove_file(p)
+            };
+            match wynik {
+                Ok(()) => true,
+                Err(e) => {
+                    bledy.push(e.to_string());
+                    false
+                }
+            }
+        }
+        fn rozmiar(&mut self, p: &Path) -> i64 {
+            fn suma(p: &Path) -> i64 {
+                let Ok(meta) = fs::symlink_metadata(p) else {
+                    return 0;
+                };
+                if meta.is_dir() {
+                    fs::read_dir(p)
+                        .map(|it| it.flatten().map(|w| suma(&w.path())).sum())
+                        .unwrap_or(0)
+                } else {
+                    meta.len() as i64
+                }
+            }
+            suma(p)
+        }
+        fn uzywaja(&mut self, katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Proces> {
+            let k = tekst_sciezki(katalog);
+            lista
+                .iter()
+                .filter(|p| {
+                    !pomin.contains(&p.pid)
+                        && (p.program.contains(&k) || p.polecenie.contains(&k))
+                })
+                .cloned()
+                .collect()
+        }
+        fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool {
+            tekst.contains(&tekst_sciezki(katalog))
+        }
+        fn sqlite(
+            &mut self,
+            _db: &Path,
+            _sql: &str,
+            _parametry: &[Value],
+        ) -> Result<Vec<Vec<Value>>, BladSqlite> {
+            self.sqlite.pop_front().unwrap_or_else(|| Ok(Vec::new()))
+        }
+        fn api(&mut self) -> Result<String, BladAkt> {
+            Ok(self.api.clone())
+        }
+        fn kod_url(&mut self) -> Result<String, BladAkt> {
+            Ok(self.kod.clone())
+        }
+        fn linux(&mut self) -> Result<bool, BladAkt> {
+            Ok(self.linux)
+        }
+        fn karty_w_toku_global(
+            &mut self,
+            u: &Uklad,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<Vec<String>, BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            karty_w_toku(&mut k, u)
+        }
+        fn zdalna_wersja_global(
+            &mut self,
+            r: &str,
+            klucz: Option<&str>,
+            env: &Map<String, Value>,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<String, BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            zdalna_wersja(&mut k, r, klucz, env)
+        }
+        fn nowe_zmiany_global(
+            &mut self,
+            baza: Option<&str>,
+            cel: &str,
+            klucz: Option<&str>,
+            env: &Map<String, Value>,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            nowe_zmiany(&mut k, baza, cel, klucz, env)
+        }
+        fn sprzataj_global(
+            &mut self,
+            u: &Uklad,
+            z: &mut dyn Zaplecze,
+            log: Option<&WspolneRef>,
+            app: Option<&Path>,
+            dom: Option<&Path>,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<Value, BladAkt> {
+            let mut log_fn = |tekst: &str| match log {
+                Some(w) => log_przebiegu(w, tekst),
+                None => Ok(()),
+            };
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            sprzataj(&mut k, u, z, &mut log_fn, app, dom)
+        }
+        fn w_jednostce_global(
+            &mut self,
+            cgroup: Option<&str>,
+            _przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<bool, BladAkt> {
+            Ok(match cgroup {
+                Some(c) => w_jednostce_jarva(Some(c)),
+                None => self.w_jednostce,
+            })
+        }
+        fn sprawdz_dla_panelu_global(
+            &mut self,
+            u: &Uklad,
+            ot: &mut dyn Otoczenie,
+            magazyn: &mut MagazynFn<'_>,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<Value, BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            sprawdz_dla_panelu(&mut k, u, ot, magazyn)
+        }
+        fn doctor_po(
+            &mut self,
+            p: &mut Przebieg,
+            ot: &mut dyn Otoczenie,
+            z: &mut dyn Zaplecze,
+            app: &Path,
+            przed: Option<&Value>,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<(Option<Value>, Vec<String>, Vec<String>), BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            przebieg_doctor_po(p, &mut k, ot, z, app, przed)
+        }
+        fn nieudana(
+            &mut self,
+            p: &mut Przebieg,
+            ot: &mut dyn Otoczenie,
+            z: &mut dyn Zaplecze,
+            dane: &DaneNieudanej,
+            przerwanie: &mut Przerwanie<'_>,
+        ) -> Result<i32, BladAkt> {
+            let mut k = Kontekst {
+                d: &mut *self,
+                przerwanie,
+            };
+            przebieg_nieudana(p, &mut k, ot, z, dane)
+        }
+    }
+
+    fn sha(znak: char) -> String {
+        std::iter::repeat(znak).take(40).collect()
+    }
+
+    fn zapisz(p: &Path, tekst: &str) {
+        if let Some(r) = p.parent() {
+            fs::create_dir_all(r).unwrap();
+        }
+        fs::write(p, tekst).unwrap();
+    }
+
+    fn mapa(par: &[(&str, Value)]) -> Map<String, Value> {
+        let mut m = Map::new();
+        for (k, v) in par {
+            m.insert((*k).to_owned(), v.clone());
+        }
+        m
+    }
+
+    fn nowy_uklad() -> (Katalog, Uklad) {
+        let k = Katalog::nowy();
+        let root = k.sciezka().to_path_buf();
+        let u = Uklad::z_pol([
+            root.clone(),
+            root.join("program"),
+            root.join("dane"),
+            root.join("stan"),
+            root.join("logi"),
+            root.join("cache"),
+            root.join("build"),
+        ]);
+        for p in u.katalogi() {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::create_dir_all(u.program.join("app")).unwrap();
+        (k, u)
+    }
+
+    fn app_z_wersja(u: &Uklad, nazwa: &str, wersja: &str) -> PathBuf {
+        let app = u.program.join("app").join(nazwa);
+        zapisz(&app.join(PLIK_WERSJI), &format!("{wersja}\n"));
+        zapisz(&app.join("jarvo").join("start.py"), "# start\n");
+        app
+    }
+
+    #[test]
+    fn test_wersja_kodu_ref_stan() {
+        let (_k, u) = nowy_uklad();
+        let app = app_z_wersja(&u, "a", &sha('a'));
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        assert_eq!(wersja_kodu(&mut ctx, Some(&app)).unwrap(), Some(sha('a')));
+        assert_eq!(wersja_kodu(&mut ctx, None).unwrap(), None);
+        assert_eq!(ref_kodu(Some(&app)), None);
+        zapisz(&app.join(PLIK_REFU), "claude/epic\n");
+        assert_eq!(ref_kodu(Some(&app)), Some("claude/epic".to_owned()));
+        zapisz(&app.join(PLIK_REFU), "zly ref\n");
+        assert_eq!(ref_kodu(Some(&app)), None);
+        assert!(dobry_ref_pub("stabilna"));
+        assert!(dobry_ref_pub("claude/epic"));
+        assert!(!dobry_ref_pub("zly ref"));
+        assert!(klucz_dobry_pub(Some("ghp_1234567890abcdef")).is_some());
+        assert!(klucz_dobry_pub(Some("krotki")).is_none());
+        assert!(klucz_dobry_pub(Some("zle znaki w kluczu")).is_none());
+        assert_eq!(bez_klucza_pub("token abc", Some("abc")), "token ***");
+        assert_eq!(liczba_pub(&json!("12.5")), 12.5);
+        assert_eq!(liczba_pub(&json!(3)), 3.0);
+        assert_eq!(liczba_pub(&json!(null)), 0.0);
+        assert_eq!(klucz_pracy("karta-1: tytul"), "karta-1");
+    }
+
+    #[test]
+    fn test_stan_zapisz_i_ustal_ref() {
+        let (_k, u) = nowy_uklad();
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let _ = &mut ctx;
+        let pola = mapa(&[("wynik", json!("ok")), ("wersja", json!("abc"))]);
+        zapisz_stan(&u, &pola);
+        assert_eq!(stan(&u)["wynik"], json!("ok"));
+        let pola2 = mapa(&[("cel", json!("def"))]);
+        zapisz_stan(&u, &pola2);
+        assert_eq!(stan(&u)["wynik"], json!("ok"));
+        assert_eq!(stan(&u)["cel"], json!("def"));
+        let env = Map::new();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        assert_eq!(ustal_ref(&mut ctx, &u, &env, None).unwrap(), REF_DOMYSLNY);
+        assert_eq!(
+            ustal_ref(&mut ctx, &u, &env, Some("claude/x")).unwrap(),
+            "claude/x"
+        );
+        let blad = ustal_ref(&mut ctx, &u, &env, Some("zly ref")).unwrap_err();
+        assert_eq!(blad.typ(), "BladAktualizacji");
+        let env2 = mapa(&[("JARVO_REF", json!("main"))]);
+        assert_eq!(ustal_ref(&mut ctx, &u, &env2, None).unwrap(), "main");
+        zapamietaj_ref(&mut ctx, &u, "stabilna").unwrap();
+        assert_eq!(stan(&u)["ref_jawny"], json!("stabilna"));
+        assert_eq!(stan(&u)["ref_kiedy"], json!(1000.0));
+        assert_eq!(ustal_ref(&mut ctx, &u, &env, None).unwrap(), "stabilna");
+    }
+
+    #[test]
+    fn test_magazyn_klucza_i_github() {
+        let (_k, u) = nowy_uklad();
+        assert_eq!(magazyn_windows(), None);
+        let plik = u.root.join("program-bezpieczen");
+        zapisz(&plik, "x");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plik, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let mut d = TestD::nowy();
+        d.przechwyc_proces
+            .push_back(Ok((0, b"ghp_1234567890abcdef\n".to_vec())));
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let argv = vec![tekst_sciezki(&plik), "lookup".to_owned()];
+        assert_eq!(
+            magazyn_polecenie(&mut ctx, &argv).unwrap(),
+            Some("ghp_1234567890abcdef".to_owned())
+        );
+        assert_eq!(
+            magazyn_polecenie(&mut ctx, &["/nie/ma/takiego".to_owned()]).unwrap(),
+            None
+        );
+        let klucz_plik = u.jarvo_dane().join("konfig").join("github-token");
+        zapisz(&klucz_plik, "ghp_abcdef1234567890\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        d.ktory.insert("secret-tool".into(), None);
+        let mut magazyn =
+            |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), Some("ghp_abcdef1234567890".to_owned()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), None);
+        let env = mapa(&[("JARVO_TOKEN", json!("ghp_env1234567890"))]);
+        assert_eq!(
+            klucz_github(&mut ctx, &u, &env, &mut magazyn).unwrap(),
+            Some("ghp_env1234567890".to_owned())
+        );
+        let env_fake = mapa(&[
+            ("JARVO_TOKEN", json!("ghp_env1234567890")),
+            (FAKE, json!("/tmp/nieczytane")),
+        ]);
+        assert_eq!(
+            klucz_github(&mut ctx, &u, &env_fake, &mut magazyn).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn test_http_zdalna_wyprzedza_nowe() {
+        let (_k, u) = nowy_uklad();
+        let zly = otworz_zadanie("http://example.com/x", None, "*/*", 1.0, API).unwrap_err();
+        assert!(zly.tekst().contains("tylko adresy https"));
+        let z = otworz_zadanie(
+            &format!("{API}/repos/{REPO_GH}/commits/main"),
+            Some("ghp_1234567890abcdef"),
+            "application/vnd.github.sha",
+            30.0,
+            API,
+        )
+        .unwrap();
+        assert!(z.klucz_api.is_some());
+        assert!(z
+            .naglowki
+            .iter()
+            .any(|(k, v)| k == "X-GitHub-Api-Version" && v == "2022-11-28"));
+        let b = blad_http_pub(
+            &BladHttp::Http {
+                kod: 403,
+                naglowki: vec![("X-RateLimit-Remaining".into(), "0".into())],
+            },
+            "sprawdzenie",
+            None,
+        );
+        assert!(b.tekst().contains("limit zapytań"));
+        let b = blad_http_pub(&BladHttp::Http { kod: 401, naglowki: Vec::new() }, "x", None);
+        assert!(b.tekst().contains("odrzucił klucz"));
+        let b = blad_http_pub(&BladHttp::Http { kod: 404, naglowki: Vec::new() }, "x", None);
+        assert!(b.tekst().contains("HTTP 404"));
+        let b = blad_http_pub(&BladHttp::Przerwanie, "x", None);
+        assert_eq!(b.typ(), "KeyboardInterrupt");
+
+        let source = app_z_wersja(&u, "source", &sha('b'));
+        let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        assert_eq!(
+            zdalna_wersja(&mut ctx, "stabilna", None, &env).unwrap(),
+            sha('b')
+        );
+        assert!(!wyprzedza(&mut ctx, Some(&sha('a')), &sha('b'), None, &env).unwrap());
+        let (ile, zmiany, pelna) = nowe_zmiany(&mut ctx, Some(&sha('a')), &sha('b'), None, &env).unwrap();
+        assert_eq!(ile, 1);
+        assert_eq!(zmiany.len(), 1);
+        assert!(pelna);
+
+        let mut d = TestD::nowy();
+        d.http.push_back(Ok(sha('c').into_bytes()));
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let puste = Map::new();
+        assert_eq!(
+            zdalna_wersja(&mut ctx, "stabilna", None, &puste).unwrap(),
+            sha('c')
+        );
+    }
+
+    #[test]
+    fn test_pobierz_kod_i_plik() {
+        let (_k, u) = nowy_uklad();
+        let source = app_z_wersja(&u, "zrodlo", &sha('d'));
+        zapisz(&source.join(".git").join("config"), "x");
+        zapisz(&source.join("__pycache__").join("x.pyc"), "x");
+        let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), BladAkt> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let cel = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
+        assert!(cel.join("jarvo").join("start.py").is_file());
+        assert!(!cel.join(".git").exists());
+        let logi_przed = logi.len();
+        let cel2 = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
+        assert_eq!(cel, cel2);
+        assert!(logi.len() > logi_przed);
+        assert!(logi.iter().any(|l| l.contains("już jest")));
+
+        let puste = u.program.join("puste");
+        fs::create_dir_all(&puste).unwrap();
+        let env_puste = mapa(&[(FAKE, json!(tekst_sciezki(&puste)))]);
+        let blad = pobierz_kod(
+            &mut ctx,
+            &u,
+            &sha('e'),
+            "stabilna",
+            None,
+            &env_puste,
+            &mut log,
+        )
+        .unwrap_err();
+        assert!(blad.tekst().contains("nie ma jarvo/start.py"));
+
+        let cel_plik = u.cache.join("pobrane").join("test.bin");
+        let mut d = TestD::nowy();
+        d.http.push_back(Ok(b"abc".to_vec()));
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        pobierz_plik(
+            &mut ctx,
+            "https://example.com/plik.bin",
+            &cel_plik,
+            None,
+            &mut log,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&cel_plik).unwrap(), b"abc");
+        assert!(!cel_plik.with_file_name("test.bin.czesc").exists());
+
+        let mut d = TestD::nowy();
+        d.http.push_back(Ok(b"tar".to_vec()));
+        d.http.push_back(Ok(b"tar".to_vec()));
+        d.rozpakuj.push_back(Err(BladAkt::Wywolanie(Wywolanie {
+            typ: "tarfile.ReadError".into(),
+            tekst: "uszkodzone".into(),
+            pobieranie: false,
+            oserror: false,
+            archivum: true,
+        })));
+        d.rozpakuj.push_back(Ok(()));
+        let mut pr = || Ok(());
+        let mut logi2 = Vec::new();
+        let mut log2 = |t: &str| -> Result<(), BladAkt> {
+            logi2.push(t.to_owned());
+            Ok(())
+        };
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let puste_env = Map::new();
+        let cel_arch = pobierz_kod(
+            &mut ctx,
+            &u,
+            &sha('f'),
+            "stabilna",
+            None,
+            &puste_env,
+            &mut log2,
+        )
+        .unwrap();
+        assert_eq!(cel_arch, u.program.join("app").join(&sha('f')[..12]));
+        assert!(logi2.iter().any(|l| l.contains("uszkodzone")));
+    }
+
+    #[test]
+    fn test_panel_stan_uzgodnij() {
+        let (_k, u) = nowy_uklad();
+        let app = app_z_wersja(&u, "a", &sha('1'));
+        zapisz(
+            &u.program.join("current.json"),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"a\"}}\n", tekst_sciezki(&app)),
+        );
+        assert_eq!(stan_panelu(&u), json!({}));
+        zapisz_panel(&u, &mapa(&[("state", json!("updating"))]));
+        assert_eq!(stan_panelu(&u)["state"], json!("updating"));
+        assert_eq!(stan_panelu(&u)["mode"], json!("natywny"));
+        assert_eq!(stan_panelu(&u)["auto"], json!(false));
+        assert_eq!(stan_po_sprawdzeniu(&u, true), "updating");
+        zapisz_panel(&u, &mapa(&[("state", json!("done"))]));
+        assert_eq!(stan_po_sprawdzeniu(&u, false), "done");
+        zapisz_panel(&u, &mapa(&[("state", json!("failed"))]));
+        assert_eq!(stan_po_sprawdzeniu(&u, false), "failed");
+        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
+        zapisz_stan(&u, &mapa(&[("wynik", json!("aktualne")), ("wersja", json!("x"))]));
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        uzgodnij_wynik(&mut ctx, &u, &sha('1')[..12], "stabilna").unwrap();
+        assert_eq!(stan(&u)["wynik"], json!("aktualne"));
+        assert_eq!(stan(&u)["wersja"], json!(&sha('1')[..12]));
+    }
+
+    #[test]
+    fn test_sprzatanie_i_wersje() {
+        let (_k, u) = nowy_uklad();
+        let stara = app_z_wersja(&u, "stara", &sha('2'));
+        let nowa = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(
+            &u.program.join("current.json"),
+            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&nowa)),
+        );
+        let zostaja = sciezki_w(&srodowisko::biezace(&u));
+        assert!(w_uzyciu(&nowa, &zostaja));
+        assert!(!w_uzyciu(&stara, &zostaja));
+        assert!(do_sprzatniecia(&u).iter().any(|p| p == &stara));
+        assert!(!do_sprzatniecia(&u).iter().any(|p| p == &nowa));
+        assert_eq!(katalogi_w(&u.program.join("app")).len(), 2);
+        let plik = nowa.join("jarvo").join("start.py");
+        let proces = Proces {
+            pid: 7,
+            rodzic: 1,
+            program: tekst_sciezki(&plik),
+            polecenie: String::new(),
+            start: None,
+        };
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let pomin = HashSet::new();
+        assert_eq!(przez_stala(&mut ctx, &plik, &[proces.clone()], &pomin).unwrap().len(), 1);
+        assert!(przez_stala(&mut ctx, &plik, &[proces], &HashSet::from([7])).unwrap().is_empty());
+
+        let node = u.program.join("node-floty");
+        let n1 = node.join("0123456789ab");
+        let n2 = node.join("abcdef012345");
+        fs::create_dir_all(&n1).unwrap();
+        fs::create_dir_all(&n2).unwrap();
+        let stary_czas = UNIX_EPOCH + Duration::from_secs(100);
+        let nowy_czas = UNIX_EPOCH + Duration::from_secs(200);
+        let _ = File::open(&n1).unwrap().set_times(std::fs::FileTimes::new().set_modified(stary_czas));
+        let _ = File::open(&n2).unwrap().set_times(std::fs::FileTimes::new().set_modified(nowy_czas));
+        let resztka = node.join("stara.new");
+        fs::create_dir_all(&resztka).unwrap();
+        let stare = stare_node_floty(&u, &HashSet::new());
+        assert!(stare.contains(&resztka));
+        assert!(stare.contains(&n1));
+        assert!(!stare.contains(&n2));
+
+        let lock = nowa.join("vendor").join("natywne.lock.json");
+        let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        zapisz(&lock, &format!("{{\"x\": {{\"sha256\": \"{h}\"}}}}"));
+        let pobrane = u.cache.join("pobrane");
+        let znany = pobrane.join(format!("{}-narzedzie.zip", &h[..16]));
+        let nieznany = pobrane.join("ffffffffffffffff-inne.zip");
+        let arch = pobrane.join(format!("jarvo-{}.tar.gz", &h[..40]));
+        let czesc = pobrane.join("x.czesc");
+        for p in [&znany, &nieznany, &arch, &czesc] {
+            zapisz(p, "x");
+        }
+        let stare_arch = stare_archiwa(&u, &nowa);
+        assert!(!stare_arch.contains(&znany));
+        assert!(stare_arch.contains(&nieznany));
+        assert!(stare_arch.contains(&arch));
+        assert!(stare_arch.contains(&czesc));
+
+        let bin = u.program.join("bin-test");
+        zapisz(&bin.join("narzedzie.exe"), "x");
+        zapisz(
+            &u.stan.join("narzedzia.json"),
+            &format!("{{\"x\": {{\"bin\": [\"{}\"]}}}}", tekst_sciezki(&bin)),
+        );
+        let prog = programy_wersji(&u);
+        assert!(prog.contains("python.exe"));
+        assert!(prog.contains("narzedzie.exe"));
+        let mut z = TestZ::nowe();
+        assert!(niewidoczne(&u, &[], &mut z).unwrap().is_empty());
+        assert!(!wolno_czytac(Path::new(".env")));
+        assert!(!wolno_czytac(Path::new("auth.json")));
+        assert!(!wolno_czytac(Path::new("moj-token.txt")));
+        assert!(wolno_czytac(Path::new("konfig.json")));
+
+        let logi = Rc::new(RefCell::new(Vec::new()));
+        let logi2 = Rc::clone(&logi);
+        let mut log = move |t: &str| -> Result<(), BladAkt> {
+            logi2.borrow_mut().push(t.to_owned());
+            Ok(())
+        };
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let mut z = TestZ::nowe();
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&nowa), None).unwrap();
+        let usuniete = wynik["usuniete"].as_array().unwrap();
+        assert!(usuniete.iter().any(|x| tekst_wartosci(x).contains("stara")));
+        assert!(usuniete.iter().any(|x| tekst_wartosci(x).contains("nieznany") || tekst_wartosci(x).contains("ffffffffffffffff")));
+        assert!(logi.borrow().iter().any(|l| l.contains("sprzątanie") || l.contains("usunięto") || !l.is_empty()));
+    }
+
+    #[test]
+    fn test_odwolania_i_rada() {
+        let (_k, u) = nowy_uklad();
+        let konfig = u.jarvo_dane().join("konfig");
+        let stara = u.program.join("app").join("stara-wersja");
+        zapisz(
+            &konfig.join("settings.json"),
+            &format!("{{\"sciezka\": \"{}\"}}\n", tekst_sciezki(&stara)),
+        );
+        let dom = u.root.join("dom");
+        let skrypt = dom.join(".local").join("bin").join("jarvo");
+        zapisz(&skrypt, &format!("#!/bin/sh\n{}\n", tekst_sciezki(&stara)));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let miejsca = miejsca_odwolan(&u, &dom);
+        assert!(miejsca.iter().any(|(p, _)| p == &skrypt));
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut z = TestZ::nowe();
+        z.wykonaj = (
+            0,
+            format!("* * * * * {}\n", tekst_sciezki(&stara)),
+        );
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let linie = odwolania(&mut ctx, &u, &mut z, Some(&dom)).unwrap();
+        assert!(linie.iter().any(|(zrodlo, _, l)| zrodlo == "crontab" && l.contains("stara-wersja")));
+        let odw = odwolanie_do(&mut ctx, &stara, &linie).unwrap().unwrap();
+        assert!(odw.2.contains("stara-wersja"));
+        let rada = rada_odwolania(&mut ctx, &u, &stara).unwrap();
+        assert!(rada.contains("current.json") || rada.contains("stałą"));
+        let venv = u.program.join("venvs").join(format!("foo-{}", &sha('a')[..12]));
+        let mut d = TestD::nowy();
+        d.venvy_zmienne.insert("foo".into(), "JARVO_VENV_FOO".into());
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let rada2 = rada_odwolania(&mut ctx, &u, &venv).unwrap();
+        assert!(rada2.contains("$JARVO_VENV_FOO"));
+    }
+
+    #[test]
+    fn test_karty_praca_podagenci_opcje() {
+        let (_k, u) = nowy_uklad();
+        let db1 = u.dane.join("kanban.db");
+        let db2 = u.jarvo_dane().join("state").join("rozmowy.db");
+        zapisz(&db1, "x");
+        zapisz(&db2, "x");
+        zapisz(
+            &u.jarvo_dane().join("state").join("praca.json"),
+            "{\"at\": 990, \"opis\": [\"zadanie\", \"s:ukryte\"]}\n",
+        );
+        let manifest = u
+            .dane
+            .join("profiles")
+            .join("jarvo")
+            .join("cache")
+            .join("delegation")
+            .join("live")
+            .join("d1")
+            .join("manifest.json");
+        zapisz(&manifest, "{\"tasks\": [{\"status\": \"running\", \"index\": 0}]}\n");
+        zapisz(&manifest.parent().unwrap().join("task-0.log"), "praca w toku\n");
+        let mut d = TestD::nowy();
+        d.sqlite.push_back(Ok(vec![vec![
+            json!("t1"),
+            json!("jarvo"),
+            json!("tytul"),
+        ]]));
+        d.sqlite.push_back(Ok(Vec::new()));
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let karty = karty_w_toku(&mut ctx, &u).unwrap();
+        assert!(karty.iter().any(|k| k == "t1 jarvo: tytul"));
+        assert!(karty.iter().any(|k| k.contains("praca zadanie")));
+        assert!(!karty.iter().any(|k| k.contains("s:ukryte")));
+        assert!(karty.iter().any(|k| k.contains("d1 jarvo: podagenci w tle (1 pracuje)")));
+        let praca = praca_poza_panelem(&mut ctx, &u).unwrap();
+        assert_eq!(praca, vec!["praca zadanie".to_owned()]);
+        let pod = podagenci_w_toku(&mut ctx, &u).unwrap();
+        assert_eq!(pod.len(), 1);
+
+        let mut d = TestD::nowy();
+        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
+        d.stan_serwisu = Some(json!({"active": true}));
+        let mut pr = || Ok(());
+        let mut ot = TestO::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let (opcje, dzialal) = opcje_instalacji(&mut ctx, &u, &mut ot).unwrap();
+        assert!(dzialal);
+        assert!(!opcje.contains(&"--bez-autostartu".to_owned()));
+        assert!(!opcje.contains(&"--bez-startu".to_owned()));
+        let rada = instalator_rada(&mut ctx).unwrap();
+        assert_eq!(rada, "zainstaluj Jarva");
+    }
+
+    #[test]
+    fn test_aktualizuj_i_pomocnik() {
+        let (_k, u) = nowy_uklad();
+        let stara = app_z_wersja(&u, "stara", &sha('4'));
+        zapisz(
+            &u.program.join("current.json"),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+        );
+        let source = app_z_wersja(&u, "zrodlo", &sha('5'));
+        let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
+        let mut d = TestD::nowy();
+        d.ten_sam = true;
+        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
+        d.stan_serwisu = Some(json!({"active": true}));
+        d.teraz = 1000.0;
+        let mut ot = TestO::nowe();
+        ot.env = env.clone();
+        let mut z = TestZ::nowe();
+        let nowa = u.program.join("app").join(&sha('5')[..12]);
+        let current = u.program.join("current.json");
+        z.przelacz = Some((current, nowa.clone()));
+        let doctor_ok = json!({"wyniki": [{"nazwa": "python", "stan": "ok"}]}).to_string();
+        z.przechwyc.push_back(Ok((0, doctor_ok.clone())));
+        z.przechwyc.push_back(Ok((0, doctor_ok)));
+        let logi = Rc::new(RefCell::new(Vec::new()));
+        let logi2 = Rc::clone(&logi);
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let opcje = OpcjeAktualizacji {
+            r#ref: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let log = Box::new(move |t: &str| -> Result<(), BladAkt> {
+            logi2.borrow_mut().push(t.to_owned());
+            Ok(())
+        });
+        let mut magazyn =
+            |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let mut mag_box: Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>> =
+            Box::new(move |u| magazyn(u));
+        let (kod, raport) = aktualizuj(
+            &mut ctx,
+            &u,
+            &mut ot,
+            &mut z,
+            &opcje,
+            log,
+            Some(mag_box),
+        )
+        .unwrap();
+        assert_eq!(kod, 0);
+        assert_eq!(raport["wynik"], json!("zaktualizowano"));
+        assert_eq!(raport["wersja_po"], json!(&sha('5')[..12]));
+        assert!(nowa.join("jarvo").join("start.py").is_file());
+        assert!(!logi.borrow().is_empty());
+
+        let (_k2, u2) = nowy_uklad();
+        let stara2 = app_z_wersja(&u2, "stara", &sha('6'));
+        zapisz(
+            &u2.program.join("current.json"),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara2)),
+        );
+        let source2 = app_z_wersja(&u2, "zrodlo", &sha('7'));
+        let mut d = TestD::nowy();
+        d.teraz = 1000.0;
+        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
+        d.stan_serwisu = Some(json!({"active": true}));
+        let mut ot = TestO::nowe();
+        ot.env = mapa(&[(FAKE, json!(tekst_sciezki(&source2)))]);
+        let prosba = u2.jarvo_dane().join("state").join("update-request");
+        zapisz(&prosba, "check\n");
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), BladAkt> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let mut magazyn =
+            |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let kod = pomocnik(&mut ctx, &u2, &mut ot, true, &mut log, &mut magazyn).unwrap();
+        assert_eq!(kod, 0);
+        assert!(!prosba.exists());
+        let panel = stan_panelu(&u2);
+        assert_eq!(panel["behind"], json!(1));
+        assert_eq!(panel["latest"], json!(&sha('7')[..7]));
+        assert!(logi.iter().any(|l| l.contains("sprawdzenie:")));
+        let za = pierwsze_sprawdzenie(&mut ctx, &u2, 3600.0, Some(1000.0)).unwrap();
+        assert!(za > 0.0);
+        assert!(!trwa(&mut ctx, &u2).unwrap());
+        assert_eq!(wez_prosbe(&u2), None);
+        assert!(!przerwana_aktualizacja(&mut ctx, &u2, Some(1000.0)).unwrap());
+    }
+
+    #[test]
+    fn test_argv_zlec_przerwana_i_bezpiecznie() {
+        let (_k, u) = nowy_uklad();
+        let mut d = TestD::nowy();
+        d.w_jednostce = true;
+        d.ktory.insert("systemd-run".into(), Some("/usr/bin/systemd-run".into()));
+        d.polecenie_prefix = vec!["/usr/bin/python3".into(), "start.py".into()];
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let env = Map::new();
+        let argv = argv_aktualizacji(&mut ctx, &u, &env).unwrap();
+        assert_eq!(argv[0], "/usr/bin/systemd-run");
+        assert!(argv.iter().any(|x| x == "update"));
+        let argv2 = argv_w_tle(&mut ctx, &u, &env, &["--raz".to_owned()]).unwrap();
+        assert!(argv2.iter().any(|x| x == "--raz"));
+        assert!(w_jednostce_jarva(Some("/user.slice/user@1000.service/app.slice/jarvo.service")));
+        assert!(w_jednostce_jarva(Some("/user.slice/user@1000.service/app.slice/jarvo-0123abcd.service")));
+        assert!(!w_jednostce_jarva(Some("/user.slice/user@1000.service/app.slice/inny.service")));
+        assert_eq!(
+            sygnaly_konca_plan(
+                true,
+                true,
+                &[("SIGTERM".into(), Some(15)), ("SIGBREAK".into(), None)]
+            ),
+            vec![15]
+        );
+        assert!(sygnaly_konca_plan(false, true, &[("SIGTERM".into(), Some(15))]).is_empty());
+
+        let mut ot = TestO::nowe();
+        ot.pid = Some(777);
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let pid = zlec_aktualizacje(&mut ctx, &u, &mut ot).unwrap();
+        assert_eq!(pid, Some(777));
+        assert_eq!(stan_panelu(&u)["state"], json!("updating"));
+        zapisz_panel(&u, &mapa(&[("state", json!("updating")), ("started_at", json!(100.0))]));
+        assert!(przerwana_aktualizacja(&mut ctx, &u, Some(300.0)).unwrap());
+        assert_eq!(stan_panelu(&u)["state"], json!("failed"));
+        assert!(!przerwana_aktualizacja(&mut ctx, &u, Some(301.0)).unwrap());
+
+        let mut d2 = TestD::nowy();
+        let mut pr2 = || Ok(());
+        let mut ctx2 = Kontekst {
+            d: &mut d2,
+            przerwanie: &mut pr2,
+        };
+        let mut ot = TestO::nowe();
+        let opcje = OpcjePrzebiegu {
+            r#ref: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let mut p = przebieg_nowy(
+            &mut d2,
+            u.clone(),
+            Box::new(|_t: &str| Ok(())),
+            None,
+            opcje,
+        )
+        .unwrap();
+        let mut zz = TestZ::nowe();
+        zz.przechwyc.push_back(Ok((0, "{\"wyniki\": []}".to_owned())));
+        let kod = bezpiecznie(&mut p, &mut ctx2, &mut ot, &mut zz).unwrap();
+        assert_eq!(kod, 1);
+    }
+
+    #[test]
+    fn test_bezpieczenstwo_pomocnicze() {
+        let (_k, u) = nowy_uklad();
+        let mut d = TestD::nowy();
+        let mut p = przebieg_nowy(
+            &mut d,
+            u.clone(),
+            Box::new(|_t: &str| Ok(())),
+            None,
+            OpcjePrzebiegu {
+                r#ref: None,
+                tylko_sprawdz: false,
+                mimo_kart: true,
+                po_kartach: false,
+            },
+        )
+        .unwrap();
+        assert!(json_z("abc {\"x\": 1}").unwrap()["x"] == json!(1));
+        assert_eq!(json_z("brak"), None);
+        assert_eq!(opis_liczby_zmian(1, true), "1 nowa zmiana");
+        assert_eq!(opis_liczby_zmian(2, true), "2 nowe zmiany");
+        assert_eq!(opis_liczby_zmian(5, false), "co najmniej 5 nowych zmian");
+        assert_eq!(opis_liczby_zmian(12, true), "12 nowych zmian");
+        let przed = json!({"wyniki": [{"nazwa": "a", "stan": "ok"}, {"nazwa": "b", "stan": "blad"}]});
+        let po = json!({"wyniki": [{"nazwa": "a", "stan": "blad"}, {"nazwa": "c", "stan": "blad"}]});
+        let (reg, nowe) = regresje(Some(&przed), Some(&po));
+        assert_eq!(reg, vec!["a"]);
+        assert_eq!(nowe, vec!["c"]);
+        let mut wywolane = 0;
+        let mut pisze = |_t: &str| -> Result<(), BladAkt> {
+            Err(BladAkt::Wywolanie(Wywolanie {
+                typ: "OSError".into(),
+                tekst: "zamkniety".into(),
+                pobieranie: false,
+                oserror: true,
+                archivum: false,
+            }))
+        };
+        let mut devnull = || wywolane += 1;
+        pisz_bezpiecznie("x", &mut pisze, &mut devnull).unwrap();
+        assert_eq!(wywolane, 1);
+        let mut z2 = TestZ::nowe();
+        let _ = (&mut p, &mut z2);
+        let mut p2 = przebieg_nowy(
+            &mut d,
+            u.clone(),
+            Box::new(|_t: &str| Ok(())),
+            None,
+            OpcjePrzebiegu::default(),
+        )
+        .unwrap();
+        let _ = (&mut p2, &mut z2);
+        assert!(p2.wynik.contains_key("root"));
+    }
 }
