@@ -546,7 +546,17 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 name = "jarvo"
 version = "0.1.0"
 dependencies = [
+ "jarvo-argumenty",
  "jarvo-rdzen",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-argumenty"
+version = "0.1.0"
+dependencies = [
+ "jarvo-rdzen",
+ "regex",
  "serde_json",
 ]
 

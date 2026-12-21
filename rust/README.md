@@ -7,7 +7,8 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 |---|---|
 | [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
-| [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
+| [`jarvo-argumenty`](jarvo-argumenty) | parser opcji i polska pomoc z definicji poleceń, bez interpretera |
+| [`jarvo`](jarvo) | binarka polecenia `jarvo`: wersja, pomoc i sprawdzanie argumentów |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -67,6 +68,13 @@ cargo fmt --check
 ```
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
+
+Porównanie binarki z oryginałem na Linuksie (Python 3.13 służy wyłącznie do prób, w `PATH` poleceń nie ma Pythona):
+z korzenia repo `rust/zgodnosc/archiwum.sh /tmp/oryginal.tar.gz`, następnie
+`python3.13 rust/zgodnosc/porownaj.py /tmp/oryginal.tar.gz rust/target/release/jarvo`.
+Każdy przypadek używa dwóch osobnych kopii pod tą samą ścieżką. Porównanie sprawdza kod wyjścia,
+oba strumienie bajt po bajcie, treść plików, dowiązania i uprawnienia. Szerokość terminala ustawia `--kolumny`,
+a losowanie powtarza się po podaniu tego samego `--ziarno`.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.

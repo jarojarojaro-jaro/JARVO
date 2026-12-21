@@ -1,6 +1,7 @@
-//! Polecenie `jarvo` w Ruście. Część 1: tylko `jarvo version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na
+//! Polecenie `jarvo` w Ruście. Część 2: `jarvo version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na
 //! początku jak w launcherze instalacji spod JARVO_ROOT), z tym samym wynikiem co
-//! `python -I -X utf8 jarvo/start.py version` dla tego samego układu katalogów. Reszta poleceń zostaje w Pythonie.
+//! `python -I -X utf8 jarvo/start.py version` dla tego samego układu katalogów, oraz pomoc, błędy parsera i aliasy
+//! z `jarvo_argumenty` (w tym pomoc `serwis` i `komputer` z `delegowane`). Reszta poleceń zostaje w Pythonie.
 
 mod wersja;
 
@@ -9,6 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use jarvo_rdzen::manifest;
 use jarvo_rdzen::otoczenie::{Otoczenie, Proces};
 use jarvo_rdzen::sciezki::{self, Uklad};
 use jarvo_rdzen::{Blad, Rodzaj, system};
@@ -39,8 +41,14 @@ fn zdejmij_korzen(argumenty: &[OsString]) -> (Option<OsString>, &[OsString]) {
     }
 }
 
+/// Czy `katalog` wygląda na kod Jarva (jak `instalator.APP`): ma `jarvo/start.py` albo `vendor/natywne.lock.json`.
+fn katalog_z_kodem(katalog: &Path) -> bool {
+    katalog.join("jarvo").join("start.py").is_file() || manifest::sciezka_locka(katalog).is_file()
+}
+
 /// Katalog kodu Jarva, z którego działa ta binarka (jak `instalator.APP`): najbliższy katalog nad nią z
-/// jarvo/start.py, ścieżką z argv[0] bez rozwiązywania dowiązań (jak `os.path.abspath(__file__)`).
+/// jarvo/start.py albo vendor/natywne.lock.json, ścieżką z argv[0] bez rozwiązywania dowiązań (jak
+/// `os.path.abspath(__file__)`).
 fn katalog_kodu() -> PathBuf {
     let argv0 = std::env::args_os().next().unwrap_or_default();
     let z_argv = if Path::new(&argv0).components().count() > 1 {
@@ -55,7 +63,7 @@ fn katalog_kodu() -> PathBuf {
     program
         .ancestors()
         .skip(1)
-        .find(|k| k.join("jarvo").join("start.py").is_file())
+        .find(|k| katalog_z_kodem(*k))
         .or_else(|| program.parent())
         .map(Path::to_path_buf)
         .unwrap_or_default()
@@ -109,8 +117,15 @@ fn main() -> ExitCode {
     let argumenty: Vec<OsString> = std::env::args_os().skip(1).collect();
     let (korzen, reszta) = zdejmij_korzen(&argumenty);
     if !matches!(reszta, [p] if p == "version" || p == "wersja" || p == "--wersja") {
+        let argv: Vec<String> = reszta.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        if let Some(kod) = jarvo_argumenty::delegowane::pomoc(&argv) {
+            return ExitCode::from(kod as u8);
+        }
+        if let Some(kod) = jarvo_argumenty::wejscie(&argv) {
+            return ExitCode::from(kod as u8);
+        }
         eprintln!(
-            "jarvo: ta binarka zna tylko polecenie `version` (też `wersja`, `--wersja`); reszta: python -m jarvo"
+            "jarvo: ta binarka obsługuje `version` (też `wersja`, `--wersja`) i pomoc (`help`, `pomoc`, `--help`, `-h`, `serwis --help`, `komputer [podpolecenie] --help`); reszta: python -m jarvo"
         );
         return ExitCode::from(2);
     }
@@ -170,6 +185,32 @@ mod testy {
         assert_eq!(zdejmij_korzen(&a), (None, &a[..]));
         let a = argumenty(&["--korzen"]);
         assert_eq!(zdejmij_korzen(&a), (None, &a[..]));
+    }
+
+    #[test]
+    fn katalog_kodu_rozpoznaje_lock_bez_start_py() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static KOLEJNY: AtomicU64 = AtomicU64::new(0);
+
+        let k = loop {
+            let numer = KOLEJNY.fetch_add(1, Ordering::Relaxed);
+            let k = std::env::temp_dir().join(format!("jarvo-kod-{}-{numer}", std::process::id()));
+            match std::fs::create_dir(&k) {
+                Ok(()) => break k,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("nie utworzyłem katalogu próby {}: {e}", k.display()),
+            }
+        };
+        let vendor = k.join("vendor");
+        std::fs::create_dir(&vendor).unwrap();
+        assert!(!katalog_z_kodem(&k));
+        let lock = vendor.join("natywne.lock.json");
+        std::fs::write(&lock, "{}").unwrap();
+        assert!(katalog_z_kodem(&k));
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::remove_dir(&vendor).unwrap();
+        std::fs::remove_dir(&k).unwrap();
     }
 
     #[cfg(unix)]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["jarvo-rdzen", "jarvo-py", "jarvo"]
+members = ["jarvo-rdzen", "jarvo-py", "jarvo-argumenty", "jarvo"]
 
 [workspace.package]
 version = "0.1.0"
