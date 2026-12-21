@@ -9,4 +9,16 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("hq", "plugin"):
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.hq_prace import OPIS_MAKS, karty_w_toku, praca, zapisz  # noqa: F401
+from jarvo.jarvo_rdzen.hq_prace import (  # noqa: F401
+    OPIS_MAKS,
+    Iterable,
+    Mapping,
+    Path,
+    json,
+    karty_w_toku,
+    os,
+    praca,
+    sqlite3,
+    time,
+    zapisz,
+)
