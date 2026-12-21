@@ -320,45 +320,42 @@ fn dopasuj_naglowek(chars: &[char], start: usize) -> Option<Naglowek> {
             }
         };
     let zrodlo: String = chars[poczatek_g1..koniec_g1].iter().collect();
-    let mut j = po_delim;
-    let poczatek_g2 = j;
-    while j < chars.len() && chars[j] != ']' && chars[j] != '\n' {
-        j += 1;
+    let poczatek_g2 = po_delim;
+    let mut koniec_g2 = po_delim;
+    while koniec_g2 < chars.len() && chars[koniec_g2] != ']' && chars[koniec_g2] != '\n' {
+        koniec_g2 += 1;
     }
-    let reszta: String = chars[poczatek_g2..j].iter().collect();
-    if !starts_with_chars(chars, j, "wiadomość ") {
-        return None;
+    let dlugosc_slowa = "wiadomość ".chars().count();
+    let mut znaleziony: Option<(usize, usize)> = None;
+    let mut p = poczatek_g2;
+    while p + dlugosc_slowa <= koniec_g2 {
+        if starts_with_chars(chars, p, "wiadomość ") {
+            let mut j = p + dlugosc_slowa;
+            let poczatek_cyfr = j;
+            while j < chars.len() && chars[j].is_numeric() {
+                j += 1;
+            }
+            if j > poczatek_cyfr && chars.get(j) == Some(&'/') {
+                j += 1;
+                let poczatek_cyfr2 = j;
+                while j < chars.len() && chars[j].is_numeric() {
+                    j += 1;
+                }
+                if j > poczatek_cyfr2 && chars.get(j) == Some(&']') {
+                    j += 1;
+                    if chars.get(j) == Some(&'\n') {
+                        znaleziony = Some((p, j + 1));
+                    }
+                }
+            }
+        }
+        p += 1;
     }
-    j += "wiadomość ".chars().count();
-    let poczatek_cyfr = j;
-    while j < chars.len() && chars[j].is_numeric() {
-        j += 1;
-    }
-    if j == poczatek_cyfr {
-        return None;
-    }
-    if chars.get(j) != Some(&'/') {
-        return None;
-    }
-    j += 1;
-    let poczatek_cyfr2 = j;
-    while j < chars.len() && chars[j].is_numeric() {
-        j += 1;
-    }
-    if j == poczatek_cyfr2 {
-        return None;
-    }
-    if chars.get(j) != Some(&']') {
-        return None;
-    }
-    j += 1;
-    if chars.get(j) != Some(&'\n') {
-        return None;
-    }
-    j += 1;
+    let (koniec_reszty, koniec_naglowka) = znaleziony?;
+    let reszta: String = chars[poczatek_g2..koniec_reszty].iter().collect();
     Some(Naglowek {
         start,
-        end: j,
+        end: koniec_naglowka,
         zrodlo,
         reszta,
     })
