@@ -549,9 +549,8 @@ impl Strumien {
             let mut wyslane = 0usize;
             while wyslane < dane.len() {
                 // SAFETY: fd jest otwartym gniazdem, wskaźnik obejmuje pozostałe bajty porcji.
-                let wynik = unsafe {
-                    libc::write(fd, dane[wyslane..].as_ptr().cast(), dane.len().saturating_sub(wyslane))
-                };
+                let wynik =
+                    unsafe { libc::write(fd, dane[wyslane..].as_ptr().cast(), dane.len().saturating_sub(wyslane)) };
                 if wynik > 0 {
                     wyslane += wynik as usize;
                     continue;
@@ -731,10 +730,7 @@ fn polacz_gniazdo(
     let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
     addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
     if bytes.len() >= addr.sun_path.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "AF_UNIX path too long",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "AF_UNIX path too long"));
     }
     for (i, b) in bytes.iter().enumerate() {
         addr.sun_path[i] = *b as libc::c_char;
@@ -1076,10 +1072,7 @@ mod potoki {
     }
 
     fn timeout_potoku() -> Blad {
-        Blad::bez_sciezki(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "kanał Komputera: brak danych w terminie",
-        ))
+        Blad::bez_sciezki(io::Error::new(io::ErrorKind::TimedOut, "kanał Komputera: brak danych w terminie"))
     }
 
     #[derive(Debug)]
@@ -1187,7 +1180,7 @@ mod potoki {
                 return None;
             }
             // SAFETY: TokenUser to struktura, której pierwszym polem jest wskaźnik SID.
-            let sid = unsafe { *(bufor.as_ptr() as *const *mut c_void) };
+            let sid = unsafe { std::ptr::read_unaligned(bufor.as_ptr().cast::<*mut c_void>()) };
             let mut tekst: *mut u16 = std::ptr::null_mut();
             // SAFETY: sid wskazuje poprawny SID, tekst odbierze wskaźnik.
             let ok = unsafe { ConvertSidToStringSidW(sid, &mut tekst) };
@@ -1226,12 +1219,7 @@ mod potoki {
             let mut sd: *mut c_void = std::ptr::null_mut();
             // SAFETY: wskaźniki poprawne, SDDL zakończone zerem.
             let ok = unsafe {
-                ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    sddl.as_ptr(),
-                    1,
-                    &mut sd,
-                    std::ptr::null_mut(),
-                )
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, std::ptr::null_mut())
             };
             if ok == 0 || sd.is_null() {
                 return None;
@@ -1572,12 +1560,7 @@ mod potoki {
                             let limit = t.max(30.0);
                             Instant::now() + Duration::from_secs_f64(limit)
                         });
-                        if !czekaj_zdarzenia(
-                            nakladanie.zdarzenie.0,
-                            deadline,
-                            false,
-                            przerwanie,
-                        )? {
+                        if !czekaj_zdarzenia(nakladanie.zdarzenie.0, deadline, false, przerwanie)? {
                             // SAFETY: anulujemy operację na otwartym uchwycie.
                             unsafe {
                                 CancelIoEx(potok.uchwyt as HANDLE, &nakladanie.ov);

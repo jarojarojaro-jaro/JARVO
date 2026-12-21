@@ -368,8 +368,7 @@ impl Serwer {
         #[cfg(windows)]
         {
             let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref())
-                .map_err(|b| wyjatek(py, b))
+            rdzen::nowa_instancja(&self.adres, pierwsza, dacl.as_deref()).map_err(|b| wyjatek(py, b))
         }
         #[cfg(not(windows))]
         {
