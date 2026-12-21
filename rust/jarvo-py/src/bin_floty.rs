@@ -58,15 +58,76 @@ fn domyslne_zrodlo(py: Python<'_>) -> PyResult<PathBuf> {
     Ok(rdzen::zrodlo_w(&katalog))
 }
 
-/// `ZRODLO` modułu `jarvo.bin_floty` (monkeypatch też działa), inaczej plik obok pakietu.
-fn zrodlo_sciezka(py: Python<'_>) -> PyResult<PathBuf> {
-    if let Ok(modul) = py.import("jarvo.bin_floty")
-        && let Ok(wartosc) = modul.getattr("ZRODLO")
-        && !wartosc.is_none()
-    {
-        return sciezka_z(&wartosc);
+/// Wartość stałej z `jarvo.bin_floty` albo z podmodułu natywnego, gdy ktoś podmienił tylko tam;
+/// domyślna, gdy żadna nie odbiega od niej (monkeypatch działa w obu miejscach).
+fn odczytaj_z_modulow<'py, T>(
+    py: Python<'py>,
+    nazwa: &str,
+    domyslna: T,
+    czytaj: impl Fn(&Bound<'py, PyAny>) -> PyResult<T>,
+) -> PyResult<T>
+where
+    T: PartialEq,
+{
+    for nazwa_modulu in ["jarvo.bin_floty", "jarvo.jarvo_rdzen.bin_floty"] {
+        let Ok(modul) = py.import(nazwa_modulu) else {
+            continue;
+        };
+        let Ok(wartosc) = modul.getattr(nazwa) else {
+            continue;
+        };
+        let wartosc = czytaj(&wartosc)?;
+        if wartosc != domyslna {
+            return Ok(wartosc);
+        }
     }
-    domyslne_zrodlo(py)
+    Ok(domyslna)
+}
+
+fn bool_z(py: Python<'_>, nazwa: &str, domyslna: bool) -> PyResult<bool> {
+    odczytaj_z_modulow(py, nazwa, domyslna, |w| w.is_truthy())
+}
+
+fn napis_z(py: Python<'_>, nazwa: &str, domyslna: &str) -> PyResult<String> {
+    odczytaj_z_modulow(py, nazwa, domyslna.to_owned(), |w| w.extract::<String>())
+}
+
+fn lista_z(py: Python<'_>, nazwa: &str, domyslne: &[&str]) -> PyResult<Vec<String>> {
+    let domyslne: Vec<String> = domyslne.iter().map(|s| (*s).to_owned()).collect();
+    odczytaj_z_modulow(py, nazwa, domyslne, |w| {
+        let mut lista = Vec::new();
+        for element in w.try_iter()? {
+            lista.push(element?.extract::<String>()?);
+        }
+        Ok(lista)
+    })
+}
+
+fn data_zip_z(py: Python<'_>) -> PyResult<[u16; 6]> {
+    odczytaj_z_modulow(py, "_DATA_ZIP", rdzen::DATA_ZIP, |w| {
+        let (rok, miesiac, dzien, godzina, minuta, sekunda) = w.extract::<(u16, u16, u16, u16, u16, u16)>()?;
+        Ok([rok, miesiac, dzien, godzina, minuta, sekunda])
+    })
+}
+
+fn stale_z(py: Python<'_>) -> PyResult<rdzen::Stale> {
+    Ok(rdzen::Stale {
+        windows: bool_z(py, "WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?,
+        modul: napis_z(py, "MODUL", rdzen::MODUL)?,
+        wersja_kola: napis_z(py, "WERSJA_KOLA", rdzen::WERSJA_KOLA)?,
+        znacznik: napis_z(py, "ZNACZNIK", rdzen::ZNACZNIK)?,
+        znacznik_sh: napis_z(py, "ZNACZNIK_SH", rdzen::ZNACZNIK_SH)?,
+        na_zywo: lista_z(py, "NA_ZYWO", &rdzen::NA_ZYWO)?,
+        wszystkie: lista_z(py, "WSZYSTKIE", &rdzen::WSZYSTKIE)?,
+        data_zip: data_zip_z(py)?,
+    })
+}
+
+/// `ZRODLO` modułu `jarvo.bin_floty` (monkeypatch też działa, także na podmodule natywnym), inaczej plik obok
+/// pakietu.
+fn zrodlo_sciezka(py: Python<'_>) -> PyResult<PathBuf> {
+    let domyslna = domyslne_zrodlo(py)?;
+    odczytaj_z_modulow(py, "ZRODLO", domyslna, |w| sciezka_z(w))
 }
 
 /// Sąsiedzi z Pythona: dane `jarvo.programy_floty`, `jarvo.hermes._strumien` i `jarvo.venvy.env_uv`.
@@ -153,8 +214,9 @@ impl rdzen::Sasiedzi<BladWywolania> for SasiedziPy<'_> {
 
 /// `f"{nazwa}.exe" if WINDOWS else nazwa`.
 #[pyfunction]
-fn nazwa_pliku(nazwa: &str) -> String {
-    rdzen::nazwa_pliku(nazwa)
+fn nazwa_pliku(py: Python<'_>, nazwa: &str) -> PyResult<String> {
+    let stale = stale_z(py)?;
+    Ok(rdzen::nazwa_pliku_ze_stalymi(nazwa, &stale))
 }
 
 /// jarvo/programy_floty.py z LF (kopia z core.autocrlf=true miałaby CRLF i inną sumę koła).
@@ -169,6 +231,7 @@ fn _zrodlo<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
 /// console_scripts; stałe daty i kolejność, więc ta sama treść źródła = te same bajty.
 #[pyfunction]
 fn zbuduj_kolo<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+    let stale = stale_z(py)?;
     let zrodlo = zrodlo_sciezka(py)?;
     let nic = py.None().into_bound(py);
     let mut sasiedzi = SasiedziPy {
@@ -177,7 +240,7 @@ fn zbuduj_kolo<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
         log: nic,
         zrodlo,
     };
-    let (nazwa, tresc) = rdzen::zbuduj_kolo(&mut sasiedzi).map_err(|e| e.0)?;
+    let (nazwa, tresc) = rdzen::zbuduj_kolo_ze_stalymi(&mut sasiedzi, &stale).map_err(|e| e.0)?;
     let nazwa_py = PyString::new(py, &nazwa);
     let tresc_py = PyBytes::new(py, &tresc);
     PyTuple::new(py, [nazwa_py.into_any(), tresc_py.into_any()])
@@ -192,9 +255,10 @@ fn _zapisz_jesli_inne(
     tresc: &Bound<'_, PyAny>,
     wykonywalny: bool,
 ) -> PyResult<bool> {
+    let stale = stale_z(py)?;
     let cel = sciezka_z(cel)?;
     let dane = bajty_tresci(tresc)?;
-    let wynik = py.detach(|| rdzen::zapisz_jesli_inne(&cel, &dane, wykonywalny));
+    let wynik = py.detach(|| rdzen::zapisz_jesli_inne_ze_stalymi(&cel, &dane, wykonywalny, &stale));
     py_wynik(py, wynik)
 }
 
@@ -202,17 +266,19 @@ fn _zapisz_jesli_inne(
 #[pyfunction]
 #[pyo3(signature = (*argv))]
 fn _sh<'py>(py: Python<'py>, argv: &Bound<'py, PyTuple>) -> PyResult<Bound<'py, PyBytes>> {
+    let stale = stale_z(py)?;
     let mut lista = Vec::with_capacity(argv.len());
     for argument in argv.iter() {
         lista.push(argument.extract::<String>()?);
     }
-    let dane = rdzen::skrypt_sh(&lista);
+    let dane = rdzen::skrypt_sh_ze_stalymi(&lista, &stale);
     Ok(PyBytes::new(py, &dane))
 }
 
 /// Program `nazwa` z bin-floty w Scripts venvu narzędzi: trampolina uv punktu wejścia.
 #[pyfunction]
 fn trampolina<'py>(py: Python<'py>, venv_python: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+    let stale = stale_z(py)?;
     let venv_python = sciezka_z(venv_python)?;
     let zrodlo = zrodlo_sciezka(py)?;
     let nic = py.None().into_bound(py);
@@ -222,7 +288,7 @@ fn trampolina<'py>(py: Python<'py>, venv_python: &Bound<'py, PyAny>, nazwa: &str
         log: nic,
         zrodlo,
     };
-    let wynik = rdzen::trampolina(&venv_python, nazwa, &mut sasiedzi).map_err(|e| e.0)?;
+    let wynik = rdzen::trampolina_ze_stalymi(&venv_python, nazwa, &mut sasiedzi, &stale).map_err(|e| e.0)?;
     sciezka_py(py, &wynik)
 }
 
@@ -235,6 +301,7 @@ fn zainstaluj_kolo<'py>(
     uv: &Bound<'py, PyAny>,
     log: &Bound<'py, PyAny>,
 ) -> PyResult<bool> {
+    let stale = stale_z(py)?;
     let u_rdzen = uklad_z(u)?;
     let venv_python = sciezka_z(venv_python)?;
     let uv = sciezka_z(uv)?;
@@ -246,7 +313,7 @@ fn zainstaluj_kolo<'py>(
         zrodlo,
     };
     let mut f = |tekst: &str| wywolaj_log(log, tekst);
-    rdzen::zainstaluj_kolo(&u_rdzen, &venv_python, &uv, &mut f, &mut sasiedzi).map_err(|e| e.0)
+    rdzen::zainstaluj_kolo_ze_stalymi(&u_rdzen, &venv_python, &uv, &mut f, &mut sasiedzi, &stale).map_err(|e| e.0)
 }
 
 /// Programy floty w `u.bin_floty` dla venvu narzędzi `venv_python` (i Tesseracta, gdy jest). Zwraca nazwy
@@ -261,6 +328,7 @@ fn przygotuj<'py>(
     tesseract: Option<&Bound<'py, PyAny>>,
     log: Py<PyAny>,
 ) -> PyResult<Vec<String>> {
+    let stale = stale_z(py)?;
     let u_rdzen = uklad_z(u)?;
     let venv_python = sciezka_z(venv_python)?;
     let uv = match uv {
@@ -277,13 +345,14 @@ fn przygotuj<'py>(
         zrodlo,
     };
     let mut f = |tekst: &str| wywolaj_log(log, tekst);
-    rdzen::przygotuj(
+    rdzen::przygotuj_ze_stalymi(
         &u_rdzen,
         &venv_python,
         uv.as_deref(),
         tesseract.as_deref(),
         &mut f,
         &mut sasiedzi,
+        &stale,
     )
     .map_err(|e| e.0)
 }
@@ -291,8 +360,9 @@ fn przygotuj<'py>(
 /// Który program floty jest w bin-floty i da się go uruchomić (doctor).
 #[pyfunction]
 fn sprawdz<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    let stale = stale_z(py)?;
     let u = uklad_z(u)?;
-    let wyniki = py_wynik(py, rdzen::sprawdz(&u))?;
+    let wyniki = py_wynik(py, rdzen::sprawdz_ze_stalymi(&u, &stale))?;
     let dykt = PyDict::new(py);
     for (nazwa, jest) in wyniki {
         dykt.set_item(nazwa, jest)?;
