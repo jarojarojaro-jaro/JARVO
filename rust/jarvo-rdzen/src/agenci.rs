@@ -120,6 +120,19 @@ pub trait ZaleznosciWdrozenia {
     fn zegar(&mut self) -> Result<f64, Self::Blad>;
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
     fn zamek(&mut self) -> Result<String, Self::Blad>;
+    /// `_zapisz_stan`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn zapisz_stan(&mut self, u: &Uklad, pola: &[(&str, Value)]) -> Result<Value, Self::Blad> {
+        let teraz = self.teraz()?;
+        crate::agenci::zapisz_stan(u, pola, teraz).map_err(Self::Blad::from)
+    }
+    /// `lista`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn lista(&mut self, u: &Uklad) -> Result<Vec<Value>, Self::Blad> {
+        crate::agenci::lista(u).map_err(Self::Blad::from)
+    }
+    /// `prosba`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn prosba(&mut self, u: &Uklad) -> Result<bool, Self::Blad> {
+        Ok(crate::agenci::prosba(u))
+    }
 }
 
 /// Błąd uruchomienia procesu w tle rozdzielony na `OSError` i inne wyjątki.
@@ -134,6 +147,11 @@ pub trait Tlo {
     type Blad: From<Blad> + BladWywolania;
     fn uruchom(&mut self, u: &Uklad, log: &Path) -> Result<Option<i32>, BladTla<Self::Blad>>;
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
+    /// `_zapisz_stan`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn zapisz_stan(&mut self, u: &Uklad, pola: &[(&str, Value)]) -> Result<Value, Self::Blad> {
+        let teraz = self.teraz()?;
+        crate::agenci::zapisz_stan(u, pola, teraz).map_err(Self::Blad::from)
+    }
 }
 
 /// Błąd `_instrukcja` rozdzielony na `OSError` i inne wyjątki.
@@ -152,6 +170,41 @@ pub trait SrodowiskoPolecenia {
     fn hermes_home(&mut self) -> Result<Option<String>, Self::Blad>;
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
     fn wdroz(&mut self, u: &Uklad) -> Result<i32, Self::Blad>;
+    /// `nowy`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn nowy(
+        &mut self,
+        u: &Uklad,
+        nazwa: &str,
+        rola: &str,
+        instrukcja: &str,
+    ) -> Result<Value, BladNowego<Self::Blad>> {
+        let mut zegar = || self.teraz();
+        crate::agenci::nowy(u, nazwa, rola, instrukcja, &mut zegar)
+    }
+    /// `zlec_wdrozenie`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn zlec_wdrozenie(&mut self, u: &Uklad) -> Result<(), Self::Blad> {
+        let mut czas = || self.teraz();
+        crate::agenci::zlec_wdrozenie(u, &mut czas).map(|_| ())
+    }
+    /// `str(katalog(u))`: domyślnie rdzeń, wiązanie Pythona woła atrybut modułu `jarvo.agenci`.
+    fn katalog_tekst(&mut self, u: &Uklad) -> Result<String, Self::Blad> {
+        Ok(tekst_sciezki(&crate::agenci::katalog(u)))
+    }
+}
+
+/// Zależności `polecenie_lista`: lista agentów, stan wdrożenia, prośba i wyjście.
+pub trait ZaleznosciListy {
+    type Blad: From<Blad>;
+    fn lista(&mut self, u: &Uklad) -> Result<Vec<Value>, Self::Blad> {
+        crate::agenci::lista(u).map_err(Self::Blad::from)
+    }
+    fn stan(&mut self, u: &Uklad) -> Result<Value, Self::Blad> {
+        Ok(crate::agenci::stan(u))
+    }
+    fn prosba(&mut self, u: &Uklad) -> Result<Value, Self::Blad> {
+        Ok(Value::Bool(crate::agenci::prosba(u)))
+    }
+    fn wypisz(&mut self, tekst: &str) -> Result<(), Self::Blad>;
 }
 
 /// Błąd `nowy`: zły wpis, błąd rdzenia albo błąd zegara.
@@ -683,13 +736,7 @@ fn obsluz_blad_aktualizacji<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z, e: Z::
         return Err(e);
     }
     let tekst = e.tekst();
-    let teraz = z.teraz()?;
-    zapisz_stan(
-        u,
-        &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&tekst))],
-        teraz,
-    )
-    .map_err(Z::Blad::from)?;
+    z.zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&tekst))])?;
     z.log(&format!("BŁĄD: {tekst}"))?;
     Ok(1)
 }
@@ -712,13 +759,13 @@ struct KoniecWdrozenia {
 }
 
 fn wdroz_glowny<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z) -> Result<KoniecWdrozenia, BladTry<Z::Blad>> {
-    let t = z.teraz().map_err(map_wyjatek)?;
-    zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))], t).map_err(blad_try)?;
+    z.zapisz_stan(u, &[("stan", wartosc_str("wdraza")), ("opis", wartosc_str(""))])
+        .map_err(BladTry::Wyjatek)?;
     let wynik = z.wdroz_flote(u).map_err(|b| match b {
         BladFlote::Wyjatek(e) => BladTry::Wyjatek(e),
         BladFlote::Przerwanie(e) => BladTry::Przerwanie(e),
     })?;
-    let agenci_lista = lista(u).map_err(blad_try)?;
+    let agenci_lista = z.lista(u).map_err(BladTry::Wyjatek)?;
     let nazwy: Vec<String> = agenci_lista
         .iter()
         .filter_map(|a| {
@@ -736,18 +783,16 @@ fn wdroz_glowny<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z) -> Result<KoniecWd
     let zainstalowani: HashSet<String> = wynik.agenci.iter().cloned().collect();
     let gotowi: Vec<String> = nazwy.iter().filter(|n| zainstalowani.contains(*n)).cloned().collect();
     let gotowi_val = || Value::Array(gotowi.iter().cloned().map(Value::String).collect());
-    if prosba(u) {
-        let t = z.teraz().map_err(map_wyjatek)?;
-        zapisz_stan(
+    if z.prosba(u).map_err(BladTry::Wyjatek)? {
+        z.zapisz_stan(
             u,
             &[
                 ("stan", wartosc_str("czeka")),
                 ("agenci", gotowi_val()),
                 ("opis", wartosc_str("czeka na kolejny przebieg wdrożenia")),
             ],
-            t,
         )
-        .map_err(blad_try)?;
+        .map_err(BladTry::Wyjatek)?;
         z.log("Nowe zgłoszenie czeka na kolejne wdrożenie.")
             .map_err(map_wyjatek)?;
         return Ok(KoniecWdrozenia { kod: 0, finalny: None });
@@ -755,31 +800,27 @@ fn wdroz_glowny<Z: ZaleznosciWdrozenia>(u: &Uklad, z: &mut Z) -> Result<KoniecWd
     if gotowi.len() != nazwy.len() {
         let pominiete: Vec<String> = nazwy.iter().filter(|n| !zainstalowani.contains(*n)).cloned().collect();
         let opis = format!("Instalacja pominęła: {}", pominiete.join(", "));
-        let t = z.teraz().map_err(map_wyjatek)?;
-        zapisz_stan(
+        z.zapisz_stan(
             u,
             &[
                 ("stan", wartosc_str("blad")),
                 ("agenci", gotowi_val()),
                 ("opis", wartosc_str(&opis)),
             ],
-            t,
         )
-        .map_err(blad_try)?;
+        .map_err(BladTry::Wyjatek)?;
         z.log(&opis).map_err(map_wyjatek)?;
         return Ok(KoniecWdrozenia { kod: 1, finalny: None });
     }
-    let t = z.teraz().map_err(map_wyjatek)?;
-    zapisz_stan(
+    z.zapisz_stan(
         u,
         &[
             ("stan", wartosc_str("gotowe")),
             ("agenci", gotowi_val()),
             ("opis", wartosc_str("")),
         ],
-        t,
     )
-    .map_err(blad_try)?;
+    .map_err(BladTry::Wyjatek)?;
     Ok(KoniecWdrozenia {
         kod: 0,
         finalny: Some((nazwy, wynik)),
@@ -796,8 +837,7 @@ fn wdroz_po_try<Z: ZaleznosciWdrozenia>(
         Err(BladTry::Przerwanie(e)) => Err(e),
         Err(BladTry::Wyjatek(e)) => {
             let opis = e.opis_wyjatku();
-            let t = z.teraz()?;
-            zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&opis))], t).map_err(Z::Blad::from)?;
+            z.zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&opis))])?;
             z.log(&format!(
                 "BŁĄD: wdrożenie agentów nie przeszło ({opis}). Poprzednia flota działa dalej."
             ))?;
@@ -829,8 +869,7 @@ pub fn wdroz<Z: ZaleznosciWdrozenia>(
         };
         if teraz >= koniec {
             let tekst = "Agenci nadal pracują. Ponów wdrożenie po zakończeniu pracy.";
-            let t = z.teraz()?;
-            zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(tekst))], t).map_err(Z::Blad::from)?;
+            z.zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(tekst))])?;
             z.log(&format!("BŁĄD: {tekst}"))?;
             return Ok(1);
         }
@@ -843,19 +882,15 @@ pub fn wdroz<Z: ZaleznosciWdrozenia>(
             if let Err(e) = z.log(&tekst) {
                 return obsluz_blad_aktualizacji(u, z, e);
             }
-            let t = match z.teraz() {
-                Ok(teraz) => teraz,
-                Err(e) => return obsluz_blad_aktualizacji(u, z, e),
-            };
-            zapisz_stan(
+            if let Err(e) = z.zapisz_stan(
                 u,
                 &[
                     ("stan", wartosc_str("czeka")),
                     ("opis", wartosc_str("czeka na koniec pracy agentów")),
                 ],
-                t,
-            )
-            .map_err(Z::Blad::from)?;
+            ) {
+                return obsluz_blad_aktualizacji(u, z, e);
+            }
             zglosil = true;
         }
         if let Err(e) = z.czekaj(CZEKAJ_S) {
@@ -878,16 +913,13 @@ pub fn wdroz<Z: ZaleznosciWdrozenia>(
             Err(blad) if zajety(&blad) => {
                 if proba == 5 {
                     z.log("Trwa aktualizacja Jarva: nowi agenci wejdą razem z nią.")?;
-                    let t = z.teraz()?;
-                    zapisz_stan(
+                    z.zapisz_stan(
                         u,
                         &[
                             ("stan", wartosc_str("czeka")),
                             ("opis", wartosc_str("trwa aktualizacja")),
                         ],
-                        t,
-                    )
-                    .map_err(Z::Blad::from)?;
+                    )?;
                     return Ok(75);
                 }
                 z.czekaj(0.2)?;
@@ -943,8 +975,7 @@ pub fn uruchom_w_tle<Z: Tlo>(u: &Uklad, z: &mut Z) -> Result<Option<i32>, Z::Bla
                 .chars()
                 .take(300)
                 .collect();
-            let t = z.teraz()?;
-            zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&opis))], t).map_err(Z::Blad::from)?;
+            z.zapisz_stan(u, &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&opis))])?;
             Ok(None)
         }
         Err(BladTla::Inne(e)) => Err(e),
@@ -992,10 +1023,7 @@ pub fn polecenie_nowy<Z: SrodowiskoPolecenia>(
         }
         Err(BladInstrukcji::Inne(e)) => return Err(e),
     };
-    let wynik_nowego = {
-        let mut zegar = || z.teraz();
-        nowy(u, nazwa, rola, &tekst_instrukcji, &mut zegar)
-    };
+    let wynik_nowego = z.nowy(u, nazwa, rola, &tekst_instrukcji);
     let wpis = match wynik_nowego {
         Ok(wpis) => wpis,
         Err(BladNowego::Agenta(e)) => {
@@ -1032,7 +1060,7 @@ pub fn polecenie_nowy<Z: SrodowiskoPolecenia>(
         .map(tekst_pythona)
         .unwrap_or_else(|| "None".to_owned());
     let name = wpis.get("name").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
-    let katalog_tekst = tekst_sciezki(&katalog(u));
+    let katalog_tekst = z.katalog_tekst(u)?;
     z.wypisz(&format!(
         "Zapisany agent {title} (@{handle}, profil {name}) w {katalog_tekst}."
     ))?;
@@ -1040,11 +1068,7 @@ pub fn polecenie_nowy<Z: SrodowiskoPolecenia>(
     if teraz && hermes.as_deref().is_none_or(|h| h.is_empty()) {
         return z.wdroz(u);
     }
-    let wynik_zlecenia = {
-        let mut zegar = || z.teraz();
-        zlec_wdrozenie(u, &mut zegar)
-    };
-    let _ = wynik_zlecenia?;
+    z.zlec_wdrozenie(u)?;
     z.wypisz(
         "Wdrożenie zlecone: Jarvo zbuduje flotę, gdy agenci skończą bieżącą pracę (kilka minut). Potem agent ma \
          własną rozmowę w lewej kolumnie panelu. Stan: jarvo agent lista.",
@@ -1053,27 +1077,27 @@ pub fn polecenie_nowy<Z: SrodowiskoPolecenia>(
 }
 
 /// `jarvo agent lista [--json]`: agenci właściciela i stan ostatniego wdrożenia.
-pub fn polecenie_lista<E: From<Blad>>(
+pub fn polecenie_lista<Z: ZaleznosciListy>(
     u: &Uklad,
     jako_json: bool,
-    wypisz: &mut dyn FnMut(&str) -> Result<(), E>,
-) -> Result<i32, E> {
-    let agenci = lista(u).map_err(E::from)?;
-    let s = stan(u);
+    z: &mut Z,
+) -> Result<i32, Z::Blad> {
+    let agenci = z.lista(u)?;
+    let s = z.stan(u)?;
     if jako_json {
         let mut obj = Map::new();
         obj.insert("agenci".into(), Value::Array(agenci));
         obj.insert("wdrozenie".into(), s);
-        obj.insert("prosba".into(), Value::Bool(prosba(u)));
-        wypisz(&dumps_py(&Value::Object(obj), 0))?;
+        obj.insert("prosba".into(), z.prosba(u)?);
+        z.wypisz(&dumps_py(&Value::Object(obj), 0))?;
         return Ok(0);
     }
     if agenci.is_empty() {
-        wypisz("Nie masz jeszcze własnych agentów. Nowy: jarvo agent nowy --nazwa NAZWA --rola \"opis roli\".")?;
+        z.wypisz("Nie masz jeszcze własnych agentów. Nowy: jarvo agent nowy --nazwa NAZWA --rola \"opis roli\".")?;
     }
     for x in &agenci {
         let pole = |klucz: &str| x.get(klucz).map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
-        wypisz(&format!(
+        z.wypisz(&format!(
             "- {} (@{}, {}): {}",
             pole("title"),
             pole("handle"),
@@ -1087,7 +1111,7 @@ pub fn polecenie_lista<E: From<Blad>>(
             Some(v) if prawdziwa(v) => format!(" ({})", tekst_pythona(v)),
             _ => String::new(),
         };
-        wypisz(&format!("Wdrożenie: {stan_tekst}{opis}."))?;
+        z.wypisz(&format!("Wdrożenie: {stan_tekst}{opis}."))?;
     }
     Ok(0)
 }
@@ -1860,16 +1884,58 @@ mod testy {
         assert_eq!(z3.bledy[0], "Nie czytam instrukcji None (zegar). Nic nie zmieniłem.");
     }
 
+    struct ListaTest {
+        wyjscie: Vec<String>,
+        agenci: Option<Vec<Value>>,
+        stan_wynik: Option<Value>,
+        prosba_wynik: Option<Value>,
+    }
+
+    impl ListaTest {
+        fn nowe() -> Self {
+            ListaTest {
+                wyjscie: Vec::new(),
+                agenci: None,
+                stan_wynik: None,
+                prosba_wynik: None,
+            }
+        }
+    }
+
+    impl ZaleznosciListy for ListaTest {
+        type Blad = BladTest;
+
+        fn lista(&mut self, u: &Uklad) -> Result<Vec<Value>, Self::Blad> {
+            match self.agenci.clone() {
+                Some(agenci) => Ok(agenci),
+                None => Ok(super::lista(u)?),
+            }
+        }
+
+        fn stan(&mut self, u: &Uklad) -> Result<Value, Self::Blad> {
+            match self.stan_wynik.clone() {
+                Some(stan) => Ok(stan),
+                None => Ok(super::stan(u)),
+            }
+        }
+
+        fn prosba(&mut self, u: &Uklad) -> Result<Value, Self::Blad> {
+            match self.prosba_wynik.clone() {
+                Some(prosba) => Ok(prosba),
+                None => Ok(Value::Bool(super::prosba(u))),
+            }
+        }
+
+        fn wypisz(&mut self, tekst: &str) -> Result<(), Self::Blad> {
+            self.wyjscie.push(tekst.to_owned());
+            Ok(())
+        }
+    }
+
     fn uruchom_liste(u: &Uklad, jako_json: bool) -> (i32, Vec<String>) {
-        let mut linie = Vec::new();
-        let kod = {
-            let mut wypisz = |tekst: &str| {
-                linie.push(tekst.to_owned());
-                Ok::<(), BladTest>(())
-            };
-            polecenie_lista(u, jako_json, &mut wypisz).unwrap()
-        };
-        (kod, linie)
+        let mut z = ListaTest::nowe();
+        let kod = polecenie_lista(u, jako_json, &mut z).unwrap();
+        (kod, z.wyjscie)
     }
 
     #[test]
@@ -1889,5 +1955,117 @@ mod testy {
         let dane: Value = serde_json::from_str(&linie[0]).unwrap();
         assert_eq!(dane["agenci"][0]["name"], json!("jarvo-futuredoze"));
         assert_eq!(dane["prosba"], json!(false));
+    }
+
+    #[test]
+    fn polecenie_lista_uzywa_funkcji_modulu() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let mut z = ListaTest::nowe();
+        z.agenci = Some(vec![json!({"name": "jarvo-x"})]);
+        z.stan_wynik = Some(json!({"stan": "czeka", "opis": "test"}));
+        z.prosba_wynik = Some(json!(true));
+        let kod = polecenie_lista(&u, true, &mut z).unwrap();
+        assert_eq!(kod, 0);
+        let dane: Value = serde_json::from_str(&z.wyjscie[0]).unwrap();
+        assert_eq!(dane["agenci"], json!([{"name": "jarvo-x"}]));
+        assert_eq!(dane["prosba"], json!(true));
+    }
+
+    #[test]
+    fn lista_zachowuje_kolejnosc_kluczy() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let kat = katalog(&u);
+        fs::create_dir_all(&kat).unwrap();
+        fs::write(
+            kat.join("fleet.yaml"),
+            r#"{"agents": [{"zeta": 1, "name": "jarvo-a", "title": "A", "alfa": 2}]}"#,
+        )
+        .unwrap();
+        let wpisy = lista(&u).unwrap();
+        let klucze: Vec<&str> = wpisy[0].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(klucze, ["zeta", "name", "title", "alfa"]);
+    }
+
+    #[test]
+    fn nowy_zachowuje_kolejnosc_kluczy_wpisu_i_pliku() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let mut zegar = || Ok::<f64, BladTest>(0.0);
+        let wpis = nowy(&u, "FutureDoze", "prowadzi kanał", "", &mut zegar).unwrap();
+        let klucze: Vec<&str> = wpis.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            klucze,
+            [
+                "name",
+                "title",
+                "hq_short",
+                "hq_label",
+                "handle",
+                "rola",
+                "description",
+                "oddaj_gdy",
+                "model_tier",
+                "delegation_tier",
+                "autonomy_max",
+                "hq_room",
+                "en",
+                "utworzony",
+            ]
+        );
+        let en_klucze: Vec<&str> = wpis["en"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(en_klucze, ["title", "rola", "description"]);
+        let tekst = fs::read_to_string(katalog(&u).join("fleet.yaml")).unwrap();
+        let tresc: String = tekst
+            .lines()
+            .filter(|linia| !linia.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let dane: Value = serde_json::from_str(&tresc).unwrap();
+        let plik_klucze: Vec<&str> = dane["agents"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(plik_klucze, klucze);
+    }
+
+    #[test]
+    fn stan_zachowuje_kolejnosc_kluczy_i_dopisuje_na_koncu() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let stan_plik = u.jarvo_dane().join("state").join("agenci-wdrozenie.json");
+        fs::create_dir_all(stan_plik.parent().unwrap()).unwrap();
+        fs::write(
+            &stan_plik,
+            r#"{"opis": "", "agenci": [], "stan": "gotowe", "at": 1.0}"#,
+        )
+        .unwrap();
+        let s = stan(&u);
+        let klucze: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(klucze, ["opis", "agenci", "stan", "at"]);
+        fs::write(u.jarvo_dane().join("state").join("agenci-request"), "1\n").unwrap();
+        let s = stan(&u);
+        let klucze: Vec<&str> = s.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(klucze, ["opis", "agenci", "stan", "at"]);
+        let d = zapisz_stan(&u, &[("nowy", wartosc_str("x")), ("stan", wartosc_str("czeka"))], 2.0).unwrap();
+        let klucze: Vec<&str> = d.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(klucze, ["opis", "agenci", "stan", "at", "nowy"]);
+    }
+
+    #[test]
+    fn polecenie_lista_json_zachowuje_kolejnosc_kluczy() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let mut zegar = || Ok::<f64, BladTest>(0.0);
+        nowy(&u, "FutureDoze", "kanał YouTube", "", &mut zegar).unwrap();
+        let (kod, linie) = uruchom_liste(&u, true);
+        assert_eq!(kod, 0);
+        let dane: Value = serde_json::from_str(&linie[0]).unwrap();
+        let klucze: Vec<&str> = dane.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(klucze, ["agenci", "wdrozenie", "prosba"]);
+        assert!(linie[0].starts_with("{\n \"agenci\": ["));
     }
 }
