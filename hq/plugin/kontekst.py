@@ -26,8 +26,6 @@ from jarvo.jarvo_rdzen.hq_kontekst import (  # noqa: F401
     OTWARCIA,
     PODOBNE,
     POMIJANE,
-    SCIEZKA_RE,
-    STREFA,
     TRYBY,
     blok,
     godzina,
@@ -47,4 +45,4 @@ from jarvo.jarvo_rdzen.hq_kontekst import (  # noqa: F401
     wpis,
     zloz,
 )
-_hq_kontekst._zainicjalizuj(_Path(__file__), globals())
+_hq_kontekst.powiaz_wtyczke(globals())

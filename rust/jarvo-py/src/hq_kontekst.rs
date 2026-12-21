@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::hq_kontekst as rdzen;
 use jarvo_rdzen::hq_kontekst::{Obiekty, Utajnij};
+use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 
@@ -552,12 +553,14 @@ fn tekst_przebiegu<'py>(
     )
 }
 
-/// Wiąże moduł wtyczki z jego `SCIEZKA_RE`, `STREFA` i funkcjami stanowymi (wzorzec i strefa nie zmieniają
-/// wcześniej załadowanej kopii).
+/// Wiąże moduł wtyczki z jego lokalnymi `SCIEZKA_RE`, `STREFA` i funkcjami stanowymi: `__file__` pochodzi
+/// z przekazanego słownika, a wzorzec i strefa zostają w słowniku tej kopii (nie w module natywnym).
 #[pyfunction]
-fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
-    let plik = sciezka_z(plik)?;
-    let globals = globals.cast::<PyDict>()?;
+fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
+    let plik = globals
+        .get_item("__file__")?
+        .ok_or_else(|| PyKeyError::new_err("__file__"))?;
+    let plik = sciezka_z(&plik)?;
     let sciezki = modul_sasiada(py, &plik, "sciezki")?;
     let modul = sciezki.bind(py);
     let re = modul
@@ -567,8 +570,6 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, P
     globals.set_item("SCIEZKA_RE", &re)?;
     globals.set_item("STREFA", &strefa)?;
     let nasz = py.import(NASZ_MODUL)?;
-    nasz.setattr("SCIEZKA_RE", &re)?;
-    nasz.setattr("STREFA", &strefa)?;
     let partial = py.import("functools")?.getattr("partial")?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("_stan", globals)?;
@@ -590,9 +591,6 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, P
 /// Wypełnia podmoduł `hq_kontekst`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    let strefa = domyslna_strefa(py)?;
-    m.add("STREFA", &strefa)?;
-    m.add("SCIEZKA_RE", py.None())?;
     m.add("KOORDYNATOR", rdzen::KOORDYNATOR)?;
     m.add("LIMIT_WPISOW", rdzen::LIMIT_WPISOW)?;
     m.add("LIMIT_BLOKU", rdzen::LIMIT_BLOKU)?;
@@ -629,6 +627,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(rozmowa_do_tej_pory, m)?)?;
     m.add_function(wrap_pyfunction!(prosba_wlasciciela, m)?)?;
     m.add_function(wrap_pyfunction!(tekst_przebiegu, m)?)?;
-    m.add_function(wrap_pyfunction!(_zainicjalizuj, m)?)?;
+    m.add_function(wrap_pyfunction!(powiaz_wtyczke, m)?)?;
     Ok(())
 }
