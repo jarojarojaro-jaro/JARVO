@@ -1,0 +1,22 @@
+## rust/jarvo-rdzen/src/lib.rs
+pub mod lokalny_instalator;
+
+## rust/jarvo-py/src/lib.rs
+mod lokalny_instalator;
+    wspolne::podmodul(m, "lokalny_instalator", lokalny_instalator::OPIS, lokalny_instalator::wypelnij)?;
+
+## rust/README.md
+* `jarvo/lokalny_instalator.py`: `jarvo.jarvo_rdzen.lokalny_instalator`.
+
+## rust/jarvo-rdzen/src/blad.rs
+    LokalnyInstalator,
+
+## rust/jarvo-py/src/wspolne.rs
+            Rodzaj::LokalnyInstalator => crate::lokalny_instalator::wyjatek_instalatora(py, &tekst),
+
+## rust/Cargo.toml
+
+## rust/jarvo-rdzen/Cargo.toml
+
+## rust/jarvo-py/Cargo.toml
+
