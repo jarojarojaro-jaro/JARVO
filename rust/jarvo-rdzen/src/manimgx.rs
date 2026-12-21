@@ -42,6 +42,8 @@ pub const NAGLOWEK_SH: &str = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze i
 pub const ARGUMENTY_PYTHONA: [&str; 4] = ["-I", "-S", "-X", "utf8"];
 /// Maszyna z nagłówka PE python.exe → launcher distlib.
 pub const LAUNCHERY: [(u16, &str); 2] = [(0x8664, "t64.exe"), (0xAA64, "t64-arm.exe")];
+/// Rozmiar porcji odczytu i zapisu, przy której sprawdzamy przerwanie sygnałem.
+const PORCJA: usize = 64 * 1024;
 
 /// `BladManimgx`: instalacja natywna bez venvu, który da się teraz zainstalować (za zgodą); `opis` = co pobierze,
 /// `rada` = jak zainstalować bez terminala właściciela.
@@ -581,37 +583,128 @@ fn zip_blad(e: zip::result::ZipError) -> BladOperacji {
     Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()).into()
 }
 
+fn bez_przerwania() -> io::Result<()> {
+    Ok(())
+}
+
+/// Sprawdza przerwanie sygnałem; błąd wywołania (np. KeyboardInterrupt z Pythona) przerywa operację.
+fn sprawdz(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    przerwanie().map_err(Blad::bez_sciezki)
+}
+
 /// Zip z kodem jako __main__.py (stała data: ta sama treść daje te same bajty, drugi przebieg nic nie zmienia).
-pub fn zip_kodu(kod: &[u8]) -> Result<Vec<u8>, BladOperacji> {
+pub fn zip_kodu_z_przerwaniem(
+    kod: &[u8],
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, BladOperacji> {
     let mut pisarz = ZipWriter::new(io::Cursor::new(Vec::new()));
     let opcje = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .last_modified_time(DateTime::default())
         .unix_permissions(0o644);
+    sprawdz(przerwanie)?;
     pisarz.start_file("__main__.py", opcje).map_err(zip_blad)?;
-    pisarz.write_all(kod).map_err(Blad::bez_sciezki)?;
+    for porcja in kod.chunks(PORCJA) {
+        sprawdz(przerwanie)?;
+        pisarz.write_all(porcja).map_err(Blad::bez_sciezki)?;
+    }
+    sprawdz(przerwanie)?;
     let kursor = pisarz.finish().map_err(zip_blad)?;
     Ok(kursor.into_inner())
 }
 
-fn czytaj_do(plik: &mut fs::File, bufor: &mut [u8], sciezka: &Path) -> Result<usize, BladOperacji> {
+/// Zip z kodem jako __main__.py, bez przerwania (dla wołających spoza Pythona).
+pub fn zip_kodu(kod: &[u8]) -> Result<Vec<u8>, BladOperacji> {
+    zip_kodu_z_przerwaniem(kod, &mut bez_przerwania)
+}
+
+fn czytaj_do(
+    plik: &mut fs::File,
+    bufor: &mut [u8],
+    sciezka: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<usize, BladOperacji> {
     let mut n = 0;
     while n < bufor.len() {
+        sprawdz(przerwanie)?;
         match plik.read(&mut bufor[n..]) {
             Ok(0) => break,
             Ok(k) => n += k,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                sprawdz(przerwanie)?;
+                continue;
+            }
             Err(e) => return Err(Blad::systemu(e, sciezka).into()),
         }
     }
     Ok(n)
 }
 
+fn czytaj_plik(
+    sciezka: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, BladOperacji> {
+    let mut plik = fs::File::open(sciezka).map_err(|e| Blad::systemu(e, sciezka))?;
+    let mut wynik = Vec::new();
+    let mut bufor = [0u8; PORCJA];
+    loop {
+        sprawdz(przerwanie)?;
+        match plik.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(k) => wynik.extend_from_slice(&bufor[..k]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                sprawdz(przerwanie)?;
+                continue;
+            }
+            Err(e) => return Err(Blad::systemu(e, sciezka).into()),
+        }
+    }
+    Ok(wynik)
+}
+
+fn czytaj_wszystko(
+    czytnik: &mut impl Read,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, BladOperacji> {
+    let mut wynik = Vec::new();
+    let mut bufor = [0u8; PORCJA];
+    loop {
+        sprawdz(przerwanie)?;
+        match czytnik.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(k) => wynik.extend_from_slice(&bufor[..k]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                sprawdz(przerwanie)?;
+                continue;
+            }
+            Err(e) => return Err(Blad::bez_sciezki(e).into()),
+        }
+    }
+    Ok(wynik)
+}
+
+fn otworz_katalog(
+    katalog: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Option<fs::ReadDir>, BladOperacji> {
+    loop {
+        sprawdz(przerwanie)?;
+        match fs::read_dir(katalog) {
+            Ok(wpisy) => return Ok(Some(wpisy)),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Ok(None),
+        }
+    }
+}
+
 /// Typ maszyny z nagłówka PE (0x8664 x64, 0xAA64 arm64): Windows arm64 bierze Pythona x64 w emulacji (I27).
-pub fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
+pub fn maszyna_pe_z_przerwaniem(
+    exe: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<u16, BladOperacji> {
     let mut plik = fs::File::open(exe).map_err(|e| Blad::systemu(e, exe))?;
     let mut dos = [0u8; 64];
-    let n = czytaj_do(&mut plik, &mut dos, exe)?;
+    let n = czytaj_do(&mut plik, &mut dos, exe, przerwanie)?;
     if n < 2 || &dos[..2] != b"MZ" {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
@@ -627,7 +720,7 @@ pub fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
     let offset = u64::from(u32::from_le_bytes(offset_b));
     plik.seek(SeekFrom::Start(offset)).map_err(|e| Blad::systemu(e, exe))?;
     let mut naglowek = [0u8; 6];
-    let m = czytaj_do(&mut plik, &mut naglowek, exe)?;
+    let m = czytaj_do(&mut plik, &mut naglowek, exe, przerwanie)?;
     if m < 4 || &naglowek[..4] != b"PE\0\0" {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, format!("{}: brak nagłówka PE", tekst(exe))).into());
     }
@@ -637,6 +730,11 @@ pub fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
         maszyna[..ile].copy_from_slice(&naglowek[4..4 + ile]);
     }
     Ok(u16::from_le_bytes(maszyna))
+}
+
+/// Typ maszyny z nagłówka PE, bez przerwania (dla wołających spoza Pythona).
+pub fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
+    maszyna_pe_z_przerwaniem(exe, &mut bez_przerwania)
 }
 
 fn dopasuj_wheel(nazwa: &str) -> bool {
@@ -650,13 +748,18 @@ fn dopasuj_wheel(nazwa: &str) -> bool {
 
 /// Launcher distlib z koła pip, które Python ma w ensurepip (Lib/ensurepip/_bundled/pip-*.whl), dla maszyny tego
 /// python.exe. Ten sam plik buduje każdy skrypt z `pip install` na Windows; przyszedł w archiwum Pythona z sumą.
-pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
+pub fn launcher_windows_z_przerwaniem(
+    python: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, BladOperacji> {
     let python = system::pathlib(python.as_os_str());
     let rodzic = rodzic_pathlib(&python);
     let katalog = zlacz_wiele(&rodzic, &["Lib", "ensurepip", "_bundled"]);
     let mut kola: Vec<PathBuf> = Vec::new();
-    if let Ok(wpisy) = fs::read_dir(&katalog) {
-        for wpis in wpisy.flatten() {
+    if let Some(wpisy) = otworz_katalog(&katalog, przerwanie)? {
+        for wpis in wpisy {
+            sprawdz(przerwanie)?;
+            let Ok(wpis) = wpis else { continue };
             let nazwa = wpis.file_name();
             if dopasuj_wheel(&nazwa.to_string_lossy()) {
                 kola.push(system::pathlib(wpis.path().as_os_str()));
@@ -674,7 +777,7 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
         )
         .into());
     }
-    let maszyna = maszyna_pe(&python)?;
+    let maszyna = maszyna_pe_z_przerwaniem(&python, przerwanie)?;
     let Some(nazwa) = LAUNCHERY
         .iter()
         .find_map(|(typ, nazwa)| (*typ == maszyna).then_some(*nazwa))
@@ -686,7 +789,7 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
         .into());
     };
     let kolo = kola.last().expect("kola niepuste");
-    let dane = fs::read(kolo).map_err(|e| Blad::systemu(e, kolo))?;
+    let dane = czytaj_plik(kolo, przerwanie)?;
     let mut archiwum =
         ZipArchive::new(io::Cursor::new(dane)).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     let sciezka = format!("pip/_vendor/distlib/{nazwa}");
@@ -696,9 +799,12 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
     let mut plik = archiwum
         .by_name(&sciezka)
         .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
-    let mut wynik = Vec::new();
-    plik.read_to_end(&mut wynik).map_err(Blad::bez_sciezki)?;
-    Ok(wynik)
+    czytaj_wszystko(&mut plik, przerwanie)
+}
+
+/// Launcher distlib z koła pip, bez przerwania (dla wołających spoza Pythona).
+pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
+    launcher_windows_z_przerwaniem(python, &mut bez_przerwania)
 }
 
 /// `_sh`: pojedynczy napis w cudzysłowie sh.
@@ -709,7 +815,13 @@ pub fn sh_cytuj(tekst: &str) -> String {
 /// Bajty samodzielnego programu z kodu Pythona: nagłówek uruchamiający `python` z ARGUMENTY_PYTHONA na tym samym
 /// pliku i zip z kodem jako __main__.py (Python uruchamia zip także z dopisanym z przodu nagłówkiem). Windows:
 /// launcher distlib i wiersz #!; macOS i Linux: dwa wiersze sh.
-pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<Vec<u8>, BladOperacji> {
+pub fn program_z_przerwaniem(
+    python: &Path,
+    kod: &[u8],
+    windows: bool,
+    opis: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<u8>, BladOperacji> {
     let python_tekst = tekst(python);
     if windows {
         if !python_tekst.is_ascii() || python_tekst.contains('"') {
@@ -720,9 +832,9 @@ pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<V
             .into());
         }
         let wiersz = format!("#!\"{python_tekst}\" {}\r\n", ARGUMENTY_PYTHONA.join(" "));
-        let mut wynik = launcher_windows(python)?;
+        let mut wynik = launcher_windows_z_przerwaniem(python, przerwanie)?;
         wynik.extend_from_slice(wiersz.as_bytes());
-        wynik.extend_from_slice(&zip_kodu(kod)?);
+        wynik.extend_from_slice(&zip_kodu_z_przerwaniem(kod, przerwanie)?);
         Ok(wynik)
     } else {
         let naglowek = format!(
@@ -731,12 +843,18 @@ pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<V
             ARGUMENTY_PYTHONA.join(" ")
         );
         let mut wynik = naglowek.into_bytes();
-        wynik.extend_from_slice(&zip_kodu(kod)?);
+        wynik.extend_from_slice(&zip_kodu_z_przerwaniem(kod, przerwanie)?);
         Ok(wynik)
     }
 }
 
-fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
+/// Bajty samodzielnego programu z kodu Pythona, bez przerwania (dla wołających spoza Pythona).
+pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<Vec<u8>, BladOperacji> {
+    program_z_przerwaniem(python, kod, windows, opis, &mut bez_przerwania)
+}
+
+fn utworz_katalogi(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    sprawdz(przerwanie)?;
     match fs::create_dir(p) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -744,7 +862,7 @@ fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
             if wyzej == p {
                 return Err(Blad::systemu(e, p));
             }
-            utworz_katalogi(&wyzej)?;
+            utworz_katalogi(&wyzej, przerwanie)?;
             match fs::create_dir(p) {
                 Err(e) if !p.is_dir() => Err(Blad::systemu(e, p)),
                 _ => Ok(()),
@@ -770,29 +888,58 @@ fn zamien(z: &Path, na: &Path) -> io::Result<()> {
     }
 }
 
+fn zapisz_plik(
+    cel: &Path,
+    dane: &[u8],
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), BladOperacji> {
+    sprawdz(przerwanie)?;
+    let mut plik = fs::File::create(cel).map_err(|e| Blad::systemu(e, cel))?;
+    for porcja in dane.chunks(PORCJA) {
+        sprawdz(przerwanie)?;
+        plik.write_all(porcja).map_err(|e| Blad::systemu(e, cel))?;
+    }
+    Ok(())
+}
+
 /// `_zapisz`: zapis tylko przy innej treści, przez plik obok i os.replace. Na Windows działający program (otwarty
 /// .exe) da się przemianować, ale nie nadpisać: stary odsuwamy na bok i sprzątamy przy następnej instalacji.
-pub fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladOperacji> {
+pub fn zapisz_program_z_przerwaniem(
+    cel: &Path,
+    tresc: &[u8],
+    tryb: u32,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<bool, BladOperacji> {
     let cel = system::pathlib(cel.as_os_str());
     if cel.is_file() {
-        let stare = fs::read(&cel).map_err(|e| Blad::systemu(e, &cel))?;
+        let stare = czytaj_plik(&cel, przerwanie)?;
         if stare == tresc {
             return Ok(false);
         }
     }
     let rodzic = rodzic_pathlib(&cel);
-    utworz_katalogi(&rodzic)?;
+    utworz_katalogi(&rodzic, przerwanie)?;
     let nazwa = nazwa_path(&cel);
     let pid = std::process::id();
     let tmp = z_nazwa(&cel, &format!(".{nazwa}.{pid}.nowy"))?;
-    fs::write(&tmp, tresc).map_err(|e| Blad::systemu(e, &tmp))?;
+    if let Err(e) = zapisz_plik(&tmp, tresc, przerwanie) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(tryb)).map_err(|e| Blad::systemu(e, &tmp))?;
+        if let Err(e) = fs::set_permissions(&tmp, fs::Permissions::from_mode(tryb)) {
+            let _ = fs::remove_file(&tmp);
+            return Err(Blad::systemu(e, &tmp).into());
+        }
     }
     #[cfg(not(unix))]
     let _ = tryb;
+    if let Err(e) = sprawdz(przerwanie) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     match zamien(&tmp, &cel) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
@@ -805,27 +952,41 @@ pub fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladO
                 return Err(Blad::systemu2(e, &tmp, &cel).into());
             }
             let stary = z_nazwa(&cel, &format!(".{nazwa}.{pid}.stary"))?;
-            zamien(&cel, &stary).map_err(|e| Blad::systemu2(e, &cel, &stary))?;
+            if let Err(e) = zamien(&cel, &stary) {
+                let _ = fs::remove_file(&tmp);
+                return Err(Blad::systemu2(e, &cel, &stary).into());
+            }
             zamien(&tmp, &cel).map_err(|e| Blad::systemu2(e, &tmp, &cel))?;
             Ok(true)
         }
-        Err(e) => Err(Blad::systemu2(e, &tmp, &cel).into()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(Blad::systemu2(e, &tmp, &cel).into())
+        }
     }
+}
+
+/// Zapis programu bez przerwania (dla wołających spoza Pythona).
+pub fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladOperacji> {
+    zapisz_program_z_przerwaniem(cel, tresc, tryb, &mut bez_przerwania)
 }
 
 /// Program `manimgx` (Windows: manimgx.exe) w bin-floty dla Pythona `python` z instalacji (python313, bez venvu).
 /// Zwraca zmienione pliki; ta sama treść = bez zapisu (drugi przebieg instalacji niczego nie zmienia).
 /// `zrodlo` to plik manimgx.py wkładany do zipa jako __main__.py; `modul` to moduł natywny kopiowany obok programu,
 /// żeby zip z -I -S mógł go zaimportować.
-pub fn zainstaluj(
+pub fn zainstaluj_z_przerwaniem(
     bin_floty: &Path,
     python: &Path,
     zrodlo: &Path,
     modul: Option<&Path>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<PathBuf>, BladOperacji> {
     let bin_floty = system::pathlib(bin_floty.as_os_str());
-    if let Ok(wpisy) = fs::read_dir(&bin_floty) {
-        for wpis in wpisy.flatten() {
+    if let Some(wpisy) = otworz_katalog(&bin_floty, przerwanie)? {
+        for wpis in wpisy {
+            sprawdz(przerwanie)?;
+            let Ok(wpis) = wpis else { continue };
             let nazwa = wpis.file_name();
             let s = nazwa.to_string_lossy();
             if s.starts_with('.') && s.ends_with(".stary") && s.len() >= 7 {
@@ -835,21 +996,31 @@ pub fn zainstaluj(
     }
     let cel = zlacz(&bin_floty, if WINDOWS { "manimgx.exe" } else { "manimgx" });
     let zrodlo = system::pathlib(zrodlo.as_os_str());
-    let kod = fs::read(&zrodlo).map_err(|e| Blad::systemu(e, &zrodlo))?;
-    let tresc = program(python, &kod, WINDOWS, NAGLOWEK_SH)?;
-    let zmiana = zapisz_program(&cel, &tresc, 0o755)?;
+    let kod = czytaj_plik(&zrodlo, przerwanie)?;
+    let tresc = program_z_przerwaniem(python, &kod, WINDOWS, NAGLOWEK_SH, przerwanie)?;
+    let zmiana = zapisz_program_z_przerwaniem(&cel, &tresc, 0o755, przerwanie)?;
     if let Some(modul) = modul {
         let modul = system::pathlib(modul.as_os_str());
         if modul.is_file() {
-            let dane = fs::read(&modul).map_err(|e| Blad::systemu(e, &modul))?;
+            let dane = czytaj_plik(&modul, przerwanie)?;
             let nazwa = nazwa_path(&modul);
             if !nazwa.is_empty() {
                 let cel_modulu = zlacz(&bin_floty, &nazwa);
-                zapisz_program(&cel_modulu, &dane, 0o755)?;
+                zapisz_program_z_przerwaniem(&cel_modulu, &dane, 0o755, przerwanie)?;
             }
         }
     }
     Ok(if zmiana { vec![cel] } else { Vec::new() })
+}
+
+/// Instalacja programu bez przerwania (dla wołających spoza Pythona).
+pub fn zainstaluj(
+    bin_floty: &Path,
+    python: &Path,
+    zrodlo: &Path,
+    modul: Option<&Path>,
+) -> Result<Vec<PathBuf>, BladOperacji> {
+    zainstaluj_z_przerwaniem(bin_floty, python, zrodlo, modul, &mut bez_przerwania)
 }
 
 #[cfg(test)]
@@ -897,6 +1068,42 @@ mod testy {
             pisarz.write_all(dane).unwrap();
         }
         pisarz.finish().unwrap().into_inner()
+    }
+
+    struct Przerwanie {
+        pozostalo: usize,
+    }
+
+    impl Przerwanie {
+        fn nowe(po: usize) -> Self {
+            Przerwanie { pozostalo: po }
+        }
+
+        fn sprawdz(&mut self) -> io::Result<()> {
+            if self.pozostalo == 0 {
+                Err(io::Error::from(io::ErrorKind::Interrupted))
+            } else {
+                self.pozostalo -= 1;
+                Ok(())
+            }
+        }
+    }
+
+    fn dane_losowe(n: usize) -> Vec<u8> {
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut wynik = Vec::with_capacity(n);
+        for _ in 0..n {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            wynik.push((x >> 33) as u8);
+        }
+        wynik
+    }
+
+    fn przerwany(blad: &BladOperacji) -> bool {
+        matches!(
+            blad,
+            BladOperacji::Rdzen(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted
+        )
     }
 
     fn przygotuj_pythona_windows(katalog: &Path, maszyna: u16) -> PathBuf {
@@ -1486,5 +1693,160 @@ mod testy {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn przerwanie_w_odczycie_pe_i_zipa() {
+        let t = Katalog::nowy();
+        let exe = t.sciezka().join("x64.exe");
+        zbuduj_pe(&exe, 0x8664);
+        let mut p = Przerwanie::nowe(1);
+        let blad = maszyna_pe_z_przerwaniem(&exe, &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+        assert_eq!(maszyna_pe(&exe).unwrap(), 0x8664);
+
+        let kod = dane_losowe(PORCJA * 2 + 17);
+        let mut p = Przerwanie::nowe(1);
+        let blad = zip_kodu_z_przerwaniem(&kod, &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+        assert_eq!(odczytaj_z_zipa(&zip_kodu(&kod).unwrap(), "__main__.py"), kod);
+    }
+
+    #[test]
+    fn przerwanie_przy_ladowaniu_launchera() {
+        let t = Katalog::nowy();
+        let py = przygotuj_pythona_windows(&t.sciezka().join("py"), 0x8664);
+        let katalog = t.sciezka().join("py").join("Lib").join("ensurepip").join("_bundled");
+        let wheel = katalog.join("pip-24.0-py3-none-any.whl");
+        let duzy = dane_losowe(PORCJA * 2 + 5);
+        let dane = zbuduj_zip(&[
+            ("pip/_vendor/distlib/t64.exe", &duzy),
+            ("pip/_vendor/distlib/t64-arm.exe", b"launcher-arm"),
+        ]);
+        fs::write(&wheel, dane).unwrap();
+        assert_eq!(launcher_windows(&py).unwrap(), duzy);
+
+        let mut p = Przerwanie::nowe(1);
+        let blad = launcher_windows_z_przerwaniem(&py, &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+
+        let mut p = Przerwanie::nowe(10);
+        let blad = launcher_windows_z_przerwaniem(&py, &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+
+        let mut p = Przerwanie::nowe(10);
+        let blad = program_z_przerwaniem(&py, b"print(1)\n", true, "# opis", &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+        assert_eq!(launcher_windows(&py).unwrap(), duzy);
+    }
+
+    #[test]
+    fn przerwanie_zapisu_programu_bez_czesciowych_zapisow() {
+        let t = Katalog::nowy();
+        let katalog = t.sciezka().join("bin");
+        fs::create_dir_all(&katalog).unwrap();
+        let cel = katalog.join("program");
+        let nowe = dane_losowe(PORCJA * 3 + 7);
+        for limit in 0..=10 {
+            fs::write(&cel, b"stary").unwrap();
+            let mut p = Przerwanie::nowe(limit);
+            let wynik = zapisz_program_z_przerwaniem(&cel, &nowe, 0o755, &mut || p.sprawdz());
+            let tresc = fs::read(&cel).unwrap();
+            assert!(tresc == b"stary" || tresc == nowe);
+            if let Err(blad) = wynik {
+                assert!(przerwany(&blad));
+            }
+            let pliki: Vec<OsString> = fs::read_dir(&katalog)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(pliki, vec![OsString::from("program")]);
+        }
+
+        let katalog2 = t.sciezka().join("nowe-bin");
+        fs::create_dir_all(&katalog2).unwrap();
+        let cel2 = katalog2.join("program");
+        for limit in 0..=8 {
+            let _ = fs::remove_file(&cel2);
+            let mut p = Przerwanie::nowe(limit);
+            let wynik = zapisz_program_z_przerwaniem(&cel2, &nowe, 0o755, &mut || p.sprawdz());
+            let pliki: Vec<OsString> = fs::read_dir(&katalog2)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            match wynik {
+                Ok(zmiana) => {
+                    assert!(zmiana);
+                    assert_eq!(fs::read(&cel2).unwrap(), nowe);
+                    assert_eq!(pliki, vec![OsString::from("program")]);
+                }
+                Err(blad) => {
+                    assert!(przerwany(&blad));
+                    assert!(!cel2.exists());
+                    assert!(pliki.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn przerwanie_instalacji_programu_bez_czesciowych_zapisow() {
+        let t = Katalog::nowy();
+        let bin_floty = t.sciezka().join("bin-floty");
+        fs::create_dir_all(&bin_floty).unwrap();
+        let zrodlo = t.sciezka().join("manimgx.py");
+        let kod = dane_losowe(PORCJA + 11);
+        fs::write(&zrodlo, &kod).unwrap();
+        let modul = t.sciezka().join("jarvo_rdzen.abi3.so");
+        let modul_dane = dane_losowe(PORCJA + 3);
+        fs::write(&modul, &modul_dane).unwrap();
+        let python = przygotuj_pythona_windows(&t.sciezka().join("py"), 0x8664);
+        let cel = bin_floty.join(if WINDOWS { "manimgx.exe" } else { "manimgx" });
+        let cel_modulu = bin_floty.join("jarvo_rdzen.abi3.so");
+        let stara = b"stary program".to_vec();
+        let stary_modul = b"stary modul".to_vec();
+        let nowa = program(&python, &kod, WINDOWS, NAGLOWEK_SH).unwrap();
+        for limit in 0..=40 {
+            fs::write(&cel, &stara).unwrap();
+            fs::write(&cel_modulu, &stary_modul).unwrap();
+            let mut p = Przerwanie::nowe(limit);
+            let wynik = zainstaluj_z_przerwaniem(&bin_floty, &python, &zrodlo, Some(&modul), &mut || p.sprawdz());
+            let tresc = fs::read(&cel).unwrap();
+            assert!(tresc == stara || tresc == nowa);
+            let tresc_modulu = fs::read(&cel_modulu).unwrap();
+            assert!(tresc_modulu == stary_modul || tresc_modulu == modul_dane);
+            for wpis in fs::read_dir(&bin_floty).unwrap() {
+                let nazwa = wpis.unwrap().file_name().to_string_lossy().into_owned();
+                assert!(!nazwa.ends_with(".nowy"), "został plik tymczasowy {nazwa}");
+            }
+            match wynik {
+                Ok(zmiany) => assert_eq!(zmiany, vec![cel.clone()]),
+                Err(blad) => assert!(przerwany(&blad)),
+            }
+        }
+    }
+
+    #[test]
+    fn przerwanie_przy_sprzataniu_starych_w_bin_floty() {
+        let t = Katalog::nowy();
+        let bin_floty = t.sciezka().join("bin-floty");
+        fs::create_dir_all(&bin_floty).unwrap();
+        for i in 0..3 {
+            fs::write(bin_floty.join(format!(".manimgx.{i}.stary")), b"stary").unwrap();
+        }
+        let zrodlo = t.sciezka().join("manimgx.py");
+        fs::write(&zrodlo, b"print(1)\n").unwrap();
+        let python = przygotuj_pythona_windows(&t.sciezka().join("py"), 0x8664);
+        let mut p = Przerwanie::nowe(2);
+        let blad =
+            zainstaluj_z_przerwaniem(&bin_floty, &python, &zrodlo, None, &mut || p.sprawdz()).unwrap_err();
+        assert!(przerwany(&blad));
+        let cel = bin_floty.join(if WINDOWS { "manimgx.exe" } else { "manimgx" });
+        assert!(!cel.exists());
+        let stare = fs::read_dir(&bin_floty)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".stary"))
+            .count();
+        assert_eq!(stare, 2);
     }
 }
