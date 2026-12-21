@@ -226,6 +226,8 @@ class Doctor:
         self.wywolania.append({"argv": argv, "env": dict(env)})
         app = Path(argv[5]).parent.parent.name
         wyniki = self.mapa.get(app, self.domyslne)
+        if isinstance(wyniki, Exception):
+            raise wyniki
         if wyniki is None:
             return 1, "Traceback: atrapa doctor nie działa"
         d = {"wyniki": [{"nazwa": n, "stan": s, "opis": "", "rada": ""} for n, s in wyniki],
@@ -417,7 +419,7 @@ def test_klucz_z_pliku_tylko_dla_wlasciciela(tmp_path, monkeypatch):
     if sys.platform == "darwin":
         pytest.skip("macOS czyta pęk kluczy (security), pliku nie")
     u, _ = _instalacja(tmp_path)
-    monkeypatch.setattr(aktualizacja.shutil, "which", lambda *a, **k: None)
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
     plik = u.jarvo_dane / "konfig" / "github-token"
     plik.parent.mkdir(parents=True)
     plik.write_text(KLUCZ + "\n", encoding="utf-8")
@@ -920,7 +922,7 @@ def test_po_kartach_czeka_lokalnie_i_pyta_github_raz(tmp_path, monkeypatch):
     tablica = [["t_1 jarvo: Test rejestracji"], ["t_1 jarvo: Test rejestracji"], []]
     monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: tablica.pop(0) if tablica else [])
     snu = []
-    monkeypatch.setattr(aktualizacja, "_spij", lambda s: snu.append(s))
+    ot.czekaj = snu.append
     zdalne = []
     prawdziwa = aktualizacja.zdalna_wersja
     monkeypatch.setattr(aktualizacja, "zdalna_wersja", lambda *a, **k: zdalne.append(1) or prawdziwa(*a, **k))
@@ -1248,16 +1250,15 @@ def test_opis_liczby_zmian_po_polsku():
     assert aktualizacja.opis_liczby_zmian(50, pelna=False) == "co najmniej 50 nowych zmian"
 
 
-def test_nieprzewidziany_blad_po_przelaczeniu_wraca_i_konczy_failed(tmp_path, monkeypatch):
+def test_nieprzewidziany_blad_po_przelaczeniu_wraca_i_konczy_failed(tmp_path):
     """Wyjątek spoza obsłużonych (np. ValueError z doctora nowej wersji) po przełączeniu: powrót instalatorem
     poprzedniej wersji, update.json „failed” (nie „updating”), komunikat po polsku i ślad tylko w aktualizacja.log."""
     u, stara = _instalacja(tmp_path)
     inst = Instalator(u)
     ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
              moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
-    monkeypatch.setattr(aktualizacja._Aktualizacja, "_doctor_po",
-                        lambda self, app, przed: (_ for _ in ()).throw(ValueError("zepsuty JSON doctora")))
-    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()))
+    doctor = Doctor({SHA_NOWA[:12]: ValueError("zepsuty JSON doctora")})
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=doctor))
     assert kod == 1 and raport["wynik"] == "wycofano" and inst.aplikacje() == [SHA_NOWA[:12], SHA_STARA[:12]], log
     assert srodowisko.biezace(u)["app"] == str(stara) and "nieprzewidziany błąd (ValueError" in log
     assert "Traceback" not in log and "Traceback" in (u.logi / "aktualizacja.log").read_text(encoding="utf-8")
@@ -1329,7 +1330,7 @@ def test_wynik_w_aktualizacja_json_zawsze_w_komplecie(tmp_path):
     assert s["wersja"] == s["cel"] == SHA_NOWA[:12] and s["poprzednia"] == SHA_STARA[:12]
 
 
-def test_przebieg_przerwany_po_przelaczeniu_a_potem_sprawdzenie(tmp_path, monkeypatch):
+def test_przebieg_przerwany_po_przelaczeniu_a_potem_sprawdzenie(tmp_path):
     """20.11 na żywo: przebieg z CLI przełączył wersję i padł (BrokenPipeError także w obsłudze błędu), a `jarvo update
     --ref main` („aktualne”) zostawił panelowi „failed” („Aktualizacja nieudana”, „Spróbuj ponownie”) i wynik
     z wersją sprzed aktualizacji. Przerwany przebieg zapisuje działającą wersję, a sprawdzenie najnowszej uzgadnia
@@ -1337,11 +1338,16 @@ def test_przebieg_przerwany_po_przelaczeniu_a_potem_sprawdzenie(tmp_path, monkey
     u, _ = _instalacja(tmp_path)
     ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
              moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
-    peka = lambda *a, **k: (_ for _ in ()).throw(BrokenPipeError(32, "Broken pipe"))   # noqa: E731
-    monkeypatch.setattr(aktualizacja._Aktualizacja, "_doctor_po", peka)
-    monkeypatch.setattr(aktualizacja._Aktualizacja, "_nieudana", peka)
-    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=Instalator(u), przechwyc=Doctor()))
-    monkeypatch.undo()
+    log = []
+
+    def ekran(tekst):
+        log.append(tekst)
+        if tekst.startswith("BŁĄD: nieprzewidziany błąd ("):
+            raise BrokenPipeError(32, "Broken pipe")
+
+    doctor = Doctor({SHA_NOWA[:12]: BrokenPipeError(32, "Broken pipe")})
+    kod, raport = aktualizacja.aktualizuj(u, ot, log=ekran, magazyn=lambda _u: None,
+                                          zaplecze=_zaplecze(strumien=Instalator(u), przechwyc=doctor))
     assert kod == 1 and srodowisko.biezace(u)["app"] == str(u.program / "app" / SHA_NOWA[:12]), log
     s = aktualizacja.stan(u)
     assert s["wynik"] == "blad" and s["wersja"] == SHA_NOWA[:12] and "BrokenPipeError" in s["opis"]
@@ -1470,7 +1476,7 @@ def test_argv_aktualizacji_w_usludze_systemd_przez_scope(tmp_path, monkeypatch):
     assert not aktualizacja.w_jednostce_jarva("0::/system.slice/actions.runner.service\n")
     assert not aktualizacja.w_jednostce_jarva("0::/user.slice/user-1000.slice/user@1000.service/app.slice/inne.service")
     monkeypatch.setattr(aktualizacja, "LINUX", True)
-    monkeypatch.setattr(aktualizacja.shutil, "which", lambda nazwa, path=None: "/usr/bin/systemd-run")
+    monkeypatch.setattr(shutil, "which", lambda nazwa, path=None: "/usr/bin/systemd-run")
     monkeypatch.setattr(aktualizacja, "w_jednostce_jarva", lambda cgroup=None: True)
     argv = aktualizacja.argv_aktualizacji(u, {"JARVO_ROOT": str(u.root)})
     assert argv[:5] == ["/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect"] and argv[-1] == "update"
