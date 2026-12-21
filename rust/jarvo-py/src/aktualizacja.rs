@@ -436,7 +436,7 @@ impl Zaplecze for PyZaplecze {
             let wynik = obj
                 .call_method1("wykonaj", (argv_py,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
             let kod = t
                 .get_item(0)
                 .and_then(|x| x.extract::<i32>())
@@ -507,7 +507,7 @@ impl Zaplecze for PyZaplecze {
             let wynik = obj
                 .call_method("przechwyc", (argv_py,), Some(&kw))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
             let kod = t
                 .get_item(0)
                 .and_then(|x| x.extract::<i32>())
@@ -1023,7 +1023,7 @@ impl Zaleznosci for KontekstPy {
             let r = m
                 .call_method1("stan_serwisu", (u_py, ot_py))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let t = r.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let t = r.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
             let pierwszy = t.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
             if pierwszy.is_none() {
                 Ok(None)
@@ -1381,7 +1381,7 @@ impl Zaleznosci for KontekstPy {
                 let wynik = f
                     .call1((baza_py, cel, klucz_py, env_py))
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
                 let ile = t
                     .get_item(0)
                     .and_then(|x| x.extract::<i64>())
@@ -1537,7 +1537,7 @@ impl Zaleznosci for KontekstPy {
                 let wynik = self_obj
                     .call_method1("_doctor_po", (app_py, przed_py))
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let t = wynik.cast::<PyTuple>().map_err(|e| wywolanie_z_pyerr(py, e.into()))?;
                 let po_py = t.get_item(0).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let po = if po_py.is_none() {
                     None
@@ -1604,7 +1604,7 @@ struct StanPrzebiegu {
 
 fn ze_stanu<'py>(self_obj: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, StanPrzebiegu>> {
     let obiekt = self_obj.getattr("_stan")?;
-    obiekt.extract::<PyRefMut<'_, StanPrzebiegu>>()
+    Ok(obiekt.extract::<PyRefMut<'_, StanPrzebiegu>>()?)
 }
 
 #[pyfunction]
@@ -2240,7 +2240,7 @@ fn wersja_kodu<'py>(py: Python<'py>, app: Option<&Bound<'py, PyAny>>) -> PyResul
 
 #[pyfunction]
 #[pyo3(signature = (app=None))]
-fn ref_kodu<'py>(py: Python<'py>, app: Option<&Bound<'py, PyAny>>) -> PyResult<Option<String>> {
+fn ref_kodu<'py>(_py: Python<'py>, app: Option<&Bound<'py, PyAny>>) -> PyResult<Option<String>> {
     let app = sciezka_argument(app)?;
     Ok(rdzen::ref_kodu(app.as_deref()))
 }
@@ -2439,7 +2439,7 @@ fn nowe_zmiany<'py>(
         vec![
             ile.into_pyobject(py)?.into_any(),
             lista.into_any(),
-            pelna.into_pyobject(py)?.into_any(),
+            PyBool::new(py, pelna).to_owned().into_any(),
         ],
     )?)
 }
@@ -2578,7 +2578,13 @@ fn miejsca_odwolan<'py>(
     let miejsca = rdzen::miejsca_odwolan(&u, &dom);
     let mut wynik = Vec::new();
     for (p, publiczne) in miejsca {
-        wynik.push(PyTuple::new(py, vec![sciezka_py(py, &p)?, publiczne.into_pyobject(py)?.into_any()])?.into_any());
+        wynik.push(
+            PyTuple::new(
+                py,
+                vec![sciezka_py(py, &p)?, PyBool::new(py, publiczne).to_owned().into_any()],
+            )?
+            .into_any(),
+        );
     }
     PyList::new(py, wynik)
 }
