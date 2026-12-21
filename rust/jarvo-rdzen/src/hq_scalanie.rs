@@ -2817,7 +2817,7 @@ pub fn wydanie<C: Kontekst>(
         wpisy_id,
         wpisy_lista,
         obiekty,
-        wartosci,
+        wartosci.clone(),
         nadpisz,
         import_,
         zrodlo_obcej,
