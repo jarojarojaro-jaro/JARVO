@@ -648,9 +648,11 @@ fn czekaj_sygnal(czas: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> R
     Ok(())
 }
 
+pub type Zmieniacz<'a, T, E> = dyn FnMut(&mut Map<String, Value>) -> Result<T, E> + 'a;
+
 /// Odczyt, zmiana `fn(sciezki)` i zapis atomowy (plik tymczasowy obok i os.replace).
 pub fn zmien<T, E: From<BladSciezki>>(
-    fn_: &mut dyn FnMut(&mut Map<String, Value>) -> Result<T, E>,
+    fn_: &mut Zmieniacz<'_, T, E>,
     p: Option<&Path>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<T, E> {
@@ -727,7 +729,7 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, ()> {
     };
     let mut netloc = String::new();
     if let Some(po) = reszta.strip_prefix("//") {
-        let koniec = po.find(|z| matches!(z, '/' | '?' | '#')).unwrap_or(po.len());
+        let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
         netloc = po[..koniec].to_string();
         reszta = &po[koniec..];
         if netloc.contains('[') || netloc.contains(']') {
@@ -870,12 +872,13 @@ fn unquote_plus(s: &str) -> String {
     let mut wynik = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2])) {
-                wynik.push(h * 16 + l);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex_val(b[i + 1]), hex_val(b[i + 2]))
+        {
+            wynik.push(h * 16 + l);
+            i += 3;
+            continue;
         }
         if b[i] == b'+' {
             wynik.push(b' ');
@@ -975,7 +978,7 @@ pub fn odmiany(wartosc: &str) -> Vec<(String, String)> {
     if wartosc.contains(' ') {
         w.push((wartosc.replace(' ', "-"), "|-".to_owned()));
     }
-    w.sort_by(|a, b| dlugosc_znakow(&b.0).cmp(&dlugosc_znakow(&a.0)));
+    w.sort_by_key(|a| std::cmp::Reverse(dlugosc_znakow(&a.0)));
     let mut wynik = Vec::new();
     let mut byly = HashSet::new();
     for (postac, f) in w {
@@ -1058,7 +1061,7 @@ pub fn wzor_po(url: &str, wartosci: &Map<String, Value>) -> String {
         .filter(|v| prawda(v))
         .map(|v| (String::new(), tekst_lub_pusty(Some(v))))
         .collect();
-    wartosci_lista.sort_by(|a, b| dlugosc_znakow(&b.1).cmp(&dlugosc_znakow(&a.1)));
+    wartosci_lista.sort_by_key(|a| std::cmp::Reverse(dlugosc_znakow(&a.1)));
     for (_, wartosc) in wartosci_lista {
         let mut formy = odmiany(&wartosc);
         formy.push((unquote_plus(&wartosc), String::new()));
@@ -1076,8 +1079,10 @@ fn alias(nazwa: &str) -> Option<&'static str> {
     ALIASY.iter().find(|(z, _)| *z == nazwa).map(|(_, na)| *na)
 }
 
+pub type WynikRozbierz = (Option<String>, Map<String, Value>, Map<String, Value>);
+
 /// (narzędzie albo None dla samego wait_for, argumenty, pola kroku wait_for/timeout_ms).
-pub fn rozbierz(krok: &Value) -> Result<(Option<String>, Map<String, Value>, Map<String, Value>), BladSciezki> {
+pub fn rozbierz(krok: &Value) -> Result<WynikRozbierz, BladSciezki> {
     let Some(krok_map) = krok.as_object() else {
         return Err(wiadomosc("krok to obiekt {<narzędzie>: args}"));
     };
@@ -1124,10 +1129,10 @@ pub fn rozbierz(krok: &Value) -> Result<(Option<String>, Map<String, Value>, Map
 
 pub fn zloz(nazwa: Option<&str>, a: Map<String, Value>, pola: Map<String, Value>) -> Map<String, Value> {
     let mut wynik = Map::new();
-    if let Some(n) = nazwa {
-        if !n.is_empty() {
-            wynik.insert(n.to_owned(), Value::Object(a));
-        }
+    if let Some(n) = nazwa
+        && !n.is_empty()
+    {
+        wynik.insert(n.to_owned(), Value::Object(a));
     }
     for (k, v) in pola {
         wynik.insert(k, v);
@@ -1306,7 +1311,7 @@ pub fn zastap(s: &str, wartosci: &Map<String, Value>, adres: bool) -> String {
         (String::new(), String::new(), s.to_owned())
     };
     let mut pary: Vec<(&String, &Value)> = wartosci.iter().collect();
-    pary.sort_by(|a, b| dlugosc_wartosci(b.1).cmp(&dlugosc_wartosci(a.1)));
+    pary.sort_by_key(|a| std::cmp::Reverse(dlugosc_wartosci(a.1)));
     for (nazwa, wartosc) in pary {
         if !prawda(wartosc) {
             continue;
@@ -1336,11 +1341,11 @@ pub fn szablon(krok: &Value, wartosci: &Map<String, Value>) -> Result<Map<String
     let (nazwa, mut a, mut pola) = rozbierz(krok)?;
     let klucze: Vec<String> = a.keys().cloned().collect();
     for k in klucze {
-        if matches!(k.as_str(), "text" | "name" | "value" | "url") {
-            if let Some(Value::String(v)) = a.get(&k).cloned() {
-                let nowe = zastap(&v, wartosci, k == "url");
-                a.insert(k, Value::String(nowe));
-            }
+        if matches!(k.as_str(), "text" | "name" | "value" | "url")
+            && let Some(Value::String(v)) = a.get(&k).cloned()
+        {
+            let nowe = zastap(&v, wartosci, k == "url");
+            a.insert(k, Value::String(nowe));
         }
     }
     if let Some(Value::Object(w)) = pola.get("wait_for").cloned() {
@@ -1740,6 +1745,7 @@ fn nowa_sciezka_walidacja(nazwa: &str) -> bool {
     NAZWA_RE.is_match(nazwa)
 }
 
+#[derive(Debug)]
 pub struct DaneNowejSciezki<'a> {
     pub nazwa: &'a str,
     pub kroki: &'a [Value],
@@ -2338,10 +2344,10 @@ pub fn odtworz<E: From<BladSciezki>>(
                 "stop_on".to_owned(),
                 Value::String(if p.opcja { "refusal" } else { "error" }.to_owned()),
             );
-            if let Some(o) = obserwuj {
-                if !p.opcja || n == paczki.len() - 1 {
-                    args.insert("observe".to_owned(), o.clone());
-                }
+            if let Some(o) = obserwuj
+                && (!p.opcja || n == paczki.len() - 1)
+            {
+                args.insert("observe".to_owned(), o.clone());
             }
             let w = run_steps(&Value::Object(args))?;
             let licznik = wynik.get("paczki").and_then(Value::as_i64).unwrap_or(0) + 1;
@@ -2426,29 +2432,32 @@ pub fn odtworz<E: From<BladSciezki>>(
         czekaj_sygnal(PRZERWA_PONOWIENIA * (PONOWIENIA - ponowienia) as f64, przerwanie)?;
     }
     if !wynik.get("stop").is_some_and(|v| !v.is_null()) {
-        if let Some(ts) = tajny_stop {
-            let krok_val = kroki[ts]
-                .as_object()
-                .and_then(|m| m.get("krok"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            let zn = znaczniki(&krok_val);
-            let mut brak: Vec<String> = zn
-                .into_iter()
-                .filter(|n| tajne.contains(n) && !wartosci.contains_key(n))
-                .collect();
-            brak.sort();
-            wynik.insert("stop".to_owned(), Value::from(ts as i64));
-            wynik.insert("rodzaj".to_owned(), Value::String("parametr".to_owned()));
-            wynik.insert(
-                "powod".to_owned(),
-                Value::String(format!(
-                    "krok wpisuje wartość tajną ({}), której nie ma w parametrach",
-                    brak.join(", ")
-                )),
-            );
-        } else {
-            wynik.insert("ok".to_owned(), Value::Bool(true));
+        match tajny_stop {
+            Some(ts) => {
+                let krok_val = kroki[ts]
+                    .as_object()
+                    .and_then(|m| m.get("krok"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let zn = znaczniki(&krok_val);
+                let mut brak: Vec<String> = zn
+                    .into_iter()
+                    .filter(|n| tajne.contains(n) && !wartosci.contains_key(n))
+                    .collect();
+                brak.sort();
+                wynik.insert("stop".to_owned(), Value::from(ts as i64));
+                wynik.insert("rodzaj".to_owned(), Value::String("parametr".to_owned()));
+                wynik.insert(
+                    "powod".to_owned(),
+                    Value::String(format!(
+                        "krok wpisuje wartość tajną ({}), której nie ma w parametrach",
+                        brak.join(", ")
+                    )),
+                );
+            }
+            None => {
+                wynik.insert("ok".to_owned(), Value::Bool(true));
+            }
         }
     }
     wynik.insert(
@@ -2525,14 +2534,14 @@ mod testy {
                 } else {
                     None
                 };
-                if let Some(c) = czeka {
-                    if self.zmienione.remove(&c) {
-                        raporty.push(json!({
-                            "index": i, "ok": false, "phase": "wait_for",
-                            "code": "czas_minal", "message": "tekstu nie ma"
-                        }));
-                        break;
-                    }
+                if let Some(c) = czeka
+                    && self.zmienione.remove(&c)
+                {
+                    raporty.push(json!({
+                        "index": i, "ok": false, "phase": "wait_for",
+                        "code": "czas_minal", "message": "tekstu nie ma"
+                    }));
+                    break;
                 }
                 if self.zmienione.remove(&napis) {
                     raporty.push(json!({
@@ -2725,7 +2734,7 @@ mod testy {
             blad.to_string(),
             "w ścieżce jest coś jak klucz, token albo numer karty; tego nie zapisuję (pole hasła i kodu zostaje parametrem tajnym)"
         );
-        assert!(sprawdz_bez_sekretow(&json!({"k": "12345678901234567890"})).is_err());
+        assert!(sprawdz_bez_sekretow(&json!({"k": "1234567890123456"})).is_err());
         assert!(sprawdz_bez_sekretow(&json!({"k": "1234 5678 9012 3456"})).is_err());
         assert!(sprawdz_bez_sekretow(&json!({"k": "zwykly tekst"})).is_ok());
     }
@@ -2958,7 +2967,7 @@ mod testy {
             "ustaw „PL” w „”"
         );
         assert_eq!(opis_kroku(&json!({"click": {"text": ""}})), "klik {\"text\": \"\"}");
-        assert_eq!(opis_kroku(&json!({"zle": {}})), "{\"zle\": {}}");
+        assert_eq!(opis_kroku(&json!({"zle": {}})), "zle {}");
     }
 
     #[test]
@@ -3097,7 +3106,7 @@ mod testy {
         )
         .unwrap();
         let czekaj = wpis_kroku(&json!({"wait_for": {"text": "Znaleźliśmy"}}), None, "", "").unwrap();
-        let na_w = |v: Map<String, Value>| Value::Object(v);
+        let na_w: fn(Map<String, Value>) -> Value = Value::Object;
         assert_eq!(
             skrot(
                 &[

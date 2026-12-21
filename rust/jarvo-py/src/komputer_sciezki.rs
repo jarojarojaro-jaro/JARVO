@@ -283,7 +283,7 @@ fn _napisy<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
     let funkcja = GEN_NAPISY
         .get(py)
         .ok_or_else(|| PyRuntimeError::new_err("brak generatora _napisy"))?;
-    Ok(funkcja.bind(py).call1((lista,))?)
+    funkcja.bind(py).call1((lista,))
 }
 
 /// Czy napis ma i cyfrę, i literę.
@@ -498,6 +498,7 @@ fn skrot(py: Python<'_>, wpisy: &Bound<'_, PyAny>, wartosci: &Bound<'_, PyAny>) 
 
 /// Nowa ścieżka z kroków nagrania.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (nazwa, kroki, parametry, opis="", sprawdz="", tajne=domyslne_tajne(), stara=None, skrot=""))]
 fn nowa_sciezka<'py>(
     py: Python<'py>,
