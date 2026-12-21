@@ -334,12 +334,19 @@ fn wywolaj_py<'py>(
     f.call(argumenty, Some(&nazwane))
 }
 
+#[derive(Debug)]
+struct SladWyjatku {
+    typ: String,
+    tekst: String,
+    slad: String,
+}
+
 struct Adapter<'py> {
     py: Python<'py>,
     ot: Bound<'py, PyAny>,
     log_py: Option<Bound<'py, PyAny>>,
     blad: RefCell<Option<PyErr>>,
-    slad_txt: RefCell<Option<String>>,
+    slad_txt: RefCell<Option<SladWyjatku>>,
 }
 
 impl<'py> Adapter<'py> {
@@ -357,6 +364,7 @@ impl<'py> Adapter<'py> {
         let py = self.py;
         if e.is_instance_of::<PyKeyboardInterrupt>(py) || e.is_instance_of::<PySystemExit>(py) {
             *self.blad.borrow_mut() = Some(e);
+            *self.slad_txt.borrow_mut() = None;
             return BladI::Obcy;
         }
         let slad = slad_wyjatku(py, &e);
@@ -386,13 +394,21 @@ impl<'py> Adapter<'py> {
             }
         });
         *self.blad.borrow_mut() = Some(e);
-        *self.slad_txt.borrow_mut() = slad;
+        *self.slad_txt.borrow_mut() = slad.map(|slad| SladWyjatku {
+            typ: typ.clone(),
+            tekst: tekst.clone(),
+            slad,
+        });
         BladI::Wyjatek { typ, kategoria, tekst }
     }
 
     fn slad_bledu(&self, blad: &BladI) -> String {
-        if let Some(t) = self.slad_txt.borrow_mut().take() {
-            return t;
+        if let Some(s) = self.slad_txt.borrow_mut().take()
+            && let BladI::Wyjatek { typ, tekst, .. } = blad
+            && &s.typ == typ
+            && &s.tekst == tekst
+        {
+            return s.slad;
         }
         format!(
             "Traceback (most recent call last):\n  {}: {}\n",
@@ -1675,7 +1691,16 @@ fn py_wynik_ad<T>(
 ) -> PyResult<T> {
     match wynik {
         Ok(v) => Ok(v),
-        Err(BladI::Obcy) | Err(BladI::Wyjatek { .. }) => {
+        Err(BladI::Obcy) => {
+            if let Some(e) = slot.borrow_mut().take() {
+                Err(e)
+            } else if let Some(e) = adapter.blad.borrow_mut().take() {
+                Err(e)
+            } else {
+                Err(PyRuntimeError::new_err("błąd wywołania zwrotnego"))
+            }
+        }
+        Err(BladI::Wyjatek { .. }) => {
             if let Some(e) = adapter.blad.borrow_mut().take() {
                 Err(e)
             } else if let Some(e) = slot.borrow_mut().take() {
