@@ -453,21 +453,37 @@ mod testy {
         )
         .unwrap();
         assert!(!zmiana && wpis["wersja"] == "93744740ae64");
-        assert_eq!(blad_modelu(Blad::komunikat(Rodzaj::Pobieranie, "suma")).to_string(), "suma");
+        assert_eq!(
+            blad_modelu(Blad::komunikat(Rodzaj::Pobieranie, "suma")).to_string(),
+            "suma"
+        );
         let zly = json!({"katalog": "m", "pliki": [{"cel": 5, "url": "https://x", "sha256": SHA}]});
-        assert!(matches!(model_pobieracza(&zly), Err(Blad::Komunikat { rodzaj: Rodzaj::ZlyTyp, .. })));
+        assert!(matches!(
+            model_pobieracza(&zly),
+            Err(Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            })
+        ));
     }
 
     #[test]
     fn do_instalacji_opis_wpis_katalog() {
         let modele = json!({"a": {}, "b": {"kiedy": "przy-uzyciu"}, "c": "x", "d": {"kiedy": ""}});
         assert_eq!(do_instalacji(&modele).unwrap(), vec!["a", "d"]);
-        assert!(opis("x", &json!({"zrodlo": null})).unwrap().starts_with("x: pliki bez zmian z None w rewizji ?."));
+        assert!(
+            opis("x", &json!({"zrodlo": null}))
+                .unwrap()
+                .starts_with("x: pliki bez zmian z None w rewizji ?.")
+        );
         let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), Path::new("/m")).unwrap();
         assert_eq!(
             (wpis["wersja"].as_str(), wpis["env"]["INDRA_OCR_MODEL_DIR"].as_str()),
             (Some("łąka12345678"), Some("/m"))
         );
-        assert_eq!(katalog(Path::new("/models"), &json!({})).unwrap_err().to_string(), "'katalog'");
+        assert_eq!(
+            katalog(Path::new("/models"), &json!({})).unwrap_err().to_string(),
+            "'katalog'"
+        );
     }
 }
