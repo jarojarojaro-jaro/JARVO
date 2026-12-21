@@ -15,6 +15,5 @@ mod hq_karty;
 ## rust/Cargo.toml
 
 ## rust/jarvo-rdzen/Cargo.toml
-rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 ## rust/jarvo-py/Cargo.toml
