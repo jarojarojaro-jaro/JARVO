@@ -34,6 +34,8 @@ pub enum Rodzaj {
     Uklad,
     /// `manifest.BrakNarzedzia`: narzędzia albo pliku platformy nie ma w manifeście.
     BrakNarzedzia,
+    /// `venvy.BladVenvu`: venv się nie zbudował.
+    Venv,
     /// `pobieracz.BladPobierania`: pobranie albo rozpakowanie się nie udało.
     Pobieranie,
     /// `zipfile.BadZipFile`: złe archiwum zip.
@@ -42,7 +44,7 @@ pub enum Rodzaj {
     Tar,
     /// `tesseract.BladTesseracta`: Tesseract się nie zainstalował (komunikat po polsku).
     Tesseract,
-    /// `hermes.BladHermesa`: nie udało się uruchomić programu strumienia (tesseract woła _strumien).
+    /// `hermes.BladHermesa`: błąd instalacji, konfiguracji lub uruchomienia programu przez Hermes, venvy lub Tesseract.
     Hermes,
 }
 
