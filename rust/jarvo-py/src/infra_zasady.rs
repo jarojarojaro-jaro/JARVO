@@ -175,10 +175,10 @@ impl Werdykt {
     #[new]
     #[pyo3(signature = (decyzja, kod="", powod="", cel="", dane=None))]
     fn new(
-        decyzja: String,
-        kod: String,
-        powod: String,
-        cel: String,
+        decyzja: &str,
+        kod: &str,
+        powod: &str,
+        cel: &str,
         dane: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let dane = match dane {

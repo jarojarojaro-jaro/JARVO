@@ -497,10 +497,10 @@ fn wartosc<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
 fn pierwsza_prawda<'a>(v: &'a Value, klucze: &[&str]) -> Option<&'a Value> {
     let mapa = v.as_object()?;
     for klucz in klucze {
-        if let Some(w) = mapa.get(*klucz) {
-            if prawdziwa(w) {
-                return Some(w);
-            }
+        if let Some(w) = mapa.get(*klucz)
+            && prawdziwa(w)
+        {
+            return Some(w);
         }
     }
     None
@@ -621,6 +621,11 @@ pub fn rola(el: &Value) -> String {
     tekst.to_lowercase()
 }
 
+/// Rola z pola `rola` (bez `role`), jak `(pole or {}).get("rola")` w sprawdzaniu pisania w przycisk.
+fn rola_tylko(el: &Value) -> String {
+    tekst_z(pole(el, "rola").filter(|v| prawdziwa(v))).to_lowercase()
+}
+
 pub fn kategoria(tekst: &str) -> Option<&'static str> {
     let tekst = napis(tekst);
     if tekst.is_empty() {
@@ -647,12 +652,12 @@ pub fn przycisk_wrazliwy(el: Option<&Value>) -> Option<(String, String)> {
             .and_then(Value::as_str)
             .is_some_and(|s| s.starts_with("https://mail.google.com/"));
     let mut kandydaci: Vec<&Value> = Vec::new();
-    if let Some(przodkowie) = pole(el, "przodkowie").filter(|v| prawdziwa(v)) {
-        if let Some(lista) = przodkowie.as_array() {
-            for p in lista.iter().take(4) {
-                if ROLE_DZIALANIA.contains(&rola(p).as_str()) {
-                    kandydaci.push(p);
-                }
+    if let Some(przodkowie) = pole(el, "przodkowie").filter(|v| prawdziwa(v))
+        && let Some(lista) = przodkowie.as_array()
+    {
+        for p in lista.iter().take(4) {
+            if ROLE_DZIALANIA.contains(&rola(p).as_str()) {
+                kandydaci.push(p);
             }
         }
     }
@@ -692,7 +697,7 @@ pub fn wieloliniowe(el: Option<&Value>) -> bool {
             }
         }
     }
-    tag == "textarea" || stany.contains("multi-line") || (stany.contains("editable") && tag != "" && tag != "input")
+    tag == "textarea" || stany.contains("multi-line") || (stany.contains("editable") && !tag.is_empty() && tag != "input")
 }
 
 pub fn w_formularzu(el: Option<&Value>) -> Option<bool> {
@@ -1151,29 +1156,30 @@ fn sprawdz_aktywacje<K: Kontekst>(
     jak: &str,
     stan: &mut Stan<'_, K>,
 ) -> Result<Option<Werdykt>, K::Blad> {
-    if let Some(el) = el {
-        if prawdziwa(el) && czy_prawda(pole(el, "nieznany")) {
-            return Ok(Some(odmowa(
-                "nieznany_cel",
-                format!(
-                    "{jak} elementu, którego Komputer nie umie sprawdzić; zrób świeży stan okna \
-                     (get_window_state) i wskaż element z niego"
-                ),
-                "",
-            )));
-        }
+    if let Some(el) = el
+        && prawdziwa(el)
+        && czy_prawda(pole(el, "nieznany"))
+    {
+        return Ok(Some(odmowa(
+            "nieznany_cel",
+            format!(
+                "{jak} elementu, którego Komputer nie umie sprawdzić; zrób świeży stan okna \
+                 (get_window_state) i wskaż element z niego"
+            ),
+            "",
+        )));
     }
-    if let Some((etykieta_el, kat)) = przycisk_wrazliwy(el) {
-        if !stan.ma(&kat)? {
-            let pokazany = stan.pokaz(&etykieta_el, 60)?;
-            let opis_el = stan.opis(el)?;
-            return Ok(Some(czlowiek(
-                "przycisk_wrazliwy",
-                format!("{jak} „{pokazany}” ({})", bez_zgody_platnosci()),
-                opis_el,
-                &kat,
-            )));
-        }
+    if let Some((etykieta_el, kat)) = przycisk_wrazliwy(el)
+        && !stan.ma(&kat)?
+    {
+        let pokazany = stan.pokaz(&etykieta_el, 60)?;
+        let opis_el = stan.opis(el)?;
+        return Ok(Some(czlowiek(
+            "przycisk_wrazliwy",
+            format!("{jak} „{pokazany}” ({})", bez_zgody_platnosci()),
+            opis_el,
+            &kat,
+        )));
     }
     Ok(None)
 }
@@ -1208,16 +1214,16 @@ fn sprawdz_tekst<K: Kontekst>(
             opis_el,
         )));
     }
-    if let Some(powod) = stan.pole_platnosci(pole_el)? {
-        if !stan.ma("platnosc")? {
-            let opis_el = stan.opis(pole_el)?;
-            return Ok(Some(czlowiek(
-                "pole_wrazliwe",
-                format!("{powod}: kartę, CVV i BLIK ({})", bez_zgody_platnosci()),
-                opis_el,
-                "platnosc",
-            )));
-        }
+    if let Some(powod) = stan.pole_platnosci(pole_el)?
+        && !stan.ma("platnosc")?
+    {
+        let opis_el = stan.opis(pole_el)?;
+        return Ok(Some(czlowiek(
+            "pole_wrazliwe",
+            format!("{powod}: kartę, CVV i BLIK ({})", bez_zgody_platnosci()),
+            opis_el,
+            "platnosc",
+        )));
     }
     Ok(None)
 }
@@ -1270,19 +1276,19 @@ pub fn formularz_wrazliwy<Z: ZgodyApi>(el: Option<&Value>, z: &mut Z) -> Result<
         }
         return Ok(None);
     }
-    if let Some(formularz) = pole(el, "formularz").filter(|v| prawdziwa(v)) {
-        if let Some(lista) = formularz.as_array() {
-            for p in lista {
-                let rola_p = rola(p);
-                if rola_p != "push button" && rola_p != "button" {
-                    continue;
-                }
-                let etykieta_p = etykieta(Some(p));
-                if let Some(kat) = kategoria(&etykieta_p) {
-                    if !z.ma(kat)? {
-                        return Ok(Some((etykieta_p, kat.to_owned())));
-                    }
-                }
+    if let Some(formularz) = pole(el, "formularz").filter(|v| prawdziwa(v))
+        && let Some(lista) = formularz.as_array()
+    {
+        for p in lista {
+            let rola_p = rola(p);
+            if rola_p != "push button" && rola_p != "button" {
+                continue;
+            }
+            let etykieta_p = etykieta(Some(p));
+            if let Some(kat) = kategoria(&etykieta_p)
+                && !z.ma(kat)?
+            {
+                return Ok(Some((etykieta_p, kat.to_owned())));
             }
         }
     }
@@ -1300,23 +1306,22 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, Blad> {
     let url = oczyszczony.as_str();
     let mut scheme = String::new();
     let mut reszta = url;
-    if let Some(i) = url.find(':') {
-        if i > 0 && url.as_bytes()[0].is_ascii_alphabetic() {
-            let kandydat = &url[..i];
-            if kandydat
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-            {
-                scheme = kandydat.to_ascii_lowercase();
-                reszta = &url[i + 1..];
-            }
+    if let Some(i) = url.find(':')
+        && i > 0
+        && url.as_bytes()[0].is_ascii_alphabetic()
+    {
+        let kandydat = &url[..i];
+        if kandydat
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
+            scheme = kandydat.to_ascii_lowercase();
+            reszta = &url[i + 1..];
         }
     }
     let mut netloc = String::new();
     if let Some(po_dwoch) = reszta.strip_prefix("//") {
-        let koniec = po_dwoch
-            .find(|c| matches!(c, '/' | '?' | '#'))
-            .unwrap_or(po_dwoch.len());
+        let koniec = po_dwoch.find(['/', '?', '#']).unwrap_or(po_dwoch.len());
         netloc = po_dwoch[..koniec].to_owned();
         let ma_otwarty = netloc.contains('[');
         let ma_zamkniety = netloc.contains(']');
@@ -1699,16 +1704,16 @@ fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>)
             .map(tekst_pythona)
             .collect();
         for p in &sciezka {
-            if let Some(kat) = kategoria(p) {
-                if !stan.ma(kat)? {
-                    let pokazany = stan.pokaz(p, 60)?;
-                    return Ok(czlowiek(
-                        "menu_wrazliwe",
-                        format!("pozycja menu „{pokazany}” ({})", bez_zgody_platnosci()),
-                        sciezka.join(" › "),
-                        kat,
-                    ));
-                }
+            if let Some(kat) = kategoria(p)
+                && !stan.ma(kat)?
+            {
+                let pokazany = stan.pokaz(p, 60)?;
+                return Ok(czlowiek(
+                    "menu_wrazliwe",
+                    format!("pozycja menu „{pokazany}” ({})", bez_zgody_platnosci()),
+                    sciezka.join(" › "),
+                    kat,
+                ));
             }
         }
         let cel = stan.pokaz(&sciezka.join(" › "), 80)?;
@@ -1857,7 +1862,7 @@ fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>)
             && (celowane_teraz
                 || pole_el
                     .as_ref()
-                    .is_some_and(|p| ROLE_DZIALANIA.contains(&rola(p).as_str())))
+                    .is_some_and(|p| ROLE_DZIALANIA.contains(&rola_tylko(p).as_str())))
         {
             let jak = if celowane_teraz {
                 "kliknięcie przed pisaniem w"
@@ -1882,7 +1887,7 @@ fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>)
             return Ok(zly);
         }
         if nazwa == "type_text" && (tekst.contains('\n') || tekst.contains('\r')) {
-            let srodek = tekst.trim_end_matches(|c| c == '\r' || c == '\n');
+            let srodek = tekst.trim_end_matches(['\r', '\n']);
             if (srodek.contains('\n') || srodek.contains('\r')) && !wieloliniowe(pole_el.as_ref()) {
                 return Ok(odmowa(
                     "enter_w_srodku",
@@ -1964,18 +1969,18 @@ fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>)
                     "",
                 ));
             };
-            if jest_klawiszem_enter(ostatni) && !czy_prawda(pole(&el, "nieznany")) {
-                if let Some(powod) = stan.pole_platnosci(Some(&el))? {
-                    if !stan.ma("platnosc")? {
-                        let opis_el = stan.opis(Some(&el))?;
-                        return Ok(czlowiek(
-                            "pole_wrazliwe",
-                            format!("Enter w {powod} wysyła dane płatności ({})", bez_zgody_platnosci()),
-                            opis_el,
-                            "platnosc",
-                        ));
-                    }
-                }
+            if jest_klawiszem_enter(ostatni)
+                && !czy_prawda(pole(&el, "nieznany"))
+                && let Some(powod) = stan.pole_platnosci(Some(&el))?
+                && !stan.ma("platnosc")?
+            {
+                let opis_el = stan.opis(Some(&el))?;
+                return Ok(czlowiek(
+                    "pole_wrazliwe",
+                    format!("Enter w {powod} wysyła dane płatności ({})", bez_zgody_platnosci()),
+                    opis_el,
+                    "platnosc",
+                ));
             }
             let zly = if jest_klawiszem_enter(ostatni) {
                 sprawdz_enter(Some(&el), stan, &mody)?
@@ -2003,16 +2008,16 @@ fn ocen_wewnatrz<K: Kontekst>(nazwa: &str, args: &Value, stan: &mut Stan<'_, K>)
                     "",
                 ));
             };
-            if let Some(powod) = stan.pole_platnosci(Some(&el))? {
-                if !stan.ma("platnosc")? {
-                    let opis_el = stan.opis(Some(&el))?;
-                    return Ok(czlowiek(
-                        "pole_wrazliwe",
-                        format!("wklejanie w {powod} ({})", bez_zgody_platnosci()),
-                        opis_el,
-                        "platnosc",
-                    ));
-                }
+            if let Some(powod) = stan.pole_platnosci(Some(&el))?
+                && !stan.ma("platnosc")?
+            {
+                let opis_el = stan.opis(Some(&el))?;
+                return Ok(czlowiek(
+                    "pole_wrazliwe",
+                    format!("wklejanie w {powod} ({})", bez_zgody_platnosci()),
+                    opis_el,
+                    "platnosc",
+                ));
             }
         }
         return Ok(tak("", dane_klawisze(&skrot.join("+"))));
@@ -2076,18 +2081,18 @@ pub fn wynik_odmowy(w: &Werdykt) -> Value {
     if let Some(kat) = kat {
         sc.insert("consent_category".to_owned(), kat.clone());
     }
-    if w.kod == "zajete" {
-        if let Some(przez) = dane.and_then(|d| d.get("przez")).filter(|v| prawdziwa(v)) {
-            sc.insert("held_by".to_owned(), przez.clone());
-            if let Some(za_s) = dane.and_then(|d| d.get("za_s")).filter(|v| is_python_int(v).is_some()) {
-                sc.insert("free_in_s".to_owned(), za_s.clone());
-            }
-            if let Some(kolejka) = dane
-                .and_then(|d| d.get("kolejka"))
-                .filter(|v| is_python_int(v).is_some())
-            {
-                sc.insert("queue_position".to_owned(), kolejka.clone());
-            }
+    if w.kod == "zajete"
+        && let Some(przez) = dane.and_then(|d| d.get("przez")).filter(|v| prawdziwa(v))
+    {
+        sc.insert("held_by".to_owned(), przez.clone());
+        if let Some(za_s) = dane.and_then(|d| d.get("za_s")).filter(|v| is_python_int(v).is_some()) {
+            sc.insert("free_in_s".to_owned(), za_s.clone());
+        }
+        if let Some(kolejka) = dane
+            .and_then(|d| d.get("kolejka"))
+            .filter(|v| is_python_int(v).is_some())
+        {
+            sc.insert("queue_position".to_owned(), kolejka.clone());
         }
     }
     let mut element = Map::new();
@@ -2573,7 +2578,10 @@ mod testy {
         assert!(!wynik["content"][0]["text"].as_str().unwrap().contains("needs_input"));
 
         let w = Werdykt::nowy(WSTRZYMANE, "wstrzymane", "pauza", "", puste_dane());
-        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(), Some("wait_for_owner"));
+        assert_eq!(
+            wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(),
+            Some("wait_for_owner")
+        );
 
         let w = Werdykt::nowy(
             ODMOWA,
@@ -2589,6 +2597,9 @@ mod testy {
         assert_eq!(sc["queue_position"].as_i64(), Some(2));
 
         let w = Werdykt::nowy(ODMOWA, "ekran_zmieniony", "najpierw patrz", "", puste_dane());
-        assert_eq!(wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(), Some("fresh_state"));
+        assert_eq!(
+            wynik_odmowy(&w)["structuredContent"]["next_step"].as_str(),
+            Some("fresh_state")
+        );
     }
 }
