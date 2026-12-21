@@ -395,8 +395,10 @@ def test_cli_flota_os(swiat, capsys):
     assert a.funkcja(u, a, [], None) == 0
     out = capsys.readouterr().out
     assert out.startswith("Oś floty, szukanie „ZOLW”: 3 trafienia") and "Pełny wpis: jarvo flota os --pelne <id>" in out
-    assert [os_floty_cli._trafien(n) for n in (0, 1, 2, 5, 12, 22, 28)] == [
-        "0 trafień", "1 trafienie", "2 trafienia", "5 trafień", "12 trafień", "22 trafienia", "28 trafień"]
+    for n, wynik in ((0, "0 trafień"), (1, "1 trafienie"), (2, "2 trafienia"), (5, "5 trafień"),
+                     (12, "12 trafień"), (22, "22 trafienia"), (28, "28 trafień")):
+        tekst = os_floty_cli.tekst_szukania({"q": "ZOLW", "trafien": n, "zadania": []})
+        assert tekst.split(": ", 1)[1].split(" (", 1)[0] == wynik
     linie = out.splitlines()
     assert linie[1].startswith("2026-11-26 ") and linie[1].endswith("#t:z1")
     assert linie[2].lstrip().startswith("prompt: …") and "żółwia" in linie[2]
@@ -411,13 +413,13 @@ def test_cli_flota_stop_odwoluje_zadanie_i_konczy_jego_procesy(tmp_path, capsys,
     """`jarvo flota stop`: zapis odwołania, komentarz i archiwum na liście zadań, koniec wszystkich procesów zadania;
     kod 0 tylko, gdy żaden nie żyje (8.12 „zatrzymane” zadanie pracowało dalej)."""
     import subprocess
-    from jarvo import cli, os_floty_cli, sprzatanie_kart
+    from jarvo import cli, os_floty_cli, sprzatanie_kart, srodowisko
     u = types.SimpleNamespace(dane=tmp_path / "dane", program=tmp_path / "program", stan=tmp_path / "stan",
                               jarvo_dane=tmp_path / "dane" / "jarvo")
     u.program.mkdir()
     (u.program / "current.json").write_text(json.dumps({"hermes": str(tmp_path / "hermes")}), encoding="utf-8")
     monkeypatch.setattr(sprzatanie_kart, "_systemctl", lambda: "/usr/bin/systemctl")
-    monkeypatch.setattr(os_floty_cli, "_srodowisko", lambda u, ot: {})
+    monkeypatch.setattr(srodowisko, "srodowisko", lambda u, baza=None: {})
     zywe, wywolania = ["hermes-worker-kanban-t_5b554892-run-271.scope"], []
 
     def uruchom(argv, **kw):
