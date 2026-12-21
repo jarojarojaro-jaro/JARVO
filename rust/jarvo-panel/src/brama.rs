@@ -239,6 +239,18 @@ impl Brama {
         Ok(odp)
     }
 
+    /// Bazowy adres bramy (bez końcowego „/”).
+    pub(crate) fn api_base(&self) -> &str {
+        &self.api_base
+    }
+
+    /// Nagłówek `Authorization: Bearer …` profilu; `None` = brak klucza. Wartość nie trafia do dziennika ani wyniku.
+    pub(crate) fn autoryzacja(&self, agent: &str) -> Option<String> {
+        (self.czytaj_klucz)(agent)
+            .filter(|klucz| !klucz.is_empty())
+            .map(|klucz| format!("Bearer {klucz}"))
+    }
+
     pub(crate) async fn zamknij(&self) {
         if let Ok(mut blokada) = self.http.write() {
             drop(blokada.take());
