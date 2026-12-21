@@ -199,9 +199,7 @@ fn int_py_z(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<i64, BladPy> {
 }
 
 fn napis_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<String, BladPy> {
-    o.str()
-        .map(|s| s.to_string_lossy().into_owned())
-        .map_err(|e| bp(py, e))
+    o.str().map(|s| s.to_string_lossy().into_owned()).map_err(|e| bp(py, e))
 }
 
 fn prawda_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<bool, BladPy> {
@@ -438,10 +436,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .get_item(klucz.do_bound(py))
-            .map_err(|err| bp(py, err))?;
+        let wynik = o.do_bound(py).get_item(klucz.do_bound(py)).map_err(|err| bp(py, err))?;
         Ok(ObiektPy::z_bound(wynik))
     }
 
@@ -481,12 +476,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
             .map_err(|err| bp(py, err))
     }
 
-    fn ustaw_indeks(
-        &mut self,
-        o: &mut Self::Obiekt,
-        indeks: i64,
-        wartosc: Self::Obiekt,
-    ) -> Result<(), Self::Blad> {
+    fn ustaw_indeks(&mut self, o: &mut Self::Obiekt, indeks: i64, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
         let py = self.py;
         o.do_bound(py)
             .set_item(indeks, wartosc.do_bound(py))
@@ -504,9 +494,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad> {
         let py = self.py;
-        o.do_bound(py)
-            .contains(element.do_bound(py))
-            .map_err(|err| bp(py, err))
+        o.do_bound(py).contains(element.do_bound(py)).map_err(|err| bp(py, err))
     }
 
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
@@ -1249,12 +1237,7 @@ fn _stany(py: Python<'_>, ja: &Bound<'_, PyAny>, tylko_omp: bool) -> PyResult<Py
 }
 
 #[pyfunction]
-fn _os_omp(
-    py: Python<'_>,
-    ja: &Bound<'_, PyAny>,
-    r: &Bound<'_, PyAny>,
-    w: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn _os_omp(py: Python<'_>, ja: &Bound<'_, PyAny>, r: &Bound<'_, PyAny>, w: &Bound<'_, PyAny>) -> PyResult<()> {
     let mut ot = Kontekst::nowy(py)?;
     let mut ja = ObiektPy::z_bound(ja.clone());
     let r = ObiektPy::z_bound(r.clone());

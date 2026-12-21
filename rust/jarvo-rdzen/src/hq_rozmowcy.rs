@@ -1327,12 +1327,10 @@ pub fn plik_sesji<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, w: &C::Obiekt) -
     let sesje_pliki = attr(ot, ja, "_sesje_pliki")?;
     let klucz = ot.getattr(w, "klucz", None)?;
     let stary = ot.get_klucz(&sesje_pliki, &klucz)?;
-    if !ot.czy_none(&stary) {
-        if let Some(syg_obj) = &syg {
-            let stary_syg = ot.get_indeks(&stary, 0)?;
-            if ot.rowne(&stary_syg, syg_obj)? {
-                return ot.get_indeks(&stary, 1);
-            }
+    if !ot.czy_none(&stary) && let Some(syg_obj) = &syg {
+        let stary_syg = ot.get_indeks(&stary, 0)?;
+        if ot.rowne(&stary_syg, syg_obj)? {
+            return ot.get_indeks(&stary, 1);
         }
     }
     let omp = attr(ot, ja, "omp")?;
@@ -2339,7 +2337,7 @@ mod testy {
             match nazwa {
                 "konfiguracja" => konfiguracja(self, ja),
                 "synchronizuj" => synchronizuj(self, ja),
-                "lista" => lista(self, ja),
+                "lista" => super::lista(self, ja),
                 "raporty" => {
                     let r = args.first().cloned().unwrap_or(Value::Null);
                     raporty(self, ja, &r).map(nr_i)
@@ -2876,7 +2874,7 @@ mod testy {
             ]),
         );
         a.podagenci_stan = Ok(obj(vec![("podagenci", lista(vec![])), ("podagenci_at", nr_f(12.0))]));
-        let wynik_listy = lista(&mut a, &mut ja).unwrap();
+        let wynik_listy = super::lista(&mut a, &mut ja).unwrap();
         assert_eq!(wynik_listy.as_array().map(|v| v.len()), Some(1));
         let r = &wynik_listy[0];
         assert_eq!(r.get("nazwa_en").and_then(Value::as_str), Some("Jarvo"));
