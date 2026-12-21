@@ -114,11 +114,12 @@ fn praca<'py>(
 #[pyo3(signature = (sciezka, dane, proby=40))]
 fn zapisz(py: Python<'_>, sciezka: &Bound<'_, PyAny>, dane: &Bound<'_, PyAny>, proby: i64) -> PyResult<()> {
     let sciezka = sciezka_z(sciezka)?;
+    let przygotowanie = rdzen::przygotuj(&sciezka).map_err(|b| wyjatek(py, b))?;
     let dane = slownik_py(dane)?;
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
         let mut cb = przerwanie_py(&mut przerwanie);
-        rdzen::zapisz(&sciezka, &dane, proby, &mut cb)
+        rdzen::zapisz_przygotowane(&przygotowanie, &dane, proby, &mut cb)
     });
     match (wynik, przerwanie) {
         (Ok(()), _) => Ok(()),
