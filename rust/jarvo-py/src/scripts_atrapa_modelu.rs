@@ -63,7 +63,10 @@ fn plan_z_wartosci(wartosc: &Value) -> rdzen::Plan {
     };
     if mapa.contains_key("wolno") {
         let wolno = mapa.get("wolno").is_some_and(prawdziwa);
-        let wolno_s = mapa.get("wolno_s").filter(|v| prawdziwa(v)).and_then(|v| float_json(v).ok());
+        let wolno_s = mapa
+            .get("wolno_s")
+            .filter(|v| prawdziwa(v))
+            .and_then(|v| float_json(v).ok());
         rdzen::Plan::TekstWolno { tekst, wolno, wolno_s }
     } else {
         rdzen::Plan::Tekst { tekst }
