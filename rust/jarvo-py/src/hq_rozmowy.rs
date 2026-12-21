@@ -23,6 +23,8 @@ pub const OPIS: &str = "Magazyn rozmów aplikacji Jarvo: <dane>/jarvo/state/rozm
                         członkowie, rodowód sesji, wpisy, przebiegi, karty, migracje i import Bazy; logika w \
                         jarvo-rdzen (rust/jarvo-rdzen/src/hq_rozmowy.rs).";
 
+type KrotkaWersji = (i64, i64, i64, i64, i64);
+
 impl From<PyErr> for BladWywolania {
     fn from(e: PyErr) -> Self {
         BladWywolania(e)
@@ -695,8 +697,10 @@ struct RozmowyPy {
 fn kursor_z_py(py: Python<'_>, przed: &Bound<'_, PyAny>) -> PyResult<(f64, String, i64)> {
     let (ts_obj, id_obj, strefa_obj) = if let Ok(s) = przed.cast::<PyString>() {
         let tekst = s.to_string_lossy().into_owned();
-        let strefa_t = tekst.starts_with("p:");
-        let reszta = if strefa_t { &tekst[2..] } else { tekst.as_str() };
+        let (strefa_t, reszta) = match tekst.strip_prefix("p:") {
+            Some(reszta) => (true, reszta),
+            None => (false, tekst.as_str()),
+        };
         let czesci: Vec<&str> = reszta.split(':').collect();
         if czesci.len() != 2 {
             return Err(PyValueError::new_err("zły kursor listy"));
@@ -732,7 +736,7 @@ fn wersja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::WersjaDanych>> 
     if obj.is_none() {
         return Ok(None);
     }
-    let (dev, ino, id, dv, zapisy) = obj.extract::<(i64, i64, i64, i64, i64)>()?;
+    let (dev, ino, id, dv, zapisy) = obj.extract::<KrotkaWersji>()?;
     Ok(Some(rdzen::WersjaDanych {
         dev,
         ino,
@@ -873,7 +877,7 @@ impl RozmowyPy {
         slf.borrow().rdzen.w_transakcji()
     }
 
-    fn wersja_danych(slf: &Bound<'_, Self>) -> PyResult<Option<(i64, i64, i64, i64, i64)>> {
+    fn wersja_danych(slf: &Bound<'_, Self>) -> PyResult<Option<KrotkaWersji>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let w = z_core(py, Some(slf.as_any()), |k| rdzen.wersja_danych(k))?;

@@ -4340,11 +4340,12 @@ mod testy {
     }
 
     fn sorted_kopie(dir: &Path, nazwa: &str) -> Vec<String> {
+        let prefiks = format!("{nazwa}.bak-v");
         let mut v: Vec<String> = fs::read_dir(dir)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(&format!("{nazwa}.bak-v")))
+            .filter(|n| n.starts_with(&prefiks))
             .collect();
         v.sort_by_key(|n| n.rsplit("-v").next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(-1));
         v
