@@ -1703,6 +1703,26 @@ impl Czytnik {
         self.pamiec.get(klucz)
     }
 
+    /// Wstawia stan pliku z zewnętrznego słownika pamięci (wiązanie PyO3 z `_PAMIEC`).
+    pub fn ustaw_stan(&mut self, klucz: String, stan: Stan) {
+        self.pamiec.insert(klucz, stan);
+    }
+
+    /// Usuwa stan pliku z pamięci czytnika.
+    pub fn usun_stan(&mut self, klucz: &str) {
+        self.pamiec.remove(klucz);
+    }
+
+    /// Zastępuje pamięć gotowych szczegółów listą w kolejności wstawiania (wiązanie PyO3 z `_SZCZEGOLY`).
+    pub fn ustaw_szczegoly(&mut self, lista: Vec<(KluczSzczegolow, Value)>) {
+        self.szczegoly_pamiec.clear();
+        self.kolejka.clear();
+        for (klucz, wartosc) in lista {
+            self.kolejka.push_back(klucz.clone());
+            self.szczegoly_pamiec.insert(klucz, wartosc);
+        }
+    }
+
     pub fn czytaj(&mut self, plik: &Path, skrot_f: &mut dyn FnMut(&Value) -> Option<Value>) -> Result<(), Blad> {
         let meta = fs::metadata(plik).map_err(|e| Blad::systemu(e, plik))?;
         let ino = ino_metadanych(&meta);
@@ -3371,5 +3391,36 @@ mod testy {
             },
         );
         assert!(!z_panelu(&cykl, Some("x")));
+    }
+
+    #[test]
+    fn test_ustawianie_stanu_i_szczegolow_z_pamieci() {
+        let mut cz = Czytnik::new();
+        let stan = Stan {
+            ino: 42,
+            od: 0,
+            naglowek: Some(json!({"id": "s", "parentSession": null})),
+            wpisy: HashMap::new(),
+            lisc: None,
+            blad: None,
+            odpowiedzi: 3,
+            wywolania: HashMap::new(),
+            wyniki: HashMap::new(),
+            wpis_wywolania: HashMap::new(),
+            nr: HashMap::new(),
+        };
+        cz.ustaw_stan("plik".into(), stan);
+        assert_eq!(cz.stan("plik").unwrap().odpowiedzi, 3);
+        cz.usun_stan("plik");
+        assert!(cz.stan("plik").is_none());
+        let klucz = KluczSzczegolow {
+            plik: "plik".into(),
+            ino: 42,
+            wpis: "a1".into(),
+            wywolanie: "c1".into(),
+        };
+        cz.ustaw_szczegoly(vec![(klucz.clone(), json!({"wynik": "ok"}))]);
+        assert_eq!(cz.szczegoly_pamiec.get(&klucz).unwrap()["wynik"], "ok");
+        assert_eq!(cz.kolejka.len(), 1);
     }
 }
