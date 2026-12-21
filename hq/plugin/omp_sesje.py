@@ -10,25 +10,6 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("hq", "plugin"):
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-import datetime
-import json
-import os
-import re
-import secrets
-import shutil
-import signal
-import subprocess
-import sys
-import threading
-import time
-from dataclasses import dataclass, field
-from pathlib import Path
-
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
-
 from jarvo.jarvo_rdzen.hq_omp_sesje import (  # noqa: F401
     BUDZIK, DZIERZAWA_S, DZIERZAWA_WOLNA_S, KAWALEK, KLUCZ_RE, KOMENDY,
     LICZNIK_PUSTY, MYSLENIE, PLIK_KONFIGURACJI, PLIK_LICZNIKA, PLIK_MODELU, PLIK_OBCYCH,
@@ -51,3 +32,21 @@ from jarvo.jarvo_rdzen.hq_omp_sesje import (  # noqa: F401
     zapisz_silnik, zapisz_stan, zapisz_wybor as _zapisz_wybor, zatrzymaj, zmiana as _zmiana,
     znak_skrzynki as _znak_skrzynki, znajdz as _znajdz, zyje,
 )
+import datetime
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
