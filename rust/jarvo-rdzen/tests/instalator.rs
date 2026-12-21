@@ -1305,17 +1305,13 @@ fn zapytaj_http_401_redirect_i_gzip() {
                     o
                 }
                 "/gzip" => {
-                    use flate2::Compression;
-                    use flate2::write::GzEncoder;
-                    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
-                    enc.write_all(br#"{"zip":true}"#).unwrap();
-                    let cialo = enc.finish().unwrap();
+                    let cialo = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xab\x56\xaa\xca\x2c\x50\xb2\x2a\x29\x2a\x4d\xad\x05\x00\x03\x7c\xa5\x19\x0c\x00\x00\x00";
                     let mut o = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         cialo.len()
                     )
                     .into_bytes();
-                    o.extend_from_slice(&cialo);
+                    o.extend_from_slice(cialo);
                     o
                 }
                 _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
