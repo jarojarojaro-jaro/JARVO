@@ -7,11 +7,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::aktualizacja as rdzen;
 use jarvo_rdzen::aktualizacja::{
     BladAkt, BladHttp, DaneNieudanej, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie, Przebieg,
     WspolneRef, WynikDoctora, Wywolanie, ZadanieHttp, Zaleznosci, Zaplecze,
 };
+use jarvo_rdzen::fundament::{json::dumps, limit_czasu, proces};
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -697,21 +699,6 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn zmienna_os(&mut self, nazwa: &str) -> Option<String> {
-        Python::attach(|py| {
-            let wynik = py
-                .import("os")
-                .ok()
-                .and_then(|m| m.getattr("environ").ok())
-                .and_then(|e| e.call_method1("get", (nazwa,)).ok())?;
-            if wynik.is_none() {
-                None
-            } else {
-                wynik.str().ok().map(|s| s.to_string_lossy().into_owned())
-            }
-        })
-    }
-
     fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
         Python::attach(|py| {
             let builtins = py.import("builtins").map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -816,37 +803,48 @@ impl Zaleznosci for KontekstPy {
         przerwanie: &mut rdzen::Przerwanie<'_>,
     ) -> Result<(i32, Vec<u8>), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        let wynik = Python::attach(|py| -> Result<(i32, Vec<u8>), BladAkt> {
-            let subprocess = py.import("subprocess").map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let kw = PyDict::new(py);
-            kw.set_item(
-                "stdin",
-                subprocess.getattr("DEVNULL").map_err(|e| wywolanie_z_pyerr(py, e))?,
-            )
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            kw.set_item("capture_output", true)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            kw.set_item("timeout", czas).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let lista = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let r = subprocess
-                .call_method("run", (lista,), Some(&kw))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let kod = r
-                .getattr("returncode")
-                .and_then(|x| x.extract::<i32>())
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let stdout = r.getattr("stdout").map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let bajty = if stdout.is_none() {
-                Vec::new()
-            } else if let Ok(b) = stdout.cast::<PyBytes>() {
-                b.as_bytes().to_vec()
-            } else {
-                stdout.extract::<Vec<u8>>().map_err(|e| wywolanie_z_pyerr(py, e))?
-            };
-            Ok((kod, bajty))
-        })?;
+        let Some(pierwszy) = argv.first() else {
+            return Err(BladAkt::Wywolanie(Wywolanie {
+                typ: "IndexError".to_owned(),
+                tekst: "list index out of range".to_owned(),
+                pobierania: false,
+                oserror: false,
+                archivum: false,
+                slad: None,
+            }));
+        };
+        let wynik = Python::attach(|py| {
+            py.detach(|| {
+                let mut cmd = std::process::Command::new(pierwszy.as_str());
+                cmd.args(argv[1..].iter().map(String::as_str));
+                cmd.stdin(std::process::Stdio::null());
+                cmd.stdout(std::process::Stdio::piped());
+                cmd.stderr(std::process::Stdio::piped());
+                proces::wynik(
+                    &mut cmd,
+                    limit_czasu(czas),
+                    false,
+                    None,
+                    &mut || Python::attach(|py| py.check_signals()).map_err(|_| BladAkt::Przerwanie),
+                    &mut proces::spij,
+                )
+            })
+        });
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
-        Ok(wynik)
+        match wynik {
+            Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
+            Err(e) => Err(e),
+            Ok(Err(e)) => Err(BladAkt::Blad(Blad::systemu(e, Path::new(pierwszy.as_str())))),
+            Ok(Ok(None)) => Err(BladAkt::Wywolanie(Wywolanie {
+                typ: "TimeoutExpired".to_owned(),
+                tekst: format!("Command '{pierwszy}' timed out after {czas} seconds"),
+                pobierania: false,
+                oserror: false,
+                archivum: false,
+                slad: None,
+            })),
+            Ok(Ok(Some(w))) => Ok((proces::kod(w.status), w.stdout)),
+        }
     }
 
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt> {
@@ -2652,11 +2650,7 @@ fn polecenie(
         py, u, ot_obj, z_obj, log_obj, magazyn, r#ref, sprawdz, mimo_kart, po_kartach,
     )?;
     if json {
-        let raport_py = z_json(py, &raport)?;
-        let kw = PyDict::new(py);
-        kw.set_item("ensure_ascii", false)?;
-        kw.set_item("indent", 2)?;
-        let tekst = py.import("json")?.call_method("dumps", (raport_py,), Some(&kw))?;
+        let tekst = dumps(&raport, false, false, Some(2));
         let wypisz = modul_attr(py, "_wypisz")?;
         wypisz.bind(py).call1((tekst,))?;
     }

@@ -13,15 +13,15 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json};
-use crate::fundament::sciezka::tekst_sciezki;
+use crate::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
+use crate::fundament::sciezka::{nazwa_path, tekst_sciezki, zlacz as sciezka_join, zlacz_wiele as sciezka_wiele};
+use crate::fundament::sqlite;
 use crate::fundament::tekst::linie as linie_pythona;
 use crate::pobieracz;
 use crate::przenosne::{self, Zamek};
@@ -284,7 +284,6 @@ pub trait Zaleznosci {
     fn spij(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt>;
     fn ktory(&mut self, nazwa: &str, path: Option<&str>) -> Result<Option<String>, BladAkt>;
     fn getpid(&mut self) -> Result<i32, BladAkt>;
-    fn zmienna_os(&mut self, nazwa: &str) -> Option<String>;
     fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt>;
     fn http(
         &mut self,
@@ -393,24 +392,6 @@ pub struct DaneNieudanej {
     pub wycofaj: bool,
 }
 
-fn sciezka_join(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn sciezka_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for e in elementy {
-        wynik.push(e);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-fn nazwa_sciezki(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    n.file_name()
-        .map_or_else(String::new, |x| x.to_string_lossy().into_owned())
-}
-
 fn skroc_znaki(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
@@ -456,29 +437,6 @@ fn klucz_dobry(k: Option<&str>) -> Option<String> {
     }
 }
 
-fn liczba(v: &Value) -> f64 {
-    match v {
-        Value::Null => 0.0,
-        Value::Bool(b) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        Value::Number(n) => n.as_f64().unwrap_or(0.0),
-        Value::String(s) => {
-            let t = system::py_strip(s);
-            if t.is_empty() {
-                0.0
-            } else {
-                t.parse::<f64>().unwrap_or(0.0)
-            }
-        }
-        _ => 0.0,
-    }
-}
-
 fn env_tekst(env: &Map<String, Value>, nazwa: &str) -> Option<String> {
     match env.get(nazwa) {
         Some(v) if prawdziwa(v) => Some(tekst_pythona(v)),
@@ -488,17 +446,6 @@ fn env_tekst(env: &Map<String, Value>, nazwa: &str) -> Option<String> {
 
 fn zapisz_json_bezpiecznie(p: &Path, tekst: &str) {
     let _ = przenosne::zapisz_atomowo(p, tekst.as_bytes(), None, 20);
-}
-
-fn zaokraglij(x: f64, miejsca: i32) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    if miejsca <= 0 {
-        let skala = 10f64.powi(-miejsca);
-        return (x / skala).round_ties_even() * skala;
-    }
-    format!("{:.*}", miejsca as usize, x).parse::<f64>().unwrap_or(x)
 }
 
 fn mapa_z_par(pary: Vec<(&str, Value)>) -> Map<String, Value> {
@@ -699,10 +646,7 @@ pub fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
     for (k, v) in pola {
         dane.insert(k.clone(), v.clone());
     }
-    let tekst = format!(
-        "{}\n",
-        dumps(&Value::Object(dane), false, true, Some(2))
-    );
+    let tekst = format!("{}\n", dumps(&Value::Object(dane), false, true, Some(2)));
     zapisz_json_bezpiecznie(&stan_sciezka(u), &tekst);
 }
 
@@ -759,7 +703,9 @@ pub fn ustal_ref(
             .map(|d| d.as_secs_f64()),
         None => None,
     };
-    let kiedy_jawnego = mapa.and_then(|m| m.get("ref_kiedy")).map(liczba);
+    let kiedy_jawnego = mapa
+        .and_then(|m| m.get("ref_kiedy"))
+        .map(|v| float_json(v).unwrap_or(0.0));
     match (kiedy_kodu, kiedy_jawnego) {
         (Some(kk), Some(kj)) => Ok(if kj > kk { zapamietany } else { z_kodu }),
         _ => Ok(z_kodu),
@@ -1041,15 +987,17 @@ fn http_pobierz_male(
     d: &mut dyn Zaleznosci,
     zadanie: &ZadanieHttp,
     limit: Option<usize>,
-    _przerwanie: &mut Przerwanie<'_>,
+    przerwanie: &mut Przerwanie<'_>,
 ) -> Result<Vec<u8>, BladHttp> {
     let mut dane = Vec::new();
     let wynik = d.http(zadanie, limit, &mut |kawalek| {
+        przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         dane.extend_from_slice(kawalek);
         Ok(())
     });
     match wynik {
         Ok(()) => Ok(dane),
+        Err(BladHttp::Odbior(BladAkt::Przerwanie)) => Err(BladHttp::Przerwanie),
         Err(e) => Err(e),
     }
 }
@@ -1327,8 +1275,10 @@ pub fn pobierz_plik(
         let mut razem = 0usize;
         let mut nastepny = 10usize << 20;
         let wynik = {
+            let pr = &mut *ctx.przerwanie;
             let d = &mut *ctx.d;
             d.http(&zadanie, None, &mut |kawalek| {
+                pr().map_err(|_| BladAkt::Przerwanie)?;
                 plik.write_all(kawalek)
                     .map_err(|e| BladAkt::Blad(Blad::systemu(e, &czesc)))?;
                 razem += kawalek.len();
@@ -1450,7 +1400,7 @@ pub fn pobierz_kod(
         ))?;
         return Ok(cel);
     }
-    let nazwa_cel = nazwa_sciezki(&cel);
+    let nazwa_cel = nazwa_path(&cel);
     let nowy = cel.with_file_name(format!("{nazwa_cel}.new"));
     if fs::symlink_metadata(&nowy).is_ok() {
         let mut bledy = Vec::new();
@@ -1509,10 +1459,8 @@ pub fn pobierz_kod(
                 skroc_znaki(sha, 12)
             )));
         }
-        fs::write(sciezka_join(&nowy, PLIK_WERSJI), format!("{sha}\n"))
-            .map_err(|e| BladAkt::Blad(Blad::systemu(e, &nowy)))?;
-        fs::write(sciezka_join(&nowy, PLIK_REFU), format!("{r}\n"))
-            .map_err(|e| BladAkt::Blad(Blad::systemu(e, &nowy)))?;
+        przenosne::zapisz_platformowo(&sciezka_join(&nowy, PLIK_WERSJI), &format!("{sha}\n")).map_err(BladAkt::Blad)?;
+        przenosne::zapisz_platformowo(&sciezka_join(&nowy, PLIK_REFU), &format!("{r}\n")).map_err(BladAkt::Blad)?;
         if fs::symlink_metadata(&cel).is_ok() {
             let mut bledy = Vec::new();
             ctx.d.usun_drzewo(&cel, &mut bledy);
@@ -1552,10 +1500,7 @@ pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     }
     dane.insert("mode".into(), Value::String("natywny".into()));
     dane.insert("auto".into(), Value::Bool(false));
-    let tekst = format!(
-        "{}\n",
-        dumps(&Value::Object(dane), false, false, None)
-    );
+    let tekst = format!("{}\n", dumps(&Value::Object(dane), false, false, None));
     zapisz_json_bezpiecznie(&plik_panelu(u), &tekst);
 }
 
@@ -1660,7 +1605,7 @@ pub fn stare_node_floty(u: &Uklad, zostaja: &HashSet<String>) -> Vec<PathBuf> {
     let mut wynik = Vec::new();
     let mut wersje = Vec::new();
     for k in katalogi_w(&sciezka_join(&u.program, "node-floty")) {
-        let nazwa = nazwa_sciezki(&k);
+        let nazwa = nazwa_path(&k);
         if resztka(&nazwa) {
             wynik.push(k);
         } else if hex12(&nazwa) && !w_uzyciu(&k, zostaja) {
@@ -1810,7 +1755,7 @@ pub fn niewidoczne(u: &Uklad, lista: &[Proces], z: &mut dyn Zaplecze) -> Result<
 
 /// `wolno_czytac`: czy skaner odwolan moze otworzyc plik o tej nazwie.
 pub fn wolno_czytac(p: &Path) -> bool {
-    let n = nazwa_sciezki(p).to_lowercase();
+    let n = nazwa_path(p).to_lowercase();
     if n == "env"
         || n.ends_with(".env")
         || n.ends_with(".token")
@@ -1908,10 +1853,7 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
         return Ok(Vec::new());
     }
     let tekst = String::from_utf8_lossy(&dane);
-    Ok(linie_pythona(&tekst)
-        .into_iter()
-        .map(str::to_owned)
-        .collect())
+    Ok(linie_pythona(&tekst).into_iter().map(str::to_owned).collect())
 }
 
 /// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow.
@@ -1976,7 +1918,7 @@ pub fn odwolanie_do(
     k: &Path,
     linie: &[(String, usize, String)],
 ) -> Result<Option<(String, usize, String)>, BladAkt> {
-    let nazwa = nazwa_sciezki(k).to_lowercase();
+    let nazwa = nazwa_path(k).to_lowercase();
     let nazwa_znaki: Vec<char> = nazwa.chars().collect();
     for (zrodlo, nr, linia) in linie {
         let niska = linia.to_lowercase();
@@ -2050,7 +1992,7 @@ pub fn rada_odwolania(ctx: &mut Kontekst<'_>, u: &Uklad, k: &Path) -> Result<Str
         .parent()
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned());
-    let nazwa = nazwa_sciezki(k);
+    let nazwa = nazwa_path(k);
     if rodzic.as_deref() == Some(katalog_venv.as_str())
         && let Some(bez) = nazwa_venvu(&nazwa)
         && let Some(zmienna) = ctx.d.venvy_zmienna(&bez)?
@@ -2168,7 +2110,7 @@ pub fn sprzataj(
             continue;
         }
         let bajty = ctx.d.rozmiar(&k);
-        let nazwa_k = nazwa_sciezki(&k);
+        let nazwa_k = nazwa_path(&k);
         let cel = if resztka(&nazwa_k) {
             k.clone()
         } else {
@@ -2210,7 +2152,7 @@ pub fn sprzataj(
                 .map(|n| n == "web-dist")
                 .unwrap_or(false)
             {
-                let opis = k.with_file_name(format!("{}.json", nazwa_sciezki(&k)));
+                let opis = k.with_file_name(format!("{}.json", nazwa_path(&k)));
                 let _ = fs::remove_file(opis);
             }
         } else {
@@ -2257,7 +2199,7 @@ pub fn przez_stala(
     let abspath = system::abspath(link.as_os_str()).map_err(|e| BladAkt::Blad(Blad::bez_sciezki(e)))?;
     let rodzic = link.parent().unwrap_or_else(|| Path::new("."));
     let real = system::realpath(rodzic.as_os_str()).map_err(|e| BladAkt::Blad(Blad::bez_sciezki(e)))?;
-    let nazwa = nazwa_sciezki(link);
+    let nazwa = nazwa_path(link);
     let drugi = system::pathlib(real.join(&nazwa).as_os_str());
     let mut postaci: HashSet<String> = HashSet::new();
     postaci.insert(tekst_sciezki(&abspath));
@@ -2397,6 +2339,7 @@ fn domyslny_teraz() -> f64 {
 enum BladSqlite {
     BrakTabeli,
     Inny(String),
+    Przerwanie(BladAkt),
 }
 
 fn wartosc_sqlite(v: ValueRef<'_>) -> Value {
@@ -2434,40 +2377,56 @@ fn tekst_bledu_sqlite(e: &rusqlite::Error) -> String {
     }
 }
 
-fn sqlite_wiersze(db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite> {
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| BladSqlite::Inny(tekst_bledu_sqlite(&e)))?;
-    let _ = conn.busy_timeout(Duration::from_secs(3));
-    let params: Vec<rusqlite::types::Value> = parametry.iter().map(parametr_sqlite).collect();
-    let mut stmt = conn.prepare(sql).map_err(|e| {
-        let tekst = tekst_bledu_sqlite(&e);
-        if tekst.contains("no such table") {
-            BladSqlite::BrakTabeli
-        } else {
-            BladSqlite::Inny(tekst)
-        }
-    })?;
-    let kolumny = stmt.column_count();
-    let mut wiersze = stmt.query(rusqlite::params_from_iter(params)).map_err(|e| {
-        let tekst = tekst_bledu_sqlite(&e);
-        if tekst.contains("no such table") {
-            BladSqlite::BrakTabeli
-        } else {
-            BladSqlite::Inny(tekst)
-        }
-    })?;
-    let mut wynik = Vec::new();
+fn sqlite_wiersze(
+    ctx: &mut Kontekst<'_>,
+    db: &Path,
+    sql: &str,
+    parametry: &[Value],
+) -> Result<Vec<Vec<Value>>, BladSqlite> {
+    let start = Instant::now();
+    let limit = Duration::from_secs(3);
     loop {
-        match wiersze.next() {
-            Ok(Some(row)) => {
+        let conn = match sqlite::otworz_ro(db, (crate::fundament::KROK_PRZERWANIA / 2).min(limit)) {
+            Ok(c) => c,
+            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                if start.elapsed() >= limit {
+                    return Err(BladSqlite::Inny(tekst_bledu_sqlite(&e)));
+                }
+                let sen = (limit - start.elapsed()).min(Duration::from_millis(100)).as_secs_f64();
+                if let Err(b) = z_d(ctx, |d, pr| d.sen(sen, pr)) {
+                    return Err(BladSqlite::Przerwanie(b));
+                }
+                continue;
+            }
+            Err(e) => return Err(BladSqlite::Inny(tekst_bledu_sqlite(&e))),
+        };
+        let wynik = (|| -> Result<Vec<Vec<Value>>, rusqlite::Error> {
+            let mut stmt = conn.prepare(sql)?;
+            let kolumny = stmt.column_count();
+            let params: Vec<rusqlite::types::Value> = parametry.iter().map(parametr_sqlite).collect();
+            let mut wiersze = stmt.query(rusqlite::params_from_iter(params))?;
+            let mut wynik = Vec::new();
+            loop {
+                let Some(row) = wiersze.next()? else { break };
                 let mut wartosci = Vec::with_capacity(kolumny);
                 for i in 0..kolumny {
-                    let v = row.get_ref(i).map_err(|e| BladSqlite::Inny(tekst_bledu_sqlite(&e)))?;
-                    wartosci.push(wartosc_sqlite(v));
+                    wartosci.push(wartosc_sqlite(row.get_ref(i)?));
                 }
                 wynik.push(wartosci);
             }
-            Ok(None) => break,
+            Ok(wynik)
+        })();
+        match wynik {
+            Ok(w) => return Ok(w),
+            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                if start.elapsed() >= limit {
+                    return Err(BladSqlite::Inny(tekst_bledu_sqlite(&e)));
+                }
+                let sen = (limit - start.elapsed()).min(Duration::from_millis(100)).as_secs_f64();
+                if let Err(b) = z_d(ctx, |d, pr| d.sen(sen, pr)) {
+                    return Err(BladSqlite::Przerwanie(b));
+                }
+            }
             Err(e) => {
                 let tekst = tekst_bledu_sqlite(&e);
                 return Err(if tekst.contains("no such table") {
@@ -2478,7 +2437,6 @@ fn sqlite_wiersze(db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<V
             }
         }
     }
-    Ok(wynik)
 }
 
 /// `karty_w_toku`: karty kanbana, tury rozmow panelu i podagenci w tle.
@@ -2512,21 +2470,22 @@ pub fn karty_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, Bl
             Err(e) => {
                 return Err(BladAkt::akt(format!(
                     "Nie można sprawdzić pracy agentów: {} ({}).",
-                    nazwa_sciezki(&db),
+                    nazwa_path(&db),
                     Blad::systemu(e, &db)
                 )));
             }
         }
-        let wiersze = match sqlite_wiersze(&db, &sql, &parametry) {
+        let wiersze = match sqlite_wiersze(ctx, &db, &sql, &parametry) {
             Ok(w) => w,
             Err(BladSqlite::BrakTabeli) => continue,
             Err(BladSqlite::Inny(e)) => {
                 return Err(BladAkt::akt(format!(
                     "Nie można sprawdzić pracy agentów: {} ({}).",
-                    nazwa_sciezki(&db),
+                    nazwa_path(&db),
                     e
                 )));
             }
+            Err(BladSqlite::Przerwanie(e)) => return Err(e),
         };
         for wiersz in wiersze {
             let i = wiersz.first().map(tekst_pythona).unwrap_or_default();
@@ -2777,7 +2736,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
                         let rodzic = manifest.parent().unwrap_or_else(|| Path::new("."));
                         return Err(BladAkt::akt(format!(
                             "Nie można sprawdzić delegacji {}.",
-                            nazwa_sciezki(rodzic)
+                            nazwa_path(rodzic)
                         )));
                     }
                     ctx.d.sen(0.5, ctx.przerwanie)?;
@@ -2786,7 +2745,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
         }
         let Some(zadania) = zadania else { continue };
         let rodzic = manifest.parent().unwrap_or_else(|| Path::new("."));
-        let id = nazwa_sciezki(rodzic);
+        let id = nazwa_path(rodzic);
         let mut trwa = 0usize;
         for (i, t) in zadania.iter().enumerate() {
             let Some(t) = t.as_object() else { continue };
@@ -2802,7 +2761,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
                 None => i.to_string(),
             };
             let dziennik = rodzic.join(format!("task-{indeks}.log"));
-            let koniec = match fs::read(&dziennik) {
+            let koniec = match przenosne::czytaj(&dziennik, 10) {
                 Ok(dane) => {
                     let start = dane.len().saturating_sub(8192);
                     let tekst = String::from_utf8_lossy(&dane[start..]);
@@ -3248,11 +3207,6 @@ pub fn przebieg_slad(p: &Przebieg, blad: Option<&BladAkt>) {
     slad_przebiegu(&p.wspolne, blad);
 }
 
-/// Gotowy slad (np. z Pythona) do pliku logu przebiegu.
-pub fn przebieg_slad_tekst(p: &Przebieg, tekst: &str) {
-    slad_przebiegu_tekst(&p.wspolne, tekst);
-}
-
 /// `_env`: otoczenie podprocesu bez sekretow.
 pub fn przebieg_env(
     ctx: &mut Kontekst<'_>,
@@ -3435,7 +3389,7 @@ pub fn przebieg_nieudana(
     let mut zmienione = false;
     for (sciezka, tresc) in &dane.migawka {
         let teraz = if sciezka.is_file() {
-            Some(fs::read(sciezka).map_err(|e| BladAkt::Blad(Blad::systemu(e, sciezka)))?)
+            Some(przenosne::czytaj(sciezka, 10).map_err(BladAkt::Blad)?)
         } else {
             None
         };
@@ -3711,7 +3665,7 @@ pub fn przebieg_kroki(
         sciezka_join(&u.stan, "narzedzia.json"),
     ] {
         let tresc = if sciezka.is_file() {
-            Some(fs::read(&sciezka).map_err(|e| BladAkt::Blad(Blad::systemu(e, &sciezka)))?)
+            Some(przenosne::czytaj(&sciezka, 10).map_err(BladAkt::Blad)?)
         } else {
             None
         };
@@ -4097,10 +4051,7 @@ pub fn przebieg_uruchom(
     };
     let Some(app_str) = app_val else {
         let rada = z_d(ctx, |d, _| d.rada_instalacji())?;
-        let opis = format!(
-            "Jarvo nie jest zainstalowane w {}. {rada}",
-            tekst_sciezki(&u.root)
-        );
+        let opis = format!("Jarvo nie jest zainstalowane w {}. {rada}", tekst_sciezki(&u.root));
         return przebieg_koniec(p, ctx, "brak instalacji", &opis, 1);
     };
     let app = system::pathlib(std::ffi::OsStr::new(&app_str));
@@ -4444,7 +4395,7 @@ pub fn trwa(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<bool, BladAkt> {
 /// `_wez_prosbe`: tresc prosby panelu „check” albo „update”.
 pub fn wez_prosbe(u: &Uklad) -> Option<String> {
     let p = prosba_sciezka(u);
-    let dane = match fs::read(&p) {
+    let dane = match przenosne::czytaj(&p, 10) {
         Ok(d) => d,
         Err(_) => return None,
     };
@@ -4572,7 +4523,7 @@ pub fn w_jednostce_jarva(cgroup: Option<&str>) -> bool {
     let cgroup = match cgroup {
         Some(c) => c,
         None => {
-            tekst = match fs::read("/proc/self/cgroup") {
+            tekst = match przenosne::czytaj(Path::new("/proc/self/cgroup"), 10) {
                 Ok(d) => String::from_utf8_lossy(&d).into_owned(),
                 Err(_) => return false,
             };
@@ -4676,7 +4627,7 @@ pub fn przerwana_aktualizacja(ctx: &mut Kontekst<'_>, u: &Uklad, teraz: Option<f
         None => z_d(ctx, |d, _| d.teraz())?,
     };
     let stan_str = s.get("state").and_then(Value::as_str).unwrap_or("");
-    let start = s.get("started_at").map(liczba).unwrap_or(0.0);
+    let start = s.get("started_at").map(|v| float_json(v).unwrap_or(0.0)).unwrap_or(0.0);
     if stan_str != "updating" || teraz - start < CZAS_STARTU {
         return Ok(false);
     }
@@ -4709,7 +4660,7 @@ pub fn pierwsze_sprawdzenie(
         Some(t) => t,
         None => z_d(ctx, |d, _| d.teraz())?,
     };
-    let checked = s.get("checked_at").map(liczba).unwrap_or(0.0);
+    let checked = s.get("checked_at").map(|v| float_json(v).unwrap_or(0.0)).unwrap_or(0.0);
     let minelo = teraz_wall - checked;
     let biez = srodowisko::biezace(u);
     let app = match biez.get("app") {
@@ -4741,7 +4692,10 @@ pub fn pomocnik(
     let env = ot.env()?;
     let u1 = z_d(ctx, |d, _| d.uklad_instalacji(u, &env))?;
     let u = z_d(ctx, |d, _| d.bezwzgledny(&u1))?;
-    let v = env.get("JARVO_UPDATE_CHECK").map(liczba).unwrap_or(0.0);
+    let v = env
+        .get("JARVO_UPDATE_CHECK")
+        .map(|v| float_json(v).unwrap_or(0.0))
+        .unwrap_or(0.0);
     let dom = if v == 0.0 { CO_ILE_SPRAWDZAC } else { v };
     let co_ile = 60.0f64.max(dom);
     let za = pierwsze_sprawdzenie(ctx, &u, co_ile, None)?;
@@ -4898,6 +4852,7 @@ pub fn polecenie(
 mod testy {
     use super::*;
     use crate::testowe::Katalog;
+    use rusqlite::Connection;
     use serde_json::json;
     use std::collections::{HashMap, VecDeque};
 
@@ -5137,13 +5092,6 @@ mod testy {
         }
         fn getpid(&mut self) -> Result<i32, BladAkt> {
             Ok(self.pid)
-        }
-        fn zmienna_os(&mut self, nazwa: &str) -> Option<String> {
-            self.env_podprocesu
-                .as_ref()
-                .and_then(|m| m.get(nazwa))
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
         }
         fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
             self.pliki_odczytane.push(p.to_path_buf());
@@ -5872,8 +5820,8 @@ mod testy {
             d: &mut d,
             przerwanie: &mut pr,
         };
-        let _ = fs::remove_file(&u.dane.join("kanban.db"));
-        let _ = fs::remove_file(&u.jarvo_dane().join("state").join("praca.json"));
+        let _ = fs::remove_file(u.dane.join("kanban.db"));
+        let _ = fs::remove_file(u.jarvo_dane().join("state").join("praca.json"));
         let _ = fs::remove_dir_all(u.dane.join("profiles"));
         fs::copy(&zly, u.dane.join("kanban.db")).unwrap();
         let blad = karty_w_toku(&mut ctx, &u).unwrap_err();
@@ -5982,10 +5930,7 @@ mod testy {
         let stara = app_z_wersja(&u, "stara", &sha('4'));
         zapisz(
             &u.program.join("current.json"),
-            &format!(
-                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
-                tekst_sciezki(&stara)
-            ),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
         );
         let source = app_z_wersja(&u, "zrodlo", &sha('5'));
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
@@ -6083,10 +6028,7 @@ mod testy {
         let stara3 = app_z_wersja(&u3, "stara", &sha('7'));
         zapisz(
             &u3.program.join("current.json"),
-            &format!(
-                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
-                tekst_sciezki(&stara3)
-            ),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara3)),
         );
         zapisz_panel(&u3, &mapa(&[("state", json!("failed"))]));
         let source3 = app_z_wersja(&u3, "zrodlo", &sha('8'));
@@ -6140,10 +6082,7 @@ mod testy {
         let stara = app_z_wersja(&u2, "stara", &sha('9'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!(
-                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
-                tekst_sciezki(&stara)
-            ),
+            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
         );
         let source = app_z_wersja(&u2, "zrodlo", &sha('a'));
         let mut d2 = TestD::nowy();
