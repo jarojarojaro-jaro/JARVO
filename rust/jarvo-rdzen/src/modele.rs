@@ -399,8 +399,14 @@ mod testy {
         fs::write(kat.join(ZNACZNIK), json_znacznika(&tekstowy)).unwrap();
         assert!(gotowy(&kat, &tekstowy).unwrap());
         let mlx = znacznik(&json!({"rewizja": "main", "pliki": [{"cel": "c", "git_oid": "oid"}]})).unwrap();
-        assert_eq!((mlx["format"].as_str(), mlx["pliki"]["c"][0].as_str()), (Some("mlx"), Some("oid")));
-        assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
+        assert_eq!(
+            (mlx["format"].as_str(), mlx["pliki"]["c"][0].as_str()),
+            (Some("mlx"), Some("oid"))
+        );
+        assert_eq!(
+            znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(),
+            "'cel'"
+        );
     }
 
     #[test]
@@ -434,8 +440,18 @@ mod testy {
             Ok(())
         };
         let mut przerwanie = || Ok(());
-        let (wpis, zmiana) =
-            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut wyj, false, &mut przerwanie).unwrap();
+        let (wpis, zmiana) = zainstaluj(
+            "m",
+            &m,
+            &baza,
+            false,
+            &mut log,
+            &mut postep,
+            &mut wyj,
+            false,
+            &mut przerwanie,
+        )
+        .unwrap();
         assert!(!zmiana && wpis["wersja"] == "93744740ae64");
         assert_eq!(blad_modelu(Blad::komunikat(Rodzaj::Pobieranie, "suma")).to_string(), "suma");
         let zly = json!({"katalog": "m", "pliki": [{"cel": 5, "url": "https://x", "sha256": SHA}]});
