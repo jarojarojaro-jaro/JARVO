@@ -120,9 +120,7 @@ fn na_int(v: &Value) -> Result<i64, Blad> {
             if let Some(i) = n.as_i64() {
                 Ok(i)
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, format!("int too large: {u}"))
-                })
+                i64::try_from(u).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, format!("int too large: {u}")))
             } else if let Some(f) = n.as_f64() {
                 if f.is_nan() {
                     Err(Blad::komunikat(
@@ -254,9 +252,7 @@ fn rowne_py(a: &Value, b: &Value) -> bool {
         | (Value::Number(_), Value::Bool(_))
         | (Value::Number(_), Value::Number(_)) => rowne_liczby(a, b),
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(u, v)| rowne_py(u, v))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(u, v)| rowne_py(u, v)),
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| rowne_py(v, w)))
         }
@@ -543,10 +539,7 @@ pub fn zainstaluj<E: From<Blad>>(
     let pliki = pliki(model).map_err(E::from)?;
     let rewizja = pobierz(model, "rewizja").map_err(E::from)?;
     let rewizja: String = tekst_pythona(&rewizja).chars().take(12).collect();
-    let komunikat = format!(
-        "model {nazwa}: {} plików, {mb:.0} MB (rewizja {rewizja})",
-        pliki.len()
-    );
+    let komunikat = format!("model {nazwa}: {} plików, {mb:.0} MB (rewizja {rewizja})", pliki.len());
     log(&komunikat)?;
     pobieracz.zainstaluj_model(nazwa, model, katalog_modeli, pasek)?;
     let opis = opis(nazwa, model).map_err(E::from)?;
@@ -668,10 +661,7 @@ mod testy {
     fn katalog_join_i_bledy_modelu() {
         let baza = Path::new("dane").join("models");
         let oczekiwany = system::pathlib(Path::new("dane").join("models").join("matcha-pl").as_os_str());
-        assert_eq!(
-            katalog(&baza, &json!({"katalog": "matcha-pl"})).unwrap(),
-            oczekiwany
-        );
+        assert_eq!(katalog(&baza, &json!({"katalog": "matcha-pl"})).unwrap(), oczekiwany);
         assert_eq!(
             katalog(&baza, &json!({"katalog": 5})).unwrap(),
             system::pathlib(Path::new("dane").join("models").join("5").as_os_str())
@@ -721,10 +711,7 @@ mod testy {
         let pliki = mapa.get("pliki").unwrap().as_object().unwrap();
         let pliki_klucze: Vec<&str> = pliki.keys().map(String::as_str).collect();
         assert_eq!(pliki_klucze, ["meski/model.onnx", "LICENSE"]);
-        assert_eq!(
-            pliki.get("LICENSE").unwrap(),
-            &json!(["b".repeat(64), 16])
-        );
+        assert_eq!(pliki.get("LICENSE").unwrap(), &json!(["b".repeat(64), 16]));
         let bez = json!({"pliki": null});
         assert_eq!(znacznik(&bez).unwrap(), json!({"rewizja": null, "pliki": {}}));
         let bez_rozmiaru = json!({"pliki": [{"cel": "a", "sha256": "s"}]});
@@ -796,10 +783,7 @@ mod testy {
         });
         zapisz_znacznik(&kat, &zly_rozmiar);
         let blad = gotowy(&kat, &zly_rozmiar).unwrap_err();
-        assert_eq!(
-            blad.to_string(),
-            "invalid literal for int() with base 10: 'x'"
-        );
+        assert_eq!(blad.to_string(), "invalid literal for int() with base 10: 'x'");
         let zerowy = json!({
             "rewizja": rewizja_9(),
             "pliki": [{"cel": "meski/model.onnx", "sha256": "a".repeat(64), "rozmiar": null}]
@@ -857,15 +841,7 @@ mod testy {
             Ok(())
         };
         let mut pobieracz = AtrapaPobieracza::default();
-        let (wpis, zmiana) = zainstaluj(
-            "matcha-pl",
-            &model,
-            &katalog_modeli,
-            false,
-            &mut log,
-            &mut pobieracz,
-        )
-        .unwrap();
+        let (wpis, zmiana) = zainstaluj("matcha-pl", &model, &katalog_modeli, false, &mut log, &mut pobieracz).unwrap();
         assert!(zmiana);
         assert_eq!(
             logi,
@@ -873,17 +849,10 @@ mod testy {
         );
         assert_eq!(
             pobieracz.pobrania,
-            vec![(
-                "matcha-pl".to_owned(),
-                katalog_modeli.clone(),
-                false
-            )]
+            vec![("matcha-pl".to_owned(), katalog_modeli.clone(), false)]
         );
         assert!(pobieracz.postepy.is_empty());
-        assert_eq!(
-            wpis,
-            wpis_spisu("matcha-pl", &model, &tekst(&kat)).unwrap()
-        );
+        assert_eq!(wpis, wpis_spisu("matcha-pl", &model, &tekst(&kat)).unwrap());
         assert_eq!(
             fs::read_to_string(kat.join(ZRODLO)).unwrap(),
             opis("matcha-pl", &model).unwrap()
@@ -906,15 +875,8 @@ mod testy {
             postep: true,
             ..AtrapaPobieracza::default()
         };
-        let (wpis2, zmiana2) = zainstaluj(
-            "matcha-pl",
-            &model,
-            &katalog_modeli,
-            false,
-            &mut log2,
-            &mut pobieracz2,
-        )
-        .unwrap();
+        let (wpis2, zmiana2) =
+            zainstaluj("matcha-pl", &model, &katalog_modeli, false, &mut log2, &mut pobieracz2).unwrap();
         assert!(!zmiana2);
         assert_eq!(wpis2, wpis);
         assert!(logi2.is_empty());
@@ -944,19 +906,8 @@ mod testy {
             )),
             ..AtrapaPobieracza::default()
         };
-        let blad = zainstaluj(
-            "m",
-            &model,
-            &katalog_modeli,
-            true,
-            &mut log,
-            &mut pobieracz,
-        )
-        .unwrap_err();
-        assert_eq!(
-            blad.to_string(),
-            "suma sha256 się nie zgadza (jest 000…, ma być 111…)"
-        );
+        let blad = zainstaluj("m", &model, &katalog_modeli, true, &mut log, &mut pobieracz).unwrap_err();
+        assert_eq!(blad.to_string(), "suma sha256 się nie zgadza (jest 000…, ma być 111…)");
         assert!(matches!(
             blad,
             Blad::Komunikat {
@@ -965,10 +916,7 @@ mod testy {
             }
         ));
         assert_eq!(logi, vec!["model m: 1 plików, 2 MB (rewizja None)".to_owned()]);
-        assert_eq!(
-            pobieracz.pobrania,
-            vec![("m".to_owned(), katalog_modeli.clone(), true)]
-        );
+        assert_eq!(pobieracz.pobrania, vec![("m".to_owned(), katalog_modeli.clone(), true)]);
         assert!(!kat.join(ZNACZNIK).exists());
         assert!(!kat.join(ZRODLO).exists());
     }

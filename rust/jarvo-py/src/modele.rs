@@ -140,12 +140,7 @@ impl rdzen::Pobieracz for PobieraczPy {
         match wynik {
             Ok(()) => Ok(()),
             Err(blad) => {
-                let klasa = Python::attach(|py| {
-                    self.pobieracz
-                        .bind(py)
-                        .getattr("BladPobierania")
-                        .map(|k| k.unbind())
-                });
+                let klasa = Python::attach(|py| self.pobieracz.bind(py).getattr("BladPobierania").map(|k| k.unbind()));
                 let klasa = match klasa {
                     Ok(klasa) => klasa,
                     Err(blad_klasy) => return Err(BladWywolania(blad_klasy)),
@@ -259,12 +254,7 @@ fn zainstaluj<'py>(
         postep: postep.map(|p| p.clone().unbind()),
     };
     let mut log_f = |tekst: &str| -> Result<(), BladWywolania> {
-        Python::attach(|py| {
-            log.bind(py)
-                .call1((tekst,))
-                .map(|_| ())
-                .map_err(BladWywolania)
-        })
+        Python::attach(|py| log.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania))
     };
     let (wpis, zmiana) =
         rdzen::zainstaluj(nazwa, &model_val, &katalog, pasek, &mut log_f, &mut pobieracz).map_err(|e| e.0)?;
