@@ -1478,13 +1478,25 @@ pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, Strin
     ))
 }
 
+fn casefold(s: &str) -> String {
+    let mut out = String::new();
+    for z in s.chars() {
+        match z {
+            'ß' => out.push_str("ss"),
+            'ς' => out.push('σ'),
+            z => out.extend(z.to_lowercase()),
+        }
+    }
+    out
+}
+
 /// Klucz porównania wpisu PATH (wielkość liter, ukośniki, cudzysłowy, końcowe backslashe).
 pub fn klucz_path(wpis: &str) -> String {
     let s = system::py_strip(wpis);
     let s = s.trim_matches('"');
     let s = s.replace('/', "\\");
     let s = s.trim_end_matches('\\');
-    s.to_lowercase()
+    casefold(&s)
 }
 
 /// Dodaje katalog na końcu PATH użytkownika (HKCU\Environment\Path; typ wartości zostaje).

@@ -61,10 +61,10 @@ macro_rules! z_przerwaniem {
 
 fn env_mapa(py: Python<'_>, env: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<String, OsString>> {
     let zrodlo = match env {
-        Some(e) if !e.is_none() => py.get_type::<PyDict>().call1((e,))?,
+        Some(e) if !e.is_none() => e.clone(),
         _ => py.import("os")?.getattr("environ")?,
     };
-    let dykt = zrodlo.cast::<PyDict>()?;
+    let dykt = py.get_type::<PyDict>().call1((zrodlo,))?.cast_into::<PyDict>()?;
     let mut mapa = HashMap::new();
     for (k, v) in dykt.iter() {
         let klucz = k.str()?.to_string_lossy().into_owned();
