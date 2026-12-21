@@ -101,18 +101,6 @@ fn plik_opcjonalny(stan: Option<&Bound<'_, PyDict>>) -> PyResult<Option<PathBuf>
     }
 }
 
-fn plik_ze_stanu(py: Python<'_>, stan: Option<&Bound<'_, PyDict>>) -> PyResult<PathBuf> {
-    let Some(stan) = stan else {
-        return Err(PyRuntimeError::new_err(
-            "brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())",
-        ));
-    };
-    let plik = stan
-        .get_item("__file__")?
-        .ok_or_else(|| PyKeyError::new_err("__file__"))?;
-    sciezka_z(&plik)
-}
-
 /// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok `__file__` wtyczki.
 fn modul_sasiada<'py>(py: Python<'py>, plik: Option<&Path>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let klucz = format!("jarvo_hq_{nazwa}");
@@ -584,7 +572,9 @@ fn lib_file<'py>(
     let stan =
         _stan.ok_or_else(|| PyRuntimeError::new_err("brak powiązania wtyczki: wywołaj powiaz_wtyczke(globals())"))?;
     let pole = |nazwa: &str| -> PyResult<PathBuf> {
-        let w = stan.get_item(nazwa)?.ok_or_else(|| PyKeyError::new_err(nazwa))?;
+        let w = stan
+            .get_item(nazwa)?
+            .ok_or_else(|| PyKeyError::new_err(nazwa.to_owned()))?;
         sciezka_z(&w)
     };
     let lib = pole("LIB_ROOT")?;
