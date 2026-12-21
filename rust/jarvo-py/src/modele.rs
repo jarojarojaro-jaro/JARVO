@@ -8,7 +8,7 @@ use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wartosc_py, z_json};
 
 pub const OPIS: &str = "Modele z manifestu do `<dane>/jarvo/models`; logika: rust/jarvo-rdzen/src/modele.rs.";
 
-pyo3::create_exception!(jarvo.modele, BladModelu, PyRuntimeError, "Model się nie pobrał (komunikat po polsku).");
+pyo3::create_exception!(jarvo.modele, BladModelu, PyRuntimeError);
 
 type P<'py> = Bound<'py, PyAny>;
 
@@ -31,8 +31,7 @@ fn do_instalacji(modele: &P<'_>) -> PyResult<Vec<String>> {
 /// Katalog modelu: `Path(katalog_modeli) / str(model["katalog"])`.
 #[pyfunction]
 fn katalog<'py>(py: Python<'py>, katalog_modeli: std::path::PathBuf, model: &P<'py>) -> PyResult<P<'py>> {
-    let wynik = py_wynik(py, rdzen::katalog(&katalog_modeli, &wartosc_py(model)?))?;
-    sciezka_py(py, &wynik)
+    py_wynik(py, rdzen::katalog(&katalog_modeli, &wartosc_py(model)?)).and_then(|k| sciezka_py(py, &k))
 }
 
 /// Opis źródła modelu do `JARVO-ZRODLO.txt`.
@@ -50,7 +49,7 @@ fn gotowy(kat: std::path::PathBuf, model: &P<'_>) -> PyResult<bool> {
 /// Wpis `model-<nazwa>` dla narzedzia.json.
 #[pyfunction]
 fn wpis_spisu<'py>(py: Python<'py>, nazwa: &str, model: &P<'py>, kat: std::path::PathBuf) -> PyResult<P<'py>> {
-    let wynik = py_wynik(py, rdzen::wpis_spisu(nazwa, &wartosc_py(model)?, &kat.to_string_lossy()))?;
+    let wynik = py_wynik(py, rdzen::wpis_spisu(nazwa, &wartosc_py(model)?, &kat))?;
     z_json(py, &wynik)
 }
 
@@ -69,8 +68,10 @@ fn zainstaluj<'py>(
     let model = wartosc_py(model)?;
     let mut przerwanie: Option<PyErr> = None;
     let stderr = py.import("sys")?.getattr("stderr")?.unbind();
-    let tty = stderr.bind(py).call_method0("isatty").and_then(|w| w.is_truthy()).unwrap_or(false);
-    let (write, flush) = (stderr.bind(py).getattr("write")?.unbind(), stderr.bind(py).getattr("flush")?.unbind());
+    let isatty = stderr.bind(py).call_method0("isatty");
+    let tty = isatty.and_then(|w| w.is_truthy()).unwrap_or(false);
+    let write = stderr.bind(py).getattr("write")?.unbind();
+    let flush = stderr.bind(py).getattr("flush")?.unbind();
     let wynik = py.detach(|| {
         let mut log_f = |t: &str| wolaj(&log, (t,));
         let mut postep_f = |a: i64, b: i64, n: &str| postep.as_ref().map_or(Ok(()), |p| wolaj(p, (a, b, n)));
@@ -98,6 +99,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("ZMIENNE", zmienne)?;
     m.add("BladModelu", m.py().get_type::<BladModelu>())?;
+    m.getattr("BladModelu")?.setattr("__doc__", "Model się nie pobrał (komunikat po polsku).")?;
     m.add_function(wrap_pyfunction!(do_instalacji, m)?)?;
     m.add_function(wrap_pyfunction!(katalog, m)?)?;
     m.add_function(wrap_pyfunction!(opis, m)?)?;

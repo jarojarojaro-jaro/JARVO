@@ -182,7 +182,8 @@ pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
 }
 
 /// Wpis `model-<nazwa>` dla narzedzia.json.
-pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &str) -> Result<Value, Blad> {
+pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &Path) -> Result<Value, Blad> {
+    let kat = tekst(kat);
     let rewizja = obiekt(model)?
         .get("rewizja")
         .filter(|v| prawdziwa(v))
@@ -190,7 +191,7 @@ pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &str) -> Result<Value, Blad> 
     let wersja: String = rewizja.chars().take(12).collect();
     let zmienna = ZMIENNE.iter().find(|(n, _)| *n == nazwa).map(|(_, z)| *z);
     let env = zmienna.map_or_else(Map::new, |z| {
-        Map::from_iter([(z.to_owned(), Value::String(kat.to_owned()))])
+        Map::from_iter([(z.to_owned(), Value::String(kat.clone()))])
     });
     Ok(json!({
         "wersja": wersja,
@@ -258,6 +259,7 @@ fn blad_modelu(blad: Blad) -> Blad {
 }
 
 /// Model `nazwa` do `<katalog_modeli>/<katalog>`; zwraca (wpis narzedzia.json, czy coś pobrano/zapisano).
+#[allow(clippy::too_many_arguments)]
 pub fn zainstaluj<E: From<Blad>>(
     nazwa: &str,
     model: &Value,
@@ -278,9 +280,11 @@ pub fn zainstaluj<E: From<Blad>>(
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
         .sum();
+    sprawdz_przerwanie(przerwanie)?;
     if gotowy(&kat, model)? {
         postep(suma, suma, nazwa)?;
-        let wpis = wpis_spisu(nazwa, model, &tekst(&kat))?;
+        sprawdz_przerwanie(przerwanie)?;
+        let wpis = wpis_spisu(nazwa, model, &kat)?;
         return Ok((wpis, false));
     }
     sprawdz_przerwanie(przerwanie)?;
@@ -338,7 +342,7 @@ pub fn zainstaluj<E: From<Blad>>(
     let json = format!("{json}\n");
     sprawdz_przerwanie(przerwanie)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZNACZNIK), json.as_bytes(), None, 20)?;
-    let wpis = wpis_spisu(nazwa, model, &tekst(&kat))?;
+    let wpis = wpis_spisu(nazwa, model, &kat)?;
     Ok((wpis, true))
 }
 
@@ -424,7 +428,7 @@ mod testy {
         let modele = json!({"a": {}, "b": {"kiedy": "przy-uzyciu"}, "c": "x", "d": {"kiedy": ""}});
         assert_eq!(do_instalacji(&modele).unwrap(), vec!["a", "d"]);
         assert!(opis("x", &json!({"zrodlo": null})).unwrap().starts_with("x: pliki bez zmian z None w rewizji ?."));
-        let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), "/m").unwrap();
+        let wpis = wpis_spisu("indra-ocr", &json!({"rewizja": "łąka1234567890"}), Path::new("/m")).unwrap();
         assert_eq!(
             (wpis["wersja"].as_str(), wpis["env"]["INDRA_OCR_MODEL_DIR"].as_str()),
             (Some("łąka12345678"), Some("/m"))
