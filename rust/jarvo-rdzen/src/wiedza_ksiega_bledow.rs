@@ -111,6 +111,46 @@ pub fn stempel(katalog: &Path) -> Stempel {
     wynik
 }
 
+/// Co zrobił `wpisy_ze_zmiana`: nic (pamięć wystarczyła), tylko czas (ten sam stempel) albo przeładowanie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZmianaWpisow {
+    /// Wynik z pamięci, wpis bez zmian.
+    Brak,
+    /// Ten sam stempel, wpis dostał nowy czas sprawdzenia.
+    Stempel,
+    /// Nowy stempel, wpis podmieniony na nowy.
+    Przeladowano,
+}
+
+/// `wpisy_ze_zmiana`: notatki księgi z pamięci procesu i informacja, czy wpis pamięci się zmienił.
+pub fn wpisy_ze_zmiana<W: Clone, E: From<Blad>>(
+    cache: Option<WpisCache<W>>,
+    teraz: f64,
+    kontrola_s: f64,
+    policz_stempel: impl FnOnce() -> Result<Stempel, E>,
+    zaladuj: impl FnOnce(bool) -> Result<W, E>,
+) -> Result<(W, WpisCache<W>, ZmianaWpisow), E> {
+    if let Some(k) = cache.as_ref()
+        && teraz - k.spr < kontrola_s
+    {
+        return Ok((k.wpisy.clone(), k.clone(), ZmianaWpisow::Brak));
+    }
+    let stempel = policz_stempel()?;
+    if let Some(mut k) = cache
+        && k.stempel == stempel
+    {
+        k.spr = teraz;
+        return Ok((k.wpisy.clone(), k, ZmianaWpisow::Stempel));
+    }
+    let lista = zaladuj(!stempel.is_empty())?;
+    let cache = WpisCache {
+        spr: teraz,
+        stempel,
+        wpisy: lista.clone(),
+    };
+    Ok((lista, cache, ZmianaWpisow::Przeladowano))
+}
+
 /// `wpisy`: notatki księgi z pamięci procesu, pliki czytane od nowa tylko po zmianie katalogu.
 pub fn wpisy<W: Clone, E: From<Blad>>(
     cache: Option<WpisCache<W>>,
@@ -119,25 +159,7 @@ pub fn wpisy<W: Clone, E: From<Blad>>(
     policz_stempel: impl FnOnce() -> Result<Stempel, E>,
     zaladuj: impl FnOnce(bool) -> Result<W, E>,
 ) -> Result<(W, WpisCache<W>), E> {
-    if let Some(k) = cache.as_ref()
-        && teraz - k.spr < kontrola_s
-    {
-        return Ok((k.wpisy.clone(), k.clone()));
-    }
-    let stempel = policz_stempel()?;
-    if let Some(mut k) = cache
-        && k.stempel == stempel
-    {
-        k.spr = teraz;
-        return Ok((k.wpisy.clone(), k));
-    }
-    let lista = zaladuj(!stempel.is_empty())?;
-    let cache = WpisCache {
-        spr: teraz,
-        stempel,
-        wpisy: lista.clone(),
-    };
-    Ok((lista, cache))
+    wpisy_ze_zmiana(cache, teraz, kontrola_s, policz_stempel, zaladuj).map(|(wpisy, cache, _)| (wpisy, cache))
 }
 
 fn napisy_json(dane: &Value, out: &mut Vec<String>, glebokosc: usize) {
@@ -157,28 +179,50 @@ fn napisy_json(dane: &Value, out: &mut Vec<String>, glebokosc: usize) {
     }
 }
 
-/// `tekst_wyniku`: wynik JSON rozpakowany (same napisy, bez ucieczek), długi przycięty do początku i końca.
-pub fn tekst_wyniku(result: &str) -> String {
-    let mut t = result.to_owned();
-    if (result.starts_with('{') || result.starts_with('['))
-        && result.chars().count() <= MAX_JSON
-        && let Ok(dane) = serde_json::from_str::<Value>(result)
-    {
-        let mut napisy = Vec::new();
-        napisy_json(&dane, &mut napisy, 0);
-        t = napisy.join("\n");
-    }
+/// Przycina tekst do początku i końca, jak `t[:MAX_SKAN] + "\n" + t[-KONIEC_SKAN:]` w Pythonie.
+fn przytnij_tekst(t: &str, max_skan: usize, koniec_skan: usize) -> String {
     let dlugosc = t.chars().count();
-    if dlugosc <= MAX_SKAN + KONIEC_SKAN {
-        return t;
+    if dlugosc <= max_skan + koniec_skan {
+        return t.to_owned();
     }
-    let poczatek: String = t.chars().take(MAX_SKAN).collect();
-    let koniec: String = {
-        let mut znaki: Vec<char> = t.chars().rev().take(KONIEC_SKAN).collect();
+    let poczatek: String = t.chars().take(max_skan).collect();
+    let koniec: String = if koniec_skan == 0 {
+        t.to_owned()
+    } else {
+        let mut znaki: Vec<char> = t.chars().rev().take(koniec_skan).collect();
         znaki.reverse();
         znaki.into_iter().collect()
     };
     format!("{poczatek}\n{koniec}")
+}
+
+/// `tekst_wyniku` z jawnymi limitami i parserem JSON: wynik JSON rozpakowany (same napisy), długi przycięty.
+pub fn tekst_wyniku_z<E>(
+    result: &str,
+    max_json: usize,
+    max_skan: usize,
+    koniec_skan: usize,
+    parsuj: impl FnOnce(&str) -> Result<Option<String>, E>,
+) -> Result<String, E> {
+    let mut t = result.to_owned();
+    if (result.starts_with('{') || result.starts_with('[')) && result.chars().count() <= max_json {
+        if let Some(tekst) = parsuj(result)? {
+            t = tekst;
+        }
+    }
+    Ok(przytnij_tekst(&t, max_skan, koniec_skan))
+}
+
+/// `tekst_wyniku`: wynik JSON rozpakowany (same napisy, bez ucieczek), długi przycięty do początku i końca.
+pub fn tekst_wyniku(result: &str) -> String {
+    tekst_wyniku_z(result, MAX_JSON, MAX_SKAN, KONIEC_SKAN, |tekst| {
+        Ok::<_, ()>(serde_json::from_str::<Value>(tekst).ok().map(|dane| {
+            let mut napisy = Vec::new();
+            napisy_json(&dane, &mut napisy, 0);
+            napisy.join("\n")
+        }))
+    })
+    .expect("parser bez bledu")
 }
 
 /// `_narzedzie_pasuje`: równość albo wzór z końcowym `*` (przedrostek).
@@ -208,13 +252,30 @@ pub trait Wpis: Clone {
 
 /// `kandydaci`: notatki, które w ogóle patrzą w wynik tego narzędzia przy tym statusie.
 pub fn kandydaci<W: Wpis>(lista: &[W], narzedzie: &str, blad: bool) -> Result<Vec<W>, W::Blad> {
+    let czytajace: Vec<String> = CZYTAJACE.iter().map(|s| (*s).to_owned()).collect();
+    kandydaci_z(lista, narzedzie, blad, &czytajace, |wzory, nazwa| {
+        Ok(narzedzie_pasuje(wzory, nazwa))
+    })
+}
+
+/// `kandydaci` z jawnym zbiorem narzędzi czytających i własnym dopasowaniem wzorców nazwy.
+pub fn kandydaci_z<W: Wpis, F>(
+    lista: &[W],
+    narzedzie: &str,
+    blad: bool,
+    czytajace: &[String],
+    mut pasuje_narzedzie: F,
+) -> Result<Vec<W>, W::Blad>
+where
+    F: FnMut(&[String], &str) -> Result<bool, W::Blad>,
+{
     let mut wynik = Vec::new();
     for w in lista {
         let narzedzia = w.narzedzia()?;
         let pasuje = if !narzedzia.is_empty() {
-            narzedzie_pasuje(&narzedzia, narzedzie)
+            pasuje_narzedzie(&narzedzia, narzedzie)?
         } else {
-            blad || !CZYTAJACE.contains(&narzedzie)
+            blad || !czytajace.iter().any(|nazwa| nazwa == narzedzie)
         };
         if pasuje {
             wynik.push(w.clone());
@@ -225,11 +286,16 @@ pub fn kandydaci<W: Wpis>(lista: &[W], narzedzie: &str, blad: bool) -> Result<Ve
 
 /// `dopasuj`: notatki z listy, których sygnatura jest w tekście, najwyżej MAX_TRAFIEN.
 pub fn dopasuj<W: Wpis>(lista: &[W], tekst: &str) -> Result<Vec<W>, W::Blad> {
+    dopasuj_z(lista, tekst, MAX_TRAFIEN)
+}
+
+/// `dopasuj` z jawnym limitem trafień.
+pub fn dopasuj_z<W: Wpis>(lista: &[W], tekst: &str, max_trafien: usize) -> Result<Vec<W>, W::Blad> {
     let mut wynik = Vec::new();
     for w in lista {
         if w.pasuje_tekst(tekst)? {
             wynik.push(w.clone());
-            if wynik.len() == MAX_TRAFIEN {
+            if wynik.len() == max_trafien {
                 break;
             }
         }
@@ -248,7 +314,7 @@ pub trait WezelNapisy: Sized {
 }
 
 /// `_napisy`: zbiera napisy z wartości słowników i list do głębokości 8.
-pub fn zbierz_napisy<W: WezelNapisy, F>(dane: &W, glebokosc: usize, zapisz: &mut F) -> Result<(), W::Blad>
+pub fn zbierz_napisy<W: WezelNapisy, F>(dane: &W, glebokosc: i64, zapisz: &mut F) -> Result<(), W::Blad>
 where
     F: FnMut(&str) -> Result<(), W::Blad>,
 {
@@ -339,6 +405,30 @@ pub trait SrodowiskoPolicz {
     fn log_debug(&mut self, tekst: &str) -> Result<(), Self::Blad>;
     /// Wejście w `with zamek(plik, czekaj)`.
     fn zajmij(&mut self, plik: &Path, czekaj: f64) -> Result<Self::Blokada, Self::Blad>;
+    /// `stan / PLIK_ZAMKA`.
+    fn plik_zamka(&mut self, stan: &Path) -> Result<PathBuf, Self::Blad> {
+        Ok(system::pathlib(stan.join(PLIK_ZAMKA).as_os_str()))
+    }
+    /// `os.getpid()` jako napis do nazwy pliku tymczasowego.
+    fn pid(&mut self) -> Result<String, Self::Blad> {
+        Ok(std::process::id().to_string())
+    }
+    /// `plik.with_name(f"{plik.name}.{pid}.tmp")`.
+    fn tmp_licznika(&mut self, plik: &Path, pid: &str) -> Result<PathBuf, BladPolicz<Self::Blad>> {
+        plik_tymczasowy(plik, pid).map_err(BladPolicz::Inny)
+    }
+    /// `json.dumps(dane, ensure_ascii=False, indent=1)`.
+    fn json_dumps(&mut self, dane: &Map<String, Value>) -> Result<String, BladPolicz<Self::Blad>> {
+        Ok(dumps_json(&Value::Object(dane.clone()), 0))
+    }
+    /// `tmp.write_text(tresc, encoding="utf-8", newline="\n")`.
+    fn zapisz_tymczasowy(&mut self, tmp: &Path, tresc: &str) -> Result<(), BladPolicz<Self::Blad>> {
+        fs::write(tmp, tresc.as_bytes()).map_err(|blad| BladPolicz::Oserror(Blad::systemu(blad, tmp).to_string()))
+    }
+    /// `logger.debug("jarvo-wiedza: licznik księgi błędów: %s", e)`.
+    fn log_licznik_blad(&mut self, tekst: &str) -> Result<(), Self::Blad> {
+        self.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))
+    }
 }
 
 fn napis_json(s: &str) -> String {
@@ -425,12 +515,23 @@ fn int_z_json(v: &Value) -> Option<i64> {
                 return None;
             }
             let mut wynik: i64 = 0;
+            let mut poprzednia_cyfra = false;
+            let mut byla_cyfra = false;
             for z in reszta.chars() {
                 if z == '_' {
+                    if !poprzednia_cyfra {
+                        return None;
+                    }
+                    poprzednia_cyfra = false;
                     continue;
                 }
                 let cyfra = z.to_digit(10)?;
                 wynik = wynik.checked_mul(10)?.checked_add(i64::from(cyfra))?;
+                poprzednia_cyfra = true;
+                byla_cyfra = true;
+            }
+            if !poprzednia_cyfra || !byla_cyfra {
+                return None;
             }
             Some(znak * wynik)
         }
@@ -438,11 +539,11 @@ fn int_z_json(v: &Value) -> Option<i64> {
     }
 }
 
-fn plik_tymczasowy(plik: &Path) -> Result<PathBuf, Blad> {
+fn plik_tymczasowy(plik: &Path, pid: &str) -> Result<PathBuf, Blad> {
     let Some(nazwa) = plik.file_name() else {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "ścieżka bez nazwy pliku"));
     };
-    let nowa = format!("{}.{}.tmp", nazwa.to_string_lossy(), std::process::id());
+    let nowa = format!("{}.{pid}.tmp", nazwa.to_string_lossy());
     Ok(plik.with_file_name(nowa))
 }
 
@@ -467,18 +568,33 @@ fn policz_licznik<S: SrodowiskoPolicz>(
     wpis.insert("przypomnien".to_owned(), Value::Number(n.into()));
     wpis.insert("ostatnio".to_owned(), Value::String(czas));
     dane.insert(rel.to_owned(), Value::Object(wpis));
-    let tresc = format!("{}\n", dumps_json(&Value::Object(dane), 0));
-    let tmp = plik_tymczasowy(plik)?;
-    match fs::write(&tmp, tresc.as_bytes()) {
-        Err(blad) => {
-            let tekst = Blad::systemu(blad, &tmp).to_string();
-            srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
+    let pid = srodowisko.pid()?;
+    let tmp = match srodowisko.tmp_licznika(plik, &pid) {
+        Ok(tmp) => tmp,
+        Err(BladPolicz::Oserror(tekst)) => {
+            srodowisko.log_licznik_blad(&tekst)?;
+            return Ok(0);
+        }
+        Err(BladPolicz::Inny(blad)) => return Err(blad),
+    };
+    let tresc = match srodowisko.json_dumps(&dane) {
+        Ok(tekst) => format!("{tekst}\n"),
+        Err(BladPolicz::Oserror(tekst)) => {
+            srodowisko.log_licznik_blad(&tekst)?;
+            return Ok(0);
+        }
+        Err(BladPolicz::Inny(blad)) => return Err(blad),
+    };
+    match srodowisko.zapisz_tymczasowy(&tmp, &tresc) {
+        Err(BladPolicz::Oserror(tekst)) => {
+            srodowisko.log_licznik_blad(&tekst)?;
             Ok(0)
         }
+        Err(BladPolicz::Inny(blad)) => Err(blad),
         Ok(()) => match srodowisko.zamien(&tmp, plik) {
             Ok(()) => Ok(n),
             Err(BladPolicz::Oserror(tekst)) => {
-                srodowisko.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))?;
+                srodowisko.log_licznik_blad(&tekst)?;
                 Ok(0)
             }
             Err(BladPolicz::Inny(blad)) => Err(blad),
@@ -493,7 +609,7 @@ pub fn policz<S: SrodowiskoPolicz>(
     plik: &Path,
     rel: &str,
 ) -> Result<Option<i64>, S::Blad> {
-    let plik_zamka = system::pathlib(stan.join(PLIK_ZAMKA).as_os_str());
+    let plik_zamka = srodowisko.plik_zamka(stan)?;
     let mut blokada = srodowisko.zajmij(&plik_zamka, 0.5)?;
     let wynik = policz_licznik(srodowisko, stan, plik, rel);
     match wynik {
@@ -525,6 +641,54 @@ pub trait ZrodloWpisow {
     fn pierwszy_raz(&mut self, sesja: &str, klucz: &str) -> Result<bool, Self::Blad>;
     /// `policz(lib, stan, rel, zamek, zamien)`.
     fn policz(&mut self, stan: &Path, rel: &str) -> Result<i64, Self::Blad>;
+    /// `skarbiec.is_dir()`.
+    fn katalog_jest(&mut self, skarbiec: &Path) -> Result<bool, Self::Blad> {
+        Ok(skarbiec.is_dir())
+    }
+    /// `kandydaci(lista, narzedzie, blad)`.
+    fn kandydaci(&mut self, lista: &[Self::Notatka], narzedzie: &str, blad: bool) -> Result<Vec<Self::Notatka>, Self::Blad> {
+        kandydaci(lista, narzedzie, blad)
+    }
+    /// `dopasuj(lista, tekst)`.
+    fn dopasuj(&mut self, lista: &[Self::Notatka], tekst: &str) -> Result<Vec<Self::Notatka>, Self::Blad> {
+        dopasuj(lista, tekst)
+    }
+    /// `tekst_wyniku(result)`.
+    fn tekst_wyniku(&mut self, result: &str) -> Result<String, Self::Blad> {
+        Ok(tekst_wyniku(result))
+    }
+    /// `_skroc(s, n)`.
+    fn skroc(&mut self, s: &str, n: isize) -> Result<String, Self::Blad> {
+        Ok(skroc(s, n))
+    }
+    /// `w["wystapienia"] + przyrost` jako napis do komunikatu.
+    fn suma_wystapien(&mut self, notatka: &Self::Notatka, przyrost: i64) -> Result<String, Self::Blad> {
+        Ok((notatka.wystapienia()? + przyrost).to_string())
+    }
+}
+
+/// Limity i napisy `dopisek` brane z modułu wtyczki (monkeypatch na module działa).
+#[derive(Debug, Clone)]
+pub struct UstawieniaDopiska {
+    /// `WLASNE`.
+    pub wlasne: String,
+    /// `NAGLOWEK`.
+    pub naglowek: String,
+    /// `MAX_ZNAKOW_KROKU`.
+    pub max_znakow_kroku: isize,
+    /// `MAX_ZNAKOW_BLOKU`.
+    pub max_znakow_bloku: isize,
+}
+
+impl Default for UstawieniaDopiska {
+    fn default() -> Self {
+        UstawieniaDopiska {
+            wlasne: WLASNE.to_owned(),
+            naglowek: NAGLOWEK.to_owned(),
+            max_znakow_kroku: MAX_ZNAKOW_KROKU as isize,
+            max_znakow_bloku: MAX_ZNAKOW_BLOKU as isize,
+        }
+    }
 }
 
 /// `dopisek`: tekst pod wynikiem narzędzia (zaczyna się pustą linią) albo pusty napis.
@@ -537,22 +701,49 @@ pub fn dopisek<Z: ZrodloWpisow>(
     skarbiec: &Path,
     stan: &Path,
 ) -> Result<String, Z::Blad> {
-    if narzedzie.is_empty() || narzedzie.starts_with(WLASNE) || !skarbiec.is_dir() {
+    dopisek_z(
+        zrodlo,
+        narzedzie,
+        || Ok(result.to_owned()),
+        status == "error",
+        sesja,
+        skarbiec,
+        stan,
+        &UstawieniaDopiska::default(),
+    )
+}
+
+/// `dopisek` z jawnymi ustawieniami, statusem błędu i leniwym odczytem wyniku.
+pub fn dopisek_z<Z, R>(
+    zrodlo: &mut Z,
+    narzedzie: &str,
+    pobierz_result: R,
+    blad: bool,
+    sesja: &str,
+    skarbiec: &Path,
+    stan: &Path,
+    ustawienia: &UstawieniaDopiska,
+) -> Result<String, Z::Blad>
+where
+    Z: ZrodloWpisow,
+    R: FnOnce() -> Result<String, Z::Blad>,
+{
+    if narzedzie.is_empty() || narzedzie.starts_with(&ustawienia.wlasne) || !zrodlo.katalog_jest(skarbiec)? {
         return Ok(String::new());
     }
-    let blad = status == "error";
     let sesja = if sesja.is_empty() { "bez-sesji" } else { sesja };
     let lista = zrodlo.wpisy(skarbiec, stan)?;
-    let kandydaci = kandydaci(&lista, narzedzie, blad)?;
+    let kandydaci = zrodlo.kandydaci(&lista, narzedzie, blad)?;
     if kandydaci.is_empty() && !blad {
         return Ok(String::new());
     }
-    let tekst = tekst_wyniku(result);
+    let result = pobierz_result()?;
+    let tekst = zrodlo.tekst_wyniku(&result)?;
     let norm = zrodlo.norm_komunikatu(&tekst)?;
-    let trafienia = dopasuj(&kandydaci, &norm)?;
+    let trafienia = zrodlo.dopasuj(&kandydaci, &norm)?;
     if trafienia.is_empty() {
         if blad && zrodlo.pierwszy_raz(sesja, &format!("nowy:{narzedzie}"))? {
-            return Ok(format!("{NAGLOWEK}{NOWY_BLAD}"));
+            return Ok(format!("{}{}", ustawienia.naglowek, NOWY_BLAD));
         }
         return Ok(String::new());
     }
@@ -561,10 +752,9 @@ pub fn dopisek<Z: ZrodloWpisow>(
         let sciezka = w.sciezka()?;
         if zrodlo.pierwszy_raz(sesja, &format!("n:{sciezka}"))? {
             let tytul = w.tytul()?;
-            let wystapienia = w.wystapienia()?;
             let przyrost = zrodlo.policz(stan, &sciezka)?;
-            let n = wystapienia + przyrost;
-            let jak = skroc(&w.jak()?, MAX_ZNAKOW_KROKU as isize);
+            let n = zrodlo.suma_wystapien(w, przyrost)?;
+            let jak = zrodlo.skroc(&w.jak()?, ustawienia.max_znakow_kroku)?;
             linie.push(format!(
                 "To już było: {tytul} (wystąpień: {n}) → jak poprawnie: {jak} Zrób to zamiast ponawiać; całość: \
                  wiedza_czytaj(\"{sciezka}\")."
@@ -576,9 +766,12 @@ pub fn dopisek<Z: ZrodloWpisow>(
             ));
         }
     }
-    let na_linie = (MAX_ZNAKOW_BLOKU / linie.len()) as isize;
-    let skrocone: Vec<String> = linie.iter().map(|l| skroc(l, na_linie)).collect();
-    Ok(format!("{NAGLOWEK}{}", skrocone.join("\n")))
+    let na_linie = ustawienia.max_znakow_bloku / linie.len() as isize;
+    let skrocone: Vec<String> = linie
+        .iter()
+        .map(|l| zrodlo.skroc(l, na_linie))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("{}{}", ustawienia.naglowek, skrocone.join("\n")))
 }
 
 #[cfg(test)]
