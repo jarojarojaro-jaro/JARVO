@@ -566,9 +566,10 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
         "control character (\\u0000-\\u001F) found while parsing a string" => {
             ("Invalid control character at".to_owned(), pozycja)
         }
-        "EOF while parsing a string" => {
-            ("Unterminated string starting at".to_owned(), poczatek_niedomknietego_napisu(tekst))
-        }
+        "EOF while parsing a string" => (
+            "Unterminated string starting at".to_owned(),
+            poczatek_niedomknietego_napisu(tekst),
+        ),
         "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
         "EOF while parsing a list" => {
             let komunikat = match ostatni {
@@ -1490,9 +1491,7 @@ mod testy {
         assert!(wczytaj_odpowiedzi(&plik).unwrap().is_empty());
         std::fs::write(&plik, "{zle").unwrap();
         match wczytaj_odpowiedzi(&plik) {
-            Err(Blad::Json {
-                komunikat, pozycja, ..
-            }) => {
+            Err(Blad::Json { komunikat, pozycja, .. }) => {
                 assert_eq!(komunikat, "Expecting property name enclosed in double quotes");
                 assert_eq!(pozycja, 1);
             }

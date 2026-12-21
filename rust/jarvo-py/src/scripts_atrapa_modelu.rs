@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona};
 use jarvo_rdzen::scripts_atrapa_modelu as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyOverflowError, PyRuntimeError, PySystemExit, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyModule, PyString, PyTuple, PyType, PyWeakrefReference};
+use pyo3::types::{PyCFunction, PyDict, PyInt, PyModule, PyString, PyTuple, PyType, PyWeakrefReference};
 use serde_json::{Map, Value};
 
 use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wartosc_py, wyjatek, z_json};
@@ -41,10 +42,7 @@ fn nazwa_z_dict(d: &Bound<'_, PyDict>) -> String {
         .unwrap_or_else(|| "jarvo.jarvo_rdzen.scripts_atrapa_modelu".to_owned())
 }
 
-fn przygotuj_cel<'py>(
-    py: Python<'py>,
-    cel: &Bound<'py, PyAny>,
-) -> PyResult<(Bound<'py, PyDict>, String, Zrodlo)> {
+fn przygotuj_cel<'py>(py: Python<'py>, cel: &Bound<'py, PyAny>) -> PyResult<(Bound<'py, PyDict>, String, Zrodlo)> {
     if let Ok(modul) = cel.cast::<PyModule>() {
         let d = modul.dict();
         let nazwa = nazwa_z_dict(&d);
@@ -75,11 +73,7 @@ fn przygotuj_cel<'py>(
     Err(PyTypeError::new_err("zainstaluj oczekuje modułu albo globals()"))
 }
 
-fn wartosc_z_modulu<'py>(
-    py: Python<'py>,
-    stan: &Stan,
-    klucz: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn wartosc_z_modulu<'py>(py: Python<'py>, stan: &Stan, klucz: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     match &stan.zrodlo {
         Zrodlo::Modul(weak) => {
             let Some(modul) = weak.bind(py).upgrade() else {
@@ -164,34 +158,36 @@ fn plan_z_wartosci(wartosc: &Value) -> rdzen::Plan {
 
 /// Funkcja odpowiedzi serwera: przy pierwotnej `odpowiedz` woła rdzeń bez Pythona, przy podmianie moduł.
 fn odpowiedz_cb(stan: Arc<Stan>) -> Arc<rdzen::Odpowiadacz> {
-    Arc::new(move |wiadomosci: &[Value], model: &str| -> Result<rdzen::Plan, rdzen::Blad> {
-        let wynik = Python::attach(|py| -> PyResult<rdzen::Plan> {
-            let biezaca = wartosc_z_modulu(py, &stan, "odpowiedz")?
-                .ok_or_else(|| PyRuntimeError::new_err("brak odpowiedz w module atrapy"))?;
-            let oryginal = stan.odpowiedz_oryg.get().and_then(|w| w.bind(py).upgrade());
-            if oryginal.as_ref().is_some_and(|o| o.is(&biezaca)) {
-                let gotowe = match wartosc_z_modulu(py, &stan, "GOTOWE")? {
-                    Some(g) => gotowe_z_obiektu(&g)?,
-                    None => Vec::new(),
-                };
-                return Ok(rdzen::odpowiedz(wiadomosci, model, &gotowe));
+    Arc::new(
+        move |wiadomosci: &[Value], model: &str| -> Result<rdzen::Plan, Blad> {
+            let wynik = Python::attach(|py| -> PyResult<rdzen::Plan> {
+                let biezaca = wartosc_z_modulu(py, &stan, "odpowiedz")?
+                    .ok_or_else(|| PyRuntimeError::new_err("brak odpowiedz w module atrapy"))?;
+                let oryginal = stan.odpowiedz_oryg.get().and_then(|w| w.bind(py).upgrade());
+                if oryginal.as_ref().is_some_and(|o| o.is(&biezaca)) {
+                    let gotowe = match wartosc_z_modulu(py, &stan, "GOTOWE")? {
+                        Some(g) => gotowe_z_obiektu(&g)?,
+                        None => Vec::new(),
+                    };
+                    return Ok(rdzen::odpowiedz(wiadomosci, model, &gotowe));
+                }
+                let lista = z_json(py, &Value::Array(wiadomosci.to_vec()))?;
+                let wynik = biezaca.call1((lista, model))?;
+                let wartosc = wartosc_py(&wynik)?;
+                Ok(plan_z_wartosci(&wartosc))
+            });
+            match wynik {
+                Ok(plan) => Ok(plan),
+                Err(e) => {
+                    Python::attach(move |py| e.print(py));
+                    Err(Blad::komunikat(
+                        jarvo_rdzen::Rodzaj::ZlaWartosc,
+                        "błąd odpowiedzi atrapy",
+                    ))
+                }
             }
-            let lista = z_json(py, &Value::Array(wiadomosci.to_vec()))?;
-            let wynik = biezaca.call1((lista, model))?;
-            let wartosc = wartosc_py(&wynik)?;
-            Ok(plan_z_wartosci(&wartosc))
-        });
-        match wynik {
-            Ok(plan) => Ok(plan),
-            Err(e) => {
-                Python::attach(move |py| e.print(py));
-                Err(rdzen::Blad::komunikat(
-                    jarvo_rdzen::Rodzaj::ZlaWartosc,
-                    "błąd odpowiedzi atrapy",
-                ))
-            }
-        }
-    })
+        },
+    )
 }
 
 fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAny>> {
@@ -391,13 +387,7 @@ impl Serwer {
         let naglowek = naglowek_serwera();
         let serwer = py_wynik(
             py,
-            rdzen::Serwer::nowy_z_serwerem(
-                &host,
-                port,
-                dziennik,
-                odpowiedz_cb(stan),
-                &naglowek,
-            ),
+            rdzen::Serwer::nowy_z_serwerem(&host, port, dziennik, odpowiedz_cb(stan), &naglowek),
         )?;
         Ok(Serwer {
             rdzen: Arc::new(serwer),
@@ -461,7 +451,10 @@ fn zainstaluj_impl(py: Python<'_>, cel: &Bound<'_, PyAny>) -> PyResult<()> {
         "POLECENIE_NARZEDZIA",
         re.call_method1("compile", (rdzen::POLECENIE_NARZEDZIA, re.getattr("S")?))?,
     )?;
-    d.set_item("POLECENIE_WOLNO", re.call_method1("compile", (rdzen::POLECENIE_WOLNO,))?)?;
+    d.set_item(
+        "POLECENIE_WOLNO",
+        re.call_method1("compile", (rdzen::POLECENIE_WOLNO,))?,
+    )?;
     d.set_item("POLECENIE_PLIK", re.call_method1("compile", (rdzen::POLECENIE_PLIK,))?)?;
     d.set_item("POLECENIE", re.call_method1("compile", (rdzen::POLECENIE,))?)?;
     d.set_item("WOLNO_MAKS", rdzen::WOLNO_MAKS)?;
@@ -522,11 +515,17 @@ fn zainstaluj_impl(py: Python<'_>, cel: &Bound<'_, PyAny>) -> PyResult<()> {
         |_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<()> { Ok(()) },
     )?;
     przestrzen.set_item("log_message", log_message)?;
-    przestrzen.set_item("__jarvo_stan__", Bound::new(py, StanPy { stan: Arc::clone(&stan) })?)?;
+    przestrzen.set_item(
+        "__jarvo_stan__",
+        Bound::new(
+            py,
+            StanPy {
+                stan: Arc::clone(&stan),
+            },
+        )?,
+    )?;
     let bazy = PyTuple::new(py, [baza])?;
-    let klasa_obslugi = py
-        .get_type::<PyType>()
-        .call1((c"Obsluga", bazy, przestrzen))?;
+    let klasa_obslugi = py.get_type::<PyType>().call1((c"Obsluga", bazy, przestrzen))?;
     d.set_item("Obsluga", klasa_obslugi)?;
     d.set_item("Serwer", py.get_type::<Serwer>())?;
     Ok(())
