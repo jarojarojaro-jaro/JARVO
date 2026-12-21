@@ -240,3 +240,28 @@ pub fn float_json(v: &Value) -> Result<f64, Blad> {
     }
 }
 
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn liczby_z_tekstu() {
+        assert_eq!(parsuj::<f64>(" 1.5 "), Some(1.5));
+        assert_eq!(parsuj::<f64>("1_0"), Some(10.0));
+        assert_eq!(parsuj::<f64>("١٢"), Some(12.0));
+        assert_eq!(parsuj::<f64>("+inf"), Some(f64::INFINITY));
+        assert_eq!(parsuj::<f64>("-Infinity"), Some(f64::NEG_INFINITY));
+        assert!(parsuj::<f64>("nan").unwrap().is_nan());
+        for zly in ["1__0", "1_.5", "", "abc"] {
+            assert_eq!(parsuj::<f64>(zly), None);
+        }
+    }
+
+    #[test]
+    fn kolejnosc_i_format_pliku() {
+        let d: Value = serde_json::from_str(r#"{"z":1e-5,"a":{"b":"Ł","a":[]}}"#).unwrap();
+        assert_eq!(dumps(&d, false, false, None), r#"{"z": 1e-05, "a": {"b": "Ł", "a": []}}"#);
+        assert_eq!(dumps(&d, true, true, None), r#"{"a": {"a": [], "b": "\u0141"}, "z": 1e-05}"#);
+    }
+}
+

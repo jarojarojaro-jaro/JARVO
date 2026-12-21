@@ -268,3 +268,26 @@ pub fn strumien<E: From<Blad>>(
         log(&format!("    {linia}"))?;
     }
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn potok_z_roznymi_koncami_linii() {
+        let (tx, rx) = mpsc::channel();
+        czytaj_linie(&b"a\r\nb\rc\n\n"[..], tx);
+        assert_eq!(rx.into_iter().collect::<io::Result<Vec<_>>>().unwrap(), ["a", "b", "c", ""]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn log_bez_ansi_i_hasla_z_pelnym_ogonem() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", r"printf '\033[31mczerwony\033[0m \t\nbez \033[?25l koloru\nhttps://ktoś:token@example.com/x\nbez http://a/b@c\nhttp://@x\nDownloading 12%%\n50%%\nx 1234%%\n100%%\nabc%%\n'"]);
+        let mut log = Vec::new();
+        let (_, ogon) = strumien::<Blad>(&mut cmd, false, &mut |s| { log.push(s.trim_start().to_owned()); Ok(()) }, &mut |_| Ok(false), &mut || Ok(())).unwrap();
+        assert_eq!(ogon, ["czerwony", "bez  koloru", "https://***@example.com/x", "bez http://a/b@c", "http://@x", "Downloading 12%", "50%", "x 1234%", "100%", "abc%"]);
+        assert_eq!(log, [&ogon[..6], &ogon[8..]].concat());
+    }
+}

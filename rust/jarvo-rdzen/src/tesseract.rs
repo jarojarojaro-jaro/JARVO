@@ -1488,19 +1488,7 @@ mod testy {
     }
 
     #[test]
-    fn linie_logu_bez_ansi_i_sekretow() {
-        assert_eq!(usun_ansi("\x1b[31mczerwony\x1b[0m"), "czerwony");
-        assert_eq!(usun_ansi("bez \x1b[?25l koloru"), "bez  koloru");
-        assert_eq!(
-            bez_sekretow("https://ktoś:token@example.com/x"),
-            "https://***@example.com/x"
-        );
-        assert_eq!(bez_sekretow("bez http://a/b@c"), "bez http://a/b@c");
-        assert_eq!(bez_sekretow("http://@x"), "http://@x");
-        assert!(zawiera_postep("50%"));
-        assert!(zawiera_postep("100%"));
-        assert!(zawiera_postep("x 1234%"));
-        assert!(!zawiera_postep("abc%"));
+    fn format_znacznika() {
         assert_eq!(
             json_znacznika("abc", "5.5.3", "linux-x64"),
             "{\n  \"lock_sha256\": \"abc\",\n  \"wersja\": \"5.5.3\",\n  \"platforma\": \"linux-x64\"\n}\n"

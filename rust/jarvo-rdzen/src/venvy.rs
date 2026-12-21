@@ -1430,16 +1430,7 @@ mod testy {
     }
 
     #[test]
-    fn pomocnicze_napisy() {
-        assert_eq!(trim_end_py("a \t\n"), "a");
-        assert_eq!(usun_ansi("\x1b[31mczerwona\x1b[0m"), "czerwona");
-        assert_eq!(
-            bez_sekretow("https://user:haslo@example.com/x"),
-            "https://***@example.com/x"
-        );
-        assert!(ma_postep("Downloading 12%"));
-        assert!(ma_postep("1234%"));
-        assert!(!ma_postep("100"));
+    fn przyczyny_bledow_uv() {
         assert_eq!(
             powod_bledu(&["error: Hash mismatch for numpy".to_owned()]),
             "suma pliku z PyPI nie zgadza się z lockiem"
@@ -1455,13 +1446,6 @@ mod testy {
         assert_eq!(powod_bledu(&["błąd".to_owned()]), "uv zakończył się błędem");
     }
 
-    #[test]
-    fn czytaj_linie_universalne() {
-        let (tx, rx) = mpsc::channel();
-        czytaj_linie(io::Cursor::new(b"a\r\nb\rc\n\n".to_vec()), tx);
-        let linie: Vec<String> = rx.iter().map(|w| String::from_utf8(w.unwrap()).unwrap()).collect();
-        assert_eq!(linie, ["a", "b", "c", ""]);
-    }
 
     #[cfg(unix)]
     #[test]

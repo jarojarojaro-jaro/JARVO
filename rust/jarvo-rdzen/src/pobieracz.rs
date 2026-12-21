@@ -1871,11 +1871,7 @@ mod testy {
         }
     }
 
-    fn hex_sha(b: &[u8]) -> String {
-        let mut h = Sha256::new();
-        h.update(b);
-        hex(h.finalize().as_slice())
-    }
+    use crate::fundament::skrot::sha256_hex as hex_sha;
 
     fn zip_plik(sciezka: &Path, wpisy: &[(&str, &[u8])]) {
         let plik = File::create(sciezka).unwrap();
@@ -2883,60 +2879,6 @@ mod testy {
         }
     }
 
-    #[test]
-    fn proxy_z_zmiennych_i_no_proxy() {
-        let zmienne = |pary: &[(&str, &str)]| -> Vec<(String, String)> {
-            pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
-        };
-        let u = proxy_z_listy(
-            zmienne(&[
-                ("HTTP_PROXY", "http://gorny:1"),
-                ("http_proxy", "http://maly:2"),
-                ("HTTPS_PROXY", "http://https:3"),
-                ("ALL_PROXY", "http://all:4"),
-                ("NO_PROXY", "localhost, .example.com, 127.0.0.1:8080"),
-            ])
-            .into_iter(),
-            false,
-        );
-        assert_eq!(u.http.as_deref(), Some("http://maly:2"));
-        assert_eq!(
-            proxy_dla_adresu("http://x.test/a", &u).as_deref(),
-            Some("http://maly:2")
-        );
-        assert_eq!(
-            proxy_dla_adresu("https://x.test/a", &u).as_deref(),
-            Some("http://https:3")
-        );
-        assert!(proxy_dla_adresu("http://localhost/a", &u).is_none());
-        assert!(proxy_dla_adresu("https://sub.example.com/a", &u).is_none());
-        assert!(proxy_dla_adresu("http://127.0.0.1:8080/a", &u).is_none());
-        assert!(proxy_dla_adresu("http://127.0.0.1:9999/a", &u).is_some());
-
-        let z_all = proxy_z_listy(zmienne(&[("ALL_PROXY", "http://all:4")]).into_iter(), false);
-        assert_eq!(
-            proxy_dla_adresu("https://x.test/", &z_all).as_deref(),
-            Some("http://all:4")
-        );
-        assert_eq!(
-            proxy_dla_adresu("http://x.test/", &z_all).as_deref(),
-            Some("http://all:4")
-        );
-
-        let cgi = proxy_z_listy(
-            zmienne(&[("HTTP_PROXY", "http://gorny:1"), ("http_proxy", "http://maly:2")]).into_iter(),
-            true,
-        );
-        assert_eq!(cgi.http.as_deref(), Some("http://maly:2"));
-        let cgi_tylko_gora = proxy_z_listy(zmienne(&[("HTTP_PROXY", "http://gorny:1")]).into_iter(), true);
-        assert_eq!(cgi_tylko_gora.http, None);
-
-        let gwiazda = proxy_z_listy(
-            zmienne(&[("HTTPS_PROXY", "http://p:1"), ("NO_PROXY", "*")]).into_iter(),
-            false,
-        );
-        assert!(proxy_dla_adresu("https://x.test/", &gwiazda).is_none());
-    }
 
     #[test]
     fn https_przez_martwy_proxy_to_blad_pobierania() {

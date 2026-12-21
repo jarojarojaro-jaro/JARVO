@@ -256,6 +256,33 @@ mod testy {
     use super::*;
 
     #[test]
+    fn proxy_z_zmiennych_i_no_proxy() {
+        let ustaw = |pary: &[(&str, &str)], cgi| proxy_z_listy(pary.iter().map(|(k, v)| (k.to_string(), v.to_string())), cgi);
+        let u = ustaw(&[
+            ("HTTP_PROXY", "http://gorny:1"),
+            ("http_proxy", "http://maly:2"),
+            ("HTTPS_PROXY", "http://https:3"),
+            ("ALL_PROXY", "http://all:4"),
+            ("NO_PROXY", "localhost, .example.com, 127.0.0.1:8080"),
+        ], false);
+        assert_eq!(proxy_dla_adresu("http://x.test/a", &u).as_deref(), Some("http://maly:2"));
+        assert_eq!(proxy_dla_adresu("https://x.test/a", &u).as_deref(), Some("http://https:3"));
+        for url in ["http://localhost/a", "https://sub.example.com/a", "http://127.0.0.1:8080/a"] {
+            assert!(proxy_dla_adresu(url, &u).is_none());
+        }
+        assert!(proxy_dla_adresu("http://127.0.0.1:9999/a", &u).is_some());
+        let wszystkie = ustaw(&[("ALL_PROXY", "http://all:4")], false);
+        for url in ["http://x.test/", "https://x.test/"] {
+            assert_eq!(proxy_dla_adresu(url, &wszystkie).as_deref(), Some("http://all:4"));
+        }
+        let cgi = ustaw(&[("HTTP_PROXY", "http://gorny:1"), ("http_proxy", "http://maly:2")], true);
+        assert_eq!(cgi.http.as_deref(), Some("http://maly:2"));
+        assert_eq!(ustaw(&[("HTTP_PROXY", "http://gorny:1")], true).http, None);
+        let gwiazda = ustaw(&[("HTTPS_PROXY", "http://p:1"), ("NO_PROXY", "*")], false);
+        assert!(proxy_dla_adresu("https://x.test/", &gwiazda).is_none());
+    }
+
+    #[test]
     fn adresy_prywatne_i_zmiana_protokolu() {
         for s in ["https://[::ffff:127.0.0.1]", "https://169.254.169.254", "https://10.1.1.1", "http://localhost:81", "https://[fc00::1]", "https://2130706433"] {
             assert!(!dozwolony(&Url::parse(s).unwrap(), false), "{s}");

@@ -824,12 +824,10 @@ mod testy {
         // Unicode cyfry w numerze przebiegu (Python \d i int)
         assert_eq!(koniec_przebiegu(&bazy, "t_aa", "١٢"), Some(910.0));
         assert_eq!(koniec_przebiegu(&bazy, "t_aa", "  +12_ "), None);
-        assert_eq!(int_python("  +1_2  "), Some(12));
-        assert_eq!(int_python("١٢"), Some(12));
-        assert_eq!(int_python("1__2"), None);
-        assert_eq!(int_python("_1"), None);
-        assert_eq!(int_python("1_"), None);
-        assert_eq!(int_python(""), None);
+        assert_eq!(koniec_przebiegu(&bazy, "t_aa", "  +1_2  "), Some(910.0));
+        for zly in ["1__2", "_1", "1_", ""] {
+            assert_eq!(koniec_przebiegu(&bazy, "t_aa", zly), None);
+        }
     }
 
     #[test]
@@ -919,19 +917,6 @@ mod testy {
         drop(blokada);
     }
 
-    #[test]
-    fn float_python_jak_w_pythonie() {
-        assert_eq!(float_python(" 1.5 "), Some(1.5));
-        assert_eq!(float_python("1_0"), Some(10.0));
-        assert_eq!(float_python("١٢"), Some(12.0));
-        assert_eq!(float_python("+inf"), Some(f64::INFINITY));
-        assert_eq!(float_python("-Infinity"), Some(f64::NEG_INFINITY));
-        assert!(float_python("nan").unwrap().is_nan());
-        assert_eq!(float_python("1__0"), None);
-        assert_eq!(float_python("1_.5"), None);
-        assert_eq!(float_python(""), None);
-        assert_eq!(float_python("abc"), None);
-    }
 
     #[test]
     fn odwolane_czyta_tylko_slowniki_i_pomija_bledy() {
