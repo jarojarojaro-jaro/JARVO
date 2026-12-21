@@ -99,6 +99,7 @@ const SCHEMAT_WYMAGANY: [(&str, &[&str]); 3] = [
 
 /// Projekcja wiadomości Hermesa 1.0.8 (`_project_for_display`) na wierszach z `state.db`, do porównań
 /// z Hermesem; bez argumentu `home` czyta `HERMES_HOME/config.yaml`, gdy jest ustawione.
+#[cfg(test)]
 pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
     projekcja::projektuj(wiersze, None)
 }

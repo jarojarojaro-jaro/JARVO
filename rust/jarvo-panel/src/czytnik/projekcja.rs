@@ -488,22 +488,20 @@ fn strip_context_summary_handoff_message(m: &Map<String, Value>) -> Option<Map<S
                 return None;
             }
             let mut do_usuniecia = None;
-            for index in 0..prior_blocks.len() {
-                let text = part_text(&prior_blocks[index]);
-                if let Some(t) = text {
-                    let lstripped = t.trim_start_matches(system::py_isspace);
-                    if lstripped.starts_with(MERGED_PRIOR_CONTEXT_HEADER) {
-                        let leading = lstripped[MERGED_PRIOR_CONTEXT_HEADER.len()..]
-                            .trim_start_matches(system::py_isspace)
-                            .to_owned();
-                        if !leading.is_empty() {
-                            let item = prior_blocks[index].clone();
-                            prior_blocks[index] = with_part_text(&item, &leading);
-                        } else {
-                            do_usuniecia = Some(index);
-                        }
-                        break;
+            for (index, item) in prior_blocks.iter_mut().enumerate() {
+                let Some(t) = part_text(item) else {
+                    continue;
+                };
+                let lstripped = t.trim_start_matches(system::py_isspace);
+                if let Some(leading) = lstripped.strip_prefix(MERGED_PRIOR_CONTEXT_HEADER) {
+                    let leading = leading.trim_start_matches(system::py_isspace).to_owned();
+                    if !leading.is_empty() {
+                        let nowy = with_part_text(item, &leading);
+                        *item = nowy;
+                    } else {
+                        do_usuniecia = Some(index);
                     }
+                    break;
                 }
             }
             if let Some(index) = do_usuniecia {
@@ -544,8 +542,7 @@ fn bez_ramki_powtorzenia(content: Value) -> Value {
     match content {
         Value::String(s) => {
             let t = s.trim_start_matches(system::py_isspace);
-            if t.starts_with(INFLIGHT_TASK_REPLAY_HEADER) {
-                let rest = &t[INFLIGHT_TASK_REPLAY_HEADER.len()..];
+            if let Some(rest) = t.strip_prefix(INFLIGHT_TASK_REPLAY_HEADER) {
                 let rest = rest.strip_prefix('\n').unwrap_or(rest);
                 Value::String(rest.to_owned())
             } else {

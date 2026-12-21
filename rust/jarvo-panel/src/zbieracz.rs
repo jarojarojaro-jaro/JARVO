@@ -166,6 +166,9 @@ struct Wersja {
     data_version: i64,
 }
 
+type WersjaZrodla = (Option<Wersja>, Option<Arc<Mutex<Connection>>>);
+type StanTelefonow = (Option<StatSciezki>, Option<Map<String, Value>>);
+
 #[derive(Debug, Clone, PartialEq)]
 enum StanZrodla {
     Flaga,
@@ -173,7 +176,7 @@ enum StanZrodla {
     Karty(Option<(Option<Wersja>, Option<Wersja>, bool)>),
     Stat(Option<StatSciezki>),
     OmpTok(Option<(Option<StatSciezki>, Option<StatSciezki>, Value, bool)>),
-    Telefony(Option<(Option<StatSciezki>, Option<Map<String, Value>>)>),
+    Telefony(Option<StanTelefonow>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -232,6 +235,9 @@ struct Bieg {
     ended_at: Value,
 }
 
+type KartaZadania = (Map<String, Value>, Option<Value>, Bieg, Option<Value>);
+type PowiazaniaKart = HashMap<String, (Option<String>, Option<String>)>;
+
 struct ZrodloDb {
     ident: (u64, u64),
     nr: u64,
@@ -260,7 +266,7 @@ struct Zbieracz {
     nr_polaczenia: u64,
     stan_zrodel: HashMap<String, StanZrodla>,
     do_zatwierdzenia: Vec<(String, StanZrodla)>,
-    runda_wersje: HashMap<PathBuf, (Option<Wersja>, Option<Arc<Mutex<Connection>>>)>,
+    runda_wersje: HashMap<PathBuf, WersjaZrodla>,
     wpisy_omp_syg: Option<Option<StatSciezki>>,
     wpisy_omp_cache: Arc<Vec<(String, Wpis)>>,
     runda_at: f64,
@@ -929,7 +935,7 @@ impl Zbieracz {
         Ok(Arc::clone(self.db.as_ref().expect("baza osi otwarta")))
     }
 
-    fn zrodlo_db(&mut self, sciezka: &Path) -> (Option<Wersja>, Option<Arc<Mutex<Connection>>>) {
+    fn zrodlo_db(&mut self, sciezka: &Path) -> WersjaZrodla {
         if let Some(wynik) = self.runda_wersje.get(sciezka) {
             return wynik.clone();
         }
@@ -1711,7 +1717,7 @@ impl Zbieracz {
             ids
         };
 
-        let mut karty: Vec<(Map<String, Value>, Option<Value>, Bieg, Option<Value>)> = Vec::new();
+        let mut karty: Vec<KartaZadania> = Vec::new();
         for kawalek in ids.chunks(500) {
             let q = vec!["?"; kawalek.len()].join(",");
             let args: Vec<SqlValue> = kawalek.iter().map(|s| SqlValue::Text(s.clone())).collect();
@@ -1905,7 +1911,7 @@ impl Zbieracz {
     fn karty_z_rozmow(
         &mut self,
         karty: &[&Map<String, Value>],
-    ) -> Wynik<HashMap<String, (Option<String>, Option<String>)>> {
+    ) -> Wynik<PowiazaniaKart> {
         if karty.is_empty() {
             return Ok(HashMap::new());
         }
@@ -1915,7 +1921,7 @@ impl Zbieracz {
             return Ok(HashMap::new());
         };
         let g = zablokuj(conn.as_ref());
-        let mut out: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+        let mut out: PowiazaniaKart = HashMap::new();
         for t in karty {
             let task_id = tekst_pythona(t.get("id").unwrap_or(&Value::Null));
             let r = zapytanie_conn(
