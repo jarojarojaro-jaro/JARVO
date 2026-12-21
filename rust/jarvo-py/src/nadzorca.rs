@@ -461,6 +461,28 @@ fn uruchom_popen_py<'py>(
     wywolaj(Some(flagi)).map(Bound::unbind)
 }
 
+fn plik_do_py(py: Python<'_>, plik: std::fs::File) -> PyResult<Py<PyAny>> {
+    let os = py.import("os")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::IntoRawFd;
+        let fd = plik.into_raw_fd();
+        let f = os.getattr("fdopen")?.call1((fd, "ab", 0))?;
+        Ok(f.unbind())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        let h = plik.into_raw_handle();
+        let msvcrt = py.import("msvcrt")?;
+        let fd = msvcrt
+            .getattr("open_osfhandle")?
+            .call1((h as isize, os.getattr("O_APPEND")?))?;
+        let f = os.getattr("fdopen")?.call1((fd, "ab", 0))?;
+        Ok(f.unbind())
+    }
+}
+
 fn klasyfikuj_blad_procesu(py: Python<'_>, e: PyErr) -> rdzen::BladProcesu {
     if e.is_instance_of::<PyPermissionError>(py) {
         return rdzen::BladProcesu::BrakDostepu;
@@ -487,9 +509,13 @@ impl rdzen::Procesy for PySasiedzi {
         log: &dyn Fn(&str),
     ) -> Result<Box<dyn rdzen::Proces>, rdzen::BladProcesu> {
         Python::attach(|py| {
-            let plik_obj = plik
-                .downcast::<Py<PyAny>>()
-                .map_err(|_| rdzen::BladProcesu::Inny("brak pliku logu".to_owned()))?;
+            let plik_obj = match plik.downcast::<Py<PyAny>>() {
+                Ok(obj) => *obj,
+                Err(plik) => match plik.downcast::<std::fs::File>() {
+                    Ok(plik) => plik_do_py(py, *plik).map_err(|e| klasyfikuj_blad_procesu(py, e))?,
+                    Err(_) => return Err(rdzen::BladProcesu::Inny("brak pliku logu".to_owned())),
+                },
+            };
             let plik_bound = plik_obj.bind(py);
             if let Err(e) = plik_bound.call_method1("write", (PyBytes::new(py, naglowek.as_bytes()),)) {
                 let _ = plik_bound.call_method0("close");
@@ -1254,25 +1280,7 @@ impl DziennikObj {
         let plik = py
             .detach(move || rdzen::otworz_plik_logu(&sciezka))
             .map_err(|b| wyjatek(py, b))?;
-        let os = py.import("os")?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::io::IntoRawFd;
-            let fd = plik.into_raw_fd();
-            let f = os.getattr("fdopen")?.call1((fd, "ab", 0))?;
-            Ok(f.unbind())
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::IntoRawHandle;
-            let h = plik.into_raw_handle();
-            let msvcrt = py.import("msvcrt")?;
-            let fd = msvcrt
-                .getattr("open_osfhandle")?
-                .call1((h as isize, os.getattr("O_APPEND")?))?;
-            let f = os.getattr("fdopen")?.call1((fd, "ab", 0))?;
-            Ok(f.unbind())
-        }
+        plik_do_py(py, plik)
     }
 
     fn dopisz(&self, py: Python<'_>, tekst: &str) {
