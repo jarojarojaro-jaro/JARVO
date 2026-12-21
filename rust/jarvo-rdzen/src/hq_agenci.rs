@@ -623,7 +623,7 @@ mod testy {
     #[test]
     fn rozmowcy_granice_i_bledy() {
         assert!(rozmowcy_floty(&json!(["zly"])).is_err());
-        assert!(rozmowcy_floty(&json!([{"nazwa": "Bez nazwy"}])).is_err());
+        assert!(rozmowcy_floty(&json!([{"prywatny": true, "nazwa": "Bez nazwy"}])).is_err());
         let wynik = rozmowcy_floty(&json!([
             {"name": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"},
             {"name": "jarvo-hacker", "nazwa": "Hacker", "prywatny": true},
@@ -684,7 +684,10 @@ mod testy {
         assert!(koordynator_po_nazwie(&json!("jarvo")) && !koordynator_po_nazwie(&json!("jarvo-hacker")));
         assert_eq!(a.moze_koordynowac_wstep(&json!("jarvo"), false).unwrap(), Some(true));
         assert_eq!(a.moze_koordynowac_wstep(&json!("test-e2e-a"), true).unwrap(), None);
-        assert_eq!(a.moze_koordynowac_wstep(&json!("jarvo-hacker"), true).unwrap(), Some(false));
+        assert_eq!(
+            a.moze_koordynowac_wstep(&json!("jarvo-hacker"), true).unwrap(),
+            Some(false)
+        );
         assert_eq!(a.nazwy_wyswietlane(true).unwrap()["jarvo-hacker"], json!("Hacker"));
         assert_eq!(a.recenzent(), "op");
         let wpisy = json!([{"klucz": "b", "kolejnosc": 5}, {"klucz": "a", "kolejnosc": 5}]);
