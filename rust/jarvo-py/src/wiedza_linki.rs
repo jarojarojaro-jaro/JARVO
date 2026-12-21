@@ -121,7 +121,7 @@ fn sprawdz_kwargs(kwargs: Option<&Bound<'_, PyDict>>, dozwolone: &[&str], nazwa:
 }
 
 fn pobierz_arg(
-    py: Python<'_>,
+    _py: Python<'_>,
     args: &Bound<'_, PyTuple>,
     kwargs: Option<&Bound<'_, PyDict>>,
     nazwa_funkcji: &str,
@@ -151,7 +151,7 @@ fn pobierz_arg(
 }
 
 fn pobierz_arg_opcjonalny(
-    py: Python<'_>,
+    _py: Python<'_>,
     args: &Bound<'_, PyTuple>,
     kwargs: Option<&Bound<'_, PyDict>>,
     nazwa_funkcji: &str,
@@ -743,7 +743,7 @@ impl rdzen::Zaleznosci for ZaleznosciPy<'_> {
                 Ok(r) => r,
                 Err(e) => {
                     let timeout_typ = sub.getattr("TimeoutExpired").map_err(|e2| self.py_blad(e2))?;
-                    if e.is_instance(py, &timeout_typ).map_err(|e2| self.py_blad(e2))? {
+                    if e.is_instance(py, &timeout_typ) {
                         return Err(rdzen::BladUruchomienia::LimitCzasu);
                     }
                     if e.is_instance_of::<PyOSError>(py) {
