@@ -1355,10 +1355,10 @@ impl SesjaPy {
                 visit.call(&t.0)?;
             }
         }
-        if let Ok(weak) = self.wrapper.try_lock() {
-            if let Some(w) = &*weak {
-                visit.call(w)?;
-            }
+        if let Ok(weak) = self.wrapper.try_lock()
+            && let Some(w) = &*weak
+        {
+            visit.call(w)?;
         }
         Ok(())
     }
