@@ -21,8 +21,7 @@ Stan: **v0.3 (2026-09-26): flota v1 zakodowana i przetestowana lokalnie, gotowa 
 | [ADS.md](ADS.md) | projekt agenta reklam płatnych `jarvo-ads` i Skarbca (strażnik budżetu) |
 | [LEADY.md](LEADY.md) | projekt Łowcy leadów: sygnały zakupowe z oficjalnych źródeł → lista firm z „dlaczego teraz” |
 | [WIEDZA.md](WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): LLM Wiki w plikach Markdown, wtyczka `jarvo-wiedza`, Mózg w panelu |
-| [VPS.md](VPS.md) | infrastruktura: topologia, bezpieczeństwo, backupy, monitoring, wdrożenia |
-| [RUNBOOK.md](RUNBOOK.md) | wdrożenie i codzienna obsługa krok po kroku |
+| [RUNBOOK.md](RUNBOOK.md) | codzienna obsługa instalacji natywnej krok po kroku |
 | [NATYWNIE.md](NATYWNIE.md) | plan przejścia na instalację natywną bez Dockera i WSL: mapa kontener → natywnie, etapy, ryzyka, decyzje |
 | [SOURCES.md](SOURCES.md) | źródła, atrybucje i licencje |
 | [JARVO-CALOSC.md](JARVO-CALOSC.md) | całość od A do Z w jednym pliku (kontekst na start sesji) |
@@ -327,7 +326,7 @@ Wake word, Home Assistant, aplikacja mobilna, kolejne specjalizacje…
 |---|---|---|---|
 | D1 | Lista specjalistów | ✅ Ustalone: flota v1 (sekcja 8) | |
 | D2 | Modele | ✅ Domyślnie `openai-codex` (`gpt-6-luna` na wszystkich poziomach, głębia przez `reasoning_effort`: high dla Jarva, low dla reszty); presety `openrouter` / `commandcode` / `commandcode-anthropic` przez `JARVO_MODEL_PROVIDER`; obrazy i wideo przez OpenRouter | Orkiestracja wymaga osądu, a wykonanie jasno opisanych zadań nie |
-| D3 | Gdzie działa | ✅ Ustalone: VPS (x86_64, UE), Docker, szczegóły w [VPS.md](VPS.md) | |
+| D3 | Gdzie działa | ✅ Instalacja natywna (Linux, macOS, Windows; szczegóły w [INSTALER.md](INSTALER.md)) | |
 | D4 | Główny kanał | ✅ Panel Jarvo (HQ) + CLI | Jedna rozmowa, raporty i powiadomienia w jednym miejscu, działa z telefonu |
 | D5 | Wspólna pamięć | ✅ MVP: wbudowana pamięć + USER.md z onboardingu; Honcho (self-host) w fazie 3, gdy MVP okaże się za mały | Mniej ruchomych części na start; Honcho nadal pasuje do modelu „wspólny użytkownik, osobni agenci” |
 | D6 | Nazewnictwo profili | Prefiks `jarvo-` (`jarvo-web`, `jarvo-sherlock`…) | Profile stają się komendami w shellu, a prefiks unika kolizji |

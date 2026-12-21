@@ -208,29 +208,7 @@ def test_judge_avoids_proposer_family():
     assert ev.wybierz_sedziego(sedziowie, "openai/gpt-6-luna", unikaj=["anthropic/x"]) == "anthropic/claude-sonnet-5.5"
 
 
-# ---------- skrypt hosta ----------
-
-@pytest.mark.wymaga_bash
-def test_host_script_contract():
-    sh = (REPO / "scripts" / "kuznia.sh").read_text(encoding="utf-8")
-    assert "--bez-publikacji" in sh                                      # przebiegi kuźni nie idą do historii floty
-    assert 'rm -rf "$W/build"' in sh                                     # ~1 GB buildu kandydata nie zostaje na dysku
-    assert "SKILL.md:ro" in sh and "build.py" in sh                      # ten sam build, podmieniony jeden plik
-    assert "--kind needs_input" in sh and "--initial-status blocked" in sh
-    for zakaz in ("$ROOT/scripts/deploy.sh", "git push", "git apply", "skills.write_approval"):
-        assert zakaz not in sh                                           # kuźnia niczego nie wdraża
-    st = (REPO / "scripts" / "evals-staging.sh").read_text(encoding="utf-8")
-    assert "PUBLIKUJ -eq 1" in st
-    r = subprocess.run(["bash", str(REPO / "scripts" / "kuznia.sh"), "--agent", AGENT], capture_output=True, text=True, encoding="utf-8")
-    assert r.returncode == 2 and "--skill" in r.stdout
-    r = subprocess.run(["bash", str(REPO / "scripts" / "kuznia.sh"), "--agent", AGENT, "--skill", "../../etc", "--proponuj"],
-                       capture_output=True, text=True, encoding="utf-8")
-    assert r.returncode == 2
-    r = subprocess.run(["bash", str(REPO / "scripts" / "kuznia.sh"), "--agent", AGENT, "--skill", SKILL, "--proponuj",
-                        "--proponujacy", "x; rm -rf /"], capture_output=True, text=True, encoding="utf-8")
-    assert r.returncode == 2 and "proponującego" in r.stdout
-    assert '-e "JARVO_KUZNIA_MODEL=$PROP_MODEL"' in sh                  # nadpisanie trafia do kontenera kuźni
-
+# ---------- proponujący ----------
 
 def test_proposer_override(tmp_path, monkeypatch, capsys):
     """--proponujacy (JARVO_KUZNIA_MODEL): inny proponujący na przebieg; sędzia omija jego rodzinę i rodzinę agenta."""

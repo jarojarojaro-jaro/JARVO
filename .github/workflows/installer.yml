@@ -7,11 +7,6 @@ on:
     branches: [main]
     paths:
       - install.sh
-      - bin/jarvo
-      - scripts/local-up.sh
-      - scripts/deploy.sh
-      - scripts/obraz.sh
-      - infra/autostart/**
       - tests/test_installer.py
       - .github/workflows/installer.yml
   workflow_dispatch:
@@ -32,18 +27,11 @@ jobs:
       - name: Składnia w bashu 3.2 z macOS
         run: |
           /bin/bash --version | head -1
-          for f in install.sh bin/jarvo scripts/local-up.sh scripts/deploy.sh scripts/obraz.sh; do /bin/bash -n "$f"; done
+          /bin/bash -n install.sh
       - name: Próba na sucho na prawdziwym macOS (przekazanie do instalacji natywnej)
         run: |
           out="$(JARVO_DRY_RUN=1 JARVO_DIR="$RUNNER_TEMP/jarvo" /bin/bash install.sh 2>&1)"; echo "$out"
           grep -q "Jarvo na macOS działa natywnie" <<<"$out"
           grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
           ! grep -q "apt-get\|get.docker.com\|colima\|brew install" <<<"$out"
-      - name: Polecenie jarvo na macOS (LaunchAgent, pomoc, wersja)
-        run: |
-          bash bin/jarvo help | grep -q "jarvo autostart"
-          bash bin/jarvo version
-          JARVO_LOCAL="$RUNNER_TEMP/flota" bash bin/jarvo autostart print > "$RUNNER_TEMP/pl.jarvo.updater.plist"
-          plutil -lint "$RUNNER_TEMP/pl.jarvo.updater.plist"
-          grep -q "<string>$PWD/bin/jarvo</string>" "$RUNNER_TEMP/pl.jarvo.updater.plist"
 

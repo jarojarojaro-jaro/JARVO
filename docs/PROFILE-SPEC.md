@@ -142,7 +142,7 @@ Sposoby integracji (od najlżejszego):
 Tak samo robi rdzeń Hermesa („footprint ladder”): nie dodajemy narzędzia do schematu modelu,
 jeśli terminal i skill wystarczą, bo każde narzędzie w schemacie kosztuje przy każdym zapytaniu.
 
-Pełna, zweryfikowana lista: [TOOLBOX.md](TOOLBOX.md). Instalacja na VPS: [VPS.md](VPS.md).
+Pełna, zweryfikowana lista: [TOOLBOX.md](TOOLBOX.md). Instalacja natywna: [INSTALER.md](INSTALER.md).
 
 ---
 

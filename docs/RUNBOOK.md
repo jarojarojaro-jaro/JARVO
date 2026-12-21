@@ -1,9 +1,7 @@
-# RUNBOOK: stawiamy Jarva na VPS
+# RUNBOOK: obsługa Jarva (instalacja natywna)
 
-Instrukcja krok po kroku: od pustego serwera do floty odpowiadającej w panelu Jarvo, plus codzienna
-obsługa. Architektura i uzasadnienia są w [VPS.md](VPS.md) i [BOSS.md](BOSS.md), tu są same kroki.
-
-Czas: ok. 1,5 h przy pierwszym razie (z czego ~20 min to budowa obrazu).
+Instrukcja instalacji i codziennej obsługi floty Jarvo w układzie natywnym (Linux, macOS, Windows).
+Szczegóły instalatora są w [INSTALER.md](INSTALER.md) i [BOSS.md](BOSS.md).
 
 ---
 
@@ -11,7 +9,7 @@ Czas: ok. 1,5 h przy pierwszym razie (z czego ~20 min to budowa obrazu).
 
 | Co | Po co | Uwagi |
 |---|---|---|
-| VPS x86_64, Ubuntu 24.04 (albo Debian 12), region UE | wszystko działa tutaj | cała flota: **4 vCPU / 8 GB / 80 GB** (obraz `jarvo-hermes` 2,5 GB pobrania, 7,3 GB po rozpakowaniu, na start ok. 9 GB dysku; RAM w spoczynku ok. 0,7 GB, w szczycie ok. 4,5 GB; szczegóły: [VPS.md §2](VPS.md#2-rozmiar-serwera)) |
+| Komputer Linux, macOS albo Windows | instalacja natywna | bez Dockera (`jarvo/bootstrap/install.sh` albo `install.ps1`) |
 | Darmowe konto Docker Hub | `docker login` na serwerze | anonimowe pobieranie obrazów ma limit, który na współdzielonych IP VPS-ów łatwo wyczerpać |
 | Klucz SSH (ed25519) | logowanie na serwer | hasła będą wyłączone |
 | Konto [Tailscale](https://tailscale.com) (darmowe) | prywatny dostęp do serwera i paneli | nic nie wystawiamy publicznie |

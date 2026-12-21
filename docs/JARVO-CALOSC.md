@@ -270,8 +270,7 @@ Camoufox (zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony), FFmpeg,
 Node.js z paczkami floty, Python 3.12 i 3.13, uv, pandoc, qpdf, exiftool, jq, ripgrep, Tesseract (pixi), platform-tools
 (Android), modele lokalne: e5-small (wektory skarbca), Indra OCR, lektor Matcha PL i Paradee EN, fonty Noto.
 
-**Serwer (VPS)** zostaje na obrazie `jarvo-hermes` (`infra/Dockerfile`, docker compose z SearXNG, Valkey i opcjonalnym
-monitoringiem); opis w [VPS.md](VPS.md) i [RUNBOOK.md](RUNBOOK.md). Instalacja na komputerze go nie używa.
+**Instalacja** działa wyłącznie natywnie (Linux, macOS, Windows: `jarvo/bootstrap/install.sh` i `install.ps1`, `jarvo/instalator.py`, usługa systemowa, `jarvo update`).
 
 **Modele:** domyślnie provider `openai-codex` (jeden model `gpt-6-luna`, głębia myślenia per agent
 przez `reasoning_effort`). Presety alternatywne w `fleet.yaml` (`models.presets`): `openrouter` (Claude Opus 5.5 / Sonnet 5 /

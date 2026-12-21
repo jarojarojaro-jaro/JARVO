@@ -5,7 +5,7 @@ Flota: **Jarvo (szef floty) + 7 agentów**. Każdy agent to osobny profil Hermes
 
 Każdy agent jest budowany według [PROFILE-SPEC.md](PROFILE-SPEC.md) (main prompt, workflowy,
 knowledge packi, skrypty, toolbox, granice, evals). Zweryfikowane narzędzia open-source
-każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a infrastruktura w [VPS.md](VPS.md).
+każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a instalacja natywna w [INSTALER.md](INSTALER.md).
 
 **Stan: wszystkie profile są zbudowane.** Ten dokument to specyfikacja. Implementacja:
 
