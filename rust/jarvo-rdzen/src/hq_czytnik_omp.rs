@@ -1576,7 +1576,12 @@ mod testy {
             &[
                 naglowek(),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "pierwsza"}])),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([{"type": "text", "text": "pierwsza"}]),
+                ),
             ],
         );
         let mut cz = Czytnik::new();
@@ -1588,7 +1593,13 @@ mod testy {
         drop(f);
         assert_eq!(cz.odpowiedzi(&p), Some(1));
         assert_eq!(cz.nr_liscia(Some(&p)), 1);
-        assert_eq!(cz.os_sesji(Some(&p), 200, &[], false)["wpisy"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            cz.os_sesji(Some(&p), 200, &[], false)["wpisy"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         let mut f = OpenOptions::new().append(true).open(&p).unwrap();
         writeln!(f).unwrap();
         drop(f);
@@ -1648,8 +1659,14 @@ mod testy {
 
     #[test]
     fn test_roznica_ms_granice_i_bledy() {
-        assert_eq!(roznica_ms("2026-01-01T01:00:00+01:00", "2026-01-01T00:00:01Z"), Some(1000));
-        assert_eq!(roznica_ms("2026-01-01T00:00:00.250", "2026-01-01T00:00:01.750"), Some(1500));
+        assert_eq!(
+            roznica_ms("2026-01-01T01:00:00+01:00", "2026-01-01T00:00:01Z"),
+            Some(1000)
+        );
+        assert_eq!(
+            roznica_ms("2026-01-01T00:00:00.250", "2026-01-01T00:00:01.750"),
+            Some(1500)
+        );
         assert_eq!(roznica_ms("2026-01-01T00:00:01Z", "2026-01-01T00:00:00Z"), None);
         assert_eq!(roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:00Z"), None);
         assert_eq!(roznica_ms("zly", "2026-01-01T00:00:00Z"), None);

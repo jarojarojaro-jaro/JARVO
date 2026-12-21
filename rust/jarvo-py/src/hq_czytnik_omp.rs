@@ -11,7 +11,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyModule, PyString, PyTuple};
 use serde_json::Value;
 
-use crate::wspolne::{sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Oś rozmowy z pliku sesji omp (*.jsonl, wersja 3), tylko odczyt (docs/centrum §3.2, krok 1d); \
                         logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_czytnik_omp.rs).";
