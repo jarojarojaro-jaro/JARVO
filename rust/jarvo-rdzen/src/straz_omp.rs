@@ -1325,9 +1325,18 @@ mod testy {
         fs::create_dir_all(&sesje).unwrap();
         let id = "01a1df72-2c8b-76c1-99d5-f4865d11da9b";
         let sesje_s = sesje.to_string_lossy().into_owned();
-        let mut dziecko = std::process::Command::new("yes")
+        let mut dziecko = std::process::Command::new("sh")
             .arg0("omp")
-            .args(["--session-dir", sesje_s.as_str(), "--resume", id])
+            .args([
+                "-c",
+                "sleep 5; :",
+                "--",
+                "--session-dir",
+                sesje_s.as_str(),
+                "--resume",
+                id,
+            ])
+            .process_group(0)
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
@@ -1341,6 +1350,11 @@ mod testy {
             std::thread::sleep(Duration::from_millis(20));
         }
         let p = znaleziony.expect("proces omp widoczny w /proc");
+        // SAFETY: pid jest liderem nowej grupy procesów dziecka (process_group(0)), więc zabijamy całą grupę.
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+        let _ = dziecko.wait();
         let oczekiwany = system::realpath(sesje.as_os_str())
             .unwrap()
             .to_string_lossy()
@@ -1349,8 +1363,6 @@ mod testy {
         assert_eq!(p.id, Some(id.to_owned()));
         assert_eq!(p.katalog, Some(oczekiwany));
         assert!(!p.stary);
-        let _ = dziecko.kill();
-        let _ = dziecko.wait();
     }
 
     #[cfg(target_os = "linux")]
