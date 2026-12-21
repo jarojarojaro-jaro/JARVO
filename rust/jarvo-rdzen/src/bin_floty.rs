@@ -3,8 +3,8 @@
 //! Zawartość: python3 (Python venvu narzędzi), skrypty `<app>/infra/bin` aktywnej wersji (jarvo-tts, jarvo-stt,
 //! jarvo-klucz, jarvo-model, jarvo-ekran) i tesseract z pixi. Windows: trampoliny uv z odtwarzalnego koła
 //! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia jarvo/programy_floty.py i skrypty
-//! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Sąsiadów z Pythona
-//! (jarvo.programy_floty, jarvo.hermes._strumien, jarvo.venvy.env_uv) wiązanie podaje przez `Sasiedzi`.
+//! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Dane sąsiada z Pythona
+//! (jarvo.programy_floty) wiązanie podaje przez `Sasiedzi`, a proces uv i środowisko biorą wspólne hermes i venvy.
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
@@ -15,10 +15,12 @@ use flate2::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
+use crate::hermes::{self, BladOperacji};
 use crate::przenosne;
 use crate::sciezki::{Uklad, WINDOWS};
 use crate::srodowisko;
 use crate::system;
+use crate::venvy;
 
 pub const MODUL: &str = "jarvo_programy_floty";
 pub const WERSJA_KOLA: &str = "1.0";
@@ -44,23 +46,17 @@ pub const WSZYSTKIE: [&str; 7] = [
 ];
 pub const DATA_ZIP: [u16; 6] = [1980, 1, 1, 0, 0, 0];
 
-/// Zależności spoza rdzenia: dane i wywołania sąsiadów z Pythona (albo atrapy w testach).
+/// Dane sąsiada z Pythona (albo atrapy w testach): punkty wejścia, nazwy wejść i źródło modułu.
 pub trait Sasiedzi<E> {
     fn punkty_wejscia(&mut self) -> Result<Vec<(String, String)>, E>;
     fn wejscie_programu(&mut self, nazwa: &str) -> Result<String, E>;
     fn zrodlo(&mut self) -> Result<Vec<u8>, E>;
-    fn strumien(&mut self, argv: &[String], cwd: &Path, env: &[(String, String)]) -> Result<(i32, Vec<String>), E>;
-    fn env_uv(&mut self, venv_python: &Path) -> Result<Vec<(String, String)>, E>;
 }
 
 pub type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 
 fn blad_programow<E: From<Blad>>(tekst: impl Into<String>) -> E {
     E::from(Blad::komunikat(Rodzaj::Programy, tekst))
-}
-
-fn teksty(x: &[&str]) -> Vec<String> {
-    x.iter().map(|s| (*s).to_owned()).collect()
 }
 
 fn zlacz(p: &Path, element: &str) -> PathBuf {
@@ -80,10 +76,6 @@ fn rodzic(p: &Path) -> PathBuf {
     }
 }
 
-pub fn zrodlo_w(katalog: &Path) -> PathBuf {
-    zlacz(katalog, "programy_floty.py")
-}
-
 pub fn nazwa_pliku(nazwa: &str) -> String {
     format!("{nazwa}{}", if WINDOWS { ".exe" } else { "" })
 }
@@ -99,11 +91,6 @@ pub fn zrodlo(sciezka: &Path) -> Result<Vec<u8>, Blad> {
         i += if crlf { 2 } else { 1 };
     }
     Ok(wynik)
-}
-
-/// `hashlib.sha256(dane).digest()`.
-fn sha256_bajty(dane: &[u8]) -> Vec<u8> {
-    Sha256::digest(dane).to_vec()
 }
 
 fn sha256_hex(dane: &[u8]) -> String {
@@ -145,7 +132,7 @@ fn shlex_quote(s: &str) -> String {
 }
 
 /// Skrypt sh: `exec <argv> "$@"` (sygnały i kod wyjścia idą wprost). Bez PYTHONPATH i PYTHONHOME wołającego.
-pub fn skrypt_sh(argv: &[String]) -> Vec<u8> {
+fn skrypt_sh(argv: &[String]) -> Vec<u8> {
     let cytowane: Vec<String> = argv.iter().map(|a| shlex_quote(a)).collect();
     format!(
         "#!/bin/sh\n{ZNACZNIK_SH}\nunset PYTHONPATH PYTHONHOME\nexec {} \"$@\"\n",
@@ -182,7 +169,7 @@ fn ustaw_tryb(_p: &Path, _tryb: u32) -> io::Result<()> {
 }
 
 /// Zapisuje plik, gdy treść się różni (albo gdy plik wykonywalny nie ma prawa wykonywania). True = zmieniono.
-pub fn zapisz_jesli_inne(cel: &Path, tresc: &[u8], wykonywalny: bool) -> Result<bool, Blad> {
+fn zapisz_jesli_inne(cel: &Path, tresc: &[u8], wykonywalny: bool) -> Result<bool, Blad> {
     let cel = system::pathlib(cel.as_os_str());
     if cel.is_file() && matches!(fs::read(&cel), Ok(dane) if dane.as_slice() == tresc) {
         if !wykonywalny || WINDOWS || ma_wykonanie(&cel) {
@@ -291,7 +278,7 @@ where
     ];
     let mut rekordy: Vec<String> = pliki
         .iter()
-        .map(|(n, b)| format!("{n},sha256={},{}", base64url(&sha256_bajty(b)), b.len()))
+        .map(|(n, b)| format!("{n},sha256={},{}", base64url(&Sha256::digest(b)), b.len()))
         .collect();
     rekordy.push(format!("{dist}/RECORD,,"));
     pliki.push((format!("{dist}/RECORD"), (rekordy.join("\n") + "\n").into_bytes()));
@@ -317,9 +304,10 @@ pub fn zainstaluj_kolo<E, S>(
     uv: &Path,
     log: Log<'_, E>,
     sasiedzi: &mut S,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<bool, E>
 where
-    E: From<Blad>,
+    E: BladOperacji,
     S: Sasiedzi<E>,
 {
     let venv_python = system::pathlib(venv_python.as_os_str());
@@ -339,20 +327,18 @@ where
     let plik = zlacz(&zlacz(&u.cache, "bin-floty"), &nazwa);
     zapisz_jesli_inne(&plik, &tresc, false).map_err(E::from)?;
     log(&format!("programy floty: koło {nazwa} w venvie narzędzi (bez sieci)"))?;
-    let env = sasiedzi.env_uv(&venv_python)?;
+    let env: hermes::EnvMap = venvy::env_uv(u, &venv_python)
+        .map_err(E::from)?
+        .into_iter()
+        .map(|(k, v)| (k, v.into()))
+        .collect();
     let mut argv = vec![tekst(&uv)];
-    argv.extend(teksty(&["pip", "install", "--no-config", "--python"]));
+    argv.extend(["pip", "install", "--no-config", "--python"].map(str::to_owned));
     argv.push(tekst(&venv_python));
-    argv.extend(teksty(&[
-        "--offline",
-        "--no-index",
-        "--no-deps",
-        "--no-cache",
-        "--reinstall",
-    ]));
+    argv.extend(["--offline", "--no-index", "--no-deps", "--no-cache", "--reinstall"].map(str::to_owned));
     argv.push(tekst(&plik));
     let cwd = system::pathlib(u.stan.as_os_str());
-    let (kod, ogon) = sasiedzi.strumien(&argv, &cwd, &env)?;
+    let (kod, ogon) = hermes::strumien_z_predykatem(&argv, &cwd, &env, log, None, hermes::ma_konsole(), przerwanie)?;
     if kod != 0 {
         let koncowka: Vec<String> = ogon.iter().rev().take(6).rev().map(|x| format!("    {x}")).collect();
         return Err(blad_programow(format!(
@@ -374,9 +360,10 @@ pub fn przygotuj<E, S>(
     tesseract: Option<&Path>,
     log: Log<'_, E>,
     sasiedzi: &mut S,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Vec<String>, E>
 where
-    E: From<Blad>,
+    E: BladOperacji,
     S: Sasiedzi<E>,
 {
     let venv_python = system::pathlib(venv_python.as_os_str());
@@ -403,7 +390,7 @@ where
                 "brak uv (krok narzędzi się nie wykonał): programy floty na Windows robi uv",
             ));
         };
-        if zainstaluj_kolo(u, &venv_python, &uv, log, sasiedzi)? {
+        if zainstaluj_kolo(u, &venv_python, &uv, log, sasiedzi, przerwanie)? {
             zmiany.push(format!("koło {MODUL}"));
         }
         for &nazwa in &chce {
@@ -490,18 +477,24 @@ mod testy {
         }
     }
 
+    impl BladOperacji for BladTest {
+        fn oserror(&self) -> Option<String> {
+            None
+        }
+
+        fn hermes(&self) -> Option<String> {
+            None
+        }
+    }
+
     struct Atrapa {
         zrodlo: Vec<u8>,
-        wynik: Result<(i32, Vec<String>), ()>,
-        wywolania: Vec<Vec<String>>,
     }
 
     impl Atrapa {
         fn nowa() -> Self {
             Atrapa {
                 zrodlo: b"print('flota')\n".to_vec(),
-                wynik: Ok((0, vec!["ok".to_owned()])),
-                wywolania: Vec::new(),
             }
         }
     }
@@ -534,20 +527,6 @@ mod testy {
         fn zrodlo(&mut self) -> Result<Vec<u8>, BladTest> {
             Ok(self.zrodlo.clone())
         }
-
-        fn strumien(
-            &mut self,
-            argv: &[String],
-            _cwd: &Path,
-            _env: &[(String, String)],
-        ) -> Result<(i32, Vec<String>), BladTest> {
-            self.wywolania.push(argv.to_vec());
-            self.wynik.clone().map_err(|()| BladTest::Przerwano)
-        }
-
-        fn env_uv(&mut self, _venv_python: &Path) -> Result<Vec<(String, String)>, BladTest> {
-            Ok(Vec::new())
-        }
     }
 
     fn uklad(t: &Katalog) -> Uklad {
@@ -579,6 +558,16 @@ mod testy {
             BladTest::Rdzen(Blad::Komunikat { tekst, .. }) => tekst,
             inny => panic!("zły błąd: {inny:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    fn skrypt(katalog: &Path, nazwa: &str, tresc: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        fs::create_dir_all(katalog).unwrap();
+        let p = katalog.join(nazwa);
+        fs::write(&p, format!("#!/bin/sh\n{tresc}\n")).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
     }
 
     const KOLO_SHA_POSIX: &str = "390a0a00045c885071a4518b457042151213aaa993eb88dfc79ee69fd7cd788c";
@@ -669,15 +658,22 @@ mod testy {
         ));
     }
 
+    #[cfg(unix)]
     #[test]
     fn zainstaluj_kolo_pierwszy_i_drugi_przebieg() {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let venv_python = przygotuj_venv(&u);
-        let uv = t.sciezka().join("uv");
+        let licznik = t.sciezka().join("uv-wywolania");
+        let uv = skrypt(
+            &t.sciezka().join("bin"),
+            "uv",
+            &format!("echo x >> '{}'", licznik.display()),
+        );
         let mut atrapa = Atrapa::nowa();
         let mut log = |_t: &str| -> Result<(), BladTest> { Ok(()) };
-        assert!(zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap());
+        let mut przerwanie = || -> Result<(), BladTest> { Ok(()) };
+        assert!(zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa, &mut przerwanie).unwrap());
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
         let wpis: serde_json::Value = serde_json::from_str(&fs::read_to_string(&znacznik).unwrap()).unwrap();
         let plik = u.cache.join("bin-floty").join(wpis["kolo"].as_str().unwrap());
@@ -685,20 +681,25 @@ mod testy {
         for n in WSZYSTKIE {
             fs::write(trampolina::<BladTest, _>(&venv_python, n, &mut atrapa).unwrap(), b"x").unwrap();
         }
-        assert!(!zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap());
-        assert_eq!(atrapa.wywolania.len(), 1);
+        assert!(!zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa, &mut przerwanie).unwrap());
+        assert_eq!(fs::read_to_string(&licznik).unwrap().lines().count(), 1);
     }
 
+    #[cfg(unix)]
     #[test]
     fn zainstaluj_kolo_blad_uv_z_ogonem() {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let venv_python = przygotuj_venv(&u);
-        let uv = t.sciezka().join("uv");
+        let uv = skrypt(
+            &t.sciezka().join("bin"),
+            "uv",
+            "printf 'a\\nb\\nc\\nd\\ne\\nf\\ng\\n'\nexit 7",
+        );
         let mut atrapa = Atrapa::nowa();
-        atrapa.wynik = Ok((7, ["a", "b", "c", "d", "e", "f", "g"].map(str::to_owned).to_vec()));
         let mut log = |_t: &str| -> Result<(), BladTest> { Ok(()) };
-        let blad = zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap_err();
+        let mut przerwanie = || -> Result<(), BladTest> { Ok(()) };
+        let blad = zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa, &mut przerwanie).unwrap_err();
         assert_eq!(
             tekst_bledu(blad),
             "uv pip install jarvo_programy_floty-1.0-py3-none-any.whl nie przeszedł (kod 7):\n    b\n    \
@@ -706,28 +707,30 @@ mod testy {
         );
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
         assert!(!znacznik.exists());
-        assert!(
-            atrapa.wywolania[0]
-                .last()
-                .unwrap()
-                .ends_with("jarvo_programy_floty-1.0-py3-none-any.whl")
-        );
     }
 
+    #[cfg(unix)]
     #[test]
     fn przerwanie_strumienia_nie_zapisuje_znacznika() {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let venv_python = przygotuj_venv(&u);
-        let uv = t.sciezka().join("uv");
+        let uv = skrypt(&t.sciezka().join("bin"), "uv", "sleep 5");
         let mut atrapa = Atrapa::nowa();
-        atrapa.wynik = Err(());
         let mut log = |_t: &str| -> Result<(), BladTest> { Ok(()) };
-        let blad = zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa).unwrap_err();
+        let poczatek = std::time::Instant::now();
+        let mut przerwanie = || -> Result<(), BladTest> {
+            if poczatek.elapsed() >= std::time::Duration::from_millis(100) {
+                Err(BladTest::Przerwano)
+            } else {
+                Ok(())
+            }
+        };
+        let blad = zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa, &mut przerwanie).unwrap_err();
         assert!(matches!(blad, BladTest::Przerwano));
+        assert!(poczatek.elapsed() < std::time::Duration::from_secs(2));
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
         assert!(!znacznik.exists());
-        assert_eq!(atrapa.wywolania.len(), 1);
     }
 
     #[test]
@@ -737,7 +740,8 @@ mod testy {
         let brak = u.program.join("venvs").join("nie-ma").join("bin").join("python");
         let mut atrapa = Atrapa::nowa();
         let mut log = |_t: &str| -> Result<(), BladTest> { Ok(()) };
-        let blad = przygotuj(&u, &brak, None, None, &mut log, &mut atrapa).unwrap_err();
+        let mut przerwanie = || -> Result<(), BladTest> { Ok(()) };
+        let blad = przygotuj(&u, &brak, None, None, &mut log, &mut atrapa, &mut przerwanie).unwrap_err();
         assert_eq!(
             tekst_bledu(blad),
             format!(
