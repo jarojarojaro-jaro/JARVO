@@ -249,23 +249,12 @@ fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
         pid: obj.getattr("pid")?.extract()?,
         rodzic: obj.getattr("rodzic")?.extract()?,
         program: obj.getattr("program")?.str()?.to_string_lossy().into_owned(),
-        polecenie: obj
-            .getattr("polecenie")?
-            .str()?
-            .to_string_lossy()
-            .into_owned(),
-        start: if start.is_none() {
-            None
-        } else {
-            Some(start.extract()?)
-        },
+        polecenie: obj.getattr("polecenie")?.str()?.to_string_lossy().into_owned(),
+        start: if start.is_none() { None } else { Some(start.extract()?) },
     })
 }
 
-fn migawka_do_py<'py>(
-    py: Python<'py>,
-    migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn migawka_do_py<'py>(py: Python<'py>, migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     for (sciezka, tresc) in migawka {
         let klucz = sciezka_py(py, sciezka)?;
@@ -351,9 +340,7 @@ impl Otoczenie for PyOtoczenie {
     fn env(&self) -> Result<Map<String, Value>, BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let env = obj
-                .getattr("env")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let env = obj.getattr("env").map_err(|e| wywolanie_z_pyerr(py, e))?;
             slownik_py(&env).map_err(|e| wywolanie_z_pyerr(py, e))
         })
     }
@@ -379,16 +366,10 @@ impl Otoczenie for PyOtoczenie {
         Ok(())
     }
 
-    fn uruchom_w_tle(
-        &mut self,
-        argv: &[String],
-        env: &Map<String, Value>,
-        log: &Path,
-    ) -> Result<Option<i32>, BladAkt> {
+    fn uruchom_w_tle(&mut self, argv: &[String], env: &Map<String, Value>, log: &Path) -> Result<Option<i32>, BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let env_py = mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let log_py = sciezka_py(py, log).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = obj
@@ -397,9 +378,7 @@ impl Otoczenie for PyOtoczenie {
             if wynik.is_none() {
                 Ok(None)
             } else {
-                wynik.extract::<i32>()
-                    .map(Some)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))
+                wynik.extract::<i32>().map(Some).map_err(|e| wywolanie_z_pyerr(py, e))
             }
         })
     }
@@ -440,9 +419,7 @@ impl Zaplecze for PyZaplecze {
     fn procesy(&mut self) -> Result<Vec<rdzen::Proces>, BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let lista = obj
-                .call_method0("procesy")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let lista = obj.call_method0("procesy").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let mut wynik = Vec::new();
             for x in lista.try_iter().map_err(|e| wywolanie_z_pyerr(py, e))? {
                 let x = x.map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -455,8 +432,7 @@ impl Zaplecze for PyZaplecze {
     fn wykonaj(&mut self, argv: &[String]) -> Result<(i32, String), BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = obj
                 .call_method1("wykonaj", (argv_py,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -484,34 +460,25 @@ impl Zaplecze for PyZaplecze {
     ) -> Result<i32, BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item("env", mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?)
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
             kw.set_item("cwd", sciezka_py(py, cwd).map_err(|e| wywolanie_z_pyerr(py, e))?)
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            kw.set_item("czas", czas)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            kw.set_item("czas", czas).map_err(|e| wywolanie_z_pyerr(py, e))?;
             match log {
                 Some(wsp) => {
-                    let logger = Py::new(
-                        py,
-                        LoggerPrzebiegu {
-                            wsp: wsp.clone(),
-                        },
-                    )
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    kw.set_item("log", logger)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    let logger =
+                        Py::new(py, LoggerPrzebiegu { wsp: wsp.clone() }).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("log", logger).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 }
                 None => {
                     let print = py
                         .import("builtins")
                         .and_then(|m| m.getattr("print"))
                         .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    kw.set_item("log", print)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("log", print).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 }
             }
             let wynik = obj
@@ -530,15 +497,13 @@ impl Zaplecze for PyZaplecze {
     ) -> Result<(i32, String), BladAkt> {
         Python::attach(|py| {
             let obj = self.obj.bind(py);
-            let argv_py = PyList::new(py, argv.iter().map(String::as_str))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let argv_py = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item("env", mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?)
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
             kw.set_item("cwd", sciezka_py(py, cwd).map_err(|e| wywolanie_z_pyerr(py, e))?)
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            kw.set_item("czas", czas)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            kw.set_item("czas", czas).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let wynik = obj
                 .call_method("przechwyc", (argv_py,), Some(&kw))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -565,9 +530,7 @@ impl Zaplecze for PyZaplecze {
             if wynik.is_none() {
                 Ok(None)
             } else {
-                wynik.extract::<i64>()
-                    .map(Some)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))
+                wynik.extract::<i64>().map(Some).map_err(|e| wywolanie_z_pyerr(py, e))
             }
         })
     }
@@ -595,20 +558,14 @@ fn http_blad_pyerr(py: Python<'_>, e: PyErr) -> BladHttp {
         && let Ok(klasa) = ue.getattr("HTTPError")
         && wartosc.is_instance(&klasa).unwrap_or(false)
     {
-        let kod = wartosc
-            .getattr("code")
-            .and_then(|x| x.extract::<i32>())
-            .unwrap_or(0);
+        let kod = wartosc.getattr("code").and_then(|x| x.extract::<i32>()).unwrap_or(0);
         let mut naglowki = Vec::new();
         if let Ok(headers) = wartosc.getattr("headers")
             && let Ok(v) = headers.call_method1("get", ("X-RateLimit-Remaining",))
             && !v.is_none()
             && let Ok(s) = v.str()
         {
-            naglowki.push((
-                "X-RateLimit-Remaining".to_owned(),
-                s.to_string_lossy().into_owned(),
-            ));
+            naglowki.push(("X-RateLimit-Remaining".to_owned(), s.to_string_lossy().into_owned()));
         }
         return BladHttp::Http { kod, naglowki };
     }
@@ -653,10 +610,7 @@ impl KontekstPy {
         let Some(weak) = &self.self_weak else {
             return Err(BladAkt::akt("brak obiektu _Aktualizacja"));
         };
-        let obj = weak
-            .bind(py)
-            .call0()
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
+        let obj = weak.bind(py).call0().map_err(|e| wywolanie_z_pyerr(py, e))?;
         if obj.is_none() {
             return Err(BladAkt::akt("brak obiektu _Aktualizacja"));
         }
@@ -708,12 +662,8 @@ impl Zaleznosci for KontekstPy {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         Python::attach(|py| {
             let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let f = m
-                .getattr("_spij")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            f.call1((sekundy,))
-                .map(|_| ())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
+            let f = m.getattr("_spij").map_err(|e| wywolanie_z_pyerr(py, e))?;
+            f.call1((sekundy,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
         })?;
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         Ok(())
@@ -728,15 +678,10 @@ impl Zaleznosci for KontekstPy {
             let wynik = match path {
                 Some(p) => {
                     let kw = PyDict::new(py);
-                    kw.set_item("path", p)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                    which
-                        .call((nazwa,), Some(&kw))
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?
+                    kw.set_item("path", p).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    which.call((nazwa,), Some(&kw)).map_err(|e| wywolanie_z_pyerr(py, e))?
                 }
-                None => which
-                    .call1((nazwa,))
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?,
+                None => which.call1((nazwa,)).map_err(|e| wywolanie_z_pyerr(py, e))?,
             };
             if wynik.is_none() {
                 Ok(None)
@@ -778,9 +723,7 @@ impl Zaleznosci for KontekstPy {
 
     fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
         Python::attach(|py| {
-            let builtins = py
-                .import("builtins")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let builtins = py.import("builtins").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let sciezka = sciezka_py(py, p).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let f = builtins
                 .call_method1("open", (sciezka, "rb"))
@@ -808,30 +751,20 @@ impl Zaleznosci for KontekstPy {
         odbiornik: &mut dyn FnMut(&[u8]) -> Result<(), BladAkt>,
     ) -> Result<(), BladHttp> {
         Python::attach(|py| {
-            let urllib = py
-                .import("urllib.request")
-                .map_err(|e| http_blad_pyerr(py, e))?;
-            let req_klasa = urllib
-                .getattr("Request")
-                .map_err(|e| http_blad_pyerr(py, e))?;
+            let urllib = py.import("urllib.request").map_err(|e| http_blad_pyerr(py, e))?;
+            let req_klasa = urllib.getattr("Request").map_err(|e| http_blad_pyerr(py, e))?;
             let naglowki = PyDict::new(py);
             for (k, v) in &zadanie.naglowki {
-                naglowki
-                    .set_item(k, v)
-                    .map_err(|e| http_blad_pyerr(py, e))?;
+                naglowki.set_item(k, v).map_err(|e| http_blad_pyerr(py, e))?;
             }
             let kw = PyDict::new(py);
-            kw.set_item("headers", naglowki)
-                .map_err(|e| http_blad_pyerr(py, e))?;
+            kw.set_item("headers", naglowki).map_err(|e| http_blad_pyerr(py, e))?;
             let req = req_klasa
                 .call((zadanie.url.as_str(),), Some(&kw))
                 .map_err(|e| http_blad_pyerr(py, e))?;
             if let Some(klucz) = &zadanie.klucz_api {
-                req.call_method1(
-                    "add_unredirected_header",
-                    ("Authorization", format!("Bearer {klucz}")),
-                )
-                .map_err(|e| http_blad_pyerr(py, e))?;
+                req.call_method1("add_unredirected_header", ("Authorization", format!("Bearer {klucz}")))
+                    .map_err(|e| http_blad_pyerr(py, e))?;
             }
             let kw2 = PyDict::new(py);
             kw2.set_item("timeout", zadanie.czas)
@@ -892,23 +825,17 @@ impl Zaleznosci for KontekstPy {
     ) -> Result<(i32, Vec<u8>), BladAkt> {
         przerwanie().map_err(|_| BladAkt::Przerwanie)?;
         let wynik = Python::attach(|py| {
-            let subprocess = py
-                .import("subprocess")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let subprocess = py.import("subprocess").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item(
                 "stdin",
-                subprocess
-                    .getattr("DEVNULL")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?,
+                subprocess.getattr("DEVNULL").map_err(|e| wywolanie_z_pyerr(py, e))?,
             )
             .map_err(|e| wywolanie_z_pyerr(py, e))?;
             kw.set_item("capture_output", true)
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            kw.set_item("timeout", czas)
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let lista = PyList::new(py, argv.iter().map(String::as_str))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            kw.set_item("timeout", czas).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let lista = PyList::new(py, argv.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = subprocess
                 .call_method("run", (lista,), Some(&kw))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -922,9 +849,7 @@ impl Zaleznosci for KontekstPy {
             } else if let Ok(b) = stdout.cast::<PyBytes>() {
                 b.as_bytes().to_vec()
             } else {
-                stdout
-                    .extract::<Vec<u8>>()
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?
+                stdout.extract::<Vec<u8>>().map_err(|e| wywolanie_z_pyerr(py, e))?
             };
             Ok((kod, bajty))
         })?;
@@ -934,9 +859,7 @@ impl Zaleznosci for KontekstPy {
 
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let p = sciezka_py(py, app).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("head_gita", (p,))
@@ -956,9 +879,7 @@ impl Zaleznosci for KontekstPy {
 
     fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("katalog_aplikacji", (u_py,))
@@ -969,9 +890,7 @@ impl Zaleznosci for KontekstPy {
 
     fn python_jarva(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("python_jarva", (u_py,))
@@ -980,15 +899,9 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn argumenty_korzenia(
-        &mut self,
-        u: &Uklad,
-        env: &Map<String, Value>,
-    ) -> Result<Vec<String>, BladAkt> {
+    fn argumenty_korzenia(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let env_py = mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
@@ -1005,9 +918,7 @@ impl Zaleznosci for KontekstPy {
         env: &Map<String, Value>,
     ) -> Result<Vec<String>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let mut args: Vec<Bound<PyAny>> = vec![u_py];
             for a in argumenty {
@@ -1015,11 +926,8 @@ impl Zaleznosci for KontekstPy {
             }
             let args = PyTuple::new(py, args).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
-            kw.set_item(
-                "env",
-                mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?,
-            )
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            kw.set_item("env", mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                .map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method("polecenie_jarva", args, Some(&kw))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -1029,9 +937,7 @@ impl Zaleznosci for KontekstPy {
 
     fn ten_sam_katalog(&mut self, a: &str, b: &Path) -> Result<bool, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let b_py = sciezka_py(py, b).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("ten_sam_katalog", (a, b_py))
                 .and_then(|x| x.extract::<bool>())
@@ -1041,9 +947,7 @@ impl Zaleznosci for KontekstPy {
 
     fn bezwzgledny(&mut self, u: &Uklad) -> Result<Uklad, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("bezwzgledny", (u_py,))
@@ -1052,11 +956,7 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn uklad_instalacji(
-        &mut self,
-        u: &Uklad,
-        env: &Map<String, Value>,
-    ) -> Result<Uklad, BladAkt> {
+    fn uklad_instalacji(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Uklad, BladAkt> {
         Python::attach(|py| {
             let m = py
                 .import("jarvo.odinstalowanie")
@@ -1070,11 +970,7 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn env_podprocesu(
-        &mut self,
-        u: &Uklad,
-        env: &Map<String, Value>,
-    ) -> Result<Map<String, Value>, BladAkt> {
+    fn env_podprocesu(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Map<String, Value>, BladAkt> {
         Python::attach(|py| {
             let m = py
                 .import("jarvo.odinstalowanie")
@@ -1090,9 +986,7 @@ impl Zaleznosci for KontekstPy {
 
     fn env_floty(&mut self, env: &Map<String, Value>) -> Result<Map<String, Value>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let env_py = mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = m
                 .call_method1("env_floty", (env_py,))
@@ -1101,15 +995,9 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn stan_autostartu(
-        &mut self,
-        u: &Uklad,
-        ot: &dyn Otoczenie,
-    ) -> Result<Map<String, Value>, BladAkt> {
+    fn stan_autostartu(&mut self, u: &Uklad, ot: &dyn Otoczenie) -> Result<Map<String, Value>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = ot
                 .jako_any()
@@ -1123,15 +1011,9 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn stan_serwisu(
-        &mut self,
-        u: &Uklad,
-        ot: &dyn Otoczenie,
-    ) -> Result<Option<Value>, BladAkt> {
+    fn stan_serwisu(&mut self, u: &Uklad, ot: &dyn Otoczenie) -> Result<Option<Value>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = ot
                 .jako_any()
@@ -1146,23 +1028,14 @@ impl Zaleznosci for KontekstPy {
             if pierwszy.is_none() {
                 Ok(None)
             } else {
-                wartosc_py(&pierwszy)
-                    .map(Some)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))
+                wartosc_py(&pierwszy).map(Some).map_err(|e| wywolanie_z_pyerr(py, e))
             }
         })
     }
 
-    fn uruchom_serwis(
-        &mut self,
-        u: &Uklad,
-        ot: &dyn Otoczenie,
-        log: Option<&WspolneRef>,
-    ) -> Result<(), BladAkt> {
+    fn uruchom_serwis(&mut self, u: &Uklad, ot: &dyn Otoczenie, log: Option<&WspolneRef>) -> Result<(), BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.instalator")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.instalator").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = ot
                 .jako_any()
@@ -1187,13 +1060,9 @@ impl Zaleznosci for KontekstPy {
 
     fn wpisy_zmian_hosta(&mut self, u: &Uklad) -> Result<Vec<Value>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.zmiany_hosta")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.zmiany_hosta").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let r = m
-                .call_method1("wpisy", (u_py,))
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let r = m.call_method1("wpisy", (u_py,)).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let v = wartosc_py(&r).map_err(|e| wywolanie_z_pyerr(py, e))?;
             Ok(v.as_array().cloned().unwrap_or_default())
         })
@@ -1201,12 +1070,8 @@ impl Zaleznosci for KontekstPy {
 
     fn rada_instalacji(&mut self) -> Result<String, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.cli")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let r = m
-                .getattr("RADA_INSTALACJI")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.cli").map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let r = m.getattr("RADA_INSTALACJI").map_err(|e| wywolanie_z_pyerr(py, e))?;
             r.str()
                 .map(|s| s.to_string_lossy().into_owned())
                 .map_err(|e| wywolanie_z_pyerr(py, e))
@@ -1215,9 +1080,7 @@ impl Zaleznosci for KontekstPy {
 
     fn agenci_prosba(&mut self, u: &Uklad) -> Result<bool, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.agenci")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.agenci").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("prosba", (u_py,))
                 .and_then(|x| x.extract::<bool>())
@@ -1227,9 +1090,7 @@ impl Zaleznosci for KontekstPy {
 
     fn agenci_wez_prosbe(&mut self, u: &Uklad) -> Result<bool, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.agenci")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.agenci").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("wez_prosbe", (u_py,))
                 .and_then(|x| x.extract::<bool>())
@@ -1237,15 +1098,9 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn agenci_uruchom_w_tle(
-        &mut self,
-        u: &Uklad,
-        ot: &dyn Otoczenie,
-    ) -> Result<Option<i32>, BladAkt> {
+    fn agenci_uruchom_w_tle(&mut self, u: &Uklad, ot: &dyn Otoczenie) -> Result<Option<i32>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.agenci")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.agenci").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let ot_py = ot
                 .jako_any()
@@ -1258,18 +1113,14 @@ impl Zaleznosci for KontekstPy {
             if r.is_none() {
                 Ok(None)
             } else {
-                r.extract::<i32>()
-                    .map(Some)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))
+                r.extract::<i32>().map(Some).map_err(|e| wywolanie_z_pyerr(py, e))
             }
         })
     }
 
     fn rozpakuj(&mut self, archiwum: &Path, cel: &Path) -> Result<(), BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.pobieracz")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.pobieracz").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let a = sciezka_py(py, archiwum).map_err(|e| wywolanie_z_pyerr(py, e))?;
             let c = sciezka_py(py, cel).map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.call_method1("rozpakuj", (a, c, "tar.gz", 1))
@@ -1280,9 +1131,7 @@ impl Zaleznosci for KontekstPy {
 
     fn venvy_katalog(&mut self) -> Result<String, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.venvy")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.venvy").map_err(|e| wywolanie_z_pyerr(py, e))?;
             m.getattr("KATALOG")
                 .and_then(|x| x.str())
                 .map(|s| s.to_string_lossy().into_owned())
@@ -1292,12 +1141,8 @@ impl Zaleznosci for KontekstPy {
 
     fn venvy_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAkt> {
         Python::attach(|py| {
-            let m = py
-                .import("jarvo.venvy")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let zmienne = m
-                .getattr("ZMIENNE")
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let m = py.import("jarvo.venvy").map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let zmienne = m.getattr("ZMIENNE").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let r = zmienne
                 .call_method1("get", (nazwa,))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -1346,12 +1191,7 @@ impl Zaleznosci for KontekstPy {
         })
     }
 
-    fn uzywaja(
-        &mut self,
-        katalog: &Path,
-        lista: &[rdzen::Proces],
-        pomin: &HashSet<i32>,
-    ) -> Vec<rdzen::Proces> {
+    fn uzywaja(&mut self, katalog: &Path, lista: &[rdzen::Proces], pomin: &HashSet<i32>) -> Vec<rdzen::Proces> {
         Python::attach(|py| {
             let wynik = (|| -> PyResult<Vec<rdzen::Proces>> {
                 let m = py.import("jarvo.odinstalowanie")?;
@@ -1381,24 +1221,16 @@ impl Zaleznosci for KontekstPy {
             let wynik = (|| -> PyResult<bool> {
                 let m = py.import("jarvo.odinstalowanie")?;
                 let k_py = sciezka_py(py, katalog)?;
-                m.call_method1("zawiera_sciezke", (tekst, k_py))?
-                    .extract::<bool>()
+                m.call_method1("zawiera_sciezke", (tekst, k_py))?.extract::<bool>()
             })();
             wynik.unwrap_or(false)
         })
     }
 
-    fn sqlite(
-        &mut self,
-        db: &Path,
-        sql: &str,
-        parametry: &[Value],
-    ) -> Result<Vec<Vec<Value>>, BladSqlite> {
+    fn sqlite(&mut self, db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite> {
         Python::attach(|py| {
             let wynik = (|| -> Result<Vec<Vec<Value>>, BladSqlite> {
-                let sqlite3 = py
-                    .import("sqlite3")
-                    .map_err(|e| BladSqlite::Inny(e.to_string()))?;
+                let sqlite3 = py.import("sqlite3").map_err(|e| BladSqlite::Inny(e.to_string()))?;
                 let path_klasa = py
                     .import("pathlib")
                     .and_then(|m| m.getattr("Path"))
@@ -1413,10 +1245,8 @@ impl Zaleznosci for KontekstPy {
                     .map_err(|e| BladSqlite::Inny(e.to_string()))?;
                 let uri = format!("{uri}?mode=ro");
                 let kw = PyDict::new(py);
-                kw.set_item("uri", true)
-                    .map_err(|e| BladSqlite::Inny(e.to_string()))?;
-                kw.set_item("timeout", 3)
-                    .map_err(|e| BladSqlite::Inny(e.to_string()))?;
+                kw.set_item("uri", true).map_err(|e| BladSqlite::Inny(e.to_string()))?;
+                kw.set_item("timeout", 3).map_err(|e| BladSqlite::Inny(e.to_string()))?;
                 let conn = sqlite3
                     .call_method("connect", (uri.as_str(),), Some(&kw))
                     .map_err(|e| BladSqlite::Inny(e.to_string()))?;
@@ -1425,33 +1255,25 @@ impl Zaleznosci for KontekstPy {
                         .iter()
                         .map(|v| z_json(py, v).map_err(|e| BladSqlite::Inny(e.to_string())))
                         .collect::<Result<_, _>>()?;
-                    let params =
-                        PyList::new(py, params_vec).map_err(|e| BladSqlite::Inny(e.to_string()))?;
-                    let kursor = conn
-                        .call_method1("execute", (sql, params))
-                        .map_err(|e| {
-                            let tekst = e.to_string();
-                            if tekst.contains("no such table") {
-                                BladSqlite::BrakTabeli
-                            } else {
-                                BladSqlite::Inny(tekst)
-                            }
-                        })?;
+                    let params = PyList::new(py, params_vec).map_err(|e| BladSqlite::Inny(e.to_string()))?;
+                    let kursor = conn.call_method1("execute", (sql, params)).map_err(|e| {
+                        let tekst = e.to_string();
+                        if tekst.contains("no such table") {
+                            BladSqlite::BrakTabeli
+                        } else {
+                            BladSqlite::Inny(tekst)
+                        }
+                    })?;
                     let wiersze = kursor
                         .call_method0("fetchall")
                         .map_err(|e| BladSqlite::Inny(e.to_string()))?;
                     let mut wynik = Vec::new();
-                    for w in wiersze
-                        .try_iter()
-                        .map_err(|e| BladSqlite::Inny(e.to_string()))?
-                    {
+                    for w in wiersze.try_iter().map_err(|e| BladSqlite::Inny(e.to_string()))? {
                         let w = w.map_err(|e| BladSqlite::Inny(e.to_string()))?;
                         let mut row = Vec::new();
                         for x in w.try_iter().map_err(|e| BladSqlite::Inny(e.to_string()))? {
                             let x = x.map_err(|e| BladSqlite::Inny(e.to_string()))?;
-                            row.push(
-                                wartosc_py(&x).map_err(|e| BladSqlite::Inny(e.to_string()))?,
-                            );
+                            row.push(wartosc_py(&x).map_err(|e| BladSqlite::Inny(e.to_string()))?);
                         }
                         wynik.push(row);
                     }
@@ -1501,9 +1323,7 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "karty_w_toku", &ORYG_KARTY) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("karty_w_toku")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("karty_w_toku").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let r = f.call1((u_py,)).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 return lista_stringow(&r).map_err(|e| wywolanie_z_pyerr(py, e));
@@ -1526,14 +1346,10 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "zdalna_wersja", &ORYG_ZDALNA) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("zdalna_wersja")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("zdalna_wersja").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let klucz_py = opcjonalny_napis(py, klucz);
                 let env_py = mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let wynik = f
-                    .call1((r, klucz_py, env_py))
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let wynik = f.call1((r, klucz_py, env_py)).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 return wynik
                     .str()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -1558,9 +1374,7 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "nowe_zmiany", &ORYG_NOWE) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("nowe_zmiany")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("nowe_zmiany").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let baza_py = opcjonalny_napis(py, baza);
                 let klucz_py = opcjonalny_napis(py, klucz);
                 let env_py = mapa_do_py(py, env).map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -1572,10 +1386,8 @@ impl Zaleznosci for KontekstPy {
                     .get_item(0)
                     .and_then(|x| x.extract::<i64>())
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let zmiany_val = wartosc_py(
-                    &t.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?,
-                )
-                .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let zmiany_val = wartosc_py(&t.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let zmiany = zmiany_val.as_array().cloned().unwrap_or_default();
                 let pelna = t
                     .get_item(2)
@@ -1603,9 +1415,7 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "sprzataj", &ORYG_SPRZATAJ) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("sprzataj")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("sprzataj").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let z_py = z
                     .jako_any()
@@ -1624,18 +1434,12 @@ impl Zaleznosci for KontekstPy {
                 };
                 let kw = PyDict::new(py);
                 if let Some(a) = app {
-                    kw.set_item(
-                        "app",
-                        sciezka_py(py, a).map_err(|e| wywolanie_z_pyerr(py, e))?,
-                    )
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("app", sciezka_py(py, a).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
                 }
                 if let Some(d) = dom {
-                    kw.set_item(
-                        "dom",
-                        sciezka_py(py, d).map_err(|e| wywolanie_z_pyerr(py, e))?,
-                    )
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                    kw.set_item("dom", sciezka_py(py, d).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
                 }
                 let wynik = f
                     .call((u_py, z_py, log_py), Some(&kw))
@@ -1664,9 +1468,7 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "w_jednostce_jarva", &ORYG_JEDNOSTKA) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("w_jednostce_jarva")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("w_jednostce_jarva").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let r = match cgroup {
                     Some(c) => f.call1((c,)),
                     None => f.call0(),
@@ -1688,9 +1490,7 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono(py, "sprawdz_dla_panelu", &ORYG_SPRAWDZ) {
                 let m = modul_aktualizacji(py).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let f = m
-                    .getattr("sprawdz_dla_panelu")
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let f = m.getattr("sprawdz_dla_panelu").map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let u_py = uklad_do_py(py, u).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let ot_py = ot
                     .jako_any()
@@ -1744,12 +1544,10 @@ impl Zaleznosci for KontekstPy {
                 } else {
                     Some(wartosc_py(&po_py).map_err(|e| wywolanie_z_pyerr(py, e))?)
                 };
-                let reg =
-                    lista_stringow(&t.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let nowe =
-                    lista_stringow(&t.get_item(2).map_err(|e| wywolanie_z_pyerr(py, e))?)
-                        .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let reg = lista_stringow(&t.get_item(1).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let nowe = lista_stringow(&t.get_item(2).map_err(|e| wywolanie_z_pyerr(py, e))?)
+                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
                 return Ok((po, reg, nowe));
             }
             let mut k = Kontekst {
@@ -1771,12 +1569,10 @@ impl Zaleznosci for KontekstPy {
         Python::attach(|py| {
             if podmieniono_metode(py, "_nieudana", &ORYG_NIEUDANA) {
                 let self_obj = self.obj_self(py)?;
-                let stara_py =
-                    sciezka_py(py, &dane.stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let opcje_py = PyList::new(py, dane.opcje.iter().map(String::as_str))
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                let mig_py = migawka_do_py(py, &dane.migawka)
-                    .map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let stara_py = sciezka_py(py, &dane.stara).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let opcje_py =
+                    PyList::new(py, dane.opcje.iter().map(String::as_str)).map_err(|e| wywolanie_z_pyerr(py, e))?;
+                let mig_py = migawka_do_py(py, &dane.migawka).map_err(|e| wywolanie_z_pyerr(py, e))?;
                 let kw = PyDict::new(py);
                 kw.set_item("wycofaj", dane.wycofaj)
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -1787,9 +1583,7 @@ impl Zaleznosci for KontekstPy {
                         Some(&kw),
                     )
                     .map_err(|e| wywolanie_z_pyerr(py, e))?;
-                return wynik
-                    .extract::<i32>()
-                    .map_err(|e| wywolanie_z_pyerr(py, e));
+                return wynik.extract::<i32>().map_err(|e| wywolanie_z_pyerr(py, e));
             }
             let mut k = Kontekst {
                 d: &mut *self,
@@ -1829,17 +1623,12 @@ fn _przebieg_nowy(
     po_kartach: bool,
 ) -> PyResult<StanPrzebiegu> {
     let u_uklad = uklad_z(u)?;
-    let weak = py
-        .import("weakref")?
-        .call_method1("ref", (self_obj,))?
-        .unbind();
+    let weak = py.import("weakref")?.call_method1("ref", (self_obj,))?.unbind();
     let log_obj: Py<PyAny> = log.clone().unbind();
     let log_box: LogBox = Box::new(move |tekst: &str| {
         Python::attach(|py| {
             let f = log_obj.bind(py);
-            f.call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
+            f.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
         })
     });
     let magazyn_box = match magazyn {
@@ -1875,8 +1664,7 @@ fn _przebieg_nowy(
         mimo_kart,
         po_kartach,
     };
-    let p = rdzen::przebieg_nowy(&mut kontekst, u_uklad, log_box, magazyn_box, opcje)
-        .map_err(|e| z_bledu(py, e))?;
+    let p = rdzen::przebieg_nowy(&mut kontekst, u_uklad, log_box, magazyn_box, opcje).map_err(|e| z_bledu(py, e))?;
     Ok(StanPrzebiegu {
         ot: PyOtoczenie::nowy(ot.clone().unbind()),
         z: PyZaplecze::nowy(z.clone().unbind()),
@@ -1908,16 +1696,10 @@ fn _przebieg_slad(self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
 }
 
 #[pyfunction]
-fn _przebieg_env<'py>(
-    py: Python<'py>,
-    self_obj: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn _przebieg_env<'py>(py: Python<'py>, self_obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
     let mut stan = ze_stanu(self_obj)?;
     let StanPrzebiegu {
-        ot,
-        kontekst,
-        przebieg,
-        ..
+        ot, kontekst, przebieg, ..
     } = &mut *stan;
     let p = przebieg.borrow();
     let env = uruchom_z_przerwaniem(py, |pr| {
@@ -1941,10 +1723,7 @@ fn _przebieg_argv<'py>(
     let argumenty = lista_stringow(argumenty)?;
     let mut stan = ze_stanu(self_obj)?;
     let StanPrzebiegu {
-        ot,
-        kontekst,
-        przebieg,
-        ..
+        ot, kontekst, przebieg, ..
     } = &mut *stan;
     let p = przebieg.borrow();
     let argv = uruchom_z_przerwaniem(py, |pr| {
@@ -2029,16 +1808,10 @@ fn _przebieg_kroki(
 }
 
 #[pyfunction]
-fn _przebieg_opcje(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-) -> PyResult<(Vec<String>, bool)> {
+fn _przebieg_opcje(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<(Vec<String>, bool)> {
     let mut stan = ze_stanu(self_obj)?;
     let StanPrzebiegu {
-        ot,
-        kontekst,
-        przebieg,
-        ..
+        ot, kontekst, przebieg, ..
     } = &mut *stan;
     let p = przebieg.borrow();
     uruchom_z_przerwaniem(py, |pr| {
@@ -2165,11 +1938,7 @@ fn _przebieg_doctor_po<'py>(
     };
     let reg_py = PyList::new(py, reg.iter().map(String::as_str))?;
     let nowe_py = PyList::new(py, nowe.iter().map(String::as_str))?;
-    Ok(PyTuple::new(
-        py,
-        [po_py, reg_py.into_any(), nowe_py.into_any()],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, [po_py, reg_py.into_any(), nowe_py.into_any()])?.into_any())
 }
 
 #[pyfunction]
@@ -2218,11 +1987,7 @@ fn _przebieg_zapisz_wynik(
 ) -> PyResult<()> {
     let extra = slownik_py(pola)?;
     let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        kontekst,
-        przebieg,
-        ..
-    } = &mut *stan;
+    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
     let mut p = przebieg.borrow_mut();
     uruchom_z_przerwaniem(py, |pr| {
         let mut k = Kontekst {
@@ -2234,11 +1999,7 @@ fn _przebieg_zapisz_wynik(
 }
 
 #[pyfunction]
-fn _przebieg_awaryjnie(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    migawka: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn _przebieg_awaryjnie(py: Python<'_>, self_obj: &Bound<'_, PyAny>, migawka: &Bound<'_, PyAny>) -> PyResult<()> {
     let mig = migawka_z_py(migawka)?;
     let mut stan = ze_stanu(self_obj)?;
     let StanPrzebiegu {
@@ -2260,11 +2021,7 @@ fn _przebieg_awaryjnie(
 #[pyfunction]
 fn _przebieg_stale_sciezki(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
     let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        kontekst,
-        przebieg,
-        ..
-    } = &mut *stan;
+    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
     let p = przebieg.borrow();
     uruchom_z_przerwaniem(py, |pr| {
         let mut k = Kontekst {
@@ -2277,21 +2034,14 @@ fn _przebieg_stale_sciezki(py: Python<'_>, self_obj: &Bound<'_, PyAny>) -> PyRes
 
 #[pyfunction]
 #[pyo3(signature = (self_obj, app=None))]
-fn _przebieg_sprzatanie(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    app: Option<&Bound<'_, PyAny>>,
-) -> PyResult<()> {
+fn _przebieg_sprzatanie(py: Python<'_>, self_obj: &Bound<'_, PyAny>, app: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
     let app = match app {
         Some(a) if !a.is_none() => Some(sciezka_z(a)?),
         _ => None,
     };
     let mut stan = ze_stanu(self_obj)?;
     let StanPrzebiegu {
-        z,
-        kontekst,
-        przebieg,
-        ..
+        z, kontekst, przebieg, ..
     } = &mut *stan;
     let mut p = przebieg.borrow_mut();
     uruchom_z_przerwaniem(py, |pr| {
@@ -2320,19 +2070,9 @@ fn _przebieg_stop_pulsu(self_obj: &Bound<'_, PyAny>) -> PyResult<()> {
 }
 
 #[pyfunction]
-fn _przebieg_koniec(
-    py: Python<'_>,
-    self_obj: &Bound<'_, PyAny>,
-    wynik: &str,
-    opis: &str,
-    kod: i32,
-) -> PyResult<i32> {
+fn _przebieg_koniec(py: Python<'_>, self_obj: &Bound<'_, PyAny>, wynik: &str, opis: &str, kod: i32) -> PyResult<i32> {
     let mut stan = ze_stanu(self_obj)?;
-    let StanPrzebiegu {
-        kontekst,
-        przebieg,
-        ..
-    } = &mut *stan;
+    let StanPrzebiegu { kontekst, przebieg, .. } = &mut *stan;
     let mut p = przebieg.borrow_mut();
     uruchom_z_przerwaniem(py, |pr| {
         let mut k = Kontekst {
@@ -2344,11 +2084,7 @@ fn _przebieg_koniec(
 }
 
 #[pyfunction]
-fn _przebieg_pole<'py>(
-    py: Python<'py>,
-    self_obj: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _przebieg_pole<'py>(py: Python<'py>, self_obj: &Bound<'py, PyAny>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let stan = ze_stanu(self_obj)?;
     let p = stan.przebieg.borrow();
     match nazwa {
@@ -2423,10 +2159,7 @@ fn zaplecze_domyslne(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(m.getattr("Zaplecze")?.call0()?.unbind())
 }
 
-fn z_kontekstem<T>(
-    py: Python<'_>,
-    f: impl FnOnce(&mut Kontekst<'_>) -> Result<T, BladAkt>,
-) -> PyResult<T> {
+fn z_kontekstem<T>(py: Python<'_>, f: impl FnOnce(&mut Kontekst<'_>) -> Result<T, BladAkt>) -> PyResult<T> {
     uruchom_z_przerwaniem(py, |pr| {
         let mut d = KontekstPy::nowy();
         let mut k = Kontekst {
@@ -2446,10 +2179,7 @@ fn parse_procesy(obj: &Bound<'_, PyAny>) -> PyResult<Vec<rdzen::Proces>> {
     Ok(wynik)
 }
 
-fn procesy_do_py<'py>(
-    py: Python<'py>,
-    lista: &[rdzen::Proces],
-) -> PyResult<Bound<'py, PyList>> {
+fn procesy_do_py<'py>(py: Python<'py>, lista: &[rdzen::Proces]) -> PyResult<Bound<'py, PyList>> {
     let elementy: Vec<Bound<'py, PyAny>> = lista
         .iter()
         .map(|p| proces_do_py(py, p))
@@ -2458,10 +2188,7 @@ fn procesy_do_py<'py>(
 }
 
 fn sciezki_do_py<'py>(py: Python<'py>, lista: &[PathBuf]) -> PyResult<Bound<'py, PyList>> {
-    let elementy: Vec<Bound<'py, PyAny>> = lista
-        .iter()
-        .map(|p| sciezka_py(py, p))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elementy: Vec<Bound<'py, PyAny>> = lista.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
 
@@ -2479,10 +2206,7 @@ fn linie_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, usize, String)>> 
     Ok(wynik)
 }
 
-fn linie_do_py<'py>(
-    py: Python<'py>,
-    linie: &[(String, usize, String)],
-) -> PyResult<Bound<'py, PyList>> {
+fn linie_do_py<'py>(py: Python<'py>, linie: &[(String, usize, String)]) -> PyResult<Bound<'py, PyList>> {
     let mut elementy = Vec::new();
     for (zrodlo, nr, linia) in linie {
         elementy.push(
@@ -2508,19 +2232,15 @@ fn sciezka_argument(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBu
 }
 
 #[pyfunction]
-fn wersja_kodu<'py>(
-    py: Python<'py>,
-    app: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<String>> {
+#[pyo3(signature = (app=None))]
+fn wersja_kodu<'py>(py: Python<'py>, app: Option<&Bound<'py, PyAny>>) -> PyResult<Option<String>> {
     let app = sciezka_argument(app)?;
     z_kontekstem(py, |ctx| rdzen::wersja_kodu(ctx, app.as_deref()))
 }
 
 #[pyfunction]
-fn ref_kodu<'py>(
-    py: Python<'py>,
-    app: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<String>> {
+#[pyo3(signature = (app=None))]
+fn ref_kodu<'py>(py: Python<'py>, app: Option<&Bound<'py, PyAny>>) -> PyResult<Option<String>> {
     let app = sciezka_argument(app)?;
     Ok(rdzen::ref_kodu(app.as_deref()))
 }
@@ -2533,10 +2253,7 @@ fn stan<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAn
 
 #[pyfunction]
 #[pyo3(signature = (u, **pola))]
-fn zapisz_stan(
-    u: &Bound<'_, PyAny>,
-    pola: Option<&Bound<'_, PyDict>>,
-) -> PyResult<()> {
+fn zapisz_stan(u: &Bound<'_, PyAny>, pola: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
     let u = uklad_z(u)?;
     let mut mapa = Map::new();
     if let Some(d) = pola {
@@ -2555,17 +2272,10 @@ fn _dobry_ref(r: &str) -> bool {
 
 #[pyfunction]
 #[pyo3(signature = (u, env, jawny=None))]
-fn ustal_ref(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    env: &Bound<'_, PyAny>,
-    jawny: Option<String>,
-) -> PyResult<String> {
+fn ustal_ref(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>, jawny: Option<String>) -> PyResult<String> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    z_kontekstem(py, |ctx| {
-        rdzen::ustal_ref(ctx, &u, &env, jawny.as_deref())
-    })
+    z_kontekstem(py, |ctx| rdzen::ustal_ref(ctx, &u, &env, jawny.as_deref()))
 }
 
 #[pyfunction]
@@ -2585,10 +2295,7 @@ fn _magazyn_windows() -> Option<String> {
 }
 
 #[pyfunction]
-fn _magazyn_polecenie(
-    py: Python<'_>,
-    argv: &Bound<'_, PyAny>,
-) -> PyResult<Option<String>> {
+fn _magazyn_polecenie(py: Python<'_>, argv: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
     let argv = lista_stringow(argv)?;
     z_kontekstem(py, |ctx| rdzen::magazyn_polecenie(ctx, &argv))
 }
@@ -2629,8 +2336,7 @@ fn _otworz<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let m = modul_aktualizacji(py)?;
     let api = m.getattr("API")?.str()?.to_string_lossy().into_owned();
-    let zadanie = rdzen::otworz_zadanie(url, klucz, accept, czas, &api)
-        .map_err(|e| z_bledu(py, e))?;
+    let zadanie = rdzen::otworz_zadanie(url, klucz, accept, czas, &api).map_err(|e| z_bledu(py, e))?;
     let urllib = py.import("urllib.request")?;
     let naglowki = PyDict::new(py);
     for (k, v) in &zadanie.naglowki {
@@ -2638,9 +2344,7 @@ fn _otworz<'py>(
     }
     let kw = PyDict::new(py);
     kw.set_item("headers", naglowki)?;
-    let req = urllib
-        .getattr("Request")?
-        .call((zadanie.url.as_str(),), Some(&kw))?;
+    let req = urllib.getattr("Request")?.call((zadanie.url.as_str(),), Some(&kw))?;
     if let Some(k) = &zadanie.klucz_api {
         req.call_method1("add_unredirected_header", ("Authorization", format!("Bearer {k}")))?;
     }
@@ -2666,10 +2370,7 @@ fn blad_http_z_obiektu(py: Python<'_>, e: &Bound<'_, PyAny>) -> BladHttp {
             && !v.is_none()
             && let Ok(s) = v.str()
         {
-            naglowki.push((
-                "X-RateLimit-Remaining".to_owned(),
-                s.to_string_lossy().into_owned(),
-            ));
+            naglowki.push(("X-RateLimit-Remaining".to_owned(), s.to_string_lossy().into_owned()));
         }
         return BladHttp::Http { kod, naglowki };
     }
@@ -2705,12 +2406,7 @@ fn _blad_http<'py>(
 }
 
 #[pyfunction]
-fn zdalna_wersja(
-    py: Python<'_>,
-    r#ref: &str,
-    klucz: Option<&str>,
-    env: &Bound<'_, PyAny>,
-) -> PyResult<String> {
+fn zdalna_wersja(py: Python<'_>, r#ref: &str, klucz: Option<&str>, env: &Bound<'_, PyAny>) -> PyResult<String> {
     let env = slownik_py(env)?;
     z_kontekstem(py, |ctx| rdzen::zdalna_wersja(ctx, r#ref, klucz, &env))
 }
@@ -2724,9 +2420,7 @@ fn wyprzedza(
     env: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
     let env = slownik_py(env)?;
-    z_kontekstem(py, |ctx| {
-        rdzen::wyprzedza(ctx, obecna, cel, klucz, &env)
-    })
+    z_kontekstem(py, |ctx| rdzen::wyprzedza(ctx, obecna, cel, klucz, &env))
 }
 
 #[pyfunction]
@@ -2738,16 +2432,8 @@ fn nowe_zmiany<'py>(
     env: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyTuple>> {
     let env = slownik_py(env)?;
-    let (ile, zmiany, pelna) = z_kontekstem(py, |ctx| {
-        rdzen::nowe_zmiany(ctx, baza, cel, klucz, &env)
-    })?;
-    let lista = PyList::new(
-        py,
-        zmiany
-            .iter()
-            .map(|v| z_json(py, v))
-            .collect::<PyResult<Vec<_>>>()?,
-    )?;
+    let (ile, zmiany, pelna) = z_kontekstem(py, |ctx| rdzen::nowe_zmiany(ctx, baza, cel, klucz, &env))?;
+    let lista = PyList::new(py, zmiany.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)?;
     Ok(PyTuple::new(
         py,
         vec![
@@ -2770,11 +2456,8 @@ fn pobierz_kod<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    let mut log_fn = |tekst: &str| -> Result<(), BladAkt> {
-        log.call1((tekst,))
-            .map(|_| ())
-            .map_err(|e| wywolanie_z_pyerr(py, e))
-    };
+    let mut log_fn =
+        |tekst: &str| -> Result<(), BladAkt> { log.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e)) };
     let cel = z_kontekstem(py, |ctx| {
         rdzen::pobierz_kod(ctx, &u, sha, r#ref, klucz, &env, &mut log_fn)
     })?;
@@ -2790,14 +2473,9 @@ fn _pobierz_plik(
     log: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
     let cel = sciezka_z(cel)?;
-    let mut log_fn = |tekst: &str| -> Result<(), BladAkt> {
-        log.call1((tekst,))
-            .map(|_| ())
-            .map_err(|e| wywolanie_z_pyerr(py, e))
-    };
-    z_kontekstem(py, |ctx| {
-        rdzen::pobierz_plik(ctx, adres, &cel, klucz, &mut log_fn)
-    })
+    let mut log_fn =
+        |tekst: &str| -> Result<(), BladAkt> { log.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e)) };
+    z_kontekstem(py, |ctx| rdzen::pobierz_plik(ctx, adres, &cel, klucz, &mut log_fn))
 }
 
 #[pyfunction]
@@ -2814,10 +2492,7 @@ fn stan_panelu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'p
 
 #[pyfunction]
 #[pyo3(signature = (u, **pola))]
-fn zapisz_panel(
-    u: &Bound<'_, PyAny>,
-    pola: Option<&Bound<'_, PyDict>>,
-) -> PyResult<()> {
+fn zapisz_panel(u: &Bound<'_, PyAny>, pola: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
     let u = uklad_z(u)?;
     let mut mapa = Map::new();
     if let Some(d) = pola {
@@ -2837,12 +2512,7 @@ fn _stan_po_sprawdzeniu(u: &Bound<'_, PyAny>, aktualne: bool) -> PyResult<String
 }
 
 #[pyfunction]
-fn uzgodnij_wynik(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    obecna: &str,
-    r#ref: &str,
-) -> PyResult<()> {
+fn uzgodnij_wynik(py: Python<'_>, u: &Bound<'_, PyAny>, obecna: &str, r#ref: &str) -> PyResult<()> {
     let u = uklad_z(u)?;
     z_kontekstem(py, |ctx| rdzen::uzgodnij_wynik(ctx, &u, obecna, r#ref))
 }
@@ -2865,11 +2535,7 @@ fn stare_node_floty<'py>(
 }
 
 #[pyfunction]
-fn stare_archiwa<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    app: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
+fn stare_archiwa<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, app: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     sciezki_do_py(py, &rdzen::stare_archiwa(&u, &app))
@@ -2912,21 +2578,13 @@ fn miejsca_odwolan<'py>(
     let miejsca = rdzen::miejsca_odwolan(&u, &dom);
     let mut wynik = Vec::new();
     for (p, publiczne) in miejsca {
-        wynik.push(
-            PyTuple::new(
-                py,
-                vec![
-                    sciezka_py(py, &p)?,
-                    publiczne.into_pyobject(py)?.into_any(),
-                ],
-            )?
-            .into_any(),
-        );
+        wynik.push(PyTuple::new(py, vec![sciezka_py(py, &p)?, publiczne.into_pyobject(py)?.into_any()])?.into_any());
     }
     PyList::new(py, wynik)
 }
 
 #[pyfunction]
+#[pyo3(signature = (u, z, dom=None))]
 fn odwolania<'py>(
     py: Python<'py>,
     u: &Bound<'py, PyAny>,
@@ -2936,9 +2594,7 @@ fn odwolania<'py>(
     let u = uklad_z(u)?;
     let dom = sciezka_argument(dom)?;
     let mut z_a = PyZaplecze::nowy(z.clone().unbind());
-    let linie = z_kontekstem(py, |ctx| {
-        rdzen::odwolania(ctx, &u, &mut z_a, dom.as_deref())
-    })?;
+    let linie = z_kontekstem(py, |ctx| rdzen::odwolania(ctx, &u, &mut z_a, dom.as_deref()))?;
     linie_do_py(py, &linie)
 }
 
@@ -2968,11 +2624,7 @@ fn odwolanie_do<'py>(
 }
 
 #[pyfunction]
-fn rada_odwolania(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    k: &Bound<'_, PyAny>,
-) -> PyResult<String> {
+fn rada_odwolania(py: Python<'_>, u: &Bound<'_, PyAny>, k: &Bound<'_, PyAny>) -> PyResult<String> {
     let u = uklad_z(u)?;
     let k = sciezka_z(k)?;
     z_kontekstem(py, |ctx| rdzen::rada_odwolania(ctx, &u, &k))
@@ -2992,11 +2644,8 @@ fn sprzataj<'py>(
     let app = sciezka_argument(app)?;
     let dom = sciezka_argument(dom)?;
     let mut z_a = PyZaplecze::nowy(z.clone().unbind());
-    let mut log_fn = |tekst: &str| -> Result<(), BladAkt> {
-        log.call1((tekst,))
-            .map(|_| ())
-            .map_err(|e| wywolanie_z_pyerr(py, e))
-    };
+    let mut log_fn =
+        |tekst: &str| -> Result<(), BladAkt> { log.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e)) };
     let wynik = z_kontekstem(py, |ctx| {
         rdzen::sprzataj(ctx, &u, &mut z_a, &mut log_fn, app.as_deref(), dom.as_deref())
     })?;
@@ -3004,10 +2653,7 @@ fn sprzataj<'py>(
 }
 
 #[pyfunction]
-fn _json_z<'py>(
-    py: Python<'py>,
-    tekst: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _json_z<'py>(py: Python<'py>, tekst: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     match rdzen::json_z(tekst) {
         Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),
@@ -3021,10 +2667,7 @@ fn opis_liczby_zmian(n: i64, pelna: bool) -> String {
 }
 
 #[pyfunction]
-fn regresje(
-    przed: Option<&Bound<'_, PyAny>>,
-    po: Option<&Bound<'_, PyAny>>,
-) -> PyResult<(Vec<String>, Vec<String>)> {
+fn regresje(przed: Option<&Bound<'_, PyAny>>, po: Option<&Bound<'_, PyAny>>) -> PyResult<(Vec<String>, Vec<String>)> {
     let przed = match przed {
         Some(p) if !p.is_none() => Some(wartosc_py(p)?),
         _ => None,
@@ -3039,34 +2682,26 @@ fn regresje(
 fn pisz_py(py: Python<'_>, strumien: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
     let mut pisze = |t: &str| -> Result<(), BladAkt> {
         let builtins = py.import("builtins").map_err(|e| wywolanie_z_pyerr(py, e))?;
-        let print = builtins
-            .getattr("print")
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
+        let print = builtins.getattr("print").map_err(|e| wywolanie_z_pyerr(py, e))?;
         let kw = PyDict::new(py);
-        kw.set_item("file", strumien)
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
-        kw.set_item("flush", true)
-            .map_err(|e| wywolanie_z_pyerr(py, e))?;
+        kw.set_item("file", strumien).map_err(|e| wywolanie_z_pyerr(py, e))?;
+        kw.set_item("flush", true).map_err(|e| wywolanie_z_pyerr(py, e))?;
         match print.call((t,), Some(&kw)) {
             Ok(_) => Ok(()),
-            Err(e) if e.is_instance_of::<PyOSError>(py) => {
-                Err(BladAkt::Wywolanie(Wywolanie {
-                    typ: "OSError".to_owned(),
-                    tekst: e.to_string(),
-                    pobierania: false,
-                    oserror: true,
-                    archivum: false,
-                }))
-            }
-            Err(e) if e.is_instance_of::<PyValueError>(py) => {
-                Err(BladAkt::Wywolanie(Wywolanie {
-                    typ: "ValueError".to_owned(),
-                    tekst: e.to_string(),
-                    pobierania: false,
-                    oserror: false,
-                    archivum: false,
-                }))
-            }
+            Err(e) if e.is_instance_of::<PyOSError>(py) => Err(BladAkt::Wywolanie(Wywolanie {
+                typ: "OSError".to_owned(),
+                tekst: e.to_string(),
+                pobierania: false,
+                oserror: true,
+                archivum: false,
+            })),
+            Err(e) if e.is_instance_of::<PyValueError>(py) => Err(BladAkt::Wywolanie(Wywolanie {
+                typ: "ValueError".to_owned(),
+                tekst: e.to_string(),
+                pobierania: false,
+                oserror: false,
+                archivum: false,
+            })),
             Err(e) => Err(wywolanie_z_pyerr(py, e)),
         }
     };
@@ -3113,41 +2748,28 @@ fn _klucz_pracy(wpis: &str) -> String {
 }
 
 #[pyfunction]
-fn praca_poza_panelem<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
+fn praca_poza_panelem<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
     let wynik = z_kontekstem(py, |ctx| rdzen::praca_poza_panelem(ctx, &u))?;
     PyList::new(py, wynik.iter().map(String::as_str))
 }
 
 #[pyfunction]
-fn podagenci_w_toku<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
+fn podagenci_w_toku<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
     let wynik = z_kontekstem(py, |ctx| rdzen::podagenci_w_toku(ctx, &u))?;
     PyList::new(py, wynik.iter().map(String::as_str))
 }
 
 #[pyfunction]
-fn opcje_instalacji(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<(Vec<String>, bool)> {
+fn opcje_instalacji(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> PyResult<(Vec<String>, bool)> {
     let u = uklad_z(u)?;
     let mut ot_a = PyOtoczenie::nowy(ot.clone().unbind());
     z_kontekstem(py, |ctx| rdzen::opcje_instalacji(ctx, &u, &mut ot_a))
 }
 
 #[pyfunction]
-fn _katalogi_w<'py>(
-    py: Python<'py>,
-    katalog: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyList>> {
+fn _katalogi_w<'py>(py: Python<'py>, katalog: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let katalog = sciezka_z(katalog)?;
     sciezki_do_py(py, &rdzen::katalogi_w(&katalog))
 }
@@ -3165,9 +2787,7 @@ fn _przez_stala<'py>(
         .into_iter()
         .filter_map(|x| x.parse::<i32>().ok())
         .collect();
-    let wynik = z_kontekstem(py, |ctx| {
-        rdzen::przez_stala(ctx, &link, &lista, &pomin)
-    })?;
+    let wynik = z_kontekstem(py, |ctx| rdzen::przez_stala(ctx, &link, &lista, &pomin))?;
     procesy_do_py(py, &wynik)
 }
 
@@ -3179,10 +2799,7 @@ fn _sciezki_w<'py>(py: Python<'py>, dane: &Bound<'py, PyAny>) -> PyResult<Bound<
 }
 
 #[pyfunction]
-fn _w_uzyciu(
-    k: &Bound<'_, PyAny>,
-    zostaja: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _w_uzyciu(k: &Bound<'_, PyAny>, zostaja: &Bound<'_, PyAny>) -> PyResult<bool> {
     let k = sciezka_z(k)?;
     let zostaja: HashSet<String> = lista_stringow(zostaja)?.into_iter().collect();
     Ok(rdzen::w_uzyciu(&k, &zostaja))
@@ -3197,8 +2814,7 @@ fn _pomin_kopii<'py>(
     let mut wynik: Vec<String> = lista_stringow(nazwy)?
         .into_iter()
         .filter(|n| {
-            matches!(n.as_str(), ".git" | "__pycache__" | ".pytest_cache" | "node_modules")
-                || n.ends_with(".pyc")
+            matches!(n.as_str(), ".git" | "__pycache__" | ".pytest_cache" | "node_modules") || n.ends_with(".pyc")
         })
         .collect();
     wynik.sort();
@@ -3288,11 +2904,7 @@ fn argv_w_tle<'py>(
 }
 
 #[pyfunction]
-fn zlec_aktualizacje(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    ot: &Bound<'_, PyAny>,
-) -> PyResult<Option<i32>> {
+fn zlec_aktualizacje(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
     let u = uklad_z(u)?;
     let mut ot_a = PyOtoczenie::nowy(ot.clone().unbind());
     z_kontekstem(py, |ctx| rdzen::zlec_aktualizacje(ctx, &u, &mut ot_a))
@@ -3306,27 +2918,16 @@ fn _liczba(wartosc: &Bound<'_, PyAny>) -> PyResult<f64> {
 
 #[pyfunction]
 #[pyo3(signature = (u, teraz=None))]
-fn przerwana_aktualizacja(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    teraz: Option<f64>,
-) -> PyResult<bool> {
+fn przerwana_aktualizacja(py: Python<'_>, u: &Bound<'_, PyAny>, teraz: Option<f64>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     z_kontekstem(py, |ctx| rdzen::przerwana_aktualizacja(ctx, &u, teraz))
 }
 
 #[pyfunction]
 #[pyo3(signature = (u, co_ile, teraz_wall=None))]
-fn pierwsze_sprawdzenie(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    co_ile: f64,
-    teraz_wall: Option<f64>,
-) -> PyResult<f64> {
+fn pierwsze_sprawdzenie(py: Python<'_>, u: &Bound<'_, PyAny>, co_ile: f64, teraz_wall: Option<f64>) -> PyResult<f64> {
     let u = uklad_z(u)?;
-    z_kontekstem(py, |ctx| {
-        rdzen::pierwsze_sprawdzenie(ctx, &u, co_ile, teraz_wall)
-    })
+    z_kontekstem(py, |ctx| rdzen::pierwsze_sprawdzenie(ctx, &u, co_ile, teraz_wall))
 }
 
 fn aktualizuj_rdzen(
@@ -3421,11 +3022,7 @@ fn aktualizuj<'py>(
         po_kartach,
     )?;
     let raport_py = z_json(py, &raport)?;
-    Ok(PyTuple::new(
-        py,
-        vec![kod.into_pyobject(py)?.into_any(), raport_py],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, vec![kod.into_pyobject(py)?.into_any(), raport_py])?.into_any())
 }
 
 #[pyfunction]
@@ -3454,10 +3051,9 @@ fn handler_sygnalu(py: Python<'_>) -> PyResult<Py<PyAny>> {
         return Ok(h.clone_ref(py));
     }
     let globals = PyDict::new(py);
-    py.import("builtins")?.getattr("exec")?.call1((
-        "def _koniec(*_):\n    raise KeyboardInterrupt\n",
-        globals.clone(),
-    ))?;
+    py.import("builtins")?
+        .getattr("exec")?
+        .call1(("def _koniec(*_):\n    raise KeyboardInterrupt\n", globals.clone()))?;
     let h = globals
         .get_item("_koniec")?
         .ok_or_else(|| PyRuntimeError::new_err("brak _koniec"))?
@@ -3492,10 +3088,7 @@ impl SygnalyKonca {
             let numer = numer_obj.extract::<i32>()?;
             match signal.call_method1("signal", (numer, handler.bind(py).clone())) {
                 Ok(prev) => self.poprzednie.push((numer, prev.unbind())),
-                Err(e)
-                    if e.is_instance_of::<PyOSError>(py)
-                        || e.is_instance_of::<PyValueError>(py) =>
-                {
+                Err(e) if e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyValueError>(py) => {
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -3554,9 +3147,7 @@ fn pomocnik_rdzen(
     let mut log_fn = |tekst: &str| -> Result<(), BladAkt> {
         Python::attach(|py| {
             let f = log_obj2.bind(py);
-            f.call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
+            f.call1((tekst,)).map(|_| ()).map_err(|e| wywolanie_z_pyerr(py, e))
         })
     };
     let mut d = KontekstPy {
@@ -3657,25 +3248,14 @@ fn polecenie(
         modul_attr(py, "_wypisz")?
     };
     let (kod, raport) = aktualizuj_rdzen(
-        py,
-        u,
-        ot_obj,
-        z_obj,
-        log_obj,
-        magazyn,
-        r#ref,
-        sprawdz,
-        mimo_kart,
-        po_kartach,
+        py, u, ot_obj, z_obj, log_obj, magazyn, r#ref, sprawdz, mimo_kart, po_kartach,
     )?;
     if json {
         let raport_py = z_json(py, &raport)?;
         let kw = PyDict::new(py);
         kw.set_item("ensure_ascii", false)?;
         kw.set_item("indent", 2)?;
-        let tekst = py
-            .import("json")?
-            .call_method("dumps", (raport_py,), Some(&kw))?;
+        let tekst = py.import("json")?.call_method("dumps", (raport_py,), Some(&kw))?;
         let wypisz = modul_attr(py, "_wypisz")?;
         wypisz.bind(py).call1((tekst,))?;
     }
@@ -3788,10 +3368,19 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ZAMEK", rdzen::ZAMEK)?;
     m.add("LOG", rdzen::LOG)?;
     m.add("LOG_PANELU", rdzen::LOG_PANELU)?;
-    m.add("STAN_PANELU", Path::new(rdzen::STAN_PANELU[0]).join(rdzen::STAN_PANELU[1]))?;
-    m.add("PROSBA_PANELU", Path::new(rdzen::PROSBA_PANELU[0]).join(rdzen::PROSBA_PANELU[1]))?;
+    m.add(
+        "STAN_PANELU",
+        Path::new(rdzen::STAN_PANELU[0]).join(rdzen::STAN_PANELU[1]),
+    )?;
+    m.add(
+        "PROSBA_PANELU",
+        Path::new(rdzen::PROSBA_PANELU[0]).join(rdzen::PROSBA_PANELU[1]),
+    )?;
     m.add("MAGAZYN", rdzen::MAGAZYN)?;
-    m.add("PLIK_KLUCZA", Path::new(rdzen::PLIK_KLUCZA[0]).join(rdzen::PLIK_KLUCZA[1]))?;
+    m.add(
+        "PLIK_KLUCZA",
+        Path::new(rdzen::PLIK_KLUCZA[0]).join(rdzen::PLIK_KLUCZA[1]),
+    )?;
     m.add("CZAS_INSTALATORA", rdzen::CZAS_INSTALATORA)?;
     m.add("CZAS_DOCTORA", rdzen::CZAS_DOCTORA)?;
     m.add("CZAS_RDZENIA", rdzen::CZAS_RDZENIA)?;
@@ -3819,17 +3408,17 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_GRANICA", rdzen::GRANICA)?;
     let re = py.import("re")?;
     m.add("_SHA", re.call_method1("compile", (r"[0-9a-f]{40}",))?)?;
-    m.add("_REF", re.call_method1("compile", (r"[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}",))?)?;
-    m.add("_RESZTKI", re.call_method1("compile", (r"\.(?:new|stary-\d+|usun-\d+)$",))?)?;
+    m.add(
+        "_REF",
+        re.call_method1("compile", (r"[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}",))?,
+    )?;
+    m.add(
+        "_RESZTKI",
+        re.call_method1("compile", (r"\.(?:new|stary-\d+|usun-\d+)$",))?,
+    )?;
     m.add(
         "KONIEC_PODAGENTA",
-        re.call_method1(
-            "compile",
-            (
-                r"^\S+ final\s*\|\s*(?:end )?status=\w+",
-                re.getattr("M")?,
-            ),
-        )?,
+        re.call_method1("compile", (r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.getattr("M")?))?,
     )?;
     m.add(
         "_NIE_CZYTAJ",
@@ -3954,11 +3543,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let _ = ORYG_JEDNOSTKA.set(py, m.getattr("w_jednostce_jarva")?.unbind());
     let _ = ORYG_SPRAWDZ.set(py, m.getattr("sprawdz_dla_panelu")?.unbind());
     let builtins = py.import("builtins")?;
-    let kod = builtins.getattr("compile")?.call1((
-        ZRODLO_AKTUALIZACJA,
-        "<jarvo_rdzen.aktualizacja>",
-        "exec",
-    ))?;
+    let kod = builtins
+        .getattr("compile")?
+        .call1((ZRODLO_AKTUALIZACJA, "<jarvo_rdzen.aktualizacja>", "exec"))?;
     builtins.getattr("exec")?.call1((kod, m.dict()))?;
     let klasa = m.getattr("_Aktualizacja")?.cast_into::<PyType>()?;
     let _ = ORYG_DOCTOR_PO.set(py, klasa.getattr("_doctor_po")?.unbind());
