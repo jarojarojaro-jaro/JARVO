@@ -13,7 +13,7 @@ mod hq_czytnik_omp;
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = "0.4"
 
 ## rust/jarvo-rdzen/Cargo.toml
 chrono.workspace = true
