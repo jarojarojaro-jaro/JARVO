@@ -692,6 +692,68 @@ struct RozmowyPy {
     watek_py: i64,
 }
 
+fn kursor_z_py(py: Python<'_>, przed: &Bound<'_, PyAny>) -> PyResult<(f64, String, i64)> {
+    let (ts_obj, id_obj, strefa_obj) = if let Ok(s) = przed.cast::<PyString>() {
+        let tekst = s.to_string_lossy().into_owned();
+        let strefa_t = tekst.starts_with("p:");
+        let reszta = if strefa_t { &tekst[2..] } else { tekst.as_str() };
+        let czesci: Vec<&str> = reszta.split(':').collect();
+        if czesci.len() != 2 {
+            return Err(PyValueError::new_err("zły kursor listy"));
+        }
+        let float = py.import("builtins")?.getattr("float")?;
+        let str_ = py.import("builtins")?.getattr("str")?;
+        let ts = float.call1((czesci[0],))?;
+        let id_ = str_.call1((czesci[1],))?;
+        let strefa = if strefa_t { 1i64 } else { 0i64 };
+        (ts, id_, Some(strefa.into_pyobject(py)?.into_any()))
+    } else {
+        let len = przed.len()?;
+        if len != 2 && len != 3 {
+            return Err(PyValueError::new_err("zły kursor listy"));
+        }
+        let float = py.import("builtins")?.getattr("float")?;
+        let str_ = py.import("builtins")?.getattr("str")?;
+        let ts = float.call1((przed.get_item(0)?,))?;
+        let id_ = str_.call1((przed.get_item(1)?,))?;
+        let strefa = if len == 3 { Some(przed.get_item(2)?) } else { None };
+        (ts, id_, strefa)
+    };
+    let ts_f = ts_obj.extract::<f64>()?;
+    let id_s = id_obj.extract::<String>()?;
+    let strefa = match strefa_obj {
+        Some(v) => int_py(py, &v)?,
+        None => 0,
+    };
+    rdzen::kursor_zweryfikuj(ts_f, id_s, strefa).map_err(|b| BladWywolania::from(b).0)
+}
+
+fn wersja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::WersjaDanych>> {
+    if obj.is_none() {
+        return Ok(None);
+    }
+    let (dev, ino, id, dv, zapisy) = obj.extract::<(i64, i64, i64, i64, i64)>()?;
+    Ok(Some(rdzen::WersjaDanych {
+        dev,
+        ino,
+        id: id as u64,
+        dv,
+        zapisy: zapisy as u64,
+    }))
+}
+
+fn domyslny_obiekt<'py>(py: Python<'py>, domyslna: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    if domyslna.is_none() {
+        Ok(py.None().into_bound(py))
+    } else if domyslna.cast::<PyList>().is_ok() {
+        Ok(PyList::empty(py).into_any())
+    } else if domyslna.cast::<PyDict>().is_ok() {
+        Ok(PyDict::new(py).into_any())
+    } else {
+        domyslna.get_type().call0().map(|v| v.into_any())
+    }
+}
+
 #[pymethods]
 impl RozmowyPy {
     #[new]
@@ -843,8 +905,10 @@ impl RozmowyPy {
             return Ok(None);
         }
         let mapa = slownik_z_obj(row)?;
-        let wynik = rdzen::watek_z_mapy(&mapa);
-        Ok(Some(mapa_do_py(py, &wynik)?.into_any()))
+        match rdzen::watek_z_mapy(&mapa) {
+            Some(wynik) => Ok(Some(mapa_do_py(py, &wynik)?.into_any())),
+            None => Ok(None),
+        }
     }
 
     #[pyo3(signature = (
@@ -932,10 +996,10 @@ impl RozmowyPy {
         })?;
         let lista = lista_map_do_py(py, &watki)?;
         let dalej_py: Bound<'py, PyAny> = match dalej {
-            Some((ts, id_, strefa)) => PyTuple::new(py, (ts, id_, strefa))?.into_any(),
+            Some((ts, id_, strefa)) => (ts, id_, strefa).into_pyobject(py)?.into_any(),
             None => py.None().into_bound(py),
         };
-        Ok(PyTuple::new(py, (lista, dalej_py))?.into_any())
+        Ok((lista, dalej_py).into_pyobject(py)?.into_any())
     }
 
     #[pyo3(signature = (wid, **pola))]
@@ -1233,7 +1297,7 @@ impl RozmowyPy {
         })
     }
 
-    fn watek_sesji<'py>(slf: &Bound<'py, Self>, agent: &str, sesja_id: &str) -> PyResult<Option<(String, String)>> {
+    fn watek_sesji(slf: &Bound<'_, Self>, agent: &str, sesja_id: &str) -> PyResult<Option<(String, String)>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         z_odczyt_py(py, slf, |_k, baza| rdzen.watek_sesji(baza, agent, sesja_id))
@@ -1279,72 +1343,7 @@ impl RozmowyPy {
         })?;
         lista_map_do_py(py, &lista)
     }
-}
 
-fn kursor_z_py(py: Python<'_>, przed: &Bound<'_, PyAny>) -> PyResult<(f64, String, i64)> {
-    let (ts_obj, id_obj, strefa_obj) = if let Ok(s) = przed.cast::<PyString>() {
-        let tekst = s.to_string_lossy().into_owned();
-        let strefa_t = tekst.starts_with("p:");
-        let reszta = if strefa_t { &tekst[2..] } else { tekst.as_str() };
-        let czesci: Vec<&str> = reszta.split(':').collect();
-        if czesci.len() != 2 {
-            return Err(PyValueError::new_err("zły kursor listy"));
-        }
-        let float = py.import("builtins")?.getattr("float")?;
-        let str_ = py.import("builtins")?.getattr("str")?;
-        let ts = float.call1((czesci[0],))?;
-        let id_ = str_.call1((czesci[1],))?;
-        let strefa = if strefa_t { 1i64 } else { 0i64 };
-        (ts, id_, Some(strefa.into_pyobject(py)?.into_any()))
-    } else {
-        let len = przed.len()?;
-        if len != 2 && len != 3 {
-            return Err(PyValueError::new_err("zły kursor listy"));
-        }
-        let float = py.import("builtins")?.getattr("float")?;
-        let str_ = py.import("builtins")?.getattr("str")?;
-        let ts = float.call1((przed.get_item(0)?,))?;
-        let id_ = str_.call1((przed.get_item(1)?,))?;
-        let strefa = if len == 3 { Some(przed.get_item(2)?) } else { None };
-        (ts, id_, strefa)
-    };
-    let ts_f = ts_obj.extract::<f64>()?;
-    let id_s = id_obj.extract::<String>()?;
-    let strefa = match strefa_obj {
-        Some(v) => int_py(py, &v)?,
-        None => 0,
-    };
-    rdzen::kursor_zweryfikuj(ts_f, id_s, strefa).map_err(|b| BladWywolania::from(b).0)
-}
-
-fn wersja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::WersjaDanych>> {
-    if obj.is_none() {
-        return Ok(None);
-    }
-    let (dev, ino, id, dv, zapisy) = obj.extract::<(i64, i64, i64, i64, i64)>()?;
-    Ok(Some(rdzen::WersjaDanych {
-        dev,
-        ino,
-        id: id as u64,
-        dv,
-        zapisy: zapisy as u64,
-    }))
-}
-
-fn domyslny_obiekt<'py>(py: Python<'py>, domyslna: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    if domyslna.is_none() {
-        Ok(py.None().into_bound(py))
-    } else if domyslna.cast::<PyList>().is_ok() {
-        Ok(PyList::empty(py).into_any())
-    } else if domyslna.cast::<PyDict>().is_ok() {
-        Ok(PyDict::new(py).into_any())
-    } else {
-        domyslna.get_type().call0().map(|v| v.into_any())
-    }
-}
-
-#[pymethods]
-impl RozmowyPy {
     #[pyo3(signature = (
         wid,
         *,
@@ -1453,7 +1452,7 @@ impl RozmowyPy {
                     kw.set_item("at", at)?;
                     kw.set_item("dane", mapa_do_py(py, dane)?)?;
                     let wpis = slf_ref.call_method("dodaj_wpis", (PyString::new(py, wid),), Some(&kw))?;
-                    slownik_z_obj(&wpis)
+                    Ok(slownik_z_obj(&wpis)?)
                 },
                 |_k, wid, at, plus, podglad| -> Result<Option<Map<String, Value>>, BladWywolania> {
                     let kw = PyDict::new(py);
@@ -1759,11 +1758,7 @@ impl RozmowyPy {
     }
 
     #[pyo3(signature = (klucz, domyslna=None))]
-    fn meta<'py>(
-        slf: &Bound<'py, Self>,
-        klucz: &str,
-        domyslna: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Option<String>> {
+    fn meta(slf: &Bound<'_, Self>, klucz: &str, domyslna: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let dom = match domyslna {
@@ -1952,11 +1947,11 @@ fn nowe_id(py: Python<'_>, prefiks: &Bound<'_, PyAny>, teraz: &Bound<'_, PyAny>)
 /// `tytul_z_tresci`: tytuł z pierwszej wiadomości.
 #[pyfunction]
 #[pyo3(signature = (tresc, *, obrazy=0, at=None, maks=60))]
-fn tytul_z_tresci<'py>(
-    py: Python<'py>,
-    tresc: &Bound<'py, PyAny>,
+fn tytul_z_tresci(
+    py: Python<'_>,
+    tresc: &Bound<'_, PyAny>,
     obrazy: i64,
-    at: Option<&Bound<'py, PyAny>>,
+    at: Option<&Bound<'_, PyAny>>,
     maks: i64,
 ) -> PyResult<String> {
     let tresc_s = str_or_pusty(tresc)?;
@@ -1995,7 +1990,7 @@ fn _json(v: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
 
 /// `_z_json(raw, domyslna)`: JSON z tekstu, inaczej domyślna wartość.
 #[pyfunction]
-fn _z_json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>, domyslna: &Bound<'py, PyAny>) -> PyResult<Py<PyAny>> {
+fn _z_json(py: Python<'_>, raw: &Bound<'_, PyAny>, domyslna: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let domyslna_py = || domyslny_obiekt(py, domyslna);
     if raw.is_none() {
         return Ok(domyslna_py()?.unbind());
@@ -2026,7 +2021,7 @@ fn _z_json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>, domyslna: &Bound<'py, 
 
 /// `_wiersz(tabela, row)`: wiersz jako słownik z dekodowaniem JSON i bool.
 #[pyfunction]
-fn _wiersz<'py>(py: Python<'py>, tabela: &str, row: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
+fn _wiersz(py: Python<'_>, tabela: &str, row: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
     let Some(row) = row else {
         return Ok(None);
     };
