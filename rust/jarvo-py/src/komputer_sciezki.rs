@@ -16,13 +16,13 @@ pub const OPIS: &str = "Ścieżki Komputera Jarva: zapamiętane przepływy na st
                         docs/KOMPUTER.md §7); logika w jarvo-rdzen (rust/jarvo-rdzen/src/komputer_sciezki.rs).";
 
 pyo3::create_exception!(
-    jarvo.jarvo_rdzen.computer_sciezki,
+    jarvo.jarvo_rdzen.komputer_sciezki,
     BladSciezki,
     PyValueError,
     "Błąd ścieżki Komputera (komunikat po polsku)."
 );
 pyo3::create_exception!(
-    jarvo.jarvo_rdzen.computer_sciezki,
+    jarvo.jarvo_rdzen.komputer_sciezki,
     BrakParametru,
     BladSciezki,
     "Brak wartości parametru w kroku ścieżki."
@@ -197,7 +197,7 @@ fn przygotuj_generator_napisow(py: Python<'_>) -> PyResult<()> {
     let builtins = py.import("builtins")?;
     let kod = builtins.getattr("compile")?.call1((
         "def _generator_napisow(wartosci):\n    yield from wartosci\n",
-        "<jarvo_rdzen.computer_sciezki>",
+        "<jarvo_rdzen.komputer_sciezki>",
         "exec",
     ))?;
     let lokalne = PyDict::new(py);
@@ -670,7 +670,7 @@ fn dodaj_brak_parametru(py: Python<'_>) -> PyResult<()> {
     let builtins = py.import("builtins")?;
     let kod = builtins.getattr("compile")?.call1((
         "def __init__(self, nazwa, tajny):\n    ValueError.__init__(self, nazwa)\n    self.nazwa, self.tajny = nazwa, tajny\n",
-        "<jarvo_rdzen.computer_sciezki>",
+        "<jarvo_rdzen.komputer_sciezki>",
         "exec",
     ))?;
     let lokalne = PyDict::new(py);

@@ -625,13 +625,11 @@ pub fn wczytaj(p: Option<&Path>) -> Result<Map<String, Value>, BladSciezki> {
 
 fn zajmij_zamek(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<MutexGuard<'static, ()>, BladSciezki> {
     loop {
+        przerwanie().map_err(|e| BladSciezki::Blad(Blad::bez_sciezki(e)))?;
         match LOCK.try_lock() {
             Ok(guard) => return Ok(guard),
             Err(TryLockError::Poisoned(poison)) => return Ok(poison.into_inner()),
-            Err(TryLockError::WouldBlock) => {
-                przerwanie().map_err(|e| BladSciezki::Blad(Blad::bez_sciezki(e)))?;
-                thread::sleep(Duration::from_millis(5));
-            }
+            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(5)),
         }
     }
 }

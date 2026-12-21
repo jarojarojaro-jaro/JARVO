@@ -10,7 +10,7 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("komputer", "plu
     _app = str(_Path(__file__).resolve().parents[2])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen.computer_sciezki import (  # noqa: F401
+from jarvo.jarvo_rdzen.komputer_sciezki import (  # noqa: F401
     ALIASY, BANER, BANER_SLOWA, BrakParametru, BladSciezki, CZAS_CELU, CZAS_OPCJI, CZAS_PO, DLUGI_TOKEN, MAKS_KROKOW,
     MAKS_NAGRANIE, MAKS_PACZKA, MAKS_SCIEZEK, NAZWA, NAZWA_PARAMU, NUMERY, OBCE, PARAMY_TAJNE, PLIK, POLE_HASLA,
     POLE_TAJNE, PONOWIENIA, PRZERWA_PONOWIENIA, ROLE_TAJNE, SEKRET_TEKST, WERSJA, ZNACZNIK, Any, Callable, Dict, List,
