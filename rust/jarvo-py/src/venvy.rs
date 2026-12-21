@@ -1,15 +1,12 @@
 //! Wiązanie `jarvo.venvy`: środowiska Pythona narzędzi z locków z sumami (jarvo-rdzen `venvy`).
 
-use std::io;
-
 use jarvo_rdzen::venvy as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyTuple};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, slownik_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Venvy Jarva z locków z sumami (docs/NATYWNIE.md: c3 krok 6, P01, P03, I31, E10, V01): \
                         budowa venv z uv, sprawdzanie sum locka, wpisy narzedzia.json, miejsce i sprzątanie \
@@ -22,70 +19,6 @@ pyo3::create_exception!(
     "Venv się nie zbudował (komunikat po polsku z radą, bez sekretów)."
 );
 
-/// Klucz słownika jako napis (`str(k)` dla kluczy spoza napisów).
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty
-/// (np. `pathlib.Path`) jako `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
-/// Słownik Pythona (albo to, co przyjmie `dict(x)`) jako wartość JSON.
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
-}
-
-/// Argument `argv` jako lista napisów (`str(a)` dla każdego elementu).
 fn argumenty(argv: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let mut wynik = Vec::new();
     for element in argv.try_iter()? {
@@ -104,24 +37,14 @@ fn pary_env(env: &Bound<'_, PyAny>) -> PyResult<rdzen::Env> {
     };
     let mut wynik = Vec::new();
     for (k, v) in d.iter() {
-        wynik.push((klucz_py(&k)?, klucz_py(&v)?));
+        wynik.push((
+            k.str()?.to_string_lossy().into_owned(),
+            v.str()?.to_string_lossy().into_owned(),
+        ));
     }
     Ok(wynik)
 }
 
-/// Zamienia błąd `check_signals` na `io::Error` dla rdzenia i zapamiętuje wyjątek Pythona (Ctrl+C).
-fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
-    move || {
-        Python::attach(|py| py.check_signals()).map_err(|e| {
-            if zapamietany.is_none() {
-                *zapamietany = Some(e);
-            }
-            io::Error::from(io::ErrorKind::Interrupted)
-        })
-    }
-}
-
-/// Domyślne `log` (Pythonowe `print`).
 fn druk() -> Py<PyAny> {
     Python::attach(|py| {
         py.import("builtins")
