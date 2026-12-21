@@ -3875,10 +3875,7 @@ mod testy {
             (KluczJson::Calkowita("10".to_owned()), Json::Calkowita("1".to_owned())),
             (KluczJson::Calkowita("2".to_owned()), Json::Calkowita("2".to_owned())),
         ]);
-        assert_eq!(
-            json_dumps(&liczby, None, true).unwrap(),
-            "{\"2\": 2, \"10\": 1}"
-        );
+        assert_eq!(json_dumps(&liczby, None, true).unwrap(), "{\"2\": 2, \"10\": 1}");
         let mieszane_klucze = Json::Slownik(vec![
             (KluczJson::Calkowita("1".to_owned()), Json::Calkowita("1".to_owned())),
             (KluczJson::Napis("1".to_owned()), Json::Calkowita("2".to_owned())),
@@ -5112,10 +5109,7 @@ mod testy {
         odpowiedz(&mut a, 0, "Version 37.0.1-1");
         odpowiedz(&mut a, 0, "");
         a.lista_urzadzen_wynik = Some((Vec::new(), Some(String::new())));
-        assert_eq!(
-            polecenie_on(&mut a, &u, &ArgOn::default(), &mut || Ok(())).unwrap(),
-            0
-        );
+        assert_eq!(polecenie_on(&mut a, &u, &ArgOn::default(), &mut || Ok(())).unwrap(), 0);
         assert!(!a.stderr.contains("BŁĄD: adb devices"));
         assert_eq!(stan_androida(&u)["wlaczony"], json!(true));
     }
