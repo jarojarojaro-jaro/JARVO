@@ -462,10 +462,7 @@ pub fn _strumien<E: From<Blad>>(
         }
         Ok(())
     };
-    let env_map: hermes::EnvMap = env
-        .iter()
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-        .collect();
+    let env_map: hermes::EnvMap = env.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
     let przemilcz: Option<hermes::PrzemilczFn<'_, Blad>> = None;
     let wynik = hermes::strumien_z_predykatem::<Blad>(
         argv,
@@ -1409,7 +1406,6 @@ mod testy {
 
     struct FlotyTest {
         app_domyslny: PathBuf,
-        env: Vec<(String, String)>,
         lekki: Value,
     }
 
@@ -2232,13 +2228,16 @@ mod testy {
             "#!/bin/sh\necho 'blad 1'\necho 'blad 2'\necho 'blad 3'\necho 'blad 4'\nexit 2\n",
         );
         let blad = opcje_buildu::<Blad>(&zly, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap_err();
-        assert!(matches!(
-            &blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Flota,
-                tekst
-            } if tekst == "build.py --help: kod 2: blad 2 / blad 3 / blad 4"
-        ));
+        assert!(
+            matches!(
+                &blad,
+                Blad::Komunikat {
+                    rodzaj: Rodzaj::Flota,
+                    tekst
+                } if tekst == "build.py --help: kod 2: blad 2 / blad 3 / blad 4"
+            ),
+            "nieoczekiwany błąd: {blad:?}"
+        );
         let nie_ma = t.sciezka().join("nie-ma-python");
         let blad = opcje_buildu::<Blad>(&nie_ma, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap_err();
         assert!(blad.to_string().starts_with("build.py --help: "));
@@ -2340,7 +2339,6 @@ mod testy {
         ]);
         let mut z = FlotyTest {
             app_domyslny: app.clone(),
-            env: env.clone(),
             lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
         };
         let opcje = OpcjeFloty::default();
@@ -2391,7 +2389,6 @@ mod testy {
         };
         let mut z2 = FlotyTest {
             app_domyslny: app.clone(),
-            env: env.clone(),
             lekki: json!({"zmieniony": true, "profil": "jarvo-lekki"}),
         };
         let mut logi2 = Vec::new();
@@ -2410,7 +2407,6 @@ mod testy {
         let env_bez = pary(&[("PATH", path.as_str()), ("ATRAPA_BEZ", "0")]);
         let mut z3 = FlotyTest {
             app_domyslny: app.clone(),
-            env: env_bez.clone(),
             lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
         };
         let mut logi3 = Vec::new();
@@ -2453,7 +2449,6 @@ mod testy {
         let env = pary(&[("PATH", path.as_str()), ("ATRAPA_KOD_BUILDU", "3")]);
         let mut z = FlotyTest {
             app_domyslny: app,
-            env: env.clone(),
             lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
         };
         let mut log = |_t: &str| -> Result<(), Blad> { Ok(()) };
@@ -2466,7 +2461,6 @@ mod testy {
         let u2 = uklad(&t2, "j");
         let mut z2 = FlotyTest {
             app_domyslny: t2.sciezka().join("app"),
-            env: Vec::new(),
             lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
         };
         let mut log2 = |_t: &str| -> Result<(), Blad> { Ok(()) };
