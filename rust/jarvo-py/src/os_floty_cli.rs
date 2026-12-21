@@ -4,20 +4,25 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::os_floty_cli as rdzen;
 use jarvo_rdzen::os_floty_cli::{
-    ArgumentyFlota, ArgumentyStop, Kod, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
+    ArgumentyFlota, ArgumentyStop, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
 };
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyTuple};
+use serde_json::Value;
 
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "`jarvo flota os`: oś zadań floty z `<dane>/jarvo/state/os-floty.db` (docs/HQ.md „Oś floty”), \
                         tylko do odczytu, i `jarvo flota stop`; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/os_floty_cli.rs).";
 
-/// Domyślny `uruchom` (Pythonowe `subprocess.run`).
+impl From<PyErr> for BladWywolania {
+    fn from(blad: PyErr) -> Self {
+        BladWywolania(blad)
+    }
+}
+
 fn domyslny_uruchom() -> Py<PyAny> {
     Python::attach(|py| match py.import("subprocess").and_then(|m| m.getattr("run")) {
         Ok(f) => f.unbind(),
@@ -25,108 +30,25 @@ fn domyslny_uruchom() -> Py<PyAny> {
     })
 }
 
-/// Klucz słownika jako napis (`str(k)` dla kluczy spoza napisów).
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty jako
-/// `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
-/// Słownik (albo to, co przyjmie `dict(x)`) jako wartość JSON.
-fn wartosc_slownika(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
-}
-
-/// Atrybut z `jarvo.os_floty_cli` (podmiany w testach), inaczej z podmodułu natywnego.
 fn wartosc_modulu<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
     let modules = py.import("sys")?.getattr("modules")?;
-    let modul = modules.call_method1("get", ("jarvo.os_floty_cli",))?;
-    if !modul.is_none() {
-        return modul.getattr(nazwa);
-    }
-    let modul = modules.call_method1("get", ("jarvo.jarvo_rdzen.os_floty_cli",))?;
-    if !modul.is_none() {
-        return modul.getattr(nazwa);
+    for nazwa_modulu in ["jarvo.os_floty_cli", "jarvo.jarvo_rdzen.os_floty_cli"] {
+        let modul = modules.call_method1("get", (nazwa_modulu,))?;
+        if !modul.is_none() {
+            return modul.getattr(nazwa);
+        }
     }
     Err(PyAttributeError::new_err(format!(
         "brak modułu jarvo.os_floty_cli ({nazwa})"
     )))
 }
 
-fn stany_py(py: Python<'_>) -> PyResult<Value> {
-    let stany = wartosc_modulu(py, "STANY")?;
-    wartosc_py(&stany)
-}
-
-fn plik_bazy_py(u: &Bound<'_, PyAny>) -> PyResult<PathBuf> {
-    let jarvo_dane = u.getattr("jarvo_dane")?;
-    let jarvo_dane = sciezka_z(&jarvo_dane)?;
-    Ok(rdzen::plik_bazy(&jarvo_dane))
-}
-
-fn strftime_py(py: Python<'_>, format: &str, ts: Option<&Value>) -> PyResult<String> {
-    let time = py.import("time")?;
-    let tekst = match ts {
-        None => time.getattr("strftime")?.call1((format,))?,
-        Some(v) => {
-            let obj = z_json(py, v)?;
-            let liczba = py.import("builtins")?.getattr("float")?.call1((obj,))?;
-            let lokalny = time.getattr("localtime")?.call1((liczba,))?;
-            time.getattr("strftime")?.call1((format, lokalny))?
-        }
-    };
-    tekst.extract::<String>()
+fn oczekiwany(py: Python<'_>, blad: &PyErr) -> bool {
+    blad.is_instance_of::<PyOSError>(py)
+        || py
+            .import("subprocess")
+            .and_then(|m| m.getattr("TimeoutExpired"))
+            .is_ok_and(|typ| blad.is_instance(py, &typ))
 }
 
 struct ZegarPy<'py> {
@@ -134,26 +56,19 @@ struct ZegarPy<'py> {
 }
 
 impl Zegar<BladWywolania> for ZegarPy<'_> {
-    fn strftime(&mut self, format: &str, ts: Option<&Value>) -> Result<String, BladWywolania> {
-        strftime_py(self.py, format, ts).map_err(BladWywolania)
+    fn strftime(&mut self, format: &str, ts: Option<f64>) -> Result<String, BladWywolania> {
+        let time = self.py.import("time")?;
+        let f = time.getattr("strftime")?;
+        let wynik = match ts {
+            Some(t) => f.call1((format, time.getattr("localtime")?.call1((t,))?))?,
+            None => f.call1((format,))?,
+        };
+        Ok(wynik.extract()?)
     }
 
     fn monotonic(&mut self) -> Result<f64, BladWywolania> {
-        self.py
-            .import("time")
-            .and_then(|m| m.getattr("monotonic"))
-            .and_then(|f| f.call0())
-            .and_then(|w| w.extract::<f64>())
-            .map_err(BladWywolania)
+        Ok(self.py.import("time")?.getattr("monotonic")?.call0()?.extract()?)
     }
-}
-
-fn print_stderr(py: Python<'_>, tekst: &str) -> PyResult<()> {
-    let kwargs = PyDict::new(py);
-    let stderr = py.import("sys")?.getattr("stderr")?;
-    kwargs.set_item("file", stderr)?;
-    py.import("builtins")?.getattr("print")?.call((tekst,), Some(&kwargs))?;
-    Ok(())
 }
 
 struct WyjsciePy<'py> {
@@ -162,58 +77,28 @@ struct WyjsciePy<'py> {
 
 impl Wyjscie<BladWywolania> for WyjsciePy<'_> {
     fn stdout(&mut self, tekst: &str) -> Result<(), BladWywolania> {
-        self.py
-            .import("builtins")
-            .and_then(|b| b.getattr("print"))
-            .and_then(|p| p.call1((tekst,)))
-            .map(|_| ())
-            .map_err(BladWywolania)
+        self.py.import("builtins")?.getattr("print")?.call1((tekst,))?;
+        Ok(())
     }
 
     fn stderr(&mut self, tekst: &str) -> Result<(), BladWywolania> {
-        print_stderr(self.py, tekst).map_err(BladWywolania)
+        let kwargs = PyDict::new(self.py);
+        kwargs.set_item("file", self.py.import("sys")?.getattr("stderr")?)?;
+        self.py
+            .import("builtins")?
+            .getattr("print")?
+            .call((tekst,), Some(&kwargs))?;
+        Ok(())
     }
 }
 
-/// `bool(getattr(a, nazwa, domyslna))` z Pythona.
-fn getattr_prawda(py: Python<'_>, a: &Bound<'_, PyAny>, nazwa: &str, domyslna: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let getattr = py.import("builtins")?.getattr("getattr")?;
-    getattr.call1((a, nazwa, domyslna))?.is_truthy()
-}
-
-struct ArgumentyStopPy<'py> {
-    py: Python<'py>,
-    a: Bound<'py, PyAny>,
-}
-
-impl ArgumentyStop<BladWywolania> for ArgumentyStopPy<'_> {
-    fn zadanie(&mut self) -> Result<String, BladWywolania> {
-        self.a
-            .getattr("zadanie")
-            .and_then(|w| w.extract::<String>())
-            .map_err(BladWywolania)
-    }
-
-    fn powod(&mut self) -> Result<Vec<String>, BladWywolania> {
-        let powod = self.a.getattr("powod").map_err(BladWywolania)?;
-        let mut wynik = Vec::new();
-        for element in powod.try_iter().map_err(BladWywolania)? {
-            let element = element.map_err(BladWywolania)?;
-            wynik.push(element.extract::<String>().map_err(BladWywolania)?);
-        }
-        Ok(wynik)
-    }
-
-    fn json(&mut self) -> Result<bool, BladWywolania> {
-        let domyslna = PyBool::new(self.py, false).to_owned().into_any();
-        getattr_prawda(self.py, &self.a, "json", &domyslna).map_err(BladWywolania)
-    }
-}
-
-fn karta_ok_py(py: Python<'_>, karta: &str) -> PyResult<bool> {
-    let modul = py.import("jarvo.sprzatanie_kart")?;
-    let wzor = modul.getattr("KARTA")?;
-    wzor.call_method1("fullmatch", (karta,))?.is_truthy()
+fn argumenty_stop(a: &Bound<'_, PyAny>) -> PyResult<ArgumentyStop> {
+    let json = a.getattr("json").map_or(Ok(false), |v| v.is_truthy())?;
+    Ok(ArgumentyStop {
+        zadanie: a.getattr("zadanie")?.extract()?,
+        powod: a.getattr("powod")?.extract()?,
+        json,
+    })
 }
 
 struct ZaleznosciStopPy<'py> {
@@ -225,18 +110,20 @@ struct ZaleznosciStopPy<'py> {
 
 impl ZaleznosciStop<BladWywolania> for ZaleznosciStopPy<'_> {
     fn karta_ok(&mut self, karta: &str) -> Result<bool, BladWywolania> {
-        karta_ok_py(self.py, karta).map_err(BladWywolania)
+        let modul = self.py.import("jarvo.sprzatanie_kart")?;
+        Ok(modul
+            .getattr("KARTA")?
+            .call_method1("fullmatch", (karta,))?
+            .is_truthy()?)
     }
 
     fn odwolaj(&mut self, karta: &str, powod: &str) -> Result<Value, BladWywolania> {
         let py = self.py;
-        let funkcja = wartosc_modulu(py, "odwolaj").map_err(BladWywolania)?;
+        let funkcja = wartosc_modulu(py, "odwolaj")?;
         let kwargs = PyDict::new(py);
-        kwargs.set_item("uruchom", &self.uruchom).map_err(BladWywolania)?;
-        let wynik = funkcja
-            .call((&self.u, karta, powod, &self.ot), Some(&kwargs))
-            .map_err(BladWywolania)?;
-        wartosc_py(&wynik).map_err(BladWywolania)
+        kwargs.set_item("uruchom", &self.uruchom)?;
+        let wynik = funkcja.call((&self.u, karta, powod, &self.ot), Some(&kwargs))?;
+        Ok(wartosc_py(&wynik)?)
     }
 }
 
@@ -247,158 +134,104 @@ struct ZaleznosciOdwolaniaPy<'py> {
     uruchom: Bound<'py, PyAny>,
 }
 
-fn czy_oczekwany(py: Python<'_>, blad: &PyErr) -> bool {
-    if blad.is_instance_of::<PyOSError>(py) {
-        return true;
-    }
-    py.import("subprocess")
-        .and_then(|m| m.getattr("TimeoutExpired"))
-        .is_ok_and(|typ| blad.is_instance(py, &typ))
-}
-
-fn proba_uruchom_hermes(
-    py: Python<'_>,
-    uruchom: &Bound<'_, PyAny>,
-    checkout: &Value,
-    argumenty: &[String],
-    env: &Bound<'_, PyAny>,
-) -> PyResult<Kod> {
-    let checkout_obj = z_json(py, checkout)?;
-    let path = py.import("pathlib")?.getattr("Path")?.call1((&checkout_obj,))?;
-    let hermes = py.import("jarvo.hermes")?;
-    let mut elementy: Vec<Bound<'_, PyAny>> = Vec::with_capacity(argumenty.len() + 1);
-    elementy.push(path);
-    for argument in argumenty {
-        elementy.push(PyString::new(py, argument).into_any());
-    }
-    let argv = hermes.getattr("argv_hermesa")?.call1(PyTuple::new(py, elementy)?)?;
-    let kwargs = PyDict::new(py);
-    kwargs.set_item("capture_output", true)?;
-    kwargs.set_item("text", true)?;
-    kwargs.set_item("timeout", 60)?;
-    kwargs.set_item("env", env)?;
-    kwargs.set_item("cwd", checkout_obj.str()?)?;
-    let r = uruchom.call((argv,), Some(&kwargs))?;
-    let rc = r.getattr("returncode")?;
-    if rc.is_none() {
-        return Ok(Kod::Tekst("None".to_string()));
-    }
-    match rc.extract::<i64>() {
-        Ok(n) => Ok(Kod::Liczba(n)),
-        Err(_) => Ok(Kod::Tekst(rc.str()?.to_string_lossy().into_owned())),
-    }
-}
-
 impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
     type Env = Py<PyAny>;
 
     fn zapisz_odwolanie(&mut self, karta: &str, powod: &str) -> Result<(), BladWywolania> {
-        let py = self.py;
-        let modul = py.import("jarvo.sprzatanie_kart").map_err(BladWywolania)?;
-        let dane = self.u.getattr("dane").map_err(BladWywolania)?;
+        let modul = self.py.import("jarvo.sprzatanie_kart")?;
         modul
-            .getattr("zapisz_odwolanie")
-            .and_then(|f| f.call1((dane, karta, powod)))
-            .map(|_| ())
-            .map_err(BladWywolania)
+            .getattr("zapisz_odwolanie")?
+            .call1((self.u.getattr("dane")?, karta, powod))?;
+        Ok(())
     }
 
-    fn biezace(&mut self) -> Result<Value, BladWywolania> {
-        let py = self.py;
-        let srodowisko = py.import("jarvo.srodowisko").map_err(BladWywolania)?;
-        let wynik = srodowisko
-            .getattr("biezace")
-            .and_then(|f| f.call1((&self.u,)))
-            .map_err(BladWywolania)?;
-        wartosc_py(&wynik).map_err(BladWywolania)
+    fn checkout(&mut self) -> Result<Option<String>, BladWywolania> {
+        let biezace = self
+            .py
+            .import("jarvo.srodowisko")?
+            .getattr("biezace")?
+            .call1((&self.u,))?;
+        let hermes = biezace.call_method1("get", ("hermes",))?;
+        Ok(if hermes.is_truthy()? {
+            Some(hermes.extract()?)
+        } else {
+            None
+        })
     }
 
     fn srodowisko(&mut self) -> Result<Self::Env, BladWywolania> {
-        let py = self.py;
-        let funkcja = wartosc_modulu(py, "_srodowisko").map_err(BladWywolania)?;
-        let wynik = funkcja.call1((&self.u, &self.ot)).map_err(BladWywolania)?;
-        Ok(wynik.unbind())
+        Ok(wartosc_modulu(self.py, "_srodowisko")?
+            .call1((&self.u, &self.ot))?
+            .unbind())
     }
 
-    fn uruchom_hermes(
-        &mut self,
-        checkout: &Value,
-        argumenty: &[String],
-        env: &Self::Env,
-    ) -> Result<Kod, BladWywolania> {
+    fn uruchom_hermes(&mut self, checkout: &str, argumenty: &[String], env: &Self::Env) -> Result<i32, BladWywolania> {
         let py = self.py;
-        match proba_uruchom_hermes(py, &self.uruchom, checkout, argumenty, env.bind(py)) {
+        let proba = (|| -> PyResult<i32> {
+            let hermes = py.import("jarvo.hermes")?;
+            let elementy = std::iter::once(checkout).chain(argumenty.iter().map(String::as_str));
+            let argv = hermes.getattr("argv_hermesa")?.call1(PyTuple::new(py, elementy)?)?;
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("capture_output", true)?;
+            kwargs.set_item("text", true)?;
+            kwargs.set_item("timeout", 60)?;
+            kwargs.set_item("env", env.bind(py))?;
+            kwargs.set_item("cwd", checkout)?;
+            let r = self.uruchom.call((argv,), Some(&kwargs))?;
+            Ok(r.getattr("returncode")?.extract::<i32>().unwrap_or(-1))
+        })();
+        match proba {
             Ok(kod) => Ok(kod),
-            Err(e) if czy_oczekwany(py, &e) => Ok(Kod::Liczba(-1)),
-            Err(e) => Err(BladWywolania(e)),
+            Err(e) if oczekiwany(py, &e) => Ok(-1),
+            Err(e) => Err(e.into()),
         }
     }
 
     fn zatrzymaj_karte(&mut self, karta: &str) -> Result<(Vec<String>, Vec<String>), BladWywolania> {
-        let py = self.py;
-        let modul = py.import("jarvo.sprzatanie_kart").map_err(BladWywolania)?;
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("uruchom", &self.uruchom).map_err(BladWywolania)?;
-        let wynik = modul
-            .getattr("zatrzymaj_karte")
-            .and_then(|f| f.call((karta,), Some(&kwargs)))
-            .map_err(BladWywolania)?;
-        let zatrzymane: Vec<String> = wynik.get_item(0).and_then(|v| v.extract()).map_err(BladWywolania)?;
-        let zywe: Vec<String> = wynik.get_item(1).and_then(|v| v.extract()).map_err(BladWywolania)?;
-        Ok((zatrzymane, zywe))
+        let modul = self.py.import("jarvo.sprzatanie_kart")?;
+        let kwargs = PyDict::new(self.py);
+        kwargs.set_item("uruchom", &self.uruchom)?;
+        Ok(modul
+            .getattr("zatrzymaj_karte")?
+            .call((karta,), Some(&kwargs))?
+            .extract()?)
     }
 }
 
-struct ArgumentyFlotaPy<'py> {
-    py: Python<'py>,
-    a: Bound<'py, PyAny>,
+fn tekst_atrybutu(a: &Bound<'_, PyAny>, nazwa: &str) -> PyResult<Option<String>> {
+    if let Ok(v) = a.getattr(nazwa)
+        && v.is_truthy()?
+    {
+        return Ok(Some(v.extract()?));
+    }
+    Ok(None)
 }
 
-impl ArgumentyFlota<BladWywolania> for ArgumentyFlotaPy<'_> {
-    fn tryb(&mut self) -> Result<TrybFloty, BladWywolania> {
-        let py = self.py;
-        let getattr = py
-            .import("builtins")
-            .and_then(|b| b.getattr("getattr"))
-            .map_err(BladWywolania)?;
-        let wartosc = getattr
-            .call1((&self.a, "flota_polecenie", py.None()))
-            .map_err(BladWywolania)?;
-        if wartosc.eq("stop").map_err(BladWywolania)? {
-            Ok(TrybFloty::Stop)
-        } else if wartosc.eq("os").map_err(BladWywolania)? {
-            Ok(TrybFloty::Os)
-        } else {
-            Ok(TrybFloty::Inny)
-        }
-    }
-
-    fn pelne(&mut self) -> Result<Value, BladWywolania> {
-        let w = self.a.getattr("pelne").map_err(BladWywolania)?;
-        wartosc_py(&w).map_err(BladWywolania)
-    }
-
-    fn szukaj(&mut self) -> Result<Value, BladWywolania> {
-        let w = self.a.getattr("szukaj").map_err(BladWywolania)?;
-        wartosc_py(&w).map_err(BladWywolania)
-    }
-
-    fn dzien(&mut self) -> Result<Value, BladWywolania> {
-        let w = self.a.getattr("dzien").map_err(BladWywolania)?;
-        wartosc_py(&w).map_err(BladWywolania)
-    }
-
-    fn agent(&mut self) -> Result<Value, BladWywolania> {
-        let w = self.a.getattr("agent").map_err(BladWywolania)?;
-        wartosc_py(&w).map_err(BladWywolania)
-    }
-
-    fn json(&mut self) -> Result<bool, BladWywolania> {
-        self.a
-            .getattr("json")
-            .and_then(|w| w.is_truthy())
-            .map_err(BladWywolania)
-    }
+fn argumenty_flota(a: &Bound<'_, PyAny>) -> PyResult<ArgumentyFlota> {
+    let tryb = match a
+        .getattr("flota_polecenie")
+        .ok()
+        .and_then(|v| v.extract::<Option<String>>().ok())
+        .flatten()
+        .as_deref()
+    {
+        Some("stop") => TrybFloty::Stop,
+        Some("os") => TrybFloty::Os,
+        _ => TrybFloty::Inny,
+    };
+    let szukaj = match a.getattr("szukaj") {
+        Ok(v) if !v.is_none() => Some(v.extract()?),
+        _ => None,
+    };
+    let json = a.getattr("json").map_or(Ok(false), |v| v.is_truthy())?;
+    Ok(ArgumentyFlota {
+        tryb,
+        pelne: tekst_atrybutu(a, "pelne")?,
+        szukaj,
+        dzien: tekst_atrybutu(a, "dzien")?,
+        agent: tekst_atrybutu(a, "agent")?,
+        json,
+    })
 }
 
 struct ZaleznosciFlotaPy<'py> {
@@ -411,112 +244,70 @@ struct ZaleznosciFlotaPy<'py> {
 
 impl ZaleznosciFlotaPy<'_> {
     fn plugin(&self) -> Result<Py<PyAny>, BladWywolania> {
-        let Some(plugin) = &self.plugin else {
-            return Err(BladWywolania(PyRuntimeError::new_err(
-                "wtyczka os_floty nie jest wczytana",
-            )));
-        };
-        Ok(plugin.clone_ref(self.py))
+        self.plugin
+            .as_ref()
+            .map(|p| p.clone_ref(self.py))
+            .ok_or_else(|| BladWywolania(PyRuntimeError::new_err("wtyczka os_floty nie jest wczytana")))
     }
 }
 
 impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     fn polecenie_stop(&mut self) -> Result<i64, BladWywolania> {
-        let py = self.py;
-        let funkcja = wartosc_modulu(py, "polecenie_stop").map_err(BladWywolania)?;
-        let wynik = funkcja.call1((&self.u, &self.a, &self.ot)).map_err(BladWywolania)?;
-        wynik.extract::<i64>().map_err(BladWywolania)
+        let funkcja = wartosc_modulu(self.py, "polecenie_stop")?;
+        Ok(funkcja.call1((&self.u, &self.a, &self.ot))?.extract()?)
     }
 
     fn os_floty(&mut self) -> Result<(), BladWywolania> {
-        let py = self.py;
-        let funkcja = wartosc_modulu(py, "_os_floty").map_err(BladWywolania)?;
-        let modul = funkcja.call0().map_err(BladWywolania)?;
-        self.plugin = Some(modul.unbind());
+        self.plugin = Some(wartosc_modulu(self.py, "_os_floty")?.call0()?.unbind());
         Ok(())
     }
 
     fn plik_bazy(&mut self) -> Result<PathBuf, BladWywolania> {
-        let py = self.py;
-        let funkcja = wartosc_modulu(py, "plik_bazy").map_err(BladWywolania)?;
-        let wynik = funkcja.call1((&self.u,)).map_err(BladWywolania)?;
-        sciezka_z(&wynik).map_err(BladWywolania)
+        let w = wartosc_modulu(self.py, "plik_bazy")?.call1((&self.u,))?;
+        Ok(sciezka_z(&w)?)
     }
 
-    fn wpis(&mut self, plik: &Path, id: &Value) -> Result<Option<Value>, BladWywolania> {
+    fn wpis(&mut self, plik: &Path, id: &str) -> Result<Option<Value>, BladWywolania> {
         let py = self.py;
         let plugin = self.plugin()?;
-        let plugin = plugin.bind(py);
-        let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
-        let id = z_json(py, id).map_err(BladWywolania)?;
-        let wynik = plugin
-            .getattr("wpis")
-            .and_then(|f| f.call1((plik, id)))
-            .map_err(BladWywolania)?;
-        if wynik.is_none() {
-            Ok(None)
-        } else {
-            wartosc_py(&wynik).map(Some).map_err(BladWywolania)
-        }
+        let w = plugin.bind(py).getattr("wpis")?.call1((sciezka_py(py, plik)?, id))?;
+        Ok(if w.is_none() { None } else { Some(wartosc_py(&w)?) })
     }
 
-    fn slowa_frazy(&mut self, fraza: &Value) -> Result<bool, BladWywolania> {
+    fn slowa_frazy(&mut self, fraza: &str) -> Result<bool, BladWywolania> {
         let py = self.py;
         let plugin = self.plugin()?;
-        let plugin = plugin.bind(py);
-        let fraza = z_json(py, fraza).map_err(BladWywolania)?;
-        let wynik = plugin
-            .getattr("slowa_frazy")
-            .and_then(|f| f.call1((fraza,)))
-            .map_err(BladWywolania)?;
-        wynik.is_truthy().map_err(BladWywolania)
+        Ok(plugin.bind(py).getattr("slowa_frazy")?.call1((fraza,))?.is_truthy()?)
     }
 
-    fn szukaj(&mut self, plik: &Path, q: &Value, agent: Option<&Value>) -> Result<Value, BladWywolania> {
+    fn szukaj(&mut self, plik: &Path, q: &str, agent: Option<&str>) -> Result<Value, BladWywolania> {
         let py = self.py;
         let plugin = self.plugin()?;
-        let plugin = plugin.bind(py);
-        let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
-        let q = z_json(py, q).map_err(BladWywolania)?;
-        let agent = match agent {
-            Some(a) => z_json(py, a).map_err(BladWywolania)?,
-            None => py.None().into_bound(py),
-        };
-        let wynik = plugin
-            .getattr("szukaj")
-            .and_then(|f| f.call1((plik, q, agent)))
-            .map_err(BladWywolania)?;
-        wartosc_py(&wynik).map_err(BladWywolania)
+        let w = plugin
+            .bind(py)
+            .getattr("szukaj")?
+            .call1((sciezka_py(py, plik)?, q, agent))?;
+        Ok(wartosc_py(&w)?)
     }
 
-    fn dzien_ok(&mut self, dzien: &Value) -> Result<bool, BladWywolania> {
+    fn dzien_ok(&mut self, dzien: &str) -> Result<bool, BladWywolania> {
         let py = self.py;
         let plugin = self.plugin()?;
-        let plugin = plugin.bind(py);
-        let dzien = z_json(py, dzien).map_err(BladWywolania)?;
-        let wzor = plugin.getattr("DZIEN_RE").map_err(BladWywolania)?;
-        let wynik = wzor.call_method1("match", (dzien,)).map_err(BladWywolania)?;
-        wynik.is_truthy().map_err(BladWywolania)
+        Ok(plugin
+            .bind(py)
+            .getattr("DZIEN_RE")?
+            .call_method1("match", (dzien,))?
+            .is_truthy()?)
     }
 
-    fn lista(&mut self, plik: &Path, dzien: Option<&Value>, agent: Option<&Value>) -> Result<Value, BladWywolania> {
+    fn lista(&mut self, plik: &Path, dzien: Option<&str>, agent: Option<&str>) -> Result<Value, BladWywolania> {
         let py = self.py;
         let plugin = self.plugin()?;
-        let plugin = plugin.bind(py);
-        let plik = sciezka_py(py, plik).map_err(BladWywolania)?;
-        let dzien = match dzien {
-            Some(d) => z_json(py, d).map_err(BladWywolania)?,
-            None => py.None().into_bound(py),
-        };
-        let agent = match agent {
-            Some(a) => z_json(py, a).map_err(BladWywolania)?,
-            None => py.None().into_bound(py),
-        };
-        let wynik = plugin
-            .getattr("lista")
-            .and_then(|f| f.call1((plik, dzien, agent)))
-            .map_err(BladWywolania)?;
-        wartosc_py(&wynik).map_err(BladWywolania)
+        let w = plugin
+            .bind(py)
+            .getattr("lista")?
+            .call1((sciezka_py(py, plik)?, dzien, agent))?;
+        Ok(wartosc_py(&w)?)
     }
 }
 
@@ -527,8 +318,7 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     if !istniejacy.is_none() {
         return Ok(istniejacy.unbind());
     }
-    let repo = wartosc_modulu(py, "_REPO")?;
-    let repo = sciezka_z(&repo)?;
+    let repo = sciezka_z(&wartosc_modulu(py, "_REPO")?)?;
     let plik = sciezka_py(py, &rdzen::sciezka_wtyczki(&repo))?;
     let util = py.import("importlib.util")?;
     let spec = util.getattr("spec_from_file_location")?.call1((nazwa, plik))?;
@@ -538,7 +328,7 @@ fn os_floty_native(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(modules.call_method1("get", (nazwa,))?.unbind())
 }
 
-/// `hq/plugin/os_floty.py` (jak sesje_omp._modul_hq: wtyczka HQ jest bez pakietu jarvo).
+/// `hq/plugin/os_floty.py` (jedna funkcja ładowania wtyczki HQ z pliku, jak `_modul_hq`).
 #[pyfunction]
 fn _os_floty(py: Python<'_>) -> PyResult<Py<PyAny>> {
     os_floty_native(py)
@@ -547,42 +337,38 @@ fn _os_floty(py: Python<'_>) -> PyResult<Py<PyAny>> {
 /// `u.jarvo_dane / "state" / "os-floty.db"`.
 #[pyfunction]
 fn plik_bazy<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let plik = plik_bazy_py(u)?;
-    sciezka_py(py, &plik)
+    let dane = sciezka_z(&u.getattr("jarvo_dane")?)?;
+    sciezka_py(py, &rdzen::plik_bazy(&dane))
 }
 
 /// `_godz(ts)`: `%H:%M` czasu lokalnego albo pusty napis dla wartości fałszywej.
 #[pyfunction]
 fn _godz(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
-    let wartosc = wartosc_py(ts)?;
+    let t = ts.is_truthy()?.then(|| ts.extract::<f64>()).transpose()?;
     let mut zegar = ZegarPy { py };
-    rdzen::godz(&wartosc, &mut zegar).map_err(|e| e.0)
+    rdzen::godz(t, &mut zegar).map_err(|e| e.0)
 }
 
 /// `_data(ts)`: `%Y-%m-%d %H:%M:%S` czasu lokalnego albo `-` dla wartości fałszywej.
 #[pyfunction]
 fn _data(py: Python<'_>, ts: &Bound<'_, PyAny>) -> PyResult<String> {
-    let wartosc = wartosc_py(ts)?;
+    let t = ts.is_truthy()?.then(|| ts.extract::<f64>()).transpose()?;
     let mut zegar = ZegarPy { py };
-    rdzen::data(&wartosc, &mut zegar).map_err(|e| e.0)
+    rdzen::data(t, &mut zegar).map_err(|e| e.0)
 }
 
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
 #[pyfunction]
 fn linia(py: Python<'_>, z: &Bound<'_, PyAny>) -> PyResult<String> {
-    let z = wartosc_slownika(z)?;
-    let stany = stany_py(py)?;
     let mut zegar = ZegarPy { py };
-    rdzen::linia(&z, &stany, &mut zegar).map_err(|e| e.0)
+    rdzen::linia(&wartosc_py(z)?, &mut zegar).map_err(|e| e.0)
 }
 
 /// Skrót dnia: nagłówek z liczbą zadań i dniami, potem otwarte i skończone.
 #[pyfunction]
 fn tekst_dnia(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<String> {
-    let d = wartosc_slownika(d)?;
-    let stany = stany_py(py)?;
     let mut zegar = ZegarPy { py };
-    rdzen::tekst_dnia(&d, &stany, &mut zegar).map_err(|e| e.0)
+    rdzen::tekst_dnia(&wartosc_py(d)?, &mut zegar).map_err(|e| e.0)
 }
 
 /// `_trafien(n)`: `1 trafienie`, `2 trafienia` (bez 12–14), reszta `trafień`.
@@ -594,19 +380,15 @@ fn _trafien(n: i64) -> String {
 /// Trafienia szukania od najnowszego: dzień przed linią, pod nią fragment promptu albo wyniku.
 #[pyfunction]
 fn tekst_szukania(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<String> {
-    let d = wartosc_slownika(d)?;
-    let stany = stany_py(py)?;
     let mut zegar = ZegarPy { py };
-    rdzen::tekst_szukania(&d, &stany, &mut zegar).map_err(|e| e.0)
+    rdzen::tekst_szukania(&wartosc_py(d)?, &mut zegar).map_err(|e| e.0)
 }
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
 #[pyfunction]
 fn tekst_wpisu(py: Python<'_>, z: &Bound<'_, PyAny>) -> PyResult<String> {
-    let z = wartosc_slownika(z)?;
-    let stany = stany_py(py)?;
     let mut zegar = ZegarPy { py };
-    rdzen::tekst_wpisu(&z, &stany, &mut zegar).map_err(|e| e.0)
+    rdzen::tekst_wpisu(&wartosc_py(z)?, &mut zegar).map_err(|e| e.0)
 }
 
 /// `srodowisko.srodowisko(u, getattr(ot, "env", None))`.
@@ -616,9 +398,11 @@ fn _srodowisko(py: Python<'_>, u: &Bound<'_, PyAny>, ot: &Bound<'_, PyAny>) -> P
         .import("builtins")?
         .getattr("getattr")?
         .call1((ot, "env", py.None()))?;
-    let srodowisko = py.import("jarvo.srodowisko")?;
-    let wynik = srodowisko.getattr("srodowisko")?.call1((u, env))?;
-    Ok(wynik.unbind())
+    Ok(py
+        .import("jarvo.srodowisko")?
+        .getattr("srodowisko")?
+        .call1((u, env))?
+        .unbind())
 }
 
 /// `jarvo flota stop [--json] <zadanie> <powód>`: sprawdza argumenty, woła `odwolaj` i wypisuje wynik.
@@ -631,7 +415,7 @@ fn polecenie_stop(
     ot: &Bound<'_, PyAny>,
     uruchom: Py<PyAny>,
 ) -> PyResult<i64> {
-    let mut argumenty = ArgumentyStopPy { py, a: a.clone() };
+    let argumenty = argumenty_stop(a)?;
     let mut zaleznosci = ZaleznosciStopPy {
         py,
         u: u.clone(),
@@ -639,7 +423,7 @@ fn polecenie_stop(
         uruchom: uruchom.bind(py).clone(),
     };
     let mut wyjscie = WyjsciePy { py };
-    rdzen::polecenie_stop(&mut argumenty, &mut zaleznosci, &mut wyjscie).map_err(|e| e.0)
+    rdzen::polecenie_stop(&argumenty, &mut zaleznosci, &mut wyjscie).map_err(|e| e.0)
 }
 
 /// Wspólne dla terminala i panelu: zapis odwołania, komentarz i archiwum w Hermesie, zatrzymanie procesów zadania.
@@ -674,7 +458,7 @@ fn polecenie_flota(
     _reszta: &Bound<'_, PyAny>,
     _ot: &Bound<'_, PyAny>,
 ) -> PyResult<i64> {
-    let mut argumenty = ArgumentyFlotaPy { py, a: a.clone() };
+    let argumenty = argumenty_flota(a)?;
     let mut zaleznosci = ZaleznosciFlotaPy {
         py,
         u: u.clone(),
@@ -684,56 +468,106 @@ fn polecenie_flota(
     };
     let mut wyjscie = WyjsciePy { py };
     let mut zegar = ZegarPy { py };
-    let stany = stany_py(py)?;
-    rdzen::polecenie_flota(&mut argumenty, &mut zaleznosci, &mut wyjscie, &mut zegar, &stany).map_err(|e| e.0)
+    rdzen::polecenie_flota(&argumenty, &mut zaleznosci, &mut wyjscie, &mut zegar).map_err(|e| e.0)
 }
 
-fn dodaj_argumenty(py: Python<'_>, parser: &Bound<'_, PyAny>, argumenty: &[rdzen::SpecArgumentu]) -> PyResult<()> {
-    for arg in argumenty {
-        let kwargs = PyDict::new(py);
-        if let Some(metavar) = arg.metavar {
-            kwargs.set_item("metavar", metavar)?;
-        }
-        kwargs.set_item("help", arg.help)?;
-        if let Some(action) = arg.action {
-            kwargs.set_item("action", action)?;
-        }
-        if let Some(nargs) = arg.nargs {
-            kwargs.set_item("nargs", nargs)?;
-        }
-        parser.call_method("add_argument", (arg.nazwa,), Some(&kwargs))?;
+fn dodaj_arg(
+    py: Python<'_>,
+    parser: &Bound<'_, PyAny>,
+    nazwa: &str,
+    metavar: Option<&str>,
+    help: &str,
+    extra: Option<(&str, &str)>,
+) -> PyResult<()> {
+    let kwargs = PyDict::new(py);
+    if let Some(metavar) = metavar {
+        kwargs.set_item("metavar", metavar)?;
     }
+    kwargs.set_item("help", help)?;
+    if let Some((klucz, wartosc)) = extra {
+        kwargs.set_item(klucz, wartosc)?;
+    }
+    parser.call_method("add_argument", (nazwa,), Some(&kwargs))?;
     Ok(())
 }
 
 /// Dopisuje polecenie `flota` (podpolecenia `os` i `stop`) do parsera argparse.
 #[pyfunction]
 fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
-    let spec = rdzen::specyfikacja_floty();
     let kwargs = PyDict::new(py);
-    kwargs.set_item("help", spec.help)?;
-    kwargs.set_item("description", spec.description)?;
-    let s = sub.call_method("add_parser", (spec.nazwa,), Some(&kwargs))?;
+    kwargs.set_item("help", "flota: oś zadań (flota os) i odwołanie zadania (flota stop)")?;
+    kwargs.set_item("description", "`jarvo flota os`: co zlecono flocie danego dnia, kto pracuje teraz i które urządzenia są zajęte (baza zbierana przez panel).")?;
+    let s = sub.call_method("add_parser", ("flota",), Some(&kwargs))?;
     let kwargs = PyDict::new(py);
-    kwargs.set_item("dest", spec.subparsers_dest)?;
-    kwargs.set_item("metavar", spec.subparsers_metavar)?;
+    kwargs.set_item("dest", "flota_polecenie")?;
+    kwargs.set_item("metavar", "os")?;
     let fs = s.call_method("add_subparsers", (), Some(&kwargs))?;
-
     let kwargs = PyDict::new(py);
-    kwargs.set_item("help", spec.os.help)?;
-    kwargs.set_item("description", spec.os.description)?;
-    let o = fs.call_method("add_parser", (spec.os.nazwa,), Some(&kwargs))?;
-    dodaj_argumenty(py, &o, spec.os.argumenty)?;
-
+    kwargs.set_item(
+        "help",
+        "oś zadań floty: dzień (domyślnie dziś), szukanie albo pełny wpis",
+    )?;
+    kwargs.set_item("description", "Skrót dnia: w toku i pytania na górze, potem skończone od najnowszego. --szukaj: wpisy wszystkich dni z tekstem w zleceniu, tytule albo wyniku, od najnowszego. Każda linia kończy się id do --pelne.")?;
+    let o = fs.call_method("add_parser", ("os",), Some(&kwargs))?;
+    dodaj_arg(
+        py,
+        &o,
+        "--dzien",
+        Some("RRRR-MM-DD"),
+        "dzień (domyślnie dziś, strefa tego komputera)",
+        None,
+    )?;
+    dodaj_arg(
+        py,
+        &o,
+        "--agent",
+        Some("AGENT"),
+        "tylko zadania jednego agenta (profil albo klucz sesji omp)",
+        None,
+    )?;
+    dodaj_arg(
+        py,
+        &o,
+        "--szukaj",
+        Some("TEKST"),
+        "szukaj we wszystkich dniach (bez wielkości liter i polskich znaków, każde słowo musi wystąpić, ≤ 100 najnowszych)",
+        None,
+    )?;
+    dodaj_arg(py, &o, "--pelne", Some("ID"), "pełny wpis: prompt i wynik", None)?;
+    dodaj_arg(py, &o, "--json", None, "wynik w JSON", Some(("action", "store_true")))?;
     let kwargs = PyDict::new(py);
-    kwargs.set_item("help", spec.stop.help)?;
-    kwargs.set_item("description", spec.stop.description)?;
-    let st = fs.call_method("add_parser", (spec.stop.nazwa,), Some(&kwargs))?;
-    dodaj_argumenty(py, &st, spec.stop.argumenty)?;
-
-    let funkcja = wartosc_modulu(py, spec.funkcja)?;
+    kwargs.set_item(
+        "help",
+        "odwołanie zadania przez właściciela: archiwum i koniec wszystkich jego procesów",
+    )?;
+    kwargs.set_item("description", "Zadanie odwołane przez właściciela: zapis odwołania, komentarz i archiwum na liście zadań, potem zatrzymanie wszystkich procesów zadania (także trwającego przebiegu).")?;
+    let st = fs.call_method("add_parser", ("stop",), Some(&kwargs))?;
+    dodaj_arg(
+        py,
+        &st,
+        "--json",
+        None,
+        "wynik w JSON (tak woła to polecenie panel)",
+        Some(("action", "store_true")),
+    )?;
+    dodaj_arg(
+        py,
+        &st,
+        "zadanie",
+        Some("ZADANIE"),
+        "numer zadania, np. t_5b554892",
+        None,
+    )?;
+    dodaj_arg(
+        py,
+        &st,
+        "powod",
+        Some("POWÓD"),
+        "powód słowami właściciela",
+        Some(("nargs", "+")),
+    )?;
     let kwargs = PyDict::new(py);
-    kwargs.set_item("funkcja", funkcja)?;
+    kwargs.set_item("funkcja", wartosc_modulu(py, "polecenie_flota")?)?;
     s.call_method("set_defaults", (), Some(&kwargs))?;
     Ok(())
 }
@@ -747,10 +581,13 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("STANY", stany)?;
     let jarvo = py.import("jarvo")?;
-    let plik = jarvo.getattr("__file__")?;
-    let path = py.import("pathlib")?.getattr("Path")?;
-    let resolved = path.call1((plik,))?.call_method0("resolve")?;
-    let repo = resolved.getattr("parents")?.get_item(1)?;
+    let repo = py
+        .import("pathlib")?
+        .getattr("Path")?
+        .call1((jarvo.getattr("__file__")?,))?
+        .call_method0("resolve")?
+        .getattr("parents")?
+        .get_item(1)?;
     m.add("_REPO", repo)?;
     m.add_function(wrap_pyfunction!(_os_floty, m)?)?;
     m.add_function(wrap_pyfunction!(plik_bazy, m)?)?;
