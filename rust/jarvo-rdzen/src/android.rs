@@ -2636,10 +2636,7 @@ mod testy {
         let ponownie = slady_przed(&mut a, &u, &klucze_adb()).unwrap();
         assert_eq!(
             ponownie,
-            vec![
-                (klucze.join("adbkey"), suma),
-                (klucze.join("adbkey.pub"), suma_pub),
-            ]
+            vec![(klucze.join("adbkey"), suma), (klucze.join("adbkey.pub"), suma_pub),]
         );
 
         a.katalog_klucza = Some(u.stan.join("wewnatrz"));
@@ -2665,8 +2662,7 @@ mod testy {
         let klucz = t.sciezka().join("dom").join(".android").join("adbkey");
         plik(&klucz, "k");
         a.klucz = Some(klucz.clone());
-        a.gotowe
-            .insert(PLATFORM_TOOLS.to_owned(), json!({"env": {"X": "Y"}}));
+        a.gotowe.insert(PLATFORM_TOOLS.to_owned(), json!({"env": {"X": "Y"}}));
         a.env_os = vec![
             ("ADB_VENDOR_KEYS".to_owned(), "inny".to_owned()),
             ("PATH".to_owned(), "/bin".to_owned()),
