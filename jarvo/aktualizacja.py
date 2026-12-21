@@ -54,6 +54,7 @@ from .jarvo_rdzen.aktualizacja import (API, CO_ILE_PROSBA, CO_ILE_PULS, CO_ILE_R
                                        pierwsze_sprawdzenie, programy_wersji, przerwana_aktualizacja,
                                        rada_odwolania, ref_kodu, regresje, sprzataj, sprawdz_dla_panelu,
                                        stare_archiwa, stare_node_floty, stan, stan_panelu, trwa, ustal_ref,
+                                       uzgodnij_wynik,
                                        w_jednostce_jarva, wersja_kodu, wolno_czytac, wyprzedza,
                                        zapamietaj_ref, zapisz_panel, zapisz_stan, zdalna_wersja,
                                        zlec_aktualizacje)
