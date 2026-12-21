@@ -1924,7 +1924,7 @@ impl Czytnik {
             let wpis = p.wpisy.get(&id);
             let rodzic = wpis.and_then(|w| w.rodzic.clone());
             let skrot = wpis.and_then(|w| w.skrot.clone());
-            if let Some(sk) = skrot.filter(|v| prawdziwa(v)) {
+            if let Some(sk) = skrot.filter(prawdziwa) {
                 let mut obiekt = Map::new();
                 obiekt.insert("id".into(), Value::String(id.clone()));
                 if let Value::Object(m) = sk {
