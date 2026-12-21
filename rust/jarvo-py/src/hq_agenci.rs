@@ -874,7 +874,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         }
     }
     let _ = ORYGINALY.set(py, oryginaly);
-    let _ = POKOJE_DOMYSLNE.set(py, pokoje.unbind());
+    let _ = POKOJE_DOMYSLNE.set(py, pokoje.unbind().into_any());
     if let Ok(f) = m.getattr("e2e") {
         let _ = E2E_DOMYSLNE.set(py, f.unbind());
     }
