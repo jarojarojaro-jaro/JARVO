@@ -5,6 +5,7 @@
 //! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia jarvo/programy_floty.py i skrypty
 //! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Sąsiadów z Pythona
 //! (jarvo.programy_floty, jarvo.hermes._strumien, jarvo.venvy.env_uv) wiązanie podaje przez `Sasiedzi`.
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -106,7 +107,10 @@ fn sha256_bajty(dane: &[u8]) -> Vec<u8> {
 }
 
 fn sha256_hex(dane: &[u8]) -> String {
-    Sha256::digest(dane).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(dane).iter().fold(String::new(), |mut hex, bajt| {
+        let _ = write!(&mut hex, "{bajt:02x}");
+        hex
+    })
 }
 
 fn base64url(dane: &[u8]) -> String {
@@ -240,10 +244,7 @@ fn zbuduj_zip(pliki: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Blad> {
         wynik.extend_from_slice(nazwa_b);
         wynik.extend_from_slice(&skompresowane);
         centralne.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        le16(
-            &mut centralne,
-            &[((system << 8) | 20) as u16, 20, 0, 8, dostime, dosdate],
-        );
+        le16(&mut centralne, &[(system << 8) | 20, 20, 0, 8, dostime, dosdate]);
         le32(&mut centralne, &[crc, skompresowane.len() as u32, dane.len() as u32]);
         le16(&mut centralne, &[nazwa_b.len() as u16, 0, 0, 0, 0]);
         le32(&mut centralne, &[0o644u32 << 16, offset]);
