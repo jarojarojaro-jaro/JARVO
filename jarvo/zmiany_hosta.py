@@ -5,17 +5,13 @@ pliki w katalogu domowym), trafia do `<stan>/zmiany-hosta.jsonl`: jeden wiersz J
 kończy samo LF), {"czas": ISO 8601, "rodzaj": …, "szczegoly": {…}}. W szczegółach są tylko ścieżki, nazwy i skróty
 sha256, nigdy treść plików ani sekrety (pole o nazwie jak TOKEN, KEY czy KLUCZ to błąd programisty). Wpis powstaje
 PRZED zmianą: przerwana instalacja zostawia najwyżej wpis bez zmiany (cofnięcie powie „już nie ma”), nigdy zmianę
-bez wpisu. Wyjątek to linger: wpis dopiero po udanym `loginctl enable-linger`, bo w nim nie ma czego porównać,
-a wpis bez zmiany kazałby cofnięciu wyłączyć linger, który właściciel włączy kiedyś sam. Ten sam wpis drugi raz
+bez wpisu. Ten sam wpis drugi raz
 nie powstaje, więc ponowna instalacja nie zmienia dziennika (E3: drugi przebieg instalatora niczego nie zmienia).
 
 Rodzaje i to, co przy cofaniu znaczy „dalej nasze”:
     autostart-windows  zadanie Harmonogramu z naszym odciskiem w opisie albo wpis HKCU Run o naszej wartości
     autostart-macos    LaunchAgent: plik plist o naszej sumie (potem launchctl bootout)
     autostart-linux    jednostka systemd --user: plik o naszej sumie (potem disable --now)
-    linger             loginctl enable-linger, włączony przez Jarvo na wyraźne życzenie właściciela: ten sam plik
-                       lingera (odcisk); wpis znika przy `autostart.wylacz_linger()`, więc linger, który właściciel
-                       włączy potem sam, zostaje
     path-uzytkownika   katalog w PATH użytkownika (Windows, HKCU\\Environment\\Path): usuwamy tylko ten wpis
     blok-rc            oznaczony blok w pliku startowym powłoki o naszej sumie; reszta pliku zostaje
     plik               plik poza katalogiem Jarva o naszej sumie
@@ -47,9 +43,9 @@ from .sciezki import WINDOWS, Uklad
 from .srodowisko import SEKRET
 
 PLIK = "zmiany-hosta.jsonl"
-RODZAJE = ("autostart-windows", "autostart-macos", "autostart-linux", "linger", "path-uzytkownika", "blok-rc",
+RODZAJE = ("autostart-windows", "autostart-macos", "autostart-linux", "path-uzytkownika", "blok-rc",
            "plik", "katalog")
-_AUTOSTART = ("autostart-windows", "autostart-macos", "autostart-linux", "linger")
+_AUTOSTART = ("autostart-windows", "autostart-macos", "autostart-linux")
 WYNIKI = {"cofniete": "cofnięte", "brak": "już nie ma", "nie-nasze": "nie nasze", "pominiete": "pominięte",
           "blad": "błąd, wpis zostaje"}
 ENV = "Environment"                      # HKCU\Environment: zmienne użytkownika Windows

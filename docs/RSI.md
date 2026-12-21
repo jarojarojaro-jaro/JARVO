@@ -95,7 +95,7 @@ to średnia ocen sędziego (0..1). Sędzia z `evals.judges`, pierwszy z innej ro
 `JARVO_EVAL_JUDGE` wymusza innego. Błąd sędziego (sieć, nie-JSON po 3 próbach) = przebieg niezaliczony bez wyniku.
 Bez `OPENROUTER_API_KEY` scenariusz bez twardego błędu jest **nieoceniony** (nie zaliczony), a taki przebieg nie zmienia
 punktu odniesienia. Pusta odpowiedź agenta to zawsze niezaliczenie. Obie zasady wyszły z próby w piaskownicy bez
-modelu: wcześniej runner pokazał 14/14 z wynikiem 1,00, choć agent nic nie odpowiedział. Na stagingu (jednorazowy kontener bez zmiennych
+modelu: wcześniej runner pokazał 14/14 z wynikiem 1,00, choć agent nic nie odpowiedział. W izolowanym środowisku testowym (bez zmiennych
 hosta) sędzia i kuźnia biorą klucz z `/opt/data/.env`, czyli z `secrets/host.env`, a model agenta (do wyboru sędziego
 i do historii) z `config.yaml` profilu w buildzie, nie z domyślnego zestawu `fleet.yaml`.
 
@@ -105,16 +105,16 @@ zapisuje pełny przebieg jako punkt odniesienia; kolejne przebiegi porównują s
 lepsze, gorsze, regresje, regresje bezpieczeństwa, jednostronny test znaków `p`). Przebieg częściowy (`--id`, `--zbior`)
 trafia do historii z flagą `czesciowy`, ale nie zmienia odniesienia i nie liczy się do trendu.
 
-**Gdzie widać wyniki.** `evals-staging.sh` po przebiegu kopiuje historię, punkty odniesienia i ostatni przebieg do
-działającej floty (`/opt/data/jarvo/evals`). Karta agenta w HQ (zakładka o agencie) pokazuje wynik, zbiór
+**Gdzie widać wyniki.** `scripts/run-evals.py` zapisuje historię, punkty odniesienia i przebiegi w katalogu wyników
+(`<wyniki>`, domyślnie `evals/results`). Karta agenta w HQ (zakładka o agencie) pokazuje wynik, zbiór
 odłożony, trend i alarm kanarka; przegląd tygodnia Jarva (`weekly-review` 1.4.0, dane `evals` z `liczby.evals`)
 wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 
-**Komendy (na serwerze):**
+**Komendy:**
 ```bash
-bash scripts/evals-staging.sh --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
-bash scripts/evals-staging.sh --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
-python3 scripts/evals-wyniki.py --wyniki /srv/jarvo/staging/hermes/eval-results trend
+python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
+python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
+python3 scripts/evals-wyniki.py --wyniki <dane>/eval-results trend
 python3 scripts/evals-wyniki.py --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```
 
@@ -167,7 +167,7 @@ python3 $HERMES_HOME/scripts/poczekalnia.py odrzuc jarvo-web 3f9c0a1b --powod "d
 
 ## 6. R2: kuźnia skilli
 
-**Gdzie:** `scripts/kuznia.sh` (host: prowadzi całość na stagingu), `scripts/kuznia.py` (kroki w kontenerze:
+**Gdzie:** `scripts/kuznia.py` (kroki kuźni:
 start, proponuj, sprawdz, ocen), `fleet.yaml` → `evals.proposer`, `scripts/evals-staging.sh --bez-publikacji`.
 
 Kuźnia bierze **jeden skill jednego agenta**, robi jego poprawioną wersję i sprawdza ją w pojedynku z obecną.
@@ -177,7 +177,7 @@ bash scripts/kuznia.sh --agent jarvo-web --skill web/nowa-strona --proponuj     
 bash scripts/kuznia.sh --agent jarvo-web --skill web/nowa-strona --kandydat moj-SKILL.md  # własna wersja
 #     [--powtorzenia 3] [--budzet 5] [--bez-karty] [--proponujacy anthropic/claude-haiku-5.5]
 ```
-`--proponujacy` zastępuje `evals.proposer` na jeden przebieg (w kontenerze `JARVO_KUZNIA_MODEL`); sędzia dalej
+`--proponujacy` zastępuje `evals.proposer` na jeden przebieg (`JARVO_KUZNIA_MODEL`); sędzia dalej
 pochodzi z innej rodziny niż proponujący i agent.
 1. **Start:** koszt pojedynku (scenariusze × powtórzenia × 2 przebiegi × ok. 0,02 $ za ocenę) wobec `--budzet`
    (domyślnie 5 $); sędzia z innej rodziny niż agent **i** niż proponujący (`evals.proposer`, dziś

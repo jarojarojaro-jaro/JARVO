@@ -43,7 +43,7 @@ MAPA_NAKL = "## Kim jestem\nPracuję dla JARO z Enigmalabz.\n\n<!-- Jarvo:RDZEN 
 
 def _hermes_python() -> str | None:
     """Python z venvu Hermesa (instalacja natywna albo HERMES_SRC): test zgodności z prawdziwym narzędziem memory."""
-    for src in [os.environ.get("HERMES_SRC") or "", "/opt/hermes",
+    for src in [os.environ.get("HERMES_SRC") or "",
                 *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
         py = Path(src) / ".venv" / "bin" / "python"
         if src and (Path(src) / "tools" / "memory_tool_store.py").is_file() and py.is_file():
@@ -373,7 +373,7 @@ def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane, monkeypatch):
 
 def test_mozg_zachowuje_zatwierdzone_wpisy_po_przekroczeniu_progu(dane):
     sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
-    panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
+    panel = pm.Panel(sk.root, sk.stan, dane=d)
     (profil / "config.yaml").write_text("memory:\n  memory_char_limit: 6000\n", encoding="utf-8")
     stare = [f"{i:02d}" + "a" * 331 for i in range(16)]
     wpisy = [*stare, "b" * 226]
@@ -576,7 +576,7 @@ def test_pamiec_z_koncami_linii_windows(tmp_path):
 
 def test_pamiec_get_put_409_limit_i_bledy(dane):
     sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
-    panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
+    panel = pm.Panel(sk.root, sk.stan, dane=d)
     lib = panel.lib
     g = panel.pamiec()
     assert g["memory"]["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50"] and g["memory"]["limit"] == 300
@@ -644,7 +644,7 @@ def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
     zapisany przez Hermesa ma te same bajty co nasz zapis tych samych wpisów. Blokada: ten sam plik `.lock`."""
     py = _hermes_python()
     if not py:
-        pytest.skip("brak instalacji Hermesa (HERMES_SRC, /opt/hermes albo ~/.local/share/jarvo/program/hermes)")
+        pytest.skip("brak instalacji Hermesa (HERMES_SRC albo ~/.local/share/jarvo/program/hermes)")
     profil = tmp_path / "profiles" / "jarvo"
     (profil / "memories").mkdir(parents=True)
     wpisy = ["JARO pisze krótko, ZDANIA WIELKIMI", "Wpis z § w środku i\ndrugą linią", "Ostatni: ąęśćżźół"]
@@ -725,7 +725,7 @@ def test_tozsamosc_i_pamiec_kazdego_agenta(dane, monkeypatch):
     ix.zamknij()
     assert k.Kompilacja(sk, lambda s, u: "{}").wlasny_format("agenci/jarvo-web/kim jest web")   # kompilacja nie nadpisze
     # Mózg: pamięć agenta floty przez panel (te same kody co u Jarva), obca nazwa = 400, brak profilu = 404
-    panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
+    panel = pm.Panel(sk.root, sk.stan, dane=d)
     g = panel.pamiec("jarvo-web")
     assert g["memory"]["wpisy"] == ["Hosting enigmy: SEOHost (22.11)"] and g["memory"]["notatka"] == "agenci/jarvo-web/pamięć web"
     assert g["user"]["wpisy"] == [] and g["memory"]["limit"] == w.LIMITY_PAMIECI["memory"]
@@ -926,7 +926,7 @@ def test_obieg_pamiec_kompilacja_przypomnienie_mozg(dane):
     blok = nowa.prefetch("czy w panelu widać pracę agentów na żywo?", session_id="s2")
     assert "`user/jaro chce widzieć agentów na żywo w panelu`" in blok
     assert "pamięć jarva o tobie" not in blok                             # pamięć jest w prompcie Jarva: bez dublowania
-    panel = pm.Panel(sk.root, sk.stan, repo=dane["tmp"] / "repo", dane=d)
+    panel = pm.Panel(sk.root, sk.stan, dane=d)
     assert "user/jaro chce widzieć agentów na żywo w panelu" in {x["id"] for x in panel.graph()["wezly"]}
     g = panel.pamiec()["user"]
     panel.zapisz_pamiec("user", [*g["wpisy"], "JARO woli raport w 3 punktach"], g["wersja"])

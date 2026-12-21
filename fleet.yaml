@@ -4,7 +4,7 @@
 #   - profile.yaml każdego agenta (opis → routing kanbana),
 #   - skill `roster` Jarva (kto istnieje, co umie, jakie skille przypinać do kart),
 #   - model w config.yaml (z poziomu `model_tier`),
-#   - config hosta (trasy Telegrama `gateway.profile_routes`).
+#   - config hosta (ustawienia bramy).
 #
 # Szczegóły ról: docs/FLEET.md · anatomia agenta: docs/PROFILE-SPEC.md · Boss: docs/BOSS.md
 # Poziomy autonomii: A0 odczyt, A1 szkice we własnym workspace, A2 po zgodzie człowieka, A3 nigdy.
@@ -18,7 +18,8 @@ orchestrator: jarvo
 # w dashboardzie Keys przy profilu „default”: trafi do wszystkich agentów). Pojedynczy model można
 # nadpisać przez JARVO_MODEL_FRONTIER / JARVO_MODEL_STRONG / JARVO_MODEL_FAST. Klucz wklejony w pierwszym spotkaniu
 # aplikacji (hq/plugin/mozg.py) przełącza flotę na zestaw dostawcy od razu i zapisuje wybór w
-# /opt/data/jarvo/state/dostawca-modeli.json; build go stosuje, dopóki JARVO_MODEL_PROVIDER się nie zmieni.
+# Ustawienia dostawcy modeli są zapisywane w state/dostawca-modeli.json; build go stosuje, dopóki JARVO_MODEL_PROVIDER
+# się nie zmieni.
 # scripts/check-models.py sprawdza przed wdrożeniem, czy identyfikatory istnieją u dostawcy.
 models:
   provider: openai-codex                    # OpenAI przez logowanie ChatGPT (OAuth, Models → Login)
@@ -92,7 +93,6 @@ agents:
     model_tier: frontier
     delegation_tier: fast
     autonomy_max: A1
-    telegram_topic: general       # wątek ogólny grupy „Jarvo HQ” + Twój DM; specjaliści pracują przez Jarva (16.11), wątek pod własnym uchwytem tylko z decyzji właściciela
     hq_room: bridge    # pokój w Jarvo HQ (GUI): bridge|study|devlab|atelier|filmstudio|workshop|office|radar|apps|control
     hq_label: "Mostek dowodzenia"
     hq_short: "Jarvo"
@@ -225,7 +225,7 @@ agents:
       Płatne reklamy Meta Ads (Facebook, Instagram) i Google Ads od A do Z: planowanie kampanii,
       struktura, odbiorcy, słowa kluczowe, budżety, testy A/B/C, raporty wyników i wnioski dla kreacji.
       Kampanię oddaje jako paczkę do publikacji (wszystko do wklejenia, krok po kroku); publikuje
-      i wydaje pieniądze użytkownik. Bez dostępu do kont (Skarbiec odłożony).
+      i wydaje pieniądze użytkownik. Pracuje bez dostępu do kont, na eksportach CSV.
     model_tier: strong
     delegation_tier: fast
     autonomy_max: A1
@@ -305,9 +305,9 @@ shared:
   user_memory: builtin          # MVP: pamięć wbudowana + wspólny profil użytkownika; faza 3: honcho
   user_profile: knowledge/user/USER.md      # w skarbcu: @@KNOWLEDGE_DIR@@/user/USER.md
   brand_kits: knowledge/brands              # w skarbcu: @@KNOWLEDGE_DIR@@/brands/
-  # Katalogi danych floty względem <dane> (HERMES_HOME: w kontenerze /opt/data, natywnie <root>/dane,
-  # docs/NATYWNIE.md c1). scripts/build.py składa z nich tokeny @@JARVO_DIR@@, @@KNOWLEDGE_DIR@@, @@MISSIONS_DIR@@,
-  # @@WORKSPACES_DIR@@ i @@INBOX_DIR@@ (w kontenerze np. /opt/data/jarvo/missions, jak przed układem natywnym).
+  # Katalogi danych floty względem <dane> (HERMES_HOME: <root>/dane, docs/NATYWNIE.md c1).
+  # scripts/build.py składa z nich tokeny @@JARVO_DIR@@, @@KNOWLEDGE_DIR@@, @@MISSIONS_DIR@@,
+  # @@WORKSPACES_DIR@@ i @@INBOX_DIR@@.
   jarvo_dir: jarvo
   knowledge_dir: jarvo/knowledge
   missions_dir: jarvo/missions
@@ -317,10 +317,5 @@ shared:
   timezone: Europe/Warsaw
 
 infra:
-  host: vps
-  # usługi z projektów, których compose jeszcze nie uruchamia; skill z `metadata.jarvo.wymaga: [usługa]` trafia do profilu
-  # dopiero, gdy usługa jest w infra/docker-compose.yml (do tego czasu agent mówi wprost, czego brakuje)
-  uslugi_planowane:
-    skarbiec: "strażnik budżetu reklam, docs/ADS.md faza 1"
-  hermes_image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0   # = ARG w infra/Dockerfile
-  channels: [telegram, cli, desktop]
+  host: native
+  channels: [cli, desktop]

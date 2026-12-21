@@ -77,6 +77,7 @@ import argparse
 import array
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -87,8 +88,6 @@ sys.path.insert(0, str(HERE))
 import projekt as pr  # noqa: E402  (silnik edytora: pr.ed)
 
 ed = pr.ed
-TYPO_JS = next((p for p in (HERE / "edytor_typografia.js", pr._REPO / "hq" / "web" / "src" / "48-typografia.js")
-                if p.exists()), None)
 
 # słowa funkcyjne: małe, chyba że wykrzyczane (PL + EN, bez polskich znaków też: transkrypcja bywa bez nich)
 STOP = set("""
@@ -1075,7 +1074,9 @@ def zbuduj_plan(slowa: list[dict], ciecia: list[float], W: int, H: int, total: f
 
 def maska(film: Path, *args: str) -> str | None:
     """maska.py Pythonem narzędzi (onnxruntime z obrazu); błąd albo brak modelu = None i plan bez maski."""
-    py = "/opt/jarvo/venv/bin/python" if Path("/opt/jarvo/venv/bin/python").exists() else sys.executable
+    py = os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable
+    if not Path(py).exists():
+        py = sys.executable
     try:
         r = subprocess.run([py, str(HERE / "maska.py"), args[0], str(film), *args[1:]], capture_output=True, text=True,
                            encoding="utf-8", errors="replace",

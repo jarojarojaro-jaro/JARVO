@@ -231,17 +231,6 @@ def test_profile_without_fleet_entry(repo_copy):
     assert not errors_matching(validate.run(), r"profiles/jarvo-dawny")
 
 
-def test_watek_telegrama_tylko_jarvo_biznesowi_i_wlasny_uchwyt(repo_copy):
-    """Decyzja 16.11: specjalista pracuje przez Jarva; 25.11 właściciel dał dwóm specjalistom własne wątki, więc
-    specjalista może mieć wątek tylko pod swoim uchwytem, nigdy cudzy temat."""
-    p = repo_copy / "fleet.yaml"
-    tekst = p.read_text(encoding="utf-8")
-    p.write_text(tekst.replace("  - name: jarvo-web\n", "  - name: jarvo-web\n    telegram_topic: sklep\n", 1), encoding="utf-8")
-    assert errors_matching(validate.run(), r"jarvo-web: telegram_topic tylko u Jarva")
-    p.write_text(tekst.replace("  - name: jarvo-web\n", "  - name: jarvo-web\n    telegram_topic: web\n", 1), encoding="utf-8")
-    assert not errors_matching(validate.run(), r"jarvo-web: telegram_topic")
-
-
 def test_docs_count_must_match_repo(repo_copy):
     import shutil
     shutil.rmtree(repo_copy / "profiles/jarvo-studio/skills/studio/copy-pl")
@@ -283,15 +272,3 @@ def test_specialist_missing_from_dispatch_patterns(repo_copy):
     p = repo_copy / "profiles/jarvo" / validate.PATTERNS_FILE
     p.write_text(p.read_text(encoding="utf-8").replace("`jarvo-ads`", "Ads"), encoding="utf-8")
     assert errors_matching(validate.run(), r"jarvo-ads: nie występuje w żadnym wzorcu misji")
-
-
-def test_service_command_needs_requirement(repo_copy):
-    sk = repo_copy / "profiles/jarvo-ads/skills/ads/start-kampanii/SKILL.md"
-    sk.write_text("\n".join(l for l in sk.read_text(encoding="utf-8").splitlines() if "wymaga:" not in l) + "\n", encoding="utf-8")
-    assert errors_matching(validate.run(), r"jarvo-ads/start-kampanii: używa poleceń usługi 'skarbiec'")
-
-
-def test_unknown_required_service(repo_copy):
-    sk = repo_copy / "profiles/jarvo-ads/skills/ads/start-kampanii/SKILL.md"
-    sk.write_text(sk.read_text(encoding="utf-8").replace("wymaga: [skarbiec]", "wymaga: [skarbiec, skarbonka]"), encoding="utf-8")
-    assert errors_matching(validate.run(), r"wymaga nieznanej usługi 'skarbonka'")

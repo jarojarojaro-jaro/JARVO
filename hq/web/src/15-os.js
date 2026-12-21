@@ -21,7 +21,6 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- lista wątków
   const FILTRY = {
     rozmowy: (w) => !w.usuniety_at && !w.archiwum && w.rodzaj !== "test",
-    przypiete: (w) => !w.usuniety_at && !w.archiwum && !!w.przypiety,
     archiwum: (w) => !w.usuniety_at && !!w.archiwum,
     kosz: (w) => !!w.usuniety_at,
   };
@@ -158,7 +157,7 @@ const Os = (() => {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
     const p = przebiegi[id];
-    if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && typ !== "przebieg.nadzor" && !swiezy(p, kursor)) return przebiegi;
+    if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && !swiezy(p, kursor)) return przebiegi;
     const b = p || { ...pusty(id), watek_id: d.watek_id, agent: d.agent };
     // postęp z ciszy znika przy każdym zdarzeniu; tempo z własnego strumienia tury (`strumien`) zostaje do następnego
     const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: b.postep && b.postep.strumien ? b.postep : null };
@@ -178,7 +177,6 @@ const Os = (() => {
       // wygasła prośba zostaje w `zgoda_wygasla` także po końcu przebiegu („Czas minął” + „Poproś ponownie”)
       case "przebieg.zgoda": n = { ...b, zgoda: d.zgoda, ...(d.zgoda && d.zgoda.wygasla ? { zgoda_wygasla: d.zgoda } : {}) }; break;
       case "przebieg.koniec": n = { ...b, stan: d.stan, blad: d.blad || null, postep: null }; break;
-      case "przebieg.nadzor": n = { ...b, nadzor: d.nadzor, nadzor_zgoda: d.nadzor_zgoda }; break;
       default: return przebiegi;
     }
     return { ...przebiegi, [id]: n };
@@ -243,10 +241,6 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- zdarzenie → stan
   function zastosujZdarzenie(s, typ, d, kursor) {
     if (!d) return s;
-    if (typ === "przebieg.lustro") {             // lustro do Telegrama nie doszło: znacznik pod odpowiedzią
-      const p = s.przebiegi[d.przebieg_id];
-      return p ? { ...s, przebiegi: { ...s.przebiegi, [p.id]: { ...p, lustro_nie: d.stan === "nie_doszlo" } } } : s;
-    }
     if (typ.startsWith("przebieg.")) {
       const przebiegi = przebieg(s.przebiegi, typ, d, kursor);
       return przebiegi === s.przebiegi ? s : { ...s, przebiegi };
@@ -283,7 +277,6 @@ const Os = (() => {
       }
       case "hello": return { ...s, wersja: d.wersja || s.wersja, silnik: d.silnik || s.silnik };
       case "aktualizacja": return { ...s, aktualizacja: d };
-      case "decyzje.zmiana": return { ...s, decyzje: { ...s.decyzje, liczba: d.liczba || 0 } };
       // Aktualizacje: nowy raport podbija `wersja` (otwarty widok wczytuje się na nowo), licznik z innej karty; po
       // oznaczeniu karty Przeglądu dnia (`przeglad`) też `wersja`: telefon i komputer pokazują tę samą kolejkę
       case "raporty.nowe": return { ...s, raporty: { nieprzeczytane: d.nieprzeczytane || 0, wersja: s.raporty.wersja + 1 } };

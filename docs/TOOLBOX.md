@@ -6,12 +6,12 @@ To, co faktycznie jest zainstalowane, opisują `profiles/<agent>/toolbox.yaml` (
 i sekcja „Stan instalacji” na końcu.
 
 Legenda integracji: **CLI** (terminal + skill), **skrypt** (w `scripts/` skilla), **sidecar**
-(kontener na VPS), **plugin** (katalog Hermesa), **MCP** (serwer MCP), **[H]** (skill z katalogu Hermesa).
+(proces albo usługa lokalna), **plugin** (katalog Hermesa), **MCP** (serwer MCP), **[H]** (skill z katalogu Hermesa).
 
 Oprócz narzędzi z zewnątrz Hermes ma własny ekosystem, który wykorzystujemy w pierwszej kolejności:
 ~300 wtyczek w `plugin-catalog/` (każda przypięta do konkretnego commita i przejrzana przez
 maintainerów), ~65 serwerów MCP w `optional-mcps/`, dostawców wyszukiwania w `plugins/web/`
-(SearXNG, DuckDuckGo, Brave, Exa, Tavily, Perplexity, Parallel…), generowanie obrazów
+(DuckDuckGo, Brave, Exa, Tavily, Perplexity, Parallel…), generowanie obrazów
 i wideo w `plugins/image_gen/` i `plugins/video_gen/` (m.in. **OpenRouter**) oraz
 obserwowalność przez Langfuse w `plugins/observability/`.
 
@@ -65,7 +65,7 @@ własną przeglądarkę i ~0,3 GB; całą witrynę audytujemy `audit.sh` po kole
 | [ArchiveBox](https://github.com/ArchiveBox/ArchiveBox) | archiwum dowodów: kopia każdej kluczowej strony-źródła | MIT | 2026-09 | sidecar (opcja) |
 
 Z Hermesa:
-- **wielu dostawców wyszukiwania** (`plugins/web/`): SearXNG, DuckDuckGo, Brave, Exa, Tavily, Perplexity,
+- **wielu dostawców wyszukiwania** (`plugins/web/`): DuckDuckGo, Brave, Exa, Tavily, Perplexity,
   Parallel. **Różne indeksy wyszukiwania dają niezależność źródeł**, co jest fundamentem weryfikacji krzyżowej,
 - **plugins:** `openalex` (literatura naukowa i cytowania), `storm-fusion-research` (panel
   perspektyw z sędzią, pasuje do metody Sherlocka), `web-defuddle` (ekstrakcja lokalna), `source-tray` (lista odwiedzonych źródeł),
@@ -81,7 +81,7 @@ Inspiracje metodyczne (czytamy i przenosimy pomysły do skilli, nie instalujemy)
 Odrzucone: `waybackpy` (ostatni commit 2022; do Wayback Machine wystarczy jego publiczne API przez `curl`),
 `sherlock-project` (wyszukiwanie ludzi po nickach, sprzeczne z zasadą „nie śledzimy osób prywatnych”),
 self-host Firecrawl (AGPL i ciężki; Firecrawl zostaje jako opcjonalny płatny dostawca przez wtyczkę Hermesa),
-Crawl4AI (był sidecarem: drugi Chromium, ~3 GB obrazu i do 3 GB RAM; trafilatura + Lightpanda + `web_extract` Hermesa robią to samo na VPS 8 GB).
+Crawl4AI (ciężki drugi Chromium; trafilatura, Lightpanda i `web_extract` Hermesa robią to samo lżej).
 
 ---
 
@@ -164,7 +164,6 @@ Odrzucone: ComfyUI self-host (GPL-3.0, wymaga GPU; generowanie idzie przez API),
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | Skarbiec (`jarvo-skarbiec`, własny) | tokeny Meta/Google, polityka budżetu, koperty i kody zgody; agent nie ma tokenów | MIT | n/d | sidecar (**w planie, jeszcze nie zbudowany**: brak usługi w `infra/docker-compose.yml`) |
-| `ads.py` | jedyne wejście do kont reklamowych przez Skarbiec; bez niego kod wyjścia 3 | własny kod | n/d | skrypt |
 | `eksport.py`, `planer.py`, `eksperyment.py` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
 
 Bez Skarbca agent pracuje na eksportach CSV. Wydatki tylko na poziomie A2, w kopercie zatwierdzonej kodem ([ADS.md](ADS.md)).
@@ -203,10 +202,7 @@ API rejestrów (KRS, CEIDG, BZP, TED) go nie dostają.
 | [Expo SDK 57](https://github.com/expo/expo) (szablon `templates/expo-jarvo`) | aplikacje React Native z expo-router; `aplikacja.py nowa/ustaw/sprawdz/eksport/podglad` | MIT | 2026-09 | per projekt (npm, `npx expo install`) |
 | [expo-doctor](https://github.com/expo/expo/tree/main/packages/expo-doctor) 1.21.1 | konfiguracja i zależności projektu (`aplikacja.py sprawdz`) | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
 | [eas-cli](https://github.com/expo/eas-cli) 24.7.0 | projekt w organizacji właściciela i EAS Update do podglądu w Expo Go (`aplikacja.py expo-go`, token robota `EXPO_TOKEN`); wersja w `mobile_lib.EAS_CLI` dla wszystkich skryptów, nadpisywana przez `JARVO_EAS_CLI` | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
-| [adb](https://developer.android.com/tools/adb) (pakiet Debiana w obrazie i na VPS; natywnie platform-tools r37.0.3 od Google z [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu; przegląd 2026-10-24, aktualizacja 2026-12-13) | Android przez adb: instalacja, zrzuty, logi, testy wrogie (`urzadzenie.py`) | Apache-2.0 | 2026-09 | obraz floty |
-| [Redroid](https://github.com/remote-android/redroid-doc) 14.0.0 (`14.0.0_64only-240527`) | telefon testowy na serwerze bez KVM (Android 14 w kontenerze, moduł `binder_linux`) | Apache-2.0 | 2026-10 | usługa `android` (`jarvo android on`) |
-| [docker-android](https://github.com/HQarroum/docker-android) `api-33` | telefon testowy przy KVM: oficjalny emulator Google z usługami Google | MIT | 2026-10 | usługa `android-emulator` (`jarvo android on`) |
-| [ws-scrcpy](https://github.com/NetrisTV/ws-scrcpy) (commit `cd6cea6`) | ekran telefonu testowego w przeglądarce (podgląd, klikanie), za proxy HQ `:9122` z tokenem | MIT | 2026-10 | usługa `android-ekran` (`infra/android/`; Docker i VPS) |
+| [adb](https://developer.android.com/tools/adb) (platform-tools r37.0.3 od Google z [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu; przegląd 2026-10-24, aktualizacja 2026-12-13) | Android przez adb: instalacja, zrzuty, logi, testy wrogie (`urzadzenie.py`) | Apache-2.0 | 2026-09 | instalacja natywna |
 | [scrcpy](https://github.com/Genymobile/scrcpy) 5.1 | instalacja natywna: ekran i sterowanie telefonem w osobnym oknie zamiast ws-scrcpy w HQ (I24), scrcpy-server z tego wydania do podglądu telefonów floty w panelu; przegląd 2026-10-24, aktualizacja do 5.1 2026-12-13: `SHA256SUMS.txt` z podpisem GPG zgodny, bez telemetrii, bez podpisu Authenticode; Linux tylko x86_64 | Apache-2.0 (+ LGPL: FFmpeg, libusb) | 2026-12 | [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu |
 | [GitHub Actions `macos-26`](https://github.com/actions/runner-images) | symulator iOS: zrzuty jasny / ciemny / duża czcionka, logi (`ios_ci.py`, `templates/ci/jarvo-ios.yml`) | usługa GitHub | 2026-09 | workflow w repo aplikacji właściciela |
 | `zgodnosc.py`, `ikony.cjs` (sharp), `zrzuty.cjs` (playwright-core, axe-core) | profil zgodności → wymagania sklepów; ikony bez alfy, adaptacyjne i ekran startowy; zrzuty iPhone 17 Pro Max i Pixel w obu motywach z kontrolami | własny kod | n/d | skrypt |
@@ -224,11 +220,11 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 | [promptfoo](https://github.com/promptfoo/promptfoo) | red team floty (`scripts/redteam.sh`, ataki z `security/redteam/`); evals z `evals/` robi `scripts/run-evals.py` | MIT | 2026-09 | CLI w kontenerze (0.123.1, instalowany przy pierwszym użyciu) |
 | [DeepEval](https://github.com/confident-ai/deepeval) | alternatywa dla promptfoo (metryki LLM-sędziego) | Apache-2.0 | 2026-09 | do oceny |
 | `computer_use` Hermesa | patrzenie (`capture`: drzewo dostępności, znaczniki na zrzucie, obraz) i działania na ekranie (klik, pisanie, klawisze, przewijanie, `set_value`) z werdyktem po działaniu | MIT | n/d | toolset `computer_use`; sterownik przez `HERMES_CUA_DRIVER_CMD` = bramka `komputer/jarvo_cua.py` |
-| Komputer Jarva (`infra/komputer`) | osobny pulpit Xvnc z Chromium w kontenerze bez kluczy floty; wejście z twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów = człowiek), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | usługa compose `komputer`, włącza właściciel: `jarvo komputer on` |
+| Komputer Jarva (`komputer/sterownik_cdp.py`, `infra/komputer/zasady.py`) | osobna przeglądarka pod kontrolą CDP z wejściem i twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów dla człowieka), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | wtyczka `jarvo-komputer`, włącza właściciel: `jarvo komputer on` |
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 | sterownik ekranu w Komputerze (AT-SPI, zrzuty, wejście w tle); telemetria i aktualizacje wyłączone, suma SHA-256 w `vendor/zrodla.yaml` | MIT | 2026-10 | binarka w obrazie `jarvo-komputer` |
 | wtyczka `jarvo-komputer` (`komputer/plugin`) | narzędzie `komputer`: `stan` (czy Komputer działa, pauza, kto steruje), `dziennik` (ostatnie działania bez treści), `oddaj` (prośba do właściciela jako pauza z powodem); natywnie strony przez bramkę i wejście z twardymi zasadami: `idz` (navigate), `patrz` (drzewo z numerami), `kroki` (run_steps: do 20 działań, każdy krok oceniony), `czekaj` (wait_for do 30 s); wznowić nie umie | własny kod (MIT) | n/d | wtyczka Hermesa, healthcheck `komputer/plugin/__init__.py stan` (opcjonalny) |
 | [Pandoc](https://github.com/jgm/pandoc) | konwersje dokumentów (MD ↔ DOCX ↔ PDF ↔ HTML), skill `dokumenty` | GPL-2.0 | 2026-09 | CLI |
-| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`to_pdf.py`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
+| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`konwertuj.py`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
 | [LibreOffice](https://www.libreoffice.org) | XLSX/PPTX/DOC → PDF (dodatek `office`) | MPL-2.0 | 2026-09 | CLI |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) | OCR skanów | MPL-2.0 | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) | operacje na PDF (łączenie, naprawa) | Apache-2.0 | 2026-09 | CLI |
@@ -237,7 +233,7 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 Ekran: stałe zgody na działania w tle (`cua:<działanie>:background`) i na działania wejścia na wierzchu w aktywnym
 oknie (`cua:<działanie>:foreground`); okno na wierzch zatwierdza człowiek. Szczegóły: [KOMPUTER.md](KOMPUTER.md).
 
-Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py`, PDF robi `to_pdf.py` (oba w `profiles/jarvo/scripts/`),
+Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py` (w `profiles/jarvo/scripts/`), PDF robi `konwertuj.py` (wspólny skill `konwersja-plikow`),
 listę do wyboru sprawdza `lista-wyboru/scripts/lista.py` (plan, model raz na sklep, kategorie, źródła, linki zapytaniem
 jak przeglądarka, wynik ze stemplem); wtyczka Hermesa `document-reader` czyta dokumenty.
 
@@ -275,13 +271,13 @@ Wspólny skill floty (`shared/skills/odczyt-ekranu/`, decyzja właściciela 2026
 ekranu, skanu, zdjęcia, PDF albo klatki filmu (`--czas`) na serwerze, bez sieci i bez tokenów modelu. Wynik: sam tekst,
 `--format json` (linie z ramką w pikselach i pewnością), `--format md` (Markdown z układu strony) albo `--szukaj`
 (gdzie jest napis: ramka i środek do kliknięcia, bez wielkości liter i ogonków). Zwykły `python3` sam przechodzi do
-venvu OCR; gniazda są zablokowane w czasie odczytu. Pomiar w kontenerze (4 rdzenie): polski dokument 0,4 s Indra
+venvu OCR; gniazda są zablokowane w czasie odczytu. Pomiar (4 rdzenie): polski dokument 0,4 s Indra
 wobec 1,9 s Tesseracta przy tych samych polskich znakach, ciemne zrzuty ekranu 0,3–0,5 s wobec 1,1–1,9 s,
 chiński tekst czyta tylko Indra.
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [Indra OCR](https://github.com/datalab-to/indra) 0.3.2 (datalab-to) | główny silnik: wykrycie linii, rozpoznanie, kolejność czytania, Markdown z układu, obrót strony, pismo łacińskie, cyrylica, greka, dewanagari, chińskie | kod Apache-2.0; modele zmodyfikowana OpenRAIL-M (do 20 mln USD przychodu, bez produktu konkurującego z Datalab) | modele `ed345c7` (tag `v3.1.1`) | venv `/opt/jarvo/venvs/ocr` ([`requirements-ocr.txt`](../infra/python/requirements-ocr.txt), sha256, `--no-deps` bez `huggingface_hub`), modele `/opt/jarvo/models/indra-ocr` (`INDRA_OCR_MODEL_DIR`) |
+| [Indra OCR](https://github.com/datalab-to/indra) 0.3.2 (datalab-to) | główny silnik: wykrycie linii, rozpoznanie, kolejność czytania, Markdown z układu, obrót strony, pismo łacińskie, cyrylica, greka, dewanagari, chińskie | kod Apache-2.0; modele zmodyfikowana OpenRAIL-M (do 20 mln USD przychodu, bez produktu konkurującego z Datalab) | modele `ed345c7` (tag `v3.1.1`) | venv `ocr` ([`requirements-ocr.txt`](../infra/python/requirements-ocr.txt), sha256, `--no-deps` bez `huggingface_hub`), modele `modele.indra-ocr` (`INDRA_OCR_MODEL_DIR`) |
 | onnxruntime 1.31.0, opencv-python-headless, pypdfium2, numpy | wnioskowanie modeli na CPU, obraz, PDF | MIT / Apache-2.0 / BSD | n/d | ten sam venv (~0,25 GB) |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) (apt, pol + eng; natywnie 5.5.3 z conda-forge przez [pixi](https://github.com/prefix-dev/pixi) 0.83.0 z `vendor/pixi/tesseract/pixi.lock`, języki pol, eng, osd z [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) 4.1.0; przegląd 2026-10-24) | zapas, gdy Indry brak albo padnie, i `--silnik tesseract` | Apache-2.0 | n/d | CLI (`tsv`; natywnie TSV przez `-c tessedit_create_tsv=1`, bo na Windows config `tsv` się nie znajduje) |
 | FFmpeg, Ghostscript, qpdf (z obrazu) | klatka filmu; strony PDF dla Tesseracta | LGPL/GPL, AGPL-3.0, Apache-2.0 | n/d | CLI |
@@ -405,45 +401,26 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 
 ---
 
-## Stan instalacji (co naprawdę jest w obrazie `jarvo-hermes`)
+## Stan instalacji natywnej
 
-Źródło prawdy: [`infra/Dockerfile`](../infra/Dockerfile), [`infra/node/package.json`](../infra/node/package.json),
-[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt), sidecary w
-[`infra/docker-compose.yml`](../infra/docker-compose.yml). Healthchecki: `scripts/healthcheck.sh`.
+Źródło prawdy: [`vendor/natywne.yaml`](../vendor/natywne.yaml), [`infra/node/package.json`](../infra/node/package.json),
+[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt) i locki w `infra/python/natywne/`.
 
-| Warstwa | Gdzie | Co |
-|---|---|---|
-| obraz Hermesa | `/opt/hermes` | Python 3.13 Hermesa (Debian 13; nie ruszamy), Node, `uv`, ffmpeg/ffprobe, Chromium |
-| pakiety systemowe | apt | pandoc, qpdf, ocrmypdf + tesseract (pol, eng), exiftool, jq, sqlite3, adb, GTK 3 (dla Camoufoxa), fonty z polskimi znakami |
-| przeglądarki | `/usr/local/bin/chromium` (`CHROME_PATH`), `/opt/jarvo/camoufox` | jedna Chromium z obrazu Hermesa dla `browser_exec`, zrzutów, PDF, Lighthouse, Playwright i dembrandta; Camoufox (Firefox) tylko dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
-| narzędzia Node | `/opt/jarvo/node/node_modules` (`NODE_PATH`, `.bin` w `PATH`) | lighthouse, axe-core, playwright-core, sharp, svgo, favicons, linkinator, html-validate, dembrandt, inspo-mcp (serwer MCP Weba), three (podgląd warsztatu 3D) |
-| narzędzia Pythona | venv `/opt/jarvo/venv` (Python 3.12, na końcu `PATH`) | trafilatura, yt-dlp, onnx-asr (Parakeet), misaki + spaCy `en_core_web_sm` (lektor Paradee), phonemizer + espeak-ng (`espeakng-loader`, fonemy lektorów), camoufox + Playwright 1.62 (sterownik na Node z obrazu); dodatki `JARVO_EXTRAS`: rembg, auto-editor, docling, manim |
-| warsztat 3D | venv `/opt/jarvo/venvs/cad` (Python 3.12) | build123d 0.13.0 na OpenCascade 8.0 (OCP), ~0,77 GB; koła z sumami sha256 ([`requirements-cad.txt`](../infra/python/requirements-cad.txt)), build kończy się próbną częścią (STEP, STL, GLB, 3MF) |
-| odczyt ekranu (OCR) | venv `/opt/jarvo/venvs/ocr` (Python 3.12), modele `/opt/jarvo/models/indra-ocr` | Indra OCR 0.3.2 (onnxruntime, opencv-headless, pypdfium2), ~0,25 GB + modele ONNX ~37 MB; koła z sumami sha256 ([`requirements-ocr.txt`](../infra/python/requirements-ocr.txt), bez `huggingface_hub`), modele z sumami sha256 z przypiętej rewizji, build kończy się próbnym odczytem bez sieci |
-| claude-seo | `/opt/jarvo/vendor/claude-seo` (`CLAUDE_PLUGIN_ROOT`, własny venv) | skrypty skilli SEO, ten sam commit co w locku skilli |
-| sidecary | sieć `jarvo-net` | SearXNG (`SEARXNG_URL`) + Valkey 8.1.10 (obrazy przypięte wersją i digestem w `infra/docker-compose.yml`, [SOURCES.md](SOURCES.md#1-platforma)); nic więcej (reszta działa w obrazie na żądanie) |
+| Warstwa | Co |
+|---|---|
+| Hermes | wersja przypięta w `vendor/natywne.yaml` (sekcja `hermes`), instalowana własnym menedżerem z Pythonem, Node i ffmpeg |
+| przeglądarki | Google Chrome z systemu (`jarvo/chrome.py`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
+| narzędzia Node | `infra/node/package.json` (`lighthouse`, `axe-core`, `playwright-core`, `sharp`, `svgo`, `favicons`, `linkinator`, `html-validate`, `dembrandt`, `inspo-mcp`, `three`) |
+| narzędzia Pythona | venv `narzedzia` z `infra/python/natywne/` (trafilatura, yt-dlp, onnx-asr, misaki + `en_core_web_sm`, phonemizer, camoufox, Playwright) |
+| warsztat 3D | venv `cad` (`build123d` na OpenCascade, lock z sumami sha256) |
+| odczyt ekranu (OCR) | venv `ocr` (Indra OCR) i Tesseract (`vendor/pixi/tesseract/`) |
+| ManimGX | venv instalowany przy pierwszym użyciu (`jarvo/manimgx.py`, `manimgx --jarvo-zainstaluj`) |
 
-Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmianą):
-- o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno));
-  globalny npmrc obrazu ma `min-release-age = 14`, ale npm 11.17 z obrazu instaluje dokładne piny bez względu na wiek
-  (sprawdzone 2026-10-11: `eas-cli@24.12.1` sprzed 3 dni), a uv obrazu (`exclude-newer`) zwalniamy dla dokładnych
-  pinów w `narzedzia.py` i `lemo_wake.py`. Wersje npm muszą być zgodne z Node obrazu (`engine-strict`),
-- interpreter Pythona dla venv pobiera `uv` do `/opt/jarvo/uv-python` (nie do `/root`, niedostępnego dla `hermes`),
-- Camoufox: binarka z wydania przypięta wersją i SHA-256 (amd64, arm64), bez fontów macOS i Windows z paczki (0,9 GB);
-  build kończy się startem bez sieci (`navigator.webdriver` = false). Biblioteka `camoufox` dostaje `executable_path`
-  i `ff_version`, więc niczego nie pobiera przy starcie (dodatek uBlock wyłączony, GeoIP wyłączone),
-- jedna Chromium: `playwright-core` (także dembrandta, przez `overrides`) i Playwright claude-seo są przypięte do wersji,
-  której przeglądarka jest w obrazie Hermesa (chrome-headless-shell rewizji 1243, Chromium 153, na amd64 i arm64);
-  Dockerfile sprawdza, że ta rewizja jest w obrazie, a `/usr/local/bin/chromium` wskazuje tę samą binarkę, i uruchamia
-  ją testowo. Niczego nie dociąga: Playwright nie sprawdza sumy pobranej przeglądarki, więc brak rewizji zatrzymuje build,
-- przeglądarka agentów (`browser_exec`): Hermes 1.0.8 steruje przeglądarką przez `browser-harness` po CDP (w obrazie Chromium z obrazu, natywnie Google Chrome z systemu przez `browser.executable_path` z trwałym profilem `browser.user_data_dir` w `<dane>/profiles/<agent>/przegladarka/profil`),
-- bez cache instalatorów w warstwach (`UV_NO_CACHE`, `npm cache clean`) i bez `chmod -R` (kopiuje całe drzewo do nowej warstwy),
-- auto-editor (dodatek `media`) pobiera swoją binarkę przy budowie obrazu (w runtime katalog pakietów jest tylko do odczytu),
-- ManimGX (dodatek `manim`): osobny venv `/opt/jarvo/venvs/manimgx` na Pythonie 3.13 z obrazu Hermesa (Debian 13,
-  `/usr/bin/python3.13`; koło manimgx jest cp313-abi3), wszystkie paczki z sumami sha256
-  ([`requirements-manimgx.txt`](../infra/python/requirements-manimgx.txt), `--require-hashes`, same koła), bez apt
-  (silnik niesie Mesę lavapipe, x264 i Typst: ~0,3 GB zamiast ~1 GB Manim CE z cairo, pango i texlive). Komenda
-  `/opt/jarvo/bin/manimgx` (cache `/opt/data/jarvo/cache/manimgx`), build kończy się próbnym renderem 1 s 640×360.
+Zasady doboru i przypięć (`make pins` sprawdza piny):
+- o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno)),
+- każda nowa zależność trafia do `vendor/natywne.yaml` (pliki na pięć platform z sumami sha256 albo jawne `brak`), lock odświeża `scripts/natywne.py generuj`,
+- przeglądarka agentów (`browser_exec`): Google Chrome z systemu przez CDP z trwałym profilem `<dane>/profiles/<agent>/przegladarka/profil`,
+- ManimGX: instalowany na żądanie przez `manimgx --jarvo-zainstaluj` za zgodą właściciela (`jarvo/manimgx.py`).
   Przegląd 2026-10-11 (decyzja właściciela): licencje (kod MIT, koło GPL-3.0-or-later), brak telemetrii i sieci w czasie
   renderu (sprawdzone bez sieci), koła przypięte sha256, wydanie 2026-10-07. Instalacja przez `uv pip install --no-config`:
   bez `[tool.uv]` Hermesa z `/opt/hermes` (jego ograniczenia paczek i okno `exclude-newer`), tylko plik z sumami,
@@ -453,7 +430,7 @@ Zasady obrazu Hermesa, których pilnujemy (`make pins` sprawdza piny przed zmian
   Przegląd 2026-10-13 (decyzja właściciela): licencje, brak telemetrii, sieć tylko w jawnym `export_to_pcbway` i pobieraniu
   tekstur, zablokowane w `cad_model.py`,
 - rozpoznawanie mowy: `/opt/jarvo/bin/jarvo-stt` (Hermes: `HERMES_LOCAL_STT_COMMAND`, `stt.provider: local_command`),
-- głos floty (odpowiedzi głosem na Telegramie w trybie `/voice` i narzędzie `text_to_speech`): `jarvo-tts --plik` jako
+- głos floty (narzędzie `text_to_speech`): `jarvo-tts --plik` jako
   komenda TTS Hermesa (`tts.providers.matcha` w `profiles/_host/config.yaml`, `scripts/build.py` wstawia ją każdemu profilowi),
   głos `pl-PL-Matcha-Meski`; WAV na Opus (dymek głosowy) zamienia Hermes,
 - lektor angielski: `/opt/jarvo/bin/jarvo-tts` z modelem Paradee w `/opt/jarvo/models/paradee/`; pliki modelu i koło
@@ -533,7 +510,6 @@ natywny ma mniej funkcji.
 | pixi (tylko Tesseract) | 0.87.0 | zip | zip arm64 (`--platform win-64`) | tar.gz | tar.gz (musl) | instalacja | projekt [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml); `PIXI_NO_TELEMETRY=1` |
 | scrcpy | 5.1 | zip | zip arm64 | tar.gz | x64 tar.gz, arm64 brak | przy użyciu | `SHA256SUMS.txt` z podpisem GPG |
 | Android platform-tools (adb) | r37.0.3 | zip (x86, podpis Google) | ten sam zip w emulacji | zip (universal) | x64 zip, arm64 brak | przy użyciu | `usun` bez sqlite3, mke2fs, make_f2fs, etc1tool, hprof-conv; `ADB_MDNS=0`; `adb version` i `fastboot --version` po `usun`: Windows 11 (r37.0.1), Linux (r37.0.3) |
-| cua-driver-rs (ręce, K6) | 0.38.0 | zip, Authenticode Cua AI | zip arm64, Authenticode | tar.gz (CuaDriver.app, Developer ID) | tar.gz (X11 albo XWayland) | przy użyciu | `jarvo komputer rece on`; bez pracownika UIAccess; tylko przez bramkę rąk |
 
 Tesseract 5.5.3 przychodzi z conda-forge przez [`vendor/pixi/tesseract`](../vendor/pixi/tesseract/pixi.toml):
 - `pixi.lock` ma 31–37 paczek na platformę i sumę każdej z nich;

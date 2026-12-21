@@ -9,7 +9,7 @@
      i reszta), o ile ta wersja build.py je zna (`build.py --help`). Opcja, której build.py nie zna, to ostrzeżenie
      w logu i w wyniku (`build.bez_opcji`): ten token zostaje w buildzie z wartością kontenerową.
   2. scripts/install_fleet.py tym samym Pythonem: --dane, --build, --repo (kod tej wersji), --narzedzia
-     `<program>/narzedzia-floty`, --hermes-python, --natywnie, --podsumowanie `<stan>/flota.json`; sekrety z
+     `<program>/narzedzia-floty`, --hermes-python, --podsumowanie `<stan>/flota.json`; sekrety z
      `<dane>/jarvo/konfig` (host.env i <agent>.env), gdy jest tam host.env, inaczej --bez-sekretow (klucze są
      wtedy od razu w .env w `<dane>`, a do agentów idą przez share_keys.py); --first-run przy pierwszej
      instalacji (bez profilu Jarva z distribution.yaml, albo `pierwsza=True`), --resume-cron z `wznow_rutyny`;
@@ -26,7 +26,7 @@
 Restartu nie robimy: robi go nadzorca. `uslugi_do_restartu(wynik)` daje nazwy usług nadzorcy ("brama", "panel")
 dla `nadzorca.polacz(u).restart(nazwa)`, a po restarcie albo pierwszym starcie panelu ten, kto go zrobił, woła
 `potwierdz_restart_panelu(u, wynik["odcisk_panelu"])`: następna instalacja nie zleci wtedy restartu panelu bez zmian
-we wtyczkach (ten sam znacznik co w install-fleet.sh).
+we wtyczkach.
 
 Środowisko obu kroków to `env` (zwykle srodowisko.srodowisko(u)) bez zmiennych obcych (PYTHONPATH, cudzy venv,
 HERMES_YOLO_MODE…), z HERMES_HOME = `<dane>`, JARVO_HERMES_PYTHON (build crona) i wyjściem w UTF-8. Polecenia
@@ -279,7 +279,7 @@ def argv_instalacji(u: Uklad, app: Path, python: Path, *, pierwsza: bool, wznow_
     sekrety = ["--sekrety", str(konfig)] if (konfig / "host.env").is_file() else ["--bez-sekretow"]
     return [str(python), "-P", str(Path(app) / "scripts" / "install_fleet.py"), "--dane", str(u.dane),
             "--build", str(u.build), "--repo", str(app), "--narzedzia", str(u.program / "narzedzia-floty"),
-            "--hermes-python", str(python), "--natywnie", "--podsumowanie", str(u.stan / "flota.json"), *sekrety,
+            "--hermes-python", str(python), "--podsumowanie", str(u.stan / "flota.json"), *sekrety,
             *(["--ustawienia-profili", str(ustawienia)] if ustawienia else []),
             *(["--first-run"] if pierwsza else []), *(["--resume-cron"] if wznow_rutyny else [])]
 
@@ -427,7 +427,7 @@ def uslugi_do_restartu(wynik: dict) -> list[str]:
 
 def potwierdz_restart_panelu(u: Uklad, odcisk: str) -> bool:
     """Po restarcie (albo pierwszym starcie) panelu: zapis odcisku wtyczek, z którymi wstał (`<dane>/plugins/
-    .odcisk-panelu`, jak install-fleet.sh). True = zapisano; pusty odcisk (brak wtyczek panelu) niczego nie zapisuje."""
+    .odcisk-panelu`). True = zapisano; pusty odcisk (brak wtyczek panelu) niczego nie zapisuje."""
     odcisk = str(odcisk or "").strip()
     if not re.fullmatch(r"[0-9a-f]{16}", odcisk):
         return False

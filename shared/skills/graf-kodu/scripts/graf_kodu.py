@@ -45,8 +45,7 @@ def home() -> Path:
     if env:
         return Path(env)
     # jak narzedzia.py: wspólny katalog narzędzi floty (HERMES_HOME profilu to nie jest katalog danych floty)
-    root = os.environ.get("JARVO_NARZEDZIA") or ("/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
-                                                 else str(Path.home() / ".cache" / "jarvo-narzedzia"))
+    root = os.environ.get("JARVO_NARZEDZIA") or str(Path.home() / ".cache" / "jarvo-narzedzia")
     return Path(root) / "graf-kodu"
 
 

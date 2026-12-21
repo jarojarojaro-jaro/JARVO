@@ -37,7 +37,7 @@ Każdy hook zapisujesz w trzech warstwach. „Mocny hook o oszczędzaniu czasu�
 
 ## 2. Najpierw korpus, potem hooki
 Hooki z wyobraźni zbiegają się do tych samych pięciu klisz. Zanim napiszesz pierwszy, zbierz korpus:
-- **zwycięskie reklamy:** najlepsze na koncie (`ads.py statystyki`) i najdłużej emitowane u konkurencji (Sherlock),
+- **zwycięskie reklamy:** najlepsze z eksportów konta i najdłużej emitowane u konkurencji (Sherlock),
 - **recenzje:** słowa klientów o bólu i o efekcie (Google, Allegro, Ceneo, G2, sklepy z aplikacjami),
 - **komentarze** pod reklamami marki i konkurencji: obiekcje i zachwyty, dosłownie,
 - **wątki społeczności** (Reddit, grupy, fora): jak mówi się o kategorii, gdy nie ma marketera.

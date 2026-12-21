@@ -1,32 +1,27 @@
 #!/usr/bin/env python3
-"""Dokumenty i OCR na żywo (docs/NATYWNIE.md etap E8: E01–E07, E09, E10, F05): instalacja natywna albo obraz Jarva.
+"""Dokumenty i OCR na żywo (docs/NATYWNIE.md etap E8: E01–E07, E09, E10, F05): instalacja natywna.
 
     python -X utf8 -B tests/live/natywnie_dokumenty.py --wyniki <katalog> [--korzen <JARVO_ROOT>] [--zostaw]
-        [--punkty 1,2,7] [--pytest] [--obraz]
+        [--punkty 1,2,7] [--pytest]
 
-Natywnie (domyślnie) sprawdza skrypty floty tak, jak wołają je agenci na zainstalowanym korzeniu (--korzen, JARVO_ROOT
+Sprawdza skrypty floty tak, jak wołają je agenci na zainstalowanym korzeniu (--korzen, JARVO_ROOT
 albo domyślny katalog systemu, jak polecenie jarvo): kopie z profilu jarvo w `<dane>/profiles/jarvo` (skille
-`pliki/konwersja-plikow` i `pliki/odczyt-ekranu`, skrypty `to_pdf.py` i `pack.py`), uruchamiane Pythonem skryptów
+`pliki/konwersja-plikow` i `pliki/odczyt-ekranu`, skrypt `pack.py`), uruchamiane Pythonem skryptów
 floty (@@PY@@ = Python venvu narzędzi z `<stan>/narzedzia.json`) w środowisku procesów Jarva (jarvo/srodowisko.py: PATH
 z bin-floty i programami z instalacji, CHROME_PATH, JARVO_OCR_PYTHON, JARVO_TOOLS_PYTHON, TESSDATA_PREFIX…). Pliki
 próby leżą w `<dane>/jarvo/workspaces/test-dokumenty-<czas>/Michał Żółć/`.
---obraz: te same punkty w kontenerze z obrazu Jarva (VPS), skrypty z tego repo (np. zamontowanego tylko do odczytu),
-interpreter `python3` z PATH i programy obrazu (Ghostscript, Tesseract z apt, /opt/jarvo/venvs/ocr); pliki próby
-w `<wyniki>/proba-<czas>/Michał Żółć/`. Bez panelu (punkt 9) i bez --pytest.
 Pliki próby znikają po teście, także po błędzie (--zostaw: zostają). Skrypt działa na samej bibliotece standardowej
 (dowolny Python 3.11+); pakiet jarvo/ bierze z tego repo.
 
 Punkty:
-  1. programy i silniki: natywnie pandoc, qpdf, exiftool, ffmpeg, ffprobe, tesseract (bin-floty) są w `<program>`
+  1. programy i silniki: pandoc, qpdf, exiftool, ffmpeg, ffprobe, tesseract (bin-floty) są w `<program>`
      (nie z PATH właściciela), a CHROME_PATH to Google Chrome z systemu (jarvo/chrome.py: ten sam plik, który
      znajduje `chrome.znajdz`, z marką Google, nie kopia w `<program>`); `konwertuj.py --formaty` ma pillow, ffmpeg,
      pdfium, pikepdf, qpdf, pandoc i chromium, a PDFium i pikepdf biegną w Pythonie skryptów (venv narzędzi);
-     w obrazie Chromium obrazu i zamiast pikepdf Ghostscript;
      `ocr.py --stan`: Indra z modelami, Tesseract z językiem pol, strony PDF dla Tesseracta przez pypdfium2
   2. md → pdf (pandoc + Chromium) z polskim tekstem i tabelą; ten PDF → txt (PDFium) ma „Zażółć gęślą jaźń”
   3. docx → pdf: DOCX z pandoca, potem PDF trasą pandoc → Chromium (bez LibreOffice), a z LibreOffice jego trasą;
      tekst PDF z polskimi znakami
-  4. to_pdf.py (jarvo): md → pdf i docx → pdf
   5. metadane zdjęcia w „Michał Żółć”: JPG z GPS i telefonem (exiftool), `--metadane` je pokazuje, `--usun-metadane`
      daje plik bez nich (sprawdzone też samym exiftoolem), a zamiana PNG → JPG (Pillow) wychodzi bez metadanych
   6. PDF: qpdf --linearize i --check-linearization, `--polacz` (liczba stron), PDF → PNG stron (PDFium); mniejszy PDF
@@ -79,7 +74,6 @@ KATALOG = "Michał Żółć"
 FAKTURA = "faktura_październik.png"
 PNG = b"\x89PNG\r\n\x1a\n"
 SILNIKI_NATYWNIE = ("pillow", "ffmpeg", "pdfium", "pikepdf", "qpdf", "pandoc", "chromium")
-SILNIKI_OBRAZU = ("pillow", "ffmpeg", "pdfium", "ghostscript", "qpdf", "pandoc", "chromium")
 PROGRAMY = ("pandoc", "qpdf", "exiftool", "ffmpeg", "ffprobe", "tesseract")
 PIASKOWNICA_BLAD = re.compile(r"sandbox|namespace|zygote", re.I)
 # testy na prawdziwych programach, które w środowisku procesów Jarva muszą przejść, a nie wypaść (punkt 11); zostają
@@ -122,28 +116,23 @@ def _argumenty(argv=None) -> argparse.Namespace:
     ap.add_argument("--zostaw", action="store_true", help="bez sprzątania plików próby")
     ap.add_argument("--punkty", default="", help="np. 1,7: tylko te punkty")
     ap.add_argument("--pytest", action="store_true", help="też punkt 11: test_konwertuj i test_ocr w środowisku Jarva")
-    ap.add_argument("--obraz", action="store_true", help="w kontenerze z obrazu Jarva (skrypty z tego repo)")
     a = ap.parse_args(argv)
     try:
         a.wybrane = {int(x) for x in a.punkty.split(",") if x.strip()}
     except ValueError:
         ap.error(f"--punkty: liczby po przecinku, np. 1,7 (jest „{a.punkty}”)")
-    if a.obraz and (a.pytest or 11 in a.wybrane):
-        ap.error("--pytest tylko natywnie (w obrazie nie ma pytesta)")
     return a
 
 
-# ----------------------------------------------------------------------------------------------- instalacja i obraz
+# ----------------------------------------------------------------------------------------------- instalacja
 
 class Srodowisko:
     """Wspólne: programy z PATH tego środowiska, skrypty floty jak w terminalu agenta, exiftool w UTF-8."""
-    obraz = False
     env: dict
     py: str
     chrome: str | None
     konwertuj: Path
     ocr: Path
-    to_pdf: Path
     pack: Path
 
     def program(self, nazwa: str) -> str | None:
@@ -202,9 +191,8 @@ class Instalacja(Srodowisko):
         profil = self.u.dane / "profiles" / "jarvo"
         self.konwertuj = profil / "skills" / "pliki" / "konwersja-plikow" / "scripts" / "konwertuj.py"
         self.ocr = profil / "skills" / "pliki" / "odczyt-ekranu" / "scripts" / "ocr.py"
-        self.to_pdf = profil / "scripts" / "to_pdf.py"
         self.pack = profil / "scripts" / "pack.py"
-        for p in (self.konwertuj, self.ocr, self.to_pdf, self.pack):
+        for p in (self.konwertuj, self.ocr, self.pack):
             musi(p.is_file(), f"brak {p}: flota nie jest zainstalowana (krok „Flota” instalatora)")
         self.chrome = self.env.get("CHROME_PATH")
         self.port = int(str(os.environ.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(
@@ -233,31 +221,6 @@ class Instalacja(Srodowisko):
         if self.w_programie(self.chrome) or not chrome.markowy(self.chrome):
             return f"CHROME_PATH {self.chrome} to nie Google Chrome z marką Google z systemu"
         return None
-
-
-class Obraz(Srodowisko):
-    """Kontener z obrazu Jarva: skrypty z tego repo, `python3` i programy obrazu z PATH, CHROME_PATH obrazu."""
-    obraz = True
-
-    def __init__(self, a: argparse.Namespace):
-        self.env = dict(os.environ)
-        self.py = self.program("python3") or ""
-        musi(self.py, "brak python3 w PATH (obraz Jarva: PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:$PATH)")
-        self.konwertuj = REPO / "shared" / "skills" / "konwersja-plikow" / "scripts" / "konwertuj.py"
-        self.ocr = REPO / "shared" / "skills" / "odczyt-ekranu" / "scripts" / "ocr.py"
-        self.to_pdf = REPO / "profiles" / "jarvo" / "scripts" / "to_pdf.py"
-        self.pack = REPO / "profiles" / "jarvo" / "scripts" / "pack.py"
-        self.chrome = self.env.get("CHROME_PATH") or self.program("chromium")
-        self.port = None
-        self.korzen_proby = Path(a.wyniki).resolve()
-        self.skrzynka = None
-        self.u = None
-
-    def w_programie(self, sciezka: str | None) -> bool:
-        return bool(sciezka) and os.path.isfile(sciezka)
-
-    def blad_przegladarki(self) -> str | None:
-        return None if self.w_programie(self.chrome) else f"brak Chromium obrazu (CHROME_PATH): {self.chrome}"
 
 
 def _konwertuj_modul(i: Srodowisko):
@@ -316,12 +279,10 @@ def p1_programy(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     blad = i.blad_przegladarki()
     musi(not blad, blad or "")
     fm = i.json(i.konwertuj, "--formaty", cwd=kat)
-    wymagane = SILNIKI_OBRAZU if i.obraz else SILNIKI_NATYWNIE
-    brak = [s for s in wymagane if not fm["silniki"].get(s)]
+    brak = [s for s in SILNIKI_NATYWNIE if not fm["silniki"].get(s)]
     musi(not brak, f"konwertuj.py --formaty: niedostępne silniki {brak} ({fm['silniki']})")
-    if not i.obraz:      # venv narzędzi ma pypdfium2 i pikepdf: bez pomocników w innych Pythonach (E04)
-        musi(fm.get("pomocnicy") == {"pdfium": "ten Python", "pikepdf": "ten Python"},
-             f"PDFium i pikepdf nie w Pythonie skryptów: {fm.get('pomocnicy')}")
+    musi(fm.get("pomocnicy") == {"pdfium": "ten Python", "pikepdf": "ten Python"},
+         f"PDFium i pikepdf nie w Pythonie skryptów: {fm.get('pomocnicy')}")
     st = i.json(i.ocr, "--stan", cwd=kat, czas=120)
     musi(st.get("indra") and st.get("modele"), f"ocr.py --stan: bez Indry albo modeli ({st})")
     musi("pol" in (st.get("jezyki_tesseracta") or "") and i.w_programie(st.get("tesseract")),
@@ -379,21 +340,6 @@ def p3_docx_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     meta = i.json(i.konwertuj, str(docx), "--metadane", cwd=kat)
     ctx["docx"] = docx
     return {"trasa": w["trasa"], "libreoffice": bool(ctx.get("libreoffice")), "metadane_docx": sorted(meta["wrazliwe"])}
-
-
-def p4_to_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
-    wyniki = {}
-    md = kat / "raport_ż.md"
-    md.write_text(MARKDOWN, encoding="utf-8")
-    zrodla = [md] + ([ctx["docx"]] if ctx.get("docx") else [])
-    for src in zrodla:
-        cel = kat / "to_pdf" / f"{src.stem}.pdf"
-        r = i.skrypt(i.to_pdf, str(src), str(cel), cwd=kat)
-        musi(cel.is_file() and cel.read_bytes()[:5] == b"%PDF-" and r.stdout.startswith("PDF: "),
-             f"to_pdf.py {src.name}: {r.stdout.strip()[:200]}")
-        musi(POLSKI in _tekst_pdf(i, cel, kat), f"to_pdf.py {src.name}: PDF bez polskiego tekstu")
-        wyniki[src.name] = cel.stat().st_size
-    return {"pdf": wyniki}
 
 
 def _obraz_ffmpeg(i: Srodowisko, cel: Path, kat: Path, rozmiar: str = "640x480") -> Path:
@@ -456,8 +402,7 @@ def p6_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     mniejszy = Path(m["pliki"][0])
     musi(mniejszy.read_bytes()[:5] == b"%PDF-" and m["trasa"][0].startswith("pdf→pdf ("), f"mniejszy PDF: {m}")
     musi(m["rozmiar_po"] < m["rozmiar_przed"] and "uwaga" not in m, f"mniejszy PDF nie jest mniejszy: {m}")
-    if not i.obraz:     # natywnie pikepdf z venvu narzędzi (E04): zdjęcie zmniejszone do dpi jakości
-        musi(m["trasa"] == ["pdf→pdf (pikepdf)"], f"mniejszy PDF natywnie nie przez pikepdf: {m['trasa']}")
+    musi(m["trasa"] == ["pdf→pdf (pikepdf)"], f"mniejszy PDF natywnie nie przez pikepdf: {m['trasa']}")
     r = i.uruchom(["qpdf", "--show-npages", str(mniejszy)], kat, 60)
     musi(r.stdout.strip() == "1", f"mniejszy PDF: {r.stdout.strip()} stron zamiast 1")
     return {"linearyzacja": True, "strony_png": [Path(p).name for p in s["pliki"]], "mniejszy": m["trasa"],
@@ -593,12 +538,12 @@ def p11_pytest(i: Srodowisko, kat: Path, ctx: dict) -> dict:
 
 
 PUNKTY = [(1, "programy z instalacji i silniki", p1_programy), (2, "md → pdf z polskim tekstem", p2_md_pdf),
-          (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf), (4, "to_pdf.py jarvo", p4_to_pdf),
+          (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf),
           (5, "metadane zdjęcia (exiftool) i Pillow", p5_metadane), (6, "qpdf, PDFium i mniejszy PDF", p6_pdf),
           (7, "OCR: zrzut, faktura_październik.png, PDF", p7_ocr), (8, "pack.py jarvo", p8_pack),
           (10, "SVG → PNG (FFmpeg albo Chromium)", p10_svg),
           (11, "pytest test_konwertuj i test_ocr w środowisku Jarva", p11_pytest)]
-DOMYSLNE = {1, 2, 3, 4, 5, 6, 7, 8, 10}       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
+DOMYSLNE = {1, 2, 3, 5, 6, 7, 8, 10}       # punkt 11 tylko na życzenie (--pytest albo --punkty 11)
 
 
 def _sprzatnij(sciezki_: list[Path], skrzynka: Path | None = None) -> list[str]:
@@ -635,10 +580,10 @@ def main(argv=None) -> int:
     wyniki = Path(a.wyniki)
     wyniki.mkdir(parents=True, exist_ok=True)
     wybrane = a.wybrane or DOMYSLNE | ({11} if a.pytest else set())
-    raport: dict = {"test": "natywnie_dokumenty", "tryb": "obraz" if a.obraz else "natywnie", "system": sys.platform,
+    raport: dict = {"test": "natywnie_dokumenty", "tryb": "natywnie", "system": sys.platform,
                     "start": time.strftime("%Y-%m-%d %H:%M:%S"), "punkty": []}
     try:
-        i = Obraz(a) if a.obraz else Instalacja(a)
+        i = Instalacja(a)
     except Niepowodzenie as e:
         raport.update(blad=str(e), ok=False, sek=round(time.monotonic() - t_start, 1))
         print(_zapisz(wyniki, raport))

@@ -1,6 +1,6 @@
 """Budowa modelu build123d i eksport. Uruchamia go cad.py w venvie CAD (nie Ty):
 
-    /opt/jarvo/venvs/cad/bin/python -I cad_model.py <zadanie.json>     → raport JSON w ostatniej linii stdout
+    <JARVO_CAD_PYTHON> -I cad_model.py <zadanie.json>     → raport JSON w ostatniej linii stdout
 
 Zadanie: {"model": "model.py", "out": "katalog", "nazwa": "czesc", "formaty": ["step", "stl", "glb", "3mf"],
           "dokladnosc": 0.05, "katowa": 0.2, "gestosc": 1.24}

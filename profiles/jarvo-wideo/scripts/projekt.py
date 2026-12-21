@@ -451,7 +451,8 @@ def projekt_z_pliku(film: Path) -> dict | None:
 def reguly_skarbca() -> list[str]:
     """Orzeczenia z recenzji edytora HQ (źródło edytor.RECENZJA_ZRODLO) ze skarbca: obowiązują we wszystkich filmach,
     licznik „(×N)” = ile razy właściciel je powtórzył. Skarbiec jak w film.py (JARVO_KNOWLEDGE_DIR)."""
-    skarbiec = Path(os.environ.get("JARVO_KNOWLEDGE_DIR", "/opt/data/jarvo/knowledge"))
+    skarbiec = Path(os.environ.get("JARVO_KNOWLEDGE_DIR")
+                    or (Path(os.environ["JARVO_DATA_DIR"]) / "knowledge" if os.environ.get("JARVO_DATA_DIR") else "knowledge"))
     out: list[str] = []
     for p in sorted((skarbiec / "orzeczenia").glob("*.md")):
         try:

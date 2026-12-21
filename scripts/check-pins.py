@@ -21,7 +21,7 @@ from pathlib import Path
 
 PKG = Path(__file__).resolve().parent.parent / "infra" / "node" / "package.json"
 PY_REQS = sorted((Path(__file__).resolve().parent.parent / "infra" / "python").glob("requirements-*.txt"))
-# pliki z własnym venv na innym Pythonie niż venv narzędzi (infra/Dockerfile)
+# pliki z własnym venv na innym Pythonie niż venv narzędzi
 PY_INNY = {"requirements-manimgx.txt": "3.13"}
 
 
@@ -62,7 +62,7 @@ def node_satisfies(spec: str | None, node: str) -> bool | None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--node", default="26.5.1", help="wersja Node w obrazie Hermesa (node --version)")
-    ap.add_argument("--python", default="3.12", help="Python venv narzędzi (infra/Dockerfile)")
+    ap.add_argument("--python", default="3.12", help="Python venv narzędzi")
     args = ap.parse_args(argv)
     deps = json.loads(PKG.read_text(encoding="utf-8"))["dependencies"]
     now = dt.datetime.now(dt.timezone.utc)

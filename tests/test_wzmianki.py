@@ -28,9 +28,11 @@ def _przypadki():
 @pytest.mark.parametrize("wektor,krok", list(_przypadki()))
 def test_wektory_python(wektor, krok):
     agenci = WEKTORY["agenci"] + wektor.get("dodatkowi", [])
-    wynik = wz.parsuj(krok["tekst"], wz.mapa_aliasow(agenci), nazwy=wz.nazwy_agentow(agenci),
+    nazwy = {str(a["name"]): str(a.get("nazwa") or a.get("short") or a["name"]) for a in agenci}
+    wynik = wz.parsuj(krok["tekst"], wz.mapa_aliasow(agenci), nazwy=nazwy,
                       koordynator=wektor.get("koordynator", WEKTORY["koordynator"]))
-    assert wynik.jako_slownik() == {k: krok[k] for k in POLA}
+    assert {"adresaci": list(wynik.adresaci), "bezposrednio": list(wynik.bezposrednio), "tresc": wynik.tresc,
+            "wiodace": wynik.wiodace, "ostrzezenia": list(wynik.ostrzezenia)} == {k: krok[k] for k in POLA}
 
 
 def test_sekwencje_bez_przyklejonego_adresata():

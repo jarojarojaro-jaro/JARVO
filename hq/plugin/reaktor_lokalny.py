@@ -153,7 +153,6 @@ class LlamaLog:
         # MLX (`mlx_lm server`, bez `/slots`)
         self.mlx_mode = False
         self._mlx_pp_first: tuple[int, float] | None = None
-        self._mlx_pp_prev: tuple[int, float] | None = None
         self._mlx_total: int | None = None
         self._mlx_decode_t0 = 0.0
         self._mlx_last_ev_ts = 0.0
@@ -254,7 +253,7 @@ class LlamaLog:
             self._mlx_czas_zdarzenia = _czas_z_linii_mlx(ln)
             self.prefill_rate = self.prefill_n = self.prefill_total = self.prefill_progress = self.eta = None
             self.prefill_peak = 0.0
-            self._mlx_pp_first = self._mlx_pp_prev = None
+            self._mlx_pp_first = None
             self._mlx_total = None
             if fresh:
                 self.prefill_ts = now
@@ -381,7 +380,6 @@ class LlamaLog:
         if nowy_prompt:
             self._mlx_total = b
             self._mlx_pp_first = (a, t_ev)
-            self._mlx_pp_prev = (a, t_ev)
             self.prefill_peak = 0.0
             self.prefill_rate = None
             if self.launch_ts and t_ev and t_ev > self.launch_ts and a > 0:
@@ -396,7 +394,6 @@ class LlamaLog:
                 if r > 0:
                     self.prefill_rate = r
                     self.prefill_peak = max(self.prefill_peak, r)
-            self._mlx_pp_prev = (a, t_ev)
         self.prefill_n = a
         self.prefill_total = b
         self.prefill_progress = min(1.0, a / b)
@@ -420,30 +417,6 @@ class LlamaLog:
                 self.rate_t = now
         else:
             self.log_phase = "prefill"
-
-    def z_statystyk(
-        self,
-        *,
-        prompt_tokens: int | None = None,
-        completion_tokens: int | None = None,
-        czas_s: float | None = None,
-    ) -> None:
-        """Zapisuje statystyki z odpowiedzi `/v1/chat/completions` (np. dla serwera MLX bez `/slots`)."""
-        now = self._zegar()
-        if prompt_tokens is not None and prompt_tokens > 0:
-            self.last_prompt_n = int(prompt_tokens)
-        if completion_tokens is not None and completion_tokens > 0:
-            self.n_gen = int(completion_tokens)
-            dt = float(czas_s) if (czas_s is not None and czas_s > 0) else 0.0
-            if dt <= 0 and self._mlx_decode_t0 > 0 and now > self._mlx_decode_t0:
-                dt = now - self._mlx_decode_t0
-            if dt > 0:
-                tps = completion_tokens / dt
-                self.last_eval = tps
-                self.rate = tps
-                self.rate_t = now
-        self._mlx_last_ev_ts = now
-        self._to_idle(False)
 
     def _prefill_line(self, ln: bytes, now: float) -> None:
         """`prompt processing, n_tokens = 8648, progress = 0.94, t = 8.59 s / 1006.28 tokens per second`."""
@@ -740,17 +713,6 @@ class ReaktorLokalny:
         kod, dane = self._http_get(host, port, "/v1/models", 0.35)
         self._modele_pamiec = (host, port, teraz, kod, dane)
         return kod, dane
-
-    def zglos_odpowiedz(
-        self,
-        *,
-        prompt_tokens: int | None = None,
-        completion_tokens: int | None = None,
-        czas_s: float | None = None,
-    ) -> None:
-        """Przekazuje statystyki ukończonej odpowiedzi `/v1/chat/completions` (głównie dla serwera MLX bez `/slots`)."""
-        with self._zamek:
-            self.log.z_statystyk(prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, czas_s=czas_s)
 
     def _katalogi(self) -> tuple[Path | None, Path | None]:
         if self._stan_dir is not None:

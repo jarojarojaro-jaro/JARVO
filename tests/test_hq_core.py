@@ -641,7 +641,6 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
     monkeypatch.setattr(api, "UPDATE_REQUEST", req)
     monkeypatch.setattr(api, "PRACA_FILE", tmp_path / "praca.json")
     monkeypatch.setattr(api, "HOME", tmp_path)
-    monkeypatch.setattr(api, "NATYWNIE", True)
     upd.write_text(json.dumps({"state": "idle", "behind": 1, "checked_at": time.time()}), encoding="utf-8")
     c = sqlite3.connect(tmp_path / "kanban.db")
     c.execute("CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, started_at INTEGER)")
@@ -687,31 +686,6 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
     c.close()
     r = k.post(u, json={"action": "update"})
     assert r.status_code == 202 and "gdy" not in r.json() and req.read_text() == "update"
-
-
-# scripts/updater.py to pomocnik hosta instalacji z Dockerem (deploy.sh w bashu, grupa procesów): kod tylko kontenerowy
-@pytest.mark.posix_only
-def test_updater_heartbeat_and_timeout(tmp_path, monkeypatch):
-    up = load_script("scripts/updater.py", "jarvo_updater_test")
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "deploy.sh").write_text("echo start; sleep 30; echo koniec\n")
-    writes = []
-    monkeypatch.setattr(up, "ROOT", tmp_path)
-    monkeypatch.setattr(up, "put_state", lambda s: writes.append(dict(s)) or True)
-    monkeypatch.setattr(up, "check", lambda s: dict(s))
-    monkeypatch.setattr(up, "UPDATE_TIMEOUT", 1)
-    real_event = up.threading.Event
-    class Fast(real_event):
-        def wait(self, timeout=None):
-            return super().wait(min(timeout or 0, 0.3))
-    monkeypatch.setattr(up.threading, "Event", Fast)
-    args = type("A", (), {"compose": None, "build": None})()
-    t0 = __import__("time").time()
-    final = up.update(args, {"state": "idle"})
-    assert __import__("time").time() - t0 < 15                 # zawieszony deploy przerwany
-    assert final["state"] == "failed" and "Przerwano" in final["log"]
-    assert any(w.get("beat") for w in writes)                    # znak życia bez nowych linii logu
-    assert writes[-1]["state"] == "failed"                       # ostatni zapis to wynik, nie „updating”
 
 
 # ------------------------------------------------------------ instalacja natywna: panel (docs/NATYWNIE.md E6)
@@ -771,11 +745,6 @@ def test_typy_plikow_podgladu_z_jawnej_mapy(monkeypatch):
     assert core.typ_pliku("plik.nieznane") == "application/octet-stream"
 
 
-def test_instalacja_natywna_po_jarvo_root():
-    assert core.natywnie({"JARVO_ROOT": "D:/Jarvo"}) and core.natywnie({"JARVO_ROOT": "/home/x/.jarvo"})
-    assert not core.natywnie({}) and not core.natywnie({"JARVO_ROOT": "  "})
-
-
 def _wolny_port() -> int:
     import socket
     with socket.socket() as s:
@@ -794,31 +763,27 @@ def api_natywnie(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(dane))
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
     monkeypatch.setenv("JARVO_PREVIEW_PORT", str(port))
-    monkeypatch.setenv("JARVO_ANDROID_SCREEN_PORT", str(_wolny_port()))
     monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
-    for zmienna in ("JARVO_PREVIEW_BIND", "JARVO_PREVIEW_URL", "JARVO_ANDROID_SCREEN_UPSTREAM", "JARVO_DATA_DIR"):
+    for zmienna in ("JARVO_PREVIEW_BIND", "JARVO_PREVIEW_URL", "JARVO_DATA_DIR"):
         monkeypatch.delenv(zmienna, raising=False)
-    for modul in ("jarvo_hq_preview_state", "jarvo_hq_screen_state"):
-        monkeypatch.delitem(sys.modules, modul, raising=False)
+    monkeypatch.delitem(sys.modules, "jarvo_hq_preview_state", raising=False)
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_natywnie")
     yield api, dane, port
-    for stan in (api._preview, api._screen):
-        srv = getattr(stan, "server", None)
-        if srv is not None:
-            srv.shutdown()
-            srv.server_close()
+    srv = getattr(api._preview, "server", None)
+    if srv is not None:
+        srv.shutdown()
+        srv.server_close()
 
 
 def test_podglad_natywnie_tylko_na_127_i_bez_proxy_ekranu(api_natywnie):
-    """W10: natywnie (każdy system) podgląd słucha tylko na 127.0.0.1, preview.json podaje 127.0.0.1 (localhost bywa
-    najpierw ::1), a proxy ekranu telefonu (ws-scrcpy) bez jawnego celu nie startuje."""
+    """W10: natywnie (każdy system) podgląd słucha tylko na 127.0.0.1, a preview.json podaje 127.0.0.1 (localhost bywa
+    najpierw ::1)."""
     import urllib.request
     api, dane, port = api_natywnie
-    assert api.NATYWNIE and api.PREVIEW_BIND == "127.0.0.1"
+    assert api.PREVIEW_BIND == "127.0.0.1"
     assert api._preview.server.server_address[0] == "127.0.0.1" and api._port_podgladu() == port
     info = json.loads((dane / "jarvo" / "state" / "preview.json").read_text(encoding="utf-8"))
     assert info["url"] == f"http://127.0.0.1:{port}" and info["port"] == port
-    assert getattr(api._screen, "server", None) is None and "scrcpy" in api._screen.error
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/_jarvo/most.js", timeout=10) as r:   # noqa: S310
         assert r.headers["Content-Type"] == "text/javascript; charset=utf-8"
 
@@ -882,7 +847,6 @@ def test_pokaz_w_folderze_natywnie_z_dashboardu(api_natywnie, monkeypatch):
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})
     assert r.status_code == 202 and otwarte == [["menedzer", str(plik.resolve())]]
     assert k.post("/api/plugins/jarvo-hq/reveal", json={"path": str(dane / "config.yaml")}).status_code == 404
-    assert not api.REVEAL_REQUEST.exists()                    # bez prośby do pomocnika hosta
     monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: None)
     assert k.get("/api/plugins/jarvo-hq/host").json()["explorer"] is False
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})

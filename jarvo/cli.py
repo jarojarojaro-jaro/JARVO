@@ -31,7 +31,6 @@ JARVO_ROOT) ustawia korzeń jak JARVO_ROOT: zadanie Harmonogramu nie przekazuje 
   uninstall [--all] [--yes] [--json]
                        odinstalowanie (N11, c4; jarvo/odinstalowanie.py): stop, autostart off, cofnięcie dziennika
                        zmian hosta, usunięcie programu, logów i cache; dane tylko z --all po pytaniu; skan śladów
-  migruj               w budowie (etap E12), kod 2
   sesja <klucz> [stan|terminal|skrzynka]
                        sesja omp z wpisu sesje.json (jarvo/sesje_omp.py): stan, terminal z blokadą, tura skrzynki
 
@@ -72,11 +71,10 @@ from .sciezki import MACOS, WINDOWS, BladUkladu, Uklad
 TRYBY = ("auto", "projekt", "pytaj", "pelny")   # sekcja (d); domyślny „auto” (decyzja właściciela 14.11, było I08)
 PROFIL = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")   # jak _PROFILE_NAME_RE w hermes_cli/main.py
 SQLITE_MIN = (3, 51, 3)                      # błąd WAL-reset naprawiony w 3.51.3 (hermes_state_wal.py)
-PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120), ("ekran telefonu", 9122))
+PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120))
 NASZE_PORTY = {"panel", "API bramy"}         # bez działającego serwisu muszą być wolne
 CZAS_STOPU = instalator.CZAS_STOPU
-W_BUDOWIE: dict[str, tuple[str, str]] = {}     # polecenie → (etap, opis): podpowiedź dla planowanych poleceń
-Z_RESZTA = ("chat", "serwis", "komputer", "migruj", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)
+Z_RESZTA = ("chat", "serwis", "komputer", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)
 BOOTSTRAP = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap"
 RADA_INSTALACJI = ("Zainstaluj Jarvo jednym poleceniem: "
                    + (f"irm {BOOTSTRAP}/install.ps1 | iex (PowerShell)" if WINDOWS else
@@ -183,7 +181,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("akcja", choices=("on", "off", "status"), metavar="on|off|status")
     s.set_defaults(funkcja=polecenie_autostart)
 
-    from . import wiedza_cli                # skarbiec, rutyny, Telegram (etap E7): jarvo wiedza|rutyny|telegram
+    from . import wiedza_cli                # skarbiec i rutyny (etap E7): jarvo wiedza|rutyny
     wiedza_cli.dodaj_polecenia(sub)
     from . import android                   # telefon testowy Twórcy aplikacji (etap E11): jarvo android status|on|off|ekran
     android.dodaj_polecenia(sub)
@@ -202,14 +200,9 @@ def _parser() -> argparse.ArgumentParser:
     from . import agenci                    # agenci właściciela: jarvo agent nowy|lista|wdroz (docs/FLEET.md)
     agenci.dodaj_polecenia(sub)
 
-    s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …) "
-                       "i ręce na Twoim ekranie (komputer rece on|off|status)",
-                       description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help), po słowie rece do "
-                       "jarvo/rece.py (jarvo komputer rece --help).")
+    s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
+                       description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help).")
     s.set_defaults(funkcja=polecenie_komputer)
-    s = sub.add_parser("migruj", add_help=False, help="przeniesienie danych ze starej instalacji z Dockerem i WSL",
-                       description="Argumenty idą do jarvo/migracja.py (jarvo migruj --help; docs/NATYWNIE.md, sekcja f).")
-    s.set_defaults(funkcja=polecenie_migruj)
 
     s = sub.add_parser("doctor", help="diagnoza instalacji z radą przy każdym wyniku")
     s.add_argument("--json", action="store_true", help="wynik w JSON (CI)")
@@ -249,10 +242,6 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("help", aliases=["pomoc"], help="pomoc: lista poleceń albo opis jednego (jarvo help status)")
     s.add_argument("temat", nargs="?", metavar="polecenie", help="polecenie, którego opis pokazać")
     s.set_defaults(funkcja=polecenie_help)
-
-    for nazwa, (etap, _opis) in W_BUDOWIE.items():
-        s = sub.add_parser(nazwa, add_help=False, help=f"w budowie (etap {etap})")
-        s.set_defaults(funkcja=polecenie_w_budowie)
     return p
 
 
@@ -387,7 +376,7 @@ def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -
         with _po_polsku():
             parser = _parser()
             args, reszta = parser.parse_known_args(argv)
-            if reszta and args.polecenie not in (*Z_RESZTA, *W_BUDOWIE):
+            if reszta and args.polecenie not in Z_RESZTA:
                 parser.error(f"nieznane argumenty: {' '.join(reszta)}")
     except SystemExit as e:                       # --help albo błąd argumentów: argparse już wypisał komunikat
         return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
@@ -497,13 +486,9 @@ def polecenie_uninstall(u: Uklad, a, _reszta, ot: Otoczenie) -> int:
 
 
 def polecenie_komputer(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
-    """`jarvo komputer …` (jarvo/komputer.py) i `jarvo komputer rece …` (jarvo/rece.py, ekran właściciela K6)."""
+    """`jarvo komputer …` (jarvo/komputer.py)."""
     reszta = list(reszta)
     try:
-        if reszta[:1] == ["rece"]:
-            rece = ot.modul("rece")
-            with _po_polsku():                    # pomoc i błędy argparse po polsku, jak w samym jarvo
-                return int(rece.main(reszta[1:], env=dict(ot.env)) or 0)
         komputer = ot.modul("komputer")
     except ImportError as e:
         print(f"BŁĄD: brak modułu Komputera ({e}). Uruchom polecenie instalacji ponownie.", file=sys.stderr)
@@ -515,21 +500,6 @@ def polecenie_komputer(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
         return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
 
 
-def polecenie_migruj(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
-    """`jarvo migruj …` (jarvo/migracja.py): dane starej instalacji z Dockerem i WSL do tej instalacji (sekcja f)."""
-    try:
-        migracja = ot.modul("migracja")
-    except ImportError as e:
-        print(f"BŁĄD: brak modułu migracji ({e}). Uruchom polecenie instalacji ponownie.", file=sys.stderr)
-        return 1
-    with _po_polsku():
-        return int(migracja.main(list(reszta), uklad=u, otoczenie=ot) or 0)
-
-
-def polecenie_w_budowie(_u: Uklad, a, _reszta, _ot: Otoczenie) -> int:
-    etap, opis = W_BUDOWIE[a.polecenie]
-    print(f"jarvo {a.polecenie} jest w budowie (etap {etap} planu docs/NATYWNIE.md): {opis}", file=sys.stderr)
-    return 2
 
 
 def uruchom_na_pierwszym_planie(argv: list[str], env: dict) -> int:
@@ -1147,9 +1117,7 @@ def sprawdz_polecenie(u: Uklad, ot: Otoczenie) -> dict:
                       "z --bez-path zawsze pełną ścieżką.")
     if all(Path(znalezione).resolve() != p.resolve() for p in nasze):
         return _wynik("polecenie jarvo", "uwaga", f"w PATH najpierw jest {znalezione}, a nie {nasze[0]}",
-                      "To zwykle polecenie starej instalacji (Docker, WSL) albo innej kopii Jarva: przeniesienie "
-                      "starej instalacji robi polecenie instalacji albo `jarvo migruj`; inaczej uruchamiaj tę "
-                      "pełną ścieżką.")
+                      "To polecenie innej kopii Jarva: uruchom tę pełną ścieżką albo usuń starszy wpis z PATH.")
     return _wynik("polecenie jarvo", "ok", znalezione)
 
 

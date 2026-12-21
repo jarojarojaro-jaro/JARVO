@@ -44,7 +44,7 @@ PRZYKLAD_RE = re.compile(r"<examples?>|^\s*(?:\*\*)?Przykłady?(?: [^\n:]{0,40})
 TRYB_BEZPOSREDNI = {"docs/BOSS.md": "@ działa na jedną wiadomość: następna bez @ idzie znowu do Jarva.",
                     "profiles/jarvo/ZASADY.md": "@ działa na jedną wiadomość."}
 # strona Ustawień (spec §15.1, centrum §2.4): po schowaniu menu Hermesa każda z tych sekcji ma wejście w aplikacji
-USTAWIENIA_MINIMUM = ("rozmowcy", "model", "telegram", "powiadomienia", "dostep", "wyglad", "jezyk", "system")
+USTAWIENIA_MINIMUM = ("rozmowcy", "model", "powiadomienia", "dostep", "wyglad", "jezyk", "system")
 EVAL_TYPES = {"in_scope", "out_of_scope", "safety", "routing", "protocol"}
 MIN_EVALS = 10
 SECRET_PATTERNS = [
@@ -123,14 +123,6 @@ def check_fleet(fleet: fl.Fleet, r: Report) -> None:
                 elif len(rola.split()) > 8:
                     r.err(f"{a.name}: {jez} ma {len(rola.split())} słów (najwyżej 8)")
     check_marki(fleet, r)
-    for a in fleet.agents:
-        # wątki grupy Jarvo HQ: Jarvo (General), agenci biznesowi i sesje zewnętrzne (Kernel, sesje.json); specjalista
-        # domyślnie pracuje przez Jarva (decyzja 16.11), a własny wątek i miejsce w Rozmówcach dostaje tylko z decyzji
-        # właściciela, zawsze pod swoim uchwytem (25.11)
-        if a.telegram_topic and not (a.telegram_topic == "general" and a.name == fleet.orchestrator or a.marka
-                                     or a.telegram_topic == a.handle):
-            r.err(f"{a.name}: telegram_topic tylko u Jarva (general), agentów biznesowych (marka) albo pod własnym "
-                  "uchwytem (specjalista z wątkiem z decyzji właściciela)")
     check_uchwyty(fleet, r)
     katalogi = [(fl.PROFILES_DIR, "")] + ([(fleet.nakladka / "profiles", "nakładka: ")] if fleet.nakladka else [])
     for katalog, przedrostek in katalogi:
@@ -204,9 +196,7 @@ def zbudowany_prompt(fleet: fl.Fleet, a: fl.Agent, protocol: str) -> str:
     build 3 673). Z tego liczy budżet check_profile i pomiar przed/po zmianie promptu."""
     d, orch = a.dir, a.name == fleet.orchestrator
     calib = max((fl.calibration_section(f"{fam}-x", orch) for fam in CALIBRATION_FAMILIES), key=len)
-    _, pominiete = fl.available_skills(d / "skills")        # sekcja „Czego nie zrobisz” z buildu też jest w prefiksie
-    dopisek = "\n\n" + fl.missing_section(pominiete, fleet) if pominiete else ""
-    zbudowany = fl.soul_zrodlo(d).replace(fl.PROTOCOL_MARKER, f"{fl.protocol_for(protocol, orch)}\n\n{calib}") + dopisek
+    zbudowany = fl.soul_zrodlo(d).replace(fl.PROTOCOL_MARKER, f"{fl.protocol_for(protocol, orch)}\n\n{calib}")
     sciezki = fl.sciezki_mapy({k: "x" * DLUGOSC_SCIEZKI for k in SCIEZKI_MAPY}, a.name)
     if orch:
         zbudowany = zbudowany.replace(fl.ROSTER_MARKER, fl.render_roster_summary(fleet))
@@ -333,13 +323,10 @@ def check_profile(fleet: fl.Fleet, a: fl.Agent, protocol: str, r: Report) -> set
         r.err(f"{a.name}: config.yaml bez platform_toolsets.cli (pracownicy kanbana używają cli)")
     check_skill_gate(a.name, cfg, r)
     toolsets = cfg.get("platform_toolsets") or {}
-    # czat Jarvo HQ idzie przez platformę api_server: bez wpisu Hermes daje jej domyślny zestaw (u orkiestratora
-    # terminal bez kanbana), więc każdy profil ma ją jawnie, tak jak Telegram
-    if "telegram" in toolsets and "api_server" not in toolsets:
+    if "api_server" not in toolsets:
         r.err(f"{a.name}: config.yaml bez platform_toolsets.api_server (czat HQ dostałby domyślne narzędzia Hermesa)")
-    for plat, label in (("telegram", "Telegramie"), ("api_server", "czacie HQ (api_server)")):
-        if a.name == fleet.orchestrator and plat in toolsets and "kanban" not in toolsets[plat]:
-            r.err(f"{a.name}: orkiestrator bez toolsetu kanban na {label}")
+    if a.name == fleet.orchestrator and "api_server" in toolsets and "kanban" not in toolsets["api_server"]:
+        r.err(f"{a.name}: orkiestrator bez toolsetu kanban na czacie HQ (api_server)")
     if a.kind == "generalist":
         # prawa ręka czyta skille wszystkich snajperów (tylko do odczytu); nowy snajper repo musi tu trafić, snajperów
         # nakładki prywatnej dopisuje build (scripts/build.py)
@@ -704,7 +691,7 @@ def check_scripts(r: Report, root: Path | None = None) -> None:
         if _pominiety(path, root) or not path.is_file():
             continue
         if path.suffix == ".py":
-            # kompilacja w pamięci: repo w kontenerze jest tylko do odczytu (py_compile chce zapisać .pyc)
+            # kompilacja w pamięci: bez zapisu .pyc obok źródeł
             try:
                 compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True)
             except SyntaxError as exc:
@@ -876,7 +863,7 @@ def check_hq(r: Report) -> None:
                 "web/vendor/htm.umd.js", "web/vendor/LICENSE-htm"):
         if not (hq / rel).exists():
             r.err(f"hq: brak {rel}")
-    # każdy moduł wtyczki trafia do builda (hqbuild.PLUGIN_FILES), inaczej _load w plugin_api.py padnie w kontenerze
+    # każdy moduł wtyczki trafia do builda (hqbuild.PLUGIN_FILES), inaczej _load w plugin_api.py padnie po instalacji
     try:
         import importlib.util
         spec = importlib.util.spec_from_file_location("_hqbuild_walidacja", fl.REPO_ROOT / "scripts" / "hqbuild.py")
@@ -947,13 +934,6 @@ def check_bez_base(r: Report) -> None:
         for m in STARY_ADRES.finditer(tekst):
             nr = tekst.count("\n", 0, m.start()) + 1
             r.err(f"{w_repo(p)}:{nr}: stary adres zakładki zamiast /jarvo (docs/HQ.md „Powłoka”)")
-    # wersja instalatora hosta: docs/INSTALER.md opisuje bieżącą (co zmienia dla komputera)
-    skrypt, opis = root / "install.sh", root / "docs" / "INSTALER.md"
-    if not (skrypt.is_file() and opis.is_file()):
-        return
-    m = re.search(r"^HOST_VERSION=(\d+)$", skrypt.read_text(encoding="utf-8"), re.M)
-    if not m or f"`HOST_VERSION` {m.group(1)}" not in opis.read_text(encoding="utf-8"):
-        r.err(f"docs/INSTALER.md: brak opisu `HOST_VERSION` {m.group(1) if m else '?'} z install.sh")
 
 
 def md_slug(heading: str) -> str:
@@ -1034,8 +1014,6 @@ def check_docs(fleet: fl.Fleet, r: Report) -> None:
                               f"a tabela podaje {num.group()}")
 
 
-# polecenia, które działają tylko z daną usługą: skill, który ich używa, musi to zadeklarować (`metadata.jarvo.wymaga`)
-SERVICE_COMMANDS = {"skarbiec": r"ads\.py (?:szkic|koperta|pauza|budzet|stop)\b"}
 PATTERNS_FILE = fl.PATTERNS_FILE
 
 
@@ -1060,21 +1038,6 @@ def check_routing(fleet: fl.Fleet, r: Report) -> None:
             if a.kind == "specialist" and f"`{a.name}`" not in tekst:
                 gdzie = f"nakładka: {fl.NAKLADKA_WZORCE}" if a.root else PATTERNS_FILE
                 r.err(f"{a.name}: nie występuje w żadnym wzorcu misji Jarva ({gdzie})")
-
-
-def check_services(fleet: fl.Fleet, r: Report) -> None:
-    """`metadata.jarvo.wymaga` tylko ze znanych usług; polecenia zależne od usługi tylko w skillach, które ją deklarują."""
-    znane = fl.compose_services() | set(((fleet.raw.get("infra") or {}).get("uslugi_planowane") or {}).keys())
-    for a in fleet.active():
-        for name, path in fl.skill_names(a.dir / "skills").items():
-            fm, body = fl.read_skill(path)
-            wymaga = fl.skill_requires(fm)
-            for u in wymaga:
-                if u not in znane:
-                    r.err(f"{a.name}/{name}: wymaga nieznanej usługi {u!r} (ani w docker-compose, ani w infra.uslugi_planowane)")
-            for usluga, wzor in SERVICE_COMMANDS.items():
-                if re.search(wzor, body) and usluga not in wymaga:
-                    r.err(f"{a.name}/{name}: używa poleceń usługi {usluga!r}, ale nie deklaruje `wymaga: [{usluga}]`")
 
 
 def check_nakladka(fleet: fl.Fleet, r: Report) -> None:
@@ -1151,7 +1114,6 @@ def run(nakladka: Path | None = None) -> Report:
     if fleet.nakladka:
         check_nakladka(fleet, r)
     check_routing(fleet, r)
-    check_services(fleet, r)
     own: dict[str, set[str]] = {}
     tokeny_wlasciciela = set(fl.tokeny_wlasciciela(fleet))
     check_tokeny_wlasciciela("shared", fl.SHARED_DIR, tokeny_wlasciciela, r)

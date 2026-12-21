@@ -18,9 +18,6 @@ skills:
   creation_nudge_interval: 20
   write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, poczekalnia.py)
 
-web:
-  search_backend: searxng
-
 image_gen:
   provider: openrouter          # domyślny łańcuch modeli wtyczki (jakość → fallback)
 
@@ -32,8 +29,7 @@ video_gen:
 
 platform_toolsets:
   cli: [terminal, file, web, browser, vision, image_gen, video_gen, tts, delegation, memory, skills, todo, session_search]
-  telegram: [terminal, file, web, browser, vision, image_gen, video_gen, tts, delegation, memory, skills, todo, session_search, clarify]
-  api_server: [terminal, file, web, browser, vision, image_gen, video_gen, tts, delegation, memory, skills, todo, session_search]   # czat Jarvo HQ: jak Telegram, bez clarify (API go nie obsługuje)
+  api_server: [terminal, file, web, browser, vision, image_gen, video_gen, tts, delegation, memory, skills, todo, session_search]
   cron: [terminal, file, web, memory, skills]
 
 terminal:

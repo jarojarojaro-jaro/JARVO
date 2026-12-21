@@ -186,15 +186,11 @@ skills:
   creation_nudge_interval: 20
   write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, poczekalnia.py)
 
-web:
-  search_backend: searxng        # natywnie build zdejmuje: autodetekcja wyszukiwarki Hermesa (NATYWNIE.md I14)
-
-# Ekranu (computer_use) nigdy w telegram, api_server ani cron: brama Telegrama i czatu HQ to jeden proces dla
+# Ekranu (computer_use) nigdy w api_server ani cron: brama czatu HQ to jeden proces dla
 # wszystkich profili, a w cronie nie ma człowieka (docs/KOMPUTER.md §6, §7). Praca na ekranie idzie na kartę kanbana.
 platform_toolsets:
   cli: [terminal, file, web, browser, delegation, memory, skills, todo, session_search]
-  telegram: [kanban, terminal, file, web, browser, delegation, memory, skills, todo, session_search, clarify]
-  api_server: [kanban, terminal, file, web, browser, delegation, memory, skills, todo, session_search]   # czat Jarvo HQ: jak Telegram, bez clarify (API go nie obsługuje)
+  api_server: [kanban, terminal, file, web, browser, delegation, memory, skills, todo, session_search]
   cron: [kanban, terminal, file, memory, skills]
 
 terminal:
@@ -435,7 +431,7 @@ def dalej_biznesowy(name: str, slug: str, marka: str, n: Path | None) -> str:
         f"Dalej (agent biznesowy marki {marka}, docs/FLEET.md „Agenci biznesowi”):",
         f"  1. SOUL, ZASADY i MAPA ({{{{…}}}}), skille (≥ 3 workflowy z DoD), rubryka, toolbox; evals/{name}: scenariusze in_scope z TODO.",
         *kroki,
-        f"  7. Po wdrożeniu: rozmowa {slug} jest w panelu (z opcją Telegrama także `jarvo telegram tematy`), "
+        f"  7. Po wdrożeniu: rozmowa {slug} jest w panelu, "
         f"`jarvo telefon przydziel {name} <telefon>` (każdy agent biznesowy dostaje telefon floty: właściciel z nim "
         "rozmawia i zleca mu zadania, a bez telefonu agent nie sprawdzi niczego na żywo, 20.11),",
         f"     potem `hermes -p {name} cron resume {slug}-dzien` (rutyna instaluje się wstrzymana).",
@@ -539,7 +535,7 @@ def main(argv: list[str] | None = None) -> int:
              f"    description: >-\n      TODO: jedno-dwa zdania o zakresie (routing kanbana).\n"
              f"{oddaj}"
              f"    model_tier: {args.tier}\n    delegation_tier: fast\n    autonomy_max: A1\n"
-             + (f"    telegram_topic: {slug}\n" if args.marka else "") + "    status: planned\n")
+             + "    status: planned\n")
     if n is not None:                         # fleet.yaml nakładki to sama lista `agents:`: wpis na końcu
         fleet_text = fleet_text.rstrip("\n").removesuffix(" []") + "\n" + entry
     else:

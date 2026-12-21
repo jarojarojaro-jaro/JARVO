@@ -1,4 +1,4 @@
-#!/opt/jarvo/venv/bin/python
+#!/usr/bin/env python3
 """Zrzut albo nagranie N sekund ekranu tego komputera albo zdalnego po SSH jednym poleceniem (12.12).
 
     jarvo-ekran -o zrzut.png                                      # zrzut ekranu tego komputera

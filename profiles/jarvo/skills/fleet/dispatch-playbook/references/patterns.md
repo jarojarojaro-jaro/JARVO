@@ -24,8 +24,7 @@ Decyzje przed rozdaniem: nazwa produktu, język, domena/ścieżka, CTA (np. zapi
 2. `jarvo-studio` / `kampania` (parents: odbiorcy): pakiet (posty, grafiki, kalendarz) + `BRIEF-WIDEO.md`, gdy kampania ma filmy.
 3. `jarvo-wideo` / `filmy` (parents: kampania): filmy z briefu Studia (formaty, warianty A/B, napisy).
 4. opcjonalnie, gdy kampania ma budżet reklamowy: `jarvo-ads` / `reklamy` (parents: kampania, filmy): plan kampanii
-   płatnej (budżet, grupy odbiorców, test kreacji, prognoza) i wnioski dla Studia; start kampanii tylko przez Skarbiec
-   z kodem zgody (A2), a bez Skarbca: plan i kreacje do ręcznego wgrania.
+   płatnej (budżet, grupy odbiorców, test kreacji, prognoza), paczka do ręcznego wgrania i wnioski dla Studia.
 5. `jarvo` / `zlozenie`: pakiet + kalendarz w jednym dokumencie (skill `zlozenie-pakietu`).
 Publikacja = decyzja użytkownika (A2), potem Studio ustawia kolejkę.
 

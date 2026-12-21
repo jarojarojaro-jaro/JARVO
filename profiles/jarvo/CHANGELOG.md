@@ -1,14 +1,21 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
+- Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
+- Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).
+- Jedynym kanałem floty jest panel HQ, brama Hermesa wyłącza adapter Telegrama, a rozmówcy panelu (koordynator, agenci prywatni i biznesowi oraz sesje omp) działają bez tematów i lustra Telegrama.
+- Instalacja natywna nie zawiera modułu migracji ze starej instalacji Docker i WSL ani workflow `migracja.yml`.
+- Komputer Jarva działa na własnej przeglądarce przez CDP bez funkcji sterowania pulpitem właściciela i bez pakietu `cua-driver` w manifeście natywnym.
 - Moduł natywny Jarva z Rusta przychodzi z wydania GitHuba ze sprawdzoną sumą przy instalacji, aktualizacji i wdrożeniu serwera, a gdy wydania jeszcze nie ma, buduje się na miejscu na komputerze z Rustem.
 - Specjalista sam sprawdza wynik ze swoją listą DoD i zamyka zadanie przez `kanban_complete` pod kontrolą wtyczki `jarvo-wiedza`, a Jarvo odbiera zamknięty wynik i przekazuje go właścicielowi.
 - Silnik Jarva to Hermes 1.0.8, instalowany jego własnym menedżerem razem z Pythonem, Node i ffmpeg; lekka instalacja zajmuje 3,3 GB.
 - Agenci pracują w przeglądarce narzędziem `browser_exec` na Google Chrome z trwałym profilem agenta, także w zadaniach z listy i rutynach; kod przeglądarki przechodzi przez strażnika zgód.
 - Panel w sieci przyjmuje klucz jednorazowy sam, a złe klucze z jednego adresu ogranicza do 10 na minutę.
 - Rutyny ze skryptem uruchamiają go na Pythonie środowiska Hermesa, do którego instalacja prowadzi dowiązaniem `venv` w katalogu Hermesa.
+- Polecenie `jarvo-model` i poczekalnia lekcji znajdują Pythona Hermesa 1.0.8.
+- Agent z narzędziami telefonu steruje telefonem przez `mcp__phone__*`; sterownik `body.py` w terminalu dostaje odmowę z radą.
 - Pasek podagentów Operatora i Kernela pokazuje też pomocników uruchomionych innym narzędziem, z modelem i poziomem myślenia.
-- Obraz dla VPS bierze Chromium z obrazu Hermesa 1.0.8.
 - Rozmowa, której sesja pochodzi z tematu Telegrama, dostaje w panelu własną sesję Hermesa, a sesja tematu zostaje w historii rozmowy.
 - Ustawienia › Użycie pokazują jedną subskrypcję jednym wierszem, także gdy korzystają z niej i Hermes, i omp.
 - `/compact` w rozmowie Kernela i Operatora kończy się wynikiem także wtedy, gdy odpowiedź omp jest większa niż 1 MiB.

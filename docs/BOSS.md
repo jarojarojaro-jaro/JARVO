@@ -13,7 +13,7 @@ Inspiracja: kontrakt pierwszego oficera z [firstmate](https://github.com/kunchen
 
 > **Wszystko, co ważne, jest zapisane poza głową modelu.**
 
-Model zapomina: kompresja kontekstu, nowe sesje, restart kontenera. Dlatego Jarvo nie trzyma
+Model zapomina: kompresja kontekstu, nowe sesje, restart procesu. Dlatego Jarvo nie trzyma
 stanu „w rozmowie”, tylko w trzech trwałych miejscach:
 
 | Co | Gdzie | Kto pisze |
@@ -29,7 +29,7 @@ Dzięki temu po każdym restarcie, kompresji czy nowej rozmowie Jarvo odtwarza p
 ## 2. Role i topologia
 
 ```
-  Ty (panel Jarvo / terminal; Telegram to opcja, RUNBOOK.md §3)
+  Ty (panel Jarvo / terminal)
         │
         ▼
   ┌──────────────┐  kanban_create (karty z kontraktem)   ┌───────────────────┐
@@ -118,8 +118,7 @@ Jakości pilnuje sam specjalista (swoja lista DoD i rubryka `quality/rubric.md`)
 uruchomienia modelu:
 1. wtyczka `jarvo-wiedza` przy `kanban_complete` na własnej karcie sprawdza dziury w `out/`, `out/zrodla.json` u Sherlocka,
    niepuste i istniejące `artifacts` oraz `dod_check`,
-2. linter kontraktu `kontrakt.py` potrafi bez modelu sprawdzić sekcje karty, artefakty i `dod_check` z przebiegu `completed`,
-3. zamknięta karta budzi Jarva zdarzeniem `completed`, a Jarvo odbiera wynik i przekazuje go właścicielowi.
+2. zamknięta karta budzi Jarva zdarzeniem `completed`, a Jarvo odbiera wynik i przekazuje go właścicielowi.
 
 ### 3.5 Zamknięcie misji
 
@@ -137,7 +136,7 @@ zdarzenie `completed`:
 | Mechanizm | Jak działa | Koszt |
 |---|---|---|
 | **Wake po zdarzeniu** | karty tworzone z czatu są subskrybowane w trybie `notify+wake`: `completed`, `blocked`, `gave_up`, `crashed`, `timed_out`, `block_loop_detected` budzą Jarva w tym samym czacie | tura modelu tylko przy zdarzeniu |
-| **Cisza, gdy nic do powiedzenia** | Jarvo odpowiada `[SILENT]` na pośrednie zdarzenia (zakończenie karty pośredniej). Rozmowa nie zamyka kart w toku: wtyczka `jarvo-zgody` blokuje w rozmowie zamknięcie karty w statusie `running` lub `review`. Kartę w pracy (`running`) rozmowa zatrzymuje przez `kanban_block` z powodem, nigdy `kill` pracownika (wtyczka blokuje takie `kill`). Telegram bez komunikatów pośrednich (`display.platforms.telegram.interim_assistant_messages: false`) | brak wiadomości |
+| **Cisza, gdy nic do powiedzenia** | Jarvo odpowiada `[SILENT]` na pośrednie zdarzenia (zakończenie karty pośredniej). Rozmowa nie zamyka kart w toku: wtyczka `jarvo-zgody` blokuje w rozmowie zamknięcie karty w statusie `running` lub `review`. Kartę w pracy (`running`) rozmowa zatrzymuje przez `kanban_block` z powodem, nigdy `kill` pracownika (wtyczka blokuje takie `kill`). | brak wiadomości |
 | **Patrol** (cron co 30 min) | skrypt `patrol.py` czyta tablicę **bez modelu**: zablokowane karty bez eskalacji, karty w `triage`, recenzje wiszące za długo, gotowe karty, których nikt nie podjął (dispatcher padł?), misje z wszystkimi kartami `done`, ale bez raportu, karty z przekroczonym czasem, ostrzeżenia diagnostyki kanbana Hermesa, karty z INDEX-u, których nie ma na tablicy. Ta sama anomalia budzi Jarva najwyżej co 12 h (wtedy płytkie myślenie: dane zebrał skrypt). Brak nowych anomalii = `{"wakeAgent": false}`, czyli 0 tokenów. Raport idzie do kanału Aktualizacje; do rozmowy z Jarvem trafia tylko jego linia „Do decyzji: …” (jedno proste zdanie, tylko przy nowej decyzji, `rozmowcy.TYLKO_DECYZJE`) | 0 zł w ciszy |
 | **Circuit breakers Hermesa** | `failure_limit` (2), limit naruszeń protokołu (3), wykrywanie pętli blokad → `triage`, reclaim martwych pracowników | wbudowane |
 | **Poranny brief** (cron codziennie 07:50) | co w toku, co czeka na Twoją decyzję, co skończone wczoraj, co zaplanowane; sekcja „Agenci biznesowi” (skrypt `fleet_report.py` bez modelu, też w przeglądzie tygodnia): na każdego agenta z `marka` liczby lejka (statusy, nowe w 24 h i 7 dni, szkice czekające na Twoją zgodę), wstrzymane rutyny, przydzielony telefon i brand kit `brands/<marka>/BRAND.md`, plus linia ostatniego zwiadu zewnętrznej sesji Kernel, jeśli jest jej `stan.json` (`JARVO_KERNEL_STAN`, domyślnie `~/kernel/stan.json`); brak danych = jedna linia, co brakuje; szkice czekające na Twoją zgodę budzą brief także w cichy dzień; wiadomość trafia też do historii rozmowy z Jarvem (`attach_to_session`, tak samo patrol i przegląd tygodnia), więc odpowiadasz zwykłą wiadomością „1 ok, 2 nie, …” | najwyżej 1 tura w dzień roboczy, płytkie myślenie (dane zebrał skrypt); pusty dzień = 0 tokenów |
@@ -150,18 +149,13 @@ w pierwszym spotkaniu, a serwis sprawdza to minutę po starcie i potem co 5 minu
 już przy instalacji). Bez mózgu czekają. Wyłączasz je poleceniem `jarvo rutyny off` i wtedy zostają wyłączone, aż
 wpiszesz `jarvo rutyny on`; stan pokazuje `jarvo rutyny status`. Instalacja, na której rutyny już działają albo są
 wyłączone przez Ciebie, po `jarvo update` zachowuje swój stan
-(VPS z kontenerem: `scripts/install-fleet.sh --resume-cron` albo `hermes -p jarvo cron resume <id>`).
+(sterowanie z CLI: `jarvo rutyny on|off` albo `hermes -p jarvo cron resume <id>`).
 
 Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
 i `@@AGENT_DELIVER@@` z `scripts/build.py`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
 a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`hq/plugin/raporty.py`, `rozmowcy.raporty`,
 `docs/HQ.md`), więc odpowiedź „1 ok, 2 nie” w rozmowie Jarvo rozumie bez cytowania. Specjaliści bez własnej rozmowy
 wyniki oddają przez Jarva. Wyniki zadań i blokady `needs_input` Jarvo zgłasza w rozmowie w panelu.
-
-Z opcją Telegrama ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) te same tokeny wskazują wątek
-agenta w grupie (`telegram:<TELEGRAM_HQ_CHAT_ID>:<wątek>`, Jarvo: General jako wątek 1 i kopia w temacie UPDATES),
-`attach_to_session` dopisuje raport do historii tej rozmowy, a subskrypcję zadania założonego z DM wtyczka
-`cisza_tablicy.py` przenosi do tematu Jarva (`TELEGRAM_HOME_CHANNEL`).
 
 ---
 
@@ -181,7 +175,7 @@ Dzięki temu nie ginie.
   zapisuje w `MISSION.md` (sekcja *Decyzje*).
 - Nieodpowiedziane decyzje wracają w porannym briefie z dawnym numerem („(z B-2026-11-12/3)”). Nigdy nie znikają same.
 - **Archiwum briefów:** brief ma numer `B-RRRR-MM-DD`, decyzja `B-…/n`, przegląd tygodnia `T-RRRR-Wtt`. Skrypt `briefy.py`
-  (nadzorca co minutę, 0 tokenów) zapisuje każdy wysłany brief w skarbcu (`briefy/<numer>`, zakładka Wiedza i graf):
+  (nadzorca co minutę, 0 tokenów) zapisuje każdy wysłany brief w skarbcu (`briefy/<numer>`, graf w widoku Mózg):
   treść i tabela decyzji, w której Jarvo wypełnia Twoją odpowiedź, datę i to, co z nią zrobił. Trwałe ustalenia idą dalej
   do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”, a przegląd tygodnia liczy briefy, odpowiedzi i zaległe.
 
@@ -214,21 +208,13 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   rozmawiasz, ile chcesz (pracę Jarvo zleca jako misję `[poboczna]`), a „zamknij” kończy: Jarvo zapisuje teczkę
   `missions/poboczne/…` (ustalenia, wynik, ocena, jak odtworzyć) i jedną notatkę `projekty/` z tagiem `poboczny`;
   potem `/new` czyści rozmowę.
-  **Sesje zewnętrzne (dopisek, np. „gpu”):** wiadomość zakończona słowem z `<dane>/jarvo/konfig/sesje.json` nie idzie
-  do Jarva, tylko do skrzynki innej sesji agenta (u nas: sesja Kernel o silniku inferencji, omp na serwerze). Bot
-  potwierdza „📥 Kernel: przyjąłem”, a odpowiedź sesji przychodzi z jej procesu (`jarvo telegram wyslij` na `chat_id`
-  i `watek` z pliku). Sesja z wątkiem w grupie (`czat` i `watek`, zapisuje je `jarvo telegram tematy`) odpowiada zawsze
-  w swoim temacie, także na „… gpu” z DM (wtedy potwierdzenie w DM dodaje „Odpowiedź w temacie KERNEL.”). Przechwytuje
-  wtyczka `jarvo-sesje` w hoście i w każdym profilu (`sesje/plugin/__init__.py`, hak `pre_gateway_dispatch` od startu
-  bramy, także gdy Jarvo jest w trakcie tury) tylko wiadomości od dozwolonych osób; awaria haka oddaje wiadomość Jarvowi.
-  Format pliku: `{"gpu": {"nazwa": "Kernel", "skrzynka": "/ścieżka/skrzynki", "czat": "-100…", "watek": "11"}}`.
   **Sesja omp jako rozmówca panelu** (wpis z blokiem `panel`, `zaplecze: "omp"`): sesję prowadzi tylko
   `jarvo sesja <klucz> skrzynka` (jeden proces `omp --session-dir <sesje> --resume <sesja> <omp_arg…> --mode rpc
   --no-ui`, jak sesja terminala) albo `jarvo sesja <klucz> terminal`; oba biorą blokadę `<skrzynka>/sesja.lock` i pytają
   omp o dzierżawę (`omp session lease --json`), więc sesja nigdy się nie odgałęzia. Zajęta sesja = wiadomości czekają,
   po 2 min jedno powiadomienie, po wyjściu z terminala skrzynka rusza sama. Panel pisze do `nowe/` (`zrodlo: "panel"`,
   `klucz`), czyta `stan.json`, `tura/<tura>.jsonl` (tekst, nazwa i intencja narzędzia; nigdy wyniki ani argumenty)
-  i plik sesji. Wiadomość panelu z `steer` (dopisek) i wiadomość z Telegrama w trakcie tury idą do niej jako steer
+  i plik sesji. Dopisek z panelu w trakcie tury trafia do niej jako `steer`
   (niedostarczony wraca jako następna tura); `/compact` z panelu idzie przez `komendy/` (w trakcie tury czeka na jej
   koniec); zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
   Proces omp bez pracy przez `zamykaj_bezczynna_min` (domyślnie 5 min) kończy się i zwalnia sesję; terminal, który
@@ -339,7 +325,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 
 ## 10. Co jest weryfikowane w fazie 0
 
-Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na VPS
+Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na żywo
 z prawdziwymi modelami.
 
 - 🟡 snajper → samokontrola DoD + strażnik wtyczki → `kanban_complete` → Jarvo odbiera wynik,

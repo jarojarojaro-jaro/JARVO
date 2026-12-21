@@ -45,8 +45,10 @@ def dane_domyslne() -> Path:
 
 
 def _skan():
-    """`scripts/skan_skilli.py` z repo floty (kontener: /opt/jarvo/repo; repo: trzy katalogi wyżej)."""
-    for kandydat in (os.environ.get("JARVO_REPO", "/opt/jarvo/repo"), str(Path(__file__).resolve().parents[3])):
+    """`scripts/skan_skilli.py` z repo floty (JARVO_REPO albo repo trzy katalogi wyżej)."""
+    kandydaci = [os.environ["JARVO_REPO"]] if os.environ.get("JARVO_REPO") else []
+    kandydaci.append(str(Path(__file__).resolve().parents[3]))
+    for kandydat in kandydaci:
         p = Path(kandydat) / "scripts"
         if (p / "skan_skilli.py").is_file():
             if str(p) not in sys.path:
@@ -177,15 +179,19 @@ print(json.dumps(res, ensure_ascii=False))
 
 
 def python_hermesa(src: str) -> str:
-    """Python z venvu Hermesa (POSIX: .venv/bin/python, Windows: .venv\\Scripts\\python.exe), inaczej bieżący."""
-    for py in (Path(src) / ".venv" / "bin" / "python", Path(src) / ".venv" / "Scripts" / "python.exe"):
-        if py.exists():
-            return str(py)
+    """Python środowiska Hermesa (`venv` w Hermesie 1.0, `.venv` w starszym; POSIX bin/python, Windows
+    Scripts\\python.exe), inaczej bieżący."""
+    for venv in ("venv", ".venv"):
+        for py in (Path(src) / venv / "bin" / "python", Path(src) / venv / "Scripts" / "python.exe"):
+            if py.exists():
+                return str(py)
     return sys.executable
 
 
 def zastosuj(profil: Path, pid: str) -> dict:
-    src = os.environ.get("HERMES_SRC", "/opt/hermes")
+    src = os.environ.get("HERMES_SRC")
+    if not src:
+        return {"success": False, "error": "brak HERMES_SRC w otoczeniu"}
     py = os.environ.get("HERMES_PY") or python_hermesa(src)
     env = {**os.environ, "HERMES_HOME": str(profil), "PYTHONPATH": src}
     r = subprocess.run([py, "-c", _ZASTOSUJ, pid], cwd=src, env=env, capture_output=True, text=True, encoding="utf-8",

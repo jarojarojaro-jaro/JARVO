@@ -1,6 +1,6 @@
 """Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): Hermes po zmianie karty utworzonej
 w sesji api_server zaczyna turę w tej sesji wiadomością użytkownika według szablonu (po angielsku w każdym języku,
-`/opt/hermes/locales/en.yaml`):
+`<hermes>/locales/en.yaml`):
 
     [kanban] Task {task_id} {status}.
     Title: {title}
@@ -73,10 +73,6 @@ STATUSY_EN = {
     "routed to triage after repeated blocks; orchestration attention needed": "routed to triage after blocks",
     "status changed": "status changed",
 }
-
-
-def czy_budzenie(tekst: str) -> bool:
-    return bool(WZOR.match(str(tekst or "")))
 
 
 def parsuj(tekst: str) -> dict | None:

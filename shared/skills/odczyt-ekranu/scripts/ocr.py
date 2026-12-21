@@ -9,12 +9,12 @@
     python3 ocr.py skan.pdf --strony 3 --silnik tesseract --jezyk pol
     python3 ocr.py --stan                           # który silnik działa tutaj (JSON)
 
-Silniki: Indra OCR (datalab-to; modele ONNX na CPU z INDRA_OCR_MODEL_DIR: w obrazie /opt/jarvo/models/indra-ocr,
+Silniki: Indra OCR (datalab-to; modele ONNX na CPU z INDRA_OCR_MODEL_DIR,
 natywnie <dane>/jarvo/models/indra-ocr) jest główny: zrzut ekranu w ~0,3–0,5 s, czyta też obrócone strony, kolumny,
 tabele i chińskie znaki. Tesseract (pol+eng) jest zapasem: gdy Indry brak, gdy padnie albo na życzenie
 (--silnik tesseract). Bez sieci: modele leżą w instalacji, a paczki do pobierania modeli nie ma; gniazda są
 dodatkowo zablokowane w czasie odczytu.
-Skrypt uruchomiony zwykłym python3 sam przechodzi do venvu OCR (JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr;
+Skrypt uruchomiony zwykłym python3 sam przechodzi do venvu OCR (JARVO_OCR_PYTHON;
 domyślne ścieżki obrazu tylko na Linuksie i macOS: na Windows `\\opt\\…` na bieżącym dysku mógłby założyć każdy).
 Natywnie (docs/NATYWNIE.md E05, E10, B13): obraz z polskimi znakami w ścieżce Indra dostaje przez np.fromfile
 i cv2.imdecode (cv2.imread go nie otworzy), Tesseract przez wejście (stdin), a strony PDF renderuje mu pypdfium2
@@ -43,11 +43,7 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0   # programy bez okna konsoli (Windows)
-# ścieżki obrazu Jarva (natywnie JARVO_OCR_PYTHON i INDRA_OCR_MODEL_DIR z jarvo/srodowisko.py); na Windows żadnych:
-# katalog `\opt` w głównym katalogu dysku może założyć każdy zalogowany użytkownik, a CreateProcess uruchomi plik PE
-# o nazwie `python` bez rozszerzenia
-OCR_PYTHON = None if WINDOWS else "/opt/jarvo/venvs/ocr/bin/python"
-MODELE = None if WINDOWS else "/opt/jarvo/models/indra-ocr"
+# modele i venv OCR z jarvo/srodowisko.py (JARVO_OCR_PYTHON, INDRA_OCR_MODEL_DIR)
 FILMY = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".gif"}
 MAKS_STRON = 50
 MAKS_PIKSELI = 100e6        # strona PDF większa niż tyle pikseli w --dpi renderuje się w niższym (jak w Indrze)
@@ -108,7 +104,7 @@ def _do_venvu(argv: list[str]) -> None:
     z -X utf8, bo -I pomija PYTHONUTF8, a wyjście do potoku byłoby w stronie kodowej ANSI."""
     if _indra() is not None:
         return
-    py = os.environ.get("JARVO_OCR_PYTHON") or OCR_PYTHON
+    py = os.environ.get("JARVO_OCR_PYTHON")
     # ten sam venv po katalogu venvu (sys.prefix), nie po pliku: na Linuksie i macOS python każdego venvu to
     # dowiązanie do tego samego Pythona bazowego, więc po resolve() venv narzędzi i venv OCR wyglądały jednakowo
     if not py or not os.path.isfile(py) or not os.access(py, os.X_OK) \
@@ -121,9 +117,9 @@ def _do_venvu(argv: list[str]) -> None:
 
 
 def katalog_modeli() -> Path | None:
-    for k in (os.environ.get("INDRA_OCR_MODEL_DIR"), MODELE):
-        if k and (Path(k) / "det.onnx").is_file() and (Path(k) / "rec.onnx").is_file():
-            return Path(k)
+    k = os.environ.get("INDRA_OCR_MODEL_DIR")
+    if k and (Path(k) / "det.onnx").is_file() and (Path(k) / "rec.onnx").is_file():
+        return Path(k)
     return None
 
 
@@ -238,11 +234,11 @@ def _strona_indry(conv, obraz):
 def czytaj_indra(plik: Path, strony: str | None, dpi: float, watki: int, wzory: bool) -> list[dict]:
     ind = _indra()
     if ind is None:
-        raise Blad("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON, w obrazie /opt/jarvo/venvs/ocr); "
+        raise Blad("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON); "
                    "lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
     md = katalog_modeli()
     if md is None:
-        raise Blad("brak modeli Indry (INDRA_OCR_MODEL_DIR; w obrazie /opt/jarvo/models/indra-ocr); lekka instalacja "
+        raise Blad("brak modeli Indry (INDRA_OCR_MODEL_DIR); lekka instalacja "
                    "Jarva: doinstaluj `jarvo dodatki ocr`")
     zablokuj_siec()
     bez_telemetrii()
@@ -333,7 +329,7 @@ def strony_pdf_gs(plik: Path, strony: str | None, dpi: float, tmp: Path) -> list
 
 def czytaj_tesseract(plik: Path, strony: str | None, dpi: float, jezyk: str, tmp: Path) -> list[dict]:
     if not shutil.which("tesseract"):
-        raise Blad("brak Tesseracta (program tesseract z instalacji Jarva: natywnie bin-floty, w obrazie apt); lekka "
+        raise Blad("brak Tesseracta (program tesseract z instalacji Jarva: bin-floty); lekka "
                    "instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
     obrazy: list[tuple[int, bytes]]
     rozdzielczosc: list[str] = []

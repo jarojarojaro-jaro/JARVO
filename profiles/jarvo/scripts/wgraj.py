@@ -397,22 +397,6 @@ class PolaczenieSSH(Polaczenie):
         return self.host
 
 
-class PolaczenieLokalne(Polaczenie):
-    """Serwer na tym komputerze: `dom` udaje katalog domowy konta hostingu (testy i próby bez sieci)."""
-
-    def __init__(self, dom: Path):
-        self.dom = Path(dom)
-
-    def uruchom(self, skrypt: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["sh", "-s"], input=skrypt.encode(), capture_output=True, cwd=self.dom)
-
-    def rsync_cel(self, katalog: str) -> str:
-        return f"{self.dom / katalog}/"
-
-    def opis(self) -> str:
-        return f"lokalnie:{self.dom}"
-
-
 def wymagane_programy(pol: Polaczenie) -> None:
     brak = [p for p in ("git", *pol.potrzebne) if not shutil.which(p)]
     if brak:

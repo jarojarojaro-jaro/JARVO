@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Branding Jarvo w statycznych zasobach dashboardu Hermesa (budowa obrazu i instalacja natywna).
 
-    python3 patch_dashboard.py <katalog-z-favicon>                              # obraz: /opt/hermes
+    python3 patch_dashboard.py <katalog-z-favicon>                              # ścieżka z JARVO_HERMES_DIR
     python3 patch_dashboard.py <katalog-z-favicon> --web <dist> --natywnie      # instalacja natywna: kopia dista
 
 Zmienia teksty i ikony widoczne dla użytkownika (tytuł karty, logo w menu, nazwę marki, etykiety motywów,
@@ -14,7 +14,7 @@ Podmiany tekstów są opcjonalne: nowa wersja Hermesa z innym układem plików n
 czego nie znalazła. Powłoka jest ścisła: każdy wzór z powloka.json musi trafić dokładnie tyle razy, ile zapisano,
 inaczej skrypt kończy się kodem 1 i budowa obrazu staje (tak samo brak tytułu karty).
 
-    JARVO_HERMES_DIR=<katalog>   inny katalog Hermesa niż /opt/hermes (testy na dist z próbki)
+    JARVO_HERMES_DIR=<katalog>   katalog Hermesa (np. testowy dist z próbki)
     --web <dist>                 łata tylko ten katalog dista (instalacja natywna: kopia web_dist w
                                  <program>/web-dist/, jarvo/hermes.py; docs/NATYWNIE.md S12, I12). Pliki Pythona
                                  Hermesa (strona logowania, motywy na serwerze, klucz jednorazowy) zostają bez zmian,
@@ -22,7 +22,7 @@ inaczej skrypt kończy się kodem 1 i budowa obrazu staje (tak samo brak tytułu
                                  LAN logowanie daje dostawca Hermesa.
     --natywnie                   także grupa „natywnie” z powloka.json, tak samo ściśle: bez przycisku „Update
                                  Hermes” i bez sprawdzania aktualizacji w panelu (H16: `hermes update` zerwałby pin
-                                 z vendor/natywne.yaml; Jarvo aktualizuje `jarvo update`). W kontenerze Hermes sam
+                                 z vendor/natywne.yaml; Jarvo aktualizuje `jarvo update`).
                                  chowa ten przycisk (aktualizację robi obraz).
 """
 
@@ -37,8 +37,8 @@ import shutil
 import sys
 from pathlib import Path
 
-HERMES = Path(os.environ.get("JARVO_HERMES_DIR") or "/opt/hermes")
-WEB = HERMES / "hermes_cli" / "web_dist"
+HERMES: Path | None = Path(os.environ["JARVO_HERMES_DIR"]) if os.environ.get("JARVO_HERMES_DIR") else None
+WEB: Path | None = HERMES / "hermes_cli" / "web_dist" if HERMES is not None else None
 
 
 CHANGED: set[Path] = set()
@@ -107,7 +107,7 @@ def powloka_css(dane: dict) -> str:
 
 def patch_powloka(assets: list[Path], index: Path, brand: Path, natywnie: bool = False) -> int:
     """Powłoka /jarvo: menu, przekierowania i dowody selektorów w dist (ściśle), CSS i skrypt w index.html (raz).
-    `natywnie`: także grupa „natywnie” (instalacja bez kontenera: bez aktualizacji Hermesa z panelu, H16)."""
+    `natywnie`: także grupa „natywnie” (bez aktualizacji Hermesa z panelu, H16)."""
     dane = json.loads((brand / "powloka.json").read_text(encoding="utf-8"))
     n = 0
     for w in dane["js"] + ((dane.get("natywnie") or []) if natywnie else []):
@@ -338,7 +338,7 @@ KROJE_LOGOWANIA = ("Instrument Serif", "Inter", "JetBrains Mono", "Caveat")
 
 
 def kroje_dir(brand: Path) -> Path:
-    """Kroje strony logowania: w obrazie obok brandingu (Dockerfile), w repo z hq/web/fonts/kroje."""
+    """Kroje strony logowania: z katalogu obok brandingu albo w repo z hq/web/fonts/kroje."""
     return brand / "kroje" if (brand / "kroje").is_dir() else brand.parent / "hq" / "web" / "fonts" / "kroje"
 
 
@@ -415,8 +415,24 @@ def _jarvo_klucz(haslo: str) -> bool:
     kod = (haslo or "").strip().upper()
     if not _re.fullmatch(r"JRV(-[0-9A-HJKMNP-TV-Z]{4}){3}", kod):
         return False
-    plik = os.path.join(os.environ.get("JARVO_WEJSCIE_DIR") or "/opt/data/jarvo/wejscie",
-                        hashlib.sha256(kod.encode()).hexdigest())
+    katalog = os.environ.get("JARVO_WEJSCIE_DIR")
+    if not katalog:
+        import sys as _sys
+        if os.environ.get("HERMES_HOME"):
+            dane = os.path.expanduser(os.environ["HERMES_HOME"])
+        elif os.environ.get("JARVO_ROOT"):
+            dane = os.path.join(os.path.expanduser(os.environ["JARVO_ROOT"]), "dane")
+        elif os.name == "nt":
+            baza = os.environ.get("LOCALAPPDATA") or os.path.join(
+                os.environ.get("USERPROFILE") or os.path.expanduser("~"), "AppData", "Local")
+            dane = os.path.join(baza, "Jarvo", "dane")
+        elif _sys.platform == "darwin":
+            dane = os.path.join(os.path.expanduser("~"), ".jarvo", "dane")
+        else:
+            baza = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+            dane = os.path.join(baza, "jarvo", "dane")
+        katalog = os.path.join(dane, "jarvo", "wejscie")
+    plik = os.path.join(katalog, hashlib.sha256(kod.encode()).hexdigest())
     zuzyty = plik + ".zuzyty"
     try:
         os.rename(plik, zuzyty)
@@ -454,7 +470,7 @@ def patch_klucz(basic: Path) -> None:
 
 # Budzenia kanbana w sesjach panelu api_server (12.12): Hermes nie zaczyna samodzielnej tury w sesji rozmowy panelu
 # (omijała wybór modelu, tabelę przebiegi, przycisk Stop, pierwszeństwo właściciela i Reactora); zamiast niego
-# budzenie podejmuje panel HQ (hq/plugin/obserwator.py) jako zwykły przebieg rozmowy. Telegram i inne kanały bez zmian.
+# budzenie podejmuje panel HQ (hq/plugin/obserwator.py) jako zwykły przebieg rozmowy. Inne kanały bez zmian.
 KANBAN_PANEL_FUNKCJA = '''
 
 def _jarvo_sesja_panelu(platform: Any, sub: dict) -> bool:
@@ -526,6 +542,9 @@ def main(argv: list[str]) -> int:
         if not (WEB / "index.html").is_file():
             print(f"Nie ma {WEB / 'index.html'} (zbuduj front dashboardu)", file=sys.stderr)
             return 1
+    elif HERMES is None or WEB is None:
+        print("Wymagany argument --web <dist> albo zmienna JARVO_HERMES_DIR=<katalog>.", file=sys.stderr)
+        return 1
     for d in (WEB, HERMES / "web" / "public") if HERMES is not None else (WEB,):
         if d.is_dir():
             for name in ("favicon.ico", "favicon.svg"):

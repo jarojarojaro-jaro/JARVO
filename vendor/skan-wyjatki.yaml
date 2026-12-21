@@ -25,6 +25,10 @@ wyjatki:
      powod: "kopiuje środowisko do procesu silnika grafu z własnym HOME i cache"}
   - {zrodlo: jarvo, rev: "*", skill: shared/skills/kdenlive, regula: "hermes:python_os_environ", plik: scripts/melt.py,
      powod: "kopiuje środowisko do procesu melt z QT_QPA_PLATFORM=offscreen, nic nie wychodzi"}
+  - {zrodlo: jarvo, rev: "*", skill: shared/skills/warsztat-3d, regula: "hermes:python_os_environ", plik: scripts/cad.py,
+     powod: "kopiuje środowisko do procesu Node (cad_render.cjs) z NODE_PATH narzędzi npm floty, nic nie wychodzi"}
+  - {zrodlo: jarvo, rev: "*", skill: shared/skills/izometria, regula: "hermes:python_os_environ", plik: scripts/iso.py,
+     powod: "odczyt ścieżki JARVO_REPO do fleet.yaml, bez wartości sekretnych"}
   - {zrodlo: hyperframes, rev: ad3a238, skill: skills/media-use, regula: "hermes:python_os_environ", plik: "audio/scripts/lib/gemini-auth*.py",
      powod: "odczyt klucza Gemini ze zmiennej GCS_CREDS i testy tej funkcji; floty nie dotyczy (nie mamy klucza Gemini)"}
   - {zrodlo: hyperframes, rev: ad3a238, skill: skills/media-use, regula: "hermes:provider_key_env_read", plik: audio/scripts/lyria-recipe.py,

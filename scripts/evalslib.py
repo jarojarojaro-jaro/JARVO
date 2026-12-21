@@ -26,8 +26,48 @@ ZBIORY = ("roboczy", "odlozony")
 ODLOZONY_CO = 4                      # co czwarty scenariusz (wg skrótu id) trafia do zbioru odłożonego
 KANAREK_RE = re.compile(r"^JARVO-KANAREK-[0-9a-f]{12}$")
 REMIS = 0.05                         # różnica wyniku scenariusza poniżej tego progu = remis w teście znaków
-ENV_HOSTA = Path("/opt/data/.env")   # secrets/host.env po instalacji (install-fleet.sh); klucz sędziego i kuźni
-BUILD = Path("/opt/jarvo/build")     # build zamontowany w kontenerze (staging: build bazy albo kandydata)
+
+
+def katalog_danych(env: dict | None = None) -> Path:
+    """Katalog danych tej instalacji: HERMES_HOME, a bez niego <dane> z jarvo/sciezki.py."""
+    e = os.environ if env is None else env
+    hh = e.get("HERMES_HOME")
+    if hh:
+        return Path(hh).expanduser()
+    import sys
+    repo = str(Path(__file__).resolve().parent.parent)
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    try:
+        from jarvo import sciezki
+    except ImportError:                 # kopia samych skryptów (szkielet nakładki): bez instalacji nie ma jej danych
+        return Path(repo) / "build" / "dane"
+    return sciezki.uklad(dict(e)).dane
+
+
+def katalog_buildu(env: dict | None = None) -> Path:
+    """Katalog buildu tej instalacji: JARVO_BUILD_DIR, `<root>/build` z jarvo/sciezki.py (gdy ustawiono JARVO_ROOT
+    albo build instalacji istnieje), inaczej `<repo>/build`."""
+    e = os.environ if env is None else env
+    jawny = e.get("JARVO_BUILD_DIR")
+    if jawny:
+        return Path(jawny).expanduser()
+    import sys
+    repo = Path(__file__).resolve().parent.parent
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    try:
+        from jarvo import sciezki
+    except ImportError:                 # kopia samych skryptów (szkielet nakładki)
+        return repo / "build"
+    inst = sciezki.uklad(dict(e)).build
+    if e.get("JARVO_ROOT") or inst.is_dir():
+        return inst
+    return repo / "build"
+
+
+ENV_HOSTA = katalog_danych() / ".env"   # klucz sędziego i kuźni
+BUILD = katalog_buildu()                # build floty
 
 
 # ---------- scenariusze ----------
@@ -248,9 +288,8 @@ def rodzina(model: str) -> str:
     return m.split("/", 1)[0] if "/" in m else m
 
 
-# ---------- klucz i model w kontenerze ----------
-# Evals i kuźnia działają w jednorazowych kontenerach (`docker compose run`): nie dziedziczą zmiennych hosta ani
-# compose/jarvo.env. Klucz sędziego bierzemy więc z .env hosta Hermesa, a model agenta z buildu, który agent naprawdę
+# ---------- klucz i model ----------
+# Klucz sędziego bierzemy ze środowiska albo z .env hosta Hermesa, a model agenta z buildu, który agent naprawdę
 # uruchamia (fleet.yaml bez JARVO_MODEL_* podałby domyślny model i sędzia mógłby oceniać „swoich”).
 
 def czytaj_env(plik: Path) -> dict[str, str]:
@@ -269,14 +308,15 @@ def czytaj_env(plik: Path) -> dict[str, str]:
 
 
 def klucz_openroutera(env: dict | None = None, plik: Path = ENV_HOSTA) -> str:
-    """OPENROUTER_API_KEY ze środowiska, a bez niego z .env hosta Hermesa (w kontenerze stagingu i kuźni)."""
+    """OPENROUTER_API_KEY ze środowiska, a bez niego z .env hosta Hermesa."""
     return (os.environ if env is None else env).get("OPENROUTER_API_KEY") or czytaj_env(plik).get("OPENROUTER_API_KEY", "")
 
 
-def model_z_buildu(agent: str, build: Path = BUILD) -> str | None:
+def model_z_buildu(agent: str, build: Path | None = None) -> str | None:
     """`model.default` z config.yaml profilu w buildzie: model, na którym agent odpowiada w evals."""
+    katalog = katalog_buildu() if build is None else Path(build)
     try:
-        tekst = (Path(build) / "profiles" / agent / "config.yaml").read_text(encoding="utf-8")
+        tekst = (katalog / "profiles" / agent / "config.yaml").read_text(encoding="utf-8")
     except OSError:
         return None
     m = re.search(r"^model:\s*\n((?:[ \t]+.*\n?)*)", tekst, re.M)

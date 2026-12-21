@@ -5,11 +5,8 @@
                             [--time day|week|month|year] [--limit 20]
 
 Wyszukiwarka (docs/NATYWNIE.md U01, decyzja I14 „najlepsza dostępna”):
-- SearXNG, gdy jest SEARXNG_URL (np. http://searxng:8080 w kontenerze albo na serwerze) z formatem JSON
-  (infra/searxng/settings.yml): wiele silników naraz, kategorie general, news, science, it…;
-- inaczej DuckDuckGo przez paczkę ddgs, gdy jest w Pythonie skryptu (kategorie general i news; inne szukają jak
-  general);
-- bez obu: kod 2 i rada, żeby szukać narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę).
+- DuckDuckGo przez paczkę ddgs, gdy jest w Pythonie skryptu (kategorie general i news; inne szukają jak general);
+- bez paczki ddgs: kod 2 i rada, żeby szukać narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę).
 Wynik: {"query", "wyszukiwarka", "results": [...], "errors": [...]}.
 """
 
@@ -17,42 +14,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import urllib.parse
-import urllib.request
 
 # język → region DuckDuckGo (ddgs); nieznany język: bez regionu
 REGIONY = {"pl": "pl-pl", "en": "us-en", "de": "de-de", "fr": "fr-fr", "es": "es-es", "it": "it-it", "uk": "ua-uk",
            "cs": "cz-cs", "sk": "sk-sk", "nl": "nl-nl", "pt": "pt-pt", "sv": "se-sv"}
 CZAS_DDGS = {"day": "d", "week": "w", "month": "m", "year": "y"}
-BEZ_WYSZUKIWARKI = ("brak wyszukiwarki dla search_fanout.py: nie ma SEARXNG_URL ani paczki ddgs w tym Pythonie; "
+BEZ_WYSZUKIWARKI = ("brak wyszukiwarki dla search_fanout.py: nie ma paczki ddgs w tym Pythonie; "
                     "szukaj narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę)")
-
-
-def search(base: str, query: str, lang: str | None, category: str, time_range: str | None, page: int = 1) -> list[dict]:
-    """Jedna kategoria i język z SearXNG."""
-    params = {"q": query, "format": "json", "categories": category, "pageno": str(page)}
-    if lang:
-        params["language"] = lang
-    if time_range:
-        params["time_range"] = time_range
-    url = base.rstrip("/") + "/search?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": "jarvo-sherlock/1.0", "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (adres z konfiguracji)
-        data = json.load(resp)
-    out = []
-    for r in data.get("results", []):
-        out.append({
-            "url": r.get("url"),
-            "title": r.get("title"),
-            "snippet": (r.get("content") or "")[:400],
-            "engines": r.get("engines") or [r.get("engine")],
-            "published": r.get("publishedDate"),
-            "category": category,
-            "lang": lang,
-        })
-    return out
 
 
 def ma_ddgs() -> bool:
@@ -103,13 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=25)
     args = ap.parse_args(argv)
 
-    base = os.environ.get("SEARXNG_URL")
-    if base:
-        wyszukiwarka = "searxng"
-
-        def szukaj(lang: str, cat: str) -> list[dict]:
-            return search(base, args.query, lang, cat, args.time_range)
-    elif ma_ddgs():
+    if ma_ddgs():
         wyszukiwarka = "ddgs"
 
         def szukaj(lang: str, cat: str) -> list[dict]:

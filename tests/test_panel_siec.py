@@ -27,7 +27,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from jarvo import cli, panel_siec, rece, sciezki  # noqa: E402
+from jarvo import cli, panel_siec, sciezki, srodowisko  # noqa: E402
 
 PORT = 9119
 ADRES = "100.102.239.120"
@@ -462,7 +462,7 @@ def inst(tmp_path, monkeypatch):
     for k in u.katalogi():
         k.mkdir(parents=True, exist_ok=True)
     (u.program / "current.json").write_text(json.dumps({"app": str(REPO)}), encoding="utf-8")
-    for z in (*rece.ZNACZNIKI_FLOTY, "HERMES_HOME", "JARVO_PANEL_PORT"):
+    for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME", "JARVO_PANEL_PORT"):
         monkeypatch.delenv(z, raising=False)
     monkeypatch.setattr(panel_siec, "CZEKANIE_NA_PANEL", 0.0)
     proba = {"wynik": ("brak", "nikt nie odpowiada")}

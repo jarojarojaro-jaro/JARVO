@@ -1,4 +1,4 @@
-#!/opt/jarvo/venv/bin/python
+#!/usr/bin/env python3
 """Lokalny lektor floty Jarvo na CPU, bez sieci: polski Matcha-TTS-PL v2 (dwa głosy) i angielski Paradee-8M.
 
     jarvo-tts "Dzień dobry." -o glos.wav [--glos pl-PL-Matcha-Damski] [--szybkosc 1.1]   → WAV mono
@@ -25,9 +25,9 @@ Angielski: tekst → fonemy (misaki, ten sam G2P co Kokoro, na którym uczono mo
 espeak-ng) → tokeny → jeden graf ONNX → fala 24 kHz. Logika jak w paradee/tts.py (github.com/sahilmahendrakar/paradee).
 
 Modele: $JARVO_TTS_MODEL_DIR (Paradee) i $JARVO_TTS_MATCHA_DIR (Matcha: meski/, damski/, LICENSE, ATTRIBUTION.md).
-W obrazie leżą w /opt/jarvo/models/paradee i /opt/jarvo/models/matcha-pl (wartości domyślne, sumy w infra/Dockerfile);
-natywnie instalator pobiera je z manifestu (vendor/natywne.yaml, modele.matcha-pl i modele.paradee: rewizja i sha256
-każdego pliku) do <dane>/jarvo/models, a jarvo/srodowisko.py ustawia obie zmienne. Program floty
+Domyślnie leżą w `<dane>/jarvo/models/paradee` i `<dane>/jarvo/models/matcha-pl` (układ natywny z jarvo/sciezki.py).
+Instalator pobiera je z manifestu (vendor/natywne.yaml, modele.matcha-pl i modele.paradee: rewizja i sha256
+każdego pliku) do `<dane>/jarvo/models`, a jarvo/srodowisko.py ustawia obie zmienne. Program floty
 `<program>/bin-floty/jarvo-tts(.exe)` uruchamia ten skrypt Pythonem venvu narzędzi (jarvo/programy_floty.py).
 """
 
@@ -43,8 +43,24 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))           # jarvo_tts_pl.py, jarvo_tts_matcha.py obok
 
-MODEL_DIR = Path(os.environ.get("JARVO_TTS_MODEL_DIR", "/opt/jarvo/models/paradee"))
-MATCHA_DIR = Path(os.environ.get("JARVO_TTS_MATCHA_DIR", "/opt/jarvo/models/matcha-pl"))
+def _katalog_modeli(nazwa: str) -> Path:
+    """Domyślny katalog modeli lektora w układzie natywnym (`<dane>/jarvo/models/<nazwa>`)."""
+    if os.environ.get("HERMES_HOME"):
+        dane = Path(os.environ["HERMES_HOME"]).expanduser()
+    elif os.environ.get("JARVO_ROOT"):
+        dane = Path(os.environ["JARVO_ROOT"]).expanduser() / "dane"
+    elif os.name == "nt":
+        baza = os.environ.get("LOCALAPPDATA") or str(Path(os.environ.get("USERPROFILE") or Path.home()) / "AppData" / "Local")
+        dane = Path(baza) / "Jarvo" / "dane"
+    elif sys.platform == "darwin":
+        dane = Path.home() / ".jarvo" / "dane"
+    else:
+        dane = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
+    return dane / "jarvo" / "models" / nazwa
+
+
+MODEL_DIR = Path(os.environ.get("JARVO_TTS_MODEL_DIR") or _katalog_modeli("paradee"))
+MATCHA_DIR = Path(os.environ.get("JARVO_TTS_MATCHA_DIR") or _katalog_modeli("matcha-pl"))
 THREADS = int(os.environ.get("JARVO_TTS_THREADS", "2"))
 SAMPLE_RATE = 24000         # Paradee
 MAX_PHONEMES = 510          # 512 pozycji tekstu, dwie na tokeny brzegowe

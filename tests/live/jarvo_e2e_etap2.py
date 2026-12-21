@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pomocnik testu E2E etapu 2 (silnik rozmów, docs/HQ.md §2e): wszystko, czego Playwright nie zrobi ze strony.
-Uruchamiają go scripts/jarvo-e2e.sh i tests/live/jarvo_e2e.cjs w kontenerze jarvo-hermes jako hermes (Python
-z /opt/hermes/.venv: yaml, Hermes). Każda komenda drukuje jeden JSON na stdout.
+Uruchamia go tests/live/jarvo_e2e.cjs Pythonem Hermesa instalacji natywnej (yaml, Hermes).
+Każda komenda drukuje jeden JSON na stdout.
 
 Klucze `API_SERVER_KEY` profili testowych powstają tu i czyta je tylko ten proces: nigdy nie trafiają na stdout,
 do wyjątku ani do dziennika (błędy drukujemy jako nazwę typu, bez treści).
@@ -12,7 +12,7 @@ do wyjątku ani do dziennika (błędy drukujemy jako nazwę typu, bez treści).
                                      (…/p/<profil>/v1), więc dziennik atrapy (_sciezka) mówi, do kogo poszła tura
     brama-gotowa [--czekaj S]        czy brama obsługuje nowe profile bez restartu (/p/<profil>/v1/capabilities)
     sprzataj                         profile, wpisy w agenci.json, tablica kanbana testu, resztki wątków [E2E],
-                                     nagrobki sesji profili testu, dzienniki ich bram, nadzorcy s6 bez katalogu usługi
+                                     nagrobki sesji profili testu, dzienniki ich bram
     stan-db PROFIL SESJA             sesja (pinned, title) i jej wiersze w state.db (tylko do odczytu)
     brama PROFIL METODA SCIEZKA [JSON]  surowe żądanie do bramy profilu (status + JSON odpowiedzi)
     obca-tura PROFIL SESJA TEKST     POST /v1/runs do sesji członka (tura „innego klienta”); wraca po 202
@@ -43,7 +43,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-HOME = Path(os.environ.get("JARVO_E2E_HERMES_HOME", "/opt/data"))
+def _domyslny_home() -> Path:
+    hh = os.environ.get("JARVO_E2E_HERMES_HOME") or os.environ.get("HERMES_HOME")
+    if hh:
+        return Path(hh).expanduser()
+    repo = str(Path(__file__).resolve().parents[2])
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from jarvo import sciezki
+    return sciezki.uklad().dane
+
+
+HOME = _domyslny_home()
 PROFILE = HOME / "profiles"
 STAN = HOME / "jarvo" / "state"
 AGENCI_JSON = STAN / "agenci.json"
@@ -63,7 +74,8 @@ def wypisz(dane) -> None:
 
 
 def hermes(*arg: str, czas: float = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(["hermes", *arg], capture_output=True, text=True, timeout=czas)
+    env = {**os.environ, "HERMES_HOME": str(HOME)}
+    return subprocess.run(["hermes", *arg], capture_output=True, text=True, timeout=czas, env=env)
 
 
 def modul(nazwa: str):
@@ -218,18 +230,12 @@ def sprzataj(_a) -> None:
             db.zamknij()
         except Exception as e:
             out["nagrobki_blad"] = type(e).__name__
-    # dzienniki bram usuniętych profili i nadzorcy s6 po ich katalogach usług (restart bramy w trakcie testu)
+    # dzienniki bram usuniętych profili
     logi = HOME / "logs" / "gateways"
     out["logi"] = 0
     for k in sorted(logi.glob("test-e2e-*")) if logi.is_dir() else []:
         shutil.rmtree(k, ignore_errors=True)
         out["logi"] += 1
-    if Path("/command/s6-svscanctl").exists() and Path("/run/service").is_dir():
-        try:
-            r = subprocess.run(["/command/s6-svscanctl", "-an", "/run/service"], capture_output=True, timeout=10)
-            out["s6"] = "ok" if r.returncode == 0 else "brak_uprawnien"
-        except (OSError, subprocess.SubprocessError) as e:
-            out["s6"] = type(e).__name__
     wypisz(out)
 
 

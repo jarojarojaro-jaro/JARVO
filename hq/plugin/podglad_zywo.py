@@ -894,7 +894,7 @@ class Podglad:
     @classmethod
     def z_otoczenia(cls, env: dict | None = None, log: Callable[[str], None] = _log_nic) -> "Podglad":
         """Instalacja natywna: korzeń z JARVO_ROOT, kod aktywnej wersji z JARVO_REPO (jarvo/przy_uzyciu.py i
-        komputer/kanal.py). Bez nich (kontener, testy) podgląd odpowiada „niedostępny”."""
+        komputer/kanal.py). Bez nich (testy) podgląd odpowiada „niedostępny”."""
         env = dict(os.environ if env is None else env)
         root, app = env.get("JARVO_ROOT"), env.get("JARVO_REPO")
         if not root or not app or not (Path(app) / "jarvo" / "przy_uzyciu.py").is_file():

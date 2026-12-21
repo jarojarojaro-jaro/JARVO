@@ -36,7 +36,7 @@ def _zapisz_skrypt(sciezka: Path, tresc: str) -> None:
 @pytest.fixture
 def instalacja(tmp_path):
     """<program>/current.json z Hermesem, którego `hermes chat` zapisuje argumenty, treść --query-file i env."""
-    venv = tmp_path / "hermes" / ".venv" / "bin"
+    venv = tmp_path / "hermes" / "venv" / "bin"
     venv.mkdir(parents=True)
     _zapisz_skrypt(
         venv / "hermes",
@@ -50,7 +50,7 @@ def instalacja(tmp_path):
         '  shift\n'
         'done\n'
         'if [ -n "$qf" ] && [ -f "$qf" ]; then cp "$qf" "$dir/pytanie.txt"; fi\n'
-        'echo "Warning: Unknown toolsets: none"\n'
+        'echo "Warning: Unknown toolsets: todo"\n'
         'echo "Pomysł 1. Pomysł 2."\n'
         'echo "session_id: 20261212_x" >&2\n',
     )
@@ -85,7 +85,7 @@ def test_pytanie_do_astry_z_dostawca_z_listy_i_plikiem(instalacja, tmp_path):
     assert arg[arg.index("-m") + 1] == "gpt-6.3-astra"
     assert arg[arg.index("--provider") + 1] == "openai-codex"
     assert arg[arg.index("--reasoning") + 1] == "high"
-    assert arg[arg.index("-t") + 1] == "none"
+    assert arg[arg.index("-t") + 1] == "todo"
     assert "--ignore-rules" in arg
     assert arg[arg.index("--source") + 1] == "tool"
     assert "-q" not in arg
@@ -109,7 +109,7 @@ def test_dlugie_pytanie_200k_nowe_linie_cudzyslowy_i_cp1252(instalacja, tmp_path
         '  if [ "$1" = "--query-file" ]; then shift; cp "$1" "$dir/pytanie.txt"; fi\n'
         '  shift\n'
         'done\n'
-        'printf "\\033[1;31mWarning: Unknown toolsets: none\\033[0m\\n"\n'
+        'printf "\\033[1;31mWarning: Unknown toolsets: todo\\033[0m\\n"\n'
         'printf "Zażółć gęślą jaźń 🚀 ✅\\n"\n'
         'printf "session_id: 20261212_abc\\n"\n',
     )
@@ -167,7 +167,7 @@ def test_model_bez_odpowiedzi_i_blad_hermesa(instalacja):
     root, venv = instalacja
     _zapisz_skrypt(
         venv / "hermes",
-        '#!/bin/sh\necho "Warning: Unknown toolsets: none"\necho "session_id: 20261212_empty"\n',
+        '#!/bin/sh\necho "Warning: Unknown toolsets: todo"\necho "session_id: 20261212_empty"\n',
     )
     r = uruchom(root, "-m", "gpt-6.3-astra", "pytanie")
     assert r.returncode == 1 and "bez odpowiedzi" in r.stderr

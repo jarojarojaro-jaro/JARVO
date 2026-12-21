@@ -42,7 +42,6 @@ ZNACZNIK = ".jarvo-tesseract.json"
 ZAMEK = "tesseract.lock"                                   # w <stan>: `pixi install` i sprzątanie cache pixi
 KONFIGURACJE = ("configs", "tessconfigs", "pdf.ttf")       # z share/tessdata paczki do katalogu TESSDATA_PREFIX
 MODEL = "tessdata-fast"                                    # katalog modelu języków w <dane>/jarvo/models
-CZAS_PIXI = 3600
 # platforma manifestu Jarva → platforma pixi.lock (Windows arm64 bierze paczki win-64 w emulacji, I27)
 PLATFORMY_PIXI = {"windows-x64": "win-64", "windows-arm64": "win-64", "macos-arm64": "osx-arm64",
                   "linux-x64": "linux-64", "linux-arm64": "linux-aarch64"}

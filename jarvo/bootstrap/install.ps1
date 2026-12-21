@@ -7,8 +7,7 @@
 # w vendor/natywne.lock.json (tests/test_natywne_cli.py pilnuje zgodnosci). Kroki:
 #   1. korzen: $env:JARVO_ROOT (wzgledny albo z ~ liczony od biezacego katalogu, pelny wraca do zmiennej) albo
 #      %LOCALAPPDATA%\Jarvo; katalog programu ma sciezke ASCII (przy polskich znakach
-#      krotka nazwa 8.3 korzenia, jak jarvo/sciezki.py); stara instalacja z WSL i Dockerem: instalator w Pythonie
-#      przenosi jej dane (jarvo migruj, zgoda przed kazda zmiana) przed startem; bez zgody kod 3 = stara zostaje,
+#      krotka nazwa 8.3 korzenia, jak jarvo/sciezki.py),
 #   2. uv i Python do <root>\program\narzedzia\<nazwa>\<wersja>: suma przed rozpakowaniem (SHA-256 z .NET), tar.exe
 #      dla tar.gz, ZipFile z .NET dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
 #      w Pythonie niczego nie pobiera drugi raz,
@@ -128,7 +127,7 @@
       if (-not $env:LOCALAPPDATA) { JarvoBlad 'brak zmiennej LOCALAPPDATA: ustaw JARVO_ROOT na katalog instalacji.' }
       $domyslny = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Jarvo'))
       # stara instalacja z WSL zajmuje domyslny katalog: wersja natywna obok, w Jarvo-natywnie (uprawnienia starego
-      # katalogu i dysku WSL bez zmian); jarvo migruj kieruje potem stare polecenie jarvo na nia
+      # katalogu i dysku WSL bez zmian)
       $obok = $domyslny + '-natywnie'
       if ((Test-Path -LiteralPath (Join-Path $obok 'program')) -or (JarvoStaryKatalog $domyslny)) {
         $env:JARVO_ROOT = $obok
@@ -318,8 +317,7 @@
     $klucz = $env:JARVO_TOKEN
     Remove-Item -LiteralPath 'Env:JARVO_TOKEN' -ErrorAction SilentlyContinue
     try {
-      # kod 3: gotowe bez przeniesienia danych starej instalacji (brak zgody), to nie blad
-      JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)' @(0, 3)
+      JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)'
     } finally {
       if ($klucz) { $env:JARVO_TOKEN = $klucz }
     }
@@ -368,7 +366,6 @@
       return
     }
     JarvoUruchomInstalator $python $argumenty
-    if ($LASTEXITCODE -eq 3) { return }        # stara flota pracuje dalej; instalator napisal, co dalej
     $bin = Join-Path $korzen 'bin'
     if ($env:JARVO_BEZ_PATH -eq '1') {
       JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel."

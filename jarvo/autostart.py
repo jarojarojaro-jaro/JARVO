@@ -27,9 +27,7 @@ nadzorca (zasada 5: bez NSSM, WinSW i supervisord). Wszystko bez admina i bez su
   zwykle `~/.config/systemd/user`): Restart=on-failure, KillMode=mixed, TimeoutStopSec=45 (dłużej niż 30 s
   drenażu bramy), `systemctl --user`. Cudzej jednostki o tej nazwie (bez naszego znacznika, w tym katalogu albo
   w innym, który nasza by przesłoniła) ani maski nie ruszamy. Bez user busa (WSL bez systemd, kontener, su) jasny
-  komunikat. Linger (start bez logowania) tylko na wyraźne życzenie: `wlacz_linger()` zapisuje go w dzienniku po
-  udanym włączeniu, z odciskiem pliku lingera, a `wylacz_linger()` usuwa wpis, więc `jarvo uninstall` nie wyłączy
-  lingera, który właściciel włączył sam (także po wyłączeniu naszego poza Jarvem: plik ma wtedy inny odcisk).
+  komunikat. Status sprawdza, czy użytkownik ma włączony linger (`loginctl show-user`).
 
 launchd i systemd --user nie czytają ~/.zprofile ani ~/.profile, więc LaunchAgent i jednostka dostają jawne
 środowisko z chwili instalacji (`zmienne_uslugi`): nadzorca ma wyliczyć ten sam układ katalogów co instalator.
@@ -84,7 +82,6 @@ LIMIT_ZATRZYMANIA = 45                   # s: dłużej niż drenaż bramy (30 s,
 KLUCZ_RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 LAUNCHCTL = "/bin/launchctl"
 PRZERWA_LAUNCHCTL = 1.0                  # s między próbami bootstrap: po bootout launchd chwilę sprząta
-KATALOG_LINGER = "/var/lib/systemd/linger"   # logind: plik <użytkownik> w nim = linger włączony
 WYNIK_DZIALA = "267009"                  # SCHED_S_TASK_RUNNING (0x41301) w kolumnie „Last Result” schtasks /V
 # wartości, które Harmonogram przyjmuje, gdy elementu nie ma (eksport pomija domyślne)
 DOMYSLNE = {"MultipleInstancesPolicy": "IgnoreNew", "DisallowStartIfOnBatteries": "true",
@@ -967,87 +964,6 @@ def _linger(wykonaj: Wykonaj, kto: str) -> bool | None:
     return wyj.strip().lower() == "yes" if kod == 0 else None
 
 
-def _odcisk_lingera(kto: str) -> str | None:
-    """Czas zapisu (ns) pliku `<KATALOG_LINGER>/<użytkownik>`: logind zakłada go albo dotyka przy enable-linger,
-    a usuwa przy disable-linger. Inny odcisk niż we wpisie = linger włączył potem ktoś inny. None: brak pliku."""
-    try:
-        return str((Path(KATALOG_LINGER) / kto).stat().st_mtime_ns)
-    except OSError:
-        return None
-
-
-def _nasz_linger(s: dict) -> bool:
-    """Czy włączony linger to dalej ten z wpisu. Wpis bez odcisku (plik był nieczytelny przy włączaniu): tak."""
-    return not s.get("odcisk") or _odcisk_lingera(s["uzytkownik"]) == s["odcisk"]
-
-
-def wlacz_linger(u: Uklad, wykonaj: Wykonaj | None = None, *, log=print) -> bool:
-    """Linux: nadzorca wstaje po uruchomieniu komputera, także bez logowania (`loginctl enable-linger`). Tylko na
-    wyraźne życzenie właściciela (N08). Zwraca True, gdy coś zmienił; linger włączony wcześniej przez kogoś innego
-    zostaje bez wpisu (to nie nasza zmiana). Wpis w dzienniku powstaje dopiero po udanym włączeniu (wyjątek od
-    zasady „wpis przed zmianą”), z odciskiem pliku lingera: wpis bez zmiany albo bez odcisku kazałby
-    `jarvo uninstall` wyłączyć linger, który właściciel włączy kiedyś sam."""
-    wykonaj = wykonaj or zmiany_hosta.uruchom_domyslnie
-    log = log or (lambda *_: None)
-    kto = _uzytkownik_posix()
-    if _linger(wykonaj, kto):
-        log(f"Linger dla {kto} był już włączony: nic nie zmieniam.")
-        return False
-    kod, wyj = wykonaj([_loginctl(), "enable-linger", kto])
-    if kod:
-        raise BladAutostartu(f"loginctl enable-linger {kto}: {_linia(wyj)}. Bez uprawnień zrobi to administrator: "
-                             f"sudo loginctl enable-linger {kto}")
-    zmiany_hosta.dopisz(u, "linger", uzytkownik=kto, odcisk=_odcisk_lingera(kto))
-    log(f"Linger włączony: usługi {kto} (w tym nadzorca Jarva) wstają po uruchomieniu komputera bez logowania.")
-    return True
-
-
-def wylacz_linger(u: Uklad, wykonaj: Wykonaj | None = None, *, log=print) -> bool:
-    """Wyłącza linger tylko wtedy, gdy włączył go Jarvo (wpis w dzienniku i ten sam plik lingera), i usuwa wpis:
-    linger, który właściciel włączy potem sam, nie jest już nasz i `jarvo uninstall` go nie ruszy. Gdy ktoś
-    wyłączył nasz linger albo włączył go od nowa po swojemu, też tylko usuwa wpis. Zwraca True, gdy wyłączył."""
-    wykonaj = wykonaj or zmiany_hosta.uruchom_domyslnie
-    log = log or (lambda *_: None)
-    kto = _uzytkownik_posix()
-    nasze = [w["szczegoly"] for w in zmiany_hosta.wpisy(u)
-             if w["rodzaj"] == "linger" and w["szczegoly"].get("uzytkownik") == kto]
-    if not nasze:
-        log(f"Linger dla {kto} nie włączał Jarvo: zostawiam.")
-        return False
-    stan = _linger(wykonaj, kto)
-    if stan is None:
-        raise BladAutostartu(f"loginctl show-user {kto} nie odpowiada: nie wiem, czy linger jest włączony. Wpis "
-                             "w dzienniku zostaje do następnej próby.")
-    wylacza = bool(stan) and _nasz_linger(nasze[-1])
-    if wylacza:
-        kod, wyj = wykonaj([_loginctl(), "disable-linger", kto])
-        if kod:
-            raise BladAutostartu(f"loginctl disable-linger {kto}: {_linia(wyj)}")
-    for s in nasze:
-        zmiany_hosta.zapomnij(u, "linger", **s)
-    if wylacza:
-        log(f"Linger wyłączony: usługi {kto} startują dopiero po zalogowaniu.")
-    else:
-        log(f"Linger dla {kto} " + ("włączył po Jarvie ktoś inny: zostawiam go" if stan else "był już wyłączony")
-            + " i usuwam tylko wpis z dziennika.")
-    return wylacza
-
-
-def _cofnij_linger(s: dict, wykonaj: Wykonaj) -> tuple[str, str]:
-    kto = s["uzytkownik"]
-    stan = _linger(wykonaj, kto)
-    if stan is None:
-        return "blad", f"linger {kto}: loginctl nie odpowiada"
-    if not stan:
-        return "brak", f"linger {kto}: już wyłączony"
-    if not _nasz_linger(s):
-        return "nie-nasze", f"linger {kto}: włączony ponownie po Jarvie, zostaje"
-    kod, wyj = wykonaj([_loginctl(), "disable-linger", kto])
-    if kod:
-        return "blad", f"loginctl disable-linger {kto}: {_linia(wyj)}"
-    return "cofniete", f"linger {kto}: wyłączony"
-
-
 # ---------------------------------------------------------------- polecenia
 
 def wlacz(u: Uklad, argv, wykonaj: Wykonaj | None = None, *, start: bool = True, system: str | None = None,
@@ -1125,6 +1041,4 @@ def cofnij_wpis(u: Uklad, wpis: dict, wykonaj: Wykonaj, *, rejestr=None) -> tupl
         return _cofnij_macos(s, wykonaj)
     if rodzaj == "autostart-linux":
         return _cofnij_linux(s, wykonaj)
-    if rodzaj == "linger":
-        return _cofnij_linger(s, wykonaj)
     return "blad", f"{rodzaj}: to nie wpis autostartu"

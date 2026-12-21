@@ -323,7 +323,8 @@ def test_os_scalona_i_blok_powrotny(w):
     partia = [(Path("x"), {"tekst": "co zrobił?", "zrodlo": "panel", "klucz": "k9", "czas": "2026-12-10 10:05:00"})]
     tresc, _ = so.prompt(w, partia)
     assert tresc.index("<tury-innego-silnika>") < tresc.index("[Panel · gpu") and "→ bash: date" in tresc
-    assert czytnik.bez_obwiedni(tresc) == ("panel", "co zrobił?")
+    bloki = czytnik.bloki_obwiedni(tresc)
+    assert (bloki[0]["zrodlo"], "\n\n".join(b["tekst"] for b in bloki)) == ("panel", "co zrobił?")
     om.zapisz_silnik(w, omp_wie_do=len(obce))
     assert "<tury-innego-silnika>" not in so.prompt(w, partia)[0]
     assert "<tury-innego-silnika>" not in so.prompt(w, partia, linia_silnika="[Silnik tej tury: Grok Build]")[0]
@@ -341,20 +342,10 @@ def test_ustaw_silnik(w):
     assert so.polecenie_silnika(w, ["claude"]) == 2
 
 
-class Telegram:
-    def __init__(self):
-        self.wyslane = []
-
-    def __call__(self, tekst_, czat, watek):
-        self.wyslane.append((tekst_, czat, watek))
-        return True
-
-
 def test_omp_grok_omp_w_skrzynce(w):
-    tg = Telegram()
     om.ustaw_silnik(w, "grok")
     om.wyslij(w, "uruchom date i oddaj wynik", "k1")
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     d = json.loads((w.zrobione / "panel-k1.json").read_text(encoding="utf-8"))
     assert d["odpowiedz"] == "Wynik: wtorek.\n\nGotowe."
     assert om.silnik_skrzynki(w)["sesja_obca"] == SID_ATRAPY
@@ -366,14 +357,14 @@ def test_omp_grok_omp_w_skrzynce(w):
     (a,) = wywolania(w)
     assert "Przejmujesz rozmowę" in a["prompt"] and "uruchom date i oddaj wynik" in a["prompt"]
     assert "-r" not in a["argv"] and "[Silnik tej tury: Grok Build" in a["prompt"]
-    assert ("Kernel\n\nGotowe.", "", "") in tg.wyslane and om.czytaj_stan(w)["rpc"] is None
+    assert om.czytaj_stan(w)["rpc"] is None
     om.wyslij(w, "a teraz?", "k2")                             # druga tura serii: wznowienie, bez paczki
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     b = wywolania(w)[1]
     assert b["argv"][b["argv"].index("-r") + 1] == SID_ATRAPY and "Przejmujesz rozmowę" not in b["prompt"]
     om.ustaw_silnik(w, "omp")
     om.wyslij(w, "co zrobił poprzedni silnik?", "k3")
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     rpc = [json.loads(x) for x in (w.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
     (p,) = [c for c in rpc if c["type"] == "prompt"]
     assert "<tury-innego-silnika>" in p["message"] and "Wynik: wtorek." in p["message"]
@@ -586,10 +577,9 @@ def test_agy_blokada_konta(wa, monkeypatch):
 
 
 def test_agy_w_skrzynce(wa):
-    tg = Telegram()
     om.zapisz_silnik(wa, silnik="agy")
     om.wyslij(wa, "zrób coś", "k1")
-    assert so.skrzynka(wa, tg) == 0
+    assert so.skrzynka(wa) == 0
     d = json.loads((wa.zrobione / "panel-k1.json").read_text(encoding="utf-8"))
     assert d["odpowiedz"] == "Gotowe." and om.silnik_skrzynki(wa)["sesja_obca"] == CID_ATRAPY
     (a,) = wywolania_agy(wa)

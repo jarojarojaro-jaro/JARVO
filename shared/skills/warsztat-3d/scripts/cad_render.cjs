@@ -12,9 +12,8 @@
  * Jedna przeglądarka: SwiftShader sam liczy na wszystkich rdzeniach (proces GPU ~260% CPU na 4 rdzeniach), więc
  * kilka przeglądarek naraz nie przyspiesza filmu (pomiar: 3 przeglądarki wolniej niż jedna).
  *
- * Strona (cad_podglad.html), Three.js (paczka `three` narzędzi npm floty: w obrazie /opt/jarvo/node, natywnie
- * NODE_PATH instalacji) i model idą z adresu http://cad.jarvo/ podanego przez page.route; każdy inny adres jest
- * odrzucany, więc podgląd nie wychodzi do sieci.
+ * Strona (cad_podglad.html), Three.js (paczka `three` narzędzi npm floty z NODE_PATH) i model idą z adresu
+ * http://cad.jarvo/ podanego przez page.route; każdy inny adres jest odrzucany, więc podgląd nie wychodzi do sieci.
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,16 +24,12 @@ function playwright() {
   for (const name of PLAYWRIGHT) {
     try { return require(name); } catch (e) { /* następny */ }
   }
-  throw new Error('brak playwright-core (Node): w obrazie Jarva jest w /opt/jarvo/node, natywnie w narzędziach npm '
-    + 'floty (NODE_PATH)');
+  throw new Error('brak playwright-core (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
 }
 
 function browserPath(z) {
   if (z && z.chrome && fs.existsSync(z.chrome)) return z.chrome;
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const f = '/etc/hermes/agent-browser-executable-path';
-  const sciezka = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
-  if (sciezka) return sciezka;
   throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 
@@ -42,8 +37,7 @@ function threeRoot() {
   // paczka three nie wystawia package.json w `exports`: katalog paczki z pliku głównego
   let p;
   try { p = path.dirname(require.resolve('three')); } catch (e) {
-    throw new Error('brak paczki three (Node): w obrazie Jarva jest w /opt/jarvo/node, natywnie w narzędziach npm '
-      + 'floty (NODE_PATH)');
+    throw new Error('brak paczki three (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
   }
   while (!fs.existsSync(path.join(p, 'package.json')) && path.dirname(p) !== p) p = path.dirname(p);
   return p;
@@ -61,7 +55,7 @@ function sprawdz() {
 const TYPY = { '.js': 'text/javascript', '.html': 'text/html', '.glb': 'model/gltf-binary' };
 const ARGS = ['--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-// Piaskownica Chromium tam, gdzie działa (jak cad_render.py i audit.py Weba): bez niej tylko na Linuksie jako root,
+// Piaskownica Chromium tam, gdzie działa (jak audit.py Weba): bez niej tylko na Linuksie jako root,
 // w kontenerze Dockera (obraz Jarva: jak dotąd --no-sandbox) albo z zakazem przestrzeni nazw użytkownika bez profilu
 // AppArmor (Ubuntu 23.10+). Playwright domyślnie sam dodaje --no-sandbox, więc chromiumSandbox ustawiamy jawnie.
 function bezPiaskownicy() {

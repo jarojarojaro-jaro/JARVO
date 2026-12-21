@@ -1,4 +1,4 @@
-#!/opt/jarvo/venv/bin/python
+#!/usr/bin/env python3
 """Zapytanie do innego modelu z kont podłączonych w Jarvie, bez zmiany modelu agenta (12.12, właściciel: „to są dwa
 konta w Hermesie, czemu agent nie może skorzystać z innego modelu?”).
 
@@ -28,7 +28,7 @@ WYSILKI = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 MAKS_PLIK = 200_000                # znaków jednego pliku dołączonego do pytania
 CZAS_S = 1800                      # najdłuższa odpowiedź (model myślący na wysokim wysiłku)
 POZIOMY = 6                        # szukanie <program>/current.json w górę (także z <program>/app/<rev>/infra/bin)
-BEZ_NARZEDZI = "none"              # nazwa zestawu narzędzi, którego nie ma: rozmowa bez narzędzi
+BEZ_NARZEDZI = "todo"              # najmniejszy zestaw Hermesa (sama lista kroków): rozmowa bez narzędzi z efektem
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _SESSION_ID = re.compile(r"^session_id:\s+\S+$")
 # zmienne sesji/kanbana rodzica, których pomocnicze zapytanie nie powinno dziedziczyć
@@ -98,11 +98,13 @@ def _kw_uruchomienia(timeout: float) -> dict:
 
 
 def _para_z_venvu(katalog_hermesa: Path, *, nt: bool) -> tuple[Path, Path] | None:
-    bin_ = katalog_hermesa / ".venv" / ("Scripts" if nt else "bin")
+    # Hermes 1.0: środowisko stawia jego menedżer, a instalacja Jarva dowiązuje je jako `<hermes>/venv`
     exe = ".exe" if nt else ""
-    prog = bin_ / f"hermes{exe}"
-    if not prog.is_file():
+    bin_ = next((b for b in (katalog_hermesa / v / ("Scripts" if nt else "bin") for v in ("venv", ".venv"))
+                 if (b / f"hermes{exe}").is_file()), None)
+    if bin_ is None:
         return None
+    prog = bin_ / f"hermes{exe}"
     py = bin_ / f"python{exe}"
     if not py.is_file() and not nt and (bin_ / "python3").is_file():
         py = bin_ / "python3"
@@ -264,7 +266,7 @@ def main(argv: list[str]) -> int:
     polecenie = [
         str(prog), "chat", "-Q", "--oneshot", "--query-file", str(plik_pytania),
         "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
-        "--ignore-rules", "--source", "tool", "--max-turns", "3",
+        "--ignore-rules", "--source", "tool", "--max-turns", "12",   # lista kroków zjada tury przed odpowiedzią
         "--run-budget", str(a.timeout),
     ]
     if a.effort:

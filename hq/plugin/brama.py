@@ -41,8 +41,6 @@ KLUCZ_TTL = 60.0
 CIALO_MAX = 9_500_000              # brama odrzuca > 10 000 000 bajtów (MAX_REQUEST_BYTES); zapas na nagłówki
 CZAS = httpx.Timeout(15.0, connect=3.0)
 CZAS_ZDARZEN = httpx.Timeout(15.0, connect=3.0, read=30.0)     # keepalive co 10 s: 30 s ciszy = brama zawieszona
-AUTOR_NADZOR = {"id": "bot:jarvo-app", "name": "Aplikacja Jarvo · nadzór", "is_bot": True}
-AUTOR_JARVO = {"id": "bot:jarvo", "name": "Jarvo", "is_bot": True}
 
 
 class BladBramy(Exception):
@@ -288,7 +286,7 @@ class KlientBramy:
         return self._json(r)
 
     async def opcje_modeli(self, agent: str, *, odswiez: bool = False) -> dict:
-        """`GET /api/model/options` profilu (ten sam wybór co `/model` w Telegramie i strona Modele dashboardu):
+        """`GET /api/model/options` profilu (ten sam wybór co strona Modele dashboardu):
         {model, provider, providers: [{slug, name, is_current, models, total_models, …}]}."""
         return self._json(await self._zadanie("GET", agent, "/api/model/options" + ("?refresh=1" if odswiez else ""),
                                               ok=(200,)))

@@ -1,7 +1,7 @@
 """Wspólne klocki skryptów Wideografa: formaty, FFmpeg/ffprobe, lektor, napisy ASS/SRT, cache.
 
 Lektor domyślnie lokalny: polski Matcha-TTS-PL v2 (`pl-PL-Matcha-Meski`, `pl-PL-Matcha-Damski`) i angielski Paradee
-przez jarvo-tts (w obrazie /opt/jarvo/bin, natywnie program floty w PATH procesów Jarva), bez sieci; Edge TTS do
+przez jarvo-tts (program floty w PATH procesów Jarva), bez sieci; Edge TTS do
 wyboru i jako zapas.
 Bez zależności poza biblioteką standardową, FFmpeg i (tylko dla Edge) edge-tts. Edge TTS jest darmowy
 i nie wymaga klucza; pakiet leży w katalogu leniwych instalacji Hermesa (HERMES_LAZY_INSTALL_TARGET),
@@ -92,7 +92,7 @@ def cache_dir(*parts: str) -> Path:
     if not base and os.environ.get("JARVO_DATA_DIR"):
         base = str(Path(os.environ["JARVO_DATA_DIR"]) / "cache" / "wideo")
     if not base:
-        base = "/opt/data/jarvo/cache/wideo" if Path("/opt/data/jarvo").is_dir() else str(Path.home() / ".cache" / "jarvo-wideo")
+        base = str(Path.home() / ".cache" / "jarvo-wideo")
     p = Path(base, *parts)
     p.mkdir(parents=True, exist_ok=True)
     return p
@@ -621,20 +621,9 @@ def _import_edge_tts():
         return edge_tts
     except ImportError:
         pass
-    target = os.environ.get("HERMES_LAZY_INSTALL_TARGET", "/opt/data/lazy-packages")
-    if Path(target, "edge_tts").is_dir() and target not in sys.path:
+    target = os.environ.get("HERMES_LAZY_INSTALL_TARGET")
+    if target and Path(target, "edge_tts").is_dir() and target not in sys.path:
         sys.path.insert(0, target)
-        try:
-            import edge_tts  # type: ignore
-            return edge_tts
-        except ImportError:
-            pass
-    hermes_py = Path("/opt/hermes/.venv/bin/python")
-    if hermes_py.exists():  # ten sam instalator, którego używa narzędzie text_to_speech Hermesa
-        subprocess.run([str(hermes_py), "-c", "from tools.lazy_deps import ensure; ensure('tts.edge', prompt=False)"],
-                       cwd="/opt/hermes", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-        if target not in sys.path:
-            sys.path.insert(0, target)
         try:
             import edge_tts  # type: ignore
             return edge_tts
@@ -767,12 +756,11 @@ def _heard_per_item(wavs: list[Path], tmp: Path) -> list[list[Word]]:
 def _speak_local(todo: list[tuple]) -> None:
     """Lektor lokalny: jedno wywołanie jarvo-tts na wszystkie teksty (model ładuje się raz), WAV → MP3,
     czasy słów z jednego przebiegu Parakeeta (bez niego, np. bez sieci przy pierwszym użyciu: z podziału na zdania)."""
-    tts = os.environ.get("JARVO_TTS_BIN", "/opt/jarvo/bin/jarvo-tts")
-    if not os.path.exists(tts):
+    tts = os.environ.get("JARVO_TTS_BIN") or ""
+    if not tts or not os.path.exists(tts):
         tts = shutil.which("jarvo-tts") or ""
     if not tts:
-        raise SystemExit("Brak jarvo-tts (w obrazie /opt/jarvo/bin/jarvo-tts, natywnie <program>/bin-floty): głosy "
-                         "lokalne działają tylko w instalacji Jarva.")
+        raise SystemExit("Brak jarvo-tts (<program>/bin-floty): głosy lokalne działają tylko w instalacji Jarva.")
     with tempfile.TemporaryDirectory(prefix="jarvo-tts-") as tmpd:
         tmp = Path(tmpd)
         jobs = [{"tekst": it["text"], "wyjscie": str(tmp / f"{n}.wav"), "szybkosc": _speed(it.get("rate", "+0%")),
@@ -1094,11 +1082,11 @@ def words_from_lines(lines: list[tuple[float, float, str]]) -> list[Word]:
 
 def transcribe_words(media: Path) -> list[Word]:
     """Słowa z czasem z nagrania: Parakeet przez jarvo-stt (SRT z jednym słowem na linię)."""
-    stt = os.environ.get("JARVO_STT_BIN", "/opt/jarvo/bin/jarvo-stt")
-    if not os.path.exists(stt):
+    stt = os.environ.get("JARVO_STT_BIN") or ""
+    if not stt or not os.path.exists(stt):
         stt = shutil.which("jarvo-stt") or ""
     if not stt:
-        raise SystemExit("Brak jarvo-stt (w obrazie /opt/jarvo/bin/jarvo-stt, natywnie <program>/bin-floty).")
+        raise SystemExit("Brak jarvo-stt (<program>/bin-floty).")
     tmp = cache_dir("transkrypcje") / f"{digest('stt-v1', file_key(media))}.srt"
     if not tmp.exists():
         part = tmp.with_suffix(".part.srt")

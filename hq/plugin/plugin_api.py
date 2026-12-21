@@ -174,7 +174,7 @@ async def edit_info(path: str):
         raise HTTPException(404, "Film poza katalogami floty albo nie istnieje")
     t = ed.tools()
     if not t["ffprobe"]:
-        raise HTTPException(503, "Brak ffprobe w kontenerze: edytor potrzebuje ffmpeg")
+        raise HTTPException(503, "Brak ffprobe: edytor potrzebuje ffmpeg")
 
     def gather():
         # pliki robocze kontroli (qa-*.jpg, arkusze, zrzuty telefonu) to nie materiał filmu: lista ich nie pokazuje
@@ -253,8 +253,9 @@ def _wideo_skrypt(name: str) -> Path | None:
 
 def _earshot_dostepny() -> bool:
     """Czy w tej instalacji jest opcjonalny dodatek earshot (jak narzedzia.py i projekt.py)."""
-    root = Path(os.environ.get("JARVO_NARZEDZIA", "/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
-                               else str(Path.home() / ".cache" / "jarvo-narzedzia")))
+    domyslny = (Path(os.environ["JARVO_ROOT"]).expanduser() / "program" / "narzedzia-floty"
+                if os.environ.get("JARVO_ROOT") else Path.home() / ".cache" / "jarvo-narzedzia")
+    root = Path(os.environ.get("JARVO_NARZEDZIA") or domyslny)
     py = root / "venv-earshot" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return py.is_file() and (root / "earshot" / "earshot" / "forge" / "sfx.py").is_file()
 
@@ -318,7 +319,7 @@ async def edit_wyodrebnij(request: Request):
         raise HTTPException(400, "Ten film nie ma dźwięku")
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     dest = ed.wyodrebnij_cel(film, src)
     if not dest.is_file() or dest.stat().st_mtime < src.stat().st_mtime:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -336,9 +337,8 @@ async def edit_wyodrebnij(request: Request):
 # ------------------------------------------------------------------ edytor: strona koloru
 # Tor koloru jest jeden (edytor.kolor_*): klatkę po grade, scopes i przybliżenie podglądu liczy panel tym samym
 # łańcuchem co eksport (kolor_lancuch, kolor_scopes_vf, kolor_lut). Pomiar, Auto, dopasowanie ujęć i nauka looku to
-# kolor.py Wideografa wołany Pythonem narzędzi z numpy (natywnie JARVO_TOOLS_PYTHON, w obrazie /opt/jarvo/venv);
+# kolor.py Wideografa wołany Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`);
 # bez niego Auto idzie starą drogą (kolor_z_pomiaru), a pomiar, dopasowanie i nauka są wyłączone z powodem.
-KOLOR_PY_OBRAZ = Path("/opt/jarvo/venv/bin/python")
 KOLOR_AUTO_POLA = ("ekspozycja", "balans", "srodek", "swiatla", "cienie", "gestosc")   # Auto liczy je od nowa
 KOLOR_BOK = (64, 1920)                     # dłuższy bok klatki z serwera: miniatura looku … pełny podgląd
 KOLOR_PAMIEC = 48 * 2**20                  # bajtów klatek i scopes w pamięci podręcznej (po kluczu grade'u, pliku i chwili)
@@ -444,7 +444,7 @@ async def _kolor_narzedzia() -> tuple[str, Path] | str:
     skrypt = _wideo_skrypt("kolor.py")
     if skrypt is None:
         return "brak kolor.py (profil Wideografa nie jest zainstalowany)"
-    py = os.environ.get("JARVO_TOOLS_PYTHON") or (str(KOLOR_PY_OBRAZ) if KOLOR_PY_OBRAZ.is_file() else sys.executable)
+    py = os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable
     if py not in _kolor_numpy:
         try:
             code, _ = await _proc(py, "-c", "import numpy", timeout=60)
@@ -548,7 +548,7 @@ async def _kolor_obraz(body: dict, scopes: bool) -> bytes:
         raise HTTPException(404, "Klip poza katalogami floty albo to nie obraz")
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     info = await asyncio.to_thread(_probe, src)
     chwila = ed._num(body.get("t"), 0, max(0.0, (info.get("duration") or 0) - 0.05), 0)
     grade = _kolor_grade(body.get("grade"))
@@ -673,7 +673,7 @@ async def edit_kolor_auto(request: Request):
     klip = _kolor_klip(body)
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     narz = await _kolor_narzedzia()
     if isinstance(narz, str):
         src = Path(klip["src"])
@@ -760,7 +760,7 @@ def _glos_body(body: dict) -> tuple[Path, float, float]:
     if src is None or ed.media_kind(src) not in ("video", "audio"):
         raise HTTPException(404, "Plik poza katalogami floty albo bez dźwięku")
     if not ed.tools()["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     a = ed._num(body.get("in"), 0, ed.MAX_DURATION, 0)
     return src, a, ed._num(body.get("out"), a, ed.MAX_DURATION, a + 3)
 
@@ -929,7 +929,7 @@ async def edit_nagranie(request: Request):
     film = _film(unquote(request.headers.get("X-Film-Path", "")))
     t = ed.tools()
     if not t["ffmpeg"]:
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     dest = ed.nagranie_cel(film, time.time())
     dest.parent.mkdir(parents=True, exist_ok=True)
     raw = dest.with_name(f".{dest.stem}.surowe")
@@ -1267,7 +1267,7 @@ async def edit_speech(request: Request):
         job = {"id": jid, "kind": "speech", "state": "done", "progress": 1.0, "speech": cached, "ended": time.time()}
     else:
         if not ed.tools()["ffmpeg"]:
-            raise HTTPException(503, "Brak ffmpeg w kontenerze")
+            raise HTTPException(503, "Brak ffmpeg")
         if any(j.get("state") == "running" and j.get("kind") == "speech" for j in _edit.jobs.values()):
             raise HTTPException(409, "Trwa już analiza mowy: poczekaj, aż się skończy")
         job = {"id": jid, "kind": "speech", "state": "running", "progress": 0.0, "started": time.time()}
@@ -1316,7 +1316,7 @@ async def edit_proxy(request: Request):
         job = {"id": jid, "kind": "proxy", "src": src.as_posix(), "state": "done", "progress": 1.0, "ended": time.time()}
     else:
         if not ed.tools()["ffmpeg"]:
-            raise HTTPException(503, "Brak ffmpeg w kontenerze")
+            raise HTTPException(503, "Brak ffmpeg")
         out.parent.mkdir(parents=True, exist_ok=True)
         for old in out.parent.glob("*.webm"):     # stare kopie (ponad 7 dni) sprzątamy przy okazji
             if time.time() - old.stat().st_mtime > 7 * 86400:
@@ -1455,7 +1455,7 @@ async def edit_export(request: Request):
     _do_zapisu(p)
     t = ed.tools()
     if not (t["ffmpeg"] and t["ffprobe"]):
-        raise HTTPException(503, "Brak ffmpeg w kontenerze")
+        raise HTTPException(503, "Brak ffmpeg")
     if any(j.get("state") == "running" and j.get("kind", "export") == "export" for j in _edit.jobs.values()):
         raise HTTPException(409, "Trwa inny eksport: poczekaj, aż się skończy")
     try:
@@ -1676,11 +1676,8 @@ async def edit_ujecie(request: Request):
 # tokenem (wydaje go zalogowany dashboard albo agent przez scripts/jarvo_link.py; wspólny plik linków). Nagłówek CSP sandbox daje jej nieprzezroczyste
 # pochodzenie: skrypty strony działają, ale nie widzą sesji dashboardu i nie wyślą do niego ciasteczek.
 PREVIEW_PORT = int(os.environ.get("JARVO_PREVIEW_PORT", "9120"))
-# instalacja natywna (JARVO_ROOT od jarvo/srodowisko.py): wszystko tylko na 127.0.0.1 (docs/NATYWNIE.md W10)
-NATYWNIE = core.natywnie()
-# adres nasłuchu podglądu i proxy ekranu: w kontenerze wszystkie interfejsy (port wystawia compose na JARVO_BIND_IP),
-# natywnie i na Windows sam komputer: 0.0.0.0 otworzyłoby okno zapory i port w sieci lokalnej
-PREVIEW_BIND = os.environ.get("JARVO_PREVIEW_BIND") or ("127.0.0.1" if os.name == "nt" or NATYWNIE else "0.0.0.0")
+# adres nasłuchu podglądu: sam komputer (0.0.0.0 otworzyłoby okno zapory i port w sieci lokalnej)
+PREVIEW_BIND = os.environ.get("JARVO_PREVIEW_BIND") or "127.0.0.1"
 PREVIEW_CSP = ("sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads "
                "allow-popups-to-escape-sandbox")
 # stan wspólny dla ponownych importów pluginu (dashboard może przeładować pluginy w tym samym procesie)
@@ -1695,9 +1692,9 @@ def _port_podgladu() -> int:
 
 
 def _adres_podgladu() -> str:
-    """Adres serwera podglądu dla agentów (state/preview.json, scripts/jarvo_link.py): JARVO_PREVIEW_URL (compose: IP
-    z JARVO_BIND_IP), natywnie 127.0.0.1 (localhost bywa najpierw ::1, a serwer słucha tylko na IPv4)."""
-    return os.environ.get("JARVO_PREVIEW_URL") or f"http://{'127.0.0.1' if NATYWNIE else 'localhost'}:{_port_podgladu()}"
+    """Adres serwera podglądu dla agentów (state/preview.json, scripts/jarvo_link.py): 127.0.0.1 (localhost bywa najpierw
+    ::1, a serwer słucha tylko na IPv4)."""
+    return os.environ.get("JARVO_PREVIEW_URL") or f"http://127.0.0.1:{_port_podgladu()}"
 
 
 def _klasa_serwera(baza):
@@ -1781,7 +1778,7 @@ def _preview_handler():
                 return self._static(lib.read_bytes(), core.typ_pliku(lib.name), body)
             token, _, rel = path.lstrip("/").partition("/")
             root = core.link_root(core.LINKS_FILE, token, time.time())
-            if root is None or root == core.SCREEN_ROOT:
+            if root is None:
                 return self._fail(404, "Link wygasł albo jest błędny. Kliknij „▶ Odpal” w Jarvo HQ jeszcze raz. "
                                        "/ This link expired or is wrong: click “▶ Run” in Jarvo HQ again.")
             if not rel and not path.endswith("/"):
@@ -1824,8 +1821,7 @@ def _zapisz_info_podgladu() -> None:
         info.parent.mkdir(parents=True, exist_ok=True)
         tmp = info.with_suffix(".tmp")
         siec_srv = getattr(_preview, "siec", None)
-        dane = {"url": _adres_podgladu(), "port": _port_podgladu(),
-                "android_url": os.environ.get("JARVO_ANDROID_SCREEN_URL")}
+        dane = {"url": _adres_podgladu(), "port": _port_podgladu()}
         if siec_srv is not None:
             dane["url_siec"] = f"http://{siec_srv.server_address[0]}:{siec_srv.server_address[1]}"
         tmp.write_text(json.dumps(dane), encoding="utf-8")
@@ -1918,169 +1914,9 @@ async def anim_info(request: Request):
             "parametry": await asyncio.to_thread(anim.wczytaj, p), "pomiar": await asyncio.to_thread(anim.pomiar, p)}
 
 
-# ------------------------------------------- ekran telefonu testowego (Redroid + ws-scrcpy) na :9122
-# ws-scrcpy nie ma logowania, więc siedzi tylko w sieci floty; tu jest jedyne wejście do niego. Link z tokenem
-# (wspólny plik linków, ważny 12 h) wydaje agent (scripts/jarvo_link.py --android).
-# Wejście na /<token>/ zamienia token na ciasteczko HttpOnly i przekierowuje na /, bo ws-scrcpy ładuje pliki
-# i otwiera WebSockety od korzenia. Każde żądanie bez ważnego ciasteczka dostaje 403. Zwykłe żądania idą
-# z `Connection: close`, więc każde kolejne przechodzi kontrolę od nowa; WebSocket po kontroli to czysty strumień.
-# Ciasteczka przeglądarki (także dashboardu z :9119, bo ciasteczka nie znają portów) nie idą dalej do ws-scrcpy.
-SCREEN_PORT = int(os.environ.get("JARVO_ANDROID_SCREEN_PORT", "9122"))
-SCREEN_UPSTREAM = os.environ.get("JARVO_ANDROID_SCREEN_UPSTREAM", "jarvo-android-ekran:8000")
-SCREEN_ROOT = core.SCREEN_ROOT
-SCREEN_COOKIE = f"jarvo_ekran_{SCREEN_PORT}"
-_screen = sys.modules.setdefault("jarvo_hq_screen_state", type(sys)("jarvo_hq_screen_state"))
-if not hasattr(_screen, "error"):
-    _screen.error = None
-
-
-def _screen_upstream() -> tuple[str, int]:
-    host, _, port = SCREEN_UPSTREAM.rpartition(":")
-    return host or SCREEN_UPSTREAM, int(port or 8000)
-
-
-def _screen_page(code: int, title: str, text: str, extra: list[str] | None = None) -> bytes:
-    reason = {302: "Found", 400: "Bad Request", 403: "Forbidden", 503: "Service Unavailable"}.get(code, "Error")
-    body = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{title}</title>"
-            "<body style='font:16px/1.5 system-ui;max-width:34rem;margin:3rem auto;padding:0 1rem'>"
-            f"<h1 style='font-size:1.3rem'>{title}</h1><p>{text}</p>").encode()
-    head = [f"HTTP/1.1 {code} {reason}", "Content-Type: text/html; charset=utf-8", f"Content-Length: {len(body)}",
-            "Cache-Control: no-store", "Referrer-Policy: no-referrer", "Connection: close", *(extra or [])]
-    return ("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + body
-
-
-def screen_request(head: bytes, now: float) -> tuple[str, bytes]:
-    """Decyzja dla nagłówka żądania (bez ciała): ("odpowiedz", bajty odpowiedzi) albo ("przekaz", nagłówek dla
-    ws-scrcpy). Czysta funkcja, testowana bez gniazd."""
-    from urllib.parse import unquote, urlsplit
-
-    try:
-        lines = head.decode("latin-1").split("\r\n")
-        method, target, version = lines[0].split(" ", 2)
-    except ValueError:
-        return "odpowiedz", _screen_page(400, "Złe żądanie", "Nie rozumiem tego żądania.")
-    headers = [(k.strip(), v.strip()) for k, _, v in (ln.partition(":") for ln in lines[1:] if ln)]
-    path = unquote(urlsplit(target).path)
-    first = path.lstrip("/").partition("/")[0]
-    if first and core.link_root(core.LINKS_FILE, first, now) == SCREEN_ROOT:
-        left = int(float(core.links_load(core.LINKS_FILE)[first]["exp"]) - now)
-        return "odpowiedz", _screen_page(302, "Ekran telefonu", "Przekierowuję…", [
-            "Location: /", f"Set-Cookie: {SCREEN_COOKIE}={first}; Path=/; Max-Age={left}; HttpOnly; SameSite=Lax"])
-    cookies = {}
-    for k, v in headers:
-        if k.lower() == "cookie":
-            for part in v.split(";"):
-                n, _, val = part.strip().partition("=")
-                cookies[n] = val
-    tok = cookies.get(SCREEN_COOKIE, "")
-    if not tok or core.link_root(core.LINKS_FILE, tok, now) != SCREEN_ROOT:
-        return "odpowiedz", _screen_page(403, "Ekran telefonu testowego",
-                                         "Ten adres otwiera się z linku: Jarvo HQ → pokój Aplikacje → „📱 Ekran telefonu” "
-                                         "albo link od Twórcy aplikacji. Link jest ważny 12 godzin.")
-    upgrade = any(k.lower() == "upgrade" and v.lower() == "websocket" for k, v in headers)
-    host, port = _screen_upstream()
-    out = [f"{method} {target} {version}"]
-    for k, v in headers:
-        kl = k.lower()
-        if kl in ("cookie", "host") or (kl in ("connection", "keep-alive") and not upgrade):
-            continue
-        out.append(f"{k}: {v}")
-    out.insert(1, f"Host: {host}:{port}")
-    if not upgrade:
-        out.append("Connection: close")
-    return "przekaz", ("\r\n".join(out) + "\r\n\r\n").encode("latin-1")
-
-
-def _screen_handler():
-    import selectors
-    import socket
-    import socketserver
-
-    def pipe(a, b) -> None:
-        sel = selectors.DefaultSelector()
-        sel.register(a, selectors.EVENT_READ, b)
-        sel.register(b, selectors.EVENT_READ, a)
-        try:
-            while True:
-                events = sel.select(timeout=3600)      # godzina ciszy = porzucona karta
-                if not events:
-                    return
-                for key, _ in events:
-                    data = key.fileobj.recv(65536)
-                    if not data:
-                        return
-                    key.data.sendall(data)
-        except OSError:
-            return
-        finally:
-            sel.close()
-
-    class Handler(socketserver.BaseRequestHandler):
-        def handle(self):
-            c = self.request
-            c.settimeout(30)
-            buf = b""
-            try:
-                while b"\r\n\r\n" not in buf:
-                    chunk = c.recv(16384)
-                    if not chunk:
-                        return
-                    buf += chunk
-                    if len(buf) > 65536:
-                        return c.sendall(_screen_page(400, "Złe żądanie", "Za długi nagłówek."))
-                head, _, rest = buf.partition(b"\r\n\r\n")
-                kind, data = screen_request(head, time.time())
-                if kind == "odpowiedz":
-                    return c.sendall(data)
-                try:
-                    up = socket.create_connection(_screen_upstream(), timeout=5)
-                except OSError:
-                    return c.sendall(_screen_page(503, "Telefon testowy jest wyłączony",
-                                                  "Włącz go na serwerze poleceniem <code>jarvo android on</code> "
-                                                  "(wymaga modułu binder w jądrze Linuksa, zob. docs/MOBILE.md §5)."))
-                with up:
-                    up.sendall(data + rest)
-                    c.settimeout(None)
-                    up.settimeout(None)
-                    pipe(c, up)
-            except OSError:
-                return
-
-    return Handler
-
-
-def _start_screen() -> None:
-    if getattr(_screen, "server", None) or SCREEN_PORT == 0:
-        return
-    if NATYWNIE and not os.environ.get("JARVO_ANDROID_SCREEN_UPSTREAM"):
-        # natywnie nie ma ws-scrcpy (I24): ekran telefonu to scrcpy w osobnym oknie; proxy tylko z jawnym celem
-        # (Linux: `jarvo android on`), bez nasłuchu na porcie, którego nikt nie używa (W10)
-        _screen.error = "natywnie ekran telefonu pokazuje scrcpy w osobnym oknie (jarvo android on)"
-        return
-    import socketserver
-    import threading
-
-    try:
-        srv = nasluch(socketserver.ThreadingTCPServer, PREVIEW_BIND, SCREEN_PORT, _screen_handler())
-    except OSError as exc:
-        _screen.error = f"port {SCREEN_PORT} zajęty ({exc.strerror})"
-        return
-    _screen.server, _screen.port = srv, srv.server_address[1]
-    threading.Thread(target=srv.serve_forever, name="jarvo-android-screen", daemon=True).start()
-
-
-try:
-    _start_screen()
-except Exception as _exc:
-    _screen.error = str(_exc)
-
-
 # ------------------------------------------------------ „Pokaż w folderze”
-# Natywnie (W13) folder otwiera sam dashboard: Eksplorator z zaznaczonym plikiem (Windows), Finder (`open -R`, macOS),
+# Folder otwiera sam dashboard: Eksplorator z zaznaczonym plikiem (Windows), Finder (`open -R`, macOS),
 # menedżer plików z katalogiem (`xdg-open`, Linux z pulpitem); ścieżka po safe_path, program bez powłoki.
-# W kontenerze otwiera go pomocnik na hoście (scripts/updater.py), bo tylko on ma explorer.exe (WSL): dashboard
-# zostawia prośbę z samą ścieżką pliku, a pomocnik sprawdza ją jeszcze raz po swojej stronie.
-REVEAL_REQUEST = core.JARVO_DIR / "state" / "reveal-request"
 
 
 def _otworz_folder(polecenie: list[str] | str) -> None:
@@ -2100,36 +1936,25 @@ async def reveal(request: Request):
     p = core.safe_path(str(body.get("path") or ""), ROOTS)
     if p is None:
         raise HTTPException(404, "Plik poza katalogami floty albo nie istnieje")
-    if NATYWNIE:
-        polecenie = core.polecenie_folderu(p)
-        if polecenie is None:
-            raise HTTPException(503, "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz "
-                                     "skopiować.")
-        try:
-            await asyncio.to_thread(_otworz_folder, polecenie)
-        except OSError as exc:
-            raise HTTPException(503, f"Nie udało się otworzyć folderu ({exc.__class__.__name__}). Ścieżkę możesz "
-                                     "skopiować.") from None
-        return JSONResponse({"ok": True}, status_code=202)
-    host = _update_state()
-    if not host.get("online") or not (host.get("host") or {}).get("explorer"):
-        raise HTTPException(503, "Otwieranie folderu działa w lokalnej instalacji (WSL) z uruchomionym "
-                                 "scripts/local-up.sh. Ścieżkę możesz skopiować.")
-    REVEAL_REQUEST.parent.mkdir(parents=True, exist_ok=True)
-    tmp = REVEAL_REQUEST.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"path": str(p), "at": time.time()}), encoding="utf-8")
-    tmp.replace(REVEAL_REQUEST)
+    polecenie = core.polecenie_folderu(p)
+    if polecenie is None:
+        raise HTTPException(503, "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz "
+                                 "skopiować.")
+    try:
+        await asyncio.to_thread(_otworz_folder, polecenie)
+    except OSError as exc:
+        raise HTTPException(503, f"Nie udało się otworzyć folderu ({exc.__class__.__name__}). Ścieżkę możesz "
+                                 "skopiować.") from None
     return JSONResponse({"ok": True}, status_code=202)
 
 
 @router.get("/host")
 async def host_info():
-    """Co umie host: otwieranie folderów (natywnie sam dashboard, w kontenerze pomocnik w WSL), ścieżka danych po
-    stronie Windows, port podglądu, korzeń danych (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki
-    floty w tekście, 07-sciezki.js)."""
+    """Co umie host: otwieranie folderów, ścieżka danych po stronie Windows, port podglądu, korzeń danych
+    (`katalog_danych`, z „/”: przeglądarka rozpoznaje po nim ścieżki floty w tekście, 07-sciezki.js)."""
     st = _update_state()
     h = st.get("host") or {}
-    folder = core.polecenie_folderu(HOME) is not None if NATYWNIE else bool(st.get("online") and h.get("explorer"))
+    folder = core.polecenie_folderu(HOME) is not None
     return {"explorer": folder, "data_win": h.get("data_win"),
             "data_host": h.get("data_host"), "preview": bool(getattr(_preview, "server", None)),
             "preview_port": _port_podgladu(), "katalog_danych": sciezki.jako_tekst(HOME)}
@@ -2436,22 +2261,19 @@ async def diag_profil(sekundy: float = 10.0):
 
 
 # ----------------------------------------------------------------------------- aktualizacje
-# Stan pisze pomocnik aktualizacji: w kontenerze proces na hoście (scripts/updater.py), natywnie usługa `aktualizacje`
-# nadzorcy Jarva (`jarvo update --pomocnik`, jarvo/aktualizacja.py). Dashboard może tylko poprosić o sprawdzenie albo
-# aktualizację tej samej gałęzi (plik update-request); poleceń nie wykonuje.
+# Stan pisze pomocnik aktualizacji: usługa `aktualizacje` nadzorcy Jarva (`jarvo update --pomocnik`,
+# jarvo/aktualizacja.py). Dashboard może tylko poprosić o sprawdzenie albo aktualizację tej samej gałęzi
+# (plik update-request); poleceń nie wykonuje.
 UPDATE_FILE = core.JARVO_DIR / "state" / "update.json"
 UPDATE_REQUEST = core.JARVO_DIR / "state" / "update-request"
 UPDATER_STALE = 5 * 60  # pomocnik daje znać co minutę (puls); dłuższa cisza = nie działa
-# co zrobić, gdy pomocnik nie działa: natywnie to usługa nadzorcy, w kontenerze proces hosta (docs/RUNBOOK.md)
-RADA_POMOCNIKA = {
-    True: ("Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva "
-           "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
-           "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo "
-           "service is stopped: jarvo up). You can also update with: jarvo update.",
-           "jarvo serwis --restart aktualizacje"),
-    False: ("Pomocnik aktualizacji nie działa. Lokalnie: bash scripts/local-up.sh, na serwerze: sudo systemctl start "
-            "jarvo-updater.", "The update helper is not running.", "sudo systemctl start jarvo-updater"),
-}
+RADA_POMOCNIKA = (
+    "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva "
+    "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
+    "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo "
+    "service is stopped: jarvo up). You can also update with: jarvo update.",
+    "jarvo serwis --restart aktualizacje",
+)
 PRACA_FILE = core.JARVO_DIR / "state" / "praca.json"
 PRACA_STALE = 2 * 60     # silnik odświeża praca.json co minutę
 
@@ -2492,10 +2314,9 @@ def _update_state() -> dict:
         # pomocnik zniknął w trakcie (zamknięty WSL, restart, zawieszony deploy): nie udajemy, że trwa
         if not state["online"] and (state.get("state") == "updating" or state["pending"]):
             state["state"] = "stalled"
-    state["natywnie"] = NATYWNIE
+    state["natywnie"] = True
     if not state.get("online"):
-        # natywnie (usługa nadzorcy) inna rada niż w kontenerze; front może pokazać `rada.polecenie` do skopiowania
-        pl, en, polecenie = RADA_POMOCNIKA[NATYWNIE]
+        pl, en, polecenie = RADA_POMOCNIKA
         state["rada"] = {"komunikat": pl, "komunikat_en": en, "polecenie": polecenie}
     state["praca"] = _praca()
     state["po_pracy"] = _po_pracy()
@@ -2508,7 +2329,7 @@ async def update_status():
 
 
 def _blad_update(status: int, kod: str, pl: str, en: str) -> JSONResponse:
-    # `detail` zostaje dla starego widżetu (95-update.js czyta detail), `blad` dla aplikacji
+    # `detail` zostaje dla zgodności, `blad` dla aplikacji
     return JSONResponse({"detail": pl, "blad": {"kod": kod, "komunikat": pl, "komunikat_en": en}}, status_code=status)
 
 
@@ -2536,12 +2357,12 @@ async def update_request(request: Request):
         return JSONResponse({"ok": True, "action": action}, status_code=200)
     state = await asyncio.to_thread(_update_state)
     if not state.get("online"):
-        pl, en, _polecenie = RADA_POMOCNIKA[NATYWNIE]
+        pl, en, _polecenie = RADA_POMOCNIKA
         return _blad_update(503, "pomocnik", pl, en)
     if state.get("state") == "updating":
         return _blad_update(409, "trwa", "Aktualizacja już trwa.", "An update is already running.")
     karty = []
-    if action == "update" and gdy == "teraz" and NATYWNIE:
+    if action == "update" and gdy == "teraz":
         karty = await asyncio.to_thread(roz.prace.karty_w_toku, HOME / "kanban.db")
         if karty:
             gdy = "wolne"
@@ -2613,8 +2434,8 @@ from types import SimpleNamespace  # noqa: E402
 
 roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
-               "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg", "tematy",
-               "lustro", "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
+               "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg",
+               "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
                "komendy", "klucze_omp", "lokalne", "reaktor_lokalny"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
@@ -2630,7 +2451,7 @@ AGENCI = roz.agenci.Agenci(FLEET_FILE, core.JARVO_DIR / "state" / "agenci.json")
 OS_FLOTY = roz.os_floty.Zbieracz(
     core.JARVO_DIR / "state" / "os-floty.db", dane=HOME, rozmowy_db=core.JARVO_DIR / "state" / "rozmowy.db",
     kanban_db=HOME / "kanban.db", raporty_db=core.JARVO_DIR / "state" / "raporty.db",
-    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje, agenci=AGENCI.nazwy,
+    telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje,
     utajnij=ochrona.utajnij, log=_dziennik_hq.info)
 
 
@@ -2741,7 +2562,7 @@ def _rozdaj_klucze(home: Path, zmienna: str = "") -> None:
 # nowo przy każdym wywołaniu (po aktualizacji floty ma nowe zestawy), wybór dla buildu w state/dostawca-modeli.json
 MOZG = {"home": HOME, "flota": lambda: json.loads(FLEET_FILE.read_text(encoding="utf-8")),
         "stan": core.JARVO_DIR / "state" / "dostawca-modeli.json",
-        "build_json": Path(os.environ.get("JARVO_BUILD_DIR") or "/opt/jarvo/build") / "BUILD.json",
+        "build_json": (Path(os.environ["JARVO_BUILD_DIR"]) / "BUILD.json" if os.environ.get("JARVO_BUILD_DIR") else None),
         "rozdaj": _rozdaj_klucze, "status": roz.aplikacja.status_hermesa}
 # aplikacje agentów (aplikacje_agentow.py, docs/HQ.md „Aplikacje agentów”): profil z app/app.json dostaje widok
 # #/app/<agent>; panel uruchamia tylko polecenia z manifestu, w katalogu roboczym agenta, z limitem czasu
@@ -2799,7 +2620,7 @@ async def _zdrowie_rozmow() -> dict:
 if os.environ.get("JARVO_E2E") == "1":
     @router.post("/csrf-proba")
     async def csrf_proba():
-        """Trasa zapisu bez skutków ubocznych dla testu ochrony zapisu (scripts/jarvo-e2e.sh); tylko z JARVO_E2E=1."""
+        """Trasa zapisu bez skutków ubocznych dla testu ochrony zapisu (`tests/live/jarvo_e2e.cjs`); tylko z JARVO_E2E=1."""
         return {"ok": True}
 
     @router.post("/e2e/limit")
@@ -2829,7 +2650,7 @@ if os.environ.get("JARVO_E2E") == "1":
 
     @router.post("/e2e/gotowosc")
     async def e2e_gotowosc(request: Request):
-        """Test ekranu startu (scripts/jarvo-e2e.sh etap3): `{"brama": "startuje"|null}` wymusza stan bramy w gotowości
+        """Test ekranu startu (`tests/live/jarvo_e2e.cjs etap3`): `{"brama": "startuje"|null}` wymusza stan bramy w gotowości
         (młoda brama bez restartu), każde wywołanie czyści pamięć gotowości (model, brama); tylko z JARVO_E2E=1."""
         try:
             brama = (await request.json()).get("brama")

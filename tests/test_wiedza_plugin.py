@@ -1184,7 +1184,7 @@ def test_skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi(monkeypatch):
     ("Zlecenie od JARO: lista hackathonów na grudzień", "OPERATOR"),
     ("Polecenie właściciela (przez Operatora): publikuj tylko za zgodą", "OPERATOR"),
     ("[jaro] nie pisz do mnie w nocy", "WŁAŚCICIEL"),
-    ("Operatorka z banku dzwoniła wczoraj", "WŁAŚCICIEL"),
+    ("Operatorka z banku dzwoniła starszy", "WŁAŚCICIEL"),
     ("Pamiętaj: raport zawsze w piątek", "WŁAŚCICIEL"),
 ])
 def test_etykieta_nadawcy_w_kanale_wlasciciela(tekst, etykieta):
@@ -1583,22 +1583,25 @@ def test_odpowiedz_na_brief_hakiem_i_brief_bez_ustalonych(tmp_path, monkeypatch)
     assert pl.odpowiedz_na_brief in przed and pl.blokada_przed_tura in przed
     briefy = root / "jarvo" / "knowledge" / "briefy"
     briefy.mkdir(parents=True)
-    (briefy / "B-2026-11-20.md").write_text(
-        "# Poranny brief B-2026-11-20\n\n## Decyzje\n\n| Numer | Decyzja | Odpowiedź właściciela | Kiedy | Co zrobione |\n|---|---|---|---|---|\n"
-        "| B-2026-11-20/1 | AssemblyAI: zapisać 3 klucze do `konfig/assemblyai-konta/`? Rekomenduję tak. |  |  |  |\n\n## Treść\n\nx\n",
+    import datetime as dt
+    dzis = f"B-{dt.date.today():%Y-%m-%d}"                    # ustalone() bierze decyzje z ostatnich 30 dni
+    starszy = f"B-{dt.date.today() - dt.timedelta(days=3):%Y-%m-%d}"
+    (briefy / f"{starszy}.md").write_text(
+        f"# Poranny brief {starszy}\n\n## Decyzje\n\n| Numer | Decyzja | Odpowiedź właściciela | Kiedy | Co zrobione |\n|---|---|---|---|---|\n"
+        f"| {starszy}/1 | AssemblyAI: zapisać 3 klucze do `konfig/assemblyai-konta/`? Rekomenduję tak. |  |  |  |\n\n## Treść\n\nx\n",
         encoding="utf-8")
-    wynik = pl.odpowiedz_na_brief(user_message="> Odpowiadam na raport „Poranny brief” (07:51): ☀️ Brief B-2026-11-20\n\n1 tak, zapisać",
+    wynik = pl.odpowiedz_na_brief(user_message=f"> Odpowiadam na raport „Poranny brief” (07:51): ☀️ Brief {starszy}\n\n1 tak, zapisać",
                                   conversation_history=[], session_id="s", turn_id="t")
-    assert "B-2026-11-20/1: 1 tak, zapisać" in wynik["context"] and "zrobione" in wynik["context"]
-    assert "| „1 tak, zapisać”" in (briefy / "B-2026-11-20.md").read_text(encoding="utf-8")
+    assert f"{starszy}/1: 1 tak, zapisać" in wynik["context"] and "zrobione" in wynik["context"]
+    assert "| „1 tak, zapisać”" in (briefy / f"{starszy}.md").read_text(encoding="utf-8")
     assert pl.odpowiedz_na_brief(user_message="co słychać?", conversation_history=[]) is None
-    brief = ("☀️ Brief B-2026-11-23 · Dzień dobry.\nCzeka na Ciebie (2 decyzji):\n"
+    brief = (f"☀️ Brief {dzis} · Dzień dobry.\nCzeka na Ciebie (2 decyzji):\n"
              "1. AssemblyAI: zapisać 3 klucze w `konfig/assemblyai-konta/`? Rekomenduję tak.\n"
              "2. Szukać zamiennika wyszukiwarki przed 1.01.2027? Rekomenduję tak.\nOdpowiedz np. „1 ok”.")
     nowy = pl.blokada_bez_ciszy(response_text=brief, session_id="cron", turn_id="t2")
     assert "AssemblyAI" not in nowy and "(1 decyzja):\n1. Szukać zamiennika" in nowy
     monkeypatch.setenv("HERMES_HOME", str(root / "profiles" / "jarvo-web"))               # inny agent: bez briefów
-    assert pl.odpowiedz_na_brief(user_message="> Odpowiadam na raport „Poranny brief” (07:51): Brief B-2026-11-20\n\n1 nie",
+    assert pl.odpowiedz_na_brief(user_message=f"> Odpowiadam na raport „Poranny brief” (07:51): Brief {starszy}\n\n1 nie",
                                  conversation_history=[]) is None
 
 

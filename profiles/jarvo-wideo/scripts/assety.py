@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import colorsys
 import json
-import math
 import re
 import sys
 import urllib.parse

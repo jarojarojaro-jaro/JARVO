@@ -25,8 +25,8 @@ Skarbiec to katalog zwykłych plików Markdown (projekt: docs/WIEDZA.md). Ten sk
 
 Używane przez wtyczkę jarvo-wiedza (import), rutyny (CLI), `jarvo wiedza` (jarvo/wiedza_cli.py), testy
 (tests/test_wiedza.py). Domyślne ścieżki: JARVO_KNOWLEDGE_DIR, a bez niej <dane>/jarvo/knowledge, gdzie <dane> to
-HERMES_HOME (profil: dwa katalogi wyżej), bez HERMES_HOME domyślny korzeń Jarva (docs/NATYWNIE.md c1; w kontenerze
-/opt/data), i JARVO_STATE_DIR (albo <skarbiec>/../state).
+HERMES_HOME (profil: dwa katalogi wyżej), bez HERMES_HOME domyślny korzeń Jarva (docs/NATYWNIE.md c1),
+i JARVO_STATE_DIR (albo <skarbiec>/../state).
 Przenośność (docs/NATYWNIE.md K01, K07): notatki zawsze z LF, git w UTF-8 bez zamiany końców linii, zamiana pliku
 ponawiana, gdy na Windows trzyma go inny program, na Windows nazwy bez „:”, „\\” i nazw urządzeń (CON, NUL…), na macOS
 ścieżki w NFC. Lint zgłasza nazwy, które nie przejdą na inny system (nazwy urządzeń Windows, kropka albo spacja na
@@ -71,8 +71,8 @@ MACOS = sys.platform == "darwin"
 
 def _domyslny_skarbiec() -> str:
     """JARVO_KNOWLEDGE_DIR; bez niej <dane>/jarvo/knowledge, gdzie <dane> to HERMES_HOME (profil: dwa katalogi wyżej),
-    a bez HERMES_HOME domyślny korzeń Jarva: %LOCALAPPDATA%\\Jarvo\\dane, ~/.jarvo/dane, w kontenerze /opt/data,
-    na Linuksie natywnie ${XDG_DATA_HOME:-~/.local/share}/jarvo/dane (jarvo/sciezki.py)."""
+    a bez HERMES_HOME domyślny korzeń Jarva: %LOCALAPPDATA%\\Jarvo\\dane, ~/.jarvo/dane,
+    na Linuksie ${XDG_DATA_HOME:-~/.local/share}/jarvo/dane (jarvo/sciezki.py)."""
     if os.environ.get("JARVO_KNOWLEDGE_DIR"):
         return os.environ["JARVO_KNOWLEDGE_DIR"]
     if os.environ.get("HERMES_HOME"):
@@ -84,8 +84,6 @@ def _domyslny_skarbiec() -> str:
         dane = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane"
     elif MACOS:
         dane = Path.home() / ".jarvo" / "dane"
-    elif Path("/opt/data").is_dir():
-        return "/opt/data/jarvo/knowledge"
     else:
         dane = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
     return str(dane / "jarvo" / "knowledge")
@@ -1947,17 +1945,12 @@ def tekst_wektora(tytul: str, streszczenie: str, tresc: str) -> str:
 
 def wektor_do_bajtow(v) -> bytes:
     """float32 little-endian (ten sam układ na każdym systemie i w odpowiedzi usługi)."""
-    a = array.array("f", v)
-    if sys.byteorder == "big":
-        a.byteswap()
-    return a.tobytes()
+    return array.array("f", v).tobytes()
 
 
 def wektor_z_bajtow(b: bytes) -> array.array:
     a = array.array("f")
     a.frombytes(b[:len(b) - len(b) % 4])
-    if sys.byteorder == "big":
-        a.byteswap()
     return a
 
 
@@ -3250,27 +3243,12 @@ def sciezki_jarva(sk: "Skarbiec", profil: Path | None) -> dict[str, str]:
     return {k: p.as_posix() for k, p in kandydaci.items() if p.is_dir()}
 
 
-def tematy_telegrama(sk: "Skarbiec") -> dict[str, str]:
-    """Numery tematów grupy Jarvo HQ (TELEGRAM_TOPIC_<KLUCZ>) jak w `jarvo telegram status`: trasy z `<dane>/jarvo/konfig/
-    jarvo.env` (z tego pliku tylko te klucze, żadnych innych wartości), nadpisane zmiennymi procesu (brama)."""
-    out: dict[str, str] = {}
-    try:
-        for linia in (sk.root.parent / "konfig" / "jarvo.env").read_text(encoding="utf-8", errors="replace").splitlines():
-            klucz, sep, wartosc = linia.strip().removeprefix("export ").partition("=")
-            if sep and klucz.strip().startswith("TELEGRAM_TOPIC_"):
-                out[klucz.strip()] = wartosc.strip().strip("'\"")
-    except OSError:
-        pass
-    out.update({k: v for k, v in os.environ.items() if k.startswith("TELEGRAM_TOPIC_")})
-    return out
-
-
 def zasiej_mape(sk: "Skarbiec", katalog: Path | None, fleet: dict | None, profile: Path | None,
                 agenci_meta: dict | None = None) -> bool:
     """Notatka `jarvo/jak działa jarvo` („Jarvo od A do Z”, docs/WIEDZA.md §2b): MAPA.md repo i nakładki z buildu
     (tozsamosc/MAPA.md, MAPA-nakladka.md, tokeny podstawione) i bloki GEN z danych tej instalacji (wiedza/mapa.py):
     agenci i skille (fleet.json), arsenał (`fleet/arsenal`), ścieżki, harmonogram (zadania cron wszystkich profili,
-    także wstrzymane, wątki Telegrama, timery systemd usera). `sekcje: true`: każda sekcja to osobny wpis indeksu
+    także wstrzymane, i timery systemd usera). `sekcje: true`: każda sekcja to osobny wpis indeksu
     (przypomnienie trafia w sekcję, nie w całą mapę). True = zapisana."""
     mapa = _modul_mapy()
     if mapa is None or not katalog or not (Path(katalog) / "MAPA.md").is_file():
@@ -3285,8 +3263,7 @@ def zasiej_mape(sk: "Skarbiec", katalog: Path | None, fleet: dict | None, profil
     d = dzis()
     gen = {"agenci": mapa.render_agenci(agenci), "skille": mapa.render_skille(agenci), "arsenal": mapa.render_arsenal(arsenal),
            "sciezki": mapa.render_sciezki(sciezki_jarva(sk, profil if profil and profil.is_dir() else None)),
-           "harmonogram": mapa.render_harmonogram(cron, mapa.timery_systemd(),
-                                                  mapa.watki_telegrama(sk.stan / "telegram-grupy.json", tematy_telegrama(sk)))}
+           "harmonogram": mapa.render_harmonogram(cron, mapa.timery_systemd())}
     zrodla = {"agenci": f"fleet.yaml, {d}", "skille": f"fleet.yaml i skille profili, {d}", "arsenal": f"`fleet/arsenal`, {d}",
               "sciezki": f"tej instalacji, {d}", "harmonogram": f"rutyn Hermesa (cron/jobs.json) i timerów systemd, {d}"}
     try:
@@ -3311,7 +3288,6 @@ def zasiej_tozsamosc_agentow(sk: "Skarbiec", katalog: Path | None, profile: Path
     mapa = _modul_mapy()
     profile = Path(profile) if profile and Path(profile).is_dir() else None
     cron = mapa.zadania_cron_profili(profile) if mapa and profile else []
-    watki = mapa.watki_telegrama(sk.stan / "telegram-grupy.json", tematy_telegrama(sk)) if mapa else {}
     out = []
     for kat in sorted(p for p in baza.iterdir() if p.is_dir()):
         agent = kat.name
@@ -3345,7 +3321,7 @@ def zasiej_tozsamosc_agentow(sk: "Skarbiec", katalog: Path | None, profile: Path
         profil = profile / agent if profile and (profile / agent).is_dir() else None
         d = dzis()
         gen = {"sciezki": mapa.render_sciezki(sciezki_jarva(sk, profil)),
-               "harmonogram": mapa.render_harmonogram([z for z in cron if z["agent"] == agent], None, watki)}
+               "harmonogram": mapa.render_harmonogram([z for z in cron if z["agent"] == agent])}
         zrodla = {"sciezki": f"tej instalacji, {d}", "harmonogram": f"rutyn Hermesa (cron/jobs.json), {d}"}
         zmieniono, plik = zmiana("MAPA.md")
         body = mapa.notatka((kat / "MAPA.md").read_text(encoding="utf-8", errors="replace"), nakl, gen, zrodla,
@@ -3789,7 +3765,7 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
                             if zmiany else "")
             uchwyt = f"uchwyt: @{a['handle']} · " if a.get("handle") else ""   # @… w rozmowie aplikacji Jarvo
             uchwyt += f"marka: [[{hub_marki(marka)}|{marka}]] · " if marka else ""
-            rozmowa = f" · rozmowa w panelu: `{a['telegram_topic']}`" if a.get("telegram_topic") else ""
+            rozmowa = " · rozmowa w panelu" if (a.get("name") == "jarvo" or a.get("marka") or a.get("wlasny")) else ""
             gen = (f"## Z rejestru floty (fleet.yaml)\n- rola: {a.get('kind', '')} · autonomia: {a.get('autonomy_max', '')} · "
                    f"{uchwyt}pokój HQ: {a.get('label', a.get('room', ''))} (`{a.get('room', '')}`){rozmowa}\n"
                    f"- skille ({len(a.get('skills', []))}):\n{skille}{zewn_linia}\n- skrypty: {skrypty}{mcp_linia}{zmiany_linia}")

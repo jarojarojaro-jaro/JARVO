@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -421,7 +422,9 @@ def twarze_zrodla(src: Path, odcinki: list[tuple[float, float]], polecenie: str 
     (przy `usta`: kadr na największej twarzy zamiast na mówiącym; przy `ocen`: pierwsza klatka bez zmian)."""
     if not odcinki and not chwile:
         return None
-    py = "/opt/jarvo/venv/bin/python" if Path("/opt/jarvo/venv/bin/python").exists() else sys.executable
+    py = os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable
+    if not Path(py).exists():
+        py = sys.executable
     arg = (["--chwile", ",".join(f"{t:.3f}" for t in chwile)] if chwile
            else ["--odcinki", ",".join(f"{a:.3f}-{b:.3f}" for a, b in odcinki)])
     try:

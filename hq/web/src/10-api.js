@@ -178,7 +178,6 @@ Object.assign(api, {
     zgoda: (id, wybor, requestId) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/zgoda`, { wybor, request_id: requestId }),
     dopisz: (id, tekst, klucz) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/dopisz`, { tekst, klucz }, { ponawiaj: !!klucz }),
     ponow: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/ponow`),
-    nadzor: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/nadzor`),
   },
   // komendy po „/” (komendy.py): katalog rozmowy {zaplecze, agent, nazwa, komendy} i wykonanie {wynik, wpis}
   komendy: {
@@ -190,17 +189,9 @@ Object.assign(api, {
     stan: (ids) => zadanie("GET", `/karty${zapytanieUrl({ id: (ids || []).join(",") })}`),
     wez: (id) => zadanie("GET", `/karty/${kodujUrl(id)}`),
   },
-  // trasy z kolejnych etapów (§6.3): klient gotowy, serwer odpowie 404, dopóki ich nie ma
-  sesje: {
-    os: (profil, id, p) => zadanie("GET", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/os${zapytanieUrl(p)}`),
-    kontynuuj: (profil, id, wiadomosc) => zadanie("POST", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/kontynuuj`, { wiadomosc }),
-    kopiuj: (profil, id) => zadanie("POST", `/sesje/${kodujUrl(profil)}/${kodujUrl(id)}/kopiuj`, {}),
-  },
-  efekty: { lista: (p) => zadanie("GET", `/efekty${zapytanieUrl(p)}`) },
-  // rozmówcy (centrum §1): lista ze stanem i PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
+  // rozmówcy (centrum §1): PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
   rozmowcy: {
-    lista: () => zadanie("GET", "/rozmowcy"),
-    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {lustro?, kolejnosc?}
+    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
@@ -434,7 +425,7 @@ async function toPng(blob) {
   return new Promise((ok, bad) => c.toBlob((b) => (b ? ok(b) : bad(new Error("PNG"))), "image/png"));
 }
 
-// Obraz do schowka: wklejasz go potem w Telegramie, mailu, innym czacie (jak „Kopiuj obraz” w przeglądarce).
+// Obraz do schowka: wklejasz go potem w mailu albo innym czacie (jak „Kopiuj obraz” w przeglądarce).
 async function copyImage(file) {
   if (!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext)) {
     throw new Error(L("Kopiowanie obrazu działa na localhost albo https. Użyj „Pobierz”.", "Copying images needs localhost or https. Use “Download”."));

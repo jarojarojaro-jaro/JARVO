@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Werdykt testu reklam (A/B/C/...): P(najlepszy), oczekiwana strata, przedział, decyzja.
 
-Wejście: JSON (plik albo stdin), np. wynik `eksport.py --json` albo `ads.py statystyki --json`:
+Wejście: JSON (plik albo stdin), np. wynik `eksport.py --json`:
   {"metryka": "ctr", "dni": 5, "min_dni": 4,
    "warianty": [{"nazwa": "A", "wyswietlenia": 3100, "klikniecia": 40, "obejrzenia3s": 900,
                  "konwersje": 3, "wydatek": 62.0}, ...]}

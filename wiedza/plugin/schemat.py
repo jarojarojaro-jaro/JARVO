@@ -1,8 +1,8 @@
 """Narzędzie `schemat`: SVG od agenta → PNG w rozmowie (pomysł Karpathy'ego: schemat rozumie się szybciej niż tekst).
 
-Jarvo na Telegramie i w czacie HQ nie ma terminala, więc rysunek renderuje serwer: SVG trafia do strony z polityką
+Jarvo w czacie HQ nie ma terminala, więc rysunek renderuje serwer: SVG trafia do strony z polityką
 CSP bez sieci i skryptów (`default-src 'none'`), headless Chromium robi zrzut w rozmiarze rysunku (×2 dla ostrości),
-a PNG ląduje w `<dane>/jarvo/workspaces/jarvo/schematy/` (podgląd w czacie HQ; Telegram wysyła świeży plik). Wynik ma
+a PNG ląduje w `<dane>/jarvo/workspaces/jarvo/schematy/` (podgląd w czacie HQ). Wynik ma
 linię `MEDIA:<ścieżka>`, którą agent dokleja do odpowiedzi. Na Windows (docs/NATYWNIE.md K05) przeglądarka to
 JARVO_CHROMIUM, CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py) albo zainstalowany Chrome lub Edge, a potok DevTools
 idzie przez uchwyty z `--remote-debugging-io-pipes`, bo fd 3/4 i preexec_fn tam nie istnieją.
@@ -331,20 +331,20 @@ def _zrzut_cdp(przegladarka: str, url: str, w: int, h: int, profil: str, err, li
 
 
 def _dane_bez_hermesa() -> str:
-    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): korzeń Jarva (JARVO_ROOT, %LOCALAPPDATA%/Jarvo, ~/.jarvo) albo
-    /opt/data w kontenerze; nigdy goły /opt na Windows (trafiłby do C:/opt bieżącego dysku)."""
+    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): katalog danych w układzie natywnym (JARVO_ROOT,
+    %LOCALAPPDATA%/Jarvo, ~/.jarvo, XDG_DATA_HOME/jarvo lub ~/.local/share/jarvo)."""
     if os.environ.get("JARVO_ROOT"):
-        return str(Path(os.environ["JARVO_ROOT"]) / "dane")
+        return str(Path(os.environ["JARVO_ROOT"]).expanduser() / "dane")
     if os.name == "nt":
         return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane")
     if sys.platform == "darwin":
         return str(Path.home() / ".jarvo" / "dane")
-    return "/opt/data"
+    return str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane")
 
 
 def _hermes_home() -> str:
-    """HERMES_HOME procesu; bez zmiennej katalog domowy Hermesa (hermes_constants), poza Hermesem korzeń
-    Jarva albo /opt/data (kontener)."""
+    """HERMES_HOME procesu; bez zmiennej katalog domowy Hermesa (hermes_constants), poza Hermesem katalog danych
+    w układzie natywnym."""
     if os.environ.get("HERMES_HOME"):
         return os.environ["HERMES_HOME"]
     try:

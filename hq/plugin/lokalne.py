@@ -60,7 +60,7 @@ BLEDY = {
                    "Something other than an OpenAI compatible API runs at {adres} (no /models list)."),
     "brak_modeli": ("Serwer pod {adres} odpowiada, ale nie ma żadnego modelu. Wczytaj model i spróbuj jeszcze raz.",
                     "The server at {adres} answers but has no model. Load a model and try again."),
-    "brak_instalacji": ("Ta instalacja nie ma kodu Jarva do zapisu ustawień modelu (kontener albo testy).",
+    "brak_instalacji": ("Ta instalacja nie ma kodu Jarva do zapisu ustawień modelu (testy albo brak instalacji).",
                         "This installation has no Jarvo code to save model settings (container or tests)."),
 }
 # wynik restartu bramy po podpięciu (jarvo/telefon.restart_bramy_gdy_wolno) → zdanie dla właściciela

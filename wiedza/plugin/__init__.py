@@ -158,15 +158,6 @@ def _linki():
 # (plugins/plugin_loader.py: load_plugin_module, `setattr(mod, sub_name, sub_mod)`), więc `register()` oddałby
 # Hermesowi moduł zamiast funkcji. Do 18.11 tak było z `cisza_tablicy` i `ksiega_bledow`: oba haki rzucały
 # „'module' object is not callable” (Hermes loguje to raz, potem DEBUG). Pilnuje tego test_haki_po_ladowaniu_jak_hermes.
-def cisza_po_narzedziu(**kwargs) -> None:
-    """Hak `post_tool_call`: karta założona z Telegrama budzi Jarva bez surowego komunikatu Hermesa, a karta z DM
-    budzi go w jego domu, temacie General grupy Jarvo HQ (cisza_tablicy.py)."""
-    try:
-        _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").po_narzedziu(**kwargs)
-    except Exception as e:
-        logger.warning("jarvo-wiedza: cisza tablicy niedostępna: %s", e)
-
-
 def blokada_przed_tura(**kwargs) -> Optional[Dict[str, Any]]:
     """Hak `pre_llm_call`: budzenie o karcie z `needs_input` przypomina, że trzeba napisać do właściciela."""
     try:
@@ -310,21 +301,21 @@ def _narzedzia_jarva() -> List[Dict[str, Any]]:
 
 
 def _dane_bez_hermesa() -> str:
-    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): korzeń Jarva (JARVO_ROOT, %LOCALAPPDATA%/Jarvo, ~/.jarvo) albo
-    /opt/data w kontenerze; nigdy goły /opt na Windows (trafiłby do C:/opt bieżącego dysku)."""
+    """Bez HERMES_HOME i bez Hermesa (testy, skrypt): katalog danych w układzie natywnym (JARVO_ROOT,
+    %LOCALAPPDATA%/Jarvo, ~/.jarvo, XDG_DATA_HOME/jarvo lub ~/.local/share/jarvo)."""
     if os.environ.get("JARVO_ROOT"):
-        return str(Path(os.environ["JARVO_ROOT"]) / "dane")
+        return str(Path(os.environ["JARVO_ROOT"]).expanduser() / "dane")
     if os.name == "nt":
         return str(Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "dane")
     if sys.platform == "darwin":
         return str(Path.home() / ".jarvo" / "dane")
-    return "/opt/data"
+    return str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane")
 
 
 def _hermes_home() -> str:
     """HERMES_HOME tego agenta: najpierw nadpisanie z kontekstu Hermesa (brama obsługuje wiele profili w jednym
     procesie, a jej zmienna HERMES_HOME wskazuje korzeń danych), potem zmienna procesu, potem katalog domowy
-    Hermesa; poza Hermesem korzeń Jarva albo /opt/data (kontener)."""
+    Hermesa; poza Hermesem katalog danych w układzie natywnym."""
     try:
         from hermes_constants import get_hermes_home_override
         nadpisanie = get_hermes_home_override()
@@ -769,10 +760,6 @@ def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple]) -> str:
     return "\n".join(l for glowa, tresc in sekcje for l in ([glowa] if glowa else []) + tresc)
 
 
-def _orzeczenia_z_pliku(sk, rel: str) -> List[str]:
-    return _lib().linie_orzeczen(sk, rel)
-
-
 _ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
 
 
@@ -784,10 +771,6 @@ def _bez_zrodla(linia: str) -> str:
 
 def _rdzen(tekst: str) -> str:
     return " ".join(re.findall(r"\w+", _bez_ogonkow(tekst)))
-
-
-def _uchylenia(linie: List[str]) -> Dict[str, List[str]]:
-    return _lib().uchylenia_orzeczen(linie)
 
 
 _ZGLOSZONE_LIMITY: set = set()           # (plik, ile ponad limit): ostrzeżenie w logu raz na proces, nie co turę
@@ -1702,7 +1685,7 @@ _kompilacja_trwa = threading.Lock()      # jedna kompilacja z haka naraz w tym p
 
 
 def polecenie_kompilacji(hermes_home: str) -> Optional[tuple[List[str], Dict[str, str], Optional[str]]]:
-    """(argv, środowisko, katalog) przebiegu kompilacji jak `jarvo wiedza kompiluj` i przycisk w zakładce Wiedza:
+    """(argv, środowisko, katalog) przebiegu kompilacji jak `jarvo wiedza kompiluj`:
     kompilacja.py Pythonem procesu (venv Hermesa) w trybie izolowanym, z HERMES_HOME profilu jarvo (model zadania
     jarvo_wiedza; brama działa z HERMES_HOME hosta, który tego zadania nie ma), w katalogu Hermesa. None bez pliku."""
     k = next((p for p in (_HERE / "kompilacja.py", _HERE.parent / "kompilacja.py") if p.is_file()), None)
@@ -1713,9 +1696,9 @@ def polecenie_kompilacji(hermes_home: str) -> Optional[tuple[List[str], Dict[str
     profil = _korzen(hermes_home) / "profiles" / "jarvo"
     if profil.is_dir():
         env["HERMES_HOME"] = str(profil)
-    src = os.environ.get("HERMES_SRC") or "/opt/hermes"
+    src = os.environ.get("HERMES_SRC") or ""
     return ([sys.executable, "-I", "-X", "utf8", str(k), "--skarbiec", str(skarbiec), "--stan", str(stan), "--profil",
-             "jarvo", "--json"], env, src if Path(src).is_dir() else None)
+             "jarvo", "--json"], env, src if src and Path(src).is_dir() else None)
 
 
 def _kompiluj_w_tle(argv: List[str], env: Dict[str, str], cwd: Optional[str]) -> None:
@@ -2280,10 +2263,6 @@ def register(ctx) -> None:
         ctx.register_hook("pre_tool_call", straznik)
     except Exception as e:
         logger.debug("jarvo-wiedza: strażnik narzędzi nie zarejestrowany: %s", e)
-    try:
-        ctx.register_hook("post_tool_call", cisza_po_narzedziu)
-    except Exception as e:
-        logger.debug("jarvo-wiedza: cisza tablicy nie zarejestrowana: %s", e)
     for hak, funkcja in (("pre_llm_call", blokada_przed_tura), ("pre_llm_call", odpowiedz_na_brief),
                          ("pre_llm_call", teraz_we_flocie), ("transform_llm_output", blokada_bez_ciszy)):
         try:

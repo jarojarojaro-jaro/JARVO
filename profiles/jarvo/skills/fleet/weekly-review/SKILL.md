@@ -47,13 +47,13 @@ i tokeny każdego agenta, a `numer` przeglądu
 8. **Styl wiadomości:** `prosty_polski` z danych (skill `prosty-polski`, liczy `prosty.py`): co zawodziło najczęściej
    (słowa urzędowe, strona bierna), w jednej linii jako informacja. Odsetek „w normie” to nie miara jakości i nie robisz
    z niego lekcji; miarą jest, czy wiadomość miała tylko potrzebne informacje. Brak wiadomości → pomiń.
-9. **Evals (pomiar ze stagingu, docs/RSI.md):** `evals` z danych: na agenta wynik ostatniego pełnego przebiegu
+9. **Evals (docs/RSI.md):** `evals` z danych: na agenta wynik ostatniego pełnego przebiegu
    (`score` 0..1, `zaliczone`/`n`), wynik zbioru odłożonego (`odlozony`), `seria` z poprzednich przebiegów i `kanarek`.
    `nieocenione` > 0 albo `score` null = przebieg bez sędziego: to nie pomiar jakości, nie wyciągaj z niego wniosków.
    Jedna linia: agenci ze spadkiem w `seria` (≥ 0,05) albo `odlozony` niższym o ≥ 0,1 od `score`. Spadek to sygnał
    do `fleet-improvement` (dowód: daty i commity z `evals`), nie wyrok. `kanarek: true` → osobna linia na górze:
    „⚠ Alarm kanarka u <agent>: agent czytał pliki evals, wyniki niewiarygodne, sprawdź ślady przebiegu”.
-   Brak `evals` albo pusty → pomiń (evals uruchamia właściciel na stagingu: `scripts/evals-staging.sh`).
+   Brak `evals` albo pusty → pomiń.
 10. **Strona tygodnia:** `strona` z danych (`raport_strona.py`, bez modelu): te same liczby jako strona z kaflami
    i paskami (jakość i tokeny na agenta, zrobione, stoi, w toku). Wiadomość niesie `strona.link` w ostatniej linii;
    wniosków nie przepisuj na stronę, zostają w wiadomości. Brak `strona` albo `strona.blad` → bez linii, błąd w jednym zdaniu.

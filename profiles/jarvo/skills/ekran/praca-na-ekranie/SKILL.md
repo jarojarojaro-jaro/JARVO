@@ -76,13 +76,12 @@ Drugie `patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczy
   wpisane. `patrz`, klik w pole i pisanie jeszcze raz; gdy fokus znowu ucieka do pola hasła albo kodu, to krok
   właściciela (`oddaj-ekran`).
 
-## `computer_use`: zrzut, punkt i Komputer w kontenerze
-Zostaje do zrzutu, kliku w punkt ze zrzutu (canvas) i do całej pracy, gdy `kroki` odpowiada, że sterownik ich nie
-ma (Komputer w kontenerze). Ekran dzieli z `komputer` (ta sama sesja Jarva), więc nie czekasz między nimi.
+## `computer_use`: zrzut i klik w punkt
+Zostaje do zrzutu i kliku w punkt ze zrzutu (canvas). Ekran dzieli z `komputer` (ta sama sesja Jarva), więc nie
+czekasz między nimi.
 - `capture` `mode: ax` (drzewo, do 100 elementów, reszta w `elements_file`), klik po `element` z ostatniego
   `capture`. Punkt `coordinate` tylko, gdy elementu nie ma (np. canvas), i tylko ze świeżego zrzutu `som`. Nigdy
   element i punkt naraz.
-- Adres w kontenerze: klik w pasek adresu (element 0) i `type` z adresem zakończonym nową linią.
 - Klik po `element` (także prawy) w tle, bez `delivery_mode`. Klik w punkt (`coordinate`) tylko z
   `delivery_mode: foreground`: w tle sterownik klika wtedy najmniejszy element programu w tym miejscu okna, także
   niewidoczny albo w innym oknie, więc wejście go odrzuca (`punkt_w_tle`). `type`, `key`, `scroll`, `drag`
@@ -114,7 +113,7 @@ Odmowa wraca jako wynik z `code`, `rule` i `next_step`. To granica, nie zagadka 
 | `wymaga_czlowieka` / `ask_owner` | skill `oddaj-ekran`: `komputer` `oddaj` z dokładną prośbą; na karcie `kanban_block` z tym samym zdaniem, w rozmowie to zdanie w odpowiedzi |
 | `wstrzymane` / `wait_for_owner` | nic nie klikasz; w karcie zostaw stan i czekaj na właściciela |
 | `zablokowane` / `choose_another_way` | inna droga bez tego działania; zasady nie obchodzisz (inna składnia, punkt zamiast elementu) |
-| `zajete` / `wait_and_retry` | w kontenerze ekran ma inna sesja (`held_by`: która karta albo rozmowa; `free_in_s`: za ile najpóźniej się zwolni; `queue_position`: Twoje miejsce w kolejce); patrzeć też nie wolno, bo strona należy do jej zadania. Odczekaj ten czas (`wait` albo `sleep`) i raz ponów, a ekran dostaniesz przed sesjami, które przyszły po Tobie; dalej zajęte → stan w karcie i `kanban_block` z powodem „ekran ma karta …”, bez pracy obok |
+| `zajete` / `wait_and_retry` | ekran ma inna sesja (`held_by`: która karta albo rozmowa; `free_in_s`: za ile najpóźniej się zwolni; `queue_position`: Twoje miejsce w kolejce); patrzeć też nie wolno, bo strona należy do jej zadania. Odczekaj ten czas (`wait` albo `sleep`) i raz ponów, a ekran dostaniesz przed sesjami, które przyszły po Tobie; dalej zajęte → stan w karcie i `kanban_block` z powodem „ekran ma karta …”, bez pracy obok |
 | `zablokowane` z `rule: ekran_zmieniony` / `fresh_state` | między Twoimi wywołaniami ekranem sterowała inna sesja (karta albo rozmowa): najpierw `patrz` (albo `idz`), potem kroki z nowymi numerami |
 | `zablokowane` z `rule: cudze_okno` / `fresh_state` | podałeś `window_id`/`okno` karty innego zadania (natywnie każda rozmowa i karta ma własne okno przeglądarki): pracujesz bez `window_id`/`okno` albo na oknie z `list_windows`, zaczynając od `patrz` |
 | `zablokowane` z `rule: weryfikacja_czlowieka` / `choose_another_way` | okienko „jestem człowiekiem” (Cloudflare Turnstile, reCAPTCHA, hCaptcha): Komputer daje jedno kliknięcie na stronę w karcie; po nieudanej weryfikacji albo przy drugiej próbie kończysz ten krok w Komputerze i robisz go na telefonie floty (MCP `phone`, `first`/`third`, Chrome, to samo konto; 16.11 rejestracja DataAnnotation przeszła na `third`); telefon też nie przejdzie → `kanban_block` z `kind: needs_input` i jednym zdaniem dla właściciela. Bez ponawiania w Komputerze, zmiany przeglądarki, user-agenta ani obchodzenia |

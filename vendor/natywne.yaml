@@ -35,8 +35,7 @@
 version: 1
 
 # Hermes: jedno miejsce przypięcia instalacji natywnej. Instalator robi checkout dokładnie tego commitu (sprawdza HEAD)
-# i `uv sync --locked` z dodatkami jak w obrazie (bez matrix: python-olm ma tylko źródła, na Windows bez kompilatora).
-# Obraz dla VPS (infra/Dockerfile, ARG HERMES_IMAGE) ma do etapu E13 ten sam tag: scripts/natywne.py porównuje.
+# i `uv sync --locked` z dodatkami (bez matrix: python-olm ma tylko źródła, na Windows bez kompilatora).
 hermes:
   repo: https://github.com/NousResearch/hermes-agent
   tag: v1.0.8
@@ -281,14 +280,14 @@ narzedzia:
         usun_poziom: 1
         bin: ["."]
 
-  # jq 1.8.2 (16 CVE i 2 GHSA poprawione względem 1.8.1; obraz ma 1.7.1 z apt): pojedyncze binarki, statycznie
-  # z oniguruma. Kod floty go nie używa, agenci w poleceniach tak, więc jest przy instalacji jak w obrazie (1 MB).
+  # jq 1.8.2 (16 CVE i 2 GHSA poprawione względem 1.8.1): pojedyncze binarki, statycznie z oniguruma.
+  # Kod floty go nie używa, agenci w poleceniach tak (1 MB).
   # Atestacja SLSA z wydania potwierdza build z tagu. Windows arm64 natywnie: importuje tylko UCRT i biblioteki systemu.
   jq:
     zrodlo: jq
     wersja: "1.8.2"
     licencja: MIT (+ oniguruma BSD-2-Clause statycznie, decNumber licencja ICU, jv_dtoa licencja Lucent)
-    rola: "JSON w poleceniach agentów (jak jq z apt w obrazie); kod floty go nie używa"
+    rola: "JSON w poleceniach agentów; kod floty go nie używa"
     kiedy: instalacja
     pliki:
       windows-x64:
@@ -366,7 +365,7 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Camoufox 159.0-beta.49 (sumy lin.* = infra/Dockerfile = digesty GitHuba): zapasowa przeglądarka ostrozna.py,
+  # Camoufox 159.0-beta.49 (digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,33–1,35 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
   # Repo, program, plik konfiguracji i pliki wydania nazywają się Camoucat (daijro/camoucat, camoucat-*.zip,
   # camoucat-bin, camoucat.exe, Camoucat.app, camoucat.cfg); biblioteka camoufox 0.5.6 zostaje pod dotychczasową nazwą.
@@ -374,8 +373,7 @@ narzedzia:
   # które je czytają; fonts/groups.json, readBy): ok. 2,2 GB z 2,6 GB po rozpakowaniu. Linux czyta L, LM, LMW, LW,
   # a biblioteka camoufox 0.5.6 daje fontconfigowi cały katalog fonts/, więc na Linuksie usuwamy M, MW i W (fonty
   # macOS i Windows, 1,24 GB): przeglądarka nie widzi ich nawet jako zapasowych glifów (1,38 GB na dysku).
-  # Windows arm64: build x86_64 w emulacji (tylko Windows 11). Paczki Windows i macOS zostają w całości (fonty innych
-  # systemów; w obrazie pomijane): czy pomijać je natywnie, decyduje właściciel.
+  # Windows arm64: build x86_64 w emulacji (tylko Windows 11). Paczki Windows i macOS zostają w całości.
   camoufox:
     zrodlo: camoufox
     wersja: "159.0-beta.49"
@@ -506,7 +504,7 @@ narzedzia:
     zrodlo: inter
     wersja: "4.1"
     licencja: OFL-1.1
-    rola: "krój Inter 4.1 (statyczne OTF, jak fonts-inter w obrazie): napisy ASS filmów (styl „Inter”, pogrubiony), HTML i PDF"
+    rola: "krój Inter 4.1 (statyczne OTF): napisy ASS filmów (styl „Inter”, pogrubiony), HTML i PDF"
     pliki:
       windows-x64: &fonty-inter
         url: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
@@ -544,7 +542,7 @@ narzedzia:
     zrodlo: pandoc
     wersja: "3.15"
     licencja: GPL-2.0-or-later (pandoc-types BSD-3-Clause, wbudowany Lua MIT)
-    rola: "konwersje dokumentów: DOCX, ODT, Markdown, HTML, EPUB, RTF (konwertuj.py, to_pdf.py)"
+    rola: "konwersje dokumentów: DOCX, ODT, Markdown, HTML, EPUB, RTF (konwertuj.py)"
     pliki:
       windows-x64: &pandoc-win-x64
         url: https://github.com/jgm/pandoc/releases/download/3.15/pandoc-3.15-windows-x86_64.zip
@@ -700,8 +698,8 @@ narzedzia:
         env: *pixi-env
 
   # ── Mobile (F08, U05, I24) ────────────────────────────────────────────────────────────────────────────────────────
-  # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie zamiast ws-scrcpy za proxy :9122
-  # (I24, U05). Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
+  # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie (I24, U05).
+  # Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
   # W paczce adb identyczny z platform-tools r37.0.4 (Android SDK License: akceptacja właściciela przed pierwszym
   # pobraniem, stąd przy-uzyciu; jarvo android podaje scrcpy własny adb r37.0.3 przez ADB), FFmpeg 9.1 bez GPL,
   # SDL 3.4.22, libusb 1.0.30, dav1d 1.5.5. Bez Authenticode (Smart App Control go zablokuje, I26), na macOS tylko
@@ -822,63 +820,6 @@ narzedzia:
         env: {ADB_MDNS: "0"}
       linux-arm64:
         brak: "Google nie wydaje platform-tools na Linux arm64 (paczka linux ma tylko binarki x86_64); adb z pakietu systemu, jeśli właściciel go ma (np. apt install adb), doctor to pokazuje"
-
-  # ── Komputer: ręce na ekranie właściciela (K6; docs/NATYWNIE.md J14, J15, I19) ─────────────────────────────────────
-  # cua-driver-rs 0.38.0 (Cua AI, Inc.; tag cua-driver-rs-v0.38.0 = commit 85e2b131, wydanie 2026-10-21 z workflow
-  # cd-rust-cua-driver.yml), przegląd 2026-10-25. Sumy archiwów z SHA256SUMS wydania = digesty GitHuba = własne liczenie
-  # strumieniowe; programy po rozpakowaniu przypięte sumą w komputer/rece/__init__.py (PROGRAMY), bramka sprawdza je przed
-  # każdym uruchomieniem. Windows: Authenticode „Cua AI, Inc.” (Microsoft ID Verified CS AOC CA 04, znacznik czasu
-  # Microsoftu; WinVerifyTrust w bramce); macOS: CuaDriver.app universal (Developer ID Cua AI, Inc. YCK386LBJ7, minos
-  # 13.0), do /Applications kopiuje ją właściciel; Linux: X11 albo XWayland (libX11, libXi, libxkbcommon, glibc >= 2.30).
-  # `usun`: pracownik UIAccess (uiAccess=true omija UIPI, czyli sięga do okien administratora; 0.38.0 go nie uruchamia),
-  # biblioteka SDK, moduł Node, nagłówek C, narzędzie motywów kursora i pomocnik GNOME (rozszerzenie powłoki); na macOS
-  # goła binarka (od 0.36 nie działa) i pliki obok aplikacji, sama CuaDriver.app zostaje cała (podpis). Bez `bin`
-  # i `env`: sterownika nie ma w PATH procesów floty, a otoczenie (telemetria i sprawdzanie aktualizacji wyłączone)
-  # ustawia bramka. Pobiera go `jarvo komputer rece on`.
-  cua-driver:
-    zrodlo: cua
-    wersja: "0.38.0"
-    licencja: MIT (Cua AI, Inc.) + części MIT z THIRD_PARTY_NOTICES.md (trope-cua, Interface-Agent, yabai, QuickJS-ng, rquickjs, T3 Code)
-    rola: "sterownik ekranu właściciela dla rąk Jarva (komputer/rece): tylko przez bramkę, z podpisaną zgodą, w trybie bounded"
-    kiedy: przy-uzyciu
-    pliki:
-      windows-x64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-windows-x86_64.zip
-        sha256: 997f20114ad3db227a854e1e5a886234f76405b155f4af70605d4b7ca4a436a1
-        rozmiar: 35894668
-        format: zip
-        usun_poziom: 1
-        usun: &cua-usun-win [cua-driver-uia.exe, cua-cursor-theme.exe, cua_driver_sdk.dll, cua_driver_node_runtime.node,
-                             cua_driver_abi.h]
-      windows-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-windows-arm64.zip
-        sha256: c442872360cbb819e288b9f30daa7e3d2693d5945495d1400bcd90af5bd16402
-        rozmiar: 33686209
-        format: zip
-        usun_poziom: 1
-        usun: *cua-usun-win
-      macos-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-darwin-universal.tar.gz
-        sha256: 121cf20cafd2cfa69dd720e8967350c6406b22e558be6889de7a1ae3343b6d4b
-        rozmiar: 85040507
-        format: tar.gz
-        usun_poziom: 1
-        usun: [cua-driver, cua-cursor-theme, libcua_driver_sdk.dylib, cua_driver_node_runtime.node, cua_driver_abi.h]
-      linux-x64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-linux-x86_64.tar.gz
-        sha256: a305cbd531f94d6413c5db300c33df68e3adbe8b92b9604cf8e645c5f6cb1fa3
-        rozmiar: 37188638
-        format: tar.gz
-        usun_poziom: 1
-        usun: &cua-usun-linux [cua-cursor-theme, libcua_driver_sdk.so, cua_driver_node_runtime.node, cua_driver_abi.h,
-                               wayland-helper]
-      linux-arm64:
-        url: https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/cua-driver-rs-0.38.0-linux-arm64.tar.gz
-        sha256: ed8a51125ade8807c7717c3dde13d62bd31e6275e6b5e2446cf018d0b01d93b3
-        rozmiar: 36675638
-        format: tar.gz
-        usun_poziom: 1
-        usun: *cua-usun-linux
 
   # ── Pulpit agentów: programy z oknami na ekranie serwera (docs/PULPIT.md, narzędzie `pulpit`) ──────────────────────
   # Kdenlive 26.08.3 (KDE; tag v26.08.3 = commit 73f290d5) i Inkscape 1.4.4 (tag INKSCAPE_1_4_4 = commit dcaf3e7d):
@@ -1118,10 +1059,10 @@ narzedzia:
         bin: ["."]
 
 # Modele i dane niezależne od platformy (przegląd 2026-10-24): pliki z przypiętej rewizji repo modelu, każdy z sumą.
-# Wagi lektorów i OCR to te same pliki i sumy co w infra/Dockerfile. JARVO-ZRODLO.txt (jak w obrazie) pisze instalator.
+# JARVO-ZRODLO.txt pisze instalator.
 modele:
   # Polski lektor jarvo-tts (Matcha-TTS-PL v2, machinekind): meski/ = onnx/ (male_voxcpm_1), damski/ =
-  # onnx/female_voxcpm_2/; te same pliki i sumy co infra/Dockerfile (MATCHA_PL_URL).
+  # onnx/female_voxcpm_2/.
   matcha-pl:
     zrodlo: matcha-tts-pl-v2
     rewizja: 93744740ae645648c003abb09e8c617d9c5e34cd
@@ -1159,8 +1100,7 @@ modele:
         sha256: 61363f244e4e85534ef47d0d85e3bedd64f9ac384fbab16bef5fc06dd7daae6f
         rozmiar: 8766
 
-  # Angielski lektor jarvo-tts (Paradee-8M v1.0): tag v1.0 jest adnotowany (obiekt 6566cefd), commit = 8f34b01e;
-  # pliki i sumy jak w infra/Dockerfile (tam dziś przez tag: PARADEE_URL .../resolve/v1.0).
+  # Angielski lektor jarvo-tts (Paradee-8M v1.0): tag v1.0 jest adnotowany (obiekt 6566cefd), commit = 8f34b01e.
   paradee:
     zrodlo: paradee-8m
     rewizja: 8f34b01ef8adcb0bec470b89bf2fd62a7b2369e6
@@ -1182,8 +1122,8 @@ modele:
         sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
         rozmiar: 11358
 
-  # Modele Indra OCR 0.3.2 (tag v3.1.1 = ed345c7f, HF_REVISION paczki): 15 plików i sumy jak w infra/Dockerfile
-  # (INDRA_OCR_URL). Licencja OpenRAIL-M (zmodyfikowana przez Datalab): § 7 i § 8 czekają na decyzję właściciela.
+  # Modele Indra OCR 0.3.2 (tag v3.1.1 = ed345c7f, HF_REVISION paczki): 15 plików z sumami.
+  # Licencja OpenRAIL-M (zmodyfikowana przez Datalab): § 7 i § 8 czekają na decyzję właściciela.
   indra-ocr:
     zrodlo: indra-ocr-modele
     rewizja: ed345c7f158eddbc7dee0c6a7269afb75a94f7e8
@@ -1465,7 +1405,7 @@ modele:
         sha256: cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a
         rozmiar: 4396
 
-  # Noto Color Emoji 2.051 (tag v2.051, ta sama wersja co fonts-noto-color-emoji w obrazie): CBDT (bitmapy PNG),
+  # Noto Color Emoji 2.051 (tag v2.051): CBDT (bitmapy PNG),
   # dla Chromium i fontconfig; libass emoji nie rysuje (film.py ostrzega).
   fonty-noto-emoji:
     zrodlo: noto-emoji
@@ -1539,8 +1479,8 @@ modele:
 
 # Venvy Jarva (P01, P03, I31; przegląd 2026-10-24): locki z `uv pip compile --universal --generate-hashes` na uv 0.12.13,
 # koła z PyPI dla windows-x64 (windows-arm64 = te same koła x64, I27), macos-arm64 (koła od macOS 14.0) i linux x64
-# i arm64 (manylinux_2_28, glibc >= 2.28); każde koło dla 4 platform policzone też strumieniowo. Locki OCR, CAD
-# i ManimGX to pliki obrazu (kompletne dla 4 platform), nowe locki i ich wejścia są w infra/python/natywne/.
+# i arm64 (manylinux_2_28, glibc >= 2.28); każde koło dla 4 platform policzone też strumieniowo. Locki i ich wejścia
+# leżą w infra/python/natywne/ oraz infra/python/.
 # pobranie_mb = suma kół z locka dla platformy; venv_mb zmierzone na Windows 11 x64 (docling tylko na sucho).
 venvy:
   narzedzia:

@@ -6,8 +6,8 @@ Rozmawia z wejściem Komputera przez gniazdo sterowania (`ster.sock`, docs/KOMPU
   oddaj      prośba do właściciela: pauza z powodem („kliknij Zapłać w oknie Komputera”). Komputer stoi, dopóki
              właściciel go nie wznowi (`jarvo komputer wznow`); krok robi w oknie Komputera na pulpicie serwera
              (VNC do pulpitu serwera, Tailscale).
-Wznowić agent nie może: wejście przepuszcza `wznow` tylko od właściciela (kontener: SO_PEERCRED; natywnie: token
-właściciela, którego narzędzie nie zna i nie wysyła).
+Wznowić agent nie może: wejście przepuszcza `wznow` tylko od właściciela (token właściciela, którego narzędzie
+nie zna i nie wysyła).
 
 Strony jak telefon (natywnie, sterownik CDP; docs/KOMPUTER.md §7): wtyczka rozmawia MCP z tym samym wejściem co
 computer_use, przez tę samą bramkę (`$HERMES_CUA_DRIVER_CMD mcp`), więc każde wywołanie oceniają te same twarde
@@ -27,9 +27,8 @@ nagrywa w pamięci tej rozmowy, a
                    każdym kroku), sprawdzając cel i adres po każdym kroku; krok, który nie pasuje, oddaje agentowi
                    z widokiem strony, a po jego kroku `odtworz` z `od` kończy i zapisuje poprawioną ścieżkę.
 Rozmowa trwa na sesję Hermesa (snapshot_id ostatniego `patrz` dokłada się do `kroki`) i kończy się po BEZCZYNNOSC s
-bez wywołań. Ekran: każde zadanie agenta (rozmowa Hermesa, karta kanbana) ma natywnie własne okno przeglądarki,
-a w kontenerze dostaje ekran jedno naraz (inne: `zajete` z tym, kto ma ekran, czasem do zwolnienia i miejscem
-w kolejce). Zadanie rozpoznaje wejście po kluczu: grupa ekranu procesu (JARVO_KOMPUTER_GRUPA, klucz z PID procesu:
+bez wywołań. Okno: każde zadanie agenta (rozmowa Hermesa, karta kanbana) ma własne okno przeglądarki.
+Zadanie rozpoznaje wejście po kluczu: grupa ekranu procesu (JARVO_KOMPUTER_GRUPA, klucz z PID procesu:
 pracownik karty kanbana dostaje otoczenie bramy Hermesa z jej kluczem, więc tu bierze własny; 16.11 dwie karty
 z kluczem bramy sterowały ekranem naraz), karta kanbana (JARVO_KOMPUTER_KARTA) i rozmowa (JARVO_KOMPUTER_ROZMOWA:
 skrót id sesji Hermesa). Bramki tej wtyczki dostają rozmowę wprost, a bramki computer_use przez `zwiaz_computer_use`:
@@ -38,10 +37,10 @@ Hermes uruchamia bramkę computer_use raz na sesję w `_get_backend(session_id)`
 rozmowy panelu w jednym procesie bramy działały na jednej karcie: `ctrl+z` w edytorze HQ dał paragon ze strony OLX).
 Bez rozmowy (Hermes bez tych funkcji) klucz jest jak dotąd: grupa i karta.
 
-build.py kopiuje wtyczkę do plugins/jarvo-komputer, install-fleet.sh dowiązuje ją w profilach z `komputer: true`.
+build.py kopiuje wtyczkę do plugins/jarvo-komputer, install_fleet.py dowiązuje ją w profilach z `komputer: true`.
 
-Natywnie (jest JARVO_ROOT, nie ma JARVO_KOMPUTER_GNIAZDO) kanał `ster` usługi Komputera liczy się z korzenia tym
-samym przepisem co komputer/kanal.py: potok `\\\\.\\pipe\\jarvo-komputer-ster-<skrót>` na Windows, gniazdo
+Kanał `ster` usługi Komputera liczy się z korzenia `JARVO_ROOT` tym samym przepisem co komputer/kanal.py:
+potok `\\\\.\\pipe\\jarvo-komputer-ster-<skrót>` na Windows, gniazdo
 `<root>/stan/komputer/ster.sock` na macOS i Linuksie (wtyczka leży w kopii w `<dane>/plugins`, więc go nie importuje).
 """
 from __future__ import annotations
@@ -63,8 +62,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 NAZWA = "jarvo-komputer"
-STER = os.path.join(os.path.dirname(os.environ.get("JARVO_KOMPUTER_GNIAZDO", "/opt/jarvo/komputer/cua.sock")),
-                    "ster.sock")
 GRUPA_ENV = "JARVO_KOMPUTER_GRUPA"        # grupa ekranu procesu (komputer/jarvo_cua.py, infra/komputer/wejscie.py)
 KARTA_EKRANU_ENV = "JARVO_KOMPUTER_KARTA" # karta kanbana procesu dla klucza ekranu (przeżywa scrub Hermesa)
 ROZMOWA_ENV = "JARVO_KOMPUTER_ROZMOWA"    # rozmowa Hermesa (skrót id sesji) dla klucza ekranu bramki
@@ -92,10 +89,6 @@ MAKS_POKAZ_NAGRANIA = 20                  # wpisów nagrania rozmowy w akcja=sci
 DOMYSLNIE_ELEMENTOW = 150
 MAKS_ELEMENTOW = 400
 STANY = ("offscreen", "checked", "expanded", "selected", "disabled", "focused", "required")
-
-
-def natywnie() -> bool:
-    return not os.environ.get("JARVO_KOMPUTER_GNIAZDO") and bool(os.environ.get("JARVO_ROOT"))
 
 
 def adres_natywny(root: str) -> str:
@@ -242,8 +235,11 @@ SCHEMAT: Dict[str, Any] = {
 def _ster(polecenie: Dict[str, Any], czas: float = 5.0) -> Dict[str, Any]:
     """Jedno polecenie JSON do kanału sterowania Komputera; odpowiedź albo {"ok": False, "blad": ...}."""
     dane = (json.dumps(polecenie, ensure_ascii=False) + "\n").encode()
-    adres = adres_natywny(os.environ["JARVO_ROOT"]) if natywnie() else STER
-    if os.name == "nt" and natywnie():
+    root = os.environ.get("JARVO_ROOT")
+    if not root:
+        return {"ok": False, "dziala": False, "blad": WYLACZONY}
+    adres = adres_natywny(root)
+    if os.name == "nt":
         try:
             odp = json.loads(_zapytaj_potok(adres, dane, czas) or b"{}")
         except (OSError, ValueError, TimeoutError) as e:
@@ -1122,7 +1118,7 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
     if akcja == "stan":
         pytanie = {"polecenie": "stan", "rozmowa": rozmowa_sesji(kontekst.get("session_id"))}
         odp = _ster(pytanie)
-        if not odp.get("ok") and natywnie():
+        if not odp.get("ok") and os.environ.get("JARVO_ROOT"):
             powod = _obudz()
             odp = _ster(pytanie) if not powod else {**odp, "blad": powod}
         wynik = _stan(odp)

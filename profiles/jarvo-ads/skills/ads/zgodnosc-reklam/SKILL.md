@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [ads, compliance, policy]
-    related_skills: [plan-kampanii, start-kampanii]
+    related_skills: [plan-kampanii]
   jarvo:
     agent: jarvo-ads
     autonomy: A0
@@ -27,7 +27,8 @@ Sprawdzasz przed każdym szkicem. Odrzucona reklama to strata czasu, a zablokowa
 
 ## Kategorie specjalne (Meta, `special_ad_categories`)
 Kredyty i finanse, zatrudnienie, mieszkania/nieruchomości, polityka i sprawy społeczne: ograniczone targetowanie,
-w polityce wymagane oznaczenie „Opłacone przez”. Reklama w takiej kategorii → tylko jeśli konto ma ją w polityce Skarbca.
+w polityce wymagane oznaczenie „Opłacone przez”. Reklama w takiej kategorii → tylko po potwierdzeniu właściciela, że jego
+konto ma zgodę platformy na tę kategorię; paczka ma ją wpisaną wprost.
 
 ## Prawo w Polsce (skrót, nie porada prawna)
 - reklama musi być rozpoznawalna jako reklama; ceny z obniżką: najniższa cena z 30 dni (Omnibus),

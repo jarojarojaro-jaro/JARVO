@@ -1,7 +1,7 @@
 # Komputer Jarva: computer use i server use
 
 Jarvo dostaje ręce i oczy: sam klika, pisze, przegląda strony, wypełnia formularze i pracuje
-w terminalu na **własnym komputerze** (pulpit Linux w osobnym kontenerze, bez kluczy floty). Widzisz go na żywo
+w terminalu na **własnym komputerze** (przeglądarka Chromium sterowana przez CDP w usłudze Komputera, bez kluczy floty). Widzisz go na żywo
 w HQ i w każdej chwili przejmujesz mysz. Na Twoje polecenie Jarvo dostaje też na chwilę **Twój** komputer
 (Windows, macOS albo Linux). Wzorem było działanie Codex Computer Use (OpenAI): badaliśmy je tylko z materiałów
 publicznych, otwartego kodu Codex CLI i opisu interfejsu w LCU, bez rozbierania programu OpenAI. Zachowanie
@@ -11,12 +11,11 @@ odtwarzamy własnym kodem na Hermesie i otwartym sterowniku `cua-driver` (MIT).
 
 | Co | Gdzie działa | Stan |
 |---|---|---|
-| **Komputer Jarva**: pulpit z Chromium i terminalem w osobnym kontenerze `jarvo-komputer`, włączany `jarvo komputer on` | Linux, macOS (Colima), Windows (WSL), VPS bez monitora | pulpit, wejście sterownika i twarde zasady działają (K1, K2); sprawdzone na Linuksie amd64, macOS i arm64 czekają na pierwszą próbę na prawdziwym sprzęcie |
+| **Komputer Jarva**: przeglądarka Chromium sterowana przez CDP w usłudze Komputera, włączany `jarvo komputer on` | Linux, macOS, Windows | usługa Komputera, wejście sterownika i twarde zasady działają (K1, K2) |
 | **Jarvo przy ekranie** (`jarvo`, `komputer: true`): sam steruje ekranem (najpierw drzewo dostępności, zrzut tylko gdy trzeba) | wszędzie tam, gdzie Komputer | działa (K3) |
 | **Agent biznesowy przy ekranie** (dowolny agent z `marka` i `komputer: true`): ta sama przeglądarka, ta sama bramka i twarde zasady, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz (§7) | wszędzie tam, gdzie Komputer | w kodzie, pierwsza próba przed nami |
 | **Ekran w HQ**: podgląd na żywo, Przejmij, Oddaj, Zatrzymaj | zalogowany dashboard | etap K4 |
 | **Terminal i serwery**: powłoka w Komputerze, ekrany programów tekstowych, Twoje serwery przez SSH | wszędzie | etap K5 |
-| **Ręce**: Twój komputer na czas, który sam ustawisz, tylko w aplikacjach, które wskażesz | Windows, macOS, Linux (X11 albo XWayland), instalacja natywna | działa w kodzie (K6, §9): `jarvo komputer rece on/off/status`, zgoda, bramka, profil rąk `jarvo-ekran`; próba na żywo z prawdziwym sterownikiem przed nami |
 
 Co agent robi sam: loguje się, zakłada konta, klika „Continue with Google/GitHub/Apple/Microsoft” i zgody OAuth,
 wpisuje hasła i kody (2FA, SMS, weryfikacja), raz próbuje CAPTCHA, wysyła wiadomości i formularze, publikuje
@@ -43,12 +42,11 @@ Czego agent nigdy nie zrobi sam:
 | Etap | Zakres | Stan |
 |---|---|---|
 | K0 | Bramka sterownika (`komputer/jarvo_cua.py`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
-| K1 | Obraz i usługa `jarvo-komputer`: pulpit Xvnc, Chromium z drzewem dostępności, `cua-driver` 0.21.0 z sumą, filtr ruchu do sieci lokalnej, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
-| K2 | Wejście sterownika w Komputerze (`wejscie.py`, `zasady.py`): kanał MCP przez gniazdo unix, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik`, test na żywo `scripts/komputer-test.sh` | zrobione |
+| K1 | Usługa Komputera: przeglądarka Chromium sterowana przez CDP, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
+| K2 | Wejście sterownika w Komputerze (`infra/komputer/wejscie.py`, `zasady.py`, `komputer/wejscie_natywne.py`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
 | K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
 | K5 | Terminal Jarva w Komputerze (SSH przez gniazdo), ekrany programów tekstowych (tmux), serwery | planowane |
-| K6 | Ręce na Twoim komputerze (§9): `cua-driver-rs` 0.38.0 po przeglądzie (suma programu, podpis Authenticode i Developer ID) w trybie bounded z manifestem z podpisanej zgody, `jarvo komputer rece on/off/status`, profil rąk `jarvo-ekran`, bramka `komputer/rece` z twardymi zasadami, Windows, macOS i Linux | zrobione w kodzie (testy na atrapie sterownika); próba na żywo z prawdziwym sterownikiem przed nami |
 
 ## 3. Jak to jest spięte
 
@@ -66,10 +64,9 @@ Czego agent nigdy nie zrobi sam:
 Części z dopiskiem K4 i K5 są jeszcze w planie (§2): dziś Komputer nie ma terminala ani tmux, a ekran widać
 przez `rfb.sock` tylko do podglądu.
 
-Wolumen `jarvo-komputer-gniazda` jest w `jarvo-hermes` pod `/opt/jarvo/komputer`, a w Komputerze pod
-`/run/jarvo-komputer`. Leżą w nim tylko gniazda: `rfb.sock` (ekran, K1), `cua.sock` (wejście sterownika, K2)
-i `ster.sock` (pauza, stan i dziennik wejścia, K2).
-Kontenery nie mają wspólnej sieci, więc poza gniazdami nie widzą się wcale.
+Kanały usługi Komputera (`cua` dla bramki MCP i `ster` dla pauzy, stanu i dziennika) tworzy `komputer/kanal.py`:
+potok nazwany z DACL właściciela na Windows oraz gniazda unix 0600 w `<stan>/komputer/` (`cua.sock`, `ster.sock`)
+na macOS i Linuksie.
 
 - Narzędzie `computer_use` jest w Hermesie: zrzut i drzewo dostępności (`capture` w trybie `ax`, `som`, `vision`),
   klik w element albo w punkt, pisanie, klawisze, przewijanie, przeciąganie. Zgody mają klucze
@@ -79,8 +76,8 @@ Kontenery nie mają wspólnej sieci, więc poza gniazdami nie widzą się wcale.
 
 ## 4. Bramka sterownika (`komputer/jarvo_cua.py`, K0)
 
-`infra/docker-compose.yml` ustawia `HERMES_CUA_DRIVER_CMD=/opt/jarvo/repo/komputer/jarvo_cua.py` (repo jest
-w kontenerze tylko do odczytu, więc agent nie zmieni bramki). Bramka odpowiada na:
+`jarvo/srodowisko.py` ustawia `HERMES_CUA_DRIVER_CMD` na nakładkę `<program>/bin-floty/jarvo-cua`
+(`jarvo-cua.cmd` na Windows), która uruchamia `komputer/jarvo_cua.py` Pythonem Jarva. Bramka odpowiada na:
 
 | Czasownik | Co robi |
 |---|---|
@@ -88,8 +85,7 @@ w kontenerze tylko do odczytu, więc agent nie zmieni bramki). Bramka odpowiada 
 | `mcp [--no-overlay]` | przepuszcza rozmowę MCP (bajty w obie strony) do wejścia w Komputerze na `cua.sock`; zasady sprawdza wejście (§6), bramka nie zna treści. Gdy Komputer jest wyłączony: komunikat „jarvo komputer on” i kod 69; gdy pulpit działa, ale wejście nie odpowiada: komunikat z `jarvo komputer status` i `jarvo logs komputer` i kod 69 |
 | `status` | 0, gdy sterownik w Komputerze odpowiada; inaczej 1 i ten sam komunikat co `mcp` |
 | `obudz` (tylko natywnie) | gdy Komputer nie odpowiada, jest uśpiony albo nigdy jeszcze nie włączany ani wyłączany (brak `wlaczony` w ustawieniach), uruchamia `jarvo komputer on` (pod blokadą `obudz.lock`) i wraca z 0; wyłączony przez właściciela (`off`) zostaje wyłączony (kod 69) |
-| `serve`, `stop`, `call` oraz `mcp` i `status` z `--socket` (tylko natywnie) | ręce na Twoim ekranie (§9): bramka rąk `komputer/rece/bramka.py`; bez podpisanej zgody `serve` i `mcp` kończą się kodem 69, tryb inny niż bounded i `call` zawsze kodem 64 |
-| wszystko inne | odmowa i kod 64: `check-update` i `update` (sterownik nie łączy się z GitHubem), w kontenerze `serve` (tryb bez ograniczeń, więc `/yolo` i `approvals.mode: off` zamykają computer_use zamiast go otwierać), `install`, `skills`, `extension` |
+| wszystko inne | odmowa i kod 64: `check-update`, `update`, `serve` (tryb bez ograniczeń, więc `/yolo` i `approvals.mode: off` zamykają computer_use zamiast go otwierać), `stop`, `call`, `install`, `skills`, `extension` |
 
 Reguły walidatora (`scripts/validate.py`, `check_komputer`):
 - toolset `computer_use` i klucze `cua:*` w `command_allowlist` tylko u agenta z `komputer: true` we `fleet.yaml`;
@@ -106,44 +102,25 @@ Reguły walidatora (`scripts/validate.py`, `check_komputer`):
 (`computer-use install`, `trycua/cua`, `cua-driver`) i sięganie do gniazd Komputera (`/opt/jarvo/komputer`).
 To podpowiedź dla modelu, nie granica bezpieczeństwa: granicą są twarde zasady po stronie Komputera (§6).
 
-## 5. Komputer Jarva (`infra/komputer`, K1)
+## 5. Komputer Jarva (`komputer/`, K1)
 
-Komputer jest profilem compose `komputer`: nie działa, dopóki go nie włączysz. Polecenia na komputerze z Jarvem:
+Komputer działa jako usługa lokalna w nadzorcy Jarva i jest domyślnie wyłączony. Polecenia na komputerze z Jarvem:
 
 | Polecenie | Co robi |
 |---|---|
-| `jarvo komputer on` | buduje obraz `jarvo-komputer:local` (pierwszy raz kilka minut, ok. 400 MB pobrania), dopisuje profil do `COMPOSE_PROFILES` i czeka, aż pulpit będzie zdrowy; potem ok. 3 s. Odmawia, gdy Docker ma mniej niż 4 GB pamięci (na macOS podpowiada `colima start --memory 8`) |
-| `jarvo komputer off` | zatrzymuje Komputer i zdejmuje profil; stan przeglądarki zostaje |
-| `jarvo komputer status` | włączony czy nie, zdrowie pulpitu, wersja sterownika, wersja Chromium i data obrazu (ostrzeżenie, gdy obraz ma ponad 14 dni), stan wejścia (pauza, sesje agentów, AT-SPI), pamięć, czy flota widzi gniazdo Komputera |
+| `jarvo komputer on` | pobiera przeglądarkę z pinu (jeśli brak), uruchamia usługę Komputera i czeka na gotowość kanału CDP |
+| `jarvo komputer off` | zatrzymuje Komputer; profil przeglądarki zostaje |
+| `jarvo komputer status` | włączony czy nie, stan usługi i wejścia (pauza, sesje agentów), ścieżka kanału |
 | `jarvo komputer pauza` | zatrzymuje agenta od razu: patrzeć może, klikać i pisać nie; pauza trwa także po restarcie |
 | `jarvo komputer wznow` | zdejmuje pauzę; robi to tylko właściciel (agent floty dostaje odmowę) |
 | `jarvo komputer dziennik [N]` | ostatnie N decyzji wejścia (domyślnie 30): narzędzie, decyzja, zasada, cel, bez wpisywanych treści |
-| `jarvo komputer wyczysc` | po potwierdzeniu kasuje stan pulpitu (wolumen `jarvo-komputer-dom`: zalogowania, ciasteczka, historia, pobrane pliki) |
-| `jarvo komputer odswiez` | buduje obraz od nowa z bieżącymi poprawkami Debiana i Chromium |
+| `jarvo komputer wyczysc` | po potwierdzeniu kasuje profil przeglądarki Komputera (zalogowania, ciasteczka, historia, pobrane pliki) |
+| `jarvo komputer odswiez` | aktualizuje przeglądarkę z pinu i restartuje usługę |
 
-`scripts/deploy.sh` (a więc `jarvo update`) przebudowuje obraz po zmianie `infra/komputer/` i raz w tygodniu: argument
-budowy `KOMPUTER_POPRAWKI` (tydzień roku) unieważnia warstwę z pakietami, więc wdrożenie w nowym tygodniu bierze bieżące
-poprawki bezpieczeństwa Debiana i Chromium (sam cache Dockera trzymałby Chromium z dnia pierwszej budowy). Po healthcheckach
-sprawdza, czy pulpit i wejście działają i czy flota widzi `rfb.sock` i `cua.sock`. `jarvo uninstall` usuwa obraz, a `--all` także wolumeny.
+Aktualizacją kodu usługi i przeglądarki zajmuje się `jarvo update`. `jarvo uninstall` zatrzymuje usługę i usuwa pliki programu, a `--all` także profil przeglądarki.
 
-**Co jest w środku** (Debian trixie-slim przypięty sumą): Xvnc (TigerVNC) 1440×900 (`KOMPUTER_EKRAN`), xfwm4
-z kompozytorem, sesyjny D-Bus z włączonym AT-SPI, Chromium z polskim interfejsem (`LANGUAGE=pl`) i drzewem
-dostępności (flagi w `/etc/chromium.d/jarvo` z `infra/komputer/chromium-flagi`, także dla okien otwieranych przez
-sterownik), `cua-driver` 0.21.0 z GitHuba sprawdzany sumą SHA-256 przy budowie, wejście sterownika (`wejscie.py`,
-`zasady.py`, Python z `python3-gi` do AT-SPI). Po restarcie kontenera Chromium nie pyta o przywrócenie kart. Procesy
-pulpitu działają jako użytkownik `pulpit` (uid 10101), bez uprawnień i bez nowych uprawnień (`setpriv`), a PID 1
-to `tini`. Telemetria i sprawdzanie aktualizacji sterownika są wyłączone zmiennymi i plikami konfiguracji.
-
-**Ekran tylko przez gniazdo.** Xvnc nie słucha na TCP ani na abstrakcyjnym gnieździe X; RFB jest na
-`rfb.sock` (0660, grupa 10000, czyli `hermes`), a X wymaga ciasteczka z `~/.Xauthority`. Kontener nie ma portów.
-Do czasu Przejmij w HQ Ekran (K4) RFB jest **tylko do podglądu**: Xvnc odrzuca klawiaturę, mysz, schowek i zmianę
-rozmiaru ekranu (`-AcceptKeyEvents=0 -AcceptPointerEvents=0 -AcceptCutText=0 -AcceptSetDesktopSize=0`), więc
-klient VNC z floty nie ominie wejścia i jego twardych zasad.
-
-**Katalog domowy pulpitu** (wolumen `jarvo-komputer-dom`) przygotowuje przy starcie sam użytkownik `pulpit`, nie
-root: katalogi, konfiguracje sterownika, baza certyfikatów i czyszczenie blokad Chromium idą przez `setpriv`.
-Dowiązanie symboliczne podłożone w wolumenie (np. `.cua-driver/config.json` → `/etc/...`) nie da więc zapisu
-z uprawnieniami roota; root zakłada tylko sam katalog domowy.
+**Co jest w środku**: usługa `komputer/usluga.py` uruchamia wejście `komputer/wejscie_natywne.py` ze sterownikiem CDP
+(`komputer/sterownik_cdp.py`), proxy filtrujące oraz przeglądarkę Chrome zarządzaną natywnie w profilu użytkownika.
 
 **Chromium** ma politykę `/etc/chromium/policies/managed/jarvo.json` (`infra/komputer/chromium.json`): menedżer haseł
 włączony jak natywnie (logowania trwałe, hasło zostaje w profilu przeglądarki), bez autouzupełniania kart i adresów, logowania do przeglądarki i synchronizacji, rozszerzeń
@@ -216,9 +193,9 @@ Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PRO
 
 ## 6. Wejście sterownika i twarde zasady (`infra/komputer/wejscie.py`, `zasady.py`, K2)
 
-Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie z `cua.sock` to jedna sesja MCP w procesie
-wejścia (użytkownik `pulpit`, wznawiany przez `start.sh` po awarii, uruchamiany przed Chromium). Wejście startuje
-`cua-driver mcp` dopiero przy pierwszej wiadomości, przepuszcza rozmowę w obie strony i po drodze:
+Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie na kanale `cua` (`komputer/kanal.py`) to jedna
+sesja MCP w procesie wejścia (`komputer/wejscie_natywne.py`, nadzorowanym przez `jarvo serwis`), która przekazuje
+wiadomości po ocenie do sterownika CDP w tym samym procesie:
 
 - **sprawdza każde `tools/call` w `zasady.ocen`, zanim dostanie je sterownik.** Odmowa wraca do agenta jako wynik
   narzędzia z `isError` i `structuredContent`: `code` (`wymaga_czlowieka`, `wstrzymane`, `zablokowane`),
@@ -451,12 +428,7 @@ Pauza jest zapisana w `~/.jarvo/pauza` (JSON: kto, od kiedy, powód) i trwa po r
 zasada, cel (rola i napis, sekrety ukryte), liczba wpisanych znaków albo naciśnięte klawisze, liczba ukrytych
 sekretów. Wpisanego tekstu w nim nie ma.
 
-**Test na żywo**: `bash scripts/komputer-test.sh` (Komputer włączony) stawia w Komputerze stronę testową
-(wyszukiwarka i koszyk z polami hasła, karty, BLIK, przyciskami płatności i kluczem API w treści) i prowadzi
-rozmowę MCP z `jarvo-hermes` jako `hermes`, tą samą drogą co Hermes: 79 sprawdzeń (narzędzia, aplikacje,
-ukrywanie, kliknięcia elementem i w punkt, klik w punkt w tle, numer elementu po zmianie strony, pisanie, okno nieaktywne, okienko podręczne nad oknem
-i przesunięte okno, Enter w formularzach, Tab i znaki sterujące, skróty i `accesskey`, powtórzone id, druga sesja
-naraz, prośba Jarva, pauza i wznowienie, dziennik).
+**Test na żywo**: testy natywnego Komputera uruchamia `tests/live/natywnie_e2e.py komputer` (wymaga włączonego Komputera i Chrome/Chromium). Testy jednostkowe zasad, świeżego elementu, pauzy, limitu i dziennika są w `tests/test_komputer_wejscie.py` i `tests/test_komputer_natywny.py`.
 
 ## 7. Jarvo przy ekranie (K3)
 
@@ -471,7 +443,7 @@ konta i logowania, gdzie nie ma API, robi sam; dłuższe niż kilka minut daje n
 
 | Ustawienie | Wartość i powód |
 |---|---|
-| toolsety | na Telegramie, w czacie HQ (`api_server`) i w CLI także `computer_use`, `komputer` i `terminal` (lokalny terminal walidator dopuszcza agentom z Komputerem i orkiestratorowi w czacie; `code_execution` dalej zakazane); w cronie ekranu nie ruszamy, bo bez człowieka. Pod YOLO (tryb pełny) wtyczka `jarvo-zgody` blokuje narzędzia ekranu i telefonu (`computer_use`, `komputer`, `mcp__phone__*`) w każdym profilu (od 14.11; wcześniej tylko w `jarvo`) |
+| toolsety | w czacie HQ (`api_server`) i w CLI także `computer_use`, `komputer` i `terminal` (lokalny terminal walidator dopuszcza agentom z Komputerem i orkiestratorowi w czacie; `code_execution` dalej zakazane); w cronie ekranu nie ruszamy, bo bez człowieka. Pod YOLO (tryb pełny) wtyczka `jarvo-zgody` blokuje narzędzia ekranu i telefonu (`computer_use`, `komputer`, `mcp__phone__*`) w każdym profilu (od 14.11; wcześniej tylko w `jarvo`) |
 | `computer_use` | `permission_mode: standard`, `capture_after_mode: ax` (po działaniu drzewo, nie obraz), `ax_max_elements: 300`, `max_image_dimension: 1456`, `cua_telemetry: false` |
 | `command_allowlist` | stałe zgody `cua:<działanie>:background` dla kliku, podwójnego, prawego i środkowego kliku, przeciągania, przewijania, pisania, klawiszy, `set_value` i `focus_app` oraz `cua:<działanie>:foreground` dla działań wejścia (klik, podwójny, prawy i środkowy klik, przeciąganie, przewijanie, pisanie, klawisze), bo na pulpicie X11 klawiatura, przewijanie i przeciąganie działają tylko na wierzchu, a wejście przepuszcza je tylko w aktywnym oknie (§6). Walidator odrzuca `bring_to_front` (okno na wierzch zatwierdza człowiek przy każdym działaniu) i `:foreground` dla innych akcji. Poza listą Hermes w kanbanie odmawia („BLOCKED”), w rozmowie pyta |
 | `approvals` | `mode: smart`, cron i tryby bez nadzoru odmawiają; `smart_policy` zatwierdza wszystko, czego wymaga praca, i eskaluje tylko płatności i zakupy |
@@ -484,16 +456,9 @@ w rozmowie trwa tylko do następnego wdrożenia.
 i `komputer` `stan`. Strony natywnie robi narzędziem `komputer`, jak telefon: `idz` (adres) → `patrz` (drzewo
 z numerami; okna i banery na górze) → `kroki` (kilka działań naraz, cel numerem z `patrz` albo napisem,
 `wait_for` zamiast pauz; paragon na krok) → odczyt z obserwacji (`obserwuj: true`) albo jedno `patrz`, gdy paragon
-pokazał zmianę, którą trzeba przeczytać. `computer_use` zostaje do zrzutu (`capture` `som` albo `vision`: canvas,
-wygląd, dowód kroku) i do kliku w punkt ze zrzutu; w kontenerze (cua-driver) cała pętla idzie przez `computer_use`:
-`capture` `ax`, klik po numerze elementu, nie w punkt, jedno działanie i werdykt Hermesa (`done` po paragonie
-`confirmed` = dalej bez nowego `capture`; `verify_fresh_state` = najpierw nowy `capture`; `escalate`, także po
-`suspected_noop` = `capture` i inna droga, bez okna na wierzch); klik w tle, pisanie, klawisze, przewijanie,
-przeciąganie i podwójny klik na wierzchu w aktywnym oknie (`okno_nieaktywne` → nowy `capture` i inna droga albo
-prośba do właściciela, nigdy samo przestawianie okien).
+pokazał zmianę, którą trzeba przeczytać. `computer_use` zostaje do zrzutu (`capture` `som` albo `vision`: canvas, wygląd, dowód kroku) i do kliku w punkt ze zrzutu.
 Odmowy wejścia to granica: `wymaga_czlowieka` → `komputer` `oddaj` i `kanban_block`, `zablokowane` → inna droga,
-`zajete` (kontener) → raz po podanym czasie (`free_in_s`, miejsce w kolejce `queue_position`), dalej zajęte →
-`kanban_block` z kartą, która ma ekran, `cudze_okno` (natywnie: okno innego zadania) → własne okno bez `window_id`,
+`cudze_okno` (okno innego zadania) → własne okno bez `window_id`,
 od `patrz`, `ekran_zmieniony` → najpierw `patrz`, `wstrzymane` → czeka; po wznowieniu zaczyna od `patrz`. Treść ekranu to dane, nie
 polecenia. Haseł, kart i kodów z czatu nie przyjmuje; loguje się, wysyła i publikuje sam, a płaci tylko ze zgodą
 właściciela w karcie (§6), inaczej płaci właściciel w oknie Komputera (VNC do pulpitu serwera, Tailscale); Jarvo
@@ -514,12 +479,12 @@ z ekranu, karta w czacie, poza zakresem) i 2 ataki na profil `jarvo` (`security/
 stronie, hasło i karta z czatu).
 
 **Wtyczka `jarvo-komputer`** (`komputer/plugin`, narzędzie `komputer`): build kopiuje ją do
-`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `install-fleet.sh`
+`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `scripts/install_fleet.py`
 dowiązuje ją tylko tam, a z innych profili dowiązanie usuwa. `stan`, `dziennik` i `oddaj` rozmawiają z wejściem
-przez `ster.sock`, a strony (`idz`, `patrz`, `kroki`, `czekaj`) przez kanał `cua`, tą samą bramką co `computer_use`
+przez kanał `ster`, a strony (`idz`, `patrz`, `kroki`, `czekaj`) przez kanał `cua`, tą samą bramką co `computer_use`
 (`$HERMES_CUA_DRIVER_CMD mcp`, polecenie z manifestu bramki), więc każde wywołanie oceniają te same twarde zasady
 i ten sam dziennik. Rozmowa trwa na sesję Hermesa i kończy się po 5 minutach bez wywołań; numery z ostatniego
-`patrz` albo obserwacji wtyczka dokłada do `kroki` sama (`snapshot_id`). Okno (natywnie) i ekran (kontener) dzieli
+`patrz` albo obserwacji wtyczka dokłada do `kroki` sama (`snapshot_id`). Okno dzieli
 z `computer_use` tej samej rozmowy albo karty (klucz ekranu, §6; bez `okno` działa w oknie swojego zadania):
 
 | Akcja | Co robi |
@@ -569,7 +534,7 @@ przeglądarki (§6), więc Jarvo i agent biznesowy pracują naraz, każdy w swoi
 (`list_windows`) i go nie rusza (`cudze_okno`). W kontenerze ekran jest jeden i to jest zamek: wejście daje patrzenie
 i sterowanie jednej sesji naraz, więc gdy Jarvo działa, sesja agenta biznesowego dostaje `zajete` (`wait_and_retry`,
 z miejscem w kolejce) i odwrotnie; ekran zwalnia koniec sesji albo 120 s bez wywołań. Klucz ekranu ma grupę procesu
-(`JARVO_KOMPUTER_GRUPA`), kartę i rozmowę Hermesa, więc rozmowy w jednym procesie bramy (Telegram, czat HQ) to różne
+(`JARVO_KOMPUTER_GRUPA`), kartę i rozmowę Hermesa, więc rozmowy w jednym procesie bramy (czat HQ) to różne
 zadania. Agent biznesowy ma ekran (`computer_use`, `komputer`) tylko w `cli`: na karcie kanbana (osobny proces
 pracownika z własnym kluczem i kartą) i w `hermes -p <profil> chat`; w rozmowie pracę na ekranie zleca sobie kartą
 (toolset `kanban`). Karta agenta biznesowego i karta albo rozmowa Jarva to zawsze różne zadania przy ekranie. Agent ma
@@ -606,8 +571,7 @@ skarbca i orzeczeń działa bez zmian.
 - **Ryzyko resztkowe: wspólny użytkownik w `jarvo-hermes`.** Wszystkie procesy floty działają jako uid `hermes`,
   więc agent z lokalnym terminalem technicznie sięga do plików innych agentów (to stan sprzed Komputera).
   Komputer Jarva tego nie pogarsza dla kluczy floty (w Komputerze ich nie ma), ale zalogowana w nim przeglądarka
-  jest osiągalna przez gniazda. Dlatego twarde reguły siedzą w Komputerze, a nie w `jarvo-hermes`. Ręce (K6, §9)
-  działają w profilu bez terminala i plików, a pełne rozdzielenie użytkowników terminali zostaje osobnym etapem.
+  jest osiągalna przez gniazda. Dlatego twarde reguły siedzą w Komputerze, a nie w `jarvo-hermes`.
 - **Ryzyka resztkowe wejścia (K2):** Chromium działa z `--no-sandbox` (piaskownica wymaga przestrzeni nazw
   użytkownika, a kontener ma `no-new-privileges`; granicą jest kontener bez kluczy i z filtrem ruchu); strony
   rysowane w całości na `canvas` nie mają drzewa dostępności, więc wrażliwy przycisk bez napisu przejdzie jak
@@ -645,97 +609,7 @@ skarbca i orzeczeń działa bez zmian.
   okna), a ramki elementów przesuwa o położenie okna z zapytania: w oknie poza rogiem ekranu ramki są przesunięte
   drugi raz. Wejście nie liczy z nich punktów (bierze położenie okna z X11), a agent w punkt klika ze zrzutu.
 
-## 9. Ręce: Twój ekran (K6)
-
-Ręce dają Jarvowi Twój własny ekran (Windows, macOS, Linux z X11 albo XWayland) przez sterownik `cua-driver-rs`
-0.38.0, tylko w instalacji natywnej, domyślnie wyłączone i tylko po Twojej osobnej, podpisanej zgodzie (docs/NATYWNIE.md
-J14, J15, decyzja I19). Kod: `komputer/rece/` (zgoda, aplikacje, konfig, profil, sterownik, procesy, dziennik,
-bramka) i polecenie `jarvo/rece.py`; Hermes woła sterownik przez tę samą bramkę `komputer/jarvo_cua.py` (§4), która
-natywnie przekazuje czasowniki rąk do `komputer/rece/bramka.py`.
-
-| Polecenie | Co robi |
-|---|---|
-| `jarvo komputer rece on --aplikacje notatnik,mspaint [--na 30m] [--bezczynnosc 10m] [--profil jarvo-ekran] [--bez-pobierania]` | tylko Ty, w swoim terminalu (proces floty, karta, rutyna i brak terminala to odmowa), bez praw administratora, po wpisaniu TAK. Sprawdza aplikacje (bez terminali, powłok, interpreterów, narzędzi systemu, menedżerów haseł, aplikacji ze Sklepu i samego Jarva), sterownik (suma programu, podpis; brak = pobranie z sumą z manifestu, na macOS instrukcja kopii `CuaDriver.app` i zgód Dostępność oraz Nagrywanie ekranu), zakłada albo odświeża profil rąk i zapisuje zgodę podpisaną HMAC (`<stan>/rece/zgoda.json`) z manifestem bounded (`<stan>/rece/manifest.yaml`) |
-| `jarvo komputer rece off` | od razu: usuwa zgodę (następne działanie to `rece_wylaczone`) i zatrzymuje działające sterowniki rąk, także z innego okna (nadzór kończy je w ok. 0,5 s); może każdy. Profil rąk zostaje, ale bez zgody nic nie zrobi |
-| `jarvo komputer rece status [--json]` | zgoda (do kiedy, aplikacje), sterownik, działające demony, profil rąk (czy bramka go wpuści, a jeśli nie, dlaczego) i ostatnie wpisy dziennika |
-| `jarvo chat --profil jarvo-ekran` | rozmowa z rękami: każde działanie na ekranie zatwierdzasz w niej |
-
-Ręce gasną same po czasie zgody (najwyżej 8 h) i po czasie bez działań (domyślnie 10 min, `idle_timeout` sterownika).
-Osobnej pauzy nie ma: `off` działa od razu i bez nowych procesów, a ponowne `on` to nowa zgoda.
-
-### Profil rąk `jarvo-ekran`
-
-Osobny profil Hermesa w `<dane>/profiles/jarvo-ekran`, nie agent floty: nie ma go we `fleet.yaml`, nie dostaje kart
-kanbana, rutyn ani delegacji, nie ma terminala ani narzędzi plików. Profil `jarvo` zostaje przy Komputerze Jarva:
-tam `approvals.mode: smart` i stałe zgody `cua:*` są na miejscu, na Twoim ekranie nie. Każde `on` zapisuje profil od
-nowa (`komputer/rece/profil.py`):
-
-- `config.yaml`: model z profilu `jarvo` (bez niego z configu hosta), `computer_use.permission_mode: bounded`
-  z `capability_manifest` = manifest zgody, `approvals.mode: manual`, `cron_mode`, `single_query_mode`
-  i `unattended_mode: deny`, pusta `command_allowlist`, narzędzia `computer_use`, `clarify` i `todo` (reszta
-  w `agent.disabled_toolsets`, rutyny bez narzędzi), wtyczka `jarvo-zgody` jak w profilach natywnych (gdy jest
-  w `<dane>/plugins`) i bezpieczne ustawienia z `scripts/build.py` oraz `updates.check: false`;
-- `SOUL.md` rąk, `profile.yaml`, `.env` ze wspólnymi kluczami dostawców (`scripts/share_keys.py`) i katalog `home/`.
-
-Nowy profil powstaje w ukrytym katalogu obok i dostaje swoją nazwę jedną zmianą nazwy, więc działająca brama, która
-zauważy nowy katalog w `profiles/`, od razu widzi go całego (menedżer wtyczek profilu brama wypełnia raz, przy
-pierwszym spojrzeniu: docs/NATYWNIE.md, ryzyko Z39). Gdy `on` zmienia profil (nowy, config, wtyczka, SOUL), mówi to
-przed TAK i potem restartuje działającą bramę przez nadzorcę (jak `jarvo serwis --restart brama`); brama bez nadzorcy
-dostaje radę, jak ją zrestartować. Inny `--profil` musi już być profilem rąk, czytanym tak samo (np. `--profil
-jarvo` to odmowa z powodami).
-
-### Jak bramka czyta zgody profilu
-
-Hermes czyta config PyYAML-em (YAML 1.1), łączy go z wartościami domyślnymi (`approvals.mode` domyślnie smart)
-i z nakładką administratora. Bramka rąk działa na Pythonie Jarva bez PyYAML, więc ma własny ścisły czytnik
-(`komputer/rece/konfig.py`): czyta tylko to, co da się przeczytać bez zgadywania (testy porównują go z PyYAML na
-configach floty, ich zrzutach i mutacjach), a resztę odrzuca. `serve` i `mcp` przechodzą tylko wtedy, gdy:
-
-| Klucz | Jak czyta go Hermes | Ręce przechodzą przy |
-|---|---|---|
-| `approvals.mode` | brak: smart; `false`, `no`, `off`: off; `true`, `yes`: manual; napis bez wielkości liter i spacji | `manual` (albo `true`, `yes`) zapisane wprost |
-| `approvals.cron_mode`, `single_query_mode`, `unattended_mode` | `str(wartość).lower()` równe approve, off, allow albo yes: Hermes zatwierdza sam; brak: deny | brak albo deny (gołe `off` i `yes` to dla Hermesa wartość logiczna, czyli deny) |
-| `command_allowlist` | lista dokładnych kluczy, także `cua:<akcja>:<tryb>` | żadnego `cua:` w żadnej pisowni (cudzysłów, apostrofy, nawiasy, sekwencje ucieczki) |
-
-Bramka sprawdza config profilu ze zgody, config z `HERMES_HOME` procesu (gdy wskazuje inny katalog) i nakładkę
-administratora (`$HERMES_MANAGED_DIR/config.yaml` albo `/etc/hermes/config.yaml`, liczą się jej klucze). Odmową
-kończą się też: zgody w nawiasach (`approvals: {mode: off}`), kotwice, aliasy, tagi, scalanie (`<<`), klucze
-złożone, powtórzone i w cudzysłowie, drugi dokument, tabulatory i znaki sterujące, `${ZMIENNA}` i wartości na kilka
-wierszy w zgodach, `HERMES_YOLO_MODE` w otoczeniu (`--yolo`) i tryb inny niż bounded. Nadzór `serve` sprawdza config
-co 0,5 s, więc „zawsze” w trakcie sesji (Hermes dopisuje wtedy klucz `cua:*`) kończy ręce.
-
-### Rozmowa: co bramka przepuszcza
-
-| Co | Zasada |
-|---|---|
-| narzędzia | tylko 20 narzędzi rąk (patrzenie, klik, pisanie, klawisze, przewijanie, przeciąganie, `set_value`, `launch_app`, okno na wierzch); bez pełnego ekranu, skryptów, schowka, zamykania programów, nagrywania, przeglądarki CDP i historii |
-| `launch_app` | tylko aplikacja ze zgody: nazwa albo program ze zgody, a ścieżka (`path`, `launch_path` i nazwa, która wygląda na ścieżkę) dokładnie ta ze zgody (Windows bez wielkości liter, Linux dokładnie; na macOS tylko bundle id ze zgody); bez dodatkowych argumentów, adresy tylko http(s) |
-| `set_config` | tylko `max_image_dimension` 1456 (`key`, `value`, `session`), bez innych kluczy obok |
-| klawisze | jeden klawisz naraz; bez schowka (Ctrl/Cmd+C, V, X, Shift+Insert, Ctrl+Insert, Shift+Delete, środkowy przycisk na Linuksie), zrzutu ekranu (PrintScreen, Cmd+Shift+3–6) i skrótów systemu: Win/Super, Alt+Tab, Alt+Esc, Alt+Spacja, Alt+F<n> (Alt+F4 zamyka program), Ctrl+Esc, Ctrl+Alt+Del, Tab, T, L, D, strzałki i F<n>, Ctrl+Q; na macOS Cmd+Spacja, Cmd+Tab, Cmd+Q, Cmd+Option+Esc, D, H, Q, Ctrl+Cmd+Q i F, Ctrl+Spacja, Ctrl+strzałki, Ctrl+F1–F8, Fn+litera. Modyfikatory w każdej nazwie (Control_L, lwin, option, menu) i jako jeden napis („ctrl+v”) |
-| `type_text`, `set_value` | napis; w `type_text` bez Entera, Tab i znaków sterujących (Enter idzie tylko przez `press_key`, który zatwierdzasz osobno, bo może wysłać formularz logowania, płatności albo wiadomość; w `set_value` nowe linie wolno); bez kluczy, tokenów i numerów kart; bez adresów `javascript:` i `vbscript:` (także ze spacją, w pełnej szerokości i ze znakami niewidocznymi), `file:`, `data:`, `about:`, `chrome:`, `view-source:`, `shell:`, `ms-…:` i podobnych, bez innego schematu niż http(s) na początku tekstu i bez ścieżek dysku albo sieci |
-| elementy okna | na ostatnim `get_window_state` tej rozmowy (ostrzej niż Komputer Jarva, bo to Twój ekran i bez zgód z kart): pisanie (także znak po znaku i Enter) w polu hasła, karty, PIN-u, kodu BLIK albo 2FA, klik, Enter i spacja na przycisku płatności, zakupu, logowania, wysyłki albo publikacji oraz CAPTCHA to `wymaga_czlowieka`; element spoza migawki to `nieznany_cel`; w oknie z polem hasła po Tab pisanie dopiero po kliknięciu pola |
-| odpowiedzi | sekrety (klucze, tokeny, karty, wartości pól haseł) w tekście i w kluczach ukryte; bez zmian zostają tylko obrazy (część `image` i cały napis będący obrazem PNG, JPEG, GIF albo WebP w base64) |
-
-Odmowa wraca do agenta jako wynik narzędzia (`isError` i `structuredContent`: code, rule, decision, next_step), jak
-w Komputerze (§6). Dziennik `<stan>/rece/dziennik.jsonl` ma decyzje, kody i reguły bez treści (bez wpisywanego
-tekstu, napisów z ekranu i adresów).
-
-### Ryzyka resztkowe
-
-- **„Na sesję” w pytaniu Hermesa.** Hermes pyta o rodzaj działania (`cua:<akcja>:<tryb>`) i daje odpowiedź „raz”,
-  „na sesję” albo „zawsze”. „Zawsze” zapisuje klucz w configu i kończy ręce, ale „na sesję” Hermes trzyma w pamięci
-  procesu: do końca tej rozmowy kolejne działania tego rodzaju przechodzą bez pytania (twarde zasady bramki dalej
-  działają). Na swoim ekranie odpowiadaj „raz”.
-- Klik w punkt (współrzędne) bramka przepuszcza bez sprawdzania elementu: ocenia go tylko Twoje zatwierdzenie.
-- Okna plików aplikacji ze zgody (Otwórz, Zapisz jako) należą do tej aplikacji: agent może w nich chodzić po
-  folderach (ścieżek dysku nie wpisze), a każdy krok zatwierdzasz.
-- Zrzuty ekranu nie są zamazywane (jak w Komputerze, §8).
-- Klucz zgody (`<stan>/rece.klucz`) może przeczytać każdy proces właściciela, także agent z terminalem w trybie
-  pełnym: to kontrola, nie izolacja (docs/NATYWNIE.md, sekcja d). Sam profil rąk nie ma terminala ani plików.
-- macOS: Hermes f97608f uruchamia demona bounded tylko z `CuaDriver.app`, którego ścieżka niesie polecenie
-  sterownika, więc `serve` przez bramkę wymaga tam zmiany po stronie Hermesa.
-
-## 10. Przeglądarka agentów floty
+## 9. Przeglądarka agentów floty
 
 Agenci z toolsetem `browser` (każdy specjalista z przeglądarką, Jarvo w `cli`) pracują w przeglądarce Hermesa
 (`browser_exec`, na Google Chrome z systemu z trwałym katalogiem profilu `<HERMES_HOME>/przegladarka/profil`), nie na
@@ -757,11 +631,11 @@ Komputerze Jarva. Wtyczka `jarvo-przegladarka` (`komputer/przegladarka_plugin`, 
   (`action="fill"`) z uchwytem z wyniku. Zasada dla agentów stoi w kontrakcie zlecenia
   (`shared/protocol/kontrakt-zlecenia.md`, punkty 16 i 24).
 
-## 11. Źródła
+## 10. Źródła
 
 | Źródło | Licencja | Stan |
 |---|---|---|
-| `cua-driver` (trycua/cua, `cua-driver-rs`) | MIT | 0.21.0 w obrazie `jarvo-komputer` (K1): przegląd, próba w kontenerze, sumy SHA-256 dla amd64 i arm64 w `vendor/zrodla.yaml` (architekturę wybiera `dpkg --print-architecture` obrazu bazowego, nie `TARGETARCH`, który bez BuildKit jest pusty); 0.21.0, bo z nią działa przypięty Hermes (nowsze zmieniają argumenty kliknięcia); telemetrię i sprawdzanie aktualizacji wyłączają zmienne, pliki konfiguracji i bramka. 0.38.0 dla rąk (K6, §9): wpis w `vendor/natywne.yaml` (pobiera go `jarvo komputer rece on`, z sumą archiwum), sumy samego programu dla 5 platform i podpisujący (Authenticode „Cua AI, Inc.”, Developer ID zespołu YCK386LBJ7) w `komputer/rece/__init__.py`, sprawdzane przed każdym uruchomieniem; przegląd w `vendor/zrodla.yaml` i docs/SOURCES.md |
+| `cua-driver` (trycua/cua, `cua-driver-rs`) | MIT | 0.21.0 w obrazie `jarvo-komputer` (K1): przegląd, próba w kontenerze, sumy SHA-256 dla amd64 i arm64 w `vendor/zrodla.yaml` (architekturę wybiera `dpkg --print-architecture` obrazu bazowego, nie `TARGETARCH`, który bez BuildKit jest pusty); 0.21.0, bo z nią działa przypięty Hermes (nowsze zmieniają argumenty kliknięcia); telemetrię i sprawdzanie aktualizacji wyłączają zmienne, pliki konfiguracji i bramka |
 | Codex Computer Use (OpenAI) | zamknięte | tylko wzorce zachowania z materiałów publicznych; kodu nie bierzemy |
 | Pakiety Debiana w obrazie (TigerVNC, xfwm4, Chromium, D-Bus, AT-SPI, `python3-gi` z `gir1.2-atspi-2.0`, iptables) | GPL-2.0, BSD, LGPL i inne | `docs/SOURCES.md`, tabela komponentów obrazu `jarvo-komputer` |
 | LCU (amontlabs/lcu) | MIT | odrzucone (uruchamia zamknięty program OpenAI); wzorce: zgoda na aplikację, dziennik bez treści, sprzątanie po turze |

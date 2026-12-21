@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-/* Test aplikacji Jarvo na żywo w przeglądarce (docs/HQ.md §2c, etap 2: §2e). Uruchamia go scripts/jarvo-e2e.sh
-   w kontenerze jarvo-hermes jako hermes; sam: node tests/live/jarvo_e2e.cjs etap1 (z JARVO_E2E_DIR, JARVO_E2E_INBOX)
-   albo etap2 / etap3 (profile testowe, atrapa modelu i JARVO_E2E_ATRAPA_DZIENNIK przygotowuje jarvo-e2e.sh).
+/* Test aplikacji Jarvo na żywo w przeglądarce (docs/HQ.md §2c, etap 2: §2e):
+   node tests/live/jarvo_e2e.cjs etap1 (z JARVO_E2E_DIR, JARVO_E2E_INBOX)
+   albo etap2 / etap3 (wymaga profili testowych, atrapy modelu i JARVO_E2E_ATRAPA_DZIENNIK).
    Etap 3 (aplikacja, docs/HQ.md „Aplikacja”): powłoka, jeden strumień, lista i wątek na żywo, szuflada, klawiatura.
 
-   Przeglądarka: playwright-core z /opt/jarvo/node/node_modules i /usr/local/bin/chromium. Logowanie loginem
-   i hasłem dashboardu z env kontenera (HERMES_DASHBOARD_BASIC_AUTH_*); hasła i ciasteczek nigdy nie wypisujemy.
+   Logowanie loginem i hasłem dashboardu ze zmiennych środowiskowych (HERMES_DASHBOARD_BASIC_AUTH_*); hasła
+   i ciasteczek nigdy nie wypisujemy.
    Wynik: raport JSON na stdout, kod 1 przy pierwszym nieudanym punkcie i dalej (punkty są niezależne, ile się da).
-   Zrzuty ekranu nieudanych punktów: $JARVO_E2E_DIR (jarvo-e2e.sh kasuje katalog po udanym przebiegu). */
+   Zrzuty ekranu nieudanych punktów: $JARVO_E2E_DIR. */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -18,11 +18,25 @@ const { chromium } = require("playwright-core");
 const ETAP = process.argv[2] || "etap1";
 const BASE = (process.env.JARVO_E2E_URL || "http://localhost:9119").replace(/\/+$/, "");
 const DIR = process.env.JARVO_E2E_DIR || fs.mkdtempSync("/tmp/jarvo-e2e-");
-const INBOX = process.env.JARVO_E2E_INBOX || "";                       // fiksturki w inbox (sprząta jarvo-e2e.sh)
+const INBOX = process.env.JARVO_E2E_INBOX || "";                       // fiksturki w inbox
 const STRONA = (process.env.JARVO_E2E_STRONA || "http://localhost:9188").replace(/\/+$/, "");   // zwykła strona tej samej witryny
 const PODGLAD = process.env.JARVO_E2E_PODGLAD || "http://localhost:9120";                      // serwer podglądu „▶ Odpal”
-const KNOWLEDGE = process.env.JARVO_KNOWLEDGE_DIR || "/opt/data/jarvo/knowledge";
 const REPO = path.resolve(__dirname, "..", "..");
+let _daneCache = null;
+function katalogDanych() {
+  const hh = process.env.JARVO_E2E_HERMES_HOME || process.env.HERMES_HOME;
+  if (hh) return path.resolve(hh);
+  if (!_daneCache) {
+    _daneCache = execFileSync("python3", ["-c",
+      "import sys; sys.path.insert(0, sys.argv[1]); from jarvo import sciezki; print(sciezki.uklad().dane)", REPO],
+      { encoding: "utf8" }).trim();
+  }
+  return _daneCache;
+}
+function katalogWtyczki() {
+  return process.env.JARVO_E2E_WTYCZKA || path.join(katalogDanych(), "plugins", "jarvo-hq", "dashboard");
+}
+const KNOWLEDGE = process.env.JARVO_KNOWLEDGE_DIR || path.join(katalogDanych(), "jarvo", "knowledge");
 const PRZEGLADARKA = process.env.JARVO_E2E_CHROMIUM || "/usr/local/bin/chromium";
 const USER = process.env.HERMES_DASHBOARD_BASIC_AUTH_USERNAME || "";
 const PASS = process.env.HERMES_DASHBOARD_BASIC_AUTH_PASSWORD || "";
@@ -94,7 +108,7 @@ async function zaloguj(page) {
   await Promise.all([czekajNa(page, "/jarvo", 20000), page.click(`${form} button[type=submit]`)]);
 }
 
-// strony prób w katalogu inbox (serwer podglądu :9120 z linkiem z tokenem i zwykły serwer :9188 jarvo-e2e.sh)
+// strony prób w katalogu inbox (serwer podglądu :9120 z linkiem z tokenem i zwykły serwer :9188)
 function fiksturki() {
   if (!INBOX) return;
   fs.mkdirSync(INBOX, { recursive: true });
@@ -445,7 +459,7 @@ async function etap1(browser) {
     const loader = sesje.find((w) => /\/dashboard-plugins\/jarvo-hq\/dist\/index\.js/.test(w.url));
     musi(loader, `/sessions nie pobrało loadera: ${JSON.stringify(sesje.map((w) => w.url))}`);
     const dlugosc = Number(loader.naglowki && loader.naglowki["content-length"]) ||
-      fs.statSync("/opt/data/plugins/jarvo-hq/dashboard/dist/index.js").size;
+      fs.statSync(path.join(katalogWtyczki(), "dist", "index.js")).size;
     musi(dlugosc <= 4096, `loader ${dlugosc} B > 4096 B`);
     musi(!sesje.some((w) => /\/zasoby\/|style\.css/.test(w.url)), `/sessions pobrało pakiet: ${sesje.map((w) => w.url)}`);
     log = new Map();
@@ -518,16 +532,16 @@ async function etap1(browser) {
 
 // ------------------------------------------------------------------------------------------------ etap 2
 /* Silnik rozmów (docs/HQ.md §2e, punkty 1–15 etapu 2): API z zalogowanej strony (page.evaluate(fetch)), zdarzenia
-   ze strumienia SSE zbierane w stronie, sprawdzenia po stronie kontenera przez tests/live/jarvo_e2e_etap2.py
+   ze strumienia SSE zbierane w stronie, sprawdzenia po stronie instalacji przez tests/live/jarvo_e2e_etap2.py
    (state.db, surowa brama profilu testowego, kanban, import, czytnik) i dziennik atrapy modelu
    ($JARVO_E2E_ATRAPA_DZIENNIK: każde ciało zapytania do „modelu” jako linia JSON). Profile test-e2e-a/b/j, atrapę
-   i agenci.json zakłada i sprząta scripts/jarvo-e2e.sh; wątki [E2E] test usuwa sam na końcu. */
+   i agenci.json przygotowuje otoczenie testu; wątki [E2E] test usuwa sam na końcu. */
 
 const P = "/api/plugins/jarvo-hq";
 const POMOC = path.join(REPO, "tests", "live", "jarvo_e2e_etap2.py");
 const DZIENNIK = process.env.JARVO_E2E_ATRAPA_DZIENNIK || "";
 const A = "test-e2e-a", B = "test-e2e-b", J = "test-e2e-j";
-const DZIENNIK_HQ = process.env.JARVO_E2E_DZIENNIK_HQ || "/opt/data/logs/jarvo-hq.log";
+const DZIENNIK_HQ = process.env.JARVO_E2E_DZIENNIK_HQ || path.join(katalogDanych(), "logs", "jarvo-hq.log");
 const spij = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const los = () => Math.random().toString(36).slice(2, 8);
 const KONTYNUACJA = /^Poprzednia tura nie dokończyła się \(.+\)\. Odpowiedz jeszcze raz na moją ostatnią wiadomość\.$/;
@@ -705,7 +719,7 @@ async function strona(ctx) {
 async function etap2(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "pl-PL" });
   aktywna = null;                                           // strona robocza to JSON /health: zrzuty nic nie dają
-  musi(DZIENNIK, "brak JARVO_E2E_ATRAPA_DZIENNIK (uruchom przez scripts/jarvo-e2e.sh etap2)");
+  musi(DZIENNIK, "brak JARVO_E2E_ATRAPA_DZIENNIK (ustaw zmienną ze ścieżką dziennika atrapy modelu)");
   const logowanie = await ctx.newPage();
   await zaloguj(logowanie);
   await logowanie.close();
@@ -835,7 +849,7 @@ async function etap2(browser) {
     musi(/^Walidacja: 0 błędów/.test(linia), `validate.py: ${linia}`);
     const hub = fs.readFileSync(path.join(KNOWLEDGE, "agenci", "jarvo-web", "_hub-web.md"), "utf8");
     musi(/uchwyt: @web\b/.test(hub), "hub Weba bez „uchwyt: @web”");
-    const flota = JSON.parse(fs.readFileSync("/opt/data/plugins/jarvo-hq/dashboard/fleet.json", "utf8")).agents;
+    const flota = JSON.parse(fs.readFileSync(path.join(katalogWtyczki(), "fleet.json"), "utf8")).agents;
     const bez = flota.filter((a) => !a.handle).map((a) => a.name);
     musi(bez.length === 0, `agenci bez uchwytu w fleet.json wtyczki: ${bez}`);
     return { validate: linia, uchwyty: flota.map((a) => `@${a.handle}`) };
@@ -1125,7 +1139,7 @@ async function etap2(browser) {
   });
 
   // ---------------------------------------------------------------------------------------------- 5
-  await krok("5", "restart dashboardu (s6-svc -d, -u) w trakcie [wolno:30] z otwartym strumieniem; kolejka rusza bez otwartej karty", async () => {
+  await krok("5", "restart dashboardu (jarvo serwis --restart panel) w trakcie [wolno:30] z otwartym strumieniem; kolejka rusza bez otwartej karty", async () => {
     const T5 = await nowyWatek("restart dashboardu");
     const z1 = zn("restart"), z2 = zn("porestarcie");
     const p1 = (await wyslij(T5, `@teste2ea [wolno:30] ${z1}`)).przebiegi[0].id;
@@ -1134,14 +1148,13 @@ async function etap2(browser) {
     const pidPrzed = (await zdrowie()).pid;
     const strumienie = (await zdrowie()).strumien.polaczenia;
     const ciastka = (await ctx.cookies(BASE)).map((c) => `${c.name}=${c.value}`).join("; ");
-    // zatrzymanie przy otwartym strumieniu tej karty (uvicorn czeka na otwarte odpowiedzi: hak kończy strumienie)
+    // restart panelu przez nadzorcę przy otwartym strumieniu tej karty (uvicorn czeka na otwarte odpowiedzi: hak kończy strumienie)
     const t0 = Date.now();
-    execFileSync("/command/s6-svc", ["-wd", "-T", "40000", "-d", "/run/service/dashboard"], { timeout: 60000 });
-    const zatrzymanieMs = Date.now() - t0;
+    execFileSync("jarvo", ["serwis", "--restart", "panel"], { timeout: 60000 });
+    const restartZlecenieMs = Date.now() - t0;
     for (const p of ctx.pages()) await p.close();            // od teraz żadnej otwartej karty
     ROBOCZA = null;
     const t1 = Date.now();
-    execFileSync("/command/s6-svc", ["-u", "/run/service/dashboard"], { timeout: 10000 });
     let h = null, status = 0;
     while (Date.now() - t1 < 60000) {
       const r = await zadanie("GET", BASE + P + "/health", { naglowki: { Cookie: ciastka } }).catch(() => ({ status: 0 }));
@@ -1161,7 +1174,7 @@ async function etap2(browser) {
     const hp = await zdrowie();
     csrf0 = hp.csrf_odmowy;
     musi(hp.pid !== pidPrzed && hp.silnik === "ok", `po restarcie: pid ${hp.pid} (był ${pidPrzed}), silnik ${hp.silnik}`);
-    musi(healthMs < 30000, `/health po ${healthMs} ms (limit 30 s)`);
+    musi(healthMs < 60000, `/health po ${healthMs} ms (limit 60 s)`);
     let q1 = await przebieg(p1);
     const t3 = Date.now();
     while (!["gotowe", "blad", "przerwane", "zgubione", "zatrzymane"].includes(q1.stan) && Date.now() - t3 < 60000) {
@@ -1175,7 +1188,7 @@ async function etap2(browser) {
     const os = await api("GET", `/rozmowy/${T5}/os`);
     const odp = os.d.pozycje.filter((x) => x.rodzaj === "agent").map((x) => x.tekst);
     musi(odp.some((x) => x.includes(z1)) && odp.some((x) => x.includes(z2)), `odpowiedzi na osi: ${JSON.stringify(odp)}`);
-    return { zatrzymanie_ms: zatrzymanieMs, health_ms: healthMs, health_status: status, strumienie_przed: strumienie,
+    return { restart_zlecenie_ms: restartZlecenieMs, health_ms: healthMs, health_status: status, strumienie_przed: strumienie,
              pid: `${pidPrzed}→${hp.pid}`, kolejka_bez_karty_ms: kolejkaMs, pierwsza: { stan: q1.stan, odlaczony: q1.odlaczony },
              druga: q2.stan };
   });
@@ -1240,8 +1253,7 @@ async function etap2(browser) {
    wygaśnięciu sesji. 3b (punkty 10–13): kompozytor (Enter, Shift+Enter, szkic wątku), odpowiedź strumieniem, Markdown
    odpowiedzi i echo HTML/javascript: jako tekst, adresat na jedną wiadomość, „Odpowiedz: <agent>”, wzmianka w środku
    zdania, karta zgody (wybory z wydarzenia, odliczanie, Odmów, „Czas minął” i „Poproś ponownie”). Zrzut rozmowy z punktu 10 trafia do JARVO_E2E_DIR (po sukcesie usuwany), a z JARVO_E2E_ZRZUT=<plik.png>
-   także tam (do obejrzenia). Te same profile test-e2e-* i atrapa co etap 2 (zakłada i sprząta scripts/jarvo-e2e.sh
-   etap3); wątki [E2E] test usuwa sam. Zapytania samego testu niosą X-E2E-Test i nie liczą się do sprawdzeń aplikacji. */
+   także tam (do obejrzenia). Te same profile test-e2e-* i atrapa co etap 2; wątki [E2E] test usuwa sam. Zapytania samego testu niosą X-E2E-Test i nie liczą się do sprawdzeń aplikacji. */
 
 const STRUMIEN = /\/api\/plugins\/jarvo-hq\/strumien\?/;
 const PNG_MALY = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

@@ -48,14 +48,6 @@ impl UkladRdzen {
         sciezka_py(slf.py(), &uklad_z(slf.as_any())?.bin_floty())
     }
 
-    /// Katalog z poleceniem `jarvo` w PATH właściciela (Windows: jarvo.cmd; macOS i Linux: ~/.local/bin).
-    #[getter]
-    fn bin_wlasciciela<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
-        let py = slf.py();
-        let katalog = py_wynik(py, uklad_z(slf.as_any())?.bin_wlasciciela())?;
-        sciezka_py(py, &katalog)
-    }
-
     /// <root>/nakladka: miejsce nakładki prywatnej (klon prywatnego repo agentów), gdy nie ma JARVO_NAKLADKA.
     #[getter]
     fn nakladka_domyslna<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {

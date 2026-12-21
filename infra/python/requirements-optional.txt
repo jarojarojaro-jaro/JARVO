@@ -5,7 +5,7 @@
 #   docling → docling (PDF/DOCX→Markdown z modelami ML, ~1–2 GB)
 #   manim   → ManimGX (animacje matematyczne, ~0,3 GB): osobny venv na Pythonie 3.13, piny z sumami sha256
 #             w requirements-manimgx.txt, bez pakietów apt
-#   office  → LibreOffice z apt (XLSX/PPTX/DOC→PDF w to_pdf.py, ~0,5 GB), bez pakietu Pythona
+#   office  → LibreOffice z apt (XLSX/PPTX/DOC→PDF w konwertuj.py, ~0,5 GB), bez pakietu Pythona
 rembg[cpu,cli]==2.0.92
 auto-editor==29.3.1
 docling==2.142.1

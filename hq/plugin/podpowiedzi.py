@@ -40,7 +40,6 @@ GENERATOR = "n0-1"
 WAGI = {"kliknieta": (0.2, 0.0), "wyslana": (0.5, 0.0), "ukonczona": (0.3, 0.0), "nieudana": (0.0, 0.3),
         "odrzucona": (0.0, 1.0), "nigdy": (0.0, 2.0), "zignorowana": (0.0, 0.15), "pozniej": (0.0, 0.0),
         "pokazana": (0.0, 0.0)}
-REAKCJE_KLIENTA = ("pokazana", "kliknieta", "odrzucona", "nigdy")
 
 # klucz, agent, (tytuł, powód, tekst do pola) PL i EN; kolejność = kolejność przy remisie (mock V2: web, łowca, Jarvo)
 STARTERY = (

@@ -53,8 +53,6 @@ def test_manifest_hermes_przypiety_w_jednym_miejscu():
     b = "\n".join(natywne.bledy({"version": 1, "hermes": {"repo": "http://x", "commit": "f97608f", "dodatki": "all"},
                                  "narzedzia": {}}))
     assert "repo musi" in b and "pełnym SHA" in b and "brak tagu" in b and "dodatki to lista" in b
-    b = "\n".join(natywne.bledy({"version": 1, "hermes": dict(HERMES_OK, tag="v2099.1.1"), "narzedzia": {}}))
-    assert "różni się od obrazu VPS" in b
 
 
 def test_manifest_lapie_braki():

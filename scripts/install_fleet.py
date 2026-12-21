@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Instalacja albo aktualizacja floty z buildu: Python zamiast scripts/install-fleet.sh (docs/NATYWNIE.md: S07, S08,
+"""Instalacja albo aktualizacja floty z buildu (docs/NATYWNIE.md: S07, S08,
 K02, H05, H06, H14, H24, H27, W01, W02, W04).
 
     python install_fleet.py [--dane DIR] [--build DIR] [--repo DIR] [--sekrety DIR | --bez-sekretow]
-                            [--narzedzia DIR] [--hermes-python PY] [--natywnie] [--first-run] [--resume-cron]
+                            [--narzedzia DIR] [--hermes-python PY] [--first-run] [--resume-cron]
                             [--podsumowanie PLIK.json] [--czekaj-na-skarbiec S] [--ustawienia-profili PLIK.json]
 
-Wartości domyślne to kontener (/opt/data, /opt/jarvo/build, /opt/jarvo/secrets, <dane>/jarvo/narzedzia, profile
-z aliasem), więc tam skrypt robi te same kroki co install-fleet.sh (scripts/deploy.sh woła na razie install-fleet.sh).
-Natywnie woła go jarvo/flota.py Pythonem venvu Hermesa: ścieżki instalacji, `--natywnie` (profile bez --alias, bo
-alias zasłoniłby polecenie jarvo, H14; katalog <profil>/home dla terminal.home_mode: profile, H24; w kontenerze go
-nie zakładamy, bo zmieniłby HOME agentów) i `--bez-sekretow`, gdy sekrety są od razu w .env w <dane>.
+Wartości domyślne pochodzą z układu natywnego (`jarvo.sciezki.uklad()`): `<dane>`, `<build>`, `<program>/narzedzia-floty`.
+Profile instalujemy bez `--alias` (alias zasłoniłby polecenie `jarvo`, H14) i z katalogiem `<profil>/home`
+(`terminal.home_mode: profile`, H24). Wywołanie z `jarvo/flota.py` przekazuje te ścieżki jawnie Pythonem venvu Hermesa
+oraz `--bez-sekretow`, gdy sekrety leżą w `.env` w `<dane>`.
 
-Kroki (numeracja jak w install-fleet.sh):
-  1.  migracja TARS → Jarvo (scripts/migrate_jarvo.py container), profile usuniętych agentów (USUNIETE_PROFILE,
+Kroki:
+  1.  profile usuniętych agentów (USUNIETE_PROFILE,
       np. jarvo-operator po 2026-11-14) przeniesione do <dane>/profiles/.usuniete/<agent>-<RRRR-MM-DD> (nazwa z kropką:
       Hermes nie widzi jej jako profilu; dane zostają, nic nie kasujemy), katalogi floty, szablony wiedzy (INDEX.md
       misji, USER.md, brands/_szablon),
@@ -43,18 +42,18 @@ Kroki (numeracja jak w install-fleet.sh):
       enable`, a gdy Hermes jej nie zna (wtyczka samego panelu), enable_plugin.py,
   3d. skórka terminala, 3e. motywy panelu (install_themes.py), 3f. wspólne klucze (share_keys.py),
   4.  tablica kanban (`hermes kanban init` przy --first-run albo bez kanban.db), 5. rutyny Jarva (--resume-cron),
-  6.  restart: bez s6 i bez restartu (opcja --no-restart zostaje dla zgodności). Wynik mówi, czy restart jest
-      potrzebny (natywnie robi go nadzorca): brama, gdy zmieniło się coś, co czyta (config, profile, klucze,
+  6.  restart: ten skrypt nigdy nie restartuje usług (opcja --no-restart zostaje dla zgodności). Wynik mówi, czy restart
+      jest potrzebny (robi go nadzorca): brama, gdy zmieniło się coś, co czyta (config, profile, klucze,
       wtyczki bramy, tablica); panel, gdy odcisk wtyczek jarvo-hq i jarvo-wiedza różni się od zapisanego po
-      ostatnim restarcie panelu (<dane>/plugins/.odcisk-panelu, ten sam wzór co w install-fleet.sh; zapisuje go
-      ten, kto zrestartował panel: jarvo.flota.potwierdz_restart_panelu).
+      ostatnim restarcie panelu (<dane>/plugins/.odcisk-panelu; zapisuje go
+      jarvo.flota.potwierdz_restart_panelu).
 
 Polecenia Hermesa: `<python venvu Hermesa> -P -m hermes_cli.main -p default …` (albo `-p jarvo`) z HERMES_HOME =
 --dane, nigdy z domyślnym katalogiem Hermesa właściciela; `-p default` nie pozwala lepkiemu active_profile przenieść
 polecenia do innego profilu, a -P nie wpuszcza do sys.path katalogu bieżącego. Skrypty pomocnicze (S08) działają
 w tym procesie, więc skrypt uruchamiamy Pythonem Hermesa (share_keys czyta katalog zmiennych Hermesa); ich zapis
 YAML idzie na czas wywołania przez _zapis_yaml_lf (LF na każdym systemie, zapis tylko przy zmianie treści).
-wiedza.py i migrate_jarvo.py idą jako osobne procesy. Bez bash, sed, diff, cp i ln: filecmp, shutil, hashlib.
+wiedza.py idzie jako osobny proces. Bez bash, sed, diff, cp i ln: filecmp, shutil, hashlib.
 Każda linia logu (także wyjście Hermesa i ślad błędu) przechodzi przez maskowanie znanych sekretów z plików .env.
 Drugi przebieg niczego nie zmienia (sprawdzone na Windows 11 z Hermesem f97608f: 10 profili, puste `zmiany`, bez
 restartu), poza historią skarbca (LOG.md, git, indeks wiedza.db) i znacznikami czasu, które Hermes stawia przy każdym
@@ -90,7 +89,7 @@ if str(SKRYPTY) not in sys.path:
     sys.path.insert(0, str(SKRYPTY))                # pomocnicy (merge_env, share_keys…) i fleetlib
 if str(SKRYPTY.parent) not in sys.path:
     sys.path.append(str(SKRYPTY.parent))            # pakiet jarvo (zapis atomowy, chron) na końcu: niczego nie zasłoni
-from jarvo import przenosne  # noqa: E402
+from jarvo import przenosne, sciezki  # noqa: E402
 
 WINDOWS = os.name == "nt"
 ORKIESTRATOR = "jarvo"
@@ -298,7 +297,7 @@ def _odcisk(dane: object) -> str:
 
 
 def odcisk_wtyczek_panelu(dane: Path) -> str:
-    """Odcisk jarvo-hq i jarvo-wiedza w <dane>/plugins, ten sam wzór co w install-fleet.sh: sha256 z linii
+    """Odcisk jarvo-hq i jarvo-wiedza w <dane>/plugins: sha256 z linii
     `sha256sum` (posortowane ścieżki od <dane>/plugins, bez __pycache__), pierwsze 16 znaków. Brak wtyczek = ""."""
     linie = []
     for nazwa in PANEL:
@@ -454,10 +453,11 @@ class Flota:
         self.dane = Path(a.dane).absolute()
         self.build = Path(a.build).absolute()
         self.repo = Path(a.repo).absolute()
-        self.sekrety = None if a.bez_sekretow else Path(a.sekrety)
-        self.narzedzia = Path(a.narzedzia).absolute() if a.narzedzia else self.dane / "jarvo" / "narzedzia"
+        self.sekrety = None if (a.bez_sekretow or not a.sekrety) else Path(a.sekrety)
+        self.narzedzia = (Path(a.narzedzia).absolute() if a.narzedzia
+                          else sciezki.uklad().program / "narzedzia-floty")
         self.hermes_python = str(a.hermes_python or sys.executable)
-        self.pierwsza, self.wznow, self.natywnie = a.first_run, a.resume_cron, a.natywnie
+        self.pierwsza, self.wznow = a.first_run, a.resume_cron
         self.czekaj_skarbiec = float(a.czekaj_na_skarbiec)
         self.plik_ustawien = Path(a.ustawienia_profili) if getattr(a, "ustawienia_profili", None) else None
         self._ustawienia: dict | None = None
@@ -612,7 +612,6 @@ class Flota:
         self.sprawdz()
         for plik in [self.dane / ".env", *sorted((self.dane / "profiles").glob("*/.env"))]:
             self.log.z_pliku(plik)
-        self.migracja()
         self.usun_stare_profile()
         self.katalogi()
         self.profil_hosta()
@@ -638,12 +637,11 @@ class Flota:
             try:                                       # os.listdir, nie glob: glob nieczytelny katalog przemilcza
                 pliki = [self.sekrety / n for n in sorted(os.listdir(self.sekrety)) if n.endswith(".env")]
             except PermissionError:
-                raise BladFloty(f"{self.sekrety} jest nieczytelny dla tego użytkownika. Na hoście: sudo chgrp -R "
-                                "10000 /srv/jarvo/secrets && sudo chmod 2750 /srv/jarvo/secrets && sudo chmod 640 "
-                                "/srv/jarvo/secrets/*.env") from None
+                raise BladFloty(f"{self.sekrety} jest nieczytelny dla tego użytkownika (sprawdź uprawnienia katalogu "
+                                "i plików .env).") from None
             for f in pliki:
                 if not os.access(f, os.R_OK):
-                    raise BladFloty(f"{f} nieczytelny (uprawnienia): sudo chgrp 10000 {f} && sudo chmod 640 {f}")
+                    raise BladFloty(f"{f} nieczytelny (sprawdź uprawnienia pliku).")
         if os.path.dirname(self.hermes_python) and not Path(self.hermes_python).is_file():
             raise BladFloty(f"Brak Pythona Hermesa {self.hermes_python} (opcja --hermes-python).")
         try:
@@ -653,20 +651,6 @@ class Flota:
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BladFloty(f"{build_json}: nie rozumiem listy agentów ({e}); zbuduj flotę ponownie.") from None
         self.dane.mkdir(parents=True, exist_ok=True)
-
-    def launcher_hermesa(self) -> str:
-        """Polecenie `hermes` venvu Hermesa (migrate_jarvo.py przyjmuje jeden program): obok jego Pythona
-        (Scripts\\hermes.exe, bin/hermes), a bez niego goła nazwa jak w install-fleet.sh."""
-        return shutil.which("hermes", path=str(Path(self.hermes_python).parent)) or "hermes"
-
-    def migracja(self) -> None:
-        """Dane i profile sprzed zmiany nazwy (TARS → Jarvo); sesje i pamięć przechodzą z profilem."""
-        kod, linie = self.uruchom([sys.executable, SKRYPTY / "migrate_jarvo.py", "container", "--data", self.dane,
-                                   "--hermes", self.launcher_hermesa()], wciecie="  ")
-        if kod:
-            self.uwaga("migracja Jarvo z ostrzeżeniami (patrz wyżej)")
-        elif linie:
-            self.zmiana("migracja TARS → Jarvo")
 
     def usun_stare_profile(self) -> None:
         """Profil agenta usuniętego z floty (USUNIETE_PROFILE) przenosimy do <dane>/profiles/.usuniete/<agent>-<data>
@@ -827,7 +811,7 @@ class Flota:
                 raise BladFloty(f"hermes profile update {agent}: kod {kod} (wyjście wyżej)")
         else:
             self.krok(f"Instalacja profilu {agent}")
-            dodatki = [] if self.natywnie else ["--alias"]
+            dodatki = []
             if home.is_dir():
                 # np. katalog założony przez `hermes -p <agent> config set` przed flotą: --force zostawia dane profilu
                 self.log(f"  ! {home} nie ma distribution.yaml: instaluję z --force (sesje, pamięć i .env zostają)")
@@ -845,8 +829,7 @@ class Flota:
                 self.pomocnik("merge_env", [plik, home / ".env"])
             else:
                 self.log(f"  ! brak {plik} (agent nie ma klucza OpenRouter)")
-        if self.natywnie:
-            (home / "home").mkdir(parents=True, exist_ok=True)   # terminal.home_mode: profile (H24)
+        (home / "home").mkdir(parents=True, exist_ok=True)   # terminal.home_mode: profile (H24)
         zasiej_pamiec(home)
         self.ustaw_klucze_profilu(agent, home / "config.yaml")
         self.odswiez_prompty(agent, home, soul)
@@ -921,7 +904,7 @@ class Flota:
     def klucze_api(self) -> None:
         """API_SERVER_KEY: multipleksowana brama obsługuje /p/<profil>/ tylko z własnym kluczem profilu (z niego
         korzysta Jarvo HQ), a serwer API hosta bez klucza nie wstaje. Brakujące generujemy, istniejących nie ruszamy;
-        klucz hosta z otoczenia procesu (operator kontenera) ma pierwszeństwo, jak w obrazie Hermesa."""
+        klucz hosta z otoczenia procesu ma pierwszeństwo."""
         self.krok("Klucze API")
         for nazwa, home in [("host", self.dane), *((a, self.profil(a)) for a in self.agenci)]:
             plik = home / ".env"
@@ -960,7 +943,7 @@ class Flota:
 
     def impeccable(self) -> None:
         """impeccable (detektor „znaków AI” w projektach): program w wersji z VERSION skilla, raz, do trwałego katalogu
-        narzędzi floty. Ścieżka w .env idzie za instalacją (kontener: <dane>/jarvo/narzedzia/impeccable). Pobiera go
+        narzędzi floty. Ścieżka w .env idzie za instalacją (domyślnie <program>/narzedzia-floty/impeccable). Pobiera go
         launcher `sh` skilla; na Windows zrobi to agent przy pierwszym użyciu (Git Bash)."""
         dom = self.narzedzia / "impeccable"
         powiedziane = False
@@ -1171,25 +1154,23 @@ class Flota:
 
 
 def parser() -> argparse.ArgumentParser:
+    u = sciezki.uklad()
     ap = argparse.ArgumentParser(description="Instalacja albo aktualizacja floty Jarva z buildu "
                                              "(docs/NATYWNIE.md S07).")
-    ap.add_argument("--dane", default="/opt/data", help="HERMES_HOME instalacji (kontener: /opt/data)")
-    ap.add_argument("--build", default="/opt/jarvo/build", help="wynik scripts/build.py (kontener: /opt/jarvo/build)")
+    ap.add_argument("--dane", default=str(u.dane), help="HERMES_HOME instalacji (domyślnie układ natywny)")
+    ap.add_argument("--build", default=str(u.build), help="wynik scripts/build.py (domyślnie układ natywny)")
     ap.add_argument("--repo", default=str(SKRYPTY.parent), help="kod Jarva (domyślnie repo tego skryptu)")
-    ap.add_argument("--sekrety", default="/opt/jarvo/secrets", help="host.env i <agent>.env (kontener)")
+    ap.add_argument("--sekrety", default=None, help="opcjonalny katalog sekretów (host.env i <agent>.env)")
     ap.add_argument("--bez-sekretow", action="store_true", help="bez katalogu sekretów (natywnie są w .env w <dane>)")
-    ap.add_argument("--narzedzia", default=None,
-                    help="narzędzia floty instalowane w locie (kontener <dane>/jarvo/narzedzia, natywnie "
-                         "<program>/narzedzia-floty)")
+    ap.add_argument("--narzedzia", default=str(u.program / "narzedzia-floty"),
+                    help="narzędzia floty instalowane w locie (domyślnie <program>/narzedzia-floty)")
     ap.add_argument("--hermes-python", default=None,
                     help="Python venvu Hermesa (domyślnie ten, który uruchamia skrypt)")
-    ap.add_argument("--natywnie", action="store_true",
-                    help="układ natywny: profile bez --alias (H14), katalog <profil>/home (H24)")
     ap.add_argument("--first-run", action="store_true",
                     help="pierwsza instalacja: model floty w hoście, tablica kanban")
-    ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva (po teście Telegrama)")
+    ap.add_argument("--resume-cron", action="store_true", help="wznawia rutyny Jarva")
     ap.add_argument("--no-restart", action="store_true",
-                    help="zgodność z install-fleet.sh: ten skrypt nigdy nie restartuje (mówi, czy trzeba)")
+                    help="opcja zgodności: ten skrypt nigdy nie restartuje (mówi, czy trzeba)")
     ap.add_argument("--podsumowanie", default=None, help="plik JSON z wynikiem (agenci, wtyczki, czy restart)")
     ap.add_argument("--czekaj-na-skarbiec", type=float, default=300.0,
                     help="ile sekund czekać na koniec kompilacji skarbca przed zasiewem")

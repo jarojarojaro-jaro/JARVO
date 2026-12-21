@@ -34,8 +34,8 @@ na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `win
 
 `zapewnij` wołają: bootstrap (`jarvo/bootstrap/install.sh`, `install.ps1`) na nowym kodzie przed instalatorem,
 `jarvo update` na kodzie nowej wersji przed jej instalatorem (błąd = koniec bez przełączenia), `jarvo/start.py`, gdy
-modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji), `scripts/deploy.sh` serwera
-z Dockerem (moduł dla Linuksa kontenera) i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
+modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji),
+i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
 
 ## Kontrole
 

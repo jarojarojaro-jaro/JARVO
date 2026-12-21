@@ -17,13 +17,13 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              więc tura terminala ma ten sam mózg co skrzynka (`wiedza przed-tura` → ukryty `<memory-context>`,
              `wiedza po-turze` w tle, kanał `terminal`)
   skrzynka   jeden proces `omp … --mode rpc --no-ui` (omp://rpc.md) jak sesja terminala: wiadomości z `nowe/`
-             (Telegram, panel, skrypty) partiami po 6 na jedno miejsce odpowiedzi → tura (`prompt`); wiadomość
-             panelu z `steer` (omp_sesje.dopisz) i wiadomość z Telegrama w trakcie tury idą do niej jako `steer`
+             (panel, skrypty) partiami po 6 na jedno miejsce odpowiedzi → tura (`prompt`); wiadomość
+             panelu z `steer` (omp_sesje.dopisz) i dopiski w trakcie tury idą do niej jako `steer`
              (niedostarczony steer wraca z kolejki omp i rusza jako następna tura); komendy panelu z `komendy/`
              (compact); licznik zużycia (`get_session_stats`) do `licznik.json` po każdej odpowiedzi modelu.
              Strumień tury do `tura/<tura>.jsonl` (tekst, myśli, krok z jednolinijkowym opisem, ostatnie 1500 znaków
              wyjścia kroku, wszystko po redakcji sekretów; panel pokazuje pracę na żywo jak terminal), odpowiedź =
-             teksty po ostatnim narzędziu, do Telegrama (`jarvo telegram wyslij`); wiadomość oddana w trakcie tury
+             teksty po ostatnim narzędziu; wiadomość oddana w trakcie tury
              poleceniem `jarvo oddaj` (wywołanie bash; także tekst z `[[oddaj]]`) idzie do właściciela od razu
              i nie wraca w odpowiedzi końcowej, wiadomości do
              `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
@@ -37,10 +37,10 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              blok `<memory-context>` (notatki z bazy sesji, linki od właściciela) między wstępem a wiadomościami tury
              i dopisku, po udanej turze sprawdzenie linków, wektory zmienionych notatek i graf Mózgu.
 
-Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości czekają, po 2 min jedno powiadomienie
-w wątku wpisu; `panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
-`--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, z Telegrama
-`[Telegram · …]`; odpowiedź na wiadomość z panelu idzie do wątku Telegrama z 🖥, gdy wiadomość ma `lustro`.
+Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości czekają w kolejce.
+`panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
+`--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, starsze
+wiadomości bez `zrodlo` dostają `[Telegram · …]`.
 Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
 wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i robi je jeszcze raz.
 Sygnały: każdy sygnał dla omp sesji z naszego kodu idzie przez omp_sesje.sygnal, czyli najpierw linia `sygnał … dla
@@ -72,7 +72,6 @@ from .sciezki import Uklad
 
 _REPO = Path(__file__).resolve().parents[1]
 NA_RAZ = 6
-CZEKA_POWIADOM = 120
 BEZCZYNNA_S = 300.0          # proces RPC bez pracy (wpis bez `zamykaj_bezczynna_min`): potem koniec, sesja wolna
 PODAGENCI_RUCH_S = 600.0     # transkrypt podagenta zmieniony w tym czasie = podagent pracuje (długie narzędzie bez linii)
 PODAGENCI_SPRAWDZ_S = 60.0   # proces bez tury, a podagenci pracują: następne sprawdzenie po tylu sekundach
@@ -125,7 +124,7 @@ WZNOWIENIE_MODEL = (
     "Właściciel zmienił model sesji po limicie poprzedniego ({godz}). Sprawdź stan zadań w tle (GPU, "
     "podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.")
 # 29.11 właściciel dał kilka zadań naraz i dostał wszystko w jednej odpowiedzi po godzinie: skończona sprawa idzie
-# od razu (Telegram w tej chwili, panel jako osobna wiadomość), odpowiedź końcowa jej nie powtarza
+# od razu jako osobna wiadomość w panelu, odpowiedź końcowa jej nie powtarza
 ZNACZNIK_ODDAJ = "[[oddaj]]"
 
 
@@ -356,18 +355,6 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
             return any(e.name.endswith(".jsonl") and teraz - e.stat().st_mtime < PODAGENCI_RUCH_S for e in it)
     except OSError:
         return False
-
-
-def telegram(tekst: str, czat: str, watek: str) -> bool:
-    """`jarvo telegram wyslij` (token zna tylko to polecenie); bez czatu = dom Jarva. Kod 3 = Telegram wyłączony
-    (wiedza_cli.KOD_WYLACZONY): nic do wysłania, odpowiedź jest w panelu."""
-    gdzie = (["--czat", czat] if czat else []) + (["--watek", watek] if watek else [])
-    try:
-        r = subprocess.run([sys.executable, "-X", "utf8", "-m", "jarvo", "telegram", "wyslij", *gdzie], input=tekst,
-                           text=True, capture_output=True, cwd=_REPO, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return r.returncode in (0, 3)
 
 
 def polecenie(w, *reszta: str, tura: bool = False) -> list[str]:
@@ -689,19 +676,6 @@ def _jest(program: str) -> bool:
     return shutil.which(program) is not None
 
 
-def _lustro(wszystkie: list[tuple[Path, dict]]) -> tuple[bool, list[str]]:
-    """(same wiadomości z panelu, prośby z lustrem): lustro panelu (centrum D10) w temacie Telegrama to najpierw
-    „🖥 <prośba>” (jak lustro rozmówców Hermesa), potem odpowiedź; tura tylko z panelu bez lustra nie idzie do Telegrama."""
-    panel = all(m.get("zrodlo") in ("panel", "limit") for _, m in wszystkie)
-    prosby = [" ".join(str(m.get("tekst") or "").split()) for _, m in wszystkie
-              if m.get("zrodlo") == "panel" and m.get("lustro")]
-    return panel, prosby
-
-
-def _tekst_prosb(prosby: list[str]) -> str:
-    return "🖥 " + "\n\n".join(p if len(p) <= 300 else p[:299].rstrip() + "…" for p in prosby if p)
-
-
 # ---------------------------------------------------------------- proces RPC
 
 class Rpc:
@@ -849,8 +823,6 @@ class Tura:
         self.blad_modelu = ""                     # errorMessage odpowiedzi modelu (np. 429 limitu konta)
         self.oddane: list[str] = []                # teksty z [[oddaj]]: wysłane w trakcie tury, poza odpowiedzią końcową
         self.od_dopisku = 0
-        self.wysylka: threading.Thread | None = None   # ostatnia wysyłka oddanego tekstu (kolejność, koniec tury czeka)
-        self.lustro = False                        # „🖥 prośba” poszła już do Telegrama (przy pierwszym oddanym tekście)
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
         self.sygnal_stop = None
         self.przerwanie: str | None = None         # omp skończył się w turze sygnałem, nie po Stopie: jakim i od kogo
@@ -1112,7 +1084,7 @@ class Tura:
             log(self.w, f"tura {self.id}: blok startowy po kompresji wysłany jako steer")
 
     def _zbierz_dopiski(self) -> None:
-        """Wiadomość z `steer` (panel: dopisz) albo z Telegrama, na to samo miejsce odpowiedzi co tura. Skrypty
+        """Wiadomość z `steer` (panel: dopisz) albo starsza wiadomość bez `zrodlo`, na to samo miejsce odpowiedzi co tura. Skrypty
         (czuwanie, turbo) i zwykłe wiadomości panelu czekają na własną turę. Tura, którą omp zaczął sam (wynik zadania
         w tle), bierze miejsce odpowiedzi z pierwszego dopisku (26.11: Kernel w takiej turze 1,5 h, wiadomość
         właściciela czekała w kolejce)."""
@@ -1196,14 +1168,8 @@ class Sesja:
     (`zamykaj_bezczynna_min`, inaczej BEZCZYNNA_S) albo prośby terminalu (`zwolnij`); bez procesu i bez pracy
     skrzynka kończy się i zwalnia blokadę."""
 
-    def __init__(self, w, wyslij=telegram):
-        def tg(tekst: str, czat: str, watek: str) -> bool:
-            ok = wyslij(tekst, czat, watek)
-            if ok is False:
-                log(w, f"Telegram: nie wysłałem wiadomości ({czat or 'dom Jarva'}, wątek {watek or '-'}), "
-                       f"początek: {' '.join(tekst.split())[:80]}")
-            return ok
-        self.w, self.tg = w, tg
+    def __init__(self, w):
+        self.w = w
         self.rpc: Rpc | None = None
         self.tura: Tura | None = None
         self.komendy: dict[str, dict] = {}         # id żądania RPC → komenda w toku
@@ -1567,7 +1533,7 @@ class Sesja:
 
     def na_limicie(self, t: Tura, wszystkie: list[tuple[Path, dict]], sekundy: int) -> None:
         """Tura padła na limicie konta: wiadomości zostają w nowe/ (bez znaku „włączony”), stan skrzynki `limit`,
-        jedna wiadomość do tematu; pętla czeka do odnowienia i wznawia pracę sama."""
+        pętla czeka do odnowienia i wznawia pracę sama."""
         w = self.w
         for p, m in wszystkie:
             if p.exists() and "wlaczony" in m:
@@ -1576,10 +1542,6 @@ class Sesja:
         rdzen.zapisz_stan(w, wznow_o=None, wznow_tura=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
                                                   "model": wybrany or self.model, "wybrany": wybrany})
         log(w, f"tura {t.id}: limit konta po {sekundy} s, wiadomości czekają do {godzina(t.limit_do)}")
-        gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
-        if gdzie:
-            self.tg(f"⏸ {w.nazwa}: limit konta modelu. Wracam sam o {godzina(t.limit_do)}, wiadomości czekają "
-                    "w skrzynce.", *gdzie)
 
     def _model_z_licznika(self) -> str:
         try:
@@ -1636,35 +1598,10 @@ class Sesja:
         return None
 
     def oddaj(self, t: Tura, tekst: str) -> None:
-        """Tekst z [[oddaj]] w trakcie tury: do Telegrama od razu (te same zasady lustra co odpowiedź końcowa, prośba
-        „🖥” raz na turę), w osobnym wątku po kolei, żeby strumień tury do panelu nie stał na wysyłce."""
-        w = self.w
-        gdzie = t.gdzie or getattr(self, "ostatnie_gdzie", None)
-        log(w, f"tura {t.id}: oddane w trakcie, {len(tekst)} znaków")
-        wszystkie = t.partia + [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
-        panel, prosby = _lustro(wszystkie)
-        if not gdzie or (wszystkie and panel and not prosby):
-            return
-        teksty = []
-        if any(prosby) and not t.lustro:
-            teksty.append(_tekst_prosb(prosby))
-            t.lustro = True
-        teksty.append(f"{w.nazwa}\n\n{tekst}")
-        poprzednia = t.wysylka
-
-        def wyslij() -> None:
-            if poprzednia is not None:
-                poprzednia.join()
-            for x in teksty:
-                self.tg(x, *gdzie)
-
-        t.wysylka = threading.Thread(target=wyslij, daemon=True, name="oddaj")
-        t.wysylka.start()
+        log(self.w, f"tura {t.id}: oddane w trakcie, {len(tekst)} znaków")
 
     def po_turze(self, t: Tura, ok: bool, sekundy: int) -> None:
         w = self.w
-        if t.wysylka is not None:                  # oddane w trakcie idą do Telegrama przed odpowiedzią końcową
-            t.wysylka.join(timeout=60)
         # czekające i niewysłane dopiski, które model przeniósł do zrobione/ w trakcie tury: z powrotem do kolejki
         odzyskaj_polkniete(w, t.pominiete | {n for n, d in t.dopiski.items() if d["stan"] not in ("wlaczony", "wyslany")})
         wlaczone = [(d["p"], d["m"]) for d in t.dopiski.values() if d["stan"] == "wlaczony"]
@@ -1679,15 +1616,10 @@ class Sesja:
             return
         if not wszystkie:
             log(w, f"tura {t.id} (omp ruszył sam): {'ok' if ok else 'błąd'} po {sekundy} s")
-            # wynik zadania w tle po odpowiedzi tury (podagent, Gemini): tam, gdzie poszła ostatnia odpowiedź
-            gdzie = getattr(self, "ostatnie_gdzie", None)
-            if ok and t.odpowiedz.strip() and gdzie:
-                self.tg(f"{w.nazwa}\n\n{t.odpowiedz}", *gdzie)
             return
-        gdzie = self.ostatnie_gdzie = t.gdzie
         if not ok and t.zatrzymana:
             # Stop właściciela to jego decyzja, nie błąd skrzynki: zrobione/ ze znakiem `zatrzymana` (panel:
-            # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez „tura nie wyszła” w Telegramie
+            # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez komunikatu błędu tury
             for p, m in wszystkie:
                 przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id, zatrzymana=t.id)
             log(w, f"tura {t.id}: zatrzymana przez właściciela (Stop w panelu) po {sekundy} s")
@@ -1703,33 +1635,21 @@ class Sesja:
                 rdzen.zapisz_stan(w, ostatni_blad=time.time())
                 log(w, f"tura {t.id}: przerwana po {sekundy} s ({t.przerwanie[:300]}); wiadomości wracają do kolejki "
                        f"(ponowienie, najwyżej {PRZERWANIA_PONOW}): {', '.join(p.name for p, _ in wracaja)}")
-                self.tg(f"⚠️ {w.nazwa}: tura przerwana w trakcie ({t.przerwanie[:160]}). Wiadomość wraca do kolejki, "
-                        "ponawiam ją raz.", *gdzie)
                 ponowione = {p for p, _ in wracaja}
                 wszystkie = [x for x in wszystkie if x[0] not in ponowione]
                 if not wszystkie:
                     return
         if not ok:
-            # wiadomości do bledy/ przed lustrem: stan skrzynki i panel mówią „koniec” od razu, Telegram to kanał boczny
             for p, m in wszystkie:
                 przenies(p, m, w.bledy, blad=t.blad[-2000:] or f"kod {t.kod}", kod=t.kod, tura=t.id)
             rdzen.zapisz_stan(w, ostatni_blad=time.time())
             log(w, f"tura {t.id}: błąd {t.kod} po {sekundy} s")
-            self.tg(f"⚠️ {w.nazwa}: tura nie wyszła ({t.blad[-200:] or f'kod {t.kod}'}). Wiadomości czekają "
-                    "w skrzynce (bledy/).", *gdzie)
             return
-        panel, prosby = _lustro(wszystkie)
-        # wiadomości do zrobione/ PRZED lustrem: dwa podprocesy Telegrama trwają ~1 s, a panel i stan rozmówcy liczą
-        # koniec tury od pustego nowe/ (28.11: Telegram miał odpowiedź, panel dalej „pracował”)
         for p, m in wszystkie:
             przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
         rdzen.zapisz_stan(w, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
         log(w, f"tura {t.id}: ok po {sekundy} s, odpowiedź {len(t.odpowiedz)} znaków"
                + (f", oddane {len(t.oddane)}" if t.oddane else "") + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
-        if any(prosby) and not t.lustro:
-            self.tg(_tekst_prosb(prosby), *gdzie)
-        if (not panel or prosby) and t.odpowiedz:
-            self.tg(f"{w.nazwa}\n\n{t.odpowiedz}", *gdzie)
         po_turze_mozg(w, [m for _, m in wszystkie], t.pelna)
 
     # ---- pętla
@@ -1938,14 +1858,13 @@ def zamknij_bezczynna(w, dlaczego: str) -> bool:
     return False
 
 
-def _zajeta(w, wyslij=telegram) -> int:
+def _zajeta(w) -> int:
     """Sesja zajęta: terminal w tle (tmux bez ekranu, bez ruchu W_TLE_S) zamknięty od razu, bezczynny terminal po
-    `zamykaj_bezczynna_min` (gdy wpis tak chce), inaczej jedno powiadomienie po 2 min.
+    `zamykaj_bezczynna_min` (gdy wpis tak chce).
     Blokadę trzyma działająca skrzynka (proces RPC): nic, ona weźmie wiadomości sama."""
     if rdzen.proces_skrzynki(w) is not None:
         return 0
-    pliki = rdzen.czekajace(w)
-    n = len(pliki)
+    n = len(rdzen.czekajace(w))
     if not n:                                   # same komendy: czekają, aż sesja będzie wolna
         return 0
     term = rdzen.czytaj_stan(w).get("terminal")
@@ -1953,20 +1872,13 @@ def _zajeta(w, wyslij=telegram) -> int:
             and rdzen.ostatni_ruch_s(w) >= rdzen.W_TLE_S \
             and zamknij_bezczynna(w, f"terminal w tle (tmux bez ekranu) bez ruchu, w skrzynce czeka {n}"):
         log(w, f"terminal w tle (tmux bez ekranu) bez ruchu: zamknięty, w skrzynce {n}")   # 28.11: panel ma być na żywo
-        return skrzynka(w, wyslij)
+        return skrzynka(w)
     ostatni_ruch = max((p.stat().st_mtime for p in w.sesje.glob("*.jsonl")), default=time.time())
     bezczynna = time.time() - ostatni_ruch
     if w.zamykaj_bezczynna_min and bezczynna > w.zamykaj_bezczynna_min * 60 and rdzen.blokada_zajeta(w) \
             and zamknij_bezczynna(w, f"terminal bez ruchu {round(bezczynna / 60)} min, w skrzynce czeka {n}"):
         log(w, f"terminal bez ruchu {round(bezczynna / 60)} min: zamknięty, w skrzynce {n}")
-        wyslij(f"{w.nazwa}: sesja w terminalu stała bez ruchu {round(bezczynna / 60)} min i blokowała {n} "
-               "wiadomość(i). Zamknąłem ją (rozmowa zapisana) i biorę wiadomości.", w.czat, w.watek)
-        return skrzynka(w, wyslij)
-    najstarsza = min((p.stat().st_mtime for p in pliki), default=time.time())
-    if time.time() - najstarsza > CZEKA_POWIADOM and not rdzen.czytaj_stan(w).get("powiadomiono"):
-        if wyslij(f"⏳ {w.nazwa}: sesja jest otwarta w terminalu, {n} wiadomość(i) czeka. Zamknij sesję, a skrzynka "
-                  "ruszy sama.", w.czat, w.watek):
-            rdzen.zapisz_stan(w, powiadomiono=time.time())
+        return skrzynka(w)
     return 0
 
 
@@ -1986,7 +1898,7 @@ def wez_blokade(blok) -> bool:
     return False
 
 
-def skrzynka(w, wyslij=telegram) -> int:
+def skrzynka(w) -> int:
     import fcntl
     w.katalogi()
     st = rdzen.czytaj_stan(w)
@@ -1997,7 +1909,7 @@ def skrzynka(w, wyslij=telegram) -> int:
     with w.blokada.open("a") as blok:
         if not wez_blokade(blok):
             blok.close()
-            return _zajeta(w, wyslij)
+            return _zajeta(w)
         # skrzynka trzyma blokadę: panel pokazuje „pracuje” od razu, zanim wstanie proces RPC (25.11: chwilowe „terminal”)
         rdzen.zapisz_stan(w, skrzynka={"pid": os.getpid(), "od": time.time()})
         try:
@@ -2005,9 +1917,8 @@ def skrzynka(w, wyslij=telegram) -> int:
             straz(w)
             if rdzen.dzierzawa(w):   # sesję trzyma omp spoza blokady (np. zwykłe `omp --resume`): nigdy odgałęzienia
                 fcntl.flock(blok, fcntl.LOCK_UN)
-                return _zajeta(w, wyslij)
-            rdzen.zapisz_stan(w, powiadomiono=None)
-            return Sesja(w, wyslij).petla()
+                return _zajeta(w)
+            return Sesja(w).petla()
         finally:
             rdzen.zapisz_stan(w, skrzynka=None)
 
@@ -2237,7 +2148,7 @@ def dodaj_polecenia(sub) -> None:
                        "straz, napraw",
                        description="Wykonawca sesji omp wpisu z panel.zaplecze = omp: terminal i skrzynka biorą "
                                    "tę samą blokadę, skrzynka prowadzi sesję w jednym procesie `omp --mode rpc` "
-                                   "(tury z panelu i Telegrama, dopiski w trakcie tury, /compact, licznik). "
+                                   "(tury z panelu, dopiski w trakcie tury, /compact, licznik). "
                                    "Argumenty po `terminal` idą do omp. `wiedza` (mózg sesji z panel.wiedza): "
                                    "stan, przypomnij <tekst>, ocena <zestaw.json>, indeksuj, tozsamosc; "
                                    "przed-tura i po-turze (stdin) woła wtyczka omp terminalu. `straz` (JSON) i "

@@ -11,8 +11,8 @@ na tym komputerze (localhost); każdy inny adres dostaje `security_check.py nagl
 Ta sama logika co dawny audit.sh, ale w Pythonie (bash 3.2 na macOS nie zna tablic asocjacyjnych, a Windows nie ma
 basha poza Git Bash; docs/NATYWNIE.md F02). Narzędzia npm (lighthouse, linkinator) uruchamia Node na skrypcie `bin`
 z package.json paczki znalezionej w NODE_PATH, a nie przez nakładki z node_modules/.bin: na Windows to pliki .cmd,
-a cmd.exe rozbija adres z „&” na dwa polecenia. Chrome: CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py;
-w obrazie także /etc/hermes/agent-browser-executable-path), bez niego zdanie z JARVO_CHROME_BRAK (jak zainstalować).
+a cmd.exe rozbija adres z „&” na dwa polecenia. Chrome: CHROME_PATH (Google Chrome z systemu, jarvo/chrome.py),
+bez niego zdanie z JARVO_CHROME_BRAK (jak zainstalować).
 `--no-sandbox` tylko tam, gdzie piaskownica Chromium nie ruszy: root, kontener, Linux
 z apparmor_restrict_unprivileged_userns=1 (jak Hermes, browser/launcher.py).
 """
@@ -27,19 +27,13 @@ import urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CHROME_OBRAZU = Path("/etc/hermes/agent-browser-executable-path")      # obraz Hermesa zapisuje tu swoje Chromium
 
 
 # ------------------------------------------------------------------ wspólne z brand_extract.py
 
 def chrome_path() -> str | None:
-    """Chrome skryptów: CHROME_PATH (Google Chrome z systemu), w obrazie Hermesa zapasowo ścieżka z /etc/hermes."""
-    if os.environ.get("CHROME_PATH"):
-        return os.environ.get("CHROME_PATH")
-    try:
-        return CHROME_OBRAZU.read_text(encoding="utf-8").strip() or None
-    except OSError:
-        return None
+    """Chrome skryptów: CHROME_PATH (Google Chrome z systemu)."""
+    return os.environ.get("CHROME_PATH") or None
 
 
 def brak_chrome() -> str:
@@ -68,7 +62,7 @@ def bez_piaskownicy(platforma: str | None = None) -> bool:
 
 
 def katalog_paczki(pakiet: str) -> Path | None:
-    """Katalog paczki npm floty z NODE_PATH (infra/node: w obrazie /opt/jarvo/node/node_modules)."""
+    """Katalog paczki npm floty z NODE_PATH."""
     for katalog in filter(None, os.environ.get("NODE_PATH", "").split(os.pathsep)):
         if (Path(katalog) / pakiet / "package.json").is_file():
             return Path(katalog) / pakiet

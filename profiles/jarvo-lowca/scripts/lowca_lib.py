@@ -23,7 +23,7 @@ PAUZY_HOSTOW = {"ezamowienia.gov.pl": 4.0}                     # ciężkie odpow
 OZNAKI_BLOKADY = ("_Incapsula_Resource", "cf-chl", "Dostęp zablokowany", "Access Blocked", "Request unsuccessful")
 def _pamiec() -> Path:
     """Pamięć odpowiedzi HTTP: LOWCA_CACHE, natywnie w danych Jarva (JARVO_DATA_DIR/cache/lowca): HOME agenta to tam
-    katalog profilu (home_mode: profile), a na Windows Path.home() to profil właściciela. W obrazie ~/.cache = dane."""
+    katalog profilu (home_mode: profile), a na Windows Path.home() to profil właściciela."""
     pamiec, dane = os.environ.get("LOWCA_CACHE"), os.environ.get("JARVO_DATA_DIR")
     if pamiec:
         return Path(pamiec)

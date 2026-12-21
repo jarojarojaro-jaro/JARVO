@@ -14,14 +14,11 @@ function playwright() {
   for (const name of [process.env.ISO_PLAYWRIGHT, 'playwright-core', 'playwright'].filter(Boolean)) {
     try { return require(name); } catch (e) { /* następny */ }
   }
-  throw new Error('brak playwright-core (Node); w kontenerze Jarva jest w obrazie');
+  throw new Error('brak playwright-core (Node): zainstaluj narzędzia npm floty (NODE_PATH)');
 }
 
 function browserPath() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  const f = '/etc/hermes/agent-browser-executable-path';
-  const z = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
-  if (z) return z;
   throw new Error(process.env.JARVO_CHROME_BRAK || 'Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.');
 }
 

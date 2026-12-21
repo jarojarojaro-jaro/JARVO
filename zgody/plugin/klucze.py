@@ -63,24 +63,6 @@ SKAN_KATALOGOW = 1500
 SKAN_GLEBOKOSC = 8
 SKAN_TTL_S = 20.0
 
-# przykłady dla testu zgodności z panelem (hq/plugin/ochrona.py: poufny_krok); dom = /home/x, dane = /d
-PRZYKLADY_POUFNE = (
-    "/home/x/.ssh/id_ed25519", "/home/x/.ssh/klucz-serwera", "/home/x/.config/gh/hosts.yml", "/home/x/.secrets/x",
-    "/home/x/deploy3/a.txt", "/home/x/.phoneuse/body_token", "/home/x/.phoneuse/cialo.env", "/home/x/.android/adbkey",
-    "/home/x/.vnc/passwd", "/home/x/.agy-konta/konto.json", "/home/x/.local/share/keyrings/login.keyring",
-    "/home/x/.grok/auth.json", "/home/x/.gnupg/private-keys-v1.d/a.key", "/p/.env", "/p/.env.local", "/p/prod.env",
-    "/p/auth.json", "/p/x.token", "/p/cert.pem", "/p/server.key", "/p/app.jks", "/p/release.keystore", "/p/c.p12",
-    "/p/.netrc", "/p/.git-credentials", "/p/credentials.json", "/p/.aws/credentials", "/d/jarvo/konfig/github-token",
-    "/d/jarvo/konfig/jarvo.env", "/d/jarvo/konfig/numes-konta/third.env", "/d/jarvo/konfig/panel-siec.sekret",
-    "/d/profiles/jarvo/.env", "/d/profiles/jarvo/auth.json", "/d/profiles/jarvo/state.db",
-    "/d/jarvo/komputer/profil/Default/Cookies", "/d/jarvo/komputer/profil/Default/Login Data", "/proc/123/environ",
-)
-PRZYKLADY_JAWNE = (
-    "/home/x/.ssh/config", "/home/x/.ssh/id_ed25519.pub", "/home/x/.ssh/known_hosts", "/home/x/.phoneuse/README.md",
-    "/p/.env.example", "/p/docs/environment.md", "/p/README.md", "/p/.venv/bin/python", "/d/jarvo/konfig/sesje.json",
-    "/d/jarvo/konfig/mozg.json", "/p/src/token.py", "/p/klucze.md",
-)
-
 
 def _k(p: str) -> str:
     """Postać do porównań: bez końcowego ukośnika, bez wielkości liter na Windows i macOS."""
@@ -569,7 +551,6 @@ _WZORY_SEKRETOW = [
     r"\b(?:rk|sk|pk)_live_[A-Za-z0-9]{20,}", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"\b\d{6,12}:AA[A-Za-z0-9_-]{30,}",
 ]
-SEKRETY = re.compile("|".join(_WZORY_SEKRETOW))
 # te same wzorce osobno, każdy za tanią bramką (napis, bez którego nie pasuje): jedna alternatywa na 200 KB to ~50 ms
 _BRAMKI = (("PRIVATE KEY-----",), ("sk-",), ("sk-",), ("ghp_", "gho_", "ghu_", "ghs_", "ghr_"), ("github_pat_",),
            ("glpat-",), ("AKIA",), ("ASIA",), ("xox",), ("AIza",), ("hf_",), ("npm_",), ("_live_",), ("eyJ",), (":AA",))

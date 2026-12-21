@@ -9,7 +9,6 @@ SZABLON = "[kanban] Task {task_id} {status}.\nTitle: {title}\nAssignee: @{assign
 def test_zakonczona_z_wynikiem():
     tekst = SZABLON.format(task_id="t_ab12", status="completed", title="Stopka. Wersja 2", assignee="jarvo-web",
                            board="default") + "\nResult: Stopka gotowa"
-    assert bz.czy_budzenie(tekst)
     b = bz.parsuj(tekst)
     assert b == {"task_id": "t_ab12", "status": "completed", "status_pl": "zakończona", "status_en": "completed",
                  "ton": "ok", "tytul": "Stopka. Wersja 2", "wykonawca": "jarvo-web", "tablica": "default",
@@ -29,7 +28,7 @@ def test_statusy_i_nieznany():
 
 def test_zwykly_tekst_to_nie_budzenie():
     for t in ("[kanban] coś", "Task t_1 completed.", "", None, "  [kanban] Task t_1 completed.\nTitle: x"):
-        assert not bz.czy_budzenie(t) and bz.parsuj(t) is None
+        assert bz.parsuj(t) is None
 
 
 def test_raport_rutyny():
@@ -69,7 +68,6 @@ def test_formatuj_i_zbierz_budzenia_api_server(tmp_path):
     assert len(lista) == 1                          # tylko api_server, nie telegram
     b = lista[0]
     assert b["task_id"] == "t_blk" and b["chat_id"] == "jarvo_w1_jarvo" and b["agent"] == "jarvo" and b["kursor"] == 2
-    assert bz.czy_budzenie(b["tekst"])
     p = bz.parsuj(b["tekst"])
     assert p is not None and p["task_id"] == "t_blk" and p["status"] == "blocked; needs attention"
     assert p["tytul"] == "Test blokady" and p["wykonawca"] == "jarvo-web"

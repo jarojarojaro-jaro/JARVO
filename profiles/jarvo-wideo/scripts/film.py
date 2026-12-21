@@ -62,7 +62,8 @@ RUCH_ZOOM = {"zoom": 1.12, "oddal": 1.12, "panorama": 1.10, "brak": 1.0}
 XFADE = 0.35                 # przenikanie
 PLATFORM_MAX = {"9:16": 90, "1:1": 120, "4:5": 120, "16:9": 600}   # rozsądna górna granica krótkiego formatu
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")          # libass nie rysuje emoji (puste kratki)
-KNOWLEDGE = Path(os.environ.get("JARVO_KNOWLEDGE_DIR", "/opt/data/jarvo/knowledge"))
+KNOWLEDGE = Path(os.environ.get("JARVO_KNOWLEDGE_DIR")
+                 or (Path(os.environ["JARVO_DATA_DIR"]) / "knowledge" if os.environ.get("JARVO_DATA_DIR") else "knowledge"))
 # podkłady CC0 z biblioteki edytora HQ (scripts/dzwieki.py): zapas dla „losowej”, gdy skarbiec nie ma muzyki
 _HERE = Path(__file__).resolve().parent
 BIBLIOTEKA_MUZYKI = next((d for d in (_HERE / "dzwieki" / "muzyka", _HERE.parents[2] / "hq" / "web" / "dzwieki" / "muzyka")
@@ -1305,7 +1306,6 @@ def kontrola_osi(os_: dict, cel: tuple[float, float] | None) -> list[str]:
 def zloz_lektor(mowy_pliki: list[Path], kawalki: list[dict], dlugosc: float, out: Path) -> None:
     """Wycinki mowy wklejone w swoje chwile osi, cisza między nimi: jeden plik, dokładnie co do próbki."""
     import array
-    import subprocess
     import wave
     bufor = array.array("h", bytes(2 * int(round(dlugosc * SR_LEKTORA))))
     for plik, k in zip(mowy_pliki, kawalki):

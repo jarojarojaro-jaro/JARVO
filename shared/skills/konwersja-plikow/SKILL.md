@@ -86,13 +86,13 @@ K="$HERMES_HOME/skills/pliki/konwersja-plikow/scripts/konwertuj.py"
 - Obrazki w Markdown/HTML/Word tylko z katalogu dokumentu: ścieżki absolutne, z „..” i z internetu wypadają
   (ochrona przed wyciekiem plików z serwera). PDF z HTML drukuje Chromium bez dostępu do sieci; SVG rysuje FFmpeg
   (librsvg) albo Chromium jako obraz, bez skryptów i bez plików spoza SVG.
-- Excel, PowerPoint, stare .doc/.xls/.ppt i CSV ↔ XLSX wymagają LibreOffice: w obrazie Jarva dodatek `office`,
-  w instalacji natywnej LibreOffice zainstalowany na tym komputerze zwykłym instalatorem (skrypt znajdzie go sam:
-  Program Files, Aplikacje, pakiet systemu, /opt; LibreOffice ze snapa nie widzi plików Jarva, więc go pomija).
+- Excel, PowerPoint, stare .doc/.xls/.ppt i CSV ↔ XLSX wymagają LibreOffice zainstalowanego na tym komputerze
+  zwykłym instalatorem (skrypt znajdzie go sam: Program Files, Aplikacje, pakiet systemu, /opt; LibreOffice ze snapa
+  nie widzi plików Jarva, więc go pomija).
   Bez niego skrypt mówi to wprost: przekaż człowiekowi jego radę, nie obchodź tego i nie instaluj niczego sam. Z PDF
   nie zrobisz Worda (tekst: `--na txt`; skan bez tekstu: skill `odczyt-ekranu`).
 - PDF → obrazy stron i tekst robi PDFium (pypdfium2), mniejszy PDF pikepdf (zdjęcia zmniejszone i przeliczone),
-  a bez niego qpdf; Ghostscript jest tylko w obrazie Jarva. Gdy wynik nie jest mniejszy, pole `uwaga`: oddaj oryginał.
+  a bez niego qpdf. Gdy wynik nie jest mniejszy, pole `uwaga`: oddaj oryginał.
 - Kod wyjścia 1 = opis błędu po polsku: powiedz go prosto i zaproponuj inny format, jeśli `--cele` go ma.
 
 ## Definition of Done

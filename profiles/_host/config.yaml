@@ -1,6 +1,5 @@
-# Profil hosta (default, HERMES_HOME: w kontenerze /opt/data, natywnie <dane>): gateway, multipleks profili,
-# dispatcher kanbana, trasy. Z Tobą nie rozmawia. Trasy gateway.profile_routes dopisuje scripts/build.py z fleet.yaml
-# i zmiennych TELEGRAM_* (DM właściciela → jarvo, wątki grupy "Jarvo HQ" → agenci). W układzie natywnym
+# Profil hosta (default, HERMES_HOME: <dane>): gateway, multipleks profili,
+# dispatcher kanbana, trasy. Z Tobą nie rozmawia. W układzie natywnym
 # (build.py --uklad natywny) build dopisuje też wtyczkę zgód jarvo-zgody w plugins.enabled,
 # security.tirith_enabled, security.allow_lazy_installs i auth.adopt_external_logins: false
 # oraz terminal.home_mode: profile i terminal.auto_source_bashrc: false (docs/NATYWNIE.md, sekcja d).
@@ -23,43 +22,38 @@ kanban:
   # zadanie w „do rozpisania” (triage) czeka na Jarva albo właściciela: automat Hermesa nie przepisuje treści zadania
   # i nie puszcza go od nowa (8.12 odwołany zakup wrócił tak do pracy po 2 minutach)
   auto_decompose: false
-  # VPS 8 GB: każdy pracownik to osobny proces Hermesa (~300–400 MB) + ewentualnie przeglądarka.
+  # Każdy pracownik to osobny proces Hermesa (~300–400 MB) i ewentualnie przeglądarka.
   # Bez tych kluczy Hermes liczy limit z RAM hosta (8 GB → 8 pracowników), za dużo na ten budżet.
   max_in_progress: 3
   max_in_progress_per_profile: 2
 
-# Wiadomości głosowe z Telegrama transkrybuje gateway: Parakeet przez jarvo-stt (bez faster-whisper).
-# Polecenie to HERMES_LOCAL_STT_COMMAND: w kontenerze ENV w infra/Dockerfile, natywnie build/host/srodowisko.json
+# Wiadomości głosowe transkrybuje gateway: Parakeet przez jarvo-stt (bez faster-whisper).
+# Polecenie to HERMES_LOCAL_STT_COMMAND (build/host/srodowisko.json)
 # z scripts/build.py (pełna ścieżka jarvo-stt, na Windows .exe, z „/” i w cudzysłowie: Hermes dzieli je shlex.split).
 stt:
   provider: local_command
   language: pl
 
-# Głos floty (odpowiedzi głosowe na Telegramie, tryb /voice, i narzędzie text_to_speech): lokalny polski
-# Matcha-TTS-PL v2 z obrazu przez jarvo-tts, bez sieci i bez klucza. scripts/build.py kopiuje ten blok do
+# Głos floty (narzędzie text_to_speech): lokalny polski
+# Matcha-TTS-PL v2 przez jarvo-tts, bez sieci i bez klucza. scripts/build.py kopiuje ten blok do
 # każdego profilu bez własnego `tts`. Głos żeński: voice: pl-PL-Matcha-Damski. WAV → Opus robi Hermes (dymek głosowy).
-# Ścieżka programu to ścieżka obrazu; w układzie natywnym build wpisuje w jej miejsce program floty z instalacji
+# build.py wpisuje w miejsce nazwy program floty z instalacji
 # ("<program>/bin-floty/jarvo-tts.exe" na Windows), z „/” i w cudzysłowie, a argumenty zostają.
 tts:
   provider: matcha
   providers:
     matcha:
       type: command
-      command: /opt/jarvo/bin/jarvo-tts --plik {input_path} -o {output_path} --glos {voice}
+      command: jarvo-tts --plik {input_path} -o {output_path} --glos {voice}
       voice: pl-PL-Matcha-Meski
       format: wav
       voice_compatible: true
       timeout: 180
 
-# Telegram: bez „⚠️ Hermes is shutting down…” przy każdej aktualizacji Jarva (12.11 właściciel dostał to o 03:24,
-# przy `jarvo update` w nocy, gdy nic nie robił); rozmowy w toku nadzorca i tak wznawia sam.
+# Brama Hermesa nie uruchamia adaptera Telegrama (kanałem floty jest wyłącznie panel HQ).
 platforms:
   telegram:
-    reply_to_mode: first
-    gateway_restart_notification: false
-    # wiadomości wysłane w trakcie restartu bramy (wdrożenie, reboot) brama odbiera po starcie; Hermes domyślnie je
-    # wyrzuca (14.11 trzy restarty po ok. 30 s; decyzja właściciela: „ma nie gubić wiadomości”)
-    drop_pending_on_cold_boot: false
+    enabled: false
 
 approvals:
   mode: smart
@@ -81,7 +75,6 @@ memory:
 
 platform_toolsets:
   cli: [kanban, file, terminal, skills]
-  telegram: [clarify]
 
 # Branding terminala: skórka Jarvo (branding/skin-jarvo.yaml)
 display:

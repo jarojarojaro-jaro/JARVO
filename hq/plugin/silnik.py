@@ -14,7 +14,7 @@ odczyty listy i osi idą przez `asyncio.to_thread` (krótkie połączenia tylko 
   sygnał zamknięcia od razu kończył otwarte strumienie SSE (`Hub.zamknij_wszystkie`); uvicorn czeka na otwarte
   odpowiedzi bez limitu. Wtyczki ładują się przy imporcie web_server, przed `capture_signals`, więc owinięta metoda
   trafia do `signal.signal`.
-- **Dziennik** `jarvo.hq`: stdout dashboardu (docker logs, natywnie plik logu panelu u nadzorcy) i
+- **Dziennik** `jarvo.hq`: stdout dashboardu (plik logu panelu u nadzorcy) i
   `<HERMES_HOME>/logs/jarvo-hq.log` (5 × 2 MB, tryb 0600, na Windows ACL właściciela i rotacja przez
   ConcurrentRotatingFileHandler); linie bez treści rozmów: wyjątki tylko nazwą typu, także nieodebrane wyjątki zadań
   pętli (własna obsługa `loop.set_exception_handler` zamiast domyślnej, która wypisuje pełny tekst i ślad).
@@ -41,7 +41,7 @@ RESTARTY = (2.0, 4.0, 8.0)
 RAPORTY_WSTECZ_S = 86400.0       # po starcie: raporty rutyn tej doby do wątków rozmówców (rozmowcy.raporty)
 DZIENNIK_MAKS = 2 * 1024 * 1024
 DZIENNIK_KOPIE = 4
-RUNDA_PELNA_S = 2.0              # lustro, raporty, oś floty i runda stanów bez budzenia
+RUNDA_PELNA_S = 2.0              # raporty, oś floty i runda stanów bez budzenia
 RUNDA_MIN_S = 0.15               # najwyżej jedna runda stanów rozmówców na tyle (budzenia w serii)
 CZUJNIK_OMP_S = 0.15             # `stat` plików skrzynek i sesji omp w pętli silnika (zmiana = runda stanów od razu)
 
@@ -75,7 +75,7 @@ class SilnikNiedostepny(RuntimeError):
 
 
 class _Stdout(logging.StreamHandler):
-    """Strumień = bieżące `sys.stdout` (docker logs dashboardu; testy podmieniają stdout)."""
+    """Strumień = bieżące `sys.stdout` (dziennik panelu; testy podmieniają stdout)."""
 
     @property
     def stream(self):
@@ -195,7 +195,7 @@ class Silnik:
         self.start_at = time.time()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.watek: threading.Thread | None = None
-        self.db = self.brama = self.rejestr = self.obserwator = self.czytnik = self.rozmowcy = self.lustro = None
+        self.db = self.brama = self.rejestr = self.obserwator = self.czytnik = self.rozmowcy = None
         self._gotowy = threading.Event()
         self._koniec: asyncio.Event | None = None
         self._budzik_rozmowcow: asyncio.Event | None = None
@@ -291,14 +291,12 @@ class Silnik:
             wybierz_tryb=self._wybierz_tryb,
             zapewnij_lekki=self._zapewnij_lekki,
             metryki_lokalne=self.lokalne.metryki_generowania if self.lokalne is not None else None, **kw)
-        # centrum (krok 1b/1d): rozmówcy (stałe wątki, sesja tematu, stan), lustro do Telegrama, zaplecze omp
+        # centrum (krok 1b/1d): rozmówcy (stałe wątki, stan), zaplecze omp
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
-        self.lustro = m.lustro.Lustro(self.db, self.home, self.hub, log=self.log)
-        self.rejestr.po_koncu = self.lustro.po_koncu
         self.rejestr.po_zmianie = self._po_zmianie_przebiegu
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
-                                          tematy=m.tematy, omp=omp, czytnik=self.czytnik,
+                                          omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)
         # podagenci sesji omp rozmówców (podagenci_omp.py): tik w czujniku omp, zmiana = zdarzenie `rozmowca.podagenci`
         if getattr(m, "podagenci_omp", None) is not None and omp is not None:
@@ -353,7 +351,7 @@ class Silnik:
         """Stan rozmówców (`rozmowca.stan`) i oś omp (`watek.os`): runda co 2 s i od razu po budzeniu (zmiana stanu
         przebiegu w wątku rozmówcy, zmiana plików omp z czujnika), najwyżej jedna na RUNDA_MIN_S. Budzenie samym
         czujnikiem omp liczy tylko rozmówców omp (krok tury omp nie zmienia stanu Hermesa, a ich sondy state.db były
-        większością kosztu rundy). Co 2 s także sesje tematów, zaległe lustro do Telegrama, nowe raporty rutyn
+        większością kosztu rundy). Co 2 s także nowe raporty rutyn
         (archiwum Aktualizacji zbiera co 30 s, nowe idą zdarzeniem `raporty.nowe` i do wątków rozmówców:
         `rozmowcy.raporty`) i oś zadań floty (zbiera co 5 s, zmienione wpisy idą zdarzeniem `flota.os`), wszystko
         w wątku tła. Po rundzie stanów trwająca tura sesji omp bez wiadomości z panelu dostaje przebieg (`_tury_omp`)."""
@@ -369,7 +367,7 @@ class Silnik:
                 self._budzenie_pelne = False
                 if pelna:
                     pelna_at = start
-                for zadanie in ((self.rozmowcy.stany, self.lustro.runda, self._raporty, self._os_floty) if pelna
+                for zadanie in ((self.rozmowcy.stany, self._raporty, self._os_floty) if pelna
                                 else (lambda: self.rozmowcy.stany(tylko_omp=tylko_omp),)):
                     try:
                         await asyncio.to_thread(zadanie)
@@ -391,7 +389,7 @@ class Silnik:
 
     def _tury_omp(self) -> None:
         """Trwające tury sesji omp z ostatniej rundy stanów: tura, której nie prowadzi przebieg panelu (omp ruszył sam,
-        wiadomość z Telegrama), dostaje przebieg śledzący jej plik (`Rejestr.tura_omp`), więc rozmowa pokazuje kroki
+        wiadomość spoza panelu), dostaje przebieg śledzący jej plik (`Rejestr.tura_omp`), więc rozmowa pokazuje kroki
         i czas na żywo. Na pętli silnika (rejestr)."""
         for t in self.rozmowcy.tury_omp():
             try:
@@ -411,7 +409,7 @@ class Silnik:
 
     async def _czujnik_omp(self) -> None:
         """Co CZUJNIK_OMP_S sam `stat` plików omp rozmówców (`Serwis.sygnatura_omp`); zmiana budzi rundę stanów
-        rozmówców omp, więc koniec tury z Telegrama, terminala albo panelu i każdy krok w pliku sesji są w panelu bez
+        rozmówców omp, więc koniec tury z terminala albo panelu i każdy krok w pliku sesji są w panelu bez
         czekania 2 s. Tik biegnie wprost w pętli silnika (kilkanaście `stat`): wątek puli na każdy tik budził
         procesor 13 razy na sekundę także w spoczynku."""
         poprzednia = None

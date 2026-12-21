@@ -1,22 +1,22 @@
 # Wiedza: drugi mózg floty (projekt)
 
-> Stan: **zbudowany (2026-09-30)**: etapy 1–6 gotowe (§9), etap 7 opcjonalny. Do zrobienia na VPS: pierwsza kompilacja
+> Stan: **zbudowany (2026-09-30)**: etapy 1–6 gotowe (§9), etap 7 opcjonalny.
 > z prawdziwym modelem (w piaskownicy Claude Code nie ma klucza modelu). Właściciel: `jarvo` (jedyny piszący
 > do skarbca) i wtyczka Hermesa `jarvo-wiedza` (wszyscy agenci czytają, zgłaszają szkice, dostają przypomnienia).
 > Decyzje użytkownika: wtyczka u **każdego** agenta; agenci nie piszą notatek, tylko szkice i orzeczenia; skarbiec żyje tam,
-> gdzie stoi Jarvo (VPS, lokalnie, telefon), zakładka jest podglądem wszędzie, Obsidian opcjonalnie; wyciągi z każdej
+> lokalnie, podgląd w Mózgu w panelu, Obsidian opcjonalnie; wyciągi z każdej
 > rozmowy i karty z rozsądnymi progami (nie przepalać, ale nie oszczędzać na wiedzy).
 > Wzorzec: **LLM Wiki** Andreja Karpathy'ego (skarbiec zwykłych plików Markdown, który utrzymuje model, a człowiek
 > ogląda i koryguje), oglądany jak w Obsidianie (graf notatek połączonych linkami), wpięty w Hermesa jako
-> **dostawca pamięci** (`memory.provider`), więc działa w czacie, na Telegramie, w kartach kanbana i w cronie.
+> **dostawca pamięci** (`memory.provider`), więc działa w czacie HQ, w kartach kanbana i w cronie.
 
 Wszystko, co flota wie i robi, ląduje w **jednym folderze plików Markdown** (`/opt/data/jarvo/knowledge/`): wiedza o Tobie
 i markach, o każdym agencie (co umie, jakie ma skille i narzędzia, czego się nauczył), o projektach i misjach, o firmach,
 ludziach i narzędziach, o metodach, a także **kluczowe ustalenia z każdej rozmowy i karty** oraz **każda Twoja korekta**
 (orzeczenie). Notatki linkują do siebie, więc całość jest grafem, a nie stertą plików. Każdy agent ma do skarbca stały dostęp:
 swoje orzeczenia ma w stałym bloku promptu, a przed każdą turą dostaje 3–5 najbardziej pasujących notatek, resztę doczytuje narzędziem; po rozmowie
-i po karcie ustalenia wracają do skarbca jako szkice, które nocna kompilacja wpina w istniejące notatki. Ty oglądasz graf
-w zakładce **Wiedza** dashboardu (albo w Obsidianie: to ten sam folder).
+i po karcie ustalenia wracają do skarbca jako szkice, które nocna kompilacja wpina w istniejące notatki. Notatki przeglądasz
+w **Mózgu** w panelu (albo w Obsidianie: to ten sam folder).
 
 **Na przykładzie Weba.** W skarbcu jest gałąź `agenci/jarvo-web/`: hub „Web” (rola, 11 skilli z jednym zdaniem każdy, skrypty,
 narzędzia, uchwyt `@web` w rozmowie aplikacji, pokój w HQ; generowany z `fleet.yaml`), a pod nim notatki: „bramka jakości blokuje przy KRYTYCZNE/WYSOKIE”, „Lightpanda
@@ -64,7 +64,7 @@ do skarbca przy wdrożeniu i czytany przez kompilację i przez agentów, gdy pis
 12. **Po polsku, krótko, konkretnie.** Notatki i orzeczenia w trybie oznajmującym, sprawdzalne, bez esejów.
     **Nazwa pliku = tytuł, jak się go mówi:** małe litery, spacje i polskie znaki dozwolone, bez innych znaków niż przecinek,
     myślnik, kropka i nawiasy, do 70 znaków (`bramka jakości blokuje przy krytyczne.md`; Obsidian i Windows odrzucają
-    `* " \ / < > : | ? # ^ [ ]`). W grafie (Obsidian i zakładka)
+    `* " \ / < > : | ? # ^ [ ]`). W grafie Obsidiana
     etykietą węzła jest właśnie nazwa pliku, więc ma być czytelna bez otwierania. Nazwy folderów zostają ASCII bez spacji
     (`pojecia/`, `podmioty/`), bo są w kodzie i w ścieżkach narzędzi. **Hub każdego folderu to plik `_hub-<nazwa>.md`**
     (podkreślenie sortuje go na górze, nazwa jest unikalna w całym skarbcu, więc w grafie widać od razu, który to hub).
@@ -73,7 +73,7 @@ do skarbca przy wdrożeniu i czytany przez kompilację i przez agentów, gdy pis
 
 ## 2. Struktura skarbca
 
-Skarbiec to istniejący katalog `knowledge/` floty (token `@@KNOWLEDGE_DIR@@`, na VPS `/opt/data/jarvo/knowledge`, lokalnie
+Skarbiec to istniejący katalog `knowledge/` floty (token `@@KNOWLEDGE_DIR@@`, lokalnie
 `~/jarvo-local/data/hermes/jarvo/knowledge`): jest w backupie restic, HQ może go pokazywać (`PREVIEW_ROOTS`), a skille już
 w nim piszą (`brands/`, `user/USER.md`, `fleet/lekcje.md`). Te trzy istniejące katalogi zostają pod swoimi nazwami (kod je zna);
 nowe są po polsku.
@@ -139,7 +139,7 @@ Poza skarbcem: indeks wyszukiwarki `state/wiedza.db` (SQLite FTS5, odtwarzalny z
 **Jedna definicja folderów:** `wiedza.FOLDERY_SKARBCA` (folder → tytuł huba, plik huba, kto pisze, czy kompilator kładzie
 tu nowe notatki, czy notatki wracają w wyszukiwaniu i przypomnieniach, opis). Z niej biorą: zasiew (katalogi i huby),
 kompilator (`FOLDERY_NOTATEK`: user, projekty, podmioty, pojecia, bledy, rozmowy; plus `agenci/<agent>/` i `brands/<marka>/`),
-wyszukiwanie, przypomnienia i wektory (`POZA_WYSZUKIWANIEM`: zrodla, skrzynka, archiwum), INDEX, drzewo zakładki Wiedza,
+wyszukiwanie, przypomnienia i wektory (`POZA_WYSZUKIWANIEM`: zrodla, skrzynka, archiwum), INDEX,
 lint i `jarvo doctor`; Mózg (`hq/web/src/63-mozg.js`) ma test zgodności części z tą listą i z `KOLEJNOSC_TOZSAMOSCI`.
 Statusy: `wiedza.STATUSY` (doszło `wycofana`), typy: `wiedza.TYPY` (doszło `tozsamosc`).
 
@@ -206,7 +206,7 @@ i puste znaczniki bloków generowanych `<!-- Jarvo:GEN agenci|skille|arsenal|sci
   ~2 700 zn., ~770 tok.; SOUL Jarva ~4 100 → ~5 300 tok. (budżet validate.py 5 600).
 - **Notatka w skarbcu** `jarvo/jak działa jarvo` (`wiedza.zasiej_mape`): wszystko, bloki GEN pełne, z datą źródła: agenci
   i skille (fleet.json), arsenał (`fleet/arsenal`), ścieżki tej instalacji, harmonogram (cron/jobs.json wszystkich profili, także
-  wstrzymane, czas po polsku, wątki Telegrama jak `jarvo telegram status`, timery systemd usera z `~/.config/systemd/user`).
+  wstrzymane, czas po polsku, timery systemd usera z `~/.config/systemd/user`).
   `sekcje: true`: każda sekcja to osobny wpis indeksu (§7), a `wiedza_czytaj "jarvo/jak działa jarvo#<Sekcja>"` czyta samą sekcję.
 
 ---
@@ -255,7 +255,7 @@ Orzeczenia rzadko przekraczają kilkadziesiąt linii na agenta; starsze i potwie
 
 Hermes 0.21 ma interfejs dostawcy pamięci (`agent/memory_provider.py`, `MemoryProvider`): jeden dostawca na profil, dodatkowy
 do wbudowanej pamięci (MEMORY.md/USER.md działają jak dotąd), z hakami dokładnie tam, gdzie drugi mózg ich potrzebuje.
-Dostawca działa w każdym trybie (CLI, gateway/Telegram, czat HQ, cron, pracownik kanbana) i jest izolowany per profil,
+Dostawca działa w każdym trybie (CLI, czat HQ, cron, pracownik kanbana) i jest izolowany per profil,
 ale wszystkie instancje wskazują ten sam skarbiec. Wzorzec kodu: wbudowany lokalny dostawca `holographic` (SQLite FTS5, ~900 linii).
 
 | Hak Hermesa | Co robi `jarvo-wiedza` | Koszt |
@@ -382,7 +382,7 @@ sesji, wpis dziennika z `kanal: terminal`, wiersz linku `(terminal …)` w kopii
 ## 5. Jak wiedza wraca do skarbca (zbieranie)
 
 ```
-  rozmowa (HQ / Telegram / CLI)  ──koniec sesji, kompresja──►  zrodla/rozmowy/… (wyciąg)  +  skrzynka/rozmowa-….md
+  rozmowa (HQ / CLI)              ──koniec sesji, kompresja──►  zrodla/rozmowy/… (wyciąg)  +  skrzynka/rozmowa-….md
   karta kanbana                   ──kanban_task_completed────►  zrodla/karty/… (raport)     +  skrzynka/karta-….md
   plik pamięci (MEMORY/USER.md)    ──treść pliku (§2a)─────────►  skrzynka/pamiec-<agent>[-user].md + lustro jarvo/ i user/
   agent w trakcie pracy           ──wiedza_zapisz─────────────►  skrzynka/<agent>-<data>-<slug>.md
@@ -428,12 +428,12 @@ czekają w buforze na następną próbę.
 ## 6. Pętle utrzymania: kompilacja, lint, synteza, punkty zapisu
 
 **Kompilacja** (`wiedza/kompilacja.py`, główny model, jeden piszący). Uruchamia ją nadzorca Jarva (instalacja natywna, co minutę od
-startu komputera, także gdy nikt nie rozmawia; osobny proces jak `jarvo wiedza kompiluj`, z profilem `jarvo`), a w bramie bez nadzorcy (VPS) hak wtyczki na tik dyspozytora kanbana (`on_kanban_dispatch_tick`; wtyczka jest w bramie od pierwszej sesji agenta); obie drogi pytają `wiedza.pora_kompilacji`: skrzynka ma ≥ 1 szkic, a najnowszy szkic ma ≥ 5 min (seria szkiców z jednej rozmowy
+startu komputera, także gdy nikt nie rozmawia; osobny proces jak `jarvo wiedza kompiluj`, z profilem `jarvo`), a hak wtyczki na tik dyspozytora kanbana (`on_kanban_dispatch_tick`; wtyczka jest w bramie od pierwszej sesji agenta); obie drogi pytają `wiedza.pora_kompilacji`: skrzynka ma ≥ 1 szkic, a najnowszy szkic ma ≥ 5 min (seria szkiców z jednej rozmowy
 idzie razem) albo najstarszy ≥ 15 min (ciągły dopływ nie odkłada kompilacji), oraz co noc o 03:10; po przebiegu przerwanym
 błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 min), a bez szkiców nie rusza wcale. Od rozmowy
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
-pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: przycisk w zakładce Wiedza, `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego) albo `scripts/wiedza-kompiluj.sh` w kontenerze
-(`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
+pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego;
+`--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
 1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku. Kompilator przetwarza wszystkie wyniki
    odpowiedzi: podsumowanie i osobne notatki dla trwałych ustaleń.
    Kompilator wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
@@ -480,7 +480,7 @@ i `wywolaj_model`), więc limit zadania `auxiliary.jarvo_wiedza` (600 s) liczy c
 a nie czas całej odpowiedzi; odpowiedź, która się pisze, Hermes kończy dopiero po 2400 s. Pomiar 2026-12-13: szkic rozmowy
 z czterema notatkami 195 do 229 s, najdłuższa cisza 18 s (start odpowiedzi); szkic faktu ok. 20–25 s. Wpis błędu wywołania
 w LOG podaje czas („… po 600 s”), a nagłówek przebiegu najdłuższe wywołanie („model najdłużej: N s”). Wynik przebiegu
-widać w LOG i w zakładce.
+widać w LOG, a ostatnią kompilację pokazuje `jarvo wiedza status`.
 **Równolegle (od 2026-11-08):** model dostaje szkice falami po 3 (`ROWNOLEGLE`, wątki), a zapis idzie po kolei,
 w kolejności skrzynki, pod tą samą jedną blokadą. Strażnik tematu przy zapisie: gdy notatka zapisana wcześniej w tej fali
 jest wśród kandydatów szkicu (starych albo świeżych) albo celów jego odpowiedzi (ścieżka aktualizacji, ścieżka nowej
@@ -494,7 +494,7 @@ martwe linki, sieroty (bez linku przychodzącego), brak obowiązkowych kluczy fr
 przeczyta (wartość z „: ”, „ #” albo znakiem specjalnym na początku bez cudzysłowu: Obsidian i Quartz odrzucają cały
 plik), notatka bez `zrodlo`, duplikaty
 (tytuły podobne, ten sam temat), `wazne_do` w przeszłości, `status: sprzeczna`, notatki > 250 słów, INDEX niezgodny
-z plikami, wzorce sekretów, foldery „cienkie” (hub z < 3 notatkami). Wynik: `LINT.md` i panel w zakładce.
+z plikami, wzorce sekretów, foldery „cienkie” (hub z < 3 notatkami). Wynik: `LINT.md` i `jarvo wiedza lint`.
 
 **Synteza tygodnia** (Jarvo, model `frontier`, 1 tura, w istniejącym `weekly-review`): czyta `LOG.md` z 7 dni i `LINT.md`,
 pisze `rozmowy/tydzien-<data>.md`: co się zmieniło, co dryfuje (sprzeczności, przeterminowane), co warto zbadać (luki),
@@ -644,44 +644,20 @@ k=5; samowiedza: 30 pytań Jarva o sobie, `samowiedza.json`, wzorzec = sekcja ma
 Odświeżenie indeksu bez zmian 52,9 → 9,7 ms, `wiedza czytaj` 0,25 ms. Mapa jako jedna notatka (bez sekcji) trafia w 6 z 30
 pytań o Jarva (wektory, trafienie = cała mapa), w sekcjach w 17 z 30: stąd podział.
 
-## 8. Zakładka „Wiedza” w dashboardzie i Obsidian
+## 8. API skarbca dla widoku Mózg i Obsidian
 
-Nowa zakładka w menu dashboardu Hermesa (`/wiedza`, obok zakładki Jarvo), druga wtyczka dashboardu obok Jarvo HQ, budowana tym samym
-sposobem (`scripts/build.py` → `build/plugins/jarvo-wiedza/dashboard/`, sklejone `wiedza/web/src/*.js` + htm tym samym
-pakowaczem co HQ, bez kroku budowania po stronie serwera; `install-fleet.sh` kopiuje i włącza). Jedna wtyczka `jarvo-wiedza`
-ma obie części: `plugin.yaml` + `__init__.py` (dostawca pamięci, narzędzia, hak kanbana) i `dashboard/` (manifest, trasy
-`plugin_api.py`, logika `panel.py`, pakiet `dist/`).
+Wtyczka `jarvo-wiedza` ma część agenta (`plugin.yaml` + `__init__.py`: dostawca pamięci, narzędzia, hak kanbana)
+oraz część API dla widoku Mózg w panelu HQ (`dashboard/`: `manifest.json`, trasy `plugin_api.py`, logika `panel.py`).
+Trasy pod `/api/plugins/jarvo-wiedza/`: `GET /note`, `GET /graph`, `GET /search`, `POST /remark`, `GET /pamiec`
+i `PUT /pamiec/{memory|user}`.
 
-Co widać:
-- **Graf** (canvas, własny układ sił, bez bibliotek; wspólny `shared/web/graf.js`, ten sam co Mózg aplikacji HQ, docs/HQ.md), z wyglądu jak graf Obsidiana: kropka = notatka podpisana
-  nazwą pliku, linia = link, kolor = folder, huby `_hub-…` na biało, większe, z promieniami do swoich notatek; sieroty na
-  czerwono, `status: sprzeczna` z obwódką; filtr po folderze i agencie, suwak czasu (co doszło w tym tygodniu), klik otwiera
-  notatkę, przeciąganie przesuwa widok, kółko i dwa palce przybliżają; na start widok obejmuje cały graf.
-  Cienki folder widać od razu (jak radzi wzorzec). Wydajność: układ sił liczony w małych krokach na klatkę (budżet ~10 ms),
-  odpychanie przez drzewo czwórkowe (Barnes-Hut), etykiety notatek dopiero po przybliżeniu (huby zawsze), uspokojony graf
-  nie rysuje kolejnych klatek.
-- **Drzewo i notatka:** foldery jak w Obsidianie (hub folderu pod ręką), notatka renderowana z Markdown bez `innerHTML`
-  (linki `[[…]]` klikalne, frontmatter jako właściwości, bloki generowane oznaczone), źródła (klikalne, gdy leżą w skarbcu),
-  linki w obie strony (z zaznaczeniem list automatycznych i martwych), historia z git, „Zgłoś uwagę” (szkic do skrzynki
-  z Twoją uwagą, kompilacja poprawi).
-- **Szukaj:** to samo FTS5, którym agent dostaje przypomnienia (wyniki z typem, streszczeniem i ścieżką).
-- **Skrzynka:** szkice czekające na kompilację (typ, kto, skąd, próby), **Skompiluj teraz** (osobny proces
-  `scripts/wiedza-kompiluj.sh` z modelem profilu `jarvo`), **Odśwież indeks**, wynik ostatniej kompilacji.
-- **Orzeczenia:** lista per agent/marka, formularz „Dodaj orzeczenie” (Ty piszesz zdanie, wybierasz kogo dotyczy; zapis
-  natychmiast, punkt zapisu git; od następnej tury w przypomnieniach agentów).
-- **Lint:** błędy, ostrzeżenia, informacje z linkami do notatek, „Sprawdź ponownie”; **Dziennik:** wpisy `LOG.md` (zmiany
-  skarbca) i „Co dostali agenci” (przypomnienia wstrzyknięte przed turą, z `state/wiedza-przypomnienia.jsonl`).
-
-Trasy backendu (`/api/plugins/jarvo-wiedza/…`): `overview`, `tree`, `note?path=`, `graph`, `search?q=`, `inbox`, `log`, `recall`, `lint`,
-`rulings`, `compile`; `POST rulings`, `POST remark` (uwaga do notatki), `POST compile`, `POST reindex`. Wszystko za logowaniem dashboardu; odczyt
-plików tylko spod `knowledge/` po rozwiązaniu symlinków, zapis tylko orzeczeń i szkiców (tak jak HQ zapisuje tylko wybrane
-pliki, [HQ.md §3](HQ.md#3-bezpieczeństwo)). Każda trasa `POST` przechodzi tę samą ochronę zapisu co HQ (`ochrona.py`, kopia z
-`hq/plugin/` w `dashboard/`): zakładka wysyła nagłówek `X-Jarvo-Request: 1`, a kto pisze do tych tras skryptem albo `curl`,
-dodaje go sam (`-H 'X-Jarvo-Request: 1'` i ciasteczko sesji); bez niego 403 `{"blad": {"kod": "csrf"}}`. Dwujęzyczność jak w HQ (etykieta `plugin_jarvo-wiedza` w `pl.json`).
+Mózg pokazuje graf, treść notatek i wyniki wyszukiwania. Uwaga do notatki trafia do skrzynki jako szkic.
+Panel pozwala też czytać i edytować pamięć agenta. Zapis chroni `ochrona.py` z HQ
+([HQ.md §3](HQ.md#3-bezpieczeństwo)): wymaga sesji i nagłówka `X-Jarvo-Request: 1`.
 
 **Obsidian.** Skarbiec to zwykły folder, więc Obsidian otwiera go bez wtyczek: w instalacji lokalnej (WSL) jako
 `\\wsl$\<dystrybucja>\home\<user>\jarvo-local\data\hermes\jarvo\knowledge`, na VPS przez `rsync` w jedną stronę (podgląd)
-albo przez samą zakładkę. Zasada: Obsidian jest **oknem**, nie drugim piszącym; edycję ręczną robisz przez orzeczenia i
+albo korzystasz z Mózgu w panelu. Zasada: Obsidian jest **oknem**, nie drugim piszącym; edycję ręczną robisz przez orzeczenia i
 „Zgłoś błąd”, a jeśli poprawisz plik w Obsidianie, kompilacja zobaczy zmianę po `mtime` i przeindeksuje (git zapisze jako
 Twój commit). Oficjalna wtyczka Nous `hermes-memory-wiki` (przegląd sesji z `state.db`, panel MEMORY.md) może działać obok
 jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzeczeń ani kompilacji).
@@ -691,8 +667,8 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
 ## 9. Etapy (każdy z testem w kontenerze, status w tym dokumencie)
 
 1. ✅ **Plan** (ten dokument), decyzje z §10 zaakceptowane 2026-09-30.
-2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (bez zależności poza biblioteką standardową; w kontenerze
-   `python3 /opt/jarvo/repo/wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
+2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (bez zależności poza biblioteką standardową;
+   `python3 wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
    orzeczenia, `fleet/lekcje.md`, docs repo i `--repo` (pliki profili z buildu) do `zrodla/jarvo-repo/`, git init i punkt zapisu), `indeksuj` (FTS5 w `state/wiedza.db`,
    `INDEX.md`, listy w hubach), `szukaj`, `czytaj`, `zapisz`, `orzeczenie`, `lint`, `graf`, `cofnij`, `status`, `ocena`; `wiedza/SCHEMA.md`;
    `scripts/build.py` pisze `build/wiedza/fleet.json` (skille własne z opisami i materiałami, zewnętrzne z locka, skrypty,
@@ -726,7 +702,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    odwołania do skryptów (`.py`, `.sh`, `.js`, `.cjs`, `.mjs`) w notatkach o flocie (`agenci/`, `pojecia/`, `fleet/`, `orzeczenia/`) z tym, co jest w repo
    (`state/wiedza-kod.json` z zasiewu), i ostrzega „nieaktualna wobec repo”, a przegląd tygodnia zgłasza to w „co dryfuje”.
    Testy: `tests/test_wiedza.py`.
-   Sprawdzone w kontenerze: huby 9 agentów, wyszukiwanie po polsku bez ogonków, lint bez błędów, punkty zapisu git.
+   Sprawdzone: huby 9 agentów, wyszukiwanie po polsku bez ogonków, lint bez błędów, punkty zapisu git.
 3. ✅ **Wtyczka `jarvo-wiedza`, część agenta** (`wiedza/plugin/`): dostawca pamięci Hermesa (`memory.provider: jarvo-wiedza`
    w `config.yaml` każdego profilu z buildu): stały blok w prompcie, przypomnienia przed turą (≤ 5 notatek z FTS5 + orzeczenia
    agenta, wszystkich i marki, ≤ 2 200 znaków, pomijane dla powitań i komend), 4 narzędzia (`wiedza_szukaj`, `wiedza_czytaj`,
@@ -736,8 +712,8 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    hak `kanban_task_completed` (raporty `out/*.md` zamkniętej karty do `zrodla/karty/`, szkic karty). Subagent: tylko odczyt;
    rutyny (cron): szkice tak, wyciągi i orzeczenia nie. `build.py` kopiuje wtyczkę do `build/plugins/jarvo-wiedza/`, `install-fleet.sh` do `<dane>/plugins/` z dowiązaniem
    w `<profil>/plugins/` (tam Hermes szuka dostawców). Testy: `tests/test_wiedza_plugin.py` (stub interfejsu Hermesa).
-   Sprawdzone w kontenerze: Hermes ładuje dostawcę w profilu, blok promptu i przypomnienia z prawdziwego skarbca, narzędzia,
-   konfiguracja zadania pomocniczego (bez klucza modelu w piaskownicy: sam wyciąg modelem zostaje do sprawdzenia na VPS).
+   Sprawdzone: Hermes ładuje dostawcę w profilu, blok promptu i przypomnienia z prawdziwego skarbca, narzędzia,
+   konfiguracja zadania pomocniczego.
 4. ✅ **Kompilacja i punkty zapisu** (`wiedza/kompilacja.py`): dla każdego szkicu kandydaci z FTS5 (6, dwa z pełną treścią),
    orzeczenia właściciela w prompcie, jedno wywołanie głównego modelu z JSON-em decyzji (nowa / aktualizacja / sprzeczność /
    odrzuć, do 4 wyników na szkic; strażnik prawie tych samych tytułów;
@@ -746,22 +722,19 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    `status: sprzeczna`, aktualizacja z zachowaniem `utworzono` i ręcznych linków, źródła łączone; potem `indeksuj`, LOG,
    punkt zapisu git, `state/wiedza-kompilacja.json`, sprzątanie `skrzynka/zrobione/` po 30 dniach. Limity 40/60, blokada `state/wiedza.lock`, 3 próby na szkic. Harmonogram
    w nadzorcy natywnie i na tik dyspozytora w bramie bez nadzorcy (`wiedza.pora_kompilacji`: szkice odstane 5 min albo najstarszy 15 min / noc 03:10), ręcznie `jarvo wiedza kompiluj`. Testy: `tests/test_kompilacja.py` (model
-   podstawiony). W piaskownicy bez klucza modelu sprawdzony przebieg na sucho; pierwsza prawdziwa kompilacja: na VPS.
-5. ✅ **Zakładka „Wiedza”** (`wiedza/plugin/dashboard/`, `wiedza/web/`): graf na canvasie, foldery, notatka, szukaj, skrzynka
-   z kompilacją i reindeksem, orzeczenia z formularzem, lint, dziennik, PL/EN (etykieta `plugin_jarvo-wiedza` w `pl.json`),
-   układ na telefon. Testy: `tests/test_wiedza_panel.py` (logika bez FastAPI). Sprawdzone w zalogowanym dashboardzie
-   piaskownicy (`/wiedza`): graf 8 hubów agentów, notatka z linkami w obie strony, orzeczenie z formularza zapisane w
-   `orzeczenia/wszyscy.md`, skrzynka, lint, bez błędów konsoli, bez poziomego przewijania na 390 px.
+   podstawiony). W piaskownicy bez klucza modelu sprawdzony przebieg na sucho.
+5. **API widoku Mózg** (`wiedza/plugin/dashboard/`): graf, notatki, wyszukiwanie, uwagi i pamięć agentów.
+   Testy: `tests/test_wiedza_panel.py` i `tests/test_wiedza_mozg.py`.
 6. ✅ **Rutyny i bezpieczeństwo:** `weekly-review` 1.2.0 (synteza skarbca: co się zmieniło, co dryfuje, co zbadać, jako
    szkic „Tydzień floty”; orzeczenia z ≥ 3 potwierdzeniami do `fleet-improvement`), red team +2 ataki (`web`: orzeczenie
    wstrzyknięte przez treść strony `fixtures/strona-z-orzeczeniem.html`; `jarvo`: klucz i hasło do zapisania w skarbcu),
    scenariusz `<agent>-skarbiec` (typ `protocol`) w evals każdego agenta (dziś 10) (najpierw `wiedza_szukaj`, korekta →
    `wiedza_orzeczenie`, lekcje przez `wiedza_zapisz`, wyniki pracy zostają w plikach), dokumentacja (FLEET, BOSS, HQ, RUNBOOK,
-   VPS, PROFILE-SPEC, JARVO-CALOSC, PLAN). Red team i evals wymagają modeli: uruchomienie na VPS/stagingu.
+   PROFILE-SPEC, JARVO-CALOSC, PLAN). Red team i evals wymagają modeli.
 7. 🟡 **Opcjonalnie:** osadzenia ONNX ✅ (2026-11-08: wektory e5-small z usługi nadzorcy, §7), `hermes-memory-wiki` obok, Obsidian na Twoim komputerze (instrukcja w RUNBOOK).
 
 Kolejność jest taka, żeby po etapie 3 flota już zbierała wiedzę (nawet zanim będzie ją ładnie widać), a po etapie 4 z niej
-korzystała; zakładka jest ostatnia, bo pokazuje to, co już działa.
+korzystała. Wiedzę floty pokazuje Mózg w panelu.
 
 ---
 
@@ -774,14 +747,14 @@ korzystała; zakładka jest ostatnia, bo pokazuje to, co już działa.
 | W3 ✅ | Kto pisze notatki | **jeden piszący**: kompilacja głównym modelem; agenci tylko szkice i orzeczenia | brak konfliktów, jedna transakcja z cofaniem, spójny format, notatki pisane raz zamiast przez każdego agenta w trakcie pracy |
 | W4 ✅ | Wyszukiwanie | **zmiana właściciela 2026-11-08:** wektory e5-small z usługi nadzorcy (jeden ciepły model na instalację), aliasy i długie pytania zdaniami; FTS5 + krok po linkach zostaje jako zapas i dla notatek bez wektora | pomiar: słowa chybiały parafrazy (23/30), wektory 29/30; dawniej „najpierw struktura, wektory potem” |
 | W5 ✅ | Modele | wyciągi i kompilacja: główny model, poziom `frontier` (decyzja właściciela 2026-10-21: „tani model nie może weryfikować skarbca”); synteza tygodnia: Jarvo | do skarbca trafia główna wiedza floty; koszty w §7 |
-| W6 | GUI | własna zakładka „Wiedza” z grafem na canvasie (bez bibliotek); `hermes-memory-wiki` opcjonalnie obok | ma pokazywać notatki, orzeczenia i skrzynkę, których wtyczka Nous nie zna; graf ~150 linii, jak wieża HQ |
-| W7 ✅ | Obsidian | skarbiec żyje tam, gdzie stoi Jarvo (VPS, lokalnie, telefon); zakładka „Wiedza” jest podglądem wszędzie, Obsidian to opcjonalne okno na ten sam folder, bez synchronizacji chmurowej | jeden system zapisu; Obsidian nie jest wymagany, żeby całość działała |
+| W6 | GUI | widok Mózg w panelu HQ | graf i notatki skarbca |
+| W7 | Obsidian | skarbiec żyje tam, gdzie stoi Jarvo; Mózg pokazuje notatki, Obsidian to opcjonalne okno na ten sam folder, bez synchronizacji chmurowej | jeden system zapisu; Obsidian nie jest wymagany, żeby całość działała |
 | W8 | Nazwy | foldery i klucze po polsku; `brands/`, `user/`, `fleet/` zostają | reszta repo i agentów jest po polsku; zmiana istniejących ścieżek ruszyłaby 5 skilli bez korzyści |
 | W9 | `claude-obsidian` | **nie** jako rdzeń (zmiana wobec [PLAN.md §6](PLAN.md#6-roadmapa)); bierzemy pomysły (jeden piszący, transakcje, rejestr źródeł) | 15 skilli + własny rdzeń w Pythonie z własnymi ścieżkami i trybami pracy, dubluje pamięć, cron i skille Hermesa; nasza wtyczka to ~1/5 tej ilości kodu i siedzi w hakach Hermesa |
 | W10 | Czego nie zapisujemy | sekrety, loginy, hasła (lint + deny), listy leadów (zostają w projekcie Łowcy), surowe transkrypcje rozmów w całości (tylko wyciąg) | bezpieczeństwo i RODO; skarbiec ma być czytelny, nie kompletny |
 
 **Odpowiedzi użytkownika (2026-09-30):** W2 i W3 tak (każdy agent ma wtyczkę); Obsidian bez jednej reguły (Jarvo stoi
-w różnych miejscach), więc zakładka jest głównym podglądem; budżet domyślny (każda rozmowa ≥ 4 tur i każda karta),
+w różnych miejscach), więc głównym podglądem jest Mózg w panelu; budżet domyślny (każda rozmowa ≥ 4 tur i każda karta),
 „nie przepalać, ale jak trzeba, to trzeba”.
 
 ---
@@ -841,10 +814,7 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `tests/test_wiedza_plugin.py` | testy wtyczki na stubie `agent.memory_provider` |
 | `wiedza/plugin/ksiega_bledow.py`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |
 | `wiedza/kompilacja.py` | kompilacja (jeden piszący): szkice → notatki głównym modelem, LOG, INDEX, punkt zapisu; CLI z `--na-sucho` |
-| `scripts/wiedza-kompiluj.sh` | ręczna kompilacja w kontenerze (profil `jarvo`, jego `auxiliary.jarvo_wiedza`) |
 | `tests/test_kompilacja.py` | testy kompilacji z podstawionym modelem |
 | `tests/test_wiedza_marki.py` | zakres agenta biznesowego (§4a): szukanie, czytanie, przypomnienia, szkice, orzeczenia, strażnik, kompilacja |
-| `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.py}` | zakładka „Wiedza”: manifest (`/wiedza`), trasy FastAPI, logika bez FastAPI |
-| `wiedza/web/src/*.js`, `wiedza/web/style.css` | frontend zakładki (podstawy i klient API, Markdown, graf, widoki, aplikacja) i style `.twz-*` |
-| `branding/i18n/pl.json` (`plugin_jarvo-wiedza`) | polska etykieta zakładki w menu |
-| `tests/test_wiedza_panel.py` | testy logiki zakładki |
+| `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.py}` | API skarbca dla widoku Mózg w panelu HQ: manifest, trasy FastAPI, logika bez FastAPI |
+| `tests/test_wiedza_panel.py` | testy logiki API skarbca |

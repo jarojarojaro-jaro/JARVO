@@ -31,7 +31,7 @@ def u(tmp_path):
 def test_nowy_agent_w_danych_wlasciciela(u):
     wpis = agenci.nowy(u, "FutureDoze", "prowadzi kanał YouTube o technologii",
                        "# Agent FutureDoze\n\nOdcinki 60 s, źródła przed nagraniem.\n<!-- Jarvo:PROTOCOL -->")
-    assert wpis["name"] == "jarvo-futuredoze" and wpis["handle"] == "futuredoze" and wpis["telegram_topic"] == "futuredoze"
+    assert wpis["name"] == "jarvo-futuredoze" and wpis["handle"] == "futuredoze" and "telegram_topic" not in wpis
     soul = (agenci.katalog(u) / "profiles" / "jarvo-futuredoze" / "SOUL.md").read_text(encoding="utf-8")
     assert soul.count(agenci.ZNACZNIK) == 1 and "Odcinki 60 s" in soul and "Moja rola: prowadzi kanał" in soul
     assert [a["name"] for a in agenci.lista(u)] == ["jarvo-futuredoze"]
@@ -60,7 +60,7 @@ def test_build_robi_z_agenta_wlasciciela_rozmowce(u, tmp_path):
     agenci.nowy(u, "FutureDoze", "prowadzi kanał YouTube o technologii", "Odcinki po 60 s.")
     fleet = fl.load_fleet(nakladka=None, wlasni=agenci.katalog(u))
     a = fleet.agent("jarvo-futuredoze")
-    assert a.wlasny and a.kind == "specialist" and a.status == "active" and a.telegram_topic == "futuredoze"
+    assert a.wlasny and a.kind == "specialist" and a.status == "active"
     assert a.hq_short == "FutureDoze" and a.oddaj_gdy.startswith("prowadzi kanał")
     out = tmp_path / "out"
     out.mkdir()
@@ -83,7 +83,7 @@ def test_build_robi_z_agenta_wlasciciela_rozmowce(u, tmp_path):
     # fleet.json panelu: rozmówca ze stałą rozmową w lewej kolumnie (hq/plugin/agenci.rozmowcy_floty)
     dane = hqbuild.fleet_json(fleet)
     rozmowcy = ag.rozmowcy_floty(ag.z_floty(dane))
-    assert {"klucz": "f:jarvo-futuredoze", "nazwa": "FutureDoze", "temat": "futuredoze"}.items() <= \
+    assert {"klucz": "f:jarvo-futuredoze", "nazwa": "FutureDoze"}.items() <= \
         next(r for r in rozmowcy if r["profil"] == "jarvo-futuredoze").items()
 
 

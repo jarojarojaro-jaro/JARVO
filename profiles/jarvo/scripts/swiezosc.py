@@ -6,7 +6,7 @@ skarbca po terminie `wazne_do` albo ze `status: do-sprawdzenia` (docs/WIEDZA.md)
 
 Cron uruchamia go jako zadanie bez agenta (no_agent): wyjście trafia do właściciela tak, jak jest, a puste
 wyjście to cisza. Ten sam próg co ostrzeżenie walidatora (fleetlib.SWIEZOSC_DNI). Domyślne katalogi z HERMES_HOME
-i JARVO_*_DIR (_sciezki.py), w kontenerze /opt/jarvo/build i /opt/data/jarvo/knowledge.
+i JARVO_*_DIR (_sciezki.py).
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"- … i {len(lista) - 15} więcej")
         print("Propozycja: sprawdź źródła tych skilli (wersje narzędzi, ceny, zasady platform) i zaktualizuj `reviewed`.")
     if stare_notatki:
-        print(f"📚 Skarbiec: {len(stare_notatki)} notatek do przejrzenia (zakładka Wiedza → Lint)")
+        print(f"📚 Skarbiec: {len(stare_notatki)} notatek do przejrzenia (Mózg w panelu)")
         for n in stare_notatki[:10]:
             print(f"- {n}")
         if len(stare_notatki) > 10:

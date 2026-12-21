@@ -1,19 +1,16 @@
 """ManimGX w Jarvie natywnie: program `manimgx` z instalacją przy pierwszym użyciu (docs/NATYWNIE.md M04, etap E11).
 
-Odpowiednik nakładki sh z obrazu (infra/bin/manimgx); tu, a nie w infra/bin, bo jest tylko dla instalacji natywnej
-(infra/bin trafia do obrazu i do jego klucza). Skille Wideografa wołają `manimgx inspect|render …`
-(profiles/jarvo-wideo/skills/wideo/film-z-kodu/references/manimgx.md). W obrazie venv /opt/jarvo/venvs/manimgx
-przychodzi z dodatkiem obrazu `manim` (JARVO_EXTRAS). Natywnie venv `manimgx` z manifestu (vendor/natywne.yaml,
+Skille Wideografa wołają `manimgx inspect|render …`
+(profiles/jarvo-wideo/skills/wideo/film-z-kodu/references/manimgx.md). Venv `manimgx` z manifestu (vendor/natywne.yaml,
 `kiedy: przy-uzyciu`: ManimGX 0.1.1 na Pythonie 3.13 z locka infra/python/requirements-manimgx.txt z sumami sha256)
 instaluje jarvo/przy_uzyciu.py, z postępem na stderr (ok. 85 MB pobrania na Windows, 64 MB na macOS, ok. 230 MB na
 dysku; próba na Windows 11: 12 s), ale dopiero za zgodą (docs/NATYWNIE.md c3 pkt 9: „z paskiem i pytaniem”): w
 terminalu właściciela pierwsze wywołanie pyta „Pobrać teraz? [t/N]”, a proces floty (agent, rutyna, karta kanbana;
-znaczniki jak w jarvo/rece.py) albo wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować:
+znaczniki jak w jarvo/srodowisko.py) albo wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować:
 agent pyta właściciela w rozmowie i za jego zgodą woła `manimgx --jarvo-zainstaluj`. Także `--version` przed
 instalacją niczego nie pobiera. Potem program przekazuje argumenty do `Scripts\\manimgx.exe` (macOS i Linux:
-bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx` (układy tekstu i kroje, jak
-/opt/data/jarvo/cache/manimgx w obrazie), i zwraca jego kod wyjścia. Katalog pliku z `render -o` zakłada przed
-renderem (ManimGX sam tego nie robi).
+bin/manimgx) venvu, z MANIMGX_CACHE_DIR w `<dane>/jarvo/cache/manimgx`, i zwraca jego kod wyjścia. Katalog pliku
+z `render -o` zakłada przed renderem (ManimGX sam tego nie robi).
 
 Program w `<program>/bin-floty` zakłada `zainstaluj(bin_floty, python)` (krok „Programy floty” instalatora, Python
 3.13 z instalacji): na Windows `manimgx.exe` = launcher distlib z koła pip tego Pythona, wiersz #! i ten moduł w zipie
@@ -41,7 +38,6 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 VENV = "manimgx"                                  # wpis venvy.manimgx w vendor/natywne.yaml
-VENV_KONTENER = Path("/opt/jarvo/venvs/manimgx")
 NAGLOWEK_SH = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze instalacja Jarva, zmiany znikną"
 ARGUMENTY_PYTHONA = ("-I", "-S", "-X", "utf8")   # bez PYTHONPATH, site-packages i katalogu bieżącego; UTF-8 zawsze
 LAUNCHERY = {0x8664: "t64.exe", 0xAA64: "t64-arm.exe"}     # maszyna z nagłówka PE python.exe → launcher distlib
@@ -145,18 +141,16 @@ def znajdz(env: dict, instaluj: bool = False) -> Path:
         kandydaci.append(program_venvu(Path(env["JARVO_MANIMGX_VENV"])))
     if env.get("JARVO_MANIMGX_PYTHON"):
         kandydaci.append(Path(env["JARVO_MANIMGX_PYTHON"]).with_name("manimgx.exe" if WINDOWS else "manimgx"))
-    kandydaci.append(VENV_KONTENER / "bin" / "manimgx")
     for p in kandydaci:
         if p.is_file():
             return p
-    raise BladManimgx("brak ManimGX: w obrazie to dodatek `manim` (JARVO_EXTRAS=\"manim\" w compose/.env, potem "
-                      "deploy.sh --rebuild); w instalacji natywnej instaluje go za zgodą właściciela program manimgx "
+    raise BladManimgx("brak ManimGX: w instalacji natywnej instaluje go za zgodą właściciela program manimgx "
                       "(manimgx --jarvo-zainstaluj)")
 
 
 def katalog_cache(env: dict) -> Path:
-    """MANIMGX_CACHE_DIR: z otoczenia, `<dane>/jarvo/cache/manimgx` (JARVO_DATA_DIR albo instalacja), w obrazie
-    zapisywalny /opt/data/jarvo, w ostateczności ~/.cache/manimgx."""
+    """MANIMGX_CACHE_DIR: z otoczenia, `<dane>/jarvo/cache/manimgx` (JARVO_DATA_DIR albo instalacja), w ostateczności
+    ~/.cache/manimgx."""
     if env.get("MANIMGX_CACHE_DIR"):
         return Path(env["MANIMGX_CACHE_DIR"])
     if env.get("JARVO_DATA_DIR"):
@@ -164,8 +158,6 @@ def katalog_cache(env: dict) -> Path:
     _pu, u = przy_uzyciu(env)
     if u is not None:
         return u.jarvo_dane / "cache" / "manimgx"
-    if Path("/opt/data/jarvo").is_dir() and os.access("/opt/data/jarvo", os.W_OK):
-        return Path("/opt/data/jarvo/cache/manimgx")
     return Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "manimgx"
 
 
@@ -199,7 +191,7 @@ def stan(env: dict) -> dict:
 
 def zgoda_w_terminalu(env: dict, blad: BladManimgx, wejscie=None, wyjscie=None) -> bool:
     """Pytanie przed pobraniem (c3 pkt 9), tylko w terminalu właściciela. Bez terminala albo w procesie floty (agent,
-    rutyna, karta kanbana: jarvo/rece.py proces_floty) bez pytania: wtedy pyta agent w rozmowie i woła
+    rutyna, karta kanbana: jarvo/srodowisko.py proces_floty) bez pytania: wtedy pyta agent w rozmowie i woła
     `manimgx --jarvo-zainstaluj`."""
     wejscie = sys.stdin if wejscie is None else wejscie
     wyjscie = sys.stderr if wyjscie is None else wyjscie
@@ -207,7 +199,7 @@ def zgoda_w_terminalu(env: dict, blad: BladManimgx, wejscie=None, wyjscie=None) 
     if pu is None or u is None or not pu.terminal(wejscie):    # NUL na Windows też „isatty”: tylko prawdziwa konsola
         return False
     try:
-        flota = importlib.import_module("jarvo.rece").proces_floty(env, u.dane)
+        flota = importlib.import_module("jarvo.srodowisko").proces_floty(env, u.dane)
     except (ImportError, AttributeError):
         return False                              # bez znaczników floty nie wiemy, kto pyta: bez pytania
     if flota is not None:
@@ -345,10 +337,6 @@ def _zapisz(cel: Path, tresc: bytes, tryb: int) -> bool:
         os.replace(cel, cel.with_name(f".{cel.name}.{os.getpid()}.stary"))
         os.replace(tmp, cel)
     return True
-
-
-def tresc_programu(python: Path, *, windows: bool = WINDOWS) -> bytes:
-    return program(python, Path(__file__).read_bytes(), windows=windows, opis=NAGLOWEK_SH)
 
 
 def zainstaluj(bin_floty: Path, python: Path) -> list[Path]:

@@ -229,16 +229,6 @@ impl Uklad {
         self.program.join("bin-floty")
     }
 
-    /// Katalog z poleceniem `jarvo` w PATH właściciela (Windows: jarvo.cmd w `<root>\bin`; macOS i Linux:
-    /// ~/.local/bin).
-    pub fn bin_wlasciciela(&self) -> Result<PathBuf, Blad> {
-        if WINDOWS {
-            Ok(self.root.join("bin"))
-        } else {
-            Ok(system::dom()?.join(".local").join("bin"))
-        }
-    }
-
     /// `<root>/nakladka`: miejsce nakładki prywatnej (klon prywatnego repo agentów), gdy nie ma JARVO_NAKLADKA.
     pub fn nakladka_domyslna(&self) -> PathBuf {
         self.root.join("nakladka")
@@ -431,12 +421,6 @@ mod testy {
             (&u.root, &u.build),
             (&PathBuf::from("/x/root"), &PathBuf::from("/x/build"))
         );
-        let bin = u.bin_wlasciciela().unwrap();
-        if WINDOWS {
-            assert_eq!(bin, pola[0].join("bin"));
-        } else {
-            assert_eq!(bin, system::dom().unwrap().join(".local").join("bin"));
-        }
     }
 
     #[cfg(not(windows))]

@@ -45,13 +45,8 @@ def _hermes_root(home: str) -> Path:
     return sciezki.korzen_danych(home)
 
 
-HOME = _hermes_root(os.environ.get("HERMES_HOME", "/opt/data"))
+HOME = _hermes_root(os.environ.get("HERMES_HOME") or str(sciezki.domyslne_dane()))
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
-
-
-def natywnie(env: dict | None = None) -> bool:
-    """Instalacja natywna (docs/NATYWNIE.md): procesy Jarva mają JARVO_ROOT z jarvo/srodowisko.py; kontener go nie ma."""
-    return bool(str((os.environ if env is None else env).get("JARVO_ROOT") or "").strip())
 
 OPEN = {"triage", "todo", "ready", "running", "blocked", "review", "scheduled"}
 ACTIVITY_LIMIT = 40
@@ -519,9 +514,6 @@ def site_root(file: Path, roots: Roots) -> Path:
 LINKS_FILE = JARVO_DIR / "state" / "preview-links.json"
 LINK_TTL = 7 * 86400
 LINKS_MAX = 500
-# ten sam plik trzyma też linki do ekranu telefonu testowego (proxy :9122); znacznik zamiast katalogu, krótszy termin
-SCREEN_ROOT = Path("@android-ekran")
-SCREEN_TTL = 12 * 3600
 
 
 def links_load(path: Path) -> dict:

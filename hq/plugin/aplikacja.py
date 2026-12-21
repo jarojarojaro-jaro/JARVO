@@ -446,7 +446,7 @@ def zdrowie_bramy(api_base: str, timeout: float = 1.5) -> bool:
 # ----------------------------------------------------------------------------------------------- rutyny
 class Rutyny:
     """Rutyny Jarva z aplikacji. Instalacja natywna (JARVO_ROOT i JARVO_REPO w otoczeniu panelu): kod z
-    `jarvo/wiedza_cli.py` aktywnej wersji. Kontener i testy bez tych zmiennych: `dzialaja()` = False, `po_mozgu()` nic
+    `jarvo/wiedza_cli.py` aktywnej wersji. Testy bez tych zmiennych: `dzialaja()` = False, `po_mozgu()` nic
     nie robi. Wołać przez asyncio.to_thread (odczyt plików, a `po_mozgu` uruchamia `hermes cron resume`)."""
 
     def __init__(self, env: dict | None = None, log: Callable[[str], None] | None = None):
@@ -492,7 +492,7 @@ class Rutyny:
 class AgenciWlasni:
     """Nowy agent z panelu (Ustawienia › Zespół › Nowy agent): ten sam kod co `jarvo agent nowy` (jarvo/agenci.py
     aktywnej wersji, JARVO_ROOT i JARVO_REPO w otoczeniu panelu). Zapis w `<dane>/jarvo/agenci` i prośba o wdrożenie
-    dla pomocnika aktualizacji (usługa nadzorcy), bo build floty restartuje też ten panel. Kontener i testy bez tych
+    dla pomocnika aktualizacji (usługa nadzorcy), bo build floty restartuje też ten panel. Testy bez tych
     zmiennych: `dostepne` = False. Wołać przez asyncio.to_thread."""
 
     def __init__(self, env: dict | None = None):

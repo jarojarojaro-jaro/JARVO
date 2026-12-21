@@ -493,7 +493,7 @@ def test_ustawienia_profili_w_tym_samym_przebiegu_bez_zmian_drugi_raz(tmp_path):
     plik.write_text(json.dumps({"wszystkie": {"updates.check": False},
                                 "profile": {"jarvo": {"terminal.shell_init_files": ["C:/j/stan/powloka/jarvo.sh"]}}}),
                     encoding="utf-8")
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--bez-sekretow", "--ustawienia-profili", str(plik)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     config = dane / "profiles" / "jarvo" / "config.yaml"
@@ -553,7 +553,7 @@ def test_ustawienia_profili_z_telefonem_przezywaja_force_config(tmp_path, monkey
     # install_fleet.py po --force-config: wpis w config.yaml, drugi przebieg bez zapisu
     plik = tmp_path / "ustawienia.json"
     plik.write_text(json.dumps(ust), encoding="utf-8")
-    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build),
                                            "--bez-sekretow", "--ustawienia-profili", str(plik)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     config = u.dane / "profiles" / "jarvo" / "config.yaml"
@@ -573,7 +573,7 @@ def test_profil_usunietego_agenta_idzie_do_kosza_bez_utraty_danych(tmp_path):
     """Stary katalog profilu usuniętego agenta (Operator, 2026-11-14) nie zostaje profilem bramy: instalacja
     przenosi go do profiles/.usuniete/<agent>-<data> z całą zawartością; agent z buildu i drugi przebieg bez zmian."""
     u = uklad(tmp_path / "Jarvo")
-    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(u.dane), "--build", str(u.build),
                                            "--bez-sekretow"])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     f.agenci = ["jarvo"]
@@ -1106,7 +1106,8 @@ def test_punkty_montowania_linuksa_i_macos_tylko_z_ochrona_dostepu():
             "tmpfs /tmp tmpfs rw 0 0\n"
             "server:/eksport /mnt/nfs nfs4 rw 0 0\n"
             "dane/jarvo /tank zfs rw,xattr 0 0\n")
-    assert instalator.punkty_linux(proc) == ["/", "/media/ola/Dysk Dane", "/mnt/dane", "/tank"]
+    assert [x.punkt for x in instalator.woluminy_linux(proc) if instalator.polecany(x, "linux")] == [
+        "/", "/media/ola/Dysk Dane", "/mnt/dane", "/tank"]
     w = {x.punkt: x for x in instalator.woluminy_linux(proc)}
     assert w["/media/ola/Dysk Dane"].typ == "ext4" and "nosuid" in w["/media/ola/Dysk Dane"].opcje
     mount = ("/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n"
@@ -1119,7 +1120,8 @@ def test_punkty_montowania_linuksa_i_macos_tylko_z_ochrona_dostepu():
              "/dev/disk8s2 on /Volumes/Stary (hfs, local, journaled)\n"
              "/dev/disk9s1 on /Volumes/KARTA (msdos, local, nodev, nosuid)\n"
              "//ola@nas/wspolne on /Volumes/wspolne (smbfs, nodev, nosuid, mounted by ola)\n")
-    assert instalator.punkty_macos(mount) == ["/Volumes/Projekty", "/Volumes/Stary"]
+    assert [x.punkt for x in instalator.woluminy_macos(mount) if instalator.polecany(x, "macos")] == [
+        "/Volumes/Projekty", "/Volumes/Stary"]
     w = {x.punkt: x for x in instalator.woluminy_macos(mount)}
     assert w["/Volumes/Dane"].typ == "apfs" and "noowners" in w["/Volumes/Dane"].opcje
     assert "/System/Volumes/Data/home" not in w                             # urządzenie ze spacją (autofs)

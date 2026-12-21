@@ -1,11 +1,8 @@
-"""Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki, sesja tematu i stan na bieżąco.
+"""Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan na bieżąco.
 
-- **Lista**: `agenci.rozmowcy` (flota z `telegram_topic`, wpisy sesje.json z `panel.zaplecze = omp` przez
-  `omp_sesje.rozmowcy`); temat Telegrama rozmówcy floty z `tematy.temat`. `synchronizuj` zapisuje ją w rozmowy.db
-  (`zsynchronizuj_rozmowcow`: wątek na rozmówcę, zniknięty = Archiwum) przy starcie i co minutę.
-- **Sesja tematu** (Hermes): bieżąca sesja bramy tematu zostaje sesją członka wątku (`przejecie`); nowa sesja tej
-  samej trasy (`/new`, automatyczny reset) = `rotacja` i linia „Nowa sesja” na osi. Temat bez sesji: panel zaczyna
-  `jarvo_r_<profil>` (przebiegi._sesja), a pierwsza sesja tematu dochodzi do rodowodu (D5).
+- **Lista**: `agenci.rozmowcy` (koordynator, agenci prywatni i biznesowi, wpisy sesje.json z `panel.zaplecze = omp`
+  przez `omp_sesje.rozmowcy`). `synchronizuj` zapisuje ją w rozmowy.db (`zsynchronizuj_rozmowcow`: wątek na rozmówcę,
+  zniknięty = Archiwum) przy starcie i co minutę.
 - **Stan** (wspólny słownik): `pracuje | czeka | wolny | terminal | kolejka | offline`. Hermes z przebiegów wątku
   (zgoda albo pytanie `[[czeka-na-tak]]` = czeka); omp z `omp_sesje.stan` (blokada, dzierżawa, skrzynka). Zmiana
   idzie zdarzeniem `rozmowca.stan` w strumieniu (bez odpytywania przeglądarki); `czeka`/`kolejka` dłużej niż 2 min
@@ -14,10 +11,8 @@
   `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji); wpisy sesje.json czytane ponownie tylko po zmianie pliku.
   Trwające tury sesji omp z ostatniej rundy daje `tury_omp` (silnik zakłada przebieg turze bez wiadomości z panelu:
   `Rejestr.tura_omp`).
-- **Raporty rutyn** (`raporty`, z archiwum Aktualizacji): rutyna z `attach_to_session` trafia do sesji tematu
-  lustrem Hermesa (`[Cron delivery: …]`, oś: `rutyna`). Temat bez trasy bramy (nikt w nim jeszcze nie pisał) nie ma
-  sesji, więc lustro przepada; wtedy raport rozmówcy floty (bez koordynatora, temat General) idzie do jego wątku jako
-  wpis systemu `{typ: rutyna, agent, nazwa}` (oś: ta sama pozycja `rutyna`), raz na raport (klucz `raport:<id>`),
+- **Raporty rutyn** (`raporty`, z archiwum Aktualizacji): raport rozmówcy floty idzie do jego wątku jako
+  wpis systemu `{typ: rutyna, agent, nazwa}` (oś: `rutyna`), raz na raport (klucz `raport:<id>`),
   z aktywnością i nieprzeczytanymi jak odpowiedź agenta. Patrol (`TYLKO_DECYZJE`) zostaje w Aktualizacjach, a do wątku
   idzie tylko jego linia „Do decyzji: …” (`do_rozmowy`).
 Testy: tests/test_rozmowcy.py.
@@ -73,27 +68,12 @@ def do_rozmowy(rap: Mapping) -> str:
     return m.group(1).strip() if m else ""
 
 
-def telegram_wlaczony(dane: Path) -> bool:
-    """Brama łączy Telegram (`platforms.telegram.enabled` w `<dane>/config.yaml`; od 30.11 build wyłącza go bez
-    JARVO_TELEGRAM=1): bez niego rozmówcy nie mają tematu Telegrama, a nagłówek nie pokazuje go we „wspólnej rozmowie”."""
-    try:
-        try:
-            import hermes_yaml as yaml          # Hermes 1.0: ruamel; PyYAML-a w jego środowisku nie ma
-        except ImportError:
-            import yaml
-        cfg = yaml.safe_load((dane / "config.yaml").read_text(encoding="utf-8")) or {}
-    except Exception:                                # brak albo zły config: jak Hermes, Telegram według tokenu
-        return True
-    tg = ((cfg.get("platforms") or {}).get("telegram") or {}) if isinstance(cfg, dict) else {}
-    return tg.get("enabled") is not False
-
-
 class Serwis:
-    def __init__(self, *, db, agenci, hub, dane: Path | str, tematy, omp=None, czytnik=None, czytnik_omp=None,
+    def __init__(self, *, db, agenci, hub, dane: Path | str, omp=None, czytnik=None, czytnik_omp=None,
                  log: Callable[[str], None] | None = None, zegar: Callable[[], float] = time.time):
         self.db, self.agenci, self.hub = db, agenci, hub
         self.dane = Path(dane)
-        self.tematy, self.omp, self.czytnik, self.czytnik_omp = tematy, omp, czytnik, czytnik_omp
+        self.omp, self.czytnik, self.czytnik_omp = omp, czytnik, czytnik_omp
         self._pliki: dict[str, tuple] = {}             # klucz → (sygnatura pliku sesji omp, odpowiedzi w nim)
         self.log = log or (lambda _m: None)
         self.zegar = zegar
@@ -101,7 +81,6 @@ class Serwis:
         self._stany: dict[str, dict] = {}
         self._powiadomione: set[str] = set()
         self._sync_at = 0.0
-        self._temat_at = 0.0
         self._wpisy: dict[str, Any] = {}
         self._wpisy_syg: tuple | None = None
         self._cele_omp: list[str] = []                   # cele rozmówców omp z ostatniej rundy (czujnik plików)
@@ -119,13 +98,8 @@ class Serwis:
             except Exception as exc:                 # zły sesje.json nie psuje floty
                 self.log(f"jarvo-hq: rozmówcy omp: {type(exc).__name__}")
         lista = self.agenci.rozmowcy(wpisy)
-        telegram = telegram_wlaczony(Path(self.dane))
         for r in lista:
-            if not telegram:                         # sesje omp też mają wątek Telegrama w sesje.json
-                r["czat"], r["watek_tg"] = "", ""
-            elif r["zaplecze"] == "hermes":
-                t = self.tematy.temat(self.dane, r.get("temat") or "", r["nazwa"])
-                r["czat"], r["watek_tg"] = t if t else ("", "")
+            r["czat"], r["watek_tg"] = "", ""
         return lista
 
     def synchronizuj(self) -> dict:
@@ -147,8 +121,8 @@ class Serwis:
             st = self._stany.get(r["klucz"], {})
             out.append({"klucz": r["klucz"], "nazwa": r["nazwa"], "nazwa_en": r["nazwa_en"] or r["nazwa"],
                         "opis": k.get("opis", ""), "opis_en": k.get("opis_en", ""), "zaplecze": r["zaplecze"],
-                        "cel": r["cel"], "pokoj": k.get("pokoj", ""), "temat": bool(r.get("czat") and r.get("watek_tg")),
-                        "lustro": bool(r["lustro"]), "kolejnosc": r["kolejnosc_wlasna"] if r["kolejnosc_wlasna"] is not None
+                        "cel": r["cel"], "pokoj": k.get("pokoj", ""), "temat": False,
+                        "kolejnosc": r["kolejnosc_wlasna"] if r["kolejnosc_wlasna"] is not None
                         else r["kolejnosc"], "potwierdzenia": bool(k.get("potwierdzenia")), "watek_id": r.get("watek_id"),
                         "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0),
                         "powod": st.get("powod") or k.get("blad") or "", "terminal_od": st.get("terminal_od"),
@@ -158,66 +132,17 @@ class Serwis:
                         **(self.podagenci.stan(r["klucz"]) if self.podagenci is not None and r["zaplecze"] == "omp" else {})})
         return out
 
-    # ------------------------------------------------------------------------------------------- sesja tematu
-    def sesje_tematow(self) -> int:
-        """Bieżąca sesja bramy każdego tematu → rodowód wątku rozmówcy; zwraca liczbę zmian."""
-        zmiany = 0
-        for r in self.db.rozmowcy():
-            if r["zaplecze"] != "hermes" or not (r.get("czat") and r.get("watek_tg") and r.get("watek_id")):
-                continue
-            try:
-                s = self.tematy.sesja_tematu(self.dane, r["cel"], r["czat"], r["watek_tg"])
-            except ValueError:
-                continue
-            if not s:
-                continue
-            wid, agent, sid = r["watek_id"], r["cel"], s["session_id"]
-            czl = self.db.zapewnij_czlonka(wid, agent)
-            tip = czl.get("sesja_tip") or czl.get("sesja_id")
-            if tip == sid or self.db.watek_sesji(agent, sid):
-                continue
-            # poprzednia sesja tematu jest w rodowodzie tego wątku (panel pisze do własnej sesji, więc nie musi być ostatnia)
-            poprzednia = s.get("prev_session_id")
-            rotacja = bool(tip and poprzednia and (poprzednia == tip or (self.db.watek_sesji(agent, poprzednia) or ("",))[0] == wid))
-            try:
-                self.db.ustaw_sesje(wid, agent, sid, powod="rotacja" if rotacja else "przejecie", rodzic=tip)
-            except ValueError:
-                continue
-            if rotacja:
-                self.db.dodaj_wpis(wid, rodzaj="system", tekst="Nowa sesja", dane={"typ": "nowa_sesja"},
-                                   klucz=f"sesja:{sid}")
-            zmiany += 1
-        self._temat_at = self.zegar()
-        return zmiany
-
     # ------------------------------------------------------------------------------------------- raporty rutyn
-    def _lustro_hermesa(self, r: dict) -> bool:
-        """Raport z `attach_to_session` jest już na osi wątku: temat ma trasę bramy, a jej sesja należy do tego wątku
-        albo jeszcze do żadnego (`sesje_tematow` przejmie ją w ciągu TEMAT_S)."""
-        if not (r.get("czat") and r.get("watek_tg")):
-            return False
-        try:
-            s = self.tematy.sesja_tematu(self.dane, r["cel"], r["czat"], r["watek_tg"])
-        except ValueError:
-            return False
-        if not s:
-            return False
-        gdzie = self.db.watek_sesji(r["cel"], s["session_id"])
-        return gdzie is None or gdzie[0] == r["watek_id"]
-
     def raporty(self, raporty: Iterable[Mapping]) -> int:
-        """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty, gdy
-        lustro Hermesa nie miało dokąd trafić. Zwraca liczbę dodanych wpisów. Koordynator (temat General) dostawał
-        raporty tylko lustrem z Telegrama; bez Telegrama (30.11: poranny brief przepadł) jego raporty też idą do wątku.
-        Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo zdanie z linii „Do decyzji:”."""
-        telegram = telegram_wlaczony(Path(self.dane))
-        rozmowcy = {r["profil"]: r for r in self._lista
-                    if r.get("zaplecze") == "hermes" and r.get("profil") and (not telegram or r.get("temat") != "general")}
+        """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty.
+        Zwraca liczbę dodanych wpisów. Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo
+        zdanie z linii „Do decyzji:”."""
+        rozmowcy = {r["profil"]: r for r in self._lista if r.get("zaplecze") == "hermes" and r.get("profil")}
         dodane = 0
         for rap in sorted(raporty, key=lambda x: float(x["ts"])):
             k = rozmowcy.get(rap.get("profil"))
             r = self.db.rozmowca(k["klucz"]) if k else None
-            if not r or not r.get("watek_id") or r.get("usuniety_at") or self._lustro_hermesa(r):
+            if not r or not r.get("watek_id") or r.get("usuniety_at"):
                 continue
             tekst = do_rozmowy(rap)
             if not tekst:
@@ -250,7 +175,7 @@ class Serwis:
             return {"stan": "pracuje"}
         if przebiegi:
             return {"stan": "kolejka", "czeka": len(przebiegi)}
-        # tura z tematu Telegrama (nie z panelu): ta sama sesja jest trzymana przez bramę = pracuje (stan niezależny
+        # obca tura spoza panelu: ta sama sesja jest trzymana przez bramę = pracuje (stan niezależny
         # od kanału, z którego przyszło zlecenie)
         if self.czytnik is not None and r.get("watek_id"):
             rodowod = [s["sesja_id"] for s in self.db.sesje_watku(r["watek_id"], agent=r["cel"])]
@@ -338,12 +263,10 @@ class Serwis:
     def stany(self, tylko_omp: bool = False) -> list[dict]:
         """Jedna runda stanów (wątek tła silnika: co 2 s i po budzeniu); zmiany idą zdarzeniem `rozmowca.stan`.
         `tylko_omp`: budzenie samym czujnikiem plików omp (krok tury, koniec tury) liczy tylko rozmówców omp; stan
-        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa tury z Telegrama (runda co 2 s)."""
+        rozmówców Hermesa zmienia przebieg (on budzi pełną rundę) albo dzierżawa obcej tury (runda co 2 s)."""
         teraz = self.zegar()
         if teraz - self._sync_at >= SYNCHRONIZUJ_S:
             self.synchronizuj()
-        if teraz - self._temat_at >= TEMAT_S:
-            self.sesje_tematow()
         wpisy = self.wpisy_omp()
         zmienione = []
         rozmowcy = self.db.rozmowcy()
@@ -374,7 +297,7 @@ class Serwis:
         return zmienione
 
     def _os_omp(self, r: dict, w) -> None:
-        """Plik sesji omp urósł (tura z Telegrama, terminala albo panelu, także każdy krok narzędzia): oś wątku na żywo
+        """Plik sesji omp urósł (tura z terminala, panelu albo innego kanału, także każdy krok narzędzia): oś wątku na żywo
         (`watek.os`). Aktywność i nieprzeczytane tylko o nowe odpowiedzi kończące turę spoza panelu
         (`czytnik_omp.odpowiedzi`; turę z panelu liczy koniec przebiegu), więc tura z dwudziestoma krokami to jedna
         wiadomość. Pierwszy odczyt po starcie i nowy plik sesji (inna ścieżka albo i-węzeł) tylko zapamiętują stan."""

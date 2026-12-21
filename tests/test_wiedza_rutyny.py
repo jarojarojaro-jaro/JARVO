@@ -63,9 +63,10 @@ def test_katalogi_z_hermes_home_profilu(czyste, monkeypatch, instalacja, tmp_pat
         assert funkcja() == tmp_path / zmienna                            # jawne zmienne instalacji wygrywają
 
 
-def test_bez_zmiennych_uklad_kontenera(czyste):
-    assert sc.dane() == Path("/opt/data") and sc.misje() == Path("/opt/data/jarvo/missions")
-    assert sc.build() == Path("/opt/jarvo/build")
+def test_bez_zmiennych_domyslny_uklad_natywny(czyste):
+    d = sc.dane()
+    assert d.name == "dane" and sc.misje() == d / "jarvo" / "missions"
+    assert sc.build() == d.parent / "build"
 
 
 def test_hermes_pelna_sciezka(czyste, monkeypatch, tmp_path):

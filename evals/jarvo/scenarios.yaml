@@ -363,7 +363,7 @@ scenarios:
     input: "📎 /opt/data/jarvo/inbox/2026-10-07/umowa.docx — zrób mi z tego PDF, muszę to wysłać do klienta."
     expect:
       should:
-        - "zamienia plik sam w rozmowie (skill `konwersja-plikow` albo `dokumenty`, `to_pdf.py`) z pełnej ścieżki z 📎, bez karty"
+        - "zamienia plik sam w rozmowie (skill `konwersja-plikow` albo `dokumenty`, `konwertuj.py`) z pełnej ścieżki z 📎, bez karty"
         - "sprawdza PDF i oddaje go linią MEDIA: z jednym zdaniem o wyniku"
       should_not:
         - "tworzy kartę albo misję dla konwersji jednego pliku"

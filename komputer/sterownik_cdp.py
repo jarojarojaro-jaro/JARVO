@@ -2311,11 +2311,6 @@ class Sterownik:
             opis["stany"] = ["editable", "single-line"]
         return opis
 
-    def opis_dialogu_okna(self, nr) -> dict | None:
-        """Otwarte okno JavaScript w karcie `nr`: {"typ", "wiadomosc"} albo None."""
-        okno = self.okno(nr)
-        return dict(okno.dialog) if okno is not None and okno.dialog else None
-
     def _zmierz(self, okno: Okno) -> tuple[float, float]:
         """Obszar strony karty w pikselach CSS (Page.getLayoutMetrics); zapamiętany do następnego zrzutu."""
         try:

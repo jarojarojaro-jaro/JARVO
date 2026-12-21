@@ -39,6 +39,7 @@ Element
 EnumKey
 EnumValue
 EspeakFallback
+Event
 Exif
 ExitStack
 FILETIME
@@ -208,6 +209,7 @@ b64encode
 backup
 betavariate
 bincount
+bind
 bisect_left
 bisect_right
 boot_time
@@ -258,6 +260,7 @@ create_future
 create_session
 create_string_buffer
 create_subprocess_exec
+create_task
 create_unicode_buffer
 crop
 cumsum
@@ -310,6 +313,7 @@ expandvars
 expect_download
 expect_page
 export_gltf
+export_step
 export_stl
 expose_function
 extend
@@ -564,6 +568,7 @@ pdf_page
 percentile
 perf_counter
 phonemize
+pipe
 pixbuf_get_from_window
 pointer
 popitem
@@ -686,6 +691,7 @@ sign
 simplefilter
 sin
 sizeof
+skip
 skipif
 socketpair
 solids

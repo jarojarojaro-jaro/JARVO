@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -21,17 +23,24 @@ sys.path.insert(0, str(BRAMKA.parent))
 import jarvo_cua  # noqa: E402
 
 
-def uruchom(*args: str, gniazdo: str = "/nie/ma/takiego.sock") -> subprocess.CompletedProcess:
-    env = {**os.environ, "JARVO_KOMPUTER_GNIAZDO": gniazdo}
-    # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
-    return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
-                          encoding="utf-8", env=env, timeout=20)
+def uruchom(*args: str, root: str | Path | None = None) -> subprocess.CompletedProcess:
+    def _wykonaj(katalog: str) -> subprocess.CompletedProcess:
+        env = {**os.environ, "JARVO_ROOT": katalog}
+        # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
+        return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
+                              encoding="utf-8", env=env, timeout=20)
+
+    if root is not None:
+        return _wykonaj(str(root))
+    with tempfile.TemporaryDirectory() as tmp:
+        stan = Path(tmp) / "stan" / "komputer"
+        stan.mkdir(parents=True)
+        (stan / "ustawienia.json").write_text(json.dumps({"wlaczony": False}), encoding="utf-8")
+        return _wykonaj(tmp)
 
 
-def test_bramka_jest_wykonywalna_i_w_compose():
+def test_bramka_jest_wykonywalna():
     assert os.access(BRAMKA, os.X_OK)
-    compose = (REPO / "infra" / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "HERMES_CUA_DRIVER_CMD: /opt/jarvo/repo/komputer/jarvo_cua.py" in compose
 
 
 def test_manifest_spelnia_kontrakt_hermesa():
@@ -39,7 +48,9 @@ def test_manifest_spelnia_kontrakt_hermesa():
     m = json.loads(uruchom("manifest").stdout)
     wersja = tuple(int(x) for x in re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", m["binary_version"]).groups())
     assert wersja >= (0, 20, 0)
-    assert m["mcp_invocation"]["args"] == ["mcp"] and m["mcp_invocation"]["command"].endswith("jarvo_cua.py")
+    assert m["backend"] == "cdp"
+    assert m["mcp_invocation"]["args"] == ["-I", "-X", "utf8", str(BRAMKA), "mcp"]
+    assert m["mcp_invocation"]["command"] == sys.executable
     flagi = {c["name"]: {a["name"] for a in c["args"]} for c in m["subcommands"]}
     for czas, wymagane in {"mcp": {"--socket", "--grant"}, "serve": {"--socket", "--permission-mode",
                            "--capability-manifest", "--approve-capability-manifest", "--embedded"},
@@ -60,31 +71,14 @@ def test_odmowa_aktualizacji_instalacji_i_trybu_bez_ograniczen():
         assert "wyłączone w bramce Jarvo" in r.stderr
 
 
-def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc():
+def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc(tmp_path):
+    root = tmp_path / "jarvo"
+    stan = root / "stan" / "komputer"
+    stan.mkdir(parents=True)
+    (stan / "ustawienia.json").write_text(json.dumps({"wlaczony": False}), encoding="utf-8")
     for czas, kod in (("mcp", jarvo_cua.KOD_BRAK_KOMPUTERA), ("status", 1)):
-        r = uruchom(czas)
+        r = uruchom(czas, root=root)
         assert r.returncode == kod and "jarvo komputer on" in r.stderr
-
-
-@pytest.mark.posix_only     # gniazda unix Komputera w kontenerze; natywny Komputer (potoki) to etap E10
-def test_pulpit_bez_kanalu_sterownika_nie_udaje_wylaczonego():
-    """Działa ekran Komputera (rfb.sock), ale wejście sterownika (cua.sock) nie odpowiada: rada inna niż „włącz”."""
-    import socket
-    import tempfile
-    katalog = tempfile.mkdtemp(prefix="jk")          # krótka ścieżka: gniazdo unix ma limit ~100 znaków
-    ekran = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        ekran.bind(os.path.join(katalog, "rfb.sock"))
-        ekran.listen(4)
-        for czas, kod in (("mcp", jarvo_cua.KOD_BRAK_KOMPUTERA), ("status", 1)):
-            r = uruchom(czas, gniazdo=os.path.join(katalog, "cua.sock"))
-            assert r.returncode == kod and "wejście sterownika (cua.sock) nie odpowiada" in r.stderr
-            assert "jarvo komputer on" not in r.stderr
-    finally:
-        ekran.close()
-        for nazwa in os.listdir(katalog):
-            os.unlink(os.path.join(katalog, nazwa))
-        os.rmdir(katalog)
 
 
 def test_bramka_nie_importuje_sieci():
@@ -152,7 +146,7 @@ def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
     wierzch = {k.split(":")[1] for k in klucze if k.endswith(":foreground")}
     assert tlo == validate.CUA_AKCJE
     assert wierzch == validate.CUA_NA_WIERZCHU | {"bring_to_front"} and len(tlo) + len(wierzch) == len(klucze)
-    for plat in ("telegram", "api_server", "cli"):
+    for plat in ("api_server", "cli"):
         ts = set(cfg["platform_toolsets"][plat])
         assert {"computer_use", "komputer", "terminal", "kanban"} <= ts and "code_execution" not in ts, plat
     assert cfg["computer_use"] == {"permission_mode": "standard", "capture_after_mode": "ax", "ax_max_elements": 300,
@@ -166,7 +160,7 @@ def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
 
 def test_deny_blokuje_instalacje_sterownika():
     deny = (REPO / "shared/security/deny.yaml").read_text(encoding="utf-8")
-    for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*/opt/jarvo/komputer*"):
+    for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*@@JARVO_DIR@@/komputer*"):
         assert f'"{wzor}"' in deny
 
 

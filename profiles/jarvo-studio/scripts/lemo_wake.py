@@ -8,7 +8,7 @@
 
 Biblioteka to sam skill z github.com/lemomo-ai/lemo-wake (wake + layers, bez upload: publikuje w cudzej galerii),
 na tym samym commicie co kopia skilla w profilu (vendor/skills.lock.yaml → lemo-wake). Zasady jak narzedzia.py
-Wideografa: wszystko raz do /opt/data/jarvo/narzedzia (przeżywa restart i wdrożenie), przeglądarka z obrazu Hermesa,
+Wideografa: wszystko raz do JARVO_NARZEDZIA (przeżywa restart i aktualizację), przeglądarka z CHROME_PATH,
 Python z przypiętymi pakietami zamiast `uv run --script` (ten bierze najnowsze wersje przy każdym uruchomieniu).
 Modele ONNX (ok. 600 MB z Hugging Face) pobierają same skrypty skilla dopiero po zgodzie właściciela
 (`models.py consent yes`); trzymamy je poza klonem, więc aktualizacja biblioteki ich nie rusza.
@@ -30,8 +30,7 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 
-ROOT = Path(os.environ.get("JARVO_NARZEDZIA", "/opt/data/jarvo/narzedzia" if Path("/opt/data/jarvo").is_dir()
-                           else str(Path.home() / ".cache" / "jarvo-narzedzia")))
+ROOT = Path(os.environ.get("JARVO_NARZEDZIA") or str(Path.home() / ".cache" / "jarvo-narzedzia"))
 LIB = ROOT / "lemo-wake"
 DANE = ROOT / "lemo-wake-dane"          # modele, zgoda (models/consent.json) i historia filmów: poza klonem
 REPO = "https://github.com/lemomo-ai/lemo-wake.git"
@@ -209,7 +208,10 @@ def przegladarka() -> str | None:
     p = os.environ.get("CHROME_PATH")
     if p and Path(p).is_file():
         return p
-    base = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/.playwright"))
+    env_base = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if not env_base:
+        return None
+    base = Path(env_base)
     for d in sorted(base.glob("chromium_headless_shell-*"), key=lambda p: int(re.sub(r"\D", "", p.name) or 0), reverse=True):
         for katalog, plik in POWLOKA:
             exe = d / katalog / plik

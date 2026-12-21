@@ -5,18 +5,18 @@ Flota: **Jarvo (szef floty) + 7 agentów**. Każdy agent to osobny profil Hermes
 
 Każdy agent jest budowany według [PROFILE-SPEC.md](PROFILE-SPEC.md) (main prompt, workflowy,
 knowledge packi, skrypty, toolbox, granice, evals). Zweryfikowane narzędzia open-source
-każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a infrastruktura w [VPS.md](VPS.md).
+każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a instalacja natywna w [INSTALER.md](INSTALER.md).
 
 **Stan: wszystkie profile są zbudowane.** Ten dokument to specyfikacja. Implementacja:
 
 | Agent | Main prompt | Workflowy własne | Skille zewnętrzne | Skrypty | Evals |
 |---|---|---|---|---|---|
-| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 26: [16 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, linter kontraktu, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), to_pdf, lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `komputer/jarvo_cua.py` | [63](../evals/jarvo/scenarios.yaml) |
+| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 26: [16 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `komputer/jarvo_cua.py` | [63](../evals/jarvo/scenarios.yaml) |
 | `jarvo-sherlock` | [SOUL](../profiles/jarvo-sherlock/SOUL.md) | [9 w `skills/sherlock/`](../profiles/jarvo-sherlock/skills/sherlock) | 18 (Hermes, marketingskills, wspólne `transkrypcja-filmu`, `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | search_fanout, extract, sources (rejestr cytowań), fakty (brief do filmu) | [16](../evals/jarvo-sherlock/scenarios.yaml) |
 | `jarvo-web` | [SOUL](../profiles/jarvo-web/SOUL.md) | [12 w `skills/web/`](../profiles/jarvo-web/skills/web) | 62 (web-quality, claude-seo, marketingskills, Anthropic, Hermes, getsentry, Trail of Bits, impeccable, GSAP, Three.js, motion, Lottie, wspólne `graf-kodu`, `izometria`, `warsztat-3d`, `konwersja-plikow` i `odczyt-ekranu`) | audit, szybki_audyt, seo_check, screenshots, a11y, favicons, images, brand_extract, hostile, security_check | [21](../evals/jarvo-web/scenarios.yaml) |
 | `jarvo-studio` | [SOUL](../profiles/jarvo-studio/SOUL.md) | [7 w `skills/studio/`](../profiles/jarvo-studio/skills/studio) | 28 (marketingskills, Anthropic, Hermes, impeccable, lemo-wake, wspólne `hooki`, `izometria`, `konwersja-plikow` i `odczyt-ekranu`) | render_html, check_media, lemo_wake | [15](../evals/jarvo-studio/scenarios.yaml) |
 | `jarvo-wideo` | [SOUL](../profiles/jarvo-wideo/SOUL.md) | [25 w `skills/wideo/`](../profiles/jarvo-wideo/skills/wideo) | 56 (HyperFrames, GSAP, Three.js, Remotion, remocn, iart, screenwriting, marketingskills, live-panel, Hermes, wspólne `transkrypcja-filmu`, `hooki`, `izometria`, `warsztat-3d`, `konwersja-plikow`, `odczyt-ekranu` i inne) | film, stock, kadry, montaz, dwa_ekrany, napisy, qa_wideo, rytm, muzyka, narzedzia, html_wideo, pomiar, inspiracje, projekt, krytyka, assety, maskotka, lektor_linie, retime, klipy, twarze, demo_strony, typografia, maska, zywy_schemat, gramatyka, malarz, ruchy, kolor (+ wideo_lib; moduły JS stron: ruch, kreska, morph, crt, plotno, piksel, os_czasu, strona, ujecia, tokeny) | [41](../evals/jarvo-wideo/scenarios.yaml) |
-| `jarvo-ads` | [SOUL](../profiles/jarvo-ads/SOUL.md) | [11 w `skills/ads/`](../profiles/jarvo-ads/skills/ads) | 8 (marketingskills, wspólne `hooki`, `konwersja-plikow` i `odczyt-ekranu`) | ads, planer, eksperyment, eksport, paczka | [14](../evals/jarvo-ads/scenarios.yaml) |
+| `jarvo-ads` | [SOUL](../profiles/jarvo-ads/SOUL.md) | [8 w `skills/ads/`](../profiles/jarvo-ads/skills/ads) | 8 (marketingskills, wspólne `hooki`, `konwersja-plikow` i `odczyt-ekranu`) | planer, eksperyment, eksport, paczka | [14](../evals/jarvo-ads/scenarios.yaml) |
 | `jarvo-lowca` | [SOUL](../profiles/jarvo-lowca/SOUL.md) | [7 w `skills/lowca/`](../profiles/jarvo-lowca/skills/lowca) | 3 (wspólne `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | krs, ceidg, przetargi, strona, leady, zrodlo | [16](../evals/jarvo-lowca/scenarios.yaml) |
 | `jarvo-mobile` | [SOUL](../profiles/jarvo-mobile/SOUL.md) | [10 w `skills/mobile/`](../profiles/jarvo-mobile/skills/mobile) | 23 (Expo, React Native, ASO; wspólne `konwersja-plikow`, `odczyt-ekranu` i `warsztat-3d`; `vendor/skills.lock.yaml`) | audyt_mobilny, decyzja, zgodnosc, aplikacja, ikony, zrzuty, wrogie, urzadzenie, ios_ci, bramka, sklep_check, pakiet, kadry, wydanie, odrzucenie, ze_strony, utrzymanie, paczki (+ mobile_lib, szablon `expo-jarvo`, workflow iOS) | [34](../evals/jarvo-mobile/scenarios.yaml) |
 
@@ -107,11 +107,10 @@ Mechanizm:
   systemu. Jarvo i inżynier floty (jeśli instalacja go ma) wiedzą wszystko; agenci bez `marka` widzą całość;
 - jeden przydzielony telefon (`jarvo telefon przydziel <profil> <telefon>`, serwer `phone` z `PHONEUSE_ONLY`: widzi
   tylko ten telefon, [MOBILE.md](MOBILE.md)) i opcjonalnie Komputer Jarva (`komputer: true`, przeglądarka wspólna
-  z Jarvem, natywnie własne okno na zadanie, w kontenerze jedna sesja steruje naraz, [KOMPUTER.md](KOMPUTER.md) §7);
+  z Jarvem, każde zadanie ma własne okno, [KOMPUTER.md](KOMPUTER.md) §7);
   pod YOLO ekran i telefon są zablokowane w każdym profilu;
-- rozmowa z agentem w panelu (rozmówca z `telegram_topic` we `fleet.yaml`, `@uchwyt`); rutyny z
-  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu; z opcją Telegrama
-  ([RUNBOOK.md §3](RUNBOOK.md#3-telegram-opcja-bot-i-jarvo-hq)) także wątek agenta w grupie i DM z dopiskiem (np. „sklep”);
+- rozmowa z agentem w panelu (rozmówca: koordynator, agent prywatny albo biznesowy, `@uchwyt`); rutyny z
+  `deliver: "@@AGENT_DELIVER@@"` piszą w rozmowie agenta w panelu;
 - sekcja „Agenci biznesowi” w porannym briefie i przeglądzie tygodnia Jarva (lejek, szkice do zgody, rutyny, telefon,
   brand kit). Wysyła i publikuje tylko za „tak” właściciela;
 - obieg mózgu jak u Jarva (22.11, [PROFILE-SPEC.md §1](PROFILE-SPEC.md), [WIEDZA.md §2a](WIEDZA.md)): `SOUL.md` to postać
@@ -134,7 +133,7 @@ zakłada sam. Agenta biznesowego do publicznego repo nie zapisze (chyba że z `-
 `[a-z0-9-]+` i marki, która ma już agenta. Zakłada wpis z `marka`, profil w układzie Jarva: `SOUL.md` (postać), `ZASADY.md`
 (nic nie wychodzi bez „tak” właściciela ani bez linii `ZGODA WŁAŚCICIELA` na karcie, bez zimnych maili, telefonów i SMS-ów
 do firm (art. 398 PKE), RODO z minimum danych, wiedza tylko z `brands/<slug>/`: „to nie mój obszar, zapytaj Jarva”, zasada
-pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel, opcja Telegrama) i cronie, jedną wstrzymaną rutynę dnia
+pamięci) i `MAPA.md` z sekcją „Biznesy”, config bez ekranu w rozmowie (panel) i cronie, jedną wstrzymaną rutynę dnia
 (`@@AGENT_DELIVER@@`), 10 scenariuszy evals (w tym pytanie o cudzą markę i odmowa wysyłki bez zgody) i wpis ze wspólnym
 skillem `telefon` w `agents:` locka skilli nakładki (z `--publiczny`: `vendor/skills.lock.yaml`), bo każdy agent
 biznesowy dostaje telefon floty. Resztę wypisuje jako „Dalej”.
@@ -184,7 +183,7 @@ sprawę komuś, kogo w instalacji nie ma. Instalacja, która ma inżyniera floty
 opisuje go w `profiles/<orkiestrator>/MAPA.md` nakładki: linia w bloku `<!-- Jarvo:RDZEN -->` sekcji „Czego nie robię
 bez zgody” mówi, komu i gdzie Jarvo zleca (plik zleceń `<misje>/DLA-CLAUDE.md`), i trafia do jego promptu. Kod idzie
 za plikiem zleceń: gdy `<misje>/DLA-CLAUDE.md` istnieje, blokada zapisu w kodzie floty (`jarvo-zgody`) radzi zlecenie
-w tym pliku, rutyna „Nowe wersje” dopisuje do niego nowe wydania, a „start” w grupie Telegrama zleca wątki; bez pliku
+w tym pliku, a rutyna „Nowe wersje” dopisuje do niego nowe wydania; bez pliku
 nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny build nie ma w tekstach agentów słów
 „Operator”, „Claude Code” (jako inżynier floty) ani „DLA-CLAUDE”.
 
@@ -208,7 +207,7 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
   Aktualizacja zachowuje katalog wycofanej umiejętności, jeśli zawiera prywatną lub nadal używaną umiejętność. Bez źródła nie usuwa niczego.
   `jarvo doctor` porównuje profile z listą z budowy. Obecność plików i konfiguracji nie jest potwierdzeniem uruchomienia wtyczki w bramie.
 - **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
-  specjalistę z `telegram_topic` = slug (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
+  specjalistę z własną rozmową w panelu (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
   wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`
   (config, distribution) i protokół floty. Zły wpis wypada z ostrzeżeniem, build floty idzie dalej.
 - Usunięcie: wpis z `fleet.yaml` i `jarvo agent wdroz`; dane profilu w `<dane>/profiles` zostają.
@@ -265,7 +264,7 @@ werdykty, odmowy wejścia), `formularze` (pole po polu, listy przez `set_value`,
 wrażliwe), `dane-z-ekranu` (tabela z drzewa albo obrazu do CSV z adresem i godziną, dane osób), `przejscie-strony`
 (ścieżka klienta z tabelą kroków i zrzutem problemu), `oddaj-ekran` (krok właściciela: CAPTCHA po jednej próbie,
 płatność bez zgody, prośba w jednym zdaniu); [T] skille warsztatu w `skills/warsztat/`: `dokumenty` (dokumenty
-i konwersje, PDF przez `to_pdf.py`), `szybki-prototyp` (prototyp na szybko), `zlozenie-pakietu` (karta „Złożenie”:
+i konwersje, PDF przez `konwertuj.py`), `szybki-prototyp` (prototyp na szybko), `zlozenie-pakietu` (karta „Złożenie”:
 wyniki kart misji w jeden pakiet końcowy przez `pack.py`), `lista-wyboru` (lista produktów, ofert albo opcji: plan
 z każdą kategorią i źródłem zamówienia, model liczony raz na sklep, `lista.py sprawdz` z działającymi linkami, wynik
 ze stemplem „Lista sprawdzona: …”).
@@ -274,7 +273,7 @@ ze stemplem „Lista sprawdzona: …”).
 `computer_use`, `komputer`, `terminal`; narzędzia `schemat` (SVG → PNG w rozmowie) i `pobierz_link` (skrzynka linków: skrypt profilu w venvie narzędzi) daje mu wtyczka `jarvo-wiedza` razem z narzędziami skarbca; w czacie HQ (`api_server`) to samo bez `clarify`. Pracownik-sędzia (CLI) ma dodatkowo `browser` i `vision` do weryfikacji wyników.
 Pracy dziedzinowej nie wykonuje (zasada SOUL, nie brak narzędzi).
 
-**Ekran i telefon.** Jarvo pracuje na ekranie Komputera Jarva: osobnego pulpitu z Chromium w kontenerze
+**Ekran i telefon.** Jarvo pracuje na ekranie Komputera Jarva (osobna przeglądarka pod kontrolą sterownika CDP,
 `jarvo-komputer`, który właściciel włącza poleceniem `jarvo komputer on` ([KOMPUTER.md](KOMPUTER.md)). Robi tak to,
 czego nie da się zrobić przez API ani `web_extract`: klika w panelach www i programach w przeglądarce, wypełnia
 formularze, przechodzi ścieżkę na stronie jak klient i mówi, gdzie się psuje, przepisuje dane z ekranu do pliku,
@@ -292,7 +291,7 @@ pauza z jednym zdaniem prośby, karta w `kanban_block`), a wznawia Komputer tylk
 z czatu nie przyjmuje. Stałe zgody Hermesa (`command_allowlist`) ma na działania w tle i na działania wejścia na
 wierzchu, nigdy na okno na wierzch (walidator odrzuca `bring_to_front`). Limit: 60 działań na kartę, po 3 nieudanych
 próbach zmienia drogę albo oddaje ekran. Natywnie każde zadanie (rozmowa albo karta) ma własne okno przeglądarki,
-a okno innego zadania to odmowa `cudze_okno`; w kontenerze ekran jest jeden: gdy pracuje już inna sesja, wejście
+a okno innego zadania to odmowa `cudze_okno`.
 zwraca `zajete` z czasem zwolnienia i miejscem w kolejce. Dłuższą pracę na ekranie (więcej niż kilka minut) Jarvo daje na kartę przypisaną do
 siebie, żeby czat był wolny. Sesja z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca: to, co było na
 ekranie, nie trafia do wiedzy floty sam. Pod YOLO (tryb pełny) narzędzia ekranu i telefonu są zablokowane.
@@ -401,7 +400,7 @@ składa całość i **weryfikuje**, co jest prawdą.
   [T] `cytowania` (numer `[n]` z rejestru przy pobraniu strony, cytaty-dowody sprawdzane z tekstem strony,
   blok „Źródła” ze skryptu i `verify` raportu przed oddaniem; silnik przeniesiony z Hermesa `grounded-citations`)
 
-**Narzędzia:** wielu dostawców wyszukiwania naraz (własny SearXNG, Brave, Exa…), trafilatura i Lightpanda (strony z JS do Markdown),
+**Narzędzia:** wyszukiwanie Hermesa (Brave, Exa, ddgs), trafilatura i Lightpanda (strony z JS do Markdown),
 Camoufox tylko po odmowie strony (jedna próba, robots.txt, bez captchy; serwisy za Cloudflare zwykle odmawiają dalej),
 Docling (PDF-y, dodatek obrazu), yt-dlp (transkrypcje), OpenAlex (nauka, wtyczka opcjonalna), rejestr źródeł
 z tekstami stron i cytatami-dowodami (`sources.py`, `out/zrodla.json`), archiwum dowodów lokalnie
@@ -529,9 +528,9 @@ Pełna lista narzędzi: [TOOLBOX.md](TOOLBOX.md#jarvo-wideo-wideograf).
 Meta Ads i Google Ads od planu kampanii po raport: plan, testy A/B/C, paczka do publikacji, raporty z listą zmian
 do wyklikania, wnioski dla Studia i Wideografa. **Agent przygotowuje, Ty publikujesz:** `publikacja-reczna`
 (`paczka.py`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
-wyższym niż Twoja zgoda i datą końca; „Opublikuj” klikasz Ty. Agent nie ma dostępu do kont. Bezpośrednie połączenie
-przez **Skarbiec** (osobny kontener z tokenem, polityką i kodami zgody) jest odłożone; do tego czasu `podlacz-konto`,
-`start-kampanii` i `optymalizacja` (`wymaga: [skarbiec]`) nie trafiają do profilu. Pełny projekt: [ADS.md](ADS.md).
+wyższym niż Twoja zgoda i datą końca; „Opublikuj” klikasz Ty. Agent nie ma dostępu do kont.
+Praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`).
+Pełny projekt: [ADS.md](ADS.md).
 
 ---
 
@@ -565,7 +564,7 @@ wymagane przez sklepy (prywatność, kontakt, usuwanie konta, stany ekranów, br
 paleta z koloru marki z kontrastem WCAG AA, ikony, kontrole (typy, lint, wersje SDK, expo-doctor, zasady JARVO),
 podgląd w HQ ze zrzutami iPhone i Pixel w obu motywach oraz w Expo Go na telefonie właściciela (EAS Update, token
 robota jego organizacji). Testuje na telefonie testowym floty (`jarvo android on`: emulator Google przy KVM albo
-Redroid; ekran dla właściciela w HQ, przycisk 📱) i w symulatorze iOS w GitHub Actions. Przed sklepami składa pakiet
+podgląd na żywo w HQ, przycisk 📱) i w symulatorze iOS w GitHub Actions. Przed sklepami składa pakiet
 (karta pl-PL, grafiki, zrzuty w wymiarach sklepów bez alfy) i przepuszcza go przez `sklep_check.py`: 44 punkty
 z dowodem i numerem wytycznej, błąd automatyczny blokuje wysłanie. Konta Apple, Google i Expo zawsze właściciela.
 Wydanie robi na polecenie właściciela, z jego dosłownymi słowami (build, TestFlight, testy Google, karta), do recenzji wysyła właściciel;

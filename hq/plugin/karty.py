@@ -237,6 +237,5 @@ def przebieg(kanban_db: Path | str, tid: str, *, recenzent: str | None, state_db
     zostalo = KROKI_PRZEBIEGU
     for p in reversed(out):
         p["kroki"] = p["kroki"][-zostalo:] if zostalo > 0 else []
-        p["ukryte"] = 0
         zostalo -= len(p["kroki"])
     return out

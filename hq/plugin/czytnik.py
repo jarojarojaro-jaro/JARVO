@@ -16,7 +16,7 @@
   listowej zawsze ukryte, komentarze Codex (`codex_message_items`) pomijane, w starych sesjach bez indeksu nośnik
   przekazania użytkownika liczony po surowej treści.
 - Obie drogi dają tę samą listę pozycji (`normalizuj`), a `python3 czytnik.py --porownaj <state.db> <sesja>`
-  sprawdza to na prawdziwej sesji w kontenerze (i że state.db zostaje bajt w bajt ten sam).
+  sprawdza to na prawdziwej sesji (i że state.db zostaje bajt w bajt ten sam).
 Czysty Python (sqlite3); Hermes tylko w imporcie z osłoną. Testy: tests/test_czytnik.py.
 """
 
@@ -1015,7 +1015,7 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
 
 
 def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
-    """Wszystkie ważne dzierżawy tur profilu (praca floty do `praca.json`, tury Telegrama na osi floty: `od` = start
+    """Wszystkie ważne dzierżawy tur profilu (praca floty do `praca.json`, obce tury na osi floty: `od` = start
     tury, część klucza wpisu osi)."""
     with _odczyt(state_db) as conn:
         rows = conn.execute("SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "

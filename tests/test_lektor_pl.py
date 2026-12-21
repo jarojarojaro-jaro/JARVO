@@ -381,12 +381,11 @@ def test_stt_pobiera_modele_z_suma_przy_pierwszym_uzyciu(monkeypatch, tmp_path, 
 
 
 def test_stt_bez_manifestu_niczego_nie_pobiera(monkeypatch, tmp_path):
-    """Bez manifestu (JARVO_REPO, kod nad infra/bin, /opt/jarvo/repo) jarvo-stt nie schodzi do Hugging Face bez
+    """Bez manifestu (JARVO_REPO, kod nad infra/bin) jarvo-stt nie schodzi do Hugging Face bez
     rewizji i sumy: BrakModelu, a main kończy się kodem 1."""
     stt = _stt(monkeypatch, tmp_path)
     monkeypatch.delenv("JARVO_REPO", raising=False)
     monkeypatch.setattr(stt, "__file__", str(tmp_path / "infra" / "bin" / "jarvo-stt"))
-    monkeypatch.setattr(stt, "REPO_OBRAZU", str(tmp_path / "brak"))
     with pytest.raises(stt.BrakModelu, match="niczego nie pobiera"):
         stt.repo_jarva()
     monkeypatch.setenv("JARVO_REPO", str(REPO))

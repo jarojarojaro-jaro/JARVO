@@ -74,7 +74,8 @@ def test_adresy_profili_sesje_i_cialo():
             kb.cel("Zła/Nazwa")
         assert await kb.utworz_sesje("jarvo-web", "s_1", "Rozmowa") == "s_1"            # 409 = ta sama sesja
         assert await kb.utworz_sesje("jarvo-web", "s_2", "Zajęty") == "s_2"             # druga próba z sufiksem
-        c = br.cialo("s_1", [{"role": "user", "content": "hej"}], br.AUTOR_JARVO)
+        autor = {"id": "bot:jarvo", "name": "Jarvo", "is_bot": True}
+        c = br.cialo("s_1", [{"role": "user", "content": "hej"}], autor)
         assert br.cialo_sha(c) == br.cialo_sha(json.loads(br.cialo_json(c)))
         assert await kb.start("jarvo-web", cialo_=c, idem="jarvo-p_1") == {"run_id": "run_1", "status": "started"}
         with pytest.raises(br.BladBramy) as e:
@@ -84,7 +85,7 @@ def test_adresy_profili_sesje_i_cialo():
     asyncio.run(main())
     assert zadania[0][:3] == ("POST", "http://brama:8642/p/jarvo-web/api/sessions", "Bearer kw")
     assert json.loads(zadania[2][4])["title"].startswith("Zajęty · ")
-    oczekiwane = br.cialo_json(br.cialo("s_1", [{"role": "user", "content": "hej"}], br.AUTOR_JARVO))
+    oczekiwane = br.cialo_json(br.cialo("s_1", [{"role": "user", "content": "hej"}], {"id": "bot:jarvo", "name": "Jarvo", "is_bot": True}))
     assert zadania[3][3] == "jarvo-p_1" and zadania[3][4] == oczekiwane
     assert len(zadania) == 4                                                           # za duże ciało: bez POST
 

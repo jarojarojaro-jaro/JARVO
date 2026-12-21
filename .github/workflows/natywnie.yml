@@ -50,7 +50,6 @@ on:
       - "infra/bin/jarvo-tts"
       - "profiles/jarvo-wideo/scripts/**"
       - "profiles/jarvo-studio/scripts/render_html.cjs"
-      - "profiles/jarvo/scripts/to_pdf.py"
       - "profiles/jarvo/scripts/pack.py"
       - "profiles/jarvo-mobile/scripts/**"
       - "shared/skills/warsztat-3d/**"
@@ -218,10 +217,10 @@ jobs:
           DOPUSC_MEDIA: ${{ matrix.dopusc_media }}
         run: python -X utf8 -B tests/live/natywnie_media.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/media" --dopusc "$DOPUSC_MEDIA"
 
-      # --- dokumenty i OCR na żywo (E8): konwerter, OCR, to_pdf.py, pack.py, Konwerter w panelu, SVG → PNG, a z --pytest
+      # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack.py, Konwerter w panelu, SVG → PNG, a z --pytest
       #     tests/test_konwertuj.py i tests/test_ocr.py na programach i venvach z instalacji (pytest i PyYAML jak
       #     w requirements-dev.txt; bez shellcheck-py, który nie ma koła win_arm64)
-      - name: Dokumenty i OCR na żywo (konwerter, OCR, to_pdf.py, pack.py, Konwerter w panelu, pytest)
+      - name: Dokumenty i OCR na żywo (konwerter, OCR, pack.py, Konwerter w panelu, pytest)
         if: ${{ !cancelled() }}
         timeout-minutes: 25
         run: |

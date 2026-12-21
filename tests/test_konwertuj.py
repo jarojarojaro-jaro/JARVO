@@ -189,13 +189,8 @@ def test_podpowiedz_bez_chrome_nie_zaslania_innych_powodow(silniki, monkeypatch)
         assert "Brak Google Chrome: zainstaluj go" in K.podpowiedz(z, na), (z, na)
 
 
-def test_rada_libreoffice_obraz_i_natywnie(silniki, monkeypatch):
+def test_rada_libreoffice(silniki, monkeypatch):
     silniki(WSZYSTKIE)
-    monkeypatch.delenv("JARVO_ROOT", raising=False)
-    assert K.podpowiedz("xlsx", "pdf") == (" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: dodatek "
-                                           "obrazu `office` (JARVO_EXTRAS).")
-    monkeypatch.setenv("JARVO_ROOT", "/jarvo")
-    monkeypatch.setattr(K, "natywnie", lambda: True)
     monkeypatch.setattr(K, "program", lambda n: None)
     rada = K.podpowiedz("pptx", "pdf")
     # całe zdanie: jedno „LibreOffice:”, bez zmiennej, której właściciel i tak nie ustawi procesom Jarva
@@ -1136,18 +1131,13 @@ def test_bez_piaskownicy_bez_przestrzeni_nazw(monkeypatch, tmp_path):
 
 @pytest.mark.windows_only
 def test_windows_bez_sciezek_obrazu(monkeypatch, tmp_path):
-    """`\\opt\\jarvo\\venvs\\ocr\\bin\\python` i `\\.dockerenv` na bieżącym dysku może założyć każdy użytkownik."""
-    assert K.OCR_PYTHON_OBRAZU is None and K._w_kontenerze() is False
+    """`\\.dockerenv` na bieżącym dysku może założyć każdy użytkownik."""
+    assert K._w_kontenerze() is False
     monkeypatch.setattr(K, "_pdfium_tutaj", lambda: False)
     monkeypatch.delenv("JARVO_OCR_PYTHON", raising=False)
     assert K.python_pdfium() is None
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
     assert K.natywnie() is True
-
-
-@pytest.mark.posix_only
-def test_posix_sciezki_obrazu():
-    assert K.OCR_PYTHON_OBRAZU == "/opt/jarvo/venvs/ocr/bin/python"
 
 
 def test_python_pdfium_tutaj_venv_ocr_albo_brak(monkeypatch, tmp_path):
@@ -1160,7 +1150,6 @@ def test_python_pdfium_tutaj_venv_ocr_albo_brak(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVO_OCR_PYTHON", str(ocr_py))
     assert K.python_pdfium() == str(ocr_py)                              # natywnie venv OCR z instalacji
     monkeypatch.setenv("JARVO_OCR_PYTHON", sys.executable)               # ten sam Python: nie pomoże
-    monkeypatch.setattr(K, "OCR_PYTHON_OBRAZU", str(tmp_path / "brak"))
     assert K.python_pdfium() is None and K.Pdfium().dostepny() is False
 
 
@@ -1453,10 +1442,9 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     assert raport["tryb"] == "natywnie" and isinstance(raport["sek"], float)
     assert json.loads(capsys.readouterr().out) == raport                  # ten sam raport na stdout
     assert live.bez_ogonkow("Zażółć  Gęślą JAŹŃ") == "zazolc gesla jazn"
-    assert [nr for nr, *_ in live.PUNKTY] == [1, 2, 3, 4, 5, 6, 7, 8, 10, 11] and live.DOMYSLNE == {1, 2, 3, 4, 5, 6, 7, 8, 10}
-    # złe argumenty: kod 2 (argparse); pytest tylko natywnie
-    for zle in (["--wyniki", str(tmp_path), "--punkty", "1,x"], ["--wyniki", str(tmp_path), "--obraz", "--pytest"],
-                ["--punkty", "1"]):
+    assert [nr for nr, *_ in live.PUNKTY] == [1, 2, 3, 5, 6, 7, 8, 10, 11] and live.DOMYSLNE == {1, 2, 3, 5, 6, 7, 8, 10}
+    # złe argumenty: kod 2 (argparse)
+    for zle in (["--wyniki", str(tmp_path), "--punkty", "1,x"], ["--punkty", "1"]):
         with pytest.raises(SystemExit) as e:
             live._argumenty(zle)
         assert e.value.code == 2, zle
@@ -1464,12 +1452,6 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     png = tmp_path / "a.png"
     png.write_bytes(K.PNG + b"\0\0\0\rIHDR" + (40).to_bytes(4, "big") + (20).to_bytes(4, "big") + b"\x08\x06")
     assert live.png_wymiary(png) == (40, 20, 6)
-    # obraz Jarva: skrypty z repo, python3 z PATH, pliki próby w katalogu wyników
-    obraz = live.Obraz(live._argumenty(["--wyniki", str(tmp_path / "w"), "--obraz"])) if shutil.which("python3") \
-        else None
-    if obraz is not None:
-        assert obraz.konwertuj == SKRYPT.resolve() and obraz.port is None and obraz.skrzynka is None
-        assert obraz.korzen_proby == (tmp_path / "w").resolve()
     # sprzątanie: pliki próby i puste katalogi wyników panelu w skrzynce, sama skrzynka zostaje
     skrzynka = tmp_path / "inbox"
     wynik = skrzynka / "2026-10-25" / "konwerter" / "a.jpg"
@@ -1503,137 +1485,11 @@ def test_test_na_zywo_przegladarka_to_chrome_z_systemu(tmp_path, monkeypatch):
     assert "z marką Google" in blad(str(kopia), kopia), "kopia przeglądarki w <program> to stan sprzed decyzji"
     markowy["tak"] = False
     assert "z marką Google" in blad(str(systemowy), systemowy), "Chromium bez marki to nie Google Chrome"
-    obraz = object.__new__(live.Obraz)
-    obraz.chrome = str(systemowy)
-    assert obraz.blad_przegladarki() is None
-    obraz.chrome = None
-    assert "brak Chromium obrazu" in obraz.blad_przegladarki()
 
 
-def test_obraz_yml_probuje_skryptow_w_zbudowanym_obrazie():
-    """Kontener VPS: po budowie każdej architektury skrypty dokumentów i OCR biegną w tym obrazie (jako hermes),
-    zanim digest trafi do publikacji tagu."""
-    import yaml
-    wf = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github" / "workflows" / "obraz.yml")
-                        .read_text(encoding="utf-8"))
-    kroki = wf["jobs"]["budowa"]["steps"]
-    nazwy = [k.get("name") or k.get("uses") or k.get("id") for k in kroki]
-    i = nazwy.index("Próba skryptów dokumentów i OCR w obrazie")
-    assert kroki[i - 1].get("id") == "build" and nazwy[i + 1] == "Zapisz digest"
-    krok = kroki[i]
-    assert krok["env"]["DIGEST"] == "${{ steps.build.outputs.digest }}" and "continue-on-error" not in krok
-    run = krok["run"]
-    for kawalek in ('docker pull "$IMAGE@$DIGEST"', "--user hermes", "/repo:ro", "PATH=/opt/hermes/bin:/opt/hermes/.venv/bin",
-                    "tests/live/natywnie_dokumenty.py --obraz --wyniki /wyniki"):
-        assert kawalek in run, kawalek
+# --------------------------------------------------------------------------- jarvo: pack.py natywnie (F05)
 
-
-# --------------------------------------------------------------------------- jarvo: to_pdf.py i pack.py natywnie (F05)
-
-TO_PDF = load_script("profiles/jarvo/scripts/to_pdf.py")
 PACK = load_script("profiles/jarvo/scripts/pack.py")
-
-
-def test_to_pdf_natywnie_bez_okna_pusty_katalog_danych_i_piaskownica(monkeypatch, tmp_path):
-    wolane = []
-
-    def run(cmd, **kw):
-        wolane.append((list(cmd), kw))
-        if cmd[0] == "pandoc":
-            Path(cmd[cmd.index("-o") + 1]).write_text("<html><head></head><body>x</body></html>", encoding="utf-8")
-        for c in cmd:
-            if str(c).startswith("--print-to-pdf="):
-                Path(str(c).split("=", 1)[1]).write_bytes(b"%PDF-1.7")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(TO_PDF.subprocess, "run", run)
-    monkeypatch.setattr(TO_PDF, "chromium", lambda: "/x/chrome-headless-shell")
-    monkeypatch.setattr(TO_PDF, "soffice", lambda: None)
-    monkeypatch.setattr(TO_PDF, "bez_piaskownicy", lambda: False)
-    src = tmp_path / "Michał Żółć" / "raport_ż.md"
-    src.parent.mkdir()
-    src.write_text("# Zażółć", encoding="utf-8")
-    assert TO_PDF.main([str(src), str(tmp_path / "raport.pdf")]) == 0
-    (pandoc, kw_p), (chrome, kw_c) = wolane
-    assert any(x.startswith("--data-dir=") for x in pandoc) and "--no-sandbox" not in chrome
-    assert kw_p["creationflags"] == kw_c["creationflags"] == (subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-    assert kw_p["encoding"] == "utf-8" and kw_p["stdin"] == subprocess.DEVNULL
-
-
-def test_to_pdf_blad_programu_jednym_zdaniem_i_rada_natywnie(monkeypatch, tmp_path):
-    monkeypatch.setattr(TO_PDF.subprocess, "run",
-                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 64, "", "pandoc: Unknown extension\n"))
-    with pytest.raises(SystemExit, match=r"pandoc zakończył się błędem \(64\):\npandoc: Unknown extension"):
-        TO_PDF._uruchom(["pandoc", "x"], "pandoc")
-    monkeypatch.setattr(TO_PDF, "natywnie", lambda: True)
-    monkeypatch.setattr(TO_PDF.shutil, "which", lambda n: None)
-    rada = TO_PDF.rada_office(".xlsx")
-    assert rada == (".xlsx → PDF wymaga LibreOffice: zainstaluj go na tym komputerze zwykłym instalatorem z "
-                    "libreoffice.org (Jarvo znajdzie go sam, bez żadnych ustawień) albo zapisz plik jako DOCX/HTML.")
-    monkeypatch.setattr(TO_PDF.shutil, "which", lambda n: "/snap/bin/libreoffice" if n == "libreoffice" else None)
-    monkeypatch.setattr(TO_PDF, "ze_snapa", lambda p: p.startswith("/snap/"))
-    assert "snapa" in TO_PDF.rada_office(".pptx")
-    assert TO_PDF.soffice() != "/snap/bin/libreoffice"                   # snapa nie bierze
-    monkeypatch.setattr(TO_PDF, "natywnie", lambda: False)
-    assert 'JARVO_EXTRAS="office"' in TO_PDF.rada_office(".xlsx")
-
-
-def test_to_pdf_druga_proba_bez_piaskownicy_na_linuksie(monkeypatch, tmp_path):
-    """Jak konwertuj.py: piaskownica nie ruszyła mimo bez_piaskownicy() (np. przestrzenie nazw wyłączone inaczej)."""
-    wolane = []
-
-    def run(cmd, **kw):
-        wolane.append(list(cmd))
-        if "--no-sandbox" not in cmd:
-            return subprocess.CompletedProcess(cmd, 1, "", "FATAL:zygote_host_impl_linux.cc No usable sandbox!\n")
-        Path(next(c for c in cmd if c.startswith("--print-to-pdf=")).split("=", 1)[1]).write_bytes(b"%PDF-1.7")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-    monkeypatch.setattr(TO_PDF.subprocess, "run", run)
-    monkeypatch.setattr(TO_PDF, "chromium", lambda: "/x/chrome-headless-shell")
-    monkeypatch.setattr(TO_PDF, "bez_piaskownicy", lambda: False)
-    monkeypatch.setattr(TO_PDF, "_linux", lambda: True)
-    html = tmp_path / "a.html"
-    html.write_text("<p>x</p>", encoding="utf-8")
-    TO_PDF.print_html(html, tmp_path / "a.pdf", tmp_path)
-    assert ["--no-sandbox" in c for c in wolane] == [False, True] and (tmp_path / "a.pdf").is_file()
-    profile = [next(x for x in c if x.startswith("--user-data-dir=")) for c in wolane]
-    assert profile[0] != profile[1]                                       # druga próba z nowym profilem
-    wolane.clear()
-    monkeypatch.setattr(TO_PDF, "_linux", lambda: False)                  # Windows i macOS: błąd idzie dalej
-    with pytest.raises(SystemExit, match="No usable sandbox"):
-        TO_PDF.print_html(html, tmp_path / "b.pdf", tmp_path)
-    assert len(wolane) == 1
-
-
-def test_to_pdf_piaskownica_i_windows_bez_dockerenv(monkeypatch, tmp_path):
-    monkeypatch.setattr(TO_PDF, "_linux", lambda: True)
-    monkeypatch.setattr(TO_PDF, "_w_kontenerze", lambda: False)
-    monkeypatch.setattr(TO_PDF.os, "geteuid", lambda: 1000, raising=False)
-    for zm in ("USERNS_APPARMOR", "USERNS_LIMIT", "USERNS_CLONE"):
-        monkeypatch.setattr(TO_PDF, zm, tmp_path / zm)
-    assert TO_PDF.bez_piaskownicy() is False
-    (tmp_path / "USERNS_LIMIT").write_text("0\n", encoding="utf-8")
-    assert TO_PDF.bez_piaskownicy() is True
-    if os.name == "nt":
-        monkeypatch.undo()
-        assert TO_PDF._w_kontenerze() is False                            # `\.dockerenv` może założyć każdy
-
-
-def test_to_pdf_soffice_z_dodatku_i_wlasciciela(monkeypatch, tmp_path):
-    for zm in ("JARVO_SOFFICE", "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-        monkeypatch.delenv(zm, raising=False)
-    monkeypatch.setattr(TO_PDF.shutil, "which", lambda n: None)
-    dodatek = tmp_path / "program" / "narzedzia" / "libreoffice" / "26.8.1"
-    (dodatek / "program").mkdir(parents=True)
-    (dodatek / "program" / "soffice.exe").write_bytes(b"")
-    (tmp_path / "stan").mkdir()
-    (tmp_path / "stan" / "narzedzia.json").write_text(json.dumps({"libreoffice": {"katalog": str(dodatek)}}),
-                                                      encoding="utf-8")
-    monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
-    assert TO_PDF.soffice() == str(dodatek / "program" / "soffice.exe")
-    jawny = tmp_path / "soffice.com"
-    jawny.write_bytes(b"")
-    monkeypatch.setenv("JARVO_SOFFICE", str(jawny))
-    assert TO_PDF.soffice() == str(jawny)
 
 
 def test_pack_drugi_raz_z_plikiem_tylko_do_odczytu(tmp_path, capsys):

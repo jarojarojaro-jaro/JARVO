@@ -1,4 +1,4 @@
-#!/opt/jarvo/venv/bin/python
+#!/usr/bin/env python3
 """Rozpoznawanie mowy floty Jarvo: NVIDIA Parakeet TDT 0.6B v3 (int8, ONNX) przez onnx-asr, na CPU.
 
     jarvo-stt <audio|wideo> [--output-dir DIR]          → DIR/<nazwa>.txt   (tryb Hermesa, local_command)
@@ -10,7 +10,7 @@
     jarvo-stt <audio|wideo> --mowa mowa.json|- [--od S] [--do S] → sam Silero VAD: odcinki mowy i część z mową
                                                          (rola elementu audio w edytorze HQ; bez Parakeeta; „-” = stdout)
 
-Hermes woła go jako komendę STT (HERMES_LOCAL_STT_COMMAND: w obrazie z infra/Dockerfile, natywnie z buildu floty):
+Hermes woła go jako komendę STT (HERMES_LOCAL_STT_COMMAND z buildu floty):
 proces startuje na czas jednej transkrypcji i znika, więc w spoczynku nie zajmuje RAM-u
 (w trakcie ok. 1,1–1,3 GB). Blokada pliku pilnuje, żeby naraz działała jedna transkrypcja
 (/tmp/jarvo-stt.lock z fcntl na Linuksie i macOS, plik w %TEMP% z msvcrt na Windows).
@@ -20,12 +20,12 @@ Modele (docs/NATYWNIE.md V05, V10): Parakeet (`modele.parakeet`: encoder i decod
 i Silero VAD (`modele.silero-vad`) z manifestu Jarva (vendor/natywne.lock.json): adres z przypiętą rewizją repo
 modelu, suma sha256 i rozmiar każdego pliku. Przy pierwszym użyciu pobieracz Jarva (jarvo/pobieracz.py: pasek na
 stderr, wznawianie, suma przed użyciem) kładzie je w $JARVO_MODELS_DIR/<katalog z manifestu> (domyślnie
-/opt/data/jarvo/models), pod tą samą blokadą co transkrypcja; onnx-asr ładuje je stamtąd bez sieci (żadnego
-huggingface_hub bez rewizji i sumy). Pliki, które starszy jarvo-stt pobrał do $JARVO_MODELS_DIR/huggingface (bloby LFS
-i małe pliki ze snapshots/), przechodzą do nowego katalogu po sprawdzeniu sumy twardym dowiązaniem: bez drugiego
-pobierania i bez drugiej kopii na dysku; brak samych plików opisu (README, LICENSE), których starszy jarvo-stt nie
-pobierał, nie zatrzymuje transkrypcji bez sieci. Manifest i pobieracz bierzemy z kodu Jarva: JARVO_REPO, katalog nad
-infra/bin tego skryptu albo /opt/jarvo/repo w obrazie.
+`<dane>/jarvo/models` z układu natywnego), pod tą samą blokadą co transkrypcja; onnx-asr ładuje je stamtąd bez sieci
+(żadnego huggingface_hub bez rewizji i sumy). Pliki, które starszy jarvo-stt pobrał do $JARVO_MODELS_DIR/huggingface
+(bloby LFS i małe pliki ze snapshots/), przechodzą do nowego katalogu po sprawdzeniu sumy twardym dowiązaniem: bez
+drugiego pobierania i bez drugiej kopii na dysku; brak samych plików opisu (README, LICENSE), których starszy jarvo-stt
+nie pobierał, nie zatrzymuje transkrypcji bez sieci. Manifest i pobieracz bierzemy z kodu Jarva: JARVO_REPO albo
+katalog nad infra/bin tego skryptu.
 """
 
 from __future__ import annotations
@@ -45,11 +45,24 @@ from pathlib import Path
 MODEL = "nemo-parakeet-tdt-0.6b-v3"          # typ modelu w onnx-asr dla plików z modele.parakeet
 QUANT = "int8"                               # manifest przypina pliki int8 (encoder-model.int8.onnx…)
 MODELE = {"parakeet": MODEL, "silero-vad": "silero"}   # wpisy sekcji modele manifestu → nazwa w onnx-asr
+def _domyslne_dane() -> Path:
+    """Domyślny katalog danych w układzie natywnym (`<dane>`)."""
+    if os.environ.get("HERMES_HOME"):
+        return Path(os.environ["HERMES_HOME"]).expanduser()
+    if os.environ.get("JARVO_ROOT"):
+        return Path(os.environ["JARVO_ROOT"]).expanduser() / "dane"
+    if os.name == "nt":
+        baza = os.environ.get("LOCALAPPDATA") or str(Path(os.environ.get("USERPROFILE") or Path.home()) / "AppData" / "Local")
+        return Path(baza) / "Jarvo" / "dane"
+    if sys.platform == "darwin":
+        return Path.home() / ".jarvo" / "dane"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "jarvo" / "dane"
+
+
 LOCK_MANIFESTU = Path("vendor") / "natywne.lock.json"
-REPO_OBRAZU = "/opt/jarvo/repo"              # kod Jarva w kontenerze (montowany tylko do odczytu)
-MODELS_DIR = Path(os.environ.get("JARVO_MODELS_DIR", "/opt/data/jarvo/models"))
+MODELS_DIR = Path(os.environ.get("JARVO_MODELS_DIR") or _domyslne_dane() / "jarvo" / "models")
 THREADS = int(os.environ.get("JARVO_STT_THREADS", "2"))
-# jedna blokada dla wszystkich wywołań: /tmp na Linuksie i macOS (jak w obrazie, niezależnie od TMPDIR wołającego),
+# jedna blokada dla wszystkich wywołań: /tmp na Linuksie i macOS (niezależnie od TMPDIR wołającego),
 # katalog tymczasowy użytkownika na Windows (tam nie ma /tmp)
 LOCK = Path(os.environ.get("JARVO_STT_LOCK", os.path.join(tempfile.gettempdir() if os.name == "nt" else "/tmp",
                                                           "jarvo-stt.lock")))
@@ -104,14 +117,14 @@ def _na_stderr(tekst: str) -> None:
 
 
 def repo_jarva() -> Path:
-    """Kod Jarva z manifestem modeli i pobieraczem: JARVO_REPO (procesy Jarva), katalog nad infra/bin tego skryptu
-    (natywnie program floty uruchamia `<app>/infra/bin/jarvo-stt` aktywnej wersji), w obrazie /opt/jarvo/repo."""
+    """Kod Jarva z manifestem modeli i pobieraczem: JARVO_REPO (procesy Jarva) albo katalog nad infra/bin tego skryptu
+    (program floty uruchamia `<app>/infra/bin/jarvo-stt` aktywnej wersji)."""
     obok = Path(os.path.abspath(__file__)).parent.parent.parent
-    for kandydat in (os.environ.get("JARVO_REPO"), str(obok), REPO_OBRAZU):
+    for kandydat in (os.environ.get("JARVO_REPO"), str(obok)):
         if kandydat and (Path(kandydat) / LOCK_MANIFESTU).is_file() and (Path(kandydat) / "jarvo" / "modele.py").is_file():
             return Path(kandydat)
-    raise BrakModelu(f"nie znalazłem manifestu modeli ({LOCK_MANIFESTU.as_posix()} w kodzie Jarva: JARVO_REPO, {obok} "
-                     f"ani {REPO_OBRAZU}); bez przypiętej rewizji i sumy jarvo-stt niczego nie pobiera")
+    raise BrakModelu(f"nie znalazłem manifestu modeli ({LOCK_MANIFESTU.as_posix()} w kodzie Jarva: JARVO_REPO "
+                     f"ani {obok}); bez przypiętej rewizji i sumy jarvo-stt niczego nie pobiera")
 
 
 def _jarvo(repo: Path):
@@ -144,7 +157,7 @@ OPISY_MODELU = ("README", "LICENSE")       # pliki opisu modelu (nie do transkry
 
 
 def _na_miejsce(zrodlo: Path, cel: Path) -> None:
-    """Plik z dawnego cache na miejsce modelu: twarde dowiązanie (ten sam wolumen, np. /opt/data w kontenerze: bez
+    """Plik z dawnego cache na miejsce modelu: twarde dowiązanie (ten sam wolumen: bez
     drugiej kopii 0,67 GB na dysku), a kopia tylko wtedy, gdy dowiązania się nie da (inny dysk, system plików bez
     dowiązań)."""
     tmp = cel.with_name(cel.name + ".z-cache")

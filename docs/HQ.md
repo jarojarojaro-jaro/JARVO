@@ -6,8 +6,8 @@ adresy prowadzą tam same (sekcja [2c](#2c-powłoka-jarvo-osadzanie-zasoby)). Od
 rozmową: rozmowy po lewej, ustawienia w szufladzie z prawej, bez menu Hermesa (sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)).
 Piszesz do Jarva; `@uchwyt` na początku wiadomości kieruje ją wprost do agenta (jedna wiadomość, bez karty). W kodzie
 i ścieżkach zostaje nazwa „HQ” (`hq/`, wtyczka `jarvo-hq`).
-Obok jest zakładka **WIEDZA** (`/wiedza`): skarbiec wiedzy floty z grafem notatek, orzeczeniami i skrzynką szkiców
-(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-zakładka-wiedza-w-dashboardzie-i-obsidian)).
+Widok **Mózg** w panelu pokazuje graf skarbca wiedzy floty, notatki i pamięć agentów
+(osobna wtyczka `jarvo-wiedza`, opis w [WIEDZA.md §8](WIEDZA.md#8-api-skarbca-dla-widoku-mózg-i-obsidian)).
 
 ---
 
@@ -97,12 +97,13 @@ Pliki w repo:
 | `scripts/hqbuild.py` | build pluginu (sklejenie JS w `dist/zasoby/app-<skrót>.js` i `.css` z bliźniakami `.gz`, loader `dist/index.js`, `fleet.json` z fleet.yaml i SOUL) i demo (testy: `tests/test_hq_zasoby.py`) |
 | `scripts/share_keys.py` (kopiowany do pluginu) | wspólne klucze floty na żywo: klucz dostawcy z głównego `.env` trafia do `.env` agentów |
 
-Wdrożenie jest częścią zwykłego `deploy.sh`: `build.py` buduje plugin do `build/plugins/jarvo-hq`,
-`install-fleet.sh` kopiuje go do `/opt/data/plugins/jarvo-hq`, włącza (Hermes wymaga jawnego włączenia
-pluginów użytkownika), generuje brakujące `API_SERVER_KEY` profili i restartuje sam dashboard (s6). Dashboard czyta
-listę wtyczek tylko przy starcie, więc restart następuje, gdy odcisk treści `jarvo-hq` i `jarvo-wiedza` różni się od
-odcisku z ostatniego restartu (`/opt/data/plugins/.odcisk-panelu`). Dzięki temu wtyczka skopiowana przez przerwaną
-instalację pojawi się przy następnej, a wdrożenie bez zmian nie rozłącza otwartego panelu.
+Instalacja i aktualizacja floty jest częścią `jarvo instaluj` i `jarvo update`: `scripts/build.py` buduje plugin do
+`<root>/build/plugins/jarvo-hq`, `scripts/install_fleet.py` kopiuje go do `<dane>/plugins/jarvo-hq`, włącza
+(Hermes wymaga jawnego włączenia pluginów użytkownika), generuje brakujące `API_SERVER_KEY` profili, a nadzorca
+`jarvo serwis` restartuje panel. Panel czyta listę wtyczek tylko przy starcie, więc restart następuje, gdy odcisk
+treści `jarvo-hq` i `jarvo-wiedza` różni się od odcisku z ostatniego restartu (`<dane>/plugins/.odcisk-panelu`).
+Dzięki temu wtyczka skopiowana przez przerwaną instalację pojawi się przy następnej, a aktualizacja bez zmian nie
+rozłącza otwartego panelu.
 
 ## 2a. Edytor filmów
 
@@ -611,11 +612,8 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   przy otwieraniu Jarva” z **Odśwież** i **Otwórz klasyczny panel** (`/sessions`), a powłoka Hermesa wraca.
 - **Aplikacja.** Pakiet eksportuje `window.__JARVO_APP__ = { App: AppJarvo }`. Aplikacja sama stawia na `<html>`
   `data-jarvo-app` (powłoka Hermesa schowana, aplikacja na cały ekran) i `data-jarvo-gotowe`, a `data-jarvo-wstepnie`
-  zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są w szufladzie ustawień aplikacji. Widżet aktualizacji
-  (`95-update.js`) jest w pakiecie: pozycja „⬆ Aktualizacja” pojawia się w menu Hermesa na innych stronach, gdy
-  zakładka Jarvo raz wczytała się w tej karcie; po aktualizacji pokazuje „Odśwież stronę” i sama już nie odświeża
-  (szkic albo praca w toku by przepadły). W aplikacji aktualizacja jest w Ustawieniach › System (sekcja 2f); pełny
-  widżet w szufladzie i usunięcie `95-update.js` z menu Hermesa to etap 5.
+  zdejmuje po 200 ms (sekcja 2f). Klucze, Modele i wylogowanie są w szufladzie ustawień aplikacji. Aktualizacja
+  jest w Ustawieniach › System (sekcja 2f).
 - **Tab i czytnik ekranu w aplikacji.** Przy `data-jarvo-app` skrypt powłoki daje atrybut `inert` wszystkiemu poza
   korzeniem aplikacji (element z `data-jarvo-korzen`): rodzeństwu każdego przodka korzenia aż do `<body>`, także temu,
   co Hermes dołoży później (banery, okna). Elementy pod warstwą aplikacji nie łapią więc fokusu Tab ani czytnika
@@ -626,19 +624,15 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   w niej nie wczytuje. `?jarvo-embed=1` w zwykłej karcie nic nie zmienia. Ramka na stronie z innego pochodzenia (np.
   strona agenta z :9120) dostaje `data-jarvo-zablokuj`, więc dashboard się w niej nie pokazuje (ochrona przed
   clickjackingiem).
-- **Restart dashboardu.** Obraz dokłada usłudze s6 `dashboard` limit `timeout-kill` 30 s
-  (`/etc/s6-overlay/s6-rc.d/dashboard/timeout-kill`). s6 stosuje go tylko przy zatrzymaniu (`s6-svc -d`), nie przy
-  `s6-svc -r`, więc `install-fleet.sh` restartuje dashboard jako `-d` (czeka najwyżej 40 s, potem `-k`) i `-u`:
-  otwarte połączenia przeglądarek nie wstrzymają restartu po wdrożeniu dłużej niż 30 s.
+- **Restart panelu.** Nadzorca `jarvo serwis` zatrzymuje panel łagodnie (`SIGTERM` / `Ctrl+Break`, limit 30 s) i
+  uruchamia go ponownie (`jarvo serwis --restart panel`), więc otwarte połączenia przeglądarek nie wstrzymają
+  restartu dłużej niż 30 s.
 - **Testy.** `tests/test_powloka.py` (łatka na pakiecie testowym: liczby trafień, kod 1, druga łatka, logika
   `__JARVO_CEL__`, zasłona bez wtyczki, poprawki cofniętego przekierowania i bezpiecznika, `inert` poza korzeniem
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
-  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w piaskownicy
-  `scripts/jarvo-e2e.sh etap1` (Playwright w kontenerze, raport JSON; w punktach 4, 5 i 9 już na nowej aplikacji:
-  powłoka schowana, `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`, które
-  `sandbox-up.sh` wpisuje do `compose/.env`); `JARVO_E2E=1 python3 -m pytest tests/test_live_e2e.py` na komputerze
-  z piaskownicą uruchamia go przez `docker exec -u hermes jarvo-hermes` (bez `JARVO_E2E=1` albo bez działającego
-  kontenera test jest pomijany).
+  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w przeglądarce
+  `node tests/live/jarvo_e2e.cjs etap1` (raport JSON; w punktach 4, 5 i 9 na nowej aplikacji: powłoka schowana,
+  `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`).
 
 ## 2d. Rozmowy: magazyn, czytnik, wzmianki, kontekst
 
@@ -665,8 +659,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   - `przebiegi`: jedna tura agenta zlecona przez aplikację (jedno `POST /v1/runs`): stan (`kolejka` → `wysylanie` →
     … → `gotowe`/`blad`/`zatrzymane`/…), łańcuch (`lancuch_id`, `hop`, `przekaz_z`), nadzór Jarva, `idem`
     (`jarvo-<id>`), skrót ciała i `payload` (zerowany po 90 dniach);
-  - `przekazy` (przekazania i pytania między agentami, idempotentne po kluczu), `karty` (karty kanbana wątku)
-    i `blokady_kart`, `meta` (ustawienia silnika), `migracje` (dziennik).
+  - `karty` (karty kanbana wątku), `meta` (ustawienia silnika), `migracje` (dziennik).
 
   Migracje są numerowane (`PRAGMA user_version`, dziś 3: cały schemat, rozmówcy, zwykła rozmowa; każda w jednej transakcji). Przed przejściem
   na nową wersję powstaje kopia `rozmowy.db.bak-v<stara>` (`sqlite3 .backup`, zostają dwie ostatnie); nieudana
@@ -674,7 +667,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   tytule bez polskich znaków i wielkości liter, kursor `<ts>:<id>` (przypięte: `p:<ts>:<id>`); wątki testowe (`test`)
   nie trafiają na listy. Nowa aktywność wyjmuje wątek z archiwum. Kosz: po 30 dniach wątek znika na stałe
   (`sprzataj`, raz dziennie); sesje Hermesa nigdy nie są usuwane, a rodowód sesji i karty zostają jako nagrobki
-  (`watek_id = NULL`), przypięte sesje silnik wtedy odpina. Blokada karty znika 30 dni po jej końcu.
+  (`watek_id = NULL`), przypięte sesje silnik wtedy odpina.
   **Szkice** wiadomości nie mają tabeli na serwerze: trzyma je przeglądarka (`localStorage`, na wątek).
 - **Import starych rozmów Bazy.** `migruj_hq_sessions` czyta `/opt/data/jarvo/state/hq-sessions.json`
   (`{agent: id sesji}`) przy każdym starcie silnika i robi z każdej sesji wątek `import` (tytuł „Rozmowa z <agent>
@@ -693,8 +686,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   sesji (obie drogi dają to samo, state.db bajt w bajt bez zmian):
 
   ```bash
-  docker exec -u hermes jarvo-hermes env PATH=/opt/hermes/bin:/opt/hermes/.venv/bin:$PATH \
-    python3 /opt/data/plugins/jarvo-hq/dashboard/czytnik.py --porownaj /opt/data/profiles/<profil>/state.db <id sesji>
+  python3 <dane>/plugins/jarvo-hq/dashboard/czytnik.py --porownaj <dane>/profiles/<profil>/state.db <id sesji>
   ```
 
   `--zapasowo <state.db> <sesja>` wypisuje pozycje samej drogi zapasowej, `--schemat <state.db>` sprawdza kolumny.
@@ -790,14 +782,13 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ```
 
   - **Dyspozytor** (FIFO, budzony przy zleceniu, końcu przebiegu, zmianie state.db i co 2 s): jeden aktywny przebieg
-    na sesję członka (`kolejka(zajety_agent)`); gdy sesję trzyma cudza tura (budzenie kanbana, Telegram, inny
+    na sesję członka (`kolejka(zajety_agent)`); gdy sesję trzyma cudza tura (budzenie kanbana, inny
     klient), przebieg czeka lokalnie w `kolejka(tura)` i nie zajmuje miejsca w bramie; limit globalny liczy stany od
     `wysylanie` do `zatrzymywanie`. Domyślnie `min(8, min(32, rdzenie + 4) − 3)`, co najmniej 1 (2 rdzenie: 3,
     4 rdzenie: 5, od 7 rdzeni: 8; nadpisuje `JARVO_HQ_MAX_PRZEBIEGOW` w `compose/.env`, 1–32 cyframi ASCII, zła
     wartość = domyślny). Powód: brama wykonuje każdą turę `/v1/runs` i każde budzenie z kanbana w domyślnej puli
     wątków Pythona `min(32, rdzenie + 4)`, z której biorą też zakładanie i przypinanie sesji (`POST`/`PATCH
-    /api/sessions`) i streszczenia kompresji; trzy wątki zostają dla nich wolne. Tury Telegrama (10 wątków)
-    i porządki bramy (4) mają własne pule. Brama sama odpowiada 429 dopiero przy 10 przebiegach naraz. Budzik dyspozytora jest kasowany przed rundą (budzenie
+    /api/sessions`) i streszczenia kompresji; trzy wątki zostają dla nich wolne. Porządki bramy (4) mają własne pule. Brama sama odpowiada 429 dopiero przy 10 przebiegach naraz. Budzik dyspozytora jest kasowany przed rundą (budzenie
     w trakcie rundy daje następną od razu), a runda przed każdą zmianą czyta przebieg na nowo: Stop w czasie rundy
     nie zostanie nadpisany. Kolejka wątku z kosza albo usuniętego na stałe → `anulowane`.
   - **Pierwsza wysyłka**: blok kontekstu (sekcja 2d) z wątku takiego, jaki jest w tej chwili, `payload_sha`
@@ -885,9 +876,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
     stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
-    przed lustrem do Telegrama, więc stan rozmówcy mówi „wolny” od razu, a Telegram to kanał boczny. Tura, której
-    nie zaczęła wiadomość z panelu (omp ruszył sam po wyniku zadania w tle: `sama` w stan.json; wiadomość z Telegrama,
-    budzik), też ma przebieg: po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
+    po zakończeniu tury. Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
+    po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
     właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
     `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
@@ -1059,9 +1049,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `already_streamed`, podział `pending_steer`, limit z cyfr ASCII, porządki obserwatora anulowane przy zamknięciu),
   `tests/test_kontekst.py` (wektory bloku, też neutralizacja w czasie liniowym), `tests/test_obserwator.py` (rodowód po kompresji, ponowne przypięcie, dobowe odpięcie),
   `tests/test_prace.py`; do tego `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`.
-- **Test na żywo (etap 2)**: `scripts/jarvo-e2e.sh etap2` w kontenerze jako hermes (piaskownica, `JARVO_E2E=1`).
-  Skrypt uruchamia własną atrapę modelu z `--dziennik` na `127.0.0.1:9197` (`JARVO_E2E_ATRAPA_PORT`; atrapa
-  piaskownicy na 9199 zostaje nietknięta) i zakłada trzy profile jednorazowe `test-e2e-a`, `test-e2e-b`
+- **Test na żywo (etap 2)**: `node tests/live/jarvo_e2e.cjs etap2` z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
+  i `JARVO_E2E=1` (wskazując instalację przez `JARVO_E2E_HERMES_HOME`).
+  Test wymaga atrapy modelu z `--dziennik` na `127.0.0.1:9197` (`JARVO_E2E_ATRAPA_PORT`) oraz trzech jednorazowych
   i `test-e2e-j` (`hermes profile create`, model `custom` z atrapą, `approvals.mode: manual`, `approvals.timeout: 20`,
   świeży `API_SERVER_KEY`, narzędzia `terminal` albo `kanban`, `model.supports_vision: true`, żeby obraz szedł do
   modelu wprost, wpisy `"test": true` w `agenci.json`). Potem sprawdza, czy brama obsługuje nowe profile bez
@@ -1071,7 +1061,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   usunięciu i ponownym założeniu profilu każda tura kończy się błędem „state.db was replaced underneath the
   gateway” (baza sesji: 500). `tests/live/jarvo_e2e.cjs etap2` przechodzi punkty 1–15 etapu 2
   przez `fetch` z zalogowanej strony i własny zbieracz SSE: stany i delty, równoległość i kolejka, blok kontekstu
-  w dzienniku atrapy, wznowienie strumienia (koniec po 25 s i ręczne `od`), restart dashboardu (`s6-svc -d`/`-u`)
+  w dzienniku atrapy, wznowienie strumienia (koniec po 25 s i ręczne `od`), restart panelu (`jarvo serwis --restart panel`)
   i bramy, Ponów, limit (trasa `POST /e2e/limit {limit}`, tylko z `JARVO_E2E=1`, to samo co
   `JARVO_HQ_MAX_PRZEBIEGOW` bez restartu; na końcu wraca poprzedni limit z odpowiedzi trasy) i 429 bramy, zgoda
   z odmową i wygaśnięciem, Stop, dopisz, obrazy,
@@ -1507,7 +1497,7 @@ innych kanałów etap 6.
 - **Oś i przebiegi** (`15-os.js`, czyste reduktory): strony osi scalane po stałym `id` pozycji, `watek.wpis`
   dokłada wiadomość, `przebieg.*` buduje przebieg (delty i kroki tylko po kursorze migawki). Widok: w trybie
   Prosty kolejne grupy kroków jednego agenta sklejone, a jedna tura agenta (kolejne jego wiadomości tego samego
-  przebiegu, np. tura z Telegrama, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
+  przebiegu, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
   wiadomość: tekst = ostatnia odpowiedź, wcześniejsze komentarze („Sprawdzam…”) stoją w rozwijanej linii kroków
   między narzędziami (`{ts, komentarz}`, nie liczą się jako kroki), czas nagłówka = początek tury (`zlozTury`;
   Szczegóły pokazują wiadomości osobno); trwająca praca agenta jest jednym żywym dymkiem na samym dole wątku (przebiegi
@@ -1577,7 +1567,7 @@ innych kanałów etap 6.
   od puszczenia przycisku do zdarzenia systemowego. Brak podagentów bez danych i Reaktora na telefonie nie blokuje.
   Na telefonie kalendarz Osi wypełnia szerokość widoku, pełnoekranowa notatka wstrzymuje rysowanie mapy,
   a edytor ma większe przyciski i ścieżki. Eksport koduje klatki tekstu i typografii asynchronicznie.
-- **Test na żywo (etap 3)**: `scripts/jarvo-e2e.sh etap3` w kontenerze jako hermes (te same profile `test-e2e-*`,
+- **Test na żywo (etap 3)**: `node tests/live/jarvo_e2e.cjs etap3` (te same profile `test-e2e-*`,
   atrapa na 9197 i sprzątanie co etap 2; wątki `[E2E]` test usuwa sam), punkty 1–9: powłoka schowana i własny wygląd
   bez motywu dashboardu, kroje lokalne; jeden strumień na dwie karty i przejęcie z `?od=` po zamknięciu lidera; lista
   na żywo (nowy wątek, zmiana tytułu, usunięcie); wątek z wiadomością i odpowiedzią atrapy na żywo, jedna odpowiedź
@@ -1831,7 +1821,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   prompt, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
   zmieniono_at, szukaj) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
   `mode=ro`. `klucz` to klucz zadania jak u strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>`
-  przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i tury Telegrama, `karta:<task_id>` karty; omp
+  przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i obcej tury, `karta:<task_id>` karty; omp
   i rutyny bez klucza. Baza bez tej kolumny (pierwszy kształt) dostaje ją przy otwarciu (ALTER TABLE, indeks).
   Wpis raz zapisany zostaje (usunięta rozmowa nie zabiera historii); pusty tytuł, prompt czy wynik źródła nie zeruje
   zapisanego. Tytuł (≤ 120), prompt i wynik (≤ 20 000, skrót ≤ 300) przechodzą przez `ochrona.utajnij`.
@@ -1857,13 +1847,10 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
   - rutyny (`raporty.db`, `r:<id>`): raport = wpis `gotowe` albo `blad`, start = koniec = czas raportu, kanał `cron`;
   - sesje omp (`o:<klucz>:<plik>`): `zrobione/` i `bledy/` skrzynki bez wiadomości panelu (te są przebiegami),
-    czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; Telegram → JARO, `operator` i
+    czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; stare wpisy bez `zrodlo` (Telegram) → JARO, `operator` i
     `reczne` → Operator (terminal), skrypty (czuwanie, zwiad, turbo, vast) → rutyna; tura w toku z `stan.json`
     (żywy pid) daje `w_toku` wiadomościom z `nowe/` sprzed jej startu, a wpis, którego pliku nigdzie już nie ma,
     kończy się jako `przerwane`;
-  - Telegram Hermesa (`t:<profil>:<sesja>:<start tury>`): dzierżawa tury z platformą `telegram` przy pierwszym
-    zobaczeniu = wpis `w_toku` z ostatnią wiadomością właściciela jako promptem, po zniknięciu dzierżawy `gotowe`
-    z odpowiedzią tury; tylko od wdrożenia (dzierżaw z przeszłości nie ma);
   - zasoby: `<stan>/telefon-zadania.json` strażnika telefonu (zgody/plugin) z krokiem w ostatnich 10 min dokłada
     `telefon:<nazwa>` albo `pulpit` wpisom w toku z tym samym `klucz`; zasób zostaje we wpisie po jego końcu.
 - **Trasy** (tylko panel, jak raporty): `GET /flota/os?dzien=RRRR-MM-DD&agent=<a>` → `{dzien, dni (≤ 60, malejąco),
@@ -1964,16 +1951,10 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
   (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
-  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”. Z opcją Telegrama rutyna
-  z `attach_to_session` wpisuje raport do sesji tematu agenta jako `[Cron delivery: <rutyna>]`, a temat UPDATES
-  dostaje kopię (`ROUTINE_DELIVER`, `docs/BOSS.md`). Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
+  „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.
+  Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
-- **Temat bez sesji** (25.11): lustro Hermesa szuka trasy bramy tematu; temat, w którym nikt jeszcze nie
-  pisał, jej nie ma, więc raport nie trafia do żadnej sesji. Wtedy silnik (`rozmowcy.raporty`, przy każdym nowym
-  raporcie archiwum i po starcie dla raportów z ostatniej doby) wpisuje raport rozmówcy floty (bez koordynatora) do
-  jego wątku: wpis systemu `{typ: rutyna, agent, nazwa, plik}` z kluczem `raport:<id>` (raz), na osi ta sama pozycja
-  `rutyna`, z `watek.os`, podglądem i nieprzeczytanymi. Temat z trasą (sesja w tym wątku albo jeszcze w żadnym)
-  zostaje lustru Hermesa, bez dubla. Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
+  Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
 
 ### Mózg (`#/mozg`)
 
@@ -1991,7 +1972,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   i `hq/web/src/63-mozg-neuron.js` (układ `neuronUklad`, trasy włókien `neuronTrasa`, rysowanie `utworzNeuron`:
   WebGL bez bibliotek, napisy w Canvas 2D). Testy: `tests/js/hq_front.test.cjs` i `tests/test_mozg_zrodla.py` (układ
   w node albo bun). Style w `hq/web/style.css` w bloku `/* @@pakiet mozg */`. Budżet pakietu: 25 KB gzip po
-  minifikacji (22.11: ok. 24 KB; wspólny graf `shared/web/graf.js` został tylko w zakładce Wiedza).
+  minifikacji (22.11: ok. 24 KB).
 - **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
@@ -2297,7 +2278,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
 - **Podgląd stron w sieci.** Póki panel słucha w sieci, „▶ Odpal” (podgląd :9120, link z losowym tokenem, CSP
   sandbox) słucha też na tym samym adresie Tailscale, więc strona agenta otwiera się na telefonie i Macu, a
   `scripts/jarvo_link.py` daje link z adresu w sieci (`url_siec` w `state/preview.json`).
-- **Granice.** Ekran telefonu (:9122) słucha tylko na 127.0.0.1. `on`, `off`, `wyloguj` i `klucz` robi tylko
+- **Granice.** Operacje `on`, `off`, `wyloguj` i `klucz` robi tylko
   właściciel albo operator w swoim terminalu (proces Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
 - Testy: `tests/test_panel_siec.py` (bramka, klucz, sesje, kompresja, polecenia, doctor; z `JARVO_TEST_HERMES_SRC`
   także próba na prawdziwej aplikacji Hermesa: loopback bez hasła, sieć z kluczem).
@@ -2436,13 +2417,6 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `narzedzia/node/node_modules`, bez plików ukrytych i symlinków na zewnątrz) i figurę floty `/_jarvo/flota.html`
   (strona z kodu: nazwy i role agentów z `fleet.json`, nic z katalogów floty; ten sam `CSP: sandbox`). Mostek trafia do strony tylko z
   `?jarvo-podglad=1` (okno **◐ Animacja**) i przyjmuje wiadomości wyłącznie od okna nadrzędnego.
-- **📱 Ekran telefonu**: ws-scrcpy nie ma logowania, więc działa tylko w sieci floty (bez portów); jedyne wejście to
-  proxy w pluginie na porcie 9122 (ten sam `JARVO_BIND_IP`). Link `/<token>/` wydaje zalogowany dashboard albo agent
-  (`scripts/jarvo_link.py --android`; ten sam plik linków, znacznik `@android-ekran`, ważny 12 h). Wejście z tokenem
-  zamienia go na ciasteczko `HttpOnly` (`SameSite=Lax`) i przekierowuje na `/`; każde żądanie bez ważnego ciasteczka
-  dostaje 403. Zwykłe żądania idą do ws-scrcpy z `Connection: close`, więc każde następne przechodzi kontrolę od nowa;
-  WebSocket po kontroli to czysty strumień. Ciasteczka przeglądarki (także dashboardu, bo ciasteczka nie znają portów)
-  nie idą dalej. Token ekranu nie otwiera niczego na `:9120` i odwrotnie.
 - **Pokaż w folderze**: dashboard zapisuje tylko prośbę ze ścieżką (`state/reveal-request`); `scripts/updater.py`
   na hoście sprawdza ją ponownie (tylko `jarvo/{workspaces,missions,knowledge,inbox}`) i woła `explorer.exe /select,…`.
   Prośby odbiera co 2 s, gdy jest Eksplorator (WSL); bez niego (VPS, Linux) co 6 s, bo czekają tylko „sprawdź” i „aktualizuj”.
@@ -2522,16 +2496,15 @@ Mono, linie skanowania, numerowane menu, podświetlenie w negatywie. Wieża zost
   Kroje Instrument Serif, Inter, JetBrains Mono i Caveat (OFL, `hq/web/fonts/kroje`, w obrazie przez `.dockerignore`
   i `COPY` w `infra/Dockerfile`) oraz fonty Fosforu (strona „brak metod logowania”) idą do publicznego `/fonts/`
   dashboardu, bo pliki pluginu HQ są za logowaniem. Stopka menu: „Jarvo · Hermes Agent”.
-- **Klucz jednorazowy (wejście bez hasła).** `jarvo open` (też na końcu `install.sh`) i `jarvo link` (koniec
-  `install.ps1`) proszą kontener o klucz `JRV-XXXX-XXXX-XXXX` (`/opt/jarvo/bin/jarvo-klucz nowy`, z `infra/bin/`:
-  ważny 15 min, najwyżej 5 naraz) i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz
-  z części adresu po `#` (nie idzie do serwera w adresie i znika z historii), sama go wpisuje, wchodzi i stawia
-  pieczątkę „Przyjęto”; zły albo zużyty klucz wraca do zwykłego formularza z podpowiedzią. Na dysku leży tylko skrót
-  SHA-256 z czasem wygaśnięcia (`/opt/data/jarvo/wejscie`, katalog 700, pliki 600). Dostawca logowania `basic`
-  Hermesa dostaje łatkę `patch_klucz`: klucz zamiast hasła działa raz (plik skrótu przenoszony atomowo przy pierwszej
-  próbie, także nieudanej), hasło działa jak dotąd, limit prób Hermesa obejmuje też klucze. Bez łatki budowa obrazu
-  staje. `jarvo open` wypisuje na ekran (i do `install.log`) zwykły adres, klucz trafia tylko do przeglądarki.
-  Testy: `tests/test_klucz_wejscia.py`, `tests/test_branding.py`.
+- **Klucz jednorazowy (wejście bez hasła).** `jarvo open` i `jarvo link` proszą instalację o klucz
+  `JRV-XXXX-XXXX-XXXX` (`<program>/bin-floty/jarvo-klucz nowy`, z `infra/bin/`: ważny 15 min, najwyżej 5 naraz)
+  i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz z części adresu po `#` (nie idzie
+  do serwera w adresie i znika z historii), sama go wpisuje, wchodzi i stawia pieczątkę „Przyjęto”; zły albo
+  zużyty klucz wraca do zwykłego formularza z podpowiedzią. Na dysku leży tylko skrót SHA-256 z czasem wygaśnięcia
+  (`<dane>/jarvo/wejscie`, katalog 700, pliki 600). Dostawca logowania `basic` Hermesa dostaje łatkę `patch_klucz`:
+  klucz wchodzi jednorazowo w polu hasła (plik skrótu przenoszony atomowo przy pierwszej próbie, także nieudanej), hasło
+  działa jak dotąd, limit prób Hermesa obejmuje też klucze. `jarvo open` wypisuje na ekran (i do `install.log`)
+  zwykły adres, klucz trafia tylko do przeglądarki. Testy: `tests/test_klucz_wejscia.py`, `tests/test_branding.py`.
 
 ## 5a. Motyw TARS (wygląd aplikacji)
 
@@ -2606,18 +2579,17 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | z Maca: „Invalid username or password” przy kluczu | klucz zużyty (działa raz), wygasły (1 h) albo po `jarvo panel siec wyloguj`: nowy `jarvo panel klucz` |
 | czat: „Profil … nie ma API_SERVER_KEY” | uruchom deploy ponownie (instalator generuje klucze) |
 | czat: „Gateway odrzucił klucz” | klucz w `.env` profilu zmieniony bez restartu gatewaya: `hermes gateway restart` |
-| czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `/srv/jarvo/secrets/<agent>.env` |
+| czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `.env` profilu ani hosta |
 | pokój „Pracuje”, ale dymek „cisza…” | pracownik nie wysłał sygnału od 3 min; szczegóły w panelu, patrol zgłosi problem sam |
-| agent podaje `localhost:8000` albo inny port z kontenera | taki adres nie działa w Twojej przeglądarce. Agenci mają to w zasadach; link do wyniku daje `python3 /opt/jarvo/repo/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
-| „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | port 9120 nieopublikowany: kontener sprzed tej wersji, `bash scripts/local-up.sh` (lokalnie) albo `deploy.sh` go odtworzy |
+| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `python3 <app>/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
+| „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | serwer podglądu na porcie 9120 nie działa: sprawdź `jarvo status` i zrestartuj `jarvo serwis --restart panel` |
 | brak przycisku „📱 Ekran telefonu” | telefon testowy wyłączony: `jarvo android status`, włączenie `jarvo android on` (docs/MOBILE.md §5) |
-| ekran telefonu: „Telefon testowy jest wyłączony” (503) | kontener `jarvo-android-ekran` nie działa: `jarvo android on`; pusta lista urządzeń w ws-scrcpy = Android jeszcze startuje (do 4 min) |
-| brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | pomocnik hosta nie działa albo to nie WSL: `bash scripts/local-up.sh` (uruchamia `scripts/updater.py`) |
+| brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | usługa pomocnicza panelu nie działa: sprawdź `jarvo status` i uruchom `jarvo serwis --restart aktualizacje` |
 | `/api/plugins/jarvo-hq/health` | pokazuje, czy każdy profil ma klucz i czy gateway odpowiada na `/p/<agent>` |
 | `/jarvo`: „Coś poszło nie tak przy otwieraniu Jarva” | pakiet aplikacji rzucił błąd przy starcie albo nie wczytał się w 7 s (osłona loadera; sieć, stary plugin w pamięci przeglądarki). **Odśwież** wczytuje go jeszcze raz, **Otwórz klasyczny panel** prowadzi do Sesji; menu Hermesa wraca najpóźniej po 8 s. Błąd jest w konsoli przeglądarki; gdy powtarza się po odświeżeniu, `deploy.sh` (nowy build pluginu) |
 | zapis z panelu albo `curl`: 403 `{"blad": {"kod": "csrf"}}` | ochrona zapisu: żądanie nie przyszło z panelu. Skrypt z `curl` dodaje `-H 'X-Jarvo-Request: 1'` (i ciasteczko sesji); powód odmowy jest w dzienniku dashboardu (`jarvo: odrzucony zapis (csrf) …`) |
 | aplikacja: przebieg długo w `przyjety` albo `pracuje` bez tekstu | `GET /api/plugins/jarvo-hq/przebiegi/<id>`: `czeka_na_ture` = sesję trzyma inna tura (ruszy sama); `czeka_na_zgode` = agent czeka na Twoją decyzję (po `approvals.timeout` zgoda wygasa, polecenie się nie wykona); `odlaczony: true` = po restarcie dashboardu silnik odpytuje bramę co 2 s. Strażnik pyta bramę po 90 s ciszy, `zgubione` dopiero po 10 min bez śladu. **Stop**, potem **Ponów** |
-| aplikacja: pierwsza wiadomość nowego wątku długo w `kolejka(brama)`, gdy agenci mają dużo pracy naraz | brama wykonuje tury `/v1/runs`, budzenia z kanbana, operacje na bazie sesji i streszczenia kompresji w tej samej puli wątków (rdzenie + 4, przy 4 rdzeniach 8). Silnik puszcza domyślnie o 3 przebiegi mniej (przy 4 rdzeniach 5), ale tury budzone z kanbana zajmują tę samą pulę (tury Telegrama mają własną). Gdy wszystkie wątki zajmują tury, założenie sesji członka (`POST /api/sessions`) czeka na wolny wątek; po 15 s silnik uznaje bramę za chwilowo niedostępną i ponawia (1, 2, 4… s). Rusza sama, gdy któraś tura się skończy; jeśli przez 2 min żadna się nie skończy, przebieg kończy się `blad(brama_niedostepna)` i wystarczy **Ponów**. Brama odpowiada 429 (→ `kolejka(limit)`) dopiero przy 10 przebiegach naraz; poniżej tego pełna pula widać tylko jako dłuższe `kolejka(brama)`. Przy słabej maszynie można zmniejszyć `JARVO_HQ_MAX_PRZEBIEGOW` |
+| aplikacja: pierwsza wiadomość nowego wątku długo w `kolejka(brama)`, gdy agenci mają dużo pracy naraz | brama wykonuje tury `/v1/runs`, budzenia z kanbana, operacje na bazie sesji i streszczenia kompresji w tej samej puli wątków (rdzenie + 4, przy 4 rdzeniach 8). Silnik puszcza domyślnie o 3 przebiegi mniej (przy 4 rdzeniach 5), ale tury budzone z kanbana zajmują tę samą pulę. Gdy wszystkie wątki zajmują tury, założenie sesji członka (`POST /api/sessions`) czeka na wolny wątek; po 15 s silnik uznaje bramę za chwilowo niedostępną i ponawia (1, 2, 4… s). Rusza sama, gdy któraś tura się skończy; jeśli przez 2 min żadna się nie skończy, przebieg kończy się `blad(brama_niedostepna)` i wystarczy **Ponów**. Brama odpowiada 429 (→ `kolejka(limit)`) dopiero przy 10 przebiegach naraz; poniżej tego pełna pula widać tylko jako dłuższe `kolejka(brama)`. Przy słabej maszynie można zmniejszyć `JARVO_HQ_MAX_PRZEBIEGOW` |
 | aplikacja: ekran startu długo „Jarvo się uruchamia…”, potem „Jarvo chwilowo nie odpowiada” | brama nie odpowiada na `/health` (`GET /api/plugins/jarvo-hq/app` → `gotowosc.brama`): `hermes gateway status`, `/opt/data/logs/gateway.log`; wiadomości czekają w kolejce |
 | aplikacja: ekran startu mówi „Połącz model…”, choć klucz jest | status logowania profilu `jarvo` (wynik w pamięci 30 s): na klucz = niepusta zmienna klucza w `.env` profilu, OAuth = zalogowanie w Modele, `custom` = `model.base_url`; odśwież po minucie |
 | aplikacja: System › Aktualizacja czeka na koniec pracy | agenci pracują (`praca.json` `aktywne` > 0); **Aktualizuj teraz** albo **Anuluj czekanie**; prośba do pomocnika idzie sama 30 s po końcu pracy |

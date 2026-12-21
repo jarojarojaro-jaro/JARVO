@@ -1,7 +1,7 @@
-"""Wspólne funkcje narzędzi floty Jarvo (build, validate, deploy, evals).
+"""Wspólne funkcje narzędzi floty Jarvo (build, validate, evals).
 
 Tylko biblioteka standardowa + YAML. Działa z PyYAML albo z ruamel.yaml (który jest
-w środowisku Hermesa), więc skrypty można uruchamiać zarówno lokalnie, jak i w kontenerze.
+w środowisku Hermesa).
 """
 
 from __future__ import annotations
@@ -162,7 +162,6 @@ def rdzen_mapy(fleet: "Fleet", sciezki: dict[str, str], agent: str = "") -> str:
 
 # tabela „komu oddać” generowana z fleet.yaml (pole `oddaj_gdy` każdego specjalisty): roster Jarva i każdy, kto routuje
 ODDAJ_MARKER = "<!-- Jarvo:ODDAJ -->"
-COMPOSE_FILE = Path(__file__).resolve().parent.parent / "infra" / "docker-compose.yml"
 AGENT_KINDS = {"orchestrator", "specialist", "generalist"}
 AUTONOMY_LEVELS = {"A0", "A1", "A2", "A3"}
 # uchwyt agenta w rozmowie aplikacji (`@web`): ASCII, unikalny, nie słowo zarezerwowane (te same zasady co
@@ -266,7 +265,6 @@ class Agent:
     model_tier: str
     delegation_tier: str
     autonomy_max: str
-    telegram_topic: str
     status: str
     emoji: str = ""
     pin_skills: list[str] = field(default_factory=list)
@@ -341,7 +339,7 @@ class Fleet:
 
     def apply_model_overrides(self, env: dict[str, str]) -> None:
         """Wybór dostawcy bez edycji repo: JARVO_MODEL_PROVIDER=<zestaw z models.presets> i opcjonalnie
-        JARVO_MODEL_FRONTIER / _STRONG / _FAST / _FALLBACK (np. z compose/jarvo.env)."""
+        JARVO_MODEL_FRONTIER / _STRONG / _FAST / _FALLBACK (np. z konfig/jarvo.env)."""
         models = self.raw["models"]
         chosen = (env.get("JARVO_MODEL_PROVIDER") or "").strip()
         if chosen and chosen != models["provider"]:
@@ -510,7 +508,6 @@ def _agent(entry: dict, root: Path | None = None, *, wlasny: bool = False) -> Ag
         model_tier=entry.get("model_tier", "strong"),
         delegation_tier=entry.get("delegation_tier", "fast"),
         autonomy_max=entry.get("autonomy_max", "A1"),
-        telegram_topic=entry.get("telegram_topic", ""),
         status=entry.get("status", "planned"),
         emoji=entry.get("emoji", ""),
         pin_skills=list(entry.get("pin_skills", []) or []),
@@ -536,7 +533,7 @@ WLASNY_NAZWA = re.compile(r"jarvo-[a-z0-9][a-z0-9-]{0,38}")
 
 
 def wlasni_agenci(katalog: Path, zajete: set[str]) -> list[Agent]:
-    """Agenci właściciela z `<katalog>/fleet.yaml` (AGENCI_ENV): specjaliści z własną rozmową (`telegram_topic`).
+    """Agenci właściciela z `<katalog>/fleet.yaml` (AGENCI_ENV): specjaliści z własną rozmową w panelu.
     Wpis z nazwą albo uchwytem już zajętym (`zajete`: nazwy i aliasy floty), złą nazwą albo bez SOUL.md wypada
     z ostrzeżeniem na stderr; build floty idzie dalej."""
     import sys
@@ -703,45 +700,6 @@ def iter_skill_files(root: Path):
         yield path
 
 
-def compose_services(path: Path | None = None) -> set[str]:
-    """Usługi zdefiniowane w infra/docker-compose.yml: to, co instalacja naprawdę uruchamia."""
-    data = load_yaml(path or COMPOSE_FILE) or {}
-    return set((data.get("services") or {}).keys())
-
-
-def skill_requires(fm: dict) -> list[str]:
-    """Usługi, bez których skill nie działa (`metadata.jarvo.wymaga`). Brak usługi = skill nie trafia do profilu."""
-    jarvo = ((fm.get("metadata") or {}).get("jarvo") or {})
-    return [str(x) for x in (jarvo.get("wymaga") or [])]
-
-
-def available_skills(root: Path, services: set[str] | None = None) -> tuple[dict[str, Path], dict[str, list[str]]]:
-    """Skille, których wymagania są spełnione, oraz pominięte → brakujące usługi."""
-    services = compose_services() if services is None else services
-    ok, pominiete = {}, {}
-    for name, path in skill_names(root).items():
-        fm, _ = read_skill(path)
-        brak = [s for s in skill_requires(fm) if s not in services]
-        if brak:
-            pominiete[name] = brak
-        else:
-            ok[name] = path
-    return ok, pominiete
-
-
-def missing_section(pominiete: dict[str, list[str]], fleet: "Fleet") -> str:
-    """Sekcja SOUL dopisywana przez build: workflowy pominięte w tej instalacji, bo brakuje usług, których wymagają
-    (`metadata.jarvo.wymaga`). Walidator liczy ją do budżetu SOUL, bo agent dostaje ją przy każdym wywołaniu."""
-    planowane = (fleet.raw.get("infra") or {}).get("uslugi_planowane") or {}
-    rows = ["## Czego w tej instalacji nie zrobisz (generowane przez build)", "",
-            "Te workflowy wymagają usług, których ta instalacja nie uruchamia, więc nie ma ich w Twoim profilu. Gdy ktoś",
-            "o nie poprosi, powiedz wprost, czego brakuje, i zaproponuj to, co działa. Nie udawaj, że je wykonałeś.", "",
-            "| Workflow | Brakuje usługi |", "|---|---|"]
-    for name, brak in sorted(pominiete.items()):
-        rows.append(f"| `{name}` | " + ", ".join(f"{u} ({planowane[u]})" if u in planowane else u for u in brak) + " |")
-    return "\n".join(rows) + "\n"
-
-
 def skill_names(root: Path) -> dict[str, Path]:
     out: dict[str, Path] = {}
     for path in iter_skill_files(root):
@@ -760,10 +718,6 @@ def protocol_for(text: str, orchestrator: bool) -> str:
     karty i wyniku oraz zasady wspólne; tekst agentów jest taki sam jak bez znaczników."""
     rola = "jarvo" if orchestrator else "wykonawca"
     return _ROLA_RE.sub(lambda m: m.group(2) if m.group(1) == rola else "", text)
-
-
-def approx_tokens(text: str) -> int:
-    return int(len(text) / 3.5) + 1
 
 
 def kopiuj_kroje_izometrii(scripts: Path) -> None:

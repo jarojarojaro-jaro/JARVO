@@ -24,13 +24,12 @@ Szkic agenta biznesowego (pole `marka` szkicu albo jego agenta w wiedza-agenci.j
 i linki tylko z zakresu marki, notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`. Pliki własnego formatu w
 `brands/` i `inspiracje/` (brand kit bez `typ`) nie są nadpisywane ani scalane.
 
-Uruchomienie: nadzorca Jarva co minutę (natywnie), a w bramie bez nadzorcy (VPS) hak wtyczki na tik dyspozytora
-kanbana (przy szkicach: najnowszy ≥ 5 min albo najstarszy ≥ 15 min; co noc, także nadrabiane po uśpieniu), przycisk
-w zakładce Wiedza i `jarvo wiedza kompiluj` (jarvo/wiedza_cli.py) wołają ten plik Pythonem z venvu Hermesa, bez basha
-(na Windows bash z Pythona to WSL). Ręcznie w kontenerze: scripts/wiedza-kompiluj.sh [--na-sucho] [--limit N].
+Uruchomienie: nadzorca Jarva co minutę (przy szkicach: najnowszy ≥ 5 min albo najstarszy ≥ 15 min; co noc,
+także nadrabiane po uśpieniu) i `jarvo wiedza kompiluj` (jarvo/wiedza_cli.py) wołają ten plik Pythonem z venvu
+Hermesa, bez basha (na Windows bash z Pythona to WSL). Ręcznie: python3 wiedza/kompilacja.py [--na-sucho] [--limit N].
 Model: zadanie pomocnicze Hermesa `jarvo_wiedza` (auxiliary.jarvo_wiedza.model, poziom frontier) w HERMES_HOME profilu
 `--profil` (domyślnie jarvo: gdy HERMES_HOME to katalog danych, main() przestawia go na <dane>/profiles/jarvo); kod
-Hermesa z HERMES_SRC (domyślnie /opt/hermes w kontenerze). Testy podstawiają funkcję modelu.
+Hermesa z HERMES_SRC. Testy podstawiają funkcję modelu.
 """
 from __future__ import annotations
 
@@ -1117,7 +1116,7 @@ class Kompilacja:
 
 
 def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
-    """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, /opt/hermes).
+    """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, HERMES_SRC).
     Wywołanie idzie z hakiem postępu Hermesa, więc odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę
     dostawcy (zawieszone połączenie), nie czas całej odpowiedzi: odpowiedź, która się pisze, nie jest ucinana."""
     from agent.auxiliary_client import aux_progress_hook
@@ -1140,12 +1139,12 @@ def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
 def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], str]:
     """model_hermes w środowisku profilu `profil` (kompilacja, `wiedza.py klucze`): HERMES_HOME profilu, gdy wskazuje
     katalog danych (home_profilu; przed importem Hermesa, bo config profilu ma auxiliary.jarvo_wiedza), kod Hermesa
-    z HERMES_SRC (domyślnie /opt/hermes) w sys.path. Bez Hermesa w tym Pythonie: wyjątek importu."""
+    z HERMES_SRC w sys.path, gdy zmienna jest ustawiona. Bez Hermesa w tym Pythonie: wyjątek importu."""
     home = home_profilu(profil)
     if home:
         os.environ["HERMES_HOME"] = home
-    hermes_src = os.environ.get("HERMES_SRC") or "/opt/hermes"
-    if hermes_src not in sys.path and Path(hermes_src).is_dir():
+    hermes_src = os.environ.get("HERMES_SRC") or ""
+    if hermes_src and hermes_src not in sys.path and Path(hermes_src).is_dir():
         sys.path.insert(0, hermes_src)
     # klucze dostawców z `key_env` (np. Numes: NUMES_API_KEY) są tylko w .env profilu, a proces dostaje środowisko bez
     # sekretów (wiedza_cli._proces_z_modelem); 17.12 kompilacja na Numes padła na 401, Command Code bez kredytów
@@ -1157,10 +1156,10 @@ def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], s
 
 def home_profilu(profil: str, env: Optional[Dict[str, str]] = None) -> Optional[str]:
     """HERMES_HOME z modelem zadania jarvo_wiedza: profil `profil`, gdy HERMES_HOME wskazuje katalog danych (dashboard,
-    `jarvo wiedza kompiluj`, kontener: /opt/data) i profil jest zainstalowany; profil podany wprost zostaje. None =
+    `jarvo wiedza kompiluj`) i profil jest zainstalowany; profil podany wprost zostaje. None =
     bez zmiany (brak profilu: Hermes weźmie model hosta)."""
     env = os.environ if env is None else env
-    home = env.get("HERMES_HOME") or ("/opt/data" if Path("/opt/data/profiles").is_dir() else "")
+    home = env.get("HERMES_HOME") or ""
     if not home:
         return None
     h = Path(home)
@@ -1205,7 +1204,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     + (["--json"] if a.json else [])
                 return subprocess.run(argv_jarvo, env=env).returncode
             print(f"✗ brak dostępu do modelu Hermesa ({e}); uruchom `jarvo wiedza kompiluj` (Python z venvu Hermesa, "
-                  "HERMES_HOME profilu jarvo; w kontenerze scripts/wiedza-kompiluj.sh) albo użyj --na-sucho", file=sys.stderr)
+                  "HERMES_HOME profilu jarvo) albo użyj --na-sucho", file=sys.stderr)
             return 2
     r = Kompilacja(sk, model, limit_szkicow=a.limit, na_sucho=a.na_sucho).uruchom()
     if a.json:

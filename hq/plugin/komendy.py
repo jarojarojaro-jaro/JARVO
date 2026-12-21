@@ -3,12 +3,11 @@
 modelu na ekranie startu (`GET /opcje?agent=`: ta sama lista przed założeniem rozmowy).
 
 Brama Hermesa (API server: `/v1/runs`, `/api/sessions`) nie wykonuje komend: `input` przebiegu idzie prosto do
-`AIAgent.run_conversation`, a obsługa `/…` żyje tylko w GatewayRunnerze kanałów (Telegram, Discord). Dlatego panel
+`AIAgent.run_conversation`, a obsługa `/…` żyje tylko w GatewayRunnerze kanałów (np. Discord). Dlatego panel
 nigdy nie wysyła `/komendy` agentowi jako tekstu (trasa wiadomości odpowiada 409 `komenda`) i wykonuje je sam, tymi
 samymi drogami co Hermes:
 
-- **`/model`** (Hermes): lista i bieżący model z `GET /api/model/options` profilu (ten sam wybór co `/model`
-  w Telegramie i strona Modele); wybór dotyczy sesji członka w tej rozmowie (`rozmowy.ustaw_model_czlonka`), a przebieg
+- **`/model`** (Hermes): lista i bieżący model z `GET /api/model/options` profilu (ten sam wybór co strona Modele); wybór dotyczy sesji członka w tej rozmowie (`rozmowy.ustaw_model_czlonka`), a przebieg
   wysyła go w ciele `/v1/runs` jako `model` + `provider` (brama: per-request selection). `--global` zapisuje model
   w config.yaml profilu funkcją dashboardu Hermesa (`_write_profile_model`, jak `PUT /api/profiles/{name}/model`)
   i zdejmuje wybór rozmowy. omp: lista z `omp models --json`, wybór w `<skrzynka>/model.json` (omp_sesje), tura
@@ -183,7 +182,7 @@ def katalog_dostawcy_hermesa(slug: str) -> list[str]:
 
 def parsuj(tekst: str) -> tuple[str, str] | None:
     """(nazwa małymi literami, argumenty) albo None, gdy tekst nie jest komendą. `/etc/hosts …` i `//…` to zwykły
-    tekst (po nazwie musi być spacja albo koniec), `/model@bot` jak w Telegramie."""
+    tekst (po nazwie musi być spacja albo koniec), `/model@bot` jak w czacie bota."""
     m = KOMENDA_RE.fullmatch((tekst or "").strip())
     if not m:
         return None

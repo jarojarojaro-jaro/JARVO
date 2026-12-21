@@ -27,7 +27,7 @@ M = SimpleNamespace(**{n: load_script(f"hq/plugin/{p}.py", f"jarvo_test_sr_{n}")
     ("hq_core", "hq_core"), ("ochrona", "ochrona"), ("agenci", "agenci"), ("rozmowy", "rozmowy"),
     ("czytnik", "czytnik"), ("kontekst", "kontekst"), ("wzmianki", "wzmianki"), ("budzenia", "budzenia"),
     ("scalanie", "scalanie"), ("brama", "brama"), ("strumien", "strumien"), ("przebiegi", "przebiegi"),
-    ("prace", "prace"), ("karty", "karty"), ("obserwator", "obserwator"), ("tematy", "tematy"), ("lustro", "lustro"),
+    ("prace", "prace"), ("karty", "karty"), ("obserwator", "obserwator"),
     ("omp_sesje", "omp_sesje"), ("rozmowcy", "rozmowcy"), ("silnik", "silnik"), ("komendy", "komendy"))})
 trasy = load_script("hq/plugin/trasy_rozmow.py", "jarvo_test_sr_trasy")
 M.odzyskaj_zgody = trasy.odzyskaj_zgody

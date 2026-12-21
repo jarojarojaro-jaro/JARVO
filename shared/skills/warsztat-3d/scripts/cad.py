@@ -16,11 +16,9 @@ go przez jarvo/przy_uzyciu.py z locka z sumami, ok. 215 MB pobrania), albo JARVO
 gotowy kształt do zmiennej `wynik`, wymiary w milimetrach. Budowa idzie bez sieci (cad_model.py blokuje gniazda).
 Podgląd i film: Three.js (MIT) na stronie cad_podglad.html, WebGL na CPU przez SwiftShader, film sklejany ffmpeg.
 Paczki three i playwright-core to narzędzia npm floty z infra/node/package-lock.json: w obrazie /opt/jarvo/node,
-natywnie `<program>/node-floty/<skrót locka>` z instalacji (NODE_PATH, wpis `node-floty` w narzedzia.json). Gdy Node
-je widzi (próba `cad_render.cjs --sprawdz`, ta sama ścieżka wyszukiwania co render), podgląd robi cad_render.cjs
-w Chromium z obrazu albo w Google Chrome z systemu (CHROME_PATH, jarvo/chrome.py). Inaczej (np. proces bez
-środowiska Jarva) cad_render.py: Playwright dla Pythona z venvu narzędzi i Three.js z katalogu node-floty
-z narzedzia.json albo z NODE_PATH. JARVO_CAD_RENDER=node|python wymusza sposób podglądu.
+natywnie `<program>/node-floty/<skrót locka>` z instalacji (NODE_PATH, wpis `node-floty` w narzedzia.json). Podgląd
+robi cad_render.cjs (Node z three i playwright-core) w Chromium z obrazu albo w Google Chrome z systemu
+(CHROME_PATH, jarvo/chrome.py).
 """
 
 from __future__ import annotations
@@ -40,10 +38,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MODEL_PY = HERE / "cad_model.py"
 RENDER_JS = HERE / "cad_render.cjs"
-RENDER_PY = HERE / "cad_render.py"
-CAD_PYTHON = "/opt/jarvo/venvs/cad/bin/python"
-THREE_KONTENER = "/opt/jarvo/node/node_modules/three"
-PRZEGLADARKA_KONTENER = Path("/etc/hermes/agent-browser-executable-path")
 FORMATY = ("step", "stl", "glb", "3mf")
 # gęstość w g/cm³ (masa w raporcie: szacunek dla 100% wypełnienia; wydruk z wypełnieniem 15–20% waży mniej)
 MATERIALY = {"pla": 1.24, "petg": 1.27, "abs": 1.04, "asa": 1.07, "tpu": 1.21, "nylon": 1.14,
@@ -110,11 +104,10 @@ def cad_python(instaluj: bool = True) -> str:
             return pu.venv(u, "cad", log=_log)["python"]
         except pu.BladPrzyUzyciu as e:
             raise Blad(f"silnik CAD: {e}") from None
-    for k in (os.environ.get("JARVO_CAD_PYTHON"), CAD_PYTHON):
-        if k and Path(k).exists():
-            return k
-    raise Blad("brak silnika CAD (venv /opt/jarvo/venvs/cad z obrazu Jarva; poza kontenerem: instalacja natywna "
-               "Jarva albo JARVO_CAD_PYTHON)")
+    k = os.environ.get("JARVO_CAD_PYTHON")
+    if k and Path(k).exists():
+        return k
+    raise Blad("brak silnika CAD (instalacja Jarva przy pierwszym użyciu albo JARVO_CAD_PYTHON)")
 
 
 def _formaty(s: str) -> list[str]:
@@ -215,6 +208,16 @@ def _glb(s: str) -> Path:
     return p.resolve()
 
 
+def _node_env() -> dict[str, str] | None:
+    """Środowisko dla Node z NODE_PATH narzędzi npm floty (wpis node-floty w narzedzia.json), gdy proces go nie ma."""
+    floty = _node_modules_floty()
+    if not floty:
+        return None
+    obecny = os.environ.get("NODE_PATH", "")
+    czesci = [c for c in [*floty.split(os.pathsep), *obecny.split(os.pathsep)] if c]
+    return {**os.environ, "NODE_PATH": os.pathsep.join(dict.fromkeys(czesci))}
+
+
 def node_podglad() -> str | None:
     """node, gdy cad_render.cjs znajdzie three i playwright-core (`cad_render.cjs --sprawdz`: te same funkcje
     i ta sama ścieżka wyszukiwania modułów co render, czyli katalog skryptu, NODE_PATH i katalogi globalne Node,
@@ -223,15 +226,11 @@ def node_podglad() -> str | None:
     if not node:
         return None
     try:
-        p = subprocess.run([node, str(RENDER_JS), "--sprawdz"], capture_output=True, timeout=60, cwd=str(HERE))
+        p = subprocess.run([node, str(RENDER_JS), "--sprawdz"], capture_output=True, timeout=60, cwd=str(HERE),
+                           env=_node_env())
     except (OSError, subprocess.TimeoutExpired):
         return None
     return node if p.returncode == 0 else None
-
-
-def _three_ok(p: Path) -> bool:
-    return ((p / "build" / "three.module.js").is_file()
-            and (p / "examples" / "jsm" / "loaders" / "GLTFLoader.js").is_file())
 
 
 def _node_modules_floty() -> str | None:
@@ -241,28 +240,6 @@ def _node_modules_floty() -> str | None:
     if pu is None:
         return None
     return ((pu.wpis(u, "node-floty") or {}).get("env") or {}).get("NODE_PATH")
-
-
-def three_root() -> Path:
-    """Katalog paczki three dla cad_render.py: narzędzia npm floty instalacji natywnej (wpis node-floty
-    w narzedzia.json), JARVO_THREE_DIR, NODE_PATH (w obrazie /opt/jarvo/node/node_modules), narzędzia Wideografa
-    (JARVO_NARZEDZIA/node), obraz Jarva. Niczego nie pobiera: three przychodzi z instalacją (infra/node, lock)."""
-    kandydaci = [str(Path(k) / "three") for k in (_node_modules_floty() or "").split(os.pathsep) if k]
-    kandydaci.append(os.environ.get("JARVO_THREE_DIR"))
-    kandydaci += [str(Path(k) / "three") for k in os.environ.get("NODE_PATH", "").split(os.pathsep) if k]
-    narzedzia_floty = os.environ.get("JARVO_NARZEDZIA")
-    if narzedzia_floty:
-        kandydaci.append(str(Path(narzedzia_floty) / "node" / "node_modules" / "three"))
-    kandydaci.append(THREE_KONTENER)
-    for k in kandydaci:
-        if k and _three_ok(Path(k)):
-            return Path(k)
-    if _przy_uzyciu()[0] is not None:
-        raise Blad("brak Three.js do podglądu: w instalacji Jarva paczkę three dają narzędzia npm floty (krok "
-                   "instalacji „Narzędzia npm floty”, infra/node/package-lock.json). Zgłoś to właścicielowi: polecenie "
-                   "instalacji Jarva uruchomione jeszcze raz (albo `jarvo update`) je doinstaluje")
-    raise Blad("brak Three.js do podglądu (paczka three: w obrazie /opt/jarvo/node; poza instalacją Jarva NODE_PATH "
-               "z paczką three albo JARVO_THREE_DIR)")
 
 
 def przegladarka() -> str | None:
@@ -279,8 +256,6 @@ def przegladarka() -> str | None:
             sciezka = None
         if sciezka:
             return sciezka
-    if PRZEGLADARKA_KONTENER.is_file():
-        return PRZEGLADARKA_KONTENER.read_text(encoding="utf-8").strip() or None
     return None
 
 
@@ -290,21 +265,13 @@ def brak_chrome() -> str:
             or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
 
 
-def python_playwright() -> str | None:
-    """Python z paczką playwright do cad_render.py: ten interpreter (natywnie skille wołają cad.py Pythonem venvu
-    narzędzi Jarva) albo JARVO_TOOLS_PYTHON."""
-    if importlib.util.find_spec("playwright") is not None:
-        return sys.executable
-    py = os.environ.get("JARVO_TOOLS_PYTHON")
-    return py if py and Path(py).is_file() else None
-
-
-def _uruchom_render(argv: list[str], zadanie: dict, limit: int, nazwa: str) -> dict:
+def _uruchom_render(argv: list[str], zadanie: dict, limit: int, nazwa: str,
+                    env: dict[str, str] | None = None) -> dict:
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(zadanie, f)
     try:
         p = subprocess.run([*argv, f.name], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=limit)
+                           timeout=limit, env=env)
     except subprocess.TimeoutExpired:
         raise Blad(f"{nazwa}: podgląd trwał ponad {limit} s") from None
     finally:
@@ -318,34 +285,26 @@ def _uruchom_render(argv: list[str], zadanie: dict, limit: int, nazwa: str) -> d
 def _node(zadanie: dict, limit: int = 900, node: str | None = None) -> dict:
     node = node or shutil.which("node")
     if not node:
-        raise Blad("brak node (w kontenerze Jarva jest w obrazie, natywnie w instalacji)")
-    zadanie = {**zadanie, "chrome": przegladarka()}       # natywnie Google Chrome z systemu
-    return _uruchom_render([node, str(RENDER_JS)], zadanie, limit, "cad_render.cjs")
-
-
-def _python(zadanie: dict, limit: int = 900) -> dict:
-    py = python_playwright()
-    if not py:
-        raise Blad("brak Playwright dla Pythona do podglądu (natywnie: venv narzędzi Jarva, JARVO_TOOLS_PYTHON; "
-                   "w obrazie: Node)")
+        raise Blad("brak node (zainstalowany przez Jarva albo w PATH)")
     chrome = przegladarka()
     if not chrome:
         raise Blad(f"brak przeglądarki do podglądu. {brak_chrome()}")
-    zadanie = {**zadanie, "three": str(three_root()), "chrome": chrome}
-    return _uruchom_render([py, "-I", *_utf8(), str(RENDER_PY)], zadanie, limit, "cad_render.py")
+    zadanie = {**zadanie, "chrome": chrome}       # natywnie Google Chrome z systemu
+    return _uruchom_render([node, str(RENDER_JS)], zadanie, limit, "cad_render.cjs", env=_node_env())
 
 
 def render(zadanie: dict, limit: int = 900) -> dict:
-    """Podgląd PNG albo klatki filmu: Node z cad_render.cjs, gdy widzi three i playwright-core (obraz Jarva
-    i instalacja natywna z narzędziami npm floty), inaczej Playwright dla Pythona z cad_render.py;
-    JARVO_CAD_RENDER=node|python wymusza sposób."""
-    tryb = os.environ.get("JARVO_CAD_RENDER", "").strip().lower()
-    node = node_podglad() if tryb in ("", "node") else None
-    if node:
-        return _node(zadanie, limit, node)
-    if tryb == "node":
-        raise Blad("JARVO_CAD_RENDER=node, a Node nie ma paczek three i playwright-core")
-    return _python(zadanie, limit)
+    """Podgląd PNG albo klatki filmu przez Node i cad_render.cjs (three i playwright-core z obrazu albo
+    z narzędzi npm floty)."""
+    node = node_podglad()
+    if not node:
+        if _przy_uzyciu()[0] is not None:
+            raise Blad("brak Node z three i playwright-core do podglądu: w instalacji Jarva paczki dają narzędzia "
+                       "npm floty (krok instalacji „Narzędzia npm floty”, infra/node/package-lock.json). Zgłoś to "
+                       "właścicielowi: polecenie instalacji Jarva uruchomione jeszcze raz (albo `jarvo update`) je "
+                       "doinstaluje")
+        raise Blad("brak Node z three i playwright-core do podglądu (narzędzia npm floty, NODE_PATH)")
+    return _node(zadanie, limit, node)
 
 
 def program_ffmpeg() -> str | None:
@@ -370,7 +329,7 @@ def obrot(glb: Path, out: Path, widok: dict, sekundy: float, fps: float) -> dict
         raise Blad("film obrotu ma pełne tło (MP4 nie ma przezroczystości): bez --przezroczyste")
     ffmpeg = program_ffmpeg()
     if not ffmpeg:
-        raise Blad("brak ffmpeg (w kontenerze Jarva jest w obrazie, natywnie w instalacji)")
+        raise Blad("brak ffmpeg (zainstalowany przez Jarva albo w PATH)")
     klatek = round(sekundy * fps)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cad-obrot-") as t:
@@ -386,17 +345,16 @@ def obrot(glb: Path, out: Path, widok: dict, sekundy: float, fps: float) -> dict
 
 def stan_podgladu() -> dict:
     """Czym zrobimy podgląd (bez instalowania): Node z three i playwright-core (obraz, instalacja z narzędziami npm
-    floty) albo Playwright dla Pythona z Chromium i Three.js; `blad` mówi, czego brak."""
-    tryb = os.environ.get("JARVO_CAD_RENDER", "").strip().lower()
-    if tryb in ("", "node") and node_podglad():
-        return {"sposob": "node", "gotowy": True, "przegladarka": przegladarka()}
-    r = {"sposob": "python", "python": python_playwright(), "przegladarka": przegladarka(), "three": None}
-    try:
-        r["three"] = three_root().as_posix()
-    except Blad as e:
-        r["blad"] = str(e)
-    r["gotowy"] = bool(r["python"] and r["przegladarka"] and r["three"])
-    return r
+    floty) i przeglądarka; `blad` mówi, czego brak."""
+    chrome = przegladarka()
+    if node_podglad():
+        r = {"sposob": "node", "gotowy": bool(chrome), "przegladarka": chrome}
+        if not chrome:
+            r["blad"] = brak_chrome()
+        return r
+    blad = ("brak Node z three i playwright-core (krok instalacji „Narzędzia npm floty”)"
+            if _przy_uzyciu()[0] is not None else "brak Node z three i playwright-core (NODE_PATH)")
+    return {"sposob": "node", "gotowy": False, "przegladarka": chrome, "blad": blad}
 
 
 def stan() -> dict:
@@ -436,14 +394,10 @@ def _opis_stanu(r: dict) -> str:
     else:
         silnik = r.get("blad") or "brak"
     p = r.get("podglad") or {}
-    if p.get("sposob") == "node":
-        podglad = (f"Node z three i playwright-core (cad_render.cjs), Chromium "
-                   f"{p.get('przegladarka') or 'z obrazu'}")
-    else:
-        podglad = (f"Chromium {p.get('przegladarka') or 'brak'} z Playwright dla Pythona "
-                   f"({p.get('python') or 'brak'}), Three.js: {p.get('three') or 'brak'}")
-        if p.get("blad"):
-            podglad += f"\n  ! {p['blad']}"
+    podglad = (f"Node z three i playwright-core (cad_render.cjs), Chromium "
+               f"{p.get('przegladarka') or 'brak'}")
+    if p.get("blad"):
+        podglad += f"\n  ! {p['blad']}"
     return f"silnik: {silnik}\npodgląd: {podglad}\nffmpeg: {r['ffmpeg']}"
 
 

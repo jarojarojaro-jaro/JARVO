@@ -3,7 +3,7 @@
 
     python3 brand_extract.py <url> <slug> [--pages 3] [--kit <ścieżka w skarbcu>]
 
-Zapisuje do <skarbiec>/brands/<slug>/ (skarbiec: JARVO_KNOWLEDGE_DIR, w obrazie /opt/data/jarvo/knowledge):
+Zapisuje do <skarbiec>/brands/<slug>/ (skarbiec: JARVO_KNOWLEDGE_DIR):
   DESIGN.md (format Google DESIGN.md), tokens.json (W3C DTCG), dembrandt.json (surowe dane),
   wcag.json (kontrast), screenshots/viewport.png
 --kit zmienia katalog docelowy (względny w skarbcu), np. strona referencyjna skilla inspiracje-stron:
@@ -35,7 +35,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit import bez_piaskownicy, brak_chrome, chrome_path, program_npm, utf8  # noqa: E402
 
 UZYCIE = "Użycie: brand_extract.py <url> <slug> [--pages N] [--kit <ścieżka w skarbcu>]"
-SKARBIEC_OBRAZU = "/opt/data/jarvo/knowledge"
 CZAS_STARTU_CHROME = 30.0
 
 
@@ -103,7 +102,9 @@ def main(argv: list[str] | None = None) -> int:
     if not dembrandt:
         return blad("brak dembrandt (paczka npm floty w NODE_PATH, infra/node/package.json)", 1)
 
-    skarbiec = Path(os.environ.get("JARVO_KNOWLEDGE_DIR") or SKARBIEC_OBRAZU)
+    if not os.environ.get("JARVO_KNOWLEDGE_DIR"):
+        return blad("brak JARVO_KNOWLEDGE_DIR w otoczeniu (lub podaj --kit)")
+    skarbiec = Path(os.environ["JARVO_KNOWLEDGE_DIR"])
     kit = skarbiec / kit_rel.rstrip("/")
     marka = kit_rel.startswith("brands/")
     (kit / "screenshots").mkdir(parents=True, exist_ok=True)

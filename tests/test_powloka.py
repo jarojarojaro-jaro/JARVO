@@ -356,14 +356,3 @@ def test_inert_poza_korzeniem_aplikacji(tmp_path):
     assert w["nowe"] == ["baner", "cudzy", "naglowek", "thq", "toast"]
     assert w["koniec"] == ["cudzy"]
     assert w["bezKorzenia"] == ["cudzy"]
-
-
-def test_restart_panelu_z_limitem():
-    """s6 stosuje timeout-kill tylko przy zatrzymaniu (-d), nie przy -r: restart po wdrożeniu to -d i -u, a obraz daje
-    usłudze dashboard limit 30 s, więc otwarte strumienie przeglądarek nie wstrzymają go bez końca."""
-    sh = (REPO / "scripts" / "install-fleet.sh").read_text(encoding="utf-8")
-    assert "s6-svc -r /run/service/dashboard" not in sh
-    assert "/command/s6-svc -wd -T 40000 -d /run/service/dashboard" in sh
-    assert "/command/s6-svc -u /run/service/dashboard" in sh
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    assert "printf '30000\\n' > /etc/s6-overlay/s6-rc.d/dashboard/timeout-kill" in docker

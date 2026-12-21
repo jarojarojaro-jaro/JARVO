@@ -6,7 +6,7 @@
     python3 scripts/evals-wyniki.py porownaj <przebieg A> <przebieg B> --agent jarvo-web [--json]
     python3 scripts/evals-wyniki.py porownaj odniesienie <przebieg B> --agent jarvo-web
 
-Katalog wyników (--wyniki): domyślnie /opt/data/jarvo/evals (kopia ze stagingu, czyta ją HQ i przegląd tygodnia),
+Katalog wyników (--wyniki): domyślnie <dane>/jarvo/evals (JARVO_EVAL_RESULTS albo JARVO_DATA_DIR/evals),
 inaczej evals/results w repo. Przebieg to nazwa katalogu <data> albo ścieżka do niego.
 """
 
@@ -27,7 +27,8 @@ def domyslne_wyniki() -> Path:
     env = os.environ.get("JARVO_EVAL_RESULTS")
     if env:
         return Path(env)
-    prod = Path(os.environ.get("JARVO_DATA_DIR", "/opt/data/jarvo")) / "evals"
+    prod = (Path(os.environ["JARVO_DATA_DIR"]) if os.environ.get("JARVO_DATA_DIR")
+            else ev.katalog_danych() / "jarvo") / "evals"
     return prod if prod.is_dir() else fl.REPO_ROOT / "evals" / "results"
 
 
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(dane, ensure_ascii=False, indent=1))
             return 0
         if not any(dane.values()):
-            print(f"Brak historii evals w {wyniki} (najpierw scripts/evals-staging.sh).")
+            print(f"Brak historii evals w {wyniki} (uruchom scripts/run-evals.py).")
             return 0
         for a, wpisy in dane.items():
             if not wpisy:

@@ -255,8 +255,7 @@ def test_sprawdzenia_niczego_nie_zapisuja(inst):
     wyniki = wc.sprawdzenia(u, ot)
     assert spis() == przed
     nazwy = [x["nazwa"] for x in wyniki]
-    for n in ("skarbiec", "FTS5 w Pythonie Hermesa", "git skarbca", "kompilacja skarbca", "lint skarbca", "brama", "rutyny",
-              "Telegram"):
+    for n in ("skarbiec", "FTS5 w Pythonie Hermesa", "git skarbca", "kompilacja skarbca", "lint skarbca", "brama", "rutyny"):
         assert n in nazwy, n
     assert ("długie ścieżki" in nazwy) == (os.name == "nt")
     assert all(x["stan"] in ("ok", "uwaga", "blad") and x["opis"] for x in wyniki)
@@ -380,10 +379,6 @@ def test_rutyny_w_diagnozie(inst):
     assert "jarvo telegram" not in r["rada"]
     _jobs(u, wlaczone=True)
     assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["stan"] == "ok"
-    (u.dane / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:" + "a" * 35 + "\n", encoding="utf-8")
-    assert "piszą lokalnie" in wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"]
-    _jobs(u, wlaczone=True, deliver="telegram:123456789")
-    assert wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"].endswith("dostarczanie: Telegram")
     _jobs(u, brak=("jarvo-patrol",))
     assert "brak jarvo-patrol" in wc.sprawdz_rutyny(u, ot, linux=False)[0]["opis"]
     _jobs(u)
@@ -401,13 +396,10 @@ def test_rutyny_w_diagnozie(inst):
 
 
 def test_diagnoza_z_panelem_jako_kanalem(inst, capsys):
-    """30.11: Telegram poza obiegiem (`platforms.telegram.enabled: false` z buildu). Cel `local` jest poprawny (raporty
-    czyta panel), rada nie odsyła do Telegrama, a wiersza „Telegram” w diagnozie nie ma, także z tokenem w .env."""
+    """Kanałem jest panel: cel `local` jest poprawny (raporty czyta panel), a wiersza „Telegram” w diagnozie nie ma."""
     u, ot = inst
-    (u.dane / ".env").write_text("TELEGRAM_BOT_TOKEN=123456:" + "a" * 35 + "\n", encoding="utf-8")
     (u.dane / "config.yaml").write_text("platforms:\n  api_server:\n    enabled: true\n  telegram:\n"
-                                        "    drop_pending_on_cold_boot: false\n    enabled: false\n", encoding="utf-8")
-    assert wc.telegram_wlaczony(u) is False
+                                        "    enabled: false\n", encoding="utf-8")
     _jobs(u)
     r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
     assert r["stan"] == "uwaga" and r["opis"] == "czekają na mózg" and r["rada"].endswith("Od razu: jarvo rutyny on.")
@@ -418,16 +410,14 @@ def test_diagnoza_z_panelem_jako_kanalem(inst, capsys):
     r = wc.sprawdz_rutyny(u, ot, linux=False)[0]
     assert r["stan"] == "uwaga" and "jarvo instaluj" in r["rada"] and "jarvo telegram" not in r["rada"]
     _jobs(u, wlaczone=True)
-    assert wc.sprawdz_telegram(u, ot) == []
     wyniki = wc.sprawdzenia(u, ot)
     assert not [w for w in wyniki if "telegram" in (w["nazwa"] + w["opis"] + w["rada"]).lower()]
     assert all("dostarczanie: panel" in linia for linia in wc.opis_rutyn(u))
 
     class R:
         stdout = "Linger=yes\n"
+    assert not [w for w in wc.sprawdzenia(u, ot) if "Telegram" in w["opis"]]
     assert not [w for w in wc.sprawdz_rutyny(u, ot, linux=True, uruchom=lambda argv: R()) if "Telegram" in w["opis"]]
-    (u.dane / "config.yaml").write_text("platforms:\n  telegram:\n    enabled: true\n", encoding="utf-8")
-    assert wc.telegram_wlaczony(u) is True and wc.sprawdz_telegram(u, ot)
 
 
 # ---------------------------------------------------------------- przełącznik rutyn
@@ -448,7 +438,7 @@ def test_rutyny_on_off_przez_crona_hermesa(inst, capsys):
     assert all(a[a.index("-p") + 1] == "jarvo" and a[a.index("cron") + 1] == "resume" for a in wolane)
     zapis = json.loads((wc.stan_skarbca(u) / "rutyny.json").read_text(encoding="utf-8"))
     assert zapis["wlaczone"] is True and zapis["reczne"] is True and set(zapis["wyniki"].values()) == {"ok"}
-    assert "Telegram nie jest ustawiony" in capsys.readouterr().out
+    assert "Raporty rutyn zobaczysz w panelu" in capsys.readouterr().out
     wolane.clear()
     assert wc.polecenie_rutyny(u, _a(akcja="off", json=False), [], ot, uruchom=hermes) == 0
     assert {a[a.index("cron") + 1] for a in wolane} == {"pause"}
@@ -527,12 +517,10 @@ def test_reczne_wylaczenie_rutyn_zostaje_po_starcie_i_aktualizacji(inst):
 
 def test_stan_istniejacej_instalacji_zostaje_po_aktualizacji(inst):
     """Istniejąca instalacja zachowuje swój stan: rutyny działają (z zapisem albo bez), właściciel wstrzymał je sam
-    po tym, jak biegły, wstrzymała je migracja, włączyła je kiedyś próbna wiadomość. Wstrzymane od instalacji przy
-    podłączonym mózgu włączają się przy pierwszym starcie po aktualizacji."""
-    from jarvo import migracja
+    po tym, jak biegły, albo włączyła je kiedyś próbna wiadomość. Wstrzymane od instalacji przy podłączonym mózgu
+    włączają się przy pierwszym starcie po aktualizacji."""
     u, ot = inst
     wolane = []
-    assert migracja.POWOD_RUTYN.startswith(wc.POWOD_MIGRACJI)
 
     def nic(**jobs):
         _jobs(u, **jobs)
@@ -542,7 +530,6 @@ def test_stan_istniejacej_instalacji_zostaje_po_aktualizacji(inst):
         assert wolane == [] and _zapis_rutyn(u) == przed
     nic(wlaczone=True)                                                    # działają, bez zapisu (hermes cron resume)
     nic(biegla=True)                                                      # biegły, potem wstrzymane w Hermesie
-    nic(powod=migracja.POWOD_RUTYN)                                       # czekają na jarvo migruj --wznow-rutyny
     (wc.stan_skarbca(u) / "rutyny.json").write_text(json.dumps(
         {"wlaczone": True, "reczne": False, "powod": "próbna wiadomość Telegram"}), encoding="utf-8")
     nic()                                                                 # włączone kiedyś próbną wiadomością
@@ -601,7 +588,7 @@ def test_rutyny_ids_z_jobs_yaml():
 # ---------------------------------------------------------------- wpięcie w CLI
 
 def test_parser_i_polecenia_wolne_w_cli():
-    """dodaj_polecenia: `wiedza`, `rutyny` i `telegram` z funkcjami (u, a, reszta, ot); nazwy nie kolidują z jarvo/cli.py."""
+    """dodaj_polecenia: `wiedza` i `rutyny` z funkcjami (u, a, reszta, ot); nazwy nie kolidują z jarvo/cli.py."""
     from jarvo import cli
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="polecenie")
@@ -609,11 +596,9 @@ def test_parser_i_polecenia_wolne_w_cli():
     a = p.parse_args(["wiedza", "kompiluj", "--na-sucho", "--limit", "3"])
     assert a.funkcja is wc.polecenie_wiedza_kompiluj and a.na_sucho and a.limit == 3
     assert p.parse_args(["rutyny"]).akcja == "status" and p.parse_args(["rutyny", "off"]).funkcja is wc.polecenie_rutyny
-    a = p.parse_args(["telegram", "ustaw", "--wlasciciel", "123456789", "--token-ze-stdin"])
-    assert a.funkcja is wc.polecenie_telegram_ustaw and a.wlasciciel == "123456789" and a.token_ze_stdin
-    assert p.parse_args(["telegram", "test", "--bez-rutyn"]).bez_rutyn
     istniejace = next(x.choices for x in cli._parser()._actions if isinstance(x, argparse._SubParsersAction))
-    assert not {"wiedza", "rutyny", "telegram"} & set(istniejace) or {"wiedza", "rutyny", "telegram"} <= set(istniejace)
+    assert not {"wiedza", "rutyny"} & set(istniejace) or {"wiedza", "rutyny"} <= set(istniejace)
+    assert "telegram" not in istniejace
 
 
 def test_modul_jako_skrypt(inst):

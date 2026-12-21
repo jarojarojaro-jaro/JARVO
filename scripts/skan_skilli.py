@@ -16,7 +16,7 @@ je przejrzeć na nowo. `medium`/`low` to ostrzeżenia w raporcie.
 każdym systemie: ten sam skill daje ten sam wynik na Linuksie, macOS i Windows.
 
 Ręcznie (np. przed dodaniem nowego źródła do locka):
-  python3 scripts/skan_skilli.py <katalog skilla albo katalog z wieloma skillami> [--hermes-src /opt/hermes] [--json]
+  python3 scripts/skan_skilli.py <katalog skilla albo katalog z wieloma skillami> [--hermes-src <checkout>] [--json]
 """
 
 from __future__ import annotations
@@ -389,7 +389,7 @@ def opisz(u: Ustalenie) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("katalog", help="katalog skilla (z SKILL.md) albo katalog z wieloma skillami")
-    ap.add_argument("--hermes-src", default=None, help="drzewo Hermesa (skaner skills_guard), np. /opt/hermes")
+    ap.add_argument("--hermes-src", default=None, help="checkout Hermesa (skaner skills_guard)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     root = Path(a.katalog)

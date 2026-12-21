@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [ads, audit]
-    related_skills: [ads, hooki, optymalizacja, sledzenie-konwersji]
+    related_skills: [ads, hooki, sledzenie-konwersji]
   jarvo:
     agent: jarvo-ads
     autonomy: A0
@@ -19,7 +19,7 @@ metadata:
 Odpowiedź na „zobacz, co się dzieje na moim koncie” albo pierwszy krok po podłączeniu.
 
 ## Wejścia
-`ads.py statystyki` (ostatnie 30 i 90 dni) albo eksport CSV (`eksport.py`), cel biznesowy, docelowe CPA/ROAS jeśli znane.
+Eksport CSV (`eksport.py`), cel biznesowy, docelowe CPA/ROAS jeśli znane.
 
 ## Kroki (lista kontrolna)
 1. **Śledzenie:** czy są konwersje, czy liczą się sensownie (skoki, zera, podwójne zliczanie), piksel + CAPI / tag Google.

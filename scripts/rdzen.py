@@ -19,8 +19,8 @@ wierszy `<sha256 pliku>  <ścieżka>` posortowanej po ścieżce, dla śledzonych
 śledzone). Commit, który nie rusza rust/, używa więc tej samej paczki. Wydania buduje i publikuje
 .github/workflows/rdzen.yml.
 
-Sama biblioteka standardowa (Python od 3.8, także systemowy Python serwera z Dockerem), bez importu jarvo.*: działa,
-zanim moduł istnieje (bootstrap, aktualizacja, jarvo/start.py, scripts/deploy.sh, CI).
+Sama biblioteka standardowa (Python od 3.8), bez importu jarvo.*: działa,
+zanim moduł istnieje (bootstrap, aktualizacja, jarvo/start.py, CI).
 
 Zmienne: JARVO_RDZEN_WYDANIA (adres wydań, domyślnie https://github.com/<repo>/releases/download; próby:
 http://127.0.0.1:… albo file://…), JARVO_TOKEN (prywatna kopia repo: pobranie przez API GitHuba, klucz tylko

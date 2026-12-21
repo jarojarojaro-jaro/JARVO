@@ -342,9 +342,9 @@ def zbuduj(figury: list[tuple[str, str]], tytul: str = "Figury", paleta: str | l
 # ---------------------------------------------------------------- figura floty (fleet.yaml → iso_flota.js)
 
 def plik_floty(podany: Path | None = None) -> Path:
-    """fleet.yaml: podany, z repo (skill w repo) albo z instalacji Jarva (/opt/jarvo/repo, JARVO_REPO)."""
+    """fleet.yaml: podany, z repo (skill w repo) albo z JARVO_REPO."""
     kandydaci = [podany] if podany else [REPO / "fleet.yaml" if REPO else None,
-                                         Path(os.environ.get("JARVO_REPO") or "/opt/jarvo/repo") / "fleet.yaml"]
+                                         Path(os.environ["JARVO_REPO"]) / "fleet.yaml" if os.environ.get("JARVO_REPO") else None]
     for k in filter(None, kandydaci):
         if k.is_file():
             return k
@@ -423,7 +423,7 @@ def _url(strona: Path, **q) -> str:
 def _node(zadanie: dict) -> dict:
     node = shutil.which("node")
     if not node:
-        raise Blad("brak node (w kontenerze Jarva jest w obrazie)")
+        raise Blad("brak node (zainstalowany przez Jarva albo w PATH)")
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(zadanie, f)
     try:
@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("figury", nargs="+", type=Path)
     opcje_budowy(b, "Figury", "ember")
     fl = sub.add_parser("flota", help="figura floty z fleet.yaml (.js) albo od razu strona (.html): jak działa usługa")
-    fl.add_argument("--fleet", type=Path, help="fleet.yaml albo fleet.json HQ (domyślnie z repo albo /opt/jarvo/repo)")
+    fl.add_argument("--fleet", type=Path, help="fleet.yaml albo fleet.json HQ (domyślnie z repo albo JARVO_REPO)")
     fl.add_argument("--przyklad", help="kto pracuje w demo, po przecinku (np. sherlock,web,studio); domyślnie pierwszych trzech")
     opcje_budowy(fl, "Flota Jarvo", "city")
     s = sub.add_parser("sprawdz", help="kontrola figur (.js albo zbudowanej strony)")

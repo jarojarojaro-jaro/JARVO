@@ -30,7 +30,6 @@ POLA = {
     "konwersje": ["wyniki", "results", "conversions", "konwersje"],
     "obejrzenia3s": ["3-sekundowe odtworzenia filmu", "3-second video plays", "odtworzenia filmu 3 s", "video plays at 3s"],
     "przychod": ["wartosc konwersji", "purchase conversion value", "conv. value", "conversion value", "wartosc konw"],
-    "dni": ["dni", "days"],
 }
 LICZBOWE = {"wydatek", "wyswietlenia", "klikniecia", "konwersje", "obejrzenia3s", "przychod"}
 

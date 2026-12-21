@@ -37,7 +37,7 @@ rejestru; link bez śladu analizy w bazie (werdykt dalej CZEKA, URL nigdzie indz
 odpowiedzi (wniosek zostaje w bazie, nawet gdy model zapomni) i wraca w przypomnieniu do POWTORZEN_LINKU tur; wiersz
 zastępczy znika, gdy analiza leży gdzie indziej. Potem wektory zmienionych notatek i graf Mózgu.
 
-Wejścia: skrzynka (jarvo/sesje_omp.py, wiadomości z Telegrama i panelu) i terminal właściciela (wtyczka omp
+Wejścia: skrzynka (jarvo/sesje_omp.py, wiadomości z panelu i ze starszych plików skrzynki) i terminal właściciela (wtyczka omp
 jarvo/omp/mozg_sesji.ts woła `jarvo sesja <klucz> wiedza przed-tura|po-turze`, kanał `terminal`). W terminalu
 po_turze idzie w tle, więc rejestr i linki czekające zapisuje jeden proces naraz (blokada BLOKADA w stanie).
 """
@@ -77,7 +77,6 @@ DZIENNIK_MAX_B = 2_000_000
 BLOKADA = ".linki.lock"
 LINKI_Z = ("telegram", "panel", "terminal")
 KANALY = {"telegram": "Telegram", "panel": "panel", "terminal": "terminal"}   # kanał w wierszu rejestru
-TRACKING = re.compile(r"^(utm_\w+|s|t|a|si|ref|ref_src|fbclid|igshid|feature)$")
 
 
 def _modul(nazwa: str, plik: Path):

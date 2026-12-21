@@ -3,9 +3,7 @@
     zainstaluj(program, npm, *, cache, stan=None, bin_ffmpeg=(), log=print) -> (wpis, zmiana)   # wpis "node-floty"
     python -I node_floty.py <program> --npm <npm> --cache <root>/cache [--stan <stan>] [--ffmpeg <katalog bin> …]
 
-W obrazie te same paczki z tego samego locka instaluje infra/Dockerfile (`npm ci` w /opt/jarvo/node; globalny bin
-npm ma tylko dowiązanie do tej kopii HyperFrames, żeby `npx hyperframes` ze skilli nie pobierał paczki). Natywnie
-krok instalatora „Narzędzia npm floty” (jarvo/instalator.py) kopiuje package.json i package-lock.json tej wersji kodu
+Krok instalatora „Narzędzia npm floty” (jarvo/instalator.py) kopiuje package.json i package-lock.json tej wersji kodu
 do `<program>/node-floty/<12 znaków sumy locka>` i woła `npm ci --ignore-scripts --omit=dev` (npm i node z Node.js
 z manifestu, bez konfiguracji npm właściciela): same paczki z locka, każda z sumą integrity z registry.npmjs.org, bez
 skryptów instalacyjnych (esbuild bierze program z paczki swojej

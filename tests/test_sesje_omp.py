@@ -1,5 +1,5 @@
 """jarvo/sesje_omp.py z atrapą `omp --mode rpc` (tests/atrapa_omp.py): tura, błąd, stop, trzymana dzierżawa = brak
-tury, partia, powiadomienie o zajętej sesji, terminal z blokadą, dopisek w trakcie tury (steer), niedostarczony
+tury, partia, kolejka przy zajętej sesji, terminal z blokadą, dopisek w trakcie tury (steer), niedostarczony
 steer wraca, /compact, licznik, bezczynny proces się zamyka, terminal prosi o sesję, padnięty proces, restart
 skrzynki w trakcie tury, polecenie `jarvo sesja`."""
 from __future__ import annotations
@@ -69,15 +69,6 @@ def test_sekrety_wpisu_ida_do_srodowiska_omp(tmp_path):
     assert om.env_sekretow(w) == {"NUMES_API_KEY": "nk-123"}
 
 
-class Telegram:
-    def __init__(self):
-        self.wyslane = []
-
-    def __call__(self, tekst, czat, watek):
-        self.wyslane.append((tekst, czat, watek))
-        return True
-
-
 def wywolania(at):
     p = at / "argv.jsonl"
     return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
@@ -111,8 +102,8 @@ def czekaj(warunek, czas=15.0, opis=""):
     raise AssertionError(f"nie doczekałem się: {opis}")
 
 
-def w_tle(w, tg=None):
-    t = threading.Thread(target=so.skrzynka, args=(w, tg or Telegram()), daemon=True)
+def w_tle(w):
+    t = threading.Thread(target=so.skrzynka, args=(w,), daemon=True)
     t.start()
     return t
 
@@ -120,8 +111,7 @@ def w_tle(w, tg=None):
 def test_tura_z_panelu(w, at):
     (w.nowe / "a.png").write_bytes(b"\x89PNG obraz")
     om.wyslij(w, "sprawdź GPU", "k1", media=[str(w.nowe / "a.png")])
-    tg = Telegram()
-    assert so.skrzynka(w, tg) == 0
+    assert so.skrzynka(w) == 0
     (argv,) = procesy(at)
     assert argv[argv.index("--session-dir") + 1] == str(w.sesje) and argv[argv.index("--resume") + 1] == w.sesja
     assert argv[argv.index("--mode") + 1] == "rpc" and "--no-ui" in argv and "--no-context-files" in argv
@@ -139,41 +129,22 @@ def test_tura_z_panelu(w, at):
     # wyjście kroku idzie do panelu na żywo (23.11 właściciel: „nie widać, co agent robi”), po redakcji sekretów
     assert bez_t[1] == {"typ": "narzedzie_koniec", "id": "c1", "nazwa": "bash", "tekst": "SEKRET", "blad": False}
     assert zdarzenia[-1]["ok"] is True
-    assert tg.wyslane == [("🖥 sprawdź GPU", "-1001", "7"), ("Kernel\n\nGotowe, zrobione.", "-1001", "7")]
     s = om.czytaj_stan(w)
     assert s["tura"] is None and s["rpc"] is None and om.stan(w)["stan"] == "wolny"
 
 
-def test_wiadomosc_w_zrobione_przed_lustrem(w, at):
-    """28.11: lustro do Telegrama (dwa podprocesy, ~1 s) szło przed przeniesieniem wiadomości, więc panel i stan
-    rozmówcy „pracowały” dalej, choć Telegram miał już odpowiedź. Teraz w chwili lustra tura jest już skończona
-    w skrzynce (wiadomość w zrobione/ albo bledy/), a nieudana linia `koniec` niesie `blad`."""
-    om.wyslij(w, "sprawdź", "k1")
-    widziane = []
-
-    def tg(tekst, czat, watek):
-        widziane.append(((w.nowe / "panel-k1.json").exists(), om.przebieg(w, "k1")["stan"], om.stan(w)["stan"]))
-        return True
-
-    so.skrzynka(w, tg)
-    assert len(widziane) == 2 and all(x[:2] == (False, "gotowe") and x[2] != "kolejka" for x in widziane), widziane
+def test_wiadomosc_w_bledach_i_strumieniu_panelu(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k2")
-    widziane.clear()
-    so.skrzynka(w, lambda *a: widziane.append(((w.nowe / "panel-k2.json").exists(), om.przebieg(w, "k2")["stan"])))
-    assert widziane == [(False, "blad")]
+    so.skrzynka(w)
+    assert not (w.nowe / "panel-k2.json").exists() and om.przebieg(w, "k2")["stan"] == "blad"
     zdarzenia, _ = om.ogon(w, json.loads((w.bledy / "panel-k2.json").read_text())["tura"])
     assert zdarzenia[-1]["ok"] is False and "model niedostępny" in zdarzenia[-1]["blad"]
 
 
-def test_bez_lustra_i_z_telegrama(w, at):
-    om.wyslij(w, "cicho", "k1", lustro=False)
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert tg.wyslane == []
+def test_wiadomosc_z_telegrama(w, at):
     telegramowa(w, "1.json")
-    so.skrzynka(w, tg)
-    assert tg.wyslane == [("Kernel\n\nGotowe, zrobione.", "-1001", "7")]
+    so.skrzynka(w)
     assert "[Telegram · gpu" in tury(at)[-1]["message"]
 
 
@@ -183,7 +154,7 @@ def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypat
     monkeypatch.setattr(so, "LIMIT_ZAPAS_S", 0.0)
     (at / "tryb").write_text("limit")
     om.wyslij(w, "zrób pomiar", "k1")
-    tg, stany = Telegram(), []
+    stany = []
     oryg = so.Sesja.czekaj_na_limit
 
     def patrz(self):
@@ -193,9 +164,8 @@ def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypat
         return do
 
     monkeypatch.setattr(so.Sesja, "czekaj_na_limit", patrz)
-    so.skrzynka(w, tg)
+    so.skrzynka(w)
     assert stany and stany[0] == ("limit", "kolejka")
-    assert tg.wyslane[0][0].startswith("⏸ Kernel: limit konta modelu. Wracam sam o ")
     pierwsza, druga = tury(at)
     assert "zrób pomiar" in pierwsza["message"] and "zrób pomiar" in druga["message"]
     assert druga["message"].count("Próba wznowienia po limicie") == 1
@@ -205,7 +175,7 @@ def test_limit_konta_wiadomosci_czekaja_i_skrzynka_wznawia_sama(w, at, monkeypat
 
 
 def test_limit_czeka_na_wyczerpane_okno_i_nie_dubluje_pobudki(w, at, monkeypatch):
-    s = so.Sesja(w, Telegram())
+    s = so.Sesja(w)
     s.model = "openai-codex/gpt-6.3-astra"
     teraz = int(time.time())
     reset = teraz + 10560
@@ -217,13 +187,13 @@ def test_limit_czeka_na_wyczerpane_okno_i_nie_dubluje_pobudki(w, at, monkeypatch
     om.zapisz_stan(w, wznow_o=teraz - 1)
     s.wznow_po_ostrzezeniu()
     assert om.czytaj_stan(w)["wznow_o"] == reset + so.LIMIT_ZAPAS_S and not om.czekajace(w)
-    om.wyslij(w, "wróć do pomiaru", "k1", lustro=False)
+    om.wyslij(w, "wróć do pomiaru", "k1")
     t = so.Tura(s, so.wczytaj(w), (w.czat, w.watek))
     t.blad_modelu = "usage limit"
     assert not t.zamknij() and t.limit_do == reset
     s.na_limicie(t, t.partia, 1)
     # Restart skrzynki z modelem domyślnym, bez procesu RPC.
-    s = so.Sesja(w, Telegram())
+    s = so.Sesja(w)
     assert s.czekaj_na_limit() == reset + so.LIMIT_ZAPAS_S
     assert om.czytaj_stan(w)["wznow_o"] is None
     # Termin zastępczy minął, ale raport pokazuje jeszcze wyczerpane okno.
@@ -237,19 +207,18 @@ def test_limit_czeka_na_wyczerpane_okno_i_nie_dubluje_pobudki(w, at, monkeypatch
             om.zapisz_stan(w, limit={**lim, "do": so.time.time() - 120})
             assert s.czekaj_na_limit() is None
     assert len(list(w.nowe.glob("limit-*.json"))) == 1
-    tg = Telegram()
-    so.skrzynka(w, tg)
+    so.skrzynka(w)
     (proba,) = tury(at)
     assert proba["message"].count("Próba wznowienia po limicie") == 1
     assert "#k1 · wiadomość 1/1" in proba["message"]
-    assert om.przebieg(w, "k1")["stan"] == "gotowe" and not tg.wyslane
+    assert om.przebieg(w, "k1")["stan"] == "gotowe"
 
 
 def test_limit_stare_pobudki_nie_wypychaja_wiadomosci_z_tury(w, at):
     for i in range(6):
         om.zapisz_atomowo(w.nowe / f"limit-{i}.json", {"zrodlo": "limit", "tekst": f"pobudka {i}"})
     om.wyslij(w, "moje pytanie", "k2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (proba,) = tury(at)
     assert proba["message"].count("pobudka") == 1
     assert "#k2 · wiadomość 1/1" in proba["message"] and "moje pytanie" in proba["message"]
@@ -262,7 +231,7 @@ def test_limit_dotyczy_modelu_inny_model_wznawia_od_razu(w):
     om.ustaw_model_skrzynki(w, "anthropic/claude-fable-5-2")
     om.zapisz_stan(w, limit={"do": time.time() + 3600, "od": time.time(), "tura": "t1",
                              "model": om.model_skrzynki(w)})
-    s = so.Sesja(w, lambda *a: True)
+    s = so.Sesja(w)
     assert s.czekaj_na_limit() is not None                              # ten sam model: czeka do odnowienia
     om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
     assert s.czekaj_na_limit() is None and om.czytaj_stan(w).get("limit") is None
@@ -284,7 +253,7 @@ def test_wycofanie_po_wyslaniu_przed_zapisem_tury_nie_udaje_sukcesu(w, at, monke
         return ident
 
     monkeypatch.setattr(so.Rpc, "wyslij", w_trakcie)
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert wycofania == [False]
     assert om.przebieg(w, "k1")["stan"] == "gotowe"
 
@@ -294,14 +263,13 @@ def test_stop_przed_startem_przetrwa_powtorna_dostawe_i_restart(w, at):
     om.wyslij(w, "pierwotne polecenie", "k9")
     assert om.wycofaj(w, "k9")
     assert not om.wyslij(w, "pierwotne polecenie", "k9")["nowy"]
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert not tury(at) and om.przebieg(w, "k9")["stan"] == "zatrzymane"
-    ponowienie = om.ponow(w, "k9")
-    assert ponowienie["klucz"] != "k9"
-    so.skrzynka(w, Telegram())
+    om.wyslij(w, "pierwotne polecenie", "k9-p1")
+    so.skrzynka(w)
     assert len(tury(at)) == 1 and "pierwotne polecenie" in tury(at)[0]["message"]
     assert om.przebieg(w, "k9")["stan"] == "zatrzymane"
-    assert om.przebieg(w, ponowienie["klucz"])["stan"] == "gotowe"
+    assert om.przebieg(w, "k9-p1")["stan"] == "gotowe"
 
 
 def test_wycofaj_odmawia_w_trwajacej_turze_i_wyscig_wczytaj(w, monkeypatch):
@@ -342,7 +310,7 @@ def test_limit_omp_arg_stary_limit_bez_modelu_i_budzik(w):
     """Przegląd F: limit porównuje realny model tury (`omp_arg` bez `model.json`), działa też dla limitu zapisanego
     starym kodem (bez pola `model`), a zmiana modelu na limicie budzi skrzynkę."""
     w.omp_arg = ["--model", "anthropic/claude-fable-5-2"]
-    s = so.Sesja(w, lambda *a: True)
+    s = so.Sesja(w)
     # limit przy modelu z omp_arg (brak model.json): wybór tego samego modelu NIE wznawia
     om.zapisz_stan(w, limit={"do": time.time() + 3600, "od": time.time(), "tura": "t1",
                              "model": so.model_tury(w)})
@@ -377,7 +345,7 @@ def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
         {"scope": {"windowId": "7d", "tier": "fable"}, "window": {"resetsAt": 0}, "amount": {"usedFraction": 0.99}}]}]}})
     (at / "tryb").write_text("czekaj")
     om.wyslij(w, "długa praca", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (steer,) = komendy(at, "steer")
     assert steer["message"].startswith("(System: limit konta Claude zużyty w 93% (okno 5 h), odnowienie ")
     assert "zapisz w pliku stanu" in steer["message"] and "nie startuj nowych podagentów" in steer["message"]
@@ -385,7 +353,7 @@ def test_limit_blisko_tura_dostaje_polecenie_zabezpieczenia(w, at):
     # 29.11: po ostrzeżeniu sesja kończy turę; po odnowieniu okna skrzynka sama daje wiadomość wznowienia
     assert om.czytaj_stan(w)["wznow_o"] >= reset
     om.zapisz_stan(w, wznow_o=time.time() - 1)
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     ost = tury(at)[-1]["message"]
     assert "Próba wznowienia po limicie" in ost and "[Limit · gpu ·" in ost
     assert "Wiadomości od właściciela" not in ost
@@ -438,34 +406,29 @@ def test_tura_zna_model_mysleniem_i_limit_konta(w, at):
     om.ustaw_model_skrzynki(w, "anthropic/claude-opus-5-5")
     om.ustaw_opcje_skrzynki(w, myslenie="high")
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     okna = f"5 h 58% (odnowa {so._kiedy(r5, teraz)}), tydzień 72% (odnowa {so._kiedy(r7, teraz)})"
     assert so._kiedy(r7, teraz).count(".") == 1                      # inny dzień: z datą „6.12 01:00”
     assert tury(at)[-1]["message"].startswith(f"[Model tej tury: Opus 5.5, myślenie high; konto Claude: {okna}]\n"
                                               "Wiadomości od właściciela (panel).")
     om.ustaw_model_skrzynki(w, "anthropic/claude-fable-1")             # zmiana modelu w panelu między turami
     om.wyslij(w, "y", "k2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert tury(at)[-1]["message"].startswith(
         f"[Model tej tury: Fable 1, myślenie high; konto Claude: {okna}, tydzień Fable 95% (odnowa "
         f"{so._kiedy(r7, teraz)})]\n")
     om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"proba": teraz})   # brak danych (odświeżenie już próbowane)
     om.wyslij(w, "z", "k3")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert tury(at)[-1]["message"].startswith("[Model tej tury: Fable 1, myślenie high]\nWiadomości od")
     assert so.krotki_model("deepseek/deepseek-v4.1-flash") == "DS 4.1 Flash"
 
 
 def test_oddaj_skonczona_sprawa_idzie_od_razu(w, at):
-    """29.11 właściciel: kilka zadań w jednej wiadomości, a wszystko przyszło razem po godzinie. Tekst z [[oddaj]] idzie
-    do Telegrama w trakcie tury (prośba „🖥” raz, przed nim), odpowiedź końcowa go nie powtarza, a przebieg i zrobione/
-    mają całość (oddane + końcowa)."""
+    """Tekst z [[oddaj]] trafia do panelu w trakcie tury, a przebieg ma całość."""
     (at / "tryb").write_text("oddaj")
     om.wyslij(w, "zrób dwie rzeczy", "k1")
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
-                                          "Kernel\n\nGotowe, zrobione."]
+    so.skrzynka(w)
     assert "jarvo oddaj <<'EOF'" in tury(at)[0]["message"]                   # instrukcja tury: wiadomość idzie poleceniem
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
@@ -477,10 +440,7 @@ def test_oddaj_poleceniem_dochodzi_gdy_tekst_trafia_do_rozumowania(w, at):
     trakcie tury, a przebieg ma całość (oddane + końcowa)."""
     (at / "tryb").write_text("oddaj_poleceniem")
     om.wyslij(w, "zrób dwie rzeczy", "k1")
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane] == ["🖥 zrób dwie rzeczy", "Kernel\n\nPierwsza sprawa gotowa.",
-                                          "Kernel\n\nGotowe, zrobione."]
+    so.skrzynka(w)
     p = om.przebieg(w, "k1")
     assert p["stan"] == "gotowe" and p["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nGotowe, zrobione."
 
@@ -488,26 +448,22 @@ def test_oddaj_poleceniem_dochodzi_gdy_tekst_trafia_do_rozumowania(w, at):
 def test_odbiorca_i_historia_dostaja_tylko_nowy_wynik_po_oddaniu(w, at):
     (at / "tryb").write_text("oddaj_poleceniem")
     om.wyslij(w, "dwie sprawy [powtorka]", "k1")
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert [t for t, *_ in tg.wyslane][-2:] == ["Kernel\n\nPierwsza sprawa gotowa.", "Kernel\n\nDrugi wynik: 123."]
+    so.skrzynka(w)
     assert om.przebieg(w, "k1")["odpowiedz"] == "Pierwsza sprawa gotowa.\n\nDrugi wynik: 123."
 
 
 def test_blad_tury(w, at):
     (at / "tryb").write_text("blad")
     om.wyslij(w, "x", "k1")
-    tg = Telegram()
-    so.skrzynka(w, tg)
+    so.skrzynka(w)
     p = om.przebieg(w, "k1")
     assert p["stan"] == "blad" and "model niedostępny" in p["blad"]
-    assert tg.wyslane[0][0].startswith("⚠️ Kernel: tura nie wyszła")
 
 
 def test_partia_po_szesc_w_jednym_procesie(w, at):
     for i in range(8):
         telegramowa(w, f"{i}.json", f"wiadomość {i}")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     t = tury(at)
     assert len(t) == 2 and len(procesy(at)) == 1
     assert "wiadomość 6/6" in t[0]["message"] and "wiadomość 2/2" in t[1]["message"]
@@ -517,17 +473,17 @@ def test_partia_po_szesc_w_jednym_procesie(w, at):
 def test_trzymana_dzierzawa_bez_tury(w, at):
     (at / "held.json").write_text(json.dumps([w.sesja]))
     om.wyslij(w, "x", "k1")
-    tg = Telegram()
-    so.skrzynka(w, tg)
-    assert procesy(at) == [] and (w.nowe / "panel-k1.json").exists() and tg.wyslane == []
+    so.skrzynka(w)
+    assert procesy(at) == [] and (w.nowe / "panel-k1.json").exists()
     stary = time.time() - 300
     os.utime(w.nowe / "panel-k1.json", (stary, stary))
-    so.skrzynka(w, tg)
-    so.skrzynka(w, tg)
-    assert len(tg.wyslane) == 1 and "1 wiadomość(i) czeka" in tg.wyslane[0][0]
+    so.skrzynka(w)
+    so.skrzynka(w)
+    p = om.przebieg(w, "k1")
+    assert p["stan"] == "kolejka" and p["terminal"]
     (at / "held.json").write_text("[]")
-    so.skrzynka(w, tg)
-    assert len(tury(at)) == 1 and om.czytaj_stan(w)["powiadomiono"] is None
+    so.skrzynka(w)
+    assert len(tury(at)) == 1 and om.przebieg(w, "k1")["stan"] == "gotowe"
 
 
 def test_terminal_trzyma_blokade(w, at):
@@ -535,7 +491,7 @@ def test_terminal_trzyma_blokade(w, at):
     om.komenda(w, "compact", "", "c1")
     with w.blokada.open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        assert so.skrzynka(w, Telegram()) == 0
+        assert so.skrzynka(w) == 0
         assert om.stan(w)["stan"] == "terminal"
     assert procesy(at) == [] and om.przebieg(w, "k1")["stan"] == "kolejka"
     assert om.wynik_komendy(w, "c1")["stan"] == "kolejka"
@@ -557,7 +513,7 @@ def test_terminal_w_tle_oddaje_sesje_wiadomosci_od_razu(w, at, monkeypatch):
         return True
 
     monkeypatch.setattr(so, "zamknij_bezczynna", zamknij)
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert blok.closed and len(tury(at)) == 1 and om.przebieg(w, "k1")["stan"] == "gotowe"
 
 
@@ -576,11 +532,10 @@ def test_proba_panelu_nie_zatrzymuje_skrzynki(w, at):
 
 def test_stop_z_panelu(w, at):
     """Stop właściciela to nie błąd skrzynki: wiadomość w zrobione/ ze znakiem `zatrzymana` (panel: `zatrzymane`,
-    poza „Czeka na Ciebie”), bez `ostatni_blad` i bez „tura nie wyszła” w Telegramie."""
+    poza „Czeka na Ciebie”), bez `ostatni_blad`."""
     (at / "tryb").write_text("spi")
     om.wyslij(w, "długie", "k1")
-    tg = Telegram()
-    watek = w_tle(w, tg)
+    watek = w_tle(w)
     czekaj(lambda: om.stan(w)["stan"] == "pracuje" and (at / "spi").exists(), opis="tura śpi")
     assert om.przebieg(w, "k1")["stan"] == "pracuje"
     assert not om.zatrzymaj(w, "poprzednia")
@@ -593,7 +548,7 @@ def test_stop_z_panelu(w, at):
     assert komendy(at, "abort_and_restore_queue")                  # abort przez RPC, proces nie był zabijany
     zdarzenia, _ = om.ogon(w, p["tura"])
     assert zdarzenia[-1]["typ"] == "koniec" and zdarzenia[-1]["ok"] is False and zdarzenia[-1]["zatrzymana"] is True
-    assert "ostatni_blad" not in om.czytaj_stan(w) and not any("nie wyszła" in t for t, *_ in tg.wyslane)
+    assert "ostatni_blad" not in om.czytaj_stan(w)
     assert "zatrzymana przez właściciela" in (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
 
 
@@ -607,7 +562,7 @@ def test_stop_przed_odnowa_konta_po_restarcie(w, at, tryb):
         om.zapisz_stan(w, wznow_o=minelo, wznow_tura={"ostrzezenie": "t1", "inna_tura": "t2"}.get(tryb))
     om.zapisz_atomowo(w.skrzynka / om.PLIK_ZATRZYMAJ, {"id": "t1", "klucze": ["k1"], "pliki": []})
     (at / "tryb").write_text("ok")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert not (w.skrzynka / om.PLIK_ZATRZYMAJ).exists()
     if tryb == "inna_tura":
         assert len(tury(at)) == 1 and "Próba wznowienia" in tury(at)[0]["message"]
@@ -638,9 +593,9 @@ def test_stop_zawieszonego_procesu_bez_ponowienia(w, at):
             os.kill(pid, signal.SIGCONT)
 
 
-def _przerwij_z_zewnatrz(w, at, tg):
+def _przerwij_z_zewnatrz(w, at):
     """Tura śpi w atrapie omp, a test (obcy proces, nie skrzynka) wysyła jej SIGTERM, jak 1.12 bieg testów Kernelowi."""
-    watek = w_tle(w, tg)
+    watek = w_tle(w)
     czekaj(lambda: om.stan(w)["stan"] == "pracuje" and (at / "spi").exists(), opis="tura śpi")
     pid = om.czytaj_stan(w)["rpc"]["pid"]
     os.kill(pid, signal.SIGTERM)
@@ -655,8 +610,7 @@ def test_przerwanie_z_zewnatrz_ponawia_ture_raz(w, at):
     i rusza znowu z prośbą, żeby model sprawdził, co już zrobił."""
     (at / "tryb").write_text("spi")
     om.wyslij(w, "długie", "k1")
-    tg = Telegram()
-    pid = _przerwij_z_zewnatrz(w, at, tg)
+    pid = _przerwij_z_zewnatrz(w, at)
     log = (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
     assert f"proces omp rpc {pid} skończył się, kod -15: sygnał z zewnątrz (SIGTERM)" in log
     assert "wiadomości wracają do kolejki" in log and "panel-k1.json" in log
@@ -664,7 +618,8 @@ def test_przerwanie_z_zewnatrz_ponawia_ture_raz(w, at):
     pierwsza, druga = tury(at)
     assert so.PONOWIENIE not in pierwsza["message"] and so.PONOWIENIE in druga["message"]
     assert json.loads((w.zrobione / "panel-k1.json").read_text())["przerwania"] == 1
-    assert any("przerwana w trakcie" in t and "sygnał z zewnątrz" in t for t, *_ in tg.wyslane)
+    assert any(z.get("ponowi") and "sygnał z zewnątrz" in z["blad"]
+               for plik in w.tura.glob("*.jsonl") for z in om.ogon(w, plik.stem)[0])
     zdarzenia, _ = om.ogon(w, json.loads((w.zrobione / "panel-k1.json").read_text())["tura"])
     assert zdarzenia[-1]["ok"] is True
 
@@ -675,7 +630,7 @@ def test_drugie_przerwanie_idzie_do_bledow(w, at):
     om.wyslij(w, "długie", "k1")
     p = w.nowe / "panel-k1.json"
     om.zapisz_atomowo(p, {**json.loads(p.read_text()), "przerwania": 1})
-    _przerwij_z_zewnatrz(w, at, Telegram())
+    _przerwij_z_zewnatrz(w, at)
     b = om.przebieg(w, "k1")
     assert b["stan"] == "blad" and "sygnał z zewnątrz (SIGTERM)" in b["blad"] and len(tury(at)) == 1
 
@@ -708,8 +663,7 @@ def test_straz_nie_rusza_omp_innej_sesji_o_tym_samym_id(w, at, tmp_path):
 def test_dopisek_w_trakcie_tury(w, at):
     (at / "tryb").write_text("czekaj")
     om.wyslij(w, "zrób raport", "k1")
-    tg = Telegram()
-    watek = w_tle(w, tg)
+    watek = w_tle(w)
     czekaj(lambda: (at / "czeka").exists() and om.stan(w)["stan"] == "pracuje", opis="tura czeka na steer")
     om.wyslij(w, "zwykła, po turze", "k3")                          # bez steer: czeka na własną turę
     r = om.dopisz(w, "i dodaj wykres", "k2")
@@ -727,7 +681,6 @@ def test_dopisek_w_trakcie_tury(w, at):
     assert p2 == {**p2, "stan": "wlaczony", "tura": tura} and p2["odpowiedz"] == "Gotowe, zrobione. Dopiski: 1."
     assert len(tury(at)) == 2 and "zwykła, po turze" in tury(at)[1]["message"]
     assert om.przebieg(w, "k3")["stan"] == "gotowe" and om.przebieg(w, "k3")["tura"] != tura
-    assert tg.wyslane[0] == ("🖥 zrób raport\n\ni dodaj wykres", "-1001", "7")
     assert om.dopisz(w, "po wszystkim", "k4")["tryb"] == "kolejka"
 
 
@@ -774,7 +727,7 @@ def test_compact_i_licznik(w, at):
     assert om.komendy_omp(w) == [{"nazwa": "compact", "opis": om.KOMENDY["compact"][0], "aliasy": ["compress"]}]
     assert om.licznik(w) == om.LICZNIK_PUSTY
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     lic = om.licznik(w)
     assert (lic["model"], lic["kontekst"], lic["okno"], lic["procent"]) == ("atrapa/model-x", 5000, 200000, 2.5)
     assert (lic["wejscie"], lic["wyjscie"], lic["cache_odczyt"], lic["cache_zapis"]) == (100, 10, 900, 50)
@@ -782,7 +735,7 @@ def test_compact_i_licznik(w, at):
     assert r["nowy"] and om.komenda(w, "compact", "", "c1")["nowy"] is False
     assert (w.nowe / om.BUDZIK).exists() and om.czekajace(w) == []    # budzik nie jest wiadomością
     assert om.wynik_komendy(w, "c1")["stan"] == "kolejka"
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (c,) = komendy(at, "compact")
     assert c["customInstructions"] == "skup się na GPU"
     wk = om.wynik_komendy(w, "c1")
@@ -791,14 +744,14 @@ def test_compact_i_licznik(w, at):
     assert om.licznik(w)["kontekst"] == 1200
     (at / "compact_blad").write_text("")
     om.komenda(w, "compact", "", "c2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     wk = om.wynik_komendy(w, "c2")
     assert wk["stan"] == "blad" and "Nothing to compact" in wk["blad"]
     # 20.12 Kernel: odpowiedź compact ponad 1 MiB wracała jako błąd transportu, choć kontekst był skompresowany
     (at / "compact_blad").unlink()
     (at / "compact_duzy").write_text("")
     om.komenda(w, "compact", "", "c4")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     wk = om.wynik_komendy(w, "c4")
     assert wk["stan"] == "gotowe" and wk["kompresja"]["przed"] == 5000, wk
     with pytest.raises(ValueError):
@@ -808,7 +761,7 @@ def test_compact_i_licznik(w, at):
 
 def test_licznik_z_pliku_sesji(w, at):
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (w.skrzynka / om.PLIK_LICZNIKA).unlink()
     lic = om.licznik(w)
     assert (lic["model"], lic["kontekst"], lic["okno"], lic["procent"]) == ("atrapa/model-x", 1050, 0, 0.0)
@@ -826,7 +779,7 @@ def test_licznik_po_compact_i_zmianach_z_terminala(w, at):
     szybki zmienione w terminalu (wpisy `compaction`, `thinking_level_change`, `service_tier_change` w pliku sesji)
     licznik pokazuje od razu, bez nowej odpowiedzi modelu; nowszy wybór panelu (model.json) wygrywa z tym z pliku."""
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (w.skrzynka / om.PLIK_LICZNIKA).unlink()
     teraz = datetime.datetime.now(datetime.timezone.utc)
     iso = lambda s: (teraz + datetime.timedelta(seconds=s)).isoformat().replace("+00:00", "Z")  # noqa: E731
@@ -850,7 +803,7 @@ def test_licznik_z_biezacej_galezi(w, at):
     """28.11: sesja wróciła do starszego wpisu, niżej w pliku została kompresja porzuconej gałęzi (50 tys.): panel
     pokazywał 5%, a omp 58% z odpowiedzi na bieżącej gałęzi."""
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     (w.skrzynka / om.PLIK_LICZNIKA).unlink()
     teraz = datetime.datetime.now(datetime.timezone.utc)
     iso = lambda s: (teraz + datetime.timedelta(seconds=s)).isoformat().replace("+00:00", "Z")  # noqa: E731
@@ -869,7 +822,7 @@ def test_odpowiedz_tury_to_wszystkie_teksty_po_ostatnim_narzedziu(w):
     """23.11: Kernel napisał podsumowanie 13 linków, w tej chwili doszedł dopisek, dopisał zdanie o nim i właściciel
     dostał tylko to zdanie. Odpowiedź tury = wszystkie teksty po ostatnim wywołaniu narzędzia; komentarz przy
     wywołaniu narzędzia („Meanwhile…”) nie jest odpowiedzią."""
-    t = so.Tura(so.Sesja(w, Telegram()), [], (w.czat, w.watek))
+    t = so.Tura(so.Sesja(w), [], (w.czat, w.watek))
     asystent = lambda tekst, narzedzie=False: {"type": "message_end", "message": {"role": "assistant", "content":  # noqa: E731
         [{"type": "text", "text": tekst}] + ([{"type": "toolCall", "id": "c", "name": "bash"}] if narzedzie else [])}}
     for e in (asystent("Meanwhile wiersz w rejestrze.", True),
@@ -908,7 +861,7 @@ def test_opcje_panelu_w_procesie_rpc_i_liczniku(w, at):
     with pytest.raises(ValueError):
         om.ustaw_opcje_skrzynki(w, myslenie="bardzo")
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     poz = [(c["type"], c.get("level", c.get("enabled"))) for c in komendy(at)
            if c["type"] in ("set_thinking_level", "set_fast_mode")]
     assert poz == [("set_thinking_level", "high"), ("set_fast_mode", True)] and len(procesy(at)) == 1
@@ -919,7 +872,7 @@ def test_opcje_panelu_w_procesie_rpc_i_liczniku(w, at):
     assert not (w.skrzynka / om.PLIK_MODELU).exists()
     p1 = om.podsumowanie_sesji(w)
     om.wyslij(w, "y", "k2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     p2 = om.podsumowanie_sesji(w)
     assert p2["odpowiedzi"] == p1["odpowiedzi"] + 1 and p2["model"] == "model-x"
 
@@ -944,10 +897,10 @@ def test_tura_ktora_omp_zaczal_sam_jest_w_stanie_jako_sama(w, at, monkeypatch):
         return prawdziwy(wpis, **zmiany)
 
     monkeypatch.setattr(om, "zapisz_stan", zapisz)
-    s = so.Sesja(w, Telegram())
+    s = so.Sesja(w)
     s.prowadz(so.Tura(s, [], None))                    # tura po `agent_start` bez wiadomości (Sesja.obsluz)
     om.wyslij(w, "sprawdź GPU", "k1")
-    assert so.skrzynka(w, Telegram()) == 0
+    assert so.skrzynka(w) == 0
     assert [(t["sama"], t["klucze"]) for t in tury_stanu] == [(True, []), (False, ["k1"])]
     prawdziwy(w, tura={**tury_stanu[0], "pid": os.getpid()})
     assert om.stan(w)["tura"]["sama"] is True
@@ -1035,14 +988,14 @@ def test_blok_startowy_w_pierwszej_turze_i_po_kompresji(tmp_path, at, monkeypatc
     wpis = wpis_ze_startem(tmp_path, licz)
     for i in (1, 2):
         om.wyslij(wpis, f"wiadomość {i}", f"k{i}")
-        so.skrzynka(wpis, Telegram())
+        so.skrzynka(wpis)
     t1, t2 = (t["message"] for t in tury(at))
     assert "<stan-na-start>\n❌ Kopia: ostatni push 9 h temu\n</stan-na-start>" in t1
     assert t1.index("<stan-na-start>") < t1.index("wiadomość 1/1]")
     assert "<stan-na-start>" not in t2 and licz.read_text() == "."
     monkeypatch.setattr(om, "licznik", lambda _w: {"kompresja": {"przed": 700000, "po": 48000, "czas": time.time() + 5}})
     om.wyslij(wpis, "po kompresji", "k3")
-    so.skrzynka(wpis, Telegram())
+    so.skrzynka(wpis)
     assert "<stan-na-start>" in tury(at)[2]["message"] and licz.read_text() == ".."
 
 
@@ -1053,12 +1006,12 @@ def test_blok_startowy_po_kompresji_w_trakcie_tury(tmp_path, at):
     so.na_start_zapisz(wpis)                                        # sesja dostała już blok na starcie
     (at / "tryb").write_text("kompresja")
     om.wyslij(wpis, "długa praca", "k1")
-    so.skrzynka(wpis, Telegram())
+    so.skrzynka(wpis)
     (steer,) = komendy(at, "steer")
     assert steer["message"].startswith(so.PO_KOMPRESJI) and "<stan-na-start>\n❌ Kopia" in steer["message"]
     assert om.przebieg(wpis, "k1")["stan"] == "gotowe"
     om.wyslij(wpis, "następna", "k2")
-    so.skrzynka(wpis, Telegram())
+    so.skrzynka(wpis)
     assert not any("<stan-na-start>" in t["message"] for t in tury(at)) and licz.read_text() == "."
 
 
@@ -1088,12 +1041,12 @@ def test_skrzynka_nie_kasuje_prosby_terminalu_w_trakcie_zapisu(w, at):
 def test_proces_padl(w, at):
     (at / "tryb").write_text("padnij")
     om.wyslij(w, "x", "k1")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     p = om.przebieg(w, "k1")
     assert p["stan"] == "blad" and "omp padł" in p["blad"] and "kod 3" in p["blad"]
     (at / "tryb").write_text("ok")
     om.wyslij(w, "y", "k2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert om.przebieg(w, "k2")["stan"] == "gotowe" and len(procesy(at)) == 2
 
 
@@ -1114,7 +1067,7 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop)
            "    return s\n"
            "so.rdzen.zapisz_stan = zapisz_i_czekaj\n"
            "w = so.rdzen.wpis_z('gpu', json.loads(sys.argv[1]), Path(sys.argv[2]))\n"
-           "signal.signal(signal.SIGTERM, so.koniec_uslugi); so.skrzynka(w, lambda *a: True)")
+           "signal.signal(signal.SIGTERM, so.koniec_uslugi); so.skrzynka(w)")
     usluga = subprocess.Popen([sys.executable, "-c", kod, json.dumps(surowy_wpis(tmp_path)), str(tmp_path), str(REPO),
                                str(po_zapisie_tury)], cwd=REPO)
     try:
@@ -1134,7 +1087,7 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop)
     (at / "tryb").write_text("ok")
     if stop:
         om.wyslij(w, "nowe zadanie", "k2")
-    so.skrzynka(w, Telegram())
+    so.skrzynka(w)
     assert om.przebieg(w, "k1")["stan"] == ("zatrzymane" if stop else "gotowe")
     if stop:
         assert om.przebieg(w, "k2")["stan"] == "gotowe"
@@ -1149,7 +1102,7 @@ def test_sierota_po_padnietej_skrzynce(w, at):
         om.zapisz_stan(w, rpc={"pid": sierota.pid, "skrzynka": 999999, "od": 1},
                        tura={"id": "20261117-120000-abcdef", "pid": sierota.pid, "start": 1, "klucze": ["k1"]})
         om.wyslij(w, "x", "k1")
-        so.skrzynka(w, Telegram())
+        so.skrzynka(w)
         assert sierota.wait(10) != 0
         assert f"sygnał SIGTERM dla omp {sierota.pid} od sesje_omp._sprzatnij_po_poprzedniej" in \
             (w.skrzynka / "sesja.log").read_text(encoding="utf-8")
@@ -1263,7 +1216,7 @@ def test_mozg_sesji_w_turze(tmp_path, at, monkeypatch):
     (tmp_path / "k" / "sesje").mkdir(parents=True)
     wpis.katalogi()
     telegramowa(wpis, "1.json", "https://x.com/unslothai/status/2123873656069877899 inkling MoE na xtx?")
-    so.skrzynka(wpis, Telegram())
+    so.skrzynka(wpis)
     (p,) = tury(at)
     m = p["message"]
     assert m.index("<memory-context>") < m.index("[Telegram · gpu") and "`llm/inkling-2-mini` · Inkling 2 Mini" in m

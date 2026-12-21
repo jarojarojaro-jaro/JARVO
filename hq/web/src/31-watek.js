@@ -281,14 +281,14 @@ function BanerTrybu({ watek }) {
 }
 
 // nagłówek rozmowy z rozmówcą: znak agenta ze stanem, nazwa w kroju nagłówków, opis, z prawej sygnał stanu (kwadrat
-// i słowo, czerwień = pracuje) i „wspólna rozmowa” z kanałami jednej historii, gdy poza panelem jest Telegram albo terminal
+// i słowo, czerwień = pracuje) i „wspólna rozmowa” z kanałami jednej historii, gdy poza panelem jest terminal
 function NaglowekRozmowcy({ klucz }) {
   const r = useSklep((s) => s.rozmowcy.find((x) => x.klucz === klucz));
   // agent z aplikacją z własną stroną (manifest `strona`): z rozmowy wraca się do niej przyciskiem w nagłówku
   const apl = useSklep((s) => (r ? s.aplikacje.find((a) => a.agent === r.cel && a.strona) || null : null));
   if (!r) return null;
   const opis = (!isPL() && r.opis_en) || r.opis, st = stanRozmowcy(r);
-  const kanaly = ["panel", r.temat && "telegram", r.zaplecze === "omp" && "terminal"].filter(Boolean);
+  const kanaly = ["panel", r.zaplecze === "omp" && "terminal"].filter(Boolean);
   return html`<${AwatarRozmowcy} r=${r} rozmiar=${32}/>
     <div class="j-gora-rozm"><h1 class="j-gora-t" tabIndex="-1">${nazwaRozmowcy(r)}</h1>
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>

@@ -313,9 +313,8 @@ class DDGS:
         return [{"title": "N", "url": "https://a.pl/x", "body": "news", "date": "2026-10-01", "source": "Rzeczpospolita"}]
 
 
-def test_fanout_bez_searxng_z_ddgs(monkeypatch, capsys):
-    """Natywnie bez SEARXNG_URL: DuckDuckGo przez ddgs (region z języka, news dla kategorii news), ten sam wynik."""
-    monkeypatch.delenv("SEARXNG_URL", raising=False)
+def test_fanout_z_ddgs(monkeypatch, capsys):
+    """DuckDuckGo przez ddgs (region z języka, news dla kategorii news)."""
     monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=DDGS))
     DDGS.zapytania.clear()
     assert FANOUT.main(["fraza", "--lang", "pl", "--lang", "en", "--category", "general", "--category", "news",
@@ -328,21 +327,9 @@ def test_fanout_bez_searxng_z_ddgs(monkeypatch, capsys):
 
 
 def test_fanout_bez_wyszukiwarki_radzi_web_search(monkeypatch, capsys):
-    monkeypatch.delenv("SEARXNG_URL", raising=False)
     monkeypatch.setitem(sys.modules, "ddgs", None)                                 # import ddgs → ImportError
     assert FANOUT.main(["fraza"]) == 2
     assert "web_search" in json.loads(capsys.readouterr().out)["error"]
-
-
-def test_fanout_searxng_ma_pierwszenstwo(monkeypatch, capsys):
-    monkeypatch.setenv("SEARXNG_URL", "http://searxng:8080")
-    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=DDGS))
-    monkeypatch.setattr(FANOUT, "search", lambda base, q, lang, cat, t: [
-        {"url": "https://s.pl", "title": "S", "snippet": "", "engines": ["bing"], "published": None, "category": cat,
-         "lang": lang}])
-    assert FANOUT.main(["fraza", "--lang", "pl"]) == 0
-    w = json.loads(capsys.readouterr().out)
-    assert w["wyszukiwarka"] == "searxng" and w["results"][0]["url"] == "https://s.pl"
 
 
 # ------------------------------------------------------------------ Łowca: pamięć HTTP i nagranie HAR

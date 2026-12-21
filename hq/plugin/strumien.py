@@ -115,7 +115,7 @@ class Polaczenie:
     def zamknij(self) -> None:
         self.wstaw(_KONIEC)
 
-    async def strumien(self, czy_rozlaczony: Callable[[], Any] | None = None) -> AsyncIterator[bytes]:
+    async def strumien(self) -> AsyncIterator[bytes]:
         """retry, hello, powtórka, na żywo, ping co 10 s; koniec po 25 s albo przy zamknięciu."""
         koniec_at = time.monotonic() + self.zycie
         ping_at = time.monotonic() + self.ping

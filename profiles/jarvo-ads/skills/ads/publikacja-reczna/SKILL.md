@@ -21,7 +21,7 @@ w Menedżerze reklam (albo Google Ads) i kliknął „Opublikuj”. Pieniądze w
 
 ## Kiedy użyć
 Zaakceptowany plan (`plan-kampanii`, `plan-testu`) i gotowe kreacje → „wypuść to”, „przygotuj do publikacji”,
-„puść tę reklamę za 300 zł”. Także gdy Skarbiec jest zainstalowany, a właściciel woli kliknąć sam.
+„puść tę reklamę za 300 zł”.
 
 ## Wejścia
 Plan z budżetem i datami (`out/PLAN.md`), **zgoda właściciela na kwotę łączną** (z rozmowy albo karty; bez niej

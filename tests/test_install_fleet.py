@@ -1,6 +1,6 @@
 """Instalacja floty w Pythonie: scripts/install_fleet.py i jarvo/flota.py (docs/NATYWNIE.md S07, K02, H05, H27, E4).
 
-install_fleet.py biegnie jak natywnie (osobny proces, --natywnie, --bez-sekretow) na katalogu tymczasowym z atrapą
+install_fleet.py biegnie jako osobny proces (--bez-sekretow) na katalogu tymczasowym z atrapą
 Hermesa (tests/atrapy.py: `python -P -m hermes_cli.main …` z HERMES_HOME) i prawdziwym wiedza.py (zasiew, indeks,
 lint). Pierwszy przebieg instaluje profile (z kluczami configu zależnymi od instalacji z --ustawienia-profili, jak
 z jarvo/flota.py), klucze API, wtyczki z dowiązaniami i skarbiec; drugi niczego nie zmienia
@@ -162,7 +162,7 @@ def przebieg(swiat: dict, *dodatki: str) -> tuple[subprocess.CompletedProcess, d
     env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     r = subprocess.run([sys.executable, str(SKRYPT), "--dane", str(swiat["dane"]), "--build", str(swiat["build"]),
                         "--repo", str(REPO), "--narzedzia", str(swiat["root"] / "narzedzia-floty"),
-                        "--hermes-python", str(swiat["hermes"]), "--natywnie", "--bez-sekretow",
+                        "--hermes-python", str(swiat["hermes"]), "--bez-sekretow",
                         "--podsumowanie", str(wynik), "--czekaj-na-skarbiec", "5",
                         "--ustawienia-profili", str(ustawienia), *dodatki],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
@@ -276,15 +276,11 @@ def test_zasiej_pamiec_nie_rusza_istniejacej(tmp_path):
     assert (home / "memories" / "USER.md").read_bytes() == "JARO pisze krótko\n§\nWysyłka tylko za tak".encode()
 
 
-def test_zasiew_skarbca_po_profilach_w_obu_instalatorach():
-    """22.11: zasiew skarbca po instalacji profili (pamięć zasiana w profilu i rutyny trafiają do skarbca w tym samym
-    wdrożeniu), tak samo w instalacji natywnej (install_fleet.py) i kontenerowej (install-fleet.sh)."""
+def test_zasiew_skarbca_po_profilach():
+    """Zasiew skarbca po instalacji profili (pamięć zasiana w profilu i rutyny trafiają do skarbca w tej samej instalacji)."""
     import inspect
     py = inspect.getsource(install_fleet.Flota.uruchom_wszystko)
     assert py.index("self.profil_agenta(agent)") < py.index("self.zasiej_skarbiec()")
-    sh = (REPO / "scripts" / "install-fleet.sh").read_text(encoding="utf-8")
-    assert sh.index('hermes profile install "$src"') < sh.index("memories/$m") < sh.index("zasiej --fleet")
-    assert sh.count("zasiej --fleet") == 1
 
 
 def test_klucze_api_wygenerowane_tylko_brakujace(dwa_przebiegi):
@@ -334,7 +330,7 @@ def test_drugi_przebieg_niczego_nie_zmienia(dwa_przebiegi):
 def test_brak_buildu_to_blad_z_rada(tmp_path):
     hermes = atrapy.program(tmp_path / "venv", "python", ATRAPA_HERMESA)
     r = subprocess.run([sys.executable, str(SKRYPT), "--dane", str(tmp_path / "dane"), "--build",
-                        str(tmp_path / "pusty"), "--hermes-python", str(hermes), "--natywnie", "--bez-sekretow"],
+                        str(tmp_path / "pusty"), "--hermes-python", str(hermes), "--bez-sekretow"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 1
     assert "BUILD.json: najpierw scripts/build.py" in r.stdout
@@ -343,7 +339,7 @@ def test_brak_buildu_to_blad_z_rada(tmp_path):
 # --- pojedyncze kroki (w tym procesie) ------------------------------------------------------------------------------
 
 def flota_na(dane: Path, build: Path, *dodatki: str) -> install_fleet.Flota:
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--bez-sekretow", *dodatki])
     return install_fleet.Flota(a, wypisz=lambda _t: None)
 
@@ -357,7 +353,7 @@ def test_klucz_dostawcy_z_pliku_konta_w_konfig_do_glownego_env(tmp_path):
     manifest["klucze_dostawcow"] = {"numes": {"key_env": "NUMES_API_KEY", "plik_klucza": "numes-konta/third.env"}}
     _pisz(build / "BUILD.json", json.dumps(manifest))
     _pisz(konfig / "host.env", "OPENROUTER_API_KEY=or-test\n")
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build), "--natywnie",
+    a = install_fleet.parser().parse_args(["--dane", str(dane), "--build", str(build),
                                            "--sekrety", str(konfig)])
     f = install_fleet.Flota(a, wypisz=lambda _t: None)
     f.sprawdz()
@@ -466,7 +462,7 @@ def _python_hermesa() -> str | None:
     src, py = os.environ.get("JARVO_TEST_HERMES_SRC"), os.environ.get("JARVO_HERMES_PYTHON")
     if src and py and Path(py).is_file():
         return py
-    for src in ["/opt/hermes", *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
+    for src in sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*"))):
         try:                                     # instalacja natywna: środowisko pm ze znacznika checkoutu
             venv = json.loads((Path(src) / ".jarvo-hermes.json").read_text(encoding="utf-8")).get("srodowisko")
         except (OSError, ValueError):
@@ -489,7 +485,7 @@ def test_nowy_soul_czysci_prompt_trwajacych_rozmow(tmp_path):
     zakończone zostają; bez zmiany SOUL nic; błąd bazy to tylko ostrzeżenie, a następne wdrożenie ponawia."""
     py = _python_hermesa()
     if not py:
-        pytest.skip("brak instalacji Hermesa (HERMES_SRC, /opt/hermes albo ~/.local/share/jarvo/program/hermes)")
+        pytest.skip("brak instalacji Hermesa (HERMES_SRC albo ~/.local/share/jarvo/program/hermes)")
     dane = tmp_path / "dane"
     home = dane / "profiles" / "jarvo"
     _pisz(home / "SOUL.md", "# stary\n")
@@ -614,7 +610,7 @@ def test_zainstaluj_flote_build_z_kontraktu_i_instalacja(instalacja):
     inst = json.loads((u.dane / "argv-instalacji.json").read_text(encoding="utf-8"))
     assert inst[inst.index("--repo") + 1] == str(app) and inst[inst.index("--build") + 1] == str(u.build)
     assert inst[inst.index("--narzedzia") + 1] == str(u.program / "narzedzia-floty")
-    assert {"--natywnie", "--bez-sekretow", "--first-run"} <= set(inst) and "--resume-cron" not in inst
+    assert {"--bez-sekretow", "--first-run"} <= set(inst) and "--resume-cron" not in inst
     assert wynik["agenci"] == ["jarvo"] and wynik["pierwsza"] is True
     assert wynik["build"]["opcje"] == {"DATA_DIR": "--dane", "PY": "--py"}
     assert wynik["build"]["bez_opcji"] == ["REPO_DIR", "TOOLS_DIR", "BIN_DIR"]
@@ -712,8 +708,38 @@ def test_opcje_prawdziwego_build_py():
     assert not any(o.startswith("--opt") for o in znane)
 
 
-def test_argumenty_namespace_kontenera_jak_install_fleet_sh():
+def test_argumenty_namespace_domyslne_z_ukladu_natywnego(tmp_path, monkeypatch):
+    from jarvo import sciezki
+
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "root"))
+    u = sciezki.uklad()
     a = install_fleet.parser().parse_args([])
     assert isinstance(a, argparse.Namespace)
-    assert (a.dane, a.build, a.sekrety) == ("/opt/data", "/opt/jarvo/build", "/opt/jarvo/secrets")
-    assert not a.natywnie and not a.bez_sekretow                                  # kontener: profile z --alias
+    assert (a.dane, a.build, a.sekrety) == (str(u.dane), str(u.build), None)
+    assert a.narzedzia == str(u.program / "narzedzia-floty")
+    assert not a.bez_sekretow
+
+
+def test_samodzielna_instalacja_profilu_bez_alias_i_z_home(tmp_path, monkeypatch):
+    """Samodzielne wywołanie bez argumentów trybu tworzy <profil>/home, nie przekazuje --alias i bierze narzędzia
+    z układu natywnego."""
+    from jarvo import sciezki
+
+    root = tmp_path / "root"
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    u = sciezki.uklad()
+    a = install_fleet.parser().parse_args([])
+    f = install_fleet.Flota(a, wypisz=lambda _t: None)
+    assert f.narzedzia == (u.program / "narzedzia-floty").absolute()
+
+    wywolania = []
+    monkeypatch.setattr(f, "hermes", lambda *args: (wywolania.append(args), (0, []))[1])
+    monkeypatch.setattr(f, "pomocnik", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "ustaw_klucze_profilu", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "odswiez_prompty", lambda *_a, **_k: None)
+    monkeypatch.setattr(f, "odcisk_profilu", lambda _h: "")
+    (u.build / "profiles" / "jarvo").mkdir(parents=True)
+    f.profil_agenta("jarvo")
+    instalacje = [x for x in wywolania if x[:4] == ("-p", "default", "profile", "install")]
+    assert len(instalacje) == 1 and "--alias" not in instalacje[0]
+    assert (u.dane / "profiles" / "jarvo" / "home").is_dir()

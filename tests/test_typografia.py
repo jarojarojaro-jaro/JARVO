@@ -488,8 +488,7 @@ def test_build_kopiuje_renderer_obok_skryptow():
     """Wideograf renderuje typografię tym samym plikiem co edytor: build kopiuje go jako edytor_typografia.js."""
     build = (ROOT / "scripts" / "build.py").read_text(encoding="utf-8")
     assert '"48-typografia.js", dest / "scripts" / "edytor_typografia.js"' in build
-    assert ty.TYPO_JS is not None and ty.TYPO_JS.name in ("edytor_typografia.js", "48-typografia.js")
-    assert ty.pr.TYPO_JS is not None
+    assert ty.pr.TYPO_JS is not None and ty.pr.TYPO_JS.name in ("edytor_typografia.js", "48-typografia.js")
 
 
 # ---------------------------------------------------------------- maska osoby: napis za osobą (maska.py, MODNet)

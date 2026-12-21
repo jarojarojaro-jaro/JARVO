@@ -181,18 +181,14 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "nazwa_pelna": "Qwen4 35B A3B (IQ3_XXS)",
         "glowny_plik": "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
         "kontekst": 262144,
-        "min_vram_gb": 11.0,
         "min_ram_gb": 30.0,
-        "min_apple_ram_gb": 46.0,
     },
     "qwen3-8b": {
         "nazwa": "Qwen3 8B",
         "nazwa_pelna": "Qwen3 8B (Q4_K_M)",
         "glowny_plik": "Qwen3-8B-Q4_K_M.gguf",
         "kontekst": KONTEKST_MIN,
-        "min_vram_gb": 6.0,
         "min_ram_gb": 12.0,
-        "min_apple_ram_gb": 16.0,
         "rozmiar": 5027783488,
         "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 4096, "glowy": 32, "glowy_kv": 8,
                  "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -202,9 +198,7 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "nazwa_pelna": "Qwen3 4B (Q4_K_M)",
         "glowny_plik": "Qwen3-4B-Q4_K_M.gguf",
         "kontekst": KONTEKST_MIN,
-        "min_vram_gb": 4.0,
         "min_ram_gb": 7.8,
-        "min_apple_ram_gb": 8.0,
         "rozmiar": 2497280256,
         "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 2560, "glowy": 32, "glowy_kv": 8,
                  "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -214,9 +208,7 @@ KATALOG_MODELI: dict[str, dict[str, Any]] = {
         "nazwa_pelna": "Qwen3 1.7B (Q4_K_M)",
         "glowny_plik": "Qwen3-1.7B-Q4_K_M.gguf",
         "kontekst": KONTEKST_MIN,
-        "min_vram_gb": 2.5,
         "min_ram_gb": 5.5,
-        "min_apple_ram_gb": 6.0,
         "rozmiar": 1107409472,
         "meta": {"architektura": "qwen3", "warstwy": 28, "wymiar": 2048, "glowy": 16, "glowy_kv": 8,
                  "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -1128,7 +1120,6 @@ def parametry_ogolne(rozmiar_bajty: int, sprzet: Sprzet, *, moe: bool = False) -
     args: list[str] = []
 
     if sprzet.gpu_typ == "apple":
-        gpu_gb = sprzet.vram_gb if sprzet.vram_gb > 0 else sprzet.ram_gb * 0.75
         args += ["-ngl", "99"]
     elif sprzet.gpu_typ != "brak" and sprzet.vram_gb >= 1.0:
         vram = vram_dla_modelu(sprzet)

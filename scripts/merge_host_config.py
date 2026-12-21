@@ -76,7 +76,7 @@ def main(argv: list[str]) -> int:
     if isinstance(target.get("model"), dict) and dict(target["model"]) == dict(fleet.get("model") or {}):
         marker.write_text(json.dumps(dict(target["model"])), encoding="utf-8")
     routes = (target.get("gateway") or {}).get("profile_routes") or []
-    print(f"config hosta: {target_path} (tras Telegrama: {len(routes)})")
+    print(f"config hosta: {target_path} (tras: {len(routes)})")
     return 0
 
 

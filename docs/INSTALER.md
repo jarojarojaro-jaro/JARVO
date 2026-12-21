@@ -26,7 +26,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Zmienne (opcjonalne): `JARVO_ROOT` (katalog instalacji, np. inny dysk; względny i z `~` zamieniany na pełną ścieżkę),
   `JARVO_REF` (gałąź, tag albo pełny SHA; domyślnie gałąź `stabilna`), `JARVO_TOKEN` (klucz do prywatnej kopii repo: tylko w nagłówku do
   api.github.com, instalator w Pythonie go nie dostaje), `JARVO_YES=1` (zgoda na przeniesienie danych starej
-  instalacji bez pytań), `JARVO_MIGRACJA=nie` (bez propozycji przeniesienia: próby obok starej floty),
+  instalacji bez pytań),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko
   w `<root>/bin`), `JARVO_LEKKA=1` (lekka instalacja: sam rdzeń, niżej „Lekka instalacja”), `JARVO_DODATKI` (dodatki
   lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
@@ -40,8 +40,8 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
 - Polecenia: `jarvo` (rozmowa w terminalu, jak `jarvo chat`), `jarvo panel` (w sieci Tailscale: `jarvo panel siec
   on|off|status|wyloguj` i `jarvo panel klucz`, [HQ.md §2g](HQ.md#2g-panel-w-sieci-tailscale)), `jarvo status`, `jarvo doctor`, `jarvo up`,
   `jarvo down` (serwis stoi do `jarvo up`), `jarvo logs`, `jarvo autostart on|off|status`, `jarvo chat` (profil `jarvo`,
-  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo telegram`, `jarvo komputer`
-  (Komputer Jarva; `jarvo komputer rece` = ręce na Twoim ekranie, domyślnie wyłączone), `jarvo android`, `jarvo telefon`
+  `--profil`, `--tryb pytaj|projekt|pelny`), `jarvo wiedza`, `jarvo rutyny`, `jarvo komputer`
+  (Komputer Jarva), `jarvo android`, `jarvo telefon`
   (`on --phoneuse KATALOG`, `off`, `status`: telefon przez serwer MCP PHONEUSE dla Jarva, wszystkie narzędzia;
   docs/MOBILE.md), `jarvo version`, `jarvo help` oraz:
   - `jarvo update` (`--sprawdz`, `--ref REF`, `--json`): nowa wersja obok starej w `<program>/app/<sha12>`, instalator
@@ -49,25 +49,12 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
     flota widzi wersję przez stałe ścieżki `<program>/app/current` i `<program>/venvs/narzedzia` (dowiązanie, na
     Windows junction), przełączane razem z current.json i cofane przy powrocie, więc prompty i skille się nie zmieniają;
     zmienne JARVO_UPDATE_TIMEOUT (3600 s), JARVO_UPDATE_ROZGRZEWKA (120 s), JARVO_UPDATE_CHECK (3600 s, pomocnik);
-  - `jarvo uninstall` (`--all` z danymi i z kopią migracji `<root>/migracja` po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane i kopia migracji zostają);
-  - `jarvo migruj`: przeniesienie danych ze starej instalacji z Dockerem i WSL (docs/NATYWNIE.md, sekcja f).
+  - `jarvo uninstall` (`--all` z danymi po pytaniu, `--yes` bez pytań, `--json`; bez `--all` dane zostają).
 - Linux: polecenie `jarvo` działa w nowym terminalu dopiero po ponownym zalogowaniu (terminal w GNOME i KDE nie czyta
   `~/.profile`). Windows: Windows Terminal daje nowym kartom zmienne z chwili swojego startu, więc po instalacji
   zamknij wszystkie jego okna albo w otwartym oknie PowerShella wpisz
   `$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')`
-  (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>in\jarvo.cmd` działa zawsze.
-- **Stara instalacja z Dockerem albo WSL** (jarvo/migracja.py `wykryj`, tylko odczyt, bez startu WSL i Dockera): to samo
-  polecenie instaluje wersję natywną bez startu, autostartu i polecenia `jarvo`, potem przenosi dane (`jarvo migruj
-  --bez-startu`: rozbrojenie starej floty, kopia z sumą, próba bez sekretów, import, flota; pytanie o zgodę przed każdą
-  zmianą, `JARVO_YES=1` = zgoda), a dopiero wtedy zapisuje polecenie `jarvo`, autostart i uruchamia serwis. Nigdy dwie
-  floty naraz (jeden token Telegrama to jedna brama). Bez zgody instalator kończy się kodem 3: stara flota pracuje dalej,
-  wersja natywna stoi, a ponowne polecenie instalacji rusza przeniesienie od pierwszego niezrobionego etapu. Na Windowsie
-  stara instalacja zajmuje `%LOCALAPPDATA%\Jarvo` (dysk WSL w `wsl\`), więc bootstrap stawia natywną obok, w
-  `%LOCALAPPDATA%\Jarvo-natywnie` (uprawnienia starego katalogu bez zmian), a migracja podmienia stare `jarvo.cmd` na
-  polecenie tej instalacji. Po zakończonej migracji (`<stan>/migracja.json`) stara instalacja niczego już nie blokuje;
-  usuwa ją dopiero `jarvo migruj --sprzatanie` po okresie przejściowym.
-- Stara droga z Dockerem (sekcje niżej: `install.sh`, `install.ps1`, `bin/jarvo` w katalogu głównym repo) zostaje do
-  usunięcia w następnym kroku etapu E13; serwer (VPS) dalej działa na obrazie (RUNBOOK.md).
+  (podpowiada to też `jarvo doctor`); pełna ścieżka `<korzeń>\bin\jarvo.cmd` działa zawsze.
 
 ## Lekka instalacja (małe komputery, np. Raspberry Pi)
 
@@ -88,7 +75,7 @@ Zmienna stoi przed `bash`, nie przed `curl` (inaczej dostaje ją tylko curl). Do
 (bootstrap pokazuje wtedy wiersz o lekkiej instalacji i polecenie instalatora; listę kroków instalator wypisuje przy
 prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybranego profilu).
 
-- **Rdzeń:** Hermes z venvem (brama, Telegram, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
+- **Rdzeń:** Hermes z venvem (brama, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
   (`browser_exec`) działa na Google Chrome z systemu (`jarvo/chrome.py`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
@@ -109,7 +96,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 | Dodatek | Co daje | Części | Na dysku |
 |---|---|---|---|
-| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki Telegrama; model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
+| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
@@ -137,7 +124,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 
 | Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
 |---|---|---|---|---|
-| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, Telegram, kanban, panel HQ, wszyscy agenci | rdzeń |
+| `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, kanban, panel HQ, wszyscy agenci | rdzeń |
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
@@ -185,78 +172,31 @@ i rzadkie klony źródeł skilli ok. 40 MB (szacunek).
 
 ---
 
-**Sekcje 1–8 to historia drogi z Dockerem i WSL** (instalator z katalogu głównego repo, do etapu E13). Na Windowsie
-`install.ps1` z katalogu głównego tylko przekierowuje już na `jarvo/bootstrap/install.ps1` (stare linki dają wersję
-natywną); `install.sh` i `bin/jarvo` służą jeszcze serwerowi (VPS, [RUNBOOK.md](RUNBOOK.md)) i starym instalacjom.
+**Instalacja jest natywna na wszystkich systemach** (Linux, macOS, Windows), bez Dockera i WSL
+(`jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`). Pliki `install.sh` i `install.ps1` w katalogu
+głównym przekierowują do bootstrapu.
 
 ## 1. Co jest dziś
 
 | Element | Plik | Co robi |
 |---|---|---|
-| Instalator Linux/WSL/macOS | [`install.sh`](../install.sh) | **Od etapu E13** na macOS uruchamia instalację natywną (`jarvo/bootstrap/install.sh`, stara z Dockerem przenoszona za zgodą), w WSL kończy się poleceniem PowerShella (instalacja natywna na Windowsie); gałęzie Homebrew, Colima i `jarvo.cmd` usunięte. Dawniej: Linux i WSL: sprawdza sprzęt, doinstalowuje `git curl python3 openssl` i Docker Engine, grupa `docker`, klon do `~/jarvo`, polecenie `jarvo`, `jarvo up`, autostart pomocnika, dashboard w przeglądarce; ponowne wklejenie = aktualizacja. macOS (12+): Homebrew (z narzędziami Xcode), `bash git python openssl@3`, Docker w Colimie (działający Docker Desktop/OrbStack zostaje), dane w wolumenach, LaunchAgent. Prywatne repo: klucz dostępu (`JARVO_TOKEN` albo pytanie tylko wtedy, gdy GitHub odmówi dostępu; chwilowy błąd gita, np. równoległy `git fetch` pomocnika aktualizacji starej instalacji, instalator ponawia do 3 razy bez pytania), zapisany tylko w `.git/config` repo (0600). `sudo` dopiero wtedy, gdy coś naprawdę go wymaga |
-| Instalator Windows | [`install.ps1`](../install.ps1) | od etapu E13 przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna bez WSL); dawniej: WSL2, własna dystrybucja `Jarvo` i Docker Engine w niej |
-| Polecenie użytkownika | [`bin/jarvo`](../bin/jarvo) | `up`, `down`, `status`, `logs`, `update` (`git pull` + ten sam `install.sh`, więc nowe wymagania hosta też dochodzą), `chat`, `open`, `haslo` (login i hasło do HQ: tylko na ekran, nie do `install.log`), `pliki` (macOS: `docker cp` z wolumenu do `~/Jarvo`), `autostart on\|off\|status`, `android on\|off\|status` (telefon testowy Twórcy aplikacji, [MOBILE.md](MOBILE.md) §5), `komputer on\|off\|status\|pauza\|wznow\|dziennik\|wyczysc\|odswiez` (Komputer Jarva, [KOMPUTER.md](KOMPUTER.md)), `uninstall [--yes] [--all]`, `version`; sam sięga po grupę `docker` przez `sg`, gdy sesja jeszcze jej nie ma |
-| Postawienie floty | [`scripts/local-up.sh`](../scripts/local-up.sh) | pyta o dostawcę modeli i klucz (albo bierze z `JARVO_PROVIDER`/`JARVO_KEY`/`JARVO_YES=1`), tworzy `~/jarvo-local` (`compose/`, `secrets/`, `build/`, `data/`), buduje obraz (albo `JARVO_NO_BUILD=1`), woła `deploy.sh`, startuje pomocnika aktualizacji; `--prepare` tylko przygotowuje katalog |
-| Autostart | [`infra/autostart/jarvo-updater.service`](../infra/autostart/jarvo-updater.service), [`infra/autostart/pl.jarvo.updater.plist`](../infra/autostart/pl.jarvo.updater.plist) | Linux: usługa `systemd --user` pomocnika aktualizacji (`jarvo autostart on` renderuje i włącza linger). macOS: LaunchAgent `pl.jarvo.updater` uruchamia przy logowaniu `jarvo updater`, który najpierw stawia Dockera (`colima start` albo Docker Desktop). Kontenery wstają same (`restart: unless-stopped`) |
-| Wdrożenie | [`scripts/deploy.sh`](../scripts/deploy.sh) | compose build/up, build dystrybucji i instalacja profili w kontenerze, healthchecki |
-| Gotowy obraz | [`scripts/obraz.sh`](../scripts/obraz.sh), [`.github/workflows/obraz.yml`](../.github/workflows/obraz.yml) | GitHub Actions buduje `jarvo-hermes` dla amd64 i arm64 i publikuje w GHCR jako `src-<klucz>` (klucz = skrót `infra/Dockerfile`, `infra/node`, `infra/python`, `infra/bin`, `branding`); `deploy.sh` najpierw pobiera obraz dla klucza swojej wersji repo, a buduje na miejscu tylko, gdy go nie ma (`JARVO_BUILD_IMAGE=1`: zawsze buduj). Wersja Hermesa przypięta w `infra/Dockerfile` (tag + digest), więc klucz obejmuje i ją; własny `HERMES_IMAGE` w `compose/.env` albo dodatki obrazu w `JARVO_EXTRAS` (`rembg media docling manim office`) = budowa na miejscu |
-| Serwer (VPS) | [`scripts/bootstrap-vps.sh`](../scripts/bootstrap-vps.sh) | jednorazowe przygotowanie Ubuntu/Debian (Docker, użytkownik, UFW, Tailscale) |
-| Testy | [`tests/test_installer.py`](../tests/test_installer.py), [`scripts/install-test.sh`](../scripts/install-test.sh), [`.github/workflows/installer.yml`](../.github/workflows/installer.yml) | pytest: składnia, shellcheck, próby na sucho na udawanych dystrybucjach, macOS i Windowsie, sprzęt, `jarvo`, `local-up.sh --prepare`; instalacja od zera w świeżym kontenerze Ubuntu/Debian z własnym Dockerem (piaskownica i CI z obrazem z GHCR); CI na prawdziwym macOS i Windowsie |
+| Instalator Linux/WSL/macOS | [`install.sh`](../install.sh) | zatrzymuje się na starej instalacji z Dockerem; na Linuksie i macOS uruchamia instalację natywną (`jarvo/bootstrap/install.sh`); w WSL podaje polecenie PowerShella dla instalacji natywnej na Windowsie |
+| Instalator Windows | [`install.ps1`](../install.ps1) | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna bez WSL) |
+| Polecenie użytkownika | `jarvo` (`jarvo/cli.py`) | `up`, `down`, `status`, `logs`, `update`, `chat`, `panel`, `autostart`, `doctor`, `wiedza`, `rutyny`, `komputer`, `android`, `uninstall`, `version`, `help` |
+| Instalacja natywna | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`, `jarvo/instalator.py` | instalacja na Linux, macOS i Windows bez Dockera |
+| Autostart | `jarvo/autostart.py` | Linux: `systemd --user` (`jarvo.service`), macOS: LaunchAgent (`pl.jarvo.nadzorca`), Windows: Harmonogram zadań (`Jarvo-<SID>`) |
+| Testy | [`tests/test_installer.py`](../tests/test_installer.py), [`.github/workflows/installer.yml`](../.github/workflows/installer.yml), [`.github/workflows/natywnie.yml`](../.github/workflows/natywnie.yml) | testy składni i próby na sucho `install.sh` oraz testy instalacji natywnej na Linux, macOS i Windows |
 
-Polecenia ze strony: `curl -fsSL …/install.sh | bash` oraz `irm …/install.ps1 | iex`.
+Polecenia instalacji natywnej: `curl -fsSL …/install.sh | bash` (Linux, macOS) oraz `irm …/install.ps1 | iex` (Windows).
 
-**Gdy czegoś brakuje:** instalator doinstalowuje to sam na każdym systemie: Linux i WSL (etap 1), macOS (etap 3),
-Windows (etap 4: WSL, Linux i Docker). Człowiek potrzebny jest tylko do hasła / zgody administratora i restartu
-Windowsa po włączeniu WSL.
+Zależności floty (narzędzia, Python, venvy, modele, Node) instalator pobiera z manifestu `vendor/natywne.yaml` i
+`vendor/natywne.lock.json` z przypiętą wersją i sumą SHA-256. Aktualizacje kodu, zależności i buildu floty wykonuje
+`jarvo update`.
 
-Obraz `jarvo-hermes:local` instalator pobiera gotowy z GHCR (etap 2, amd64 i arm64, ok. 2,5 GB, ~2–3 minuty;
-na ekranie licznik pobranych warstw, zerwane pobieranie ponawia raz). Gdy obrazu tej wersji jeszcze nie ma, a `infra/`
-albo `branding/` zmieniły się w ostatniej godzinie (CI właśnie go buduje), `scripts/obraz.sh` czeka na niego do
-20 minut (`JARVO_IMAGE_WAIT`, 0 = nie czekaj); dopiero potem buduje na miejscu (kilka–kilkanaście minut, 8 GB RAM).
-Obraz arm64 (Apple Silicon, Windows na ARM) buduje i uruchamia CI na natywnym runnerze arm64.
-
-**Aktualizacje i nowe zależności.** Każda nowa zależność floty trafia do obrazu (`infra/Dockerfile`,
-`infra/node`, `infra/python`): CI buduje nowy obraz, a `deploy.sh` u każdego go pobiera, więc użytkownik
-nie robi nic. Zmiana tego, co musi być na komputerze (program hosta, wersja Dockera, autostart), idzie do
-`install.sh` / `install.ps1` z podbiciem `HOST_VERSION` w `install.sh`: `jarvo update` uruchamia nowy
-instalator, a `deploy.sh` przypomina „uruchom jarvo update”, gdy `compose/.host-version` jest starsza. Na Windowsie
-`jarvo update` w Linuksie odświeża wszystko poza samym Windowsem, z wyjątkiem polecenia `jarvo` w PowerShellu
-(`install.sh` zakłada je z WSL, `HOST_VERSION` 5); zmiana w `install.ps1` (WSL, autostart) wymaga
-ponownego `irm https://jarvo.pl/install.ps1 | iex` (drugie uruchomienie = aktualizacja).
-
-**`HOST_VERSION` 4:** adres dashboardu to `/jarvo` (zakładka Jarvo, [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).
-Na komputerze nic nowego do zainstalowania: `jarvo open` i `jarvo haslo` podają nowy adres już po samym `git pull`
-(polecenie `jarvo` to dowiązanie do repo), a `install.sh` zmienia tylko końcowy komunikat. Po aktualizacji `deploy.sh`
-raz poprosi o `jarvo update` (zapisana wersja instalatora jest starsza); ono niczego nie doinstalowuje, tylko zapisuje
-`compose/.host-version` 4. Na Windowsie strona otwierana na końcu `install.ps1` to `/jarvo` przy następnym uruchomieniu
-instalatora. Stare zakładki przeglądarki z adresem Bazy działają dalej (przekierowanie w dashboardzie).
-
-**Wejście bez hasła (2026-10-22):** na końcu instalacji przeglądarka otwiera się od razu zalogowana: `install.sh`
-woła `jarvo open`, `install.ps1` bierze adres z `jarvo link` (w Linuksie WSL). Adres niesie klucz jednorazowy
-(15 min, jedno użycie, [HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)); bez działającej floty otwiera się zwykła
-strona logowania. `jarvo open` loguje tak samo przy każdym kolejnym otwarciu, hasło dalej pokazuje `jarvo haslo`.
-Bez nowego `HOST_VERSION`: kod jest w repo i w obrazie, więc wystarczy `jarvo update`; na Windowsie nowe
-`install.ps1` (otwarcie z kluczem) działa przy następnym uruchomieniu instalatora.
-
-**`jarvo` w PowerShellu (2026-10-22):** wcześniej na Windowsie `jarvo` było tylko w Linuksie (WSL), a PowerShell
-odpowiadał „The term 'jarvo' is not recognized”. `install.ps1` zakłada teraz `jarvo.cmd` w PATH użytkownika (§3
-Windows, pkt 6). Bez nowego `HOST_VERSION` (zmiana tylko na Windowsie): istniejąca instalacja dostaje polecenie po
-ponownym `irm https://jarvo.pl/install.ps1 | iex` (to zarazem aktualizacja całej floty); do tego czasu działa
-`wsl -d Jarvo -- jarvo update`.
-
-**`HOST_VERSION` 5 (2026-10-23): `jarvo` w PowerShellu także z `jarvo update`.** Kto zaktualizował Jarvo tylko z Linuksu
-(`wsl -d Ubuntu -- jarvo update`), dalej nie miał `jarvo` w PowerShellu, bo zakładał je tylko `install.ps1`. Teraz
-`install.sh` na WSL (krok `windows_cli`, przed uruchomieniem floty) zapisuje ten sam `%LOCALAPPDATA%\Jarvo\bin\jarvo.cmd`
-dla swojej dystrybucji (`WSL_DISTRO_NAME`) i swojego użytkownika, a PATH użytkownika dopisuje przez `powershell.exe`
-(rejestr bez rozwijania, raz). Ścieżkę Windows podaje `cmd.exe` (`%LOCALAPPDATA%`), `wslpath` tłumaczy ją dla Linuksa.
-Bez połączenia z Windowsem (interop WSL wyłączony) jest tylko ostrzeżenie z poleceniem `wsl -d <dystrybucja> -- jarvo …`;
-instalacja idzie dalej. Wystarczy raz `wsl -d <dystrybucja> -- jarvo update`, potem nowe okno PowerShella.
-
-**Port zwalniany z opóźnieniem (2026-10-24).** Docker Desktop na Windowsie (integracja WSL) i Macu odtwarza kontener
-szybciej, niż zwalnia jego port: `jarvo update` kończył się „ports are not available: exposing port TCP 127.0.0.1:9120 …
-/forwards/expose returned unexpected status: 500” i flota stała. `deploy.sh` ponawia teraz start usług do 4 razy
-(po 5, 10 i 20 s), gdy Docker zgłasza zajęty port; po czwartej porażce kończy się radą (`wsl --shutdown`, 10 s,
-`jarvo up` albo restart Docker Desktop; inny program na porcie: zamknąć go). Inne błędy startu przerywają od razu.
+Panel działa pod adresem `/jarvo` ([HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)). `jarvo panel` i
+`jarvo open` logują kluczem jednorazowym (15 min, jedno użycie, [HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
+Polecenie `jarvo` działa bezpośrednio w systemie operacyjnym (Linux i macOS: `~/.local/bin/jarvo`, Windows:
+`<root>\bin\jarvo.cmd` w PATH użytkownika).
 
 ## 2. Diagnoza: co przeszkadza na każdym systemie
 
@@ -293,17 +233,12 @@ Windows  irm https://jarvo.pl/install.ps1 | iex        (PowerShell, jako zwykły
 najnowszy instalator z `main` bez ponownego wgrywania strony; `curl -L`, `wget` i `irm` idą za przekierowaniem.
 Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywatnej kopii repo pyta o klucz dostępu.)
 
-### Linux (zrobione, §4a)
-1. Menedżer pakietów (`apt`, `dnf`/`yum`, `pacman`, `zypper`) doinstalowuje `git curl python3 openssl`.
-2. Docker Engine z oficjalnego skryptu (`get.docker.com`, przy chwilowym błędzie sieci pobieranie ponawia do 3 razy; Arch i openSUSE z pakietów; AlmaLinux i Oracle Linux
-   z repo Dockera dla CentOS, bo skrypt ich nie zna; Amazon Linux: komunikat, co zainstalować), `apt-get` czeka do
-   10 minut na blokadę dpkg (świeży Ubuntu robi aktualizacje w tle), `docker compose` v2 (Docker z dystrybucji:
-   `docker-compose-v2` albo `docker-compose`) i wtyczka `docker buildx` (Docker z pakietów dystrybucji, np. `docker.io`, bywa bez niej, a `docker compose build`
-   obrazu Komputera bez niej nie ruszy), użytkownik do grupy `docker`; do ponownego zalogowania polecenie `jarvo` samo uruchamia się przez
-   `sg docker`, więc instalacja nie czeka na wylogowanie.
-3. `jarvo up` (`local-up.sh`) jak dotąd. Autostart: kontenery wstają same z Dockerem
-   (`restart: unless-stopped`), a pomocnik aktualizacji jako usługa `systemd --user`
-   `jarvo-updater` z `loginctl enable-linger` (`jarvo autostart on|off|status`).
+### Linux (instalacja natywna)
+1. Systemowy `git` musi być zainstalowany (w razie braku instalator podaje polecenie menedżera pakietów).
+2. `jarvo/bootstrap/install.sh` pobiera `uv`, Pythona 3.13 i kod Jarva do katalogu instalacji (`$XDG_DATA_HOME/jarvo`
+   lub `~/.local/share/jarvo`), potem uruchamia `jarvo instaluj`.
+3. Nadzorca `jarvo serwis` uruchamia bramę i panel. Autostart: usługa `systemd --user` (`jarvo.service`,
+   `jarvo autostart on|off|status`).
 
 ### macOS (zbudowane, §4b)
 1. Homebrew, gdy brak (oficjalny skrypt w trybie `NONINTERACTIVE=1`, pobranie ponawiane do 3 razy; sam instaluje narzędzia Xcode bez okna;
@@ -520,13 +455,13 @@ albo wyłączeniu Komputera liczą się od nowa. Limit wpisany ręcznie (inny ni
 
 ## 6. Protokół testu ręcznego (macOS, Windows)
 
-Na świeżym koncie użytkownika (albo maszynie wirtualnej), bez Dockera:
-1. Wklej polecenie ze strony. Zapisz, ile razy pytało o hasło i o co jeszcze pytało.
-2. Po zakończeniu: dashboard otwarty sam? Logowanie działa? Czat z Jarvem odpowiada (z kluczem)?
+Na świeżym koncie użytkownika (albo maszynie wirtualnej):
+1. Wklej polecenie ze strony. Zapisz, czy pojawiły się pytania lub błędy.
+2. Po zakończeniu: panel otwarty sam? Logowanie działa? Czat z Jarvem odpowiada (z kluczem)?
 3. Restart komputera → flota wstaje sama (`jarvo status`)?
 4. Wklej polecenie drugi raz → aktualizacja bez pytań, dane i klucze zachowane?
-5. `jarvo uninstall` → brak kontenerów, obrazu i autostartu.
-6. Log instalacji (`~/jarvo-local/install.log`) do repo jako załącznik zgłoszenia.
+5. `jarvo uninstall` → brak programu i autostartu (dane zostają do użycia `--all`).
+6. Logi usługi (`jarvo logs`) dołącz do zgłoszenia.
 
 ## 7. Decyzje do podjęcia
 
@@ -543,12 +478,10 @@ Na świeżym koncie użytkownika (albo maszynie wirtualnej), bez Dockera:
 
 | Plik | Rola | Stan |
 |---|---|---|
-| `install.sh` | bootstrap: system, pakiety, Docker (Engine / Colima / istniejący), klucz dostępu, klon, `jarvo up`, autostart, dashboard, `HOST_VERSION` | ✅ Linux/WSL; ✅ macOS (czeka na próbę na Macu) |
-| `install.ps1` | od 2026-10-25 przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna; stara z WSL przenoszona za zgodą) | ✅ |
-| `scripts/local-up.sh` | postawienie floty; tryb bez pytań, `--prepare`, `JARVO_NO_BUILD`, wolumeny (`JARVO_VOLUMES`, macOS domyślnie) | ✅ |
-| `bin/jarvo` | polecenie użytkownika (`up`, `down`, `status`, `logs`, `update`, `chat`, `open`, `pliki`, `autostart`, `uninstall`, `version`); macOS: Colima, LaunchAgent, wolumeny | ✅ |
-| `infra/autostart/` | `jarvo-updater.service` (systemd user), `pl.jarvo.updater.plist` (LaunchAgent macOS) | ✅ |
-| `scripts/install-test.sh` | instalacja od zera w świeżym kontenerze Ubuntu/Debian z własnym Dockerem: piaskownica (obrazy z zewnętrznego Dockera) albo CI / zwykła maszyna (`JARVO_TEST_PULL=1`: `jarvo up` pobiera obraz z GHCR) | ✅ |
-| `tests/test_installer.py` | składnia, shellcheck, próby na sucho (Linux i macOS), klucz dostępu, `jarvo`, `local-up.sh --prepare`, wolumeny, przypięty Hermes | ✅ |
-| `.github/workflows/obraz.yml`, `scripts/obraz.sh` | obraz amd64+arm64 do GHCR, pobieranie zamiast budowy | ✅ |
-| `.github/workflows/installer.yml` | przy każdej zmianie instalatora i obrazu floty (`infra/Dockerfile`, `infra/node`, `infra/python`, `infra/bin`): Linux od zera w świeżym Ubuntu z obrazem z GHCR (`install-test.sh`, `JARVO_TEST_PULL=1`), macOS (bash 3.2, próba na sucho: `install.sh` przekazuje do instalacji natywnej; `jarvo` starej instalacji i plik LaunchAgent sprawdzony `plutil`) | ✅ |
+| `install.sh` | ochrona przed nadpisaniem starej instalacji z Dockerem, przekazanie Linuksa i macOS do `jarvo/bootstrap/install.sh`, komunikat PowerShella w WSL | ✅ |
+| `install.ps1` | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna) | ✅ |
+| `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1` | pobranie kodu i uruchomienie `jarvo/instalator.py` | ✅ |
+| `jarvo/cli.py`, `jarvo/instalator.py`, `jarvo/autostart.py` | polecenie użytkownika `jarvo`, kroki instalacji, autostart (`systemd --user`, LaunchAgent, Harmonogram zadań) | ✅ |
+| `tests/test_installer.py` | składnia i próby na sucho `install.sh` (Linux, macOS, WSL, stara instalacja) | ✅ |
+| `.github/workflows/installer.yml` | próby `install.sh` na Linuksie i macOS | ✅ |
+| `.github/workflows/natywnie.yml` | instalacja natywna i testy na pięciu systemach | ✅ |

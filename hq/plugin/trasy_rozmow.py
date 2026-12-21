@@ -210,7 +210,6 @@ ROZMOWCA_RE = re.compile(r"^[fs]:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 
 class ZmianaRozmowcyBody(_Model):
-    lustro: bool | None = None
     kolejnosc: int | None = Field(None, ge=0, le=999)
 
 
@@ -1422,7 +1421,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     @trasa("GET", "/rozmowcy")
     @obsluga
     async def lista_rozmowcow(request: Request):
-        """Rozmówcy panelu (centrum §1): kolejność, stan, nieprzeczytane, lustro, wątek."""
+        """Rozmówcy panelu (centrum §1): kolejność, stan, nieprzeczytane, wątek."""
         tylko_ta_strona(request)
         sil = s()
         return {"rozmowcy": await asyncio.to_thread(sil.rozmowcy.lista)}
@@ -1430,7 +1429,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     @trasa("PATCH", "/rozmowcy/{klucz}")
     @obsluga
     async def zmien_rozmowce(klucz: str, request: Request):
-        """Lustro wł./wył. i kolejność rozmówcy (jedyna nowa trasa zapisu Ustawień)."""
+        """Kolejność rozmówcy."""
         sil = s()
         if not ROZMOWCA_RE.fullmatch(klucz):
             raise BladTrasy(404, "brak", "Nie ma takiego rozmówcy.", "No such partner.")
@@ -1439,7 +1438,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         async def _r():
             if sil.db.rozmowca(klucz) is None:
                 raise BladTrasy(404, "brak", "Nie ma takiego rozmówcy.", "No such partner.")
-            sil.db.zmien_rozmowce(klucz, lustro=body.lustro, kolejnosc=body.kolejnosc)
+            sil.db.zmien_rozmowce(klucz, kolejnosc=body.kolejnosc)
             lista = sil.rozmowcy.lista()
             hub.nadaj("rozmowcy.lista", {"rozmowcy": lista})
             return {"rozmowca": next((r for r in lista if r["klucz"] == klucz), None)}

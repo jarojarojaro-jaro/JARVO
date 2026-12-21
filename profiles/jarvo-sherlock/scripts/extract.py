@@ -8,7 +8,7 @@ Przy pobraniu strona trafia do rejestru źródeł (`sources.py`, domyślnie out/
 a cały jej tekst zostaje w `strony/<n>.txt` obok rejestru jako dowód do cytatów (`sources.py quote`).
 --tier/--type od razu oceniają źródło. --bez-rejestru: tylko odczyt (np. strona, której nie zacytujesz).
 
-Trafilatura jest instalowana w obrazie Jarvo (infra/Dockerfile). Bez niej skrypt robi prosty
+Trafilatura jest w venvie narzędzi Jarva. Bez niej skrypt robi prosty
 fallback (HTML → tekst), a w wyniku ustawia "degraded": true.
 """
 
@@ -33,27 +33,11 @@ def fetch(url: str) -> str:
     return raw.decode(charset, errors="replace")
 
 
-TOOLS_PY = "/opt/jarvo/venv/bin/python"
-
-
-def _reexec_in_tools_venv() -> None:
-    """trafilatura żyje w /opt/jarvo/venv; jeśli uruchomiono nas innym Pythonem, przełącz się. Na POSIX os.execv
-    jak dotąd (ten sam proces); na Windows nowy proces i jego kod wyjścia, bo execv odpina tam proces od rodzica."""
-    import os
-    import subprocess
-
-    if os.path.exists(TOOLS_PY) and os.path.realpath(sys.executable) != os.path.realpath(TOOLS_PY):
-        if os.name != "nt":
-            os.execv(TOOLS_PY, [TOOLS_PY, *sys.argv])
-        sys.exit(subprocess.run([TOOLS_PY, *sys.argv]).returncode)
-
-
 def extract(url: str) -> dict:
     """Pełny tekst strony z metadanymi (main przycina go do --max-chars dopiero przy wypisaniu)."""
     try:
         import trafilatura  # type: ignore
     except ImportError:
-        _reexec_in_tools_venv()
         trafilatura = None
 
     if trafilatura is not None:

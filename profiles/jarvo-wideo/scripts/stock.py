@@ -86,10 +86,6 @@ def _json(url: str, headers: dict | None = None) -> dict:
 
 # ------------------------------------------------------------------ dostawcy
 
-def _pexels_orient(fmt: str) -> str:
-    return wl.orientation(fmt)
-
-
 def _pixabay_orient(fmt: str) -> str:
     return {"portrait": "vertical", "landscape": "horizontal"}.get(wl.orientation(fmt), "all")
 
@@ -97,7 +93,7 @@ def _pixabay_orient(fmt: str) -> str:
 def search_pexels(key: str, query: str, kind: str, fmt: str, n: int) -> list[dict]:
     q = urllib.parse.quote(query)
     if kind == "wideo":
-        data = _json(f"https://api.pexels.com/videos/search?query={q}&orientation={_pexels_orient(fmt)}&per_page={min(n * 2, 40)}"
+        data = _json(f"https://api.pexels.com/videos/search?query={q}&orientation={wl.orientation(fmt)}&per_page={min(n * 2, 40)}"
                      f"&locale=pl-PL", {"Authorization": key})
         out = []
         for v in data.get("videos", []):
@@ -108,7 +104,7 @@ def search_pexels(key: str, query: str, kind: str, fmt: str, n: int) -> list[dic
                         "autor_url": (v.get("user") or {}).get("url"),
                         "pliki": [{"url": f["link"], "szer": f["width"], "wys": f["height"], "fps": f.get("fps")} for f in files]})
         return out
-    data = _json(f"https://api.pexels.com/v1/search?query={q}&orientation={_pexels_orient(fmt)}&per_page={min(n * 2, 40)}"
+    data = _json(f"https://api.pexels.com/v1/search?query={q}&orientation={wl.orientation(fmt)}&per_page={min(n * 2, 40)}"
                  f"&locale=pl-PL", {"Authorization": key})
     return [{"id": f"pexels:{p['id']}", "zrodlo": "pexels", "typ": "zdjecie", "szer": p.get("width"), "wys": p.get("height"),
              "podglad": (p.get("src") or {}).get("medium"), "strona": p.get("url"), "autor": p.get("photographer"),

@@ -558,7 +558,7 @@ def _even(n: float) -> int:
     return max(2, n - (n % 2))       # libx264 + yuv420p wymaga parzystych wymiarów
 
 
-MAX_KROTSZY = 1080   # krótszy bok kadru: platformy pokazują najwyżej 1080p, a 4K z warstwami typografii i maską nie mieści się w pamięci VPS
+MAX_KROTSZY = 1080   # krótszy bok kadru: platformy pokazują najwyżej 1080p, a 4K z warstwami typografii i maską zużywa dużo pamięci
 
 
 def kadr_eksportu(w: int, h: int) -> tuple[int, int]:
@@ -2148,14 +2148,14 @@ def xfade_graph(tr: list[dict | None], dlug: list[float], F: int) -> list[str]:
 # ------------------------------------------------------------------ koder H.264
 # Wspólny z Wideografem (wideo_lib bierze ten moduł jako `ed`): eksport edytora, projekt.py i skrypty filmów.
 
-# RAM na VPS 8 GB: x264 domyślnie bierze wątki i bufory lookahead ze wszystkich rdzeni (~0,65 GB samego kodera
+# RAM 8 GB: x264 domyślnie bierze wątki i bufory lookahead ze wszystkich rdzeni (~0,65 GB samego kodera
 # przy 1080×1920, a z filtrami ~0,9 GB). 2 wątki + lookahead 10 ≈ 0,3 GB kodera; jakość przy CRF 19–20 bez różnicy.
 # Więcej rdzeni i RAM-u: JARVO_WIDEO_WATKI=4.
 THREADS = os.environ.get("JARVO_WIDEO_WATKI", "2")
 ENC_LIMITS = ["-threads", THREADS, "-filter_threads", "2", "-x264-params", "rc-lookahead=10"]
 # Karta graficzna (VA-API, h264_vaapi; zmierzone na Intelu Gen9) koduje H.264 bez rdzeni procesora potrzebnych
 # agentom. auto: karta, gdy próbne kodowanie na niej przechodzi (raz na proces); bez niej (komputer bez karty Intela,
-# Windows, macOS, VPS) x264 z dotychczasowymi ustawieniami. JARVO_WIDEO_KODER=cpu albo vaapi wymusza.
+# Windows, macOS, komputer bez GPU) x264 z dotychczasowymi ustawieniami. JARVO_WIDEO_KODER=cpu albo vaapi wymusza.
 KODER_ENV = "JARVO_WIDEO_KODER"
 KODERY = ("auto", "vaapi", "cpu")
 KARTA_DOMYSLNA = "/dev/dri/renderD128"
@@ -2598,7 +2598,7 @@ def stt_bin() -> str | None:
     env = os.environ.get("JARVO_STT_BIN")
     if env:
         return env if Path(env).exists() else None
-    return shutil.which("jarvo-stt") or ("/opt/jarvo/bin/jarvo-stt" if Path("/opt/jarvo/bin/jarvo-stt").exists() else None)
+    return shutil.which("jarvo-stt")
 
 
 def kroje_css(root: Path | None, rodziny: set[str] | None = None) -> str:
@@ -2623,8 +2623,7 @@ def kroje_css(root: Path | None, rodziny: set[str] | None = None) -> str:
 
 
 def tools() -> dict:
-    """ffmpeg, ffprobe i jarvo-stt z PATH procesu: w obrazie /usr/bin i /opt/jarvo/bin, natywnie narzędzia
-    z manifestu (`<program>/narzedzia/ffmpeg/<wersja>/bin`) i bin-floty, które jarvo/srodowisko.py daje panelowi."""
+    """ffmpeg, ffprobe i jarvo-stt z PATH procesu (narzędzia z manifestu i bin-floty z jarvo/srodowisko.py)."""
     return {"ffmpeg": shutil.which("ffmpeg"), "ffprobe": shutil.which("ffprobe"), "stt": stt_bin()}
 
 
@@ -2843,7 +2842,6 @@ def wyodrebnij_cmd(src: Path, dest: Path, acodec: str | None, ffmpeg: str = "ffm
 
 def lektor_cel(film: Path, tekst: str, glos: str, tempo: str) -> Path:
     """<katalog filmu>/lektor/lektor-<początek tekstu>-<skrót>.mp3 (ten sam tekst i głos = ten sam plik)."""
-    import hashlib
     h = hashlib.sha256(f"{glos}|{tempo}|{tekst}".encode()).hexdigest()[:8]
     return film.parent / LEKTOR_DIR / f"lektor-{_nazwa_pliku(tekst.lower(), 24)}-{h}.mp3"
 
@@ -2922,7 +2920,6 @@ NIE_NA_KONCU = frozenset(
 # przed tymi słowami podział jest naturalny (nowe zdanie składowe)
 NOWA_FRAZA = frozenset("a i ale bo że żeby aby gdy kiedy jeśli który która które którzy oraz lub albo czyli "
                        "and but or because so when while if which who that where although".split())
-_KONIEC_ZDANIA = re.compile(r"[.!?…][\"'”»)\]]*$")
 _PRZECINEK = re.compile(r"[,;:–—][\"'”»)\]]*$")
 
 
@@ -3535,7 +3532,6 @@ def mowa_v2(data: dict, cisze: list) -> dict:
 
 
 def proxy_key(src: Path, sdr: str = "") -> str:
-    import hashlib
     st = src.stat()
     return hashlib.sha1(f"{src}|{st.st_size}|{int(st.st_mtime)}{'|sdr' if sdr else ''}".encode()).hexdigest()[:20]
 

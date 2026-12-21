@@ -4,7 +4,7 @@
 Bez modelu (0 tokenów): z danych `fleet_report.py --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
 stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart. Zapis do
 `<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` (podgląd w Jarvo HQ) i link na 7 dni z `jarvo_link.py`
-(telefon, Telegram). Strona statyczna: CSP bez skryptów i sieci, tytuły kart escapowane (to dane od agentów).
+(np. na telefonie). Strona statyczna: CSP bez skryptów i sieci, tytuły kart escapowane (to dane od agentów).
 
     python3 raport_strona.py --fixture dane.json [--out strona.html]   # podgląd z zapisanych danych
 """
@@ -136,8 +136,10 @@ def katalog_raportow() -> Path:
 
 
 def _jarvo_link() -> Path | None:
-    """`scripts/jarvo_link.py` z repo floty (kontener: /opt/jarvo/repo; repo: trzy katalogi wyżej)."""
-    for kandydat in (os.environ.get("JARVO_REPO", "/opt/jarvo/repo"), str(Path(__file__).resolve().parents[3])):
+    """`scripts/jarvo_link.py` z repo floty (JARVO_REPO albo repo trzy katalogi wyżej)."""
+    kandydaci = [os.environ["JARVO_REPO"]] if os.environ.get("JARVO_REPO") else []
+    kandydaci.append(str(Path(__file__).resolve().parents[3]))
+    for kandydat in kandydaci:
         p = Path(kandydat) / "scripts" / "jarvo_link.py"
         if p.is_file():
             return p

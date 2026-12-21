@@ -1,5 +1,5 @@
 """Lista agentów aplikacji Jarvo: flota z fleet.json wtyczki (generowany z fleet.yaml przez hqbuild) i, tylko przy
-`JARVO_E2E=1`, agenci testowi z /opt/data/jarvo/state/agenci.json (wpisy `"test": true`, profile `test-e2e-*`
+`JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`
 zakładane i sprzątane przez test E2E). Własni agenci właściciela (`agenci.json` bez `test`) przyjdą w etapie 8;
 do tego czasu takie wpisy są pomijane.
 
@@ -10,14 +10,26 @@ mtime. Czysty Python; testy: tests/test_agenci.py.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Callable
 
-_H = Path(os.environ.get("HERMES_HOME", "/opt/data"))
-HOME = _H.parent.parent if _H.parent.name == "profiles" else _H
+
+def _sciezki():
+    mod = sys.modules.get("jarvo_hq_sciezki")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_sciezki", Path(__file__).with_name("sciezki.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_sciezki"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+HOME = _sciezki().korzen_danych()
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 AGENCI_JSON = JARVO_DIR / "state" / "agenci.json"
 FLEET_JSON = Path(__file__).with_name("fleet.json")
@@ -51,7 +63,8 @@ def z_floty(dane: object) -> list[dict]:
             "emoji": a.get("emoji") or "", "rodzaj": a.get("kind") or "", "opis": a.get("description") or "",
             "opis_en": en.get("description") or "", "rola": a.get("rola") or "", "rola_en": en.get("rola") or "",
             "pokoj": a.get("room") or "", "model": a.get("model") or "", "autonomia": a.get("autonomy_max") or "",
-            "temat_tg": a.get("telegram_topic"), "wlasny": False, "test": False, "stan": "aktywny",
+            "marka": a.get("marka") or "", "wlasny": bool(a.get("wlasny")), "prywatny": bool(a.get("prywatny")),
+            "temat_tg": None, "test": False, "stan": "aktywny",
         })
     return out
 
@@ -81,15 +94,20 @@ def testowi(dane: object, zajete: set[str]) -> list[dict]:
 
 
 def rozmowcy_floty(lista: list[dict]) -> list[dict]:
-    """Rozmówcy z floty i nakładki (centrum §1): agent z niepustym `telegram_topic`. Koordynator (temat General)
-    stoi na miejscu 1, pozostali od 10 w kolejności floty; wpisy sesji mają własne `panel.kolejnosc`."""
+    """Rozmówcy z floty i nakładki: koordynator (`jarvo`), agenci właściciela (`wlasny`), agenci nakładki prywatnej
+    (`prywatny`) i agenci biznesowi (`marka`).
+    Koordynator stoi na miejscu 1, pozostali od 10 w kolejności floty."""
     out = []
-    for i, a in enumerate(x for x in lista if x.get("temat_tg") and not x.get("test")):
+    kandydaci = [x for x in lista if not x.get("test")
+                 and (x.get("name") == "jarvo" or x.get("rodzaj") == "orchestrator"
+                      or x.get("wlasny") or x.get("prywatny") or x.get("marka"))]
+    for i, a in enumerate(kandydaci):
+        jest_koord = a.get("name") == "jarvo" or a.get("rodzaj") == "orchestrator"
         out.append({"klucz": f"f:{a['name']}", "zrodlo": "flota", "zaplecze": "hermes", "profil": a["name"],
                     "nazwa": a["nazwa"], "nazwa_en": a.get("nazwa_en") or a["nazwa"],
                     "opis": a.get("rola") or a.get("opis") or "", "opis_en": a.get("rola_en") or a.get("opis_en") or "",
-                    "temat": a["temat_tg"], "pokoj": a.get("pokoj") or "",
-                    "kolejnosc": 1 if a["temat_tg"] == "general" else 10 + i, "potwierdzenia": False, "blad": ""})
+                    "temat": "", "pokoj": a.get("pokoj") or "",
+                    "kolejnosc": 1 if jest_koord else 10 + i, "potwierdzenia": False, "blad": ""})
     return out
 
 
@@ -167,6 +185,6 @@ class Agenci:
         return bool(a and a["test"] and self.e2e())
 
     def rozmowcy(self, wpisy_sesji: list[dict] | None = None) -> list[dict]:
-        """Rozmówcy panelu: flota z tematem Telegrama i wpisy sesji omp, posortowani po `kolejnosc` (D7)."""
+        """Rozmówcy panelu: koordynator, agenci prywatni i biznesowi oraz wpisy sesji omp, posortowani po `kolejnosc`."""
         lista = rozmowcy_floty(self.lista()) + rozmowcy_sesji(wpisy_sesji or [])
         return sorted(lista, key=lambda r: (r["kolejnosc"], r["klucz"]))

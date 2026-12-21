@@ -1,25 +1,11 @@
-#!/usr/bin/python3 -I
-"""Wejście Komputera Jarva (etap K2, docs/KOMPUTER.md §6): jedyna droga floty do sterownika ekranu.
+"""Wspólne klasy wejścia Komputera Jarva (docs/KOMPUTER.md §6), używane przez `komputer/wejscie_natywne.py`.
 
-Działa jako użytkownik pulpit (start.sh). Na gnieździe cua.sock każde połączenie to jedna sesja MCP: wejście
-uruchamia `cua-driver mcp` dopiero przy pierwszej wiadomości i przepuszcza rozmowę w obie strony, a po drodze:
-  - każde tools/call przechodzi przez zasady.ocen (narzędzia, płatności, logowanie, hasła, karty, kody, pauza);
-    odmowa wraca do agenta jako wynik narzędzia, sterownik jej nie dostaje,
-  - tools/list pokazuje tylko narzędzia dopuszczone, a initialize dopisuje zasady do instrukcji serwera,
-  - odpowiedzi tracą sekrety (klucze, tokeny, numery kart) w tekście i w drzewie dostępności,
-  - cel kliknięcia i pole z fokusem bierzemy z migawek sterownika i na żywo z AT-SPI (zdarzenia fokusu,
-    element w punkcie), nie z deklaracji agenta,
-  - działanie na element numerem z migawki idzie dalej dopiero po sprawdzeniu tego numeru w świeżej migawce okna
-    (sterownik szuka elementu po numerze w drzewie z chwili działania),
-  - ekran ma jedna sesja naraz: patrzeć na stronę (drzewo, zrzut, karty, czekanie na tekst) i ją zmieniać może tylko
-    ona (`zajete` przez ZAJETE_S s od jej ostatniego wywołania, z tym, kto ma ekran, kiedy się zwolni i miejscem
-    w kolejce: po zwolnieniu ekran dostaje najpierw sesja, która czeka najdłużej); sesje z tą samą grupą ekranu,
-    kartą kanbana i rozmową Hermesa (powiadomienie GRUPA od bramki: computer_use i narzędzie `komputer` jednej
-    rozmowy) liczą się jak jedna, a sesja, której inna zabrała ekran, najpierw patrzy od nowa.
-Na gnieździe ster.sock polecenia JSON: stan, pauza, wznow, dziennik. Pauzę włączy każdy, kto widzi gniazdo
-(flota, HQ), wznowić może tylko właściciel: proces pulpitu albo root w tym kontenerze (jarvo komputer wznow),
-sprawdzane po SO_PEERCRED, więc agent z terminalem we flocie nie zdejmie sobie pauzy. Dziennik
-~/.jarvo/dziennik.jsonl zapisuje każde wywołanie bez treści (narzędzie, decyzja, cel, liczba znaków).
+Zawiera:
+  - Dziennik wywołań (bez wpisywanych treści),
+  - Dostepnosc (AT-SPI na Linuksie),
+  - Ekran (pauza, limit działań, kolejka jednej sesji naraz),
+  - KontekstSesji (migawki okien, cele kliknięć i pól z fokusem, porównanie elementu w świeżej migawce),
+  - Sesja (protokół MCP, ocena przez zasady.ocen, ukrywanie sekretów, świeży element).
 """
 
 from __future__ import annotations
@@ -30,29 +16,24 @@ import os
 import re
 import signal
 import socket
-import struct
 import subprocess
 import sys
 import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import okna  # noqa: E402
 import zasady  # noqa: E402
 
-GNIAZDA = os.environ.get("KOMPUTER_GNIAZDA", "/run/jarvo-komputer")
-CUA = os.path.join(GNIAZDA, "cua.sock")
-STER = os.path.join(GNIAZDA, "ster.sock")
 STAN = os.path.expanduser("~/.jarvo")
 DZIENNIK = os.path.join(STAN, "dziennik.jsonl")
 PAUZA = os.path.join(STAN, "pauza")
-STEROWNIK = ["cua-driver", "mcp"]
 METODY = {"initialize", "notifications/initialized", "notifications/cancelled", "ping", "tools/list",
           "tools/call"}
 MAKS_ZADANIE = 1 << 20          # 1 MB na wiadomość od agenta (zrzuty idą w drugą stronę)
-MAKS_SESJE = 4
 LIMIT_DZIALAN = 120             # działań na minutę, ponad to odmowa (zapętlony agent)
 MAKS_DZIENNIK = 2 << 20
 ROLE_PRZYCISKOW = {"push button", "button"}
@@ -83,11 +64,6 @@ CZAS_MIGAWKI = 30               # s na świeżą migawkę (sterownik sam kończy
 GRUPA = "notifications/jarvo/grupa"
 WZOR_GRUPY = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 WZOR_KARTY = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-
-
-def wolno_wznowic(uid: int) -> bool:
-    """Wznowienie po pauzie: tylko właściciel (docker exec jako pulpit albo root), nie uid floty."""
-    return uid in (0, os.getuid())
 
 
 def log(*a: object) -> None:
@@ -761,12 +737,12 @@ class KontekstSesji:
 
 
 class Sesja:
-    """Jedno połączenie z cua.sock: agent ↔ wejście ↔ cua-driver mcp."""
+    """Baza sesji MCP Komputera: agent ↔ wejście ↔ sterownik (podklasa w wejscie_natywne.SesjaNatywna)."""
 
     licznik = 0
     DOSTEPNE = zasady.DOSTEPNE                      # narzędzia, które sesja pokazuje w tools/list i zapamiętuje
 
-    def __init__(self, gniazdo: socket.socket, wejscie: "Wejscie") -> None:
+    def __init__(self, gniazdo: socket.socket, wejscie: Any) -> None:
         Sesja.licznik += 1
         self.nr = Sesja.licznik
         self.gniazdo, self.wejscie = gniazdo, wejscie
@@ -811,17 +787,7 @@ class Sesja:
                 self._koniec.set()
 
     def do_sterownika(self, wiadomosc: dict) -> None:
-        if self.sterownik is None:
-            self.sterownik = subprocess.Popen(STEROWNIK, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                              stderr=None, env=self.wejscie.srodowisko, start_new_session=True)
-            self._czytnik = threading.Thread(target=self._od_sterownika, daemon=True, name=f"sterownik-{self.nr}")
-            self._czytnik.start()
-            log(f"sesja {self.nr}: sterownik pid {self.sterownik.pid}")
-        try:
-            self.sterownik.stdin.write((json.dumps(wiadomosc, ensure_ascii=False) + "\n").encode())
-            self.sterownik.stdin.flush()
-        except (OSError, ValueError):
-            self._koniec.set()
+        raise NotImplementedError("Sesja wymaga podklasy dostarczającej sterownik (wejscie_natywne.SesjaNatywna)")
 
     # --- agent → sterownik
     def obsluz(self) -> None:
@@ -1128,139 +1094,3 @@ class Sesja:
         except OSError:
             pass
         self.wejscie.koniec_sesji(self)
-
-
-class Wejscie:
-    def __init__(self) -> None:
-        self.dziennik = Dziennik()
-        self.ekran = Ekran(Dostepnosc())
-        self.sesje: set[Sesja] = set()
-        self._lock = threading.Lock()
-        self._koniec = threading.Event()
-        self.srodowisko = {k: v for k, v in os.environ.items()
-                           if k in ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TZ", "DISPLAY", "XAUTHORITY",
-                                    "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")}
-        self.srodowisko.update(CUA_DRIVER_RS_TELEMETRY_ENABLED="0", CUA_TELEMETRY_ENABLED="0", CUA_TELEMETRY="0",
-                               DO_NOT_TRACK="1", CUA_DRIVER_RS_UPDATE_CHECK="false", RUST_LOG="error")
-
-    def koniec_sesji(self, sesja: Sesja) -> None:
-        with self._lock:
-            if not any(s is not sesja and s.klucz_ekranu == sesja.klucz_ekranu for s in self.sesje):
-                self.ekran.zwolnij(sesja.klucz_ekranu)   # ostatnia sesja grupy: ekran wolny od razu
-            if sesja in self.sesje:
-                self.sesje.discard(sesja)
-                log(f"sesja {sesja.nr}: koniec")
-
-    def _gniazdo(self, sciezka: str) -> socket.socket:
-        try:
-            os.unlink(sciezka)
-        except FileNotFoundError:
-            pass
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        stara = os.umask(0o117)
-        try:
-            s.bind(sciezka)
-        finally:
-            os.umask(stara)
-        os.chmod(sciezka, 0o660)
-        s.listen(8)
-        return s
-
-    def sluchaj_cua(self, s: socket.socket) -> None:
-        while True:
-            klient, _ = s.accept()
-            if self._koniec.is_set():               # połączenie budzące z zamknij()
-                klient.close()
-                s.close()
-                return
-            with self._lock:
-                if len(self.sesje) >= MAKS_SESJE:
-                    klient.close()
-                    continue
-                sesja = Sesja(klient, self)
-                self.sesje.add(sesja)
-            threading.Thread(target=sesja.obsluz, daemon=True, name=f"sesja-{sesja.nr}").start()
-
-    def sluchaj_ster(self, s: socket.socket) -> None:
-        while True:
-            klient, _ = s.accept()
-            if self._koniec.is_set():               # połączenie budzące z zamknij()
-                klient.close()
-                s.close()
-                return
-            threading.Thread(target=self._sterowanie, args=(klient,), daemon=True).start()
-
-    def zamknij(self) -> None:
-        """Koniec nasłuchu na cua.sock i ster.sock (testy; w kontenerze wejście kończy się z procesem): pętla `accept`
-        każdego gniazda dostaje połączenie budzące, zamyka gniazdo i wychodzi. Sesje kończy `Sesja.zamknij`."""
-        self._koniec.set()
-        for sciezka in (CUA, STER):
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as k:
-                k.connect(sciezka)
-
-    def _sterowanie(self, klient: socket.socket) -> None:
-        klient.settimeout(5)
-        try:
-            dane = b""
-            while b"\n" not in dane and len(dane) < 4096:
-                k = klient.recv(4096)
-                if not k:
-                    break
-                dane += k
-            try:
-                polecenie = json.loads(dane.split(b"\n", 1)[0] or b"{}")
-            except json.JSONDecodeError:
-                polecenie = {}
-            co = polecenie.get("polecenie") if isinstance(polecenie, dict) else None
-            _, uid, _ = struct.unpack("3i", klient.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
-                                                               struct.calcsize("3i")))
-            if co == "wznow" and not wolno_wznowic(uid):
-                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "odmowa", "zasada": "wznow_z_floty",
-                                      "uid": uid})
-                klient.sendall((json.dumps({"ok": False, "wstrzymane": self.ekran.wstrzymane,
-                                            "blad": "wznowić może tylko właściciel: jarvo komputer wznow"},
-                                           ensure_ascii=False) + "\n").encode())
-                return
-            if co == "pauza":
-                # pauza od floty to prośba Jarva do właściciela (powód widać w stanie, nie w dzienniku);
-                # pauzy właściciela flota nie nadpisze swoją
-                kto = "wlasciciel" if wolno_wznowic(uid) else "flota"
-                if not (kto == "flota" and self.ekran.pauza and self.ekran.pauza["kto"] == "wlasciciel"):
-                    self.ekran.ustaw_pauze(True, polecenie.get("powod", ""), kto)
-                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "pauza", "kto": kto})
-            elif co == "wznow":
-                self.ekran.ustaw_pauze(False)
-                self.dziennik.zapisz({"narzedzie": "ster", "decyzja": "wznow"})
-            if co in {"stan", "pauza", "wznow"}:
-                odp = {"ok": True, "wstrzymane": self.ekran.wstrzymane, "sesje": len(self.sesje),
-                       "atspi": self.ekran.dostepnosc.dziala}
-                if self.ekran.pauza:
-                    odp["pauza"] = dict(self.ekran.pauza, opis=self.ekran.powod_pauzy)
-            elif co == "dziennik":
-                n = polecenie.get("n", 50)
-                n = n if isinstance(n, int) and 0 < n <= 200 else 50
-                odp = {"ok": True, "wpisy": list(self.dziennik.ostatnie)[-n:]}
-            else:
-                odp = {"ok": False, "blad": "polecenia: stan, pauza, wznow, dziennik"}
-            klient.sendall((json.dumps(odp, ensure_ascii=False) + "\n").encode())
-        except OSError:
-            pass
-        finally:
-            klient.close()
-
-    def start(self) -> None:
-        cua, ster = self._gniazdo(CUA), self._gniazdo(STER)
-        threading.Thread(target=self.sluchaj_ster, args=(ster,), daemon=True, name="ster").start()
-        log(f"gotowe: {CUA} i {STER}, AT-SPI {'tak' if self.ekran.dostepnosc.dziala else 'nie'}, "
-            f"pauza {'tak' if self.ekran.wstrzymane else 'nie'}")
-        self.sluchaj_cua(cua)
-
-
-def main() -> int:
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    Wejscie().start()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
