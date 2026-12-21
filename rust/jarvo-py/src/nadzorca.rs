@@ -205,11 +205,11 @@ fn modul_nadzorcy<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyModule>> {
     }
 }
 
-fn wywolaj_funkcje<'py>(
+fn wywolaj_funkcje<'py, A: pyo3::call::PyCallArgs<'py>>(
     py: Python<'py>,
     modul: &str,
     funkcja: &str,
-    args: impl IntoPyObject<'py>,
+    args: A,
 ) -> PyResult<Bound<'py, PyAny>> {
     py.import(modul)?.getattr(funkcja)?.call1(args)
 }
@@ -521,6 +521,7 @@ fn klasyfikuj_blad_procesu(py: Python<'_>, e: PyErr) -> rdzen::BladProcesu {
 }
 
 impl rdzen::Procesy for PySasiedzi {
+    #[allow(clippy::too_many_arguments)]
     fn uruchom(
         &self,
         argv: &[String],
@@ -1127,15 +1128,10 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
         }
         Python::attach(|py| {
             let socket_mod = py.import("socket").map_err(|e| py_do_bladpol(py, e))?;
-            let s = socket_mod
-                .getattr("socket")
-                .and_then(|f| {
-                    f.call1((
-                        socket_mod.getattr("AF_UNIX").map_err(|e| py_do_bladpol(py, e))?,
-                        socket_mod.getattr("SOCK_STREAM").map_err(|e| py_do_bladpol(py, e))?,
-                    ))
-                })
-                .map_err(|e| py_do_bladpol(py, e))?;
+            let af_unix = socket_mod.getattr("AF_UNIX").map_err(|e| py_do_bladpol(py, e))?;
+            let sock_stream = socket_mod.getattr("SOCK_STREAM").map_err(|e| py_do_bladpol(py, e))?;
+            let ctor = socket_mod.getattr("socket").map_err(|e| py_do_bladpol(py, e))?;
+            let s = ctor.call1((af_unix, sock_stream)).map_err(|e| py_do_bladpol(py, e))?;
             let koniec = Instant::now() + Duration::from_secs_f64(limit.max(0.05));
             s.call_method1("setblocking", (false,))
                 .map_err(|e| py_do_bladpol(py, e))?;
@@ -2608,12 +2604,10 @@ impl rdzen::KlientApi for KlientApiPy {
     fn stop(&self, czekaj: f64, powod: &str) -> Result<Value, Blad> {
         Python::attach(|py| {
             let kwargs = PyDict::new(py);
-            if let Err(e) = kwargs.set_item("czekaj", czekaj) {
-                return Err(self.z.blad_tekstu(py, e));
-            }
-            if let Err(e) = kwargs.set_item("powod", powod) {
-                return Err(self.z.blad_tekstu(py, e));
-            }
+            kwargs
+                .set_item("czekaj", czekaj)
+                .map_err(|e| self.z.blad_tekstu(py, e))?;
+            kwargs.set_item("powod", powod).map_err(|e| self.z.blad_tekstu(py, e))?;
             let args = PyTuple::empty(py);
             match self.obj.bind(py).call(args, Some(&kwargs)) {
                 Ok(v) => wartosc_z_py(py, &v, &self.z),
