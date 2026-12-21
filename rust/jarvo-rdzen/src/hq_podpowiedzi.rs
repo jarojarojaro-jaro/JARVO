@@ -891,7 +891,7 @@ impl Nawyki {
                             "INSERT INTO typy (typ, alfa, beta, ekspozycje, zmieniony_at) VALUES ('start', ?, ?, ?, ?) \
                              ON CONFLICT(typ) DO UPDATE SET alfa = excluded.alfa, beta = excluded.beta, \
                              ekspozycje = excluded.ekspozycje, zmieniony_at = excluded.zmieniony_at",
-                            params!["start", alfa, beta, eksp, teraz],
+                            params![alfa, beta, eksp, teraz],
                         )?;
                     }
                     Ok(nowa)
