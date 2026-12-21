@@ -68,12 +68,7 @@ pub trait Sasiad {
     /// `local_ai.ustawienie(u)`.
     fn ustawienie_local_ai(&mut self, u: &Uklad) -> Result<Value, Self::Blad>;
     /// `local_ai.model_zapasowy(u, d, lista)`.
-    fn model_zapasowy_local_ai(
-        &mut self,
-        u: &Uklad,
-        d: &Value,
-        lista: Option<&Value>,
-    ) -> Result<Value, Self::Blad>;
+    fn model_zapasowy_local_ai(&mut self, u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Self::Blad>;
     /// `local_ai.wpis(d, lista)`.
     fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Self::Blad>;
 }
@@ -155,7 +150,7 @@ fn napis(s: &str) -> Value {
 
 fn pole_prawdziwe(v: &Value, klucz: &str) -> bool {
     match v {
-        Value::Object(mapa) => mapa.get(klucz).is_some_and(|w| prawdziwa(w)),
+        Value::Object(mapa) => mapa.get(klucz).is_some_and(prawdziwa),
         _ => false,
     }
 }
@@ -184,11 +179,7 @@ fn yaml_skalar(v: &Value) -> String {
 
 /// `_yaml_klucz(k)` z Pythona: prosty klucz bez zmian, inaczej `json.dumps(k, ensure_ascii=False)`.
 fn yaml_klucz(k: &str) -> String {
-    if prosty_klucz(k) {
-        k.to_owned()
-    } else {
-        json_napis(k)
-    }
+    if prosty_klucz(k) { k.to_owned() } else { json_napis(k) }
 }
 
 /// `_yaml_linie(val, wciecie)` z Pythona.
@@ -278,10 +269,7 @@ pub fn wpis_local_ai<S: Sasiad>(sasiad: &mut S, d: &Value, lista: Option<&Value>
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "'{}' object does not support item assignment",
-                    typ_pythona(inne)
-                ),
+                format!("'{}' object does not support item assignment", typ_pythona(inne)),
             )
             .into());
         }
@@ -405,17 +393,10 @@ fn zapisz_jesli_inny(plik: &Path, tresc: &str, chron: bool) -> Result<bool, Blad
     Ok(true)
 }
 
-fn znajdz_linie<'a>(
-    tekst: &'a str,
-    prefiks: &str,
-    wymagaj_reszty: bool,
-) -> Option<(usize, usize, &'a str)> {
+fn znajdz_linie<'a>(tekst: &'a str, prefiks: &str, wymagaj_reszty: bool) -> Option<(usize, usize, &'a str)> {
     let mut start = 0;
     loop {
-        let koniec = tekst[start..]
-            .find('\n')
-            .map(|i| start + i)
-            .unwrap_or(tekst.len());
+        let koniec = tekst[start..].find('\n').map(|i| start + i).unwrap_or(tekst.len());
         let linia = &tekst[start..koniec];
         if let Some(reszta) = linia.strip_prefix(prefiks)
             && (!wymagaj_reszty || !reszta.is_empty())
@@ -448,12 +429,7 @@ fn zamien_pierwsza_linie(tekst: &str, prefiks: &str, nowa: &str) -> Option<Strin
 
 /// `_zapewnij_env(u, kat, d)`: własny `API_SERVER_KEY` w `.env` profilu i synchronizacja `LOCAL_AI_API_KEY` z
 /// `<dane>/.env`, gdy serwer lokalny wymaga klucza.
-fn zapewnij_env<S: Sasiad>(
-    sasiad: &mut S,
-    u: &Uklad,
-    kat: &Path,
-    d: &Value,
-) -> Result<bool, S::Blad> {
+fn zapewnij_env<S: Sasiad>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &Value) -> Result<bool, S::Blad> {
     let plik = zlacz(kat, ".env");
     let tekst = match czytaj_jesli_plik(&plik) {
         Ok(Some(t)) => t,
@@ -623,12 +599,7 @@ mod testy {
             Ok(self.ustawienie.clone())
         }
 
-        fn model_zapasowy_local_ai(
-            &mut self,
-            _u: &Uklad,
-            d: &Value,
-            lista: Option<&Value>,
-        ) -> Result<Value, Blad> {
+        fn model_zapasowy_local_ai(&mut self, _u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
             self.model_wywolania.push((d.clone(), lista.cloned()));
             Ok(self.model.clone())
         }
@@ -655,13 +626,7 @@ mod testy {
     fn katalog_profilu_lekkiego() {
         let k = Katalog::nowy();
         let u = uklad(k.sciezka());
-        assert_eq!(
-            katalog(&u),
-            k.sciezka()
-                .join("dane")
-                .join("profiles")
-                .join(PROFIL)
-        );
+        assert_eq!(katalog(&u), k.sciezka().join("dane").join("profiles").join(PROFIL));
     }
 
     #[test]
@@ -673,10 +638,7 @@ mod testy {
         assert_eq!(w["name"], json!("Local AI"));
         assert_eq!(w["base_url"], json!("http://127.0.0.1:18080/v1"));
         assert_eq!(w["enabled"], json!(true));
-        assert_eq!(
-            w["extra_body"]["max_tokens"],
-            json!(MAKS_TOKENOW_ODPOWIEDZI)
-        );
+        assert_eq!(w["extra_body"]["max_tokens"], json!(MAKS_TOKENOW_ODPOWIEDZI));
         assert_eq!(
             w["extra_body"]["chat_template_kwargs"],
             json!({"enable_thinking": false})
@@ -688,10 +650,7 @@ mod testy {
             .keys()
             .map(String::as_str)
             .collect();
-        assert_eq!(
-            klucze,
-            vec!["max_tokens", "chat_template_kwargs", "reasoning_budget"]
-        );
+        assert_eq!(klucze, vec!["max_tokens", "chat_template_kwargs", "reasoning_budget"]);
         assert_eq!(s.wpis_wywolania.len(), 1);
         assert_eq!(s.wpis_wywolania[0].0, d);
         assert_eq!(s.wpis_wywolania[0].1, Some(lista));
@@ -722,14 +681,8 @@ mod testy {
         let d = json!({"wlaczony": true, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1"});
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
         let cfg = konfig_dict(&mut s, &u, Some(&d), Some(&lista)).unwrap();
-        assert_eq!(
-            cfg["model"],
-            json!({"provider": "local-ai", "default": "qwen3-1-7b"})
-        );
-        assert_eq!(
-            cfg["providers"]["local-ai"]["extra_body"]["max_tokens"],
-            json!(1024)
-        );
+        assert_eq!(cfg["model"], json!({"provider": "local-ai", "default": "qwen3-1-7b"}));
+        assert_eq!(cfg["providers"]["local-ai"]["extra_body"]["max_tokens"], json!(1024));
         assert_eq!(cfg["platform_toolsets"]["api_server"], json!([]));
         assert_eq!(
             cfg["memory"],
@@ -750,17 +703,9 @@ mod testy {
         );
         assert_eq!(cfg["terminal"]["backend"], json!("local"));
         assert_eq!(cfg["terminal"]["cwd"], json!(as_posix(&katalog(&u))));
-        assert_eq!(
-            cfg["security"],
-            json!({"protected_instruction_files": false})
-        );
+        assert_eq!(cfg["security"], json!({"protected_instruction_files": false}));
         assert_eq!(cfg["updates"], json!({"check": false}));
-        let klucze: Vec<&str> = cfg
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
+        let klucze: Vec<&str> = cfg.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(
             klucze,
             vec![
@@ -900,15 +845,9 @@ mod testy {
         let w = slownik(vec![
             ("pusty_slownik", slownik(Vec::new())),
             ("pusta_lista", Value::Array(Vec::new())),
-            (
-                "lista",
-                Value::Array(vec![napis("x"), Value::Bool(true)]),
-            ),
+            ("lista", Value::Array(vec![napis("x"), Value::Bool(true)])),
             ("zagniezdzony", slownik(vec![("klucz", json!(1))])),
-            (
-                "lista_slownikow",
-                Value::Array(vec![slownik(vec![("a", json!(1))])]),
-            ),
+            ("lista_slownikow", Value::Array(vec![slownik(vec![("a", json!(1))])])),
         ]);
         assert_eq!(
             yaml_linie(&w, 0),
@@ -928,10 +867,7 @@ mod testy {
         assert_eq!(yaml_linie(&slownik(Vec::new()), 2), vec!["    {}"]);
         assert_eq!(yaml_linie(&json!([]), 1), vec!["  []"]);
         assert_eq!(yaml_linie(&napis("x"), 1), vec!["  \"x\""]);
-        assert_eq!(
-            yaml_linie(&json!([{}, []]), 0),
-            vec!["- \"{}\"", "- \"[]\""]
-        );
+        assert_eq!(yaml_linie(&json!([{}, []]), 0), vec!["- \"{}\"", "- \"[]\""]);
     }
 
     #[test]
@@ -948,10 +884,7 @@ mod testy {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                fs::metadata(&plik).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
+            assert_eq!(fs::metadata(&plik).unwrap().permissions().mode() & 0o777, 0o600);
         }
 
         let zly = k.sciezka().join("zly.txt");
@@ -988,29 +921,18 @@ mod testy {
         fs::create_dir_all(&u.dane).unwrap();
         let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true, "z_kluczem": true});
-        fs::write(
-            u.dane.join(".env"),
-            "LOCAL_AI_API_KEY=tajny-klucz-123456\n",
-        )
-        .unwrap();
+        fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=tajny-klucz-123456\n").unwrap();
         assert!(zapewnij_env(&mut s, &u, &kat, &d).unwrap());
         let env = fs::read_to_string(kat.join(".env")).unwrap();
         assert_eq!(
             env,
-            format!(
-                "API_SERVER_KEY={}\nLOCAL_AI_API_KEY=tajny-klucz-123456\n",
-                s.token
-            )
+            format!("API_SERVER_KEY={}\nLOCAL_AI_API_KEY=tajny-klucz-123456\n", s.token)
         );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                fs::metadata(kat.join(".env"))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(kat.join(".env")).unwrap().permissions().mode() & 0o777,
                 0o600
             );
         }
@@ -1050,11 +972,7 @@ mod testy {
         );
 
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=\n").unwrap();
-        fs::write(
-            kat.join(".env"),
-            "API_SERVER_KEY=abcdefghijklmnop\n",
-        )
-        .unwrap();
+        fs::write(kat.join(".env"), "API_SERVER_KEY=abcdefghijklmnop\n").unwrap();
         assert!(!zapewnij_env(&mut s, &u, &kat, &d).unwrap());
         assert!(
             !fs::read_to_string(kat.join(".env"))
@@ -1073,11 +991,7 @@ mod testy {
         let u = uklad(k.sciezka());
         fs::create_dir_all(u.dane.join("plugins").join("jarvo-styl")).unwrap();
         fs::create_dir_all(&u.stan).unwrap();
-        fs::write(
-            u.dane.join(".env"),
-            "LOCAL_AI_API_KEY=tajny-klucz-123456\n",
-        )
-        .unwrap();
+        fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=tajny-klucz-123456\n").unwrap();
         let mut s = SasiadTestowy::nowy();
         s.wpis = json!({
             "name": "Local AI",
@@ -1123,32 +1037,21 @@ mod testy {
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                fs::metadata(kat.join(".env"))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(kat.join(".env")).unwrap().permissions().mode() & 0o777,
                 0o600
             );
         }
         let link = kat.join("plugins").join(WTYCZKA_STYLU);
         let wtyczka = u.dane.join("plugins").join(WTYCZKA_STYLU);
         assert!(przenosne_rdzen::jest_dowiazaniem(&link));
-        assert_eq!(
-            fs::canonicalize(&link).unwrap(),
-            fs::canonicalize(&wtyczka).unwrap()
-        );
+        assert_eq!(fs::canonicalize(&link).unwrap(), fs::canonicalize(&wtyczka).unwrap());
 
         let tokeny_przed = s.tokeny;
         let w2 = zapewnij(&mut s, &u, Some(&d), Some(&lista)).unwrap();
         assert_eq!(w2["utworzony"], json!(false));
         assert_eq!(w2["zmieniony"], json!(false));
         assert_eq!(s.tokeny, tokeny_przed);
-        assert!(
-            fs::read_to_string(kat.join(".env"))
-                .unwrap()
-                .contains(&klucz1)
-        );
+        assert!(fs::read_to_string(kat.join(".env")).unwrap().contains(&klucz1));
 
         let cel_wiedza = u.dane.join("plugins").join("jarvo-wiedza");
         fs::create_dir_all(&cel_wiedza).unwrap();
@@ -1182,10 +1085,7 @@ mod testy {
         assert_eq!(w["zmieniony"], json!(true));
         assert!(!kat.join("plugins").exists());
         assert_eq!(fs::read_to_string(kat.join("SOUL.md")).unwrap(), SOUL);
-        assert_ne!(
-            fs::read_to_string(kat.join("config.yaml")).unwrap(),
-            "stara tresc\n"
-        );
+        assert_ne!(fs::read_to_string(kat.join("config.yaml")).unwrap(), "stara tresc\n");
         assert_eq!(s.model_wywolania[0].1, Some(json!({})));
         assert_eq!(s.wpis_wywolania[0].1, Some(json!({})));
     }
@@ -1202,8 +1102,8 @@ mod testy {
         let w = zapewnij(&mut s, &u, Some(&d), Some(&json!({}))).unwrap();
         assert_eq!(w["zmieniony"], json!(true));
         assert!(kat.join("plugins").join(WTYCZKA_STYLU).is_dir());
-        assert!(
-            !przenosne_rdzen::jest_dowiazaniem(&kat.join("plugins").join(WTYCZKA_STYLU))
-        );
+        assert!(!przenosne_rdzen::jest_dowiazaniem(
+            &kat.join("plugins").join(WTYCZKA_STYLU)
+        ));
     }
 }
