@@ -46,7 +46,14 @@ pub const ZNACZNIK: &str = ".jarvo-lock";
 /// Katalog cache npm narzędzi floty w `<root>/cache`.
 pub const CACHE_NPM: &str = "npm-floty";
 /// Paczki, które muszą być po `npm ci` (three: podgląd warsztatu 3D, cad.py; playwright-core: skrypty .cjs floty).
-pub const SPRAWDZ: [&str; 6] = ["hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp", "three"];
+pub const SPRAWDZ: [&str; 6] = [
+    "hyperframes",
+    "inspo-mcp",
+    "lighthouse",
+    "playwright-core",
+    "sharp",
+    "three",
+];
 /// Wzór błędów sieci przy `npm ci` (ten sam co `jarvo/hermes.py` SIEC_NPM).
 pub const WZOR_SIEC_NPM: &str = concat!(
     r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|",
@@ -185,8 +192,7 @@ pub fn prefix_npm(katalog: &Path, windows: bool) -> Result<bool, Blad> {
             fs::create_dir_all(&p).map_err(|e| Blad::systemu(e, &p))?;
             let cmd = CMD_GLOBALNY.replace("{program}", program);
             zmiana |= zapisz_jesli_inne(&zlacz(&p, &format!("{program}.cmd")), &cmd)?;
-            let skrypt =
-                format!("#!/bin/sh\nexec \"$(dirname \"$0\")/../node_modules/.bin/{program}\" \"$@\"\n");
+            let skrypt = format!("#!/bin/sh\nexec \"$(dirname \"$0\")/../node_modules/.bin/{program}\" \"$@\"\n");
             zmiana |= zapisz_jesli_inne(&zlacz(&p, program), &skrypt)?;
             continue;
         }
@@ -265,13 +271,7 @@ fn ustaw_w_mapie(mapa: &mut Map<String, Value>, klucz: &str, wartosc: impl Into<
 
 /// Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`, `stan` = katalog
 /// stanu instalacji.
-pub fn wpis(
-    katalog: &Path,
-    suma: &str,
-    bin_ffmpeg: &[PathBuf],
-    cache: Option<&Path>,
-    stan: Option<&Path>,
-) -> Value {
+pub fn wpis(katalog: &Path, suma: &str, bin_ffmpeg: &[PathBuf], cache: Option<&Path>, stan: Option<&Path>) -> Value {
     let katalog = system::pathlib(katalog.as_os_str());
     let nm = zlacz(&katalog, "node_modules");
     let mut env = Map::new();
@@ -285,10 +285,7 @@ pub fn wpis(
         ustaw_w_mapie(&mut env, "HYPERFRAMES_RENDER_DETACHED", "1");
     }
     let rozsz = if WINDOWS { ".exe" } else { "" };
-    let katalogi: Vec<PathBuf> = bin_ffmpeg
-        .iter()
-        .map(|k| system::pathlib(k.as_os_str()))
-        .collect();
+    let katalogi: Vec<PathBuf> = bin_ffmpeg.iter().map(|k| system::pathlib(k.as_os_str())).collect();
     for (program, zmienna) in [
         ("ffmpeg", "HYPERFRAMES_FFMPEG_PATH"),
         ("ffprobe", "HYPERFRAMES_FFPROBE_PATH"),
@@ -344,9 +341,7 @@ pub fn gotowy(katalog: &Path, suma: &str) -> Result<bool, Blad> {
         Err(e) => return Err(e),
     }
     let nm = zlacz(&katalog, "node_modules");
-    Ok(SPRAWDZ
-        .iter()
-        .all(|p| zlacz(&zlacz(&nm, p), "package.json").is_file()))
+    Ok(SPRAWDZ.iter().all(|p| zlacz(&zlacz(&nm, p), "package.json").is_file()))
 }
 
 fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
@@ -390,10 +385,7 @@ fn env_npm_pary(
         .find(|k| k.to_uppercase() == "PATH")
         .cloned()
         .unwrap_or_else(|| "PATH".to_owned());
-    let stare = env
-        .iter()
-        .find(|(k, _)| k == &klucz)
-        .map_or("", |(_, v)| v.as_str());
+    let stare = env.iter().find(|(k, _)| k == &klucz).map_or("", |(_, v)| v.as_str());
     let rodzic = rodzic_pathlib(&system::pathlib(npm.as_os_str()));
     let rodzic = tekst_sciezki(&rodzic);
     let sep = if WINDOWS { ';' } else { ':' };
@@ -405,12 +397,7 @@ fn env_npm_pary(
 
 /// npm bez konfiguracji właściciela (~/.npmrc i globalny npmrc zastępują puste pliki w `katalog`), bez pytania
 /// o nowszego npm, z cache Jarva; node obok npm na początku PATH (na POSIX npm to skrypt `#!/usr/bin/env node`).
-pub fn env_npm(
-    npm: &Path,
-    cache: &Path,
-    katalog: &Path,
-    baza: &[(String, String)],
-) -> Result<Value, Blad> {
+pub fn env_npm(npm: &Path, cache: &Path, katalog: &Path, baza: &[(String, String)]) -> Result<Value, Blad> {
     let pary = env_npm_pary(npm, cache, katalog, baza)?;
     let mut mapa = Map::new();
     for (k, v) in pary {
@@ -420,10 +407,7 @@ pub fn env_npm(
 }
 
 /// Sen przerywalny: błąd `przerwanie` wraca bez tłumaczenia, reszta jak `fundament::sen_z_przerwaniem`.
-fn sen_z_przerwaniem<E: From<Blad>>(
-    sekundy: f64,
-    przerwanie: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<(), E> {
+fn sen_z_przerwaniem<E: From<Blad>>(sekundy: f64, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E> {
     if sekundy < 0.0 {
         return Err(E::from(Blad::komunikat(
             Rodzaj::ZlaWartosc,
@@ -599,7 +583,10 @@ pub fn zainstaluj_z_przerwaniem<E: From<Blad>>(
                 .join("\n");
             return Err(E::from(Blad::komunikat(
                 Rodzaj::NodeFloty,
-                format!("npm ci w {} nie przeszedł (kod {ostatni_kod}):\n{ogon}", tekst_sciezki(&nowy)),
+                format!(
+                    "npm ci w {} nie przeszedł (kod {ostatni_kod}):\n{ogon}",
+                    tekst_sciezki(&nowy)
+                ),
             )));
         }
         let nm = zlacz(&nowy, "node_modules");
@@ -659,11 +646,9 @@ impl BladMain for Blad {
         match self {
             Blad::System { .. } => Some(self.to_string()),
             Blad::Komunikat { rodzaj, .. } => match rodzaj {
-                Rodzaj::NodeFloty
-                | Rodzaj::System
-                | Rodzaj::BrakPliku
-                | Rodzaj::PlikIstnieje
-                | Rodzaj::Zajety => Some(self.to_string()),
+                Rodzaj::NodeFloty | Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => {
+                    Some(self.to_string())
+                }
                 _ => None,
             },
             Blad::Utf8 { .. } | Blad::Json { .. } => None,
@@ -712,7 +697,11 @@ fn dopasuj_dluga(nazwa: &str) -> Option<&'static str> {
         return None;
     }
     let pasujace: Vec<&'static str> = OPCJE.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
-    if pasujace.len() == 1 { pasujace.into_iter().next() } else { None }
+    if pasujace.len() == 1 {
+        pasujace.into_iter().next()
+    } else {
+        None
+    }
 }
 
 fn jest_liczba_ujemna(s: &str) -> bool {
@@ -726,9 +715,7 @@ fn jest_liczba_ujemna(s: &str) -> bool {
         return true;
     }
     if let Some((przed, po)) = reszta.split_once('.') {
-        return przed.bytes().all(|b| b.is_ascii_digit())
-            && !po.is_empty()
-            && po.bytes().all(|b| b.is_ascii_digit());
+        return przed.bytes().all(|b| b.is_ascii_digit()) && !po.is_empty() && po.bytes().all(|b| b.is_ascii_digit());
     }
     false
 }
@@ -813,10 +800,7 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
         brak.push("--cache");
     }
     if !brak.is_empty() {
-        return WynikParsowania::Blad(format!(
-            "the following arguments are required: {}",
-            brak.join(", ")
-        ));
+        return WynikParsowania::Blad(format!("the following arguments are required: {}", brak.join(", ")));
     }
     if !ekstra.is_empty() {
         return WynikParsowania::Blad(format!("unrecognized arguments: {}", ekstra.join(" ")));
@@ -824,40 +808,172 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
     WynikParsowania::Argumenty(a)
 }
 
-fn linia_uzycia(prog: &str) -> String {
-    format!("usage: {prog} [-h] --npm NPM --cache CACHE [--stan STAN] [--ffmpeg FFMPEG] program")
+const AKCJE_POZYCYJNE: [(&str, &str); 1] = [("program", "katalog <program> instalacji Jarva")];
+const AKCJE_OPCYJNE: [(&str, &str); 5] = [
+    ("-h, --help", "show this help message and exit"),
+    ("--npm NPM", "npm z Node z manifestu (Windows: npm.cmd)"),
+    (
+        "--cache CACHE",
+        "cache Jarva (<root>/cache: paczki npm w npm-floty/, HyperFrames w hyperframes/ i hyperframes-cache/)",
+    ),
+    (
+        "--stan STAN",
+        "katalog stanu instalacji (ustawienia HyperFrames w hyperframes/)",
+    ),
+    (
+        "--ffmpeg FFMPEG",
+        "katalog bin z ffmpeg albo ffprobe z manifestu (HYPERFRAMES_FFMPEG_PATH, _FFPROBE_PATH)",
+    ),
+];
+
+fn szerokosc_pomocy() -> usize {
+    let kolumny = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|k| *k > 0)
+        .unwrap_or(80);
+    kolumny.saturating_sub(2)
 }
 
-fn wiersz_pomocy(lewa: &str, prawa: &str) -> String {
-    format!("  {lewa:<15}  {prawa}")
+fn zawin(tekst: &str, width: usize, pierwsze: &str, kolejne: &str) -> Vec<String> {
+    let mut linie = Vec::new();
+    let mut linia = String::new();
+    let mut indent = pierwsze;
+    for slowo in tekst.split_ascii_whitespace() {
+        let dlugosc = linia.chars().count();
+        let slowo_len = slowo.chars().count();
+        if linia.is_empty() {
+            linia.push_str(indent);
+            linia.push_str(slowo);
+        } else if dlugosc + 1 + slowo_len <= width {
+            linia.push(' ');
+            linia.push_str(slowo);
+        } else {
+            linie.push(std::mem::take(&mut linia));
+            indent = kolejne;
+            linia.push_str(indent);
+            linia.push_str(slowo);
+        }
+    }
+    if !linia.is_empty() {
+        linie.push(linia);
+    }
+    linie
 }
 
-fn tekst_pomocy(prog: &str) -> String {
-    [
-        linia_uzycia(prog),
-        String::new(),
-        OPIS.to_owned(),
-        String::new(),
-        "positional arguments:".to_owned(),
-        wiersz_pomocy("program", "katalog <program> instalacji Jarva"),
-        String::new(),
-        "options:".to_owned(),
-        wiersz_pomocy("-h, --help", "show this help message and exit"),
-        wiersz_pomocy("--npm NPM", "npm z Node z manifestu (Windows: npm.cmd)"),
-        wiersz_pomocy(
-            "--cache CACHE",
-            "cache Jarva (<root>/cache: paczki npm w npm-floty/, HyperFrames w hyperframes/ i hyperframes-cache/)",
-        ),
-        wiersz_pomocy(
-            "--stan STAN",
-            "katalog stanu instalacji (ustawienia HyperFrames w hyperframes/)",
-        ),
-        wiersz_pomocy(
-            "--ffmpeg FFMPEG",
-            "katalog bin z ffmpeg albo ffprobe z manifestu (HYPERFRAMES_FFMPEG_PATH, _FFPROBE_PATH)",
-        ),
-    ]
-    .join("\n")
+fn linie_uzycia(parts: &[&str], indent: &str, prefix: Option<&str>, width: usize) -> Vec<String> {
+    let mut linie = Vec::new();
+    let mut linia: Vec<&str> = Vec::new();
+    let indent_len = indent.chars().count();
+    let mut line_len = match prefix {
+        Some(p) => p.chars().count().saturating_sub(1),
+        None => indent_len.saturating_sub(1),
+    };
+    for &part in parts {
+        let part_len = part.chars().count();
+        if line_len + 1 + part_len > width && !linia.is_empty() {
+            linie.push(format!("{indent}{}", linia.join(" ")));
+            linia.clear();
+            line_len = indent_len.saturating_sub(1);
+        }
+        linia.push(part);
+        line_len += part_len + 1;
+    }
+    if !linia.is_empty() {
+        linie.push(format!("{indent}{}", linia.join(" ")));
+    }
+    if prefix.is_some()
+        && let Some(pierwsza) = linie.first_mut()
+    {
+        *pierwsza = pierwsza.chars().skip(indent_len).collect();
+    }
+    linie
+}
+
+fn formatuj_uzycie(prog: &str, width: usize) -> String {
+    let prefix = "usage: ";
+    let opt_parts = [
+        "[-h]",
+        "--npm NPM",
+        "--cache CACHE",
+        "[--stan STAN]",
+        "[--ffmpeg FFMPEG]",
+    ];
+    let pos_parts = ["program"];
+    let mut parts: Vec<&str> = opt_parts.to_vec();
+    parts.extend(pos_parts);
+    let pelne = format!("{prog} {}", parts.join(" "));
+    let prefix_len = prefix.chars().count();
+    if prefix_len + pelne.chars().count() <= width {
+        return format!("{prefix}{pelne}");
+    }
+    let prog_len = prog.chars().count();
+    let linie = if (prefix_len + prog_len) as f64 <= 0.75 * (width as f64) {
+        let indent = " ".repeat(prefix_len + prog_len + 1);
+        let mut pierwsze_parts: Vec<&str> = vec![prog];
+        pierwsze_parts.extend_from_slice(&opt_parts);
+        let mut linie = linie_uzycia(&pierwsze_parts, &indent, Some(prefix), width);
+        linie.extend(linie_uzycia(&pos_parts, &indent, None, width));
+        linie
+    } else {
+        let indent = " ".repeat(prefix_len);
+        let mut linie = linie_uzycia(&parts, &indent, None, width);
+        if linie.len() > 1 {
+            linie = linie_uzycia(&opt_parts, &indent, None, width);
+            linie.extend(linie_uzycia(&pos_parts, &indent, None, width));
+        }
+        linie.insert(0, prog.to_owned());
+        linie
+    };
+    let usage = linie.join("\n");
+    let usage = usage.strip_prefix(prog).unwrap_or(&usage);
+    format!("{prefix}{prog}{usage}")
+}
+
+fn linie_akcji(akcje: &[(&str, &str)], width: usize, action_max_length: usize) -> Vec<String> {
+    let max_help_position = std::cmp::min(24, width.saturating_sub(20).max(4));
+    let help_position = std::cmp::min(action_max_length + 2, max_help_position);
+    let help_width = width.saturating_sub(help_position).max(11);
+    let action_width = help_position.saturating_sub(4);
+    let mut wynik = Vec::new();
+    for (naglowek, pomoc) in akcje {
+        let dlugosc = naglowek.chars().count();
+        let linie = zawin(pomoc, help_width, "", "");
+        if dlugosc <= action_width {
+            let odstep = action_width - dlugosc + 2;
+            let pierwsza = linie.first().map_or("", String::as_str);
+            wynik.push(format!("  {naglowek}{}{pierwsza}", " ".repeat(odstep)));
+            for linia in linie.iter().skip(1) {
+                wynik.push(format!("{}{linia}", " ".repeat(help_position)));
+            }
+        } else {
+            wynik.push(format!("  {naglowek}"));
+            for linia in &linie {
+                wynik.push(format!("{}{linia}", " ".repeat(help_position)));
+            }
+        }
+    }
+    wynik
+}
+
+fn tekst_pomocy(prog: &str, width: usize) -> String {
+    let action_max_length = AKCJE_POZYCYJNE
+        .iter()
+        .chain(AKCJE_OPCYJNE.iter())
+        .map(|(h, _)| h.chars().count() + 2)
+        .max()
+        .unwrap_or(0);
+    let mut czesci = Vec::new();
+    czesci.push(formatuj_uzycie(prog, width));
+    czesci.push(String::new());
+    czesci.extend(zawin(OPIS, width, "", ""));
+    czesci.push(String::new());
+    czesci.push("positional arguments:".to_owned());
+    czesci.extend(linie_akcji(&AKCJE_POZYCYJNE, width, action_max_length));
+    czesci.push(String::new());
+    czesci.push("options:".to_owned());
+    czesci.extend(linie_akcji(&AKCJE_OPCYJNE, width, action_max_length));
+    czesci.join("\n")
 }
 
 /// `main`: `python -I node_floty.py <program> --npm <npm> --cache <root>/cache [--stan <stan>] [--ffmpeg <katalog>]`.
@@ -867,13 +983,14 @@ pub fn main<E: BladMain>(
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<WynikMain, E> {
+    let szerokosc = szerokosc_pomocy();
     let argumenty = match parsuj_argumenty(dane.argv) {
         WynikParsowania::Pomoc => {
-            wypisz(&tekst_pomocy(dane.prog), false)?;
+            wypisz(&tekst_pomocy(dane.prog, szerokosc), false)?;
             return Ok(WynikMain::SystemExit(0));
         }
         WynikParsowania::Blad(wiadomosc) => {
-            wypisz(&linia_uzycia(dane.prog), true)?;
+            wypisz(&formatuj_uzycie(dane.prog, szerokosc), true)?;
             wypisz(&format!("{}: error: {wiadomosc}", dane.prog), true)?;
             return Ok(WynikMain::SystemExit(2));
         }
@@ -926,7 +1043,7 @@ mod testy {
         let t = Katalog::nowy();
         let k = t.sciezka();
         fs::write(k.join("package-lock.json"), b"{\r\n  \"a\": 1\r\n}\r\n").unwrap();
-        assert_eq!(suma_locka(&k).unwrap(), sha256_hex(b"{\n  \"a\": 1\n}\n"));
+        assert_eq!(suma_locka(k).unwrap(), sha256_hex(b"{\n  \"a\": 1\n}\n"));
         let blad = suma_locka(&k.join("brak")).unwrap_err();
         assert!(matches!(blad, Blad::System { .. }));
         assert_eq!(
@@ -958,13 +1075,7 @@ mod testy {
         fs::write(ff.join(format!("ffprobe{rozsz}")), b"").unwrap();
         let cache = t.sciezka().join("cache");
         let stan = t.sciezka().join("stan");
-        let w = wpis(
-            &k,
-            "0123456789abcdef",
-            &[brak, ff.clone()],
-            Some(&cache),
-            Some(&stan),
-        );
+        let w = wpis(&k, "0123456789abcdef", &[brak, ff.clone()], Some(&cache), Some(&stan));
         let obiekt = w.as_object().unwrap();
         let klucze: Vec<&str> = obiekt.keys().map(String::as_str).collect();
         assert_eq!(klucze, ["wersja", "katalog", "bin", "env"]);
@@ -1067,10 +1178,7 @@ mod testy {
         assert_eq!(mapa["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"], Value::String("1".to_owned()));
         let sep = if WINDOWS { ';' } else { ':' };
         let rodzic = tekst_sciezki(&rodzic_pathlib(&system::pathlib(npm.as_os_str())));
-        assert_eq!(
-            mapa["Path"],
-            Value::String(format!("{rodzic}{sep}/stare"))
-        );
+        assert_eq!(mapa["Path"], Value::String(format!("{rodzic}{sep}/stare")));
         assert_eq!(fs::read(k.join(".npmrc-uzytkownika")).unwrap(), b"");
         assert_eq!(fs::read(k.join(".npmrc-globalny")).unwrap(), b"");
         let env2 = env_npm(&npm, &cache, &k, &[("A".to_owned(), "b".to_owned())]).unwrap();
@@ -1182,9 +1290,7 @@ mod testy {
             przerwa_npm_s: 0.0,
             baza_env: &[],
         };
-        let mut log = |_tekst: &str| -> Result<(), Blad> {
-            Err(Blad::komunikat(Rodzaj::NodeFloty, "przerwano log"))
-        };
+        let mut log = |_tekst: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::NodeFloty, "przerwano log")) };
         let mut przerwanie = || Ok(());
         let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie).unwrap_err();
         assert_eq!(blad.to_string(), "przerwano log");
@@ -1259,6 +1365,38 @@ mod testy {
         };
         let mut przerwanie = || Ok(());
         main(&dane, &mut wypisz, &mut log, &mut przerwanie)
+    }
+
+    #[test]
+    fn pomoc_i_uzycie_jak_argparse() {
+        let oczekiwane_uzycie = "usage: node_floty.py [-h] --npm NPM --cache CACHE [--stan STAN]\n                     [--ffmpeg FFMPEG]\n                     program";
+        assert_eq!(formatuj_uzycie("node_floty.py", 78), oczekiwane_uzycie);
+        let pomoc = tekst_pomocy("node_floty.py", 78);
+        let linie: Vec<&str> = pomoc.lines().collect();
+        assert_eq!(
+            linie,
+            [
+                "usage: node_floty.py [-h] --npm NPM --cache CACHE [--stan STAN]",
+                "                     [--ffmpeg FFMPEG]",
+                "                     program",
+                "",
+                "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node →",
+                "`<program>/node-floty/<skrót locka>`.",
+                "",
+                "positional arguments:",
+                "  program          katalog <program> instalacji Jarva",
+                "",
+                "options:",
+                "  -h, --help       show this help message and exit",
+                "  --npm NPM        npm z Node z manifestu (Windows: npm.cmd)",
+                "  --cache CACHE    cache Jarva (<root>/cache: paczki npm w npm-floty/,",
+                "                   HyperFrames w hyperframes/ i hyperframes-cache/)",
+                "  --stan STAN      katalog stanu instalacji (ustawienia HyperFrames w",
+                "                   hyperframes/)",
+                "  --ffmpeg FFMPEG  katalog bin z ffmpeg albo ffprobe z manifestu",
+                "                   (HYPERFRAMES_FFMPEG_PATH, _FFPROBE_PATH)",
+            ]
+        );
     }
 
     #[test]

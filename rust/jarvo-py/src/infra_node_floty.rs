@@ -10,9 +10,7 @@ use pyo3::exceptions::{PyOSError, PyRuntimeError, PySystemExit};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyModule, PyTuple};
 
-use crate::wspolne::{
-    BladWywolania, py_wynik, prawdziwa_sciezka, sciezka_py, sciezka_z, z_json,
-};
+use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → \
                         `<program>/node-floty/<skrót locka>`; logika w jarvo-rdzen \
@@ -29,11 +27,7 @@ impl rdzen::BladMain for BladWywolania {
     fn blad_do_wypisania(&self) -> Option<String> {
         Python::attach(|py| {
             if self.0.is_instance_of::<BladNodeFloty>(py) || self.0.is_instance_of::<PyOSError>(py) {
-                self.0
-                    .value(py)
-                    .str()
-                    .ok()
-                    .map(|s| s.to_string_lossy().into_owned())
+                self.0.value(py).str().ok().map(|s| s.to_string_lossy().into_owned())
             } else {
                 None
             }
@@ -110,11 +104,7 @@ fn suma_locka(py: Python<'_>, katalog: Option<&Bound<'_, PyAny>>) -> PyResult<St
 
 /// `<program>/node-floty/<12 znaków sumy locka>`.
 #[pyfunction]
-fn katalog_wersji<'py>(
-    py: Python<'py>,
-    program: &Bound<'py, PyAny>,
-    suma: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn katalog_wersji<'py>(py: Python<'py>, program: &Bound<'py, PyAny>, suma: &str) -> PyResult<Bound<'py, PyAny>> {
     let program = sciezka_z(program)?;
     sciezka_py(py, &rdzen::katalog_wersji(&program, suma))
 }
@@ -149,13 +139,7 @@ fn wpis<'py>(
     let bin_ffmpeg = sciezki_z_iterowalnego(bin_ffmpeg.bind(py))?;
     let cache = prawdziwa_sciezka(cache)?;
     let stan = prawdziwa_sciezka(stan)?;
-    let wynik = rdzen::wpis(
-        &katalog,
-        suma,
-        &bin_ffmpeg,
-        cache.as_deref(),
-        stan.as_deref(),
-    );
+    let wynik = rdzen::wpis(&katalog, suma, &bin_ffmpeg, cache.as_deref(), stan.as_deref());
     z_json(py, &wynik)
 }
 
@@ -221,9 +205,8 @@ fn zainstaluj<'py>(
     };
     let log_obj = log.clone_ref(py);
     let wynik = py.detach(|| {
-        let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
-            Python::attach(|py| wywolaj_log_py(log_obj.bind(py), tekst))
-        };
+        let mut log_cb =
+            |tekst: &str| -> Result<(), BladWywolania> { Python::attach(|py| wywolaj_log_py(log_obj.bind(py), tekst)) };
         let mut przerwanie = || Python::attach(|py| py.check_signals().map_err(BladWywolania));
         rdzen::zainstaluj_z_przerwaniem(&dane, &mut log_cb, &mut przerwanie)
     });
@@ -288,29 +271,21 @@ fn main<'py>(
         Python::attach(|py| {
             if blad {
                 let kwargs = PyDict::new(py);
-                kwargs
-                    .set_item("file", stderr_w.bind(py))
-                    .map_err(BladWywolania)?;
+                kwargs.set_item("file", stderr_w.bind(py)).map_err(BladWywolania)?;
                 print_w
                     .bind(py)
                     .call((tekst,), Some(&kwargs))
                     .map(|_| ())
                     .map_err(BladWywolania)
             } else {
-                print_w
-                    .bind(py)
-                    .call1((tekst,))
-                    .map(|_| ())
-                    .map_err(BladWywolania)
+                print_w.bind(py).call1((tekst,)).map(|_| ()).map_err(BladWywolania)
             }
         })
     };
     let mut log = move |tekst: &str| -> Result<(), BladWywolania> {
         Python::attach(|py| {
             let kwargs = PyDict::new(py);
-            kwargs
-                .set_item("file", stderr_l.bind(py))
-                .map_err(BladWywolania)?;
+            kwargs.set_item("file", stderr_l.bind(py)).map_err(BladWywolania)?;
             print_l
                 .bind(py)
                 .call((tekst,), Some(&kwargs))
