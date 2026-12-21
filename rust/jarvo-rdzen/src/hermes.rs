@@ -1296,9 +1296,7 @@ pub fn wywolaj<E: BladOperacji>(
                     Ok(false) => {
                         zakoncz_grupe(pid);
                         let koniec = Instant::now() + CZAS_WATKOW;
-                        if let Err(e) = czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen) {
-                            return Err(e);
-                        }
+                        czekaj_na_czytniki(&mut czytniki, koniec, &mut *przerwanie, &mut *sen)?;
                     }
                     Err(e) => {
                         zakoncz_grupe(pid);
@@ -1895,13 +1893,8 @@ pub fn pm<E: BladOperacji>(
     };
     let wynik = op.strumien(&argv, checkout, env, log, None);
     let sprzatanie = zamki_pnpm_usun(&nowe, &mut *przerwanie);
-    let (kod, ogon) = match wynik {
-        Ok(w) => {
-            sprzatanie?;
-            w
-        }
-        Err(e) => return Err(e),
-    };
+    let (kod, ogon) = wynik?;
+    sprzatanie?;
     if kod != 0 {
         return Err(E::from(blad_hermes(format!(
             "Hermes: `{opis}` nie przeszedł (kod {kod}). Menedżer Hermesa sprawdza sumy z pm/lock.json i uv.lock i niczego nie instaluje w zastępstwie. Ostatnie linie:\n{}",
@@ -2802,10 +2795,8 @@ pub fn web_dist<E: BladOperacji>(
             Ok(())
         })();
         let sprzatanie = zamki_pnpm_usun(&nowe, &mut *przerwanie);
-        match wynik_budowy {
-            Ok(()) => sprzatanie?,
-            Err(e) => return Err(e),
-        }
+        wynik_budowy?;
+        sprzatanie?;
         drop(_blokada);
         Ok(None)
     })()?;
