@@ -1,7 +1,8 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_podagenci_omp`: podagenci sesji omp (jarvo-rdzen `hq_podagenci_omp`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use jarvo_rdzen::hq_podagenci_omp as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyTypeError};
@@ -10,6 +11,10 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyList, PySet, PyString, PyTuple};
 
 use crate::wspolne::{sciezka_py, sciezka_z, wyjatek};
+
+fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub const OPIS: &str = "Podagenci sesji omp rozmówców (Operator, Kernel) na żywo w panelu (docs/HQ.md „Podagenci omp”); \
                         logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_podagenci_omp.rs).";
@@ -237,7 +242,7 @@ fn getattr_domyslnie<'py>(
 
 #[pyclass(module = "jarvo.jarvo_rdzen.hq_podagenci_omp", name = "Podagent")]
 struct PodagentPy {
-    rdzen: rdzen::Podagent,
+    rdzen: rdzen::WspolnyPodagent,
 }
 
 #[pymethods]
@@ -245,160 +250,162 @@ impl PodagentPy {
     #[new]
     fn new(nazwa: String, sciezka: String) -> Self {
         PodagentPy {
-            rdzen: rdzen::Podagent::nowy(nazwa, sciezka),
+            rdzen: Arc::new(Mutex::new(rdzen::Podagent::nowy(nazwa, sciezka))),
         }
     }
 
     #[getter]
     fn nazwa(&self) -> String {
-        self.rdzen.nazwa.clone()
+        zablokuj(&self.rdzen).nazwa.clone()
     }
 
     #[setter]
     fn set_nazwa(&mut self, wartosc: String) {
-        self.rdzen.nazwa = wartosc;
+        zablokuj(&self.rdzen).nazwa = wartosc;
     }
 
     #[getter]
     fn sciezka(&self) -> String {
-        self.rdzen.sciezka.clone()
+        zablokuj(&self.rdzen).sciezka.clone()
     }
 
     #[setter]
     fn set_sciezka(&mut self, wartosc: String) {
-        self.rdzen.sciezka = wartosc;
+        zablokuj(&self.rdzen).sciezka = wartosc;
     }
 
     #[getter]
     fn syg<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        syg_do_py(py, self.rdzen.syg)
+        let syg = zablokuj(&self.rdzen).syg;
+        syg_do_py(py, syg)
     }
 
     #[setter]
     fn set_syg(&mut self, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.rdzen.syg = syg_z_py(wartosc)?;
+        let syg = syg_z_py(wartosc)?;
+        zablokuj(&self.rdzen).syg = syg;
         Ok(())
     }
 
     #[getter]
     fn bajt(&self) -> i64 {
-        self.rdzen.bajt
+        zablokuj(&self.rdzen).bajt
     }
 
     #[setter]
     fn set_bajt(&mut self, wartosc: i64) {
-        self.rdzen.bajt = wartosc;
+        zablokuj(&self.rdzen).bajt = wartosc;
     }
 
     #[getter]
     fn stan(&self) -> Option<String> {
-        self.rdzen.stan.clone()
+        zablokuj(&self.rdzen).stan.clone()
     }
 
     #[setter]
     fn set_stan(&mut self, wartosc: Option<String>) {
-        self.rdzen.stan = wartosc;
+        zablokuj(&self.rdzen).stan = wartosc;
     }
 
     #[getter]
     fn faza(&self) -> String {
-        self.rdzen.faza.clone()
+        zablokuj(&self.rdzen).faza.clone()
     }
 
     #[setter]
     fn set_faza(&mut self, wartosc: String) {
-        self.rdzen.faza = wartosc;
+        zablokuj(&self.rdzen).faza = wartosc;
     }
 
     #[getter]
     fn narzedzie(&self) -> String {
-        self.rdzen.narzedzie.clone()
+        zablokuj(&self.rdzen).narzedzie.clone()
     }
 
     #[setter]
     fn set_narzedzie(&mut self, wartosc: String) {
-        self.rdzen.narzedzie = wartosc;
+        zablokuj(&self.rdzen).narzedzie = wartosc;
     }
 
     #[getter]
     fn od(&self) -> Option<f64> {
-        self.rdzen.od
+        zablokuj(&self.rdzen).od
     }
 
     #[setter]
     fn set_od(&mut self, wartosc: Option<f64>) {
-        self.rdzen.od = wartosc;
+        zablokuj(&self.rdzen).od = wartosc;
     }
 
     #[getter]
     fn koniec(&self) -> Option<f64> {
-        self.rdzen.koniec
+        zablokuj(&self.rdzen).koniec
     }
 
     #[setter]
     fn set_koniec(&mut self, wartosc: Option<f64>) {
-        self.rdzen.koniec = wartosc;
+        zablokuj(&self.rdzen).koniec = wartosc;
     }
 
     #[getter]
     fn ruch(&self) -> f64 {
-        self.rdzen.ruch
+        zablokuj(&self.rdzen).ruch
     }
 
     #[setter]
     fn set_ruch(&mut self, wartosc: f64) {
-        self.rdzen.ruch = wartosc;
+        zablokuj(&self.rdzen).ruch = wartosc;
     }
 
     #[getter]
     fn glowa(&self) -> bool {
-        self.rdzen.glowa
+        zablokuj(&self.rdzen).glowa
     }
 
     #[setter]
     fn set_glowa(&mut self, wartosc: bool) {
-        self.rdzen.glowa = wartosc;
+        zablokuj(&self.rdzen).glowa = wartosc;
     }
 
     #[getter]
     fn zauwazony(&self) -> f64 {
-        self.rdzen.zauwazony
+        zablokuj(&self.rdzen).zauwazony
     }
 
     #[setter]
     fn set_zauwazony(&mut self, wartosc: f64) {
-        self.rdzen.zauwazony = wartosc;
+        zablokuj(&self.rdzen).zauwazony = wartosc;
     }
 
     #[getter]
     fn model(&self) -> String {
-        self.rdzen.model.clone()
+        zablokuj(&self.rdzen).model.clone()
     }
 
     #[setter]
     fn set_model(&mut self, wartosc: String) {
-        self.rdzen.model = wartosc;
+        zablokuj(&self.rdzen).model = wartosc;
     }
 
     #[getter]
     fn poziom(&self) -> String {
-        self.rdzen.poziom.clone()
+        zablokuj(&self.rdzen).poziom.clone()
     }
 
     #[setter]
     fn set_poziom(&mut self, wartosc: String) {
-        self.rdzen.poziom = wartosc;
+        zablokuj(&self.rdzen).poziom = wartosc;
     }
 
     fn linia(&mut self, ln: &Bound<'_, PyAny>, ruch: f64) -> PyResult<()> {
         let dane = bajty_argumentu(ln)?;
-        self.rdzen.linia(&dane, ruch);
+        zablokuj(&self.rdzen).linia(&dane, ruch);
         Ok(())
     }
 
     fn ustaw_model(&mut self, ln: &Bound<'_, PyAny>) -> PyResult<()> {
         let dane = bajty_argumentu(ln)?;
-        self.rdzen.ustaw_model(&dane);
+        zablokuj(&self.rdzen).ustaw_model(&dane);
         Ok(())
     }
 
@@ -408,7 +415,7 @@ impl PodagentPy {
             Some(n) if !n.is_none() => Some(n.str()?.to_string_lossy().into_owned()),
             _ => None,
         };
-        self.rdzen.pracuje(faza, narzedzie);
+        zablokuj(&self.rdzen).pracuje(faza, narzedzie);
         Ok(())
     }
 
@@ -417,18 +424,31 @@ impl PodagentPy {
             Some(k) if !k.is_none() => Some(k.extract::<f64>()?),
             _ => None,
         };
-        self.rdzen.koniec(stan, kiedy);
+        zablokuj(&self.rdzen).koniec(stan, kiedy);
         Ok(())
     }
 
     fn widok<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        wartosc_do_py(py, &self.rdzen.widok().do_wartosci())
+        let widok = zablokuj(&self.rdzen).widok();
+        wartosc_do_py(py, &widok.do_wartosci())
     }
+}
+
+fn inicjuj_libc(py: Python<'_>) -> PyResult<()> {
+    let typ = py.get_type::<InotifyPy>();
+    if typ.getattr("_libc")?.is_none() {
+        let ctypes = py.import("ctypes")?;
+        let nazwane = PyDict::new(py);
+        nazwane.set_item("use_errno", true)?;
+        let libc = ctypes.getattr("CDLL")?.call((py.None(),), Some(&nazwane))?;
+        typ.setattr("_libc", libc)?;
+    }
+    Ok(())
 }
 
 #[pyclass(module = "jarvo.jarvo_rdzen.hq_podagenci_omp", name = "_Inotify")]
 struct InotifyPy {
-    rdzen: Option<rdzen::Inotify>,
+    rdzen: rdzen::WspolnyInotify,
 }
 
 #[pymethods]
@@ -454,21 +474,26 @@ impl InotifyPy {
 
     #[new]
     fn new(py: Python<'_>, katalog: &Bound<'_, PyAny>) -> PyResult<Self> {
+        inicjuj_libc(py)?;
         let katalog = katalog.str()?.to_string_lossy().into_owned();
         let inotify = rdzen::Inotify::nowy(&katalog).map_err(|b| wyjatek(py, b))?;
-        Ok(InotifyPy { rdzen: Some(inotify) })
+        Ok(InotifyPy {
+            rdzen: Arc::new(Mutex::new(inotify)),
+        })
     }
 
     #[getter]
     fn fd(&self) -> i32 {
-        self.rdzen.as_ref().map_or(-1, |i| i.fd())
+        zablokuj(&self.rdzen).fd()
+    }
+
+    #[setter]
+    fn set_fd(&mut self, wartosc: i32) {
+        zablokuj(&self.rdzen).fd = wartosc;
     }
 
     fn czytaj<'py>(&mut self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let (zm, nowe, usun, tryb) = match self.rdzen.as_mut() {
-            Some(i) => i.czytaj(),
-            None => (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), "koniec".to_string()),
-        };
+        let (zm, nowe, usun, tryb) = zablokuj(&self.rdzen).czytaj();
         let zbior = |items: &BTreeSet<String>| -> PyResult<Bound<'py, PySet>> {
             PySet::new(py, items.iter().map(|s| s.as_str()))
         };
@@ -482,15 +507,122 @@ impl InotifyPy {
     }
 
     fn zamknij(&mut self) {
-        if let Some(mut i) = self.rdzen.take() {
-            i.zamknij();
-        }
+        zablokuj(&self.rdzen).zamknij();
     }
 }
 
 #[pyclass(module = "jarvo.jarvo_rdzen.hq_podagenci_omp", name = "Katalog")]
 struct KatalogPy {
-    rdzen: rdzen::Katalog,
+    rdzen: rdzen::WspolnyKatalog,
+    podagenci_py: Py<PyDict>,
+    gorace_py: Py<PyDict>,
+    wrappery_podagentow: HashMap<String, (usize, Py<PodagentPy>)>,
+    wrappery_goracych: HashMap<String, (usize, Py<PodagentPy>)>,
+    in_py: Option<Py<InotifyPy>>,
+    lista_obj: Option<Py<PyList>>,
+    lista_snapshot: Vec<rdzen::Widok>,
+}
+
+impl KatalogPy {
+    fn z_rdzeniem(py: Python<'_>, rdzen: rdzen::WspolnyKatalog) -> Self {
+        KatalogPy {
+            rdzen,
+            podagenci_py: PyDict::new(py).unbind(),
+            gorace_py: PyDict::new(py).unbind(),
+            wrappery_podagentow: HashMap::new(),
+            wrappery_goracych: HashMap::new(),
+            in_py: None,
+            lista_obj: None,
+            lista_snapshot: Vec::new(),
+        }
+    }
+
+    fn zsynchronizuj_podagentow(&mut self, py: Python<'_>) -> PyResult<()> {
+        let (podagenci, gorace) = {
+            let k = zablokuj(&self.rdzen);
+            (k.podagenci.clone(), k.gorace.clone())
+        };
+        let dict_p = self.podagenci_py.bind(py);
+        let mut nowe_p = HashMap::new();
+        for (nazwa, arc) in podagenci {
+            let ptr = Arc::as_ptr(&arc) as usize;
+            let obiekt = match self.wrappery_podagentow.get(&nazwa) {
+                Some((p, o)) if *p == ptr => o.clone_ref(py),
+                _ => Py::new(py, PodagentPy { rdzen: arc })?,
+            };
+            dict_p.set_item(&nazwa, &obiekt)?;
+            nowe_p.insert(nazwa, (ptr, obiekt));
+        }
+        for nazwa in self.wrappery_podagentow.keys() {
+            if !nowe_p.contains_key(nazwa) {
+                let _ = dict_p.del_item(nazwa);
+            }
+        }
+        self.wrappery_podagentow = nowe_p;
+        let dict_g = self.gorace_py.bind(py);
+        let mut nowe_g = HashMap::new();
+        for (nazwa, arc) in gorace {
+            let ptr = Arc::as_ptr(&arc) as usize;
+            let obiekt = if let Some((p, o)) = self.wrappery_podagentow.get(&nazwa)
+                && *p == ptr
+            {
+                o.clone_ref(py)
+            } else if let Some((p, o)) = self.wrappery_goracych.get(&nazwa)
+                && *p == ptr
+            {
+                o.clone_ref(py)
+            } else {
+                Py::new(py, PodagentPy { rdzen: arc })?
+            };
+            dict_g.set_item(&nazwa, &obiekt)?;
+            nowe_g.insert(nazwa, (ptr, obiekt));
+        }
+        for nazwa in self.wrappery_goracych.keys() {
+            if !nowe_g.contains_key(nazwa) {
+                let _ = dict_g.del_item(nazwa);
+            }
+        }
+        self.wrappery_goracych = nowe_g;
+        Ok(())
+    }
+
+    fn zsynchronizuj_liste(&mut self, py: Python<'_>) -> PyResult<()> {
+        let widoki = zablokuj(&self.rdzen).lista.clone();
+        if self.lista_obj.is_none() || self.lista_snapshot != widoki {
+            let lista = PyList::empty(py);
+            for w in &widoki {
+                lista.append(wartosc_do_py(py, &w.do_wartosci())?)?;
+            }
+            self.lista_obj = Some(lista.unbind());
+            self.lista_snapshot = widoki;
+        }
+        Ok(())
+    }
+
+    fn lista_obiekt(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_liste(py)?;
+        let lista = self.lista_obj.as_ref().map(|l| l.clone_ref(py).into_any());
+        Ok(lista.unwrap_or_else(|| PyList::empty(py).into_any().unbind()))
+    }
+}
+
+fn podagent_arc_z_py(obiekt: &Bound<'_, PyAny>) -> PyResult<rdzen::WspolnyPodagent> {
+    let p = obiekt
+        .cast::<PodagentPy>()
+        .map_err(|_| PyTypeError::new_err("oczekiwano Podagent"))?;
+    let arc = p.borrow().rdzen.clone();
+    Ok(arc)
+}
+
+fn zbior_stringow(obiekt: &Bound<'_, PyAny>) -> PyResult<BTreeSet<String>> {
+    let mut zbior = BTreeSet::new();
+    for element in obiekt.try_iter()? {
+        let element = element?;
+        if let Ok(s) = element.extract::<String>() {
+            zbior.insert(s);
+        }
+    }
+    Ok(zbior)
 }
 
 #[pymethods]
@@ -502,124 +634,200 @@ impl KatalogPy {
         let proc_path = proc_path_z(py, proc.bind(py))?;
         let inotify = inotify.bind(py).is_truthy()?;
         let linux = sys_linux(py)?;
-        Ok(KatalogPy {
-            rdzen: rdzen::Katalog::nowy(katalog, proc_path, inotify, linux),
-        })
+        Ok(KatalogPy::z_rdzeniem(
+            py,
+            Arc::new(Mutex::new(rdzen::Katalog::nowy(katalog, proc_path, inotify, linux))),
+        ))
     }
 
     #[getter]
     fn katalog(&self) -> String {
-        self.rdzen.katalog.clone()
+        zablokuj(&self.rdzen).katalog.clone()
+    }
+
+    #[setter]
+    fn set_katalog(&mut self, wartosc: String) {
+        zablokuj(&self.rdzen).katalog = wartosc;
     }
 
     #[getter]
     fn proc<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        match &self.rdzen.proc {
+        let k = zablokuj(&self.rdzen);
+        match &k.proc {
             Some(p) => sciezka_py(py, p),
             None => Ok(py.None().into_bound(py)),
         }
     }
 
+    #[setter]
+    fn set_proc(&mut self, py: Python<'_>, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
+        let proc_path = proc_path_z(py, wartosc)?;
+        zablokuj(&self.rdzen).proc = proc_path;
+        Ok(())
+    }
+
     #[getter]
     fn tryb(&self) -> &'static str {
-        self.rdzen.tryb()
+        zablokuj(&self.rdzen).tryb()
     }
 
     #[getter]
     fn _inotify(&self) -> bool {
-        self.rdzen.inotify
+        zablokuj(&self.rdzen).inotify
+    }
+
+    #[setter]
+    fn set_inotify(&mut self, wartosc: bool) {
+        zablokuj(&self.rdzen).inotify = wartosc;
     }
 
     #[getter]
-    fn _in(&self, py: Python<'_>) -> PyResult<Option<Py<InotifyPy>>> {
-        let Some(inotify) = &self.rdzen.in_ else {
+    fn _in(&mut self, py: Python<'_>) -> PyResult<Option<Py<InotifyPy>>> {
+        let in_arc = zablokuj(&self.rdzen).in_.clone();
+        let Some(arc) = in_arc else {
+            self.in_py = None;
             return Ok(None);
         };
-        let Some(kopia) = inotify.duplikuj() else {
-            return Ok(None);
-        };
-        Ok(Some(Py::new(py, InotifyPy { rdzen: Some(kopia) })?))
+        if let Some(obiekt) = &self.in_py {
+            let same = {
+                let b = obiekt.bind(py).borrow();
+                Arc::ptr_eq(&b.rdzen, &arc)
+            };
+            if same {
+                return Ok(Some(obiekt.clone_ref(py)));
+            }
+        }
+        let obiekt = Py::new(py, InotifyPy { rdzen: arc })?;
+        self.in_py = Some(obiekt.clone_ref(py));
+        Ok(Some(obiekt))
+    }
+
+    #[setter]
+    fn set_in(&mut self, py: Python<'_>, wartosc: Option<Py<InotifyPy>>) -> PyResult<()> {
+        match wartosc {
+            Some(obiekt) => {
+                let arc = obiekt.bind(py).borrow().rdzen.clone();
+                zablokuj(&self.rdzen).in_ = Some(arc);
+                self.in_py = Some(obiekt);
+            }
+            None => {
+                zablokuj(&self.rdzen).in_ = None;
+                self.in_py = None;
+            }
+        }
+        Ok(())
     }
 
     #[getter]
     fn _jest(&self) -> bool {
-        self.rdzen.jest
+        zablokuj(&self.rdzen).jest
+    }
+
+    #[setter]
+    fn set_jest(&mut self, wartosc: bool) {
+        zablokuj(&self.rdzen).jest = wartosc;
     }
 
     #[getter]
     fn _mtime(&self) -> Option<i64> {
-        self.rdzen.mtime
+        zablokuj(&self.rdzen).mtime
+    }
+
+    #[setter]
+    fn set_mtime(&mut self, wartosc: Option<i64>) {
+        zablokuj(&self.rdzen).mtime = wartosc;
     }
 
     #[getter]
     fn _przeglad_t(&self) -> f64 {
-        self.rdzen.przeglad_t
+        zablokuj(&self.rdzen).przeglad_t
+    }
+
+    #[setter]
+    fn set_przeglad_t(&mut self, wartosc: f64) {
+        zablokuj(&self.rdzen).przeglad_t = wartosc;
     }
 
     #[getter]
-    fn _podagenci(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let slownik = PyDict::new(py);
-        for (nazwa, p) in &self.rdzen.podagenci {
-            let obiekt = Py::new(py, PodagentPy { rdzen: p.clone() })?;
-            slownik.set_item(nazwa, obiekt)?;
-        }
-        Ok(slownik.into_any().unbind())
+    fn _podagenci(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_podagentow(py)?;
+        Ok(self.podagenci_py.clone_ref(py).into_any())
     }
 
     #[getter]
-    fn _gorace(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let slownik = PyDict::new(py);
-        for nazwa in &self.rdzen.gorace {
-            if let Some((_, p)) = self.rdzen.podagenci.iter().find(|(n, _)| n == nazwa) {
-                let obiekt = Py::new(py, PodagentPy { rdzen: p.clone() })?;
-                slownik.set_item(nazwa, obiekt)?;
-            }
-        }
-        Ok(slownik.into_any().unbind())
+    fn _gorace(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_podagentow(py)?;
+        Ok(self.gorace_py.clone_ref(py).into_any())
     }
 
     #[getter]
     fn _zimne(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let lista = PyList::new(py, &self.rdzen.zimne)?;
+        let lista = PyList::new(py, &zablokuj(&self.rdzen).zimne)?;
         Ok(lista.into_any().unbind())
+    }
+
+    #[setter]
+    fn set_zimne(&mut self, wartosc: Vec<String>) {
+        zablokuj(&self.rdzen).zimne = wartosc;
     }
 
     #[getter]
     fn _zimne_i(&self) -> usize {
-        self.rdzen.zimne_i
+        zablokuj(&self.rdzen).zimne_i
+    }
+
+    #[setter]
+    fn set_zimne_i(&mut self, wartosc: usize) {
+        zablokuj(&self.rdzen).zimne_i = wartosc;
     }
 
     #[getter]
     fn _zimne_t(&self) -> Option<f64> {
-        self.rdzen.zimne_t
+        zablokuj(&self.rdzen).zimne_t
+    }
+
+    #[setter]
+    fn set_zimne_t(&mut self, wartosc: Option<f64>) {
+        zablokuj(&self.rdzen).zimne_t = wartosc;
     }
 
     #[getter]
-    fn _lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        self.lista(py)
+    fn _lista(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.lista_obiekt(py)
     }
 
     #[getter]
     fn _wygasa(&self) -> Option<f64> {
-        self.rdzen.wygasa
+        zablokuj(&self.rdzen).wygasa
+    }
+
+    #[setter]
+    fn set_wygasa(&mut self, wartosc: Option<f64>) {
+        zablokuj(&self.rdzen).wygasa = wartosc;
     }
 
     #[getter]
     fn _sprawdzone(&self) -> f64 {
-        self.rdzen.sprawdzone
+        zablokuj(&self.rdzen).sprawdzone
+    }
+
+    #[setter]
+    fn set_sprawdzone(&mut self, wartosc: f64) {
+        zablokuj(&self.rdzen).sprawdzone = wartosc;
     }
 
     #[getter]
     fn _pid(&self) -> Option<i64> {
-        self.rdzen.pid
+        zablokuj(&self.rdzen).pid
     }
 
-    fn lista<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let lista = PyList::empty(py);
-        for w in self.rdzen.lista() {
-            lista.append(wartosc_do_py(py, &w.do_wartosci())?)?;
-        }
-        Ok(lista.into_any().unbind())
+    #[setter]
+    fn set_pid(&mut self, wartosc: Option<i64>) {
+        zablokuj(&self.rdzen).pid = wartosc;
+    }
+
+    fn lista<'py>(&mut self, py: Python<'py>) -> PyResult<Py<PyAny>> {
+        self.lista_obiekt(py)
     }
 
     #[pyo3(signature = (teraz=None))]
@@ -631,12 +839,129 @@ impl KatalogPy {
         let mut skanuj = |katalog: &str| -> Result<Option<Vec<String>>, BladPy> {
             skanuj_os(py, katalog).map_err(|e| BladPy::nowy(py, e))
         };
-        let wynik = self.rdzen.tik(teraz, &mut skanuj);
+        let wynik = zablokuj(&self.rdzen).tik(teraz, &mut skanuj);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
         wynik.map_err(|e| e.err)
     }
 
-    fn zamknij(&mut self) {
-        self.rdzen.zamknij();
+    fn zamknij(&mut self, py: Python<'_>) -> PyResult<()> {
+        zablokuj(&self.rdzen).zamknij();
+        self.in_py = None;
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(())
+    }
+
+    fn _zdarzenia(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let mut skanuj = |katalog: &str| -> Result<Option<Vec<String>>, BladPy> {
+            skanuj_os(py, katalog).map_err(|e| BladPy::nowy(py, e))
+        };
+        let wynik = zablokuj(&self.rdzen).zdarzenia(teraz, &mut skanuj);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        wynik.map_err(|e| e.err)
+    }
+
+    fn _wszystkie(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let wynik = zablokuj(&self.rdzen).wszystkie(teraz);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(wynik)
+    }
+
+    fn _odpytaj(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let mut skanuj = |katalog: &str| -> Result<Option<Vec<String>>, BladPy> {
+            skanuj_os(py, katalog).map_err(|e| BladPy::nowy(py, e))
+        };
+        let wynik = zablokuj(&self.rdzen).odpytaj(teraz, &mut skanuj);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        wynik.map_err(|e| e.err)
+    }
+
+    fn _przeglad(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let mut skanuj = |katalog: &str| -> Result<Option<Vec<String>>, BladPy> {
+            skanuj_os(py, katalog).map_err(|e| BladPy::nowy(py, e))
+        };
+        let wynik = zablokuj(&self.rdzen).przeglad(teraz, &mut skanuj);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        wynik.map_err(|e| e.err)
+    }
+
+    fn _sprawdz(&mut self, py: Python<'_>, p: &Bound<'_, PyAny>, teraz: f64) -> PyResult<bool> {
+        let arc = podagent_arc_z_py(p)?;
+        let wynik = zablokuj(&self.rdzen).sprawdz(&arc, teraz);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(wynik)
+    }
+
+    fn _czytaj(&mut self, py: Python<'_>, p: &Bound<'_, PyAny>, rozmiar: i64) -> PyResult<()> {
+        let arc = podagent_arc_z_py(p)?;
+        zablokuj(&self.rdzen).czytaj_podagenta(&arc, rozmiar);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(())
+    }
+
+    fn _glowa(&mut self, py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
+        let arc = podagent_arc_z_py(p)?;
+        zablokuj(&self.rdzen).glowa_podagenta(&arc);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(())
+    }
+
+    #[staticmethod]
+    fn _model_ze_srodka(p: &Bound<'_, PyAny>) -> PyResult<()> {
+        let arc = podagent_arc_z_py(p)?;
+        rdzen::Katalog::model_ze_srodka_podagenta(&arc);
+        Ok(())
+    }
+
+    fn _ochlodz(&mut self, py: Python<'_>, teraz: f64) -> PyResult<()> {
+        zablokuj(&self.rdzen).ochlodz(teraz);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(())
+    }
+
+    fn _martwi(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let wynik = zablokuj(&self.rdzen).martwi(teraz);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(wynik)
+    }
+
+    fn _fd(&self, py: Python<'_>, pid: &str, sciezki: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let zbior = zbiór_stringow(sciezki)?;
+        let wynik = {
+            let k = zablokuj(&self.rdzen);
+            if k.proc.is_none() {
+                return Err(PyTypeError::new_err(
+                    "unsupported operand type(s) for /: 'NoneType' and 'str'",
+                ));
+            }
+            k.fd(pid, &zbior)
+        };
+        Ok(PySet::new(py, wynik.iter().map(|s| s.as_str()))?.into_any().unbind())
+    }
+
+    fn _trzymane(&mut self, py: Python<'_>, sciezki: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let zbior = zbiór_stringow(sciezki)?;
+        let wynik = zablokuj(&self.rdzen).trzymane(&zbior);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(PySet::new(py, wynik.iter().map(|s| s.as_str()))?.into_any().unbind())
+    }
+
+    fn _ustaw_liste(&mut self, py: Python<'_>, teraz: f64) -> PyResult<bool> {
+        let wynik = zablokuj(&self.rdzen).ustaw_liste(teraz);
+        self.zsynchronizuj_podagentow(py)?;
+        self.zsynchronizuj_liste(py)?;
+        Ok(wynik)
     }
 }
 
@@ -645,8 +970,16 @@ fn _epoka(surowy: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
     if surowy.is_none() || !surowy.is_truthy()? {
         return Ok(None);
     }
-    let dane = bajty_argumentu(surowy)?;
-    Ok(rdzen::epoka(Some(&dane)))
+    if let Ok(dane) = surowy.cast::<PyBytes>() {
+        return Ok(rdzen::epoka(Some(dane.as_bytes())));
+    }
+    if let Ok(dane) = surowy.cast::<PyByteArray>() {
+        let dane = dane.to_vec();
+        return Ok(rdzen::epoka(Some(&dane)));
+    }
+    let dekod = surowy.call_method1("decode", ("ascii",))?;
+    let tekst = dekod.str()?.to_string_lossy().replace('Z', "+00:00");
+    Ok(rdzen::epoka(Some(tekst.as_bytes())))
 }
 
 #[pyfunction]
@@ -693,6 +1026,7 @@ struct OtoczeniePy<'a, 'py> {
     pomocnicy: Option<&'a Py<PyAny>>,
     proc_raw: &'a Py<PyAny>,
     log: &'a Py<PyAny>,
+    nadane: &'a mut Vec<Py<PyAny>>,
 }
 
 impl<'a, 'py> OtoczeniePy<'a, 'py> {
@@ -812,9 +1146,10 @@ impl rdzen::OtoczenieCzujnika for OtoczeniePy<'_, '_> {
         let z = zdarzenie_do_py(py, zdarzenie).map_err(|e| self.blad(e))?;
         self.hub
             .bind(py)
-            .call_method1("nadaj", (typ, z))
-            .map(|_| ())
-            .map_err(|e| self.blad(e))
+            .call_method1("nadaj", (typ, &z))
+            .map_err(|e| self.blad(e))?;
+        self.nadane.push(z.unbind());
+        Ok(())
     }
 
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
@@ -838,6 +1173,131 @@ struct CzujnikPy {
     proc_raw: Py<PyAny>,
     log: Py<PyAny>,
     pomocnicy: Option<Py<PyAny>>,
+    stan_py: Py<PyDict>,
+    pomocnicy_py: Py<PyDict>,
+    pliki_py: Py<PyDict>,
+    katalogi_py: Py<PyDict>,
+    katalogi_wrappery: HashMap<String, (usize, Py<KatalogPy>)>,
+    stan_cache: HashMap<String, (rdzen::StanCzujnika, Py<PyDict>, Py<PyList>)>,
+    pomocnicy_cache: HashMap<String, (f64, Vec<rdzen::Wartosc>, Py<PyList>)>,
+}
+
+impl CzujnikPy {
+    fn zsynchronizuj_stan(&mut self, py: Python<'_>) -> PyResult<()> {
+        let stan_core = self.rdzen.stan.clone();
+        let dict = self.stan_py.bind(py);
+        let stare: Vec<String> = self
+            .stan_cache
+            .keys()
+            .filter(|k| !stan_core.contains_key(*k))
+            .cloned()
+            .collect();
+        for klucz in stare {
+            self.stan_cache.remove(&klucz);
+            let _ = dict.del_item(&klucz);
+        }
+        for (klucz, stan) in &stan_core {
+            let same = self.stan_cache.get(klucz).is_some_and(|(s, _, _)| s == stan);
+            if !same {
+                let lista = lista_wartosci_py(py, &stan.podagenci)?;
+                let d = PyDict::new(py);
+                d.set_item("podagenci", &lista)?;
+                d.set_item("podagenci_at", stan.podagenci_at)?;
+                let d = d.unbind();
+                dict.set_item(klucz, d.bind(py))?;
+                self.stan_cache.insert(klucz.clone(), (stan.clone(), d, lista.unbind()));
+            }
+        }
+        Ok(())
+    }
+
+    fn zsynchronizuj_pomocnikow(&mut self, py: Python<'_>) -> PyResult<()> {
+        let pomocnicy_core = self.rdzen.pomocnicy.clone();
+        let dict = self.pomocnicy_py.bind(py);
+        let stare: Vec<String> = self
+            .pomocnicy_cache
+            .keys()
+            .filter(|k| !pomocnicy_core.contains_key(*k))
+            .cloned()
+            .collect();
+        for klucz in stare {
+            self.pomocnicy_cache.remove(&klucz);
+            let _ = dict.del_item(&klucz);
+        }
+        for (klucz, (kiedy, wartosci)) in &pomocnicy_core {
+            let same = self
+                .pomocnicy_cache
+                .get(klucz)
+                .is_some_and(|(k, w, _)| *k == *kiedy && w == wartosci);
+            if !same {
+                let lista = lista_wartosci_py(py, wartosci)?;
+                let elementy = vec![kiedy.into_pyobject(py)?.into_any(), lista.clone().into_any()];
+                dict.set_item(klucz, PyTuple::new(py, elementy)?)?;
+                self.pomocnicy_cache
+                    .insert(klucz.clone(), (*kiedy, wartosci.clone(), lista.unbind()));
+            }
+        }
+        Ok(())
+    }
+
+    fn zsynchronizuj_pliki(&mut self, py: Python<'_>) -> PyResult<()> {
+        let pliki_core = self.rdzen.pliki.clone();
+        let dict = self.pliki_py.bind(py);
+        dict.clear();
+        for (klucz, (syg, katalog)) in &pliki_core {
+            let syg_py = match syg {
+                Some(s) => {
+                    let elementy = vec![
+                        PyString::new(py, &s.sesje).into_any(),
+                        PyString::new(py, &s.sesja).into_any(),
+                        s.ino.into_pyobject(py)?.into_any(),
+                        s.mtime_ns.into_pyobject(py)?.into_any(),
+                    ];
+                    PyTuple::new(py, elementy)?.into_any()
+                }
+                None => py.None().into_bound(py),
+            };
+            let kat_py = match katalog {
+                Some(k) => PyString::new(py, k).into_any(),
+                None => py.None().into_bound(py),
+            };
+            dict.set_item(klucz, (syg_py, kat_py))?;
+        }
+        Ok(())
+    }
+
+    fn zsynchronizuj_katalogi(&mut self, py: Python<'_>) -> PyResult<()> {
+        let katalogi_core = self.rdzen.katalogi.clone();
+        let dict = self.katalogi_py.bind(py);
+        let mut nowe = HashMap::new();
+        for (klucz, arc) in katalogi_core {
+            let ptr = Arc::as_ptr(&arc) as usize;
+            let obiekt = match self.katalogi_wrappery.get(&klucz) {
+                Some((p, o)) if *p == ptr => o.clone_ref(py),
+                _ => Py::new(py, KatalogPy::z_rdzeniem(py, arc))?,
+            };
+            dict.set_item(&klucz, &obiekt)?;
+            nowe.insert(klucz, (ptr, obiekt));
+        }
+        for klucz in self.katalogi_wrappery.keys() {
+            if !nowe.contains_key(klucz) {
+                let _ = dict.del_item(klucz);
+            }
+        }
+        self.katalogi_wrappery = nowe;
+        Ok(())
+    }
+
+    fn lista_stanu(&self, py: Python<'_>, klucz: &str) -> Option<Py<PyList>> {
+        self.stan_cache.get(klucz).map(|(_, _, lista)| lista.clone_ref(py))
+    }
+
+    fn lista_pomocnikow(&self, py: Python<'_>, klucz: &str) -> Py<PyList> {
+        self.pomocnicy_cache
+            .get(klucz)
+            .map(|(_, _, lista)| lista.clone_ref(py))
+            .unwrap_or_else(|| PyList::empty(py).unbind())
+    }
 }
 
 #[pymethods]
@@ -872,6 +1332,13 @@ impl CzujnikPy {
             proc_raw: proc,
             log: log_obj,
             pomocnicy: pomocnicy_obj,
+            stan_py: PyDict::new(py).unbind(),
+            pomocnicy_py: PyDict::new(py).unbind(),
+            pliki_py: PyDict::new(py).unbind(),
+            katalogi_py: PyDict::new(py).unbind(),
+            katalogi_wrappery: HashMap::new(),
+            stan_cache: HashMap::new(),
+            pomocnicy_cache: HashMap::new(),
         })
     }
 
@@ -880,9 +1347,19 @@ impl CzujnikPy {
         self.hub.clone_ref(py)
     }
 
+    #[setter]
+    fn set_hub(&mut self, wartosc: Py<PyAny>) {
+        self.hub = wartosc;
+    }
+
     #[getter]
     fn wpisy(&self, py: Python<'_>) -> Py<PyAny> {
         self.wpisy.clone_ref(py)
+    }
+
+    #[setter]
+    fn set_wpisy(&mut self, wartosc: Py<PyAny>) {
+        self.wpisy = wartosc;
     }
 
     #[getter]
@@ -890,9 +1367,19 @@ impl CzujnikPy {
         self.plik_sesji.clone_ref(py)
     }
 
+    #[setter]
+    fn set_plik_sesji(&mut self, wartosc: Py<PyAny>) {
+        self.plik_sesji = wartosc;
+    }
+
     #[getter]
     fn zegar(&self, py: Python<'_>) -> Py<PyAny> {
         self.zegar.clone_ref(py)
+    }
+
+    #[setter]
+    fn set_zegar(&mut self, wartosc: Py<PyAny>) {
+        self.zegar = wartosc;
     }
 
     #[getter]
@@ -900,9 +1387,19 @@ impl CzujnikPy {
         self.proc_raw.clone_ref(py)
     }
 
+    #[setter]
+    fn set_proc(&mut self, wartosc: Py<PyAny>) {
+        self.proc_raw = wartosc;
+    }
+
     #[getter]
     fn log(&self, py: Python<'_>) -> Py<PyAny> {
         self.log.clone_ref(py)
+    }
+
+    #[setter]
+    fn set_log(&mut self, wartosc: Py<PyAny>) {
+        self.log = wartosc;
     }
 
     #[getter]
@@ -913,89 +1410,207 @@ impl CzujnikPy {
         }
     }
 
-    #[getter]
-    fn _stan(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let slownik = PyDict::new(py);
-        for (klucz, stan) in &self.rdzen.stan {
-            slownik.set_item(klucz, stan_do_py(py, stan)?)?;
-        }
-        Ok(slownik.into_any().unbind())
+    #[setter]
+    fn set_pomocnicy(&mut self, wartosc: Option<Py<PyAny>>) {
+        self.pomocnicy = wartosc;
     }
 
     #[getter]
-    fn _pomocnicy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let slownik = PyDict::new(py);
-        for (klucz, (kiedy, lista)) in &self.rdzen.pomocnicy {
-            let elementy = vec![
-                kiedy.into_pyobject(py)?.into_any(),
-                lista_wartosci_py(py, lista)?.into_any(),
-            ];
-            slownik.set_item(klucz, PyTuple::new(py, elementy)?)?;
-        }
-        Ok(slownik.into_any().unbind())
+    fn _stan(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_stan(py)?;
+        Ok(self.stan_py.clone_ref(py).into_any())
     }
 
     #[getter]
-    fn _pliki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let slownik = PyDict::new(py);
-        for (klucz, (syg, katalog)) in &self.rdzen.pliki {
-            let syg_py = match syg {
-                Some(s) => {
-                    let elementy = vec![
-                        PyString::new(py, &s.sesje).into_any(),
-                        PyString::new(py, &s.sesja).into_any(),
-                        s.ino.into_pyobject(py)?.into_any(),
-                        s.mtime_ns.into_pyobject(py)?.into_any(),
-                    ];
-                    PyTuple::new(py, elementy)?.into_any()
-                }
-                None => py.None().into_bound(py),
-            };
-            let kat_py = match katalog {
-                Some(k) => PyString::new(py, k).into_any(),
-                None => py.None().into_bound(py),
-            };
-            slownik.set_item(klucz, (syg_py, kat_py))?;
-        }
-        Ok(slownik.into_any().unbind())
+    fn _pomocnicy(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_pomocnikow(py)?;
+        Ok(self.pomocnicy_py.clone_ref(py).into_any())
+    }
+
+    #[getter]
+    fn _pliki(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_pliki(py)?;
+        Ok(self.pliki_py.clone_ref(py).into_any())
+    }
+
+    #[getter]
+    fn _katalogi(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        self.zsynchronizuj_katalogi(py)?;
+        Ok(self.katalogi_py.clone_ref(py).into_any())
     }
 
     fn tik(&mut self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let teraz = self.zegar.bind(py).call0()?.extract::<f64>()?;
-        let CzujnikPy {
-            rdzen,
-            hub,
-            wpisy,
-            plik_sesji,
-            pomocnicy,
-            proc_raw,
-            log,
-            ..
-        } = self;
-        let mut ot = OtoczeniePy {
-            py,
-            hub: &*hub,
-            wpisy: &*wpisy,
-            plik_sesji: &*plik_sesji,
-            pomocnicy: pomocnicy.as_ref(),
-            proc_raw: &*proc_raw,
-            log: &*log,
+        let (wynik, nadane) = {
+            let CzujnikPy {
+                rdzen: silnik,
+                hub,
+                wpisy,
+                plik_sesji,
+                pomocnicy,
+                proc_raw,
+                log,
+                ..
+            } = &mut *self;
+            let mut nadane = Vec::new();
+            let mut ot = OtoczeniePy {
+                py,
+                hub: &*hub,
+                wpisy: &*wpisy,
+                plik_sesji: &*plik_sesji,
+                pomocnicy: pomocnicy.as_ref(),
+                proc_raw: &*proc_raw,
+                log: &*log,
+                nadane: &mut nadane,
+            };
+            let wynik = silnik.tik(teraz, &mut ot).map_err(|e| e.err)?;
+            (wynik, nadane)
         };
-        let wynik = rdzen.tik(teraz, &mut ot).map_err(|e| e.err)?;
+        self.zsynchronizuj_katalogi(py)?;
+        self.zsynchronizuj_pomocnikow(py)?;
+        self.zsynchronizuj_pliki(py)?;
+        self.zsynchronizuj_stan(py)?;
         let lista = PyList::empty(py);
-        for z in wynik {
-            lista.append(zdarzenie_do_py(py, &z)?)?;
+        if nadane.len() == wynik.len() {
+            for (z, obiekt) in wynik.iter().zip(nadane.into_iter()) {
+                let obj = obiekt.bind(py);
+                if let Some(lista_stanu) = self.lista_stanu(py, &z.klucz) {
+                    obj.set_item("podagenci", lista_stanu)?;
+                }
+                lista.append(obj)?;
+            }
+        } else {
+            for z in &wynik {
+                lista.append(zdarzenie_do_py(py, z)?)?;
+            }
         }
         Ok(lista.into_any().unbind())
     }
 
-    fn zamknij(&mut self) {
+    fn zamknij(&mut self, py: Python<'_>) -> PyResult<()> {
         self.rdzen.zamknij();
+        self.zsynchronizuj_katalogi(py)?;
+        Ok(())
+    }
+
+    fn _katalog(&mut self, py: Python<'_>, klucz: &str, w: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+        let syg = match sygnatura_katalogu_wewnatrz(py, w) {
+            Ok(syg) => Some(syg),
+            Err(e) if e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyTypeError>(py) => None,
+            Err(e) => return Err(e),
+        };
+        let w_owned = w.clone().unbind();
+        let wynik = {
+            let CzujnikPy {
+                rdzen: silnik,
+                hub,
+                wpisy,
+                plik_sesji,
+                pomocnicy,
+                proc_raw,
+                log,
+                ..
+            } = &mut *self;
+            let mut nadane = Vec::new();
+            let mut ot = OtoczeniePy {
+                py,
+                hub: &*hub,
+                wpisy: &*wpisy,
+                plik_sesji: &*plik_sesji,
+                pomocnicy: pomocnicy.as_ref(),
+                proc_raw: &*proc_raw,
+                log: &*log,
+                nadane: &mut nadane,
+            };
+            silnik.katalog_sesji(klucz, syg, &w_owned, &mut ot).map_err(|e| e.err)?
+        };
+        self.zsynchronizuj_pliki(py)?;
+        Ok(wynik)
+    }
+
+    fn _inni(&mut self, py: Python<'_>, klucz: &str, w: &Bound<'_, PyAny>, teraz: f64) -> PyResult<Py<PyAny>> {
+        let w_owned = w.clone().unbind();
+        let (_, zmiana) = {
+            let CzujnikPy {
+                rdzen: silnik,
+                hub,
+                wpisy,
+                plik_sesji,
+                pomocnicy,
+                proc_raw,
+                log,
+                ..
+            } = &mut *self;
+            let mut nadane = Vec::new();
+            let mut ot = OtoczeniePy {
+                py,
+                hub: &*hub,
+                wpisy: &*wpisy,
+                plik_sesji: &*plik_sesji,
+                pomocnicy: pomocnicy.as_ref(),
+                proc_raw: &*proc_raw,
+                log: &*log,
+                nadane: &mut nadane,
+            };
+            silnik.inni(klucz, &w_owned, teraz, &mut ot).map_err(|e| e.err)?
+        };
+        self.zsynchronizuj_pomocnikow(py)?;
+        let lista = self.lista_pomocnikow(py, klucz);
+        let elementy = vec![lista.into_any(), zmiana.into_pyobject(py)?.into_any()];
+        Ok(PyTuple::new(py, elementy)?.into_any().unbind())
+    }
+
+    fn _nadaj(
+        &mut self,
+        py: Python<'_>,
+        klucz: &str,
+        lista: &Bound<'_, PyAny>,
+        teraz: f64,
+    ) -> PyResult<Option<Py<PyAny>>> {
+        let lista_py = lista
+            .cast::<PyList>()
+            .map_err(|_| PyTypeError::new_err("oczekiwano listy"))?;
+        let mut wartosci = Vec::new();
+        for element in lista_py.iter() {
+            wartosci.push(wartosc_z_py(&element)?);
+        }
+        let wynik = self.rdzen.nadaj(klucz, wartosci, teraz);
+        if let Some(stan) = self.rdzen.stan.get(klucz).cloned() {
+            let d = PyDict::new(py);
+            d.set_item("podagenci", lista_py)?;
+            d.set_item("podagenci_at", teraz)?;
+            let d = d.unbind();
+            self.stan_py.bind(py).set_item(klucz, d.bind(py))?;
+            self.stan_cache
+                .insert(klucz.to_string(), (stan, d, lista_py.clone().unbind()));
+        }
+        match wynik {
+            Some(z) => {
+                let d = PyDict::new(py);
+                d.set_item("klucz", &z.klucz)?;
+                d.set_item("podagenci", lista_py)?;
+                d.set_item("at", z.at)?;
+                let z_py = d.into_any().unbind();
+                self.hub
+                    .bind(py)
+                    .call_method1("nadaj", ("rozmowca.podagenci", z_py.bind(py)))?;
+                Ok(Some(z_py))
+            }
+            None => Ok(None),
+        }
     }
 
     fn stan<'py>(&self, py: Python<'py>, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
-        let stan = self.rdzen.stan(klucz);
-        stan_do_py(py, &stan)
+        let dict = self.stan_py.bind(py);
+        if let Some(v) = dict.get_item(klucz)? {
+            if v.is_truthy()? {
+                return Ok(v);
+            }
+        }
+        let d = PyDict::new(py);
+        d.set_item("podagenci", PyList::empty(py))?;
+        d.set_item("podagenci_at", 0.0)?;
+        Ok(d.into_any())
     }
 }
 
@@ -1019,7 +1634,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PRZOD", rdzen::PRZOD)?;
     m.add("TYL", rdzen::TYL)?;
     m.add("NAZWA_RE", re.call_method1("compile", (rdzen::WZOR_NAZWY,))?)?;
-    m.add("_TYP", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?)?;
+    m.add(
+        "_TYP",
+        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?,
+    )?;
     m.add(
         "_ROLA",
         re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_ROLA),))?,
@@ -1056,6 +1674,27 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<InotifyPy>()?;
     m.add_class::<KatalogPy>()?;
     m.add_class::<CzujnikPy>()?;
+    let podagent = m.getattr("Podagent")?;
+    let sloty = PyTuple::new(
+        py,
+        [
+            "nazwa",
+            "sciezka",
+            "syg",
+            "bajt",
+            "stan",
+            "faza",
+            "narzedzie",
+            "od",
+            "koniec",
+            "ruch",
+            "glowa",
+            "zauwazony",
+            "model",
+            "poziom",
+        ],
+    )?;
+    podagent.setattr("__slots__", sloty)?;
     m.add_function(wrap_pyfunction!(_epoka, m)?)?;
     m.add_function(wrap_pyfunction!(_linie, m)?)?;
     let _ = m.getattr("_Inotify").and_then(|c| c.setattr("_libc", py.None()));

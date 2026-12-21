@@ -10,8 +10,20 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::blad::{Blad, Rodzaj};
+
+/// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
+pub type WspolnyPodagent = Arc<Mutex<Podagent>>;
+/// Wspólny deskryptor inotify: zamknięcie z Pythona zamyka obserwację katalogu.
+pub type WspolnyInotify = Arc<Mutex<Inotify>>;
+/// Wspólny katalog podagentów: czujnik i obiekt Pythona widzą ten sam stan.
+pub type WspolnyKatalog = Arc<Mutex<Katalog>>;
+
+fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub const GORACE_S: f64 = 600.0;
 pub const ZIMNE_OBIEG_S: f64 = 1.0;
@@ -304,8 +316,22 @@ fn opcjonalne_round(v: Option<f64>) -> Option<f64> {
     }
 }
 
+/// `round(x, 3)` z Pythona: poprawnie zaokrąglona liczba dziesiętna, remisy parzyste.
 fn zaokraglij_3(v: f64) -> f64 {
-    (v * 1000.0).round_ties_even() / 1000.0
+    if !v.is_finite() || v.fract() == 0.0 {
+        return v;
+    }
+    match format!("{v:.3}").parse::<f64>() {
+        Ok(0.0) => {
+            if v.is_sign_negative() {
+                -0.0
+            } else {
+                0.0
+            }
+        }
+        Ok(x) => x,
+        Err(_) => v,
+    }
 }
 
 /// Pełne linie z kawałka i liczba bajtów do nich (z `\n`); `z_przodu` = kawałek zaczyna się w środku linii.
@@ -329,104 +355,239 @@ pub fn linie(dane: &[u8], z_przodu: bool) -> (Vec<Vec<u8>>, usize) {
     (linie, koniec + 1)
 }
 
-/// `datetime.datetime.fromisoformat` w zakresie potrzebnym omp, z czasem naiwnym jako UTC.
+/// `datetime.datetime.fromisoformat` (Python 3.11+) z czasem naiwnym jako UTC.
 pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
     let bajty = surowy?;
     if bajty.is_empty() || !bajty.is_ascii() {
         return None;
     }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let tekst = tekst.replace('Z', "+00:00");
-    let b = tekst.as_bytes();
-    let mut i = 0;
-    let rok = pobierz_liczbe(b, &mut i, 4)?;
-    if b.get(i) != Some(&b'-') {
-        return None;
-    }
-    i += 1;
-    let mies = pobierz_liczbe(b, &mut i, 2)?;
-    if b.get(i) != Some(&b'-') {
-        return None;
-    }
-    i += 1;
-    let dzien = pobierz_liczbe(b, &mut i, 2)?;
-    if i == b.len() {
-        return data_na_epoke(Czas {
-            rok,
-            mies,
-            dzien,
-            godz: 0,
-            min: 0,
-            sek: 0,
-            mik: 0,
-            offset_s: 0,
-        });
-    }
-    i += 1;
-    let godz = pobierz_liczbe(b, &mut i, 2)?;
-    if b.get(i) != Some(&b':') {
-        return None;
-    }
-    i += 1;
-    let min = pobierz_liczbe(b, &mut i, 2)?;
-    let mut sek = 0;
-    let mut mik = 0;
-    if b.get(i) == Some(&b':') {
+    let (rok, mies, dzien, czas, offset_us) = parsuj_iso(bajty)?;
+    let (rok, mies, dzien, godz) = if czas.godz == 24 {
+        if czas.min != 0 || czas.sek != 0 || czas.mik != 0 {
+            return None;
+        }
+        let (r, m, d) = kalendarz_z_dni(dni_od_1970(rok, mies, dzien) + 1);
+        if !(1..=9999).contains(&r) {
+            return None;
+        }
+        (r, m, d, 0)
+    } else {
+        (rok, mies, dzien, czas.godz)
+    };
+    let dni = dni_od_1970(rok, mies, dzien);
+    let lokal_us = (dni * 86400 + godz * 3600 + czas.min * 60 + czas.sek) * 1_000_000 + czas.mik;
+    let total_us = lokal_us - offset_us;
+    Some(total_us as f64 / 1_000_000.0)
+}
+
+fn parsuj_iso(b: &[u8]) -> Option<(i64, i64, i64, Czas, i64)> {
+    let mut i = 0usize;
+    let (rok, mies, dzien) = parsuj_date(b, &mut i)?;
+    let mut czas = Czas {
+        godz: 0,
+        min: 0,
+        sek: 0,
+        mik: 0,
+    };
+    let mut offset_us = 0i64;
+    if i < b.len() {
+        // Data i czas są rozdzielone dowolnym jednym znakiem.
         i += 1;
-        sek = pobierz_liczbe(b, &mut i, 2)?;
-        if matches!(b.get(i), Some(b'.') | Some(b',')) {
+        if i >= b.len() {
+            return None;
+        }
+        let (nowy_czas, nowy_i) = parsuj_czas(b, i)?;
+        czas = nowy_czas;
+        i = nowy_i;
+        if b.get(i)
+            .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
+        {
             i += 1;
-            let start = i;
-            while i < b.len() && b[i].is_ascii_digit() {
-                i += 1;
-            }
-            if i == start {
+            if i >= b.len() {
                 return None;
             }
-            let cyfry = &b[start..i];
-            let mut wart = 0i64;
-            for k in 0..6 {
-                wart = wart * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
-            }
-            mik = wart;
         }
-    }
-    let mut offset_s = 0i64;
-    if i < b.len() {
-        match b[i] {
-            b'Z' | b'z' => i += 1,
-            c @ (b'+' | b'-') => {
-                let znak = if c == b'+' { 1 } else { -1 };
-                i += 1;
-                let h = pobierz_liczbe(b, &mut i, 2)?;
-                let mut m = 0;
-                if b.get(i) == Some(&b':') {
+        if i < b.len() {
+            match b[i] {
+                b'Z' => {
                     i += 1;
-                    m = pobierz_liczbe(b, &mut i, 2)?;
-                } else if i + 2 <= b.len() && b[i].is_ascii_digit() && b[i + 1].is_ascii_digit() {
-                    m = pobierz_liczbe(b, &mut i, 2)?;
+                    if i != b.len() {
+                        return None;
+                    }
                 }
-                if h > 23 || m > 59 {
-                    return None;
+                b'+' | b'-' => {
+                    offset_us = parsuj_strefe(b, &mut i)?;
+                    if i != b.len() {
+                        return None;
+                    }
                 }
-                offset_s = znak * (h * 3600 + m * 60);
+                _ => return None,
             }
-            _ => return None,
         }
     }
-    if i != b.len() {
+    Some((rok, mies, dzien, czas, offset_us))
+}
+
+fn parsuj_date(b: &[u8], i: &mut usize) -> Option<(i64, i64, i64)> {
+    if *i + 4 > b.len() {
         return None;
     }
-    data_na_epoke(Czas {
-        rok,
-        mies,
-        dzien,
-        godz,
-        min,
-        sek,
-        mik,
-        offset_s,
-    })
+    let rok = pobierz_liczbe(b, i, 4)?;
+    if b.get(*i) == Some(&b'-') && b.get(*i + 1) == Some(&b'W') {
+        *i += 2;
+        let tydzien = pobierz_liczbe(b, i, 2)?;
+        let mut dzien_tyg = 1i64;
+        if b.get(*i) == Some(&b'-')
+            && b.get(*i + 1).is_some_and(|c| (b'1'..=b'7').contains(c))
+            && !b.get(*i + 2).is_some_and(u8::is_ascii_digit)
+        {
+            dzien_tyg = i64::from(b[*i + 1] - b'0');
+            *i += 2;
+        }
+        return data_z_tygodnia_iso(rok, tydzien, dzien_tyg);
+    }
+    let (mies, dzien) = if b.get(*i) == Some(&b'-') {
+        *i += 1;
+        let mies = pobierz_liczbe(b, i, 2)?;
+        if b.get(*i) != Some(&b'-') {
+            return None;
+        }
+        *i += 1;
+        let dzien = pobierz_liczbe(b, i, 2)?;
+        (mies, dzien)
+    } else if b.get(*i) == Some(&b'W') {
+        *i += 1;
+        let tydzien = pobierz_liczbe(b, i, 2)?;
+        let mut dzien_tyg = 1i64;
+        if let Some(&c) = b.get(*i)
+            && c.is_ascii_digit()
+        {
+            if !(b'1'..=b'7').contains(&c) {
+                return None;
+            }
+            dzien_tyg = i64::from(c - b'0');
+            *i += 1;
+        }
+        return data_z_tygodnia_iso(rok, tydzien, dzien_tyg);
+    } else {
+        let mmdd = pobierz_liczbe(b, i, 4)?;
+        (mmdd / 100, mmdd % 100)
+    };
+    if !(1..=9999).contains(&rok) || !(1..=12).contains(&mies) {
+        return None;
+    }
+    if dzien < 1 || dzien > dni_w_miesiacu(rok, mies) {
+        return None;
+    }
+    Some((rok, mies, dzien))
+}
+
+fn parsuj_czas(b: &[u8], start: usize) -> Option<(Czas, usize)> {
+    let mut i = start;
+    let godz = pobierz_liczbe(b, &mut i, 2)?;
+    let mut min = 0i64;
+    let mut sek = 0i64;
+    let mut mik = 0i64;
+    if b.get(i) == Some(&b':') {
+        i += 1;
+        min = pobierz_liczbe(b, &mut i, 2)?;
+        if b.get(i) == Some(&b':') {
+            i += 1;
+            sek = pobierz_liczbe(b, &mut i, 2)?;
+            if matches!(b.get(i), Some(b'.') | Some(b',')) {
+                let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
+                mik = wart;
+                i = nowy_i;
+            }
+        } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
+            return None;
+        }
+    } else if b.get(i).is_some_and(u8::is_ascii_digit) {
+        min = pobierz_liczbe(b, &mut i, 2)?;
+        if b.get(i).is_some_and(u8::is_ascii_digit) {
+            sek = pobierz_liczbe(b, &mut i, 2)?;
+            if matches!(b.get(i), Some(b'.') | Some(b',')) {
+                let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
+                mik = wart;
+                i = nowy_i;
+            }
+        } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
+            return None;
+        }
+    }
+    if godz > 24 || min > 59 || sek > 59 || mik > 999_999 {
+        return None;
+    }
+    if godz == 24 && (min != 0 || sek != 0 || mik != 0) {
+        return None;
+    }
+    Some((Czas { godz, min, sek, mik }, i))
+}
+
+fn parsuj_ulamek(b: &[u8], start: usize) -> Option<(i64, usize)> {
+    let mut i = start;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return None;
+    }
+    let cyfry = &b[start..i];
+    let mut mik = 0i64;
+    for k in 0..6 {
+        mik = mik * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
+    }
+    Some((mik, i))
+}
+
+fn parsuj_strefe(b: &[u8], i: &mut usize) -> Option<i64> {
+    let znak = match b.get(*i) {
+        Some(&b'+') => 1i64,
+        Some(&b'-') => -1i64,
+        _ => return None,
+    };
+    *i += 1;
+    let godz = pobierz_liczbe(b, i, 2)?;
+    let mut min = 0i64;
+    let mut sek = 0i64;
+    let mut mik = 0i64;
+    if b.get(*i) == Some(&b':') {
+        *i += 1;
+        min = pobierz_liczbe(b, i, 2)?;
+        if b.get(*i) == Some(&b':') {
+            *i += 1;
+            sek = pobierz_liczbe(b, i, 2)?;
+            if matches!(b.get(*i), Some(b'.') | Some(b',')) {
+                let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
+                mik = wart;
+                *i = nowy_i;
+            }
+        } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
+            return None;
+        }
+    } else if b.get(*i).is_some_and(u8::is_ascii_digit) {
+        min = pobierz_liczbe(b, i, 2)?;
+        if b.get(*i).is_some_and(u8::is_ascii_digit) {
+            sek = pobierz_liczbe(b, i, 2)?;
+            if matches!(b.get(*i), Some(b'.') | Some(b',')) {
+                let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
+                mik = wart;
+                *i = nowy_i;
+            }
+        } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
+            return None;
+        }
+    }
+    if godz == 0 && min == 0 && sek == 0 {
+        mik = 0;
+    }
+    let calkowite = (godz * 3600 + min * 60 + sek) * 1_000_000 + mik;
+    let total = znak * calkowite;
+    let limit = 24 * 3600 * 1_000_000i64;
+    if total <= -limit || total >= limit {
+        return None;
+    }
+    Some(total)
 }
 
 fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
@@ -445,36 +606,60 @@ fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
 }
 
 struct Czas {
-    rok: i64,
-    mies: i64,
-    dzien: i64,
     godz: i64,
     min: i64,
     sek: i64,
     mik: i64,
-    offset_s: i64,
 }
 
-fn data_na_epoke(czas: Czas) -> Option<f64> {
-    if !(1..=9999).contains(&czas.rok) || !(1..=12).contains(&czas.mies) {
+fn jest_przestepny(rok: i64) -> bool {
+    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
+}
+
+fn dzien_tygodnia_od_dni(dni: i64) -> i64 {
+    (dni + 3).rem_euclid(7) + 1
+}
+
+fn rok_ma_53_tygodnie(rok: i64) -> bool {
+    let dzien = dzien_tygodnia_od_dni(dni_od_1970(rok, 1, 1));
+    dzien == 4 || (dzien == 3 && jest_przestepny(rok))
+}
+
+fn data_z_tygodnia_iso(rok: i64, tydzien: i64, dzien_tyg: i64) -> Option<(i64, i64, i64)> {
+    if !(1..=9999).contains(&rok) || !(1..=53).contains(&tydzien) || !(1..=7).contains(&dzien_tyg) {
         return None;
     }
-    if czas.dzien < 1 || czas.dzien > dni_w_miesiacu(czas.rok, czas.mies) {
+    if tydzien == 53 && !rok_ma_53_tygodnie(rok) {
         return None;
     }
-    if !(0..=23).contains(&czas.godz) || !(0..=59).contains(&czas.min) || !(0..=59).contains(&czas.sek) {
+    let jan4 = dni_od_1970(rok, 1, 4);
+    let poniedzialek = jan4 - (dzien_tygodnia_od_dni(jan4) - 1);
+    let dni = poniedzialek + (tydzien - 1) * 7 + (dzien_tyg - 1);
+    let (r, m, d) = kalendarz_z_dni(dni);
+    if !(1..=9999).contains(&r) {
         return None;
     }
-    let dni = dni_od_1970(czas.rok, czas.mies, czas.dzien);
-    let sekundy = dni * 86400 + czas.godz * 3600 + czas.min * 60 + czas.sek - czas.offset_s;
-    Some(sekundy as f64 + czas.mik as f64 / 1_000_000.0)
+    Some((r, m, d))
+}
+
+fn kalendarz_z_dni(dni: i64) -> (i64, i64, i64) {
+    let z = dni + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + i64::from(m <= 2), m, d)
 }
 
 fn dni_w_miesiacu(rok: i64, mies: i64) -> i64 {
     match mies {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 if (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0 => 29,
+        2 if jest_przestepny(rok) => 29,
         _ => 28,
     }
 }
@@ -721,14 +906,26 @@ fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
 
 #[cfg(windows)]
 fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
+    use std::mem;
     use std::os::windows::fs::MetadataExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
     let meta = fs::metadata(sciezka)?;
     let ft = meta.last_write_time() as i128;
     let ns = (ft - 116_444_736_000_000_000i128) * 100;
     let mtime_ns = ns as i64;
+    let plik = fs::File::open(sciezka)?;
+    // SAFETY: struktura z samych liczb, wypełniana przez system dla otwartego uchwytu.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { mem::zeroed() };
+    // SAFETY: uchwyt jest otwarty, a wskaźnik wskazuje na poprawną strukturę.
+    let ok = unsafe { GetFileInformationByHandle(plik.as_raw_handle(), &mut info) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let ino = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
     Ok(InfoPliku {
         syg: Syg {
-            ino: 0,
+            ino,
             rozmiar: meta.file_size() as i64,
             mtime_ns,
         },
@@ -898,7 +1095,12 @@ fn model_ze_srodka(p: &mut Podagent) {
     }
 }
 
-fn sprawdz_jednego(p: &mut Podagent, gorace: &mut Vec<String>, zimne: &mut Vec<String>) -> bool {
+fn sprawdz_jednego(
+    uchwyt: &WspolnyPodagent,
+    gorace: &mut Vec<(String, WspolnyPodagent)>,
+    zimne: &mut Vec<String>,
+) -> bool {
+    let mut p = zablokuj(uchwyt);
     let Ok(info) = stat_plik(&p.sciezka) else {
         return false;
     };
@@ -915,13 +1117,14 @@ fn sprawdz_jednego(p: &mut Podagent, gorace: &mut Vec<String>, zimne: &mut Vec<S
     }
     p.syg = Some(syg);
     p.ruch = info.ruch;
-    if !gorace.contains(&p.nazwa) {
-        gorace.push(p.nazwa.clone());
-        zimne.retain(|n| n != &p.nazwa);
+    let nazwa = p.nazwa.clone();
+    if !gorace.iter().any(|(n, _)| n == &nazwa) {
+        gorace.push((nazwa.clone(), Arc::clone(uchwyt)));
+        zimne.retain(|n| n != &nazwa);
     }
-    czytaj_podagenta(p, syg.rozmiar);
+    czytaj_podagenta(&mut p, syg.rozmiar);
     if !p.glowa && p.stan.is_some() {
-        glowa_podagenta(p);
+        glowa_podagenta(&mut p);
     }
     p.widok() != przed
 }
@@ -967,7 +1170,7 @@ impl Inotify {
 
     #[cfg(not(target_os = "linux"))]
     pub fn nowy(_katalog: &str) -> Result<Self, Blad> {
-        Err(Blad::komunikat(Rodzaj::System, "[Errno 38] inotify_init1"))
+        Err(Blad::komunikat(Rodzaj::BrakAtrybutu, "inotify_init1"))
     }
 
     pub fn fd(&self) -> i32 {
@@ -991,6 +1194,7 @@ impl Inotify {
                 let e = io::Error::last_os_error();
                 match e.raw_os_error() {
                     Some(libc::EAGAIN) => break,
+                    Some(libc::EINTR) => continue,
                     _ => return (zm, nowe, usun, "koniec".to_string()),
                 }
             }
@@ -1079,12 +1283,12 @@ pub struct Katalog {
     pub katalog: String,
     pub proc: Option<PathBuf>,
     pub inotify: bool,
-    pub in_: Option<Inotify>,
+    pub in_: Option<WspolnyInotify>,
     pub jest: bool,
     pub mtime: Option<i64>,
     pub przeglad_t: f64,
-    pub podagenci: Vec<(String, Podagent)>,
-    pub gorace: Vec<String>,
+    pub podagenci: Vec<(String, WspolnyPodagent)>,
+    pub gorace: Vec<(String, WspolnyPodagent)>,
     pub zimne: Vec<String>,
     pub zimne_i: usize,
     pub zimne_t: Option<f64>,
@@ -1129,8 +1333,8 @@ impl Katalog {
     }
 
     pub fn zamknij(&mut self) {
-        if let Some(mut i) = self.in_.take() {
-            i.zamknij();
+        if let Some(i) = self.in_.take() {
+            zablokuj(&i).zamknij();
         }
     }
 
@@ -1138,11 +1342,11 @@ impl Katalog {
         self.podagenci.iter().position(|(n, _)| n == nazwa)
     }
 
-    fn znajdz(&self, nazwa: &str) -> Option<&Podagent> {
-        self.znajdz_idx(nazwa).map(|i| &self.podagenci[i].1)
+    fn znajdz_uchwyt(&self, nazwa: &str) -> Option<WspolnyPodagent> {
+        self.znajdz_idx(nazwa).map(|i| Arc::clone(&self.podagenci[i].1))
     }
 
-    fn wstaw_podagenta(&mut self, nazwa: String, p: Podagent) {
+    fn wstaw_podagenta(&mut self, nazwa: String, p: WspolnyPodagent) {
         if let Some(i) = self.znajdz_idx(&nazwa) {
             self.podagenci[i].1 = p;
         } else {
@@ -1159,14 +1363,16 @@ impl Katalog {
         }
     }
 
-    fn wstaw_goracego(&mut self, nazwa: String) {
-        if !self.gorace.contains(&nazwa) {
-            self.gorace.push(nazwa);
+    fn wstaw_goracego(&mut self, nazwa: String, p: WspolnyPodagent) {
+        if let Some((_, stary)) = self.gorace.iter_mut().find(|(n, _)| n == &nazwa) {
+            *stary = p;
+        } else {
+            self.gorace.push((nazwa, p));
         }
     }
 
     fn usun_goracego(&mut self, nazwa: &str) -> bool {
-        if let Some(i) = self.gorace.iter().position(|n| n == nazwa) {
+        if let Some(i) = self.gorace.iter().position(|(n, _)| n == nazwa) {
             self.gorace.remove(i);
             true
         } else {
@@ -1175,17 +1381,33 @@ impl Katalog {
     }
 
     fn sprawdz_nazwa(&mut self, nazwa: &str, _teraz: f64) -> bool {
-        let Some(idx) = self.znajdz_idx(nazwa) else {
+        let Some(p) = self.znajdz_uchwyt(nazwa) else {
             return false;
         };
-        let Katalog {
-            podagenci,
-            gorace,
-            zimne,
-            ..
-        } = self;
-        let p = &mut podagenci[idx].1;
-        sprawdz_jednego(p, gorace, zimne)
+        sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne)
+    }
+
+    /// `_sprawdz` z Pythona: sprawdza podanego podagenta i wstawia go do gorących.
+    pub fn sprawdz(&mut self, p: &WspolnyPodagent, _teraz: f64) -> bool {
+        sprawdz_jednego(p, &mut self.gorace, &mut self.zimne)
+    }
+
+    /// `_czytaj` z Pythona.
+    pub fn czytaj_podagenta(&mut self, p: &WspolnyPodagent, rozmiar: i64) {
+        let mut p = zablokuj(p);
+        crate::hq_podagenci_omp::czytaj_podagenta(&mut p, rozmiar);
+    }
+
+    /// `_glowa` z Pythona.
+    pub fn glowa_podagenta(&mut self, p: &WspolnyPodagent) {
+        let mut p = zablokuj(p);
+        crate::hq_podagenci_omp::glowa_podagenta(&mut p);
+    }
+
+    /// `_model_ze_srodka` z Pythona.
+    pub fn model_ze_srodka_podagenta(p: &WspolnyPodagent) {
+        let mut p = zablokuj(p);
+        crate::hq_podagenci_omp::model_ze_srodka(&mut p);
     }
 
     pub fn tik<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
@@ -1202,9 +1424,9 @@ impl Katalog {
         Ok(self.ustaw_liste(teraz))
     }
 
-    fn zdarzenia<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
-        let (mut zm, nowe, usun, tryb) = match self.in_.as_mut() {
-            Some(i) => i.czytaj(),
+    pub fn zdarzenia<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+        let (mut zm, nowe, usun, tryb) = match self.in_.as_ref() {
+            Some(i) => zablokuj(i).czytaj(),
             None => return self.odpytaj(teraz, skanuj),
         };
         if tryb == "koniec" {
@@ -1224,23 +1446,23 @@ impl Katalog {
             }
         }
         for n in nowe {
-            if self.znajdz(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
+            if self.znajdz_uchwyt(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
                 let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
-                let p = Podagent::nowy(n.clone(), sciezka);
-                self.wstaw_podagenta(n.clone(), p);
-                self.wstaw_goracego(n.clone());
+                let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka)));
+                self.wstaw_podagenta(n.clone(), Arc::clone(&p));
+                self.wstaw_goracego(n.clone(), p);
                 zm.insert(n);
             }
         }
         for n in zm {
-            if self.znajdz(&n).is_some() {
+            if self.znajdz_uchwyt(&n).is_some() {
                 zmiana |= self.sprawdz_nazwa(&n, teraz);
             }
         }
         Ok(zmiana)
     }
 
-    fn wszystkie(&mut self, teraz: f64) -> bool {
+    pub fn wszystkie(&mut self, teraz: f64) -> bool {
         let nazwy: Vec<String> = self.podagenci.iter().map(|(n, _)| n.clone()).collect();
         let mut zmiana = false;
         for n in nazwy {
@@ -1249,7 +1471,7 @@ impl Katalog {
         zmiana
     }
 
-    fn odpytaj<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+    pub fn odpytaj<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
         let mt = match stat_mtime_ns(&self.katalog) {
             Ok(mt) => mt,
             Err(_) => {
@@ -1265,7 +1487,7 @@ impl Katalog {
         self.jest = true;
         if self.inotify {
             match Inotify::nowy(&self.katalog) {
-                Ok(i) => self.in_ = Some(i),
+                Ok(i) => self.in_ = Some(Arc::new(Mutex::new(i))),
                 Err(_) => self.inotify = false,
             }
             if self.in_.is_some() {
@@ -1281,10 +1503,8 @@ impl Katalog {
             zmiana = self.przeglad(teraz, skanuj)?;
         }
         let gorace = self.gorace.clone();
-        for n in gorace {
-            if self.znajdz(&n).is_some() {
-                zmiana |= self.sprawdz_nazwa(&n, teraz);
-            }
+        for (_, p) in gorace {
+            zmiana |= sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne);
         }
         if !self.zimne.is_empty() {
             let n = self.zimne.len();
@@ -1305,7 +1525,7 @@ impl Katalog {
                 self.zimne_i %= len;
                 let nazwa = self.zimne[self.zimne_i].clone();
                 self.zimne_i += 1;
-                if self.znajdz(&nazwa).is_some() && !self.gorace.contains(&nazwa) {
+                if self.znajdz_uchwyt(&nazwa).is_some() && !self.gorace.iter().any(|(g, _)| g == &nazwa) {
                     zmiana |= self.sprawdz_nazwa(&nazwa, teraz);
                 }
                 if self.zimne.is_empty() {
@@ -1316,7 +1536,7 @@ impl Katalog {
         Ok(zmiana)
     }
 
-    fn przeglad<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+    pub fn przeglad<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
         let Some(wejsciowe) = skanuj(&self.katalog)? else {
             return Ok(false);
         };
@@ -1340,24 +1560,20 @@ impl Katalog {
             self.usun_podagenta(&n);
             zmiana |= self.usun_goracego(&n);
         }
-        let nowe: Vec<String> = nazwy.into_iter().filter(|n| self.znajdz(n).is_none()).collect();
+        let nowe: Vec<String> = nazwy.into_iter().filter(|n| self.znajdz_uchwyt(n).is_none()).collect();
         for n in nowe {
             let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
-            let p = Podagent::nowy(n.clone(), sciezka);
-            self.wstaw_podagenta(n.clone(), p);
-            let Some(idx) = self.znajdz_idx(&n) else {
-                continue;
-            };
-            let sciezka = self.podagenci[idx].1.sciezka.clone();
+            let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka.clone())));
+            self.wstaw_podagenta(n.clone(), Arc::clone(&p));
             match stat_plik(&sciezka) {
                 Ok(info) => {
                     if teraz - info.ruch > STARY_S {
-                        let p = &mut self.podagenci[idx].1;
+                        let mut p = zablokuj(&p);
                         p.syg = Some(info.syg);
                         p.bajt = info.syg.rozmiar;
                         p.ruch = info.ruch;
                     } else {
-                        self.gorace.push(n.clone());
+                        self.wstaw_goracego(n.clone(), p);
                     }
                 }
                 Err(_) => continue,
@@ -1367,24 +1583,23 @@ impl Katalog {
             .podagenci
             .iter()
             .map(|(n, _)| n.clone())
-            .filter(|n| !self.gorace.contains(n))
+            .filter(|n| !self.gorace.iter().any(|(g, _)| g == n))
             .collect();
         self.zimne.sort();
         Ok(zmiana)
     }
 
-    fn ochlodz(&mut self, teraz: f64) {
+    pub fn ochlodz(&mut self, teraz: f64) {
         let do_przeniesienia: Vec<String> = self
             .gorace
             .iter()
-            .filter_map(|n| {
-                self.znajdz(n).and_then(|p| {
-                    if p.stan.as_deref() != Some("pracuje") && teraz - p.ruch > GORACE_S {
-                        Some(n.clone())
-                    } else {
-                        None
-                    }
-                })
+            .filter_map(|(n, uchwyt)| {
+                let p = zablokuj(uchwyt);
+                if p.stan.as_deref() != Some("pracuje") && teraz - p.ruch > GORACE_S {
+                    Some(n.clone())
+                } else {
+                    None
+                }
             })
             .collect();
         for n in do_przeniesienia {
@@ -1394,18 +1609,17 @@ impl Katalog {
         }
     }
 
-    fn martwi(&mut self, teraz: f64) -> bool {
-        let cisi: Vec<String> = self
+    pub fn martwi(&mut self, teraz: f64) -> bool {
+        let cisi: Vec<WspolnyPodagent> = self
             .gorace
             .iter()
-            .filter_map(|n| {
-                self.znajdz(n).and_then(|p| {
-                    if p.stan.as_deref() == Some("pracuje") && teraz - p.ruch > CISZA_S {
-                        Some(n.clone())
-                    } else {
-                        None
-                    }
-                })
+            .filter_map(|(_, uchwyt)| {
+                let p = zablokuj(uchwyt);
+                if p.stan.as_deref() == Some("pracuje") && teraz - p.ruch > CISZA_S {
+                    Some(Arc::clone(uchwyt))
+                } else {
+                    None
+                }
             })
             .collect();
         if cisi.is_empty() || teraz - self.sprawdzone < SPRAWDZ_S {
@@ -1414,39 +1628,32 @@ impl Katalog {
         self.sprawdzone = teraz;
         let mut zmiana = false;
         if self.proc.is_none() {
-            for n in cisi {
-                if let Some(idx) = self.znajdz_idx(&n) {
-                    let p = &mut self.podagenci[idx].1;
-                    if teraz - p.ruch > BEZ_PROC_S {
-                        let ruch = p.ruch;
-                        p.koniec("przerwany", Some(ruch));
-                        p.zauwazony = teraz;
-                        zmiana = true;
-                    }
-                }
-            }
-            return zmiana;
-        }
-        let sciezki: BTreeSet<String> = cisi
-            .iter()
-            .filter_map(|n| self.znajdz(n).map(|p| p.sciezka.clone()))
-            .collect();
-        let trzymane = self.trztmane(&sciezki);
-        for n in cisi {
-            if let Some(idx) = self.znajdz_idx(&n) {
-                let p = &mut self.podagenci[idx].1;
-                if !trzymane.contains(&p.sciezka) {
+            for uchwyt in cisi {
+                let mut p = zablokuj(&uchwyt);
+                if teraz - p.ruch > BEZ_PROC_S {
                     let ruch = p.ruch;
                     p.koniec("przerwany", Some(ruch));
                     p.zauwazony = teraz;
                     zmiana = true;
                 }
             }
+            return zmiana;
+        }
+        let sciezki: BTreeSet<String> = cisi.iter().map(|p| zablokuj(p).sciezka.clone()).collect();
+        let trzymane = self.trzymane(&sciezki);
+        for uchwyt in cisi {
+            let mut p = zablokuj(&uchwyt);
+            if !trzymane.contains(&p.sciezka) {
+                let ruch = p.ruch;
+                p.koniec("przerwany", Some(ruch));
+                p.zauwazony = teraz;
+                zmiana = true;
+            }
         }
         zmiana
     }
 
-    fn fd(&self, pid: &str, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn fd(&self, pid: &str, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let Some(proc_dir) = &self.proc else {
             return out;
@@ -1467,7 +1674,7 @@ impl Katalog {
         out
     }
 
-    fn trztmane(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn trzymane(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
         if let Some(pid) = self.pid {
             let out = self.fd(&pid.to_string(), sciezki);
             if out == *sciezki {
@@ -1501,14 +1708,12 @@ impl Katalog {
         out
     }
 
-    fn ustaw_liste(&mut self, teraz: f64) -> bool {
+    pub fn ustaw_liste(&mut self, teraz: f64) -> bool {
         let mut lista = Vec::new();
         let mut wygasa: Option<f64> = None;
         let gorace = self.gorace.clone();
-        for n in gorace {
-            let Some(p) = self.znajdz(&n) else {
-                continue;
-            };
+        for (_, uchwyt) in gorace {
+            let p = zablokuj(&uchwyt);
             let Some(stan) = p.stan.as_deref() else {
                 continue;
             };
@@ -1623,7 +1828,7 @@ pub trait OtoczenieCzujnika {
 pub struct Czujnik {
     pub linux: bool,
     pub pomocnicy: HashMap<String, (f64, Vec<Wartosc>)>,
-    pub katalogi: HashMap<String, Katalog>,
+    pub katalogi: HashMap<String, WspolnyKatalog>,
     pub pliki: HashMap<String, (Option<SygKatalogu>, Option<String>)>,
     pub stan: HashMap<String, StanCzujnika>,
 }
@@ -1666,8 +1871,8 @@ impl Czujnik {
             if widziane.contains(&klucz) {
                 continue;
             }
-            if let Some(mut k) = self.katalogi.remove(&klucz) {
-                k.zamknij();
+            if let Some(k) = self.katalogi.remove(&klucz) {
+                zablokuj(&k).zamknij();
             }
             self.pomocnicy.remove(&klucz);
             if let Some(z) = self.nadaj(&klucz, Vec::new(), teraz) {
@@ -1678,7 +1883,7 @@ impl Czujnik {
         Ok(zdarzenia)
     }
 
-    fn katalog_sesji<O: OtoczenieCzujnika>(
+    pub fn katalog_sesji<O: OtoczenieCzujnika>(
         &mut self,
         klucz: &str,
         syg: Option<SygKatalogu>,
@@ -1712,8 +1917,8 @@ impl Czujnik {
         let (inni, mut zmiana) = self.inni(klucz, w, teraz, ot)?;
         let Some(katalog) = katalog else {
             if self.katalogi.contains_key(klucz) {
-                if let Some(mut k) = self.katalogi.remove(klucz) {
-                    k.zamknij();
+                if let Some(k) = self.katalogi.remove(klucz) {
+                    zablokuj(&k).zamknij();
                 }
                 zmiana = true;
             }
@@ -1725,24 +1930,25 @@ impl Czujnik {
         };
         let trzeba_nowy = match self.katalogi.get(klucz) {
             None => true,
-            Some(k) => k.katalog != katalog,
+            Some(k) => zablokuj(k).katalog != katalog,
         };
         if trzeba_nowy {
-            if let Some(mut k) = self.katalogi.remove(klucz) {
-                k.zamknij();
+            if let Some(k) = self.katalogi.remove(klucz) {
+                zablokuj(&k).zamknij();
             }
             let proc = ot.proc_katalogu()?;
-            let nowy = Katalog::nowy(katalog, proc, true, self.linux);
+            let nowy = Arc::new(Mutex::new(Katalog::nowy(katalog, proc, true, self.linux)));
             self.katalogi.insert(klucz.to_string(), nowy);
         }
         let zmiana_tik = {
-            let Some(k) = self.katalogi.get_mut(klucz) else {
+            let Some(k) = self.katalogi.get(klucz) else {
                 return Ok(zdarzenia);
             };
+            let mut k = zablokuj(k);
             k.tik(teraz, &mut |sciezka| ot.skanuj(sciezka))?
         };
         let lista = match self.katalogi.get(klucz) {
-            Some(k) => k.lista_wartosci(),
+            Some(k) => zablokuj(k).lista_wartosci(),
             None => Vec::new(),
         };
         if zmiana_tik || zmiana || !self.stan.contains_key(klucz) {
@@ -1756,7 +1962,7 @@ impl Czujnik {
         Ok(zdarzenia)
     }
 
-    fn inni<O: OtoczenieCzujnika>(
+    pub fn inni<O: OtoczenieCzujnika>(
         &mut self,
         klucz: &str,
         w: &O::Wpis,
@@ -1779,7 +1985,7 @@ impl Czujnik {
         Ok((nowa, zmiana))
     }
 
-    fn nadaj(&mut self, klucz: &str, lista: Vec<Wartosc>, teraz: f64) -> Option<Zdarzenie> {
+    pub fn nadaj(&mut self, klucz: &str, lista: Vec<Wartosc>, teraz: f64) -> Option<Zdarzenie> {
         let stary = self.stan.get(klucz).cloned();
         self.stan.insert(
             klucz.to_string(),
@@ -1809,8 +2015,8 @@ impl Czujnik {
     }
 
     pub fn zamknij(&mut self) {
-        for (_, mut k) in self.katalogi.drain() {
-            k.zamknij();
+        for (_, k) in self.katalogi.drain() {
+            zablokuj(&k).zamknij();
         }
     }
 }
@@ -1969,6 +2175,68 @@ mod testy {
         assert!((epoka(Some(b"2026-11-28T22:06:40+01:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
         assert_eq!(epoka(Some(b"2026-13-01T00:00:00Z")), None);
         assert_eq!(epoka(Some(b"2026-02-30T00:00:00Z")), None);
+    }
+
+    #[test]
+    fn epoka_zgodna_z_pythonem() {
+        let t = 1_795_900_000.0;
+        let przypadki: &[(&[u8], f64)] = &[
+            (b"20261128", 1_795_824_000.0),
+            (b"20261128T210640Z", t),
+            (b"2026-11-28 21:06:40", t),
+            (b"2026-11-28t21:06:40", t),
+            (b"2026-11-28T21:06:40,1234567", t + 0.123456),
+            (b"2026-11-28T21:06:40+01", t - 3600.0),
+            (b"2026-11-28T21:06:40+0100", t - 3600.0),
+            (b"2026-11-28T21:06:40+01:60", t - 7200.0),
+            (b"2026-11-28T21:06:40+01:00:30.5", t - 3630.5),
+            (b"2026-11-28T21:06:40.123456+01:00:30.999999", t - 3630.876543),
+            (b"2026-11-28T21:06:40 Z", t),
+            (b"2026-11-28T24:00", 1_795_910_400.0),
+            (b"2026-W47-6", 1_795_219_200.0),
+            (b"2026W476", 1_795_219_200.0),
+            (b"2026-W47", 1_794_787_200.0),
+            (b"2026-W53-1", 1_798_416_000.0),
+            (b"2020W537", 1_609_632_000.0),
+        ];
+        for (tekst, oczekiwana) in przypadki {
+            let wartosc = epoka_wartosc(tekst);
+            assert!(
+                (wartosc - oczekiwana).abs() < 1e-6,
+                "{tekst:?}: {wartosc} != {oczekiwana}"
+            );
+        }
+        for zly in [
+            b"2026-11-28T23:59:60".as_slice(),
+            b"2026-11-28T24:00:01",
+            b"2026-11-28T21:06:40z",
+            b"2021-W53-1",
+            b"2026-11-28T21:06:40+24:00",
+            b"2026-11-28T21:06:40.",
+            b"2026-11-28T21:06.5",
+            b"0000-01-01",
+        ] {
+            assert_eq!(epoka(Some(zly)), None, "{zly:?}");
+        }
+    }
+
+    fn epoka_wartosc(tekst: &[u8]) -> f64 {
+        epoka(Some(tekst)).unwrap_or_else(|| panic!("nie sparsowano {tekst:?}"))
+    }
+
+    #[test]
+    fn round_zgodny_z_pythonem() {
+        assert_eq!(zaokraglij_3(1.2345), 1.234);
+        assert_eq!(zaokraglij_3(1.23456789012345), 1.235);
+        assert_eq!(zaokraglij_3(0.0625), 0.062);
+        assert_eq!(zaokraglij_3(0.1875), 0.188);
+        assert_eq!(zaokraglij_3(1795900000.1235), 1795900000.124);
+        assert_eq!(zaokraglij_3(1e20), 1e20);
+        let z = zaokraglij_3(-0.0001);
+        assert_eq!(z, 0.0);
+        assert!(z.is_sign_negative());
+        assert!(zaokraglij_3(f64::NAN).is_nan());
+        assert_eq!(zaokraglij_3(f64::INFINITY), f64::INFINITY);
     }
 
     #[test]
@@ -2166,7 +2434,7 @@ mod testy {
         assert_eq!(k.lista()[0].narzedzie, "grep");
         assert!((k.lista()[0].od.unwrap() - (t - 3600.0)).abs() < 0.01);
         let idx = k.znajdz_idx("Duzy").unwrap();
-        let bajt = k.podagenci[idx].1.bajt;
+        let bajt = zablokuj(&k.podagenci[idx].1).bajt;
         assert_eq!(bajt, fs::metadata(&p).unwrap().len() as i64);
         let kawalek = linia("asystent", t - 1.0, "stop");
         {
