@@ -3389,10 +3389,13 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("timezone", datetime.getattr("timezone")?)?;
     m.add("partial", py.import("functools")?.getattr("partial")?)?;
     m.add("connection", py.import("multiprocessing.connection")?)?;
-    m.add("przenosne", py.import("jarvo.przenosne")?)?;
+    let moduly = py.import("sys")?.getattr("modules")?;
+    let nazwa = m.name()?.to_string_lossy().into_owned();
+    let prefiks = nazwa.strip_suffix(".nadzorca").unwrap_or(&nazwa).to_owned();
+    m.add("przenosne", moduly.get_item(format!("{prefiks}.przenosne"))?)?;
     m.add("sprzatanie_kart", py.import("jarvo.sprzatanie_kart")?)?;
-    m.add("srodowisko", py.import("jarvo.srodowisko")?)?;
-    let sciezki = py.import("jarvo.sciezki")?;
+    m.add("srodowisko", moduly.get_item(format!("{prefiks}.srodowisko"))?)?;
+    let sciezki = moduly.get_item(format!("{prefiks}.sciezki"))?;
     m.add("LINUX", sciezki.getattr("LINUX")?)?;
     m.add("MACOS", sciezki.getattr("MACOS")?)?;
     m.add("WINDOWS", sciezki.getattr("WINDOWS")?)?;
