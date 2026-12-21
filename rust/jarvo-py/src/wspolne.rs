@@ -54,8 +54,9 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
             Rodzaj::Venv => crate::venvy::BladVenvu::new_err(tekst),
+            Rodzaj::Tesseract => crate::tesseract::BladTesseracta::new_err(tekst),
             Rodzaj::Hermes => match py.import("jarvo.hermes").and_then(|h| h.getattr("BladHermesa")) {
-                Ok(typ) => match typ.call1((tekst,)) {
+                Ok(typ) => match typ.call1((tekst.as_str(),)) {
                     Ok(wyjatek) => PyErr::from_value(wyjatek),
                     Err(e) => e,
                 },

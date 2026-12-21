@@ -36,7 +36,10 @@ pub enum Rodzaj {
     BrakNarzedzia,
     /// `venvy.BladVenvu`: venv się nie zbudował.
     Venv,
-    /// `hermes.BladHermesa`: program instalacji nie przeszedł.
+    /// `tesseract.BladTesseracta`: Tesseract się nie zainstalował (komunikat po polsku).
+    Tesseract,
+    /// `hermes.BladHermesa`: program instalacji nie przeszedł albo nie udało się uruchomić programu strumienia
+    /// (tesseract woła `_strumien`).
     Hermes,
 }
 

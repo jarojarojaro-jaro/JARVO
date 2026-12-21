@@ -32,6 +32,7 @@ impl Awaria {
                 Rodzaj::BrakKlucza => "KeyError",
                 Rodzaj::Uklad => "BladUkladu",
                 Rodzaj::Venv => "BladVenvu",
+                Rodzaj::Tesseract => "BladTesseracta",
                 Rodzaj::Hermes => "BladHermesa",
                 _ => "OSError",
             },
