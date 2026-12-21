@@ -101,12 +101,12 @@ fn uid_uzytkownika() -> u32 {
 /// `tempfile.gettempdir()`: TMPDIR, TEMP, TMP (istniejące katalogi), inaczej /tmp.
 fn katalog_tymczasowy() -> PathBuf {
     for zmienna in ["TMPDIR", "TEMP", "TMP"] {
-        if let Some(wartosc) = std::env::var_os(zmienna) {
-            if !wartosc.is_empty() {
-                let p = system::pathlib(&wartosc);
-                if p.is_dir() {
-                    return p;
-                }
+        if let Some(wartosc) = std::env::var_os(zmienna)
+            && !wartosc.is_empty()
+        {
+            let p = system::pathlib(&wartosc);
+            if p.is_dir() {
+                return p;
             }
         }
     }
@@ -467,10 +467,10 @@ impl Strumien {
 
     /// `stream.settimeout(czas)`: None = bez limitu, 0 = nieblokująco, ujemne i NaN = ValueError.
     pub fn ustaw_timeout(&self, czas: Option<f64>) -> Result<(), Blad> {
-        if let Some(wartosc) = czas {
-            if wartosc.is_nan() || wartosc < 0.0 || wartosc.is_infinite() {
-                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Timeout value out of range"));
-            }
+        if let Some(wartosc) = czas
+            && (!wartosc.is_finite() || wartosc < 0.0)
+        {
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Timeout value out of range"));
         }
         *self.timeout.lock().unwrap_or_else(|e| e.into_inner()) = czas;
         Ok(())
@@ -869,7 +869,7 @@ fn format_g(x: f64) -> String {
     if ujemny {
         wynik.push('-');
     }
-    if wykladnik < -4 || wykladnik >= 6 {
+    if !(-4..6).contains(&wykladnik) {
         wynik.push_str(&cyfry[..1]);
         if cyfry.len() > 1 {
             wynik.push('.');
@@ -929,11 +929,13 @@ fn dekoduj_json(bajty: &[u8]) -> Option<String> {
 }
 
 fn dekoduj_utf16(bajty: &[u8], duzy: bool) -> Option<String> {
-    if bajty.len() % 2 != 0 {
+    if !bajty.len().is_multiple_of(2) {
         return None;
     }
     let jednostki: Vec<u16> = bajty
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| {
             if duzy {
                 u16::from_be_bytes([c[0], c[1]])
@@ -946,11 +948,11 @@ fn dekoduj_utf16(bajty: &[u8], duzy: bool) -> Option<String> {
 }
 
 fn dekoduj_utf32(bajty: &[u8], duzy: bool) -> Option<String> {
-    if bajty.len() % 4 != 0 {
+    if !bajty.len().is_multiple_of(4) {
         return None;
     }
     let mut wynik = String::new();
-    for c in bajty.chunks_exact(4) {
+    for c in bajty.as_chunks::<4>().0 {
         let kod = if duzy {
             u32::from_be_bytes([c[0], c[1], c[2], c[3]])
         } else {
@@ -1021,25 +1023,25 @@ pub fn zapytaj(
 
 #[cfg(windows)]
 mod potoki {
-    use super::*;
     use std::ffi::c_void;
+
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, LocalFree, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND,
-        ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY,
-        ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED,
-        WAIT_OBJECT_0, WAIT_TIMEOUT,
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA,
+        ERROR_OPERATION_ABORTED, ERROR_PATH_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED,
+        ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+        WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
-    use windows_sys::Win32::Security::{
-        GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenUser,
-    };
+    use windows_sys::Win32::Security::{GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TokenUser};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, GENERIC_READ,
-        GENERIC_WRITE, OPEN_EXISTING,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING,
+        ReadFile, WriteFile,
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Threading::{
         CreateEventW, GetCurrentProcess, OpenProcessToken, WaitForSingleObject,
     };
+
+    use super::*;
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -1670,15 +1672,15 @@ mod potoki {
 
 #[cfg(windows)]
 pub use potoki::{
-    czekaj_na_klienta, instancja_z_ponowieniem, nowa_instancja, polacz_potok, sid_uzytkownika, zamknij_uchwyt,
-    Dacl,
+    Dacl, czekaj_na_klienta, instancja_z_ponowieniem, nowa_instancja, polacz_potok, sid_uzytkownika, zamknij_uchwyt,
 };
 
 #[cfg(test)]
 mod testy {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
     use crate::testowe::Katalog;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     fn bez_przerwania() -> io::Result<()> {
         Ok(())
@@ -1892,7 +1894,16 @@ mod testy {
         assert_eq!(wynik.unwrap(), b"abcdef");
         assert_eq!(wywolania, 2);
         let mut porcje = vec![b"abc".to_vec()];
-        let wynik: Result<Vec<u8>, ()> = czytaj_wiersz(|_| Ok(porcje.remove(0)), 1 << 20);
+        let wynik: Result<Vec<u8>, ()> = czytaj_wiersz(
+            |_| {
+                Ok(if porcje.is_empty() {
+                    Vec::new()
+                } else {
+                    porcje.remove(0)
+                })
+            },
+            1 << 20,
+        );
         assert_eq!(wynik.unwrap(), b"abc");
         let mut wywolania = 0;
         let wynik: Result<Vec<u8>, ()> = czytaj_wiersz(

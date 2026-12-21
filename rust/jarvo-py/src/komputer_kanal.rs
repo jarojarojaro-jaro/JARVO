@@ -3,8 +3,6 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-#[cfg(unix)]
-use std::time::Duration;
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::komputer_kanal as rdzen;
@@ -210,10 +208,7 @@ fn nowy_watek(py: Python<'_>, target: Bound<'_, PyAny>, args: Bound<'_, PyTuple>
     kwargs.set_item("args", args)?;
     kwargs.set_item("daemon", true)?;
     kwargs.set_item("name", nazwa)?;
-    let watek = py
-        .import("threading")?
-        .getattr("Thread")?
-        .call((), Some(&kwargs))?;
+    let watek = py.import("threading")?.getattr("Thread")?.call((), Some(&kwargs))?;
     Ok(watek.unbind())
 }
 
@@ -240,12 +235,12 @@ struct Serwer {
 impl Serwer {
     #[new]
     #[pyo3(signature = (adres_kanalu, obsluga, nazwa="kanal"))]
-    fn new(py: Python<'_>, adres_kanalu: String, obsluga: Py<PyAny>, nazwa: String) -> PyResult<Self> {
+    fn new(py: Python<'_>, adres_kanalu: String, obsluga: Py<PyAny>, nazwa: &str) -> PyResult<Self> {
         let stop = py.import("threading")?.getattr("Event")?.call0()?.unbind();
         Ok(Serwer {
             adres: adres_kanalu,
             obsluga,
-            nazwa,
+            nazwa: nazwa.to_owned(),
             stop,
             watek: Mutex::new(None),
             dacl: AtomicBool::new(true),
@@ -446,7 +441,12 @@ impl Serwer {
                     }
                     Some(true) => {
                         let nastepny = slf.get()._instancja_z_ponowieniem(py)?;
-                        let strumien = Py::new(py, Strumien { rdzen: rdzen::Strumien::z_potoku(uchwyt, None) })?;
+                        let strumien = Py::new(
+                            py,
+                            Strumien {
+                                rdzen: rdzen::Strumien::z_potoku(uchwyt, None),
+                            },
+                        )?;
                         let obsluz = slf.getattr("_obsluz")?;
                         let arg = strumien.into_bound(py).into_any();
                         let args = PyTuple::new(py, [arg])?;
@@ -492,7 +492,7 @@ impl Serwer {
                         if stop.bind(py).call_method0("is_set")?.is_truthy()? {
                             return Ok(());
                         }
-                        match z_przerwaniem_wynik(py, |p| rdzen::spij(Duration::from_millis(50), p)) {
+                        match z_przerwaniem_wynik(py, |p| rdzen::spij(std::time::Duration::from_millis(50), p)) {
                             Ok(Ok(())) => {}
                             Ok(Err(b)) => return Err(wyjatek(py, b)),
                             Err(e) => return Err(e),
@@ -537,7 +537,12 @@ impl Serwer {
         self.stop.bind(py).call_method0("set")?;
         #[cfg(windows)]
         self.stop_atomic.store(true, Ordering::Relaxed);
-        let watek = self.watek.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|w| w.clone_ref(py));
+        let watek = self
+            .watek
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|w| w.clone_ref(py));
         if let Some(watek) = watek {
             watek.bind(py).call_method1("join", (3.0,))?;
         }
