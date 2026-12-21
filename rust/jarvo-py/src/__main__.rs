@@ -10,7 +10,7 @@ pub const OPIS: &str = "Punkt wejścia `python -m jarvo <polecenie>`: to samo co
 
 /// `main` z `jarvo.cli` (sąsiad z umowy), importowany dopiero przy użyciu.
 fn main_cli<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py.import("jarvo.cli")?.getattr("main")?)
+    py.import("jarvo.cli")?.getattr("main")
 }
 
 /// `python -m jarvo <polecenie>`: `sys.argv` bez nazwy programu trafia do `jarvo.cli.main`, wynik wraca bez zmian.
