@@ -793,6 +793,7 @@ fn oglos_srodowisko(py: Python<'_>) -> PyResult<()> {
     #[cfg(windows)]
     {
         #[link(name = "user32")]
+        // SAFETY: deklaracja funkcji systemowej z poprawnymi sygnaturami typów C.
         unsafe extern "system" {
             fn SendMessageTimeoutW(
                 hwnd: isize,
@@ -806,6 +807,7 @@ fn oglos_srodowisko(py: Python<'_>) -> PyResult<()> {
         }
         let env: Vec<u16> = "Environment".encode_utf16().chain(Some(0)).collect();
         let mut wynik: usize = 0;
+        // SAFETY: napis Environment jest zakończony zerem, a wynik to lokalna zmienna.
         unsafe {
             SendMessageTimeoutW(0xffff, 0x001a, 0, env.as_ptr() as isize, 0x0002, 5000, &mut wynik);
         }

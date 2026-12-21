@@ -439,12 +439,14 @@ pub fn dekoduj(dane: &[u8]) -> String {
     }
     #[cfg(windows)]
     {
+        // SAFETY: funkcje bez argumentów zwracają numer strony kodowej systemu.
         let strony = unsafe { [win_kernel::GetOEMCP(), win_kernel::GetACP()] };
         for strona in strony {
-            if strona != 0 && strona != 65001 {
-                if let Some(tekst) = dekoduj_strone(dane, strona) {
-                    return tekst;
-                }
+            if strona != 0
+                && strona != 65001
+                && let Some(tekst) = dekoduj_strone(dane, strona)
+            {
+                return tekst;
             }
         }
     }
@@ -456,6 +458,7 @@ fn dekoduj_strone(dane: &[u8], strona: u32) -> Option<String> {
     if dane.is_empty() {
         return Some(String::new());
     }
+    // SAFETY: pytanie o rozmiar bufora z pustym wskaźnikiem jest dozwolone.
     let dlugosc = unsafe {
         win_kernel::MultiByteToWideChar(
             strona,
@@ -470,6 +473,7 @@ fn dekoduj_strone(dane: &[u8], strona: u32) -> Option<String> {
         return None;
     }
     let mut bufor = vec![0u16; dlugosc as usize];
+    // SAFETY: bufor ma dlugosc miejsc podaną funkcji.
     let n = unsafe {
         win_kernel::MultiByteToWideChar(
             strona,
@@ -544,14 +548,14 @@ pub fn uruchom_domyslnie(
         match proces.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) => {
-                if let Some(limit) = limit {
-                    if start.elapsed() >= limit {
-                        let _ = proces.kill();
-                        let _ = proces.wait();
-                        let _ = watek_out.join();
-                        let _ = watek_err.join();
-                        return Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas)));
-                    }
+                if let Some(limit) = limit
+                    && start.elapsed() >= limit
+                {
+                    let _ = proces.kill();
+                    let _ = proces.wait();
+                    let _ = watek_out.join();
+                    let _ = watek_err.join();
+                    return Ok((124, format!("{}: brak odpowiedzi po {:.0} s", argv[0], czas)));
                 }
                 if let Err(e) = przerwanie() {
                     let _ = proces.kill();
@@ -694,48 +698,48 @@ fn przygotuj_json(linia: &str) -> String {
             continue;
         }
         if z == '\\' && i + 1 < znaki.len() {
-            if znaki[i + 1] == 'u' {
-                if let Some(kod) = hex4(&znaki, i + 2) {
-                    if kod == 0xfffe {
-                        out.push(ZNACZNIK_SURROGATU);
-                        out.push('f');
-                        i += 6;
-                        continue;
-                    }
-                    if (0xd800..=0xdbff).contains(&kod) {
-                        if i + 11 < znaki.len()
-                            && znaki[i + 6] == '\\'
-                            && znaki[i + 7] == 'u'
-                            && let Some(dolny) = hex4(&znaki, i + 8)
-                            && (0xdc00..=0xdfff).contains(&dolny)
-                        {
-                            for &c in &znaki[i..i + 12] {
-                                out.push(c);
-                            }
-                            i += 12;
-                            continue;
-                        }
-                        out.push(ZNACZNIK_SURROGATU);
-                        if let Some(c) = char::from_u32(0xe000 + (kod - 0xd800)) {
+            if znaki[i + 1] == 'u'
+                && let Some(kod) = hex4(&znaki, i + 2)
+            {
+                if kod == 0xfffe {
+                    out.push(ZNACZNIK_SURROGATU);
+                    out.push('f');
+                    i += 6;
+                    continue;
+                }
+                if (0xd800..=0xdbff).contains(&kod) {
+                    if i + 11 < znaki.len()
+                        && znaki[i + 6] == '\\'
+                        && znaki[i + 7] == 'u'
+                        && let Some(dolny) = hex4(&znaki, i + 8)
+                        && (0xdc00..=0xdfff).contains(&dolny)
+                    {
+                        for &c in &znaki[i..i + 12] {
                             out.push(c);
                         }
-                        i += 6;
+                        i += 12;
                         continue;
                     }
-                    if (0xdc00..=0xdfff).contains(&kod) {
-                        out.push(ZNACZNIK_SURROGATU);
-                        if let Some(c) = char::from_u32(0xe000 + (kod - 0xd800)) {
-                            out.push(c);
-                        }
-                        i += 6;
-                        continue;
-                    }
-                    for &c in &znaki[i..i + 6] {
+                    out.push(ZNACZNIK_SURROGATU);
+                    if let Some(c) = char::from_u32(0xe000 + (kod - 0xd800)) {
                         out.push(c);
                     }
                     i += 6;
                     continue;
                 }
+                if (0xdc00..=0xdfff).contains(&kod) {
+                    out.push(ZNACZNIK_SURROGATU);
+                    if let Some(c) = char::from_u32(0xe000 + (kod - 0xd800)) {
+                        out.push(c);
+                    }
+                    i += 6;
+                    continue;
+                }
+                for &c in &znaki[i..i + 6] {
+                    out.push(c);
+                }
+                i += 6;
+                continue;
             }
             out.push(znaki[i]);
             out.push(znaki[i + 1]);
@@ -965,6 +969,7 @@ fn dozwolone_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
 
 /// Cofa zmiany z dziennika od końca, tylko tam, gdzie dalej jest nasza wartość.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 pub fn cofnij<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), E>,
@@ -1021,6 +1026,7 @@ pub fn cofnij<E: From<Blad>>(
 }
 
 /// Cofa jeden wpis dziennika.
+#[allow(clippy::type_complexity)]
 pub fn cofnij_jeden<E: From<Blad>>(
     u: &Uklad,
     w: &Value,
@@ -1219,10 +1225,10 @@ pub fn cofnij_katalog(p: &Path, dozwolone: &[String]) -> Result<(String, String)
                 return Ok(Some(rel));
             }
             let typ = wpis.file_type().map_err(|e| Blad::systemu(e, &wpis.path()))?;
-            if typ.is_dir() {
-                if let Some(zly) = sprawdz(&wpis.path(), Some(&rel), prefiksy)? {
-                    return Ok(Some(zly));
-                }
+            if typ.is_dir()
+                && let Some(zly) = sprawdz(&wpis.path(), Some(&rel), prefiksy)?
+            {
+                return Ok(Some(zly));
             }
         }
         Ok(None)
@@ -1320,38 +1326,34 @@ fn znajdz_blok(tekst: &str, znacznik: &str) -> Option<(usize, usize)> {
     let zamkniecie = zamkniecie.as_bytes();
     let mut i = 0;
     while i <= b.len() {
-        if i == 0 || b.get(i.wrapping_sub(1)) == Some(&b'\n') {
-            if b[i..].starts_with(otwarcie) {
-                let po = i + otwarcie.len();
-                let start_tresci = if b[po..].starts_with(b"\r\n") {
-                    po + 2
-                } else if b[po..].starts_with(b"\n") {
-                    po + 1
-                } else {
-                    i += 1;
-                    continue;
-                };
-                let mut j = start_tresci;
-                while j <= b.len() {
-                    if j == 0 || b.get(j.wrapping_sub(1)) == Some(&b'\n') {
-                        if b[j..].starts_with(zamkniecie) {
-                            let mut k = j + zamkniecie.len();
-                            while k < b.len() && b[k] != b'\n' {
-                                k += 1;
-                            }
-                            if k < b.len() && b[k] == b'\n' {
-                                k += 1;
-                            }
-                            return Some((i, k));
-                        }
+        if (i == 0 || b.get(i.wrapping_sub(1)) == Some(&b'\n')) && b[i..].starts_with(otwarcie) {
+            let po = i + otwarcie.len();
+            let start_tresci = if b[po..].starts_with(b"\r\n") {
+                po + 2
+            } else if b[po..].starts_with(b"\n") {
+                po + 1
+            } else {
+                i += 1;
+                continue;
+            };
+            let mut j = start_tresci;
+            while j <= b.len() {
+                if (j == 0 || b.get(j.wrapping_sub(1)) == Some(&b'\n')) && b[j..].starts_with(zamkniecie) {
+                    let mut k = j + zamkniecie.len();
+                    while k < b.len() && b[k] != b'\n' {
+                        k += 1;
                     }
-                    if j == b.len() {
-                        break;
+                    if k < b.len() && b[k] == b'\n' {
+                        k += 1;
                     }
-                    j += 1;
+                    return Some((i, k));
                 }
-                return None;
+                if j == b.len() {
+                    break;
+                }
+                j += 1;
             }
+            return None;
         }
         if i == b.len() {
             break;
@@ -1573,13 +1575,14 @@ pub fn cofnij_path<E: From<Blad>>(
 fn czas_iso() -> String {
     #[cfg(unix)]
     {
-        // SAFETY: time i localtime_r z poprawnymi wskaźnikami lokalnymi.
+        // SAFETY: time nie przyjmuje wskaźników i zwraca bieżący czas.
         let teraz = unsafe { libc::time(std::ptr::null_mut()) };
+        // SAFETY: zera to poprawna wartość struktury tm przed wypełnieniem.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         // SAFETY: localtime_r wypełnia strukturę tm dla podanego czasu.
         let ok = unsafe { !libc::localtime_r(&teraz, &mut tm).is_null() };
         if ok {
-            let offset = tm.tm_gmtoff as i64;
+            let offset = i64::from(tm.tm_gmtoff);
             return format!(
                 "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
                 tm.tm_year + 1900,
@@ -1645,23 +1648,24 @@ fn lokalny_czas_windows() -> ((i64, i64, i64, i64, i64, i64), i64) {
     let mut st = SystemTimeW::default();
     let mut info = TimeZoneInformationW::default();
     let offset_min;
+    // SAFETY: lokalne struktury mają poprawne typy i rozmiary wymagane przez funkcje systemowe.
     unsafe {
         win_kernel::GetLocalTime(&mut st);
         let typ = win_kernel::GetTimeZoneInformation(&mut info);
-        let mut bias = info.bias as i64;
+        let mut bias = i64::from(info.bias);
         if typ == 1 {
-            bias += info.daylight_bias as i64;
+            bias += i64::from(info.daylight_bias);
         }
         offset_min = -bias;
     }
     (
         (
-            st.w_year as i64,
-            st.w_month as i64,
-            st.w_day as i64,
-            st.w_hour as i64,
-            st.w_minute as i64,
-            st.w_second as i64,
+            i64::from(st.w_year),
+            i64::from(st.w_month),
+            i64::from(st.w_day),
+            i64::from(st.w_hour),
+            i64::from(st.w_minute),
+            i64::from(st.w_second),
         ),
         offset_min * 60,
     )
@@ -1698,6 +1702,7 @@ struct TimeZoneInformationW {
 mod win_kernel {
     use std::ffi::c_void;
     #[link(name = "kernel32")]
+    // SAFETY: deklaracje funkcji systemowych z poprawnymi sygnaturami typów C.
     unsafe extern "system" {
         pub fn GetOEMCP() -> u32;
         pub fn GetACP() -> u32;

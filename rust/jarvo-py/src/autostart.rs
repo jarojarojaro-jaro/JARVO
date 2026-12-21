@@ -186,10 +186,10 @@ fn przerwa_modul(py: Python<'_>) -> PyResult<f64> {
 }
 
 fn rejestr_autostart(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
-    if let Some(r) = rejestr {
-        if !r.is_none() {
-            return Ok(Some(r.clone().unbind()));
-        }
+    if let Some(r) = rejestr
+        && !r.is_none()
+    {
+        return Ok(Some(r.clone().unbind()));
     }
     if jarvo_rdzen::sciezki::WINDOWS {
         return Ok(Some(domyslny_rejestr(py)?));
@@ -214,14 +214,6 @@ fn log_opt<'py>(log: &Py<PyAny>, py: Python<'py>) -> PyResult<Option<Py<PyAny>>>
     } else {
         Ok(Some(log.clone_ref(py)))
     }
-}
-
-fn z_json_autostart<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    z_json_zmiany(py, v)
-}
-
-fn dict_z_value<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    z_json_zmiany(py, v)
 }
 
 /// windows, macos albo linux.

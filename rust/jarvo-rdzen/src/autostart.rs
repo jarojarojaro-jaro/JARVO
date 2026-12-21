@@ -141,10 +141,6 @@ fn mapa_get<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
     }
 }
 
-fn mapa_wstaw(mapa: &mut Map<String, Value>, klucz: &str, wartosc: Value) {
-    mapa.insert(klucz.to_owned(), wartosc);
-}
-
 fn tablica_napisow(lista: &[String]) -> Value {
     Value::Array(lista.iter().map(|s| Value::String(s.clone())).collect())
 }
@@ -317,10 +313,10 @@ pub fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, 
         Err(_) => None,
     };
     let klucz = klucz_korzenia(&u.root)?;
-    if let Some(domyslny) = domyslny {
-        if klucz_korzenia(&domyslny)? == klucz {
-            return Ok(String::new());
-        }
+    if let Some(domyslny) = domyslny
+        && klucz_korzenia(&domyslny)? == klucz
+    {
+        return Ok(String::new());
     }
     let suma = zmiany_hosta::sha_napisu(&klucz)?;
     Ok(format!("-{}", &suma[..8]))
@@ -571,12 +567,14 @@ mod win {
     use std::ffi::c_void;
     pub type Handle = *mut c_void;
     #[link(name = "kernel32")]
+    // SAFETY: deklaracje funkcji systemowych z poprawnymi sygnaturami typów C.
     unsafe extern "system" {
         pub fn GetCurrentProcess() -> Handle;
         pub fn CloseHandle(h: Handle) -> i32;
         pub fn LocalFree(h: *mut c_void) -> *mut c_void;
     }
     #[link(name = "advapi32")]
+    // SAFETY: deklaracje funkcji systemowych z poprawnymi sygnaturami typów C.
     unsafe extern "system" {
         pub fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
         pub fn GetTokenInformation(token: Handle, class: i32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
@@ -590,12 +588,14 @@ pub fn sid() -> Result<String, Blad> {
     {
         use std::ffi::c_void;
         let mut token: win::Handle = std::ptr::null_mut();
+        // SAFETY: uchwyt bieżącego procesu i wskaźnik na lokalny token.
         let ok = unsafe { win::OpenProcessToken(win::GetCurrentProcess(), 0x0008, &mut token) };
         if ok == 0 {
             return Err(Blad::bez_sciezki(io::Error::last_os_error()));
         }
         let wynik = (|| -> Result<String, Blad> {
             let mut n: u32 = 0;
+            // SAFETY: pytanie o rozmiar bufora z pustym wskaźnikiem jest dozwolone.
             unsafe {
                 win::GetTokenInformation(token, 1, std::ptr::null_mut(), 0, &mut n);
             }
@@ -603,28 +603,35 @@ pub fn sid() -> Result<String, Blad> {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
             }
             let mut bufor = vec![0u8; n as usize];
+            // SAFETY: bufor ma długość n bajtów podaną przez poprzednie wywołanie.
             let ok = unsafe { win::GetTokenInformation(token, 1, bufor.as_mut_ptr().cast::<c_void>(), n, &mut n) };
             if ok == 0 {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
             }
+            // SAFETY: bufor zawiera wskaźnik SID z danymi o poprawnej długości.
             let sid_ptr = unsafe { std::ptr::read_unaligned(bufor.as_ptr().cast::<*mut c_void>()) };
             let mut tekst_sid: *mut u16 = std::ptr::null_mut();
+            // SAFETY: wskaźnik SID z tokenu, a wynik zwalniamy LocalFree.
             let ok = unsafe { win::ConvertSidToStringSidW(sid_ptr, &mut tekst_sid) };
             if ok == 0 {
                 return Err(Blad::bez_sciezki(io::Error::last_os_error()));
             }
             let mut dlugosc = 0usize;
+            // SAFETY: tekst_sid to napis zakończony zerem zwrócony przez ConvertSidToStringSidW.
             unsafe {
                 while *tekst_sid.add(dlugosc) != 0 {
                     dlugosc += 1;
                 }
             }
+            // SAFETY: wycinek obejmuje dlugosc jednostek przed zakończeniem zerem.
             let wynik = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(tekst_sid, dlugosc) });
+            // SAFETY: pamiec przydzielona przez system funkcją ConvertSidToStringSidW.
             unsafe {
                 win::LocalFree(tekst_sid.cast());
             }
             Ok(wynik)
         })();
+        // SAFETY: token otwarty przez OpenProcessToken zamykamy raz.
         unsafe {
             win::CloseHandle(token);
         }
@@ -716,17 +723,7 @@ fn serializuj_xml(e: &Element, poziom: usize, out: &mut String) {
         out.push_str(&escape_xml_atrybut(v));
         out.push('"');
     }
-    if e.children.is_empty() {
-        if e.text.is_empty() {
-            out.push_str(" />");
-        } else {
-            out.push('>');
-            out.push_str(&escape_xml_tekst(&e.text));
-            out.push_str("</");
-            out.push_str(&e.tag);
-            out.push('>');
-        }
-    } else {
+    if !e.children.is_empty() {
         out.push_str(">\n");
         for c in &e.children {
             out.push_str(&"  ".repeat(poziom + 1));
@@ -734,6 +731,14 @@ fn serializuj_xml(e: &Element, poziom: usize, out: &mut String) {
             out.push('\n');
         }
         out.push_str(&"  ".repeat(poziom));
+        out.push_str("</");
+        out.push_str(&e.tag);
+        out.push('>');
+    } else if e.text.is_empty() {
+        out.push_str(" />");
+    } else {
+        out.push('>');
+        out.push_str(&escape_xml_tekst(&e.text));
         out.push_str("</");
         out.push_str(&e.tag);
         out.push('>');
@@ -902,26 +907,29 @@ fn dekoduj_encje(s: &str) -> String {
     let znaki: Vec<char> = s.chars().collect();
     let mut i = 0;
     while i < znaki.len() {
-        if znaki[i] == '&' {
-            if let Some(koniec) = (i + 1..znaki.len()).find(|&j| znaki[j] == ';') {
-                let encja: String = znaki[i + 1..koniec].iter().collect();
-                let zamiana = match encja.as_str() {
-                    "amp" => Some('&'),
-                    "lt" => Some('<'),
-                    "gt" => Some('>'),
-                    "quot" => Some('"'),
-                    "apos" => Some('\''),
-                    _ if encja.starts_with("#x") || encja.starts_with("#X") => {
-                        u32::from_str_radix(&encja[2..], 16).ok().and_then(char::from_u32)
-                    }
-                    _ if encja.starts_with('#') => encja[1..].parse::<u32>().ok().and_then(char::from_u32),
-                    _ => None,
-                };
-                if let Some(z) = zamiana {
-                    out.push(z);
-                    i = koniec + 1;
-                    continue;
-                }
+        if znaki[i] == '&'
+            && let Some(koniec) = (i + 1..znaki.len()).find(|&j| znaki[j] == ';')
+        {
+            let encja: String = znaki[i + 1..koniec].iter().collect();
+            let zamiana = match encja.as_str() {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if encja.starts_with("#x") || encja.starts_with("#X") => encja
+                    .get(2..)
+                    .and_then(|s| u32::from_str_radix(s, 16).ok())
+                    .and_then(char::from_u32),
+                _ => encja
+                    .strip_prefix('#')
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .and_then(char::from_u32),
+            };
+            if let Some(z) = zamiana {
+                out.push(z);
+                i = koniec + 1;
+                continue;
             }
         }
         out.push(znaki[i]);
@@ -1215,17 +1223,15 @@ fn csv_parsuj(tekst: &str) -> Vec<Vec<String>> {
     let mut i = 0;
     while i < znaki.len() {
         let z = znaki[i];
-        if w_cudzyslowie {
-            if z == '"' {
-                if i + 1 < znaki.len() && znaki[i + 1] == '"' {
-                    pole.push('"');
-                    i += 2;
-                    continue;
-                }
-                w_cudzyslowie = false;
-            } else {
-                pole.push(z);
+        if w_cudzyslowie && z == '"' {
+            if i + 1 < znaki.len() && znaki[i + 1] == '"' {
+                pole.push('"');
+                i += 2;
+                continue;
             }
+            w_cudzyslowie = false;
+        } else if w_cudzyslowie {
+            pole.push(z);
         } else if z == '"' {
             w_cudzyslowie = true;
         } else if z == ',' {
@@ -1262,10 +1268,10 @@ pub fn zadanie<E: From<Blad>>(
     }
     let szukane = format!("\\{}", casefold(nazwa));
     for wiersz in csv_parsuj(&lista) {
-        if let Some(pierwsze) = wiersz.first() {
-            if casefold(system::py_strip(pierwsze)) == szukane {
-                return Ok(("nieczytelne".to_owned(), Some(Value::String(linia(&wyj)))));
-            }
+        if let Some(pierwsze) = wiersz.first()
+            && casefold(system::py_strip(pierwsze)) == szukane
+        {
+            return Ok(("nieczytelne".to_owned(), Some(Value::String(linia(&wyj)))));
         }
     }
     Ok(("brak".to_owned(), None))
@@ -1421,12 +1427,13 @@ pub fn windows_wlacz<E: From<Blad>>(
         return windows_run(u, argv, &nazwa, rejestr, &powod, &mut wynik, przerwanie);
     }
     let zmieniony = wynik.get("zmieniony").is_some_and(prawdziwa);
-    if wylaczone && zmieniony {
-        if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-            uwagi.push(Value::String(format!(
-                "Zadanie {nazwa} było wyłączone w Harmonogramie: włączone z powrotem."
-            )));
-        }
+    if wylaczone
+        && zmieniony
+        && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi")
+    {
+        uwagi.push(Value::String(format!(
+            "Zadanie {nazwa} było wyłączone w Harmonogramie: włączone z powrotem."
+        )));
     }
     if !zapasowe {
         let powod = if powody.is_empty() {
@@ -1443,10 +1450,10 @@ pub fn windows_wlacz<E: From<Blad>>(
             uwagi.push(Value::String(uwaga));
         }
     }
-    if let Some(r) = rejestr {
-        if usun_run(u, &nazwa, r)? {
-            wynik.insert("zmieniony".to_owned(), Value::Bool(true));
-        }
+    if let Some(r) = rejestr
+        && usun_run(u, &nazwa, r)?
+    {
+        wynik.insert("zmieniony".to_owned(), Value::Bool(true));
     }
     let zmieniony = wynik.get("zmieniony").is_some_and(prawdziwa);
     let kiedy = if zapasowe {
@@ -1463,13 +1470,13 @@ pub fn windows_wlacz<E: From<Blad>>(
         let sch = schtasks();
         let (kod, wyj) = wykonaj(&[sch, "/Run".into(), "/TN".into(), nazwa.clone()])?;
         wynik.insert("uruchomiony".to_owned(), Value::Bool(kod == 0));
-        if kod != 0 {
-            if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-                uwagi.push(Value::String(format!(
-                    "Zadanie jest, ale nie wystartowało: {}",
-                    linia(&wyj)
-                )));
-            }
+        if kod != 0
+            && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi")
+        {
+            uwagi.push(Value::String(format!(
+                "Zadanie jest, ale nie wystartowało: {}",
+                linia(&wyj)
+            )));
         }
     }
     Ok(Value::Object(wynik))
@@ -1491,13 +1498,14 @@ pub fn windows_run<E: From<Blad>>(
     };
     let wartosc = list2cmdline(argv);
     let obecna = r.czytaj(KLUCZ_RUN, nazwa)?;
-    if let Some((obecna_wartosc, _)) = &obecna {
-        if obecna_wartosc != &wartosc && !run_nasz(obecna_wartosc, u) {
-            return Err(E::from(blad_autostartu(format!(
-                "Harmonogram zadań odmówił ({powod}), a wpis HKCU Run {nazwa} należy do innego programu: zostawiam \
-                 go i autostartu nie włączam."
-            ))));
-        }
+    if let Some((obecna_wartosc, _)) = &obecna
+        && obecna_wartosc != &wartosc
+        && !run_nasz(obecna_wartosc, u)
+    {
+        return Err(E::from(blad_autostartu(format!(
+            "Harmonogram zadań odmówił ({powod}), a wpis HKCU Run {nazwa} należy do innego programu: zostawiam \
+             go i autostartu nie włączam."
+        ))));
     }
     let mut szczegoly = Map::new();
     szczegoly.insert("tryb".to_owned(), Value::String("run".to_owned()));
@@ -1539,10 +1547,10 @@ pub fn windows_wylacz<E: From<Blad>>(
     wynik.insert("nazwa".to_owned(), Value::String(nazwa.clone()));
     wynik.insert("usuniety".to_owned(), Value::Bool(false));
     wynik.insert("uwagi".to_owned(), Value::Array(Vec::new()));
-    if let Some(r) = rejestr {
-        if usun_run(u, &nazwa, r)? {
-            wynik.insert("usuniety".to_owned(), Value::Bool(true));
-        }
+    if let Some(r) = rejestr
+        && usun_run(u, &nazwa, r)?
+    {
+        wynik.insert("usuniety".to_owned(), Value::Bool(true));
     }
     let (jest, z) = zadanie(wykonaj, &nazwa)?;
     if jest == "blad" || jest == "nieczytelne" {
@@ -1559,13 +1567,7 @@ pub fn windows_wylacz<E: From<Blad>>(
         }
     } else if jest == "jest" {
         let z = z.as_ref().unwrap();
-        if !pole_napis(z, "opis").map_err(E::from)?.contains(ZNACZNIK) {
-            if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-                uwagi.push(Value::String(format!(
-                    "Zadanie {nazwa} w Harmonogramie nie jest Jarva: zostawiam je."
-                )));
-            }
-        } else {
+        if pole_napis(z, "opis").map_err(E::from)?.contains(ZNACZNIK) {
             let sch = schtasks();
             let (kod, wyj) = wykonaj(&[sch, "/Delete".into(), "/TN".into(), nazwa.clone(), "/F".into()])?;
             if kod != 0 {
@@ -1575,14 +1577,18 @@ pub fn windows_wylacz<E: From<Blad>>(
                 ))));
             }
             wynik.insert("usuniety".to_owned(), Value::Bool(true));
+        } else if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
+            uwagi.push(Value::String(format!(
+                "Zadanie {nazwa} w Harmonogramie nie jest Jarva: zostawiam je."
+            )));
         }
     }
-    if wynik.get("usuniety").is_some_and(prawdziwa) {
-        if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-            uwagi.push(Value::String(
-                "Działający nadzorca pracuje dalej, aż zatrzyma go `jarvo stop` albo wylogowanie.".to_owned(),
-            ));
-        }
+    if wynik.get("usuniety").is_some_and(prawdziwa)
+        && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi")
+    {
+        uwagi.push(Value::String(
+            "Działający nadzorca pracuje dalej, aż zatrzyma go `jarvo stop` albo wylogowanie.".to_owned(),
+        ));
     }
     Ok(Value::Object(wynik))
 }
@@ -1653,12 +1659,12 @@ pub fn windows_stan<E: From<Blad>>(
             Value::String(format!("Harmonogram nie odpowiada: {powod}")),
         );
     }
-    if let Some(r) = rejestr {
-        if let Some((wartosc, _)) = r.czytaj(KLUCZ_RUN, &nazwa)? {
-            wynik.insert("mechanizm".to_owned(), Value::String("run".to_owned()));
-            wynik.insert("wlaczony".to_owned(), Value::Bool(true));
-            wynik.insert("nasz".to_owned(), Value::Bool(run_nasz(&wartosc, u)));
-        }
+    if let Some(r) = rejestr
+        && let Some((wartosc, _)) = r.czytaj(KLUCZ_RUN, &nazwa)?
+    {
+        wynik.insert("mechanizm".to_owned(), Value::String("run".to_owned()));
+        wynik.insert("wlaczony".to_owned(), Value::Bool(true));
+        wynik.insert("nasz".to_owned(), Value::Bool(run_nasz(&wartosc, u)));
     }
     Ok(Value::Object(wynik))
 }
@@ -1730,6 +1736,7 @@ pub fn cofnij_windows<E: From<Blad>>(
 pub fn uid() -> i64 {
     #[cfg(unix)]
     {
+        // SAFETY: getuid nie przyjmuje wskaźników i zawsze zwraca identyfikator.
         unsafe { libc::getuid() as i64 }
     }
     #[cfg(not(unix))]
@@ -2016,12 +2023,12 @@ pub fn macos_wlacz<E: From<Blad>>(
         )),
     );
     if !start {
-        if zmieniony || !zaladowany {
-            if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-                uwagi.push(Value::String(
-                    "LaunchAgent wczyta się przy następnym logowaniu.".to_owned(),
-                ));
-            }
+        if (zmieniony || !zaladowany)
+            && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi")
+        {
+            uwagi.push(Value::String(
+                "LaunchAgent wczyta się przy następnym logowaniu.".to_owned(),
+            ));
         }
         return Ok(Value::Object(wynik));
     }
@@ -2068,10 +2075,10 @@ pub fn macos_wylacz<E: From<Blad>>(
     wynik.insert("uwagi".to_owned(), Value::Array(Vec::new()));
     if wykonaj(&[LAUNCHCTL.to_owned(), "print".to_owned(), cel.clone()])?.0 == 0 {
         let (kod, wyj) = wykonaj(&[LAUNCHCTL.to_owned(), "bootout".to_owned(), cel.clone()])?;
-        if kod != 0 {
-            if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-                uwagi.push(Value::String(format!("launchctl bootout {cel}: {}", linia(&wyj))));
-            }
+        if kod != 0
+            && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi")
+        {
+            uwagi.push(Value::String(format!("launchctl bootout {cel}: {}", linia(&wyj))));
         }
         wynik.insert("usuniety".to_owned(), Value::Bool(true));
     }
@@ -2183,10 +2190,10 @@ pub fn menedzer<E: From<Blad>>(
     }
     let mut mapa = HashMap::new();
     for linia in wyj.split('\n') {
-        if let Some((nazwa, wartosc)) = linia.split_once('=') {
-            if nazwa_zmiennej_ok(nazwa) {
-                mapa.insert(nazwa.to_owned(), wartosc.to_owned());
-            }
+        if let Some((nazwa, wartosc)) = linia.split_once('=')
+            && nazwa_zmiennej_ok(nazwa)
+        {
+            mapa.insert(nazwa.to_owned(), wartosc.to_owned());
         }
     }
     Ok((Some(mapa), wyj))
@@ -2216,15 +2223,16 @@ pub fn kandydaci_jednostek(
         menedzer.and_then(|m| m.get("XDG_CONFIG_HOME")).cloned(),
     ];
     for baza in bazy {
-        if let Some(baza) = baza {
-            if !baza.is_empty() && czy_bezwzgledna(&baza) {
-                let p = zlacz_wiele(
-                    &system::pathlib(zmiany_hosta::sciezka_z_tekstu(&baza).as_os_str()),
-                    &["systemd", "user"],
-                );
-                if !wynik.contains(&p) {
-                    wynik.push(p);
-                }
+        if let Some(baza) = baza
+            && !baza.is_empty()
+            && czy_bezwzgledna(&baza)
+        {
+            let p = zlacz_wiele(
+                &system::pathlib(zmiany_hosta::sciezka_z_tekstu(&baza).as_os_str()),
+                &["systemd", "user"],
+            );
+            if !wynik.contains(&p) {
+                wynik.push(p);
             }
         }
     }
@@ -2479,13 +2487,11 @@ pub fn linux_wlacz<E: From<Blad>>(
             if zmieniony { "włączony" } else { "bez zmian" }
         )),
     );
-    if zmieniony {
-        if let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
-            uwagi.push(Value::String(
-                "Usługa działa w sesji zalogowanego użytkownika; start bez logowania tylko z lingerem, na wyraźne życzenie."
-                    .to_owned(),
-            ));
-        }
+    if zmieniony && let Some(Value::Array(uwagi)) = wynik.get_mut("uwagi") {
+        uwagi.push(Value::String(
+            "Usługa działa w sesji zalogowanego użytkownika; start bez logowania tylko z lingerem, na wyraźne życzenie."
+                .to_owned(),
+        ));
     }
     Ok(Value::Object(wynik))
 }
@@ -2647,25 +2653,29 @@ pub fn cofnij_linux<E: From<Blad>>(
 pub fn uzytkownik_posix() -> String {
     #[cfg(unix)]
     {
+        // SAFETY: getuid nie przyjmuje wskaźników i zawsze zwraca identyfikator.
         let uid = unsafe { libc::getuid() };
+        // SAFETY: zera to poprawna wartość struktury passwd przed wypełnieniem.
         let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-        let mut bufor = vec![0 as libc::c_char; 4096];
+        let mut bufor: Vec<libc::c_char> = vec![0; 4096];
         let mut wynik: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: getpwuid_r dostaje poprawne wskaźniki na strukturę, bufor i wynik.
         let kod = unsafe { libc::getpwuid_r(uid, &mut pwd, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
         if kod == 0 && !wynik.is_null() && !pwd.pw_name.is_null() {
+            // SAFETY: pw_name wskazuje napis zakończony zerem w buforze, który jeszcze żyje.
             let nazwa = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) };
-            if let Ok(s) = nazwa.to_str() {
-                if !s.is_empty() {
-                    return s.to_owned();
-                }
+            if let Ok(s) = nazwa.to_str()
+                && !s.is_empty()
+            {
+                return s.to_owned();
             }
         }
     }
     for nazwa in ["LOGNAME", "USER", "LNAME", "USERNAME"] {
-        if let Ok(v) = std::env::var(nazwa) {
-            if !v.is_empty() {
-                return v;
-            }
+        if let Ok(v) = std::env::var(nazwa)
+            && !v.is_empty()
+        {
+            return v;
         }
     }
     String::new()
@@ -3011,7 +3021,7 @@ mod testy {
                     .and_then(|i| a.get(i + 1))
                     .cloned()
                     .unwrap_or_default();
-                let dane = fs::read(&plik).map_err(|e| Blad::systemu(e, Path::new(&plik)))?;
+                let dane = fs::read(&plik).map_err(|e| Blad::systemu(e, Path::new(plik.as_str())))?;
                 let mut tekst = String::from_utf16(
                     &dane[2..]
                         .chunks_exact(2)
@@ -3059,15 +3069,15 @@ mod testy {
                 } else {
                     "Ready"
                 };
-                let pola = [
-                    "HOST",
-                    &format!("\\{nazwa}"),
-                    "N/A",
-                    status,
-                    "Interactive only",
-                    "N/A",
-                    if dziala { "267009" } else { "267011" },
-                    "Jarvo",
+                let pola = vec![
+                    "HOST".to_owned(),
+                    format!("\\{nazwa}"),
+                    "N/A".to_owned(),
+                    status.to_owned(),
+                    "Interactive only".to_owned(),
+                    "N/A".to_owned(),
+                    (if dziala { "267009" } else { "267011" }).to_owned(),
+                    "Jarvo".to_owned(),
                 ];
                 return Ok((
                     0,
@@ -3547,24 +3557,24 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let dane = plist_agenta(&argv_posix(), &u, ETYKIETA, None).unwrap();
-        let tekst = String::from_utf8(dane.clone()).unwrap();
-        assert!(tekst.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
-        assert!(tekst.contains("<key>Label</key>"));
-        assert!(tekst.contains("<string>pl.jarvo.nadzorca</string>"));
-        assert!(tekst.contains("<key>ProgramArguments</key>"));
-        assert!(tekst.contains("<key>RunAtLoad</key>\n\t<true/>"));
-        assert!(tekst.contains("<key>SuccessfulExit</key>\n\t\t<false/>"));
-        assert!(tekst.contains("<key>ThrottleInterval</key>\n\t<integer>30</integer>"));
-        assert!(tekst.contains("<key>ExitTimeOut</key>\n\t<integer>45</integer>"));
+        let xml = String::from_utf8(dane.clone()).unwrap();
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assert!(xml.contains("<key>Label</key>"));
+        assert!(xml.contains("<string>pl.jarvo.nadzorca</string>"));
+        assert!(xml.contains("<key>ProgramArguments</key>"));
+        assert!(xml.contains("<key>RunAtLoad</key>\n\t<true/>"));
+        assert!(xml.contains("<key>SuccessfulExit</key>\n\t\t<false/>"));
+        assert!(xml.contains("<key>ThrottleInterval</key>\n\t<integer>30</integer>"));
+        assert!(xml.contains("<key>ExitTimeOut</key>\n\t<integer>45</integer>"));
         let log = tekst(&u.logi.join("autostart.log"));
-        assert!(tekst.contains(&format!("<key>StandardOutPath</key>\n\t<string>{log}</string>")));
-        assert!(tekst.contains(&format!("<key>StandardErrorPath</key>\n\t<string>{log}</string>")));
-        assert!(tekst.contains(&format!(
+        assert!(xml.contains(&format!("<key>StandardOutPath</key>\n\t<string>{log}</string>")));
+        assert!(xml.contains(&format!("<key>StandardErrorPath</key>\n\t<string>{log}</string>")));
+        assert!(xml.contains(&format!(
             "<key>WorkingDirectory</key>\n\t<string>{}</string>",
             tekst(&u.root)
         )));
-        assert!(!tekst.contains("ProcessType"));
-        assert!(!tekst.contains("EnvironmentVariables"));
+        assert!(!xml.contains("ProcessType"));
+        assert!(!xml.contains("EnvironmentVariables"));
         let zmienne = vec![
             ("JARVO_ROOT".to_owned(), tekst(&u.root)),
             ("XDG_CONFIG_HOME".to_owned(), "/Users/ola/.config".to_owned()),
