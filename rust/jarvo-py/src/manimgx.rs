@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::fundament::sciezka::{tekst, zlacz, zlacz_wiele};
 use jarvo_rdzen::manimgx as rdzen;
 use jarvo_rdzen::{Blad, system};
 use pyo3::buffer::PyBuffer;
@@ -95,35 +96,12 @@ fn z_przerwaniem<T: Send>(
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, rdzen::BladOperacji> + Send,
 ) -> PyResult<T> {
     let mut przerwanie: Option<PyErr> = None;
-    let wynik = py.detach(|| {
-        f(&mut || {
-            Python::attach(|py| py.check_signals()).map_err(|e| {
-                przerwanie = Some(e);
-                io::Error::from(io::ErrorKind::Interrupted)
-            })
-        })
-    });
+    let wynik = py.detach(|| f(&mut crate::wspolne::przerwanie_py(&mut przerwanie)));
     match (wynik, przerwanie) {
         (Ok(w), _) => Ok(w),
         (Err(_), Some(e)) => Err(e),
         (Err(b), None) => wynik_rdzen_py(py, Err(b)),
     }
-}
-
-fn zlacz(p: &Path, element: &str) -> PathBuf {
-    system::pathlib(p.join(element).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
-fn tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
 }
 
 fn klasa_bledu<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
