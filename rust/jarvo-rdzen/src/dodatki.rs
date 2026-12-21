@@ -312,8 +312,7 @@ pub fn stan<I: Zaleznosci>(
         let brak = braki
             .iter()
             .find(|(k, _)| k == nazwa)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |(_, v)| v.clone());
         let wpis_wartosc = if manifest::prawdziwa(wpis) {
             wpis.clone()
         } else {
@@ -532,8 +531,7 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
     let zapisana_wartosc = ustawienia
         .iter()
         .find(|(k, _)| k == &zmienna_dodatkow)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_default();
+        .map_or_else(String::new, |(_, v)| v.clone());
     let zapisane = z.lista_dodatkow(&zapisana_wartosc)?;
     let wartosc = if wszystkie {
         z.wszystkie_dodatki()?
@@ -542,8 +540,8 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
         if zapisane.contains(&wszystkie_dodatki) {
             wszystkie_dodatki
         } else {
-            let mut polaczone = zapisane.clone();
-            for n in &nowe {
+            let mut polaczone: Vec<String> = Vec::new();
+            for n in zapisane.iter().chain(nowe.iter()) {
                 if !polaczone.contains(n) {
                     polaczone.push(n.clone());
                 }
@@ -824,11 +822,14 @@ mod testy {
         assert_eq!(app_w, &app);
         assert_eq!(platforma_w, "linux-x64");
         let mapa: std::collections::BTreeMap<_, _> = czesci.iter().cloned().collect();
-        assert_eq!(mapa["narzedzia"], vec!["pandoc".to_owned(), "python312".to_owned()]);
-        assert_eq!(mapa["venvy"], vec!["narzedzia".to_owned()]);
-        assert!(mapa["modele"].is_empty());
-        assert!(mapa["kroki"].is_empty());
-        assert!(mapa["zrodla_skilli"].is_empty());
+        assert_eq!(
+            mapa.get("narzedzia").unwrap(),
+            &vec!["pandoc".to_owned(), "python312".to_owned()]
+        );
+        assert_eq!(mapa.get("venvy").unwrap(), &vec!["narzedzia".to_owned()]);
+        assert!(mapa.get("modele").unwrap().is_empty());
+        assert!(mapa.get("kroki").unwrap().is_empty());
+        assert!(mapa.get("zrodla_skilli").unwrap().is_empty());
     }
 
     #[test]

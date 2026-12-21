@@ -81,7 +81,7 @@ impl<'py> ZaleznosciPy<'py> {
     }
 
     fn instalator(&self) -> Result<Bound<'py, PyModule>, BladDodatkow> {
-        Ok(self.py.import("jarvo.instalator")?)
+        self.py.import("jarvo.instalator").map_err(BladDodatkow::from)
     }
 }
 
@@ -136,7 +136,7 @@ impl<'py> Zaleznosci for ZaleznosciPy<'py> {
         let u = self.u_py(py)?;
         let instalator = self.instalator()?;
         let wynik = instalator.getattr("katalog_aplikacji")?.call1((u,))?;
-        Ok(sciezka_z(&wynik)?)
+        sciezka_z(&wynik).map_err(BladDodatkow::from)
     }
 
     fn jest_lekka(&mut self, _u: &Uklad) -> Result<bool, BladDodatkow> {
@@ -144,7 +144,7 @@ impl<'py> Zaleznosci for ZaleznosciPy<'py> {
         let u = self.u_py(py)?;
         let instalator = self.instalator()?;
         let wynik = instalator.getattr("jest_lekka")?.call1((u,))?;
-        Ok(wynik.is_truthy()?)
+        wynik.is_truthy().map_err(BladDodatkow::from)
     }
 
     fn braki_dodatkow(
@@ -265,7 +265,7 @@ impl<'py> Zaleznosci for ZaleznosciPy<'py> {
         let wynik = instalator
             .getattr("instaluj")?
             .call((u, sciezka_py(py, app)?), Some(&kw))?;
-        Ok(wynik.extract::<i32>()?)
+        wynik.extract::<i32>().map_err(BladDodatkow::from)
     }
 
     fn opcje_instalacji(&mut self, _u: &Uklad) -> Result<Vec<String>, BladDodatkow> {
