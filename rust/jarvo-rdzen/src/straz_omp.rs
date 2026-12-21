@@ -845,10 +845,7 @@ pub fn koniec(plik: &Path) -> Result<Value, Blad> {
 
 /// Jak `koniec`, z przerwaniem sprawdzanym co porcję odczytu pliku sesji; błąd przerwania nie jest wynikiem
 /// „brak pliku sesji”.
-pub fn koniec_z_przerwaniem(
-    plik: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, Blad> {
+pub fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     if system::bajty(plik.as_os_str()).contains(&0) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte"));
     }
@@ -1015,10 +1012,7 @@ fn teraz_iso() -> String {
     format!("{rok:04}-{miesiac:02}-{dzien:02}T{godzina:02}:{minuta:02}:{sekunda:02}.{milisekundy:03}Z")
 }
 
-fn czytaj_calosc_z_przerwaniem(
-    plik: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<u8>, Blad> {
+fn czytaj_calosc_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<u8>, Blad> {
     let mut plik_we = fs::File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
     let mut bufor = vec![0u8; PORCJA_ODCZYTU];
     let mut dane = Vec::new();
