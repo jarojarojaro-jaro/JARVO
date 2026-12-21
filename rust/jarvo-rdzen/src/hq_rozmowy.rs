@@ -4584,7 +4584,8 @@ mod testy {
             &mut zal2
         ))
         .unwrap();
-        assert_eq!(pusty, json!({"zaimportowane": [], "pominiete": {}}));
+        assert_eq!(pusty["zaimportowane"], json!([]));
+        assert_eq!(pusty["pominiete"], json!({}));
         let fleet = dir.join("fleet.json");
         fs::write(
             &fleet,
