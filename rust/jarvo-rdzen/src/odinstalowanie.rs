@@ -3694,7 +3694,7 @@ impl<'a> Przebieg<'a> {
             mapa.insert(klucz(&u.program), u.program.clone());
         }
         let mut do_usuniecia: Vec<PathBuf> = mapa.into_values().collect();
-        do_usuniecia.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
+        do_usuniecia.sort_by_key(|a| tekst_sciezki(a));
         let sciezki: Vec<String> = do_usuniecia.iter().map(|p| tekst_sciezki(p)).collect();
         let znacznik = u.program.join("current.json");
         let korzen_str = tekst_sciezki(&u.root);
@@ -4873,5 +4873,112 @@ mod testy {
         )
         .unwrap();
         assert!(pid > 0);
+    }
+
+    #[test]
+    fn casefold_pelny_i_tak() {
+        assert_eq!(casefold("ẞßﬁςİ"), "ssssfiσi\u{307}");
+        assert_eq!(casefold("zażółć"), "zażółć");
+        assert!(czy_tak(Some(" TAK ")));
+        assert!(czy_tak(Some("Yes")));
+        assert!(!czy_tak(Some("nie")));
+        assert!(!czy_tak(None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn strumien_z_kolejnosc_tresc_i_limit() {
+        let mut env = Map::new();
+        env.insert("LC_ALL".to_owned(), json!("C"));
+        let mut linie = Vec::new();
+        let mut log = |t: &str| {
+            linie.push(t.to_owned());
+            Ok(())
+        };
+        let kod = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf '  spacja  \\n'; printf 'blad\\n' >&2; printf 'ostatni'"),
+            ],
+            &env,
+            None,
+            &mut log,
+            Some(5.0),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 0);
+        assert_eq!(linie, ["  spacja  ", "blad", "ostatni"]);
+        let mut nic = |_: &str| Ok(());
+        let kod = strumien_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("sleep 5"),
+            ],
+            &env,
+            None,
+            &mut nic,
+            Some(0.2),
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!(kod, 124);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn przechwyc_z_osobne_strumienie_i_przerwanie() {
+        let env = Map::new();
+        let (kod, tekst) = przechwyc_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("printf out; printf err >&2; exit 4"),
+            ],
+            &env,
+            None,
+            5.0,
+            &mut noop(),
+        )
+        .unwrap();
+        assert_eq!((kod, tekst.as_str()), (4, "out"));
+        let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
+        let wynik = przechwyc_z(
+            &[
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from("sleep 5"),
+            ],
+            &env,
+            None,
+            5.0,
+            &mut przerwanie,
+        );
+        assert!(matches!(wynik, Err(BladOd::Przerwanie)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sciezki_surrogateescape_i_wtf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let bajty = b"/tmp/jarvo-\xff";
+        let tekst = tekst_sciezki(Path::new(OsStr::from_bytes(bajty)));
+        assert!(tekst.contains('\u{fffe}'));
+        assert_eq!(sciezka_z_tekstu(&tekst).as_os_str().as_bytes(), bajty);
+        let wewn = napis_z_wtf8(b"a\xed\xb0\x80b");
+        assert!(wewn.contains('\u{fffe}'));
+        assert_eq!(wtf8_z_napisu(&wewn), b"a\xed\xb0\x80b");
+        let k = Katalog::nowy();
+        let root = k.sciezka().join(Path::new(OsStr::from_bytes(b"jarvo-\xff")));
+        let program = root.join("program").join("python");
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, "").unwrap();
+        let tekst_root = tekst_sciezki(&root);
+        let tekst_program = tekst_sciezki(&program);
+        assert!(w_katalogu(&tekst_program, &root));
+        assert!(zawiera_sciezke(&format!("python {tekst_program}"), &root));
+        assert_eq!(klucz(&root), tekst_root);
     }
 }
