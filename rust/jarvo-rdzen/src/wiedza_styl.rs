@@ -73,44 +73,175 @@ pub const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
 pub const WZOR_FRAZA_O_ZADANIU: &str =
     r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b";
 
-static KOD: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KOD).expect("wzór KOD jest poprawny"));
-static SPACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SPACJA).expect("wzór SPACJA jest poprawny"));
-static POCZATEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_POCZATEK).expect("wzór POCZATEK jest poprawny"));
-static KOMORKA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KOMORKA).expect("wzór KOMORKA jest poprawny"));
-static KONIEC: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KONIEC).expect("wzór KONIEC jest poprawny"));
-static MIEDZY_SLOWAMI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(WZOR_MIEDZY_SLOWAMI).expect("wzór MIEDZY_SLOWAMI jest poprawny"));
-static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_SLOWO_KARTA, "SLOWO_KARTA"));
-static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_PLATNOSC, "PLATNOSC"));
-static GRANICA_FRAZY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(WZOR_GRANICA_FRAZY).expect("wzór GRANICA_FRAZY jest poprawny"));
-static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_ROZMOWA_O_PLATNOSCI, "ROZMOWA_O_PLATNOSCI"));
-static FRAZA_O_ZADANIU: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj_bez_wielkosci(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU"));
-static SZUKAJ_KARTY: LazyLock<Regex> = LazyLock::new(|| kompiluj_bez_wielkosci(r"\bkar(t|ci)", "SZUKAJ_KARTY"));
+/// Zestaw znaków słowa w Pythonie (`\w`): litery, liczby i podkreślenie.
+const SLOWO_PY: &str = r"\p{L}\p{N}_";
+/// Zestaw znaków białych w Pythonie (`\s`): Unicode White_Space oraz U+001C..U+001F.
+const SPACJA_PY: &str = concat!(
+    r"\t\n\x{0b}\x{0c}\r ",
+    r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
+    r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"
+);
+/// Granica słowa jak `\b` w Pythonie (na podstawie pythonowego `\w`).
+const GRANICA_SLOWA_PY: &str = concat!(
+    r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])",
+    r"|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))"
+);
+/// Brak granicy słowa jak `\B` w Pythonie.
+const BRAK_GRANICY_SLOWA_PY: &str = concat!(
+    r"(?:(?<=[\p{L}\p{N}_])(?=[\p{L}\p{N}_])",
+    r"|(?<![\p{L}\p{N}_])(?![\p{L}\p{N}_]))"
+);
 
-fn kompiluj_bez_wielkosci(wzor: &str, nazwa: &str) -> Regex {
-    RegexBuilder::new(wzor)
-        .case_insensitive(true)
+/// Błąd silnika wyrażeń regularnych (np. przekroczony limit cofania).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BladWzorca {
+    komunikat: String,
+}
+
+impl BladWzorca {
+    fn z(blad: fancy_regex::Error) -> Self {
+        Self {
+            komunikat: blad.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for BladWzorca {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.komunikat)
+    }
+}
+
+impl std::error::Error for BladWzorca {}
+
+/// Zamienia klasy znaków Pythona w wyrażeniu na składnię silnika Rust o tej samej treści.
+fn przetlumacz_wzor(wzor: &str) -> String {
+    let znaki: Vec<char> = wzor.chars().collect();
+    let mut wynik = String::with_capacity(wzor.len() + 64);
+    let mut i = 0;
+    let mut w_klasie = false;
+    while i < znaki.len() {
+        if znaki[i] == '\\' && i + 1 < znaki.len() {
+            let nast = znaki[i + 1];
+            if w_klasie {
+                match nast {
+                    'w' => wynik.push_str(SLOWO_PY),
+                    'd' => wynik.push_str(r"\p{Nd}"),
+                    's' => wynik.push_str(SPACJA_PY),
+                    'W' => wynik.push_str(r"[^\p{L}\p{N}_]"),
+                    'D' => wynik.push_str(r"[^\p{Nd}]"),
+                    'S' => {
+                        wynik.push_str("[^");
+                        wynik.push_str(SPACJA_PY);
+                        wynik.push(']');
+                    }
+                    _ => {
+                        wynik.push('\\');
+                        wynik.push(nast);
+                    }
+                }
+            } else {
+                match nast {
+                    'w' => {
+                        wynik.push('[');
+                        wynik.push_str(SLOWO_PY);
+                        wynik.push(']');
+                    }
+                    'W' => {
+                        wynik.push_str("[^");
+                        wynik.push_str(SLOWO_PY);
+                        wynik.push(']');
+                    }
+                    'd' => wynik.push_str(r"\p{Nd}"),
+                    'D' => wynik.push_str(r"[^\p{Nd}]"),
+                    's' => {
+                        wynik.push('[');
+                        wynik.push_str(SPACJA_PY);
+                        wynik.push(']');
+                    }
+                    'S' => {
+                        wynik.push_str("[^");
+                        wynik.push_str(SPACJA_PY);
+                        wynik.push(']');
+                    }
+                    'b' => wynik.push_str(GRANICA_SLOWA_PY),
+                    'B' => wynik.push_str(BRAK_GRANICY_SLOWA_PY),
+                    _ => {
+                        wynik.push('\\');
+                        wynik.push(nast);
+                    }
+                }
+            }
+            i += 2;
+            continue;
+        }
+        if znaki[i] == '[' && !w_klasie {
+            let kawalek: String = znaki[i..].iter().take(8).collect();
+            if kawalek == r"[^\W\d_]" {
+                wynik.push_str(r"[\p{L}\p{Nl}\p{No}]");
+                i += 8;
+                continue;
+            }
+            w_klasie = true;
+        } else if znaki[i] == ']' && w_klasie {
+            w_klasie = false;
+        }
+        wynik.push(znaki[i]);
+        i += 1;
+    }
+    wynik
+}
+
+fn kompiluj(wzor: &str, nazwa: &str, bez_wielkosci: bool) -> Regex {
+    let przetlumaczony = przetlumacz_wzor(wzor);
+    let mut budowniczy = RegexBuilder::new(&przetlumaczony);
+    if bez_wielkosci {
+        budowniczy.case_insensitive(true);
+    }
+    budowniczy
         .build()
         .unwrap_or_else(|blad| panic!("wzór {nazwa} jest poprawny: {blad}"))
 }
 
-fn czy_dopasowanie(re: &Regex, tekst: &str) -> bool {
-    matches!(re.is_match(tekst), Ok(true))
+static KOD: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KOD, "KOD", false));
+static SPACJA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_SPACJA, "SPACJA", false));
+static POCZATEK: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_POCZATEK, "POCZATEK", false));
+static KOMORKA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KOMORKA, "KOMORKA", false));
+static KONIEC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KONIEC, "KONIEC", false));
+static MIEDZY_SLOWAMI: LazyLock<Regex> =
+    LazyLock::new(|| kompiluj(WZOR_MIEDZY_SLOWAMI, "MIEDZY_SLOWAMI", false));
+static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_SLOWO_KARTA, "SLOWO_KARTA", true));
+static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_PLATNOSC, "PLATNOSC", true));
+static GRANICA_FRAZY: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_GRANICA_FRAZY, "GRANICA_FRAZY", false));
+static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
+    LazyLock::new(|| kompiluj(WZOR_ROZMOWA_O_PLATNOSCI, "ROZMOWA_O_PLATNOSCI", true));
+static FRAZA_O_ZADANIU: LazyLock<Regex> =
+    LazyLock::new(|| kompiluj(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU", true));
+static SZUKAJ_KARTY: LazyLock<Regex> = LazyLock::new(|| kompiluj(r"\bkar(t|ci)", "SZUKAJ_KARTY", true));
+
+fn czy_dopasowanie(re: &Regex, tekst: &str) -> Result<bool, BladWzorca> {
+    re.is_match(tekst).map_err(BladWzorca::z)
 }
 
-fn ile_dopasowan(re: &Regex, tekst: &str) -> usize {
-    re.find_iter(tekst).filter(|wynik| wynik.is_ok()).count()
+fn ile_dopasowan(re: &Regex, tekst: &str) -> Result<usize, BladWzorca> {
+    let mut ile = 0;
+    for wynik in re.find_iter(tekst) {
+        wynik.map_err(BladWzorca::z)?;
+        ile += 1;
+    }
+    Ok(ile)
 }
 
 /// `re.sub` z funkcją zamiany dla wszystkich dopasowań.
-fn podmien<'t>(re: &Regex, tekst: &'t str, zamiana: impl Fn(&Captures<'t, str>) -> String) -> String {
+fn podmien<'t>(
+    re: &Regex,
+    tekst: &'t str,
+    zamiana: impl Fn(&Captures<'t, str>) -> String,
+) -> Result<String, BladWzorca> {
     let mut wynik = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     for dopasowanie in re.captures_iter(tekst) {
-        let Ok(cap) = dopasowanie else { break };
+        let cap = dopasowanie.map_err(BladWzorca::z)?;
         let Some(cale) = cap.get(0) else { continue };
         if cale.start() < ostatni {
             continue;
@@ -120,15 +251,15 @@ fn podmien<'t>(re: &Regex, tekst: &'t str, zamiana: impl Fn(&Captures<'t, str>) 
         ostatni = cale.end();
     }
     wynik.push_str(&tekst[ostatni..]);
-    wynik
+    Ok(wynik)
 }
 
 /// `re.split` z grupami przechwytywania (grupy trafiają do wyniku jak w Pythonie).
-fn podziel_py(re: &Regex, tekst: &str) -> Vec<String> {
+fn podziel_py(re: &Regex, tekst: &str) -> Result<Vec<String>, BladWzorca> {
     let mut wynik = Vec::new();
     let mut ostatni = 0usize;
     for dopasowanie in re.captures_iter(tekst) {
-        let Ok(cap) = dopasowanie else { break };
+        let cap = dopasowanie.map_err(BladWzorca::z)?;
         let Some(cale) = cap.get(0) else { continue };
         wynik.push(tekst[ostatni..cale.start()].to_string());
         for nr in 1..cap.len() {
@@ -139,7 +270,7 @@ fn podziel_py(re: &Regex, tekst: &str) -> Vec<String> {
         ostatni = cale.end();
     }
     wynik.push(tekst[ostatni..].to_string());
-    wynik
+    Ok(wynik)
 }
 
 fn czy_bialy_py(znak: char) -> bool {
@@ -231,16 +362,15 @@ fn grupa_z<'t>(cap: &Captures<'t, str>, nr: usize) -> Option<&'t str> {
 }
 
 /// Jeden wiersz poza blokiem kodu; fragmenty `kodu` i adresy URL bez zmian.
-pub fn wiersz(w: &str) -> String {
+pub fn wiersz(w: &str) -> Result<String, BladWzorca> {
     if !ZNAKI.iter().any(|znak| w.contains(znak)) {
-        return w.to_string();
+        return Ok(w.to_string());
     }
-    let czesci = podziel_py(&KOD, w);
-    let ile: usize = czesci
-        .iter()
-        .step_by(2)
-        .map(|czesc| ile_dopasowan(&SPACJA, czesc))
-        .sum();
+    let czesci = podziel_py(&KOD, w)?;
+    let mut ile = 0usize;
+    for czesc in czesci.iter().step_by(2) {
+        ile += ile_dopasowan(&SPACJA, czesc)?;
+    }
     let mut wynik = String::with_capacity(w.len());
     for (i, czesc) in czesci.iter().enumerate() {
         if i % 2 == 1 {
@@ -252,17 +382,17 @@ pub fn wiersz(w: &str) -> String {
             c = podmien(&POCZATEK, &c, |cap| {
                 let odstep = grupa_z(cap, 1).unwrap_or("");
                 format!("{odstep}- ")
-            });
+            })?;
         }
         c = podmien(&KOMORKA, &c, |cap| {
             let przed = grupa_z(cap, 1).unwrap_or("");
             let po = grupa_z(cap, 2).unwrap_or("");
             format!("{przed}-{po}")
-        });
+        })?;
         if ile >= 2 {
-            c = podmien(&SPACJA, &c, |_| ", ".to_string());
+            c = podmien(&SPACJA, &c, |_| ", ".to_string())?;
         } else {
-            let nowe = podmien(&SPACJA, &c, |cap| {
+            c = podmien(&SPACJA, &c, |cap| {
                 let Some(cale) = cap.get(0) else {
                     return ": ".to_string();
                 };
@@ -273,20 +403,19 @@ pub fn wiersz(w: &str) -> String {
                 } else {
                     ": ".to_string()
                 }
-            });
-            c = nowe;
+            })?;
         }
-        c = podmien(&KONIEC, &c, |_| String::new());
-        c = podmien(&MIEDZY_SLOWAMI, &c, |_| ", ".to_string());
+        c = podmien(&KONIEC, &c, |_| String::new())?;
+        c = podmien(&MIEDZY_SLOWAMI, &c, |_| ", ".to_string())?;
         wynik.push_str(&c);
     }
-    wynik
+    Ok(wynik)
 }
 
 /// Tekst odpowiedzi bez myślników poza blokami kodu (trzy backticki) i fragmentami `kodu`.
-pub fn bez_myslnikow(tekst: &str) -> String {
+pub fn bez_myslnikow(tekst: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || !ZNAKI.iter().any(|znak| tekst.contains(znak)) {
-        return tekst.to_string();
+        return Ok(tekst.to_string());
     }
     let mut wyjscie = Vec::new();
     let mut w_kodzie = false;
@@ -299,18 +428,19 @@ pub fn bez_myslnikow(tekst: &str) -> String {
         if w_kodzie {
             wyjscie.push(w.to_string());
         } else {
-            wyjscie.push(wiersz(w));
+            wyjscie.push(wiersz(w)?);
         }
     }
-    wyjscie.join("\n")
+    Ok(wyjscie.join("\n"))
 }
 
 /// Tekst odpowiedzi z „zadaniem” zamiast „karty” poza blokami kodu (trzy backticki), `kodem` i adresami URL.
-pub fn bez_karty(tekst: &str) -> String {
-    if tekst.is_empty() || !czy_dopasowanie(&SZUKAJ_KARTY, tekst) {
-        return tekst.to_string();
+pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
+    if tekst.is_empty() || !czy_dopasowanie(&SZUKAJ_KARTY, tekst)? {
+        return Ok(tekst.to_string());
     }
-    let o_platnosci = czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst) || czy_dopasowanie(&PLATNOSC, tekst);
+    let o_platnosci =
+        czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst)? || czy_dopasowanie(&PLATNOSC, tekst)?;
     let mut wyjscie = Vec::new();
     let mut w_kodzie = false;
     for w in tekst.split('\n') {
@@ -323,56 +453,67 @@ pub fn bez_karty(tekst: &str) -> String {
             wyjscie.push(w.to_string());
             continue;
         }
-        let mut czesci = podziel_py(&KOD, w);
+        let mut czesci = podziel_py(&KOD, w)?;
         for i in (0..czesci.len()).step_by(2) {
             let nowy = if o_platnosci {
-                let czesci_frazy = podziel_py(&GRANICA_FRAZY, &czesci[i]);
+                let czesci_frazy = podziel_py(&GRANICA_FRAZY, &czesci[i])?;
                 let mut zlozone = String::with_capacity(czesci[i].len());
                 for fragment in czesci_frazy {
-                    if czy_dopasowanie(&FRAZA_O_ZADANIU, &fragment) && !czy_dopasowanie(&PLATNOSC, &fragment) {
-                        zlozone.push_str(&podmien(&SLOWO_KARTA, &fragment, karta_z_dopasowania));
+                    if czy_dopasowanie(&FRAZA_O_ZADANIU, &fragment)?
+                        && !czy_dopasowanie(&PLATNOSC, &fragment)?
+                    {
+                        zlozone.push_str(&podmien(&SLOWO_KARTA, &fragment, karta_z_dopasowania)?);
                     } else {
                         zlozone.push_str(&fragment);
                     }
                 }
                 zlozone
             } else {
-                podmien(&SLOWO_KARTA, &czesci[i], karta_z_dopasowania)
+                podmien(&SLOWO_KARTA, &czesci[i], karta_z_dopasowania)?
             };
             czesci[i] = nowy;
         }
         wyjscie.push(czesci.join(""));
     }
-    wyjscie.join("\n")
+    Ok(wyjscie.join("\n"))
 }
 
 fn escape_re(tekst: &str) -> String {
-    const SPECJALNE: &str = "\t\n\x0b\x0c\r #$&()*+-.?[\\]^{|}~";
     let mut wynik = String::with_capacity(tekst.len());
     for znak in tekst.chars() {
-        if SPECJALNE.contains(znak) {
-            wynik.push('\\');
+        match znak {
+            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' => {
+                wynik.push('\\');
+                wynik.push(znak);
+            }
+            '\n' => wynik.push_str(r"\n"),
+            '\r' => wynik.push_str(r"\r"),
+            '\t' => wynik.push_str(r"\t"),
+            '\x0b' => wynik.push_str(r"\x{0b}"),
+            '\x0c' => wynik.push_str(r"\x{0c}"),
+            _ => wynik.push(znak),
         }
-        wynik.push(znak);
     }
     wynik
 }
 
 /// Odpowiedź zaczęta od „Jestem, <imię właściciela>” zamiast przedstawiania się jego imieniem mówi wprost
 /// „Jestem tutaj, <imię>”.
-pub fn powitanie_bez_imienia(tekst: &str, imie: &str) -> String {
+pub fn powitanie_bez_imienia(tekst: &str, imie: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || imie.is_empty() {
-        return tekst.to_string();
+        return Ok(tekst.to_string());
     }
     let wzor = format!(r"\A(\s*)Jestem,\s+({})\b", escape_re(imie));
-    let Ok(re) = RegexBuilder::new(&wzor).case_insensitive(true).build() else {
-        return tekst.to_string();
-    };
-    let Ok(Some(cap)) = re.captures(tekst) else {
-        return tekst.to_string();
+    let wzor = przetlumacz_wzor(&wzor);
+    let re = RegexBuilder::new(&wzor)
+        .case_insensitive(true)
+        .build()
+        .map_err(BladWzorca::z)?;
+    let Some(cap) = re.captures(tekst).map_err(BladWzorca::z)? else {
+        return Ok(tekst.to_string());
     };
     let Some(cale) = cap.get(0) else {
-        return tekst.to_string();
+        return Ok(tekst.to_string());
     };
     let odstep = grupa_z(&cap, 1).unwrap_or("");
     let imie_w_tekscie = grupa_z(&cap, 2).unwrap_or(imie);
@@ -382,7 +523,7 @@ pub fn powitanie_bez_imienia(tekst: &str, imie: &str) -> String {
     wynik.push_str("Jestem tutaj, ");
     wynik.push_str(imie_w_tekscie);
     wynik.push_str(&tekst[cale.end()..]);
-    wynik
+    Ok(wynik)
 }
 
 #[cfg(test)]
@@ -406,7 +547,7 @@ mod testy {
             ("Na końcu —", "Na końcu"),
         ];
         for (przed, po) in przypadki {
-            assert_eq!(bez_myslnikow(przed), po);
+            assert_eq!(bez_myslnikow(przed).unwrap(), po);
         }
     }
 
@@ -414,7 +555,7 @@ mod testy {
     fn bez_myslnikow_kod_i_adresy_bez_zmian() {
         let tekst = "Polecenie `ls -- -x` — działa.\n```\na — b\n```\nLink https://x.com/a—b — gotowe.";
         assert_eq!(
-            bez_myslnikow(tekst),
+            bez_myslnikow(tekst).unwrap(),
             "Polecenie `ls -- -x`: działa.\n```\na — b\n```\nLink https://x.com/a—b: gotowe."
         );
     }
@@ -423,7 +564,7 @@ mod testy {
     fn bez_myslnikow_brief_z_20_11() {
         let wiersz = "| Z-261118-monid | Monid: płatne API pod sygnały zakupowe (Reddit, LinkedIn, G2) — ocena przed \
                       wydaniem $1 (wpis @Jasperli0122) | zakończona |";
-        let wynik = bez_myslnikow(wiersz);
+        let wynik = bez_myslnikow(wiersz).unwrap();
         assert!(!wynik.contains('—'));
         assert!(wynik.contains("(Reddit, LinkedIn, G2), ocena przed wydaniem $1"));
     }
@@ -491,7 +632,7 @@ mod testy {
             ),
         ];
         for (przed, po) in przypadki {
-            assert_eq!(bez_karty(przed), po);
+            assert_eq!(bez_karty(przed).unwrap(), po);
         }
     }
 
@@ -511,8 +652,60 @@ mod testy {
             ),
         ];
         for (przed, po) in przypadki {
-            assert_eq!(powitanie_bez_imienia(przed, "Jaro"), po);
-            assert_eq!(powitanie_bez_imienia(przed, ""), przed);
+            assert_eq!(powitanie_bez_imienia(przed, "Jaro").unwrap(), po);
+            assert_eq!(powitanie_bez_imienia(przed, "").unwrap(), przed);
         }
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, Jan Kowalski!", "Jan Kowalski").unwrap(),
+            "Jestem tutaj, Jan Kowalski!"
+        );
+    }
+
+    #[test]
+    fn unicode_klasy_znakow_jak_w_pythonie() {
+        assert_eq!(bez_myslnikow("a\u{301}—b").unwrap(), "a\u{301}—b");
+        assert_eq!(bez_myslnikow("²—Ⅷ").unwrap(), "², Ⅷ");
+        assert_eq!(bez_myslnikow("a\u{203f}—b").unwrap(), "a\u{203f}—b");
+        assert_eq!(
+            bez_myslnikow("https://x\u{1c}a—b").unwrap(),
+            "https://x\u{1c}a, b"
+        );
+        assert_eq!(
+            bez_karty("karta\u{1c}wróciła").unwrap(),
+            "zadanie\u{1c}wróciło"
+        );
+        assert_eq!(
+            bez_karty("a\u{301}karta wróciła").unwrap(),
+            "a\u{301}zadanie wróciło"
+        );
+        assert_eq!(bez_karty("karta\u{301}").unwrap(), "zadanie\u{301}");
+        assert_eq!(bez_karty("²karta").unwrap(), "²karta");
+        assert_eq!(bez_karty("karta ²USD").unwrap(), "zadanie ²USD");
+        assert_eq!(
+            bez_karty("karta\u{200d}karta").unwrap(),
+            "zadanie\u{200d}zadanie"
+        );
+        assert_eq!(
+            powitanie_bez_imienia(" \u{1c}Jestem, Jaro!", "Jaro").unwrap(),
+            " \u{1c}Jestem tutaj, Jaro!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("Jestem, Jaro\u{301}!", "Jaro\u{301}").unwrap(),
+            "Jestem, Jaro\u{301}!"
+        );
+        assert_eq!(
+            powitanie_bez_imienia("\u{a0}Jestem,\u{a0}Jaro.", "Jaro").unwrap(),
+            "\u{a0}Jestem tutaj, Jaro."
+        );
+    }
+
+    #[test]
+    fn blad_silnika_wzorca_nie_jest_brakiem_dopasowania() {
+        let re = RegexBuilder::new(r"(a+)+(?=!)")
+            .backtrack_limit(100)
+            .build()
+            .unwrap();
+        let tekst = "a".repeat(100);
+        assert!(podmien(&re, &tekst, |_| String::new()).is_err());
     }
 }
