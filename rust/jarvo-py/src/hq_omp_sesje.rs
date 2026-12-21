@@ -1638,7 +1638,9 @@ fn _dolicz_usage(
 #[pyfunction]
 fn podsumowanie_sesji<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let rdzen_w = wpis_rdzen(w)?;
-    let wynik = z_kontekstem(py, Some(w.clone().unbind()), |k, _p| rdzen::podsumowanie_sesji(&rdzen_w, k))?;
+    let wynik = z_kontekstem(py, Some(w.clone().unbind()), |k, _p| {
+        rdzen::podsumowanie_sesji(&rdzen_w, k)
+    })?;
     z_json(py, &wynik)
 }
 
@@ -1801,7 +1803,9 @@ fn _tura_trwa(py: Python<'_>, w: &Bound<'_, PyAny>) -> PyResult<bool> {
 fn wycofaj(py: Python<'_>, w: &Bound<'_, PyAny>, klucz: &Bound<'_, PyAny>) -> PyResult<bool> {
     let rdzen_w = wpis_rdzen(w)?;
     let klucz_s = str_or_empty(Some(klucz))?;
-    z_kontekstem(py, Some(w.clone().unbind()), |k, _p| rdzen::wycofaj(&rdzen_w, &klucz_s, k))
+    z_kontekstem(py, Some(w.clone().unbind()), |k, _p| {
+        rdzen::wycofaj(&rdzen_w, &klucz_s, k)
+    })
 }
 
 #[pyfunction]

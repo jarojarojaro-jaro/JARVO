@@ -1426,9 +1426,7 @@ pub fn dzierzawa(
         let mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(jest) = mapa.get(&w.sesja).filter(|_| pamiec != 0.0) {
             let wiek = teraz - jest.czas;
-            if wiek < pamiec
-                || (jest.wynik == Some(false) && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S)
-            {
+            if wiek < pamiec || (jest.wynik == Some(false) && jest.slad == slad && wiek < DZIERZAWA_WOLNA_S) {
                 return Ok(jest.wynik);
             }
         }
@@ -1750,7 +1748,7 @@ pub fn sygnal_z_nazwa(
     {
         let _ = grupa;
         use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
         let Ok(pid_u32) = u32::try_from(pid_int) else {
             return Ok(false);
         };
@@ -3592,10 +3590,7 @@ pub fn komenda(
                 };
                 (String::new(), Some(b))
             }
-            Ok(wynik) if wynik.timeout => (
-                String::new(),
-                Some(tekst_timeout_expired(&polecenie_str, 60)),
-            ),
+            Ok(wynik) if wynik.timeout => (String::new(), Some(tekst_timeout_expired(&polecenie_str, 60))),
             Ok(wynik) => {
                 let stdout = String::from_utf8_lossy(&wynik.stdout);
                 let wynik_tekst: String = system::py_strip(&stdout).chars().take(4000).collect();
