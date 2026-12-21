@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::os_floty_cli as rdzen;
 use jarvo_rdzen::os_floty_cli::{
-    ArgumentyFlota, ArgumentyStop, Kod, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania,
-    ZaleznosciStop, Zegar,
+    ArgumentyFlota, ArgumentyStop, Kod, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError};
@@ -330,9 +329,7 @@ fn proba_uruchom_hermes(
     for argument in argumenty {
         elementy.push(PyString::new(py, argument).into_any());
     }
-    let argv = hermes
-        .getattr("argv_hermesa")?
-        .call1(PyTuple::new(py, elementy)?)?;
+    let argv = hermes.getattr("argv_hermesa")?.call1(PyTuple::new(py, elementy)?)?;
     let kwargs = PyDict::new(py);
     kwargs.set_item("capture_output", true)?;
     kwargs.set_item("text", true)?;
@@ -378,9 +375,7 @@ impl ZaleznosciOdwolania<BladWywolania> for ZaleznosciOdwolaniaPy<'_> {
     fn srodowisko(&mut self) -> Result<Self::Env, BladWywolania> {
         let py = self.py;
         let funkcja = wartosc_modulu(py, "_srodowisko").map_err(BladWywolania)?;
-        let wynik = funkcja
-            .call1((&self.u, &self.ot))
-            .map_err(BladWywolania)?;
+        let wynik = funkcja.call1((&self.u, &self.ot)).map_err(BladWywolania)?;
         Ok(wynik.unbind())
     }
 

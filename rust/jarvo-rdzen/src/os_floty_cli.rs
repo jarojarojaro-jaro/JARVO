@@ -607,7 +607,7 @@ where
     let w = zaleznosci.odwolaj(&karta, &powod)?;
     if argumenty.json()? {
         wyjscie.stdout(&json_dumps(&w, None))?;
-        return liczba_i64(element(&w, "kod")?);
+        return Ok(liczba_i64(element(&w, "kod")?)?);
     }
     let lista = element(&w, "lista")?;
     let zatrzymane = element(&w, "zatrzymane")?;
@@ -627,7 +627,7 @@ where
         format_f1(czas_s)?
     );
     wyjscie.stdout(&tekst)?;
-    liczba_i64(element(&w, "kod")?)
+    Ok(liczba_i64(element(&w, "kod")?)?)
 }
 
 /// Kod wyjścia `uruchom` (`r.returncode`); `Tekst` obejmuje `None` i wartości spoza liczb całkowitych.
@@ -1725,7 +1725,7 @@ mod testy {
         assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 2);
         assert_eq!(w.err, vec!["Podaj tekst do szukania.".to_string()]);
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!("zolw"), json!(null), json!("op"), json!(true));
+        let mut a = argumenty(TrybFloty::Os, json!(null), json!("zolw"), json!(null), json!("op"), true);
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
         assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 0);
@@ -1738,14 +1738,14 @@ mod testy {
             vec![json_dumps(&json!({"q": "zolw", "trafien": 1, "zadania": []}), Some(1))]
         );
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("28.11.2026"), json!(null), json!(false));
+        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("28.11.2026"), json!(null), false);
         let mut z = zaleznosci();
         z.dzien_ok = false;
         let mut w = WyjscieTest::default();
         assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 2);
         assert_eq!(w.err, vec!["Dzień podaj jako RRRR-MM-DD.".to_string()]);
 
-        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("2026-11-28"), json!(""), json!(false));
+        let mut a = argumenty(TrybFloty::Os, json!(null), json!(null), json!("2026-11-28"), json!(""), false);
         let mut z = zaleznosci();
         let mut w = WyjscieTest::default();
         assert_eq!(polecenie_flota(&mut a, &mut z, &mut w, &mut zegar, &stany_domyslne()).unwrap(), 0);
