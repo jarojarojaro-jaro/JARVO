@@ -1754,7 +1754,7 @@ def polecenie_odinstaluj(a) -> int:
     rap = Raport(art)
     inst = Instalacja(a.korzen, a.jarvo)
     u, cmd = inst.u, inst.jarvo
-    porty = [inst.port_panelu(), inst.port_api(), 9120, 9122]
+    porty = [inst.port_panelu(), inst.port_api(), 9120]
     r = inst.jarvo_cmd("uninstall", "--all", "--yes", czas=900)
     (art / "odinstalowanie.log").write_text(bez_sekretow(bez_ansi(r.tekst)), encoding="utf-8")
     w_budowie = r.kod == 2 and "w budowie" in r.tekst
