@@ -158,36 +158,34 @@ fn plan_z_wartosci(wartosc: &Value) -> rdzen::Plan {
 
 /// Funkcja odpowiedzi serwera: przy pierwotnej `odpowiedz` woła rdzeń bez Pythona, przy podmianie moduł.
 fn odpowiedz_cb(stan: Arc<Stan>) -> Arc<rdzen::Odpowiadacz> {
-    Arc::new(
-        move |wiadomosci: &[Value], model: &str| -> Result<rdzen::Plan, Blad> {
-            let wynik = Python::attach(|py| -> PyResult<rdzen::Plan> {
-                let biezaca = wartosc_z_modulu(py, &stan, "odpowiedz")?
-                    .ok_or_else(|| PyRuntimeError::new_err("brak odpowiedz w module atrapy"))?;
-                let oryginal = stan.odpowiedz_oryg.get().and_then(|w| w.bind(py).upgrade());
-                if oryginal.as_ref().is_some_and(|o| o.is(&biezaca)) {
-                    let gotowe = match wartosc_z_modulu(py, &stan, "GOTOWE")? {
-                        Some(g) => gotowe_z_obiektu(&g)?,
-                        None => Vec::new(),
-                    };
-                    return Ok(rdzen::odpowiedz(wiadomosci, model, &gotowe));
-                }
-                let lista = z_json(py, &Value::Array(wiadomosci.to_vec()))?;
-                let wynik = biezaca.call1((lista, model))?;
-                let wartosc = wartosc_py(&wynik)?;
-                Ok(plan_z_wartosci(&wartosc))
-            });
-            match wynik {
-                Ok(plan) => Ok(plan),
-                Err(e) => {
-                    Python::attach(move |py| e.print(py));
-                    Err(Blad::komunikat(
-                        jarvo_rdzen::Rodzaj::ZlaWartosc,
-                        "błąd odpowiedzi atrapy",
-                    ))
-                }
+    Arc::new(move |wiadomosci: &[Value], model: &str| -> Result<rdzen::Plan, Blad> {
+        let wynik = Python::attach(|py| -> PyResult<rdzen::Plan> {
+            let biezaca = wartosc_z_modulu(py, &stan, "odpowiedz")?
+                .ok_or_else(|| PyRuntimeError::new_err("brak odpowiedz w module atrapy"))?;
+            let oryginal = stan.odpowiedz_oryg.get().and_then(|w| w.bind(py).upgrade());
+            if oryginal.as_ref().is_some_and(|o| o.is(&biezaca)) {
+                let gotowe = match wartosc_z_modulu(py, &stan, "GOTOWE")? {
+                    Some(g) => gotowe_z_obiektu(&g)?,
+                    None => Vec::new(),
+                };
+                return Ok(rdzen::odpowiedz(wiadomosci, model, &gotowe));
             }
-        },
-    )
+            let lista = z_json(py, &Value::Array(wiadomosci.to_vec()))?;
+            let wynik = biezaca.call1((lista, model))?;
+            let wartosc = wartosc_py(&wynik)?;
+            Ok(plan_z_wartosci(&wartosc))
+        });
+        match wynik {
+            Ok(plan) => Ok(plan),
+            Err(e) => {
+                Python::attach(move |py| e.print(py));
+                Err(Blad::komunikat(
+                    jarvo_rdzen::Rodzaj::ZlaWartosc,
+                    "błąd odpowiedzi atrapy",
+                ))
+            }
+        }
+    })
 }
 
 fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAny>> {
@@ -325,7 +323,7 @@ fn main_wywolanie(py: Python<'_>, stan: &Arc<Stan>) -> PyResult<()> {
         gotowe.call_method1("update", (slownik,))?;
     }
     let dziennik = argumenty.dziennik.as_ref().filter(|s| !s.is_empty()).map(PathBuf::from);
-    let port = rdzen::sprawdz_port(argumenty.port).map_err(|msg| PyOverflowError::new_err(msg))?;
+    let port = rdzen::sprawdz_port(argumenty.port).map_err(PyOverflowError::new_err)?;
     let naglowek = naglowek_serwera();
     let serwer = py_wynik(
         py,
@@ -366,7 +364,7 @@ impl Serwer {
         let port_obj = adres.get_item(1)?;
         let port = if port_obj.is_instance_of::<PyInt>() {
             match port_obj.extract::<i64>() {
-                Ok(p) => rdzen::sprawdz_port(p).map_err(|msg| PyOverflowError::new_err(msg))?,
+                Ok(p) => rdzen::sprawdz_port(p).map_err(PyOverflowError::new_err)?,
                 Err(_) => return Err(PyOverflowError::new_err(rdzen::BLAD_PORTU)),
             }
         } else {
