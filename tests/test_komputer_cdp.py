@@ -162,6 +162,15 @@ def test_niewczytana_ramka_bez_zgody_na_klikniecie(przegl):
     args = {"pid": st.pid, "window_id": nr, "element_token": ramka["element_token"]}
     assert ocen(Ctx(st), "click", args).kod == "nieznany_cel"
     assert el["Numer karty"]["frame"]["w"] > 0
+    odczyty = []
+    pierwotny = st._odczytaj_elementy
+    st._odczytaj_elementy = lambda *a: odczyty.append(1) or pierwotny(*a)
+    try:
+        sc, el = migawka(st, nr)                          # ta sama ramka drugi raz: bez czekania i bez ostrzeżenia
+    finally:
+        del st._odczytaj_elementy
+    assert len(odczyty) == 1 and "niewczytana" not in sc.get("warning", "")
+    assert "unloaded" in el["Druga płatność"]["states"]
 
 
 def test_jarvo_wypelnia_formularz_a_wrazliwe_konczy_oddaj(przegl):

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Komputer Jarva czeka na wczytanie ramki płatności, a niewczytaną oznacza i nie klika w nią.
 - Nowe wersje: qpdf 12.4.4 (poprawki bezpieczeństwa), Camoufox 159.0-beta.51, HyperFrames 0.10.58, html-validate 11.30.0 i three.js 0.188.0.
 - Tekst, który Jarvo i agenci floty piszą właścicielowi w trakcie pracy, stoi w rozmowie panelu widoczny ze swoją godziną, a zwinięte są tylko kroki między tekstami.
 - Odinstalowanie Jarva usuwa też usługę `jarvo-llama.service` modelu lokalnego na Linuksie.

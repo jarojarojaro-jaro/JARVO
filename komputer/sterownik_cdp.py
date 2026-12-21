@@ -658,6 +658,7 @@ class Okno:
         self.okno_przegl: int | None = None         # okno przeglądarki z tą kartą (Browser.getWindowForTarget)
         self.mysz: tuple[float, float] | None = None  # ostatnie położenie kursora w karcie (droga_myszy)
         self.siec: dict[str, float] = {}            # żądania fetch/XHR/dokumentu w toku (requestId -> chwila startu)
+        self.niewczytane: set[tuple] = set()        # (sesja, backendNodeId) ramek niewczytanych w ostatnim odczycie
 
 
 class Sterownik:
@@ -1434,11 +1435,16 @@ class Sterownik:
         return wynik
 
     def _elementy(self, okno: Okno, zasloniete: bool = True) -> tuple[list[dict], dict, dict]:
-        """DOM i dostępność ramki mogą pochodzić z dwóch kolejnych dokumentów. Ponawiamy tylko niespójny odczyt."""
+        """DOM i dostępność ramki mogą pochodzić z dwóch kolejnych dokumentów. Ponawiamy tylko niespójny odczyt.
+        Ramka, która nie wczytała się mimo czekania (loading=lazy, zablokowana reklama), nie wstrzymuje następnych
+        odczytów, dopóki się nie wczyta: zostaje oznaczona i bez celu."""
         koniec = time.monotonic() + 1.0
         while True:
             elementy, mapa, info = self._odczytaj_elementy(okno, zasloniete)
-            if not info["niewczytane"] or time.monotonic() >= koniec:
+            nowe = info["niewczytane"] - okno.niewczytane
+            if not nowe or time.monotonic() >= koniec:
+                okno.niewczytane = info["niewczytane"]
+                info["nowe_niewczytane"] = bool(nowe)
                 return elementy, mapa, info
             time.sleep(0.05)
 
@@ -1710,7 +1716,7 @@ class Sterownik:
             mapa[s["el"]["element_index"]] = cel
         d0 = (snapy.get(okno.sesja, {}).get("dokumenty") or [{"przewiniecie": (0, 0)}])[0]
         return elementy, mapa, {"poza": len(poza), "zasloniete": len(pominiete), "przewiniecie": d0["przewiniecie"],
-                                "niewczytane": bool(niewczytane),
+                                "niewczytane": niewczytane,
                                 "wszystkie": [elementy[0]] + [surowe[i]["el"] for i in kolejnosc]}
 
     def _zasloniete(self, okno: Okno, snapy: dict, przes: dict, sesja_wlasciciela: dict, surowe: list[dict],
@@ -2051,7 +2057,7 @@ class Sterownik:
                                  "To nie jest dowód odmowy banku ani braku obciążenia. Sprawdź historię transakcji "
                                  "i blokady środków. Dopiero po wykluczeniu obciążenia wróć do aktualnej oferty "
                                  "i sprawdź warunki zakupu.")
-            if info["niewczytane"]:
+            if info["nowe_niewczytane"]:
                 sc["warning"] = (sc.get("warning", "") + " Ramka jeszcze niewczytana. Odśwież stan przed działaniem.").strip()
         wybor = okno.wybor_wlasciciela
         if wybor and time.monotonic() - wybor["czas"] < 300:
