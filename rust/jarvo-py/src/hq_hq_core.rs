@@ -147,13 +147,6 @@ fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     Ok(wynik)
 }
 
-fn napis_lub_pusty(obj: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
-    match obj {
-        Some(o) if o.is_truthy()? => Ok(o.str()?.to_string_lossy().into_owned()),
-        _ => Ok(String::new()),
-    }
-}
-
 fn czy_hq_core(v: &Bound<'_, PyAny>) -> bool {
     let Ok(f) = v.getattr("__file__") else {
         return false;
@@ -767,6 +760,7 @@ fn efektywny_root(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>
 /// `lib_file(rel, ...)`: plik biblioteki spod node_modules narzędzi albo modułów Wideografa.
 #[pyfunction]
 #[pyo3(signature = (rel, root=None, jarvo_root=None, kroje_root=None, huashu_root=None, silnikjava_root=None, malarz_root=None))]
+#[allow(clippy::too_many_arguments)]
 fn lib_file<'py>(
     py: Python<'py>,
     rel: &str,
@@ -881,15 +875,11 @@ fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, no
     let wyjscie = zamek.call_method1("__exit__", (py.None(), py.None(), py.None()));
     let tok = match wynik {
         Ok(tok) => {
-            if let Err(e) = wyjscie {
-                return Err(e);
-            }
+            wyjscie?;
             tok
         }
         Err(blad) => {
-            if let Err(e) = wyjscie {
-                return Err(e);
-            }
+            wyjscie?;
             if let Some(e) = stan.0.borrow_mut().take() {
                 return Err(e);
             }
