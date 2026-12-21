@@ -118,24 +118,6 @@ fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     Ok(Value::String(tekst))
 }
 
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(k.str()?.to_string_lossy().into_owned(), wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
-}
-
 fn pary_z_obj(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
     let py = obj.py();
     let d = py.get_type::<PyDict>().call1((obj,))?;
@@ -439,7 +421,7 @@ impl rdzen::Proces for ProcesPy {
     }
 
     fn jako_any_owned(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        Some(Box::new(self.obj.clone()))
+        Some(Box::new(self.obj.clone()) as Box<dyn Any + Send + Sync>)
     }
 }
 
@@ -1116,7 +1098,7 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
 
     fn nowy_sluchacz(&self, adres: &str, rodzina: &str) -> Result<Box<dyn rdzen::Sluchacz>, Blad> {
         Python::attach(|py| {
-            let klasa = py.get_type::<Sluchacz>();
+            let klasa = py.get_type::<SluchaczObj>();
             let obj = klasa.call1((adres, rodzina)).map_err(|e| self.blad_tekstu(py, e))?;
             Ok(Box::new(SluchaczPy { obj: obj.unbind() }) as Box<dyn rdzen::Sluchacz>)
         })
@@ -1131,11 +1113,11 @@ impl rdzen::KanalZaleznosci for PySasiedzi {
     ) -> Result<Box<dyn rdzen::Polaczenie>, rdzen::BladPol> {
         if rodzina == "AF_PIPE" {
             return Python::attach(|py| {
-                let _winapi = py.import("_winapi").map_err(|e| py_do_bladpol(py, e))?;
+                let winapi = py.import("_winapi").map_err(|e| py_do_bladpol(py, e))?;
                 let connection = py
                     .import("multiprocessing.connection")
                     .map_err(|e| py_do_bladpol(py, e))?;
-                let h = _winapi
+                let h = winapi
                     .call_method1("CreateFile", (adres,))
                     .map_err(|e| py_do_bladpol(py, e))?;
                 let pc = connection
@@ -1303,7 +1285,7 @@ impl WatekPy {
     }
 }
 
-#[pyclass(module = "jarvo.nadzorca")]
+#[pyclass(module = "jarvo.nadzorca", name = "_Kanal")]
 struct KanalPy {
     k: Arc<rdzen::KanalCore>,
 }
@@ -1873,8 +1855,9 @@ impl UslugaObj {
     #[getter]
     fn gotowa(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
         let r = self.r.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let meta = r.gotowa_meta.clone();
         match r.gotowa {
-            Some(f) => Ok(Some(wywolanie_gotowa(py, f, &r.gotowa_meta, self.z.clone())?)),
+            Some(f) => Ok(Some(wywolanie_gotowa(py, f, &meta, self.z.clone())?)),
             None => Ok(None),
         }
     }
@@ -2045,7 +2028,7 @@ fn usluga_do_py(py: Python<'_>, u: &rdzen::Usluga, z: &Arc<PySasiedzi>) -> PyRes
     Py::new(py, obj)
 }
 
-fn usluga_z_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Usluga> {
+fn usluga_z_py(_py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Usluga> {
     if let Ok(u) = obj.cast::<UslugaObj>() {
         return Ok(u.borrow().r.lock().unwrap_or_else(|e| e.into_inner()).clone());
     }
@@ -2103,7 +2086,6 @@ fn usluga_z_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Usluga
         None
     };
     let kolejnosc = obj.getattr("kolejnosc")?.extract::<i64>()?;
-    let _ = py;
     let mut r = rdzen::Usluga::nowa(nazwa, argv);
     r.cwd = cwd;
     r.env = env;
@@ -2207,11 +2189,12 @@ impl NadzorcaObj {
         let log_zewn: rdzen::LogZewnetrzny = match log {
             Some(l) if !l.is_none() => {
                 let obj = l.clone().unbind();
-                Some(Arc::new(move |tekst: &str| {
+                let f: rdzen::FunkcjaLogu = Arc::new(move |tekst: &str| {
                     Python::attach(|py| {
                         let _ = obj.bind(py).call1((tekst,));
                     });
-                }))
+                });
+                Some(f)
             }
             _ => None,
         };
@@ -2413,7 +2396,7 @@ impl NadzorcaObj {
     #[getter]
     fn _kompilacja(&self) -> Option<Py<PyAny>> {
         let obj = self.rdzen.kompilacja_py()?;
-        obj.downcast::<Py<PyAny>>().ok().map(|b| *b)
+        obj.downcast::<Py<PyAny>>().ok().map(|b| (*b).clone())
     }
 
     #[getter]
@@ -2973,12 +2956,13 @@ fn usluga_pomocnika(
         Some(a) if a.is_truthy()? => Some(sciezka_z(a)?),
         _ => None,
     };
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     let wynik = rdzen::usluga_pomocnika(&z, &u, &env, app.as_deref());
     match wynik {
-        Ok(w) => usluga_do_py_opcja(py, w, &z),
+        Ok(w) => usluga_do_py_opcja(py, w, &zp),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -2991,11 +2975,12 @@ fn usluga_pomocnika(
 fn wektory_gotowe(py: Python<'_>, app: &Bound<'_, PyAny>, stan: &Bound<'_, PyAny>) -> PyResult<bool> {
     let app = sciezka_z(app)?;
     let stan = sciezka_z(stan)?;
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::wektory_gotowe(&z, &app, &stan) {
         Ok(w) => Ok(w),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3018,11 +3003,12 @@ fn usluga_wektorow(
         Some(a) if a.is_truthy()? => Some(sciezka_z(a)?),
         _ => None,
     };
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::usluga_wektorow(&z, &u, &env, app.as_deref()) {
-        Ok(w) => usluga_do_py_opcja(py, w, &z),
+        Ok(w) => usluga_do_py_opcja(py, w, &zp),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3034,11 +3020,12 @@ fn usluga_wektorow(
 #[pyfunction]
 fn komputer_gotowy(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::komputer_gotowy(&z, &u) {
         Ok(w) => Ok(w),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3061,11 +3048,12 @@ fn usluga_komputera(
         Some(a) if a.is_truthy()? => Some(sciezka_z(a)?),
         _ => None,
     };
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::usluga_komputera(&z, &u, &env, app.as_deref()) {
-        Ok(w) => usluga_do_py_opcja(py, w, &z),
+        Ok(w) => usluga_do_py_opcja(py, w, &zp),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3078,11 +3066,12 @@ fn usluga_komputera(
 fn usluga_llama(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) -> PyResult<Py<UslugaObj>> {
     let u = uklad_z(u)?;
     let env = pary_z_obj(env)?;
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::usluga_llama(&z, &u, &env) {
-        Ok(usluga) => usluga_do_py(py, &usluga, &z),
+        Ok(usluga) => usluga_do_py(py, &usluga, &zp),
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3095,17 +3084,18 @@ fn usluga_llama(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) ->
 fn uslugi_jarva(py: Python<'_>, u: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
     let u = uklad_z(u)?;
     let env = pary_z_obj(env)?;
-    let z = PySasiedzi::nowy();
+    let zp = PySasiedzi::nowy();
+    let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
     match rdzen::uslugi_jarva(&z, &u, &env) {
         Ok(uslugi) => {
             let mut lista = Vec::new();
             for usluga in &uslugi {
-                lista.push(usluga_do_py(py, usluga, &z)?);
+                lista.push(usluga_do_py(py, usluga, &zp)?);
             }
             Ok(PyList::new(py, lista)?.unbind())
         }
         Err(b) => {
-            if let Some(err) = z.zabierz(py) {
+            if let Some(err) = zp.zabierz(py) {
                 Err(err)
             } else {
                 Err(wyjatek(py, b))
@@ -3210,6 +3200,11 @@ fn brama_gotowa(py: Python<'_>, dane: &Bound<'_, PyAny>) -> PyResult<bool> {
         Ok(w) => Ok(w),
         Err(b) => Err(wyjatek(py, b)),
     }
+}
+
+#[pyfunction]
+fn wlasciciel_portu(py: Python<'_>, port: i64) -> Option<(Option<i64>, Option<String>)> {
+    py.detach(|| rdzen::wlasciciel_portu(port))
 }
 
 #[pyfunction]
@@ -3331,7 +3326,7 @@ fn _argv_hermesa(py: Python<'_>, checkout: &Bound<'_, PyAny>, argumenty: &Bound<
     let checkout = sciezka_z(checkout)?;
     let argumenty = str_lista(argumenty.as_any())?;
     let z = PySasiedzi::nowy();
-    match z.argv_hermesa(&checkout, &argumenty) {
+    match rdzen::Sasiedzi::argv_hermesa(&z, &checkout, &argumenty) {
         Ok(w) => Ok(w),
         Err(b) => {
             if let Some(err) = z.zabierz(py) {
@@ -3467,6 +3462,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(port_api_bramy, m)?)?;
     m.add_function(wrap_pyfunction!(brama_gotowa, m)?)?;
     m.add_function(wrap_pyfunction!(http_gotowa, m)?)?;
+    m.add_function(wrap_pyfunction!(wlasciciel_portu, m)?)?;
     m.add_function(wrap_pyfunction!(panel_gotowy, m)?)?;
     m.add_function(wrap_pyfunction!(_bez_sekretow, m)?)?;
     m.add_function(wrap_pyfunction!(_powod_bramy, m)?)?;

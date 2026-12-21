@@ -18,14 +18,15 @@ from .jarvo_rdzen.nadzorca import (KOD_POSTOJ, KOD_RESTART, KOMPUTER, LIMIT_STOP
                                    _bez_sekretow, _komunikat_juz_dziala, _komunikat_zatrzymany, _kod_tekst,
                                    _lagodnie, _nazwa_procesu, _odcisk, _odcisk_bsd, _odcisk_ps, _opis_wlasciciela,
                                    _powod_bramy, _port_panelu, _skrot, _ta_sama_sciezka, _zabij_pid, _iso,
-                                   adres_kanalu, argparse, connection, dataclass, datetime, dzieci, hashlib, http,
-                                   json, komputer_gotowy, main, os, oznacz_zatrzymanie, panel_gotowy, partial,
+                                   adres_kanalu, argparse, brama_gotowa, connection, dataclass, datetime, dzieci,
+                                   hashlib, http, http_gotowa, json, komputer_gotowy, main, os,
+                                   oznacz_zatrzymanie, panel_gotowy, partial,
                                    polacz, port_api_bramy, potok_bramy, przenosne, queue, re, secrets, shutil,
                                    signal, socket, sprzatanie_kart, srodowisko, stan_z_pliku, stat, struct,
                                    subprocess, threading, tempfile, time, timezone, urllib, usluga_komputera,
                                    usluga_llama, usluga_pomocnika, usluga_wektorow, uslugi_jarva, uklad,
-                                   wektory_gotowe, zatrzymany, zapytaj_brame, zdejmij_zatrzymanie,
-                                   zrestartuj_brame)
+                                   wektory_gotowe, wlasciciel_portu, zatrzymany, zapytaj_brame,
+                                   zdejmij_zatrzymanie, zrestartuj_brame)
 
 try:  # Windows: ctypes, msvcrt i wintypes tylko tam
     from .jarvo_rdzen.nadzorca import ctypes, msvcrt, wintypes  # noqa: F401
