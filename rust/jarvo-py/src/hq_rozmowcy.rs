@@ -3,13 +3,11 @@
 use std::collections::HashMap;
 
 use jarvo_rdzen::hq_rozmowcy as rdzen;
-use jarvo_rdzen::hq_rozmowcy::{
-    BladOtoczenia, RaportDoDodania, Stat, SygKatalogu, SygKonfiguracji, SygPliku,
-};
+use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stat, SygKatalogu, SygKonfiguracji, SygPliku};
 use pyo3::exceptions::{PyAttributeError, PyException, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 
 use crate::wspolne::{sciezka_py, sciezka_z};
 
@@ -177,16 +175,8 @@ fn wywolaj_metode<'py>(
     args: Vec<Bound<'py, PyAny>>,
     kwargs: Vec<(&str, Bound<'py, PyAny>)>,
 ) -> Result<Bound<'py, PyAny>, BladPy> {
-    let f = metoda_f(py, o, nazwa)?;
+    let f = o.getattr(nazwa).map_err(|e| bp(py, e))?;
     wywolaj(py, &f, args, kwargs).map_err(|e| bp(py, e))
-}
-
-fn metoda_f<'py>(
-    py: Python<'py>,
-    o: &Bound<'py, PyAny>,
-    nazwa: &str,
-) -> Result<Bound<'py, PyAny>, BladPy> {
-    o.getattr(nazwa).map_err(|e| bp(py, e))
 }
 
 fn stat_z_py(s: &Bound<'_, PyAny>) -> PyResult<Stat> {
@@ -223,9 +213,7 @@ fn int_py_z(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<i64, BladPy> {
 }
 
 fn napis_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<String, BladPy> {
-    o.str()
-        .map(|s| s.to_string_lossy().into_owned())
-        .map_err(|e| bp(py, e))
+    o.str().map(|s| s.to_string_lossy().into_owned()).map_err(|e| bp(py, e))
 }
 
 fn prawda_obiektu(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<bool, BladPy> {
@@ -345,20 +333,12 @@ impl<'py> Kontekst<'py> {
 
     fn liczba_override(&self, nazwa: &str, domyslna: f64) -> Result<f64, BladPy> {
         match self.nadpisanie(nazwa) {
-            Some(p) => p
-                .bind(self.py)
-                .extract::<f64>()
-                .map_err(|e| bp(self.py, e)),
+            Some(p) => p.bind(self.py).extract::<f64>().map_err(|e| bp(self.py, e)),
             None => Ok(domyslna),
         }
     }
 
-    fn zawiera_zbior(
-        &self,
-        nazwa: &str,
-        element: &ObiektPy,
-        domyslne: &[&str],
-    ) -> Result<bool, BladPy> {
+    fn zawiera_zbior(&self, nazwa: &str, element: &ObiektPy, domyslne: &[&str]) -> Result<bool, BladPy> {
         let py = self.py;
         let wynik = if let Some(p) = self.nadpisanie(nazwa) {
             p.bind(py).contains(element.do_bound(py))
@@ -427,8 +407,8 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
-        let krotka = PyTuple::new(py, elementy.iter().map(|e| e.do_bound(py)).collect::<Vec<_>>())
-            .map_err(|err| bp(py, err))?;
+        let krotka =
+            PyTuple::new(py, elementy.iter().map(|e| e.do_bound(py)).collect::<Vec<_>>()).map_err(|err| bp(py, err))?;
         Ok(ObiektPy::z_bound(krotka.into_any()))
     }
 
@@ -441,12 +421,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
         Ok(ObiektPy::z_bound(d.into_any()))
     }
 
-    fn get(
-        &mut self,
-        o: &Self::Obiekt,
-        klucz: &str,
-        domyslny: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
+    fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
         let wynik = o
             .do_bound(py)
@@ -481,19 +456,11 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
-        let wynik = o
-            .do_bound(py)
-            .get_item(klucz.do_bound(py))
-            .map_err(|err| bp(py, err))?;
+        let wynik = o.do_bound(py).get_item(klucz.do_bound(py)).map_err(|err| bp(py, err))?;
         Ok(ObiektPy::z_bound(wynik))
     }
 
-    fn ustaw_item(
-        &mut self,
-        o: &mut Self::Obiekt,
-        klucz: &str,
-        wartosc: Self::Obiekt,
-    ) -> Result<(), Self::Blad> {
+    fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
         let py = self.py;
         o.do_bound(py)
             .set_item(klucz, wartosc.do_bound(py))
@@ -502,9 +469,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad> {
         let py = self.py;
-        o.do_bound(py)
-            .contains(element.do_bound(py))
-            .map_err(|err| bp(py, err))
+        o.do_bound(py).contains(element.do_bound(py)).map_err(|err| bp(py, err))
     }
 
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
@@ -529,9 +494,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn rowne(&mut self, a: &Self::Obiekt, b: &Self::Obiekt) -> Result<bool, Self::Blad> {
         let py = self.py;
-        a.do_bound(py)
-            .eq(b.do_bound(py))
-            .map_err(|err| bp(py, err))
+        a.do_bound(py).eq(b.do_bound(py)).map_err(|err| bp(py, err))
     }
 
     fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
@@ -591,10 +554,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
 
     fn log(&mut self, log: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
         let py = self.py;
-        log.do_bound(py)
-            .call1((tekst,))
-            .map(|_| ())
-            .map_err(|err| bp(py, err))
+        log.do_bound(py).call1((tekst,)).map(|_| ()).map_err(|err| bp(py, err))
     }
 
     fn zegar(&mut self, zegar: &Self::Obiekt) -> Result<f64, Self::Blad> {
@@ -629,11 +589,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
         Ok(ObiektPy::z_bound(wynik))
     }
 
-    fn omp_plik_sesji(
-        &mut self,
-        omp: Option<&Self::Obiekt>,
-        w: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
+    fn omp_plik_sesji(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
         let Some(omp) = omp else {
             return Err(BladPy::nowy(
@@ -658,19 +614,9 @@ impl<'py> Otoczenie for Kontekst<'py> {
         Ok(ObiektPy::z_bound(wynik))
     }
 
-    fn agenci_rozmowcy(
-        &mut self,
-        agenci: &Self::Obiekt,
-        wpisy: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
+    fn agenci_rozmowcy(&mut self, agenci: &Self::Obiekt, wpisy: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &agenci.do_bound(py),
-            "rozmowcy",
-            vec![wpisy.do_bound(py)],
-            vec![],
-        )?;
+        let wynik = wywolaj_metode(py, &agenci.do_bound(py), "rozmowcy", vec![wpisy.do_bound(py)], vec![])?;
         Ok(ObiektPy::z_bound(wynik))
     }
 
@@ -740,13 +686,7 @@ impl<'py> Otoczenie for Kontekst<'py> {
             ("podglad", str_py(py, &raport.podglad)),
             ("dane", raport.dane.do_bound(py)),
         ];
-        let wynik = wywolaj_metode(
-            py,
-            &db.do_bound(py),
-            "dodaj_raport",
-            vec![wid.do_bound(py)],
-            kwargs,
-        )?;
+        let wynik = wywolaj_metode(py, &db.do_bound(py), "dodaj_raport", vec![wid.do_bound(py)], kwargs)?;
         Ok(ObiektPy::z_bound(wynik))
     }
 
@@ -889,24 +829,14 @@ impl<'py> Otoczenie for Kontekst<'py> {
         }
         if wynik.is_instance_of::<PyBool>() {
             let b = wynik.extract::<bool>().map_err(|err| bp(py, err))?;
-            return Ok(Some(i64::from(b)));
+            return Ok(Some(if b { 1 } else { 0 }));
         }
         wynik.extract::<i64>().map(Some).map_err(|err| bp(py, err))
     }
 
-    fn podagenci_stan(
-        &mut self,
-        podagenci: &Self::Obiekt,
-        klucz: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad> {
+    fn podagenci_stan(&mut self, podagenci: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
         let py = self.py;
-        let wynik = wywolaj_metode(
-            py,
-            &podagenci.do_bound(py),
-            "stan",
-            vec![klucz.do_bound(py)],
-            vec![],
-        )?;
+        let wynik = wywolaj_metode(py, &podagenci.do_bound(py), "stan", vec![klucz.do_bound(py)], vec![])?;
         Ok(ObiektPy::z_bound(wynik))
     }
 
@@ -1081,10 +1011,7 @@ fn do_rozmowy_w_kontekscie(ot: &Kontekst<'_>, rap: &ObiektPy) -> Result<String, 
     };
     let zdanie = || -> Result<String, BladPy> {
         if let Some(f) = ot.nadpisanie("zdanie_bledu") {
-            let wynik = f
-                .bind(py)
-                .call1((rap.do_bound(py),))
-                .map_err(|e| bp(py, e))?;
+            let wynik = f.bind(py).call1((rap.do_bound(py),)).map_err(|e| bp(py, e))?;
             return napis_obiektu(py, &wynik);
         }
         zdanie_bledu_w_kontekscie(ot, rap)
@@ -1113,10 +1040,7 @@ fn pary_mappingu(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<(String, ObiektPy)>>
         let para = para?;
         let klucz = para.get_item(0)?;
         let wartosc = para.get_item(1)?;
-        wynik.push((
-            klucz.str()?.to_string_lossy().into_owned(),
-            ObiektPy::z_bound(wartosc),
-        ));
+        wynik.push((klucz.str()?.to_string_lossy().into_owned(), ObiektPy::z_bound(wartosc)));
     }
     Ok(wynik)
 }
@@ -1129,6 +1053,7 @@ struct SerwisPy {
 #[pymethods]
 impl SerwisPy {
     #[new]
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (
         *,
         db,
@@ -1311,9 +1236,7 @@ impl SerwisPy {
 
     #[getter(watki)]
     fn get_watki(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        let f = py
-            .import("builtins")?
-            .getattr("frozenset")?;
+        let f = py.import("builtins")?.getattr("frozenset")?;
         let lista = PyList::new(py, self.rdzen.watki.iter().map(|s| s.as_str()))?;
         Ok(f.call1((lista,))?.unbind())
     }
@@ -1454,11 +1377,7 @@ impl SerwisPy {
                 None
             } else {
                 let (katalog, ino, mtime_ns) = syg_obj.extract::<(String, u64, i64)>()?;
-                Some(SygKatalogu {
-                    katalog,
-                    ino,
-                    mtime_ns,
-                })
+                Some(SygKatalogu { katalog, ino, mtime_ns })
             };
             let plik = ObiektPy::z_bound(w.get_item(1)?);
             wynik.push((klucz, (syg, plik)));
@@ -1589,19 +1508,11 @@ impl SerwisPy {
         Ok(st.do_py(py))
     }
 
-    fn _stan_omp(
-        &mut self,
-        py: Python<'_>,
-        r: &Bound<'_, PyAny>,
-        wpisy: &Bound<'_, PyAny>,
-    ) -> PyResult<Py<PyAny>> {
+    fn _stan_omp(&mut self, py: Python<'_>, r: &Bound<'_, PyAny>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let mut ot = Kontekst::nowy(py)?;
         let r = ObiektPy::z_bound(r.clone());
         let wpisy = ObiektPy::z_bound(wpisy.clone());
-        let st = self
-            .rdzen
-            .stan_omp(&mut ot, &r, &wpisy)
-            .map_err(|e| e.err)?;
+        let st = self.rdzen.stan_omp(&mut ot, &r, &wpisy).map_err(|e| e.err)?;
         Ok(st.do_py(py))
     }
 
@@ -1628,26 +1539,14 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "TYLKO_DECYZJE",
         frozenset.call1((PyTuple::new(py, rdzen::TYLKO_DECYZJE)?,))?,
     )?;
-    m.add(
-        "DECYZJA",
-        re.call_method1("compile", (rdzen::WZOR_DECYZJA, 10))?,
-    )?;
-    m.add(
-        "_BLAD_KLASA",
-        re.call_method1("compile", (rdzen::WZOR_BLAD_KLASA,))?,
-    )?;
+    m.add("DECYZJA", re.call_method1("compile", (rdzen::WZOR_DECYZJA, 10))?)?;
+    m.add("_BLAD_KLASA", re.call_method1("compile", (rdzen::WZOR_BLAD_KLASA,))?)?;
     m.add(
         "_MODEL_MILCZY",
         re.call_method1("compile", (rdzen::WZOR_MODEL_MILCZY, 2))?,
     )?;
-    m.add(
-        "_SLAD_LINIA",
-        re.call_method1("compile", (rdzen::WZOR_SLAD_LINIA, 2))?,
-    )?;
-    m.add(
-        "_MYSLNIK_RE",
-        re.call_method1("compile", (rdzen::WZOR_MYSLNIK,))?,
-    )?;
+    m.add("_SLAD_LINIA", re.call_method1("compile", (rdzen::WZOR_SLAD_LINIA, 2))?)?;
+    m.add("_MYSLNIK_RE", re.call_method1("compile", (rdzen::WZOR_MYSLNIK,))?)?;
     m.add("re", re)?;
     m.add("time", py.import("time")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;

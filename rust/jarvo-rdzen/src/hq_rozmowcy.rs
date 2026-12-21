@@ -14,7 +14,9 @@ use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 /// Stany rozmówcy widoczne w panelu.
-pub const STANY: [&str; 8] = ["pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit"];
+pub const STANY: [&str; 8] = [
+    "pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit",
+];
 /// Stany przebiegu, które znaczą, że agent pracuje.
 pub const AKTYWNE: [&str; 5] = ["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie"];
 /// Po tylu sekundach `czeka`/`kolejka` dostaje jedno powiadomienie.
@@ -117,22 +119,12 @@ pub trait Otoczenie {
     fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad>;
     fn slownik_obiekt(&mut self, pary: Vec<(String, Self::Obiekt)>) -> Result<Self::Obiekt, Self::Blad>;
-    fn get(
-        &mut self,
-        o: &Self::Obiekt,
-        klucz: &str,
-        domyslny: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad>;
     fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn ustaw_item(
-        &mut self,
-        o: &mut Self::Obiekt,
-        klucz: &str,
-        wartosc: Self::Obiekt,
-    ) -> Result<(), Self::Blad>;
+    fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad>;
     fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad>;
     fn dlugosc(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad>;
@@ -156,17 +148,9 @@ pub trait Otoczenie {
     fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad>;
     fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad>;
     fn omp_stan(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn omp_plik_sesji(
-        &mut self,
-        omp: Option<&Self::Obiekt>,
-        w: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn omp_plik_sesji(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn omp_plik_konfiguracji(&mut self, omp: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn agenci_rozmowcy(
-        &mut self,
-        agenci: &Self::Obiekt,
-        wpisy: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn agenci_rozmowcy(&mut self, agenci: &Self::Obiekt, wpisy: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn db_zsynchronizuj_rozmowcow(
         &mut self,
         db: &Self::Obiekt,
@@ -175,12 +159,8 @@ pub trait Otoczenie {
     fn db_rozmowcy(&mut self, db: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn db_watek(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn db_rozmowca(&mut self, db: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
-    fn db_wpisy_limit(
-        &mut self,
-        db: &Self::Obiekt,
-        wid: &Self::Obiekt,
-        limit: i64,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn db_wpisy_limit(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt, limit: i64)
+    -> Result<Self::Obiekt, Self::Blad>;
     fn db_dodaj_raport(
         &mut self,
         db: &Self::Obiekt,
@@ -228,11 +208,7 @@ pub trait Otoczenie {
         czytnik_omp: &Self::Obiekt,
         plik: &Self::Obiekt,
     ) -> Result<Option<i64>, Self::Blad>;
-    fn podagenci_stan(
-        &mut self,
-        podagenci: &Self::Obiekt,
-        klucz: &Self::Obiekt,
-    ) -> Result<Self::Obiekt, Self::Blad>;
+    fn podagenci_stan(&mut self, podagenci: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn stat_sciezki(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad>;
     fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad>;
     fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<String, Self::Blad>;
@@ -324,7 +300,7 @@ fn zaczyna_bez_wielkosci(tekst: &str, prefiks: &str) -> bool {
     let mut it = tekst.chars();
     for p in prefiks.chars() {
         match it.next() {
-            Some(c) if c.to_ascii_lowercase() == p.to_ascii_lowercase() => {}
+            Some(c) if c.eq_ignore_ascii_case(&p) => {}
             _ => return false,
         }
     }
@@ -340,9 +316,7 @@ fn blad_klasa_koniec(tekst: &str) -> Option<usize> {
             break;
         }
     }
-    let Some(&(poczatek, _)) = it.peek() else {
-        return None;
-    };
+    let &(poczatek, _) = it.peek()?;
     let mut koniec_klasy = poczatek;
     while let Some(&(i, c)) = it.peek() {
         if jest_znak_klasy(c) {
@@ -602,11 +576,7 @@ impl Wzorce for WzorceDomyslne {
 }
 
 /// `zdanie_bledu` z gotowych pól `tekst` i `nazwa`.
-pub fn zdanie_bledu_z<W: Wzorce>(
-    tekst: &str,
-    nazwa: &str,
-    wzorce: &mut W,
-) -> Result<String, W::Blad> {
+pub fn zdanie_bledu_z<W: Wzorce>(tekst: &str, nazwa: &str, wzorce: &mut W) -> Result<String, W::Blad> {
     let linie: Vec<String> = splitlines_py(tekst)
         .into_iter()
         .map(|x| strip_py(&x))
@@ -703,6 +673,11 @@ fn split_whitespace_py(s: &str) -> Vec<String> {
     wynik
 }
 
+/// Sygnatura pliku sesji i liczba odpowiedzi w nim: `(syg, n)`.
+pub type ParaPliku = (Option<SygPliku>, Option<i64>);
+/// Sygnatura katalogu sesji i plik sesji: `(syg, plik)`.
+pub type ParaKatalogu<O> = (Option<SygKatalogu>, O);
+
 /// Dane początkowe usługi rozmowców.
 #[derive(Debug)]
 pub struct Poczatek<O> {
@@ -737,11 +712,11 @@ pub struct Serwis<O: Clone> {
     pub _wpisy: O,
     pub _wpisy_syg: Option<SygKonfiguracji>,
     pub _cele_omp: Vec<O>,
-    pub _sesje_pliki: Vec<(String, (Option<SygKatalogu>, O))>,
+    pub _sesje_pliki: Vec<(String, ParaKatalogu<O>)>,
     pub watki: Vec<String>,
     pub _tury: Vec<(String, O)>,
     pub podagenci: Option<O>,
-    pub _pliki: Vec<(String, (Option<SygPliku>, Option<i64>))>,
+    pub _pliki: Vec<(String, ParaPliku)>,
 }
 
 impl<O: Clone> Serwis<O> {
@@ -1061,11 +1036,7 @@ impl<O: Clone> Serwis<O> {
             let otwarty = ot.zawiera(&subskrybowane, &wid)?;
             let nazwa_r = ot.get_item(&r, "nazwa")?;
             let nazwa_rap = ot.get_item(&rap, "nazwa")?;
-            let skrot: String = split_whitespace_py(&tekst)
-                .join(" ")
-                .chars()
-                .take(120)
-                .collect();
+            let skrot: String = split_whitespace_py(&tekst).join(" ").chars().take(120).collect();
             let podglad = format!("{} · {}: {}", ot.tekst(&nazwa_r)?, ot.tekst(&nazwa_rap)?, skrot);
             let agent_r = ot.get_item(&r, "cel")?;
             let nazwa_rap2 = ot.get_item(&rap, "nazwa")?;
@@ -1155,10 +1126,7 @@ impl<O: Clone> Serwis<O> {
             let n = ot.dlugosc(&przebiegi)?;
             let kolejka = ot.tekst_obiekt("kolejka");
             let czeka = ot.int_obiekt(n);
-            return ot.slownik_obiekt(vec![
-                ("stan".to_string(), kolejka),
-                ("czeka".to_string(), czeka),
-            ]);
+            return ot.slownik_obiekt(vec![("stan".to_string(), kolejka), ("czeka".to_string(), czeka)]);
         }
         if let Some(czytnik) = self.czytnik.clone() {
             let watek_get2 = ot.get_opt(r, "watek_id")?;
@@ -1202,22 +1170,13 @@ impl<O: Clone> Serwis<O> {
         };
         let status = ot.get_opt(&w_or_pusty, "status")?;
         let czeka = ot.tekst_obiekt("czeka");
-        let stan = if ot.rowne(&status, &czeka)? {
-            "czeka"
-        } else {
-            "wolny"
-        };
+        let stan = if ot.rowne(&status, &czeka)? { "czeka" } else { "wolny" };
         let stan_obj = ot.tekst_obiekt(stan);
         ot.slownik_obiekt(vec![("stan".to_string(), stan_obj)])
     }
 
     /// Stan rozmówcy omp na podstawie wpisu i `omp.stan`.
-    pub fn stan_omp<C: Otoczenie<Obiekt = O>>(
-        &mut self,
-        ot: &mut C,
-        r: &O,
-        wpisy: &O,
-    ) -> Result<O, C::Blad> {
+    pub fn stan_omp<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O, wpisy: &O) -> Result<O, C::Blad> {
         let klucz = self.klucz_tekst(ot, r)?;
         mapa_remove(&mut self._tury, &klucz);
         let cel = ot.get_item(r, "cel")?;
@@ -1225,20 +1184,14 @@ impl<O: Clone> Serwis<O> {
         if ot.czy_none(&w) {
             let offline = ot.tekst_obiekt("offline");
             let powod = ot.tekst_obiekt("brak wpisu");
-            return ot.slownik_obiekt(vec![
-                ("stan".to_string(), offline),
-                ("powod".to_string(), powod),
-            ]);
+            return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
         }
         let st = match ot.omp_stan(self.omp.as_ref(), &w) {
             Ok(st) => st,
             Err(e) if e.czy_zwykly_wyjatek() => {
                 let offline = ot.tekst_obiekt("offline");
                 let powod = ot.tekst_obiekt(&e.nazwa_wyjatku());
-                return ot.slownik_obiekt(vec![
-                    ("stan".to_string(), offline),
-                    ("powod".to_string(), powod),
-                ]);
+                return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
             }
             Err(e) => return Err(e),
         };
@@ -1313,14 +1266,11 @@ impl<O: Clone> Serwis<O> {
         let plik_attr = ot.omp_plik_konfiguracji(&omp)?;
         let nazwa = ot.fspath(&plik_attr)?;
         let plik = self.dane.join("jarvo").join("konfig").join(nazwa);
-        let syg = match ot.stat_sciezki(&plik)? {
-            Some(s) => Some(SygKonfiguracji {
-                ino: s.ino,
-                mtime_ns: s.mtime_ns,
-                size: s.size,
-            }),
-            None => None,
-        };
+        let syg = ot.stat_sciezki(&plik)?.map(|s| SygKonfiguracji {
+            ino: s.ino,
+            mtime_ns: s.mtime_ns,
+            size: s.size,
+        });
         if syg.is_none() || syg != self._wpisy_syg {
             match ot.omp_wpisy(&omp, &self.dane) {
                 Ok(w) => {
@@ -1419,11 +1369,7 @@ impl<O: Clone> Serwis<O> {
     }
 
     /// Jedna runda stanów rozmowców.
-    pub fn stany<C: Otoczenie<Obiekt = O>>(
-        &mut self,
-        ot: &mut C,
-        tylko_omp: bool,
-    ) -> Result<Vec<O>, C::Blad> {
+    pub fn stany<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, tylko_omp: bool) -> Result<Vec<O>, C::Blad> {
         let teraz = ot.zegar(&self.zegar)?;
         let sync_s = ot.synchronizuj_s()?;
         if teraz - self._sync_at >= sync_s {
@@ -1613,9 +1559,7 @@ impl<O: Clone> Serwis<O> {
         let ten_sam = stary_syg
             .as_ref()
             .is_some_and(|s0| s0.plik == syg_teraz.plik && s0.ino == syg_teraz.ino);
-        let nowe = if ten_sam
-            && let (Some(n), Some(n0)) = (n, stary_n)
-        {
+        let nowe = if ten_sam && let (Some(n), Some(n0)) = (n, stary_n) {
             n - n0
         } else {
             0
@@ -1766,9 +1710,7 @@ mod testy {
                 x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| rowne_wartosci(u, v))
             }
             (Value::Object(x), Value::Object(y)) => {
-                x.len() == y.len()
-                    && x.iter()
-                        .all(|(k, v)| y.get(k).is_some_and(|v2| rowne_wartosci(v, v2)))
+                x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|v2| rowne_wartosci(v, v2)))
             }
             _ => match (liczba_wartosci(a), liczba_wartosci(b)) {
                 (Some(x), Some(y)) => x == y,
@@ -1879,10 +1821,7 @@ mod testy {
                 zegar: 1000.0,
                 omp_rozmowcy: Ok(lista(vec![])),
                 agenci_rozmowcy: Ok(lista(vec![])),
-                db_zsynchronizuj: Ok(obj(vec![
-                    ("nowe", lista(vec![])),
-                    ("usuniete", lista(vec![])),
-                ])),
+                db_zsynchronizuj: Ok(obj(vec![("nowe", lista(vec![])), ("usuniete", lista(vec![]))])),
                 db_rozmowcy: Ok(lista(vec![])),
                 db_watek: std::collections::HashMap::new(),
                 db_rozmowca: std::collections::HashMap::new(),
@@ -1957,7 +1896,7 @@ mod testy {
             match o {
                 Value::Number(n) => Ok(n.as_i64().or_else(|| n.as_f64().map(|x| x as i64)).unwrap_or(0)),
                 Value::String(s) => s.parse::<i64>().map_err(|_| BladTest::nowy("ValueError")),
-                Value::Bool(b) => Ok(i64::from(*b)),
+                Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
                 _ => Err(BladTest::nowy("TypeError")),
             }
         }
@@ -1998,12 +1937,7 @@ mod testy {
             Ok(Value::Object(m))
         }
 
-        fn get(
-            &mut self,
-            o: &Self::Obiekt,
-            klucz: &str,
-            domyslny: &Self::Obiekt,
-        ) -> Result<Self::Obiekt, Self::Blad> {
+        fn get(&mut self, o: &Self::Obiekt, klucz: &str, domyslny: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match o {
                 Value::Object(m) => Ok(m.get(klucz).cloned().unwrap_or_else(|| domyslny.clone())),
                 _ => Err(BladTest::nowy("AttributeError")),
@@ -2030,19 +1964,12 @@ mod testy {
 
         fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match (o, klucz) {
-                (Value::Object(m), Value::String(k)) => {
-                    m.get(k).cloned().ok_or_else(|| BladTest::nowy("KeyError"))
-                }
+                (Value::Object(m), Value::String(k)) => m.get(k).cloned().ok_or_else(|| BladTest::nowy("KeyError")),
                 _ => Err(BladTest::nowy("TypeError")),
             }
         }
 
-        fn ustaw_item(
-            &mut self,
-            o: &mut Self::Obiekt,
-            klucz: &str,
-            wartosc: Self::Obiekt,
-        ) -> Result<(), Self::Blad> {
+        fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
             match o {
                 Value::Object(m) => {
                     m.insert(klucz.to_string(), wartosc);
@@ -2167,11 +2094,7 @@ mod testy {
             self.omp_stan.clone()
         }
 
-        fn omp_plik_sesji(
-            &mut self,
-            omp: Option<&Self::Obiekt>,
-            w: &Self::Obiekt,
-        ) -> Result<Self::Obiekt, Self::Blad> {
+        fn omp_plik_sesji(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (omp, w);
             self.licznik_plik_sesji += 1;
             Ok(self.omp_plik_sesji.clone())
@@ -2182,11 +2105,7 @@ mod testy {
             Ok(self.omp_plik_konfiguracji.clone())
         }
 
-        fn agenci_rozmowcy(
-            &mut self,
-            agenci: &Self::Obiekt,
-            wpisy: &Self::Obiekt,
-        ) -> Result<Self::Obiekt, Self::Blad> {
+        fn agenci_rozmowcy(&mut self, agenci: &Self::Obiekt, wpisy: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (agenci, wpisy);
             self.agenci_rozmowcy.clone()
         }
@@ -2207,11 +2126,7 @@ mod testy {
 
         fn db_watek(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             let _ = db;
-            Ok(self
-                .db_watek
-                .get(&klucz_tekst(wid))
-                .cloned()
-                .unwrap_or(Value::Null))
+            Ok(self.db_watek.get(&klucz_tekst(wid)).cloned().unwrap_or(Value::Null))
         }
 
         fn db_rozmowca(&mut self, db: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
@@ -2240,8 +2155,7 @@ mod testy {
             raport: RaportDoDodania<Self::Obiekt>,
         ) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (db, wid);
-            self.dodane_raporty
-                .push((raport.klucz, raport.tekst, raport.dane));
+            self.dodane_raporty.push((raport.klucz, raport.tekst, raport.dane));
             self.db_dodaj_raport.clone()
         }
 
@@ -2278,8 +2192,7 @@ mod testy {
             nieprzeczytane_plus: i64,
         ) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (db, wid);
-            self.wywolania
-                .push(format!("aktywnosc:{at}:{nieprzeczytane_plus}"));
+            self.wywolania.push(format!("aktywnosc:{at}:{nieprzeczytane_plus}"));
             self.db_aktywnosc.clone()
         }
 
@@ -2337,11 +2250,7 @@ mod testy {
         }
 
         fn stat_sciezki(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad> {
-            Ok(self
-                .staty
-                .get(&p.to_string_lossy().into_owned())
-                .cloned()
-                .flatten())
+            Ok(self.staty.get(&p.to_string_lossy().into_owned()).cloned().flatten())
         }
 
         fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad> {
@@ -2420,7 +2329,12 @@ mod testy {
             zdanie_bledu_z("ValueError: zły plik", "Brief", &mut WzorceDomyslne).unwrap(),
             "Brief: nie zrobiłem jej (zły plik)."
         );
-        let z_myslnikiem = zdanie_bledu_z("RuntimeError: Provider failed — check key", "Brief", &mut WzorceDomyslne).unwrap();
+        let z_myslnikiem = zdanie_bledu_z(
+            "RuntimeError: Provider failed — check key",
+            "Brief",
+            &mut WzorceDomyslne,
+        )
+        .unwrap();
         assert!(!z_myslnikiem.contains('\u{2014}') && !z_myslnikiem.contains('\u{2013}'));
         assert!(z_myslnikiem.contains("Provider failed: check key"));
         let uciety = "Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 10, in run";
@@ -2482,19 +2396,13 @@ mod testy {
     fn konfiguracja_dodaje_puste_czaty_i_lapie_blad_omp() {
         let mut a = Atrapa::nowy();
         a.omp_rozmowcy = Err(BladTest::nowy("ValueError"));
-        a.agenci_rozmowcy = Ok(lista(vec![obj(vec![
-            ("klucz", tekst("s:op")),
-            ("nazwa", tekst("Op")),
-        ])]));
+        a.agenci_rozmowcy = Ok(lista(vec![obj(vec![("klucz", tekst("s:op")), ("nazwa", tekst("Op"))])]));
         let mut s = nowy_serwis(true, false, false);
-        let lista = s.konfiguracja(&mut a).unwrap();
-        assert_eq!(lista.len(), 1);
-        assert_eq!(lista[0].get("czat").and_then(Value::as_str), Some(""));
-        assert_eq!(lista[0].get("watek_tg").and_then(Value::as_str), Some(""));
-        assert!(a
-            .logi
-            .iter()
-            .any(|l| l == "jarvo-hq: rozmowcy omp: ValueError"));
+        let wynik_konfiguracji = s.konfiguracja(&mut a).unwrap();
+        assert_eq!(wynik_konfiguracji.len(), 1);
+        assert_eq!(wynik_konfiguracji[0].get("czat").and_then(Value::as_str), Some(""));
+        assert_eq!(wynik_konfiguracji[0].get("watek_tg").and_then(Value::as_str), Some(""));
+        assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmowcy omp: ValueError"));
 
         let mut a2 = Atrapa::nowy();
         a2.agenci_rozmowcy = Ok(lista(vec![]));
@@ -2528,19 +2436,14 @@ mod testy {
         assert_eq!(wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()), Some(1));
         assert_eq!(s._sync_at, 123.0);
         assert_eq!(s._lista.len(), 1);
-        assert!(a
-            .logi
-            .iter()
-            .any(|l| l == "jarvo-hq: rozmówcy: nowi 1, usunięci 0"));
-        assert!(a
-            .zdarzenia
-            .iter()
-            .any(|(t, d)| t == "rozmowcy.lista" && d.get("rozmowcy").is_some()));
+        assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmówcy: nowi 1, usunięci 0"));
+        assert!(
+            a.zdarzenia
+                .iter()
+                .any(|(t, d)| t == "rozmowcy.lista" && d.get("rozmowcy").is_some())
+        );
         let przed = a.zdarzenia.len();
-        a.db_zsynchronizuj = Ok(obj(vec![
-            ("nowe", lista(vec![])),
-            ("usuniete", lista(vec![])),
-        ]));
+        a.db_zsynchronizuj = Ok(obj(vec![("nowe", lista(vec![])), ("usuniete", lista(vec![]))]));
         a.db_rozmowcy = Ok(lista(vec![]));
         s.synchronizuj(&mut a).unwrap();
         assert_eq!(a.zdarzenia.len(), przed);
@@ -2577,13 +2480,10 @@ mod testy {
                 ("aktywnosc_at", nr_f(11.0)),
             ]),
         );
-        a.podagenci_stan = Ok(obj(vec![
-            ("podagenci", lista(vec![])),
-            ("podagenci_at", nr_f(12.0)),
-        ]));
-        let lista = s.lista(&mut a).unwrap();
-        assert_eq!(lista.len(), 1);
-        let r = &lista[0];
+        a.podagenci_stan = Ok(obj(vec![("podagenci", lista(vec![])), ("podagenci_at", nr_f(12.0))]));
+        let wynik_listy = s.lista(&mut a).unwrap();
+        assert_eq!(wynik_listy.len(), 1);
+        let r = &wynik_listy[0];
         assert_eq!(r.get("nazwa_en").and_then(Value::as_str), Some("Jarvo"));
         assert_eq!(r.get("opis").and_then(Value::as_str), Some("Opis"));
         assert_eq!(r.get("opis_en").and_then(Value::as_str), Some("Desc"));
@@ -2640,28 +2540,32 @@ mod testy {
         let dodane = s.raporty(&mut a, &lista(vec![patrol, brief])).unwrap();
         assert_eq!(dodane, 2);
         assert_eq!(a.dodane_raporty.len(), 2);
-        assert!(a
-            .dodane_raporty
-            .iter()
-            .any(|(_, t, _)| t == "Czy film może mieć muzykę?"));
+        assert!(
+            a.dodane_raporty
+                .iter()
+                .any(|(_, t, _)| t == "Czy film może mieć muzykę?")
+        );
         assert!(a.dodane_raporty.iter().any(|(_, t, _)| t == "☀️ Brief"));
         assert!(a.dodane_raporty.iter().any(|(_, _, d)| {
             d.get("plik")
                 .and_then(Value::as_str)
                 .is_some_and(|p| p.ends_with("run1.md"))
         }));
-        assert!(a
-            .zdarzenia
-            .iter()
-            .any(|(t, d)| t == "watek.zmiana" && d.get("watek").is_some()));
-        assert!(a
-            .zdarzenia_watek
-            .iter()
-            .any(|(t, _, w)| t == "watek.os" && w == &tekst("w1")));
-        assert!(a
-            .logi
-            .iter()
-            .any(|l| l == "jarvo-hq: raporty rutyn w wątkach rozmówców: 2"));
+        assert!(
+            a.zdarzenia
+                .iter()
+                .any(|(t, d)| t == "watek.zmiana" && d.get("watek").is_some())
+        );
+        assert!(
+            a.zdarzenia_watek
+                .iter()
+                .any(|(t, _, w)| t == "watek.os" && w == &tekst("w1"))
+        );
+        assert!(
+            a.logi
+                .iter()
+                .any(|l| l == "jarvo-hq: raporty rutyn w wątkach rozmówców: 2")
+        );
 
         let mut a2 = Atrapa::nowy();
         a2.db_rozmowca = a.db_rozmowca.clone();
@@ -2716,10 +2620,7 @@ mod testy {
         assert_eq!(tury[0].get("watek_id").and_then(Value::as_str), Some("w1"));
         assert_eq!(tury[0].get("agent").and_then(Value::as_str), Some("s:op"));
         assert_eq!(
-            tury[0]
-                .get("tura")
-                .and_then(|t| t.get("id"))
-                .and_then(Value::as_str),
+            tury[0].get("tura").and_then(|t| t.get("id")).and_then(Value::as_str),
             Some("t1")
         );
         let st2 = s
@@ -2804,10 +2705,7 @@ mod testy {
         );
         a.omp_plik_sesji = tekst(&plik);
         let mut s = nowy_serwis(true, false, false);
-        let w = obj(vec![
-            ("klucz", tekst("op")),
-            ("sesje", tekst(&katalog)),
-        ]);
+        let w = obj(vec![("klucz", tekst("op")), ("sesje", tekst(&katalog))]);
         let p1 = s.plik_sesji(&mut a, &w).unwrap();
         assert_eq!(p1, tekst(&plik));
         assert_eq!(a.licznik_plik_sesji, 1);
@@ -2917,12 +2815,7 @@ mod testy {
         a.zegar = 1000.0;
         a.synchronizuj_po = 1000.0;
         a.powiadom_po = 120.0;
-        a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy(
-            "f:jarvo",
-            "hermes",
-            "jarvo",
-            "czeka",
-        )]));
+        a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy("f:jarvo", "hermes", "jarvo", "czeka")]));
         a.db_przebiegi = Ok(lista(vec![obj(vec![("stan", tekst("czeka_na_zgode"))])]));
         a.db_zmien = Ok(obj(vec![
             ("klucz", tekst("f:jarvo")),
@@ -2981,10 +2874,7 @@ mod testy {
             ("podglad", tekst("p")),
         ]));
         let mut s = nowy_serwis(true, false, true);
-        let r = obj(vec![
-            ("klucz", tekst("s:op")),
-            ("watek_id", tekst("w1")),
-        ]);
+        let r = obj(vec![("klucz", tekst("s:op")), ("watek_id", tekst("w1"))]);
         s.os_omp(&mut a, &r, &Value::Null).unwrap();
         assert!(a.zdarzenia_watek.is_empty());
         a.staty.insert(
@@ -3023,13 +2913,7 @@ mod testy {
         a.odpowiedzi = Some(5);
         s.os_omp(&mut a, &r, &Value::Null).unwrap();
         assert_eq!(a.zdarzenia_watek.len(), 2);
-        assert_eq!(
-            a.zdarzenia
-                .iter()
-                .filter(|(t, _)| t == "watek.zmiana")
-                .count(),
-            1
-        );
+        assert_eq!(a.zdarzenia.iter().filter(|(t, _)| t == "watek.zmiana").count(), 1);
     }
 
     #[test]
@@ -3057,4 +2941,3 @@ mod testy {
         assert_eq!(st3.get("czeka").and_then(Value::as_i64), Some(1));
     }
 }
-
