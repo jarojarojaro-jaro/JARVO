@@ -10,6 +10,7 @@ use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
+use pyo3::pyclass::{PyTraverseError, PyVisit};
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
@@ -100,24 +101,14 @@ fn kwargs_py<'py>(py: Python<'py>, kwargs: Option<Value>) -> PyResult<Option<Bou
     }
 }
 
-fn modul_hq_py<'py>(py: Python<'py>, nazwa: &str, plik: &str, repo: &Path) -> PyResult<Bound<'py, PyAny>> {
-    let sys = py.import("sys")?;
-    let modules = sys.getattr("modules")?;
-    if let Ok(m) = modules.get_item(nazwa)
-        && !m.is_none()
-    {
-        return Ok(m);
-    }
-    let importlib = py.import("importlib.util")?;
-    let sciezka = sciezka_py(py, &repo.join("hq").join("plugin").join(plik))?;
-    let spec = importlib.call_method1("spec_from_file_location", (nazwa, sciezka))?;
-    let modul = importlib.call_method1("module_from_spec", (&spec,))?;
-    modules.set_item(nazwa, &modul)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
-    Ok(modul)
-}
-
 fn repo_root_py(py: Python<'_>) -> PyResult<PathBuf> {
+    let modules = py.import("sys")?.getattr("modules")?;
+    if let Ok(so) = modules.get_item("jarvo.sesje_omp")
+        && !so.is_none()
+        && let Ok(repo) = so.getattr("_REPO")
+    {
+        return sciezka_z(&repo);
+    }
     let jarvo = py.import("jarvo")?;
     let plik = sciezka_z(&jarvo.getattr("__file__")?)?;
     Ok(plik
@@ -924,6 +915,27 @@ impl TuraPy {
         Ok(TuraPy { core })
     }
 
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        if let Ok(st) = self.core.stan.try_lock() {
+            visit.call(&st.s.0)?;
+            visit.call(&st.w.0)?;
+            if let Some(r) = &st.rpc_tury {
+                visit.call(&r.0)?;
+            }
+            if let Some(f) = &st.f {
+                visit.call(&f.0)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn __clear__(&mut self) {
+        if let Ok(mut st) = self.core.stan.try_lock() {
+            st.f = None;
+            st.rpc_tury = None;
+        }
+    }
+
     fn znak_silnika<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         z_json(py, &self.core.znak_silnika())
     }
@@ -1331,6 +1343,34 @@ impl SesjaPy {
             core: Arc::new(core),
             wrapper: Mutex::new(None),
         })
+    }
+
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.core.w.0)?;
+        if let Ok(st) = self.core.stan.try_lock() {
+            if let Some(r) = &st.rpc {
+                visit.call(&r.0)?;
+            }
+            if let Some(t) = &st.tura {
+                visit.call(&t.0)?;
+            }
+        }
+        if let Ok(weak) = self.wrapper.try_lock() {
+            if let Some(w) = &*weak {
+                visit.call(w)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn __clear__(&mut self) {
+        if let Ok(mut st) = self.core.stan.try_lock() {
+            st.rpc = None;
+            st.tura = None;
+        }
+        if let Ok(mut weak) = self.wrapper.try_lock() {
+            *weak = None;
+        }
     }
 
     fn _ustaw_wrapper(&self, py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -1973,11 +2013,6 @@ fn linia_modelu(
 }
 
 #[pyfunction]
-fn _modul_hq<'py>(py: Python<'py>, nazwa: &str, plik: &str) -> PyResult<Bound<'py, PyAny>> {
-    modul_hq_py(py, nazwa, plik, &repo_root_py(py)?)
-}
-
-#[pyfunction]
 #[pyo3(signature = (w, teraz=None))]
 fn podagenci_pracuja(w: &Bound<'_, PyAny>, teraz: Option<f64>) -> PyResult<bool> {
     let w = w_obj(w);
@@ -2417,12 +2452,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("MIME", mime)?;
     m.add("DIALOGI", PyTuple::new(py, rdzen::DIALOGI)?)?;
-    let repo = repo_root_py(py)?;
-    m.add("_REPO", sciezka_py(py, &repo)?)?;
-    m.add(
-        "ROZSZERZENIE",
-        sciezka_py(py, &repo.join("jarvo").join("omp").join("mozg_sesji.ts"))?,
-    )?;
     let re = py.import("re")?;
     m.add("URL", re.call_method1("compile", (rdzen::URL_WZOR,))?)?;
     m.add("OBRAZY", PyTuple::new(py, rdzen::MIME.iter().map(|(k, _)| *k))?)?;
@@ -2459,26 +2488,12 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ("queue", "queue"),
         ("re", "re"),
         ("shutil", "shutil"),
-        ("importlib", "importlib.util"),
+        ("importlib", "importlib"),
     ] {
         m.add(nazwa, py.import(plik)?)?;
     }
     m.add("ExitStack", py.import("contextlib")?.getattr("ExitStack")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    m.add("Uklad", py.import("jarvo.jarvo_rdzen.sciezki")?.getattr("Uklad")?)?;
-    m.add("paczka", py.import("jarvo.paczka")?)?;
-    m.add("silniki", py.import("jarvo.silniki")?)?;
-    m.add("straz_omp", py.import("jarvo.straz_omp")?)?;
-
-    let rdzen_m = modul_hq_py(py, "jarvo_omp_sesje", "omp_sesje.py", &repo)?;
-    let czytnik_m = modul_hq_py(py, "jarvo_czytnik_omp", "czytnik_omp.py", &repo)?;
-    let ochrona_m = modul_hq_py(py, "jarvo_ochrona", "ochrona.py", &repo)?;
-    let limity_m = modul_hq_py(py, "jarvo_limity", "limity.py", &repo)?;
-    m.add("rdzen", &rdzen_m)?;
-    m.add("czytnik", &czytnik_m)?;
-    m.add("ochrona", &ochrona_m)?;
-    m.add("limity", &limity_m)?;
-    m.add("log", rdzen_m.getattr("log")?)?;
 
     m.add_class::<BlokadyPy>()?;
     m.add_class::<RpcPy>()?;
@@ -2500,7 +2515,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_reset_limitu, m)?)?;
     m.add_function(wrap_pyfunction!(_kiedy, m)?)?;
     m.add_function(wrap_pyfunction!(linia_modelu, m)?)?;
-    m.add_function(wrap_pyfunction!(_modul_hq, m)?)?;
     m.add_function(wrap_pyfunction!(podagenci_pracuja, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie, m)?)?;
     m.add_function(wrap_pyfunction!(cel, m)?)?;
