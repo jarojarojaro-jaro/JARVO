@@ -11,12 +11,9 @@ if _tu.parts[-2:] == ('scripts', 'atrapa_modelu.py') and (_tu.parents[1] / "jarv
     _app = str(_tu.parents[1])
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
-from jarvo.jarvo_rdzen import scripts_atrapa_modelu as _rdzen
 from jarvo.jarvo_rdzen.scripts_atrapa_modelu import (DLUGI_TEKST, GOTOWE, POLECENIE, POLECENIE_NARZEDZIA,  # noqa: F401
                                                      POLECENIE_PLIK, POLECENIE_WOLNO, WOLNO_MAKS, Obsluga, Serwer,
-                                                     kawalki, main, odpowiedz)
-Obsluga.__module__ = __name__
+                                                     kawalki, main, odpowiedz, zainstaluj as _zainstaluj)
+_zainstaluj(_sys.modules.get(__name__, globals()))
 if __name__ == "__main__":
     main()
-elif __name__ == "atrapa_modelu":
-    _sys.modules[__name__] = _rdzen
