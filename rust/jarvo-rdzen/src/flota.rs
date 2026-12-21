@@ -1341,7 +1341,7 @@ pub fn potwierdz_restart_panelu(u: &Uklad, odcisk: &str) -> Result<bool, Blad> {
 #[cfg(test)]
 mod testy {
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use serde_json::json;
 

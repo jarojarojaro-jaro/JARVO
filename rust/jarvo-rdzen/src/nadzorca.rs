@@ -2021,36 +2021,33 @@ pub fn odcisk_procesu(pid: Option<i64>) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn info_bsd(pid: i64) -> Option<libc::proc_bsdinfo> {
+    let pid = i32::try_from(pid).ok()?;
+    // SAFETY: proc_bsdinfo zawiera wyłącznie liczby i tablice liczb.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let rozmiar = std::mem::size_of_val(&info) as i32;
+    // SAFETY: PROC_PIDTBSDINFO zapisuje strukturę proc_bsdinfo do bufora podanego rozmiaru.
+    let n = unsafe { libc::proc_pidinfo(pid, 3, 0, std::ptr::from_mut(&mut info).cast(), rozmiar) };
+    (n == rozmiar && info.pbi_pid == pid as u32).then_some(info)
+}
+
 /// macOS: czas startu z jądra (libproc), niezależny od locale i strefy.
 pub fn odcisk_bsd(pid: i64) -> WynikOdcisk {
     #[cfg(target_os = "macos")]
     {
-        #[repr(C)]
-        struct InfoBsd {
-            pola: [u32; 12],
-            comm: [u8; 16],
-            name: [u8; 32],
-            reszta: [u32; 5],
-            nice: i32,
-            start_sec: u64,
-            start_usec: u64,
+        static DOSTEPNE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| info_bsd(i64::from(std::process::id())).is_some());
+        if !*DOSTEPNE {
+            return WynikOdcisk::Niedostepne;
         }
-        #[link(name = "System")]
-        unsafe extern "C" {
-            fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
-        }
-        // SAFETY: zerowana struktura C ma poprawną wartość początkową.
-        let mut info: InfoBsd = unsafe { std::mem::zeroed() };
-        let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
-        // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
-        let n = unsafe { proc_pidinfo(pid as i32, 3, 0, (&mut info as *mut InfoBsd).cast(), rozmiar) };
-        if n != rozmiar || info.pola[2] != pid as u32 {
+        let Some(info) = info_bsd(pid) else {
+            return WynikOdcisk::Brak;
+        };
+        if info.pbi_status == 5 {
             return WynikOdcisk::Brak;
         }
-        if info.pola[1] == 5 {
-            return WynikOdcisk::Brak;
-        }
-        WynikOdcisk::Napis(format!("bsd:{}.{:06}", info.start_sec, info.start_usec))
+        WynikOdcisk::Napis(format!("bsd:{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2108,37 +2105,16 @@ pub fn nazwa_procesu(pid: i64) -> Option<String> {
     if MACOS {
         #[cfg(target_os = "macos")]
         {
-            #[repr(C)]
-            struct InfoBsd {
-                pola: [u32; 12],
-                comm: [u8; 16],
-                name: [u8; 32],
-                reszta: [u32; 5],
-                nice: i32,
-                start_sec: u64,
-                start_usec: u64,
-            }
-            #[link(name = "System")]
-            unsafe extern "C" {
-                fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
-            }
-            // SAFETY: zerowana struktura C ma poprawną wartość początkową.
-            let mut info: InfoBsd = unsafe { std::mem::zeroed() };
-            let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
-            // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
-            let n = unsafe { proc_pidinfo(pid as i32, 3, 0, (&mut info as *mut InfoBsd).cast(), rozmiar) };
-            if n != rozmiar || info.pola[2] != pid as u32 {
-                return None;
-            }
-            let koniec_name = info.name.iter().position(|&z| z == 0).unwrap_or(info.name.len());
-            let koniec_comm = info.comm.iter().position(|&z| z == 0).unwrap_or(info.comm.len());
-            let bajty = if koniec_name > 0 {
-                &info.name[..koniec_name]
+            let info = info_bsd(pid)?;
+            let nazwa: &[libc::c_char] = if info.pbi_name[0] != 0 {
+                &info.pbi_name
             } else {
-                &info.comm[..koniec_comm]
+                &info.pbi_comm
             };
-            let tekst = String::from_utf8_lossy(bajty).into_owned();
-            return (!tekst.is_empty()).then_some(tekst);
+            let koniec = nazwa.iter().position(|&z| z == 0).unwrap_or(nazwa.len());
+            // SAFETY: c_char ma rozmiar bajtu, odczyt tylko do końca tablicy.
+            let bajty = unsafe { std::slice::from_raw_parts(nazwa.as_ptr().cast(), koniec) };
+            return (!bajty.is_empty()).then(|| String::from_utf8_lossy(bajty).into_owned());
         }
         #[cfg(not(target_os = "macos"))]
         {

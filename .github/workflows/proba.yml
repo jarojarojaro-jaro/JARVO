@@ -49,7 +49,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Testy Rusta
         if: ${{ !cancelled() }}
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
   modul:
     runs-on: ubuntu-24.04

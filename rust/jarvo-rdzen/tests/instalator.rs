@@ -175,9 +175,11 @@ fn istniejacy_wolne_miejsce_dysk_punkt() {
     assert_eq!(istniejacy(&brak).unwrap(), t.p());
     assert!(wolne_miejsce(t.p()).unwrap() > 0);
     assert!(dysk(t.p()).is_ok());
-    let punkt = punkt_dysku(t.p(), false).unwrap();
-    #[cfg(unix)]
-    assert!(punkt.starts_with('/'));
+    let punkt = punkt_dysku(t.p(), cfg!(windows)).unwrap();
+    assert!(Path::new(&punkt).is_absolute());
+    assert!(t.p().starts_with(&punkt));
+    #[cfg(windows)]
+    assert_eq!(Path::new(&punkt).parent(), None);
 }
 
 #[test]

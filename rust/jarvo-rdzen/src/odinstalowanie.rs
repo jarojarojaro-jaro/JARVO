@@ -4679,8 +4679,11 @@ mod testy {
         let k = Katalog::nowy();
         let root = k.sciezka().join(Path::new(OsStr::from_bytes(b"jarvo-\xff")));
         let program = root.join("program").join("python");
-        fs::create_dir_all(program.parent().unwrap()).unwrap();
-        fs::write(&program, "").unwrap();
+        // APFS nie przyjmuje nazwy z surowym bajtem 0xff. Porównanie ścieżek działa też przed zapisem.
+        match fs::create_dir_all(program.parent().unwrap()) {
+            Ok(()) => fs::write(&program, "").unwrap(),
+            Err(e) => assert_eq!(e.raw_os_error(), Some(libc::EILSEQ)),
+        }
         let tekst_root = tekst_sciezki(&root);
         let tekst_program = tekst_sciezki(&program);
         assert!(w_katalogu(&tekst_program, &root));

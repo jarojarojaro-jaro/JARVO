@@ -706,9 +706,17 @@ pub fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), 
 
 /// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600.
 pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String>, BladAkt> {
+    czytaj_magazyn_z(ctx, u, magazyn_windows)
+}
+
+fn czytaj_magazyn_z(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    odczyt_windows: impl FnOnce() -> Option<String>,
+) -> Result<Option<String>, BladAkt> {
     let wynik = (|| -> Result<Option<String>, BladAkt> {
         if cfg!(windows) {
-            return Ok(klucz_dobry(magazyn_windows().as_deref()));
+            return Ok(klucz_dobry(odczyt_windows().as_deref()));
         }
         if cfg!(target_os = "macos") {
             let argv = vec![
@@ -5492,24 +5500,40 @@ mod testy {
             .unwrap(),
             None
         );
-        let klucz_plik = u.jarvo_dane().join("konfig").join("github-token");
+        assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
+    }
+
+    #[test]
+    fn magazyn_systemowy_i_prawa_pliku() {
+        let (_k, u) = nowy_uklad();
+        let klucz_plik = klucz_sciezka(&u);
         zapisz(&klucz_plik, "ghp_abcdef1234567890\n");
-        #[cfg(unix)]
+        let mut d = TestD::nowy();
+        #[cfg(target_os = "macos")]
+        d.przechwyc_proces
+            .push_back(Ok((0, b"ghp_z_systemu1234567890\n".to_vec())));
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut || Ok(()),
+        };
+        #[cfg(any(windows, target_os = "macos"))]
+        assert_eq!(
+            czytaj_magazyn_z(&mut ctx, &u, || Some("ghp_z_systemu1234567890".into()))
+                .unwrap()
+                .as_deref(),
+            Some("ghp_z_systemu1234567890")
+        );
+        #[cfg(target_os = "linux")]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        assert_eq!(
-            czytaj_magazyn(&mut ctx, &u).unwrap(),
-            Some("ghp_abcdef1234567890".to_owned())
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                czytaj_magazyn(&mut ctx, &u).unwrap().as_deref(),
+                Some("ghp_abcdef1234567890")
+            );
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o644)).unwrap();
         }
-        assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), None);
-        assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
+        assert_eq!(czytaj_magazyn_z(&mut ctx, &u, || None).unwrap(), None);
     }
 
     #[test]
