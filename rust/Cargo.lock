@@ -546,9 +546,52 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 name = "jarvo"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "jarvo-agenci",
+ "jarvo-aktualizacja",
  "jarvo-argumenty",
+ "jarvo-bin-floty",
+ "jarvo-dodatki",
+ "jarvo-instalacja",
+ "jarvo-kanal",
+ "jarvo-komputer",
+ "jarvo-local-ai",
+ "jarvo-nadzorca",
+ "jarvo-odinstalowanie",
+ "jarvo-os",
+ "jarvo-rdzen",
+ "jarvo-sesje",
+ "jarvo-siec",
+ "jarvo-stan",
+ "jarvo-telefon",
+ "jarvo-wiedza-cli",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-agenci"
+version = "0.1.0"
+dependencies = [
+ "jarvo-flota",
+ "jarvo-kanal",
  "jarvo-rdzen",
  "serde_json",
+]
+
+[[package]]
+name = "jarvo-aktualizacja"
+version = "0.1.0"
+dependencies = [
+ "jarvo-instalacja",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "libc",
+ "serde_json",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -558,6 +601,163 @@ dependencies = [
  "jarvo-rdzen",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "jarvo-bin-floty"
+version = "0.1.0"
+dependencies = [
+ "jarvo-rdzen",
+ "libc",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-branding"
+version = "0.1.0"
+dependencies = [
+ "jarvo-rdzen",
+ "regex",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "jarvo-build"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "jarvo-rdzen",
+ "regex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "jarvo-dodatki"
+version = "0.1.0"
+dependencies = [
+ "jarvo-instalacja",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-flota"
+version = "0.1.0"
+dependencies = [
+ "jarvo-branding",
+ "jarvo-build",
+ "jarvo-install-fleet",
+ "jarvo-rdzen",
+ "jarvo-telefon",
+ "serde_json",
+ "ureq",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-instalacja"
+version = "0.1.0"
+dependencies = [
+ "jarvo-bin-floty",
+ "jarvo-flota",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-install-fleet"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "getrandom 0.2.17",
+ "jarvo-rdzen",
+ "jarvo-skarbiec",
+ "libc",
+ "regex",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-kanal"
+version = "0.1.0"
+dependencies = [
+ "jarvo-rdzen",
+ "libc",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-komputer"
+version = "0.1.0"
+dependencies = [
+ "jarvo-argumenty",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "libc",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-local-ai"
+version = "0.1.0"
+dependencies = [
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "libc",
+ "rusqlite",
+ "serde_json",
+ "ureq",
+ "url",
+]
+
+[[package]]
+name = "jarvo-nadzorca"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-argumenty",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "jarvo-telefon",
+ "libc",
+ "regex",
+ "serde_json",
+ "url",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-odinstalowanie"
+version = "0.1.0"
+dependencies = [
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "libc",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-os"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-rdzen",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -594,6 +794,82 @@ dependencies = [
  "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "jarvo-sesje"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-rdzen",
+ "jarvo-skarbiec",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-siec"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-rdzen",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-skarbiec"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-rdzen",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-stan"
+version = "0.1.0"
+dependencies = [
+ "jarvo-rdzen",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-telefon"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-wiedza-cli"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-flota",
+ "jarvo-kanal",
+ "jarvo-rdzen",
+ "jarvo-skarbiec",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

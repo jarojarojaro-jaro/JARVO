@@ -1,6 +1,32 @@
 [workspace]
 resolver = "3"
-members = ["jarvo-rdzen", "jarvo-py", "jarvo-argumenty", "jarvo"]
+members = [
+    "jarvo-rdzen",
+    "jarvo-py",
+    "jarvo-agenci",
+    "jarvo-aktualizacja",
+    "jarvo-argumenty",
+    "jarvo-bin-floty",
+    "jarvo-branding",
+    "jarvo-build",
+    "jarvo-dodatki",
+    "jarvo-flota",
+    "jarvo-instalacja",
+    "jarvo-install-fleet",
+    "jarvo-kanal",
+    "jarvo-komputer",
+    "jarvo-local-ai",
+    "jarvo-nadzorca",
+    "jarvo-odinstalowanie",
+    "jarvo-os",
+    "jarvo-sesje",
+    "jarvo-siec",
+    "jarvo-skarbiec",
+    "jarvo-stan",
+    "jarvo-telefon",
+    "jarvo-wiedza-cli",
+    "jarvo",
+]
 
 [workspace.package]
 version = "0.1.0"

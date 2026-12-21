@@ -2,7 +2,7 @@
 //!
 //! Opis parsera argparse (Python 3.13) jest w `parser.json` (dostarczany przy integracji): drzewo parserów,
 //! grupy akcji, wykluczenia i podpolecenia. Ten moduł odtwarza `parse_known_args`, `error`, `print_help`
-//! i `polecenie_help` z `jarvo/cli.py` (c69cbc2b) oraz daje `wejscie` dla pierwszego etapu programu.
+//! i `polecenie_help` z `jarvo/cli.py` (c69cbc2b).
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::cli::{ArgumentyCli, WynikParsowania, WynikPomocy, Z_RESZTA};
+use jarvo_rdzen::cli::{ArgumentyCli, WynikParsowania, WynikPomocy};
 use jarvo_rdzen::fundament::json::wartosc_cyfry;
 use jarvo_rdzen::system::{py_strip, repr_napisu};
 use jarvo_rdzen::{Blad, Rodzaj};
@@ -21,6 +21,7 @@ pub mod delegowane;
 mod pomoc;
 
 const SUPPRESS: &str = "==SUPPRESS==";
+const MAX_CYFR_INT: usize = 4300;
 
 static OPIS_PARSERA: LazyLock<Result<Value, String>> =
     LazyLock::new(|| serde_json::from_str::<Value>(include_str!("parser.json")).map_err(|e| e.to_string()));
@@ -93,7 +94,10 @@ impl ArgumentyCli for Argumenty {
 
     fn wiersze(&self) -> Option<i64> {
         match self.pola.get("wiersze") {
-            Some(Value::Number(n)) => n.as_i64(),
+            Some(Value::Number(n)) => n
+                .as_i64()
+                .or_else(|| n.as_u64().map(|_| i64::MAX))
+                .or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
             _ => None,
         }
     }
@@ -521,15 +525,21 @@ fn znormalizuj_int(s: &str) -> Option<String> {
 
 fn int_py(s: &str) -> Option<Value> {
     let ascii = znormalizuj_int(s)?;
+    let cyfry = ascii.strip_prefix('-').unwrap_or(&ascii);
+    if cyfry.len() > MAX_CYFR_INT {
+        return None;
+    }
     if let Ok(n) = ascii.parse::<i64>() {
         return Some(Value::Number(n.into()));
     }
     if let Ok(n) = ascii.parse::<u64>() {
         return Some(Value::Number(n.into()));
     }
-    match ascii.parse::<f64>().ok().and_then(serde_json::Number::from_f64) {
-        Some(n) => Some(Value::Number(n)),
-        None => Some(Value::Null),
+    // Python trzyma int dowolnej precyzji; serde_json zna tylko i64/u64, więc poza zakresem nasycamy z zachowaniem znaku.
+    if ascii.starts_with('-') {
+        Some(Value::Number(i64::MIN.into()))
+    } else {
+        Some(Value::Number(u64::MAX.into()))
     }
 }
 
@@ -1225,60 +1235,6 @@ pub fn blad_argumentow(tekst: &str) -> Result<i32, Blad> {
     let p = parser()?;
     wypisz_blad_tekst(&crate::pomoc::blad(p, tekst));
     Ok(2)
-}
-
-/// Pierwszy etap programu: pomoc, `--help`/`-h` i błędy parsera. Zwykłe wykonanie zwraca `None`.
-pub fn wejscie(argv: &[String]) -> Option<i32> {
-    let p = parser().ok()?;
-    if argv.is_empty() || (argv[0].starts_with('-') && !matches!(argv[0].as_str(), "-h" | "--help" | "--wersja")) {
-        return None;
-    }
-    match parsuj_parser(p, argv) {
-        Err(Przerwanie::Wyjscie(kod)) => Some(kod),
-        Err(Przerwanie::Blad(_)) => None,
-        Ok((pola, reszta)) => {
-            let argumenty = Argumenty {
-                pola: Value::Object(pola),
-            };
-            let polecenie = argumenty.polecenie();
-            let dozwolone = polecenie.as_deref().is_some_and(|p| Z_RESZTA.contains(&p));
-            if !reszta.is_empty() && !dozwolone {
-                let tekst = format!("nieznane argumenty: {}", reszta.join(" "));
-                wypisz_blad_tekst(&crate::pomoc::blad(p, &tekst));
-                return Some(2);
-            }
-            if argumenty.wersja() {
-                return None;
-            }
-            if matches!(polecenie.as_deref(), Some("help") | Some("pomoc")) {
-                let temat = argumenty.temat();
-                let temat = temat.as_deref().filter(|t| !t.is_empty());
-                return Some(wykonaj_pomoc(temat));
-            }
-            None
-        }
-    }
-}
-
-fn wykonaj_pomoc(temat: Option<&str>) -> i32 {
-    match pomoc(temat) {
-        Ok(WynikPomocy::Wypisano) => 0,
-        Ok(WynikPomocy::Serwis) => {
-            wypisz_tekst("jarvo serwis: nadzorca bramy i panelu. Jego opcje: jarvo serwis --help\n");
-            0
-        }
-        Ok(WynikPomocy::Nieznane(mut nazwy)) => {
-            nazwy.sort();
-            let temat = temat.unwrap_or("");
-            wypisz_blad_tekst(&format!(
-                "Nie znam polecenia {}. Są: {}.\n",
-                repr_napisu(temat),
-                nazwy.join(", ")
-            ));
-            2
-        }
-        Err(_) => 2,
-    }
 }
 
 fn wypisz_tekst(tekst: &str) {

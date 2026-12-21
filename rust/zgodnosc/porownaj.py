@@ -7,12 +7,15 @@ import hashlib
 import json
 import os
 import random
+import select
+import signal
 import shutil
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -82,16 +85,72 @@ def przygotuj(kat, pliki_wejsciowe):
         p = kat / nazwa
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(dane)
+        if nazwa == 'checkout/.venv/bin/python':
+            p.chmod(0o755)
     for p in kat.rglob('*'):
         os.utime(p, (1797854400, 1797854400))
+
+
+class Proces(subprocess.Popen):
+    """Linux: wait4 przypisuje szczyt RSS do tej jednej próby, nie do całej grupy dzieci."""
+
+    def _try_wait(self, flags):
+        pid, status, statystyki = os.wait4(self.pid, flags)
+        if pid:
+            self.rss_kib = statystyki.ru_maxrss
+        return pid, status
+
+
+def sledz(kat, cmd, env):
+    # Dopiero po kompletnym wierszu zmieniamy log; nie zgadujemy czasu startu procesu.
+    p = kat / 'root/logi/panel.log'
+    with Proces(cmd, cwd=kat, env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proces:
+        dane = bytearray()
+
+        def odbierz(tekst):
+            while tekst not in dane:
+                if not select.select([proces.stdout], [], [], 5)[0]:
+                    raise TimeoutError(f'{cmd}: nie otrzymano {tekst!r}, odebrano {dane!r}')
+                blok = os.read(proces.stdout.fileno(), 4096)
+                if not blok:
+                    raise RuntimeError(f'{cmd}: koniec przed {tekst!r}')
+                dane.extend(blok)
+
+        try:
+            odbierz('żółć gotowe\n'.encode())
+            with p.open('ab') as f:
+                f.write('nowy 1\npół'.encode())
+            odbierz(b'nowy 1\n')
+            p.write_bytes(b'po rotacji\n')
+            odbierz(b'po rotacji\n')
+            proces.send_signal(signal.SIGINT)
+            koniec, bledy = proces.communicate(timeout=5)
+            return proces, bytes(dane) + koniec, bledy
+        finally:
+            if proces.poll() is None:
+                proces.kill()
 
 
 def uruchom(kat, cmd, argv, zegar, kolumny):
     env = dict(PATH=str(kat / 'bin'), HOME=str(kat / 'home'), TMPDIR=str(kat / 'tmp'),
                JARVO_ROOT=str(kat / 'root'), LC_ALL='C.UTF-8', TZ='UTC', LD_PRELOAD=str(zegar),
                COLUMNS=str(kolumny), PYTHONPATH=str(kat / 'obcy'))
-    r = subprocess.run([*cmd, *argv], cwd=kat, env=env, input=b'', capture_output=True, timeout=30)
-    return dict(kod=r.returncode, stdout=r.stdout, stderr=r.stderr, pliki=pliki(kat))
+    if argv[:2] == ['komputer', 'on']:
+        env['JARVO_CHROME_PROBA'] = str(kat / 'nie-ma')
+    start = time.perf_counter_ns()
+    if argv[:1] == ['logs'] and '-f' in argv:
+        r, stdout, stderr = sledz(kat, [*cmd, *argv], env)
+    else:
+        with Proces([*cmd, *argv], cwd=kat, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE) as r:
+            try:
+                stdout, stderr = r.communicate(input=b'', timeout=30)
+            except subprocess.TimeoutExpired:
+                r.kill()
+                raise
+    czas_us = (time.perf_counter_ns() - start) // 1000
+    return dict(kod=r.returncode, stdout=stdout, stderr=stderr, pliki=pliki(kat)), (czas_us, r.rss_kib)
 
 
 def roznice(a, b):
@@ -113,7 +172,7 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
     # Dwa niezależne drzewa podstawiane pod tę samą ścieżkę. Żadnej normalizacji ścieżek w wynikach.
     with tempfile.TemporaryDirectory(dir=baza) as tmp:
         d = Path(tmp)
-        przygotuj(d / 'python', dane)
+        przygotuj(d / 'python', dane(d / 'proba') if callable(dane) else dane)
         shutil.copytree(baza / 'app', d / 'python' / 'app', symlinks=True)
         shutil.copytree(d / 'python', d / 'rust', symlinks=True)
         wyniki = []
@@ -121,9 +180,10 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
             (d / nazwa).rename(d / 'proba')
             wyniki.append(uruchom(d / 'proba', cmd, argv, zegar, kolumny))
             (d / 'proba').rename(d / nazwa)
-        if b'Traceback (most recent call last)' in wyniki[0]['stderr']:
-            raise RuntimeError(wyniki[0]['stderr'].decode(errors='replace'))
-        return list(roznice(*wyniki))
+        (oryginal, pomiar_py), (rust, pomiar_rs) = wyniki
+        if b'Traceback (most recent call last)' in oryginal['stderr']:
+            raise RuntimeError(oryginal['stderr'].decode(errors='replace'))
+        return list(roznice(oryginal, rust)), pomiar_py, pomiar_rs
 
 
 def main():
@@ -131,7 +191,9 @@ def main():
     ap.add_argument('archiwum', type=Path)
     ap.add_argument('binarka', type=Path)
     ap.add_argument('--ziarno', type=int, default=20261221)
+    ap.add_argument('--grupa', choices=('poczatek', 'odczyt', 'serwis', 'program', 'wszystkie'), default='wszystkie')
     ap.add_argument('--kolumny', type=int, default=80)
+    ap.add_argument('--pomiar', action='store_true', help='wypisz czasy w µs i szczyt RSS w KiB przed i po')
     args = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         baza = Path(tmp)
@@ -141,13 +203,29 @@ def main():
         (app / 'bin').mkdir()
         program = app / 'bin' / 'jarvo'
         program.symlink_to(args.binarka.resolve(strict=True))
-        polecenia = {'python': [sys.executable, '-I', '-B', '-X', 'utf8', 'app/jarvo/start.py'],
+        polecenia = {'python': [sys.executable, '-I', '-B', '-u', '-X', 'utf8', 'app/jarvo/start.py'],
                      'rust': ['./app/bin/jarvo']}
         zegar = baza / 'zegar.so'
         subprocess.run(['cc', '-shared', '-fPIC', '-o', zegar, Path(__file__).with_name('zegar.c')], check=True)
+
+        def przypadki():
+            if args.grupa in ('poczatek', 'wszystkie'):
+                yield from poczatek(random.Random(args.ziarno))
+            if args.grupa in ('odczyt', 'wszystkie'):
+                import odczyt
+                yield from odczyt.przypadki(app, random.Random(args.ziarno))
+            if args.grupa in ('serwis', 'wszystkie'):
+                import serwis
+                yield from serwis.przypadki()
+            if args.grupa in ('program', 'wszystkie'):
+                import program as pozostale
+                yield from pozostale.przypadki()
+
         rozne = 0
-        for i, (argv, dane) in enumerate(poczatek(random.Random(args.ziarno)), 1):
-            diff = porownaj(baza, polecenia, argv, dane, zegar, args.kolumny)
+        for i, (argv, dane) in enumerate(przypadki(), 1):
+            diff, py, rs = porownaj(baza, polecenia, argv, dane, zegar, args.kolumny)
+            if args.pomiar:
+                print('pomiar', i, *py, *rs, json.dumps(argv, ensure_ascii=False), sep='\t')
             if diff:
                 rozne += 1
                 print(i, json.dumps(argv, ensure_ascii=False), *diff, sep='\n')

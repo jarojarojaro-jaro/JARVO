@@ -7,6 +7,11 @@
 
 static const time_t chwila = 1797854400;
 
+/* Znacznik zatrzymanego serwisu zapisuje PID. W próbie nigdy nie jest to żywy proces. */
+pid_t getpid(void) {
+    return 42000000;
+}
+
 time_t time(time_t *t) {
     if (t) *t = chwila;
     return chwila;

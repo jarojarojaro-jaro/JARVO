@@ -1,0 +1,20 @@
+[package]
+name = "jarvo-kanal"
+description = "Kanał nadzorcy Jarva: klient, słuchacz i transport multiprocessing.connection na gniazdach AF_UNIX i potokach Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-rdzen.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Cryptography"] }
+
+[lints]
+workspace = true

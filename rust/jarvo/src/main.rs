@@ -1,9 +1,13 @@
-//! Polecenie `jarvo` w Ruście. Część 2: `jarvo version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na
-//! początku jak w launcherze instalacji spod JARVO_ROOT), z tym samym wynikiem co
-//! `python -I -X utf8 jarvo/start.py version` dla tego samego układu katalogów, oraz pomoc, błędy parsera i aliasy
-//! z `jarvo_argumenty` (w tym pomoc `serwis` i `komputer` z `delegowane`). Reszta poleceń zostaje w Pythonie.
+//! Polecenie `jarvo` w Ruście. `version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na początku) ma szybką
+//! ścieżkę z tym samym wynikiem co `polecenie_wersja` z cli.py; reszta idzie wprost przez `jarvo_rdzen::cli::main`
+//! z natywnymi `ot` i `zaplecze`, bez Pythona.
 
+mod ot;
 mod wersja;
+mod wykonaj;
+mod zaplecze;
+
+pub(crate) use wykonaj::wykonaj;
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -69,6 +73,18 @@ fn katalog_kodu() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// Pełne wejście `jarvo`: `cli::main` z natywnym otoczeniem, zapleczem i adapterami modułów.
+fn pelne() -> ExitCode {
+    let app = katalog_kodu();
+    let z = zaplecze::Zaplecze { app: app.clone() };
+    let otoczenie = ot::Otoczenie::nowe(app.clone(), wykonaj::ModulyNatywne::nowe(app));
+    match jarvo_rdzen::cli::main(None, true, &otoczenie, &z) {
+        Ok(jarvo_rdzen::cli::WynikMain::Kod(kod)) => ExitCode::from(kod as u8),
+        Ok(jarvo_rdzen::cli::WynikMain::Ponow) => ExitCode::FAILURE,
+        Err(blad) => awaria(&Awaria::z_bledu(&blad)),
+    }
+}
+
 /// `cli._uklad` dla `version`: przy korzeniu z polskimi znakami, którego jeszcze nie ma (Windows), układ z samego
 /// korzenia bez tworzenia czegokolwiek.
 fn uklad(env: &impl Otoczenie) -> Result<Uklad, Blad> {
@@ -114,20 +130,18 @@ fn awaria(a: &Awaria) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let argumenty: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let mut wejscie = std::env::args_os();
+    let argv0 = wejscie.next().unwrap_or_default();
+    let argumenty: Vec<OsString> = wejscie.collect();
+    if let Some(nazwa) = jarvo_bin_floty::nazwa_z_argv0(&argv0) {
+        return match jarvo_bin_floty::uruchom(nazwa, &argumenty) {
+            Ok(kod) => ExitCode::from(kod as u8),
+            Err(blad) => awaria(&Awaria::z_bledu(&blad)),
+        };
+    }
     let (korzen, reszta) = zdejmij_korzen(&argumenty);
     if !matches!(reszta, [p] if p == "version" || p == "wersja" || p == "--wersja") {
-        let argv: Vec<String> = reszta.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        if let Some(kod) = jarvo_argumenty::delegowane::pomoc(&argv) {
-            return ExitCode::from(kod as u8);
-        }
-        if let Some(kod) = jarvo_argumenty::wejscie(&argv) {
-            return ExitCode::from(kod as u8);
-        }
-        eprintln!(
-            "jarvo: ta binarka obsługuje `version` (też `wersja`, `--wersja`) i pomoc (`help`, `pomoc`, `--help`, `-h`, `serwis --help`, `komputer [podpolecenie] --help`); reszta: python -m jarvo"
-        );
-        return ExitCode::from(2);
+        return pelne();
     }
     let korzen = korzen
         .filter(|k| !k.is_empty())

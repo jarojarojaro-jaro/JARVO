@@ -1,0 +1,16 @@
+[package]
+name = "jarvo-dodatki"
+description = "Natywny adapter polecenia `jarvo dodatki` (jarvo-rdzen dodatki) bez PyO3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-instalacja = { path = "../jarvo-instalacja" }
+jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-rdzen.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

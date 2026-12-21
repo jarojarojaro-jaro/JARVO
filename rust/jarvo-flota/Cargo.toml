@@ -1,0 +1,22 @@
+[package]
+name = "jarvo-flota"
+description = "Natywne adaptery floty i instalacji Hermesa (jarvo-rdzen flota i hermes) bez PyO3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-branding = { path = "../jarvo-branding" }
+jarvo-build = { path = "../jarvo-build" }
+jarvo-install-fleet = { path = "../jarvo-install-fleet" }
+jarvo-rdzen.workspace = true
+jarvo-telefon = { path = "../jarvo-telefon" }
+serde_json.workspace = true
+ureq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Cryptography"] }
+
+[lints]
+workspace = true

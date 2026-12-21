@@ -1,14 +1,20 @@
 # Jarvo w Ruście
 
-Warstwa Jarva przechodzi do Rusta moduł po module: moduł Pythona przenosimy w całości, a jego plik `.py` zostaje
-samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane i wyjątki). Testy pytest są wyrocznią.
+Program `jarvo` korzysta bezpośrednio z rdzenia i natywnych adapterów. Nie ładuje `jarvo-py`.
+Hermes nadal jest osobnym procesem ze swoim środowiskiem. Pakiet Pythona pozostaje dostępny podczas migracji.
+Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami wyjścia i zmianami plików.
 
 | skrzynia | co |
 |---|---|
 | [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo-argumenty`](jarvo-argumenty) | parser opcji i polska pomoc z definicji poleceń, bez interpretera |
-| [`jarvo`](jarvo) | binarka polecenia `jarvo`: wersja, pomoc i sprawdzanie argumentów |
+| [`jarvo`](jarvo) | binarka CLI: wersja i pomoc, diagnoza i logi, serwis, instalacja, flota, sesje i urządzenia |
+| [`jarvo-kanal`](jarvo-kanal), [`jarvo-nadzorca`](jarvo-nadzorca), [`jarvo-siec`](jarvo-siec) | kanał sterowania, procesy usług i panel w sieci |
+| [`jarvo-stan`](jarvo-stan), [`jarvo-os`](jarvo-os), [`jarvo-wiedza-cli`](jarvo-wiedza-cli), [`jarvo-skarbiec`](jarvo-skarbiec) | raporty, oś floty, skarbiec i rutyny |
+| [`jarvo-instalacja`](jarvo-instalacja), [`jarvo-aktualizacja`](jarvo-aktualizacja), [`jarvo-odinstalowanie`](jarvo-odinstalowanie), [`jarvo-dodatki`](jarvo-dodatki) | instalacja i utrzymanie programu |
+| [`jarvo-flota`](jarvo-flota), [`jarvo-build`](jarvo-build), [`jarvo-install-fleet`](jarvo-install-fleet), [`jarvo-branding`](jarvo-branding), [`jarvo-bin-floty`](jarvo-bin-floty) | przygotowanie floty, panelu i poleceń narzędziowych |
+| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer`](jarvo-komputer) | agenci, silniki sesji, modele lokalne, telefon i Komputer |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -75,6 +81,12 @@ z korzenia repo `rust/zgodnosc/archiwum.sh /tmp/oryginal.tar.gz`, następnie
 Każdy przypadek używa dwóch osobnych kopii pod tą samą ścieżką. Porównanie sprawdza kod wyjścia,
 oba strumienie bajt po bajcie, treść plików, dowiązania i uprawnienia. Szerokość terminala ustawia `--kolumny`,
 a losowanie powtarza się po podaniu tego samego `--ziarno`.
+Pojedynczy zakres wybiera `--grupa poczatek`, `odczyt`, `serwis` lub `program`. Próba samej binarki bez
+kodu Pythona i bez interpretera w PATH: `bash rust/zgodnosc/czysta.sh rust/target/release/jarvo vendor/natywne.lock.json`.
+Opcja `--pomiar` w porównaniu dodaje numer próby, czas w µs i szczyt RSS w KiB (Python, potem Rust) oraz argumenty.
+To próba na pustym korzeniu, nie instalacja Hermesa ani modeli. `doctor` binarki diagnozuje środowisko Hermesa
+i wbudowany SQLite, dlatego jego raport może różnić się od raportu interpretera uruchamiającego starszy CLI.
+Te różnice również liczą się w porównaniu.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.

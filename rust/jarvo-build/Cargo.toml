@@ -1,0 +1,18 @@
+[package]
+name = "jarvo-build"
+description = "Natywny build dystrybucji floty Jarva (scripts/build.py) bez Pythona"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+flate2.workspace = true
+jarvo-rdzen.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true
