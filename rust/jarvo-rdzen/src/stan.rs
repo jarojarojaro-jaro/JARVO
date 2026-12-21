@@ -315,6 +315,7 @@ fn dni_cywilne(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
+#[cfg(not(any(unix, windows)))]
 fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
     let z = dni + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 }.div_euclid(146_097);
