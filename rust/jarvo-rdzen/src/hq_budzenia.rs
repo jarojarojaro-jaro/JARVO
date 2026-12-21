@@ -43,15 +43,31 @@ static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap()
 
 pub const STATUSY: [(&str, (&str, &str), &str); 9] = [
     ("completed", ("zakończona", "ok"), "completed"),
-    ("gave up (retries exhausted)", ("porzucona po próbach", "blad"), "gave up after retries"),
+    (
+        "gave up (retries exhausted)",
+        ("porzucona po próbach", "blad"),
+        "gave up after retries",
+    ),
     (
         "crashed (worker exited); dispatcher will retry",
         ("pracownik padł, ponowi", "ostrzezenie"),
         "worker crashed, will retry",
     ),
-    ("timed out; dispatcher will retry", ("przekroczony czas, ponowi", "ostrzezenie"), "timed out, will retry"),
-    ("blocked; needs attention", ("zablokowana, wymaga uwagi", "ostrzezenie"), "blocked, needs attention"),
-    ("handed off for review; the implementation is done", ("oddana do oceny", "info"), "handed off for review"),
+    (
+        "timed out; dispatcher will retry",
+        ("przekroczony czas, ponowi", "ostrzezenie"),
+        "timed out, will retry",
+    ),
+    (
+        "blocked; needs attention",
+        ("zablokowana, wymaga uwagi", "ostrzezenie"),
+        "blocked, needs attention",
+    ),
+    (
+        "handed off for review; the implementation is done",
+        ("oddana do oceny", "info"),
+        "handed off for review",
+    ),
     (
         "review requested changes (BLOCK); implementation is not approved",
         ("ocena: do poprawy", "ostrzezenie"),
