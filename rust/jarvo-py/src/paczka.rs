@@ -29,7 +29,7 @@ pub(crate) fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     }
 }
 
-fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Value>> {
+pub(crate) fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<serde_json::Value>> {
     let mut wynik = Vec::new();
     for element in obj.try_iter()? {
         wynik.push(wartosc_py(&element?)?);

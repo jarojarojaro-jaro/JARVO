@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
-use crate::paczka::{PyObiekt, tekst_py};
+use crate::paczka::{PyObiekt, lista_wartosci, tekst_py};
 use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
