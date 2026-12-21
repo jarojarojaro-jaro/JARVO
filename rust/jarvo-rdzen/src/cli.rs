@@ -3115,3 +3115,2347 @@ pub fn main(
         }
     }
 }
+
+#[cfg(test)]
+mod testy {
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use serde_json::{Map, Value, json};
+
+    use super::*;
+    use crate::testowe::Katalog;
+
+    #[derive(Debug, Clone)]
+    struct ArgumentyTestowe {
+        polecenie: Option<String>,
+        wersja: bool,
+        bez_autostartu: bool,
+        web_lokalnie: bool,
+        bez_startu: bool,
+        bez_path: bool,
+        json: bool,
+        bez_przegladarki: bool,
+        tryb: String,
+        profil: String,
+        usluga: Option<String>,
+        sledz: bool,
+        wiersze: Option<i64>,
+        akcja: Option<String>,
+        temat: Option<String>,
+    }
+
+    impl Default for ArgumentyTestowe {
+        fn default() -> Self {
+            Self {
+                polecenie: None,
+                wersja: false,
+                bez_autostartu: false,
+                web_lokalnie: false,
+                bez_startu: false,
+                bez_path: false,
+                json: false,
+                bez_przegladarki: false,
+                tryb: "auto".to_owned(),
+                profil: "jarvo".to_owned(),
+                usluga: None,
+                sledz: false,
+                wiersze: None,
+                akcja: None,
+                temat: None,
+            }
+        }
+    }
+
+    impl ArgumentyCli for ArgumentyTestowe {
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+        fn polecenie(&self) -> Option<String> {
+            self.polecenie.clone()
+        }
+        fn wersja(&self) -> bool {
+            self.wersja
+        }
+        fn bez_autostartu(&self) -> bool {
+            self.bez_autostartu
+        }
+        fn web_lokalnie(&self) -> bool {
+            self.web_lokalnie
+        }
+        fn bez_startu(&self) -> bool {
+            self.bez_startu
+        }
+        fn bez_path(&self) -> bool {
+            self.bez_path
+        }
+        fn json(&self) -> bool {
+            self.json
+        }
+        fn bez_przegladarki(&self) -> bool {
+            self.bez_przegladarki
+        }
+        fn tryb(&self) -> String {
+            self.tryb.clone()
+        }
+        fn profil(&self) -> String {
+            self.profil.clone()
+        }
+        fn usluga(&self) -> Option<String> {
+            self.usluga.clone()
+        }
+        fn sledz(&self) -> bool {
+            self.sledz
+        }
+        fn wiersze(&self) -> Option<i64> {
+            self.wiersze
+        }
+        fn akcja(&self) -> Option<String> {
+            self.akcja.clone()
+        }
+        fn temat(&self) -> Option<String> {
+            self.temat.clone()
+        }
+    }
+
+    struct Mock {
+        out: RefCell<Vec<String>>,
+        err: RefCell<Vec<String>>,
+        env: RefCell<Value>,
+        os_env: RefCell<Vec<(String, String)>>,
+        argv_procesu: RefCell<Vec<String>>,
+        parsowanie: RefCell<Option<WynikParsowania>>,
+        parsuj_argv: RefCell<Option<Vec<String>>>,
+        blad_argumentow_kod: Cell<i32>,
+        blad_argumentow_tekst: RefCell<Option<String>>,
+        polecenia: RefCell<Vec<String>>,
+        pomoc: RefCell<Vec<Option<String>>>,
+        uruchom_funkcje: RefCell<Option<WynikFunkcji>>,
+        uruchom_reszta: RefCell<Option<Vec<String>>>,
+        ustawienia: RefCell<Vec<(String, String)>>,
+        uruchom_argv: RefCell<Option<Uruchomienie>>,
+        json_dumps: RefCell<Option<String>>,
+        brak_konsoli: Cell<bool>,
+        log_zalozony: RefCell<Option<(PathBuf, Vec<String>)>>,
+        getcwd: RefCell<String>,
+        tempdir: RefCell<PathBuf>,
+        strftime: RefCell<String>,
+        log_startu: RefCell<String>,
+        odswiez_path_ps: RefCell<String>,
+        sys_wersja: Cell<(i64, i64, i64)>,
+        sys_exe: RefCell<String>,
+        sqlite_wersja: RefCell<String>,
+        sqlite_info: Cell<(i64, i64, i64)>,
+        fts5: Cell<bool>,
+        katalog_aplikacji: RefCell<PathBuf>,
+        wersja_aplikacji: RefCell<String>,
+        python_jarva: RefCell<PathBuf>,
+        head_gita: RefCell<Option<String>>,
+        katalog_aliasow: RefCell<Option<PathBuf>>,
+        czytaj_env: RefCell<Value>,
+        klucz_api_dobry: Cell<bool>,
+        port_api: Cell<i64>,
+        port_panelu: Cell<i64>,
+        adres_panelu: RefCell<String>,
+        zajete_porty: RefCell<HashSet<i64>>,
+        sprawdz_miejsce: RefCell<Value>,
+        zatrzymanie: RefCell<Option<Value>>,
+        rada_autostartu: RefCell<String>,
+        dodatki_stan: RefCell<Value>,
+        dodatki_opis: RefCell<String>,
+        dodatki_sprawdzenie: RefCell<Value>,
+        panel_siec_opis: RefCell<Option<String>>,
+        bin_floty_sprawdz: RefCell<Value>,
+        bin_floty_na_zywo: RefCell<Vec<String>>,
+        zgody_sprawdzenie: RefCell<Value>,
+        zgody_ladowania: RefCell<Value>,
+        sigint_ignorowany: Cell<bool>,
+        sigint_przywrocony: Cell<bool>,
+        popen_kod: Cell<i32>,
+        execvpe_calls: RefCell<Vec<(Vec<String>, Value)>>,
+        czekaj_skrypt: RefCell<VecDeque<Box<dyn FnMut()>>>,
+        czekaj_przerwane: Cell<bool>,
+        instaluj_args: RefCell<Option<(bool, bool, bool, bool)>>,
+        instaluj_kod: Cell<i32>,
+        instaluj_domyslne_kod: Cell<i32>,
+        stan_serwisu: RefCell<(Option<Value>, String)>,
+        stan_panelu: RefCell<(String, String)>,
+        stan_autostartu: RefCell<Value>,
+        zdejmij: RefCell<Option<String>>,
+        oznacz: RefCell<Result<Option<bool>, String>>,
+        zatrzymaj: RefCell<Result<bool, String>>,
+        uruchom_serwis: RefCell<Result<String, String>>,
+        czekaj_na_panel: RefCell<Result<String, String>>,
+        opis_obcego: RefCell<String>,
+        program_bezwzgledny: RefCell<Option<String>>,
+        nadzorca_main: RefCell<Option<WynikModulu<i32>>>,
+        nadzorca_stan: RefCell<Value>,
+        aktualizacja: RefCell<Option<WynikModulu<i32>>>,
+        odinstalowanie: RefCell<Option<WynikModulu<i32>>>,
+        komputer: RefCell<Option<WynikModulu<i32>>>,
+        hermes: RefCell<Option<WynikModulu<Vec<String>>>>,
+        hermes_args: RefCell<Option<(PathBuf, Vec<String>)>>,
+        autostart_wlacz: RefCell<Option<WynikAutostartu>>,
+        autostart_wylacz: RefCell<Option<WynikAutostartu>>,
+        autostart_status: RefCell<Option<WynikModulu<Value>>>,
+        panel_siec_status: RefCell<Value>,
+        panel_siec_sprawdzenia: RefCell<Vec<Value>>,
+        wiedza_sprawdzenia: RefCell<Vec<Value>>,
+        android_sprawdzenia: RefCell<Vec<Value>>,
+        telefon_sprawdzenia: RefCell<Vec<Value>>,
+        otworz_calls: RefCell<Vec<String>>,
+        na_pierwszym_planie: RefCell<Option<i32>>,
+        na_pierwszym_env: RefCell<Option<(Vec<String>, Value)>>,
+        sluchacz: RefCell<Option<(i64, String)>>,
+        zapytaj_http: RefCell<Option<(i64, Value)>>,
+    }
+
+    impl Mock {
+        fn nowy() -> Self {
+            Self {
+                out: RefCell::new(Vec::new()),
+                err: RefCell::new(Vec::new()),
+                env: RefCell::new(json!({})),
+                os_env: RefCell::new(Vec::new()),
+                argv_procesu: RefCell::new(Vec::new()),
+                parsowanie: RefCell::new(None),
+                parsuj_argv: RefCell::new(None),
+                blad_argumentow_kod: Cell::new(2),
+                blad_argumentow_tekst: RefCell::new(None),
+                polecenia: RefCell::new(vec!["help".into(), "status".into(), "serwis".into()]),
+                pomoc: RefCell::new(Vec::new()),
+                uruchom_funkcje: RefCell::new(None),
+                uruchom_reszta: RefCell::new(None),
+                ustawienia: RefCell::new(Vec::new()),
+                uruchom_argv: RefCell::new(None),
+                json_dumps: RefCell::new(None),
+                brak_konsoli: Cell::new(false),
+                log_zalozony: RefCell::new(None),
+                getcwd: RefCell::new("/cwd".to_owned()),
+                tempdir: RefCell::new(PathBuf::from("/tmp")),
+                strftime: RefCell::new("2026-10-25T10:00:00".to_owned()),
+                log_startu: RefCell::new("serwis-start.log".to_owned()),
+                odswiez_path_ps: RefCell::new("odswiez PATH".to_owned()),
+                sys_wersja: Cell::new((3, 13, 0)),
+                sys_exe: RefCell::new("/usr/bin/python3".to_owned()),
+                sqlite_wersja: RefCell::new("3.53.0".to_owned()),
+                sqlite_info: Cell::new((3, 53, 0)),
+                fts5: Cell::new(true),
+                katalog_aplikacji: RefCell::new(PathBuf::from("/app")),
+                wersja_aplikacji: RefCell::new("abc123def456".to_owned()),
+                python_jarva: RefCell::new(PathBuf::from("/usr/bin/python3")),
+                head_gita: RefCell::new(None),
+                katalog_aliasow: RefCell::new(None),
+                czytaj_env: RefCell::new(json!({})),
+                klucz_api_dobry: Cell::new(true),
+                port_api: Cell::new(8642),
+                port_panelu: Cell::new(9119),
+                adres_panelu: RefCell::new("http://127.0.0.1:9119/".to_owned()),
+                zajete_porty: RefCell::new(HashSet::new()),
+                sprawdz_miejsce: RefCell::new(json!({
+                    "nazwa": "wolne miejsce", "stan": "ok", "opis": "ok", "rada": ""
+                })),
+                zatrzymanie: RefCell::new(None),
+                rada_autostartu: RefCell::new("Rada autostartu.".to_owned()),
+                dodatki_stan: RefCell::new(json!({"profil": "pełna", "dodatki": {}})),
+                dodatki_opis: RefCell::new("pełna (wszystkie części instalacji)".to_owned()),
+                dodatki_sprawdzenie: RefCell::new(json!({
+                    "nazwa": "profil instalacji", "stan": "ok", "opis": "", "rada": ""
+                })),
+                panel_siec_opis: RefCell::new(None),
+                bin_floty_sprawdz: RefCell::new(json!({})),
+                bin_floty_na_zywo: RefCell::new(Vec::new()),
+                zgody_sprawdzenie: RefCell::new(json!({
+                    "nazwa": "zgody", "stan": "ok", "opis": "", "rada": ""
+                })),
+                zgody_ladowania: RefCell::new(json!({
+                    "nazwa": "zgody ladowanie", "stan": "ok", "opis": "", "rada": ""
+                })),
+                sigint_ignorowany: Cell::new(false),
+                sigint_przywrocony: Cell::new(false),
+                popen_kod: Cell::new(0),
+                execvpe_calls: RefCell::new(Vec::new()),
+                czekaj_skrypt: RefCell::new(VecDeque::new()),
+                czekaj_przerwane: Cell::new(false),
+                instaluj_args: RefCell::new(None),
+                instaluj_kod: Cell::new(0),
+                instaluj_domyslne_kod: Cell::new(0),
+                stan_serwisu: RefCell::new((None, "Jarvo nie jest zainstalowane w tym katalogu".to_owned())),
+                stan_panelu: RefCell::new(("brak".to_owned(), "brak odpowiedzi".to_owned())),
+                stan_autostartu: RefCell::new(json!({
+                    "sprawdzony": false, "powod": "brak instalacji"
+                })),
+                zdejmij: RefCell::new(None),
+                oznacz: RefCell::new(Ok(Some(true))),
+                zatrzymaj: RefCell::new(Ok(true)),
+                uruchom_serwis: RefCell::new(Ok("w tle (PID 1)".to_owned())),
+                czekaj_na_panel: RefCell::new(Ok("http://127.0.0.1:9119/".to_owned())),
+                opis_obcego: RefCell::new("port trzyma inny program".to_owned()),
+                program_bezwzgledny: RefCell::new(None),
+                nadzorca_main: RefCell::new(None),
+                nadzorca_stan: RefCell::new(json!({})),
+                aktualizacja: RefCell::new(None),
+                odinstalowanie: RefCell::new(None),
+                komputer: RefCell::new(None),
+                hermes: RefCell::new(None),
+                hermes_args: RefCell::new(None),
+                autostart_wlacz: RefCell::new(None),
+                autostart_wylacz: RefCell::new(None),
+                autostart_status: RefCell::new(None),
+                panel_siec_status: RefCell::new(Value::Null),
+                panel_siec_sprawdzenia: RefCell::new(Vec::new()),
+                wiedza_sprawdzenia: RefCell::new(Vec::new()),
+                android_sprawdzenia: RefCell::new(Vec::new()),
+                telefon_sprawdzenia: RefCell::new(Vec::new()),
+                otworz_calls: RefCell::new(Vec::new()),
+                na_pierwszym_planie: RefCell::new(None),
+                na_pierwszym_env: RefCell::new(None),
+                sluchacz: RefCell::new(None),
+                zapytaj_http: RefCell::new(None),
+            }
+        }
+
+        fn out_tekst(&self) -> String {
+            self.out.borrow().join("\n")
+        }
+
+        fn err_tekst(&self) -> String {
+            self.err.borrow().join("\n")
+        }
+    }
+
+    impl OtoczenieCli for Mock {
+        fn jako_any(&self) -> &dyn Any {
+            self
+        }
+        fn env(&self) -> Result<Value, Blad> {
+            Ok(self.env.borrow().clone())
+        }
+        fn env_get(&self, klucz: &str) -> Result<Option<Value>, Blad> {
+            match &*self.env.borrow() {
+                Value::Object(mapa) => Ok(mapa.get(klucz).filter(|v| !matches!(v, Value::Null)).cloned()),
+                inne => Err(Blad::komunikat(
+                    Rodzaj::BrakAtrybutu,
+                    format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
+                )),
+            }
+        }
+        fn env_ustaw(&self, klucz: &str, wartosc: &str) -> Result<(), Blad> {
+            let Value::Object(mapa) = &mut *self.env.borrow_mut() else {
+                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "env nie jest słownikiem"));
+            };
+            mapa.insert(klucz.to_owned(), Value::String(wartosc.to_owned()));
+            Ok(())
+        }
+        fn czekaj(&self, _sekundy: f64) -> Result<(), Przerwanie> {
+            if self.czekaj_przerwane.get() {
+                return Err(Przerwanie::Przerwane);
+            }
+            if let Some(mut f) = self.czekaj_skrypt.borrow_mut().pop_front() {
+                f();
+            }
+            Ok(())
+        }
+        fn sluchacz(&self, _port: i64) -> Result<Option<(i64, String)>, Blad> {
+            Ok(self.sluchacz.borrow().clone())
+        }
+        fn zapytaj_http(&self, _url: &str, _czas: f64) -> Result<Option<(i64, Value)>, Blad> {
+            Ok(self.zapytaj_http.borrow().clone())
+        }
+        fn otworz(&self, adres: &str) -> Result<(), Blad> {
+            self.otworz_calls.borrow_mut().push(adres.to_owned());
+            Ok(())
+        }
+        fn na_pierwszym_planie(&self, argv: &[String], env: &Value) -> Result<Option<i32>, Blad> {
+            *self.na_pierwszym_env.borrow_mut() = Some((argv.to_vec(), env.clone()));
+            Ok(*self.na_pierwszym_planie.borrow())
+        }
+        fn instaluj(
+            &self,
+            _u: &Uklad,
+            autostart: bool,
+            web_lokalnie: bool,
+            start: bool,
+            bez_path: bool,
+        ) -> Result<i32, Blad> {
+            *self.instaluj_args.borrow_mut() = Some((autostart, web_lokalnie, start, bez_path));
+            Ok(self.instaluj_kod.get())
+        }
+        fn instaluj_domyslne(&self, _u: &Uklad) -> Result<i32, Blad> {
+            Ok(self.instaluj_domyslne_kod.get())
+        }
+        fn stan_serwisu(&self, _u: &Uklad) -> Result<(Option<Value>, String), Blad> {
+            Ok(self.stan_serwisu.borrow().clone())
+        }
+        fn stan_panelu(&self, _u: &Uklad) -> Result<(String, String), Blad> {
+            Ok(self.stan_panelu.borrow().clone())
+        }
+        fn stan_autostartu(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.stan_autostartu.borrow().clone())
+        }
+        fn zdejmij_zatrzymanie(&self, _u: &Uklad) -> Result<(), BladInstalatora> {
+            match &*self.zdejmij.borrow() {
+                Some(e) => Err(BladInstalatora::Instalacji(e.clone())),
+                None => Ok(()),
+            }
+        }
+        fn oznacz_zatrzymanie(&self, _u: &Uklad, _powod: &str) -> Result<Option<bool>, BladInstalatora> {
+            match &*self.oznacz.borrow() {
+                Ok(v) => Ok(*v),
+                Err(e) => Err(BladInstalatora::Instalacji(e.clone())),
+            }
+        }
+        fn zatrzymaj_serwis(&self, _u: &Uklad, _powod: &str) -> Result<bool, BladInstalatora> {
+            match &*self.zatrzymaj.borrow() {
+                Ok(v) => Ok(*v),
+                Err(e) => Err(BladInstalatora::Instalacji(e.clone())),
+            }
+        }
+        fn uruchom_serwis(&self, _u: &Uklad) -> Result<String, BladInstalatora> {
+            match &*self.uruchom_serwis.borrow() {
+                Ok(v) => Ok(v.clone()),
+                Err(e) => Err(BladInstalatora::Instalacji(e.clone())),
+            }
+        }
+        fn czekaj_na_panel(&self, _u: &Uklad) -> Result<String, BladInstalatora> {
+            match &*self.czekaj_na_panel.borrow() {
+                Ok(v) => Ok(v.clone()),
+                Err(e) => Err(BladInstalatora::Instalacji(e.clone())),
+            }
+        }
+        fn opis_obcego_portu(&self, _port: i64, _opis: &str) -> Result<String, Blad> {
+            Ok(self.opis_obcego.borrow().clone())
+        }
+        fn program_bezwzgledny(&self, _nazwa: &str) -> Result<Option<String>, Blad> {
+            Ok(self.program_bezwzgledny.borrow().clone())
+        }
+        fn nadzorca_main(&self, _reszta: &[String]) -> Result<WynikModulu<i32>, Blad> {
+            Ok(self.nadzorca_main.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        }
+        fn nadzorca_stan_z_pliku(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.nadzorca_stan.borrow().clone())
+        }
+        fn aktualizacja_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+            Ok(self.aktualizacja.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        }
+        fn odinstalowanie_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+            Ok(self.odinstalowanie.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        }
+        fn komputer_main(&self, _reszta: &[String], _u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
+            Ok(self.komputer.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        }
+        fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad> {
+            *self.hermes_args.borrow_mut() = Some((checkout.to_path_buf(), argumenty.to_vec()));
+            Ok(self.hermes.borrow().clone().unwrap_or(WynikModulu::Wynik(Vec::new())))
+        }
+        fn autostart_wlacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
+            Ok(self.autostart_wlacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
+        }
+        fn autostart_wylacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
+            Ok(self.autostart_wylacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
+        }
+        fn autostart_status(&self, _u: &Uklad) -> Result<WynikModulu<Value>, Blad> {
+            Ok(self
+                .autostart_status
+                .borrow()
+                .clone()
+                .unwrap_or(WynikModulu::Wynik(json!({}))))
+        }
+        fn panel_siec_do_statusu(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.panel_siec_status.borrow().clone())
+        }
+        fn panel_siec_sprawdzenia(&self, _u: &Uklad) -> Result<Vec<Value>, Blad> {
+            Ok(self.panel_siec_sprawdzenia.borrow().clone())
+        }
+        fn wiedza_cli_sprawdzenia(&self, _u: &Uklad) -> Result<Vec<Value>, Blad> {
+            Ok(self.wiedza_sprawdzenia.borrow().clone())
+        }
+        fn android_sprawdzenia(&self, _u: &Uklad) -> Result<Vec<Value>, Blad> {
+            Ok(self.android_sprawdzenia.borrow().clone())
+        }
+        fn telefon_sprawdzenia(&self, _u: &Uklad) -> Result<Vec<Value>, Blad> {
+            Ok(self.telefon_sprawdzenia.borrow().clone())
+        }
+    }
+
+    impl Zaplecze for Mock {
+        fn wypisz(&self, tekst: &str) -> Result<(), Blad> {
+            self.out.borrow_mut().push(tekst.to_owned());
+            Ok(())
+        }
+        fn wypisz_flush(&self, tekst: &str) -> Result<(), Blad> {
+            self.wypisz(tekst)
+        }
+        fn wypisz_blad(&self, tekst: &str) -> Result<(), Blad> {
+            self.err.borrow_mut().push(tekst.to_owned());
+            Ok(())
+        }
+        fn flush_wyjscia(&self) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn bezpieczne_wyjscie(&self) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn argv_procesu(&self) -> Result<Vec<String>, Blad> {
+            Ok(self.argv_procesu.borrow().clone())
+        }
+        fn brak_konsoli(&self) -> Result<bool, Blad> {
+            Ok(self.brak_konsoli.get())
+        }
+        fn zaloz_log_bez_konsoli(&self, sciezka: &Path, argv: &[String]) -> Result<(), Blad> {
+            *self.log_zalozony.borrow_mut() = Some((sciezka.to_path_buf(), argv.to_vec()));
+            Ok(())
+        }
+        fn getcwd(&self) -> Result<String, Blad> {
+            Ok(self.getcwd.borrow().clone())
+        }
+        fn ustaw_os_env(&self, nazwa: &str, wartosc: &str) -> Result<(), Blad> {
+            self.os_env.borrow_mut().push((nazwa.to_owned(), wartosc.to_owned()));
+            Ok(())
+        }
+        fn tempdir(&self) -> Result<PathBuf, Blad> {
+            Ok(self.tempdir.borrow().clone())
+        }
+        fn strftime(&self, _format: &str) -> Result<String, Blad> {
+            Ok(self.strftime.borrow().clone())
+        }
+        fn log_startu(&self) -> Result<String, Blad> {
+            Ok(self.log_startu.borrow().clone())
+        }
+        fn odswiez_path_ps(&self) -> Result<String, Blad> {
+            Ok(self.odswiez_path_ps.borrow().clone())
+        }
+        fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad> {
+            Ok(self.sys_wersja.get())
+        }
+        fn sys_executable(&self) -> Result<String, Blad> {
+            Ok(self.sys_exe.borrow().clone())
+        }
+        fn sqlite_wersja(&self) -> Result<String, Blad> {
+            Ok(self.sqlite_wersja.borrow().clone())
+        }
+        fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad> {
+            Ok(self.sqlite_info.get())
+        }
+        fn fts5_ok(&self) -> Result<bool, Blad> {
+            Ok(self.fts5.get())
+        }
+        fn uruchom_argv(&self, _argv: &[String]) -> Result<Uruchomienie, Blad> {
+            Ok(self
+                .uruchom_argv
+                .borrow()
+                .clone()
+                .unwrap_or(Uruchomienie::Stdout(String::new())))
+        }
+        fn parsuj(&self, argv: &[String]) -> Result<WynikParsowania, Blad> {
+            *self.parsuj_argv.borrow_mut() = Some(argv.to_vec());
+            Ok(self
+                .parsowanie
+                .borrow_mut()
+                .take()
+                .unwrap_or(WynikParsowania::SystemExit(Some(2))))
+        }
+        fn blad_argumentow(&self, tekst: &str) -> Result<i32, Blad> {
+            *self.blad_argumentow_tekst.borrow_mut() = Some(tekst.to_owned());
+            Ok(self.blad_argumentow_kod.get())
+        }
+        fn zbierz_polecenia(&self) -> Result<Vec<String>, Blad> {
+            Ok(self.polecenia.borrow().clone())
+        }
+        fn wypisz_pomoc(&self, temat: Option<&str>) -> Result<(), Blad> {
+            self.pomoc.borrow_mut().push(temat.map(str::to_owned));
+            Ok(())
+        }
+        fn uruchom_funkcje(
+            &self,
+            _a: &dyn ArgumentyCli,
+            _u: &Uklad,
+            reszta: &[String],
+            _ot: &dyn OtoczenieCli,
+        ) -> Result<WynikFunkcji, Blad> {
+            *self.uruchom_reszta.borrow_mut() = Some(reszta.to_vec());
+            Ok(self.uruchom_funkcje.borrow_mut().take().unwrap_or(WynikFunkcji::Kod(0)))
+        }
+        fn json_dumps_pretty(&self, v: &Value) -> Result<String, Blad> {
+            if let Some(s) = &*self.json_dumps.borrow() {
+                return Ok(s.clone());
+            }
+            serde_json::to_string_pretty(v).map_err(|e| Blad::komunikat(Rodzaj::Nieosiagalne, e.to_string()))
+        }
+        fn ignoruj_sigint(&self) -> Result<(), Blad> {
+            self.sigint_ignorowany.set(true);
+            Ok(())
+        }
+        fn przywroc_sigint(&self) -> Result<(), Blad> {
+            self.sigint_przywrocony.set(true);
+            Ok(())
+        }
+        fn popen_wait(&self, _argv: &[String], _env: &Value) -> Result<i32, Blad> {
+            Ok(self.popen_kod.get())
+        }
+        fn execvpe(&self, argv: &[String], env: &Value) -> Result<(), Blad> {
+            self.execvpe_calls.borrow_mut().push((argv.to_vec(), env.clone()));
+            Ok(())
+        }
+        fn katalog_aplikacji(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(self.katalog_aplikacji.borrow().clone())
+        }
+        fn wersja_aplikacji(&self, _app: &Path) -> Result<String, Blad> {
+            Ok(self.wersja_aplikacji.borrow().clone())
+        }
+        fn ustawienia(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
+            Ok(self.ustawienia.borrow().clone())
+        }
+        fn python_jarva(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(self.python_jarva.borrow().clone())
+        }
+        fn head_gita(&self, _katalog: &Path) -> Result<Option<String>, Blad> {
+            Ok(self.head_gita.borrow().clone())
+        }
+        fn katalog_aliasow(&self, _env: &Value) -> Result<Option<PathBuf>, Blad> {
+            Ok(self.katalog_aliasow.borrow().clone())
+        }
+        fn czytaj_env(&self, _plik: &Path) -> Result<Value, Blad> {
+            Ok(self.czytaj_env.borrow().clone())
+        }
+        fn klucz_api_dobry(&self, _klucz: &Value) -> Result<bool, Blad> {
+            Ok(self.klucz_api_dobry.get())
+        }
+        fn port_api(&self, _u: &Uklad, _env: &Value) -> Result<i64, Blad> {
+            Ok(self.port_api.get())
+        }
+        fn port_panelu(&self, _env: &Value) -> Result<i64, Blad> {
+            Ok(self.port_panelu.get())
+        }
+        fn adres_panelu(&self, _env: &Value) -> Result<String, Blad> {
+            Ok(self.adres_panelu.borrow().clone())
+        }
+        fn port_zajety(&self, port: i64) -> Result<bool, Blad> {
+            Ok(self.zajete_porty.borrow().contains(&port))
+        }
+        fn sprawdz_miejsce(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.sprawdz_miejsce.borrow().clone())
+        }
+        fn zatrzymanie(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
+            Ok(self.zatrzymanie.borrow().clone())
+        }
+        fn rada_autostartu(&self, _start: bool) -> Result<String, Blad> {
+            Ok(self.rada_autostartu.borrow().clone())
+        }
+        fn dodatki_stan(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.dodatki_stan.borrow().clone())
+        }
+        fn dodatki_opis(&self, _profil: &Value) -> Result<String, Blad> {
+            Ok(self.dodatki_opis.borrow().clone())
+        }
+        fn dodatki_sprawdzenie(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.dodatki_sprawdzenie.borrow().clone())
+        }
+        fn panel_siec_opis_do_statusu(&self, _r: Option<&Value>) -> Result<Option<String>, Blad> {
+            Ok(self.panel_siec_opis.borrow().clone())
+        }
+        fn bin_floty_sprawdz(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.bin_floty_sprawdz.borrow().clone())
+        }
+        fn bin_floty_na_zywo(&self) -> Result<Vec<String>, Blad> {
+            Ok(self.bin_floty_na_zywo.borrow().clone())
+        }
+        fn zgody_cli_sprawdzenie(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.zgody_sprawdzenie.borrow().clone())
+        }
+        fn zgody_cli_sprawdzenie_ladowania(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.zgody_ladowania.borrow().clone())
+        }
+    }
+
+    fn uklad_test(root: &Path) -> Uklad {
+        Uklad {
+            root: root.to_path_buf(),
+            program: root.join("program"),
+            dane: root.join("dane"),
+            stan: root.join("stan"),
+            logi: root.join("logi"),
+            cache: root.join("cache"),
+            build: root.join("build"),
+        }
+    }
+
+    fn zainstalowany(t: &Katalog, m: &Mock) -> Uklad {
+        let root = t.sciezka().join("j");
+        let u = uklad_test(&root);
+        fs::create_dir_all(&u.program).unwrap();
+        fs::write(
+            u.program.join("current.json"),
+            json!({"app": "/app", "hermes": "/h", "wersja": "abc"}).to_string(),
+        )
+        .unwrap();
+        *m.env.borrow_mut() = json!({"JARVO_ROOT": u.root.to_string_lossy()});
+        u
+    }
+
+    fn repo() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    }
+
+    #[test]
+    fn test_tlumacz_argparse() {
+        assert_eq!(tlumacz_argparse("usage: "), "użycie: ");
+        assert_eq!(tlumacz_argparse("options"), "opcje");
+        assert_eq!(tlumacz_argparse("nieznany tekst"), "nieznany tekst");
+    }
+
+    #[test]
+    fn test_specyfikacja_parsera() {
+        let spec = specyfikacja_parsera();
+        assert_eq!(spec.prog, "jarvo");
+        assert_eq!(spec.argumenty.len(), 2);
+        assert_eq!(spec.argumenty[0].flagi, vec!["--wersja"]);
+        assert_eq!(spec.argumenty[1].metavar, Some("KATALOG"));
+        let nazwy: Vec<&str> = spec
+            .kroki
+            .iter()
+            .filter_map(|k| match k {
+                KrokParsera::Polecenie(p) => Some(p.nazwa),
+                KrokParsera::Modul(_) => None,
+            })
+            .collect();
+        for oczekiwane in [
+            "instaluj",
+            "serwis",
+            "up",
+            "down",
+            "status",
+            "panel",
+            "chat",
+            "logs",
+            "autostart",
+            "komputer",
+            "doctor",
+            "update",
+            "uninstall",
+            "version",
+            "help",
+        ] {
+            assert!(nazwy.contains(&oczekiwane), "{oczekiwane}");
+        }
+        let panel = spec
+            .kroki
+            .iter()
+            .find_map(|k| match k {
+                KrokParsera::Polecenie(p) if p.nazwa == "panel" => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(panel.po_argumentach, vec!["panel_siec"]);
+        let chat = spec
+            .kroki
+            .iter()
+            .find_map(|k| match k {
+                KrokParsera::Polecenie(p) if p.nazwa == "chat" => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert!(chat.bez_skrotow);
+        let tryb = chat.argumenty.iter().find(|a| a.flagi == vec!["--tryb"]).unwrap();
+        assert_eq!(tryb.wybory, Some(TRYBY.to_vec()));
+        assert_eq!(tryb.domyslna, Some(WartoscDomyslna::Napis("auto")));
+        let serwis = spec
+            .kroki
+            .iter()
+            .find_map(|k| match k {
+                KrokParsera::Polecenie(p) if p.nazwa == "serwis" => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert!(serwis.bez_pomocy);
+        let update = spec
+            .kroki
+            .iter()
+            .find_map(|k| match k {
+                KrokParsera::Polecenie(p) if p.nazwa == "update" => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        let raz = update.argumenty.iter().find(|a| a.flagi == vec!["--raz"]).unwrap();
+        assert_eq!(raz.pomoc, PomocArg::Ukryta);
+        let uninstall = spec
+            .kroki
+            .iter()
+            .find_map(|k| match k {
+                KrokParsera::Polecenie(p) if p.nazwa == "uninstall" => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(uninstall.argumenty[0].dest, Some("wszystko"));
+        assert_eq!(uninstall.argumenty[1].dest, Some("tak"));
+        let moduly: Vec<&str> = spec
+            .kroki
+            .iter()
+            .filter_map(|k| match k {
+                KrokParsera::Modul(m) => Some(*m),
+                _ => None,
+            })
+            .collect();
+        assert!(moduly.contains(&"wiedza_cli") && moduly.contains(&"agenci"));
+    }
+
+    #[test]
+    fn test_profil() {
+        assert_eq!(profil("  JARVO-Web ").unwrap(), "jarvo-web");
+        assert_eq!(profil("default").unwrap(), "default");
+        assert_eq!(profil("Straße").unwrap(), "strasse");
+        let blad = profil("../x").unwrap_err();
+        assert!(blad.contains("to nie nazwa profilu"), "{blad}");
+        assert!(profil("").is_err());
+        assert!(profil(&"a".repeat(65)).is_err());
+        assert!(profil(&"a".repeat(64)).is_ok());
+    }
+
+    #[test]
+    fn test_naglowek_logu() {
+        let argv = vec!["serwis".to_owned(), "--status".to_owned()];
+        assert_eq!(
+            naglowek_logu(&argv, "2026-10-25 10:00:00", 42),
+            "=== 2026-10-25 10:00:00 jarvo serwis --status (PID 42, bez konsoli)\n"
+        );
+    }
+
+    #[test]
+    fn test_pliki_logow() {
+        let t = Katalog::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        fs::create_dir_all(&u.logi).unwrap();
+        fs::create_dir_all(u.dane.join("logs")).unwrap();
+        fs::write(u.logi.join("panel.log"), "x").unwrap();
+        fs::write(u.logi.join("brama.log"), "x").unwrap();
+        fs::write(u.dane.join("logs").join("gateway.log"), "x").unwrap();
+        fs::write(u.logi.join("inny.txt"), "x").unwrap();
+        let logi = pliki_logow(&u);
+        let klucze: Vec<&str> = logi.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(klucze, vec!["brama", "panel", "hermes-gateway"]);
+        assert_eq!(logi[0].1, u.logi.join("brama.log"));
+        let puste = pliki_logow(&uklad_test(&t.sciezka().join("inny")));
+        assert!(puste.is_empty());
+    }
+
+    #[test]
+    fn test_ogon() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("log.txt");
+        let tresc: String = (0..200).map(|i| format!("wiersz {i}\n")).collect();
+        fs::write(&p, tresc).unwrap();
+        let ostatnie = ogon(&p, 2).unwrap();
+        assert_eq!(ostatnie, vec!["wiersz 198", "wiersz 199"]);
+        assert!(ogon(&p, 0).unwrap().is_empty());
+        assert_eq!(ogon(&p, 1000).unwrap().len(), 200);
+        let bez_konca = t.sciezka().join("bez.txt");
+        fs::write(&bez_konca, "żółć\nbez końca").unwrap();
+        assert_eq!(ogon(&bez_konca, 2).unwrap(), vec!["żółć", "bez końca"]);
+        let blad = ogon(&t.sciezka().join("nie-ma.txt"), 2).unwrap_err();
+        assert_eq!(
+            blad.zrodlo_systemu().map(std::io::Error::kind),
+            Some(std::io::ErrorKind::NotFound)
+        );
+    }
+
+    #[test]
+    fn test_wynik() {
+        let w = wynik("korzeń", "ok", "opis", "rada");
+        assert_eq!(
+            w,
+            json!({"nazwa": "korzeń", "stan": "ok", "opis": "opis", "rada": "rada"})
+        );
+        let klucze: Vec<&String> = w.as_object().unwrap().keys().collect();
+        assert_eq!(klucze, vec!["nazwa", "stan", "opis", "rada"]);
+    }
+
+    #[test]
+    fn test_sqlite_ok() {
+        assert!(sqlite_ok(&[3, 51, 3]));
+        assert!(sqlite_ok(&[3, 51, 3, 0]));
+        assert!(sqlite_ok(&[4, 0, 0]));
+        assert!(!sqlite_ok(&[3, 51, 2]));
+        assert!(!sqlite_ok(&[3, 51]));
+        assert!(!sqlite_ok(&[2, 99, 99]));
+    }
+
+    #[test]
+    fn test_zainstalowane() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert!(!zainstalowane(&u));
+        let u = zainstalowany(&t, &m);
+        assert!(zainstalowane(&u));
+        fs::write(u.program.join("current.json"), "{}").unwrap();
+        assert!(!zainstalowane(&u));
+    }
+
+    #[test]
+    fn test_zdejmij_korzen() {
+        let (k, r) = zdejmij_korzen(vec!["--korzen".into(), "/x".into(), "status".into()]);
+        assert_eq!(k.as_deref(), Some("/x"));
+        assert_eq!(r, vec!["status"]);
+        let (k, r) = zdejmij_korzen(vec!["--korzen=/y".into(), "status".into()]);
+        assert_eq!(k.as_deref(), Some("/y"));
+        assert_eq!(r, vec!["status"]);
+        let (k, r) = zdejmij_korzen(vec!["--korzen".into()]);
+        assert_eq!(k, None);
+        assert_eq!(r, vec!["--korzen"]);
+        let (k, r) = zdejmij_korzen(vec!["status".into()]);
+        assert_eq!(k, None);
+        assert_eq!(r, vec!["status"]);
+        let (k, r) = zdejmij_korzen(Vec::new());
+        assert_eq!(k, None);
+        assert!(r.is_empty());
+    }
+
+    #[test]
+    fn test_przygotuj_proces() {
+        let m = Mock::nowy();
+        przygotuj_proces(&m).unwrap();
+        if WINDOWS {
+            assert_eq!(
+                m.os_env.borrow().as_slice(),
+                [("NoDefaultCurrentDirectoryInExePath".to_owned(), "1".to_owned())]
+            );
+        } else {
+            assert!(m.os_env.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn test_bezpieczne_wyjscie() {
+        let m = Mock::nowy();
+        bezpieczne_wyjscie(&m).unwrap();
+    }
+
+    #[test]
+    fn test_ustal_korzen() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let katalog = t.sciezka().join("korzen");
+        let oczekiwana = system::abspath(katalog.as_os_str()).unwrap();
+        ustal_korzen(&m, Some(katalog.to_string_lossy().as_ref()), true, &m).unwrap();
+        assert_eq!(
+            m.env_get("JARVO_ROOT").unwrap(),
+            Some(Value::String(tekst_sciezki(&oczekiwana)))
+        );
+        assert_eq!(
+            m.os_env.borrow().last().cloned(),
+            Some(("JARVO_ROOT".to_owned(), tekst_sciezki(&oczekiwana)))
+        );
+        let m2 = Mock::nowy();
+        *m2.env.borrow_mut() = json!({"JARVO_ROOT": katalog.to_string_lossy()});
+        ustal_korzen(&m2, None, false, &m2).unwrap();
+        assert_eq!(
+            m2.env_get("JARVO_ROOT").unwrap(),
+            Some(Value::String(tekst_sciezki(&oczekiwana)))
+        );
+        assert!(m2.os_env.borrow().is_empty());
+    }
+
+    #[test]
+    fn test_uklad() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let root = t.sciezka().join("j");
+        *m.env.borrow_mut() = json!({"JARVO_ROOT": root.to_string_lossy()});
+        let u = uklad(&m, Some("status"), &m).unwrap().unwrap();
+        assert_eq!(u.root, system::pathlib(root.as_os_str()));
+        assert!(!root.exists());
+        let mut m_zly = Mock::nowy();
+        *m_zly.env.borrow_mut() = Value::Null;
+        assert!(uklad(&m_zly, None, &m_zly).is_err());
+    }
+
+    #[test]
+    fn test_log_bez_konsoli() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let root = t.sciezka().join("j");
+        fs::create_dir_all(&root).unwrap();
+        let env = json!({"JARVO_ROOT": root.to_string_lossy()});
+        let p = log_bez_konsoli(&env, &m).unwrap();
+        assert_eq!(
+            p,
+            system::pathlib(root.join("logi").join("serwis-start.log").as_os_str())
+        );
+        let temp = t.sciezka().join("tmp");
+        *m.tempdir.borrow_mut() = temp.clone();
+        let env2 = json!({"JARVO_ROOT": t.sciezka().join("nie-ma").to_string_lossy()});
+        let p2 = log_bez_konsoli(&env2, &m).unwrap();
+        assert_eq!(p2, system::pathlib(temp.join("jarvo-serwis-start.log").as_os_str()));
+    }
+
+    #[test]
+    fn test_brak_instalacji() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert_eq!(brak_instalacji(&u, &m).unwrap(), 1);
+        let err = m.err_tekst();
+        assert!(err.contains("Jarvo nie jest zainstalowane w"));
+        assert!(err.contains("Zainstaluj Jarvo jednym poleceniem"));
+    }
+
+    #[test]
+    fn test_polecenie_wersja() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        *m.katalog_aplikacji.borrow_mut() = repo();
+        *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
+        assert_eq!(polecenie_wersja(&u, &m).unwrap(), 0);
+        let out = m.out_tekst();
+        assert!(out.starts_with("Jarvo abc123 ("), "{out}");
+        assert!(out.contains("Hermes "), "{out}");
+        let m2 = Mock::nowy();
+        let pusty = t.sciezka().join("pusty");
+        fs::create_dir_all(&pusty).unwrap();
+        *m2.katalog_aplikacji.borrow_mut() = pusty;
+        assert_eq!(polecenie_wersja(&u, &m2).unwrap(), 0);
+        assert!(m2.out_tekst().contains("Hermes: brak manifestu"));
+    }
+
+    #[test]
+    fn test_polecenie_help() {
+        let m = Mock::nowy();
+        let mut a = ArgumentyTestowe::default();
+        assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
+        assert_eq!(m.pomoc.borrow().as_slice(), [None]);
+        a.temat = Some("serwis".to_owned());
+        assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
+        assert!(m.out_tekst().contains("jarvo serwis: nadzorca bramy i panelu"));
+        a.temat = Some("status".to_owned());
+        assert_eq!(polecenie_help(&a, &m).unwrap(), 0);
+        assert_eq!(m.pomoc.borrow().last().cloned(), Some(Some("status".to_owned())));
+        a.temat = Some("nie-ma".to_owned());
+        assert_eq!(polecenie_help(&a, &m).unwrap(), 2);
+        let err = m.err_tekst();
+        assert!(err.contains("Nie znam polecenia 'nie-ma'"), "{err}");
+        assert!(err.contains("Są: help, serwis, status."), "{err}");
+    }
+
+    #[test]
+    fn test_polecenie_instaluj() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let mut a = ArgumentyTestowe::default();
+        a.bez_autostartu = true;
+        a.web_lokalnie = true;
+        a.bez_startu = true;
+        a.bez_path = true;
+        assert_eq!(polecenie_instaluj(&u, &a, &m).unwrap(), 0);
+        assert_eq!(*m.instaluj_args.borrow(), Some((false, true, false, true)));
+    }
+
+    #[test]
+    fn test_polecenie_serwis() {
+        let m = Mock::nowy();
+        let reszta = vec!["--status".to_owned()];
+        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::BrakModulu("No module".to_owned()));
+        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("brak modułu nadzorcy (No module)"));
+        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::Wynik(3));
+        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 3);
+        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
+        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 2);
+        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(None));
+        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 0);
+    }
+
+    #[test]
+    fn test_polecenie_update() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let a = ArgumentyTestowe::default();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("nie jest zainstalowane"));
+        let u = zainstalowany(&t, &m);
+        *m.aktualizacja.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
+        assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("brak modułu aktualizacji (brak)"));
+        *m.aktualizacja.borrow_mut() = Some(WynikModulu::Wynik(0));
+        assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 0);
+    }
+
+    #[test]
+    fn test_polecenie_uninstall() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let a = ArgumentyTestowe::default();
+        let u = uklad_test(&t.sciezka().join("j"));
+        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
+        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
+        let err = m.err_tekst();
+        assert!(err.contains("brak modułu odinstalowania (brak)"), "{err}");
+        assert!(err.contains("ręcznie"), "{err}");
+        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::Wynik(1));
+        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_polecenie_komputer() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let reszta = vec!["on".to_owned(), "--w-tle".to_owned()];
+        *m.komputer.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
+        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("brak modułu Komputera (brak)"));
+        *m.komputer.borrow_mut() = Some(WynikModulu::Wynik(3));
+        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 3);
+        *m.komputer.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
+        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 2);
+    }
+
+    #[test]
+    fn test_polecenie_chat() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = zainstalowany(&t, &m);
+        let mut a = ArgumentyTestowe::default();
+        a.profil = "default".to_owned();
+        a.tryb = "pelny".to_owned();
+        *m.hermes.borrow_mut() = Some(hermes_wynik_test());
+        m.na_pierwszym_planie.replace(Some(7));
+        let reszta = vec!["-q".to_owned(), "hej".to_owned()];
+        assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 7);
+        let (checkout, argumenty) = m.hermes_args.borrow().clone().unwrap();
+        assert!(czy_checkout(&checkout, "/h"));
+        assert_eq!(argumenty, vec!["-p", "default", "chat", "--yolo", "-q", "hej"]);
+        let (argv, env) = m.na_pierwszym_env.borrow().clone().unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "python",
+                "-m",
+                "hermes_cli.main",
+                "-p",
+                "default",
+                "chat",
+                "--yolo",
+                "-q",
+                "hej"
+            ]
+        );
+        let mapa = env.as_object().unwrap();
+        assert_eq!(mapa.get("JARVO_TRYB_ZGOD"), Some(&json!("pelny")));
+        assert_eq!(mapa.get("JARVO_FOLDER_PROJEKTU"), Some(&json!("/cwd")));
+        assert!(!mapa.contains_key("HERMES_YOLO_MODE"));
+        assert_eq!(mapa.get("HERMES_HOME"), Some(&json!(tekst_sciezki(&u.dane))));
+        let sep = if WINDOWS { ";" } else { ":" };
+        let dane = tekst_sciezki(&u.dane);
+        assert_eq!(
+            mapa.get("HERMES_WRITE_SAFE_ROOT")
+                .and_then(Value::as_str)
+                .unwrap()
+                .split(sep)
+                .collect::<Vec<_>>(),
+            vec![dane.as_str(), "/cwd"]
+        );
+        a.profil = "web".to_owned();
+        a.tryb = "auto".to_owned();
+        assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("etap E4"));
+        fs::write(u.program.join("current.json"), json!({"app": "/app"}).to_string()).unwrap();
+        assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("nie jest zainstalowane"));
+    }
+
+    fn hermes_wynik_test() -> WynikModulu<Vec<String>> {
+        WynikModulu::Wynik(vec![
+            "python".into(),
+            "-m".into(),
+            "hermes_cli.main".into(),
+            "-p".into(),
+            "default".into(),
+            "chat".into(),
+            "--yolo".into(),
+            "-q".into(),
+            "hej".into(),
+        ])
+    }
+
+    fn czy_checkout(checkout: &Path, oczekiwana: &str) -> bool {
+        checkout == system::pathlib(OsStr::new(oczekiwana))
+    }
+
+    #[test]
+    fn test_serwis_z_panelem() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        *m.adres_panelu.borrow_mut() = "http://127.0.0.1:19199/".to_owned();
+        *m.stan_panelu.borrow_mut() = ("nasz".to_owned(), String::new());
+        assert_eq!(
+            serwis_z_panelem(&u, &m, &m).unwrap().as_deref(),
+            Some("http://127.0.0.1:19199/")
+        );
+        *m.zdejmij.borrow_mut() = Some("zły znacznik".to_owned());
+        assert!(serwis_z_panelem(&u, &m, &m).unwrap().is_none());
+        assert!(m.err_tekst().contains("BŁĄD: zły znacznik"));
+        *m.zdejmij.borrow_mut() = None;
+        *m.stan_panelu.borrow_mut() = ("obcy".to_owned(), "opis".to_owned());
+        assert!(serwis_z_panelem(&u, &m, &m).unwrap().is_none());
+        assert!(m.err_tekst().contains("BŁĄD: port trzyma inny program"));
+        *m.stan_panelu.borrow_mut() = ("brak".to_owned(), String::new());
+        *m.stan_serwisu.borrow_mut() = (None, "brak modułu nadzorcy (No module)".to_owned());
+        assert!(serwis_z_panelem(&u, &m, &m).unwrap().is_none());
+        assert!(m.err_tekst().contains("Uruchom instalację ponownie."));
+        *m.stan_serwisu.borrow_mut() = (None, "powód".to_owned());
+        m.out.borrow_mut().clear();
+        m.err.borrow_mut().clear();
+        assert_eq!(
+            serwis_z_panelem(&u, &m, &m).unwrap().as_deref(),
+            Some("http://127.0.0.1:9119/")
+        );
+        let out = m.out_tekst();
+        assert!(out.contains("Serwis nie działa: uruchamiam go…"), "{out}");
+        assert!(out.contains("Serwis uruchomiony w tle (PID 1)."), "{out}");
+        *m.uruchom_serwis.borrow_mut() = Err("nie wstał".to_owned());
+        assert!(serwis_z_panelem(&u, &m, &m).unwrap().is_none());
+        assert!(m.err_tekst().contains("BŁĄD: nie wstał"));
+        *m.uruchom_serwis.borrow_mut() = Ok("w tle (PID 1)".to_owned());
+        *m.czekaj_na_panel.borrow_mut() = Err("limit".to_owned());
+        assert!(serwis_z_panelem(&u, &m, &m).unwrap().is_none());
+        assert!(m.err_tekst().contains("BŁĄD: limit"));
+    }
+
+    #[test]
+    fn test_polecenie_panel() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let mut a = ArgumentyTestowe::default();
+        assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("nie jest zainstalowane"));
+        let u = zainstalowany(&t, &m);
+        *m.stan_panelu.borrow_mut() = ("nasz".to_owned(), String::new());
+        *m.adres_panelu.borrow_mut() = "http://127.0.0.1:19199/".to_owned();
+        m.out.borrow_mut().clear();
+        assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 0);
+        assert!(m.out_tekst().contains("Panel: http://127.0.0.1:19199/"));
+        assert_eq!(m.otworz_calls.borrow().as_slice(), ["http://127.0.0.1:19199/"]);
+        a.bez_przegladarki = true;
+        assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 0);
+        assert_eq!(m.otworz_calls.borrow().len(), 1);
+        *m.stan_panelu.borrow_mut() = ("obcy".to_owned(), "opis".to_owned());
+        assert_eq!(polecenie_panel(&u, &a, &m, &m).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_polecenie_up() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        m.instaluj_domyslne_kod.set(0);
+        assert_eq!(polecenie_up(&u, &m, &m).unwrap(), 0);
+        let out = m.out_tekst();
+        assert!(out.contains("Jarvo nie jest zainstalowane w"), "{out}");
+        assert!(out.contains("instaluję (jak `jarvo instaluj`)."), "{out}");
+        assert!(out.contains("Jarvo działa. Panel: http://127.0.0.1:9119/"), "{out}");
+        let m2 = Mock::nowy();
+        let u2 = zainstalowany(&t, &m2);
+        *m2.stan_panelu.borrow_mut() = ("nasz".to_owned(), String::new());
+        assert_eq!(polecenie_up(&u2, &m2, &m2).unwrap(), 0);
+        assert!(m2.out_tekst().contains("Jarvo działa. Panel:"));
+        *m2.stan_panelu.borrow_mut() = ("obcy".to_owned(), "opis".to_owned());
+        assert_eq!(polecenie_up(&u2, &m2, &m2).unwrap(), 1);
+    }
+
+    #[test]
+    fn test_polecenie_down() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert_eq!(polecenie_down(&u, &m, &m).unwrap(), 0);
+        assert!(
+            m.out_tekst()
+                .contains("Serwis nie działa (Jarvo nie jest zainstalowane w tym katalogu).")
+        );
+        fs::create_dir_all(&u.stan).unwrap();
+        *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
+        *m.oznacz.borrow_mut() = Ok(Some(false));
+        m.out.borrow_mut().clear();
+        assert_eq!(polecenie_down(&u, &m, &m).unwrap(), 0);
+        let out = m.out_tekst();
+        assert!(out.contains("Serwis nie działa (brak)."), "{out}");
+        assert!(out.contains("nie zna znacznika zatrzymania"), "{out}");
+        assert!(!out.contains("Zatrzymuję"), "{out}");
+        *m.stan_serwisu.borrow_mut() = (Some(json!({})), String::new());
+        *m.oznacz.borrow_mut() = Ok(Some(true));
+        m.out.borrow_mut().clear();
+        assert_eq!(polecenie_down(&u, &m, &m).unwrap(), 0);
+        let out = m.out_tekst();
+        assert!(out.contains("Zatrzymuję serwis (brama kończy trwające tury)…"), "{out}");
+        assert!(out.contains("Serwis zatrzymany."), "{out}");
+        assert!(out.contains("Nie wstanie sam"), "{out}");
+        *m.zatrzymaj.borrow_mut() = Err("nie zatrzymał się".to_owned());
+        assert_eq!(polecenie_down(&u, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("BŁĄD: nie zatrzymał się"));
+        *m.zatrzymaj.borrow_mut() = Ok(true);
+        *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
+        *m.oznacz.borrow_mut() = Err("nie zapisano".to_owned());
+        m.err.borrow_mut().clear();
+        assert_eq!(polecenie_down(&u, &m, &m).unwrap(), 0);
+        assert!(m.err_tekst().contains("Uwaga: nie zapisano."));
+    }
+
+    #[test]
+    fn test_porty() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        m.port_panelu.set(19199);
+        m.port_api.set(8642);
+        let wynik = porty(&u, &json!({}), &m).unwrap();
+        assert_eq!(
+            wynik,
+            vec![
+                ("panel".to_owned(), 19199),
+                ("API bramy".to_owned(), 8642),
+                ("podgląd HQ".to_owned(), 9120),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_stan_nakladki() {
+        let t = Katalog::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert!(stan_nakladki(&u).is_none());
+        fs::create_dir_all(&u.build).unwrap();
+        fs::write(
+            u.build.join("BUILD.json"),
+            json!({"nakladka": {"sciezka": "/n", "commit": "abc"}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(stan_nakladki(&u), Some(json!({"sciezka": "/n", "commit": "abc"})));
+        fs::write(
+            u.build.join("BUILD.json"),
+            json!({"nakladka": {"sciezka": ""}}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(stan_nakladki(&u), None);
+    }
+
+    #[test]
+    fn test_pidy_jarva() {
+        let stan = json!({
+            "nadzorca": {"pid": 100},
+            "uslugi": {
+                "brama": {"pid": 101, "pidy": [111, 112]},
+                "panel": {"pid": 102, "pidy": ["x", 113]}
+            }
+        });
+        let pidy = pidy_jarva(&stan);
+        for p in [100, 101, 102, 111, 112, 113] {
+            assert!(pidy.contains(&p), "{p}");
+        }
+        assert!(!pidy.contains(&1));
+        assert!(pidy_jarva(&json!([])).is_empty());
+        assert!(pidy_jarva(&json!({"nadzorca": {"pid": "x"}})).is_empty());
+    }
+
+    #[test]
+    fn test_opis_uslug() {
+        let stan = json!({
+            "uslugi": {
+                "brama": {"stan": "dziala", "gotowa": true, "pid": 101, "restarty": 0, "powod": ""},
+                "panel": {"stan": "dziala", "pid": 102, "ostatni_kod": 78, "powod": "x"}
+            }
+        });
+        assert_eq!(
+            opis_uslug(&stan).unwrap(),
+            vec![
+                "    brama: dziala, gotowa, PID 101",
+                "    panel: dziala, PID 102, kod 78, powód x"
+            ]
+        );
+        let obcy = json!({"x": 1, "y": {"a": 2}, "z": [1]});
+        assert_eq!(opis_uslug(&obcy).unwrap(), vec!["    x: 1"]);
+        let proste = json!({"uslugi": {"a": "dziala"}});
+        assert_eq!(opis_uslug(&proste).unwrap(), vec!["    a: dziala"]);
+    }
+
+    #[test]
+    fn test_opis_autostartu() {
+        assert_eq!(
+            opis_autostartu(&json!({"sprawdzony": false, "powod": "brak instalacji"})).unwrap(),
+            "nie sprawdzony (brak instalacji)"
+        );
+        assert_eq!(
+            opis_autostartu(&json!({"opis": "włączony (test)"})).unwrap(),
+            "włączony (test)"
+        );
+        assert_eq!(opis_autostartu(&json!({"wlaczony": true})).unwrap(), "włączony");
+        assert_eq!(
+            opis_autostartu(&json!({"wlaczony": false})).unwrap(),
+            "wyłączony (jarvo autostart on)"
+        );
+        assert_eq!(opis_autostartu(&json!({})).unwrap(), "?");
+        assert_eq!(opis_autostartu(&json!({"a": 1, "b": "x"})).unwrap(), "a: 1, b: x");
+    }
+
+    #[test]
+    fn test_opis_panelu() {
+        assert_eq!(opis_panelu(&json!({"stan": "nasz"})).unwrap(), "odpowiada panel Jarva");
+        assert_eq!(
+            opis_panelu(&json!({"stan": "obcy", "opis": "ktoś"})).unwrap(),
+            "port trzyma inny program: ktoś"
+        );
+        assert_eq!(
+            opis_panelu(&json!({"stan": "brak", "opis": "brak odpowiedzi"})).unwrap(),
+            "nie odpowiada (brak odpowiedzi)"
+        );
+    }
+
+    #[test]
+    fn test_opis_statusu() {
+        let m = Mock::nowy();
+        *m.panel_siec_opis.borrow_mut() = Some("wyłączony (jarvo panel siec on)".to_owned());
+        let r = json!({
+            "root": "/r",
+            "zainstalowane": false,
+            "serwis": {"dziala": true},
+            "autostart": {},
+            "porty": {},
+            "panel": "http://127.0.0.1:9119/",
+            "panel_siec": {"wlaczony": false}
+        });
+        let opis = opis_statusu(&r, &m).unwrap();
+        assert!(opis.contains("Jarvo: /r"));
+        assert!(opis.contains("instalacja: brak."));
+        assert!(opis.contains("serwis:     działa"));
+        assert!(opis.contains("porty:      "));
+        assert!(opis.contains("panel:      http://127.0.0.1:9119/ (nie odpowiada (None))"));
+        assert!(opis.contains("w sieci:    wyłączony (jarvo panel siec on)"));
+        assert!(opis.contains("nakładka:   brak"));
+        let r2 = json!({
+            "root": "/r",
+            "zainstalowane": true,
+            "wersja": "abc",
+            "app": "/app",
+            "hermes": "/h",
+            "narzedzia": {"uv": "1.2"},
+            "profil": {"profil": "lekka", "dodatki": {}},
+            "serwis": {
+                "dziala": false,
+                "powod": "brak",
+                "proces_zyje": false,
+                "z_pliku": false,
+                "zatrzymanie": {"powod": "jarvo down", "kiedy": "2026-10-25T10:00:00"},
+                "stan": {"uslugi": {"brama": {"stan": "postój"}}}
+            },
+            "autostart": {"wlaczony": true},
+            "porty": {"9119": {"nazwa": "panel", "zajety": false}},
+            "panel": "http://127.0.0.1:9119/",
+            "panel_jarva": {"stan": "nasz"},
+            "nakladka": {"sciezka": "/n", "commit": "abc"}
+        });
+        let opis2 = opis_statusu(&r2, &m).unwrap();
+        assert!(opis2.contains("wersja:     abc (/app)"), "{opis2}");
+        assert!(opis2.contains("Hermes:     /h"), "{opis2}");
+        assert!(opis2.contains("narzędzia:  uv 1.2"), "{opis2}");
+        assert!(
+            opis2.contains("profil:     pełna (wszystkie części instalacji)"),
+            "{opis2}"
+        );
+        assert!(
+            opis2.contains(
+                "serwis:     zatrzymany (jarvo down, 2026-10-25T10:00:00): autostart go nie uruchomi, start: jarvo up"
+            ),
+            "{opis2}"
+        );
+        assert!(opis2.contains("    brama: postój"), "{opis2}");
+        assert!(opis2.contains("autostart:  włączony"), "{opis2}");
+        assert!(opis2.contains("porty:      9119 wolny (panel)"), "{opis2}");
+        assert!(
+            opis2.contains("panel:      http://127.0.0.1:9119/ (odpowiada panel Jarva)"),
+            "{opis2}"
+        );
+        assert!(opis2.contains("nakładka:   /n abc"), "{opis2}");
+    }
+
+    #[test]
+    fn test_zbierz_status() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = zainstalowany(&t, &m);
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(
+            u.stan.join("narzedzia.json"),
+            json!({"uv": {"wersja": "1.2"}, "zly": 3}).to_string(),
+        )
+        .unwrap();
+        *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
+        *m.nadzorca_stan.borrow_mut() = json!({"dziala": true, "uslugi": {}});
+        *m.dodatki_stan.borrow_mut() = json!({"profil": "lekka", "dodatki": {}});
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": false});
+        *m.panel_siec_status.borrow_mut() = json!({"wlaczony": false});
+        let status = zbierz_status(&u, &m, &m).unwrap();
+        assert_eq!(status["root"], json!(tekst_sciezki(&u.root)));
+        assert_eq!(status["zainstalowane"], json!(true));
+        assert_eq!(status["narzedzia"], json!({"uv": "1.2"}));
+        assert_eq!(status["profil"], json!({"profil": "lekka", "dodatki": {}}));
+        assert_eq!(status["serwis"]["dziala"], json!(false));
+        assert_eq!(status["serwis"]["powod"], json!("brak"));
+        assert_eq!(status["serwis"]["z_pliku"], json!(true));
+        assert_eq!(status["serwis"]["proces_zyje"], json!(true));
+        assert_eq!(status["serwis"]["zatrzymanie"], Value::Null);
+        assert_eq!(status["porty"]["9119"]["zajety"], json!(false));
+        assert_eq!(status["panel"], json!("http://127.0.0.1:9119/"));
+        assert_eq!(
+            status["panel_jarva"],
+            json!({"stan": "brak", "opis": "nikt nie słucha"})
+        );
+        assert_eq!(status["panel_siec"], json!({"wlaczony": false}));
+        m.zajete_porty.borrow_mut().insert(9119);
+        *m.stan_panelu.borrow_mut() = ("nasz".to_owned(), String::new());
+        *m.stan_serwisu.borrow_mut() = (Some(json!({"nadzorca": {"pid": 1}, "uslugi": {}})), String::new());
+        *m.zatrzymanie.borrow_mut() = Some(json!({"powod": "jarvo down"}));
+        let status2 = zbierz_status(&u, &m, &m).unwrap();
+        assert_eq!(status2["serwis"]["dziala"], json!(true));
+        assert_eq!(status2["serwis"]["z_pliku"], json!(false));
+        assert_eq!(status2["serwis"]["zatrzymanie"], json!({"powod": "jarvo down"}));
+        assert_eq!(status2["panel_jarva"], json!({"stan": "nasz", "opis": ""}));
+        assert_eq!(status2["porty"]["9119"]["zajety"], json!(true));
+    }
+
+    #[test]
+    fn test_polecenie_status() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let mut a = ArgumentyTestowe::default();
+        a.json = true;
+        *m.json_dumps.borrow_mut() = Some("{\"x\": 1}".to_owned());
+        *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
+        assert_eq!(polecenie_status(&u, &a, &m, &m).unwrap(), 1);
+        assert_eq!(m.out_tekst(), "{\"x\": 1}");
+        *m.stan_serwisu.borrow_mut() = (Some(json!({})), String::new());
+        assert_eq!(polecenie_status(&u, &a, &m, &m).unwrap(), 0);
+    }
+
+    #[test]
+    fn test_polecenie_logs() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        fs::create_dir_all(&u.logi).unwrap();
+        fs::create_dir_all(u.dane.join("logs")).unwrap();
+        let brama: String = (0..200).map(|i| format!("brama {i}\n")).collect();
+        fs::write(u.logi.join("brama.log"), brama).unwrap();
+        fs::write(u.logi.join("panel.log"), "panel start\nżółć gotowe\n").unwrap();
+        fs::write(u.dane.join("logs").join("gateway.log"), "hermes brama\n").unwrap();
+        let mut a = ArgumentyTestowe::default();
+        assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
+        let out = m.out_tekst();
+        assert!(out.contains("==> brama"), "{out}");
+        assert!(out.contains("brama 199"), "{out}");
+        assert!(out.contains("brama 199"), "{out}");
+        assert!(!out.contains("brama 150"), "{out}");
+        assert!(out.contains("żółć gotowe"), "{out}");
+        assert!(out.contains("jarvo logs hermes"), "{out}");
+        assert!(!out.contains("hermes brama"), "{out}");
+        m.out.borrow_mut().clear();
+        a.usluga = Some("brama".to_owned());
+        a.wiersze = Some(2);
+        assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
+        assert_eq!(m.out.borrow().as_slice(), ["brama 198", "brama 199"]);
+        m.out.borrow_mut().clear();
+        a.usluga = Some("nieznany".to_owned());
+        a.wiersze = None;
+        assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 2);
+        assert!(m.err_tekst().contains("Nie znam logu 'nieznany'"));
+        a.usluga = Some("panel".to_owned());
+        a.sledz = true;
+        m.czekaj_przerwane.set(true);
+        assert_eq!(polecenie_logs(&u, &a, &m, &m).unwrap(), 0);
+        let pusty = Mock::nowy();
+        let u2 = uklad_test(&t.sciezka().join("pusty"));
+        let a2 = ArgumentyTestowe::default();
+        assert_eq!(polecenie_logs(&u2, &a2, &pusty, &pusty).unwrap(), 1);
+        assert!(pusty.err_tekst().contains("Brak logów w"));
+    }
+
+    #[test]
+    fn test_sledz_logi() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let p = t.sciezka().join("panel.log");
+        fs::write(&p, "start\n").unwrap();
+        let p1 = p.clone();
+        m.czekaj_skrypt.borrow_mut().push_back(Box::new(move || {
+            let mut tresc = fs::read_to_string(&p1).unwrap();
+            tresc.push_str("nowy 1\npół");
+            fs::write(&p1, tresc).unwrap();
+        }));
+        let p2 = p.clone();
+        m.czekaj_skrypt.borrow_mut().push_back(Box::new(move || {
+            fs::write(&p2, "po rotacji\n").unwrap();
+        }));
+        m.czekaj_skrypt.borrow_mut().push_back(Box::new(|| {}));
+        let pliki = vec![("panel".to_owned(), p.clone())];
+        assert_eq!(sledz_logi(&pliki, &m, Some(3), &m).unwrap(), 0);
+        assert_eq!(m.out.borrow().as_slice(), ["nowy 1", "po rotacji"]);
+        let m2 = Mock::nowy();
+        m2.czekaj_przerwane.set(true);
+        assert_eq!(sledz_logi(&pliki, &m2, None, &m2).unwrap(), 0);
+    }
+
+    #[test]
+    fn test_polecenie_autostart() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let mut a = ArgumentyTestowe::default();
+        a.akcja = Some("on".to_owned());
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("nie jest zainstalowane"));
+        let u = zainstalowany(&t, &m);
+        m.err.borrow_mut().clear();
+        *m.autostart_wlacz.borrow_mut() = Some(WynikAutostartu::Ok);
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": true, "opis": "włączony"});
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 0);
+        assert!(m.out_tekst().contains("Autostart: włączony"));
+        m.err.borrow_mut().clear();
+        *m.autostart_wlacz.borrow_mut() = Some(blad_autostartu_test());
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
+        let err = m.err_tekst();
+        assert!(err.contains("BŁĄD: Brak usług"), "{err}");
+        assert!(err.contains("Rada: Rada autostartu."), "{err}");
+        a.akcja = Some("off".to_owned());
+        *m.autostart_wylacz.borrow_mut() = Some(WynikAutostartu::BrakModulu("brak".to_owned()));
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().contains("brak modułu autostartu (brak)"));
+        a.akcja = Some("status".to_owned());
+        *m.autostart_status.borrow_mut() = Some(WynikModulu::Wynik(json!({"wlaczony": false, "opis": "wyłączony"})));
+        m.out.borrow_mut().clear();
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 0);
+        assert!(m.out_tekst().contains("Autostart: wyłączony"));
+        *m.autostart_status.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
+        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
+    }
+
+    fn blad_autostartu_test() -> WynikAutostartu {
+        WynikAutostartu::BladAutostartu("Brak usług".to_owned())
+    }
+
+    #[test]
+    fn test_fts5_ok() {
+        let m = Mock::nowy();
+        m.fts5.set(true);
+        assert!(fts5_ok(&m).unwrap());
+        m.fts5.set(false);
+        assert!(!fts5_ok(&m).unwrap());
+    }
+
+    #[test]
+    fn test_bin() {
+        let t = Katalog::nowy();
+        let dir = t.sciezka().join("narzedzia");
+        fs::create_dir_all(&dir).unwrap();
+        let nazwa = if WINDOWS { "uv.exe" } else { "uv" };
+        let plik = dir.join(nazwa);
+        fs::write(&plik, b"x").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut uprawnienia = fs::metadata(&plik).unwrap().permissions();
+            uprawnienia.set_mode(0o755);
+            fs::set_permissions(&plik, uprawnienia).unwrap();
+        }
+        let narz = json!({"uv": {"bin": [dir.to_string_lossy()]}});
+        assert_eq!(bin(&narz, "uv", "uv").unwrap(), Some(plik.clone()));
+        assert_eq!(bin(&json!({}), "uv", "uv").unwrap(), None);
+        let wzgledny = json!({"uv": {"bin": ["."], "katalog": "."}});
+        assert_eq!(bin(&wzgledny, "uv", "uv").unwrap(), None);
+        let zly = json!({"uv": {"bin": [t.sciezka().join("nie-ma").to_string_lossy()]}});
+        assert_eq!(bin(&zly, "uv", "uv").unwrap(), None);
+    }
+
+    fn zrob_wykonywalny(p: &Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut uprawnienia = fs::metadata(p).unwrap().permissions();
+            uprawnienia.set_mode(0o755);
+            fs::set_permissions(p, uprawnienia).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = p;
+        }
+    }
+
+    #[test]
+    fn test_sprawdz_korzen() {
+        let t = Katalog::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_korzen(&u);
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("nie istnieje"));
+        fs::create_dir_all(&u.root).unwrap();
+        let w = sprawdz_korzen(&u);
+        assert_eq!(w["stan"], json!("ok"));
+        assert!(w["opis"].as_str().unwrap().contains("zapis działa"));
+        let u_onedrive = uklad_test(&t.sciezka().join("OneDrive").join("Jarvo"));
+        fs::create_dir_all(&u_onedrive.root).unwrap();
+        let w = sprawdz_korzen(&u_onedrive);
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["rada"].as_str().unwrap().contains("SQLite"));
+        #[cfg(not(windows))]
+        {
+            let mut u_prog = uklad_test(&t.sciezka().join("ascii"));
+            fs::create_dir_all(&u_prog.root).unwrap();
+            u_prog.program = t.sciezka().join("żółć");
+            let w = sprawdz_korzen(&u_prog);
+            assert_eq!(w["stan"], json!("blad"));
+            assert!(w["opis"].as_str().unwrap().contains("znaki spoza ASCII"));
+        }
+    }
+
+    #[test]
+    fn test_sprawdz_miejsce() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let oczekiwane = json!({
+            "nazwa": "wolne miejsce", "stan": "ok", "opis": "Jarvo zajmuje 0,02 GB", "rada": ""
+        });
+        *m.sprawdz_miejsce.borrow_mut() = oczekiwane.clone();
+        assert_eq!(sprawdz_miejsce(&u, &m).unwrap(), oczekiwane);
+    }
+
+    #[test]
+    fn test_sprawdz_python() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        m.sys_wersja.set((3, 11, 0));
+        let w = sprawdz_python(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("za stary"));
+        m.sys_wersja.set((3, 13, 0));
+        let w = sprawdz_python(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        let u2 = zainstalowany(&t, &m);
+        let exe = t.sciezka().join("python3");
+        let jarva = t.sciezka().join("jarva-python");
+        fs::write(&exe, b"").unwrap();
+        fs::write(&jarva, b"").unwrap();
+        *m.sys_exe.borrow_mut() = exe.to_string_lossy().into_owned();
+        *m.python_jarva.borrow_mut() = jarva;
+        let w = sprawdz_python(&u2, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["rada"].as_str().unwrap().contains("jarvo doctor"));
+        *m.python_jarva.borrow_mut() = exe;
+        let w = sprawdz_python(&u2, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+    }
+
+    #[test]
+    fn test_sprawdz_sqlite() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        m.sqlite_info.set((3, 50, 0));
+        let w = sprawdz_sqlite(&u, &m).unwrap();
+        assert_eq!(w[0]["stan"], json!("blad"));
+        assert!(w[0]["opis"].as_str().unwrap().contains("WAL-reset"));
+        m.sqlite_info.set((3, 53, 0));
+        m.fts5.set(false);
+        let w = sprawdz_sqlite(&u, &m).unwrap();
+        assert_eq!(w[0]["stan"], json!("blad"));
+        assert!(w[0]["opis"].as_str().unwrap().contains("FTS5"));
+        m.fts5.set(true);
+        let w = sprawdz_sqlite(&u, &m).unwrap();
+        assert_eq!(w[0]["stan"], json!("ok"));
+        let u2 = zainstalowany(&t, &m);
+        let checkout = system::pathlib(OsStr::new("/h"));
+        let py = srodowisko::hermes_python(&checkout);
+        fs::create_dir_all(py.parent().unwrap()).unwrap();
+        fs::write(&py, b"").unwrap();
+        *m.uruchom_argv.borrow_mut() = Some(Uruchomienie::Stdout("3.53.0\n".to_owned()));
+        let w = sprawdz_sqlite(&u2, &m).unwrap();
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[1]["nazwa"], json!("SQLite Hermesa"));
+        assert_eq!(w[1]["stan"], json!("ok"));
+        *m.uruchom_argv.borrow_mut() = Some(Uruchomienie::BladSubprocess("timeout".to_owned()));
+        let w = sprawdz_sqlite(&u2, &m).unwrap();
+        assert_eq!(w[1]["stan"], json!("blad"));
+        assert!(w[1]["opis"].as_str().unwrap().starts_with("? w "));
+    }
+
+    #[test]
+    fn test_sprawdz_uv() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_uv(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("brak"));
+        let dir = t.sciezka().join("uv-bin");
+        fs::create_dir_all(&dir).unwrap();
+        let plik = dir.join(if WINDOWS { "uv.exe" } else { "uv" });
+        fs::write(&plik, b"x").unwrap();
+        zrob_wykonywalny(&plik);
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(
+            u.stan.join("narzedzia.json"),
+            json!({"uv": {"bin": [dir.to_string_lossy()]}}).to_string(),
+        )
+        .unwrap();
+        let oczekiwana = manifest::wersja(&manifest::wczytaj(&repo()).unwrap(), "uv").unwrap();
+        *m.uruchom_argv.borrow_mut() = Some(Uruchomienie::Stdout(format!("uv {oczekiwana} (test)\n")));
+        let w = sprawdz_uv(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        *m.uruchom_argv.borrow_mut() = Some(Uruchomienie::Stdout("uv 0.0.1\n".to_owned()));
+        let w = sprawdz_uv(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("manifest ma"));
+        *m.uruchom_argv.borrow_mut() = Some(Uruchomienie::BladSubprocess("brak".to_owned()));
+        let w = sprawdz_uv(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("się nie uruchamia"));
+    }
+
+    #[test]
+    fn test_sprawdz_hermesa() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("brak checkoutu"));
+        let u = zainstalowany(&t, &m);
+        let checkout = t.sciezka().join("hermes");
+        fs::create_dir_all(&checkout).unwrap();
+        fs::write(
+            u.program.join("current.json"),
+            json!({"app": "/app", "hermes": checkout.to_string_lossy()}).to_string(),
+        )
+        .unwrap();
+        let pin = manifest::hermes(&repo()).unwrap();
+        let commit = pin["commit"].as_str().unwrap().to_owned();
+        *m.head_gita.borrow_mut() = Some("0".repeat(40));
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("a pin ma"));
+        assert!(w["rada"].as_str().unwrap().contains("hermes update"));
+        *m.head_gita.borrow_mut() = Some(commit.clone());
+        let py = srodowisko::hermes_python(&checkout);
+        fs::create_dir_all(py.parent().unwrap()).unwrap();
+        fs::write(&py, b"").unwrap();
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        assert!(w["opis"].as_str().unwrap().contains(&commit[..7]));
+        fs::remove_file(&py).unwrap();
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("brak środowiska"));
+        *m.head_gita.borrow_mut() = None;
+        fs::write(checkout.join(".hermes_build_sha"), format!("{commit}\n")).unwrap();
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        fs::write(&py, b"").unwrap();
+        let w = sprawdz_hermesa(&u, &repo(), &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+    }
+
+    #[test]
+    fn test_sprawdz_porty() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_porty(&u, &m, None, &m).unwrap();
+        assert_eq!(w.len(), 3);
+        assert!(w.iter().all(|x| x["stan"] == json!("ok")));
+        m.zajete_porty.borrow_mut().insert(9119);
+        *m.stan_panelu.borrow_mut() = ("obcy".to_owned(), "opis".to_owned());
+        *m.sluchacz.borrow_mut() = Some((999, "obcy.exe".to_owned()));
+        let w = sprawdz_porty(&u, &m, None, &m).unwrap();
+        let panel = w.iter().find(|x| x["nazwa"] == json!("port 9119 (panel)")).unwrap();
+        assert_eq!(panel["stan"], json!("blad"));
+        assert!(panel["opis"].as_str().unwrap().contains("zajęty: opis"));
+        *m.stan_panelu.borrow_mut() = ("brak".to_owned(), "brak odpowiedzi".to_owned());
+        *m.sluchacz.borrow_mut() = Some((112, "python.exe".to_owned()));
+        let stan = json!({
+            "nadzorca": {"pid": 100},
+            "uslugi": {"panel": {"pid": 102, "pidy": [112]}}
+        });
+        let w = sprawdz_porty(&u, &m, Some(&stan), &m).unwrap();
+        let panel = w.iter().find(|x| x["nazwa"] == json!("port 9119 (panel)")).unwrap();
+        assert_eq!(panel["stan"], json!("ok"));
+        assert!(
+            panel["opis"]
+                .as_str()
+                .unwrap()
+                .contains("używa go Jarvo (python.exe, PID 112)")
+        );
+        *m.sluchacz.borrow_mut() = Some((999, "obcy.exe".to_owned()));
+        let w = sprawdz_porty(&u, &m, Some(&stan), &m).unwrap();
+        let panel = w.iter().find(|x| x["nazwa"] == json!("port 9119 (panel)")).unwrap();
+        assert_eq!(panel["stan"], json!("uwaga"));
+        assert!(panel["opis"].as_str().unwrap().contains("nie przez usługę Jarva"));
+        m.zajete_porty.borrow_mut().clear();
+        let w = sprawdz_porty(&u, &m, Some(&stan), &m).unwrap();
+        let panel = w.iter().find(|x| x["nazwa"] == json!("port 9119 (panel)")).unwrap();
+        assert_eq!(panel["stan"], json!("uwaga"));
+        assert!(
+            panel["opis"]
+                .as_str()
+                .unwrap()
+                .contains("serwis działa, ale nikt nie słucha")
+        );
+        m.zajete_porty.borrow_mut().insert(9119);
+        *m.stan_panelu.borrow_mut() = ("nasz".to_owned(), String::new());
+        let w = sprawdz_porty(&u, &m, None, &m).unwrap();
+        let panel = w.iter().find(|x| x["nazwa"] == json!("port 9119 (panel)")).unwrap();
+        assert_eq!(panel["opis"], json!("panel Jarva"));
+    }
+
+    #[test]
+    fn test_sprawdz_autostart() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_autostart(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("nie sprawdzony"));
+        let u = zainstalowany(&t, &m);
+        *m.stan_autostartu.borrow_mut() = json!({"sprawdzony": false, "powod": "brak"});
+        let w = sprawdz_autostart(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["rada"].as_str().unwrap().contains("Uruchom instalację ponownie"));
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": false, "opis": "wyłączony"});
+        let w = sprawdz_autostart(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["rada"].as_str().unwrap().contains("jarvo autostart on"));
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": true, "nasz": false, "opis": "wyłączony"});
+        let w = sprawdz_autostart(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": true, "nasz": true, "opis": "włączony"});
+        let w = sprawdz_autostart(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+    }
+
+    #[test]
+    fn test_sprawdz_polecenie() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_polecenie(&u, &m, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("nie sprawdzone"));
+        let u = zainstalowany(&t, &m);
+        let pusty = t.sciezka().join("pusty");
+        fs::create_dir_all(&pusty).unwrap();
+        *m.env.borrow_mut() = json!({
+            "JARVO_ROOT": u.root.to_string_lossy(), "PATH": pusty.to_string_lossy()
+        });
+        let w = sprawdz_polecenie(&u, &m, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("nie ma go w PATH"));
+        let bin = u.root.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let plik = bin.join(if WINDOWS { "jarvo.cmd" } else { "jarvo" });
+        fs::write(&plik, b"x").unwrap();
+        zrob_wykonywalny(&plik);
+        *m.env.borrow_mut() = json!({
+            "JARVO_ROOT": u.root.to_string_lossy(), "PATH": bin.to_string_lossy()
+        });
+        let w = sprawdz_polecenie(&u, &m, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        assert_eq!(w["opis"], json!(tekst_sciezki(&plik)));
+        let inny = t.sciezka().join("inny");
+        fs::create_dir_all(&inny).unwrap();
+        let obcy = inny.join(if WINDOWS { "jarvo.cmd" } else { "jarvo" });
+        fs::write(&obcy, b"x").unwrap();
+        zrob_wykonywalny(&obcy);
+        *m.env.borrow_mut() = json!({
+            "JARVO_ROOT": u.root.to_string_lossy(), "PATH": inny.to_string_lossy()
+        });
+        let w = sprawdz_polecenie(&u, &m, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("w PATH najpierw jest"));
+    }
+
+    #[test]
+    fn test_sprawdz_git() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_git(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("brak w PATH"));
+        *m.program_bezwzgledny.borrow_mut() = Some("/usr/bin/git".to_owned());
+        let w = sprawdz_git(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        assert_eq!(w["opis"], json!("/usr/bin/git"));
+        let gitdir = t.sciezka().join("git");
+        fs::create_dir_all(&gitdir).unwrap();
+        let plik = gitdir.join(if WINDOWS { "git.exe" } else { "git" });
+        fs::write(&plik, b"x").unwrap();
+        zrob_wykonywalny(&plik);
+        let mut env = Map::new();
+        if WINDOWS {
+            env.insert(
+                "HERMES_GIT_BASH_PATH".to_owned(),
+                Value::String(gitdir.join("bash.exe").to_string_lossy().into_owned()),
+            );
+        }
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(
+            u.stan.join("narzedzia.json"),
+            json!({
+                "git": {
+                    "wersja": "2.56.0",
+                    "katalog": gitdir.to_string_lossy(),
+                    "bin": [gitdir.to_string_lossy()],
+                    "env": env
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        if WINDOWS {
+            let w = sprawdz_git(&u, &m).unwrap();
+            assert_eq!(w["stan"], json!("blad"));
+            assert!(w["opis"].as_str().unwrap().contains("Git Bash"));
+            fs::write(gitdir.join("bash.exe"), b"").unwrap();
+        }
+        let w = sprawdz_git(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        assert!(w["opis"].as_str().unwrap().contains("2.56.0"));
+        fs::remove_file(&plik).unwrap();
+        let w = sprawdz_git(&u, &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("brak git.exe"));
+    }
+
+    #[test]
+    fn test_sprawdz_chrome() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let plik = t.sciezka().join("chrome");
+        fs::write(&plik, b"").unwrap();
+        *m.env.borrow_mut() = json!({"JARVO_CHROME_PROBA": plik.to_string_lossy()});
+        let w = sprawdz_chrome(&m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        let opis = w["opis"].as_str().unwrap();
+        assert!(opis.starts_with("? ("), "{opis}");
+        assert!(opis.contains(&tekst_sciezki(&plik)), "{opis}");
+        *m.env.borrow_mut() = json!({
+            "JARVO_CHROME_PROBA": t.sciezka().join("nie-ma").to_string_lossy()
+        });
+        let w = sprawdz_chrome(&m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("brak (Komputer"));
+    }
+
+    #[test]
+    fn test_sprawdz_narzedzia() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        assert!(sprawdz_narzedzia(&u, &m).unwrap().is_empty());
+        let u = zainstalowany(&t, &m);
+        let uvdir = t.sciezka().join("uv");
+        fs::create_dir_all(&uvdir).unwrap();
+        let venv_py = t.sciezka().join("venv").join("bin").join("python");
+        fs::create_dir_all(venv_py.parent().unwrap()).unwrap();
+        fs::write(&venv_py, b"").unwrap();
+        fs::create_dir_all(&u.stan).unwrap();
+        let narz = json!({
+            "uv": {"katalog": uvdir.to_string_lossy()},
+            "model-paradee": {"katalog": t.sciezka().join("brak").to_string_lossy()},
+            "venv-narzedzia": {"python": venv_py.to_string_lossy()}
+        });
+        fs::write(u.stan.join("narzedzia.json"), narz.to_string()).unwrap();
+        *m.bin_floty_sprawdz.borrow_mut() = json!({});
+        *m.bin_floty_na_zywo.borrow_mut() = vec!["python3".to_owned()];
+        let w = sprawdz_narzedzia(&u, &m).unwrap();
+        let mapa: HashMap<String, &Value> = w.iter().map(|x| (x["nazwa"].as_str().unwrap().to_owned(), x)).collect();
+        assert_eq!(mapa["narzędzia"]["stan"], json!("blad"));
+        assert!(mapa["narzędzia"]["opis"].as_str().unwrap().contains("model-paradee"));
+        assert_eq!(mapa["programy floty"]["stan"], json!("blad"));
+        assert!(mapa["programy floty"]["opis"].as_str().unwrap().contains("python3"));
+        *m.bin_floty_sprawdz.borrow_mut() = json!({"python3": true});
+        let w = sprawdz_narzedzia(&u, &m).unwrap();
+        let mapa: HashMap<String, &Value> = w.iter().map(|x| (x["nazwa"].as_str().unwrap().to_owned(), x)).collect();
+        assert_eq!(mapa["programy floty"]["stan"], json!("ok"));
+    }
+
+    #[test]
+    fn test_sprawdz_brame() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        let w = sprawdz_brame(&u, &m, None, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("nie sprawdzone"));
+        let u = zainstalowany(&t, &m);
+        *m.czytaj_env.borrow_mut() = json!({});
+        let w = sprawdz_brame(&u, &m, None, &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("API_SERVER_KEY"));
+        *m.czytaj_env.borrow_mut() = json!({"API_SERVER_KEY": "a".repeat(64)});
+        m.klucz_api_dobry.set(true);
+        m.port_api.set(19161);
+        let w = sprawdz_brame(&u, &m, None, &m).unwrap();
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert!(w["opis"].as_str().unwrap().contains("19161"));
+        *m.zapytaj_http.borrow_mut() = None;
+        let stan = json!({"uslugi": {"brama": {"stan": "dziala"}}});
+        let w = sprawdz_brame(&u, &m, Some(&stan), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("nikt nie odpowiada"));
+        assert!(w["rada"].as_str().unwrap().contains("jarvo logs brama"));
+        *m.zapytaj_http.borrow_mut() = Some((200, json!({"platform": "hermes-agent", "version": "0.21.5"})));
+        let w = sprawdz_brame(&u, &m, Some(&stan), &m).unwrap();
+        assert_eq!(w["stan"], json!("ok"));
+        assert!(w["opis"].as_str().unwrap().contains("Hermes 0.21.5"));
+        *m.zapytaj_http.borrow_mut() = Some((404, Value::Null));
+        let w = sprawdz_brame(&u, &m, Some(&stan), &m).unwrap();
+        assert_eq!(w["stan"], json!("blad"));
+        assert!(w["opis"].as_str().unwrap().contains("odpowiedź HTTP 404"));
+    }
+
+    fn mock_diagnozy(t: &Katalog) -> (Mock, Uklad) {
+        let m = Mock::nowy();
+        let u = zainstalowany(t, &m);
+        let pusty = t.sciezka().join("pusty-path");
+        fs::create_dir_all(&pusty).unwrap();
+        *m.env.borrow_mut() = json!({
+            "JARVO_ROOT": u.root.to_string_lossy(), "PATH": pusty.to_string_lossy()
+        });
+        *m.katalog_aplikacji.borrow_mut() = repo();
+        *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
+        m.sys_wersja.set((3, 13, 0));
+        *m.sys_exe.borrow_mut() = "/usr/bin/python3".to_owned();
+        *m.python_jarva.borrow_mut() = PathBuf::from("/usr/bin/python3");
+        *m.sqlite_wersja.borrow_mut() = "3.53.0".to_owned();
+        m.sqlite_info.set((3, 53, 0));
+        m.fts5.set(true);
+        *m.dodatki_sprawdzenie.borrow_mut() = json!({
+            "nazwa": "profil instalacji", "stan": "ok", "opis": "pełna", "rada": ""
+        });
+        (m, u)
+    }
+
+    #[test]
+    fn test_zbierz_diagnoze() {
+        let t = Katalog::nowy();
+        let (m, u) = mock_diagnozy(&t);
+        let d = zbierz_diagnoze(&u, &m, &m).unwrap();
+        assert_eq!(d["root"], json!(tekst_sciezki(&u.root)));
+        assert_eq!(d["czas"], json!("2026-10-25T10:00:00"));
+        assert_eq!(d["serwis"], json!(false));
+        let wyniki = d["wyniki"].as_array().unwrap();
+        assert!(wyniki.len() >= 10);
+        let nazwy: Vec<&str> = wyniki.iter().map(|w| w["nazwa"].as_str().unwrap()).collect();
+        assert!(nazwy.contains(&"korzeń"));
+        assert!(nazwy.contains(&"profil instalacji"));
+        let bledy = wyniki.iter().filter(|w| w["stan"] == json!("blad")).count() as i64;
+        let uwagi = wyniki.iter().filter(|w| w["stan"] == json!("uwaga")).count() as i64;
+        assert_eq!(d["bledy"], json!(bledy));
+        assert_eq!(d["uwagi"], json!(uwagi));
+        assert!(bledy > 0);
+    }
+
+    #[test]
+    fn test_opis_diagnozy() {
+        let d = json!({
+            "root": "/r",
+            "wyniki": [
+                {"nazwa": "a", "stan": "ok", "opis": "ok", "rada": "nie pokazuj"},
+                {"nazwa": "b", "stan": "uwaga", "opis": "uwaga", "rada": "rada b"},
+                {"nazwa": "c", "stan": "blad", "opis": "blad", "rada": "rada c"}
+            ],
+            "bledy": 1,
+            "uwagi": 1
+        });
+        let opis = opis_diagnozy(&d).unwrap();
+        assert!(opis.starts_with("Jarvo doctor: /r"), "{opis}");
+        assert!(opis.contains("  [ok]    a: ok"), "{opis}");
+        assert!(opis.contains("  [uwaga] b: uwaga"), "{opis}");
+        assert!(opis.contains("  [błąd]  c: blad"), "{opis}");
+        assert!(opis.contains("          rada: rada b"), "{opis}");
+        assert!(opis.contains("          rada: rada c"), "{opis}");
+        assert!(!opis.contains("rada: nie pokazuj"), "{opis}");
+        assert!(opis.contains("Wynik: 1 ok, 1 uwag, 1 błędów."), "{opis}");
+    }
+
+    #[test]
+    fn test_polecenie_doctor() {
+        let t = Katalog::nowy();
+        let (m, u) = mock_diagnozy(&t);
+        let a = ArgumentyTestowe::default();
+        assert_eq!(polecenie_doctor(&u, &a, &m, &m).unwrap(), 1);
+        assert!(m.out_tekst().contains("Jarvo doctor: "));
+        let mut a2 = ArgumentyTestowe::default();
+        a2.json = true;
+        *m.json_dumps.borrow_mut() = Some("{\"bledy\": 1}".to_owned());
+        m.out.borrow_mut().clear();
+        assert_eq!(polecenie_doctor(&u, &a2, &m, &m).unwrap(), 1);
+        assert_eq!(m.out_tekst(), "{\"bledy\": 1}");
+    }
+
+    #[test]
+    fn test_main() {
+        let t = Katalog::nowy();
+        let m = Mock::nowy();
+        let u = uklad_test(&t.sciezka().join("j"));
+        *m.env.borrow_mut() = json!({"JARVO_ROOT": u.root.to_string_lossy()});
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::SystemExit(Some(2)));
+        assert_eq!(
+            main(Some(vec!["status".into()]), false, &m, &m).unwrap(),
+            WynikMain::Kod(2)
+        );
+        let mut a = ArgumentyTestowe::default();
+        a.polecenie = Some("status".to_owned());
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a),
+            reszta: vec!["x".into(), "y".into()],
+        });
+        assert_eq!(
+            main(Some(vec!["status".into()]), false, &m, &m).unwrap(),
+            WynikMain::Kod(2)
+        );
+        assert_eq!(
+            m.blad_argumentow_tekst.borrow().as_deref(),
+            Some("nieznane argumenty: x y")
+        );
+        let mut a = ArgumentyTestowe::default();
+        a.polecenie = Some("chat".to_owned());
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a),
+            reszta: vec!["--".into(), "-q".into(), "hej".into()],
+        });
+        *m.ustawienia.borrow_mut() = vec![("JARVO_PANEL_PORT".into(), "19199".into())];
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(7));
+        assert_eq!(
+            main(Some(vec!["chat".into()]), true, &m, &m).unwrap(),
+            WynikMain::Kod(7)
+        );
+        assert_eq!(
+            m.env_get("JARVO_PANEL_PORT").unwrap(),
+            Some(Value::String("19199".to_owned()))
+        );
+        assert!(
+            m.os_env
+                .borrow()
+                .contains(&("JARVO_PANEL_PORT".to_owned(), "19199".to_owned()))
+        );
+        assert_eq!(
+            m.uruchom_reszta.borrow().as_deref(),
+            Some(&["-q".to_owned(), "hej".to_owned()][..])
+        );
+        let mut a = ArgumentyTestowe::default();
+        a.polecenie = Some("chat".to_owned());
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a.clone()),
+            reszta: Vec::new(),
+        });
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Przerwanie);
+        assert_eq!(
+            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
+            WynikMain::Kod(130)
+        );
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a.clone()),
+            reszta: Vec::new(),
+        });
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Wyjatek {
+            nazwa: "ValueError".to_owned(),
+            tekst: "zły".to_owned(),
+        });
+        assert_eq!(
+            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
+            WynikMain::Kod(1)
+        );
+        assert!(
+            m.err_tekst()
+                .contains("BŁĄD: ValueError: zły (pełny ślad: JARVO_DEBUG=1)")
+        );
+        m.env_ustaw("JARVO_DEBUG", "1").unwrap();
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a.clone()),
+            reszta: Vec::new(),
+        });
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Wyjatek {
+            nazwa: "ValueError".to_owned(),
+            tekst: "zły".to_owned(),
+        });
+        assert_eq!(
+            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
+            WynikMain::Ponow
+        );
+        m.env_ustaw("JARVO_DEBUG", "0").unwrap();
+        let mut a = ArgumentyTestowe::default();
+        a.wersja = true;
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a),
+            reszta: Vec::new(),
+        });
+        *m.katalog_aplikacji.borrow_mut() = repo();
+        *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
+        m.out.borrow_mut().clear();
+        assert_eq!(main(Some(Vec::new()), false, &m, &m).unwrap(), WynikMain::Kod(0));
+        assert!(m.out_tekst().starts_with("Jarvo abc123 ("));
+        let mut a = ArgumentyTestowe::default();
+        a.polecenie = Some("chat".to_owned());
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a),
+            reszta: Vec::new(),
+        });
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(0));
+        *m.argv_procesu.borrow_mut() = vec!["--tryb".into(), "pytaj".into()];
+        assert_eq!(main(None, false, &m, &m).unwrap(), WynikMain::Kod(0));
+        assert_eq!(
+            m.parsuj_argv.borrow().as_deref(),
+            Some(&["chat".to_owned(), "--tryb".to_owned(), "pytaj".to_owned()][..])
+        );
+        let mut a = ArgumentyTestowe::default();
+        a.polecenie = Some("status".to_owned());
+        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
+            argumenty: Box::new(a),
+            reszta: Vec::new(),
+        });
+        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(0));
+        m.brak_konsoli.set(true);
+        *m.tempdir.borrow_mut() = t.sciezka().join("tmp");
+        *m.argv_procesu.borrow_mut() = vec!["status".into()];
+        *m.env.borrow_mut() = json!({
+            "JARVO_ROOT": t.sciezka().join("nie-ma").to_string_lossy()
+        });
+        assert_eq!(main(None, true, &m, &m).unwrap(), WynikMain::Kod(0));
+        let (sciezka, argv) = m.log_zalozony.borrow().clone().unwrap();
+        assert_eq!(sciezka, t.sciezka().join("tmp").join("jarvo-serwis-start.log"));
+        assert_eq!(argv, vec!["status"]);
+    }
+
+    #[test]
+    fn test_uruchom_na_pierwszym_planie() {
+        let m = Mock::nowy();
+        let argv = vec!["program".to_owned(), "arg".to_owned()];
+        let env = json!({"A": "1"});
+        if WINDOWS {
+            m.popen_kod.set(7);
+            assert_eq!(uruchom_na_pierwszym_planie(&argv, &env, &m).unwrap(), 7);
+            assert!(m.sigint_ignorowany.get() && m.sigint_przywrocony.get());
+        } else {
+            assert_eq!(uruchom_na_pierwszym_planie(&argv, &env, &m).unwrap(), 0);
+            assert_eq!(m.execvpe_calls.borrow().len(), 1);
+            assert_eq!(m.execvpe_calls.borrow()[0].0, argv);
+        }
+    }
+}
