@@ -9,11 +9,12 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::Router;
-use serde_json::{Map, Value};
+use serde::Serialize;
+use serde_json::json;
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
@@ -21,6 +22,7 @@ const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PORT_DOMYSLNY: u16 = 9121;
 const KLUCZ_MIN: usize = 32;
 const UKRYTE: &str = "[ukryte]";
+const METODY_ZAPISU: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
 #[tokio::main]
 async fn main() {
@@ -88,10 +90,9 @@ fn port_z_otoczenia() -> Result<u16, String> {
 async fn czekaj_na_eof() {
     let mut stdin = tokio::io::stdin();
     let mut bufor = [0u8; 1024];
-    loop {
-        match stdin.read(&mut bufor).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+    while let Ok(n) = stdin.read(&mut bufor).await {
+        if n == 0 {
+            break;
         }
     }
 }
@@ -104,24 +105,22 @@ fn aplikacja(home: PathBuf, klucz: Arc<String>) -> Router {
         .layer(middleware::from_fn_with_state(klucz, brama))
 }
 
-async fn brama(State(klucz): State<Arc<String>>, req: Request, next: Next) -> Response {
+async fn brama(State(klucz): State<Arc<String>>, mut req: Request, next: Next) -> Response {
     let podany = req.headers().get("x-jarvo-panel").map(|v| v.as_bytes());
     if !podany.is_some_and(|p| rowne(p, klucz.as_bytes())) {
-        return odpowiedz_json(401, &json_detail("Unauthenticated"));
+        return odpowiedz_json(401, &json!({"detail": "Unauthenticated"}));
+    }
+    if *req.method() == Method::HEAD {
+        *req.method_mut() = Method::from_bytes(b"JARVO-HEAD").expect("metoda sondy");
     }
     let mut odp = next.run(req).await;
     if odp.status() == StatusCode::NOT_FOUND && !jest_json(&odp) {
-        return odpowiedz_json(404, &json_detail("Not Found"));
+        ustaw_json(&mut odp, 404, &json!({"detail": "Not Found"}));
     }
     if odp.status() == StatusCode::METHOD_NOT_ALLOWED {
         popraw_allow(&mut odp);
         if !jest_json(&odp) {
-            let allow = odp.headers().get(header::ALLOW).cloned();
-            let mut nowa = odpowiedz_json(405, &json_detail("Method Not Allowed"));
-            if let Some(allow) = allow {
-                nowa.headers_mut().insert(header::ALLOW, allow);
-            }
-            return nowa;
+            ustaw_json(&mut odp, 405, &json!({"detail": "Method Not Allowed"}));
         }
     }
     odp
@@ -146,122 +145,106 @@ fn jest_json(odp: &Response) -> bool {
 }
 
 fn popraw_allow(odp: &mut Response) {
-    let Some(wartosc) = odp
-        .headers()
-        .get(header::ALLOW)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.to_owned())
-    else {
-        return;
+    let nowy = {
+        let Some(allow) = odp
+            .headers()
+            .get(header::ALLOW)
+            .and_then(|v| v.to_str().ok())
+        else {
+            return;
+        };
+        let mut nowy = String::new();
+        for metoda in allow.split(',').map(str::trim) {
+            if metoda.is_empty() || metoda.eq_ignore_ascii_case("HEAD") {
+                continue;
+            }
+            if !nowy.is_empty() {
+                nowy.push_str(", ");
+            }
+            nowy.push_str(metoda);
+        }
+        nowy
     };
-    let metody: Vec<&str> = wartosc.split(',').map(str::trim).filter(|m| !m.is_empty()).collect();
-    if metody.is_empty() {
-        return;
-    }
-    if let Ok(wartosc) = HeaderValue::from_str(&metody.join(", ")) {
+    if let Ok(wartosc) = HeaderValue::from_str(&nowy) {
         odp.headers_mut().insert(header::ALLOW, wartosc);
     }
 }
 
 async fn nie_znaleziono() -> Response {
-    odpowiedz_json(404, &json_detail("Not Found"))
+    odpowiedz_json(404, &json!({"detail": "Not Found"}))
 }
 
 async fn wymagaj_csrf(req: Request, next: Next) -> Response {
-    if powod_odmowy(req.method().as_str(), req.headers()).is_some() {
+    if powod_odmowy(req.method().as_str(), req.headers()) {
         return odpowiedz_csrf();
     }
     next.run(req).await
 }
 
 /// Reguły `ochrona.powod_odmowy` dla zapisu (POST, PUT, PATCH, DELETE): Sec-Fetch-Site, Origin wobec Host,
-/// X-Jarvo-Request: 1 i Content-Type JSON. `None` = zapis dozwolony.
-fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> Option<String> {
-    let metoda = metoda.to_ascii_uppercase();
-    if !matches!(metoda.as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
-        return None;
+/// X-Jarvo-Request: 1 i Content-Type JSON. `true` = zapis odrzucony.
+fn powod_odmowy(metoda: &str, naglowki: &HeaderMap) -> bool {
+    if !METODY_ZAPISU.iter().any(|&m| metoda.eq_ignore_ascii_case(m)) {
+        return false;
     }
-    let naglowek = |nazwa: &str| naglowki.get(nazwa).map(|v| v.to_str().unwrap_or("").to_owned());
-    let wlasny = naglowek("x-jarvo-request").is_some_and(|v| v.trim() == "1");
-    let skad = naglowek("sec-fetch-site");
-    let origin = naglowek("origin");
-    if let Some(skad) = skad {
-        if skad.trim().to_lowercase() != "same-origin" {
-            return Some(format!("sec-fetch-site={skad}"));
+    let wlasny = naglowek(naglowki, "x-jarvo-request").is_some_and(|v| v.trim() == "1");
+    if let Some(skad) = naglowek(naglowki, "sec-fetch-site") {
+        if !skad.trim().eq_ignore_ascii_case("same-origin") {
+            return true;
         }
-    } else if let Some(origin) = origin {
-        let host = naglowek("host").unwrap_or_default();
-        if !origin_zgadza_sie(origin.trim(), host.trim()) {
-            let skrocony: String = origin.chars().take(80).collect();
-            return Some(format!("origin={skrocony}"));
+    } else if let Some(origin) = naglowek(naglowki, "origin") {
+        if !origin_zgadza_sie(origin, naglowek(naglowki, "host").unwrap_or("")) {
+            return true;
         }
     } else if !wlasny {
-        return Some("brak Origin i Sec-Fetch-Site".to_owned());
+        return true;
     }
     if !wlasny {
-        let typ = naglowek("content-type").unwrap_or_default();
-        let typ = typ.split(';').next().unwrap_or("").trim().to_lowercase();
-        if typ != "application/json" {
-            let opis = if typ.is_empty() { "brak".to_owned() } else { typ };
-            return Some(format!("content-type={opis}"));
+        let typ = naglowek(naglowki, "content-type").unwrap_or("");
+        let typ = typ.split(';').next().unwrap_or("").trim();
+        if !typ.eq_ignore_ascii_case("application/json") {
+            return true;
         }
     }
-    None
+    false
+}
+
+fn naglowek<'a>(naglowki: &'a HeaderMap, nazwa: &str) -> Option<&'a str> {
+    naglowki.get(nazwa).map(|v| v.to_str().unwrap_or(""))
 }
 
 fn origin_zgadza_sie(origin: &str, host: &str) -> bool {
-    let Some((schemat, reszta)) = origin.split_once(':') else {
+    let Some((schemat, reszta)) = origin.trim().split_once("://") else {
         return false;
     };
-    let mut znaki = schemat.chars();
-    let Some(pierwszy) = znaki.next() else {
-        return false;
-    };
-    if !pierwszy.is_ascii_alphabetic()
-        || !znaki.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        || !matches!(schemat.to_ascii_lowercase().as_str(), "http" | "https")
-    {
+    if !(schemat.eq_ignore_ascii_case("http") || schemat.eq_ignore_ascii_case("https")) {
         return false;
     }
-    let Some(reszta) = reszta.strip_prefix("//") else {
-        return false;
-    };
-    let koniec = reszta.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(reszta.len());
-    let netloc = &reszta[..koniec];
-    !netloc.is_empty() && netloc.to_lowercase() == host.trim().to_lowercase()
+    let netloc = reszta.split(['/', '?', '#']).next().unwrap_or("");
+    !netloc.is_empty() && netloc.eq_ignore_ascii_case(host.trim())
 }
 
 fn odpowiedz_csrf() -> Response {
-    let mut blad = Map::new();
-    blad.insert("kod".to_owned(), Value::String("csrf".to_owned()));
-    blad.insert(
-        "komunikat".to_owned(),
-        Value::String("Odmowa zapisu: żądanie nie przyszło z panelu Jarvo.".to_owned()),
-    );
-    blad.insert(
-        "komunikat_en".to_owned(),
-        Value::String("Write refused: the request did not come from the Jarvo dashboard.".to_owned()),
-    );
-    let mut mapa = Map::new();
-    mapa.insert("blad".to_owned(), Value::Object(blad));
-    odpowiedz_json(403, &Value::Object(mapa))
-}
-
-fn json_detail(tekst: &str) -> Value {
-    let mut mapa = Map::new();
-    mapa.insert("detail".to_owned(), Value::String(tekst.to_owned()));
-    Value::Object(mapa)
+    blad(
+        403,
+        "csrf",
+        "Odmowa zapisu: żądanie nie przyszło z panelu Jarvo.",
+        "Write refused: the request did not come from the Jarvo dashboard.",
+    )
 }
 
 /// `blad(status, kod, komunikat, komunikat_en)` z `trasy_rozmow.py`: `{"blad": {"kod", "komunikat", "komunikat_en"}}`.
 pub(crate) fn blad(status: u16, kod: &str, pl: &str, en: &str) -> Response {
-    let mut wewnatrz = Map::new();
-    wewnatrz.insert("kod".to_owned(), Value::String(kod.to_owned()));
-    wewnatrz.insert("komunikat".to_owned(), Value::String(pl.to_owned()));
-    wewnatrz.insert("komunikat_en".to_owned(), Value::String(en.to_owned()));
-    let mut mapa = Map::new();
-    mapa.insert("blad".to_owned(), Value::Object(wewnatrz));
-    odpowiedz_json(status, &Value::Object(mapa))
+    odpowiedz_json(
+        status,
+        &json!({
+            "blad": {
+                "kod": kod,
+                "komunikat": pl,
+                "komunikat_en": en,
+            }
+        }),
+    )
 }
 
 /// `ochrona.utajnij`: wzorce `infra_zasady::ukryj_sekrety` z tym samym znacznikiem co Python (`[ukryte]`).
@@ -281,83 +264,38 @@ pub(crate) fn utajnij(tekst: &str) -> String {
     wynik.replace(&oslona, znacznik)
 }
 
-fn odpowiedz_json(status: u16, wartosc: &Value) -> Response {
-    let cialo = json_kompakt(wartosc);
-    let mut odp = Response::new(Body::from(cialo));
+struct FormatterPythona;
+
+impl serde_json::ser::Formatter for FormatterPythona {
+    fn write_f64<W>(&mut self, writer: &mut W, value: f64) -> std::io::Result<()>
+    where
+        W: ?Sized + std::io::Write,
+    {
+        writer.write_all(jarvo_rdzen::fundament::json::repr_float(value).as_bytes())
+    }
+}
+
+/// JSON jak `JSONResponse` FastAPI: `ensure_ascii=False`, `separators=(",", ":")`, kolejność kluczy zachowana,
+/// liczby zmiennoprzecinkowe jak w Pythonie.
+fn cialo_json(wartosc: &serde_json::Value) -> Vec<u8> {
+    let mut cialo: Vec<u8> = Vec::new();
+    let mut serializator = serde_json::Serializer::with_formatter(&mut cialo, FormatterPythona);
+    wartosc
+        .serialize(&mut serializator)
+        .expect("serializacja JSON do pamięci");
+    cialo
+}
+
+fn ustaw_json(odp: &mut Response, status: u16, wartosc: &serde_json::Value) {
     *odp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    odp.headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    *odp.body_mut() = Body::from(cialo_json(wartosc));
+    let naglowki = odp.headers_mut();
+    let _ = naglowki.remove(header::CONTENT_LENGTH);
+    naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+}
+
+pub(crate) fn odpowiedz_json(status: u16, wartosc: &serde_json::Value) -> Response {
+    let mut odp = Response::new(Body::empty());
+    ustaw_json(&mut odp, status, wartosc);
     odp
-}
-
-/// JSON jak `JSONResponse` FastAPI: `ensure_ascii=False`, `separators=(",", ":")`, kolejność kluczy zachowana.
-fn json_kompakt(wartosc: &Value) -> String {
-    let mut out = String::new();
-    pisz_json(wartosc, &mut out);
-    out
-}
-
-fn pisz_json(wartosc: &Value, out: &mut String) {
-    match wartosc {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                out.push_str(&i.to_string());
-            } else if let Some(u) = n.as_u64() {
-                out.push_str(&u.to_string());
-            } else if let Some(f) = n.as_f64() {
-                out.push_str(&jarvo_rdzen::fundament::json::repr_float(f));
-            } else {
-                out.push_str(&n.to_string());
-            }
-        }
-        Value::String(s) => pisz_json_napis(s, out),
-        Value::Array(lista) => {
-            out.push('[');
-            for (i, x) in lista.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                pisz_json(x, out);
-            }
-            out.push(']');
-        }
-        Value::Object(mapa) => {
-            out.push('{');
-            for (i, (k, v)) in mapa.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                pisz_json_napis(k, out);
-                out.push(':');
-                pisz_json(v, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn pisz_json_napis(s: &str, out: &mut String) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < ' ' => {
-                let kod = c as u32;
-                out.push_str("\\u00");
-                out.push(HEX[((kod >> 4) & 0xf) as usize] as char);
-                out.push(HEX[(kod & 0xf) as usize] as char);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }
