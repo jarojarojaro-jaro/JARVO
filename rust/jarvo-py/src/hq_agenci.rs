@@ -329,12 +329,14 @@ impl AgenciPy {
         let tryb = wywolaj_e2e(py, &e2e)?;
         let wstep = {
             let mut r = zajmij(py, &self.rdzen)?;
-            r.moze_koordynowac_wstep(&nazwa_v, tryb)
-                .map_err(|b| wyjatek(py, b))?
+            r.moze_koordynowac_wstep(&nazwa_v, tryb).map_err(|b| wyjatek(py, b))?
         };
         match wstep {
             Some(wynik) => Ok(wynik),
-            None => wywolaj_e2e(py, &e2e),
+            None => {
+                let e2e = self.e2e_obiekt(py)?;
+                wywolaj_e2e(py, &e2e)
+            }
         }
     }
 
