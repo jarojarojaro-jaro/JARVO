@@ -209,8 +209,7 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
             if let Some(i) = n.as_i64() {
                 Ok(i)
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u)
-                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "int too large".to_owned()))
+                i64::try_from(u).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "int too large".to_owned()))
             } else if let Some(f) = n.as_f64() {
                 Ok(f.trunc() as i64)
             } else {
@@ -220,10 +219,7 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
         Value::String(s) => s.trim().parse::<i64>().map_err(|_| {
             Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "invalid literal for int() with base 10: {}",
-                    system::repr_napisu(s)
-                ),
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
             )
         }),
         inne => Err(Blad::komunikat(
@@ -280,10 +276,7 @@ fn join_spacja(v: &Value) -> Result<String, Blad> {
                     inne => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "sequence item {i}: expected str instance, {} found",
-                                typ_pythona(inne)
-                            ),
+                            format!("sequence item {i}: expected str instance, {} found", typ_pythona(inne)),
                         ));
                     }
                 }
@@ -316,7 +309,11 @@ fn format_float0(x: f64) -> String {
     if x.is_nan() {
         "nan".to_owned()
     } else if x.is_infinite() {
-        if x.is_sign_negative() { "-inf".to_owned() } else { "inf".to_owned() }
+        if x.is_sign_negative() {
+            "-inf".to_owned()
+        } else {
+            "inf".to_owned()
+        }
     } else {
         format!("{x:.0}")
     }
@@ -533,12 +530,7 @@ pub fn model_zapasowy(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Str
 }
 
 /// Klucz listy `fallback_providers` profili: włączony Local AI z modelem na plus, inaczej wpis znika.
-pub fn zapasowy<I: Interfejs>(
-    u: &Uklad,
-    d: &Value,
-    lista: Option<&Value>,
-    i: &mut I,
-) -> Result<Value, I::Blad> {
+pub fn zapasowy<I: Interfejs>(u: &Uklad, d: &Value, lista: Option<&Value>, i: &mut I) -> Result<Value, I::Blad> {
     let wlaczony = prawda_opcjonalna(pobierz(d, "wlaczony")?);
     let model = if wlaczony {
         let brak = Value::Null;
@@ -722,9 +714,7 @@ pub fn zapisz_ustawienie<I: Interfejs>(
         zmiany_agenta.insert(k, v);
     }
     let pierwszy = match lista {
-        Some(l) if prawdziwa(l) => pierwszy_element(l)?
-            .map(|v| tekst_pythona(&v))
-            .unwrap_or_default(),
+        Some(l) if prawdziwa(l) => pierwszy_element(l)?.map(|v| tekst_pythona(&v)).unwrap_or_default(),
         _ => String::new(),
     };
     let pierwszy = if pierwszy.is_empty() { model } else { pierwszy };
@@ -822,11 +812,8 @@ pub fn zapisz_i_ustaw<I: Interfejs>(
     i: &mut I,
 ) -> Result<i64, I::Blad> {
     let brak = Value::Null;
-    let arg = match lista {
-        Some(v) => ListaArg::Wartosc(v),
-        None => ListaArg::Wartosc(&brak),
-    };
-    let w = i.wywolaj_zapisz(u, d, arg, None)?;
+    let lista_val = lista.unwrap_or(&brak);
+    let w = i.wywolaj_zapisz(u, d, lista_val, None)?;
     let profil = element(&w, "profile")?;
     let agenci = element(&w, "agenci")?;
     let lp = dlugosc(profil)?;
@@ -878,12 +865,7 @@ pub fn polecenie_off<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad>
     };
     d.insert("wlaczony".to_owned(), Value::Bool(false));
     d.insert("domyslny".to_owned(), Value::Bool(false));
-    i.wywolaj_zapisz_i_ustaw(
-        u,
-        &Value::Object(d),
-        "Local AI wyłączone",
-        ListaArg::Domyslna,
-    )
+    i.wywolaj_zapisz_i_ustaw(u, &Value::Object(d), "Local AI wyłączone", ListaArg::Domyslna)
 }
 
 /// `jarvo local-ai zainstaluj`: plan albo instalacja lokalnego modelu i podpięcie.
@@ -972,11 +954,7 @@ pub fn polecenie_zainstaluj<I: Interfejs>(u: &Uklad, app: &Path, i: &mut I) -> R
                 }
                 None => String::new(),
             };
-            let etyk = if sha.is_some_and(prawdziwa) {
-                "sha256"
-            } else {
-                "oid"
-            };
+            let etyk = if sha.is_some_and(prawdziwa) { "sha256" } else { "oid" };
             let cel = element(f, "cel")?;
             i.pisz(&format!(
                 "  model:  {} ({}, {} {}...)",
@@ -1093,15 +1071,13 @@ pub struct SpecyfikacjaPolecen {
 
 /// Specyfikacja polecenia `jarvo local-ai` (teksty pomocy i argumenty znak w znak jak w Pythonie).
 pub fn specyfikacja() -> SpecyfikacjaPolecen {
-    let arg = |nazwa: &'static str,
-               domyslna: Option<&'static str>,
-               akcja: AkcjaArgumentu,
-               help: String| ArgumentPolecenia {
-        nazwa,
-        domyslna,
-        akcja,
-        help,
-    };
+    let arg =
+        |nazwa: &'static str, domyslna: Option<&'static str>, akcja: AkcjaArgumentu, help: String| ArgumentPolecenia {
+            nazwa,
+            domyslna,
+            akcja,
+            help,
+        };
     SpecyfikacjaPolecen {
         nazwa: "local-ai",
         help: "lokalne modele (wykrywanie, instalacja jednym kliknięciem): status, on, off, zainstaluj",
@@ -1278,8 +1254,7 @@ mod testy {
         type Restart = (String, String);
 
         fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Option<Vec<u8>>, Blad> {
-            self.http_zadania
-                .push((url.to_owned(), czas, klucz.to_owned()));
+            self.http_zadania.push((url.to_owned(), czas, klucz.to_owned()));
             Ok(self.http.clone())
         }
 
@@ -1302,21 +1277,11 @@ mod testy {
             wpis(d, lista_opt(lista), self)
         }
 
-        fn wywolaj_model_zapasowy(
-            &mut self,
-            u: &Uklad,
-            d: &Value,
-            lista: ListaArg<'_>,
-        ) -> Result<String, Blad> {
+        fn wywolaj_model_zapasowy(&mut self, u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<String, Blad> {
             model_zapasowy(u, d, lista_opt(lista))
         }
 
-        fn wywolaj_zapasowy(
-            &mut self,
-            u: &Uklad,
-            d: &Value,
-            lista: ListaArg<'_>,
-        ) -> Result<Value, Blad> {
+        fn wywolaj_zapasowy(&mut self, u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<Value, Blad> {
             zapasowy(u, d, lista_opt(lista), self)
         }
 
@@ -1327,8 +1292,7 @@ mod testy {
             lista: &Value,
             domyslny: Option<bool>,
         ) -> Result<Value, Blad> {
-            self.zapisz_wywolania
-                .push((d.clone(), lista.clone(), domyslny));
+            self.zapisz_wywolania.push((d.clone(), lista.clone(), domyslny));
             if let Some(v) = &self.zapisz {
                 return Ok(v.clone());
             }
@@ -1336,13 +1300,7 @@ mod testy {
             zapisz_ustawienie(u, d, opt, domyslny.unwrap_or(false), self)
         }
 
-        fn wywolaj_zapisz_i_ustaw(
-            &mut self,
-            u: &Uklad,
-            d: &Value,
-            co: &str,
-            lista: ListaArg<'_>,
-        ) -> Result<i64, Blad> {
+        fn wywolaj_zapisz_i_ustaw(&mut self, u: &Uklad, d: &Value, co: &str, lista: ListaArg<'_>) -> Result<i64, Blad> {
             self.zapisz_i_ustaw_wywolania
                 .push((d.clone(), co.to_owned(), lista_opt(lista).cloned()));
             if let Some(v) = self.zapisz_i_ustaw {
@@ -1370,12 +1328,7 @@ mod testy {
             Ok(self.profil_lekkiego.clone())
         }
 
-        fn wywolaj_lekki_zapewnij(
-            &mut self,
-            _u: &Uklad,
-            d: &Value,
-            lista: &Value,
-        ) -> Result<Value, Blad> {
+        fn wywolaj_lekki_zapewnij(&mut self, _u: &Uklad, d: &Value, lista: &Value) -> Result<Value, Blad> {
             self.lekki_wywolania.push((d.clone(), lista.clone()));
             Ok(self.lekki.clone())
         }
@@ -1386,8 +1339,7 @@ mod testy {
         }
 
         fn plan_hf(&mut self, app: &Path, hf: &str, _u: &Uklad) -> Result<PlanWynik, Blad> {
-            self.plan_hf_wywolania
-                .push((app.to_path_buf(), hf.to_owned()));
+            self.plan_hf_wywolania.push((app.to_path_buf(), hf.to_owned()));
             Ok(self.plan_hf_wynik.clone())
         }
 
@@ -1405,12 +1357,8 @@ mod testy {
             hf: &str,
             domyslny: bool,
         ) -> Result<PlanWynik, Blad> {
-            self.zainstaluj_wywolania.push((
-                app.to_path_buf(),
-                model_id.to_owned(),
-                hf.to_owned(),
-                domyslny,
-            ));
+            self.zainstaluj_wywolania
+                .push((app.to_path_buf(), model_id.to_owned(), hf.to_owned(), domyslny));
             Ok(self.zainstaluj_wynik.clone())
         }
 
@@ -1583,10 +1531,7 @@ mod testy {
             &json!({"argv": ["llama-server", "-m", "m.gguf", "--alias", "MiniCPM5", "-c", "65536"]}),
         );
         assert_eq!(model_zapasowy(&u, &json!({}), None).unwrap(), "MiniCPM5");
-        assert_eq!(
-            model_zapasowy(&u, &json!({"model": "zapas"}), None).unwrap(),
-            "zapas"
-        );
+        assert_eq!(model_zapasowy(&u, &json!({"model": "zapas"}), None).unwrap(), "zapas");
         zapisz_json(
             &u.stan.join("llama-server.json"),
             &json!({"model_api_id": "api-id", "argv": ["llama-server", "--model", "m.gguf"]}),
@@ -1745,7 +1690,11 @@ mod testy {
         fs::create_dir_all(u.dane.join("profiles").join("jarvo")).unwrap();
         fs::write(u.dane.join("profiles").join("jarvo").join("config.yaml"), "model: {}\n").unwrap();
         fs::create_dir_all(u.dane.join("profiles").join("jarvo-lekki")).unwrap();
-        fs::write(u.dane.join("profiles").join("jarvo-lekki").join("config.yaml"), "model: {}\n").unwrap();
+        fs::write(
+            u.dane.join("profiles").join("jarvo-lekki").join("config.yaml"),
+            "model: {}\n",
+        )
+        .unwrap();
         let mut a = Atrapa::nowa();
         a.ustaw_w_profilach = vec!["jarvo".to_owned()];
         a.lekki = json!({"zmieniony": true});
@@ -1760,10 +1709,7 @@ mod testy {
         let klucze_agentow = &a.ustaw_w_profilach_wywolania[0];
         assert!(klucze_agentow.get("jarvo-lekki").is_none());
         assert_eq!(klucze_agentow["jarvo"]["providers.local-ai"]["enabled"], json!(true));
-        assert_eq!(
-            klucze_agentow["jarvo"]["providers.local-ai"]["models"],
-            lista
-        );
+        assert_eq!(klucze_agentow["jarvo"]["providers.local-ai"]["models"], lista);
         assert_eq!(a.lekki_wywolania[0].0["model"], json!("qwen3-4b"));
         assert_eq!(&a.lekki_wywolania[0].1, &lista);
         let wynik2 = zapisz_ustawienie(&u, &d, Some(&lista), true, &mut a).unwrap();
@@ -1859,10 +1805,7 @@ mod testy {
             zapisz_i_ustaw(&u, &json!({"wlaczony": false}), "Local AI wyłączone", None, &mut a).unwrap(),
             0
         );
-        assert_eq!(
-            a.pisma,
-            vec!["Local AI wyłączone: zmienione profile 1 z 1."]
-        );
+        assert_eq!(a.pisma, vec!["Local AI wyłączone: zmienione profile 1 z 1."]);
         assert_eq!(a.restart_gdy_wolno_wywolania, vec!["Local AI wyłączone"]);
         assert_eq!(ustawienie(&u)["wlaczony"], json!(false));
         a.ustaw_w_profilach = vec![];
@@ -1871,10 +1814,7 @@ mod testy {
             zapisz_i_ustaw(&u, &json!({"wlaczony": false}), "Local AI wyłączone", None, &mut a).unwrap(),
             0
         );
-        assert_eq!(
-            a.pisma,
-            vec!["Local AI wyłączone: zmienione profile 0 z 1."]
-        );
+        assert_eq!(a.pisma, vec!["Local AI wyłączone: zmienione profile 0 z 1."]);
         assert_eq!(a.restart_gdy_wolno_wywolania.len(), 1);
     }
 
@@ -1978,10 +1918,7 @@ mod testy {
         }));
         a.pisma.clear();
         assert_eq!(polecenie_zainstaluj(&u, &app, &mut a).unwrap(), 0);
-        assert_eq!(
-            a.plan_instalacji_wywolania,
-            vec![(app.clone(), "qwen3-8b".to_owned())]
-        );
+        assert_eq!(a.plan_instalacji_wywolania, vec![(app.clone(), "qwen3-8b".to_owned())]);
         assert_eq!(
             a.zainstaluj_wywolania,
             vec![(app.clone(), "qwen3-8b".to_owned(), String::new(), true)]

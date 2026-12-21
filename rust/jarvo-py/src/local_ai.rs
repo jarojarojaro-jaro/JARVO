@@ -117,11 +117,7 @@ struct InterfejsPy<'py> {
 
 impl<'py> InterfejsPy<'py> {
     fn nowy(py: Python<'py>) -> Self {
-        InterfejsPy {
-            py,
-            u: None,
-            a: None,
-        }
+        InterfejsPy { py, u: None, a: None }
     }
 
     fn z_u(py: Python<'py>, u: &Bound<'py, PyAny>) -> Self {
@@ -171,9 +167,7 @@ impl Interfejs for InterfejsPy<'_> {
         }
         let kw = PyDict::new(py);
         kw.set_item("headers", naglowki).map_err(BladWywolania)?;
-        let request = request_klasa
-            .call((url,), Some(&kw))
-            .map_err(BladWywolania)?;
+        let request = request_klasa.call((url,), Some(&kw)).map_err(BladWywolania)?;
         let urlopen = urllib.getattr("urlopen").map_err(BladWywolania)?;
         let kw = PyDict::new(py);
         kw.set_item("timeout", czas).map_err(BladWywolania)?;
@@ -192,9 +186,7 @@ impl Interfejs for InterfejsPy<'_> {
         })();
         match wynik {
             Ok(bajty) => Ok(Some(bajty)),
-            Err(blad) if blad.is_instance_of::<PyOSError>(py) || blad.is_instance_of::<PyValueError>(py) => {
-                Ok(None)
-            }
+            Err(blad) if blad.is_instance_of::<PyOSError>(py) || blad.is_instance_of::<PyValueError>(py) => Ok(None),
             Err(blad) => Err(BladWywolania(blad)),
         }
     }
@@ -230,12 +222,7 @@ impl Interfejs for InterfejsPy<'_> {
         wartosc_py(&wynik).map_err(BladWywolania)
     }
 
-    fn wywolaj_model_zapasowy(
-        &mut self,
-        _u: &Uklad,
-        d: &Value,
-        lista: ListaArg<'_>,
-    ) -> Result<String, BladWywolania> {
+    fn wywolaj_model_zapasowy(&mut self, _u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<String, BladWywolania> {
         let py = self.py;
         let modul = modul_local_ai(py)?;
         let funkcja = modul.getattr("model_zapasowy").map_err(BladWywolania)?;
@@ -252,12 +239,7 @@ impl Interfejs for InterfejsPy<'_> {
         wynik.extract::<String>().map_err(BladWywolania)
     }
 
-    fn wywolaj_zapasowy(
-        &mut self,
-        _u: &Uklad,
-        d: &Value,
-        lista: ListaArg<'_>,
-    ) -> Result<Value, BladWywolania> {
+    fn wywolaj_zapasowy(&mut self, _u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<Value, BladWywolania> {
         let py = self.py;
         let modul = modul_local_ai(py)?;
         let funkcja = modul.getattr("zapasowy").map_err(BladWywolania)?;
@@ -321,11 +303,7 @@ impl Interfejs for InterfejsPy<'_> {
         wynik.extract::<i64>().map_err(BladWywolania)
     }
 
-    fn wywolaj_ustaw_w_profilach(
-        &mut self,
-        _u: &Uklad,
-        klucze: &Value,
-    ) -> Result<Vec<String>, BladWywolania> {
+    fn wywolaj_ustaw_w_profilach(&mut self, _u: &Uklad, klucze: &Value) -> Result<Vec<String>, BladWywolania> {
         let py = self.py;
         let modul = py.import("jarvo.telefon").map_err(BladWywolania)?;
         let funkcja = modul.getattr("ustaw_w_profilach").map_err(BladWywolania)?;
@@ -335,10 +313,7 @@ impl Interfejs for InterfejsPy<'_> {
         wynik.extract::<Vec<String>>().map_err(BladWywolania)
     }
 
-    fn wywolaj_restart_bramy_gdy_wolno(
-        &mut self,
-        _u: &Uklad,
-    ) -> Result<Self::Restart, BladWywolania> {
+    fn wywolaj_restart_bramy_gdy_wolno(&mut self, _u: &Uklad) -> Result<Self::Restart, BladWywolania> {
         let py = self.py;
         let modul = py.import("jarvo.telefon").map_err(BladWywolania)?;
         let funkcja = modul.getattr("restart_bramy_gdy_wolno").map_err(BladWywolania)?;
@@ -347,11 +322,7 @@ impl Interfejs for InterfejsPy<'_> {
         Ok(wynik.unbind())
     }
 
-    fn wywolaj_restart_gdy_wolno(
-        &mut self,
-        _u: &Uklad,
-        co: &str,
-    ) -> Result<i64, BladWywolania> {
+    fn wywolaj_restart_gdy_wolno(&mut self, _u: &Uklad, co: &str) -> Result<i64, BladWywolania> {
         let py = self.py;
         let modul = py.import("jarvo.telefon").map_err(BladWywolania)?;
         let funkcja = modul.getattr("restart_gdy_wolno").map_err(BladWywolania)?;
@@ -370,12 +341,7 @@ impl Interfejs for InterfejsPy<'_> {
             .map_err(BladWywolania)
     }
 
-    fn wywolaj_lekki_zapewnij(
-        &mut self,
-        _u: &Uklad,
-        d: &Value,
-        lista: &Value,
-    ) -> Result<Value, BladWywolania> {
+    fn wywolaj_lekki_zapewnij(&mut self, _u: &Uklad, d: &Value, lista: &Value) -> Result<Value, BladWywolania> {
         let py = self.py;
         let modul = py.import("jarvo.lekki_profil").map_err(BladWywolania)?;
         let funkcja = modul.getattr("zapewnij").map_err(BladWywolania)?;
@@ -410,12 +376,7 @@ impl Interfejs for InterfejsPy<'_> {
         wynik_instalatora(py, &modul, wynik)
     }
 
-    fn plan_instalacji(
-        &mut self,
-        app: &Path,
-        model_id: &str,
-        _u: &Uklad,
-    ) -> Result<PlanWynik, BladWywolania> {
+    fn plan_instalacji(&mut self, app: &Path, model_id: &str, _u: &Uklad) -> Result<PlanWynik, BladWywolania> {
         let py = self.py;
         let modul = py.import("jarvo.lokalny_instalator").map_err(BladWywolania)?;
         let funkcja = modul.getattr("plan_instalacji").map_err(BladWywolania)?;
@@ -532,12 +493,7 @@ fn ustawienie<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py
 /// `{id: {"context_length": n}}` z `<adres>/models`; serwer niedostępny = `{}`.
 #[pyfunction]
 #[pyo3(signature = (adres, czas=3.0, klucz=""))]
-fn modele<'py>(
-    py: Python<'py>,
-    adres: &str,
-    czas: f64,
-    klucz: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn modele<'py>(py: Python<'py>, adres: &str, czas: f64, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
     let mut i = InterfejsPy::nowy(py);
     let wynik = rdzen::modele(adres, czas, klucz, &mut i).map_err(|e| e.0)?;
     z_json(py, &wynik)
@@ -546,11 +502,7 @@ fn modele<'py>(
 /// Wpis `providers.local-ai` z ustawienia `d`; `lista` podana albo pobrana przez `modele(adres)`.
 #[pyfunction]
 #[pyo3(signature = (d, lista=None))]
-fn wpis<'py>(
-    py: Python<'py>,
-    d: &Bound<'py, PyAny>,
-    lista: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn wpis<'py>(py: Python<'py>, d: &Bound<'py, PyAny>, lista: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     let d_val = wartosc_py(d)?;
     let lista_val = opcjonalna_lista(lista)?;
     let mut i = InterfejsPy::nowy(py);
@@ -628,8 +580,7 @@ fn _zapisz<'py>(
     let d_val = wartosc_py(d)?;
     let lista_val = opcjonalna_lista(lista)?;
     let mut i = InterfejsPy::z_u(py, u);
-    let wynik = rdzen::zapisz_ustawienie(&u_rdzen, &d_val, lista_val.as_ref(), domyslny, &mut i)
-        .map_err(|e| e.0)?;
+    let wynik = rdzen::zapisz_ustawienie(&u_rdzen, &d_val, lista_val.as_ref(), domyslny, &mut i).map_err(|e| e.0)?;
     z_json(py, &wynik)
 }
 
@@ -648,16 +599,8 @@ fn wlacz<'py>(
     let u_rdzen = uklad_z(u)?;
     let lista_val = opcjonalna_lista(lista)?;
     let mut i = InterfejsPy::z_u(py, u);
-    let wynik = rdzen::wlacz(
-        &u_rdzen,
-        adres,
-        nazwa,
-        lista_val.as_ref(),
-        z_kluczem,
-        domyslny,
-        &mut i,
-    )
-    .map_err(|e| e.0)?;
+    let wynik =
+        rdzen::wlacz(&u_rdzen, adres, nazwa, lista_val.as_ref(), z_kluczem, domyslny, &mut i).map_err(|e| e.0)?;
     let Wlaczenie { pola, restart } = wynik;
     let dykt = PyDict::new(py);
     for (klucz, wartosc) in pola {
