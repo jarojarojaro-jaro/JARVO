@@ -246,10 +246,7 @@ impl Pliki {
     pub fn do_wartosci(self) -> (Value, bool) {
         match self {
             Pliki::Lista(items) => (Value::Array(items), false),
-            Pliki::Krotka(items) => (
-                Value::Array(items.into_iter().map(Value::String).collect()),
-                true,
-            ),
+            Pliki::Krotka(items) => (Value::Array(items.into_iter().map(Value::String).collect()), true),
         }
     }
 }
@@ -369,7 +366,6 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
     pub fn len(&self) -> usize {
         self.mapa.len()
     }
-
 }
 
 /// Wpis pamięci pozycji członka.
@@ -432,7 +428,6 @@ impl<K: Clone> PamiecCzlonkow<K> {
     pub fn len(&self) -> usize {
         self.wpisy.len()
     }
-
 }
 
 /// Wspólne pamięci procesu.
@@ -684,7 +679,7 @@ pub fn blad_narzedzia(tekst: &str) -> bool {
     for pref in ["Error", "ERROR", "Traceback"] {
         if reszta.starts_with(pref) {
             let next = znaki.get(i + pref.len());
-            let slowo = next.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let slowo = next.copied().is_some_and(|c| c.is_alphanumeric() || c == '_');
             if !slowo {
                 return true;
             }
@@ -732,11 +727,7 @@ fn dopasuj_ref_h(ref_: &str) -> Option<Vec<String>> {
     if !(1..=160).contains(&trzecia.chars().count()) || !trzecia.chars().all(znak_id_wywolania) {
         return None;
     }
-    Some(vec![
-        pierwsza.to_owned(),
-        druga.to_owned(),
-        trzecia.to_owned(),
-    ])
+    Some(vec![pierwsza.to_owned(), druga.to_owned(), trzecia.to_owned()])
 }
 
 fn znak_id_wywolania(c: char) -> bool {
@@ -929,10 +920,7 @@ fn lokalny_epoch(naive: NaiveDateTime) -> f64 {
 fn czas_z_iso(tekst: &str) -> Option<f64> {
     let tekst = tekst.replace('Z', "+00:00");
     if let Ok(dt) = DateTime::parse_from_rfc3339(&tekst) {
-        return Some(epoch_mikro(
-            dt.timestamp() as i128,
-            dt.timestamp_subsec_nanos(),
-        ));
+        return Some(epoch_mikro(dt.timestamp() as i128, dt.timestamp_subsec_nanos()));
     }
     for fmt in [
         "%Y-%m-%dT%H:%M:%S%.f%:z",
@@ -947,10 +935,7 @@ fn czas_z_iso(tekst: &str) -> Option<f64> {
         "%Y-%m-%d %H:%M:%S%z",
     ] {
         if let Ok(dt) = DateTime::parse_from_str(&tekst, fmt) {
-            return Some(epoch_mikro(
-                dt.timestamp() as i128,
-                dt.timestamp_subsec_nanos(),
-            ));
+            return Some(epoch_mikro(dt.timestamp() as i128, dt.timestamp_subsec_nanos()));
         }
     }
     let naive = [
@@ -1086,11 +1071,7 @@ pub fn kandydaci<C: Kontekst>(c: &mut C, tekst: &str) -> Result<Vec<String>, C::
 }
 
 /// `_z_kandydatow(sciezki, plik)`: karty plików z gotowych ścieżek, najwyżej 8.
-pub fn z_kandydatow<C: Kontekst>(
-    c: &mut C,
-    sciezki: &[String],
-    plik: PlikArg,
-) -> Result<Vec<Value>, C::Blad> {
+pub fn z_kandydatow<C: Kontekst>(c: &mut C, sciezki: &[String], plik: PlikArg) -> Result<Vec<Value>, C::Blad> {
     if plik == PlikArg::Brak {
         return Ok(Vec::new());
     }
@@ -1170,11 +1151,7 @@ pub fn rozwiaz_pliki<C: Kontekst>(
 }
 
 /// `_podglad(tresc, utajnij)`: początek wyniku narzędzia po redakcji z pamięcią procesu.
-pub fn podglad<C: Kontekst>(
-    c: &mut C,
-    pamieci: &Pamieci<C::Klucz>,
-    tresc: &str,
-) -> Result<String, C::Blad> {
+pub fn podglad<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tresc: &str) -> Result<String, C::Blad> {
     let poczatek = poczatek_znakow(tresc, PRZED_PODGLADEM);
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(&poczatek, PODGLAD_KROKU));
@@ -1196,11 +1173,7 @@ pub fn podglad<C: Kontekst>(
 }
 
 /// `_intencja(tekst, utajnij)`: intencja kroku sesji omp po redakcji z pamięcią procesu.
-pub fn intencja<C: Kontekst>(
-    c: &mut C,
-    pamieci: &Pamieci<C::Klucz>,
-    tekst: &str,
-) -> Result<String, C::Blad> {
+pub fn intencja<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tekst: &str) -> Result<String, C::Blad> {
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(tekst, INTENCJA_KROKU));
     };
@@ -1215,7 +1188,7 @@ pub fn intencja<C: Kontekst>(
     let gotowe = poczatek_znakow(&schowany, INTENCJA_KROKU);
     {
         let mut guard = zablokuj(&pamieci.intencje, c)?;
-        guard.zapisz(klucz, gotowe.clone(), INTENCJA_MAKS);
+        guard.zapisz(klucz, gotowe.clone(), INTENCJE_MAKS);
     }
     Ok(gotowe)
 }
@@ -1245,9 +1218,7 @@ fn wspolne(
     idx: i64,
     od_ponownie: &mut Option<i64>,
 ) -> Result<Vec<(String, Value)>, Blad> {
-    let w_toku = biezacy.is_some_and(|i| {
-        pole(&przebiegi[i], "aktywny").is_some_and(prawdziwa)
-    });
+    let w_toku = biezacy.is_some_and(|i| pole(&przebiegi[i], "aktywny").is_some_and(prawdziwa));
     if w_toku && od_ponownie.is_none() {
         *od_ponownie = Some(idx);
     }
@@ -1257,7 +1228,7 @@ fn wspolne(
     d.push(("rola".to_owned(), Value::String(rola.to_owned())));
     d.push(("przebieg_id".to_owned(), id_biezacego(przebiegi, biezacy)?));
     d.push(("w_toku".to_owned(), Value::Bool(w_toku)));
-    d.push(("_i".to_owned(), Value::Int(idx)));
+    d.push(("_i".to_owned(), Value::from(idx)));
     if let Some(i) = biezacy
         && pole(m, "rola") == Some(&Value::String("assistant".to_owned()))
         && let Some(Value::Object(uzycie)) = pole(&przebiegi[i], "uzycie")
@@ -1283,11 +1254,7 @@ fn wspolne(
 }
 
 fn tekst_lub_pusty_val(v: &Value) -> String {
-    if prawdziwa(v) {
-        tekst_pythona(v)
-    } else {
-        String::new()
-    }
+    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
 fn tryb_biezacego(przebiegi: &[Value], wpisy_id: &WpisyId<'_>, biezacy: Option<usize>) -> Option<Value> {
@@ -1333,8 +1300,7 @@ pub fn czlonek<C: Kontekst>(
     let rola_val = Value::String(rola.to_owned());
     let mut nasze: Vec<usize> = Vec::new();
     for (i, p) in przebiegi.iter().enumerate() {
-        let agent_p = pole(p, "agent")
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
+        let agent_p = pole(p, "agent").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
         let rola_p = match pole(p, "rola") {
             Some(v) if prawdziwa(v) => v.clone(),
             _ => Value::String("rozmowa".to_owned()),
@@ -1360,8 +1326,7 @@ pub fn czlonek<C: Kontekst>(
         .collect();
     let mut dopisane: Vec<String> = Vec::new();
     for p in przebiegi {
-        let agent_p = pole(p, "agent")
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
+        let agent_p = pole(p, "agent").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
         let dopisany = pole(p, "dopisany_do").is_some_and(prawdziwa);
         if agent_p == &agent_val && dopisany {
             let payload = pole(p, "payload").filter(|v| prawdziwa(v));
@@ -1396,7 +1361,7 @@ pub fn czlonek<C: Kontekst>(
                 ("rodzaj".to_owned(), Value::String("luka".to_owned())),
                 ("ts".to_owned(), Value::from(ostatni_ts)),
                 ("agent".to_owned(), agent_val.clone()),
-                ("_i".to_owned(), Value::Int(i)),
+                ("_i".to_owned(), Value::from(i)),
                 (
                     "tekst".to_owned(),
                     Value::String("Starsza część rozmowy została usunięta przez Hermesa".to_owned()),
@@ -1424,8 +1389,7 @@ pub fn czlonek<C: Kontekst>(
             if rola_m == Value::String("assistant".to_owned()) {
                 tresc = bez_ciszy(&tresc);
             }
-            let m_klucz = pole(m, "klucz")
-                .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "klucz"))?;
+            let m_klucz = pole(m, "klucz").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "klucz"))?;
             let m_klucz_s = tekst_pythona(m_klucz);
             let klucz = if rola == "rozmowa" {
                 format!("m:{agent}:{m_klucz_s}")
@@ -1436,14 +1400,11 @@ pub fn czlonek<C: Kontekst>(
                 continue;
             }
             if rola_m == Value::String("tool".to_owned()) {
-                let tcid = pole(m, "tool_call_id")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default();
+                let tcid = pole(m, "tool_call_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 if let Some(&(out_i, krok_i)) = kroki_wywolan.get(&tcid) {
                     let blad = blad_narzedzia(&tresc);
                     let podglad_tresci = poczatek_znakow(&tresc, PRZED_PODGLADEM);
-                    if let Some(Value::Array(kroki)) =
-                        out.get_mut(out_i).and_then(|p| p.pole_mut("kroki"))
+                    if let Some(Value::Array(kroki)) = out.get_mut(out_i).and_then(|p| p.pole_mut("kroki"))
                         && let Some(Value::Object(krok)) = kroki.get_mut(krok_i)
                     {
                         krok.insert("blad".to_owned(), Value::Bool(blad));
@@ -1585,10 +1546,7 @@ pub fn czlonek<C: Kontekst>(
                         && prawdziwa(&b)
                     {
                         let mut pola: Vec<(String, Value)> = vec![
-                            (
-                                "id".to_owned(),
-                                Value::String(format!("b:{agent}:{m_klucz_s}")),
-                            ),
+                            ("id".to_owned(), Value::String(format!("b:{agent}:{m_klucz_s}"))),
                             ("rodzaj".to_owned(), Value::String("budzenie".to_owned())),
                         ];
                         pola.extend(wspolne(
@@ -1610,19 +1568,12 @@ pub fn czlonek<C: Kontekst>(
                 biezacy = None;
                 let b = c.parsuj_budzenie(&tresc)?;
                 let b_prawda = b.as_ref().is_some_and(prawdziwa);
-                let r = if b_prawda {
-                    None
-                } else {
-                    c.rutyna_budzenie(&tresc)?
-                };
+                let r = if b_prawda { None } else { c.rutyna_budzenie(&tresc)? };
                 let r_prawda = r.as_ref().is_some_and(prawdziwa);
                 if b_prawda {
                     let b = b.unwrap_or(Value::Null);
                     let mut pola: Vec<(String, Value)> = vec![
-                        (
-                            "id".to_owned(),
-                            Value::String(format!("b:{agent}:{m_klucz_s}")),
-                        ),
+                        ("id".to_owned(), Value::String(format!("b:{agent}:{m_klucz_s}"))),
                         ("rodzaj".to_owned(), Value::String("budzenie".to_owned())),
                     ];
                     pola.extend(wspolne(
@@ -1663,10 +1614,7 @@ pub fn czlonek<C: Kontekst>(
                         &mut od_ponownie,
                     )?);
                     pola.push(("tekst".to_owned(), tekst_r));
-                    pola.push((
-                        "rutyna".to_owned(),
-                        wartosc_z_par(vec![("nazwa", nazwa_r)]),
-                    ));
+                    pola.push(("rutyna".to_owned(), wartosc_z_par(vec![("nazwa", nazwa_r)])));
                     pola.push(("pliki".to_owned(), pliki_val));
                     out.push(Pozycja::z_polami(pola, pliki_krotka));
                 } else if pole(m, "podsumowanie").is_some_and(prawdziwa) {
@@ -1708,9 +1656,7 @@ pub fn czlonek<C: Kontekst>(
                     pola.push(("wpis".to_owned(), Value::Null));
                     pola.push((
                         "zrodlo".to_owned(),
-                        zrodlo_obcej
-                            .map(|s| Value::String(s.to_owned()))
-                            .unwrap_or(Value::Null),
+                        zrodlo_obcej.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
                     ));
                     let mut poz = pozycja(pola);
                     if zrodlo_truthy {
@@ -1826,9 +1772,7 @@ pub fn czlonek<C: Kontekst>(
                     let mut czas = Value::Null;
                     if n >= 0 && (n as usize) < zapisane.len() {
                         let zap = &zapisane[n as usize];
-                        if zap.is_object()
-                            && pole(zap, "narzedzie") == Some(&Value::String(nazwa.clone()))
-                        {
+                        if zap.is_object() && pole(zap, "narzedzie") == Some(&Value::String(nazwa.clone())) {
                             czas = pole(zap, "czas_ms").cloned().unwrap_or(Value::Null);
                         }
                     }
@@ -1842,12 +1786,8 @@ pub fn czlonek<C: Kontekst>(
                         ],
                     );
                     let verb = pole(&e, "verb").cloned().unwrap_or(Value::String(nazwa.clone()));
-                    let verb_en = pole(&e, "verb_en")
-                        .cloned()
-                        .unwrap_or(Value::String(nazwa.clone()));
-                    let detail = pole(&e, "detail")
-                        .cloned()
-                        .unwrap_or(Value::String(String::new()));
+                    let verb_en = pole(&e, "verb_en").cloned().unwrap_or(Value::String(nazwa.clone()));
+                    let detail = pole(&e, "detail").cloned().unwrap_or(Value::String(String::new()));
                     let mut krok = wartosc_z_par(vec![
                         ("ts", Value::from(ts_float(m)?)),
                         ("narzedzie", Value::String(nazwa.clone())),
@@ -1857,47 +1797,32 @@ pub fn czlonek<C: Kontekst>(
                         ("czas_ms", czas),
                         ("blad", Value::Bool(false)),
                         ("podglad", Value::String(String::new())),
-                        (
-                            "ref",
-                            ref_wartosc
-                                .map(Value::String)
-                                .unwrap_or(Value::Null),
-                        ),
+                        ("ref", ref_wartosc.map(Value::String).unwrap_or(Value::Null)),
                     ]);
                     if let Some(u) = c.argumenty_urzadzenia(&nazwa, &args_dane)? {
                         ustaw(&mut krok, "args", u);
                     }
-                    let g_idx = grupa_idx
-                        .ok_or_else(|| Blad::komunikat(Rodzaj::Nieosiagalne, "brak grupy kroków"))?;
-                    let idx_kroki = if let Some(Value::Array(kroki)) =
-                        out.get_mut(g_idx).and_then(|p| p.pole_mut("kroki"))
-                    {
-                        let i_k = kroki.len();
-                        kroki.push(krok);
-                        i_k
-                    } else {
-                        return Err(Blad::komunikat(Rodzaj::Nieosiagalne, "brak listy kroków").into());
-                    };
+                    let g_idx = grupa_idx.ok_or_else(|| Blad::komunikat(Rodzaj::Nieosiagalne, "brak grupy kroków"))?;
+                    let idx_kroki =
+                        if let Some(Value::Array(kroki)) = out.get_mut(g_idx).and_then(|p| p.pole_mut("kroki")) {
+                            let i_k = kroki.len();
+                            kroki.push(krok);
+                            i_k
+                        } else {
+                            return Err(Blad::komunikat(Rodzaj::Nieosiagalne, "brak listy kroków").into());
+                        };
                     if prawdziwa(&id_tc) {
                         let id_s = tekst_pythona(&id_tc);
                         kroki_wywolan.insert(id_s.clone(), (g_idx, idx_kroki));
                     }
                     if nazwa == "kanban_create" {
-                        let tytul = pole(&args_dane, "title")
-                            .map(tekst_lub_pusty_val)
-                            .unwrap_or_default();
+                        let tytul = pole(&args_dane, "title").map(tekst_lub_pusty_val).unwrap_or_default();
                         let assignee = pole(&args_dane, "assignee")
                             .map(tekst_lub_pusty_val)
                             .unwrap_or_default();
                         let mut pola: Vec<(String, Value)> = vec![
-                            (
-                                "id".to_owned(),
-                                Value::String(format!("{klucz}:p{}", idx_kroki + 1)),
-                            ),
-                            (
-                                "rodzaj".to_owned(),
-                                Value::String("przekazanie".to_owned()),
-                            ),
+                            ("id".to_owned(), Value::String(format!("{klucz}:p{}", idx_kroki + 1))),
+                            ("rodzaj".to_owned(), Value::String("przekazanie".to_owned())),
                         ];
                         pola.extend(wspolne(
                             przebiegi,
@@ -1982,39 +1907,27 @@ pub fn czlonek<C: Kontekst>(
         }
     }
     if let Some(g_idx) = grupa_idx {
-        let grupa_i = out[g_idx]
-            .pole("_i")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0);
+        let grupa_i = out[g_idx].pole("_i").and_then(|v| v.as_i64()).unwrap_or(0);
         od_ponownie = Some(match od_ponownie {
             None => grupa_i,
             Some(o) => o.min(grupa_i),
         });
     }
     let inf = wartosc_z_par(vec![
-        ("koniec", Value::Int(i)),
-        (
-            "od_ponownie",
-            od_ponownie.map(Value::Int).unwrap_or(Value::Null),
-        ),
-        ("skompaktowane", Value::Int(skompaktowane)),
+        ("koniec", Value::from(i)),
+        ("od_ponownie", od_ponownie.map(Value::from).unwrap_or(Value::Null)),
+        ("skompaktowane", Value::from(skompaktowane)),
     ]);
     Ok((out, inf))
 }
 
 /// `_ta_sama_linia(stara, linia)`: czy linia czytnika jest ta sama co zapamiętana.
-fn ta_sama_linia<K: PartialEq>(
-    stara: &[SesjaCache<K>],
-    linia: &Linia<K>,
-) -> bool {
+fn ta_sama_linia<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> bool {
     if stara.len() != linia.sesje.len() {
         return false;
     }
     for (old, s) in stara.iter().zip(linia.sesje.iter()) {
-        if old.sesja_id != s.sesja_id
-            || old.stan != s.stan
-            || old.id_wierszy != s.id_wierszy
-        {
+        if old.sesja_id != s.sesja_id || old.stan != s.stan || old.id_wierszy != s.id_wierszy {
             return false;
         }
     }
@@ -2067,9 +1980,7 @@ pub fn wydanie<C: Kontekst>(
     let obiekty = c.id_obiekty();
     let wartosci = [
         Value::Bool(import_),
-        zrodlo_obcej
-            .map(|s| Value::String(s.to_owned()))
-            .unwrap_or(Value::Null),
+        zrodlo_obcej.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
     ];
     {
         let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
@@ -2148,10 +2059,8 @@ pub fn pozycje_omp<C: Kontekst>(
             (
                 "_i".to_owned(),
                 match pole(e, "n") {
-                    Some(Value::Number(n)) if n.is_i64() || n.is_u64() => {
-                        Value::Int(jako_i64(pole(e, "n").unwrap())?)
-                    }
-                    _ => Value::Int(i as i64),
+                    Some(Value::Number(n)) if n.is_i64() || n.is_u64() => Value::from(jako_i64(pole(e, "n").unwrap())?),
+                    _ => Value::from(i as i64),
                 },
             ),
         ];
@@ -2161,9 +2070,7 @@ pub fn pozycje_omp<C: Kontekst>(
         {
             let czesci = [
                 tekst_pythona(silnik),
-                pole(e, "model")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default(),
+                pole(e, "model").map(tekst_lub_pusty_val).unwrap_or_default(),
             ];
             let tekst: String = czesci
                 .iter()
@@ -2174,10 +2081,7 @@ pub fn pozycje_omp<C: Kontekst>(
             wsp.push(("silnik".to_owned(), Value::String(tekst)));
         }
         if typ == Value::String("uzytkownik".to_owned()) {
-            tura = tablica(pole(e, "klucze"))
-                .iter()
-                .map(tekst_pythona)
-                .collect();
+            tura = tablica(pole(e, "klucze")).iter().map(tekst_pythona).collect();
             tura_ts = ts;
             if !dopisane.is_empty() {
                 let mut nowa: Vec<String> = Vec::new();
@@ -2305,9 +2209,7 @@ pub fn pozycje_omp<C: Kontekst>(
                 let verb_en = pole(&slowo, "verb_en")
                     .cloned()
                     .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "verb_en"))?;
-                let intencja_txt = pole(k, "intencja")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default();
+                let intencja_txt = pole(k, "intencja").map(tekst_lub_pusty_val).unwrap_or_default();
                 let detail = intencja(c, pamieci, &intencja_txt)?;
                 let ref_w = ref_kroku(
                     "o",
@@ -2331,10 +2233,7 @@ pub fn pozycje_omp<C: Kontekst>(
                     ("czas_ms", Value::Null),
                     ("blad", Value::Bool(false)),
                     ("podglad", Value::String(String::new())),
-                    (
-                        "ref",
-                        ref_w.map(Value::String).unwrap_or(Value::Null),
-                    ),
+                    ("ref", ref_w.map(Value::String).unwrap_or(Value::Null)),
                 ]);
                 if let Some(Value::Object(args_k)) = pole(k, "args") {
                     ustaw(&mut krok, "args", Value::Object(args_k.clone()));
@@ -2358,10 +2257,7 @@ pub fn pozycje_omp<C: Kontekst>(
                 ),
                 (
                     "tokeny".to_owned(),
-                    wartosc_z_par(vec![
-                        ("przed", Value::Int(przed)),
-                        ("po", Value::Int(po)),
-                    ]),
+                    wartosc_z_par(vec![("przed", Value::from(przed)), ("po", Value::from(po))]),
                 ),
             ];
             pola.extend(wsp.clone());
@@ -2483,26 +2379,16 @@ fn info_koniec(inf: &Value) -> Result<i64, Blad> {
 }
 
 fn info_skompaktowane(inf: &Value) -> Result<i64, Blad> {
-    info_pobierz(inf, "skompaktowane")
-        .map(jako_i64)
-        .unwrap_or(Ok(0))
+    info_pobierz(inf, "skompaktowane").map(jako_i64).unwrap_or(Ok(0))
 }
 
 /// `zrodla(db, czytnik, wid, ...)`: źródła osi i informacje do kursora.
-pub fn zrodla<C: Kontekst>(
-    c: &mut C,
-    pamieci: &Pamieci<C::Klucz>,
-    wid: &str,
-) -> Result<ZrodlaWynik, C::Blad> {
-    let watek = c
-        .watek(wid)?
-        .filter(prawdziwa)
-        .unwrap_or_else(pusty);
+pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) -> Result<ZrodlaWynik, C::Blad> {
+    let watek = c.watek(wid)?.filter(prawdziwa).unwrap_or_else(pusty);
     let wpisy_lista = c.wpisy_db(wid, 10_000)?;
     let mut przebiegi = c.przebiegi_db(wid)?;
     for p in &mut przebiegi {
-        let stan = pole(p, "stan")
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "stan"))?;
+        let stan = pole(p, "stan").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "stan"))?;
         let aktywny = matches!(stan, Value::String(s) if AKTYWNE_STANY.contains(&s.as_str()));
         if let Value::Object(m) = p {
             m.insert("aktywny".to_owned(), Value::Bool(aktywny));
@@ -2513,9 +2399,9 @@ pub fn zrodla<C: Kontekst>(
     let mut out_info: Vec<(String, Value)> = vec![(
         "w".to_owned(),
         wartosc_z_par(vec![
-            ("koniec", Value::Int(wpisy_lista.len() as i64)),
+            ("koniec", Value::from(wpisy_lista.len() as i64)),
             ("od_ponownie", Value::Null),
-            ("skompaktowane", Value::Int(0)),
+            ("skompaktowane", Value::from(0i64)),
         ]),
     )];
     let mut g: i64 = 0;
@@ -2537,9 +2423,7 @@ pub fn zrodla<C: Kontekst>(
         } else {
             let mut tury: Vec<(f64, Option<f64>, String)> = Vec::new();
             for p in &przebiegi {
-                let lancuch = pole(p, "lancuch_id")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default();
+                let lancuch = pole(p, "lancuch_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let zrodlo = pole(p, "zrodlo") == Some(&Value::String("system".to_owned()));
                 let wpis_id_p = pole(p, "wpis_id").is_some_and(prawdziwa);
                 if lancuch.starts_with("tura:") && zrodlo && !wpis_id_p {
@@ -2567,9 +2451,7 @@ pub fn zrodla<C: Kontekst>(
             }
             let mut dopisane: Vec<(String, String)> = Vec::new();
             for p in &przebiegi {
-                let wpis_id_p = pole(p, "wpis_id")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default();
+                let wpis_id_p = pole(p, "wpis_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let cel = wpisy_id
                     .pobierz(&wpis_id_p)
                     .filter(|w| prawdziwa(w))
@@ -2578,8 +2460,7 @@ pub fn zrodla<C: Kontekst>(
                     .and_then(|d| pole(d, "dopisane_do"))
                     .filter(|v| prawdziwa(v));
                 if let Some(cel) = cel {
-                    let pid = pole(p, "id")
-                        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
+                    let pid = pole(p, "id").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
                     if cel != pid {
                         dopisane.push((tekst_pythona(pid), tekst_pythona(cel)));
                     }
@@ -2611,8 +2492,7 @@ pub fn zrodla<C: Kontekst>(
                     .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))
                     .map(tekst_pythona)?;
                 for p in &przebiegi {
-                    let wlaczony =
-                        pole(p, "stan") == Some(&Value::String("wlaczony".to_owned()));
+                    let wlaczony = pole(p, "stan") == Some(&Value::String("wlaczony".to_owned()));
                     let ten_agent = pole(p, "agent").filter(|v| !v.is_null()).cloned() == cel_agent;
                     let koniec_val = match pole(p, "zakonczony_at").filter(|v| prawdziwa(v)) {
                         Some(v) => v.clone(),
@@ -2631,14 +2511,8 @@ pub fn zrodla<C: Kontekst>(
                     }
                 }
             }
-            let pozycje_omp_wynik = pozycje_omp(
-                c,
-                pamieci,
-                r.as_ref().unwrap_or(&Value::Null),
-                &os_,
-                &tury,
-                &dopisane,
-            )?;
+            let pozycje_omp_wynik =
+                pozycje_omp(c, pamieci, r.as_ref().unwrap_or(&Value::Null), &os_, &tury, &dopisane)?;
             let ost = match pole(&os_, "wpisy") {
                 Some(Value::Array(v)) if !v.is_empty() => v.last().cloned().unwrap_or_else(pusty),
                 _ => pusty(),
@@ -2660,16 +2534,10 @@ pub fn zrodla<C: Kontekst>(
             out_info.push((
                 "omp".to_owned(),
                 wartosc_z_par(vec![
-                    ("koniec", Value::Int(koniec)),
-                    ("skompaktowane", Value::Int(0)),
-                    (
-                        "pelny",
-                        Value::Bool(pole(&os_, "pelny").is_some_and(prawdziwa)),
-                    ),
-                    (
-                        "od_ponownie",
-                        od_ponownie.map(Value::Int).unwrap_or(Value::Null),
-                    ),
+                    ("koniec", Value::from(koniec)),
+                    ("skompaktowane", Value::from(0i64)),
+                    ("pelny", Value::Bool(pole(&os_, "pelny").is_some_and(prawdziwa))),
+                    ("od_ponownie", od_ponownie.map(Value::from).unwrap_or(Value::Null)),
                 ]),
             ));
         }
@@ -2763,8 +2631,7 @@ pub fn zrodla<C: Kontekst>(
             let zbior_l: HashSet<String> = sesje_l.iter().cloned().collect();
             let mut przeb_l = Vec::new();
             for p in &przebiegi {
-                let agent_p = pole(p, "agent")
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
+                let agent_p = pole(p, "agent").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
                 if agent_p != &Value::String("jarvo".to_owned()) {
                     continue;
                 }
@@ -3030,9 +2897,7 @@ pub fn pozycje_kontekstu<C: Kontekst>(
                 ]));
             }
             (Value::String(r), Some(w)) if r.as_str() == "system" => {
-                let typ = pole(w, "dane")
-                    .filter(|d| prawdziwa(d))
-                    .and_then(|d| pole(d, "typ"));
+                let typ = pole(w, "dane").filter(|d| prawdziwa(d)).and_then(|d| pole(d, "typ"));
                 if matches!(
                     typ,
                     Some(Value::String(s))
@@ -3061,15 +2926,9 @@ pub fn pozycje_kontekstu<C: Kontekst>(
                     .pole("ts")
                     .cloned()
                     .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "ts"))?;
-                let d = pole(w, "dane")
-                    .filter(|d| prawdziwa(d))
-                    .cloned()
-                    .unwrap_or_else(pusty);
+                let d = pole(w, "dane").filter(|d| prawdziwa(d)).cloned().unwrap_or_else(pusty);
                 let nazwa = pole(&d, "nazwa").map(tekst_lub_pusty_val).unwrap_or_default();
-                let tekst_p = p
-                    .pole("tekst")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default();
+                let tekst_p = p.pole("tekst").map(tekst_lub_pusty_val).unwrap_or_default();
                 let tekst = format!("raport rutyny „{nazwa}”: {tekst_p}");
                 let pliki = pole(&d, "plik")
                     .filter(|v| prawdziwa(v))
@@ -3111,10 +2970,7 @@ pub fn pozycje_kontekstu<C: Kontekst>(
                             .cloned()
                             .unwrap_or_else(|| Value::String(String::new())),
                     ),
-                    (
-                        "lekki",
-                        Value::Bool(p.pole("lekki").is_some_and(prawdziwa)),
-                    ),
+                    ("lekki", Value::Bool(p.pole("lekki").is_some_and(prawdziwa))),
                 ]));
             }
             (Value::String(r), _) if r.as_str() == "budzenie" => {
@@ -3130,14 +2986,8 @@ pub fn pozycje_kontekstu<C: Kontekst>(
                 let karta = wartosc_z_par(vec![
                     ("task_id", pole(&b, "task_id").cloned().unwrap_or(Value::Null)),
                     ("tytul", pole(&b, "tytul").cloned().unwrap_or(Value::Null)),
-                    (
-                        "agent",
-                        pole(&b, "wykonawca").cloned().unwrap_or(Value::Null),
-                    ),
-                    (
-                        "status_pl",
-                        pole(&b, "status_pl").cloned().unwrap_or(Value::Null),
-                    ),
+                    ("agent", pole(&b, "wykonawca").cloned().unwrap_or(Value::Null)),
+                    ("status_pl", pole(&b, "status_pl").cloned().unwrap_or(Value::Null)),
                 ]);
                 out.push(wartosc_z_par(vec![
                     ("ts", ts),
@@ -3193,8 +3043,7 @@ pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, B
             }
             if let Some(out_ref) = out.as_mut() {
                 if pole(m, "rola") == Some(&Value::String("tool".to_owned()))
-                    && pole(m, "tool_call_id").map(tekst_lub_pusty_val).as_deref()
-                        == Some(wywolanie)
+                    && pole(m, "tool_call_id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie)
                 {
                     let tresc = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
                     out_ref.insert("blad".to_owned(), Value::Bool(blad_narzedzia(&tresc)));
@@ -3208,10 +3057,7 @@ pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, B
                             Some(Value::String(e)) if !e.is_empty() => format!("\n{e}"),
                             _ => String::new(),
                         };
-                        out_ref.insert(
-                            "wynik".to_owned(),
-                            Value::String(format!("{output}{blad_dop}")),
-                        );
+                        out_ref.insert("wynik".to_owned(), Value::String(format!("{output}{blad_dop}")));
                         if let Some(exit_code) = pole(&d, "exit_code")
                             && (matches!(exit_code, Value::Number(n) if n.is_i64() || n.is_u64())
                                 || exit_code.is_boolean())
@@ -3220,13 +3066,10 @@ pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, B
                         }
                     }
                     let ts = float_lub(pole(m, "ts"), 0.0)?;
-                    let ts0 = out_ref
-                        .get("_ts")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.0);
+                    let ts0 = out_ref.get("_ts").and_then(Value::as_f64).unwrap_or(0.0);
                     if ts >= ts0 && ts0 > 0.0 {
                         let ms = ((ts - ts0) * 1000.0).round_ties_even() as i64;
-                        out_ref.insert("czas_ms".to_owned(), Value::Int(ms));
+                        out_ref.insert("czas_ms".to_owned(), Value::from(ms));
                     }
                     out_ref.remove("_ts");
                     return Ok(out.map(Value::Object));
@@ -3237,22 +3080,14 @@ pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, B
                 continue;
             }
             let tool_calls = tablica(pole(m, "tool_calls"));
-            let tc = tool_calls.iter().find(|t| {
-                t.is_object()
-                    && pole(t, "id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie)
-            });
+            let tc = tool_calls
+                .iter()
+                .find(|t| t.is_object() && pole(t, "id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie));
             let Some(tc) = tc else {
                 continue;
             };
-            let mysl1 = system::py_strip(
-                &pole(m, "mysl")
-                    .map(tekst_lub_pusty_val)
-                    .unwrap_or_default(),
-            )
-            .to_owned();
-            let tresc_str = pole(m, "tresc")
-                .map(tekst_lub_pusty_val)
-                .unwrap_or_default();
+            let mysl1 = system::py_strip(&pole(m, "mysl").map(tekst_lub_pusty_val).unwrap_or_default()).to_owned();
+            let tresc_str = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
             let mysl2 = system::py_strip(&bez_ciszy(&tresc_str)).to_owned();
             let mysl = [mysl1, mysl2]
                 .into_iter()
@@ -3294,12 +3129,7 @@ fn limity_widoku(rodzaj: &str, wiecej: bool) -> (i64, i64) {
     (60, 4096)
 }
 
-fn pole_widoku<C: Kontekst>(
-    c: &mut C,
-    tekst: &str,
-    lim: (i64, i64),
-    przyciete: &mut bool,
-) -> Result<String, C::Blad> {
+fn pole_widoku<C: Kontekst>(c: &mut C, tekst: &str, lim: (i64, i64), przyciete: &mut bool) -> Result<String, C::Blad> {
     let obciety = poczatek_znakow(tekst, PRZED_REDAKCJA);
     let schowany = c.utajnij(&obciety)?;
     let (t, cut) = przytnij(&schowany, lim.0, lim.1);
@@ -3326,9 +3156,7 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
         };
         args.push((k, tekst));
     }
-    let intencja_txt = pole(surowy, "intencja")
-        .map(tekst_lub_pusty_val)
-        .unwrap_or_default();
+    let intencja_txt = pole(surowy, "intencja").map(tekst_lub_pusty_val).unwrap_or_default();
     let mut tajny = false;
     if c.poufny_obecny() {
         if c.poufny(&intencja_txt)? {
@@ -3356,9 +3184,7 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
     }
     let wynik_val = pole(surowy, "wynik").cloned().unwrap_or(Value::Null);
     let zmiana_val = pole(surowy, "zmiana").cloned().unwrap_or(Value::Null);
-    let mysl_str = pole(surowy, "mysl")
-        .map(tekst_lub_pusty_val)
-        .unwrap_or_default();
+    let mysl_str = pole(surowy, "mysl").map(tekst_lub_pusty_val).unwrap_or_default();
     let intencja_out = c.utajnij(&poczatek_znakow(&intencja_txt, 400))?;
     let mysl_out = if mysl_str.is_empty() {
         String::new()
@@ -3401,17 +3227,11 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
         ("mysl", Value::String(mysl_out)),
         ("wynik", wynik_out),
         ("zmiana", zmiana_out),
-        ("linie", Value::Int(linie)),
+        ("linie", Value::from(linie)),
         ("gotowy", Value::Bool(!wynik_val.is_null())),
-        (
-            "blad",
-            Value::Bool(pole(surowy, "blad").is_some_and(prawdziwa)),
-        ),
+        ("blad", Value::Bool(pole(surowy, "blad").is_some_and(prawdziwa))),
         ("kod", pole(surowy, "kod").cloned().unwrap_or(Value::Null)),
-        (
-            "czas_ms",
-            pole(surowy, "czas_ms").cloned().unwrap_or(Value::Null),
-        ),
+        ("czas_ms", pole(surowy, "czas_ms").cloned().unwrap_or(Value::Null)),
         ("poufny", Value::Bool(tajny)),
         ("przyciete", Value::Bool(przyciete)),
         ("wiecej", Value::Bool(wiecej)),
@@ -3422,10 +3242,7 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
 pub fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C::Blad> {
     let mut out = Vec::with_capacity(wpisy.len());
     for (i, w) in wpisy.iter().enumerate() {
-        let d = pole(w, "dane")
-            .filter(|v| prawdziwa(v))
-            .cloned()
-            .unwrap_or_else(pusty);
+        let d = pole(w, "dane").filter(|v| prawdziwa(v)).cloned().unwrap_or_else(pusty);
         let id = pole(w, "id")
             .cloned()
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
@@ -3453,19 +3270,13 @@ pub fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C:
                 ("id".to_owned(), id),
                 ("rodzaj".to_owned(), Value::String("rutyna".to_owned())),
                 ("ts".to_owned(), Value::from(ts)),
-                (
-                    "agent".to_owned(),
-                    pole(&d, "agent").cloned().unwrap_or(Value::Null),
-                ),
+                ("agent".to_owned(), pole(&d, "agent").cloned().unwrap_or(Value::Null)),
                 ("rola".to_owned(), Value::String("rozmowa".to_owned())),
                 ("tekst".to_owned(), tekst),
-                (
-                    "rutyna".to_owned(),
-                    wartosc_z_par(vec![("nazwa", nazwa)]),
-                ),
+                ("rutyna".to_owned(), wartosc_z_par(vec![("nazwa", nazwa)])),
                 ("pliki".to_owned(), pliki_val),
                 ("wpis".to_owned(), w.clone()),
-                ("_i".to_owned(), Value::Int(i as i64)),
+                ("_i".to_owned(), Value::from(i as i64)),
             ];
             out.push(Pozycja::z_polami(pola, pliki_krotka));
             continue;
@@ -3484,7 +3295,7 @@ pub fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C:
             ("tryb".to_owned(), tryb),
             ("pliki".to_owned(), Value::Array(zalaczniki)),
             ("wpis".to_owned(), w.clone()),
-            ("_i".to_owned(), Value::Int(i as i64)),
+            ("_i".to_owned(), Value::from(i as i64)),
         ];
         out.push(Pozycja::z_polami(pola, true));
     }
@@ -3576,7 +3387,7 @@ mod testy {
 
     fn wiersz(id: i64, rola: &str, tresc: &str, ts: f64, reszta: Vec<(&str, Value)>) -> Value {
         let mut m = Map::new();
-        m.insert("id".to_owned(), Value::Int(id));
+        m.insert("id".to_owned(), Value::from(id));
         m.insert("klucz".to_owned(), Value::String(id.to_string()));
         m.insert("ts".to_owned(), Value::from(ts));
         m.insert("rola".to_owned(), Value::String(rola.to_owned()));
@@ -3629,11 +3440,7 @@ mod testy {
         assert_eq!(
             ref_kroku(
                 "h",
-                &[
-                    Value::String("web".to_owned()),
-                    Value::String("rozmowa".to_owned()),
-                    id,
-                ],
+                &[Value::String("web".to_owned()), Value::String("rozmowa".to_owned()), id,],
             ),
             Some("h:web:rozmowa:call_1".to_owned())
         );
@@ -3657,10 +3464,7 @@ mod testy {
             assert!(czytaj_ref(zly).is_err(), "przyjął zły adres {zly:?}");
         }
         assert_eq!(ref_kroku("x", &[Value::String("a".to_owned())]), None);
-        assert_eq!(
-            ref_kroku("o", &[Value::String("a1".to_owned()), Value::Null]),
-            None
-        );
+        assert_eq!(ref_kroku("o", &[Value::String("a1".to_owned()), Value::Null]), None);
     }
 
     #[test]
@@ -3698,7 +3502,7 @@ mod testy {
             ("rodzaj".to_owned(), Value::String("agent".to_owned())),
             ("ts".to_owned(), Value::from(1.0)),
             ("tekst".to_owned(), Value::String("tekst".to_owned())),
-            ("_i".to_owned(), Value::Int(0)),
+            ("_i".to_owned(), Value::from(0i64)),
         ]);
         let (pliki_val, krotka) = pliki(&mut c, "wynik /opt/data/a.txt", PlikArg::Odlozone)
             .unwrap()
@@ -3716,15 +3520,23 @@ mod testy {
         assert_eq!(
             klucze,
             vec![
-                "id", "rodzaj", "kanal", "ts", "agent", "tryb", "tekst", "kroki", "pliki",
-                "przebieg_id", "w_toku", "rola", "_i"
+                "id",
+                "rodzaj",
+                "kanal",
+                "ts",
+                "agent",
+                "tryb",
+                "tekst",
+                "kroki",
+                "pliki",
+                "przebieg_id",
+                "w_toku",
+                "rola",
+                "_i"
             ]
         );
         assert!(poz.get("kroki").is_some_and(|k| k[0].get("_wynik").is_none()));
-        assert_eq!(
-            poz["kroki"][0]["podglad"].as_str(),
-            Some("[ukryte] w wyniku")
-        );
+        assert_eq!(poz["kroki"][0]["podglad"].as_str(), Some("[ukryte] w wyniku"));
         assert_eq!(poz["pliki"][0]["path"].as_str(), Some("/opt/data/a.txt"));
         let drugi = gotowa_strona(&mut c, &pamieci, &strona, PlikArg::Funkcja).unwrap();
         assert_eq!(drugi, wynik);
@@ -3758,7 +3570,7 @@ mod testy {
         przebieg.insert("rola".to_owned(), Value::String("rozmowa".to_owned()));
         przebieg.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
         przebieg.insert("aktywny".to_owned(), Value::Bool(true));
-        przebieg.insert("user_msg_id".to_owned(), Value::Int(1));
+        przebieg.insert("user_msg_id".to_owned(), Value::from(1i64));
         let przebiegi = vec![Value::Object(przebieg)];
         let wiersze = vec![
             wiersz(1, "user", "zrób", 100.0, vec![]),
@@ -3796,10 +3608,7 @@ mod testy {
         let (pozycje, inf) = czlonek(&mut c, wejscie).unwrap();
         assert_eq!(pozycje.len(), 2);
         assert_eq!(pole(&inf, "koniec").and_then(Value::as_i64), Some(4));
-        assert_eq!(
-            pole(&inf, "od_ponownie").and_then(Value::as_i64),
-            Some(0)
-        );
+        assert_eq!(pole(&inf, "od_ponownie").and_then(Value::as_i64), Some(0));
         assert_eq!(pozycje[0].pole("rodzaj").and_then(Value::as_str), Some("kroki"));
         assert_eq!(pozycje[1].pole("rodzaj").and_then(Value::as_str), Some("agent"));
     }
@@ -3818,10 +3627,7 @@ mod testy {
             "mysl": ""
         });
         let w = widok_kroku(&mut c, &surowy, false).unwrap();
-        assert_eq!(
-            pole(&w, "argumenty").and_then(Value::as_array).map(Vec::len),
-            Some(1)
-        );
+        assert_eq!(pole(&w, "argumenty").and_then(Value::as_array).map(Vec::len), Some(1));
         assert!(pole(&w, "przyciete").and_then(Value::as_bool).unwrap_or(false));
         assert!(!tekst_pythona(pole(&w, "wynik").unwrap()).contains("ghp_abc"));
         let tajny = json!({
@@ -3846,7 +3652,10 @@ mod testy {
         })];
         let surowy = krok_hermesa(&linia, "c1").unwrap().unwrap();
         assert_eq!(pole(&surowy, "narzedzie").and_then(Value::as_str), Some("terminal"));
-        assert_eq!(pole(&surowy, "mysl").and_then(Value::as_str), Some("Muszę sprawdzić.\n\nSprawdzam."));
+        assert_eq!(
+            pole(&surowy, "mysl").and_then(Value::as_str),
+            Some("Muszę sprawdzić.\n\nSprawdzam.")
+        );
         assert_eq!(pole(&surowy, "wynik").and_then(Value::as_str), Some("ok"));
         assert_eq!(pole(&surowy, "czas_ms").and_then(Value::as_i64), Some(2500));
         assert!(krok_hermesa(&linia, "c9").unwrap().is_none());

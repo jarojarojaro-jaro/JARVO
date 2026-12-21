@@ -5,10 +5,10 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
+use jarvo_rdzen::fundament::json::prawdziwa;
 use jarvo_rdzen::hq_scalanie::{
     self as rdzen, BladCzytnika, CzlonekWejscie, Linia, Pamieci, PlikArg, Pliki, Pozycja, SesjaLinii, WpisyId,
 };
-use jarvo_rdzen::fundament::json::prawdziwa;
 use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -308,10 +308,7 @@ fn atrybut_jest_true(py: Python<'_>, obj: &Bound<'_, PyAny>, nazwa: &str) -> PyR
     let getattr = py.import("builtins")?.getattr("getattr")?;
     let dom = PyBool::new(py, false).to_owned().into_any();
     let wartosc = getattr.call1((obj, nazwa, dom))?;
-    Ok(wartosc
-        .cast::<PyBool>()
-        .map(|b| b.is_true())
-        .unwrap_or(false))
+    Ok(wartosc.cast::<PyBool>().map(|b| b.is_true()).unwrap_or(false))
 }
 
 struct KontekstPy<'py> {
@@ -477,9 +474,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn plik(&mut self, sciezka: &str) -> Result<Option<Value>, Self::Blad> {
         let Some(f) = self.plik.as_ref().map(|o| o.clone_ref(self.py)) else {
-            return Err(BladWywolania(PyTypeError::new_err(
-                "'NoneType' object is not callable",
-            )));
+            return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
         let wynik = f.bind(self.py).call1((sciezka,))?;
         if wynik.is_none() {
@@ -491,9 +486,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn utajnij(&mut self, tekst: &str) -> Result<String, Self::Blad> {
         let Some(f) = self.utajnij.as_ref().map(|o| o.clone_ref(self.py)) else {
-            return Err(BladWywolania(PyTypeError::new_err(
-                "'NoneType' object is not callable",
-            )));
+            return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
         let wynik = f.bind(self.py).call1((tekst,))?;
         Ok(tekst_obiektu(&wynik)?)
@@ -676,9 +669,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let czytnik = self.czytnik_obj().map_err(BladCzytnika::Inny)?;
         let lista = PyList::empty(self.py);
         for s in sesje {
-            lista
-                .append(s)
-                .map_err(|e| BladCzytnika::Inny(BladWywolania(e)))?;
+            lista.append(s).map_err(|e| BladCzytnika::Inny(BladWywolania(e)))?;
         }
         let wynik = czytnik.bind(self.py).call_method1("linia", (agent, lista));
         match wynik {
@@ -839,10 +830,7 @@ fn koduj_kursor(py: Python<'_>, g: &Bound<'_, PyAny>, z: &Bound<'_, PyAny>) -> P
 }
 
 #[pyfunction]
-fn dekoduj_kursor<'py>(
-    py: Python<'py>,
-    tekst: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn dekoduj_kursor<'py>(py: Python<'py>, tekst: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let Some(obj) = tekst else {
         return Ok(None);
     };
@@ -1012,11 +1000,7 @@ fn _z_kandydatow<'py>(
 }
 
 #[pyfunction]
-fn _pliki<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _pliki<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let s = str_or_pusty(tekst)?;
     let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
     let mut c = KontekstPy::nowy(py);
@@ -1105,14 +1089,7 @@ fn czytaj_ref<'py>(py: Python<'py>, ref_: &Bound<'py, PyAny>) -> PyResult<Bound<
     };
     let (rodzaj, czesci) = rdzen::czytaj_ref(&s).map_err(|b| wyjatek(py, b))?;
     let grupy = PyTuple::new(py, czesci)?;
-    Ok(PyTuple::new(
-        py,
-        [
-            PyString::new(py, &rodzaj).into_any(),
-            grupy.into_any(),
-        ],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, [PyString::new(py, &rodzaj).into_any(), grupy.into_any()])?.into_any())
 }
 
 #[pyfunction]
@@ -1211,8 +1188,7 @@ fn _wydanie<'py>(
         Some(o) if !o.is_none() && o.is_truthy()? => Some(wartosc_py(o)?),
         _ => None,
     };
-    let import_ = kw_pobierz(kw, "import_")?
-        .is_some_and(|v| v.is_truthy().unwrap_or(false));
+    let import_ = kw_pobierz(kw, "import_")?.is_some_and(|v| v.is_truthy().unwrap_or(false));
     let zrodlo_s = match kw_pobierz(kw, "zrodlo_obcej")? {
         Some(v) if !v.is_none() => Some(tekst_obiektu(&v)?),
         _ => None,
@@ -1251,10 +1227,7 @@ fn _wydanie<'py>(
     Ok(PyTuple::new(py, [out_py.into_bound(py), inf_py])?.into_any())
 }
 
-fn kw_pobierz<'py>(
-    kw: Option<&Bound<'py, PyDict>>,
-    nazwa: &str,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn kw_pobierz<'py>(kw: Option<&Bound<'py, PyDict>>, nazwa: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     match kw {
         Some(d) => d.get_item(nazwa),
         None => Ok(None),
@@ -1470,10 +1443,7 @@ fn _scal<'py>(py: Python<'py>, zr: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     for (k, p) in wynik {
         lista.append(PyTuple::new(
             py,
-            [
-                PyString::new(py, &k).into_any(),
-                pozycja_do_py(py, &p)?.into_bound(py),
-            ],
+            [PyString::new(py, &k).into_any(), pozycja_do_py(py, &p)?.into_bound(py)],
         )?)?;
     }
     Ok(lista.into_any())
@@ -1603,10 +1573,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_podglady", Py::new(py, PamiecWidok { rodzaj: 0 })?)?;
     m.add("_intencje", Py::new(py, PamiecWidok { rodzaj: 1 })?)?;
     m.add("_czlonkowie", Py::new(py, PamiecWidok { rodzaj: 2 })?)?;
-    m.add(
-        "_czlonkowie_blokada",
-        py.import("threading")?.getattr("Lock")?.call0()?,
-    )?;
+    m.add("_czlonkowie_blokada", py.import("threading")?.getattr("Lock")?.call0()?)?;
     let dom = match (|| -> PyResult<Bound<'_, PyAny>> {
         let sciezki = modul_sasiada(py, "sciezki")?;
         let sciezki = sciezki.bind(py);
