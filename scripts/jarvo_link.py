@@ -18,7 +18,14 @@ if _tu.parts[-2:] == ('scripts', 'jarvo_link.py') and (_tu.parents[1] / "jarvo")
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
 
-from jarvo.jarvo_rdzen.scripts_jarvo_link import base_url, core, link, main  # noqa: E402,F401
+from jarvo.jarvo_rdzen.scripts_jarvo_link import instancja as _instancja  # noqa: E402
+
+_i = _instancja(_tu)
+base_url = _i.base_url
+link = _i.link
+main = _i.main
+core = _i.core
+del _i
 
 if __name__ == "__main__":
     _sys.exit(main(_sys.argv[1:]))
