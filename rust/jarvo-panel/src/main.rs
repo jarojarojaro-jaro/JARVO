@@ -98,10 +98,12 @@ async fn czekaj_na_eof() {
 }
 
 fn aplikacja(home: PathBuf, klucz: Arc<String>) -> Router {
-    Router::new()
+    let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, karty::router(home))
         .fallback(nie_znaleziono)
-        .route_layer(middleware::from_fn(wymagaj_csrf))
+        .route_layer(middleware::from_fn(wymagaj_csrf));
+    Router::new()
+        .fallback_service(trasy)
         .layer(middleware::from_fn_with_state(klucz, brama))
 }
 
