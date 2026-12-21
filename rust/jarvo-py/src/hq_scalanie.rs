@@ -6,12 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use jarvo_rdzen::hq_scalanie::{
-    self as rdzen, BladCzytnika, BladCzlonek, CzlonekWejscie, Dane, Kursor, Linia, Pamieci, PlikArg, Pliki,
-    SesjaCache, SesjaLinii, Slad, Wiersz, WpisyId, WpisCache,
+    self as rdzen, BladCzlonek, BladCzytnika, CzlonekWejscie, Dane, Kursor, Linia, Pamieci, PlikArg, Pliki, SesjaCache,
+    SesjaLinii, Slad, Wiersz, WpisCache, WpisyId,
 };
-use pyo3::exceptions::{
-    PyAttributeError, PyException, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyAttributeError, PyException, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyBool, PyBoolMethods, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -183,10 +181,7 @@ fn modul_sasiada_z_plikiem(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult
     }
     let sciezka = plik.with_file_name(format!("{nazwa}.py"));
     let util = py.import("importlib.util")?;
-    let spec = util.call_method1(
-        "spec_from_file_location",
-        (klucz.as_str(), sciezka_py(py, &sciezka)?),
-    )?;
+    let spec = util.call_method1("spec_from_file_location", (klucz.as_str(), sciezka_py(py, &sciezka)?))?;
     let modul = util.call_method1("module_from_spec", (spec.clone(),))?;
     modules.set_item(klucz.as_str(), &modul)?;
     spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
@@ -554,11 +549,7 @@ fn plik_arg_parse(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<(P
     Ok((PlikArg::Funkcja, Some(o.clone().unbind())))
 }
 
-fn plik_obj<'py>(
-    py: Python<'py>,
-    arg: PlikArg,
-    callable: Option<&Py<PyAny>>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn plik_obj<'py>(py: Python<'py>, arg: PlikArg, callable: Option<&Py<PyAny>>) -> PyResult<Bound<'py, PyAny>> {
     match arg {
         PlikArg::Brak => Ok(py.None().into_bound(py)),
         PlikArg::Odlozone => odlozone(py),
@@ -648,11 +639,7 @@ fn wpis_cache_z_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<Option<Wp
 }
 
 fn przywroc_bez_wznowienia(py: Python<'_>) -> PyErr {
-    match py
-        .get_type::<BezWznowienia>()
-        .call0()
-        .map(PyErr::from_value)
-    {
+    match py.get_type::<BezWznowienia>().call0().map(PyErr::from_value) {
         Ok(e) => e,
         Err(e) => e,
     }
@@ -833,9 +820,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn plik(&mut self, sciezka: &str) -> Result<Option<Dane>, Self::Blad> {
         let Some(f) = self.plik.as_ref().map(|o| o.clone_ref(self.py)) else {
-            return Err(BladWywolania(PyTypeError::new_err(
-                "'NoneType' object is not callable",
-            )));
+            return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
         let wynik = f.bind(self.py).call1((sciezka,))?;
         if wynik.is_none() {
@@ -847,9 +832,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn utajnij(&mut self, tekst: &str) -> Result<String, Self::Blad> {
         let Some(f) = self.utajnij.as_ref().map(|o| o.clone_ref(self.py)) else {
-            return Err(BladWywolania(PyTypeError::new_err(
-                "'NoneType' object is not callable",
-            )));
+            return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
         let wynik = f.bind(self.py).call1((tekst,))?;
         Ok(wynik.str()?.to_string_lossy().into_owned())
@@ -873,14 +856,10 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn etykieta(&mut self, nazwa: &str, args: &Dane) -> Result<Dane, Self::Blad> {
         let Some(f) = self.etykieta.as_ref().map(|o| o.clone_ref(self.py)) else {
-            return Err(BladWywolania(PyTypeError::new_err(
-                "'NoneType' object is not callable",
-            )));
+            return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
         let args_py = dane_do_py(self.py, args)?;
-        let wynik = f
-            .bind(self.py)
-            .call1((PyString::new(self.py, nazwa), args_py))?;
+        let wynik = f.bind(self.py).call1((PyString::new(self.py, nazwa), args_py))?;
         Ok(dane_py(&wynik)?)
     }
 
@@ -960,11 +939,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
             } else {
                 a
             };
-            if b.is_none() {
-                Ok(None)
-            } else {
-                Ok(Some(dane_py(&b)?))
-            }
+            if b.is_none() { Ok(None) } else { Ok(Some(dane_py(&b)?)) }
         })();
         match wynik {
             Ok(v) => Ok(v),
@@ -992,9 +967,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let db = self.db_obj()?;
         let kwargs = PyDict::new(self.py);
         kwargs.set_item("limit", limit)?;
-        let wynik = db
-            .bind(self.py)
-            .call_method("wpisy", (wid,), Some(&kwargs))?;
+        let wynik = db.bind(self.py).call_method("wpisy", (wid,), Some(&kwargs))?;
         Ok(lista_dane(&wynik)?)
     }
 
@@ -1005,8 +978,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let wynik = if attr.is_truthy()? {
             attr.call1((wid,))?
         } else {
-            db.bind(self.py)
-                .call_method1("przebiegi_watku", (wid,))?
+            db.bind(self.py).call_method1("przebiegi_watku", (wid,))?
         };
         Ok(lista_dane(&wynik)?)
     }
@@ -1032,9 +1004,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let kwargs = PyDict::new(self.py);
         kwargs.set_item("agent", agent)?;
         kwargs.set_item("rola", rola)?;
-        let wynik = db
-            .bind(self.py)
-            .call_method("sesje_watku", (wid,), Some(&kwargs))?;
+        let wynik = db.bind(self.py).call_method("sesje_watku", (wid,), Some(&kwargs))?;
         Ok(lista_dane(&wynik)?)
     }
 
@@ -1044,9 +1014,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         for s in sesje {
             lista.append(s)?;
         }
-        let wynik = czytnik
-            .bind(self.py)
-            .call_method1("linia", (agent, lista));
+        let wynik = czytnik.bind(self.py).call_method1("linia", (agent, lista));
         match wynik {
             Ok(w) => {
                 self.linia_py = Some(w.clone().unbind());
@@ -1058,13 +1026,8 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
                 if e.is_instance_of::<PyValueError>(py) {
                     return Err(BladCzytnika::Wartosc);
                 }
-                let sqlite_err = py
-                    .import("sqlite3")
-                    .and_then(|m| m.getattr("Error"))
-                    .ok();
-                let jest_sqlite = sqlite_err
-                    .as_ref()
-                    .is_some_and(|typ| e.is_instance(py, typ));
+                let sqlite_err = py.import("sqlite3").and_then(|m| m.getattr("Error")).ok();
+                let jest_sqlite = sqlite_err.as_ref().is_some_and(|typ| e.is_instance(py, typ));
                 if e.is_instance_of::<PyRuntimeError>(py) || jest_sqlite {
                     let nazwa = e
                         .get_type(py)
@@ -1087,9 +1050,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
             let wynik = f.bind(self.py).call1((dane_do_py(self.py, r)?,))?;
             return Ok(dane_py(&wynik)?);
         }
-        Ok(rdzen::slownik(vec![
-            ("blad", Dane::Str("brak czytnika".to_owned())),
-        ]))
+        Ok(rdzen::slownik(vec![("blad", Dane::Str("brak czytnika".to_owned()))]))
     }
 
     fn czlonek(
@@ -1105,19 +1066,14 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         }
         let f = funkcja_nadpisana(py, "_czlonek")
             .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?
-            .ok_or_else(|| {
-                BladCzlonek::Zwykly(BladWywolania(PyRuntimeError::new_err(
-                    "brak _czlonek",
-                )))
-            })?;
+            .ok_or_else(|| BladCzlonek::Zwykly(BladWywolania(PyRuntimeError::new_err("brak _czlonek"))))?;
         let linia_py = match &self.linia_py {
             Some(l) => l.bind(py).clone(),
             None => linia_do_py(py, args.linia)
                 .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?
                 .into_bound(py),
         };
-        let przebiegi = lista_do_py(py, args.przebiegi.to_vec())
-            .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
+        let przebiegi = lista_do_py(py, args.przebiegi.to_vec()).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
         let wpisy_id = PyDict::new(py);
         for (idx, w) in args.wpisy_id.lista.iter().enumerate() {
             if let Some((k, _)) = args.wpisy_id.mapa.iter().find(|(_, v)| **v == idx) {
@@ -1128,9 +1084,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         }
         let kwargs = PyDict::new(py);
         let ustaw = |k: &str, v: Bound<'_, PyAny>| -> Result<(), BladCzlonek<Self::Blad>> {
-            kwargs
-                .set_item(k, v)
-                .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))
+            kwargs.set_item(k, v).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))
         };
         ustaw("import_", PyBool::new(py, args.import_).to_owned().into_any())?;
         ustaw(
@@ -1156,8 +1110,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         )?;
         ustaw(
             "plik",
-            plik_obj(py, args.plik, self.plik.as_ref())
-                .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?,
+            plik_obj(py, args.plik, self.plik.as_ref()).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?,
         )?;
         ustaw(
             "czytnik",
@@ -1201,26 +1154,19 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
             ],
         )
         .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
-        let wynik = f
-            .call(pozycyjne, Some(&kwargs))
-            .map_err(|e| {
-                if e.is_instance_of::<BezWznowienia>(py) {
-                    BladCzlonek::BezWznowienia
-                } else {
-                    BladCzlonek::Zwykly(BladWywolania(e))
-                }
-            })?;
-        let out_obj = wynik
-            .get_item(0)
-            .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
-        let inf_obj = wynik
-            .get_item(1)
-            .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
+        let wynik = f.call(pozycyjne, Some(&kwargs)).map_err(|e| {
+            if e.is_instance_of::<BezWznowienia>(py) {
+                BladCzlonek::BezWznowienia
+            } else {
+                BladCzlonek::Zwykly(BladWywolania(e))
+            }
+        })?;
+        let out_obj = wynik.get_item(0).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
+        let inf_obj = wynik.get_item(1).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
         let out = lista_dane(&out_obj).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
         let inf = dane_py(&inf_obj).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?;
         let slad = match &slad_dict {
-            Some(d) => slad_z_opcjonalnego(py, d.as_any())
-                .map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?,
+            Some(d) => slad_z_opcjonalnego(py, d.as_any()).map_err(|e| BladCzlonek::Zwykly(BladWywolania(e)))?,
             None => None,
         };
         Ok((out, inf, slad))
@@ -1354,10 +1300,7 @@ fn _raz<'py>(
     if len_i >= maks_i {
         let wynik = (|| -> PyResult<()> {
             let iter = py.import("builtins")?.getattr("iter")?.call1((pamiec,))?;
-            let next = py
-                .import("builtins")?
-                .getattr("next")?
-                .call1((iter, py.None()))?;
+            let next = py.import("builtins")?.getattr("next")?.call1((iter, py.None()))?;
             if !next.is_none() {
                 pamiec.call_method1("pop", (next, py.None()))?;
             }
@@ -1620,11 +1563,7 @@ fn _z_kandydatow<'py>(
 }
 
 #[pyfunction]
-fn _pliki<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    plik: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _pliki<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, plik: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let s = str_or_pusty(tekst)?;
     let (plik_arg, plik_callable) = plik_arg_parse(py, Some(plik))?;
     let mut c = KontekstPy::nowy(py);
@@ -1724,11 +1663,7 @@ fn czytaj_ref<'py>(py: Python<'py>, ref_: &Bound<'py, PyAny>) -> PyResult<Bound<
     };
     let (rodzaj, czesci) = rdzen::czytaj_ref(&s).map_err(|b| wyjatek(py, b))?;
     let grupy = PyTuple::new(py, czesci)?;
-    Ok(PyTuple::new(
-        py,
-        [PyString::new(py, &rodzaj).into_any(), grupy.into_any()],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, [PyString::new(py, &rodzaj).into_any(), grupy.into_any()])?.into_any())
 }
 
 #[pyfunction]
@@ -1839,9 +1774,7 @@ fn _wydanie<'py>(
         Some(o) if !o.is_none() && o.is_truthy()? => Some(dane_py(o)?),
         _ => None,
     };
-    let pobierz_kw = |nazwa: &str| -> Option<Bound<'py, PyAny>> {
-        kw.and_then(|d| d.get_item(nazwa).ok().flatten())
-    };
+    let pobierz_kw = |nazwa: &str| -> Option<Bound<'py, PyAny>> { kw.and_then(|d| d.get_item(nazwa).ok().flatten()) };
     let import_ = pobierz_kw("import_").is_some_and(|v| v.is_truthy().unwrap_or(false));
     let zrodlo_s = pobierz_kw("zrodlo_obcej").and_then(|v| {
         if v.is_none() {
@@ -1940,9 +1873,7 @@ fn _ogon<'py>(
         Some(o) if !o.is_none() && o.is_truthy()? => Some(dane_py(o)?),
         _ => None,
     };
-    let pobierz_kw = |nazwa: &str| -> Option<Bound<'py, PyAny>> {
-        kw.and_then(|d| d.get_item(nazwa).ok().flatten())
-    };
+    let pobierz_kw = |nazwa: &str| -> Option<Bound<'py, PyAny>> { kw.and_then(|d| d.get_item(nazwa).ok().flatten()) };
     let import_ = pobierz_kw("import_").is_some_and(|v| v.is_truthy().unwrap_or(false));
     let zrodlo_s = pobierz_kw("zrodlo_obcej").and_then(|v| {
         if v.is_none() {
@@ -1993,15 +1924,7 @@ fn _ogon<'py>(
         Some(s) => slad_do_py(py, &s)?,
         None => PyDict::new(py).into_any().unbind(),
     };
-    Ok(PyTuple::new(
-        py,
-        [
-            out_py.into_bound(py),
-            inf_py,
-            slad_py.into_bound(py),
-        ],
-    )?
-    .into_any())
+    Ok(PyTuple::new(py, [out_py.into_bound(py), inf_py, slad_py.into_bound(py)])?.into_any())
 }
 
 fn etykieta_domyslna_obj(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
@@ -2018,9 +1941,7 @@ fn zbuduj_kontekst_z_kw<'py>(
     czytnik: &Bound<'py, PyAny>,
     kw: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<KontekstPy<'py>> {
-    let pobierz = |nazwa: &str| -> Option<Bound<'py, PyAny>> {
-        kw.and_then(|d| d.get_item(nazwa).ok().flatten())
-    };
+    let pobierz = |nazwa: &str| -> Option<Bound<'py, PyAny>> { kw.and_then(|d| d.get_item(nazwa).ok().flatten()) };
     let mut c = KontekstPy::nowy(py);
     c.ustaw_db(Some(db));
     c.ustaw_czytnik(Some(czytnik))?;
@@ -2213,7 +2134,10 @@ fn _scal<'py>(py: Python<'py>, zr: &Bound<'py, PyAny>) -> PyResult<Bound<'py, Py
     let wynik = rdzen::scal(&d).map_err(|b| wyjatek(py, b))?;
     let lista = PyList::empty(py);
     for (k, p) in wynik {
-        lista.append(PyTuple::new(py, [PyString::new(py, &k).into_any(), dane_do_py(py, &p)?])?)?;
+        lista.append(PyTuple::new(
+            py,
+            [PyString::new(py, &k).into_any(), dane_do_py(py, &p)?],
+        )?)?;
     }
     Ok(lista.into_any())
 }
@@ -2256,11 +2180,7 @@ fn ostatnia_praca<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (plik, modul=None))]
-fn _zainicjalizuj<'py>(
-    py: Python<'py>,
-    plik: &Bound<'py, PyAny>,
-    modul: Option<&Bound<'py, PyAny>>,
-) -> PyResult<()> {
+fn _zainicjalizuj<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>, modul: Option<&Bound<'py, PyAny>>) -> PyResult<()> {
     let plik_pb = sciezka_z(plik)?;
     let natywny = modul_natywny(py)?;
     let sciezki = modul_sasiada_z_plikiem(py, &plik_pb, "sciezki")?;
@@ -2336,24 +2256,15 @@ impl PamiecWidok {
         let _ = py;
         match self.rodzaj {
             0 => {
-                let mut g = PAMIECI
-                    .podglady
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut g = PAMIECI.podglady.lock().unwrap_or_else(|e| e.into_inner());
                 g.clear();
             }
             1 => {
-                let mut g = PAMIECI
-                    .intencje
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut g = PAMIECI.intencje.lock().unwrap_or_else(|e| e.into_inner());
                 g.clear();
             }
             _ => {
-                let mut g = PAMIECI
-                    .czlonkowie
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                let mut g = PAMIECI.czlonkowie.lock().unwrap_or_else(|e| e.into_inner());
                 g.clear();
             }
         }
@@ -2362,21 +2273,9 @@ impl PamiecWidok {
 
     fn __len__(&self) -> usize {
         match self.rodzaj {
-            0 => PAMIECI
-                .podglady
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .len(),
-            1 => PAMIECI
-                .intencje
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .len(),
-            _ => PAMIECI
-                .czlonkowie
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .len(),
+            0 => PAMIECI.podglady.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            1 => PAMIECI.intencje.lock().unwrap_or_else(|e| e.into_inner()).len(),
+            _ => PAMIECI.czlonkowie.lock().unwrap_or_else(|e| e.into_inner()).len(),
         }
     }
 
@@ -2401,13 +2300,12 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("INTENCJA_KROKU", rdzen::INTENCJA_KROKU)?;
     m.add("INTENCJE_MAKS", rdzen::INTENCJE_MAKS)?;
     m.add("OKNO_SHA", rdzen::OKNO_SHA)?;
-    m.add("BLAD_NARZEDZIA", re.call_method1("compile", (rdzen::WZOR_BLAD_NARZEDZIA,))?)?;
-    let flagi_cisza: i32 =
-        re.getattr("I")?.extract::<i32>()? | re.getattr("M")?.extract::<i32>()?;
     m.add(
-        "CISZA",
-        re.call_method1("compile", (rdzen::WZOR_CISZA, flagi_cisza))?,
+        "BLAD_NARZEDZIA",
+        re.call_method1("compile", (rdzen::WZOR_BLAD_NARZEDZIA,))?,
     )?;
+    let flagi_cisza: i32 = re.getattr("I")?.extract::<i32>()? | re.getattr("M")?.extract::<i32>()?;
+    m.add("CISZA", re.call_method1("compile", (rdzen::WZOR_CISZA, flagi_cisza))?)?;
     let systemowe = PyDict::new(py);
     for (k, v) in rdzen::SYSTEMOWE {
         systemowe.set_item(k, v)?;
@@ -2433,9 +2331,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     };
     m.add("WIDOK_KROKU", widok)?;
     m.add("PRZED_REDAKCJA", rdzen::PRZED_REDAKCJA)?;
-    let ukryte = py.import("builtins")?.getattr("set")?.call1((
-        PyList::new(py, rdzen::UKRYTE_ARGUMENTY)?,
-    ))?;
+    let ukryte = py
+        .import("builtins")?
+        .getattr("set")?
+        .call1((PyList::new(py, rdzen::UKRYTE_ARGUMENTY)?,))?;
     m.add("UKRYTE_ARGUMENTY", ukryte)?;
     m.add("UKRYTE_POSWIADCZENIA", rdzen::UKRYTE_POSWIADCZENIA)?;
     m.add("PAMIEC_CZLONKOW", rdzen::PAMIEC_CZLONKOW)?;
@@ -2461,10 +2360,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("sqlite3", py.import("sqlite3")?)?;
     m.add("sys", py.import("sys")?)?;
     m.add("threading", py.import("threading")?)?;
-    m.add(
-        "OrderedDict",
-        py.import("collections")?.getattr("OrderedDict")?,
-    )?;
+    m.add("OrderedDict", py.import("collections")?.getattr("OrderedDict")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
     let typing = py.import("typing")?;
     for nazwa in ["Any", "Callable", "Iterable", "Mapping"] {
