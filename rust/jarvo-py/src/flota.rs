@@ -437,7 +437,6 @@ fn _env<'py>(
 #[pyfunction]
 #[pyo3(signature = (argv, *, cwd, env, log, czas, wciecie="    ", opis_ciszy=""))]
 fn _strumien(
-    py: Python<'_>,
     argv: &Bound<'_, PyAny>,
     cwd: &Bound<'_, PyAny>,
     env: &Bound<'_, PyAny>,
@@ -446,6 +445,7 @@ fn _strumien(
     wciecie: &str,
     opis_ciszy: &str,
 ) -> PyResult<(i32, Vec<String>)> {
+    let py = argv.py();
     let argumenty = lista_napisow(argv)?;
     let cwd = sciezka_z(cwd)?;
     let env = pary_env(env)?;

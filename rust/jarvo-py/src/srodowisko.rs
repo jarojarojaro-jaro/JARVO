@@ -1,7 +1,8 @@
 //! Wiązanie `jarvo.srodowisko`: środowisko procesów Jarva (jarvo-rdzen `srodowisko`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::srodowisko as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
@@ -94,14 +95,32 @@ fn wczytaj_json<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'
 /// `<program>/current.json`: {"app", "hermes", "wersja", "web_dist"} albo `{}`.
 #[pyfunction]
 fn biezace<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
+    let program = sciezka_z(&u.getattr("program")?)?;
+    let u = Uklad::z_pol([
+        PathBuf::new(),
+        program,
+        PathBuf::new(),
+        PathBuf::new(),
+        PathBuf::new(),
+        PathBuf::new(),
+        PathBuf::new(),
+    ]);
     z_json(py, &rdzen::biezace(&u))
 }
 
 /// `<stan>/narzedzia.json`: {nazwa: {"wersja", "katalog", "bin", "env", opcjonalnie "python"}} albo `{}`.
 #[pyfunction]
 fn narzedzia<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
+    let stan = sciezka_z(&u.getattr("stan")?)?;
+    let u = Uklad::z_pol([
+        PathBuf::new(),
+        PathBuf::new(),
+        PathBuf::new(),
+        stan,
+        PathBuf::new(),
+        PathBuf::new(),
+        PathBuf::new(),
+    ]);
     z_json(py, &rdzen::narzedzia(&u))
 }
 
