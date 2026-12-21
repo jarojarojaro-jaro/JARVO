@@ -105,7 +105,19 @@ fn stempel_do_py<'py>(py: Python<'py>, stempel: &rdzen::Stempel) -> PyResult<Bou
     PyTuple::new(py, elementy)
 }
 
-fn wczytaj_cache(_py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str) -> PyResult<Option<WpisCache<Py<PyAny>>>> {
+struct ListaPy {
+    obj: Py<PyAny>,
+}
+
+impl Clone for ListaPy {
+    fn clone(&self) -> Self {
+        Python::attach(|py| ListaPy {
+            obj: self.obj.clone_ref(py),
+        })
+    }
+}
+
+fn wczytaj_cache(_py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str) -> PyResult<Option<WpisCache<ListaPy>>> {
     let Some(wpis) = ksiegi.get_item(klucz)? else {
         return Ok(None);
     };
@@ -125,24 +137,24 @@ fn wczytaj_cache(_py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str) -> Py
     Ok(Some(WpisCache {
         spr,
         stempel,
-        wpisy: lista.unbind(),
+        wpisy: ListaPy { obj: lista.unbind() },
     }))
 }
 
-fn zapisz_cache(py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str, cache: &WpisCache<Py<PyAny>>) -> PyResult<()> {
+fn zapisz_cache(py: Python<'_>, ksiegi: &Bound<'_, PyDict>, klucz: &str, cache: &WpisCache<ListaPy>) -> PyResult<()> {
     let stempel = stempel_do_py(py, &cache.stempel)?;
     if let Some(istniejacy) = ksiegi.get_item(klucz)?
         && let Ok(dykt) = istniejacy.cast::<PyDict>()
     {
         dykt.set_item("spr", cache.spr)?;
         dykt.set_item("stempel", &stempel)?;
-        dykt.set_item("wpisy", cache.wpisy.bind(py))?;
+        dykt.set_item("wpisy", cache.wpisy.obj.bind(py))?;
         return Ok(());
     }
     let dykt = PyDict::new(py);
     dykt.set_item("spr", cache.spr)?;
     dykt.set_item("stempel", &stempel)?;
-    dykt.set_item("wpisy", cache.wpisy.bind(py))?;
+    dykt.set_item("wpisy", cache.wpisy.obj.bind(py))?;
     ksiegi.set_item(klucz, dykt)?;
     Ok(())
 }
@@ -220,9 +232,11 @@ fn wpisy_impl<'py>(
         let katalog = sciezka_z(&katalog_obj).map_err(BladWywolania)?;
         Ok(rdzen::stempel(&katalog))
     };
-    let zaladuj = |niepusty: bool| -> Result<Py<PyAny>, BladWywolania> {
+    let zaladuj = |niepusty: bool| -> Result<ListaPy, BladWywolania> {
         if !niepusty {
-            return Ok(PyList::empty(py).unbind().into_any());
+            return Ok(ListaPy {
+                obj: PyList::empty(py).unbind().into_any(),
+            });
         }
         let skarbiec_inst = lib
             .getattr("Skarbiec")
@@ -232,11 +246,11 @@ fn wpisy_impl<'py>(
             .getattr("wpisy_ksiegi")
             .and_then(|funkcja| funkcja.call1((skarbiec_inst,)))
             .map_err(BladWywolania)?;
-        Ok(lista.unbind())
+        Ok(ListaPy { obj: lista.unbind() })
     };
     let (lista, nowy_cache) = rdzen::wpisy(cache, teraz, kontrola_s, policz_stempel, zaladuj).map_err(|e| e.0)?;
     zapisz_cache(py, ksiegi, &klucz, &nowy_cache)?;
-    Ok(lista.into_bound(py))
+    Ok(lista.obj.into_bound(py))
 }
 
 fn pierwszy_raz_impl(py: Python<'_>, sesja: &str, klucz: &str) -> PyResult<bool> {
@@ -260,9 +274,16 @@ fn pierwszy_raz_impl(py: Python<'_>, sesja: &str, klucz: &str) -> PyResult<bool>
     Ok(wynik)
 }
 
-#[derive(Clone)]
 struct NotatkaPy {
     obj: Py<PyAny>,
+}
+
+impl Clone for NotatkaPy {
+    fn clone(&self) -> Self {
+        Python::attach(|py| NotatkaPy {
+            obj: self.obj.clone_ref(py),
+        })
+    }
 }
 
 impl NotatkaPy {
@@ -340,30 +361,32 @@ impl Wpis for NotatkaPy {
     }
 }
 
-impl WezelNapisy for Py<PyAny> {
+struct WezelPy(Py<PyAny>);
+
+impl WezelNapisy for WezelPy {
     type Blad = BladWywolania;
 
     fn jako_napis(&self) -> Option<String> {
         Python::attach(|py| {
-            let obj = self.bind(py);
+            let obj = self.0.bind(py);
             obj.cast::<PyString>().ok().map(|s| s.to_string_lossy().into_owned())
         })
     }
 
     fn dzieci(&self) -> Result<Option<Vec<Self>>, BladWywolania> {
         Python::attach(|py| {
-            let obj = self.bind(py);
+            let obj = self.0.bind(py);
             if let Ok(dykt) = obj.cast::<PyDict>() {
                 let mut wynik = Vec::with_capacity(dykt.len());
                 for (_k, v) in dykt.iter() {
-                    wynik.push(v.unbind());
+                    wynik.push(WezelPy(v.unbind()));
                 }
                 return Ok(Some(wynik));
             }
             if let Ok(lista) = obj.cast::<PyList>() {
                 let mut wynik = Vec::with_capacity(lista.len());
                 for v in lista.iter() {
-                    wynik.push(v.unbind());
+                    wynik.push(WezelPy(v.unbind()));
                 }
                 return Ok(Some(wynik));
             }
@@ -576,7 +599,7 @@ fn wpisy<'py>(
 #[pyfunction]
 #[pyo3(signature = (dane, out, glebokosc=0))]
 fn _napisy(dane: &Bound<'_, PyAny>, out: &Bound<'_, PyAny>, glebokosc: usize) -> PyResult<()> {
-    let wezel = dane.clone().unbind();
+    let wezel = WezelPy(dane.clone().unbind());
     let mut zapisz =
         |s: &str| -> Result<(), BladWywolania> { out.call_method1("append", (s,)).map(|_| ()).map_err(BladWywolania) };
     rdzen::zbierz_napisy(&wezel, glebokosc, &mut zapisz).map_err(|e| e.0)

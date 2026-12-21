@@ -827,9 +827,9 @@ mod testy {
         assert_eq!(tekst_wyniku(r#"{"a": "x", "b": ["y", {"c": "z"}], "d": 1}"#), "x\ny\nz");
         assert_eq!(tekst_wyniku("[]"), "");
         assert_eq!(tekst_wyniku("{zle"), "{zle");
-        let gleboko = format!("{}x{}", "[".repeat(8), "]".repeat(8));
+        let gleboko = format!("{}\"x\"{}", "[".repeat(8), "]".repeat(8));
         assert_eq!(tekst_wyniku(&gleboko), "x");
-        let za_gleboko = format!("{}x{}", "[".repeat(9), "]".repeat(9));
+        let za_gleboko = format!("{}\"x\"{}", "[".repeat(9), "]".repeat(9));
         assert_eq!(tekst_wyniku(&za_gleboko), "");
     }
 
@@ -962,13 +962,16 @@ mod testy {
         assert!(!pierwszy_raz(&mut sesje, "s1", "n:a"));
         assert!(pierwszy_raz(&mut sesje, "s1", "n:b"));
         assert!(pierwszy_raz(&mut sesje, "s2", "n:a"));
+        sesje.clear();
         for i in 0..MAX_SESJI {
-            pierwszy_raz(&mut sesje, &format!("s{i}"), "x");
+            assert!(pierwszy_raz(&mut sesje, &format!("s{i}"), "x"));
         }
-        assert!(sesje.len() <= MAX_SESJI);
-        assert!(!sesje.iter().any(|(nazwa, _)| nazwa == "s1"));
-        assert!(pierwszy_raz(&mut sesje, "s1", "n:a"));
         assert_eq!(sesje.len(), MAX_SESJI);
+        assert!(sesje.iter().any(|(nazwa, _)| nazwa == "s0"));
+        assert!(pierwszy_raz(&mut sesje, "nowa", "x"));
+        assert_eq!(sesje.len(), MAX_SESJI);
+        assert!(!sesje.iter().any(|(nazwa, _)| nazwa == "s0"));
+        assert!(sesje.iter().any(|(nazwa, _)| nazwa == "nowa"));
     }
 
     #[test]
@@ -995,11 +998,13 @@ mod testy {
         }
     }
 
+    type ZamienTest = Box<dyn FnMut(&Path, &Path) -> Result<(), BladPolicz<Blad>>>;
+
     struct SrodowiskoTest {
         dane: Map<String, Value>,
         czas: String,
         logi: Vec<String>,
-        zamien: Box<dyn FnMut(&Path, &Path) -> Result<(), BladPolicz<Blad>>>,
+        zamien: ZamienTest,
         wejscia: Vec<(PathBuf, f64)>,
         wyjscia: Rc<RefCell<Vec<Option<bool>>>>,
         blad_wyjscia: Rc<RefCell<Option<String>>>,
