@@ -30,7 +30,6 @@ pyo3::create_exception!(
     "Brak wartości parametru w kroku ścieżki."
 );
 
-static GEN_NAPISY: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static MODUL: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
 
 enum BladWyw {
@@ -194,26 +193,6 @@ fn domyslne_tajne() -> Py<PyAny> {
     })
 }
 
-fn przygotuj_generator_napisow(py: Python<'_>) -> PyResult<()> {
-    if GEN_NAPISY.get(py).is_some() {
-        return Ok(());
-    }
-    let builtins = py.import("builtins")?;
-    let kod = builtins.getattr("compile")?.call1((
-        "def _generator_napisow(wartosci):\n    yield from wartosci\n",
-        "<jarvo_rdzen.komputer_sciezki>",
-        "exec",
-    ))?;
-    let lokalne = PyDict::new(py);
-    builtins.getattr("exec")?.call1((kod, lokalne.clone()))?;
-    let funkcja = lokalne
-        .get_item("_generator_napisow")?
-        .ok_or_else(|| PyRuntimeError::new_err("brak _generator_napisow"))?
-        .unbind();
-    let _ = GEN_NAPISY.set(py, funkcja);
-    Ok(())
-}
-
 fn sprawdz_sygnaly(py: Python<'_>, zapisany: &mut Option<PyErr>) -> io::Result<()> {
     match py.check_signals() {
         Ok(()) => Ok(()),
@@ -325,14 +304,9 @@ fn sprawdz_bez_sekretow(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<()> 
 
 /// Napisy z wartości: klucze i wartości słowników oraz elementy list.
 #[pyfunction]
-fn _napisy<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn _napisy<'py>(py: Python<'py>, obj: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let v = wartosc_napisow(obj)?;
-    let lista = PyList::new(py, rdzen::napisy(&v))?;
-    przygotuj_generator_napisow(py)?;
-    let funkcja = GEN_NAPISY
-        .get(py)
-        .ok_or_else(|| PyRuntimeError::new_err("brak generatora _napisy"))?;
-    funkcja.bind(py).call1((lista,))
+    PyList::new(py, rdzen::napisy(&v))
 }
 
 /// Czy napis ma i cyfrę, i literę.
@@ -756,7 +730,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PONOWIENIA", rdzen::PONOWIENIA)?;
     m.add("PRZERWA_PONOWIENIA", rdzen::PRZERWA_PONOWIENIA)?;
     let re = py.import("re")?;
-    m.add("re", re.clone().into_any())?;
     m.add("NAZWA", kompiluj(&re, rdzen::NAZWA, false)?)?;
     m.add("ZNACZNIK", kompiluj(&re, rdzen::ZNACZNIK, false)?)?;
     m.add("NAZWA_PARAMU", kompiluj(&re, rdzen::NAZWA_PARAMU, false)?)?;
@@ -776,30 +749,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("ALIASY", aliasy)?;
     let threading = py.import("threading")?;
-    m.add("threading", threading.clone().into_any())?;
     let lock = threading.call_method0("Lock")?;
     m.add("_LOCK", lock)?;
-    m.add("json", py.import("json")?.into_any())?;
-    m.add("os", py.import("os")?.into_any())?;
-    m.add("time", py.import("time")?.into_any())?;
-    let pathlib = py.import("pathlib")?;
-    m.add("Path", pathlib.getattr("Path")?)?;
-    let typing = py.import("typing")?;
-    for nazwa in ["Any", "Callable", "Dict", "List", "Optional", "Tuple"] {
-        m.add(nazwa, typing.getattr(nazwa)?)?;
-    }
-    let urllib = py.import("urllib.parse")?;
-    for nazwa in [
-        "parse_qsl",
-        "quote",
-        "quote_plus",
-        "unquote_plus",
-        "urlencode",
-        "urlsplit",
-        "urlunsplit",
-    ] {
-        m.add(nazwa, urllib.getattr(nazwa)?)?;
-    }
     m.add("BladSciezki", py.get_type::<BladSciezki>())?;
     m.add("BrakParametru", py.get_type::<BrakParametru>())?;
     dodaj_brak_parametru(py)?;

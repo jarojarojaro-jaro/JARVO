@@ -6,9 +6,9 @@
 //! Plik: `<HERMES_HOME>/sciezki-komputera.json` (dane profilu agenta), zapis atomowy.
 
 use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
-use std::fs;
+use std::ffi::OsStr;
 use std::io;
+use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, TryLockError};
 use std::thread;
@@ -16,10 +16,12 @@ use std::time::{Duration, Instant};
 
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
-use crate::przenosne::nowe_linie;
+use crate::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
+use crate::fundament::sciezka::{nazwa_path, tekst_sciezki};
+use crate::przenosne::{Kodowanie, czytaj_tekst, zapisz_platformowo};
 use crate::system;
 
 pub const PLIK: &str = "sciezki-komputera.json";
@@ -309,39 +311,6 @@ fn zawiera_sekret_tekst(s: &str) -> bool {
     false
 }
 
-fn ident_watku() -> String {
-    format!("{:?}", thread::current().id())
-}
-
-fn rodzic_pathlib(p: &Path) -> PathBuf {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if cfg!(windows) { b'\\' } else { b'/' };
-    if b == b"." || b.last() == Some(&sep) {
-        return n;
-    }
-    match n.parent() {
-        Some(par) if par.as_os_str().is_empty() => PathBuf::from("."),
-        Some(par) => system::pathlib(par.as_os_str()),
-        None => n,
-    }
-}
-
-fn nazwa_path(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let b = system::bajty(n.as_os_str());
-    let sep = if cfg!(windows) { b'\\' } else { b'/' };
-    if b.is_empty() || b == b"." || b.last() == Some(&sep) {
-        return String::new();
-    }
-    let start = b.iter().rposition(|&z| z == sep).map_or(0, |i| i + 1);
-    let czesc = &b[start..];
-    if cfg!(windows) && czesc.len() == 2 && czesc[0].is_ascii_alphabetic() && czesc[1] == b':' {
-        return String::new();
-    }
-    String::from_utf8_lossy(czesc).into_owned()
-}
-
 fn plik_z(hermes_home: Option<&OsStr>, dom: Result<PathBuf, Blad>) -> Result<PathBuf, BladSciezki> {
     let dom_hermesa = hermes_home.map(system::py_strip_os).unwrap_or_default();
     let baza = if dom_hermesa.is_empty() {
@@ -357,143 +326,6 @@ fn plik_z(hermes_home: Option<&OsStr>, dom: Result<PathBuf, Blad>) -> Result<Pat
 pub fn plik() -> Result<PathBuf, BladSciezki> {
     let dom = std::env::var_os("HERMES_HOME");
     plik_z(dom.as_deref(), system::dom())
-}
-
-fn json_escaped_napis(s: &str, out: &mut String) {
-    out.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            z if (z as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", z as u32)),
-            z => out.push(z),
-        }
-    }
-    out.push('"');
-}
-
-fn repr_float(x: f64) -> String {
-    if x.is_nan() {
-        return "NaN".to_owned();
-    }
-    if x.is_infinite() {
-        return if x > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
-    }
-    let zapis = format!("{x:e}");
-    let (mantysa, wykladnik) = zapis.split_once('e').unwrap_or((&zapis, "0"));
-    let wykladnik: i32 = wykladnik.parse().unwrap_or(0);
-    let znak = if mantysa.starts_with('-') { "-" } else { "" };
-    let cyfry: String = mantysa.chars().filter(char::is_ascii_digit).collect();
-    if (-4..16).contains(&wykladnik) {
-        let kropka = wykladnik + 1;
-        let liczba = if kropka <= 0 {
-            format!("0.{}{cyfry}", "0".repeat(kropka.unsigned_abs() as usize))
-        } else if kropka as usize >= cyfry.len() {
-            format!("{cyfry}{}.0", "0".repeat(kropka as usize - cyfry.len()))
-        } else {
-            format!("{}.{}", &cyfry[..kropka as usize], &cyfry[kropka as usize..])
-        };
-        format!("{znak}{liczba}")
-    } else {
-        let mantysa = if cyfry.len() > 1 {
-            format!("{}.{}", &cyfry[..1], &cyfry[1..])
-        } else {
-            cyfry
-        };
-        format!(
-            "{znak}{mantysa}e{}{:02}",
-            if wykladnik < 0 { '-' } else { '+' },
-            wykladnik.unsigned_abs()
-        )
-    }
-}
-
-fn json_pisz(v: &Value, indent: Option<usize>, poziom: usize, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                out.push_str(&i.to_string());
-            } else if let Some(u) = n.as_u64() {
-                out.push_str(&u.to_string());
-            } else if let Some(f) = n.as_f64() {
-                out.push_str(&repr_float(f));
-            } else {
-                out.push_str(&n.to_string());
-            }
-        }
-        Value::String(s) => json_escaped_napis(s, out),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                out.push_str("[]");
-                return;
-            }
-            out.push('[');
-            for (i, x) in lista.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if let Some(n) = indent {
-                    out.push('\n');
-                    for _ in 0..(poziom + 1) * n {
-                        out.push(' ');
-                    }
-                } else if i > 0 {
-                    out.push(' ');
-                }
-                json_pisz(x, indent, poziom + 1, out);
-            }
-            if let Some(n) = indent {
-                out.push('\n');
-                for _ in 0..poziom * n {
-                    out.push(' ');
-                }
-            }
-            out.push(']');
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                out.push_str("{}");
-                return;
-            }
-            out.push('{');
-            for (i, (k, x)) in mapa.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                if let Some(n) = indent {
-                    out.push('\n');
-                    for _ in 0..(poziom + 1) * n {
-                        out.push(' ');
-                    }
-                } else if i > 0 {
-                    out.push(' ');
-                }
-                json_escaped_napis(k, out);
-                out.push_str(": ");
-                json_pisz(x, indent, poziom + 1, out);
-            }
-            if let Some(n) = indent {
-                out.push('\n');
-                for _ in 0..poziom * n {
-                    out.push(' ');
-                }
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn json_dumps(v: &Value, indent: Option<usize>) -> String {
-    let mut out = String::new();
-    json_pisz(v, indent, 0, &mut out);
-    out
 }
 
 fn int_pythona(v: &Value) -> Result<i64, BladSciezki> {
@@ -512,15 +344,12 @@ fn int_pythona(v: &Value) -> Result<i64, BladSciezki> {
                 Ok(0)
             }
         }
-        Value::String(s) => {
-            let t = system::py_strip(s).replace('_', "");
-            t.parse::<i64>().map_err(|_| {
-                BladSciezki::Blad(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-                ))
-            })
-        }
+        Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
+            BladSciezki::Blad(Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
+            ))
+        }),
         inne => Err(BladSciezki::Blad(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!(
@@ -598,12 +427,8 @@ pub fn wczytaj(p: Option<&Path>) -> Result<Map<String, Value>, BladSciezki> {
         Some(p) => p.to_path_buf(),
         None => plik()?,
     };
-    let bajty = match fs::read(&p) {
-        Ok(b) => b,
-        Err(_) => return Ok(Map::new()),
-    };
-    let tekst = match String::from_utf8(bajty) {
-        Ok(t) => nowe_linie(&t).into_owned(),
+    let tekst = match czytaj_tekst(&p, Kodowanie::Utf8, 1) {
+        Ok(t) => t,
         Err(_) => return Ok(Map::new()),
     };
     let dane: Value = match serde_json::from_str(&tekst) {
@@ -665,31 +490,22 @@ pub fn zmien<T, E: From<BladSciezki>>(
     let wynik = fn_(&mut sciezki)?;
     sprawdz_bez_sekretow_mapy(&sciezki)?;
     let pelna = system::pathlib(p.as_os_str());
-    let nazwa = nazwa_path(&pelna);
-    if nazwa.is_empty() {
+    if nazwa_path(&pelna).is_empty() {
         let klasa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
         return Err(BladSciezki::Blad(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!(
                 "{klasa}({}) has an empty name",
-                system::repr_napisu(&pelna.to_string_lossy())
+                system::repr_napisu(&tekst_sciezki(&pelna))
             ),
         ))
         .into());
     }
-    let rodzic = rodzic_pathlib(&pelna);
-    fs::create_dir_all(&rodzic).map_err(|e| BladSciezki::Blad(Blad::systemu(e, &rodzic)))?;
-    let nazwa_tmp = OsString::from(format!(".{}.{}.{}.tmp", nazwa, std::process::id(), ident_watku()));
-    let tmp = system::pathlib(rodzic.join(nazwa_tmp).as_os_str());
     let mut dokument = Map::new();
     dokument.insert("wersja".to_owned(), Value::from(WERSJA));
     dokument.insert("sciezki".to_owned(), Value::Object(sciezki));
-    let mut tekst = json_dumps(&Value::Object(dokument), Some(1));
-    if cfg!(windows) {
-        tekst = tekst.replace('\n', "\r\n");
-    }
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| BladSciezki::Blad(Blad::systemu(e, &tmp)))?;
-    fs::rename(&tmp, &pelna).map_err(|e| BladSciezki::Blad(Blad::systemu2(e, &tmp, &pelna)))?;
+    let tekst = dumps(&Value::Object(dokument), false, false, Some(1));
+    zapisz_platformowo(&pelna, &tekst).map_err(BladSciezki::Blad)?;
     Ok(wynik)
 }
 
@@ -720,6 +536,63 @@ fn podziel_scheme(url: &str) -> Option<(String, &str)> {
     None
 }
 
+fn sprawdz_host_w_nawiasach(host: &str) -> Result<(), ()> {
+    if let Some(reszta) = host.strip_prefix('v') {
+        let Some((hex, dalej)) = reszta.split_once('.') else {
+            return Err(());
+        };
+        if hex.is_empty() || !hex.chars().all(|z| z.is_ascii_hexdigit()) || dalej.is_empty() || dalej.contains('\n') {
+            return Err(());
+        }
+        return Ok(());
+    }
+    if host.contains('/') {
+        return Err(());
+    }
+    if let Some((baza, strefa)) = host.split_once('%') {
+        if strefa.is_empty() || strefa.contains('%') || baza.parse::<Ipv6Addr>().is_err() {
+            return Err(());
+        }
+        return Ok(());
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V6(_)) => Ok(()),
+        Ok(IpAddr::V4(_)) | Err(_) => Err(()),
+    }
+}
+
+fn sprawdz_netloc_nawiasy(netloc: &str) -> Result<(), ()> {
+    let hostinfo = netloc.rsplit_once('@').map_or(netloc, |(_, h)| h);
+    let host = if let Some((przed, reszta)) = hostinfo.split_once('[') {
+        if !przed.is_empty() {
+            return Err(());
+        }
+        let (host, po) = reszta.split_once(']').unwrap_or((reszta, ""));
+        if !po.is_empty() && !po.starts_with(':') {
+            return Err(());
+        }
+        host
+    } else {
+        hostinfo.split_once(':').map_or(hostinfo, |(host, _)| host)
+    };
+    sprawdz_host_w_nawiasach(host)
+}
+
+fn sprawdz_netloc_nfkc(netloc: &str) -> Result<(), ()> {
+    if netloc.is_empty() || netloc.is_ascii() {
+        return Ok(());
+    }
+    let bez: String = netloc.chars().filter(|z| !matches!(z, '@' | ':' | '#' | '?')).collect();
+    let zlozone: String = bez.as_str().nfkc().collect();
+    if zlozone == bez {
+        return Ok(());
+    }
+    if zlozone.chars().any(|z| matches!(z, '/' | '?' | '#' | '@' | ':')) {
+        return Err(());
+    }
+    Ok(())
+}
+
 fn urlsplit(url: &str) -> Result<UrlCzesci, ()> {
     let oczyszczony: String = url.chars().filter(|z| !matches!(z, '\t' | '\r' | '\n')).collect();
     let url = oczyszczony.trim_start_matches(|z: char| (z as u32) <= 0x20);
@@ -732,39 +605,15 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, ()> {
         let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
         netloc = po[..koniec].to_string();
         reszta = &po[koniec..];
-        if netloc.contains('[') || netloc.contains(']') {
-            let hostinfo = netloc.rsplit('@').next().unwrap_or("");
-            if hostinfo.contains('[') {
-                let Some(otwarcie) = hostinfo.find('[') else {
-                    return Err(());
-                };
-                let Some(zamkniecie) = hostinfo[otwarcie + 1..].find(']').map(|i| otwarcie + 1 + i) else {
-                    return Err(());
-                };
-                let po_zamknieciu = &hostinfo[zamkniecie + 1..];
-                if !po_zamknieciu.is_empty() && !po_zamknieciu.starts_with(':') {
-                    return Err(());
-                }
-                let wnetrze = &hostinfo[otwarcie + 1..zamkniecie];
-                if wnetrze.is_empty() {
-                    return Err(());
-                }
-                let wyglada_ipv6 = wnetrze.contains(':')
-                    && wnetrze
-                        .chars()
-                        .all(|z| z.is_ascii_hexdigit() || matches!(z, ':' | '.' | '%'));
-                let wyglada_ipv4 =
-                    wnetrze.chars().all(|z| z.is_ascii_digit() || z == '.') && wnetrze.split('.').count() == 4;
-                if !wyglada_ipv6 && !wyglada_ipv4 {
-                    return Err(());
-                }
-                if hostinfo[..otwarcie].contains(']') {
-                    return Err(());
-                }
-            } else if hostinfo.contains(']') {
-                return Err(());
-            }
+        let ma_otwarty = netloc.contains('[');
+        let ma_zamkniety = netloc.contains(']');
+        if ma_otwarty != ma_zamkniety {
+            return Err(());
         }
+        if ma_otwarty && ma_zamkniety {
+            sprawdz_netloc_nawiasy(&netloc)?;
+        }
+        sprawdz_netloc_nfkc(&netloc)?;
     }
     let (przed_fragmentem, fragment) = match reszta.find('#') {
         Some(i) => (&reszta[..i], reszta[i + 1..].to_string()),
@@ -783,18 +632,56 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, ()> {
     })
 }
 
+const USES_NETLOC: &[&str] = &[
+    "",
+    "ftp",
+    "http",
+    "gopher",
+    "nntp",
+    "telnet",
+    "imap",
+    "wais",
+    "file",
+    "mms",
+    "https",
+    "shttp",
+    "snews",
+    "prospero",
+    "rtsp",
+    "rtsps",
+    "rtspu",
+    "rsync",
+    "svn",
+    "svn+ssh",
+    "sftp",
+    "nfs",
+    "git",
+    "git+ssh",
+    "ws",
+    "wss",
+    "itms-services",
+];
+
 fn urlunsplit(scheme: &str, netloc: &str, path: &str, query: &str, fragment: &str) -> String {
-    let mut url = String::new();
-    if !netloc.is_empty() {
-        url.push_str("//");
-        url.push_str(netloc);
-    } else if path.starts_with("//") {
-        url.push_str("//");
+    let netloc_opcja = if !netloc.is_empty() {
+        Some(netloc)
+    } else if !scheme.is_empty() && USES_NETLOC.contains(&scheme) && (path.is_empty() || path.starts_with('/')) {
+        Some("")
+    } else {
+        None
+    };
+    let mut url = path.to_owned();
+    if let Some(n) = netloc_opcja {
+        if !url.is_empty() && !url.starts_with('/') {
+            url.insert(0, '/');
+        }
+        url = format!("//{n}{url}");
+    } else if url.starts_with("//") {
+        url = format!("//{url}");
     }
     if !scheme.is_empty() {
         url = format!("{scheme}:{url}");
     }
-    url.push_str(path);
     if !query.is_empty() {
         url.push('?');
         url.push_str(query);
@@ -806,23 +693,21 @@ fn urlunsplit(scheme: &str, netloc: &str, path: &str, query: &str, fragment: &st
     url
 }
 
-fn hostname(cz: &UrlCzesci) -> Result<Option<String>, ()> {
-    let hostinfo = cz.netloc.rsplit('@').next().unwrap_or("");
-    if hostinfo.is_empty() {
-        return Ok(None);
-    }
-    let host = if let Some(po) = hostinfo.strip_prefix('[') {
-        let Some(zamkniecie) = po.find(']') else {
-            return Err(());
-        };
-        po[..zamkniecie].to_string()
+fn hostname(cz: &UrlCzesci) -> Option<String> {
+    let hostinfo = cz.netloc.rsplit_once('@').map_or(cz.netloc.as_str(), |(_, h)| h);
+    let host = if let Some((_, reszta)) = hostinfo.split_once('[') {
+        reszta.split_once(']').map_or(reszta, |(h, _)| h)
     } else {
-        hostinfo.split(':').next().unwrap_or(hostinfo).to_string()
+        hostinfo.split_once(':').map_or(hostinfo, |(h, _)| h)
     };
     if host.is_empty() {
-        return Ok(None);
+        return None;
     }
-    Ok(Some(host.to_lowercase()))
+    let (czesc, procent, strefa) = match host.split_once('%') {
+        Some((h, z)) => (h, "%", z),
+        None => (host, "", ""),
+    };
+    Some(format!("{}{procent}{strefa}", czesc.to_lowercase()))
 }
 
 fn quote_znak(z: char, safe: &str, plus_spacje: bool) -> String {
@@ -908,7 +793,7 @@ fn parse_qsl(query: &str, keep_blank_values: bool) -> Vec<(String, String)> {
                 (pole, "")
             }
         };
-        if nazwa.is_empty() && !keep_blank_values {
+        if wartosc.is_empty() && !keep_blank_values {
             continue;
         }
         wynik.push((unquote_plus(nazwa), unquote_plus(wartosc)));
@@ -929,10 +814,10 @@ pub fn domena(url: &str) -> String {
         Ok(cz) => cz,
         Err(()) => return String::new(),
     };
-    let host = match hostname(&cz) {
-        Ok(Some(h)) => h,
-        _ => return String::new(),
+    let Some(host) = hostname(&cz) else {
+        return String::new();
     };
+    let host = host.to_lowercase();
     if let Some(reszta) = host.strip_prefix("www.") {
         reszta.to_string()
     } else {
@@ -1047,9 +932,8 @@ pub fn wzor_po(url: &str, wartosci: &Map<String, Value>) -> String {
         Ok(cz) => cz,
         Err(()) => return String::new(),
     };
-    let host = match hostname(&cz) {
-        Ok(Some(h)) => h,
-        _ => return String::new(),
+    let Some(host) = hostname(&cz) else {
+        return String::new();
     };
     let mut sciezka = if cz.path.is_empty() {
         "/".to_owned()
@@ -1454,7 +1338,7 @@ pub fn znaczniki(obj: &Value) -> HashSet<String> {
 pub fn opis_kroku(krok: &Value) -> String {
     let (nazwa, a, pola) = match rozbierz(krok) {
         Ok(x) => x,
-        Err(_) => return skroc_znaki(&json_dumps(krok, None), 120),
+        Err(_) => return skroc_znaki(&dumps(krok, false, false, None), 120),
     };
     let cel = cel_kroku(nazwa.as_deref(), &a);
     let rola = match a.get("role").filter(|v| prawda(v)) {
@@ -1515,7 +1399,7 @@ pub fn opis_kroku(krok: &Value) -> String {
                         bez_roli.insert(k.clone(), v.clone());
                     }
                 }
-                s.push_str(&json_dumps(&Value::Object(bez_roli), None));
+                s.push_str(&dumps(&Value::Object(bez_roli), false, false, None));
             }
             s
         }
@@ -2169,11 +2053,6 @@ fn format_skrot_nie(r: &Value, max: usize) -> String {
     skroc_znaki(&format!("{kod}: {komunikat}"), max)
 }
 
-fn zaokraglij(x: f64, miejsca: i32) -> f64 {
-    let mnoznik = 10f64.powi(miejsca);
-    (x * mnoznik).round_ties_even() / mnoznik
-}
-
 fn poczatkowy_wynik() -> Map<String, Value> {
     let mut wynik = Map::new();
     wynik.insert("ok".to_owned(), Value::Bool(false));
@@ -2520,6 +2399,7 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
     use serde_json::json;
+    use std::fs;
 
     fn wpis_kroku(
         krok: &Value,
@@ -2755,8 +2635,10 @@ mod testy {
         .unwrap();
         assert_eq!(wynik, 7);
         let tekst = fs::read_to_string(&p).unwrap();
-        assert!(tekst.contains("\"wersja\": 1"));
-        assert!(tekst.contains("\"x\": {"));
+        assert_eq!(
+            tekst,
+            "{\n \"wersja\": 1,\n \"sciezki\": {\n  \"x\": {\n   \"nazwa\": \"x\"\n  }\n }\n}"
+        );
         assert_eq!(wczytaj(Some(&p)).unwrap().len(), 1);
         let mut przer = przerwanie();
         let err = zmien(
@@ -2797,7 +2679,21 @@ mod testy {
         assert_eq!(domena("https://www.OLX.pl/oferty"), "olx.pl");
         assert_eq!(domena(""), "");
         assert_eq!(domena("http://[::1]/x"), "::1");
+        assert_eq!(domena("http://[::1]:8080/x"), "::1");
+        assert_eq!(domena("http://[fe80::1%25EtH0]/x"), "fe80::1%25eth0");
+        assert_eq!(domena("http://[v1.fe80::a]/"), "v1.fe80::a");
         assert_eq!(domena("https://[::1/x"), "");
+        assert_eq!(domena("http://[::1]x/"), "");
+        assert_eq!(domena("http://::1]"), "");
+        assert_eq!(domena("http://[127.0.0.1]/"), "");
+        assert_eq!(domena("http://[abc]/"), "");
+        assert_eq!(domena("http://[v1.]/"), "");
+        assert_eq!(domena("http://[V1.a]/"), "");
+        assert_eq!(domena("http://[::1%]/"), "");
+        assert_eq!(domena("http://u[x]@host/"), "");
+        assert_eq!(domena("http://u@[::1]:80/"), "::1");
+        assert_eq!(domena("http://ex\u{2100}ample.com/"), "");
+        assert_eq!(domena("http://\u{212a}.pl/"), "k.pl");
         assert_eq!(
             czysty_adres("https://x.pl/a?q=1&token=abc123&sessionid=z#access_token=q"),
             "https://x.pl/a?q=1"
@@ -2805,6 +2701,12 @@ mod testy {
         assert_eq!(
             czysty_adres("https://x.pl/a?search%5Bfilter%5D=60#frag"),
             "https://x.pl/a?search[filter]=60#frag"
+        );
+        assert_eq!(czysty_adres("http://ex\u{2100}ample.com/x"), "");
+        assert_eq!(czysty_adres("http:///x"), "http:///x");
+        assert_eq!(
+            czysty_adres("http://[fe80::1%25eth0]/x?token=a"),
+            "http://[fe80::1%25eth0]/x"
         );
         assert_eq!(
             odmiany("rower miejski"),
@@ -2825,6 +2727,38 @@ mod testy {
             "*olx.pl/oferty/q-*/*"
         );
         assert_eq!(wzor_po("nie-url", &w), "");
+        assert_eq!(
+            wzor_po("http://[FE80::1%25EtH0]/x/1", &Map::new()),
+            "*fe80::1%25EtH0/x/*"
+        );
+        assert_eq!(wzor_po("http://[127.0.0.1]/x", &Map::new()), "");
+    }
+
+    #[test]
+    fn czekanie_i_zmiana_sa_przerywalne() {
+        let mut wywolania = 0;
+        let mut przerwanie_czekania = || {
+            wywolania += 1;
+            if wywolania >= 2 {
+                Err(io::Error::from(io::ErrorKind::Interrupted))
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = czekaj_sygnal(1.0, &mut przerwanie_czekania);
+        assert!(matches!(wynik, Err(BladSciezki::Blad(Blad::System { .. }))));
+        assert_eq!(wywolania, 2);
+
+        let k = Katalog::nowy();
+        let p = k.sciezka().join("pod").join(PLIK);
+        let mut przerwane = || Err(io::Error::from(io::ErrorKind::Interrupted));
+        let wynik: Result<(), BladSciezki> = zmien(&mut |_| Ok(()), Some(&p), &mut przerwane);
+        assert!(matches!(wynik, Err(BladSciezki::Blad(Blad::System { .. }))));
+        assert!(!p.exists());
+
+        let mut przer = || Ok(());
+        let blad: BladSciezki = zmien(&mut |_| Ok::<_, BladSciezki>(()), Some(Path::new(".")), &mut przer).unwrap_err();
+        assert!(blad.to_string().contains("has an empty name"));
     }
 
     #[test]
@@ -2891,7 +2825,7 @@ mod testy {
             Some(&json!({"type_text": {"name": "Hasło", "role": "password text", "text": "{haslo}\n"}}))
         );
         assert_eq!(w.get("tajne"), Some(&json!(["haslo"])));
-        assert!(!json_dumps(&Value::Object(w), None).contains("Tajne"));
+        assert!(!dumps(&Value::Object(w), false, false, None).contains("Tajne"));
         let w = wpis_kroku(
             &json!({"type_text": {"name": "Kod z SMS", "text": "123456"}}),
             Some(&json!({"role": "entry", "label": "Kod z SMS"})),
