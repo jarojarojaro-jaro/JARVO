@@ -4606,17 +4606,18 @@ mod testy {
         let mutex = Mutex::new(0u8);
         let guard = mutex.lock().unwrap();
         let mut proby = 0;
-        let mut przerwanie = || -> std::io::Result<()> {
-            proby += 1;
-            if proby >= 2 {
-                Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
-            } else {
-                Ok(())
-            }
+        let wynik = {
+            let mut przerwanie = || -> std::io::Result<()> {
+                proby += 1;
+                if proby >= 2 {
+                    Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+                } else {
+                    Ok(())
+                }
+            };
+            zablokuj_mutex(&mutex, &mut przerwanie)
         };
-        let wynik = zablokuj_mutex(&mutex, &mut przerwanie);
         assert!(wynik.is_err());
-        drop(przerwanie);
         assert!(proby >= 2);
         drop(guard);
 
