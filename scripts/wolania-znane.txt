@@ -18,6 +18,7 @@ Condition
 Config
 ConnectError
 ConnectNamedPipe
+Connection
 ContextVar
 ConvertSecurityDescriptorToStringSecurityDescriptorW
 CreateFile
@@ -137,6 +138,7 @@ XChangeKeyboardMapping
 XCloseDisplay
 XDefaultRootWindow
 XDisplayKeycodes
+XFree
 XGetKeyboardMapping
 XKeysymToKeycode
 XOpenDisplay
@@ -768,6 +770,7 @@ wait_for_url
 waitpid
 waitstatus_to_exitcode
 websocket_connect
+wheel
 with_name
 with_suffix
 wrap_future

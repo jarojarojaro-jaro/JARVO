@@ -942,7 +942,7 @@ fn wykonaj_zapytanie(conn: &Connection, prog: f64) -> Result<Vec<Wiersz>, BladZa
 fn czy_zajeta(blad: &rusqlite::Error) -> bool {
     match blad {
         rusqlite::Error::SqliteFailure(err, _) => {
-            let kod = err.extended_code.get() & 0xff;
+            let kod = err.extended_code & 0xff;
             kod == 5 || kod == 6
         }
         _ => false,
@@ -952,7 +952,7 @@ fn czy_zajeta(blad: &rusqlite::Error) -> bool {
 fn blad_sqlite(blad: rusqlite::Error) -> BladFloty {
     match &blad {
         rusqlite::Error::SqliteFailure(err, komunikat) => {
-            let kod = err.extended_code.get() & 0xff;
+            let kod = err.extended_code & 0xff;
             let klasa = match kod {
                 19 => "sqlite3.IntegrityError",
                 20 => "sqlite3.DataError",

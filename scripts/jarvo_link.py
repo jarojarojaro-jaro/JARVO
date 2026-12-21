@@ -9,61 +9,23 @@ Link jest ważny 7 dni; ten sam katalog dostaje ten sam link.
 Podgląd stron słucha na 127.0.0.1 i, gdy panel jest w sieci Tailscale, także na jego adresie w sieci (wtedy link
 ma ten adres). Ekran telefonu pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`).
 """
+import os as _os, sys as _sys
+from pathlib import Path as _Path
+_tu = _Path(__file__).resolve()
+_app = _os.environ.get("JARVO_REPO")
+if _tu.parts[-2:] == ('scripts', 'jarvo_link.py') and (_tu.parents[1] / "jarvo").is_dir():
+    _app = str(_tu.parents[1])
+if _app and _app not in _sys.path:
+    _sys.path.append(_app)
 
-from __future__ import annotations
+from jarvo.jarvo_rdzen.scripts_jarvo_link import instancja as _instancja  # noqa: E402
 
-import importlib.util
-import json
-import os
-import sys
-import time
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-_spec = importlib.util.spec_from_file_location("jarvo_hq_core_link", HERE.parent / "hq" / "plugin" / "hq_core.py")
-core = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = core   # dataclass w hq_core potrzebuje modułu w sys.modules
-_spec.loader.exec_module(core)
-
-
-def base_url(env: str = "JARVO_PREVIEW_URL", klucz: str = "url", domyslny: str = "http://127.0.0.1:9120") -> str:
-    """Adres serwera podglądu, jak widzi go przeglądarka; gdy panel jest w sieci Tailscale, adres w sieci (`url_siec`),
-    bo 127.0.0.1 nie otworzy się na telefonie właściciela."""
-    url = os.environ.get(env)
-    if not url:
-        try:
-            info = json.loads((core.JARVO_DIR / "state" / "preview.json").read_text(encoding="utf-8"))
-            url = (klucz == "url" and info.get("url_siec")) or info.get(klucz)
-        except (OSError, ValueError, AttributeError):
-            url = None
-    return (url or domyslny).rstrip("/")
-
-
-def link(raw: str, roots: "core.Roots", now: float) -> str:
-    p = Path(raw).expanduser()
-    if p.is_dir():
-        p = p / "index.html"
-    f = core.safe_path(str(p), roots)
-    if f is None:
-        raise ValueError(f"{raw}: nie istnieje albo leży poza {core.JARVO_DIR}/{{workspaces,missions,knowledge,inbox}}")
-    root = core.site_root(f, roots)
-    token = core.link_for(core.LINKS_FILE, root, now)
-    return f"{base_url()}/{token}/{f.relative_to(root).as_posix()}"
-
-
-def main(argv: list[str]) -> int:
-    if not argv or argv[0] in ("-h", "--help"):
-        print(__doc__.strip())
-        return 0 if argv else 2
-    roots, now, bad = core.Roots(), time.time(), 0
-    for raw in argv:
-        try:
-            print(link(raw, roots, now))
-        except ValueError as exc:
-            print(f"✗ {exc}", file=sys.stderr)
-            bad += 1
-    return 1 if bad else 0
-
+_i = _instancja(_tu)
+base_url = _i.base_url
+link = _i.link
+main = _i.main
+core = _i.core
+del _i
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    _sys.exit(main(_sys.argv[1:]))

@@ -11,8 +11,8 @@ use pyo3::exceptions::{
     PyOSError, PyRuntimeError, PyTypeError, PyUnicodeDecodeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString};
-use serde_json::Value;
+use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
+use serde_json::{Map, Number, Value};
 
 /// Podmoduł `<moduł>.<nazwa>` (np. `jarvo.jarvo_rdzen.sciezki`), zapisany w `sys.modules`, żeby
 /// `from .jarvo_rdzen.sciezki import ...` działało jak import zwykłego modułu.
@@ -41,8 +41,13 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
-            Rodzaj::Kanalu => crate::komputer_kanal::BladKanalu::new_err(tekst),
-            Rodzaj::Przepelnienie => pyo3::exceptions::PyOverflowError::new_err(tekst),
+            Rodzaj::NodeFloty => crate::infra_node_floty::BladNodeFloty::new_err(tekst),
+            Rodzaj::SystemExit => pyo3::exceptions::PySystemExit::new_err(tekst),
+            Rodzaj::Sqlite => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
+            Rodzaj::SqliteBaza => wyjatek_biblioteki(py, "sqlite3", "DatabaseError", tekst),
+            Rodzaj::SqliteIntegralnosc => wyjatek_biblioteki(py, "sqlite3", "IntegrityError", tekst),
+            Rodzaj::WyjscieKod => pyo3::exceptions::PySystemExit::new_err(tekst.parse::<i32>().unwrap_or(1)),
+            Rodzaj::Timeout => crate::shared_graf_kodu::wyjatek_timeout(py, tekst),
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
             Rodzaj::PlikIstnieje => PyFileExistsError::new_err(tekst),
@@ -55,14 +60,12 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::BrakAtrybutu => PyAttributeError::new_err(tekst),
             Rodzaj::Uklad => crate::sciezki::BladUkladu::new_err(tekst),
             Rodzaj::BrakNarzedzia => crate::manifest::BrakNarzedzia::new_err(tekst),
+            Rodzaj::Venv => crate::venvy::BladVenvu::new_err(tekst),
+            Rodzaj::Pobieranie => crate::pobieracz::BladPobierania::new_err(tekst),
+            Rodzaj::BadZip => wyjatek_biblioteki(py, "zipfile", "BadZipFile", tekst),
+            Rodzaj::Tar => wyjatek_biblioteki(py, "tarfile", "ReadError", tekst),
             Rodzaj::Tesseract => crate::tesseract::BladTesseracta::new_err(tekst),
-            Rodzaj::Hermes => match py.import("jarvo.hermes").and_then(|m| m.getattr("BladHermesa")) {
-                Ok(typ) => match typ.call1((tekst.as_str(),)) {
-                    Ok(wyjatek) => PyErr::from_value(wyjatek),
-                    Err(e) => e,
-                },
-                Err(_) => PyRuntimeError::new_err(tekst),
-            },
+            Rodzaj::Hermes => crate::hermes::BladHermesa::new_err(tekst),
         },
         Blad::Utf8 {
             bajty,
@@ -90,6 +93,18 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
                 Err(e) => e,
             }
         }
+    }
+}
+
+/// Wyjątek z biblioteki standardowej Pythona (`zipfile.BadZipFile`, `tarfile.ReadError`) z komunikatem.
+fn wyjatek_biblioteki(py: Python<'_>, modul: &str, klasa: &str, tekst: String) -> PyErr {
+    let wynik = py
+        .import(modul)
+        .and_then(|m| m.getattr(klasa))
+        .and_then(|k| k.call1((tekst,)));
+    match wynik {
+        Ok(w) => PyErr::from_value(w),
+        Err(e) => e,
     }
 }
 
@@ -187,6 +202,68 @@ pub fn otoczenie(
         mapa.insert(nazwa.to_owned(), tekst);
     }
     Ok(mapa)
+}
+
+/// Oddaje oryginalny wyjątek po powrocie z operacji IO bez GIL.
+pub fn przerwanie_py(zapamietany: &mut Option<PyErr>) -> impl FnMut() -> io::Result<()> + '_ {
+    move || {
+        Python::attach(|py| py.check_signals()).map_err(|e| {
+            zapamietany.get_or_insert(e);
+            io::ErrorKind::Interrupted.into()
+        })
+    }
+}
+
+pub fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_instance_of::<PyDict>() {
+        wartosc_py(obj)
+    } else {
+        wartosc_py(&obj.py().get_type::<PyDict>().call1((obj,))?)
+    }
+}
+
+/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
+/// `pathlib.Path`) jako `str(obiekt)`.
+pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
+    if obj.cast::<PyBool>().is_ok() {
+        return Ok(Value::Bool(obj.extract::<bool>()?));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(Value::String(s.to_string_lossy().into_owned()));
+    }
+    if let Ok(d) = obj.cast::<PyDict>() {
+        let mut mapa = Map::new();
+        for (k, v) in d.iter() {
+            let klucz = if let Ok(s) = k.cast::<PyString>() {
+                s.to_string_lossy().into_owned()
+            } else {
+                k.str()?.to_string_lossy().into_owned()
+            };
+            mapa.insert(klucz, wartosc_py(&v)?);
+        }
+        return Ok(Value::Object(mapa));
+    }
+    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
+        let mut lista = Vec::new();
+        for element in obj.try_iter()? {
+            lista.push(wartosc_py(&element?)?);
+        }
+        return Ok(Value::Array(lista));
+    }
+    if let Ok(i) = obj.extract::<i64>() {
+        return Ok(Value::Number(i.into()));
+    }
+    if let Ok(u) = obj.extract::<u64>() {
+        return Ok(Value::Number(u.into()));
+    }
+    if let Ok(f) = obj.extract::<f64>() {
+        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
+    }
+    let tekst = obj.str()?.to_string_lossy().into_owned();
+    Ok(Value::String(tekst))
 }
 
 /// Obiekt Pythona z wartości JSON, jak z `json.loads`.

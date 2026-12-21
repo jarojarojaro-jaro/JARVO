@@ -15,6 +15,6 @@ mod wiedza_flota_teraz;
 ## rust/Cargo.toml
 
 ## rust/jarvo-rdzen/Cargo.toml
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite.workspace = true
 
 ## rust/jarvo-py/Cargo.toml
