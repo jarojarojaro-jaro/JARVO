@@ -966,7 +966,9 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     kat.mkdir(parents=True)
     for plik in model["pliki"]:
         (kat / plik["cel"]).write_bytes(b"\0" * plik["rozmiar"])
-    (kat / modele.ZNACZNIK).write_text(json.dumps(modele._znacznik(model)), encoding="utf-8")
+    znacznik = {"rewizja": model.get("rewizja"),
+                "pliki": {p["cel"]: [p["sha256"], p.get("rozmiar")] for p in model["pliki"]}}
+    (kat / modele.ZNACZNIK).write_text(json.dumps(znacznik), encoding="utf-8")
     kat = tesseract.katalog(u, app)
     tesseract.program(kat).parent.mkdir(parents=True)
     tesseract.program(kat).write_bytes(b"")
