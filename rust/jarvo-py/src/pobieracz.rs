@@ -90,7 +90,7 @@ fn element<'py>(d: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Bound<'py, PyAny
 }
 
 /// `x.get(klucz)`; `None` także dla wartości `None`.
-fn pobierz<'py>(d: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn pobierz_klucz<'py>(d: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
     let w = d.call_method1("get", (klucz,))?;
     Ok(if w.is_none() { None } else { Some(w) })
 }
@@ -161,17 +161,17 @@ fn naglowki_z(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Vec<(String, String
 fn wpis_pliku(plik: &Bound<'_, PyAny>) -> PyResult<rdzen::WpisPliku> {
     let sha256 = element(plik, "sha256")?.extract::<String>()?;
     let url = element(plik, "url")?.extract::<String>()?;
-    let rozmiar_w = pobierz(plik, "rozmiar")?;
+    let rozmiar_w = pobierz_klucz(plik, "rozmiar")?;
     let rozmiar = rozmiar_z(rozmiar_w.as_ref())?;
-    let format_w = pobierz(plik, "format")?;
+    let format_w = pobierz_klucz(plik, "format")?;
     let format = opcjonalny_tekst(format_w.as_ref())?;
-    let poziom_w = pobierz(plik, "usun_poziom")?;
+    let poziom_w = pobierz_klucz(plik, "usun_poziom")?;
     let usun_poziom = int_albo_zero(poziom_w.as_ref())?;
-    let nazwa_w = pobierz(plik, "nazwa_pliku")?;
+    let nazwa_w = pobierz_klucz(plik, "nazwa_pliku")?;
     let nazwa_pliku = opcjonalny_tekst(nazwa_w.as_ref())?;
-    let usun_w = pobierz(plik, "usun")?;
+    let usun_w = pobierz_klucz(plik, "usun")?;
     let usun = lista_tekstow(usun_w.as_ref())?;
-    let zmien_w = pobierz(plik, "zmien_nazwe")?;
+    let zmien_w = pobierz_klucz(plik, "zmien_nazwe")?;
     let zmien_nazwe = pary_tekstow(zmien_w.as_ref())?;
     Ok(rdzen::WpisPliku {
         url,
@@ -194,7 +194,7 @@ fn model_z(model: &Bound<'_, PyAny>) -> PyResult<rdzen::Model> {
         let cel = element(&p, "cel")?.extract::<String>()?;
         let url = element(&p, "url")?.extract::<String>()?;
         let sha256 = element(&p, "sha256")?.extract::<String>()?;
-        let rozmiar_w = pobierz(&p, "rozmiar")?;
+        let rozmiar_w = pobierz_klucz(&p, "rozmiar")?;
         let rozmiar = rozmiar_z(rozmiar_w.as_ref())?;
         pliki.push(rdzen::PlikModelu {
             cel,
