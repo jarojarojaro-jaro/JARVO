@@ -439,7 +439,7 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
             kw.set_item("action", a.akcja)?;
             k.call_method("add_argument", (a.nazwa,), Some(&kw))?;
         }
-        ustaw(&k, m.getattr(p.funkcja)?, p.json)?;
+        ustaw(&k, m.getattr(p.funkcja)?, None)?;
     }
     Ok(())
 }
