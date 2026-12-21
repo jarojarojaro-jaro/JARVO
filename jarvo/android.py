@@ -19,13 +19,13 @@ from jarvo.jarvo_rdzen.android import (ADRES, CO_ZMIENIAJA, CZAS_ADB, JAK_PODLAC
                                        RADY, SCRCPY, SERIAL, STAN, STANY, ZNANE_HOSTY, _android_wersja,
                                        _bez_instalacji, _katalogi_adb, _odmowa_floty, _opis_urzadzenia, _sha,
                                        _teraz, _urzadzenie_floty, _w_korzeniu, _wynik, _zapewnij_adb, adb,
-                                       dokoncz_slady, dodaj_polecenia, dom_adb, env_adb,
-                                       katalog_adb, katalog_klucza, klucz_wlasciciela, lista_urzadzen, main,
-                                       opis_stanu, plik_logu_adb, polecenie_ekran, polecenie_off,
-                                       polecenie_on, polecenie_status, przywroc_zalegle, sprawdzenia,
-                                       stan_androida, slady_po, slady_przed, scrcpy, tekst_licencji,
-                                       uruchom_adb, uruchom_okno, urzadzenia, wersja_adb, wybierz,
-                                       zalegle_przywrocenia, zapisz_stan, zgoda_na_licencje)
+                                       dokoncz_slady, dodaj_polecenia, dom_adb, env_adb, katalog_adb,
+                                       katalog_klucza, klucz_wlasciciela, lista_urzadzen, main, opis_stanu,
+                                       plik_logu_adb, polecenie_ekran, polecenie_off, polecenie_on,
+                                       polecenie_status, przywroc_zalegle, sprawdzenia, stan_androida,
+                                       slady_po, slady_przed, scrcpy, tekst_licencji, uruchom_adb, uruchom_okno,
+                                       urzadzenia, wersja_adb, wybierz, zalegle_przywrocenia, zapisz_stan,
+                                       zgoda_na_licencje)
 
 if __name__ == "__main__":
     _sys.exit(main())
