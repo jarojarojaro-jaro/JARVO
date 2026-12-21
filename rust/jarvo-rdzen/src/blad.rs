@@ -10,6 +10,13 @@ use crate::system;
 /// Rodzaj wyjątku z komunikatem modułu (nazwa klasy Pythona w opisie wariantu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rodzaj {
+    NodeFloty,
+    SystemExit,
+    Sqlite,
+    SqliteBaza,
+    SqliteIntegralnosc,
+    WyjscieKod,
+    Timeout,
     /// `OSError` z komunikatem.
     System,
     /// `FileNotFoundError` z komunikatem.

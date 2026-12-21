@@ -208,6 +208,7 @@ pub struct Klient {
     tls: Arc<rustls::ClientConfig>,
     proxy: UstawieniaProxy,
     lokalny_instalator: bool,
+    limit: Duration,
 }
 
 #[derive(Debug)]
@@ -218,8 +219,13 @@ pub enum BladHttp {
 
 impl Klient {
     pub fn nowy() -> Result<Self, Blad> {
+        Self::z_limitem(Duration::from_secs(60))
+    }
+
+    pub fn z_limitem(limit: Duration) -> Result<Self, Blad> {
         Ok(Self {
             tls: konfiguracja_tls()?,
+            limit,
             lokalny_instalator: false,
             proxy: proxy_z_otoczenia(),
         })
@@ -239,7 +245,23 @@ impl Klient {
         naglowki: &[(String, String)],
         od: u64,
     ) -> Result<ureq::Response, BladHttp> {
-        let odmowa = || BladHttp::Transport("niedozwolony adres docelowy".into());
+        let odp = self.odpowiedz(adres, agent_id, naglowki, od);
+        let odp = odp.map_err(BladHttp::Transport)?;
+        if odp.status() >= 400 {
+            return Err(BladHttp::Status(odp.status()));
+        }
+        Ok(odp)
+    }
+
+    /// Również przy błędzie HTTP zwraca odpowiedź, żeby klient mógł pokazać opis serwera.
+    pub fn odpowiedz(
+        &self,
+        adres: &str,
+        agent_id: &str,
+        naglowki: &[(String, String)],
+        od: u64,
+    ) -> Result<ureq::Response, String> {
+        let odmowa = || "niedozwolony adres docelowy".to_owned();
         let mut url = Url::parse(adres).map_err(|_| odmowa())?;
         let lokalny = self.lokalny_instalator
             && (adres.starts_with("http://127.0.0.1:") || adres.starts_with("http://localhost:"));
@@ -249,16 +271,16 @@ impl Klient {
                 return Err(odmowa());
             }
             let mut agent = ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(60))
-                .timeout_read(Duration::from_secs(60))
-                .timeout_write(Duration::from_secs(60))
+                .timeout_connect(self.limit)
+                .timeout_read(self.limit)
+                .timeout_write(self.limit)
                 .redirects(0)
                 .tls_config(self.tls.clone());
             if !lokalny && let Some(proxy) = proxy_dla_adresu(url.as_str(), &self.proxy) {
                 // Zaufany pośrednik z otoczenia ma własny DNS. Sprawdź również lokalny widok celu CONNECT.
                 let host = url.host_str().ok_or_else(odmowa)?;
                 rozwiaz(&format!("{host}:{}", url.port().unwrap_or(443)), false).map_err(|_| odmowa())?;
-                agent = agent.proxy(ureq::Proxy::new(proxy).map_err(|e| BladHttp::Transport(e.to_string()))?);
+                agent = agent.proxy(ureq::Proxy::new(proxy).map_err(|e| e.to_string())?);
             } else {
                 // ureq łączy się z dokładnie tymi adresami, bez drugiego zapytania DNS.
                 agent = agent.resolver(move |adres: &str| rozwiaz(adres, lokalny));
@@ -273,9 +295,8 @@ impl Klient {
                 req = req.set("Range", &format!("bytes={od}-"));
             }
             let odp = match req.call() {
-                Ok(odp) => odp,
-                Err(ureq::Error::Status(kod, _)) => return Err(BladHttp::Status(kod)),
-                Err(e) => return Err(BladHttp::Transport(e.to_string())),
+                Ok(odp) | Err(ureq::Error::Status(_, odp)) => odp,
+                Err(e) => return Err(e.to_string()),
             };
             if !matches!(odp.status(), 301 | 302 | 303 | 307 | 308) {
                 return Ok(odp);
@@ -284,7 +305,7 @@ impl Klient {
                 .join(odp.header("Location").ok_or_else(odmowa)?)
                 .map_err(|_| odmowa())?;
         }
-        Err(BladHttp::Transport("za wiele przekierowań".into()))
+        Err("za wiele przekierowań".to_owned())
     }
 }
 

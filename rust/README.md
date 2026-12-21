@@ -17,6 +17,7 @@ Dla modułów, CLI i przyszłego serwera panelu używaj biblioteki `jarvo-rdzen`
 
 * `sciezki::uklad` wyznacza katalogi instalacji z `otoczenie::Proces` lub przekazanego słownika.
 * `fundament::sciezka` łączy ścieżki i wyznacza rodzica, nazwę oraz ścieżkę względną, a `system` obsługuje różnice systemów.
+* `fundament::usun_drzewo` sprawdza przerwanie przy każdym wpisie. Dowiązania i junction usuwa bez wchodzenia do celu. Tylko przy sprzątaniu archiwum na Windows może zdjąć atrybut tylko do odczytu ze zwykłego pliku.
 * `przenosne::zapisz_atomowo` zapisuje prywatny plik z synchronizacją, `zapisz_tekst` zachowuje podany tryb, a `zapisz_program` obsługuje zajęty plik wykonywalny.
 * `przenosne::Zamek` blokuje plik do zwolnienia lub końca życia blokady, `zajety` rozpoznaje konflikt, a `chron` ustawia dostęp właściciela.
 * `fundament::proces::wynik` uruchamia polecenie z limitem i przerwaniem całego drzewa, a `strumien` przekazuje oczyszczone wiersze do logu.
@@ -66,3 +67,14 @@ cargo fmt --check
 ```
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
+
+* `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
+* `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
+* `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
+* `infra/node/node_floty.py`: `jarvo.jarvo_rdzen.infra_node_floty`.
+* `scripts/atrapa_modelu.py`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
+* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link`.
+* `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
+* `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
+* `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
+* `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.

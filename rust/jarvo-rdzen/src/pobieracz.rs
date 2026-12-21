@@ -20,7 +20,7 @@ use crate::blad::{Blad, Rodzaj};
 use crate::fundament::siec::{BladHttp, Klient};
 use crate::fundament::skrot::plik_hex;
 use crate::fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie};
-use crate::przenosne::{self, Kodowanie, czytaj_tekst, usun_plik as usun_plik_os, zamien as zamien_os};
+use crate::przenosne::{Kodowanie, czytaj_tekst, usun_plik as usun_plik_os, zamien as zamien_os};
 use crate::system;
 
 /// Rozmiar kawałka czytanego z sieci i z pliku.
@@ -694,97 +694,11 @@ fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
     fs::create_dir_all(p).map_err(|e| Blad::systemu(e, p))
 }
 
-fn popraw_prawa(p: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o600));
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(meta) = fs::metadata(p) {
-            let mut prawa = meta.permissions();
-            prawa.set_readonly(false);
-            let _ = fs::set_permissions(p, prawa);
-        }
-    }
-}
-
-fn usun_z_ponowieniem(sciezka: &Path, katalog: bool) -> Result<(), Blad> {
-    let pierwsza = if katalog {
-        fs::remove_dir(sciezka)
-    } else {
-        usun_plik_os(sciezka)
-    };
-    if pierwsza.is_ok() {
-        return Ok(());
-    }
-    popraw_prawa(sciezka);
-    let druga = if katalog {
-        fs::remove_dir(sciezka)
-    } else {
-        usun_plik_os(sciezka)
-    };
-    druga.map_err(|e| Blad::systemu(e, sciezka))
-}
-
-fn usun_drzewo_wew(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    sprawdz_przerwanie(przerwanie)?;
-    let wpisy = match fs::read_dir(p) {
-        Ok(w) => w,
-        Err(_) => {
-            popraw_prawa(p);
-            fs::read_dir(p).map_err(|e| Blad::systemu(e, p))?
-        }
-    };
-    let mut lista = Vec::new();
-    for wpis in wpisy {
-        sprawdz_przerwanie(przerwanie)?;
-        let wpis = wpis.map_err(|e| Blad::systemu(e, p))?;
-        lista.push(wpis.path());
-    }
-    for sciezka in lista {
-        sprawdz_przerwanie(przerwanie)?;
-        let meta = match fs::symlink_metadata(&sciezka) {
-            Ok(m) => m,
-            Err(_) => {
-                popraw_prawa(&sciezka);
-                fs::symlink_metadata(&sciezka).map_err(|e| Blad::systemu(e, &sciezka))?
-            }
-        };
-        if meta.file_type().is_symlink() || przenosne::jest_dowiazaniem(&sciezka) {
-            let wynik = przenosne::usun_dowiazanie(&sciezka);
-            if wynik.is_err() {
-                popraw_prawa(&sciezka);
-                przenosne::usun_dowiazanie(&sciezka)?;
-            }
-        } else if meta.is_dir() {
-            usun_drzewo_wew(&sciezka, &mut *przerwanie)?;
-            usun_z_ponowieniem(&sciezka, true)?;
-        } else {
-            usun_z_ponowieniem(&sciezka, false)?;
-        }
-    }
-    Ok(())
-}
-
-/// `shutil.rmtree` z ponowieniem po zdjęciu atrybutu tylko do odczytu.
+/// Archiwa na Windows mogą zawierać zwykłe pliki tylko do odczytu.
 pub fn usun_drzewo(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    sprawdz_przerwanie(przerwanie)?;
-    let p = system::pathlib(p.as_os_str());
-    let meta = fs::symlink_metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
-    if meta.file_type().is_symlink() {
-        return Err(Blad::bez_sciezki(io::Error::other(
-            "Cannot call rmtree on a symbolic link",
-        )));
-    }
-    if !meta.is_dir() {
-        // rmtree na pliku: Python woła scandir, czyli NotADirectoryError z nazwą pliku
-        return fs::read_dir(&p).map(|_| ()).map_err(|e| Blad::systemu(e, &p));
-    }
-    usun_drzewo_wew(&p, &mut *przerwanie)?;
-    sprawdz_przerwanie(przerwanie)?;
-    usun_z_ponowieniem(&p, true)
+    crate::fundament::usun_drzewo(p, crate::fundament::Prawa::Archiwum, &mut || {
+        sprawdz_przerwanie(przerwanie)
+    })
 }
 
 fn ustaw_czasy_pliku(plik: &File, meta: &fs::Metadata) -> io::Result<()> {
@@ -2501,6 +2415,34 @@ mod testy {
             )
             .is_ok()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usuwanie_archiwum_nie_zmienia_praw_celu_nawet_po_bledzie_unlink() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+        let t = Katalog::nowy();
+        let cel = t.sciezka().join("poza");
+        let drzewo = t.sciezka().join("archiwum");
+        fs::write(&cel, b"dane").unwrap();
+        fs::set_permissions(&cel, fs::Permissions::from_mode(0o640)).unwrap();
+        fs::create_dir(&drzewo).unwrap();
+        symlink(&cel, drzewo.join("link")).unwrap();
+        fs::set_permissions(&drzewo, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let wynik = usun_drzewo(&drzewo, &mut || Ok(()));
+        if fs::metadata(&cel).unwrap().uid() != 0 {
+            fs::set_permissions(&drzewo, fs::Permissions::from_mode(0o700)).unwrap();
+            let blad = wynik.unwrap_err();
+            assert_eq!(blad.zrodlo_systemu().unwrap().kind(), io::ErrorKind::PermissionDenied);
+            usun_drzewo(&drzewo, &mut || Ok(())).unwrap();
+        } else {
+            wynik.unwrap();
+        }
+        assert!(!drzewo.exists());
+        assert_eq!(fs::read(&cel).unwrap(), b"dane");
+        assert_eq!(fs::metadata(&cel).unwrap().mode() & 0o777, 0o640);
     }
 
     #[test]

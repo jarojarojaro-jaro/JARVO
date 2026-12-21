@@ -846,6 +846,8 @@ pub fn sprawdz(tess: &Path, tessdata: &Path, czas: f64, baza: &[(String, String)
 mod testy {
     use std::collections::HashMap;
     use std::fs;
+    use std::thread;
+    use std::time::Duration;
 
     use super::*;
     use crate::testowe::Katalog;
@@ -1224,6 +1226,20 @@ mod testy {
     }
 
     #[cfg(unix)]
+    /// `sprawdz` z ponowieniem przy ETXTBSY: świeżo zapisany skrypt bywa „Text file busy”, gdy równoległy test
+    /// sklonował proces z jeszcze otwartym deskryptorem zapisu (fork przed exec; 21.12 pod obciążeniem InstaBoxa).
+    fn sprawdz_ponow(prog: &Path, tessdata: &Path, limit: f64, env: &[(String, String)]) -> (bool, String) {
+        let mut wynik = sprawdz(prog, tessdata, limit, env);
+        for _ in 0..20 {
+            if !wynik.1.contains("Text file busy") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+            wynik = sprawdz(prog, tessdata, limit, env);
+        }
+        wynik
+    }
+
     fn skrypt(t: &Katalog, nazwa: &str, tresc: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = t.sciezka().join(nazwa);
@@ -1246,23 +1262,23 @@ mod testy {
             ),
         );
         let env = pary(&[("TESSDATA_PREFIX", "zly")]);
-        let (ok, opis) = sprawdz(&prog, &tessdata, 60.0, &env);
+        let (ok, opis) = sprawdz_ponow(&prog, &tessdata, 60.0, &env);
         assert!(ok);
         assert_eq!(opis, "pol, eng, osd");
         let bez_pol = skrypt(&t, "tesseract-bez-pol", "#!/bin/sh\nprintf 'List:\\neng\\n'\n");
-        let (ok, opis) = sprawdz(&bez_pol, &tessdata, 60.0, &[]);
+        let (ok, opis) = sprawdz_ponow(&bez_pol, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "eng");
         let blad = skrypt(&t, "tesseract-blad", "#!/bin/sh\necho 'zly plik' >&2\nexit 2\n");
-        let (ok, opis) = sprawdz(&blad, &tessdata, 60.0, &[]);
+        let (ok, opis) = sprawdz_ponow(&blad, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "zly plik");
         let kod = skrypt(&t, "tesseract-kod", "#!/bin/sh\nexit 2\n");
-        let (ok, opis) = sprawdz(&kod, &tessdata, 60.0, &[]);
+        let (ok, opis) = sprawdz_ponow(&kod, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "kod 2");
         let pusty = skrypt(&t, "tesseract-pusty", "#!/bin/sh\nprintf 'List:\\n'\n");
-        let (ok, opis) = sprawdz(&pusty, &tessdata, 60.0, &[]);
+        let (ok, opis) = sprawdz_ponow(&pusty, &tessdata, 60.0, &[]);
         assert!(!ok && opis == "kod 0");
         let wolny = skrypt(&t, "tesseract-wolny", "#!/bin/sh\nsleep 1\n");
-        let (ok, opis) = sprawdz(&wolny, &tessdata, 0.05, &[]);
+        let (ok, opis) = sprawdz_ponow(&wolny, &tessdata, 0.05, &[]);
         assert!(!ok);
         assert!(opis.contains("timed out after 0.05 seconds"), "{opis}");
     }
