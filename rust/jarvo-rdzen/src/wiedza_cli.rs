@@ -125,8 +125,7 @@ impl BladOperacji for Blad {
         match self {
             Blad::System { .. } => Some(self.to_string()),
             Blad::Komunikat {
-                rodzaj:
-                    Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety,
+                rodzaj: Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety,
                 ..
             } => Some(self.to_string()),
             _ => None,
@@ -148,10 +147,7 @@ impl BladOperacji for Blad {
             || matches!(
                 self,
                 Blad::Komunikat {
-                    rodzaj: Rodzaj::ZlaWartosc
-                        | Rodzaj::ZlyTyp
-                        | Rodzaj::BrakAtrybutu
-                        | Rodzaj::BrakKlucza,
+                    rodzaj: Rodzaj::ZlaWartosc | Rodzaj::ZlyTyp | Rodzaj::BrakAtrybutu | Rodzaj::BrakKlucza,
                     ..
                 }
             )
@@ -180,28 +176,10 @@ pub trait Operacje<E: BladOperacji> {
     fn program_bezwzgledny(&mut self, ot: &Self::Otoczenie, nazwa: &str) -> Result<Option<String>, E>;
     fn systemowy(&mut self, nazwa: &str) -> Result<Option<String>, E>;
     fn uruchom_instalatora(&mut self, argv: &[String]) -> Result<Wynik, E>;
-    fn flota_zainstaluj(
-        &mut self,
-        u: &Uklad,
-        ot: &Self::Otoczenie,
-        env: &Value,
-    ) -> Result<Value, E>;
-    fn flota_uslugi_do_restartu(
-        &mut self,
-        ot: &Self::Otoczenie,
-        wynik: &Value,
-    ) -> Result<Vec<String>, E>;
-    fn flota_potwierdz_restart_panelu(
-        &mut self,
-        ot: &Self::Otoczenie,
-        u: &Uklad,
-        odcisk: &str,
-    ) -> Result<bool, E>;
-    fn nadzorca_klient(
-        &mut self,
-        ot: &Self::Otoczenie,
-        u: &Uklad,
-    ) -> Result<Self::KlientNadzorcy, E>;
+    fn flota_zainstaluj(&mut self, u: &Uklad, ot: &Self::Otoczenie, env: &Value) -> Result<Value, E>;
+    fn flota_uslugi_do_restartu(&mut self, ot: &Self::Otoczenie, wynik: &Value) -> Result<Vec<String>, E>;
+    fn flota_potwierdz_restart_panelu(&mut self, ot: &Self::Otoczenie, u: &Uklad, odcisk: &str) -> Result<bool, E>;
+    fn nadzorca_klient(&mut self, ot: &Self::Otoczenie, u: &Uklad) -> Result<Self::KlientNadzorcy, E>;
     fn nadzorca_restart(&mut self, klient: &mut Self::KlientNadzorcy, nazwa: &str) -> Result<(), E>;
 
     fn wczytaj_wiedze(&mut self, app: &Path) -> Result<(), E>;
@@ -217,11 +195,7 @@ pub trait Operacje<E: BladOperacji> {
     fn porzadkuj_fts(&mut self, ix: &mut Self::Indeks) -> Result<(), E>;
     fn lint(&mut self, sk: &Self::Skarbiec, ix: &mut Self::Indeks) -> Result<Value, E>;
     fn zbuduj_index(&mut self, sk: &Self::Skarbiec, ix: &mut Self::Indeks) -> Result<i64, E>;
-    fn odswiez_listy_hubow(
-        &mut self,
-        sk: &Self::Skarbiec,
-        ix: &mut Self::Indeks,
-    ) -> Result<i64, E>;
+    fn odswiez_listy_hubow(&mut self, sk: &Self::Skarbiec, ix: &mut Self::Indeks) -> Result<i64, E>;
     fn status(&mut self, sk: &Self::Skarbiec, ix: &mut Self::Indeks) -> Result<Value, E>;
     fn blokada(&mut self, stan: &Path, czekaj_s: f64) -> Result<Self::Blokada, E>;
     fn blokada_wez(&mut self, b: &mut Self::Blokada) -> Result<bool, E>;
@@ -268,9 +242,7 @@ fn pobierz<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
 
 fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     match v {
-        Value::Object(m) => m
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
+        Value::Object(m) => m.get(klucz).ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
         Value::Array(_) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             "list indices must be integers or slices, not str",
@@ -305,9 +277,12 @@ fn get_prawda<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
 
 fn get_or_empty(v: &Value, klucz: &str) -> String {
     match v {
-        Value::Object(m) => m
-            .get(klucz)
-            .map_or_else(String::new, |x| if prawdziwa(x) { tekst_pythona(x) } else { String::new() }),
+        Value::Object(m) => {
+            m.get(klucz).map_or_else(
+                String::new,
+                |x| if prawdziwa(x) { tekst_pythona(x) } else { String::new() },
+            )
+        }
         _ => String::new(),
     }
 }
@@ -367,10 +342,7 @@ pub fn checkout(u: &Uklad) -> Option<PathBuf> {
     }
 }
 
-pub fn python_hermesa<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<Option<PathBuf>, E> {
+pub fn python_hermesa<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Option<PathBuf>, E> {
     let Some(c) = checkout(u) else {
         return Ok(None);
     };
@@ -382,10 +354,7 @@ fn srodowisko_env(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     crate::srodowisko::srodowisko(u, env, None, None, None)
 }
 
-pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<Vec<String>, E> {
+pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
     let plik = zlacz_wiele(&profil(u), &["scripts", "briefy.py"]);
     if !(plik.is_file() && skarbiec(u).is_dir()) {
         return Ok(Vec::new());
@@ -409,17 +378,12 @@ pub fn szkice(u: &Uklad) -> usize {
     };
     wpisy
         .flatten()
-        .filter(|w| {
-            w.file_type().is_ok_and(|t| t.is_file())
-                && w.file_name().to_string_lossy().ends_with(".md")
-        })
+        .filter(|w| w.file_type().is_ok_and(|t| t.is_file()) && w.file_name().to_string_lossy().ends_with(".md"))
         .count()
 }
 
 pub fn zainstalowane(u: &Uklad) -> bool {
-    crate::srodowisko::biezace(u)
-        .get("app")
-        .is_some_and(prawdziwa)
+    crate::srodowisko::biezace(u).get("app").is_some_and(prawdziwa)
 }
 
 pub fn brak_instalacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<i32, E> {
@@ -487,16 +451,8 @@ pub fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
     proces_z_modelem(u, env, "kompilacja.py", &wszystkie, op)
 }
 
-pub fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    teraz: Option<f64>,
-    op: &mut O,
-) -> Result<bool, E> {
-    if !(skarbiec(u).is_dir()
-        && profil(u).is_dir()
-        && zainstalowane(u)
-        && python_hermesa(u, op)?.is_some())
-    {
+pub fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, teraz: Option<f64>, op: &mut O) -> Result<bool, E> {
+    if !(skarbiec(u).is_dir() && profil(u).is_dir() && zainstalowane(u) && python_hermesa(u, op)?.is_some()) {
         return Ok(false);
     }
     let app = op.katalog_aplikacji(u)?;
@@ -582,9 +538,7 @@ pub fn uruchom_na_pierwszym_planie<E: BladOperacji>(
     let program = argv
         .first()
         .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu"))?;
-    let mut dziecko = cmd
-        .spawn()
-        .map_err(|e| Blad::systemu(e, Path::new(program)))?;
+    let mut dziecko = cmd.spawn().map_err(|e| Blad::systemu(e, Path::new(program)))?;
     loop {
         if let Err(e) = przerwanie() {
             let _ = dziecko.kill();
@@ -794,11 +748,7 @@ pub fn polecenie_wiedza_klucze<E: BladOperacji, O: Operacje<E>>(
         )?;
         return Ok(1);
     }
-    let mut argumenty = vec![
-        "klucze".to_owned(),
-        "--profil".to_owned(),
-        PROFIL.to_owned(),
-    ];
+    let mut argumenty = vec!["klucze".to_owned(), "--profil".to_owned(), PROFIL.to_owned()];
     if args.limit != 0 {
         argumenty.push("--limit".to_owned());
         argumenty.push(args.limit.to_string());
@@ -818,29 +768,20 @@ pub fn polecenie_wiedza_klucze<E: BladOperacji, O: Operacje<E>>(
     }
 }
 
-fn skarbiec_albo_blad<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<bool, E> {
+fn skarbiec_albo_blad<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let k = skarbiec(u);
     if k.is_dir() {
         return Ok(true);
     }
     op.wypisz(
-        &format!(
-            "Brak skarbca {} (zasiew robi instalacja floty).",
-            tekst_sciezki(&k)
-        ),
+        &format!("Brak skarbca {} (zasiew robi instalacja floty).", tekst_sciezki(&k)),
         true,
         false,
     )?;
     Ok(false)
 }
 
-fn skarbiec_wiedzy<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<O::Skarbiec, E> {
+fn skarbiec_wiedzy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<O::Skarbiec, E> {
     let app = op.katalog_aplikacji(u)?;
     op.wczytaj_wiedze(&app)?;
     op.nowy_skarbiec(&skarbiec(u), &stan_skarbca(u))
@@ -967,11 +908,7 @@ pub fn polecenie_wiedza_indeksuj<E: BladOperacji, O: Operacje<E>>(
     let mut blokada = op.blokada(&stan, 30.0)?;
     if !op.blokada_wez(&mut blokada)? {
         let powod = op.blokada_powod(&blokada)?;
-        op.wypisz(
-            &format!("Skarbiec zajęty ({powod}): spróbuj za chwilę."),
-            true,
-            false,
-        )?;
+        op.wypisz(&format!("Skarbiec zajęty ({powod}): spróbuj za chwilę."), true, false)?;
         return Ok(1);
     }
     let pierwszy = (|| -> Result<(Value, i64, i64), E> {
@@ -1168,7 +1105,11 @@ fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - if miesiac <= 2 { 1 } else { 0 };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
-    let mp = if miesiac > 2 { i64::from(miesiac) - 3 } else { i64::from(miesiac) + 9 };
+    let mp = if miesiac > 2 {
+        i64::from(miesiac) - 3
+    } else {
+        i64::from(miesiac) + 9
+    };
     let doy = (153 * mp + 2) / 5 + i64::from(dzien) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
@@ -1184,7 +1125,10 @@ pub fn kiedy(t: f64) -> String {
         return "nigdy".to_owned();
     }
     let c = czas_lokalny_z_epoch(t.floor() as i64);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", c.rok, c.miesiac, c.dzien, c.godzina, c.minuta)
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        c.rok, c.miesiac, c.dzien, c.godzina, c.minuta
+    )
 }
 
 fn format_teraz_iso() -> String {
@@ -1291,10 +1235,7 @@ pub fn polecenie_wiedza_status<E: BladOperacji, O: Operacje<E>>(
         _ => pusty.clone(),
     };
     let usluga = if pobierz(&wek, "usluga")?.is_some_and(prawdziwa) {
-        format!(
-            "działa ({})",
-            tekst_pythona(get_lub(&wek, "model", &Value::Null))
-        )
+        format!("działa ({})", tekst_pythona(get_lub(&wek, "model", &Value::Null)))
     } else {
         "nie działa (przypomnienia słowami)".to_owned()
     };
@@ -1368,10 +1309,7 @@ fn suma_mapy(v: &Value) -> Result<Value, Blad> {
             inne => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "unsupported operand type(s) for +: 'int' and '{}'",
-                        typ_pythona(inne)
-                    ),
+                    format!("unsupported operand type(s) for +: 'int' and '{}'", typ_pythona(inne)),
                 ));
             }
         }
@@ -1399,11 +1337,7 @@ pub fn polecenie_wiedza_doctor<E: BladOperacji, O: Operacje<E>>(
         m.insert("wyniki".into(), Value::Array(wyniki.clone()));
         op.wypisz(&dumps(&Value::Object(m), false, false, Some(2)), false, false)?;
     } else {
-        op.wypisz(
-            &format!("Skarbiec i rutyny: {}", tekst_sciezki(&u.root)),
-            false,
-            false,
-        )?;
+        op.wypisz(&format!("Skarbiec i rutyny: {}", tekst_sciezki(&u.root)), false, false)?;
         for r in &wyniki {
             let stan = pole_str(r, "stan")?;
             let znak = match stan.as_str() {
@@ -1413,11 +1347,7 @@ pub fn polecenie_wiedza_doctor<E: BladOperacji, O: Operacje<E>>(
                 _ => return Err(Blad::komunikat(Rodzaj::BrakKlucza, stan).into()),
             };
             op.wypisz(
-                &format!(
-                    "  {znak} {}: {}",
-                    pole_str(r, "nazwa")?,
-                    pole_str(r, "opis")?
-                ),
+                &format!("  {znak} {}: {}", pole_str(r, "nazwa")?, pole_str(r, "opis")?),
                 false,
                 false,
             )?;
@@ -1427,9 +1357,7 @@ pub fn polecenie_wiedza_doctor<E: BladOperacji, O: Operacje<E>>(
             }
         }
     }
-    let ma_blad = wyniki
-        .iter()
-        .any(|r| pole_str(r, "stan").is_ok_and(|s| s == "blad"));
+    let ma_blad = wyniki.iter().any(|r| pole_str(r, "stan").is_ok_and(|s| s == "blad"));
     Ok(if ma_blad { 1 } else { 0 })
 }
 
@@ -1531,10 +1459,7 @@ pub fn sprawdz_skarbiec(u: &Uklad, env: &Value) -> Result<Value, Blad> {
         return Ok(wynik(
             "skarbiec",
             "uwaga",
-            format!(
-                "{} nie istnieje (zasiew robi instalacja floty)",
-                tekst_sciezki(&k)
-            ),
+            format!("{} nie istnieje (zasiew robi instalacja floty)", tekst_sciezki(&k)),
             "Uruchom instalację ponownie; skarbiec powstanie przy wdrożeniu floty.",
         ));
     }
@@ -1646,10 +1571,7 @@ pub fn git_skarbca<E: BladOperacji, O: Operacje<E>>(
         Some(inne) => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "sequence item expected str instance, {} found",
-                    typ_pythona(inne)
-                ),
+                format!("sequence item expected str instance, {} found", typ_pythona(inne)),
             )
             .into());
         }
@@ -1700,9 +1622,7 @@ pub fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
     ))
 }
 
-pub fn long_paths<E: BladOperacji>(
-    rejestr: Option<&dyn Fn() -> Result<Option<i64>, E>>,
-) -> Result<Option<i64>, E> {
+pub fn long_paths<E: BladOperacji>(rejestr: Option<&dyn Fn() -> Result<Option<i64>, E>>) -> Result<Option<i64>, E> {
     if let Some(f) = rejestr {
         return f();
     }
@@ -1803,8 +1723,7 @@ pub fn sprawdz_dlugie_sciezki<E: BladOperacji, O: Operacje<E>>(
     let korzen = tekst_sciezki(&u.root).chars().count();
     let opis = format!(
         "LongPathsEnabled = {}; korzeń {korzen} znaków, najdłuższa ścieżka w skarbcu {dl}",
-        wartosc
-            .map_or_else(|| "brak wpisu".to_owned(), |w| w.to_string())
+        wartosc.map_or_else(|| "brak wpisu".to_owned(), |w| w.to_string())
     );
     let rada = "Włącz długie ścieżki (raz, jako administrator: Edytor zasad grupy → Włącz długie ścieżki Win32, albo LongPathsEnabled=1 w rejestrze) albo przenieś Jarvo do krótszego katalogu (JARVO_ROOT, np. D:\\Jarvo).";
     let app = op.katalog_aplikacji(u)?;
@@ -1897,7 +1816,14 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
     let lint = wczytaj_json(&zlacz(&stan_skarbca(u), "wiedza-lint.json"));
     let mapa = match &lint {
         Value::Object(m) => m,
-        _ => return wynik("lint skarbca", "uwaga", "jeszcze nie biegł", "jarvo wiedza lint (robi go też każda kompilacja i wdrożenie)"),
+        _ => {
+            return wynik(
+                "lint skarbca",
+                "uwaga",
+                "jeszcze nie biegł",
+                "jarvo wiedza lint (robi go też każda kompilacja i wdrożenie)",
+            );
+        }
     };
     if mapa.is_empty() {
         return wynik(
@@ -1908,15 +1834,9 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
         );
     }
     let data = mapa.get("data").map_or_else(|| "?".to_owned(), tekst_pythona);
-    let notatek = mapa
-        .get("notatek")
-        .map_or_else(|| "0".to_owned(), tekst_pythona);
-    let bledy_n = mapa
-        .get("bledy")
-        .map_or_else(|| "0".to_owned(), tekst_pythona);
-    let ostrz = mapa
-        .get("ostrzezenia")
-        .map_or_else(|| "0".to_owned(), tekst_pythona);
+    let notatek = mapa.get("notatek").map_or_else(|| "0".to_owned(), tekst_pythona);
+    let bledy_n = mapa.get("bledy").map_or_else(|| "0".to_owned(), tekst_pythona);
+    let ostrz = mapa.get("ostrzezenia").map_or_else(|| "0".to_owned(), tekst_pythona);
     let opis = format!("{data}: {notatek} notatek, błędy: {bledy_n}, ostrzeżenia: {ostrz}");
     if mapa.get("bledy").is_some_and(prawdziwa) {
         let pierwszy = match mapa.get("pierwsze_bledy") {
@@ -1940,11 +1860,7 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
     }
 }
 
-pub fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    ot: &O::Otoczenie,
-    op: &mut O,
-) -> Result<Value, E> {
+pub fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
     let (stan, powod) = op.stan_serwisu(u, ot)?;
     let Some(stan) = stan else {
         let p = if powod.is_empty() {
@@ -2009,32 +1925,27 @@ fn pokrycie_wektorow<E: BladOperacji>(
     przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
 ) -> Result<Option<(i64, i64)>, E> {
     let mut czekanie = |_sen: Option<f64>| przerwanie();
-    sqlite::odczyt(
-        baza,
-        Duration::from_secs(2),
-        &mut czekanie,
-        |db| {
-            let mut stmt = db.prepare(
-                "SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v \
+    sqlite::odczyt(baza, Duration::from_secs(2), &mut czekanie, |db| {
+        let mut stmt = db.prepare(
+            "SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v \
                  ON v.sciezka=w.sciezka AND v.mtime=w.mtime AND v.rozmiar=w.rozmiar \
                  AND (?1='' OR v.model=?2) AND length(v.wektor)>0",
-            )?;
-            let mut wiersze = stmt.query((model, model))?;
-            let mut aktualne = 0i64;
-            let mut razem = 0i64;
-            while let Some(wiersz) = wiersze.next()? {
-                let sciezka: String = wiersz.get(0)?;
-                let pasuje: i64 = wiersz.get(1)?;
-                if !poza.iter().any(|p| sciezka.starts_with(p.as_str())) {
-                    razem += 1;
-                    if pasuje != 0 {
-                        aktualne += 1;
-                    }
+        )?;
+        let mut wiersze = stmt.query((model, model))?;
+        let mut aktualne = 0i64;
+        let mut razem = 0i64;
+        while let Some(wiersz) = wiersze.next()? {
+            let sciezka: String = wiersz.get(0)?;
+            let pasuje: i64 = wiersz.get(1)?;
+            if !poza.iter().any(|p| sciezka.starts_with(p.as_str())) {
+                razem += 1;
+                if pasuje != 0 {
+                    aktualne += 1;
                 }
             }
-            Ok((aktualne, razem))
-        },
-    )
+        }
+        Ok((aktualne, razem))
+    })
 }
 
 pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
@@ -2066,9 +1977,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
             "",
         ));
     }
-    if !ma_katalog
-        || !system::pathlib(OsStr::new(&tekst_pythona(katalog.unwrap()))).is_dir()
-    {
+    if !ma_katalog || !system::pathlib(OsStr::new(&tekst_pythona(katalog.unwrap()))).is_dir() {
         return Ok(wynik(
             nazwa,
             "uwaga",
@@ -2143,12 +2052,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
     }
     let model_klienta = op.klient_model(&klient)?;
     let poza = op.poza_wyszukiwaniem()?;
-    let pokrycie = pokrycie_wektorow(
-        &zlacz(&stan_skarbca(u), "wiedza.db"),
-        &model_klienta,
-        &poza,
-        przerwanie,
-    )?;
+    let pokrycie = pokrycie_wektorow(&zlacz(&stan_skarbca(u), "wiedza.db"), &model_klienta, &poza, przerwanie)?;
     let Some((wektorow, notatek)) = pokrycie else {
         return Ok(wynik(
             nazwa,
@@ -2266,12 +2170,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
             let reczne_flag = pobierz(&reczne, "reczne")?.is_some_and(prawdziwa);
             let wylaczone = pobierz(&reczne, "wlaczone")? == Some(&Value::Bool(false));
             if reczne_flag && wylaczone {
-                wyniki.push(wynik(
-                    "rutyny",
-                    "ok",
-                    "wyłączone przez Ciebie (jarvo rutyny off)",
-                    "",
-                ));
+                wyniki.push(wynik("rutyny", "ok", "wyłączone przez Ciebie (jarvo rutyny off)", ""));
             } else if rutyny_czekaja(u, op)? {
                 wyniki.push(wynik(
                     "rutyny",
@@ -2280,12 +2179,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
                     "Włączą się same, gdy podłączysz mózg (jarvo panel); serwis sprawdza to co 5 minut. Od razu: jarvo rutyny on.",
                 ));
             } else {
-                wyniki.push(wynik(
-                    "rutyny",
-                    "uwaga",
-                    "wstrzymane",
-                    "Włącz je: jarvo rutyny on.",
-                ));
+                wyniki.push(wynik("rutyny", "uwaga", "wstrzymane", "Włącz je: jarvo rutyny on."));
             }
         } else {
             let opis = format!("włączone {}/{}", wlaczone.len(), lista_rutyn.len());
@@ -2315,19 +2209,13 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
             ));
         }
     }
-    let linger_wynik = if linux {
-        linger(op, None, uruchom)?
-    } else {
-        None
-    };
+    let linger_wynik = if linux { linger(op, None, uruchom)? } else { None };
     if let Some(jest) = linger_wynik {
         let co = "rutyny działają";
         let opis = if jest {
             format!("linger włączony: {co} też bez zalogowania")
         } else {
-            format!(
-                "linger wyłączony: {co} po zalogowaniu (praca 24/7: loginctl enable-linger, za Twoją zgodą)"
-            )
+            format!("linger wyłączony: {co} po zalogowaniu (praca 24/7: loginctl enable-linger, za Twoją zgodą)")
         };
         wyniki.push(wynik("praca bez logowania", "ok", opis, ""));
     }
@@ -2337,10 +2225,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
 pub fn catch_up_wylaczony(u: &Uklad) -> bool {
     static WZOR: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?mi)^\s+catch_up_missed:\s*(false|no|off)\b").unwrap());
-    for p in [
-        zlacz(&u.dane, "config.yaml"),
-        zlacz(&profil(u), "config.yaml"),
-    ] {
+    for p in [zlacz(&u.dane, "config.yaml"), zlacz(&profil(u), "config.yaml")] {
         let Ok(dane) = przenosne::czytaj(&p, 10) else {
             continue;
         };
@@ -2379,8 +2264,7 @@ pub fn rutyny_ids(app: &Path) -> Result<Vec<String>, Blad> {
     let plik = zlacz_wiele(app, &["profiles", PROFIL, "cron", "jobs.yaml"]);
     let ids = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(tekst) => {
-            static WZOR: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(&format!("(?m){WZOR_ID_RUTYNY}")).unwrap());
+            static WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_ID_RUTYNY}")).unwrap());
             let mut out = Vec::new();
             for cap in WZOR.captures_iter(&tekst) {
                 if let Some(m) = cap.get(1) {
@@ -2496,10 +2380,7 @@ pub fn stan_rutyn_z_danych(plik: &Path, ids: &[String]) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-pub fn stan_rutyn<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<Value, E> {
+pub fn stan_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Value, E> {
     let plik = zlacz_wiele(&profil(u), &["cron", "jobs.json"]);
     let app = op.katalog_aplikacji(u)?;
     let ids = rutyny_ids(&app)?;
@@ -2507,8 +2388,7 @@ pub fn stan_rutyn<E: BladOperacji, O: Operacje<E>>(
 }
 
 pub fn bez_tokenu(tekst: &str) -> String {
-    static WZOR: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(WZOR_SEKRETU_W_TEKSCIE).unwrap());
+    static WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SEKRETU_W_TEKSCIE).unwrap());
     WZOR.replace_all(tekst, "***").into_owned()
 }
 
@@ -2532,11 +2412,7 @@ pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
 ) -> Result<(i32, String), E> {
     let checkout = checkout(u);
     let Some(checkout) = checkout else {
-        return Err(Blad::komunikat(
-            Rodzaj::BrakDomu,
-            "brak środowiska Hermesa: uruchom instalację ponownie",
-        )
-        .into());
+        return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak środowiska Hermesa: uruchom instalację ponownie").into());
     };
     let python = op.hermes_python(&checkout)?;
     let argumenty = vec![
@@ -2574,18 +2450,10 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     przerwanie: &(dyn Fn() -> Result<(), E> + Sync),
 ) -> Result<Value, E> {
     let Some(checkout) = checkout(u) else {
-        return Err(Blad::komunikat(
-            Rodzaj::BrakDomu,
-            "brak środowiska Hermesa: uruchom instalację ponownie",
-        )
-        .into());
+        return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak środowiska Hermesa: uruchom instalację ponownie").into());
     };
     if python_hermesa(u, op)?.is_none() {
-        return Err(Blad::komunikat(
-            Rodzaj::BrakDomu,
-            "brak środowiska Hermesa: uruchom instalację ponownie",
-        )
-        .into());
+        return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak środowiska Hermesa: uruchom instalację ponownie").into());
     }
     let stan_przed = stan_rutyn(u, op)?;
     let rutyny: Vec<String> = lista(&stan_przed, "lista")?
@@ -2594,9 +2462,7 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
         .filter_map(|r| pole_str(r, "id").ok())
         .collect();
     if rutyny.is_empty() {
-        return Err(
-            Blad::komunikat(Rodzaj::BrakDomu, "brak rutyn Jarva (flota nie zainstalowana)").into(),
-        );
+        return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak rutyn Jarva (flota nie zainstalowana)").into());
     }
     let mut e = srodowisko_env(u, env)?;
     usun_z_env(&mut e, "HERMES_YOLO_MODE");
@@ -2615,13 +2481,13 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     }
     let anuluj = AtomicBool::new(false);
     let (nadawca, odbiorca) = mpsc::channel::<(usize, Result<(i32, String), E>)>();
+    let przerwanie_watku = || -> Result<(), E> {
+        if anuluj.load(Ordering::Relaxed) {
+            return Err(Blad::komunikat(Rodzaj::System, "przerwano").into());
+        }
+        przerwanie()
+    };
     let wyniki_watkow: Vec<Result<(i32, String), E>> = std::thread::scope(|s| {
-        let przerwanie_watku = || -> Result<(), E> {
-            if anuluj.load(Ordering::Relaxed) {
-                return Err(Blad::komunikat(Rodzaj::System, "przerwano").into());
-            }
-            przerwanie()
-        };
         let mut uchwyty = Vec::with_capacity(argv_lista.len());
         for (i, argv) in argv_lista.iter().enumerate() {
             let e_ref = &e;
@@ -2648,8 +2514,7 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
             }));
         }
         drop(nadawca);
-        let mut wyniki: Vec<Option<Result<(i32, String), E>>> =
-            (0..argv_lista.len()).map(|_| None).collect();
+        let mut wyniki: Vec<Option<Result<(i32, String), E>>> = (0..argv_lista.len()).map(|_| None).collect();
         let mut odebrane = 0usize;
         let mut blad_przerwania: Option<E> = None;
         while odebrane < argv_lista.len() {
@@ -2677,13 +2542,7 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
         Ok(wyniki
             .into_iter()
             .map(|w| {
-                w.unwrap_or_else(|| {
-                    Err(Blad::komunikat(
-                        Rodzaj::System,
-                        "brak wyniku wątku przełączania rutyn",
-                    )
-                    .into())
-                })
+                w.unwrap_or_else(|| Err(Blad::komunikat(Rodzaj::System, "brak wyniku wątku przełączania rutyn").into()))
             })
             .collect())
     })?;
@@ -2706,30 +2565,19 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     let ma_ok = wyniki.values().any(|v| v.as_str() == Some("ok"));
     if reczne || ma_ok {
         let tresc = format!("{}\n", dumps(&Value::Object(stan.clone()), false, false, Some(1)));
-        przenosne::zapisz_atomowo(
-            &zlacz(&stan_skarbca(u), "rutyny.json"),
-            tresc.as_bytes(),
-            None,
-            20,
-        )?;
+        przenosne::zapisz_atomowo(&zlacz(&stan_skarbca(u), "rutyny.json"), tresc.as_bytes(), None, 20)?;
     }
     Ok(Value::Object(stan))
 }
 
-pub fn rutyny_dzialaja<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<bool, E> {
+pub fn rutyny_dzialaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let r = stan_rutyn(u, op)?;
     Ok(lista(&r, "lista")?
         .iter()
         .any(|x| pobierz(x, "wlaczona").ok().flatten().is_some_and(prawdziwa)))
 }
 
-pub fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<bool, E> {
+pub fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let r = stan_rutyn(u, op)?;
     let mut jest = Vec::new();
     for x in lista(&r, "lista")? {
@@ -2842,10 +2690,7 @@ pub fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
     przelacz_rutyny(u, env, true, POWOD_MOZGU, false, op, uruchom, przerwanie).map(Some)
 }
 
-pub fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    op: &mut O,
-) -> Result<Vec<String>, E> {
+pub fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
     let r = stan_rutyn(u, op)?;
     if !prawdziwa(get_lub(&r, "zainstalowane", &Value::Bool(false))) {
         return Ok(vec![format!(
@@ -2868,11 +2713,7 @@ pub fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(
             } else {
                 deliver.clone()
             };
-            if d == "local" {
-                "panel".to_owned()
-            } else {
-                deliver
-            }
+            if d == "local" { "panel".to_owned() } else { deliver }
         };
         let wlaczona = pobierz(x, "wlaczona")?.is_some_and(prawdziwa);
         let nastepny = get_or_empty(x, "nastepny");
@@ -2929,20 +2770,13 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
         }
         let b = sprawdz_brame(u, ot, op)?;
         if get_or_empty(&b, "stan") != "ok" {
-            op.wypisz(
-                &format!("Uwaga: brama {}.", get_or_empty(&b, "opis")),
-                false,
-                false,
-            )?;
+            op.wypisz(&format!("Uwaga: brama {}.", get_or_empty(&b, "opis")), false, false)?;
         }
         return Ok(0);
     }
     let wlacz = args.akcja == "on";
     op.wypisz(
-        &format!(
-            "{} rutyny Jarva…",
-            if wlacz { "Włączam" } else { "Wstrzymuję" }
-        ),
+        &format!("{} rutyny Jarva…", if wlacz { "Włączam" } else { "Wstrzymuję" }),
         false,
         true,
     )?;
@@ -2978,11 +2812,7 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
     Ok(if wszystkie_ok { 0 } else { 1 })
 }
 
-pub fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    ot: &O::Otoczenie,
-    op: &mut O,
-) -> Result<Value, E> {
+pub fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
     let env = op.env_otoczenia(ot)?;
     let srod = srodowisko_env(u, &env)?;
     let mut wynik = op.flota_zainstaluj(u, ot, &srod)?;
@@ -2993,10 +2823,7 @@ pub fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(
             inne => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "'{}' object does not support item assignment",
-                        typ_pythona(inne)
-                    ),
+                    format!("'{}' object does not support item assignment", typ_pythona(inne)),
                 )
                 .into());
             }
@@ -3063,10 +2890,7 @@ mod testy {
             .unwrap(),
             Some("iCloud".to_owned())
         );
-        assert_eq!(
-            synchronizowany(Path::new(r"D:\JarvoTest\dane"), &env).unwrap(),
-            None
-        );
+        assert_eq!(synchronizowany(Path::new(r"D:\JarvoTest\dane"), &env).unwrap(), None);
         assert_eq!(
             synchronizowany(Path::new("/home/m/.local/share/jarvo"), &json!({})).unwrap(),
             None
@@ -3120,10 +2944,7 @@ mod testy {
     #[test]
     fn bez_tokenu_maskuje_sekret() {
         let tekst = "Failed: token 123456:abcdefghijklmnopqrstuvwxyz0123456789 koniec";
-        assert_eq!(
-            bez_tokenu(tekst),
-            "Failed: token *** koniec"
-        );
+        assert_eq!(bez_tokenu(tekst), "Failed: token *** koniec");
         assert_eq!(bez_tokenu("brak sekretu"), "brak sekretu");
     }
 
