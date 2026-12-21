@@ -34,6 +34,10 @@ pub enum Rodzaj {
     Uklad,
     /// `manifest.BrakNarzedzia`: narzędzia albo pliku platformy nie ma w manifeście.
     BrakNarzedzia,
+    /// `tesseract.BladTesseracta`: Tesseract się nie zainstalował (komunikat po polsku).
+    Tesseract,
+    /// `hermes.BladHermesa`: nie udało się uruchomić programu strumienia (tesseract woła _strumien).
+    Hermes,
 }
 
 /// Błąd operacji rdzenia.
