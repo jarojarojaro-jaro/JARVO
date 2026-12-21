@@ -281,7 +281,12 @@ mod testy {
         assert!(!gotowy(&kat, &m).unwrap());
         fs::write(kat.join(ZNACZNIK), "{}").unwrap();
         assert!(!gotowy(&kat, &m).unwrap());
-        assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
+        assert_eq!(
+            znacznik(&json!({"pliki": [{"sha256": "s"}]}))
+                .unwrap_err()
+                .to_string(),
+            "'cel'"
+        );
     }
 
     #[test]
@@ -292,14 +297,17 @@ mod testy {
         let kat = katalog(&baza, &m).unwrap();
         let mut postep = |_: i64, _: &str| -> Result<(), Blad> { Ok(()) };
         let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> { Ok(()) };
-        let mut log = |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
-        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
+        let mut log =
+            |_: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")) };
+        let err =
+            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
         assert_eq!(err.to_string(), "przerwano");
         let mut log = |_: &str| -> Result<(), Blad> { Ok(()) };
         let mut pobierz = |_: &str, _: bool| -> Result<(), Blad> {
             Err(Blad::komunikat(Rodzaj::Model, "suma sha256 się nie zgadza"))
         };
-        let err = zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
+        let err =
+            zainstaluj("m", &m, &baza, false, &mut log, &mut postep, &mut pobierz).unwrap_err();
         assert!(matches!(err, Blad::Komunikat { rodzaj: Rodzaj::Model, .. }));
         assert!(!kat.join(ZRODLO).exists() && !kat.join(ZNACZNIK).exists());
         let brak = json!({});
