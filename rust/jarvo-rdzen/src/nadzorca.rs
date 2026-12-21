@@ -496,8 +496,8 @@ pub mod potoki {
     use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
+        WriteFile,
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
@@ -2318,7 +2318,7 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
             }
         }
     }
-    if gniazda_puste(&gniazda) {
+    if gniazda.is_empty() {
         return None;
     }
     let Ok(procesy) = fs::read_dir("/proc") else {
@@ -2335,7 +2335,7 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
         };
         for fd in deskryptory.flatten() {
             if let Ok(cel) = fs::read_link(fd.path())
-                && gniazda.contains(&cel.to_string_lossy().into_owned())
+                && gniazda.contains(cel.to_string_lossy().as_ref())
                 && let Ok(pid) = nazwa.parse::<i64>()
             {
                 return Some(pid);
@@ -2343,10 +2343,6 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
         }
     }
     None
-}
-
-fn gniazda_puste(gniazda: &std::collections::HashSet<String>) -> bool {
-    gniazda.is_empty()
 }
 
 fn pid_portu_macos(port: i64) -> (Option<i64>, Option<String>) {

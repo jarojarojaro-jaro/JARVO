@@ -6,7 +6,7 @@
 //! z Pythona, a `Zwykle` działa w Ruście bez Pythona.
 
 use std::collections::HashSet;
-use std::ffi::{CString, OsStr, OsString};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -446,7 +446,7 @@ pub fn teraz() -> String {
             return String::new();
         }
         let mut bufor = [0u8; 64];
-        let format = CString::new("%Y-%m-%dT%H:%M:%S%z").unwrap();
+        let format = c"%Y-%m-%dT%H:%M:%S%z";
         // SAFETY: bufor i format są poprawne, strftime pisze do bufora.
         let n = unsafe { libc::strftime(bufor.as_mut_ptr().cast(), bufor.len(), format.as_ptr(), &tm) };
         if n == 0 {

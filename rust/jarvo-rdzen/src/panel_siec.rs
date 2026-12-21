@@ -1274,8 +1274,8 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
-    const ADRES: &str = "100.102.239.120";
-    const NAZWA_HOSTA: &str = "server.tail37f4b1.ts.net";
+    const ADRES: &str = "100.64.0.8";
+    const NAZWA_HOSTA: &str = "server.tail1234.ts.net";
 
     fn uklad(t: &Katalog) -> Uklad {
         let root = t.sciezka().join("Jarvo");
@@ -1565,7 +1565,7 @@ mod testy {
     fn tailscale_status_wyciaga_adres_i_nazwe() {
         let dane = json!({
             "BackendState": "Running",
-            "Self": {"TailscaleIPs": [ADRES, "fd7a:115c:a1e0::4e01:efde"], "DNSName": "Server.Tail37f4b1.ts.net."},
+            "Self": {"TailscaleIPs": [ADRES, "fd7a:115c:a1e0::8"], "DNSName": "Server.Tail1234.ts.net."},
             "CurrentTailnet": {"MagicDNSEnabled": true},
         });
         let wynik = z_tailscale_status(&dane).unwrap();

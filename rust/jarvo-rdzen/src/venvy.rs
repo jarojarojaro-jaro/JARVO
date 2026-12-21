@@ -984,7 +984,9 @@ pub fn sprawdz(
 #[cfg(test)]
 mod testy {
     use std::collections::{BTreeSet, HashMap};
+    #[cfg(unix)]
     use std::thread;
+    #[cfg(unix)]
     use std::time::Instant;
 
     use crate::fundament::skrot::sha256_hex;

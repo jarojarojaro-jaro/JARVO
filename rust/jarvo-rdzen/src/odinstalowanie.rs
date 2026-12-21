@@ -17,7 +17,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -598,6 +600,7 @@ mod win {
     pub type Handle = *mut c_void;
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct FileTime {
         pub low: u32,
         pub high: u32,
@@ -841,12 +844,12 @@ fn procesy_linux() -> Vec<Proces> {
             continue;
         }
         let katalog = PathBuf::from("/proc").join(Path::new(&nazwa_os));
-        let Ok(meta) = fs::metadata(&katalog) else {
-            continue;
-        };
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
+            let Ok(meta) = fs::metadata(&katalog) else {
+                continue;
+            };
             if meta.uid() != uid {
                 continue;
             }
@@ -947,7 +950,7 @@ fn procesy_ps(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<Proc
         Err(BladOd::Przerwanie) => return Err(BladOd::Przerwanie),
         Err(e) => return Err(e),
     };
-    let uid = {
+    let uid: Option<u32> = {
         #[cfg(unix)]
         {
             // SAFETY: getuid nie przyjmuje argumentów.
@@ -3545,8 +3548,6 @@ pub fn polecenie_z(
 #[cfg(test)]
 mod testy {
     use std::collections::VecDeque;
-    use std::ffi::OsString;
-    use std::process::Command;
 
     use serde_json::json;
 

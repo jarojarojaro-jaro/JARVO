@@ -800,8 +800,6 @@ fn z_d<T>(
 fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
-        use std::ffi::OsString;
-        use std::os::windows::ffi::OsStringExt;
         use std::ptr;
         #[repr(C)]
         struct FilTime {
@@ -828,13 +826,10 @@ fn magazyn_windows() -> Option<String> {
             fn CredReadW(target: *const u16, typ: u32, flags: u32, credential: *mut *mut CredentialW) -> i32;
             fn CredFree(buffer: *mut u8);
         }
-        let mut cel: Vec<u16> = OsString::from(MAGAZYN)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
+        let cel: Vec<u16> = MAGAZYN.encode_utf16().chain(Some(0)).collect();
         let mut wsk: *mut CredentialW = ptr::null_mut();
         // SAFETY: wskazuje na napis szeroki zakonczony zerem i na wskaznik wyniku.
-        let ok = unsafe { CredReadW(cel.as_mut_ptr(), 1, 0, &mut wsk) };
+        let ok = unsafe { CredReadW(cel.as_ptr(), 1, 0, &mut wsk) };
         if ok == 0 || wsk.is_null() {
             return None;
         }
@@ -2815,6 +2810,7 @@ pub fn opcje_instalacji(
 
 /// Lokalny czas w formacie `strftime` (tylko znaczniki %Y %m %d %H %M %S).
 pub fn strftime_lokalny(format: &str) -> String {
+    #[cfg(not(windows))]
     let teraz = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -2840,19 +2836,16 @@ pub fn strftime_lokalny(format: &str) -> String {
     }
     #[cfg(windows)]
     {
+        let mut st = windows_sys::Win32::Foundation::SYSTEMTIME::default();
         // SAFETY: GetLocalTime wypelnia podana strukture.
-        let st = unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime() };
-        let (rok, mies, dzien, godz, min, sek) = (st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-        format!(
-            "{}",
-            format
-                .replace("%Y", &format!("{rok:04}"))
-                .replace("%m", &format!("{mies:02}"))
-                .replace("%d", &format!("{dzien:02}"))
-                .replace("%H", &format!("{godz:02}"))
-                .replace("%M", &format!("{min:02}"))
-                .replace("%S", &format!("{sek:02}"))
-        )
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
+        format
+            .replace("%Y", &format!("{:04}", st.wYear))
+            .replace("%m", &format!("{:02}", st.wMonth))
+            .replace("%d", &format!("{:02}", st.wDay))
+            .replace("%H", &format!("{:02}", st.wHour))
+            .replace("%M", &format!("{:02}", st.wMinute))
+            .replace("%S", &format!("{:02}", st.wSecond))
     }
     #[cfg(not(any(unix, windows)))]
     {
