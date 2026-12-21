@@ -348,10 +348,6 @@ fn byte_to_char_idx(starts: &[usize], byte: usize) -> usize {
     starts.partition_point(|&b| b < byte)
 }
 
-fn chars_to_string(chars: &[char], start: usize, end: usize) -> String {
-    chars[start..end].iter().collect()
-}
-
 fn push_chars(out: &mut String, chars: &[char]) {
     for c in chars {
         out.push(*c);
@@ -360,10 +356,6 @@ fn push_chars(out: &mut String, chars: &[char]) {
 
 fn is_py_digit_str(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| wartosc_cyfry(c).is_some())
-}
-
-fn trim_py_space(s: &str) -> &str {
-    s.trim_matches(py_is_space)
 }
 
 // --------------------------------------------------------------------------- wzorce wspólne
@@ -1746,9 +1738,7 @@ fn mask_control_split_tokens(text: &str) -> String {
                 && m.start() == 0
             {
                 let dl = m.as_str().chars().count();
-                for k in i..(i + dl).min(orig.chars.len()) {
-                    noise[k] = true;
-                }
+                noise[i..(i + dl).min(orig.chars.len())].fill(true);
                 i += dl;
                 continue;
             }
@@ -2765,9 +2755,7 @@ fn parse_spaced_value(s: &str, pos: usize) -> Option<(usize, usize, usize, Strin
                 true
             } else {
                 let d = s[r..].chars().next().unwrap();
-                if matches!(d, ';' | ',' | '#') || d == '\n' {
-                    true
-                } else if d == '/' && s[r + 1..].starts_with('/') {
+                if matches!(d, ';' | ',' | '#' | '\n') || (d == '/' && s[r + 1..].starts_with('/')) {
                     true
                 } else if d == '\r' {
                     let next = s[r + 1..].chars().next();
@@ -2807,9 +2795,7 @@ fn parse_spaced_value(s: &str, pos: usize) -> Option<(usize, usize, usize, Strin
         true
     } else {
         let d = s[r..].chars().next().unwrap();
-        if d == '#' || d == ';' {
-            true
-        } else if d == '\n' {
+        if d == '#' || d == ';' || d == '\n' {
             true
         } else if d == '\r' {
             let next = s[r + 1..].chars().next();
@@ -4250,14 +4236,14 @@ fn is_flag_path_reference(flag: &str, value: &str) -> bool {
 
 fn mask_flag_value(
     full: &str,
-    match_start: usize,
-    match_end: usize,
+    match_span: (usize, usize),
     flag: &str,
     sep: &str,
-    value_start: usize,
-    value_end: usize,
+    value_span: (usize, usize),
     kind: FlagKind,
 ) -> String {
+    let (match_start, match_end) = match_span;
+    let (value_start, value_end) = value_span;
     let calosc = &full[match_start..match_end];
     let value = &full[value_start..value_end];
     let stripped = value.trim_matches(|c| c == '"' || c == '\'');
@@ -4493,7 +4479,7 @@ fn try_cli_flag_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let sep = &s[name_end..sep_end];
     let flag = &s[pos..name_end];
     let value_start = sep_end;
-    let repl = mask_flag_value(s, pos, value_end, flag, sep, value_start, value_end, FlagKind::CliFlag);
+    let repl = mask_flag_value(s, (pos, value_end), flag, sep, (value_start, value_end), FlagKind::CliFlag);
     Some((value_end, repl))
 }
 
@@ -4564,7 +4550,7 @@ fn redact_cli_login_p(text: &str) -> String {
         }
         let value_end = parse_quoted_flag_value(s, value_start)?;
         let flag = &s[pos..value_start];
-        let repl = mask_flag_value(s, pos, value_end, flag, "", value_start, value_end, FlagKind::Login);
+        let repl = mask_flag_value(s, (pos, value_end), flag, "", (value_start, value_end), FlagKind::Login);
         Some((value_end, repl))
     })
 }
@@ -4751,7 +4737,7 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
     if look < s.len() && s[look..].starts_with(':') {
         return None;
     }
-    let repl = mask_flag_value(s, pos, value_end, flag, sep, sep_end, value_end, FlagKind::CliArgv);
+    let repl = mask_flag_value(s, (pos, value_end), flag, sep, (sep_end, value_end), FlagKind::CliArgv);
     Some((value_end, repl))
 }
 
@@ -4905,7 +4891,7 @@ fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
     }
     let (value_start, value_end) = wybrany?;
     let flag = &s[pos..value_start];
-    let repl = mask_flag_value(s, pos, value_end, flag, "", value_start, value_end, FlagKind::ConnStr);
+    let repl = mask_flag_value(s, (pos, value_end), flag, "", (value_start, value_end), FlagKind::ConnStr);
     Some((value_end, repl))
 }
 
@@ -5789,10 +5775,9 @@ fn try_telegram_at(s: &str, pos: usize) -> Option<(usize, String)> {
         let match_end = p;
         let boundary_len = boundary.chars().count();
         let zakaz = if boundary_len > 2 && !csi {
-            let hex = if boundary.starts_with('%') {
-                &boundary[1..]
-            } else {
-                &boundary[2..]
+            let hex = match boundary.strip_prefix('%') {
+                Some(rest) => rest,
+                None => &boundary[2..],
             };
             match u32::from_str_radix(hex, 16) {
                 Ok(v) if v > 0x10FFFF => true,
@@ -5957,10 +5942,7 @@ fn sibling_key_at(s: &str, pos: usize) -> bool {
 fn mask_query_params(query: &str) -> String {
     let mut out = String::new();
     let mut pos = 0usize;
-    loop {
-        let Some(m) = query_pw_key_re().find(&query[pos..]) else {
-            break;
-        };
+    while let Some(m) = query_pw_key_re().find(&query[pos..]) {
         let key_end = pos + m.end();
         let mut head_end = key_end;
         while head_end < query.len() {
@@ -6274,9 +6256,7 @@ fn redact_webapp_links(text: &str) -> String {
                     prefiks_koniec = Some((token_start, t));
                 }
             }
-            let Some((token_start, t)) = prefiks_koniec else {
-                return None;
-            };
+            let (token_start, t) = prefiks_koniec?;
             let prefix = &s[pos..token_start];
             return Some((t, format!("{prefix}***")));
         }
