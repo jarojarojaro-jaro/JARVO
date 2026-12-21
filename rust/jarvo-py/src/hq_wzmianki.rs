@@ -430,11 +430,7 @@ fn _nazwa<'py>(
 
 /// `_granica_przed(tekst, i)`: początek, spacja albo przecinek przed pozycją `i`.
 #[pyfunction]
-fn _granica_przed<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    i: &Bound<'py, PyAny>,
-) -> PyResult<bool> {
+fn _granica_przed<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, i: &Bound<'py, PyAny>) -> PyResult<bool> {
     if tekst.is_exact_instance_of::<PyString>()
         && let Ok(indeks) = i.extract::<isize>()
     {
@@ -468,11 +464,7 @@ fn _granica_przed<'py>(
 
 /// `_granica_po(tekst, j)`: koniec, spacja albo znak z `,:` po pozycji `j`.
 #[pyfunction]
-fn _granica_po<'py>(
-    py: Python<'py>,
-    tekst: &Bound<'py, PyAny>,
-    j: &Bound<'py, PyAny>,
-) -> PyResult<bool> {
+fn _granica_po<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, j: &Bound<'py, PyAny>) -> PyResult<bool> {
     if tekst.is_exact_instance_of::<PyString>()
         && let Ok(indeks) = j.extract::<isize>()
     {

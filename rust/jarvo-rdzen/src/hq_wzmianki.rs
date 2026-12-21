@@ -486,9 +486,7 @@ pub trait Otoczenie {
 
     /// `klucz in ZAREZERWOWANE`.
     fn zarezerwowane(&self, klucz: &Tekst) -> Result<bool, Self::Blad> {
-        Ok(klucz
-            .do_string()
-            .is_some_and(|s| ZAREZERWOWANE.contains(&s.as_str())))
+        Ok(klucz.do_string().is_some_and(|s| ZAREZERWOWANE.contains(&s.as_str())))
     }
 
     /// `liczba > WIELU`.
@@ -534,6 +532,7 @@ pub trait Otoczenie {
     /// `aliasy_agenta(agent)`.
     fn aliasy_agenta<AG>(&self, agent: &AG) -> Result<Vec<Tekst>, Self::Blad>
     where
+        Self: Sized,
         AG: Agent<Wartosc = Self::Wartosc, Blad = Self::Blad>,
     {
         aliasy_agenta(agent, self)
@@ -557,7 +556,10 @@ pub trait Otoczenie {
         tresc: &Tekst,
         aliasy: &Self::Aliasy,
         adresaci: &[Self::Wartosc],
-    ) -> Result<(Tekst, Vec<Self::Wartosc>), Self::Blad> {
+    ) -> Result<(Tekst, Vec<Self::Wartosc>), Self::Blad>
+    where
+        Self: Sized,
+    {
         wzmianki_w_tresci(tresc, aliasy, |agent| zawiera(adresaci, agent), self)
     }
 }
@@ -569,9 +571,7 @@ struct OtoczenieDomyslne<V, A, N> {
 
 impl<V, A, N> OtoczenieDomyslne<V, A, N> {
     fn nowe() -> Self {
-        OtoczenieDomyslne {
-            _znacznik: PhantomData,
-        }
+        OtoczenieDomyslne { _znacznik: PhantomData }
     }
 }
 
@@ -699,11 +699,7 @@ where
                     if !pomin(&agent)? && !zawiera(&srodek, &agent)? {
                         srodek.push(agent.clone());
                     }
-                    if j < n
-                        && kody[j] == u32::from(':')
-                        && j + 1 < n
-                        && !czy_spacja_kod(kody[j + 1])
-                    {
+                    if j < n && kody[j] == u32::from(':') && j + 1 < n && !czy_spacja_kod(kody[j + 1]) {
                         wyjscie.push_str(": ");
                         j += 1;
                     }
