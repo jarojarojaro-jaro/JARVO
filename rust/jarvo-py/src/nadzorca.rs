@@ -421,7 +421,8 @@ impl rdzen::Proces for ProcesPy {
     }
 
     fn jako_any_owned(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        Some(Box::new(self.obj.clone()) as Box<dyn Any + Send + Sync>)
+        let obj = Python::attach(|py| self.obj.clone_ref(py));
+        Some(Box::new(obj) as Box<dyn Any + Send + Sync>)
     }
 }
 
@@ -842,10 +843,7 @@ impl rdzen::Sasiedzi for PySasiedzi {
             let kwargs = PyDict::new(py);
             kwargs.set_item("powod", powod).map_err(|e| self.blad_tekstu(py, e))?;
             let args = PyTuple::new(py, [u_py]).map_err(|e| self.blad_tekstu(py, e))?;
-            let wynik = match f.call(args, Some(&kwargs)) {
-                Ok(v) => v,
-                Err(e) => return Err(self.blad_typu(py, e)),
-            };
+            let wynik = f.call(args, Some(&kwargs)).map_err(|e| self.blad_typu(py, e))?;
             if wynik.is_none() {
                 return Ok(None);
             }
@@ -1519,13 +1517,13 @@ fn przygotowanie_do_py(py: Python<'_>, p: rdzen::Przygotowanie) -> PyResult<Py<P
 #[pymethods]
 impl Wywolanie {
     #[getter]
-    fn func(&self) -> Option<Py<PyAny>> {
-        self.meta_func.clone()
+    fn func(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.meta_func.as_ref().map(|p| p.clone_ref(py))
     }
 
     #[getter]
-    fn args(&self) -> Option<Py<PyAny>> {
-        self.meta_args.clone()
+    fn args(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.meta_args.as_ref().map(|p| p.clone_ref(py))
     }
 
     #[pyo3(signature = (*argumenty))]
@@ -2110,8 +2108,8 @@ struct StanPy {
 #[pymethods]
 impl StanPy {
     #[getter]
-    fn u(&self) -> Py<PyAny> {
-        self.u.clone()
+    fn u(&self, py: Python<'_>) -> Py<PyAny> {
+        self.u.clone_ref(py)
     }
 }
 
@@ -2202,11 +2200,15 @@ impl NadzorcaObj {
         let z_obsluz = z.clone();
         let cell_obsluz = self_cell.clone();
         let obsluz: rdzen::FunkcjaObslugi = Arc::new(move |zadanie: Value| -> Result<Value, Blad> {
-            let self_py = cell_obsluz.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            let Some(self_py) = self_py else {
-                return Err(Blad::komunikat(Rodzaj::Nadzorca, "nadzorca bez obiektu Pythona"));
-            };
             Python::attach(|py| {
+                let self_py = cell_obsluz
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .map(|p| p.clone_ref(py));
+                let Some(self_py) = self_py else {
+                    return Err(Blad::komunikat(Rodzaj::Nadzorca, "nadzorca bez obiektu Pythona"));
+                };
                 let zadanie_py = z_json(py, &zadanie).map_err(|e| z_obsluz.blad_tekstu(py, e))?;
                 let odp = self_py
                     .bind(py)
@@ -2379,7 +2381,7 @@ impl NadzorcaObj {
     fn _stany(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for (nazwa, u) in &self.stany_py {
-            let stan = Py::new(py, StanPy { u: u.clone() })?;
+            let stan = Py::new(py, StanPy { u: u.clone_ref(py) })?;
             d.set_item(nazwa, stan)?;
         }
         Ok(d.unbind())
@@ -2394,9 +2396,9 @@ impl NadzorcaObj {
     }
 
     #[getter]
-    fn _kompilacja(&self) -> Option<Py<PyAny>> {
+    fn _kompilacja(&self, py: Python<'_>) -> Option<Py<PyAny>> {
         let obj = self.rdzen.kompilacja_py()?;
-        obj.downcast::<Py<PyAny>>().ok().map(|b| (*b).clone())
+        obj.downcast::<Py<PyAny>>().ok().map(|b| (*b).clone_ref(py))
     }
 
     #[getter]
@@ -2516,9 +2518,10 @@ impl KlientObj {
     }
 
     #[pyo3(signature = (czekaj=0.0, powod=""))]
-    fn stop(&self, py: Python<'_>, czekaj: f64, powod: String) -> PyResult<Py<PyAny>> {
+    fn stop(&self, py: Python<'_>, czekaj: f64, powod: &str) -> PyResult<Py<PyAny>> {
         let k = self.klient.clone();
         let z = self.z.clone();
+        let powod = powod.to_owned();
         let wynik = z_detached(py, &z, move |z, syg| k.stop(czekaj, &powod, z, syg))?;
         Ok(z_json(py, &wynik)?.unbind())
     }
@@ -2684,10 +2687,7 @@ impl rdzen::GlowneZaleznosci for GlownePy {
             let u_py = uklad_do_py(py, u).map_err(|e| self.z.blad_tekstu(py, e))?;
             let modul = modul_nadzorcy(py).map_err(|e| self.z.blad_tekstu(py, e))?;
             let funkcja = modul.getattr("polacz").map_err(|e| self.z.blad_tekstu(py, e))?;
-            let obj = match funkcja.call1((u_py,)) {
-                Ok(o) => o,
-                Err(e) => return Err(blad_z_wyjatku_py(py, &self.z, e)),
-            };
+            let obj = funkcja.call1((u_py,)).map_err(|e| blad_z_wyjatku_py(py, &self.z, e))?;
             Ok(Box::new(KlientApiPy {
                 obj: obj.unbind(),
                 z: self.z.clone(),
@@ -2772,7 +2772,7 @@ impl GlownePy {
             };
             match signal
                 .getattr("signal")
-                .and_then(|f| f.call1((numer.clone(), handler.clone())))
+                .and_then(|f| f.call1((numer.clone(), handler.clone_ref(py))))
             {
                 Ok(prev) => poprzednie.push((numer.unbind(), prev.unbind())),
                 Err(e) if e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyValueError>(py) => {}
@@ -2864,14 +2864,11 @@ impl rdzen::RestartZaleznosci for RestartPy {
             let u_py = uklad_do_py(py, u).map_err(|e| self.z.blad_tekstu(py, e))?;
             let modul = modul_nadzorcy(py).map_err(|e| self.z.blad_tekstu(py, e))?;
             let funkcja = modul.getattr("polacz").map_err(|e| self.z.blad_tekstu(py, e))?;
-            let klient = match funkcja.call1((u_py,)) {
-                Ok(k) => k,
-                Err(e) => return Err(blad_z_wyjatku_py(py, &self.z, e)),
-            };
-            match klient.call_method1("restart", (nazwa,)) {
-                Ok(_) => Ok(()),
-                Err(e) => Err(blad_z_wyjatku_py(py, &self.z, e)),
-            }
+            let klient = funkcja.call1((u_py,)).map_err(|e| blad_z_wyjatku_py(py, &self.z, e))?;
+            klient
+                .call_method1("restart", (nazwa,))
+                .map(|_| ())
+                .map_err(|e| blad_z_wyjatku_py(py, &self.z, e))
         })
     }
 
@@ -2977,7 +2974,7 @@ fn wektory_gotowe(py: Python<'_>, app: &Bound<'_, PyAny>, stan: &Bound<'_, PyAny
     let stan = sciezka_z(stan)?;
     let zp = PySasiedzi::nowy();
     let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
-    match rdzen::wektory_gotowe(&z, &app, &stan) {
+    match rdzen::wektory_gotowe(z.as_ref(), &app, &stan) {
         Ok(w) => Ok(w),
         Err(b) => {
             if let Some(err) = zp.zabierz(py) {
@@ -3022,7 +3019,7 @@ fn komputer_gotowy(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let zp = PySasiedzi::nowy();
     let z: Arc<dyn rdzen::Sasiedzi> = zp.clone();
-    match rdzen::komputer_gotowy(&z, &u) {
+    match rdzen::komputer_gotowy(z.as_ref(), &u) {
         Ok(w) => Ok(w),
         Err(b) => {
             if let Some(err) = zp.zabierz(py) {
@@ -3271,7 +3268,10 @@ fn _opis_wlasciciela(pid: Option<i64>, nazwa: Option<String>) -> String {
 fn _ta_sama_sciezka(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<bool> {
     let a = sciezka_z(a)?;
     let b = sciezka_z(b)?;
-    Ok(rdzen::ta_sama_sciezka(&a.to_string_lossy(), &b.to_string_lossy()))
+    Ok(rdzen::ta_sama_sciezka(
+        a.to_string_lossy().as_ref(),
+        b.to_string_lossy().as_ref(),
+    ))
 }
 
 #[pyfunction]
@@ -3326,7 +3326,7 @@ fn _argv_hermesa(py: Python<'_>, checkout: &Bound<'_, PyAny>, argumenty: &Bound<
     let checkout = sciezka_z(checkout)?;
     let argumenty = str_lista(argumenty.as_any())?;
     let z = PySasiedzi::nowy();
-    match rdzen::Sasiedzi::argv_hermesa(&z, &checkout, &argumenty) {
+    match rdzen::Sasiedzi::argv_hermesa(z.as_ref(), &checkout, &argumenty) {
         Ok(w) => Ok(w),
         Err(b) => {
             if let Some(err) = z.zabierz(py) {
