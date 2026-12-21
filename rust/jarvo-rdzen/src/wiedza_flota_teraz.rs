@@ -1001,8 +1001,7 @@ mod testy {
         let g3690 = godz(t0 + 3690.0).unwrap();
         let linia_open = format!("jarvo-web · Otwarta karta · od {g100} · pulpit");
         let linia_pytanie = format!("jarvo-ads · Pytanie (czeka na odpowiedź) · od {g120}");
-        let linia_second =
-            format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}");
+        let linia_second = format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}");
         assert!(linie.contains(&linia_open.as_str()));
         assert!(linie.contains(&linia_pytanie.as_str()));
         assert!(linie.contains(&linia_second.as_str()));
