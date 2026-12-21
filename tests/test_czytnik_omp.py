@@ -3,6 +3,7 @@ na osi, szczegóły kroku na żądanie (z offsetów, przyrostowo), nieznany form
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import pytest
 
@@ -266,7 +267,7 @@ def test_pozycje_tury_bez_wiadomosci_z_panelu_naleza_do_jej_przebiegu(tmp_path):
         o("a4", "a3", "assistant", [{"type": "text", "text": "Następna tura."}], 59),
     ])
     sc = load_script("hq/plugin/scalanie.py", "jarvo_test_czytnik_omp_scalanie_tury")
-    t = sc._czas("2026-11-30T10:52:00.000Z")
+    t = datetime.fromisoformat("2026-11-30T10:52:00+00:00").timestamp()
     bez = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p))
     assert [x["przebieg_id"] for x in bez if x["rodzaj"] != "wlasciciel"] == ["p_stara", "p_stara", "p_stara", "p_dopisek", "p_dopisek"]
     poz = sc.pozycje_omp({"klucz": "s:op"}, cz.os_sesji(p), tury=[(t + 36, t + 57, "p_tura")])
@@ -300,7 +301,7 @@ def test_pozycje_po_dopisku_z_panelu_naleza_tez_do_tury(tmp_path, dane):
         o("a2", "u2", "assistant", [{"type": "text", "text": "Konto ma plan."},
                                     {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "ls"}}], 15),
     ])
-    t = sc._czas("2026-12-17T20:41:00.000Z")
+    t = datetime.fromisoformat("2026-12-17T20:41:00+00:00").timestamp()
     wpisy_ = [{"id": "e1", "rodzaj": "wlasciciel", "utworzony_at": t + 1, "tekst": "sprawdź", "dane": {}},
               {"id": "e2", "rodzaj": "wlasciciel", "utworzony_at": t + 10, "tekst": "co z kontem?",
                "dane": dane}]
