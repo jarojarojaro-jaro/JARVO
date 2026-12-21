@@ -622,7 +622,8 @@ pub fn raporty<Z: Zaleznosci>(
     }
     let mut pary: Vec<(f64, Value)> = Vec::with_capacity(raporty.len());
     for rap in raporty {
-        let ts = liczba_f64(z, wymagany(z, rap, "ts")?)?;
+        let ts_val = wymagany(z, rap, "ts")?.clone();
+        let ts = liczba_f64(z, &ts_val)?;
         pary.push((ts, rap.clone()));
     }
     pary.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -655,9 +656,11 @@ pub fn raporty<Z: Zaleznosci>(
         let wid_val = wymagany(z, &r, "watek_id")?.clone();
         let wid = tekst_py(&wid_val);
         let ostatni = z.db_wpisy(&wid, 1)?;
-        let mut at = liczba_f64(z, wymagany(z, &rap, "ts")?)?;
+        let ts_val = wymagany(z, &rap, "ts")?.clone();
+        let mut at = liczba_f64(z, &ts_val)?;
         for w in &ostatni {
-            let x = liczba_f64(z, wymagany(z, w, "utworzony_at")?)?;
+            let at_val = wymagany(z, w, "utworzony_at")?.clone();
+            let x = liczba_f64(z, &at_val)?;
             if x > at {
                 at = x;
             }
@@ -1699,7 +1702,7 @@ mod testy {
 
     #[test]
     fn tury_omp_zwraca_wszystkie_tury_z_kolejnosci() {
-        let mut stan = Stan::nowy(PathBuf::from("dane"));
+        let mut stan = Stan::<Value>::nowy(PathBuf::from("dane"));
         stan.tury.insert("s:op".to_string(), obj(vec![("agent", t("s:op"))]));
         stan.tury.insert("s:gpu".to_string(), obj(vec![("agent", t("s:gpu"))]));
         let tury = tury_omp(&stan);
