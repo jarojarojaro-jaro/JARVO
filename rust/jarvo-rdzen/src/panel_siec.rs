@@ -185,20 +185,16 @@ fn teraz_epoch() -> f64 {
         .unwrap_or(0.0)
 }
 
-fn wartosc_tekst(v: &Value) -> String {
-    tekst_pythona(v)
-}
-
 fn lista_tekstu(v: Option<&Value>) -> Vec<String> {
     match v {
-        Some(Value::Array(lista)) => lista.iter().map(wartosc_tekst).collect(),
+        Some(Value::Array(lista)) => lista.iter().map(tekst_pythona).collect(),
         _ => Vec::new(),
     }
 }
 
 fn tekst_albo(v: Option<&Value>, domyslny: &str) -> String {
     match v {
-        Some(x) if prawdziwa(x) => wartosc_tekst(x),
+        Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => domyslny.to_owned(),
     }
 }
@@ -519,13 +515,13 @@ pub fn adresy(ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Vec<
         && !bezposrednie
         && let Some(nazwa) = ust.get("nazwa").filter(|v| prawdziwa(v))
     {
-        return vec![format!("https://{}{}", wartosc_tekst(nazwa), sciezka)];
+        return vec![format!("https://{}{}", tekst_pythona(nazwa), sciezka)];
     }
     let hosty: Vec<String> = ["adres", "nazwa"]
         .into_iter()
         .filter_map(|klucz| ust.get(klucz))
         .filter(|v| prawdziwa(v))
-        .map(wartosc_tekst)
+        .map(tekst_pythona)
         .collect();
     hosty
         .into_iter()
@@ -849,7 +845,7 @@ fn wybierz_tailscale<E: BladOperacji, Z: Operacje<E>>(
 }
 
 fn sen_z_przerwaniem<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, sekundy: f64) -> Result<(), E> {
-    if !(sekundy > 0.0) || !sekundy.is_finite() {
+    if sekundy <= 0.0 || !sekundy.is_finite() {
         return z.przerwanie();
     }
     let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
