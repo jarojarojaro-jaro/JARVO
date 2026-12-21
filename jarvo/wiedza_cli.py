@@ -406,7 +406,7 @@ def polecenie_wiedza_doctor(u: Uklad, a, _reszta, ot) -> int:
         print(json.dumps({"root": str(u.root), "wyniki": wyniki}, ensure_ascii=False, indent=2))
     else:
         znak = {"ok": "[ok]   ", "uwaga": "[uwaga]", "blad": "[błąd] "}
-        print(f"Skarbiec, rutyny i Telegram: {u.root}")
+        print(f"Skarbiec i rutyny: {u.root}")
         for r in wyniki:
             print(f"  {znak[r['stan']]} {r['nazwa']}: {r['opis']}")
             if r["rada"] and r["stan"] != "ok":

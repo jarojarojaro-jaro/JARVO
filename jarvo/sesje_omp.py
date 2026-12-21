@@ -17,8 +17,8 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              więc tura terminala ma ten sam mózg co skrzynka (`wiedza przed-tura` → ukryty `<memory-context>`,
              `wiedza po-turze` w tle, kanał `terminal`)
   skrzynka   jeden proces `omp … --mode rpc --no-ui` (omp://rpc.md) jak sesja terminala: wiadomości z `nowe/`
-             (Telegram, panel, skrypty) partiami po 6 na jedno miejsce odpowiedzi → tura (`prompt`); wiadomość
-             panelu z `steer` (omp_sesje.dopisz) i wiadomość z Telegrama w trakcie tury idą do niej jako `steer`
+             (panel, skrypty) partiami po 6 na jedno miejsce odpowiedzi → tura (`prompt`); wiadomość
+             panelu z `steer` (omp_sesje.dopisz) i dopiski w trakcie tury idą do niej jako `steer`
              (niedostarczony steer wraca z kolejki omp i rusza jako następna tura); komendy panelu z `komendy/`
              (compact); licznik zużycia (`get_session_stats`) do `licznik.json` po każdej odpowiedzi modelu.
              Strumień tury do `tura/<tura>.jsonl` (tekst, myśli, krok z jednolinijkowym opisem, ostatnie 1500 znaków
@@ -39,8 +39,8 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
 
 Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości czekają, po 2 min jedno powiadomienie
 w wątku wpisu; `panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
-`--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, z Telegrama
-`[Telegram · …]`.
+`--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, starsze
+wiadomości bez `zrodlo` dostają `[Telegram · …]`.
 Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
 wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i robi je jeszcze raz.
 Sygnały: każdy sygnał dla omp sesji z naszego kodu idzie przez omp_sesje.sygnal, czyli najpierw linia `sygnał … dla
@@ -1085,7 +1085,7 @@ class Tura:
             log(self.w, f"tura {self.id}: blok startowy po kompresji wysłany jako steer")
 
     def _zbierz_dopiski(self) -> None:
-        """Wiadomość z `steer` (panel: dopisz) albo z Telegrama, na to samo miejsce odpowiedzi co tura. Skrypty
+        """Wiadomość z `steer` (panel: dopisz) albo starsza wiadomość bez `zrodlo`, na to samo miejsce odpowiedzi co tura. Skrypty
         (czuwanie, turbo) i zwykłe wiadomości panelu czekają na własną turę. Tura, którą omp zaczął sam (wynik zadania
         w tle), bierze miejsce odpowiedzi z pierwszego dopisku (26.11: Kernel w takiej turze 1,5 h, wiadomość
         właściciela czekała w kolejce)."""
@@ -1629,7 +1629,7 @@ class Sesja:
         gdzie = self.ostatnie_gdzie = t.gdzie
         if not ok and t.zatrzymana:
             # Stop właściciela to jego decyzja, nie błąd skrzynki: zrobione/ ze znakiem `zatrzymana` (panel:
-            # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez „tura nie wyszła” w Telegramie
+            # `zatrzymane`, poza „Czeka na Ciebie”), bez ostatni_blad i bez komunikatu błędu tury
             for p, m in wszystkie:
                 przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id, zatrzymana=t.id)
             log(w, f"tura {t.id}: zatrzymana przez właściciela (Stop w panelu) po {sekundy} s")
@@ -2173,7 +2173,7 @@ def dodaj_polecenia(sub) -> None:
                        "straz, napraw",
                        description="Wykonawca sesji omp wpisu z panel.zaplecze = omp: terminal i skrzynka biorą "
                                    "tę samą blokadę, skrzynka prowadzi sesję w jednym procesie `omp --mode rpc` "
-                                   "(tury z panelu i Telegrama, dopiski w trakcie tury, /compact, licznik). "
+                                   "(tury z panelu, dopiski w trakcie tury, /compact, licznik). "
                                    "Argumenty po `terminal` idą do omp. `wiedza` (mózg sesji z panel.wiedza): "
                                    "stan, przypomnij <tekst>, ocena <zestaw.json>, indeksuj, tozsamosc; "
                                    "przed-tura i po-turze (stdin) woła wtyczka omp terminalu. `straz` (JSON) i "

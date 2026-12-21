@@ -525,7 +525,7 @@ def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
 def wlacz_strumien_panelu(modul: Any = None) -> bool:
     """Instalacja natywna (checkout Hermesa bez łatek plików, S12): owija `_execute_run` i `_run_agent_sync` w
     `gateway.platforms.api_server_runs`, żeby `/v1/runs/{id}/events` dostawało delty myślenia (`reasoning.delta`)
-    i start generowania argumentów narzędzia (`tool.generating`). Bez wpływu na Telegram, CLI, cron i inne kanały.
+    i start generowania argumentów narzędzia (`tool.generating`). Bez wpływu na CLI, cron i inne kanały.
     Zwraca True, gdy nałożono owinięcie (idempotentne)."""
     if modul is None:
         try:
