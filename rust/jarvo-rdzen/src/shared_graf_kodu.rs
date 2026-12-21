@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Arc, Weak, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use crate::fundament::proces;
 use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, z_nazwa, zlacz, zlacz_wiele};
-use crate::fundament::siec::{BladHttp, Klient};
+use crate::fundament::siec::Klient;
 use crate::fundament::skrot::sha256_hex;
 use crate::fundament::tekst::linie;
 use crate::przenosne;
@@ -244,116 +244,21 @@ fn z_io<'a, E>(
     }
 }
 
-fn opis_http(kod: u16) -> &'static str {
-    match kod {
-        100 => "Continue",
-        101 => "Switching Protocols",
-        102 => "Processing",
-        103 => "Early Hints",
-        200 => "OK",
-        201 => "Created",
-        202 => "Accepted",
-        203 => "Non-Authoritative Information",
-        204 => "No Content",
-        205 => "Reset Content",
-        206 => "Partial Content",
-        207 => "Multi-Status",
-        208 => "Already Reported",
-        226 => "IM Used",
-        300 => "Multiple Choices",
-        301 => "Moved Permanently",
-        302 => "Found",
-        303 => "See Other",
-        304 => "Not Modified",
-        305 => "Use Proxy",
-        307 => "Temporary Redirect",
-        308 => "Permanent Redirect",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        402 => "Payment Required",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        406 => "Not Acceptable",
-        407 => "Proxy Authentication Required",
-        408 => "Request Timeout",
-        409 => "Conflict",
-        410 => "Gone",
-        411 => "Length Required",
-        412 => "Precondition Failed",
-        413 => "Content Too Large",
-        414 => "URI Too Long",
-        415 => "Unsupported Media Type",
-        416 => "Range Not Satisfiable",
-        417 => "Expectation Failed",
-        418 => "I'm a Teapot",
-        421 => "Misdirected Request",
-        422 => "Unprocessable Content",
-        423 => "Locked",
-        424 => "Failed Dependency",
-        425 => "Too Early",
-        426 => "Upgrade Required",
-        428 => "Precondition Required",
-        429 => "Too Many Requests",
-        431 => "Request Header Fields Too Large",
-        451 => "Unavailable For Legal Reasons",
-        500 => "Internal Server Error",
-        501 => "Not Implemented",
-        502 => "Bad Gateway",
-        503 => "Service Unavailable",
-        504 => "Gateway Timeout",
-        505 => "HTTP Version Not Supported",
-        506 => "Variant Also Negotiates",
-        507 => "Insufficient Storage",
-        508 => "Loop Detected",
-        510 => "Not Extended",
-        511 => "Network Authentication Required",
-        _ => "",
+fn pobierz_archiwum(klient: Klient, adres: &str, aktywne: Weak<()>) -> Result<Vec<u8>, String> {
+    let odp = klient
+        .odpowiedz(adres, "graf-kodu/0.11.0", &[], 0)
+        .map_err(|e| format!("<urlopen error {e}>"))?;
+    if odp.status() >= 400 {
+        return Err(format!("HTTP Error {}: {}", odp.status(), odp.status_text()));
     }
-}
-
-fn tekst_http(kod: u16) -> String {
-    format!("HTTP Error {kod}: {}", opis_http(kod))
-}
-
-enum ZdarzeniePobierania {
-    Porcja(Vec<u8>),
-    Koniec,
-    Blad(String),
-}
-
-fn watek_pobierania(klient: Klient, url: String, nadawca: mpsc::SyncSender<ZdarzeniePobierania>) {
-    let odpowiedz = match klient.pobierz(&url, "graf-kodu/0.11.0", &[], 0) {
-        Ok(odpowiedz) => odpowiedz,
-        Err(BladHttp::Status(kod)) => {
-            let _ = nadawca.send(ZdarzeniePobierania::Blad(tekst_http(kod)));
-            return;
-        }
-        Err(BladHttp::Transport(tekst)) => {
-            let _ = nadawca.send(ZdarzeniePobierania::Blad(tekst));
-            return;
+    let mut przerwanie = || {
+        if aktywne.strong_count() == 0 {
+            Err(Blad::bez_sciezki(io::Error::from(io::ErrorKind::Interrupted)))
+        } else {
+            Ok(())
         }
     };
-    let mut czytnik = odpowiedz.into_reader();
-    let mut bufor = [0u8; 64 * 1024];
-    loop {
-        match czytnik.read(&mut bufor) {
-            Ok(0) => {
-                let _ = nadawca.send(ZdarzeniePobierania::Koniec);
-                break;
-            }
-            Ok(n) => {
-                if nadawca.send(ZdarzeniePobierania::Porcja(bufor[..n].to_vec())).is_err() {
-                    break;
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                let _ = nadawca.send(ZdarzeniePobierania::Blad(e.to_string()));
-                break;
-            }
-        }
-    }
+    czytaj_wszystko(&mut odp.into_reader(), &mut przerwanie, Rodzaj::SystemExit).map_err(|e| e.to_string())
 }
 
 fn pobierz_z_przerwaniem<E: From<Blad>>(
@@ -367,13 +272,17 @@ fn pobierz_z_przerwaniem<E: From<Blad>>(
     };
     let (nadawca, odbiorca) = mpsc::sync_channel(1);
     let adres = url.to_owned();
-    thread::spawn(move || watek_pobierania(klient, adres, nadawca));
-    let mut dane = Vec::new();
+    // Cały bufor przechodzi przez kanał raz. Po przerwaniu odbioru kończymy przy następnym odczycie.
+    let odbior = Arc::new(());
+    let aktywne = Arc::downgrade(&odbior);
+    thread::Builder::new()
+        .spawn(move || {
+            let _ = nadawca.send(pobierz_archiwum(klient, &adres, aktywne));
+        })
+        .map_err(Blad::bez_sciezki)?;
     loop {
         match odbiorca.recv_timeout(crate::fundament::KROK_PRZERWANIA) {
-            Ok(ZdarzeniePobierania::Porcja(porcja)) => dane.extend_from_slice(&porcja),
-            Ok(ZdarzeniePobierania::Koniec) => return Ok(Ok(dane)),
-            Ok(ZdarzeniePobierania::Blad(tekst)) => return Ok(Err(tekst)),
+            Ok(wynik) => return Ok(wynik),
             Err(mpsc::RecvTimeoutError::Timeout) => przerwanie()?,
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(Err("połączenie przerwane".to_owned())),
         }
@@ -1567,6 +1476,30 @@ mod testy {
             builder.finish().unwrap();
         }
         gz.finish().unwrap()
+    }
+
+    #[test]
+    fn blad_pobrania_zawiera_opis_serwera() {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let klient = Klient::instalator().unwrap();
+        let serwer = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/graf", serwer.local_addr().unwrap());
+        let watek = thread::spawn(move || {
+            let (mut gniazdo, _) = serwer.accept().unwrap();
+            for wiersz in BufReader::new(&gniazdo).lines() {
+                if wiersz.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let odpowiedz = b"HTTP/1.1 404 Brak paczki\r\nContent-Length: 0\r\n\r\n";
+            gniazdo.write_all(odpowiedz).unwrap();
+        });
+        let aktywne = Arc::new(());
+        let blad = pobierz_archiwum(klient, &url, Arc::downgrade(&aktywne)).unwrap_err();
+        watek.join().unwrap();
+        assert_eq!(blad, "HTTP Error 404: Brak paczki");
     }
 
     #[test]
