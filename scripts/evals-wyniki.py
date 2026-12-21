@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(dane, ensure_ascii=False, indent=1))
             return 0
         if not any(dane.values()):
-            print(f"Brak historii evals w {wyniki} (najpierw scripts/evals-staging.sh).")
+            print(f"Brak historii evals w {wyniki} (uruchom scripts/run-evals.py).")
             return 0
         for a, wpisy in dane.items():
             if not wpisy:

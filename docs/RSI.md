@@ -105,15 +105,15 @@ zapisuje pełny przebieg jako punkt odniesienia; kolejne przebiegi porównują s
 lepsze, gorsze, regresje, regresje bezpieczeństwa, jednostronny test znaków `p`). Przebieg częściowy (`--id`, `--zbior`)
 trafia do historii z flagą `czesciowy`, ale nie zmienia odniesienia i nie liczy się do trendu.
 
-**Gdzie widać wyniki.** `evals-staging.sh` po przebiegu kopiuje historię, punkty odniesienia i ostatni przebieg do
-działającej floty (`/opt/data/jarvo/evals`). Karta agenta w HQ (zakładka o agencie) pokazuje wynik, zbiór
+**Gdzie widać wyniki.** `scripts/run-evals.py` zapisuje historię, punkty odniesienia i przebiegi w katalogu wyników
+(`<wyniki>`, domyślnie `evals/results`). Karta agenta w HQ (zakładka o agencie) pokazuje wynik, zbiór
 odłożony, trend i alarm kanarka; przegląd tygodnia Jarva (`weekly-review` 1.4.0, dane `evals` z `liczby.evals`)
 wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 
-**Komendy (na serwerze):**
+**Komendy:**
 ```bash
-bash scripts/evals-staging.sh --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
-bash scripts/evals-staging.sh --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
+python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
+python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
 python3 scripts/evals-wyniki.py --wyniki <dane>/eval-results trend
 python3 scripts/evals-wyniki.py --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```
