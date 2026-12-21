@@ -5389,26 +5389,25 @@ fn formatuj_akcje(z: &dyn GlowneZaleznosci, szerokosc: usize) -> String {
         .map(|(naglowek, _)| dlugosc(naglowek) + 2)
         .max()
         .unwrap_or(0);
-    let max_help_position = (szerokosc as isize - 20).max(4).min(24) as usize;
+    let max_help_position = (szerokosc as isize - 20).clamp(4, 24) as usize;
     let help_position = (action_max_length + 2).min(max_help_position);
     let help_width = szerokosc.saturating_sub(help_position).max(11);
     let action_width = help_position.saturating_sub(4);
     let mut wynik = String::new();
     for (naglowek, opis) in akcje {
         let dl_naglowka = dlugosc(naglowek);
-        let wciecie_pierwsze;
-        if dl_naglowka <= action_width {
+        let wciecie_pierwsze = if dl_naglowka <= action_width {
             wynik.push_str("  ");
             wynik.push_str(naglowek);
             wynik.push_str(&" ".repeat(action_width - dl_naglowka));
             wynik.push_str("  ");
-            wciecie_pierwsze = 0;
+            0
         } else {
             wynik.push_str("  ");
             wynik.push_str(naglowek);
             wynik.push('\n');
-            wciecie_pierwsze = help_position;
-        }
+            help_position
+        };
         let linie = zawijaj(&opis, help_width, "", "");
         if let Some((pierwsza, reszta)) = linie.split_first() {
             wynik.push_str(&" ".repeat(wciecie_pierwsze));
@@ -7005,7 +7004,9 @@ mod testy {
             klient: Mutex::new(None),
         };
         let waska = pomoc_tekst(&glowne, 40);
-        assert!(waska.starts_with("usage: jarvo serwis [-h] [--status |\n                     --restart USLUGA |\n                     --stop | --wznow]\n\n"));
+        assert!(waska.starts_with(
+            "usage: jarvo serwis [-h] [--status |\n                    --restart USLUGA |\n                    --stop | --wznow]\n\n"
+        ));
         assert!(waska.contains("  --restart USLUGA\n                  uruchom usługę\n"));
         let szeroka = pomoc_tekst(&glowne, 100);
         assert!(szeroka.contains("restart po awarii, logi i stan dla `jarvo status`.\n"));
