@@ -3,14 +3,16 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsString;
+use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use jarvo_rdzen::odinstalowanie as rdzen;
 use jarvo_rdzen::odinstalowanie::{
-    BladOd, Opcje, Otoczenie as OtoczenieRdzen, Przerwanie, Sasiedzi, Wywolanie, Zaplecze as ZapleczeRdzen,
+    BladOd, Opcje, Otoczenie as OtoczenieRdzen, Sasiedzi, Wywolanie, Zaplecze as ZapleczeRdzen,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
@@ -36,7 +38,6 @@ pyo3::create_exception!(
     "Odinstalowanie nie może się zacząć (komunikat po polsku z radą)."
 );
 
-static PROCES: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static ZAPLECZE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
 fn wywolanie_z_pyerr(py: Python<'_>, e: PyErr) -> BladOd {
@@ -118,7 +119,10 @@ fn z_bledu(py: Python<'_>, blad: BladOd) -> PyErr {
     }
 }
 
-fn uruchom_z_przerwaniem<T>(py: Python<'_>, f: impl FnOnce(&mut Przerwanie<'_>) -> Result<T, BladOd>) -> PyResult<T> {
+fn uruchom_z_przerwaniem<T>(
+    py: Python<'_>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladOd>,
+) -> PyResult<T> {
     let slot: Rc<RefCell<Option<PyErr>>> = Rc::new(RefCell::new(None));
     let slot2 = Rc::clone(&slot);
     let mut przerwanie = move || -> io::Result<()> {
@@ -214,12 +218,8 @@ fn uklad_do_py<'py>(py: Python<'py>, u: &Uklad) -> PyResult<Bound<'py, PyAny>> {
 }
 
 fn proces_do_py<'py>(py: Python<'py>, p: &rdzen::Proces) -> PyResult<Bound<'py, PyAny>> {
-    let klasa = if let Some(k) = PROCES.get(py) {
-        k.bind(py).clone().into_any()
-    } else {
-        py.import("jarvo.odinstalowanie")?.getattr("Proces")?
-    };
-    klasa.call1((p.pid, p.rodzic, p.program.as_str(), p.polecenie.as_str(), p.start))
+    py.get_type::<ProcesPy>()
+        .call1((p.pid, p.rodzic, p.program.as_str(), p.polecenie.as_str(), p.start))
 }
 
 fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
@@ -1728,25 +1728,6 @@ impl OdinstalowaniePy {
 
 // ---------------------------------------------------------------- wypełnienie podmodułu
 
-fn dodaj_proces(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let dataclasses = py.import("dataclasses")?;
-    let pola = PyList::new(py, Vec::<String>::new())?;
-    pola.append(("pid", "int"))?;
-    pola.append(("rodzic", "int"))?;
-    pola.append(("program", "str"))?;
-    pola.append(("polecenie", "str", ""))?;
-    pola.append(("start", "int | None", py.None()))?;
-    let opcje = PyDict::new(py);
-    opcje.set_item("bases", (py.get_type::<ProcesRdzen>(),))?;
-    opcje.set_item("frozen", true)?;
-    let klasa = dataclasses.call_method("make_dataclass", ("Proces", pola), Some(&opcje))?;
-    klasa.setattr("__module__", "jarvo.odinstalowanie")?;
-    let klasa: Bound<'_, PyType> = klasa.cast_into()?;
-    m.add("Proces", &klasa)?;
-    let _ = PROCES.set(py, klasa.unbind());
-    Ok(())
-}
-
 fn dodaj_zapl(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     let dataclasses = py.import("dataclasses")?;
     let pola = PyList::new(py, Vec::<String>::new())?;
@@ -1779,22 +1760,76 @@ fn dodaj_zapl(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-#[pyclass(module = "jarvo.odinstalowanie", name = "_ProcesRdzen", subclass, frozen)]
-struct ProcesRdzen;
+#[pyclass(module = "jarvo.odinstalowanie", name = "Proces", frozen)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ProcesPy {
+    #[pyo3(get)]
+    pid: i32,
+    #[pyo3(get)]
+    rodzic: i32,
+    #[pyo3(get)]
+    program: String,
+    #[pyo3(get)]
+    polecenie: String,
+    #[pyo3(get)]
+    start: Option<i64>,
+}
 
 #[pymethods]
-impl ProcesRdzen {
-    fn opis(slf: &Bound<'_, Self>) -> PyResult<String> {
-        let program = slf.getattr("program")?.str()?.to_string_lossy().into_owned();
-        let pid = slf.getattr("pid")?.extract::<i32>()?;
-        Ok(rdzen::Proces {
+impl ProcesPy {
+    #[new]
+    #[pyo3(signature = (pid, rodzic, program, polecenie="", start=None))]
+    fn new(pid: i32, rodzic: i32, program: String, polecenie: &str, start: Option<i64>) -> Self {
+        ProcesPy {
             pid,
-            rodzic: 0,
+            rodzic,
             program,
-            polecenie: String::new(),
-            start: None,
+            polecenie: polecenie.to_owned(),
+            start,
         }
-        .opis())
+    }
+
+    fn opis(&self) -> String {
+        rdzen::Proces {
+            pid: self.pid,
+            rodzic: self.rodzic,
+            program: self.program.clone(),
+            polecenie: self.polecenie.clone(),
+            start: self.start,
+        }
+        .opis()
+    }
+
+    fn __repr__(&self) -> String {
+        let start = match self.start {
+            Some(n) => n.to_string(),
+            None => "None".to_owned(),
+        };
+        format!(
+            "Proces(pid={}, rodzic={}, program={}, polecenie={}, start={start})",
+            self.pid,
+            self.rodzic,
+            jarvo_rdzen::system::repr_napisu(&self.program),
+            jarvo_rdzen::system::repr_napisu(&self.polecenie),
+        )
+    }
+
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        let Ok(other) = other.cast::<ProcesPy>() else {
+            return false;
+        };
+        let other = other.borrow();
+        self.pid == other.pid
+            && self.rodzic == other.rodzic
+            && self.program == other.program
+            && self.polecenie == other.polecenie
+            && self.start == other.start
+    }
+
+    fn __hash__(&self) -> isize {
+        let mut hasher = DefaultHasher::new();
+        self.hash(&mut hasher);
+        hasher.finish() as isize
     }
 }
 
@@ -1867,9 +1902,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(odinstaluj, m)?)?;
     m.add_function(wrap_pyfunction!(polecenie, m)?)?;
 
-    m.add_class::<ProcesRdzen>()?;
+    m.add_class::<ProcesPy>()?;
     m.add_class::<OdinstalowaniePy>()?;
-    dodaj_proces(py, m)?;
     dodaj_zapl(py, m)?;
     Ok(())
 }

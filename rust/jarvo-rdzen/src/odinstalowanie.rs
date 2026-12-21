@@ -1167,12 +1167,6 @@ fn meta_jest_linkiem(meta: &fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-fn jest_linkiem(sciezka: &Path) -> bool {
-    fs::symlink_metadata(sciezka)
-        .map(|m| meta_jest_linkiem(&m))
-        .unwrap_or(false)
-}
-
 #[derive(Clone, Copy)]
 enum OperacjaUsun {
     Unlink,
@@ -1501,7 +1495,6 @@ struct Uruchomienie<'a> {
 struct WynikProcesu {
     kod: i32,
     stdout: Vec<u8>,
-    stderr: Vec<u8>,
 }
 
 enum Zakonczenie {
@@ -1618,11 +1611,12 @@ fn uruchom_z_przechwyceniem(
         }
     };
     let stdout = stdout.map(|w| w.join().unwrap_or_default()).unwrap_or_default();
-    let stderr = stderr.map(|w| w.join().unwrap_or_default()).unwrap_or_default();
+    if let Some(w) = stderr {
+        let _ = w.join();
+    }
     Ok(Zakonczenie::Wynik(WynikProcesu {
         kod: kod_wyjscia(status),
         stdout,
-        stderr,
     }))
 }
 
