@@ -45,7 +45,7 @@ def test_wolna_sesja_nie_uruchamia_omp_co_runde(w, tmp_path, monkeypatch):
     pytała o każdą wolną sesję od nowa. Odpowiedź „nikt nie trzyma” żyje, póki plik sesji stoi; zmiana pliku, upływ
     DZIERZAWA_WOLNA_S i pytanie skrzynki przed turą (bez pamięci) pytają od nowa, a trzymana sesja co DZIERZAWA_S."""
     zegar = [1000.0]
-    monkeypatch.setattr(om.time, "monotonic", lambda: zegar[0])
+    monkeypatch.setattr(time, "monotonic", lambda: zegar[0])
     plik = tmp_path / "k" / "sesje" / f"2026_{w.sesja}.jsonl"
     plik.write_text("{}\n")
     for _ in range(10):                                       # dziesięć rund stanów co 2 s
@@ -187,11 +187,16 @@ def test_python_narzedzi_przezywa_aktualizacje(tmp_path):
     nowy = venvs / "narzedzia-7a424e7199dd" / "bin" / "python"
     nowy.parent.mkdir(parents=True)
     nowy.write_text("")
-    assert om._program_narzedzi(stary) == str(nowy)                      # bez stałej ścieżki: obecny venv
+
+    def program(sciezka):
+        wpis = om.wpis_z("gpu", konfig(tmp_path, pobierz_linki=[sciezka]), tmp_path)
+        return wpis.pobierz_linki[0]
+
+    assert program(stary) == str(nowy)                      # bez stałej ścieżki: obecny venv
     (venvs / "narzedzia").symlink_to(venvs / "narzedzia-7a424e7199dd")
-    assert om._program_narzedzi(stary) == f"{venvs}/narzedzia/bin/python"   # z dowiązaniem instalatora: stała
-    assert om._program_narzedzi(str(nowy)) == str(nowy)                  # istniejący plik zostaje
-    assert om._program_narzedzi("/inne/skrypt.py") == "/inne/skrypt.py"
+    assert program(stary) == f"{venvs}/narzedzia/bin/python"   # z dowiązaniem instalatora: stała
+    assert program(str(nowy)) == str(nowy)                  # istniejący plik zostaje
+    assert program("/inne/skrypt.py") == "/inne/skrypt.py"
 
 
 def test_zatrzymaj_tylko_omp_wpisu(w, tmp_path):
