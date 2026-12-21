@@ -562,7 +562,7 @@ const TLD: [(&str, &str); 9] = [
 ];
 
 const MNOZ_RX: &str = r"tys\.|tys\b|mln\b|mld\b|bln\b";
-const LICZBA: &str = r"[0-9]+(?:,[0-9]+)?";
+const LICZBA: &str = r"\d+(?:,\d+)?";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RodzajLiczby {
@@ -645,6 +645,43 @@ fn slowo(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+const CYFRY_DZIESIETNE: [u32; 76] = [
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
+    0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50,
+    0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0,
+    0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0,
+    0x116D0, 0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11F50, 0x16130,
+    0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140,
+    0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
+];
+
+fn wartosc_cyfry(c: char) -> Option<u32> {
+    let kod = c as u32;
+    let indeks = CYFRY_DZIESIETNE.partition_point(|&start| start <= kod);
+    if indeks == 0 {
+        return None;
+    }
+    let start = CYFRY_DZIESIETNE[indeks - 1];
+    (kod <= start + 9).then_some(kod - start)
+}
+
+fn jest_cyfra(c: char) -> bool {
+    wartosc_cyfry(c).is_some()
+}
+
+fn na_ascii_cyfry(s: &str) -> Option<String> {
+    let mut wynik = String::with_capacity(s.len());
+    for c in s.chars() {
+        let d = wartosc_cyfry(c)?;
+        wynik.push(char::from(b'0' + d as u8));
+    }
+    Some(wynik)
+}
+
+fn parsuj_i64_cyfr(s: &str) -> Option<i64> {
+    na_ascii_cyfry(s)?.parse::<i64>().ok()
+}
+
 fn rowne_bez_wielkosci(a: char, b: char) -> bool {
     a.to_lowercase().eq(b.to_lowercase())
 }
@@ -695,17 +732,13 @@ pub fn odmiana(n: i64, formy: &[String; 3]) -> String {
 }
 
 fn odmiana_cyfr(cyfry: &str) -> usize {
-    let znaki: Vec<char> = cyfry.chars().collect();
-    if znaki == ['1'] {
+    let znaki: Vec<u32> = cyfry.chars().filter_map(wartosc_cyfry).collect();
+    if znaki.as_slice() == [1] {
         return 0;
     }
-    let ostatnia = znaki.last().and_then(|c| c.to_digit(10)).unwrap_or(0);
+    let ostatnia = znaki.last().copied().unwrap_or(0);
     let dwie = if znaki.len() >= 2 {
-        znaki[znaki.len() - 2..]
-            .iter()
-            .collect::<String>()
-            .parse::<u32>()
-            .unwrap_or(ostatnia)
+        znaki[znaki.len() - 2] * 10 + ostatnia
     } else {
         ostatnia
     };
@@ -717,7 +750,11 @@ fn odmiana_cyfr(cyfry: &str) -> usize {
 }
 
 fn znormalizuj_cyfry(s: &str) -> String {
-    let bez = s.trim_start_matches('0');
+    let ascii: String = s
+        .chars()
+        .map(|c| wartosc_cyfry(c).map_or(c, |d| char::from(b'0' + d as u8)))
+        .collect();
+    let bez = ascii.trim_start_matches('0');
     if bez.is_empty() { "0".to_owned() } else { bez.to_owned() }
 }
 
@@ -727,7 +764,7 @@ fn parsuj_int_literal(s: &str) -> Result<(bool, String), Blad> {
         Some(r) => (true, r),
         None => (false, tekst.strip_prefix('+').unwrap_or(tekst)),
     };
-    if reszta.is_empty() || !reszta.bytes().all(|b| b.is_ascii_digit()) {
+    if reszta.is_empty() || !reszta.chars().all(jest_cyfra) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
@@ -807,7 +844,7 @@ fn liczebnik_dodatnie(cyfry: &str, dop: bool, rodzaj: RodzajLiczby) -> String {
     if cyfry.chars().count() > 15 {
         return cyfry
             .chars()
-            .filter_map(|c| c.to_digit(10))
+            .filter_map(wartosc_cyfry)
             .map(|d| JEDN[d as usize])
             .collect::<Vec<_>>()
             .join(" ");
@@ -860,7 +897,7 @@ pub fn liczebnik(n: i64, dop: bool, rodzaj: &str) -> Result<String, Blad> {
 /// Cyfra po cyfrze: "007" na "zero zero siedem".
 pub fn cyfry(s: &str) -> String {
     s.chars()
-        .filter_map(|c| c.to_digit(10))
+        .filter_map(wartosc_cyfry)
         .map(|d| JEDN[d as usize])
         .collect::<Vec<_>>()
         .join(" ")
@@ -1070,27 +1107,27 @@ static DOMENY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)\b([\w-]+)\.({tld})\b")).unwrap()
 });
 
-static DATA_ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([0-9]{4})-([0-9]{2})-([0-9]{2})\b").unwrap());
+static DATA_ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4})-(\d{2})-(\d{2})\b").unwrap());
 static DATA_KROPKI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})(?:\s*r\.|\s+roku\b)?").unwrap());
+    LazyLock::new(|| Regex::new(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s*r\.|\s+roku\b)?").unwrap());
 static DATA_MIESIACA: LazyLock<Regex> = LazyLock::new(|| {
     let mies = MIESIACE.join("|");
     Regex::new(&format!(
-        r"\b([0-9]{{1,2}})\s+({mies})(?:\s+([0-9]{{4}})(?:\s*r\.|\s+roku\b)?)?"
+        r"\b(\d{{1,2}})\s+({mies})(?:\s+(\d{{4}})(?:\s*r\.|\s+roku\b)?)?"
     ))
     .unwrap()
 });
 static WIEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([IVXLC]{1,6})\s?(w\.|wieku\b|wiek\b)").unwrap());
-static ROK_SUFIKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([0-9]{4})(\s*r\.|\s+roku\b|\s+rok\b)").unwrap());
-static ROK_W: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"((?:1[5-9]|20)[0-9]{2})\b").unwrap());
+static ROK_SUFIKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4})(\s*r\.|\s+roku\b|\s+rok\b)").unwrap());
+static ROK_W: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"((?:1[5-9]|20)\d{2})\b").unwrap());
 static GODZ_GODZ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(godz\.\s*)([0-9]{1,2})(?:[:.]([0-9]{2}))?\b").unwrap());
-static GODZ_KOLON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9]{1,2}):([0-9]{2})\b").unwrap());
+    LazyLock::new(|| Regex::new(r"(godz\.\s*)(\d{1,2})(?:[:.](\d{2}))?\b").unwrap());
+static GODZ_KOLON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,2}):(\d{2})\b").unwrap());
 static TEL_1: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\+[0-9]{2}\s?)?\b([0-9]{3}[ -][0-9]{3}[ -][0-9]{3}|[0-9]{2} [0-9]{3} [0-9]{2} [0-9]{2})\b").unwrap()
+    Regex::new(r"(\+\d{2}\s?)?\b(\d{3}[ -]\d{3}[ -]\d{3}|\d{2} \d{3} \d{2} \d{2})\b").unwrap()
 });
-static TEL_2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\+[0-9]{2}\s?)([0-9]{9})\b").unwrap());
-static TYS_SPACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[0-9]{1,3}(?: [0-9]{3})+(?:,[0-9]+)?\b").unwrap());
+static TEL_2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\+\d{2}\s?)(\d{9})\b").unwrap());
+static TYS_SPACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{1,3}(?: \d{3})+(?:,\d+)?\b").unwrap());
 static WALUTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"([\$€])\s?({LICZBA})(?:\s?({MNOZ_RX}))?")).unwrap());
 static ZNAK_AMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s&\s").unwrap());
@@ -1121,8 +1158,8 @@ fn dopasuj_liczbe(s: &str, pos: usize) -> Option<(usize, &str)> {
     let mut p = pos;
     let mut ma = false;
     while let Some(c) = s[p..].chars().next() {
-        if c.is_ascii_digit() {
-            p += 1;
+        if jest_cyfra(c) {
+            p += c.len_utf8();
             ma = true;
         } else {
             break;
@@ -1137,8 +1174,8 @@ fn dopasuj_liczbe(s: &str, pos: usize) -> Option<(usize, &str)> {
         let mut q = p + 1;
         let mut ma2 = false;
         while let Some(d) = s[q..].chars().next() {
-            if d.is_ascii_digit() {
-                q += 1;
+            if jest_cyfra(d) {
+                q += d.len_utf8();
                 ma2 = true;
             } else {
                 break;
@@ -1514,10 +1551,10 @@ fn alternatywy_po_roku(s: &str, pos: usize) -> bool {
     let mut it = s[pos..].chars();
     if let Some(c) = it.next() {
         let d = it.next();
-        if (c == ',' || c == '.') && d.is_some_and(|x| x.is_ascii_digit()) {
+        if (c == ',' || c == '.') && d.is_some_and(jest_cyfra) {
             return true;
         }
-        if (c == '–' || c == '-') && d.is_some_and(|x| x.is_ascii_digit()) {
+        if (c == '–' || c == '-') && d.is_some_and(jest_cyfra) {
             return true;
         }
     }
@@ -1550,7 +1587,7 @@ fn zamien_rok_w(tekst: &str, z_e: bool) -> String {
         let ok = lookbehind_rok(tekst, start, z_e) && !rok_zablokowany(tekst, end);
         if ok {
             wynik.push_str(&tekst[pos..start]);
-            let year = m.as_str().parse::<i64>().unwrap_or(0);
+            let year = parsuj_i64_cyfr(m.as_str()).unwrap_or(0);
             wynik.push_str(&rok_wartosc(tekst, start, end, year, ""));
             pos = end;
         } else {
@@ -1578,7 +1615,7 @@ fn zamien_godziny_kolona(tekst: &str) -> String {
             let lewa = tekst[..start]
                 .chars()
                 .next_back()
-                .is_none_or(|c| !c.is_ascii_digit() && c != ':');
+                .is_none_or(|c| !jest_cyfra(c) && c != ':');
             let prawa = tekst[end..].chars().next().is_none_or(|c| c != ':');
             lewa && prawa
         },
@@ -1586,8 +1623,8 @@ fn zamien_godziny_kolona(tekst: &str) -> String {
             let Some(m) = caps.get(0) else {
                 return String::new();
             };
-            let h = caps.get(1).and_then(|x| x.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let mi = caps.get(2).and_then(|x| x.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let h = caps.get(1).and_then(|x| parsuj_i64_cyfr(x.as_str())).unwrap_or(0);
+            let mi = caps.get(2).and_then(|x| parsuj_i64_cyfr(x.as_str())).unwrap_or(0);
             godz_wartosc(tekst, m.start(), m.as_str(), None, h, mi)
         },
     )
@@ -1597,7 +1634,7 @@ fn ciagi_cyfr(s: &str) -> Vec<&str> {
     let mut wynik = Vec::new();
     let mut start = None;
     for (i, c) in s.char_indices() {
-        if c.is_ascii_digit() {
+        if jest_cyfra(c) {
             if start.is_none() {
                 start = Some(i);
             }
@@ -1643,17 +1680,23 @@ fn zamien_tel_tel(tekst: &str) -> String {
     while pos < tekst.len() {
         if tekst[pos..].starts_with("tel. ") {
             let start = pos + 5;
-            if start + 9 <= tekst.len() {
-                let cyfry = &tekst[start..start + 9];
-                if cyfry.bytes().all(|b| b.is_ascii_digit()) {
-                    let end = start + 9;
-                    if granica_po_slowie(tekst, end) {
-                        wynik.push_str("tel. ");
-                        wynik.push_str(&tel_wartosc(None, cyfry));
-                        pos = end;
-                        continue;
-                    }
+            let mut end = start;
+            let mut liczba = 0;
+            while liczba < 9 {
+                let Some(c) = tekst[end..].chars().next() else {
+                    break;
+                };
+                if !jest_cyfra(c) {
+                    break;
                 }
+                end += c.len_utf8();
+                liczba += 1;
+            }
+            if liczba == 9 && granica_po_slowie(tekst, end) {
+                wynik.push_str("tel. ");
+                wynik.push_str(&tel_wartosc(None, &tekst[start..end]));
+                pos = end;
+                continue;
             }
         }
         let Some(c) = tekst[pos..].chars().next() else {
@@ -1667,7 +1710,7 @@ fn zamien_tel_tel(tekst: &str) -> String {
 
 fn dopasuj_tys_kropki(s: &str, pos: usize) -> Option<usize> {
     let c0 = s[pos..].chars().next()?;
-    if !c0.is_ascii_digit() {
+    if !jest_cyfra(c0) {
         return None;
     }
     if let Some(prev) = s[..pos].chars().next_back()
@@ -1678,8 +1721,8 @@ fn dopasuj_tys_kropki(s: &str, pos: usize) -> Option<usize> {
     let mut p = pos;
     let mut nd = 0;
     while let Some(c) = s[p..].chars().next() {
-        if c.is_ascii_digit() {
-            p += 1;
+        if jest_cyfra(c) {
+            p += c.len_utf8();
             nd += 1;
         } else {
             break;
@@ -1697,8 +1740,8 @@ fn dopasuj_tys_kropki(s: &str, pos: usize) -> Option<usize> {
         let mut q = end + 1;
         let mut n = 0;
         while let Some(c) = s[q..].chars().next() {
-            if c.is_ascii_digit() {
-                q += 1;
+            if jest_cyfra(c) {
+                q += c.len_utf8();
                 n += 1;
             } else {
                 break;
@@ -1720,7 +1763,7 @@ fn dopasuj_tys_kropki(s: &str, pos: usize) -> Option<usize> {
     }
     let mut it = s[end..].chars();
     if let Some('.') = it.next()
-        && it.next().is_some_and(|c| c.is_ascii_digit())
+        && it.next().is_some_and(jest_cyfra)
     {
         return None;
     }
@@ -1747,7 +1790,7 @@ fn zamien_tys_kropki(tekst: &str) -> String {
 
 fn dopasuj_ulamek_kropki(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     let c0 = s[pos..].chars().next()?;
-    if !c0.is_ascii_digit() {
+    if !jest_cyfra(c0) {
         return None;
     }
     if let Some(prev) = s[..pos].chars().next_back()
@@ -1757,8 +1800,8 @@ fn dopasuj_ulamek_kropki(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     }
     let mut p = pos;
     while let Some(c) = s[p..].chars().next() {
-        if c.is_ascii_digit() {
-            p += 1;
+        if jest_cyfra(c) {
+            p += c.len_utf8();
         } else {
             break;
         }
@@ -1771,8 +1814,8 @@ fn dopasuj_ulamek_kropki(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     let mut q = p2;
     let mut n = 0;
     while let Some(c) = s[q..].chars().next() {
-        if c.is_ascii_digit() {
-            q += 1;
+        if jest_cyfra(c) {
+            q += c.len_utf8();
             n += 1;
         } else {
             break;
@@ -1789,7 +1832,7 @@ fn dopasuj_ulamek_kropki(s: &str, pos: usize) -> Option<(usize, &str, &str)> {
     }
     let mut it = s[end..].chars();
     if let Some('.') = it.next()
-        && it.next().is_some_and(|c| c.is_ascii_digit())
+        && it.next().is_some_and(jest_cyfra)
     {
         return None;
     }
@@ -1826,7 +1869,7 @@ struct DopasowanieZakresu<'a> {
 
 fn dopasuj_zakres(s: &str, pos: usize) -> Option<DopasowanieZakresu<'_>> {
     if let Some(prev) = s[..pos].chars().next_back()
-        && (prev.is_ascii_digit() || prev == ',' || prev == '.')
+        && (jest_cyfra(prev) || prev == ',' || prev == '.')
     {
         return None;
     }
@@ -2211,9 +2254,9 @@ fn normalizuj_wew(t: &str) -> String {
     t = zamien_domeny(&t);
     t = DATA_ISO
         .replace_all(&t, |caps: &Captures| {
-            let rok = caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let mies = caps.get(2).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let dzien = caps.get(3).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let rok = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let mies = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let dzien = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
             match data(dzien, mies, Some(rok)) {
                 Some(s) => s,
                 None => caps.get(0).map_or("", |m| m.as_str()).to_owned(),
@@ -2226,9 +2269,9 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let d = caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let m = caps.get(2).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let y = caps.get(3).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let d = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let m = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let y = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
             if data(d, m, Some(1)).is_none() {
                 return m0.as_str().to_owned();
             }
@@ -2243,10 +2286,10 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let dzien = caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let dzien = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
             let mies = caps.get(2).map_or("", |m| m.as_str());
             let mut out = format!("{} {}", porzadkowy_wew(dzien, Forma::D), mies);
-            if let Some(rok) = caps.get(3).and_then(|m| m.as_str().parse::<i64>().ok()) {
+            if let Some(rok) = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())) {
                 out.push_str(&format!(" {} roku", porzadkowy_wew(rok, Forma::D)));
             }
             out.push_str(kropka(m0.as_str(), &tekst_data[m0.end()..]));
@@ -2273,7 +2316,7 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let year = caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let year = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
             let slowo_tekst = caps.get(2).map_or("", |m| m.as_str());
             rok_wartosc(&tekst_rok, m0.start(), m0.end(), year, slowo_tekst)
         })
@@ -2287,8 +2330,8 @@ fn normalizuj_wew(t: &str) -> String {
                 return String::new();
             };
             let prefiks = caps.get(1).map(|m| m.as_str());
-            let h = caps.get(2).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-            let mi = caps.get(3).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
+            let h = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let mi = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
             godz_wartosc(&tekst_godz, m0.start(), m0.as_str(), prefiks, h, mi)
         })
         .into_owned();
@@ -2436,5 +2479,17 @@ mod testy {
         assert_eq!(kropka("itd.", " x"), "");
         assert_eq!(normalizuj("W 2026."), "W dwa tysiące dwudziestym szóstym roku.");
         assert_eq!(normalizuj("Od 0 zł."), "Od zera złotych.");
+    }
+
+    #[test]
+    fn normalizuj_cyfry_unicode() {
+        assert_eq!(normalizuj("Zapłacono １２ zł."), "Zapłacono dwanaście złotych.");
+        assert_eq!(normalizuj("Mamy ٢ osoby."), "Mamy dwie osoby.");
+        assert_eq!(
+            normalizuj("Raport z ２０２６-１０-１１."),
+            "Raport z jedenastego października dwa tysiące dwudziestego szóstego roku."
+        );
+        assert_eq!(normalizuj("Od ٥ zł."), "Od pięciu złotych.");
+        assert_eq!(normalizuj("{１２} ٣"), "{１２} trzy");
     }
 }
