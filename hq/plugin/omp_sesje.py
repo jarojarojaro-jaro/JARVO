@@ -28,5 +28,5 @@ from jarvo.jarvo_rdzen.hq_omp_sesje import (  # noqa: F401
     re, rozmowcy, rozmiar_tury, secrets, shutil, signal, silnik_skrzynki, stan,
     subprocess, sygnal, sygnal_konca, sys, terminal_w_tle, threading, time, ustaw_model_skrzynki,
     ustaw_opcje_skrzynki, ustaw_silnik, w_tle, wpis_z, wpisy, wyslij, wycofaj,
-    wynik_komendy, zatrzymaj, zyje, _zmiana,
+    wynik_komendy, zapisz_atomowo, zapisz_silnik, zapisz_stan, zatrzymaj, zyje, _zmiana,
 )
