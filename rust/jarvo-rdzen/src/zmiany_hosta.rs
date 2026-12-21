@@ -1404,7 +1404,7 @@ fn lokalny_czas_windows() -> ((i64, i64, i64, i64, i64, i64), i64) {
         win_kernel::GetLocalTime(&mut st);
         let typ = win_kernel::GetTimeZoneInformation(&mut info);
         let mut bias = i64::from(info.bias);
-        if typ == 1 {
+        if typ == 2 {
             bias += i64::from(info.daylight_bias);
         }
         offset_min = -bias;
