@@ -361,6 +361,21 @@ pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
     if bajty.is_empty() || !bajty.is_ascii() {
         return None;
     }
+    let zamienione;
+    let bajty = if bajty.contains(&b'Z') {
+        let mut wynik = Vec::with_capacity(bajty.len() + 5);
+        for &c in bajty {
+            if c == b'Z' {
+                wynik.extend_from_slice(b"+00:00");
+            } else {
+                wynik.push(c);
+            }
+        }
+        zamienione = wynik;
+        zamienione.as_slice()
+    } else {
+        bajty
+    };
     let (rok, mies, dzien, czas, offset_us) = parsuj_iso(bajty)?;
     let (rok, mies, dzien, godz) = if czas.godz == 24 {
         if czas.min != 0 || czas.sek != 0 || czas.mik != 0 {
@@ -2218,6 +2233,7 @@ mod testy {
             b"2026-11-28T21:06:40+24:00",
             b"2026-11-28T21:06:40.",
             b"2026-11-28T21:06.5",
+            b"2026-11-28Z21:06:40",
             b"0000-01-01",
         ] {
             assert_eq!(epoka(Some(zly)), None, "{zly:?}");
