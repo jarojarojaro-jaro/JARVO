@@ -1321,7 +1321,7 @@ mod testy {
         let w3 = zapewnij(&mut s, &u, Some(&d), Some(&lista)).unwrap();
         assert_eq!(w3["zmieniony"], json!(true));
         assert!(!przenosne_rdzen::jest_dowiazaniem(&stary));
-        assert_eq!(s.usuniete_dowiazania, vec![stary.clone()]);
+        assert_eq!(s.usuniete_dowiazania, vec![stary]);
         assert!(cel_wiedza.is_dir());
         let mut nazwy: Vec<String> = fs::read_dir(kat.join("plugins"))
             .unwrap()
