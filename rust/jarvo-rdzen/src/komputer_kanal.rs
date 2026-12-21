@@ -935,10 +935,7 @@ fn format_g_zwykly(x: f64) -> Option<String> {
         Some(kropka) => -((pierwsza - kropka) as i32),
         None => (bez_znaku.len() - pierwsza - 1) as i32,
     };
-    let przed = bez_znaku[..pierwsza]
-        .chars()
-        .filter(|c| c.is_ascii_digit())
-        .count();
+    let przed = bez_znaku[..pierwsza].chars().filter(|c| c.is_ascii_digit()).count();
     let wszystkie = bez_znaku.chars().filter(|c| c.is_ascii_digit()).count();
     ((-4..6).contains(&wykladnik) && wszystkie - przed <= 6).then_some(zwykly)
 }
@@ -1239,11 +1236,7 @@ mod potoki {
     }
 
     /// Czeka na zdarzenie w kawałkach po 100 ms, wołając `przerwanie`.
-    fn czekaj_ms(
-        h: HANDLE,
-        ms: Option<u32>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<bool, Blad> {
+    fn czekaj_ms(h: HANDLE, ms: Option<u32>, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
         let mut pozostalo = ms;
         loop {
             let krok = match pozostalo {
@@ -1501,7 +1494,9 @@ mod potoki {
             .and_then(|d| start.checked_add(d));
         let mut brak_od: Option<Instant> = None;
         let h = loop {
-            let pozostalo = koniec.map_or(Duration::from_millis(1000), |k| k.saturating_duration_since(Instant::now()));
+            let pozostalo = koniec.map_or(Duration::from_millis(1000), |k| {
+                k.saturating_duration_since(Instant::now())
+            });
             let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
@@ -1630,9 +1625,7 @@ mod potoki {
                     None => return Err(blad_potoku("kanał Komputera zamknięty")),
                 }
             };
-            let timeout = self
-                .limit()
-                .map(|t| if t.is_nan() { t } else { t.max(30.0) });
+            let timeout = self.limit().map(|t| if t.is_nan() { t } else { t.max(30.0) });
             let mut wyslane = 0usize;
             while wyslane < dane.len() {
                 let koniec = wyslane + BUFOR.min(dane.len() - wyslane);
