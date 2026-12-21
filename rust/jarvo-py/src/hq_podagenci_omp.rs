@@ -1556,7 +1556,7 @@ impl CzujnikPy {
         };
         self.zsynchronizuj_pomocnikow(py)?;
         let lista = self.lista_pomocnikow(py, klucz);
-        let elementy = vec![lista.into_any(), zmiana.into_pyobject(py)?.into_any().unbind()];
+        let elementy = vec![lista.into_any(), PyBool::new(py, zmiana).to_owned().into_any().unbind()];
         Ok(PyTuple::new(py, elementy)?.into_any().unbind())
     }
 
