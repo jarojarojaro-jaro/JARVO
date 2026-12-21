@@ -4851,7 +4851,7 @@ mod testy {
         let t = Katalog::nowy();
         let puls = t.sciezka().join("puls.txt");
         let skrypt = t.sciezka().join("spioch.sh");
-        let tresc = "#!/bin/sh\n(\nwhile true; do echo x > \"$1\"; sleep 0.05; done\n) &\necho start\nsleep 120\n";
+        let tresc = "#!/bin/sh\n(\nwhile true; do echo x >> \"$1\"; sleep 0.05; done\n) &\necho start\nsleep 120\n";
         fs::write(&skrypt, tresc).unwrap();
         fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
         let argv = vec![tekst_sciezki(&skrypt), tekst_sciezki(&puls)];
@@ -4883,10 +4883,11 @@ mod testy {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(puls.exists());
-        thread::sleep(Duration::from_millis(300));
-        let przed = fs::read_to_string(&puls).unwrap_or_default();
-        thread::sleep(Duration::from_millis(300));
-        assert_eq!(fs::read_to_string(&puls).unwrap_or_default(), przed);
+        // plik rośnie, dopóki pętla wnuka żyje; pod obciążeniem sygnał dla grupy dochodzi z opóźnieniem
+        thread::sleep(Duration::from_millis(1000));
+        let przed = fs::metadata(&puls).map(|m| m.len()).unwrap_or_default();
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(fs::metadata(&puls).map(|m| m.len()).unwrap_or_default(), przed);
     }
 
     #[cfg(unix)]

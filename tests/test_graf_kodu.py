@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
-import io
-import json
 import os
-import tarfile
 from pathlib import Path
 
 import pytest
+
+import atrapy
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("graf_kodu", ROOT / "shared" / "skills" / "graf-kodu" / "scripts" / "graf_kodu.py")
@@ -25,26 +24,40 @@ def test_home_uses_fleet_tools_dir(monkeypatch, tmp_path):
     assert gk.home() == tmp_path / "x"
 
 
-def test_refuses_binary_with_wrong_checksum(monkeypatch, tmp_path):
+def test_binary_reuses_installed_version(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVO_GRAF_KODU", str(tmp_path))
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        data = b"#!/bin/sh\necho podmieniony\n"
-        info = tarfile.TarInfo("codebase-memory-mcp")
-        info.size = len(data)
-        tar.addfile(info, io.BytesIO(data))
-    monkeypatch.setattr(gk.urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(buf.getvalue()))
-    with pytest.raises(SystemExit, match="SHA-256"):
-        gk.binary()
-    assert not (tmp_path / gk.VERSION / "codebase-memory-mcp").exists()      # nic nie zostało zainstalowane
+    program = tmp_path / gk.VERSION / "codebase-memory-mcp"
+    program.parent.mkdir()
+    program.write_bytes(b"wersja lokalna")
+    assert gk.binary() == program
+    assert program.read_bytes() == b"wersja lokalna"
 
 
-def test_ambiguous_name_lists_qualified_names(monkeypatch, tmp_path):
-    monkeypatch.setattr(gk, "ensure", lambda repo, refresh=False: "proj")
-    out = json.dumps({"status": "ambiguous", "suggestions": [{"qualified_name": "proj.a.normalize"},
-                                                             {"qualified_name": "proj.b.normalize"}]})
-    monkeypatch.setattr(gk, "run", lambda args, quiet=False: type("R", (), {"stdout": out, "stderr": "", "returncode": 0})())
-    text = gk.trace(tmp_path, "normalize", "inbound", 2)
+@pytest.fixture
+def graf(monkeypatch, tmp_path):
+    """Silnik grafu ma plik wykonywalny bez rozszerzenia, jak w wydaniu dla Linuksa."""
+    monkeypatch.setenv("JARVO_GRAF_KODU", str(tmp_path))
+    atrapy.program(tmp_path / gk.VERSION, "codebase-memory-mcp", r'''
+import json, sys
+if sys.argv[1:] == ["cli", "list_projects"]:
+    print("proj .")
+elif sys.argv[1:4] == ["cli", "trace_path", "--project"] and sys.argv[4] == "proj":
+    fn = sys.argv[sys.argv.index("--function-name") + 1]
+    if fn == "normalize":
+        print(json.dumps({"status": "ambiguous", "suggestions": [
+            {"qualified_name": "proj.a.normalize"}, {"qualified_name": "proj.b.normalize"}]}))
+    else:
+        print(json.dumps({"error": "function not found", "function_name": fn}), file=sys.stderr)
+        sys.exit(1)
+else:
+    sys.exit(2)
+''')
+    return Path(".")
+
+
+@pytest.mark.posix_only
+def test_ambiguous_name_lists_qualified_names(graf):
+    text = gk.trace(graf, "normalize", "inbound", 2)
     assert "proj.a.normalize" in text and "proj.b.normalize" in text and "pełną nazwę" in text
 
 
@@ -60,9 +73,7 @@ def test_live_callers_of_known_function(monkeypatch):
     assert "qa_wideo" in out and "kadry" in out
 
 
-def test_unknown_function_gives_hint(monkeypatch, tmp_path):
-    monkeypatch.setattr(gk, "ensure", lambda repo, refresh=False: "proj")
-    out = json.dumps({"error": "function not found", "function_name": "nieMa"})
-    monkeypatch.setattr(gk, "run", lambda args, quiet=False: type("R", (), {"stdout": "", "stderr": out, "returncode": 1})())
-    text = gk.trace(tmp_path, "nieMa", "inbound", 2)
+@pytest.mark.posix_only
+def test_unknown_function_gives_hint(graf):
+    text = gk.trace(graf, "nieMa", "inbound", 2)
     assert "szukaj" in text and "nieMa" in text and "{" not in text

@@ -1058,6 +1058,11 @@ mod testy {
     }
 
     #[cfg(unix)]
+    /// Plik pid zapisany do końca: skrypt robi `echo $$ > plik`, więc plik istnieje chwilę pusty (21.12: ParseIntError).
+    fn pid_gotowy(p: &Path) -> bool {
+        fs::read_to_string(p).is_ok_and(|s| s.trim().parse::<i32>().is_ok())
+    }
+
     fn pid_z_pliku(p: &Path) -> i32 {
         fs::read_to_string(p).unwrap().trim().parse().unwrap()
     }
@@ -1418,7 +1423,9 @@ mod testy {
             ["cache uv zostaje do następnej instalacji (drugi instalator właśnie buduje venv albo instaluje Hermesa)"]
         );
         drop(blokada);
-        let z3 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), false);
+        // czekaj: równoległy test mógł w tej chwili sklonować proces z naszym deskryptorem (fork przed exec), a blokada
+        // flock znika dopiero po jego exec (21.12: WouldBlock pod obciążeniem)
+        let z3 = przenosne::Zamek::new(&system::pathlib(u.stan.join(ZAMEK).as_os_str()), true);
         z3.zajmij(&mut || Ok(())).unwrap().zwolnij().unwrap();
         log.clear();
         assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
@@ -1867,11 +1874,15 @@ fi
     #[test]
     fn przerwanie_zatrzymuje_dlugie_procesy() {
         let t = Katalog::nowy();
+        // czas liczony od przerwania, nie od startu: pod obciążeniem sam start powłoki trwa ponad sekundę
+        let przerwano_o: std::rc::Rc<std::cell::Cell<Option<Instant>>> = std::rc::Rc::default();
         let gotowe = |pid: PathBuf, dziecko: Option<PathBuf>| {
+            let przerwano_o = przerwano_o.clone();
             move || -> io::Result<()> {
-                let pid_jest = pid.is_file();
-                let dziecko_jest = dziecko.as_ref().is_none_or(|p| p.is_file());
+                let pid_jest = pid_gotowy(&pid);
+                let dziecko_jest = dziecko.as_ref().is_none_or(|p| pid_gotowy(p));
                 if pid_jest && dziecko_jest {
+                    przerwano_o.set(przerwano_o.get().or(Some(Instant::now())));
                     Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
                 } else {
                     Ok(())
@@ -1905,7 +1916,7 @@ fi
             ),
         );
         let mut przerwanie = gotowe(pid.clone(), Some(dziecko.clone()));
-        let poczatek = Instant::now();
+        przerwano_o.set(None);
         let wynik = uruchom(
             &[sciezka_tekst(&skrypt_dlugie)],
             &Vec::new(),
@@ -1917,7 +1928,7 @@ fi
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
         let pid_glowny: i32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
         let pid_dziecka: i32 = fs::read_to_string(&dziecko).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_glowny, pid_dziecka]));
@@ -1929,7 +1940,7 @@ fi
             &format!("echo $$ > '{}'\nexec sleep 30", pid_czas.display()),
         );
         let mut przerwanie = gotowe(pid_czas.clone(), None);
-        let poczatek = Instant::now();
+        przerwano_o.set(None);
         let wynik = wywolaj(
             &[sciezka_tekst(&skrypt_czas)],
             &Vec::new(),
@@ -1942,7 +1953,7 @@ fi
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
         let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_czas]));
 
@@ -1953,13 +1964,13 @@ fi
             &format!("echo $$ > '{}'\nexec sleep 30", pid_sprawdz.display()),
         );
         let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
-        let poczatek = Instant::now();
+        przerwano_o.set(None);
         let wynik = sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie);
         assert_eq!(
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
         let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_sprawdz]));
     }
@@ -1975,7 +1986,7 @@ fi
             &format!("echo $$ > '{}'\nexec >/dev/null 2>&1\nsleep 30", pid.display()),
         );
         let mut przerwanie = || -> io::Result<()> {
-            if pid.is_file() {
+            if pid_gotowy(&pid) {
                 Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
             } else {
                 Ok(())
@@ -2035,7 +2046,7 @@ fi
         let dziecko = t.sciezka().join("w-przerwanie-dziecko");
         let skrypt_w = skrypt_potomka(&t.sciezka().join("bin2"), &pid, &dziecko);
         let mut przerwanie = || -> io::Result<()> {
-            if pid.is_file() && dziecko.is_file() {
+            if pid_gotowy(&pid) && pid_gotowy(&dziecko) {
                 Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
             } else {
                 Ok(())
@@ -2076,7 +2087,7 @@ fi
             &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
         );
         let mut przerwanie = || -> io::Result<()> {
-            if dziecko.is_file() {
+            if pid_gotowy(&dziecko) {
                 Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
             } else {
                 Ok(())

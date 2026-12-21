@@ -18,6 +18,7 @@ Condition
 Config
 ConnectError
 ConnectNamedPipe
+Connection
 ContextVar
 ConvertSecurityDescriptorToStringSecurityDescriptorW
 CreateFile
@@ -137,6 +138,7 @@ XChangeKeyboardMapping
 XCloseDisplay
 XDefaultRootWindow
 XDisplayKeycodes
+XFree
 XGetKeyboardMapping
 XKeysymToKeycode
 XOpenDisplay

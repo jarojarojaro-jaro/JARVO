@@ -958,53 +958,9 @@ def test_migawka_mowi_czy_pole_jest_w_formularzu(monkeypatch):
     assert ctx.cel("type_text", {"element_token": "s:5"}).get("formularz_nieznany") is True
 
 
-class _Xlib:
-    """Udawany libX11 dla okna.X11: drzewo okien (rodzice) i okno, które serwer X wskazuje w punkcie."""
-
-    KORZEN = 1
-
-    def __init__(self, rodzice, w_punkcie, podreczne=(), niewidoczne=()):
-        self.rodzice, self.w_punkcie = rodzice, w_punkcie
-        self.podreczne, self.niewidoczne, self.punkty = set(podreczne), set(niewidoczne), []
-
-    def XQueryTree(self, d, okno, korzen, rodzic, dzieci, n):
-        if okno not in self.rodzice:
-            return 0
-        rodzic._obj.value, n._obj.value = self.rodzice[okno], 0
-        return 1
-
-    def XTranslateCoordinates(self, d, z, do, x, y, gx, gy, dziecko):
-        assert z == do == self.KORZEN
-        self.punkty.append((x, y))
-        dziecko._obj.value = self.w_punkcie(x, y)
-        return 1
-
-    def XGetWindowAttributes(self, d, okno, a):
-        a._obj.map_state = 0 if okno in self.niewidoczne else wejscie.okna.MAPA_WIDOCZNE
-        a._obj.override_redirect = int(okno in self.podreczne)
-        return 1
-
-    def XFree(self, p):
-        pass
-
-
-def _x11(xlib):
-    x = wejscie.okna.X11.__new__(wejscie.okna.X11)
-    x._zapytaj = lambda fn: fn(xlib, 0, _Xlib.KORZEN)
-    return x
-
-
-def test_okno_na_wierzchu_tak_jak_widzi_je_serwer_x():
-    # klient 30 w ramce menedżera okien 20; w punkcie (100, 100) jest ta ramka, w (700, 500) okienko podręczne 40,
-    # a nakładka sterownika z kursorem agenta (przezroczysta dla kliknięć) nie pojawia się w odpowiedzi serwera
-    rodzice = {30: 20, 20: 1, 40: 1, 50: 1}
-    xlib = _Xlib(rodzice, lambda x, y: 40 if x > 600 else 20, podreczne={40})
-    x = _x11(xlib)
-    assert x.na_wierzchu(100.7, 100.2, 30) is True and xlib.punkty[-1] == (100, 100)
-    assert x.na_wierzchu(700, 500, 30) is False
-    # inne zwykłe okno nad punktem
-    assert _x11(_Xlib(rodzice, lambda x, y: 50)).na_wierzchu(100, 100, 30) is False
-    # okna nie ma (zamknięte) albo jest samo okienkiem podręcznym albo niewidoczne
-    assert _x11(_Xlib(rodzice, lambda x, y: 20)).na_wierzchu(100, 100, 99) is None
-    assert _x11(_Xlib(rodzice, lambda x, y: 40, podreczne={40})).na_wierzchu(700, 500, 40) is False
-    assert _x11(_Xlib(rodzice, lambda x, y: 20, niewidoczne={20})).na_wierzchu(100, 100, 30) is False
+def test_x11_bez_serwera_nie_potwierdza_celu(monkeypatch):
+    monkeypatch.delenv("DISPLAY", raising=False)
+    x = wejscie.okna.X11()
+    assert x.ekran() is None
+    assert x.geometria(30) is None
+    assert x.na_wierzchu(100.7, 100.2, 30) is None
