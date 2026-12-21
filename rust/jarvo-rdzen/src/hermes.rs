@@ -3429,7 +3429,12 @@ mod testy {
     #[test]
     fn ustaw_bez_jawne_katalogi_i_baza() {
         let sep = if WINDOWS { ";" } else { ":" };
-        let path = format!(".{sep}{sep}bin{sep}/usr/bin");
+        let (bin, a, b) = if WINDOWS {
+            (r"C:\Windows", r"C:\a", r"D:\b")
+        } else {
+            ("/usr/bin", "/a", "/b")
+        };
+        let path = format!(".{sep}{sep}bin{sep}{bin}");
         let env = env_pary(&[
             ("PATH", &path),
             ("UV_INDEX_URL", "https://zly.invalid/simple"),
@@ -3440,28 +3445,28 @@ mod testy {
             ("NPM_CONFIG_REGISTRY", "https://zly.invalid/npm"),
             ("TA_ZMIENNA", "x"),
         ]);
-        let b = baza(&env);
-        let m = &b;
+        let baza_env = baza(&env);
+        let m = &baza_env;
         assert!(!m.contains_key("UV_INDEX_URL"));
         assert!(!m.contains_key("HERMES_HOME"));
         assert!(!m.contains_key("PYTHONPATH"));
         assert_eq!(m.get("UV_NATIVE_TLS").and_then(Value::as_str), Some("1"));
-        assert_eq!(m.get("PATH").and_then(Value::as_str), Some("/usr/bin"));
-        let bez_uv = bez(&b, &["UV_", "NPM_"], &UV_ZOSTAJE);
+        assert_eq!(m.get("PATH").and_then(Value::as_str), Some(bin));
+        let bez_uv = bez(m, &["UV_", "NPM_"], &UV_ZOSTAJE);
         assert!(bez_uv.contains_key("UV_NATIVE_TLS"));
         assert!(!bez_uv.contains_key("UV_INDEX_URL"));
         assert!(!bez_uv.contains_key("NPM_CONFIG_REGISTRY"));
         assert!(bez_uv.contains_key("GIT_DIR"));
         assert_eq!(
             jawne(&[
-                " \"/a\" ".into(),
+                format!(" \"{a}\" "),
                 "".into(),
                 ".".into(),
                 "bin".into(),
-                "/a".into(),
-                "/b".into(),
+                a.into(),
+                b.into(),
             ]),
-            vec!["/a".to_owned(), "/b".to_owned()]
+            [a, b]
         );
         let mut e = env_pary(&[("A", "1")]);
         ustaw(&mut e, "A", "2");
@@ -3469,11 +3474,7 @@ mod testy {
         assert_eq!(e.get("A").and_then(Value::as_str), Some("2"));
         assert_eq!(e.get("B").and_then(Value::as_str), Some("3"));
         let kp = katalogi_path(&env_pary(&[("PATH", &path)]));
-        if WINDOWS {
-            assert!(!kp.iter().any(|k| k == "bin" || k.is_empty()));
-        } else {
-            assert_eq!(kp, vec!["/usr/bin".to_owned()]);
-        }
+        assert_eq!(kp, [bin]);
     }
 
     #[test]

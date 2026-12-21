@@ -5800,10 +5800,7 @@ mod testy {
         let (_k, u) = nowy_uklad();
         let stara = app_z_wersja(&u, "stara", &sha('2'));
         let nowa = app_z_wersja(&u, "nowa", &sha('3'));
-        zapisz(
-            &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&nowa)),
-        );
+        zapisz(&u.program.join("current.json"), &json!({"app": nowa}).to_string());
         let proces = Proces {
             pid: 7,
             rodzic: 1,
@@ -5830,10 +5827,7 @@ mod testy {
             &konfig.join("api-key.yaml"),
             &format!("klucz: {}\n", tekst_sciezki(&stara)),
         );
-        zapisz(
-            &konfig.join("sesje.json"),
-            &format!("{{\"sciezka\": \"{}\"}}\n", tekst_sciezki(&stara)),
-        );
+        zapisz(&konfig.join("sesje.json"), &json!({"sciezka": stara}).to_string());
         let dom = u.root.join("dom");
         fs::create_dir_all(&dom).unwrap();
         let mut d = TestD::nowy();
@@ -5893,7 +5887,7 @@ mod testy {
         let stara = app_z_wersja(&u, "stara", &sha('4'));
         zapisz(
             &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+            &json!({"app": stara, "wersja": "stara"}).to_string(),
         );
         let source = app_z_wersja(&u, "zrodlo", &sha('5'));
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
@@ -5932,7 +5926,7 @@ mod testy {
         };
         let kod = bezpiecznie(&mut p, &mut ctx, &mut ot, &mut z).unwrap();
         let raport = Value::Object(p.wynik.clone());
-        assert_eq!(kod, 0);
+        assert_eq!(kod, 0, "{raport}");
         assert_eq!(raport["wynik"], json!("zaktualizowano"));
         assert_eq!(raport["wersja_po"], json!(&sha('5')[..12]));
         assert!(nowa.join("jarvo").join("start.py").is_file());
@@ -5950,11 +5944,7 @@ mod testy {
         let nowa2 = app_z_wersja(&u2, "nowa", &sha('6'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!(
-                "{{\"app\": \"{}\", \"wersja\": \"{}\"}}\n",
-                tekst_sciezki(&nowa2),
-                &sha('6')[..12]
-            ),
+            &json!({"app": nowa2, "wersja": &sha('6')[..12]}).to_string(),
         );
         zapisz_panel(
             &u2,
@@ -5993,7 +5983,7 @@ mod testy {
         let stara3 = app_z_wersja(&u3, "stara", &sha('7'));
         zapisz(
             &u3.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara3)),
+            &json!({"app": stara3, "wersja": "stara"}).to_string(),
         );
         zapisz_panel(&u3, &mapa(&[("state", json!("failed"))]));
         let source3 = app_z_wersja(&u3, "zrodlo", &sha('8'));
@@ -6047,7 +6037,7 @@ mod testy {
         let stara = app_z_wersja(&u2, "stara", &sha('9'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+            &json!({"app": stara, "wersja": "stara"}).to_string(),
         );
         let source = app_z_wersja(&u2, "zrodlo", &sha('a'));
         let mut d2 = TestD::nowy();
@@ -6083,10 +6073,7 @@ mod testy {
 
         let (_k3, u3) = nowy_uklad();
         let stara3 = app_z_wersja(&u3, "stara", &sha('b'));
-        zapisz(
-            &u3.program.join("current.json"),
-            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&stara3)),
-        );
+        zapisz(&u3.program.join("current.json"), &json!({"app": stara3}).to_string());
         let source3 = app_z_wersja(&u3, "zrodlo", &sha('c'));
         let _blokada = Zamek::new(&zamek_sciezka(&u3), false).zajmij(&mut || Ok(())).unwrap();
         let mut d3 = TestD::nowy();

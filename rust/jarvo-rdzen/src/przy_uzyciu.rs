@@ -1379,18 +1379,16 @@ mod testy {
             "bin": [".", "bin"],
             "env": {"A": "{katalog}", "B": "x{katalog}y"}
         });
-        let katalog = Path::new("/tmp/narzedzia/atrapa/1.0");
-        let spis = spis_narzedzia("1.0", &plik, katalog).unwrap();
+        let t = Katalog::nowy();
+        let katalog = t.sciezka().join("atrapa").join("1.0");
+        let spis = spis_narzedzia("1.0", &plik, &katalog).unwrap();
         let mapa = spis.as_object().unwrap();
         let klucze: Vec<&str> = mapa.keys().map(String::as_str).collect();
         assert_eq!(klucze, ["wersja", "katalog", "bin", "env"]);
-        assert_eq!(
-            mapa["bin"],
-            json!(["/tmp/narzedzia/atrapa/1.0", "/tmp/narzedzia/atrapa/1.0/bin"])
-        );
+        assert_eq!(mapa["bin"], json!([katalog, katalog.join("bin")]));
         assert_eq!(
             mapa["env"],
-            json!({"A": "/tmp/narzedzia/atrapa/1.0", "B": "x/tmp/narzedzia/atrapa/1.0y"})
+            json!({"A": katalog, "B": format!("x{}y", katalog.display())})
         );
     }
 

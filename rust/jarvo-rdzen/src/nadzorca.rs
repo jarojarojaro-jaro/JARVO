@@ -6113,13 +6113,20 @@ mod testy {
         assert_eq!(s.len(), 16);
         assert_eq!(s, skrot_sciezki(t.sciezka()));
         assert!(potok_bramy(&u.dane).starts_with("\\\\.\\pipe\\hermes-gateway-"));
+        let mut u = u;
+        u.stan = PathBuf::from("/tmp/stan");
         let (adres, rodzina) = adres_kanalu(&u);
         if WINDOWS {
             assert_eq!(rodzina, "AF_PIPE");
             assert!(adres.starts_with("\\\\.\\pipe\\jarvo-nadzorca-"));
         } else {
             assert_eq!(rodzina, "AF_UNIX");
-            assert_eq!(adres, u.stan.join("nadzorca.sock").to_string_lossy());
+            assert_eq!(adres, "/tmp/stan/nadzorca.sock");
+            u.stan.push("x".repeat(MAKS_GNIAZDA));
+            let (krotki, rodzina) = adres_kanalu(&u);
+            assert_eq!(rodzina, "AF_UNIX");
+            assert!(krotki.len() <= MAKS_GNIAZDA);
+            assert!(krotki.ends_with(&format!("-{}/nadzorca.sock", skrot(&u.root))));
         }
     }
 

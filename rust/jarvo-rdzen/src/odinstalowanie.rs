@@ -4363,6 +4363,7 @@ mod testy {
         let root = k.sciezka().join("j");
         let xdg = k.sciezka().join("xdg");
         let env = json!({
+            "LOCALAPPDATA": xdg,
             "XDG_DATA_HOME": xdg.to_string_lossy(),
             "XDG_STATE_HOME": k.sciezka().join("xdg-state").to_string_lossy(),
             "XDG_CACHE_HOME": k.sciezka().join("xdg-cache").to_string_lossy(),
@@ -4393,10 +4394,16 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         assert_eq!(inna_instalacja_z(&u, &env, &s_domyslny).unwrap(), None);
-        assert_eq!(stara_instalacja_z(&u, None, &dom, &s).unwrap(), None);
-        fs::create_dir_all(dom.join("jarvo-local")).unwrap();
-        let stara = stara_instalacja_z(&u, None, &dom, &s).unwrap().unwrap();
-        assert!(stara.contains("Dockerem"));
+        assert_eq!(stara_instalacja_z(&u, Some(&env), &dom, &s).unwrap(), None);
+        let stary_katalog = if WINDOWS {
+            xdg.join("Jarvo").join("wsl")
+        } else {
+            dom.join("jarvo-local")
+        };
+        fs::create_dir_all(&stary_katalog).unwrap();
+        let stara = stara_instalacja_z(&u, Some(&env), &dom, &s).unwrap().unwrap();
+        assert!(stara.contains(if WINDOWS { "WSL" } else { "Dockerem" }));
+        assert!(stara.contains(&tekst_sciezki(&stary_katalog)));
     }
 
     #[cfg(not(windows))]

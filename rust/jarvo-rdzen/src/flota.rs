@@ -1546,8 +1546,8 @@ mod testy {
             ("HERMES_HOME", "zly"),
             ("PATH", "/bin"),
         ]);
-        let python = Path::new("/usr/bin/python3");
-        let wynik = _env(&u, &env, python);
+        let python = u.program.join(if WINDOWS { "python.exe" } else { "python3" });
+        let wynik = _env(&u, &env, &python);
         let mapa: HashMap<String, String> = wynik.iter().cloned().collect();
         assert_eq!(mapa.get("Inne").map(String::as_str), Some("zostaje"));
         assert_eq!(mapa.get("PATH").map(String::as_str), Some("/bin"));
@@ -1560,7 +1560,7 @@ mod testy {
         );
         assert_eq!(
             mapa.get("JARVO_HERMES_PYTHON").map(String::as_str),
-            Some(tekst(python).as_str())
+            Some(tekst(&python).as_str())
         );
         assert_eq!(
             mapa.get("HERMES_INSTALL_STATE_DIR").map(String::as_str),
