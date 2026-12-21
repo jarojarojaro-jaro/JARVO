@@ -5,17 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
 use jarvo_rdzen::Blad;
-use pyo3::exceptions::{
-    PyAttributeError, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
-};
+use jarvo_rdzen::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
+use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{py_wynik, prawdziwa_sciezka, sciezka_py, sciezka_z, wyjatek, z_json, BladWywolania};
+use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
 panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
@@ -160,12 +158,7 @@ fn kwargs_py<'py>(py: Python<'py>, kwargs: Option<Value>) -> PyResult<Option<Bou
     }
 }
 
-fn modul_hq_py<'py>(
-    py: Python<'py>,
-    nazwa: &str,
-    plik: &str,
-    repo: &Path,
-) -> PyResult<Bound<'py, PyAny>> {
+fn modul_hq_py<'py>(py: Python<'py>, nazwa: &str, plik: &str, repo: &Path) -> PyResult<Bound<'py, PyAny>> {
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?;
     if let Ok(m) = modules.get_item(nazwa) {
@@ -284,11 +277,7 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn atrybut_opcjonalny(
-        &self,
-        obiekt: &Self::Obiekt,
-        nazwa: &str,
-    ) -> Result<Option<Value>, Self::Blad> {
+    fn atrybut_opcjonalny(&self, obiekt: &Self::Obiekt, nazwa: &str) -> Result<Option<Value>, Self::Blad> {
         Python::attach(|py| match obiekt.bind(py).getattr(nazwa) {
             Ok(v) => Ok(Some(wartosc_py(&v)?)),
             Err(e) if e.is_instance_of::<PyAttributeError>(py) => Ok(None),
@@ -297,11 +286,7 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn atrybut_obiekt(
-        &self,
-        obiekt: &Self::Obiekt,
-        nazwa: &str,
-    ) -> Result<Option<Self::Obiekt>, Self::Blad> {
+    fn atrybut_obiekt(&self, obiekt: &Self::Obiekt, nazwa: &str) -> Result<Option<Self::Obiekt>, Self::Blad> {
         Python::attach(|py| match obiekt.bind(py).getattr(nazwa) {
             Ok(v) if v.is_none() => Ok(None),
             Ok(v) => Ok(Some(v.unbind())),
@@ -320,12 +305,7 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn ustaw_atrybut(
-        &self,
-        obiekt: &Self::Obiekt,
-        nazwa: &str,
-        wartosc: Arg<Self::Obiekt>,
-    ) -> Result<(), Self::Blad> {
+    fn ustaw_atrybut(&self, obiekt: &Self::Obiekt, nazwa: &str, wartosc: Arg<Self::Obiekt>) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let v = arg_py(py, wartosc)?;
             obiekt.bind(py).setattr(nazwa, v)?;
@@ -398,21 +378,12 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn regex_fullmatch_zrodla(
-        &self,
-        zrodlo: Zrodlo,
-        nazwa: &str,
-        tekst: &str,
-    ) -> Result<bool, Self::Blad> {
+    fn regex_fullmatch_zrodla(&self, zrodlo: Zrodlo, nazwa: &str, tekst: &str) -> Result<bool, Self::Blad> {
         Python::attach(|py| {
             let modul = zrodlo_modul(py, zrodlo)?;
             let wzor = modul.getattr(nazwa)?;
             let wynik = wzor.call_method1("fullmatch", (tekst,))?;
-            if wynik.is_none() {
-                Ok(false)
-            } else {
-                wynik.is_truthy()
-            }
+            if wynik.is_none() { Ok(false) } else { wynik.is_truthy() }
         })
         .map_err(BladWywolania)
     }
@@ -484,16 +455,9 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn sesja_oddaj(
-        &self,
-        sesja: &Self::Obiekt,
-        tura: &Self::Obiekt,
-        tekst: &str,
-    ) -> Result<(), Self::Blad> {
+    fn sesja_oddaj(&self, sesja: &Self::Obiekt, tura: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            sesja
-                .bind(py)
-                .call_method1("oddaj", (tura.bind(py), tekst))?;
+            sesja.bind(py).call_method1("oddaj", (tura.bind(py), tekst))?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -543,19 +507,10 @@ impl Swiat for PySwiat {
         .map_err(BladWywolania)
     }
 
-    fn uruchom_w_tle_przygotuj(
-        &self,
-        tura: &Self::Obiekt,
-        nazwa: &str,
-        m: &Value,
-    ) -> Result<(), Self::Blad> {
+    fn uruchom_w_tle_przygotuj(&self, tura: &Self::Obiekt, nazwa: &str, m: &Value) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let target = tura.bind(py).getattr("_przygotuj")?;
-            uruchom_watku(
-                py,
-                &target,
-                vec![PyString::new(py, nazwa).into_any(), z_json(py, m)?],
-            )
+            uruchom_watku(py, &target, vec![PyString::new(py, nazwa).into_any(), z_json(py, m)?])
         })
         .map_err(BladWywolania)
     }
@@ -606,9 +561,7 @@ impl Swiat for PySwiat {
                 kwargs.set_item("env", env)?;
             }
             let lista = PyList::new(py, argv)?;
-            let r = subprocess
-                .getattr("run")?
-                .call((lista,), Some(&kwargs))?;
+            let r = subprocess.getattr("run")?.call((lista,), Some(&kwargs))?;
             let kod = r.getattr("returncode")?.extract::<i32>()?;
             let stdout = match r.getattr("stdout")? {
                 v if v.is_none() => String::new(),
@@ -642,9 +595,7 @@ impl Swiat for PySwiat {
             kwargs.set_item("cwd", sciezka_py(py, cwd)?)?;
             kwargs.set_item("env", env)?;
             let lista = PyList::new(py, argv)?;
-            let proc = subprocess
-                .getattr("Popen")?
-                .call((lista,), Some(&kwargs))?;
+            let proc = subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
             Ok(proc.unbind())
         })
         .map_err(BladWywolania)
@@ -655,11 +606,13 @@ impl Swiat for PySwiat {
     }
 
     fn proc_czekaj_terminal(&self, proc: &Self::Obiekt) -> Result<i32, Self::Blad> {
-        Python::attach(|py| loop {
-            match proc.bind(py).call_method0("wait") {
-                Ok(v) => return Ok(v.extract::<i32>()?),
-                Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => continue,
-                Err(e) => return Err(e),
+        Python::attach(|py| {
+            loop {
+                match proc.bind(py).call_method0("wait") {
+                    Ok(v) => return Ok(v.extract::<i32>()?),
+                    Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => continue,
+                    Err(e) => return Err(e),
+                }
             }
         })
         .map_err(BladWywolania)
@@ -676,9 +629,7 @@ impl Swiat for PySwiat {
             kwargs.set_item("stderr", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("start_new_session", true)?;
             let lista = PyList::new(py, argv)?;
-            subprocess
-                .getattr("Popen")?
-                .call((lista,), Some(&kwargs))?;
+            subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -715,9 +666,7 @@ impl Swiat for PySwiat {
             let sys = py.import("sys")?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("file", sys.getattr("stderr")?)?;
-            py.import("builtins")?
-                .getattr("print")?
-                .call((tekst,), Some(&kwargs))?;
+            py.import("builtins")?.getattr("print")?.call((tekst,), Some(&kwargs))?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -758,10 +707,7 @@ impl Swiat for PySwiat {
 
     fn home(&self) -> Result<PathBuf, Self::Blad> {
         Python::attach(|py| {
-            let p = py
-                .import("pathlib")?
-                .getattr("Path")?
-                .call_method0("home")?;
+            let p = py.import("pathlib")?.getattr("Path")?.call_method0("home")?;
             sciezka_z(&p)
         })
         .map_err(BladWywolania)
@@ -771,10 +717,7 @@ impl Swiat for PySwiat {
         Python::attach(|py| {
             let signal = py.import("signal")?;
             let so = py.import("jarvo.sesje_omp")?;
-            signal.call_method1(
-                "signal",
-                (signal.getattr("SIGTERM")?, so.getattr("koniec_uslugi")?),
-            )?;
+            signal.call_method1("signal", (signal.getattr("SIGTERM")?, so.getattr("koniec_uslugi")?))?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -806,19 +749,13 @@ impl Swiat for PySwiat {
             let kwargs = PyDict::new(py);
             kwargs.set_item("wyslij", lambda)?;
             let pidy_list = PyList::new(py, pidy)?;
-            let wynik = straz
-                .getattr("zamknij")?
-                .call((pidy_list,), Some(&kwargs))?;
+            let wynik = straz.getattr("zamknij")?.call((pidy_list,), Some(&kwargs))?;
             Ok(wynik.extract::<Vec<i64>>()?)
         })
         .map_err(BladWywolania)
     }
 
-    fn straz_zamknij_restart(
-        &self,
-        pidy: &[i64],
-        wpisy_pidu: &[(i64, Self::Obiekt)],
-    ) -> Result<Vec<i64>, Self::Blad> {
+    fn straz_zamknij_restart(&self, pidy: &[i64], wpisy_pidu: &[(i64, Self::Obiekt)]) -> Result<Vec<i64>, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let straz = so.getattr("straz_omp")?;
@@ -915,11 +852,7 @@ impl Swiat for PySwiat {
     fn blad_value_error(&self, blad: &Self::Blad) -> Option<String> {
         Python::attach(|py| {
             if blad.0.is_instance_of::<PyValueError>(py) {
-                blad.0
-                    .value(py)
-                    .str()
-                    .ok()
-                    .map(|s| s.to_string_lossy().into_owned())
+                blad.0.value(py).str().ok().map(|s| s.to_string_lossy().into_owned())
             } else {
                 None
             }
@@ -931,9 +864,7 @@ impl Swiat for PySwiat {
             if blad.0.is_instance_of::<PyOSError>(py) {
                 return KategoriaBledu::OSError;
             }
-            let timeout = py
-                .import("subprocess")
-                .and_then(|s| s.getattr("TimeoutExpired"));
+            let timeout = py.import("subprocess").and_then(|s| s.getattr("TimeoutExpired"));
             if let Ok(timeout) = timeout {
                 if let Ok(isinstance) = py.import("builtins").and_then(|b| b.getattr("isinstance")) {
                     if let Ok(wynik) = isinstance.call1((blad.0.value(py), timeout)) {
@@ -972,10 +903,7 @@ impl BlokadyPy {
     }
 }
 
-fn dopiski_py<'py>(
-    py: Python<'py>,
-    dopiski: &[rdzen::Dopisek],
-) -> PyResult<Bound<'py, PyDict>> {
+fn dopiski_py<'py>(py: Python<'py>, dopiski: &[rdzen::Dopisek]) -> PyResult<Bound<'py, PyDict>> {
     let wynik = PyDict::new(py);
     for d in dopiski {
         let mapa = PyDict::new(py);
@@ -996,7 +924,11 @@ fn komenda_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Komenda> {
         let plik = dykt
             .get_item("plik")?
             .ok_or_else(|| PyValueError::new_err("brak pliku komendy"))?;
-        let d = dykt.get_item("d").map(|v| wartosc_py(&v)).transpose()?.unwrap_or(Value::Object(Default::default()));
+        let d = dykt
+            .get_item("d")
+            .map(|v| wartosc_py(&v))
+            .transpose()?
+            .unwrap_or(Value::Object(Default::default()));
         let nazwa = match dykt.get_item("nazwa")? {
             Some(x) if !x.is_none() => tekst_py(&x)?,
             _ => String::new(),
@@ -1085,9 +1017,7 @@ impl TuraPy {
 
     #[pyo3(signature = (kod, bledy, przerwanie=None))]
     fn padl(&self, kod: i32, bledy: &str, przerwanie: Option<&str>) -> PyResult<()> {
-        self.core
-            .padl(&PySwiat, kod, bledy, przerwanie)
-            .map_err(|e| e.0)
+        self.core.padl(&PySwiat, kod, bledy, przerwanie).map_err(|e| e.0)
     }
 
     fn wlacz(&self, nazwa: &str) -> PyResult<()> {
@@ -1129,22 +1059,12 @@ impl TuraPy {
 
     #[getter]
     fn s(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .s
-            .clone_ref(py)
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).s.clone_ref(py)
     }
 
     #[getter]
     fn w(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .w
-            .clone_ref(py)
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).w.clone_ref(py)
     }
 
     #[getter]
@@ -1171,12 +1091,7 @@ impl TuraPy {
 
     #[getter]
     fn silnik(&self) -> String {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .silnik
-            .clone()
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).silnik.clone()
     }
 
     #[getter]
@@ -1418,7 +1333,6 @@ impl TuraPy {
     }
 }
 
-
 fn blokady_z(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<Arc<Mutex<rdzen::Blokady>>> {
     if let Some(o) = obj {
         if let Ok(b) = o.cast::<BlokadyPy>() {
@@ -1462,9 +1376,7 @@ impl SesjaPy {
 
     #[pyo3(signature = (szybko=false, dlaczego="skrzynka kończy pracę"))]
     fn zamknij_proces(&self, szybko: bool, dlaczego: &str) -> PyResult<()> {
-        self.core
-            .zamknij_proces(&PySwiat, szybko, dlaczego)
-            .map_err(|e| e.0)
+        self.core.zamknij_proces(&PySwiat, szybko, dlaczego).map_err(|e| e.0)
     }
 
     fn licz(&self) -> PyResult<()> {
@@ -1486,9 +1398,7 @@ impl SesjaPy {
 
     fn zapisz_licznik(&self, dane: &Bound<'_, PyAny>) -> PyResult<()> {
         let dane = wartosc_py(dane)?;
-        self.core
-            .zapisz_licznik(&PySwiat, &dane)
-            .map_err(|e| e.0)
+        self.core.zapisz_licznik(&PySwiat, &dane).map_err(|e| e.0)
     }
 
     fn komendy_z_plikow(slf: &Bound<'_, Self>) -> PyResult<()> {
@@ -1499,9 +1409,7 @@ impl SesjaPy {
 
     fn komenda_odpowiedz(&self, e: &Bound<'_, PyAny>) -> PyResult<()> {
         let e = wartosc_py(e)?;
-        self.core
-            .komenda_odpowiedz(&PySwiat, &e)
-            .map_err(|e| e.0)
+        self.core.komenda_odpowiedz(&PySwiat, &e).map_err(|e| e.0)
     }
 
     #[pyo3(signature = (k, wynik="", blad=None, kompresja=None))]
@@ -1518,29 +1426,17 @@ impl SesjaPy {
             _ => None,
         };
         self.core
-            .komenda_koniec(
-                &PySwiat,
-                &k,
-                wynik.to_owned(),
-                blad.map(str::to_owned),
-                kompresja,
-            )
+            .komenda_koniec(&PySwiat, &k, wynik.to_owned(), blad.map(str::to_owned), kompresja)
             .map_err(|e| e.0)
     }
 
     #[pyo3(signature = (wszystkie, blokady=None))]
-    fn tura_z(
-        slf: &Bound<'_, Self>,
-        wszystkie: &Bound<'_, PyAny>,
-        blokady: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<()> {
+    fn tura_z(slf: &Bound<'_, Self>, wszystkie: &Bound<'_, PyAny>, blokady: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
         let ja = slf.as_any().unbind();
         let wszystkie = partia_z_py(wszystkie)?;
         let blokady = blokady_z(slf.py(), blokady)?;
         let b = slf.borrow();
-        b.core
-            .tura_z(&PySwiat, &ja, &wszystkie, &blokady)
-            .map_err(|e| e.0)
+        b.core.tura_z(&PySwiat, &ja, &wszystkie, &blokady).map_err(|e| e.0)
     }
 
     fn silnik_tury(&self) -> PyResult<String> {
@@ -1557,8 +1453,8 @@ impl SesjaPy {
     ) -> PyResult<()> {
         let ja = slf.as_any().unbind();
         let partia = partia_z_py(partia)?;
-        let gdzie = gdzie_z_py(Some(gdzie))?
-            .ok_or_else(|| PyTypeError::new_err("gdzie: oczekiwano pary (czat, wątek)"))?;
+        let gdzie =
+            gdzie_z_py(Some(gdzie))?.ok_or_else(|| PyTypeError::new_err("gdzie: oczekiwano pary (czat, wątek)"))?;
         let blokady = blokady_z(slf.py(), blokady)?;
         let b = slf.borrow();
         b.core
@@ -1566,12 +1462,7 @@ impl SesjaPy {
             .map_err(|e| e.0)
     }
 
-    fn po_turze_silnika(
-        &self,
-        t: &Bound<'_, PyAny>,
-        ok: bool,
-        wszystkie: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
+    fn po_turze_silnika(&self, t: &Bound<'_, PyAny>, ok: bool, wszystkie: &Bound<'_, PyAny>) -> PyResult<()> {
         let wszystkie = partia_z_py(wszystkie)?;
         let t = t.clone().unbind();
         self.core
@@ -1590,9 +1481,7 @@ impl SesjaPy {
         let ja = slf.as_any().unbind();
         let t = t.clone().unbind();
         let b = slf.borrow();
-        b.core
-            .straz_limitu(&PySwiat, &ja, &t)
-            .map_err(|e| e.0)
+        b.core.straz_limitu(&PySwiat, &ja, &t).map_err(|e| e.0)
     }
 
     fn wznow_po_ostrzezeniu(&self) -> PyResult<()> {
@@ -1601,22 +1490,13 @@ impl SesjaPy {
 
     #[pyo3(signature = (tekst=None))]
     fn wiadomosc_wznowienia(&self, tekst: Option<&str>) -> PyResult<()> {
-        self.core
-            .wiadomosc_wznowienia(&PySwiat, tekst)
-            .map_err(|e| e.0)
+        self.core.wiadomosc_wznowienia(&PySwiat, tekst).map_err(|e| e.0)
     }
 
-    fn na_limicie(
-        &self,
-        t: &Bound<'_, PyAny>,
-        wszystkie: &Bound<'_, PyAny>,
-        sekundy: i64,
-    ) -> PyResult<()> {
+    fn na_limicie(&self, t: &Bound<'_, PyAny>, wszystkie: &Bound<'_, PyAny>, sekundy: i64) -> PyResult<()> {
         let wszystkie = partia_z_py(wszystkie)?;
         let t = t.clone().unbind();
-        self.core
-            .na_limicie(&PySwiat, &t, &wszystkie, sekundy)
-            .map_err(|e| e.0)
+        self.core.na_limicie(&PySwiat, &t, &wszystkie, sekundy).map_err(|e| e.0)
     }
 
     fn _model_z_licznika(&self) -> PyResult<String> {
@@ -1632,18 +1512,11 @@ impl SesjaPy {
         self.core.oddaj(&PySwiat, &t, tekst).map_err(|e| e.0)
     }
 
-    fn po_turze(
-        slf: &Bound<'_, Self>,
-        t: &Bound<'_, PyAny>,
-        ok: bool,
-        sekundy: i64,
-    ) -> PyResult<()> {
+    fn po_turze(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>, ok: bool, sekundy: i64) -> PyResult<()> {
         let ja = slf.as_any().unbind();
         let t = t.clone().unbind();
         let b = slf.borrow();
-        b.core
-            .po_turze(&PySwiat, &ja, &t, ok, sekundy)
-            .map_err(|e| e.0)
+        b.core.po_turze(&PySwiat, &ja, &t, ok, sekundy).map_err(|e| e.0)
     }
 
     fn zwolnij(&self) -> PyResult<bool> {
@@ -1703,12 +1576,7 @@ impl SesjaPy {
 
     #[getter]
     fn model(&self) -> String {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .model
-            .clone()
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).model.clone()
     }
 
     #[setter]
@@ -1763,11 +1631,7 @@ impl SesjaPy {
 
     #[getter]
     fn bezczynna_s(&self) -> f64 {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .bezczynna_s
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).bezczynna_s
     }
 
     #[setter]
@@ -1777,11 +1641,7 @@ impl SesjaPy {
 
     #[getter]
     fn _limit_spr(&self) -> f64 {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .limit_spr
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).limit_spr
     }
 
     #[setter]
@@ -1791,11 +1651,7 @@ impl SesjaPy {
 
     #[getter]
     fn _ostrzezono(&self) -> Option<f64> {
-        self.core
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .ostrzezono
+        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).ostrzezono
     }
 
     #[setter]
@@ -1866,9 +1722,7 @@ impl RpcPy {
     }
 
     fn sygnal(&self, sig: i32, kto: &str, dlaczego: &str) -> PyResult<()> {
-        self.core
-            .sygnal(&PySwiat, sig, kto, dlaczego)
-            .map_err(|e| e.0)
+        self.core.sygnal(&PySwiat, sig, kto, dlaczego).map_err(|e| e.0)
     }
 
     fn kod(&self, py: Python<'_>) -> PyResult<i32> {
@@ -2032,12 +1886,7 @@ fn _pamiec_uzycia<'py>(py: Python<'py>, w: &Bound<'py, PyAny>) -> PyResult<Bound
 
 #[pyfunction]
 #[pyo3(signature = (w, z, teraz, wymus=false))]
-fn _odswiez_w_tle(
-    w: &Bound<'_, PyAny>,
-    z: &Bound<'_, PyAny>,
-    teraz: f64,
-    wymus: bool,
-) -> PyResult<()> {
+fn _odswiez_w_tle(w: &Bound<'_, PyAny>, z: &Bound<'_, PyAny>, teraz: f64, wymus: bool) -> PyResult<()> {
     let w = w_obj(w);
     let z = wartosc_py(z)?;
     rdzen::odswiez_w_tle(&PySwiat, &w, &z, teraz, wymus).map_err(|e| e.0)
@@ -2080,10 +1929,7 @@ fn okna_modelu<'py>(
         let mapa = serde_json::Map::from_iter([
             ("etykieta".to_owned(), Value::String(o.etykieta.clone())),
             ("procent".to_owned(), Value::from(o.procent)),
-            (
-                "reset".to_owned(),
-                o.reset.map(Value::from).unwrap_or(Value::Null),
-            ),
+            ("reset".to_owned(), o.reset.map(Value::from).unwrap_or(Value::Null)),
         ]);
         elems.push(z_json(py, &Value::Object(mapa))?);
     }
@@ -2116,11 +1962,7 @@ fn linia_modelu(
 }
 
 #[pyfunction]
-fn _modul_hq<'py>(
-    py: Python<'py>,
-    nazwa: &str,
-    plik: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _modul_hq<'py>(py: Python<'py>, nazwa: &str, plik: &str) -> PyResult<Bound<'py, PyAny>> {
     modul_hq_py(py, nazwa, plik, &repo_root_py(py)?)
 }
 
@@ -2146,11 +1988,7 @@ fn polecenie<'py>(
 }
 
 #[pyfunction]
-fn cel<'py>(
-    py: Python<'py>,
-    w: &Bound<'py, PyAny>,
-    m: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn cel<'py>(py: Python<'py>, w: &Bound<'py, PyAny>, m: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let w = w_obj(w);
     let m = wartosc_py(m)?;
     let (a, b) = rdzen::cel(&PySwiat, &w, &m).map_err(|e| e.0)?;
@@ -2158,11 +1996,7 @@ fn cel<'py>(
 }
 
 #[pyfunction]
-fn _zajmij_wiadomosc(
-    py: Python<'_>,
-    p: &Bound<'_, PyAny>,
-    blokady: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _zajmij_wiadomosc(py: Python<'_>, p: &Bound<'_, PyAny>, blokady: &Bound<'_, PyAny>) -> PyResult<bool> {
     let p = sciezka_z(p)?;
     let arc = blokady_z(py, Some(blokady))?;
     rdzen::zajmij_wiadomosc_pub(&PySwiat, &p, &arc).map_err(|e| e.0)
@@ -2209,10 +2043,7 @@ fn _dokoncz_stop(w: &Bound<'_, PyAny>) -> PyResult<()> {
 }
 
 #[pyfunction]
-fn odzyskaj_polkniete(
-    w: &Bound<'_, PyAny>,
-    nazwy: &Bound<'_, PyAny>,
-) -> PyResult<Vec<String>> {
+fn odzyskaj_polkniete(w: &Bound<'_, PyAny>, nazwy: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let w = w_obj(w);
     let nazwy = lista_str(nazwy)?;
     rdzen::odzyskaj_polkniete(&PySwiat, &w, nazwy).map_err(|e| e.0)
@@ -2274,26 +2105,14 @@ fn prompt<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let w = w_obj(w);
     let partia = partia_z_py(partia)?;
-    let (tekst, obrazy) = rdzen::prompt(
-        &PySwiat,
-        &w,
-        &partia,
-        model,
-        myslenie,
-        fast,
-        linia_silnika,
-    )
-    .map_err(|e| e.0)?;
+    let (tekst, obrazy) =
+        rdzen::prompt(&PySwiat, &w, &partia, model, myslenie, fast, linia_silnika).map_err(|e| e.0)?;
     let lista = PyList::new(py, obrazy)?;
     Ok(PyTuple::new(py, [PyString::new(py, &tekst).into_any(), lista.into_any()])?.into_any())
 }
 
 #[pyfunction]
-fn dopisek<'py>(
-    py: Python<'py>,
-    w: &Bound<'py, PyAny>,
-    m: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn dopisek<'py>(py: Python<'py>, w: &Bound<'py, PyAny>, m: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let w = w_obj(w);
     let m = wartosc_py(m)?;
     let (tekst, obrazy) = rdzen::dopisek(&PySwiat, &w, &m).map_err(|e| e.0)?;
@@ -2305,10 +2124,7 @@ fn dopisek<'py>(
 fn obrazy_rpc<'py>(py: Python<'py>, sciezki: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let sciezki = lista_str(sciezki)?;
     let wynik = rdzen::obrazy_rpc(&PySwiat, &sciezki).map_err(|e| e.0)?;
-    let elems = wynik
-        .iter()
-        .map(|v| z_json(py, v))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elems = wynik.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elems)
 }
 
@@ -2388,12 +2204,7 @@ fn _jest(py: Python<'_>, program: &str) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (w, *, sieroty=false, wypisz=false))]
-fn straz<'py>(
-    py: Python<'py>,
-    w: &Bound<'py, PyAny>,
-    sieroty: bool,
-    wypisz: bool,
-) -> PyResult<Bound<'py, PyAny>> {
+fn straz<'py>(py: Python<'py>, w: &Bound<'py, PyAny>, sieroty: bool, wypisz: bool) -> PyResult<Bound<'py, PyAny>> {
     let w = w_obj(w);
     let v = rdzen::straz(&PySwiat, &w, sieroty, wypisz).map_err(|e| e.0)?;
     z_json(py, &v)
@@ -2479,11 +2290,7 @@ fn terminal(
 }
 
 #[pyfunction]
-fn wpis<'py>(
-    py: Python<'py>,
-    u: &Bound<'py, PyAny>,
-    klucz: &str,
-) -> PyResult<Bound<'py, PyAny>> {
+fn wpis<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     match rdzen::wpis(&PySwiat, &u, klucz).map_err(|e| e.0)? {
         Some(w) => Ok(w.into_bound(py)),
@@ -2497,10 +2304,7 @@ fn koniec_uslugi(_sygnal: &Bound<'_, PyAny>, _ramka: &Bound<'_, PyAny>) -> PyRes
 }
 
 #[pyfunction]
-fn wiadomosci_terminalu<'py>(
-    py: Python<'py>,
-    teksty: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn wiadomosci_terminalu<'py>(py: Python<'py>, teksty: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let lista = lista_wartosci(teksty)?;
     let v = rdzen::wiadomosci_terminalu(&PySwiat, &lista).map_err(|e| e.0)?;
     z_json(py, &v)
@@ -2713,9 +2517,7 @@ class Sesja:
 fn dodaj_klasy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let builtins = py.import("builtins")?;
-    builtins
-        .getattr("exec")?
-        .call1((ZRODLO_KLAS, m.dict()))?;
+    builtins.getattr("exec")?.call1((ZRODLO_KLAS, m.dict()))?;
     Ok(())
 }
 
@@ -2779,7 +2581,10 @@ fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
     kw.set_item("nargs", "?")?;
     kw.set_item(
         "choices",
-        PyTuple::new(py, ["stan", "terminal", "skrzynka", "wiedza", "straz", "napraw", "silnik"])?,
+        PyTuple::new(
+            py,
+            ["stan", "terminal", "skrzynka", "wiedza", "straz", "napraw", "silnik"],
+        )?,
     )?;
     kw.set_item("help", "domyślnie stan")?;
     s.call_method("add_argument", ("akcja",), Some(&kw))?;

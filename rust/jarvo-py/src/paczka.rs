@@ -149,12 +149,7 @@ impl Sasiad for PySasiad {
         .map_err(BladWywolania)
     }
 
-    fn szczegoly(
-        &self,
-        plik: &std::path::Path,
-        wpis: &str,
-        id: &str,
-    ) -> Result<Option<serde_json::Value>, Self::Blad> {
+    fn szczegoly(&self, plik: &std::path::Path, wpis: &str, id: &str) -> Result<Option<serde_json::Value>, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let czytnik = so.getattr("czytnik")?;
@@ -250,11 +245,7 @@ fn tekst_wpisu(w: &Bound<'_, PyAny>, maks: Option<i64>) -> PyResult<String> {
 /// ostatnie teksty asystenta i otwarte [[czeka-na-tak]].
 #[pyfunction]
 #[pyo3(signature = (wpisy, budzet=rdzen::BUDZET_HISTORII, wpis_maks=rdzen::WPIS_MAKS))]
-fn historia(
-    wpisy: &Bound<'_, PyAny>,
-    budzet: i64,
-    wpis_maks: i64,
-) -> PyResult<String> {
+fn historia(wpisy: &Bound<'_, PyAny>, budzet: i64, wpis_maks: i64) -> PyResult<String> {
     let lista = lista_wartosci(wpisy)?;
     Ok(rdzen::historia(&lista, budzet, wpis_maks))
 }

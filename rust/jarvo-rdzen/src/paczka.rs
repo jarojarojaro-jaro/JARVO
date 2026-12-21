@@ -4,7 +4,7 @@
 //! interfejs zwrotny `Sasiad`.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -311,11 +311,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
         return None;
     }
     let dni = dni_od_epoki(rok, miesiac, dzien);
-    let sek = dni as f64 * 86_400.0
-        + godzina as f64 * 3600.0
-        + minuta as f64 * 60.0
-        + sekunda as f64
-        - offset as f64
+    let sek = dni as f64 * 86_400.0 + godzina as f64 * 3600.0 + minuta as f64 * 60.0 + sekunda as f64 - offset as f64
         + mikrosekundy as f64 / 1_000_000.0;
     Some((sek, strefa))
 }
@@ -546,10 +542,7 @@ pub fn zasady_kontekstu(cwd: &Path, dom: Option<&Path>) -> Result<String, Blad> 
     };
     let mut teksty: Vec<String> = Vec::new();
     let mut widziane: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-    for sciezka in [
-        dom.join(".omp").join("agent").join("AGENTS.md"),
-        cwd.join("AGENTS.md"),
-    ] {
+    for sciezka in [dom.join(".omp").join("agent").join("AGENTS.md"), cwd.join("AGENTS.md")] {
         let prawdziwa = match system::realpath(sciezka.as_os_str()) {
             Ok(p) => p,
             Err(_) => continue,
@@ -578,7 +571,7 @@ pub fn pelne_streszczenie(plik: Option<&Path>) -> String {
         return String::new();
     };
     let wzor = b"{\"type\":\"compaction\"";
-    let Some(mut i) = dane.windows(wzor.len()).rposition(|okno| okno == wzor) else {
+    let Some(i) = dane.windows(wzor.len()).rposition(|okno| okno == wzor) else {
         return String::new();
     };
     if i > 0 && dane[i - 1] != b'\n' {
@@ -613,9 +606,11 @@ pub fn przejecie<W: Sasiad>(swiat: &W, w: &W::Obiekt, budzet: i64) -> Result<Str
         .unwrap_or_default();
     let mut streszczenie = pelne_streszczenie(plik.as_deref());
     if streszczenie.is_empty() {
-        if let Some(x) = wpisy.iter().rev().find(|x| {
-            pobierz(Some(x), "typ").and_then(Value::as_str) == Some("streszczenie")
-        }) {
+        if let Some(x) = wpisy
+            .iter()
+            .rev()
+            .find(|x| pobierz(Some(x), "typ").and_then(Value::as_str) == Some("streszczenie"))
+        {
             streszczenie = str_or(pobierz(Some(x), "tekst"), "");
         }
     }
@@ -747,10 +742,7 @@ pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
         };
         let czas = czas_lokalny(pobierz(Some(p), "czas"));
         let wynik = str_or(pobierz(Some(p), "wynik"), "");
-        let glowa = format!(
-            "Tura silnika {silnik}{model_txt}, {czas}{}:",
-            koniec_tury(&wynik)
-        );
+        let glowa = format!("Tura silnika {silnik}{model_txt}, {czas}{}:", koniec_tury(&wynik));
         let tresc: Vec<String> = wpisy
             .iter()
             .map(|x| tekst_wpisu(Some(x), None))
@@ -866,8 +858,7 @@ pub fn zapisz_ture(
         let klucze: Vec<Value> = wiadomosci
             .iter()
             .filter(|m| {
-                pobierz(Some(m), "zrodlo").and_then(Value::as_str) == Some("panel")
-                    && prawda(pobierz(Some(m), "klucz"))
+                pobierz(Some(m), "zrodlo").and_then(Value::as_str) == Some("panel") && prawda(pobierz(Some(m), "klucz"))
             })
             .filter_map(|m| pobierz(Some(m), "klucz").map(|v| Value::String(tekst_pythona(v))))
             .collect();
@@ -893,18 +884,12 @@ pub fn zapisz_ture(
         };
         if pobierz(Some(&z), "typ").and_then(Value::as_str) == Some("narzedzie") {
             let mut k = Map::new();
-            k.insert(
-                "nazwa".into(),
-                Value::String(str_or(pobierz(Some(&z), "nazwa"), "")),
-            );
+            k.insert("nazwa".into(), Value::String(str_or(pobierz(Some(&z), "nazwa"), "")));
             k.insert(
                 "intencja".into(),
                 Value::String(str_or(pobierz(Some(&z), "intencja"), "")),
             );
-            k.insert(
-                "id".into(),
-                Value::String(str_or(pobierz(Some(&z), "id"), "")),
-            );
+            k.insert("id".into(), Value::String(str_or(pobierz(Some(&z), "id"), "")));
             k.insert("wpis".into(), Value::String(format!("x:{tura}")));
             kroki.push(Value::Object(k));
         }
@@ -930,10 +915,7 @@ pub fn zapisz_ture(
             "tekst".into(),
             Value::String(strip_py(&odpowiedz.replace(ZNACZNIK_TAK, "")).to_owned()),
         );
-        w.insert(
-            "czeka_na_tak".into(),
-            Value::Bool(odpowiedz.contains(ZNACZNIK_TAK)),
-        );
+        w.insert("czeka_na_tak".into(), Value::Bool(odpowiedz.contains(ZNACZNIK_TAK)));
         wpisy.push(w);
     }
     let mut plik_out = OpenOptions::new()
@@ -969,8 +951,10 @@ mod testy {
     fn wpisy_testowe() -> (Vec<Value>, String) {
         let mut wpisy = Vec::new();
         for i in 0..200 {
-            wpisy.push(json!({"typ": "uzytkownik", "zrodlo": "panel", "tekst": format!("pytanie {i} {}", "x".repeat(300)),
-                              "czas": "2026-12-10T10:00:00"}));
+            wpisy.push(
+                json!({"typ": "uzytkownik", "zrodlo": "panel", "tekst": format!("pytanie {i} {}", "x".repeat(300)),
+                              "czas": "2026-12-10T10:00:00"}),
+            );
             wpisy.push(json!({"typ": "kroki", "kroki": [{"nazwa": "bash", "intencja": format!("krok {i}"), "id": "c", "wpis": "w"}]}));
             wpisy.push(json!({"typ": "asystent", "tekst": format!("odpowiedź {i}"), "czeka_na_tak": false}));
         }
@@ -986,7 +970,10 @@ mod testy {
         assert!(u.starts_with("aaa") && u.contains("wycięto"));
         assert!(utnij(&"ż".repeat(200), 60).contains("wycięto"));
         let w = json!({"typ": "uzytkownik", "zrodlo": "panel", "tekst": "hej", "czas": "2026-12-10T10:00:00.123"});
-        assert_eq!(tekst_wpisu(Some(&w), None), "Właściciel (panel, 2026-12-10T10:00):\nhej");
+        assert_eq!(
+            tekst_wpisu(Some(&w), None),
+            "Właściciel (panel, 2026-12-10T10:00):\nhej"
+        );
         let w = json!({"typ": "asystent", "silnik": "grok", "oddane": true, "tekst": "ok", "czeka_na_tak": true});
         assert_eq!(
             tekst_wpisu(Some(&w), None),
@@ -996,7 +983,12 @@ mod testy {
         assert_eq!(tekst_wpisu(Some(&w), None), "→ bash: ls\n→ read:");
         assert_eq!(tekst_wpisu(None, None), "");
         assert_eq!(tekst_wpisu(Some(&json!({"typ": "inne"})), None), "");
-        assert_eq!(tekst_wpisu(Some(&json!({"typ": "uzytkownik", "tekst": "abcdef"})), Some(10)).chars().count(), 10);
+        assert_eq!(
+            tekst_wpisu(Some(&json!({"typ": "uzytkownik", "tekst": "abcdef"})), Some(10))
+                .chars()
+                .count(),
+            10
+        );
     }
 
     #[test]
@@ -1017,10 +1009,17 @@ mod testy {
             &[("bash: ls".into(), "plik.txt".into())],
             5000,
         );
-        let kolejnosc: Vec<usize> = ["Przejmujesz rozmowę", "ZASADA", "STAN", "STRESZCZENIE", "OSTATNIE", "plik.txt"]
-            .iter()
-            .map(|x| p.find(x).unwrap())
-            .collect();
+        let kolejnosc: Vec<usize> = [
+            "Przejmujesz rozmowę",
+            "ZASADA",
+            "STAN",
+            "STRESZCZENIE",
+            "OSTATNIE",
+            "plik.txt",
+        ]
+        .iter()
+        .map(|x| p.find(x).unwrap())
+        .collect();
         let mut posort = kolejnosc.clone();
         posort.sort();
         assert_eq!(kolejnosc, posort);

@@ -222,11 +222,7 @@ pub trait Swiat: Clone + Send + Sync + 'static {
         pidy: &[i64],
         powody: &[(i64, String)],
     ) -> Result<Vec<i64>, Self::Blad>;
-    fn straz_zamknij_restart(
-        &self,
-        pidy: &[i64],
-        wpisy_pidu: &[(i64, Self::Obiekt)],
-    ) -> Result<Vec<i64>, Self::Blad>;
+    fn straz_zamknij_restart(&self, pidy: &[i64], wpisy_pidu: &[(i64, Self::Obiekt)]) -> Result<Vec<i64>, Self::Blad>;
     fn teraz(&self) -> f64;
     fn monotonic(&self) -> f64;
     fn spanie(&self, czas: f64) -> Result<(), Self::Blad>;
@@ -438,9 +434,7 @@ fn contains_word(s: &str, word: &str) -> bool {
 }
 
 fn limit_re(s: &str) -> bool {
-    s.contains("rate_limit_error")
-        || s.contains("usage limit")
-        || contains_word(s, "429")
+    s.contains("rate_limit_error") || s.contains("usage limit") || contains_word(s, "429")
 }
 
 fn ponow_re(s: &str) -> Option<i64> {
@@ -502,11 +496,7 @@ fn krotki_model_core(model: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c.is_ascii_digit()
-            && i + 2 < chars.len()
-            && chars[i + 1] == '-'
-            && chars[i + 2].is_ascii_digit()
-        {
+        if c.is_ascii_digit() && i + 2 < chars.len() && chars[i + 1] == '-' && chars[i + 2].is_ascii_digit() {
             krok.push(c);
             krok.push('.');
             i += 2;
@@ -558,7 +548,7 @@ fn dostawca_modelu_core(model: &str) -> String {
 }
 
 fn model_tury_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
-    let arg = argumenty_tury(s, w)?;
+    let arg = rdzen_argumenty_tury(s, w)?;
     let mut i = 0;
     while i < arg.len() {
         if arg[i] == "--model" && i + 1 < arg.len() {
@@ -578,10 +568,7 @@ fn cel_core<W: Swiat>(s: &W, w: &W::Obiekt, m: &Value) -> Result<(String, String
     if !czat.is_empty() && !watek.is_empty() {
         return Ok((czat, watek));
     }
-    Ok((
-        str_or(get(m, "chat_id"), ""),
-        str_or(get(m, "watek"), ""),
-    ))
+    Ok((str_or(get(m, "chat_id"), ""), str_or(get(m, "watek"), "")))
 }
 
 fn attr_value<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Value, W::Blad> {
@@ -806,12 +793,7 @@ fn rdzen_czytaj_stan<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
 }
 
 fn rdzen_zapisz_atomowo<W: Swiat>(s: &W, plik: &Path, dane: Value) -> Result<(), W::Blad> {
-    call_rdzen(
-        s,
-        "zapisz_atomowo",
-        vec![arg_p(plik), arg_v(dane)],
-        None,
-    )?;
+    call_rdzen(s, "zapisz_atomowo", vec![arg_p(plik), arg_v(dane)], None)?;
     Ok(())
 }
 
@@ -820,21 +802,12 @@ fn rdzen_czekajace<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<PathBuf>, W::Bl
 }
 
 fn rdzen_komendy_czekajace<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<PathBuf>, W::Blad> {
-    Ok(vec_paths(&call_rdzen(
-        s,
-        "komendy_czekajace",
-        vec![arg_o(w)],
-        None,
-    )?))
+    Ok(vec_paths(&call_rdzen(s, "komendy_czekajace", vec![arg_o(w)], None)?))
 }
 
 fn rdzen_plik_sesji<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Option<PathBuf>, W::Blad> {
     let v = call_rdzen(s, "plik_sesji", vec![arg_o(w)], None)?;
-    if v.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some(val_path(&v)))
-    }
+    if v.is_null() { Ok(None) } else { Ok(Some(val_path(&v))) }
 }
 
 fn rdzen_obce_tury<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<Value>, W::Blad> {
@@ -846,12 +819,7 @@ fn rdzen_obce_tury<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<Value>, W::Blad
 }
 
 fn rdzen_argumenty_tury<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<String>, W::Blad> {
-    Ok(vec_strings(&call_rdzen(
-        s,
-        "argumenty_tury",
-        vec![arg_o(w)],
-        None,
-    )?))
+    Ok(vec_strings(&call_rdzen(s, "argumenty_tury", vec![arg_o(w)], None)?))
 }
 
 fn rdzen_env_sekretow<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<(String, String)>, W::Blad> {
@@ -961,12 +929,7 @@ fn rdzen_sygnal_konca<W: Swiat>(s: &W, kod: i32) -> Result<Option<String>, W::Bl
     }
 }
 
-fn rdzen_nadawca_sygnalu<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    pid: Value,
-    od: f64,
-) -> Result<Option<String>, W::Blad> {
+fn rdzen_nadawca_sygnalu<W: Swiat>(s: &W, w: &W::Obiekt, pid: Value, od: f64) -> Result<Option<String>, W::Blad> {
     let v = call_rdzen(
         s,
         "nadawca_sygnalu",
@@ -981,12 +944,7 @@ fn rdzen_nadawca_sygnalu<W: Swiat>(
 }
 
 fn rdzen_zyje<W: Swiat>(s: &W, pid: i64) -> Result<bool, W::Blad> {
-    Ok(prawdziwa(&call_rdzen(
-        s,
-        "zyje",
-        vec![arg_v(Value::from(pid))],
-        None,
-    )?))
+    Ok(prawdziwa(&call_rdzen(s, "zyje", vec![arg_v(Value::from(pid))], None)?))
 }
 
 fn rdzen_proces_tury<W: Swiat>(s: &W, w: &W::Obiekt, pid: i64, silnik: &str) -> Result<bool, W::Blad> {
@@ -1000,20 +958,11 @@ fn rdzen_proces_tury<W: Swiat>(s: &W, w: &W::Obiekt, pid: i64, silnik: &str) -> 
 
 fn rdzen_dzierzawa<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Option<bool>, W::Blad> {
     let v = call_rdzen(s, "dzierzawa", vec![arg_o(w)], None)?;
-    if v.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some(prawdziwa(&v)))
-    }
+    if v.is_null() { Ok(None) } else { Ok(Some(prawdziwa(&v))) }
 }
 
 fn rdzen_blokada_zajeta<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<bool, W::Blad> {
-    Ok(prawdziwa(&call_rdzen(
-        s,
-        "blokada_zajeta",
-        vec![arg_o(w)],
-        None,
-    )?))
+    Ok(prawdziwa(&call_rdzen(s, "blokada_zajeta", vec![arg_o(w)], None)?))
 }
 
 fn rdzen_proces_skrzynki<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
@@ -1021,21 +970,11 @@ fn rdzen_proces_skrzynki<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Bla
 }
 
 fn rdzen_terminal_w_tle<W: Swiat>(s: &W, pid: Value) -> Result<bool, W::Blad> {
-    Ok(prawdziwa(&call_rdzen(
-        s,
-        "terminal_w_tle",
-        vec![arg_v(pid)],
-        None,
-    )?))
+    Ok(prawdziwa(&call_rdzen(s, "terminal_w_tle", vec![arg_v(pid)], None)?))
 }
 
 fn rdzen_ostatni_ruch_s<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<f64, W::Blad> {
-    Ok(val_f64(&call_rdzen(
-        s,
-        "ostatni_ruch_s",
-        vec![arg_o(w)],
-        None,
-    )?))
+    Ok(val_f64(&call_rdzen(s, "ostatni_ruch_s", vec![arg_o(w)], None)?))
 }
 
 fn rdzen_w_tle_s<W: Swiat>(s: &W) -> f64 {
@@ -1046,12 +985,7 @@ fn rdzen_w_tle_s<W: Swiat>(s: &W) -> f64 {
 }
 
 fn czytnik_tekst_oddania<W: Swiat>(s: &W, nazwa: &str, args: &Value) -> Result<Option<String>, W::Blad> {
-    let v = call_czytnik(
-        s,
-        "tekst_oddania",
-        vec![arg_s(nazwa), arg_v(args.clone())],
-        None,
-    )?;
+    let v = call_czytnik(s, "tekst_oddania", vec![arg_s(nazwa), arg_v(args.clone())], None)?;
     if v.is_null() || !prawdziwa(&v) {
         Ok(None)
     } else {
@@ -1059,12 +993,7 @@ fn czytnik_tekst_oddania<W: Swiat>(s: &W, nazwa: &str, args: &Value) -> Result<O
     }
 }
 
-fn czytnik_opis_kroku<W: Swiat>(
-    s: &W,
-    nazwa: &str,
-    args: &Value,
-    intent: &str,
-) -> Result<String, W::Blad> {
+fn czytnik_opis_kroku<W: Swiat>(s: &W, nazwa: &str, args: &Value, intent: &str) -> Result<String, W::Blad> {
     let v = call_czytnik(
         s,
         "opis_kroku",
@@ -1074,32 +1003,17 @@ fn czytnik_opis_kroku<W: Swiat>(
     Ok(tekst_pythona(&v))
 }
 
-fn czytnik_argumenty_urzadzenia<W: Swiat>(
-    s: &W,
-    nazwa: &str,
-    args: &Value,
-) -> Result<Value, W::Blad> {
-    call_czytnik(
-        s,
-        "argumenty_urzadzenia",
-        vec![arg_s(nazwa), arg_v(args.clone())],
-        None,
-    )
+fn czytnik_argumenty_urzadzenia<W: Swiat>(s: &W, nazwa: &str, args: &Value) -> Result<Value, W::Blad> {
+    call_czytnik(s, "argumenty_urzadzenia", vec![arg_s(nazwa), arg_v(args.clone())], None)
 }
 
-fn czytnik_bez_powtorki<W: Swiat>(
-    s: &W,
-    tekst: &str,
-    oddane: &[String],
-) -> Result<String, W::Blad> {
+fn czytnik_bez_powtorki<W: Swiat>(s: &W, tekst: &str, oddane: &[String]) -> Result<String, W::Blad> {
     let v = call_czytnik(
         s,
         "bez_powtorki",
         vec![
             arg_s(tekst),
-            arg_v(Value::Array(
-                oddane.iter().map(|x| Value::String(x.clone())).collect(),
-            )),
+            arg_v(Value::Array(oddane.iter().map(|x| Value::String(x.clone())).collect())),
         ],
         None,
     )?;
@@ -1121,11 +1035,7 @@ fn ochrona_utajnij<W: Swiat>(s: &W, tekst: &str) -> Result<String, W::Blad> {
 
 fn limity_procent<W: Swiat>(s: &W, amount: &Value) -> Result<Option<f64>, W::Blad> {
     let v = call_limity(s, "_procent", vec![arg_v(amount.clone())])?;
-    if v.is_null() {
-        Ok(None)
-    } else {
-        Ok(Some(val_f64(&v)))
-    }
+    if v.is_null() { Ok(None) } else { Ok(Some(val_f64(&v))) }
 }
 
 fn limity_okna<W: Swiat>(s: &W) -> Result<Vec<String>, W::Blad> {
@@ -1160,9 +1070,7 @@ fn mozg_przypomnienie<W: Swiat>(
         vec![
             arg_o(cfg),
             arg_v(wiadomosci.clone()),
-            arg_v(Value::Array(
-                linki.iter().map(|x| Value::String(x.clone())).collect(),
-            )),
+            arg_v(Value::Array(linki.iter().map(|x| Value::String(x.clone())).collect())),
         ],
         Some(kwargs),
     )?;
@@ -1185,12 +1093,7 @@ fn mozg_przypomnienie_zapisz<W: Swiat>(
     Ok(tekst_pythona(&v))
 }
 
-fn mozg_po_turze<W: Swiat>(
-    s: &W,
-    cfg: &W::Obiekt,
-    wiadomosci: &Value,
-    odpowiedz: &str,
-) -> Result<Value, W::Blad> {
+fn mozg_po_turze<W: Swiat>(s: &W, cfg: &W::Obiekt, wiadomosci: &Value, odpowiedz: &str) -> Result<Value, W::Blad> {
     call_mozg(
         s,
         "po_turze",
@@ -1242,19 +1145,11 @@ fn straz_stat<W: Swiat>(s: &W, pid: i64) -> Result<Value, W::Blad> {
 }
 
 fn paczka_powrot<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
-    Ok(tekst_pythona(&call_paczka(
-        s,
-        "powrot",
-        vec![arg_o(w)],
-    )?))
+    Ok(tekst_pythona(&call_paczka(s, "powrot", vec![arg_o(w)])?))
 }
 
 fn paczka_przejecie<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
-    Ok(tekst_pythona(&call_paczka(
-        s,
-        "przejecie",
-        vec![arg_o(w)],
-    )?))
+    Ok(tekst_pythona(&call_paczka(s, "przejecie", vec![arg_o(w)])?))
 }
 
 fn obiekty_attr<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Option<W::Obiekt>, W::Blad> {
@@ -1319,13 +1214,7 @@ fn pobierz_linki_core<W: Swiat>(s: &W, w: &W::Obiekt, tekst: &str) -> Result<Str
     }
 }
 
-fn przenies_core<W: Swiat>(
-    s: &W,
-    p: &Path,
-    m: &Value,
-    cel_kat: &Path,
-    dodatki: Value,
-) -> Result<(), W::Blad> {
+fn przenies_core<W: Swiat>(s: &W, p: &Path, m: &Value, cel_kat: &Path, dodatki: Value) -> Result<(), W::Blad> {
     let mut nowy = Map::new();
     if let Value::Object(mapa) = m {
         for (k, v) in mapa {
@@ -1451,10 +1340,7 @@ fn dokoncz_stop_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
         let nazwa = Value::String(file_name_str(&p));
         let klucz = get(&m, "klucz").cloned().unwrap_or(Value::Null);
         let wlaczony = get(&m, "wlaczony").cloned().unwrap_or(Value::Null);
-        if value_in_array(&nazwa, pliki)
-            || value_in_array(&klucz, klucze)
-            || tekst_pythona(&wlaczony) == ident
-        {
+        if value_in_array(&nazwa, pliki) || value_in_array(&klucz, klucze) || tekst_pythona(&wlaczony) == ident {
             let mut bez = Map::new();
             if let Value::Object(mapa) = m {
                 for (k, v) in mapa {
@@ -1488,11 +1374,7 @@ impl OptionExt for Option<&Value> {
     }
 }
 
-fn odzyskaj_polkniete_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    nazwy: Vec<String>,
-) -> Result<Vec<String>, W::Blad> {
+fn odzyskaj_polkniete_core<W: Swiat>(s: &W, w: &W::Obiekt, nazwy: Vec<String>) -> Result<Vec<String>, W::Blad> {
     let mut posortowane = nazwy;
     posortowane.sort();
     let zrobione = w_zrobione(s, w)?;
@@ -1528,9 +1410,7 @@ fn odzyskaj_polkniete_core<W: Swiat>(
         log(
             s,
             w,
-            &format!(
-                "wiadomość {nazwa} przeniesiona w turze do zrobione/ bez odpowiedzi: wraca do nowe/"
-            ),
+            &format!("wiadomość {nazwa} przeniesiona w turze do zrobione/ bez odpowiedzi: wraca do nowe/"),
         )?;
     }
     Ok(wrocily)
@@ -1575,12 +1455,7 @@ fn tozsamosc_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     }
 }
 
-fn po_turze_mozg_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    wiadomosci: &Value,
-    odpowiedz: &str,
-) -> Result<Value, W::Blad> {
+fn po_turze_mozg_core<W: Swiat>(s: &W, w: &W::Obiekt, wiadomosci: &Value, odpowiedz: &str) -> Result<Value, W::Blad> {
     if !w_wiedza(s, w)? {
         return Ok(empty_obj());
     }
@@ -1589,7 +1464,10 @@ fn po_turze_mozg_core<W: Swiat>(
             return Ok(empty_obj());
         };
         let r = mozg_po_turze(s, &cfg, wiadomosci, odpowiedz)?;
-        let linki = get(&r, "linki").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+        let linki = get(&r, "linki")
+            .filter(|v| prawdziwa(v))
+            .cloned()
+            .unwrap_or(empty_obj());
         let wartosci = match &linki {
             Value::Object(m) => m.values().any(prawdziwa),
             _ => false,
@@ -1601,9 +1479,7 @@ fn po_turze_mozg_core<W: Swiat>(
             log(
                 s,
                 w,
-                &format!(
-                    "wiedza po turze: linki gotowe {gotowe}, czeka {czeka}, porzucone {porzucone}"
-                ),
+                &format!("wiedza po turze: linki gotowe {gotowe}, czeka {czeka}, porzucone {porzucone}"),
             )?;
         }
         Ok(r)
@@ -1612,11 +1488,7 @@ fn po_turze_mozg_core<W: Swiat>(
         Ok(r) => Ok(r),
         Err(e) => {
             let (typ, msg) = blad_opis(s, &e);
-            log(
-                s,
-                w,
-                &format!("wiedza po turze: {typ}: {}", skroc_poczatek(&msg, 300)),
-            )?;
+            log(s, w, &format!("wiedza po turze: {typ}: {}", skroc_poczatek(&msg, 300)))?;
             Ok(empty_obj())
         }
     }
@@ -1634,11 +1506,7 @@ fn przed_tura_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
                 log(
                     s,
                     w,
-                    &format!(
-                        "przed_tura: kod {}: {}",
-                        r.kod,
-                        skroc_koniec(strip_py(&r.stderr), 300)
-                    ),
+                    &format!("przed_tura: kod {}: {}", r.kod, skroc_koniec(strip_py(&r.stderr), 300)),
                 )?;
             }
             Ok(())
@@ -1713,16 +1581,12 @@ fn na_start_zapisz_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     rdzen_zapisz_atomowo(s, &plik, obj(vec![("czas", Value::from(s.teraz()))]))
 }
 
-fn podagenci_pracuja_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    teraz: Option<f64>,
-) -> Result<bool, W::Blad> {
+fn podagenci_pracuja_core<W: Swiat>(s: &W, w: &W::Obiekt, teraz: Option<f64>) -> Result<bool, W::Blad> {
     let Some(plik) = rdzen_plik_sesji(s, w)? else {
         return Ok(false);
     };
     let teraz = teraz.unwrap_or_else(|| s.teraz());
-    let katalog = plik.with_suffix("");
+    let katalog = plik.with_extension("");
     let Ok(entries) = fs::read_dir(&katalog) else {
         return Ok(false);
     };
@@ -1751,12 +1615,7 @@ fn podagenci_pracuja_core<W: Swiat>(
     Ok(false)
 }
 
-fn polecenie_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    reszta: &[String],
-    tura: bool,
-) -> Result<Vec<String>, W::Blad> {
+fn polecenie_core<W: Swiat>(s: &W, w: &W::Obiekt, reszta: &[String], tura: bool) -> Result<Vec<String>, W::Blad> {
     let arg = if tura {
         rdzen_argumenty_tury(s, w)?
     } else {
@@ -1811,7 +1670,10 @@ fn _liczba_czas(v: &Value) -> Option<f64> {
 fn uzycie_z_raportu_core(dane: &Value, dostawca: &str) -> Option<Value> {
     let puste = empty_obj();
     let dane = if prawdziwa(dane) { dane } else { &puste };
-    let raporty = get(dane, "reports").and_then(Value::as_array).cloned().unwrap_or_default();
+    let raporty = get(dane, "reports")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut najw: Option<(f64, f64, f64, String, f64)> = None; // procent, reset, frac, okno, prog
     for r in raporty {
         if !r.is_object() {
@@ -1825,16 +1687,25 @@ fn uzycie_z_raportu_core(dane: &Value, dostawca: &str) -> Option<Value> {
             if !lim.is_object() {
                 continue;
             }
-            let scope = get(&lim, "scope").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+            let scope = get(&lim, "scope")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
             if truthy_opt(get(&scope, "tier")) {
                 continue;
             }
-            let amount = get(&lim, "amount").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+            let amount = get(&lim, "amount")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
             let frac = get(&amount, "usedFraction")
                 .filter(|v| prawdziwa(v))
                 .map(val_f64)
                 .unwrap_or(0.0);
-            let window = get(&lim, "window").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+            let window = get(&lim, "window")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
             let reset = get(&window, "resetsAt")
                 .filter(|v| prawdziwa(v))
                 .map(val_f64)
@@ -1854,9 +1725,7 @@ fn uzycie_z_raportu_core(dane: &Value, dostawca: &str) -> Option<Value> {
             let procent = python_round(frac * 100.0, 1);
             let lepszy = match &najw {
                 None => true,
-                Some((najw_proc, _, _, _, najw_prog)) => {
-                    frac / prog > (najw_proc / 100.0) / najw_prog
-                }
+                Some((najw_proc, _, _, _, najw_prog)) => frac / prog > (najw_proc / 100.0) / najw_prog,
             };
             if lepszy {
                 najw = Some((procent, reset, frac, okno, prog));
@@ -1885,20 +1754,10 @@ fn pamiec_uzycia_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> 
     let Ok(v) = serde_json::from_str::<Value>(&tekst) else {
         return Ok(empty_obj());
     };
-    if v.is_object() {
-        Ok(v)
-    } else {
-        Ok(empty_obj())
-    }
+    if v.is_object() { Ok(v) } else { Ok(empty_obj()) }
 }
 
-fn odswiez_w_tle_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    z: &Value,
-    teraz: f64,
-    wymus: bool,
-) -> Result<(), W::Blad> {
+fn odswiez_w_tle_core<W: Swiat>(s: &W, w: &W::Obiekt, z: &Value, teraz: f64, wymus: bool) -> Result<(), W::Blad> {
     let proba = get(z, "proba").map(val_f64).unwrap_or(0.0);
     let t = get(z, "t").map(val_f64).unwrap_or(0.0);
     if (wymus || (teraz - t >= UZYCIE_S && teraz - proba >= UZYCIE_S)) && teraz - proba >= 30.0 {
@@ -1947,10 +1806,7 @@ fn odswiez_uzycie_core<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
     }
     let zapis = obj(vec![
         ("t", Value::from(s.teraz())),
-        (
-            "dane",
-            obj(vec![("reports", Value::Array(lista))]),
-        ),
+        ("dane", obj(vec![("reports", Value::Array(lista))])),
     ]);
     rdzen_zapisz_atomowo(s, plik, zapis)
 }
@@ -1991,7 +1847,10 @@ fn okna_modelu_core<W: Swiat>(
 ) -> Result<(Vec<Okno>, bool), W::Blad> {
     let puste = empty_obj();
     let dane = if prawdziwa(dane) { dane } else { &puste };
-    let raporty = get(dane, "reports").and_then(Value::as_array).cloned().unwrap_or_default();
+    let raporty = get(dane, "reports")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let okna_lista = limity_okna(s)?;
     let mut ogolne: HashMap<String, Okno> = HashMap::new();
     let mut modelu: Vec<Okno> = Vec::new();
@@ -2008,14 +1867,23 @@ fn okna_modelu_core<W: Swiat>(
             if !lim.is_object() {
                 continue;
             }
-            let okno = get(&lim, "window").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
-            let zakres = get(&lim, "scope").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+            let okno = get(&lim, "window")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
+            let zakres = get(&lim, "scope")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
             let wid_val = get(&okno, "id")
                 .filter(|v| prawdziwa(v))
                 .or_else(|| get(&zakres, "windowId").filter(|v| prawdziwa(v)));
             let wid = wid_val.map(tekst_pythona);
             let tier = str_or(get(&zakres, "tier"), "");
-            let amount = get(&lim, "amount").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
+            let amount = get(&lim, "amount")
+                .filter(|v| prawdziwa(v))
+                .cloned()
+                .unwrap_or(empty_obj());
             let procent = match limity_procent(s, &amount)? {
                 Some(p) => p,
                 None => continue,
@@ -2023,12 +1891,13 @@ fn okna_modelu_core<W: Swiat>(
             let Some(wid) = wid else {
                 continue;
             };
-            if !okna_lista.contains(&wid)
-                || (tier != "" && !model.to_lowercase().contains(&tier.to_lowercase()))
-            {
+            if !okna_lista.contains(&wid) || (tier != "" && !model.to_lowercase().contains(&tier.to_lowercase())) {
                 continue;
             }
-            let reset = get(&okno, "resetsAt").and_then(_liczba_czas).filter(|r| *r != 0.0).map(|r| r / 1000.0);
+            let reset = get(&okno, "resetsAt")
+                .and_then(_liczba_czas)
+                .filter(|r| *r != 0.0)
+                .map(|r| r / 1000.0);
             if reset.is_some_and(|r| r <= teraz) {
                 stare = true;
                 continue;
@@ -2063,12 +1932,7 @@ fn okna_modelu_core<W: Swiat>(
     Ok((wynik, stare))
 }
 
-fn reset_limitu_core<W: Swiat>(
-    s: &W,
-    w: &W::Obiekt,
-    model: &str,
-    teraz: f64,
-) -> Result<Option<f64>, W::Blad> {
+fn reset_limitu_core<W: Swiat>(s: &W, w: &W::Obiekt, model: &str, teraz: f64) -> Result<Option<f64>, W::Blad> {
     let z = pamiec_uzycia_core(s, w)?;
     let dane = get(&z, "dane").filter(|v| prawdziwa(v)).cloned().unwrap_or(empty_obj());
     let dostawca = dostawca_modelu_core(model);
@@ -2091,23 +1955,13 @@ fn linia_modelu_core<W: Swiat>(
 ) -> Result<String, W::Blad> {
     let teraz = teraz.unwrap_or_else(|| s.teraz());
     let model_t = model_tury_core(s, w)?;
-    let model = if model_t.is_empty() {
-        model.to_owned()
-    } else {
-        model_t
-    };
+    let model = if model_t.is_empty() { model.to_owned() } else { model_t };
     if model.is_empty() {
         return Ok(String::new());
     }
     let o = rdzen_opcje_skrzynki(s, w)?;
     let o_mysl = str_or(get(&o, "myslenie"), "");
-    let o_fast = get(&o, "fast").and_then(|v| {
-        if v.is_null() {
-            None
-        } else {
-            Some(prawdziwa(v))
-        }
-    });
+    let o_fast = get(&o, "fast").and_then(|v| if v.is_null() { None } else { Some(prawdziwa(v)) });
     let arg = rdzen_argumenty_tury(s, w)?;
     let arg_mysl = rdzen_myslenie_z_argumentow(s, &arg)?;
     let mysl = if !o_mysl.is_empty() {
@@ -2136,11 +1990,7 @@ fn linia_modelu_core<W: Swiat>(
         let czesci: Vec<String> = okna
             .iter()
             .map(|x| {
-                let mut c = format!(
-                    "{} {}%",
-                    x.etykieta,
-                    python_round0(x.procent) as i64
-                );
+                let mut c = format!("{} {}%", x.etykieta, python_round0(x.procent) as i64);
                 if let Some(r) = x.reset.filter(|r| *r != 0.0) {
                     c.push_str(&format!(" (odnowa {})", format_kiedy(r, teraz)));
                 }
@@ -2237,7 +2087,7 @@ fn kod_status(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or(1)
 }
 
-struct RpcInner<W: Swiat> {
+struct RpcInner {
     argumenty: Vec<String>,
     odcisk: Value,
     sekrety: Value,
@@ -2254,7 +2104,7 @@ struct RpcInner<W: Swiat> {
 /// Proces `omp --mode rpc --no-ui` w sesji wpisu.
 pub struct RpcRdzen<W: Swiat> {
     w: W::Obiekt,
-    inner: Mutex<RpcInner<W>>,
+    inner: Mutex<RpcInner>,
     zdarzenia: Arc<Mutex<mpsc::Receiver<Value>>>,
     stderr: Arc<Mutex<VecDeque<String>>>,
     stderr_done: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
@@ -2354,12 +2204,7 @@ impl<W: Swiat> RpcRdzen<W> {
         let argumenty = rdzen_argumenty_tury(sw, w)?;
         let odcisk = odcisk_plikow(&argumenty);
         let sekrety = rdzen_odcisk_sekretow(sw, w)?;
-        let mut argv = polecenie_core(
-            sw,
-            w,
-            &["--mode".into(), "rpc".into(), "--no-ui".into()],
-            true,
-        )?;
+        let mut argv = polecenie_core(sw, w, &["--mode".into(), "rpc".into(), "--no-ui".into()], true)?;
         let path_env = std::env::var_os("PATH");
         if !cfg!(windows) && system::ktory(OsStr::new("nice"), path_env.as_deref()).is_some() {
             argv.insert(0, "10".into());
@@ -2538,13 +2383,7 @@ impl<W: Swiat> RpcRdzen<W> {
         self.poll_status().is_none()
     }
 
-    pub fn sygnal(
-        &self,
-        sw: &W,
-        sig: i32,
-        kto: &str,
-        dlaczego: &str,
-    ) -> Result<(), W::Blad> {
+    pub fn sygnal(&self, sw: &W, sig: i32, kto: &str, dlaczego: &str) -> Result<(), W::Blad> {
         let pid = {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             inner.pid
@@ -2557,11 +2396,7 @@ impl<W: Swiat> RpcRdzen<W> {
         Ok(())
     }
 
-    pub fn kod(
-        &self,
-        sw: &W,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<i32, W::Blad> {
+    pub fn kod(&self, sw: &W, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<i32, W::Blad> {
         match self.czekaj_na_kod(Some(10.0), przerwanie)? {
             Some(k) => Ok(k),
             None => {
@@ -2646,11 +2481,7 @@ impl Blokady {
 }
 
 #[cfg(unix)]
-fn zajmij_wiadomosc<W: Swiat>(
-    sw: &W,
-    p: &Path,
-    blokady: &Arc<Mutex<Blokady>>,
-) -> Result<bool, W::Blad> {
+fn zajmij_wiadomosc<W: Swiat>(sw: &W, p: &Path, blokady: &Arc<Mutex<Blokady>>) -> Result<bool, W::Blad> {
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::io::AsRawFd;
     let plik = match File::open(p) {
@@ -2684,11 +2515,7 @@ fn zajmij_wiadomosc<W: Swiat>(
 }
 
 #[cfg(not(unix))]
-fn zajmij_wiadomosc<W: Swiat>(
-    _sw: &W,
-    p: &Path,
-    blokady: &Arc<Mutex<Blokady>>,
-) -> Result<bool, W::Blad> {
+fn zajmij_wiadomosc<W: Swiat>(_sw: &W, p: &Path, blokady: &Arc<Mutex<Blokady>>) -> Result<bool, W::Blad> {
     match File::open(p) {
         Ok(f) => {
             blokady.lock().unwrap_or_else(|e| e.into_inner()).pliki.push(f);
@@ -2845,31 +2672,16 @@ pub struct TuraRdzen<W: Swiat> {
     pub stan: Mutex<TuraStan<W>>,
 }
 
-fn rpc_wyslij<W: Swiat>(
-    sw: &W,
-    rpc: &W::Obiekt,
-    typ: &str,
-    pola: Value,
-) -> Result<String, W::Blad> {
+fn rpc_wyslij<W: Swiat>(sw: &W, rpc: &W::Obiekt, typ: &str, pola: Value) -> Result<String, W::Blad> {
     let v = sw.wywolaj_metode(rpc, "wyslij", vec![arg_s(typ)], Some(pola))?;
     Ok(tekst_pythona(&v))
 }
 
-fn rpc_sygnal<W: Swiat>(
-    sw: &W,
-    rpc: &W::Obiekt,
-    sig: i32,
-    kto: &str,
-    dlaczego: &str,
-) -> Result<(), W::Blad> {
+fn rpc_sygnal<W: Swiat>(sw: &W, rpc: &W::Obiekt, sig: i32, kto: &str, dlaczego: &str) -> Result<(), W::Blad> {
     sw.wywolaj_metode(
         rpc,
         "sygnal",
-        vec![
-            arg_v(Value::from(sig)),
-            arg_s(kto),
-            arg_s(dlaczego),
-        ],
+        vec![arg_v(Value::from(sig)), arg_s(kto), arg_s(dlaczego)],
         None,
     )?;
     Ok(())
@@ -2883,11 +2695,7 @@ fn pelna_stanu<W: Swiat>(st: &TuraStan<W>) -> String {
     czesci.join("\n\n")
 }
 
-fn tura_zapisz_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    mut z: Value,
-) -> Result<(), W::Blad> {
+fn tura_zapisz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, mut z: Value) -> Result<(), W::Blad> {
     let Some(f) = st.f.clone() else {
         return Ok(());
     };
@@ -2900,8 +2708,8 @@ fn tura_zapisz_locked<W: Swiat>(
             m.insert("t".into(), Value::from(python_round(sw.teraz(), 3)));
         }
     }
-    let linia = serde_json::to_string(&z)
-        .map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
+    let linia =
+        serde_json::to_string(&z).map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
     sw.pisarz_zapisz(&f, &format!("{linia}\n"))
 }
 
@@ -2911,14 +2719,8 @@ fn wypchnij_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad
         let mut mapa = Map::new();
         mapa.insert("typ".into(), Value::String(typ.clone()));
         if typ == "mysl_d" {
-            mapa.insert(
-                "tekst".into(),
-                Value::String(ochrona_utajnij(sw, &tekst)?),
-            );
-            mapa.insert(
-                "od".into(),
-                st.mysl_od.map(Value::from).unwrap_or(Value::Null),
-            );
+            mapa.insert("tekst".into(), Value::String(ochrona_utajnij(sw, &tekst)?));
+            mapa.insert("od".into(), st.mysl_od.map(Value::from).unwrap_or(Value::Null));
         } else {
             mapa.insert("tekst".into(), Value::String(tekst));
         }
@@ -2927,12 +2729,7 @@ fn wypchnij_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad
     Ok(())
 }
 
-fn delta_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    typ: &str,
-    tekst: &str,
-) -> Result<(), W::Blad> {
+fn delta_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, typ: &str, tekst: &str) -> Result<(), W::Blad> {
     if !st.bufor.is_empty() && st.bufor.last().map(|x| x.0.as_str()) != Some(typ) {
         wypchnij_locked(sw, st)?;
     }
@@ -2976,11 +2773,7 @@ fn mysl_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad> {
     Ok(())
 }
 
-fn wlacz_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    nazwa: &str,
-) -> Result<(), W::Blad> {
+fn wlacz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, nazwa: &str) -> Result<(), W::Blad> {
     let id = st.id.clone();
     let w = st.w.clone();
     let Some(d) = st.dopiski.iter_mut().find(|d| d.nazwa == nazwa) else {
@@ -2993,11 +2786,7 @@ fn wlacz_locked<W: Swiat>(
     if d.p.exists() {
         rdzen_zapisz_atomowo(sw, &d.p, d.m.clone())?;
     }
-    log(
-        sw,
-        &w,
-        &format!("tura {id}: dopisek {nazwa} doszedł do tury"),
-    )
+    log(sw, &w, &format!("tura {id}: dopisek {nazwa} doszedł do tury"))
 }
 
 fn domknij_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad> {
@@ -3038,28 +2827,14 @@ fn domknij_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad>
     Ok(())
 }
 
-fn przygotuj_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    nazwa: &str,
-    m: &Value,
-) -> Result<(), W::Blad> {
-    let (tekst, obrazy) = dopisek_core(sw, &st.w, m)?;
-    st.przygotowane
-        .push_back((nazwa.to_owned(), tekst, obrazy));
+fn przygotuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, nazwa: &str, m: &Value) -> Result<(), W::Blad> {
+    let (tekst, obrazy) = dopisek(sw, &st.w, m)?;
+    st.przygotowane.push_back((nazwa.to_owned(), tekst, obrazy));
     Ok(())
 }
 
-fn zbierz_dopiski_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    ja: &W::Obiekt,
-) -> Result<(), W::Blad> {
-    let mut znane: std::collections::HashSet<String> = st
-        .partia
-        .iter()
-        .map(|(p, _)| file_name_str(p))
-        .collect();
+fn zbierz_dopiski_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Result<(), W::Blad> {
+    let mut znane: std::collections::HashSet<String> = st.partia.iter().map(|(p, _)| file_name_str(p)).collect();
     for d in &st.dopiski {
         znane.insert(d.nazwa.clone());
     }
@@ -3115,11 +2890,7 @@ fn zbierz_dopiski_locked<W: Swiat>(
     Ok(())
 }
 
-fn pilnuj_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    ja: &W::Obiekt,
-) -> Result<(), W::Blad> {
+fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Result<(), W::Blad> {
     if st.koniec {
         return Ok(());
     }
@@ -3153,10 +2924,7 @@ fn pilnuj_locked<W: Swiat>(
                 &rpc,
                 SIGKILL,
                 "sesje_omp.Tura.pilnuj",
-                &format!(
-                    "Stop tury {}: brak końca po SIGTERM, {:.1} s po abort",
-                    st.id, minelo
-                ),
+                &format!("Stop tury {}: brak końca po SIGTERM, {:.1} s po abort", st.id, minelo),
             )?;
         }
     }
@@ -3225,12 +2993,7 @@ fn pilnuj_locked<W: Swiat>(
     Ok(())
 }
 
-fn zdarzenie_locked<W: Swiat>(
-    sw: &W,
-    st: &mut TuraStan<W>,
-    ja: &W::Obiekt,
-    e: Value,
-) -> Result<(), W::Blad> {
+fn zdarzenie_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
     let typ = get(&e, "type").and_then(Value::as_str).unwrap_or("");
     match typ {
         "message_update" => {
@@ -3263,10 +3026,7 @@ fn zdarzenie_locked<W: Swiat>(
                     st,
                     obj(vec![
                         ("typ", Value::String("delta".into())),
-                        (
-                            "tekst",
-                            Value::String(format!("\n\n{ZNACZNIK_ODDAJ} {oddany}\n\n")),
-                        ),
+                        ("tekst", Value::String(format!("\n\n{ZNACZNIK_ODDAJ} {oddany}\n\n"))),
                     ]),
                 )?;
                 st.oddane.push(oddany.clone());
@@ -3278,10 +3038,7 @@ fn zdarzenie_locked<W: Swiat>(
             let mut mapa = Map::new();
             mapa.insert("typ".into(), Value::String("narzedzie".into()));
             mapa.insert("nazwa".into(), Value::String(nazwa.clone()));
-            mapa.insert(
-                "id".into(),
-                Value::String(str_or(get(&e, "toolCallId"), "")),
-            );
+            mapa.insert("id".into(), Value::String(str_or(get(&e, "toolCallId"), "")));
             mapa.insert("intencja".into(), Value::String(intencja));
             let u = czytnik_argumenty_urzadzenia(sw, &nazwa, &args)?;
             if !u.is_null() {
@@ -3310,10 +3067,7 @@ fn zdarzenie_locked<W: Swiat>(
                 ),
             );
             mapa.insert("id".into(), Value::String(ident.clone()));
-            mapa.insert(
-                "nazwa".into(),
-                Value::String(str_or(get(&e, "toolName"), "")),
-            );
+            mapa.insert("nazwa".into(), Value::String(str_or(get(&e, "toolName"), "")));
             mapa.insert("tekst".into(), Value::String(tekst.clone()));
             if typ == "tool_execution_update" {
                 if tekst.is_empty() || st.wyjscie_tekst.get(&ident) == Some(&tekst) {
@@ -3342,13 +3096,10 @@ fn zdarzenie_locked<W: Swiat>(
                 .cloned()
                 .unwrap_or(empty_obj());
             let tekst = _tekst(&m);
-            let narzedzia = get(&m, "content")
-                .and_then(Value::as_array)
-                .is_some_and(|a| {
-                    a.iter().any(|c| {
-                        c.is_object() && get(c, "type").and_then(Value::as_str) == Some("toolCall")
-                    })
-                });
+            let narzedzia = get(&m, "content").and_then(Value::as_array).is_some_and(|a| {
+                a.iter()
+                    .any(|c| c.is_object() && get(c, "type").and_then(Value::as_str) == Some("toolCall"))
+            });
             let rola = get(&m, "role").and_then(Value::as_str).unwrap_or("");
             if rola == "assistant" && truthy_opt(get(&m, "errorMessage")) {
                 st.blad_modelu = str_or(get(&m, "errorMessage"), "");
@@ -3407,11 +3158,7 @@ fn zdarzenie_locked<W: Swiat>(
                     if let Some(d) = st.dopiski.iter_mut().find(|d| d.nazwa == nazwa) {
                         d.stan = "wrocil".into();
                     }
-                } else if st
-                    .dopiski
-                    .iter()
-                    .any(|d| d.nazwa == nazwa && d.stan == "wyslany")
-                {
+                } else if st.dopiski.iter().any(|d| d.nazwa == nazwa && d.stan == "wyslany") {
                     wlacz_locked(sw, st, &nazwa)?;
                 }
             }
@@ -3563,12 +3310,7 @@ impl<W: Swiat> TuraRdzen<W> {
         Ok(())
     }
 
-    pub fn zdarzenie(
-        &self,
-        sw: &W,
-        ja: &W::Obiekt,
-        e: Value,
-    ) -> Result<(), W::Blad> {
+    pub fn zdarzenie(&self, sw: &W, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         zdarzenie_locked(sw, &mut st, ja, e)
     }
@@ -3578,19 +3320,10 @@ impl<W: Swiat> TuraRdzen<W> {
         pilnuj_locked(sw, &mut st, ja)
     }
 
-    pub fn padl(
-        &self,
-        sw: &W,
-        kod: i32,
-        bledy: &str,
-        przerwanie: Option<&str>,
-    ) -> Result<(), W::Blad> {
+    pub fn padl(&self, sw: &W, kod: i32, bledy: &str, przerwanie: Option<&str>) -> Result<(), W::Blad> {
         let _ = sw;
         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        let mut powod = format!(
-            "proces {} skończył się w trakcie tury (kod {})",
-            st.silnik, kod
-        );
+        let mut powod = format!("proces {} skończył się w trakcie tury (kod {})", st.silnik, kod);
         if st.zatrzymana.is_some_and(|x| x != 0.0) {
             powod.push_str("; zatrzymana przez właściciela (Stop w panelu)");
         } else if let Some(p) = przerwanie {
@@ -3683,10 +3416,7 @@ impl<W: Swiat> TuraRdzen<W> {
             Value::String(if ok { pelna } else { String::new() }),
         );
         if !ok {
-            mapa.insert(
-                "blad".into(),
-                Value::String(skroc_koniec(&st.blad, 300)),
-            );
+            mapa.insert("blad".into(), Value::String(skroc_koniec(&st.blad, 300)));
         }
         if let Some(ld) = st.limit_do.filter(|x| *x != 0.0) {
             mapa.insert("ponowi".into(), Value::Bool(true));
@@ -3717,10 +3447,9 @@ impl<W: Swiat> TuraRdzen<W> {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             st.w.clone()
         };
-        let (tekst, obrazy) = dopisek_core(sw, &w, m)?;
+        let (tekst, obrazy) = dopisek(sw, &w, m)?;
         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        st.przygotowane
-            .push_back((nazwa.to_owned(), tekst, obrazy));
+        st.przygotowane.push_back((nazwa.to_owned(), tekst, obrazy));
         Ok(())
     }
 
@@ -3755,10 +3484,7 @@ fn do_ponowienia_stanu<W: Swiat>(st: &TuraStan<W>) -> Vec<(PathBuf, Value)> {
     }
     wszystkie
         .into_iter()
-        .filter(|(p, m)| {
-            p.exists()
-                && get(m, "przerwania").map(val_i64).unwrap_or(0) < PRZERWANIA_PONOW
-        })
+        .filter(|(p, m)| p.exists() && get(m, "przerwania").map(val_i64).unwrap_or(0) < PRZERWANIA_PONOW)
         .collect()
 }
 
@@ -3802,11 +3528,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             Some(v) if prawdziwa(&v) => val_f64(&v),
             _ => 0.0,
         };
-        let bezczynna = if min != 0.0 {
-            min * 60.0
-        } else {
-            bezczynna_s(sw)
-        };
+        let bezczynna = if min != 0.0 { min * 60.0 } else { bezczynna_s(sw) };
         Ok(SesjaRdzen {
             w: w.clone(),
             stan: Mutex::new(SesjaStan {
@@ -3839,12 +3561,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         self.stan.lock().unwrap_or_else(|e| e.into_inner()).model.clone()
     }
 
-    pub fn proces(
-        &self,
-        sw: &W,
-        _ja: &W::Obiekt,
-        tura: bool,
-    ) -> Result<W::Obiekt, W::Blad> {
+    pub fn proces(&self, sw: &W, _ja: &W::Obiekt, tura: bool) -> Result<W::Obiekt, W::Blad> {
         let w = self.w.clone();
         if let Some(rpc) = self.rpc_klon() {
             let nazwa = attr_opt_string(sw, &rpc, "nazwa")?.unwrap_or_else(|| "omp".into());
@@ -3933,13 +3650,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         };
         let o = rdzen_opcje_skrzynki(sw, &w)?;
         let mysl = str_or(get(&o, "myslenie"), "");
-        let fast = get(&o, "fast").and_then(|v| {
-            if v.is_null() {
-                None
-            } else {
-                Some(prawdziwa(v))
-            }
-        });
+        let fast = get(&o, "fast").and_then(|v| if v.is_null() { None } else { Some(prawdziwa(v)) });
         let mut zmiana = false;
         let rpc_mysl = attr_opt_string(sw, &rpc, "myslenie")?.unwrap_or_default();
         if !mysl.is_empty() && mysl != rpc_mysl {
@@ -3958,12 +3669,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         };
         if let Some(f) = fast {
             if Some(f) != rpc_fast {
-                rpc_wyslij(
-                    sw,
-                    &rpc,
-                    "set_fast_mode",
-                    obj(vec![("enabled", Value::Bool(f))]),
-                )?;
+                rpc_wyslij(sw, &rpc, "set_fast_mode", obj(vec![("enabled", Value::Bool(f))]))?;
                 sw.ustaw_atrybut(&rpc, "fast", arg_v(Value::Bool(f)))?;
                 zmiana = true;
             }
@@ -3979,11 +3685,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 Some(false) => "False",
                 None => "None",
             };
-            log(
-                sw,
-                &w,
-                &format!("opcje z panelu: myślenie {mysl_txt}, fast {fast_txt}"),
-            )?;
+            log(sw, &w, &format!("opcje z panelu: myślenie {mysl_txt}, fast {fast_txt}"))?;
             let id = rpc_wyslij(sw, &rpc, "get_state", empty_obj())?;
             let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             st.stan_id = Some(id);
@@ -3991,19 +3693,9 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn zamknij_proces(
-        &self,
-        sw: &W,
-        szybko: bool,
-        dlaczego: &str,
-    ) -> Result<(), W::Blad> {
+    pub fn zamknij_proces(&self, sw: &W, szybko: bool, dlaczego: &str) -> Result<(), W::Blad> {
         if let Some(rpc) = self.rpc_klon() {
-            sw.wywolaj_metode(
-                &rpc,
-                "zamknij",
-                vec![arg_v(Value::Bool(szybko)), arg_s(dlaczego)],
-                None,
-            )?;
+            sw.wywolaj_metode(&rpc, "zamknij", vec![arg_v(Value::Bool(szybko)), arg_s(dlaczego)], None)?;
             {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 st.rpc = None;
@@ -4040,12 +3732,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let Some(rpc) = self.rpc_klon() else {
             return Ok(());
         };
-        let e = sw.wywolaj_metode(
-            &rpc,
-            "nastepne",
-            vec![arg_v(Value::from(czas))],
-            None,
-        )?;
+        let e = sw.wywolaj_metode(&rpc, "nastepne", vec![arg_v(Value::from(czas))], None)?;
         if !e.is_null() {
             self.obsluz(sw, ja, e)?;
         }
@@ -4078,17 +3765,11 @@ impl<W: Swiat> SesjaRdzen<W> {
                         )
                     }));
                 }
-                let dodatek = przerwanie
-                    .as_ref()
-                    .map(|p| format!(": {p}"))
-                    .unwrap_or_default();
+                let dodatek = przerwanie.as_ref().map(|p| format!(": {p}")).unwrap_or_default();
                 log(
                     sw,
                     &self.w,
-                    &format!(
-                        "proces omp rpc {} skończył się, kod {kod}{dodatek}",
-                        val_str(&pid)
-                    ),
+                    &format!("proces omp rpc {} skończył się, kod {kod}{dodatek}", val_str(&pid)),
                 )?;
                 let komendy = {
                     let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4141,18 +3822,8 @@ impl<W: Swiat> SesjaRdzen<W> {
                 )?;
             }
         } else if typ == "response" {
-            let stat = self
-                .stan
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .statystyki
-                .clone();
-            let stan_id = self
-                .stan
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .stan_id
-                .clone();
+            let stat = self.stan.lock().unwrap_or_else(|e| e.into_inner()).statystyki.clone();
+            let stan_id = self.stan.lock().unwrap_or_else(|e| e.into_inner()).stan_id.clone();
             if id_e.is_some() && id_e == stat {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 st.statystyki = None;
@@ -4167,7 +3838,10 @@ impl<W: Swiat> SesjaRdzen<W> {
                 st.stan_id = None;
                 drop(st);
                 let dane = if truthy_opt(get(&e, "success")) {
-                    get(&e, "data").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj())
+                    get(&e, "data")
+                        .filter(|v| v.is_object())
+                        .cloned()
+                        .unwrap_or(empty_obj())
                 } else {
                     empty_obj()
                 };
@@ -4213,8 +3887,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             } else {
                 let w_komendach = {
                     let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                    id_e.as_ref()
-                        .is_some_and(|id| st.komendy.iter().any(|(k, _)| k == id))
+                    id_e.as_ref().is_some_and(|id| st.komendy.iter().any(|(k, _)| k == id))
                 };
                 if w_komendach {
                     self.komenda_odpowiedz(sw, &e)?;
@@ -4274,9 +3947,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         };
         let kontekst = _liczba(get(&u, "tokens").unwrap_or(&Value::Null));
         let procent = match get(&u, "percent") {
-            Some(Value::Number(_)) | Some(Value::Bool(_)) => {
-                python_round(val_f64(get(&u, "percent").unwrap()), 1)
-            }
+            Some(Value::Number(_)) | Some(Value::Bool(_)) => python_round(val_f64(get(&u, "percent").unwrap()), 1),
             _ => {
                 if okno != 0 {
                     python_round(kontekst as f64 * 100.0 / okno as f64, 1)
@@ -4286,9 +3957,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             }
         };
         let koszt = match get(dane, "cost") {
-            Some(Value::Number(_)) | Some(Value::Bool(_)) => {
-                python_round(val_f64(get(dane, "cost").unwrap()), 6)
-            }
+            Some(Value::Number(_)) | Some(Value::Bool(_)) => python_round(val_f64(get(dane, "cost").unwrap()), 6),
             _ => 0.0,
         };
         let model = self.model_stanu();
@@ -4316,10 +3985,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             ("koszt", Value::from(koszt)),
             ("czas", Value::from(sw.teraz())),
             ("myslenie", Value::String(myslenie)),
-            (
-                "fast",
-                fast.map(Value::Bool).unwrap_or(Value::Null),
-            ),
+            ("fast", fast.map(Value::Bool).unwrap_or(Value::Null)),
         ]);
         let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
         rdzen_zapisz_atomowo(sw, &plik, zapis)
@@ -4406,10 +4072,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let Some(mut k) = k else {
             return Ok(());
         };
-        let dane = get(e, "data")
-            .filter(|v| v.is_object())
-            .cloned()
-            .unwrap_or(empty_obj());
+        let dane = get(e, "data").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj());
         let sukces = truthy_opt(get(e, "success"));
         if k.etap.as_deref() == Some("licznik") {
             if sukces {
@@ -4421,7 +4084,11 @@ impl<W: Swiat> SesjaRdzen<W> {
                 None
             };
             let mut tekst = "Kontekst skompresowany".to_owned();
-            if let Some(przed) = k.przed.as_ref().filter(|v| matches!(v, Value::Number(_) | Value::Bool(_))) {
+            if let Some(przed) = k
+                .przed
+                .as_ref()
+                .filter(|v| matches!(v, Value::Number(_) | Value::Bool(_)))
+            {
                 tekst.push_str(&format!(": było {} tokenów", _tys(val_i64(przed))));
                 if let Some(po_v) = po.as_ref().filter(|v| matches!(v, Value::Number(_) | Value::Bool(_))) {
                     tekst.push_str(&format!(", jest {}", _tys(val_i64(po_v))));
@@ -4432,7 +4099,11 @@ impl<W: Swiat> SesjaRdzen<W> {
                 tekst.push_str(&format!(" ({:.1}% okna)", val_f64(proc_v)).replace('.', ","));
             }
             let mut kompresja = Map::new();
-            if let Some(v) = k.przed.as_ref().filter(|v| matches!(v, Value::Number(_) | Value::Bool(_))) {
+            if let Some(v) = k
+                .przed
+                .as_ref()
+                .filter(|v| matches!(v, Value::Number(_) | Value::Bool(_)))
+            {
                 kompresja.insert("przed".into(), v.clone());
             }
             if let Some(v) = po.as_ref().filter(|v| matches!(v, Value::Number(_) | Value::Bool(_))) {
@@ -4481,17 +4152,12 @@ impl<W: Swiat> SesjaRdzen<W> {
             Value::String(if ma_blad { "blad" } else { "gotowe" }.into()),
         );
         mapa.insert("wynik".into(), Value::String(wynik.clone()));
-        mapa.insert(
-            "blad".into(),
-            blad.clone().map(Value::String).unwrap_or(Value::Null),
-        );
+        mapa.insert("blad".into(), blad.clone().map(Value::String).unwrap_or(Value::Null));
         if let Some(komp) = kompresja.filter(|v| prawdziwa(v)) {
             mapa.insert("kompresja".into(), komp);
         }
         mapa.insert("koniec".into(), Value::String(format_pelny(sw.teraz())));
-        let plik = w_komendy(sw, &w)?
-            .join("zrobione")
-            .join(format!("{}.json", k.klucz));
+        let plik = w_komendy(sw, &w)?.join("zrobione").join(format!("{}.json", k.klucz));
         rdzen_zapisz_atomowo(sw, &plik, Value::Object(mapa))?;
         match fs::remove_file(&k.plik) {
             Ok(()) => {}
@@ -4582,7 +4248,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             (st.model.clone(), st.myslenie.clone(), st.fast)
         };
-        let (tresc, obrazy) = prompt_core(sw, &w, &partia, &model, &myslenie, fast, None)?;
+        let (tresc, obrazy) = prompt(sw, &w, &partia, &model, &myslenie, fast, None)?;
         let rpc = self.proces(sw, ja, true)?;
         for (p, _) in &partia {
             if !zajmij_wiadomosc(sw, p, blokady)? {
@@ -4652,12 +4318,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let st = rdzen_silnik_skrzynki(sw, &w)?;
         let wznow = str_or(get(&st, "sesja_obca"), "");
         let klasa = sw
-            .wywolaj_obiekt(
-                Zrodlo::Silniki,
-                "wybierz",
-                vec![arg_o(&w), arg_s(nazwa)],
-                None,
-            )?
+            .wywolaj_obiekt(Zrodlo::Silniki, "wybierz", vec![arg_o(&w), arg_s(nazwa)], None)?
             .ok_or_else(|| W::Blad::from(Blad::komunikat(Rodzaj::BrakAtrybutu, "wybierz")))?;
         let rpc = sw.wywolaj_callable_obiekt(
             &klasa,
@@ -4665,7 +4326,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             Some(obj(vec![("wznow", Value::String(wznow.clone()))])),
         )?;
         let linia = tekst_pythona(&sw.wywolaj_metode(&rpc, "linia_modelu", vec![], None)?);
-        let (mut tresc, _obrazy) = prompt_core(sw, &w, partia, "", "", None, Some(linia))?;
+        let (mut tresc, _obrazy) = prompt(sw, &w, partia, "", "", None, Some(linia))?;
         if wznow.is_empty() {
             match paczka_przejecie(sw, &w) {
                 Ok(p) => tresc = format!("{p}\n\n{tresc}"),
@@ -4695,17 +4356,8 @@ impl<W: Swiat> SesjaRdzen<W> {
         } else {
             format!("{nazwa}, paczka przejęcia")
         };
-        log(
-            sw,
-            &w,
-            &format!("tura {t_id} ({opis}): {} wiadomości", partia.len()),
-        )?;
-        let pid = rpc_wyslij(
-            sw,
-            &rpc,
-            "prompt",
-            obj(vec![("message", Value::String(tresc))]),
-        )?;
+        log(sw, &w, &format!("tura {t_id} ({opis}): {} wiadomości", partia.len()))?;
+        let pid = rpc_wyslij(sw, &rpc, "prompt", obj(vec![("message", Value::String(tresc))]))?;
         sw.ustaw_atrybut(&t, "prompt_id", arg_v(Value::String(pid)))?;
         let pid_rpc = sw.atrybut(&rpc, "pid")?;
         let od_rpc = sw.atrybut(&rpc, "od")?;
@@ -4799,16 +4451,8 @@ impl<W: Swiat> SesjaRdzen<W> {
             } else {
                 String::new()
             };
-            rdzen_zapisz_silnik(
-                sw,
-                &w,
-                obj(vec![("sesja_obca", Value::String(nowa_sesja))]),
-            )?;
-            log(
-                sw,
-                &w,
-                &format!("tura {t_id} ({silnik}): {n} wpisów w obce.jsonl"),
-            )?;
+            rdzen_zapisz_silnik(sw, &w, obj(vec![("sesja_obca", Value::String(nowa_sesja))]))?;
+            log(sw, &w, &format!("tura {t_id} ({silnik}): {n} wpisów w obce.jsonl"))?;
             Ok(())
         })();
         if let Err(e) = rezultat {
@@ -4832,10 +4476,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             let t_sama = attr_bool(sw, t, "sama")?;
             let klucze = sw.wywolaj_metode(t, "klucze", vec![], None)?;
             let partia = partia_z_wartosci(&sw.atrybut(t, "partia")?);
-            let pliki: Vec<Value> = partia
-                .iter()
-                .map(|(p, _)| Value::String(file_name_str(p)))
-                .collect();
+            let pliki: Vec<Value> = partia.iter().map(|(p, _)| Value::String(file_name_str(p))).collect();
             let rpc_pid = match self.rpc_klon() {
                 Some(r) => sw.atrybut_opcjonalny(&r, "pid")?.unwrap_or(Value::Null),
                 None => Value::Null,
@@ -4859,32 +4500,18 @@ impl<W: Swiat> SesjaRdzen<W> {
                     sw.wywolaj_metode(
                         t,
                         "padl",
-                        vec![
-                            arg_v(Value::from(0)),
-                            arg_s(""),
-                            arg_v(Value::Null),
-                        ],
+                        vec![arg_v(Value::from(0)), arg_s(""), arg_v(Value::Null)],
                         None,
                     )?;
                     break;
                 }
-                let maks = val_f64(&sw.wywolaj_metode(
-                    t,
-                    "termin",
-                    vec![arg_v(Value::from(TIK_S))],
-                    None,
-                )?);
+                let maks = val_f64(&sw.wywolaj_metode(t, "termin", vec![arg_v(Value::from(TIK_S))], None)?);
                 self.krok(sw, ja, maks)?;
                 sw.wywolaj_metode(t, "w_terminie", vec![], None)?;
                 sw.wywolaj_metode(t, "pilnuj", vec![], None)?;
                 self.straz_limitu(sw, ja, t)?;
             }
-            let ok = val_bool(&sw.wywolaj_metode(
-                t,
-                "zamknij",
-                vec![arg_v(Value::Bool(false))],
-                None,
-            )?);
+            let ok = val_bool(&sw.wywolaj_metode(t, "zamknij", vec![arg_v(Value::Bool(false))], None)?);
             Ok(ok)
         })();
         let ok = match rez {
@@ -4895,12 +4522,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                     "blad",
                     arg_s("skrzynka zatrzymana w trakcie tury; wiadomości czekają w skrzynce"),
                 );
-                let _ = sw.wywolaj_metode(
-                    t,
-                    "zamknij",
-                    vec![arg_v(Value::Bool(true))],
-                    None,
-                );
+                let _ = sw.wywolaj_metode(t, "zamknij", vec![arg_v(Value::Bool(true))], None);
                 let _ = sw.tura_zamknij_plik(t);
                 let _ = sw.tura_zwolnij_blokady(t);
                 {
@@ -4957,11 +4579,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             st.limit_spr = teraz;
         }
         let model_w = model_tury_core(sw, &self.w)?;
-        let model = if model_w.is_empty() {
-            model_stanu
-        } else {
-            model_w
-        };
+        let model = if model_w.is_empty() { model_stanu } else { model_w };
         let dostawca = dostawca_modelu_core(&model);
         let Some(u) = uzycie_konta_core(sw, &self.w, &dostawca, Some(teraz))? else {
             return Ok(());
@@ -4969,9 +4587,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let procent = val_f64(get(&u, "procent").unwrap_or(&Value::Null));
         let prog = val_f64(get(&u, "prog").unwrap_or(&Value::Null));
         let reset = val_f64(get(&u, "reset").unwrap_or(&Value::Null));
-        if procent < prog * 100.0
-            || (ostrzezono.is_some_and_close(reset))
-        {
+        if procent < prog * 100.0 || (ostrzezono.is_some_and_close(reset)) {
             return Ok(());
         }
         {
@@ -5001,12 +4617,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             .replace("{procent}", &format!("{}", python_round0(procent) as i64))
             .replace("{okno}", &okno)
             .replace("{godz}", &godz);
-        rpc_wyslij(
-            sw,
-            &rpc,
-            "steer",
-            obj(vec![("message", Value::String(wiadomosc))]),
-        )?;
+        rpc_wyslij(sw, &rpc, "steer", obj(vec![("message", Value::String(wiadomosc))]))?;
         let wznow_o = reset.max(teraz) + limit_zapas_s(sw);
         let t_id = attr_string(sw, t, "id")?;
         rdzen_zapisz_stan(
@@ -5040,16 +4651,11 @@ impl<W: Swiat> SesjaRdzen<W> {
                     model_w
                 };
                 let teraz = sw.teraz();
-                if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?
-                    .filter(|r| *r != 0.0)
-                {
+                if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?.filter(|r| *r != 0.0) {
                     rdzen_zapisz_stan(
                         sw,
                         &self.w,
-                        obj(vec![(
-                            "wznow_o",
-                            Value::from(reset + limit_zapas_s(sw)),
-                        )]),
+                        obj(vec![("wznow_o", Value::from(reset + limit_zapas_s(sw)))]),
                     )?;
                     return Ok(());
                 }
@@ -5057,10 +4663,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 rdzen_zapisz_stan(
                     sw,
                     &self.w,
-                    obj(vec![
-                        ("wznow_o", Value::Null),
-                        ("wznow_tura", Value::Null),
-                    ]),
+                    obj(vec![("wznow_o", Value::Null), ("wznow_tura", Value::Null)]),
                 )?;
                 log(sw, &self.w, "próba wznowienia po ostrzeżeniu o limicie")?;
             }
@@ -5068,11 +4671,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn wiadomosc_wznowienia(
-        &self,
-        sw: &W,
-        tekst: Option<&str>,
-    ) -> Result<(), W::Blad> {
+    pub fn wiadomosc_wznowienia(&self, sw: &W, tekst: Option<&str>) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let nowe = w_nowe(sw, &w)?;
         let mut kandydaci: Vec<PathBuf> = Vec::new();
@@ -5085,9 +4684,10 @@ impl<W: Swiat> SesjaRdzen<W> {
                 }
             }
         }
-        let plik = kandydaci.into_iter().max().unwrap_or_else(|| {
-            nowe.join(format!("limit-{}.json", sw.teraz() as i64))
-        });
+        let plik = kandydaci
+            .into_iter()
+            .max()
+            .unwrap_or_else(|| nowe.join(format!("limit-{}.json", sw.teraz() as i64)));
         let teraz = sw.teraz();
         let godz = format_godzina(teraz);
         let tekst = match tekst {
@@ -5256,16 +4856,10 @@ impl<W: Swiat> SesjaRdzen<W> {
             } else {
                 self.model_stanu()
             };
-            if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?
-                .filter(|r| *r != 0.0)
-            {
+            if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?.filter(|r| *r != 0.0) {
                 let mut nowy = mapa.clone();
                 nowy.insert("do".into(), Value::from(reset));
-                rdzen_zapisz_stan(
-                    sw,
-                    &self.w,
-                    obj(vec![("limit", Value::Object(nowy))]),
-                )?;
+                rdzen_zapisz_stan(sw, &self.w, obj(vec![("limit", Value::Object(nowy))]))?;
                 return Ok(Some(reset + limit_zapas_s(sw)));
             }
             self.wiadomosc_wznowienia(sw, None)?;
@@ -5288,21 +4882,11 @@ impl<W: Swiat> SesjaRdzen<W> {
         log(
             sw,
             &self.w,
-            &format!(
-                "tura {id}: oddane w trakcie, {} znaków",
-                tekst.chars().count()
-            ),
+            &format!("tura {id}: oddane w trakcie, {} znaków", tekst.chars().count()),
         )
     }
 
-    pub fn po_turze(
-        &self,
-        sw: &W,
-        ja: &W::Obiekt,
-        t: &W::Obiekt,
-        ok: bool,
-        sekundy: i64,
-    ) -> Result<(), W::Blad> {
+    pub fn po_turze(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt, ok: bool, sekundy: i64) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let t_id = attr_string(sw, t, "id")?;
         let pominiete = vec_strings(&sw.atrybut(t, "pominiete")?);
@@ -5404,11 +4988,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 rdzen_zapisz_atomowo(sw, p, Value::Object(nowy))?;
             }
             if !wracaja.is_empty() {
-                rdzen_zapisz_stan(
-                    sw,
-                    &w,
-                    obj(vec![("ostatni_blad", Value::from(sw.teraz()))]),
-                )?;
+                rdzen_zapisz_stan(sw, &w, obj(vec![("ostatni_blad", Value::from(sw.teraz()))]))?;
                 let nazwy: Vec<String> = wracaja.iter().map(|(p, _)| file_name_str(p)).collect();
                 log(
                     sw,
@@ -5420,8 +5000,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                         nazwy.join(", ")
                     ),
                 )?;
-                let ponowione: std::collections::HashSet<PathBuf> =
-                    wracaja.iter().map(|(p, _)| p.clone()).collect();
+                let ponowione: std::collections::HashSet<PathBuf> = wracaja.iter().map(|(p, _)| p.clone()).collect();
                 wszystkie.retain(|(p, _)| !ponowione.contains(p));
                 if wszystkie.is_empty() {
                     return Ok(());
@@ -5452,11 +5031,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                     ]),
                 )?;
             }
-            rdzen_zapisz_stan(
-                sw,
-                &w,
-                obj(vec![("ostatni_blad", Value::from(sw.teraz()))]),
-            )?;
+            rdzen_zapisz_stan(sw, &w, obj(vec![("ostatni_blad", Value::from(sw.teraz()))]))?;
             log(sw, &w, &format!("tura {t_id}: błąd {kod} po {sekundy} s"))?;
             return Ok(());
         }
@@ -5554,11 +5129,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let do_czekania = sw.sesja_czekaj_na_limit(ja)?;
                 if let Some(do_) = do_czekania.filter(|d| *d != 0.0) {
                     if self.rpc_klon().is_some() {
-                        self.zamknij_proces(
-                            sw,
-                            false,
-                            "limit konta modelu: proces zamknięty do odnowienia",
-                        )?;
+                        self.zamknij_proces(sw, false, "limit konta modelu: proces zamknięty do odnowienia")?;
                     }
                     let czas = (do_ - sw.teraz()).clamp(0.2, 5.0);
                     sw.spanie(czas)?;
@@ -5593,11 +5164,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let bez_pracy = teraz - ruch;
                 if bez_pracy >= bezczynna && (!statystyki || bez_pracy >= bezczynna + 10.0) {
                     if podagenci_pracuja_core(sw, &self.w, Some(teraz))? {
-                        log(
-                            sw,
-                            &self.w,
-                            "proces omp bez tury, ale podagenci pracują: zostaje",
-                        )?;
+                        log(sw, &self.w, "proces omp bez tury, ale podagenci pracują: zostaje")?;
                         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                         st.ruch = teraz - bezczynna + podagenci_sprawdz_s(sw);
                     } else {
@@ -5607,7 +5174,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                             &format!(
                                 "proces omp bez pracy {} s: zamykam, sesja wolna",
                                 python_round0(teraz - ruch) as i64
-                            )
+                            ),
                         )?;
                         return Ok(0);
                     }
@@ -5625,9 +5192,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let _ = self.zamknij_proces(
                     sw,
                     true,
-                    &format!(
-                        "skrzynka przerwana ({typ}: SIGTERM skrzynki albo jej błąd), wiadomości zostają w nowe/"
-                    ),
+                    &format!("skrzynka przerwana ({typ}: SIGTERM skrzynki albo jej błąd), wiadomości zostają w nowe/"),
                 );
                 let _ = self.zamknij_proces(sw, false, "skrzynka kończy pracę");
                 Err(e)
@@ -5673,13 +5238,7 @@ pub fn pamiec_uzycia<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> 
     pamiec_uzycia_core(sw, w)
 }
 
-pub fn odswiez_w_tle<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    z: &Value,
-    teraz: f64,
-    wymus: bool,
-) -> Result<(), W::Blad> {
+pub fn odswiez_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, z: &Value, teraz: f64, wymus: bool) -> Result<(), W::Blad> {
     odswiez_w_tle_core(sw, w, z, teraz, wymus)
 }
 
@@ -5709,12 +5268,7 @@ pub fn okna_modelu<W: Swiat>(
     okna_modelu_core(sw, dane, dostawca, model, teraz)
 }
 
-pub fn reset_limitu<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    model: &str,
-    teraz: f64,
-) -> Result<Option<f64>, W::Blad> {
+pub fn reset_limitu<W: Swiat>(sw: &W, w: &W::Obiekt, model: &str, teraz: f64) -> Result<Option<f64>, W::Blad> {
     reset_limitu_core(sw, w, model, teraz)
 }
 
@@ -5729,61 +5283,31 @@ pub fn linia_modelu<W: Swiat>(
     linia_modelu_core(sw, w, model, myslenie, fast, teraz)
 }
 
-pub fn podagenci_pracuja<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    teraz: Option<f64>,
-) -> Result<bool, W::Blad> {
+pub fn podagenci_pracuja<W: Swiat>(sw: &W, w: &W::Obiekt, teraz: Option<f64>) -> Result<bool, W::Blad> {
     podagenci_pracuja_core(sw, w, teraz)
 }
 
-pub fn polecenie<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    reszta: &[String],
-    tura: bool,
-) -> Result<Vec<String>, W::Blad> {
+pub fn polecenie<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String], tura: bool) -> Result<Vec<String>, W::Blad> {
     polecenie_core(sw, w, reszta, tura)
 }
 
-pub fn cel<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    m: &Value,
-) -> Result<(String, String), W::Blad> {
+pub fn cel<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, String), W::Blad> {
     cel_core(sw, w, m)
 }
 
-pub fn wczytaj<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
+pub fn wczytaj<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
     wczytaj_core(sw, w)
 }
 
-pub fn przenies<W: Swiat>(
-    sw: &W,
-    p: &Path,
-    m: &Value,
-    cel_kat: &Path,
-    dodatki: Value,
-) -> Result<(), W::Blad> {
+pub fn przenies<W: Swiat>(sw: &W, p: &Path, m: &Value, cel_kat: &Path, dodatki: Value) -> Result<(), W::Blad> {
     przenies_core(sw, p, m, cel_kat, dodatki)
 }
 
-pub fn odzyskaj_polkniete<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    nazwy: Vec<String>,
-) -> Result<Vec<String>, W::Blad> {
+pub fn odzyskaj_polkniete<W: Swiat>(sw: &W, w: &W::Obiekt, nazwy: Vec<String>) -> Result<Vec<String>, W::Blad> {
     odzyskaj_polkniete_core(sw, w, nazwy)
 }
 
-pub fn pobierz_linki<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    tekst: &str,
-) -> Result<String, W::Blad> {
+pub fn pobierz_linki<W: Swiat>(sw: &W, w: &W::Obiekt, tekst: &str) -> Result<String, W::Blad> {
     pobierz_linki_core(sw, w, tekst)
 }
 
@@ -5803,37 +5327,24 @@ pub fn blok<W: Swiat>(
     };
     let tekst = str_or(get(m, "tekst"), "");
     let klucz = str_or(get(m, "klucz"), "");
-    let znak = if zrodlo == "panel"
-        && sw.regex_fullmatch_zrodla(Zrodlo::Rdzen, "KLUCZ_RE", &klucz)?
-    {
+    let znak = if zrodlo == "panel" && sw.regex_fullmatch_zrodla(Zrodlo::Rdzen, "KLUCZ_RE", &klucz)? {
         format!(" · #{klucz}")
     } else {
         String::new()
     };
-    let czas = get(m, "czas")
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "None".into());
+    let czas = get(m, "czas").map(tekst_pythona).unwrap_or_else(|| "None".into());
     let klucz_wpisu = w_klucz(sw, w)?;
     let tekst_wynik = if tekst.is_empty() {
         "(bez tekstu)".to_owned()
     } else {
         tekst.clone()
     };
-    let mut wynik = format!(
-        "[{etykieta} · {klucz_wpisu} · {czas}{znak} · wiadomość {i}/{n}]\n{tekst_wynik}"
-    );
+    let mut wynik = format!("[{etykieta} · {klucz_wpisu} · {czas}{znak} · wiadomość {i}/{n}]\n{tekst_wynik}");
     if let Some(odp) = get(m, "odpowiedz_na").filter(|v| prawdziwa(v)) {
-        wynik.push_str(&format!(
-            "\n\nOdpowiedź na wiadomość:\n{}",
-            tekst_pythona(odp)
-        ));
+        wynik.push_str(&format!("\n\nOdpowiedź na wiadomość:\n{}", tekst_pythona(odp)));
     }
     let linki = if zrodlo != "zwiad" {
-        pobierz_linki_core(
-            sw,
-            w,
-            &format!("{} {}", tekst, str_or(get(m, "odpowiedz_na"), "")),
-        )?
+        pobierz_linki_core(sw, w, &format!("{} {}", tekst, str_or(get(m, "odpowiedz_na"), "")))?
     } else {
         String::new()
     };
@@ -5939,19 +5450,11 @@ pub fn prompt<W: Swiat>(
         wstep.push('\n');
         wstep.push_str(POTWIERDZENIA);
     }
-    if partia_filtrowana
-        .iter()
-        .any(|(_, m)| truthy_opt(get(m, "przerwania")))
-    {
+    if partia_filtrowana.iter().any(|(_, m)| truthy_opt(get(m, "przerwania"))) {
         wstep.push('\n');
         wstep.push_str(PONOWIENIE);
     }
-    let wiadomosci = Value::Array(
-        partia_filtrowana
-            .iter()
-            .map(|(_, m)| m.clone())
-            .collect(),
-    );
+    let wiadomosci = Value::Array(partia_filtrowana.iter().map(|(_, m)| m.clone()).collect());
     let pamiec = if !partia_filtrowana.is_empty() {
         pamiec_tury_core(sw, w, &wiadomosci, &linki, true)?
     } else {
@@ -5990,11 +5493,7 @@ pub fn prompt<W: Swiat>(
     Ok((wynik, obrazy))
 }
 
-pub fn dopisek<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    m: &Value,
-) -> Result<(String, Vec<String>), W::Blad> {
+pub fn dopisek<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, Vec<String>), W::Blad> {
     let mut linki = Vec::new();
     let (b, obrazy) = blok(sw, w, m, 1, 1, &mut linki)?;
     let pamiec = pamiec_tury_core(sw, w, &Value::Array(vec![m.clone()]), &linki, false)?;
@@ -6022,12 +5521,7 @@ pub fn tozsamosc<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     tozsamosc_core(sw, w)
 }
 
-pub fn po_turze_mozg<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    wiadomosci: &Value,
-    odpowiedz: &str,
-) -> Result<Value, W::Blad> {
+pub fn po_turze_mozg<W: Swiat>(sw: &W, w: &W::Obiekt, wiadomosci: &Value, odpowiedz: &str) -> Result<Value, W::Blad> {
     po_turze_mozg_core(sw, w, wiadomosci, odpowiedz)
 }
 
@@ -6047,12 +5541,7 @@ pub fn na_start_zapisz<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     na_start_zapisz_core(sw, w)
 }
 
-pub fn straz<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    sieroty: bool,
-    wypisz: bool,
-) -> Result<Value, W::Blad> {
+pub fn straz<W: Swiat>(sw: &W, w: &W::Obiekt, sieroty: bool, wypisz: bool) -> Result<Value, W::Blad> {
     let sesja = w_sesja(sw, w)?;
     let sesje = w_sesje(sw, w)?;
     let na_sesji = straz_procesy_sesji(sw, &sesja, None, Some(&sesje))?;
@@ -6166,11 +5655,7 @@ pub fn stan_strazy<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
     ]))
 }
 
-pub fn przed_restartem<W: Swiat>(
-    sw: &W,
-    u: &Uklad,
-    czekaj_s: f64,
-) -> Result<i32, W::Blad> {
+pub fn przed_restartem<W: Swiat>(sw: &W, u: &Uklad, czekaj_s: f64) -> Result<i32, W::Blad> {
     let mut ostatnio = 0.0f64;
     loop {
         let apt = straz_apt_pracuje(sw)?;
@@ -6261,14 +5746,17 @@ pub fn przed_restartem<W: Swiat>(
     } else {
         sw.straz_zamknij_restart(&pidy, &wpisy_pidu)?
     };
-    sw.pisz_linie(format!(
+    sw.pisz_linie(&format!(
         "Sesje omp: zamknięte {} z {} (rozmowy zapisane, wznowisz je po restarcie).",
         zamkniete.len(),
         omp.len()
     ))?;
     for w in &wpisy {
         let r = straz(sw, w, false, false)?;
-        let k = get(&r, "koniec").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj());
+        let k = get(&r, "koniec")
+            .filter(|v| v.is_object())
+            .cloned()
+            .unwrap_or(empty_obj());
         let nazwa = w_nazwa(sw, w)?;
         sw.pisz_linie(&format!(
             "{nazwa}: {}",
@@ -6285,19 +5773,16 @@ pub fn przed_restartem<W: Swiat>(
         )?;
         return Ok(1);
     }
-    sw.pisz_linie(
-        "Gotowe. Teraz: sudo reboot   (bez -i: -i pomija blokadę apt i przerywa instalację pakietów)",
-    )?;
+    sw.pisz_linie("Gotowe. Teraz: sudo reboot   (bez -i: -i pomija blokadę apt i przerywa instalację pakietów)")?;
     Ok(0)
 }
 
-pub fn zamknij_bezczynna<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    dlaczego: &str,
-) -> Result<bool, W::Blad> {
+pub fn zamknij_bezczynna<W: Swiat>(sw: &W, w: &W::Obiekt, dlaczego: &str) -> Result<bool, W::Blad> {
     let s = rdzen_czytaj_stan(sw, w)?;
-    let term = get(&s, "terminal").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj());
+    let term = get(&s, "terminal")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or(empty_obj());
     if let Some(pid_v) = get(&term, "omp").filter(|v| prawdziwa(v)) {
         let pid = val_i64(pid_v);
         if pid != 0 && rdzen_zyje(sw, pid)? && rdzen_proces_tury(sw, w, pid, "")? {
@@ -6336,14 +5821,8 @@ fn zajeta_core<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
         && rdzen_terminal_w_tle(sw, get(&term, "pid").cloned().unwrap_or(Value::Null))?
         && rdzen_ostatni_ruch_s(sw, w)? >= rdzen_w_tle_s(sw)
     {
-        let dlaczego = format!(
-            "terminal w tle (tmux bez ekranu) bez ruchu, w skrzynce czeka {n}"
-        );
-        let zamkniete = call_so(
-            sw,
-            "zamknij_bezczynna",
-            vec![arg_o(w), arg_s(&dlaczego)],
-        )?;
+        let dlaczego = format!("terminal w tle (tmux bez ekranu) bez ruchu, w skrzynce czeka {n}");
+        let zamkniete = call_so(sw, "zamknij_bezczynna", vec![arg_o(w), arg_s(&dlaczego)])?;
         if prawdziwa(&zamkniete) {
             log(
                 sw,
@@ -6386,11 +5865,7 @@ fn zajeta_core<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
     if min != 0.0 && bezczynna > min * 60.0 && rdzen_blokada_zajeta(sw, w)? {
         let minuty = python_round0(bezczynna / 60.0) as i64;
         let dlaczego = format!("terminal bez ruchu {minuty} min, w skrzynce czeka {n}");
-        let zamkniete = call_so(
-            sw,
-            "zamknij_bezczynna",
-            vec![arg_o(w), arg_s(&dlaczego)],
-        )?;
+        let zamkniete = call_so(sw, "zamknij_bezczynna", vec![arg_o(w), arg_s(&dlaczego)])?;
         if prawdziwa(&zamkniete) {
             log(
                 sw,
@@ -6461,13 +5936,20 @@ pub fn skrzynka<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
 fn sprzatnij_po_poprzedniej<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
     let s = rdzen_czytaj_stan(sw, w)?;
     let r = get(&s, "rpc").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj());
-    let t = get(&s, "tura").filter(|v| v.is_object()).cloned().unwrap_or(empty_obj());
+    let t = get(&s, "tura")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or(empty_obj());
     if let Some(pid_v) = get(&r, "pid").filter(|v| prawdziwa(v)) {
         let pid = val_i64(pid_v);
         let silnik = str_or(get(&r, "silnik"), "");
         if pid != 0 && rdzen_zyje(sw, pid)? && rdzen_proces_tury(sw, w, pid, &silnik)? {
             let powod = "omp po poprzedniej skrzynce (padła albo restart), blokada jest już nasza: sierota";
-            let obcy = if silnik.is_empty() { "omp".to_owned() } else { silnik.clone() } != "omp";
+            let obcy = if silnik.is_empty() {
+                "omp".to_owned()
+            } else {
+                silnik.clone()
+            } != "omp";
             rdzen_sygnal(
                 sw,
                 w,
@@ -6499,9 +5981,7 @@ fn sprzatnij_po_poprzedniej<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Bl
         }
     }
     let id = str_or(get(&t, "id"), "");
-    if !id.is_empty()
-        && sw.regex_fullmatch_zrodla(Zrodlo::Rdzen, "TURA_RE", &id)?
-    {
+    if !id.is_empty() && sw.regex_fullmatch_zrodla(Zrodlo::Rdzen, "TURA_RE", &id)? {
         let plik = w_tura_dir(sw, w)?.join(format!("{id}.jsonl"));
         let ostatnia = match fs::read(&plik) {
             Ok(b) => {
@@ -6528,20 +6008,12 @@ fn sprzatnij_po_poprzedniej<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Bl
     let r_ma = r.as_object().is_some_and(|m| !m.is_empty());
     let t_ma = t.as_object().is_some_and(|m| !m.is_empty());
     if r_ma || t_ma {
-        rdzen_zapisz_stan(
-            sw,
-            w,
-            obj(vec![("rpc", Value::Null), ("tura", Value::Null)]),
-        )?;
+        rdzen_zapisz_stan(sw, w, obj(vec![("rpc", Value::Null), ("tura", Value::Null)]))?;
     }
     Ok(())
 }
 
-pub fn uruchom_skrzynke_w_tle<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    korzen: Option<&Path>,
-) -> Result<(), W::Blad> {
+pub fn uruchom_skrzynke_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(), W::Blad> {
     let mut argv = vec![
         sw.python_executable()?.to_string_lossy().into_owned(),
         "-X".into(),
@@ -6553,20 +6025,12 @@ pub fn uruchom_skrzynke_w_tle<W: Swiat>(
         argv.push("--korzen".into());
         argv.push(k.to_string_lossy().into_owned());
     }
-    argv.extend([
-        "sesja".into(),
-        w_klucz(sw, w)?,
-        "skrzynka".into(),
-    ]);
+    argv.extend(["sesja".into(), w_klucz(sw, w)?, "skrzynka".into()]);
     let repo = sw.repo_root()?;
     sw.uruchom_skrzynke_tlo(&argv, &repo)
 }
 
-pub fn mozg_terminalu<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    korzen: Option<&Path>,
-) -> Result<(Vec<String>, Value), W::Blad> {
+pub fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(Vec<String>, Value), W::Blad> {
     let repo = sw.repo_root()?;
     let rozszerzenie = repo.join("jarvo").join("omp").join("mozg_sesji.ts");
     if !w_wiedza(sw, w)? || !rozszerzenie.is_file() {
@@ -6585,18 +6049,13 @@ pub fn mozg_terminalu<W: Swiat>(
     }
     let klucz = w_klucz(sw, w)?;
     cli.extend(["sesja".into(), klucz.clone(), "wiedza".into()]);
-    let cli_json = serde_json::to_string(
-        &Value::Array(cli.into_iter().map(Value::String).collect()),
-    )
-    .unwrap_or_else(|_| "[]".into());
+    let cli_json = serde_json::to_string(&Value::Array(cli.into_iter().map(Value::String).collect()))
+        .unwrap_or_else(|_| "[]".into());
     let env = obj(vec![
         ("JARVO_SESJA_KLUCZ", Value::String(klucz)),
         ("JARVO_SESJA_WIEDZA", Value::String(cli_json)),
     ]);
-    Ok((
-        vec!["-e".into(), rozszerzenie.to_string_lossy().into_owned()],
-        env,
-    ))
+    Ok((vec!["-e".into(), rozszerzenie.to_string_lossy().into_owned()], env))
 }
 
 pub fn terminal<W: Swiat>(
@@ -6620,15 +6079,9 @@ pub fn terminal<W: Swiat>(
             w_nazwa(sw, w)?
         ))?;
         let zwolnij = w_skrzynka(sw, w)?.join(PLIK_ZWOLNIJ);
-        let tmp = zwolnij.with_file_name(format!(
-            ".{}.{}.tmp",
-            file_name_str(&zwolnij),
-            sw.pid_procesu()
-        ));
-        fs::write(&tmp, sw.pid_procesu().to_string())
-            .map_err(|e| W::Blad::from(Blad::systemu(e, &tmp)))?;
-        fs::rename(&tmp, &zwolnij)
-            .map_err(|e| W::Blad::from(Blad::systemu2(e, &tmp, &zwolnij)))?;
+        let tmp = zwolnij.with_file_name(format!(".{}.{}.tmp", file_name_str(&zwolnij), sw.pid_procesu()));
+        fs::write(&tmp, sw.pid_procesu().to_string()).map_err(|e| W::Blad::from(Blad::systemu(e, &tmp)))?;
+        fs::rename(&tmp, &zwolnij).map_err(|e| W::Blad::from(Blad::systemu2(e, &tmp, &zwolnij)))?;
         let czekanie = zablokuj_czekaj(sw, &plik);
         let _ = fs::remove_file(&zwolnij);
         czekanie?;
@@ -6713,17 +6166,10 @@ pub fn terminal<W: Swiat>(
     Ok(kod)
 }
 
-pub fn wpis<W: Swiat>(
-    sw: &W,
-    u: &Uklad,
-    klucz: &str,
-) -> Result<Option<W::Obiekt>, W::Blad> {
+pub fn wpis<W: Swiat>(sw: &W, u: &Uklad, klucz: &str) -> Result<Option<W::Obiekt>, W::Blad> {
     let klucz_norm = strip_py(klucz).to_lowercase();
     let wpisy = sw.wpisy_obiekty(&u.dane)?;
-    let znaleziony = wpisy
-        .into_iter()
-        .find(|(k, _)| k == &klucz_norm)
-        .map(|(_, w)| w);
+    let znaleziony = wpisy.into_iter().find(|(k, _)| k == &klucz_norm).map(|(_, w)| w);
     let Some(w) = znaleziony else {
         let plik = u.jarvo_dane().join("konfig").join("sesje.json");
         sw.pisz_bledy_linie(&format!(
@@ -6740,18 +6186,11 @@ pub fn wpis<W: Swiat>(
     Ok(Some(w))
 }
 
-pub fn wiadomosci_terminalu<W: Swiat>(
-    sw: &W,
-    teksty: &[Value],
-) -> Result<Value, W::Blad> {
+pub fn wiadomosci_terminalu<W: Swiat>(sw: &W, teksty: &[Value]) -> Result<Value, W::Blad> {
     let czas = format_pelny(sw.teraz());
     let mut wynik = Vec::new();
     for t in teksty {
-        let tekst = if prawdziwa(t) {
-            tekst_pythona(t)
-        } else {
-            String::new()
-        };
+        let tekst = if prawdziwa(t) { tekst_pythona(t) } else { String::new() };
         wynik.push(obj(vec![
             ("tekst", Value::String(tekst)),
             ("zrodlo", Value::String("terminal".into())),
@@ -6794,20 +6233,13 @@ fn json_dumps(v: &Value) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "null".into())
 }
 
-pub fn polecenie_wiedzy<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    reszta: &[String],
-) -> Result<i32, W::Blad> {
+pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     let co = reszta.first().map(String::as_str).unwrap_or("stan");
     if co == "tozsamosc" {
         let p = mozg_tozsamosc(sw, w)?;
         match p {
             None => {
-                sw.pisz_bledy_linie(&format!(
-                    "Wpis „{}” nie ma panel.tozsamosc.",
-                    w_klucz(sw, w)?
-                ))?;
+                sw.pisz_bledy_linie(&format!("Wpis „{}” nie ma panel.tozsamosc.", w_klucz(sw, w)?))?;
                 return Ok(2);
             }
             Some(p) => {
@@ -6825,20 +6257,12 @@ pub fn polecenie_wiedzy<W: Swiat>(
         sw.pisz_linie(&json_dumps(&r))?;
     } else if co == "przypomnij" && reszta.len() > 1 {
         let tekst = reszta[1..].join(" ");
-        let wiad = Value::Array(vec![obj(vec![(
-            "tekst",
-            Value::String(tekst),
-        )])]);
+        let wiad = Value::Array(vec![obj(vec![("tekst", Value::String(tekst))])]);
         let r = mozg_przypomnienie_zapisz(sw, &cfg, &wiad, false)?;
-        sw.pisz_linie(if r.is_empty() {
-            "(nic do przypomnienia)"
-        } else {
-            &r
-        })?;
+        sw.pisz_linie(if r.is_empty() { "(nic do przypomnienia)" } else { &r })?;
     } else if co == "ocena" && reszta.len() > 1 {
         let plik = PathBuf::from(&reszta[1]);
-        let dane = fs::read(&plik)
-            .map_err(|e| W::Blad::from(Blad::systemu(e, &plik)))?;
+        let dane = fs::read(&plik).map_err(|e| W::Blad::from(Blad::systemu(e, &plik)))?;
         let tekst = String::from_utf8(dane).map_err(|e| {
             let blad = e.utf8_error();
             W::Blad::from(Blad::utf8(e.as_bytes(), blad))
@@ -6873,12 +6297,10 @@ pub fn polecenie_wiedzy<W: Swiat>(
         } else {
             wejscie
         };
-        let d: Value = match serde_json::from_str(&wejscie) {
+        let d: Value = match serde_json::from_str::<Value>(&wejscie) {
             Ok(v) if v.is_object() => v,
             _ => {
-                sw.pisz_bledy_linie(
-                    "po-turze: na stdin JSON {\"wiadomosci\": [tekst…], \"odpowiedz\": tekst}",
-                )?;
+                sw.pisz_bledy_linie("po-turze: na stdin JSON {\"wiadomosci\": [tekst…], \"odpowiedz\": tekst}")?;
                 return Ok(2);
             }
         };
@@ -6907,11 +6329,7 @@ pub fn polecenie_wiedzy<W: Swiat>(
     Ok(0)
 }
 
-pub fn polecenie_silnika<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    reszta: &[String],
-) -> Result<i32, W::Blad> {
+pub fn polecenie_silnika<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     if reszta.is_empty() {
         let st = rdzen_silnik_skrzynki(sw, w)?;
         sw.pisz_linie(&json_dumps(&st))?;
@@ -7022,18 +6440,11 @@ pub fn polecenie_sesja<W: Swiat>(
     skrzynka(sw, w)
 }
 
-pub fn polecenie_przed_restartem<W: Swiat>(
-    sw: &W,
-    u: &Uklad,
-) -> Result<i32, W::Blad> {
+pub fn polecenie_przed_restartem<W: Swiat>(sw: &W, u: &Uklad) -> Result<i32, W::Blad> {
     przed_restartem(sw, u, 5.0)
 }
 
-pub fn polecenie_oddaj<W: Swiat>(
-    sw: &W,
-    a_tekst: &[String],
-    reszta: &[String],
-) -> Result<i32, W::Blad> {
+pub fn polecenie_oddaj<W: Swiat>(sw: &W, a_tekst: &[String], reszta: &[String]) -> Result<i32, W::Blad> {
     let mut czesci: Vec<String> = a_tekst.to_vec();
     czesci.extend(reszta.iter().cloned());
     let mut tekst = strip_py(&czesci.join(" ")).to_owned();
@@ -7044,10 +6455,7 @@ pub fn polecenie_oddaj<W: Swiat>(
         sw.pisz_bledy_linie("jarvo oddaj: brak tekstu (podaj go po poleceniu albo przez <<'EOF')")?;
         return Ok(2);
     }
-    sw.pisz_linie(&format!(
-        "oddane właścicielowi ({} znaków)",
-        tekst.chars().count()
-    ))?;
+    sw.pisz_linie(&format!("oddane właścicielowi ({} znaków)", tekst.chars().count()))?;
     Ok(0)
 }
 
@@ -7059,14 +6467,9 @@ pub fn sprzatnij_po_poprzedniej_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(
     sprzatnij_po_poprzedniej(sw, w)
 }
 
-pub fn zajmij_wiadomosc_pub<W: Swiat>(
-    sw: &W,
-    p: &Path,
-    blokady: &Arc<Mutex<Blokady>>,
-) -> Result<bool, W::Blad> {
+pub fn zajmij_wiadomosc_pub<W: Swiat>(sw: &W, p: &Path, blokady: &Arc<Mutex<Blokady>>) -> Result<bool, W::Blad> {
     zajmij_wiadomosc(sw, p, blokady)
 }
-
 
 pub fn _kiedy(ts: f64, teraz: f64) -> String {
     format_kiedy(ts, teraz)
@@ -7085,10 +6488,7 @@ pub fn prosba_stop_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Option<Value>,
 }
 
 #[cfg(unix)]
-pub fn wez_blokade_fd(
-    fd: i32,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<bool, Blad> {
+pub fn wez_blokade_fd(fd: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
     for proba in 0..10 {
         // SAFETY: wywołujący podaje deskryptor otwartego pliku.
         if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
@@ -7108,9 +6508,6 @@ pub fn wez_blokade_fd(
 }
 
 #[cfg(not(unix))]
-pub fn wez_blokade_fd(
-    _fd: i32,
-    _przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<bool, Blad> {
+pub fn wez_blokade_fd(_fd: i32, _przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
     Ok(true)
 }
