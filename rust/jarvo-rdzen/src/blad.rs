@@ -10,6 +10,14 @@ use crate::system;
 /// Rodzaj wyjątku z komunikatem modułu (nazwa klasy Pythona w opisie wariantu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rodzaj {
+    SqliteZajety,
+    SqliteDane,
+    SqliteWewnetrzny,
+    SqliteInterfejs,
+    SqlitePamiec,
+    Nieznana,
+    SqliteProgramowanie,
+    Runtime,
     NodeFloty,
     SystemExit,
     Sqlite,
@@ -72,9 +80,15 @@ impl Rodzaj {
     /// Nazwa wyjątku w komunikatach diagnostycznych polecenia Jarva.
     pub fn nazwa(self) -> &'static str {
         match self {
+            Self::SqliteDane => "DataError",
+            Self::SqliteWewnetrzny => "InternalError",
+            Self::SqliteInterfejs => "InterfaceError",
+            Self::SqlitePamiec => "MemoryError",
+            Self::Nieznana => "Nieznana",
+            Self::SqliteProgramowanie => "ProgrammingError",
             Self::NodeFloty => "BladNodeFloty",
             Self::SystemExit | Self::WyjscieKod => "SystemExit",
-            Self::Sqlite => "OperationalError",
+            Self::Sqlite | Self::SqliteZajety => "OperationalError",
             Self::SqliteBaza => "DatabaseError",
             Self::SqliteIntegralnosc => "IntegrityError",
             Self::Timeout => "TimeoutExpired",
@@ -83,7 +97,7 @@ impl Rodzaj {
             Self::PlikIstnieje => "FileExistsError",
             Self::Zajety => "BlockingIOError",
             Self::Nieosiagalne => "AssertionError",
-            Self::BrakDomu | Self::Python => "RuntimeError",
+            Self::BrakDomu | Self::Python | Self::Runtime => "RuntimeError",
             Self::ZlaWartosc => "ValueError",
             Self::BrakKlucza => "KeyError",
             Self::ZlyTyp => "TypeError",

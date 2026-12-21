@@ -6,6 +6,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "hq" / "plugin"))
 spec = importlib.util.spec_from_file_location("jarvo_hq_karty", REPO / "hq" / "plugin" / "karty.py")
@@ -108,6 +110,27 @@ def swiat(tmp_path):
     return db, state_db
 
 
+def test_zbiorczy_odczyt_zachowuje_gotowe_wyniki_tylko_przy_bledzie_sqlite(tmp_path):
+    ids = ["t_00000001", "t_00000002", "t_00000003"]
+    db = kanban(tmp_path / "kanban.db", [
+        (tid, tid, tid, "running", T0, T0, None, T0, i, None) for i, tid in enumerate(ids, 1)
+    ], [(i, tid, tid, "running", T0, None, None, None, None) for i, tid in enumerate(ids, 1)], [])
+
+    def odczytaj(blad):
+        def sesja(profil):
+            if profil == ids[1]:
+                raise blad
+            return None
+
+        return karty.stan_kart(db, ids, recenzent=None, state_db=sesja, etykieta=core.tool_label)
+
+    assert list(odczytaj(sqlite3.OperationalError("zajęta baza"))) == ids[:1]
+    with pytest.raises(ValueError, match="błędny profil"):
+        odczytaj(ValueError("błędny profil"))
+    with pytest.raises(KeyboardInterrupt):
+        odczytaj(KeyboardInterrupt())
+
+
 def test_stan_kart_pierwszej_sesji(tmp_path):
     db, state_db = swiat(tmp_path)
     ids = ["t_e4911a62", "t_2d67cf6c", "t_06f3c3fc", "t_00000aaa", "t_00000bbb", "t_nieznana1", "zle id", "t_e4911a62"]
@@ -131,14 +154,26 @@ def test_stan_kart_pierwszej_sesji(tmp_path):
     assert k["t_00000bbb"]["etap"] == "czeka" and k["t_00000bbb"]["agent"] == "jarvo-web"
 
 
-def test_etapy_kart():
-    e = karty._etap
-    assert e("review", "jarvo", "jarvo-web", "jarvo", "review_requested") == "do_oceny"
-    assert e("running", "jarvo-web", "jarvo-web", "jarvo", "changes_requested") == "poprawki"
-    assert e("ready", "jarvo-web", "jarvo-web", "jarvo", "changes_requested") == "poprawki"
-    assert e("blocked", "jarvo-web", "jarvo-web", "jarvo", "gave_up") == "porzucona"
-    assert e("archived", "jarvo-web", "jarvo-web", "jarvo", None) == "gotowe"
-    assert e("running", "jarvo", "jarvo", "jarvo", None) == "pracuje"                 # karta samego Jarva
+def test_etapy_kart(tmp_path):
+    przypadki = [
+        ("review", "jarvo", "jarvo-web", "review_requested", "do_oceny"),
+        ("running", "jarvo-web", "jarvo-web", "changes_requested", "poprawki"),
+        ("ready", "jarvo-web", "jarvo-web", "changes_requested", "poprawki"),
+        ("blocked", "jarvo-web", "jarvo-web", "gave_up", "porzucona"),
+        ("archived", "jarvo-web", "jarvo-web", None, "gotowe"),
+        ("running", "jarvo", "jarvo", None, "pracuje"),
+    ]
+    zadania, przebiegi, zdarzenia, etapy = [], [], [], {}
+    for i, (status, przypisany, agent, zdarzenie, etap) in enumerate(przypadki, 1):
+        tid = f"t_{i:08x}"
+        zadania.append((tid, tid, przypisany, status, T0, T0, None, None, i, None))
+        przebiegi.append((i, tid, agent, status, T0, None, None, None, None))
+        if zdarzenie:
+            zdarzenia.append((tid, i, zdarzenie, None, T0))
+        etapy[tid] = etap
+    db = kanban(tmp_path / "kanban.db", zadania, przebiegi, zdarzenia)
+    wynik = karty.stan_kart(db, list(etapy), recenzent="jarvo", state_db=lambda p: None, etykieta=core.tool_label)
+    assert {tid: w["etap"] for tid, w in wynik.items()} == etapy
 
 
 def test_przebieg_karty_wykonawca_i_sedzia(tmp_path):
@@ -208,4 +243,9 @@ def test_pliki_wyniku_bez_katalogow(tmp_path):
     katalog = tmp_path / "fonts"
     katalog.mkdir()
     obraz = str(tmp_path / "post.png")
-    assert karty._pliki({"artifacts": [obraz, str(tmp_path / "fonts-spec") + "/", str(katalog), obraz]}) == [obraz]
+    meta = {"artifacts": [obraz, str(tmp_path / "fonts-spec") + "/", str(katalog), obraz]}
+    tid = "t_11223344"
+    db = kanban(tmp_path / "kanban.db", [(tid, "Grafiki", "jarvo-studio", "done", T0, T0, T0, T0, 1, None)],
+                [(1, tid, "jarvo-studio", "done", T0, T0, "completed", None, json.dumps(meta))], [])
+    wynik = karty.stan_kart(db, [tid], recenzent="jarvo", state_db=lambda p: None, etykieta=core.tool_label)
+    assert wynik[tid]["pliki"] == [obraz]

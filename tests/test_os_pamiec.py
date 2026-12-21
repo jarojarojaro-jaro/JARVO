@@ -2,6 +2,7 @@
 i wąski odczyt przebiegów (rozmowy.przebiegi_osi). Atrapy jak w tests/test_scalanie.py."""
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -81,26 +82,32 @@ def dane():
     return Baza([w1], [p1], {"web": ["s1"]}), Staly(wiersze)
 
 
-def os_(db, czytnik, plik=None):
-    return json.dumps(sc.os_watku(db, czytnik, WID, budzenia=bz, plik=plik, utajnij=str), ensure_ascii=False)
+def os_(db, czytnik, plik=None, etykieta=None):
+    wynik = sc.os_watku(db, czytnik, WID, budzenia=bz, plik=plik, utajnij=str, etykieta=etykieta)
+    return json.dumps(wynik, ensure_ascii=False)
 
 
 @pytest.fixture
-def liczba(monkeypatch):
-    """Lista wywołań prawdziwego _czlonek; pamięć pozycji pusta na starcie testu."""
-    sc._czlonkowie.clear()
+def liczba():
+    """Dane mają jeden krok: wyliczenie jego etykiety oznacza ponowne przetworzenie sesji."""
     wolania = []
-    prawdziwy = sc._czlonek
-    monkeypatch.setattr(sc, "_czlonek", lambda *a, **k: wolania.append(1) or prawdziwy(*a, **k))
-    return wolania
+
+    def etykieta(nazwa, args):
+        wolania.append(nazwa)
+        return {}
+
+    return etykieta, wolania
 
 
 def z_pamiecia(liczba, db, staly, plik=None):
     """(odpowiedź z pamięcią, ile razy liczono pozycje); odpowiedź bez pamięci musi być znak w znak ta sama."""
-    przed = len(liczba)
-    wynik = os_(db, staly, plik)
-    liczone = len(liczba) - przed
-    assert wynik == os_(db, Zwykly(staly.wiersze), plik)
+    etykieta, wolania = liczba
+    wolania.clear()
+    wynik = os_(db, staly, plik, etykieta)
+    liczone = len(wolania)
+    wolania.clear()
+    assert wynik == os_(db, Zwykly(staly.wiersze), plik, etykieta)
+    assert wolania == ["terminal"]
     return wynik, liczone
 
 
@@ -118,7 +125,7 @@ def test_pozycje_czlonka_z_pamieci_te_same_co_bez_pamieci(liczba):
     assert liczone == 0 and bez_pliku != pierwsza and "/opt/data/x.txt\"}" not in bez_pliku
 
 
-def test_pliki_sprawdzane_tylko_dla_zwracanej_strony(liczba):
+def test_pliki_sprawdzane_tylko_dla_zwracanej_strony():
     """Wywołanie `os_watku(..., limit=4)` nie może sprawdzać na dysku (`plik()`) ścieżek z pozycji spoza strony."""
     wpisy, przebiegi, wiersze = [], [], []
     for n in range(1, 21):
@@ -228,7 +235,18 @@ def test_sql_przebiegow_osi_zostawia_payload_tylko_dopiskom():
     conn.close()
 
 
-def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+def sledz_odczyty(db):
+    odczyty = []
+
+    def zapytanie(sql):
+        if sql.lstrip().upper().startswith("SELECT"):
+            odczyty.append(sql)
+
+    db._conn.set_trace_callback(zapytanie)
+    return odczyty
+
+
+def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path):
     """W spoczynku `przebiegi_osi` nie wykonuje SELECT; zapis własny i zapis z drugiego połączenia unieważniają pamięć."""
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_v")
     db = rz.Rozmowy(tmp_path / "rozmowy.db")
@@ -240,18 +258,11 @@ def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch)
         p = db.dodaj_przebieg(watek_id=wid, wpis_id=e["id"], lancuch_id=e["id"], agent="jarvo",
                               stan="pracuje", kroki=[{"narzedzie": "terminal", "czas_ms": 12}])
 
-        odczyty = []
-        oryg_odczyt = db._odczyt
-
-        def liczacy_odczyt():
-            odczyty.append(1)
-            return oryg_odczyt()
-
-        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+        odczyty = sledz_odczyty(db)
 
         p1 = db.przebiegi_osi(wid)
         assert len(odczyty) == 1 and len(p1) == 1 and p1[0]["stan"] == "pracuje"
-        # Spoczynek: bez wywołania _odczyt (SQL), wynik identyczny
+        # Spoczynek: bez SELECT, wynik identyczny
         p2 = db.przebiegi_osi(wid)
         assert len(odczyty) == 1 and p2 == p1
         # Zapis z drugiego połączenia SQLite (jak proces bramy) musi natychmiast unieważnić pamięć
@@ -275,7 +286,7 @@ def test_przebiegi_osi_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch)
         db.zamknij()
 
 
-def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
+def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path):
     """W spoczynku `wpisy(wid, limit=...)` nie wykonuje SELECT; zapis własny i z drugiego połączenia unieważniają pamięć."""
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_pamiec_rozmowy_w")
     db = rz.Rozmowy(tmp_path / "rozmowy.db")
@@ -286,14 +297,7 @@ def test_wpisy_pamiec_i_zapis_drugiego_polaczenia(tmp_path, monkeypatch):
         e1 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="raz", klucz="k1", at=10.0)
         e2 = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="dwa", klucz="k2", at=20.0)
 
-        odczyty = []
-        oryg_odczyt = db._odczyt
-
-        def liczacy_odczyt():
-            odczyty.append(1)
-            return oryg_odczyt()
-
-        monkeypatch.setattr(db, "_odczyt", liczacy_odczyt)
+        odczyty = sledz_odczyty(db)
 
         w1 = db.wpisy(wid, limit=10_000)
         assert len(odczyty) == 1 and [x["tekst"] for x in w1] == ["raz", "dwa"]
@@ -329,6 +333,8 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
 
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_losowy_rozmowy")
     core = load_script("hq/plugin/hq_core.py", "jarvo_test_os_losowy_hq_core")
+    sciezki = load_script("hq/plugin/sciezki.py", "jarvo_test_os_losowy_sciezki")
+    ochrona = load_script("hq/plugin/ochrona.py", "jarvo_test_os_losowy_ochrona")
 
     class RozmowyBezPamieci(rz.Rozmowy):
         def wersja_danych(self):
@@ -362,7 +368,6 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
     czytnik_ref = cz.Czytnik(profile, lambda: ["jarvo"], tryb="zapasowy")
     czytnik_ref.linie_niezmienne = False
     roots = core.Roots(jarvo_dir=jarvo_dir, korzen=dom)
-    sc._czlonkowie.clear()
 
     def plik_z_pamiecia(raw: str):
         p = core.safe_path(raw, roots)
@@ -372,7 +377,7 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
         if not raw or "\x00" in raw:
             return None
         try:
-            p = (core.Path(core.sciezki.na_dysk(raw, dom))).resolve(strict=True)
+            p = Path(sciezki.na_dysk(raw, dom)).resolve(strict=True)
         except (OSError, RuntimeError):
             return None
         dozw = [(jarvo_dir / r).resolve() for r in core.PREVIEW_ROOTS] + [
@@ -383,7 +388,7 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
                 p.relative_to(r)
             except ValueError:
                 continue
-            if p.is_file() and not core._modul("ochrona").poufny_krok(p.as_posix()):
+            if p.is_file() and not ochrona.poufny_krok(p.as_posix()):
                 return core.file_entry(p)
             return None
         return None
@@ -415,7 +420,11 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
                 nowe[s][1] = max(nowe[s][0], min(nowe[s][1], inf["od_ponownie"]))
         ma_starsze = any(p["_i"] < nowe.get(s, [0, 0])[0] for s, p in scalone)
         kursor = sc.koduj_kursor(g, nowe)
-        wynik = {"pozycje": sc._gotowa_strona(strona, plik_bez_pamieci, str),
+        eksport = sc.pozycje_eksportu(db_ref, czytnik_ref, wid, limit=len(scalone) or 1,
+                                     budzenia=bz, plik=plik_bez_pamieci, utajnij=str)
+        assert [p["id"] for p in eksport] == [p["id"] for _, p in scalone]
+        gotowe = {(s, p["_i"], p["id"]): e for (s, p), e in zip(scalone, eksport)}
+        wynik = {"pozycje": [gotowe[s, p["_i"], p["id"]] for s, p in strona],
                  "przed": kursor if ma_starsze else None, "po": kursor}
         if pelny:
             wynik["pelny"] = True
