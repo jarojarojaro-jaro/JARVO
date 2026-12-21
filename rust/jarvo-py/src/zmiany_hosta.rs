@@ -3,9 +3,9 @@
 use std::io;
 
 use jarvo_rdzen::zmiany_hosta as rdzen;
-use pyo3::exceptions::{PyException, PyIndexError, PyTypeError};
+use pyo3::exceptions::{PyException, PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -90,13 +90,27 @@ pub(crate) fn z_json_zmiany<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'
     }
 }
 
-/// Wartość Pythona jako JSON dla szczegółów wpisu (str, int, dict, Path -> str).
+/// Wartość Pythona jako JSON dla szczegółów wpisu (str, liczby, bool, None, listy, krotki, słowniki, Path -> str).
 pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
     if let Ok(s) = obj.cast::<PyString>() {
         return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));
     }
+    if obj.cast::<PyBool>().is_ok() {
+        return Ok(Value::Bool(obj.extract::<bool>()?));
+    }
     if let Ok(i) = obj.extract::<i64>() {
         return Ok(Value::Number(i.into()));
+    }
+    if let Ok(u) = obj.extract::<u64>() {
+        return Ok(Value::Number(u.into()));
+    }
+    if let Ok(f) = obj.extract::<f64>() {
+        return serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .ok_or_else(|| PyValueError::new_err("Out of range float values are not JSON compliant"));
     }
     if let Ok(d) = obj.cast::<PyDict>() {
         let mut mapa = Map::new();
@@ -104,6 +118,13 @@ pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
             mapa.insert(napis_py_do_rdzen(k.str()?.as_any())?, py_do_json(&v)?);
         }
         return Ok(Value::Object(mapa));
+    }
+    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
+        let mut lista = Vec::new();
+        for element in obj.try_iter()? {
+            lista.push(py_do_json(&element?)?);
+        }
+        return Ok(Value::Array(lista));
     }
     if obj.hasattr("__fspath__")? {
         return Ok(Value::String(napis_py_do_rdzen(obj.str()?.as_any())?));
