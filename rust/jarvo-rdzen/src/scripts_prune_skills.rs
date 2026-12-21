@@ -502,7 +502,7 @@ mod testy {
         let katalog = baza.join("katalog");
         let plik = katalog.join("plik.txt");
         fs::create_dir_all(&katalog).unwrap();
-        fs::write(&plik, b"treść").unwrap();
+        fs::write(&plik, b"tresc").unwrap();
         fs::set_permissions(&plik, fs::Permissions::from_mode(0o640)).unwrap();
         fs::set_permissions(&katalog, fs::Permissions::from_mode(0o500)).unwrap();
 
