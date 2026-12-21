@@ -223,6 +223,7 @@ struct KontekstPy<'py> {
     linie_niezmienne: bool,
     wiersze_niezmienne: bool,
     sciezka_re: Option<Py<PyAny>>,
+    sciezka_klucz: KluczPy,
     plik_wtyczki: Option<PathBuf>,
 }
 
@@ -243,6 +244,7 @@ impl<'py> KontekstPy<'py> {
             linie_niezmienne: false,
             wiersze_niezmienne: false,
             sciezka_re: None,
+            sciezka_klucz: KluczPy::brak(),
             plik_wtyczki: None,
         }
     }
@@ -263,9 +265,24 @@ impl<'py> KontekstPy<'py> {
         if let Some(re) = d.get_item("SCIEZKA_RE")?
             && !re.is_none()
         {
+            self.sciezka_klucz = KluczPy::nowy(&re);
             self.sciezka_re = Some(re.unbind());
         }
         Ok(())
+    }
+
+    fn wzorzec_sciezek(&mut self) -> PyResult<Py<PyAny>> {
+        if let Some(re) = &self.sciezka_re {
+            return Ok(re.clone_ref(self.py));
+        }
+        let modul = self.sasiad("sciezki")?;
+        let m = modul.bind(self.py);
+        let korzen = m.getattr("korzen_danych")?.call0()?;
+        let wzorzec = m.getattr("wzorzec")?.call1((rdzen::WZOR_SCIEZKI, korzen))?;
+        self.sciezka_klucz = KluczPy::nowy(&wzorzec);
+        let zapisany = wzorzec.unbind();
+        self.sciezka_re = Some(zapisany.clone_ref(self.py));
+        Ok(zapisany)
     }
 
     fn sasiad(&self, nazwa: &str) -> PyResult<Py<PyAny>> {
@@ -385,18 +402,8 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
 
     fn znajdz_sciezki(&mut self, tekst: &str) -> Result<Vec<String>, Self::Blad> {
         let py = self.py;
-        let re = match &self.sciezka_re {
-            Some(r) => r.bind(py).clone(),
-            None => {
-                let modul = self.sasiad("sciezki")?;
-                let m = modul.bind(py);
-                let korzen = m.getattr("korzen_danych")?.call0()?;
-                let wzorzec = m.getattr("wzorzec")?.call1((rdzen::WZOR_SCIEZKI, korzen))?;
-                self.sciezka_re = Some(wzorzec.clone().unbind());
-                wzorzec
-            }
-        };
-        let wynik = re.call_method1("findall", (tekst,))?;
+        let re = self.wzorzec_sciezek()?;
+        let wynik = re.bind(py).call_method1("findall", (tekst,))?;
         let mut out = Vec::new();
         for el in wynik.try_iter()? {
             out.push(tekst_obiektu(&el?)?);
@@ -648,8 +655,14 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         self.wiersze_niezmienne
     }
 
-    fn id_obiekty(&self) -> [Self::Klucz; 3] {
-        self.klucze.clone()
+    fn id_obiekty(&mut self) -> Result<[Self::Klucz; 4], Self::Blad> {
+        self.wzorzec_sciezek()?;
+        Ok([
+            self.klucze[0].clone(),
+            self.klucze[1].clone(),
+            self.klucze[2].clone(),
+            self.sciezka_klucz.clone(),
+        ])
     }
 }
 
