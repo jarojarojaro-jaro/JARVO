@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-/* Test aplikacji Jarvo na żywo w przeglądarce (docs/HQ.md §2c, etap 2: §2e). Uruchamia go scripts/jarvo-e2e.sh
-   w kontenerze jarvo-hermes jako hermes; sam: node tests/live/jarvo_e2e.cjs etap1 (z JARVO_E2E_DIR, JARVO_E2E_INBOX)
-   albo etap2 / etap3 (profile testowe, atrapa modelu i JARVO_E2E_ATRAPA_DZIENNIK przygotowuje jarvo-e2e.sh).
+/* Test aplikacji Jarvo na żywo w przeglądarce (docs/HQ.md §2c, etap 2: §2e):
+   node tests/live/jarvo_e2e.cjs etap1 (z JARVO_E2E_DIR, JARVO_E2E_INBOX)
+   albo etap2 / etap3 (wymaga profili testowych, atrapy modelu i JARVO_E2E_ATRAPA_DZIENNIK).
    Etap 3 (aplikacja, docs/HQ.md „Aplikacja”): powłoka, jeden strumień, lista i wątek na żywo, szuflada, klawiatura.
 
-   Przeglądarka: playwright-core z /opt/jarvo/node/node_modules i /usr/local/bin/chromium. Logowanie loginem
-   i hasłem dashboardu z env kontenera (HERMES_DASHBOARD_BASIC_AUTH_*); hasła i ciasteczek nigdy nie wypisujemy.
+   Logowanie loginem i hasłem dashboardu ze zmiennych środowiskowych (HERMES_DASHBOARD_BASIC_AUTH_*); hasła
+   i ciasteczek nigdy nie wypisujemy.
    Wynik: raport JSON na stdout, kod 1 przy pierwszym nieudanym punkcie i dalej (punkty są niezależne, ile się da).
-   Zrzuty ekranu nieudanych punktów: $JARVO_E2E_DIR (jarvo-e2e.sh kasuje katalog po udanym przebiegu). */
+   Zrzuty ekranu nieudanych punktów: $JARVO_E2E_DIR. */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -18,7 +18,7 @@ const { chromium } = require("playwright-core");
 const ETAP = process.argv[2] || "etap1";
 const BASE = (process.env.JARVO_E2E_URL || "http://localhost:9119").replace(/\/+$/, "");
 const DIR = process.env.JARVO_E2E_DIR || fs.mkdtempSync("/tmp/jarvo-e2e-");
-const INBOX = process.env.JARVO_E2E_INBOX || "";                       // fiksturki w inbox (sprząta jarvo-e2e.sh)
+const INBOX = process.env.JARVO_E2E_INBOX || "";                       // fiksturki w inbox
 const STRONA = (process.env.JARVO_E2E_STRONA || "http://localhost:9188").replace(/\/+$/, "");   // zwykła strona tej samej witryny
 const PODGLAD = process.env.JARVO_E2E_PODGLAD || "http://localhost:9120";                      // serwer podglądu „▶ Odpal”
 const KNOWLEDGE = process.env.JARVO_KNOWLEDGE_DIR || "/opt/data/jarvo/knowledge";
@@ -94,7 +94,7 @@ async function zaloguj(page) {
   await Promise.all([czekajNa(page, "/jarvo", 20000), page.click(`${form} button[type=submit]`)]);
 }
 
-// strony prób w katalogu inbox (serwer podglądu :9120 z linkiem z tokenem i zwykły serwer :9188 jarvo-e2e.sh)
+// strony prób w katalogu inbox (serwer podglądu :9120 z linkiem z tokenem i zwykły serwer :9188)
 function fiksturki() {
   if (!INBOX) return;
   fs.mkdirSync(INBOX, { recursive: true });
@@ -521,7 +521,7 @@ async function etap1(browser) {
    ze strumienia SSE zbierane w stronie, sprawdzenia po stronie kontenera przez tests/live/jarvo_e2e_etap2.py
    (state.db, surowa brama profilu testowego, kanban, import, czytnik) i dziennik atrapy modelu
    ($JARVO_E2E_ATRAPA_DZIENNIK: każde ciało zapytania do „modelu” jako linia JSON). Profile test-e2e-a/b/j, atrapę
-   i agenci.json zakłada i sprząta scripts/jarvo-e2e.sh; wątki [E2E] test usuwa sam na końcu. */
+   i agenci.json przygotowuje otoczenie testu; wątki [E2E] test usuwa sam na końcu. */
 
 const P = "/api/plugins/jarvo-hq";
 const POMOC = path.join(REPO, "tests", "live", "jarvo_e2e_etap2.py");
@@ -705,7 +705,7 @@ async function strona(ctx) {
 async function etap2(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "pl-PL" });
   aktywna = null;                                           // strona robocza to JSON /health: zrzuty nic nie dają
-  musi(DZIENNIK, "brak JARVO_E2E_ATRAPA_DZIENNIK (uruchom przez scripts/jarvo-e2e.sh etap2)");
+  musi(DZIENNIK, "brak JARVO_E2E_ATRAPA_DZIENNIK (ustaw zmienną ze ścieżką dziennika atrapy modelu)");
   const logowanie = await ctx.newPage();
   await zaloguj(logowanie);
   await logowanie.close();
@@ -1240,8 +1240,7 @@ async function etap2(browser) {
    wygaśnięciu sesji. 3b (punkty 10–13): kompozytor (Enter, Shift+Enter, szkic wątku), odpowiedź strumieniem, Markdown
    odpowiedzi i echo HTML/javascript: jako tekst, adresat na jedną wiadomość, „Odpowiedz: <agent>”, wzmianka w środku
    zdania, karta zgody (wybory z wydarzenia, odliczanie, Odmów, „Czas minął” i „Poproś ponownie”). Zrzut rozmowy z punktu 10 trafia do JARVO_E2E_DIR (po sukcesie usuwany), a z JARVO_E2E_ZRZUT=<plik.png>
-   także tam (do obejrzenia). Te same profile test-e2e-* i atrapa co etap 2 (zakłada i sprząta scripts/jarvo-e2e.sh
-   etap3); wątki [E2E] test usuwa sam. Zapytania samego testu niosą X-E2E-Test i nie liczą się do sprawdzeń aplikacji. */
+   także tam (do obejrzenia). Te same profile test-e2e-* i atrapa co etap 2; wątki [E2E] test usuwa sam. Zapytania samego testu niosą X-E2E-Test i nie liczą się do sprawdzeń aplikacji. */
 
 const STRUMIEN = /\/api\/plugins\/jarvo-hq\/strumien\?/;
 const PNG_MALY = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";

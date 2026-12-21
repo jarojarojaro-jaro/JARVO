@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pomocnik testu E2E etapu 2 (silnik rozmów, docs/HQ.md §2e): wszystko, czego Playwright nie zrobi ze strony.
-Uruchamiają go scripts/jarvo-e2e.sh i tests/live/jarvo_e2e.cjs w kontenerze jarvo-hermes jako hermes (Python
-z /opt/hermes/.venv: yaml, Hermes). Każda komenda drukuje jeden JSON na stdout.
+Uruchamia go tests/live/jarvo_e2e.cjs Pythonem Hermesa instalacji natywnej (yaml, Hermes).
+Każda komenda drukuje jeden JSON na stdout.
 
 Klucze `API_SERVER_KEY` profili testowych powstają tu i czyta je tylko ten proces: nigdy nie trafiają na stdout,
 do wyjątku ani do dziennika (błędy drukujemy jako nazwę typu, bez treści).
@@ -43,7 +43,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-HOME = Path(os.environ.get("JARVO_E2E_HERMES_HOME", "/opt/data"))
+def _domyslny_home() -> Path:
+    hh = os.environ.get("JARVO_E2E_HERMES_HOME") or os.environ.get("HERMES_HOME")
+    if hh:
+        return Path(hh).expanduser()
+    repo = str(Path(__file__).resolve().parents[2])
+    if repo not in sys.path:
+        sys.path.insert(0, repo)
+    from jarvo import sciezki
+    return sciezki.uklad().dane
+
+
+HOME = _domyslny_home()
 PROFILE = HOME / "profiles"
 STAN = HOME / "jarvo" / "state"
 AGENCI_JSON = STAN / "agenci.json"

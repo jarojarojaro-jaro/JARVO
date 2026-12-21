@@ -1443,9 +1443,8 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == raport                  # ten sam raport na stdout
     assert live.bez_ogonkow("Zażółć  Gęślą JAŹŃ") == "zazolc gesla jazn"
     assert [nr for nr, *_ in live.PUNKTY] == [1, 2, 3, 5, 6, 7, 8, 10, 11] and live.DOMYSLNE == {1, 2, 3, 5, 6, 7, 8, 10}
-    # złe argumenty: kod 2 (argparse); pytest tylko natywnie
-    for zle in (["--wyniki", str(tmp_path), "--punkty", "1,x"], ["--wyniki", str(tmp_path), "--obraz", "--pytest"],
-                ["--punkty", "1"]):
+    # złe argumenty: kod 2 (argparse)
+    for zle in (["--wyniki", str(tmp_path), "--punkty", "1,x"], ["--punkty", "1"]):
         with pytest.raises(SystemExit) as e:
             live._argumenty(zle)
         assert e.value.code == 2, zle
@@ -1453,12 +1452,6 @@ def test_test_na_zywo_bez_instalacji_konczy_sie_raportem(tmp_path, capsys):
     png = tmp_path / "a.png"
     png.write_bytes(K.PNG + b"\0\0\0\rIHDR" + (40).to_bytes(4, "big") + (20).to_bytes(4, "big") + b"\x08\x06")
     assert live.png_wymiary(png) == (40, 20, 6)
-    # obraz Jarva: skrypty z repo, python3 z PATH, pliki próby w katalogu wyników
-    obraz = live.Obraz(live._argumenty(["--wyniki", str(tmp_path / "w"), "--obraz"])) if shutil.which("python3") \
-        else None
-    if obraz is not None:
-        assert obraz.konwertuj == SKRYPT.resolve() and obraz.port is None and obraz.skrzynka is None
-        assert obraz.korzen_proby == (tmp_path / "w").resolve()
     # sprzątanie: pliki próby i puste katalogi wyników panelu w skrzynce, sama skrzynka zostaje
     skrzynka = tmp_path / "inbox"
     wynik = skrzynka / "2026-10-25" / "konwerter" / "a.jpg"
@@ -1492,11 +1485,6 @@ def test_test_na_zywo_przegladarka_to_chrome_z_systemu(tmp_path, monkeypatch):
     assert "z marką Google" in blad(str(kopia), kopia), "kopia przeglądarki w <program> to stan sprzed decyzji"
     markowy["tak"] = False
     assert "z marką Google" in blad(str(systemowy), systemowy), "Chromium bez marki to nie Google Chrome"
-    obraz = object.__new__(live.Obraz)
-    obraz.chrome = str(systemowy)
-    assert obraz.blad_przegladarki() is None
-    obraz.chrome = None
-    assert "brak Chromium obrazu" in obraz.blad_przegladarki()
 
 
 # --------------------------------------------------------------------------- jarvo: pack.py natywnie (F05)
