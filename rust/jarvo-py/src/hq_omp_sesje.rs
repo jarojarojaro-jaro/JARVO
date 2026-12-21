@@ -1060,11 +1060,14 @@ fn z_kontekstem<'py, T>(
 ) -> PyResult<T> {
     let k = Kontekst::nowy(py, w_py)?;
     let wynik = {
-        let mut przerwanie = || match py.check_signals() {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                k.zapisz(e);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
+        let mut przerwanie = || {
+            py.detach(|| std::thread::sleep(std::time::Duration::from_millis(10)));
+            match py.check_signals() {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    k.zapisz(e);
+                    Err(io::Error::from(io::ErrorKind::Interrupted))
+                }
             }
         };
         f(&k, &mut przerwanie)
