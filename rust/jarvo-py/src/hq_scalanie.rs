@@ -6,9 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use jarvo_rdzen::fundament::json::prawdziwa;
 use jarvo_rdzen::hq_scalanie::{self as rdzen, BladCzytnika, Linia, Pamieci, PlikArg, Pozycja, SesjaLinii};
-use pyo3::exceptions::{
-    PyAttributeError, PyKeyboardInterrupt, PyKeyError, PyRuntimeError, PyTypeError, PyValueError,
-};
+use pyo3::exceptions::{PyAttributeError, PyKeyError, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use serde_json::Value;

@@ -1315,6 +1315,9 @@ impl<E: From<Blad>> From<Blad> for BladCzlonka<E> {
     }
 }
 
+type WynikCzlonka<E> = Result<(Vec<Pozycja>, Value, Option<Wznow>), BladCzlonka<E>>;
+type WynikOgon<E> = Result<(Vec<Pozycja>, Value, Option<Wznow>), E>;
+
 /// Stan przed wierszem, od którego można wznowić liczenie od ogona.
 #[derive(Debug, Clone)]
 struct Punkt {
@@ -1342,7 +1345,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
     wejscie: CzlonekWejscie<'_, C::Klucz>,
     wznow: Option<&Wznow>,
     buduj_slad: bool,
-) -> Result<(Vec<Pozycja>, Value, Option<Wznow>), BladCzlonka<C::Blad>> {
+) -> WynikCzlonka<C::Blad> {
     let CzlonekWejscie {
         agent,
         rola,
@@ -1420,8 +1423,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
         if let Some(id_w) = &w.biezacy {
             let mut znaleziony = None;
             for &idx in &nasze {
-                let id_p = pole(&przebiegi[idx], "id")
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
+                let id_p = pole(&przebiegi[idx], "id").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
                 if id_p == id_w {
                     znaleziony = Some(idx);
                     break;
@@ -1541,9 +1543,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                 if rodzaj == Value::String("steer".to_owned()) {
                     let mut nasz_steer = false;
                     for d in &dopisane {
-                        if c.dopisek_w_steerze(&tresc, d)
-                            .map_err(BladCzlonka::Kontekst)?
-                        {
+                        if c.dopisek_w_steerze(&tresc, d).map_err(BladCzlonka::Kontekst)? {
                             nasz_steer = true;
                             break;
                         }
@@ -1720,8 +1720,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     let nazwa_r = pole(&r, "nazwa")
                         .cloned()
                         .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "nazwa"))?;
-                    let pliki_wynik = pliki(c, &tekst_pythona(&tekst_r), plik)
-                        .map_err(BladCzlonka::Kontekst)?;
+                    let pliki_wynik = pliki(c, &tekst_pythona(&tekst_r), plik).map_err(BladCzlonka::Kontekst)?;
                     let (pliki_val, pliki_krotka) = pliki_wynik.do_wartosci();
                     let mut pola: Vec<(String, Value)> = vec![
                         ("id".to_owned(), Value::String(klucz)),
@@ -1886,9 +1885,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     }
                     let nazwa = nazwa_narzedzia(tc);
                     let args_dane = args(tc);
-                    let e = c
-                        .etykieta(&nazwa, &args_dane)
-                        .map_err(BladCzlonka::Kontekst)?;
+                    let e = c.etykieta(&nazwa, &args_dane).map_err(BladCzlonka::Kontekst)?;
                     let klucz_przebiegu = biezacy
                         .and_then(|b| pole(&przebiegi[b], "id"))
                         .map(tekst_lub_pusty_val)
@@ -2143,9 +2140,7 @@ fn tylko_dopisek<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> boo
     if old.sesja_id != s.sesja_id {
         return false;
     }
-    if !matches!(&old.stan, Value::String(st) if st == "ok")
-        || !matches!(&s.stan, Value::String(st) if st == "ok")
-    {
+    if !matches!(&old.stan, Value::String(st) if st == "ok") || !matches!(&s.stan, Value::String(st) if st == "ok") {
         return false;
     }
     if s.wiersze.len() <= old.wiersze_id.len() {
@@ -2185,7 +2180,7 @@ fn ogon<C: Kontekst>(
     nadpisz: Option<&Value>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
-) -> Result<(Vec<Pozycja>, Value, Option<Wznow>), C::Blad> {
+) -> WynikOgon<C::Blad> {
     let w = stary.and_then(|j| j.wznow.as_ref());
     let mozliwy = w.is_some()
         && c.wiersze_niezmienne()
