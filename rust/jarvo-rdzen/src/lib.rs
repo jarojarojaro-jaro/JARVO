@@ -4,6 +4,7 @@
 
 pub mod blad;
 pub mod chrome;
+pub mod fundament;
 pub mod hermes;
 pub mod manifest;
 pub mod manimgx;
