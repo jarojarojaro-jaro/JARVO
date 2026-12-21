@@ -2,11 +2,11 @@
 decyzja I36): re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/wiedza_cli.rs, wiązanie z
 Pythonem: rust/jarvo-py/src/wiedza_cli.rs, budowa modułu: rust/README.md.
 """
-import os
-import sys
+import os as _os
+import sys as _sys
 
 if __package__ in (None, ""):                         # `python jarvo/wiedza_cli.py`: pakiet jarvo z katalogu wyżej
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 
 from jarvo import instalator, przenosne, sciezki, srodowisko  # noqa: E402,F401
 from jarvo.sciezki import Uklad  # noqa: E402,F401
@@ -25,4 +25,4 @@ from jarvo.jarvo_rdzen.wiedza_cli import (  # noqa: E402,F401
 )
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _sys.exit(main())
