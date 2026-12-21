@@ -5,11 +5,15 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 
 | skrzynia | co |
 |---|---|
-| [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
-| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py` i `tesseract.py` re-eksportują jego podmoduły |
+| [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
+| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
+
+`venvy.py` i `hermes.py` zachowują funkcję `zainstaluj` widoczną dla `inspect.getsource`.
+`manimgx.py` jest też punktem wejścia programu w `bin-floty`: ładuje moduł natywny obok programu przy `-I -S`
+i przekazuje do niego wywołania z uwzględnieniem podmian w testach.
 
 ## Moduł w repo i w instalacji
 
