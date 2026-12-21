@@ -9,7 +9,7 @@ use jarvo_rdzen::hq_kontekst::{Obiekty, Utajnij};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyAny, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
+use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 
 use crate::wspolne::{sciezka_py, sciezka_z};
 
@@ -30,6 +30,11 @@ fn domyslna_krotka() -> Py<PyAny> {
 /// Domyślne zero (`0`).
 fn domyslne_zero() -> Py<PyAny> {
     Python::attach(|py| PyInt::new(py, 0i64).into_any().unbind())
+}
+
+/// Domyślne fałsz (`False`).
+fn domyslne_false() -> Py<PyAny> {
+    Python::attach(|py| PyBool::new(py, false).to_owned().into_any().unbind())
 }
 
 /// `Path(x)` jako ścieżka Rusta.
@@ -361,6 +366,7 @@ fn godzina(py: Python<'_>, ts: f64, teraz: Option<&Bound<'_, PyAny>>) -> PyResul
 
 /// Nazwa wyświetlana agenta (nigdy uchwyt): jedna linia, bez znaczników-podróbek.
 #[pyfunction]
+#[pyo3(signature = (agent, nazwy))]
 fn nazwa(py: Python<'_>, agent: &Bound<'_, PyAny>, nazwy: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let agent = agent.extract::<String>()?;
     let mut ot = Kontekst::nowy(py);
@@ -378,6 +384,7 @@ fn _utajnij_domyslnie(py: Python<'_>) -> PyResult<Py<PyAny>> {
 
 /// Pole danych: jedna linia, bez sekretów, bez znaczników-podróbek.
 #[pyfunction]
+#[pyo3(signature = (tekst, utajnij))]
 fn _czysc(py: Python<'_>, tekst: &Bound<'_, PyAny>, utajnij: Option<&Bound<'_, PyAny>>) -> PyResult<String> {
     let tekst = str_or_pusty(tekst)?;
     let mut ot = Kontekst::nowy(py);
@@ -592,13 +599,13 @@ fn prosba_wlasciciela<'py>(
 
 /// Całe `payload.tekst`: blok (gdy jest) i prośba z etykietą.
 #[pyfunction]
-#[pyo3(signature = (*, blok_kontekstu, prosba, kod_bloku, zlecenie=None, utajnij=None))]
+#[pyo3(signature = (*, blok_kontekstu, prosba, kod_bloku, zlecenie=domyslne_false(), utajnij=None))]
 fn tekst_przebiegu<'py>(
     py: Python<'py>,
     blok_kontekstu: &Bound<'py, PyAny>,
     prosba: &Bound<'py, PyAny>,
     kod_bloku: &Bound<'py, PyAny>,
-    zlecenie: Option<&Bound<'py, PyAny>>,
+    zlecenie: Py<PyAny>,
     utajnij: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<String> {
     let blok_prawda = blok_kontekstu.is_truthy()?;
@@ -607,10 +614,7 @@ fn tekst_przebiegu<'py>(
     } else {
         String::new()
     };
-    let zlecenie_prawda = match zlecenie {
-        Some(z) => z.is_truthy()?,
-        None => false,
-    };
+    let zlecenie_prawda = zlecenie.bind(py).is_truthy()?;
     let prosba_str = if zlecenie_prawda || !blok_prawda {
         str_or_pusty(prosba)?
     } else {
