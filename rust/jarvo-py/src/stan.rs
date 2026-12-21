@@ -102,7 +102,7 @@ fn domyslny_wolaj() -> Py<PyAny> {
 }
 
 fn wywolaj_wolaj(py: Python<'_>, funkcja: &Py<PyAny>, argv: &[String]) -> Result<String, BladWywolania> {
-    let lista = PyList::new(py, argv.iter().map(|s| PyString::new(py, s))).map_err(BladWywolania)?;
+    let lista = PyList::new(py, argv.iter().map(|s| PyString::new(py, s.as_str()))).map_err(BladWywolania)?;
     let wynik = funkcja.bind(py).call1((lista,)).map_err(BladWywolania)?;
     wynik.extract::<String>().map_err(BladWywolania)
 }
@@ -132,7 +132,7 @@ struct ZaleznosciPy<'py> {
 }
 
 impl<'py> ZaleznosciPy<'py> {
-    fn nowy(py: Python<'py>, u: &Bound<'py, PyAny>) -> Self {
+    fn nowy(py: Python<'py>, u: &Bound<'_, PyAny>) -> Self {
         ZaleznosciPy {
             py,
             u_py: u.clone().unbind(),
@@ -285,7 +285,7 @@ impl rdzen::Czesci<BladWywolania> for CzesciPy<'_> {
         let mut lista = Vec::new();
         for element in wynik.try_iter().map_err(BladWywolania)? {
             let element = element.map_err(BladWywolania)?;
-            lista.push(element.str().map_err(BladWywolania)?.to_string_lossy().into_owned());
+            lista.push(element.extract::<String>().map_err(BladWywolania)?);
         }
         Ok(lista)
     }

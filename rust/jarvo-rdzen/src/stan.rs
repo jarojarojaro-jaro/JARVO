@@ -1592,8 +1592,8 @@ pub fn czesc_polecenia(u: &Uklad) -> Vec<String> {
         let mut opis = String::new();
         if let Ok(dane) = fs::read(&p) {
             let surowy = String::from_utf8_lossy(&dane);
-            let tekst = przenosne::nowe_linie(&surowy);
-            for linia in tekst::linie(&tekst).into_iter().take(8) {
+            let zawartosc = przenosne::nowe_linie(&surowy);
+            for linia in tekst::linie(&zawartosc).into_iter().take(8) {
                 if let Some(m) = pierwszy_komentarz(linia)
                     && !m.is_empty()
                 {
@@ -1783,8 +1783,8 @@ pub fn czesc_serwis<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut
 }
 
 pub fn czesc_wiedza<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut Z) -> Result<Vec<String>, E> {
-    let (kod, tekst) = zaleznosci.wiedza_status(u, ot)?;
-    let mut w: Vec<String> = tekst::linie(&tekst)
+    let (kod, wyjscie) = zaleznosci.wiedza_status(u, ot)?;
+    let mut w: Vec<String> = tekst::linie(&wyjscie)
         .into_iter()
         .map(|x| system::py_strip(x).to_owned())
         .filter(|x| !x.is_empty())
@@ -1804,8 +1804,8 @@ pub fn czesc_wiedza<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut
 }
 
 pub fn czesc_telefony<E, Z: Zaleznosci<E>>(u: &Uklad, ot: &Z::Ot, zaleznosci: &mut Z) -> Result<Vec<String>, E> {
-    let tekst = zaleznosci.telefony_status(u, ot)?;
-    let mut w: Vec<String> = tekst::linie(&tekst)
+    let wyjscie = zaleznosci.telefony_status(u, ot)?;
+    let mut w: Vec<String> = tekst::linie(&wyjscie)
         .into_iter()
         .map(|x| system::py_strip(x).to_owned())
         .filter(|x| !x.is_empty())
