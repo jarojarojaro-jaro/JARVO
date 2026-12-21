@@ -560,7 +560,17 @@ mod testy {
             let prog = t.sciezka().join("chrome");
             fs::write(&prog, "#!/bin/sh\necho 'Google Chrome 158.0.8127.88 '\n").unwrap();
             fs::set_permissions(&prog, fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(wersja(prog.as_os_str()).as_deref(), Some("158.0.8127.88"));
+            // świeżo zapisany skrypt bywa „Text file busy”, gdy równoległy test sklonował proces z jeszcze otwartym
+            // deskryptorem zapisu (fork przed exec); wtedy `wersja` daje None (21.12 pod obciążeniem InstaBoxa)
+            let mut w = wersja(prog.as_os_str());
+            for _ in 0..20 {
+                if w.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                w = wersja(prog.as_os_str());
+            }
+            assert_eq!(w.as_deref(), Some("158.0.8127.88"));
         }
     }
 }
