@@ -21,6 +21,7 @@ ConnectNamedPipe
 ContextVar
 ConvertSecurityDescriptorToStringSecurityDescriptorW
 CreateFile
+CreateFileW
 CreateJobObjectW
 CreateJunction
 CreateKeyEx
@@ -50,6 +51,7 @@ GetACP
 GetConsoleMode
 GetConsoleWindow
 GetDriveTypeW
+GetExitCodeProcess
 GetExtendedTcpTable
 GetLogicalDrives
 GetOEMCP
@@ -80,6 +82,7 @@ MockTransport
 ModuleType
 NamedTemporaryFile
 OpenKey
+OpenProcess
 OperationalError
 POINTER
 PdfDocument
@@ -236,6 +239,7 @@ ceil
 chdir
 check_all_command_guards
 chord_at
+clear
 clear_messages
 clock_gettime
 collect
@@ -648,6 +652,7 @@ scan_skill
 scroll_into_view_if_needed
 segment_batch
 select_option
+send_bytes
 send_error
 send_header
 send_response
