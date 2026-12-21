@@ -346,10 +346,8 @@ impl Proces {
             if let Some(kod) = self.poll()? {
                 return Ok(kod);
             }
-            if let Some(d) = deadline {
-                if Instant::now() >= d {
-                    return Err(BladProcesu::Timeout);
-                }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Err(BladProcesu::Timeout);
             }
             czekaj_do(deadline, przerwanie).map_err(BladProcesu::Przerwane)?;
         }
@@ -478,10 +476,8 @@ impl Proces {
             if let Some(kod) = self.poll()? {
                 return Ok(kod);
             }
-            if let Some(d) = deadline {
-                if Instant::now() >= d {
-                    return Err(BladProcesu::Timeout);
-                }
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                return Err(BladProcesu::Timeout);
             }
             czekaj_do(deadline, przerwanie).map_err(BladProcesu::Przerwane)?;
         }
@@ -549,10 +545,13 @@ pub fn bez_dziedziczenia() {
             };
             let mut fds = Vec::new();
             for wpis in wpisy.flatten() {
-                if let Ok(nazwa) = wpis.file_name().into_string() {
-                    if let Ok(fd) = nazwa.parse::<i32>() {
-                        fds.push(fd);
-                    }
+                if let Some(fd) = wpis
+                    .file_name()
+                    .into_string()
+                    .ok()
+                    .and_then(|nazwa| nazwa.parse::<i32>().ok())
+                {
+                    fds.push(fd);
                 }
             }
             for fd in fds {
@@ -660,11 +659,9 @@ impl AkcjePosix {
         Ok(AkcjePosix(akcje))
     }
 
-    fn dodaj_open(&mut self, fd: i32, sciezka: &CString, flagi: i32, tryb: u32) -> Result<(), io::Error> {
+    fn dodaj_open(&mut self, fd: i32, sciezka: &CString, flagi: i32, tryb: libc::mode_t) -> Result<(), io::Error> {
         // SAFETY: struktura jest zainicjalizowana, `sciezka` jest napisem zakończonym zerem.
-        let r = unsafe {
-            libc::posix_spawn_file_actions_addopen(&mut self.0, fd, sciezka.as_ptr(), flagi, tryb as libc::mode_t)
-        };
+        let r = unsafe { libc::posix_spawn_file_actions_addopen(&mut self.0, fd, sciezka.as_ptr(), flagi, tryb) };
         if r != 0 {
             return Err(io::Error::from_raw_os_error(r));
         }
@@ -1422,10 +1419,10 @@ impl Przegladarka {
                 }
                 let blad = io::Error::last_os_error();
                 match blad.raw_os_error() {
-                    Some(libc::EINTR) => {
+                    Some(kod) if kod == libc::EINTR => {
                         przerwanie()?;
                     }
-                    Some(libc::EAGAIN) | Some(libc::EWOULDBLOCK) => {
+                    Some(kod) if kod == libc::EAGAIN || kod == libc::EWOULDBLOCK => {
                         przerwanie()?;
                         let mut pfd = libc::pollfd {
                             fd,
@@ -1523,27 +1520,22 @@ impl Przegladarka {
             Value::Object(Map::new())
         };
         wiadomosc.insert("params".to_owned(), params);
-        if let Some(s) = &sesja {
-            if prawdziwa(s) {
-                wiadomosc.insert("sessionId".to_owned(), s.clone());
-            }
+        if let Some(s) = sesja.as_ref().filter(|s| prawdziwa(s)) {
+            wiadomosc.insert("sessionId".to_owned(), s.clone());
         }
         let wpis = Arc::new(Wpis::nowy(sesja));
         zablokuj(&self.stan.czeka).insert(ident, wpis.clone());
         let mut dane = json_dumps_py(&Value::Object(wiadomosc)).into_bytes();
         dane.push(0);
-        match self.zapisz(&dane, przerwanie) {
-            Ok(()) => {}
-            Err(e) => {
-                if e.kind() == io::ErrorKind::Interrupted {
-                    return Err(BladCdp::Przerwane(e));
-                }
-                zablokuj(&self.stan.czeka).remove(&ident);
-                return Err(BladCdp::KoniecPrzegladarki {
-                    metoda: metoda.to_owned(),
-                    tekst: format!("potok CDP zamknięty ({})", opis_oserror(&e)),
-                });
+        if let Err(e) = self.zapisz(&dane, przerwanie) {
+            if e.kind() == io::ErrorKind::Interrupted {
+                return Err(BladCdp::Przerwane(e));
             }
+            zablokuj(&self.stan.czeka).remove(&ident);
+            return Err(BladCdp::KoniecPrzegladarki {
+                metoda: metoda.to_owned(),
+                tekst: format!("potok CDP zamknięty ({})", opis_oserror(&e)),
+            });
         }
         Ok(Oczekiwanie {
             ident,
@@ -1704,12 +1696,12 @@ impl Przegladarka {
             _ => Value::Object(Map::new()),
         };
         if metoda == "Target.detachedFromTarget" {
-            if let Value::Object(p) = &params {
-                if let Some(sesja) = p.get("sessionId") {
-                    if prawdziwa(sesja) {
-                        self.odlaczona_z_value(sesja);
-                    }
-                }
+            if let Some(sesja) = params
+                .as_object()
+                .and_then(|p| p.get("sessionId"))
+                .filter(|s| prawdziwa(s))
+            {
+                self.odlaczona_z_value(sesja);
             }
         }
         let sesja = match mapa.get("sessionId") {
@@ -1844,7 +1836,9 @@ fn czytaj_porcje(uchwyt: Uchwyt, buf: &mut [u8]) -> Result<Option<usize>, io::Er
     if n < 0 {
         let e = io::Error::last_os_error();
         match e.raw_os_error() {
-            Some(libc::EINTR) | Some(libc::EAGAIN) | Some(libc::EWOULDBLOCK) => return Ok(Some(0)),
+            Some(kod) if kod == libc::EINTR || kod == libc::EAGAIN || kod == libc::EWOULDBLOCK => {
+                return Ok(Some(0));
+            }
             _ => return Err(e),
         }
     }
@@ -1911,12 +1905,12 @@ fn wiadomosc_w_stanie(stan: &Arc<Stan>, linia: &[u8]) {
         _ => Value::Object(Map::new()),
     };
     if metoda == "Target.detachedFromTarget" {
-        if let Value::Object(p) = &params {
-            if let Some(sesja) = p.get("sessionId") {
-                if prawdziwa(sesja) {
-                    odlaczona_w_stanie(stan, sesja);
-                }
-            }
+        if let Some(sesja) = params
+            .as_object()
+            .and_then(|p| p.get("sessionId"))
+            .filter(|s| prawdziwa(s))
+        {
+            odlaczona_w_stanie(stan, sesja);
         }
     }
     let sesja = match mapa.get("sessionId") {
@@ -2121,7 +2115,7 @@ while True:
         let w = p
             .wyslij("Browser.getVersion", json!({"a": 1}), None, Some(10.0), &mut przerwanie)
             .unwrap();
-        assert_eq!(w["echo"], "Browser.getVersion");
+        assert_eq!(w["echo"], json!("Browser.getVersion"));
         assert_eq!(w["params"], json!({"a": 1}));
         let argv: Vec<String> = serde_json::from_value(w["argv"].clone()).unwrap();
         assert!(argv.iter().any(|a| a == "--remote-debugging-pipe"));
@@ -2129,7 +2123,7 @@ while True:
         let w = p
             .wyslij("Page.enable", json!({}), Some(json!("S1")), Some(10.0), &mut przerwanie)
             .unwrap();
-        assert_eq!(w["echo"], "Page.enable");
+        assert_eq!(w["echo"], json!("Page.enable"));
 
         let oczekiwania: Vec<Oczekiwanie> = (0..5)
             .map(|i| p.nadaj("Test.x", json!({"i": i}), None, &mut przerwanie).unwrap())
@@ -2396,7 +2390,7 @@ while True:
         assert_eq!(proces.wait(Some(2.0), &mut przerwanie).unwrap(), -15);
         assert_eq!(proces.returncode(), Some(-15));
         assert_eq!(proces.poll().unwrap(), Some(-15));
-        proces.dobj_grupe().unwrap();
+        proces.dobij_grupe().unwrap();
         // SAFETY: zamykamy deskryptory potoku.
         unsafe {
             libc::close(r_odp as i32);

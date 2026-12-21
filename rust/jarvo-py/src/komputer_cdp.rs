@@ -5,8 +5,8 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::komputer_cdp as rdzen;
-use jarvo_rdzen::{Blad, system};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyAttributeError, PyOverflowError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -357,7 +357,7 @@ impl ProcesPy {
     }
 
     fn dobij_grupe(&self, py: Python<'_>) -> PyResult<()> {
-        self.rdzen.dobj_grupe().map_err(|b| wyjatek_procesu(py, b))
+        self.rdzen.dobij_grupe().map_err(|b| wyjatek_procesu(py, b))
     }
 }
 
@@ -378,8 +378,14 @@ struct OczekiwaniePy {
 #[pymethods]
 impl OczekiwaniePy {
     #[new]
-    fn new(przegladarka: Py<PrzegladarkaPy>, ident: u64, metoda: String, gotowe: Py<PyAny>) -> PyResult<Self> {
-        let rdzen = przegladarka.get().rdzen.oczekiwanie_dla(ident, &metoda);
+    fn new(
+        py: Python<'_>,
+        przegladarka: Py<PrzegladarkaPy>,
+        ident: u64,
+        metoda: String,
+        gotowe: Py<PyAny>,
+    ) -> PyResult<Self> {
+        let rdzen = przegladarka.bind(py).borrow().rdzen.oczekiwanie_dla(ident, &metoda);
         Ok(OczekiwaniePy {
             przegladarka,
             rdzen: Arc::new(rdzen),
@@ -420,7 +426,7 @@ impl OczekiwaniePy {
         }
         let czas = match czas {
             Some(c) => c,
-            None => *zablokuj(&self.przegladarka.get().czas_polecenia),
+            None => *zablokuj(&self.przegladarka.bind(py).borrow().czas_polecenia),
         };
         let rdzen = self.rdzen.clone();
         let wartosc = z_przerwaniem(py, move |p| rdzen.wynik(czas, p))?;
@@ -492,7 +498,7 @@ impl PrzegladarkaPy {
             _ => py.import("os")?.getattr("environ")?,
         };
         let env_dict = py.get_type::<PyDict>().call1((zrodlo_env,))?;
-        let env_obj = env_dict.into_any().unbind();
+        let env_obj = env_dict.unbind();
         let log_obj = match log {
             Some(l) => l.clone().unbind(),
             None => py.None(),
@@ -702,7 +708,7 @@ impl PrzegladarkaPy {
                 Some(v) => z_json(py, &v)?,
                 None => py.None().into_bound(py),
             };
-            let lista = PyList::new(py, [event.into_any(), odp, sesja_py])?;
+            let lista = PyList::new(py, [event, odp, sesja_py])?;
             dykt.set_item(ident, lista)?;
         }
         Ok(dykt.into_any().unbind())
@@ -723,21 +729,21 @@ impl PrzegladarkaPy {
 
     fn start<'py>(slf: Bound<'py, Self>) -> PyResult<Bound<'py, Self>> {
         let py = slf.py();
-        let program_obj = zablokuj(&slf.get().program).clone_ref(py);
+        let program_obj = zablokuj(&slf.borrow().program).clone_ref(py);
         let program = program_obj.bind(py).str()?.to_string_lossy().into_owned();
-        let argumenty_obj = zablokuj(&slf.get().argumenty).clone_ref(py);
+        let argumenty_obj = zablokuj(&slf.borrow().argumenty).clone_ref(py);
         let argumenty = lista_napisow(argumenty_obj.bind(py))?;
-        let opakowanie_obj = zablokuj(&slf.get().opakowanie).clone_ref(py);
+        let opakowanie_obj = zablokuj(&slf.borrow().opakowanie).clone_ref(py);
         let opakowanie = lista_napisow(opakowanie_obj.bind(py))?;
-        let env_obj = zablokuj(&slf.get().env).clone_ref(py);
+        let env_obj = zablokuj(&slf.borrow().env).clone_ref(py);
         let env_pary = pary_srodowiska(env_obj.bind(py))?;
-        let log_obj = zablokuj(&slf.get().log).clone_ref(py);
+        let log_obj = zablokuj(&slf.borrow().log).clone_ref(py);
         let log_sciezka = if log_obj.bind(py).is_none() {
             None
         } else {
             Some(PathBuf::from(log_obj.bind(py).str()?.to_string_lossy().into_owned()))
         };
-        let rdzen = slf.get().rdzen.clone();
+        let rdzen = slf.borrow().rdzen.clone();
         let mut przerwanie: Option<PyErr> = None;
         let wynik = py.detach(|| {
             let mut sprawdz = || {
@@ -768,7 +774,7 @@ impl PrzegladarkaPy {
             }
         };
         let wrapper = nowy_proces_py(py, proces)?;
-        *zablokuj(&slf.get().proces) = wrapper.into_any();
+        *zablokuj(&slf.borrow().proces) = wrapper.into_any();
         Ok(slf)
     }
 
@@ -833,7 +839,7 @@ impl PrzegladarkaPy {
         sesja: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Py<OczekiwaniePy>> {
         let py = slf.py();
-        let koniec = zablokuj(&slf.get().koniec).clone_ref(py);
+        let koniec = zablokuj(&slf.borrow().koniec).clone_ref(py);
         if koniec.bind(py).call_method0("is_set")?.is_truthy()? {
             return Err(wyjatek_cdp(
                 py,
@@ -843,7 +849,7 @@ impl PrzegladarkaPy {
                 },
             ));
         }
-        let ids = zablokuj(&slf.get().ids).clone_ref(py);
+        let ids = zablokuj(&slf.borrow().ids).clone_ref(py);
         let ident_obj = ids.bind(py).call_method0("__next__")?;
         let ident: u64 = ident_obj.extract()?;
         let params_val = match params {
@@ -855,7 +861,7 @@ impl PrzegladarkaPy {
             _ => None,
         };
         let metoda_owned = metoda.to_owned();
-        let rdzen = slf.get().rdzen.clone();
+        let rdzen = slf.borrow().rdzen.clone();
         let oczekiwanie = z_przerwaniem(py, move |p| {
             rdzen.nadaj_z_ident(ident, &metoda_owned, params_val, sesja_val, p)
         })?;
@@ -930,13 +936,13 @@ impl PrzegladarkaPy {
 
     #[pyo3(signature = (czas=10.0))]
     fn zamknij(slf: &Bound<'_, Self>, py: Python<'_>, czas: f64) -> PyResult<Option<i32>> {
-        let proces = zablokuj(&slf.get().proces).clone_ref(py);
+        let proces = zablokuj(&slf.borrow().proces).clone_ref(py);
         if proces.bind(py).is_none() {
             return Ok(None);
         }
         let poll = proces.bind(py).call_method0("poll")?;
         let dziala = poll.is_none();
-        let koniec = zablokuj(&slf.get().koniec).clone_ref(py);
+        let koniec = zablokuj(&slf.borrow().koniec).clone_ref(py);
         let koniec_set = koniec.bind(py).call_method0("is_set")?.is_truthy()?;
         if dziala && !koniec_set {
             let limit = if czas.is_nan() { czas } else { czas.min(5.0) };
@@ -948,7 +954,7 @@ impl PrzegladarkaPy {
                 }
             }
         }
-        let rdzen = slf.get().rdzen.clone();
+        let rdzen = slf.borrow().rdzen.clone();
         z_przerwaniem(py, move |p| rdzen.zamknij_reszta(czas, p))
     }
 }
