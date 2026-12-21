@@ -511,8 +511,8 @@ fn splitlines_py(s: &str) -> Vec<&str> {
 
 fn znajdz_grupe_edit(input: &str) -> Option<String> {
     let chars: Vec<char> = input.chars().collect();
-    for i in 0..chars.len() {
-        if chars[i] == '[' {
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '[' {
             let mut j = i + 1;
             while j < chars.len() && chars[j] != ']' && chars[j] != '#' {
                 j += 1;
