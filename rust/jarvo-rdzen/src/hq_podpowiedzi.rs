@@ -9,10 +9,12 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -366,9 +368,14 @@ fn round_py(x: f64, ndigits: usize) -> f64 {
     format!("{x:.ndigits$}").parse::<f64>().unwrap_or(x)
 }
 
+/// Waga wyniku reakcji po czasie `dt` sekund dla okresu połowicznego rozpadu `polowiczny`.
+pub fn waga_z(dt: f64, polowiczny: f64) -> f64 {
+    2.0_f64.powf(-0.0_f64.max(dt) / polowiczny)
+}
+
 /// Waga wyniku reakcji po czasie `dt` sekund: `2^(-max(0, dt) / 30 dni)`.
 pub fn waga(dt: f64) -> f64 {
-    2.0_f64.powf(-0.0_f64.max(dt) / POLOWICZNY_S)
+    waga_z(dt, POLOWICZNY_S)
 }
 
 /// Średnia Beta `alfa / (alfa + beta)`, a przy zerowej sumie 0.0.
@@ -429,116 +436,219 @@ fn prawdziwa(v: &Value) -> bool {
     }
 }
 
-fn prawdziwe_albo_pusty(v: Option<&Value>) -> Value {
-    match v {
-        Some(w) if prawdziwa(w) => w.clone(),
-        _ => Value::String(String::new()),
+/// Operacje na wartościach wierszy „Czeka na Ciebie” (w rdzeniu `Value`, w wiązaniu obiekty Pythona).
+pub trait OperacjeCzeka {
+    type Wartosc;
+    type Blad;
+
+    fn pobierz(&mut self, obiekt: &Self::Wartosc, klucz: &str) -> Result<Self::Wartosc, Self::Blad>;
+    fn pobierz_get(&mut self, obiekt: &Self::Wartosc, klucz: &str) -> Result<Self::Wartosc, Self::Blad>;
+    fn prawda(&mut self, x: &Self::Wartosc) -> Result<bool, Self::Blad>;
+    fn rowna(&mut self, x: &Self::Wartosc, tekst: &str) -> Result<bool, Self::Blad>;
+    fn nierowna(&mut self, x: &Self::Wartosc, tekst: &str) -> Result<bool, Self::Blad>;
+    fn tekst(&mut self, x: &Self::Wartosc) -> Result<Self::Wartosc, Self::Blad>;
+    fn format_d(&mut self, x: &Self::Wartosc) -> Result<Self::Wartosc, Self::Blad>;
+    fn pusty(&mut self) -> Result<Self::Wartosc, Self::Blad>;
+    fn nic(&mut self) -> Result<Self::Wartosc, Self::Blad>;
+    fn liczba(&mut self, n: i64) -> Result<Self::Wartosc, Self::Blad>;
+    fn napis(&mut self, s: &str) -> Result<Self::Wartosc, Self::Blad>;
+    fn slownik(&mut self, pary: Vec<(&'static str, Self::Wartosc)>) -> Result<Self::Wartosc, Self::Blad>;
+    fn jest_slownikiem(&mut self, x: &Self::Wartosc) -> bool;
+    fn maks(&mut self) -> Result<i64, Self::Blad>;
+
+    /// `_wiersz_czeka(r)`.
+    fn wiersz(&mut self, r: &Self::Wartosc) -> Result<Self::Wartosc, Self::Blad> {
+        wiersz_czeka_ogolne(self, r)
     }
 }
 
-fn wymagany<'a>(obiekt: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
-    match obiekt {
-        Value::Object(mapa) => mapa
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
-        Value::Array(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "list indices must be integers or slices, not str",
-        )),
-        Value::String(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "string indices must be integers, not 'str'",
-        )),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(inne)),
-        )),
-    }
+/// Wiersz „Czeka na Ciebie” z wiersza rozmowy (`zgoda` → „zobacz”, reszta → „napraw”).
+pub fn wiersz_czeka_ogolne<O: OperacjeCzeka>(
+    op: &mut O,
+    r: &O::Wartosc,
+) -> Result<O::Wartosc, O::Blad> {
+    let rodzaj = op.pobierz(r, "rodzaj")?;
+    let agent = op.pobierz(r, "agent")?;
+    let watek = op.pobierz(r, "watek")?;
+    let przebieg = op.pobierz(r, "przebieg")?;
+    let tytul_surowy = op.pobierz_get(r, "tytul")?;
+    let tytul = if op.prawda(&tytul_surowy)? {
+        tytul_surowy
+    } else {
+        op.pusty()?
+    };
+    let at = op.pobierz_get(r, "at")?;
+    let rodzaj_akcji = op.pobierz(r, "rodzaj")?;
+    let akcja = if op.rowna(&rodzaj_akcji, "zgoda")? {
+        op.napis("zobacz")?
+    } else {
+        op.napis("napraw")?
+    };
+    op.slownik(vec![
+        ("rodzaj", rodzaj),
+        ("agent", agent),
+        ("watek", watek),
+        ("przebieg", przebieg),
+        ("tytul", tytul),
+        ("at", at),
+        ("akcja", akcja),
+    ])
 }
 
-fn pobierz<'a>(obiekt: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
-    match obiekt {
-        Value::Object(mapa) => Ok(mapa.get(klucz)),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-        )),
+/// Wiersze „Czeka na Ciebie” (najwyżej `CZEKA_MAKS`): zgody, pytania zespołu jednym wierszem, błędy.
+pub fn czeka_wiersze_ogolne<O: OperacjeCzeka>(
+    op: &mut O,
+    rows: &[O::Wartosc],
+    decyzje: &mut dyn FnMut() -> Result<Vec<O::Wartosc>, O::Blad>,
+) -> Result<Vec<O::Wartosc>, O::Blad> {
+    let mut wynik = Vec::new();
+    for r in rows {
+        let rodzaj = op.pobierz(r, "rodzaj")?;
+        if op.rowna(&rodzaj, "zgoda")? {
+            wynik.push(op.wiersz(r)?);
+        }
+    }
+    let lista_decyzji = decyzje()?;
+    let mut pytania: Vec<&O::Wartosc> = Vec::new();
+    for d in &lista_decyzji {
+        if op.jest_slownikiem(d) {
+            let task = op.pobierz_get(d, "task_id")?;
+            if op.prawda(&task)? {
+                pytania.push(d);
+            }
+        }
+    }
+    if let Some(pierwsze) = pytania.first() {
+        let liczba = pytania.len();
+        let assignee_surowy = op.pobierz_get(pierwsze, "assignee")?;
+        let assignee_wybor = if op.prawda(&assignee_surowy)? {
+            assignee_surowy
+        } else {
+            op.pusty()?
+        };
+        let agent = op.tekst(&assignee_wybor)?;
+        let task_id = op.pobierz(pierwsze, "task_id")?;
+        let przebieg = op.format_d(&task_id)?;
+        let tytul = if liczba == 1 {
+            let title_surowy = op.pobierz_get(pierwsze, "title")?;
+            let title_wybor = if op.prawda(&title_surowy)? {
+                title_surowy
+            } else {
+                op.pusty()?
+            };
+            op.tekst(&title_wybor)?
+        } else {
+            op.pusty()?
+        };
+        let at = op.pobierz_get(pierwsze, "since")?;
+        let wiersz = op.slownik(vec![
+            ("rodzaj", op.napis("decyzja")?),
+            ("agent", agent),
+            ("watek", op.nic()?),
+            ("przebieg", przebieg),
+            ("tytul", tytul),
+            ("at", at),
+            ("liczba", op.liczba(liczba as i64)?),
+            ("akcja", op.napis("zobacz")?),
+        ])?;
+        wynik.push(wiersz);
+    }
+    for r in rows {
+        let rodzaj = op.pobierz(r, "rodzaj")?;
+        if op.nierowna(&rodzaj, "zgoda")? {
+            wynik.push(op.wiersz(r)?);
+        }
+    }
+    let maks = op.maks()?;
+    let koniec = if maks < 0 {
+        (wynik.len() as i64 + maks).max(0) as usize
+    } else {
+        (maks as usize).min(wynik.len())
+    };
+    wynik.truncate(koniec);
+    Ok(wynik)
+}
+
+/// Operacje na wartościach JSON dla rdzenia.
+struct OperacjeWartosci;
+
+impl OperacjeCzeka for OperacjeWartosci {
+    type Wartosc = Value;
+    type Blad = Blad;
+
+    fn pobierz(&mut self, obiekt: &Value, klucz: &str) -> Result<Value, Blad> {
+        wymagany(obiekt, klucz).cloned()
+    }
+
+    fn pobierz_get(&mut self, obiekt: &Value, klucz: &str) -> Result<Value, Blad> {
+        Ok(pobierz(obiekt, klucz)?.cloned().unwrap_or(Value::Null))
+    }
+
+    fn prawda(&mut self, x: &Value) -> Result<bool, Blad> {
+        Ok(prawdziwa(x))
+    }
+
+    fn rowna(&mut self, x: &Value, tekst: &str) -> Result<bool, Blad> {
+        Ok(matches!(x, Value::String(s) if s.as_str() == tekst))
+    }
+
+    fn nierowna(&mut self, x: &Value, tekst: &str) -> Result<bool, Blad> {
+        Ok(!matches!(x, Value::String(s) if s.as_str() == tekst))
+    }
+
+    fn tekst(&mut self, x: &Value) -> Result<Value, Blad> {
+        Ok(Value::String(manifest::tekst_pythona(x)))
+    }
+
+    fn format_d(&mut self, x: &Value) -> Result<Value, Blad> {
+        Ok(Value::String(format!("d:{}", manifest::tekst_pythona(x))))
+    }
+
+    fn pusty(&mut self) -> Result<Value, Blad> {
+        Ok(Value::String(String::new()))
+    }
+
+    fn nic(&mut self) -> Result<Value, Blad> {
+        Ok(Value::Null)
+    }
+
+    fn liczba(&mut self, n: i64) -> Result<Value, Blad> {
+        Ok(Value::from(n))
+    }
+
+    fn napis(&mut self, s: &str) -> Result<Value, Blad> {
+        Ok(Value::String(s.to_owned()))
+    }
+
+    fn slownik(&mut self, pary: Vec<(&'static str, Value)>) -> Result<Value, Blad> {
+        let mut mapa = Map::new();
+        for (klucz, wartosc) in pary {
+            mapa.insert(klucz.to_owned(), wartosc);
+        }
+        Ok(Value::Object(mapa))
+    }
+
+    fn jest_slownikiem(&mut self, x: &Value) -> bool {
+        matches!(x, Value::Object(_))
+    }
+
+    fn maks(&mut self) -> Result<i64, Blad> {
+        Ok(CZEKA_MAKS)
     }
 }
 
 /// Wiersz „Czeka na Ciebie” z wiersza rozmowy (`zgoda` → „zobacz”, reszta → „napraw”).
 pub fn wiersz_czeka(r: &Value) -> Result<Value, Blad> {
-    let rodzaj = wymagany(r, "rodzaj")?.clone();
-    let agent = wymagany(r, "agent")?.clone();
-    let watek = wymagany(r, "watek")?.clone();
-    let przebieg = wymagany(r, "przebieg")?.clone();
-    let tytul = prawdziwe_albo_pusty(pobierz(r, "tytul")?);
-    let at = pobierz(r, "at")?.cloned().unwrap_or(Value::Null);
-    let akcja = if matches!(&rodzaj, Value::String(s) if s.as_str() == "zgoda") {
-        "zobacz"
-    } else {
-        "napraw"
-    };
-    let mut wynik = Map::new();
-    wynik.insert("rodzaj".into(), rodzaj);
-    wynik.insert("agent".into(), agent);
-    wynik.insert("watek".into(), watek);
-    wynik.insert("przebieg".into(), przebieg);
-    wynik.insert("tytul".into(), tytul);
-    wynik.insert("at".into(), at);
-    wynik.insert("akcja".into(), Value::String(akcja.to_owned()));
-    Ok(Value::Object(wynik))
+    let mut op = OperacjeWartosci;
+    wiersz_czeka_ogolne(&mut op, r)
 }
 
 /// Wiersze „Czeka na Ciebie” (najwyżej `CZEKA_MAKS`): zgody, pytania zespołu jednym wierszem, błędy.
 pub fn czeka_wiersze(rows: &[Value], decyzje: &[Value]) -> Result<Value, Blad> {
-    let mut wynik = Vec::new();
-    for r in rows {
-        let rodzaj = wymagany(r, "rodzaj")?;
-        if matches!(rodzaj, Value::String(s) if s.as_str() == "zgoda") {
-            wynik.push(wiersz_czeka(r)?);
-        }
-    }
-    let pytania: Vec<&Value> = decyzje
-        .iter()
-        .filter(|d| match d {
-            Value::Object(mapa) => mapa.get("task_id").is_some_and(prawdziwa),
-            _ => false,
-        })
-        .collect();
-    if let Some(pierwsze) = pytania.first() {
-        let agent = Value::String(manifest::tekst_pythona(&prawdziwe_albo_pusty(pobierz(
-            pierwsze, "assignee",
-        )?)));
-        let task_id = pobierz(pierwsze, "task_id")?.cloned().unwrap_or(Value::Null);
-        let przebieg = format!("d:{}", manifest::tekst_pythona(&task_id));
-        let tytul = if pytania.len() == 1 {
-            Value::String(manifest::tekst_pythona(&prawdziwe_albo_pusty(pobierz(
-                pierwsze, "title",
-            )?)))
-        } else {
-            Value::String(String::new())
-        };
-        let at = pobierz(pierwsze, "since")?.cloned().unwrap_or(Value::Null);
-        let mut wiersz = Map::new();
-        wiersz.insert("rodzaj".into(), Value::String("decyzja".into()));
-        wiersz.insert("agent".into(), agent);
-        wiersz.insert("watek".into(), Value::Null);
-        wiersz.insert("przebieg".into(), Value::String(przebieg));
-        wiersz.insert("tytul".into(), tytul);
-        wiersz.insert("at".into(), at);
-        wiersz.insert("liczba".into(), Value::Number(Number::from(pytania.len() as i64)));
-        wiersz.insert("akcja".into(), Value::String("zobacz".into()));
-        wynik.push(Value::Object(wiersz));
-    }
-    for r in rows {
-        let rodzaj = wymagany(r, "rodzaj")?;
-        if !matches!(rodzaj, Value::String(s) if s.as_str() == "zgoda") {
-            wynik.push(wiersz_czeka(r)?);
-        }
-    }
-    wynik.truncate(CZEKA_MAKS as usize);
-    Ok(Value::Array(wynik))
+    let mut op = OperacjeWartosci;
+    let mut decyzje_fn = || Ok(decyzje.to_vec());
+    let lista = czeka_wiersze_ogolne(&mut op, rows, &mut decyzje_fn)?;
+    Ok(Value::Array(lista))
 }
 
 /// Wynik jednego startera w rankingu.
@@ -566,14 +676,26 @@ struct InfoStartera {
     zakazany: bool,
 }
 
-/// Czyste liczenie rankingu Beta z wierszy reakcji, podpowiedzi i zakazów.
-pub fn oblicz_wyniki_wew(
+/// Źródła wartości i funkcji rankingu (w rdzeniu stałe, w wiązaniu moduł Pythona).
+pub trait ZrodlaRankingu {
+    type Blad;
+    fn waga_rodzaju(&mut self, rodzaj: &str) -> Result<(f64, f64), Self::Blad>;
+    fn waga(&mut self, dt: f64) -> Result<f64, Self::Blad>;
+    fn srednia(&mut self, alfa: f64, beta: f64) -> Result<f64, Self::Blad>;
+    fn id_startera(&mut self, klucz: &str) -> Result<String, Self::Blad>;
+    fn priory_start(&mut self) -> Result<(f64, f64), Self::Blad>;
+    fn sila_k(&mut self) -> Result<f64, Self::Blad>;
+}
+
+/// Liczenie rankingu Beta z wierszy reakcji, podpowiedzi i zakazów z wartościami z modułu.
+pub fn oblicz_wyniki_ops<Z: ZrodlaRankingu>(
     reakcje: &[(String, String, f64)],
     podpowiedzi: &[(String, String)],
     zakazy: &[String],
     ids: &[String],
     teraz: f64,
-) -> Wyniki {
+    zrodla: &mut Z,
+) -> Result<Wyniki, Z::Blad> {
     let mut suma: HashMap<String, [f64; 2]> = HashMap::new();
     let mut kolejnosc: Vec<String> = Vec::new();
     let mut info: HashMap<String, InfoStartera> = HashMap::new();
@@ -588,8 +710,8 @@ pub fn oblicz_wyniki_wew(
     let mut typ_f = 0.0;
     let mut eksp = 0.0;
     for (pid, rodzaj, ts) in reakcje {
-        let (s, f) = wagi_rodzaju(rodzaj);
-        let w = waga(teraz - *ts);
+        let (s, f) = zrodla.waga_rodzaju(rodzaj)?;
+        let w = zrodla.waga(teraz - *ts)?;
         typ_s += w * s;
         typ_f += w * f;
         if rodzaj == "pokazana" {
@@ -622,36 +744,84 @@ pub fn oblicz_wyniki_wew(
             .split_once(':')
             .map(|(_, reszta)| reszta)
             .unwrap_or(klucz.as_str());
-        let id = id_startera(k);
-        if let Some(x) = info.get_mut(&id) {
-            x.zakazany = true;
+        let id = zrodla.id_startera(k)?;
+        if info.contains_key(&id) {
+            let id = zrodla.id_startera(k)?;
+            if let Some(x) = info.get_mut(&id) {
+                x.zakazany = true;
+            }
         }
     }
-    let (a0, b0) = PRIORY_START;
+    let (a0, b0) = zrodla.priory_start()?;
+    let sila = zrodla.sila_k()?;
     let alfa_t = a0 + typ_s;
     let beta_t = b0 + typ_f;
-    let m_t = srednia(alfa_t, beta_t);
-    let lista = kolejnosc
-        .into_iter()
-        .map(|id| {
-            let wartosci = suma.get(&id).copied().unwrap_or([0.0, 0.0]);
-            let x = info.get(&id).cloned().unwrap_or_default();
-            let wynik = srednia(SILA_K * m_t + wartosci[0], SILA_K * (1.0 - m_t) + wartosci[1]);
-            (
-                id,
-                WynikStartera {
-                    wynik,
-                    odrzucenia: x.odrzucenia,
-                    klikniecia: x.klikniecia,
-                    ostatnie_odrzucenie: x.ostatnie_odrzucenie,
-                    zakazany: x.zakazany,
-                },
-            )
-        })
-        .collect();
-    Wyniki {
+    let m_t = zrodla.srednia(alfa_t, beta_t)?;
+    let mut lista = Vec::new();
+    for id in kolejnosc {
+        let wartosci = suma.get(&id).copied().unwrap_or([0.0, 0.0]);
+        let x = info.get(&id).cloned().unwrap_or_default();
+        let wynik = zrodla.srednia(sila * m_t + wartosci[0], sila * (1.0 - m_t) + wartosci[1])?;
+        lista.push((
+            id,
+            WynikStartera {
+                wynik,
+                odrzucenia: x.odrzucenia,
+                klikniecia: x.klikniecia,
+                ostatnie_odrzucenie: x.ostatnie_odrzucenie,
+                zakazany: x.zakazany,
+            },
+        ));
+    }
+    Ok(Wyniki {
         lista,
         typ: (alfa_t, beta_t, eksp),
+    })
+}
+
+/// Wartości stałe rdzenia dla rankingu.
+struct ZrodlaBezbledu;
+
+impl ZrodlaRankingu for ZrodlaBezbledu {
+    type Blad = Infallible;
+
+    fn waga_rodzaju(&mut self, rodzaj: &str) -> Result<(f64, f64), Infallible> {
+        Ok(wagi_rodzaju(rodzaj))
+    }
+
+    fn waga(&mut self, dt: f64) -> Result<f64, Infallible> {
+        Ok(waga(dt))
+    }
+
+    fn srednia(&mut self, alfa: f64, beta: f64) -> Result<f64, Infallible> {
+        Ok(srednia(alfa, beta))
+    }
+
+    fn id_startera(&mut self, klucz: &str) -> Result<String, Infallible> {
+        Ok(id_startera(klucz))
+    }
+
+    fn priory_start(&mut self) -> Result<(f64, f64), Infallible> {
+        Ok(PRIORY_START)
+    }
+
+    fn sila_k(&mut self) -> Result<f64, Infallible> {
+        Ok(SILA_K)
+    }
+}
+
+/// Czyste liczenie rankingu Beta z wierszy reakcji, podpowiedzi i zakazów.
+pub fn oblicz_wyniki_wew(
+    reakcje: &[(String, String, f64)],
+    podpowiedzi: &[(String, String)],
+    zakazy: &[String],
+    ids: &[String],
+    teraz: f64,
+) -> Wyniki {
+    let mut zrodla = ZrodlaBezbledu;
+    match oblicz_wyniki_ops(reakcje, podpowiedzi, zakazy, ids, teraz, &mut zrodla) {
+        Ok(wynik) => wynik,
+        Err(blad) => match blad {},
     }
 }
 
@@ -788,42 +958,90 @@ fn json_dumps_lista_napisow(lista: &[String]) -> String {
     wynik
 }
 
+/// Starter z `STARTER_PO_ID` do pierwszego wstawienia wiersza `podpowiedzi`.
+#[derive(Debug, Clone)]
+pub struct StarterDane {
+    pub klucz: String,
+    pub agent: String,
+    pub tytul: String,
+    pub powod: String,
+    pub prompt: String,
+}
+
+/// Operacje modułu dla `start`: startery, wartości i wersja.
+pub trait OperacjeStartu: ZrodlaRankingu<Blad = BladPodpowiedzi> {
+    type Starter;
+    type Wyjscie;
+    fn budzet(&mut self) -> Result<i64, BladPodpowiedzi>;
+    fn startery_maks(&mut self) -> Result<i64, BladPodpowiedzi>;
+    fn uspienie_s(&mut self) -> Result<f64, BladPodpowiedzi>;
+    fn prog(&mut self) -> Result<f64, BladPodpowiedzi>;
+    fn klucz(&mut self, s: &Self::Starter) -> Result<String, BladPodpowiedzi>;
+    fn wiersz_startu(
+        &mut self,
+        s: &Self::Starter,
+        id: &str,
+        slot: usize,
+        wynik: f64,
+        nad_progiem: bool,
+    ) -> Result<Self::Wyjscie, BladPodpowiedzi>;
+    fn wersja(&mut self, ids: &[String]) -> Result<String, BladPodpowiedzi>;
+}
+
+/// Operacje modułu dla `reakcja` (poza rankingiem i zegarem).
+pub trait OperacjeReakcji: ZrodlaRankingu<Blad = BladPodpowiedzi> {
+    fn generator(&mut self) -> Result<String, BladPodpowiedzi>;
+    fn starter_po_id(&mut self, pid: &str) -> Result<Option<StarterDane>, BladPodpowiedzi>;
+    fn dane_json(&mut self) -> Result<String, BladPodpowiedzi>;
+}
+
 /// Baza `nawyki.db` etapu N0: odczyt `start` niczego nie zapisuje, reakcja zakłada wiersz podpowiedzi.
 #[derive(Debug)]
 pub struct Nawyki {
-    sciezka: PathBuf,
-    gotowa: Mutex<bool>,
+    sciezka: Mutex<PathBuf>,
+    gotowa: AtomicBool,
+    zamek: Mutex<()>,
 }
 
 impl Nawyki {
     /// Baza pod ścieżką `sciezka` (postać ścieżki jak `pathlib.Path`).
     pub fn new(sciezka: &Path) -> Self {
         Nawyki {
-            sciezka: system::pathlib(sciezka.as_os_str()),
-            gotowa: Mutex::new(false),
+            sciezka: Mutex::new(system::pathlib(sciezka.as_os_str())),
+            gotowa: AtomicBool::new(false),
+            zamek: Mutex::new(()),
         }
     }
 
     /// Ścieżka bazy (postać `pathlib.Path`).
-    pub fn sciezka(&self) -> &Path {
-        &self.sciezka
+    pub fn sciezka(&self) -> PathBuf {
+        self.sciezka
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Ustawia ścieżkę bazy (odpowiednik zapisywalnego `sciezka` w Pythonie).
+    pub fn ustaw_sciezke(&self, sciezka: &Path) {
+        *self.sciezka.lock().unwrap_or_else(|e| e.into_inner()) = system::pathlib(sciezka.as_os_str());
     }
 
     /// Czy schemat jest już gotowy (`_gotowa`).
     pub fn gotowa(&self) -> bool {
-        match self.gotowa.try_lock() {
-            Ok(straz) => *straz,
-            Err(TryLockError::Poisoned(e)) => *e.into_inner(),
-            Err(TryLockError::WouldBlock) => false,
-        }
+        self.gotowa.load(Ordering::Acquire)
     }
 
-    fn zajmij_gotowa<'a>(
+    /// Ustawia znacznik schematu (odpowiednik zapisywalnego `_gotowa` w Pythonie).
+    pub fn ustaw_gotowa(&self, gotowa: bool) {
+        self.gotowa.store(gotowa, Ordering::Release);
+    }
+
+    fn zajmij_zamek<'a>(
         &'a self,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<MutexGuard<'a, bool>, BladPodpowiedzi> {
+    ) -> Result<MutexGuard<'a, ()>, BladPodpowiedzi> {
         loop {
-            match self.gotowa.try_lock() {
+            match self.zamek.try_lock() {
                 Ok(straz) => return Ok(straz),
                 Err(TryLockError::Poisoned(e)) => return Ok(e.into_inner()),
                 Err(TryLockError::WouldBlock) => {
@@ -834,32 +1052,46 @@ impl Nawyki {
         }
     }
 
-    /// Zakłada katalog i schemat bazy, wpisuje `utworzono` w `meta` i znacznik `user_version = 1`.
+    /// Zakłada katalog i schemat bazy (SQL z `schemat_sql`), wpisuje `utworzono` w `meta` i `user_version = 1`.
+    pub fn schemat_z(
+        &self,
+        schemat_sql: &mut dyn FnMut() -> Result<String, BladPodpowiedzi>,
+        utworzono: &mut dyn FnMut() -> Result<String, BladPodpowiedzi>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(), BladPodpowiedzi> {
+        let _straz = self.zajmij_zamek(&mut *przerwanie)?;
+        if self.gotowa() {
+            return Ok(());
+        }
+        self.inicjuj(schemat_sql, utworzono, przerwanie)?;
+        self.ustaw_gotowa(true);
+        Ok(())
+    }
+
+    /// Wariant dla rdzenia: stały `SCHEMAT` i zegar zwracający liczbę (repr jak w Pythonie).
     pub fn schemat(
         &self,
         zegar: &mut dyn FnMut() -> Result<f64, Blad>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(), BladPodpowiedzi> {
-        let mut straz = self.zajmij_gotowa(&mut *przerwanie)?;
-        if *straz {
-            return Ok(());
-        }
-        self.inicjuj(zegar, przerwanie)?;
-        *straz = true;
-        Ok(())
+        let mut schemat_sql = || Ok(SCHEMAT.to_owned());
+        let mut utworzono = || (zegar)().map(repr_float).map_err(BladPodpowiedzi::Rdzen);
+        self.schemat_z(&mut schemat_sql, &mut utworzono, przerwanie)
     }
 
     fn inicjuj(
         &self,
-        zegar: &mut dyn FnMut() -> Result<f64, Blad>,
+        schemat_sql: &mut dyn FnMut() -> Result<String, BladPodpowiedzi>,
+        utworzono: &mut dyn FnMut() -> Result<String, BladPodpowiedzi>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(), BladPodpowiedzi> {
-        let rodzic = rodzic_pathlib(&self.sciezka);
+        let sciezka = self.sciezka();
+        let rodzic = rodzic_pathlib(&sciezka);
         fs::create_dir_all(&rodzic).map_err(|e| Blad::systemu(e, &rodzic))?;
         let conn = z_busy(
             || {
                 let conn = Connection::open_with_flags(
-                    &self.sciezka,
+                    &sciezka,
                     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
                 )?;
                 conn.busy_timeout(Duration::ZERO)?;
@@ -874,7 +1106,8 @@ impl Nawyki {
             },
             &mut *przerwanie,
         )?;
-        z_busy(|| conn.execute_batch(SCHEMAT), &mut *przerwanie)?;
+        let sql = (schemat_sql)()?;
+        z_busy(|| conn.execute_batch(&sql), &mut *przerwanie)?;
         let wersja: i64 = z_busy(
             || conn.query_row("PRAGMA user_version", [], |row| row.get(0)),
             &mut *przerwanie,
@@ -882,8 +1115,7 @@ impl Nawyki {
         if wersja < 1 {
             z_busy(|| conn.execute_batch("PRAGMA user_version = 1"), &mut *przerwanie)?;
         }
-        let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
-        let utworzono = repr_float(teraz);
+        let utworzono = (utworzono)()?;
         z_busy(
             || {
                 conn.execute(
@@ -897,12 +1129,40 @@ impl Nawyki {
     }
 
     fn otworz_odczyt(&self) -> Result<Option<Connection>, BladPodpowiedzi> {
-        if !self.sciezka.is_file() {
+        let sciezka = self.sciezka();
+        if !sciezka.is_file() {
             return Ok(None);
         }
-        let conn = Connection::open_with_flags(&self.sciezka, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let conn = Connection::open_with_flags(&sciezka, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(Duration::ZERO)?;
         Ok(Some(conn))
+    }
+
+    fn dane_rankingu(
+        conn: Option<&Connection>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(Vec<(String, String, f64)>, Vec<(String, String)>, Vec<String>), BladPodpowiedzi> {
+        match conn {
+            Some(conn) => Ok((
+                pobierz_reakcje(conn, &mut *przerwanie)?,
+                pobierz_podpowiedzi(conn, &mut *przerwanie)?,
+                pobierz_zakazy(conn, &mut *przerwanie)?,
+            )),
+            None => Ok((Vec::new(), Vec::new(), Vec::new())),
+        }
+    }
+
+    fn wyniki_ops<Z: ZrodlaRankingu<Blad = BladPodpowiedzi>>(
+        &self,
+        conn: Option<&Connection>,
+        ids: &[String],
+        zrodla: &mut Z,
+        zegar: &mut dyn FnMut() -> Result<f64, Blad>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<Wyniki, BladPodpowiedzi> {
+        let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
+        let (reakcje, podpowiedzi, zakazy) = Self::dane_rankingu(conn, przerwanie)?;
+        oblicz_wyniki_ops(&reakcje, &podpowiedzi, &zakazy, ids, teraz, zrodla)
     }
 
     fn wyniki(
@@ -913,15 +1173,12 @@ impl Nawyki {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Wyniki, BladPodpowiedzi> {
         let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
-        let (reakcje, podpowiedzi, zakazy) = match conn {
-            Some(conn) => (
-                pobierz_reakcje(conn, &mut *przerwanie)?,
-                pobierz_podpowiedzi(conn, &mut *przerwanie)?,
-                pobierz_zakazy(conn, &mut *przerwanie)?,
-            ),
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        Ok(oblicz_wyniki_wew(&reakcje, &podpowiedzi, &zakazy, ids, teraz))
+        let (reakcje, podpowiedzi, zakazy) = Self::dane_rankingu(conn, przerwanie)?;
+        let mut zrodla = ZrodlaBezbledu;
+        match oblicz_wyniki_ops(&reakcje, &podpowiedzi, &zakazy, ids, teraz, &mut zrodla) {
+            Ok(wynik) => Ok(wynik),
+            Err(blad) => match blad {},
+        }
     }
 
     /// Startery do pokazania (tylko odczyt): `{tryb, podpowiedzi: [...], wersja}`.
@@ -933,18 +1190,43 @@ impl Nawyki {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Value, BladPodpowiedzi> {
         let floty: HashSet<&str> = agenci.iter().map(String::as_str).collect();
-        let lista_st: Vec<&Starter> = STARTERY.iter().filter(|st| floty.contains(st.1)).collect();
-        let miejsca = 0.max(STARTERY_MAKS.min(BUDZET - 0.max(czeka)));
+        let lista_st: Vec<Starter> = STARTERY.iter().filter(|st| floty.contains(st.1)).copied().collect();
+        let mut op = OperacjeStale;
+        let (lista, wersja) = self.start_ogolne(&mut op, &lista_st, czeka, zegar, przerwanie)?;
+        let mut wynik = Map::new();
+        wynik.insert("tryb".into(), Value::String("start".into()));
+        wynik.insert("podpowiedzi".into(), Value::Array(lista));
+        wynik.insert("wersja".into(), Value::String(wersja));
+        Ok(Value::Object(wynik))
+    }
+
+    /// Startery z wartościami i funkcjami z modułu (w wiązaniu z Pythona, w rdzeniu stałe).
+    pub fn start_ogolne<O: OperacjeStartu>(
+        &self,
+        op: &mut O,
+        starters: &[O::Starter],
+        czeka: i64,
+        zegar: &mut dyn FnMut() -> Result<f64, Blad>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(Vec<O::Wyjscie>, String), BladPodpowiedzi> {
+        let budzet = op.budzet()?;
+        let startery_maks = op.startery_maks()?;
+        let miejsca = 0.max(startery_maks.min(budzet - 0.max(czeka)));
         let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
         let conn = self.otworz_odczyt()?;
-        let ids: Vec<String> = lista_st.iter().map(|st| id_startera(st.0)).collect();
-        let wyniki = self.wyniki(conn.as_ref(), &ids, &mut *zegar, &mut *przerwanie)?;
-        let mut mapa: HashMap<String, WynikStartera> = wyniki.lista.into_iter().collect();
-        let mut kandydaci: Vec<(f64, usize, &Starter, WynikStartera)> = Vec::new();
-        for (i, st) in lista_st.iter().copied().enumerate() {
-            let id = id_startera(st.0);
-            let Some(wy) = mapa.remove(&id) else {
-                continue;
+        let mut ids = Vec::new();
+        for st in starters {
+            let klucz = op.klucz(st)?;
+            ids.push(op.id_startera(&klucz)?);
+        }
+        let wyniki = self.wyniki_ops(conn.as_ref(), &ids, op, zegar, przerwanie)?;
+        let mapa: HashMap<String, WynikStartera> = wyniki.lista.into_iter().collect();
+        let mut kandydaci: Vec<(f64, usize, WynikStartera)> = Vec::new();
+        for (i, st) in starters.iter().enumerate() {
+            let klucz = op.klucz(st)?;
+            let id = op.id_startera(&klucz)?;
+            let Some(wy) = mapa.get(&id).cloned() else {
+                return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, id)));
             };
             if wy.zakazany {
                 continue;
@@ -952,10 +1234,13 @@ impl Nawyki {
             if wy.klikniecia == 0 && wy.odrzucenia >= 3 {
                 continue;
             }
-            if wy.klikniecia == 0 && wy.odrzucenia >= 2 && teraz - wy.ostatnie_odrzucenie < USPIENIE_S {
-                continue;
+            if wy.klikniecia == 0 && wy.odrzucenia >= 2 {
+                let uspienie = op.uspienie_s()?;
+                if teraz - wy.ostatnie_odrzucenie < uspienie {
+                    continue;
+                }
             }
-            kandydaci.push((-round_py(wy.wynik, 9), i, st, wy));
+            kandydaci.push((-round_py(wy.wynik, 9), i, wy));
         }
         kandydaci.sort_by(|a, b| {
             a.0.partial_cmp(&b.0)
@@ -964,34 +1249,19 @@ impl Nawyki {
         });
         let mut lista = Vec::new();
         let mut ids_listy = Vec::new();
-        for (slot, (_, _, st, wy)) in kandydaci.into_iter().take(miejsca.max(0) as usize).enumerate() {
-            let id = id_startera(st.0);
-            let mut obj = Map::new();
-            obj.insert("id".into(), Value::String(id.clone()));
-            obj.insert("typ".into(), Value::String("start".into()));
-            obj.insert("miejsce".into(), Value::String("start".into()));
-            obj.insert("klucz".into(), Value::String(st.0.into()));
-            obj.insert("agent".into(), Value::String(st.1.into()));
-            obj.insert("adresat_jednorazowy".into(), Value::Bool(false));
-            obj.insert("eksploracja".into(), Value::Bool(false));
-            obj.insert("slot".into(), Value::from(slot as i64));
-            obj.insert("tytul".into(), Value::String(st.2.0.into()));
-            obj.insert("powod".into(), Value::String(st.2.1.into()));
-            obj.insert("prompt".into(), Value::String(st.2.2.into()));
-            obj.insert("tytul_en".into(), Value::String(st.3.0.into()));
-            obj.insert("powod_en".into(), Value::String(st.3.1.into()));
-            obj.insert("prompt_en".into(), Value::String(st.3.2.into()));
-            obj.insert("wynik".into(), Value::from(round_py(wy.wynik, 4)));
-            obj.insert("nad_progiem".into(), Value::Bool(wy.wynik >= PROG - 1e-9));
-            lista.push(Value::Object(obj));
+        for (slot, (_, i, wy)) in kandydaci.into_iter().take(miejsca.max(0) as usize).enumerate() {
+            let st = &starters[i];
+            let klucz = op.klucz(st)?;
+            let id = op.id_startera(&klucz)?;
+            let wynik_out = round_py(wy.wynik, 4);
+            let prog = op.prog()?;
+            let nad_progiem = wy.wynik >= prog - 1e-9;
+            let wiersz = op.wiersz_startu(st, &id, slot, wynik_out, nad_progiem)?;
             ids_listy.push(id);
+            lista.push(wiersz);
         }
-        let wersja = sha1_hex(json_dumps_lista_napisow(&ids_listy).as_bytes());
-        let mut wynik = Map::new();
-        wynik.insert("tryb".into(), Value::String("start".into()));
-        wynik.insert("podpowiedzi".into(), Value::Array(lista));
-        wynik.insert("wersja".into(), Value::String(wersja[..12].to_owned()));
-        Ok(Value::Object(wynik))
+        let wersja = op.wersja(&ids_listy)?;
+        Ok((lista, wersja))
     }
 
     fn podpowiedz(
@@ -1037,10 +1307,26 @@ impl Nawyki {
         }
         let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
         self.schemat(&mut *zegar, &mut *przerwanie)?;
+        let mut op = OperacjeReakcjiStale { dane_json };
+        self.reakcja_ogolna(&mut op, pid, rodzaj, klucz, teraz, &mut *zegar, &mut *przerwanie)
+    }
+
+    /// Zapis reakcji z wartościami i funkcjami z modułu (schemat zakłada wywołujący przed otwarciem bazy).
+    pub fn reakcja_ogolna<O: OperacjeReakcji>(
+        &self,
+        op: &mut O,
+        pid: &str,
+        rodzaj: &str,
+        klucz: Option<&str>,
+        teraz: f64,
+        zegar: &mut dyn FnMut() -> Result<f64, Blad>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<bool, BladPodpowiedzi> {
+        let sciezka = self.sciezka();
         let conn = z_busy(
             || {
                 let conn = Connection::open_with_flags(
-                    &self.sciezka,
+                    &sciezka,
                     OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
                 )?;
                 conn.busy_timeout(Duration::ZERO)?;
@@ -1052,23 +1338,23 @@ impl Nawyki {
             let mut w = self.podpowiedz(&conn, pid, &mut *przerwanie)?;
             let mut transakcja = false;
             if w.is_none() {
-                let Some(st) = starter_po_id(pid) else {
+                let Some(st) = op.starter_po_id(pid)? else {
                     return Err(BladPodpowiedzi::Rdzen(Blad::komunikat(
                         Rodzaj::Nieznana,
                         pid.to_string(),
                     )));
                 };
-                let (k, agent, pl, _en) = *st;
+                let generator = op.generator()?;
+                let regula = format!("start:{}", st.klucz);
                 z_busy(|| conn.execute_batch("BEGIN"), &mut *przerwanie)?;
                 transakcja = true;
-                let regula = format!("start:{k}");
                 z_busy(
                     || {
                         conn.execute(
                             "INSERT OR IGNORE INTO podpowiedzi (id, typ, regula, miejsce, tytul, powod, agent, \
                              prompt, generator_wersja, utworzona_at) \
                              VALUES (?, 'start', ?, 'start', ?, ?, ?, ?, ?, ?)",
-                            params![pid, regula, pl.0, pl.1, agent, pl.2, GENERATOR, teraz],
+                            params![pid, regula, st.tytul, st.powod, st.agent, st.prompt, generator, teraz],
                         )
                     },
                     &mut *przerwanie,
@@ -1081,6 +1367,7 @@ impl Nawyki {
                     "brak wiersza podpowiedzi",
                 )));
             };
+            let dane_json = op.dane_json()?;
             if !transakcja {
                 z_busy(|| conn.execute_batch("BEGIN"), &mut *przerwanie)?;
             }
@@ -1111,7 +1398,7 @@ impl Nawyki {
                 )?;
             }
             if nowa {
-                let wyniki = self.wyniki(Some(&conn), &[], &mut *zegar, &mut *przerwanie)?;
+                let wyniki = self.wyniki_ops(Some(&conn), &[], op, &mut *zegar, &mut *przerwanie)?;
                 let (alfa, beta, eksp) = wyniki.typ;
                 z_busy(
                     || {
@@ -1166,6 +1453,152 @@ impl Nawyki {
             }
             Err(blad) => Err(blad),
         }
+    }
+}
+
+type StarterStaly = Starter;
+
+/// Wartości stałe rdzenia dla `start` i `reakcja`.
+struct OperacjeStale;
+
+impl ZrodlaRankingu for OperacjeStale {
+    type Blad = BladPodpowiedzi;
+
+    fn waga_rodzaju(&mut self, rodzaj: &str) -> Result<(f64, f64), BladPodpowiedzi> {
+        Ok(wagi_rodzaju(rodzaj))
+    }
+
+    fn waga(&mut self, dt: f64) -> Result<f64, BladPodpowiedzi> {
+        Ok(waga(dt))
+    }
+
+    fn srednia(&mut self, alfa: f64, beta: f64) -> Result<f64, BladPodpowiedzi> {
+        Ok(srednia(alfa, beta))
+    }
+
+    fn id_startera(&mut self, klucz: &str) -> Result<String, BladPodpowiedzi> {
+        Ok(id_startera(klucz))
+    }
+
+    fn priory_start(&mut self) -> Result<(f64, f64), BladPodpowiedzi> {
+        Ok(PRIORY_START)
+    }
+
+    fn sila_k(&mut self) -> Result<f64, BladPodpowiedzi> {
+        Ok(SILA_K)
+    }
+}
+
+impl OperacjeStartu for OperacjeStale {
+    type Starter = StarterStaly;
+    type Wyjscie = Value;
+
+    fn budzet(&mut self) -> Result<i64, BladPodpowiedzi> {
+        Ok(BUDZET)
+    }
+
+    fn startery_maks(&mut self) -> Result<i64, BladPodpowiedzi> {
+        Ok(STARTERY_MAKS)
+    }
+
+    fn uspienie_s(&mut self) -> Result<f64, BladPodpowiedzi> {
+        Ok(USPIENIE_S)
+    }
+
+    fn prog(&mut self) -> Result<f64, BladPodpowiedzi> {
+        Ok(PROG)
+    }
+
+    fn klucz(&mut self, s: &Self::Starter) -> Result<String, BladPodpowiedzi> {
+        Ok(s.0.to_owned())
+    }
+
+    fn wiersz_startu(
+        &mut self,
+        s: &Self::Starter,
+        id: &str,
+        slot: usize,
+        wynik: f64,
+        nad_progiem: bool,
+    ) -> Result<Value, BladPodpowiedzi> {
+        let (klucz, agent, pl, en) = *s;
+        let mut obj = Map::new();
+        obj.insert("id".into(), Value::String(id.to_owned()));
+        obj.insert("typ".into(), Value::String("start".into()));
+        obj.insert("miejsce".into(), Value::String("start".into()));
+        obj.insert("klucz".into(), Value::String(klucz.into()));
+        obj.insert("agent".into(), Value::String(agent.into()));
+        obj.insert("adresat_jednorazowy".into(), Value::Bool(false));
+        obj.insert("eksploracja".into(), Value::Bool(false));
+        obj.insert("slot".into(), Value::from(slot as i64));
+        obj.insert("tytul".into(), Value::String(pl.0.into()));
+        obj.insert("powod".into(), Value::String(pl.1.into()));
+        obj.insert("prompt".into(), Value::String(pl.2.into()));
+        obj.insert("tytul_en".into(), Value::String(en.0.into()));
+        obj.insert("powod_en".into(), Value::String(en.1.into()));
+        obj.insert("prompt_en".into(), Value::String(en.2.into()));
+        obj.insert("wynik".into(), Value::from(wynik));
+        obj.insert("nad_progiem".into(), Value::Bool(nad_progiem));
+        Ok(Value::Object(obj))
+    }
+
+    fn wersja(&mut self, ids: &[String]) -> Result<String, BladPodpowiedzi> {
+        let json = json_dumps_lista_napisow(ids);
+        let skrot = sha1_hex(json.as_bytes());
+        Ok(skrot[..12].to_owned())
+    }
+}
+
+/// Wartości stałe rdzenia dla `reakcja` z gotowym JSON danych.
+struct OperacjeReakcjiStale<'a> {
+    dane_json: &'a str,
+}
+
+impl ZrodlaRankingu for OperacjeReakcjiStale<'_> {
+    type Blad = BladPodpowiedzi;
+
+    fn waga_rodzaju(&mut self, rodzaj: &str) -> Result<(f64, f64), BladPodpowiedzi> {
+        Ok(wagi_rodzaju(rodzaj))
+    }
+
+    fn waga(&mut self, dt: f64) -> Result<f64, BladPodpowiedzi> {
+        Ok(waga(dt))
+    }
+
+    fn srednia(&mut self, alfa: f64, beta: f64) -> Result<f64, BladPodpowiedzi> {
+        Ok(srednia(alfa, beta))
+    }
+
+    fn id_startera(&mut self, klucz: &str) -> Result<String, BladPodpowiedzi> {
+        Ok(id_startera(klucz))
+    }
+
+    fn priory_start(&mut self) -> Result<(f64, f64), BladPodpowiedzi> {
+        Ok(PRIORY_START)
+    }
+
+    fn sila_k(&mut self) -> Result<f64, BladPodpowiedzi> {
+        Ok(SILA_K)
+    }
+}
+
+impl OperacjeReakcji for OperacjeReakcjiStale<'_> {
+    fn generator(&mut self) -> Result<String, BladPodpowiedzi> {
+        Ok(GENERATOR.to_owned())
+    }
+
+    fn starter_po_id(&mut self, pid: &str) -> Result<Option<StarterDane>, BladPodpowiedzi> {
+        Ok(starter_po_id(pid).map(|st| StarterDane {
+            klucz: st.0.to_owned(),
+            agent: st.1.to_owned(),
+            tytul: st.2.0.to_owned(),
+            powod: st.2.1.to_owned(),
+            prompt: st.2.2.to_owned(),
+        }))
+    }
+
+    fn dane_json(&mut self) -> Result<String, BladPodpowiedzi> {
+        Ok(self.dane_json.to_owned())
     }
 }
 
@@ -1506,7 +1939,7 @@ mod testy {
         assert_eq!(wersja, 1);
         drop(conn);
         let n2 = Nawyki::new(&katalog.sciezka().join("inna.db"));
-        let _straz = n2.gotowa.lock().unwrap();
+        let _straz = n2.zamek.lock().unwrap();
         let mut przerwij = || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
         let wynik = n2.schemat(&mut zegar(1.0), &mut przerwij);
         assert!(matches!(wynik, Err(BladPodpowiedzi::Rdzen(Blad::System { .. }))));
