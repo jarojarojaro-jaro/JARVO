@@ -716,7 +716,7 @@ def test_scalanie_liczy_tylko_ogon():
     czyt.dopisz(wiersz(7, "tool", "y.txt", tool_call_id="c2"), wiersz(8, "assistant", "Koniec."))
     wynik, jak = liczone()
     assert jak == ["echo c2"] and '"podglad": "y.txt"' in wynik and "Koniec." in wynik
-    czyt.dopisz(kroki(9, "c3"), wiersz(10, "tool", "Error: późny wynik", tool_call_id="c1"))
+    czyt.dopisz(kroki(9, "c3", "Zamknięte."), wiersz(10, "tool", "Error: późny wynik", tool_call_id="c1"))
     wynik, jak = liczone()
     assert jak == ["echo c3", "echo c1", "echo c2", "echo c3"]  # późny wynik: po próbie ogona przelicz całość
     assert "Error: późny wynik" in wynik
@@ -724,7 +724,7 @@ def test_scalanie_liczy_tylko_ogon():
     assert liczone()[1] == ["echo c1", "echo c2", "echo c3"]
     czyt.dopisz(wiersz(11, "assistant", "I jeszcze to."))
     wynik, jak = liczone()
-    assert jak == ["echo c3"] and "I jeszcze to." in wynik
+    assert jak == [] and "I jeszcze to." in wynik           # nowy tekst, bez powtórki zamkniętych kroków
 
 
 def test_hermes_108_powtorzony_message_uid_i_absorbed_wymuszaja_pelny_odczyt(tmp_path, monkeypatch):
