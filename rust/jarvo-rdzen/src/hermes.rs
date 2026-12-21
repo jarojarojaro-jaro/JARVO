@@ -3897,21 +3897,21 @@ mod testy {
             ("NPM_CONFIG_REGISTRY", "https://zly"),
             ("PYTHONPATH", "/obce"),
         ]);
-        let eg = env_git(&checkout.parent().unwrap(), &env);
+        let eg = env_git(checkout.parent().unwrap(), &env);
         assert!(!eg.contains_key("GIT_DIR"));
         assert!(!eg.contains_key("SSH_ASKPASS"));
         assert_eq!(eg.get("GIT_TERMINAL_PROMPT").and_then(Value::as_str), Some("0"));
         assert_eq!(eg.get("GCM_INTERACTIVE").and_then(Value::as_str), Some("never"));
         assert_eq!(
             eg.get("GIT_CEILING_DIRECTORIES").and_then(Value::as_str),
-            Some(tekst_sciezki(&checkout.parent().unwrap()).as_str())
+            Some(tekst_sciezki(checkout.parent().unwrap()).as_str())
         );
         assert_eq!(dom_pm(&checkout), checkout.parent().unwrap());
         assert_eq!(sklep_pm(&u), u.program.join("hermes-store"));
         let ep = env_pm(&checkout, &env);
         assert_eq!(
             ep.get("HERMES_HOME").and_then(Value::as_str),
-            Some(tekst_sciezki(&checkout.parent().unwrap()).as_str())
+            Some(tekst_sciezki(checkout.parent().unwrap()).as_str())
         );
         assert_eq!(ep.get("PYTHONUTF8").and_then(Value::as_str), Some("1"));
         assert_eq!(ep.get("PYTHONIOENCODING").and_then(Value::as_str), Some("utf-8"));
@@ -4619,11 +4619,11 @@ mod testy {
             self.wolania.push(argv.to_vec());
             let mut profil = "default".to_owned();
             let mut reszta: Vec<String> = argv.to_vec();
-            if let Some(i) = reszta.iter().position(|a| a == "-p") {
-                if let Some(p) = reszta.get(i + 1).cloned() {
-                    profil = p;
-                    reszta.drain(i..i + 2);
-                }
+            if let Some(i) = reszta.iter().position(|a| a == "-p")
+                && let Some(p) = reszta.get(i + 1).cloned()
+            {
+                profil = p;
+                reszta.drain(i..i + 2);
             }
             if reszta.iter().any(|a| a == "--version") {
                 let mut stan = Map::new();

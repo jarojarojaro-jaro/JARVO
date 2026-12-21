@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use jarvo_rdzen::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
 use jarvo_rdzen::przenosne::{Blokada, Zamek};
+use jarvo_rdzen::sciezki::WINDOWS;
 use jarvo_rdzen::srodowisko as srodowisko_rdzen;
 use jarvo_rdzen::{Blad, system};
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
@@ -98,9 +99,7 @@ fn wartosc_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         return Ok(Value::Number(u.into()));
     }
     if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Value::Number(
-            serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        ));
+        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
     }
     Ok(Value::String(napis_z_obj(obj)?))
 }
@@ -579,7 +578,7 @@ fn _bez_sekretow(tekst: &str) -> String {
 /// Ustawia zmienną w słowniku (na Windows usuwa najpierw tę samą nazwę inną wielkością liter).
 #[pyfunction]
 fn _ustaw(env: &Bound<'_, PyAny>, klucz: &str, wartosc: &str) -> PyResult<()> {
-    if rdzen::WINDOWS {
+    if WINDOWS {
         let duzy = klucz.to_uppercase();
         let klucze: Vec<Bound<'_, PyAny>> = env.try_iter()?.collect::<PyResult<_>>()?;
         for k in klucze {
@@ -640,6 +639,7 @@ fn _szukaj(py: Python<'_>, nazwa: &str, katalogi: &Bound<'_, PyAny>) -> PyResult
 
 /// Pełna ścieżka programu: podana ścieżka bezwzględna albo goła nazwa z PATH.
 #[pyfunction]
+#[pyo3(signature = (sciezka, nazwa))]
 fn _program(py: Python<'_>, sciezka: Option<&Bound<'_, PyAny>>, nazwa: &str) -> PyResult<String> {
     let sciezka = opcjonalny_napis(sciezka)?;
     let env = env_procesu_py(py)?;
@@ -654,6 +654,7 @@ fn _teraz() -> String {
 
 /// Ta sama ścieżka po abspath i normcase.
 #[pyfunction]
+#[pyo3(signature = (a, b))]
 fn _ta_sama(py: Python<'_>, a: Option<&Bound<'_, PyAny>>, b: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
     let a = match a {
         Some(o) if o.is_truthy()? => Some(napis_z_obj(o)?),
@@ -680,7 +681,7 @@ fn _ma_konsole() -> bool {
 fn _uruchomienie<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let ma = ma_konsole_py(py)?;
     let d = PyDict::new(py);
-    if rdzen::WINDOWS {
+    if WINDOWS {
         d.set_item("creationflags", if ma { 0 } else { 0x0800_0000 })?;
     } else {
         d.set_item("start_new_session", true)?;
@@ -758,7 +759,7 @@ fn _wywolaj<'py>(
 /// Ostatnie `linie` niepustych linii bez sekretów, każda z wcięciem 4 spacji.
 #[pyfunction]
 #[pyo3(signature = (*teksty, linie=8))]
-fn _koncowka(py: Python<'_>, teksty: &Bound<'_, PyTuple>, linie: usize) -> PyResult<String> {
+fn _koncowka(_py: Python<'_>, teksty: &Bound<'_, PyTuple>, linie: usize) -> PyResult<String> {
     let mut zebrane: Vec<String> = Vec::new();
     for t in teksty.iter() {
         if t.is_truthy()? {
@@ -1332,7 +1333,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CZAS_CLI", rdzen::CZAS_CLI)?;
     m.add("BEZ_CWD", rdzen::BEZ_CWD)?;
     m.add("_BEZ_CWD", rdzen::BEZ_CWD)?;
-    m.add("WINDOWS", rdzen::WINDOWS)?;
+    m.add("WINDOWS", WINDOWS)?;
     m.add("APP", sciezka_py(py, &app_py(py)?)?)?;
     let mut bezp: Vec<Bound<'_, PyAny>> = Vec::new();
     for k in rdzen::bezpieczne() {
