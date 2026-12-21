@@ -212,9 +212,7 @@ fn plik_wtyczki(py: Python<'_>) -> PyResult<PathBuf> {
             }
         }
     }
-    Err(PyRuntimeError::new_err(
-        "nie znaleziono pliku hq_core.py wtyczki",
-    ))
+    Err(PyRuntimeError::new_err("nie znaleziono pliku hq_core.py wtyczki"))
 }
 
 /// `_modul(nazwa)`: sąsiad wtyczki z `sys.modules["jarvo_hq_<nazwa>"]` albo z pliku obok `hq_core.py`.
@@ -316,12 +314,7 @@ fn allowed_z_py(py: Python<'_>, roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBu
     Ok(lista)
 }
 
-fn na_dysk_cb(
-    py: Python<'_>,
-    raw: &str,
-    korzen: &Py<PyAny>,
-    stan: &StanBledu,
-) -> Result<PathBuf, BladHq> {
+fn na_dysk_cb(py: Python<'_>, raw: &str, korzen: &Py<PyAny>, stan: &StanBledu) -> Result<PathBuf, BladHq> {
     let modul = modul_sasiada(py, "sciezki").map_err(|e| stan.zlap(e))?;
     let wynik = modul
         .call_method1("na_dysk", (raw, korzen.bind(py)))
@@ -329,19 +322,13 @@ fn na_dysk_cb(
     sciezka_z(&wynik).map_err(|e| stan.zlap(e))
 }
 
-fn allowed_cb(
-    py: Python<'_>,
-    roots: &Bound<'_, PyAny>,
-    stan: &StanBledu,
-) -> Result<Vec<PathBuf>, BladHq> {
+fn allowed_cb(py: Python<'_>, roots: &Bound<'_, PyAny>, stan: &StanBledu) -> Result<Vec<PathBuf>, BladHq> {
     allowed_z_py(py, roots).map_err(|e| stan.zlap(e))
 }
 
 fn poufny_cb(py: Python<'_>, tekst: &str, stan: &StanBledu) -> Result<bool, BladHq> {
     let modul = modul_sasiada(py, "ochrona").map_err(|e| stan.zlap(e))?;
-    let w = modul
-        .call_method1("poufny_krok", (tekst,))
-        .map_err(|e| stan.zlap(e))?;
+    let w = modul.call_method1("poufny_krok", (tekst,)).map_err(|e| stan.zlap(e))?;
     w.is_truthy().map_err(|e| stan.zlap(e))
 }
 
@@ -420,10 +407,7 @@ fn load_fleet<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 
 /// `_connect_ro(path)`: połączenie SQLite tylko do odczytu (prawdziwe `sqlite3.Connection`) albo None.
 #[pyfunction]
-fn _connect_ro<'py>(
-    py: Python<'py>,
-    path: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _connect_ro<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let modul = py.import(NASZ_MODUL)?;
     let path_typ = modul.getattr("Path")?;
     let sqlite3 = modul.getattr("sqlite3")?;
@@ -443,11 +427,7 @@ fn _connect_ro<'py>(
 
 /// `_columns(conn, table)`: nazwy kolumn tabeli.
 #[pyfunction]
-fn _columns<'py>(
-    py: Python<'py>,
-    conn: &Bound<'py, PyAny>,
-    table: &str,
-) -> PyResult<Bound<'py, PySet>> {
+fn _columns<'py>(py: Python<'py>, conn: &Bound<'py, PyAny>, table: &str) -> PyResult<Bound<'py, PySet>> {
     let sql = format!("PRAGMA table_info({table})");
     let kursor = conn.call_method1("execute", (sql,))?;
     let mut nazwy = Vec::new();
@@ -481,8 +461,11 @@ fn read_board<'py>(
     let p = sciezka_z(db_path)?;
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| {
-        rdzen::read_board(&p, now, window_s, &mut || {
-            match Python::attach(|py| py.check_signals()) {
+        rdzen::read_board(
+            &p,
+            now,
+            window_s,
+            &mut || match Python::attach(|py| py.check_signals()) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     if przerwanie.is_none() {
@@ -490,8 +473,8 @@ fn read_board<'py>(
                     }
                     Err(io::Error::from(io::ErrorKind::Interrupted))
                 }
-            }
-        })
+            },
+        )
     });
     match (wynik, przerwanie) {
         (Ok(v), _) => z_json(py, &v),
@@ -574,9 +557,11 @@ fn read_session_messages<'py>(
 ) -> PyResult<Bound<'py, PyTuple>> {
     let p = sciezka_z(state_db)?;
     let mut przerwanie: Option<PyErr> = None;
-    let wynik = py.detach(|| {
-        rdzen::read_session_messages(&p, session_id, since, limit, &mut || {
-            match Python::attach(|py| py.check_signals()) {
+    let wynik =
+        py.detach(|| {
+            rdzen::read_session_messages(&p, session_id, since, limit, &mut || match Python::attach(|py| {
+                py.check_signals()
+            }) {
                 Ok(()) => Ok(()),
                 Err(e) => {
                     if przerwanie.is_none() {
@@ -584,9 +569,8 @@ fn read_session_messages<'py>(
                     }
                     Err(io::Error::from(io::ErrorKind::Interrupted))
                 }
-            }
-        })
-    });
+            })
+        });
     let (sid, wiersze) = match (wynik, przerwanie) {
         (Ok(v), _) => v,
         (Err(_), Some(e)) => return Err(e),
@@ -822,9 +806,7 @@ fn lib_file<'py>(
         Some(p) => p,
         None => rdzen::malarz_root(&sj_default),
     };
-    let wynik = rdzen::lib_file(
-        rel, &root_eff, &jarvo_eff, &kroje_eff, &huashu_eff, &sj_eff, &mal_eff,
-    );
+    let wynik = rdzen::lib_file(rel, &root_eff, &jarvo_eff, &kroje_eff, &huashu_eff, &sj_eff, &mal_eff);
     match wynik {
         Some(p) => Ok(Some(sciezka_py(py, &p)?)),
         None => Ok(None),
@@ -833,10 +815,7 @@ fn lib_file<'py>(
 
 /// `compose_message(text, attachments)`: wiadomość do agenta z załącznikami.
 #[pyfunction]
-fn compose_message(
-    text: &Bound<'_, PyAny>,
-    attachments: &Bound<'_, PyAny>,
-) -> PyResult<String> {
+fn compose_message(text: &Bound<'_, PyAny>, attachments: &Bound<'_, PyAny>) -> PyResult<String> {
     let tekst = if text.is_truthy()? {
         text.call_method0("strip")?.extract::<String>()?
     } else {
@@ -853,11 +832,7 @@ fn compose_message(
 
 /// `site_root(file, roots)`: katalog serwowany jako strona dla pliku.
 #[pyfunction]
-fn site_root<'py>(
-    py: Python<'py>,
-    file: &Bound<'py, PyAny>,
-    roots: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn site_root<'py>(py: Python<'py>, file: &Bound<'py, PyAny>, roots: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let f = sciezka_z(file)?;
     let katalogi = allowed_z_py(py, roots)?;
     let p = rdzen::site_root(&f, &katalogi);
@@ -874,13 +849,7 @@ fn links_load<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 /// `link_for(path, root, now, ttl)`: token linku podglądu (ten sam, póki ważny co najmniej pół terminu).
 #[pyfunction]
 #[pyo3(signature = (path, root, now, ttl=604800.0))]
-fn link_for(
-    py: Python<'_>,
-    path: &Bound<'_, PyAny>,
-    root: &Bound<'_, PyAny>,
-    now: f64,
-    ttl: f64,
-) -> PyResult<String> {
+fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, now: f64, ttl: f64) -> PyResult<String> {
     let p = sciezka_z(path)?;
     let r = sciezka_z(root)?;
     rdzen::przygotuj_katalog_dla_pliku(&p).map_err(|b| blad_hq_py(py, b))?;
@@ -910,14 +879,17 @@ fn link_for(
         rdzen::link_for_w_zamku(&p, &r, now, ttl, &mut token, &mut zapisz)
     };
     let wyjscie = zamek.call_method1("__exit__", (py.None(), py.None(), py.None()));
-    let wynik = match (wynik, wyjscie) {
-        (Ok(tok), Ok(_)) => Ok(tok),
-        (_, Err(e)) => Err(e),
-        (Err(b), Ok(_)) => Err(b),
-    };
     let tok = match wynik {
-        Ok(tok) => tok,
+        Ok(tok) => {
+            if let Err(e) = wyjscie {
+                return Err(e);
+            }
+            tok
+        }
         Err(blad) => {
+            if let Err(e) = wyjscie {
+                return Err(e);
+            }
             if let Some(e) = stan.0.borrow_mut().take() {
                 return Err(e);
             }
@@ -980,10 +952,7 @@ fn typ_pliku(py: Python<'_>, nazwa: &str) -> PyResult<String> {
             let typ = para.get_item(0).map_err(|e| stan.zlap(e))?;
             if typ.is_truthy().map_err(|e| stan.zlap(e))? {
                 Ok(Some(
-                    typ.str()
-                        .map_err(|e| stan.zlap(e))?
-                        .to_string_lossy()
-                        .into_owned(),
+                    typ.str().map_err(|e| stan.zlap(e))?.to_string_lossy().into_owned(),
                 ))
             } else {
                 Ok(None)
@@ -1007,10 +976,7 @@ fn polecenie_folderu(
     let s = plik.str()?.to_string_lossy().into_owned();
     let system_name = match system {
         Some(s) => s.to_owned(),
-        None => py
-            .import("sys")?
-            .getattr("platform")?
-            .extract::<String>()?,
+        None => py.import("sys")?.getattr("platform")?.extract::<String>()?,
     };
     let env_obj = match env {
         Some(e) => e.clone(),
@@ -1023,16 +989,9 @@ fn polecenie_folderu(
     let stan = StanBledu::nowy();
     let wynik = {
         let mut env_get = |nazwa: &str| -> Result<Option<String>, BladHq> {
-            let w = env_obj
-                .call_method1("get", (nazwa,))
-                .map_err(|e| stan.zlap(e))?;
+            let w = env_obj.call_method1("get", (nazwa,)).map_err(|e| stan.zlap(e))?;
             if w.is_truthy().map_err(|e| stan.zlap(e))? {
-                Ok(Some(
-                    w.str()
-                        .map_err(|e| stan.zlap(e))?
-                        .to_string_lossy()
-                        .into_owned(),
-                ))
+                Ok(Some(w.str().map_err(|e| stan.zlap(e))?.to_string_lossy().into_owned()))
             } else {
                 Ok(None)
             }
@@ -1047,12 +1006,7 @@ fn polecenie_folderu(
                     .map_err(|e| stan.zlap(e))?,
             };
             if w.is_truthy().map_err(|e| stan.zlap(e))? {
-                Ok(Some(
-                    w.str()
-                        .map_err(|e| stan.zlap(e))?
-                        .to_string_lossy()
-                        .into_owned(),
-                ))
+                Ok(Some(w.str().map_err(|e| stan.zlap(e))?.to_string_lossy().into_owned()))
             } else {
                 Ok(None)
             }

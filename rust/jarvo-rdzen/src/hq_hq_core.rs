@@ -16,7 +16,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
@@ -389,13 +389,9 @@ fn wartosci_rowne(a: &Value, b: &Value) -> bool {
         (Value::Null, Value::Null) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(u, v)| wartosci_rowne(u, v))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(u, v)| wartosci_rowne(u, v)),
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len()
-                && x.iter()
-                    .all(|(k, v)| y.get(k).is_some_and(|w| wartosci_rowne(v, w)))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| wartosci_rowne(v, w)))
         }
         _ => match (liczba_f64(a), liczba_f64(b)) {
             (Some(x), Some(y)) => x == y,
@@ -478,10 +474,7 @@ fn dumps_python(v: &Value) -> String {
         Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
         Value::Number(_) => tekst_pythona(v),
         Value::String(s) => dumps_napis(s),
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter().map(dumps_python).collect::<Vec<_>>().join(", ")
-        ),
+        Value::Array(a) => format!("[{}]", a.iter().map(dumps_python).collect::<Vec<_>>().join(", ")),
         Value::Object(m) => format!(
             "{{{}}}",
             m.iter()
@@ -498,10 +491,7 @@ fn repr_python(v: &Value) -> String {
         Value::Bool(b) => if *b { "True" } else { "False" }.to_owned(),
         Value::Number(_) => tekst_pythona(v),
         Value::String(s) => system::repr_napisu(s),
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter().map(repr_python).collect::<Vec<_>>().join(", ")
-        ),
+        Value::Array(a) => format!("[{}]", a.iter().map(repr_python).collect::<Vec<_>>().join(", ")),
         Value::Object(m) => format!(
             "{{{}}}",
             m.iter()
@@ -530,7 +520,7 @@ fn splitlines_python(s: &str) -> Vec<String> {
     while let Some(c) = znaki.next() {
         let granica = matches!(
             c,
-            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\x85' | '\u{2028}' | '\u{2029}'
+            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if granica {
             wynik.push(std::mem::take(&mut biezaca));
@@ -670,10 +660,7 @@ fn sql_kolumny(
     )
 }
 
-fn sql_tabele(
-    conn: &Connection,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<HashSet<String>, BladHq> {
+fn sql_tabele(conn: &Connection, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<HashSet<String>, BladHq> {
     sql_z_ponowieniem(
         || {
             let mut stmt = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'")?;
@@ -791,11 +778,7 @@ fn tekst_sciezki(p: &Path) -> String {
 
 fn as_posix(p: &Path) -> String {
     let s = tekst_sciezki(p);
-    if cfg!(windows) {
-        s.replace('\\', "/")
-    } else {
-        s
-    }
+    if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
 fn normcase_str(s: &str) -> String {
@@ -1215,10 +1198,7 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
                     let fn_name = fn_map.and_then(|f| f.get("name")).filter(|v| prawdziwa(v));
                     let c_name = c.get("name").filter(|v| prawdziwa(v));
                     let name = nazwa_narzedzia(fn_name.or(c_name))?;
-                    let args = fn_map
-                        .and_then(|f| f.get("arguments"))
-                        .cloned()
-                        .unwrap_or(Value::Null);
+                    let args = fn_map.and_then(|f| f.get("arguments")).cloned().unwrap_or(Value::Null);
                     let label = tool_label(&name, &args)?;
                     let mut item = Map::new();
                     item.insert("ts".to_owned(), ts.clone());
@@ -1256,10 +1236,9 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
             let status = if failed { "error" } else { "done" };
             let result = clip(&content, 240);
             if let Some(idx) = pozycja {
-                if let Some(Value::Object(mut item)) = items.get_mut(idx).cloned() {
+                if let Some(Value::Object(item)) = items.get_mut(idx) {
                     item.insert("status".to_owned(), Value::String(status.to_owned()));
                     item.insert("result".to_owned(), Value::String(result));
-                    items[idx] = Value::Object(item);
                 }
             } else {
                 let name = nazwa_narzedzia(m.get("tool_name"))?;
@@ -1510,9 +1489,8 @@ pub fn read_board(
         .map(|c| (*c).to_owned())
         .collect();
     let sel = kolumny.join(", ");
-    let sql_tasks = format!(
-        "SELECT {sel} FROM tasks WHERE status IN (?,?,?,?,?,?,?) OR COALESCE(completed_at, created_at) >= ?"
-    );
+    let sql_tasks =
+        format!("SELECT {sel} FROM tasks WHERE status IN (?,?,?,?,?,?,?) OR COALESCE(completed_at, created_at) >= ?");
     let mut parametry: Vec<SqlValue> = OPEN.iter().map(|s| SqlValue::Text((*s).to_owned())).collect();
     parametry.push(SqlValue::Integer(since));
     let mut zadania = sql_zapytanie(&conn, &sql_tasks, &parametry, &kolumny, przerwanie)?;
@@ -1526,10 +1504,7 @@ pub fn read_board(
         if tabele.contains("task_runs") {
             let znaki = vec!["?"; run_ids.len()].join(",");
             let sql_runs = format!("SELECT id, profile, started_at FROM task_runs WHERE id IN ({znaki})");
-            let params: Vec<SqlValue> = run_ids
-                .iter()
-                .map(wartosc_sql)
-                .collect::<Result<Vec<_>, _>>()?;
+            let params: Vec<SqlValue> = run_ids.iter().map(wartosc_sql).collect::<Result<Vec<_>, _>>()?;
             let kolumny_runs = ["id".to_owned(), "profile".to_owned(), "started_at".to_owned()];
             let wiersze = sql_zapytanie(&conn, &sql_runs, &params, &kolumny_runs, przerwanie)?;
             for row in wiersze {
@@ -1544,9 +1519,12 @@ pub fn read_board(
     }
     for t in &mut zadania {
         let klucz = t.get("current_run_id").cloned();
-        let run = klucz
-            .as_ref()
-            .and_then(|k| uruchomienia.iter().find(|(id, _)| wartosci_rowne(id, k)).map(|(_, r)| r));
+        let run = klucz.as_ref().and_then(|k| {
+            uruchomienia
+                .iter()
+                .find(|(id, _)| wartosci_rowne(id, k))
+                .map(|(_, r)| r)
+        });
         let worker = run
             .and_then(|r| r.get("profile"))
             .filter(|v| prawdziwa(v))
@@ -1593,10 +1571,7 @@ pub fn read_board(
                 "SELECT id, task_id, kind, payload, created_at FROM task_events \
                  WHERE kind = 'blocked' AND task_id IN ({znaki})"
             );
-            let params: Vec<SqlValue> = missing
-                .iter()
-                .map(wartosc_sql)
-                .collect::<Result<Vec<_>, _>>()?;
+            let params: Vec<SqlValue> = missing.iter().map(wartosc_sql).collect::<Result<Vec<_>, _>>()?;
             let kolumny_b = [
                 "id".to_owned(),
                 "task_id".to_owned(),
@@ -1689,19 +1664,15 @@ pub fn read_session_messages(
                 } else {
                     ""
                 };
-                let sql = format!(
-                    "SELECT id FROM sessions WHERE started_at >= ?{zrodlo} ORDER BY started_at DESC LIMIT 1"
-                );
+                let sql =
+                    format!("SELECT id FROM sessions WHERE started_at >= ?{zrodlo} ORDER BY started_at DESC LIMIT 1");
                 let params = vec![SqlValue::Real(since.unwrap_or(0.0) - 5.0)];
                 let wiersze = sql_zapytanie(&conn, &sql, &params, &["id".to_owned()], przerwanie)?;
-                sid = wiersze
-                    .first()
-                    .and_then(|w| w.get("id"))
-                    .and_then(|v| match v {
-                        Value::String(s) => Some(s.clone()),
-                        Value::Null => None,
-                        inne => Some(str_python(inne)),
-                    });
+                sid = wiersze.first().and_then(|w| w.get("id")).and_then(|v| match v {
+                    Value::String(s) => Some(s.clone()),
+                    Value::Null => None,
+                    inne => Some(str_python(inne)),
+                });
             }
         }
         if sid.as_deref().is_none_or(|s| s.is_empty()) {
@@ -1782,17 +1753,9 @@ pub fn safe_upload_name(raw: &str) -> String {
     if ZAREZERWOWANE.contains(&pierwsza.as_str()) {
         stem = format!("_{stem}");
     }
-    let ext_oczyszczony: String = ext
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .take(8)
-        .collect();
+    let ext_oczyszczony: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
     let ext = ext_oczyszczony.to_ascii_lowercase();
-    if ext.is_empty() {
-        stem
-    } else {
-        format!("{stem}.{ext}")
-    }
+    if ext.is_empty() { stem } else { format!("{stem}.{ext}") }
 }
 
 /// `upload_target(inbox, raw_name, now)`: wolna sciezka w inbox/<dzien>/ (plik.png, plik-2.png…).
@@ -1851,7 +1814,6 @@ pub fn file_entry(p: &Path, base: Option<&Path>) -> Result<Value, BladHq> {
 }
 
 /// `lib_file(rel, ...)`: plik biblioteki spod node_modules narzedzi, modulow Wideografa, krojow, huashu, silnikjava.
-#[allow(clippy::too_many_arguments)]
 pub fn lib_file(
     rel: &str,
     root: &Path,
@@ -1911,9 +1873,7 @@ pub fn compose_message(text: &str, attachments: &[String]) -> String {
 pub fn site_root(file: &Path, allowed: &[PathBuf]) -> PathBuf {
     let f = system::pathlib(file.as_os_str());
     for d in przodkowie(&f).iter().take(4) {
-        let w_allowed = allowed
-            .iter()
-            .any(|r| within(d, r) && !sciezki_rowne(d, r));
+        let w_allowed = allowed.iter().any(|r| within(d, r) && !sciezki_rowne(d, r));
         if !w_allowed {
             break;
         }
@@ -2111,10 +2071,7 @@ pub fn typ_pliku(
 ) -> Result<String, BladHq> {
     let p = system::pathlib(OsStr::new(nazwa));
     let suf = sufiks_maly(&p);
-    let mut typ = TYPY_MIME
-        .iter()
-        .find(|(e, _)| *e == suf)
-        .map(|(_, t)| (*t).to_owned());
+    let mut typ = TYPY_MIME.iter().find(|(e, _)| *e == suf).map(|(_, t)| (*t).to_owned());
     if typ.is_none() {
         typ = guess_type(nazwa)?;
     }
@@ -2153,14 +2110,9 @@ pub fn polecenie_folderu(
                 None => r"C:\Windows".to_owned(),
             },
         };
-        let explorer = format!(
-            "{}\\explorer.exe",
-            root.trim_end_matches(|c| c == '\\' || c == '/')
-        );
+        let explorer = format!("{}\\explorer.exe", root.trim_end_matches(|c| c == '\\' || c == '/'));
         let sciezka = s.replace('/', "\\");
-        return Ok(Some(Polecenie::Tekst(format!(
-            "\"{explorer}\" /select,\"{sciezka}\""
-        ))));
+        return Ok(Some(Polecenie::Tekst(format!("\"{explorer}\" /select,\"{sciezka}\""))));
     }
     if system_name == "darwin" {
         return Ok(Some(Polecenie::Lista(vec![
@@ -2177,10 +2129,7 @@ pub fn polecenie_folderu(
         Some(xdg) => {
             let p = system::pathlib(OsStr::new(s));
             let rodzic = rodzic_pathlib(&p);
-            Ok(Some(Polecenie::Lista(vec![
-                xdg,
-                rodzic.to_string_lossy().into_owned(),
-            ])))
+            Ok(Some(Polecenie::Lista(vec![xdg, rodzic.to_string_lossy().into_owned()])))
         }
         None => Ok(None),
     }
@@ -2225,21 +2174,131 @@ mod testy {
         )
         .unwrap();
         let n = NOW as i64;
-        let zadania: [(&str, &str, &str, &str, i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<&str>, Option<&str>); 8] = [
-            ("t_a1", "Research konkurencji", "jarvo-sherlock", "running", n - 3600, Some(n - 600), None, Some(n - 20), Some(1), Some("sess-sher"), None),
-            ("t_a2", "Landing Ziarno", "jarvo-web", "review", n - 3600, Some(n - 1200), None, Some(n - 400), Some(2), None, None),
-            ("t_a3", "Grafiki IG", "jarvo-studio", "blocked", n - 3600, None, None, None, None, None, Some("needs_input")),
-            ("t_a4", "Film Reels", "jarvo-studio", "ready", n - 3600, None, None, None, None, None, None),
-            ("t_a5", "Rolka na otwarcie", "jarvo-wideo", "todo", n - 3600, None, None, None, None, None, None),
-            ("t_a6", "Film z cennikiem", "jarvo-wideo", "done", n - 9000, Some(n - 8000), Some(n - 7000), None, None, None, None),
-            ("t_a7", "Stara karta", "jarvo-wideo", "done", n - 30 * 86400, None, Some(n - 29 * 86400), None, None, None, None),
-            ("t_a8", "Dostep do Cloudflare", "jarvo-web", "blocked", n - 3600, None, None, None, None, None, Some("capability")),
+        let zadania: [(
+            &str,
+            &str,
+            &str,
+            &str,
+            i64,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<&str>,
+            Option<&str>,
+        ); 8] = [
+            (
+                "t_a1",
+                "Research konkurencji",
+                "jarvo-sherlock",
+                "running",
+                n - 3600,
+                Some(n - 600),
+                None,
+                Some(n - 20),
+                Some(1),
+                Some("sess-sher"),
+                None,
+            ),
+            (
+                "t_a2",
+                "Landing Ziarno",
+                "jarvo-web",
+                "review",
+                n - 3600,
+                Some(n - 1200),
+                None,
+                Some(n - 400),
+                Some(2),
+                None,
+                None,
+            ),
+            (
+                "t_a3",
+                "Grafiki IG",
+                "jarvo-studio",
+                "blocked",
+                n - 3600,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("needs_input"),
+            ),
+            (
+                "t_a4",
+                "Film Reels",
+                "jarvo-studio",
+                "ready",
+                n - 3600,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "t_a5",
+                "Rolka na otwarcie",
+                "jarvo-wideo",
+                "todo",
+                n - 3600,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "t_a6",
+                "Film z cennikiem",
+                "jarvo-wideo",
+                "done",
+                n - 9000,
+                Some(n - 8000),
+                Some(n - 7000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "t_a7",
+                "Stara karta",
+                "jarvo-wideo",
+                "done",
+                n - 30 * 86400,
+                None,
+                Some(n - 29 * 86400),
+                None,
+                None,
+                None,
+                None,
+            ),
+            (
+                "t_a8",
+                "Dostep do Cloudflare",
+                "jarvo-web",
+                "blocked",
+                n - 3600,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("capability"),
+            ),
         ];
         for (id, title, assignee, status, created, started, completed, heartbeat, run, session, block) in zadania {
             conn.execute(
                 "INSERT INTO tasks (id, title, assignee, status, created_at, started_at, completed_at,
                  last_heartbeat_at, current_run_id, session_id, block_kind) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                params![id, title, assignee, status, created, started, completed, heartbeat, run, session, block],
+                params![
+                    id, title, assignee, status, created, started, completed, heartbeat, run, session, block
+                ],
             )
             .unwrap();
         }
@@ -2256,7 +2315,12 @@ mod testy {
         let zdarzenia = [
             ("t_a1", "created", json!({}).to_string(), n - 3600),
             ("t_a1", "spawned", json!({}).to_string(), n - 600),
-            ("t_a2", "review_requested", json!({"implementer": "jarvo-web"}).to_string(), n - 400),
+            (
+                "t_a2",
+                "review_requested",
+                json!({"implementer": "jarvo-web"}).to_string(),
+                n - 400,
+            ),
             (
                 "t_a3",
                 "blocked",
@@ -2406,10 +2470,7 @@ mod testy {
         let mut bez = || Ok(());
         let board = read_board(&db, NOW, 7 * 86400, &mut bez).unwrap();
         let decyzje = decisions(&board).unwrap();
-        let ids: Vec<&str> = decyzje
-            .iter()
-            .filter_map(|d| d["task_id"].as_str())
-            .collect();
+        let ids: Vec<&str> = decyzje.iter().filter_map(|d| d["task_id"].as_str()).collect();
         assert_eq!(ids, vec!["t_a3"]);
         assert!(decyzje[0]["reason"].as_str().unwrap().starts_with("Która data"));
     }
@@ -2420,8 +2481,11 @@ mod testy {
         let db = kanban(&t);
         {
             let conn = Connection::open(&db).unwrap();
-            conn.execute("UPDATE tasks SET status = 'blocked', block_kind = NULL WHERE id = 't_a2'", [])
-                .unwrap();
+            conn.execute(
+                "UPDATE tasks SET status = 'blocked', block_kind = NULL WHERE id = 't_a2'",
+                [],
+            )
+            .unwrap();
             conn.execute(
                 "INSERT INTO task_events (task_id, kind, payload, created_at) VALUES (?,?,?,?)",
                 params![
@@ -2438,7 +2502,7 @@ mod testy {
         let decyzje = decisions(&board).unwrap();
         let failed: Vec<&Value> = decyzje
             .iter()
-            .filter(|d| d["kind"].as_str() == Some("failed"))
+            .filter(|d| d.get("kind").and_then(Value::as_str) == Some("failed"))
             .collect();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0]["task_id"], Value::String("t_a2".to_owned()));
@@ -2467,9 +2531,10 @@ mod testy {
         let mut bez = || Ok(());
         let (sid, msgs) = read_session_messages(&db, Some("sess-sher"), None, 120, &mut bez).unwrap();
         assert_eq!(sid.as_deref(), Some("sess-sher"));
-        assert!(msgs
-            .iter()
-            .all(|m| m.get("content").and_then(Value::as_str) != Some("stare")));
+        assert!(
+            msgs.iter()
+                .all(|m| m.get("content").and_then(Value::as_str) != Some("stare"))
+        );
         let items = activity_from_messages(&msgs, 40).unwrap();
         assert_eq!(items[0]["kind"], Value::String("brief".to_owned()));
         let ma_tool = |name: &str, status: &str| {
@@ -2493,8 +2558,7 @@ mod testy {
             Value::String("kawiarnie specialty Kraków".to_owned())
         );
         assert!(items.iter().any(|i| {
-            i["kind"] == Value::String("say".to_owned())
-                && i["text"].as_str().unwrap().contains("3 źródła")
+            i["kind"] == Value::String("say".to_owned()) && i["text"].as_str().unwrap().contains("3 źródła")
         }));
     }
 
@@ -2503,8 +2567,7 @@ mod testy {
         let t = Katalog::nowy();
         let db = state_db(&t);
         let mut bez = || Ok(());
-        let (sid, msgs) =
-            read_session_messages(&db, None, Some(NOW - 601.0), 120, &mut bez).unwrap();
+        let (sid, msgs) = read_session_messages(&db, None, Some(NOW - 601.0), 120, &mut bez).unwrap();
         assert_eq!(sid.as_deref(), Some("sess-sher"));
         assert!(!msgs.is_empty());
         {
@@ -2521,7 +2584,10 @@ mod testy {
 
     #[test]
     fn tool_label_wartosci_zastepcze() {
-        assert_eq!(tool_label("kanban_foo_bar", &Value::Null).unwrap()["verb"], "kanban: foo bar");
+        assert_eq!(
+            tool_label("kanban_foo_bar", &Value::Null).unwrap()["verb"],
+            "kanban: foo bar"
+        );
         let b = tool_label(
             "browser_exec",
             &json!({"code": "# Szukam ceny produktu\nnew_tab('https://a.pl')"}),
@@ -2530,7 +2596,10 @@ mod testy {
         assert_eq!(b["icon"], "browser");
         assert_eq!(b["verb"], "w przeglądarce");
         assert_eq!(b["detail"], "Szukam ceny produktu");
-        assert_eq!(tool_label("browser_vault", &Value::Null).unwrap()["verb"], "sejf przeglądarki");
+        assert_eq!(
+            tool_label("browser_vault", &Value::Null).unwrap()["verb"],
+            "sejf przeglądarki"
+        );
         assert_eq!(
             tool_label("browser_vault_new_login", &Value::Null).unwrap()["verb"],
             "zakłada konto w sejfie"
@@ -2539,7 +2608,10 @@ mod testy {
         let dlugi = tool_label("terminal", &json!({"command": "x".repeat(500)})).unwrap();
         let detail = dlugi["detail"].as_str().unwrap();
         assert!(detail.chars().count() <= 140 && detail.ends_with('…'));
-        assert_eq!(tool_label("web_search", &json!("nie-json")).unwrap()["detail"], "nie-json");
+        assert_eq!(
+            tool_label("web_search", &json!("nie-json")).unwrap()["detail"],
+            "nie-json"
+        );
         let z = tool_label("web_search", &Value::Null).unwrap();
         assert_eq!(z["tool"], "web_search");
         assert_eq!(z["verb"], "szuka");
@@ -2554,7 +2626,11 @@ mod testy {
         let dane = baza.join("dane");
         let jarvo = dane.join("jarvo");
         fs::create_dir_all(jarvo.join("workspaces").join("web")).unwrap();
-        let zal = dane.join("kanban").join("attachments").join("t_962c5ccc").join("wynik_paczka_3.md");
+        let zal = dane
+            .join("kanban")
+            .join("attachments")
+            .join("t_962c5ccc")
+            .join("wynik_paczka_3.md");
         fs::create_dir_all(zal.parent().unwrap()).unwrap();
         fs::write(&zal, "# wynik").unwrap();
         let baza_kanbana = dane.join("kanban").join("kanban.db");
@@ -2614,10 +2690,7 @@ mod testy {
             safe_path(&link.to_string_lossy(), &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(),
             None
         );
-        assert_eq!(
-            safe_path("", &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(),
-            None
-        );
+        assert_eq!(safe_path("", &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(), None);
     }
 
     fn assert_eq_none(wynik: Result<Option<PathBuf>, BladHq>) {
@@ -2626,7 +2699,10 @@ mod testy {
 
     #[test]
     fn safe_upload_name_przypadki() {
-        assert_eq!(safe_upload_name("zdjęcie z telefonu (1).JPG"), "zdjęcie_z_telefonu_1.jpg");
+        assert_eq!(
+            safe_upload_name("zdjęcie z telefonu (1).JPG"),
+            "zdjęcie_z_telefonu_1.jpg"
+        );
         assert_eq!(safe_upload_name("../../profiles/.env"), "plik.env");
         assert_eq!(safe_upload_name("C:\\Users\\ja\\Pulpit\\foto.png"), "foto.png");
         assert_eq!(safe_upload_name(""), "plik");
@@ -2654,17 +2730,17 @@ mod testy {
         fs::write(&t1, b"x").unwrap();
         let t2 = upload_target(&inbox, "foto.png", dzien);
         assert_eq!(t2.file_name().unwrap(), "foto-2.png");
-        symlink(&t1.parent().unwrap().join("nie-ma"), &t1.parent().unwrap().join("foto-2.png"));
+        symlink(
+            &t1.parent().unwrap().join("nie-ma"),
+            &t1.parent().unwrap().join("foto-2.png"),
+        );
         let t3 = upload_target(&inbox, "foto.png", dzien);
         assert_eq!(t3.file_name().unwrap(), "foto-3.png");
     }
 
     #[test]
     fn compose_message_wiadomosci() {
-        let msg = compose_message(
-            "Co tu jest?",
-            &["/opt/data/jarvo/inbox/2026-09-28/foto.png".to_owned()],
-        );
+        let msg = compose_message("Co tu jest?", &["/opt/data/jarvo/inbox/2026-09-28/foto.png".to_owned()]);
         assert!(msg.starts_with("Co tu jest?\n\nZałączniki"));
         assert!(msg.ends_with("📎 /opt/data/jarvo/inbox/2026-09-28/foto.png"));
         assert!(compose_message("  ", &["/a.png".to_owned()]).starts_with("(bez komentarza)"));
@@ -2675,24 +2751,26 @@ mod testy {
     fn link_for_i_link_root_wspolny_plik() {
         let t = Katalog::nowy();
         let links = t.sciezka().join("state").join("preview-links.json");
-        let site = t.sciezka().join("jarvo").join("missions").join("M-1").join("web").join("out");
+        let site = t
+            .sciezka()
+            .join("jarvo")
+            .join("missions")
+            .join("M-1")
+            .join("web")
+            .join("out");
         przygotuj_katalog_dla_pliku(&links).unwrap();
         let mut licznik = 0;
         let mut token = || {
             licznik += 1;
             Ok(format!("t{licznik}"))
         };
-        let mut zapisz = |tmp: &Path, cel: &Path| {
-            fs::rename(tmp, cel).map_err(|e| BladHq::Rdzen(Blad::systemu2(e, tmp, cel)))
-        };
+        let mut zapisz =
+            |tmp: &Path, cel: &Path| fs::rename(tmp, cel).map_err(|e| BladHq::Rdzen(Blad::systemu2(e, tmp, cel)));
         let t1 = link_for_w_zamku(&links, &site, NOW, LINK_TTL as f64, &mut token, &mut zapisz).unwrap();
         assert_eq!(t1, "t1");
         let t1b = link_for_w_zamku(&links, &site, NOW + 3600.0, LINK_TTL as f64, &mut token, &mut zapisz).unwrap();
         assert_eq!(t1b, t1);
-        assert_eq!(
-            link_root(&links, Some(&t1), NOW + 60.0).unwrap(),
-            Some(site.clone())
-        );
+        assert_eq!(link_root(&links, Some(&t1), NOW + 60.0).unwrap(), Some(site.clone()));
         assert_eq!(link_root(&links, Some(&t1), NOW + LINK_TTL as f64 + 1.0).unwrap(), None);
         assert_eq!(link_root(&links, Some("zly-token"), NOW).unwrap(), None);
         assert_eq!(link_root(&links, None, NOW).unwrap(), None);
@@ -2708,7 +2786,7 @@ mod testy {
         assert_eq!(t2, "t2");
         assert_ne!(t2, t1);
         let dane = links_load(&links);
-        assert_eq!(dane[&t1]["root"], Value::String(site.as_posix()));
+        assert_eq!(dane.get(t1.as_str()).unwrap()["root"], Value::String(as_posix(&site)));
     }
 
     #[test]
@@ -2742,7 +2820,15 @@ mod testy {
         let root = site_root(&ws.join("out").join("index.html").canonicalize().unwrap(), &katalogi);
         assert_eq!(root, ws.join("out").canonicalize().unwrap());
         assert_eq!(
-            site_root(&ws.join("site").join("dist").join("blog").join("index.html").canonicalize().unwrap(), &katalogi),
+            site_root(
+                &ws.join("site")
+                    .join("dist")
+                    .join("blog")
+                    .join("index.html")
+                    .canonicalize()
+                    .unwrap(),
+                &katalogi
+            ),
             ws.join("site").join("dist").canonicalize().unwrap()
         );
         assert_eq!(
@@ -2773,7 +2859,14 @@ mod testy {
             None
         );
         assert_eq!(
-            site_file(&root, "img/..%2f..%2fnotes.html", &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(),
+            site_file(
+                &root,
+                "img/..%2f..%2fnotes.html",
+                &mut na_dysk,
+                &mut allowed_cb,
+                &mut poufny
+            )
+            .unwrap(),
             None
         );
         let leak = ws.join("out").join("leak");
@@ -2787,19 +2880,37 @@ mod testy {
     #[test]
     fn typy_plikow_z_jawnej_mapy() {
         let mut guess = |_n: &str| Ok(Some("text/plain".to_owned()));
-        assert_eq!(typ_pliku("app.js", &mut guess).unwrap(), "text/javascript; charset=utf-8");
-        assert_eq!(typ_pliku("modul.MJS", &mut guess).unwrap(), "text/javascript; charset=utf-8");
-        assert_eq!(typ_pliku("logo.svg", &mut guess).unwrap(), "image/svg+xml; charset=utf-8");
-        assert_eq!(typ_pliku("dane.json", &mut guess).unwrap(), "application/json; charset=utf-8");
+        assert_eq!(
+            typ_pliku("app.js", &mut guess).unwrap(),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(
+            typ_pliku("modul.MJS", &mut guess).unwrap(),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(
+            typ_pliku("logo.svg", &mut guess).unwrap(),
+            "image/svg+xml; charset=utf-8"
+        );
+        assert_eq!(
+            typ_pliku("dane.json", &mut guess).unwrap(),
+            "application/json; charset=utf-8"
+        );
         assert_eq!(typ_pliku("zdjecie.PNG", &mut guess).unwrap(), "image/png");
         assert_eq!(typ_pliku("film.mov", &mut guess).unwrap(), "video/quicktime");
         assert_eq!(typ_pliku("silnik.wasm", &mut guess).unwrap(), "application/wasm");
         assert_eq!(typ_pliku("kroj.woff2", &mut guess).unwrap(), "font/woff2");
         assert_eq!(typ_pliku("raport.pdf", &mut guess).unwrap(), "application/pdf");
         let mut brak = |_n: &str| Ok(None);
-        assert_eq!(typ_pliku("plik.nieznane", &mut brak).unwrap(), "application/octet-stream");
+        assert_eq!(
+            typ_pliku("plik.nieznane", &mut brak).unwrap(),
+            "application/octet-stream"
+        );
         let mut tekst = |_n: &str| Ok(Some("text/plain".to_owned()));
-        assert_eq!(typ_pliku("plik.nieznane", &mut tekst).unwrap(), "text/plain; charset=utf-8");
+        assert_eq!(
+            typ_pliku("plik.nieznane", &mut tekst).unwrap(),
+            "text/plain; charset=utf-8"
+        );
     }
 
     #[test]
@@ -2961,7 +3072,7 @@ mod testy {
         assert_eq!(wpis["rel"], "plik.txt");
         assert_eq!(wpis["size"], json!(3));
         assert_eq!(wpis["kind"], "text");
-        assert_eq!(wpis["path"], Value::String(p.as_posix()));
+        assert_eq!(wpis["path"], Value::String(as_posix(&p)));
         assert!(wpis["mtime"].as_f64().unwrap() > 0.0);
         let bez_bazy = file_entry(&p, None).unwrap();
         assert_eq!(bez_bazy["rel"], "plik.txt");
@@ -2991,10 +3102,7 @@ mod testy {
             malarz_root(&sj),
             PathBuf::from("/a/narzedzia/silnikjava/.claude/skills/malarz")
         );
-        assert_eq!(
-            links_file(&jd),
-            PathBuf::from("/a/jarvo/state/preview-links.json")
-        );
+        assert_eq!(links_file(&jd), PathBuf::from("/a/jarvo/state/preview-links.json"));
     }
 
     #[test]
@@ -3008,10 +3116,7 @@ mod testy {
         let web_kroje = t.sciezka().join("hq").join("web").join("fonts").join("kroje");
         fs::create_dir_all(&web_kroje).unwrap();
         fs::write(web_kroje.join("kroje.css"), "x").unwrap();
-        assert_eq!(
-            kroje_root(&plik).unwrap(),
-            web_kroje.canonicalize().unwrap()
-        );
+        assert_eq!(kroje_root(&plik).unwrap(), web_kroje.canonicalize().unwrap());
         let dist = plugin.join("dist").join("fonts").join("kroje");
         fs::create_dir_all(&dist).unwrap();
         fs::write(dist.join("kroje.css"), "x").unwrap();
