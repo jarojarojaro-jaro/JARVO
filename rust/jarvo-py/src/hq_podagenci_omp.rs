@@ -1019,10 +1019,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PRZOD", rdzen::PRZOD)?;
     m.add("TYL", rdzen::TYL)?;
     m.add("NAZWA_RE", re.call_method1("compile", (rdzen::WZOR_NAZWY,))?)?;
-    m.add(
-        "_TYP",
-        re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?,
-    )?;
+    m.add("_TYP", re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_TYP),))?)?;
     m.add(
         "_ROLA",
         re.call_method1("compile", (PyBytes::new(py, rdzen::WZOR_ROLA),))?,
