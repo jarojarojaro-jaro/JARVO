@@ -17,7 +17,14 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
+use sha1::{Digest, Sha1};
 
+use crate::fundament::json::{dumps, parsuj, prawdziwa as truthy, tekst_pythona, wczytaj_json, zaokraglij};
+use crate::fundament::sciezka::{rodzic_pathlib, tekst as sciezka_str, zlacz, zlacz_wiele};
+use crate::fundament::skrot::{hex as hex_bajtow, sha256_hex};
+use crate::fundament::tekst::linie as linie_pythona;
+use crate::fundament::{limit_czasu, proces};
+use crate::system::py_strip;
 use crate::{Blad, Rodzaj, manifest, otoczenie, przenosne, sciezki, srodowisko, system};
 
 pub const PORT: u16 = 8080;
@@ -220,16 +227,16 @@ impl Sprzet {
         out.insert("system".into(), json!(self.system));
         out.insert("arch".into(), json!(self.arch));
         out.insert("platforma".into(), json!(self.platforma));
-        out.insert("ram_gb".into(), json!(round_py_nd(self.ram_gb, 1)));
+        out.insert("ram_gb".into(), json!(zaokraglij(self.ram_gb, 1)));
         out.insert("gpu_typ".into(), json!(self.gpu_typ));
         out.insert("gpu_nazwa".into(), json!(self.gpu_nazwa));
-        out.insert("vram_gb".into(), json!(round_py_nd(self.vram_gb, 1)));
+        out.insert("vram_gb".into(), json!(zaokraglij(self.vram_gb, 1)));
         out.insert("sterownik".into(), json!(self.sterownik));
         if self.wired_limit_mb > 0 {
             out.insert("wired_limit_mb".into(), json!(self.wired_limit_mb));
         }
         if self.vram_wolne_gb > 0.0 {
-            out.insert("vram_wolne_gb".into(), json!(round_py_nd(self.vram_wolne_gb, 1)));
+            out.insert("vram_wolne_gb".into(), json!(zaokraglij(self.vram_wolne_gb, 1)));
         }
         Value::Object(out)
     }
@@ -259,14 +266,12 @@ pub fn katalog_modeli() -> Value {
             "nazwa_pelna": "Qwen4 35B A3B (IQ3_XXS)",
             "glowny_plik": "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
             "kontekst": 262144,
-            "min_ram_gb": 30.0,
         },
         "qwen3-8b": {
             "nazwa": "Qwen3 8B",
             "nazwa_pelna": "Qwen3 8B (Q4_K_M)",
             "glowny_plik": "Qwen3-8B-Q4_K_M.gguf",
             "kontekst": KONTEKST_MIN,
-            "min_ram_gb": 12.0,
             "rozmiar": 5027783488i64,
             "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 4096, "glowy": 32, "glowy_kv": 8,
                      "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -276,7 +281,6 @@ pub fn katalog_modeli() -> Value {
             "nazwa_pelna": "Qwen3 4B (Q4_K_M)",
             "glowny_plik": "Qwen3-4B-Q4_K_M.gguf",
             "kontekst": KONTEKST_MIN,
-            "min_ram_gb": 7.8,
             "rozmiar": 2497280256i64,
             "meta": {"architektura": "qwen3", "warstwy": 36, "wymiar": 2560, "glowy": 32, "glowy_kv": 8,
                      "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -286,7 +290,6 @@ pub fn katalog_modeli() -> Value {
             "nazwa_pelna": "Qwen3 1.7B (Q4_K_M)",
             "glowny_plik": "Qwen3-1.7B-Q4_K_M.gguf",
             "kontekst": KONTEKST_MIN,
-            "min_ram_gb": 5.5,
             "rozmiar": 1107409472i64,
             "meta": {"architektura": "qwen3", "warstwy": 28, "wymiar": 2048, "glowy": 16, "glowy_kv": 8,
                      "wymiar_klucza": 128, "wymiar_wartosci": 128, "okno_treningu": 40960},
@@ -459,17 +462,8 @@ pub trait Swiat {
 
 // ----------------------------------------------------------------------------------------------- pomocnicze
 
-fn round_py_nd(x: f64, n: i32) -> f64 {
-    let m = 10f64.powi(n);
-    (x * m).round_ties_even() / m
-}
-
 fn round_py_int(x: f64) -> i64 {
-    x.round_ties_even() as i64
-}
-
-fn truthy(v: &Value) -> bool {
-    manifest::prawdziwa(v)
+    zaokraglij(x, 0) as i64
 }
 
 fn get<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
@@ -484,7 +478,7 @@ fn get_str(v: &Value, klucz: &str) -> String {
     match get(v, klucz) {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Null) | None => String::new(),
-        Some(inne) => manifest::tekst_pythona(inne),
+        Some(inne) => tekst_pythona(inne),
     }
 }
 
@@ -492,7 +486,7 @@ fn value_str(v: Option<&Value>) -> String {
     match v {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Null) | None => String::new(),
-        Some(inne) => manifest::tekst_pythona(inne),
+        Some(inne) => tekst_pythona(inne),
     }
 }
 
@@ -512,7 +506,7 @@ fn int_z(v: &Value) -> Option<i64> {
             }
         }
         Value::Bool(b) => Some(i64::from(*b)),
-        Value::String(s) => parse_int_py(s),
+        Value::String(s) => parsuj::<i64>(s),
         _ => None,
     }
 }
@@ -529,40 +523,11 @@ fn get_float(v: &Value, klucz: &str) -> Option<f64> {
     get(v, klucz).and_then(|w| match w {
         Value::Number(n) => n.as_f64(),
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        Value::String(s) => parse_float_py(s),
+        Value::String(s) => parsuj::<f64>(s),
         _ => None,
     })
 }
 
-fn parse_int_py(s: &str) -> Option<i64> {
-    let t = system::py_strip(s);
-    if t.is_empty() {
-        return None;
-    }
-    let (znak, reszta) = match t.as_bytes()[0] {
-        b'+' => (1i64, &t[1..]),
-        b'-' => (-1i64, &t[1..]),
-        _ => (1i64, t),
-    };
-    if reszta.is_empty() || !reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    reszta.parse::<i64>().ok().map(|x| znak * x)
-}
-
-fn parse_float_py(s: &str) -> Option<f64> {
-    let t = system::py_strip(s);
-    if t.is_empty() {
-        return None;
-    }
-    let low = t.to_ascii_lowercase();
-    match low.as_str() {
-        "nan" => Some(f64::NAN),
-        "inf" | "+inf" | "infinity" | "+infinity" => Some(f64::INFINITY),
-        "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
-        _ => t.parse::<f64>().ok(),
-    }
-}
 
 fn char_len(s: &str) -> usize {
     s.chars().count()
@@ -595,22 +560,7 @@ fn rodzic_py(s: &str) -> String {
     if s.is_empty() {
         return ".".to_owned();
     }
-    let p = system::pathlib(std::ffi::OsStr::new(s));
-    match p.parent() {
-        None => {
-            if p.has_root() {
-                p.to_string_lossy().into_owned()
-            } else {
-                ".".to_owned()
-            }
-        }
-        Some(par) if par.as_os_str().is_empty() => ".".to_owned(),
-        Some(par) => par.to_string_lossy().into_owned(),
-    }
-}
-
-fn sciezka_str(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
+    sciezka_str(&rodzic_pathlib(Path::new(s)))
 }
 
 fn realpath_str(p: &Path) -> String {
@@ -620,27 +570,10 @@ fn realpath_str(p: &Path) -> String {
     }
 }
 
-fn zlacz(p: &Path, el: &str) -> PathBuf {
-    system::pathlib(p.join(el).as_os_str())
-}
-
-fn zlacz_wiele(p: &Path, els: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for e in els {
-        wynik = zlacz(&wynik, e);
-    }
-    wynik
-}
-
-fn json_dumps_indent(v: &Value) -> String {
-    let mut s = serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".into());
-    s.push('\n');
-    s
-}
 
 // ----------------------------------------------------------------------------------------------- wykrywanie sprzętu
 
-fn wykonaj_cicho_rdzen(
+pub fn wykonaj_cicho(
     argv: &[String],
     timeout: f64,
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
@@ -650,72 +583,22 @@ fn wykonaj_cicho_rdzen(
     }
     let mut polecenie = Command::new(&argv[0]);
     polecenie.args(&argv[1..]);
-    polecenie
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    let mut dziecko = match polecenie.spawn() {
-        Ok(d) => d,
-        Err(_) => return Ok((-1, String::new())),
-    };
-    let stdout = dziecko.stdout.take();
-    let stderr = dziecko.stderr.take();
-    let watek_out = stdout.map(|mut r| {
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = r.read_to_end(&mut b);
-            b
-        })
-    });
-    let watek_err = stderr.map(|mut r| {
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = r.read_to_end(&mut b);
-            b
-        })
-    });
-    let start = Instant::now();
-    let limit = Duration::from_secs_f64(timeout.max(0.0));
-    let status = loop {
-        match dziecko.try_wait() {
-            Ok(Some(st)) => break Some(st),
-            Ok(None) => {
-                if start.elapsed() >= limit {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    break None;
-                }
-                if let Err(e) = przerwanie() {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    return Err(e);
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => break None,
+    polecenie.stdin(Stdio::null());
+    let wynik = proces::wynik(
+        &mut polecenie,
+        limit_czasu(timeout),
+        false,
+        None,
+        przerwanie,
+        &mut proces::spij,
+    )?;
+    match wynik {
+        Ok(Some(output)) => {
+            let tekst = proces::tekst(&output.stdout);
+            Ok((proces::kod(output.status), py_strip(&tekst).to_owned()))
         }
-    };
-    let out = watek_out.and_then(|w| w.join().ok()).unwrap_or_default();
-    let _err = watek_err.and_then(|w| w.join().ok()).unwrap_or_default();
-    let Some(status) = status else {
-        return Ok((-1, String::new()));
-    };
-    let kod = status.code().unwrap_or(-1);
-    let tekst = String::from_utf8_lossy(&out);
-    Ok((kod, pytanie_strip(&tekst).to_owned()))
-}
-
-pub fn wykonaj_cicho(
-    argv: &[String],
-    timeout: f64,
-    przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
-) -> Result<(i32, String), BladL> {
-    wykonaj_cicho_rdzen(argv, timeout, przerwanie)
+        Ok(None) | Err(_) => Ok((-1, String::new())),
+    }
 }
 
 fn ram_gb_rdzen(system_s: &str) -> f64 {
@@ -732,7 +615,7 @@ fn ram_gb_rdzen(system_s: &str) -> f64 {
     } else if system_s == "macos" {
         let argv = vec!["sysctl".to_owned(), "-n".to_owned(), "hw.memsize".to_owned()];
         let mut nic = || Ok(());
-        if let Ok((kod, wyj)) = wykonaj_cicho_rdzen(&argv, 5.0, &mut nic) {
+        if let Ok((kod, wyj)) = wykonaj_cicho(&argv, 5.0, &mut nic) {
             if kod == 0 && !wyj.is_empty() && wyj.bytes().all(|b| b.is_ascii_digit()) {
                 if let Ok(n) = wyj.parse::<i64>() {
                     return n as f64 / 1024f64.powi(3);
@@ -785,7 +668,7 @@ pub fn pamiec_naszego_serwera(
             Some(x) => x,
             None => continue,
         };
-        let cz = [pytanie_strip(uuid), pytanie_strip(nazwa), pytanie_strip(pamiec)];
+        let cz = [py_strip(uuid), py_strip(nazwa), py_strip(pamiec)];
         if cz.iter().any(|x| x.is_empty()) {
             continue;
         }
@@ -793,7 +676,7 @@ pub fn pamiec_naszego_serwera(
         if !nazwa_low.starts_with("llama-server") {
             continue;
         }
-        let mb = parse_float_py(cz[2]).unwrap_or(f64::NAN);
+        let mb = parsuj::<f64>(cz[2]).unwrap_or(f64::NAN);
         let gb = if mb.is_finite() && mb >= 0.0 {
             Some(mb / 1024.0)
         } else {
@@ -835,11 +718,11 @@ pub fn wykryj_nvidia(
     let nasze = pamiec_naszego_serwera(wykonaj)?;
     let mut najlepsza: Option<(String, f64, String, f64)> = None;
     for linia in wyj.lines() {
-        let cz: Vec<String> = linia.split(',').map(|x| pytanie_strip(x).to_owned()).collect();
+        let cz: Vec<String> = linia.split(',').map(|x| py_strip(x).to_owned()).collect();
         if cz.len() < 2 {
             continue;
         }
-        let vram_gb = match parse_float_py(&cz[1]) {
+        let vram_gb = match parsuj::<f64>(&cz[1]) {
             Some(x) => x / 1024.0,
             None => continue,
         };
@@ -849,7 +732,7 @@ pub fn wykryj_nvidia(
         let ster = if cz.len() >= 3 { cz[2].clone() } else { String::new() };
         let mut wolne = 0.0;
         if cz.len() >= 4 {
-            if let Some(zajete_mb) = parse_float_py(&cz[3]) {
+            if let Some(zajete_mb) = parsuj::<f64>(&cz[3]) {
                 if zajete_mb.is_finite() && zajete_mb >= 0.0 {
                     let zajete = zajete_mb / 1024.0;
                     let uuid = if cz.len() >= 5 { cz[4].clone() } else { String::new() };
@@ -907,14 +790,14 @@ pub fn wykryj_inne_gpu(
                 let Ok(tekst) = fs::read_to_string(&karta) else {
                     continue;
                 };
-                let vend = pytanie_strip(&tekst).to_lowercase();
+                let vend = py_strip(&tekst).to_lowercase();
                 if vend == "0x1002" {
                     let mut vram = 0.0;
                     let p_vram = karta.parent().map(|p| p.join("mem_info_vram_total"));
                     if let Some(p) = p_vram {
                         if p.is_file() {
                             if let Ok(t) = fs::read_to_string(&p) {
-                                if let Ok(n) = pytanie_strip(&t).parse::<i64>() {
+                                if let Ok(n) = py_strip(&t).parse::<i64>() {
                                     vram = n as f64 / 1024f64.powi(3);
                                 }
                             }
@@ -955,7 +838,7 @@ pub fn wykryj_inne_gpu(
                     } else {
                         0.0
                     };
-                    return Ok(Some(("amd".into(), pytanie_strip(nazwa).into(), vram)));
+                    return Ok(Some(("amd".into(), py_strip(nazwa).into(), vram)));
                 }
                 if n_low.contains("intel") && (n_low.contains("arc") || n_low.contains("iris")) {
                     let vram = if ram_s.trim().bytes().all(|b| b.is_ascii_digit()) && !ram_s.trim().is_empty() {
@@ -967,7 +850,7 @@ pub fn wykryj_inne_gpu(
                     } else {
                         0.0
                     };
-                    return Ok(Some(("intel".into(), pytanie_strip(nazwa).into(), vram)));
+                    return Ok(Some(("intel".into(), py_strip(nazwa).into(), vram)));
                 }
             }
         }
@@ -982,7 +865,7 @@ pub fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, S
         .collect();
     let (kod, wyj) = wykonaj(&argv)?;
     if kod == 0 {
-        let t = pytanie_strip(&wyj);
+        let t = py_strip(&wyj);
         if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) {
             if let Ok(v) = t.parse::<i64>() {
                 if v > 0 {
@@ -1013,7 +896,7 @@ pub fn ub_z_argv(parametry: &[String], domyslne: i64) -> i64 {
     for flaga in ["-ub", "--ubatch-size"] {
         if let Some(idx) = parametry.iter().position(|x| x == flaga) {
             if idx + 1 < parametry.len() {
-                if let Some(val) = parse_int_py(&parametry[idx + 1]) {
+                if let Some(val) = parsuj::<i64>(&parametry[idx + 1]) {
                     if val > 0 {
                         return val;
                     }
@@ -1052,7 +935,7 @@ pub fn wykryj_sprzet<'a, S: Swiat>(
     let mut fn_wykonaj = |argv: &[String]| -> Result<(i32, String), BladL> {
         match wykonaj.as_deref_mut() {
             Some(f) => f(argv),
-            None => wykonaj_cicho_rdzen(argv, 5.0, przerwanie),
+            None => wykonaj_cicho(argv, 5.0, przerwanie),
         }
     };
 
@@ -1066,7 +949,7 @@ pub fn wykryj_sprzet<'a, S: Swiat>(
             ram_gb: ram,
             gpu_typ: "apple".into(),
             gpu_nazwa: "Apple Silicon".into(),
-            vram_gb: round_py_nd(limit_gb, 1),
+            vram_gb: zaokraglij(limit_gb, 1),
             sterownik: String::new(),
             wired_limit_mb: wired_mb,
             vram_wolne_gb: 0.0,
@@ -1116,12 +999,8 @@ pub fn wykryj_sprzet<'a, S: Swiat>(
 
 // ----------------------------------------------------------------------------------------------- dobór modelu i plan
 
-fn pytanie_strip(s: &str) -> &str {
-    system::py_strip(s)
-}
-
 pub fn wersja_sterownika(s: &str) -> i64 {
-    let t = pytanie_strip(s);
+    let t = py_strip(s);
     let mut n = String::new();
     for c in t.chars() {
         if c.is_ascii_digit() {
@@ -1184,10 +1063,10 @@ fn dopasuj_prefiks_gpu(nazwa: &str, slowa: &[&str]) -> Option<usize> {
 fn bez_prefix_gpu(nazwa: &str) -> String {
     for slowa in [&["nvidia", "geforce"][..], &["nvidia"][..], &["amd", "radeon"][..]] {
         if let Some(pozycja) = dopasuj_prefiks_gpu(nazwa, slowa) {
-            return pytanie_strip(&nazwa[pozycja..]).to_owned();
+            return py_strip(&nazwa[pozycja..]).to_owned();
         }
     }
-    pytanie_strip(nazwa).to_owned()
+    py_strip(nazwa).to_owned()
 }
 
 pub fn format_gb(bajty: i64) -> (String, String) {
@@ -1261,6 +1140,28 @@ fn platforma_brak(narzedzia: &Value, nazwa: &str, plat: &str) -> bool {
         Value::String(s) => s.contains("brak"),
         Value::Array(lista) => lista.iter().any(|x| x.as_str() == Some("brak")),
         _ => false,
+    }
+}
+
+fn ngl(rozm_gib: f64, sprzet: &Sprzet, warstwy: i64, minimalny_vram: f64) -> String {
+    if sprzet.gpu_typ == "apple" {
+        return "99".into();
+    }
+    if sprzet.gpu_typ == "brak" || sprzet.vram_gb < 1.0 {
+        return "0".into();
+    }
+    let vram = vram_dla_modelu(sprzet);
+    if rozm_gib > 0.0 && rozm_gib <= vram * 0.90 {
+        return "99".into();
+    }
+    if rozm_gib <= 0.0 || vram < minimalny_vram {
+        return "0".into();
+    }
+    let udzial = (0.95f64).min(((vram * 0.75) / rozm_gib.max(0.1)).max(0.0));
+    if udzial < 0.08 {
+        "0".into()
+    } else {
+        round_py_int(udzial * warstwy as f64).max(1).to_string()
     }
 }
 
@@ -1352,24 +1253,7 @@ pub fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
         return args;
     }
     if model_id == "qwen3-8b" {
-        let ngl = if sprzet.gpu_typ == "apple" {
-            "99".to_owned()
-        } else if sprzet.gpu_typ != "brak" && sprzet.vram_gb >= 1.0 {
-            let rozm_gib = 5027783488f64 / 1024f64.powi(3);
-            if rozm_gib <= vram * 0.90 {
-                "99".into()
-            } else {
-                let warstwy = 36i64;
-                let udzial = (0.95f64).min(((vram * 0.75) / rozm_gib.max(0.1)).max(0.0));
-                if udzial < 0.08 {
-                    "0".into()
-                } else {
-                    round_py_int(udzial * warstwy as f64).max(1).to_string()
-                }
-            }
-        } else {
-            "0".into()
-        };
+        let ngl = ngl(5027783488f64 / 1024f64.powi(3), sprzet, 36, 0.0);
         return vec![
             "-ngl".into(),
             ngl,
@@ -1390,29 +1274,12 @@ pub fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
     }
     let katalog = katalog_modeli();
     let wpis = get(&katalog, model_id).cloned().unwrap_or_else(|| json!({}));
-    let ngl = if sprzet.gpu_typ == "apple" {
-        "99".to_owned()
-    } else if sprzet.gpu_typ != "brak" && sprzet.vram_gb >= 1.0 {
-        let rozm_gib = get_int(&wpis, "rozmiar", 0) as f64 / 1024f64.powi(3);
-        if rozm_gib > 0.0 && rozm_gib <= vram * 0.90 {
-            "99".into()
-        } else if rozm_gib > 0.0 && vram >= 2.0 {
-            let warstwy = get(&wpis, "meta")
-                .and_then(|m| get_int_opt(m, "warstwy"))
-                .filter(|&x| x > 0)
-                .unwrap_or(36);
-            let udzial = (0.95f64).min(((vram * 0.75) / rozm_gib.max(0.1)).max(0.0));
-            if udzial < 0.08 {
-                "0".into()
-            } else {
-                round_py_int(udzial * warstwy as f64).max(1).to_string()
-            }
-        } else {
-            "0".into()
-        }
-    } else {
-        "0".into()
-    };
+    let rozm_gib = get_int(&wpis, "rozmiar", 0) as f64 / 1024f64.powi(3);
+    let warstwy = get(&wpis, "meta")
+        .and_then(|m| get_int_opt(m, "warstwy"))
+        .filter(|&x| x > 0)
+        .unwrap_or(36);
+    let ngl = ngl(rozm_gib, sprzet, warstwy, 2.0);
     vec![
         "-ngl".into(),
         ngl,
@@ -1449,8 +1316,7 @@ pub fn model_miesci_sie(model_id: &str, sprzet: &Sprzet) -> bool {
             return k.first().and_then(|x| get(x, "miesci_sie")).is_some_and(truthy);
         }
     }
-    let min_ram = get_float(m, "min_ram_gb").filter(|x| *x != 0.0).unwrap_or(8.0);
-    sprzet.ram_gb >= min_ram
+    false
 }
 
 pub fn mniejsze_modele(model_id: &str) -> Vec<String> {
@@ -1764,7 +1630,7 @@ pub fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladL> {
             "Enter an https://huggingface.co/owner/repo link, a .gguf file link, or owner/repo (e.g. Qwen/Qwen3-8B-GGUF:Q4_K_M).",
         )
     };
-    let t = pytanie_strip(tekst);
+    let t = py_strip(tekst);
     if t.is_empty() || char_len(t) > 300 || t.chars().any(|c| system::py_isspace(c) || (c as u32) < 32) {
         return Err(blad_link());
     }
@@ -2664,22 +2530,16 @@ pub fn parametry_ogolne(rozmiar_bajty: i64, sprzet: &Sprzet, moe: bool) -> (Vec<
         args.extend(["-ngl", "99"].into_iter().map(String::from));
     } else if sprzet.gpu_typ != "brak" && sprzet.vram_gb >= 1.0 {
         let vram = vram_dla_modelu(sprzet);
-        if rozm_gib <= vram * 0.90 {
-            args.extend(["-ngl", "99"].into_iter().map(String::from));
-        } else if moe {
+        if moe && rozm_gib > vram * 0.90 {
             let nadmiar = ((rozm_gib - vram * 0.70) / rozm_gib.max(0.1)).max(0.0);
             let n_cpu_moe = round_py_int(nadmiar * 48.0).clamp(8, 48);
             args.extend(["-ngl", "99", "--n-cpu-moe"].into_iter().map(String::from));
             args.push(n_cpu_moe.to_string());
+        } else if rozm_gib <= vram * 0.90 {
+            args.extend(["-ngl", "99"].into_iter().map(String::from));
         } else {
-            let udzial = (0.95f64).min(((vram * 0.75) / rozm_gib.max(0.1)).max(0.0));
-            let ngl = if udzial < 0.08 {
-                0
-            } else {
-                round_py_int(udzial * 40.0).max(1)
-            };
             args.push("-ngl".into());
-            args.push(ngl.to_string());
+            args.push(ngl(rozm_gib, sprzet, 40, 0.0));
         }
     } else {
         args.extend(["-ngl", "0"].into_iter().map(String::from));
@@ -2828,7 +2688,7 @@ pub fn metadane_gguf(sciezka: &Path) -> Value {
             }
         } else if klucz == "general.size_label" {
             if let GgufVal::Str(s) = &w {
-                let t = pytanie_strip(s);
+                let t = py_strip(s);
                 let n = char_len(t);
                 if (1..=40).contains(&n) {
                     wynik.insert("rozmiar_etykieta".into(), json!(t));
@@ -2941,7 +2801,7 @@ pub fn fa_wlaczone(argv: &[String]) -> bool {
     for flaga in ["-fa", "--flash-attn"] {
         if let Some(idx) = argv.iter().position(|x| x == flaga) {
             if idx + 1 < argv.len() {
-                let t = pytanie_strip(&argv[idx + 1]).to_lowercase();
+                let t = py_strip(&argv[idx + 1]).to_lowercase();
                 if matches!(t.as_str(), "off" | "0" | "false" | "no") {
                     return false;
                 }
@@ -3021,8 +2881,8 @@ pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64
         json!({
             "kontekst": okno,
             "kv": kv,
-            "pamiec_gib": round_py_nd(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2),
-            "zapas_gib": round_py_nd(zapas, 2),
+            "pamiec_gib": zaokraglij(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2),
+            "zapas_gib": zaokraglij(zapas, 2),
             "miesci_sie": miesci,
             "flagi": flagi,
         })
@@ -3034,7 +2894,7 @@ pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64
         let kv_s: &str = kv;
         let mut dopasowane: Vec<Value> = Vec::new();
         for okno in &okna {
-            if round_py_nd(pamiec_kv_gib(meta, *okno, *udzial, rozm_gib), 2) <= budzet_dla(*okno).0 {
+            if zaokraglij(pamiec_kv_gib(meta, *okno, *udzial, rozm_gib), 2) <= budzet_dla(*okno).0 {
                 dopasowane.push(wpis(*okno, kv_s, *udzial, false, true));
             }
         }
@@ -3047,7 +2907,7 @@ pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64
             dopasowane.push(najmniejsze.clone());
         }
         lista.extend(dopasowane);
-        if w_ram > 0.0 && round_py_nd(pamiec_kv_gib(meta, okna[okna.len() - 1], *udzial, rozm_gib), 2) <= w_ram {
+        if w_ram > 0.0 && zaokraglij(pamiec_kv_gib(meta, okna[okna.len() - 1], *udzial, rozm_gib), 2) <= w_ram {
             lista.push(wpis(okna[okna.len() - 1], kv_s, *udzial, true, true));
         }
     }
@@ -3065,7 +2925,7 @@ pub fn okno_z_argv(argv: &[String]) -> i64 {
     let Some(idx) = argv.iter().position(|x| x == "-c") else {
         return 0;
     };
-    argv.get(idx + 1).and_then(|s| parse_int_py(s)).unwrap_or_default()
+    argv.get(idx + 1).and_then(|s| parsuj::<i64>(s)).unwrap_or_default()
 }
 
 pub fn kv_z_argv(argv: &[String]) -> String {
@@ -3073,7 +2933,7 @@ pub fn kv_z_argv(argv: &[String]) -> String {
         return "f16".into();
     };
     match argv.get(idx + 1) {
-        Some(s) => pytanie_strip(s).to_lowercase(),
+        Some(s) => py_strip(s).to_lowercase(),
         None => "f16".into(),
     }
 }
@@ -3094,7 +2954,7 @@ pub fn bez_flag_okna(parametry: &[String]) -> Vec<String> {
 
 pub fn dopasuj_wariant_hf(kwantyzacje: &[Value], spec: &SpecHF, wymuszona_kwant: &str) -> Result<Option<Value>, BladL> {
     if !wymuszona_kwant.is_empty() {
-        let szuk = pytanie_strip(wymuszona_kwant).to_lowercase();
+        let szuk = py_strip(wymuszona_kwant).to_lowercase();
         for w in kwantyzacje {
             if get_str(w, "id").to_lowercase() == szuk || get_str(w, "kwantyzacja").to_lowercase() == szuk {
                 return Ok(Some(w.clone()));
@@ -3179,7 +3039,7 @@ pub fn metadane_mlx(config: &Value) -> Value {
         let a = a.or_else(|| get(config, "model_type").filter(|x| truthy(x)).cloned());
         a.map(|v| value_str(Some(&v))).unwrap_or_default()
     };
-    let arch = pytanie_strip(&arch).to_owned();
+    let arch = py_strip(&arch).to_owned();
     if !arch.is_empty() && wzor_arch(&arch) {
         wynik.insert("architektura".into(), json!(arch));
     }
@@ -3297,7 +3157,7 @@ pub fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta
         let tagi: Vec<String> = match get(meta, "tags") {
             Some(Value::Array(lista)) => lista
                 .iter()
-                .map(|t| manifest::tekst_pythona(t).to_lowercase())
+                .map(|t| tekst_pythona(t).to_lowercase())
                 .collect(),
             Some(Value::String(s)) => s.chars().map(|c| c.to_string().to_lowercase()).collect(),
             _ => Vec::new(),
@@ -3609,9 +3469,9 @@ pub fn kandydaci_okna_mlx(meta: &Value, rozmiar_wag_bajty: i64, sprzet: &Sprzet)
         json!({
             "kontekst": okno,
             "kv": kv,
-            "pamiec_gib": round_py_nd(kv_gib, 2),
-            "zapas_gib": round_py_nd(zapas, 2),
-            "lacznie_gib": round_py_nd(lacznie, 2),
+            "pamiec_gib": zaokraglij(kv_gib, 2),
+            "zapas_gib": zaokraglij(zapas, 2),
+            "lacznie_gib": zaokraglij(lacznie, 2),
             "miesci_sie": miesci,
             "z_zapasem": miesci && zapas_ok,
             "flagi": flagi,
@@ -3621,7 +3481,7 @@ pub fn kandydaci_okna_mlx(meta: &Value, rozmiar_wag_bajty: i64, sprzet: &Sprzet)
     for (kv, udzial, kv_flagi) in TYPY_KV_MLX {
         for okno in &okna {
             let budzet_kv = apple_limit - rozm_gib - zapas_obliczen_apple(*okno, 512);
-            if apple_limit > 0.0 && round_py_nd(pamiec_kv_gib(meta, *okno, udzial, rozm_gib), 2) <= budzet_kv {
+            if apple_limit > 0.0 && zaokraglij(pamiec_kv_gib(meta, *okno, udzial, rozm_gib), 2) <= budzet_kv {
                 lista.push(wpis(*okno, kv, udzial, kv_flagi, true));
             }
         }
@@ -4286,6 +4146,32 @@ pub fn znajdz_program_narzedzia<S: Swiat>(
     Ok(None)
 }
 
+fn flagi_serwera_llama(sprawdz: &[String], log_plik: Option<&str>, metrics_przodem: bool) -> Vec<String> {
+    let mut wynik = Vec::new();
+    if metrics_przodem {
+        wynik.push("--metrics".into());
+    }
+    if sprawdz.iter().any(|x| x == "-ctv")
+        && !sprawdz.iter().any(|x| x == "-fa")
+        && !sprawdz.iter().any(|x| x == "--flash-attn")
+    {
+        wynik.extend(["-fa", "on"].into_iter().map(String::from));
+    }
+    if !metrics_przodem && !sprawdz.iter().any(|x| x == "--metrics") {
+        wynik.push("--metrics".into());
+    }
+    if !sprawdz.iter().any(|x| x == "-fit") && !sprawdz.iter().any(|x| x == "--fit") {
+        wynik.extend(["-fit", "off"].into_iter().map(String::from));
+    }
+    if let Some(log) = log_plik.filter(|x| !x.is_empty()) {
+        if !sprawdz.iter().any(|x| x == "--log-file") {
+            wynik.push("--log-file".into());
+            wynik.push(log.to_owned());
+        }
+    }
+    wynik
+}
+
 pub fn polecenie_serwera(
     binarka: &str,
     sciezka_modelu: &str,
@@ -4296,22 +4182,6 @@ pub fn polecenie_serwera(
     mmproj: Option<&str>,
     log_plik: Option<&str>,
 ) -> Vec<String> {
-    let mut dodatki: Vec<String> = Vec::new();
-    if parametry.iter().any(|x| x == "-ctv")
-        && !parametry.iter().any(|x| x == "-fa")
-        && !parametry.iter().any(|x| x == "--flash-attn")
-    {
-        dodatki.extend(["-fa", "on"].into_iter().map(String::from));
-    }
-    if !parametry.iter().any(|x| x == "-fit") && !parametry.iter().any(|x| x == "--fit") {
-        dodatki.extend(["-fit", "off"].into_iter().map(String::from));
-    }
-    if let Some(log) = log_plik.filter(|x| !x.is_empty()) {
-        if !parametry.iter().any(|x| x == "--log-file") {
-            dodatki.push("--log-file".into());
-            dodatki.push(log.to_owned());
-        }
-    }
     let mut wynik = vec![
         binarka.to_owned(),
         "--host".into(),
@@ -4329,8 +4199,7 @@ pub fn polecenie_serwera(
         wynik.push("--alias".into());
         wynik.push(alias.to_owned());
     }
-    wynik.push("--metrics".into());
-    wynik.extend(dodatki);
+    wynik.extend(flagi_serwera_llama(parametry, log_plik, true));
     wynik.extend(parametry.iter().cloned());
     wynik
 }
@@ -4366,14 +4235,14 @@ pub fn sciezka_stanu_uslugi(u: &sciezki::Uklad) -> PathBuf {
 }
 
 pub fn wczytaj_stan_uslugi(u: &sciezki::Uklad) -> Value {
-    let d = srodowisko::wczytaj_json(&sciezka_stanu_uslugi(u));
+    let d = wczytaj_json(&sciezka_stanu_uslugi(u));
     if d.is_object() { d } else { json!({}) }
 }
 
 pub fn zapisz_stan_uslugi(u: &sciezki::Uklad, dane: &Value) -> Result<PathBuf, BladL> {
     fs::create_dir_all(&u.stan).map_err(|e| BladL::Rdzen(Blad::systemu(e, &u.stan)))?;
     let sciezka = sciezka_stanu_uslugi(u);
-    let tekst = json_dumps_indent(dane);
+    let tekst = format!("{}\n", dumps(dane, false, false, Some(2)));
     przenosne::zapisz_atomowo(&sciezka, tekst.as_bytes(), None, 20)?;
     Ok(sciezka)
 }
@@ -4394,10 +4263,7 @@ pub fn nazwa_jednostki_systemd(u: &sciezki::Uklad) -> Result<String, BladL> {
     if ten_sam {
         return Ok("jarvo-llama.service".into());
     }
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(realpath_str(&u.root).as_bytes());
-    let hex = format!("{:x}", h.finalize());
+    let hex = sha256_hex(realpath_str(&u.root).as_bytes());
     Ok(format!("jarvo-llama-{}.service", &hex[..8]))
 }
 
@@ -4462,7 +4328,7 @@ pub fn uruchom_systemd<S: Swiat>(
         Err(_) => {}
     }
     let daemon = vec!["systemctl".to_owned(), "--user".into(), "daemon-reload".into()];
-    let (kod1, _) = wykonaj_cicho_rdzen(&daemon, 10.0, przerwanie)?;
+    let (kod1, _) = wykonaj_cicho(&daemon, 10.0, przerwanie)?;
     if kod1 != 0 {
         return Ok((false, "brak user busa systemd".into()));
     }
@@ -4473,7 +4339,7 @@ pub fn uruchom_systemd<S: Swiat>(
         "--now".into(),
         nazwa.clone(),
     ];
-    let (kod2, wyj2) = wykonaj_cicho_rdzen(&enable, 15.0, przerwanie)?;
+    let (kod2, wyj2) = wykonaj_cicho(&enable, 15.0, przerwanie)?;
     if kod2 != 0 {
         return Ok((
             false,
@@ -4485,7 +4351,7 @@ pub fn uruchom_systemd<S: Swiat>(
         ));
     }
     let restart = vec!["systemctl".to_owned(), "--user".into(), "restart".into(), nazwa.clone()];
-    let (kod3, _) = wykonaj_cicho_rdzen(&restart, 15.0, przerwanie)?;
+    let (kod3, _) = wykonaj_cicho(&restart, 15.0, przerwanie)?;
     Ok((kod3 == 0, format!("systemd --user ({nazwa})")))
 }
 
@@ -4658,7 +4524,7 @@ pub fn procesy_na_porcie<S: Swiat>(
             "Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue | ForEach-Object {{ $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p) {{ \"$($p.Id) $($p.ProcessName)\" }} }}"
         );
         let argv = vec!["powershell".to_owned(), "-NoProfile".into(), "-Command".into(), cmd];
-        let (_k, wyj) = wykonaj_cicho_rdzen(&argv, 15.0, przerwanie)?;
+        let (_k, wyj) = wykonaj_cicho(&argv, 15.0, przerwanie)?;
         for linia in wyj.lines() {
             let t = linia.trim();
             if t.is_empty() {
@@ -4666,7 +4532,7 @@ pub fn procesy_na_porcie<S: Swiat>(
             }
             if let Some(idx) = t.find(char::is_whitespace) {
                 let (a, b) = t.split_at(idx);
-                pary.push((a.to_owned(), pytanie_strip(b).to_owned()));
+                pary.push((a.to_owned(), py_strip(b).to_owned()));
             }
         }
     } else {
@@ -4677,7 +4543,7 @@ pub fn procesy_na_porcie<S: Swiat>(
             "-sTCP:LISTEN".into(),
             "-Fpc".into(),
         ];
-        let (_k, wyj) = wykonaj_cicho_rdzen(&argv, 10.0, przerwanie)?;
+        let (_k, wyj) = wykonaj_cicho(&argv, 10.0, przerwanie)?;
         let mut pid = String::new();
         for linia in wyj.lines() {
             if let Some(rest) = linia.strip_prefix('p') {
@@ -4690,7 +4556,7 @@ pub fn procesy_na_porcie<S: Swiat>(
         }
         if pary.is_empty() && swiat.sys_platform() == "linux" {
             let argv = vec!["ss".to_owned(), "-ltnpH".into(), format!("sport = :{port}")];
-            let (_k, wyj) = wykonaj_cicho_rdzen(&argv, 10.0, przerwanie)?;
+            let (_k, wyj) = wykonaj_cicho(&argv, 10.0, przerwanie)?;
             let mut reszta = wyj.as_str();
             while let Some(i) = reszta.find("users:((\"") {
                 reszta = &reszta[i + "users:((\"".len()..];
@@ -4722,7 +4588,7 @@ pub fn procesy_na_porcie<S: Swiat>(
     for (pid, nazwa) in pary {
         if !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()) {
             if let Ok(n) = pid.parse::<i32>() {
-                wynik.insert((n, pytanie_strip(&nazwa).to_owned()));
+                wynik.insert((n, py_strip(&nazwa).to_owned()));
             }
         }
     }
@@ -4756,7 +4622,7 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
             "stop".into(),
             nazwa_jednostki_systemd(u)?,
         ];
-        let _ = wykonaj_cicho_rdzen(&argv, LIMIT_STOPU_SERWERA + 5.0, przerwanie)?;
+        let _ = wykonaj_cicho(&argv, LIMIT_STOPU_SERWERA + 5.0, przerwanie)?;
     }
     let port_cel = match port {
         Some(p) => p,
@@ -4870,7 +4736,7 @@ fn linia_blad_pamieci(linia: &str) -> bool {
 }
 
 pub fn wykryj_blad_pamieci_w_tekscie(tekst: &str) -> String {
-    for linia in tekst.lines() {
+    for linia in linie_pythona(tekst) {
         if linia_blad_pamieci(linia) {
             let norm: Vec<&str> = linia.split_whitespace().collect();
             return skroc(&norm.join(" "), 200);
@@ -5084,7 +4950,7 @@ pub fn sprawdz_odpowiedz_serwera<S: Swiat>(
                     }
                 };
                 if let Some(err) = get(&dane, "error").filter(|x| truthy(x)) {
-                    let err_txt = manifest::tekst_pythona(err);
+                    let err_txt = tekst_pythona(err);
                     if !wykryj_blad_pamieci_w_tekscie(&err_txt).is_empty() {
                         return Err(BladL::Instalacji(blad_za_malo_pamieci(&skroc(&err_txt, 160))));
                     }
@@ -5163,7 +5029,7 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
         );
         let logi_od = migawka_logow_serwera(u, Some(&log_plik));
         let mut proc =
-            swiat.uruchom_proces_w_tle_hook(u, &argv, binarka.parent().unwrap_or(Path::new("")), None, None)?;
+            swiat.uruchom_proces_w_tle_hook(u, &argv, &rodzic_pathlib(binarka), None, None)?;
         let wynik = (|| -> Result<(Vec<String>, Value, Value), BladL> {
             let lista = swiat.czekaj_na_serwer_hook(ADRES, Some(&mut proc), limit_s)?;
             let pierwszy = pierwszy_klucz(&lista, if alias.is_empty() { "local" } else { alias });
@@ -5570,8 +5436,9 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
             ));
         }
     };
+    let katalog_binarki = rodzic_pathlib(&binarka);
     for dodatkowy in katalogi_narz.iter().skip(1) {
-        scal_katalog(dodatkowy, binarka.parent().unwrap_or(Path::new("")))?;
+        scal_katalog(dodatkowy, &katalog_binarki)?;
     }
     let log_plik = sciezka_logu_serwera(u, "llama");
     if let Some(parent) = log_plik.parent() {
@@ -5616,7 +5483,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
     let mut model_plan = get(&plan, "model").cloned().unwrap_or_else(|| json!({}));
     let backend = get_str(&plan, "backend");
     let binarka_s = sciezka_str(&binarka);
-    let katalog_binarki_s = sciezka_str(binarka.parent().unwrap_or(Path::new("")));
+    let katalog_binarki_s = sciezka_str(&katalog_binarki);
     let log_s = sciezka_str(&log_plik);
     let mut parametry_start = baza.clone();
     parametry_start.extend(lista_napisow(kandydaci.first().and_then(|k| get(k, "flagi"))));
@@ -5798,7 +5665,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                     swiat,
                     u,
                     &argv_opt,
-                    binarka.parent().unwrap_or(Path::new("")),
+                    &katalog_binarki,
                     &nazwa_modelu,
                     przerwanie,
                 )?;
@@ -5821,7 +5688,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                     let mut proc = swiat.uruchom_proces_w_tle_hook(
                         u,
                         &argv_opt,
-                        binarka.parent().unwrap_or(Path::new("")),
+                        &katalog_binarki,
                         None,
                         None,
                     )?;
@@ -6276,27 +6143,25 @@ pub fn rozmiar_modelu_z_argv(argv: &[String]) -> (Option<PathBuf>, i64) {
     let model = PathBuf::from(model);
     let mut rozmiar: i64 = 0;
     let mut blad = false;
-    if let Some(parent) = model.parent() {
-        if let Ok(rd) = fs::read_dir(parent) {
-            for wpis in rd.flatten() {
-                let nazwa = wpis.file_name().to_string_lossy().into_owned();
-                if !nazwa.ends_with(".gguf") || nazwa.to_lowercase().contains("mmproj") {
-                    continue;
-                }
-                match wpis.metadata() {
-                    Ok(m) => rozmiar += m.len() as i64,
-                    Err(_) => {
-                        blad = true;
-                        break;
-                    }
+    let parent = rodzic_pathlib(&model);
+    if let Ok(rd) = fs::read_dir(&parent) {
+        for wpis in rd.flatten() {
+            let nazwa = wpis.file_name().to_string_lossy().into_owned();
+            if !nazwa.ends_with(".gguf") || nazwa.to_lowercase().contains("mmproj") {
+                continue;
+            }
+            match wpis.metadata() {
+                Ok(m) => rozmiar += m.len() as i64,
+                Err(_) => {
+                    blad = true;
+                    break;
                 }
             }
         }
     }
     if blad {
         rozmiar = 0;
-    }
-    if rozmiar <= 0 && model.is_file() {
+    } else if rozmiar <= 0 && model.is_file() {
         rozmiar = fs::metadata(&model).map(|m| m.len() as i64).unwrap_or(0);
     }
     (Some(model), rozmiar)
@@ -6446,8 +6311,8 @@ pub fn nastepny_lzejszy_kandydat<S: Swiat>(
             let k = json!({
                 "kontekst": okno,
                 "kv": kv_s,
-                "pamiec_gib": round_py_nd(pamiec_kv_gib(&meta_eff, okno, *udzial, rozm_gib), 2),
-                "zapas_gib": if sprzet_eff.gpu_typ == "apple" { round_py_nd(zapas_obliczen_apple(okno, ub), 2) } else { 0.0 },
+                "pamiec_gib": zaokraglij(pamiec_kv_gib(&meta_eff, okno, *udzial, rozm_gib), 2),
+                "zapas_gib": if sprzet_eff.gpu_typ == "apple" { zaokraglij(zapas_obliczen_apple(okno, ub), 2) } else { 0.0 },
                 "miesci_sie": false,
                 "flagi": flagi,
             });
@@ -6464,7 +6329,7 @@ pub fn kv_z_argv_mlx(argv: &[String]) -> String {
     let Some(idx) = argv.iter().position(|x| x == "--kv-bits") else {
         return "f16".into();
     };
-    let Some(val) = argv.get(idx + 1).and_then(|s| parse_int_py(s)) else {
+    let Some(val) = argv.get(idx + 1).and_then(|s| parsuj::<i64>(s)) else {
         return "f16".into();
     };
     if val <= 4 {
@@ -6493,13 +6358,13 @@ pub fn bez_flag_okna_mlx(parametry: &[String]) -> Vec<String> {
 pub fn prefill_step_z_argv(argv: &[String], domyslny: i64) -> i64 {
     for (i, a) in argv.iter().enumerate() {
         if a == "--prefill-step-size" && i + 1 < argv.len() {
-            return match parse_int_py(&argv[i + 1]) {
+            return match parsuj::<i64>(&argv[i + 1]) {
                 Some(v) if v > 0 => v,
                 _ => domyslny,
             };
         }
         if let Some(rest) = a.strip_prefix("--prefill-step-size=") {
-            return match parse_int_py(rest) {
+            return match parsuj::<i64>(rest) {
                 Some(v) if v > 0 => v,
                 _ => domyslny,
             };
@@ -6610,22 +6475,9 @@ pub fn obniz_kandydata_w_stanie<S: Swiat>(
         }
         let mut nowe = bez_flag_okna(&argv);
         nowe.extend(lista_napisow(get(&k, "flagi")));
-        if nowe.iter().any(|x| x == "-ctv")
-            && !nowe.iter().any(|x| x == "-fa")
-            && !nowe.iter().any(|x| x == "--flash-attn")
-        {
-            nowe.extend(["-fa", "on"].into_iter().map(String::from));
-        }
-        if !nowe.iter().any(|x| x == "--metrics") {
-            nowe.push("--metrics".into());
-        }
-        if !nowe.iter().any(|x| x == "-fit") && !nowe.iter().any(|x| x == "--fit") {
-            nowe.extend(["-fit", "off"].into_iter().map(String::from));
-        }
-        if !nowe.iter().any(|x| x == "--log-file") {
-            nowe.push("--log-file".into());
-            nowe.push(sciezka_str(&log_plik));
-        }
+        let log_s = sciezka_str(&log_plik);
+        let dodatki = flagi_serwera_llama(&nowe, Some(&log_s), false);
+        nowe.extend(dodatki);
         (k, log_plik, nowe)
     };
     let kontekst = get_int(&k, "kontekst", 0);
@@ -6694,7 +6546,7 @@ pub fn samonapraw_serwer<S: Swiat>(
     let katalog = if get(&stan, "katalog").is_some_and(truthy) {
         PathBuf::from(get_str(&stan, "katalog"))
     } else {
-        binarka.parent().unwrap_or(Path::new("")).to_path_buf()
+        rodzic_pathlib(&binarka)
     };
     let nazwa = if get(&stan, "nazwa").is_some_and(truthy) {
         get_str(&stan, "nazwa")
@@ -7093,26 +6945,13 @@ pub fn przygotuj_usluge<S: Swiat>(
             .unwrap_or_else(|| json!({}));
         let mut nowy_argv = bez_flag_okna(&argv);
         nowy_argv.extend(lista_napisow(get(&k, "flagi")));
-        if nowy_argv.iter().any(|x| x == "-ctv")
-            && !nowy_argv.iter().any(|x| x == "-fa")
-            && !nowy_argv.iter().any(|x| x == "--flash-attn")
-        {
-            nowy_argv.extend(["-fa", "on"].into_iter().map(String::from));
-        }
-        if !nowy_argv.iter().any(|x| x == "--metrics") {
-            nowy_argv.push("--metrics".into());
-        }
-        if !nowy_argv.iter().any(|x| x == "-fit") && !nowy_argv.iter().any(|x| x == "--fit") {
-            nowy_argv.extend(["-fit", "off"].into_iter().map(String::from));
-        }
         let log_plik = sciezka_logu_serwera(u, "llama");
         if let Some(parent) = log_plik.parent() {
             fs::create_dir_all(parent).map_err(|e| BladL::Rdzen(Blad::systemu(e, parent)))?;
         }
-        if !nowy_argv.iter().any(|x| x == "--log-file") {
-            nowy_argv.push("--log-file".into());
-            nowy_argv.push(sciezka_str(&log_plik));
-        }
+        let log_s = sciezka_str(&log_plik);
+        let dodatki = flagi_serwera_llama(&nowy_argv, Some(&log_s), false);
+        nowy_argv.extend(dodatki);
         let kontekst = get_int(&k, "kontekst", 0);
         let kv = get(&k, "kv").cloned().unwrap_or(Value::Null);
         let mut d2 = d.clone();
@@ -7244,7 +7083,7 @@ pub fn uruchom_zainstalowany<S: Swiat>(
         let katalog = if get(&d, "katalog").is_some_and(truthy) {
             PathBuf::from(get_str(&d, "katalog"))
         } else {
-            binarka.parent().unwrap_or(Path::new("")).to_path_buf()
+            rodzic_pathlib(&binarka)
         };
         let mut stan_u = d.clone();
         ustaw_w_mapie(&mut stan_u, "argv", json!(argv));
@@ -7581,57 +7420,16 @@ pub fn zapewnij_venv_mlx<'a, S: Swiat>(
     Ok(py_sciezka)
 }
 
-fn sha1_hex(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
-    let bit_len = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, w_i) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*w_i);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
+fn git_blob_sha1_bajty(dane: &[u8]) -> String {
+    let mut h = Sha1::new();
+    h.update(format!("blob {}\0", dane.len()).as_bytes());
+    h.update(dane);
+    hex_bajtow(&h.finalize())
 }
 
 pub fn git_blob_sha1(sciezka: &Path) -> Result<String, BladL> {
     let dane = fs::read(sciezka).map_err(|e| BladL::Rdzen(Blad::systemu(e, sciezka)))?;
-    let mut calosc = format!("blob {}\0", dane.len()).into_bytes();
-    calosc.extend_from_slice(&dane);
-    Ok(sha1_hex(&calosc))
+    Ok(git_blob_sha1_bajty(&dane))
 }
 
 pub fn znacznik_mlx(m_wpis: &Value) -> Value {
@@ -7665,12 +7463,8 @@ pub fn znacznik_mlx(m_wpis: &Value) -> Value {
 
 pub fn model_mlx_gotowy<S: Swiat>(swiat: &mut S, kat: &Path, m_wpis: &Value) -> Result<bool, BladL> {
     let znacznik = swiat.modele_znacznik()?;
-    let zapisany = srodowisko::wczytaj_json(&zlacz(kat, &znacznik));
-    let oczekiwany = {
-        let tekst = serde_json::to_string(&znacznik_mlx(m_wpis)).unwrap_or_else(|_| "null".into());
-        serde_json::from_str::<Value>(&tekst).unwrap_or(Value::Null)
-    };
-    if zapisany != oczekiwany {
+    let zapisany = wczytaj_json(&zlacz(kat, &znacznik));
+    if zapisany != znacznik_mlx(m_wpis) {
         return Ok(false);
     }
     if let Some(lista) = get(m_wpis, "pliki").and_then(|x| x.as_array()) {
@@ -7758,9 +7552,7 @@ pub fn pobierz_git_blob_hf<'a, S: Swiat>(
         Err(BladHttp::Przerwane) => return Err(BladL::Przerwane),
     };
     if !git_oid.is_empty() {
-        let mut calosc = format!("blob {}\0", dane.len()).into_bytes();
-        calosc.extend_from_slice(&dane);
-        if sha1_hex(&calosc) != git_oid {
+        if git_blob_sha1_bajty(&dane) != git_oid {
             return Err(blad_i(
                 "blad_pobierania",
                 format!("{nazwa}: suma pliku z Hugging Face się nie zgadza."),
@@ -7858,7 +7650,7 @@ pub fn pobierz_model_mlx<'a, S: Swiat>(
     let opis = swiat.modele_opis(nazwa, m_wpis)?;
     przenosne::zapisz_atomowo(&zlacz(&kat, &zrodlo), opis.as_bytes(), None, 20)?;
     let znacznik = swiat.modele_znacznik()?;
-    let tekst = json_dumps_indent(&znacznik_mlx(m_wpis));
+    let tekst = format!("{}\n", dumps(&znacznik_mlx(m_wpis), false, false, Some(2)));
     przenosne::zapisz_atomowo(&zlacz(&kat, &znacznik), tekst.as_bytes(), None, 20)?;
     Ok(kat)
 }
@@ -9214,9 +9006,7 @@ mod testy {
             "torch_dtype": "bfloat16",
         });
         let cfg_bytes = serde_json::to_vec(&cfg).unwrap();
-        let mut blob = format!("blob {}\0", cfg_bytes.len()).into_bytes();
-        blob.extend_from_slice(&cfg_bytes);
-        let oid = sha1_hex(&blob);
+        let oid = git_blob_sha1_bajty(&cfg_bytes);
         let spec = SpecHF {
             org: "mlx-community".into(),
             repo: "Qwen3-8B-4bit".into(),
@@ -9318,7 +9108,7 @@ mod testy {
         )
         .unwrap_err();
         assert_eq!(kod_bledu(zly), "blad_pobierania");
-        assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        assert_eq!(git_blob_sha1_bajty(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
 
         let t2 = Katalog::nowy();
         let u2 = uklad(&t2);
