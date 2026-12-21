@@ -15,10 +15,15 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde_json::{Map, Value};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::tekst_pythona;
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json};
+use crate::fundament::sciezka::tekst_sciezki;
+use crate::fundament::tekst::linie as linie_pythona;
+use crate::pobieracz;
 use crate::przenosne::{self, Zamek};
 use crate::sciezki::Uklad;
 use crate::srodowisko;
@@ -258,13 +263,6 @@ pub enum BladHttp {
     Odbior(BladAkt),
 }
 
-/// Błąd bazy SQLite: brak tabeli (świeża instalacja) albo inny błąd.
-#[derive(Debug, Clone)]
-pub enum BladSqlite {
-    BrakTabeli,
-    Inny(String),
-}
-
 /// Wspólne wejście funkcji rdzenia: zależności sąsiadów i przerwanie sygnałem Pythona.
 pub struct Kontekst<'a> {
     pub d: &'a mut dyn Zaleznosci,
@@ -330,7 +328,6 @@ pub trait Zaleznosci {
     fn rozmiar(&mut self, p: &Path) -> i64;
     fn uzywaja(&mut self, katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Proces>;
     fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool;
-    fn sqlite(&mut self, db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite>;
     fn api(&mut self) -> Result<String, BladAkt>;
     fn kod_url(&mut self) -> Result<String, BladAkt>;
     fn linux(&mut self) -> Result<bool, BladAkt>;
@@ -384,268 +381,6 @@ pub trait Zaleznosci {
         dane: &DaneNieudanej,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<i32, BladAkt>;
-
-    /// Dostep do siebie jako obiektu cechy dla domyslnych metod.
-    fn jako_dyn(&mut self) -> &mut dyn Zaleznosci;
-
-    /// `_bezpiecznie(przebieg)`: wiazanie podmienia, gdy funkcja modulu zostala podmieniona.
-    fn bezpiecznie_global(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        bezpiecznie(p, &mut k, ot, z)
-    }
-
-    /// `_Aktualizacja.uruchom`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn uruchom(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_uruchom(p, &mut k, ot, z)
-    }
-
-    /// `_Aktualizacja._aktualizuj`: wiazanie podmienia metode, gdy zostala podmieniona.
-    #[allow(clippy::too_many_arguments)]
-    fn aktualizuj_przebieg(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        stara: &Path,
-        zdalna: &str,
-        r: &str,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_aktualizuj(p, &mut k, ot, z, stara, zdalna, r)
-    }
-
-    /// `_Aktualizacja._kroki`: wiazanie podmienia metode, gdy zostala podmieniona.
-    #[allow(clippy::too_many_arguments)]
-    fn kroki(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        stara: &Path,
-        zdalna: &str,
-        r: &str,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_kroki(p, &mut k, ot, z, stara, zdalna, r)
-    }
-
-    /// `_Aktualizacja._opcje`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn opcje(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(Vec<String>, bool), BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_opcje(p, &mut k, ot)
-    }
-
-    /// `_Aktualizacja._instalator`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn instalator(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        app: &Path,
-        opcje: &[String],
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_instalator(p, &mut k, ot, z, app, opcje)
-    }
-
-    /// `_Aktualizacja._rdzen`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn rdzen(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        app: &Path,
-        skrypt: &Path,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_rdzen(p, &mut k, ot, z, app, skrypt)
-    }
-
-    /// `_Aktualizacja._doctor`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn doctor(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        app: &Path,
-        kiedy: &str,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Option<Value>, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_doctor(p, &mut k, ot, z, app, kiedy)
-    }
-
-    /// `_Aktualizacja._zapisz_wynik`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn zapisz_wynik_przebiegu(
-        &mut self,
-        p: &mut Przebieg,
-        wynik: &str,
-        opis: &str,
-        wersja: &str,
-        extra: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(), BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_zapisz_wynik(p, &mut k, wynik, opis, wersja, extra)
-    }
-
-    /// `_Aktualizacja._awaryjnie`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn awaryjnie(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        z: &mut dyn Zaplecze,
-        migawka: &BTreeMap<PathBuf, Option<Vec<u8>>>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(), BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_awaryjnie(p, &mut k, ot, z, migawka)
-    }
-
-    /// `_Aktualizacja._stale_sciezki`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn stale_sciezki(&mut self, p: &mut Przebieg, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_stale_sciezki(p, &mut k)
-    }
-
-    /// `_Aktualizacja._sprzatanie`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn sprzatanie_przebiegu(
-        &mut self,
-        p: &mut Przebieg,
-        z: &mut dyn Zaplecze,
-        app: Option<&Path>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(), BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_sprzatanie(p, &mut k, z, app)
-    }
-
-    /// `_Aktualizacja._koniec`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn koniec(
-        &mut self,
-        p: &mut Przebieg,
-        wynik: &str,
-        opis: &str,
-        kod: i32,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<i32, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_koniec(p, &mut k, wynik, opis, kod)
-    }
-
-    /// `_Aktualizacja._start_pulsu`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn start_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
-        przebieg_start_pulsu(p);
-        Ok(())
-    }
-
-    /// `_Aktualizacja._stop_pulsu`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn stop_pulsu(&mut self, p: &mut Przebieg) -> Result<(), BladAkt> {
-        przebieg_stop_pulsu(p);
-        Ok(())
-    }
-
-    /// `_Aktualizacja._env`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn env_przebiegu(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Map<String, Value>, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_env(&mut k, ot, p)
-    }
-
-    /// `_Aktualizacja._argv`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn argv_przebiegu(
-        &mut self,
-        p: &mut Przebieg,
-        ot: &mut dyn Otoczenie,
-        app: &Path,
-        argumenty: &[String],
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Vec<String>, BladAkt> {
-        let mut k = Kontekst {
-            d: self.jako_dyn(),
-            przerwanie,
-        };
-        przebieg_argv(&mut k, ot, p, app, argumenty)
-    }
-
-    /// `_Aktualizacja.slad`: wiazanie podmienia metode, gdy zostala podmieniona.
-    fn slad(
-        &mut self,
-        p: &mut Przebieg,
-        blad: Option<&BladAkt>,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(), BladAkt> {
-        przebieg_slad(p, blad);
-        Ok(())
-    }
 }
 
 /// Dane wycofania przy nieudanej aktualizacji.
@@ -668,10 +403,6 @@ fn sciezka_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
         wynik.push(e);
     }
     system::pathlib(wynik.as_os_str())
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
 }
 
 fn nazwa_sciezki(p: &Path) -> String {
@@ -748,204 +479,15 @@ fn liczba(v: &Value) -> f64 {
     }
 }
 
-fn prawdziwe(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
-fn tekst_wartosci(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "None".to_owned(),
-        Value::Bool(b) => {
-            if *b {
-                "True".to_owned()
-            } else {
-                "False".to_owned()
-            }
-        }
-        _ => tekst_pythona(v),
-    }
-}
-
-fn prawda_wartosci(v: Option<&Value>) -> bool {
-    v.is_some_and(prawdziwe)
-}
-
-fn wartosc_env<'a>(env: &'a Map<String, Value>, nazwa: &str) -> Option<&'a Value> {
-    env.get(nazwa)
-}
-
 fn env_tekst(env: &Map<String, Value>, nazwa: &str) -> Option<String> {
     match env.get(nazwa) {
-        Some(v) if prawdziwe(v) => Some(tekst_wartosci(v)),
+        Some(v) if prawdziwa(v) => Some(tekst_pythona(v)),
         _ => None,
     }
 }
 
 fn zapisz_json_bezpiecznie(p: &Path, tekst: &str) {
     let _ = przenosne::zapisz_atomowo(p, tekst.as_bytes(), None, 20);
-}
-
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-/// `repr(float)` z Pythona: najkrotszy zapis, notacja wykladnicza poza 1e-4..1e16.
-fn repr_float(x: f64) -> String {
-    if x.is_nan() {
-        return "nan".to_owned();
-    }
-    if x.is_infinite() {
-        return if x.is_sign_negative() { "-inf" } else { "inf" }.to_owned();
-    }
-    let zapis = format!("{x:e}");
-    let (mantysa, wykladnik) = zapis.split_once('e').unwrap_or((&zapis, "0"));
-    let wykladnik: i32 = wykladnik.parse().unwrap_or(0);
-    let znak = if mantysa.starts_with('-') { "-" } else { "" };
-    let cyfry: String = mantysa.chars().filter(char::is_ascii_digit).collect();
-    if (-4..16).contains(&wykladnik) {
-        let kropka = wykladnik + 1;
-        let liczba = if kropka <= 0 {
-            format!("0.{}{cyfry}", "0".repeat(kropka.unsigned_abs() as usize))
-        } else if kropka as usize >= cyfry.len() {
-            format!("{cyfry}{}.0", "0".repeat(kropka as usize - cyfry.len()))
-        } else {
-            format!("{}.{}", &cyfry[..kropka as usize], &cyfry[kropka as usize..])
-        };
-        format!("{znak}{liczba}")
-    } else {
-        let mantysa = if cyfry.len() > 1 {
-            format!("{}.{}", &cyfry[..1], &cyfry[1..])
-        } else {
-            cyfry
-        };
-        format!(
-            "{znak}{mantysa}e{}{:02}",
-            if wykladnik < 0 { '-' } else { '+' },
-            wykladnik.unsigned_abs()
-        )
-    }
-}
-
-fn liczba_json(v: &Value) -> String {
-    match v {
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(u) = n.as_u64() {
-                u.to_string()
-            } else {
-                match n.as_f64() {
-                    Some(f) if f.is_nan() => "NaN".to_owned(),
-                    Some(f) if f.is_infinite() => {
-                        if f.is_sign_negative() {
-                            "-Infinity".to_owned()
-                        } else {
-                            "Infinity".to_owned()
-                        }
-                    }
-                    Some(f) => repr_float(f),
-                    None => "0".to_owned(),
-                }
-            }
-        }
-        _ => "null".to_owned(),
-    }
-}
-
-fn dumps_json(v: &Value, indent: Option<usize>, sort_keys: bool, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => {
-            if *b {
-                "true".to_owned()
-            } else {
-                "false".to_owned()
-            }
-        }
-        Value::Number(_) => liczba_json(v),
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            match indent {
-                None => {
-                    let elementy: Vec<String> = lista.iter().map(|x| dumps_json(x, None, sort_keys, poziom)).collect();
-                    format!("[{}]", elementy.join(", "))
-                }
-                Some(krok) => {
-                    let wciecie = " ".repeat(krok * (poziom + 1));
-                    let koncowe = " ".repeat(krok * poziom);
-                    let elementy: Vec<String> = lista
-                        .iter()
-                        .map(|x| format!("{wciecie}{}", dumps_json(x, indent, sort_keys, poziom + 1)))
-                        .collect();
-                    format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-                }
-            }
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let mut klucze: Vec<&String> = mapa.keys().collect();
-            if sort_keys {
-                klucze.sort();
-            }
-            match indent {
-                None => {
-                    let elementy: Vec<String> = klucze
-                        .iter()
-                        .map(|k| format!("{}: {}", napis_json(k), dumps_json(&mapa[*k], None, sort_keys, poziom)))
-                        .collect();
-                    format!("{{{}}}", elementy.join(", "))
-                }
-                Some(krok) => {
-                    let wciecie = " ".repeat(krok * (poziom + 1));
-                    let koncowe = " ".repeat(krok * poziom);
-                    let elementy: Vec<String> = klucze
-                        .iter()
-                        .map(|k| {
-                            format!(
-                                "{wciecie}{}: {}",
-                                napis_json(k),
-                                dumps_json(&mapa[*k], indent, sort_keys, poziom + 1)
-                            )
-                        })
-                        .collect();
-                    format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-                }
-            }
-        }
-    }
-}
-
-fn json_dumps(v: &Value, indent: Option<usize>, sort_keys: bool) -> String {
-    dumps_json(v, indent, sort_keys, 0)
 }
 
 fn zaokraglij(x: f64, miejsca: i32) -> f64 {
@@ -987,25 +529,6 @@ fn zamek_sciezka(u: &Uklad) -> PathBuf {
     sciezka_join(&u.stan, ZAMEK)
 }
 
-/// `os.path.isabs` bez zaleznosci od platformy.
-fn isabs(s: &str) -> bool {
-    #[cfg(windows)]
-    {
-        let b = s.as_bytes();
-        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
-            return true;
-        }
-        if b.len() >= 2 && (b[0] == b'\\' || b[0] == b'/') && (b[1] == b'\\' || b[1] == b'/') {
-            return true;
-        }
-        !b.is_empty() && (b[0] == b'\\' || b[0] == b'/')
-    }
-    #[cfg(not(windows))]
-    {
-        s.starts_with('/')
-    }
-}
-
 fn normcase_abspath(s: &str) -> Option<String> {
     let p = system::abspath(std::ffi::OsStr::new(s)).ok()?;
     Some(system::normcase(p.as_os_str()).to_string_lossy().into_owned())
@@ -1039,7 +562,7 @@ pub fn sciezki_w(dane: &Value) -> HashSet<String> {
             Value::String(s) => {
                 let t = system::py_strip(s);
                 if !t.is_empty()
-                    && isabs(t)
+                    && system::isabs(std::ffi::OsStr::new(t))
                     && let Some(k) = normcase_abspath(t)
                 {
                     wynik.insert(k);
@@ -1131,61 +654,20 @@ fn glob_w(katalog: &Path, wzor: &str) -> Vec<PathBuf> {
     biezace
 }
 
-fn splitlines_py(s: &str) -> Vec<String> {
-    let mut wynik = Vec::new();
-    let mut biezacy = String::new();
-    let znaki: Vec<char> = s.chars().collect();
-    let mut i = 0;
-    while i < znaki.len() {
-        let z = znaki[i];
-        let granica = matches!(
-            z,
-            '\n' | '\r'
-                | '\u{000b}'
-                | '\u{000c}'
-                | '\u{001c}'
-                | '\u{001d}'
-                | '\u{001e}'
-                | '\u{0085}'
-                | '\u{2028}'
-                | '\u{2029}'
-        );
-        if granica {
-            wynik.push(std::mem::take(&mut biezacy));
-            if z == '\r' && i + 1 < znaki.len() && znaki[i + 1] == '\n' {
-                i += 1;
-            }
-        } else {
-            biezacy.push(z);
-        }
-        i += 1;
-    }
-    if !biezacy.is_empty() {
-        wynik.push(biezacy);
-    }
-    wynik
-}
-
-/// `str(Path(p))` dla komunikatow i porownan.
-pub fn tekst_sciezki_pub(p: &Path) -> String {
-    tekst_sciezki(p)
-}
-
 /// `wersja_kodu`: pelny SHA kodu z `.jarvo-wersja` albo HEAD gita.
 pub fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<String>, BladAkt> {
     let Some(app) = app else { return Ok(None) };
     let plik = sciezka_join(app, PLIK_WERSJI);
     let mut sha: Option<String> = None;
-    if let Ok(dane) = fs::read(&plik) {
-        let tekst = String::from_utf8(dane).map_err(|e| {
-            let bajty = e.as_bytes().to_vec();
-            BladAkt::Blad(Blad::utf8(&bajty, e.utf8_error()))
-        })?;
-        let tekst = przenosne::nowe_linie(&tekst);
-        let czesci: Vec<&str> = system::py_split(&tekst).collect();
-        if let Some(pierwszy) = czesci.first() {
-            sha = Some(pierwszy.to_lowercase());
+    match przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10) {
+        Ok(tekst) => {
+            let czesci: Vec<&str> = system::py_split(&tekst).collect();
+            if let Some(pierwszy) = czesci.first() {
+                sha = Some(pierwszy.to_lowercase());
+            }
         }
+        Err(e @ Blad::Utf8 { .. }) => return Err(BladAkt::Blad(e)),
+        Err(_) => {}
     }
     if sha.is_none() {
         let z_gita = ctx.d.head_gita(app)?;
@@ -1198,15 +680,14 @@ pub fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<
 pub fn ref_kodu(app: Option<&Path>) -> Option<String> {
     let app = app?;
     let plik = sciezka_join(app, PLIK_REFU);
-    let dane = fs::read(&plik).ok()?;
-    let tekst = String::from_utf8(dane).ok()?;
-    let ref_ = system::py_strip(&przenosne::nowe_linie(&tekst)).to_owned();
+    let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10).ok()?;
+    let ref_ = system::py_strip(&tekst).to_owned();
     if dobry_ref(&ref_) { Some(ref_) } else { None }
 }
 
 /// `<stan>/aktualizacja.json`.
 pub fn stan(u: &Uklad) -> Value {
-    srodowisko::wczytaj_json(&stan_sciezka(u))
+    wczytaj_json(&stan_sciezka(u))
 }
 
 /// Zapis stanu z polaczeniem starych pol i zapisem atomowym.
@@ -1218,13 +699,11 @@ pub fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
     for (k, v) in pola {
         dane.insert(k.clone(), v.clone());
     }
-    let tekst = format!("{}\n", json_dumps(&Value::Object(dane), Some(2), true));
+    let tekst = format!(
+        "{}\n",
+        dumps(&Value::Object(dane), false, true, Some(2))
+    );
     zapisz_json_bezpiecznie(&stan_sciezka(u), &tekst);
-}
-
-/// `_dobry_ref`: wzor nazwy galezi, tagu albo SHA.
-pub fn dobry_ref_pub(r: &str) -> bool {
-    dobry_ref(r)
 }
 
 /// Ref aktualizacji: --ref, JARVO_REF, nowszy z `.jarvo-ref` i zapamietanego --ref, inaczej `stabilna`.
@@ -1263,7 +742,7 @@ pub fn ustal_ref(
     let mapa = s.as_object();
     let zapamietany = mapa
         .and_then(|m| m.get("ref_jawny"))
-        .map(tekst_wartosci)
+        .map(tekst_pythona)
         .unwrap_or_default();
     let zapamietany = system::py_strip(&zapamietany).to_owned();
     if !dobry_ref(&zapamietany) {
@@ -1295,34 +774,6 @@ pub fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), 
     pola.insert("ref_kiedy".into(), Value::from(teraz));
     zapisz_stan(u, &pola);
     Ok(())
-}
-
-/// `_klucz_dobry`: klucz GitHuba o rozsadnym ksztalcie.
-pub fn klucz_dobry_pub(k: Option<&str>) -> Option<String> {
-    klucz_dobry(k)
-}
-
-/// `_magazyn_polecenie`: klucz z programu systemu (security albo secret-tool).
-pub fn magazyn_polecenie(ctx: &mut Kontekst<'_>, argv: &[String]) -> Result<Option<String>, BladAkt> {
-    let Some(pierwszy) = argv.first() else {
-        return Ok(None);
-    };
-    if !isabs(pierwszy) || !Path::new(pierwszy).exists() {
-        return Ok(None);
-    }
-    let wynik = z_d(ctx, |d, pr| d.proces_przechwyc(argv, 20.0, pr));
-    match wynik {
-        Ok((kod, stdout)) => {
-            if kod == 0 {
-                let tekst = String::from_utf8_lossy(&stdout);
-                Ok(Some(system::py_strip(&tekst).to_owned()))
-            } else {
-                Ok(None)
-            }
-        }
-        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
-        Err(_) => Ok(None),
-    }
 }
 
 /// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600.
@@ -1370,13 +821,9 @@ pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String
                 }
             };
             if ok_prawa {
-                let dane = fs::read(&plik).map_err(|e| BladAkt::Blad(Blad::systemu(e, &plik)))?;
-                let tekst = String::from_utf8(dane).map_err(|e| {
-                    let bajty = e.as_bytes().to_vec();
-                    BladAkt::Blad(Blad::utf8(&bajty, e.utf8_error()))
-                })?;
-                let pierwsza = splitlines_py(&tekst).into_iter().next().unwrap_or_default();
-                return Ok(klucz_dobry(Some(&pierwsza)));
+                let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
+                let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
+                return Ok(klucz_dobry(Some(pierwsza)));
             }
         }
         Ok(None)
@@ -1395,7 +842,7 @@ fn magazyn_polecenie_d(
     argv: &[String],
 ) -> Result<Option<String>, BladAkt> {
     let Some(pierwszy) = argv.first() else { return Ok(None) };
-    if !isabs(pierwszy) || !Path::new(pierwszy).exists() {
+    if !system::isabs(std::ffi::OsStr::new(pierwszy)) || !Path::new(pierwszy).exists() {
         return Ok(None);
     }
     match d.proces_przechwyc(argv, 20.0, przerwanie) {
@@ -1422,7 +869,7 @@ fn z_d<T>(
 }
 
 /// `_magazyn_windows`: menedzer poswiadczen Windows (CredReadW); poza Windows None.
-pub fn magazyn_windows() -> Option<String> {
+fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
         use std::ffi::OsString;
@@ -1498,21 +945,16 @@ pub fn klucz_github(
     env: &Map<String, Value>,
     magazyn: &mut MagazynFn<'_>,
 ) -> Result<Option<String>, BladAkt> {
-    if prawda_wartosci(wartosc_env(env, FAKE)) {
+    if env.get(FAKE).is_some_and(prawdziwa) {
         return Ok(None);
     }
     let z_env = env
         .get("JARVO_TOKEN")
-        .and_then(|v| if prawdziwe(v) { Some(tekst_wartosci(v)) } else { None });
+        .and_then(|v| if prawdziwa(v) { Some(tekst_pythona(v)) } else { None });
     if let Some(k) = klucz_dobry(z_env.as_deref()) {
         return Ok(Some(k));
     }
     magazyn(u)
-}
-
-/// `_bez_klucza`: ukrycie klucza w tekscie.
-pub fn bez_klucza_pub(tekst: &str, klucz: Option<&str>) -> String {
-    bez_klucza(tekst, klucz)
 }
 
 /// `_otworz`: walidacja adresu i naglowki zadania HTTP (klucz tylko do API, bez przekierowania).
@@ -1556,7 +998,7 @@ fn naglowek<'a>(naglowki: &'a [(String, String)], nazwa: &str) -> Option<&'a str
 }
 
 /// `_blad_http`: komunikat po polsku z bledu HTTP/polaczenia.
-pub fn blad_http_pub(blad: &BladHttp, co: &str, klucz: Option<&str>) -> BladAkt {
+fn blad_http(blad: &BladHttp, co: &str, klucz: Option<&str>) -> BladAkt {
     match blad {
         BladHttp::Http { kod, naglowki } => {
             let limit = naglowek(naglowki, "X-RateLimit-Remaining");
@@ -1616,7 +1058,7 @@ fn urzadzenie_http_blad(e: BladHttp, co: &str, klucz: Option<&str>) -> BladAkt {
     if matches!(e, BladHttp::Przerwanie) {
         return BladAkt::Przerwanie;
     }
-    blad_http_pub(&e, co, klucz)
+    blad_http(&e, co, klucz)
 }
 
 /// `zdalna_wersja`: pelny SHA refu z JARVO_FAKE_KOD, wprost albo z API GitHuba.
@@ -1685,7 +1127,7 @@ pub fn wyprzedza(
     klucz: Option<&str>,
     env: &Map<String, Value>,
 ) -> Result<bool, BladAkt> {
-    if prawda_wartosci(wartosc_env(env, FAKE)) || obecna.is_none() || obecna == Some(cel) {
+    if env.get(FAKE).is_some_and(prawdziwa) || obecna.is_none() || obecna == Some(cel) {
         return Ok(false);
     }
     let api = ctx.d.api()?;
@@ -1723,7 +1165,7 @@ pub fn nowe_zmiany(
     klucz: Option<&str>,
     env: &Map<String, Value>,
 ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
-    if prawda_wartosci(wartosc_env(env, FAKE)) {
+    if env.get(FAKE).is_some_and(prawdziwa) {
         let mut wpis = Map::new();
         wpis.insert("sha".into(), Value::String(skroc_znaki(cel, 7)));
         wpis.insert("subject".into(), Value::String(format!("wersja z {FAKE}")));
@@ -1758,8 +1200,8 @@ pub fn nowe_zmiany(
             let mapa = c.as_object();
             let sha = mapa
                 .and_then(|m| m.get("sha"))
-                .filter(|v| prawdziwe(v))
-                .map(tekst_wartosci)
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
                 .unwrap_or_default();
             if sha == baza {
                 return Ok((zmiany.len() as i64, zmiany[..zmiany.len().min(20)].to_vec(), true));
@@ -1768,8 +1210,8 @@ pub fn nowe_zmiany(
                 .and_then(|m| m.get("commit"))
                 .and_then(Value::as_object)
                 .and_then(|m| m.get("message"))
-                .filter(|v| prawdziwe(v))
-                .map(tekst_wartosci)
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
                 .unwrap_or_default();
             let pierwsza = temat.split('\n').next().unwrap_or("");
             let temat = skroc_znaki(pierwsza, 200);
@@ -1824,14 +1266,12 @@ fn usun_plik_cicho(p: &Path) {
     let _ = fs::remove_file(p);
 }
 
-fn zamien_plik(z: &Path, na: &Path) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        if na.exists() {
-            let _ = fs::remove_file(na);
-        }
+fn zamien_z_przerwaniem(z: &Path, na: &Path, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt> {
+    match pobieracz::zamien(z, na, 1, przerwanie) {
+        Ok(()) => Ok(()),
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted => Err(BladAkt::Przerwanie),
+        Err(e) => Err(BladAkt::Blad(e)),
     }
-    fs::rename(z, na)
 }
 
 /// `_pobierz_plik`: archiwum kodu strumieniem do pliku, 3 proby z przerwa.
@@ -1875,7 +1315,12 @@ pub fn pobierz_plik(
                 };
                 log(&s)?;
                 let pauza = (2f64.powi(proba as i32)).min(10.0);
-                ctx.d.sen(pauza, ctx.przerwanie)?;
+                if let Err(e) = ctx.d.sen(pauza, ctx.przerwanie) {
+                    if matches!(e, BladAkt::Przerwanie) {
+                        usun_plik_cicho(&czesc);
+                    }
+                    return Err(e);
+                }
                 continue;
             }
         };
@@ -1896,12 +1341,16 @@ pub fn pobierz_plik(
         };
         drop(plik);
         match wynik {
-            Ok(()) => match zamien_plik(&czesc, cel) {
+            Ok(()) => match zamien_z_przerwaniem(&czesc, cel, &mut *ctx.przerwanie) {
                 Ok(()) => return Ok(()),
+                Err(BladAkt::Przerwanie) => {
+                    usun_plik_cicho(&czesc);
+                    return Err(BladAkt::Przerwanie);
+                }
                 Err(e) => {
                     ostatni = Some(BladHttp::Siec {
                         nazwa: "OSError".to_owned(),
-                        powod: e.to_string(),
+                        powod: e.tekst(),
                     });
                     let s = if proba < 2 {
                         format!("    pobieranie przerwane (OSError), próba {} z 3", proba + 2)
@@ -1966,14 +1415,19 @@ pub fn pobierz_plik(
             break;
         }
         let pauza = (2f64.powi(proba as i32)).min(10.0);
-        ctx.d.sen(pauza, ctx.przerwanie)?;
+        if let Err(e) = ctx.d.sen(pauza, ctx.przerwanie) {
+            if matches!(e, BladAkt::Przerwanie) {
+                usun_plik_cicho(&czesc);
+            }
+            return Err(e);
+        }
     }
     usun_plik_cicho(&czesc);
     let blad = ostatni.unwrap_or(BladHttp::Siec {
         nazwa: "OSError".to_owned(),
         powod: "?".to_owned(),
     });
-    Err(blad_http_pub(&blad, "pobranie kodu Jarva", klucz))
+    Err(blad_http(&blad, "pobranie kodu Jarva", klucz))
 }
 
 /// `pobierz_kod`: kod wersji `sha` w `<program>/app/<sha12>`.
@@ -2063,7 +1517,7 @@ pub fn pobierz_kod(
             let mut bledy = Vec::new();
             ctx.d.usun_drzewo(&cel, &mut bledy);
         }
-        zamien_plik(&nowy, &cel).map_err(|e| BladAkt::Blad(Blad::systemu2(e, &nowy, &cel)))?;
+        zamien_z_przerwaniem(&nowy, &cel, &mut *ctx.przerwanie)?;
         Ok(())
     })();
     if let Err(e) = wynik_wewnatrz {
@@ -2081,7 +1535,7 @@ pub fn plik_panelu(u: &Uklad) -> PathBuf {
 
 /// `stan_panelu`: `<dane>/jarvo/state/update.json`.
 pub fn stan_panelu(u: &Uklad) -> Value {
-    srodowisko::wczytaj_json(&plik_panelu(u))
+    wczytaj_json(&plik_panelu(u))
 }
 
 /// `zapisz_panel`: scalenie i zapis update.json dla panelu.
@@ -2098,7 +1552,10 @@ pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     }
     dane.insert("mode".into(), Value::String("natywny".into()));
     dane.insert("auto".into(), Value::Bool(false));
-    let tekst = format!("{}\n", json_dumps(&Value::Object(dane), None, false));
+    let tekst = format!(
+        "{}\n",
+        dumps(&Value::Object(dane), false, false, None)
+    );
     zapisz_json_bezpiecznie(&plik_panelu(u), &tekst);
 }
 
@@ -2175,7 +1632,7 @@ pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
             }
         }
     }
-    let llama = srodowisko::wczytaj_json(&sciezka_join(&u.stan, "llama-server.json"));
+    let llama = wczytaj_json(&sciezka_join(&u.stan, "llama-server.json"));
     if llama.is_object() {
         zostaja.extend(sciezki_w(&llama));
     }
@@ -2249,8 +1706,8 @@ fn zbierz_sha256(v: &Value, wynik: &mut HashSet<String>) {
 
 /// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran.
 pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
-    let lock_path = sciezka_wiele(app, &[crate::manifest::LOCK[0], crate::manifest::LOCK[1]]);
-    let dane = match fs::read_to_string(&lock_path) {
+    let lock_path = crate::manifest::sciezka_locka(app);
+    let dane = match przenosne::czytaj_tekst(&lock_path, przenosne::Kodowanie::Utf8, 10) {
         Ok(d) => d,
         Err(_) => return Vec::new(),
     };
@@ -2299,13 +1756,13 @@ pub fn programy_wersji(u: &Uklad) -> HashSet<String> {
         for wpis in mapa.values() {
             let Some(wpis) = wpis.as_object() else { continue };
             let mut katalogi: Vec<String> = Vec::new();
-            if let Some(k) = wpis.get("katalog").filter(|v| prawdziwe(v)) {
-                katalogi.push(tekst_wartosci(k));
+            if let Some(k) = wpis.get("katalog").filter(|v| prawdziwa(v)) {
+                katalogi.push(tekst_pythona(k));
             }
             if let Some(Value::Array(bin)) = wpis.get("bin") {
                 for k in bin {
-                    if prawdziwe(k) {
-                        katalogi.push(tekst_wartosci(k));
+                    if prawdziwa(k) {
+                        katalogi.push(tekst_pythona(k));
                     }
                 }
             }
@@ -2337,7 +1794,11 @@ pub fn niewidoczne(u: &Uklad, lista: &[Proces], z: &mut dyn Zaplecze) -> Result<
     let nazwy = programy_wersji(u);
     let mut wynik = Vec::new();
     for p in lista {
-        if p.pid == pid || isabs(&p.program) || !p.polecenie.is_empty() || !nazwy.contains(&p.program.to_lowercase()) {
+        if p.pid == pid
+            || system::isabs(std::ffi::OsStr::new(&p.program))
+            || !p.polecenie.is_empty()
+            || !nazwy.contains(&p.program.to_lowercase())
+        {
             continue;
         }
         if z.sesja(p.pid)? == Some(nasza) {
@@ -2447,7 +1908,10 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
         return Ok(Vec::new());
     }
     let tekst = String::from_utf8_lossy(&dane);
-    Ok(splitlines_py(&tekst))
+    Ok(linie_pythona(&tekst)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow.
@@ -2480,8 +1944,8 @@ pub fn odwolania(
     let argv: Vec<String> = argv.into_iter().map(str::to_owned).collect();
     match z.wykonaj(&argv) {
         Ok((0, tekst)) => {
-            for (nr, linia) in splitlines_py(&tekst).into_iter().enumerate() {
-                wynik.push((opis.to_owned(), nr + 1, linia));
+            for (nr, linia) in linie_pythona(&tekst).into_iter().enumerate() {
+                wynik.push((opis.to_owned(), nr + 1, linia.to_owned()));
             }
         }
         Ok(_) => {}
@@ -2874,8 +2338,8 @@ pub fn regresje(przed: Option<&Value>, po: Option<&Value>) -> (Vec<String>, Vec<
         };
         for w in lista {
             if let Value::Object(w) = w {
-                let nazwa = w.get("nazwa").map(tekst_wartosci).unwrap_or_else(|| "None".to_owned());
-                let stan = w.get("stan").map(tekst_wartosci).unwrap_or_else(|| "None".to_owned());
+                let nazwa = w.get("nazwa").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
+                let stan = w.get("stan").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
                 wynik.insert(nazwa, stan);
             }
         }
@@ -2930,6 +2394,93 @@ fn domyslny_teraz() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
+enum BladSqlite {
+    BrakTabeli,
+    Inny(String),
+}
+
+fn wartosc_sqlite(v: ValueRef<'_>) -> Value {
+    match v {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) => Value::from(i),
+        ValueRef::Real(f) => Number::from_f64(f).map_or(Value::Null, Value::Number),
+        ValueRef::Text(b) | ValueRef::Blob(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+    }
+}
+
+fn parametr_sqlite(v: &Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value as Sql;
+    match v {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Sql::Integer(i)
+            } else if let Some(u) = n.as_u64() {
+                i64::try_from(u).map_or(Sql::Real(u as f64), Sql::Integer)
+            } else {
+                Sql::Real(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        Value::String(s) => Sql::Text(s.clone()),
+        Value::Array(_) | Value::Object(_) => Sql::Text(tekst_pythona(v)),
+    }
+}
+
+fn tekst_bledu_sqlite(e: &rusqlite::Error) -> String {
+    match e {
+        rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
+        _ => e.to_string(),
+    }
+}
+
+fn sqlite_wiersze(db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| BladSqlite::Inny(tekst_bledu_sqlite(&e)))?;
+    let _ = conn.busy_timeout(Duration::from_secs(3));
+    let params: Vec<rusqlite::types::Value> = parametry.iter().map(parametr_sqlite).collect();
+    let mut stmt = conn.prepare(sql).map_err(|e| {
+        let tekst = tekst_bledu_sqlite(&e);
+        if tekst.contains("no such table") {
+            BladSqlite::BrakTabeli
+        } else {
+            BladSqlite::Inny(tekst)
+        }
+    })?;
+    let kolumny = stmt.column_count();
+    let mut wiersze = stmt.query(rusqlite::params_from_iter(params)).map_err(|e| {
+        let tekst = tekst_bledu_sqlite(&e);
+        if tekst.contains("no such table") {
+            BladSqlite::BrakTabeli
+        } else {
+            BladSqlite::Inny(tekst)
+        }
+    })?;
+    let mut wynik = Vec::new();
+    loop {
+        match wiersze.next() {
+            Ok(Some(row)) => {
+                let mut wartosci = Vec::with_capacity(kolumny);
+                for i in 0..kolumny {
+                    let v = row.get_ref(i).map_err(|e| BladSqlite::Inny(tekst_bledu_sqlite(&e)))?;
+                    wartosci.push(wartosc_sqlite(v));
+                }
+                wynik.push(wartosci);
+            }
+            Ok(None) => break,
+            Err(e) => {
+                let tekst = tekst_bledu_sqlite(&e);
+                return Err(if tekst.contains("no such table") {
+                    BladSqlite::BrakTabeli
+                } else {
+                    BladSqlite::Inny(tekst)
+                });
+            }
+        }
+    }
+    Ok(wynik)
+}
+
 /// `karty_w_toku`: karty kanbana, tury rozmow panelu i podagenci w tle.
 pub fn karty_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, BladAkt> {
     let teraz = ctx.d.teraz()?;
@@ -2966,7 +2517,7 @@ pub fn karty_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, Bl
                 )));
             }
         }
-        let wiersze = match ctx.d.sqlite(&db, &sql, &parametry) {
+        let wiersze = match sqlite_wiersze(&db, &sql, &parametry) {
             Ok(w) => w,
             Err(BladSqlite::BrakTabeli) => continue,
             Err(BladSqlite::Inny(e)) => {
@@ -2978,13 +2529,13 @@ pub fn karty_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, Bl
             }
         };
         for wiersz in wiersze {
-            let i = wiersz.first().map(tekst_wartosci).unwrap_or_default();
+            let i = wiersz.first().map(tekst_pythona).unwrap_or_default();
             let a = match wiersz.get(1) {
-                Some(v) if prawdziwe(v) => tekst_wartosci(v),
+                Some(v) if prawdziwa(v) => tekst_pythona(v),
                 _ => "?".to_owned(),
             };
             let t = match wiersz.get(2) {
-                Some(v) if prawdziwe(v) => skroc_znaki(&tekst_wartosci(v), 70),
+                Some(v) if prawdziwa(v) => skroc_znaki(&tekst_pythona(v), 70),
                 _ => String::new(),
             };
             wynik.push(format!("{i} {a}: {t}"));
@@ -3018,20 +2569,14 @@ pub fn praca_poza_panelem(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<Strin
     if ctx.d.teraz()? - mtime > PRACA_SWIEZA_S {
         return Ok(Vec::new());
     }
-    let dane = match fs::read(&plik) {
-        Ok(d) => d,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => {
-            return Err(BladAkt::akt("Nie można sprawdzić pracy agentów: praca.json."));
-        }
-    };
-    let tekst = match std::str::from_utf8(&dane) {
+    let tekst = match przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10) {
         Ok(t) => t,
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(_) => {
             return Err(BladAkt::akt("Nie można sprawdzić pracy agentów: praca.json."));
         }
     };
-    let praca: Value = match serde_json::from_str(tekst) {
+    let praca: Value = match serde_json::from_str(&tekst) {
         Ok(v) => v,
         Err(_) => {
             return Err(BladAkt::akt("Nie można sprawdzić pracy agentów: praca.json."));
@@ -3062,7 +2607,7 @@ pub fn praca_poza_panelem(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<Strin
     }
     let mut wynik = Vec::new();
     for x in opis {
-        let tekst = tekst_wartosci(x);
+        let tekst = tekst_pythona(x);
         if !tekst.starts_with("s:") {
             wynik.push(format!("praca {tekst}"));
         }
@@ -3151,16 +2696,14 @@ fn czytaj_delegacje(
     if ostatni < start_bramy.max(teraz - PRZEBIEG_SWIEZY_S) {
         return Ok(None);
     }
-    let dane = match fs::read(manifest) {
-        Ok(d) => d,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(DelegacjaBlad::BrakPliku),
-        Err(_) => return Err(DelegacjaBlad::Inny),
-    };
-    let tekst = match std::str::from_utf8(&dane) {
+    let tekst = match przenosne::czytaj_tekst(manifest, przenosne::Kodowanie::Utf8, 10) {
         Ok(t) => t,
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => {
+            return Err(DelegacjaBlad::BrakPliku);
+        }
         Err(_) => return Err(DelegacjaBlad::Inny),
     };
-    let wartosc: Value = serde_json::from_str(tekst).map_err(|_| DelegacjaBlad::Inny)?;
+    let wartosc: Value = serde_json::from_str(&tekst).map_err(|_| DelegacjaBlad::Inny)?;
     let Some(Value::Array(zadania)) = wartosc.as_object().and_then(|m| m.get("tasks")) else {
         return Err(DelegacjaBlad::Inny);
     };
@@ -3247,7 +2790,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
         let mut trwa = 0usize;
         for (i, t) in zadania.iter().enumerate() {
             let Some(t) = t.as_object() else { continue };
-            let status = t.get("status").map(tekst_wartosci).unwrap_or_default();
+            let status = t.get("status").map(tekst_pythona).unwrap_or_default();
             if matches!(
                 status.as_str(),
                 "completed" | "failed" | "error" | "interrupted" | "cancelled" | "timeout" | "stopped"
@@ -3255,7 +2798,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
                 continue;
             }
             let indeks = match t.get("index") {
-                Some(v) => tekst_wartosci(v),
+                Some(v) => tekst_pythona(v),
                 None => i.to_string(),
             };
             let dziennik = rodzic.join(format!("task-{indeks}.log"));
@@ -3308,7 +2851,7 @@ pub fn opcje_instalacji(
                 .get("szczegoly")
                 .and_then(Value::as_object)
                 .and_then(|m| m.get("sciezka"))
-                .map(tekst_wartosci)
+                .map(tekst_pythona)
                 .unwrap_or_else(|| "None".to_owned());
             let sciezka = system::normcase(std::ffi::OsStr::new(&sciezka))
                 .to_string_lossy()
@@ -3322,8 +2865,8 @@ pub fn opcje_instalacji(
     if !w_path {
         opcje.push("--bez-path".to_owned());
     }
-    let wlaczony = auto.get("wlaczony").is_some_and(prawdziwe);
-    let nasz = auto.get("nasz").is_some_and(prawdziwe);
+    let wlaczony = auto.get("wlaczony").is_some_and(prawdziwa);
+    let nasz = auto.get("nasz").is_some_and(prawdziwa);
     if !(wlaczony && nasz) {
         opcje.push("--bez-autostartu".to_owned());
     }
@@ -3582,23 +3125,6 @@ pub fn przebieg_nowy(
     })
 }
 
-fn zapisz_panel_wewnetrzny(u: &Uklad, pola: &Map<String, Value>) {
-    if !u.jarvo_dane().is_dir() {
-        return;
-    }
-    let mut dane = match stan_panelu(u) {
-        Value::Object(mapa) => mapa,
-        _ => Map::new(),
-    };
-    for (k, v) in pola {
-        dane.insert(k.clone(), v.clone());
-    }
-    dane.insert("mode".into(), Value::String("natywny".into()));
-    dane.insert("auto".into(), Value::Bool(false));
-    let tekst = format!("{}\n", json_dumps(&Value::Object(dane), None, false));
-    zapisz_json_bezpiecznie(&plik_panelu(u), &tekst);
-}
-
 /// Start watku pulsu panelu.
 pub fn przebieg_start_pulsu(p: &mut Przebieg) {
     if p.puls.is_some() {
@@ -3628,7 +3154,7 @@ pub fn przebieg_start_pulsu(p: &mut Przebieg) {
                 ("beat", Value::from(domyslny_teraz())),
                 ("log", Value::String(log)),
             ]);
-            zapisz_panel_wewnetrzny(&u, &pola);
+            zapisz_panel(&u, &pola);
         }
     });
     p.puls = Some(PulsHandle {
@@ -3675,7 +3201,7 @@ fn czy_oserror(e: &BladAkt) -> bool {
 
 fn wartosc_lub(v: Option<&Value>, domyslna: &str) -> String {
     match v {
-        Some(x) if prawdziwe(x) => tekst_wartosci(x),
+        Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => domyslna.to_owned(),
     }
 }
@@ -3684,10 +3210,10 @@ fn env_float(env: &Map<String, Value>, nazwa: &str, domyslna: f64) -> Result<f64
     let Some(v) = env.get(nazwa) else {
         return Ok(domyslna);
     };
-    if !prawdziwe(v) {
+    if !prawdziwa(v) {
         return Ok(domyslna);
     }
-    let tekst = tekst_wartosci(v);
+    let tekst = tekst_pythona(v);
     let t = system::py_strip(&tekst);
     t.parse::<f64>().map_err(|_| {
         BladAkt::Blad(Blad::komunikat(
@@ -3855,7 +3381,7 @@ pub fn przebieg_awaryjnie(
             let _ = przenosne::zapisz_atomowo(sciezka, tresc, None, 20);
         }
     }
-    z_d(ctx, |d, pr| d.stale_sciezki(p, pr))?;
+    przebieg_stale_sciezki(p, ctx)?;
     if p.dzialal {
         let u = p.u.clone();
         let stan = z_d(ctx, |d, _| d.stan_serwisu(&u, ot))?;
@@ -3883,7 +3409,7 @@ pub fn przebieg_sprzatanie(
         }
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
         Err(e) => {
-            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
+            przebieg_slad(p, Some(&e));
             let opis = format!("{}: {}", e.typ(), skroc_znaki(&e.tekst(), 160));
             przebieg_podlog(
                 p,
@@ -3918,16 +3444,16 @@ pub fn przebieg_nieudana(
             break;
         }
     }
-    let wersja_przed = p.wynik.get("wersja_przed").map(tekst_wartosci).unwrap_or_default();
+    let wersja_przed = p.wynik.get("wersja_przed").map(tekst_pythona).unwrap_or_default();
     let mut wynik = "blad".to_owned();
     let mut opis = format!("Aktualizacja się nie udała: {}.", dane.powod);
     if dane.wycofaj && zmienione {
         przebieg_log(p, &format!("[Powrót do wersji {wersja_przed}]"))?;
-        let kod = match z_d(ctx, |d, pr| d.instalator(p, ot, z, &dane.stara, &dane.opcje, pr)) {
+        let kod = match przebieg_instalator(p, ctx, ot, z, &dane.stara, &dane.opcje) {
             Ok(k) => k,
             Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
             Err(e) => {
-                z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
+                przebieg_slad(p, Some(&e));
                 przebieg_podlog(
                     p,
                     &format!(
@@ -3941,7 +3467,7 @@ pub fn przebieg_nieudana(
         };
         let biez = srodowisko::biezace(&p.u);
         let app = match biez.get("app") {
-            Some(v) if prawdziwe(v) => tekst_wartosci(v),
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
             _ => String::new(),
         };
         let ten_sam = if kod == 0 {
@@ -3950,7 +3476,7 @@ pub fn przebieg_nieudana(
             false
         };
         if kod == 0 && ten_sam {
-            z_d(ctx, |d, pr| d.stale_sciezki(p, pr))?;
+            przebieg_stale_sciezki(p, ctx)?;
             wynik = "wycofano".to_owned();
             opis = format!(
                 "Aktualizacja się nie udała ({}), więc wróciła poprzednia wersja {wersja_przed} \
@@ -3958,7 +3484,7 @@ pub fn przebieg_nieudana(
                 dane.powod
             );
         } else {
-            z_d(ctx, |d, pr| d.awaryjnie(p, ot, z, &dane.migawka, pr))?;
+            przebieg_awaryjnie(p, ctx, ot, z, &dane.migawka)?;
             opis = format!(
                 "Aktualizacja się nie udała ({}), a instalator poprzedniej wersji też (kod {kod}). \
                  Wróciłem do current.json sprzed aktualizacji. Sprawdź `jarvo doctor` i uruchom polecenie \
@@ -3971,10 +3497,8 @@ pub fn przebieg_nieudana(
             " Działa dalej wersja {wersja_przed} (nic się nie przełączyło)."
         ));
     }
-    z_d(ctx, |d, pr| {
-        d.zapisz_wynik_przebiegu(p, &wynik, &opis, &wersja_przed, &Map::new(), pr)
-    })?;
-    ctx.d.stop_pulsu(p)?;
+    przebieg_zapisz_wynik(p, ctx, &wynik, &opis, &wersja_przed, &Map::new())?;
+    przebieg_stop_pulsu(p);
     let teraz = z_d(ctx, |d, _| d.teraz())?;
     let log_ogon = przebieg_ogon(p).join("\n");
     let pola = mapa_z_par(vec![
@@ -3984,7 +3508,7 @@ pub fn przebieg_nieudana(
         ("error", Value::String(skroc_znaki(&dane.powod, 300))),
     ]);
     zapisz_panel(&p.u, &pola);
-    z_d(ctx, |d, pr| d.koniec(p, &wynik, &opis, 1, pr))
+    przebieg_koniec(p, ctx, &wynik, &opis, 1)
 }
 
 /// `_instalator`: instalator nowej wersji z opcjami tej instalacji.
@@ -4000,8 +3524,8 @@ pub fn przebieg_instalator(
     let czas = env_float(&env, "JARVO_UPDATE_TIMEOUT", CZAS_INSTALATORA)?;
     let mut argumenty = vec!["instaluj".to_owned()];
     argumenty.extend(opcje.iter().cloned());
-    let argv = z_d(ctx, |d, pr| d.argv_przebiegu(p, ot, app, &argumenty, pr))?;
-    let env_pod = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
+    let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
+    let env_pod = przebieg_env(ctx, ot, p)?;
     let wynik = z.strumien(&argv, &env_pod, app, Some(&p.wspolne), czas);
     let kod = match wynik {
         Ok(k) => k,
@@ -4033,7 +3557,7 @@ pub fn przebieg_rdzen(
     app: &Path,
     skrypt: &Path,
 ) -> Result<i32, BladAkt> {
-    let mut env = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
+    let mut env = przebieg_env(ctx, ot, p)?;
     if let Some(klucz) = przebieg_klucz(p)
         && !klucz.is_empty()
     {
@@ -4074,8 +3598,8 @@ pub fn przebieg_doctor(
     kiedy: &str,
 ) -> Result<Option<Value>, BladAkt> {
     let argumenty = vec!["doctor".to_owned(), "--json".to_owned()];
-    let argv = z_d(ctx, |d, pr| d.argv_przebiegu(p, ot, app, &argumenty, pr))?;
-    let env = z_d(ctx, |d, pr| d.env_przebiegu(p, ot, pr))?;
+    let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
+    let env = przebieg_env(ctx, ot, p)?;
     let (kod, tekst) = z.przechwyc(&argv, &env, app, CZAS_DOCTORA)?;
     let d = json_z(&tekst);
     let Some(d) = d else {
@@ -4096,7 +3620,7 @@ pub fn przebieg_doctor(
             if let Some(w) = w.as_object()
                 && w.get("stan").and_then(Value::as_str) == Some("blad")
             {
-                let nazwa = w.get("nazwa").map(tekst_wartosci).unwrap_or_else(|| "None".to_owned());
+                let nazwa = w.get("nazwa").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
                 bledy.push(nazwa);
             }
         }
@@ -4123,7 +3647,7 @@ pub fn przebieg_doctor_po(
     let rozgrzewka = env_float(&env, "JARVO_UPDATE_ROZGRZEWKA", CZAS_ROZGRZEWKI)?;
     let koniec = ot.zegar()? + rozgrzewka;
     loop {
-        let po = z_d(ctx, |d, pr| d.doctor(p, ot, z, app, "po aktualizacji", pr))?;
+        let po = przebieg_doctor(p, ctx, ot, z, app, "po aktualizacji")?;
         let (reg, nowe) = if przed.is_some() && po.is_some() {
             regresje(przed, po.as_ref())
         } else {
@@ -4166,7 +3690,7 @@ pub fn przebieg_kroki(
     r: &str,
 ) -> Result<i32, BladAkt> {
     let u = p.u.clone();
-    let (opcje, dzialal) = z_d(ctx, |d, pr| d.opcje(p, ot, pr))?;
+    let (opcje, dzialal) = przebieg_opcje(p, ctx, ot)?;
     p.dzialal = dzialal;
     p.opcje = opcje.clone();
     let opis_opcji = if opcje.is_empty() {
@@ -4180,7 +3704,7 @@ pub fn przebieg_kroki(
         " (serwis nie działał: zostaje zatrzymany)"
     };
     przebieg_podlog(p, &format!("opcje instalacji: {opis_opcji}{dopisek}"))?;
-    let przed_doctor = z_d(ctx, |d, pr| d.doctor(p, ot, z, stara, "przed aktualizacją", pr))?;
+    let przed_doctor = przebieg_doctor(p, ctx, ot, z, stara, "przed aktualizacją")?;
     let mut migawka = BTreeMap::new();
     for sciezka in [
         sciezka_join(&u.program, "current.json"),
@@ -4264,7 +3788,7 @@ pub fn przebieg_kroki(
     let skrypt_rdzen = sciezka_wiele(&nowa, &["scripts", "rdzen.py"]);
     if skrypt_rdzen.is_file() {
         przebieg_log(p, &format!("[Moduł natywny wersji {}]", skroc_znaki(zdalna, 12)))?;
-        let kod = z_d(ctx, |d, pr| d.rdzen(p, ot, z, &nowa, &skrypt_rdzen, pr))?;
+        let kod = przebieg_rdzen(p, ctx, ot, z, &nowa, &skrypt_rdzen)?;
         if kod != 0 {
             let dane = DaneNieudanej {
                 powod: format!(
@@ -4280,7 +3804,7 @@ pub fn przebieg_kroki(
         }
     }
     przebieg_log(p, &format!("[Instalator wersji {}]", skroc_znaki(zdalna, 12)))?;
-    let kod = z_d(ctx, |d, pr| d.instalator(p, ot, z, &nowa, &opcje, pr))?;
+    let kod = przebieg_instalator(p, ctx, ot, z, &nowa, &opcje)?;
     if kod != 0 {
         let log_instalatora = sciezka_join(&u.logi, "instalacja.log");
         let dane = DaneNieudanej {
@@ -4297,7 +3821,7 @@ pub fn przebieg_kroki(
     }
     p.biez = srodowisko::biezace(&u);
     let app_biez = match p.biez.get("app") {
-        Some(v) if prawdziwe(v) => tekst_wartosci(v),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
     };
     let ten_sam = z_d(ctx, |d, _| d.ten_sam_katalog(&app_biez, &nowa))?;
@@ -4305,7 +3829,7 @@ pub fn przebieg_kroki(
         let current_app = p
             .biez
             .get("app")
-            .map(tekst_wartosci)
+            .map(tekst_pythona)
             .unwrap_or_else(|| "None".to_owned());
         let dane = DaneNieudanej {
             powod: format!("instalator nie przełączył wersji (current.json: {current_app})"),
@@ -4359,17 +3883,11 @@ pub fn przebieg_kroki(
         )?;
     }
     let po_val = po.unwrap_or(Value::Null);
-    let bledy_po = po_val
-        .get("bledy")
-        .map(tekst_wartosci)
-        .unwrap_or_else(|| "?".to_owned());
-    let uwagi_po = po_val
-        .get("uwagi")
-        .map(tekst_wartosci)
-        .unwrap_or_else(|| "?".to_owned());
+    let bledy_po = po_val.get("bledy").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
+    let uwagi_po = po_val.get("uwagi").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
     przebieg_podlog(p, &format!("doctor: {bledy_po} błędów, {uwagi_po} uwag"))?;
     let app_po = match p.biez.get("app") {
-        Some(v) if prawdziwe(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_wartosci(v)))),
+        Some(v) if prawdziwa(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_pythona(v)))),
         _ => None,
     };
     let wersja_po_raw = match wersja_kodu(ctx, app_po.as_deref())? {
@@ -4378,19 +3896,17 @@ pub fn przebieg_kroki(
     };
     let wersja_po = skroc_znaki(&wersja_po_raw, 12);
     p.wynik.insert("wersja_po".into(), Value::String(wersja_po.clone()));
-    let wersja_przed = p.wynik.get("wersja_przed").map(tekst_wartosci).unwrap_or_default();
+    let wersja_przed = p.wynik.get("wersja_przed").map(tekst_pythona).unwrap_or_default();
     let opis = format!("Gotowe: Jarvo {wersja_po} (było {wersja_przed}).");
     let mut extra = Map::new();
     extra.insert(
         "opcje".into(),
         Value::Array(opcje.iter().cloned().map(Value::String).collect()),
     );
-    z_d(ctx, |d, pr| {
-        d.zapisz_wynik_przebiegu(p, "zaktualizowano", &opis, &wersja_po, &extra, pr)
-    })?;
+    przebieg_zapisz_wynik(p, ctx, "zaktualizowano", &opis, &wersja_po, &extra)?;
     przebieg_log(p, "[Sprzątanie starych wersji]")?;
-    z_d(ctx, |d, pr| d.sprzatanie_przebiegu(p, z, Some(&nowa), pr))?;
-    ctx.d.stop_pulsu(p)?;
+    przebieg_sprzatanie(p, ctx, z, Some(&nowa))?;
+    przebieg_stop_pulsu(p);
     let teraz = z_d(ctx, |d, _| d.teraz())?;
     let log_ogon = przebieg_ogon(p).join("\n");
     let pola = mapa_z_par(vec![
@@ -4404,7 +3920,7 @@ pub fn przebieg_kroki(
         ("error", Value::Null),
     ]);
     zapisz_panel(&p.u, &pola);
-    z_d(ctx, |d, pr| d.koniec(p, "zaktualizowano", &opis, 0, pr))
+    przebieg_koniec(p, ctx, "zaktualizowano", &opis, 0)
 }
 
 /// `_aktualizuj`: przebieg pod pulsem panelu i z obsluga przerwania.
@@ -4430,15 +3946,15 @@ pub fn przebieg_aktualizuj(
         ("error", Value::Null),
     ]);
     zapisz_panel(&p.u, &pola);
-    ctx.d.start_pulsu(p)?;
-    let wynik = z_d(ctx, |d, pr| d.kroki(p, ot, z, stara, zdalna, r, pr));
+    przebieg_start_pulsu(p);
+    let wynik = przebieg_kroki(p, ctx, ot, z, stara, zdalna, r);
     match wynik {
         Ok(kod) => {
-            ctx.d.stop_pulsu(p)?;
+            przebieg_stop_pulsu(p);
             Ok(kod)
         }
         Err(BladAkt::Przerwanie) => {
-            ctx.d.stop_pulsu(p)?;
+            przebieg_stop_pulsu(p);
             let teraz = z_d(ctx, |d, _| d.teraz())?;
             let log_ogon = przebieg_ogon(p).join("\n");
             let pola = mapa_z_par(vec![
@@ -4451,8 +3967,8 @@ pub fn przebieg_aktualizuj(
             Err(BladAkt::Przerwanie)
         }
         Err(e) => {
-            ctx.d.stop_pulsu(p)?;
-            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
+            przebieg_stop_pulsu(p);
+            przebieg_slad(p, Some(&e));
             let klucz = przebieg_klucz(p);
             let opis_bledu = bez_klucza(&e.tekst(), klucz.as_deref());
             let powod = format!(
@@ -4473,6 +3989,99 @@ pub fn przebieg_aktualizuj(
     }
 }
 
+/// Wynik wspólnego sprawdzenia wersji dla CLI i panelu.
+struct WynikSprawdzenia {
+    zdalna: String,
+    aktualne: bool,
+    nowsza: bool,
+    behind: i64,
+    zmiany: Vec<Value>,
+    pelna: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sprawdz_wersje(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    env: &Map<String, Value>,
+    biez: &Value,
+    przed: Option<&str>,
+    wersja_przed: &str,
+    r: &str,
+    klucz: Option<&str>,
+    ref_jawny: Option<&str>,
+    updater_pid: Option<i32>,
+) -> Result<WynikSprawdzenia, BladAkt> {
+    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr))?;
+    if ref_jawny.is_some_and(|x| !x.is_empty()) {
+        zapamietaj_ref(ctx, u, r)?;
+    }
+    let wersja_biez = wartosc_lub(biez.get("wersja"), "");
+    let mut aktualne = przed == Some(zdalna.as_str()) || (przed.is_none() && wersja_biez == skroc_znaki(&zdalna, 12));
+    let nowsza = if !aktualne && r == REF_DOMYSLNY {
+        wyprzedza(ctx, przed, &zdalna, klucz, env)?
+    } else {
+        false
+    };
+    aktualne = aktualne || nowsza;
+    let (behind, zmiany, pelna) = if aktualne {
+        (0i64, Vec::new(), true)
+    } else {
+        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr))?
+    };
+    let teraz = z_d(ctx, |d, _| d.teraz())?;
+    let stan_p = stan_po_sprawdzeniu(u, aktualne);
+    let mut pola = Map::new();
+    pola.insert("branch".into(), Value::String(r.to_owned()));
+    pola.insert("current".into(), Value::String(skroc_znaki(wersja_przed, 7)));
+    pola.insert("latest".into(), Value::String(skroc_znaki(&zdalna, 7)));
+    pola.insert("behind".into(), Value::from(behind));
+    pola.insert("commits".into(), Value::Array(zmiany.clone()));
+    pola.insert("checked_at".into(), Value::from(teraz));
+    pola.insert("error".into(), Value::Null);
+    pola.insert("state".into(), Value::String(stan_p));
+    if let Some(pid) = updater_pid {
+        pola.insert("updater_pid".into(), Value::from(pid));
+    }
+    zapisz_panel(u, &pola);
+    let sprawdzono = z_d(ctx, |d, _| d.strftime("%Y-%m-%dT%H:%M:%S"))?;
+    let mut stan_pola = Map::new();
+    stan_pola.insert("ref".into(), Value::String(r.to_owned()));
+    stan_pola.insert("repo".into(), Value::String(REPO_GH.to_owned()));
+    stan_pola.insert("sprawdzono".into(), Value::String(sprawdzono));
+    stan_pola.insert("zdalna".into(), Value::String(zdalna.clone()));
+    zapisz_stan(u, &stan_pola);
+    if aktualne {
+        uzgodnij_wynik(ctx, u, wersja_przed, r)?;
+    }
+    Ok(WynikSprawdzenia {
+        zdalna,
+        aktualne,
+        nowsza,
+        behind,
+        zmiany,
+        pelna,
+    })
+}
+
+fn zapisz_blad_sprawdzenia(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    e: &BladAkt,
+    updater_pid: Option<i32>,
+) -> Result<(), BladAkt> {
+    let teraz = z_d(ctx, |d, _| d.teraz())?;
+    let mut pola = Map::new();
+    pola.insert("error".into(), Value::String(skroc_znaki(&e.tekst(), 300)));
+    pola.insert("checked_at".into(), Value::from(teraz));
+    pola.insert("state".into(), Value::String(stan_po_sprawdzeniu(u, false)));
+    if let Some(pid) = updater_pid {
+        pola.insert("updater_pid".into(), Value::from(pid));
+    }
+    zapisz_panel(u, &pola);
+    Ok(())
+}
+
 /// `uruchom`: sprawdzenie wersji, decyzja o aktualizacji i przebieg krokow.
 pub fn przebieg_uruchom(
     p: &mut Przebieg,
@@ -4483,16 +4092,19 @@ pub fn przebieg_uruchom(
     let u = p.u.clone();
     let env = ot.env()?;
     let app_val = match p.biez.get("app") {
-        Some(v) if prawdziwe(v) => Some(tekst_wartosci(v)),
+        Some(v) if prawdziwa(v) => Some(tekst_pythona(v)),
         _ => None,
     };
     let Some(app_str) = app_val else {
         let rada = z_d(ctx, |d, _| d.rada_instalacji())?;
-        let opis = format!("Jarvo nie jest zainstalowane w {}. {rada}", tekst_sciezki(&u.root));
-        return z_d(ctx, |d, pr| d.koniec(p, "brak instalacji", &opis, 1, pr));
+        let opis = format!(
+            "Jarvo nie jest zainstalowane w {}. {rada}",
+            tekst_sciezki(&u.root)
+        );
+        return przebieg_koniec(p, ctx, "brak instalacji", &opis, 1);
     };
     let app = system::pathlib(std::ffi::OsStr::new(&app_str));
-    let start = (|| -> Result<(String, Option<String>, Option<String>, String), BladAkt> {
+    let start = (|| -> Result<(String, Option<String>, String, WynikSprawdzenia), BladAkt> {
         let r = ustal_ref(ctx, &u, &env, p.ref_jawny.as_deref())?;
         p.wynik.insert("ref".into(), Value::String(r.clone()));
         let klucz = klucz_github_przebiegu(ctx, p, &env)?;
@@ -4513,72 +4125,41 @@ pub fn przebieg_uruchom(
             ""
         };
         przebieg_podlog(p, &format!("wersja {wersja_przed} (ref {r}){dopisek}"))?;
-        let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(&r, klucz.as_deref(), &env, pr))?;
-        Ok((r, klucz, przed, zdalna))
+        let sprawdzenie = sprawdz_wersje(
+            ctx,
+            &u,
+            &env,
+            &p.biez,
+            przed.as_deref(),
+            &wersja_przed,
+            &r,
+            klucz.as_deref(),
+            p.ref_jawny.as_deref(),
+            None,
+        )?;
+        Ok((r, przed, wersja_przed, sprawdzenie))
     })();
-    let (r, klucz, przed, zdalna) = match start {
+    let (r, przed, wersja_przed, sprawdzenie) = match start {
         Ok(x) => x,
         Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
         Err(e) if czy_aktualizacja(&e) => {
-            let teraz = z_d(ctx, |d, _| d.teraz())?;
-            let stan_p = stan_po_sprawdzeniu(&u, false);
-            let pola = mapa_z_par(vec![
-                ("error", Value::String(skroc_znaki(&e.tekst(), 300))),
-                ("checked_at", Value::from(teraz)),
-                ("state", Value::String(stan_p)),
-            ]);
-            zapisz_panel(&u, &pola);
-            return z_d(ctx, |d, pr| d.koniec(p, "blad", &format!("BŁĄD: {}", e.tekst()), 1, pr));
+            zapisz_blad_sprawdzenia(ctx, &u, &e, None)?;
+            return przebieg_koniec(p, ctx, "blad", &format!("BŁĄD: {}", e.tekst()), 1);
         }
         Err(e) => return Err(e),
     };
-    if p.ref_jawny.as_deref().is_some_and(|x| !x.is_empty()) {
-        zapamietaj_ref(ctx, &u, &r)?;
-    }
+    let WynikSprawdzenia {
+        zdalna,
+        aktualne,
+        nowsza,
+        behind,
+        zmiany,
+        pelna,
+    } = sprawdzenie;
     p.wynik.insert("zdalna".into(), Value::String(skroc_znaki(&zdalna, 12)));
-    let wersja_przed = p.wynik.get("wersja_przed").map(tekst_wartosci).unwrap_or_default();
-    let wersja_biez = wartosc_lub(p.biez.get("wersja"), "");
-    let mut aktualne =
-        przed.as_deref() == Some(zdalna.as_str()) || (przed.is_none() && wersja_biez == skroc_znaki(&zdalna, 12));
-    let nowsza = if !aktualne && r == REF_DOMYSLNY {
-        wyprzedza(ctx, przed.as_deref(), &zdalna, klucz.as_deref(), &env)?
-    } else {
-        false
-    };
-    aktualne = aktualne || nowsza;
-    let (behind, zmiany, pelna) = if aktualne {
-        (0i64, Vec::new(), true)
-    } else {
-        z_d(ctx, |d, pr| {
-            d.nowe_zmiany_global(przed.as_deref(), &zdalna, klucz.as_deref(), &env, pr)
-        })?
-    };
     p.wynik.insert("behind".into(), Value::from(behind));
     p.wynik.insert("zmiany".into(), Value::Array(zmiany.clone()));
-    let teraz = z_d(ctx, |d, _| d.teraz())?;
-    let stan_p = stan_po_sprawdzeniu(&u, aktualne);
-    let pola = mapa_z_par(vec![
-        ("branch", Value::String(r.clone())),
-        ("current", Value::String(skroc_znaki(&wersja_przed, 7))),
-        ("latest", Value::String(skroc_znaki(&zdalna, 7))),
-        ("behind", Value::from(behind)),
-        ("commits", Value::Array(zmiany.clone())),
-        ("checked_at", Value::from(teraz)),
-        ("error", Value::Null),
-        ("state", Value::String(stan_p)),
-    ]);
-    zapisz_panel(&u, &pola);
-    let sprawdzono = z_d(ctx, |d, _| d.strftime("%Y-%m-%dT%H:%M:%S"))?;
-    let mut stan_pola = Map::new();
-    stan_pola.insert("ref".into(), Value::String(r.clone()));
-    stan_pola.insert("repo".into(), Value::String(REPO_GH.to_owned()));
-    stan_pola.insert("sprawdzono".into(), Value::String(sprawdzono));
-    stan_pola.insert("zdalna".into(), Value::String(zdalna.clone()));
-    zapisz_stan(&u, &stan_pola);
-    if aktualne {
-        uzgodnij_wynik(ctx, &u, &wersja_przed, &r)?;
-    }
-    let zrodlo = if prawda_wartosci(wartosc_env(&env, FAKE)) {
+    let zrodlo = if env.get(FAKE).is_some_and(prawdziwa) {
         format!("{FAKE} (próba)")
     } else {
         "GitHub".to_owned()
@@ -4591,20 +4172,20 @@ pub fn przebieg_uruchom(
         };
         przebieg_podlog(p, &format!("{zrodlo}: {r} = {}, {stan_opis}", skroc_znaki(&zdalna, 12)))?;
         if !p.tylko_sprawdz {
-            z_d(ctx, |d, pr| d.sprzatanie_przebiegu(p, z, None, pr))?;
+            przebieg_sprzatanie(p, ctx, z, None)?;
         }
         if nowsza {
             let opis = format!(
                 "Jarvo ma wersję {wersja_przed}, nowszą niż stabilna ({}): nic do zrobienia.",
                 skroc_znaki(&zdalna, 12)
             );
-            return z_d(ctx, |d, pr| d.koniec(p, "aktualne", &opis, 0, pr));
+            return przebieg_koniec(p, ctx, "aktualne", &opis, 0);
         }
         let opis = format!(
             "Jarvo jest aktualne ({}, ref {r}): nic do zrobienia.",
             skroc_znaki(&zdalna, 12)
         );
-        return z_d(ctx, |d, pr| d.koniec(p, "aktualne", &opis, 0, pr));
+        return przebieg_koniec(p, ctx, "aktualne", &opis, 0);
     }
     let opis_zmian = if przed.is_some() {
         opis_liczby_zmian(behind, pelna)
@@ -4616,8 +4197,8 @@ pub fn przebieg_uruchom(
         &format!("{zrodlo}: {r} = {} ({opis_zmian})", skroc_znaki(&zdalna, 12)),
     )?;
     for c in zmiany.iter().take(10) {
-        let sha = c.get("sha").map(tekst_wartosci).unwrap_or_default();
-        let subject = c.get("subject").map(tekst_wartosci).unwrap_or_default();
+        let sha = c.get("sha").map(tekst_pythona).unwrap_or_default();
+        let subject = c.get("subject").map(tekst_pythona).unwrap_or_default();
         przebieg_podlog(p, &format!("  {sha} {subject}"))?;
     }
     if p.tylko_sprawdz {
@@ -4625,7 +4206,7 @@ pub fn przebieg_uruchom(
             "Jest nowa wersja {} ({opis_zmian}). Aktualizacja: jarvo update",
             skroc_znaki(&zdalna, 12)
         );
-        return z_d(ctx, |d, pr| d.koniec(p, "dostepna", &opis, 0, pr));
+        return przebieg_koniec(p, ctx, "dostepna", &opis, 0);
     }
     let karty_wynik = (|| -> Result<Vec<String>, BladAkt> {
         let mut karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
@@ -4656,7 +4237,7 @@ pub fn przebieg_uruchom(
         Err(e) if czy_aktualizacja(&e) => {
             let pola = mapa_z_par(vec![("error", Value::String(skroc_znaki(&e.tekst(), 300)))]);
             zapisz_panel(&u, &pola);
-            return z_d(ctx, |d, pr| d.koniec(p, "blad", &format!("BŁĄD: {}", e.tekst()), 1, pr));
+            return przebieg_koniec(p, ctx, "blad", &format!("BŁĄD: {}", e.tekst()), 1);
         }
         Err(e) => return Err(e),
     };
@@ -4676,14 +4257,9 @@ pub fn przebieg_uruchom(
              Poczekaj na koniec: jarvo update --po-kartach; teraz mimo to: jarvo update --mimo-kart.",
             karty.len()
         );
-        return z_d(ctx, |d, pr| d.koniec(p, "karty", &opis, 1, pr));
+        return przebieg_koniec(p, ctx, "karty", &opis, 1);
     }
-    z_d(ctx, |d, pr| d.aktualizuj_przebieg(p, ot, z, &app, &zdalna, &r, pr))
-}
-
-/// `instalator_rada`: zdanie z poleceniem instalacji.
-pub fn instalator_rada(ctx: &mut Kontekst<'_>) -> Result<String, BladAkt> {
-    z_d(ctx, |d, _| d.rada_instalacji())
+    przebieg_aktualizuj(p, ctx, ot, z, &app, &zdalna, &r)
 }
 
 /// Opcje `jarvo update`.
@@ -4695,32 +4271,9 @@ pub struct OpcjeAktualizacji<'a> {
     pub po_kartach: bool,
 }
 
-fn zajety(blad: &Blad) -> bool {
-    match blad {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Zajety, ..
-        } => true,
-        Blad::System { zrodlo, .. } => {
-            #[cfg(unix)]
-            {
-                matches!(
-                    zrodlo.raw_os_error(),
-                    Some(k) if k == libc::EWOULDBLOCK || k == libc::EAGAIN
-                )
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = zrodlo;
-                false
-            }
-        }
-        _ => false,
-    }
-}
-
 fn wersja_z_biez(ctx: &mut Kontekst<'_>, biez: &Value) -> Result<String, BladAkt> {
     let app = match biez.get("app") {
-        Some(v) if prawdziwe(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_wartosci(v)))),
+        Some(v) if prawdziwa(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_pythona(v)))),
         _ => None,
     };
     let w = match wersja_kodu(ctx, app.as_deref())? {
@@ -4737,11 +4290,11 @@ pub fn bezpiecznie(
     ot: &mut dyn Otoczenie,
     z: &mut dyn Zaplecze,
 ) -> Result<i32, BladAkt> {
-    match z_d(ctx, |d, pr| d.uruchom(p, ot, z, pr)) {
+    match przebieg_uruchom(p, ctx, ot, z) {
         Ok(kod) => Ok(kod),
         Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
         Err(e) => {
-            z_d(ctx, |d, pr| d.slad(p, Some(&e), pr))?;
+            przebieg_slad(p, Some(&e));
             let klucz = przebieg_klucz(p);
             let tekst = format!(
                 "{}: {}",
@@ -4764,9 +4317,7 @@ pub fn bezpiecznie(
                 let teraz_biez = srodowisko::biezace(&p.u);
                 let dziala = wersja_z_biez(ctx, &teraz_biez)?;
                 let opis = format!("Aktualizacja przerwana: {blad}. Działa wersja {dziala}.");
-                z_d(ctx, |d, pr| {
-                    d.zapisz_wynik_przebiegu(p, "blad", &opis, &dziala, &Map::new(), pr)
-                })?;
+                przebieg_zapisz_wynik(p, ctx, "blad", &opis, &dziala, &Map::new())?;
             } else {
                 let teraz = z_d(ctx, |d, _| d.teraz())?;
                 let stan_po = stan_po_sprawdzeniu(&p.u, false);
@@ -4781,7 +4332,7 @@ pub fn bezpiecznie(
                 "BŁĄD: nieprzewidziany błąd aktualizacji ({tekst}). Pełny opis: {}.",
                 tekst_sciezki(&sciezka_join(&p.u.logi, LOG))
             );
-            z_d(ctx, |d, pr| d.koniec(p, "blad", &opis, 1, pr))
+            przebieg_koniec(p, ctx, "blad", &opis, 1)
         }
     }
 }
@@ -4802,7 +4353,7 @@ pub fn aktualizuj_stan(
 ) -> Result<(i32, Value), BladAkt> {
     let u = p.u.clone();
     if !u.stan.is_dir() {
-        let kod = z_d(ctx, |d, pr| d.bezpiecznie_global(p, ot, z, pr))?;
+        let kod = bezpiecznie(p, ctx, ot, z)?;
         return Ok((kod, Value::Object(p.wynik.clone())));
     }
     let zamek = Zamek::new(&zamek_sciezka(&u), false);
@@ -4817,18 +4368,16 @@ pub fn aktualizuj_stan(
                 blokada = Some(b);
                 break;
             }
-            Err(e) if zajety(&e) => {
+            Err(e) if przenosne::zajety(&e) => {
                 if proba == 5 {
-                    let kod = z_d(ctx, |d, pr| {
-                        d.koniec(
-                            p,
-                            "trwa",
-                            "Aktualizacja już trwa (z panelu albo z innego okna): poczekaj na jej koniec \
-                             (jarvo logs aktualizacja).",
-                            1,
-                            pr,
-                        )
-                    })?;
+                    let kod = przebieg_koniec(
+                        p,
+                        ctx,
+                        "trwa",
+                        "Aktualizacja już trwa (z panelu albo z innego okna): poczekaj na jej koniec \
+                         (jarvo logs aktualizacja).",
+                        1,
+                    )?;
                     return Ok((kod, Value::Object(p.wynik.clone())));
                 }
                 let d = &mut *ctx.d;
@@ -4840,7 +4389,7 @@ pub fn aktualizuj_stan(
     }
     let stary_katalog = std::env::current_dir().ok();
     let zmieniony = std::env::set_current_dir(&u.root).is_ok();
-    let wynik = z_d(ctx, |d, pr| d.bezpiecznie_global(p, ot, z, pr));
+    let wynik = bezpiecznie(p, ctx, ot, z);
     if zmieniony && let Some(stary) = stary_katalog {
         let _ = std::env::set_current_dir(stary);
     }
@@ -4887,7 +4436,7 @@ pub fn trwa(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<bool, BladAkt> {
             let _ = b.zwolnij();
             Ok(false)
         }
-        Err(e) if zajety(&e) => Ok(true),
+        Err(e) if przenosne::zajety(&e) => Ok(true),
         Err(e) => Err(BladAkt::Blad(e)),
     }
 }
@@ -4925,72 +4474,38 @@ pub fn sprawdz_dla_panelu(
     let env = ot.env()?;
     let biez = srodowisko::biezace(u);
     let app = match biez.get("app") {
-        Some(v) if prawdziwe(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_wartosci(v)))),
+        Some(v) if prawdziwa(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_pythona(v)))),
         _ => None,
     };
     let przed = wersja_kodu(ctx, app.as_deref())?;
     let obecna = skroc_znaki_12(&przed.clone().unwrap_or_else(|| wartosc_lub(biez.get("wersja"), "dev")));
-    let start = (|| -> Result<(String, Option<String>, String), BladAkt> {
+    let pid = z_d(ctx, |d, _| d.getpid())?;
+    let start = (|| -> Result<(), BladAkt> {
         let r = ustal_ref(ctx, u, &env, None)?;
         let klucz = klucz_github(ctx, u, &env, magazyn)?;
-        let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(&r, klucz.as_deref(), &env, pr))?;
-        Ok((r, klucz, zdalna))
+        sprawdz_wersje(
+            ctx,
+            u,
+            &env,
+            &biez,
+            przed.as_deref(),
+            &obecna,
+            &r,
+            klucz.as_deref(),
+            None,
+            Some(pid),
+        )?;
+        Ok(())
     })();
-    let (r, klucz, zdalna) = match start {
-        Ok(x) => x,
-        Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
+    match start {
+        Ok(()) => Ok(stan_panelu(u)),
+        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
         Err(e) if czy_aktualizacja(&e) => {
-            let teraz = z_d(ctx, |d, _| d.teraz())?;
-            let pid = z_d(ctx, |d, _| d.getpid())?;
-            let stan_p = stan_po_sprawdzeniu(u, false);
-            let pola = mapa_z_par(vec![
-                ("error", Value::String(skroc_znaki(&e.tekst(), 300))),
-                ("checked_at", Value::from(teraz)),
-                ("state", Value::String(stan_p)),
-                ("updater_pid", Value::from(pid)),
-            ]);
-            zapisz_panel(u, &pola);
-            return Ok(stan_panelu(u));
+            zapisz_blad_sprawdzenia(ctx, u, &e, Some(pid))?;
+            Ok(stan_panelu(u))
         }
-        Err(e) => return Err(e),
-    };
-    let wersja_biez = wartosc_lub(biez.get("wersja"), "");
-    let mut aktualne =
-        przed.as_deref() == Some(zdalna.as_str()) || (przed.is_none() && wersja_biez == skroc_znaki(&zdalna, 12));
-    aktualne = aktualne || (r == REF_DOMYSLNY && wyprzedza(ctx, przed.as_deref(), &zdalna, klucz.as_deref(), &env)?);
-    let (behind, zmiany, _) = if aktualne {
-        (0i64, Vec::new(), true)
-    } else {
-        z_d(ctx, |d, pr| {
-            d.nowe_zmiany_global(przed.as_deref(), &zdalna, klucz.as_deref(), &env, pr)
-        })?
-    };
-    let teraz = z_d(ctx, |d, _| d.teraz())?;
-    let pid = z_d(ctx, |d, _| d.getpid())?;
-    let stan_p = stan_po_sprawdzeniu(u, aktualne);
-    let pola = mapa_z_par(vec![
-        ("branch", Value::String(r.clone())),
-        ("current", Value::String(skroc_znaki(&obecna, 7))),
-        ("latest", Value::String(skroc_znaki(&zdalna, 7))),
-        ("behind", Value::from(behind)),
-        ("commits", Value::Array(zmiany)),
-        ("checked_at", Value::from(teraz)),
-        ("error", Value::Null),
-        ("state", Value::String(stan_p)),
-        ("updater_pid", Value::from(pid)),
-    ]);
-    zapisz_panel(u, &pola);
-    let sprawdzono = z_d(ctx, |d, _| d.strftime("%Y-%m-%dT%H:%M:%S"))?;
-    let mut stan_pola = Map::new();
-    stan_pola.insert("ref".into(), Value::String(r.clone()));
-    stan_pola.insert("repo".into(), Value::String(REPO_GH.to_owned()));
-    stan_pola.insert("sprawdzono".into(), Value::String(sprawdzono));
-    stan_pola.insert("zdalna".into(), Value::String(zdalna));
-    zapisz_stan(u, &stan_pola);
-    if aktualne {
-        uzgodnij_wynik(ctx, u, &obecna, &r)?;
+        Err(e) => Err(e),
     }
-    Ok(stan_panelu(u))
 }
 
 fn skroc_znaki_12(s: &str) -> String {
@@ -5150,11 +4665,6 @@ pub fn zlec_aktualizacje(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczen
     Ok(pid_nowy)
 }
 
-/// `_liczba`: wartosc jako liczba zmiennoprzecinkowa (blad = 0.0).
-pub fn liczba_pub(wartosc: &Value) -> f64 {
-    liczba(wartosc)
-}
-
 /// `przerwana_aktualizacja`: „updating” bez blokady po CZAS_STARTU s = „failed”.
 pub fn przerwana_aktualizacja(ctx: &mut Kontekst<'_>, u: &Uklad, teraz: Option<f64>) -> Result<bool, BladAkt> {
     if trwa(ctx, u)? {
@@ -5203,7 +4713,7 @@ pub fn pierwsze_sprawdzenie(
     let minelo = teraz_wall - checked;
     let biez = srodowisko::biezace(u);
     let app = match biez.get("app") {
-        Some(v) if prawdziwe(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_wartosci(v)))),
+        Some(v) if prawdziwa(v) => Some(system::pathlib(std::ffi::OsStr::new(&tekst_pythona(v)))),
         _ => None,
     };
     let w = match wersja_kodu(ctx, app.as_deref())? {
@@ -5211,7 +4721,7 @@ pub fn pierwsze_sprawdzenie(
         None => wartosc_lub(biez.get("wersja"), "dev"),
     };
     let obecna = skroc_znaki(&w, 7);
-    let blad = s.get("error").is_some_and(prawdziwe);
+    let blad = s.get("error").is_some_and(prawdziwa);
     let current_rowne = matches!(s.get("current"), Some(Value::String(x)) if x == &obecna);
     if blad || !current_rowne || !(0.0..co_ile).contains(&minelo) {
         return Ok(0.0);
@@ -5265,14 +4775,11 @@ pub fn pomocnik(
                     usun_prosbe(&u);
                 }
                 let s = z_d(ctx, |d, pr| d.sprawdz_dla_panelu_global(&u, ot, magazyn, pr))?;
-                let current = s
-                    .get("current")
-                    .map(tekst_wartosci)
-                    .unwrap_or_else(|| "None".to_owned());
-                let latest = s.get("latest").map(tekst_wartosci).unwrap_or_else(|| "None".to_owned());
-                let behind = s.get("behind").map(tekst_wartosci).unwrap_or_else(|| "None".to_owned());
-                let blad = if s.get("error").is_some_and(prawdziwe) {
-                    format!(", błąd: {}", s.get("error").map(tekst_wartosci).unwrap_or_default())
+                let current = s.get("current").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
+                let latest = s.get("latest").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
+                let behind = s.get("behind").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
+                let blad = if s.get("error").is_some_and(prawdziwa) {
+                    format!(", błąd: {}", s.get("error").map(tekst_pythona).unwrap_or_default())
                 } else {
                     String::new()
                 };
@@ -5381,24 +4888,10 @@ pub fn polecenie(
     };
     let (kod, raport) = aktualizuj(ctx, u, ot, z, &opcje_akt, log, Some(magazyn))?;
     if opcje.json {
-        let tekst = json_dumps(&raport, Some(2), false);
+        let tekst = dumps(&raport, false, false, Some(2));
         (wypisz)(&tekst)?;
     }
     Ok(kod)
-}
-
-/// Plan instalacji obslugi SIGTERM/SIGBREAK w `_sygnaly_konca`.
-pub fn sygnaly_konca_plan(wlacz: bool, w_glownym: bool, dostepne: &[(String, Option<i32>)]) -> Vec<i32> {
-    if !wlacz || !w_glownym {
-        return Vec::new();
-    }
-    let mut wynik = Vec::new();
-    for nazwa in ["SIGTERM", "SIGBREAK"] {
-        if let Some((_, Some(numer))) = dostepne.iter().find(|(n, _)| n == nazwa) {
-            wynik.push(*numer);
-        }
-    }
-    wynik
 }
 
 #[cfg(test)]
@@ -5505,7 +4998,7 @@ mod testy {
         ) -> Result<i32, BladAkt> {
             self.strumien_wywolania.push(argv.to_vec());
             if let Some((current, nowa)) = self.przelacz.take() {
-                let mut dane = srodowisko::wczytaj_json(&current);
+                let mut dane = wczytaj_json(&current);
                 if let Value::Object(mapa) = &mut dane {
                     mapa.insert("app".into(), Value::String(tekst_sciezki(&nowa)));
                     mapa.insert(
@@ -5517,7 +5010,7 @@ mod testy {
                         ),
                     );
                 }
-                let tekst = format!("{}\n", json_dumps(&dane, None, false));
+                let tekst = format!("{}\n", dumps(&dane, false, false, None));
                 let _ = fs::write(&current, tekst);
             }
             self.strumien.pop_front().unwrap_or(Ok(0))
@@ -5551,7 +5044,6 @@ mod testy {
         ktory: HashMap<String, Option<String>>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         pliki_odczytane: Vec<PathBuf>,
-        sqlite: VecDeque<Result<Vec<Vec<Value>>, BladSqlite>>,
         api: String,
         kod: String,
         linux: bool,
@@ -5590,7 +5082,6 @@ mod testy {
                 ktory: HashMap::new(),
                 http: VecDeque::new(),
                 pliki_odczytane: Vec::new(),
-                sqlite: VecDeque::new(),
                 api: API.to_owned(),
                 kod: KOD.to_owned(),
                 linux: cfg!(target_os = "linux"),
@@ -5622,10 +5113,6 @@ mod testy {
     }
 
     impl Zaleznosci for TestD {
-        fn jako_dyn(&mut self) -> &mut dyn Zaleznosci {
-            self
-        }
-
         fn teraz(&mut self) -> Result<f64, BladAkt> {
             Ok(self.teraz)
         }
@@ -5655,8 +5142,8 @@ mod testy {
             self.env_podprocesu
                 .as_ref()
                 .and_then(|m| m.get(nazwa))
-                .filter(|v| prawdziwe(v))
-                .map(tekst_wartosci)
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
         }
         fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
             self.pliki_odczytane.push(p.to_path_buf());
@@ -5845,9 +5332,6 @@ mod testy {
         fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool {
             tekst.contains(&tekst_sciezki(katalog))
         }
-        fn sqlite(&mut self, _db: &Path, _sql: &str, _parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite> {
-            self.sqlite.pop_front().unwrap_or_else(|| Ok(Vec::new()))
-        }
         fn api(&mut self) -> Result<String, BladAkt> {
             Ok(self.api.clone())
         }
@@ -6009,8 +5493,66 @@ mod testy {
         app
     }
 
+    fn teraz_epoch() -> f64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64())
+    }
+
     #[test]
-    fn test_wersja_kodu_ref_stan() {
+    fn test_json_stan_panel_i_stany() {
+        let (_k, u) = nowy_uklad();
+        zapisz_stan(
+            &u,
+            &mapa(&[("wynik", json!("ok")), ("liczba", json!(2.0)), ("opis", json!("żółć"))]),
+        );
+        let tekst = fs::read_to_string(u.stan.join(STAN)).unwrap();
+        assert_eq!(
+            tekst,
+            "{\n  \"liczba\": 2.0,\n  \"opis\": \"żółć\",\n  \"wynik\": \"ok\"\n}\n"
+        );
+        zapisz_panel(
+            &u,
+            &mapa(&[
+                ("state", json!("updating")),
+                ("beat", json!(1000.0)),
+                ("opis", json!("żółć\n\"x\"")),
+                ("lista", json!([1, 2.5, 1e16])),
+            ]),
+        );
+        let tekst = fs::read_to_string(plik_panelu(&u)).unwrap();
+        assert_eq!(
+            tekst,
+            "{\"state\": \"updating\", \"beat\": 1000.0, \"opis\": \"żółć\\n\\\"x\\\"\", \
+             \"lista\": [1, 2.5, 1e+16], \"mode\": \"natywny\", \"auto\": false}\n"
+        );
+        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
+        zapisz_panel(&u, &mapa(&[("state", json!("done"))]));
+        assert_eq!(stan_po_sprawdzeniu(&u, false), "done");
+        zapisz_panel(&u, &mapa(&[("state", json!("failed"))]));
+        assert_eq!(stan_po_sprawdzeniu(&u, false), "failed");
+        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
+        zapisz_stan(
+            &u,
+            &mapa(&[("wynik", json!("zaktualizowano")), ("wersja", json!("stara"))]),
+        );
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        uzgodnij_wynik(&mut ctx, &u, "nowa", "stabilna").unwrap();
+        let s = stan(&u);
+        assert_eq!(s["wynik"], json!("aktualne"));
+        assert_eq!(s["wersja"], json!("nowa"));
+        assert_eq!(s["poprzednia"], json!("stara"));
+        assert_eq!(s["cel"], Value::Null);
+        assert_eq!(s["opis"], json!("Działa wersja nowa, najnowsza na stabilna."));
+    }
+
+    #[test]
+    fn test_ref_wersja_kodu_i_klucz() {
         let (_k, u) = nowy_uklad();
         let app = app_z_wersja(&u, "a", &sha('a'));
         let mut d = TestD::nowy();
@@ -6026,75 +5568,41 @@ mod testy {
         assert_eq!(ref_kodu(Some(&app)), Some("claude/epic".to_owned()));
         zapisz(&app.join(PLIK_REFU), "zly ref\n");
         assert_eq!(ref_kodu(Some(&app)), None);
-        assert!(dobry_ref_pub("stabilna"));
-        assert!(dobry_ref_pub("claude/epic"));
-        assert!(!dobry_ref_pub("zly ref"));
-        assert!(klucz_dobry_pub(Some("ghp_1234567890abcdef")).is_some());
-        assert!(klucz_dobry_pub(Some("krotki")).is_none());
-        assert!(klucz_dobry_pub(Some("zle znaki w kluczu")).is_none());
-        assert_eq!(bez_klucza_pub("token abc", Some("abc")), "token <ukryty>");
-        assert_eq!(liczba_pub(&json!("12.5")), 12.5);
-        assert_eq!(liczba_pub(&json!(3)), 3.0);
-        assert_eq!(liczba_pub(&json!(null)), 0.0);
-        assert_eq!(klucz_pracy("karta-1: tytul"), "karta-1");
-    }
-
-    #[test]
-    fn test_stan_zapisz_i_ustal_ref() {
-        let (_k, u) = nowy_uklad();
-        let mut d = TestD::nowy();
-        let pola = mapa(&[("wynik", json!("ok")), ("wersja", json!("abc"))]);
-        zapisz_stan(&u, &pola);
-        assert_eq!(stan(&u)["wynik"], json!("ok"));
-        let pola2 = mapa(&[("cel", json!("def"))]);
-        zapisz_stan(&u, &pola2);
-        assert_eq!(stan(&u)["wynik"], json!("ok"));
-        assert_eq!(stan(&u)["cel"], json!("def"));
         let env = Map::new();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
         assert_eq!(ustal_ref(&mut ctx, &u, &env, None).unwrap(), REF_DOMYSLNY);
         assert_eq!(ustal_ref(&mut ctx, &u, &env, Some("claude/x")).unwrap(), "claude/x");
+        assert_eq!(
+            ustal_ref(&mut ctx, &u, &mapa(&[("JARVO_REF", json!("main"))]), None).unwrap(),
+            "main"
+        );
         let blad = ustal_ref(&mut ctx, &u, &env, Some("zly ref")).unwrap_err();
         assert_eq!(blad.typ(), "BladAktualizacji");
-        let env2 = mapa(&[("JARVO_REF", json!("main"))]);
-        assert_eq!(ustal_ref(&mut ctx, &u, &env2, None).unwrap(), "main");
-        zapamietaj_ref(&mut ctx, &u, "stabilna").unwrap();
-        assert_eq!(stan(&u)["ref_jawny"], json!("stabilna"));
+        zapamietaj_ref(&mut ctx, &u, "v1.2").unwrap();
+        assert_eq!(ustal_ref(&mut ctx, &u, &env, None).unwrap(), "v1.2");
         assert_eq!(stan(&u)["ref_kiedy"], json!(1000.0));
-        assert_eq!(ustal_ref(&mut ctx, &u, &env, None).unwrap(), "stabilna");
-    }
-
-    #[test]
-    fn test_magazyn_klucza_i_github() {
-        let (_k, u) = nowy_uklad();
-        assert_eq!(magazyn_windows(), None);
-        let plik = u.root.join("program-bezpieczen");
-        zapisz(&plik, "x");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&plik, fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        let mut d = TestD::nowy();
-        d.przechwyc_proces
-            .push_back(Ok((0, b"ghp_1234567890abcdef\n".to_vec())));
-        d.ktory.insert("secret-tool".into(), None);
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let argv = vec![tekst_sciezki(&plik), "lookup".to_owned()];
+        let mut magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
         assert_eq!(
-            magazyn_polecenie(&mut ctx, &argv).unwrap(),
-            Some("ghp_1234567890abcdef".to_owned())
+            klucz_github(
+                &mut ctx,
+                &u,
+                &mapa(&[("JARVO_TOKEN", json!("ghp_env1234567890"))]),
+                &mut magazyn
+            )
+            .unwrap(),
+            Some("ghp_env1234567890".to_owned())
         );
         assert_eq!(
-            magazyn_polecenie(&mut ctx, &["/nie/ma/takiego".to_owned()]).unwrap(),
+            klucz_github(&mut ctx, &u, &mapa(&[("JARVO_TOKEN", json!("krotki"))]), &mut magazyn).unwrap(),
+            None
+        );
+        assert_eq!(
+            klucz_github(
+                &mut ctx,
+                &u,
+                &mapa(&[("JARVO_TOKEN", json!("ghp_env1234567890")), (FAKE, json!("/tmp/x"))]),
+                &mut magazyn
+            )
+            .unwrap(),
             None
         );
         let klucz_plik = u.jarvo_dane().join("konfig").join("github-token");
@@ -6104,7 +5612,6 @@ mod testy {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
         }
-        let mut magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
         assert_eq!(
             czytaj_magazyn(&mut ctx, &u).unwrap(),
             Some("ghp_abcdef1234567890".to_owned())
@@ -6115,20 +5622,11 @@ mod testy {
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o644)).unwrap();
         }
         assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), None);
-        let env = mapa(&[("JARVO_TOKEN", json!("ghp_env1234567890"))]);
-        assert_eq!(
-            klucz_github(&mut ctx, &u, &env, &mut magazyn).unwrap(),
-            Some("ghp_env1234567890".to_owned())
-        );
-        let env_fake = mapa(&[
-            ("JARVO_TOKEN", json!("ghp_env1234567890")),
-            (FAKE, json!("/tmp/nieczytane")),
-        ]);
-        assert_eq!(klucz_github(&mut ctx, &u, &env_fake, &mut magazyn).unwrap(), None);
+        assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
     }
 
     #[test]
-    fn test_http_zdalna_wyprzedza_nowe() {
+    fn test_http_wersja_zmiany() {
         let (_k, u) = nowy_uklad();
         let zly = otworz_zadanie("http://example.com/x", None, "*/*", 1.0, API).unwrap_err();
         assert!(zly.tekst().contains("tylko adresy https"));
@@ -6146,7 +5644,7 @@ mod testy {
                 .iter()
                 .any(|(k, v)| k == "X-GitHub-Api-Version" && v == "2022-11-28")
         );
-        let b = blad_http_pub(
+        let b = blad_http(
             &BladHttp::Http {
                 kod: 403,
                 naglowki: vec![("X-RateLimit-Remaining".into(), "0".into())],
@@ -6155,26 +5653,31 @@ mod testy {
             None,
         );
         assert!(b.tekst().contains("limit zapytań"));
-        let b = blad_http_pub(
-            &BladHttp::Http {
-                kod: 401,
-                naglowki: Vec::new(),
-            },
-            "x",
-            None,
+        assert!(
+            blad_http(
+                &BladHttp::Http {
+                    kod: 401,
+                    naglowki: Vec::new()
+                },
+                "x",
+                None
+            )
+            .tekst()
+            .contains("odrzucił klucz")
         );
-        assert!(b.tekst().contains("odrzucił klucz"));
-        let b = blad_http_pub(
-            &BladHttp::Http {
-                kod: 404,
-                naglowki: Vec::new(),
-            },
-            "x",
-            None,
+        assert!(
+            blad_http(
+                &BladHttp::Http {
+                    kod: 404,
+                    naglowki: Vec::new()
+                },
+                "x",
+                None
+            )
+            .tekst()
+            .contains("HTTP 404")
         );
-        assert!(b.tekst().contains("HTTP 404"));
-        let b = blad_http_pub(&BladHttp::Przerwanie, "x", None);
-        assert_eq!(b.typ(), "KeyboardInterrupt");
+        assert_eq!(blad_http(&BladHttp::Przerwanie, "x", None).typ(), "KeyboardInterrupt");
 
         let source = app_z_wersja(&u, "source", &sha('b'));
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
@@ -6187,10 +5690,7 @@ mod testy {
         assert_eq!(zdalna_wersja(&mut ctx, "stabilna", None, &env).unwrap(), sha('b'));
         assert!(!wyprzedza(&mut ctx, Some(&sha('a')), &sha('b'), None, &env).unwrap());
         let (ile, zmiany, pelna) = nowe_zmiany(&mut ctx, Some(&sha('a')), &sha('b'), None, &env).unwrap();
-        assert_eq!(ile, 1);
-        assert_eq!(zmiany.len(), 1);
-        assert!(pelna);
-
+        assert_eq!((ile, zmiany.len(), pelna), (1, 1, true));
         let mut d = TestD::nowy();
         d.http.push_back(Ok(sha('c').into_bytes()));
         let mut pr = || Ok(());
@@ -6198,8 +5698,12 @@ mod testy {
             d: &mut d,
             przerwanie: &mut pr,
         };
-        let puste = Map::new();
-        assert_eq!(zdalna_wersja(&mut ctx, "stabilna", None, &puste).unwrap(), sha('c'));
+        assert_eq!(
+            zdalna_wersja(&mut ctx, "stabilna", None, &Map::new()).unwrap(),
+            sha('c')
+        );
+        assert_eq!(json_z("abc {\"x\": 1}").unwrap()["x"], json!(1));
+        assert_eq!(json_z("brak"), None);
     }
 
     #[test]
@@ -6224,12 +5728,10 @@ mod testy {
         let cel = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
         assert!(cel.join("jarvo").join("start.py").is_file());
         assert!(!cel.join(".git").exists());
-        let logi_przed = logi.borrow().len();
-        let cel2 = pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap();
-        assert_eq!(cel, cel2);
-        assert!(logi.borrow().len() > logi_przed);
-        assert!(logi.borrow().iter().any(|l| l.contains("już jest")));
-
+        assert_eq!(
+            pobierz_kod(&mut ctx, &u, &sha('d'), "stabilna", None, &env, &mut log).unwrap(),
+            cel
+        );
         let puste = u.program.join("puste");
         fs::create_dir_all(&puste).unwrap();
         let env_puste = mapa(&[(FAKE, json!(tekst_sciezki(&puste)))]);
@@ -6260,7 +5762,6 @@ mod testy {
             archivum: true,
             slad: None,
         })));
-        d.rozpakuj.push_back(Ok(()));
         let mut pr = || Ok(());
         let mut logi2 = Vec::new();
         let mut log2 = |t: &str| -> Result<(), BladAkt> {
@@ -6271,229 +5772,60 @@ mod testy {
             d: &mut d,
             przerwanie: &mut pr,
         };
-        let puste_env = Map::new();
-        let cel_arch = pobierz_kod(&mut ctx, &u, &sha('f'), "stabilna", None, &puste_env, &mut log2).unwrap();
+        let cel_arch = pobierz_kod(&mut ctx, &u, &sha('f'), "stabilna", None, &Map::new(), &mut log2).unwrap();
         assert_eq!(cel_arch, u.program.join("app").join(&sha('f')[..12]));
         assert!(logi2.iter().any(|l| l.contains("uszkodzone")));
+
+        let cel_przerwany = u.cache.join("pobrane").join("przerwany.bin");
+        let mut d = TestD::nowy();
+        d.http.push_back(Err(BladHttp::Urwane {
+            nazwa: "IncompleteRead".into(),
+        }));
+        let mut pr = || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
+        let mut log = |_t: &str| Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = pobierz_plik(&mut ctx, "https://example.com/p.bin", &cel_przerwany, None, &mut log);
+        assert!(matches!(wynik, Err(BladAkt::Przerwanie)));
+        assert!(!cel_przerwany.with_file_name("przerwany.bin.czesc").exists());
     }
 
     #[test]
-    fn test_panel_stan_uzgodnij() {
+    fn test_karty_w_toku_sqlite_i_praca() {
         let (_k, u) = nowy_uklad();
-        let app = app_z_wersja(&u, "a", &sha('1'));
-        zapisz(
-            &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"a\"}}\n", tekst_sciezki(&app)),
-        );
-        assert_eq!(stan_panelu(&u), json!({}));
-        zapisz_panel(&u, &mapa(&[("state", json!("updating"))]));
-        assert_eq!(stan_panelu(&u)["state"], json!("updating"));
-        assert_eq!(stan_panelu(&u)["mode"], json!("natywny"));
-        assert_eq!(stan_panelu(&u)["auto"], json!(false));
-        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
-        zapisz_panel(&u, &mapa(&[("state", json!("done"))]));
-        assert_eq!(stan_po_sprawdzeniu(&u, false), "done");
-        zapisz_panel(&u, &mapa(&[("state", json!("failed"))]));
-        assert_eq!(stan_po_sprawdzeniu(&u, false), "failed");
-        assert_eq!(stan_po_sprawdzeniu(&u, true), "idle");
-        zapisz_stan(&u, &mapa(&[("wynik", json!("aktualne")), ("wersja", json!("x"))]));
-        let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        uzgodnij_wynik(&mut ctx, &u, &sha('1')[..12], "stabilna").unwrap();
-        assert_eq!(stan(&u)["wynik"], json!("aktualne"));
-        assert_eq!(stan(&u)["wersja"], json!(&sha('1')[..12]));
-    }
-
-    #[test]
-    fn test_sprzatanie_i_wersje() {
-        let (_k, u) = nowy_uklad();
-        let stara = app_z_wersja(&u, "stara", &sha('2'));
-        let nowa = app_z_wersja(&u, "nowa", &sha('3'));
-        zapisz(
-            &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&nowa)),
-        );
-        let zostaja = sciezki_w(&srodowisko::biezace(&u));
-        assert!(w_uzyciu(&nowa, &zostaja));
-        assert!(!w_uzyciu(&stara, &zostaja));
-        assert!(do_sprzatniecia(&u).iter().any(|p| p == &stara));
-        assert!(!do_sprzatniecia(&u).iter().any(|p| p == &nowa));
-        assert_eq!(katalogi_w(&u.program.join("app")).len(), 2);
-        let plik = nowa.join("jarvo").join("start.py");
-        let proces = Proces {
-            pid: 7,
-            rodzic: 1,
-            program: tekst_sciezki(&plik),
-            polecenie: String::new(),
-            start: None,
-        };
-        let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let pomin = HashSet::new();
-        assert_eq!(
-            przez_stala(&mut ctx, &plik, std::slice::from_ref(&proces), &pomin)
-                .unwrap()
-                .len(),
-            1
-        );
-        assert!(
-            przez_stala(&mut ctx, &plik, &[proces], &HashSet::from([7]))
-                .unwrap()
-                .is_empty()
-        );
-
-        let node = u.program.join("node-floty");
-        let n1 = node.join("0123456789ab");
-        let n2 = node.join("abcdef012345");
-        fs::create_dir_all(&n1).unwrap();
-        fs::create_dir_all(&n2).unwrap();
-        let l1 = n1.join(".jarvo-lock");
-        let l2 = n2.join(".jarvo-lock");
-        zapisz(&l1, "1");
-        zapisz(&l2, "2");
-        let stary_czas = UNIX_EPOCH + Duration::from_secs(100);
-        let nowy_czas = UNIX_EPOCH + Duration::from_secs(200);
-        let _ = File::open(&l1)
-            .unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(stary_czas));
-        let _ = File::open(&l2)
-            .unwrap()
-            .set_times(std::fs::FileTimes::new().set_modified(nowy_czas));
-        let resztka = node.join("stara.new");
-        fs::create_dir_all(&resztka).unwrap();
-        let stare = stare_node_floty(&u, &HashSet::new());
-        assert!(stare.contains(&resztka));
-        assert!(stare.contains(&n1));
-        assert!(!stare.contains(&n2));
-
-        let lock = nowa.join("vendor").join("natywne.lock.json");
-        let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        zapisz(&lock, &format!("{{\"x\": {{\"sha256\": \"{h}\"}}}}"));
-        let pobrane = u.cache.join("pobrane");
-        let znany = pobrane.join(format!("{}-narzedzie.zip", &h[..16]));
-        let nieznany = pobrane.join("ffffffffffffffff-inne.zip");
-        let arch = pobrane.join(format!("jarvo-{}.tar.gz", &h[..40]));
-        let czesc = pobrane.join("x.czesc");
-        for p in [&znany, &nieznany, &arch, &czesc] {
-            zapisz(p, "x");
-        }
-        let stare_arch = stare_archiwa(&u, &nowa);
-        assert!(!stare_arch.contains(&znany));
-        assert!(stare_arch.contains(&nieznany));
-        assert!(stare_arch.contains(&arch));
-        assert!(stare_arch.contains(&czesc));
-
-        let bin = u.program.join("bin-test");
-        zapisz(&bin.join("narzedzie.exe"), "x");
-        zapisz(
-            &u.stan.join("narzedzia.json"),
-            &format!("{{\"x\": {{\"bin\": [\"{}\"]}}}}", tekst_sciezki(&bin)),
-        );
-        let prog = programy_wersji(&u);
-        assert!(prog.contains("python.exe"));
-        assert!(prog.contains("narzedzie.exe"));
-        let mut z = TestZ::nowe();
-        assert!(niewidoczne(&u, &[], &mut z).unwrap().is_empty());
-        assert!(!wolno_czytac(Path::new(".env")));
-        assert!(!wolno_czytac(Path::new("auth.json")));
-        assert!(!wolno_czytac(Path::new("moj-token.txt")));
-        assert!(wolno_czytac(Path::new("konfig.json")));
-
-        let logi = Rc::new(RefCell::new(Vec::new()));
-        let logi2 = Rc::clone(&logi);
-        let mut log = move |t: &str| -> Result<(), BladAkt> {
-            logi2.borrow_mut().push(t.to_owned());
-            Ok(())
-        };
-        let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let mut z = TestZ::nowe();
-        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&nowa), None).unwrap();
-        let usuniete = wynik["usuniete"].as_array().unwrap();
-        assert!(usuniete.iter().any(|x| tekst_wartosci(x).contains("stara")));
-        assert!(
-            usuniete
-                .iter()
-                .any(|x| tekst_wartosci(x).contains("nieznany") || tekst_wartosci(x).contains("ffffffffffffffff"))
-        );
-        assert!(
-            logi.borrow()
-                .iter()
-                .any(|l| l.contains("sprzątanie") || l.contains("usunięto") || !l.is_empty())
-        );
-    }
-
-    #[test]
-    fn test_odwolania_i_rada() {
-        let (_k, u) = nowy_uklad();
-        let konfig = u.jarvo_dane().join("konfig");
-        let stara = u.program.join("app").join("stara-wersja");
-        zapisz(
-            &konfig.join("settings.json"),
-            &format!("{{\"sciezka\": \"{}\"}}\n", tekst_sciezki(&stara)),
-        );
-        let dom = u.root.join("dom");
-        let skrypt = dom.join(".local").join("bin").join("jarvo");
-        zapisz(&skrypt, &format!("#!/bin/sh\n{}\n", tekst_sciezki(&stara)));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let miejsca = miejsca_odwolan(&u, &dom);
-        assert!(miejsca.iter().any(|(p, _)| p == &skrypt));
-        let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut z = TestZ::nowe();
-        z.wykonaj = (0, format!("* * * * * {}\n", tekst_sciezki(&stara)));
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let linie = odwolania(&mut ctx, &u, &mut z, Some(&dom)).unwrap();
-        assert!(
-            linie
-                .iter()
-                .any(|(zrodlo, _, l)| zrodlo == "crontab" && l.contains("stara-wersja"))
-        );
-        let odw = odwolanie_do(&mut ctx, &stara, &linie).unwrap().unwrap();
-        assert!(odw.2.contains("stara-wersja"));
-        let rada = rada_odwolania(&mut ctx, &u, &stara).unwrap();
-        assert!(rada.contains("current.json") || rada.contains("stałą"));
-        let venv = u.program.join("venvs").join(format!("foo-{}", &sha('a')[..12]));
-        let mut d = TestD::nowy();
-        d.venvy_zmienne.insert("foo".into(), "JARVO_VENV_FOO".into());
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let rada2 = rada_odwolania(&mut ctx, &u, &venv).unwrap();
-        assert!(rada2.contains("$JARVO_VENV_FOO"));
-    }
-
-    #[test]
-    fn test_karty_praca_podagenci_opcje() {
-        let (_k, u) = nowy_uklad();
+        let teraz = teraz_epoch();
         let db1 = u.dane.join("kanban.db");
+        {
+            let c = Connection::open(&db1).unwrap();
+            c.execute(
+                "CREATE TABLE tasks (id TEXT, assignee TEXT, title TEXT, status TEXT)",
+                [],
+            )
+            .unwrap();
+            c.execute("INSERT INTO tasks VALUES ('t1', 'jarvo', 'tytul', 'running')", [])
+                .unwrap();
+        }
         let db2 = u.jarvo_dane().join("state").join("rozmowy.db");
-        zapisz(&db1, "x");
-        zapisz(&db2, "x");
+        {
+            fs::create_dir_all(db2.parent().unwrap()).unwrap();
+            let c = Connection::open(&db2).unwrap();
+            c.execute(
+                "CREATE TABLE przebiegi (id TEXT, agent TEXT, zaplecze TEXT, stan TEXT, \
+                 utworzony_at REAL, ostatnie_zdarzenie_at REAL)",
+                [],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO przebiegi VALUES ('p_1', 'jarvo', 'hermes', 'pracuje', ?, ?)",
+                rusqlite::params![teraz - 60.0, teraz - 5.0],
+            )
+            .unwrap();
+        }
         zapisz(
             &u.jarvo_dane().join("state").join("praca.json"),
-            "{\"at\": 990, \"opis\": [\"zadanie\", \"s:ukryte\"]}\n",
+            &format!("{{\"at\": {}, \"opis\": [\"zadanie\", \"s:ukryte\"]}}\n", teraz - 10.0),
         );
         let manifest = u
             .dane
@@ -6504,55 +5836,156 @@ mod testy {
             .join("live")
             .join("d1")
             .join("manifest.json");
+        let gateway = u.dane.join("gateway.pid");
+        zapisz(&gateway, "1\n");
+        let _ = fs::File::open(&gateway)
+            .and_then(|f| f.set_times(fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(600))));
         zapisz(&manifest, "{\"tasks\": [{\"status\": \"running\", \"index\": 0}]}\n");
         zapisz(&manifest.parent().unwrap().join("task-0.log"), "praca w toku\n");
         let mut d = TestD::nowy();
-        d.sqlite
-            .push_back(Ok(vec![vec![json!("t1"), json!("jarvo"), json!("tytul")]]));
-        d.sqlite.push_back(Ok(Vec::new()));
+        d.teraz = teraz;
         let mut pr = || Ok(());
         let mut ctx = Kontekst {
             d: &mut d,
             przerwanie: &mut pr,
         };
         let karty = karty_w_toku(&mut ctx, &u).unwrap();
-        assert!(karty.iter().any(|k| k == "t1 jarvo: tytul"));
-        assert!(karty.iter().any(|k| k.contains("praca zadanie")));
+        assert!(karty.iter().any(|k| k == "t1 jarvo: tytul"), "{karty:?}");
+        assert!(
+            karty.iter().any(|k| k == "p_1 jarvo: tura rozmowy w panelu"),
+            "{karty:?}"
+        );
+        assert!(karty.iter().any(|k| k.contains("praca zadanie")), "{karty:?}");
         assert!(!karty.iter().any(|k| k.contains("s:ukryte")));
         assert!(
             karty
                 .iter()
-                .any(|k| k.contains("d1 jarvo: podagenci w tle (1 pracuje)"))
+                .any(|k| k.contains("d1 jarvo: podagenci w tle (1 pracuje)")),
+            "{karty:?}"
         );
-        let praca = praca_poza_panelem(&mut ctx, &u).unwrap();
-        assert_eq!(praca, vec!["praca zadanie".to_owned()]);
-        let pod = podagenci_w_toku(&mut ctx, &u).unwrap();
-        assert_eq!(pod.len(), 1);
 
+        let zly = u.dane.join("zla.db");
+        zapisz(&zly, "urwany zapis");
         let mut d = TestD::nowy();
-        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
-        d.stan_serwisu = Some(json!({"active": true}));
         let mut pr = || Ok(());
-        let mut ot = TestO::nowe();
         let mut ctx = Kontekst {
             d: &mut d,
             przerwanie: &mut pr,
         };
-        let (opcje, dzialal) = opcje_instalacji(&mut ctx, &u, &mut ot).unwrap();
-        assert!(dzialal);
-        assert!(!opcje.contains(&"--bez-autostartu".to_owned()));
-        assert!(!opcje.contains(&"--bez-startu".to_owned()));
-        let rada = instalator_rada(&mut ctx).unwrap();
-        assert_eq!(rada, "zainstaluj Jarva");
+        let _ = fs::remove_file(&u.dane.join("kanban.db"));
+        let _ = fs::remove_file(&u.jarvo_dane().join("state").join("praca.json"));
+        let _ = fs::remove_dir_all(u.dane.join("profiles"));
+        fs::copy(&zly, u.dane.join("kanban.db")).unwrap();
+        let blad = karty_w_toku(&mut ctx, &u).unwrap_err();
+        assert!(
+            blad.tekst().contains("Nie można sprawdzić pracy agentów: kanban.db"),
+            "{}",
+            blad.tekst()
+        );
     }
 
     #[test]
-    fn test_aktualizuj_i_pomocnik() {
+    fn test_sprzatanie_i_bezpieczenstwo() {
+        let (_k, u) = nowy_uklad();
+        let stara = app_z_wersja(&u, "stara", &sha('2'));
+        let nowa = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(
+            &u.program.join("current.json"),
+            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&nowa)),
+        );
+        let proces = Proces {
+            pid: 7,
+            rodzic: 1,
+            program: tekst_sciezki(&stara.join("jarvo").join("start.py")),
+            polecenie: String::new(),
+            start: None,
+        };
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+        let mut z = TestZ::nowe();
+        z.procesy = vec![proces];
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&nowa), None).unwrap();
+        assert!(stara.is_dir());
+        assert!(wynik["w_uzyciu"][0]["procesy"][0].as_str().unwrap().contains("PID 7"));
+
+        let konfig = u.jarvo_dane().join("konfig");
+        zapisz(&konfig.join(".env"), &format!("X={}\n", tekst_sciezki(&stara)));
+        zapisz(
+            &konfig.join("api-key.yaml"),
+            &format!("klucz: {}\n", tekst_sciezki(&stara)),
+        );
+        zapisz(
+            &konfig.join("sesje.json"),
+            &format!("{{\"sciezka\": \"{}\"}}\n", tekst_sciezki(&stara)),
+        );
+        let dom = u.root.join("dom");
+        fs::create_dir_all(&dom).unwrap();
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), BladAkt> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let mut z = TestZ::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&nowa), Some(&dom)).unwrap();
+        assert!(stara.is_dir(), "odwołanie w konfigu chroni wersję");
+        assert!(
+            d.pliki_odczytane.iter().any(|p| p.ends_with("sesje.json")),
+            "skaner czyta konfig"
+        );
+        assert!(
+            !d.pliki_odczytane.iter().any(|p| p.ends_with(".env")),
+            "skaner nie otwiera .env"
+        );
+        assert!(
+            !d.pliki_odczytane.iter().any(|p| p.ends_with("api-key.yaml")),
+            "skaner nie otwiera pliku o nazwie sekretu"
+        );
+        assert!(
+            wynik["w_uzyciu"][0]["odwolanie"]
+                .as_str()
+                .unwrap()
+                .contains("sesje.json")
+        );
+        assert!(logi.iter().any(|l| l.contains("stałą ścieżkę")));
+        assert!(!wolno_czytac(Path::new(".env")));
+        assert!(!wolno_czytac(Path::new("moj-token.txt")));
+        assert!(wolno_czytac(Path::new("konfig.json")));
+
+        let plik = u.root.join("plik.txt");
+        zapisz(&plik, "pierwsza\n\ndruga\r\n");
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        assert_eq!(
+            linie_pliku(&mut ctx, &plik, false).unwrap(),
+            vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
+        );
+    }
+
+    #[test]
+    fn test_aktualizacja_pelna_i_panel() {
         let (_k, u) = nowy_uklad();
         let stara = app_z_wersja(&u, "stara", &sha('4'));
         zapisz(
             &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+            &format!(
+                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
+                tekst_sciezki(&stara)
+            ),
         );
         let source = app_z_wersja(&u, "zrodlo", &sha('5'));
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
@@ -6560,7 +5993,6 @@ mod testy {
         d.ten_sam = true;
         d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
         d.stan_serwisu = Some(json!({"active": true}));
-        d.teraz = 1000.0;
         let mut ot = TestO::nowe();
         ot.env = env.clone();
         let mut z = TestZ::nowe();
@@ -6594,255 +6026,86 @@ mod testy {
         assert_eq!(raport["wynik"], json!("zaktualizowano"));
         assert_eq!(raport["wersja_po"], json!(&sha('5')[..12]));
         assert!(nowa.join("jarvo").join("start.py").is_file());
-        assert!(!logi.borrow().is_empty());
+        assert_eq!(stan_panelu(&u)["state"], json!("done"));
+        let log = logi.borrow().join("\n");
+        assert!(log.contains("[Instalator wersji"));
+        assert!(log.contains("[Diagnoza nowej wersji]"));
+        assert!(log.contains("Gotowe: Jarvo"));
+        let s = stan(&u);
+        assert_eq!(s["wynik"], json!("zaktualizowano"));
+        assert_eq!(s["wersja"], json!(&sha('5')[..12]));
+        assert_eq!(s["poprzednia"], json!(&sha('4')[..12]));
 
         let (_k2, u2) = nowy_uklad();
-        let stara2 = app_z_wersja(&u2, "stara", &sha('6'));
+        let nowa2 = app_z_wersja(&u2, "nowa", &sha('6'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara2)),
+            &format!(
+                "{{\"app\": \"{}\", \"wersja\": \"{}\"}}\n",
+                tekst_sciezki(&nowa2),
+                &sha('6')[..12]
+            ),
         );
-        let source2 = app_z_wersja(&u2, "zrodlo", &sha('7'));
-        let mut d = TestD::nowy();
-        d.teraz = 1000.0;
-        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
-        d.stan_serwisu = Some(json!({"active": true}));
-        let mut ot = TestO::nowe();
-        ot.env = mapa(&[(FAKE, json!(tekst_sciezki(&source2)))]);
-        let prosba = u2.jarvo_dane().join("state").join("update-request");
-        zapisz(&prosba, "check\n");
-        let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), BladAkt> {
-            logi.push(t.to_owned());
-            Ok(())
-        };
-        let mut magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let kod = pomocnik(&mut ctx, &u2, &mut ot, true, &mut log, &mut magazyn).unwrap();
-        assert_eq!(kod, 0);
-        assert!(!prosba.exists());
-        let panel = stan_panelu(&u2);
-        assert_eq!(panel["behind"], json!(1));
-        assert_eq!(panel["latest"], json!(&sha('7')[..7]));
-        assert!(logi.iter().any(|l| l.contains("sprawdzenie:")));
-        let za = pierwsze_sprawdzenie(&mut ctx, &u2, 3600.0, Some(1000.0)).unwrap();
-        assert!(za > 0.0);
-        assert!(!trwa(&mut ctx, &u2).unwrap());
-        assert_eq!(wez_prosbe(&u2), None);
-        assert!(!przerwana_aktualizacja(&mut ctx, &u2, Some(1000.0)).unwrap());
-    }
-
-    #[test]
-    fn test_argv_zlec_przerwana_i_bezpiecznie() {
-        let (_k, u) = nowy_uklad();
-        let mut d = TestD::nowy();
-        d.w_jednostce = true;
-        d.ktory
-            .insert("systemd-run".into(), Some("/usr/bin/systemd-run".into()));
-        d.polecenie_prefix = vec!["/usr/bin/python3".into(), "start.py".into()];
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        let env = Map::new();
-        let argv = argv_aktualizacji(&mut ctx, &u, &env).unwrap();
-        assert_eq!(argv[0], "/usr/bin/systemd-run");
-        assert!(argv.iter().any(|x| x == "update"));
-        let argv2 = argv_w_tle(&mut ctx, &u, &env, &["--raz".to_owned()]).unwrap();
-        assert!(argv2.iter().any(|x| x == "--raz"));
-        assert!(w_jednostce_jarva(Some(
-            "/user.slice/user@1000.service/app.slice/jarvo.service"
-        )));
-        assert!(w_jednostce_jarva(Some(
-            "/user.slice/user@1000.service/app.slice/jarvo-0123abcd.service"
-        )));
-        assert!(!w_jednostce_jarva(Some(
-            "/user.slice/user@1000.service/app.slice/inny.service"
-        )));
-        assert_eq!(
-            sygnaly_konca_plan(true, true, &[("SIGTERM".into(), Some(15)), ("SIGBREAK".into(), None)]),
-            vec![15]
+        zapisz_panel(
+            &u2,
+            &mapa(&[("state", json!("failed")), ("error", json!("stary błąd"))]),
         );
-        assert!(sygnaly_konca_plan(false, true, &[("SIGTERM".into(), Some(15))]).is_empty());
-
-        let mut ot = TestO::nowe();
-        ot.pid = Some(777);
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
+        zapisz(
+            &u2.stan.join(STAN),
+            &format!(
+                "{{\"wynik\": \"blad\", \"wersja\": \"{}\", \"opis\": \"stara\"}}\n",
+                &sha('4')[..12]
+            ),
+        );
+        let source2 = app_z_wersja(&u2, "zrodlo", &sha('6'));
+        let mut ot2 = {
+            let mut o = TestO::nowe();
+            o.env = mapa(&[(FAKE, json!(tekst_sciezki(&source2)))]);
+            o
         };
-        let pid = zlec_aktualizacje(&mut ctx, &u, &mut ot).unwrap();
-        assert_eq!(pid, Some(777));
-        assert_eq!(stan_panelu(&u)["state"], json!("updating"));
-        zapisz_panel(&u, &mapa(&[("state", json!("updating")), ("started_at", json!(100.0))]));
-        assert!(przerwana_aktualizacja(&mut ctx, &u, Some(300.0)).unwrap());
-        assert_eq!(stan_panelu(&u)["state"], json!("failed"));
-        assert!(!przerwana_aktualizacja(&mut ctx, &u, Some(301.0)).unwrap());
-
         let mut d2 = TestD::nowy();
-        let mut ot = TestO::nowe();
-        let opcje = OpcjePrzebiegu {
-            ref_jawny: None,
-            tylko_sprawdz: false,
-            mimo_kart: true,
-            po_kartach: false,
-        };
-        let mut p = przebieg_nowy(&mut d2, u.clone(), Box::new(|_t: &str| Ok(())), None, opcje).unwrap();
         let mut pr2 = || Ok(());
         let mut ctx2 = Kontekst {
             d: &mut d2,
             przerwanie: &mut pr2,
         };
-        let mut zz = TestZ::nowe();
-        zz.przechwyc.push_back(Ok((0, "{\"wyniki\": []}".to_owned())));
-        let kod = bezpiecznie(&mut p, &mut ctx2, &mut ot, &mut zz).unwrap();
-        assert_eq!(kod, 1);
-    }
+        let mut mag = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let panel = sprawdz_dla_panelu(&mut ctx2, &u2, &mut ot2, &mut mag).unwrap();
+        assert_eq!(panel["state"], json!("idle"));
+        assert_eq!(panel["behind"], json!(0));
+        assert_eq!(panel["error"], Value::Null);
+        let s2 = stan(&u2);
+        assert_eq!(s2["wynik"], json!("aktualne"));
+        assert_eq!(s2["wersja"], json!(&sha('6')[..12]));
+        assert_eq!(s2["poprzednia"], json!(&sha('4')[..12]));
 
-    #[test]
-    fn test_bezpieczenstwo_pomocnicze() {
-        let (_k, u) = nowy_uklad();
-        let mut d = TestD::nowy();
-        let mut p = przebieg_nowy(
-            &mut d,
-            u.clone(),
-            Box::new(|_t: &str| Ok(())),
-            None,
-            OpcjePrzebiegu {
-                ref_jawny: None,
-                tylko_sprawdz: false,
-                mimo_kart: true,
-                po_kartach: false,
-            },
-        )
-        .unwrap();
-        assert_eq!(json_z("abc {\"x\": 1}").unwrap()["x"], json!(1));
-        assert_eq!(json_z("brak"), None);
-        assert_eq!(opis_liczby_zmian(1, true), "1 nowa zmiana");
-        assert_eq!(opis_liczby_zmian(2, true), "2 nowe zmiany");
-        assert_eq!(opis_liczby_zmian(5, false), "co najmniej 5 nowych zmian");
-        assert_eq!(opis_liczby_zmian(12, true), "12 nowych zmian");
-        let przed = json!({"wyniki": [{"nazwa": "a", "stan": "ok"}, {"nazwa": "b", "stan": "blad"}]});
-        let po = json!({"wyniki": [{"nazwa": "a", "stan": "blad"}, {"nazwa": "c", "stan": "blad"}]});
-        let (reg, nowe) = regresje(Some(&przed), Some(&po));
-        assert_eq!(reg, vec!["a"]);
-        assert_eq!(nowe, vec!["c"]);
-        let mut wywolane = 0;
-        let mut pisze = |_t: &str| -> Result<(), BladAkt> {
-            Err(BladAkt::Wywolanie(Wywolanie {
-                typ: "OSError".into(),
-                tekst: "zamkniety".into(),
-                pobierania: false,
-                oserror: true,
-                archivum: false,
-                slad: None,
-            }))
+        let (_k3, u3) = nowy_uklad();
+        let stara3 = app_z_wersja(&u3, "stara", &sha('7'));
+        zapisz(
+            &u3.program.join("current.json"),
+            &format!(
+                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
+                tekst_sciezki(&stara3)
+            ),
+        );
+        zapisz_panel(&u3, &mapa(&[("state", json!("failed"))]));
+        let source3 = app_z_wersja(&u3, "zrodlo", &sha('8'));
+        let mut ot3 = TestO::nowe();
+        ot3.env = mapa(&[(FAKE, json!(tekst_sciezki(&source3)))]);
+        let mut d3 = TestD::nowy();
+        let mut pr3 = || Ok(());
+        let mut ctx3 = Kontekst {
+            d: &mut d3,
+            przerwanie: &mut pr3,
         };
-        let mut devnull = || wywolane += 1;
-        pisz_bezpiecznie("x", &mut pisze, &mut devnull).unwrap();
-        assert_eq!(wywolane, 1);
-        let mut z2 = TestZ::nowe();
-        let _ = (&mut p, &mut z2);
-        let mut p2 = przebieg_nowy(
-            &mut d,
-            u.clone(),
-            Box::new(|_t: &str| Ok(())),
-            None,
-            OpcjePrzebiegu::default(),
-        )
-        .unwrap();
-        let _ = (&mut p2, &mut z2);
-        assert!(p2.wynik.contains_key("root"));
+        let mut mag3 = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let panel3 = sprawdz_dla_panelu(&mut ctx3, &u3, &mut ot3, &mut mag3).unwrap();
+        assert_eq!(panel3["state"], json!("failed"));
+        assert_eq!(panel3["behind"], json!(1));
     }
 
     #[test]
-    fn test_linie_pliku() {
-        let (_k, u) = nowy_uklad();
-        let plik = u.root.join("plik.txt");
-        zapisz(&plik, "pierwsza\n\ndruga\r\n");
-        let mut d = TestD::nowy();
-        let mut pr = || Ok(());
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut pr,
-        };
-        assert_eq!(
-            linie_pliku(&mut ctx, &plik, false).unwrap(),
-            vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
-        );
-        let zly = u.root.join("zly.bin");
-        zapisz(&zly, "abc\0def");
-        assert!(linie_pliku(&mut ctx, &zly, false).unwrap().is_empty());
-        let ukryty = u.root.join(".env");
-        zapisz(&ukryty, "SECRET=1\n");
-        assert!(linie_pliku(&mut ctx, &ukryty, false).unwrap().is_empty());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::symlink;
-            let link = u.root.join("link.txt");
-            symlink(&plik, &link).unwrap();
-            assert_eq!(linie_pliku(&mut ctx, &link, false).unwrap(), vec![tekst_sciezki(&plik)]);
-            use std::os::unix::fs::PermissionsExt;
-            let prywatny = u.root.join("prywatny.txt");
-            zapisz(&prywatny, "sekret\n");
-            fs::set_permissions(&prywatny, fs::Permissions::from_mode(0o600)).unwrap();
-            assert!(linie_pliku(&mut ctx, &prywatny, true).unwrap().is_empty());
-            assert_eq!(
-                linie_pliku(&mut ctx, &prywatny, false).unwrap(),
-                vec!["sekret".to_owned()]
-            );
-        }
-    }
-
-    #[test]
-    fn test_plik_panelu_i_json() {
-        let (_k, u) = nowy_uklad();
-        assert_eq!(plik_panelu(&u), u.jarvo_dane().join("state").join("update.json"));
-        zapisz_panel(
-            &u,
-            &mapa(&[
-                ("state", json!("updating")),
-                ("beat", json!(1000.0)),
-                ("opis", json!("żółć\n\"x\"")),
-                ("lista", json!([1, 2.5, 1e16])),
-            ]),
-        );
-        let tekst = fs::read_to_string(plik_panelu(&u)).unwrap();
-        assert_eq!(
-            tekst,
-            "{\"state\": \"updating\", \"beat\": 1000.0, \"opis\": \"żółć\\n\\\"x\\\"\", \
-             \"lista\": [1, 2.5, 1e+16], \"mode\": \"natywny\", \"auto\": false}\n"
-        );
-        zapisz_panel(&u, &mapa(&[("error", json!(null)), ("state", json!("done"))]));
-        let tekst = fs::read_to_string(plik_panelu(&u)).unwrap();
-        assert!(tekst.starts_with("{\"state\": \"done\", \"beat\": 1000.0, "));
-        assert!(tekst.ends_with("\"mode\": \"natywny\", \"auto\": false, \"error\": null}\n"));
-        assert!(tekst.contains("\"mode\": \"natywny\""));
-        assert_eq!(stan_panelu(&u)["state"], json!("done"));
-    }
-
-    #[test]
-    fn test_zapisz_stan_json_posortowany() {
-        let (_k, u) = nowy_uklad();
-        zapisz_stan(
-            &u,
-            &mapa(&[("wynik", json!("ok")), ("liczba", json!(2.0)), ("opis", json!("żółć"))]),
-        );
-        let tekst = fs::read_to_string(u.stan.join(STAN)).unwrap();
-        assert_eq!(
-            tekst,
-            "{\n  \"liczba\": 2.0,\n  \"opis\": \"żółć\",\n  \"wynik\": \"ok\"\n}\n"
-        );
-    }
-
-    #[test]
-    fn test_slad_pelny_traceback() {
+    fn test_przerwanie_i_slad() {
         let (_k, u) = nowy_uklad();
         let mut d = TestD::nowy();
         let p = przebieg_nowy(
@@ -6867,57 +6130,97 @@ mod testy {
         przebieg_slad(&p, Some(&e));
         let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
         assert!(tekst.contains("Traceback (most recent call last):"));
-        assert!(tekst.contains("File \"x.py\", line 1, in <module>"));
         assert!(tekst.contains("ValueError: zly <ukryty>"));
         assert!(!tekst.contains("sekret123"));
-        przebieg_slad_tekst(&p, "Traceback (most recent call last):\nKeyError: x\n");
+        przebieg_slad(&p, Some(&BladAkt::akt("zly blad")));
         let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();
-        assert!(tekst.ends_with("Traceback (most recent call last):\nKeyError: x\n"));
-    }
+        assert!(tekst.contains("BladAktualizacji: zly blad"));
 
-    #[test]
-    fn test_strftime_lokalny_i_tekst_sciezki() {
-        let f = strftime_lokalny("%Y-%m-%d %H:%M:%S");
-        assert_eq!(f.len(), 19);
-        assert_eq!(f.chars().nth(4), Some('-'));
-        assert_eq!(f.chars().nth(7), Some('-'));
-        assert_eq!(tekst_sciezki_pub(Path::new("abc")), "abc");
-    }
-
-    #[test]
-    fn test_usun_prosbe_i_podlog_przebiegu() {
-        let (_k, u) = nowy_uklad();
-        let p = u.jarvo_dane().join("state").join("update-request");
-        zapisz(&p, "check\n");
-        assert_eq!(wez_prosbe(&u), Some("check".to_owned()));
-        usun_prosbe(&u);
-        assert_eq!(wez_prosbe(&u), None);
-        let mut d = TestD::nowy();
-        let pp = przebieg_nowy(
-            &mut d,
-            u.clone(),
-            Box::new(|_t: &str| Ok(())),
-            None,
-            OpcjePrzebiegu::default(),
-        )
-        .unwrap();
-        podlog_przebiegu(&pp.wspolne, "x").unwrap();
-        assert_eq!(przebieg_ogon(&pp), vec!["    x".to_owned()]);
-    }
-
-    #[test]
-    fn test_zapamietaj_ref_i_przygotuj_uklad() {
-        let (_k, u) = nowy_uklad();
-        let mut d = TestD::nowy();
+        let (_k2, u2) = nowy_uklad();
+        let stara = app_z_wersja(&u2, "stara", &sha('9'));
+        zapisz(
+            &u2.program.join("current.json"),
+            &format!(
+                "{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n",
+                tekst_sciezki(&stara)
+            ),
+        );
+        let source = app_z_wersja(&u2, "zrodlo", &sha('a'));
+        let mut d2 = TestD::nowy();
+        d2.ten_sam = true;
+        d2.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
+        d2.stan_serwisu = Some(json!({"active": true}));
+        let mut ot = TestO::nowe();
+        ot.env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
+        let mut z = TestZ::nowe();
+        z.przechwyc.push_back(Ok((
+            0,
+            json!({"wyniki": [{"nazwa": "python", "stan": "ok"}]}).to_string(),
+        )));
+        z.strumien.push_back(Err(BladAkt::Przerwanie));
         let mut pr = || Ok(());
         let mut ctx = Kontekst {
-            d: &mut d,
+            d: &mut d2,
             przerwanie: &mut pr,
         };
-        zapamietaj_ref(&mut ctx, &u, "main").unwrap();
-        assert_eq!(stan(&u)["ref_jawny"], json!("main"));
-        let mut ot = TestO::nowe();
-        let gotowy = przygotuj_uklad(&mut ctx, &u, &mut ot).unwrap();
-        assert_eq!(gotowy.root, u.root);
+        let opcje = OpcjeAktualizacji {
+            r#ref: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let magazyn = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let mag_box: MagazynBox = Box::new(move |u| magazyn(u));
+        let wynik = aktualizuj(
+            &mut ctx,
+            &u2,
+            &mut ot,
+            &mut z,
+            &opcje,
+            Box::new(|_t: &str| Ok(())),
+            Some(mag_box),
+        );
+        assert!(matches!(wynik, Err(BladAkt::Przerwanie)));
+        assert_eq!(stan_panelu(&u2)["state"], json!("failed"));
+        assert_eq!(stan_panelu(&u2)["error"], json!("aktualizację przerwano (Ctrl+C)"));
+
+        let (_k3, u3) = nowy_uklad();
+        let stara3 = app_z_wersja(&u3, "stara", &sha('b'));
+        zapisz(
+            &u3.program.join("current.json"),
+            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&stara3)),
+        );
+        let source3 = app_z_wersja(&u3, "zrodlo", &sha('c'));
+        let _blokada = Zamek::new(&zamek_sciezka(&u3), false).zajmij(&mut || Ok(())).unwrap();
+        let mut d3 = TestD::nowy();
+        d3.ten_sam = true;
+        let mut ot3 = TestO::nowe();
+        ot3.env = mapa(&[(FAKE, json!(tekst_sciezki(&source3)))]);
+        let mut z3 = TestZ::nowe();
+        let mut pr3 = || Ok(());
+        let mut ctx3 = Kontekst {
+            d: &mut d3,
+            przerwanie: &mut pr3,
+        };
+        let opcje3 = OpcjeAktualizacji {
+            r#ref: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let magazyn3 = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let mag_box3: MagazynBox = Box::new(move |u| magazyn3(u));
+        let (kod, raport) = aktualizuj(
+            &mut ctx3,
+            &u3,
+            &mut ot3,
+            &mut z3,
+            &opcje3,
+            Box::new(|_t: &str| Ok(())),
+            Some(mag_box3),
+        )
+        .unwrap();
+        assert_eq!(kod, 1);
+        assert_eq!(raport["wynik"], json!("trwa"));
     }
 }
