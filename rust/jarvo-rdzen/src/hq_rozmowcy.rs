@@ -1126,7 +1126,8 @@ impl<O: Clone> Serwis<O> {
         Ok(dodane)
     }
 
-    fn stan_hermes<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O) -> Result<O, C::Blad> {
+    /// Stan rozmówcy Hermesa na podstawie przebiegów wątku i dzierżawy obcej tury.
+    pub fn stan_hermes<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, r: &O) -> Result<O, C::Blad> {
         let watek_get = ot.get_opt(r, "watek_id")?;
         let przebiegi = if ot.prawda(&watek_get)? {
             let wid = ot.get_item(r, "watek_id")?;
@@ -1210,7 +1211,8 @@ impl<O: Clone> Serwis<O> {
         ot.slownik_obiekt(vec![("stan".to_string(), stan_obj)])
     }
 
-    fn stan_omp<C: Otoczenie<Obiekt = O>>(
+    /// Stan rozmówcy omp na podstawie wpisu i `omp.stan`.
+    pub fn stan_omp<C: Otoczenie<Obiekt = O>>(
         &mut self,
         ot: &mut C,
         r: &O,
@@ -1335,7 +1337,8 @@ impl<O: Clone> Serwis<O> {
         Ok(self._wpisy.clone())
     }
 
-    fn plik_sesji<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, w: &O) -> Result<O, C::Blad> {
+    /// Plik sesji omp wpisu; katalog sesji przeszukiwany ponownie tylko po jego zmianie.
+    pub fn plik_sesji<C: Otoczenie<Obiekt = O>>(&mut self, ot: &mut C, w: &O) -> Result<O, C::Blad> {
         let zadne = ot.zadne();
         let katalog = ot.getattr(w, "sesje", Some(&zadne))?;
         if ot.czy_none(&katalog) {
@@ -1637,6 +1640,1421 @@ impl<O: Clone> Serwis<O> {
             ot.hub_nadaj(&self.hub, "watek.zmiana", &dane_zmiana)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::{Map, Value};
+
+    #[derive(Debug, Clone)]
+    struct BladTest {
+        nazwa: String,
+        zwykly: bool,
+        value_lub_runtime: bool,
+        oserror: bool,
+    }
+
+    impl BladTest {
+        fn nowy(nazwa: &str) -> Self {
+            BladTest {
+                nazwa: nazwa.to_string(),
+                zwykly: true,
+                value_lub_runtime: nazwa == "ValueError" || nazwa == "RuntimeError",
+                oserror: nazwa == "OSError" || nazwa == "FileNotFoundError",
+            }
+        }
+    }
+
+    impl BladOtoczenia for BladTest {
+        fn nazwa_wyjatku(&self) -> String {
+            self.nazwa.clone()
+        }
+
+        fn czy_zwykly_wyjatek(&self) -> bool {
+            self.zwykly
+        }
+
+        fn czy_value_lub_runtime(&self) -> bool {
+            self.value_lub_runtime
+        }
+
+        fn czy_oserror(&self) -> bool {
+            self.oserror
+        }
+    }
+
+    struct WzorceTest;
+
+    impl Wzorce for WzorceTest {
+        type Blad = BladTest;
+
+        fn blad_klasa_match(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
+            Ok(wzorzec_blad_klasa_match(tekst))
+        }
+
+        fn blad_klasa_sub(&mut self, tekst: &str) -> Result<String, Self::Blad> {
+            Ok(wzorzec_blad_klasa_sub(tekst))
+        }
+
+        fn slad_linia_match(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
+            Ok(wzorzec_slad_linia_match(tekst))
+        }
+
+        fn myslnik_sub(&mut self, tekst: &str) -> Result<String, Self::Blad> {
+            Ok(wzorzec_myslnik_sub(tekst))
+        }
+
+        fn model_milczy_search(&mut self, tekst: &str) -> Result<bool, Self::Blad> {
+            Ok(wzorzec_model_milczy_search(tekst))
+        }
+
+        fn decyzja_search(&mut self, tekst: &str) -> Result<Option<String>, Self::Blad> {
+            Ok(wzorzec_decyzja_search(tekst))
+        }
+    }
+
+    fn obj(pary: Vec<(&str, Value)>) -> Value {
+        let mut m = Map::new();
+        for (k, v) in pary {
+            m.insert(k.to_string(), v);
+        }
+        Value::Object(m)
+    }
+
+    fn tekst(s: &str) -> Value {
+        Value::String(s.to_string())
+    }
+
+    fn lista(el: Vec<Value>) -> Value {
+        Value::Array(el)
+    }
+
+    fn nr_i(i: i64) -> Value {
+        Value::Number(i.into())
+    }
+
+    fn nr_f(f: f64) -> Value {
+        serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
+    }
+
+    fn prawda_wartosci(v: &Value) -> bool {
+        match v {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+            Value::String(s) => !s.is_empty(),
+            Value::Array(a) => !a.is_empty(),
+            Value::Object(o) => !o.is_empty(),
+        }
+    }
+
+    fn liczba_wartosci(v: &Value) -> Option<f64> {
+        match v {
+            Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+            Value::Number(n) => n.as_f64(),
+            _ => None,
+        }
+    }
+
+    fn rowne_wartosci(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Null, Value::Null) => true,
+            (Value::String(x), Value::String(y)) => x == y,
+            (Value::Array(x), Value::Array(y)) => {
+                x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| rowne_wartosci(u, v))
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                x.len() == y.len()
+                    && x.iter()
+                        .all(|(k, v)| y.get(k).is_some_and(|v2| rowne_wartosci(v, v2)))
+            }
+            _ => match (liczba_wartosci(a), liczba_wartosci(b)) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            },
+        }
+    }
+
+    fn tekst_wartosci(v: &Value) -> String {
+        match v {
+            Value::Null => "None".to_string(),
+            Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::String(s) => s.clone(),
+            Value::Array(_) | Value::Object(_) => v.to_string(),
+        }
+    }
+
+    fn klucz_tekst(v: &Value) -> String {
+        tekst_wartosci(v)
+    }
+
+    fn dane_root() -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from("C:\\dane")
+        } else {
+            PathBuf::from("/dane")
+        }
+    }
+
+    fn pstr(czesci: &[&str]) -> String {
+        let mut p = PathBuf::new();
+        for c in czesci {
+            p.push(c);
+        }
+        p.to_string_lossy().into_owned()
+    }
+
+    fn zdanie_bledu_value(rap: &Value) -> Result<String, BladTest> {
+        let tekst_obj = rap.get("tekst").cloned().unwrap_or(Value::Null);
+        let tekst = if prawda_wartosci(&tekst_obj) {
+            tekst_wartosci(&tekst_obj)
+        } else {
+            String::new()
+        };
+        let nazwa_obj = rap.get("nazwa").cloned().unwrap_or(Value::Null);
+        let nazwa = if prawda_wartosci(&nazwa_obj) {
+            tekst_wartosci(&nazwa_obj)
+        } else {
+            "Rutyna".to_string()
+        };
+        zdanie_bledu_z(&tekst, &nazwa, &mut WzorceTest)
+    }
+
+    fn do_rozmowy_value(rap: &Value) -> Result<String, BladTest> {
+        let tekst_obj = rap.get("tekst").cloned().unwrap_or(Value::Null);
+        let tekst = if prawda_wartosci(&tekst_obj) {
+            tekst_wartosci(&tekst_obj)
+        } else {
+            String::new()
+        };
+        let tylko_decyzje = matches!(rap.get("rodzaj"), Some(Value::String(s)) if s == "jarvo-patrol");
+        let blad = rap.get("blad").is_some_and(prawda_wartosci);
+        let mut wzorce = WzorceTest;
+        let zdanie = || zdanie_bledu_value(rap);
+        do_rozmowy_z(tekst, tylko_decyzje, blad, zdanie, &mut wzorce)
+    }
+
+    struct Atrapa {
+        zegar: f64,
+        omp_rozmowcy: Result<Value, BladTest>,
+        agenci_rozmowcy: Result<Value, BladTest>,
+        db_zsynchronizuj: Result<Value, BladTest>,
+        db_rozmowcy: Result<Value, BladTest>,
+        db_watek: std::collections::HashMap<String, Value>,
+        db_rozmowca: std::collections::HashMap<String, Value>,
+        db_wpisy: Result<Value, BladTest>,
+        db_dodaj_raport: Result<Value, BladTest>,
+        db_przebiegi: Result<Value, BladTest>,
+        db_sesje: Result<Value, BladTest>,
+        db_zmien: Result<Value, BladTest>,
+        db_aktywnosc: Result<Value, BladTest>,
+        omp_wpisy: Result<Value, BladTest>,
+        omp_stan: Result<Value, BladTest>,
+        omp_plik_sesji: Value,
+        omp_plik_konfiguracji: Value,
+        czytnik_dzierzawa: Result<Value, BladTest>,
+        odpowiedzi: Option<i64>,
+        podagenci_stan: Result<Value, BladTest>,
+        staty: std::collections::HashMap<String, Option<Stat>>,
+        subskrybowane: Value,
+        logi: Vec<String>,
+        zdarzenia: Vec<(String, Value)>,
+        zdarzenia_watek: Vec<(String, Value, Value)>,
+        wywolania: Vec<String>,
+        dodane_raporty: Vec<(String, String, Value)>,
+        aktywne_stany: Vec<String>,
+        znane_stany: Vec<String>,
+        powiadom_po: f64,
+        synchronizuj_po: f64,
+        licznik_wpisow: usize,
+        licznik_plik_sesji: usize,
+    }
+
+    impl Atrapa {
+        fn nowy() -> Self {
+            Atrapa {
+                zegar: 1000.0,
+                omp_rozmowcy: Ok(lista(vec![])),
+                agenci_rozmowcy: Ok(lista(vec![])),
+                db_zsynchronizuj: Ok(obj(vec![
+                    ("nowe", lista(vec![])),
+                    ("usuniete", lista(vec![])),
+                ])),
+                db_rozmowcy: Ok(lista(vec![])),
+                db_watek: std::collections::HashMap::new(),
+                db_rozmowca: std::collections::HashMap::new(),
+                db_wpisy: Ok(lista(vec![])),
+                db_dodaj_raport: Ok(obj(vec![
+                    ("id", tekst("e_1")),
+                    ("aktywnosc_at", nr_f(10.0)),
+                    ("nieprzeczytane", nr_i(1)),
+                    ("status", tekst("wolny")),
+                    ("podglad", tekst("p")),
+                ])),
+                db_przebiegi: Ok(lista(vec![])),
+                db_sesje: Ok(lista(vec![])),
+                db_zmien: Ok(obj(vec![])),
+                db_aktywnosc: Ok(Value::Null),
+                omp_wpisy: Ok(obj(vec![])),
+                omp_stan: Ok(obj(vec![
+                    ("stan", tekst("wolny")),
+                    ("czeka", nr_i(0)),
+                    ("powod", tekst("")),
+                    ("terminal_od", Value::Null),
+                    ("limit_do", Value::Null),
+                ])),
+                omp_plik_sesji: Value::Null,
+                omp_plik_konfiguracji: tekst("sesje.json"),
+                czytnik_dzierzawa: Ok(Value::Bool(false)),
+                odpowiedzi: None,
+                podagenci_stan: Ok(obj(vec![])),
+                staty: std::collections::HashMap::new(),
+                subskrybowane: lista(vec![]),
+                logi: Vec::new(),
+                zdarzenia: Vec::new(),
+                zdarzenia_watek: Vec::new(),
+                wywolania: Vec::new(),
+                dodane_raporty: Vec::new(),
+                aktywne_stany: AKTYWNE.iter().map(|s| (*s).to_string()).collect(),
+                znane_stany: STANY.iter().map(|s| (*s).to_string()).collect(),
+                powiadom_po: POWIADOM_PO_S,
+                synchronizuj_po: SYNCHRONIZUJ_S,
+                licznik_wpisow: 0,
+                licznik_plik_sesji: 0,
+            }
+        }
+    }
+
+    impl Otoczenie for Atrapa {
+        type Obiekt = Value;
+        type Blad = BladTest;
+
+        fn zadne(&mut self) -> Self::Obiekt {
+            Value::Null
+        }
+
+        fn prawda(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            Ok(prawda_wartosci(o))
+        }
+
+        fn tekst(&mut self, o: &Self::Obiekt) -> Result<String, Self::Blad> {
+            Ok(tekst_wartosci(o))
+        }
+
+        fn f64(&mut self, o: &Self::Obiekt) -> Result<f64, Self::Blad> {
+            match o {
+                Value::Number(n) => n.as_f64().ok_or_else(|| BladTest::nowy("TypeError")),
+                Value::String(s) => s.parse::<f64>().map_err(|_| BladTest::nowy("ValueError")),
+                Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn i64(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad> {
+            match o {
+                Value::Number(n) => Ok(n.as_i64().or_else(|| n.as_f64().map(|x| x as i64)).unwrap_or(0)),
+                Value::String(s) => s.parse::<i64>().map_err(|_| BladTest::nowy("ValueError")),
+                Value::Bool(b) => Ok(i64::from(*b)),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn czy_none(&mut self, o: &Self::Obiekt) -> bool {
+            o.is_null()
+        }
+
+        fn bool_obiekt(&mut self, b: bool) -> Self::Obiekt {
+            Value::Bool(b)
+        }
+
+        fn int_obiekt(&mut self, i: i64) -> Self::Obiekt {
+            nr_i(i)
+        }
+
+        fn f64_obiekt(&mut self, x: f64) -> Self::Obiekt {
+            nr_f(x)
+        }
+
+        fn tekst_obiekt(&mut self, s: &str) -> Self::Obiekt {
+            tekst(s)
+        }
+
+        fn lista_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
+            Ok(lista(elementy))
+        }
+
+        fn krotka_obiekt(&mut self, elementy: Vec<Self::Obiekt>) -> Result<Self::Obiekt, Self::Blad> {
+            Ok(lista(elementy))
+        }
+
+        fn slownik_obiekt(&mut self, pary: Vec<(String, Self::Obiekt)>) -> Result<Self::Obiekt, Self::Blad> {
+            let mut m = Map::new();
+            for (k, v) in pary {
+                m.insert(k, v);
+            }
+            Ok(Value::Object(m))
+        }
+
+        fn get(
+            &mut self,
+            o: &Self::Obiekt,
+            klucz: &str,
+            domyslny: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => Ok(m.get(klucz).cloned().unwrap_or_else(|| domyslny.clone())),
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn get_opt(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad> {
+            self.get(o, klucz, &Value::Null)
+        }
+
+        fn get_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            match (o, klucz) {
+                (Value::Object(m), Value::String(k)) => Ok(m.get(k).cloned().unwrap_or(Value::Null)),
+                _ => Err(BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn get_item(&mut self, o: &Self::Obiekt, klucz: &str) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => m.get(klucz).cloned().ok_or_else(|| BladTest::nowy("KeyError")),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn get_item_klucz(&mut self, o: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            match (o, klucz) {
+                (Value::Object(m), Value::String(k)) => {
+                    m.get(k).cloned().ok_or_else(|| BladTest::nowy("KeyError"))
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn ustaw_item(
+            &mut self,
+            o: &mut Self::Obiekt,
+            klucz: &str,
+            wartosc: Self::Obiekt,
+        ) -> Result<(), Self::Blad> {
+            match o {
+                Value::Object(m) => {
+                    m.insert(klucz.to_string(), wartosc);
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            match o {
+                Value::Array(a) => Ok(a.iter().any(|x| rowne_wartosci(x, element))),
+                Value::Object(m) => match element {
+                    Value::String(k) => Ok(m.contains_key(k)),
+                    _ => Ok(false),
+                },
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn iteruj(&mut self, o: &Self::Obiekt) -> Result<Vec<Self::Obiekt>, Self::Blad> {
+            match o {
+                Value::Array(a) => Ok(a.clone()),
+                Value::Object(m) => Ok(m.keys().map(|k| tekst(k)).collect()),
+                Value::String(s) => Ok(s.chars().map(|c| tekst(&c.to_string())).collect()),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn dlugosc(&mut self, o: &Self::Obiekt) -> Result<i64, Self::Blad> {
+            match o {
+                Value::Array(a) => Ok(a.len() as i64),
+                Value::Object(m) => Ok(m.len() as i64),
+                Value::String(s) => Ok(s.chars().count() as i64),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn rowne(&mut self, a: &Self::Obiekt, b: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            Ok(rowne_wartosci(a, b))
+        }
+
+        fn czy_slownik(&mut self, o: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            Ok(o.is_object())
+        }
+
+        fn kopia_slownika(&mut self, o: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => Ok(Value::Object(m.clone())),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn aktualizuj_slownik(&mut self, cel: &mut Self::Obiekt, zrodlo: &Self::Obiekt) -> Result<(), Self::Blad> {
+            match (cel, zrodlo) {
+                (Value::Object(a), Value::Object(b)) => {
+                    for (k, v) in b {
+                        a.insert(k.clone(), v.clone());
+                    }
+                    Ok(())
+                }
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn getattr(
+            &mut self,
+            o: &Self::Obiekt,
+            nazwa: &str,
+            domyslna: Option<&Self::Obiekt>,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            match o {
+                Value::Object(m) => match m.get(nazwa) {
+                    Some(v) => Ok(v.clone()),
+                    None => domyslna.cloned().ok_or_else(|| BladTest::nowy("AttributeError")),
+                },
+                _ => domyslna.cloned().ok_or_else(|| BladTest::nowy("AttributeError")),
+            }
+        }
+
+        fn fspath(&mut self, o: &Self::Obiekt) -> Result<PathBuf, Self::Blad> {
+            match o {
+                Value::String(s) => Ok(PathBuf::from(s)),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn blad_wartosci(&mut self, tekst: &str) -> Self::Blad {
+            let _ = tekst;
+            BladTest::nowy("ValueError")
+        }
+
+        fn blad_atrybutu(&mut self, tekst: &str) -> Self::Blad {
+            let _ = tekst;
+            BladTest::nowy("AttributeError")
+        }
+
+        fn log(&mut self, log: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
+            let _ = log;
+            self.logi.push(tekst.to_string());
+            Ok(())
+        }
+
+        fn zegar(&mut self, zegar: &Self::Obiekt) -> Result<f64, Self::Blad> {
+            let _ = zegar;
+            Ok(self.zegar)
+        }
+
+        fn omp_rozmowcy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (omp, dane);
+            self.omp_rozmowcy.clone()
+        }
+
+        fn omp_wpisy(&mut self, omp: &Self::Obiekt, dane: &Path) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (omp, dane);
+            self.licznik_wpisow += 1;
+            self.omp_wpisy.clone()
+        }
+
+        fn omp_stan(&mut self, omp: Option<&Self::Obiekt>, w: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (omp, w);
+            self.omp_stan.clone()
+        }
+
+        fn omp_plik_sesji(
+            &mut self,
+            omp: Option<&Self::Obiekt>,
+            w: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (omp, w);
+            self.licznik_plik_sesji += 1;
+            Ok(self.omp_plik_sesji.clone())
+        }
+
+        fn omp_plik_konfiguracji(&mut self, omp: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = omp;
+            Ok(self.omp_plik_konfiguracji.clone())
+        }
+
+        fn agenci_rozmowcy(
+            &mut self,
+            agenci: &Self::Obiekt,
+            wpisy: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (agenci, wpisy);
+            self.agenci_rozmowcy.clone()
+        }
+
+        fn db_zsynchronizuj_rozmowcow(
+            &mut self,
+            db: &Self::Obiekt,
+            lista: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, lista);
+            self.db_zsynchronizuj.clone()
+        }
+
+        fn db_rozmowcy(&mut self, db: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = db;
+            self.db_rozmowcy.clone()
+        }
+
+        fn db_watek(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = db;
+            Ok(self
+                .db_watek
+                .get(&klucz_tekst(wid))
+                .cloned()
+                .unwrap_or(Value::Null))
+        }
+
+        fn db_rozmowca(&mut self, db: &Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = db;
+            Ok(self
+                .db_rozmowca
+                .get(&klucz_tekst(klucz))
+                .cloned()
+                .unwrap_or(Value::Null))
+        }
+
+        fn db_wpisy_limit(
+            &mut self,
+            db: &Self::Obiekt,
+            wid: &Self::Obiekt,
+            limit: i64,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, wid, limit);
+            self.db_wpisy.clone()
+        }
+
+        fn db_dodaj_raport(
+            &mut self,
+            db: &Self::Obiekt,
+            wid: &Self::Obiekt,
+            raport: RaportDoDodania<Self::Obiekt>,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, wid);
+            self.dodane_raporty
+                .push((raport.klucz, raport.tekst, raport.dane));
+            self.db_dodaj_raport.clone()
+        }
+
+        fn db_przebiegi_watku(&mut self, db: &Self::Obiekt, wid: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, wid);
+            self.db_przebiegi.clone()
+        }
+
+        fn db_sesje_watku(
+            &mut self,
+            db: &Self::Obiekt,
+            wid: &Self::Obiekt,
+            agent: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, wid, agent);
+            self.db_sesje.clone()
+        }
+
+        fn db_zmien_rozmowce(
+            &mut self,
+            db: &Self::Obiekt,
+            klucz: &Self::Obiekt,
+            stan: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, klucz, stan);
+            self.db_zmien.clone()
+        }
+
+        fn db_aktywnosc(
+            &mut self,
+            db: &Self::Obiekt,
+            wid: &Self::Obiekt,
+            at: f64,
+            nieprzeczytane_plus: i64,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (db, wid);
+            self.wywolania
+                .push(format!("aktywnosc:{at}:{nieprzeczytane_plus}"));
+            self.db_aktywnosc.clone()
+        }
+
+        fn hub_nadaj(&mut self, hub: &Self::Obiekt, typ: &str, dane: &Self::Obiekt) -> Result<(), Self::Blad> {
+            let _ = hub;
+            self.zdarzenia.push((typ.to_string(), dane.clone()));
+            Ok(())
+        }
+
+        fn hub_nadaj_watek(
+            &mut self,
+            hub: &Self::Obiekt,
+            typ: &str,
+            dane: &Self::Obiekt,
+            watek_id: &Self::Obiekt,
+        ) -> Result<(), Self::Blad> {
+            let _ = hub;
+            self.zdarzenia_watek
+                .push((typ.to_string(), dane.clone(), watek_id.clone()));
+            Ok(())
+        }
+
+        fn hub_subskrybowane_watki(&mut self, hub: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = hub;
+            Ok(self.subskrybowane.clone())
+        }
+
+        fn czytnik_dzierzawa(
+            &mut self,
+            czytnik: &Self::Obiekt,
+            agent: &Self::Obiekt,
+            rodowod: &Self::Obiekt,
+            teraz: f64,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (czytnik, agent, rodowod, teraz);
+            self.czytnik_dzierzawa.clone()
+        }
+
+        fn czytnik_omp_odpowiedzi(
+            &mut self,
+            czytnik_omp: &Self::Obiekt,
+            plik: &Self::Obiekt,
+        ) -> Result<Option<i64>, Self::Blad> {
+            let _ = (czytnik_omp, plik);
+            Ok(self.odpowiedzi)
+        }
+
+        fn podagenci_stan(
+            &mut self,
+            podagenci: &Self::Obiekt,
+            klucz: &Self::Obiekt,
+        ) -> Result<Self::Obiekt, Self::Blad> {
+            let _ = (podagenci, klucz);
+            self.podagenci_stan.clone()
+        }
+
+        fn stat_sciezki(&mut self, p: &Path) -> Result<Option<Stat>, Self::Blad> {
+            Ok(self
+                .staty
+                .get(&p.to_string_lossy().into_owned())
+                .cloned()
+                .flatten())
+        }
+
+        fn stat_obiekt(&mut self, o: &Self::Obiekt) -> Result<Option<Stat>, Self::Blad> {
+            match o {
+                Value::String(s) => Ok(self.staty.get(s).cloned().flatten()),
+                Value::Null => Err(BladTest::nowy("AttributeError")),
+                _ => Err(BladTest::nowy("TypeError")),
+            }
+        }
+
+        fn do_rozmowy_raport(&mut self, rap: &Self::Obiekt) -> Result<String, Self::Blad> {
+            do_rozmowy_value(rap)
+        }
+
+        fn aktywne(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            match stan {
+                Value::String(s) => Ok(self.aktywne_stany.contains(s)),
+                _ => Ok(false),
+            }
+        }
+
+        fn stan_znany(&mut self, stan: &Self::Obiekt) -> Result<bool, Self::Blad> {
+            match stan {
+                Value::String(s) => Ok(self.znane_stany.contains(s)),
+                _ => Ok(false),
+            }
+        }
+
+        fn powiadom_po_s(&mut self) -> Result<f64, Self::Blad> {
+            Ok(self.powiadom_po)
+        }
+
+        fn synchronizuj_s(&mut self) -> Result<f64, Self::Blad> {
+            Ok(self.synchronizuj_po)
+        }
+    }
+
+    fn nowy_serwis(omp: bool, czytnik: bool, czytnik_omp: bool) -> Serwis<Value> {
+        Serwis::nowy(Poczatek {
+            db: tekst("db"),
+            agenci: tekst("agenci"),
+            hub: tekst("hub"),
+            dane: dane_root(),
+            omp: omp.then(|| tekst("omp")),
+            czytnik: czytnik.then(|| tekst("czytnik")),
+            czytnik_omp: czytnik_omp.then(|| tekst("czytnik_omp")),
+            log: tekst("log"),
+            zegar: tekst("zegar"),
+            puste_wpisy: obj(vec![]),
+        })
+    }
+
+    fn wiersz_rozmowcy(klucz: &str, zaplecze: &str, cel: &str, stan: &str) -> Value {
+        obj(vec![
+            ("klucz", tekst(klucz)),
+            ("nazwa", tekst("Jarvo")),
+            ("nazwa_en", tekst("")),
+            ("zaplecze", tekst(zaplecze)),
+            ("cel", tekst(cel)),
+            ("kolejnosc_wlasna", Value::Null),
+            ("kolejnosc", nr_i(5)),
+            ("watek_id", tekst("w1")),
+            ("stan", tekst(stan)),
+            ("stan_od", nr_f(800.0)),
+        ])
+    }
+
+    #[test]
+    fn zdanie_bledu_model_i_slad_stosu() {
+        let slad = "Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 2530, in run_job\n    raise RuntimeError(...)\nRuntimeError: Provider has been unresponsive (no response received) for 5\nconsecutive stale attempts. Switch models or start a new session.";
+        assert_eq!(
+            zdanie_bledu_z(slad, "Poranny brief", &mut WzorceDomyslne).unwrap(),
+            "Poranny brief: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
+        );
+        assert_eq!(
+            zdanie_bledu_z("ValueError: zły plik", "Brief", &mut WzorceDomyslne).unwrap(),
+            "Brief: nie zrobiłem jej (zły plik)."
+        );
+        let z_myslnikiem = zdanie_bledu_z("RuntimeError: Provider failed — check key", "Brief", &mut WzorceDomyslne).unwrap();
+        assert!(!z_myslnikiem.contains('\u{2014}') && !z_myslnikiem.contains('\u{2013}'));
+        assert!(z_myslnikiem.contains("Provider failed: check key"));
+        let uciety = "Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 10, in run";
+        assert_eq!(
+            zdanie_bledu_z(uciety, "Brief", &mut WzorceDomyslne).unwrap(),
+            "Brief: nie zrobiłem jej."
+        );
+        assert_eq!(
+            zdanie_bledu_z("", "Rutyna", &mut WzorceDomyslne).unwrap(),
+            "Rutyna: nie zrobiłem jej."
+        );
+        assert!(wzorzec_model_milczy_search("request timed out"));
+        assert!(wzorzec_model_milczy_search("timeout"));
+        assert!(wzorzec_model_milczy_search("stale attempt"));
+        assert!(!wzorzec_model_milczy_search("wszystko ok"));
+    }
+
+    #[test]
+    fn do_rozmowy_patrol_i_brief() {
+        let patrol = "Odblokowałem dwa zadania.\n\n**Do decyzji:** Czy film może mieć muzykę z biblioteki YouTube? Bez tego montaż stoi.";
+        assert_eq!(
+            do_rozmowy_value(&obj(vec![
+                ("rodzaj", tekst("jarvo-patrol")),
+                ("tekst", tekst(patrol)),
+                ("blad", Value::Bool(false)),
+            ]))
+            .unwrap(),
+            "Czy film może mieć muzykę z biblioteki YouTube? Bez tego montaż stoi."
+        );
+        assert_eq!(
+            do_rozmowy_value(&obj(vec![
+                ("rodzaj", tekst("jarvo-patrol")),
+                ("tekst", tekst("Do decyzji: x")),
+                ("blad", Value::Bool(true)),
+            ]))
+            .unwrap(),
+            ""
+        );
+        assert_eq!(
+            do_rozmowy_value(&obj(vec![
+                ("rodzaj", tekst("jarvo-daily-brief")),
+                ("tekst", tekst("☀️ Brief")),
+            ]))
+            .unwrap(),
+            "☀️ Brief"
+        );
+        assert_eq!(
+            do_rozmowy_value(&obj(vec![
+                ("rodzaj", tekst("jarvo-patrol")),
+                ("tekst", tekst("Decision needed: yes")),
+                ("blad", Value::Bool(false)),
+            ]))
+            .unwrap(),
+            "yes"
+        );
+    }
+
+    #[test]
+    fn konfiguracja_dodaje_puste_czaty_i_lapie_blad_omp() {
+        let mut a = Atrapa::nowy();
+        a.omp_rozmowcy = Err(BladTest::nowy("ValueError"));
+        a.agenci_rozmowcy = Ok(lista(vec![obj(vec![
+            ("klucz", tekst("s:op")),
+            ("nazwa", tekst("Op")),
+        ])]));
+        let mut s = nowy_serwis(true, false, false);
+        let lista = s.konfiguracja(&mut a).unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].get("czat").and_then(Value::as_str), Some(""));
+        assert_eq!(lista[0].get("watek_tg").and_then(Value::as_str), Some(""));
+        assert!(a
+            .logi
+            .iter()
+            .any(|l| l == "jarvo-hq: rozmowcy omp: ValueError"));
+
+        let mut a2 = Atrapa::nowy();
+        a2.agenci_rozmowcy = Ok(lista(vec![]));
+        let mut s2 = nowy_serwis(false, false, false);
+        assert!(s2.konfiguracja(&mut a2).unwrap().is_empty());
+        assert!(a2.logi.is_empty());
+    }
+
+    #[test]
+    fn synchronizuj_wysyla_zdarzenie_tylko_przy_zmianie() {
+        let mut a = Atrapa::nowy();
+        a.agenci_rozmowcy = Ok(lista(vec![obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("nazwa", tekst("Jarvo")),
+            ("zaplecze", tekst("hermes")),
+            ("cel", tekst("jarvo")),
+            ("kolejnosc", nr_i(1)),
+            ("kolejnosc_wlasna", Value::Null),
+            ("nazwa_en", tekst("Jarvo")),
+            ("watek_id", tekst("w1")),
+            ("stan", tekst("wolny")),
+        ])]));
+        a.db_zsynchronizuj = Ok(obj(vec![
+            ("nowe", lista(vec![tekst("f:jarvo")])),
+            ("usuniete", lista(vec![])),
+        ]));
+        a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy("f:jarvo", "hermes", "jarvo", "wolny")]));
+        a.zegar = 123.0;
+        let mut s = nowy_serwis(false, false, false);
+        let wynik = s.synchronizuj(&mut a).unwrap();
+        assert_eq!(wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()), Some(1));
+        assert_eq!(s._sync_at, 123.0);
+        assert_eq!(s._lista.len(), 1);
+        assert!(a
+            .logi
+            .iter()
+            .any(|l| l == "jarvo-hq: rozmówcy: nowi 1, usunięci 0"));
+        assert!(a
+            .zdarzenia
+            .iter()
+            .any(|(t, d)| t == "rozmowcy.lista" && d.get("rozmowcy").is_some()));
+        let przed = a.zdarzenia.len();
+        a.db_zsynchronizuj = Ok(obj(vec![
+            ("nowe", lista(vec![])),
+            ("usuniete", lista(vec![])),
+        ]));
+        a.db_rozmowcy = Ok(lista(vec![]));
+        s.synchronizuj(&mut a).unwrap();
+        assert_eq!(a.zdarzenia.len(), przed);
+    }
+
+    #[test]
+    fn lista_sklada_konfiguracje_baze_stan_i_podagentow() {
+        let mut a = Atrapa::nowy();
+        let mut s = nowy_serwis(true, false, false);
+        s._lista = vec![obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("opis", tekst("Opis")),
+            ("opis_en", tekst("Desc")),
+            ("pokoj", tekst("office")),
+            ("potwierdzenia", Value::Bool(true)),
+            ("blad", tekst("zły")),
+        ])];
+        s._stany = vec![(
+            "f:jarvo".to_string(),
+            obj(vec![
+                ("czeka", nr_i(3)),
+                ("powod", tekst("")),
+                ("terminal_od", Value::Null),
+                ("limit_do", Value::Null),
+            ]),
+        )];
+        s.podagenci = Some(tekst("podagenci"));
+        a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy("f:jarvo", "omp", "jarvo", "wolny")]));
+        a.db_watek.insert(
+            "w1".to_string(),
+            obj(vec![
+                ("nieprzeczytane", nr_i(2)),
+                ("podglad", tekst("hej")),
+                ("aktywnosc_at", nr_f(11.0)),
+            ]),
+        );
+        a.podagenci_stan = Ok(obj(vec![
+            ("podagenci", lista(vec![])),
+            ("podagenci_at", nr_f(12.0)),
+        ]));
+        let lista = s.lista(&mut a).unwrap();
+        assert_eq!(lista.len(), 1);
+        let r = &lista[0];
+        assert_eq!(r.get("nazwa_en").and_then(Value::as_str), Some("Jarvo"));
+        assert_eq!(r.get("opis").and_then(Value::as_str), Some("Opis"));
+        assert_eq!(r.get("opis_en").and_then(Value::as_str), Some("Desc"));
+        assert_eq!(r.get("pokoj").and_then(Value::as_str), Some("office"));
+        assert_eq!(r.get("kolejnosc").and_then(Value::as_i64), Some(5));
+        assert_eq!(r.get("potwierdzenia").and_then(Value::as_bool), Some(true));
+        assert_eq!(r.get("czeka").and_then(Value::as_i64), Some(3));
+        assert_eq!(r.get("powod").and_then(Value::as_str), Some("zły"));
+        assert_eq!(r.get("nieprzeczytane").and_then(Value::as_i64), Some(2));
+        assert_eq!(r.get("podglad").and_then(Value::as_str), Some("hej"));
+        assert_eq!(r.get("aktywnosc_at").and_then(Value::as_f64), Some(11.0));
+        assert_eq!(r.get("podagenci_at").and_then(Value::as_f64), Some(12.0));
+    }
+
+    #[test]
+    fn raporty_rutyny_do_watku_i_patrol_decyzja() {
+        let mut a = Atrapa::nowy();
+        let mut s = nowy_serwis(false, false, false);
+        s._lista = vec![obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("profil", tekst("jarvo")),
+            ("zaplecze", tekst("hermes")),
+            ("cel", tekst("jarvo")),
+            ("nazwa", tekst("Jarvo")),
+        ])];
+        a.db_rozmowca.insert(
+            "f:jarvo".to_string(),
+            obj(vec![
+                ("klucz", tekst("f:jarvo")),
+                ("nazwa", tekst("Jarvo")),
+                ("cel", tekst("jarvo")),
+                ("watek_id", tekst("w1")),
+                ("usuniety_at", Value::Null),
+            ]),
+        );
+        a.db_wpisy = Ok(lista(vec![obj(vec![("utworzony_at", nr_f(95.0))])]));
+        let patrol = obj(vec![
+            ("id", tekst("jarvo/jarvo-patrol/run1")),
+            ("profil", tekst("jarvo")),
+            ("rodzaj", tekst("jarvo-patrol")),
+            ("nazwa", tekst("Patrol floty")),
+            ("ts", nr_f(100.0)),
+            ("blad", Value::Bool(false)),
+            ("tekst", tekst("**Do decyzji:** Czy film może mieć muzykę?")),
+        ]);
+        let brief = obj(vec![
+            ("id", tekst("jarvo/jarvo-daily-brief/run2")),
+            ("profil", tekst("jarvo")),
+            ("rodzaj", tekst("jarvo-daily-brief")),
+            ("nazwa", tekst("Poranny brief")),
+            ("ts", nr_f(90.0)),
+            ("tekst", tekst("☀️ Brief")),
+        ]);
+        let dodane = s.raporty(&mut a, &lista(vec![patrol, brief])).unwrap();
+        assert_eq!(dodane, 2);
+        assert_eq!(a.dodane_raporty.len(), 2);
+        assert!(a
+            .dodane_raporty
+            .iter()
+            .any(|(_, t, _)| t == "Czy film może mieć muzykę?"));
+        assert!(a.dodane_raporty.iter().any(|(_, t, _)| t == "☀️ Brief"));
+        assert!(a.dodane_raporty.iter().any(|(_, _, d)| {
+            d.get("plik")
+                .and_then(Value::as_str)
+                .is_some_and(|p| p.ends_with("run1.md"))
+        }));
+        assert!(a
+            .zdarzenia
+            .iter()
+            .any(|(t, d)| t == "watek.zmiana" && d.get("watek").is_some()));
+        assert!(a
+            .zdarzenia_watek
+            .iter()
+            .any(|(t, _, w)| t == "watek.os" && w == &tekst("w1")));
+        assert!(a
+            .logi
+            .iter()
+            .any(|l| l == "jarvo-hq: raporty rutyn w wątkach rozmówców: 2"));
+
+        let mut a2 = Atrapa::nowy();
+        a2.db_rozmowca = a.db_rozmowca.clone();
+        a2.db_dodaj_raport = Ok(Value::Null);
+        let mut s2 = nowy_serwis(false, false, false);
+        s2._lista = s._lista.clone();
+        let patrol2 = obj(vec![
+            ("id", tekst("jarvo/jarvo-patrol/run1")),
+            ("profil", tekst("jarvo")),
+            ("rodzaj", tekst("jarvo-patrol")),
+            ("nazwa", tekst("Patrol floty")),
+            ("ts", nr_f(100.0)),
+            ("blad", Value::Bool(false)),
+            ("tekst", tekst("**Do decyzji:** Tak")),
+        ]);
+        assert_eq!(s2.raporty(&mut a2, &lista(vec![patrol2])).unwrap(), 0);
+        assert!(a2.zdarzenia.is_empty());
+    }
+
+    #[test]
+    fn stan_omp_i_tury_omp() {
+        let mut a = Atrapa::nowy();
+        a.omp_stan = Ok(obj(vec![
+            ("stan", tekst("pracuje")),
+            ("czeka", nr_i(2)),
+            ("powod", tekst("")),
+            ("terminal_od", Value::Null),
+            ("limit_do", nr_f(50.0)),
+            (
+                "tura",
+                obj(vec![
+                    ("id", tekst("t1")),
+                    ("start", nr_f(1.0)),
+                    ("klucze", lista(vec![])),
+                    ("sama", Value::Bool(false)),
+                ]),
+            ),
+        ]));
+        let mut s = nowy_serwis(true, false, false);
+        let r = obj(vec![
+            ("klucz", tekst("s:op")),
+            ("cel", tekst("op")),
+            ("watek_id", tekst("w1")),
+        ]);
+        let wpisy = obj(vec![("op", obj(vec![("klucz", tekst("op"))]))]);
+        let st = s.stan_omp(&mut a, &r, &wpisy).unwrap();
+        assert_eq!(st.get("stan").and_then(Value::as_str), Some("pracuje"));
+        assert_eq!(st.get("czeka").and_then(Value::as_i64), Some(2));
+        assert_eq!(st.get("limit_do").and_then(Value::as_f64), Some(50.0));
+        let tury = s.tury_omp();
+        assert_eq!(tury.len(), 1);
+        assert_eq!(tury[0].get("watek_id").and_then(Value::as_str), Some("w1"));
+        assert_eq!(tury[0].get("agent").and_then(Value::as_str), Some("s:op"));
+        assert_eq!(
+            tury[0]
+                .get("tura")
+                .and_then(|t| t.get("id"))
+                .and_then(Value::as_str),
+            Some("t1")
+        );
+        let st2 = s
+            .stan_omp(
+                &mut a,
+                &obj(vec![("klucz", tekst("s:op")), ("cel", tekst("op"))]),
+                &obj(vec![]),
+            )
+            .unwrap();
+        assert_eq!(st2.get("stan").and_then(Value::as_str), Some("offline"));
+        assert_eq!(st2.get("powod").and_then(Value::as_str), Some("brak wpisu"));
+        a.omp_stan = Err(BladTest::nowy("ValueError"));
+        let st3 = s.stan_omp(&mut a, &r, &wpisy).unwrap();
+        assert_eq!(st3.get("stan").and_then(Value::as_str), Some("offline"));
+        assert_eq!(st3.get("powod").and_then(Value::as_str), Some("ValueError"));
+        assert!(s.tury_omp().is_empty());
+    }
+
+    #[test]
+    fn wpisy_omp_cache_i_blad() {
+        let mut a = Atrapa::nowy();
+        a.omp_plik_konfiguracji = tekst("sesje.json");
+        let cfg = dane_root()
+            .join("jarvo")
+            .join("konfig")
+            .join("sesje.json")
+            .to_string_lossy()
+            .into_owned();
+        a.staty.insert(
+            cfg.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 2,
+                size: 3,
+            }),
+        );
+        a.omp_wpisy = Ok(obj(vec![("op", obj(vec![("klucz", tekst("op"))]))]));
+        let mut s = nowy_serwis(true, false, false);
+        let w1 = s.wpisy_omp(&mut a).unwrap();
+        assert_eq!(a.licznik_wpisow, 1);
+        let w2 = s.wpisy_omp(&mut a).unwrap();
+        assert_eq!(a.licznik_wpisow, 1);
+        assert_eq!(w1, w2);
+        a.staty.insert(
+            cfg.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 4,
+                size: 3,
+            }),
+        );
+        let _ = s.wpisy_omp(&mut a).unwrap();
+        assert_eq!(a.licznik_wpisow, 2);
+        a.omp_wpisy = Err(BladTest::nowy("ValueError"));
+        a.staty.insert(
+            cfg,
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 5,
+                size: 3,
+            }),
+        );
+        let w3 = s.wpisy_omp(&mut a).unwrap();
+        assert_eq!(w3, obj(vec![]));
+        assert_eq!(s._wpisy_syg, None);
+        let mut s2 = nowy_serwis(false, false, false);
+        assert_eq!(s2.wpisy_omp(&mut a).unwrap(), obj(vec![]));
+    }
+
+    #[test]
+    fn plik_sesji_cache_katalogu() {
+        let mut a = Atrapa::nowy();
+        let katalog = pstr(&["s", "katalog"]);
+        let plik = pstr(&["s", "sesja.jsonl"]);
+        a.staty.insert(
+            katalog.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 2,
+                size: 0,
+            }),
+        );
+        a.omp_plik_sesji = tekst(&plik);
+        let mut s = nowy_serwis(true, false, false);
+        let w = obj(vec![
+            ("klucz", tekst("op")),
+            ("sesje", tekst(&katalog)),
+        ]);
+        let p1 = s.plik_sesji(&mut a, &w).unwrap();
+        assert_eq!(p1, tekst(&plik));
+        assert_eq!(a.licznik_plik_sesji, 1);
+        let p2 = s.plik_sesji(&mut a, &w).unwrap();
+        assert_eq!(p2, tekst(&plik));
+        assert_eq!(a.licznik_plik_sesji, 1);
+        a.staty.insert(
+            katalog,
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 3,
+                size: 0,
+            }),
+        );
+        let _ = s.plik_sesji(&mut a, &w).unwrap();
+        assert_eq!(a.licznik_plik_sesji, 2);
+    }
+
+    #[test]
+    fn sygnatura_omp_zbiera_stat_plikow() {
+        let mut a = Atrapa::nowy();
+        let cfg = dane_root()
+            .join("jarvo")
+            .join("konfig")
+            .join("sesje.json")
+            .to_string_lossy()
+            .into_owned();
+        a.staty.insert(
+            cfg,
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 2,
+                size: 3,
+            }),
+        );
+        let stan_plik = pstr(&["sk", "stan.json"]);
+        let nowe = pstr(&["sk", "nowe"]);
+        let zrobione = pstr(&["sk", "zrobione"]);
+        let bledy = pstr(&["sk", "bledy"]);
+        let sesja = pstr(&["s", "sesja.jsonl"]);
+        a.staty.insert(
+            stan_plik.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 2,
+                size: 3,
+            }),
+        );
+        a.staty.insert(
+            nowe.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 3,
+                size: 4,
+            }),
+        );
+        a.staty.insert(
+            zrobione.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 4,
+                size: 5,
+            }),
+        );
+        a.staty.insert(
+            sesja.clone(),
+            Some(Stat {
+                ino: 1,
+                mtime_ns: 5,
+                size: 6,
+            }),
+        );
+        a.omp_wpisy = Ok(obj(vec![(
+            "op",
+            obj(vec![
+                ("klucz", tekst("op")),
+                ("blad", tekst("")),
+                ("skrzynka", tekst("sk")),
+                ("plik_stanu", tekst(&stan_plik)),
+                ("nowe", tekst(&nowe)),
+                ("zrobione", tekst(&zrobione)),
+                ("bledy", tekst(&bledy)),
+                ("sesje", Value::Null),
+            ]),
+        )]));
+        a.omp_plik_sesji = tekst(&sesja);
+        let mut s = nowy_serwis(true, false, false);
+        s._cele_omp = vec![tekst("op")];
+        let syg = s.sygnatura_omp(&mut a).unwrap();
+        let arr = syg.as_array().unwrap();
+        assert_eq!(arr.len(), 5);
+        assert!(arr.iter().any(|x| {
+            x.get(0).and_then(Value::as_str) == Some(stan_plik.as_str())
+                && x.get(1).and_then(Value::as_i64) == Some(2)
+                && x.get(2).and_then(Value::as_i64) == Some(3)
+        }));
+        assert!(arr.iter().any(|x| {
+            x.get(0).and_then(Value::as_str) == Some(bledy.as_str())
+                && x.get(1) == Some(&Value::Null)
+                && x.get(2) == Some(&Value::Null)
+        }));
+    }
+
+    #[test]
+    fn stany_zmienia_stan_i_powiadamia_raz() {
+        let mut a = Atrapa::nowy();
+        a.zegar = 1000.0;
+        a.synchronizuj_po = 1000.0;
+        a.powiadom_po = 120.0;
+        a.db_rozmowcy = Ok(lista(vec![wiersz_rozmowcy(
+            "f:jarvo",
+            "hermes",
+            "jarvo",
+            "czeka",
+        )]));
+        a.db_przebiegi = Ok(lista(vec![obj(vec![("stan", tekst("czeka_na_zgode"))])]));
+        a.db_zmien = Ok(obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("stan", tekst("czeka")),
+            ("stan_od", nr_f(1000.0)),
+            ("nazwa", tekst("Jarvo")),
+            ("zaplecze", tekst("hermes")),
+            ("cel", tekst("jarvo")),
+            ("watek_id", tekst("w1")),
+        ]));
+        let mut s = nowy_serwis(false, false, false);
+        s._sync_at = 1000.0;
+        let zm = s.stany(&mut a, false).unwrap();
+        assert_eq!(zm.len(), 1);
+        assert_eq!(zm[0].get("powiadom").and_then(Value::as_bool), Some(true));
+        assert_eq!(zm[0].get("stan").and_then(Value::as_str), Some("czeka"));
+        assert_eq!(s.watki, vec!["w1".to_string()]);
+        assert_eq!(s._powiadomione, vec!["f:jarvo".to_string()]);
+        assert_eq!(a.zdarzenia.len(), 1);
+        assert_eq!(a.zdarzenia[0].0, "rozmowca.stan");
+
+        let mut wiersz = wiersz_rozmowcy("f:jarvo", "hermes", "jarvo", "czeka");
+        if let Value::Object(m) = &mut wiersz {
+            m.insert("stan_od".to_string(), nr_f(1000.0));
+        }
+        a.db_rozmowcy = Ok(lista(vec![wiersz]));
+        let zm2 = s.stany(&mut a, false).unwrap();
+        assert!(zm2.is_empty());
+
+        let mut s2 = nowy_serwis(false, false, false);
+        s2._sync_at = 1000.0;
+        let zm3 = s2.stany(&mut a, true).unwrap();
+        assert!(zm3.is_empty());
+    }
+
+    #[test]
+    fn os_omp_liczy_nowe_odpowiedzi_i_pomija_panel() {
+        let mut a = Atrapa::nowy();
+        let p1 = pstr(&["s", "1.jsonl"]);
+        a.omp_plik_sesji = tekst(&p1);
+        a.staty.insert(
+            p1.clone(),
+            Some(Stat {
+                ino: 7,
+                mtime_ns: 1_000_000_000,
+                size: 10,
+            }),
+        );
+        a.odpowiedzi = Some(1);
+        a.subskrybowane = lista(vec![]);
+        a.db_aktywnosc = Ok(obj(vec![
+            ("id", tekst("w1")),
+            ("aktywnosc_at", nr_f(1.0)),
+            ("nieprzeczytane", nr_i(1)),
+            ("status", tekst("wolny")),
+            ("podglad", tekst("p")),
+        ]));
+        let mut s = nowy_serwis(true, false, true);
+        let r = obj(vec![
+            ("klucz", tekst("s:op")),
+            ("watek_id", tekst("w1")),
+        ]);
+        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        assert!(a.zdarzenia_watek.is_empty());
+        a.staty.insert(
+            p1.clone(),
+            Some(Stat {
+                ino: 7,
+                mtime_ns: 2_000_000_000,
+                size: 20,
+            }),
+        );
+        a.odpowiedzi = Some(2);
+        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        assert_eq!(a.zdarzenia_watek.len(), 1);
+        assert_eq!(a.zdarzenia_watek[0].0, "watek.os");
+        assert_eq!(a.zdarzenia_watek[0].2, tekst("w1"));
+        assert!(a.wywolania.iter().any(|w| w == "aktywnosc:2:1"));
+        assert!(a.zdarzenia.iter().any(|(t, d)| {
+            t == "watek.zmiana"
+                && d.get("watek")
+                    .and_then(|w| w.get("nieprzeczytane"))
+                    .and_then(Value::as_i64)
+                    == Some(1)
+        }));
+        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        assert_eq!(a.zdarzenia_watek.len(), 1);
+        let p2 = pstr(&["s", "2.jsonl"]);
+        a.omp_plik_sesji = tekst(&p2);
+        a.staty.insert(
+            p2,
+            Some(Stat {
+                ino: 8,
+                mtime_ns: 3_000_000_000,
+                size: 5,
+            }),
+        );
+        a.odpowiedzi = Some(5);
+        s.os_omp(&mut a, &r, &Value::Null).unwrap();
+        assert_eq!(a.zdarzenia_watek.len(), 2);
+        assert_eq!(
+            a.zdarzenia
+                .iter()
+                .filter(|(t, _)| t == "watek.zmiana")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn stan_hermes_dzierzawa_i_kolejka() {
+        let mut a = Atrapa::nowy();
+        a.db_przebiegi = Ok(lista(vec![]));
+        a.db_sesje = Ok(lista(vec![obj(vec![("sesja_id", tekst("s1"))])]));
+        a.czytnik_dzierzawa = Ok(Value::Bool(true));
+        a.db_watek
+            .insert("w1".to_string(), obj(vec![("status", tekst("czeka"))]));
+        let mut s = nowy_serwis(false, true, false);
+        let r = obj(vec![
+            ("klucz", tekst("f:jarvo")),
+            ("cel", tekst("jarvo")),
+            ("watek_id", tekst("w1")),
+        ]);
+        let st = s.stan_hermes(&mut a, &r).unwrap();
+        assert_eq!(st.get("stan").and_then(Value::as_str), Some("pracuje"));
+        a.czytnik_dzierzawa = Err(BladTest::nowy("ValueError"));
+        let st2 = s.stan_hermes(&mut a, &r).unwrap();
+        assert_eq!(st2.get("stan").and_then(Value::as_str), Some("czeka"));
+        a.db_przebiegi = Ok(lista(vec![obj(vec![("stan", tekst("gotowe"))])]));
+        let st3 = s.stan_hermes(&mut a, &r).unwrap();
+        assert_eq!(st3.get("stan").and_then(Value::as_str), Some("kolejka"));
+        assert_eq!(st3.get("czeka").and_then(Value::as_i64), Some(1));
     }
 }
 
