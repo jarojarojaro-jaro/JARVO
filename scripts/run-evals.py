@@ -180,8 +180,10 @@ def run_once(agent: str, scn: dict, model: str, timeout: int, tokens) -> dict:
 
 
 def build_commit() -> str:
-    kandydaci = ([Path(os.environ["JARVO_BUILD_DIR"]) / "BUILD.json"] if os.environ.get("JARVO_BUILD_DIR") else []) + [
-        fl.REPO_ROOT / "build" / "BUILD.json"]
+    kandydaci = [ev.katalog_buildu() / "BUILD.json"]
+    repo_build = fl.REPO_ROOT / "build" / "BUILD.json"
+    if repo_build not in kandydaci:
+        kandydaci.append(repo_build)
     for path in kandydaci:
         try:
             return json.loads(path.read_text(encoding="utf-8")).get("repo_rev", "")

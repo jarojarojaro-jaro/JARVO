@@ -42,8 +42,26 @@ def katalog_danych(env: dict | None = None) -> Path:
     return sciezki.uklad(dict(e)).dane
 
 
+def katalog_buildu(env: dict | None = None) -> Path:
+    """Katalog buildu tej instalacji: JARVO_BUILD_DIR, `<root>/build` z jarvo/sciezki.py (gdy ustawiono JARVO_ROOT
+    albo build instalacji istnieje), inaczej `<repo>/build`."""
+    e = os.environ if env is None else env
+    jawny = e.get("JARVO_BUILD_DIR")
+    if jawny:
+        return Path(jawny).expanduser()
+    import sys
+    repo = Path(__file__).resolve().parent.parent
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    from jarvo import sciezki
+    inst = sciezki.uklad(dict(e)).build
+    if e.get("JARVO_ROOT") or inst.is_dir():
+        return inst
+    return repo / "build"
+
+
 ENV_HOSTA = katalog_danych() / ".env"   # klucz sędziego i kuźni
-BUILD = Path(os.environ.get("JARVO_BUILD_DIR") or Path(__file__).resolve().parent.parent / "build")     # build floty
+BUILD = katalog_buildu()                # build floty
 
 
 # ---------- scenariusze ----------
@@ -288,10 +306,11 @@ def klucz_openroutera(env: dict | None = None, plik: Path = ENV_HOSTA) -> str:
     return (os.environ if env is None else env).get("OPENROUTER_API_KEY") or czytaj_env(plik).get("OPENROUTER_API_KEY", "")
 
 
-def model_z_buildu(agent: str, build: Path = BUILD) -> str | None:
+def model_z_buildu(agent: str, build: Path | None = None) -> str | None:
     """`model.default` z config.yaml profilu w buildzie: model, na którym agent odpowiada w evals."""
+    katalog = katalog_buildu() if build is None else Path(build)
     try:
-        tekst = (Path(build) / "profiles" / agent / "config.yaml").read_text(encoding="utf-8")
+        tekst = (katalog / "profiles" / agent / "config.yaml").read_text(encoding="utf-8")
     except OSError:
         return None
     m = re.search(r"^model:\s*\n((?:[ \t]+.*\n?)*)", tekst, re.M)

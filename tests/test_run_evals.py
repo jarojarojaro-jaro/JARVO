@@ -50,3 +50,19 @@ def test_blokada_produkcji_patrzy_na_katalog_danych(tmp_path, monkeypatch, capsy
     monkeypatch.delenv("HERMES_HOME", raising=False)
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "root"))
     assert ev.katalog_danych() == sciezki.uklad().dane
+
+
+def test_evals_czyta_model_i_commit_z_buildu_instalacji(tmp_path, monkeypatch):
+    import json
+    import evalslib as ev
+
+    root = tmp_path / "root"
+    profil = root / "build" / "profiles" / "jarvo-web"
+    profil.mkdir(parents=True)
+    (profil / "config.yaml").write_text("model:\n  default: test/model-instalacji\n", encoding="utf-8")
+    (root / "build" / "BUILD.json").write_text(json.dumps({"repo_rev": "deadbeef1234"}), encoding="utf-8")
+    monkeypatch.delenv("JARVO_BUILD_DIR", raising=False)
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    assert ev.katalog_buildu() == root / "build"
+    assert ev.model_z_buildu("jarvo-web") == "test/model-instalacji"
+    assert evals.build_commit() == "deadbeef1234"
