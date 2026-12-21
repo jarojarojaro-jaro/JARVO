@@ -16,6 +16,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
+use rusqlite::params;
 use rusqlite::types::Value as WartoscSql;
 use serde_json::{Map, Value};
 
@@ -147,7 +148,7 @@ pub trait BladModulu: Sized {
 }
 
 fn nazwa_typu_bladu(blad: &Blad) -> String {
-    match blad {
+    let nazwa = match blad {
         Blad::System { zrodlo, .. } => match zrodlo.kind() {
             io::ErrorKind::NotFound => "FileNotFoundError",
             io::ErrorKind::PermissionDenied => "PermissionError",
@@ -159,8 +160,7 @@ fn nazwa_typu_bladu(blad: &Blad) -> String {
             io::ErrorKind::ConnectionReset => "ConnectionResetError",
             io::ErrorKind::BrokenPipe => "BrokenPipeError",
             _ => "OSError",
-        }
-        .to_owned(),
+        },
         Blad::Komunikat { rodzaj, .. } => match rodzaj {
             Rodzaj::System => "OSError",
             Rodzaj::BrakPliku => "FileNotFoundError",
@@ -180,11 +180,11 @@ fn nazwa_typu_bladu(blad: &Blad) -> String {
             Rodzaj::Tar => "ReadError",
             Rodzaj::Tesseract => "BladTesseracta",
             Rodzaj::Hermes => "BladHermesa",
-        }
-        .to_owned(),
-        Blad::Utf8 { .. } => "UnicodeDecodeError".to_owned(),
-        Blad::Json { .. } => "JSONDecodeError".to_owned(),
-    }
+        },
+        Blad::Utf8 { .. } => "UnicodeDecodeError",
+        Blad::Json { .. } => "JSONDecodeError",
+    };
+    nazwa.to_owned()
 }
 
 impl BladModulu for BladStan {
@@ -1654,7 +1654,7 @@ pub fn czesc_raporty<E: BladModulu>(
     }
     let wynik = czytaj_baze(&baza, przerwanie, |c| {
         let mut stmt = c.prepare("select profil, nazwa, ts, blad from raporty order by ts desc limit ?")?;
-        let wiersze = stmt.query_map(rusqlite::params![NAJWYZEJ_RAPORTOW as i64], |r| {
+        let wiersze = stmt.query_map(params![NAJWYZEJ_RAPORTOW as i64], |r| {
             Ok((
                 r.get::<_, WartoscSql>(0)?,
                 r.get::<_, WartoscSql>(1)?,
@@ -1713,7 +1713,7 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
                     };
                     let od_val = match pobierz(&mapa, "created_at") {
                         Some(v) if prawdziwa(v) => v.clone(),
-                        _ => Value::Number(0.into()),
+                        _ => Value::from(0),
                     };
                     let od = float_json(&od_val)?;
                     let subsystem = match pobierz(&mapa, "subsystem") {
