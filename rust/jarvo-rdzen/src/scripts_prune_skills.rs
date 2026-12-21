@@ -6,14 +6,13 @@
 //! a ten skrypt domyka tę lukę.
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::fundament::sciezka::zlacz;
-use crate::pobieracz;
 use crate::przenosne;
 use crate::system;
 
@@ -30,9 +29,13 @@ pub fn managed(skill_dir: &Path) -> Result<bool, Blad> {
         return Ok(true);
     }
     let plik = zlacz(&skill_dir, "SKILL.md");
-    let dane = przenosne::czytaj(&plik, 10)?;
-    let zdekodowany = dekoduj_utf8_ignoruj(&dane);
-    let tekst = przenosne::nowe_linie(&zdekodowany).into_owned();
+    // Jedna próba odczytu jak `Path.read_text` w oryginale.
+    let dane = przenosne::czytaj(&plik, 1)?;
+    let zdekodowany = match String::from_utf8(dane) {
+        Ok(tekst) => tekst,
+        Err(blad) => dekoduj_utf8_ignoruj(blad.as_bytes()),
+    };
+    let tekst = przenosne::nowe_linie(&zdekodowany);
     let head = if tekst.starts_with("---") {
         tekst.split("\n---").next().unwrap_or_default()
     } else {
@@ -45,7 +48,7 @@ pub fn managed(skill_dir: &Path) -> Result<bool, Blad> {
 
 /// Tekst jak `bytes.decode("utf-8", errors="ignore")`: błędne bajty są pomijane.
 fn dekoduj_utf8_ignoruj(dane: &[u8]) -> String {
-    let mut wynik = String::new();
+    let mut wynik = String::with_capacity(dane.len());
     let mut reszta = dane;
     loop {
         match std::str::from_utf8(reszta) {
@@ -94,15 +97,17 @@ where
     if zrodla.is_empty() {
         return Ok(0);
     }
+    let zrodla_klucze: BTreeSet<OsString> = zrodla.iter().map(|rel| klucz(rel)).collect();
     let mut relacje: Vec<PathBuf> = spis(&profile_root, przerwanie)?.into_iter().collect();
     relacje.sort_by_key(|rel| std::cmp::Reverse(glebokosc(rel)));
     let mut usun = Vec::new();
     let mut chronione = BTreeSet::new();
     for rel in relacje {
         let katalog = zlacz(&profile_root, &rel);
+        let rel_klucz = klucz(&rel);
         let chroniony = if rel.as_os_str().is_empty()
-            || chronione.contains(&rel)
-            || zrodla.contains(&rel)
+            || chronione.contains(&rel_klucz)
+            || zrodla_klucze.contains(&rel_klucz)
             || ukryta(&rel)
             || jest_symlinkiem(&zlacz(&katalog, "SKILL.md"))
         {
@@ -111,7 +116,7 @@ where
             !managed(&katalog).map_err(E::from)?
         };
         if chroniony {
-            chronione.extend(przodkowie(&rel));
+            chronione.extend(przodkowie(&rel).iter().map(|przodek| klucz(przodek)));
         } else {
             usun.push(rel);
         }
@@ -123,18 +128,7 @@ where
             continue;
         }
         let katalog = zlacz(&profile_root, rel);
-        let mut blad_przerwania: Option<E> = None;
-        let wynik = pobieracz::usun_drzewo(&katalog, &mut || match przerwanie() {
-            Ok(()) => Ok(()),
-            Err(blad) => {
-                blad_przerwania = Some(blad);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
-            }
-        });
-        if let Some(blad) = blad_przerwania {
-            return Err(blad);
-        }
-        wynik.map_err(E::from)?;
+        usun_drzewo(&katalog, przerwanie)?;
     }
     if !usuniete.is_empty() {
         usuniete.sort();
@@ -207,6 +201,11 @@ fn glebokosc(rel: &Path) -> usize {
     rel.iter().count()
 }
 
+/// Klucz porównania relacji: na Windows jak `WindowsPath` (wielkość liter bez znaczenia), na POSIX bez zmian.
+fn klucz(rel: &Path) -> OsString {
+    system::normcase(rel.as_os_str())
+}
+
 /// `rel.parents`: przodkowie od najbliższego do `Path('.')` (pustej ścieżki), bez samego `rel`.
 fn przodkowie(rel: &Path) -> Vec<PathBuf> {
     let czesci: Vec<&OsStr> = rel.iter().collect();
@@ -231,6 +230,55 @@ fn as_posix(rel: &Path) -> String {
         .map(|czesc| czesc.to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Usuwa drzewo jak `shutil.rmtree`: bez zdejmowania ochrony plików, bez wchodzenia w dowiązania i junction.
+fn usun_drzewo<E>(p: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<(), E>
+where
+    E: From<Blad>,
+{
+    przerwanie()?;
+    let p = system::pathlib(p.as_os_str());
+    let meta = fs::symlink_metadata(&p).map_err(|e| E::from(Blad::systemu(e, &p)))?;
+    if meta.file_type().is_symlink() {
+        return Err(E::from(Blad::bez_sciezki(io::Error::other(
+            "Cannot call rmtree on a symbolic link",
+        ))));
+    }
+    if !meta.is_dir() {
+        // rmtree na pliku: Python woła scandir, czyli NotADirectoryError z nazwą pliku
+        return fs::read_dir(&p).map(|_| ()).map_err(|e| E::from(Blad::systemu(e, &p)));
+    }
+    usun_drzewo_wew(&p, przerwanie)?;
+    przerwanie()?;
+    fs::remove_dir(&p).map_err(|e| E::from(Blad::systemu(e, &p)))
+}
+
+fn usun_drzewo_wew<E>(p: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<(), E>
+where
+    E: From<Blad>,
+{
+    przerwanie()?;
+    let wpisy = fs::read_dir(p).map_err(|e| E::from(Blad::systemu(e, p)))?;
+    let mut lista = Vec::new();
+    for wpis in wpisy {
+        przerwanie()?;
+        let wpis = wpis.map_err(|e| E::from(Blad::systemu(e, p)))?;
+        lista.push(wpis.path());
+    }
+    for sciezka in lista {
+        przerwanie()?;
+        let meta = fs::symlink_metadata(&sciezka).map_err(|e| E::from(Blad::systemu(e, &sciezka)))?;
+        if meta.file_type().is_symlink() || przenosne::jest_dowiazaniem(&sciezka) {
+            przenosne::usun_dowiazanie(&sciezka).map_err(E::from)?;
+        } else if meta.is_dir() {
+            usun_drzewo_wew(&sciezka, przerwanie)?;
+            fs::remove_dir(&sciezka).map_err(|e| E::from(Blad::systemu(e, &sciezka)))?;
+        } else {
+            przenosne::usun_plik(&sciezka).map_err(|e| E::from(Blad::systemu(e, &sciezka)))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -429,5 +477,114 @@ mod testy {
             );
         }
         assert!(profil.join("stary").exists());
+    }
+
+    #[test]
+    fn klucz_relacji_jak_windows_path() {
+        let rel = Path::new("A/B");
+        let wynik = klucz(rel);
+        #[cfg(windows)]
+        assert_eq!(wynik, OsString::from("a\\b"));
+        #[cfg(unix)]
+        assert_eq!(wynik.as_os_str(), rel.as_os_str());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usuwanie_blad_zachowuje_prawa_pliku_i_katalogu() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let t = Katalog::nowy();
+        let baza = t.sciezka();
+        if fs::metadata(baza).unwrap().uid() == 0 {
+            return;
+        }
+        let katalog = baza.join("katalog");
+        let plik = katalog.join("plik.txt");
+        fs::create_dir_all(&katalog).unwrap();
+        fs::write(&plik, b"treść").unwrap();
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o640)).unwrap();
+        fs::set_permissions(&katalog, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let mut przerwanie = || Ok::<(), Blad>(());
+        let blad = usun_drzewo(&katalog, &mut przerwanie).unwrap_err();
+        assert!(blad.zrodlo_systemu().is_some(), "{blad}");
+
+        let tryb_pliku = fs::metadata(&plik).unwrap().permissions().mode() & 0o777;
+        let tryb_katalogu = fs::metadata(&katalog).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&katalog, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(tryb_pliku, 0o640);
+        assert_eq!(tryb_katalogu, 0o500);
+        assert!(plik.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn usuwanie_bledu_nie_zmienia_praw_celu_dowiazania() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+        let t = Katalog::nowy();
+        let baza = t.sciezka();
+        if fs::metadata(baza).unwrap().uid() == 0 {
+            return;
+        }
+        let cel = baza.join("cel.txt");
+        fs::write(&cel, b"cel").unwrap();
+        fs::set_permissions(&cel, fs::Permissions::from_mode(0o640)).unwrap();
+        let katalog = baza.join("katalog");
+        fs::create_dir(&katalog).unwrap();
+        symlink(&cel, katalog.join("link")).unwrap();
+        fs::set_permissions(&katalog, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let mut przerwanie = || Ok::<(), Blad>(());
+        let blad = usun_drzewo(&katalog, &mut przerwanie).unwrap_err();
+        assert!(blad.zrodlo_systemu().is_some(), "{blad}");
+
+        let tryb_celu = fs::metadata(&cel).unwrap().permissions().mode() & 0o777;
+        let tryb_katalogu = fs::metadata(&katalog).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&katalog, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(tryb_celu, 0o640);
+        assert_eq!(tryb_katalogu, 0o500);
+        assert!(fs::symlink_metadata(katalog.join("link")).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn main_usuwa_skill_z_dowiazaniem_bez_ruszania_celu() {
+        use std::os::unix::fs::symlink;
+
+        let t = Katalog::nowy();
+        let baza = t.sciezka();
+        let build = baza.join("build");
+        let profil = baza.join("profil");
+        skill(&build, "obecny", "metadata:\n  jarvo:\n");
+        skill(&profil, "stary", "metadata:\n  jarvo:\n");
+        let cel = baza.join("cel");
+        fs::create_dir(&cel).unwrap();
+        fs::write(cel.join("dane.txt"), b"dane").unwrap();
+        symlink(&cel, profil.join("stary").join("dowiazanie")).unwrap();
+
+        let (kod, wyjscie, bledy) = uruchom(&[build.to_str().unwrap(), profil.to_str().unwrap()]).unwrap();
+        assert_eq!(kod, 0);
+        assert!(bledy.is_empty());
+        assert_eq!(wyjscie, vec!["usunięte skille spoza buildu: stary".to_owned()]);
+        assert!(!profil.join("stary").exists());
+        assert_eq!(fs::read(cel.join("dane.txt")).unwrap(), b"dane");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn main_nie_usuwa_skilla_o_innej_wielkosci_liter() {
+        let t = Katalog::nowy();
+        let baza = t.sciezka();
+        let build = baza.join("build");
+        let profil = baza.join("profil");
+        skill(&build, "Web/Audyt", "metadata:\n  jarvo:\n");
+        skill(&profil, "web/audyt", "metadata:\n  jarvo:\n");
+
+        let (kod, wyjscie, bledy) = uruchom(&[build.to_str().unwrap(), profil.to_str().unwrap()]).unwrap();
+        assert_eq!(kod, 0);
+        assert!(wyjscie.is_empty() && bledy.is_empty());
+        assert!(profil.join("web").join("audyt").exists());
     }
 }
