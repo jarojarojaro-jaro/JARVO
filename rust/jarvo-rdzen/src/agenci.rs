@@ -1833,24 +1833,32 @@ mod testy {
         assert!(!katalog(&u).join("fleet.yaml").exists());
     }
 
+    fn uruchom_liste(u: &Uklad, jako_json: bool) -> (i32, Vec<String>) {
+        let mut linie = Vec::new();
+        let kod = {
+            let mut wypisz = |tekst: &str| {
+                linie.push(tekst.to_owned());
+                Ok::<(), BladTest>(())
+            };
+            polecenie_lista(u, jako_json, &mut wypisz).unwrap()
+        };
+        (kod, linie)
+    }
+
     #[test]
     fn polecenie_lista_wypisuje_agentow_i_json() {
         let t = Katalog::nowy();
         let u = uklad_testowy(&t);
-        let mut linie = Vec::new();
-        let mut wypisz = |tekst: &str| {
-            linie.push(tekst.to_owned());
-            Ok::<(), BladTest>(())
-        };
-        assert_eq!(polecenie_lista(&u, false, &mut wypisz).unwrap(), 0);
+        let (kod, linie) = uruchom_liste(&u, false);
+        assert_eq!(kod, 0);
         assert!(linie[0].starts_with("Nie masz jeszcze własnych agentów."));
         let mut zegar = || Ok::<f64, BladTest>(0.0);
         nowy(&u, "FutureDoze", "kanał YouTube", "", &mut zegar).unwrap();
-        linie.clear();
-        assert_eq!(polecenie_lista(&u, false, &mut wypisz).unwrap(), 0);
+        let (kod, linie) = uruchom_liste(&u, false);
+        assert_eq!(kod, 0);
         assert_eq!(linie[0], "- FutureDoze (@futuredoze, jarvo-futuredoze): kanał YouTube");
-        linie.clear();
-        assert_eq!(polecenie_lista(&u, true, &mut wypisz).unwrap(), 0);
+        let (kod, linie) = uruchom_liste(&u, true);
+        assert_eq!(kod, 0);
         let dane: Value = serde_json::from_str(&linie[0]).unwrap();
         assert_eq!(dane["agenci"][0]["name"], json!("jarvo-futuredoze"));
         assert_eq!(dane["prosba"], json!(false));

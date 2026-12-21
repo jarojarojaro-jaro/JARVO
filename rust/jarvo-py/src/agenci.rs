@@ -10,7 +10,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyBool, PyDict, PyList, PySet, PyTuple};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Agenci właściciela: `jarvo agent nowy|lista|wdroz`, wpisy fleet.yaml, SOUL.md, stan \
                         wdrożenia i pętla czekania z przerywanym zamkiem; logika w jarvo-rdzen \
