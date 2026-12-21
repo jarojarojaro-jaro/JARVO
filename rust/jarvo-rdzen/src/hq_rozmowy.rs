@@ -18,6 +18,7 @@ use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use rusqlite::Connection;
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use serde_json::{Map, Value};
 
@@ -432,8 +433,8 @@ pub trait Baza: Clone + Send + Sync {
     fn w_transakcji(&self) -> Result<bool, Self::Blad>;
     /// Zamyka połączenie.
     fn zamknij(&self) -> Result<(), Self::Blad>;
-    /// Kopia bazy do pliku `cel` (`backup`).
-    fn kopia_do(&self, cel: &Path) -> Result<(), Self::Blad>;
+    /// Kopia bazy do pliku `cel` (`backup`), z przerywalnym czekaniem.
+    fn kopia_do(&self, cel: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Self::Blad>;
 }
 
 /// Otoczenie wtyczki: otwieranie połączeń, zegar, identyfikatory, migracje i `tryb_pliku` z `przenosne.py`.
@@ -510,6 +511,45 @@ pub fn wartosc_i64(v: &Wartosc) -> Option<i64> {
         Wartosc::Real(f) => Some(*f as i64),
         Wartosc::Text(s) => parsuj::<i64>(s),
         _ => None,
+    }
+}
+
+/// `float(x or 0)` dla wartości SQLite: pusty/NULL/zero daje 0.0, zły tekst daje `ValueError`.
+fn wartosc_float(v: &Wartosc) -> Result<f64, Blad> {
+    let prawdziwa = match v {
+        Wartosc::Null => false,
+        Wartosc::Int(i) => *i != 0,
+        Wartosc::Real(f) => *f != 0.0,
+        Wartosc::Text(s) => !s.is_empty(),
+        Wartosc::Blob(b) => !b.is_empty(),
+    };
+    if !prawdziwa {
+        return Ok(0.0);
+    }
+    match v {
+        Wartosc::Null => Ok(0.0),
+        Wartosc::Int(i) => Ok(*i as f64),
+        Wartosc::Real(f) => Ok(*f),
+        Wartosc::Text(s) => parsuj::<f64>(s).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("could not convert string to float: {}", system::repr_napisu(s)),
+            )
+        }),
+        Wartosc::Blob(b) => {
+            let tekst = std::str::from_utf8(b).ok();
+            let wynik = tekst.and_then(parsuj::<f64>);
+            wynik.ok_or_else(|| {
+                let pokaz = match tekst {
+                    Some(s) => format!("b{}", system::repr_napisu(s)),
+                    None => format!("b{}", system::repr_napisu(&String::from_utf8_lossy(b))),
+                };
+                Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    format!("could not convert string to float: {pokaz}"),
+                )
+            })
+        }
     }
 }
 
@@ -1480,7 +1520,7 @@ impl<B: Baza> Rozmowy<B> {
             Err(e) => return Err(Blad::systemu(e, &cel).into()),
         }
         plik_0600(&cel, k)?;
-        self.conn.kopia_do(&cel)?;
+        self.conn.kopia_do(&cel, k.przerwanie)?;
         match k.ot.tryb_0600(&cel) {
             Ok(()) => {}
             Err(e) if k.ot.czy_oserror(&e) => {}
@@ -3790,33 +3830,28 @@ pub fn sesja_w_profilu<O: Otoczenie>(
         Ok(())
     };
     let wynik = sqlite::odczyt(&sciezka, Duration::from_secs(2), &mut czekanie, |conn| {
-        let aktywnosc_at = {
+        let aktywnosc = {
             let mut stmt = conn.prepare("SELECT COALESCE(last_activity_at, started_at) FROM sessions WHERE id = ?")?;
             let mut wiersze = stmt.query([sesja_id])?;
             let Some(wiersz) = wiersze.next()? else {
                 return Ok(None);
             };
-            match wiersz.get_ref(0)? {
-                ValueRef::Null => 0.0,
-                ValueRef::Integer(i) => i as f64,
-                ValueRef::Real(f) => f,
-                ValueRef::Text(b) => std::str::from_utf8(b)
-                    .ok()
-                    .and_then(|s| s.trim().parse::<f64>().ok())
-                    .unwrap_or(0.0),
-                ValueRef::Blob(_) => 0.0,
-            }
+            ref_do_wartosci(wiersz.get_ref(0)?)
         };
         let uzytkownika = {
             let mut stmt = conn.prepare("SELECT count(*) FROM messages WHERE session_id = ? AND role = 'user'")?;
             stmt.query_row([sesja_id], |r| r.get(0))?
         };
-        Ok(Some(SesjaWProfilu {
-            aktywnosc_at,
-            uzytkownika,
-        }))
+        Ok(Some((aktywnosc, uzytkownika)))
     })?;
-    Ok(wynik.flatten())
+    let Some((aktywnosc, uzytkownika)) = wynik.flatten() else {
+        return Ok(None);
+    };
+    let aktywnosc_at = wartosc_float(&aktywnosc).map_err(O::Blad::from)?;
+    Ok(Some(SesjaWProfilu {
+        aktywnosc_at,
+        uzytkownika,
+    }))
 }
 
 fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
@@ -3976,14 +4011,13 @@ impl From<rusqlite::Error> for BladSqlite {
 
 fn rodzaj_sqlite(kod: i32) -> Rodzaj {
     match kod {
-        2 => Rodzaj::SqliteWewnetrzny,
-        7 => Rodzaj::SqlitePamiec,
+        2 | 12 => Rodzaj::SqliteWewnetrzny,
         5 => Rodzaj::SqliteZajety,
-        18 | 20 => Rodzaj::SqliteDane,
-        19 => Rodzaj::SqliteIntegralnosc,
+        7 => Rodzaj::SqlitePamiec,
+        18 => Rodzaj::SqliteDane,
+        19 | 20 => Rodzaj::SqliteIntegralnosc,
         21 | 25 => Rodzaj::SqliteInterfejs,
-        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => Rodzaj::SqliteBaza,
-        1 | 8..=10 | 12 | 14 | 17 | 22 => Rodzaj::Sqlite,
+        1 | 3 | 4 | 6 | 8..=10 | 13..=17 => Rodzaj::Sqlite,
         _ => Rodzaj::SqliteBaza,
     }
 }
@@ -4000,6 +4034,7 @@ pub fn rodzaj_sqlite_bledu(rodzaj: Rodzaj) -> bool {
             | Rodzaj::SqliteWewnetrzny
             | Rodzaj::SqliteInterfejs
             | Rodzaj::SqlitePamiec
+            | Rodzaj::SqliteProgramowanie
     )
 }
 
@@ -4023,7 +4058,7 @@ impl BladSqlite {
 
 fn blad_zamknietej() -> BladSqlite {
     BladSqlite(Blad::komunikat(
-        Rodzaj::SqliteBaza,
+        Rodzaj::SqliteProgramowanie,
         "Cannot operate on a closed database.",
     ))
 }
@@ -4132,7 +4167,8 @@ impl Baza for BazaSqlite {
 
     fn w_transakcji(&self) -> Result<bool, BladSqlite> {
         let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(g.as_ref().is_some_and(|conn| !conn.is_autocommit()))
+        let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
+        Ok(!conn.is_autocommit())
     }
 
     fn zamknij(&self) -> Result<(), BladSqlite> {
@@ -4140,12 +4176,25 @@ impl Baza for BazaSqlite {
         Ok(())
     }
 
-    fn kopia_do(&self, cel: &Path) -> Result<(), BladSqlite> {
+    fn kopia_do(
+        &self,
+        cel: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(), BladSqlite> {
         let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
-        let _ = fs::remove_file(cel);
-        let p = cel.to_string_lossy().replace('\'', "''");
-        conn.execute_batch(&format!("VACUUM INTO '{p}'"))?;
+        let mut dst = Connection::open(cel)?;
+        let backup = Backup::new(conn, &mut dst)?;
+        loop {
+            przerwanie().map_err(Blad::bez_sciezki).map_err(BladSqlite::from)?;
+            let wynik = backup.step(100)?;
+            if wynik == StepResult::Done {
+                break;
+            }
+            if matches!(wynik, StepResult::Busy | StepResult::Locked) {
+                sen_z_przerwaniem(0.01, &mut *przerwanie).map_err(BladSqlite::from)?;
+            }
+        }
         Ok(())
     }
 }
@@ -4347,6 +4396,16 @@ mod testy {
 
     #[test]
     fn migracja_bledy_i_kopie() {
+        assert_eq!(rodzaj_sqlite(2), Rodzaj::SqliteWewnetrzny);
+        assert_eq!(rodzaj_sqlite(12), Rodzaj::SqliteWewnetrzny);
+        assert_eq!(rodzaj_sqlite(5), Rodzaj::SqliteZajety);
+        assert_eq!(rodzaj_sqlite(6), Rodzaj::Sqlite);
+        assert_eq!(rodzaj_sqlite(11), Rodzaj::SqliteBaza);
+        assert_eq!(rodzaj_sqlite(18), Rodzaj::SqliteDane);
+        assert_eq!(rodzaj_sqlite(19), Rodzaj::SqliteIntegralnosc);
+        assert_eq!(rodzaj_sqlite(20), Rodzaj::SqliteIntegralnosc);
+        assert_eq!(rodzaj_sqlite(21), Rodzaj::SqliteInterfejs);
+        assert_eq!(rodzaj_sqlite(25), Rodzaj::SqliteInterfejs);
         let dir = katalog("migracja");
         let mut ot = OtoczenieTest::nowy();
         let sciezka = dir.join("r.db");
@@ -4401,6 +4460,12 @@ mod testy {
         let baza_sciezka = dir.join("kopie.db");
         let baza = z_ot!(&mut ot3, |k| Rozmowy::nowy(baza_sciezka, k)).unwrap();
         z_ot!(&mut ot3, |k| baza.migruj(k)).unwrap();
+        baza.polaczenie()
+            .skrypt(
+                "CREATE TABLE rowid_test (x TEXT); INSERT INTO rowid_test VALUES ('a'), ('b'), ('c'); \
+                 DELETE FROM rowid_test WHERE x = 'b';",
+            )
+            .unwrap();
         let w = z_ot!(&mut ot3, |k| baza
             .utworz_watek(k, "Stary", "zwykly", "jarvo", None, None, None, false))
         .unwrap();
@@ -4428,6 +4493,19 @@ mod testy {
         assert_eq!(tytul, "Stary");
         let wersja_kopii: i64 = kopia.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(wersja_kopii, baza_wersja + 2);
+        let mut rowidy_stmt = kopia.prepare("SELECT rowid FROM rowid_test ORDER BY rowid").unwrap();
+        let rowidy: Vec<i64> = rowidy_stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(rowidy, vec![1, 3]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let tryb = fs::metadata(dir.join(&kopie[1])).unwrap().permissions().mode() & 0o777;
+            assert_eq!(tryb, 0o600);
+        }
         let w1 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
         let w2 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
         assert_eq!(w1, w2);
@@ -4436,9 +4514,22 @@ mod testy {
         assert_eq!(kursor.wiersze, vec![vec![Wartosc::Int(1)]]);
         assert_eq!(kursor.rowcount, -1);
         z_ot!(&mut ot3, |k| baza.zamknij(k)).unwrap();
+        let blad = baza.polaczenie().zapytanie("SELECT 1", &[]).unwrap_err();
+        assert!(blad.czy_sqlite());
         assert!(matches!(
-            baza.polaczenie().zapytanie("SELECT 1", &[]),
-            Err(blad) if blad.czy_sqlite()
+            &blad.0,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteProgramowanie,
+                ..
+            }
+        ));
+        let blad = baza.polaczenie().w_transakcji().unwrap_err();
+        assert!(matches!(
+            &blad.0,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteProgramowanie,
+                ..
+            }
         ));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4752,6 +4843,25 @@ mod testy {
         let zly = dir.join("zly_fleet.json");
         fs::write(&zly, "[1]").unwrap();
         assert!(agenci_z_fleet_json_path(&zly).is_err());
+        let zly_state = dir.join("zly_state.db");
+        let stan_zly = Connection::open(&zly_state).unwrap();
+        stan_zly
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at TEXT);
+                 CREATE TABLE messages (session_id TEXT, role TEXT);
+                 INSERT INTO sessions VALUES ('s-zly', 1.0, 'nie liczba');
+                 INSERT INTO messages VALUES ('s-zly', 'user');",
+            )
+            .unwrap();
+        drop(stan_zly);
+        let blad = z_ot!(&mut ot, |k| sesja_w_profilu(&zly_state, "s-zly", k)).unwrap_err();
+        assert!(matches!(
+            &blad.0,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                tekst,
+            } if tekst.contains("could not convert string to float")
+        ));
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4779,6 +4889,13 @@ mod testy {
         let dir = katalog("tx");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
+        let cel = dir.join("kopia.db");
+        z_ot!(&mut ot, |k| plik_0600(&cel, k)).unwrap();
+        let mut przerwane = || -> std::io::Result<()> {
+            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+        };
+        let blad = db.polaczenie().kopia_do(&cel, &mut przerwane).unwrap_err();
+        assert!(!blad.czy_sqlite());
         assert!(!db.w_transakcji());
         let guard = z_ot!(&mut ot, |k| db.tx_wejscie(k)).unwrap();
         assert!(db.w_transakcji());

@@ -18,6 +18,7 @@ mod hq_rozmowy;
     SqliteWewnetrzny,
     SqliteInterfejs,
     SqlitePamiec,
+    SqliteProgramowanie,
 
 ## rust/jarvo-py/src/wspolne.rs
             Rodzaj::Runtime => PyRuntimeError::new_err(tekst),
@@ -28,10 +29,12 @@ mod hq_rozmowy;
             Rodzaj::SqliteDane => wyjatek_biblioteki(py, "sqlite3", "DataError", tekst),
             Rodzaj::SqliteWewnetrzny => wyjatek_biblioteki(py, "sqlite3", "InternalError", tekst),
             Rodzaj::SqliteInterfejs => wyjatek_biblioteki(py, "sqlite3", "InterfaceError", tekst),
-            Rodzaj::SqlitePamiec => wyjatek_biblioteki(py, "builtins", "MemoryError", tekst),
+            Rodzaj::SqlitePamiec => pyo3::exceptions::PyMemoryError::new_err(tekst),
+            Rodzaj::SqliteProgramowanie => wyjatek_biblioteki(py, "sqlite3", "ProgrammingError", tekst),
 
 ## rust/Cargo.toml
 
 ## rust/jarvo-rdzen/Cargo.toml
+rusqlite.features = ["backup"]
 
 ## rust/jarvo-py/Cargo.toml
