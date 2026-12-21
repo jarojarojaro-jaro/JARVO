@@ -208,6 +208,7 @@ pub struct Klient {
     tls: Arc<rustls::ClientConfig>,
     proxy: UstawieniaProxy,
     lokalny_instalator: bool,
+    limit: Duration,
 }
 
 #[derive(Debug)]
@@ -218,8 +219,13 @@ pub enum BladHttp {
 
 impl Klient {
     pub fn nowy() -> Result<Self, Blad> {
+        Self::z_limitem(Duration::from_secs(60))
+    }
+
+    pub fn z_limitem(limit: Duration) -> Result<Self, Blad> {
         Ok(Self {
             tls: konfiguracja_tls()?,
+            limit,
             lokalny_instalator: false,
             proxy: proxy_z_otoczenia(),
         })
@@ -249,9 +255,9 @@ impl Klient {
                 return Err(odmowa());
             }
             let mut agent = ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(60))
-                .timeout_read(Duration::from_secs(60))
-                .timeout_write(Duration::from_secs(60))
+                .timeout_connect(self.limit)
+                .timeout_read(self.limit)
+                .timeout_write(self.limit)
                 .redirects(0)
                 .tls_config(self.tls.clone());
             if !lokalny && let Some(proxy) = proxy_dla_adresu(url.as_str(), &self.proxy) {
