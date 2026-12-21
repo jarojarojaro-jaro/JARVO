@@ -158,13 +158,7 @@ fn program_tailscale_py(py: Python<'_>) -> PyResult<Option<String>> {
 }
 
 /// Adresy panelu w sieci, także z podmienionej `adresy()` z modułu publicznego.
-fn adresy_py(
-    py: Python<'_>,
-    ust: &Value,
-    port: i64,
-    sciezka: &str,
-    bezposrednie: bool,
-) -> PyResult<Vec<String>> {
+fn adresy_py(py: Python<'_>, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> PyResult<Vec<String>> {
     if !podmienione(py, "adresy")? {
         return Ok(rdzen::adresy(ust, port, sciezka, bezposrednie));
     }
@@ -305,13 +299,7 @@ impl rdzen::Http<BladPy> for KontekstHttp<'_> {
         zapytaj_http_py(self.py, self.ot.as_ref(), url, czas)
     }
 
-    fn adresy(
-        &mut self,
-        ust: &Value,
-        port: i64,
-        sciezka: &str,
-        bezposrednie: bool,
-    ) -> Result<Vec<String>, BladPy> {
+    fn adresy(&mut self, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Result<Vec<String>, BladPy> {
         adresy_py(self.py, ust, port, sciezka, bezposrednie).map_err(BladPy)
     }
 }
@@ -357,13 +345,7 @@ impl rdzen::Http<BladPy> for Kontekst<'_> {
         zapytaj_http_py(self.py, self.ot.as_ref(), url, czas)
     }
 
-    fn adresy(
-        &mut self,
-        ust: &Value,
-        port: i64,
-        sciezka: &str,
-        bezposrednie: bool,
-    ) -> Result<Vec<String>, BladPy> {
+    fn adresy(&mut self, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Result<Vec<String>, BladPy> {
         adresy_py(self.py, ust, port, sciezka, bezposrednie).map_err(BladPy)
     }
 }

@@ -668,15 +668,10 @@ pub fn wazne_klucze_w(katalog: &Path, teraz: f64) -> i64 {
         let wygasa = match mapa.get("wygasa") {
             None => Some(0i128),
             Some(Value::Bool(b)) => Some(if *b { 1 } else { 0 }),
-            Some(Value::Number(n)) => {
-                if let Some(i) = n.as_i64() {
-                    Some(i128::from(i))
-                } else if let Some(u) = n.as_u64() {
-                    Some(i128::from(u))
-                } else {
-                    None
-                }
-            }
+            Some(Value::Number(n)) => n
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| n.as_u64().map(i128::from)),
             Some(_) => None,
         };
         if wygasa.is_some_and(|w| w as f64 > teraz) {
