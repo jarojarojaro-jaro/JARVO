@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -51,6 +54,8 @@ def test_wtyczka_liczy_ten_sam_adres(korzen):
     wtyczka = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wtyczka)
     assert wtyczka.adres_natywny(str(korzen)) == kanal.adres(korzen, "ster")
+    dlugi = korzen / ("ź" * 100)
+    assert wtyczka.adres_natywny(str(dlugi)) == kanal.adres(dlugi, "ster")
 
 
 @pytest.mark.posix_only
@@ -123,6 +128,45 @@ def test_odczyt_i_zapis_naraz(korzen):
     finally:
         k.close()
         srv.zamknij()
+
+
+@pytest.mark.posix_only
+@pytest.mark.parametrize("operacja", ["polacz", "zapytaj"])
+def test_sigint_przerywa_klienta(korzen, operacja):
+    """Sygnał dostaje tylko klient. Serwer przyjmuje połączenie, ale nie odsyła odpowiedzi."""
+    adres = kanal.adres(korzen, "ster")
+    Path(adres).parent.mkdir(parents=True)
+    klient = """
+import sys
+from komputer import kanal
+adres, operacja = sys.argv[1:]
+try:
+    if operacja == "zapytaj":
+        kanal.zapytaj(adres, {"polecenie": "stan"}, 30)
+    else:
+        while True:
+            kanal.polacz(adres, 30).close()
+except KeyboardInterrupt:
+    print("przerwano")
+"""
+    with socket.socket(socket.AF_UNIX) as serwer:
+        serwer.bind(adres)
+        serwer.listen()
+        serwer.settimeout(10)
+        with subprocess.Popen([sys.executable, "-c", klient, adres, operacja], cwd=REPO,
+                              stdout=subprocess.PIPE, text=True) as p:
+            try:
+                polaczenie, _ = serwer.accept()
+                with polaczenie:
+                    if operacja == "zapytaj":
+                        polaczenie.settimeout(5)
+                        assert json.loads(kanal.czytaj_wiersz(polaczenie)) == {"polecenie": "stan"}
+                    p.send_signal(signal.SIGINT)
+                    wynik, _ = p.communicate(timeout=5)
+                    assert p.returncode == 0 and wynik.strip() == "przerwano"
+            finally:
+                if p.poll() is None:
+                    p.kill()
 
 
 def test_pid_uslugi(korzen):
