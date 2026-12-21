@@ -155,7 +155,6 @@ __setitem__
 _current_frames
 _read_all
 _replace
-_zbierz_dopiski
 abort
 accumulate
 aclose
@@ -546,7 +545,6 @@ monotonic_ns
 most_common
 move_to_end
 namelist
-na_limicie
 ndim
 new_context
 new_event_loop
@@ -581,7 +579,6 @@ press_sequentially
 print_help
 print_stats
 process_time
-prowadz
 pstdev
 pthread_getcpuclockid
 ptp
@@ -766,7 +763,6 @@ wait_for_element_state
 wait_for_selector
 wait_for_url
 waitpid
-w_terminie
 waitstatus_to_exitcode
 websocket_connect
 with_name
@@ -782,7 +778,6 @@ writelines
 writerows
 writestr
 wstring_at
-wznow_po_ostrzezeniu
 x11_get_server_time
 zeros
 zeros_like
