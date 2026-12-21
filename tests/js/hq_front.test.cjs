@@ -818,8 +818,14 @@ test("Md: budżet czasu (≤ 50 ms na 100 KB, z zapasem na wolną maszynę CI) i
     if (ms < 250) continue;
     // zajęta maszyna (runner CI, serwer pod obciążeniem: 13.12 do 465 ms przy 36 ms na wolnej): o kwadratowym parserze
     // mówi wzrost czasu z rozmiarem, nie sam czas; 4× dłuższe wejście liniowo to ok. 4× dłużej, kwadratowo 16×
-    const cwierc = najlepszy(w.slice(0, w.length >> 2), 5);
-    ms = Math.min(ms, najlepszy(w, 3));
+    // pomiary parami w kilku rundach: chwilowy skok obciążenia trafia zwykle w jeden z pary (21.12: 302 ms na
+    // InstaBoxie z 12 biegami naraz), a kwadratowy parser przekracza 8× w każdej rundzie
+    let cwierc = 0;
+    for (let runda = 0; runda < 4; runda++) {
+      cwierc = najlepszy(w.slice(0, w.length >> 2), 5);
+      ms = Math.min(ms, najlepszy(w, 3));
+      if (ms < Math.max(250, 8 * cwierc)) break;
+    }
     assert.ok(ms < Math.max(250, 8 * cwierc), `${JSON.stringify(w.slice(0, 12))}…: ${ms.toFixed(1)} ms (¼ wejścia: ${cwierc.toFixed(1)} ms)`);
   }
   const duzy = "a".repeat(Md.MAKS + 10);
