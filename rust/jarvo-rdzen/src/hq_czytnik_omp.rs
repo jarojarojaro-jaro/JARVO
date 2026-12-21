@@ -56,7 +56,7 @@ pub const WZOR_LINKI_OGON: &str = r"\n.*?(?=\n\(załącznik: |\Z)";
 /// Wzór polecenia `jarvo oddaj`.
 pub const WZOR_ODDAJ: &str = r"jarvo[ \t]+oddaj(?![\w-])";
 /// Wzór otwarcia heredocu.
-pub const WZOR_HEREDOC: &str = r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2";
+pub const WZOR_HEREDOC: &str = r#"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2"#;
 /// Wzór nazwy narzędzia telefonu (PhoneUse).
 pub const WZOR_NARZEDZIE_TELEFONU: &str = r"^mcp__phone__?(act|batch|screen|shot|ping|wait)$";
 /// Wzór nazwy telefonu.
@@ -2701,7 +2701,7 @@ mod testy {
         assert_eq!(za_cudzyslowem("\"abc\" reszta", 0), 5);
         assert_eq!(za_cudzyslowem("'abc'", 0), 5);
         assert_eq!(za_cudzyslowem("\"a\\\"b\" x", 0), 6);
-        assert_eq!(za_cudzyslowem("\"niezamknięty", 0), 12);
+        assert_eq!(za_cudzyslowem("\"niezamknięty", 0), 13);
         assert_eq!(
             tekst(&dane_json(json!([
                 {"type": "thinking", "thinking": "x"},
@@ -3081,7 +3081,7 @@ mod testy {
         let o = z_skrotem(|s| cz.os_sesji(Some(&r), 200, &obce, true, s));
         let w = lista(&o);
         let n_wartosci: Vec<i64> = w.iter().map(|x| x["n"].as_i64().unwrap()).collect();
-        assert_eq!(n_wartosci, vec![0, 2, 1002, 1003]);
+        assert_eq!(n_wartosci, vec![0, 1000, 1002, 1003]);
         assert_eq!(w[2]["id"], "o1");
         assert_eq!(w[3]["id"], "o2");
     }
@@ -3299,7 +3299,7 @@ mod testy {
             if zwarte {
                 assert!(parsowane.is_empty());
             } else {
-                assert_eq!(parsowane, vec!["r1", "r2"]);
+                assert_eq!(parsowane, vec!["r1".to_owned(), "r2".to_owned()]);
             }
             let k1b = z_skrotem(|s| cz.szczegoly(&p, "a1", "c1", s)).unwrap();
             assert!(k1b.z_pamieci);

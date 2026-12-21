@@ -749,7 +749,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("_KLUCZ", kompiluj(&re, rdzen::WZOR_KLUCZ, None)?)?;
     let ucieczka = re.call_method1("escape", (rdzen::ZNACZNIK_LINKOW,))?;
-    let wzor_linki = format!("\n\n{}\n{}", ucieczka.str()?, rdzen::WZOR_LINKI_OGON);
+    let ucieczka_tekst = ucieczka.str()?.to_string_lossy().into_owned();
+    let wzor_linki = format!(r"\n\n{}\n{}", ucieczka_tekst, rdzen::WZOR_LINKI_OGON);
     let flaga_s = re.getattr("S")?;
     m.add("_LINKI", kompiluj(&re, &wzor_linki, Some(&flaga_s))?)?;
     m.add("_ODDAJ", kompiluj(&re, rdzen::WZOR_ODDAJ, None)?)?;
