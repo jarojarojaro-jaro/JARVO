@@ -60,10 +60,7 @@ fn tekst_obiektu(obiekt: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 fn czas_teraz(py: Python<'_>) -> PyResult<f64> {
-    py.import("time")?
-        .getattr("time")?
-        .call0()?
-        .extract::<f64>()
+    py.import("time")?.getattr("time")?.call0()?.extract::<f64>()
 }
 
 fn czas_wywolania(py: Python<'_>) -> Result<f64, BladWywolania> {
@@ -170,7 +167,7 @@ fn domyslny_time() -> Py<PyAny> {
     })
 }
 
-fn modul_agenci(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+fn modul_agenci<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?;
     let z_reeksportu = modules.call_method1("get", ("jarvo.agenci",))?;
@@ -202,9 +199,7 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
     fn karty_w_toku(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<Vec<String>, Self::Blad> {
         Python::attach(|py| -> PyResult<Vec<String>> {
             let modul = py.import("jarvo.aktualizacja")?;
-            let wynik = modul
-                .getattr("karty_w_toku")?
-                .call1((self.u_py.clone_ref(py),))?;
+            let wynik = modul.getattr("karty_w_toku")?.call1((self.u_py.clone_ref(py),))?;
             if !wynik.is_truthy()? {
                 return Ok(Vec::new());
             }
@@ -225,10 +220,9 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
             let modul = py.import("jarvo.wiedza_cli")?;
             let kw = PyDict::new(py);
             kw.set_item("log", self.log_py.clone_ref(py))?;
-            let wynik = modul.getattr("wdroz_flote")?.call(
-                (self.u_py.clone_ref(py), self.ot_py.clone_ref(py)),
-                Some(&kw),
-            )?;
+            let wynik = modul
+                .getattr("wdroz_flote")?
+                .call((self.u_py.clone_ref(py), self.ot_py.clone_ref(py)), Some(&kw))?;
             let agenci_obj = wynik.get_item("agenci")?;
             let mut agenci = Vec::new();
             for element in agenci_obj.try_iter()? {
@@ -241,10 +235,7 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
                     zrestartowane.push(element?.extract::<String>()?);
                 }
             }
-            Ok(rdzen::WynikWdrozenia {
-                agenci,
-                zrestartowane,
-            })
+            Ok(rdzen::WynikWdrozenia { agenci, zrestartowane })
         });
         match wynik {
             Ok(wynik) => Ok(wynik),
@@ -265,13 +256,11 @@ impl rdzen::ZaleznosciWdrozenia for ZaleznosciPy {
     }
 
     fn czekaj(&mut self, sekundy: f64) -> Result<(), Self::Blad> {
-        Python::attach(|py| self.czekaj_py.bind(py).call1((sekundy,)).map(|_| ()))
-            .map_err(BladWywolania)
+        Python::attach(|py| self.czekaj_py.bind(py).call1((sekundy,)).map(|_| ())).map_err(BladWywolania)
     }
 
     fn zegar(&mut self) -> Result<f64, Self::Blad> {
-        Python::attach(|py| self.zegar_py.bind(py).call0()?.extract::<f64>())
-            .map_err(BladWywolania)
+        Python::attach(|py| self.zegar_py.bind(py).call0()?.extract::<f64>()).map_err(BladWywolania)
     }
 
     fn teraz(&mut self) -> Result<f64, Self::Blad> {
@@ -295,29 +284,20 @@ struct TloPy {
 impl rdzen::Tlo for TloPy {
     type Blad = BladWywolania;
 
-    fn uruchom(
-        &mut self,
-        _u: &jarvo_rdzen::sciezki::Uklad,
-        log: &Path,
-    ) -> Result<i32, rdzen::BladTla<Self::Blad>> {
+    fn uruchom(&mut self, _u: &jarvo_rdzen::sciezki::Uklad, log: &Path) -> Result<i32, rdzen::BladTla<Self::Blad>> {
         let wynik: PyResult<i32> = Python::attach(|py| {
             let ot = self.ot_py.bind(py);
             let u_py = self.u_py.clone_ref(py);
             let aktualizacja = py.import("jarvo.aktualizacja")?;
             let env1 = ot.getattr("env")?;
-            let argv = aktualizacja.getattr("argv_w_tle")?.call1((
-                u_py.clone_ref(py),
-                env1,
-                "agent",
-                "wdroz",
-            ))?;
+            let argv = aktualizacja
+                .getattr("argv_w_tle")?
+                .call1((u_py.clone_ref(py), env1, "agent", "wdroz"))?;
             let env2 = ot.getattr("env")?;
             let instalator = py.import("jarvo.instalator")?;
             let env_floty = instalator.getattr("env_floty")?.call1((env2,))?;
             let odinstalowanie = py.import("jarvo.odinstalowanie")?;
-            let env_podprocesu = odinstalowanie
-                .getattr("env_podprocesu")?
-                .call1((u_py, env_floty))?;
+            let env_podprocesu = odinstalowanie.getattr("env_podprocesu")?.call1((u_py, env_floty))?;
             let log_py = sciezka_py(py, log)?;
             ot.call_method1("uruchom_w_tle", (argv, env_podprocesu, log_py))?
                 .extract::<i32>()
@@ -325,12 +305,8 @@ impl rdzen::Tlo for TloPy {
         match wynik {
             Ok(pid) => Ok(pid),
             Err(err) => {
-                let (oserror, tekst) = Python::attach(|py| {
-                    (
-                        err.value(py).is_instance_of::<PyOSError>(),
-                        oserror_tekst_py(py, &err),
-                    )
-                });
+                let (oserror, tekst) =
+                    Python::attach(|py| (err.value(py).is_instance_of::<PyOSError>(), oserror_tekst_py(py, &err)));
                 if oserror {
                     Err(rdzen::BladTla::OsError(tekst))
                 } else {
@@ -353,10 +329,7 @@ struct PoleceniaPy {
 impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     type Blad = BladWywolania;
 
-    fn instrukcja(
-        &mut self,
-        zrodlo: Option<&str>,
-    ) -> Result<String, rdzen::BladInstrukcji<Self::Blad>> {
+    fn instrukcja(&mut self, zrodlo: Option<&str>) -> Result<String, rdzen::BladInstrukcji<Self::Blad>> {
         match zrodlo {
             None | Some("") => Ok(String::new()),
             Some("-") => {
@@ -370,10 +343,7 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
                     Ok(tekst) => Ok(tekst),
                     Err(err) => {
                         let (oserror, tekst) = Python::attach(|py| {
-                            (
-                                err.value(py).is_instance_of::<PyOSError>(),
-                                oserror_tekst_py(py, &err),
-                            )
+                            (err.value(py).is_instance_of::<PyOSError>(), oserror_tekst_py(py, &err))
                         });
                         if oserror {
                             Err(rdzen::BladInstrukcji::OsError(tekst))
@@ -398,13 +368,7 @@ impl rdzen::SrodowiskoPolecenia for PoleceniaPy {
     }
 
     fn wypisz(&mut self, tekst: &str) -> Result<(), Self::Blad> {
-        Python::attach(|py| {
-            py.import("builtins")?
-                .getattr("print")?
-                .call1((tekst,))
-                .map(|_| ())
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| py.import("builtins")?.getattr("print")?.call1((tekst,)).map(|_| ())).map_err(BladWywolania)
     }
 
     fn wypisz_blad(&mut self, tekst: &str) -> Result<(), Self::Blad> {
@@ -480,16 +444,11 @@ fn wartosc_py(obiekt: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
     if let Ok(slownik) = obiekt.cast::<PyDict>() {
         let mut mapa = Map::new();
         for (klucz, wartosc) in slownik.iter() {
-            mapa.insert(
-                klucz.str()?.to_string_lossy().into_owned(),
-                wartosc_py(&wartosc)?,
-            );
+            mapa.insert(klucz.str()?.to_string_lossy().into_owned(), wartosc_py(&wartosc)?);
         }
         return Ok(Value::Object(mapa));
     }
-    Ok(Value::String(
-        obiekt.str()?.to_string_lossy().into_owned(),
-    ))
+    Ok(Value::String(obiekt.str()?.to_string_lossy().into_owned()))
 }
 
 /// Jak scripts/fleetlib.py `zloz`: NFKD bez znaków łączących, ł→l, małe litery.
@@ -516,10 +475,7 @@ fn katalog<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
 fn lista<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
     let wpisy = py_wynik(py, rdzen::lista(&u))?;
-    let elementy = wpisy
-        .iter()
-        .map(|v| z_json(py, v))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elementy = wpisy.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
 
@@ -539,11 +495,7 @@ fn _jedna_linia(tekst: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// SOUL.md agenta: kim jest, rola, instrukcja właściciela i znacznik protokołu floty.
 #[pyfunction]
-fn soul(
-    nazwa: &Bound<'_, PyAny>,
-    rola: &Bound<'_, PyAny>,
-    instrukcja: &Bound<'_, PyAny>,
-) -> PyResult<String> {
+fn soul(nazwa: &Bound<'_, PyAny>, rola: &Bound<'_, PyAny>, instrukcja: &Bound<'_, PyAny>) -> PyResult<String> {
     let nazwa = tekst_obiektu(nazwa)?;
     let rola = tekst_obiektu(rola)?;
     let instrukcja = tekst_lub_pusty(instrukcja)?;
@@ -600,10 +552,7 @@ fn _zapisz_stan<'py>(
     let mut pary: Vec<(String, serde_json::Value)> = Vec::new();
     if let Some(pola) = pola {
         for (klucz, wartosc) in pola.iter() {
-            pary.push((
-                klucz.str()?.to_string_lossy().into_owned(),
-                wartosc_py(&wartosc)?,
-            ));
+            pary.push((klucz.str()?.to_string_lossy().into_owned(), wartosc_py(&wartosc)?));
         }
     }
     let teraz = czas_teraz(py)?;
@@ -815,17 +764,11 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
     k.call_method("add_argument", ("--rola",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("metavar", "PLIK")?;
-    kw.set_item(
-        "help",
-        "instrukcja agenta z pliku (Markdown albo tekst); - = wejście",
-    )?;
+    kw.set_item("help", "instrukcja agenta z pliku (Markdown albo tekst); - = wejście")?;
     k.call_method("add_argument", ("--instrukcja",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("action", "store_true")?;
-    kw.set_item(
-        "help",
-        "wdróż od razu w tym terminalu (domyślnie robi to pomocnik)",
-    )?;
+    kw.set_item("help", "wdróż od razu w tym terminalu (domyślnie robi to pomocnik)")?;
     k.call_method("add_argument", ("--teraz",), Some(&kw))?;
     let kw = PyDict::new(py);
     kw.set_item("funkcja", polecenie_nowy)?;
@@ -858,9 +801,7 @@ fn dodaj_polecenia(py: Python<'_>, sub: &Bound<'_, PyAny>) -> PyResult<()> {
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let builtins = py.import("builtins")?;
-    builtins
-        .getattr("exec")?
-        .call1((ZRODLO_BLAD_AGENTA, m.dict()))?;
+    builtins.getattr("exec")?.call1((ZRODLO_BLAD_AGENTA, m.dict()))?;
     let klasa = m.getattr("BladAgenta")?;
     let _ = BLAD_AGENTA.set(py, klasa.unbind());
     m.add("KATALOG", rdzen::KATALOG)?;
@@ -876,10 +817,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ZNACZNIK", rdzen::ZNACZNIK)?;
     m.add("NAGLOWEK", rdzen::NAGLOWEK)?;
     let zarezerwowane = PyList::new(py, rdzen::ZAREZERWOWANE)?;
-    m.add(
-        "ZAREZERWOWANE",
-        builtins.getattr("frozenset")?.call1((zarezerwowane,))?,
-    )?;
+    m.add("ZAREZERWOWANE", builtins.getattr("frozenset")?.call1((zarezerwowane,))?)?;
     m.add_function(wrap_pyfunction!(zloz, m)?)?;
     m.add_function(wrap_pyfunction!(slug, m)?)?;
     m.add_function(wrap_pyfunction!(katalog, m)?)?;
