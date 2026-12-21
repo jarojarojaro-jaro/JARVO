@@ -567,6 +567,7 @@ pdf_page
 percentile
 perf_counter
 phonemize
+pipe
 pixbuf_get_from_window
 pointer
 popitem
