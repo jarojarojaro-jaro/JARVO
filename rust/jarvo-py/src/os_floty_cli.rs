@@ -19,12 +19,6 @@ pub const OPIS: &str = "`jarvo flota os`: oś zadań floty z `<dane>/jarvo/state
                         tylko do odczytu, i `jarvo flota stop`; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/os_floty_cli.rs).";
 
-impl From<PyErr> for BladWywolania {
-    fn from(blad: PyErr) -> Self {
-        BladWywolania(blad)
-    }
-}
-
 fn domyslny_uruchom() -> Py<PyAny> {
     Python::attach(|py| match py.import("subprocess").and_then(|m| m.getattr("run")) {
         Ok(f) => f.unbind(),

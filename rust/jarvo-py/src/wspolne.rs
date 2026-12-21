@@ -143,6 +143,12 @@ pub fn py_wynik<T>(py: Python<'_>, wynik: Result<T, Blad>) -> PyResult<T> {
 /// Błąd wywołania zwrotnego z Pythona albo błąd rdzenia, dla funkcji rdzenia z argumentami-funkcjami.
 pub struct BladWywolania(pub PyErr);
 
+impl From<PyErr> for BladWywolania {
+    fn from(blad: PyErr) -> Self {
+        Self(blad)
+    }
+}
+
 impl From<Blad> for BladWywolania {
     fn from(blad: Blad) -> Self {
         Python::attach(|py| BladWywolania(wyjatek(py, blad)))

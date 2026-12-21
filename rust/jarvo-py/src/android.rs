@@ -18,12 +18,6 @@ use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka
 pub const OPIS: &str = "Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: \
                         N12, U04, U05, E13, F08); logika w jarvo-rdzen (rust/jarvo-rdzen/src/android.rs).";
 
-impl From<PyErr> for BladWywolania {
-    fn from(e: PyErr) -> Self {
-        BladWywolania(e)
-    }
-}
-
 fn z_wynikiem<T>(wynik: Result<T, BladWywolania>, przerwanie: Option<PyErr>) -> PyResult<T> {
     match wynik {
         Ok(v) => Ok(v),
