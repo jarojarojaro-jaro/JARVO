@@ -10,7 +10,7 @@ use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyIndexError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PyModule, PyString, PyTuple};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
@@ -61,6 +61,18 @@ fn lista_napisow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     Ok(wynik)
 }
 
+/// Częściowe wyjście `subprocess.TimeoutExpired`: na POSIX bajty, na Windows tekst po `communicate()`.
+fn dane_wyjscia<'py>(py: Python<'py>, dane: Option<&[u8]>) -> PyResult<Bound<'py, PyAny>> {
+    match dane {
+        None => Ok(py.None().into_bound(py)),
+        Some(b) if cfg!(windows) => {
+            let tekst = jarvo_rdzen::przenosne::nowe_linie(&String::from_utf8_lossy(b));
+            Ok(PyString::new(py, &tekst).into_any())
+        }
+        Some(b) => Ok(PyBytes::new(py, b).into_any()),
+    }
+}
+
 fn jest_instancja(py: Python<'_>, blad: &PyErr, modul: &str, klasa: &str) -> bool {
     py.import(modul)
         .and_then(|m| m.getattr(klasa))
@@ -98,6 +110,18 @@ impl rdzen::BladOperacji for BladWywolania {
                 || self.0.is_instance_of::<PyAttributeError>(py)
                 || jest_instancja(py, &self.0, "subprocess", "SubprocessError")
         })
+    }
+
+    fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self {
+        BladWywolania(Python::attach(|py| {
+            let klasa = py.import("subprocess")?.getattr("TimeoutExpired")?;
+            let cmd = PyList::new(py, argv.iter().map(String::as_str))?;
+            let kw = PyDict::new(py);
+            kw.set_item("output", dane_wyjscia(py, stdout)?)?;
+            kw.set_item("stderr", dane_wyjscia(py, stderr)?)?;
+            let wyjatek = klasa.call((cmd, czas), Some(&kw))?;
+            Ok(PyErr::from_value(wyjatek))
+        }))
     }
 }
 
