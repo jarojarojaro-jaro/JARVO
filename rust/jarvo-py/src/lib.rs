@@ -21,6 +21,7 @@ mod manifest;
 mod manimgx;
 mod modele;
 mod mozg_sesji;
+mod nadzorca;
 mod os_floty_cli;
 mod paczka;
 mod panel_siec;
@@ -80,5 +81,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "instalator", instalator::OPIS, instalator::wypelnij)?;
     wspolne::podmodul(m, "aktualizacja", aktualizacja::OPIS, aktualizacja::wypelnij)?;
     wspolne::podmodul(m, "local_ai", local_ai::OPIS, local_ai::wypelnij)?;
+    wspolne::podmodul(m, "nadzorca", nadzorca::OPIS, nadzorca::wypelnij)?;
     Ok(())
 }

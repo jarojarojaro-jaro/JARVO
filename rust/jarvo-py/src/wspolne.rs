@@ -41,6 +41,10 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Nadzorca => crate::nadzorca::BladNadzorcy::new_err(tekst),
+            Rodzaj::NadzorcaJuzDziala => crate::nadzorca::NadzorcaJuzDziala::new_err(tekst),
+            Rodzaj::NadzorcaNieDziala => crate::nadzorca::NadzorcaNieDziala::new_err(tekst),
+            Rodzaj::NadzorcaZatrzymany => crate::nadzorca::NadzorcaZatrzymany::new_err(tekst),
             Rodzaj::Aktualizacja => crate::aktualizacja::BladAktualizacji::new_err(tekst),
             Rodzaj::Autostart => crate::autostart::BladAutostartu::new_err(tekst),
             Rodzaj::Programy => crate::bin_floty::BladProgramow::new_err(tekst),

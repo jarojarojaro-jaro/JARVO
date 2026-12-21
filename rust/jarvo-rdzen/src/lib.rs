@@ -22,6 +22,7 @@ pub mod manifest;
 pub mod manimgx;
 pub mod modele;
 pub mod mozg_sesji;
+pub mod nadzorca;
 pub mod os_floty_cli;
 pub mod otoczenie;
 pub mod paczka;
