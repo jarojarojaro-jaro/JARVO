@@ -1671,7 +1671,10 @@ mod testy {
             assert_eq!(cua, format!(r"\\.\pipe\jarvo-komputer-cua-{skrot1}"));
             assert!(ster.ends_with(&format!("jarvo-komputer-ster-{skrot1}")));
         } else {
-            assert_eq!(cua, root.join("stan").join("komputer").join("cua.sock").to_string_lossy());
+            assert_eq!(
+                cua,
+                root.join("stan").join("komputer").join("cua.sock").to_string_lossy()
+            );
         }
         let blad = adres(&root, "inny").unwrap_err();
         assert_eq!(blad.to_string(), "inny");
@@ -1735,7 +1738,13 @@ mod testy {
         std::os::unix::fs::symlink(&inny, &link).unwrap();
         let blad = przygotuj_katalog_gniazda(&link.join("cua.sock")).unwrap_err();
         assert!(blad.to_string().contains("nie należy do bieżącego użytkownika"));
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::Kanalu, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Kanalu,
+                ..
+            }
+        ));
     }
 
     #[cfg(unix)]
@@ -1939,7 +1948,10 @@ mod testy {
             }
         };
         let blad = strumien.recv(10, &mut przerwanie).unwrap_err();
-        assert!(blad.zrodlo_systemu().is_some_and(|e| e.kind() == io::ErrorKind::Interrupted));
+        assert!(
+            blad.zrodlo_systemu()
+                .is_some_and(|e| e.kind() == io::ErrorKind::Interrupted)
+        );
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         assert!(spij(Duration::from_secs(5), &mut przerwanie).is_err());
     }
