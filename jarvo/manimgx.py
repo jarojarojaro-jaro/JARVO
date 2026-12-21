@@ -52,34 +52,41 @@ launcher_windows = _rdzen.launcher_windows
 _sh = _rdzen._sh
 program = _rdzen.program
 _zapisz = _rdzen._zapisz
+_przy_uzyciu_z = _rdzen._przy_uzyciu_z
+_znajdz_z = _rdzen._znajdz_z
+_katalog_cache_z = _rdzen._katalog_cache_z
+_stan_z = _rdzen._stan_z
+_zgoda_w_terminalu_z = _rdzen._zgoda_w_terminalu_z
+_main_z = _rdzen._main_z
+_zainstaluj_z = _rdzen._zainstaluj_z
 
 
 def przy_uzyciu(env):
-    return _rdzen._przy_uzyciu_z(globals(), env)
+    return _przy_uzyciu_z(globals(), env)
 
 
 def znajdz(env, instaluj=False):
-    return _rdzen._znajdz_z(globals(), env, instaluj)
+    return _znajdz_z(globals(), env, instaluj)
 
 
 def katalog_cache(env):
-    return _rdzen._katalog_cache_z(globals(), env)
+    return _katalog_cache_z(globals(), env)
 
 
 def stan(env):
-    return _rdzen._stan_z(globals(), env)
+    return _stan_z(globals(), env)
 
 
 def zgoda_w_terminalu(env, blad, wejscie=None, wyjscie=None):
-    return _rdzen._zgoda_w_terminalu_z(globals(), env, blad, wejscie, wyjscie)
+    return _zgoda_w_terminalu_z(globals(), env, blad, wejscie, wyjscie)
 
 
 def main(argv=None):
-    return _rdzen._main_z(globals(), argv)
+    return _main_z(globals(), argv)
 
 
 def zainstaluj(bin_floty, python):
-    return _rdzen._zainstaluj_z(bin_floty, python, __file__)
+    return _zainstaluj_z(bin_floty, python, __file__)
 
 
 if __name__ == "__main__":
