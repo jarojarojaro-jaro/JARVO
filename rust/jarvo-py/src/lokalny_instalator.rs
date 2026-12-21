@@ -1,5 +1,8 @@
 //! Wiązanie `jarvo.lokalny_instalator`: instalacja lokalnego modelu jednym kliknięciem
 //! (jarvo-rdzen `lokalny_instalator`).
+#![allow(clippy::too_many_arguments)] // Funkcje PyO3 odtwarzają sygnatury Pythona.
+#![allow(clippy::type_complexity)] // Typy callbacków odpowiadają adnotacjom Callable z Pythona.
+#![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

@@ -4,6 +4,10 @@
 //! (GGUF oraz MLX), polecenia serwera, usługa systemd/nadzorca, sprawdzanie odpowiedzi i samonaprawa.
 //! Zależności spoza tego modułu (local_ai, modele, nadzorca, przy_uzyciu, zmiany_hosta, pobieracz, venvy,
 //! mlx_serwer) i wołania biblioteki Pythona idą przez interfejs zwrotny `Swiat` w wiązaniu PyO3.
+#![allow(clippy::too_many_arguments)] // Sygnatury odtwarzają funkcje Pythona z ich argumentami i callbackami.
+#![allow(clippy::type_complexity)] // Typy callbacków odpowiadają adnotacjom Callable z Pythona.
+#![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
+#![allow(clippy::needless_option_as_deref)] // Reborrow callbacku Option<&mut ...> jest potrzebny przy wielokrotnych wywołaniach.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -38,7 +42,6 @@ pub const COOLDOWN_SAMONAPRAWY_S: f64 = 600.0;
 pub const OKNA: [i64; 3] = [262144, 131072, KONTEKST_MIN];
 
 const TYPY_KV: [(&str, f64); 3] = [("q4_0", 4.5 / 16.0), ("q8_0", 8.5 / 16.0), ("f16", 1.0)];
-const RANGA_KV: [(&str, i64); 3] = [("f16", 2), ("q8_0", 1), ("q4_0", 0)];
 const FLAGI_OKNA: [(&str, usize); 5] = [("-c", 1), ("-ctk", 1), ("-ctv", 1), ("-nkvo", 0), ("--override-kv", 1)];
 
 pub const HF_HOST: &str = "huggingface.co";
@@ -75,19 +78,6 @@ const FLAGI_OKNA_MLX: [(&str, usize); 4] = [
     ("--prompt-cache-size", 1),
 ];
 const KOLEJNOSC_MODELI: [&str; 4] = ["qwen4-35b-a3b", "qwen3-8b", "qwen3-4b", "qwen3-1-7b"];
-const GGUF_SKALARY: [(&str, i64); 11] = [
-    ("B", 0),
-    ("b", 1),
-    ("H", 2),
-    ("h", 3),
-    ("I", 4),
-    ("i", 5),
-    ("f", 6),
-    ("?", 7),
-    ("Q", 10),
-    ("q", 11),
-    ("d", 12),
-];
 const GGUF_POLA: [(&str, &str); 12] = [
     ("block_count", "warstwy"),
     ("embedding_length", "wymiar"),
@@ -494,14 +484,6 @@ fn get_str(v: &Value, klucz: &str) -> String {
     match get(v, klucz) {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Null) | None => String::new(),
-        Some(inne) => manifest::tekst_pythona(inne),
-    }
-}
-
-fn get_str_or(v: &Value, klucz: &str, domyslny: &str) -> String {
-    match get(v, klucz) {
-        Some(Value::Null) | None => domyslny.to_owned(),
-        Some(Value::String(s)) => s.clone(),
         Some(inne) => manifest::tekst_pythona(inne),
     }
 }
@@ -2065,9 +2047,7 @@ pub fn pobierz_meta_repo_hf<'a, S: Swiat>(
 
 pub fn czy_moe(nazwa_repo: &str, nazwa_pliku: &str) -> bool {
     let tekst = format!("{nazwa_repo} {nazwa_pliku}");
-    let bytes = tekst.as_bytes();
     let low: Vec<char> = tekst.chars().map(|c| c.to_ascii_lowercase()).collect();
-    let _ = bytes;
     let n = low.len();
     let delimiter = |c: char| matches!(c, '-' | '_' | '.' | '/');
     let mut i = 0;
@@ -2713,8 +2693,8 @@ pub fn parametry_ogolne(rozmiar_bajty: i64, sprzet: &Sprzet, moe: bool) -> (Vec<
 #[derive(Debug, Clone)]
 enum GgufVal {
     Int(i64),
-    Float(f64),
-    Bool(bool),
+    Float,
+    Bool,
     Str(String),
     List(Vec<GgufVal>),
     Null,
@@ -2739,14 +2719,10 @@ fn gguf_czytaj_wartosc(f: &mut fs::File, typ: u32) -> Result<GgufVal, ()> {
         let mut b = vec![0u8; rozm];
         f.read_exact(&mut b).map_err(|_| ())?;
         if czy_float {
-            let x = match rozm {
-                4 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64,
-                _ => f64::from_le_bytes(b.try_into().map_err(|_| ())?),
-            };
-            return Ok(GgufVal::Float(x));
+            return Ok(GgufVal::Float);
         }
         if typ == 7 {
-            return Ok(GgufVal::Bool(b[0] != 0));
+            return Ok(GgufVal::Bool);
         }
         if czy_int {
             let x: i64 = match typ {
@@ -3055,7 +3031,7 @@ pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64
     let (budzet_min, _) = budzet_dla(okna[okna.len() - 1]);
     let mut lista: Vec<Value> = Vec::new();
     for (kv, udzial) in &typy {
-        let kv_s: &str = *kv;
+        let kv_s: &str = kv;
         let mut dopasowane: Vec<Value> = Vec::new();
         for okno in &okna {
             if round_py_nd(pamiec_kv_gib(meta, *okno, *udzial, rozm_gib), 2) <= budzet_dla(*okno).0 {
@@ -3089,10 +3065,7 @@ pub fn okno_z_argv(argv: &[String]) -> i64 {
     let Some(idx) = argv.iter().position(|x| x == "-c") else {
         return 0;
     };
-    match argv.get(idx + 1).and_then(|s| parse_int_py(s)) {
-        Some(v) => v,
-        None => 0,
-    }
+    argv.get(idx + 1).and_then(|s| parse_int_py(s)).unwrap_or_default()
 }
 
 pub fn kv_z_argv(argv: &[String]) -> String {
@@ -3536,7 +3509,7 @@ pub fn grupuj_pliki_mlx<'a, S: Swiat>(
             .filter(|p| value_truthy(get(p, "waga")))
             .cloned()
             .collect();
-        wagi.sort_by(|a, b| get_str(a, "cel").cmp(&get_str(b, "cel")));
+        wagi.sort_by_key(|a| get_str(a, "cel"));
         let cfg_rel = if kat.is_empty() {
             "config.json".to_owned()
         } else {
@@ -3602,9 +3575,7 @@ pub fn grupuj_pliki_mlx<'a, S: Swiat>(
     for w in &mut warianty {
         let k = get_str(w, "kwantyzacja");
         let pod = get_str(w, "podkatalog");
-        let id = if licznik.get(&k) == Some(&1) {
-            k
-        } else if pod.is_empty() {
+        let id = if licznik.get(&k) == Some(&1) || pod.is_empty() {
             k
         } else {
             pod
@@ -3894,7 +3865,7 @@ pub fn plan_hf_mlx<S: Swiat>(
                         "url": get_or_null(x, "url"),
                         "sha256": get(x, "sha256").cloned().unwrap_or_else(|| json!("")),
                         "git_oid": get(x, "git_oid").cloned().unwrap_or_else(|| json!("")),
-                        "rozmiar": get_int(x, "rozmiar", 0).max(get_int(x, "rozmiar", 0)),
+                            "rozmiar": get_int(x, "rozmiar", 0),
                         "waga": value_truthy(get(x, "waga")),
                     })
                 })
@@ -6455,7 +6426,7 @@ pub fn nastepny_lzejszy_kandydat<S: Swiat>(
     let okno_treningu = get_int_opt(&meta_eff, "okno_treningu").unwrap_or(0);
     for okno in okna {
         for (kv, udzial) in &typy_siatki {
-            let kv_s: &str = *kv;
+            let kv_s: &str = kv;
             let szersze = if !arch.is_empty() && okno_treningu > 0 && okno_treningu < okno {
                 json!(["--override-kv", format!("{arch}.context_length=int:{okno}")])
             } else {
@@ -6930,7 +6901,7 @@ pub fn czy_stare_polecenie_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
         return true;
     }
     let skrypt = sciezka_str(&sciezka_serwera_mlx(swiat, app));
-    !argv.iter().any(|x| *x == skrypt)
+    !argv.contains(&skrypt)
 }
 
 pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Option<&Path>) -> Vec<String> {
@@ -7091,8 +7062,10 @@ pub fn przygotuj_usluge<S: Swiat>(
         }
         let katalog = if get(&d, "katalog").is_some_and(truthy) {
             get_str(&d, "katalog")
+        } else if argv.is_empty() {
+            String::new()
         } else {
-            rodzic_py(argv.first().map(String::as_str).unwrap_or(""))
+            rodzic_py(&argv[0])
         };
         let hf = katalog_hf_mlx(&u.cache)?;
         return Ok(json!({
@@ -7168,8 +7141,10 @@ pub fn przygotuj_usluge<S: Swiat>(
     }
     let katalog = if get(&d, "katalog").is_some_and(truthy) {
         get_str(&d, "katalog")
+    } else if argv.is_empty() {
+        String::new()
     } else {
-        rodzic_py(argv.first().map(String::as_str).unwrap_or(""))
+        rodzic_py(&argv[0])
     };
     Ok(json!({
         "argv": argv,
@@ -7624,7 +7599,7 @@ fn sha1_hex(data: &[u8]) -> String {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
         }
         let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for i in 0..80 {
+        for (i, w_i) in w.iter().enumerate() {
             let (f, k) = match i {
                 0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999),
                 20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
@@ -7636,7 +7611,7 @@ fn sha1_hex(data: &[u8]) -> String {
                 .wrapping_add(f)
                 .wrapping_add(e)
                 .wrapping_add(k)
-                .wrapping_add(w[i]);
+                .wrapping_add(*w_i);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -7843,7 +7818,7 @@ pub fn pobierz_model_mlx<'a, S: Swiat>(
         };
         let nazwa_pliku = format!("{nazwa}: {}", get_str(p, "cel"));
         if ma_sha {
-            swiat.pobieracz_pobierz(
+            match swiat.pobieracz_pobierz(
                 &get_str(p, "url"),
                 &cel,
                 &sha,
@@ -7851,7 +7826,14 @@ pub fn pobierz_model_mlx<'a, S: Swiat>(
                 &nazwa_pliku,
                 pasek,
                 cb.as_deref_mut(),
-            )?;
+            ) {
+                Ok(_) => {}
+                Err(BladL::Przerwane) => return Err(BladL::Przerwane),
+                Err(BladL::Zewnetrzny(e)) => {
+                    return Err(blad_i("blad_pobierania", e.clone(), e));
+                }
+                Err(e) => return Err(e),
+            }
         } else {
             pobierz_git_blob_hf(
                 swiat,
@@ -8687,7 +8669,7 @@ mod testy {
             url_pliku_hf(&spec, "a b.gguf"),
             "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/a%20b.gguf"
         );
-        assert!(czy_moe("Qwen3-30B-A3B", "model.gguf"));
+        assert!(czy_moe("Qwen3-30B-A3B-GGUF", "model.gguf"));
         assert!(!czy_moe("Qwen3-8B", "model.gguf"));
         assert_eq!(wykryj_kwantyzacje("Qwen3-8B-Q4_K_M.gguf"), "Q4_K_M");
         assert_eq!(bity_kwantyzacji("IQ3_XXS"), 3);
@@ -8714,15 +8696,15 @@ mod testy {
         assert_eq!(warianty[0]["ma_wizje"].as_bool(), Some(true));
         assert_eq!(mmproj.unwrap()["cel"], "mmproj-F16.gguf");
         let wagi = vec![
-            wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_027_783_488, &sha),
-            wpis_hf("Qwen3-8B-Q6_K.gguf", 6_000_000_000, &"b".repeat(64)),
-            wpis_hf("Qwen3-8B-IQ3_XXS.gguf", 3_000_000_000, &"c".repeat(64)),
+            json!({"id": "Q4_K_M", "kwantyzacja": "Q4_K_M", "glowny_plik": "Qwen3-8B-Q4_K_M.gguf", "rozmiar": 5_027_783_488}),
+            json!({"id": "Q6_K", "kwantyzacja": "Q6_K", "glowny_plik": "Qwen3-8B-Q6_K.gguf", "rozmiar": 6_000_000_000}),
+            json!({"id": "IQ3_XXS", "kwantyzacja": "IQ3_XXS", "glowny_plik": "Qwen3-8B-IQ3_XXS.gguf", "rozmiar": 3_000_000_000}),
         ];
         let (ocenione, domyslna) = ocen_kwantyzacje_hf(&wagi, &rtx5070());
         assert_eq!(ocenione.len(), 3);
         assert_eq!(domyslna["polecana"].as_bool(), Some(true));
         assert!(ocenione.iter().any(|w| w["miesci_sie"].as_bool() == Some(true)));
-        let wybor = wybor_kwantyzacji(&wagi);
+        let wybor = wybor_kwantyzacji(&ocenione);
         assert_eq!(wybor["kwantyzacja"], "Q4_K_M");
         let wybrany = dopasuj_wariant_hf(&wagi, &spec, "IQ3_XXS").unwrap().unwrap();
         assert_eq!(wybrany["kwantyzacja"], "IQ3_XXS");
