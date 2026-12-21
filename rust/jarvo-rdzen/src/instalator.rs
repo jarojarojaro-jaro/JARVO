@@ -1512,7 +1512,7 @@ enum Strumien {
     Http(TcpStream),
     Tls {
         gniazdo: TcpStream,
-        polaczenie: rustls::ClientConnection,
+        polaczenie: Box<rustls::ClientConnection>,
     },
 }
 
@@ -1668,7 +1668,7 @@ impl Strumien {
     ) -> Result<bool, BladI> {
         match self {
             Strumien::Http(gniazdo) => wyslij_http(gniazdo, dane, deadline, przerwanie),
-            Strumien::Tls { gniazdo, polaczenie } => wyslij_tls(polaczenie, gniazdo, dane, deadline, przerwanie),
+            Strumien::Tls { gniazdo, polaczenie } => wyslij_tls(&mut **polaczenie, gniazdo, dane, deadline, przerwanie),
         }
     }
 
@@ -1681,7 +1681,7 @@ impl Strumien {
         match self {
             Strumien::Http(gniazdo) => czytaj_http(gniazdo, bufor, deadline, przerwanie),
             Strumien::Tls { gniazdo, polaczenie } => {
-                czytaj_tls(polaczenie, gniazdo, bufor, deadline, przerwanie)
+                czytaj_tls(&mut **polaczenie, gniazdo, bufor, deadline, przerwanie)
             }
         }
     }
@@ -1721,7 +1721,10 @@ fn tls_polacz(
             }
         }
         if !polaczenie.is_handshaking() {
-            return Ok(Some(Strumien::Tls { gniazdo, polaczenie }));
+            return Ok(Some(Strumien::Tls {
+                gniazdo,
+                polaczenie: Box::new(polaczenie),
+            }));
         }
         match polaczenie.read_tls(&mut gniazdo) {
             Ok(0) => return Ok(None),
@@ -1874,11 +1877,7 @@ struct BuforHttp<'a> {
 }
 
 impl<'a> BuforHttp<'a> {
-    fn nowy(
-        strumien: Strumien,
-        deadline: Instant,
-        przerwanie: &'a mut dyn FnMut() -> io::Result<()>,
-    ) -> Self {
+    fn nowy(strumien: Strumien, deadline: Instant, przerwanie: &'a mut dyn FnMut() -> io::Result<()>) -> Self {
         Self {
             strumien,
             bufor: Vec::new(),
@@ -1897,12 +1896,7 @@ impl<'a> BuforHttp<'a> {
     }
 
     fn wyslij(&mut self, dane: &[u8]) -> Result<bool, BladI> {
-        let Self {
-            strumien,
-            deadline,
-            przerwanie,
-            ..
-        } = self;
+        let Self { strumien, deadline, przerwanie, .. } = self;
         strumien.wyslij(dane, *deadline, &mut **przerwanie)
     }
 
@@ -1920,9 +1914,7 @@ impl<'a> BuforHttp<'a> {
                 return Ok(Linia::Blad);
             }
             let mut tmp = [0u8; 8192];
-            let stan = self
-                .strumien
-                .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+            let stan = self.strumien.czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
             match stan {
                 StanIo::Dane(n) => self.bufor.extend_from_slice(&tmp[..n]),
                 StanIo::Koniec => {
@@ -1947,9 +1939,7 @@ impl<'a> BuforHttp<'a> {
         while pozostalo > 0 {
             if self.bufor.len() == self.poczatek {
                 let mut tmp = [0u8; 8192];
-                let stan = self
-                    .strumien
-                    .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+                let stan = self.strumien.czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
                 match stan {
                     StanIo::Dane(k) => self.bufor.extend_from_slice(&tmp[..k]),
                     StanIo::Koniec => return Ok(Some(wynik)),
@@ -1973,9 +1963,7 @@ impl<'a> BuforHttp<'a> {
             }
             if self.bufor.len() == self.poczatek {
                 let mut tmp = [0u8; 8192];
-                let stan = self
-                    .strumien
-                    .czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
+                let stan = self.strumien.czytaj(&mut tmp, self.deadline, &mut *self.przerwanie)?;
                 match stan {
                     StanIo::Dane(k) => self.bufor.extend_from_slice(&tmp[..k]),
                     StanIo::Koniec => break,
@@ -2037,11 +2025,21 @@ impl<'a> BuforHttp<'a> {
     }
 }
 
+struct OdpowiedzHttp {
+    kod: i64,
+    tresc: Option<Value>,
+    przekierowanie: Option<String>,
+}
+
+fn odpowiedz_http(kod: i64, tresc: Option<Value>, przekierowanie: Option<String>) -> Option<OdpowiedzHttp> {
+    Some(OdpowiedzHttp { kod, tresc, przekierowanie })
+}
+
 fn zapytaj_http_raz(
     url: &url::Url,
     deadline: Instant,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Option<(i64, Option<Value>, Option<String>)>, BladI> {
+) -> Result<Option<OdpowiedzHttp>, BladI> {
     let Some(host_naglowek) = naglowek_hosta(url) else {
         return Ok(None);
     };
@@ -2062,7 +2060,7 @@ fn zapytaj_http_raz(
     };
     let status = match parse_status(&linia) {
         Some(s) => s,
-        None => return Ok(Some((0, None, None))),
+        None => return Ok(odpowiedz_http(0, None, None)),
     };
     let mut naglowki: HashMap<String, String> = HashMap::new();
     let mut ostatni_klucz: Option<String> = None;
@@ -2070,7 +2068,7 @@ fn zapytaj_http_raz(
     loop {
         let linia = match bufor.linia(65536)? {
             Linia::Dana(l) => l,
-            Linia::Koniec => return Ok(Some((0, None, None))),
+            Linia::Koniec => return Ok(odpowiedz_http(0, None, None)),
             Linia::Blad => return Ok(None),
         };
         if linia.is_empty() {
@@ -2078,7 +2076,7 @@ fn zapytaj_http_raz(
         }
         rozmiar_naglowkow += linia.len();
         if rozmiar_naglowkow > 256 * 1024 {
-            return Ok(Some((0, None, None)));
+            return Ok(odpowiedz_http(0, None, None));
         }
         if linia.first().is_some_and(|b| *b == b' ' || *b == b'\t') {
             let wartosc = String::from_utf8_lossy(&linia).trim().to_owned();
@@ -2089,14 +2087,14 @@ fn zapytaj_http_raz(
                 v.push_str(&wartosc);
                 continue;
             }
-            return Ok(Some((0, None, None)));
+            return Ok(odpowiedz_http(0, None, None));
         }
         let Some(pos) = linia.iter().position(|&b| b == b':') else {
-            return Ok(Some((0, None, None)));
+            return Ok(odpowiedz_http(0, None, None));
         };
         let klucz = String::from_utf8_lossy(&linia[..pos]).trim().to_ascii_lowercase();
         if klucz.is_empty() {
-            return Ok(Some((0, None, None)));
+            return Ok(odpowiedz_http(0, None, None));
         }
         let wartosc = String::from_utf8_lossy(&linia[pos + 1..]).trim().to_owned();
         naglowki
@@ -2115,7 +2113,7 @@ fn zapytaj_http_raz(
     if matches!(status, 301 | 302 | 303 | 307 | 308)
         && let Some(l) = lokalizacja
     {
-        return Ok(Some((i64::from(status), None, Some(l))));
+        return Ok(odpowiedz_http(i64::from(status), None, Some(l)));
     }
     let chunked = naglowki
         .get("transfer-encoding")
@@ -2141,7 +2139,7 @@ fn zapytaj_http_raz(
     };
     let Some(cialo) = cialo_wynik else {
         if status >= 400 {
-            return Ok(Some((i64::from(status), None, None)));
+            return Ok(odpowiedz_http(i64::from(status), None, None));
         }
         return Ok(None);
     };
@@ -2159,7 +2157,7 @@ fn zapytaj_http_raz(
     } else {
         cialo
     };
-    Ok(Some((i64::from(status), json_z_bajtow(&dane), None)))
+    Ok(odpowiedz_http(i64::from(status), json_z_bajtow(&dane), None))
 }
 
 /// `zapytaj_http(url, czas=2.0)`: GET na tym komputerze, bez proxy z ustawień systemu; (kod HTTP, treść JSON albo
@@ -2183,9 +2181,12 @@ pub fn zapytaj_http_core(
     for _ in 0..=10 {
         przerwanie_do_blad(przerwanie)?;
         let wynik = zapytaj_http_raz(&url, deadline, przerwanie)?;
-        let Some((kod, tresc, przekierowanie)) = wynik else {
+        let Some(odp) = wynik else {
             return Ok(None);
         };
+        let kod = odp.kod;
+        let tresc = odp.tresc;
+        let przekierowanie = odp.przekierowanie;
         if let Some(lokalizacja) = przekierowanie {
             let mut nastepny = match url.join(&lokalizacja) {
                 Ok(u) => u,
