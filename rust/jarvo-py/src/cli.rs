@@ -756,8 +756,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                         .str()?
                         .to_string_lossy()
                         .to_lowercase()
-                        .replace('-', "")
-                        .replace('_', ""),
+                        .replace(['-', '_'], ""),
                     Ok(_) => String::new(),
                     Err(e) if e.is_instance_of::<PyAttributeError>(py) => String::new(),
                     Err(e) => return Err(e),
@@ -2480,7 +2479,7 @@ fn sprawdz_hermesa<'py>(
 fn _pidy_jarva<'py>(py: Python<'py>, stan: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PySet>> {
     let stan_val = if stan.is_none() { Value::Null } else { wartosc_py(stan)? };
     let pidy = rdzen::pidy_jarva(&stan_val);
-    PySet::new(py, pidy.into_iter())
+    PySet::new(py, pidy)
 }
 
 #[pyfunction]
