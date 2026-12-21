@@ -130,7 +130,9 @@ fn wywolaj_etykiete(
                 .name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| "object".to_owned());
-            Err(BladPy::Py(PyAttributeError::new_err(format!("'{typ}' object has no attribute 'get'"))))
+            Err(BladPy::Py(PyAttributeError::new_err(format!(
+                "'{typ}' object has no attribute 'get'"
+            ))))
         }
     }
 }
@@ -172,7 +174,9 @@ fn tool_calls_tekst(obj: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
         return Ok(std::str::from_utf8(dane).ok().map(str::to_owned));
     }
     let typ = obj.get_type().name()?.to_string_lossy().into_owned();
-    Err(PyTypeError::new_err(format!("the JSON object must be str, bytes or bytearray, not {typ}")))
+    Err(PyTypeError::new_err(format!(
+        "the JSON object must be str, bytes or bytearray, not {typ}"
+    )))
 }
 
 /// `_polacz(db)`: połączenie SQLite tylko do odczytu albo None.
@@ -268,7 +272,14 @@ fn _etap(
     let wykonawca = tekst_albo_pusty(wykonawca)?;
     let recenzent = opcjonalny_tekst(recenzent)?;
     let ostatnie = opcjonalny_tekst(ostatnie)?;
-    Ok(rdzen::etap(&status, &assignee, &wykonawca, recenzent.as_deref(), ostatnie.as_deref()).to_owned())
+    Ok(rdzen::etap(
+        &status,
+        &assignee,
+        &wykonawca,
+        recenzent.as_deref(),
+        ostatnie.as_deref(),
+    )
+    .to_owned())
 }
 
 /// `_sesja_przebiegu(state_db, run, tytul)`: sesja kanbana profilu w oknie startu przebiegu.
@@ -346,7 +357,10 @@ fn _ostatni_krok<'py>(
     let content_obj = wiersz.get_item("content")?;
     let tool_calls_obj = wiersz.get_item("tool_calls")?;
     let timestamp_obj = wiersz.get_item("timestamp")?;
-    let content = content_obj.cast::<PyString>().ok().map(|s| s.to_string_lossy().into_owned());
+    let content = content_obj
+        .cast::<PyString>()
+        .ok()
+        .map(|s| s.to_string_lossy().into_owned());
     let tool_calls = tool_calls_tekst(&tool_calls_obj)?;
     let timestamp = wartosc_py(&timestamp_obj)?;
     let mut cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, BladPy> {
