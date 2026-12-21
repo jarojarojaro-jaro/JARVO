@@ -509,7 +509,10 @@ impl ZaleznosciFlota<BladWywolania> for ZaleznosciFlotaPy<'_> {
     }
 
     fn plik_bazy(&mut self) -> Result<PathBuf, BladWywolania> {
-        plik_bazy_py(&self.u).map_err(BladWywolania)
+        let py = self.py;
+        let funkcja = wartosc_modulu(py, "plik_bazy").map_err(BladWywolania)?;
+        let wynik = funkcja.call1((&self.u,)).map_err(BladWywolania)?;
+        sciezka_z(&wynik).map_err(BladWywolania)
     }
 
     fn wpis(&mut self, plik: &Path, id: &Value) -> Result<Option<Value>, BladWywolania> {
