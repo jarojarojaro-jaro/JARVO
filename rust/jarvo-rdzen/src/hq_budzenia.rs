@@ -610,39 +610,36 @@ pub fn zbierz_budzenia(
             "SELECT id, kind, payload FROM task_events \
              WHERE task_id = ? AND id > ? AND kind IN ({miejsca}) ORDER BY id ASC"
         );
-        let (zdarzenia, max_id) = ponawiaj(
-            przerwanie,
-            || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
-                let mut stmt = conn.prepare(&sql)?;
-                let nazwy = nazwy_kolumn(&stmt)?;
-                let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
-                for (kind, _) in ZDARZENIA {
-                    wartosci.push(SqlValue::Text(kind.to_owned()));
+        let (zdarzenia, max_id) = ponawiaj(przerwanie, || -> Result<(Vec<ZdarzenieBudzenia>, i64), BladBudzenia> {
+            let mut stmt = conn.prepare(&sql)?;
+            let nazwy = nazwy_kolumn(&stmt)?;
+            let mut wartosci = vec![SqlValue::Text(task_id.clone()), SqlValue::Integer(kursor_od)];
+            for (kind, _) in ZDARZENIA {
+                wartosci.push(SqlValue::Text(kind.to_owned()));
+            }
+            let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
+            let mut zdarzenia = Vec::new();
+            let mut max_id = kursor_od;
+            while let Some(row) = rows.next()? {
+                for (i, nazwa) in nazwy.iter().enumerate() {
+                    sprawdz_tekst(row.get_ref(i)?, nazwa)?;
                 }
-                let mut rows = stmt.query(rusqlite::params_from_iter(wartosci.iter()))?;
-                let mut zdarzenia = Vec::new();
-                let mut max_id = kursor_od;
-                while let Some(row) = rows.next()? {
-                    for (i, nazwa) in nazwy.iter().enumerate() {
-                        sprawdz_tekst(row.get_ref(i)?, nazwa)?;
-                    }
-                    let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
-                    if eid > max_id {
-                        max_id = eid;
-                    }
-                    let payload = match row.get_ref(2)? {
-                        ValueRef::Text(bajty) if !bajty.is_empty() => {
-                            let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy[2], bajty))?;
-                            parsuj_payload(tekst)
-                        }
-                        _ => Map::new(),
-                    };
-                    let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
-                    zdarzenia.push(ZdarzenieBudzenia { kind, payload });
+                let eid = int_z_sql(row.get_ref(0)?, &nazwy[0], false)?;
+                if eid > max_id {
+                    max_id = eid;
                 }
-                Ok((zdarzenia, max_id))
-            },
-        )?;
+                let payload = match row.get_ref(2)? {
+                    ValueRef::Text(bajty) if !bajty.is_empty() => {
+                        let tekst = std::str::from_utf8(bajty).map_err(|_| blad_tekstu(&nazwy[2], bajty))?;
+                        parsuj_payload(tekst)
+                    }
+                    _ => Map::new(),
+                };
+                let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
+                zdarzenia.push(ZdarzenieBudzenia { kind, payload });
+            }
+            Ok((zdarzenia, max_id))
+        })?;
         if zdarzenia.is_empty() {
             continue;
         }
@@ -951,7 +948,11 @@ mod testy {
         assert_eq!(p.wykonawca, "jarvo-web");
 
         let kursory = HashMap::from([("default:t_blk:jarvo_w1_jarvo".to_owned(), 2i64)]);
-        assert!(zbierz_budzenia(&sciezka, &kursory, "default", &mut przerwanie).unwrap().is_empty());
+        assert!(
+            zbierz_budzenia(&sciezka, &kursory, "default", &mut przerwanie)
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(katalog);
     }
 
