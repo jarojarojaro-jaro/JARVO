@@ -1220,7 +1220,10 @@ mod testy {
             &mut || Ok(()),
         )
         .unwrap();
-        assert_eq!(przez_zdarzenie.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_00000aaa"]);
+        assert_eq!(
+            przez_zdarzenie.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["t_00000aaa"]
+        );
         let przez_uruchomienie = stan_kart::<Blad>(
             &db,
             &["t_00000aaa".to_owned(), "t_00000ccc".to_owned()],
@@ -1228,7 +1231,10 @@ mod testy {
             &mut || Ok(()),
         )
         .unwrap();
-        assert_eq!(przez_uruchomienie.keys().map(String::as_str).collect::<Vec<_>>(), vec!["t_00000aaa"]);
+        assert_eq!(
+            przez_uruchomienie.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["t_00000aaa"]
+        );
     }
 
     #[test]
@@ -1261,7 +1267,10 @@ mod testy {
             aktywnosc: &mut aktywnosc,
             utajnij: &mut utajnij,
         };
-        assert!(matches!(przebieg::<BladSqlite>(&db, "t_abcd", &mut zrodla, &mut || Ok(())), Err(BladSqlite)));
+        assert!(matches!(
+            przebieg::<BladSqlite>(&db, "t_abcd", &mut zrodla, &mut || Ok(())),
+            Err(BladSqlite)
+        ));
     }
 
     #[test]
