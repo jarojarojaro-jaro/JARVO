@@ -166,7 +166,7 @@ fn sekcja_dodatkow(manifest_dane: &Value) -> Result<Value, Blad> {
     let mapa = mapa(manifest_dane, "get")?;
     Ok(mapa
         .get("dodatki")
-        .filter(|v| manifest::prawdziwa(*v))
+        .filter(|v| manifest::prawdziwa(v))
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new())))
 }
