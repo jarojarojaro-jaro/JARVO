@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json, zaokraglij};
+use crate::fundament::json::{
+    dumps, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json, zaokraglij,
+};
 use crate::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use crate::manifest::BladPliku;
 use crate::otoczenie::Otoczenie;
@@ -298,10 +300,7 @@ pub fn app_instalacji(u: &Uklad, app_domyslny: &Path) -> Result<PathBuf, Blad> {
         Some(Value::String(s)) => Ok(system::pathlib(OsStr::new(&s))),
         Some(inne) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "expected str, bytes or os.PathLike object, not {}",
-                typ_pythona(&inne)
-            ),
+            format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(&inne)),
         )),
         None => Ok(system::pathlib(app_domyslny.as_os_str())),
     }
@@ -399,11 +398,7 @@ fn blad_niepelny(nazwa: &str, sciezka: &Path, e: &Blad) -> BladPrzyUzyciu {
     ))
 }
 
-fn plik_manifestu(
-    app: &Path,
-    nazwa: &str,
-    platforma: Option<&str>,
-) -> Result<(String, Value), BladOperacji> {
+fn plik_manifestu(app: &Path, nazwa: &str, platforma: Option<&str>) -> Result<(String, Value), BladOperacji> {
     let sciezka = crate::manifest::sciezka_locka(app);
     let narz = match crate::manifest::wczytaj(app) {
         Ok(n) => n,
@@ -470,10 +465,9 @@ fn plik_manifestu(
         _ => false,
     };
     if !ma_sume {
-        return Err(BladPrzyUzyciu::nowy(format!(
-            "{nazwa}: wpis w manifeście bez pliku z sumą dla tej platformy"
-        ))
-        .into());
+        return Err(
+            BladPrzyUzyciu::nowy(format!("{nazwa}: wpis w manifeście bez pliku z sumą dla tej platformy")).into(),
+        );
     }
     Ok((wersja, plik))
 }
@@ -561,12 +555,8 @@ fn int_z_value(v: &Value) -> Result<i64, Blad> {
             if let Some(i) = n.as_i64() {
                 Ok(i)
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).map_err(|_| {
-                    Blad::komunikat(
-                        Rodzaj::ZlaWartosc,
-                        "Python int too large to convert to C long",
-                    )
-                })
+                i64::try_from(u)
+                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "Python int too large to convert to C long"))
             } else if let Some(f) = n.as_f64() {
                 Ok(f.trunc() as i64)
             } else {
@@ -659,10 +649,7 @@ fn opcjonalny_tekst(mapa: &Map<String, Value>, klucz: &str) -> Result<Option<Str
             Value::String(s) => Ok(Some(s.clone())),
             inne => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "expected str, bytes or os.PathLike object, not {}",
-                    typ_pythona(inne)
-                ),
+                format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(inne)),
             )),
         },
         _ => Ok(None),
@@ -684,10 +671,7 @@ fn lista_tekstow(mapa: &Map<String, Value>, klucz: &str) -> Result<Vec<String>, 
             inne => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "expected str, bytes or os.PathLike object, not {}",
-                        typ_pythona(&inne)
-                    ),
+                    format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(&inne)),
                 ));
             }
         }
@@ -755,10 +739,7 @@ fn wpis_pliku_z(plik: &Value) -> Result<crate::pobieracz::WpisPliku, Blad> {
             Some(Value::String(s)) => Ok(s.clone()),
             Some(inne) => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "expected str, bytes or os.PathLike object, not {}",
-                    typ_pythona(inne)
-                ),
+                format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(inne)),
             )),
             None => Err(Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
         }
@@ -781,11 +762,7 @@ fn wpis_venvu(app: &Path, nazwa: &str) -> Result<Value, BladOperacji> {
         Ok(v) => v,
         Err(b) => {
             let o = opis_bledu(&b);
-            if o.oserror_pelny.is_some()
-                || o.wartosc.is_some()
-                || o.typ.is_some()
-                || o.atrybut.is_some()
-            {
+            if o.oserror_pelny.is_some() || o.wartosc.is_some() || o.typ.is_some() || o.atrybut.is_some() {
                 return Err(BladPrzyUzyciu::nowy(format!(
                     "manifest narzędzi {} jest nieczytelny ({})",
                     tekst_sciezki(&sciezka),
@@ -925,11 +902,7 @@ pub fn opis_venvu(
     let mapa = match &w {
         Value::Object(m) => m,
         _ => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "venv: wpis nie jest słownikiem",
-            )
-            .into());
+            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "venv: wpis nie jest słownikiem").into());
         }
     };
     let python = mapa.get("python").cloned().unwrap_or(Value::Null);
@@ -1020,6 +993,7 @@ pub fn zapisz_wpis<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
 }
 
 /// Co `narzedzie` potrzebuje do wywołania: instalacja, nazwa, kod Jarva, platforma i pasek.
+#[derive(Debug)]
 pub struct Zadanie<'a> {
     pub u: &'a Uklad,
     pub nazwa: &'a str,
@@ -1071,8 +1045,7 @@ pub fn narzedzie<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
                 Value::Object(m) => m,
                 _ => unreachable!(),
             };
-            let bajty = int_albo_zero(mapa.get("rozmiar"))
-                .map_err(|b| E::from(BladOperacji::Rdzen(b)))?;
+            let bajty = int_albo_zero(mapa.get("rozmiar")).map_err(|b| E::from(BladOperacji::Rdzen(b)))?;
             let mb = zaokraglij(bajty as f64 / 1e6, 1);
             log(&format!(
                 "{nazwa} {wersja}: pierwsze użycie, pobieram z sumą z manifestu ({} MB)",
@@ -1174,8 +1147,7 @@ pub fn venv<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
                  pobrania, ok. {venv_mb} MB na dysku; zwykle 1–3 min)"
             ))?;
         }
-        let (spis, _zmiana) =
-            sasiedzi.zainstaluj_venv(u, &app, nazwa, &w, &uv, &py, log, przerwanie)?;
+        let (spis, _zmiana) = sasiedzi.zainstaluj_venv(u, &app, nazwa, &w, &uv, &py, log, przerwanie)?;
         zapisz_wpis(u, &format!("venv-{nazwa}"), &spis, sasiedzi, przerwanie)?;
         Ok(spis)
     })();
@@ -1299,8 +1271,7 @@ mod testy {
                 return Err(BladOperacji::Rdzen(blad));
             }
             self.zapisy.push((cel.to_path_buf(), tekst.to_owned()));
-            crate::przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20)
-                .map_err(BladOperacji::Rdzen)
+            crate::przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladOperacji::Rdzen)
         }
 
         fn ustawienia(&mut self) -> Result<Vec<String>, BladOperacji> {
@@ -1323,7 +1294,6 @@ mod testy {
                 return wynik.map_err(BladOperacji::Rdzen);
             }
             crate::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
-                .map_err(BladOperacji::Rdzen)
         }
     }
 
@@ -1414,7 +1384,10 @@ mod testy {
         let mapa = spis.as_object().unwrap();
         let klucze: Vec<&str> = mapa.keys().map(String::as_str).collect();
         assert_eq!(klucze, ["wersja", "katalog", "bin", "env"]);
-        assert_eq!(mapa["bin"], json!(["/tmp/narzedzia/atrapa/1.0", "/tmp/narzedzia/atrapa/1.0/bin"]));
+        assert_eq!(
+            mapa["bin"],
+            json!(["/tmp/narzedzia/atrapa/1.0", "/tmp/narzedzia/atrapa/1.0/bin"])
+        );
         assert_eq!(
             mapa["env"],
             json!({"A": "/tmp/narzedzia/atrapa/1.0", "B": "x/tmp/narzedzia/atrapa/1.0y"})
@@ -1492,41 +1465,20 @@ mod testy {
             app_domyslny: &app,
             pasek: false,
         };
-        let spis = narzedzie(
-            &zadanie,
-            &mut log,
-            &mut wyjscie,
-            &mut sasiedzi,
-            &mut nic,
-        )
-        .unwrap();
+        let spis = narzedzie(&zadanie, &mut log, &mut wyjscie, &mut sasiedzi, &mut nic).unwrap();
         assert_eq!(spis, gotowy);
         assert_eq_ostatni_log(logi.borrow().as_slice(), "atrapa 1.0: gotowe");
         assert_eq!(sasiedzi.zapisy.len(), 1);
         assert!(sasiedzi.zapisy[0].1.ends_with('\n'));
         assert_eq!(wpis(&u, "atrapa"), Some(spis.clone()));
         let przed = sasiedzi.zapisy.len();
-        let spis2 = narzedzie(
-            &zadanie,
-            &mut log,
-            &mut wyjscie,
-            &mut sasiedzi,
-            &mut nic,
-        )
-        .unwrap();
+        let spis2 = narzedzie(&zadanie, &mut log, &mut wyjscie, &mut sasiedzi, &mut nic).unwrap();
         assert_eq!(spis2, spis);
         assert_eq!(sasiedzi.zapisy.len(), przed);
 
         fs::remove_file(u.stan.join(SPIS)).unwrap();
         sasiedzi.blad_zapisu = Some(Blad::komunikat(Rodzaj::System, "No space left on device"));
-        let blad = narzedzie(
-            &zadanie,
-            &mut log,
-            &mut wyjscie,
-            &mut sasiedzi,
-            &mut nic,
-        )
-        .unwrap_err();
+        let blad = narzedzie(&zadanie, &mut log, &mut wyjscie, &mut sasiedzi, &mut nic).unwrap_err();
         assert!(matches!(
             blad,
             BladOperacji::PrzyUzyciu(b)
@@ -1534,14 +1486,7 @@ mod testy {
         ));
 
         fs::remove_file(u.program.join("current.json")).unwrap();
-        let blad = narzedzie(
-            &zadanie,
-            &mut log,
-            &mut wyjscie,
-            &mut sasiedzi,
-            &mut nic,
-        )
-        .unwrap_err();
+        let blad = narzedzie(&zadanie, &mut log, &mut wyjscie, &mut sasiedzi, &mut nic).unwrap_err();
         assert!(matches!(blad, BladOperacji::PrzyUzyciu(b) if b.komunikat.contains("instalacji natywnej")));
     }
 

@@ -3,9 +3,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::przy_uzyciu as rdzen;
 use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::Blad;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -156,11 +156,7 @@ fn podmieniony_przenosne(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
     };
     let a = publiczny.getattr("zapisz_atomowo")?;
     let b = natywny.getattr("zapisz_atomowo")?;
-    if a.is(&b) {
-        Ok(None)
-    } else {
-        Ok(Some(a.unbind()))
-    }
+    if a.is(&b) { Ok(None) } else { Ok(Some(a.unbind())) }
 }
 
 fn podmieniony_venvy(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
@@ -168,14 +164,8 @@ fn podmieniony_venvy(py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
         return Ok(None);
     };
     let f = publiczny.getattr("zainstaluj")?;
-    let modul = f
-        .getattr("__module__")
-        .ok()
-        .and_then(|v| v.extract::<String>().ok());
-    let nazwa = f
-        .getattr("__name__")
-        .ok()
-        .and_then(|v| v.extract::<String>().ok());
+    let modul = f.getattr("__module__").ok().and_then(|v| v.extract::<String>().ok());
+    let nazwa = f.getattr("__name__").ok().and_then(|v| v.extract::<String>().ok());
     if modul.as_deref() == Some("jarvo.venvy") && nazwa.as_deref() == Some("zainstaluj") {
         Ok(None)
     } else {
@@ -240,10 +230,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
         if let Some(f) = self.zapisz.as_ref() {
             Python::attach(|py| -> Result<(), BladPy> {
                 let p = sciezka_py(py, cel).map_err(BladPy::Python)?;
-                f.bind(py)
-                    .call1((p, tekst))
-                    .map(|_| ())
-                    .map_err(BladPy::Python)
+                f.bind(py).call1((p, tekst)).map(|_| ()).map_err(BladPy::Python)
             })
         } else {
             jarvo_rdzen::przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladPy::Rdzen)
@@ -291,9 +278,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
                 kwargs.set_item("uv", uv_obj)?;
                 kwargs.set_item("python", python_obj)?;
                 kwargs.set_item("log", log_obj)?;
-                let wynik = f
-                    .bind(py)
-                    .call((u_obj, app_obj, nazwa, wpis_obj), Some(&kwargs))?;
+                let wynik = f.bind(py).call((u_obj, app_obj, nazwa, wpis_obj), Some(&kwargs))?;
                 let spis = wynik.get_item(0)?;
                 let _zmiana = wynik.get_item(1)?;
                 wartosc_py(&spis)
@@ -407,26 +392,16 @@ fn terminal(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<bool> {
         Err(e) => return Err(e),
     };
     let Some(fd_obj) = fd_obj else {
-        return Ok(rdzen::terminal(
-            rdzen::StanStrumienia::Terminal,
-            false,
-            |_| false,
-        ));
+        return Ok(rdzen::terminal(rdzen::StanStrumienia::Terminal, false, |_| false));
     };
     if !jarvo_rdzen::sciezki::WINDOWS {
-        return Ok(rdzen::terminal(
-            rdzen::StanStrumienia::Deskryptor(0),
-            false,
-            |_| false,
-        ));
+        return Ok(rdzen::terminal(rdzen::StanStrumienia::Deskryptor(0), false, |_| false));
     }
     let fd = fd_obj.extract::<i64>()?;
     let konsola = sprawdz_konsola(py, fd)?;
-    Ok(rdzen::terminal(
-        rdzen::StanStrumienia::Deskryptor(fd),
-        true,
-        |_| konsola,
-    ))
+    Ok(rdzen::terminal(rdzen::StanStrumienia::Deskryptor(fd), true, |_| {
+        konsola
+    }))
 }
 
 #[pyfunction]
@@ -453,12 +428,7 @@ fn wpis<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Bo
 }
 
 #[pyfunction]
-fn zapisz_wpis(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    klucz: &str,
-    nowy: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn zapisz_wpis(py: Python<'_>, u: &Bound<'_, PyAny>, klucz: &str, nowy: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let nowy = wartosc_py(nowy)?;
     let klucz = klucz.to_owned();
@@ -482,11 +452,7 @@ fn zapisz_wpis(
 
 #[pyfunction]
 #[pyo3(signature = (u, narz=None))]
-fn odswiez_srodowisko(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    narz: Option<&Bound<'_, PyAny>>,
-) -> PyResult<bool> {
+fn odswiez_srodowisko(py: Python<'_>, u: &Bound<'_, PyAny>, narz: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
     let u = uklad_z(u)?;
     let narz = match narz {
         Some(o) if !o.is_none() => Some(wartosc_py(o)?),
@@ -525,10 +491,7 @@ fn py_wynik_py<T>(py: Python<'_>, wynik: Result<T, Blad>) -> PyResult<T> {
 }
 
 #[pyfunction]
-fn python_narzedzia<'py>(
-    py: Python<'py>,
-    wpis_narzedzia: &Bound<'py, PyAny>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn python_narzedzia<'py>(py: Python<'py>, wpis_narzedzia: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let wpis = wartosc_slownika(wpis_narzedzia)?;
     let wynik = py_wynik(py, rdzen::python_narzedzia(wpis.as_ref()))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
@@ -549,12 +512,7 @@ fn spis_narzedzia<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (app, nazwa, platforma=None))]
-fn rozmiar_mb(
-    py: Python<'_>,
-    app: &Bound<'_, PyAny>,
-    nazwa: &str,
-    platforma: Option<&str>,
-) -> PyResult<Option<f64>> {
+fn rozmiar_mb(py: Python<'_>, app: &Bound<'_, PyAny>, nazwa: &str, platforma: Option<&str>) -> PyResult<Option<f64>> {
     let app = sciezka_z(app)?;
     let wynik = rdzen::rozmiar_mb(&app, nazwa, platforma).map_err(BladPy::from);
     wynik_py(py, wynik)
@@ -617,13 +575,7 @@ fn narzedzie<'py>(
     let wynik = py.detach(|| {
         let log_obj = log_obj;
         let mut log_cb = |tekst: &str| -> Result<(), BladPy> {
-            Python::attach(|py| {
-                log_obj
-                    .bind(py)
-                    .call1((tekst,))
-                    .map(|_| ())
-                    .map_err(BladPy::Python)
-            })
+            Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladPy::Python))
         };
         let mut przerwanie = przerwanie_py(&mut przerwanie_err);
         rdzen::narzedzie::<BladPy, _>(&zadanie, &mut log_cb, &mut wyjscie, &mut sasiedzi, &mut przerwanie)
@@ -668,8 +620,7 @@ fn opis_venvu<'py>(
     let app = prawdziwa_sciezka(app)?;
     let domyslny = app_py(py)?;
     let platforma = platforma.map(str::to_owned);
-    let wynik = rdzen::opis_venvu(&u, nazwa, app.as_deref(), platforma.as_deref(), &domyslny)
-        .map_err(BladPy::from);
+    let wynik = rdzen::opis_venvu(&u, nazwa, app.as_deref(), platforma.as_deref(), &domyslny).map_err(BladPy::from);
     let wynik = wynik_py(py, wynik)?;
     z_json(py, &wynik)
 }
@@ -699,13 +650,7 @@ fn venv<'py>(
     let wynik = py.detach(|| {
         let log_obj = log_obj;
         let mut log_cb = |tekst: &str| -> Result<(), BladPy> {
-            Python::attach(|py| {
-                log_obj
-                    .bind(py)
-                    .call1((tekst,))
-                    .map(|_| ())
-                    .map_err(BladPy::Python)
-            })
+            Python::attach(|py| log_obj.bind(py).call1((tekst,)).map(|_| ()).map_err(BladPy::Python))
         };
         let mut przerwanie = przerwanie_py(&mut przerwanie_err);
         rdzen::venv::<BladPy, _>(
