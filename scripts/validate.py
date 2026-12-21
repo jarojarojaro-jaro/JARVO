@@ -920,13 +920,6 @@ def check_bez_base(r: Report) -> None:
         for m in STARY_ADRES.finditer(tekst):
             nr = tekst.count("\n", 0, m.start()) + 1
             r.err(f"{w_repo(p)}:{nr}: stary adres zakładki zamiast /jarvo (docs/HQ.md „Powłoka”)")
-    # wersja instalatora hosta: docs/INSTALER.md opisuje bieżącą (co zmienia dla komputera)
-    skrypt, opis = root / "install.sh", root / "docs" / "INSTALER.md"
-    if not (skrypt.is_file() and opis.is_file()):
-        return
-    m = re.search(r"^HOST_VERSION=(\d+)$", skrypt.read_text(encoding="utf-8"), re.M)
-    if not m or f"`HOST_VERSION` {m.group(1)}" not in opis.read_text(encoding="utf-8"):
-        r.err(f"docs/INSTALER.md: brak opisu `HOST_VERSION` {m.group(1) if m else '?'} z install.sh")
 
 
 def md_slug(heading: str) -> str:
