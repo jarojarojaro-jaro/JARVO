@@ -11,14 +11,7 @@ if _app and _app not in _sys.path:
     _sys.path.append(_app)
 from jarvo.jarvo_rdzen.hq_prace import (  # noqa: F401
     OPIS_MAKS,
-    Iterable,
-    Mapping,
-    Path,
-    json,
     karty_w_toku,
-    os,
     praca,
-    sqlite3,
-    time,
     zapisz,
 )
