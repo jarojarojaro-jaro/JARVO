@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::Blad;
 use jarvo_rdzen::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
@@ -19,6 +18,15 @@ use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
 panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
+
+#[derive(Debug)]
+struct PyObiekt(Py<PyAny>);
+
+impl Clone for PyObiekt {
+    fn clone(&self) -> Self {
+        Python::attach(|py| PyObiekt(self.0.clone_ref(py)))
+    }
+}
 
 fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
@@ -138,10 +146,10 @@ fn gdzie_z_py(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<(String, String
     }
 }
 
-fn arg_py<'py>(py: Python<'py>, arg: Arg<Py<PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+fn arg_py<'py>(py: Python<'py>, arg: Arg<PyObiekt>) -> PyResult<Bound<'py, PyAny>> {
     match arg {
         Arg::Value(v) => z_json(py, &v),
-        Arg::Obiekt(o) => Ok(o.into_bound(py)),
+        Arg::Obiekt(o) => Ok(o.0.into_bound(py)),
         Arg::Sciezka(p) => sciezka_py(py, &p),
     }
 }
@@ -205,7 +213,7 @@ fn zrodlo_modul<'py>(py: Python<'py>, zrodlo: Zrodlo) -> PyResult<Bound<'py, PyA
 fn wywolaj_funkcje<'py>(
     py: Python<'py>,
     funkcja: &Bound<'py, PyAny>,
-    argumenty: Vec<Arg<Py<PyAny>>>,
+    argumenty: Vec<Arg<PyObiekt>>,
     kwargs: Option<Value>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let args = argumenty
@@ -233,7 +241,7 @@ struct PySwiat;
 
 impl Swiat for PySwiat {
     type Blad = BladWywolania;
-    type Obiekt = Py<PyAny>;
+    type Obiekt = PyObiekt;
 
     fn wywolaj(
         &self,
@@ -265,7 +273,7 @@ impl Swiat for PySwiat {
             if wynik.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(wynik.unbind()))
+                Ok(Some(PyObiekt(wynik.unbind())))
             }
         })
         .map_err(BladWywolania)
@@ -273,14 +281,14 @@ impl Swiat for PySwiat {
 
     fn atrybut(&self, obiekt: &Self::Obiekt, nazwa: &str) -> Result<Value, Self::Blad> {
         Python::attach(|py| {
-            let v = obiekt.bind(py).getattr(nazwa)?;
+            let v = obiekt.0.bind(py).getattr(nazwa)?;
             wartosc_py(&v)
         })
         .map_err(BladWywolania)
     }
 
     fn atrybut_opcjonalny(&self, obiekt: &Self::Obiekt, nazwa: &str) -> Result<Option<Value>, Self::Blad> {
-        Python::attach(|py| match obiekt.bind(py).getattr(nazwa) {
+        Python::attach(|py| match obiekt.0.bind(py).getattr(nazwa) {
             Ok(v) => Ok(Some(wartosc_py(&v)?)),
             Err(e) if e.is_instance_of::<PyAttributeError>(py) => Ok(None),
             Err(e) => Err(e),
@@ -289,9 +297,9 @@ impl Swiat for PySwiat {
     }
 
     fn atrybut_obiekt(&self, obiekt: &Self::Obiekt, nazwa: &str) -> Result<Option<Self::Obiekt>, Self::Blad> {
-        Python::attach(|py| match obiekt.bind(py).getattr(nazwa) {
+        Python::attach(|py| match obiekt.0.bind(py).getattr(nazwa) {
             Ok(v) if v.is_none() => Ok(None),
-            Ok(v) => Ok(Some(v.unbind())),
+            Ok(v) => Ok(Some(PyObiekt(v.unbind()))),
             Err(e) if e.is_instance_of::<PyAttributeError>(py) => Ok(None),
             Err(e) => Err(e),
         })
@@ -310,7 +318,7 @@ impl Swiat for PySwiat {
     fn ustaw_atrybut(&self, obiekt: &Self::Obiekt, nazwa: &str, wartosc: Arg<Self::Obiekt>) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let v = arg_py(py, wartosc)?;
-            obiekt.bind(py).setattr(nazwa, v)?;
+            obiekt.0.bind(py).setattr(nazwa, v)?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -324,7 +332,7 @@ impl Swiat for PySwiat {
         kwargs: Option<Value>,
     ) -> Result<Value, Self::Blad> {
         Python::attach(|py| {
-            let metoda = obiekt.bind(py).getattr(nazwa)?;
+            let metoda = obiekt.0.bind(py).getattr(nazwa)?;
             let wynik = wywolaj_funkcje(py, &metoda, argumenty, kwargs)?;
             wartosc_py(&wynik)
         })
@@ -339,12 +347,12 @@ impl Swiat for PySwiat {
         kwargs: Option<Value>,
     ) -> Result<Option<Self::Obiekt>, Self::Blad> {
         Python::attach(|py| {
-            let metoda = obiekt.bind(py).getattr(nazwa)?;
+            let metoda = obiekt.0.bind(py).getattr(nazwa)?;
             let wynik = wywolaj_funkcje(py, &metoda, argumenty, kwargs)?;
             if wynik.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(wynik.unbind()))
+                Ok(Some(PyObiekt(wynik.unbind())))
             }
         })
         .map_err(BladWywolania)
@@ -357,7 +365,7 @@ impl Swiat for PySwiat {
         kwargs: Option<Value>,
     ) -> Result<Value, Self::Blad> {
         Python::attach(|py| {
-            let wynik = wywolaj_funkcje(py, callable.bind(py), argumenty, kwargs)?;
+            let wynik = wywolaj_funkcje(py, callable.0.bind(py), argumenty, kwargs)?;
             wartosc_py(&wynik)
         })
         .map_err(BladWywolania)
@@ -370,11 +378,11 @@ impl Swiat for PySwiat {
         kwargs: Option<Value>,
     ) -> Result<Self::Obiekt, Self::Blad> {
         Python::attach(|py| {
-            let wynik = wywolaj_funkcje(py, callable.bind(py), argumenty, kwargs)?;
+            let wynik = wywolaj_funkcje(py, callable.0.bind(py), argumenty, kwargs)?;
             if wynik.is_none() {
                 Err(PyTypeError::new_err("wywołanie nie zwróciło obiektu"))
             } else {
-                Ok(wynik.unbind())
+                Ok(PyObiekt(wynik.unbind()))
             }
         })
         .map_err(BladWywolania)
@@ -398,7 +406,7 @@ impl Swiat for PySwiat {
             let d = wynik.cast::<PyDict>()?;
             let mut lista = Vec::new();
             for (k, v) in d.iter() {
-                lista.push((tekst_py(&k)?, v.unbind()));
+                lista.push((tekst_py(&k)?, PyObiekt(v.unbind())));
             }
             Ok(lista)
         })
@@ -409,8 +417,8 @@ impl Swiat for PySwiat {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let klasa = so.getattr("Rpc")?;
-            let wynik = klasa.call1((w.bind(py),))?;
-            Ok(wynik.unbind())
+            let wynik = klasa.call1((w.0.bind(py),))?;
+            Ok(PyObiekt(wynik.unbind()))
         })
         .map_err(BladWywolania)
     }
@@ -429,8 +437,8 @@ impl Swiat for PySwiat {
                 Some((a, b)) => (a, b).into_pyobject(py)?.into_any(),
                 None => py.None().into_bound(py),
             };
-            let wynik = klasa.call1((sesja.bind(py), partia, gdzie))?;
-            Ok(wynik.unbind())
+            let wynik = klasa.call1((sesja.0.bind(py), partia, gdzie))?;
+            Ok(PyObiekt(wynik.unbind()))
         })
         .map_err(BladWywolania)
     }
@@ -439,15 +447,15 @@ impl Swiat for PySwiat {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let klasa = so.getattr("Sesja")?;
-            let wynik = klasa.call1((w.bind(py),))?;
-            Ok(wynik.unbind())
+            let wynik = klasa.call1((w.0.bind(py),))?;
+            Ok(PyObiekt(wynik.unbind()))
         })
         .map_err(BladWywolania)
     }
 
     fn sesja_czekaj_na_limit(&self, sesja: &Self::Obiekt) -> Result<Option<f64>, Self::Blad> {
         Python::attach(|py| {
-            let wynik = sesja.bind(py).call_method0("czekaj_na_limit")?;
+            let wynik = sesja.0.bind(py).call_method0("czekaj_na_limit")?;
             if wynik.is_none() {
                 Ok(None)
             } else {
@@ -459,7 +467,7 @@ impl Swiat for PySwiat {
 
     fn sesja_oddaj(&self, sesja: &Self::Obiekt, tura: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            sesja.bind(py).call_method1("oddaj", (tura.bind(py), tekst))?;
+            sesja.0.bind(py).call_method1("oddaj", (tura.0.bind(py), tekst))?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -473,7 +481,7 @@ impl Swiat for PySwiat {
             let plik = builtins
                 .getattr("open")?
                 .call((sciezka_py(py, sciezka)?, "a"), Some(&kwargs))?;
-            tura.bind(py).setattr("f", plik)?;
+            tura.0.bind(py).setattr("f", plik)?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -481,11 +489,11 @@ impl Swiat for PySwiat {
 
     fn tura_zamknij_plik(&self, tura: &Self::Obiekt) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            let f = tura.bind(py).getattr("f")?;
+            let f = tura.0.bind(py).getattr("f")?;
             if !f.is_none() {
                 let _ = f.call_method0("close");
             }
-            tura.bind(py).setattr("f", py.None())?;
+            tura.0.bind(py).setattr("f", py.None())?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -493,7 +501,7 @@ impl Swiat for PySwiat {
 
     fn tura_zwolnij_blokady(&self, tura: &Self::Obiekt) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            tura.bind(py).call_method0("_zwolnij_blokady")?;
+            tura.0.bind(py).call_method0("_zwolnij_blokady")?;
             Ok(())
         })
         .map_err(BladWywolania)
@@ -501,7 +509,7 @@ impl Swiat for PySwiat {
 
     fn pisarz_zapisz(&self, plik: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            let p = plik.bind(py);
+            let p = plik.0.bind(py);
             p.call_method1("write", (tekst,))?;
             p.call_method0("flush")?;
             Ok(())
@@ -511,7 +519,7 @@ impl Swiat for PySwiat {
 
     fn uruchom_w_tle_przygotuj(&self, tura: &Self::Obiekt, nazwa: &str, m: &Value) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            let target = tura.bind(py).getattr("_przygotuj")?;
+            let target = tura.0.bind(py).getattr("_przygotuj")?;
             uruchom_watku(py, &target, vec![PyString::new(py, nazwa).into_any(), z_json(py, m)?])
         })
         .map_err(BladWywolania)
@@ -519,7 +527,7 @@ impl Swiat for PySwiat {
 
     fn uruchom_w_tle_po_kompresji(&self, tura: &Self::Obiekt) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            let target = tura.bind(py).getattr("_po_kompresji_start")?;
+            let target = tura.0.bind(py).getattr("_po_kompresji_start")?;
             uruchom_watku(py, &target, vec![])
         })
         .map_err(BladWywolania)
@@ -604,19 +612,19 @@ impl Swiat for PySwiat {
             kwargs.set_item("env", env)?;
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let proc = subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
-            Ok(proc.unbind())
+            Ok(PyObiekt(proc.unbind()))
         })
         .map_err(BladWywolania)
     }
 
     fn proc_pid(&self, proc: &Self::Obiekt) -> Result<i64, Self::Blad> {
-        Python::attach(|py| Ok(proc.bind(py).getattr("pid")?.extract::<i64>()?)).map_err(BladWywolania)
+        Python::attach(|py| Ok(proc.0.bind(py).getattr("pid")?.extract::<i64>()?)).map_err(BladWywolania)
     }
 
     fn proc_czekaj_terminal(&self, proc: &Self::Obiekt) -> Result<i32, Self::Blad> {
         Python::attach(|py| {
             loop {
-                match proc.bind(py).call_method0("wait") {
+                match proc.0.bind(py).call_method0("wait") {
                     Ok(v) => return Ok(v.extract::<i32>()?),
                     Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => continue,
                     Err(e) => return Err(e),
@@ -746,7 +754,7 @@ impl Swiat for PySwiat {
             let globals = PyDict::new(py);
             globals.set_item("__builtins__", py.import("builtins")?)?;
             globals.set_item("rdzen", so.getattr("rdzen")?)?;
-            globals.set_item("w", w.bind(py))?;
+            globals.set_item("w", w.0.bind(py))?;
             let powody_d = PyDict::new(py);
             for (pid, powod) in powody {
                 powody_d.set_item(pid, powod)?;
@@ -773,7 +781,7 @@ impl Swiat for PySwiat {
             globals.set_item("os", py.import("os")?)?;
             let mapa = PyDict::new(py);
             for (pid, w) in wpisy_pidu {
-                mapa.set_item(pid, w.bind(py))?;
+                mapa.set_item(pid, w.0.bind(py))?;
             }
             globals.set_item("wpisy_pidu", mapa)?;
             let kod = "lambda pid, sig: rdzen.sygnal(wpisy_pidu[pid], pid, sig, 'sesje_omp.przed_restartem', 'jarvo przed-restartem: każdy omp zamknięty przed restartem serwera') if pid in wpisy_pidu else os.kill(pid, sig)";
@@ -790,29 +798,27 @@ impl Swiat for PySwiat {
     }
 
     fn teraz(&self) -> f64 {
-        Python::attach(|py| {
+        Python::attach(|py| -> PyResult<f64> {
             let so = py.import("jarvo.sesje_omp")?;
             let time = match so.getattr("time") {
                 Ok(v) => v,
                 Err(_) => py.import("time")?.into_any(),
             };
-            time.call_method0("time")
-                .and_then(|v| v.extract::<f64>())
-                .unwrap_or(0.0)
+            time.call_method0("time")?.extract::<f64>()
         })
+        .unwrap_or(0.0)
     }
 
     fn monotonic(&self) -> f64 {
-        Python::attach(|py| {
+        Python::attach(|py| -> PyResult<f64> {
             let so = py.import("jarvo.sesje_omp")?;
             let time = match so.getattr("time") {
                 Ok(v) => v,
                 Err(_) => py.import("time")?.into_any(),
             };
-            time.call_method0("monotonic")
-                .and_then(|v| v.extract::<f64>())
-                .unwrap_or(0.0)
+            time.call_method0("monotonic")?.extract::<f64>()
         })
+        .unwrap_or(0.0)
     }
 
     fn spanie(&self, czas: f64) -> Result<(), Self::Blad> {
@@ -938,11 +944,10 @@ fn komenda_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Komenda> {
         let plik = dykt
             .get_item("plik")?
             .ok_or_else(|| PyValueError::new_err("brak pliku komendy"))?;
-        let d = dykt
-            .get_item("d")
-            .map(|v| wartosc_py(&v))
-            .transpose()?
-            .unwrap_or(Value::Object(Default::default()));
+        let d = match dykt.get_item("d")? {
+            Some(v) => wartosc_py(&v)?,
+            None => Value::Object(Default::default()),
+        };
         let nazwa = match dykt.get_item("nazwa")? {
             Some(x) if !x.is_none() => tekst_py(&x)?,
             _ => String::new(),
@@ -960,11 +965,10 @@ fn komenda_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Komenda> {
         let klucz = tekst_py(&obj.getattr("klucz")?)?;
         let plik = sciezka_z(&obj.getattr("plik")?)?;
         let d = wartosc_py(&obj.getattr("d")?)?;
-        let nazwa = obj
-            .getattr("nazwa")
-            .map(|v| tekst_py(&v))
-            .transpose()?
-            .unwrap_or_default();
+        let nazwa = match obj.getattr("nazwa") {
+            Ok(v) if !v.is_none() => tekst_py(&v)?,
+            _ => String::new(),
+        };
         let etap = match obj.getattr("etap") {
             Ok(v) if !v.is_none() => Some(tekst_py(&v)?),
             _ => None,
@@ -996,7 +1000,8 @@ impl TuraPy {
     fn new(s: &Bound<'_, PyAny>, partia: &Bound<'_, PyAny>, gdzie: &Bound<'_, PyAny>) -> PyResult<Self> {
         let partia = partia_z_py(partia)?;
         let gdzie = gdzie_z_py(Some(gdzie))?;
-        let core = rdzen::TuraRdzen::nowy(&PySwiat, &s.clone().unbind(), partia, gdzie).map_err(|e| e.0)?;
+        let s = PyObiekt(s.clone().unbind());
+        let core = rdzen::TuraRdzen::nowy(&PySwiat, &s, partia, gdzie).map_err(|e| e.0)?;
         Ok(TuraPy { core })
     }
 
@@ -1017,14 +1022,14 @@ impl TuraPy {
     }
 
     fn zdarzenie(slf: &Bound<'_, Self>, e: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let e = wartosc_py(e)?;
         let b = slf.borrow();
         b.core.zdarzenie(&PySwiat, &ja, e).map_err(|e| e.0)
     }
 
     fn pilnuj(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
         b.core.pilnuj(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1049,7 +1054,7 @@ impl TuraPy {
     }
 
     fn _zbierz_dopiski(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
         b.core.zbierz_dopiski(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1073,12 +1078,24 @@ impl TuraPy {
 
     #[getter]
     fn s(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).s.clone_ref(py)
+        self.core
+            .stan
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .s
+            .0
+            .clone_ref(py)
     }
 
     #[getter]
     fn w(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core.stan.lock().unwrap_or_else(|e| e.into_inner()).w.clone_ref(py)
+        self.core
+            .stan
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .w
+            .0
+            .clone_ref(py)
     }
 
     #[getter]
@@ -1089,7 +1106,7 @@ impl TuraPy {
             .unwrap_or_else(|e| e.into_inner())
             .rpc_tury
             .as_ref()
-            .map(|o| o.clone_ref(py))
+            .map(|o| o.0.clone_ref(py))
     }
 
     #[getter]
@@ -1329,14 +1346,14 @@ impl TuraPy {
             .unwrap_or_else(|e| e.into_inner())
             .f
             .as_ref()
-            .map(|o| o.clone_ref(py))
+            .map(|o| o.0.clone_ref(py))
     }
 
     #[setter]
     fn set_f(&self, v: Option<&Bound<'_, PyAny>>) {
         let mut st = self.core.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.f = match v {
-            Some(o) if !o.is_none() => Some(o.clone().unbind()),
+            Some(o) if !o.is_none() => Some(PyObiekt(o.clone().unbind())),
             _ => None,
         };
     }
@@ -1373,15 +1390,17 @@ struct SesjaPy {
 impl SesjaPy {
     #[new]
     fn new(w: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let core = rdzen::SesjaRdzen::nowy(&PySwiat, &w.clone().unbind()).map_err(|e| e.0)?;
+        let w = PyObiekt(w.clone().unbind());
+        let core = rdzen::SesjaRdzen::nowy(&PySwiat, &w).map_err(|e| e.0)?;
         Ok(SesjaPy { core })
     }
 
     #[pyo3(signature = (tura=false))]
-    fn proces(slf: &Bound<'_, Self>, tura: bool) -> PyResult<Py<PyAny>> {
-        let ja = slf.as_any().clone().unbind();
+    fn proces(slf: &Bound<'_, Self>, py: Python<'_>, tura: bool) -> PyResult<Py<PyAny>> {
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
-        b.core.proces(&PySwiat, &ja, tura).map_err(|e| e.0)
+        let obiekt = b.core.proces(&PySwiat, &ja, tura).map_err(|e| e.0)?;
+        Ok(obiekt.0.clone_ref(py))
     }
 
     fn zastosuj_opcje(&self) -> PyResult<()> {
@@ -1398,13 +1417,13 @@ impl SesjaPy {
     }
 
     fn krok(slf: &Bound<'_, Self>, czas: f64) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
         b.core.krok(&PySwiat, &ja, czas).map_err(|e| e.0)
     }
 
     fn obsluz(slf: &Bound<'_, Self>, e: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let e = wartosc_py(e)?;
         let b = slf.borrow();
         b.core.obsluz(&PySwiat, &ja, e).map_err(|e| e.0)
@@ -1416,7 +1435,7 @@ impl SesjaPy {
     }
 
     fn komendy_z_plikow(slf: &Bound<'_, Self>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
         b.core.komendy_z_plikow(&PySwiat, &ja).map_err(|e| e.0)
     }
@@ -1446,7 +1465,7 @@ impl SesjaPy {
 
     #[pyo3(signature = (wszystkie, blokady=None))]
     fn tura_z(slf: &Bound<'_, Self>, wszystkie: &Bound<'_, PyAny>, blokady: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let wszystkie = partia_z_py(wszystkie)?;
         let blokady = blokady_z(slf.py(), blokady)?;
         let b = slf.borrow();
@@ -1465,7 +1484,7 @@ impl SesjaPy {
         gdzie: &Bound<'_, PyAny>,
         blokady: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let partia = partia_z_py(partia)?;
         let gdzie =
             gdzie_z_py(Some(gdzie))?.ok_or_else(|| PyTypeError::new_err("gdzie: oczekiwano pary (czat, wątek)"))?;
@@ -1478,22 +1497,22 @@ impl SesjaPy {
 
     fn po_turze_silnika(&self, t: &Bound<'_, PyAny>, ok: bool, wszystkie: &Bound<'_, PyAny>) -> PyResult<()> {
         let wszystkie = partia_z_py(wszystkie)?;
-        let t = t.clone().unbind();
+        let t = PyObiekt(t.clone().unbind());
         self.core
             .po_turze_silnika(&PySwiat, &t, ok, &wszystkie)
             .map_err(|e| e.0)
     }
 
     fn prowadz(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
-        let t = t.clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.prowadz(&PySwiat, &ja, &t).map_err(|e| e.0)
     }
 
     fn straz_limitu(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
-        let t = t.clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.straz_limitu(&PySwiat, &ja, &t).map_err(|e| e.0)
     }
@@ -1509,7 +1528,7 @@ impl SesjaPy {
 
     fn na_limicie(&self, t: &Bound<'_, PyAny>, wszystkie: &Bound<'_, PyAny>, sekundy: i64) -> PyResult<()> {
         let wszystkie = partia_z_py(wszystkie)?;
-        let t = t.clone().unbind();
+        let t = PyObiekt(t.clone().unbind());
         self.core.na_limicie(&PySwiat, &t, &wszystkie, sekundy).map_err(|e| e.0)
     }
 
@@ -1522,13 +1541,13 @@ impl SesjaPy {
     }
 
     fn oddaj(&self, t: &Bound<'_, PyAny>, tekst: &str) -> PyResult<()> {
-        let t = t.clone().unbind();
+        let t = PyObiekt(t.clone().unbind());
         self.core.oddaj(&PySwiat, &t, tekst).map_err(|e| e.0)
     }
 
     fn po_turze(slf: &Bound<'_, Self>, t: &Bound<'_, PyAny>, ok: bool, sekundy: i64) -> PyResult<()> {
-        let ja = slf.as_any().clone().unbind();
-        let t = t.clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
+        let t = PyObiekt(t.clone().unbind());
         let b = slf.borrow();
         b.core.po_turze(&PySwiat, &ja, &t, ok, sekundy).map_err(|e| e.0)
     }
@@ -1538,14 +1557,14 @@ impl SesjaPy {
     }
 
     fn petla(slf: &Bound<'_, Self>) -> PyResult<i32> {
-        let ja = slf.as_any().clone().unbind();
+        let ja = PyObiekt(slf.as_any().clone().unbind());
         let b = slf.borrow();
         b.core.petla(&PySwiat, &ja).map_err(|e| e.0)
     }
 
     #[getter]
     fn w(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core.w.clone_ref(py)
+        self.core.w.0.clone_ref(py)
     }
 
     #[getter]
@@ -1556,14 +1575,14 @@ impl SesjaPy {
             .unwrap_or_else(|e| e.into_inner())
             .rpc
             .as_ref()
-            .map(|o| o.clone_ref(py))
+            .map(|o| o.0.clone_ref(py))
     }
 
     #[setter]
     fn set_rpc(&self, v: Option<&Bound<'_, PyAny>>) {
         let mut st = self.core.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.rpc = match v {
-            Some(o) if !o.is_none() => Some(o.clone().unbind()),
+            Some(o) if !o.is_none() => Some(PyObiekt(o.clone().unbind())),
             _ => None,
         };
     }
@@ -1576,14 +1595,14 @@ impl SesjaPy {
             .unwrap_or_else(|e| e.into_inner())
             .tura
             .as_ref()
-            .map(|o| o.clone_ref(py))
+            .map(|o| o.0.clone_ref(py))
     }
 
     #[setter]
     fn set_tura(&self, v: Option<&Bound<'_, PyAny>>) {
         let mut st = self.core.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.tura = match v {
-            Some(o) if !o.is_none() => Some(o.clone().unbind()),
+            Some(o) if !o.is_none() => Some(PyObiekt(o.clone().unbind())),
             _ => None,
         };
     }
@@ -1714,7 +1733,8 @@ struct RpcPy {
 impl RpcPy {
     #[new]
     fn new(w: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let core = rdzen::RpcRdzen::nowy(&PySwiat, &w.clone().unbind()).map_err(|e| e.0)?;
+        let w = PyObiekt(w.clone().unbind());
+        let core = rdzen::RpcRdzen::nowy(&PySwiat, &w).map_err(|e| e.0)?;
         Ok(RpcPy { core })
     }
 
@@ -1757,7 +1777,7 @@ impl RpcPy {
 
     #[getter]
     fn w(&self, py: Python<'_>) -> Py<PyAny> {
-        self.core.w_obiekt().clone_ref(py)
+        self.core.w_obiekt().0.clone_ref(py)
     }
 
     #[getter]
@@ -1808,8 +1828,8 @@ impl RpcPy {
 
 // ---------------------------------------------------------------- funkcje modułu
 
-fn w_obj(obj: &Bound<'_, PyAny>) -> Py<PyAny> {
-    obj.clone().unbind()
+fn w_obj(obj: &Bound<'_, PyAny>) -> PyObiekt {
+    PyObiekt(obj.clone().unbind())
 }
 
 fn sciezka_opcjonalna(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
@@ -2301,7 +2321,7 @@ fn terminal(
 fn wpis<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, klucz: &str) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     match rdzen::wpis(&PySwiat, &u, klucz).map_err(|e| e.0)? {
-        Some(w) => Ok(w.into_bound(py)),
+        Some(w) => Ok(w.0.into_bound(py)),
         None => Ok(py.None().into_bound(py)),
     }
 }

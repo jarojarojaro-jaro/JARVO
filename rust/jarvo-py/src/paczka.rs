@@ -11,6 +11,15 @@ use crate::wspolne::{BladWywolania, py_wynik, sciezka_z, z_json};
 pub const OPIS: &str = "Paczka przejęcia dla obcego silnika, blok powrotny dla omp i zapis obcej tury do \
                         `<skrzynka>/obce.jsonl`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/paczka.rs).";
 
+#[derive(Debug)]
+struct PyObiekt(Py<PyAny>);
+
+impl Clone for PyObiekt {
+    fn clone(&self) -> Self {
+        Python::attach(|py| PyObiekt(self.0.clone_ref(py)))
+    }
+}
+
 fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
         Ok(s.to_string_lossy().into_owned())
@@ -82,13 +91,13 @@ struct PySasiad;
 
 impl Sasiad for PySasiad {
     type Blad = BladWywolania;
-    type Obiekt = Py<PyAny>;
+    type Obiekt = PyObiekt;
 
     fn plik_sesji(&self, w: &Self::Obiekt) -> Result<Option<PathBuf>, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let rdzen = so.getattr("rdzen")?;
-            let wynik = rdzen.call_method1("plik_sesji", (w.bind(py),))?;
+            let wynik = rdzen.call_method1("plik_sesji", (w.0.bind(py),))?;
             if wynik.is_none() {
                 Ok(None)
             } else {
@@ -102,7 +111,7 @@ impl Sasiad for PySasiad {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let rdzen = so.getattr("rdzen")?;
-            let wynik = rdzen.call_method1("obce_tury", (w.bind(py),))?;
+            let wynik = rdzen.call_method1("obce_tury", (w.0.bind(py),))?;
             wartosc_py(&wynik)
         })
         .map_err(BladWywolania)
@@ -112,7 +121,7 @@ impl Sasiad for PySasiad {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let rdzen = so.getattr("rdzen")?;
-            let wynik = rdzen.call_method1("silnik_skrzynki", (w.bind(py),))?;
+            let wynik = rdzen.call_method1("silnik_skrzynki", (w.0.bind(py),))?;
             wartosc_py(&wynik)
         })
         .map_err(BladWywolania)
@@ -122,7 +131,7 @@ impl Sasiad for PySasiad {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
             let rdzen = so.getattr("rdzen")?;
-            let wynik = rdzen.call_method1("argumenty_tury", (w.bind(py),))?;
+            let wynik = rdzen.call_method1("argumenty_tury", (w.0.bind(py),))?;
             wynik.extract::<Vec<String>>()
         })
         .map_err(BladWywolania)
@@ -166,7 +175,7 @@ impl Sasiad for PySasiad {
     fn na_start_tekst(&self, w: &Self::Obiekt) -> Result<String, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let wynik = so.call_method1("na_start_tekst", (w.bind(py),))?;
+            let wynik = so.call_method1("na_start_tekst", (w.0.bind(py),))?;
             tekst_py(&wynik)
         })
         .map_err(BladWywolania)
@@ -185,18 +194,18 @@ impl Sasiad for PySasiad {
     fn log(&self, w: &Self::Obiekt, tekst: &str) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            so.call_method1("log", (w.bind(py), tekst))?;
+            so.call_method1("log", (w.0.bind(py), tekst))?;
             Ok(())
         })
         .map_err(BladWywolania)
     }
 
     fn w_na_start(&self, w: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        Python::attach(|py| Ok(w.bind(py).getattr("na_start")?.is_truthy()?)).map_err(BladWywolania)
+        Python::attach(|py| Ok(w.0.bind(py).getattr("na_start")?.is_truthy()?)).map_err(BladWywolania)
     }
 
     fn w_cwd(&self, w: &Self::Obiekt) -> Result<PathBuf, Self::Blad> {
-        Python::attach(|py| sciezka_z(&w.bind(py).getattr("cwd")?)).map_err(BladWywolania)
+        Python::attach(|py| sciezka_z(&w.0.bind(py).getattr("cwd")?)).map_err(BladWywolania)
     }
 
     fn blad_opis(&self, blad: &Self::Blad) -> (String, String) {
@@ -312,7 +321,7 @@ fn pelne_streszczenie(plik: &Bound<'_, PyAny>) -> PyResult<String> {
 #[pyo3(signature = (w, budzet=rdzen::BUDZET_HISTORII))]
 fn przejecie(w: &Bound<'_, PyAny>, budzet: i64) -> PyResult<String> {
     let swiat = PySasiad;
-    let obiekt = w.clone().unbind();
+    let obiekt = PyObiekt(w.clone().unbind());
     rdzen::przejecie(&swiat, &obiekt, budzet).map_err(|e| e.0)
 }
 
@@ -340,7 +349,7 @@ fn blok_powrotny(obce: &Bound<'_, PyAny>, od: i64, budzet: i64) -> PyResult<Stri
 #[pyfunction]
 fn powrot(w: &Bound<'_, PyAny>) -> PyResult<String> {
     let swiat = PySasiad;
-    let obiekt = w.clone().unbind();
+    let obiekt = PyObiekt(w.clone().unbind());
     rdzen::powrot(&swiat, &obiekt).map_err(|e| e.0)
 }
 
@@ -389,7 +398,7 @@ fn zapisz_ture(
 /// Moduł sesje_omp (sesje_omp.gości sąsiad dla paczki); import dopiero przy wywołaniu.
 #[pyfunction]
 fn _so(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    Ok(py.import("jarvo.sesje_omp")?.unbind())
+    Ok(py.import("jarvo.sesje_omp")?.into_any().unbind())
 }
 
 /// Wypełnia podmoduł `paczka`.
