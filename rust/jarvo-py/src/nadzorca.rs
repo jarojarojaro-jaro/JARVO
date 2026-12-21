@@ -2436,6 +2436,7 @@ impl NadzorcaObj {
 
 fn z_detached<T, F>(py: Python<'_>, z: &Arc<PySasiedzi>, f: F) -> PyResult<T>
 where
+    T: Send,
     F: FnOnce(&PySasiedzi, &Sygnaty) -> Result<T, Blad> + Send,
 {
     z.wyczysc();

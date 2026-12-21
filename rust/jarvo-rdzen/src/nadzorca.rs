@@ -4372,7 +4372,7 @@ impl Nadzorca {
         }
     }
 
-    fn kompiluj_skarbiec(&self) -> Result<(), Blad> {
+    pub fn kompiluj_skarbiec(&self) -> Result<(), Blad> {
         {
             let mut kompilacja = self.ster.kompilacja.lock().unwrap_or_else(|e| e.into_inner());
             let kod = if let Some(proces) = kompilacja.as_ref() {
@@ -4416,7 +4416,7 @@ impl Nadzorca {
         Ok(())
     }
 
-    fn wlacz_rutyny(&self, teraz: f64) -> Result<(), Blad> {
+    pub fn wlacz_rutyny(&self, teraz: f64) -> Result<(), Blad> {
         let zywy = self
             .ster
             .rutyny
