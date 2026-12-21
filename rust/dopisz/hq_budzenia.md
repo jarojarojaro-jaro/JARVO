@@ -13,7 +13,7 @@ mod hq_budzenia;
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 ## rust/jarvo-rdzen/Cargo.toml
 rusqlite.workspace = true
