@@ -1,11 +1,13 @@
 //! Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z tablicy kanbana
 //! i z sesji pracowników. Czysty Rust (SQLite przez rusqlite tylko do odczytu); testy: tests/test_karty.py.
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::sqlite::otworz_ro;
 use crate::system;
 use rusqlite::types::{Type, ValueRef};
-use rusqlite::{Connection, ErrorCode, OpenFlags, Row, ToSql};
+use rusqlite::{Connection, ErrorCode, Row, ToSql};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -23,10 +25,16 @@ pub const NOTATKA_MAKS: usize = 400;
 const SQL_SESJI: &str = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
 const SQL_KROKU: &str = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
 const SQL_TYTUL: &str = "SELECT title FROM tasks WHERE id = ?";
-const SQL_URUCH: &str = "SELECT * FROM task_runs WHERE task_id = ? ORDER BY id";
-const SQL_ZDARZEN: &str = "SELECT kind, payload, run_id, created_at FROM task_events WHERE task_id = ? ORDER BY id";
-#[rustfmt::skip]
-const ISTOTNE: [&str; 8] = ["review_requested", "changes_requested", "completed", "blocked", "gave_up", "unblocked", "crashed", "timed_out"];
+const ISTOTNE: [&str; 8] = [
+    "review_requested",
+    "changes_requested",
+    "completed",
+    "blocked",
+    "gave_up",
+    "unblocked",
+    "crashed",
+    "timed_out",
+];
 pub fn json(raw: &str) -> Map<String, Value> {
     if raw.is_empty() {
         return Map::new();
@@ -176,8 +184,7 @@ pub fn polacz(path: &Path, p: Przerwanie<'_>) -> Result<Option<Baza>, Blad> {
     if !path.is_file() {
         return Ok(None);
     }
-    let flagi = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let wynik = sql_z_ponowieniem(|| Connection::open_with_flags(path, flagi), p)?;
+    let wynik = sql_z_ponowieniem(|| otworz_ro(path, Duration::ZERO), p)?;
     Ok(wynik.ok().map(|conn| Baza { conn }))
 }
 fn tekst_utf8(b: &[u8], i: usize) -> rusqlite::Result<String> {
@@ -217,12 +224,29 @@ macro_rules! wiersze {
         )
     };
 }
-#[rustfmt::skip]
-struct Zadanie { id: String, tytul: Option<String>, assignee: Option<String>, status: Option<String>, started_at: Value, completed_at: Value, last_heartbeat_at: Value, current_run_id: Option<i64> }
-#[rustfmt::skip]
-struct Uruch { id: i64, profile: Option<String>, started_at: Value, ended_at: Value, outcome: Option<String>, summary: Option<String>, metadata: Map<String, Value> }
-#[rustfmt::skip]
-struct Zdarzenie { kind: Option<String>, payload: Option<String> }
+struct Zadanie {
+    id: String,
+    tytul: Option<String>,
+    assignee: Option<String>,
+    status: Option<String>,
+    started_at: Value,
+    completed_at: Value,
+    last_heartbeat_at: Value,
+    current_run_id: Option<i64>,
+}
+struct Uruch {
+    id: i64,
+    profile: Option<String>,
+    started_at: Value,
+    ended_at: Value,
+    outcome: Option<String>,
+    summary: Option<String>,
+    metadata: Map<String, Value>,
+}
+struct Zdarzenie {
+    kind: Option<String>,
+    payload: Option<String>,
+}
 fn zadanie_z(row: &Row<'_>) -> rusqlite::Result<Zadanie> {
     Ok(Zadanie {
         id: row.get("id")?,
@@ -235,8 +259,9 @@ fn zadanie_z(row: &Row<'_>) -> rusqlite::Result<Zadanie> {
         current_run_id: row.get("current_run_id")?,
     })
 }
-fn uruch_z(row: &Row<'_>) -> rusqlite::Result<Uruch> {
-    Ok(Uruch {
+fn uruch_z(row: &Row<'_>) -> rusqlite::Result<(String, Uruch)> {
+    let task_id = row.get("task_id")?;
+    let uruch = Uruch {
         id: row.get("id")?,
         profile: row.get("profile")?,
         started_at: wartosc_sql(row, "started_at")?,
@@ -248,47 +273,44 @@ fn uruch_z(row: &Row<'_>) -> rusqlite::Result<Uruch> {
             .as_deref()
             .map(json)
             .unwrap_or_default(),
-    })
+    };
+    Ok((task_id, uruch))
 }
-fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<Zdarzenie> {
-    Ok(Zdarzenie {
+fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<(String, Zdarzenie)> {
+    let task_id = row.get("task_id")?;
+    let zdarzenie = Zdarzenie {
         kind: row.get("kind")?,
         payload: row.get("payload")?,
-    })
+    };
+    Ok((task_id, zdarzenie))
+}
+fn zapytanie_in(kolumny: &str, tabela: &str, ile: usize) -> String {
+    let znaki = vec!["?"; ile].join(",");
+    format!("SELECT {kolumny} FROM {tabela} WHERE task_id IN ({znaki}) ORDER BY id")
+}
+fn pogrupuj<T>(lista: Vec<(String, T)>) -> HashMap<String, Vec<T>> {
+    let mut mapa: HashMap<String, Vec<T>> = HashMap::new();
+    for (task_id, element) in lista {
+        mapa.entry(task_id).or_default().push(element);
+    }
+    mapa
 }
 fn zadania(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Vec<Zadanie>> {
     let sql = format!("SELECT * FROM tasks WHERE id IN ({})", vec!["?"; ids.len()].join(","));
     let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
     wiersze!(conn, &sql, par.as_slice(), zadanie_z, p)
 }
-fn uruchomienia(conn: &Connection, tid: &str, p: Przerwanie<'_>) -> Sql<Vec<Uruch>> {
-    let par: [&dyn ToSql; 1] = [&tid];
-    wiersze!(conn, SQL_URUCH, par.as_slice(), uruch_z, p)
+fn uruchomienia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<HashMap<String, Vec<Uruch>>> {
+    let sql = zapytanie_in("*", "task_runs", ids.len());
+    let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
+    let rows = wiersze!(conn, &sql, par.as_slice(), uruch_z, p)?;
+    Ok(rows.map(pogrupuj))
 }
-fn zdarzenia(conn: &Connection, tid: &str, p: Przerwanie<'_>) -> Sql<Vec<Zdarzenie>> {
-    let par: [&dyn ToSql; 1] = [&tid];
-    wiersze!(conn, SQL_ZDARZEN, par.as_slice(), zdarzenie_z, p)
-}
-fn float_z_json(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert number to float")),
-        Value::String(s) => system::py_strip(s).parse::<f64>().map_err(|_| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("could not convert string to float: {}", system::repr_napisu(s)),
-            )
-        }),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "float() argument must be a string or a real number, not '{}'",
-                typ_pythona(inne)
-            ),
-        )),
-    }
+fn zdarzenia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<HashMap<String, Vec<Zdarzenie>>> {
+    let sql = zapytanie_in("task_id, kind, payload, run_id, created_at", "task_events", ids.len());
+    let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
+    let rows = wiersze!(conn, &sql, par.as_slice(), zdarzenie_z, p)?;
+    Ok(rows.map(pogrupuj))
 }
 fn blad_atrybutu(v: &Value) -> Blad {
     let tekst = format!("'{}' object has no attribute 'get'", typ_pythona(v));
@@ -353,7 +375,7 @@ pub fn sesja_przebiegu(db: &Path, start: &Value, tytul: &str, p: Przerwanie<'_>)
     if !prawdziwa(start) {
         return Ok((None, Some(baza)));
     }
-    let start = float_z_json(start)?;
+    let start = float_json(start)?;
     let par: [&dyn ToSql; 2] = [&(start - 5.0), &(start + OKNO_SESJI)];
     let rows = wiersze!(&baza.conn, SQL_SESJI, par.as_slice(), sesja_z, p)?.unwrap_or_default();
     let tytul_strip = system::py_strip(tytul);
@@ -428,15 +450,33 @@ pub fn stan_kart<E: BladKarty>(
     let Some(baza) = baza else { return Ok(Map::new()) };
     let conn = &baza.conn;
     let mut out = Map::new();
-    #[rustfmt::skip]
-    macro_rules! albo_out { ($e:expr) => { match wywolaj($e)? { Some(v) => v, None => return Ok(out) } }; }
-    #[rustfmt::skip]
-    macro_rules! sql_albo_out { ($e:expr) => { match $e { Ok(Ok(v)) => v, Ok(Err(_)) => return Ok(out), Err(e) => return Err(E::from(e)) } }; }
+    macro_rules! albo_out {
+        ($e:expr) => {
+            match wywolaj($e)? {
+                Some(v) => v,
+                None => return Ok(out),
+            }
+        };
+    }
+    macro_rules! sql_albo_out {
+        ($e:expr) => {
+            match $e {
+                Ok(Ok(v)) => v,
+                Ok(Err(_)) => return Ok(out),
+                Err(e) => return Err(E::from(e)),
+            }
+        };
+    }
     let lista_zadan = sql_albo_out!(zadania(conn, &ids, p));
+    if lista_zadan.is_empty() {
+        return Ok(out);
+    }
+    let mut wszystkie_uruchomienia = sql_albo_out!(uruchomienia(conn, &ids, p));
+    let mut wszystkie_zdarzenia = sql_albo_out!(zdarzenia(conn, &ids, p));
     for t in lista_zadan {
         let tid = t.id.clone();
-        let runs = sql_albo_out!(uruchomienia(conn, &tid, p));
-        let zdarzenia = sql_albo_out!(zdarzenia(conn, &tid, p));
+        let runs = wszystkie_uruchomienia.remove(&tid).unwrap_or_default();
+        let zdarzenia = wszystkie_zdarzenia.remove(&tid).unwrap_or_default();
         let assignee = t.assignee.unwrap_or_default();
         let status = t.status.unwrap_or_default();
         let tytul = t.tytul.unwrap_or_default();
@@ -545,7 +585,9 @@ pub fn przebieg<E: From<Blad>>(
         let Some(tytul) = rows.into_iter().next() else {
             return Ok(Vec::new());
         };
-        let runs = uruchomienia(&baza.conn, tid, p).map_err(E::from)?.unwrap_or_default();
+        let ids = [tid.to_owned()];
+        let mut mapa = uruchomienia(&baza.conn, &ids, p).map_err(E::from)?.unwrap_or_default();
+        let runs = mapa.remove(tid).unwrap_or_default();
         (tytul.unwrap_or_default(), runs)
     };
     drop(baza);
