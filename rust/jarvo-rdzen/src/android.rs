@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering as KolejnoscAtomowa};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::{Map, Number, Value};
@@ -1914,7 +1914,11 @@ pub fn polecenie_ekran<S: Sasiad>(
         log: log.clone(),
         env,
         cwd: rodzic_pathlib(&ekran),
-        creationflags: if WINDOWS { Some(przenosne::FLAGI_TLA_WINDOWS) } else { None },
+        creationflags: if WINDOWS {
+            Some(przenosne::FLAGI_TLA_WINDOWS)
+        } else {
+            None
+        },
         start_new_session: !WINDOWS,
     };
     match uruchom_okno(s, &argv, &kw) {
@@ -2622,16 +2626,21 @@ mod testy {
         let zapisane = slady_po(&mut a, &u, &przed).unwrap();
         assert_eq!(zapisane.len(), 2);
         let suma = _sha(&klucze.join("adbkey")).unwrap();
-        assert!(
-            a.journal.iter().any(|w| {
-                w["rodzaj"] == json!("plik")
-                    && w["szczegoly"]["sciezka"] == json!(tekst(&klucze.join("adbkey")))
-                    && w["szczegoly"]["sha256"] == json!(suma)
-            })
-        );
+        let suma_pub = _sha(&klucze.join("adbkey.pub")).unwrap();
+        assert!(a.journal.iter().any(|w| {
+            w["rodzaj"] == json!("plik")
+                && w["szczegoly"]["sciezka"] == json!(tekst(&klucze.join("adbkey")))
+                && w["szczegoly"]["sha256"] == json!(suma)
+        }));
         assert!(!a.journal.iter().any(|w| w["szczegoly"]["sha256"] == json!(OCZEKUJE)));
         let ponownie = slady_przed(&mut a, &u, &klucze_adb()).unwrap();
-        assert_eq!(ponownie, vec![(klucze.join("adbkey"), suma)]);
+        assert_eq!(
+            ponownie,
+            vec![
+                (klucze.join("adbkey"), suma),
+                (klucze.join("adbkey.pub"), suma_pub),
+            ]
+        );
 
         a.katalog_klucza = Some(u.stan.join("wewnatrz"));
         assert!(slady_przed(&mut a, &u, &klucze_adb()).unwrap().is_empty());

@@ -13,9 +13,7 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{
-    BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json,
-};
+use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: \
                         N12, U04, U05, E13, F08); logika w jarvo-rdzen (rust/jarvo-rdzen/src/android.rs).";
