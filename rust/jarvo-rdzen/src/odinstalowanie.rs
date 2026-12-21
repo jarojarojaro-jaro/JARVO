@@ -997,8 +997,8 @@ pub fn postaci(p: &Path) -> Vec<String> {
         }
     }
     for mut x in kandydaci {
-        if WINDOWS && x.starts_with("\\\\?\\") {
-            x = x[4..].to_owned();
+        if WINDOWS && let Some(bez) = x.strip_prefix("\\\\?\\") {
+            x = bez.to_owned();
         }
         let bez = x.trim_end_matches(['\\', '/']);
         if !bez.is_empty() {
@@ -1069,8 +1069,8 @@ pub fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
     if sciezka.is_empty() {
         return false;
     }
-    let s0 = if WINDOWS && sciezka.starts_with("\\\\?\\") {
-        &sciezka[4..]
+    let s0 = if WINDOWS {
+        sciezka.strip_prefix("\\\\?\\").unwrap_or(sciezka)
     } else {
         sciezka
     };
@@ -3149,17 +3149,17 @@ impl<'a> Przebieg<'a> {
                 .and_then(Value::as_object)
                 .ok_or_else(|| blad_atrybutu("wpis dziennika bez szczegółów"))?;
             let sciezka = szczegoly.get("sciezka");
-            if rodzaj == "blok-rc" {
-                if let Some(v) = sciezka.filter(|v| prawda_value(v)) {
-                    pliki_rc.push(tekst_pythona(v));
-                }
+            if rodzaj == "blok-rc"
+                && let Some(v) = sciezka.filter(|v| prawda_value(v))
+            {
+                pliki_rc.push(tekst_pythona(v));
             }
-            if rodzaj == "plik" {
-                if let Some(v) = sciezka.filter(|v| prawda_value(v)) {
-                    let p = tekst_pythona(v);
-                    if w_katalogu(&p, &u.root) {
-                        self.s.zapomnij_plik(&u, szczegoly)?;
-                    }
+            if rodzaj == "plik"
+                && let Some(v) = sciezka.filter(|v| prawda_value(v))
+            {
+                let p = tekst_pythona(v);
+                if w_katalogu(&p, &u.root) {
+                    self.s.zapomnij_plik(&u, szczegoly)?;
                 }
             }
         }
@@ -3262,10 +3262,10 @@ impl<'a> Przebieg<'a> {
 
     pub fn pliki(&mut self) -> Result<(), BladOd> {
         let u = self.stan.u.clone();
+        if WINDOWS && let Some(python) = self.s.python_w_korzeniu(&u)? {
+            self.stan.na_pozniej.push(python);
+        }
         if WINDOWS {
-            if let Some(python) = self.s.python_w_korzeniu(&u)? {
-                self.stan.na_pozniej.push(python);
-            }
             let ma_cmd = self.stan.lista.iter().any(|p| {
                 self.stan.pomin.contains(&p.pid)
                     && klucz(Path::new(&p.program)).ends_with("\\cmd.exe")
@@ -3361,12 +3361,10 @@ impl<'a> Przebieg<'a> {
         if let Some(Value::Bool(v)) = self.stan.raport.get_mut("dane_usuniete") {
             *v = dane_usuniete;
         }
-        if LINUX {
-            if let Some(k) = u.logi.parent() {
-                let nazwa = k.file_name().map(|n| n == OsStr::new("jarvo")).unwrap_or(false);
-                if nazwa && k.is_dir() && !klucz(k).starts_with(&klucz(&u.root)) {
-                    let _ = fs::remove_dir(k);
-                }
+        if LINUX && let Some(k) = u.logi.parent() {
+            let nazwa = k.file_name().map(|n| n == OsStr::new("jarvo")).unwrap_or(false);
+            if nazwa && k.is_dir() && !klucz(k).starts_with(&klucz(&u.root)) {
+                let _ = fs::remove_dir(k);
             }
         }
         if u.root.is_dir() && self.stan.na_pozniej.is_empty() {
@@ -4508,7 +4506,7 @@ mod testy {
         assert_eq!(sesja_procesu(1), None);
         assert_eq!(wpis_aplikacji("Jarvo"), None);
         assert!(usun_wpis_aplikacji("Jarvo").is_ok());
-        assert_eq!(klucz_github_jest_z(&mut noop()).unwrap(), false);
+        assert!(!klucz_github_jest_z(&mut noop()).unwrap());
         #[cfg(target_os = "linux")]
         if system::ktory(
             OsStr::new("secret-tool"),

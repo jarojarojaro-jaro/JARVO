@@ -1501,12 +1501,12 @@ fn _python_w_korzeniu<'py>(
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let sys = py.import("sys")?;
-    let base_prefix = sys
-        .getattr("base_prefix")
-        .ok()
-        .and_then(|v| v.str().ok())
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let base_prefix = match sys.getattr("base_prefix") {
+        Ok(v) if !v.is_none() && v.is_truthy().unwrap_or(false) => {
+            v.str().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        }
+        _ => String::new(),
+    };
     let executable = sys
         .getattr("executable")
         .and_then(|v| v.str())
