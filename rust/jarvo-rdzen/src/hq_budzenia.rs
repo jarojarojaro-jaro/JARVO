@@ -200,12 +200,29 @@ pub enum BladBudzenia<E> {
     Overflow(String),
 }
 
+trait KodSqlite {
+    fn kod(self) -> i32;
+}
+
+impl KodSqlite for i32 {
+    fn kod(self) -> i32 {
+        self
+    }
+}
+
+impl KodSqlite for std::num::NonZero<i32> {
+    fn kod(self) -> i32 {
+        self.get()
+    }
+}
+
 impl<E> From<SqliteError> for BladBudzenia<E> {
     fn from(blad: SqliteError) -> Self {
         match blad {
             SqliteError::SqliteFailure(blad_sqlite, komunikat) => {
-                let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {}", blad_sqlite.extended_code));
-                let rodzaj = rodzaj_sqlite(blad_sqlite.extended_code & 0xff);
+                let kod = blad_sqlite.extended_code.kod();
+                let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
+                let rodzaj = rodzaj_sqlite(kod & 0xff);
                 BladBudzenia::Sqlite { rodzaj, tekst }
             }
             inne => BladBudzenia::Sqlite {
