@@ -160,7 +160,7 @@ fn wartosc_lub_none(o: &Bound<'_, PyAny>, klucz: &str) -> PyResult<Option<String
     }
 }
 
-fn modul_natywny(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+fn modul_natywny<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let m = MODUL
         .get(py)
         .ok_or_else(|| PyRuntimeError::new_err("jarvo_rdzen.manimgx niezaładowany"))?;

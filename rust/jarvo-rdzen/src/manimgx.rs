@@ -663,7 +663,7 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
             }
         }
     }
-    kola.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
+    kola.sort();
     if kola.is_empty() {
         return Err(Blad::komunikat(
             Rodzaj::BrakPliku,
@@ -675,11 +675,10 @@ pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
         .into());
     }
     let maszyna = maszyna_pe(&python)?;
-    let nazwa = LAUNCHERY
+    let Some(nazwa) = LAUNCHERY
         .iter()
-        .find(|(typ, _)| *typ == maszyna)
-        .map(|(_, nazwa)| *nazwa);
-    let Some(nazwa) = nazwa else {
+        .find_map(|(typ, nazwa)| (*typ == maszyna).then_some(*nazwa))
+    else {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("{}: nieznany typ maszyny (launchery: x64, arm64)", tekst(&python)),
