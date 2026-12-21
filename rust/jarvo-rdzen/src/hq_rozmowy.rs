@@ -55,7 +55,8 @@ pub const STANY_AKTYWNE: [&str; 8] = [
     "dopisany",
 ];
 /// Warunek wpisany w SQL wprost (indeks częściowy `przebiegi_aktywne`).
-pub const SQL_AKTYWNE: &str = "stan IN ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany')";
+pub const SQL_AKTYWNE: &str =
+    "stan IN ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany')";
 /// Stany zakończonego przebiegu.
 pub const STANY_KONCOWE: [&str; 7] = [
     "gotowe",
@@ -532,9 +533,7 @@ pub fn parametr_z_value(v: &Value) -> Wartosc {
             }
         }
         Value::String(s) => Wartosc::Text(s.clone()),
-        Value::Array(_) | Value::Object(_) => {
-            Wartosc::Text(serde_json::to_string(v).unwrap_or_default())
-        }
+        Value::Array(_) | Value::Object(_) => Wartosc::Text(serde_json::to_string(v).unwrap_or_default()),
     }
 }
 
@@ -606,11 +605,7 @@ fn json_napis(s: &str, ensure_ascii: bool) -> String {
                 let k = c as u32;
                 if k > 0xffff {
                     let v = k - 0x10000;
-                    out.push_str(&format!(
-                        "\\u{:04x}\\u{:04x}",
-                        0xd800 + (v >> 10),
-                        0xdc00 + (v & 0x3ff)
-                    ));
+                    out.push_str(&format!("\\u{:04x}\\u{:04x}", 0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff)));
                 } else {
                     out.push_str(&format!("\\u{k:04x}"));
                 }
@@ -773,10 +768,7 @@ pub fn do_bazy(tabela: &str, pola: &Map<String, Value>) -> Map<String, Value> {
 
 /// `_like(q)`: wzór LIKE z `%` i `_` ucieczkami.
 pub fn like(q: &str) -> String {
-    let z = zloz(q)
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
+    let z = zloz(q).replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
     format!("%{z}%")
 }
 
@@ -868,7 +860,10 @@ pub fn value_i64(v: &Value) -> Result<i64, Blad> {
         }),
         _ => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("int() argument must be a string, a bytes-like object or a real number, not '{}'", typ_json(v)),
+            format!(
+                "int() argument must be a string, a bytes-like object or a real number, not '{}'",
+                typ_json(v)
+            ),
         )),
     }
 }
@@ -997,13 +992,7 @@ pub struct WersjaDanych {
 impl WersjaDanych {
     /// Krotka jak zwraca Python: `(st_dev, st_ino, id(conn), data_version, zapisy)`.
     pub fn krotka(&self) -> (i64, i64, i64, i64, i64) {
-        (
-            self.dev,
-            self.ino,
-            self.id as i64,
-            self.dv,
-            self.zapisy as i64,
-        )
+        (self.dev, self.ino, self.id as i64, self.dv, self.zapisy as i64)
     }
 }
 
@@ -1079,10 +1068,7 @@ pub fn plik_0600<O: Otoczenie>(sciezka: &Path, k: &mut Kontekst<'_, O>) -> Resul
             .open(sciezka)
     };
     #[cfg(not(unix))]
-    let wynik = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(sciezka);
+    let wynik = fs::OpenOptions::new().write(true).create_new(true).open(sciezka);
     match wynik {
         Ok(plik) => drop(plik),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
@@ -1159,7 +1145,7 @@ impl<B: Baza> OdczytGuard<B> {
 
 impl<B: Baza> Rozmowy<B> {
     /// Tworzy repozytorium: katalog, plik 0600 i połączenie piszące.
-    pub fn nowy<O: Otoczenie<Baza = B>>(
+    pub fn nowy<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         sciezka: PathBuf,
         k: &mut Kontekst<'_, O>,
     ) -> Result<Self, O::Blad> {
@@ -1195,7 +1181,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Zamyka pulę odczytu, połączenie wersji i połączenie piszące.
-    pub fn zamknij<O: Otoczenie<Baza = B>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
+    pub fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
         let wolne = {
             let mut g = zablokuj_mutex(&self.wolne, k.przerwanie).map_err(Into::into)?;
             std::mem::take(&mut *g)
@@ -1223,22 +1209,18 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wejście do `zapis_wysylki`: tylko na wątku silnika i poza transakcją.
-    pub fn zapis_wysylki_wejscie<O: Otoczenie<Baza = B>>(
+    pub fn zapis_wysylki_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<TxGuard, O::Blad> {
         if thread::current().id() != self.watek || self.w_transakcji() {
-            return Err(Blad::komunikat(
-                Rodzaj::Runtime,
-                "Wysyłka wymaga osobnej transakcji na wątku silnika",
-            )
-            .into());
+            return Err(Blad::komunikat(Rodzaj::Runtime, "Wysyłka wymaga osobnej transakcji na wątku silnika").into());
         }
         self.tx_wejscie(k)
     }
 
     /// Wejście do `_tx`: blokada, ewentualny `BEGIN IMMEDIATE`.
-    pub fn tx_wejscie<O: Otoczenie<Baza = B>>(
+    pub fn tx_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<TxGuard, O::Blad> {
@@ -1258,7 +1240,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wyjście z `_tx`: commit albo rollback, zdjęcie blokady.
-    pub fn tx_wyjscie<O: Otoczenie<Baza = B>>(
+    pub fn tx_wyjscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         guard: TxGuard,
         ok: bool,
@@ -1303,7 +1285,7 @@ impl<B: Baza> Rozmowy<B> {
 
     fn z_tx<O, T, F>(&self, k: &mut Kontekst<'_, O>, f: F) -> Result<T, O::Blad>
     where
-        O: Otoczenie<Baza = B>,
+        O: Otoczenie<Baza = B, Blad = B::Blad>,
         F: FnOnce(&mut Kontekst<'_, O>) -> Result<T, O::Blad>,
     {
         let guard = self.tx_wejscie(k)?;
@@ -1320,7 +1302,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wejście do `_odczyt`: połączenie piszące na wątku silnika albo z puli.
-    pub fn odczyt_wejscie<O: Otoczenie<Baza = B>>(
+    pub fn odczyt_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<OdczytGuard<B>, O::Blad> {
@@ -1346,7 +1328,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wyjście z `_odczyt`: zwrot do puli albo zamknięcie.
-    pub fn odczyt_wyjscie<O: Otoczenie<Baza = B>>(
+    pub fn odczyt_wyjscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         mut guard: OdczytGuard<B>,
         ok: bool,
@@ -1378,7 +1360,7 @@ impl<B: Baza> Rozmowy<B> {
 
     fn z_odczyt<O, T, F>(&self, k: &mut Kontekst<'_, O>, f: F) -> Result<T, O::Blad>
     where
-        O: Otoczenie<Baza = B>,
+        O: Otoczenie<Baza = B, Blad = B::Blad>,
         F: FnOnce(&mut Kontekst<'_, O>, &B) -> Result<T, O::Blad>,
     {
         let guard = self.odczyt_wejscie(k)?;
@@ -1393,7 +1375,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `_odczyt` z jawnym połączeniem z wiązania (dla podmienionego `_odczyt`).
-    pub fn odczyt_wejscie_zewn_otwarcie<O: Otoczenie<Baza = B>>(
+    pub fn odczyt_wejscie_zewn_otwarcie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<OdczytGuard<B>, O::Blad> {
@@ -1401,7 +1383,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Znak zmiany zawartości bazy (`wersja_danych`).
-    pub fn wersja_danych<O: Otoczenie<Baza = B>>(
+    pub fn wersja_danych<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<Option<WersjaDanych>, O::Blad> {
@@ -1464,7 +1446,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `migruj()`: numerowane migracje z kopią sprzed zmiany.
-    pub fn migruj<O: Otoczenie<Baza = B>>(&self, k: &mut Kontekst<'_, O>) -> Result<i64, O::Blad> {
+    pub fn migruj<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<i64, O::Blad> {
         self.blokada.zajmij(k.przerwanie).map_err(Into::into)?;
         let wynik = (|| -> Result<i64, O::Blad> {
             let stara_w = self.conn.zapytanie("PRAGMA user_version", &[])?;
@@ -1511,7 +1493,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Kopia bazy sprzed migracji (`_kopia`).
-    pub fn kopia<O: Otoczenie<Baza = B>>(
+    pub fn kopia<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         wersja: i64,
         k: &mut Kontekst<'_, O>,
@@ -1521,9 +1503,7 @@ impl<B: Baza> Rozmowy<B> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let cel = self
-            .sciezka
-            .with_file_name(format!("{nazwa}.bak-v{wersja}"));
+        let cel = self.sciezka.with_file_name(format!("{nazwa}.bak-v{wersja}"));
         match fs::remove_file(&cel) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -1576,11 +1556,7 @@ fn kopie_push(kopie: &mut Vec<(PathBuf, i64)>, plik: PathBuf, klucz: i64) {
 }
 
 fn wiersz_z_wyniku(tabela: &str, wynik: &Wynik, idx: usize) -> Map<String, Value> {
-    let wartosci = wynik
-        .wiersze
-        .get(idx)
-        .map(|v| v.as_slice())
-        .unwrap_or(&[]);
+    let wartosci = wynik.wiersze.get(idx).map(|v| v.as_slice()).unwrap_or(&[]);
     wiersz_z_wartosci(tabela, &wynik.kolumny, wartosci)
 }
 
@@ -1643,7 +1619,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `utworz_watek`: nowy wątek w transakcji; zwraca jego słownik.
-    pub fn utworz_watek<O: Otoczenie<Baza = B>>(
+    pub fn utworz_watek<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         tytul: &str,
@@ -1684,9 +1660,7 @@ impl<B: Baza> Rozmowy<B> {
                 Wartosc::Text(zloz(&tytul_k)),
                 Wartosc::Text(rodzaj_k.clone()),
                 Wartosc::Text(koordynator_k.clone()),
-                kanal_k
-                    .as_ref()
-                    .map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
+                kanal_k.as_ref().map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
                 Wartosc::Real(teraz),
                 Wartosc::Real(teraz),
                 Wartosc::Real(teraz),
@@ -1697,8 +1671,10 @@ impl<B: Baza> Rozmowy<B> {
                 &parametry,
             )?;
             if czat {
-                self.conn
-                    .wykonaj("UPDATE watki SET czat = 1 WHERE id = ?", &[Wartosc::Text(wid_k.clone())])?;
+                self.conn.wykonaj(
+                    "UPDATE watki SET czat = 1 WHERE id = ?",
+                    &[Wartosc::Text(wid_k.clone())],
+                )?;
             }
             Ok(())
         })?;
@@ -1778,14 +1754,9 @@ impl<B: Baza> Rozmowy<B> {
         }
         let dalej = if wynik.wiersze.len() > limit as usize {
             watki.last().map(|ost| {
-                let ts = ost
-                    .get("aktywnosc_at")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0);
+                let ts = ost.get("aktywnosc_at").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 let id_ = klucz_tekst(ost.get("id"));
-                let przypiety = ost
-                    .get("przypiety")
-                    .is_some_and(value_prawdziwa);
+                let przypiety = ost.get("przypiety").is_some_and(value_prawdziwa);
                 let strefa = if z_przypietymi && przypiety { 1 } else { 0 };
                 (ts, id_, strefa)
             })
@@ -1796,7 +1767,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zmien`: zmiana pól wątku z walidacją nazw.
-    pub fn zmien<O: Otoczenie<Baza = B>>(
+    pub fn zmien<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -1849,7 +1820,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `usun`: do kosza albo na stałe; zwraca sesje wątku.
-    pub fn usun<O: Otoczenie<Baza = B>>(
+    pub fn usun<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -1888,7 +1859,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przywroc`: zdejmuje wątek z kosza.
-    pub fn przywroc<O: Otoczenie<Baza = B>>(
+    pub fn przywroc<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -1905,7 +1876,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przeczytane`: aktualizuje znacznik przeczytania i licznik.
-    pub fn przeczytane<O: Otoczenie<Baza = B>>(
+    pub fn przeczytane<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -1927,7 +1898,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `aktywnosc`: nowa aktywność wątku; zwraca zaktualizowany wątek albo None.
-    pub fn aktywnosc<O: Otoczenie<Baza = B>>(
+    pub fn aktywnosc<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2051,7 +2022,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zsynchronizuj_rozmowcow`: zwraca `(teraz, nowe, usuniete)`; usunięte wpisy systemowe dodaje wiązanie.
-    pub fn zsynchronizuj_rozmowcow<O: Otoczenie<Baza = B>>(
+    pub fn zsynchronizuj_rozmowcow<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         lista: &[Map<String, Value>],
@@ -2059,9 +2030,9 @@ impl<B: Baza> Rozmowy<B> {
         let teraz = k.ot.zegar()?;
         let mut obecne: Vec<(String, Map<String, Value>)> = Vec::new();
         for r in lista {
-            let klucz_val = r.get("klucz").ok_or_else(|| {
-                Blad::komunikat(Rodzaj::BrakKlucza, "klucz")
-            })?;
+            let klucz_val = r
+                .get("klucz")
+                .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "klucz"))?;
             let klucz = tekst_pythona(klucz_val);
             if let Some((_, stary)) = obecne.iter_mut().find(|(k, _)| *k == klucz) {
                 *stary = r.clone();
@@ -2245,7 +2216,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zmien_rozmowce`: własna kolejność albo stan rozmówcy.
-    pub fn zmien_rozmowce<O: Otoczenie<Baza = B>>(
+    pub fn zmien_rozmowce<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         klucz: &str,
@@ -2278,13 +2249,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `czlonek(wid, agent, rola)`.
-    pub fn czlonek(
-        &self,
-        baza: &B,
-        wid: &str,
-        agent: &str,
-        rola: &str,
-    ) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub fn czlonek(&self, baza: &B, wid: &str, agent: &str, rola: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT * FROM czlonkowie WHERE watek_id = ? AND agent = ? AND rola = ?",
             &[
@@ -2301,12 +2266,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `czlonkowie(wid, rola=...)`.
-    pub fn czlonkowie(
-        &self,
-        baza: &B,
-        wid: &str,
-        rola: Option<&str>,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn czlonkowie(&self, baza: &B, wid: &str, rola: Option<&str>) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let mut sql = "SELECT * FROM czlonkowie WHERE watek_id = ?".to_owned();
         let mut arg = vec![Wartosc::Text(wid.to_owned())];
         if let Some(r) = rola
@@ -2323,7 +2283,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zapewnij_czlonka`: tworzy członka wątku, jeśli go nie ma.
-    pub fn zapewnij_czlonka<O: Otoczenie<Baza = B>>(
+    pub fn zapewnij_czlonka<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2351,7 +2311,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `ustaw_sesje`: sesja członka i wpis w rodowodzie.
-    pub fn ustaw_sesje<O: Otoczenie<Baza = B>>(
+    pub fn ustaw_sesje<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2407,9 +2367,7 @@ impl<B: Baza> Rozmowy<B> {
                     Wartosc::Text(sesja_own.clone()),
                     Wartosc::Text(wid_own.clone()),
                     Wartosc::Text(rola_own.clone()),
-                    rodzic_own
-                        .as_ref()
-                        .map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
+                    rodzic_own.as_ref().map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
                     Wartosc::Text(powod_own.clone()),
                     Wartosc::Int(if przypieta { 1 } else { 0 }),
                     Wartosc::Real(teraz),
@@ -2434,7 +2392,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `dodaj_sesje_profilu`: wpis sesji pomocniczego profilu w rodowodzie.
-    pub fn dodaj_sesje_profilu<O: Otoczenie<Baza = B>>(
+    pub fn dodaj_sesje_profilu<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2455,10 +2413,7 @@ impl<B: Baza> Rozmowy<B> {
         self.z_tx(k, move |_k| {
             let obca = self.conn.zapytanie(
                 "SELECT watek_id FROM sesje WHERE agent = ? AND sesja_id = ?",
-                &[
-                    Wartosc::Text(profil_own.clone()),
-                    Wartosc::Text(sesja_own.clone()),
-                ],
+                &[Wartosc::Text(profil_own.clone()), Wartosc::Text(sesja_own.clone())],
             )?;
             if !obca.wiersze.is_empty() {
                 let obcy = pierwsza_tekst(&obca).unwrap_or_default();
@@ -2478,9 +2433,7 @@ impl<B: Baza> Rozmowy<B> {
                     Wartosc::Text(sesja_own.clone()),
                     Wartosc::Text(wid_own.clone()),
                     Wartosc::Text(rola_own.clone()),
-                    rodzic_own
-                        .as_ref()
-                        .map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
+                    rodzic_own.as_ref().map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
                     Wartosc::Text(powod_own.clone()),
                     Wartosc::Int(if przypieta { 1 } else { 0 }),
                     Wartosc::Real(teraz),
@@ -2491,7 +2444,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zmien_czlonka`: znaczniki widzenia, odczytu i licznik tur.
-    pub fn zmien_czlonka<O: Otoczenie<Baza = B>>(
+    pub fn zmien_czlonka<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2524,7 +2477,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `ustaw_przypieta`: przypięcie sesji w Hermesie.
-    pub fn ustaw_przypieta<O: Otoczenie<Baza = B>>(
+    pub fn ustaw_przypieta<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         agent: &str,
@@ -2547,18 +2500,10 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `watek_sesji(agent, sesja_id)`: (wątek, rola) albo None.
-    pub fn watek_sesji(
-        &self,
-        baza: &B,
-        agent: &str,
-        sesja_id: &str,
-    ) -> Result<Option<(String, String)>, B::Blad> {
+    pub fn watek_sesji(&self, baza: &B, agent: &str, sesja_id: &str) -> Result<Option<(String, String)>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT watek_id, rola FROM sesje WHERE agent = ? AND sesja_id = ?",
-            &[
-                Wartosc::Text(agent.to_owned()),
-                Wartosc::Text(sesja_id.to_owned()),
-            ],
+            &[Wartosc::Text(agent.to_owned()), Wartosc::Text(sesja_id.to_owned())],
         )?;
         if wynik.wiersze.is_empty() {
             return Ok(None);
@@ -2569,10 +2514,7 @@ impl<B: Baza> Rozmowy<B> {
             Some(Wartosc::Int(i)) => i.to_string(),
             _ => return Ok(None),
         };
-        let rola = wynik
-            .kolumna(0, "rola")
-            .map(wartosc_tekst)
-            .unwrap_or_default();
+        let rola = wynik.kolumna(0, "rola").map(wartosc_tekst).unwrap_or_default();
         Ok(Some((watek, rola)))
     }
 
@@ -2641,7 +2583,7 @@ fn wyniki_wiersze_len(wynik: &Wynik) -> usize {
 
 impl<B: Baza> Rozmowy<B> {
     /// `dodaj_wpis`: wpis z kolejnym `seq`, idempotentny po kluczu.
-    pub fn dodaj_wpis<O: Otoczenie<Baza = B>>(
+    pub fn dodaj_wpis<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2728,9 +2670,7 @@ impl<B: Baza> Rozmowy<B> {
                     Wartosc::Text(zalaczniki_json.clone()),
                     Wartosc::Text(obrazy_json.clone()),
                     Wartosc::Text(dane_json.clone()),
-                    klucz_own
-                        .as_ref()
-                        .map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
+                    klucz_own.as_ref().map_or(Wartosc::Null, |s| Wartosc::Text(s.clone())),
                     Wartosc::Real(teraz),
                 ],
             )?;
@@ -2775,10 +2715,7 @@ impl<B: Baza> Rozmowy<B> {
 
     /// `wpis(eid)` na podanym połączeniu.
     pub fn wpis_baza(&self, baza: &B, eid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
-        let wynik = baza.zapytanie(
-            "SELECT * FROM wpisy WHERE id = ?",
-            &[Wartosc::Text(eid.to_owned())],
-        )?;
+        let wynik = baza.zapytanie("SELECT * FROM wpisy WHERE id = ?", &[Wartosc::Text(eid.to_owned())])?;
         if wynik.wiersze.is_empty() {
             Ok(None)
         } else {
@@ -2792,7 +2729,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zmien_dane_wpisu`: podmienia `dane` wpisu.
-    pub fn zmien_dane_wpisu<O: Otoczenie<Baza = B>>(
+    pub fn zmien_dane_wpisu<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         eid: &str,
@@ -2811,18 +2748,10 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpis_po_kluczu(wid, klucz)`.
-    pub fn wpis_po_kluczu_baza(
-        &self,
-        baza: &B,
-        wid: &str,
-        klucz: &str,
-    ) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub fn wpis_po_kluczu_baza(&self, baza: &B, wid: &str, klucz: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT * FROM wpisy WHERE watek_id = ? AND klucz = ?",
-            &[
-                Wartosc::Text(wid.to_owned()),
-                Wartosc::Text(klucz.to_owned()),
-            ],
+            &[Wartosc::Text(wid.to_owned()), Wartosc::Text(klucz.to_owned())],
         )?;
         if wynik.wiersze.is_empty() {
             Ok(None)
@@ -2832,11 +2761,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `watek_po_kluczu`: wątek, którego pierwszy wpis właściciela ma klucz.
-    pub fn watek_po_kluczu(
-        &self,
-        baza: &B,
-        klucz: &str,
-    ) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub fn watek_po_kluczu(&self, baza: &B, klucz: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT w.id FROM watki w CROSS JOIN wpisy e ON e.watek_id = w.id AND e.klucz = ? \
              WHERE e.seq = 1 AND e.rodzaj = 'wlasciciel' ORDER BY w.utworzony_at LIMIT 1",
@@ -2850,7 +2775,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpisy`: sprawdzenie pamięci (bez SQL).
-    pub fn wpisy_pamiec_sprawdz<O: Otoczenie<Baza = B>>(
+    pub fn wpisy_pamiec_sprawdz<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -2868,7 +2793,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpisy` bez granic czasu: zapytanie i aktualizacja pamięci.
-    pub fn wpisy_odczyt<O: Otoczenie<Baza = B>>(
+    pub fn wpisy_odczyt<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
@@ -2923,7 +2848,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpisy`: pamięć odczytu albo zapytanie (wiązanie woła przed `_odczyt`, żeby spoczynek nie otwierał połączenia).
-    pub fn wpisy<O: Otoczenie<Baza = B>>(
+    pub fn wpisy<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
@@ -2997,7 +2922,7 @@ impl<B: Baza> Rozmowy<B> {
         mut aktywnosc: F2,
     ) -> Result<Option<Map<String, Value>>, O::Blad>
     where
-        O: Otoczenie<Baza = B>,
+        O: Otoczenie<Baza = B, Blad = B::Blad>,
         F1: FnMut(
             &mut Kontekst<'_, O>,
             &str,
@@ -3006,13 +2931,7 @@ impl<B: Baza> Rozmowy<B> {
             &Map<String, Value>,
             f64,
         ) -> Result<Map<String, Value>, O::Blad>,
-        F2: FnMut(
-            &mut Kontekst<'_, O>,
-            &str,
-            f64,
-            i64,
-            &str,
-        ) -> Result<Option<Map<String, Value>>, O::Blad>,
+        F2: FnMut(&mut Kontekst<'_, O>, &str, f64, i64, &str) -> Result<Option<Map<String, Value>>, O::Blad>,
     {
         self.z_tx(k, |k| {
             let wpis = dodaj_wpis(k, wid, klucz, tekst, dane, at)?;
@@ -3027,7 +2946,7 @@ impl<B: Baza> Rozmowy<B> {
 
 impl<B: Baza> Rozmowy<B> {
     /// `dodaj_przebieg`: nowy przebieg (domyślnie `kolejka(start)`) i opcjonalnie kursor budzenia.
-    pub fn dodaj_przebieg<O: Otoczenie<Baza = B>>(
+    pub fn dodaj_przebieg<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         kursor_budzenia: Option<(String, String, i64)>,
@@ -3035,11 +2954,7 @@ impl<B: Baza> Rozmowy<B> {
     ) -> Result<Map<String, Value>, O::Blad> {
         let mut nieznane: Vec<String> = pola
             .keys()
-            .filter(|k| {
-                k.as_str() != "id"
-                    && k.as_str() != "utworzony_at"
-                    && !POLA_PRZEBIEGU.contains(&k.as_str())
-            })
+            .filter(|k| k.as_str() != "id" && k.as_str() != "utworzony_at" && !POLA_PRZEBIEGU.contains(&k.as_str()))
             .cloned()
             .collect();
         if !nieznane.is_empty() {
@@ -3126,10 +3041,7 @@ impl<B: Baza> Rozmowy<B> {
 
     /// `przebieg(pid)` na podanym połączeniu.
     pub fn przebieg_baza(&self, baza: &B, pid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
-        let wynik = baza.zapytanie(
-            "SELECT * FROM przebiegi WHERE id = ?",
-            &[Wartosc::Text(pid.to_owned())],
-        )?;
+        let wynik = baza.zapytanie("SELECT * FROM przebiegi WHERE id = ?", &[Wartosc::Text(pid.to_owned())])?;
         if wynik.wiersze.is_empty() {
             Ok(None)
         } else {
@@ -3143,7 +3055,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `usun_nagrobki`: usuwa nagrobki sesji jednego profilu.
-    pub fn usun_nagrobki<O: Otoczenie<Baza = B>>(
+    pub fn usun_nagrobki<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         agent: &str,
@@ -3158,11 +3070,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebieg_strumienia`: stan i adres zdarzeń bez treści.
-    pub fn przebieg_strumienia(
-        &self,
-        baza: &B,
-        pid: &str,
-    ) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub fn przebieg_strumienia(&self, baza: &B, pid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT id, stan, watek_id, agent, zrodlo, lancuch_id, wpis_id FROM przebiegi WHERE id = ?",
             &[Wartosc::Text(pid.to_owned())],
@@ -3175,7 +3083,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zapisz_zdarzenie`: ostatnie zdarzenie przebiegu.
-    pub fn zapisz_zdarzenie<O: Otoczenie<Baza = B>>(
+    pub fn zapisz_zdarzenie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         pid: &str,
@@ -3198,7 +3106,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zmien_przebieg`: zmiana pól przebiegu z walidacją nazw.
-    pub fn zmien_przebieg<O: Otoczenie<Baza = B>>(
+    pub fn zmien_przebieg<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         pid: &str,
@@ -3237,12 +3145,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `_przebiegi(gdzie, arg)`: przebiegi wg warunku.
-    pub fn przebiegi_gdzie(
-        &self,
-        baza: &B,
-        gdzie: &str,
-        arg: &[Wartosc],
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn przebiegi_gdzie(&self, baza: &B, gdzie: &str, arg: &[Wartosc]) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let sql = format!("SELECT * FROM przebiegi WHERE {gdzie} ORDER BY utworzony_at, id");
         let wynik = baza.zapytanie(&sql, arg)?;
         Ok((0..wynik.wiersze.len())
@@ -3256,12 +3159,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebiegi_watku` (`aktywne=False` albo `True`).
-    pub fn przebiegi_watku(
-        &self,
-        baza: &B,
-        wid: &str,
-        aktywne: bool,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn przebiegi_watku(&self, baza: &B, wid: &str, aktywne: bool) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let arg = [Wartosc::Text(wid.to_owned())];
         if aktywne {
             let gdzie = format!("watek_id = ? AND {SQL_AKTYWNE}");
@@ -3272,44 +3170,23 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebiegi_do_ponowienia`: nieudane/przerwane/zgubione/zatrzymane po ostatniej pracy agenta.
-    pub fn przebiegi_do_ponowienia(
-        &self,
-        baza: &B,
-        wid: &str,
-        limit: i64,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn przebiegi_do_ponowienia(&self, baza: &B, wid: &str, limit: i64) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let limit = limit.clamp(1, 20);
         let gdzie = "id IN (SELECT p.id FROM przebiegi p WHERE p.watek_id = ? AND p.rola = 'rozmowa' \
                      AND COALESCE(p.zrodlo, '') != 'nadzor' AND p.stan IN ('blad', 'przerwane', 'zgubione', 'zatrzymane') \
                      AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.agent = p.agent \
                      AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at) \
                      ORDER BY p.utworzony_at DESC LIMIT ?)";
-        self.przebiegi_gdzie(
-            baza,
-            gdzie,
-            &[Wartosc::Text(wid.to_owned()), Wartosc::Int(limit)],
-        )
+        self.przebiegi_gdzie(baza, gdzie, &[Wartosc::Text(wid.to_owned()), Wartosc::Int(limit)])
     }
 
     /// `przebiegi_lancucha`.
-    pub fn przebiegi_lancucha(
-        &self,
-        baza: &B,
-        lancuch_id: &str,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
-        self.przebiegi_gdzie(
-            baza,
-            "lancuch_id = ?",
-            &[Wartosc::Text(lancuch_id.to_owned())],
-        )
+    pub fn przebiegi_lancucha(&self, baza: &B, lancuch_id: &str) -> Result<Vec<Map<String, Value>>, B::Blad> {
+        self.przebiegi_gdzie(baza, "lancuch_id = ?", &[Wartosc::Text(lancuch_id.to_owned())])
     }
 
     /// `przebiegi_z_podagentami`.
-    pub fn przebiegi_z_podagentami(
-        &self,
-        baza: &B,
-        od: f64,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn przebiegi_z_podagentami(&self, baza: &B, od: f64) -> Result<Vec<Map<String, Value>>, B::Blad> {
         self.przebiegi_gdzie(
             baza,
             r"zakonczony_at >= ? AND kroki LIKE '%deleg\_%' ESCAPE '\'",
@@ -3332,7 +3209,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebiegi_osi`: sprawdzenie pamięci (bez SQL).
-    pub fn przebiegi_osi_pamiec_sprawdz<O: Otoczenie<Baza = B>>(
+    pub fn przebiegi_osi_pamiec_sprawdz<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -3348,7 +3225,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebiegi_osi`: pamięć odczytu albo wąski odczyt.
-    pub fn przebiegi_osi<O: Otoczenie<Baza = B>>(
+    pub fn przebiegi_osi<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
@@ -3364,7 +3241,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `przebiegi_osi`: odczyt wąski (payload tylko w dopiskach) i pamięć.
-    pub fn przebiegi_osi_odczyt<O: Otoczenie<Baza = B>>(
+    pub fn przebiegi_osi_odczyt<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
@@ -3373,9 +3250,7 @@ impl<B: Baza> Rozmowy<B> {
     ) -> Result<Vec<Map<String, Value>>, O::Blad> {
         let jest = if wersja.is_some() {
             let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie).map_err(Into::into)?;
-            g.iter()
-                .find(|(k_, _)| k_.as_str() == wid)
-                .map(|(_, p)| p.clone())
+            g.iter().find(|(k_, _)| k_.as_str() == wid).map(|(_, p)| p.clone())
         } else {
             None
         };
@@ -3433,18 +3308,11 @@ impl<B: Baza> Rozmowy<B> {
             "SELECT * FROM karty WHERE watek_id = ? ORDER BY utworzona_at, task_id",
             &[Wartosc::Text(wid.to_owned())],
         )?;
-        Ok((0..wynik.wiersze.len())
-            .map(|i| mapa_raw_z_wyniku(&wynik, i))
-            .collect())
+        Ok((0..wynik.wiersze.len()).map(|i| mapa_raw_z_wyniku(&wynik, i)).collect())
     }
 
     /// `meta(klucz, domyslna)`.
-    pub fn meta(
-        &self,
-        baza: &B,
-        klucz: &str,
-        domyslna: Option<String>,
-    ) -> Result<Option<String>, B::Blad> {
+    pub fn meta(&self, baza: &B, klucz: &str, domyslna: Option<String>) -> Result<Option<String>, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT wartosc FROM meta WHERE klucz = ?",
             &[Wartosc::Text(klucz.to_owned())],
@@ -3457,7 +3325,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `ustaw_meta`: zapis `meta` w transakcji.
-    pub fn ustaw_meta<O: Otoczenie<Baza = B>>(
+    pub fn ustaw_meta<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         klucz: &str,
@@ -3472,7 +3340,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `zapamietaj_koniec_watku`.
-    pub fn zapamietaj_koniec_watku<O: Otoczenie<Baza = B>>(
+    pub fn zapamietaj_koniec_watku<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -3491,12 +3359,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `ten_sam_koniec_watku`.
-    pub fn ten_sam_koniec_watku(
-        &self,
-        baza: &B,
-        wid: &str,
-        slad: &str,
-    ) -> Result<bool, B::Blad> {
+    pub fn ten_sam_koniec_watku(&self, baza: &B, wid: &str, slad: &str) -> Result<bool, B::Blad> {
         let wynik = baza.zapytanie(
             "SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1",
             &[Wartosc::Text(wid.to_owned())],
@@ -3505,17 +3368,12 @@ impl<B: Baza> Rozmowy<B> {
         Ok(slad == format!("wpis:{id}"))
     }
 
-    fn przesun_kursor_tx(
-        &self,
-        meta: &str,
-        klucz: &str,
-        numer: i64,
-    ) -> Result<(), B::Blad> {
+    fn przesun_kursor_tx(&self, meta: &str, klucz: &str, numer: i64) -> Result<(), B::Blad> {
         przesun_kursor_baza(&self.conn, meta, klucz, numer)
     }
 
     /// `pomin_budzenie`.
-    pub fn pomin_budzenie<O: Otoczenie<Baza = B>>(
+    pub fn pomin_budzenie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         meta: &str,
@@ -3528,7 +3386,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `usun_meta`: usuwa klucz `meta`; True, gdy był.
-    pub fn usun_meta<O: Otoczenie<Baza = B>>(
+    pub fn usun_meta<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         klucz: &str,
@@ -3542,12 +3400,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `model_czlonka`: wybrany model z `meta`.
-    pub fn model_czlonka(
-        &self,
-        baza: &B,
-        wid: &str,
-        agent: &str,
-    ) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub fn model_czlonka(&self, baza: &B, wid: &str, agent: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let klucz = format!("{MODEL_PREFIX}{wid}:{agent}");
         let meta = self.meta(baza, &klucz, None)?;
         let surowy = match meta {
@@ -3576,7 +3429,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `ustaw_model_czlonka`: zapis albo usunięcie modelu członka.
-    pub fn ustaw_model_czlonka<O: Otoczenie<Baza = B>>(
+    pub fn ustaw_model_czlonka<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
@@ -3606,10 +3459,8 @@ impl<B: Baza> Rozmowy<B> {
                 Ok(())
             }),
             None => self.z_tx(k, move |_k| {
-                self.conn.wykonaj(
-                    "DELETE FROM meta WHERE klucz = ?",
-                    &[Wartosc::Text(klucz_own.clone())],
-                )?;
+                self.conn
+                    .wykonaj("DELETE FROM meta WHERE klucz = ?", &[Wartosc::Text(klucz_own.clone())])?;
                 Ok(())
             }),
         }
@@ -3620,21 +3471,13 @@ impl<B: Baza> Rozmowy<B> {
 pub fn zapisz_meta_baza<B: Baza>(baza: &B, klucz: &str, wartosc: &str) -> Result<(), B::Blad> {
     baza.wykonaj(
         "INSERT INTO meta (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
-        &[
-            Wartosc::Text(klucz.to_owned()),
-            Wartosc::Text(wartosc.to_owned()),
-        ],
+        &[Wartosc::Text(klucz.to_owned()), Wartosc::Text(wartosc.to_owned())],
     )?;
     Ok(())
 }
 
 /// `_przesun_kursor(c, meta, klucz, numer)` na połączeniu.
-pub fn przesun_kursor_baza<B: Baza>(
-    baza: &B,
-    meta: &str,
-    klucz: &str,
-    numer: i64,
-) -> Result<(), B::Blad> {
+pub fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i64) -> Result<(), B::Blad> {
     let r = baza.zapytanie(
         "SELECT wartosc FROM meta WHERE klucz=?",
         &[Wartosc::Text(meta.to_owned())],
@@ -3653,29 +3496,17 @@ pub fn przesun_kursor_baza<B: Baza>(
         pozycja: 0,
     })?;
     let Value::Object(mut kursory) = wartosc else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Nieprawidłowe kursory budzenia",
-        )
-        .into());
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Nieprawidłowe kursory budzenia").into());
     };
     let stary = match kursory.get(klucz) {
         Some(Value::Number(n)) if n.is_i64() => n.as_i64().unwrap_or(0),
         Some(_) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "Nieprawidłowe kursory budzenia",
-            )
-            .into());
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Nieprawidłowe kursory budzenia").into());
         }
         None => 0,
     };
     if numer <= stary {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Kursor budzenia został już przesunięty",
-        )
-        .into());
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Kursor budzenia został już przesunięty").into());
     }
     kursory.insert(klucz.to_owned(), Value::Number(numer.into()));
     let json = json_wartosc_py(&Value::Object(kursory), true, true, false);
@@ -3705,20 +3536,12 @@ pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
 }
 
 fn kolumna_json(wynik: &Wynik, idx: usize, nazwa: &str) -> Value {
-    wynik
-        .kolumna(idx, nazwa)
-        .map(Wartosc::do_json)
-        .unwrap_or(Value::Null)
+    wynik.kolumna(idx, nazwa).map(Wartosc::do_json).unwrap_or(Value::Null)
 }
 
 impl<B: Baza> Rozmowy<B> {
     /// `czeka_na_wlasciciela`: zgody w toku i nieudane przebiegi z ostatniej doby.
-    pub fn czeka_na_wlasciciela(
-        &self,
-        baza: &B,
-        limit: i64,
-        od: f64,
-    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+    pub fn czeka_na_wlasciciela(&self, baza: &B, limit: i64, od: f64) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let limit = limit.clamp(1, 20);
         let wynik = baza.zapytanie(
             "SELECT p.id, p.agent, p.stan, p.watek_id, w.tytul, \
@@ -3760,7 +3583,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `sprzataj`: wątki z kosza po 30 dniach i zerowanie payloadów po 90 dniach.
-    pub fn sprzataj<O: Otoczenie<Baza = B>>(
+    pub fn sprzataj<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<Map<String, Value>, O::Blad> {
@@ -3774,13 +3597,8 @@ impl<B: Baza> Rozmowy<B> {
                 .filter_map(|i| w.kolumna(i, "id").map(wartosc_tekst))
                 .collect();
             let miejsca = vec!["?"; stare.len()].join(", ");
-            let sql = format!(
-                "SELECT agent, sesja_id FROM sesje WHERE przypieta = 1 AND watek_id IN ({miejsca})"
-            );
-            let parametry: Vec<Wartosc> = stare
-                .iter()
-                .map(|s| Wartosc::Text(s.clone()))
-                .collect();
+            let sql = format!("SELECT agent, sesja_id FROM sesje WHERE przypieta = 1 AND watek_id IN ({miejsca})");
+            let parametry: Vec<Wartosc> = stare.iter().map(|s| Wartosc::Text(s.clone())).collect();
             let sesje = self.conn.zapytanie(&sql, &parametry)?;
             let mut do_odpiecia = Vec::with_capacity(sesje.wiersze.len());
             for i in 0..sesje.wiersze.len() {
@@ -3822,15 +3640,12 @@ impl<B: Baza> Rozmowy<B> {
             "do_odpiecia".to_owned(),
             Value::Array(do_odpiecia.into_iter().map(Value::Object).collect()),
         );
-        out.insert(
-            "payload_wyzerowane".to_owned(),
-            Value::Number(zerowane.into()),
-        );
+        out.insert("payload_wyzerowane".to_owned(), Value::Number(zerowane.into()));
         Ok(out)
     }
 
     /// `zdrowie`: liczby do `/health` (bez treści).
-    pub fn zdrowie<O: Otoczenie<Baza = B>>(
+    pub fn zdrowie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
@@ -3838,18 +3653,10 @@ impl<B: Baza> Rozmowy<B> {
         let wynik: Result<Map<String, Value>, O::Blad> = (|| {
             let qc = baza.zapytanie("PRAGMA quick_check", &[])?;
             let ok = matches!(qc.pierwsza(), Some(Wartosc::Text(s)) if s.as_str() == "ok");
-            let watki = pierwsza_i64(&baza.zapytanie(
-                "SELECT count(*) FROM watki WHERE usuniety_at IS NULL",
-                &[],
-            )?);
+            let watki = pierwsza_i64(&baza.zapytanie("SELECT count(*) FROM watki WHERE usuniety_at IS NULL", &[])?);
             let miejsca_w = vec!["?"; STANY_W_LIMICIE.len()].join(", ");
-            let sql_aktywne = format!(
-                "SELECT count(*) FROM przebiegi WHERE {SQL_AKTYWNE} AND stan IN ({miejsca_w})"
-            );
-            let parametry_w: Vec<Wartosc> = STANY_W_LIMICIE
-                .iter()
-                .map(|s| Wartosc::Text((*s).to_owned()))
-                .collect();
+            let sql_aktywne = format!("SELECT count(*) FROM przebiegi WHERE {SQL_AKTYWNE} AND stan IN ({miejsca_w})");
+            let parametry_w: Vec<Wartosc> = STANY_W_LIMICIE.iter().map(|s| Wartosc::Text((*s).to_owned())).collect();
             let aktywne = pierwsza_i64(&baza.zapytanie(&sql_aktywne, &parametry_w)?);
             let kolejka = pierwsza_i64(&baza.zapytanie(
                 &format!("SELECT count(*) FROM przebiegi WHERE {SQL_AKTYWNE} AND stan = 'kolejka'"),
@@ -3864,15 +3671,9 @@ impl<B: Baza> Rozmowy<B> {
             out.insert("db_ok".to_owned(), Value::Bool(ok));
             out.insert("wersja".to_owned(), Value::Number(wersja.into()));
             out.insert("watki".to_owned(), Value::Number(watki.into()));
-            out.insert(
-                "przebiegi_aktywne".to_owned(),
-                Value::Number(aktywne.into()),
-            );
+            out.insert("przebiegi_aktywne".to_owned(), Value::Number(aktywne.into()));
             out.insert("kolejka".to_owned(), Value::Number(kolejka.into()));
-            out.insert(
-                "sesje_nieprzypiete".to_owned(),
-                Value::Number(nieprzypiete.into()),
-            );
+            out.insert("sesje_nieprzypiete".to_owned(), Value::Number(nieprzypiete.into()));
             Ok(out)
         })();
         match wynik {
@@ -3887,7 +3688,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `importuj_sesje`: stara rozmowa Bazy jako wątek `import`.
-    pub fn importuj_sesje<O: Otoczenie<Baza = B>>(
+    pub fn importuj_sesje<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         agent: &str,
@@ -3904,10 +3705,7 @@ impl<B: Baza> Rozmowy<B> {
         let wstawiono = self.z_tx(k, move |_k| {
             let jest = self.conn.zapytanie(
                 "SELECT 1 FROM sesje WHERE agent = ? AND sesja_id = ?",
-                &[
-                    Wartosc::Text(agent_own.clone()),
-                    Wartosc::Text(sesja_own.clone()),
-                ],
+                &[Wartosc::Text(agent_own.clone()), Wartosc::Text(sesja_own.clone())],
             )?;
             if !jest.wiersze.is_empty() {
                 return Ok(false);
@@ -4027,10 +3825,7 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
 }
 
 /// `_sesja_w_profilu(state_db, sesja_id)` na podanym połączeniu.
-pub fn sesja_w_profilu_baza<B: Baza>(
-    baza: &B,
-    sesja_id: &str,
-) -> Result<Option<SesjaWProfilu>, B::Blad> {
+pub fn sesja_w_profilu_baza<B: Baza>(baza: &B, sesja_id: &str) -> Result<Option<SesjaWProfilu>, B::Blad> {
     let r = baza.zapytanie(
         "SELECT COALESCE(last_activity_at, started_at) FROM sessions WHERE id = ?",
         &[Wartosc::Text(sesja_id.to_owned())],
@@ -4038,10 +3833,7 @@ pub fn sesja_w_profilu_baza<B: Baza>(
     if r.wiersze.is_empty() {
         return Ok(None);
     }
-    let aktywnosc_at = r
-        .pierwsza()
-        .and_then(wartosc_f64)
-        .unwrap_or(0.0);
+    let aktywnosc_at = r.pierwsza().and_then(wartosc_f64).unwrap_or(0.0);
     let u = baza.zapytanie(
         "SELECT count(*) FROM messages WHERE session_id = ? AND role = 'user'",
         &[Wartosc::Text(sesja_id.to_owned())],
@@ -4065,8 +3857,8 @@ fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
 }
 
 /// `migruj_hq_sessions`: stare rozmowy Bazy jako wątki `import` (idempotentnie per sesja).
-pub fn migruj_hq_sessions<O, Fsesja, Flog, Fzal>(
-    db: &Rozmowy<O::Baza>,
+pub fn migruj_hq_sessions<B, O, Fsesja, Flog, Fzal>(
+    db: &Rozmowy<B>,
     k: &mut Kontekst<'_, O>,
     plik: &Path,
     profile_root: &Path,
@@ -4076,7 +3868,8 @@ pub fn migruj_hq_sessions<O, Fsesja, Flog, Fzal>(
     zaloguj_raz: &mut Fzal,
 ) -> Result<Map<String, Value>, O::Blad>
 where
-    O: Otoczenie,
+    B: Baza,
+    O: Otoczenie<Baza = B, Blad = B::Blad>,
     Fsesja: FnMut(&Path, &str) -> Result<Option<SesjaWProfilu>, O::Blad>,
     Flog: FnMut(&str) -> Result<(), O::Blad>,
     Fzal: FnMut(&str) -> Result<bool, O::Blad>,
@@ -4121,16 +3914,15 @@ where
                 return Ok(true);
             }
             let sesje = db.sesje_czlonkow(baza, Some(&agent), false)?;
-            Ok(sesje.iter().any(|s| {
-                matches!(s.get("sesja_id"), Some(Value::String(x)) if x == &sid)
-            }))
+            Ok(sesje
+                .iter()
+                .any(|s| matches!(s.get("sesja_id"), Some(Value::String(x)) if x == &sid)))
         })?;
         if juz {
             pominiete.insert(agent, Value::String("juz_zaimportowana".to_owned()));
             continue;
         }
-        let katalog = fs::canonicalize(profile_root.join(&agent))
-            .unwrap_or_else(|_| profile_root.join(&agent));
+        let katalog = fs::canonicalize(profile_root.join(&agent)).unwrap_or_else(|_| profile_root.join(&agent));
         let state_db = katalog.join("state.db");
         if !czy_pod_katalogiem(profile_root, &state_db) {
             pominiete.insert(agent, Value::String("zla_sciezka".to_owned()));
@@ -4406,10 +4198,7 @@ mod testy {
 
     fn katalog(nazwa: &str) -> PathBuf {
         let n = LICZNIK_TESTOW.fetch_add(1, Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!(
-            "jarvo-hq-rozmowy-{}-{nazwa}-{n}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("jarvo-hq-rozmowy-{}-{nazwa}-{n}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -4435,7 +4224,10 @@ mod testy {
         assert_eq!(zloz("Zażółć gęślą jaźń"), "zazolc gesla jazn");
         assert_eq!(podglad_z("  Zrób   stronę  ", 140), "Zrób stronę");
         assert_eq!(podglad_z("abcdef", 4), "abc…");
-        assert_eq!(tytul_z_tresci("  Zrób   stronę  ", 0, None, 60, 0.0, &mut |_| "x".into()), "Zrób stronę");
+        assert_eq!(
+            tytul_z_tresci("  Zrób   stronę  ", 0, None, 60, 0.0, &mut |_| "x".into()),
+            "Zrób stronę"
+        );
         let dlugi = "Przygotuj kompletną stronę internetową dla piekarni rodzinnej z Krakowa z menu";
         let t = tytul_z_tresci(dlugi, 0, None, 60, 0.0, &mut |_| "x".into());
         assert!(t.chars().count() <= 60 && t.ends_with('…'));
@@ -4446,7 +4238,10 @@ mod testy {
         assert_eq!(tytul_z_tresci("", 0, None, 60, 0.0, &mut |_| "x".into()), "");
         assert_eq!(like("100%_a\\b"), "%100\\%\\_a\\\\b%");
         assert_eq!(json_wartosc(&Value::Null), None);
-        assert_eq!(json_wartosc(&json!({"a": [1, true]})).as_deref(), Some("{\"a\":[1,true]}"));
+        assert_eq!(
+            json_wartosc(&json!({"a": [1, true]})).as_deref(),
+            Some("{\"a\":[1,true]}")
+        );
         assert_eq!(
             z_json_value(Some(&Value::String("[]".into())), DomyslnaJson::Obiekt),
             json!([])
@@ -4456,7 +4251,10 @@ mod testy {
             json!({})
         );
         assert_eq!(z_json_value(None, DomyslnaJson::Brak), Value::Null);
-        assert_eq!(do_bazy("watki", &mapa(&[("przypiety", json!(true)), ("tytul", json!("x"))]))["przypiety"], json!(1));
+        assert_eq!(
+            do_bazy("watki", &mapa(&[("przypiety", json!(true)), ("tytul", json!("x"))]))["przypiety"],
+            json!(1)
+        );
         assert_eq!(
             do_bazy("wpisy", &mapa(&[("dane", json!({"a": 1}))]))["dane"],
             json!("{\"a\":1}")
@@ -4498,9 +4296,8 @@ mod testy {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&sciezka).unwrap().permissions().mode() & 0o777, 0o600);
         }
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(
-            k, "Stary", "zwykly", "jarvo", None, None, None, false
-        ))
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "Stary", "zwykly", "jarvo", None, None, None, false))
         .unwrap();
         let wersja_baza = MIGRACJE.len();
         ot.migracje.push("CREATE TABLE x4 (a);".into());
@@ -4543,12 +4340,7 @@ mod testy {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.starts_with(&format!("{nazwa}.bak-v")))
             .collect();
-        v.sort_by_key(|n| {
-            n.rsplit("-v")
-                .next()
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(-1)
-        });
+        v.sort_by_key(|n| n.rsplit("-v").next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(-1));
         v
     }
 
@@ -4557,22 +4349,47 @@ mod testy {
         let dir = katalog("watki");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let a = z_ot!(&mut ot, |k| db.utworz_watek(k, "Strona dla piekarni", "zwykly", "jarvo", None, None, None, false))
-            .unwrap();
+        let a = z_ot!(&mut ot, |k| db.utworz_watek(
+            k,
+            "Strona dla piekarni",
+            "zwykly",
+            "jarvo",
+            None,
+            None,
+            None,
+            false
+        ))
+        .unwrap();
         assert!(a["id"].as_str().unwrap().starts_with("w_"));
         assert_eq!(a["koordynator"], "jarvo");
         assert_eq!(a["czlonkowie"], json!([]));
         assert_eq!(a["przypiety"], json!(false));
         ot.plus_zegar(10.0);
-        let b = z_ot!(&mut ot, |k| db.utworz_watek(k, "Łódź i żółw", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let b = z_ot!(&mut ot, |k| db.utworz_watek(
+            k,
+            "Łódź i żółw",
+            "zwykly",
+            "jarvo",
+            None,
+            None,
+            None,
+            false
+        ))
+        .unwrap();
         ot.plus_zegar(10.0);
-        let c = z_ot!(&mut ot, |k| db.utworz_watek(k, "Trzeci", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let c = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "Trzeci", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid_a = a["id"].as_str().unwrap().to_owned();
         z_ot!(&mut ot, |k| db.zmien(k, &wid_a, mapa(&[("przypiety", json!(true))]))).unwrap();
         let (lista, dalej) = db.lista(db.polaczenie(), "rozmowy", "", 50, None).unwrap();
         assert_eq!(
             lista.iter().map(|w| w["id"].as_str().unwrap()).collect::<Vec<_>>(),
-            vec![a["id"].as_str().unwrap(), c["id"].as_str().unwrap(), b["id"].as_str().unwrap()]
+            vec![
+                a["id"].as_str().unwrap(),
+                c["id"].as_str().unwrap(),
+                b["id"].as_str().unwrap()
+            ]
         );
         assert!(dalej.is_none());
         let (strona1, dalej1) = db.lista(db.polaczenie(), "rozmowy", "", 1, None).unwrap();
@@ -4600,16 +4417,26 @@ mod testy {
         .unwrap();
         assert_eq!(zmieniony["tytul"], "Nowy tytuł");
         assert_eq!(zmieniony["tytul_zrodlo"], "wlasciciel");
-        let blad = z_ot!(&mut ot, |k| db.zmien(k, &wid_b, mapa(&[("koordynator", json!("ktos"))])))
-            .unwrap_err();
+        let blad = z_ot!(&mut ot, |k| db.zmien(
+            k,
+            &wid_b,
+            mapa(&[("koordynator", json!("ktos"))])
+        ))
+        .unwrap_err();
         assert!(blad_tekst(blad).contains("nieznane pola wątku"));
         z_ot!(&mut ot, |k| db.zmien(k, &wid_b, mapa(&[("archiwum", json!(true))]))).unwrap();
         let bez_b = db.lista(db.polaczenie(), "rozmowy", "", 50, None).unwrap().0;
         assert!(bez_b.iter().all(|w| w["id"] != b["id"]));
-        assert_eq!(db.lista(db.polaczenie(), "archiwum", "", 50, None).unwrap().0[0]["id"], b["id"]);
+        assert_eq!(
+            db.lista(db.polaczenie(), "archiwum", "", 50, None).unwrap().0[0]["id"],
+            b["id"]
+        );
         let sesje = z_ot!(&mut ot, |k| db.usun(k, &wid_b, false)).unwrap();
         assert!(sesje.is_empty());
-        assert_eq!(db.lista(db.polaczenie(), "kosz", "", 50, None).unwrap().0[0]["id"], b["id"]);
+        assert_eq!(
+            db.lista(db.polaczenie(), "kosz", "", 50, None).unwrap().0[0]["id"],
+            b["id"]
+        );
         let przywrocony = z_ot!(&mut ot, |k| db.przywroc(k, &wid_b)).unwrap().unwrap();
         assert_eq!(przywrocony["id"], b["id"]);
         ot.ustaw_zegar(1_000_005.0);
@@ -4628,7 +4455,16 @@ mod testy {
         assert_eq!(w["nieprzeczytane"], json!(1));
         assert_eq!(w["podglad"].as_str().unwrap().chars().count(), PODGLAD_MAX as usize);
         assert!(w["podglad"].as_str().unwrap().ends_with('…'));
-        z_ot!(&mut ot, |k| db.aktywnosc(k, &wid_a, 999_900.0, None, 0, None, Some("jarvo".into()))).unwrap();
+        z_ot!(&mut ot, |k| db.aktywnosc(
+            k,
+            &wid_a,
+            999_900.0,
+            None,
+            0,
+            None,
+            Some("jarvo".into())
+        ))
+        .unwrap();
         let w2 = z_ot!(&mut ot, |k| db.aktywnosc(
             k,
             &wid_a,
@@ -4642,15 +4478,26 @@ mod testy {
         .unwrap();
         assert_eq!(w2["ostatni_agenci"], json!(["jarvo-studio", "jarvo"]));
         z_ot!(&mut ot, |k| db.przeczytane(k, &wid_a, 1_000_004.0)).unwrap();
-        assert_eq!(db.watek(db.polaczenie(), &wid_a).unwrap().unwrap()["nieprzeczytane"], json!(1));
+        assert_eq!(
+            db.watek(db.polaczenie(), &wid_a).unwrap().unwrap()["nieprzeczytane"],
+            json!(1)
+        );
         z_ot!(&mut ot, |k| db.przeczytane(k, &wid_a, 1_000_005.0)).unwrap();
         let po = db.watek(db.polaczenie(), &wid_a).unwrap().unwrap();
         assert_eq!(po["nieprzeczytane"], json!(0));
-        assert!(z_ot!(&mut ot, |k| db.aktywnosc(k, "w_nie_ma", 1.0, None, 0, None, None)).unwrap().is_none());
+        assert!(
+            z_ot!(&mut ot, |k| db.aktywnosc(k, "w_nie_ma", 1.0, None, 0, None, None))
+                .unwrap()
+                .is_none()
+        );
         assert!(kursor_zweryfikuj(0.0, "".into(), 0).is_err());
-        let t = z_ot!(&mut ot, |k| db.utworz_watek(k, "czat", "zwykly", "jarvo", None, None, None, true)).unwrap();
+        let t = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "czat", "zwykly", "jarvo", None, None, None, true))
+        .unwrap();
         assert_eq!(t["czat"], json!(true));
-        let t2 = z_ot!(&mut ot, |k| db.utworz_watek(k, "", "test", "jarvo", None, None, None, false)).unwrap();
+        let t2 = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "", "test", "jarvo", None, None, None, false))
+        .unwrap();
         assert_eq!(t2["rodzaj"], json!("test"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4688,17 +4535,33 @@ mod testy {
         let (_, nowe2, _) = z_ot!(&mut ot, |k| db.zsynchronizuj_rozmowcow(k, &lista)).unwrap();
         assert!(nowe2.is_empty());
         let (_, _, usuniete2) = z_ot!(&mut ot, |k| db.zsynchronizuj_rozmowcow(k, &lista[..2])).unwrap();
-        assert_eq!(usuniete2, vec![("f:jarvo-jarodev".into(), Some(rozm[2]["watek_id"].as_str().unwrap().to_owned()))]);
+        assert_eq!(
+            usuniete2,
+            vec![(
+                "f:jarvo-jarodev".into(),
+                Some(rozm[2]["watek_id"].as_str().unwrap().to_owned())
+            )]
+        );
         let arch = db.lista(db.polaczenie(), "archiwum", "", 50, None).unwrap().0;
         assert_eq!(arch[0]["id"], rozm[2]["watek_id"]);
-        let zm = z_ot!(&mut ot, |k| db.zmien_rozmowce(k, "f:jarvo", Some(50), Some("terminal".into())))
-            .unwrap()
-            .unwrap();
+        let zm = z_ot!(&mut ot, |k| db.zmien_rozmowce(
+            k,
+            "f:jarvo",
+            Some(50),
+            Some("terminal".into())
+        ))
+        .unwrap()
+        .unwrap();
         assert_eq!(zm["kolejnosc_wlasna"], json!(50));
         let od = zm["stan_od"].clone();
-        let zm2 = z_ot!(&mut ot, |k| db.zmien_rozmowce(k, "f:jarvo", None, Some("terminal".into())))
-            .unwrap()
-            .unwrap();
+        let zm2 = z_ot!(&mut ot, |k| db.zmien_rozmowce(
+            k,
+            "f:jarvo",
+            None,
+            Some("terminal".into())
+        ))
+        .unwrap()
+        .unwrap();
         assert_eq!(zm2["stan_od"], od);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -4708,43 +4571,147 @@ mod testy {
         let dir = katalog("sesje");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
         let m = z_ot!(&mut ot, |k| db.zapewnij_czlonka(k, &wid, "jarvo-web", "rozmowa")).unwrap();
         assert!(m["sesja_id"].is_null());
-        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo-web", "s1", "rozmowa", "start", None, true)).unwrap();
-        assert_eq!((m["sesja_id"].clone(), m["sesja_tip"].clone()), (json!("s1"), json!("s1")));
+        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(
+            k,
+            &wid,
+            "jarvo-web",
+            "s1",
+            "rozmowa",
+            "start",
+            None,
+            true
+        ))
+        .unwrap();
+        assert_eq!(
+            (m["sesja_id"].clone(), m["sesja_tip"].clone()),
+            (json!("s1"), json!("s1"))
+        );
         ot.plus_zegar(1.0);
-        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo-web", "s2", "rozmowa", "kompresja", Some("s1"), false)).unwrap();
-        assert_eq!((m["sesja_id"].clone(), m["sesja_tip"].clone()), (json!("s1"), json!("s2")));
-        z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo", "n1", "nadzor", "start", None, false)).unwrap();
-        z_ot!(&mut ot, |k| db.zmien_czlonka(k, &wid, "jarvo", "nadzor", None, None, 40)).unwrap();
-        let n = z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo", "n2", "nadzor", "rotacja", Some("n1"), false)).unwrap();
+        let m = z_ot!(&mut ot, |k| db.ustaw_sesje(
+            k,
+            &wid,
+            "jarvo-web",
+            "s2",
+            "rozmowa",
+            "kompresja",
+            Some("s1"),
+            false
+        ))
+        .unwrap();
+        assert_eq!(
+            (m["sesja_id"].clone(), m["sesja_tip"].clone()),
+            (json!("s1"), json!("s2"))
+        );
+        z_ot!(&mut ot, |k| db
+            .ustaw_sesje(k, &wid, "jarvo", "n1", "nadzor", "start", None, false))
+        .unwrap();
+        z_ot!(&mut ot, |k| db
+            .zmien_czlonka(k, &wid, "jarvo", "nadzor", None, None, 40))
+        .unwrap();
+        let n = z_ot!(&mut ot, |k| db.ustaw_sesje(
+            k,
+            &wid,
+            "jarvo",
+            "n2",
+            "nadzor",
+            "rotacja",
+            Some("n1"),
+            false
+        ))
+        .unwrap();
         assert_eq!(n["tury"], json!(0));
         assert_eq!(n["sesja_tip"], json!("n2"));
-        assert_eq!(db.watek(db.polaczenie(), &wid).unwrap().unwrap()["czlonkowie"], json!(["jarvo-web"]));
+        assert_eq!(
+            db.watek(db.polaczenie(), &wid).unwrap().unwrap()["czlonkowie"],
+            json!(["jarvo-web"])
+        );
         let sw = db.sesje_watku(db.polaczenie(), &wid, Some("jarvo-web"), None).unwrap();
-        assert_eq!(sw.iter().map(|s| s["sesja_id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["s1", "s2"]);
+        assert_eq!(
+            sw.iter().map(|s| s["sesja_id"].as_str().unwrap()).collect::<Vec<_>>(),
+            vec!["s1", "s2"]
+        );
         assert_eq!(sw[1]["rodzic_id"], json!("s1"));
-        assert_eq!(db.watek_sesji(db.polaczenie(), "jarvo", "n2").unwrap(), Some((wid.clone(), "nadzor".into())));
+        assert_eq!(
+            db.watek_sesji(db.polaczenie(), "jarvo", "n2").unwrap(),
+            Some((wid.clone(), "nadzor".into()))
+        );
         assert!(db.watek_sesji(db.polaczenie(), "jarvo", "obca").unwrap().is_none());
         let niep = db.sesje_czlonkow(db.polaczenie(), None, true).unwrap();
         assert_eq!(niep.len(), 3);
         z_ot!(&mut ot, |k| db.ustaw_przypieta(k, "jarvo-web", "s2", true)).unwrap();
-        assert!(db.sesje_czlonkow(db.polaczenie(), Some("jarvo-web"), true).unwrap().is_empty());
-        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(k, &wid, "jarvo-web", "rozmowa", Some(50.0), Some(7), 0)).unwrap().unwrap();
+        assert!(
+            db.sesje_czlonkow(db.polaczenie(), Some("jarvo-web"), true)
+                .unwrap()
+                .is_empty()
+        );
+        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(
+            k,
+            &wid,
+            "jarvo-web",
+            "rozmowa",
+            Some(50.0),
+            Some(7),
+            0
+        ))
+        .unwrap()
+        .unwrap();
         assert_eq!(m["widzial_at"], json!(50.0));
         assert_eq!(m["odczyt_id"], json!(7));
-        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(k, &wid, "jarvo-web", "rozmowa", Some(40.0), Some(3), 0)).unwrap().unwrap();
+        let m = z_ot!(&mut ot, |k| db.zmien_czlonka(
+            k,
+            &wid,
+            "jarvo-web",
+            "rozmowa",
+            Some(40.0),
+            Some(3),
+            0
+        ))
+        .unwrap()
+        .unwrap();
         assert_eq!(m["widzial_at"], json!(50.0));
-        let w2 = z_ot!(&mut ot, |k| db.utworz_watek(k, "W2", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let w2 = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "W2", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid2 = w2["id"].as_str().unwrap().to_owned();
-        let blad = z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid2, "jarvo-web", "s1", "rozmowa", "start", None, false)).unwrap_err();
+        let blad = z_ot!(&mut ot, |k| db.ustaw_sesje(
+            k,
+            &wid2,
+            "jarvo-web",
+            "s1",
+            "rozmowa",
+            "start",
+            None,
+            false
+        ))
+        .unwrap_err();
         assert!(blad_tekst(blad).contains("innego wątku"));
-        z_ot!(&mut ot, |k| db.dodaj_sesje_profilu(k, &wid, "jarvo-lekki", "s-lekki", "rozmowa", "start", None, false)).unwrap();
+        z_ot!(&mut ot, |k| db.dodaj_sesje_profilu(
+            k,
+            &wid,
+            "jarvo-lekki",
+            "s-lekki",
+            "rozmowa",
+            "start",
+            None,
+            false
+        ))
+        .unwrap();
         assert_eq!(db.czlonkowie(db.polaczenie(), &wid, Some("rozmowa")).unwrap().len(), 1);
-        assert!(db.czlonek(db.polaczenie(), &wid, "jarvo-lekki", "rozmowa").unwrap().is_none());
-        assert_eq!(db.sesje_czlonkow(db.polaczenie(), Some("jarvo-lekki"), false).unwrap()[0]["sesja_id"], json!("s-lekki"));
+        assert!(
+            db.czlonek(db.polaczenie(), &wid, "jarvo-lekki", "rozmowa")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            db.sesje_czlonkow(db.polaczenie(), Some("jarvo-lekki"), false).unwrap()[0]["sesja_id"],
+            json!("s-lekki")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4753,7 +4720,9 @@ mod testy {
         let dir = katalog("wpisy");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
         let e1 = z_ot!(&mut ot, |k| db.dodaj_wpis(
             k,
@@ -4776,7 +4745,18 @@ mod testy {
         assert_eq!(e1["adresaci"], json!(["jarvo-web"]));
         assert_eq!(e1["dane"], json!({}));
         let again = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k, &wid, "wlasciciel", "inne", "", &[], "jarvo", &[], &[], &Map::new(), Some("k1"), None
+            k,
+            &wid,
+            "wlasciciel",
+            "inne",
+            "",
+            &[],
+            "jarvo",
+            &[],
+            &[],
+            &Map::new(),
+            Some("k1"),
+            None
         ))
         .unwrap();
         assert_eq!(again["id"], e1["id"]);
@@ -4817,7 +4797,18 @@ mod testy {
         .unwrap_err();
         assert!(blad_tekst(blad).contains("data URL"));
         let blad = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k, &wid, "inny", "", "", &[], "jarvo", &[], &[], &Map::new(), None, None
+            k,
+            &wid,
+            "inny",
+            "",
+            "",
+            &[],
+            "jarvo",
+            &[],
+            &[],
+            &Map::new(),
+            None,
+            None
         ))
         .unwrap_err();
         assert!(matches!(blad, BladTest::Sqlite(_)));
@@ -4826,24 +4817,59 @@ mod testy {
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        let lista = db.wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 200, None).unwrap();
-        assert_eq!(lista.iter().map(|e| e["seq"].as_i64().unwrap()).collect::<Vec<_>>(), vec![1, 2]);
+        let lista = db
+            .wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 200, None)
+            .unwrap();
         assert_eq!(
-            db.wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 1, None).unwrap()[0]["seq"],
+            lista.iter().map(|e| e["seq"].as_i64().unwrap()).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            db.wpisy(&mut k_tmp, db.polaczenie(), &wid, None, None, 1, None)
+                .unwrap()[0]["seq"],
             json!(2)
         );
         let at2 = e2["utworzony_at"].as_f64().unwrap();
-        assert_eq!(db.wpisy_granice(db.polaczenie(), &wid, Some(at2), None, 200).unwrap()[0]["seq"], json!(1));
+        assert_eq!(
+            db.wpisy_granice(db.polaczenie(), &wid, Some(at2), None, 200).unwrap()[0]["seq"],
+            json!(1)
+        );
         let at1 = e1["utworzony_at"].as_f64().unwrap();
-        assert_eq!(db.wpisy_granice(db.polaczenie(), &wid, None, Some(at1), 200).unwrap()[0]["seq"], json!(2));
-        assert_eq!(db.wpis_po_kluczu_baza(db.polaczenie(), &wid, "k1").unwrap().unwrap()["id"], e1["id"]);
-        assert_eq!(db.watek_po_kluczu(db.polaczenie(), "k1").unwrap().unwrap()["id"], w["id"]);
-        let zm = z_ot!(&mut ot, |k| db.zmien_dane_wpisu(k, e1["id"].as_str().unwrap(), &mapa(&[("x", json!(1))]))).unwrap().unwrap();
+        assert_eq!(
+            db.wpisy_granice(db.polaczenie(), &wid, None, Some(at1), 200).unwrap()[0]["seq"],
+            json!(2)
+        );
+        assert_eq!(
+            db.wpis_po_kluczu_baza(db.polaczenie(), &wid, "k1").unwrap().unwrap()["id"],
+            e1["id"]
+        );
+        assert_eq!(
+            db.watek_po_kluczu(db.polaczenie(), "k1").unwrap().unwrap()["id"],
+            w["id"]
+        );
+        let zm = z_ot!(&mut ot, |k| db.zmien_dane_wpisu(
+            k,
+            e1["id"].as_str().unwrap(),
+            &mapa(&[("x", json!(1))])
+        ))
+        .unwrap()
+        .unwrap();
         assert_eq!(zm["dane"], json!({"x": 1}));
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
-        let p1 = z_ot!(&mut ot, |k| db.wpisy_odczyt(k, db.polaczenie(), &wid, 10, Some(&wersja))).unwrap();
+        let p1 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
+            k,
+            db.polaczenie(),
+            &wid,
+            10,
+            Some(&wersja)
+        ))
+        .unwrap();
         assert_eq!(p1.len(), 2);
-        assert!(z_ot!(&mut ot, |k| db.wpisy_pamiec_sprawdz(k, &wid, 10, &wersja)).unwrap().is_some());
+        assert!(
+            z_ot!(&mut ot, |k| db.wpisy_pamiec_sprawdz(k, &wid, 10, &wersja))
+                .unwrap()
+                .is_some()
+        );
         let p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(k, db.polaczenie(), &wid, 10, None)).unwrap();
         assert_eq!(p2.len(), 2);
         let wpis = z_ot!(&mut ot, |k| db.dodaj_raport(
@@ -4856,11 +4882,22 @@ mod testy {
             "podglad",
             false,
             |k, wid, klucz, tekst, dane, at| {
-                db.dodaj_wpis(k, wid, "system", tekst, "", &[], "jarvo", &[], &[], dane, Some(klucz), Some(at))
+                db.dodaj_wpis(
+                    k,
+                    wid,
+                    "system",
+                    tekst,
+                    "",
+                    &[],
+                    "jarvo",
+                    &[],
+                    &[],
+                    dane,
+                    Some(klucz),
+                    Some(at),
+                )
             },
-            |k, wid, at, plus, podglad| {
-                db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None)
-            }
+            |k, wid, at, plus, podglad| { db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None) }
         ))
         .unwrap()
         .unwrap();
@@ -4875,11 +4912,22 @@ mod testy {
             "podglad",
             true,
             |k, wid, klucz, tekst, dane, at| {
-                db.dodaj_wpis(k, wid, "system", tekst, "", &[], "jarvo", &[], &[], dane, Some(klucz), Some(at))
+                db.dodaj_wpis(
+                    k,
+                    wid,
+                    "system",
+                    tekst,
+                    "",
+                    &[],
+                    "jarvo",
+                    &[],
+                    &[],
+                    dane,
+                    Some(klucz),
+                    Some(at),
+                )
             },
-            |k, wid, at, plus, podglad| {
-                db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None)
-            }
+            |k, wid, at, plus, podglad| { db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None) }
         ))
         .unwrap();
         assert!(w2.is_none());
@@ -4891,10 +4939,23 @@ mod testy {
         let dir = katalog("przebiegi");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
         let e = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k, &wid, "wlasciciel", "@web ala", "", &[], "jarvo", &[], &[], &Map::new(), None, None
+            k,
+            &wid,
+            "wlasciciel",
+            "@web ala",
+            "",
+            &[],
+            "jarvo",
+            &[],
+            &[],
+            &Map::new(),
+            None,
+            None
         ))
         .unwrap();
         let eid = e["id"].as_str().unwrap().to_owned();
@@ -4947,13 +5008,28 @@ mod testy {
         .unwrap();
         assert_eq!(db.przebiegi_aktywne(db.polaczenie()).unwrap().len(), 2);
         assert_eq!(db.przebiegi_lancucha(db.polaczenie(), &eid).unwrap().len(), 2);
-        z_ot!(&mut ot, |k| db.zmien_przebieg(k, &pid, mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(ot.teraz()))]))).unwrap();
+        z_ot!(&mut ot, |k| db.zmien_przebieg(
+            k,
+            &pid,
+            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(ot.teraz()))])
+        ))
+        .unwrap();
         assert_eq!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().len(), 1);
-        let blad = z_ot!(&mut ot, |k| db.dodaj_przebieg(k, None, mapa(&[("watek_id", json!(wid)), ("agent", json!("x"))]))).unwrap_err();
+        let blad = z_ot!(&mut ot, |k| db.dodaj_przebieg(
+            k,
+            None,
+            mapa(&[("watek_id", json!(wid)), ("agent", json!("x"))])
+        ))
+        .unwrap_err();
         assert!(blad_tekst(blad).contains("bez łańcucha"));
         let blad = z_ot!(&mut ot, |k| db.zmien_przebieg(k, &pid, mapa(&[("cos", json!(1))]))).unwrap_err();
         assert!(blad_tekst(blad).contains("nieznane pola przebiegu"));
-        let blad = z_ot!(&mut ot, |k| db.zmien_przebieg(k, &pid, mapa(&[("stan", json!("nieznany"))]))).unwrap_err();
+        let blad = z_ot!(&mut ot, |k| db.zmien_przebieg(
+            k,
+            &pid,
+            mapa(&[("stan", json!("nieznany"))])
+        ))
+        .unwrap_err();
         assert!(matches!(blad, BladTest::Sqlite(_)));
         z_ot!(&mut ot, |k| db.zapisz_zdarzenie(k, &pid, 123.0, "delta")).unwrap();
         let strum = db.przebieg_strumienia(db.polaczenie(), &pid).unwrap().unwrap();
@@ -4979,7 +5055,12 @@ mod testy {
         let pon = db.przebiegi_do_ponowienia(db.polaczenie(), &wid, 5).unwrap();
         assert_eq!(pon[0]["id"], json!(pid3));
         assert_eq!(db.przebiegi_z_podagentami(db.polaczenie(), 0.0).unwrap().len(), 1);
-        assert_eq!(db.przebiegi_watku_z_podagentami(db.polaczenie(), &wid, 0.0).unwrap().len(), 1);
+        assert_eq!(
+            db.przebiegi_watku_z_podagentami(db.polaczenie(), &wid, 0.0)
+                .unwrap()
+                .len(),
+            1
+        );
         let kolumny = db.polaczenie().zapytanie("PRAGMA table_info(przebiegi)", &[]).unwrap();
         let nazwy: Vec<String> = (0..kolumny.wiersze.len())
             .filter_map(|i| kolumny.kolumna(i, "name").map(wartosc_tekst))
@@ -4990,13 +5071,29 @@ mod testy {
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
         let os1 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
         assert_eq!(os1.len(), 3);
-        assert!(z_ot!(&mut ot, |k| db.przebiegi_osi_pamiec_sprawdz(k, &wid, &wersja)).unwrap().is_some());
+        assert!(
+            z_ot!(&mut ot, |k| db.przebiegi_osi_pamiec_sprawdz(k, &wid, &wersja))
+                .unwrap()
+                .is_some()
+        );
         let os2 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, None)).unwrap();
         assert_eq!(os2.len(), 3);
         let conn = db.polaczenie().clone();
-        conn.wykonaj("INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at, ostatni_stan) VALUES (?, ?, ?, ?, ?)",
-            &[Wartosc::Text("t_1".into()), Wartosc::Text(wid.clone()), Wartosc::Text("jarvo-web".into()), Wartosc::Real(1.0), Wartosc::Text("running".into())]).unwrap();
-        assert_eq!(db.karty_watku(db.polaczenie(), &wid).unwrap()[0]["ostatni_stan"], json!("running"));
+        conn.wykonaj(
+            "INSERT INTO karty (task_id, watek_id, agent_zrodlo, utworzona_at, ostatni_stan) VALUES (?, ?, ?, ?, ?)",
+            &[
+                Wartosc::Text("t_1".into()),
+                Wartosc::Text(wid.clone()),
+                Wartosc::Text("jarvo-web".into()),
+                Wartosc::Real(1.0),
+                Wartosc::Text("running".into()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            db.karty_watku(db.polaczenie(), &wid).unwrap()[0]["ostatni_stan"],
+            json!("running")
+        );
         z_ot!(&mut ot, |k| db.usun_nagrobki(k, "jarvo-web")).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
@@ -5006,11 +5103,19 @@ mod testy {
         let dir = katalog("meta");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        assert_eq!(db.meta(db.polaczenie(), "kanban_event_id", Some("0".into())).unwrap(), Some("0".into()));
+        assert_eq!(
+            db.meta(db.polaczenie(), "kanban_event_id", Some("0".into())).unwrap(),
+            Some("0".into())
+        );
         z_ot!(&mut ot, |k| db.ustaw_meta(k, "kanban_event_id", "12")).unwrap();
         z_ot!(&mut ot, |k| db.ustaw_meta(k, "kanban_event_id", "13")).unwrap();
-        assert_eq!(db.meta(db.polaczenie(), "kanban_event_id", None).unwrap(), Some("13".into()));
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        assert_eq!(
+            db.meta(db.polaczenie(), "kanban_event_id", None).unwrap(),
+            Some("13".into())
+        );
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
         z_ot!(&mut ot, |k| db.zapamietaj_koniec_watku(k, &wid, "slad")).unwrap();
         assert!(db.ten_sam_koniec_watku(db.polaczenie(), &wid, "wpis:").unwrap());
@@ -5030,7 +5135,8 @@ mod testy {
         z_ot!(&mut ot, |k| db.ustaw_model_czlonka(k, &wid, "jarvo", None)).unwrap();
         assert!(db.model_czlonka(db.polaczenie(), &wid, "jarvo").unwrap().is_none());
         let b = BazaTest::z_polaczenia(Connection::open_in_memory().unwrap());
-        b.wykonaj("CREATE TABLE meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL)", &[]).unwrap();
+        b.wykonaj("CREATE TABLE meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL)", &[])
+            .unwrap();
         zapisz_meta_baza(&b, "k", "v").unwrap();
         przesun_kursor_baza(&b, "kursory", "x", 2).unwrap();
         assert_eq!(meta_tekst(&b, "kursory"), "{\"x\": 2}");
@@ -5039,7 +5145,10 @@ mod testy {
 
     fn meta_tekst(b: &BazaTest, klucz: &str) -> String {
         let w = b
-            .zapytanie("SELECT wartosc FROM meta WHERE klucz = ?", &[Wartosc::Text(klucz.into())])
+            .zapytanie(
+                "SELECT wartosc FROM meta WHERE klucz = ?",
+                &[Wartosc::Text(klucz.into())],
+            )
             .unwrap();
         pierwsza_tekst(&w).unwrap()
     }
@@ -5049,13 +5158,38 @@ mod testy {
         let dir = katalog("sprzatanie");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let w = z_ot!(&mut ot, |k| db.utworz_watek(k, "stary", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        let w = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "stary", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo-web", "s-stara", "rozmowa", "start", None, true)).unwrap();
-        let sw = z_ot!(&mut ot, |k| db.utworz_watek(k, "świeży", "zwykly", "jarvo", None, None, None, false)).unwrap();
+        z_ot!(&mut ot, |k| db.ustaw_sesje(
+            k,
+            &wid,
+            "jarvo-web",
+            "s-stara",
+            "rozmowa",
+            "start",
+            None,
+            true
+        ))
+        .unwrap();
+        let sw = z_ot!(&mut ot, |k| db
+            .utworz_watek(k, "świeży", "zwykly", "jarvo", None, None, None, false))
+        .unwrap();
         let swid = sw["id"].as_str().unwrap().to_owned();
         let e = z_ot!(&mut ot, |k| db.dodaj_wpis(
-            k, &swid, "wlasciciel", "x", "", &[], "jarvo", &[], &[], &Map::new(), None, None
+            k,
+            &swid,
+            "wlasciciel",
+            "x",
+            "",
+            &[],
+            "jarvo",
+            &[],
+            &[],
+            &Map::new(),
+            None,
+            None
         ))
         .unwrap();
         let eid = e["id"].as_str().unwrap().to_owned();
@@ -5071,7 +5205,12 @@ mod testy {
         ))
         .unwrap();
         let pid = p["id"].as_str().unwrap().to_owned();
-        z_ot!(&mut ot, |k| db.zmien_przebieg(k, &pid, mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(1_000_000.0))]))).unwrap();
+        z_ot!(&mut ot, |k| db.zmien_przebieg(
+            k,
+            &pid,
+            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(1_000_000.0))])
+        ))
+        .unwrap();
         z_ot!(&mut ot, |k| db.usun(k, &wid, false)).unwrap();
         ot.plus_zegar(29.0 * 86400.0);
         z_ot!(&mut ot, |k| db.usun(k, &swid, false)).unwrap();
@@ -5088,7 +5227,10 @@ mod testy {
         assert!(db.watek(db.polaczenie(), &swid).unwrap().is_some());
         ot.plus_zegar(60.0 * 86400.0);
         z_ot!(&mut ot, |k| db.przywroc(k, &swid)).unwrap();
-        assert_eq!(z_ot!(&mut ot, |k| db.sprzataj(k)).unwrap()["payload_wyzerowane"], json!(1));
+        assert_eq!(
+            z_ot!(&mut ot, |k| db.sprzataj(k)).unwrap()["payload_wyzerowane"],
+            json!(1)
+        );
         assert!(db.przebieg(db.polaczenie(), &pid).unwrap().unwrap()["payload"].is_null());
         let z = z_ot!(&mut ot, |k| db.zdrowie(k, db.polaczenie())).unwrap();
         assert_eq!(z["db_ok"], json!(true));
@@ -5123,18 +5265,22 @@ mod testy {
         fs::create_dir_all(profile_roboczy.join("test-e2e-b")).unwrap();
         let profile = fs::canonicalize(&profile_roboczy).unwrap();
         let stan_a = Connection::open(profile.join("test-e2e-a").join("state.db")).unwrap();
-        stan_a.execute_batch(
-            "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
+        stan_a
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
              CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
              INSERT INTO sessions VALUES ('sa', 100.0, 2000.0);
              INSERT INTO messages VALUES ('sa', 'user', 'Cześć z Bazy');",
-        ).unwrap();
+            )
+            .unwrap();
         let stan_b = Connection::open(profile.join("test-e2e-b").join("state.db")).unwrap();
-        stan_b.execute_batch(
-            "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
+        stan_b
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
              CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
              INSERT INTO sessions VALUES ('s-pusta', 100.0, 100.0);",
-        ).unwrap();
+            )
+            .unwrap();
         let plik = dir.join("hq-sessions.json");
         fs::write(
             &plik,
@@ -5170,9 +5316,7 @@ mod testy {
             Ok(())
         };
         let mut zalogowani: HashSet<String> = HashSet::new();
-        let mut zal_cb = |agent: &str| -> Result<bool, BladTest> {
-            Ok(zalogowani.insert(agent.to_owned()))
-        };
+        let mut zal_cb = |agent: &str| -> Result<bool, BladTest> { Ok(zalogowani.insert(agent.to_owned())) };
         let wynik = z_ot!(&mut ot, |k| migruj_hq_sessions(
             &db,
             k,
@@ -5196,7 +5340,12 @@ mod testy {
         assert_eq!(w["tytul"], json!("Rozmowa z Test A (Baza)"));
         assert_eq!(w["aktywnosc_at"], json!(2000.0));
         assert_eq!(w["czlonkowie"], json!(["test-e2e-a"]));
-        assert_eq!(db.czlonek(db.polaczenie(), wid, "test-e2e-a", "rozmowa").unwrap().unwrap()["sesja_tip"], json!("sa"));
+        assert_eq!(
+            db.czlonek(db.polaczenie(), wid, "test-e2e-a", "rozmowa")
+                .unwrap()
+                .unwrap()["sesja_tip"],
+            json!("sa")
+        );
         let mut log2 = |_t: &str| -> Result<(), BladTest> { Ok(()) };
         let mut zal2 = |_a: &str| -> Result<bool, BladTest> { Ok(false) };
         let wynik2 = z_ot!(&mut ot, |k| migruj_hq_sessions(
@@ -5213,7 +5362,11 @@ mod testy {
         assert!(wynik2["zaimportowane"].as_array().unwrap().is_empty());
         assert_eq!(wynik2["pominiete"]["test-e2e-a"], json!("juz_zaimportowana"));
         let fleet = dir.join("fleet.json");
-        fs::write(&fleet, json!({"agents": [{"name": "test-e2e-a", "short": "Atest"}]}).to_string()).unwrap();
+        fs::write(
+            &fleet,
+            json!({"agents": [{"name": "test-e2e-a", "short": "Atest"}]}).to_string(),
+        )
+        .unwrap();
         let a = agenci_z_fleet_json_path(&fleet).unwrap();
         assert_eq!(a["test-e2e-a"], json!("Atest"));
         let _ = fs::remove_dir_all(&dir);
@@ -5235,7 +5388,13 @@ mod testy {
         z_ot!(&mut ot, |k| db.tx_wyjscie(guard, true, k)).unwrap();
         assert!(!db.w_transakcji());
         let g = z_ot!(&mut ot, |k| db.odczyt_wejscie(k)).unwrap();
-        assert!(g.polaczenie().zapytanie("PRAGMA user_version", &[]).unwrap().pierwsza().is_some());
+        assert!(
+            g.polaczenie()
+                .zapytanie("PRAGMA user_version", &[])
+                .unwrap()
+                .pierwsza()
+                .is_some()
+        );
         z_ot!(&mut ot, |k| db.odczyt_wyjscie(g, true, k)).unwrap();
         let db_ref = &db;
         let mut ot2 = OtoczenieTest::nowy();

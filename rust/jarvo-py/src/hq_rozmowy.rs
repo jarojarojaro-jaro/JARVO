@@ -88,7 +88,11 @@ fn slownik_z_obj(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     let d = if let Ok(d) = obj.cast::<PyDict>() {
         d.clone()
     } else {
-        py.import("builtins")?.getattr("dict")?.call1((obj,))?.cast::<PyDict>()?.clone()
+        py.import("builtins")?
+            .getattr("dict")?
+            .call1((obj,))?
+            .cast::<PyDict>()?
+            .clone()
     };
     let mut mapa = Map::new();
     for (k, v) in d.iter() {
@@ -178,17 +182,11 @@ fn str_or_pusty(obj: &Bound<'_, PyAny>) -> PyResult<String> {
 }
 
 fn int_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i64> {
-    py.import("builtins")?
-        .getattr("int")?
-        .call1((obj,))?
-        .extract::<i64>()
+    py.import("builtins")?.getattr("int")?.call1((obj,))?.extract::<i64>()
 }
 
 fn float_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<f64> {
-    py.import("builtins")?
-        .getattr("float")?
-        .call1((obj,))?
-        .extract::<f64>()
+    py.import("builtins")?.getattr("float")?.call1((obj,))?.extract::<f64>()
 }
 
 fn domyslny_pusty() -> Py<PyAny> {
@@ -207,15 +205,12 @@ fn domyslny_zegar() -> Py<PyAny> {
 }
 
 fn modul_atrybut(nazwa: &str) -> Py<PyAny> {
-    Python::attach(|py| {
-        match py
-            .import("jarvo.jarvo_rdzen.hq_rozmowy")
-            .and_then(|m| m.getattr(nazwa))
-        {
+    Python::attach(
+        |py| match py.import("jarvo.jarvo_rdzen.hq_rozmowy").and_then(|m| m.getattr(nazwa)) {
             Ok(v) => v.unbind(),
             Err(_) => py.None(),
-        }
-    })
+        },
+    )
 }
 
 fn domyslna_sciezka() -> Py<PyAny> {
@@ -319,10 +314,8 @@ impl Baza for BazaPy {
     }
 
     fn w_transakcji(&self) -> Result<bool, BladWywolania> {
-        Python::attach(|py| -> PyResult<bool> {
-            self.conn.bind(py).getattr("in_transaction")?.is_truthy()
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| -> PyResult<bool> { self.conn.bind(py).getattr("in_transaction")?.is_truthy() })
+            .map_err(BladWywolania)
     }
 
     fn zamknij(&self) -> Result<(), BladWywolania> {
@@ -337,9 +330,7 @@ impl Baza for BazaPy {
         Python::attach(|py| -> PyResult<()> {
             let cel_obj = sciezka_py(py, cel)?;
             let sqlite3 = py.import("sqlite3")?;
-            let dst = sqlite3
-                .getattr("connect")?
-                .call1((cel_obj.str()?,))?;
+            let dst = sqlite3.getattr("connect")?.call1((cel_obj.str()?,))?;
             let wynik = self.conn.bind(py).call_method1("backup", (dst.clone(),));
             let zamkniecie = dst.call_method0("close");
             wynik?;
@@ -375,9 +366,7 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
             kwargs.set_item("timeout", 5)?;
             kwargs.set_item("isolation_level", self.py.None())?;
             kwargs.set_item("check_same_thread", false)?;
-            let conn = sqlite3
-                .getattr("connect")?
-                .call((p_str,), Some(&kwargs))?;
+            let conn = sqlite3.getattr("connect")?.call((p_str,), Some(&kwargs))?;
             conn.setattr("row_factory", sqlite3.getattr("Row")?)?;
             Ok(BazaPy::z_obj(conn))
         })();
@@ -392,11 +381,7 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
                 .ok_or_else(|| PyRuntimeError::new_err("brak obiektu Rozmowy"))?;
             let z = ja.bind(self.py).getattr("zegar")?;
             let wartosc = z.call0()?;
-            let f = self
-                .py
-                .import("builtins")?
-                .getattr("float")?
-                .call1((wartosc,))?;
+            let f = self.py.import("builtins")?.getattr("float")?.call1((wartosc,))?;
             f.extract::<f64>()
         })();
         wynik.map_err(BladWywolania)
@@ -520,9 +505,7 @@ fn plik_wtyczki(py: Python<'_>) -> PyResult<PathBuf> {
             }
         }
     }
-    Err(PyRuntimeError::new_err(
-        "nie znaleziono pliku rozmowy.py wtyczki",
-    ))
+    Err(PyRuntimeError::new_err("nie znaleziono pliku rozmowy.py wtyczki"))
 }
 
 fn modul_sasiada<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
@@ -600,10 +583,7 @@ where
                 Some(t) => t.into_any(),
                 None => py.None().into_bound(py),
             };
-            let _ = cm.call_method1(
-                "__exit__",
-                (typ.into_any(), wartosc.into_any(), tb),
-            );
+            let _ = cm.call_method1("__exit__", (typ.into_any(), wartosc.into_any(), tb));
             Err(e)
         }
     }
@@ -656,15 +636,9 @@ impl TxCtx {
         let ok = ok_z_wyjatku(_wyjatek);
         let rdzen = self.rdzen.clone();
         let ja = self.ja.clone_ref(py);
-        let guard = self
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let guard = self.stan.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(guard) = guard {
-            z_core(py, Some(ja.bind(py)), |k| {
-                rdzen.tx_wyjscie(guard, ok, k)
-            })?;
+            z_core(py, Some(ja.bind(py)), |k| rdzen.tx_wyjscie(guard, ok, k))?;
         }
         Ok(())
     }
@@ -700,15 +674,9 @@ impl OdczytCtx {
         let ok = ok_z_wyjatku(_wyjatek);
         let rdzen = self.rdzen.clone();
         let ja = self.ja.clone_ref(py);
-        let guard = self
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let guard = self.stan.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(guard) = guard {
-            z_core(py, Some(ja.bind(py)), |k| {
-                rdzen.odczyt_wyjscie(guard, ok, k)
-            })?;
+            z_core(py, Some(ja.bind(py)), |k| rdzen.odczyt_wyjscie(guard, ok, k))?;
         }
         Ok(())
     }
@@ -727,16 +695,10 @@ impl RozmowyPy {
     #[new]
     #[pyo3(signature = (sciezka=domyslna_sciezka(), zegar=domyslny_zegar()))]
     fn new(py: Python<'_>, sciezka: Py<PyAny>, zegar: Py<PyAny>) -> PyResult<Self> {
-        let p = py
-            .import("pathlib")?
-            .getattr("Path")?
-            .call1((sciezka.bind(py),))?;
+        let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka.bind(py),))?;
         let pathbuf = sciezka_z(&p)?;
         let rdzen = z_core(py, None, |k| rdzen::Rozmowy::nowy(pathbuf, k))?;
-        let watek_py = py
-            .import("threading")?
-            .call_method0("get_ident")?
-            .extract::<i64>()?;
+        let watek_py = py.import("threading")?.call_method0("get_ident")?.extract::<i64>()?;
         Ok(RozmowyPy {
             rdzen: Arc::new(rdzen),
             zegar: Mutex::new(zegar),
@@ -752,10 +714,7 @@ impl RozmowyPy {
 
     #[getter]
     fn zegar(&self, py: Python<'_>) -> Py<PyAny> {
-        self.zegar
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_ref(py)
+        self.zegar.lock().unwrap_or_else(|e| e.into_inner()).clone_ref(py)
     }
 
     #[setter(zegar)]
@@ -876,10 +835,7 @@ impl RozmowyPy {
         Ok(sciezka_py(py, &cel)?.unbind())
     }
 
-    fn _watek_z<'py>(
-        slf: &Bound<'py, Self>,
-        row: &Bound<'py, PyAny>,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn _watek_z<'py>(slf: &Bound<'py, Self>, row: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         if row.is_none() {
             return Ok(None);
@@ -974,9 +930,7 @@ impl RozmowyPy {
         })?;
         let lista = lista_map_do_py(py, &watki)?;
         let dalej_py: Bound<'py, PyAny> = match dalej {
-            Some((ts, id_, strefa)) => {
-                PyTuple::new(py, (ts, id_, strefa))?.into_any()
-            }
+            Some((ts, id_, strefa)) => PyTuple::new(py, (ts, id_, strefa))?.into_any(),
             None => py.None().into_bound(py),
         };
         Ok(PyTuple::new(py, (lista, dalej_py))?.into_any())
@@ -1004,11 +958,7 @@ impl RozmowyPy {
     }
 
     #[pyo3(signature = (wid, *, trwale=false))]
-    fn usun<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        trwale: bool,
-    ) -> PyResult<Bound<'py, PyList>> {
+    fn usun<'py>(slf: &Bound<'py, Self>, wid: &str, trwale: bool) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let sesje = z_core(py, Some(slf.as_any()), |k| rdzen.usun(k, wid, trwale))?;
@@ -1100,10 +1050,7 @@ impl RozmowyPy {
         }
     }
 
-    fn zsynchronizuj_rozmowcow<'py>(
-        slf: &Bound<'py, Self>,
-        lista: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    fn zsynchronizuj_rozmowcow<'py>(slf: &Bound<'py, Self>, lista: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let mut wejscie = Vec::new();
@@ -1111,9 +1058,7 @@ impl RozmowyPy {
             let element = element?;
             wejscie.push(slownik_z_obj(&element)?);
         }
-        let (teraz, nowe, usuniete) = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zsynchronizuj_rozmowcow(k, &wejscie)
-        })?;
+        let (teraz, nowe, usuniete) = z_core(py, Some(slf.as_any()), |k| rdzen.zsynchronizuj_rozmowcow(k, &wejscie))?;
         for (klucz, wid) in &usuniete {
             if let Some(wid) = wid {
                 let mut dane = Map::new();
@@ -1124,24 +1069,14 @@ impl RozmowyPy {
                 kw.set_item("tekst", "Rozmówca usunięty z konfiguracji")?;
                 kw.set_item("dane", dane_py)?;
                 kw.set_item("klucz", format!("usuniety:{klucz}:{}", teraz as i64))?;
-                slf.call_method(
-                    "dodaj_wpis",
-                    (PyString::new(py, wid),),
-                    Some(&kw),
-                )?;
+                slf.call_method("dodaj_wpis", (PyString::new(py, wid),), Some(&kw))?;
             }
         }
         let wynik = PyDict::new(py);
-        let nowe_py = PyList::new(
-            py,
-            nowe.iter().map(|k| PyString::new(py, k)).collect::<Vec<_>>(),
-        )?;
+        let nowe_py = PyList::new(py, nowe.iter().map(|k| PyString::new(py, k)).collect::<Vec<_>>())?;
         let usuniete_py = PyList::new(
             py,
-            usuniete
-                .iter()
-                .map(|(k, _)| PyString::new(py, k))
-                .collect::<Vec<_>>(),
+            usuniete.iter().map(|(k, _)| PyString::new(py, k)).collect::<Vec<_>>(),
         )?;
         wynik.set_item("nowe", nowe_py)?;
         wynik.set_item("usuniete", usuniete_py)?;
@@ -1175,12 +1110,7 @@ impl RozmowyPy {
     }
 
     #[pyo3(signature = (wid, agent, rola="rozmowa"))]
-    fn czlonek<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        agent: &str,
-        rola: &str,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn czlonek<'py>(slf: &Bound<'py, Self>, wid: &str, agent: &str, rola: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let w = z_odczyt_py(py, slf, |_k, baza| rdzen.czlonek(baza, wid, agent, rola))?;
@@ -1202,9 +1132,7 @@ impl RozmowyPy {
             Some(r) if r.is_truthy()? => Some(r.str()?.to_string_lossy().into_owned()),
             _ => None,
         };
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.czlonkowie(baza, wid, rola_s.as_deref())
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.czlonkowie(baza, wid, rola_s.as_deref()))?;
         lista_map_do_py(py, &lista)
     }
 
@@ -1217,9 +1145,7 @@ impl RozmowyPy {
     ) -> PyResult<Bound<'py, PyAny>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let m = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zapewnij_czlonka(k, wid, agent, rola)
-        })?;
+        let m = z_core(py, Some(slf.as_any()), |k| rdzen.zapewnij_czlonka(k, wid, agent, rola))?;
         Ok(mapa_do_py(py, &m)?.into_any())
     }
 
@@ -1241,16 +1167,7 @@ impl RozmowyPy {
             _ => None,
         };
         let m = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.ustaw_sesje(
-                k,
-                wid,
-                agent,
-                sesja_id,
-                rola,
-                powod,
-                rodzic.as_deref(),
-                przypieta,
-            )
+            rdzen.ustaw_sesje(k, wid, agent, sesja_id, rola, powod, rodzic.as_deref(), przypieta)
         })?;
         Ok(mapa_do_py(py, &m)?.into_any())
     }
@@ -1273,16 +1190,7 @@ impl RozmowyPy {
             _ => None,
         };
         z_core(py, Some(slf.as_any()), |k| {
-            rdzen.dodaj_sesje_profilu(
-                k,
-                wid,
-                profil,
-                sesja_id,
-                rola,
-                powod,
-                rodzic.as_deref(),
-                przypieta,
-            )
+            rdzen.dodaj_sesje_profilu(k, wid, profil, sesja_id, rola, powod, rodzic.as_deref(), przypieta)
         })
     }
 
@@ -1315,12 +1223,7 @@ impl RozmowyPy {
         }
     }
 
-    fn ustaw_przypieta(
-        slf: &Bound<'_, Self>,
-        agent: &str,
-        sesja_id: &str,
-        przypieta: bool,
-    ) -> PyResult<()> {
+    fn ustaw_przypieta(slf: &Bound<'_, Self>, agent: &str, sesja_id: &str, przypieta: bool) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         z_core(py, Some(slf.as_any()), |k| {
@@ -1328,16 +1231,10 @@ impl RozmowyPy {
         })
     }
 
-    fn watek_sesji<'py>(
-        slf: &Bound<'py, Self>,
-        agent: &str,
-        sesja_id: &str,
-    ) -> PyResult<Option<(String, String)>> {
+    fn watek_sesji<'py>(slf: &Bound<'py, Self>, agent: &str, sesja_id: &str) -> PyResult<Option<(String, String)>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.watek_sesji(baza, agent, sesja_id)
-        })
+        z_odczyt_py(py, slf, |_k, baza| rdzen.watek_sesji(baza, agent, sesja_id))
     }
 
     #[pyo3(signature = (wid, *, agent=None, rola=None))]
@@ -1406,11 +1303,7 @@ fn kursor_z_py(py: Python<'_>, przed: &Bound<'_, PyAny>) -> PyResult<(f64, Strin
         let str_ = py.import("builtins")?.getattr("str")?;
         let ts = float.call1((przed.get_item(0)?,))?;
         let id_ = str_.call1((przed.get_item(1)?,))?;
-        let strefa = if len == 3 {
-            Some(przed.get_item(2)?)
-        } else {
-            None
-        };
+        let strefa = if len == 3 { Some(przed.get_item(2)?) } else { None };
         (ts, id_, strefa)
     };
     let ts_f = ts_obj.extract::<f64>()?;
@@ -1436,10 +1329,7 @@ fn wersja_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Option<rdzen::WersjaDanych>> 
     }))
 }
 
-fn domyslny_obiekt<'py>(
-    py: Python<'py>,
-    domyslna: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn domyslny_obiekt<'py>(py: Python<'py>, domyslna: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     if domyslna.is_none() {
         Ok(py.None().into_bound(py))
     } else if domyslna.cast::<PyList>().is_ok() {
@@ -1560,11 +1450,7 @@ impl RozmowyPy {
                     kw.set_item("klucz", klucz)?;
                     kw.set_item("at", at)?;
                     kw.set_item("dane", mapa_do_py(py, dane)?)?;
-                    let wpis = slf_ref.call_method(
-                        "dodaj_wpis",
-                        (PyString::new(py, wid),),
-                        Some(&kw),
-                    )?;
+                    let wpis = slf_ref.call_method("dodaj_wpis", (PyString::new(py, wid),), Some(&kw))?;
                     slownik_z_obj(&wpis)
                 },
                 |_k, wid, at, plus, podglad| -> Result<Option<Map<String, Value>>, BladWywolania> {
@@ -1572,11 +1458,7 @@ impl RozmowyPy {
                     kw.set_item("at", at)?;
                     kw.set_item("nieprzeczytane_plus", plus)?;
                     kw.set_item("podglad", podglad)?;
-                    let wynik = slf_ref.call_method(
-                        "aktywnosc",
-                        (PyString::new(py, wid),),
-                        Some(&kw),
-                    )?;
+                    let wynik = slf_ref.call_method("aktywnosc", (PyString::new(py, wid),), Some(&kw))?;
                     if wynik.is_none() {
                         Ok(None)
                     } else {
@@ -1609,35 +1491,24 @@ impl RozmowyPy {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let mapa = slownik_z_obj(dane)?;
-        let w = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zmien_dane_wpisu(k, eid, &mapa)
-        })?;
+        let w = z_core(py, Some(slf.as_any()), |k| rdzen.zmien_dane_wpisu(k, eid, &mapa))?;
         match w {
             Some(m) => Ok(Some(mapa_do_py(py, &m)?.into_any())),
             None => Ok(None),
         }
     }
 
-    fn wpis_po_kluczu<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        klucz: &str,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn wpis_po_kluczu<'py>(slf: &Bound<'py, Self>, wid: &str, klucz: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let w = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.wpis_po_kluczu_baza(baza, wid, klucz)
-        })?;
+        let w = z_odczyt_py(py, slf, |_k, baza| rdzen.wpis_po_kluczu_baza(baza, wid, klucz))?;
         match w {
             Some(m) => Ok(Some(mapa_do_py(py, &m)?.into_any())),
             None => Ok(None),
         }
     }
 
-    fn watek_po_kluczu<'py>(
-        slf: &Bound<'py, Self>,
-        klucz: &str,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn watek_po_kluczu<'py>(slf: &Bound<'py, Self>, klucz: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let w = z_odczyt_py(py, slf, |_k, baza| rdzen.watek_po_kluczu(baza, klucz))?;
@@ -1674,9 +1545,7 @@ impl RozmowyPy {
                 wersja_z_py(&w)?
             };
             if let Some(w) = wersja.as_ref() {
-                let trafienie = z_core(py, Some(slf.as_any()), |k| {
-                    rdzen.wpisy_pamiec_sprawdz(k, wid, lim, w)
-                })?;
+                let trafienie = z_core(py, Some(slf.as_any()), |k| rdzen.wpisy_pamiec_sprawdz(k, wid, lim, w))?;
                 if let Some(lista) = trafienie {
                     return lista_map_do_py(py, &lista);
                 }
@@ -1686,9 +1555,7 @@ impl RozmowyPy {
             })?;
             lista_map_do_py(py, &lista)
         } else {
-            let lista = z_odczyt_py(py, slf, |k, baza| {
-                rdzen.wpisy(k, baza, wid, przed, po, lim, None)
-            })?;
+            let lista = z_odczyt_py(py, slf, |k, baza| rdzen.wpisy(k, baza, wid, przed, po, lim, None))?;
             lista_map_do_py(py, &lista)
         }
     }
@@ -1726,9 +1593,7 @@ impl RozmowyPy {
             }
             _ => None,
         };
-        let m = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.dodaj_przebieg(k, kursor, mapa)
-        })?;
+        let m = z_core(py, Some(slf.as_any()), |k| rdzen.dodaj_przebieg(k, kursor, mapa))?;
         Ok(mapa_do_py(py, &m)?.into_any())
     }
 
@@ -1748,10 +1613,7 @@ impl RozmowyPy {
         }
     }
 
-    fn przebieg_strumienia<'py>(
-        slf: &Bound<'py, Self>,
-        pid: &str,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn przebieg_strumienia<'py>(slf: &Bound<'py, Self>, pid: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let w = z_odczyt_py(py, slf, |_k, baza| rdzen.przebieg_strumienia(baza, pid))?;
@@ -1761,18 +1623,11 @@ impl RozmowyPy {
         }
     }
 
-    fn zapisz_zdarzenie(
-        slf: &Bound<'_, Self>,
-        pid: &str,
-        ts: &Bound<'_, PyAny>,
-        typ: &str,
-    ) -> PyResult<()> {
+    fn zapisz_zdarzenie(slf: &Bound<'_, Self>, pid: &str, ts: &Bound<'_, PyAny>, typ: &str) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let ts_f = float_py(py, ts)?;
-        z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zapisz_zdarzenie(k, pid, ts_f, typ)
-        })
+        z_core(py, Some(slf.as_any()), |k| rdzen.zapisz_zdarzenie(k, pid, ts_f, typ))
     }
 
     #[pyo3(signature = (pid, **pola))]
@@ -1789,9 +1644,7 @@ impl RozmowyPy {
                 mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
             }
         }
-        let w = z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zmien_przebieg(k, pid, mapa)
-        })?;
+        let w = z_core(py, Some(slf.as_any()), |k| rdzen.zmien_przebieg(k, pid, mapa))?;
         match w {
             Some(m) => Ok(Some(mapa_do_py(py, &m)?.into_any())),
             None => Ok(None),
@@ -1812,9 +1665,7 @@ impl RozmowyPy {
                 parametry.push(parametr_sql_z_py(&el?)?);
             }
         }
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_gdzie(baza, gdzie, &parametry)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_gdzie(baza, gdzie, &parametry))?;
         lista_map_do_py(py, &lista)
     }
 
@@ -1826,16 +1677,10 @@ impl RozmowyPy {
     }
 
     #[pyo3(signature = (wid, *, aktywne=false))]
-    fn przebiegi_watku<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        aktywne: bool,
-    ) -> PyResult<Bound<'py, PyList>> {
+    fn przebiegi_watku<'py>(slf: &Bound<'py, Self>, wid: &str, aktywne: bool) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_watku(baza, wid, aktywne)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_watku(baza, wid, aktywne))?;
         lista_map_do_py(py, &lista)
     }
 
@@ -1865,48 +1710,30 @@ impl RozmowyPy {
                 return lista_map_do_py(py, &lista);
             }
         }
-        let lista = z_odczyt_py(py, slf, |k, baza| {
-            rdzen.przebiegi_osi(k, baza, wid, wersja.as_ref())
-        })?;
+        let lista = z_odczyt_py(py, slf, |k, baza| rdzen.przebiegi_osi(k, baza, wid, wersja.as_ref()))?;
         lista_map_do_py(py, &lista)
     }
 
     #[pyo3(signature = (wid, *, limit=5))]
-    fn przebiegi_do_ponowienia<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        limit: i64,
-    ) -> PyResult<Bound<'py, PyList>> {
+    fn przebiegi_do_ponowienia<'py>(slf: &Bound<'py, Self>, wid: &str, limit: i64) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_do_ponowienia(baza, wid, limit)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_do_ponowienia(baza, wid, limit))?;
         lista_map_do_py(py, &lista)
     }
 
-    fn przebiegi_lancucha<'py>(
-        slf: &Bound<'py, Self>,
-        lancuch_id: &str,
-    ) -> PyResult<Bound<'py, PyList>> {
+    fn przebiegi_lancucha<'py>(slf: &Bound<'py, Self>, lancuch_id: &str) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_lancucha(baza, lancuch_id)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_lancucha(baza, lancuch_id))?;
         lista_map_do_py(py, &lista)
     }
 
-    fn przebiegi_z_podagentami<'py>(
-        slf: &Bound<'py, Self>,
-        od: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyList>> {
+    fn przebiegi_z_podagentami<'py>(slf: &Bound<'py, Self>, od: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let od_f = float_py(py, od)?;
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_z_podagentami(baza, od_f)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_z_podagentami(baza, od_f))?;
         lista_map_do_py(py, &lista)
     }
 
@@ -1918,9 +1745,7 @@ impl RozmowyPy {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let od_f = float_py(py, od)?;
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.przebiegi_watku_z_podagentami(baza, wid, od_f)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.przebiegi_watku_z_podagentami(baza, wid, od_f))?;
         lista_map_do_py(py, &lista)
     }
 
@@ -1947,20 +1772,10 @@ impl RozmowyPy {
     }
 
     #[staticmethod]
-    fn _zapisz_meta(
-        c: &Bound<'_, PyAny>,
-        klucz: &str,
-        wartosc: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
+    fn _zapisz_meta(c: &Bound<'_, PyAny>, klucz: &str, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = c.py();
         let wartosc_s = wartosc.str()?;
-        let parametry = PyTuple::new(
-            py,
-            [
-                PyString::new(py, klucz).into_any(),
-                wartosc_s.into_any(),
-            ],
-        )?;
+        let parametry = PyTuple::new(py, [PyString::new(py, klucz).into_any(), wartosc_s.into_any()])?;
         c.call_method1(
             "execute",
             (
@@ -1971,41 +1786,23 @@ impl RozmowyPy {
         Ok(())
     }
 
-    fn ustaw_meta(
-        slf: &Bound<'_, Self>,
-        klucz: &str,
-        wartosc: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
+    fn ustaw_meta(slf: &Bound<'_, Self>, klucz: &str, wartosc: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let wartosc_s = wartosc.str()?.to_string_lossy().into_owned();
-        z_core(py, Some(slf.as_any()), |k| {
-            rdzen.ustaw_meta(k, klucz, &wartosc_s)
-        })
+        z_core(py, Some(slf.as_any()), |k| rdzen.ustaw_meta(k, klucz, &wartosc_s))
     }
 
-    fn zapamietaj_koniec_watku(
-        slf: &Bound<'_, Self>,
-        wid: &str,
-        klucz: &str,
-    ) -> PyResult<()> {
+    fn zapamietaj_koniec_watku(slf: &Bound<'_, Self>, wid: &str, klucz: &str) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        z_core(py, Some(slf.as_any()), |k| {
-            rdzen.zapamietaj_koniec_watku(k, wid, klucz)
-        })
+        z_core(py, Some(slf.as_any()), |k| rdzen.zapamietaj_koniec_watku(k, wid, klucz))
     }
 
-    fn ten_sam_koniec_watku(
-        slf: &Bound<'_, Self>,
-        wid: &str,
-        slad: &str,
-    ) -> PyResult<bool> {
+    fn ten_sam_koniec_watku(slf: &Bound<'_, Self>, wid: &str, slad: &str) -> PyResult<bool> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.ten_sam_koniec_watku(baza, wid, slad)
-        })
+        z_odczyt_py(py, slf, |_k, baza| rdzen.ten_sam_koniec_watku(baza, wid, slad))
     }
 
     fn _przesun_kursor(
@@ -2021,17 +1818,10 @@ impl RozmowyPy {
         rdzen::przesun_kursor_baza(&baza, meta, klucz, numer_v).map_err(|e| e.0)
     }
 
-    fn pomin_budzenie(
-        slf: &Bound<'_, Self>,
-        meta: &str,
-        klucz: &str,
-        numer: i64,
-    ) -> PyResult<()> {
+    fn pomin_budzenie(slf: &Bound<'_, Self>, meta: &str, klucz: &str, numer: i64) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        z_core(py, Some(slf.as_any()), |k| {
-            rdzen.pomin_budzenie(k, meta, klucz, numer)
-        })
+        z_core(py, Some(slf.as_any()), |k| rdzen.pomin_budzenie(k, meta, klucz, numer))
     }
 
     fn usun_meta(slf: &Bound<'_, Self>, klucz: &str) -> PyResult<bool> {
@@ -2040,28 +1830,17 @@ impl RozmowyPy {
         z_core(py, Some(slf.as_any()), |k| rdzen.usun_meta(k, klucz))
     }
 
-    fn model_czlonka<'py>(
-        slf: &Bound<'py, Self>,
-        wid: &str,
-        agent: &str,
-    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    fn model_czlonka<'py>(slf: &Bound<'py, Self>, wid: &str, agent: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
-        let w = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.model_czlonka(baza, wid, agent)
-        })?;
+        let w = z_odczyt_py(py, slf, |_k, baza| rdzen.model_czlonka(baza, wid, agent))?;
         match w {
             Some(m) => Ok(Some(mapa_do_py(py, &m)?.into_any())),
             None => Ok(None),
         }
     }
 
-    fn ustaw_model_czlonka(
-        slf: &Bound<'_, Self>,
-        wid: &str,
-        agent: &str,
-        model: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
+    fn ustaw_model_czlonka(slf: &Bound<'_, Self>, wid: &str, agent: &str, model: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let model_map = if model.is_none() || !model.is_truthy()? {
@@ -2089,25 +1868,17 @@ impl RozmowyPy {
                 float_py(py, &z)? - 86400.0
             }
         };
-        let lista = z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.czeka_na_wlasciciela(baza, limit, od_f)
-        })?;
+        let lista = z_odczyt_py(py, slf, |_k, baza| rdzen.czeka_na_wlasciciela(baza, limit, od_f))?;
         lista_map_do_py(py, &lista)
     }
 
     #[pyo3(signature = (*, przed, ile))]
-    fn watki_z_odpowiedzia(
-        slf: &Bound<'_, Self>,
-        przed: &Bound<'_, PyAny>,
-        ile: &Bound<'_, PyAny>,
-    ) -> PyResult<i64> {
+    fn watki_z_odpowiedzia(slf: &Bound<'_, Self>, przed: &Bound<'_, PyAny>, ile: &Bound<'_, PyAny>) -> PyResult<i64> {
         let py = slf.py();
         let rdzen = slf.borrow().rdzen.clone();
         let przed_f = float_py(py, przed)?;
         let ile_v = int_py(py, ile)?;
-        z_odczyt_py(py, slf, |_k, baza| {
-            rdzen.watki_z_odpowiedzia(baza, przed_f, ile_v)
-        })
+        z_odczyt_py(py, slf, |_k, baza| rdzen.watki_z_odpowiedzia(baza, przed_f, ile_v))
     }
 
     fn sprzataj<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
@@ -2197,14 +1968,9 @@ fn tytul_z_tresci<'py>(
     let data = time
         .call_method1("strftime", ("%Y-%m-%d", time.call_method1("localtime", (chwila,))?))?
         .extract::<String>()?;
-    Ok(rdzen::tytul_z_tresci(
-        &tresc_s,
-        obrazy,
-        at_v,
-        maks,
-        teraz,
-        &mut |_| data.clone(),
-    ))
+    Ok(rdzen::tytul_z_tresci(&tresc_s, obrazy, at_v, maks, teraz, &mut |_| {
+        data.clone()
+    }))
 }
 
 /// `podglad_z`: złożone białe znaki i cięcie do `maks` znaków z „…”.
@@ -2227,11 +1993,7 @@ fn _json(v: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
 
 /// `_z_json(raw, domyslna)`: JSON z tekstu, inaczej domyślna wartość.
 #[pyfunction]
-fn _z_json<'py>(
-    py: Python<'py>,
-    raw: &Bound<'py, PyAny>,
-    domyslna: &Bound<'py, PyAny>,
-) -> PyResult<Py<PyAny>> {
+fn _z_json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>, domyslna: &Bound<'py, PyAny>) -> PyResult<Py<PyAny>> {
     let domyslna_py = || domyslny_obiekt(py, domyslna);
     if raw.is_none() {
         return Ok(domyslna_py()?.unbind());
@@ -2262,11 +2024,7 @@ fn _z_json<'py>(
 
 /// `_wiersz(tabela, row)`: wiersz jako słownik z dekodowaniem JSON i bool.
 #[pyfunction]
-fn _wiersz<'py>(
-    py: Python<'py>,
-    tabela: &str,
-    row: Option<&Bound<'py, PyAny>>,
-) -> PyResult<Option<Py<PyAny>>> {
+fn _wiersz<'py>(py: Python<'py>, tabela: &str, row: Option<&Bound<'py, PyAny>>) -> PyResult<Option<Py<PyAny>>> {
     let Some(row) = row else {
         return Ok(None);
     };
@@ -2280,11 +2038,7 @@ fn _wiersz<'py>(
 
 /// `_do_bazy(tabela, pola)`: koduje pola JSON i bool do zapisu.
 #[pyfunction]
-fn _do_bazy<'py>(
-    py: Python<'py>,
-    tabela: &str,
-    pola: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn _do_bazy<'py>(py: Python<'py>, tabela: &str, pola: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let mut mapa = Map::new();
     let pary = pola.call_method0("items")?;
     for para in pary.try_iter()? {
@@ -2307,10 +2061,7 @@ fn _like(q: &Bound<'_, PyAny>) -> PyResult<String> {
 /// `_tryb_0600(sciezka)`: chmod 0600 (na Windows ACL) przez `przenosne.tryb_pliku`.
 #[pyfunction]
 fn _tryb_0600(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<()> {
-    let p = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((sciezka,))?;
+    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
     let modul = modul_sasiada(py, "przenosne")?;
     modul.call_method1("tryb_pliku", (p, 0o600))?;
     Ok(())
@@ -2319,10 +2070,7 @@ fn _tryb_0600(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<()> {
 /// `_plik_0600(sciezka)`: pusty plik 0600 przed otwarciem sqlite; istniejący zostaje.
 #[pyfunction]
 fn _plik_0600(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<()> {
-    let p = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((sciezka,))?;
+    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
     let pathbuf = sciezka_z(&p)?;
     z_core(py, None, |k| rdzen::plik_0600(&pathbuf, k))
 }
@@ -2345,34 +2093,19 @@ fn kursor_tekst(kursor: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
     let py = kursor.py();
     let (ts, id_, strefa) = kursor_z_py(py, kursor)?;
     let przedrostek = if strefa != 0 { "p:" } else { "" };
-    Ok(Some(format!(
-        "{przedrostek}{}:{}",
-        rdzen::repr_float(ts),
-        id_
-    )))
+    Ok(Some(format!("{przedrostek}{}:{}", rdzen::repr_float(ts), id_)))
 }
 
 /// `agenci_z_fleet_json(sciezka)`: {profil: nazwa wyświetlana} z fleet.json.
 #[pyfunction]
-fn agenci_z_fleet_json<'py>(
-    py: Python<'py>,
-    sciezka: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    let p = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((sciezka,))?;
+fn agenci_z_fleet_json<'py>(py: Python<'py>, sciezka: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let p = py.import("pathlib")?.getattr("Path")?.call1((sciezka,))?;
     let pathbuf = sciezka_z(&p)?;
-    let mapa = rdzen::agenci_z_fleet_json_path(&pathbuf)
-        .map_err(|b| BladWywolania::from(b).0)?;
+    let mapa = rdzen::agenci_z_fleet_json_path(&pathbuf).map_err(|b| BladWywolania::from(b).0)?;
     Ok(mapa_do_py(py, &mapa)?.into_any())
 }
 
-fn sesja_w_profilu_rdzen(
-    py: Python<'_>,
-    sciezka: &Path,
-    sesja_id: &str,
-) -> PyResult<Option<rdzen::SesjaWProfilu>> {
+fn sesja_w_profilu_rdzen(py: Python<'_>, sciezka: &Path, sesja_id: &str) -> PyResult<Option<rdzen::SesjaWProfilu>> {
     let p = sciezka_py(py, sciezka)?;
     if !p.call_method0("is_file")?.is_truthy()? {
         return Ok(None);
@@ -2397,10 +2130,7 @@ fn _sesja_w_profilu<'py>(
     state_db: &Bound<'py, PyAny>,
     sesja_id: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let p = py
-        .import("pathlib")?
-        .getattr("Path")?
-        .call1((state_db,))?;
+    let p = py.import("pathlib")?.getattr("Path")?.call1((state_db,))?;
     let pathbuf = sciezka_z(&p)?;
     match sesja_w_profilu_rdzen(py, &pathbuf, sesja_id)? {
         Some(s) => {
@@ -2437,9 +2167,7 @@ fn migruj_hq_sessions<'py>(
     let path_cls = py.import("pathlib")?.getattr("Path")?;
     let plik_obj = path_cls.call1((plik.bind(py),))?;
     let plik_path = sciezka_z(&plik_obj)?;
-    let root_obj = path_cls
-        .call1((profile_root.bind(py),))?
-        .call_method0("resolve")?;
+    let root_obj = path_cls.call1((profile_root.bind(py),))?.call_method0("resolve")?;
     let root_path = sciezka_z(&root_obj)?;
     let agenci_map: HashMap<String, String> = match agenci {
         Some(a) if !a.is_none() => {
@@ -2461,8 +2189,7 @@ fn migruj_hq_sessions<'py>(
                 }
                 _ => plik_wtyczki(py)?.with_file_name("fleet.json"),
             };
-            let mapa = rdzen::agenci_z_fleet_json_path(&fleet_path)
-                .map_err(|b| BladWywolania::from(b).0)?;
+            let mapa = rdzen::agenci_z_fleet_json_path(&fleet_path).map_err(|b| BladWywolania::from(b).0)?;
             let mut out = HashMap::new();
             for (k, v) in mapa {
                 let tekst = match v {
@@ -2489,9 +2216,7 @@ fn migruj_hq_sessions<'py>(
     let mut zaloguj_cb = |agent: &str| -> Result<bool, BladWywolania> {
         let modul = py.import("jarvo.jarvo_rdzen.hq_rozmowy")?;
         let zbior = modul.getattr("_ZALOGOWANI")?;
-        let jest = zbior
-            .call_method1("__contains__", (agent,))?
-            .is_truthy()?;
+        let jest = zbior.call_method1("__contains__", (agent,))?.is_truthy()?;
         if jest {
             Ok(false)
         } else {
@@ -2618,14 +2343,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         bool_pola.set_item(tabela, tuple)?;
     }
     m.add("BOOL_POLA", bool_pola)?;
-    m.add(
-        "POLA_PRZEBIEGU",
-        PyFrozenSet::new(py, rdzen::POLA_PRZEBIEGU)?,
-    )?;
-    m.add(
-        "POLA_WATKU_ZMIANA",
-        PyFrozenSet::new(py, rdzen::POLA_WATKU_ZMIANA)?,
-    )?;
+    m.add("POLA_PRZEBIEGU", PyFrozenSet::new(py, rdzen::POLA_PRZEBIEGU)?)?;
+    m.add("POLA_WATKU_ZMIANA", PyFrozenSet::new(py, rdzen::POLA_WATKU_ZMIANA)?)?;
     m.add(
         "PROFIL_RE",
         py.import("re")?.call_method1("compile", (rdzen::WZOR_PROFILU,))?,
