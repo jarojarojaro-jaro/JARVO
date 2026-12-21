@@ -86,9 +86,7 @@ impl Widok {
         mapa.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
         mapa.insert(
             "stan".to_owned(),
-            self.stan
-                .as_ref()
-                .map_or(Value::Null, |s| Value::String(s.clone())),
+            self.stan.as_ref().map_or(Value::Null, |s| Value::String(s.clone())),
         );
         mapa.insert("faza".to_owned(), Value::String(self.faza.clone()));
         mapa.insert("narzedzie".to_owned(), Value::String(self.narzedzie.clone()));
@@ -1544,7 +1542,7 @@ impl Czujnik {
             let mut k = zablokuj(k);
             k.tik(teraz)
         };
-        let lista = match self.katalogi.get(klucz) {
+        let lista: Vec<Value> = match self.katalogi.get(klucz) {
             Some(k) => zablokuj(k).lista.iter().map(Widok::json).collect(),
             None => Vec::new(),
         };
@@ -1735,10 +1733,7 @@ mod testy {
         assert_eq!(widok["nazwa"].as_str(), Some("P"));
         assert!((widok["od"].as_f64().unwrap() - (t - 30.0)).abs() < 1e-3);
         assert_eq!(widok["model"].as_str(), Some("openai/gpt-6"));
-        p.linia(
-            br#"{"type":"custom_message","customType":"irc"}"#,
-            t,
-        );
+        p.linia(br#"{"type":"custom_message","customType":"irc"}"#, t);
         p.linia(
             br#"{"type":"custom","customType":"session_exit","recordedAt":"2026-11-28T21:06:39.000Z"}"#,
             t,
@@ -1811,9 +1806,7 @@ mod testy {
             Ok(self
                 .wpisy
                 .iter()
-                .map(|w| AtrapaWpis {
-                    klucz: w.klucz.clone(),
-                })
+                .map(|w| AtrapaWpis { klucz: w.klucz.clone() })
                 .collect())
         }
 
@@ -1899,18 +1892,12 @@ mod testy {
         assert!(cz.tik(t + 0.1, &mut ot).unwrap().is_empty());
         ot.blad_nadaj = Some("RuntimeError".to_owned());
         let mut f = OpenOptions::new().append(true).open(&p).unwrap();
-        f.write_all(
-            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n",
-        )
-        .unwrap();
+        f.write_all(b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n")
+            .unwrap();
         let wynik = cz.tik(t + 0.2, &mut ot);
         assert!(wynik.is_ok());
         assert!(wynik.unwrap().is_empty());
-        assert!(
-            ot.logi
-                .iter()
-                .any(|l| l == "jarvo-hq: podagenci omp: RuntimeError")
-        );
+        assert!(ot.logi.iter().any(|l| l == "jarvo-hq: podagenci omp: RuntimeError"));
         cz.zamknij();
     }
 }
