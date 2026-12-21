@@ -1219,6 +1219,7 @@ pub struct Slad {
 }
 
 /// Indeks `wpisy_id` z `zrodla` i `_czlonek`.
+#[derive(Debug)]
 pub struct WpisyId<'a> {
     pub lista: &'a [Dane],
     pub mapa: HashMap<String, usize>,
@@ -1242,6 +1243,7 @@ impl<'a> WpisyId<'a> {
 }
 
 /// Parametry wywołania `_czlonek`.
+#[derive(Debug)]
 pub struct CzlonekWejscie<'a> {
     pub agent: &'a str,
     pub rola: &'a str,
@@ -3968,8 +3970,7 @@ pub fn krok_hermesa(linia: &[Dane], wywolanie: &str) -> Result<Option<Dane>, Bla
                         out_ref.ustaw("czas_ms", Dane::Int(ms));
                     }
                     out_ref.usun("_ts");
-                    drop(out_ref);
-                    return Ok(out);
+                    return Ok(out.take());
                 }
                 continue;
             }
@@ -4134,30 +4135,41 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Dane, wiecej: bool) -> Resul
 mod testy {
     use super::*;
 
+    type FUtajnij = Box<dyn FnMut(&str) -> String>;
+    type FPoufny = Box<dyn FnMut(&str) -> bool>;
+    type FEtykieta = Box<dyn FnMut(&str, &Dane) -> Dane>;
+    type FToolLabel = Box<dyn FnMut(&str) -> Dane>;
+    type FParsuj = Box<dyn FnMut(&str) -> Option<Dane>>;
+    type FDopisek = Box<dyn FnMut(&str, &str) -> bool>;
+    type FArgumenty = Box<dyn FnMut(&str, &Dane) -> Option<Dane>>;
+    type FLinia = Box<dyn FnMut(&str, &[String]) -> Result<Linia, BladCzytnika<Blad>>>;
+    type FOmpOs = Box<dyn FnMut(Option<&Dane>) -> Dane>;
+    type FPlik = Box<dyn FnMut(&str) -> Option<Dane>>;
+
     struct TestKontekst {
         sciezki: Vec<String>,
-        utajnij_fn: Option<Box<dyn FnMut(&str) -> String>>,
-        poufny_fn: Option<Box<dyn FnMut(&str) -> bool>>,
-        etykieta_fn: Option<Box<dyn FnMut(&str, &Dane) -> Dane>>,
-        parsuj_fn: Option<Box<dyn FnMut(&str) -> Option<Dane>>>,
-        rutyna_fn: Option<Box<dyn FnMut(&str) -> Option<Dane>>>,
-        dopisek_fn: Option<Box<dyn FnMut(&str, &str) -> bool>>,
-        tekst_steera_fn: Option<Box<dyn FnMut(&str) -> String>>,
-        argumenty_fn: Option<Box<dyn FnMut(&str, &Dane) -> Option<Dane>>>,
-        tool_label_fn: Option<Box<dyn FnMut(&str) -> Dane>>,
-        blad_tury_fn: Option<Box<dyn FnMut(&str) -> Option<Dane>>>,
+        utajnij_fn: Option<FUtajnij>,
+        poufny_fn: Option<FPoufny>,
+        etykieta_fn: Option<FEtykieta>,
+        parsuj_fn: Option<FParsuj>,
+        rutyna_fn: Option<FParsuj>,
+        dopisek_fn: Option<FDopisek>,
+        tekst_steera_fn: Option<FUtajnij>,
+        argumenty_fn: Option<FArgumenty>,
+        tool_label_fn: Option<FToolLabel>,
+        blad_tury_fn: Option<FParsuj>,
         watek: Option<Dane>,
         wpisy: Vec<Dane>,
         przebiegi: Vec<Dane>,
         rozmowca: Option<Dane>,
         czlonkowie: Vec<Dane>,
         sesje: HashMap<(String, String), Vec<Dane>>,
-        linia_fn: Option<Box<dyn FnMut(&str, &[String]) -> Result<Linia, BladCzytnika<Blad>>>>,
-        omp_os_fn: Option<Box<dyn FnMut(Option<&Dane>) -> Dane>>,
+        linia_fn: Option<FLinia>,
+        omp_os_fn: Option<FOmpOs>,
         linie_niezmienne: bool,
         wiersze_niezmienne: bool,
         id_obiekty: [u64; 3],
-        pliki_fn: Option<Box<dyn FnMut(&str) -> Option<Dane>>>,
+        pliki_fn: Option<FPlik>,
         przerwania: usize,
     }
 
@@ -4355,14 +4367,6 @@ mod testy {
         ];
         pary.extend(reszta);
         slownik(pary)
-    }
-
-    fn sesja(sesja_id: &str, stan: &str, wiersze: Vec<Dane>) -> Dane {
-        slownik(vec![
-            ("sesja_id", Dane::Str(sesja_id.to_owned())),
-            ("stan", Dane::Str(stan.to_owned())),
-            ("wiersze", Dane::Lista(wiersze)),
-        ])
     }
 
     fn wpis(i: i64, rodzaj: &str, tekst: &str, ts: f64, reszta: Vec<(&str, Dane)>) -> Dane {
@@ -4844,8 +4848,10 @@ mod testy {
         assert_eq!(tekst_pola(&zr2.bledy[0], "blad"), "RuntimeError");
         let web = zr2.zrodla.iter().find(|(k, _)| k == "web:rozmowa").unwrap().1.clone();
         let rodzaje: Vec<String> = web.iter().map(|p| tekst_pola(p, "rodzaj")).collect();
-        assert_eq!(rodzaje, vec!["wlasciciel", "kroki", "agent"]);
-        let grupa = &web[1];
+        assert_eq!(rodzaje, vec!["kroki", "agent"]);
+        let w_poz = &zr2.zrodla[0].1;
+        assert_eq!(tekst_pola(&w_poz[0], "rodzaj"), "wlasciciel");
+        let grupa = &web[0];
         let krok = match grupa.pobierz("kroki") {
             Some(Dane::Lista(v)) => &v[0],
             inne => panic!("brak kroków: {inne:?}"),
@@ -4853,7 +4859,7 @@ mod testy {
         assert_eq!(tekst_pola(krok, "narzedzie"), "terminal");
         assert_eq!(tekst_pola(krok, "blad"), "False");
         assert_eq!(tekst_pola(krok, "_wynik"), "x.txt");
-        assert_eq!(tekst_pola(&web[2], "tekst"), "Gotowe.");
+        assert_eq!(tekst_pola(&web[1], "tekst"), "Gotowe.");
     }
 
     #[test]
