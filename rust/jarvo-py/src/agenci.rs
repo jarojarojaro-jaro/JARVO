@@ -5,12 +5,13 @@ use std::path::Path;
 
 use jarvo_rdzen::agenci as rdzen;
 use jarvo_rdzen::sciezki::Uklad;
-use pyo3::exceptions::{PyException, PyOSError};
+use pyo3::exceptions::{PyException, PyOSError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyAny, PyDict, PyList, PySet};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Agenci właściciela: `jarvo agent nowy|lista|wdroz`, wpisy fleet.yaml, SOUL.md, stan \
                         wdrożenia i pętla czekania z przerywanym zamkiem; logika w jarvo-rdzen \
@@ -21,20 +22,28 @@ type O = Py<PyAny>;
 type W = rdzen::BladWywolania<BladWywolania>;
 type I = rdzen::BladInstrukcji<BladWywolania>;
 
-pyo3::create_exception!(
-    jarvo.jarvo_rdzen.agenci,
-    BladAgenta,
-    pyo3::exceptions::PyValueError,
-    "Zły wpis nowego agenta (pl, en, kod)."
+const ZRODLO_BLAD_AGENTA: &str = concat!(
+    "class BladAgenta(ValueError):\n",
+    "    \"\"\"Zły wpis nowego agenta: komunikat po polsku (`pl`) i angielsku (`en`) dla panelu i terminala.\"\"\"\n",
+    "\n",
+    "    def __init__(self, pl, en, kod='zle_dane'):\n",
+    "        super().__init__(pl)\n",
+    "        self.pl, self.en, self.kod = pl, en, kod\n",
 );
 
+static BLAD_AGENTA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+
 fn blad_agenta_py(py: Python<'_>, b: &rdzen::BladAgenta) -> PyErr {
-    let e = BladAgenta::new_err(b.pl.clone());
-    let w = e.value(py);
-    for (k, v) in [("pl", &b.pl), ("en", &b.en), ("kod", &b.kod)] {
-        let _ = w.setattr(k, v);
+    let Some(klasa) = BLAD_AGENTA.get(py) else {
+        return PyValueError::new_err(b.pl.clone());
+    };
+    match klasa
+        .bind(py)
+        .call1((b.pl.as_str(), b.en.as_str(), b.kod.as_str()))
+    {
+        Ok(instancja) => PyErr::from_value(instancja),
+        Err(e) => e,
     }
-    e
 }
 
 fn blad_nowego_py(py: Python<'_>, b: rdzen::BladNowego<BladWywolania>) -> PyErr {
@@ -143,7 +152,7 @@ fn wywolaj_wdroz(py: Python<'_>, u: &Uklad, z: WdrozPy) -> Result<i32, BladWywol
                 .call((z.u_py.clone_ref(py), z.ot_py.clone_ref(py)), Some(&kw))?;
             let agenci = napisy_py(&w.get_item("agenci")?)?;
             let zr = w.call_method1("get", ("zrestartowane",))?;
-            let zrestartowane = if zr.is_none() { Vec::new() } else { napisy_py(&zr)? };
+            let zrestartowane = if zr.is_truthy()? { napisy_py(&zr)? } else { Vec::new() };
             Ok(rdzen::WynikWdrozenia { agenci, zrestartowane })
         })();
         w.map_err(|e| podziel_flote(py, e))
@@ -237,21 +246,6 @@ fn stan<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<P<'py>> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (u, **pola))]
-fn zapisz_stan<'py>(py: Python<'py>, u: &P<'py>, pola: Option<&Bound<'py, PyDict>>) -> PyResult<P<'py>> {
-    let u = uklad_z(u)?;
-    let mut pary: Vec<(String, serde_json::Value)> = Vec::new();
-    if let Some(pola) = pola {
-        for (k, v) in pola.iter() {
-            pary.push((k.str()?.to_string_lossy().into_owned(), wartosc_py(&v)?));
-        }
-    }
-    let refs: Vec<(&str, serde_json::Value)> = pary.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-    let teraz = py.import("time")?.getattr("time")?.call0()?.extract::<f64>()?;
-    z_json(py, &py_wynik(py, rdzen::zapisz_stan(&u, &refs, teraz))?)
-}
-
-#[pyfunction]
 fn zlec_wdrozenie<'py>(py: Python<'py>, u: &P<'py>) -> PyResult<P<'py>> {
     z_json(py, &py_wynik(py, rdzen::zlec_wdrozenie(&uklad_z(u)?))?)
 }
@@ -304,8 +298,8 @@ fn uruchom_w_tle(py: Python<'_>, u: &P<'_>, ot: &P<'_>) -> PyResult<Option<i32>>
     let mut uruchom = |_: &Uklad, log: &Path| -> Result<Option<i32>, rdzen::BladTla<BladWywolania>> {
         uruchom_py(py, &u_py, &ot_py, log).map_err(|e| {
             let w = wywolanie(py, e);
-            if let Some(o) = w.oserror.clone() {
-                rdzen::BladTla::OsError(o)
+            if w.oserror.is_some() {
+                rdzen::BladTla::OsError(w.tekst)
             } else {
                 rdzen::BladTla::Inne(w.blad)
             }
@@ -417,11 +411,14 @@ fn dodaj_polecenia(py: Python<'_>, sub: &P<'_>) -> PyResult<()> {
 
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    let builtins = py.import("builtins")?;
+    builtins.getattr("exec")?.call1((ZRODLO_BLAD_AGENTA, m.dict()))?;
+    let klasa = m.getattr("BladAgenta")?;
+    let _ = BLAD_AGENTA.set(py, klasa.unbind());
     let p = Path::new("state");
-    m.add("BladAgenta", py.get_type::<BladAgenta>())?;
     m.add("PROSBA", sciezka_py(py, &p.join("agenci-request"))?)?;
     m.add("STAN", sciezka_py(py, &p.join("agenci-wdrozenie.json"))?)?;
-    let fs = py.import("builtins")?.getattr("frozenset")?;
+    let fs = builtins.getattr("frozenset")?;
     m.add("ZAREZERWOWANE", fs.call1((PyList::new(py, rdzen::ZAREZERWOWANE)?,))?)?;
     macro_rules! stal {
         ($($n:literal => $v:expr),* $(,)?) => { $(m.add($n, $v)?;)* };
