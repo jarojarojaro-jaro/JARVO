@@ -17,7 +17,10 @@ use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::chrome;
-use crate::manifest::{self, prawdziwa, tekst_pythona, typ_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json, wartosc_cyfry};
+use crate::fundament::sciezka::tekst_sciezki;
+use crate::fundament::tekst::linie as linie_pythona;
+use crate::manifest;
 use crate::sciezki::{self, MACOS, Uklad, WINDOWS};
 use crate::srodowisko;
 use crate::system;
@@ -681,7 +684,6 @@ pub trait Zaplecze {
         reszta: &[String],
         ot: &dyn OtoczenieCli,
     ) -> Result<WynikFunkcji, Blad>;
-    fn json_dumps_pretty(&self, v: &Value) -> Result<String, Blad>;
     fn ignoruj_sigint(&self) -> Result<(), Blad>;
     fn przywroc_sigint(&self) -> Result<(), Blad>;
     fn popen_wait(&self, argv: &[String], env: &Value) -> Result<i32, Blad>;
@@ -709,10 +711,6 @@ pub trait Zaplecze {
     fn bin_floty_na_zywo(&self) -> Result<Vec<String>, Blad>;
     fn zgody_cli_sprawdzenie(&self, u: &Uklad) -> Result<Value, Blad>;
     fn zgody_cli_sprawdzenie_ladowania(&self, u: &Uklad) -> Result<Value, Blad>;
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
 }
 
 fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
@@ -862,27 +860,6 @@ fn katalog_istnieje(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-fn wykonywalny(p: &Path) -> bool {
-    let Ok(meta) = fs::metadata(p) else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    if WINDOWS {
-        return true;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
 fn pierwsze(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -947,51 +924,6 @@ fn stem_py(p: &Path) -> String {
     nazwa
 }
 
-fn splitlines_py(s: &str) -> Vec<String> {
-    let mut wynik = Vec::new();
-    let bajty = s.as_bytes();
-    let mut start = 0usize;
-    let mut i = 0usize;
-    while i < bajty.len() {
-        let (dlugosc, lam) = if bajty[i] == b'\r' {
-            if i + 1 < bajty.len() && bajty[i + 1] == b'\n' {
-                (2, true)
-            } else {
-                (1, true)
-            }
-        } else if bajty[i] == b'\n' {
-            (1, true)
-        } else {
-            (0, false)
-        };
-        if lam {
-            wynik.push(s[start..i].to_owned());
-            i += dlugosc;
-            start = i;
-            continue;
-        }
-        if bajty[i] < 0x80 {
-            i += 1;
-            continue;
-        }
-        let c = s[i..].chars().next().expect("znak UTF-8");
-        if matches!(
-            c,
-            '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-        ) {
-            wynik.push(s[start..i].to_owned());
-            i += c.len_utf8();
-            start = i;
-        } else {
-            i += c.len_utf8();
-        }
-    }
-    if start < s.len() {
-        wynik.push(s[start..].to_owned());
-    }
-    wynik
-}
-
 fn wstaw_log(wynik: &mut Vec<(String, PathBuf)>, klucz: String, sciezka: PathBuf) {
     if let Some((_, p)) = wynik.iter_mut().find(|(k, _)| *k == klucz) {
         *p = sciezka;
@@ -1051,10 +983,10 @@ pub fn ogon(p: &Path, n: i64) -> Result<Vec<String>, Blad> {
         pozycja = start;
     }
     let tekst = String::from_utf8_lossy(&dane);
-    let linie = splitlines_py(&tekst);
+    let linie = linie_pythona(&tekst);
     let n = n as usize;
     let start = linie.len().saturating_sub(n);
-    Ok(linie[start..].to_vec())
+    Ok(linie[start..].iter().map(|wiersz| (*wiersz).to_owned()).collect())
 }
 
 /// Wynik doctora: słownik z polami nazwa, stan, opis, rada.
@@ -1541,7 +1473,7 @@ pub fn porty(u: &Uklad, env: &Value, z: &dyn Zaplecze) -> Result<Vec<(String, i6
 /// `stan_nakladki`: nakładka prywatna ostatniego buildu floty.
 pub fn stan_nakladki(u: &Uklad) -> Option<Value> {
     let plik = system::pathlib(u.build.join("BUILD.json").as_os_str());
-    let dane = srodowisko::wczytaj_json(&plik);
+    let dane = wczytaj_json(&plik);
     let mapa = dane.as_object()?;
     let n = mapa.get("nakladka")?;
     let n_mapa = n.as_object()?;
@@ -1923,7 +1855,7 @@ pub fn zbierz_status(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Resu
 pub fn polecenie_status(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     let raport = zbierz_status(u, ot, z)?;
     let tekst = if a.json() {
-        z.json_dumps_pretty(&raport)?
+        dumps(&raport, false, false, Some(2))
     } else {
         opis_statusu(&raport, z)?
     };
@@ -2031,8 +1963,8 @@ pub fn sledz_logi(
             let kompletne = &dane[..koniec];
             pozycje[indeks] += kompletne.len() as u64;
             let tekst = String::from_utf8_lossy(kompletne);
-            for wiersz in splitlines_py(&tekst) {
-                let linia = if prefiks { format!("[{nazwa}] {wiersz}") } else { wiersz };
+            for wiersz in linie_pythona(&tekst) {
+                let linia = if prefiks { format!("[{nazwa}] {wiersz}") } else { wiersz.to_owned() };
                 z.wypisz_flush(&linia)?;
             }
         }
@@ -2101,11 +2033,6 @@ pub fn polecenie_autostart(
     }
 }
 
-/// `_fts5_ok`: test FTS5 z remove_diacritics.
-pub fn fts5_ok(z: &dyn Zaplecze) -> Result<bool, Blad> {
-    z.fts5_ok()
-}
-
 /// `_bin`: program narzędzia z narzedzia.json sprawdzany wprost w katalogach `bin` albo wersji.
 pub fn bin(narz: &Value, nazwa: &str, program: &str) -> Result<Option<PathBuf>, Blad> {
     let mapa = jako_mapa(narz, "get")?;
@@ -2139,7 +2066,7 @@ pub fn bin(narz: &Value, nazwa: &str, program: &str) -> Result<Option<PathBuf>, 
         let katalog_path = system::pathlib(OsStr::new(&katalog_s));
         for n in &nazwy {
             let p = system::pathlib(katalog_path.join(n).as_os_str());
-            if plik_istnieje(&p) && (WINDOWS || wykonywalny(&p)) {
+            if system::ktory_bez_biezacego(p.as_os_str(), None).is_some() {
                 return Ok(Some(p));
             }
         }
@@ -2147,14 +2074,49 @@ pub fn bin(narz: &Value, nazwa: &str, program: &str) -> Result<Option<PathBuf>, 
     Ok(None)
 }
 
-fn temp_plik_doctora(root: &Path) -> io::Result<PathBuf> {
+/// Plik próby doctora tylko dla właściciela; usuwany przy zakończeniu życia (także przy błędzie).
+struct TempPlik(PathBuf);
+
+impl Drop for TempPlik {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn temp_plik_doctora(root: &Path) -> io::Result<TempPlik> {
     static LICZNIK: AtomicU64 = AtomicU64::new(0);
-    let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
-    let nazwa = format!(".doctor-{}-{numer}", std::process::id());
-    let p = root.join(nazwa);
-    let plik = OpenOptions::new().write(true).create_new(true).open(&p)?;
-    drop(plik);
-    Ok(p)
+    for _ in 0..100 {
+        let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
+        let czas = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let nazwa = format!(".doctor-{}-{numer}-{czas:x}", std::process::id());
+        let p = root.join(nazwa);
+        let mut opcje = OpenOptions::new();
+        opcje.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opcje.mode(0o600);
+        }
+        match opcje.open(&p) {
+            Ok(plik) => {
+                drop(plik);
+                #[cfg(windows)]
+                if let Err(e) = system::windows::chron(&p, false) {
+                    let _ = fs::remove_file(&p);
+                    return Err(e);
+                }
+                return Ok(TempPlik(p));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "nie udało się utworzyć pliku próby",
+    ))
 }
 
 /// `sprawdz_korzen`: czy korzeń istnieje, zapisuje się i nie leży w synchronizowanym folderze.
@@ -2169,9 +2131,7 @@ pub fn sprawdz_korzen(u: &Uklad) -> Value {
         );
     }
     match temp_plik_doctora(&u.root) {
-        Ok(p) => {
-            let _ = fs::remove_file(p);
-        }
+        Ok(_plik) => {}
         Err(e) => {
             return wynik(
                 "korzeń",
@@ -2242,10 +2202,14 @@ fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
     }
     let mut wynik = [0i64; 3];
     for (i, czesc) in czesci.iter().enumerate() {
-        if czesc.is_empty() || !czesc.bytes().all(|b| b.is_ascii_digit()) {
+        if czesc.is_empty() {
             return None;
         }
-        wynik[i] = czesc.parse().ok()?;
+        let mut liczba = 0i64;
+        for z in czesc.chars() {
+            liczba = liczba.checked_mul(10)?.checked_add(i64::from(wartosc_cyfry(z)?))?;
+        }
+        wynik[i] = liczba;
     }
     Some(wynik)
 }
@@ -3032,7 +2996,7 @@ pub fn opis_diagnozy(d: &Value) -> Result<String, Blad> {
 pub fn polecenie_doctor(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     let d = zbierz_diagnoze(u, ot, z)?;
     let tekst = if a.json() {
-        z.json_dumps_pretty(&d)?
+        dumps(&d, false, false, Some(2))
     } else {
         opis_diagnozy(&d)?
     };
@@ -3234,7 +3198,6 @@ mod testy {
         uruchom_reszta: RefCell<Option<Vec<String>>>,
         ustawienia: RefCell<Vec<(String, String)>>,
         uruchom_argv: RefCell<Option<Uruchomienie>>,
-        json_dumps: RefCell<Option<String>>,
         brak_konsoli: Cell<bool>,
         log_zalozony: RefCell<Option<(PathBuf, Vec<String>)>>,
         getcwd: RefCell<String>,
@@ -3328,7 +3291,6 @@ mod testy {
                 uruchom_reszta: RefCell::new(None),
                 ustawienia: RefCell::new(Vec::new()),
                 uruchom_argv: RefCell::new(None),
-                json_dumps: RefCell::new(None),
                 brak_konsoli: Cell::new(false),
                 log_zalozony: RefCell::new(None),
                 getcwd: RefCell::new("/cwd".to_owned()),
@@ -3684,12 +3646,6 @@ mod testy {
         ) -> Result<WynikFunkcji, Blad> {
             *self.uruchom_reszta.borrow_mut() = Some(reszta.to_vec());
             Ok(self.uruchom_funkcje.borrow_mut().take().unwrap_or(WynikFunkcji::Kod(0)))
-        }
-        fn json_dumps_pretty(&self, v: &Value) -> Result<String, Blad> {
-            if let Some(s) = &*self.json_dumps.borrow() {
-                return Ok(s.clone());
-            }
-            serde_json::to_string_pretty(v).map_err(|e| Blad::komunikat(Rodzaj::Nieosiagalne, e.to_string()))
         }
         fn ignoruj_sigint(&self) -> Result<(), Blad> {
             self.sigint_ignorowany.set(true);
@@ -4666,12 +4622,16 @@ mod testy {
             json: true,
             ..Default::default()
         };
-        *m.json_dumps.borrow_mut() = Some("{\"x\": 1}".to_owned());
         *m.stan_serwisu.borrow_mut() = (None, "brak".to_owned());
         assert_eq!(polecenie_status(&u, &a, &m, &m).unwrap(), 1);
-        assert_eq!(m.out_tekst(), "{\"x\": 1}");
+        let raport: Value = serde_json::from_str(&m.out_tekst()).unwrap();
+        assert_eq!(raport["root"], json!(tekst_sciezki(&u.root)));
+        assert_eq!(raport["serwis"]["dziala"], json!(false));
+        m.out.borrow_mut().clear();
         *m.stan_serwisu.borrow_mut() = (Some(json!({})), String::new());
         assert_eq!(polecenie_status(&u, &a, &m, &m).unwrap(), 0);
+        let raport: Value = serde_json::from_str(&m.out_tekst()).unwrap();
+        assert_eq!(raport["serwis"]["dziala"], json!(true));
     }
 
     #[test]
@@ -4796,15 +4756,6 @@ mod testy {
     }
 
     #[test]
-    fn test_fts5_ok() {
-        let m = Mock::nowy();
-        m.fts5.set(true);
-        assert!(fts5_ok(&m).unwrap());
-        m.fts5.set(false);
-        assert!(!fts5_ok(&m).unwrap());
-    }
-
-    #[test]
     fn test_bin() {
         let t = Katalog::nowy();
         let dir = t.sciezka().join("narzedzia");
@@ -4821,6 +4772,15 @@ mod testy {
         }
         let narz = json!({"uv": {"bin": [dir.to_string_lossy()]}});
         assert_eq!(bin(&narz, "uv", "uv").unwrap(), Some(plik.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let bez_prawa = dir.join("uv-bez-prawa");
+            fs::write(&bez_prawa, b"x").unwrap();
+            fs::set_permissions(&bez_prawa, fs::Permissions::from_mode(0o644)).unwrap();
+            let narz_bez = json!({"uv": {"bin": [dir.to_string_lossy()]}});
+            assert_eq!(bin(&narz_bez, "uv", "uv-bez-prawa").unwrap(), None);
+        }
         assert_eq!(bin(&json!({}), "uv", "uv").unwrap(), None);
         let wzgledny = json!({"uv": {"bin": ["."], "katalog": "."}});
         assert_eq!(bin(&wzgledny, "uv", "uv").unwrap(), None);
@@ -4853,6 +4813,16 @@ mod testy {
         let w = sprawdz_korzen(&u);
         assert_eq!(w["stan"], json!("ok"));
         assert!(w["opis"].as_str().unwrap().contains("zapis działa"));
+        assert_eq!(fs::read_dir(&u.root).unwrap().count(), 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let plik = temp_plik_doctora(&u.root).unwrap();
+            assert_eq!(fs::metadata(&plik.0).unwrap().permissions().mode() & 0o777, 0o600);
+            let sciezka = plik.0.clone();
+            drop(plik);
+            assert!(!sciezka.exists());
+        }
         let u_onedrive = uklad_test(&t.sciezka().join("OneDrive").join("Jarvo"));
         fs::create_dir_all(&u_onedrive.root).unwrap();
         let w = sprawdz_korzen(&u_onedrive);
@@ -5359,10 +5329,11 @@ mod testy {
             json: true,
             ..Default::default()
         };
-        *m.json_dumps.borrow_mut() = Some("{\"bledy\": 1}".to_owned());
         m.out.borrow_mut().clear();
         assert_eq!(polecenie_doctor(&u, &a2, &m, &m).unwrap(), 1);
-        assert_eq!(m.out_tekst(), "{\"bledy\": 1}");
+        let d: Value = serde_json::from_str(&m.out_tekst()).unwrap();
+        assert!(d["bledy"].as_i64().unwrap() > 0);
+        assert!(d["wyniki"].is_array());
     }
 
     #[test]
