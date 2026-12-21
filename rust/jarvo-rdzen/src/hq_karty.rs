@@ -442,10 +442,7 @@ impl Wartosc {
             Wartosc::Calkowita(i) => Ok(*i as f64),
             Wartosc::DuzaCalkowita(s) => match s.parse::<f64>() {
                 Ok(f) if f.is_finite() => Ok(f),
-                _ => Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "int too large to convert to float",
-                )),
+                _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, "int too large to convert to float")),
             },
             Wartosc::Zmienna(f) => Ok(*f),
             Wartosc::Tekst(s) => parsuj_float_pythona(s).ok_or_else(|| {
@@ -456,15 +453,12 @@ impl Wartosc {
             }),
             Wartosc::Bajty(b) => {
                 let tekst = String::from_utf8(b.clone()).ok();
-                tekst
-                    .as_deref()
-                    .and_then(parsuj_float_pythona)
-                    .ok_or_else(|| {
-                        Blad::komunikat(
-                            Rodzaj::ZlaWartosc,
-                            format!("could not convert string to float: {}", repr_bajtow(b)),
-                        )
-                    })
+                tekst.as_deref().and_then(parsuj_float_pythona).ok_or_else(|| {
+                    Blad::komunikat(
+                        Rodzaj::ZlaWartosc,
+                        format!("could not convert string to float: {}", repr_bajtow(b)),
+                    )
+                })
             }
             inne => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
@@ -475,7 +469,6 @@ impl Wartosc {
             )),
         }
     }
-
 }
 
 impl From<JsonWartosc> for Wartosc {
@@ -589,7 +582,11 @@ fn dekoduj_json_bajty(b: &[u8]) -> Option<String> {
         if b[0] == 0 {
             if b[1] == 0 { "utf-32-be" } else { "utf-16-be" }
         } else if b[1] == 0 {
-            if b[2] != 0 || b[3] != 0 { "utf-16-le" } else { "utf-32-le" }
+            if b[2] != 0 || b[3] != 0 {
+                "utf-16-le"
+            } else {
+                "utf-32-le"
+            }
         } else {
             "utf-8"
         }
@@ -978,15 +975,10 @@ pub fn przytnij_wartosc(tekst: &Wartosc, n: i64) -> String {
     if stop < 0 {
         stop += znaki.len() as i128;
     }
-    let end = if stop <= 0 {
-        0
-    } else {
-        (stop as usize).min(znaki.len())
-    };
+    let end = if stop <= 0 { 0 } else { (stop as usize).min(znaki.len()) };
     let przed: String = znaki[..end].iter().collect();
     format!("{}…", przed.trim_end_matches(system::py_isspace))
 }
-
 
 fn liczba_mniejsza_rowna(w: &Wartosc, prog: f64) -> Result<Option<bool>, Blad> {
     match w {
@@ -994,11 +986,7 @@ fn liczba_mniejsza_rowna(w: &Wartosc, prog: f64) -> Result<Option<bool>, Blad> {
         Wartosc::Calkowita(i) => Ok(Some((*i as f64) <= prog)),
         Wartosc::DuzaCalkowita(s) => {
             if let Ok(f) = s.parse::<f64>() {
-                if f.is_nan() {
-                    Ok(None)
-                } else {
-                    Ok(Some(f <= prog))
-                }
+                if f.is_nan() { Ok(None) } else { Ok(Some(f <= prog)) }
             } else if s.starts_with('-') {
                 Ok(Some(true))
             } else {
@@ -1022,11 +1010,7 @@ fn liczba_wieksza_rowna(w: &Wartosc, prog: f64) -> Result<Option<bool>, Blad> {
         Wartosc::Calkowita(i) => Ok(Some((*i as f64) >= prog)),
         Wartosc::DuzaCalkowita(s) => {
             if let Ok(f) = s.parse::<f64>() {
-                if f.is_nan() {
-                    Ok(None)
-                } else {
-                    Ok(Some(f >= prog))
-                }
+                if f.is_nan() { Ok(None) } else { Ok(Some(f >= prog)) }
             } else if s.starts_with('-') {
                 Ok(Some(false))
             } else {
@@ -1060,7 +1044,13 @@ pub fn przytnij_wartosc_n(tekst: &Wartosc, n: &Wartosc) -> Result<String, Blad> 
         return Ok(t);
     }
     let stop: i128 = match n {
-        Wartosc::Prawda(b) => if *b { 0 } else { -1 },
+        Wartosc::Prawda(b) => {
+            if *b {
+                0
+            } else {
+                -1
+            }
+        }
         Wartosc::Calkowita(i) => i128::from(*i) - 1,
         Wartosc::DuzaCalkowita(s) => {
             if s.starts_with('-') {
@@ -1073,24 +1063,20 @@ pub fn przytnij_wartosc_n(tekst: &Wartosc, n: &Wartosc) -> Result<String, Blad> 
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
                 "slice indices must be integers or None or have an __index__ method",
-            ))
+            ));
         }
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
                 format!("unsupported operand type(s) for -: '{}' and 'int'", inne.typ_pythona()),
-            ))
+            ));
         }
     };
     let mut stop = stop;
     if stop < 0 {
         stop += znaki.len() as i128;
     }
-    let end = if stop <= 0 {
-        0
-    } else {
-        (stop as usize).min(znaki.len())
-    };
+    let end = if stop <= 0 { 0 } else { (stop as usize).min(znaki.len()) };
     let przed: String = znaki[..end].iter().collect();
     let przed = przed.trim_end_matches(system::py_isspace);
     Ok(format!("{przed}…"))
@@ -1103,9 +1089,7 @@ fn poprawne_id_pojedyncze(s: &str) -> bool {
     if reszta.len() < 4 || reszta.len() > 32 {
         return false;
     }
-    reszta
-        .bytes()
-        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    reszta.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Identyfikatory kart z zapytania: tylko `t_<hex>`, bez powtórek, najwyżej NAJWIECEJ.
@@ -1249,9 +1233,7 @@ pub struct Baza {
 
 impl fmt::Debug for Baza {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Baza")
-            .field("otwarta", &self.conn.is_some())
-            .finish()
+        f.debug_struct("Baza").field("otwarta", &self.conn.is_some()).finish()
     }
 }
 
@@ -1338,10 +1320,7 @@ fn sql_z_ponowieniem<T>(
 }
 
 /// `Path(db)` otwarte tylko do odczytu; brak pliku albo błąd otwarcia to None.
-pub fn polacz(
-    path: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Option<Baza>, Blad> {
+pub fn polacz(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<Baza>, Blad> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -1602,10 +1581,7 @@ pub fn ostatni_krok_z_wartosci<E: From<Blad>>(
             let mut wynik = Slownik::nowy();
             wynik.wstaw_tekst("ts", timestamp.clone());
             wynik.wstaw_tekst("verb", e.get("verb").cloned().unwrap_or(Wartosc::Nic));
-            wynik.wstaw_tekst(
-                "verb_en",
-                e.get("verb_en").cloned().unwrap_or(Wartosc::Nic),
-            );
+            wynik.wstaw_tekst("verb_en", e.get("verb_en").cloned().unwrap_or(Wartosc::Nic));
             wynik.wstaw_tekst(
                 "detail",
                 e.get("detail")
@@ -1668,7 +1644,6 @@ pub fn ostatni_krok<E: From<Blad>>(
     ostatni_krok_z_wiersza(&content, &tool_calls, &timestamp, etykieta)
 }
 
-
 /// `stan_kart(kanban_db, ids, *, recenzent, state_db, etykieta, utajnij)`: {task_id: karta} dla kart na tablicy.
 pub fn stan_kart<E: BladKarty>(
     kanban_db: &Path,
@@ -1725,10 +1700,7 @@ pub fn stan_kart<E: BladKarty>(
                     .map(|r| r.profile.clone())
             })
             .unwrap_or_else(|| assignee.clone());
-        let prace: Vec<&Uruch> = runs
-            .iter()
-            .filter(|r| r.profile.rowna(&wykonawca))
-            .collect();
+        let prace: Vec<&Uruch> = runs.iter().filter(|r| r.profile.rowna(&wykonawca)).collect();
         let sedzia: Vec<&Uruch> = if recenzent.prawdziwa() {
             runs.iter()
                 .filter(|r| r.profile.rowna(recenzent) && !wykonawca.rowna(recenzent))
@@ -1752,9 +1724,7 @@ pub fn stan_kart<E: BladKarty>(
             {
                 notatka = n.clone();
             }
-            if z.kind.rowna_tekst("blocked")
-                || z.kind.rowna_tekst("changes_requested")
-                || z.kind.rowna_tekst("gave_up")
+            if z.kind.rowna_tekst("blocked") || z.kind.rowna_tekst("changes_requested") || z.kind.rowna_tekst("gave_up")
             {
                 let reason = p.get("reason").filter(|v| v.prawdziwa());
                 let summary = p.get("summary").filter(|v| v.prawdziwa());
@@ -1860,12 +1830,7 @@ pub fn stan_kart<E: BladKarty>(
         karta.wstaw_tekst("ocena", ocena_out);
         karta.wstaw_tekst(
             "pliki",
-            Wartosc::Lista(
-                lista_plikow
-                    .into_iter()
-                    .map(Wartosc::Tekst)
-                    .collect(),
-            ),
+            Wartosc::Lista(lista_plikow.into_iter().map(Wartosc::Tekst).collect()),
         );
         karta.wstaw_tekst("proby", Wartosc::Calkowita(prace.len() as i64));
         karta.wstaw_tekst("powod", powod_out);
@@ -1887,12 +1852,7 @@ pub fn stan_kart<E: BladKarty>(
                 Err(e) => return Err(e),
             };
             if let Some(sciezka) = sciezka {
-                let (sesja, sconn) = match sesja_przebiegu(
-                    &sciezka.sciezka,
-                    &biezacy.started_at,
-                    &tytul,
-                    przerwanie,
-                ) {
+                let (sesja, sconn) = match sesja_przebiegu(&sciezka.sciezka, &biezacy.started_at, &tytul, przerwanie) {
                     Ok(v) => v,
                     Err(b) => return Err(E::from(b)),
                 };
@@ -2004,10 +1964,7 @@ pub fn przebieg<E: From<Blad>>(
                             format!("'{}' object has no attribute 'get'", k.typ_pythona()),
                         )));
                     };
-                    if mapa
-                        .get("kind")
-                        .is_some_and(|v| v.rowna_tekst("brief"))
-                    {
+                    if mapa.get("kind").is_some_and(|v| v.rowna_tekst("brief")) {
                         continue;
                     }
                     let mut nowy = Slownik::nowy();
@@ -2025,10 +1982,7 @@ pub fn przebieg<E: From<Blad>>(
         let rola = if recenzent.prawdziwa()
             && r.profile.rowna(recenzent)
             && wykonawca.as_ref().is_some_and(|w| w.prawdziwa())
-            && !wykonawca
-                .as_ref()
-                .expect("sprawdzone")
-                .rowna(recenzent)
+            && !wykonawca.as_ref().expect("sprawdzone").rowna(recenzent)
         {
             "ocena"
         } else {
@@ -2097,7 +2051,6 @@ mod testy {
             inne => panic!("nie tekst: {inne:?}"),
         }
     }
-
 
     fn pole<'a>(w: &'a Wartosc, k: &str) -> &'a Wartosc {
         match w {
@@ -2371,7 +2324,9 @@ mod testy {
                     "s-stara",
                     "[Z-0] inna karta",
                     (T0 - 4000) as f64,
-                    vec![json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64})],
+                    vec![
+                        json!({"role": "assistant", "tool_calls": [wywolanie("web_search", json!({"query": "stare"}), "c1")], "ts": (T0 - 3995) as f64}),
+                    ],
                 ),
                 (
                     "s-lowca",
@@ -2497,18 +2452,14 @@ mod testy {
                     items.push(Wartosc::Slownik(item));
                 }
                 let calls = match mapa.get("tool_calls") {
-                    Some(Wartosc::Tekst(s)) => {
-                        parsuj_json(s).unwrap_or(Wartosc::Lista(Vec::new()))
-                    }
+                    Some(Wartosc::Tekst(s)) => parsuj_json(s).unwrap_or(Wartosc::Lista(Vec::new())),
                     Some(v) => v.clone(),
                     None => Wartosc::Lista(Vec::new()),
                 };
                 if let Wartosc::Lista(calls) = calls {
                     for c in calls {
                         let Wartosc::Slownik(cmapa) = c else { continue };
-                        let Some(Wartosc::Slownik(fn_map)) =
-                            cmapa.get("function").filter(|v| v.prawdziwa())
-                        else {
+                        let Some(Wartosc::Slownik(fn_map)) = cmapa.get("function").filter(|v| v.prawdziwa()) else {
                             continue;
                         };
                         let nazwa = match fn_map.get("name") {
@@ -2627,11 +2578,23 @@ mod testy {
             "poprawki"
         );
         assert_eq!(
-            etap(&t("blocked"), &t("jarvo-web"), &t("jarvo-web"), &t("jarvo"), &t("gave_up")),
+            etap(
+                &t("blocked"),
+                &t("jarvo-web"),
+                &t("jarvo-web"),
+                &t("jarvo"),
+                &t("gave_up")
+            ),
             "porzucona"
         );
         assert_eq!(
-            etap(&t("blocked"), &t("jarvo-web"), &t("jarvo-web"), &t("jarvo"), &t("blocked")),
+            etap(
+                &t("blocked"),
+                &t("jarvo-web"),
+                &t("jarvo-web"),
+                &t("jarvo"),
+                &t("blocked")
+            ),
             "zablokowana"
         );
         assert_eq!(
@@ -2655,7 +2618,13 @@ mod testy {
             "czeka"
         );
         assert_eq!(
-            etap(&t("running"), &t("jarvo"), &t("jarvo-web"), &Wartosc::Calkowita(0), &nic),
+            etap(
+                &t("running"),
+                &t("jarvo"),
+                &t("jarvo-web"),
+                &Wartosc::Calkowita(0),
+                &nic
+            ),
             "pracuje"
         );
     }
@@ -2674,10 +2643,7 @@ mod testy {
                 obraz.to_string_lossy()
             ]
         }));
-        assert_eq!(
-            pliki(&[meta]).unwrap(),
-            vec![obraz.to_string_lossy().into_owned()]
-        );
+        assert_eq!(pliki(&[meta]).unwrap(), vec![obraz.to_string_lossy().into_owned()]);
         let puste = slownik(json!({"artifacts": null}));
         assert!(pliki(&[puste]).unwrap().is_empty());
         let zle = slownik(json!({"artifacts": 5}));
@@ -2705,7 +2671,9 @@ mod testy {
         assert_eq!(przytnij_wartosc(&Wartosc::Nic, 10), "");
         assert_eq!(przytnij_wartosc(&Wartosc::Zmienna(f64::NAN), 10), "nan");
         assert_eq!(
-            przytnij_wartosc_n(&t("abcdef"), &Wartosc::Zmienna(4.5)).unwrap_err().to_string(),
+            przytnij_wartosc_n(&t("abcdef"), &Wartosc::Zmienna(4.5))
+                .unwrap_err()
+                .to_string(),
             "slice indices must be integers or None or have an __index__ method"
         );
         assert_eq!(przytnij_wartosc_n(&t("abc"), &Wartosc::Zmienna(4.5)).unwrap(), "abc");
@@ -2767,9 +2735,8 @@ mod testy {
         let db = kanban_swiat(&tk);
         let profile = stan_swiat(&tk);
         let mut state_db = state_db_z(&profile);
-        let mut etykieta = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(etykieta_test(tekst(name), args))
-        };
+        let mut etykieta =
+            |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(etykieta_test(tekst(name), args)) };
         let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(tekst)) };
         let mut katalog = |s: &str| -> Result<bool, Blad> { Ok(Path::new(s).is_dir()) };
         let recenzent = t("jarvo");
@@ -2787,13 +2754,7 @@ mod testy {
         .map(|s| (*s).to_owned())
         .collect();
         let wynik = {
-            let mut zrodla = zrodla_stan(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
+            let mut zrodla = zrodla_stan(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
             stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(wynik.len(), 5);
@@ -2846,22 +2807,14 @@ mod testy {
         let db = kanban_swiat(&tk);
         let profile = stan_swiat(&tk);
         let mut state_db = state_db_z(&profile);
-        let mut etykieta = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(etykieta_test(tekst(name), args))
-        };
-        let mut utajnij =
-            |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(&tekst.replace("10 firm", "[ukryte]"))) };
+        let mut etykieta =
+            |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(etykieta_test(tekst(name), args)) };
+        let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(&tekst.replace("10 firm", "[ukryte]"))) };
         let mut katalog = |s: &str| -> Result<bool, Blad> { Ok(Path::new(s).is_dir()) };
         let recenzent = t("jarvo");
         let ids = vec!["t_06f3c3fc".to_owned()];
         let wynik = {
-            let mut zrodla = zrodla_stan(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
+            let mut zrodla = zrodla_stan(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
             stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(
@@ -2869,19 +2822,11 @@ mod testy {
             &t("Rozumiem zlecenie: [ukryte] z sygnałem zakupu.")
         );
         let mut state_db = state_db_z(&profile);
-        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(Slownik::nowy())
-        };
+        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(Slownik::nowy()) };
         let mut utajnij = |t: &str| -> Result<Wartosc, Blad> { Ok(Wartosc::Tekst(t.to_owned())) };
         let mut katalog = |_: &str| -> Result<bool, Blad> { Ok(false) };
         let puste = {
-            let mut zrodla = zrodla_stan(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
+            let mut zrodla = zrodla_stan(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
             stan_kart::<Blad>(
                 &tk.sciezka().join("nie-ma.db"),
                 &["t_e4911a62".to_owned()],
@@ -2950,48 +2895,27 @@ mod testy {
         drop(conn);
         let recenzent = t("jarvo");
         let mut state_db = |_: &Wartosc| -> Result<Option<Sciezka>, Blad> { Ok(None) };
-        let mut etykieta =
-            |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(Slownik::nowy()) };
+        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(Slownik::nowy()) };
         let mut utajnij = |t: &str| -> Result<Wartosc, Blad> { Ok(Wartosc::Tekst(t.to_owned())) };
         let mut katalog = |s: &str| -> Result<bool, Blad> { Ok(Path::new(s).is_dir()) };
         let wynik = {
-            let mut zrodla = zrodla_stan(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
-            stan_kart::<Blad>(&db, &["t_beef1234".to_owned()], &mut zrodla, &mut || Ok(()))
-                .unwrap()
+            let mut zrodla = zrodla_stan(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
+            stan_kart::<Blad>(&db, &["t_beef1234".to_owned()], &mut zrodla, &mut || Ok(())).unwrap()
         };
         let karta = wynik.get("t_beef1234").unwrap();
         assert_eq!(pole(karta, "agent"), &t("jarvo-web"));
         assert_eq!(pole(karta, "etap"), &t("gotowe"));
         assert_eq!(pole(karta, "koniec"), &Wartosc::Calkowita(T0 + 250));
-        assert_eq!(
-            pole(karta, "podsumowanie"),
-            &t("Strona gotowa, Lighthouse mobile 96.")
-        );
+        assert_eq!(pole(karta, "podsumowanie"), &t("Strona gotowa, Lighthouse mobile 96."));
         assert_eq!(pole(karta, "ocena"), &t(""));
         assert_eq!(pole(karta, "pliki"), &w(json!(["out/index.html"])));
         assert_eq!(pole(karta, "proby"), &Wartosc::Calkowita(1));
         let mut state_db = |_: &Wartosc| -> Result<Option<Sciezka>, Blad> { Ok(None) };
-        let mut wiadomosci = |_: &Wartosc, _: &Wartosc| -> Result<Wartosc, Blad> {
-            Ok(Wartosc::Lista(Vec::new()))
-        };
-        let mut aktywnosc = |_: &Wartosc| -> Result<Wartosc, Blad> {
-            Ok(Wartosc::Lista(Vec::new()))
-        };
+        let mut wiadomosci = |_: &Wartosc, _: &Wartosc| -> Result<Wartosc, Blad> { Ok(Wartosc::Lista(Vec::new())) };
+        let mut aktywnosc = |_: &Wartosc| -> Result<Wartosc, Blad> { Ok(Wartosc::Lista(Vec::new())) };
         let mut utajnij = |t: &str| -> Result<Wartosc, Blad> { Ok(Wartosc::Tekst(t.to_owned())) };
         let p = {
-            let mut zrodla = zrodla_przebieg(
-                &recenzent,
-                &mut state_db,
-                &mut wiadomosci,
-                &mut aktywnosc,
-                &mut utajnij,
-            );
+            let mut zrodla = zrodla_przebieg(&recenzent, &mut state_db, &mut wiadomosci, &mut aktywnosc, &mut utajnij);
             przebieg::<Blad>(&db, "t_beef1234", &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(p.len(), 1);
@@ -3016,13 +2940,7 @@ mod testy {
         let mut aktywnosc = |lista: &Wartosc| -> Result<Wartosc, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(tekst)) };
         let p = {
-            let mut zrodla = zrodla_przebieg(
-                &recenzent,
-                &mut state_db,
-                &mut wiadomosci,
-                &mut aktywnosc,
-                &mut utajnij,
-            );
+            let mut zrodla = zrodla_przebieg(&recenzent, &mut state_db, &mut wiadomosci, &mut aktywnosc, &mut utajnij);
             przebieg::<Blad>(&db, "t_e4911a62", &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(p.len(), 2);
@@ -3046,13 +2964,7 @@ mod testy {
         let mut aktywnosc = |lista: &Wartosc| -> Result<Wartosc, Blad> { aktywnosc_test(lista) };
         let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(tekst)) };
         let p = {
-            let mut zrodla = zrodla_przebieg(
-                &recenzent,
-                &mut state_db,
-                &mut wiadomosci,
-                &mut aktywnosc,
-                &mut utajnij,
-            );
+            let mut zrodla = zrodla_przebieg(&recenzent, &mut state_db, &mut wiadomosci, &mut aktywnosc, &mut utajnij);
             przebieg::<Blad>(&db, "t_06f3c3fc", &mut zrodla, &mut || Ok(())).unwrap()
         };
         let kroki = pole(&p[0], "kroki").iter_python().unwrap();
@@ -3063,21 +2975,11 @@ mod testy {
         assert_eq!(pole(&kroki[0], "status"), &t("done"));
         assert_eq!(pole(&kroki[2], "status"), &t("running"));
         let mut state_db = state_db_z(&profile);
-        let mut wiadomosci = |_: &Wartosc, _: &Wartosc| -> Result<Wartosc, Blad> {
-            Ok(Wartosc::Lista(Vec::new()))
-        };
-        let mut aktywnosc = |_: &Wartosc| -> Result<Wartosc, Blad> {
-            Ok(Wartosc::Lista(Vec::new()))
-        };
+        let mut wiadomosci = |_: &Wartosc, _: &Wartosc| -> Result<Wartosc, Blad> { Ok(Wartosc::Lista(Vec::new())) };
+        let mut aktywnosc = |_: &Wartosc| -> Result<Wartosc, Blad> { Ok(Wartosc::Lista(Vec::new())) };
         let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(tekst)) };
         let zle = {
-            let mut zrodla = zrodla_przebieg(
-                &recenzent,
-                &mut state_db,
-                &mut wiadomosci,
-                &mut aktywnosc,
-                &mut utajnij,
-            );
+            let mut zrodla = zrodla_przebieg(&recenzent, &mut state_db, &mut wiadomosci, &mut aktywnosc, &mut utajnij);
             przebieg::<Blad>(&db, "zle", &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert!(zle.is_empty());
@@ -3116,7 +3018,12 @@ mod testy {
             }
         };
         let mut wiadomosci = |_: &Wartosc, _: &Wartosc| -> Result<Wartosc, Blad> {
-            Ok(Wartosc::Lista(vec![slownik(json!({"role": "assistant"}))].into_iter().map(Wartosc::Slownik).collect()))
+            Ok(Wartosc::Lista(
+                vec![slownik(json!({"role": "assistant"}))]
+                    .into_iter()
+                    .map(Wartosc::Slownik)
+                    .collect(),
+            ))
         };
         let mut aktywnosc = |_: &Wartosc| -> Result<Wartosc, Blad> {
             Ok(Wartosc::Lista(
@@ -3127,13 +3034,7 @@ mod testy {
         };
         let mut utajnij = |tekst: &str| -> Result<Wartosc, Blad> { Ok(t(tekst)) };
         let p = {
-            let mut zrodla = zrodla_przebieg(
-                &recenzent,
-                &mut state_db,
-                &mut wiadomosci,
-                &mut aktywnosc,
-                &mut utajnij,
-            );
+            let mut zrodla = zrodla_przebieg(&recenzent, &mut state_db, &mut wiadomosci, &mut aktywnosc, &mut utajnij);
             przebieg::<Blad>(&db, "t_abcd", &mut zrodla, &mut || Ok(())).unwrap()
         };
         let kroki = pole(&p[0], "kroki").iter_python().unwrap();
@@ -3147,15 +3048,24 @@ mod testy {
         let tk = Katalog::nowy();
         let profile = stan_swiat(&tk);
         let db = profile.join("jarvo-lowca").join("state.db");
-        let (sesja, baza) =
-            sesja_przebiegu(&db, &Wartosc::Calkowita(T0 + 10), &t(LEADY), &mut || Ok(())).unwrap();
-        assert_eq!(sesja.as_ref().and_then(|s| match s { Wartosc::Tekst(s) => Some(s.as_str()), _ => None }), Some("s-lowca"));
+        let (sesja, baza) = sesja_przebiegu(&db, &Wartosc::Calkowita(T0 + 10), &t(LEADY), &mut || Ok(())).unwrap();
+        assert_eq!(
+            sesja.as_ref().and_then(|s| match s {
+                Wartosc::Tekst(s) => Some(s.as_str()),
+                _ => None,
+            }),
+            Some("s-lowca")
+        );
         assert!(baza.is_some());
-        let (sesja, _) =
-            sesja_przebiegu(&db, &Wartosc::Calkowita(T0 + 10), &t("inny tytuł"), &mut || Ok(())).unwrap();
-        assert_eq!(sesja.as_ref().and_then(|s| match s { Wartosc::Tekst(s) => Some(s.as_str()), _ => None }), Some("s-lowca"));
-        let (sesja, baza) =
-            sesja_przebiegu(&db, &Wartosc::Calkowita(0), &t(LEADY), &mut || Ok(())).unwrap();
+        let (sesja, _) = sesja_przebiegu(&db, &Wartosc::Calkowita(T0 + 10), &t("inny tytuł"), &mut || Ok(())).unwrap();
+        assert_eq!(
+            sesja.as_ref().and_then(|s| match s {
+                Wartosc::Tekst(s) => Some(s.as_str()),
+                _ => None,
+            }),
+            Some("s-lowca")
+        );
+        let (sesja, baza) = sesja_przebiegu(&db, &Wartosc::Calkowita(0), &t(LEADY), &mut || Ok(())).unwrap();
         assert!(sesja.is_none() && baza.is_some());
         let blad = sesja_przebiegu(&db, &t("abc"), &t(LEADY), &mut || Ok(())).unwrap_err();
         assert!(matches!(
@@ -3201,18 +3111,16 @@ mod testy {
         .unwrap();
         drop(conn);
         let baza = polacz(&db, &mut || Ok(())).unwrap().unwrap();
-        let mut etykieta = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(etykieta_test(tekst(name), args))
-        };
+        let mut etykieta =
+            |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(etykieta_test(tekst(name), args)) };
         let krok = ostatni_krok::<Blad>(&baza, &t("s1"), &mut etykieta, &mut || Ok(()))
             .unwrap()
             .unwrap();
         assert_eq!(pole(&krok, "verb"), &t("czyta"));
         assert_eq!(pole(&krok, "detail"), &t("out/a.md"));
         assert_eq!(pole(&krok, "ts"), &Wartosc::Zmienna(12.5));
-        let mut etykieta = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(etykieta_test(tekst(name), args))
-        };
+        let mut etykieta =
+            |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(etykieta_test(tekst(name), args)) };
         let krok = ostatni_krok_z_wiersza(
             &Wartosc::Nic,
             &t(&json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string()),
@@ -3231,7 +3139,8 @@ mod testy {
         .unwrap()
         .unwrap();
         assert_eq!(pole(&tekst, "tekst"), &t("tekst z sesji"));
-        let blad = ostatni_krok_z_wiersza::<Blad>(&t(""), &t("[5]"), &Wartosc::Zmienna(1.0), &mut etykieta).unwrap_err();
+        let blad =
+            ostatni_krok_z_wiersza::<Blad>(&t(""), &t("[5]"), &Wartosc::Zmienna(1.0), &mut etykieta).unwrap_err();
         assert!(matches!(
             blad,
             Blad::Komunikat {
@@ -3239,7 +3148,9 @@ mod testy {
                 ..
             }
         ));
-        let blad = ostatni_krok_z_wiersza::<Blad>(&t(""), &Wartosc::Calkowita(5), &Wartosc::Zmienna(1.0), &mut etykieta).unwrap_err();
+        let blad =
+            ostatni_krok_z_wiersza::<Blad>(&t(""), &Wartosc::Calkowita(5), &Wartosc::Zmienna(1.0), &mut etykieta)
+                .unwrap_err();
         assert!(matches!(
             blad,
             Blad::Komunikat {
@@ -3259,7 +3170,8 @@ mod testy {
                 tool_calls BLOB, timestamp BLOB);",
         )
         .unwrap();
-        let json_tekst = json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string();
+        let json_tekst =
+            json!([{"function": {"name": "read_file", "arguments": "{\"path\": \"out/a.md\"}"}}]).to_string();
         let utf16: Vec<u8> = json_tekst.encode_utf16().flat_map(|x| x.to_le_bytes()).collect();
         conn.execute(
             "INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES (?,?,?,?,?)",
@@ -3268,9 +3180,8 @@ mod testy {
         .unwrap();
         drop(conn);
         let baza = polacz(&db, &mut || Ok(())).unwrap().unwrap();
-        let mut etykieta = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(etykieta_test(tekst(name), args))
-        };
+        let mut etykieta =
+            |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(etykieta_test(tekst(name), args)) };
         let krok = ostatni_krok::<Blad>(&baza, &t("s1"), &mut etykieta, &mut || Ok(()))
             .unwrap()
             .unwrap();
@@ -3311,7 +3222,16 @@ mod testy {
         .unwrap();
         conn.execute(
             "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            params!["t_abcd", 123, 456, "done", vec![9u8, 8], Option::<i64>::None, vec![7u8], 1],
+            params![
+                "t_abcd",
+                123,
+                456,
+                "done",
+                vec![9u8, 8],
+                Option::<i64>::None,
+                vec![7u8],
+                1
+            ],
         )
         .unwrap();
         conn.execute(
@@ -3322,21 +3242,12 @@ mod testy {
         drop(conn);
         let recenzent = t("jarvo");
         let mut state_db = |_: &Wartosc| -> Result<Option<Sciezka>, Blad> { Ok(None) };
-        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> {
-            Ok(Slownik::nowy())
-        };
+        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, Blad> { Ok(Slownik::nowy()) };
         let mut utajnij = |t: &str| -> Result<Wartosc, Blad> { Ok(Wartosc::Tekst(t.to_owned())) };
         let mut katalog = |_: &str| -> Result<bool, Blad> { Ok(false) };
         let wynik = {
-            let mut zrodla = zrodla_stan(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
-            stan_kart::<Blad>(&db, &["t_abcd".to_owned()], &mut zrodla, &mut || Ok(()))
-                .unwrap()
+            let mut zrodla = zrodla_stan(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
+            stan_kart::<Blad>(&db, &["t_abcd".to_owned()], &mut zrodla, &mut || Ok(())).unwrap()
         };
         let karta = wynik.get("t_abcd").unwrap();
         assert_eq!(pole(karta, "tytul"), &Wartosc::Calkowita(123));
@@ -3367,30 +3278,16 @@ mod testy {
         let db = kanban_swiat(&tk);
         let recenzent = t("jarvo");
         let mut state_db = |_: &Wartosc| -> Result<Option<Sciezka>, BladSqlite> { Ok(None) };
-        let mut etykieta =
-            |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, BladSqlite> { Ok(Slownik::nowy()) };
+        let mut etykieta = |_: &Wartosc, _: Option<&Wartosc>| -> Result<Slownik, BladSqlite> { Ok(Slownik::nowy()) };
         let mut licznik = 0;
         let mut utajnij = |_: &str| -> Result<Wartosc, BladSqlite> {
             licznik += 1;
-            if licznik > 3 {
-                Err(BladSqlite)
-            } else {
-                Ok(t(""))
-            }
+            if licznik > 3 { Err(BladSqlite) } else { Ok(t("")) }
         };
         let mut katalog = |_: &str| -> Result<bool, BladSqlite> { Ok(false) };
-        let ids = vec![
-            "t_00000aaa".to_owned(),
-            "t_00000bbb".to_owned(),
-        ];
+        let ids = vec!["t_00000aaa".to_owned(), "t_00000bbb".to_owned()];
         let wynik = {
-            let mut zrodla = zrodla_stan_sqlite(
-                &recenzent,
-                &mut state_db,
-                &mut etykieta,
-                &mut utajnij,
-                &mut katalog,
-            );
+            let mut zrodla = zrodla_stan_sqlite(&recenzent, &mut state_db, &mut etykieta, &mut utajnij, &mut katalog);
             stan_kart::<BladSqlite>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap()
         };
         assert_eq!(wynik.len(), 1);
@@ -3416,9 +3313,7 @@ mod testy {
     fn czekanie_jest_przerywalne() {
         let mut licznik = 0;
         let wynik = sql_z_ponowieniem(
-            || -> rusqlite::Result<()> {
-                Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None))
-            },
+            || -> rusqlite::Result<()> { Err(rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None)) },
             &mut || -> io::Result<()> {
                 licznik += 1;
                 Err(io::Error::from(io::ErrorKind::Interrupted))

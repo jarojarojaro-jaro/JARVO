@@ -662,7 +662,6 @@ fn stan_kart<'py>(
 #[pyfunction]
 #[pyo3(signature = (kanban_db, tid, *, recenzent, state_db, wiadomosci, aktywnosc, utajnij=domyslny_utajnij()))]
 fn przebieg<'py>(
-    py: Python<'py>,
     kanban_db: &Bound<'py, PyAny>,
     tid: &Bound<'py, PyAny>,
     recenzent: &Bound<'py, PyAny>,
@@ -671,6 +670,7 @@ fn przebieg<'py>(
     aktywnosc: &Bound<'py, PyAny>,
     utajnij: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let py = kanban_db.py();
     let k = Kontekst::nowy(py)?;
     let sciezka_db = k.path.call1((kanban_db,))?;
     let db = sciezka_z(&sciezka_db)?;
