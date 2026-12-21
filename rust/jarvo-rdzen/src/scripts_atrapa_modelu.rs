@@ -289,10 +289,8 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("atrapa_modelu.py");
-    let usage = format!("usage: {prog} [-h] [--host HOST] [--port PORT] [--dziennik PLIK] [--odpowiedzi PLIK]");
-    let pomoc = format!(
-        "{usage}\n\nAtrapa modelu zgodna z OpenAI (tylko testy)\n\noptions:\n  -h, --help            show this help message and exit\n  --host HOST\n  --port PORT\n  --dziennik PLIK       dopisuj każde ciało zapytania jako jedną linię JSON\n  --odpowiedzi PLIK     JSON {{fragment wiadomości: gotowa odpowiedź}} (zrzuty ekranu)\n"
-    );
+    let usage = zawin_uzycie(prog);
+    let pomoc = pomoc_argumentow(prog);
     let mut host = "127.0.0.1".to_owned();
     let mut port = 9199u16;
     let mut dziennik = None;
@@ -341,6 +339,85 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
         dziennik,
         odpowiedzi,
     })
+}
+
+fn zawin_uzycie(prog: &str) -> String {
+    let szerokosc = 78usize;
+    let wciecie = " ".repeat(7 + prog.chars().count() + 1);
+    let mut linie = Vec::new();
+    let mut linia = format!("usage: {prog}");
+    for token in ["[-h]", "[--host HOST]", "[--port PORT]", "[--dziennik PLIK]", "[--odpowiedzi PLIK]"] {
+        if linia.chars().count() + 1 + token.chars().count() <= szerokosc {
+            linia.push(' ');
+            linia.push_str(token);
+        } else {
+            linie.push(linia);
+            linia = format!("{wciecie}{token}");
+        }
+    }
+    linie.push(linia);
+    linie.join("\n")
+}
+
+fn pomoc_argumentow(prog: &str) -> String {
+    let mut wynik = zawin_uzycie(prog);
+    wynik.push_str("\n\nAtrapa modelu zgodna z OpenAI (tylko testy)\n\noptions:\n");
+    let opcje: [(&str, &str); 5] = [
+        ("-h, --help", "show this help message and exit"),
+        ("--host HOST", ""),
+        ("--port PORT", ""),
+        ("--dziennik PLIK", "dopisuj każde ciało zapytania jako jedną linię JSON"),
+        ("--odpowiedzi PLIK", "JSON {fragment wiadomości: gotowa odpowiedź} (zrzuty ekranu)"),
+    ];
+    let szerokosc = 78usize;
+    let maks = opcje.iter().map(|(o, _)| o.chars().count()).max().unwrap_or(0);
+    let kolumna = 2 + maks + 2;
+    for (opcja, opis) in opcje {
+        let prefiks = format!("  {opcja}");
+        if opis.is_empty() {
+            wynik.push_str(&prefiks);
+            wynik.push('\n');
+            continue;
+        }
+        let odstep = kolumna - prefiks.chars().count();
+        let mut pierwsza = true;
+        let mut linia = String::new();
+        for slowo in opis.split(' ') {
+            let dlugosc = if linia.is_empty() {
+                slowo.chars().count()
+            } else {
+                linia.chars().count() + 1 + slowo.chars().count()
+            };
+            if linia.is_empty() || kolumna + dlugosc <= szerokosc {
+                if !linia.is_empty() {
+                    linia.push(' ');
+                }
+                linia.push_str(slowo);
+            } else {
+                if pierwsza {
+                    wynik.push_str(&prefiks);
+                    wynik.extend(std::iter::repeat_n(' ', odstep));
+                    pierwsza = false;
+                } else {
+                    wynik.extend(std::iter::repeat_n(' ', kolumna));
+                }
+                wynik.push_str(&linia);
+                wynik.push('\n');
+                linia = slowo.to_owned();
+            }
+        }
+        if !linia.is_empty() {
+            if pierwsza {
+                wynik.push_str(&prefiks);
+                wynik.extend(std::iter::repeat_n(' ', odstep));
+            } else {
+                wynik.extend(std::iter::repeat_n(' ', kolumna));
+            }
+            wynik.push_str(&linia);
+            wynik.push('\n');
+        }
+    }
+    wynik
 }
 
 fn wez_wartosc_argumentu(

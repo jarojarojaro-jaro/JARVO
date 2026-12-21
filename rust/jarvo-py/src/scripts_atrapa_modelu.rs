@@ -143,15 +143,14 @@ fn argv_z_py(py: Python<'_>) -> PyResult<Vec<String>> {
 }
 
 fn wypisz(py: Python<'_>, tekst: &str, blad: bool) -> PyResult<()> {
-    let print = py.import("builtins")?.getattr("print")?;
-    if blad {
-        let sys = py.import("sys")?;
-        let kwargs = PyDict::new(py);
-        kwargs.set_item("file", sys.getattr("stderr")?)?;
-        print.call((tekst,), Some(&kwargs))?;
+    let sys = py.import("sys")?;
+    let strumien = if blad {
+        sys.getattr("stderr")?
     } else {
-        print.call1((tekst,))?;
-    }
+        sys.getattr("stdout")?
+    };
+    strumien.call_method1("write", (tekst,))?;
+    strumien.call_method0("flush")?;
     Ok(())
 }
 
