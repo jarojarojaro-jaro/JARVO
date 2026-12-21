@@ -10,83 +10,15 @@ use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
+use crate::paczka::{PyObiekt, tekst_py};
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
 panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
-
-#[derive(Debug)]
-struct PyObiekt(Py<PyAny>);
-
-impl Clone for PyObiekt {
-    fn clone(&self) -> Self {
-        Python::attach(|py| PyObiekt(self.0.clone_ref(py)))
-    }
-}
-
-fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    use serde_json::{Map, Number};
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(tekst_py(&k)?, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if obj.is_instance_of::<PySet>() || obj.is_instance_of::<PyFrozenSet>() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(tekst_py(obj)?))
-}
-
-fn lista_wartosci(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
-    let mut wynik = Vec::new();
-    for element in obj.try_iter()? {
-        wynik.push(wartosc_py(&element?)?);
-    }
-    Ok(wynik)
-}
 
 fn z_json_krotka<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     match v {
@@ -223,6 +155,40 @@ fn wywolaj_funkcje<'py>(
     let args = PyTuple::new(py, args)?;
     let kwargs = kwargs_py(py, kwargs)?;
     funkcja.call(args, kwargs.as_ref())
+}
+
+fn modul_subprocess<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    let so = py.import("jarvo.sesje_omp")?;
+    match so.getattr("subprocess") {
+        Ok(v) => Ok(v),
+        Err(_) => Ok(py.import("subprocess")?.into_any()),
+    }
+}
+
+fn argv_py<'py>(py: Python<'py>, argv: &[String]) -> PyResult<Bound<'py, PyList>> {
+    PyList::new(py, argv.iter().map(String::as_str))
+}
+
+fn env_z_dodatkami<'py>(py: Python<'py>, dodatki: &[(String, String)]) -> PyResult<Bound<'py, PyAny>> {
+    let os = py.import("os")?;
+    let env = os.getattr("environ")?.call_method0("copy")?;
+    let d = env.cast::<PyDict>()?;
+    for (k, v) in dodatki {
+        d.set_item(k, v)?;
+    }
+    Ok(env)
+}
+
+fn pisz_strumien(py: Python<'_>, nazwa: &str, tekst: &str, linia: bool) -> PyResult<()> {
+    let strumien = py.import("sys")?.getattr(nazwa)?;
+    if linia {
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("file", &strumien)?;
+        py.import("builtins")?.getattr("print")?.call((tekst,), Some(&kwargs))?;
+    } else {
+        strumien.call_method1("write", (tekst,))?;
+    }
+    Ok(())
 }
 
 fn uruchom_watku<'py>(py: Python<'py>, target: &Bound<'py, PyAny>, args: Vec<Bound<'py, PyAny>>) -> PyResult<()> {
@@ -550,11 +516,7 @@ impl Swiat for PySwiat {
         env_dodatki: &[(String, String)],
     ) -> Result<WynikPolecenia, Self::Blad> {
         Python::attach(|py| {
-            let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = match so.getattr("subprocess") {
-                Ok(v) => v,
-                Err(_) => py.import("subprocess")?.into_any(),
-            };
+            let subprocess = modul_subprocess(py)?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("capture_output", true)?;
             kwargs.set_item("text", true)?;
@@ -565,26 +527,18 @@ impl Swiat for PySwiat {
                 kwargs.set_item("stdin", subprocess.getattr("DEVNULL")?)?;
             }
             if !env_dodatki.is_empty() {
-                let os = py.import("os")?;
-                let env = os.getattr("environ")?.call_method0("copy")?;
-                let d = env.cast::<PyDict>()?;
-                for (k, v) in env_dodatki {
-                    d.set_item(k, v)?;
-                }
-                kwargs.set_item("env", env)?;
+                kwargs.set_item("env", env_z_dodatkami(py, env_dodatki)?)?;
             }
-            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
-            let r = subprocess.getattr("run")?.call((lista,), Some(&kwargs))?;
-            let kod = r.getattr("returncode")?.extract::<i32>()?;
-            let stdout = match r.getattr("stdout")? {
-                v if v.is_none() => String::new(),
-                v => tekst_py(&v)?,
+            let r = subprocess.getattr("run")?.call((argv_py(py, argv)?,), Some(&kwargs))?;
+            let tekst = |nazwa: &str| -> PyResult<String> {
+                let v = r.getattr(nazwa)?;
+                if v.is_none() { Ok(String::new()) } else { tekst_py(&v) }
             };
-            let stderr = match r.getattr("stderr")? {
-                v if v.is_none() => String::new(),
-                v => tekst_py(&v)?,
-            };
-            Ok(WynikPolecenia { kod, stdout, stderr })
+            Ok(WynikPolecenia {
+                kod: r.getattr("returncode")?.extract::<i32>()?,
+                stdout: tekst("stdout")?,
+                stderr: tekst("stderr")?,
+            })
         })
         .map_err(BladWywolania)
     }
@@ -596,22 +550,13 @@ impl Swiat for PySwiat {
         dodatki: &[(String, String)],
     ) -> Result<Self::Obiekt, Self::Blad> {
         Python::attach(|py| {
-            let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = match so.getattr("subprocess") {
-                Ok(v) => v,
-                Err(_) => py.import("subprocess")?.into_any(),
-            };
-            let os = py.import("os")?;
-            let env = os.getattr("environ")?.call_method0("copy")?;
-            let d = env.cast::<PyDict>()?;
-            for (k, v) in dodatki {
-                d.set_item(k, v)?;
-            }
+            let subprocess = modul_subprocess(py)?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("cwd", sciezka_py(py, cwd)?)?;
-            kwargs.set_item("env", env)?;
-            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
-            let proc = subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
+            kwargs.set_item("env", env_z_dodatkami(py, dodatki)?)?;
+            let proc = subprocess
+                .getattr("Popen")?
+                .call((argv_py(py, argv)?,), Some(&kwargs))?;
             Ok(PyObiekt(proc.unbind()))
         })
         .map_err(BladWywolania)
@@ -636,59 +581,35 @@ impl Swiat for PySwiat {
 
     fn uruchom_skrzynke_tlo(&self, argv: &[String], cwd: &Path) -> Result<(), Self::Blad> {
         Python::attach(|py| {
-            let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = match so.getattr("subprocess") {
-                Ok(v) => v,
-                Err(_) => py.import("subprocess")?.into_any(),
-            };
+            let subprocess = modul_subprocess(py)?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("cwd", sciezka_py(py, cwd)?)?;
             kwargs.set_item("stdin", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("stdout", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("stderr", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("start_new_session", true)?;
-            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
-            subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
+            subprocess
+                .getattr("Popen")?
+                .call((argv_py(py, argv)?,), Some(&kwargs))?;
             Ok(())
         })
         .map_err(BladWywolania)
     }
 
     fn pisz(&self, tekst: &str) -> Result<(), Self::Blad> {
-        Python::attach(|py| {
-            let sys = py.import("sys")?;
-            sys.getattr("stdout")?.call_method1("write", (tekst,))?;
-            Ok(())
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| pisz_strumien(py, "stdout", tekst, false)).map_err(BladWywolania)
     }
 
     fn pisz_linie(&self, tekst: &str) -> Result<(), Self::Blad> {
-        Python::attach(|py| {
-            py.import("builtins")?.getattr("print")?.call1((tekst,))?;
-            Ok(())
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| pisz_strumien(py, "stdout", tekst, true)).map_err(BladWywolania)
     }
 
     fn pisz_bledy(&self, tekst: &str) -> Result<(), Self::Blad> {
-        Python::attach(|py| {
-            let sys = py.import("sys")?;
-            sys.getattr("stderr")?.call_method1("write", (tekst,))?;
-            Ok(())
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| pisz_strumien(py, "stderr", tekst, false)).map_err(BladWywolania)
     }
 
     fn pisz_bledy_linie(&self, tekst: &str) -> Result<(), Self::Blad> {
-        Python::attach(|py| {
-            let sys = py.import("sys")?;
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("file", sys.getattr("stderr")?)?;
-            py.import("builtins")?.getattr("print")?.call((tekst,), Some(&kwargs))?;
-            Ok(())
-        })
-        .map_err(BladWywolania)
+        Python::attach(|py| pisz_strumien(py, "stderr", tekst, true)).map_err(BladWywolania)
     }
 
     fn stdin_read(&self) -> Result<String, Self::Blad> {
@@ -987,7 +908,7 @@ fn komenda_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Komenda> {
     })
 }
 
-#[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "Tura")]
+#[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "_TuraCore")]
 struct TuraPy {
     core: rdzen::TuraRdzen<PySwiat>,
 }
@@ -1064,10 +985,6 @@ impl TuraPy {
 
     fn _po_kompresji_start(&self) -> PyResult<()> {
         self.core.po_kompresji_start(&PySwiat).map_err(|e| e.0)
-    }
-
-    fn _dodaj_po_kompresji(&self, tekst: &str) {
-        self.core.dodaj_po_kompresji(tekst.to_owned());
     }
 
     fn _zwolnij_blokady(&self) {
@@ -1382,21 +1299,25 @@ fn blokady_z(py: Python<'_>, obj: Option<&Bound<'_, PyAny>>) -> PyResult<Arc<Mut
 #[pyclass(module = "jarvo.jarvo_rdzen.sesje_omp", name = "_SesjaCore")]
 struct SesjaPy {
     core: Arc<rdzen::SesjaRdzen<PySwiat>>,
+    /// Słabe odwołanie do adaptera `Sesja` (bez cyklu referencji); `None` przed ustawieniem.
     wrapper: Mutex<Option<Py<PyAny>>>,
 }
 
 impl SesjaPy {
     fn ja_py(&self, py: Python<'_>, fallback: &Bound<'_, PyAny>) -> PyObiekt {
-        let wrapper = self
+        let weak = self
             .wrapper
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|obj| obj.clone_ref(py));
-        match wrapper {
-            Some(obj) => PyObiekt(obj),
-            None => PyObiekt(fallback.clone().unbind()),
+        if let Some(weak) = weak
+            && let Ok(obj) = weak.bind(py).call0()
+            && !obj.is_none()
+        {
+            return PyObiekt(obj.unbind());
         }
+        PyObiekt(fallback.clone().unbind())
     }
 }
 
@@ -1412,8 +1333,10 @@ impl SesjaPy {
         })
     }
 
-    fn _ustaw_wrapper(&self, obj: &Bound<'_, PyAny>) {
-        *self.wrapper.lock().unwrap_or_else(|e| e.into_inner()) = Some(obj.clone().unbind());
+    fn _ustaw_wrapper(&self, py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<()> {
+        let weak = py.import("weakref")?.getattr("ref")?.call1((obj,))?;
+        *self.wrapper.lock().unwrap_or_else(|e| e.into_inner()) = Some(weak.unbind());
+        Ok(())
     }
 
     #[pyo3(signature = (tura=false))]
@@ -1813,8 +1736,8 @@ impl RpcPy {
         }
     }
 
-    fn bledy(&self) -> PyResult<String> {
-        self.core.bledy(&PySwiat).map_err(|e| e.0)
+    fn bledy(&self, py: Python<'_>) -> PyResult<String> {
+        z_przerwaniem(py, |przerwanie| self.core.bledy(&PySwiat, przerwanie))
     }
 
     fn sygnal(&self, sig: i32, kto: &str, dlaczego: &str) -> PyResult<()> {
@@ -2327,7 +2250,7 @@ fn _zajeta(w: &Bound<'_, PyAny>) -> PyResult<i32> {
 #[pyfunction]
 fn wez_blokade(py: Python<'_>, blok: &Bound<'_, PyAny>) -> PyResult<bool> {
     let fd = blok.call_method0("fileno")?.extract::<i32>()?;
-    z_przerwaniem(py, |przerwanie| rdzen::wez_blokade_fd(fd, przerwanie))
+    z_przerwaniem_detach(py, move |przerwanie| rdzen::wez_blokade_fd(fd, przerwanie))
 }
 
 #[pyfunction]
@@ -2473,220 +2396,6 @@ fn _sprzatnij_po_poprzedniej(w: &Bound<'_, PyAny>) -> PyResult<()> {
     rdzen::sprzatnij_po_poprzedniej_pub(&PySwiat, &w).map_err(|e| e.0)
 }
 
-const ZRODLO_KLAS: &str = r#"
-class Rpc:
-    nazwa = "omp"
-    dopiski = True
-    straz_limitu = True
-
-    def __init__(self, w):
-        self._core = _RpcCore(w)
-
-    def __getattr__(self, name):
-        return getattr(self._core, name)
-
-    def __setattr__(self, name, value):
-        if name == "_core":
-            object.__setattr__(self, name, value)
-        else:
-            setattr(self._core, name, value)
-
-    def ramka(self, d):
-        return self._core.ramka(d)
-
-    def wyslij(self, typ, **pola):
-        return self._core.wyslij(typ, pola)
-
-    def nastepne(self, czas):
-        return self._core.nastepne(czas)
-
-    def bledy(self):
-        return self._core.bledy()
-
-    def sygnal(self, sig, kto, dlaczego):
-        return self._core.sygnal(sig, kto, dlaczego)
-
-    def kod(self):
-        return self._core.kod()
-
-    def zamknij(self, szybko=False, dlaczego="koniec pracy skrzynki"):
-        return self._core.zamknij(szybko, dlaczego)
-
-
-class Sesja:
-    def __init__(self, w):
-        self._core = _SesjaCore(w)
-        self._core._ustaw_wrapper(self)
-
-    def __getattr__(self, name):
-        return getattr(self._core, name)
-
-    def __setattr__(self, name, value):
-        if name == "_core":
-            object.__setattr__(self, name, value)
-        else:
-            setattr(self._core, name, value)
-
-    def proces(self, tura=False):
-        return self._core.proces(tura)
-
-    def zastosuj_opcje(self):
-        return self._core.zastosuj_opcje()
-
-    def zamknij_proces(self, szybko=False, dlaczego="skrzynka kończy pracę"):
-        return self._core.zamknij_proces(szybko, dlaczego)
-
-    def licz(self):
-        return self._core.licz()
-
-    def krok(self, czas):
-        return self._core.krok(czas)
-
-    def obsluz(self, e):
-        return self._core.obsluz(e)
-
-    def zapisz_licznik(self, dane):
-        return self._core.zapisz_licznik(dane)
-
-    def komendy_z_plikow(self):
-        return self._core.komendy_z_plikow()
-
-    def komenda_odpowiedz(self, e):
-        return self._core.komenda_odpowiedz(e)
-
-    def komenda_koniec(self, k, wynik="", blad=None, kompresja=None):
-        return self._core.komenda_koniec(k, wynik, blad, kompresja)
-
-    def tura_z(self, wszystkie, blokady):
-        return self._core.tura_z(wszystkie, blokady)
-
-    def silnik_tury(self):
-        return self._core.silnik_tury()
-
-    def tura_obca(self, nazwa, partia, gdzie, blokady):
-        return self._core.tura_obca(nazwa, partia, gdzie, blokady)
-
-    def po_turze_silnika(self, t, ok, wszystkie):
-        return self._core.po_turze_silnika(t, ok, wszystkie)
-
-    def prowadz(self, t):
-        return self._core.prowadz(t)
-
-    def straz_limitu(self, t):
-        return self._core.straz_limitu(t)
-
-    def wznow_po_ostrzezeniu(self):
-        return self._core.wznow_po_ostrzezeniu()
-
-    def wiadomosc_wznowienia(self, tekst=None):
-        return self._core.wiadomosc_wznowienia(tekst)
-
-    def na_limicie(self, t, wszystkie, sekundy):
-        return self._core.na_limicie(t, wszystkie, sekundy)
-
-    def _model_z_licznika(self):
-        return self._core._model_z_licznika()
-
-    def czekaj_na_limit(self):
-        return self._core.czekaj_na_limit()
-
-    def oddaj(self, t, tekst):
-        return self._core.oddaj(t, tekst)
-
-    def po_turze(self, t, ok, sekundy):
-        return self._core.po_turze(t, ok, sekundy)
-
-    def zwolnij(self):
-        return self._core.zwolnij()
-
-    def petla(self):
-        return self._core.petla()
-"#;
-
-fn dodaj_klasy(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    let py = m.py();
-    let builtins = py.import("builtins")?;
-    builtins.getattr("exec")?.call1((ZRODLO_KLAS, m.dict()))?;
-    Ok(())
-}
-
-fn dodaj_polecenia_impl(sub: &Bound<'_, PyAny>) -> PyResult<()> {
-    let py = sub.py();
-    let so = py.import("jarvo.sesje_omp")?;
-    let ustaw = |parser: &Bound<'_, PyAny>, funkcja: Bound<'_, PyAny>| -> PyResult<()> {
-        let d = PyDict::new(py);
-        d.set_item("funkcja", funkcja)?;
-        parser.call_method("set_defaults", (), Some(&d))?;
-        Ok(())
-    };
-    let kw = PyDict::new(py);
-    kw.set_item(
-        "help",
-        "wiadomość agenta sesji omp do właściciela w trakcie tury (tekst z <<'EOF')",
-    )?;
-    kw.set_item(
-        "description",
-        "Agent sesji omp (Operator, Kernel) oddaje właścicielowi skończoną sprawę albo odpowiedź w trakcie tury: \
-         `jarvo oddaj <<'EOF'`, tekst, `EOF`. Skrzynka sesji pokazuje ją w panelu od razu jako osobną wiadomość.",
-    )?;
-    let o = sub.call_method("add_parser", ("oddaj",), Some(&kw))?;
-    let kw = PyDict::new(py);
-    kw.set_item("nargs", "*")?;
-    kw.set_item("help", "tekst wiadomości (albo na wejściu)")?;
-    o.call_method("add_argument", ("tekst",), Some(&kw))?;
-    ustaw(&o, so.getattr("polecenie_oddaj")?)?;
-
-    let kw = PyDict::new(py);
-    kw.set_item(
-        "help",
-        "przed restartem serwera: czeka na apt i zadania agentów, zamyka sesje omp, naprawia ich koniec i podaje sudo reboot",
-    )?;
-    kw.set_item(
-        "description",
-        "Czeka, aż skończą się apt/dpkg i zadania agentów, zamyka każdy proces omp (rozmowy zapisane), naprawia \
-         koniec plików sesji z sesje.json i wypisuje `sudo reboot` (nigdy `reboot -i`, które przerywa instalację \
-         pakietów).",
-    )?;
-    let r = sub.call_method("add_parser", ("przed-restartem",), Some(&kw))?;
-    ustaw(&r, so.getattr("polecenie_przed_restartem")?)?;
-
-    let kw = PyDict::new(py);
-    kw.set_item(
-        "help",
-        "sesja omp z sesje.json: stan, terminal, skrzynka (rozmówca panelu), wiedza, straz, napraw",
-    )?;
-    kw.set_item(
-        "description",
-        "Wykonawca sesji omp wpisu z panel.zaplecze = omp: terminal i skrzynka biorą tę samą blokadę, skrzynka \
-         prowadzi sesję w jednym procesie `omp --mode rpc` (tury z panelu, dopiski w trakcie tury, /compact, licznik). \
-         Argumenty po `terminal` idą do omp. `wiedza` (mózg sesji z panel.wiedza): stan, przypomnij <tekst>, ocena \
-         <zestaw.json>, indeksuj, tozsamosc; przed-tura i po-turze (stdin) woła wtyczka omp terminalu. `straz` (JSON) \
-         i `napraw`: procesy omp na sesji i koniec pliku sesji, klucz `wszystkie` = każdy wpis.",
-    )?;
-    let s = sub.call_method("add_parser", ("sesja",), Some(&kw))?;
-    let kw = PyDict::new(py);
-    kw.set_item("help", "klucz wpisu w sesje.json (np. gpu)")?;
-    s.call_method("add_argument", ("klucz",), Some(&kw))?;
-    let kw = PyDict::new(py);
-    kw.set_item("nargs", "?")?;
-    kw.set_item(
-        "choices",
-        PyTuple::new(
-            py,
-            ["stan", "terminal", "skrzynka", "wiedza", "straz", "napraw", "silnik"],
-        )?,
-    )?;
-    kw.set_item("help", "domyślnie stan")?;
-    s.call_method("add_argument", ("akcja",), Some(&kw))?;
-    ustaw(&s, so.getattr("polecenie_sesja")?)?;
-    Ok(())
-}
-
-#[pyfunction]
-fn dodaj_polecenia(sub: &Bound<'_, PyAny>) -> PyResult<()> {
-    dodaj_polecenia_impl(sub)
-}
-
 /// Wypełnia podmoduł `sesje_omp`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -2750,7 +2459,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         ("queue", "queue"),
         ("re", "re"),
         ("shutil", "shutil"),
-        ("importlib", "importlib"),
+        ("importlib", "importlib.util"),
     ] {
         m.add(nazwa, py.import(plik)?)?;
     }
@@ -2775,7 +2484,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<RpcPy>()?;
     m.add_class::<TuraPy>()?;
     m.add_class::<SesjaPy>()?;
-    dodaj_klasy(m)?;
 
     m.add_function(wrap_pyfunction!(kod_nieaktualny, m)?)?;
     m.add_function(wrap_pyfunction!(koniec_limitu, m)?)?;
@@ -2839,6 +2547,5 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(polecenie_oddaj, m)?)?;
     m.add_function(wrap_pyfunction!(_tys, m)?)?;
     m.add_function(wrap_pyfunction!(_sprzatnij_po_poprzedniej, m)?)?;
-    m.add_function(wrap_pyfunction!(dodaj_polecenia, m)?)?;
     Ok(())
 }
