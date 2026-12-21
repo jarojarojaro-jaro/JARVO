@@ -1177,6 +1177,10 @@ impl Inotify {
         self.fd
     }
 
+    pub fn ustaw_fd(&mut self, fd: i32) {
+        self.fd = fd;
+    }
+
     #[cfg(target_os = "linux")]
     pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
         let mut zm = BTreeSet::new();

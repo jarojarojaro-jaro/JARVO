@@ -489,7 +489,7 @@ impl InotifyPy {
 
     #[setter]
     fn set_fd(&mut self, wartosc: i32) {
-        zablokuj(&self.rdzen).fd = wartosc;
+        zablokuj(&self.rdzen).ustaw_fd(wartosc);
     }
 
     fn czytaj<'py>(&mut self, py: Python<'py>) -> PyResult<Py<PyAny>> {
@@ -936,7 +936,7 @@ impl KatalogPy {
     }
 
     fn _fd(&self, py: Python<'_>, pid: &str, sciezki: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let zbior = zbiór_stringow(sciezki)?;
+        let zbior = zbior_stringow(sciezki)?;
         let wynik = {
             let k = zablokuj(&self.rdzen);
             if k.proc.is_none() {
@@ -950,7 +950,7 @@ impl KatalogPy {
     }
 
     fn _trzymane(&mut self, py: Python<'_>, sciezki: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let zbior = zbiór_stringow(sciezki)?;
+        let zbior = zbior_stringow(sciezki)?;
         let wynik = zablokuj(&self.rdzen).trzymane(&zbior);
         self.zsynchronizuj_podagentow(py)?;
         self.zsynchronizuj_liste(py)?;
@@ -1556,7 +1556,7 @@ impl CzujnikPy {
         };
         self.zsynchronizuj_pomocnikow(py)?;
         let lista = self.lista_pomocnikow(py, klucz);
-        let elementy = vec![lista.into_any(), zmiana.into_pyobject(py)?.into_any()];
+        let elementy = vec![lista.into_any(), zmiana.into_pyobject(py)?.into_any().unbind()];
         Ok(PyTuple::new(py, elementy)?.into_any().unbind())
     }
 
