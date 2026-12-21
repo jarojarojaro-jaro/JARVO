@@ -581,10 +581,7 @@ mod testy {
             powitanie_bez_imienia("Jestem, A.B!", "A.B").unwrap(),
             "Jestem tutaj, A.B!"
         );
-        assert_eq!(
-            powitanie_bez_imienia("Jestem, AXB!", "A.B").unwrap(),
-            "Jestem, AXB!"
-        );
+        assert_eq!(powitanie_bez_imienia("Jestem, AXB!", "A.B").unwrap(), "Jestem, AXB!");
         assert_eq!(
             powitanie_bez_imienia("  \nJestem, Jaro!", "Jaro").unwrap(),
             "  \nJestem tutaj, Jaro!"
