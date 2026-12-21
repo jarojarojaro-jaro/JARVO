@@ -185,6 +185,7 @@ fn env_npm<'py>(
 /// npm ci z locka tej wersji do `<program>/node-floty/<skrót>`; (wpis narzedzia.json, czy coś zainstalowano).
 #[pyfunction]
 #[pyo3(signature = (program, npm, *, cache, stan=None, bin_ffmpeg=pusta_krotka(), log=domyslny_log(), tu=None, przerwa_npm_s=rdzen::PRZERWA_NPM_S))]
+#[allow(clippy::too_many_arguments)] // Sygnatura Pythona ma wszystkie opcje jako nazwane argumenty PyO3.
 fn zainstaluj<'py>(
     py: Python<'py>,
     program: &Bound<'py, PyAny>,

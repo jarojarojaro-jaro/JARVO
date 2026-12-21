@@ -47,7 +47,7 @@ pub const ZNACZNIK: &str = ".jarvo-lock";
 pub const CACHE_NPM: &str = "npm-floty";
 /// Paczki, które muszą być po `npm ci` (three: podgląd warsztatu 3D, cad.py; playwright-core: skrypty .cjs floty).
 pub const SPRAWDZ: [&str; 6] = ["hyperframes", "inspo-mcp", "lighthouse", "playwright-core", "sharp", "three"];
-/// Wzór błędów sieci przy `npm ci` (ten sam co `jarvo/hermes.py` SIEC_GIT).
+/// Wzór błędów sieci przy `npm ci` (ten sam co `jarvo/hermes.py` SIEC_NPM).
 pub const WZOR_SIEC_NPM: &str = concat!(
     r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|",
     r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up"
@@ -705,8 +705,8 @@ enum WynikParsowania {
 const OPCJE: [&str; 5] = ["--help", "--npm", "--cache", "--stan", "--ffmpeg"];
 
 fn dopasuj_dluga(nazwa: &str) -> Option<&'static str> {
-    if let Some(dokladna) = OPCJE.iter().find(|o| **o == nazwa) {
-        return Some(*dokladna);
+    if let Some(dokladna) = OPCJE.iter().copied().find(|o| *o == nazwa) {
+        return Some(dokladna);
     }
     if !nazwa.starts_with("--") {
         return None;
@@ -1305,6 +1305,6 @@ mod testy {
         assert_eq!(a.npm.as_deref(), Some("n"));
         assert_eq!(a.cache.as_deref(), Some("c"));
         assert_eq!(a.stan.as_deref(), Some("s"));
-        assert_eq!(a.ffmpeg, ["a", "b"]);
+        assert_eq!(a.ffmpeg, ["a".to_owned(), "b".to_owned()]);
     }
 }
