@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use jarvo_rdzen::lokalny_instalator::{
-    self as rdzen, BladHttp, BladInstalacji, BladL, BladUruchomienia, OpisProcesu, Proces, SpecHF, Sprzet,
-    Swiat,
+    self as rdzen, BladHttp, BladInstalacji, BladL, BladUruchomienia, OpisProcesu, Proces, SpecHF, Sprzet, Swiat,
 };
 use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyException, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError};
@@ -312,7 +311,6 @@ fn noop_log(py: Python<'_>) -> Py<PyAny> {
         .unwrap_or_else(|_| py.None())
 }
 
-
 /// Wspólny stan wywołania z wiązania: obiekty Pythona, przechwycony wyjątek i stałe zależności.
 struct SwiatPy {
     u_obj: Option<Py<PyAny>>,
@@ -389,7 +387,12 @@ impl SwiatPy {
             .getattr("komunikat")
             .ok()
             .and_then(|x| x.extract::<String>().ok())
-            .unwrap_or_else(|| v.str().ok().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
+            .unwrap_or_else(|| {
+                v.str()
+                    .ok()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            });
         let en = v
             .getattr("komunikat_en")
             .ok()
@@ -578,11 +581,7 @@ impl Proces for ProcesPy {
         }
     }
 
-    fn wait(
-        &mut self,
-        timeout: f64,
-        przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
-    ) -> Result<bool, BladL> {
+    fn wait(&mut self, timeout: f64, przerwanie: &mut dyn FnMut() -> Result<(), BladL>) -> Result<bool, BladL> {
         if timeout <= 0.0 {
             przerwanie()?;
             return Ok(self.poll()?.is_some());
@@ -675,11 +674,7 @@ fn trampolin_postep(py: Python<'_>, token: usize, args: &Bound<'_, PyTuple>) -> 
     }
 }
 
-fn z_postep_kw<'py>(
-    py: Python<'py>,
-    kwargs: &Bound<'py, PyDict>,
-    token: Option<usize>,
-) -> PyResult<()> {
+fn z_postep_kw<'py>(py: Python<'py>, kwargs: &Bound<'py, PyDict>, token: Option<usize>) -> PyResult<()> {
     match token {
         Some(tok) => {
             let funkcja = PyCFunction::new_closure(
@@ -712,17 +707,13 @@ impl Swiat for SwiatPy {
     type Proces = ProcesPy;
 
     fn os_name(&mut self) -> Result<String, BladL> {
-        let wynik = Python::attach(|py| -> PyResult<String> {
-            py.import("os")?.getattr("name")?.extract()
-        });
+        let wynik = Python::attach(|py| -> PyResult<String> { py.import("os")?.getattr("name")?.extract() });
         wynik.map_err(|e| self.blad_py(e))
     }
 
     fn sys_platform(&mut self) -> String {
-        Python::attach(|py| -> PyResult<String> {
-            py.import("sys")?.getattr("platform")?.extract()
-        })
-        .unwrap_or_else(|_| jarvo_rdzen::system::SYS_PLATFORM.to_owned())
+        Python::attach(|py| -> PyResult<String> { py.import("sys")?.getattr("platform")?.extract() })
+            .unwrap_or_else(|_| jarvo_rdzen::system::SYS_PLATFORM.to_owned())
     }
 
     fn env_os(&mut self) -> Result<Vec<(String, String)>, BladL> {
@@ -868,9 +859,7 @@ impl Swiat for SwiatPy {
         limit: usize,
         tylko_hf: bool,
     ) -> Result<Vec<u8>, BladHttp> {
-        Python::attach(|py| {
-            self.http_zapytanie(py, "GET", url, None, naglowki, timeout, limit, tylko_hf, true)
-        })
+        Python::attach(|py| self.http_zapytanie(py, "GET", url, None, naglowki, timeout, limit, tylko_hf, true))
     }
 
     fn http_get_bytes(
@@ -881,9 +870,7 @@ impl Swiat for SwiatPy {
         limit: usize,
         tylko_hf: bool,
     ) -> Result<Vec<u8>, BladHttp> {
-        Python::attach(|py| {
-            self.http_zapytanie(py, "GET", url, None, naglowki, timeout, limit, tylko_hf, false)
-        })
+        Python::attach(|py| self.http_zapytanie(py, "GET", url, None, naglowki, timeout, limit, tylko_hf, false))
     }
 
     fn http_post(
@@ -894,9 +881,7 @@ impl Swiat for SwiatPy {
         timeout: f64,
         limit: usize,
     ) -> Result<Vec<u8>, BladHttp> {
-        Python::attach(|py| {
-            self.http_zapytanie(py, "POST", url, Some(cialo), naglowki, timeout, limit, false, false)
-        })
+        Python::attach(|py| self.http_zapytanie(py, "POST", url, Some(cialo), naglowki, timeout, limit, false, false))
     }
 
     fn modele_katalog(&mut self, katalog_modeli: &Path, model: &Value) -> Result<PathBuf, BladL> {
@@ -918,13 +903,13 @@ impl Swiat for SwiatPy {
         wynik.map_err(|e| self.blad_py(e))
     }
 
-    fn modele_zainstaluj(
+    fn modele_zainstaluj<'a>(
         &mut self,
         nazwa: &str,
         model: &Value,
         katalog_modeli: &Path,
         pasek: bool,
-        postep: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladL>>,
+        postep: Option<&mut (dyn FnMut(i64, i64, &str) -> Result<(), BladL> + 'a)>,
     ) -> Result<(), BladL> {
         let ma_postep = postep.is_some();
         let mut postep_opt = postep;
@@ -934,7 +919,11 @@ impl Swiat for SwiatPy {
                 None => Ok(()),
             }
         };
-        let token = if ma_postep { Some(zarejestruj_postep(&mut opakowanie)) } else { None };
+        let token = if ma_postep {
+            Some(zarejestruj_postep(&mut opakowanie))
+        } else {
+            None
+        };
         let wynik = Python::attach(|py| -> PyResult<Result<(), String>> {
             let model_py = z_json(py, model)?;
             let m = py.import("jarvo.modele")?;
@@ -970,16 +959,14 @@ impl Swiat for SwiatPy {
     }
 
     fn modele_znacznik(&mut self) -> Result<String, BladL> {
-        let wynik = Python::attach(|py| -> PyResult<String> {
-            py.import("jarvo.modele")?.getattr("ZNACZNIK")?.extract()
-        });
+        let wynik =
+            Python::attach(|py| -> PyResult<String> { py.import("jarvo.modele")?.getattr("ZNACZNIK")?.extract() });
         wynik.map_err(|e| self.blad_py(e))
     }
 
     fn modele_zrodlo(&mut self) -> Result<String, BladL> {
-        let wynik = Python::attach(|py| -> PyResult<String> {
-            py.import("jarvo.modele")?.getattr("ZRODLO")?.extract()
-        });
+        let wynik =
+            Python::attach(|py| -> PyResult<String> { py.import("jarvo.modele")?.getattr("ZRODLO")?.extract() });
         wynik.map_err(|e| self.blad_py(e))
     }
 
@@ -993,13 +980,12 @@ impl Swiat for SwiatPy {
     }
 
     fn pobieracz_agent(&mut self) -> Result<String, BladL> {
-        let wynik = Python::attach(|py| -> PyResult<String> {
-            py.import("jarvo.pobieracz")?.getattr("AGENT")?.extract()
-        });
+        let wynik =
+            Python::attach(|py| -> PyResult<String> { py.import("jarvo.pobieracz")?.getattr("AGENT")?.extract() });
         wynik.map_err(|e| self.blad_py(e))
     }
 
-    fn pobieracz_zainstaluj(
+    fn pobieracz_zainstaluj<'a>(
         &mut self,
         nazwa: &str,
         wersja: &str,
@@ -1008,7 +994,7 @@ impl Swiat for SwiatPy {
         pobrane: &Path,
         pasek: bool,
         usun_archiwum: bool,
-        postep: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladL>>,
+        postep: Option<&mut (dyn FnMut(i64, i64, &str) -> Result<(), BladL> + 'a)>,
     ) -> Result<PathBuf, BladL> {
         let ma_postep = postep.is_some();
         let mut postep_opt = postep;
@@ -1018,7 +1004,11 @@ impl Swiat for SwiatPy {
                 None => Ok(()),
             }
         };
-        let token = if ma_postep { Some(zarejestruj_postep(&mut opakowanie)) } else { None };
+        let token = if ma_postep {
+            Some(zarejestruj_postep(&mut opakowanie))
+        } else {
+            None
+        };
         let wynik = Python::attach(|py| -> PyResult<Result<PathBuf, String>> {
             let plik_py = z_json(py, plik)?;
             let m = py.import("jarvo.pobieracz")?;
@@ -1061,7 +1051,7 @@ impl Swiat for SwiatPy {
         }
     }
 
-    fn pobieracz_pobierz(
+    fn pobieracz_pobierz<'a>(
         &mut self,
         url: &str,
         cel: &Path,
@@ -1069,7 +1059,7 @@ impl Swiat for SwiatPy {
         rozmiar: Option<i64>,
         nazwa: &str,
         pasek: bool,
-        postep: Option<&mut dyn FnMut(i64, i64, &str) -> Result<(), BladL>>,
+        postep: Option<&mut (dyn FnMut(i64, i64, &str) -> Result<(), BladL> + 'a)>,
     ) -> Result<PathBuf, BladL> {
         let ma_postep = postep.is_some();
         let mut postep_opt = postep;
@@ -1079,7 +1069,11 @@ impl Swiat for SwiatPy {
                 None => Ok(()),
             }
         };
-        let token = if ma_postep { Some(zarejestruj_postep(&mut opakowanie)) } else { None };
+        let token = if ma_postep {
+            Some(zarejestruj_postep(&mut opakowanie))
+        } else {
+            None
+        };
         let wynik = Python::attach(|py| -> PyResult<Result<PathBuf, String>> {
             let m = py.import("jarvo.pobieracz")?;
             let kw = PyDict::new(py);
@@ -1090,11 +1084,7 @@ impl Swiat for SwiatPy {
                 Some(r) => r.into_pyobject(py)?.into_any(),
                 None => py.None().into_bound(py),
             };
-            let rezultat = m.call_method(
-                "pobierz",
-                (url, sciezka_py(py, cel)?, sha256, rozmiar_py),
-                Some(&kw),
-            );
+            let rezultat = m.call_method("pobierz", (url, sciezka_py(py, cel)?, sha256, rozmiar_py), Some(&kw));
             match rezultat {
                 Ok(p) => Ok(Ok(sciezka_z(&p)?)),
                 Err(e) => {
@@ -1139,13 +1129,7 @@ impl Swiat for SwiatPy {
         })
     }
 
-    fn local_ai_wlacz(
-        &mut self,
-        adres: &str,
-        nazwa: &str,
-        lista: &Value,
-        domyslny: bool,
-    ) -> Result<Value, BladL> {
+    fn local_ai_wlacz(&mut self, adres: &str, nazwa: &str, lista: &Value, domyslny: bool) -> Result<Value, BladL> {
         Python::attach(|py| -> Result<Value, BladL> {
             let rez: PyResult<Value> = (|| {
                 let u_py = self.u_py(py)?;
@@ -1205,9 +1189,8 @@ impl Swiat for SwiatPy {
     }
 
     fn nadzorca_llama(&mut self) -> Result<String, BladL> {
-        let wynik = Python::attach(|py| -> PyResult<String> {
-            py.import("jarvo.nadzorca")?.getattr("LLAMA")?.extract()
-        });
+        let wynik =
+            Python::attach(|py| -> PyResult<String> { py.import("jarvo.nadzorca")?.getattr("LLAMA")?.extract() });
         wynik.map_err(|e| self.blad_py(e))
     }
 
@@ -1216,7 +1199,9 @@ impl Swiat for SwiatPy {
             let u_py = self.u_py(py)?;
             let m = py.import("jarvo.nadzorca")?;
             let llama: String = m.getattr("LLAMA")?.extract()?;
-            let rezultat = m.call_method1("polacz", (u_py,)).and_then(|k| k.call_method1("restart", (llama,)));
+            let rezultat = m
+                .call_method1("polacz", (u_py,))
+                .and_then(|k| k.call_method1("restart", (llama,)));
             match rezultat {
                 Ok(_) => Ok(Ok(())),
                 Err(e) => {
@@ -1293,10 +1278,7 @@ impl Swiat for SwiatPy {
         let wynik = Python::attach(|py| -> PyResult<PathBuf> {
             let u_py = self.u_py(py)?;
             let m = py.import("jarvo.venvy")?;
-            let p = m.call_method1(
-                "katalog_dla",
-                (u_py, nazwa, z_json(py, wpis)?, sciezka_py(py, python)?),
-            )?;
+            let p = m.call_method1("katalog_dla", (u_py, nazwa, z_json(py, wpis)?, sciezka_py(py, python)?))?;
             sciezka_z(&p)
         });
         wynik.map_err(|e| self.blad_py(e))
@@ -1342,14 +1324,14 @@ impl Swiat for SwiatPy {
         wynik.map_err(|e| self.blad_py(e))
     }
 
-    fn venvy_zainstaluj(
+    fn venvy_zainstaluj<'a>(
         &mut self,
         app: &Path,
         nazwa: &str,
         wpis: &Value,
         uv: &Path,
         python: &Path,
-        _log: Option<&mut dyn FnMut(&str) -> Result<(), BladL>>,
+        _log: Option<&mut (dyn FnMut(&str) -> Result<(), BladL> + 'a)>,
     ) -> Result<Value, BladL> {
         let wynik = Python::attach(|py| -> PyResult<Result<Value, String>> {
             let u_py = self.u_py(py)?;
@@ -1395,11 +1377,11 @@ impl Swiat for SwiatPy {
         })
     }
 
-    fn pobierz_drzewo_hf_hook(
+    fn pobierz_drzewo_hf_hook<'a>(
         &mut self,
         spec: &SpecHF,
         _timeout: f64,
-        _pobierz_json: Option<&mut dyn FnMut(&str) -> Result<Value, BladL>>,
+        _pobierz_json: Option<&mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)>,
     ) -> Result<Vec<Value>, BladL> {
         Python::attach(|py| -> Result<Vec<Value>, BladL> {
             let rez: PyResult<Vec<Value>> = (|| {
@@ -1410,9 +1392,7 @@ impl Swiat for SwiatPy {
                     None => py.None().into_bound(py),
                 };
                 kw.set_item("pobierz_json", pob)?;
-                let w = m
-                    .getattr("pobierz_drzewo_hf")?
-                    .call((spec_py(py, spec)?,), Some(&kw))?;
+                let w = m.getattr("pobierz_drzewo_hf")?.call((spec_py(py, spec)?,), Some(&kw))?;
                 let mut out = Vec::new();
                 for element in w.try_iter()? {
                     out.push(wartosc_py(&element?)?);
@@ -1543,10 +1523,9 @@ impl Swiat for SwiatPy {
                     };
                     kw.set_item("log_plik", lp)?;
                 }
-                let w = m.getattr("_uruchom_proces_w_tle")?.call(
-                    (u_py, argv_py, sciezka_py(py, katalog)?),
-                    Some(&kw),
-                )?;
+                let w = m
+                    .getattr("_uruchom_proces_w_tle")?
+                    .call((u_py, argv_py, sciezka_py(py, katalog)?), Some(&kw))?;
                 Ok(ProcesPy {
                     obj: w.unbind(),
                     blad: self.blad.clone(),
@@ -1572,9 +1551,7 @@ impl Swiat for SwiatPy {
                 };
                 let kw = PyDict::new(py);
                 kw.set_item("limit_s", limit_s)?;
-                let w = m
-                    .getattr("_czekaj_na_serwer")?
-                    .call((adres, proc_py), Some(&kw))?;
+                let w = m.getattr("_czekaj_na_serwer")?.call((adres, proc_py), Some(&kw))?;
                 wartosc_py(&w)
             })();
             rez.map_err(|e| self.blad_z_pyerr(py, e))
@@ -1628,9 +1605,7 @@ impl Swiat for SwiatPy {
         Python::attach(|py| -> Result<String, BladL> {
             let rez: PyResult<String> = (|| {
                 let m = py.import("jarvo.lokalny_instalator")?;
-                let w = m
-                    .getattr("_url_pliku_hf")?
-                    .call1((spec_py(py, spec)?, sciezka))?;
+                let w = m.getattr("_url_pliku_hf")?.call1((spec_py(py, spec)?, sciezka))?;
                 w.extract()
             })();
             rez.map_err(|e| self.blad_z_pyerr(py, e))
@@ -1650,10 +1625,9 @@ impl Swiat for SwiatPy {
                 let m = py.import("jarvo.lokalny_instalator")?;
                 let kw = PyDict::new(py);
                 kw.set_item("pasek", pasek)?;
-                let w = m.getattr("_zapewnij_venv_mlx")?.call(
-                    (u_py, sciezka_py(py, app)?, sprzet_py(py, sprzet)?),
-                    Some(&kw),
-                )?;
+                let w = m
+                    .getattr("_zapewnij_venv_mlx")?
+                    .call((u_py, sciezka_py(py, app)?, sprzet_py(py, sprzet)?), Some(&kw))?;
                 sciezka_z(&w)
             })();
             rez.map_err(|e| self.blad_z_pyerr(py, e))
@@ -1822,10 +1796,7 @@ fn _ram_gb(system: &str) -> f64 {
 }
 
 #[pyfunction]
-fn _wykryj_nvidia(
-    py: Python<'_>,
-    wykonaj: &Bound<'_, PyAny>,
-) -> PyResult<Option<(String, f64, String, f64)>> {
+fn _wykryj_nvidia(py: Python<'_>, wykonaj: &Bound<'_, PyAny>) -> PyResult<Option<(String, f64, String, f64)>> {
     let mut swiat = SwiatPy::new(py, None, None, None);
     let mut cb = wykonaj_z_py(Some(wykonaj), swiat.blad.clone());
     uruchom_rdzen(py, &mut swiat, |_s, _p| rdzen::wykryj_nvidia(&mut *cb))
@@ -1882,13 +1853,7 @@ fn wykryj_sprzet<'py>(
     let sprzet = uruchom_rdzen(py, &mut swiat, |s, przerwanie| {
         let wykonaj_dyn: Option<&mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>> =
             if ma_wykonaj { Some(&mut *cb) } else { None };
-        rdzen::wykryj_sprzet(
-            s,
-            system.as_deref(),
-            arch.as_deref(),
-            wykonaj_dyn,
-            przerwanie,
-        )
+        rdzen::wykryj_sprzet(s, system.as_deref(), arch.as_deref(), wykonaj_dyn, przerwanie)
     })?;
     sprzet_py(py, &sprzet)
 }
@@ -1914,10 +1879,7 @@ fn _format_rozmiar(bajty: i64) -> (String, String) {
 }
 
 #[pyfunction]
-fn wybierz_pakiety_llama(
-    sprzet: &Bound<'_, PyAny>,
-    narzedzia: &Bound<'_, PyAny>,
-) -> PyResult<(String, Vec<String>)> {
+fn wybierz_pakiety_llama(sprzet: &Bound<'_, PyAny>, narzedzia: &Bound<'_, PyAny>) -> PyResult<(String, Vec<String>)> {
     let s = sprzet_z(sprzet)?;
     let n = slownik_py(narzedzia)?;
     Ok(rdzen::wybierz_pakiety_llama(&s, &n))
@@ -2098,9 +2060,7 @@ fn grupuj_pliki_hf<'py>(
     };
     let spec = spec_z(spec)?;
     let mut swiat = SwiatPy::new(py, None, None, None);
-    let (warianty, mmproj) = uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::grupuj_pliki_hf(s, &lista, &spec)
-    })?;
+    let (warianty, mmproj) = uruchom_rdzen(py, &mut swiat, |s, _p| rdzen::grupuj_pliki_hf(s, &lista, &spec))?;
     let lista_py = lista_value_py(py, &warianty)?.into_any();
     let mm_py = match mmproj {
         Some(v) => z_json(py, &v)?,
@@ -2135,19 +2095,12 @@ fn ocen_kwantyzacje_hf<'py>(
     };
     let s = sprzet_z(sprzet)?;
     let (ocenione, domyslna) = rdzen::ocen_kwantyzacje_hf(&lista, &s);
-    Ok((
-        lista_value_py(py, &ocenione)?.into_any(),
-        z_json(py, &domyslna)?,
-    ))
+    Ok((lista_value_py(py, &ocenione)?.into_any(), z_json(py, &domyslna)?))
 }
 
 #[pyfunction]
 #[pyo3(signature = (rozmiar_bajty, sprzet, *, moe=false))]
-fn parametry_ogolne(
-    rozmiar_bajty: i64,
-    sprzet: &Bound<'_, PyAny>,
-    moe: bool,
-) -> PyResult<(Vec<String>, i64)> {
+fn parametry_ogolne(rozmiar_bajty: i64, sprzet: &Bound<'_, PyAny>, moe: bool) -> PyResult<(Vec<String>, i64)> {
     Ok(rdzen::parametry_ogolne(rozmiar_bajty, &sprzet_z(sprzet)?, moe))
 }
 
@@ -2158,12 +2111,7 @@ fn metadane_gguf<'py>(py: Python<'py>, sciezka: &Bound<'py, PyAny>) -> PyResult<
 }
 
 #[pyfunction]
-fn pamiec_kv_gib(
-    meta: &Bound<'_, PyAny>,
-    kontekst: i64,
-    udzial: f64,
-    rozm_gib: f64,
-) -> PyResult<f64> {
+fn pamiec_kv_gib(meta: &Bound<'_, PyAny>, kontekst: i64, udzial: f64, rozm_gib: f64) -> PyResult<f64> {
     Ok(rdzen::pamiec_kv_gib(&slownik_py(meta)?, kontekst, udzial, rozm_gib))
 }
 
@@ -2262,11 +2210,7 @@ fn podpowiedz_gguf_dla_mlx(spec: &Bound<'_, PyAny>) -> PyResult<String> {
 
 #[pyfunction]
 #[pyo3(signature = (config, repo, podkatalog=""))]
-fn _kwant_mlx_etykieta(
-    config: &Bound<'_, PyAny>,
-    repo: &str,
-    podkatalog: &str,
-) -> PyResult<String> {
+fn _kwant_mlx_etykieta(config: &Bound<'_, PyAny>, repo: &str, podkatalog: &str) -> PyResult<String> {
     Ok(rdzen::mlx_kwant_etykieta(&slownik_py(config)?, repo, podkatalog))
 }
 
@@ -2305,10 +2249,7 @@ fn grupuj_pliki_mlx<'py>(
     let (warianty, cfg) = uruchom_rdzen(py, &mut swiat, |s, _p| {
         rdzen::grupuj_pliki_mlx(s, &lista, &spec, cb.as_deref_mut())
     })?;
-    Ok((
-        lista_value_py(py, &warianty)?.into_any(),
-        z_json(py, &cfg)?,
-    ))
+    Ok((lista_value_py(py, &warianty)?.into_any(), z_json(py, &cfg)?))
 }
 
 #[pyfunction]
@@ -2335,10 +2276,7 @@ fn ocen_kwantyzacje_mlx<'py>(
     };
     let s = sprzet_z(sprzet)?;
     let (ocenione, domyslna) = rdzen::ocen_kwantyzacje_mlx(&lista, &s);
-    Ok((
-        lista_value_py(py, &ocenione)?.into_any(),
-        z_json(py, &domyslna)?,
-    ))
+    Ok((lista_value_py(py, &ocenione)?.into_any(), z_json(py, &domyslna)?))
 }
 
 #[pyfunction]
@@ -2451,7 +2389,9 @@ fn sciezka_serwera_mlx(py: Python<'_>, app: Option<&Bound<'_, PyAny>>) -> PyResu
         _ => None,
     };
     let mut swiat = SwiatPy::new(py, None, None, None);
-    let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| Ok(rdzen::sciezka_serwera_mlx(s, app.as_deref())))?;
+    let wynik = uruchom_rdzen(py, &mut swiat, |s, _p| {
+        Ok(rdzen::sciezka_serwera_mlx(s, app.as_deref()))
+    })?;
     Ok(sciezka_py(py, &wynik)?.unbind())
 }
 
@@ -2534,11 +2474,7 @@ fn polecenie_serwera<'py>(
 
 #[pyfunction]
 #[pyo3(signature = (kod=None, tekst="", exc=None))]
-fn blad_inteligentnej_kontroli<'py>(
-    kod: Option<i64>,
-    tekst: &str,
-    exc: Option<&Bound<'py, PyAny>>,
-) -> PyResult<bool> {
+fn blad_inteligentnej_kontroli<'py>(kod: Option<i64>, tekst: &str, exc: Option<&Bound<'py, PyAny>>) -> PyResult<bool> {
     let mut winerror = None;
     let mut exc_tekst = None;
     if let Some(e) = exc.filter(|x| !x.is_none()) {
@@ -2637,15 +2573,7 @@ fn _uruchom_proces_w_tle<'py>(
     };
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
     let proces = uruchom_rdzen(py, &mut swiat, |s, przerwanie| {
-        rdzen::uruchom_proces_w_tle(
-            s,
-            &u_uklad,
-            &argv,
-            &katalog,
-            silnik,
-            log_plik.as_deref(),
-            przerwanie,
-        )
+        rdzen::uruchom_proces_w_tle(s, &u_uklad, &argv, &katalog, silnik, log_plik.as_deref(), przerwanie)
     })?;
     Ok(proces.obj)
 }
@@ -2698,12 +2626,7 @@ fn _procesy_na_porcie(py: Python<'_>, port: u16) -> PyResult<Vec<(i32, String)>>
 
 #[pyfunction]
 #[pyo3(signature = (u, *, limit_s=30.0, port=None))]
-fn zatrzymaj_poprzedni_serwer(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    limit_s: f64,
-    port: Option<u16>,
-) -> PyResult<()> {
+fn zatrzymaj_poprzedni_serwer(py: Python<'_>, u: &Bound<'_, PyAny>, limit_s: f64, port: Option<u16>) -> PyResult<()> {
     let u_uklad = uklad_z(u)?;
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
     uruchom_rdzen(py, &mut swiat, |s, przerwanie| {
@@ -2713,11 +2636,7 @@ fn zatrzymaj_poprzedni_serwer(
 
 #[pyfunction]
 #[pyo3(signature = (proc, limit_s=None))]
-fn _zakoncz_proces(
-    py: Python<'_>,
-    proc: Option<&Bound<'_, PyAny>>,
-    limit_s: Option<f64>,
-) -> PyResult<()> {
+fn _zakoncz_proces(py: Python<'_>, proc: Option<&Bound<'_, PyAny>>, limit_s: Option<f64>) -> PyResult<()> {
     let Some(p) = proc.filter(|x| !x.is_none()) else {
         return Ok(());
     };
@@ -2753,11 +2672,7 @@ fn _rozmiar_pliku(sciezka: Option<&Bound<'_, PyAny>>) -> PyResult<i64> {
 
 #[pyfunction]
 #[pyo3(signature = (sciezka=None, offset=0, maks_bajtow=524288))]
-fn _czytaj_log_od(
-    sciezka: Option<&Bound<'_, PyAny>>,
-    offset: i64,
-    maks_bajtow: i64,
-) -> PyResult<String> {
+fn _czytaj_log_od(sciezka: Option<&Bound<'_, PyAny>>, offset: i64, maks_bajtow: i64) -> PyResult<String> {
     let p = match sciezka {
         Some(o) if !o.is_none() => Some(sciezka_z(o)?),
         _ => None,
@@ -2950,8 +2865,7 @@ fn zglos_z_py(
     let cb = zglos.clone().unbind();
     Box::new(move |etap, opis, opis_en, pobrano, razem| {
         let wynik = Python::attach(|py| -> PyResult<()> {
-            cb.bind(py)
-                .call1((etap, opis, opis_en, pobrano, razem))?;
+            cb.bind(py).call1((etap, opis, opis_en, pobrano, razem))?;
             Ok(())
         });
         match wynik {
@@ -3001,11 +2915,7 @@ fn _zainstaluj_mlx(
 }
 
 #[pyfunction]
-fn _scal_katalog(
-    py: Python<'_>,
-    zrodlo: &Bound<'_, PyAny>,
-    cel: &Bound<'_, PyAny>,
-) -> PyResult<()> {
+fn _scal_katalog(py: Python<'_>, zrodlo: &Bound<'_, PyAny>, cel: &Bound<'_, PyAny>) -> PyResult<()> {
     let zrodlo = sciezka_z(zrodlo)?;
     let cel = sciezka_z(cel)?;
     rdzen::scal_katalog(&zrodlo, &cel).map_err(|e| na_pyerr(py, e))
@@ -3060,9 +2970,7 @@ fn zainstaluj<'py>(
 fn _nadzorca_pilnuje_llamy(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u_uklad = uklad_z(u)?;
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
-    uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::nadzorca_pilnuje_llamy(s, &u_uklad)
-    })
+    uruchom_rdzen(py, &mut swiat, |s, _p| rdzen::nadzorca_pilnuje_llamy(s, &u_uklad))
 }
 
 #[pyfunction]
@@ -3100,14 +3008,7 @@ fn nastepny_lzejszy_kandydat<'py>(
     let meta = opcjonalny_slownik(meta)?;
     let mut swiat = SwiatPy::new(py, None, None, None);
     let wynik = uruchom_rdzen(py, &mut swiat, |s, przerwanie| {
-        rdzen::nastepny_lzejszy_kandydat(
-            s,
-            &lista,
-            sprzet.as_ref(),
-            meta.as_ref(),
-            rozmiar_bajty,
-            przerwanie,
-        )
+        rdzen::nastepny_lzejszy_kandydat(s, &lista, sprzet.as_ref(), meta.as_ref(), rozmiar_bajty, przerwanie)
     })?;
     match wynik {
         Some(v) => Ok(z_json(py, &v)?.unbind()),
@@ -3207,15 +3108,7 @@ fn samonapraw_serwer<'py>(
     };
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
     let wynik = uruchom_rdzen(py, &mut swiat, |s, przerwanie| {
-        rdzen::samonapraw_serwer(
-            s,
-            &u_uklad,
-            powod,
-            sprzet.as_ref(),
-            teraz,
-            cooldown_s,
-            przerwanie,
-        )
+        rdzen::samonapraw_serwer(s, &u_uklad, powod, sprzet.as_ref(), teraz, cooldown_s, przerwanie)
     })?;
     match wynik {
         Some(v) => Ok(z_json(py, &v)?.unbind()),
@@ -3248,9 +3141,7 @@ fn _aktywny_log_mlx(py: Python<'_>, u: &Bound<'_, PyAny>, stan: &Bound<'_, PyAny
 fn przerwij_czytanie_mlx(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u_uklad = uklad_z(u)?;
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
-    uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::przerwij_czytanie_mlx(s, &u_uklad)
-    })
+    uruchom_rdzen(py, &mut swiat, |s, _p| rdzen::przerwij_czytanie_mlx(s, &u_uklad))
 }
 
 #[pyfunction]
@@ -3267,11 +3158,7 @@ fn _czy_stary_modul_mlx(argv: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 #[pyfunction]
 #[pyo3(signature = (argv, *, app=None))]
-fn _czy_stare_polecenie_mlx(
-    py: Python<'_>,
-    argv: &Bound<'_, PyAny>,
-    app: Option<&Bound<'_, PyAny>>,
-) -> PyResult<bool> {
+fn _czy_stare_polecenie_mlx(py: Python<'_>, argv: &Bound<'_, PyAny>, app: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
     let lista = lista_napisow_py(argv)?;
     let app = match app {
         Some(a) if !a.is_none() => Some(sciezka_z(a)?),
@@ -3309,17 +3196,11 @@ fn _zachowac_dobrane_mlx(d: &Bound<'_, PyAny>, argv: &Bound<'_, PyAny>) -> PyRes
 }
 
 #[pyfunction]
-fn _wymaga_przeliczenia_mlx(
-    py: Python<'_>,
-    d: &Bound<'_, PyAny>,
-    argv: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _wymaga_przeliczenia_mlx(py: Python<'_>, d: &Bound<'_, PyAny>, argv: &Bound<'_, PyAny>) -> PyResult<bool> {
     let d = slownik_py(d)?;
     let argv = lista_napisow_py(argv)?;
     let mut swiat = SwiatPy::new(py, None, None, None);
-    uruchom_rdzen(py, &mut swiat, |s, _p| {
-        Ok(rdzen::wymaga_przeliczenia_mlx(s, &d, &argv))
-    })
+    uruchom_rdzen(py, &mut swiat, |s, _p| Ok(rdzen::wymaga_przeliczenia_mlx(s, &d, &argv)))
 }
 
 #[pyfunction]
@@ -3378,14 +3259,7 @@ fn usluga_nadzorcy_gotowa(
     let logi = logi_z_py(logi_od)?;
     let mut swiat = SwiatPy::new(py, None, None, None);
     uruchom_rdzen(py, &mut swiat, |s, _p| {
-        rdzen::usluga_nadzorcy_gotowa(
-            s,
-            adres,
-            logi.as_deref(),
-            sprawdz_odpowiedz,
-            timeout_proby,
-            silnik,
-        )
+        rdzen::usluga_nadzorcy_gotowa(s, adres, logi.as_deref(), sprawdz_odpowiedz, timeout_proby, silnik)
     })
 }
 
@@ -3411,12 +3285,7 @@ fn _zapewnij_narzedzie_manifestu(
 }
 
 #[pyfunction]
-fn _znajdz_program_narzedzia(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    nazwa: &str,
-    exe: &str,
-) -> PyResult<Py<PyAny>> {
+fn _znajdz_program_narzedzia(py: Python<'_>, u: &Bound<'_, PyAny>, nazwa: &str, exe: &str) -> PyResult<Py<PyAny>> {
     let u_uklad = uklad_z(u)?;
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
     let p = uruchom_rdzen(py, &mut swiat, |s, _p| {
@@ -3429,11 +3298,7 @@ fn _znajdz_program_narzedzia(
 }
 
 #[pyfunction]
-fn _znajdz_gotowy_python_mlx(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    app: &Bound<'_, PyAny>,
-) -> PyResult<Py<PyAny>> {
+fn _znajdz_gotowy_python_mlx(py: Python<'_>, u: &Bound<'_, PyAny>, app: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let u_uklad = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let mut swiat = SwiatPy::new(py, Some(u), None, None);
@@ -3738,4 +3603,3 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(pobierz_model_mlx, m)?)?;
     Ok(())
 }
-
