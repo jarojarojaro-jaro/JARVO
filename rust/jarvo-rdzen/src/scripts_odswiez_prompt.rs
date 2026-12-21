@@ -42,13 +42,19 @@ const SQL_ODSWIEZ: &str = "UPDATE sessions SET system_prompt_hash = NULL, system
     WHERE (ended_at IS NULL OR end_reason IN (?, ?, ?, ?)) \
     AND (system_prompt_hash IS NOT NULL OR system_prompt IS NOT NULL)";
 
-/// Błąd SQLite jako komunikat z `sqlite3.OperationalError` (tekst z `sqlite3_errmsg`).
+/// Błąd SQLite z klasą wyjątku Pythona (`DatabaseError`, `IntegrityError`, `OperationalError`) i tekstem z
+/// `sqlite3_errmsg`.
 fn blad_sqlite(blad: rusqlite::Error) -> Blad {
+    let rodzaj = match blad.sqlite_error_code() {
+        Some(ErrorCode::ConstraintViolation) => Rodzaj::SqliteIntegralnosc,
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Rodzaj::SqliteBaza,
+        _ => Rodzaj::Sqlite,
+    };
     let tekst = match &blad {
         rusqlite::Error::SqliteFailure(_, Some(tekst)) => tekst.clone(),
         _ => blad.to_string(),
     };
-    Blad::komunikat(Rodzaj::Sqlite, tekst)
+    Blad::komunikat(rodzaj, tekst)
 }
 
 /// Liczba rozmów, którym wyczyszczono zapisany prompt (tylko te, które go miały).
@@ -193,7 +199,7 @@ mod testy {
     }
 
     #[test]
-    fn blad_sqlite_jest_operational_error() {
+    fn blad_sqlite_zachowuje_klase_i_tekst() {
         let t = Katalog::nowy();
         let pusta = t.sciezka().join("pusta.sqlite");
         Connection::open(&pusta).unwrap();
@@ -205,7 +211,21 @@ mod testy {
         fs::write(&uszkodzona, b"nie baza").unwrap();
         let blad = odswiez(&uszkodzona).unwrap_err();
         assert!(
-            matches!(&blad, Blad::Komunikat { rodzaj: Rodzaj::Sqlite, tekst } if tekst == "file is not a database")
+            matches!(&blad, Blad::Komunikat { rodzaj: Rodzaj::SqliteBaza, tekst } if tekst == "file is not a database")
+        );
+        let ograniczenie = t.sciezka().join("ograniczenie.sqlite");
+        let db = Connection::open(&ograniczenie).unwrap();
+        db.execute_batch(
+            "CREATE TABLE sessions (ended_at INTEGER, end_reason TEXT, system_prompt_hash TEXT, \
+             system_prompt TEXT NOT NULL); \
+             INSERT INTO sessions VALUES (NULL, NULL, NULL, 'tekst');",
+        )
+        .unwrap();
+        drop(db);
+        let blad = odswiez(&ograniczenie).unwrap_err();
+        assert!(
+            matches!(&blad, Blad::Komunikat { rodzaj: Rodzaj::SqliteIntegralnosc, tekst }
+                if tekst == "NOT NULL constraint failed: sessions.system_prompt")
         );
     }
 
