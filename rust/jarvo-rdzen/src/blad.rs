@@ -34,6 +34,10 @@ pub enum Rodzaj {
     Uklad,
     /// `manifest.BrakNarzedzia`: narzędzia albo pliku platformy nie ma w manifeście.
     BrakNarzedzia,
+    /// `venvy.BladVenvu`: venv się nie zbudował.
+    Venv,
+    /// `hermes.BladHermesa`: program instalacji nie przeszedł.
+    Hermes,
 }
 
 /// Błąd operacji rdzenia.
