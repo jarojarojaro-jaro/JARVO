@@ -8,6 +8,7 @@ use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::stan::{self as rdzen, BladModulu, BladStan, OpisCzesci, ProgiWiedzy};
 use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple};
 
 use crate::sciezki::uklad_z;
@@ -17,6 +18,8 @@ pub const OPIS: &str = "`jarvo stan [temat…]`: stan tej instalacji jednym pole
                         (docs/NATYWNIE.md c4); logika w jarvo-rdzen (rust/jarvo-rdzen/src/stan.rs).";
 
 const MODULY: [&str; 3] = ["jarvo.stan", "jarvo.jarvo_rdzen.stan", "jarvo_rdzen.stan"];
+
+static WOLAJ_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
 /// Wyjątek SQLite Pythona o nazwie `klasa` (`sqlite3.OperationalError` itd.) z komunikatem `tekst`.
 pub fn wyjatek_sqlite(py: Python<'_>, klasa: &str, tekst: String) -> PyErr {
@@ -95,9 +98,14 @@ fn domyslne_tematy() -> Py<PyAny> {
 }
 
 fn domyslny_wolaj() -> Py<PyAny> {
-    Python::attach(|py| match funkcja_z_modulu(py, "wolaj") {
-        Ok(f) => f.unbind(),
-        Err(_) => py.None(),
+    Python::attach(|py| {
+        if let Some(f) = WOLAJ_FN.get(py) {
+            return f.clone_ref(py);
+        }
+        match funkcja_z_modulu(py, "wolaj") {
+            Ok(f) => f.unbind(),
+            Err(_) => py.None(),
+        }
     })
 }
 
@@ -600,6 +608,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         .call1(("Callable[[list[str]], str]", &globals))?;
     m.add("Wolaj", wolaj_typ)?;
     m.add_function(wrap_pyfunction!(wolaj, m)?)?;
+    let funkcja_wolaj = m.getattr("wolaj")?;
+    let _ = WOLAJ_FN.set(py, funkcja_wolaj.unbind());
     m.add_function(wrap_pyfunction!(kiedy, m)?)?;
     m.add_function(wrap_pyfunction!(z_yaml, m)?)?;
     m.add_function(wrap_pyfunction!(czesc_serwis, m)?)?;
