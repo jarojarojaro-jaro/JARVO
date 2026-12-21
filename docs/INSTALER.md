@@ -174,41 +174,26 @@ i rzadkie klony źródeł skilli ok. 40 MB (szacunek).
 
 ---
 
-**Sekcje 1–8 to historia drogi z Dockerem i WSL** (instalator z katalogu głównego repo, do etapu E13). Na Windowsie
-`install.ps1` z katalogu głównego tylko przekierowuje już na `jarvo/bootstrap/install.ps1` (stare linki dają wersję
-natywną); `install.sh` i `bin/jarvo` służą jeszcze serwerowi (VPS, [RUNBOOK.md](RUNBOOK.md)) i starym instalacjom.
+**Sekcje 1 do 8 opisują aktualne pliki instalatora i archiwalny projekt drogi z Dockerem.** Na wszystkich systemach
+(Linux, macOS, Windows) instalacja jest natywna bez Dockera i WSL (`jarvo/bootstrap/install.sh`,
+`jarvo/bootstrap/install.ps1`). Pliki `install.sh` i `install.ps1` w katalogu głównym przekierowują do bootstrapu.
 
 ## 1. Co jest dziś
 
 | Element | Plik | Co robi |
 |---|---|---|
-| Instalator Linux/WSL/macOS | [`install.sh`](../install.sh) | **Od etapu E13** na macOS uruchamia instalację natywną (`jarvo/bootstrap/install.sh`, stara z Dockerem przenoszona za zgodą), w WSL kończy się poleceniem PowerShella (instalacja natywna na Windowsie); gałęzie Homebrew, Colima i `jarvo.cmd` usunięte. Dawniej: Linux i WSL: sprawdza sprzęt, doinstalowuje `git curl python3 openssl` i Docker Engine, grupa `docker`, klon do `~/jarvo`, polecenie `jarvo`, `jarvo up`, autostart pomocnika, dashboard w przeglądarce; ponowne wklejenie = aktualizacja. macOS (12+): Homebrew (z narzędziami Xcode), `bash git python openssl@3`, Docker w Colimie (działający Docker Desktop/OrbStack zostaje), dane w wolumenach, LaunchAgent. Prywatne repo: klucz dostępu (`JARVO_TOKEN` albo pytanie tylko wtedy, gdy GitHub odmówi dostępu; chwilowy błąd gita, np. równoległy `git fetch` pomocnika aktualizacji starej instalacji, instalator ponawia do 3 razy bez pytania), zapisany tylko w `.git/config` repo (0600). `sudo` dopiero wtedy, gdy coś naprawdę go wymaga |
-| Instalator Windows | [`install.ps1`](../install.ps1) | od etapu E13 przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna bez WSL); dawniej: WSL2, własna dystrybucja `Jarvo` i Docker Engine w niej |
+| Instalator Linux/WSL/macOS | [`install.sh`](../install.sh) | zatrzymuje się na starej instalacji z Dockerem; na Linuksie i macOS uruchamia instalację natywną (`jarvo/bootstrap/install.sh`); w WSL podaje polecenie PowerShella dla instalacji natywnej na Windowsie |
+| Instalator Windows | [`install.ps1`](../install.ps1) | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna bez WSL) |
 | Polecenie użytkownika | `jarvo` (`jarvo/cli.py`) | `up`, `down`, `status`, `logs`, `update`, `chat`, `panel`, `autostart`, `doctor`, `wiedza`, `rutyny`, `komputer`, `android`, `uninstall`, `version`, `help` |
 | Instalacja natywna | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`, `jarvo/instalator.py` | instalacja na Linux, macOS i Windows bez Dockera |
 | Autostart | `jarvo/autostart.py` | Linux: `systemd --user` (`jarvo.service`), macOS: LaunchAgent (`pl.jarvo.nadzorca`), Windows: Harmonogram zadań (`Jarvo-<SID>`) |
 | Testy | [`tests/test_installer.py`](../tests/test_installer.py), [`.github/workflows/installer.yml`](../.github/workflows/installer.yml), [`.github/workflows/natywnie.yml`](../.github/workflows/natywnie.yml) | testy składni i próby na sucho `install.sh` oraz testy instalacji natywnej na Linux, macOS i Windows |
 
-Polecenia ze strony: `curl -fsSL …/install.sh | bash` oraz `irm …/install.ps1 | iex`.
+Polecenia instalacji natywnej: `curl -fsSL …/install.sh | bash` (Linux, macOS) oraz `irm …/install.ps1 | iex` (Windows).
 
-**Gdy czegoś brakuje:** instalator doinstalowuje to sam na każdym systemie: Linux i WSL (etap 1), macOS (etap 3),
-Windows (etap 4: WSL, Linux i Docker). Człowiek potrzebny jest tylko do hasła / zgody administratora i restartu
-Windowsa po włączeniu WSL.
-
-Obraz `jarvo-hermes:local` instalator pobiera gotowy z GHCR (etap 2, amd64 i arm64, ok. 2,5 GB, ~2–3 minuty;
-na ekranie licznik pobranych warstw, zerwane pobieranie ponawia raz). Gdy obrazu tej wersji jeszcze nie ma, a `infra/`
-albo `branding/` zmieniły się w ostatniej godzinie (CI właśnie go buduje), `scripts/obraz.sh` czeka na niego do
-20 minut (`JARVO_IMAGE_WAIT`, 0 = nie czekaj); dopiero potem buduje na miejscu (kilka–kilkanaście minut, 8 GB RAM).
-Obraz arm64 (Apple Silicon, Windows na ARM) buduje i uruchamia CI na natywnym runnerze arm64.
-
-**Aktualizacje i nowe zależności.** Każda nowa zależność floty trafia do obrazu (`infra/Dockerfile`,
-`infra/node`, `infra/python`): CI buduje nowy obraz, a `deploy.sh` u każdego go pobiera, więc użytkownik
-nie robi nic. Zmiana tego, co musi być na komputerze (program hosta, wersja Dockera, autostart), idzie do
-`install.sh` / `install.ps1` z podbiciem `HOST_VERSION` w `install.sh`: `jarvo update` uruchamia nowy
-instalator, a `deploy.sh` przypomina „uruchom jarvo update”, gdy `compose/.host-version` jest starsza. Na Windowsie
-`jarvo update` w Linuksie odświeża wszystko poza samym Windowsem, z wyjątkiem polecenia `jarvo` w PowerShellu
-(`install.sh` zakłada je z WSL, `HOST_VERSION` 5); zmiana w `install.ps1` (WSL, autostart) wymaga
-ponownego `irm https://jarvo.pl/install.ps1 | iex` (drugie uruchomienie = aktualizacja).
+Zależności floty (narzędzia, Python, venvy, modele, Node) instalator pobiera z manifestu `vendor/natywne.yaml` i
+`vendor/natywne.lock.json` z przypiętą wersją i sumą SHA-256. Aktualizacje kodu, zależności i buildu floty wykonuje
+`jarvo update`.
 
 **`HOST_VERSION` 4:** adres dashboardu to `/jarvo` (zakładka Jarvo, [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).
 Na komputerze nic nowego do zainstalowania: `jarvo open` i `jarvo haslo` podają nowy adres już po samym `git pull`
@@ -522,12 +507,10 @@ Na świeżym koncie użytkownika (albo maszynie wirtualnej), bez Dockera:
 
 | Plik | Rola | Stan |
 |---|---|---|
-| `install.sh` | bootstrap: system, pakiety, Docker (Engine / Colima / istniejący), klucz dostępu, klon, `jarvo up`, autostart, dashboard, `HOST_VERSION` | ✅ Linux/WSL; ✅ macOS (czeka na próbę na Macu) |
-| `install.ps1` | od 2026-10-25 przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna; stara z WSL przenoszona za zgodą) | ✅ |
-| `scripts/local-up.sh` | postawienie floty; tryb bez pytań, `--prepare`, `JARVO_NO_BUILD`, wolumeny (`JARVO_VOLUMES`, macOS domyślnie) | ✅ |
-| `bin/jarvo` | polecenie użytkownika (`up`, `down`, `status`, `logs`, `update`, `chat`, `open`, `pliki`, `autostart`, `uninstall`, `version`); macOS: Colima, LaunchAgent, wolumeny | ✅ |
-| `infra/autostart/` | `jarvo-updater.service` (systemd user), `pl.jarvo.updater.plist` (LaunchAgent macOS) | ✅ |
-| `scripts/install-test.sh` | instalacja od zera w świeżym kontenerze Ubuntu/Debian z własnym Dockerem: piaskownica (obrazy z zewnętrznego Dockera) albo CI / zwykła maszyna (`JARVO_TEST_PULL=1`: `jarvo up` pobiera obraz z GHCR) | ✅ |
-| `tests/test_installer.py` | składnia, shellcheck, próby na sucho (Linux i macOS), klucz dostępu, `jarvo`, `local-up.sh --prepare`, wolumeny, przypięty Hermes | ✅ |
-| `.github/workflows/obraz.yml`, `scripts/obraz.sh` | obraz amd64+arm64 do GHCR, pobieranie zamiast budowy | ✅ |
-| `.github/workflows/installer.yml` | przy każdej zmianie instalatora i obrazu floty (`infra/Dockerfile`, `infra/node`, `infra/python`, `infra/bin`): Linux od zera w świeżym Ubuntu z obrazem z GHCR (`install-test.sh`, `JARVO_TEST_PULL=1`), macOS (bash 3.2, próba na sucho: `install.sh` przekazuje do instalacji natywnej; `jarvo` starej instalacji i plik LaunchAgent sprawdzony `plutil`) | ✅ |
+| `install.sh` | ochrona przed nadpisaniem starej instalacji z Dockerem, przekazanie Linuksa i macOS do `jarvo/bootstrap/install.sh`, komunikat PowerShella w WSL | ✅ |
+| `install.ps1` | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna) | ✅ |
+| `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1` | pobranie kodu i uruchomienie `jarvo/instalator.py` | ✅ |
+| `jarvo/cli.py`, `jarvo/instalator.py`, `jarvo/autostart.py` | polecenie użytkownika `jarvo`, kroki instalacji, autostart (`systemd --user`, LaunchAgent, Harmonogram zadań) | ✅ |
+| `tests/test_installer.py` | składnia i próby na sucho `install.sh` (Linux, macOS, WSL, stara instalacja) | ✅ |
+| `.github/workflows/installer.yml` | próby `install.sh` na Linuksie i macOS | ✅ |
+| `.github/workflows/natywnie.yml` | instalacja natywna i testy na pięciu systemach | ✅ |
