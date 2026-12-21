@@ -25,7 +25,6 @@ use crate::fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona, typ_py
 use crate::fundament::proces;
 use crate::fundament::sciezka::{tekst, zlacz, zlacz_wiele};
 use crate::fundament::tekst::linie as linie_pythona;
-use crate::hermes;
 use crate::przenosne::{self, Kodowanie};
 use crate::sciezki::{self, MACOS, Uklad, WINDOWS};
 use crate::srodowisko;
@@ -462,16 +461,14 @@ pub fn _strumien<E: From<Blad>>(
         }
         Ok(())
     };
-    let env_map: hermes::EnvMap = env.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
-    let przemilcz: Option<hermes::PrzemilczFn<'_, Blad>> = None;
-    let wynik = hermes::strumien_z_predykatem::<Blad>(
-        argv,
-        cwd,
-        &env_map,
-        &mut log_blad,
-        przemilcz,
+    let mut cmd = polecenie(argv, Some(cwd), env);
+    let wynik = proces::strumien_linii(
+        &mut cmd,
         false,
+        &mut log_blad,
+        &mut |_| Ok(false),
         &mut przerwanie_blad,
+        false,
     );
     drop(log_blad);
     drop(przerwanie_blad);
@@ -2103,7 +2100,7 @@ mod testy {
         let prog = skrypt(
             &t,
             "strumien",
-            "#!/bin/sh\nprintf '\\033[31mczerwony\\033[0m\\n\\n'\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do echo \"linia $i\"; done\n",
+            "#!/bin/sh\nprintf '\\033[31mczerwony\\033[0m\\n\\n10%%\\n20%%\\n'\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do echo \"linia $i\"; done\n",
         );
         let argv = vec![tekst(&prog)];
         let cwd = t.sciezka();
@@ -2120,6 +2117,7 @@ mod testy {
         let (kod, ogon) = _strumien_test(&argv, cwd, &mut log, 5.0, styl, &mut || Ok(())).unwrap();
         assert_eq!(kod, 0);
         assert!(logi.contains(&"  czerwony".to_owned()));
+        assert_eq!(&logi[1..3], ["  10%", "  20%"]);
         assert!(logi.iter().all(|x| !x.contains('\u{1b}')));
         assert!(!logi.iter().any(|x| x.trim().is_empty()));
         assert_eq!(ogon.len(), 12);
