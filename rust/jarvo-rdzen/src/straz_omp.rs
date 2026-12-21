@@ -1036,10 +1036,7 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
 }
 
 /// Jak `napraw`, z przerwaniem sprawdzanym przy odczycie i przed dopisaniem wpisu.
-pub fn napraw_z_przerwaniem(
-    plik: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, Blad> {
+pub fn napraw_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     let k = koniec_z_przerwaniem(plik, &mut *przerwanie)?;
     let mut wynik = match k {
         Value::Object(m) => m,
@@ -1573,11 +1570,7 @@ mod testy {
         let mut wywolania = 0;
         let mut przerwanie = || -> std::io::Result<()> {
             wywolania += 1;
-            if wywolania >= 2 {
-                Err(przerwanie_io())
-            } else {
-                Ok(())
-            }
+            if wywolania >= 2 { Err(przerwanie_io()) } else { Ok(()) }
         };
         let k = koniec_z_przerwaniem(&p, &mut przerwanie);
         assert!(k.is_err(), "przerwanie nie może wrócić jako brak pliku: {k:?}");
@@ -1586,11 +1579,7 @@ mod testy {
         let mut wywolania = 0;
         let mut przerwanie = || -> std::io::Result<()> {
             wywolania += 1;
-            if wywolania >= 2 {
-                Err(przerwanie_io())
-            } else {
-                Ok(())
-            }
+            if wywolania >= 2 { Err(przerwanie_io()) } else { Ok(()) }
         };
         let r = napraw_z_przerwaniem(&p, &mut przerwanie);
         assert!(r.is_err());
@@ -1607,11 +1596,7 @@ mod testy {
         let mut wywolania = 0;
         let mut przerwanie = || -> std::io::Result<()> {
             wywolania += 1;
-            if wywolania >= 5 {
-                Err(przerwanie_io())
-            } else {
-                Ok(())
-            }
+            if wywolania >= 5 { Err(przerwanie_io()) } else { Ok(()) }
         };
         let r = napraw_z_przerwaniem(&p, &mut przerwanie);
         assert!(r.is_err());
@@ -1629,11 +1614,7 @@ mod testy {
         let mut wywolania = 0;
         let mut przerwanie = || -> std::io::Result<()> {
             wywolania += 1;
-            if wywolania >= 2 {
-                Err(przerwanie_io())
-            } else {
-                Ok(())
-            }
+            if wywolania >= 2 { Err(przerwanie_io()) } else { Ok(()) }
         };
         let wynik = procesy_z_przerwaniem(Path::new("/tmp"), &mut przerwanie);
         #[cfg(target_os = "linux")]
@@ -1650,11 +1631,7 @@ mod testy {
         let mut wywolania = 0;
         let mut przerwanie = || -> std::io::Result<()> {
             wywolania += 1;
-            if wywolania >= 2 {
-                Err(przerwanie_io())
-            } else {
-                Ok(())
-            }
+            if wywolania >= 2 { Err(przerwanie_io()) } else { Ok(()) }
         };
         let wynik = apt_pracuje_z_przerwaniem(&mut przerwanie);
         #[cfg(target_os = "linux")]
