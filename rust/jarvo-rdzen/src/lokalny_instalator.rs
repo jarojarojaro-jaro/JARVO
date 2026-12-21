@@ -75,7 +75,7 @@ const FLAGI_OKNA_MLX: [(&str, usize); 4] = [
     ("--prompt-cache-size", 1),
 ];
 const KOLEJNOSC_MODELI: [&str; 4] = ["qwen4-35b-a3b", "qwen3-8b", "qwen3-4b", "qwen3-1-7b"];
-const GGUF_SKALARY: [(&str, i64); 12] = [
+const GGUF_SKALARY: [(&str, i64); 11] = [
     ("B", 0),
     ("b", 1),
     ("H", 2),
@@ -1415,7 +1415,7 @@ pub fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
         if rozm_gib > 0.0 && rozm_gib <= vram * 0.90 {
             "99".into()
         } else if rozm_gib > 0.0 && vram >= 2.0 {
-            let warstwy = get(wpis, "meta")
+            let warstwy = get(&wpis, "meta")
                 .and_then(|m| get_int_opt(m, "warstwy"))
                 .filter(|&x| x > 0)
                 .unwrap_or(36);
@@ -1786,7 +1786,7 @@ pub fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladL> {
     if t.is_empty() || char_len(t) > 300 || t.chars().any(|c| system::py_isspace(c) || (c as u32) < 32) {
         return Err(blad_link());
     }
-    let mut org: String;
+    let org: String;
     let mut repo: String;
     let mut kwant = String::new();
     let mut plik = String::new();
@@ -5697,10 +5697,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
         zapisz_stan_uslugi(u, &d)?;
     } else {
         swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
-        let mut proc_opt = None;
-        let mut argv_opt = Vec::new();
-        let mut ustawienie_opt = json!({});
-        loop {
+        let (mut proc_opt, argv_opt, ustawienie_opt) = loop {
             let nazwa = get_str(&model_plan, "nazwa");
             zglaszacz.zglos(
                 "uruchamianie",
@@ -5721,11 +5718,8 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                 limit,
             ) {
                 Ok((proc, argv, ustawienie, l)) => {
-                    proc_opt = Some(proc);
-                    argv_opt = argv;
-                    ustawienie_opt = ustawienie;
                     lista = l;
-                    break;
+                    break (Some(proc), argv, ustawienie);
                 }
                 Err(BladL::Instalacji(e)) => {
                     if e.kod != "za_malo_pamieci" {
@@ -5813,7 +5807,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                 }
                 Err(e) => return Err(e),
             }
-        }
+        };
         ustaw_w_mapie(&mut stan_u, "argv", json!(argv_opt));
         let kontekst = get_int(&ustawienie_opt, "kontekst", 0);
         ustaw_w_mapie(&mut stan_u, "kontekst", json!(kontekst));
@@ -7901,15 +7895,20 @@ mod testy {
 
     fn uklad(t: &Katalog) -> sciezki::Uklad {
         let root = t.sciezka().join("j");
-        let p = |n: &str| root.join(n);
+        let program = root.join("program");
+        let dane = root.join("dane");
+        let stan = root.join("stan");
+        let logi = root.join("logi");
+        let cache = root.join("cache");
+        let build = root.join("build");
         let u = sciezki::Uklad {
             root,
-            program: p("program"),
-            dane: p("dane"),
-            stan: p("stan"),
-            logi: p("logi"),
-            cache: p("cache"),
-            build: p("build"),
+            program,
+            dane,
+            stan,
+            logi,
+            cache,
+            build,
         };
         fs::create_dir_all(&u.program).unwrap();
         fs::create_dir_all(&u.dane).unwrap();
@@ -8095,9 +8094,11 @@ mod testy {
         }
 
         fn nastepny_http(&mut self) -> Result<Vec<u8>, BladHttp> {
-            self.http.pop_front().unwrap_or_else(|| BladHttp::Polaczenie {
-                tekst: "brak odpowiedzi".into(),
-                powod: "brak odpowiedzi".into(),
+            self.http.pop_front().unwrap_or_else(|| {
+                Err(BladHttp::Polaczenie {
+                    tekst: "brak odpowiedzi".into(),
+                    powod: "brak odpowiedzi".into(),
+                })
             })
         }
     }
@@ -8456,7 +8457,7 @@ mod testy {
 
     #[test]
     fn wykrywanie_sprzetu_gpu_i_pamieci() {
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         assert_eq!(wykonaj_cicho(&[], 5.0, &mut przerwanie).unwrap(), (-1, String::new()));
         let argv: Vec<String> = if cfg!(windows) {
             vec!["cmd".into(), "/C".into(), "echo ok".into()]
@@ -8483,7 +8484,7 @@ mod testy {
         assert_eq!(nv.1, 12.0);
         assert_eq!(nv.2, "572.83");
         assert_eq!(nv.3, 11.0);
-        let mut brak = |_cmd: &[String]| Ok((1, String::new()));
+        let mut brak = |_cmd: &[String]| -> Result<(i32, String), BladL> { Ok((1, String::new())) };
         assert!(pamiec_naszego_serwera(&mut brak).unwrap().is_none());
         assert!(wykryj_nvidia(&mut brak).unwrap().is_none());
 
@@ -8496,7 +8497,7 @@ mod testy {
         assert_eq!(inne.1, "AMD Radeon RX 7700 XT");
         assert!((inne.2 - 12.0).abs() < 0.01);
 
-        let mut wired = |_cmd: &[String]| Ok((0, "8192\n".into()));
+        let mut wired = |_cmd: &[String]| -> Result<(i32, String), BladL> { Ok((0, "8192\n".into())) };
         assert_eq!(apple_wired_limit_mb(&mut wired).unwrap(), 8192);
         assert_eq!(apple_wired_limit_mb(&mut brak).unwrap(), 0);
         assert!((limit_gpu_apple(32.0, 0) - 32.0 * 2.0 / 3.0).abs() < 1e-9);
@@ -8633,9 +8634,9 @@ mod testy {
         assert_eq!(kod_bledu(blad), "nieznany_model");
 
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let plan = plan_instalacji(&mut a, &repo(), Some(&rtx), "", None, &mut przerwanie).unwrap();
-        assert_eq!(plan["mozliwy"], true);
+        assert_eq!(plan["mozliwy"].as_bool(), Some(true));
         assert_eq!(plan["model"]["id"], "qwen4-35b-a3b");
         assert_eq!(plan["backend"], "cuda");
         assert!(plan["pobranie_bajty"].as_i64().unwrap() > 20_000_000_000);
@@ -8645,7 +8646,7 @@ mod testy {
             assert_eq!(p["sha256"].as_str().unwrap().len(), 64);
         }
         let plan_slaby = plan_instalacji(&mut a, &repo(), Some(&slaby), "", None, &mut przerwanie).unwrap();
-        assert_eq!(plan_slaby["mozliwy"], false);
+        assert_eq!(plan_slaby["mozliwy"].as_bool(), Some(false));
         assert!(plan_slaby["powod"].as_str().unwrap().contains("za mało pamięci"));
     }
 
@@ -8710,7 +8711,7 @@ mod testy {
         assert_eq!(warianty.len(), 1);
         assert_eq!(warianty[0]["kwantyzacja"], "Q4_K_M");
         assert_eq!(warianty[0]["czesci"], 1);
-        assert_eq!(warianty[0]["ma_wizje"], true);
+        assert_eq!(warianty[0]["ma_wizje"].as_bool(), Some(true));
         assert_eq!(mmproj.unwrap()["cel"], "mmproj-F16.gguf");
         let wagi = vec![
             wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_027_783_488, &sha),
@@ -8719,8 +8720,8 @@ mod testy {
         ];
         let (ocenione, domyslna) = ocen_kwantyzacje_hf(&wagi, &rtx5070());
         assert_eq!(ocenione.len(), 3);
-        assert_eq!(domyslna["polecana"], true);
-        assert!(ocenione.iter().any(|w| w["miesci_sie"] == true));
+        assert_eq!(domyslna["polecana"].as_bool(), Some(true));
+        assert!(ocenione.iter().any(|w| w["miesci_sie"].as_bool() == Some(true)));
         let wybor = wybor_kwantyzacji(&wagi);
         assert_eq!(wybor["kwantyzacja"], "Q4_K_M");
         let wybrany = dopasuj_wariant_hf(&wagi, &spec, "IQ3_XXS").unwrap().unwrap();
@@ -8744,14 +8745,14 @@ mod testy {
         let mut a = Atrapa::nowa();
         a.http_ok(br#"{"ok":true}"#.to_vec());
         let v = pobierz_json_hf(&mut a, "https://huggingface.co/x", &spec, 1.0, None).unwrap();
-        assert_eq!(v["ok"], true);
+        assert_eq!(v["ok"].as_bool(), Some(true));
         a.http_blad(401);
         let e = pobierz_json_hf(&mut a, "https://huggingface.co/x", &spec, 1.0, None).unwrap_err();
         assert_eq!(kod_bledu(e), "hf_wymaga_logowania");
         a.http_blad(404);
         let e = pobierz_json_hf(&mut a, "https://huggingface.co/x", &spec, 1.0, None).unwrap_err();
         assert_eq!(kod_bledu(e), "hf_nie_znaleziono");
-        let mut cb = |_u: &str| Ok(json!({"z": 3}));
+        let mut cb = |_u: &str| -> Result<Value, BladL> { Ok(json!({"z": 3})) };
         let v = pobierz_json_hf(&mut a, "https://huggingface.co/x", &spec, 1.0, Some(&mut cb)).unwrap();
         assert_eq!(v["z"], 3);
         a.http_ok(br#"[{"type":"file","path":"a.gguf"}]"#.to_vec());
@@ -8811,7 +8812,7 @@ mod testy {
         let k = kandydaci_okna(&meta, 2 * 1024 * 1024 * 1024, &gtx, 512, true);
         assert_eq!(k[0]["kontekst"], 128000);
         assert_eq!(k[0]["kv"], "q4_0");
-        assert_eq!(k[0]["miesci_sie"], true);
+        assert_eq!(k[0]["miesci_sie"].as_bool(), Some(true));
         assert_eq!(k[0]["flagi"], json!(["-c", "128000", "-ctk", "q4_0", "-ctv", "q4_0"]));
         assert_eq!(k.last().unwrap()["flagi"].as_array().unwrap().last().unwrap(), "-nkvo");
         let cpu8 = sprzet("linux", "x64", "linux-x64", 8.0, "brak", "", 0.0, "");
@@ -8899,9 +8900,9 @@ mod testy {
         assert!(czy_repo_mlx(&wpisy, &spec, Some(&cfg), None));
         let mut a = Atrapa::nowa();
         let rek = rekord_pliku_hf(&mut a, &wpisy[1], &spec).unwrap().unwrap();
-        assert_eq!(rek["waga"], true);
+        assert_eq!(rek["waga"].as_bool(), Some(true));
         assert_eq!(rek["sha256"], "b".repeat(64));
-        let mut cb = |_u: &str| Ok(cfg.clone());
+        let mut cb = |_u: &str| -> Result<Value, BladL> { Ok(cfg.clone()) };
         let (warianty, cfg_out) = grupuj_pliki_mlx(&mut a, &wpisy, &spec, Some(&mut cb)).unwrap();
         assert_eq!(warianty.len(), 1);
         assert_eq!(warianty[0]["kwantyzacja"], "4bit");
@@ -8912,12 +8913,12 @@ mod testy {
         assert_eq!(kand[0]["kv"], "q4_0");
         let (ocen, dom) = ocen_kwantyzacje_mlx(
             &[
-                json!({"id": "4bit", "kwantyzacja": "4bit", "rozmiar": 8 * 1024 * 1024 * 1024, "rozmiar_modelu": 8 * 1024 * 1024 * 1024, "meta": meta_w, "pliki": []}),
+                json!({"id": "4bit", "kwantyzacja": "4bit", "rozmiar": 8i64 * 1024 * 1024 * 1024, "rozmiar_modelu": 8i64 * 1024 * 1024 * 1024, "meta": meta_w, "pliki": []}),
             ],
             &apple(16.0),
         );
         assert_eq!(ocen.len(), 1);
-        assert_eq!(dom["polecana"], true);
+        assert_eq!(dom["polecana"].as_bool(), Some(true));
 
         let sha = "d".repeat(64);
         a.drzewo = vec![wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000, &sha)];
@@ -8925,9 +8926,9 @@ mod testy {
         let info = sprawdz_hf(&mut a, link, Some(&rtx5070()), None).unwrap();
         assert_eq!(info["format"], "gguf");
         assert_eq!(info["wybrana"], "Q4_K_M");
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let plan = plan_hf(&mut a, &repo(), link, Some(&rtx5070()), "", None, None, &mut przerwanie).unwrap();
-        assert_eq!(plan["mozliwy"], true);
+        assert_eq!(plan["mozliwy"].as_bool(), Some(true));
         assert_eq!(plan["silnik"], "llama");
         assert_eq!(plan["backend"], "cuda");
 
@@ -8936,10 +8937,10 @@ mod testy {
             wpis_hf("model.safetensors", 1000, &"b".repeat(64)),
         ];
         let link_mlx = "https://huggingface.co/mlx-community/Qwen3-8B-4bit";
-        let mut cb_mlx = |_u: &str| Ok(cfg.clone());
+        let mut cb_mlx = |_u: &str| -> Result<Value, BladL> { Ok(cfg.clone()) };
         let info = sprawdz_hf(&mut a, link_mlx, Some(&apple(16.0)), Some(&mut cb_mlx)).unwrap();
         assert_eq!(info["format"], "mlx");
-        assert_eq!(info["obslugiwany"], true);
+        assert_eq!(info["obslugiwany"].as_bool(), Some(true));
         let plan = plan_hf(
             &mut a,
             &repo(),
@@ -8961,7 +8962,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         assert!(sciezka_logu_serwera(&u, "llama").ends_with("logs/llama-server.log"));
         assert!(sciezka_logu_serwera(&u, "mlx").ends_with("logs/mlx-server.log"));
         assert_eq!(sciezka_serwera_mlx(&mut a, None), PathBuf::from("mlx_serwer.py"));
@@ -9028,7 +9029,7 @@ mod testy {
         assert_eq!(stan_plik, u.stan.join(PLIK_USLUGI));
         assert_eq!(wczytaj_stan_uslugi(&u), json!({}));
         zapisz_stan_uslugi(&u, &json!({"wlaczony": true})).unwrap();
-        assert_eq!(wczytaj_stan_uslugi(&u)["wlaczony"], true);
+        assert_eq!(wczytaj_stan_uslugi(&u)["wlaczony"].as_bool(), Some(true));
         assert!(nazwa_jednostki_systemd(&u).unwrap().ends_with(".service"));
         let unit = tresc_jednostki_systemd(
             &["/bin/llama-server".into(), "--host".into(), "127.0.0.1".into()],
@@ -9056,7 +9057,7 @@ mod testy {
         a.lista = json!({"model": {}});
         let lista = czekaj_na_serwer(&mut a, "http://127.0.0.1:1/v1", None, 5.0, None, &mut przerwanie).unwrap();
         assert_eq!(lista["model"], json!({}));
-        let mut sprawdz = |_a: &str| Ok(json!({"m": {}}));
+        let mut sprawdz = |_a: &str| -> Result<Value, BladL> { Ok(json!({"m": {}})) };
         let lista2 = czekaj_na_serwer(&mut a, "adres", None, 5.0, Some(&mut sprawdz), &mut przerwanie).unwrap();
         assert!(lista2.is_object());
         let _ = procesy_na_porcie(&mut a, 1, &mut przerwanie).unwrap();
@@ -9092,7 +9093,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let odp = br#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#.to_vec();
         a.http_ok(odp.clone());
         let w = sprawdz_odpowiedz_serwera(
@@ -9186,7 +9187,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let w = zainstaluj(
             &mut a,
             &u,
@@ -9203,7 +9204,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap();
-        assert_eq!(w["ok"], true);
+        assert_eq!(w["ok"].as_bool(), Some(true));
         assert_eq!(w["model_id"], "qwen3-4b");
         assert_eq!(w["kontekst"], KONTEKST_MIN);
         assert!(u.stan.join(PLIK_USLUGI).is_file());
@@ -9264,7 +9265,7 @@ mod testy {
             ],
         });
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let plan = plan_hf_mlx(
             &mut a,
             &repo(),
@@ -9276,7 +9277,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap();
-        assert_eq!(plan["mozliwy"], true);
+        assert_eq!(plan["mozliwy"].as_bool(), Some(true));
         assert_eq!(plan["format"], "mlx");
         assert_eq!(plan["port"], PORT_MLX);
         assert_eq!(plan["model"]["repo_id"], "mlx-community/Qwen3-8B-4bit");
@@ -9295,7 +9296,7 @@ mod testy {
             &plan["m_wpis"],
             &u.jarvo_dane().join("models"),
             false,
-            Some(&mut |mam, r, nm| {
+            Some(&mut |mam: i64, r: i64, nm: &str| -> Result<(), BladL> {
                 postepy.push((mam, r, nm.to_owned()));
                 Ok(())
             }),
@@ -9349,7 +9350,7 @@ mod testy {
             &apple(16.0),
             true,
             false,
-            &mut |etap, _o, _oe, _p, _r| {
+            &mut |etap: &str, _o: &str, _oe: &str, _p: i64, _r: i64| -> Result<(), BladL> {
                 etapy.push(etap.to_owned());
                 Ok(())
             },
@@ -9357,7 +9358,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap();
-        assert_eq!(w["ok"], true);
+        assert_eq!(w["ok"].as_bool(), Some(true));
         assert_eq!(w["silnik"], "mlx");
         assert!(etapy.iter().any(|e| e == "gotowe"));
         assert!(u2.stan.join(PLIK_USLUGI).is_file());
@@ -9368,7 +9369,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let log = u.stan.join("logs/llama.log");
         fs::create_dir_all(log.parent().unwrap()).unwrap();
         fs::write(&log, b"Prompt processing progress: 3/5\n").unwrap();
@@ -9505,7 +9506,7 @@ mod testy {
         let t = Katalog::nowy();
         let u = uklad(&t);
         let mut a = Atrapa::nowa();
-        let mut przerwanie = || Ok(());
+        let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
         let cfg = json!({
             "model_type": "qwen3",
             "hidden_size": 4096,
@@ -9583,11 +9584,11 @@ mod testy {
         .unwrap();
         a.lista = json!({});
         let w = uruchom_zainstalowany(&mut a, &u, 1.0, 1.0, &mut przerwanie).unwrap();
-        assert_eq!(w["ok"], true);
-        assert_eq!(w["juz_dzialal"], false);
+        assert_eq!(w["ok"].as_bool(), Some(true));
+        assert_eq!(w["juz_dzialal"].as_bool(), Some(false));
         a.lista = json!({"M": {}});
         let w2 = uruchom_zainstalowany(&mut a, &u, 1.0, 1.0, &mut przerwanie).unwrap();
-        assert_eq!(w2["juz_dzialal"], true);
+        assert_eq!(w2["juz_dzialal"].as_bool(), Some(true));
 
         let t2 = Katalog::nowy();
         let u2 = uklad(&t2);
