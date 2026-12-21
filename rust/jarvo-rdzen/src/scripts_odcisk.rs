@@ -7,7 +7,6 @@
 //! Odcisk = pierwsze 12 znaków SHA-256 z listy (ścieżka względna, zawartość) wszystkich plików, posortowanej.
 //! Pliki systemowe (.DS_Store, __pycache__, Thumbs.db) nie wchodzą do odcisku.
 
-use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -105,152 +104,47 @@ fn dolacz_skladowa(a: &OsStr, b: &OsStr) -> OsString {
     ze_sciezka(a, b)
 }
 
+/// Python na POSIX odwzorowuje każdy niepoprawny bajt osobno (surrogateescape).
 #[cfg(unix)]
-struct KodyUnikodu<'a> {
-    bajty: &'a [u8],
-    i: usize,
-}
-
-#[cfg(unix)]
-impl<'a> KodyUnikodu<'a> {
-    fn nowy(bajty: &'a [u8]) -> Self {
-        Self { bajty, i: 0 }
-    }
-}
-
-#[cfg(unix)]
-impl Iterator for KodyUnikodu<'_> {
-    type Item = u32;
-
-    fn next(&mut self) -> Option<u32> {
-        if self.i >= self.bajty.len() {
-            return None;
-        }
-        let b0 = self.bajty[self.i];
-        if b0 < 0x80 {
-            self.i += 1;
-            return Some(u32::from(b0));
-        }
-        let dlugosc = match b0 {
-            0xC2..=0xDF => 2,
-            0xE0..=0xEF => 3,
-            0xF0..=0xF4 => 4,
-            _ => 0,
-        };
-        if dlugosc > 0
-            && self.i + dlugosc <= self.bajty.len()
-            && let Ok(tekst) = std::str::from_utf8(&self.bajty[self.i..self.i + dlugosc])
-            && let Some(znak) = tekst.chars().next()
-        {
-            self.i += dlugosc;
-            return Some(u32::from(znak));
-        }
-        self.i += 1;
-        Some(0xDC00 + u32::from(b0))
-    }
-}
-
-#[cfg(windows)]
-fn kody_okna(s: &OsStr) -> impl Iterator<Item = u32> + '_ {
-    use std::os::windows::ffi::OsStrExt;
-
-    let mut iter = s.encode_wide().peekable();
-    std::iter::from_fn(move || {
-        let u = iter.next()?;
-        if (0xD800..=0xDBFF).contains(&u) {
-            if let Some(&low) = iter.peek() {
-                if (0xDC00..=0xDFFF).contains(&low) {
-                    iter.next();
-                    return Some(0x10000 + ((u32::from(u) - 0xD800) << 10) + (u32::from(low) - 0xDC00));
-                }
-            }
-        }
-        Some(u32::from(u))
+fn kody(s: &OsStr) -> impl Iterator<Item = u32> + '_ {
+    system::bajty(s).utf8_chunks().flat_map(|czesc| {
+        let poprawne = czesc.valid().chars().map(u32::from);
+        poprawne.chain(czesc.invalid().iter().map(|&b| 0xdc00 + u32::from(b)))
     })
 }
 
-/// Porównanie napisów ścieżek jak `str` Pythona, bez alokacji.
-#[cfg(unix)]
-fn porownaj_tekst(a: &OsStr, b: &OsStr) -> Ordering {
-    KodyUnikodu::nowy(system::bajty(a)).cmp(KodyUnikodu::nowy(system::bajty(b)))
-}
-
 #[cfg(windows)]
-fn porownaj_tekst(a: &OsStr, b: &OsStr) -> Ordering {
-    kody_okna(a).cmp(kody_okna(b))
+fn kody(s: &OsStr) -> impl Iterator<Item = u32> + '_ {
+    use std::os::windows::ffi::OsStrExt;
+
+    char::decode_utf16(s.encode_wide()).map(|c| match c {
+        Ok(c) => u32::from(c),
+        Err(e) => u32::from(e.unpaired_surrogate()),
+    })
 }
 
-/// Składowe ścieżki pathlib bez alokacji: korzeń (`/` albo `//`), potem nazwy bez pustych i `.`.
-#[cfg(unix)]
-struct SkladoweSciezki<'a> {
-    korzen: Option<&'a [u8]>,
-    reszta: &'a [u8],
-}
-
-#[cfg(unix)]
-fn skladowe_sciezki(p: &Path) -> SkladoweSciezki<'_> {
-    let b = system::bajty(p.as_os_str());
-    if b.first() != Some(&b'/') {
-        return SkladoweSciezki {
-            korzen: None,
-            reszta: b,
-        };
+fn porownaj_tekst(a: impl AsRef<OsStr>, b: impl AsRef<OsStr>) -> Ordering {
+    let (a, b) = (a.as_ref(), b.as_ref());
+    match (a.to_str(), b.to_str()) {
+        (Some(a), Some(b)) => a.cmp(b),
+        _ => kody(a).cmp(kody(b)),
     }
-    if b.get(1) != Some(&b'/') || b.get(2) == Some(&b'/') {
-        SkladoweSciezki {
-            korzen: Some(&b[..1]),
-            reszta: &b[1..],
-        }
+}
+
+/// Pathlib odróżnia katalog główny `/` od `//`. Ścieżki są już znormalizowane.
+#[cfg(unix)]
+fn skladowe_sciezki(p: &Path) -> impl Iterator<Item = &OsStr> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let bajty = p.as_os_str().as_bytes();
+    let n = if bajty.starts_with(b"//") {
+        2
     } else {
-        SkladoweSciezki {
-            korzen: Some(&b[..2]),
-            reszta: &b[2..],
-        }
-    }
-}
-
-#[cfg(unix)]
-impl<'a> Iterator for SkladoweSciezki<'a> {
-    type Item = &'a [u8];
-
-    fn next(&mut self) -> Option<&'a [u8]> {
-        if let Some(korzen) = self.korzen.take() {
-            return Some(korzen);
-        }
-        loop {
-            if self.reszta.is_empty() {
-                return None;
-            }
-            let (czesc, reszta) = match self.reszta.iter().position(|&b| b == b'/') {
-                Some(i) => (&self.reszta[..i], &self.reszta[i + 1..]),
-                None => (self.reszta, &self.reszta[..0]),
-            };
-            self.reszta = reszta;
-            if czesc.is_empty() || czesc == b"." {
-                continue;
-            }
-            return Some(czesc);
-        }
-    }
-}
-
-#[cfg(unix)]
-fn porownaj_sciezki(a: &Path, b: &Path) -> Ordering {
-    let mut sa = skladowe_sciezki(a);
-    let mut sb = skladowe_sciezki(b);
-    loop {
-        match (sa.next(), sb.next()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(ca), Some(cb)) => {
-                let ord = KodyUnikodu::nowy(ca).cmp(KodyUnikodu::nowy(cb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-        }
-    }
+        usize::from(bajty.starts_with(b"/"))
+    };
+    let korzen = (n != 0).then_some(&bajty[..n]);
+    let reszta = bajty[n..].split(|&b| b == b'/').filter(|s| !s.is_empty() && *s != b".");
+    korzen.into_iter().chain(reszta).map(OsStr::from_bytes)
 }
 
 #[cfg(windows)]
@@ -295,19 +189,18 @@ impl Iterator for SkladoweOkna<'_> {
     }
 }
 
-#[cfg(windows)]
 fn porownaj_sciezki(a: &Path, b: &Path) -> Ordering {
-    let na = system::pathlib(a.as_os_str());
-    let nb = system::pathlib(b.as_os_str());
-    let mut sa = SkladoweOkna::nowy(&na);
-    let mut sb = SkladoweOkna::nowy(&nb);
+    #[cfg(unix)]
+    let (mut sa, mut sb) = (skladowe_sciezki(a), skladowe_sciezki(b));
+    #[cfg(windows)]
+    let (mut sa, mut sb) = (SkladoweOkna::nowy(a), SkladoweOkna::nowy(b));
     loop {
         match (sa.next(), sb.next()) {
             (None, None) => return Ordering::Equal,
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(ca), Some(cb)) => {
-                let ord = porownaj_tekst(&ca, &cb);
+                let ord = porownaj_tekst(ca, cb);
                 if ord != Ordering::Equal {
                     return ord;
                 }
@@ -316,75 +209,14 @@ fn porownaj_sciezki(a: &Path, b: &Path) -> Ordering {
     }
 }
 
-/// Bajty UTF-8 ścieżki względnej do odcisku; błąd to (początek, koniec) znaków zastępczych.
-#[cfg(unix)]
-fn zakoduj_rel(rel: &OsStr) -> Result<Cow<'_, [u8]>, (usize, usize)> {
-    let bajty = system::bajty(rel);
-    if std::str::from_utf8(bajty).is_ok() {
-        return Ok(Cow::Borrowed(bajty));
-    }
-    let mut kody = KodyUnikodu::nowy(bajty).peekable();
-    let mut pozycja = 0usize;
-    for znak in kody.by_ref() {
-        if (0xD800..=0xDFFF).contains(&znak) {
-            let start = pozycja;
-            pozycja += 1;
-            while let Some(&nastepny) = kody.peek() {
-                if (0xD800..=0xDFFF).contains(&nastepny) {
-                    kody.next();
-                    pozycja += 1;
-                } else {
-                    break;
-                }
-            }
-            return Err((start, pozycja));
-        }
-        pozycja += 1;
-    }
-    Err((0, 1))
-}
-
-#[cfg(windows)]
-fn zakoduj_rel(rel: &OsStr) -> Result<Cow<'_, [u8]>, (usize, usize)> {
+fn zakoduj_rel(rel: &OsStr) -> Result<&[u8], (usize, usize)> {
     if let Some(tekst) = rel.to_str() {
-        return Ok(Cow::Borrowed(tekst.as_bytes()));
+        return Ok(tekst.as_bytes());
     }
-    use std::os::windows::ffi::OsStrExt;
-
-    let szerokie: Vec<u16> = rel.encode_wide().collect();
-    let mut i = 0usize;
-    let mut pozycja = 0usize;
-    while i < szerokie.len() {
-        let u = szerokie[i];
-        if (0xD800..=0xDBFF).contains(&u) && i + 1 < szerokie.len() && (0xDC00..=0xDFFF).contains(&szerokie[i + 1]) {
-            i += 2;
-            pozycja += 1;
-            continue;
-        }
-        if (0xD800..=0xDFFF).contains(&u) {
-            let start = pozycja;
-            let mut koniec = pozycja;
-            while i < szerokie.len() {
-                let v = szerokie[i];
-                if (0xD800..=0xDBFF).contains(&v)
-                    && i + 1 < szerokie.len()
-                    && (0xDC00..=0xDFFF).contains(&szerokie[i + 1])
-                {
-                    break;
-                }
-                if !(0xD800..=0xDFFF).contains(&v) {
-                    break;
-                }
-                i += 1;
-                pozycja += 1;
-                koniec = pozycja;
-            }
-            return Err((start, koniec));
-        }
-        i += 1;
-        pozycja += 1;
-    }
-    Err((0, 1))
+    let surogat = |kod: &u32| (0xd800..=0xdfff).contains(kod);
+    let mut znaki = kody(rel);
+    let start = znaki.position(|kod| surogat(&kod)).expect("niepoprawny UTF-8");
+    Err((start, start + 1 + znaki.take_while(surogat).count()))
 }
 
 fn zbierz_katalog(
@@ -412,7 +244,8 @@ fn zbierz_katalog(
         if let Ok(meta) = fs::metadata(&dziecko)
             && meta.is_file()
         {
-            wynik.push((ze_sciezka(prefiks, &wzgledna_dziecka), dziecko.clone()));
+            wynik.push((ze_sciezka(prefiks, &wzgledna_dziecka), dziecko));
+            continue;
         }
         if let Ok(meta) = fs::symlink_metadata(&dziecko)
             && meta.file_type().is_dir()
@@ -473,7 +306,7 @@ pub fn odcisk_z_przerwaniem(
                 });
             }
         };
-        h.update(&bajty);
+        h.update(bajty);
         h.update([0]);
         let mut przerwij = || sprawdz_przerwanie(&mut *przerwanie);
         let suma = skrot::sha256_pliku::<Blad>(p, &mut przerwij)?;
