@@ -2,15 +2,16 @@
 //!
 //! Sąsiadów z innych modułów (sesje_omp, czytnik_omp, ochrona) woła wiązanie przez interfejs zwrotny `Sasiad`.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use crate::system;
+use crate::system::py_strip as strip_py;
 
 pub const BUDZET_HISTORII: i64 = 40_000;
 pub const BUDZET_POWROTU: i64 = 30_000;
@@ -61,25 +62,6 @@ pub(crate) fn skroc_poczatek(s: &str, n: usize) -> String {
 pub(crate) fn skroc_koniec(s: &str, n: usize) -> String {
     let ile = znakow(s);
     s.chars().skip(ile.saturating_sub(n)).collect()
-}
-
-/// `str.strip()` z Pythona.
-pub(crate) fn strip_py(s: &str) -> &str {
-    system::py_strip(s)
-}
-
-/// `round(x, ndigits)` z Pythona dla dodatnich `ndigits` (bankierskie zaokrąglanie).
-pub(crate) fn python_round(x: f64, ndigits: i32) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    let mnoznik = 10f64.powi(ndigits);
-    (x * mnoznik).round_ties_even() / mnoznik
-}
-
-/// `round(x)` z Pythona bez `ndigits`.
-pub(crate) fn python_round0(x: f64) -> f64 {
-    if x.is_finite() { x.round_ties_even() } else { x }
 }
 
 type Pola = (i32, u32, u32, u32, u32, u32);
@@ -134,6 +116,40 @@ fn czas_lokalny_ts(ts: f64) -> Pola {
             );
         }
     }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::SYSTEMTIME;
+        use windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
+        let calosc = ts.floor() as i64;
+        let (r, m, d) = data_od_dni(calosc.div_euclid(86_400));
+        let s = calosc.rem_euclid(86_400);
+        if (1601..=30827).contains(&r) && (1..=12).contains(&m) && (1..=31).contains(&d) {
+            let utc = SYSTEMTIME {
+                wYear: r as u16,
+                wMonth: m as u16,
+                wDayOfWeek: 0,
+                wDay: d as u16,
+                wHour: (s / 3600) as u16,
+                wMinute: ((s % 3600) / 60) as u16,
+                wSecond: (s % 60) as u16,
+                wMilliseconds: 0,
+            };
+            // SAFETY: `zeroed` wypełnia SYSTEMTIME poprawnie; `SystemTimeToTzSpecificLocalTime` pisze do `lokalny`.
+            let mut lokalny: SYSTEMTIME = unsafe { std::mem::zeroed() };
+            // SAFETY: wskaźniki na poprawne struktury SYSTEMTIME, null oznacza bieżącą strefę czasową systemu.
+            let ok = unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut lokalny) };
+            if ok != 0 {
+                return (
+                    i32::from(lokalny.wYear),
+                    u32::from(lokalny.wMonth),
+                    u32::from(lokalny.wDay),
+                    u32::from(lokalny.wHour),
+                    u32::from(lokalny.wMinute),
+                    u32::from(lokalny.wSecond),
+                );
+            }
+        }
+    }
     czas_utc(ts)
 }
 
@@ -169,6 +185,7 @@ fn teraz_utc_iso() -> String {
     let c = czas_utc(t.as_secs() as f64);
     let ulamek = match t.subsec_micros() {
         0 => String::new(),
+        u if u % 1000 == 0 => format!(".{:03}", u / 1000),
         u => format!(".{u:06}"),
     };
     format!(
@@ -190,7 +207,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
         Some(v)
     };
     let rok = liczba(&mut i, 4)? as i32;
-    if b.get(i) != Some(&b'-') {
+    if !(1..=9999).contains(&rok) || b.get(i) != Some(&b'-') {
         return None;
     }
     i += 1;
@@ -517,28 +534,90 @@ pub fn zasady_kontekstu(cwd: &Path, dom: Option<&Path>) -> Result<String, Blad> 
     Ok(teksty.join("\n\n"))
 }
 
+const WZOR_KOMPAKCJI: &[u8] = b"{\"type\":\"compaction\"";
+const KAWALEK_PLIKU: usize = 64 * 1024;
+
+fn znajdz_od_konca(tekst: &[u8], wzor: &[u8]) -> Option<usize> {
+    if wzor.is_empty() || tekst.len() < wzor.len() {
+        return None;
+    }
+    let mut i = tekst.len() - wzor.len();
+    loop {
+        if tekst[i] == wzor[0] && &tekst[i..i + wzor.len()] == wzor {
+            return Some(i);
+        }
+        if i == 0 {
+            return None;
+        }
+        i -= 1;
+    }
+}
+
+/// Ostatni wpis `compaction` zaczynający wiersz, czytany od końca porcjami (bez wczytywania całego pliku).
+fn ostatni_wpis_kompakcji(plik: &Path) -> Option<Value> {
+    let mut f = File::open(plik).ok()?;
+    let dlugosc = f.metadata().ok()?.len();
+    if dlugosc == 0 {
+        return None;
+    }
+    let mut koniec = dlugosc;
+    let mut ogon: Vec<u8> = Vec::new();
+    let mut pozycja = None;
+    loop {
+        let start = koniec.saturating_sub(KAWALEK_PLIKU as u64);
+        let rozmiar = (koniec - start) as usize;
+        let mut porcja = vec![0u8; rozmiar];
+        f.seek(SeekFrom::Start(start)).ok()?;
+        f.read_exact(&mut porcja).ok()?;
+        let mut okno = Vec::with_capacity(rozmiar + ogon.len());
+        okno.extend_from_slice(&porcja);
+        okno.extend_from_slice(&ogon);
+        if let Some(idx) = znajdz_od_konca(&okno, WZOR_KOMPAKCJI) {
+            pozycja = Some(start + idx as u64);
+            break;
+        }
+        if start == 0 {
+            break;
+        }
+        let zachowaj = (WZOR_KOMPAKCJI.len() - 1).min(porcja.len());
+        ogon = porcja[..zachowaj].to_vec();
+        koniec = start;
+    }
+    let i = pozycja?;
+    if i > 0 {
+        let mut poprzedni = [0u8; 1];
+        f.seek(SeekFrom::Start(i - 1)).ok()?;
+        f.read_exact(&mut poprzedni).ok()?;
+        if poprzedni[0] != b'\n' {
+            return None;
+        }
+    }
+    f.seek(SeekFrom::Start(i)).ok()?;
+    let mut linia = Vec::new();
+    let mut bufor = [0u8; 8192];
+    loop {
+        let n = f.read(&mut bufor).ok()?;
+        if n == 0 {
+            break;
+        }
+        if let Some(pos) = bufor[..n].iter().position(|&b| b == b'\n') {
+            linia.extend_from_slice(&bufor[..pos]);
+            break;
+        }
+        linia.extend_from_slice(&bufor[..n]);
+    }
+    let wpis = serde_json::from_slice::<Value>(&linia).ok()?;
+    wpis.is_object().then_some(wpis)
+}
+
 /// Pełne streszczenie ostatniej kompresji omp (pole `summary` wpisu `compaction`); oś niesie tylko krótkie.
 pub fn pelne_streszczenie(plik: Option<&Path>) -> String {
     let Some(plik) = plik else {
         return String::new();
     };
-    let Ok(dane) = fs::read(plik) else {
+    let Some(wpis) = ostatni_wpis_kompakcji(plik) else {
         return String::new();
     };
-    let wzor = b"{\"type\":\"compaction\"";
-    let Some(i) = dane.windows(wzor.len()).rposition(|okno| okno == wzor) else {
-        return String::new();
-    };
-    if i > 0 && dane[i - 1] != b'\n' {
-        return String::new();
-    }
-    let koniec = dane[i..].iter().position(|&b| b == b'\n').map_or(dane.len(), |k| i + k);
-    let Ok(wpis) = serde_json::from_slice::<Value>(&dane[i..koniec]) else {
-        return String::new();
-    };
-    if !wpis.is_object() {
-        return String::new();
-    }
     utnij(&str_or(pobierz(Some(&wpis), "summary"), ""), STRESZCZENIE_MAKS)
 }
 
@@ -786,14 +865,9 @@ pub fn zapisz_ture(d: &ObcaTura<'_>) -> Result<i64, Blad> {
         }
         wpisy.push(u);
     }
-    let linie: Vec<String> = match fs::read(d.plik_tury) {
-        Ok(bajty) => match String::from_utf8(bajty) {
-            Ok(t) => t.lines().map(str::to_owned).collect(),
-            Err(e) => {
-                let blad = e.utf8_error();
-                return Err(Blad::utf8(e.as_bytes(), blad));
-            }
-        },
+    let linie: Vec<String> = match crate::przenosne::czytaj_tekst(d.plik_tury, crate::przenosne::Kodowanie::Utf8, 1) {
+        Ok(tekst) => tekst.lines().map(str::to_owned).collect(),
+        Err(e @ Blad::Utf8 { .. }) => return Err(e),
         Err(_) => Vec::new(),
     };
     let kroki: Vec<Value> = linie
@@ -846,8 +920,7 @@ pub fn zapisz_ture(d: &ObcaTura<'_>) -> Result<i64, Blad> {
         for (klucz, wartosc) in x {
             wpis.insert(klucz.clone(), wartosc.clone());
         }
-        let linia = serde_json::to_string(&Value::Object(wpis))
-            .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
+        let linia = dumps(&Value::Object(wpis), false, false, None);
         plik_out
             .write_all(linia.as_bytes())
             .and_then(|_| plik_out.write_all(b"\n"))
@@ -1003,8 +1076,8 @@ mod testy {
         assert_eq!(format_dzien_godzina(0.0).len(), 11);
         assert_eq!(format_pelny(0.0).len(), 19);
         assert_eq!(format_kiedy(0.0, 0.0), format_godzina(0.0));
-        assert_eq!(python_round(0.955, 2), 0.96);
-        assert_eq!(python_round0(2.5), 2.0);
+        assert_eq!(crate::fundament::json::zaokraglij(0.955, 2), 0.95);
+        assert_eq!(crate::fundament::json::zaokraglij(2.5, 0), 2.0);
         assert_eq!(skroc_poczatek("żółć", 2), "żó");
         assert_eq!(skroc_koniec("żółć", 2), "łć");
         assert_eq!(strip_py("  x \n"), "x");

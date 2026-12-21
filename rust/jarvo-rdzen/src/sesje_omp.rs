@@ -18,13 +18,11 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
-use crate::paczka::{
-    format_dzien_godzina, format_godzina, format_kiedy, format_pelny, python_round, python_round0, skroc_koniec,
-    skroc_poczatek, strip_py,
-};
+use crate::fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
+use crate::paczka::{format_dzien_godzina, format_godzina, format_kiedy, format_pelny, skroc_koniec, skroc_poczatek};
 use crate::sciezki::Uklad;
 use crate::system;
+use crate::system::py_strip as strip_py;
 
 pub const NA_RAZ: usize = 6;
 pub const BEZCZYNNA_S: f64 = 300.0;
@@ -775,8 +773,7 @@ fn rdzen_czytaj_stan<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
 
 /// Zapis atomowy JSON-a przez wspólny `przenosne::zapisz_atomowo` (bez okrężnej drogi przez Pythona).
 fn zapisz_json_atomowo<W: Swiat>(_s: &W, plik: &Path, dane: Value) -> Result<(), W::Blad> {
-    let mut tekst =
-        serde_json::to_string(&dane).map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
+    let mut tekst = dumps(&dane, false, false, Some(1));
     tekst.push('\n');
     crate::przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20).map_err(W::Blad::from)
 }
@@ -1158,7 +1155,7 @@ fn pobierz_linki_core<W: Swiat>(s: &W, w: &W::Obiekt, tekst: &str) -> Result<Str
             KategoriaBledu::OSError | KategoriaBledu::Timeout => {
                 let (_, msg) = s.blad_opis(&e);
                 let dane = obj(vec![("error", Value::String(format!("pobieranie linków: {msg}")))]);
-                Ok(serde_json::to_string(&dane).unwrap_or_else(|_| "{}".into()))
+                Ok(dumps(&dane, false, false, None))
             }
             KategoriaBledu::Inne => Err(e),
         },
@@ -1223,7 +1220,7 @@ fn wczytaj_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<(PathBuf, Value)>,
 
 fn przenies_do_bledow<W: Swiat>(s: &W, w: &W::Obiekt, p: &Path) -> Result<(), W::Blad> {
     let cel = w_bledy(s, w)?.join(file_name_str(p));
-    match fs::rename(p, &cel) {
+    match crate::przenosne::zamien(p, &cel) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(Blad::systemu2(e, p, &cel).into()),
@@ -1351,7 +1348,7 @@ fn odzyskaj_polkniete_core<W: Swiat>(s: &W, w: &W::Obiekt, nazwy: Vec<String>) -
         if !m.is_object() || get(&m, "tura").is_some() || get(&m, "odpowiedz").is_some() {
             continue;
         }
-        match fs::rename(&src, &cel) {
+        match crate::przenosne::zamien(&src, &cel) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             Err(e) => return Err(Blad::systemu2(e, &src, &cel).into()),
@@ -1670,7 +1667,7 @@ fn uzycie_z_raportu_core(dane: &Value, dostawca: &str) -> Option<Value> {
             } else {
                 LIMIT_OSTRZEZ
             };
-            let procent = python_round(frac * 100.0, 1);
+            let procent = zaokraglij(frac * 100.0, 1);
             let lepszy = match &najw {
                 None => true,
                 Some((najw_proc, _, _, _, najw_prog)) => frac / prog > (najw_proc / 100.0) / najw_prog,
@@ -1939,7 +1936,7 @@ fn linia_modelu_core<W: Swiat>(
         let czesci: Vec<String> = okna
             .iter()
             .map(|x| {
-                let mut c = format!("{} {}%", x.etykieta, python_round0(x.procent) as i64);
+                let mut c = format!("{} {}%", x.etykieta, zaokraglij(x.procent, 0) as i64);
                 if let Some(r) = x.reset.filter(|r| *r != 0.0) {
                     c.push_str(&format!(" (odnowa {})", format_kiedy(r, teraz)));
                 }
@@ -2133,9 +2130,10 @@ fn czytaj_stderr<R: Read>(reader: R, deque: Arc<Mutex<VecDeque<String>>>, done: 
             Ok(_) => {}
         }
         let tekst = String::from_utf8_lossy(&linia);
-        if !strip_py(&tekst).is_empty() {
+        let bez_konca = tekst.trim_end_matches(system::py_isspace);
+        if !strip_py(bez_konca).is_empty() {
             let mut d = deque.lock().unwrap_or_else(|e| e.into_inner());
-            d.push_back(strip_py(&tekst).trim_end().to_owned());
+            d.push_back(bez_konca.to_owned());
             while d.len() > 40 {
                 d.pop_front();
             }
@@ -2145,9 +2143,8 @@ fn czytaj_stderr<R: Read>(reader: R, deque: Arc<Mutex<VecDeque<String>>>, done: 
 }
 
 fn ramka_stdin(stdin: &mut Option<ChildStdin>, d: &Value) {
-    if let Some(plik) = stdin.as_mut()
-        && let Ok(tekst) = serde_json::to_string(d)
-    {
+    if let Some(plik) = stdin.as_mut() {
+        let tekst = dumps(d, false, false, None);
         let _ = plik.write_all(tekst.as_bytes());
         let _ = plik.write_all(b"\n");
         let _ = plik.flush();
@@ -2682,10 +2679,9 @@ fn tura_zapisz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, mut z: Value) -> R
     if (typ == "narzedzie" || typ == "narzedzie_koniec" || typ == "mysl")
         && let Value::Object(m) = &mut z
     {
-        m.insert("t".into(), Value::from(python_round(sw.teraz(), 3)));
+        m.insert("t".into(), Value::from(zaokraglij(sw.teraz(), 3)));
     }
-    let linia =
-        serde_json::to_string(&z).map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
+    let linia = dumps(&z, false, false, None);
     sw.pisarz_zapisz(&f, &format!("{linia}\n"))
 }
 
@@ -2988,7 +2984,7 @@ fn zdarzenie_locked<W: Swiat>(
                 delta_locked(sw, st, "delta", &delta)?;
             } else if a_typ == "thinking_delta" && truthy_opt(get(&a, "delta")) {
                 if st.mysl_od.is_none() {
-                    st.mysl_od = Some(python_round(sw.teraz(), 3));
+                    st.mysl_od = Some(zaokraglij(sw.teraz(), 3));
                 }
                 let delta = str_or(get(&a, "delta"), "");
                 st.mysl.push(delta.clone());
@@ -3407,7 +3403,7 @@ impl<W: Swiat> TuraRdzen<W> {
         }
         if let Some(ld) = st.limit_do.filter(|x| *x != 0.0) {
             mapa.insert("ponowi".into(), Value::Bool(true));
-            mapa.insert("limit_do".into(), Value::from(python_round0(ld) as i64));
+            mapa.insert("limit_do".into(), Value::from(zaokraglij(ld, 0) as i64));
         } else if ponowi {
             mapa.insert("ponowi".into(), Value::Bool(true));
         } else if !ok && st.zatrzymana.is_some() {
@@ -3549,6 +3545,17 @@ impl<W: Swiat> SesjaRdzen<W> {
 
     fn tura_klon(&self) -> Option<W::Obiekt> {
         self.stan.lock().unwrap_or_else(|e| e.into_inner()).tura.clone()
+    }
+
+    /// Zamyka plik tury, zwalnia blokady i czyści `tura` w stanie (także po błędzie lub wyjątku).
+    fn wyczysc_ture(&self, sw: &W, t: &W::Obiekt) {
+        let _ = sw.tura_zamknij_plik(t);
+        let _ = sw.tura_zwolnij_blokady(t);
+        {
+            let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+            st.tura = None;
+        }
+        let _ = rdzen_zapisz_stan(sw, &self.w, obj(vec![("tura", Value::Null)]));
     }
 
     fn model_stanu(&self) -> String {
@@ -3940,17 +3947,17 @@ impl<W: Swiat> SesjaRdzen<W> {
         };
         let kontekst = _liczba(get(&u, "tokens").unwrap_or(&Value::Null));
         let procent = match get(&u, "percent") {
-            Some(Value::Number(_)) | Some(Value::Bool(_)) => python_round(val_f64(get(&u, "percent").unwrap()), 1),
+            Some(Value::Number(_)) | Some(Value::Bool(_)) => zaokraglij(val_f64(get(&u, "percent").unwrap()), 1),
             _ => {
                 if okno != 0 {
-                    python_round(kontekst as f64 * 100.0 / okno as f64, 1)
+                    zaokraglij(kontekst as f64 * 100.0 / okno as f64, 1)
                 } else {
                     0.0
                 }
             }
         };
         let koszt = match get(dane, "cost") {
-            Some(Value::Number(_)) | Some(Value::Bool(_)) => python_round(val_f64(get(dane, "cost").unwrap()), 6),
+            Some(Value::Number(_)) | Some(Value::Bool(_)) => zaokraglij(val_f64(get(dane, "cost").unwrap()), 6),
             _ => 0.0,
         };
         let model = self.model_stanu();
@@ -4462,8 +4469,8 @@ impl<W: Swiat> SesjaRdzen<W> {
     pub fn prowadz(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let start = sw.teraz();
-        let t_plik = attr_path(sw, t, "plik")?;
         let rez = (|| -> Result<bool, W::Blad> {
+            let t_plik = attr_path(sw, t, "plik")?;
             sw.tura_otworz_plik(t, &t_plik)?;
             let t_id = attr_string(sw, t, "id")?;
             let t_sama = attr_bool(sw, t, "sama")?;
@@ -4607,7 +4614,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let godz = format_kiedy(reset, teraz);
         let wiadomosc = OSTRZEZENIE_LIMITU
             .replace("{dostawca}", &nazwa)
-            .replace("{procent}", &format!("{}", python_round0(procent) as i64))
+            .replace("{procent}", &format!("{}", zaokraglij(procent, 0) as i64))
             .replace("{okno}", &okno)
             .replace("{godz}", &godz);
         rpc_wyslij(sw, &rpc, "steer", obj(vec![("message", Value::String(wiadomosc))]))?;
@@ -5165,7 +5172,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                             &self.w,
                             &format!(
                                 "proces omp bez pracy {} s: zamykam, sesja wolna",
-                                python_round0(teraz - ruch) as i64
+                                zaokraglij(teraz - ruch, 0) as i64
                             ),
                         )?;
                         return Ok(0);
@@ -5176,10 +5183,16 @@ impl<W: Swiat> SesjaRdzen<W> {
         })();
         match wynik {
             Ok(kod) => {
+                if let Some(t) = self.tura_klon() {
+                    self.wyczysc_ture(sw, &t);
+                }
                 let _ = self.zamknij_proces(sw, false, "skrzynka kończy pracę");
                 Ok(kod)
             }
             Err(e) => {
+                if let Some(t) = self.tura_klon() {
+                    self.wyczysc_ture(sw, &t);
+                }
                 let (typ, _) = blad_opis(sw, &e);
                 let _ = self.zamknij_proces(
                     sw,
@@ -5854,7 +5867,7 @@ fn zajeta_core<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
         _ => 0.0,
     };
     if min != 0.0 && bezczynna > min * 60.0 && rdzen_blokada_zajeta(sw, w)? {
-        let minuty = python_round0(bezczynna / 60.0) as i64;
+        let minuty = zaokraglij(bezczynna / 60.0, 0) as i64;
         let dlaczego = format!("terminal bez ruchu {minuty} min, w skrzynce czeka {n}");
         let zamkniete = call_so(sw, "zamknij_bezczynna", vec![arg_o(w), arg_s(&dlaczego)])?;
         if prawdziwa(&zamkniete) {
@@ -5983,13 +5996,17 @@ fn sprzatnij_po_poprzedniej<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Bl
             Err(_) => "\"koniec\"".to_owned(),
         };
         if !ostatnia.contains("\"koniec\"") {
-            let linia = serde_json::to_string(&obj(vec![
-                ("typ", Value::String("koniec".into())),
-                ("ok", Value::Bool(false)),
-                ("kod", Value::from(1)),
-                ("odpowiedz", Value::String(String::new())),
-            ]))
-            .unwrap_or_default();
+            let linia = dumps(
+                &obj(vec![
+                    ("typ", Value::String("koniec".into())),
+                    ("ok", Value::Bool(false)),
+                    ("kod", Value::from(1)),
+                    ("odpowiedz", Value::String(String::new())),
+                ]),
+                true,
+                false,
+                None,
+            );
             if let Ok(mut plik_out) = OpenOptions::new().create(true).append(true).open(&plik) {
                 let _ = plik_out.write_all(linia.as_bytes());
                 let _ = plik_out.write_all(b"\n");
@@ -6040,8 +6057,12 @@ pub fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) ->
     }
     let klucz = w_klucz(sw, w)?;
     cli.extend(["sesja".into(), klucz.clone(), "wiedza".into()]);
-    let cli_json = serde_json::to_string(&Value::Array(cli.into_iter().map(Value::String).collect()))
-        .unwrap_or_else(|_| "[]".into());
+    let cli_json = dumps(
+        &Value::Array(cli.into_iter().map(Value::String).collect()),
+        true,
+        false,
+        None,
+    );
     let env = obj(vec![
         ("JARVO_SESJA_KLUCZ", Value::String(klucz)),
         ("JARVO_SESJA_WIEDZA", Value::String(cli_json)),
@@ -6219,10 +6240,6 @@ fn kod_nieaktualny_core<W: Swiat>(sw: &W) -> Result<bool, W::Blad> {
     Ok(kod_nieaktualny(&plik))
 }
 
-fn json_dumps(v: &Value) -> String {
-    serde_json::to_string(v).unwrap_or_else(|_| "null".into())
-}
-
 pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     let co = reszta.first().map(String::as_str).unwrap_or("stan");
     if co == "tozsamosc" {
@@ -6244,7 +6261,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
     };
     if co == "stan" {
         let r = call_mozg(sw, "stan", vec![arg_o(&cfg)], None)?;
-        sw.pisz_linie(&json_dumps(&r))?;
+        sw.pisz_linie(&dumps(&r, false, false, None))?;
     } else if co == "przypomnij" && reszta.len() > 1 {
         let tekst = reszta[1..].join(" ");
         let wiad = Value::Array(vec![obj(vec![("tekst", Value::String(tekst))])]);
@@ -6265,7 +6282,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
         {
             mapa.remove("pytania");
         }
-        sw.pisz_linie(&serde_json::to_string_pretty(&r).unwrap_or_else(|_| "{}".into()))?;
+        sw.pisz_linie(&dumps(&r, false, false, Some(1)))?;
     } else if co == "indeksuj" {
         let r = call_mozg(
             sw,
@@ -6273,7 +6290,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
             vec![arg_o(&cfg)],
             Some(obj(vec![("czas_s", Value::from(3600.0))])),
         )?;
-        sw.pisz_linie(&json_dumps(&r))?;
+        sw.pisz_linie(&dumps(&r, false, false, None))?;
     } else if co == "przed-tura" {
         let wejscie = sw.stdin_read()?;
         let wiad = wiadomosci_terminalu(sw, &[Value::String(wejscie)])?;
@@ -6308,7 +6325,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
         let wiad = wiadomosci_terminalu(sw, &teksty)?;
         let odpowiedz = str_or(get(&d, "odpowiedz"), "");
         let r = po_turze_mozg_core(sw, w, &wiad, &odpowiedz)?;
-        sw.pisz_linie(&json_dumps(&r))?;
+        sw.pisz_linie(&dumps(&r, false, false, None))?;
     } else {
         sw.pisz_bledy_linie(
             "wiedza: stan | przypomnij <tekst…> | ocena <zestaw.json> [--szczegoly] | indeksuj | tozsamosc | \
@@ -6322,7 +6339,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
 pub fn polecenie_silnika<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     if reszta.is_empty() {
         let st = rdzen_silnik_skrzynki(sw, w)?;
-        sw.pisz_linie(&json_dumps(&st))?;
+        sw.pisz_linie(&dumps(&st, false, false, None))?;
         return Ok(0);
     }
     match rdzen_ustaw_silnik(sw, w, &reszta[0]) {
@@ -6371,7 +6388,7 @@ pub fn polecenie_sesja<W: Swiat>(
         for w in &wpisy {
             lista.push(stan_strazy(sw, w)?);
         }
-        sw.pisz_linie(&json_dumps(&Value::Array(lista)))?;
+        sw.pisz_linie(&dumps(&Value::Array(lista), false, false, None))?;
         return Ok(0);
     }
     if akcja == "napraw" {
@@ -6405,7 +6422,7 @@ pub fn polecenie_sesja<W: Swiat>(
     let w = &wpisy[0];
     if akcja == "stan" {
         let st = call_rdzen(sw, "stan", vec![arg_o(w)], None)?;
-        sw.pisz_linie(&json_dumps(&st))?;
+        sw.pisz_linie(&dumps(&st, false, false, None))?;
         return Ok(0);
     }
     if akcja == "wiedza" {
