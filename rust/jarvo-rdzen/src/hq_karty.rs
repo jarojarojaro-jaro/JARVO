@@ -25,8 +25,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde_json::{Map, Value};
 
-use crate::blad::Blad;
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::blad::{Blad, Rodzaj};
+use crate::manifest::{prawdziwa, tekst_pythona, typ_pythona};
+use crate::system;
 
 /// Wzór identyfikatora karty z zapytania (`^t_[0-9a-f]{4,32}$`).
 pub const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
@@ -270,7 +271,7 @@ pub fn poprawne_id<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<String> {
 }
 
 /// `_pliki(*metadane)`: ścieżki plików z pól `artifacts` w kolejności, bez katalogów i powtórek, najwyżej 12.
-pub fn pliki(metadane: &[Map<String, Value>]) -> Vec<String> {
+pub fn pliki(metadane: &[Map<String, Value>]) -> Result<Vec<String>, Blad> {
     let mut out: Vec<String> = Vec::new();
     for m in metadane {
         let Some(artefakty) = m.get("artifacts") else {
@@ -283,7 +284,12 @@ pub fn pliki(metadane: &[Map<String, Value>]) -> Vec<String> {
             Value::Array(a) => a.clone(),
             Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
             Value::Object(o) => o.keys().map(|k| Value::String(k.clone())).collect(),
-            _ => continue,
+            inne => {
+                return Err(Blad::komunikat(
+                    Rodzaj::ZlyTyp,
+                    format!("'{}' object is not iterable", typ_pythona(inne)),
+                ));
+            }
         };
         for p in elementy {
             let Value::String(s) = p else {
@@ -300,12 +306,10 @@ pub fn pliki(metadane: &[Map<String, Value>]) -> Vec<String> {
                 continue;
             }
             out.push(t.to_owned());
-            if out.len() >= 12 {
-                return out;
-            }
         }
     }
-    out
+    out.truncate(12);
+    Ok(out)
 }
 
 /// `_etap(status, assignee, wykonawca, recenzent, ostatnie)`.
@@ -485,7 +489,19 @@ pub fn sesja_przebiegu(
         return Ok((None, Some(baza)));
     }
     let Some(started) = float_pythona(started_at) else {
-        return Ok((None, Some(baza)));
+        return Err(match started_at {
+            Value::String(s) => Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("could not convert string to float: {}", system::repr_napisu(s)),
+            ),
+            inne => Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!(
+                    "float() argument must be a string or a real number, not '{}'",
+                    typ_pythona(inne)
+                ),
+            ),
+        });
     };
     let zapytanie = {
         let Some(conn) = baza.conn.as_ref() else {
@@ -531,18 +547,53 @@ pub fn ostatni_krok_z_wiersza<E>(
     let wywolania = if prawdziwa(tool_calls) {
         match tool_calls {
             Value::String(s) => serde_json::from_str::<Value>(s).unwrap_or(Value::Array(Vec::new())),
-            _ => Value::Array(Vec::new()),
+            inne => {
+                return Err(E::from(Blad::komunikat(
+                    Rodzaj::ZlyTyp,
+                    format!(
+                        "the JSON object must be str, bytes or bytearray, not {}",
+                        typ_pythona(inne)
+                    ),
+                )));
+            }
         }
     } else {
         Value::Array(Vec::new())
     };
+    ostatni_krok_z_wartosci(content, &wywolania, timestamp, etykieta)
+}
+
+/// Ostatni krok z wiersza wiadomości asystenta na już rozpakowanych `tool_calls` (jak `json.loads` w Pythonie).
+pub fn ostatni_krok_z_wartosci<E>(
+    content: &Value,
+    wywolania: &Value,
+    timestamp: &Value,
+    etykieta: ZwrotEtykieta<'_, E>,
+) -> Result<Option<Value>, E> {
     if let Value::Array(lista) = wywolania {
         for tc in lista.iter().rev() {
-            let Value::Object(mapa) = tc else {
+            let mapa = if prawdziwa(tc) {
+                match tc {
+                    Value::Object(m) => m,
+                    inne => {
+                        return Err(E::from(Blad::komunikat(
+                            Rodzaj::BrakAtrybutu,
+                            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
+                        )));
+                    }
+                }
+            } else {
                 continue;
             };
-            let Some(Value::Object(fn_map)) = mapa.get("function").filter(|v| prawdziwa(v)) else {
-                continue;
+            let fn_map = match mapa.get("function").filter(|v| prawdziwa(v)) {
+                Some(Value::Object(m)) => m,
+                Some(inne) => {
+                    return Err(E::from(Blad::komunikat(
+                        Rodzaj::BrakAtrybutu,
+                        format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
+                    )));
+                }
+                None => continue,
             };
             let Some(name) = fn_map.get("name").filter(|v| prawdziwa(v)) else {
                 continue;
@@ -590,11 +641,18 @@ pub fn ostatni_krok<E: From<Blad>>(
             )?;
             let mut rows = stmt.query(rusqlite::params![sesja])?;
             match rows.next()? {
-                Some(row) => Ok(Some((
-                    wartosc_z_ref(row.get_ref("content")?),
-                    wartosc_z_ref(row.get_ref("tool_calls")?),
-                    wartosc_z_ref(row.get_ref("timestamp")?),
-                ))),
+                Some(row) => {
+                    let content = wartosc_z_ref(row.get_ref("content")?);
+                    let tool_calls = match row.get_ref("tool_calls")? {
+                        ValueRef::Blob(b) => match std::str::from_utf8(b) {
+                            Ok(s) => Value::String(s.strip_prefix('\u{feff}').unwrap_or(s).to_owned()),
+                            Err(_) => Value::Array(Vec::new()),
+                        },
+                        v => wartosc_z_ref(v),
+                    };
+                    let timestamp = wartosc_z_ref(row.get_ref("timestamp")?);
+                    Ok(Some((content, tool_calls, timestamp)))
+                }
                 None => Ok(None),
             }
         },
@@ -701,7 +759,7 @@ pub fn stan_kart<E: From<Blad>>(
             .find_map(|r| r.summary.as_deref().filter(|s| !s.is_empty()).map(str::to_owned))
             .unwrap_or_default();
         let metadane: Vec<Map<String, Value>> = runs.iter().rev().map(|r| json(&r.metadata)).collect();
-        let lista_plikow = pliki(&metadane);
+        let lista_plikow = pliki(&metadane).map_err(E::from)?;
         let etap_karty = etap(&status, &assignee, &wykonawca, recenzent, ostatnie.as_deref());
         let notatka_tekst = przytnij(&tekst_z_opcji(Some(&notatka)), NOTATKA_MAKS as i64);
         let notatka_out = (*zrodla.utajnij)(&notatka_tekst)?;
@@ -847,7 +905,11 @@ pub fn przebieg<E: From<Blad>>(
                 let aktywnosc = (*zrodla.aktywnosc)(&wiadomosci)?;
                 for k in aktywnosc {
                     let Value::Object(mapa) = k else {
-                        continue;
+                        let typ = typ_pythona(&k);
+                        return Err(E::from(Blad::komunikat(
+                            Rodzaj::BrakAtrybutu,
+                            format!("'{typ}' object has no attribute 'get'"),
+                        )));
                     };
                     if mapa.get("kind").and_then(Value::as_str) == Some("brief") {
                         continue;
@@ -1438,10 +1500,20 @@ mod testy {
                 obraz.to_string_lossy()
             ]),
         );
-        assert_eq!(pliki(&[meta]), vec![obraz.to_string_lossy().into_owned()]);
+        assert_eq!(pliki(&[meta]).unwrap(), vec![obraz.to_string_lossy().into_owned()]);
         let mut puste = Map::new();
         puste.insert("artifacts".into(), Value::Null);
-        assert!(pliki(&[puste]).is_empty());
+        assert!(pliki(&[puste]).unwrap().is_empty());
+        let mut zle = Map::new();
+        zle.insert("artifacts".into(), json!(5));
+        let blad = pliki(&[zle]).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1807,6 +1879,14 @@ mod testy {
         assert_eq!(sesja.as_deref(), Some("s-lowca"));
         let (sesja, baza) = sesja_przebiegu(&db, &json!(0), LEADY, &mut || Ok(())).unwrap();
         assert!(sesja.is_none() && baza.is_some());
+        let blad = sesja_przebiegu(&db, &json!("abc"), LEADY, &mut || Ok(())).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1875,6 +1955,22 @@ mod testy {
         .unwrap()
         .unwrap();
         assert_eq!(tekst["tekst"], "tekst z sesji");
+        let blad = ostatni_krok_z_wiersza::<Blad>(&json!(""), &json!([5]), &json!(1.0), &mut etykieta).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::BrakAtrybutu,
+                ..
+            }
+        ));
+        let blad = ostatni_krok_z_wiersza::<Blad>(&json!(""), &json!(5), &json!(1.0), &mut etykieta).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            }
+        ));
     }
 
     #[test]
