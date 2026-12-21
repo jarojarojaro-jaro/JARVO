@@ -5,16 +5,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::flota as rdzen;
-use jarvo_rdzen::flota::{ZaleznosciFloty, ZaleznosciHermes, ZaleznosciProfili};
+use jarvo_rdzen::flota::{ZaleznosciFloty, ZaleznosciProfili};
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
 use jarvo_rdzen::system as sys;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PySet, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{
+    BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, z_json,
+};
 
 pub const OPIS: &str = "Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: \
                         S05, S06, S07, E4); logika w jarvo-rdzen (rust/jarvo-rdzen/src/flota.rs).";
@@ -44,79 +46,6 @@ fn modul_floty<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyModule>> {
 
 fn bw<T>(wynik: PyResult<T>) -> Result<T, BladWywolania> {
     wynik.map_err(BladWywolania)
-}
-
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty jako
-/// `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj,))?;
-    let d = d.cast_into::<PyDict>()?;
-    slownik_z_dict(&d)
-}
-
-/// Słownik przez `.items()` z zachowaniem kolejności kluczy.
-fn wartosc_slownika_items(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for para in obj.call_method0("items")?.try_iter()? {
-        let para = para?;
-        let klucz = para.get_item(0)?;
-        let wartosc = para.get_item(1)?;
-        mapa.insert(klucz_py(&klucz)?, wartosc_py(&wartosc)?);
-    }
-    Ok(Value::Object(mapa))
 }
 
 /// Pary `str(k), str(v)` z `dict(obiekt)`, jak w `_env` i otoczeniu procesów.
@@ -164,42 +93,25 @@ fn slownik_env<'py>(py: Python<'py>, env: &[(String, String)]) -> PyResult<Bound
     Ok(dykt)
 }
 
-fn unpack_dwa<'py>(wynik: &Bound<'py, PyAny>) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
-    let mut iter = wynik.try_iter()?;
-    let pierwszy = iter.next().transpose()?;
-    let drugi = iter.next().transpose()?;
-    let trzeci = iter.next().transpose()?;
-    match (pierwszy, drugi, trzeci) {
-        (Some(a), Some(b), None) => Ok((a, b)),
-        (None, _, _) => Err(PyValueError::new_err("not enough values to unpack (expected 2, got 0)")),
-        (Some(_), None, _) => Err(PyValueError::new_err("not enough values to unpack (expected 2, got 1)")),
-        (Some(_), Some(_), Some(_)) => Err(PyValueError::new_err("too many values to unpack (expected 2)")),
-    }
-}
-
-fn katalog_app(py: Python<'_>) -> PathBuf {
-    let plik = py
-        .import("jarvo")
-        .ok()
-        .and_then(|m| m.getattr("__file__").ok())
-        .and_then(|f| f.extract::<PathBuf>().ok());
-    let Some(plik) = plik else {
-        return PathBuf::from(".");
+fn katalog_app(py: Python<'_>) -> PyResult<PathBuf> {
+    let modul = modul_floty(py)?;
+    let plik = match modul.getattr("__file__") {
+        Ok(v) => v.extract::<PathBuf>()?,
+        Err(_) => return Ok(PathBuf::from(".")),
     };
     let plik = sys::pathlib(plik.as_os_str());
     let rozwiazany = sys::realpath(plik.as_os_str()).unwrap_or(plik);
-    rozwiazany
+    Ok(rozwiazany
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
+        .unwrap_or_else(|| PathBuf::from(".")))
 }
 
 struct ZaleznosciFlotyPy<'py> {
     py: Python<'py>,
     modul: Bound<'py, PyModule>,
     u_py: Bound<'py, PyAny>,
-    env_py: Bound<'py, PyAny>,
     log_py: Py<PyAny>,
 }
 
@@ -230,15 +142,6 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         let checkout = bw(sciezka_z(&bw(wynik.get_item(0))?))?;
         let python = bw(sciezka_z(&bw(wynik.get_item(1))?))?;
         Ok((checkout, python))
-    }
-
-    fn env_podprocesu(&mut self, _u: &Uklad, python: &Path) -> Result<Vec<(String, String)>, BladWywolania> {
-        let python_py = bw(sciezka_py(self.py, python))?;
-        let wynik = bw(self
-            .modul
-            .getattr("_env")
-            .and_then(|f| f.call1((self.u_py.clone(), self.env_py.clone(), python_py))))?;
-        bw(pary_env(&wynik))
     }
 
     fn python_floty(&mut self, _u: &Uklad, hermes_py: &Path) -> Result<PathBuf, BladWywolania> {
@@ -404,36 +307,6 @@ impl ZaleznosciFloty<BladWywolania> for ZaleznosciFlotyPy<'_> {
         }
     }
 
-    fn strumien(
-        &mut self,
-        wywolanie: &rdzen::WywolanieStrumienia<'_>,
-        _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
-        _przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(bool, String, Vec<String>), BladWywolania> {
-        let argv_py = bw(PyList::new(self.py, wywolanie.argv.iter().map(|s| s.as_str())))?;
-        let cwd_py = bw(sciezka_py(self.py, wywolanie.cwd))?;
-        let env_py = bw(slownik_env(self.py, wywolanie.env))?;
-        let kwargs = PyDict::new(self.py);
-        bw(kwargs.set_item("cwd", cwd_py))?;
-        bw(kwargs.set_item("env", env_py))?;
-        bw(kwargs.set_item("log", self.log_py.clone_ref(self.py)))?;
-        bw(kwargs.set_item("czas", wywolanie.czas))?;
-        if let Some(w) = wywolanie.wciecie {
-            bw(kwargs.set_item("wciecie", w))?;
-        }
-        if let Some(o) = wywolanie.opis_ciszy {
-            bw(kwargs.set_item("opis_ciszy", o))?;
-        }
-        let wynik = bw(self
-            .modul
-            .getattr("_strumien")
-            .and_then(|f| f.call((argv_py,), Some(&kwargs))))?;
-        let (kod_obj, ogon_obj) = bw(unpack_dwa(&wynik))?;
-        let blad_kodu = bw(kod_obj.is_truthy())?;
-        let kod_tekst = bw(kod_obj.str())?.to_string_lossy().into_owned();
-        let ogon = bw(lista_napisow(&ogon_obj))?;
-        Ok((blad_kodu, kod_tekst, ogon))
-    }
 }
 
 struct ProfiliPy<'py> {
@@ -454,30 +327,13 @@ impl ZaleznosciProfili<BladWywolania> for ProfiliPy<'_> {
         let wynik = bw(modul
             .getattr("klucze_profili")
             .and_then(|f| f.call1((self.u_py.clone(), self.agenci_py.clone()))))?;
-        bw(wartosc_slownika_items(&wynik))
+        bw(slownik_py(&wynik))
     }
 
     fn local_ai_klucze(&mut self, _u: &Uklad) -> Result<Value, BladWywolania> {
         let modul = bw(self.py.import("jarvo.local_ai"))?;
         let wynik = bw(modul.getattr("klucze").and_then(|f| f.call1((self.u_py.clone(),))))?;
         bw(wartosc_py(&wynik))
-    }
-}
-
-struct HermesPy<'py> {
-    py: Python<'py>,
-    modul: Bound<'py, PyModule>,
-    u_py: Bound<'py, PyAny>,
-}
-
-impl ZaleznosciHermes<BladWywolania> for HermesPy<'_> {
-    fn przygotuj_powloke(&mut self, _u: &Uklad, agent: &str, dom: &Path) -> Result<(), BladWywolania> {
-        let dom_py = bw(sciezka_py(self.py, dom))?;
-        let _ = bw(self
-            .modul
-            .getattr("_przygotuj_powloke")
-            .and_then(|f| f.call1((self.u_py.clone(), agent, dom_py))))?;
-        Ok(())
     }
 }
 
@@ -498,51 +354,6 @@ fn _env<'py>(
         dykt.set_item(k, v)?;
     }
     Ok(dykt)
-}
-
-/// Program bez wejścia i bez okna konsoli; wyjście linia po linii do `log`, po CISZA s znak życia.
-#[pyfunction]
-#[pyo3(signature = (argv, *, cwd, env, log, czas, wciecie="    ", opis_ciszy=""))]
-fn _strumien(
-    argv: &Bound<'_, PyAny>,
-    cwd: &Bound<'_, PyAny>,
-    env: &Bound<'_, PyAny>,
-    log: &Bound<'_, PyAny>,
-    czas: f64,
-    wciecie: &str,
-    opis_ciszy: &str,
-) -> PyResult<(i32, Vec<String>)> {
-    let py = argv.py();
-    let argumenty = lista_napisow(argv)?;
-    let cwd = sciezka_z(cwd)?;
-    let env = pary_env(env)?;
-    let modul = modul_floty(py)?;
-    let cisza = modul
-        .getattr("CISZA")
-        .ok()
-        .and_then(|v| v.extract::<f64>().ok())
-        .unwrap_or(rdzen::CISZA);
-    let styl = rdzen::StylStrumienia {
-        wciecie,
-        opis_ciszy,
-        cisza,
-    };
-    let mut log_fn = |tekst: &str| log.call1((tekst,)).map(|_| ()).map_err(BladWywolania);
-    let mut przerwanie_err: Option<PyErr> = None;
-    let mut przerwanie = || {
-        py.check_signals().map_err(|e| {
-            przerwanie_err = Some(e);
-            io::Error::from(io::ErrorKind::Interrupted)
-        })
-    };
-    let wynik = rdzen::_strumien(&argumenty, &cwd, &env, &mut log_fn, czas, styl, &mut przerwanie);
-    drop(przerwanie);
-    match (wynik, przerwanie_err) {
-        (Err(_), Some(e)) => Err(e),
-        (Err(BladWywolania(e)), None) => Err(e),
-        (Ok(w), None) => Ok(w),
-        (Ok(_), Some(e)) => Err(e),
-    }
 }
 
 /// Opcje, które zna ta wersja build.py (z `--help`; tylko lista opcji, nie opis w docstringu).
@@ -580,11 +391,7 @@ fn opcje_buildu<'py>(
 #[pyfunction]
 fn katalog_kodu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let modul = modul_floty(py)?;
-    let app = match modul.getattr("APP") {
-        Ok(v) => sciezka_z(&v)?,
-        Err(_) => PathBuf::from("."),
-    };
+    let app = katalog_app(py)?;
     let wynik = py_wynik(py, rdzen::katalog_kodu(&u, &app))?;
     sciezka_py(py, &wynik)
 }
@@ -749,13 +556,7 @@ fn przygotuj_powloki(py: Python<'_>, u: &Bound<'_, PyAny>, agenci: &Bound<'_, Py
     }
     let u_rdzen = uklad_z(u)?;
     let agenci_lista = lista_napisow(agenci)?;
-    let modul = py.import("jarvo.hermes")?;
-    let mut zaleznosci = HermesPy {
-        py,
-        modul,
-        u_py: u.clone(),
-    };
-    rdzen::przygotuj_powloki::<BladWywolania, _>(&u_rdzen, &agenci_lista, &mut zaleznosci).map_err(|e| e.0)
+    py_wynik(py, rdzen::przygotuj_powloki(&u_rdzen, &agenci_lista))
 }
 
 /// Nakładka prywatna tej instalacji: JARVO_NAKLADKA albo `<root>/nakladka`; gdy jest repo git, najpierw pull.
@@ -837,7 +638,6 @@ fn zainstaluj_flote<'py>(
         py,
         modul,
         u_py: u.clone(),
-        env_py: env.clone(),
         log_py,
     };
     let log_ref = log.bind(py);
@@ -893,8 +693,6 @@ fn potwierdz_restart_panelu(py: Python<'_>, u: &Bound<'_, PyAny>, odcisk: &Bound
 /// Wypełnia podmoduł `flota`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    let app = katalog_app(py);
-    m.add("APP", sciezka_py(py, &app)?)?;
     m.add("ORKIESTRATOR", rdzen::ORKIESTRATOR)?;
     m.add("ZNACZNIK_PANELU", rdzen::ZNACZNIK_PANELU)?;
     m.add("USTAWIENIA_PROFILI", rdzen::USTAWIENIA_PROFILI)?;
@@ -910,7 +708,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("OPCJA_SYSTEMU", rdzen::OPCJA_SYSTEMU)?;
     m.add("OPCJA_BEZ_ZRODLA", rdzen::OPCJA_BEZ_ZRODLA)?;
-    m.add("_FLAGI", rdzen::FLAGI)?;
     let modele = PyDict::new(py);
     for (dostawca, lista) in rdzen::MODELE_Z_OBRAZEM {
         let mapa = PyDict::new(py);
@@ -930,13 +727,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         opcje.push(para.into_any());
     }
     m.add("OPCJE_BUILDU", PyTuple::new(py, opcje)?)?;
-    let re = py.import("re")?;
-    m.add("_OPCJA", re.call_method1("compile", (rdzen::WZOR_OPCJI,))?)?;
-    m.add("_ANSI", re.call_method1("compile", (rdzen::WZOR_ANSI,))?)?;
-    m.add("_SLOWO", re.call_method1("compile", (rdzen::WZOR_SLOWA,))?)?;
     m.add("BladFloty", py.get_type::<BladFloty>())?;
     m.add_function(wrap_pyfunction!(_env, m)?)?;
-    m.add_function(wrap_pyfunction!(_strumien, m)?)?;
     m.add_function(wrap_pyfunction!(opcje_buildu, m)?)?;
     m.add_function(wrap_pyfunction!(katalog_kodu, m)?)?;
     m.add_function(wrap_pyfunction!(python_hermesa, m)?)?;
