@@ -6,7 +6,7 @@
 Sesje i ich skrzynki opisuje `<dane>/jarvo/konfig/sesje.json` (sesje/plugin, hq/plugin/omp_sesje.py): klucz to
 dopisek („… gpu”), wpis ma `nazwa`, `skrzynka` i opcjonalnie `czat` i `watek` (gdzie sesja odpowiada). Bez `--sesja`
 skrypt bierze wpis o nazwie „Kernel”. Plik trafia do `<skrzynka>/nowe/` w tym samym kształcie, jaki zapisuje
-wtyczka `jarvo-sesje` dla wiadomości z Telegrama (`<RRRRMMDD-HHMMSS>-<id>.json`, zapis atomowy), więc odpowiedź
+wtyczka `jarvo-sesje` dla wiadomości ze skrzynki (`<RRRRMMDD-HHMMSS>-<id>.json`, zapis atomowy), więc odpowiedź
 idzie tam, gdzie poszłaby po zwykłym dopisku; skrzynkę budzi jej jednostka `.path` (patrzy na `nowe/`).
 
 Ta sama wiadomość (id) drugi raz nie wchodzi: jest już w `nowe/`, `zrobione/` albo `bledy/`. Skąd: 14.11 brama po
