@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::fundament::json::{parsuj, wartosc_cyfry};
 use crate::system;
 use crate::{Blad, Rodzaj};
 
@@ -645,41 +646,8 @@ fn slowo(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-const CYFRY_DZIESIETNE: [u32; 76] = [
-    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
-    0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50,
-    0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0,
-    0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0,
-    0x116D0, 0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11F50, 0x16130,
-    0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140,
-    0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
-];
-
-fn wartosc_cyfry(c: char) -> Option<u32> {
-    let kod = c as u32;
-    let indeks = CYFRY_DZIESIETNE.partition_point(|&start| start <= kod);
-    if indeks == 0 {
-        return None;
-    }
-    let start = CYFRY_DZIESIETNE[indeks - 1];
-    (kod <= start + 9).then_some(kod - start)
-}
-
 fn jest_cyfra(c: char) -> bool {
     wartosc_cyfry(c).is_some()
-}
-
-fn na_ascii_cyfry(s: &str) -> Option<String> {
-    let mut wynik = String::with_capacity(s.len());
-    for c in s.chars() {
-        let d = wartosc_cyfry(c)?;
-        wynik.push(char::from(b'0' + d as u8));
-    }
-    Some(wynik)
-}
-
-fn parsuj_i64_cyfr(s: &str) -> Option<i64> {
-    na_ascii_cyfry(s)?.parse::<i64>().ok()
 }
 
 fn rowne_bez_wielkosci(a: char, b: char) -> bool {
@@ -1587,7 +1555,7 @@ fn zamien_rok_w(tekst: &str, z_e: bool) -> String {
         let ok = lookbehind_rok(tekst, start, z_e) && !rok_zablokowany(tekst, end);
         if ok {
             wynik.push_str(&tekst[pos..start]);
-            let year = parsuj_i64_cyfr(m.as_str()).unwrap_or(0);
+            let year = parsuj::<i64>(m.as_str()).unwrap_or(0);
             wynik.push_str(&rok_wartosc(tekst, start, end, year, ""));
             pos = end;
         } else {
@@ -1623,8 +1591,8 @@ fn zamien_godziny_kolona(tekst: &str) -> String {
             let Some(m) = caps.get(0) else {
                 return String::new();
             };
-            let h = caps.get(1).and_then(|x| parsuj_i64_cyfr(x.as_str())).unwrap_or(0);
-            let mi = caps.get(2).and_then(|x| parsuj_i64_cyfr(x.as_str())).unwrap_or(0);
+            let h = caps.get(1).and_then(|x| parsuj::<i64>(x.as_str())).unwrap_or(0);
+            let mi = caps.get(2).and_then(|x| parsuj::<i64>(x.as_str())).unwrap_or(0);
             godz_wartosc(tekst, m.start(), m.as_str(), None, h, mi)
         },
     )
@@ -2254,9 +2222,9 @@ fn normalizuj_wew(t: &str) -> String {
     t = zamien_domeny(&t);
     t = DATA_ISO
         .replace_all(&t, |caps: &Captures| {
-            let rok = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
-            let mies = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
-            let dzien = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let rok = caps.get(1).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
+            let mies = caps.get(2).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
+            let dzien = caps.get(3).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
             match data(dzien, mies, Some(rok)) {
                 Some(s) => s,
                 None => caps.get(0).map_or("", |m| m.as_str()).to_owned(),
@@ -2269,9 +2237,9 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let d = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
-            let m = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
-            let y = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let d = caps.get(1).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
+            let m = caps.get(2).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
+            let y = caps.get(3).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
             if data(d, m, Some(1)).is_none() {
                 return m0.as_str().to_owned();
             }
@@ -2286,10 +2254,10 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let dzien = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let dzien = caps.get(1).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
             let mies = caps.get(2).map_or("", |m| m.as_str());
             let mut out = format!("{} {}", porzadkowy_wew(dzien, Forma::D), mies);
-            if let Some(rok) = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())) {
+            if let Some(rok) = caps.get(3).and_then(|m| parsuj::<i64>(m.as_str())) {
                 out.push_str(&format!(" {} roku", porzadkowy_wew(rok, Forma::D)));
             }
             out.push_str(kropka(m0.as_str(), &tekst_data[m0.end()..]));
@@ -2316,7 +2284,7 @@ fn normalizuj_wew(t: &str) -> String {
             let Some(m0) = caps.get(0) else {
                 return String::new();
             };
-            let year = caps.get(1).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let year = caps.get(1).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
             let slowo_tekst = caps.get(2).map_or("", |m| m.as_str());
             rok_wartosc(&tekst_rok, m0.start(), m0.end(), year, slowo_tekst)
         })
@@ -2330,8 +2298,8 @@ fn normalizuj_wew(t: &str) -> String {
                 return String::new();
             };
             let prefiks = caps.get(1).map(|m| m.as_str());
-            let h = caps.get(2).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
-            let mi = caps.get(3).and_then(|m| parsuj_i64_cyfr(m.as_str())).unwrap_or(0);
+            let h = caps.get(2).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
+            let mi = caps.get(3).and_then(|m| parsuj::<i64>(m.as_str())).unwrap_or(0);
             godz_wartosc(&tekst_godz, m0.start(), m0.as_str(), prefiks, h, mi)
         })
         .into_owned();
