@@ -1340,7 +1340,10 @@ pub fn uruchom_w_tle_core(argv: &[String], env: &[(String, String)], log: &Path,
         return Err(BladI::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, "empty argv")));
     }
     let rodzic = Path::new(&argv[0]);
-    let katalog = rodzic.parent().unwrap_or_else(|| Path::new("."));
+    let katalog = rodzic
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     if let Some(p) = log.parent() {
         fs::create_dir_all(p).map_err(|e| BladI::from(Blad::systemu(e, p)))?;
     }

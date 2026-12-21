@@ -1693,7 +1693,24 @@ fn env_map_z(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<HashMap<String, 
 }
 
 fn uklad_arg(obj: &Bound<'_, PyAny>) -> PyResult<Uklad> {
-    uklad_z(obj)
+    if let Ok(u) = uklad_z(obj) {
+        return Ok(u);
+    }
+    let jarvo_dane = sciezka_z(&obj.getattr("jarvo_dane")?)?;
+    let dane = jarvo_dane
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| jarvo_dane.clone());
+    let root = dane.parent().map(Path::to_path_buf).unwrap_or_else(|| dane.clone());
+    Ok(Uklad::z_pol([
+        root.clone(),
+        root.join("program"),
+        dane.clone(),
+        root.join("stan"),
+        root.join("logi"),
+        root.join("cache"),
+        root.join("build"),
+    ]))
 }
 
 fn adapter_blad_z(adapter: &Adapter<'_>, e: PyErr) -> BladI {

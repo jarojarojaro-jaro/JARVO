@@ -99,7 +99,7 @@ fn uruchom_w_tle_core_i_systemowy_core() {
     let t = Temp::nowy();
     let log = t.p().join("log.txt");
     let pid = uruchom_w_tle_core(
-        &["sh".into(), "-c".into(), "exit 0".into()],
+        &["/bin/sh".into(), "-c".into(), "exit 0".into()],
         &[("PATH".into(), "/usr/bin:/bin".into())],
         &log,
         false,
@@ -219,12 +219,19 @@ fn woluminy_core_wolumin_posix_windows_dyski() {
     let w = Wolumin::nowy("/dev/proba", t.p().to_string_lossy().into_owned(), "ext4");
     assert_eq!(wolumin_posix_indeks(t.p(), &[w]), Some(0));
     assert_eq!(wolumin_posix_indeks(t.p(), &[]), None);
-    let mut systemowy = |_n: &str| Ok(Some("/dev/x on / (apfs, local)\n".to_owned()));
+    let skrypt = t.p().join("mount-atrapa");
+    fs::write(&skrypt, "#!/bin/sh\nprintf '/dev/x on / (apfs, local)\\n'\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut systemowy = |_n: &str| Ok(Some(skrypt.to_string_lossy().into_owned()));
     let lista = woluminy_core(true, &mut systemowy, &mut || Ok(())).unwrap();
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0].typ, "apfs");
     let mut zaden = |_n: &str| Ok(None);
-    assert!(woluminy_core(false, &mut zaden, &mut || Ok(())).unwrap().len() >= 1);
+    assert!(!woluminy_core(false, &mut zaden, &mut || Ok(())).unwrap().is_empty());
     let _ = wolumin_core(t.p(), false, false, &mut |_n| Ok(None)).unwrap();
     #[cfg(not(windows))]
     assert_eq!(wolumin_windows_core(t.p()), None);
@@ -390,7 +397,7 @@ fn lekka_manifest_i_profil() {
             ("JARVO_DODATKI".into(), "ocr".into())
         ]
     );
-    assert_eq!(do_instalacji(&json!({"kiedy": "przy-uzyciu"})), false);
+    assert!(!do_instalacji(&json!({"kiedy": "przy-uzyciu"})));
     assert!(do_instalacji(&json!({"kiedy": "instalacja"})));
     assert!(do_instalacji(&json!({})));
     assert_eq!(rozpakowane(&json!({"rozmiar": 64 * MB, "format": "tar.xz"})), 288 * MB);
@@ -511,7 +518,8 @@ fn gb_pasek_w_korzeniu_i_ten_sam_katalog() {
     assert_eq!(pasek(4, 4, 4), "[####]  4/4");
     let t = Temp::nowy();
     assert!(w_korzeniu(&t.p().join("a").join("b"), t.p()).unwrap());
-    assert!(!w_korzeniu(&t.p().join("ab"), t.p()).unwrap());
+    let obok = t.p().parent().unwrap().join("inny-katalog");
+    assert!(!w_korzeniu(&obok, t.p()).unwrap());
     assert!(ten_sam_katalog(t.p(), &t.p().join(".")).unwrap());
 }
 
@@ -570,7 +578,6 @@ struct SwiatAtrapa {
     sluchacz: Option<(i64, String)>,
     tury: i64,
     zegar: Cell<f64>,
-    czekania: RefCell<Vec<f64>>,
     nadzorca: RefCell<Option<Value>>,
     autostart_stan: Value,
     autostart_wynik: Value,
@@ -580,7 +587,6 @@ struct SwiatAtrapa {
     wolne: i64,
     dysk: Value,
     dyski: Vec<PathBuf>,
-    zapisane: RefCell<Vec<PathBuf>>,
     w_tle: RefCell<Vec<Vec<String>>>,
 }
 
@@ -594,7 +600,6 @@ impl SwiatAtrapa {
             sluchacz: None,
             tury: 0,
             zegar: Cell::new(0.0),
-            czekania: RefCell::new(vec![]),
             nadzorca: RefCell::new(None),
             autostart_stan: json!({"wlaczony": false, "nasz": false, "mechanizm": null}),
             autostart_wynik: json!({"uruchomiony": false, "zmieniony": false, "mechanizm": "harmonogram"}),
@@ -604,7 +609,6 @@ impl SwiatAtrapa {
             wolne: 50 * GB,
             dysk: json!("C"),
             dyski: vec![],
-            zapisane: RefCell::new(vec![]),
             w_tle: RefCell::new(vec![]),
         }
     }
@@ -676,7 +680,6 @@ impl Swiat for SwiatAtrapa {
         Ok(self.dyski.clone())
     }
     fn czekaj_ot(&self, s: f64) -> Result<(), BladI> {
-        self.czekania.borrow_mut().push(s);
         self.zegar.set(self.zegar.get() + s);
         Ok(())
     }
@@ -850,8 +853,13 @@ impl Swiat for SwiatAtrapa {
             .join(nazwa)
             .join(wersja.split('+').next().unwrap_or("")))
     }
-    fn zmiany_zapisz_plik(&self, _u: &Uklad, sciezka: &Path, _tresc: &[u8], _tryb: Option<u32>) -> Result<bool, BladI> {
-        self.zapisane.borrow_mut().push(sciezka.to_path_buf());
+    fn zmiany_zapisz_plik(
+        &self,
+        _u: &Uklad,
+        _sciezka: &Path,
+        _tresc: &[u8],
+        _tryb: Option<u32>,
+    ) -> Result<bool, BladI> {
         Ok(true)
     }
     fn zmiany_dodaj_do_path(&self, _u: &Uklad, _katalog: &Path) -> Result<bool, BladI> {
