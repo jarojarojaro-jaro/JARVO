@@ -156,7 +156,8 @@ fn polacz_py<'py>(py: Python<'py>, db: &Bound<'py, PyAny>) -> PyResult<Option<Bo
     let conn = match sqlite3.getattr("connect")?.call((adres,), Some(&kwargs)) {
         Ok(c) => c,
         Err(e) => {
-            if e.is_instance(&sqlite3.getattr("Error")?)? {
+            let blad_sql = sqlite3.getattr("Error")?;
+            if e.is_instance(py, &blad_sql) {
                 return Ok(None);
             }
             return Err(e);
@@ -187,7 +188,7 @@ fn _json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
         Err(e) => {
             let value_error = py.get_type::<PyValueError>();
             let type_error = py.get_type::<PyTypeError>();
-            if e.is_instance(value_error.as_any())? || e.is_instance(type_error.as_any())? {
+            if e.is_instance(py, value_error.as_any()) || e.is_instance(py, type_error.as_any()) {
                 return Ok(PyDict::new(py).into_any());
             }
             return Err(e);
@@ -262,9 +263,10 @@ fn sesja_przebiegu_py<'py>(
         Ok(lista)
     })();
     let sqlite3 = py.import("sqlite3")?;
+    let blad_sql = sqlite3.getattr("Error")?;
     let rows = match wynik {
         Ok(r) => r,
-        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => {
+        Err(e) if e.is_instance(py, &blad_sql) => {
             return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
         }
         Err(e) => return Err(e),
@@ -350,14 +352,15 @@ fn _ostatni_krok<'py>(
     let sql = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
     let param = PyTuple::new(py, [sesja])?;
     let sqlite3 = py.import("sqlite3")?;
+    let blad_sql = sqlite3.getattr("Error")?;
     let kursor = match conn.call_method1("execute", (sql, param)) {
         Ok(k) => k,
-        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => return Ok(None),
+        Err(e) if e.is_instance(py, &blad_sql) => return Ok(None),
         Err(e) => return Err(e),
     };
     let wiersz = match kursor.call_method0("fetchone") {
         Ok(w) => w,
-        Err(e) if e.is_instance(&sqlite3.getattr("Error")?)? => return Ok(None),
+        Err(e) if e.is_instance(py, &blad_sql) => return Ok(None),
         Err(e) => return Err(e),
     };
     if wiersz.is_none() {
@@ -368,9 +371,10 @@ fn _ostatni_krok<'py>(
     let timestamp = wartosc_py(&wiersz.get_item("timestamp")?)?;
     let wywolania = if tool_calls_py.is_truthy()? {
         let json = py.import("json")?;
+        let value_error = py.get_type::<PyValueError>();
         match json.call_method1("loads", (tool_calls_py,)) {
             Ok(v) => wartosc_py(&v)?,
-            Err(e) if e.is_instance(py.get_type::<PyValueError>().as_any())? => Value::Array(Vec::new()),
+            Err(e) if e.is_instance(py, value_error.as_any()) => Value::Array(Vec::new()),
             Err(e) => return Err(e),
         }
     } else {
