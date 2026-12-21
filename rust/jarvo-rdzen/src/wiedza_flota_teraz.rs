@@ -1995,8 +1995,12 @@ mod testy {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn w_toku_przerywa_czekanie_prawdziwym_sygnalem_sigint() {
+    const TEST_SIGINT: &str = "w_toku_przerywa_czekanie_prawdziwym_sygnalem_sigint";
+    #[cfg(unix)]
+    const ZMIENNA_SIGINT: &str = "JARVO_WIEDZA_FLOTA_TERAZ_TEST_SIGINT";
+
+    #[cfg(unix)]
+    fn sigint_dziecko() {
         use std::sync::atomic::Ordering;
         struct PrzywrocHandler(libc::sighandler_t);
         impl Drop for PrzywrocHandler {
@@ -2017,7 +2021,7 @@ mod testy {
         let _przywroc = PrzywrocHandler(poprzedni);
         let watek = thread::spawn(|| {
             thread::sleep(Duration::from_millis(30));
-            // SAFETY: wysyłamy SIGINT do własnego procesu.
+            // SAFETY: wysyłamy SIGINT do własnego procesu potomnego.
             unsafe {
                 libc::kill(libc::getpid(), libc::SIGINT);
             }
@@ -2038,6 +2042,29 @@ mod testy {
         assert!(czas < Duration::from_millis(400), "{czas:?}");
         conn.execute_batch("ROLLBACK").unwrap();
         conn.close().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn w_toku_przerywa_czekanie_prawdziwym_sygnalem_sigint() {
+        // Obsługa sygnału i SIGINT działają w osobnym procesie potomnym, żeby nie zmieniać
+        // ustawień sygnałów procesu, w którym równolegle biegną inne testy.
+        if std::env::var_os(ZMIENNA_SIGINT).is_some() {
+            sigint_dziecko();
+            return;
+        }
+        let wyjscie = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--test-threads=1", TEST_SIGINT])
+            .env(ZMIENNA_SIGINT, "1")
+            .output()
+            .unwrap();
+        assert!(
+            wyjscie.status.success(),
+            "proces potomny zakończył się błędem: {}\nstdout:\n{}\nstderr:\n{}",
+            wyjscie.status,
+            String::from_utf8_lossy(&wyjscie.stdout),
+            String::from_utf8_lossy(&wyjscie.stderr)
+        );
     }
 
     #[test]
