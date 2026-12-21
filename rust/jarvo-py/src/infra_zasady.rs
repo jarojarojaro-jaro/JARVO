@@ -328,34 +328,34 @@ fn przywroc_maske_hasel(py: Python<'_>, token: &Bound<'_, PyAny>) -> PyResult<()
 }
 
 #[pyfunction]
-fn _napis(tekst: &str) -> String {
+fn napis(tekst: &str) -> String {
     rdzen::napis(tekst)
 }
 
 #[pyfunction]
-fn _etykieta(el: &Bound<'_, PyAny>) -> PyResult<String> {
+fn etykieta(el: &Bound<'_, PyAny>) -> PyResult<String> {
     let el = element_z(Some(el))?;
     Ok(rdzen::etykieta(el.as_ref()))
 }
 
 #[pyfunction]
-fn _pokaz(py: Python<'_>, tekst: &str, n: isize) -> PyResult<String> {
+fn pokaz(py: Python<'_>, tekst: &str, n: isize) -> PyResult<String> {
     z_maska(py, |maska| rdzen::pokaz_z_maska(tekst, n, maska))
 }
 
 #[pyfunction]
-fn _wrazliwa_etykieta(tekst: &str) -> bool {
+fn wrazliwa_etykieta(tekst: &str) -> bool {
     rdzen::wrazliwa_etykieta(tekst)
 }
 
 #[pyfunction]
-fn _rola(el: &Bound<'_, PyAny>) -> PyResult<String> {
+fn rola(el: &Bound<'_, PyAny>) -> PyResult<String> {
     let el = element_z(Some(el))?;
     Ok(el.as_ref().map(rdzen::rola).unwrap_or_default())
 }
 
 #[pyfunction]
-fn _skrot<'py>(py: Python<'py>, klawisze: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
+fn skrot<'py>(py: Python<'py>, klawisze: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyTuple>> {
     let mut teksty = Vec::new();
     for element in klawisze.try_iter()? {
         let element = element?;
@@ -366,12 +366,12 @@ fn _skrot<'py>(py: Python<'py>, klawisze: &Bound<'py, PyAny>) -> PyResult<Bound<
 }
 
 #[pyfunction]
-fn _bez_zgody(py: Python<'_>, kategoria: &str) -> PyResult<String> {
+fn bez_zgody(py: Python<'_>, kategoria: &str) -> PyResult<String> {
     py_wynik(py, rdzen::bez_zgody(kategoria))
 }
 
 #[pyfunction]
-fn _celowane(args: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn celowane(args: &Bound<'_, PyAny>) -> PyResult<bool> {
     let args_val = wartosc_py(args)?;
     Ok(rdzen::celowane(&args_val))
 }
@@ -557,14 +557,14 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(ukryj_w_strukturze, m)?)?;
     m.add_function(wrap_pyfunction!(ustaw_maske_hasel, m)?)?;
     m.add_function(wrap_pyfunction!(przywroc_maske_hasel, m)?)?;
-    m.add_function(wrap_pyfunction!(_napis, m)?)?;
-    m.add_function(wrap_pyfunction!(_etykieta, m)?)?;
-    m.add_function(wrap_pyfunction!(_pokaz, m)?)?;
-    m.add_function(wrap_pyfunction!(_wrazliwa_etykieta, m)?)?;
-    m.add_function(wrap_pyfunction!(_rola, m)?)?;
-    m.add_function(wrap_pyfunction!(_skrot, m)?)?;
-    m.add_function(wrap_pyfunction!(_bez_zgody, m)?)?;
-    m.add_function(wrap_pyfunction!(_celowane, m)?)?;
+    m.add_function(wrap_pyfunction!(napis, m)?)?;
+    m.add_function(wrap_pyfunction!(etykieta, m)?)?;
+    m.add_function(wrap_pyfunction!(pokaz, m)?)?;
+    m.add_function(wrap_pyfunction!(wrazliwa_etykieta, m)?)?;
+    m.add_function(wrap_pyfunction!(rola, m)?)?;
+    m.add_function(wrap_pyfunction!(skrot, m)?)?;
+    m.add_function(wrap_pyfunction!(bez_zgody, m)?)?;
+    m.add_function(wrap_pyfunction!(celowane, m)?)?;
     m.add_function(wrap_pyfunction!(opis, m)?)?;
     m.add_function(wrap_pyfunction!(kategoria, m)?)?;
     m.add_function(wrap_pyfunction!(przycisk_wrazliwy, m)?)?;

@@ -17,8 +17,10 @@ from jarvo.jarvo_rdzen.infra_zasady import (ADRES_ZAKAZANY, ALT_DOZWOLONE, CZEKA
                                            PRZEGLADARKA, PROGRAM_PRZEGLADARKI, ROLE_DZIALANIA, ROLE_HASLA, SESJA,
                                            SESJA_BEZ_EKRANU, SEKRETY, SKROTY_ZAKAZANE, TAK, WIDOK, WRAZLIWE,
                                            WRAZLIWE_CALE, WSTRZYMANE, WZORCE_KATEGORII, Werdykt, ZMIANY_EKRANU, ZNACZNIK,
-                                           Zgody, _bez_zgody, _celowane, _etykieta, _napis, _pokaz, _rola, _skrot,
-                                           _wrazliwa_etykieta, formularz_wrazliwy, kategoria, luhn, numery_kart, ocen,
-                                           opis, pole_platnosci, przycisk_wrazliwy, przywroc_maske_hasel,
-                                           ustaw_maske_hasel, ukryj_sekrety, ukryj_w_strukturze, wieloliniowe,
-                                           w_formularzu, wynik_odmowy)
+                                           Zgody, bez_zgody as _bez_zgody, celowane as _celowane,
+                                           etykieta as _etykieta, formularz_wrazliwy, kategoria, luhn,
+                                           napis as _napis, numery_kart, ocen, opis, pokaz as _pokaz,
+                                           pole_platnosci, przycisk_wrazliwy, przywroc_maske_hasel,
+                                           rola as _rola, skrot as _skrot, ustaw_maske_hasel, ukryj_sekrety,
+                                           ukryj_w_strukturze, wieloliniowe, w_formularzu,
+                                           wrazliwa_etykieta as _wrazliwa_etykieta, wynik_odmowy)
