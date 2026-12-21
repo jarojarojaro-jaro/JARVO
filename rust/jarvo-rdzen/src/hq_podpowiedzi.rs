@@ -909,10 +909,7 @@ impl Nawyki {
     }
 
     /// Stan bazy dla `/health`: `{reakcje, zakazy}` albo `{blad}` z nazwą klasy `sqlite3.Error`.
-    pub fn zdrowie(
-        &self,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Value, BladPodpowiedzi> {
+    pub fn zdrowie(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladPodpowiedzi> {
         let sciezka = self.sciezka();
         if !sciezka.is_file() {
             return Ok(liczniki(0, 0));
@@ -997,8 +994,11 @@ mod testy {
             "assignee": null,
             "since": 3.0
         });
-        let w = czeka_wiersze(&[blad.clone(), zgoda.clone()], &[json!("x"), json!({"bez": "task_id"}), decyzja])
-            .unwrap();
+        let w = czeka_wiersze(
+            &[blad.clone(), zgoda.clone()],
+            &[json!("x"), json!({"bez": "task_id"}), decyzja],
+        )
+        .unwrap();
         let lista = w.as_array().unwrap();
         assert_eq!(
             lista.iter().map(|x| x["rodzaj"].as_str().unwrap()).collect::<Vec<_>>(),
@@ -1056,7 +1056,9 @@ mod testy {
         assert!(n.gotowa());
         let conn = Connection::open(&sciezka).unwrap();
         let utworzono: String = conn
-            .query_row("SELECT wartosc FROM meta WHERE klucz = 'utworzono'", [], |row| row.get(0))
+            .query_row("SELECT wartosc FROM meta WHERE klucz = 'utworzono'", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(utworzono, "1800000000.0");
         let wersja: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
@@ -1105,9 +1107,7 @@ mod testy {
             Ok(100.0)
         };
         let mut p = bez_przerwania();
-        let blad = n
-            .reakcja("pd_x", "zly", None, &json!({}), &mut z, &mut p)
-            .unwrap_err();
+        let blad = n.reakcja("pd_x", "zly", None, &json!({}), &mut z, &mut p).unwrap_err();
         assert!(matches!(
             blad,
             BladPodpowiedzi::Rdzen(Blad::Komunikat {
@@ -1122,11 +1122,9 @@ mod testy {
         assert!(n.reakcja(&id, "kliknieta", Some("k1"), &dane, &mut z, &mut p).unwrap());
         let conn = Connection::open(&sciezka).unwrap();
         let zapisane: String = conn
-            .query_row(
-                "SELECT dane FROM reakcje WHERE podpowiedz_id = ?",
-                params![id],
-                |row| row.get(0),
-            )
+            .query_row("SELECT dane FROM reakcje WHERE podpowiedz_id = ?", params![id], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(zapisane, "{\"z\": \"ż\", \"a\": 1}");
     }
