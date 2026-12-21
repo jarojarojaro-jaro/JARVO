@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["jarvo-rdzen", "jarvo-py", "jarvo"]
+members = ["jarvo-rdzen", "jarvo-py", "jarvo", "jarvo-panel"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,6 +9,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+axum = "0.8"
 chrono = "0.4"
 getrandom = "0.2"
 bzip2 = "0.6"
@@ -28,6 +29,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread"] }
 unicode-normalization = "0.1.26"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2.5"

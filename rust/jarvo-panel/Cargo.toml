@@ -1,0 +1,17 @@
+[package]
+name = "jarvo-panel"
+description = "Serwer panelu Jarva w Ruście (Axum): styk HTTP wtyczki jarvo-hq i wspólne odpowiedzi FastAPI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+jarvo-rdzen.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
