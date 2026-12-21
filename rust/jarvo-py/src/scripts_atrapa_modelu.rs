@@ -1,13 +1,13 @@
 //! Wiązanie `jarvo.scripts_atrapa_modelu`: atrapa modelu do testów (jarvo-rdzen `scripts_atrapa_modelu`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona};
 use jarvo_rdzen::scripts_atrapa_modelu as rdzen;
-use pyo3::exceptions::PySystemExit;
+use pyo3::exceptions::{PyAttributeError, PyOverflowError, PyRuntimeError, PySystemExit, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString, PyTuple};
+use pyo3::types::{PyDict, PyInt, PyModule, PyString, PyTuple, PyType, PyWeakrefReference};
 use serde_json::{Map, Value};
 
 use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wartosc_py, wyjatek, z_json};
@@ -15,11 +15,100 @@ use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wartosc_py, wyjatek, z_
 pub const OPIS: &str = "Atrapa modelu: serwer zgodny z OpenAI Chat Completions do testów aplikacji Jarvo bez klucza \
                         dostawcy; logika w jarvo-rdzen (rust/jarvo-rdzen/src/scripts_atrapa_modelu.rs).";
 
-/// Wartość `GOTOWE` z modułu natywnego (może być podmieniona przez test): fragment → gotowa odpowiedź.
-fn gotowe_z_py(py: Python<'_>) -> PyResult<Vec<(String, String)>> {
-    let modul = py.import("jarvo.jarvo_rdzen.scripts_atrapa_modelu")?;
-    let gotowe = modul.getattr("GOTOWE")?;
-    let wartosc = wartosc_py(&gotowe)?;
+/// Skąd stan modułu czyta bieżące `GOTOWE` i `odpowiedz` (słabe referencje, bez cykli).
+enum Zrodlo {
+    Modul(Py<PyWeakrefReference>),
+    Widok(Py<PyWeakrefReference>),
+}
+
+/// Stan jednego importu atrapy: moduł (albo widok globals) i pierwotna funkcja `odpowiedz`.
+struct Stan {
+    zrodlo: Zrodlo,
+    odpowiedz_oryg: OnceLock<Py<PyWeakrefReference>>,
+}
+
+#[pyclass(module = "jarvo.jarvo_rdzen.scripts_atrapa_modelu", name = "StanAtrapy")]
+struct StanPy {
+    stan: Arc<Stan>,
+}
+
+fn nazwa_z_dict(d: &Bound<'_, PyDict>) -> String {
+    d.get_item("__name__")
+        .ok()
+        .flatten()
+        .and_then(|v| v.extract::<String>().ok())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "jarvo.jarvo_rdzen.scripts_atrapa_modelu".to_owned())
+}
+
+fn przygotuj_cel<'py>(
+    py: Python<'py>,
+    cel: &Bound<'py, PyAny>,
+) -> PyResult<(Bound<'py, PyDict>, String, Zrodlo)> {
+    if let Ok(modul) = cel.cast::<PyModule>() {
+        let d = modul.dict();
+        let nazwa = nazwa_z_dict(&d);
+        let weak = PyWeakrefReference::new(modul.as_any())?.unbind();
+        return Ok((d, nazwa, Zrodlo::Modul(weak)));
+    }
+    if let Ok(d) = cel.cast::<PyDict>() {
+        let nazwa = nazwa_z_dict(d);
+        let sys = py.import("sys")?;
+        if let Ok(modules) = sys.getattr("modules")
+            && let Ok(modules) = modules.cast::<PyDict>()
+            && let Ok(Some(modul)) = modules.get_item(nazwa.as_str())
+            && let Ok(md) = modul.getattr("__dict__")
+            && md.is(d.as_any())
+        {
+            let weak = PyWeakrefReference::new(&modul)?.unbind();
+            return Ok((d.clone(), nazwa, Zrodlo::Modul(weak)));
+        }
+        let typ = py
+            .get_type::<PyType>()
+            .call1((c"AtrapaGlobals", PyTuple::empty(py), PyDict::new(py)))?;
+        let widok = typ.call0()?;
+        widok.setattr("slownik", d)?;
+        d.set_item("__jarvo_globals__", &widok)?;
+        let weak = PyWeakrefReference::new(&widok)?.unbind();
+        return Ok((d.clone(), nazwa, Zrodlo::Widok(weak)));
+    }
+    Err(PyTypeError::new_err("zainstaluj oczekuje modułu albo globals()"))
+}
+
+fn wartosc_z_modulu<'py>(
+    py: Python<'py>,
+    stan: &Stan,
+    klucz: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match &stan.zrodlo {
+        Zrodlo::Modul(weak) => {
+            let Some(modul) = weak.bind(py).upgrade() else {
+                return Ok(None);
+            };
+            match modul.getattr(klucz) {
+                Ok(wartosc) => Ok(Some(wartosc)),
+                Err(e) if e.is_instance_of::<PyAttributeError>(py) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
+        Zrodlo::Widok(weak) => {
+            let Some(widok) = weak.bind(py).upgrade() else {
+                return Ok(None);
+            };
+            let d = widok.getattr("slownik")?.cast_into::<PyDict>()?;
+            d.get_item(klucz)
+        }
+    }
+}
+
+/// Wartość `GOTOWE` z modułu (może być podmieniona przez test): fragment → gotowa odpowiedź.
+fn gotowe_z_obiektu(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
+    if let Ok(d) = obiekt.cast::<PyDict>()
+        && d.is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let wartosc = wartosc_py(obiekt)?;
     let mut wynik = Vec::new();
     if let Value::Object(mapa) = wartosc {
         for (fragment, odpowiedz) in mapa {
@@ -73,23 +162,36 @@ fn plan_z_wartosci(wartosc: &Value) -> rdzen::Plan {
     }
 }
 
-/// Funkcja odpowiedzi serwera: woła bieżące `odpowiedz` modułu obsługi, a bez niego logikę rdzenia z `GOTOWE`.
-fn odpowiedz_cb(modul: String) -> Arc<rdzen::Odpowiadacz> {
-    let callback: Arc<rdzen::Odpowiadacz> = Arc::new(move |wiadomosci: &[Value], model: &str| {
-        Python::attach(|py| {
-            if let Ok(modul_py) = py.import(modul.as_str())
-                && let Ok(funkcja) = modul_py.getattr("odpowiedz")
-                && let Ok(lista) = z_json(py, &Value::Array(wiadomosci.to_vec()))
-                && let Ok(wynik) = funkcja.call1((lista, model))
-                && let Ok(wartosc) = wartosc_py(&wynik)
-            {
-                return plan_z_wartosci(&wartosc);
+/// Funkcja odpowiedzi serwera: przy pierwotnej `odpowiedz` woła rdzeń bez Pythona, przy podmianie moduł.
+fn odpowiedz_cb(stan: Arc<Stan>) -> Arc<rdzen::Odpowiadacz> {
+    Arc::new(move |wiadomosci: &[Value], model: &str| -> Result<rdzen::Plan, rdzen::Blad> {
+        let wynik = Python::attach(|py| -> PyResult<rdzen::Plan> {
+            let biezaca = wartosc_z_modulu(py, &stan, "odpowiedz")?
+                .ok_or_else(|| PyRuntimeError::new_err("brak odpowiedz w module atrapy"))?;
+            let oryginal = stan.odpowiedz_oryg.get().and_then(|w| w.bind(py).upgrade());
+            if oryginal.as_ref().is_some_and(|o| o.is(&biezaca)) {
+                let gotowe = match wartosc_z_modulu(py, &stan, "GOTOWE")? {
+                    Some(g) => gotowe_z_obiektu(&g)?,
+                    None => Vec::new(),
+                };
+                return Ok(rdzen::odpowiedz(wiadomosci, model, &gotowe));
             }
-            let gotowe = gotowe_z_py(py).unwrap_or_default();
-            rdzen::odpowiedz(wiadomosci, model, &gotowe)
-        })
-    });
-    callback
+            let lista = z_json(py, &Value::Array(wiadomosci.to_vec()))?;
+            let wynik = biezaca.call1((lista, model))?;
+            let wartosc = wartosc_py(&wynik)?;
+            Ok(plan_z_wartosci(&wartosc))
+        });
+        match wynik {
+            Ok(plan) => Ok(plan),
+            Err(e) => {
+                Python::attach(move |py| e.print(py));
+                Err(rdzen::Blad::komunikat(
+                    jarvo_rdzen::Rodzaj::ZlaWartosc,
+                    "błąd odpowiedzi atrapy",
+                ))
+            }
+        }
+    })
 }
 
 fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAny>> {
@@ -116,23 +218,57 @@ fn plan_py<'py>(py: Python<'py>, plan: &rdzen::Plan) -> PyResult<Bound<'py, PyAn
     Ok(slownik.into_any())
 }
 
-/// Co atrapa „powie”: tekst, narzędzie, błąd albo tempo z `[wolno:<s>]`.
-#[pyfunction]
-fn odpowiedz<'py>(py: Python<'py>, wiadomosci: &Bound<'py, PyAny>, model: &str) -> PyResult<Bound<'py, PyAny>> {
-    let wartosc = wartosc_py(wiadomosci)?;
+fn argument_z<'py>(
+    args: &Bound<'py, PyTuple>,
+    kwargs: Option<&Bound<'py, PyDict>>,
+    poz: usize,
+    nazwa: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    if let Ok(wartosc) = args.get_item(poz) {
+        return Ok(wartosc);
+    }
+    if let Some(kw) = kwargs
+        && let Some(wartosc) = kw.get_item(nazwa)?
+    {
+        return Ok(wartosc);
+    }
+    Err(PyTypeError::new_err(format!("brak argumentu: '{nazwa}'")))
+}
+
+fn odpowiedz_wywolanie<'py>(
+    py: Python<'py>,
+    stan: &Stan,
+    args: &Bound<'py, PyTuple>,
+    kwargs: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if args.len() > 2 {
+        return Err(PyTypeError::new_err("odpowiedz() przyjmuje 2 argumenty"));
+    }
+    let wiadomosci = argument_z(args, kwargs, 0, "wiadomosci")?;
+    let model: String = argument_z(args, kwargs, 1, "model")?.extract()?;
+    let wartosc = wartosc_py(&wiadomosci)?;
     let lista = match wartosc {
         Value::Array(lista) => lista,
         _ => Vec::new(),
     };
-    let gotowe = gotowe_z_py(py)?;
-    let plan = rdzen::odpowiedz(&lista, model, &gotowe);
+    let gotowe = match wartosc_z_modulu(py, stan, "GOTOWE")? {
+        Some(g) => gotowe_z_obiektu(&g)?,
+        None => Vec::new(),
+    };
+    let plan = rdzen::odpowiedz(&lista, &model, &gotowe);
     plan_py(py, &plan)
 }
 
-/// Kawałki strumienia i pauza po każdym.
-#[pyfunction]
-fn kawalki(py: Python<'_>, plan: &Bound<'_, PyAny>) -> PyResult<(Vec<String>, f64)> {
-    let wartosc = wartosc_py(plan)?;
+fn kawalki_wywolanie(
+    py: Python<'_>,
+    args: &Bound<'_, PyTuple>,
+    kwargs: Option<&Bound<'_, PyDict>>,
+) -> PyResult<(Vec<String>, f64)> {
+    if args.len() > 1 {
+        return Err(PyTypeError::new_err("kawalki() przyjmuje 1 argument"));
+    }
+    let plan = argument_z(args, kwargs, 0, "plan")?;
+    let wartosc = wartosc_py(&plan)?;
     py_wynik(py, rdzen::kawalki(&wartosc))
 }
 
@@ -157,9 +293,12 @@ fn wypisz(py: Python<'_>, tekst: &str, blad: bool) -> PyResult<()> {
     Ok(())
 }
 
-/// Uruchamia atrapę z argumentów `sys.argv`: serwer czeka na połączenia do końca procesu.
-#[pyfunction]
-fn main(py: Python<'_>) -> PyResult<()> {
+fn naglowek_serwera() -> String {
+    let wersja = Python::version_str().split(' ').next().unwrap_or("3");
+    format!("BaseHTTP/0.6 Python/{wersja}")
+}
+
+fn main_wywolanie(py: Python<'_>, stan: &Arc<Stan>) -> PyResult<()> {
     let argv = argv_z_py(py)?;
     let argumenty = match rdzen::parsuj_argumenty(&argv) {
         rdzen::WynikArgumentow::Uruchom(a) => a,
@@ -172,30 +311,35 @@ fn main(py: Python<'_>) -> PyResult<()> {
             return Err(PySystemExit::new_err(2));
         }
     };
-    let odpowiedzi = match &argumenty.odpowiedzi {
-        Some(sciezka) => Some(py_wynik(py, rdzen::wczytaj_odpowiedzi(Path::new(sciezka)))?),
-        None => None,
+    let obsluga = wartosc_z_modulu(py, stan, "Obsluga")?
+        .ok_or_else(|| PyRuntimeError::new_err("brak Obsluga w module atrapy"))?;
+    let dziennik_py = match &argumenty.dziennik {
+        Some(sciezka) => PyString::new(py, sciezka).into_any(),
+        None => py.None().into_bound(py),
     };
-    let modul = py.import("jarvo.jarvo_rdzen.scripts_atrapa_modelu")?;
-    if let Some(odpowiedzi) = odpowiedzi {
-        let gotowe = modul.getattr("GOTOWE")?;
+    obsluga.setattr("dziennik", dziennik_py)?;
+    if let Some(sciezka) = &argumenty.odpowiedzi {
+        let odpowiedzi = py_wynik(py, rdzen::wczytaj_odpowiedzi(Path::new(sciezka)))?;
+        let gotowe = wartosc_z_modulu(py, stan, "GOTOWE")?
+            .ok_or_else(|| PyRuntimeError::new_err("brak GOTOWE w module atrapy"))?;
         let slownik = PyDict::new(py);
         for (fragment, tekst) in odpowiedzi {
             slownik.set_item(fragment, tekst)?;
         }
         gotowe.call_method1("update", (slownik,))?;
     }
-    let obsluga = modul.getattr("Obsluga")?;
-    let dziennik_py = match &argumenty.dziennik {
-        Some(sciezka) => PyString::new(py, sciezka).into_any(),
-        None => py.None().into_bound(py),
-    };
-    obsluga.setattr("dziennik", dziennik_py)?;
     let dziennik = argumenty.dziennik.as_ref().filter(|s| !s.is_empty()).map(PathBuf::from);
-    let nazwa_modulu = obsluga.getattr("__module__")?.extract::<String>()?;
+    let port = rdzen::sprawdz_port(argumenty.port).map_err(|msg| PyOverflowError::new_err(msg))?;
+    let naglowek = naglowek_serwera();
     let serwer = py_wynik(
         py,
-        rdzen::Serwer::nowy(&argumenty.host, argumenty.port, dziennik, odpowiedz_cb(nazwa_modulu)),
+        rdzen::Serwer::nowy_z_serwerem(
+            &argumenty.host,
+            port,
+            dziennik,
+            odpowiedz_cb(Arc::clone(stan)),
+            &naglowek,
+        ),
     )?;
     let mut przerwanie: Option<PyErr> = None;
     let wynik = py.detach(|| serwer.serve_forever(&mut przerwanie_py(&mut przerwanie)));
@@ -204,6 +348,12 @@ fn main(py: Python<'_>) -> PyResult<()> {
         (Err(_), Some(e)) => Err(e),
         (Err(b), None) => Err(wyjatek(py, b)),
     }
+}
+
+/// Tworzy osobny stan i klasę `Obsluga` dla modułu albo `globals()` re-eksportu.
+#[pyfunction]
+fn zainstaluj(py: Python<'_>, cel: &Bound<'_, PyAny>) -> PyResult<()> {
+    zainstaluj_impl(py, cel)
 }
 
 /// Serwer atrapy (zamiast `ThreadingHTTPServer`): te same metody `serve_forever`, `shutdown`, `server_close`.
@@ -217,21 +367,37 @@ impl Serwer {
     #[new]
     fn new(py: Python<'_>, adres: &Bound<'_, PyAny>, obsluga: &Bound<'_, PyAny>) -> PyResult<Self> {
         let host: String = adres.get_item(0)?.extract()?;
-        let port: u16 = adres.get_item(1)?.extract()?;
+        let port_obj = adres.get_item(1)?;
+        let port = if port_obj.is_instance_of::<PyInt>() {
+            match port_obj.extract::<i64>() {
+                Ok(p) => rdzen::sprawdz_port(p).map_err(|msg| PyOverflowError::new_err(msg))?,
+                Err(_) => return Err(PyOverflowError::new_err(rdzen::BLAD_PORTU)),
+            }
+        } else {
+            let typ = port_obj.get_type().name()?.extract::<String>()?;
+            return Err(PyTypeError::new_err(format!(
+                "'{typ}' object cannot be interpreted as an integer"
+            )));
+        };
         let wartosc = obsluga.getattr("dziennik")?;
         let dziennik = if wartosc.is_truthy()? {
             Some(sciezka_z(&wartosc)?)
         } else {
             None
         };
-        let nazwa_modulu = obsluga
-            .getattr("__module__")
-            .ok()
-            .and_then(|v| v.extract::<String>().ok())
-            .unwrap_or_else(|| "jarvo.jarvo_rdzen.scripts_atrapa_modelu".to_owned());
+        let stan_obj = obsluga.getattr("__jarvo_stan__")?;
+        let stan_ref = stan_obj.extract::<PyRef<StanPy>>()?;
+        let stan = Arc::clone(&stan_ref.stan);
+        let naglowek = naglowek_serwera();
         let serwer = py_wynik(
             py,
-            rdzen::Serwer::nowy(&host, port, dziennik, odpowiedz_cb(nazwa_modulu)),
+            rdzen::Serwer::nowy_z_serwerem(
+                &host,
+                port,
+                dziennik,
+                odpowiedz_cb(stan),
+                &naglowek,
+            ),
         )?;
         Ok(Serwer {
             rdzen: Arc::new(serwer),
@@ -279,32 +445,89 @@ impl Serwer {
 /// Wypełnia podmoduł `scripts_atrapa_modelu`.
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    zainstaluj_impl(py, m.as_any())?;
+    m.add_function(wrap_pyfunction!(zainstaluj, m)?)?;
+    Ok(())
+}
+
+fn zainstaluj_impl(py: Python<'_>, cel: &Bound<'_, PyAny>) -> PyResult<()> {
+    let (d, nazwa_modulu, zrodlo) = przygotuj_cel(py, cel)?;
+    let stan = Arc::new(Stan {
+        zrodlo,
+        odpowiedz_oryg: OnceLock::new(),
+    });
     let re = py.import("re")?;
-    m.add(
+    d.set_item(
         "POLECENIE_NARZEDZIA",
         re.call_method1("compile", (rdzen::POLECENIE_NARZEDZIA, re.getattr("S")?))?,
     )?;
-    m.add(
-        "POLECENIE_WOLNO",
-        re.call_method1("compile", (rdzen::POLECENIE_WOLNO,))?,
-    )?;
-    m.add("POLECENIE_PLIK", re.call_method1("compile", (rdzen::POLECENIE_PLIK,))?)?;
-    m.add("POLECENIE", re.call_method1("compile", (rdzen::POLECENIE,))?)?;
-    m.add("WOLNO_MAKS", rdzen::WOLNO_MAKS)?;
-    m.add("DLUGI_TEKST", rdzen::DLUGI_TEKST)?;
-    m.add("GOTOWE", PyDict::new(py))?;
-    let globals = PyDict::new(py);
-    globals.set_item("__name__", "jarvo.jarvo_rdzen.scripts_atrapa_modelu")?;
-    globals.set_item("_Base", py.import("http.server")?.getattr("BaseHTTPRequestHandler")?)?;
-    py.run(
-        c"class Obsluga(_Base):\n    protocol_version = 'HTTP/1.1'\n    dziennik = None\n\n    def log_message(self, *args):\n        pass\n",
-        Some(&globals),
+    d.set_item("POLECENIE_WOLNO", re.call_method1("compile", (rdzen::POLECENIE_WOLNO,))?)?;
+    d.set_item("POLECENIE_PLIK", re.call_method1("compile", (rdzen::POLECENIE_PLIK,))?)?;
+    d.set_item("POLECENIE", re.call_method1("compile", (rdzen::POLECENIE,))?)?;
+    d.set_item("WOLNO_MAKS", rdzen::WOLNO_MAKS)?;
+    d.set_item("DLUGI_TEKST", rdzen::DLUGI_TEKST)?;
+    d.set_item("GOTOWE", PyDict::new(py))?;
+
+    let odpowiedz_fn = {
+        let stan = Arc::clone(&stan);
+        PyCFunction::new_closure(
+            py,
+            Some(c"odpowiedz"),
+            None,
+            move |args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<Py<PyAny>> {
+                let py = args.py();
+                odpowiedz_wywolanie(py, &stan, args, kwargs).map(|v| v.unbind())
+            },
+        )?
+    };
+    let oryginal = PyWeakrefReference::new(odpowiedz_fn.as_any())?;
+    let _ = stan.odpowiedz_oryg.set(oryginal.unbind());
+    d.set_item("odpowiedz", odpowiedz_fn)?;
+
+    let kawalki_fn = PyCFunction::new_closure(
+        py,
+        Some(c"kawalki"),
         None,
+        move |args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<(Vec<String>, f64)> {
+            kawalki_wywolanie(args.py(), args, kwargs)
+        },
     )?;
-    m.add("Obsluga", globals.get_item("Obsluga")?)?;
-    m.add_class::<Serwer>()?;
-    m.add_function(wrap_pyfunction!(odpowiedz, m)?)?;
-    m.add_function(wrap_pyfunction!(kawalki, m)?)?;
-    m.add_function(wrap_pyfunction!(main, m)?)?;
+    d.set_item("kawalki", kawalki_fn)?;
+
+    let main_fn = {
+        let stan = Arc::clone(&stan);
+        PyCFunction::new_closure(
+            py,
+            Some(c"main"),
+            None,
+            move |args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<()> {
+                if !args.is_empty() || kwargs.is_some_and(|k| !k.is_empty()) {
+                    return Err(PyTypeError::new_err("main() nie przyjmuje argumentów"));
+                }
+                main_wywolanie(args.py(), &stan)
+            },
+        )?
+    };
+    d.set_item("main", main_fn)?;
+
+    let baza = py.import("http.server")?.getattr("BaseHTTPRequestHandler")?;
+    let przestrzen = PyDict::new(py);
+    przestrzen.set_item("__module__", &nazwa_modulu)?;
+    przestrzen.set_item("protocol_version", "HTTP/1.1")?;
+    przestrzen.set_item("dziennik", py.None())?;
+    let log_message = PyCFunction::new_closure(
+        py,
+        Some(c"log_message"),
+        None,
+        |_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<()> { Ok(()) },
+    )?;
+    przestrzen.set_item("log_message", log_message)?;
+    przestrzen.set_item("__jarvo_stan__", Bound::new(py, StanPy { stan: Arc::clone(&stan) })?)?;
+    let bazy = PyTuple::new(py, [baza])?;
+    let klasa_obslugi = py
+        .get_type::<PyType>()
+        .call1((c"Obsluga", bazy, przestrzen))?;
+    d.set_item("Obsluga", klasa_obslugi)?;
+    d.set_item("Serwer", py.get_type::<Serwer>())?;
     Ok(())
 }
