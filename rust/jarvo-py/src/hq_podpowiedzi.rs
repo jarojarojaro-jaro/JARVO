@@ -551,7 +551,7 @@ impl OperacjeCzeka for OperacjeCzekaPy<'_> {
     }
 
     fn pusty(&mut self) -> PyResult<Py<PyAny>> {
-        Ok(PyString::new(self.py, "").into_any().unbind())
+        Ok(PyString::intern(self.py, "").into_any().unbind())
     }
 
     fn nic(&mut self) -> PyResult<Py<PyAny>> {
@@ -563,7 +563,7 @@ impl OperacjeCzeka for OperacjeCzekaPy<'_> {
     }
 
     fn napis(&mut self, s: &str) -> PyResult<Py<PyAny>> {
-        Ok(PyString::new(self.py, s).into_any().unbind())
+        Ok(PyString::intern(self.py, s).into_any().unbind())
     }
 
     fn slownik(&mut self, pary: Vec<(&'static str, Py<PyAny>)>) -> PyResult<Py<PyAny>> {

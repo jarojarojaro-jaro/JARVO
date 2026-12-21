@@ -1035,6 +1035,8 @@ pub struct WejscieReakcji<'a> {
     pub teraz: f64,
 }
 
+type DaneRankingu = (Vec<(String, String, f64)>, Vec<(String, String)>, Vec<String>);
+
 /// Baza `nawyki.db` etapu N0: odczyt `start` niczego nie zapisuje, reakcja zakłada wiersz podpowiedzi.
 #[derive(Debug)]
 pub struct Nawyki {
@@ -1178,7 +1180,7 @@ impl Nawyki {
     fn dane_rankingu(
         conn: Option<&Connection>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Vec<(String, String, f64)>, Vec<(String, String)>, Vec<String>), BladPodpowiedzi> {
+    ) -> Result<DaneRankingu, BladPodpowiedzi> {
         match conn {
             Some(conn) => Ok((
                 pobierz_reakcje(conn, &mut *przerwanie)?,
@@ -1200,22 +1202,6 @@ impl Nawyki {
         let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
         let (reakcje, podpowiedzi, zakazy) = Self::dane_rankingu(conn, przerwanie)?;
         oblicz_wyniki_ops(&reakcje, &podpowiedzi, &zakazy, ids, teraz, zrodla)
-    }
-
-    fn wyniki(
-        &self,
-        conn: Option<&Connection>,
-        ids: &[String],
-        zegar: &mut dyn FnMut() -> Result<f64, Blad>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Wyniki, BladPodpowiedzi> {
-        let teraz = (zegar)().map_err(BladPodpowiedzi::Rdzen)?;
-        let (reakcje, podpowiedzi, zakazy) = Self::dane_rankingu(conn, przerwanie)?;
-        let mut zrodla = ZrodlaBezbledu;
-        match oblicz_wyniki_ops(&reakcje, &podpowiedzi, &zakazy, ids, teraz, &mut zrodla) {
-            Ok(wynik) => Ok(wynik),
-            Err(blad) => match blad {},
-        }
     }
 
     /// Startery do pokazania (tylko odczyt): `{tryb, podpowiedzi: [...], wersja}`.
