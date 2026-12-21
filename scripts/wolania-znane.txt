@@ -725,6 +725,7 @@ tell
 textbbox
 textlength
 time_ns
+timedelta
 timegm
 to_bytes
 to_numpy
