@@ -330,10 +330,7 @@ fn parsuj_float(s: &str) -> Option<f64> {
     } else if czysty.ends_with('.') {
         czysty.push('0');
     }
-    let wartosc: f64 = match czysty.parse() {
-        Ok(wartosc) => wartosc,
-        Err(_) => f64::INFINITY,
-    };
+    let wartosc: f64 = czysty.parse().unwrap_or(f64::INFINITY);
     Some(znak * wartosc)
 }
 
