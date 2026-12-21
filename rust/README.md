@@ -84,3 +84,5 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `jarvo/przy_uzyciu.py`: `jarvo.jarvo_rdzen.przy_uzyciu`.
 * `jarvo/stan.py`: `jarvo.jarvo_rdzen.stan`.
 * `jarvo/__main__.py`: `jarvo.jarvo_rdzen.__main__`.
+
+* `jarvo/instalator.py`: `jarvo.jarvo_rdzen.instalator`.

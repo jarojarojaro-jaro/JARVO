@@ -13,6 +13,7 @@ pub mod cli;
 pub mod dodatki;
 pub mod fundament;
 pub mod hermes;
+pub mod instalator;
 pub mod lekki_profil;
 pub mod lokalny_instalator;
 pub mod manifest;

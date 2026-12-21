@@ -12,6 +12,7 @@ mod chrome;
 mod cli;
 mod dodatki;
 mod hermes;
+mod instalator;
 mod lekki_profil;
 mod lokalny_instalator;
 mod manifest;
@@ -74,5 +75,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "przy_uzyciu", przy_uzyciu::OPIS, przy_uzyciu::wypelnij)?;
     wspolne::podmodul(m, "stan", stan::OPIS, stan::wypelnij)?;
     wspolne::podmodul(m, "__main__", __main__::OPIS, __main__::wypelnij)?;
+    wspolne::podmodul(m, "instalator", instalator::OPIS, instalator::wypelnij)?;
     Ok(())
 }
