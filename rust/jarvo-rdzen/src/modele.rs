@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::manifest::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wczytaj_json};
 use crate::pobieracz;
 use crate::system;
 
@@ -75,16 +75,37 @@ fn pole_tekst<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Bla
     }
 }
 
-/// Rozmiar pliku z manifestu: liczba całkowita albo brak (`None`).
-fn rozmiar(m: &Map<String, Value>) -> Result<Option<i64>, Blad> {
-    match m.get("rozmiar") {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .map(Some)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "rozmiar musi być liczbą całkowitą".to_owned())),
-        Some(_) => Err(Blad::komunikat(Rodzaj::ZlyTyp, "rozmiar musi być liczbą całkowitą".to_owned())),
+/// Rozmiar pliku z manifestu: liczba całkowita albo napis z liczbą (`int()`), fałszywa wartość to `None`.
+fn rozmiar(p: &Map<String, Value>) -> Result<Option<i64>, Blad> {
+    let Some(v) = p.get("rozmiar").filter(|v| prawdziwa(v)) else {
+        return Ok(None);
+    };
+    let liczba = match v {
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Some(i)
+            } else if let Some(u) = n.as_u64() {
+                i64::try_from(u).ok()
+            } else {
+                n.as_f64().filter(|f| f.is_finite()).map(|f| f.trunc() as i64)
+            }
+        }
+        Value::String(s) => parsuj(s),
+        _ => None,
+    };
+    liczba
+        .map(Some)
+        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "rozmiar musi być liczbą całkowitą".to_owned()))
+}
+
+/// Suma rozmiarów plików modelu (`sum(int(p.get("rozmiar") or 0))`).
+fn suma_rozmiarow(pliki: &[&Map<String, Value>]) -> Result<i64, Blad> {
+    let mut suma = 0_i64;
+    for p in pliki {
+        suma = suma.saturating_add(rozmiar(p)?.unwrap_or(0));
     }
+    Ok(suma)
 }
 
 /// Sygnał przerwania jako błąd rdzenia (binding zamienia go na `KeyboardInterrupt`).
@@ -163,7 +184,7 @@ pub fn znacznik(model: &Value) -> Result<Value, Blad> {
 pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
     let kat = system::pathlib(kat.as_os_str());
     let plik_znacznika = system::pathlib(kat.join(ZNACZNIK).as_os_str());
-    if crate::srodowisko::wczytaj_json(&plik_znacznika) != znacznik(model)? {
+    if wczytaj_json(&plik_znacznika) != znacznik(model)? {
         return Ok(false);
     }
     for p in pliki(obiekt(model)?)? {
@@ -173,8 +194,7 @@ pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
         let Some(meta) = meta else {
             return Ok(false);
         };
-        let zly_rozmiar = rozmiar(p)?.is_some_and(|r| r != 0 && meta.len() != r as u64);
-        if zly_rozmiar {
+        if rozmiar(p)?.is_some_and(|r| meta.len() != r as u64) {
             return Ok(false);
         }
     }
@@ -274,20 +294,16 @@ pub fn zainstaluj<E: From<Blad>>(
     let kat = katalog(katalog_modeli, model)?;
     let m = obiekt(model)?;
     let pliki = pliki(m)?;
-    let suma: i64 = pliki
-        .iter()
-        .map(|p| rozmiar(p).map(|r| r.unwrap_or(0)))
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .sum();
     sprawdz_przerwanie(przerwanie)?;
     if gotowy(&kat, model)? {
+        let suma = suma_rozmiarow(&pliki)?;
         postep(suma, suma, nazwa)?;
         sprawdz_przerwanie(przerwanie)?;
         let wpis = wpis_spisu(nazwa, model, &kat)?;
         return Ok((wpis, false));
     }
     sprawdz_przerwanie(przerwanie)?;
+    let suma = suma_rozmiarow(&pliki)?;
     let rewizja: String = tekst_pythona(m.get("rewizja").unwrap_or(&Value::Null))
         .chars()
         .take(12)
@@ -337,9 +353,7 @@ pub fn zainstaluj<E: From<Blad>>(
     crate::przenosne::zapisz_atomowo(&kat.join(ZRODLO), opis.as_bytes(), None, 20)?;
     sprawdz_przerwanie(przerwanie)?;
     let znacznik = znacznik(model)?;
-    let json =
-        serde_json::to_string_pretty(&znacznik).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
-    let json = format!("{json}\n");
+    let json = format!("{}\n", dumps(&znacznik, false, false, Some(2)));
     sprawdz_przerwanie(przerwanie)?;
     crate::przenosne::zapisz_atomowo(&kat.join(ZNACZNIK), json.as_bytes(), None, 20)?;
     let wpis = wpis_spisu(nazwa, model, &kat)?;
@@ -361,6 +375,10 @@ mod testy {
                "pliki": [{"cel": "a", "url": "https://x/a", "sha256": SHA, "rozmiar": 3}]})
     }
 
+    fn json_znacznika(m: &Value) -> String {
+        format!("{}\n", dumps(&znacznik(m).unwrap(), false, false, Some(2)))
+    }
+
     #[test]
     fn znacznik_gotowy_i_mlx() {
         let t = Katalog::nowy();
@@ -369,7 +387,7 @@ mod testy {
         assert!(!gotowy(&kat, &m).unwrap());
         fs::create_dir_all(&kat).unwrap();
         fs::write(kat.join("a"), b"abc").unwrap();
-        let z = format!("{}\n", serde_json::to_string_pretty(&znacznik(&m).unwrap()).unwrap());
+        let z = json_znacznika(&m);
         let oczekiwany = format!(
             "{{\n  \"rewizja\": \"{REV}\",\n  \"pliki\": {{\n    \"a\": [\n      \"{SHA}\",\n      3\n    ]\n  }}\n}}\n"
         );
@@ -378,6 +396,10 @@ mod testy {
         assert!(gotowy(&kat, &m).unwrap());
         fs::write(kat.join("a"), b"ab").unwrap();
         assert!(!gotowy(&kat, &m).unwrap());
+        let tekstowy = json!({"rewizja": "r", "pliki": [{"cel": "a", "sha256": SHA, "rozmiar": "3"}]});
+        fs::write(kat.join("a"), b"abc").unwrap();
+        fs::write(kat.join(ZNACZNIK), json_znacznika(&tekstowy)).unwrap();
+        assert!(gotowy(&kat, &tekstowy).unwrap());
         let mlx = znacznik(&json!({"rewizja": "main", "pliki": [{"cel": "c", "git_oid": "oid"}]})).unwrap();
         assert_eq!((mlx["format"].as_str(), mlx["pliki"]["c"][0].as_str()), (Some("mlx"), Some("oid")));
         assert_eq!(znacznik(&json!({"pliki": [{"sha256": "s"}]})).unwrap_err().to_string(), "'cel'");
@@ -408,8 +430,7 @@ mod testy {
         assert!(matches!(err, Blad::System { .. }) && !kat.join(ZRODLO).exists());
         fs::create_dir_all(&kat).unwrap();
         fs::write(kat.join("a"), b"abc").unwrap();
-        let z = format!("{}\n", serde_json::to_string_pretty(&znacznik(&m).unwrap()).unwrap());
-        fs::write(kat.join(ZNACZNIK), z).unwrap();
+        fs::write(kat.join(ZNACZNIK), json_znacznika(&m)).unwrap();
         let mut postep = |mam: i64, razem: i64, n: &str| -> Result<(), Blad> {
             assert_eq!((mam, razem, n), (3, 3, "m"));
             Ok(())
