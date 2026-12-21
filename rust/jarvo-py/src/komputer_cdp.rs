@@ -428,6 +428,7 @@ impl OczekiwaniePy {
             Some(c) => c,
             None => *zablokuj(&self.przegladarka.bind(py).borrow().czas_polecenia),
         };
+        let czas = if czas.is_nan() { 0.0 } else { czas };
         let rdzen = self.rdzen.clone();
         let wartosc = z_przerwaniem(py, move |p| rdzen.wynik(czas, p))?;
         let obiekt = z_json(py, &wartosc)?;
@@ -437,7 +438,12 @@ impl OczekiwaniePy {
     }
 
     #[pyo3(signature = (czas=0.0))]
-    fn gotowe(&self, py: Python<'_>, czas: f64) -> PyResult<bool> {
+    fn gotowe(&self, py: Python<'_>, czas: Option<f64>) -> PyResult<bool> {
+        let czas = match czas {
+            Some(c) if c.is_nan() => 0.0,
+            Some(c) => c,
+            None => f64::INFINITY,
+        };
         let rdzen = self.rdzen.clone();
         let wynik = z_przerwaniem(py, move |p| rdzen.gotowe(czas, p))?;
         if wynik {
@@ -865,7 +871,7 @@ impl PrzegladarkaPy {
             _ => Value::Object(Map::new()),
         };
         let sesja_val = match sesja {
-            Some(s) if !s.is_none() => Some(do_json(s)?),
+            Some(s) if s.is_truthy()? => Some(do_json(s)?),
             _ => None,
         };
         let metoda_owned = metoda.to_owned();
