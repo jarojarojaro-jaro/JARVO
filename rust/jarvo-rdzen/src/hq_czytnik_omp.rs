@@ -23,10 +23,7 @@ use crate::system;
 /// Wersje nagłówka sesji omp, które czytnik rozumie.
 pub const WERSJE: [i64; 1] = [3];
 /// Wymagane klucze nagłówka sesji i wpisu.
-pub const SCHEMAT_WYMAGANY: [(&str, [&str; 3]); 2] = [
-    ("session", ["type", "version", "id"]),
-    ("wpis", ["type", "id"]),
-];
+pub const SCHEMAT_WYMAGANY: [(&str, [&str; 3]); 2] = [("session", ["type", "version", "id"]), ("wpis", ["type", "id"])];
 /// Znacznik w tekście asystenta: czeka na zgodę właściciela.
 pub const ZNACZNIK_TAK: &str = "[[czeka-na-tak]]";
 /// Znacznik w tekście asystenta: wiadomość oddana w trakcie tury.
@@ -99,11 +96,7 @@ impl Dane {
             }
             Value::String(s) => Dane::Str(s.clone()),
             Value::Array(a) => Dane::Lista(a.iter().map(Dane::z_value).collect()),
-            Value::Object(o) => Dane::Slownik(
-                o.iter()
-                    .map(|(k, v)| (k.clone(), Dane::z_value(v)))
-                    .collect(),
-            ),
+            Value::Object(o) => Dane::Slownik(o.iter().map(|(k, v)| (k.clone(), Dane::z_value(v))).collect()),
         }
     }
 
@@ -145,8 +138,12 @@ impl Dane {
             Dane::Int(i) => i.to_string(),
             Dane::Float(f) => {
                 let mut liczba = f.to_string();
-                if !liczba.contains('.') && !liczba.contains('e') && !liczba.contains('E') && !liczba.contains("inf")
-                    && !liczba.contains("NaN") && !liczba.contains("nan")
+                if !liczba.contains('.')
+                    && !liczba.contains('e')
+                    && !liczba.contains('E')
+                    && !liczba.contains("inf")
+                    && !liczba.contains("NaN")
+                    && !liczba.contains("nan")
                 {
                     liczba.push_str(".0");
                 }
@@ -215,13 +212,10 @@ pub fn tekst(tresc: &Dane) -> String {
     };
     for c in elementy {
         if let Dane::Slownik(m) = c {
-            let typ = m
-                .iter()
-                .find(|(k, _)| k == "type")
-                .and_then(|(_, v)| match v {
-                    Dane::Str(s) => Some(s.as_str()),
-                    _ => None,
-                });
+            let typ = m.iter().find(|(k, _)| k == "type").and_then(|(_, v)| match v {
+                Dane::Str(s) => Some(s.as_str()),
+                _ => None,
+            });
             if typ == Some("text") {
                 match m.iter().find(|(k, _)| k == "text") {
                     Some((_, Dane::Str(s))) => wynik.push_str(s),
@@ -246,13 +240,10 @@ pub fn tekst_wyniku(tresc: &Dane) -> String {
     };
     for c in elementy {
         if let Dane::Slownik(m) = c {
-            let typ = m
-                .iter()
-                .find(|(k, _)| k == "type")
-                .and_then(|(_, v)| match v {
-                    Dane::Str(s) => Some(s.as_str()),
-                    _ => None,
-                });
+            let typ = m.iter().find(|(k, _)| k == "type").and_then(|(_, v)| match v {
+                Dane::Str(s) => Some(s.as_str()),
+                _ => None,
+            });
             if typ == Some("text") {
                 let tekst = m
                     .iter()
@@ -280,9 +271,7 @@ fn starts_with_chars(chars: &[char], i: usize, s: &str) -> bool {
 }
 
 fn delimiter_naglowka(chars: &[char], pos: usize) -> bool {
-    chars.get(pos) == Some(&' ')
-        && chars.get(pos + 1) == Some(&'·')
-        && chars.get(pos + 2) == Some(&' ')
+    chars.get(pos) == Some(&' ') && chars.get(pos + 1) == Some(&'·') && chars.get(pos + 2) == Some(&' ')
 }
 
 struct Naglowek {
@@ -297,42 +286,39 @@ fn dopasuj_naglowek(chars: &[char], start: usize) -> Option<Naglowek> {
         return None;
     }
     let poczatek_g1 = start + 1;
-    let (koniec_g1, po_delim) = if starts_with_chars(chars, poczatek_g1, "Telegram")
-        && delimiter_naglowka(chars, poczatek_g1 + 8)
-    {
-        (poczatek_g1 + 8, poczatek_g1 + 11)
-    } else if starts_with_chars(chars, poczatek_g1, "Panel")
-        && delimiter_naglowka(chars, poczatek_g1 + 5)
-    {
-        (poczatek_g1 + 5, poczatek_g1 + 8)
-    } else {
-        let pierwszy = *chars.get(poczatek_g1)?;
-        if !(pierwszy.is_ascii_uppercase() || "ŁŚŻŹĆŃÓĘĄ".contains(pierwszy)) {
-            return None;
-        }
-        let mut max_extra = 0usize;
-        while max_extra < 20 {
-            let Some(&c) = chars.get(poczatek_g1 + 1 + max_extra) else {
-                break;
-            };
-            if c.is_alphanumeric() || c == '_' || c == ' ' {
-                max_extra += 1;
-            } else {
-                break;
-            }
-        }
-        let mut k = max_extra;
-        loop {
-            let koniec = poczatek_g1 + 1 + k;
-            if delimiter_naglowka(chars, koniec) {
-                break (koniec, koniec + 3);
-            }
-            if k == 0 {
+    let (koniec_g1, po_delim) =
+        if starts_with_chars(chars, poczatek_g1, "Telegram") && delimiter_naglowka(chars, poczatek_g1 + 8) {
+            (poczatek_g1 + 8, poczatek_g1 + 11)
+        } else if starts_with_chars(chars, poczatek_g1, "Panel") && delimiter_naglowka(chars, poczatek_g1 + 5) {
+            (poczatek_g1 + 5, poczatek_g1 + 8)
+        } else {
+            let pierwszy = *chars.get(poczatek_g1)?;
+            if !(pierwszy.is_ascii_uppercase() || "ŁŚŻŹĆŃÓĘĄ".contains(pierwszy)) {
                 return None;
             }
-            k -= 1;
-        }
-    };
+            let mut max_extra = 0usize;
+            while max_extra < 20 {
+                let Some(&c) = chars.get(poczatek_g1 + 1 + max_extra) else {
+                    break;
+                };
+                if c.is_alphanumeric() || c == '_' || c == ' ' {
+                    max_extra += 1;
+                } else {
+                    break;
+                }
+            }
+            let mut k = max_extra;
+            loop {
+                let koniec = poczatek_g1 + 1 + k;
+                if delimiter_naglowka(chars, koniec) {
+                    break (koniec, koniec + 3);
+                }
+                if k == 0 {
+                    return None;
+                }
+                k -= 1;
+            }
+        };
     let zrodlo: String = chars[poczatek_g1..koniec_g1].iter().collect();
     let mut j = po_delim;
     let poczatek_g2 = j;
@@ -492,10 +478,7 @@ pub fn bloki_obwiedni(tekst: &str) -> Vec<Value> {
             let mut mapa = Map::new();
             mapa.insert("zrodlo".into(), Value::String(b.zrodlo));
             mapa.insert("tekst".into(), Value::String(b.tekst));
-            mapa.insert(
-                "klucz".into(),
-                b.klucz.map(Value::String).unwrap_or(Value::Null),
-            );
+            mapa.insert("klucz".into(), b.klucz.map(Value::String).unwrap_or(Value::Null));
             Value::Object(mapa)
         })
         .collect()
@@ -508,15 +491,7 @@ fn splitlines_py(s: &str) -> Vec<&str> {
     while let Some((idx, c)) = iter.next() {
         let przerwanie = matches!(
             c,
-            '\n' | '\r'
-                | '\u{0b}'
-                | '\u{0c}'
-                | '\u{1c}'
-                | '\u{1d}'
-                | '\u{1e}'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
+            '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if !przerwanie {
             continue;
@@ -601,11 +576,7 @@ pub fn opis_kroku(nazwa: &str, args: &Dane, intent: &str) -> String {
                     tytul
                 } else {
                     let przyciety = system::py_strip(code);
-                    splitlines_py(przyciety)
-                        .into_iter()
-                        .next()
-                        .unwrap_or("")
-                        .to_owned()
+                    splitlines_py(przyciety).into_iter().next().unwrap_or("").to_owned()
                 };
                 zrobione = true;
             }
@@ -668,19 +639,14 @@ fn pasuje_dzialanie(s: &str) -> bool {
     if chars.is_empty() || chars.len() > 24 {
         return false;
     }
-    chars
-        .iter()
-        .all(|c| c.is_ascii_lowercase() || *c == '_')
+    chars.iter().all(|c| c.is_ascii_lowercase() || *c == '_')
 }
 
 fn slownik_argumentow(args: &Dane) -> Vec<(String, Dane)> {
     match args {
         Dane::Slownik(m) => m.clone(),
         Dane::Str(s) => match serde_json::from_str::<Value>(s) {
-            Ok(Value::Object(o)) => o
-                .iter()
-                .map(|(k, v)| (k.clone(), Dane::z_value(v)))
-                .collect(),
+            Ok(Value::Object(o)) => o.iter().map(|(k, v)| (k.clone(), Dane::z_value(v))).collect(),
             _ => Vec::new(),
         },
         _ => Vec::new(),
@@ -727,9 +693,7 @@ pub fn argumenty_urzadzenia(nazwa: &str, args: &Dane) -> Option<Value> {
         if action == "batch" {
             if let Some(Dane::Lista(steps)) = pobierz_ze_slownika(&a, "steps") {
                 let znaleziony = steps.iter().find(|s| match s {
-                    Dane::Slownik(m) => {
-                        liczba(pobierz_ze_slownika(m, "x").unwrap_or(&Dane::Null)).is_some()
-                    }
+                    Dane::Slownik(m) => liczba(pobierz_ze_slownika(m, "x").unwrap_or(&Dane::Null)).is_some(),
                     _ => false,
                 });
                 g = match znaleziony {
@@ -975,11 +939,7 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
     let mut zapisane: Vec<(Option<Rc<RefCell<Vec<String>>>>, String)> = Vec::new();
     while i < n {
         let c = chars[i];
-        let oddaj_koniec = if start {
-            dopasuj_oddaj_chars(&chars, i)
-        } else {
-            None
-        };
+        let oddaj_koniec = if start { dopasuj_oddaj_chars(&chars, i) } else { None };
         if c == '\n' {
             i += 1;
             for (koniec, cel) in czekaja.iter() {
@@ -1126,7 +1086,13 @@ fn int_wartosci_or_zero(v: Option<&Value>) -> i64 {
         return 0;
     }
     match v {
-        Value::Bool(b) => if *b { 1 } else { 0 },
+        Value::Bool(b) => {
+            if *b {
+                1
+            } else {
+                0
+            }
+        }
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 i
@@ -1186,9 +1152,7 @@ fn zawartosc_lista(m: &Map<String, Value>) -> &[Value] {
 }
 
 fn typ_elementu(c: &Value) -> Option<&str> {
-    c.as_object()
-        .and_then(|m| m.get("type"))
-        .and_then(Value::as_str)
+    c.as_object().and_then(|m| m.get("type")).and_then(Value::as_str)
 }
 
 /// `_skrot(e)`: skrócony wpis osi z wpisu sesji; `None` dla wpisów niewidocznych.
@@ -1207,20 +1171,14 @@ pub fn skrot(e: &Value) -> Option<Value> {
             "przed".into(),
             Value::from(int_wartosci_or_zero(mapa.get("tokensBefore"))),
         );
-        wynik.insert(
-            "po".into(),
-            Value::from(int_wartosci_or_zero(mapa.get("tokensAfter"))),
-        );
+        wynik.insert("po".into(), Value::from(int_wartosci_or_zero(mapa.get("tokensAfter"))));
         return Some(Value::Object(wynik));
     }
     if typ != Some("message") {
         return None;
     }
     let m = obiekt_lub_pusty(mapa.get("message"));
-    let rola = m
-        .and_then(|m| m.get("role"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let rola = m.and_then(|m| m.get("role")).and_then(Value::as_str).unwrap_or("");
     if rola == "user" {
         let tresc = m.and_then(|m| m.get("content")).cloned().unwrap_or(Value::Null);
         let surowy = tekst(&Dane::z_value(&tresc));
@@ -1234,13 +1192,7 @@ pub fn skrot(e: &Value) -> Option<Value> {
         wynik.insert("zrodlo".into(), Value::String(bloki[0].zrodlo.clone()));
         wynik.insert(
             "tekst".into(),
-            Value::String(
-                bloki
-                    .iter()
-                    .map(|b| b.tekst.as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            ),
+            Value::String(bloki.iter().map(|b| b.tekst.as_str()).collect::<Vec<_>>().join("\n\n")),
         );
         if surowy.contains(WSTEP_DOPISKU) {
             wynik.insert("dopisek".into(), Value::Bool(true));
@@ -1270,10 +1222,7 @@ pub fn skrot(e: &Value) -> Option<Value> {
     if rola == "assistant" {
         let m = m?;
         let content = zawartosc_lista(m);
-        let toolcalls: Vec<&Value> = content
-            .iter()
-            .filter(|c| typ_elementu(c) == Some("toolCall"))
-            .collect();
+        let toolcalls: Vec<&Value> = content.iter().filter(|c| typ_elementu(c) == Some("toolCall")).collect();
         let id_wpisu = tekst_or(mapa.get("id"), "");
         let mut kroki: Vec<Value> = Vec::new();
         for c in &toolcalls {
@@ -1320,14 +1269,9 @@ pub fn skrot(e: &Value) -> Option<Value> {
         if !tekst_wartosc.is_empty() {
             let tak = tekst_wartosc.contains(ZNACZNIK_TAK);
             let oddane = tekst_wartosc.contains(ZNACZNIK_ODDAJ) || !polecenia.is_empty();
-            let oczyszczony = tekst_wartosc
-                .replace(ZNACZNIK_TAK, "")
-                .replace(ZNACZNIK_ODDAJ, "");
+            let oczyszczony = tekst_wartosc.replace(ZNACZNIK_TAK, "").replace(ZNACZNIK_ODDAJ, "");
             wynik.insert("typ".into(), Value::String("asystent".into()));
-            wynik.insert(
-                "tekst".into(),
-                Value::String(system::py_strip(&oczyszczony).to_owned()),
-            );
+            wynik.insert("tekst".into(), Value::String(system::py_strip(&oczyszczony).to_owned()));
             wynik.insert("czeka_na_tak".into(), Value::Bool(tak));
             if oddane {
                 wynik.insert("oddane".into(), Value::Bool(true));
@@ -1495,9 +1439,8 @@ fn parsuj_iso(tekst: &str) -> Option<(i128, Option<i64>)> {
         }
     }
     let dni = dni_od_epoch(rok, miesiac, dzien)?;
-    let total_us = dni as i128 * 86_400_000_000i128
-        + (godz * 3600 + min * 60 + sek) as i128 * 1_000_000i128
-        + us as i128;
+    let total_us =
+        dni as i128 * 86_400_000_000i128 + (godz * 3600 + min * 60 + sek) as i128 * 1_000_000i128 + us as i128;
     Some((total_us, offset))
 }
 
@@ -1615,18 +1558,14 @@ fn ino_metadanych(meta: &fs::Metadata) -> u64 {
 }
 
 fn czy_puste_bajty(b: &[u8]) -> bool {
-    b.iter().all(|&x| {
-        x.is_ascii_whitespace() || (0x1c..=0x1f).contains(&x)
-    })
+    b.iter().all(|&x| x.is_ascii_whitespace() || (0x1c..=0x1f).contains(&x))
 }
 
 fn zawiera_podciag(haystack: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() {
         return true;
     }
-    haystack
-        .windows(needle.len())
-        .any(|w| w == needle)
+    haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 fn znajdz_podciag(haystack: &[u8], needle: &[u8], od: usize) -> Option<usize> {
@@ -1679,18 +1618,14 @@ fn szukaj_wywolania_fast(slice: &[u8]) -> Option<String> {
     let mut pos = 0usize;
     while let Some(idx) = znajdz_podciag(slice, wzor, pos) {
         let mut j = idx + wzor.len();
-        while j < slice.len()
-            && matches!(slice[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-        {
+        while j < slice.len() && matches!(slice[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
             j += 1;
         }
         if slice.get(j) == Some(&b'"') {
             let poczatek = j + 1;
             if let Some(k) = slice[poczatek..].iter().position(|&b| b == b'"') {
                 if k > 0 {
-                    return Some(
-                        String::from_utf8_lossy(&slice[poczatek..poczatek + k]).into_owned(),
-                    );
+                    return Some(String::from_utf8_lossy(&slice[poczatek..poczatek + k]).into_owned());
                 }
             }
         }
@@ -1716,9 +1651,7 @@ fn rodzic_z_value(v: &Value) -> Option<String> {
 
 fn wersja_ok(v: Option<&Value>) -> bool {
     match v {
-        Some(Value::Number(n)) => {
-            n.as_i64() == Some(3) || n.as_u64() == Some(3) || n.as_f64() == Some(3.0)
-        }
+        Some(Value::Number(n)) => n.as_i64() == Some(3) || n.as_u64() == Some(3) || n.as_f64() == Some(3.0),
         _ => false,
     }
 }
@@ -1751,8 +1684,7 @@ pub fn z_panelu(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
 /// `_linia(plik, od)`: jeden wpis sesji spod offsetu; `None` dla linii zbyt długiej albo nie JSON.
 pub fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
     let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
-    f.seek(SeekFrom::Start(od))
-        .map_err(|e| Blad::systemu(e, plik))?;
+    f.seek(SeekFrom::Start(od)).map_err(|e| Blad::systemu(e, plik))?;
     let limit = LINIA_MAKS as u64 + 1;
     let mut bufor: Vec<u8> = Vec::new();
     f.take(limit)
@@ -1783,11 +1715,7 @@ impl Czytnik {
         self.pamiec.get(klucz)
     }
 
-    pub fn czytaj(
-        &mut self,
-        plik: &Path,
-        skrot_f: &mut dyn FnMut(&Value) -> Option<Value>,
-    ) -> Result<(), Blad> {
+    pub fn czytaj(&mut self, plik: &Path, skrot_f: &mut dyn FnMut(&Value) -> Option<Value>) -> Result<(), Blad> {
         let meta = fs::metadata(plik).map_err(|e| Blad::systemu(e, plik))?;
         let ino = ino_metadanych(&meta);
         let rozmiar = meta.len();
@@ -1804,8 +1732,7 @@ impl Czytnik {
             return Ok(());
         }
         let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
-        f.seek(SeekFrom::Start(p.od))
-            .map_err(|e| Blad::systemu(e, plik))?;
+        f.seek(SeekFrom::Start(p.od)).map_err(|e| Blad::systemu(e, plik))?;
         let do_przeczytania = rozmiar - p.od;
         let mut dane: Vec<u8> = Vec::new();
         f.take(do_przeczytania)
@@ -1818,11 +1745,7 @@ impl Czytnik {
         let mut pos = 0usize;
         let od_bazowy = p.od;
         while pos < koniec {
-            let nl = dane[pos..]
-                .iter()
-                .position(|&b| b == b'\n')
-                .map(|i| pos + i)
-                .unwrap();
+            let nl = dane[pos..].iter().position(|&b| b == b'\n').map(|i| pos + i).unwrap();
             let linia_bajty = &dane[pos..nl];
             let od_linii = od_bazowy + pos as u64;
             pos = nl + 1;
@@ -1837,13 +1760,7 @@ impl Czytnik {
                 }
                 if let Some(id) = szukaj_id_fast(pierwsze400) {
                     let rodzic = szukaj_rodzica_fast(pierwsze400);
-                    p.wpisy.insert(
-                        id.clone(),
-                        WpisStan {
-                            rodzic,
-                            skrot: None,
-                        },
-                    );
+                    p.wpisy.insert(id.clone(), WpisStan { rodzic, skrot: None });
                     if !p.nr.contains_key(&id) {
                         let n = p.nr.len();
                         p.nr.insert(id.clone(), n);
@@ -1864,9 +1781,7 @@ impl Czytnik {
                 continue;
             };
             if mapa.get("type").and_then(Value::as_str) == Some("session") {
-                let ma_wszystko = mapa.contains_key("type")
-                    && mapa.contains_key("version")
-                    && mapa.contains_key("id");
+                let ma_wszystko = mapa.contains_key("type") && mapa.contains_key("version") && mapa.contains_key("id");
                 if !ma_wszystko || !wersja_ok(mapa.get("version")) {
                     p.blad = Some("nieznany format".to_owned());
                     return Ok(());
@@ -1880,10 +1795,7 @@ impl Czytnik {
                 p.naglowek = Some(Value::Object(nag));
                 continue;
             }
-            if !mapa.contains_key("id")
-                || !mapa.contains_key("type")
-                || !mapa.contains_key("parentId")
-            {
+            if !mapa.contains_key("id") || !mapa.contains_key("type") || !mapa.contains_key("parentId") {
                 continue;
             }
             let id_val = mapa.get("id").cloned().unwrap_or(Value::Null);
@@ -1927,10 +1839,7 @@ impl Czytnik {
             if let Some(sk) = &skrot_wart {
                 let typ_asystent = sk.get("typ").and_then(Value::as_str) == Some("asystent");
                 let bez_krokow = !sk.get("kroki").is_some_and(prawdziwa);
-                if typ_asystent
-                    && bez_krokow
-                    && !z_panelu_map(&p.wpisy, rodzic_do_panelu.as_deref())
-                {
+                if typ_asystent && bez_krokow && !z_panelu_map(&p.wpisy, rodzic_do_panelu.as_deref()) {
                     p.odpowiedzi += 1;
                 }
             }
@@ -1943,27 +1852,15 @@ impl Czytnik {
         Ok(())
     }
 
-    pub fn odpowiedzi(
-        &mut self,
-        plik: &Path,
-        skrot_f: &mut dyn FnMut(&Value) -> Option<Value>,
-    ) -> Option<i64> {
+    pub fn odpowiedzi(&mut self, plik: &Path, skrot_f: &mut dyn FnMut(&Value) -> Option<Value>) -> Option<i64> {
         if self.czytaj(plik, skrot_f).is_err() {
             return None;
         }
         let p = self.pamiec.get(&klucz_pliku(plik))?;
-        if p.blad.is_some() {
-            None
-        } else {
-            Some(p.odpowiedzi)
-        }
+        if p.blad.is_some() { None } else { Some(p.odpowiedzi) }
     }
 
-    pub fn nr_liscia(
-        &mut self,
-        plik: Option<&Path>,
-        skrot_f: &mut dyn FnMut(&Value) -> Option<Value>,
-    ) -> i64 {
+    pub fn nr_liscia(&mut self, plik: Option<&Path>, skrot_f: &mut dyn FnMut(&Value) -> Option<Value>) -> i64 {
         let Some(plik) = plik else { return -1 };
         if self.czytaj(plik, skrot_f).is_err() {
             return -1;
@@ -2015,10 +1912,7 @@ impl Czytnik {
         let mut i = p.lisc.clone();
         let mut widziane: HashSet<String> = HashSet::new();
         while let Some(id) = i {
-            if id.is_empty()
-                || !widziane.insert(id.clone())
-                || (galaz.len() as i64) >= limit
-            {
+            if id.is_empty() || !widziane.insert(id.clone()) || (galaz.len() as i64) >= limit {
                 break;
             }
             let wpis = p.wpisy.get(&id);
@@ -2053,21 +1947,12 @@ impl Czytnik {
                 Value::Array(a) => a,
                 _ => Vec::new(),
             };
-            let typ = w
-                .get("typ")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let typ = w.get("typ").and_then(Value::as_str).unwrap_or("").to_owned();
             if typ == "uzytkownik" {
                 oddane.clear();
                 po_dopisku = w.remove("dopisek").is_some_and(|v| prawdziwa(&v));
             } else if typ == "asystent" && w.get("oddane").is_some_and(prawdziwa) {
-                oddane.push(
-                    w.get("tekst")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned(),
-                );
+                oddane.push(w.get("tekst").and_then(Value::as_str).unwrap_or("").to_owned());
                 po_dopisku = false;
             } else if typ == "asystent" && kroki.is_empty() && !oddane.is_empty() {
                 let czeka = w.get("czeka_na_tak").is_some_and(prawdziwa);
@@ -2085,17 +1970,11 @@ impl Czytnik {
             if typ == "asystent" && po_dopisku {
                 w.insert("oddane".into(), Value::Bool(true));
                 po_dopisku = false;
-            } else if typ == "asystent"
-                && kroki.is_empty()
-                && (nr as i64) < (ile_galaz as i64 - 1)
-            {
+            } else if typ == "asystent" && kroki.is_empty() && (nr as i64) < (ile_galaz as i64 - 1) {
                 w.insert("oddane".into(), Value::Bool(true));
             }
             if typ == "asystent" {
-                let id_k = format!(
-                    "{}:k",
-                    w.get("id").and_then(Value::as_str).unwrap_or("")
-                );
+                let id_k = format!("{}:k", w.get("id").and_then(Value::as_str).unwrap_or(""));
                 let czas = w.get("czas").cloned().unwrap_or(Value::Null);
                 let n = w.get("n").and_then(Value::as_i64).unwrap_or(0) + 1;
                 wpisy.push(Value::Object(w));
@@ -2108,12 +1987,7 @@ impl Czytnik {
                     krok.insert("n".into(), Value::from(n));
                     wpisy.push(Value::Object(krok));
                 }
-            } else if typ == "kroki"
-                && wpisy
-                    .last()
-                    .and_then(|v| v.get("typ"))
-                    .and_then(Value::as_str)
-                    == Some("kroki")
+            } else if typ == "kroki" && wpisy.last().and_then(|v| v.get("typ")).and_then(Value::as_str) == Some("kroki")
             {
                 if let Some(Value::Object(ostatni)) = wpisy.last_mut() {
                     if let Some(Value::Array(arr)) = ostatni.get_mut("kroki") {
@@ -2157,13 +2031,8 @@ impl Czytnik {
         };
         let wpisy_koncowe = wpisy[start..].to_vec();
         let n_obj = p.naglowek.as_ref().and_then(Value::as_object);
-        let pelny = n_obj
-            .and_then(|m| m.get("parentSession"))
-            .is_some_and(prawdziwa);
-        let sesja = n_obj
-            .and_then(|m| m.get("id"))
-            .cloned()
-            .unwrap_or(Value::Null);
+        let pelny = n_obj.and_then(|m| m.get("parentSession")).is_some_and(prawdziwa);
+        let sesja = n_obj.and_then(|m| m.get("id")).cloned().unwrap_or(Value::Null);
         let mut wynik = Map::new();
         wynik.insert("wpisy".into(), Value::Array(wpisy_koncowe));
         wynik.insert("pelny".into(), Value::Bool(pelny));
@@ -2189,10 +2058,7 @@ impl Czytnik {
                 return None;
             }
             let wpis_rozwi = if wpis == "_" {
-                p.wpis_wywolania
-                    .get(wywolanie)
-                    .cloned()
-                    .unwrap_or_default()
+                p.wpis_wywolania.get(wywolanie).cloned().unwrap_or_default()
             } else {
                 wpis.to_owned()
             };
@@ -2299,14 +2165,8 @@ impl Czytnik {
                 .and_then(|m| m.get("details"))
                 .filter(|v| v.is_object())
                 .and_then(Value::as_object);
-            let tresc = rm
-                .and_then(|m| m.get("content"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            out.insert(
-                "wynik".into(),
-                Value::String(tekst_wyniku(&Dane::z_value(&tresc))),
-            );
+            let tresc = rm.and_then(|m| m.get("content")).cloned().unwrap_or(Value::Null);
+            out.insert("wynik".into(), Value::String(tekst_wyniku(&Dane::z_value(&tresc))));
             out.insert(
                 "blad".into(),
                 Value::Bool(rm.and_then(|m| m.get("isError")).is_some_and(prawdziwa)),
@@ -2328,15 +2188,9 @@ impl Czytnik {
                         r.get("timestamp").unwrap_or(&Value::Null),
                     )
                 });
-            out.insert(
-                "czas_ms".into(),
-                czas_ms.map(Value::from).unwrap_or(Value::Null),
-            );
+            out.insert("czas_ms".into(), czas_ms.map(Value::from).unwrap_or(Value::Null));
         } else {
-            out.insert(
-                "wynik".into(),
-                Value::String("[wynik za duży, żeby go pokazać]".into()),
-            );
+            out.insert("wynik".into(), Value::String("[wynik za duży, żeby go pokazać]".into()));
         }
         let wartosc = Value::Object(out);
         let mut usuniety = None;
@@ -2396,10 +2250,7 @@ mod testy {
             Value::Bool(b) => b.to_string(),
             Value::Number(n) => n.to_string(),
             Value::String(s) => serde_json::to_string(s).unwrap(),
-            Value::Array(a) => format!(
-                "[{}]",
-                a.iter().map(json_py).collect::<Vec<_>>().join(", ")
-            ),
+            Value::Array(a) => format!("[{}]", a.iter().map(json_py).collect::<Vec<_>>().join(", ")),
             Value::Object(o) => format!(
                 "{{{}}}",
                 o.iter()
@@ -2411,22 +2262,14 @@ mod testy {
     }
 
     fn zapisz_zwykle(plik: &Path, wpisy: &[Value]) {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(plik)
-            .unwrap();
+        let mut f = OpenOptions::new().create(true).append(true).open(plik).unwrap();
         for w in wpisy {
             writeln!(f, "{}", json_py(w)).unwrap();
         }
     }
 
     fn zapisz_zwarte(plik: &Path, wpisy: &[Value]) {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(plik)
-            .unwrap();
+        let mut f = OpenOptions::new().create(true).append(true).open(plik).unwrap();
         for w in wpisy {
             writeln!(f, "{}", serde_json::to_string(w).unwrap()).unwrap();
         }
@@ -2474,11 +2317,7 @@ mod testy {
     }
 
     fn dane_slownik(pary: &[(&str, Dane)]) -> Dane {
-        Dane::Slownik(
-            pary.iter()
-                .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                .collect(),
-        )
+        Dane::Slownik(pary.iter().map(|(k, v)| ((*k).to_owned(), v.clone())).collect())
     }
 
     fn dane_json(v: Value) -> Dane {
@@ -2538,7 +2377,11 @@ mod testy {
             "Listing files"
         );
         assert_eq!(
-            opis_kroku("write", &dane_json(json!({"path": "/tmp/a.py", "content": "x".repeat(5000)})), ""),
+            opis_kroku(
+                "write",
+                &dane_json(json!({"path": "/tmp/a.py", "content": "x".repeat(5000)})),
+                ""
+            ),
             "/tmp/a.py"
         );
         assert_eq!(
@@ -2578,10 +2421,9 @@ mod testy {
             ),
             Some(json!({"phone": "second", "cmd": "tap", "x": 540, "y": 1200}))
         );
-        let json_args = serde_json::to_string(
-            &json!({"phone": "third", "cmd": "type", "args": {"text": "kod 1234", "index": 7}}),
-        )
-        .unwrap();
+        let json_args =
+            serde_json::to_string(&json!({"phone": "third", "cmd": "type", "args": {"text": "kod 1234", "index": 7}}))
+                .unwrap();
         assert_eq!(
             a("mcp__phone_act", Value::String(json_args)),
             Some(json!({"phone": "third", "cmd": "type", "index": 7}))
@@ -2623,14 +2465,12 @@ mod testy {
 
     #[test]
     fn test_teksty_oddania_i_tekst_oddania() {
-        let o = |polecenie: &str| {
-            teksty_oddania(
-                "bash",
-                &dane_slownik(&[("command", Dane::Str(polecenie.to_owned()))]),
-            )
-        };
+        let o =
+            |polecenie: &str| teksty_oddania("bash", &dane_slownik(&[("command", Dane::Str(polecenie.to_owned()))]));
         assert_eq!(
-            o("sed -i 's/a/b/' plik; jarvo oddaj <<'EOF'\n**Wgranie 193 na żywo.**\n\n- punkt\nEOF\ncd ~/dev && grep x y"),
+            o(
+                "sed -i 's/a/b/' plik; jarvo oddaj <<'EOF'\n**Wgranie 193 na żywo.**\n\n- punkt\nEOF\ncd ~/dev && grep x y"
+            ),
             vec!["**Wgranie 193 na żywo.**\n\n- punkt"]
         );
         assert_eq!(
@@ -2668,16 +2508,9 @@ mod testy {
         ] {
             assert!(o(nie).is_empty(), "{nie}");
         }
-        assert!(teksty_oddania(
-            "eval",
-            &dane_slownik(&[("command", Dane::Str("jarvo oddaj x".into()))])
-        )
-        .is_empty());
+        assert!(teksty_oddania("eval", &dane_slownik(&[("command", Dane::Str("jarvo oddaj x".into()))])).is_empty());
         assert_eq!(
-            tekst_oddania(
-                "bash",
-                &dane_slownik(&[("command", Dane::Str("ls".into()))])
-            ),
+            tekst_oddania("bash", &dane_slownik(&[("command", Dane::Str("ls".into()))])),
             None
         );
         assert_eq!(
@@ -2725,18 +2558,9 @@ mod testy {
 
     #[test]
     fn test_roznica_ms_i_linia() {
-        assert_eq!(
-            roznica_ms("2026-11-20T10:00:01Z", "2026-11-20T10:00:04Z"),
-            Some(3000)
-        );
-        assert_eq!(
-            roznica_ms("2026-11-20T10:00:04Z", "2026-11-20T10:00:01Z"),
-            None
-        );
-        assert_eq!(
-            roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:01.500"),
-            Some(1500)
-        );
+        assert_eq!(roznica_ms("2026-11-20T10:00:01Z", "2026-11-20T10:00:04Z"), Some(3000));
+        assert_eq!(roznica_ms("2026-11-20T10:00:04Z", "2026-11-20T10:00:01Z"), None);
+        assert_eq!(roznica_ms("2026-01-01T00:00:00", "2026-01-01T00:00:01.500"), Some(1500));
         assert_eq!(
             roznica_ms("2026-01-01T00:00:00+00:00", "2026-01-01T01:00:00+01:00"),
             Some(0)
@@ -2762,8 +2586,14 @@ mod testy {
         assert_eq!(bez_powtorki("Wynik: 17.", &oddane), "");
         assert_eq!(bez_powtorki("Wynik: 17.\n\nDrugi: 20.", &oddane), "Drugi: 20.");
         assert_eq!(bez_powtorki("Wynik: 18.", &oddane), "Wynik: 18.");
-        assert_eq!(bez_powtorki("Wynik: 17. [[czeka-na-tak]]", &oddane), "Wynik: 17. [[czeka-na-tak]]");
-        assert_eq!(bez_powtorki("Wynik: 17.\n```\nkod\n```", &oddane), "Wynik: 17.\n```\nkod\n```");
+        assert_eq!(
+            bez_powtorki("Wynik: 17. [[czeka-na-tak]]", &oddane),
+            "Wynik: 17. [[czeka-na-tak]]"
+        );
+        assert_eq!(
+            bez_powtorki("Wynik: 17.\n```\nkod\n```", &oddane),
+            "Wynik: 17.\n```\nkod\n```"
+        );
         assert_eq!(bez_powtorki("  Wynik: 17.  ", &oddane), "");
         assert_eq!(bez_powtorki("cos", &[]), "cos");
     }
@@ -2794,9 +2624,11 @@ mod testy {
         assert_eq!(s["tekst"], "z panelu\n\nz telefonu");
         assert_eq!(s["klucze"], json!(["p_a"]));
         assert_eq!(s["bloki"].as_array().unwrap().len(), 2);
-        let puste = json!({"type": "message", "id": "u2", "parentId": "u1", "message": {"role": "user", "content": []}});
+        let puste =
+            json!({"type": "message", "id": "u2", "parentId": "u1", "message": {"role": "user", "content": []}});
         assert_eq!(skrot(&puste), None);
-        let tool = json!({"type": "message", "id": "r", "parentId": "a", "message": {"role": "toolResult", "content": []}});
+        let tool =
+            json!({"type": "message", "id": "r", "parentId": "a", "message": {"role": "toolResult", "content": []}});
         assert_eq!(skrot(&tool), None);
     }
 
@@ -2807,24 +2639,54 @@ mod testy {
             &[
                 json!({"type": "title", "v": 1, "title": "x"}),
                 json!({"type": "session", "version": 3, "id": "01a13b13", "timestamp": "t", "cwd": "/tmp", "parentSession": "01a0"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text":
-                    "Wiadomości od właściciela (panel, telegram). Zrób je.\n\n[Panel · gpu · 2026-11-17 · wiadomość 1/2]\nsprawdź GPU\n\n---\n\n[Telegram · gpu · 2026-11-17 · wiadomość 2/2]\nlink"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([
-                    {"type": "thinking", "thinking": "myślę SEKRET"},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Sprawdzam GPU", "arguments": {"command": "cat SEKRET"}}
-                ])),
+                wiadomosc(
+                    "u1",
+                    None,
+                    "user",
+                    json!([{"type": "text", "text":
+                    "Wiadomości od właściciela (panel, telegram). Zrób je.\n\n[Panel · gpu · 2026-11-17 · wiadomość 1/2]\nsprawdź GPU\n\n---\n\n[Telegram · gpu · 2026-11-17 · wiadomość 2/2]\nlink"}]),
+                ),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([
+                        {"type": "thinking", "thinking": "myślę SEKRET"},
+                        {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Sprawdzam GPU", "arguments": {"command": "cat SEKRET"}}
+                    ]),
+                ),
                 json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
                        "message": {"role": "toolResult", "content": [{"type": "text", "text": "SEKRET wynik"}], "toolCallId": "c1"}}),
-                wiadomosc("a2", Some("r1"), "assistant", json!([
-                    {"type": "toolCall", "id": "c2", "name": "read", "intent": "Czytam log", "arguments": {"path": "/SEKRET"}}
-                ])),
+                wiadomosc(
+                    "a2",
+                    Some("r1"),
+                    "assistant",
+                    json!([
+                        {"type": "toolCall", "id": "c2", "name": "read", "intent": "Czytam log", "arguments": {"path": "/SEKRET"}}
+                    ]),
+                ),
                 json!({"type": "message", "id": "r2", "parentId": "a2", "timestamp": "tr2",
                        "message": {"role": "toolResult", "content": [{"type": "text", "text": "SEKRET"}]}}),
-                wiadomosc("x1", Some("r2"), "assistant", json!([{"type": "text", "text": "porzucona gałąź"}])),
+                wiadomosc(
+                    "x1",
+                    Some("r2"),
+                    "assistant",
+                    json!([{"type": "text", "text": "porzucona gałąź"}]),
+                ),
                 json!({"type": "compaction", "id": "c9", "parentId": "r2", "timestamp": "t", "shortSummary": "streszczenie",
                        "summary": "długie SEKRET", "tokensBefore": 611035, "tokensAfter": 43506}),
-                wiadomosc("a3", Some("c9"), "assistant", json!([{"type": "text", "text": "Plan: restart bramy. [[czeka-na-tak]]"}])),
-                wiadomosc("u2", Some("a3"), "user", json!([{"type": "text", "text": "tak z terminala"}])),
+                wiadomosc(
+                    "a3",
+                    Some("c9"),
+                    "assistant",
+                    json!([{"type": "text", "text": "Plan: restart bramy. [[czeka-na-tak]]"}]),
+                ),
+                wiadomosc(
+                    "u2",
+                    Some("a3"),
+                    "user",
+                    json!([{"type": "text", "text": "tak z terminala"}]),
+                ),
             ],
         );
         p
@@ -2840,9 +2702,15 @@ mod testy {
         assert_eq!(o["pelny"], true);
         assert_eq!(o["sesja"], "01a13b13");
         let typy: Vec<&str> = lista(&o).iter().map(|w| w["typ"].as_str().unwrap()).collect();
-        assert_eq!(typy, vec!["uzytkownik", "kroki", "streszczenie", "asystent", "uzytkownik"]);
+        assert_eq!(
+            typy,
+            vec!["uzytkownik", "kroki", "streszczenie", "asystent", "uzytkownik"]
+        );
         let w = lista(&o);
-        assert_eq!((w[2]["przed"].as_i64(), w[2]["po"].as_i64()), (Some(611035), Some(43506)));
+        assert_eq!(
+            (w[2]["przed"].as_i64(), w[2]["po"].as_i64()),
+            (Some(611035), Some(43506))
+        );
         assert_eq!(w[0]["zrodlo"], "panel");
         assert_eq!(w[0]["tekst"], "sprawdź GPU\n\nlink");
         assert_eq!(
@@ -2869,20 +2737,33 @@ mod testy {
             &[
                 json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "dwie rzeczy"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([
-                    {"type": "text", "text": "[[oddaj]] Pierwsza gotowa."},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
-                ])),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([
+                        {"type": "text", "text": "[[oddaj]] Pierwsza gotowa."},
+                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
+                    ]),
+                ),
                 json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
                        "message": {"role": "toolResult", "content": [{"type": "text", "text": "x"}], "toolCallId": "c1"}}),
-                wiadomosc("a2", Some("r1"), "assistant", json!([{"type": "text", "text": "Druga gotowa."}])),
+                wiadomosc(
+                    "a2",
+                    Some("r1"),
+                    "assistant",
+                    json!([{"type": "text", "text": "Druga gotowa."}]),
+                ),
             ],
         );
         let mut cz = Czytnik::new();
         let o = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         let w = lista(&o);
         assert_eq!(w.len(), 4);
-        assert_eq!((w[1]["tekst"].as_str().unwrap(), w[1]["oddane"].as_bool()), ("Pierwsza gotowa.", Some(true)));
+        assert_eq!(
+            (w[1]["tekst"].as_str().unwrap(), w[1]["oddane"].as_bool()),
+            ("Pierwsza gotowa.", Some(true))
+        );
         assert_eq!(w[2]["typ"], "kroki");
         assert_eq!(w[3]["tekst"], "Druga gotowa.");
         assert!(w[3].get("oddane").is_none());
@@ -2895,21 +2776,46 @@ mod testy {
             &p2,
             &[
                 json!({"type": "session", "version": 3, "id": "d", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": "napraw instalator"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([
-                    {"type": "text", "text": "Czytam instalator."},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
-                ])),
+                wiadomosc(
+                    "u1",
+                    None,
+                    "user",
+                    json!([{"type": "text", "text": "napraw instalator"}]),
+                ),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([
+                        {"type": "text", "text": "Czytam instalator."},
+                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}
+                    ]),
+                ),
                 wiadomosc("u2", Some("a1"), "user", json!([{"type": "text", "text": dopisek}])),
-                wiadomosc("a2", Some("u2"), "assistant", json!([
-                    {"type": "text", "text": "Otwórz link z kluczem, podaję go niżej."},
-                    {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo panel klucz"}}
-                ])),
-                wiadomosc("a3", Some("a2"), "assistant", json!([
-                    {"type": "text", "text": "Wracam do instalatora."},
-                    {"type": "toolCall", "id": "c3", "name": "bash", "arguments": {"command": "ls"}}
-                ])),
-                wiadomosc("a4", Some("a3"), "assistant", json!([{"type": "text", "text": "Gotowe."}])),
+                wiadomosc(
+                    "a2",
+                    Some("u2"),
+                    "assistant",
+                    json!([
+                        {"type": "text", "text": "Otwórz link z kluczem, podaję go niżej."},
+                        {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo panel klucz"}}
+                    ]),
+                ),
+                wiadomosc(
+                    "a3",
+                    Some("a2"),
+                    "assistant",
+                    json!([
+                        {"type": "text", "text": "Wracam do instalatora."},
+                        {"type": "toolCall", "id": "c3", "name": "bash", "arguments": {"command": "ls"}}
+                    ]),
+                ),
+                wiadomosc(
+                    "a4",
+                    Some("a3"),
+                    "assistant",
+                    json!([{"type": "text", "text": "Gotowe."}]),
+                ),
             ],
         );
         let o2 = z_skrotem(|s| cz.os_sesji(Some(&p2), 200, &[], false, s));
@@ -2943,12 +2849,27 @@ mod testy {
                 &[
                     json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
                     wiadomosc("u", None, "user", json!([{"type": "text", "text": "wynik?"}])),
-                    wiadomosc("a", Some("u"), "assistant", json!([
-                        {"type": "toolCall", "id": "c", "name": "bash", "arguments": {"command": "jarvo oddaj 'Wynik: 17.'"}}
-                    ])),
-                    wiadomosc("b", Some("a"), "assistant", json!([{"type": "text", "text": final_tekst}])),
+                    wiadomosc(
+                        "a",
+                        Some("u"),
+                        "assistant",
+                        json!([
+                            {"type": "toolCall", "id": "c", "name": "bash", "arguments": {"command": "jarvo oddaj 'Wynik: 17.'"}}
+                        ]),
+                    ),
+                    wiadomosc(
+                        "b",
+                        Some("a"),
+                        "assistant",
+                        json!([{"type": "text", "text": final_tekst}]),
+                    ),
                     wiadomosc("v", Some("b"), "user", json!([{"type": "text", "text": "powtórz"}])),
-                    wiadomosc("c", Some("v"), "assistant", json!([{"type": "text", "text": "Wynik: 17."}])),
+                    wiadomosc(
+                        "c",
+                        Some("v"),
+                        "assistant",
+                        json!([{"type": "text", "text": "Wynik: 17."}]),
+                    ),
                 ],
             );
             let mut cz = Czytnik::new();
@@ -2974,18 +2895,38 @@ mod testy {
             &p,
             &[
                 json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text": "jak otworzyć panel?"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([
-                    {"type": "thinking", "thinking": "Na minion otwórz panel pod adresem"},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": oddaj}}
-                ])),
+                wiadomosc(
+                    "u1",
+                    None,
+                    "user",
+                    json!([{"type": "text", "text": "jak otworzyć panel?"}]),
+                ),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([
+                        {"type": "thinking", "thinking": "Na minion otwórz panel pod adresem"},
+                        {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": oddaj}}
+                    ]),
+                ),
                 json!({"type": "message", "id": "r1", "parentId": "a1", "timestamp": "tr1",
                        "message": {"role": "toolResult", "content": [{"type": "text", "text": "oddane"}], "toolCallId": "c1"}}),
-                wiadomosc("a2", Some("r1"), "assistant", json!([
-                    {"type": "thinking", "thinking": "Sprawdzam status."},
-                    {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo status"}}
-                ])),
-                wiadomosc("a3", Some("a2"), "assistant", json!([{"type": "text", "text": "Koniec."}])),
+                wiadomosc(
+                    "a2",
+                    Some("r1"),
+                    "assistant",
+                    json!([
+                        {"type": "thinking", "thinking": "Sprawdzam status."},
+                        {"type": "toolCall", "id": "c2", "name": "bash", "arguments": {"command": "jarvo status"}}
+                    ]),
+                ),
+                wiadomosc(
+                    "a3",
+                    Some("a2"),
+                    "assistant",
+                    json!([{"type": "text", "text": "Koniec."}]),
+                ),
             ],
         );
         let mut cz = Czytnik::new();
@@ -2993,15 +2934,23 @@ mod testy {
         let w = lista(&o);
         assert_eq!(w[1]["typ"], "asystent");
         assert_eq!(w[1]["oddane"], true);
-        assert_eq!(w[1]["tekst"], "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz.");
+        assert_eq!(
+            w[1]["tekst"],
+            "**Panel:** otwórz `100.102.239.120:9119/jarvo`.\n\n1. Wpisz klucz."
+        );
         let typy: Vec<&str> = w.iter().map(|x| x["typ"].as_str().unwrap()).collect();
         assert_eq!(typy, vec!["uzytkownik", "asystent", "kroki", "asystent"]);
         assert!(w[3].get("oddane").is_none());
         zapisz_zwykle(
             &p,
-            &[wiadomosc("a4", Some("a3"), "assistant", json!([
-                {"type": "toolCall", "id": "c4", "name": "bash", "arguments": {"command": "ls"}}
-            ]))],
+            &[wiadomosc(
+                "a4",
+                Some("a3"),
+                "assistant",
+                json!([
+                    {"type": "toolCall", "id": "c4", "name": "bash", "arguments": {"command": "ls"}}
+                ]),
+            )],
         );
         let o2 = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         let wpisy: HashMap<String, Value> = lista(&o2)
@@ -3017,7 +2966,12 @@ mod testy {
             &[
                 json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "toolCall", "id": "c1", "name": "bash", "intent": "Pierwszy", "arguments": {}}])),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([{"type": "toolCall", "id": "c1", "name": "bash", "intent": "Pierwszy", "arguments": {}}]),
+                ),
                 wiadomosc("u2", Some("a1"), "user", json!([{"type": "text", "text": "dalej"}])),
             ],
         );
@@ -3026,8 +2980,18 @@ mod testy {
         zapisz_zwykle(
             &p2,
             &[
-                wiadomosc("a4", Some("u2"), "assistant", json!([{"type": "toolCall", "id": "c", "name": "grep", "intent": "Szukam", "arguments": {}}])),
-                wiadomosc("a5", Some("a4"), "assistant", json!([{"type": "text", "text": "Znalazłem."}])),
+                wiadomosc(
+                    "a4",
+                    Some("u2"),
+                    "assistant",
+                    json!([{"type": "toolCall", "id": "c", "name": "grep", "intent": "Szukam", "arguments": {}}]),
+                ),
+                wiadomosc(
+                    "a5",
+                    Some("a4"),
+                    "assistant",
+                    json!([{"type": "text", "text": "Znalazłem."}]),
+                ),
             ],
         );
         let o1 = z_skrotem(|s| cz2.os_sesji(Some(&p2), 200, &[], false, s));
@@ -3070,7 +3034,12 @@ mod testy {
             &[
                 json!({"type": "session", "version": 3, "id": "r", "timestamp": "t", "cwd": "/tmp"}),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "odpowiedź"}])),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([{"type": "text", "text": "odpowiedź"}]),
+                ),
             ],
         );
         let obce = vec![
@@ -3094,9 +3063,14 @@ mod testy {
             &p,
             &[
                 json!({"type": "session", "version": 3, "id": "s2", "timestamp": "t", "cwd": "/tmp"}),
-                wiadomosc("u1", None, "user", json!([{"type": "text", "text":
+                wiadomosc(
+                    "u1",
+                    None,
+                    "user",
+                    json!([{"type": "text", "text":
                     "Wstęp.\n\n[Panel · op · 2026-11-17 12:00:00 · #p_abc123 · wiadomość 1/2]\nz panelu\n\n---\n\n\
-                     [Telegram · op · 2026-11-17 12:00:01 · wiadomość 2/2]\nz telefonu"}])),
+                     [Telegram · op · 2026-11-17 12:00:01 · wiadomość 2/2]\nz telefonu"}]),
+                ),
                 wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "ok"}])),
             ],
         );
@@ -3120,12 +3094,32 @@ mod testy {
             &[
                 json!({"type": "session", "version": 3, "id": "op", "timestamp": "t", "cwd": "/tmp"}),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": pobudka}])),
-                wiadomosc("u2", Some("u1"), "user", json!([{"type": "text", "text":
-                    format!("{pobudka}\n\n---\n\n[Panel · op · 08:06 · #p_a · wiadomość 2/2]\npytanie")}])),
-                wiadomosc("a2", Some("u2"), "assistant", json!([{"type": "text", "text": "wynik"}])),
+                wiadomosc(
+                    "u2",
+                    Some("u1"),
+                    "user",
+                    json!([{"type": "text", "text":
+                    format!("{pobudka}\n\n---\n\n[Panel · op · 08:06 · #p_a · wiadomość 2/2]\npytanie")}]),
+                ),
+                wiadomosc(
+                    "a2",
+                    Some("u2"),
+                    "assistant",
+                    json!([{"type": "text", "text": "wynik"}]),
+                ),
                 wiadomosc("u3", Some("a2"), "user", json!([{"type": "text", "text": pobudka}])),
-                wiadomosc("a3", Some("u3"), "assistant", json!([{"type": "text", "text": "po wznowieniu"}])),
-                wiadomosc("u4", Some("a3"), "user", json!([{"type": "text", "text": "wznowienie"}])),
+                wiadomosc(
+                    "a3",
+                    Some("u3"),
+                    "assistant",
+                    json!([{"type": "text", "text": "po wznowieniu"}]),
+                ),
+                wiadomosc(
+                    "u4",
+                    Some("a3"),
+                    "user",
+                    json!([{"type": "text", "text": "wznowienie"}]),
+                ),
             ],
         );
         let o2 = z_skrotem(|s| cz.os_sesji(Some(&p2), 200, &[], false, s));
@@ -3162,22 +3156,36 @@ mod testy {
             } else {
                 prosba.to_owned()
             };
-            wpisy.push(wiadomosc(&u_id, rodzic.as_deref(), "user", json!([{"type": "text", "text": tresc}])));
+            wpisy.push(wiadomosc(
+                &u_id,
+                rodzic.as_deref(),
+                "user",
+                json!([{"type": "text", "text": tresc}]),
+            ));
             let mut r = u_id.clone();
             for i in 0..20 {
-                let mut content = vec![json!({"type": "toolCall", "id": format!("c{numer}_{i}"), "name": "bash", "intent": format!("Krok {i}"), "arguments": {}})];
+                let mut content = vec![
+                    json!({"type": "toolCall", "id": format!("c{numer}_{i}"), "name": "bash", "intent": format!("Krok {i}"), "arguments": {}}),
+                ];
                 if i % 5 == 0 {
                     content.insert(0, json!({"type": "text", "text": format!("Sprawdzam {i}…")}));
                 }
                 let a_id = format!("a{numer}_{i}");
                 wpisy.push(wiadomosc(&a_id, Some(&r), "assistant", Value::Array(content)));
                 let res_id = format!("r{numer}_{i}");
-                wpisy.push(json!({"type": "message", "id": res_id, "parentId": a_id, "timestamp": "t",
-                                  "message": {"role": "toolResult", "content": [{"type": "text", "text": "wynik"}]}}));
+                wpisy.push(
+                    json!({"type": "message", "id": res_id, "parentId": a_id, "timestamp": "t",
+                                  "message": {"role": "toolResult", "content": [{"type": "text", "text": "wynik"}]}}),
+                );
                 r = res_id;
             }
             let f_id = format!("f{numer}");
-            wpisy.push(wiadomosc(&f_id, Some(&r), "assistant", json!([{"type": "text", "text": odp}])));
+            wpisy.push(wiadomosc(
+                &f_id,
+                Some(&r),
+                "assistant",
+                json!([{"type": "text", "text": odp}]),
+            ));
             zapisz_zwykle(&p, &wpisy);
             f_id
         };
@@ -3199,15 +3207,31 @@ mod testy {
             &[
                 json!({"type": "session", "version": 3, "id": "s", "timestamp": "t", "cwd": "/tmp"}),
                 wiadomosc("u1", None, "user", json!([{"type": "text", "text": "pytanie"}])),
-                wiadomosc("a1", Some("u1"), "assistant", json!([{"type": "text", "text": "odpowiedź"}])),
+                wiadomosc(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([{"type": "text", "text": "odpowiedź"}]),
+                ),
             ],
         );
         let mut cz = Czytnik::new();
         assert_eq!(z_skrotem(|s| cz.nr_liscia(Some(&p), s)), 1);
-        zapisz_zwykle(&p, &[wiadomosc("u2", Some("a1"), "user", json!([{"type": "text", "text": "dalej"}]))]);
+        zapisz_zwykle(
+            &p,
+            &[wiadomosc(
+                "u2",
+                Some("a1"),
+                "user",
+                json!([{"type": "text", "text": "dalej"}]),
+            )],
+        );
         assert_eq!(z_skrotem(|s| cz.nr_liscia(Some(&p), s)), 2);
         assert_eq!(z_skrotem(|s| cz.nr_liscia(None, s)), -1);
-        assert_eq!(z_skrotem(|s| cz.nr_liscia(Some(&k.sciezka().join("brak.jsonl")), s)), -1);
+        assert_eq!(
+            z_skrotem(|s| cz.nr_liscia(Some(&k.sciezka().join("brak.jsonl")), s)),
+            -1
+        );
         let klucz = p.to_string_lossy().into_owned();
         let _ = z_skrotem(|s| cz.os_sesji(Some(&p), 200, &[], false, s));
         assert!(cz.stan(&klucz).is_some());
@@ -3225,14 +3249,28 @@ mod testy {
             let p = k.sciezka().join("2026_s3.jsonl");
             let wpisy = [
                 json!({"type": "session", "version": 3, "id": "s3", "timestamp": "2026-11-20T10:00:00Z", "cwd": "/tmp"}),
-                wpis_czas("u1", None, "user", json!([{"type": "text", "text": "napraw"}]), "2026-11-20T10:00:00Z", json!({})),
-                wpis_czas("a1", Some("u1"), "assistant", json!([
-                    {"type": "thinking", "thinking": "Najpierw sprawdzę log."},
-                    {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Czytam log",
-                     "arguments": {"command": "tail -n 5 log", "i": "Czytam log"}},
-                    {"type": "text", "text": "I jeszcze plik."},
-                    {"type": "toolCall", "id": "c2", "name": "edit", "intent": "Poprawiam", "arguments": {"path": "a.py"}}
-                ]), "2026-11-20T10:00:01Z", json!({})),
+                wpis_czas(
+                    "u1",
+                    None,
+                    "user",
+                    json!([{"type": "text", "text": "napraw"}]),
+                    "2026-11-20T10:00:00Z",
+                    json!({}),
+                ),
+                wpis_czas(
+                    "a1",
+                    Some("u1"),
+                    "assistant",
+                    json!([
+                        {"type": "thinking", "thinking": "Najpierw sprawdzę log."},
+                        {"type": "toolCall", "id": "c1", "name": "bash", "intent": "Czytam log",
+                         "arguments": {"command": "tail -n 5 log", "i": "Czytam log"}},
+                        {"type": "text", "text": "I jeszcze plik."},
+                        {"type": "toolCall", "id": "c2", "name": "edit", "intent": "Poprawiam", "arguments": {"path": "a.py"}}
+                    ]),
+                    "2026-11-20T10:00:01Z",
+                    json!({}),
+                ),
             ];
             if zwarte {
                 zapisz_zwarte(&p, &wpisy);

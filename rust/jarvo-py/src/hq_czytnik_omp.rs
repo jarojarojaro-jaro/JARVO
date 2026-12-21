@@ -329,10 +329,7 @@ fn skrot_aktywny(py: Python<'_>) -> PyResult<Skrot> {
     Ok(Skrot::Domyslny)
 }
 
-fn uruchom_z_skrotem<T>(
-    py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut(&Value) -> Option<Value>) -> T,
-) -> PyResult<T> {
+fn uruchom_z_skrotem<T>(py: Python<'_>, f: impl FnOnce(&mut dyn FnMut(&Value) -> Option<Value>) -> T) -> PyResult<T> {
     let mut skrot = skrot_aktywny(py)?;
     let wynik = {
         let mut wywolaj = |e: &Value| skrot.wywolaj(py, e);
@@ -508,11 +505,7 @@ fn odpowiedzi(py: Python<'_>, plik: &Bound<'_, PyAny>) -> PyResult<Option<i64>> 
 
 /// `_linia(plik, od)`: jeden wpis sesji spod offsetu.
 #[pyfunction]
-fn _linia<'py>(
-    py: Python<'py>,
-    plik: &Bound<'py, PyAny>,
-    od: i64,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
+fn _linia<'py>(py: Python<'py>, plik: &Bound<'py, PyAny>, od: i64) -> PyResult<Option<Bound<'py, PyAny>>> {
     let plik = sciezka_plik(plik)?;
     if od < 0 {
         return Err(PyOSError::new_err("[Errno 22] Invalid argument"));
@@ -550,9 +543,7 @@ fn szczegoly<'py>(
     let plik = sciezka_plik(plik)?;
     let klucz_plik = klucz_sciezki(&plik);
     let mut guard = zablokuj_czytnik();
-    let wynik = uruchom_z_skrotem(py, |skrot| {
-        guard.szczegoly(&plik, wpis, wywolanie, skrot)
-    })?;
+    let wynik = uruchom_z_skrotem(py, |skrot| guard.szczegoly(&plik, wpis, wywolanie, skrot))?;
     if let Some(stan) = guard.stan(&klucz_plik) {
         zaktualizuj_pamiec(py, &klucz_plik, stan)?;
     }
@@ -622,13 +613,7 @@ fn os_sesji<'py>(
     };
     let mut guard = zablokuj_czytnik();
     let wynik = uruchom_z_skrotem(py, |skrot| {
-        guard.os_sesji(
-            sciezka.as_deref(),
-            ostatnie,
-            &obce_wartosci,
-            obce_prawda,
-            skrot,
-        )
+        guard.os_sesji(sciezka.as_deref(), ostatnie, &obce_wartosci, obce_prawda, skrot)
     })?;
     if let Some(plik) = &sciezka {
         let klucz = klucz_sciezki(plik);
@@ -737,16 +722,10 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "NARZEDZIE_TELEFONU",
         kompiluj(&re, rdzen::WZOR_NARZEDZIE_TELEFONU, None)?,
     )?;
-    m.add(
-        "NARZEDZIA_KOMPUTERA",
-        PyTuple::new(py, rdzen::NARZEDZIA_KOMPUTERA)?,
-    )?;
+    m.add("NARZEDZIA_KOMPUTERA", PyTuple::new(py, rdzen::NARZEDZIA_KOMPUTERA)?)?;
     m.add("NARZEDZIE_PULPITU", rdzen::NARZEDZIE_PULPITU)?;
     let flaga_m = re.getattr("M")?;
-    m.add(
-        "_NAGLOWEK",
-        kompiluj(&re, rdzen::WZOR_NAGLOWEK, Some(&flaga_m))?,
-    )?;
+    m.add("_NAGLOWEK", kompiluj(&re, rdzen::WZOR_NAGLOWEK, Some(&flaga_m))?)?;
     m.add("_KLUCZ", kompiluj(&re, rdzen::WZOR_KLUCZ, None)?)?;
     let ucieczka = re.call_method1("escape", (rdzen::ZNACZNIK_LINKOW,))?;
     let ucieczka_tekst = ucieczka.str()?.to_string_lossy().into_owned();
@@ -755,14 +734,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_LINKI", kompiluj(&re, &wzor_linki, Some(&flaga_s))?)?;
     m.add("_ODDAJ", kompiluj(&re, rdzen::WZOR_ODDAJ, None)?)?;
     m.add("_HEREDOC", kompiluj(&re, rdzen::WZOR_HEREDOC, None)?)?;
-    m.add(
-        "_OPIS_ARGUMENTOW",
-        PyTuple::new(py, rdzen::OPIS_ARGUMENTOW)?,
-    )?;
-    m.add(
-        "_NAZWA_TELEFONU",
-        kompiluj(&re, rdzen::WZOR_NAZWA_TELEFONU, None)?,
-    )?;
+    m.add("_OPIS_ARGUMENTOW", PyTuple::new(py, rdzen::OPIS_ARGUMENTOW)?)?;
+    m.add("_NAZWA_TELEFONU", kompiluj(&re, rdzen::WZOR_NAZWA_TELEFONU, None)?)?;
     m.add("_DZIALANIE", kompiluj(&re, rdzen::WZOR_DZIALANIE, None)?)?;
     let pamiec = PyDict::new(py);
     m.add("_PAMIEC", &pamiec)?;
