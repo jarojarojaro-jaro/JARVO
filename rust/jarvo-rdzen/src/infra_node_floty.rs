@@ -453,8 +453,6 @@ pub struct Instalacja<'a> {
     pub bin_ffmpeg: &'a [PathBuf],
     /// Przerwa przed kolejną próbą `npm ci` w sekundach (`PRZERWA_NPM_S`).
     pub przerwa_npm_s: f64,
-    /// Bieżące `os.environ` jako pary (kolejność słownika).
-    pub baza_env: &'a [(String, String)],
 }
 
 /// npm ci z locka tej wersji do `<program>/node-floty/<skrót>`; (wpis narzedzia.json, czy coś zainstalowano).
@@ -463,6 +461,7 @@ pub fn zainstaluj_z_przerwaniem<E: From<Blad>>(
     dane: &Instalacja<'_>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    srodowisko: &mut dyn FnMut() -> Result<Vec<(String, String)>, E>,
 ) -> Result<(Value, bool), E> {
     let tu = system::pathlib(dane.tu.as_os_str());
     for plik in PLIKI {
@@ -509,7 +508,8 @@ pub fn zainstaluj_z_przerwaniem<E: From<Blad>>(
         let mut ostatnie_stdout = String::new();
         let mut ostatnie_stderr = String::new();
         for proba in 1..=PROBY_NPM {
-            let env_pary = env_npm_pary(&npm, &npm_cache, &nowy, dane.baza_env)?;
+            let baza = srodowisko()?;
+            let env_pary = env_npm_pary(&npm, &npm_cache, &nowy, &baza)?;
             let mut cmd = Command::new(dane.npm_tekst);
             cmd.args([
                 "ci",
@@ -667,8 +667,6 @@ pub struct MainDane<'a> {
     pub tu: &'a Path,
     /// Przerwa przed kolejną próbą `npm ci` w sekundach.
     pub przerwa_npm_s: f64,
-    /// Bieżące `os.environ` jako pary.
-    pub baza_env: &'a [(String, String)],
 }
 
 #[derive(Debug, Default)]
@@ -689,18 +687,21 @@ enum WynikParsowania {
 
 const OPCJE: [&str; 5] = ["--help", "--npm", "--cache", "--stan", "--ffmpeg"];
 
-fn dopasuj_dluga(nazwa: &str) -> Option<&'static str> {
+enum Dopasowanie {
+    Brak,
+    Jedno(&'static str),
+    Niejednoznaczne(Vec<&'static str>),
+}
+
+fn dopasuj_dluga(nazwa: &str) -> Dopasowanie {
     if let Some(dokladna) = OPCJE.iter().copied().find(|o| *o == nazwa) {
-        return Some(dokladna);
-    }
-    if !nazwa.starts_with("--") {
-        return None;
+        return Dopasowanie::Jedno(dokladna);
     }
     let pasujace: Vec<&'static str> = OPCJE.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
-    if pasujace.len() == 1 {
-        pasujace.into_iter().next()
-    } else {
-        None
+    match pasujace.len() {
+        0 => Dopasowanie::Brak,
+        1 => Dopasowanie::Jedno(pasujace[0]),
+        _ => Dopasowanie::Niejednoznaczne(pasujace),
     }
 }
 
@@ -741,14 +742,26 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
                 Some((n, w)) => (n, Some(w)),
                 None => (token.as_str(), None),
             };
-            let Some(kanoniczna) = dopasuj_dluga(nazwa) else {
-                ekstra.push(token.clone());
-                i += 1;
-                continue;
+            let kanoniczna = match dopasuj_dluga(nazwa) {
+                Dopasowanie::Brak => {
+                    ekstra.push(token.clone());
+                    i += 1;
+                    continue;
+                }
+                Dopasowanie::Niejednoznaczne(pasujace) => {
+                    return WynikParsowania::Blad(format!(
+                        "ambiguous option: {token} could match {}",
+                        pasujace.join(", ")
+                    ));
+                }
+                Dopasowanie::Jedno(kanoniczna) => kanoniczna,
             };
             if kanoniczna == "--help" {
                 if let Some(w) = jawna {
-                    return WynikParsowania::Blad(format!("argument --help: ignored explicit argument '{w}'"));
+                    return WynikParsowania::Blad(format!(
+                        "argument -h/--help: ignored explicit argument {}",
+                        system::repr_napisu(w)
+                    ));
                 }
                 return WynikParsowania::Pomoc;
             }
@@ -774,10 +787,39 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
             i += 1;
             continue;
         }
-        if !tylko_pozycyjne && token == "-h" {
-            return WynikParsowania::Pomoc;
-        }
-        if !tylko_pozycyjne && token.starts_with('-') && token.len() > 1 && !jest_liczba_ujemna(token) {
+        if !tylko_pozycyjne
+            && token.starts_with('-')
+            && !token.starts_with("--")
+            && token.len() > 1
+            && !jest_liczba_ujemna(token)
+        {
+            if token == "-h" {
+                return WynikParsowania::Pomoc;
+            }
+            if let Some(mut rest) = token.strip_prefix("-h") {
+                if let Some(w) = rest.strip_prefix('=') {
+                    return WynikParsowania::Blad(format!(
+                        "argument -h/--help: ignored explicit argument {}",
+                        system::repr_napisu(w)
+                    ));
+                }
+                while let Some(r) = rest.strip_prefix('h') {
+                    rest = r;
+                }
+                if let Some(w) = rest.strip_prefix('=') {
+                    return WynikParsowania::Blad(format!(
+                        "argument -h/--help: ignored explicit argument {}",
+                        system::repr_napisu(w)
+                    ));
+                }
+                if rest.starts_with('-') {
+                    return WynikParsowania::Blad(format!(
+                        "argument -h/--help: ignored explicit argument {}",
+                        system::repr_napisu(rest)
+                    ));
+                }
+                return WynikParsowania::Pomoc;
+            }
             ekstra.push(token.clone());
             i += 1;
             continue;
@@ -982,6 +1024,7 @@ pub fn main<E: BladMain>(
     wypisz: &mut dyn FnMut(&str, bool) -> Result<(), E>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
+    srodowisko: &mut dyn FnMut() -> Result<Vec<(String, String)>, E>,
 ) -> Result<WynikMain, E> {
     let szerokosc = szerokosc_pomocy();
     let argumenty = match parsuj_argumenty(dane.argv) {
@@ -1011,9 +1054,8 @@ pub fn main<E: BladMain>(
         stan: stan.as_deref(),
         bin_ffmpeg: &bin_ffmpeg,
         przerwa_npm_s: dane.przerwa_npm_s,
-        baza_env: dane.baza_env,
     };
-    match zainstaluj_z_przerwaniem(&instalacja, log, przerwanie) {
+    match zainstaluj_z_przerwaniem(&instalacja, log, przerwanie, srodowisko) {
         Ok((spis, zmiana)) => {
             let mut mapa = Map::new();
             mapa.insert("zmiana".to_owned(), Value::Bool(zmiana));
@@ -1288,11 +1330,11 @@ mod testy {
             stan: None,
             bin_ffmpeg: &[],
             przerwa_npm_s: 0.0,
-            baza_env: &[],
         };
         let mut log = |_tekst: &str| -> Result<(), Blad> { Err(Blad::komunikat(Rodzaj::NodeFloty, "przerwano log")) };
         let mut przerwanie = || Ok(());
-        let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie).unwrap_err();
+        let mut srodowisko = || -> Result<Vec<(String, String)>, Blad> { Ok(Vec::new()) };
+        let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie, &mut srodowisko).unwrap_err();
         assert_eq!(blad.to_string(), "przerwano log");
         assert!(!nowy.exists());
     }
@@ -1324,7 +1366,6 @@ mod testy {
             stan: None,
             bin_ffmpeg: &[],
             przerwa_npm_s: 100.0,
-            baza_env: &[],
         };
         let mut log = |_tekst: &str| -> Result<(), Blad> { Ok(()) };
         let mut wywolania = 0;
@@ -1336,9 +1377,70 @@ mod testy {
                 Ok(())
             }
         };
-        let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie).unwrap_err();
+        let mut srodowisko = || -> Result<Vec<(String, String)>, Blad> { Ok(Vec::new()) };
+        let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie, &mut srodowisko).unwrap_err();
         assert_eq!(blad.to_string(), "ctrl-c");
         assert!(wywolania >= 2);
+        assert!(!nowy.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zainstaluj_czyta_srodowisko_przy_kolejnej_probie() {
+        use std::cell::RefCell;
+        use std::os::unix::fs::PermissionsExt;
+        use std::rc::Rc;
+        let t = Katalog::nowy();
+        let tu = t.sciezka().join("tu");
+        let program = t.sciezka().join("program");
+        let cache = t.sciezka().join("cache");
+        fs::create_dir_all(&tu).unwrap();
+        fs::write(tu.join("package.json"), b"{}").unwrap();
+        fs::write(tu.join("package-lock.json"), b"{}").unwrap();
+        let suma = suma_locka(&tu).unwrap();
+        let katalog = katalog_wersji(&program, &suma);
+        let nowy = z_nazwa(&katalog, &format!("{}.new", nazwa_path(&katalog))).unwrap();
+        let zapis = t.sciezka().join("proby.txt");
+        let npm = t.sciezka().join("npm-sieciowy");
+        fs::write(
+            &npm,
+            "#!/bin/sh\nprintf '%s\\n' \"$ZMIENNA_PROBY\" >> \"$ZMIENNA_LOG\"\necho 'npm error network' >&2\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&npm, fs::Permissions::from_mode(0o755)).unwrap();
+        let npm_tekst = tekst_sciezki(&npm);
+        let zmienna = Rc::new(RefCell::new("poczatkowa".to_owned()));
+        let zmienna_log = zmienna.clone();
+        let zapis_tekst = tekst_sciezki(&zapis);
+        let dane = Instalacja {
+            tu: &tu,
+            program: &program,
+            npm: &npm,
+            npm_tekst: &npm_tekst,
+            cache: &cache,
+            stan: None,
+            bin_ffmpeg: &[],
+            przerwa_npm_s: 0.0,
+        };
+        let mut log = move |tekst: &str| -> Result<(), Blad> {
+            if tekst.contains("przerwany przez sieć") {
+                *zmienna_log.borrow_mut() = "po-logu".to_owned();
+            }
+            Ok(())
+        };
+        let mut przerwanie = || Ok(());
+        let zmienna_env = zmienna.clone();
+        let zapis_env = zapis_tekst.clone();
+        let mut srodowisko = move || -> Result<Vec<(String, String)>, Blad> {
+            Ok(vec![
+                ("ZMIENNA_PROBY".to_owned(), zmienna_env.borrow().clone()),
+                ("ZMIENNA_LOG".to_owned(), zapis_env.clone()),
+            ])
+        };
+        let blad = zainstaluj_z_przerwaniem::<Blad>(&dane, &mut log, &mut przerwanie, &mut srodowisko).unwrap_err();
+        assert!(blad.to_string().contains("npm ci w"));
+        let proby: Vec<String> = fs::read_to_string(&zapis).unwrap().lines().map(str::to_owned).collect();
+        assert_eq!(proby, vec!["poczatkowa".to_owned(), "po-logu".to_owned(), "po-logu".to_owned()]);
         assert!(!nowy.exists());
     }
 
@@ -1353,7 +1455,6 @@ mod testy {
             prog: "node_floty.py",
             tu,
             przerwa_npm_s: 0.0,
-            baza_env: &[],
         };
         let mut wypisz = |tekst: &str, blad: bool| -> Result<(), Blad> {
             wypisane.push((blad, tekst.to_owned()));
@@ -1364,7 +1465,8 @@ mod testy {
             Ok(())
         };
         let mut przerwanie = || Ok(());
-        main(&dane, &mut wypisz, &mut log, &mut przerwanie)
+        let mut srodowisko = || -> Result<Vec<(String, String)>, Blad> { Ok(Vec::new()) };
+        main(&dane, &mut wypisz, &mut log, &mut przerwanie, &mut srodowisko)
     }
 
     #[test]
@@ -1447,5 +1549,33 @@ mod testy {
         assert_eq!(a.cache.as_deref(), Some("c"));
         assert_eq!(a.stan.as_deref(), Some("s"));
         assert_eq!(a.ffmpeg, ["a".to_owned(), "b".to_owned()]);
+    }
+
+    #[test]
+    fn argumenty_bledy_jak_argparse() {
+        let parsuj = |argv: &[&str]| {
+            let argv: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
+            parsuj_argumenty(&argv)
+        };
+        assert!(matches!(parsuj(&["-hfoo"]), WynikParsowania::Pomoc));
+        let WynikParsowania::Blad(wiadomosc) = parsuj(&["--help=x"]) else {
+            panic!("brak błędu dla --help=x");
+        };
+        assert_eq!(wiadomosc, "argument -h/--help: ignored explicit argument 'x'");
+        let WynikParsowania::Blad(wiadomosc) = parsuj(&["-h=x"]) else {
+            panic!("brak błędu dla -h=x");
+        };
+        assert_eq!(wiadomosc, "argument -h/--help: ignored explicit argument 'x'");
+        let WynikParsowania::Blad(wiadomosc) = parsuj(&["-hh=x"]) else {
+            panic!("brak błędu dla -hh=x");
+        };
+        assert_eq!(wiadomosc, "argument -h/--help: ignored explicit argument 'x'");
+        let WynikParsowania::Blad(wiadomosc) = parsuj(&["--=x"]) else {
+            panic!("brak błędu dla --=x");
+        };
+        assert_eq!(
+            wiadomosc,
+            "ambiguous option: --=x could match --help, --npm, --cache, --stan, --ffmpeg"
+        );
     }
 }
