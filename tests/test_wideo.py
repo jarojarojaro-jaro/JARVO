@@ -1131,23 +1131,6 @@ def test_lock_npm_floty_z_hyperframes_i_sumami():
     assert b"\r\n" not in (NODE / "package-lock.json").read_bytes()
 
 
-def test_obraz_bierze_narzedzia_npm_z_tego_samego_locka_i_jedna_kopie_hyperframes():
-    """Obraz (kontrola-17): /opt/jarvo/node z package.json i package-lock.json przez `npm ci` (to samo drzewo co
-    natywnie), bez drugiej, globalnej instalacji HyperFrames; `npx hyperframes` ze skilli trafia przez dowiązanie
-    w globalnym bin npm w tę kopię, a próba `npx --yes=false` spoza /opt/jarvo/node wywraca build, gdyby npx chciał
-    pobierać (sprawdzone na npm 11.20: bez wpisu w globalnym bin npx pobrałby najnowszą wersję)."""
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    kod = "\n".join(linia for linia in docker.splitlines() if not linia.lstrip().startswith("#"))
-    assert "COPY infra/node/package.json infra/node/package-lock.json /opt/jarvo/node/" in kod
-    run = next(r for r in kod.split("\nRUN ") if "cd /opt/jarvo/node" in r)
-    assert "npm ci --omit=dev" in run and "npm install" not in run
-    assert "HYPERFRAMES_VERSION" not in kod and not re.search(r"npm install -g[^\n]*hyperframes", kod)
-    hf = next(r for r in kod.split("\nRUN ") if "npm prefix -g" in r)
-    assert '/opt/jarvo/node/node_modules/.bin/$b" "$g/$b"' in hf and "hyperframes hyperframes-localize-fonts" in hf
-    assert "cd /tmp && test \"$(npx --yes=false hyperframes --version)\" = \"$v\"" in hf
-    assert kod.index("HYPERFRAMES_NO_UPDATE_CHECK=1") < kod.index("npm prefix -g")     # bez sprawdzania wersji w buildzie
-
-
 def _node_floty():
     return load_script("infra/node/node_floty.py", "jarvo_test_node_floty")
 

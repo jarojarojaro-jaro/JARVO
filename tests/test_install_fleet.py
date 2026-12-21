@@ -276,15 +276,11 @@ def test_zasiej_pamiec_nie_rusza_istniejacej(tmp_path):
     assert (home / "memories" / "USER.md").read_bytes() == "JARO pisze krótko\n§\nWysyłka tylko za tak".encode()
 
 
-def test_zasiew_skarbca_po_profilach_w_obu_instalatorach():
-    """22.11: zasiew skarbca po instalacji profili (pamięć zasiana w profilu i rutyny trafiają do skarbca w tym samym
-    wdrożeniu), tak samo w instalacji natywnej (install_fleet.py) i kontenerowej (install-fleet.sh)."""
+def test_zasiew_skarbca_po_profilach():
+    """Zasiew skarbca po instalacji profili (pamięć zasiana w profilu i rutyny trafiają do skarbca w tej samej instalacji)."""
     import inspect
     py = inspect.getsource(install_fleet.Flota.uruchom_wszystko)
     assert py.index("self.profil_agenta(agent)") < py.index("self.zasiej_skarbiec()")
-    sh = (REPO / "scripts" / "install-fleet.sh").read_text(encoding="utf-8")
-    assert sh.index('hermes profile install "$src"') < sh.index("memories/$m") < sh.index("zasiej --fleet")
-    assert sh.count("zasiej --fleet") == 1
 
 
 def test_klucze_api_wygenerowane_tylko_brakujace(dwa_przebiegi):

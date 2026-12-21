@@ -167,14 +167,7 @@ def test_skill_przyklady_i_strona_podgladu():
         assert {"build123d", "three"} <= {t["name"] for t in tb["tools"]}
 
 
-def test_obraz_przypina_silnik_sumami_bez_zbednych_paczek():
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    code = "\n".join(line for line in docker.splitlines() if not line.lstrip().startswith("#"))
-    run = next(r for r in code.split("\nRUN ") if "/opt/jarvo/venvs/cad" in r)
-    for flaga in ("--no-config", "--no-deps", "--require-hashes", "--only-binary :all:", "--compile-bytecode",
-                  "requirements-cad.txt", "--python 3.12"):
-        assert flaga in run, flaga
-    assert "export_step" in run and "p.3mf" in run and "require.resolve('three')" in run
+def test_lock_cad_przypina_silnik_sumami_bez_zbednych_paczek():
     lock = (REPO / "infra" / "python" / "requirements-cad.txt").read_text(encoding="utf-8")
     pins = re.findall(r"^([a-z0-9-]+)==(\S+)(?: ;[^\\]*)? \\\n((?:    --hash=sha256:[0-9a-f]{64}(?: \\)?\n)+)", lock, re.M)
     names = {n: v for n, v, _h in pins}

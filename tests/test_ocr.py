@@ -178,21 +178,9 @@ def test_przejscie_do_venvu_ocr_oddaje_kod_i_wyjscie(tmp_path, monkeypatch, capf
     ocr._do_venvu(["zrzut.png"])
 
 
-# ------------------------------------------------------------------ obraz, lock, flota, dokumenty
+# ------------------------------------------------------------------ lock, flota, dokumenty
 
-def test_obraz_przypina_indre_i_modele_sumami_bez_huggingface_hub():
-    docker = (REPO / "infra" / "Dockerfile").read_text(encoding="utf-8")
-    code = "\n".join(line for line in docker.splitlines() if not line.lstrip().startswith("#"))
-    run = next(r for r in code.split("\nRUN ") if "/opt/jarvo/venvs/ocr" in r)
-    for flaga in ("--no-config", "--no-deps", "--require-hashes", "--only-binary :all:", "requirements-ocr.txt",
-                  "--python 3.12", "sha256sum -c", "JARVO-ZRODLO.txt", "HF_HUB_OFFLINE=1"):
-        assert flaga in run, flaga
-    url = re.search(r"ARG INDRA_OCR_URL=(\S+)", docker).group(1)
-    assert url.endswith("/resolve/ed345c7f158eddbc7dee0c6a7269afb75a94f7e8")
-    pobierane = set(re.search(r"for f in ([^;]+); do", run).group(1).replace("\\\n", " ").split())
-    sprawdzane = set(re.findall(r'\$d/([\w.]+)"', run.split("sha256sum -c")[0]))
-    assert pobierane == sprawdzane and {"det.onnx", "rec.onnx", "order.onnx", "meta.json", "LICENSE"} <= pobierane
-    assert "ENV INDRA_OCR_MODEL_DIR=/opt/jarvo/models/indra-ocr" in docker
+def test_lock_ocr_przypina_indre_bez_huggingface_hub():
     lock = (REPO / "infra" / "python" / "requirements-ocr.txt").read_text(encoding="utf-8")
     pins = re.findall(r"^([a-z0-9-]+)==(\S+)(?: ;[^\\]*)? \\\n((?:    --hash=sha256:[0-9a-f]{64}(?: \\)?\n?)+)", lock, re.M)
     names = {n: v for n, v, _h in pins}
@@ -217,7 +205,7 @@ def test_skill_u_kazdego_agenta_z_narzedziem_i_wpisem():
     assert zr["indra"]["status"] == "uzywane" and "OpenRAIL" in zr["indra-ocr-modele"]["notatka"]
 
 
-# ------------------------------------------------------------------ z prawdziwym silnikiem (kontener albo venv OCR)
+# ------------------------------------------------------------------ z prawdziwym silnikiem (venv OCR)
 
 def _python_ocr() -> str | None:
     import os

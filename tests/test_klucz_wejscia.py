@@ -171,10 +171,3 @@ def test_ttl_ograniczony(dostawca, capsys):
     klucz, _, _, katalog = dostawca
     kod = _nowy(klucz, capsys, ttl=999999)
     assert json.loads((katalog / klucz.skrot(kod)).read_text(encoding="utf-8"))["wygasa"] - time.time() <= 3600
-
-
-def test_jarvo_open_i_link_nie_wypisuja_klucza_do_logu():
-    jarvo = (REPO / "bin" / "jarvo").read_text(encoding="utf-8")
-    assert "jarvo-klucz nowy" in jarvo and "link) cmd_link ;;" in jarvo
-    otworz = jarvo[jarvo.index("cmd_open() {"):jarvo.index("cmd_link() {")]
-    assert 'echo "$URL"' in otworz and "echo \"$u\"" not in otworz

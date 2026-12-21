@@ -313,6 +313,7 @@ expandvars
 expect_download
 expect_page
 export_gltf
+export_step
 export_stl
 expose_function
 extend
