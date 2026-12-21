@@ -777,7 +777,7 @@ pub fn like(q: &str) -> String {
 /// `split()` Pythona (białe znaki Unicode) i sklejenie pojedynczą spacją.
 pub fn zloz_biale(tekst: &str) -> String {
     tekst
-        .split(|c| system::py_isspace(c))
+        .split(system::py_isspace)
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
@@ -807,14 +807,13 @@ pub fn tytul_z_tresci(
     let dlugosc = (maks - 1).max(0) as usize;
     let mut ciecie: String = znaki.iter().take(dlugosc).collect();
     let nastepny = znaki.get((maks - 1).max(0) as usize).copied();
-    if ciecie.contains(' ') && !nastepny.is_some_and(system::py_isspace) {
-        if let Some(idx) = ciecie.rfind(' ') {
-            ciecie.truncate(idx);
-        }
+    if ciecie.contains(' ')
+        && !nastepny.is_some_and(system::py_isspace)
+        && let Some(idx) = ciecie.rfind(' ')
+    {
+        ciecie.truncate(idx);
     }
-    let ciecie = ciecie
-        .trim_end_matches(|c| matches!(c, ' ' | ',' | '.' | ';' | ':' | '-'))
-        .to_owned();
+    let ciecie = ciecie.trim_end_matches([' ', ',', '.', ';', ':', '-']).to_owned();
     format!("{ciecie}…")
 }
 
@@ -939,13 +938,11 @@ impl ZamekR {
     fn zwolnij(&self) {
         let ja = thread::current().id();
         let mut g = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        if g.owner == Some(ja) {
-            if g.glebokosc > 1 {
-                g.glebokosc -= 1;
-            } else {
-                g.owner = None;
-                g.glebokosc = 0;
-            }
+        if g.owner == Some(ja) && g.glebokosc > 1 {
+            g.glebokosc -= 1;
+        } else if g.owner == Some(ja) {
+            g.owner = None;
+            g.glebokosc = 0;
         }
     }
 }
@@ -1185,23 +1182,23 @@ impl<B: Baza> Rozmowy<B> {
     /// Zamyka pulę odczytu, połączenie wersji i połączenie piszące.
     pub fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
         let wolne = {
-            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie).map_err(Into::into)?;
+            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
             std::mem::take(&mut *g)
         };
         for c in wolne {
             c.zamknij()?;
         }
         let pol = {
-            let mut g = zablokuj_mutex(&self.wersja_pol, k.przerwanie).map_err(Into::into)?;
+            let mut g = zablokuj_mutex(&self.wersja_pol, k.przerwanie)?;
             g.take()
         };
         if let Some((_, _, c)) = pol {
             c.zamknij()?;
         }
-        self.blokada.zajmij(k.przerwanie).map_err(Into::into)?;
+        self.blokada.zajmij(k.przerwanie)?;
         let wynik = self.conn.zamknij();
         self.blokada.zwolnij();
-        wynik.map_err(Into::into)
+        wynik
     }
 
     /// Czy bieżący wątek ma otwartą transakcję na połączeniu piszącym.
@@ -1226,7 +1223,7 @@ impl<B: Baza> Rozmowy<B> {
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<TxGuard, O::Blad> {
-        self.blokada.zajmij(k.przerwanie).map_err(Into::into)?;
+        self.blokada.zajmij(k.przerwanie)?;
         if self.w_transakcji() {
             return Ok(TxGuard { glowna: false });
         }
@@ -1309,14 +1306,14 @@ impl<B: Baza> Rozmowy<B> {
         k: &mut Kontekst<'_, O>,
     ) -> Result<OdczytGuard<B>, O::Blad> {
         if thread::current().id() == self.watek || self.w_transakcji() {
-            self.blokada.zajmij(k.przerwanie).map_err(Into::into)?;
+            self.blokada.zajmij(k.przerwanie)?;
             return Ok(OdczytGuard {
                 conn: Some(self.conn.clone()),
                 rodzaj: RodzajOdczytu::Write,
             });
         }
         let z_puli = {
-            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie).map_err(Into::into)?;
+            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
             g.pop()
         };
         let conn = match z_puli {
@@ -1345,7 +1342,7 @@ impl<B: Baza> Rozmowy<B> {
             RodzajOdczytu::Pool => {
                 let mut oddaj = ok && !conn.w_transakcji().unwrap_or(true);
                 if oddaj {
-                    let mut g = zablokuj_mutex(&self.wolne, k.przerwanie).map_err(Into::into)?;
+                    let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
                     if g.len() < PULA_ODCZYTU {
                         g.push(conn.clone());
                     } else {
@@ -1392,7 +1389,7 @@ impl<B: Baza> Rozmowy<B> {
         let Some(ident) = identyfikator(&self.sciezka) else {
             return Ok(None);
         };
-        let mut g = zablokuj_mutex(&self.wersja_pol, k.przerwanie).map_err(Into::into)?;
+        let mut g = zablokuj_mutex(&self.wersja_pol, k.przerwanie)?;
         let trzeba = match g.as_ref() {
             Some((id, _, _)) => *id != ident,
             None => true,
@@ -1449,7 +1446,7 @@ impl<B: Baza> Rozmowy<B> {
 
     /// `migruj()`: numerowane migracje z kopią sprzed zmiany.
     pub fn migruj<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<i64, O::Blad> {
-        self.blokada.zajmij(k.przerwanie).map_err(Into::into)?;
+        self.blokada.zajmij(k.przerwanie)?;
         let wynik = (|| -> Result<i64, O::Blad> {
             let stara_w = self.conn.zapytanie("PRAGMA user_version", &[])?;
             let stara = stara_w.pierwsza().and_then(wartosc_i64).unwrap_or(0);
@@ -1479,10 +1476,8 @@ impl<B: Baza> Rozmowy<B> {
                 );
                 if let Err(e) = self.conn.skrypt(&skrypt) {
                     let w_trans = self.conn.w_transakcji().unwrap_or(false);
-                    if w_trans {
-                        if let Err(e2) = self.conn.wykonaj("ROLLBACK", &[]) {
-                            return Err(e2);
-                        }
+                    if w_trans && let Err(e2) = self.conn.wykonaj("ROLLBACK", &[]) {
+                        return Err(e2);
                     }
                     return Err(e);
                 }
@@ -1723,23 +1718,26 @@ impl<B: Baza> Rozmowy<B> {
         }
         let z_przypietymi = filtr == "rozmowy";
         if let Some((ts, id_, strefa)) = przed {
-            if z_przypietymi {
-                warunki.push(
+            let (sql, parametry): (&str, Vec<Wartosc>) = if z_przypietymi {
+                (
                     "(w.przypiety < ? OR (w.przypiety = ? AND (w.aktywnosc_at < ? OR \
-                     (w.aktywnosc_at = ? AND w.id < ?))))"
-                        .to_owned(),
-                );
-                arg.push(Wartosc::Int(strefa));
-                arg.push(Wartosc::Int(strefa));
-                arg.push(Wartosc::Real(ts));
-                arg.push(Wartosc::Real(ts));
-                arg.push(Wartosc::Text(id_));
+                     (w.aktywnosc_at = ? AND w.id < ?))))",
+                    vec![
+                        Wartosc::Int(strefa),
+                        Wartosc::Int(strefa),
+                        Wartosc::Real(ts),
+                        Wartosc::Real(ts),
+                        Wartosc::Text(id_),
+                    ],
+                )
             } else {
-                warunki.push("(w.aktywnosc_at < ? OR (w.aktywnosc_at = ? AND w.id < ?))".to_owned());
-                arg.push(Wartosc::Real(ts));
-                arg.push(Wartosc::Real(ts));
-                arg.push(Wartosc::Text(id_));
-            }
+                (
+                    "(w.aktywnosc_at < ? OR (w.aktywnosc_at = ? AND w.id < ?))",
+                    vec![Wartosc::Real(ts), Wartosc::Real(ts), Wartosc::Text(id_)],
+                )
+            };
+            warunki.push(sql.to_owned());
+            arg.extend(parametry);
         }
         let porzadek = format!(
             "{}w.aktywnosc_at DESC, w.id DESC",
@@ -2340,21 +2338,23 @@ impl<B: Baza> Rozmowy<B> {
                 "SELECT watek_id FROM sesje WHERE agent = ? AND sesja_id = ?",
                 &[Wartosc::Text(agent_own.clone()), Wartosc::Text(sesja_own.clone())],
             )?;
-            if let Some(obcy_watek) = pierwsza_tekst(&obca) {
-                if obcy_watek != wid_own {
+            match pierwsza_tekst(&obca) {
+                Some(obcy_watek) if obcy_watek != wid_own => {
                     return Err(Blad::komunikat(
                         Rodzaj::ZlaWartosc,
                         format!("sesja {agent_own}/{sesja_own} należy już do innego wątku"),
                     )
                     .into());
                 }
-            } else if !obca.wiersze.is_empty() {
-                // Wiersz istnieje z watek_id = NULL (nagrobek po usuniętym wątku).
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("sesja {agent_own}/{sesja_own} należy już do innego wątku"),
-                )
-                .into());
+                None if !obca.wiersze.is_empty() => {
+                    // Wiersz istnieje z watek_id = NULL (nagrobek po usuniętym wątku).
+                    return Err(Blad::komunikat(
+                        Rodzaj::ZlaWartosc,
+                        format!("sesja {agent_own}/{sesja_own} należy już do innego wątku"),
+                    )
+                    .into());
+                }
+                _ => {}
             }
             self.conn.wykonaj(
                 "INSERT OR IGNORE INTO czlonkowie (watek_id, agent, rola, dodany_at) VALUES (?, ?, ?, ?)",
@@ -2788,12 +2788,10 @@ impl<B: Baza> Rozmowy<B> {
         lim: i64,
         wersja: &WersjaDanych,
     ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
-        let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie).map_err(Into::into)?;
+        let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
         let klucz = (wid.to_owned(), lim);
-        for (k_, p) in g.iter() {
-            if *k_ == klucz && p.wersja == *wersja {
-                return Ok(Some(p.lista.clone()));
-            }
+        if let Some((_, p)) = g.iter().find(|(k_, p)| *k_ == klucz && p.wersja == *wersja) {
+            return Ok(Some(p.lista.clone()));
         }
         Ok(None)
     }
@@ -2809,7 +2807,7 @@ impl<B: Baza> Rozmowy<B> {
     ) -> Result<Vec<Map<String, Value>>, O::Blad> {
         let klucz = (wid.to_owned(), lim);
         let jest = if wersja.is_some() {
-            let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie).map_err(Into::into)?;
+            let g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
             g.iter().find(|(k_, _)| *k_ == klucz).map(|(_, p)| p.clone())
         } else {
             None
@@ -2843,7 +2841,7 @@ impl<B: Baza> Rozmowy<B> {
         };
         let zwrot = nowa.lista.clone();
         {
-            let mut g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie).map_err(Into::into)?;
+            let mut g = zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?;
             g.retain(|(k_, _)| *k_ != klucz);
             g.push((klucz, nowa));
             while g.len() > 8 {
@@ -3221,11 +3219,9 @@ impl<B: Baza> Rozmowy<B> {
         wid: &str,
         wersja: &WersjaDanych,
     ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
-        let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie).map_err(Into::into)?;
-        for (k_, p) in g.iter() {
-            if k_.as_str() == wid && p.wersja == *wersja {
-                return Ok(Some(p.lista.clone()));
-            }
+        let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
+        if let Some((_, p)) = g.iter().find(|(k_, p)| k_.as_str() == wid && p.wersja == *wersja) {
+            return Ok(Some(p.lista.clone()));
         }
         Ok(None)
     }
@@ -3255,7 +3251,7 @@ impl<B: Baza> Rozmowy<B> {
         wersja: Option<&WersjaDanych>,
     ) -> Result<Vec<Map<String, Value>>, O::Blad> {
         let jest = if wersja.is_some() {
-            let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie).map_err(Into::into)?;
+            let g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
             g.iter().find(|(k_, _)| k_.as_str() == wid).map(|(_, p)| p.clone())
         } else {
             None
@@ -3298,7 +3294,7 @@ impl<B: Baza> Rozmowy<B> {
         };
         let zwrot = nowa.lista.clone();
         {
-            let mut g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie).map_err(Into::into)?;
+            let mut g = zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?;
             g.retain(|(k_, _)| k_.as_str() != wid);
             g.push((wid.to_owned(), nowa));
             while g.len() > 8 {
@@ -3795,10 +3791,7 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
     let agenci = mapa.get("agents").unwrap_or(&pusta);
     let lista: Vec<&Value> = match agenci {
         Value::Array(a) => a.iter().collect(),
-        Value::Object(m) => {
-            let _ = m;
-            Vec::new()
-        }
+        Value::Object(_) => Vec::new(),
         Value::String(_) => Vec::new(),
         inne => {
             return Err(Blad::komunikat(
@@ -4516,7 +4509,7 @@ mod testy {
         let dir = katalog("rozmowcy");
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
-        let lista = vec![
+        let lista = [
             json!({"klucz": "s:op", "zrodlo": "sesje", "zaplecze": "omp", "wpis": "op", "nazwa": "Operator", "kolejnosc": 0}),
             json!({"klucz": "f:jarvo", "zrodlo": "flota", "zaplecze": "hermes", "profil": "jarvo", "nazwa": "Jarvo", "kolejnosc": 1, "czat": "-1001", "watek_tg": "1"}),
             json!({"klucz": "f:jarvo-jarodev", "zrodlo": "flota", "zaplecze": "hermes", "profil": "jarvo-jarodev", "nazwa": "Jarodev", "kolejnosc": 11}),
