@@ -13,6 +13,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
+from statistics import median
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -23,6 +25,7 @@ import httpx
 import grupy
 import zdarzenia
 import wejscie
+import zasoby
 
 P = '/api/plugins/jarvo-hq'
 
@@ -113,11 +116,16 @@ def serwer(program, env, katalog):
             def nagraj(r):
                 if r.headers.get('content-type', '').startswith('text/event-stream'):
                     return
-                r.read()
-                wyniki.append((r.request, odpowiedz(r)))
+                if 'content-encoding' in r.headers:
+                    wyniki.append((r.request, (r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw),
+                                                b''.join(r.iter_raw()))))
+                else:
+                    r.read()
+                    wyniki.append((r.request, odpowiedz(r)))
             with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
                               headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
                               event_hooks={'response': [nagraj]}) as klient:
+                klient.pid_serwera = proces.pid
                 yield klient, wyniki
         finally:
             out, err = proces.communicate(timeout=10)
@@ -126,18 +134,34 @@ def serwer(program, env, katalog):
                 print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
 
 
+def pomiar(klient, proces, nazwa):
+    # To samo połączenie co w porównaniu. Odpowiedzi pomiaru także podlegają kontroli.
+    for url in ('/karty', '/raporty', '/flota/os?dzien=2026-11-28', '/rozmowy',
+                '/rozmowy/w_' + '0' * 20 + '1/os', '/aplikacje', '/host', '/mozg/zrodla'):
+        czasy = []
+        for _ in range(11):
+            start = time.perf_counter_ns()
+            r = klient.get(P + url)
+            czasy.append(time.perf_counter_ns() - start)
+            r.raise_for_status()
+        stat = Path(f'/proc/{proces}/status').read_text()
+        rss = next(line.split()[1] for line in stat.splitlines() if line.startswith('VmRSS:'))
+        print(f'{nazwa} {url}: mediana {median(czasy)/1e6:.3f} ms, RSS {rss} KiB')
+
+
 def proba(archiwum, panel, zegar, katalog):
     home = katalog / 'dane'
     instalacja(home)
     grupy.przygotuj(archiwum, home)
-    shutil.copytree(home, katalog / 'drugi')
+    zasoby.przygotuj(archiwum, home)
+    shutil.copytree(home, katalog / 'drugi', symlinks=True)
     with socket.socket() as gniazdo:
         gniazdo.bind(('127.0.0.1', 0))
         port = gniazdo.getsockname()[1]
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
-               PYTHONPATH=os.environ.get('PYTHONPATH', ''))
+               PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable)
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -156,6 +180,8 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.raporty(klient, P)
             grupy.os_floty(klient, P, home)
             grupy.rozmowy(klient, P)
+            zasoby.seria(klient, P, home)
+            pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:
             wzor = wyniki
             dysk = pliki(home)

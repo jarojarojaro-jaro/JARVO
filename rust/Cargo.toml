@@ -19,6 +19,7 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 bzip2 = "0.6"
 flate2 = "1"
+futures-util = "0.3"
 jarvo-rdzen = { path = "jarvo-rdzen" }
 libc = "0.2.192"
 liblzma = "0.4"
@@ -29,6 +30,7 @@ pyo3-build-config = "0.30.1"
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
 # preserve_order: kolejność kluczy jak w dict z json.loads (instalator idzie po narzędziach w kolejności manifestu);
 # float_roundtrip: liczby zmiennoprzecinkowe odczytane dokładnie jak w Pythonie
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }

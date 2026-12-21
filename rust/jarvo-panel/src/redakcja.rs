@@ -24,9 +24,7 @@ pub(crate) fn utajnij(tekst: &str) -> String {
         Ok(t) => t,
         Err(_) => return REDACTION_UNAVAILABLE.to_owned(),
     };
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        utajnij_wzorce_ochrony(&po_hermesie)
-    })) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| utajnij_wzorce_ochrony(&po_hermesie))) {
         Ok(t) => t,
         Err(_) => REDACTION_UNAVAILABLE.to_owned(),
     }
@@ -37,61 +35,64 @@ pub(crate) fn poufny_krok(tekst: &str) -> bool {
     if tekst.is_empty() {
         return false;
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poufny_krok_wewn(tekst)))
-        .unwrap_or(true)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poufny_krok_wewn(tekst))).unwrap_or(true)
 }
 
 /// `ochrona.utajnij_krok`: `utajnij` i wzorce nagłówków, przypisań oraz hasła w adresie.
 pub(crate) fn utajnij_krok(tekst: &str) -> String {
-    let wynik = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut t = utajnij(tekst);
-        t = bearer_re().replace_all(&t, |caps: &Captures| {
-            format!(
-                "{}{}{UKRYTE}",
-                caps.get(1).map(|m| m.as_str()).unwrap_or(""),
-                caps.get(2).map(|m| m.as_str()).unwrap_or("")
-            )
-        }).into_owned();
-        t = przypisanie_re().replace_all(&t, |caps: &Captures| {
-            let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-            let prefiks = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-            let wartosc = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-            if wartosc.chars().any(|c| c.is_ascii_alphabetic()) {
-                format!("{prefiks}{UKRYTE}")
-            } else {
-                calosc.to_owned()
-            }
-        }).into_owned();
-        t = haslo_w_adresie_re().replace_all(&t, |caps: &Captures| {
-            format!(
-                "{}{UKRYTE}{}",
-                caps.get(1).map(|m| m.as_str()).unwrap_or(""),
-                caps.get(2).map(|m| m.as_str()).unwrap_or("")
-            )
-        }).into_owned();
+        t = bearer_re()
+            .replace_all(&t, |caps: &Captures| {
+                format!(
+                    "{}{}{UKRYTE}",
+                    caps.get(1).map(|m| m.as_str()).unwrap_or(""),
+                    caps.get(2).map(|m| m.as_str()).unwrap_or("")
+                )
+            })
+            .into_owned();
+        t = przypisanie_re()
+            .replace_all(&t, |caps: &Captures| {
+                let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+                let prefiks = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+                let wartosc = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+                if wartosc.chars().any(|c| c.is_ascii_alphabetic()) {
+                    format!("{prefiks}{UKRYTE}")
+                } else {
+                    calosc.to_owned()
+                }
+            })
+            .into_owned();
+        t = haslo_w_adresie_re()
+            .replace_all(&t, |caps: &Captures| {
+                format!(
+                    "{}{UKRYTE}{}",
+                    caps.get(1).map(|m| m.as_str()).unwrap_or(""),
+                    caps.get(2).map(|m| m.as_str()).unwrap_or("")
+                )
+            })
+            .into_owned();
         t
     }))
-    .unwrap_or_else(|_| REDACTION_UNAVAILABLE.to_owned());
-    wynik
+    .unwrap_or_else(|_| REDACTION_UNAVAILABLE.to_owned())
 }
 
 fn utajnij_wzorce_ochrony(tekst: &str) -> String {
-    let mut wynik = sekrety_re().replace_all(tekst, |caps: &Captures| {
-        let m = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-        if m.ends_with('\n') {
-            format!("{UKRYTE}\n")
-        } else {
-            UKRYTE.to_owned()
-        }
-    }).into_owned();
+    let mut wynik = sekrety_re()
+        .replace_all(tekst, |caps: &Captures| {
+            let m = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+            if m.ends_with('\n') {
+                format!("{UKRYTE}\n")
+            } else {
+                UKRYTE.to_owned()
+            }
+        })
+        .into_owned();
     for numer in karta_matches(&wynik) {
         let cyfry: String = numer.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
         let dlugosc = cyfry.chars().count();
         let unikalne: HashSet<char> = cyfry.chars().collect();
-        if (13..=19).contains(&dlugosc)
-            && unikalne.len() > 1
-            && infra_zasady::luhn(&cyfry).unwrap_or(false)
-        {
+        if (13..=19).contains(&dlugosc) && unikalne.len() > 1 && infra_zasady::luhn(&cyfry).unwrap_or(false) {
             wynik = wynik.replace(&numer, UKRYTE);
         }
     }
@@ -109,9 +110,8 @@ fn sekrety_re() -> &'static Regex {
 }
 
 fn bearer_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzorzec bearer")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzorzec bearer"));
     &RE
 }
 
@@ -175,9 +175,8 @@ fn ssh_po_re() -> &'static Regex {
 }
 
 fn ssh_wykluczenie_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(?:config\b|[\w.-]+\.pub\b)").expect("wzorzec wykluczenia .ssh")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:config\b|[\w.-]+\.pub\b)").expect("wzorzec wykluczenia .ssh"));
     &RE
 }
 
@@ -309,14 +308,14 @@ where
     let mut cursor = 0usize;
     let mut pos = 0usize;
     while pos < text.len() {
-        if let Some((match_end, replacement)) = try_at(text, pos) {
-            if match_end > pos {
-                out.push_str(&text[cursor..pos]);
-                out.push_str(&replacement);
-                cursor = match_end;
-                pos = match_end;
-                continue;
-            }
+        if let Some((match_end, replacement)) = try_at(text, pos)
+            && match_end > pos
+        {
+            out.push_str(&text[cursor..pos]);
+            out.push_str(&replacement);
+            cursor = match_end;
+            pos = match_end;
+            continue;
         }
         pos = next_char_boundary(text, pos);
     }
@@ -325,8 +324,7 @@ where
 }
 
 fn starts_with_ignore_ascii_case(s: &str, wzor: &str) -> bool {
-    s.len() >= wzor.len()
-        && s.as_bytes()[..wzor.len()].eq_ignore_ascii_case(wzor.as_bytes())
+    s.len() >= wzor.len() && s.as_bytes()[..wzor.len()].eq_ignore_ascii_case(wzor.as_bytes())
 }
 
 fn find_ignore_ascii_case(s: &str, wzor: &str) -> Option<usize> {
@@ -371,9 +369,8 @@ fn trim_py_space(s: &str) -> &str {
 // --------------------------------------------------------------------------- wzorce wspólne
 
 fn env_lookup_value_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(?:os\.(?:getenv|environ)|process\.env|\$ENV\{)").expect("env lookup")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:os\.(?:getenv|environ)|process\.env|\$ENV\{)").expect("env lookup"));
     &RE
 }
 
@@ -386,9 +383,8 @@ fn shell_var_ref_pattern() -> &'static str {
 }
 
 fn shell_var_ref_full_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(r"\A(?:{})\z", shell_var_ref_pattern())).expect("shell var ref")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"\A(?:{})\z", shell_var_ref_pattern())).expect("shell var ref"));
     &RE
 }
 
@@ -414,16 +410,12 @@ fn is_userinfo_placeholder(password: &str) -> bool {
 }
 
 fn password_key_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)passwd|password|pass|pw").expect("password key")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)passwd|password|pass|pw").expect("password key"));
     &RE
 }
 
 fn password_word_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)passwd|password").expect("password word")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)passwd|password").expect("password word"));
     &RE
 }
 
@@ -448,9 +440,8 @@ fn strong_key_keyword_re() -> &'static Regex {
 }
 
 fn glued_credential_env_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\A(?:PGPASSWORD|MYSQL_PWD|SSHPASS)\z").expect("glued credential")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\A(?:PGPASSWORD|MYSQL_PWD|SSHPASS)\z").expect("glued credential"));
     &RE
 }
 
@@ -459,9 +450,8 @@ fn yaml_cfg_names() -> &'static str {
 }
 
 fn yaml_cfg_word_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!("(?i){}", yaml_cfg_names())).expect("yaml cfg word")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("(?i){}", yaml_cfg_names())).expect("yaml cfg word"));
     &RE
 }
 
@@ -470,9 +460,8 @@ fn secret_cfg_names() -> &'static str {
 }
 
 fn cfg_secret_word_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!("(?i){}", secret_cfg_names())).expect("cfg secret word")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("(?i){}", secret_cfg_names())).expect("cfg secret word"));
     &RE
 }
 
@@ -569,9 +558,7 @@ fn is_glued_credential_env(key: &str) -> bool {
 }
 
 fn key_has_secret_keyword(key: &str) -> bool {
-    has_word_bounded_keyword(key, key_keyword_re())
-        || has_password_keyword(key)
-        || is_glued_credential_env(key)
+    has_word_bounded_keyword(key, key_keyword_re()) || has_password_keyword(key) || is_glued_credential_env(key)
 }
 
 fn looks_like_opaque_credential(value: &str) -> bool {
@@ -582,7 +569,11 @@ fn looks_like_opaque_credential(value: &str) -> bool {
     if len >= 16 && value.chars().all(|c| c.is_ascii_hexdigit()) {
         return true;
     }
-    if len >= 20 && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '+' | '=' | '-')) {
+    if len >= 20
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '+' | '=' | '-'))
+    {
         return true;
     }
     if len < 12 {
@@ -605,10 +596,11 @@ fn key_name_words(key: &str) -> Vec<String> {
     let mut spaced = String::new();
     let mut prev: Option<char> = None;
     for c in key.chars() {
-        if let Some(p) = prev {
-            if (p.is_ascii_lowercase() || p.is_ascii_digit()) && c.is_ascii_uppercase() {
-                spaced.push('_');
-            }
+        if let Some(p) = prev
+            && (p.is_ascii_lowercase() || p.is_ascii_digit())
+            && c.is_ascii_uppercase()
+        {
+            spaced.push('_');
         }
         spaced.push(c);
         prev = Some(c);
@@ -634,17 +626,47 @@ fn is_qualified_key_name(key: &str) -> bool {
 }
 
 const PYTHON_REPR_SECRET_KEYS: &[&str] = &[
-    "access_token", "refresh_token", "id_token", "auth_token", "token", "api_key", "apikey",
-    "client_secret", "secret", "password", "passwd", "private_key", "credential", "credentials",
-    "authorization", "bearer", "secret_value", "raw_secret", "secret_input", "key_material",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "auth_token",
+    "token",
+    "api_key",
+    "apikey",
+    "client_secret",
+    "secret",
+    "password",
+    "passwd",
+    "private_key",
+    "credential",
+    "credentials",
+    "authorization",
+    "bearer",
+    "secret_value",
+    "raw_secret",
+    "secret_input",
+    "key_material",
 ];
 
 const PYTHON_REPR_ENV_SUFFIXES: &[&str] = &[
-    "_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PASSWD", "_CREDENTIAL", "_CREDENTIALS",
+    "_API_KEY",
+    "_TOKEN",
+    "_SECRET",
+    "_PASSWORD",
+    "_PASSWD",
+    "_CREDENTIAL",
+    "_CREDENTIALS",
 ];
 
 const PYTHON_REPR_CREDENTIAL_SUFFIXES: &[&str] = &[
-    "apikey", "api_key", "token", "secret", "password", "passwd", "credential", "credentials",
+    "apikey",
+    "api_key",
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "credential",
+    "credentials",
 ];
 
 fn is_python_repr_secret_key(key: &str) -> bool {
@@ -667,11 +689,11 @@ fn strip_json_value_suffix(key: &str) -> String {
         if key.ends_with(suf) {
             let base_len = key.len() - suf.len();
             let base = &key[..base_len];
-            if let Some(last) = base.chars().next_back() {
-                if matches!(last, '_' | '.' | '-') {
-                    let cut = base_len - last.len_utf8();
-                    return key[..cut].to_owned();
-                }
+            if let Some(last) = base.chars().next_back()
+                && matches!(last, '_' | '.' | '-')
+            {
+                let cut = base_len - last.len_utf8();
+                return key[..cut].to_owned();
             }
             return base.to_owned();
         }
@@ -684,15 +706,13 @@ fn json_key_names() -> &'static str {
 }
 
 fn json_key_names_full_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(r"(?i)\A(?:{})\z", json_key_names())).expect("json key names full")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!(r"(?i)\A(?:{})\z", json_key_names())).expect("json key names full"));
     &RE
 }
 
 fn is_numeric_secret_key(key: &str) -> bool {
-    json_key_names_full_re().is_match(key)
-        || is_python_repr_secret_key(&strip_json_value_suffix(key))
+    json_key_names_full_re().is_match(key) || is_python_repr_secret_key(&strip_json_value_suffix(key))
 }
 
 fn should_redact_assignment(key: &str, value: &str, check_keyword: bool) -> bool {
@@ -777,9 +797,11 @@ fn hermes_redact_sensitive_text_force(tekst: &str) -> String {
         text = redact_kv_connection_strings(&text, false);
     }
     if text.contains("eyJ") {
-        text = jwt_re().replace_all(&text, |caps: &Captures| {
-            mask_token(caps.get(0).map(|m| m.as_str()).unwrap_or(""))
-        }).into_owned();
+        text = jwt_re()
+            .replace_all(&text, |caps: &Captures| {
+                mask_token(caps.get(0).map(|m| m.as_str()).unwrap_or(""))
+            })
+            .into_owned();
     }
     if text.contains("hermes-session=") || text.contains("/webapp/launch#") {
         text = redact_webapp_links(&text);
@@ -839,8 +861,7 @@ fn mask_secret(value: &str, head: usize, tail: usize, floor: usize) -> String {
 
 fn private_key_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"-----BEGIN[A-Z ]*PRIVATE KEY-----[\s\S]*?-----END[A-Z ]*PRIVATE KEY-----")
-            .expect("private key")
+        Regex::new(r"-----BEGIN[A-Z ]*PRIVATE KEY-----[\s\S]*?-----END[A-Z ]*PRIVATE KEY-----").expect("private key")
     });
     &RE
 }
@@ -854,23 +875,18 @@ fn pgp_private_key_re() -> &'static Regex {
 }
 
 fn b64_pem_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"LS0tLS1CRUdJTi[A-Za-z0-9+/=]{60,}").expect("b64 pem")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"LS0tLS1CRUdJTi[A-Za-z0-9+/=]{60,}").expect("b64 pem"));
     &RE
 }
 
 fn age_secret_key_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"AGE-SECRET-KEY-1[0-9A-Z]{20,}").expect("age key")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"AGE-SECRET-KEY-1[0-9A-Z]{20,}").expect("age key"));
     &RE
 }
 
 fn private_key_armor_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"-----(BEGIN|END)[A-Z ]*PRIVATE KEY-----").expect("private key armor")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"-----(BEGIN|END)[A-Z ]*PRIVATE KEY-----").expect("private key armor"));
     &RE
 }
 
@@ -883,14 +899,16 @@ fn redact_private_key_blocks(text: &str) -> String {
         text = redact_partial_private_keys(&text);
     }
     if text.contains("LS0tLS1CRUdJTi") {
-        text = b64_pem_re().replace_all(&text, |caps: &Captures| {
-            let m = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-            if is_b64_pem_key(m) {
-                REDACTED_KEY.to_owned()
-            } else {
-                m.to_owned()
-            }
-        }).into_owned();
+        text = b64_pem_re()
+            .replace_all(&text, |caps: &Captures| {
+                let m = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+                if is_b64_pem_key(m) {
+                    REDACTED_KEY.to_owned()
+                } else {
+                    m.to_owned()
+                }
+            })
+            .into_owned();
     }
     if text.contains("END PGP PRIVATE KEY BLOCK") {
         text = pgp_private_key_re().replace_all(&text, REDACTED_KEY).into_owned();
@@ -909,7 +927,10 @@ fn pem_body_fullmatch(line: &str) -> bool {
     if core.len() < 16 {
         return false;
     }
-    if !core.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')) {
+    if !core
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+    {
         return false;
     }
     !core.chars().all(|c| c.is_ascii_hexdigit())
@@ -945,9 +966,9 @@ fn redact_partial_private_keys(text: &str) -> String {
     for i in 0..lines.len() {
         let armor = {
             let line = lines[i].clone();
-            private_key_armor_re().captures(&line).map(|caps| {
-                caps.get(1).map(|m| m.as_str().to_owned()).unwrap_or_default()
-            })
+            private_key_armor_re()
+                .captures(&line)
+                .map(|caps| caps.get(1).map(|m| m.as_str().to_owned()).unwrap_or_default())
         };
         let Some(rodzaj) = armor else { continue };
         let step: i64 = if rodzaj == "BEGIN" { 1 } else { -1 };
@@ -1001,7 +1022,6 @@ fn redact_partial_private_keys(text: &str) -> String {
     out
 }
 
-
 fn b64_decode_bytes(s: &str, url_safe: bool) -> Option<Vec<u8>> {
     // base64.b64decode(s, validate=False) for an input already padded to a
     // multiple of four: data characters are decoded in order, '=' is ignored
@@ -1041,10 +1061,7 @@ fn b64_decode_bytes(s: &str, url_safe: bool) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i + 4 <= n {
-        let x = (vals[i] as u32) << 18
-            | (vals[i + 1] as u32) << 12
-            | (vals[i + 2] as u32) << 6
-            | vals[i + 3] as u32;
+        let x = (vals[i] as u32) << 18 | (vals[i + 1] as u32) << 12 | (vals[i + 2] as u32) << 6 | vals[i + 3] as u32;
         out.push(((x >> 16) & 0xff) as u8);
         out.push(((x >> 8) & 0xff) as u8);
         out.push((x & 0xff) as u8);
@@ -1096,10 +1113,10 @@ fn redact_putty_private_lines(text: &str) -> String {
         if !s[start..].starts_with("Private-Lines:") {
             return None;
         }
-        if let Some(prev) = prev_char(s, start) {
-            if py_is_word(prev) || prev == '-' {
-                return None;
-            }
+        if let Some(prev) = prev_char(s, start)
+            && (py_is_word(prev) || prev == '-')
+        {
+            return None;
         }
         let mut pos = start + "Private-Lines:".len();
         while pos < s.len() {
@@ -1413,7 +1430,7 @@ fn prefix_matcher_sub() -> &'static PrefixMatcher {
         }
         for c in firsts {
             for (idx, p) in PREFIX_PATTERNS.iter().enumerate() {
-                if p.chars().next() == Some(c) {
+                if p.starts_with(c) {
                     order.push(idx);
                 }
             }
@@ -1443,7 +1460,7 @@ fn prefix_substrings() -> &'static Vec<&'static str> {
         PREFIX_PATTERNS
             .iter()
             .map(|p| {
-                let p: &'static str = *p;
+                let p: &'static str = p;
                 let mut koniec = p.len();
                 for (i, c) in p.char_indices() {
                     if meta.contains(c) {
@@ -1502,10 +1519,8 @@ fn find_sg_next(info: &StrChars<'_>, from_char: usize, variant: PrefixVariant) -
             } else {
                 !left_forbidden(info.chars[start - 1], variant)
             };
-            if lewa_ok {
-                if let Some(end) = parse_sg_at(info, start) {
-                    return Some(PrefixMatch { start, end });
-                }
+            if lewa_ok && let Some(end) = parse_sg_at(info, start) {
+                return Some(PrefixMatch { start, end });
             }
         }
         start += 1;
@@ -1561,11 +1576,7 @@ fn parse_sg_at(info: &StrChars<'_>, start: usize) -> Option<usize> {
     Some(p)
 }
 
-fn find_prefix_next(
-    info: &StrChars<'_>,
-    from_char: usize,
-    variant: PrefixVariant,
-) -> Option<PrefixMatch> {
+fn find_prefix_next(info: &StrChars<'_>, from_char: usize, variant: PrefixVariant) -> Option<PrefixMatch> {
     let matcher = match variant {
         PrefixVariant::Prefix => prefix_matcher_prefix(),
         PrefixVariant::Sub => prefix_matcher_sub(),
@@ -1594,7 +1605,10 @@ fn find_prefix_next(
             !left_forbidden(info.chars[start_char - 1], variant)
         };
         if lewa_ok {
-            non_sg = Some(PrefixMatch { start: start_char, end: end_char });
+            non_sg = Some(PrefixMatch {
+                start: start_char,
+                end: end_char,
+            });
             break;
         }
         search = start_char + 1;
@@ -1670,7 +1684,10 @@ fn iter_with_swallowed(info: &StrChars<'_>, variant: PrefixVariant) -> Vec<Prefi
     let mut wynik = Vec::new();
     let mut outer_pos = 0usize;
     while let Some(m) = find_prefix_next(info, outer_pos, variant) {
-        wynik.push(PrefixMatch { start: m.start, end: m.end });
+        wynik.push(PrefixMatch {
+            start: m.start,
+            end: m.end,
+        });
         let mut inner_pos = m.start + 1;
         loop {
             match find_prefix_next(info, inner_pos, variant) {
@@ -1697,7 +1714,7 @@ fn control_char(c: char) -> bool {
             | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202f}'
             | '\u{2060}'
-            | '\ufeff'
+            | '\u{feff}'
     )
 }
 
@@ -1725,15 +1742,15 @@ fn mask_control_split_tokens(text: &str) -> String {
         let c = orig.chars[i];
         if c == '\x1b' || c == '\u{9b}' {
             let rest = &text[orig.starts[i]..];
-            if let Some(m) = csi_seq_re().find(rest) {
-                if m.start() == 0 {
-                    let dl = m.as_str().chars().count();
-                    for k in i..(i + dl).min(orig.chars.len()) {
-                        noise[k] = true;
-                    }
-                    i += dl;
-                    continue;
+            if let Some(m) = csi_seq_re().find(rest)
+                && m.start() == 0
+            {
+                let dl = m.as_str().chars().count();
+                for k in i..(i + dl).min(orig.chars.len()) {
+                    noise[k] = true;
                 }
+                i += dl;
+                continue;
             }
         }
         if control_char(c) {
@@ -1755,7 +1772,14 @@ fn mask_control_split_tokens(text: &str) -> String {
     // kandydaci z prefix_re
     for m in iter_with_swallowed(&shadow_info, PrefixVariant::Prefix) {
         candidate_spans(
-            &orig, &shadow_info, &noise, &orig_idx, m, PrefixVariant::Prefix, None, &mut spans,
+            &orig,
+            &shadow_info,
+            &noise,
+            &orig_idx,
+            m,
+            PrefixVariant::Prefix,
+            None,
+            &mut spans,
         );
     }
     // kandydaci z sub_re ze skip
@@ -1858,9 +1882,7 @@ fn candidate_spans(
 fn all_token_body_chars(span: &str, noise: &[bool], start: usize) -> bool {
     let stripped = span.trim_end_matches('=');
     for (k, c) in stripped.chars().enumerate() {
-        if !noise[start + k]
-            && !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '/'))
-        {
+        if !noise[start + k] && !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '/')) {
             return false;
         }
     }
@@ -1871,12 +1893,12 @@ fn union_spans(mut spans: Vec<(usize, usize, bool)>) -> Vec<(usize, usize, bool)
     spans.sort_by_key(|&(s, e, f)| (s, e, f));
     let mut merged: Vec<(usize, usize, bool)> = Vec::new();
     for (start, end, flag) in spans {
-        if let Some(last) = merged.last_mut() {
-            if start < last.1 {
-                last.1 = last.1.max(end);
-                last.2 = last.2 && flag;
-                continue;
-            }
+        if let Some(last) = merged.last_mut()
+            && start < last.1
+        {
+            last.1 = last.1.max(end);
+            last.2 = last.2 && flag;
+            continue;
         }
         merged.push((start, end, flag));
     }
@@ -1908,9 +1930,7 @@ fn mask_prefix_matches(text: &str) -> String {
 // --------------------------------------------------------------------------- Zhipu i Discord
 
 fn zhipu_core_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"([0-9a-f]{32}\.[A-Za-z0-9]{16,})").expect("zhipu")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([0-9a-f]{32}\.[A-Za-z0-9]{16,})").expect("zhipu"));
     &RE
 }
 
@@ -1919,20 +1939,22 @@ fn redact_zhipu(text: &str) -> String {
     let mut cursor = 0usize;
     let mut search = 0usize;
     while search < text.len() {
-        let Some(m) = zhipu_core_re().find(&text[search..]) else { break };
+        let Some(m) = zhipu_core_re().find(&text[search..]) else {
+            break;
+        };
         let start = search + m.start();
         let end = search + m.end();
-        if let Some(prev) = prev_char(text, start) {
-            if prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-') {
-                search = next_char_boundary(text, start);
-                continue;
-            }
+        if let Some(prev) = prev_char(text, start)
+            && (prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-'))
+        {
+            search = next_char_boundary(text, start);
+            continue;
         }
-        if let Some(next) = text[end..].chars().next() {
-            if next.is_ascii_alphanumeric() || matches!(next, '_' | '.' | '-') {
-                search = next_char_boundary(text, start);
-                continue;
-            }
+        if let Some(next) = text[end..].chars().next()
+            && (next.is_ascii_alphanumeric() || matches!(next, '_' | '.' | '-'))
+        {
+            search = next_char_boundary(text, start);
+            continue;
         }
         out.push_str(&text[cursor..start]);
         out.push_str(&mask_token(&text[start..end]));
@@ -1945,8 +1967,10 @@ fn redact_zhipu(text: &str) -> String {
 
 fn escape_tail_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?:\\[nrtbf]|\\x[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|(?:\x1b|\\x1b|\\033|\\e)\[[0-9;]*m)\z")
-            .expect("escape tail")
+        Regex::new(
+            r"(?:\\[nrtbf]|\\x[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|(?:\x1b|\\x1b|\\033|\\e)\[[0-9;]*m)\z",
+        )
+        .expect("escape tail")
     });
     &RE
 }
@@ -1984,9 +2008,7 @@ fn is_discord_token(token: &str) -> bool {
     let Some(decoded) = b64_decode_bytes(&padded, true) else {
         return false;
     };
-    !decoded.is_empty()
-        && decoded.iter().all(|b| b.is_ascii_digit())
-        && (17..=20).contains(&decoded.len())
+    !decoded.is_empty() && decoded.iter().all(|b| b.is_ascii_digit()) && (17..=20).contains(&decoded.len())
 }
 
 fn redact_discord_tokens(text: &str) -> String {
@@ -2124,8 +2146,7 @@ fn cookie_value_is_credential(value: &str, qualified: bool) -> bool {
         return false;
     }
     let key = if qualified { "session_token" } else { "cookie" };
-    (value.contains('=') && !value.starts_with('$'))
-        || should_redact_assignment(key, value, false)
+    (value.contains('=') && !value.starts_with('$')) || should_redact_assignment(key, value, false)
 }
 
 fn parse_cookie_tail(s: &str, pos: usize) -> usize {
@@ -2155,7 +2176,7 @@ fn parse_cookie_tail(s: &str, pos: usize) -> usize {
                 }
                 q += d.len_utf8();
             }
-            if q < s.len() && s[q..].chars().next().unwrap() == '\'' {
+            if q < s.len() && s[q..].starts_with('\'') {
                 p = q + 1;
                 continue;
             }
@@ -2175,18 +2196,13 @@ fn parse_cookie_tail(s: &str, pos: usize) -> usize {
                 }
                 q += d.len_utf8();
             }
-            if ok && q < s.len() && s[q..].chars().next().unwrap() == '"' {
+            if ok && q < s.len() && s[q..].starts_with('\"') {
                 p = q + 1;
                 continue;
             }
             break;
         }
-        if !py_is_space(c)
-            && !matches!(
-                c,
-                '"' | '\'' | '\\' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | ','
-            )
-        {
+        if !py_is_space(c) && !matches!(c, '"' | '\'' | '\\' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | ',') {
             p += c.len_utf8();
             continue;
         }
@@ -2196,10 +2212,10 @@ fn parse_cookie_tail(s: &str, pos: usize) -> usize {
 }
 
 fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
-    if let Some(prev) = prev_char(s, start) {
-        if py_is_word(prev) || prev == '?' || prev == '&' {
-            return None;
-        }
+    if let Some(prev) = prev_char(s, start)
+        && (py_is_word(prev) || prev == '?' || prev == '&')
+    {
+        return None;
     }
     let mut reachable = vec![start];
     let mut p = start;
@@ -2208,7 +2224,7 @@ fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
         while q < s.len() && s[q..].chars().next().unwrap().is_ascii_alphanumeric() {
             q += 1;
         }
-        if q > p && q < s.len() && s[q..].chars().next().unwrap() == '_' {
+        if q > p && q < s.len() && s[q..].starts_with('_') {
             p = q + 1;
             reachable.push(p);
         } else {
@@ -2227,9 +2243,9 @@ fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
                     break;
                 }
             }
-            if q < s.len() && s[q..].chars().next().unwrap() == '=' {
+            if q < s.len() && s[q..].starts_with('=') {
                 q += 1;
-                if q < s.len() && s[q..].chars().next().unwrap() == '=' {
+                if q < s.len() && s[q..].starts_with('=') {
                     continue;
                 }
                 while q < s.len() {
@@ -2308,11 +2324,12 @@ fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
                 p += c.len_utf8();
             } else if c == '&' {
                 let next = s[p + 1..].chars().next();
-                if let Some(n) = next {
-                    if n != '&' && !py_is_space(n) {
-                        p += 1;
-                        continue;
-                    }
+                if let Some(n) = next
+                    && n != '&'
+                    && !py_is_space(n)
+                {
+                    p += 1;
+                    continue;
                 }
                 break;
             } else if c == ';' {
@@ -2332,7 +2349,7 @@ fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
                         break;
                     }
                 }
-                if cnt > 0 && q < s.len() && s[q..].chars().next().unwrap() == '=' {
+                if cnt > 0 && q < s.len() && s[q..].starts_with('=') {
                     p += 1;
                     continue;
                 }
@@ -2350,11 +2367,7 @@ fn try_cookie_assign_at(s: &str, start: usize) -> Option<(usize, String)> {
     if !cookie_value_is_credential(&value, qualified) {
         return Some((match_end, s[start..match_end].to_owned()));
     }
-    let q = if joined {
-        String::new()
-    } else {
-        quote.to_string()
-    };
+    let q = if joined { String::new() } else { quote.to_string() };
     let repl = format!("{}{}{}{}", &s[start..g1_end], q, mask_token(&value), q);
     Some((match_end, repl))
 }
@@ -2384,12 +2397,12 @@ fn parse_env_value(s: &str, pos: usize) -> Option<(usize, String, String)> {
     let first = s[pos..].chars().next().unwrap();
     if first == '\'' || first == '"' {
         let remainder = &s[pos + 1..run_end];
-        if let Some(last_q) = remainder.rfind(first) {
-            if last_q >= 1 {
-                let value = remainder[..last_q].to_owned();
-                let match_end = pos + 1 + last_q + 1;
-                return Some((match_end, first.to_string(), value));
-            }
+        if let Some(last_q) = remainder.rfind(first)
+            && last_q >= 1
+        {
+            let value = remainder[..last_q].to_owned();
+            let match_end = pos + 1 + last_q + 1;
+            return Some((match_end, first.to_string(), value));
         }
     }
     Some((run_end, String::new(), s[pos..run_end].to_owned()))
@@ -2405,8 +2418,10 @@ fn env_assign_prefix_re() -> &'static Regex {
 
 fn env_assign_lower_prefix_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)([A-Za-z0-9_]+_(?:key|pass|pw|token|secret|password|passwd|credential|auth))(?:\z|[^A-Za-z0-9_])")
-            .expect("env assign lower prefix")
+        Regex::new(
+            r"(?i)([A-Za-z0-9_]+_(?:key|pass|pw|token|secret|password|passwd|credential|auth))(?:\z|[^A-Za-z0-9_])",
+        )
+        .expect("env assign lower prefix")
     });
     &RE
 }
@@ -2421,7 +2436,9 @@ fn redact_env_assignments(text: &str, lower: bool) -> String {
     let mut cursor = 0usize;
     let mut search = 0usize;
     while search < text.len() {
-        let Some(caps) = re.captures(&text[search..]) else { break };
+        let Some(caps) = re.captures(&text[search..]) else {
+            break;
+        };
         let m0 = match caps.get(0) {
             Some(m) => m,
             None => break,
@@ -2433,12 +2450,11 @@ fn redact_env_assignments(text: &str, lower: bool) -> String {
         };
         let key_end = search + g1.end();
         let mut ok = true;
-        if lower {
-            if let Some(prev) = prev_char(text, start) {
-                if prev.is_ascii_alphanumeric() || prev == '_' {
-                    ok = false;
-                }
-            }
+        if lower
+            && let Some(prev) = prev_char(text, start)
+            && (prev.is_ascii_alphanumeric() || prev == '_')
+        {
+            ok = false;
         }
         let mut value_pos = key_end;
         if ok {
@@ -2452,7 +2468,7 @@ fn redact_env_assignments(text: &str, lower: bool) -> String {
                         break;
                     }
                 }
-                if p >= text.len() || text[p..].chars().next().unwrap() != '=' {
+                if p >= text.len() || !text[p..].starts_with('=') {
                     ok = false;
                 } else {
                     p += 1;
@@ -2470,20 +2486,18 @@ fn redact_env_assignments(text: &str, lower: bool) -> String {
                 value_pos = search + m0.end();
             }
         }
-        if ok {
-            if let Some((match_end, quote, value)) = parse_env_value(text, value_pos) {
-                let key = &text[start..key_end];
-                let repl = if should_redact_assignment(key, &value, true) {
-                    format!("{key}={quote}{}{quote}", mask_token(&value))
-                } else {
-                    text[start..match_end].to_owned()
-                };
-                out.push_str(&text[cursor..start]);
-                out.push_str(&repl);
-                cursor = match_end;
-                search = match_end;
-                continue;
-            }
+        if ok && let Some((match_end, quote, value)) = parse_env_value(text, value_pos) {
+            let key = &text[start..key_end];
+            let repl = if should_redact_assignment(key, &value, true) {
+                format!("{key}={quote}{}{quote}", mask_token(&value))
+            } else {
+                text[start..match_end].to_owned()
+            };
+            out.push_str(&text[cursor..start]);
+            out.push_str(&repl);
+            cursor = match_end;
+            search = match_end;
+            continue;
         }
         search = next_char_boundary(text, start);
     }
@@ -2512,7 +2526,7 @@ fn parse_cfg_value(s: &str, pos: usize) -> Option<(usize, String, String)> {
                 } else {
                     None
                 };
-                if next.map_or(true, |n| py_is_space(n) || n == '&') {
+                if next.is_none_or(|n| py_is_space(n) || n == '&') {
                     let value = s[pos + qlen..j].to_owned();
                     return Some((after, q.to_string(), value));
                 }
@@ -2565,17 +2579,19 @@ fn redact_cfg_dotted(text: &str) -> String {
     let mut cursor = 0usize;
     let mut search = 0usize;
     while search < text.len() {
-        let Some(caps) = cfg_dotted_key_re().captures(&text[search..]) else { break };
+        let Some(caps) = cfg_dotted_key_re().captures(&text[search..]) else {
+            break;
+        };
         let m0 = match caps.get(0) {
             Some(m) => m,
             None => break,
         };
         let start = search + m0.start();
-        if let Some(prev) = prev_char(text, start) {
-            if prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-') {
-                search = next_char_boundary(text, start);
-                continue;
-            }
+        if let Some(prev) = prev_char(text, start)
+            && (prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-'))
+        {
+            search = next_char_boundary(text, start);
+            continue;
         }
         let key = match caps.get(1) {
             Some(m) => m.as_str(),
@@ -2610,26 +2626,25 @@ fn redact_cfg_anchored(text: &str) -> String {
             .unwrap_or(text.len());
         let line = &text[line_start..line_end];
         let mut zastapiona: Option<String> = None;
-        if let Some(caps) = cfg_anchored_key_re().captures(line) {
-            if let Some(m) = caps.get(0) {
-                if m.start() == 0 {
-                    let key = caps.get(1).map(|x| x.as_str()).unwrap_or("");
-                    let value_pos = line_start + m.end();
-                    if let Some((match_end, quote, value)) = parse_cfg_value(text, value_pos) {
-                        if match_end <= line_end {
-                            let nowa = if should_redact_assignment(key, &value, true) {
-                                format!(
-                                    "{key}={quote}{}{quote}{}",
-                                    mask_token(&value),
-                                    &text[match_end..line_end]
-                                )
-                            } else {
-                                line.to_owned()
-                            };
-                            zastapiona = Some(nowa);
-                        }
-                    }
-                }
+        if let Some(caps) = cfg_anchored_key_re().captures(line)
+            && let Some(m) = caps.get(0)
+            && m.start() == 0
+        {
+            let key = caps.get(1).map(|x| x.as_str()).unwrap_or("");
+            let value_pos = line_start + m.end();
+            if let Some((match_end, quote, value)) = parse_cfg_value(text, value_pos)
+                && match_end <= line_end
+            {
+                let nowa = if should_redact_assignment(key, &value, true) {
+                    format!(
+                        "{key}={quote}{}{quote}{}",
+                        mask_token(&value),
+                        &text[match_end..line_end]
+                    )
+                } else {
+                    line.to_owned()
+                };
+                zastapiona = Some(nowa);
             }
         }
         match zastapiona {
@@ -2665,7 +2680,7 @@ fn parse_spaced_sep(s: &str, pos: usize) -> Option<usize> {
                 break;
             }
         }
-        if p >= s.len() || s[p..].chars().next().unwrap() != '=' {
+        if p >= s.len() || !s[p..].starts_with('=') {
             return None;
         }
         p += 1;
@@ -2811,10 +2826,17 @@ fn parse_spaced_value(s: &str, pos: usize) -> Option<(usize, usize, usize, Strin
 }
 
 fn is_api_key_space(s: &str, pos: usize) -> bool {
-    if pos == 0 || pos >= s.len() || s[pos..].chars().next() != Some(' ') {
+    if pos == 0 || pos >= s.len() || !s[pos..].starts_with(' ') {
         return false;
     }
-    let before: String = s[..pos].chars().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
+    let before: String = s[..pos]
+        .chars()
+        .rev()
+        .take(3)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     let after: String = s[pos + 1..].chars().take(3).collect();
     before.eq_ignore_ascii_case("api") && after.eq_ignore_ascii_case("key")
 }
@@ -2841,14 +2863,13 @@ fn key_names_secret(name: &str, dotted: bool) -> bool {
     }
     let first_dot = name.find('.');
     let last_dot = name[..name.len().saturating_sub(1)].rfind('.');
-    (first_dot.map_or(false, |d| d > 0 && cfg_secret_word_re().is_match(&name[d + 1..])))
-        || (last_dot.map_or(false, |d| d > 0 && cfg_secret_word_re().is_match(&name[..d])))
+    (first_dot.is_some_and(|d| d > 0 && cfg_secret_word_re().is_match(&name[d + 1..])))
+        || (last_dot.is_some_and(|d| d > 0 && cfg_secret_word_re().is_match(&name[..d])))
 }
 
 fn identifier_path_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\z").expect("identifier path")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\A[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\z").expect("identifier path"));
     &RE
 }
 
@@ -2884,8 +2905,7 @@ fn is_code_expression(key: &str, value: &str) -> bool {
     if !looks_like_opaque_credential(value) {
         return true;
     }
-    identifier_path_re().is_match(value)
-        && (value.contains('.') || !value.chars().any(|c| wartosc_cyfry(c).is_some()))
+    identifier_path_re().is_match(value) && (value.contains('.') || !value.chars().any(|c| wartosc_cyfry(c).is_some()))
 }
 
 fn quoted_value_is_secret(key: &str, value: &str) -> bool {
@@ -2894,17 +2914,23 @@ fn quoted_value_is_secret(key: &str, value: &str) -> bool {
     if casefold(value) == casefold(&name) {
         return false;
     }
-    is_python_repr_secret_key(&name)
-        || (!value.chars().any(py_is_space) && looks_like_opaque_credential(value))
+    is_python_repr_secret_key(&name) || (!value.chars().any(py_is_space) && looks_like_opaque_credential(value))
 }
 
 fn try_spaced_dotted_at(s: &str, pos: usize) -> Option<(usize, String)> {
-    if let Some(prev) = prev_char(s, pos) {
-        if prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-') {
-            return None;
-        }
+    if let Some(prev) = prev_char(s, pos)
+        && (prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-'))
+    {
+        return None;
     }
-    let before: String = s[..pos].chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let before: String = s[..pos]
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     let after: String = s[pos..].chars().take(3).collect();
     if before.eq_ignore_ascii_case("api ") && after.eq_ignore_ascii_case("key") {
         return None;
@@ -3153,18 +3179,14 @@ fn redact_json_unterminated_value(caps: &Captures<'_>) -> String {
 fn secret_header_json_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         let names = secret_header_names();
-        Regex::new(&format!(
-            r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])+)(")"#
-        ))
-        .expect("secret header json")
+        Regex::new(&format!(r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])+)(")"#)).expect("secret header json")
     });
     &RE
 }
 
 fn cookie_header_json_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*)(")"#)
-            .expect("cookie header json")
+        Regex::new(r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*)(")"#).expect("cookie header json")
     });
     &RE
 }
@@ -3172,10 +3194,8 @@ fn cookie_header_json_re() -> &'static Regex {
 fn secret_header_json_un_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         let names = secret_header_names();
-        Regex::new(&format!(
-            r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#
-        ))
-        .expect("secret header json unterm")
+        Regex::new(&format!(r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#))
+            .expect("secret header json unterm")
     });
     &RE
 }
@@ -3193,8 +3213,12 @@ fn redact_header_json(text: &str) -> String {
     let re_cookie = cookie_header_json_re();
     let re_secret_un = secret_header_json_un_re();
     let re_cookie_un = cookie_header_json_un_re();
-    let mut t = re_secret.replace_all(text, |caps: &Captures| redact_json_string_value(caps)).into_owned();
-    t = re_cookie.replace_all(&t, |caps: &Captures| redact_json_string_value(caps)).into_owned();
+    let mut t = re_secret
+        .replace_all(text, |caps: &Captures| redact_json_string_value(caps))
+        .into_owned();
+    t = re_cookie
+        .replace_all(&t, |caps: &Captures| redact_json_string_value(caps))
+        .into_owned();
     t = redact_unterminated_json_pattern(&t, re_secret_un);
     t = redact_unterminated_json_pattern(&t, re_cookie_un);
     t
@@ -3205,13 +3229,13 @@ fn redact_unterminated_json_pattern(text: &str, re: &Regex) -> String {
     let mut cursor = 0usize;
     let mut search = 0usize;
     while search < text.len() {
-        let Some(caps) = re.captures(&text[search..]) else { break };
+        let Some(caps) = re.captures(&text[search..]) else {
+            break;
+        };
         let Some(m0) = caps.get(0) else { break };
         let start = search + m0.start();
         let end = search + m0.end();
-        let ok = end == text.len()
-            || text[end..].starts_with("\r\n")
-            || text[end..].starts_with('\n');
+        let ok = end == text.len() || text[end..].starts_with("\r\n") || text[end..].starts_with('\n');
         if ok {
             out.push_str(&text[cursor..start]);
             out.push_str(&redact_json_unterminated_value(&caps));
@@ -3239,7 +3263,11 @@ fn redact_json_field(text: &str) -> String {
             let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
             let key_q = caps.get(1).map(|m| m.as_str()).unwrap_or("");
             let value = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-            let inner = if key_q.len() >= 2 { &key_q[1..key_q.len() - 1] } else { key_q };
+            let inner = if key_q.len() >= 2 {
+                &key_q[1..key_q.len() - 1]
+            } else {
+                key_q
+            };
             if inner.to_lowercase() == "apikey" {
                 return calosc.to_owned();
             }
@@ -3295,7 +3323,7 @@ fn redact_json_field_escaped(text: &str) -> String {
                 break;
             }
         }
-        if q >= s.len() || s[q..].chars().next().unwrap() != ':' {
+        if q >= s.len() || !s[q..].starts_with(':') {
             return None;
         }
         q += 1;
@@ -3339,8 +3367,7 @@ fn redact_json_field_escaped(text: &str) -> String {
 
 fn json_any_key_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#)
-            .expect("json any key")
+        Regex::new(r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#).expect("json any key")
     });
     &RE
 }
@@ -3418,7 +3445,7 @@ fn redact_json_any_key_escaped(text: &str) -> String {
                 break;
             }
         }
-        if q >= s.len() || s[q..].chars().next().unwrap() != ':' {
+        if q >= s.len() || !s[q..].starts_with(':') {
             return None;
         }
         q += 1;
@@ -3507,15 +3534,15 @@ fn redact_numeric_fields(text: &str) -> String {
             return None;
         }
         if first == '\\' {
-            if let Some(prev) = prev_char(s, pos) {
-                if prev == '\\' {
-                    return None;
-                }
-            }
-        } else if let Some(prev) = prev_char(s, pos) {
-            if prev == '\\' {
+            if let Some(prev) = prev_char(s, pos)
+                && prev == '\\'
+            {
                 return None;
             }
+        } else if let Some(prev) = prev_char(s, pos)
+            && prev == '\\'
+        {
+            return None;
         }
         let mut p = pos;
         let opening_start = p;
@@ -3565,7 +3592,7 @@ fn redact_numeric_fields(text: &str) -> String {
                 break;
             }
         }
-        if p >= s.len() || s[p..].chars().next().unwrap() != ':' {
+        if p >= s.len() || !s[p..].starts_with(':') {
             return None;
         }
         p += 1;
@@ -3578,7 +3605,7 @@ fn redact_numeric_fields(text: &str) -> String {
             }
         }
         let sep = &s[sep_start..p];
-        if p < s.len() && s[p..].chars().next().unwrap() == '-' {
+        if p < s.len() && s[p..].starts_with('-') {
             p += 1;
         }
         if p >= s.len() || wartosc_cyfry(s[p..].chars().next().unwrap()).is_none() {
@@ -3593,10 +3620,10 @@ fn redact_numeric_fields(text: &str) -> String {
                 break;
             }
         }
-        if let Some(next) = s[p..].chars().next() {
-            if py_is_word(next) || next == '.' {
-                return None;
-            }
+        if let Some(next) = s[p..].chars().next()
+            && (py_is_word(next) || next == '.')
+        {
+            return None;
         }
         let match_end = p;
         let repl = if esc.chars().count() > opening.chars().count() || !is_numeric_secret_key(key) {
@@ -3614,7 +3641,9 @@ fn yaml_assign_re() -> &'static Regex {
         wzor.push_str(line_number_gutter());
         wzor.push_str(r"[A-Za-z0-9_.\-]*");
         wzor.push_str(yaml_cfg_names());
-        wzor.push_str(r#"[A-Za-z0-9_.\-]*)(:[ \t]*)(\"(?:\\[^\r\n]|[^\"\\\r\n])*\"|'(?:''|[^'\r\n])*'|['\"][^\r\n]*|[^\s&]+)"#);
+        wzor.push_str(
+            r#"[A-Za-z0-9_.\-]*)(:[ \t]*)(\"(?:\\[^\r\n]|[^\"\\\r\n])*\"|'(?:''|[^'\r\n])*'|['\"][^\r\n]*|[^\s&]+)"#,
+        );
         Regex::new(&wzor).expect("yaml assign")
     });
     &RE
@@ -3642,7 +3671,10 @@ fn redact_yaml_assignments(text: &str) -> String {
                 value.to_owned()
             };
             let val_start = caps.get(3).map(|m| m.start()).unwrap_or(0);
-            let eol = text[val_start..].find('\n').map(|i| val_start + i).unwrap_or(text.len());
+            let eol = text[val_start..]
+                .find('\n')
+                .map(|i| val_start + i)
+                .unwrap_or(text.len());
             let rest = if !quote.is_empty() {
                 inner.clone()
             } else {
@@ -3650,12 +3682,9 @@ fn redact_yaml_assignments(text: &str) -> String {
                     .trim_end_matches(|c: char| py_is_space(c))
                     .to_owned()
             };
-            let named = !quote.is_empty()
-                || (!rest.contains('-') && is_reference_value(&rest));
+            let named = !quote.is_empty() || (!rest.contains('-') && is_reference_value(&rest));
             if (!quote.is_empty() && inner.is_empty())
-                || (named
-                    && (dsn_placeholder_fullmatch(&rest)
-                        || (rest.starts_with("{{") && rest.ends_with("}}"))))
+                || (named && (dsn_placeholder_fullmatch(&rest) || (rest.starts_with("{{") && rest.ends_with("}}"))))
             {
                 return calosc.to_owned();
             }
@@ -3817,9 +3846,7 @@ fn try_labelled_line(line: &str) -> Option<String> {
     }
     let (value, value_end) = parse_labelled_value(line, value_start)?;
     let vchars: Vec<char> = value.chars().collect();
-    let quote = if vchars.len() >= 2
-        && (vchars[0] == '"' || vchars[0] == '\'')
-        && vchars[vchars.len() - 1] == vchars[0]
+    let quote = if vchars.len() >= 2 && (vchars[0] == '"' || vchars[0] == '\'') && vchars[vchars.len() - 1] == vchars[0]
     {
         vchars[0].to_string()
     } else {
@@ -3830,10 +3857,7 @@ fn try_labelled_line(line: &str) -> Option<String> {
     } else {
         value.clone()
     };
-    if inner.is_empty()
-        || dsn_placeholder_fullmatch(&inner)
-        || (inner.starts_with("{{") && inner.ends_with("}}"))
-    {
+    if inner.is_empty() || dsn_placeholder_fullmatch(&inner) || (inner.starts_with("{{") && inner.ends_with("}}")) {
         return Some(line.to_owned());
     }
     if !key_has_secret_keyword(key) {
@@ -3902,9 +3926,7 @@ fn ref_template_arm_re() -> &'static Regex {
 }
 
 fn ref_angle_arm_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"<[A-Za-z][\w.-]*>").expect("ref angle arm")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[A-Za-z][\w.-]*>").expect("ref angle arm"));
     &RE
 }
 
@@ -3987,7 +4009,7 @@ fn parse_reader_arg_char(s: &str, pos: usize) -> Option<usize> {
         }
         let n = s[p..].chars().next().unwrap();
         if n == '{' {
-            let mutp = p + 1;
+            let mut mutp = p + 1;
             if mutp >= s.len() {
                 return None;
             }
@@ -4004,7 +4026,7 @@ fn parse_reader_arg_char(s: &str, pos: usize) -> Option<usize> {
                     break;
                 }
             }
-            if mutp < s.len() && s[mutp..].chars().next().unwrap() == '}' {
+            if mutp < s.len() && s[mutp..].starts_with('}') {
                 return Some(mutp + 1);
             }
             return None;
@@ -4047,12 +4069,12 @@ fn parse_reader_args(s: &str, pos: usize) -> usize {
             break;
         }
         let mut r = q;
-        if r < s.len() && s[r..].chars().next().unwrap() == '-' {
+        if r < s.len() && s[r..].starts_with('-') {
             r += 1;
             while let Some(np) = parse_reader_arg_char(s, r) {
                 r = np;
             }
-            if r < s.len() && s[r..].chars().next().unwrap() == '=' {
+            if r < s.len() && s[r..].starts_with('=') {
                 r += 1;
                 while let Some(np) = parse_reader_arg_char(s, r) {
                     r = np;
@@ -4062,7 +4084,7 @@ fn parse_reader_args(s: &str, pos: usize) -> usize {
             count += 1;
             continue;
         }
-        if r < s.len() && s[r..].chars().next().unwrap() == '-' {
+        if r < s.len() && s[r..].starts_with('-') {
             p = save;
             break;
         }
@@ -4092,10 +4114,10 @@ fn parse_reader_args(s: &str, pos: usize) -> usize {
 
 fn consume_ref_closers(s: &str, pos: usize) -> usize {
     let rest = &s[pos..];
-    if let Some(m) = ref_closers_re().find(rest) {
-        if m.start() == 0 {
-            return pos + m.end();
-        }
+    if let Some(m) = ref_closers_re().find(rest)
+        && m.start() == 0
+    {
+        return pos + m.end();
     }
     pos
 }
@@ -4105,35 +4127,35 @@ fn reference_match_at(text: &str, pos: usize) -> Option<(usize, bool)> {
         return None;
     }
     // 1. nazwa zmiennej / f-string
-    if let Some(m) = ref_name_arm_re().find(&text[pos..]) {
-        if m.start() == 0 {
-            let end = consume_ref_closers(text, pos + m.end());
-            return Some((end, true));
-        }
+    if let Some(m) = ref_name_arm_re().find(&text[pos..])
+        && m.start() == 0
+    {
+        let end = consume_ref_closers(text, pos + m.end());
+        return Some((end, true));
     }
     // 2. podstawienie polecenia $(...)
-    if text[pos..].starts_with("$(") {
-        if let Some(op_end) = match_secret_reader(text, pos + 2) {
-            let args_end = parse_reader_args(text, op_end);
-            if args_end < text.len() && text[args_end..].chars().next().unwrap() == ')' {
-                let end = consume_ref_closers(text, args_end + 1);
-                return Some((end, false));
-            }
+    if text[pos..].starts_with("$(")
+        && let Some(op_end) = match_secret_reader(text, pos + 2)
+    {
+        let args_end = parse_reader_args(text, op_end);
+        if args_end < text.len() && text[args_end..].starts_with(')') {
+            let end = consume_ref_closers(text, args_end + 1);
+            return Some((end, false));
         }
     }
     // 3. szablon {{ ... }}
-    if let Some(m) = ref_template_arm_re().find(&text[pos..]) {
-        if m.start() == 0 {
-            let end = consume_ref_closers(text, pos + m.end());
-            return Some((end, false));
-        }
+    if let Some(m) = ref_template_arm_re().find(&text[pos..])
+        && m.start() == 0
+    {
+        let end = consume_ref_closers(text, pos + m.end());
+        return Some((end, false));
     }
     // 4. <token>
-    if let Some(m) = ref_angle_arm_re().find(&text[pos..]) {
-        if m.start() == 0 {
-            let end = consume_ref_closers(text, pos + m.end());
-            return Some((end, false));
-        }
+    if let Some(m) = ref_angle_arm_re().find(&text[pos..])
+        && m.start() == 0
+    {
+        let end = consume_ref_closers(text, pos + m.end());
+        return Some((end, false));
     }
     None
 }
@@ -4151,10 +4173,8 @@ fn is_reference_match(matched: &str, has_name: bool) -> bool {
                 i += 1;
             }
             let len = i - start;
-            if len >= 8 {
-                if len >= 16 || !chars[start..i].iter().all(|c| c.is_ascii_alphabetic()) {
-                    return false;
-                }
+            if len >= 8 && (len >= 16 || !chars[start..i].iter().all(|c| c.is_ascii_alphabetic())) {
+                return false;
             }
         } else {
             i += 1;
@@ -4167,10 +4187,10 @@ fn is_reference_value(value: &str) -> bool {
     let v = value
         .trim_matches(|c: char| py_is_space(c))
         .trim_matches(|c| c == '"' || c == '\'');
-    if let Some((end, has_name)) = reference_match_at(v, 0) {
-        if end == v.len() {
-            return is_reference_match(v, has_name);
-        }
+    if let Some((end, has_name)) = reference_match_at(v, 0)
+        && end == v.len()
+    {
+        return is_reference_match(v, has_name);
     }
     false
 }
@@ -4221,10 +4241,7 @@ fn is_flag_placeholder(value: &str) -> bool {
 
 fn is_flag_path_reference(flag: &str, value: &str) -> bool {
     if password_key_re().is_match(flag)
-        || !(value.starts_with('/')
-            || value.starts_with('~')
-            || value.starts_with("./")
-            || value.starts_with("../"))
+        || !(value.starts_with('/') || value.starts_with('~') || value.starts_with("./") || value.starts_with("../"))
     {
         return false;
     }
@@ -4264,7 +4281,11 @@ fn mask_flag_value(
         }
     }
     let masked = mask_token(stripped);
-    format!("{}{masked}{}", &full[match_start..value_start], &full[value_end..match_end])
+    format!(
+        "{}{masked}{}",
+        &full[match_start..value_start],
+        &full[value_end..match_end]
+    )
 }
 
 fn cli_flag_gate_re() -> &'static Regex {
@@ -4273,9 +4294,8 @@ fn cli_flag_gate_re() -> &'static Regex {
 }
 
 fn cli_login_gate_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:docker|podman|nerdctl)\s+login\b").expect("cli login gate")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(?:docker|podman|nerdctl)\s+login\b").expect("cli login gate"));
     &RE
 }
 
@@ -4361,7 +4381,7 @@ fn parse_quoted_flag_value(s: &str, pos: usize) -> Option<usize> {
             count += 1;
         }
         let mut q = pos;
-        while q < s.len() && s[q..].chars().next().unwrap() != '\n' {
+        while q < s.len() && !s[q..].starts_with('\n') {
             q += s[q..].chars().next().unwrap().len_utf8();
         }
         return Some(q);
@@ -4374,7 +4394,7 @@ fn parse_quoted_flag_value(s: &str, pos: usize) -> Option<usize> {
                 break;
             }
             if count >= 512 {
-                if s[p..].chars().next().unwrap() == '\'' {
+                if s[p..].starts_with('\'') {
                     return Some(p + 1);
                 }
                 break;
@@ -4396,7 +4416,7 @@ fn parse_quoted_flag_value(s: &str, pos: usize) -> Option<usize> {
             count += 1;
         }
         let mut q = pos;
-        while q < s.len() && s[q..].chars().next().unwrap() != '\n' {
+        while q < s.len() && !s[q..].starts_with('\n') {
             q += s[q..].chars().next().unwrap().len_utf8();
         }
         return Some(q);
@@ -4405,11 +4425,7 @@ fn parse_quoted_flag_value(s: &str, pos: usize) -> Option<usize> {
     while p < s.len() && !py_is_space(s[p..].chars().next().unwrap()) {
         p += s[p..].chars().next().unwrap().len_utf8();
     }
-    if p == pos {
-        None
-    } else {
-        Some(p)
-    }
+    if p == pos { None } else { Some(p) }
 }
 
 fn try_cli_flag_at(s: &str, pos: usize) -> Option<(usize, String)> {
@@ -4417,17 +4433,17 @@ fn try_cli_flag_at(s: &str, pos: usize) -> Option<(usize, String)> {
         return None;
     }
     let (dashes, name_start) = if s[pos..].starts_with("--") {
-        if let Some(prev) = prev_char(s, pos) {
-            if py_is_word(prev) || prev == '-' {
-                return None;
-            }
+        if let Some(prev) = prev_char(s, pos)
+            && (py_is_word(prev) || prev == '-')
+        {
+            return None;
         }
         (2usize, pos + 2)
     } else {
-        if let Some(prev) = prev_char(s, pos) {
-            if py_is_word(prev) || matches!(prev, '-' | ')' | '}' | ']') {
-                return None;
-            }
+        if let Some(prev) = prev_char(s, pos)
+            && (py_is_word(prev) || matches!(prev, '-' | ')' | '}' | ']'))
+        {
+            return None;
         }
         (1usize, pos + 1)
     };
@@ -4460,17 +4476,18 @@ fn try_cli_flag_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let ws_end = p;
     let mut wybrany: Option<(usize, usize)> = None;
     // Pierwsza gałąź separatora: \s*=
-    if ws_end < s.len() && s[ws_end..].chars().next().unwrap() == '=' {
+    if ws_end < s.len() && s[ws_end..].starts_with('=') {
         let sep_end = ws_end + 1;
         if let Some(value_end) = parse_quoted_flag_value(s, sep_end) {
             wybrany = Some((sep_end, value_end));
         }
     }
     // Druga gałąź separatora: \s+ (po nieudanym dopasowaniu wartości pierwszej)
-    if wybrany.is_none() && ws_end > name_end {
-        if let Some(value_end) = parse_quoted_flag_value(s, ws_end) {
-            wybrany = Some((ws_end, value_end));
-        }
+    if wybrany.is_none()
+        && ws_end > name_end
+        && let Some(value_end) = parse_quoted_flag_value(s, ws_end)
+    {
+        wybrany = Some((ws_end, value_end));
     }
     let (sep_end, value_end) = wybrany?;
     let sep = &s[name_end..sep_end];
@@ -4484,10 +4501,10 @@ fn redact_cli_login_p(text: &str) -> String {
     replace_scanning(text, |s, pos| {
         let first = s[pos..].chars().next()?;
         if first.is_ascii_alphabetic() {
-            if let Some(prev) = prev_char(s, pos) {
-                if py_is_word(prev) {
-                    return None;
-                }
+            if let Some(prev) = prev_char(s, pos)
+                && py_is_word(prev)
+            {
+                return None;
             }
         } else {
             return None;
@@ -4517,10 +4534,10 @@ fn redact_cli_login_p(text: &str) -> String {
             return None;
         }
         p += 5;
-        if let Some(next) = s[p..].chars().next() {
-            if py_is_word(next) {
-                return None;
-            }
+        if let Some(next) = s[p..].chars().next()
+            && py_is_word(next)
+        {
+            return None;
         }
         let mut found: Option<(usize, usize)> = None;
         while p < s.len() {
@@ -4547,16 +4564,7 @@ fn redact_cli_login_p(text: &str) -> String {
         }
         let value_end = parse_quoted_flag_value(s, value_start)?;
         let flag = &s[pos..value_start];
-        let repl = mask_flag_value(
-            s,
-            pos,
-            value_end,
-            flag,
-            "",
-            value_start,
-            value_end,
-            FlagKind::Login,
-        );
+        let repl = mask_flag_value(s, pos, value_end, flag, "", value_start, value_end, FlagKind::Login);
         Some((value_end, repl))
     })
 }
@@ -4573,9 +4581,9 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let p0 = pos + qlen;
     let mut flag_end: Option<usize> = None;
     // alternatywa 1: --?NAMES
-    if p0 < s.len() && s[p0..].chars().next().unwrap() == '-' {
+    if p0 < s.len() && s[p0..].starts_with('-') {
         let mut p = p0 + 1;
-        if p < s.len() && s[p..].chars().next().unwrap() == '-' {
+        if p < s.len() && s[p..].starts_with('-') {
             p += 1;
         }
         let name_start = p;
@@ -4587,10 +4595,12 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
                 break;
             }
         }
-        if p > name_start && cli_secret_flag_name(&s[name_start..p]) {
-            if p < s.len() && s[p..].chars().next().unwrap() == q {
-                flag_end = Some(p + qlen);
-            }
+        if p > name_start
+            && cli_secret_flag_name(&s[name_start..p])
+            && p < s.len()
+            && s[p..].chars().next().unwrap() == q
+        {
+            flag_end = Some(p + qlen);
         }
     }
     // alternatywa 2: docker/podman/nerdctl , login -p
@@ -4610,7 +4620,7 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
                         break;
                     }
                 }
-                if p >= s.len() || s[p..].chars().next().unwrap() != ',' {
+                if p >= s.len() || !s[p..].starts_with(',') {
                     continue;
                 }
                 p += 1;
@@ -4642,9 +4652,9 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
                     }
                     if c == q
                         && p + 2 < s.len()
-                        && s[p + qlen..].chars().next() == Some('-')
-                        && s[p + qlen + 1..].chars().next().map_or(false, |x| x == 'p' || x == 'P')
-                        && s[p + qlen + 2..].chars().next() == Some(q)
+                        && s[p + qlen..].starts_with('-')
+                        && s[p + qlen + 1..].chars().next().is_some_and(|x| x == 'p' || x == 'P')
+                        && s[p + qlen + 2..].starts_with(q)
                     {
                         found = Some(p + qlen + 3);
                         break;
@@ -4669,7 +4679,7 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
             break;
         }
     }
-    if p >= s.len() || s[p..].chars().next().unwrap() != ',' {
+    if p >= s.len() || !s[p..].starts_with(',') {
         return None;
     }
     p += 1;
@@ -4692,7 +4702,7 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
     }
     let vqlen = vq.len_utf8();
     let after_open = sep_end + vqlen;
-    if after_open < s.len() && s[after_open..].chars().next().unwrap() == '-' {
+    if after_open < s.len() && s[after_open..].starts_with('-') {
         return None;
     }
     let mut vp = after_open;
@@ -4738,7 +4748,7 @@ fn try_cli_argv_at(s: &str, pos: usize) -> Option<(usize, String)> {
             break;
         }
     }
-    if look < s.len() && s[look..].chars().next().unwrap() == ':' {
+    if look < s.len() && s[look..].starts_with(':') {
         return None;
     }
     let repl = mask_flag_value(s, pos, value_end, flag, sep, sep_end, value_end, FlagKind::CliArgv);
@@ -4750,15 +4760,7 @@ fn redact_cli_argv(text: &str) -> String {
 }
 
 fn connstr_value_excluded(c: char) -> bool {
-    c == ';'
-        || py_is_space(c)
-        || c == '\''
-        || c == '"'
-        || c == '&'
-        || c == ')'
-        || c == ','
-        || c == '`'
-        || c == '|'
+    c == ';' || py_is_space(c) || c == '\'' || c == '"' || c == '&' || c == ')' || c == ',' || c == '`' || c == '|'
 }
 
 fn parse_connstr_value(s: &str, value_start: usize, sas: bool) -> Option<usize> {
@@ -4792,7 +4794,7 @@ fn parse_connstr_value(s: &str, value_start: usize, sas: bool) -> Option<usize> 
         if p == run_start {
             break;
         }
-        if p < s.len() && s[p..].chars().next().unwrap() == '&' {
+        if p < s.len() && s[p..].starts_with('&') {
             p += 1;
             continue;
         }
@@ -4858,10 +4860,10 @@ fn lookahead_base64_boundary(s: &str, pos: usize) -> bool {
 }
 
 fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
-    if let Some(prev) = prev_char(s, pos) {
-        if !(matches!(prev, ';' | ',' | '?' | '&' | '\'' | '"') || py_is_space(prev)) {
-            return None;
-        }
+    if let Some(prev) = prev_char(s, pos)
+        && !(matches!(prev, ';' | ',' | '?' | '&' | '\'' | '"') || py_is_space(prev))
+    {
+        return None;
     }
     let mut key_end = None;
     let mut sas = false;
@@ -4875,7 +4877,7 @@ fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let key_end = key_end?;
     let mut wybrany: Option<(usize, usize)> = None; // value_start, value_end
     // A: znak = bezposrednio
-    if key_end < s.len() && s[key_end..].chars().next().unwrap() == '=' {
+    if key_end < s.len() && s[key_end..].starts_with('=') {
         let value_start = key_end + 1;
         if let Some(value_end) = parse_connstr_value(s, value_start, sas) {
             wybrany = Some((value_start, value_end));
@@ -4887,7 +4889,7 @@ fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
         while p < s.len() && matches!(s[p..].chars().next().unwrap(), ' ' | '\t') {
             p += 1;
         }
-        if p < s.len() && s[p..].chars().next().unwrap() == '=' {
+        if p < s.len() && s[p..].starts_with('=') {
             p += 1;
             while p < s.len() && matches!(s[p..].chars().next().unwrap(), ' ' | '\t') {
                 p += 1;
@@ -4895,10 +4897,9 @@ fn try_connstr_secret_at(s: &str, pos: usize) -> Option<(usize, String)> {
             let value_start = p;
             if lookahead_has_digit_after_plus(s, value_start)
                 && lookahead_base64_boundary(s, value_start)
+                && let Some(value_end) = parse_connstr_value(s, value_start, sas)
             {
-                if let Some(value_end) = parse_connstr_value(s, value_start, sas) {
-                    wybrany = Some((value_start, value_end));
-                }
+                wybrany = Some((value_start, value_end));
             }
         }
     }
@@ -4944,9 +4945,8 @@ fn word_tag_re() -> &'static Regex {
 }
 
 fn basic_pair_name_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)auth|basic|cred|login|proxy|userpass|userinfo").expect("basic pair name")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)auth|basic|cred|login|proxy|userpass|userinfo").expect("basic pair name"));
     &RE
 }
 
@@ -4958,10 +4958,10 @@ fn is_basic_pair_password(password: &str) -> bool {
 }
 
 fn try_basic_pair_at(s: &str, pos: usize) -> Option<(usize, String)> {
-    if let Some(prev) = prev_char(s, pos) {
-        if prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-') {
-            return None;
-        }
+    if let Some(prev) = prev_char(s, pos)
+        && (prev.is_ascii_alphanumeric() || matches!(prev, '_' | '.' | '-'))
+    {
+        return None;
     }
     let first = s[pos..].chars().next()?;
     if !first.is_ascii_alphabetic() {
@@ -4977,7 +4977,7 @@ fn try_basic_pair_at(s: &str, pos: usize) -> Option<(usize, String)> {
         }
     }
     let run_len = p - pos;
-    if run_len == 0 || run_len > 64 || p >= s.len() || s[p..].chars().next().unwrap() != '=' {
+    if run_len == 0 || run_len > 64 || p >= s.len() || !s[p..].starts_with('=') {
         return None;
     }
     let name = &s[pos..p];
@@ -5006,7 +5006,7 @@ fn try_basic_pair_at(s: &str, pos: usize) -> Option<(usize, String)> {
             }
         }
         let user_len = q - user_start;
-        if user_len < 2 || q >= s.len() || s[q..].chars().next().unwrap() != ':' {
+        if user_len < 2 || q >= s.len() || !s[q..].starts_with(':') {
             return None;
         }
         let user = s[user_start..q].to_owned();
@@ -5033,12 +5033,10 @@ fn try_basic_pair_at(s: &str, pos: usize) -> Option<(usize, String)> {
             }
             r += qc.len_utf8();
         }
-        if let Some(next) = s[r..].chars().next() {
-            if !(py_is_space(next)
-                || matches!(next, ';' | ',' | '&' | '|' | ')' | ']' | '}' | '"' | '\'' | '`'))
-            {
-                return None;
-            }
+        if let Some(next) = s[r..].chars().next()
+            && !(py_is_space(next) || matches!(next, ';' | ',' | '&' | '|' | ')' | ']' | '}' | '"' | '\'' | '`'))
+        {
+            return None;
         }
         Some((r, user, pw))
     };
@@ -5057,8 +5055,24 @@ fn try_basic_pair_at(s: &str, pos: usize) -> Option<(usize, String)> {
     };
     let repl = if !basic_pair_name_re().is_match(name)
         || !is_basic_pair_password(&password)
-        || ["md5", "sha1", "sha224", "sha256", "sha384", "sha512", "sha3-224", "sha3-256", "sha3-384", "sha3-512", "blake2b", "blake2s", "ripemd160", "crc32", "crc32c"]
-            .contains(&user.to_lowercase().as_str())
+        || [
+            "md5",
+            "sha1",
+            "sha224",
+            "sha256",
+            "sha384",
+            "sha512",
+            "sha3-224",
+            "sha3-256",
+            "sha3-384",
+            "sha3-512",
+            "blake2b",
+            "blake2s",
+            "ripemd160",
+            "crc32",
+            "crc32c",
+        ]
+        .contains(&user.to_lowercase().as_str())
         || is_userinfo_placeholder(&password)
     {
         s[pos..match_end].to_owned()
@@ -5073,7 +5087,16 @@ fn redact_basic_pairs(text: &str) -> String {
 }
 
 fn auth_scheme_word_at(s: &str, pos: usize) -> bool {
-    for word in ["bearer", "basic", "bot", "token", "digest", "negotiate", "ntlm", "oauth"] {
+    for word in [
+        "bearer",
+        "basic",
+        "bot",
+        "token",
+        "digest",
+        "negotiate",
+        "ntlm",
+        "oauth",
+    ] {
         if starts_with_ignore_ascii_case(&s[pos..], word) {
             let mut p = pos + word.len();
             while p < s.len() {
@@ -5098,7 +5121,7 @@ fn auth_scheme_word_at(s: &str, pos: usize) -> bool {
 
 fn parse_auth_group2(s: &str, pos: usize) -> Option<usize> {
     let mut p = pos;
-    if p < s.len() && s[p..].chars().next().unwrap() == '`' {
+    if p < s.len() && s[p..].starts_with('`') {
         p += 1;
     }
     if p >= s.len() {
@@ -5145,15 +5168,13 @@ fn parse_auth_group3(s: &str, pos: usize) -> Option<usize> {
 }
 
 fn try_auth_at(s: &str, pos: usize) -> Option<(usize, String)> {
-    let mut p = pos;
-    let prefix_end = if starts_with_ignore_ascii_case(&s[pos..], "proxy-authorization:") {
+    let mut p = if starts_with_ignore_ascii_case(&s[pos..], "proxy-authorization:") {
         pos + "proxy-authorization:".len()
     } else if starts_with_ignore_ascii_case(&s[pos..], "authorization:") {
         pos + "authorization:".len()
     } else {
         return None;
     };
-    p = prefix_end;
     while p < s.len() {
         let c = s[p..].chars().next().unwrap();
         if py_is_space(c) {
@@ -5163,25 +5184,24 @@ fn try_auth_at(s: &str, pos: usize) -> Option<(usize, String)> {
         }
     }
     let g1_end = p;
-    if s[g1_end..].starts_with("\\s") {
-        if let Some(c) = s[g1_end + 2..].chars().next() {
-            if matches!(c, '*' | '+' | '?') {
-                return None;
-            }
-        }
+    if s[g1_end..].starts_with("\\s")
+        && let Some(c) = s[g1_end + 2..].chars().next()
+        && matches!(c, '*' | '+' | '?')
+    {
+        return None;
     }
     let mut wybrany: Option<(Option<usize>, usize)> = None;
-    if let Some(g2_end) = parse_auth_group2(s, g1_end) {
-        if !auth_scheme_word_at(s, g2_end) {
-            if let Some(g3_end) = parse_auth_group3(s, g2_end) {
-                wybrany = Some((Some(g2_end), g3_end));
-            }
-        }
+    if let Some(g2_end) = parse_auth_group2(s, g1_end)
+        && !auth_scheme_word_at(s, g2_end)
+        && let Some(g3_end) = parse_auth_group3(s, g2_end)
+    {
+        wybrany = Some((Some(g2_end), g3_end));
     }
-    if wybrany.is_none() && !auth_scheme_word_at(s, g1_end) {
-        if let Some(g3_end) = parse_auth_group3(s, g1_end) {
-            wybrany = Some((None, g3_end));
-        }
+    if wybrany.is_none()
+        && !auth_scheme_word_at(s, g1_end)
+        && let Some(g3_end) = parse_auth_group3(s, g1_end)
+    {
+        wybrany = Some((None, g3_end));
     }
     let (g2_end, g3_end) = wybrany?;
     let g3_start = g2_end.unwrap_or(g1_end);
@@ -5231,9 +5251,7 @@ fn redact_header_line_value(full: &str, caps: &Captures<'_>) -> String {
         let previous_end = line_start - 1;
         let previous_start = full[..previous_end].rfind('\n').map(|i| i + 1).unwrap_or(0);
         let previous = full[previous_start..previous_end].trim_end_matches('\r');
-        if previous
-            .trim_end_matches(|c: char| py_is_space(c))
-            .ends_with('\\')
+        if previous.trim_end_matches(|c: char| py_is_space(c)).ends_with('\\')
             && header_continue_re().is_match(previous)
         {
             return calosc.to_owned();
@@ -5332,11 +5350,7 @@ fn secret_header_inline_sep(c: char) -> bool {
 }
 
 fn inline_value_excluded(c: char) -> bool {
-    py_is_space(c)
-        || matches!(
-            c,
-            '"' | '\'' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '`' | '\\'
-        )
+    py_is_space(c) || matches!(c, '"' | '\'' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '`' | '\\')
 }
 
 fn py_end_match(re: &Regex, s: &str) -> bool {
@@ -5369,7 +5383,7 @@ fn inline_secret_value_end(s: &str, start: usize) -> Option<usize> {
         }
         if matches!(c, ';' | '&' | '|') {
             let next = s[v + c.len_utf8()..].chars().next();
-            if next.map_or(true, secret_header_inline_sep) {
+            if next.is_none_or(secret_header_inline_sep) {
                 break;
             }
             v += c.len_utf8();
@@ -5377,11 +5391,7 @@ fn inline_secret_value_end(s: &str, start: usize) -> Option<usize> {
         }
         break;
     }
-    if v == start {
-        None
-    } else {
-        Some(v)
-    }
+    if v == start { None } else { Some(v) }
 }
 
 fn redact_secret_header_inline(text: &str) -> String {
@@ -5407,7 +5417,7 @@ fn redact_secret_header_inline(text: &str) -> String {
         while p < s.len() && matches!(s[p..].chars().next().unwrap(), ' ' | '\t') {
             p += 1;
         }
-        if p >= s.len() || s[p..].chars().next().unwrap() != ':' {
+        if p >= s.len() || !s[p..].starts_with(':') {
             return None;
         }
         p += 1;
@@ -5421,8 +5431,7 @@ fn redact_secret_header_inline(text: &str) -> String {
         }
         let mut koniec: Option<usize> = None;
         if run_end > header_end {
-            let next_ok = run_end < s.len()
-                && !secret_header_inline_sep(s[run_end..].chars().next().unwrap());
+            let next_ok = run_end < s.len() && !secret_header_inline_sep(s[run_end..].chars().next().unwrap());
             if next_ok {
                 koniec = inline_secret_value_end(s, run_end);
             }
@@ -5435,15 +5444,11 @@ fn redact_secret_header_inline(text: &str) -> String {
         let value = &s[header_end..match_end];
         let before = before_last_chars(&s[..pos], 32);
         let curl_empty = {
-            static RE: LazyLock<Regex> = LazyLock::new(|| {
-                Regex::new(r#"(?i)(?:-H|--header)(?:[ \t]*|=)["']?\z"#).expect("curl empty")
-            });
+            static RE: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(r#"(?i)(?:-H|--header)(?:[ \t]*|=)["']?\z"#).expect("curl empty"));
             py_end_match(&RE, &before)
         };
-        let repl = if curl_empty
-            || is_reference_value(value)
-            || reference_at(s, header_end)
-        {
+        let repl = if curl_empty || is_reference_value(value) || reference_at(s, header_end) {
             s[pos..match_end].to_owned()
         } else {
             format!("{group1}***")
@@ -5467,11 +5472,11 @@ fn cookie_pair_inline_end(s: &str, pos: usize) -> Option<usize> {
             break;
         }
     }
-    if p == pos || p >= s.len() || s[p..].chars().next().unwrap() != '=' {
+    if p == pos || p >= s.len() || !s[p..].starts_with('=') {
         return None;
     }
     p += 1;
-    if p < s.len() && s[p..].chars().next().unwrap() == '"' {
+    if p < s.len() && s[p..].starts_with('\"') {
         let mut q = p + 1;
         while q < s.len() {
             let c = s[q..].chars().next().unwrap();
@@ -5493,13 +5498,11 @@ fn cookie_pair_inline_end(s: &str, pos: usize) -> Option<usize> {
         }
         if c == '\'' {
             let next = s[p + 1..].chars().next();
-            if let Some(n) = next {
-                if !(py_is_space(n)
-                    || matches!(n, '\'' | '"' | '`' | ';' | '&' | '|' | '<' | '>' | '(' | ')'))
-                {
-                    p += 1;
-                    continue;
-                }
+            if let Some(n) = next
+                && !(py_is_space(n) || matches!(n, '\'' | '"' | '`' | ';' | '&' | '|' | '<' | '>' | '(' | ')'))
+            {
+                p += 1;
+                continue;
             }
         }
         break;
@@ -5509,12 +5512,11 @@ fn cookie_pair_inline_end(s: &str, pos: usize) -> Option<usize> {
 
 fn redact_cookie_header_inline(text: &str) -> String {
     replace_scanning(text, |s, pos| {
-        if pos > 0 {
-            if let Some(prev) = prev_char(s, pos) {
-                if py_is_word(prev) {
-                    return None;
-                }
-            }
+        if pos > 0
+            && let Some(prev) = prev_char(s, pos)
+            && py_is_word(prev)
+        {
+            return None;
         }
         let (set_matched, after_cookie) = if starts_with_ignore_ascii_case(&s[pos..], "Set-") {
             (true, pos + 4)
@@ -5533,7 +5535,7 @@ fn redact_cookie_header_inline(text: &str) -> String {
         if let Some(mut p_end) = cookie_pair_inline_end(s, p) {
             loop {
                 let save = p_end;
-                if p_end < s.len() && s[p_end..].chars().next().unwrap() == ';' {
+                if p_end < s.len() && s[p_end..].starts_with(';') {
                     let mut q = p_end + 1;
                     while q < s.len() && matches!(s[q..].chars().next().unwrap(), ' ' | '\t') {
                         q += 1;
@@ -5566,7 +5568,7 @@ fn redact_cookie_header_inline(text: &str) -> String {
             let len = s[p..q].chars().count();
             if len >= 16 {
                 let next = s[q..].chars().next();
-                let ok = next.map_or(true, |n| py_is_space(n) || n == ';');
+                let ok = next.is_none_or(|n| py_is_space(n) || n == ';');
                 if ok {
                     let repl = format!("{group1}***");
                     return Some((q, repl));
@@ -5677,10 +5679,8 @@ fn take_ascii_hex_chars(rest: &str, skip: usize, count: usize) -> Option<(usize,
 }
 
 fn telegram_csi_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?:\x1b|\\x1b|\\u001[bB]|\\033)\[[0-?]*[ -/]*[@-~]")
-            .expect("telegram csi")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:\x1b|\\x1b|\\u001[bB]|\\033)\[[0-?]*[ -/]*[@-~]").expect("telegram csi"));
     &RE
 }
 
@@ -5688,36 +5688,35 @@ fn telegram_boundary_candidates(s: &str, pos: usize) -> Vec<(usize, String, bool
     let mut wynik = Vec::new();
     let rest = &s[pos..];
     // \\[nrtbfv]
-    if rest.starts_with('\\') {
-        if let Some(c) = rest[1..].chars().next() {
-            if matches!(c, 'n' | 'r' | 't' | 'b' | 'f' | 'v') {
-                wynik.push((pos + 1 + c.len_utf8(), rest[..1 + c.len_utf8()].to_owned(), false));
-            }
-        }
+    if rest.starts_with('\\')
+        && let Some(c) = rest[1..].chars().next()
+        && matches!(c, 'n' | 'r' | 't' | 'b' | 'f' | 'v')
+    {
+        wynik.push((pos + 1 + c.len_utf8(), rest[..1 + c.len_utf8()].to_owned(), false));
     }
     // \\xHH
-    if rest.starts_with("\\x") {
-        if let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 2) {
-            wynik.push((pos + end, boundary, false));
-        }
+    if rest.starts_with("\\x")
+        && let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 2)
+    {
+        wynik.push((pos + end, boundary, false));
     }
     // \\uHHHH
-    if rest.starts_with("\\u") {
-        if let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 4) {
-            wynik.push((pos + end, boundary, false));
-        }
+    if rest.starts_with("\\u")
+        && let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 4)
+    {
+        wynik.push((pos + end, boundary, false));
     }
     // \\UHHHHHHHH
-    if rest.starts_with("\\U") {
-        if let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 8) {
-            wynik.push((pos + end, boundary, false));
-        }
+    if rest.starts_with("\\U")
+        && let Some((end, boundary)) = take_ascii_hex_chars(rest, 2, 8)
+    {
+        wynik.push((pos + end, boundary, false));
     }
     // %HH
-    if rest.starts_with('%') {
-        if let Some((end, boundary)) = take_ascii_hex_chars(rest, 1, 2) {
-            wynik.push((pos + end, boundary, false));
-        }
+    if rest.starts_with('%')
+        && let Some((end, boundary)) = take_ascii_hex_chars(rest, 1, 2)
+    {
+        wynik.push((pos + end, boundary, false));
     }
     // CSI
     let moze_csi = rest.starts_with('\x1b')
@@ -5725,12 +5724,11 @@ fn telegram_boundary_candidates(s: &str, pos: usize) -> Vec<(usize, String, bool
         || rest.starts_with("\\u001b")
         || rest.starts_with("\\u001B")
         || rest.starts_with("\\033");
-    if moze_csi {
-        if let Some(m) = telegram_csi_re().find(rest) {
-            if m.start() == 0 {
-                wynik.push((pos + m.end(), m.as_str().to_owned(), true));
-            }
-        }
+    if moze_csi
+        && let Some(m) = telegram_csi_re().find(rest)
+        && m.start() == 0
+    {
+        wynik.push((pos + m.end(), m.as_str().to_owned(), true));
     }
     // zero-width boundary
     let lewa_ok = if pos == 0 {
@@ -5747,11 +5745,7 @@ fn telegram_boundary_candidates(s: &str, pos: usize) -> Vec<(usize, String, bool
 
 fn try_telegram_at(s: &str, pos: usize) -> Option<(usize, String)> {
     let first = s[pos..].chars().next()?;
-    let moze = first == '\\'
-        || first == '%'
-        || first == '\x1b'
-        || first == 'b'
-        || wartosc_cyfry(first).is_some();
+    let moze = first == '\\' || first == '%' || first == '\x1b' || first == 'b' || wartosc_cyfry(first).is_some();
     if !moze {
         return None;
     }
@@ -5774,7 +5768,7 @@ fn try_telegram_at(s: &str, pos: usize) -> Option<(usize, String)> {
             }
         }
         let id_len = s[id_start..p].chars().count();
-        if id_len < 8 || p >= s.len() || s[p..].chars().next().unwrap() != ':' {
+        if id_len < 8 || p >= s.len() || !s[p..].starts_with(':') {
             continue;
         }
         let id = &s[id_start..p];
@@ -5834,9 +5828,7 @@ fn db_connstr_scheme_at(s: &str, pos: usize) -> Option<usize> {
                 p += 2;
             } else if base == "mongodb" && starts_with_ignore_ascii_case(&s[p..], "+srv") {
                 p += 4;
-            } else if (base == "redis" || base == "amqp")
-                && starts_with_ignore_ascii_case(&s[p..], "s")
-            {
+            } else if (base == "redis" || base == "amqp") && starts_with_ignore_ascii_case(&s[p..], "s") {
                 p += 1;
             }
             if s[p..].starts_with("://") {
@@ -5858,7 +5850,7 @@ fn try_db_connstr_at(s: &str, pos: usize) -> Option<(usize, String)> {
         }
         p += c.len_utf8();
     }
-    if p >= s.len() || s[p..].chars().next().unwrap() != ':' {
+    if p >= s.len() || !s[p..].starts_with(':') {
         return None;
     }
     p += 1;
@@ -5880,7 +5872,7 @@ fn try_db_connstr_at(s: &str, pos: usize) -> Option<(usize, String)> {
         p += c.len_utf8();
         units += 1;
     }
-    if units == 0 || p >= s.len() || s[p..].chars().next().unwrap() != '@' {
+    if units == 0 || p >= s.len() || !s[p..].starts_with('@') {
         return None;
     }
     let pw_end = p;
@@ -5903,9 +5895,7 @@ fn db_url_query_scheme_at(s: &str, pos: usize) -> Option<usize> {
             let mut p = pos + base.len();
             if base == "postgres" && starts_with_ignore_ascii_case(&s[p..], "ql") {
                 p += 2;
-            } else if (base == "redis" || base == "amqp")
-                && starts_with_ignore_ascii_case(&s[p..], "s")
-            {
+            } else if (base == "redis" || base == "amqp") && starts_with_ignore_ascii_case(&s[p..], "s") {
                 p += 1;
             }
             p_opt = Some(p);
@@ -5913,7 +5903,7 @@ fn db_url_query_scheme_at(s: &str, pos: usize) -> Option<usize> {
         }
     }
     let mut p = p_opt?;
-    if p < s.len() && s[p..].chars().next().unwrap() == '+' {
+    if p < s.len() && s[p..].starts_with('+') {
         let mut q = p + 1;
         while q < s.len() {
             let c = s[q..].chars().next().unwrap();
@@ -5927,17 +5917,12 @@ fn db_url_query_scheme_at(s: &str, pos: usize) -> Option<usize> {
             p = q;
         }
     }
-    if s[p..].starts_with("://") {
-        Some(p + 3)
-    } else {
-        None
-    }
+    if s[p..].starts_with("://") { Some(p + 3) } else { None }
 }
 
 fn query_pw_key_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)[?&;](?:(?:ssl)?password|passwd|pwd)=").expect("query pw key")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)[?&;](?:(?:ssl)?password|passwd|pwd)=").expect("query pw key"));
     &RE
 }
 
@@ -5946,7 +5931,7 @@ fn is_query_template_value(value: &str) -> bool {
 }
 
 fn sibling_key_at(s: &str, pos: usize) -> bool {
-    if pos >= s.len() || s[pos..].chars().next().unwrap() != ';' {
+    if pos >= s.len() || !s[pos..].starts_with(';') {
         return false;
     }
     let mut p = pos + 1;
@@ -5966,14 +5951,16 @@ fn sibling_key_at(s: &str, pos: usize) -> bool {
             break;
         }
     }
-    p < s.len() && s[p..].chars().next().unwrap() == '='
+    p < s.len() && s[p..].starts_with('=')
 }
 
 fn mask_query_params(query: &str) -> String {
     let mut out = String::new();
     let mut pos = 0usize;
     loop {
-        let Some(m) = query_pw_key_re().find(&query[pos..]) else { break };
+        let Some(m) = query_pw_key_re().find(&query[pos..]) else {
+            break;
+        };
         let key_end = pos + m.end();
         let mut head_end = key_end;
         while head_end < query.len() {
@@ -6029,7 +6016,7 @@ fn try_db_url_query_at(s: &str, pos: usize) -> Option<(usize, String)> {
         }
         p += c.len_utf8();
     }
-    if p >= s.len() || s[p..].chars().next().unwrap() != '?' {
+    if p >= s.len() || !s[p..].starts_with('?') {
         return None;
     }
     p += 1;
@@ -6079,9 +6066,7 @@ fn webhook_branch_res() -> &'static [Regex] {
 }
 
 fn try_webhook_at(s: &str, pos: usize) -> Option<(usize, String)> {
-    if !(starts_with_ignore_ascii_case(&s[pos..], "http://")
-        || starts_with_ignore_ascii_case(&s[pos..], "https://"))
-    {
+    if !(starts_with_ignore_ascii_case(&s[pos..], "http://") || starts_with_ignore_ascii_case(&s[pos..], "https://")) {
         return None;
     }
     for (idx, re) in webhook_branch_res().iter().enumerate() {
@@ -6122,16 +6107,13 @@ fn redact_db_url_query_passwords(text: &str) -> String {
 
 fn url_bare_token_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)((?:https?|wss?|git|ssh|ftp|ftps|sftp)://)([^\s:@/"]{8,})(@[^\s]+)"#)
-            .expect("url bare token")
+        Regex::new(r#"(?i)((?:https?|wss?|git|ssh|ftp|ftps|sftp)://)([^\s:@/"]{8,})(@[^\s]+)"#).expect("url bare token")
     });
     &RE
 }
 
 fn url_userinfo_pair_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(//)([^/\s?#@"]+)@"#).expect("url userinfo pair")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(//)([^/\s?#@"]+)@"#).expect("url userinfo pair"));
     &RE
 }
 
@@ -6169,9 +6151,8 @@ fn redact_url_credentials(text: &str, _code_file: bool, _file_read: bool) -> Str
 }
 
 fn network_path_userinfo_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(//)([^/\s?#@:"]+):([^/\s?#@"]{8,})@"#).expect("network path userinfo")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(//)([^/\s?#@:"]+):([^/\s?#@"]{8,})@"#).expect("network path userinfo"));
     &RE
 }
 
@@ -6220,9 +6201,8 @@ fn redact_network_path_userinfo(text: &str) -> String {
 }
 
 fn jwt_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2}").expect("jwt")
-    });
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"eyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_=-]{4,}){0,2}").expect("jwt"));
     &RE
 }
 
@@ -6230,10 +6210,10 @@ fn redact_webapp_links(text: &str) -> String {
     replace_scanning(text, |s, pos| {
         let rest = &s[pos..];
         if rest.starts_with("hermes-session=") {
-            if let Some(prev) = prev_char(s, pos) {
-                if prev.is_ascii_alphanumeric() || matches!(prev, '_' | '-') {
-                    return None;
-                }
+            if let Some(prev) = prev_char(s, pos)
+                && (prev.is_ascii_alphanumeric() || matches!(prev, '_' | '-'))
+            {
+                return None;
             }
             let token_start = pos + "hermes-session=".len();
             let mut p = token_start;
@@ -6294,7 +6274,9 @@ fn redact_webapp_links(text: &str) -> String {
                     prefiks_koniec = Some((token_start, t));
                 }
             }
-            let Some((token_start, t)) = prefiks_koniec else { return None };
+            let Some((token_start, t)) = prefiks_koniec else {
+                return None;
+            };
             let prefix = &s[pos..token_start];
             return Some((t, format!("{prefix}***")));
         }
@@ -6304,16 +6286,31 @@ fn redact_webapp_links(text: &str) -> String {
 
 fn form_body_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*(?:&[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*)+\z")
-            .expect("form body")
+        Regex::new(r"\A[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*(?:&[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*)+\z").expect("form body")
     });
     &RE
 }
 
 const SENSITIVE_QUERY_PARAMS: &[&str] = &[
-    "access_token", "refresh_token", "id_token", "token", "api_key", "apikey",
-    "client_secret", "password", "auth", "jwt", "session", "secret", "key",
-    "code", "signature", "x-amz-signature", "x-goog-signature", "sig", "usertoken",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "token",
+    "api_key",
+    "apikey",
+    "client_secret",
+    "password",
+    "auth",
+    "jwt",
+    "session",
+    "secret",
+    "key",
+    "code",
+    "signature",
+    "x-amz-signature",
+    "x-goog-signature",
+    "sig",
+    "usertoken",
 ];
 
 fn redact_query_string(query: &str) -> String {
@@ -6348,13 +6345,13 @@ fn redact_form_body(text: &str) -> String {
 
 fn redact_phone_numbers(text: &str) -> String {
     replace_scanning(text, |s, pos| {
-        if s[pos..].chars().next().unwrap() != '+' {
+        if !s[pos..].starts_with('+') {
             return None;
         }
-        if let Some(prev) = prev_char(s, pos) {
-            if prev.is_ascii_alphanumeric() || prev == '_' || prev == '.' {
-                return None;
-            }
+        if let Some(prev) = prev_char(s, pos)
+            && (prev.is_ascii_alphanumeric() || prev == '_' || prev == '.')
+        {
+            return None;
         }
         let after_plus = pos + 1;
         if after_plus >= s.len() {
@@ -6382,9 +6379,13 @@ fn redact_phone_numbers(text: &str) -> String {
         let max_k = digits.len().min(14);
         let mut wybrany = None;
         for k in (6..=max_k).rev() {
-            let end_pos = if k == 0 { digits_start } else { digits[k - 1].0 + digits[k - 1].1.len_utf8() };
+            let end_pos = if k == 0 {
+                digits_start
+            } else {
+                digits[k - 1].0 + digits[k - 1].1.len_utf8()
+            };
             let next = s[end_pos..].chars().next();
-            let ok = next.map_or(true, |n| !n.is_ascii_alphanumeric());
+            let ok = next.is_none_or(|n| !n.is_ascii_alphanumeric());
             if ok {
                 wybrany = Some((k, end_pos));
                 break;
@@ -6406,9 +6407,7 @@ fn redact_phone_numbers(text: &str) -> String {
 }
 
 fn kv_connstr_gate_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:password|pwd)\s*=").expect("kv connstr gate")
-    });
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:password|pwd)\s*=").expect("kv connstr gate"));
     &RE
 }
 
@@ -6548,9 +6547,7 @@ fn splitlines_keepends(s: &str) -> Vec<String> {
 fn find_kv_pw_match(chars: &[char], from: usize) -> Option<(usize, usize, usize)> {
     let mut i = from;
     while i < chars.len() {
-        let lewa_ok = i == 0
-            || py_is_space(chars[i - 1])
-            || matches!(chars[i - 1], ';' | '"' | '\'');
+        let lewa_ok = i == 0 || py_is_space(chars[i - 1]) || matches!(chars[i - 1], ';' | '"' | '\'');
         if !lewa_ok {
             i += 1;
             continue;
@@ -6609,19 +6606,14 @@ fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
         let vend = kv_value_end(&chars, vstart, semicolon);
         let value: String = chars[vstart..vend].iter().collect();
         if value.is_empty()
-            || (!semicolon
-                && matches!(chars[m_end - 1], ' ' | '\t')
-                && !matches!(chars[eq_pos - 1], ' ' | '\t'))
+            || (!semicolon && matches!(chars[m_end - 1], ' ' | '\t') && !matches!(chars[eq_pos - 1], ' ' | '\t'))
         {
             continue;
         }
         scanned = vend;
         let masked = if chars[vstart] == '{' && semicolon {
             "{***}".to_owned()
-        } else if matches!(chars[vstart], '"' | '\'')
-            && vend > vstart + 1
-            && chars[vend - 1] == chars[vstart]
-        {
+        } else if matches!(chars[vstart], '"' | '\'') && vend > vstart + 1 && chars[vend - 1] == chars[vstart] {
             let q = chars[vstart];
             format!("{q}***{q}")
         } else {

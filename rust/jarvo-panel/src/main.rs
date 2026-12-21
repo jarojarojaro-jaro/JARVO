@@ -4,11 +4,20 @@
 //! `os_rozmowy`, `zapisy` i `strumien` są w osobnych plikach; `czytnik` czyta sesje Hermesa, a `zbieracz`
 //! (tylko przy `JARVO_PANEL_OBSERWATOR=1`) zbiera oś floty.
 
+mod aplikacja;
+mod aplikacje;
 mod czytnik;
+mod hermes;
 mod karty;
+mod linki;
+mod mozg_zrodla;
 mod os_floty;
 mod os_rozmowy;
+mod pliki;
+#[cfg(test)]
+mod porownanie;
 mod raporty;
+mod redakcja;
 mod rozmowy;
 mod strumien;
 mod wejscie;
@@ -35,7 +44,7 @@ const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PORT_DOMYSLNY: u16 = 9119;
 const PORT_HERMESA_DOMYSLNY: u16 = 9121;
 const KLUCZ_MIN: usize = 32;
-const UKRYTE: &str = "[ukryte]";
+pub(crate) use redakcja::utajnij;
 const METODY_ZAPISU: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 const CSRF_ODCZYT_PL: &str = "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.";
 const CSRF_ODCZYT_EN: &str = "Read refused: the request did not come from the Jarvo dashboard.";
@@ -153,7 +162,12 @@ fn aplikacja(
         .merge(os_floty::router(home.clone()))
         .merge(rozmowy::router(home.clone(), hub.clone()))
         .merge(os_rozmowy::router(home.clone()))
-        .merge(zapisy::router(home, hub.clone()))
+        .merge(zapisy::router(home.clone(), hub.clone()))
+        .merge(aplikacje::router(home.clone()))
+        .merge(aplikacja::router(home.clone(), hub.clone()))
+        .merge(pliki::router(home.clone()))
+        .merge(linki::router(home.clone()))
+        .merge(mozg_zrodla::router(home))
         .merge(strumien::router(hub));
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
@@ -261,23 +275,6 @@ pub(crate) fn blad(status: u16, kod: &str, pl: &str, en: &str) -> Response {
             }
         }),
     )
-}
-
-/// `ochrona.utajnij`: wzorce `infra_zasady::ukryj_sekrety` z tym samym znacznikiem co Python (`[ukryte]`).
-pub(crate) fn utajnij(tekst: &str) -> String {
-    let znacznik = jarvo_rdzen::infra_zasady::ZNACZNIK;
-    if !tekst.contains(znacznik) {
-        let (wynik, n) = jarvo_rdzen::infra_zasady::ukryj_sekrety(tekst);
-        return if n == 0 { wynik } else { wynik.replace(znacznik, UKRYTE) };
-    }
-    let mut oslona = String::from("\u{1}jarvo-znacznik");
-    while tekst.contains(&oslona) {
-        oslona.push('_');
-    }
-    let wejscie = tekst.replace(znacznik, &oslona);
-    let (wynik, n) = jarvo_rdzen::infra_zasady::ukryj_sekrety(&wejscie);
-    let wynik = if n == 0 { wynik } else { wynik.replace(znacznik, UKRYTE) };
-    wynik.replace(&oslona, znacznik)
 }
 
 struct FormatterPythona;

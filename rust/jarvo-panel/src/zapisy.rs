@@ -123,22 +123,7 @@ static STERUJACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących"));
 static KOMENDA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$").expect("wzór komendy"));
-static PROC_ENVIRON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór /proc"));
-static POUFNY_BAZA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"^(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey|",
-        r"state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)|[\w.-]+-token|",
-        r"id_(?:rsa|ed25519|ecdsa|dsa))$"
-    ))
-    .expect("wzór pliku poświadczeń")
-});
-static POUFNY_SLASH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"^(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|",
-        r"\.git-credentials|\.pypirc|Cookies|Login Data(?: For Account)?|Web Data|Local State)$"
-    ))
-    .expect("wzór ścieżki poświadczeń")
-});
+use crate::redakcja::poufny_krok;
 
 #[derive(Clone)]
 struct Stan {
@@ -1138,86 +1123,6 @@ fn czy_komenda(tekst: &str) -> bool {
 
 fn znaki_sterujace(tekst: &str) -> bool {
     STERUJACE.is_match(tekst)
-}
-
-fn poufny_krok(tekst: &str) -> bool {
-    for fragment in [
-        ".secrets/",
-        ".config/gh/",
-        "deploy3/",
-        ".vnc/",
-        ".agy-konta/",
-        ".local/share/keyrings/",
-        ".gnupg/",
-    ] {
-        if tekst.contains(fragment) {
-            return true;
-        }
-    }
-    if PROC_ENVIRON.is_match(tekst) {
-        return true;
-    }
-    if tekst.contains(".ssh/") {
-        let mut od = 0usize;
-        while let Some(pos) = tekst[od..].find(".ssh/") {
-            let po = &tekst[od + pos + 5..];
-            let wykluczony_config = po.starts_with("config") && granica_slowa(po, 6);
-            let wykluczony_pub = segment_pub(po);
-            if !wykluczony_config && !wykluczony_pub {
-                return true;
-            }
-            od += pos + 5;
-        }
-    }
-    let baza = tekst.rsplit('/').next().unwrap_or(tekst);
-    POUFNY_BAZA.is_match(baza) || POUFNY_SLASH.is_match(baza)
-}
-
-fn znak_slowa(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-fn granica_slowa(tekst: &str, koniec_bajtow: usize) -> bool {
-    let cel = tekst[..koniec_bajtow.min(tekst.len())].chars().count();
-    let mut znaki = tekst.chars();
-    let mut poprzedni = false;
-    for _ in 0..cel {
-        let Some(c) = znaki.next() else {
-            return false;
-        };
-        poprzedni = znak_slowa(c);
-    }
-    match znaki.next() {
-        None => poprzedni,
-        Some(c) => poprzedni != znak_slowa(c),
-    }
-}
-
-fn segment_pub(po: &str) -> bool {
-    let segment = po.split('/').next().unwrap_or(po);
-    if segment.is_empty()
-        || !segment
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-')
-    {
-        return false;
-    }
-    for (i, _) in segment.match_indices(".pub") {
-        if i == 0 {
-            continue;
-        }
-        let koniec = i + 4;
-        let poprzedni = segment[..i].chars().last().is_some_and(znak_slowa);
-        let nastepny = segment[koniec..].chars().next();
-        let granica = match nastepny {
-            None => poprzedni,
-            Some(c) => poprzedni != znak_slowa(c),
-        };
-        if granica {
-            return true;
-        }
-    }
-    false
 }
 
 fn as_posix(p: &Path) -> String {

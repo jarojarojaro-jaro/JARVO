@@ -25,8 +25,8 @@ pub(crate) fn wywolaj(operacja: &str, dane: Value) -> Result<Value, String> {
     let mut zadanie = Map::new();
     zadanie.insert("operacja".to_owned(), Value::String(operacja.to_owned()));
     zadanie.insert("dane".to_owned(), dane);
-    let wejscie = serde_json::to_vec(&Value::Object(zadanie))
-        .map_err(|e| format!("Hermes: nie zapisano zadania: {e}"))?;
+    let wejscie =
+        serde_json::to_vec(&Value::Object(zadanie)).map_err(|e| format!("Hermes: nie zapisano zadania: {e}"))?;
     let mut dziecko = Command::new(python)
         .args(["-I", "-X", "utf8", "-c", SKRYPT])
         .stdin(Stdio::piped())

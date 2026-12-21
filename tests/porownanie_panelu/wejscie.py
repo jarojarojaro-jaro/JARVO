@@ -69,7 +69,7 @@ def sprawdz(serwer, panel, env, katalog):
             assert c.get(url, headers={'Host': 'obca.example'}).status_code == 400
             assert c.get(url, headers={'Origin': 'http://127.0.0.1:9120'}).status_code == 403
             assert c.get(url, headers={'X-Jarvo-Silnik': '0'}).status_code == 403
-            for sciezka in (url, '/api/chat'):
+            for sciezka in (url, '/api/chat', url + '/..%2F..%2F..%2F..%2Fjarvo'):
                 r = c.build_request('GET', sciezka)
                 del r.headers['X-Hermes-Session-Token']
                 assert c.send(r).status_code == 401

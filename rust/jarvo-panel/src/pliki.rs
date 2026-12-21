@@ -8,8 +8,8 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_stream::stream;
@@ -44,8 +44,7 @@ const DETAIL_PLIK: &str = "Plik poza katalogami floty albo nie istnieje";
 const DETAIL_ZASOB: &str = "Nie ma takiego zasobu";
 const DETAIL_BRAK_PULPITU: &str =
     "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz skopiować.";
-const CSP_PLIK: &str =
-    "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
+const CSP_PLIK: &str = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
 const CACHE_PLIK: &str = "private, max-age=30";
 const CACHE_ZASOB: &str = "private, max-age=31536000, immutable";
 const LIMIT_ZAKRESOW: usize = 100;
@@ -73,13 +72,8 @@ struct Stan {
 
 pub(crate) fn router(home: PathBuf) -> Router {
     let os_name = if cfg!(windows) { "nt" } else { "posix" };
-    let home = hq_sciezki::korzen_danych(
-        Some(home.as_os_str()),
-        &Proces,
-        os_name,
-        system::SYS_PLATFORM,
-    )
-    .unwrap_or_else(|_| system::pathlib(home.as_os_str()));
+    let home = hq_sciezki::korzen_danych(Some(home.as_os_str()), &Proces, os_name, system::SYS_PLATFORM)
+        .unwrap_or_else(|_| system::pathlib(home.as_os_str()));
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
     let zasoby = system::pathlib(
@@ -153,11 +147,7 @@ async fn file(State(stan): State<Stan>, request: Request) -> Response {
     } else {
         None
     };
-    let filename = if download {
-        Some(nazwa_path(&sciezka))
-    } else {
-        None
-    };
+    let filename = if download { Some(nazwa_path(&sciezka)) } else { None };
     let naglowki = vec![
         ("x-content-type-options".to_owned(), "nosniff".to_owned()),
         ("content-security-policy".to_owned(), CSP_PLIK.to_owned()),
@@ -338,18 +328,18 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn zasoby_puste(State(stan): State<Stan>, request: Request) -> Response {
-    zasoby_odpowiedz(&stan, "", &request).await
+    zasoby_odpowiedz(&stan, "", request.headers()).await
 }
 
 async fn zasoby_trasa(State(stan): State<Stan>, request: Request) -> Response {
     let sciezka = request.uri().path();
     let raw = sciezka.strip_prefix("/zasoby/").unwrap_or("");
     let nazwa = percent_decode_str(raw).decode_utf8_lossy().into_owned();
-    zasoby_odpowiedz(&stan, &nazwa, &request).await
+    zasoby_odpowiedz(&stan, &nazwa, request.headers()).await
 }
 
-async fn zasoby_odpowiedz(stan: &Stan, nazwa: &str, request: &Request) -> Response {
-    let gzip_ok = wartosc_naglowka(request.headers(), "accept-encoding")
+async fn zasoby_odpowiedz(stan: &Stan, nazwa: &str, headers: &HeaderMap) -> Response {
+    let gzip_ok = wartosc_naglowka(headers, "accept-encoding")
         .unwrap_or_default()
         .to_ascii_lowercase()
         .contains("gzip");
@@ -359,15 +349,7 @@ async fn zasoby_odpowiedz(stan: &Stan, nazwa: &str, request: &Request) -> Respon
     let Some(typ) = typ_zasobu(nazwa) else {
         return blad_wewnetrzny();
     };
-    odpowiedz_plikiem(
-        plik,
-        Some(typ.to_owned()),
-        naglowki,
-        None,
-        "inline",
-        request.headers(),
-    )
-    .await
+    odpowiedz_plikiem(plik, Some(typ.to_owned()), naglowki, None, "inline", headers).await
 }
 
 // ------------------------------------------------------------------------------------------- ścieżki i walidacja
@@ -421,10 +403,7 @@ fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Va
     m.insert("type".to_owned(), Value::String(typ.to_owned()));
     m.insert(
         "loc".to_owned(),
-        Value::Array(vec![
-            Value::String("query".to_owned()),
-            Value::String(pole.to_owned()),
-        ]),
+        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
     );
     m.insert("msg".to_owned(), Value::String(msg.to_owned()));
     m.insert("input".to_owned(), input);
@@ -486,10 +465,7 @@ async fn odpowiedz_plikiem(
 ) -> Response {
     let mut naglowki = HeaderMap::new();
     for (k, v) in naglowki_bazowe {
-        if let (Ok(nazwa), Ok(wartosc)) = (
-            HeaderName::from_bytes(k.as_bytes()),
-            HeaderValue::from_str(&v),
-        ) {
+        if let (Ok(nazwa), Ok(wartosc)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
             naglowki.insert(nazwa, wartosc);
         }
     }
@@ -562,7 +538,7 @@ async fn odpowiedz_plikiem(
     if let Some(zakres_h) = http_range {
         let uzyj = match &http_if_range {
             None => true,
-            Some(ir) => !ir.starts_with("W/") && (ir == last_modified || ir == etag),
+            Some(ir) => !ir.starts_with("W/") && (ir == &last_modified || ir == &etag),
         };
         if uzyj {
             match parsuj_zakres(&zakres_h, rozmiar) {
@@ -603,21 +579,14 @@ async fn odpowiedz_plikiem(
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("")
                 .to_owned();
-            let static_part = 49usize
-                + boundary.len()
-                + content_type.len()
-                + rozmiar.to_string().len();
+            let static_part = 49usize + boundary.len() + content_type.len() + rozmiar.to_string().len();
             let mut content_length = 4usize + boundary.len();
             for &(start, end) in &lista {
-                content_length += start.to_string().len()
-                    + (end - 1).to_string().len()
-                    + static_part
-                    + (end - start) as usize;
+                content_length +=
+                    start.to_string().len() + (end - 1).to_string().len() + static_part + (end - start) as usize;
             }
             let mut naglowki_mp = naglowki.clone();
-            if let Ok(v) =
-                HeaderValue::from_str(&format!("multipart/byteranges; boundary={boundary}"))
-            {
+            if let Ok(v) = HeaderValue::from_str(&format!("multipart/byteranges; boundary={boundary}")) {
                 naglowki_mp.insert(header::CONTENT_TYPE, v);
             }
             if let Ok(v) = HeaderValue::from_str(&content_length.to_string()) {
@@ -757,10 +726,7 @@ fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZa
     if zakresy.iter().any(|(s, e)| s >= e) {
         return Err(BladZakresu::Zly("Range header: start must be less than end"));
     }
-    let mut wynik: Vec<(u64, u64)> = zakresy
-        .iter()
-        .map(|(s, e)| (*s as u64, *e as u64))
-        .collect();
+    let mut wynik: Vec<(u64, u64)> = zakresy.iter().map(|(s, e)| (*s as u64, *e as u64)).collect();
     if wynik.len() == 1 {
         return Ok(wynik);
     }
@@ -861,19 +827,19 @@ fn losowy_hex(bajtow: usize) -> String {
 
 fn md5_hex(dane: &[u8]) -> String {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
-        14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15,
-        21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
+        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
+        10, 15, 21,
     ];
     const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8,
+        0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+        0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87,
+        0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039,
+        0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+        0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
+        0xeb86d391,
     ];
     let mut wiadomosc = dane.to_vec();
     let dlugosc_bitow = (dane.len() as u64).wrapping_mul(8);
@@ -886,9 +852,9 @@ fn md5_hex(dane: &[u8]) -> String {
     let mut b0: u32 = 0xefcd_ab89;
     let mut c0: u32 = 0x98ba_dcfe;
     let mut d0: u32 = 0x1032_5476;
-    for blok in wiadomosc.chunks_exact(64) {
+    for blok in wiadomosc.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
-        for (i, slowo) in blok.chunks_exact(4).enumerate() {
+        for (i, slowo) in blok.as_chunks::<4>().0.iter().enumerate() {
             m[i] = u32::from_le_bytes([slowo[0], slowo[1], slowo[2], slowo[3]]);
         }
         let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
@@ -899,10 +865,7 @@ fn md5_hex(dane: &[u8]) -> String {
                 32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let suma = f
-                .wrapping_add(a)
-                .wrapping_add(K[i])
-                .wrapping_add(m[g]);
+            let suma = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
             let nowe_b = b.wrapping_add(suma.rotate_left(S[i]));
             a = d;
             d = c;
@@ -928,13 +891,8 @@ fn zasob(stan: &Stan, nazwa: &str, gzip_ok: bool) -> Option<(PathBuf, Vec<(Strin
         return None;
     }
     let p = system::pathlib(stan.zasoby.join(nazwa).as_os_str());
-    let p_res = system::realpath(p.as_os_str())
-        .ok()
-        .map(|r| system::pathlib(&r))?;
-    let z_res = system::realpath(stan.zasoby.as_os_str())
-        .ok()
-        .map(|r| system::pathlib(&r))
-        .unwrap_or_else(|| system::pathlib(stan.zasoby.as_os_str()));
+    let p_res = system::realpath(p.as_os_str()).ok()?;
+    let z_res = system::realpath(stan.zasoby.as_os_str()).ok()?;
     if !hq_hq_core::within(&p_res, &z_res) {
         return None;
     }
@@ -950,11 +908,7 @@ fn zasob(stan: &Stan, nazwa: &str, gzip_ok: bool) -> Option<(PathBuf, Vec<(Strin
             return Some((gz, naglowki));
         }
     }
-    if czy_plik(&p) {
-        Some((p, naglowki))
-    } else {
-        None
-    }
+    if czy_plik(&p) { Some((p, naglowki)) } else { None }
 }
 
 fn czy_plik(p: &Path) -> bool {
@@ -1153,9 +1107,7 @@ fn uruchom_polecenie(polecenie: &Polecenie) -> io::Result<()> {
             }
         }
     };
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -1270,7 +1222,7 @@ fn dekoduj_json(b: &[u8]) -> Option<String> {
 
 fn splitext(s: &str) -> (&str, &str) {
     let sep = if cfg!(windows) {
-        s.rfind(|c: char| c == '/' || c == '\\')
+        s.rfind(['/', '\\'])
     } else {
         s.rfind('/')
     };
@@ -1294,11 +1246,7 @@ fn zgadnij_typ_mime(zrodlo: &str) -> Option<String> {
     let mut ext = e.to_owned();
     loop {
         let nizszy = ext.to_lowercase();
-        let Some(mapowany) = SUFFIX_MAP
-            .iter()
-            .find(|(k, _)| *k == nizszy.as_str())
-            .map(|(_, v)| *v)
-        else {
+        let Some(mapowany) = SUFFIX_MAP.iter().find(|(k, _)| *k == nizszy.as_str()).map(|(_, v)| *v) else {
             break;
         };
         let zlozony = format!("{base}{mapowany}");
@@ -1398,7 +1346,10 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".deb", "application/x-debian-package"),
     (".dll", "application/octet-stream"),
     (".doc", "application/msword"),
-    (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    (
+        ".docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ),
     (".dot", "application/msword"),
     (".dvi", "application/x-dvi"),
     (".emf", "image/emf"),
@@ -1494,7 +1445,10 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".ppm", "image/x-portable-pixmap"),
     (".pps", "application/vnd.ms-powerpoint"),
     (".ppt", "application/vnd.ms-powerpoint"),
-    (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    (
+        ".pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ),
     (".ps", "application/postscript"),
     (".pwz", "application/vnd.ms-powerpoint"),
     (".py", "text/x-python"),
@@ -1558,7 +1512,10 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".xbm", "image/x-xbitmap"),
     (".xlb", "application/vnd.ms-excel"),
     (".xls", "application/vnd.ms-excel"),
-    (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    (
+        ".xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ),
     (".xml", "text/xml"),
     (".xpdl", "application/xml"),
     (".xpm", "image/x-xpixmap"),

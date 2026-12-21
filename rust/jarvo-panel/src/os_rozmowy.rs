@@ -54,7 +54,7 @@ const PUSTO_EN: &str = "Select conversations to export.";
 const WZOR_SCIEZKI: &str = r#"[^\s,;"'<>()\[\]{}`]+"#;
 const PODAGENCI_OKNO_S: f64 = 86400.0;
 const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
-const UKRYTE: &str = "[ukryte]";
+use crate::redakcja::{poufny_krok, utajnij_krok};
 
 /// Klucze tożsamości obiektów dla pamięci `hq_scalanie` (czytnik, budzenia, etykieta, wzorzec ścieżek,
 /// utajnij) i skróty treści list wierszy sesji do pamięci pozycji członków.
@@ -74,69 +74,6 @@ static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe)
 static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(CzytnikOmp::new()));
 
 static DELEGACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
-
-/// Wzorce `ochrona.poufny_krok` (pliki z poświadczeniami). Każda alternatywa osobno, bo granica końca
-/// (lookahead) jest sprawdzana ręcznie, a nieudana granica nie może ukryć dłuższej alternatywy.
-static RE_POUFNE_1: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let prefiks = r#"(?:[\s/"'=:(<])"#;
-    let alternatywy = [
-        r"\.envrc",
-        r"\.env(?:\.[\w-]+)?",
-        r"[\w.-]*\.env",
-        r"auth\.json",
-        r"[\w.-]+\.token",
-        r"body_token",
-        r"adbkey",
-        r"state\.db(?:-wal|-shm)?",
-        r"[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)",
-        r"[\w.-]+-token",
-        r"id_(?:rsa|ed25519|ecdsa|dsa)",
-    ];
-    alternatywy
-        .iter()
-        .map(|a| Regex::new(&format!("{prefiks}(?:{a})")).expect("wzór poufny 1"))
-        .collect()
-});
-static RE_POUFNE_2: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let alternatywy = [
-        r"[\w.-]+\.(?:pem|key)",
-        r"(?:[\w.-]*[._-])?credentials(?:\.\w+)?",
-        r"\.netrc",
-        r"\.git-credentials",
-        r"\.pypirc",
-        r"Cookies",
-        r"Login Data For Account",
-        r"Login Data",
-        r"Web Data",
-        r"Local State",
-    ];
-    alternatywy
-        .iter()
-        .map(|a| Regex::new(&format!("/(?:{a})")).expect("wzór poufny 2"))
-        .collect()
-});
-static RE_SSH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.ssh/").expect("wzór ssh"));
-static RE_SSH_CONFIG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^config\b").expect("wzór config"));
-static RE_SSH_PUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.pub\b").expect("wzór pub"));
-static RE_POUFNE_3: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/")
-        .expect("wzór poufny 3")
-});
-static RE_PROC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór proc"));
-
-/// Wzorce `ochrona.utajnij_krok` (ponad `crate::utajnij`).
-static RE_BEARER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzór bearer"));
-static RE_PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r#"(?i)(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|"#,
-        r#"private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)"#,
-        r#"([^\s"',;}]{4,})"#,
-    ))
-    .expect("wzór przypisania")
-});
-static RE_HASLO_W_ADRESIE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)").expect("wzór hasła w adresie"));
 
 static RE_LINIA_PODAGENTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$").expect("wzór linii podagenta"));
@@ -389,119 +326,6 @@ fn zbior_z_parametru(pary: &[(String, String)], nazwa: &str) -> HashSet<String> 
         .filter(|x| !x.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-// ----------------------------------------------------------------------------------------------- utajnij krok
-
-fn utajnij_krok(tekst: &str) -> String {
-    let tekst = crate::utajnij(tekst);
-    let tekst = RE_BEARER
-        .replace_all(&tekst, |caps: &regex::Captures<'_>| {
-            let rodzaj = caps.get(1).map_or("", |m| m.as_str());
-            let spacja = caps.get(2).map_or("", |m| m.as_str());
-            format!("{rodzaj}{spacja}{UKRYTE}")
-        })
-        .into_owned();
-    let tekst = RE_PRZYPISANIE
-        .replace_all(&tekst, |caps: &regex::Captures<'_>| {
-            let wartosc = caps.get(2).map_or("", |m| m.as_str());
-            if wartosc.chars().any(|c| c.is_ascii_alphabetic()) {
-                let prefiks = caps.get(1).map_or("", |m| m.as_str());
-                format!("{prefiks}{UKRYTE}")
-            } else {
-                caps.get(0).map_or_else(String::new, |m| m.as_str().to_owned())
-            }
-        })
-        .into_owned();
-    RE_HASLO_W_ADRESIE
-        .replace_all(&tekst, |caps: &regex::Captures<'_>| {
-            let przod = caps.get(1).map_or("", |m| m.as_str());
-            let tyl = caps.get(2).map_or("", |m| m.as_str());
-            format!("{przod}{UKRYTE}{tyl}")
-        })
-        .into_owned()
-}
-
-fn sufiks_ok(tekst: &str, end: usize) -> bool {
-    match tekst[end..].chars().next() {
-        None => true,
-        Some(c) => system::py_isspace(c) || matches!(c, '"' | '\'' | ';' | '|' | ')' | '&' | '>' | ','),
-    }
-}
-
-fn dopasuj_1(re: &Regex, tekst: &str) -> bool {
-    let mut z = String::with_capacity(tekst.len() + 1);
-    z.push(' ');
-    z.push_str(tekst);
-    let mut od = 0usize;
-    while od < z.len() {
-        let Some(m) = re.find(&z[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        if sufiks_ok(&z, end) {
-            return true;
-        }
-        let Some(c) = z[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-fn dopasuj_z_sufiksem(re: &Regex, tekst: &str) -> bool {
-    let mut od = 0usize;
-    while od < tekst.len() {
-        let Some(m) = re.find(&tekst[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        if sufiks_ok(tekst, end) {
-            return true;
-        }
-        let Some(c) = tekst[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-fn dopasuj_ssh(tekst: &str) -> bool {
-    let mut od = 0usize;
-    while od < tekst.len() {
-        let Some(m) = RE_SSH.find(&tekst[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        let reszta = &tekst[end..];
-        if !RE_SSH_CONFIG.is_match(reszta) && !RE_SSH_PUB.is_match(reszta) {
-            return true;
-        }
-        let Some(c) = tekst[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-/// `ochrona.poufny_krok`: ścieżka wskazuje plik z poświadczeniami.
-fn poufny_krok(tekst: &str) -> bool {
-    if tekst.is_empty() {
-        return false;
-    }
-    if RE_POUFNE_1.iter().any(|re| dopasuj_1(re, tekst)) {
-        return true;
-    }
-    if RE_POUFNE_2.iter().any(|re| dopasuj_z_sufiksem(re, tekst)) {
-        return true;
-    }
-    dopasuj_ssh(tekst) || RE_POUFNE_3.is_match(tekst) || RE_PROC.is_match(tekst)
 }
 
 // ----------------------------------------------------------------------------------------------- pliki i omp

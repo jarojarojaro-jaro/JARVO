@@ -114,10 +114,10 @@ impl Zrodla {
         };
         {
             let pamiec = self.pamiec.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((znak, graf)) = pamiec.get(klucz) {
-                if znak == &sygnatura {
-                    return Ok(Some(graf.clone()));
-                }
+            if let Some((znak, graf)) = pamiec.get(klucz)
+                && znak == &sygnatura
+            {
+                return Ok(Some(graf.clone()));
             }
         }
         let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10).map_err(|_| BladGradu::Zly)?;
@@ -323,9 +323,7 @@ fn kategorie(lista: Option<&Value>) -> Vec<Value> {
         let foldery_wynik: Vec<Value> = foldery
             .iter()
             .filter_map(|f| match f {
-                Value::String(s) if !s.contains('/') && s.chars().count() <= 60 => {
-                    Some(Value::String(s.clone()))
-                }
+                Value::String(s) if !s.contains('/') && s.chars().count() <= 60 => Some(Value::String(s.clone())),
                 _ => None,
             })
             .take(20)
@@ -391,10 +389,7 @@ fn normalizuj(dane: &Value) -> Result<Value, BladGradu> {
         let id_krotki = przytnij(id_pelny, ID_MAKS);
         let mut w = Map::new();
         w.insert("id".to_owned(), Value::String(id_krotki.clone()));
-        w.insert(
-            "hub".to_owned(),
-            Value::Bool(n_obj.get("hub").is_some_and(prawdziwa)),
-        );
+        w.insert("hub".to_owned(), Value::Bool(n_obj.get("hub").is_some_and(prawdziwa)));
         for p in POLA_WEZLA {
             if let Some(Value::String(s)) = n_obj.get(p) {
                 w.insert(p.to_owned(), Value::String(przytnij(s, POLE_MAKS)));
@@ -407,9 +402,7 @@ fn normalizuj(dane: &Value) -> Result<Value, BladGradu> {
             w.insert("tytul".to_owned(), Value::String(tytul.to_owned()));
         }
         if !w.contains_key("folder") {
-            let folder = id_krotki
-                .split_once('/')
-                .map_or("", |(pierwszy, _)| pierwszy);
+            let folder = id_krotki.split_once('/').map_or("", |(pierwszy, _)| pierwszy);
             w.insert("folder".to_owned(), Value::String(folder.to_owned()));
         }
         let st = n_obj.get("we").or_else(|| n_obj.get("stopien"));
@@ -524,11 +517,7 @@ fn wczytaj_z_danych(dane: Option<&Value>) -> Vec<Wpis> {
         }
         let nazwa = przytnij(system::py_strip(&tekst_pythona(nazwa_v)), 60);
         let k_raw = str_or_empty(obj.get("klucz"));
-        let k = if pasuje_klucz(&k_raw)
-            && !zajete.contains(&k_raw)
-            && k_raw != "jarvo"
-            && k_raw != "zrodla"
-        {
+        let k = if pasuje_klucz(&k_raw) && !zajete.contains(&k_raw) && k_raw != "jarvo" && k_raw != "zrodla" {
             k_raw
         } else {
             klucz(&nazwa, &zajete)
@@ -594,10 +583,7 @@ fn wpis_json(wpis: &Wpis) -> Value {
     m.insert("nazwa".to_owned(), Value::String(wpis.nazwa.clone()));
     m.insert("nazwa_en".to_owned(), Value::String(wpis.nazwa_en.clone()));
     m.insert("rodzaj".to_owned(), Value::String("plik".to_owned()));
-    m.insert(
-        "notatka_url".to_owned(),
-        Value::String(wpis.notatka_url.clone()),
-    );
+    m.insert("notatka_url".to_owned(), Value::String(wpis.notatka_url.clone()));
     m.insert("widok_3d".to_owned(), Value::String(wpis.widok_3d.clone()));
     if wpis.notatki.is_some() {
         m.insert("tresc".to_owned(), Value::Bool(true));
@@ -737,9 +723,7 @@ async fn mozg_notatka(State(zrodla): State<Arc<Zrodla>>, request: Request) -> Re
 pub(crate) fn router(home: PathBuf) -> Router {
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
-    let zrodla = Arc::new(Zrodla::nowe(
-        jarvo_dir.join("konfig").join("mozg.json"),
-    ));
+    let zrodla = Arc::new(Zrodla::nowe(jarvo_dir.join("konfig").join("mozg.json")));
     Router::new()
         .route("/mozg/zrodla", get(mozg_zrodla))
         .route("/mozg/{klucz}", get(mozg_graf))

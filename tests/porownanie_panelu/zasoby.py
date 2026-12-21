@@ -1,0 +1,108 @@
+"""Trasy bez uruchamiania usług w tle z plugin_api i tymczasowa flota na dysku."""
+import ast
+import asyncio
+import gzip
+import json
+import os
+import re
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
+
+
+def dolacz(archiwum, router, home, silnik):
+    import aplikacje_agentow
+    import hq_core
+    import mozg_zrodla
+    import ochrona
+    import przenosne
+    import sciezki
+    import trasy_rozmow
+    from fastapi import HTTPException, Request
+    from fastapi.responses import FileResponse, JSONResponse
+    plugin = home / 'plugins/jarvo-hq/dashboard'
+    p = archiwum / 'hq/plugin/plugin_api.py'
+    drzewo = ast.parse(p.read_text(), str(p))
+    funkcje = {'file', 'reveal', '_otworz_folder', 'host_info', '_przyjmij', 'upload', '_zasob', 'zasoby',
+               '_port_podgladu', '_update_state', '_praca', '_po_pracy'}
+    stale = {'ZASOBY', 'ZASOB_WZOR', 'ZASOB_TYPY', 'ZASOB_NAGLOWKI', 'PREVIEW_PORT', 'UPDATE_FILE', 'UPDATE_REQUEST',
+             'UPDATER_STALE', 'PRACA_FILE', 'PRACA_STALE', 'RADA_POMOCNIKA'}
+    drzewo.body = [n for n in drzewo.body if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in funkcje)
+                   or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in stale)]
+    zakres = dict(globals(), **locals(), core=hq_core, ROOTS=hq_core.Roots(), HOME=home, _HERE=plugin,
+                  _silnik=lambda: silnik, _preview=SimpleNamespace())
+    exec(compile(drzewo, str(p), 'exec'), zakres)
+    mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
+    aplikacje = aplikacje_agentow.Aplikacje(home, home / 'jarvo', silnik.agenci.nazwy, uruchom=przenosne.uruchom)
+    aplikacje_agentow.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, aplikacje=aplikacje)
+
+
+def przygotuj(archiwum, home):
+    plugin = home / 'plugins/jarvo-hq/dashboard'
+    raport = home / 'jarvo/workspaces/raport Łódź'
+    raport.mkdir(parents=True)
+    for nazwa in ('wynik.txt', 'wynik.html', 'z\u0307aba.md', 'a.png', 'puste.txt'):
+        plik = raport / nazwa
+        plik.write_bytes('Zażółć gęślą jaźń\n'.encode() if nazwa != 'puste.txt' else b'')
+        os.utime(plik, (1795852000, 1795852000))
+    (raport / 'poza.txt').symlink_to(plugin / 'fleet.json')
+    zasoby = plugin / 'dist/zasoby'
+    zasoby.mkdir(parents=True)
+    js = zasoby / 'app-123456abcdef.js'
+    js.write_bytes(b'const x = 1;')
+    gz = js.with_suffix('.js.gz')
+    gz.write_bytes(gzip.compress(js.read_bytes(), mtime=0))
+    for plik in (js, gz):
+        os.utime(plik, (1795852000, 1795852000))
+    konfig = home / 'jarvo/konfig'
+    konfig.mkdir()
+    (konfig / 'mozg.json').write_text(json.dumps({'zrodla': [
+        {'nazwa': 'Łódź', 'graf': str(konfig / 'graf.json'), 'notatki': str(raport)},
+        {'nazwa': 'Łódź', 'graf': str(konfig / 'zly.json')}, {'nazwa': 'Brak', 'graf': str(konfig / 'brak.json')}]}))
+    (konfig / 'graf.json').write_text(json.dumps({'nodes': [{'id': 'a/b'}, {'id': 'a/b'}, {'id': 'c', 'we': 2}],
+                                                'links': [{'source': 'c', 'target': 'a/b'}, {'source': 'c', 'target': 'c'}]}))
+    (konfig / 'zly.json').write_bytes(b'{')
+    p = archiwum / 'tests/test_aplikacje_agentow.py'
+    drzewo = ast.parse(p.read_text(), str(p))
+    drzewo.body = [n for n in drzewo.body if (isinstance(n, ast.FunctionDef) and n.name == 'manifest')
+                   or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'SKRYPT')]
+    zakres = {}
+    exec(compile(drzewo, str(p), 'exec'), zakres)
+    profil = home / 'profiles/jarvo-gra'
+    (profil / 'app').mkdir(parents=True)
+    (profil / 'scripts').mkdir()
+    (profil / 'app/app.json').write_text(json.dumps(zakres['manifest']()))
+    (profil / 'scripts/gra.py').write_text(zakres['SKRYPT'])
+    flota = json.loads((plugin / 'fleet.json').read_text())
+    flota['agents'].append({'name': 'jarvo-gra', 'handle': 'gra', 'short': 'Gra', 'aliasy': []})
+    (plugin / 'fleet.json').write_text(json.dumps(flota))
+
+
+def seria(c, p, home):
+    folder = home / 'jarvo/workspaces/raport Łódź'
+    for nazwa in ('wynik.txt', 'wynik.html', 'z\u0307aba.md', 'a.png', 'puste.txt', 'brak', 'poza.txt'):
+        for download in ('true', 'false'):
+            c.get(p + '/file', params={'path': str(folder / nazwa), 'download': download})
+    for zakres in ('bytes=0-4', 'bytes=-2', 'bytes=100-102', 'bytes=4-', 'bytes=zly'):
+        c.get(p + '/file', params={'path': str(folder / 'wynik.txt')}, headers={'Range': zakres})
+    c.get(p + '/host')
+    c.post(p + '/reveal', json={'path': str(folder / 'wynik.txt')})
+    c.post(p + '/reveal', json={'path': str(folder / 'poza.txt')})
+    for nazwa in ('plik.txt', 'plik.txt', 'gęślą.png', '../a.txt', 'pusty'):
+        c.post(p + '/upload', headers={'X-File-Name': quote(nazwa)}, content=b'' if nazwa == 'pusty' else b'wynik')
+    for nazwa in ('app-123456abcdef.js', 'zle.js', 'app-123456abcdef.css'):
+        for kodowanie in ('identity', 'gzip'):
+            with c.stream('GET', p + '/zasoby/' + nazwa, headers={'Accept-Encoding': kodowanie}):
+                pass  # Rejestrator klienta czyta surową odpowiedź, także gzip.
+    for url in ('/mozg/zrodla', '/mozg/lodz', '/mozg/lodz-2', '/mozg/brak', '/mozg/B', '/mozg/obce'):
+        c.get(p + url)
+        c.get(p + url, headers={'sec-fetch-site': 'cross-site'})
+    for nid in ('z\u0307aba', '../poza', '/x', 'a//b', ''):
+        c.get(p + '/mozg/lodz/notatka', params={'id': nid})
+    for url in ('', '/jarvo-gra', '/obcy', '/JARVO', '/jarvo-gra..', '/..%2Fjarvo-gra', '/jarvo-gra/most/stan',
+                '/jarvo-gra/strona', '/jarvo-gra/dane/gra', '/jarvo-gra/dane/obce', '/jarvo-gra/dane/zle'):
+        c.get(p + '/aplikacje' + url)
+    for tekst in ('', ' ', 'a' * 301, 'Wpis żółć'):
+        c.post(p + '/aplikacje/jarvo-gra/akcje/szybko', json={'tekst': tekst})
+    c.get(p + '/aplikacje/jarvo-gra/dane/gra')

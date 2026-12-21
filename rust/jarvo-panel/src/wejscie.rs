@@ -115,7 +115,8 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
     let (jest_plugin, sesja_ok, wymaga, bilet) = {
         let sciezka = sciezka_kanoniczna(req.uri().path());
         let sciezka = sciezka.as_ref();
-        let jest_plugin = jest_sciezka_pluginu_jarva(sciezka);
+        let surowa = req.uri().path();
+        let jest_plugin = jest_sciezka_pluginu_jarva(surowa) || jest_sciezka_pluginu_jarva(sciezka);
         let sesja_ok = if ws {
             token_ws(req.uri().query(), stan.klucz.as_str())
         } else {
@@ -124,7 +125,7 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
         (
             jest_plugin,
             sesja_ok,
-            !ws && wymaga_sesji(sciezka),
+            !ws && (jest_plugin || wymaga_sesji(surowa) || wymaga_sesji(sciezka)),
             !ws && !jest_plugin && jest_bilet_hermesa(&req, sciezka),
         )
     };
@@ -464,7 +465,7 @@ fn jest_ws(req: &Request) -> bool {
 async fn przelot(stan: Arc<Stan>, req: Request) -> Response {
     let jest_plugin = {
         let sciezka = sciezka_kanoniczna(req.uri().path());
-        jest_sciezka_pluginu_jarva(sciezka.as_ref())
+        jest_sciezka_pluginu_jarva(req.uri().path()) || jest_sciezka_pluginu_jarva(sciezka.as_ref())
     };
     if jest_plugin {
         if !stan.proba {

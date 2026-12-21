@@ -12,12 +12,12 @@ use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use jarvo_rdzen::fundament::json;
 use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::fundament::skrot;
@@ -39,41 +39,79 @@ const STRONA_MAKS: u64 = 2_000_000;
 const STRONA_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
 img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 const KLUCZE: [&str; 20] = [
-    "wersja", "nazwa", "nazwa_en", "opis", "opis_en", "ikona", "akcent", "akcent_2", "zrodla", "akcje",
-    "widoki", "naglowek", "swieta", "przyrost", "uklad", "szybkie", "podglad", "odpowiedzi", "strona", "most",
+    "wersja",
+    "nazwa",
+    "nazwa_en",
+    "opis",
+    "opis_en",
+    "ikona",
+    "akcent",
+    "akcent_2",
+    "zrodla",
+    "akcje",
+    "widoki",
+    "naglowek",
+    "swieta",
+    "przyrost",
+    "uklad",
+    "szybkie",
+    "podglad",
+    "odpowiedzi",
+    "strona",
+    "most",
 ];
 const KLUCZE_ZRODLA: [&str; 3] = ["polecenie", "limit_s", "odswiez_s"];
 const KLUCZE_AKCJI: [&str; 15] = [
-    "etykieta", "etykieta_en", "ikona", "rodzaj", "szablon", "pole", "podpowiedz", "podpowiedz_en", "zdjecie",
-    "polecenie", "limit_s", "odswiez", "zapas", "opis", "opis_en",
+    "etykieta",
+    "etykieta_en",
+    "ikona",
+    "rodzaj",
+    "szablon",
+    "pole",
+    "podpowiedz",
+    "podpowiedz_en",
+    "zdjecie",
+    "polecenie",
+    "limit_s",
+    "odswiez",
+    "zapas",
+    "opis",
+    "opis_en",
 ];
 const KLUCZE_WIDOKU: [&str; 5] = ["id", "tytul", "tytul_en", "ikona", "sekcje"];
 const KLUCZE_SEKCJI: [&str; 6] = ["typ", "dane", "tytul", "tytul_en", "akcje", "szeroka"];
 const KLUCZE_MOSTU: [&str; 5] = ["stan", "wpis", "cofnij", "zdjecie", "zdjecie_en"];
 const TYPY: [&str; 12] = [
-    "poziom", "liczby", "atrybuty", "rozbicie", "misje", "bilans", "seria", "odznaki", "rekordy", "wyzwanie",
-    "wykres", "akcje",
+    "poziom", "liczby", "atrybuty", "rozbicie", "misje", "bilans", "seria", "odznaki", "rekordy", "wyzwanie", "wykres",
+    "akcje",
 ];
 const ODPOWIEDZI: [&str; 1] = ["karta-wyniku"];
 const TEKSTY: [(&str, usize); 12] = [
-    ("nazwa", 40), ("nazwa_en", 40), ("opis", 200), ("opis_en", 200), ("ikona", 8), ("etykieta", 40),
-    ("etykieta_en", 40), ("tytul", 40), ("tytul_en", 40), ("szablon", TEKST_MAKS), ("podpowiedz", 120),
+    ("nazwa", 40),
+    ("nazwa_en", 40),
+    ("opis", 200),
+    ("opis_en", 200),
+    ("ikona", 8),
+    ("etykieta", 40),
+    ("etykieta_en", 40),
+    ("tytul", 40),
+    ("tytul_en", 40),
+    ("szablon", TEKST_MAKS),
+    ("podpowiedz", 120),
     ("podpowiedz_en", 120),
 ];
 const ENV_PRZEPUSC: [&str; 8] = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "SYSTEMROOT", "TEMP", "TMP"];
 
 static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z][a-z0-9_]{0,31}\z").unwrap());
 static PROFIL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9-]{1,64}\z").unwrap());
-static SKRYPT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\Ascripts/[A-Za-z0-9_-]{1,64}\.py\z").unwrap());
+static SKRYPT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Ascripts/[A-Za-z0-9_-]{1,64}\.py\z").unwrap());
 static ARGUMENT_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A[\p{L}\p{N}_.,:=/+-](?:[\p{L}\p{N}_ .,:=/+-]{0,62}[\p{L}\p{N}_.,:=/+-])?\z").unwrap()
 });
 static SCIEZKA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z][a-z0-9_]{0,31}(?:\.[A-Za-z0-9_]{1,40}){0,8}\z").unwrap());
 static KOLOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9a-fA-F]{6}\z").unwrap());
-static STRONA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\.html\z").unwrap());
+static STRONA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\.html\z").unwrap());
 static DOCTYPE_RE: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(r"\A[\s\x1c-\x1f]*<!doctype[^>]*>")
         .case_insensitive(true)
@@ -677,28 +715,17 @@ fn zawiera(kontener: Option<&Value>, x: &Value) -> Result<bool, ()> {
     }
 }
 
-fn sprawdz_tekst(
-    mapa: &Map<String, Value>,
-    k: &str,
-    gdzie: &str,
-    bledy: &mut Vec<String>,
-    wymagany: bool,
-) {
+fn sprawdz_tekst(mapa: &Map<String, Value>, k: &str, gdzie: &str, bledy: &mut Vec<String>, wymagany: bool) {
     let Some(v) = mapa.get(k) else {
         if wymagany {
             bledy.push(format!("{gdzie}: brak „{k}”"));
         }
         return;
     };
-    let limit = TEKSTY
-        .iter()
-        .find(|(nazwa, _)| *nazwa == k)
-        .map_or(200, |(_, l)| *l);
+    let limit = TEKSTY.iter().find(|(nazwa, _)| *nazwa == k).map_or(200, |(_, l)| *l);
     let ok = match v {
         Value::String(s) => {
-            !system::py_strip(s).is_empty()
-                && s.chars().count() <= limit
-                && !s.chars().any(|c| (c as u32) < 32)
+            !system::py_strip(s).is_empty() && s.chars().count() <= limit && !s.chars().any(|c| (c as u32) < 32)
         }
         _ => false,
     };
@@ -707,13 +734,7 @@ fn sprawdz_tekst(
     }
 }
 
-fn sprawdz_polecenie(
-    p: Option<&Value>,
-    gdzie: &str,
-    bledy: &mut Vec<String>,
-    profil: Option<&Path>,
-    z_polem: bool,
-) {
+fn sprawdz_polecenie(p: Option<&Value>, gdzie: &str, bledy: &mut Vec<String>, profil: Option<&Path>, z_polem: bool) {
     let lista = match p {
         Some(Value::Array(a)) if (1..=12).contains(&a.len()) && a.iter().all(Value::is_string) => a,
         _ => {
@@ -723,14 +744,14 @@ fn sprawdz_polecenie(
     };
     let pierwszy = lista[0].as_str().unwrap_or("");
     if !SKRYPT_RE.is_match(pierwszy) {
-        bledy.push(format!("{gdzie}: pierwszy element to skrypt profilu scripts/<nazwa>.py"));
+        bledy.push(format!(
+            "{gdzie}: pierwszy element to skrypt profilu scripts/<nazwa>.py"
+        ));
     } else if let Some(profil) = profil {
         let skrypt = realpath(&profil.join(pierwszy));
         let scripts = realpath(&profil.join("scripts"));
         let ok = match (skrypt, scripts) {
-            (Ok(skrypt), Ok(scripts)) => {
-                skrypt.is_file() && skrypt.starts_with(&scripts) && skrypt != scripts
-            }
+            (Ok(skrypt), Ok(scripts)) => skrypt.is_file() && skrypt.starts_with(&scripts) && skrypt != scripts,
             _ => false,
         };
         if !ok {
@@ -758,16 +779,10 @@ fn sprawdz_polecenie(
     }
 }
 
-fn sprawdz_sciezka(
-    s: Option<&Value>,
-    gdzie: &str,
-    zrodla: &Map<String, Value>,
-    bledy: &mut Vec<String>,
-) {
+fn sprawdz_sciezka(s: Option<&Value>, gdzie: &str, zrodla: &Map<String, Value>, bledy: &mut Vec<String>) {
     let ok = match s {
         Some(Value::String(tekst)) => {
-            SCIEZKA_RE.is_match(tekst)
-                && tekst.split('.').next().is_some_and(|z| zrodla.contains_key(z))
+            SCIEZKA_RE.is_match(tekst) && tekst.split('.').next().is_some_and(|z| zrodla.contains_key(z))
         }
         _ => false,
     };
@@ -778,12 +793,7 @@ fn sprawdz_sciezka(
     }
 }
 
-fn sprawdz_sekcje(
-    s: &Value,
-    gdzie: &str,
-    m: &Map<String, Value>,
-    bledy: &mut Vec<String>,
-) -> Result<(), ()> {
+fn sprawdz_sekcje(s: &Value, gdzie: &str, m: &Map<String, Value>, bledy: &mut Vec<String>) -> Result<(), ()> {
     let Some(obj) = s.as_object() else {
         bledy.push(format!("{gdzie}: sekcja to obiekt"));
         return Ok(());
@@ -1093,9 +1103,7 @@ fn sprawdz(m: &Value, profil: Option<&Path>) -> Result<Vec<String>, ()> {
         } else if let Some(p_obj) = p.as_object() {
             sprawdz_sciezka(p_obj.get("dane"), "przyrost.dane", zrodla, &mut bledy);
             if let Some(j) = p_obj.get("jednostka") {
-                let ok = j
-                    .as_str()
-                    .is_some_and(|s| (1..=8).contains(&s.chars().count()));
+                let ok = j.as_str().is_some_and(|s| (1..=8).contains(&s.chars().count()));
                 if !ok {
                     bledy.push("przyrost.jednostka: 1–8 znaków".to_owned());
                 }
@@ -1132,9 +1140,7 @@ fn sprawdz_strone_i_most(
                     let katalog = realpath(&profil.join("app"));
                     let plik = realpath(&profil.join("app").join(s.as_str()));
                     match (katalog, plik) {
-                        (Ok(katalog), Ok(plik))
-                            if plik.is_file() && plik.starts_with(&katalog) && plik != katalog =>
-                        {
+                        (Ok(katalog), Ok(plik)) if plik.is_file() && plik.starts_with(&katalog) && plik != katalog => {
                             match fs::metadata(&plik) {
                                 Ok(meta) if meta.len() > STRONA_MAKS => {
                                     bledy.push(format!("strona: app/{s} ponad 2 MB"));
@@ -1190,11 +1196,7 @@ fn sprawdz_strone_i_most(
             _ => false,
         };
         if ma_pole != z_polem {
-            let opis = if z_polem {
-                "z polem {tekst}"
-            } else {
-                "bez pola {tekst}"
-            };
+            let opis = if z_polem { "z polem {tekst}" } else { "bez pola {tekst}" };
             bledy.push(format!("most.{k}: akcja {opis}"));
         } else {
             let ok = match ao.get("odswiez") {
@@ -1390,9 +1392,7 @@ impl Aplikacje {
             p.insert("ikona".to_owned(), ikona);
             p.insert("akcent".to_owned(), akcent);
             p.insert("strona".to_owned(), Value::Bool(strona));
-            if strona
-                && let Ok((_html, wersja)) = self.strona_plik(&a, mapa)
-            {
+            if strona && let Ok((_html, wersja)) = self.strona_plik(&a, mapa) {
                 p.insert("strona_wersja".to_owned(), Value::String(wersja));
             }
             out.push(Value::Object(p));
@@ -1836,10 +1836,7 @@ async fn akcja(
     };
     let limit_s = limit_z(a_obj.get("limit_s"))?;
     let odswiez: Vec<String> = match a_obj.get("odswiez") {
-        Some(Value::Array(lista)) => lista
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect(),
+        Some(Value::Array(lista)) => lista.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
         Some(_) => return Err(BladA::Wewnetrzny),
         None => mapa
             .get("zrodla")
@@ -1923,11 +1920,7 @@ async fn most_akcja(
         Value::String(s) => s.clone(),
         _ => String::new(),
     };
-    let stan_id = most
-        .get("stan")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let stan_id = most.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
     let r = akcja(stan.clone(), agent.clone(), akcja_id, tekst).await?;
     let z_wyniku = match &r.wynik {
         Some(J::Obj(pary)) => j_get(pary, "stan").cloned(),
@@ -1954,8 +1947,8 @@ async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -
                 for x in lista {
                     if let J::Obj(xm) = x {
                         let v = j_get(xm, "opis")
-                            .filter(|v| j_prawdziwa(*v))
-                            .or_else(|| j_get(xm, "rodzaj").filter(|v| j_prawdziwa(*v)));
+                            .filter(|v| j_prawdziwa(v))
+                            .or_else(|| j_get(xm, "rodzaj").filter(|v| j_prawdziwa(v)));
                         let s = match v {
                             Some(val) => j_str(val)?,
                             None => String::new(),
@@ -2015,15 +2008,12 @@ async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -
         J::Arr(nier.into_iter().map(J::Str).collect()),
     ));
     if let Some(J::Obj(pary)) = w
-        && let Some(uw) = j_get(pary, "uwaga").filter(|v| j_prawdziwa(*v))
+        && let Some(uw) = j_get(pary, "uwaga").filter(|v| j_prawdziwa(v))
     {
         let uwaga_tekst = j_str(uw)?;
         let uwaga_strip = system::py_strip(&uwaga_tekst);
         if !uwaga_strip.is_empty() {
-            out.push((
-                "uwaga".to_owned(),
-                J::Str(uwaga_strip.chars().take(300).collect()),
-            ));
+            out.push(("uwaga".to_owned(), J::Str(uwaga_strip.chars().take(300).collect())));
         }
     }
     Ok(J::Obj(out))
@@ -2091,11 +2081,7 @@ fn dlugosc_cialo(s: &str) -> i128 {
         && znaki
             .iter()
             .all(|c| *c == '_' || c.is_ascii_digit() || json::wartosc_cyfry(*c).is_some());
-    if ok && !neg {
-        i128::MAX
-    } else {
-        0
-    }
+    if ok && !neg { i128::MAX } else { 0 }
 }
 
 fn blad_zle_dane(pole: &str) -> Response {
@@ -2293,10 +2279,7 @@ async fn trasa_dane(State(stan): State<Arc<Aplikacje>>, request: Request) -> Res
     }
     match dane(stan, agent, zrodlo.clone()).await {
         Ok(j) => {
-            let out = J::Obj(vec![
-                ("zrodlo".to_owned(), J::Str(zrodlo)),
-                ("dane".to_owned(), j),
-            ]);
+            let out = J::Obj(vec![("zrodlo".to_owned(), J::Str(zrodlo)), ("dane".to_owned(), j)]);
             odpowiedz_j(200, &out)
         }
         Err(b) => odpowiedz_bledu(b),
@@ -2379,8 +2362,7 @@ async fn trasa_most_cofnij(State(stan): State<Arc<Aplikacje>>, request: Request)
 
 type KluczStanu = (PathBuf, PathBuf);
 
-static STANY: LazyLock<Mutex<HashMap<KluczStanu, Arc<Aplikacje>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static STANY: LazyLock<Mutex<HashMap<KluczStanu, Arc<Aplikacje>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn stan_aplikacji(home: &Path) -> Arc<Aplikacje> {
     let home_p = system::pathlib(home.as_os_str());
@@ -2396,10 +2378,7 @@ fn stan_aplikacji(home: &Path) -> Arc<Aplikacje> {
 }
 
 pub(crate) fn lista(home: &Path) -> Vec<Value> {
-    match stan_aplikacji(home).lista_wartosci() {
-        Ok(lista) => lista,
-        Err(_) => Vec::new(),
-    }
+    stan_aplikacji(home).lista_wartosci().unwrap_or_default()
 }
 
 pub(crate) fn router(home: PathBuf) -> Router {

@@ -8,8 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 const KOMIT_HERMESA: &str = "a6a705983d77be85fa50121eb5f7768f4f6c321d";
-const NIEUDANA_TURA_1: &str =
-    "Your request was not processed. Send it again if you still want me to carry it out.";
+const NIEUDANA_TURA_1: &str = "Your request was not processed. Send it again if you still want me to carry it out.";
 const NIEUDANA_TURA_2: &str =
     "This turn did not complete. Some actions may already have run; verify their effects before resending.";
 
@@ -32,17 +31,15 @@ fn pin_hermesa() {
     let mut w_sekcji_hermesa = false;
     let mut commit = None;
     for linia in MANIFEST.lines() {
-        if let Some(pierwszy) = linia.chars().next() {
-            if !pierwszy.is_whitespace() {
-                w_sekcji_hermesa = linia.trim_end() == "hermes:";
-                continue;
-            }
+        if let Some(pierwszy) = linia.chars().next()
+            && !pierwszy.is_whitespace()
+        {
+            w_sekcji_hermesa = linia.trim_end() == "hermes:";
+            continue;
         }
-        if w_sekcji_hermesa {
-            if let Some(wartosc) = linia.trim_start().strip_prefix("commit:") {
-                commit = Some(wartosc.trim().to_owned());
-                break;
-            }
+        if w_sekcji_hermesa && let Some(wartosc) = linia.trim_start().strip_prefix("commit:") {
+            commit = Some(wartosc.trim().to_owned());
+            break;
         }
     }
     assert_eq!(
@@ -73,8 +70,8 @@ fn sprawdz(przypadki: Vec<(usize, Value)>) {
 }
 
 fn wczytaj_plik(sciezka: &Path) -> Vec<(usize, Value)> {
-    let tekst = fs::read_to_string(sciezka)
-        .unwrap_or_else(|_| panic!("nie można odczytać pliku z JARVO_PORCJA_HERMESA"));
+    let tekst =
+        fs::read_to_string(sciezka).unwrap_or_else(|_| panic!("nie można odczytać pliku z JARVO_PORCJA_HERMESA"));
     let mut przypadki = Vec::new();
     for (indeks, linia) in tekst.lines().enumerate() {
         if linia.trim().is_empty() {
@@ -205,21 +202,13 @@ fn przypadki_wbudowane() -> Vec<Value> {
             json!("numer 12345678901234567890"),
             json!("numer 12345678901234567890"),
         ),
-        przypadek(
-            "utajnij_krok",
-            json!("Bearer abcdefgh1234"),
-            json!("Bearer [ukryte]"),
-        ),
+        przypadek("utajnij_krok", json!("Bearer abcdefgh1234"), json!("Bearer [ukryte]")),
         przypadek(
             "utajnij_krok",
             json!("https://user:haslo123@example.com"),
             json!("https://user:[ukryte]@example.com"),
         ),
-        przypadek(
-            "utajnij_krok",
-            json!("max_tokens: 4096"),
-            json!("max_tokens: 4096"),
-        ),
+        przypadek("utajnij_krok", json!("max_tokens: 4096"), json!("max_tokens: 4096")),
         przypadek("poufny_krok", json!("cat ~/.ssh/id_rsa"), json!(true)),
         przypadek("poufny_krok", json!("cat ~/.ssh/config"), json!(false)),
         przypadek("poufny_krok", json!("cat ~/.ssh/id_ed25519.pub"), json!(false)),

@@ -46,8 +46,7 @@ const PREVIEW_CSP: &str = concat!(
     "allow-popups-to-escape-sandbox"
 );
 const DETAIL_PLIK: &str = "Plik poza katalogami floty albo nie istnieje";
-const DETAIL_ANIM: &str =
-    "To nie animacja z kontraktem __seek (kontrakt-html.md) albo plik poza katalogami floty";
+const DETAIL_ANIM: &str = "To nie animacja z kontraktem __seek (kontrakt-html.md) albo plik poza katalogami floty";
 const MSG_BIBLIOTEKA: &str = "Nie ma takiej biblioteki.";
 const MSG_LINK: &str = concat!(
     "Link wygasł albo jest błędny. Kliknij „▶ Odpal” w Jarvo HQ jeszcze raz. ",
@@ -90,8 +89,7 @@ const MOST_JS: &str = r#"(() => {
 
 static KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]{0,40}\z").expect("wzór klucza pola"));
-static KOLOR_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A#[0-9a-fA-F]{6}\n?\z").expect("wzór koloru"));
+static KOLOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9a-fA-F]{6}\n?\z").expect("wzór koloru"));
 static POMIAR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\Apomiar[^\n]*\.(json|md)\n?\z").expect("wzór raportu pomiaru"));
 
@@ -172,8 +170,7 @@ async fn site(State(stan): State<StanTras>, request: Request) -> Response {
     };
     let raw = sciezka_z_pola(mapa.get("path"));
     let wynik = tokio::task::spawn_blocking(move || -> Result<WynikTrasy, ()> {
-        let znaleziona = bezpieczna_sciezka(stan.home.as_path(), stan.jarvo_dir.as_path(), &raw)
-            .map_err(|_| ())?;
+        let znaleziona = bezpieczna_sciezka(stan.home.as_path(), stan.jarvo_dir.as_path(), &raw).map_err(|_| ())?;
         let Some(p) = znaleziona else {
             return Ok(WynikTrasy::Blad(404, DETAIL_PLIK.to_owned()));
         };
@@ -218,8 +215,7 @@ async fn anim_info(State(stan): State<StanTras>, request: Request) -> Response {
     };
     let raw = sciezka_z_pola(mapa.get("path"));
     let wynik = tokio::task::spawn_blocking(move || -> Result<WynikTrasy, ()> {
-        let znaleziona = bezpieczna_sciezka(stan.home.as_path(), stan.jarvo_dir.as_path(), &raw)
-            .map_err(|_| ())?;
+        let znaleziona = bezpieczna_sciezka(stan.home.as_path(), stan.jarvo_dir.as_path(), &raw).map_err(|_| ())?;
         let Some(p) = znaleziona else {
             return Ok(WynikTrasy::Blad(404, DETAIL_ANIM.to_owned()));
         };
@@ -310,7 +306,7 @@ fn teraz_f64() -> f64 {
 fn generuj_token() -> Result<String, Blad> {
     let mut bajty = [0u8; 18];
     getrandom::getrandom(&mut bajty).map_err(|e| Blad::bez_sciezki(io::Error::other(e.to_string())))?;
-    Ok(URL_SAFE_NO_PAD.encode(&bajty))
+    Ok(URL_SAFE_NO_PAD.encode(bajty))
 }
 
 async fn czytaj_cialo_json(request: Request) -> Result<Value, Response> {
@@ -404,7 +400,10 @@ fn kroje_root_dla(home: &Path) -> PathBuf {
 fn port_z_env() -> Result<i64, String> {
     match std::env::var("JARVO_PREVIEW_PORT") {
         Ok(tekst) => parsuj::<i64>(&tekst).ok_or_else(|| {
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(&tekst))
+            format!(
+                "invalid literal for int() with base 10: {}",
+                system::repr_napisu(&tekst)
+            )
         }),
         Err(_) => Ok(PREVIEW_PORT_DOMYSLNY),
     }
@@ -440,10 +439,7 @@ fn blad_podgladu() -> String {
 }
 
 fn podglad_dziala() -> bool {
-    PODGLAD_GLOBALNY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .uruchomiono
+    PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner()).uruchomiono
 }
 
 fn strerror(e: &io::Error) -> String {
@@ -504,16 +500,7 @@ fn zapewnij_podglad(stan: &StanPodgladu) {
 }
 
 fn zbinduj(bind: &str, port: u16) -> io::Result<TcpListener> {
-    match TcpListener::bind((bind, port)) {
-        Ok(l) => Ok(l),
-        Err(e) => {
-            #[cfg(windows)]
-            if port != 0 && e.raw_os_error() == Some(10013) {
-                return TcpListener::bind((bind, 0));
-            }
-            Err(e)
-        }
-    }
+    TcpListener::bind((bind, port))
 }
 
 fn uruchom_watek(listener: TcpListener, stan: StanPodgladu) -> Result<u16, String> {
@@ -562,8 +549,7 @@ fn zapisz_info_podgladu_wew(jarvo_dir: &Path) -> Result<(), Blad> {
             Ok(()) => return Ok(()),
             Err(e)
                 if cfg!(windows)
-                    && (e.kind() == io::ErrorKind::PermissionDenied
-                        || matches!(e.raw_os_error(), Some(5 | 32)))
+                    && (e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32)))
                     && proba + 1 < 40 =>
             {
                 proba += 1;
@@ -721,10 +707,7 @@ fn schemat_koniec(s: &str) -> Option<usize> {
 }
 
 fn naglowek(h: &mut HeaderMap, nazwa: &str, wartosc: &str) {
-    if let (Ok(n), Ok(v)) = (
-        HeaderName::from_bytes(nazwa.as_bytes()),
-        HeaderValue::from_str(wartosc),
-    ) {
+    if let (Ok(n), Ok(v)) = (HeaderName::from_bytes(nazwa.as_bytes()), HeaderValue::from_str(wartosc)) {
         h.insert(n, v);
     }
 }
@@ -846,7 +829,7 @@ fn format_g(x: f64) -> String {
     while cyfry.len() > 1 && cyfry.ends_with('0') {
         cyfry.pop();
     }
-    if exp < -4 || exp >= 6 {
+    if !(-4..6).contains(&exp) {
         let mut wynik = String::new();
         wynik.push_str(znak);
         wynik.push_str(&cyfry[..1]);
@@ -930,12 +913,8 @@ fn float_pythona(v: &Value) -> Result<f64, BladAnim> {
     match v {
         Value::Number(n) => n.as_f64().ok_or(BladAnim::Krytyczny),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::String(s) => float_z_napisu(s).ok_or_else(|| {
-            BladAnim::Param(format!(
-                "could not convert string to float: {}",
-                system::repr_napisu(s)
-            ))
-        }),
+        Value::String(s) => float_z_napisu(s)
+            .ok_or_else(|| BladAnim::Param(format!("could not convert string to float: {}", system::repr_napisu(s)))),
         _ => Err(BladAnim::Krytyczny),
     }
 }
@@ -978,21 +957,14 @@ fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAn
             let opcje: Vec<String> = pole
                 .get("opcje")
                 .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             if let Value::String(s) = v
                 && opcje.iter().any(|o| o == s)
             {
                 return Ok(v.clone());
             }
-            Err(BladAnim::Param(format!(
-                "{k}: jedna z opcji {}",
-                opcje.join(", ")
-            )))
+            Err(BladAnim::Param(format!("{k}: jedna z opcji {}", opcje.join(", "))))
         }
         _ => {
             let Value::Array(a) = v else {
@@ -1009,15 +981,10 @@ fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAn
                 && (-1.0..=2.0).contains(&liczby[1])
                 && (-1.0..=2.0).contains(&liczby[3]))
             {
-                return Err(BladAnim::Param(format!(
-                    "{k}: x1, x2 w 0–1, y1, y2 w −1–2"
-                )));
+                return Err(BladAnim::Param(format!("{k}: x1, x2 w 0–1, y1, y2 w −1–2")));
             }
             Ok(Value::Array(
-                liczby
-                    .into_iter()
-                    .map(|x| liczba_f64(zaokraglij(x, 4)))
-                    .collect(),
+                liczby.into_iter().map(|x| liczba_f64(zaokraglij(x, 4))).collect(),
             ))
         }
     }
@@ -1055,9 +1022,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
             )));
         }
         None => {
-            return Err(BladAnim::Param(format!(
-                "pole {klucz}: typ None ({TYPY_LISTA})"
-            )));
+            return Err(BladAnim::Param(format!("pole {klucz}: typ None ({TYPY_LISTA})")));
         }
     };
     let mut out = Map::new();
@@ -1145,10 +1110,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
         {
             out.insert(
                 "czas".to_owned(),
-                Value::Array(vec![
-                    liczba_f64(zaokraglij(x0, 3)),
-                    liczba_f64(zaokraglij(x1, 3)),
-                ]),
+                Value::Array(vec![liczba_f64(zaokraglij(x0, 3)), liczba_f64(zaokraglij(x1, 3))]),
             );
             poprawny = true;
         }
@@ -1165,19 +1127,13 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
 
 fn schemat(data: &Value) -> Result<Value, BladAnim> {
     let Value::Object(mapa) = data else {
-        return Err(BladAnim::Param(
-            "parametry.json: obiekt z listą `pola`".to_owned(),
-        ));
+        return Err(BladAnim::Param("parametry.json: obiekt z listą `pola`".to_owned()));
     };
     let Some(Value::Array(pola_raw)) = mapa.get("pola") else {
-        return Err(BladAnim::Param(
-            "parametry.json: obiekt z listą `pola`".to_owned(),
-        ));
+        return Err(BladAnim::Param("parametry.json: obiekt z listą `pola`".to_owned()));
     };
     if pola_raw.len() > MAKS_POL {
-        return Err(BladAnim::Param(format!(
-            "parametry.json: najwyżej {MAKS_POL} pól"
-        )));
+        return Err(BladAnim::Param(format!("parametry.json: najwyżej {MAKS_POL} pól")));
     }
     let mut pola = Vec::with_capacity(pola_raw.len());
     for (i, p) in pola_raw.iter().enumerate() {
@@ -1190,9 +1146,7 @@ fn schemat(data: &Value) -> Result<Value, BladAnim> {
         }
     }
     if klucze.len() != pola.len() {
-        return Err(BladAnim::Param(
-            "parametry.json: klucze pól muszą być różne".to_owned(),
-        ));
+        return Err(BladAnim::Param("parametry.json: klucze pól muszą być różne".to_owned()));
     }
     Ok(Value::Array(pola.into_iter().map(Value::Object).collect()))
 }
@@ -1385,20 +1339,17 @@ fn aktualnosc(anim: &Path, raport: &Map<String, Value>) -> Result<Vec<String>, (
             let sha = fakty_info(&plik)?;
             let zgodny = matches!(sha_val, Value::String(s) if *s == sha);
             if !zgodny {
-                powody.push(
-                    "fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned(),
-                );
+                powody.push("fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned());
             }
         }
     } else if znajdz_fakty(&rodzic_pathlib(&realpath_path(anim))) {
         powody.push(
-            "obok animacji jest fakty.json, a pomiar był bez niego (liczby na ekranie): zmierz ponownie"
-                .to_owned(),
+            "obok animacji jest fakty.json, a pomiar był bez niego (liczby na ekranie): zmierz ponownie".to_owned(),
         );
     }
     let pok_val = raport
         .get("pokrycie")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or(Value::Object(Map::new()));
     let pok = pok_val.as_object().ok_or(())?;
@@ -1412,7 +1363,7 @@ fn aktualnosc(anim: &Path, raport: &Map<String, Value>) -> Result<Vec<String>, (
     }
     let wer_val = raport
         .get("werdykt")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or(Value::Object(Map::new()));
     let wer = wer_val.as_object().ok_or(())?;
@@ -1541,8 +1492,7 @@ fn json_pythona(tekst: &str) -> Result<Value, String> {
         }
         .to_string());
     }
-    serde_json::from_str::<Value>(tekst)
-        .map_err(|e| blad_json_pythona(e, tekst).to_string())
+    serde_json::from_str::<Value>(tekst).map_err(|e| blad_json_pythona(e, tekst).to_string())
 }
 
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
@@ -1762,11 +1712,10 @@ fn parsuj_json_ciala(tekst: &str) -> Option<Value> {
             None
         };
         if let Some((szukane, zamiana)) = token {
-            let przed_ok =
-                i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + szukane.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str(zamiana);
                 i = koniec;
@@ -1791,7 +1740,10 @@ const MIME_WBUDOWANE: [(&str, &str); 79] = [
     (".bin", "application/octet-stream"),
     (".c", "text/plain"),
     (".doc", "application/msword"),
-    (".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    (
+        ".docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ),
     (".eot", "application/vnd.ms-fontobject"),
     (".epub", "application/epub+zip"),
     (".exe", "application/octet-stream"),
@@ -1817,7 +1769,10 @@ const MIME_WBUDOWANE: [(&str, &str); 79] = [
     (".ogv", "video/ogg"),
     (".ogx", "application/ogg"),
     (".ppt", "application/vnd.ms-powerpoint"),
-    (".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+    (
+        ".pptx",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ),
     (".py", "text/x-python"),
     (".rar", "application/vnd.rar"),
     (".rss", "application/rss+xml"),
@@ -1835,7 +1790,10 @@ const MIME_WBUDOWANE: [(&str, &str); 79] = [
     (".wma", "audio/x-ms-wma"),
     (".wmv", "video/x-ms-wmv"),
     (".xls", "application/vnd.ms-excel"),
-    (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    (
+        ".xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ),
     (".yaml", "application/yaml"),
     (".yml", "application/yaml"),
     (".3gpp", "audio/3gpp"),

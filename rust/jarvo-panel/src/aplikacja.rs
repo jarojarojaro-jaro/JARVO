@@ -12,12 +12,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
 use chrono::{Local, TimeZone};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json as fjson;
@@ -186,12 +186,10 @@ static REAKCJA_KLUCZ_RE: LazyLock<Regex> =
 static FIRMA_SPLIT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s*(?:→|->|\||;)\s*").expect("wzór podziału firmy"));
 static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z")
-        .expect("wzór nazwy MagicDNS")
+    Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
 });
-static ID_RUTYNY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny")
-});
+static ID_RUTYNY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny"));
 
 #[derive(Debug, Clone)]
 struct Stan {
@@ -281,19 +279,8 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
     let home = system::pathlib(home.as_os_str());
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
     let profil = system::pathlib(home.join("profiles").join("jarvo").as_os_str());
-    let user_md = system::pathlib(
-        jarvo_dir
-            .join("knowledge")
-            .join("user")
-            .join("USER.md")
-            .as_os_str(),
-    );
-    let pierwsza = system::pathlib(
-        home.join("jarvo")
-            .join("state")
-            .join("pierwsza-sesja.json")
-            .as_os_str(),
-    );
+    let user_md = system::pathlib(jarvo_dir.join("knowledge").join("user").join("USER.md").as_os_str());
+    let pierwsza = system::pathlib(home.join("jarvo").join("state").join("pierwsza-sesja.json").as_os_str());
     let api_base = api_base_z_otoczenia();
     let wersja = wersja_paczki(&home);
     let limit = limit_przebiegow();
@@ -304,9 +291,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
         pierwsza.clone(),
         api_base.clone(),
     ));
-    let nawyki = Arc::new(Nawyki::new(
-        &jarvo_dir.join("state").join("nawyki.db"),
-    ));
+    let nawyki = Arc::new(Nawyki::new(&jarvo_dir.join("state").join("nawyki.db")));
     let stan = Stan {
         home: Arc::new(home),
         jarvo_dir: Arc::new(jarvo_dir),
@@ -363,10 +348,7 @@ fn fleet_file(home: &Path) -> PathBuf {
 fn agencja(stan: &Stan) -> (Agenci, bool) {
     let agenci_json = stan.jarvo_dir.join("state").join("agenci.json");
     let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    (
-        Agenci::nowy(fleet_file(stan.home.as_path()), agenci_json),
-        tryb,
-    )
+    (Agenci::nowy(fleet_file(stan.home.as_path()), agenci_json), tryb)
 }
 
 fn wersja_paczki(home: &Path) -> String {
@@ -386,20 +368,13 @@ fn wersja_paczki(home: &Path) -> String {
             }
         }
     }
-    let Ok(tekst) = przenosne::czytaj_tekst(
-        &plugin_dir.join("manifest.json"),
-        Kodowanie::Utf8,
-        1,
-    ) else {
+    let Ok(tekst) = przenosne::czytaj_tekst(&plugin_dir.join("manifest.json"), Kodowanie::Utf8, 1) else {
         return String::new();
     };
     let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(&tekst) else {
         return String::new();
     };
-    mapa.get("version")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned()
+    mapa.get("version").and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
 fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
@@ -464,11 +439,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
         .licznik()
         .unwrap_or(Value::Null);
     let aplikacje = Value::Array(crate::aplikacje::lista(stan.home.as_path()));
-    let obrazy_wprost = if engine_on {
-        obrazy_wprost(db_ref)
-    } else {
-        true
-    };
+    let obrazy_wprost = if engine_on { obrazy_wprost(db_ref) } else { true };
     let komputer = std::env::var("JARVO_KOMPUTER").ok().as_deref() == Some("1");
     let agenci_wlasni = agenci_wlasni_dostepni();
     let glos = glos_dostepny();
@@ -546,41 +517,31 @@ fn zbuduj_podpowiedzi(stan: &Stan, engine_on: bool) -> Result<Value, BladApp> {
     let db_ref = db_opt.as_ref();
     let rows: Vec<Value> = if engine_on {
         match db_ref {
-            Some(db) => match db.czeka_na_wlasciciela(
-                db.polaczenie(),
-                hq_podpowiedzi::CZEKA_MAKS,
-                czas_teraz() - 86400.0,
-            ) {
-                Ok(lista) => lista.into_iter().map(Value::Object).collect(),
-                Err(_) => Vec::new(),
-            },
+            Some(db) => {
+                match db.czeka_na_wlasciciela(db.polaczenie(), hq_podpowiedzi::CZEKA_MAKS, czas_teraz() - 86400.0) {
+                    Ok(lista) => lista.into_iter().map(Value::Object).collect(),
+                    Err(_) => Vec::new(),
+                }
+            }
             None => Vec::new(),
         }
     } else {
         Vec::new()
     };
     let pytania = decyzje(stan);
-    let czeka = hq_podpowiedzi::czeka_wiersze(&rows, &pytania)
-        .map_err(|_| BladApp::Wewnetrzny)?;
+    let czeka = hq_podpowiedzi::czeka_wiersze(&rows, &pytania).map_err(|_| BladApp::Wewnetrzny)?;
     let (mut agenci, tryb) = agencja(stan);
     let lista_agentow = agenci.lista(tryb).map_err(|_| BladApp::Wewnetrzny)?;
     let floty: Vec<String> = lista_agentow
         .iter()
-        .map(|a| {
-            a.get("name")
-                .map(tekst_pythona)
-                .unwrap_or_default()
-        })
+        .map(|a| a.get("name").map(tekst_pythona).unwrap_or_default())
         .collect();
     let czeka_len = czeka.as_array().map_or(0, |a| a.len() as i64);
     let mut wynik = start_domyslny();
     if !stan.gotowosc.historia(engine_on, db_ref) {
         let mut zegar = || Ok::<f64, Blad>(czas_teraz());
         let mut przerwanie = || Ok::<(), io::Error>(());
-        if let Ok(Value::Object(m)) =
-            stan.nawyki
-                .start(&floty, czeka_len, &mut zegar, &mut przerwanie)
-        {
+        if let Ok(Value::Object(m)) = stan.nawyki.start(&floty, czeka_len, &mut zegar, &mut przerwanie) {
             wynik = m;
         }
     }
@@ -602,14 +563,7 @@ async fn trasa_reakcja(State(stan): State<Stan>, request: Request) -> Response {
         return domyslny_404();
     };
     let (czesci, cialo) = request.into_parts();
-    let body = match czytaj_cialo(
-        &czesci.headers,
-        cialo,
-        CIALO_MAKS,
-        waliduj_reakcje,
-    )
-    .await
-    {
+    let body = match czytaj_cialo(&czesci.headers, cialo, CIALO_MAKS, waliduj_reakcje).await {
         Ok(b) => b,
         Err(odp) => return odp,
     };
@@ -643,14 +597,7 @@ async fn trasa_reakcja(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
-    let body = match czytaj_cialo(
-        &czesci.headers,
-        cialo,
-        CIALO_MAKS,
-        waliduj_poznanie,
-    )
-    .await
-    {
+    let body = match czytaj_cialo(&czesci.headers, cialo, CIALO_MAKS, waliduj_poznanie).await {
         Ok(b) => b,
         Err(odp) => return odp,
     };
@@ -660,10 +607,7 @@ async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response 
     let engine_on = silnik_wlaczony(&czesci.headers);
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladPoznania> {
-        let wlasciciel = stan2
-            .gotowosc
-            .zapisz_poznanie(&body)
-            .map_err(|_| BladPoznania::Zapis)?;
+        let wlasciciel = stan2.gotowosc.zapisz_poznanie(&body).map_err(|_| BladPoznania::Zapis)?;
         let db_opt = if engine_on {
             crate::rozmowy::baza(stan2.home.as_path()).ok()
         } else {
@@ -678,23 +622,14 @@ async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response 
     .await;
     match wynik {
         Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
-        Ok(Err(BladPoznania::Zapis)) => {
-            crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN)
-        }
+        Ok(Err(BladPoznania::Zapis)) => crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN),
         Err(_) => blad_wewnetrzny(),
     }
 }
 
 async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
-    let body = match czytaj_cialo(
-        &czesci.headers,
-        cialo,
-        CIALO_PIERWSZEJ_MAKS,
-        waliduj_pierwsza,
-    )
-    .await
-    {
+    let body = match czytaj_cialo(&czesci.headers, cialo, CIALO_PIERWSZEJ_MAKS, waliduj_pierwsza).await {
         Ok(b) => b,
         Err(odp) => return odp,
     };
@@ -705,18 +640,10 @@ async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response 
     let wynik = tokio::task::spawn_blocking(move || pierwsza_sesja_start(&stan2, &body.jezyk)).await;
     match wynik {
         Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
-        Ok(Err(BladPierwsza::Silnik)) => {
-            crate::blad(503, "silnik", SILNIK_START_PL, SILNIK_START_EN)
-        }
-        Ok(Err(BladPierwsza::BrakModelu)) => {
-            crate::blad(409, "brak_modelu", BRAK_MODELU_PL, BRAK_MODELU_EN)
-        }
-        Ok(Err(BladPierwsza::BrakProfilu)) => {
-            crate::blad(409, "brak_profilu", BRAK_PROFILU_PL, BRAK_PROFILU_EN)
-        }
-        Ok(Err(BladPierwsza::Zapis)) => {
-            crate::blad(500, "zapis", ZAPIS_SESJI_PL, ZAPIS_SESJI_EN)
-        }
+        Ok(Err(BladPierwsza::Silnik)) => crate::blad(503, "silnik", SILNIK_START_PL, SILNIK_START_EN),
+        Ok(Err(BladPierwsza::BrakModelu)) => crate::blad(409, "brak_modelu", BRAK_MODELU_PL, BRAK_MODELU_EN),
+        Ok(Err(BladPierwsza::BrakProfilu)) => crate::blad(409, "brak_profilu", BRAK_PROFILU_PL, BRAK_PROFILU_EN),
+        Ok(Err(BladPierwsza::Zapis)) => crate::blad(500, "zapis", ZAPIS_SESJI_PL, ZAPIS_SESJI_EN),
         Ok(Err(BladPierwsza::Wewnetrzny)) | Err(_) => blad_wewnetrzny(),
     }
 }
@@ -725,11 +652,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     let db = crate::rozmowy::baza(stan.home.as_path()).map_err(|_| BladPierwsza::Silnik)?;
     let baza = db.polaczenie();
     if let Some(jest) = pierwsza_sesja(stan.pierwsza.as_path()) {
-        let istniejacy = jest
-            .get("watek_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let istniejacy = jest.get("watek_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let wid = istniejacy_watek(&db, &istniejacy).map_err(|_| BladPierwsza::Wewnetrzny)?;
         return Ok(wynik_pierwszej(wid, false));
     }
@@ -746,16 +669,9 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     if !ma_imie {
         return Err(BladPierwsza::BrakProfilu);
     }
-    let _guard = stan
-        .pierwsza_zamek
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(jest) = pierwsza_sesja(stan.pierwsza.as_path()) {
-        let istniejacy = jest
-            .get("watek_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let istniejacy = jest.get("watek_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let wid = istniejacy_watek(&db, &istniejacy).map_err(|_| BladPierwsza::Wewnetrzny)?;
         return Ok(wynik_pierwszej(wid, false));
     }
@@ -776,16 +692,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         przerwanie: &mut przerwanie,
     };
     let w = db
-        .utworz_watek(
-            &mut k,
-            tytul,
-            "zwykly",
-            "jarvo",
-            None,
-            Some("wlasciciel"),
-            None,
-            false,
-        )
+        .utworz_watek(&mut k, tytul, "zwykly", "jarvo", None, Some("wlasciciel"), None, false)
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let wid = w
         .get("id")
@@ -825,8 +732,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     let mut dane_wpisu_zd = Map::new();
     dane_wpisu_zd.insert("watek_id".to_owned(), Value::String(wid.clone()));
     dane_wpisu_zd.insert("wpis".to_owned(), Value::Object(wpis));
-    stan
-        .hub
+    stan.hub
         .nadaj("watek.wpis", Value::Object(dane_wpisu_zd), Some(wid.as_str()));
     db.zapewnij_czlonka(&mut k, &wid, "jarvo", "rozmowa")
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
@@ -836,10 +742,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         .map(tekst_pythona)
         .unwrap_or_else(|| "hermes".to_owned());
     let mut payload = Map::new();
-    payload.insert(
-        "prosba".to_owned(),
-        Value::String(PIERWSZA_PROSBA.to_owned()),
-    );
+    payload.insert("prosba".to_owned(), Value::String(PIERWSZA_PROSBA.to_owned()));
     payload.insert("obrazy".to_owned(), Value::Array(Vec::new()));
     let mut pola = Map::new();
     pola.insert("watek_id".to_owned(), Value::String(wid.clone()));
@@ -848,10 +751,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     pola.insert("rola".to_owned(), Value::String("rozmowa".to_owned()));
     pola.insert("zrodlo".to_owned(), Value::String("system".to_owned()));
     pola.insert("lancuch_id".to_owned(), Value::String(wpis_id));
-    pola.insert(
-        "lancuch_zrodlo".to_owned(),
-        Value::String("wpis".to_owned()),
-    );
+    pola.insert("lancuch_zrodlo".to_owned(), Value::String("wpis".to_owned()));
     pola.insert("autor".to_owned(), Value::Null);
     pola.insert("payload".to_owned(), Value::Object(payload));
     pola.insert("nadzorowany".to_owned(), Value::Bool(false));
@@ -862,33 +762,16 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         .dodaj_przebieg(&mut k, None, pola)
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let mut dane_stanu = Map::new();
-    dane_stanu.insert(
-        "przebieg".to_owned(),
-        Value::Object(widok_przebiegu(&p)),
-    );
-    stan
-        .hub
+    dane_stanu.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(&p)));
+    stan.hub
         .nadaj("przebieg.stan", Value::Object(dane_stanu), Some(wid.as_str()));
     status_watku(&db, &mut k, &stan.hub, &wid).map_err(|_| BladPierwsza::Wewnetrzny)?;
-    db.aktywnosc(
-        &mut k,
-        &wid,
-        at,
-        Some(tekst.to_owned()),
-        0,
-        None,
-        None,
-    )
-    .map_err(|_| BladPierwsza::Wewnetrzny)?;
-    let nowy = db
-        .watek(baza, &wid)
-        .map_err(|_| BladPierwsza::Wewnetrzny)?
-        .unwrap_or(w);
+    db.aktywnosc(&mut k, &wid, at, Some(tekst.to_owned()), 0, None, None)
+        .map_err(|_| BladPierwsza::Wewnetrzny)?;
+    let nowy = db.watek(baza, &wid).map_err(|_| BladPierwsza::Wewnetrzny)?.unwrap_or(w);
     let mut dane_zmiany = Map::new();
     dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
-    stan
-        .hub
-        .nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
+    stan.hub.nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
     Ok(wynik_pierwszej(wid, true))
 }
 
@@ -899,10 +782,7 @@ fn wynik_pierwszej(watek_id: String, nowa: bool) -> Value {
     Value::Object(m)
 }
 
-fn istniejacy_watek(
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-) -> Result<String, jarvo_rdzen::hq_rozmowy::BladSqlite> {
+fn istniejacy_watek(db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<String, jarvo_rdzen::hq_rozmowy::BladSqlite> {
     let w = db.watek(db.polaczenie(), wid)?;
     match w {
         Some(w) if !w.get("usuniety_at").is_some_and(prawdziwa) => Ok(wid.to_owned()),
@@ -1063,11 +943,7 @@ fn obrazy_wprost(db: Option<&Rozmowy<BazaSqlite>>) -> bool {
     let Some(db) = db else {
         return true;
     };
-    match db.meta(
-        db.polaczenie(),
-        "obrazy_wprost",
-        Some("1".to_owned()),
-    ) {
+    match db.meta(db.polaczenie(), "obrazy_wprost", Some("1".to_owned())) {
         Ok(Some(v)) => v != "0",
         _ => true,
     }
@@ -1075,10 +951,7 @@ fn obrazy_wprost(db: Option<&Rozmowy<BazaSqlite>>) -> bool {
 
 fn decyzje(stan: &Stan) -> Vec<Value> {
     {
-        let g = stan
-            .decyzje
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let g = stan.decyzje.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((kiedy, lista)) = g.as_ref()
             && kiedy.elapsed().as_secs_f64() < DEZYCJE_CACHE_S
         {
@@ -1100,19 +973,12 @@ fn decyzje(stan: &Stan) -> Vec<Value> {
         Ok(l) => l,
         Err(_) => return Vec::new(),
     };
-    let mut g = stan
-        .decyzje
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut g = stan.decyzje.lock().unwrap_or_else(|e| e.into_inner());
     *g = Some((znacznik, lista.clone()));
     lista
 }
 
-fn stan_aktualizacji(
-    stan: &Stan,
-    engine_on: bool,
-    db: Option<&Rozmowy<BazaSqlite>>,
-) -> Result<Value, ()> {
+fn stan_aktualizacji(stan: &Stan, engine_on: bool, db: Option<&Rozmowy<BazaSqlite>>) -> Result<Value, ()> {
     let plik = stan.jarvo_dir.join("state").join("update.json");
     let zadanie = stan.jarvo_dir.join("state").join("update-request");
     let mut state = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
@@ -1166,22 +1032,14 @@ fn stan_aktualizacji(
     state.insert("online".to_owned(), Value::Bool(online));
     state.insert("pending".to_owned(), Value::Bool(pending));
     state.insert("silent_for".to_owned(), silent_for);
-    if !online
-        && (state.get("state").and_then(Value::as_str) == Some("updating") || pending)
-    {
+    if !online && (state.get("state").and_then(Value::as_str) == Some("updating") || pending) {
         state.insert("state".to_owned(), Value::String("stalled".to_owned()));
     }
     state.insert("natywnie".to_owned(), Value::Bool(true));
     if !online {
         let mut rada = Map::new();
-        rada.insert(
-            "komunikat".to_owned(),
-            Value::String(RADA_POMOCNIKA_PL.to_owned()),
-        );
-        rada.insert(
-            "komunikat_en".to_owned(),
-            Value::String(RADA_POMOCNIKA_EN.to_owned()),
-        );
+        rada.insert("komunikat".to_owned(), Value::String(RADA_POMOCNIKA_PL.to_owned()));
+        rada.insert("komunikat_en".to_owned(), Value::String(RADA_POMOCNIKA_EN.to_owned()));
         rada.insert(
             "polecenie".to_owned(),
             Value::String(RADA_POMOCNIKA_POLECENIE.to_owned()),
@@ -1189,10 +1047,7 @@ fn stan_aktualizacji(
         state.insert("rada".to_owned(), Value::Object(rada));
     }
     state.insert("praca".to_owned(), praca_floty(stan.jarvo_dir.as_path()));
-    state.insert(
-        "po_pracy".to_owned(),
-        po_pracy(engine_on, db),
-    );
+    state.insert("po_pracy".to_owned(), po_pracy(engine_on, db));
     Ok(Value::Object(state))
 }
 
@@ -1240,16 +1095,8 @@ fn praca_floty(jarvo_dir: &Path) -> Value {
                     .take(12)
                     .map(|x| Value::String(tekst_pythona(x).chars().take(120).collect()))
                     .collect(),
-                Value::String(s) => s
-                    .chars()
-                    .take(12)
-                    .map(|c| Value::String(c.to_string()))
-                    .collect(),
-                Value::Object(m) => m
-                    .keys()
-                    .take(12)
-                    .map(|k| Value::String(k.clone()))
-                    .collect(),
+                Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
+                Value::Object(m) => m.keys().take(12).map(|k| Value::String(k.clone())).collect(),
                 _ => return domyslne(),
             },
             _ => Vec::new(),
@@ -1276,8 +1123,7 @@ fn po_pracy(engine_on: bool, db: Option<&Rozmowy<BazaSqlite>>) -> Value {
         return Value::Null;
     }
     match fjson::parsuj::<f64>(&v) {
-        Some(f) => serde_json::Number::from_f64(f)
-            .map_or(Value::Null, Value::Number),
+        Some(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
         None => Value::Null,
     }
 }
@@ -1291,41 +1137,21 @@ fn int_python(v: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 Some(u.min(i64::MAX as u64) as i64)
             } else {
-                n.as_f64()
-                    .filter(|f| f.is_finite())
-                    .map(|f| f.trunc() as i64)
+                n.as_f64().filter(|f| f.is_finite()).map(|f| f.trunc() as i64)
             }
         }
-        Value::String(s) => fjson::parsuj::<i128>(s)
-            .map(|i| i.clamp(i64::MIN as i128, i64::MAX as i128) as i64),
+        Value::String(s) => fjson::parsuj::<i128>(s).map(|i| i.clamp(i64::MIN as i128, i64::MAX as i128) as i64),
         _ => None,
     }
 }
 
 fn dostep_panelu(jarvo_dir: &Path) -> Value {
     let ustawienia = json_pliku_dict(&jarvo_dir.join("konfig").join("panel-siec.json"));
-    let adres = system::py_strip(
-        &ustawienia
-            .get("adres")
-            .map(tekst_z_wartosci)
-            .unwrap_or_default(),
-    )
-    .to_owned();
-    let nazwa = system::py_strip(
-        &ustawienia
-            .get("nazwa")
-            .map(tekst_z_wartosci)
-            .unwrap_or_default(),
-    )
-    .to_lowercase();
+    let adres = system::py_strip(&ustawienia.get("adres").map(tekst_z_wartosci).unwrap_or_default()).to_owned();
+    let nazwa = system::py_strip(&ustawienia.get("nazwa").map(tekst_z_wartosci).unwrap_or_default()).to_lowercase();
     let nazwa = nazwa.trim_end_matches('.').to_owned();
-    let nazwa = if nazwa_poprawna(&nazwa) {
-        nazwa
-    } else {
-        String::new()
-    };
-    let wlaczony = matches!(ustawienia.get("wlaczony"), Some(Value::Bool(true)))
-        && adres_poprawny(&adres);
+    let nazwa = if nazwa_poprawna(&nazwa) { nazwa } else { String::new() };
+    let wlaczony = matches!(ustawienia.get("wlaczony"), Some(Value::Bool(true))) && adres_poprawny(&adres);
     let https = matches!(ustawienia.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
     let stan = json_pliku_dict(&jarvo_dir.join("state").join("panel-siec.json"));
     let port = stan.get("port").cloned().unwrap_or(Value::Null);
@@ -1370,11 +1196,7 @@ fn nazwa_poprawna(nazwa: &str) -> bool {
 }
 
 fn tekst_z_wartosci(v: &Value) -> String {
-    if prawdziwa(v) {
-        tekst_pythona(v)
-    } else {
-        String::new()
-    }
+    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
 fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<String, Value>> {
@@ -1406,31 +1228,19 @@ fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<Str
     let start = Instant::now();
     let mut out: Vec<Map<String, Value>> = Vec::with_capacity(rozmowcy.len());
     for r in rozmowcy {
-        let klucz = r
-            .get("klucz")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let klucz = r.get("klucz").and_then(Value::as_str).unwrap_or("").to_owned();
         let k = konfig.get(&klucz);
         let watek = match r.get("watek_id").filter(|v| prawdziwa(v)) {
             Some(v) => db.watek(baza, &tekst_pythona(v)).ok().flatten(),
             None => None,
         };
-        let zaplecze = r
-            .get("zaplecze")
-            .and_then(Value::as_str)
-            .unwrap_or("hermes");
+        let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("hermes");
         let st = if zaplecze == "omp" {
             let cel = r.get("cel").map(tekst_pythona).unwrap_or_default();
             match wpisy_omp_lookup(&wpisy_omp, &cel) {
                 Some(w_omp) => {
                     let mut przerwanie = || Ok::<(), io::Error>(());
-                    match hq_omp_sesje::stan(
-                        w_omp,
-                        start.elapsed().as_secs_f64(),
-                        &mut przerwanie,
-                        &BrakZaleznosci,
-                    ) {
+                    match hq_omp_sesje::stan(w_omp, start.elapsed().as_secs_f64(), &mut przerwanie, &BrakZaleznosci) {
                         Ok(st) => stan_omp_skrot(&st),
                         Err(_) => {
                             let mut m = Map::new();
@@ -1467,9 +1277,7 @@ fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<Str
             .and_then(|x| x.get("pokoj"))
             .cloned()
             .unwrap_or_else(|| Value::String(String::new()));
-        let potwierdzenia = k
-            .and_then(|x| x.get("potwierdzenia"))
-            .is_some_and(prawdziwa);
+        let potwierdzenia = k.and_then(|x| x.get("potwierdzenia")).is_some_and(prawdziwa);
         let kolejnosc = match r.get("kolejnosc_wlasna") {
             Some(Value::Null) | None => r.get("kolejnosc").cloned().unwrap_or(Value::Null),
             Some(v) => v.clone(),
@@ -1492,11 +1300,7 @@ fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<Str
                     .unwrap_or_else(|| Value::String(String::new())),
                 w.get("aktywnosc_at").cloned().unwrap_or(Value::Null),
             ),
-            None => (
-                Value::from(0i64),
-                Value::String(String::new()),
-                Value::Null,
-            ),
+            None => (Value::from(0i64), Value::String(String::new()), Value::Null),
         };
         let mut m = Map::new();
         m.insert("klucz".to_owned(), r.get("klucz").cloned().unwrap_or(Value::Null));
@@ -1504,27 +1308,15 @@ fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<Str
         m.insert("nazwa_en".to_owned(), nazwa_en);
         m.insert("opis".to_owned(), opis);
         m.insert("opis_en".to_owned(), opis_en);
-        m.insert(
-            "zaplecze".to_owned(),
-            r.get("zaplecze").cloned().unwrap_or(Value::Null),
-        );
+        m.insert("zaplecze".to_owned(), r.get("zaplecze").cloned().unwrap_or(Value::Null));
         m.insert("cel".to_owned(), r.get("cel").cloned().unwrap_or(Value::Null));
         m.insert("pokoj".to_owned(), pokoj);
         m.insert("temat".to_owned(), Value::Bool(false));
         m.insert("kolejnosc".to_owned(), kolejnosc);
         m.insert("potwierdzenia".to_owned(), Value::Bool(potwierdzenia));
-        m.insert(
-            "watek_id".to_owned(),
-            r.get("watek_id").cloned().unwrap_or(Value::Null),
-        );
-        m.insert(
-            "stan".to_owned(),
-            r.get("stan").cloned().unwrap_or(Value::Null),
-        );
-        m.insert(
-            "stan_od".to_owned(),
-            r.get("stan_od").cloned().unwrap_or(Value::Null),
-        );
+        m.insert("watek_id".to_owned(), r.get("watek_id").cloned().unwrap_or(Value::Null));
+        m.insert("stan".to_owned(), r.get("stan").cloned().unwrap_or(Value::Null));
+        m.insert("stan_od".to_owned(), r.get("stan_od").cloned().unwrap_or(Value::Null));
         m.insert("czeka".to_owned(), czeka);
         m.insert("powod".to_owned(), powod);
         m.insert("terminal_od".to_owned(), terminal_od);
@@ -1541,14 +1333,8 @@ fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<Str
     out
 }
 
-fn wpisy_omp_lookup<'a>(
-    wpisy: &'a [(String, hq_omp_sesje::Wpis)],
-    cel: &str,
-) -> Option<&'a hq_omp_sesje::Wpis> {
-    wpisy
-        .iter()
-        .find(|(k, _)| k.as_str() == cel)
-        .map(|(_, w)| w)
+fn wpisy_omp_lookup<'a>(wpisy: &'a [(String, hq_omp_sesje::Wpis)], cel: &str) -> Option<&'a hq_omp_sesje::Wpis> {
+    wpisy.iter().find(|(k, _)| k.as_str() == cel).map(|(_, w)| w)
 }
 
 fn stan_omp_skrot(st: &Value) -> Map<String, Value> {
@@ -1583,15 +1369,8 @@ fn stan_omp_skrot(st: &Value) -> Map<String, Value> {
     m
 }
 
-fn stan_hermes_rozmowcy(
-    db: &Rozmowy<BazaSqlite>,
-    baza: &BazaSqlite,
-    r: &Map<String, Value>,
-) -> Map<String, Value> {
-    let wid = r
-        .get("watek_id")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona);
+fn stan_hermes_rozmowcy(db: &Rozmowy<BazaSqlite>, baza: &BazaSqlite, r: &Map<String, Value>) -> Map<String, Value> {
+    let wid = r.get("watek_id").filter(|v| prawdziwa(v)).map(tekst_pythona);
     let przebiegi = match &wid {
         Some(w) => db.przebiegi_watku(baza, w, true).unwrap_or_default(),
         None => Vec::new(),
@@ -1619,11 +1398,7 @@ fn stan_hermes_rozmowcy(
         .unwrap_or(false);
     m.insert(
         "stan".to_owned(),
-        Value::String(if czeka {
-            "czeka".to_owned()
-        } else {
-            "wolny".to_owned()
-        }),
+        Value::String(if czeka { "czeka".to_owned() } else { "wolny".to_owned() }),
     );
     m
 }
@@ -1646,12 +1421,12 @@ fn agenci_wlasni_dostepni() -> bool {
 }
 
 fn program_glosu() -> Option<PathBuf> {
-    if let Ok(kandydat) = std::env::var("JARVO_TTS") {
-        if !kandydat.is_empty() {
-            let p = PathBuf::from(&kandydat);
-            if plik_wykonywalny(&p) {
-                return Some(p);
-            }
+    if let Ok(kandydat) = std::env::var("JARVO_TTS")
+        && !kandydat.is_empty()
+    {
+        let p = PathBuf::from(&kandydat);
+        if plik_wykonywalny(&p) {
+            return Some(p);
         }
     }
     system::ktory(OsStr::new("jarvo-tts"), None).map(PathBuf::from)
@@ -1710,17 +1485,17 @@ fn plik_modelu_glosu(glos: &str, jezyk: &str) -> PathBuf {
 }
 
 fn katalog_modeli(nazwa: &str) -> PathBuf {
-    if let Ok(home) = std::env::var("HERMES_HOME") {
-        if !home.is_empty() {
-            let p = system::rozwin_dom(OsStr::new(&home)).unwrap_or_else(|_| PathBuf::from(home));
-            return p.join("jarvo").join("models").join(nazwa);
-        }
+    if let Ok(home) = std::env::var("HERMES_HOME")
+        && !home.is_empty()
+    {
+        let p = system::rozwin_dom(OsStr::new(&home)).unwrap_or_else(|_| PathBuf::from(home));
+        return p.join("jarvo").join("models").join(nazwa);
     }
-    if let Ok(root) = std::env::var("JARVO_ROOT") {
-        if !root.is_empty() {
-            let p = system::rozwin_dom(OsStr::new(&root)).unwrap_or_else(|_| PathBuf::from(root));
-            return p.join("dane").join("jarvo").join("models").join(nazwa);
-        }
+    if let Ok(root) = std::env::var("JARVO_ROOT")
+        && !root.is_empty()
+    {
+        let p = system::rozwin_dom(OsStr::new(&root)).unwrap_or_else(|_| PathBuf::from(root));
+        return p.join("dane").join("jarvo").join("models").join(nazwa);
     }
     let dane = if cfg!(windows) {
         let baza = std::env::var("LOCALAPPDATA")
@@ -1738,21 +1513,13 @@ fn katalog_modeli(nazwa: &str) -> PathBuf {
             });
         baza.join("Jarvo").join("dane")
     } else if cfg!(target_os = "macos") {
-        system::dom()
-            .unwrap_or_default()
-            .join(".jarvo")
-            .join("dane")
+        system::dom().unwrap_or_default().join(".jarvo").join("dane")
     } else {
         let baza = std::env::var("XDG_DATA_HOME")
             .ok()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                system::dom()
-                    .unwrap_or_default()
-                    .join(".local")
-                    .join("share")
-            });
+            .unwrap_or_else(|| system::dom().unwrap_or_default().join(".local").join("share"));
         baza.join("jarvo").join("dane")
     };
     dane.join("jarvo").join("models").join(nazwa)
@@ -1787,10 +1554,7 @@ fn rutyny_dzialaja() -> bool {
     let jobs: Vec<Value> = match jobs_val {
         Value::Array(a) => a,
         v if prawdziwa(&v) => match v {
-            Value::String(s) => s
-                .chars()
-                .map(|c| Value::String(c.to_string()))
-                .collect(),
+            Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
             Value::Object(m) => m.keys().map(|k| Value::String(k.clone())).collect(),
             _ => Vec::new(),
         },
@@ -1798,10 +1562,7 @@ fn rutyny_dzialaja() -> bool {
     };
     for j in jobs {
         if let Value::Object(m) = j {
-            let id = m
-                .get("id")
-                .map(tekst_pythona)
-                .unwrap_or_else(|| "None".to_owned());
+            let id = m.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
             zadania.insert(id, m);
         }
     }
@@ -1809,8 +1570,7 @@ fn rutyny_dzialaja() -> bool {
     let Some(ids) = rutyny_ids(&app) else {
         return false;
     };
-    ids.iter()
-        .any(|id| zadania.get(id).is_some_and(uruchamialna))
+    ids.iter().any(|id| zadania.get(id).is_some_and(uruchamialna))
 }
 
 fn aktywna_aplikacja(root: &Path) -> Option<PathBuf> {
@@ -1829,11 +1589,7 @@ fn aktywna_aplikacja(root: &Path) -> Option<PathBuf> {
 }
 
 fn rutyny_ids(app: &Path) -> Option<Vec<String>> {
-    let plik = app
-        .join("profiles")
-        .join("jarvo")
-        .join("cron")
-        .join("jobs.yaml");
+    let plik = app.join("profiles").join("jarvo").join("cron").join("jobs.yaml");
     let tekst = match fs::read(&plik) {
         Ok(dane) => match String::from_utf8(dane) {
             Ok(t) => przenosne::nowe_linie(&t).into_owned(),
@@ -1863,7 +1619,7 @@ fn rutyny_ids(app: &Path) -> Option<Vec<String>> {
 }
 
 fn uruchamialna(job: &Map<String, Value>) -> bool {
-    let enabled = job.get("enabled").map_or(true, prawdziwa);
+    let enabled = job.get("enabled").is_none_or(prawdziwa);
     let state = match job.get("state") {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
@@ -1874,13 +1630,7 @@ fn uruchamialna(job: &Map<String, Value>) -> bool {
 }
 
 impl Gotowosc {
-    fn nowa(
-        home: PathBuf,
-        profil: PathBuf,
-        user_md: PathBuf,
-        pierwsza: PathBuf,
-        api_base: String,
-    ) -> Self {
+    fn nowa(home: PathBuf, profil: PathBuf, user_md: PathBuf, pierwsza: PathBuf, api_base: String) -> Self {
         Gotowosc {
             home,
             profil,
@@ -1933,12 +1683,9 @@ impl Gotowosc {
         } else {
             let po_ok = {
                 let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                st.brama_ok_at
-                    .is_some_and(|t| teraz - t < BRAMA_PO_OK_S)
+                st.brama_ok_at.is_some_and(|t| teraz - t < BRAMA_PO_OK_S)
             };
-            let wstaje = po_ok
-                || brama_mloda(&self.home, teraz)
-                || stan_bramy_wstaje(&self.home, teraz);
+            let wstaje = po_ok || brama_mloda(&self.home, teraz) || stan_bramy_wstaje(&self.home, teraz);
             if wstaje {
                 "startuje".to_owned()
             } else {
@@ -1980,11 +1727,8 @@ impl Gotowosc {
         let Some(db) = db else {
             return false;
         };
-        let wynik = match db.watki_z_odpowiedzia(
-            db.polaczenie(),
-            teraz - HISTORIA_DNI as f64 * 86400.0,
-            HISTORIA_WATKI,
-        ) {
+        let wynik = match db.watki_z_odpowiedzia(db.polaczenie(), teraz - HISTORIA_DNI as f64 * 86400.0, HISTORIA_WATKI)
+        {
             Ok(n) => n >= HISTORIA_WATKI,
             Err(_) => return false,
         };
@@ -1992,7 +1736,6 @@ impl Gotowosc {
         st.historia = Some((teraz, wynik));
         wynik
     }
-
 }
 
 fn gotowosc_model(g: &Arc<Gotowosc>) -> Value {
@@ -2028,19 +1771,12 @@ fn gotowosc_model(g: &Arc<Gotowosc>) -> Value {
     g.licz_model()
 }
 
-fn gotowosc_calosc(
-    g: &Arc<Gotowosc>,
-    engine_on: bool,
-    db: Option<&Rozmowy<BazaSqlite>>,
-) -> (Value, Value) {
+fn gotowosc_calosc(g: &Arc<Gotowosc>, engine_on: bool, db: Option<&Rozmowy<BazaSqlite>>) -> (Value, Value) {
     let w = g.wlasciciel();
     let ps = pierwsza_sesja(&g.pierwsza);
     let model = gotowosc_model(g);
     let brama = g.brama();
-    let profil = w
-        .get("imie")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
+    let profil = w.get("imie").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
     let pierwsza_id = ps
         .as_ref()
         .and_then(|m| m.get("watek_id"))
@@ -2102,7 +1838,7 @@ fn _pole(tekst: &str, etykieta: &str) -> Option<String> {
             continue;
         }
         let po = rest.chars().skip(etykieta_dl).collect::<String>();
-        let wartosc = system::py_strip(po.trim_start_matches(|c| c == ' ' || c == ':'));
+        let wartosc = system::py_strip(po.trim_start_matches([' ', ':']));
         if wartosc.starts_with('<') && wartosc.ends_with('>') {
             return Some(String::new());
         }
@@ -2116,9 +1852,7 @@ fn _czysty(s: &str, maks: usize) -> String {
         .chars()
         .filter(|c| {
             let k = *c as u32;
-            !(k <= 0x1f
-                || k == 0x7f
-                || matches!(*c, '*' | '_' | '`' | '#' | '<' | '>' | '[' | ']'))
+            !(k <= 0x1f || k == 0x7f || matches!(*c, '*' | '_' | '`' | '#' | '<' | '>' | '[' | ']'))
         })
         .collect();
     let przyciete: String = wyczyszczone
@@ -2135,13 +1869,7 @@ fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     if let Ok(tekst) = czytaj_lossy(sciezka) {
         let tekst: String = tekst.chars().take(20_000).collect();
         let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-        let imie_czesc = imie_raw
-            .split(',')
-            .next()
-            .unwrap_or("")
-            .split('(')
-            .next()
-            .unwrap_or("");
+        let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
         imie = _czysty(imie_czesc, IMIE_MAKS);
         let firma_raw = match _pole(&tekst, "Firma / marki (nazwa → strona → brand kit)") {
             Some(v) => v,
@@ -2245,10 +1973,7 @@ fn _dopisz_liste(linie: &mut Vec<String>, naglowek: &str, pozycje: &[String]) {
         })
         .collect();
     sekcja.retain(|l| system::py_strip(l) != "-");
-    while sekcja
-        .last()
-        .is_some_and(|l| system::py_strip(l).is_empty())
-    {
+    while sekcja.last().is_some_and(|l| system::py_strip(l).is_empty()) {
         sekcja.pop();
     }
     let mut nowe: Vec<String> = Vec::new();
@@ -2265,11 +1990,7 @@ fn _dopisz_liste(linie: &mut Vec<String>, naglowek: &str, pozycje: &[String]) {
     linie.splice(start + 1..koniec, sekcja);
 }
 
-fn zapisz_poznanie_sciezka(
-    sciezka: &Path,
-    dane: &PoznanieDane,
-    dzis: &str,
-) -> io::Result<Value> {
+fn zapisz_poznanie_sciezka(sciezka: &Path, dane: &PoznanieDane, dzis: &str) -> io::Result<Value> {
     let tekst = match czytaj_lossy(sciezka) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
@@ -2285,10 +2006,7 @@ fn zapisz_poznanie_sciezka(
     } else {
         tekst
     };
-    let mut linie: Vec<String> = ftekst::linie(&tekst)
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let mut linie: Vec<String> = ftekst::linie(&tekst).into_iter().map(str::to_owned).collect();
     let imie = wiersz_poznania(&dane.imie, IMIE_MAKS);
     let firma = wiersz_poznania(&dane.firma, FIRMA_MAKS);
     let zajecie = wiersz_poznania(&dane.zajecie, POZNANIE_POLE_MAKS);
@@ -2373,11 +2091,7 @@ fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {
     for proba in 0..40 {
         match przenosne::zamien(tmp, cel) {
             Ok(()) => return Ok(()),
-            Err(e)
-                if przenosne::WINDOWS
-                    && e.kind() == io::ErrorKind::PermissionDenied
-                    && proba < 39 =>
-            {
+            Err(e) if przenosne::WINDOWS && e.kind() == io::ErrorKind::PermissionDenied && proba < 39 => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(e) => return Err(e),
@@ -2409,10 +2123,7 @@ fn zapisz_pierwsza_sesja(sciezka: &Path, watek_id: &str, at: f64) -> io::Result<
     tmp_nazwa.push(".tmp");
     let tmp = sciezka.with_file_name(tmp_nazwa);
     let mut m = Map::new();
-    m.insert(
-        "watek_id".to_owned(),
-        Value::String(watek_id.to_owned()),
-    );
+    m.insert("watek_id".to_owned(), Value::String(watek_id.to_owned()));
     m.insert("at".to_owned(), Value::from(at));
     let tekst = fjson::dumps(&Value::Object(m), true, false, None);
     zapisz_i_zastap(&tmp, sciezka, tekst.as_bytes())
@@ -2431,7 +2142,7 @@ fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
         .collect();
     let slowa = split_whitespace_py(&tekst);
     for s in slowa.iter().rev() {
-        let Some(t) = fjson::parsuj::<f64>(*s) else {
+        let Some(t) = fjson::parsuj::<f64>(s) else {
             continue;
         };
         return Some((teraz - t).max(0.0));
@@ -2473,9 +2184,7 @@ fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
     ) {
         return true;
     }
-    d.get("desired_state").and_then(Value::as_str) == Some("running")
-        && -5.0 <= wiek
-        && wiek < BRAMA_MLODA_S
+    d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..BRAMA_MLODA_S).contains(&wiek)
 }
 
 fn zdrowie_bramy(api_base: &str) -> bool {
@@ -2486,8 +2195,7 @@ fn zdrowie_bramy(api_base: &str) -> bool {
     match url.scheme() {
         "http" => http_status_200(&url, Duration::from_millis(1500)),
         "https" => {
-            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500))
-            else {
+            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
                 return false;
             };
             match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
@@ -2515,10 +2223,7 @@ fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
             } else {
                 host.to_owned()
             };
-            (
-                vec![std::net::SocketAddr::new(IpAddr::V4(ip), port)],
-                hh,
-            )
+            (vec![std::net::SocketAddr::new(IpAddr::V4(ip), port)], hh)
         }
         url::Host::Ipv6(ip) => {
             let hh = if url.port().is_some() {
@@ -2526,10 +2231,7 @@ fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
             } else {
                 format!("[{ip}]")
             };
-            (
-                vec![std::net::SocketAddr::new(IpAddr::V6(ip), port)],
-                hh,
-            )
+            (vec![std::net::SocketAddr::new(IpAddr::V6(ip), port)], hh)
         }
         url::Host::Domain(domena) => {
             let hh = if url.port().is_some() {
@@ -2604,10 +2306,7 @@ fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
         || mapa.get("logged_in").is_some_and(prawdziwa)
         || mapa.get("configured").is_some_and(prawdziwa);
     let zmienne: Vec<String> = match mapa.get("zmienne") {
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect(),
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
         Some(Value::String(s)) => s.chars().map(|c| c.to_string()).collect(),
         _ => Vec::new(),
     };
@@ -2639,7 +2338,7 @@ fn stan_modelu(profil: &Path) -> Value {
         let ok = !base_url.is_empty()
             || lok.is_some_and(|l| {
                 matches!(l, Yaml::Mapping(_))
-                    && yaml_get(l, "enabled").map_or(true, yaml_prawdziwa)
+                    && yaml_get(l, "enabled").is_none_or(yaml_prawdziwa)
                     && yaml_get(l, "base_url").is_some_and(yaml_prawdziwa)
             });
         out.insert("dostawca".to_owned(), Value::String("local-ai".to_owned()));
@@ -2648,10 +2347,7 @@ fn stan_modelu(profil: &Path) -> Value {
         return Value::Object(out);
     }
     let h = status_hermesa(profil, &d);
-    let mut zmienne: Vec<String> = klucze_dostawcy(&d)
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
+    let mut zmienne: Vec<String> = klucze_dostawcy(&d).iter().map(|s| (*s).to_owned()).collect();
     if let Some(h) = &h {
         zmienne.extend(h.zmienne.iter().cloned());
     }
@@ -2673,10 +2369,7 @@ fn stan_modelu(profil: &Path) -> Value {
     let mut polaczony = h.as_ref().is_some_and(|x| x.polaczony);
     if !polaczony {
         let nazwy: Vec<String> = if zmienne.is_empty() {
-            vec![format!(
-                "{}_API_KEY",
-                d.to_uppercase().replace('-', "_")
-            )]
+            vec![format!("{}_API_KEY", d.to_uppercase().replace('-', "_"))]
         } else {
             zmienne
         };
@@ -2705,13 +2398,9 @@ fn dostawca(profil: &Path) -> (String, String) {
     if !matches!(m, Yaml::Mapping(_)) {
         return (String::new(), String::new());
     }
-    let provider = yaml_get(m, "provider")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
     let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
     let base_url = system::py_strip(&base_url).to_owned();
     (provider, base_url)
 }
@@ -2754,7 +2443,13 @@ fn yaml_str_or_empty(v: &Yaml) -> String {
     }
     match v {
         Yaml::String(s) => s.clone(),
-        Yaml::Bool(b) => if *b { "True".to_owned() } else { "False".to_owned() },
+        Yaml::Bool(b) => {
+            if *b {
+                "True".to_owned()
+            } else {
+                "False".to_owned()
+            }
+        }
         Yaml::Number(n) => {
             if let Some(i) = n.as_i64() {
                 i.to_string()
@@ -2782,13 +2477,16 @@ fn yaml_str_or_empty(v: &Yaml) -> String {
 fn yaml_repr(v: &Yaml) -> String {
     match v {
         Yaml::Null => "None".to_owned(),
-        Yaml::Bool(b) => if *b { "True".to_owned() } else { "False".to_owned() },
+        Yaml::Bool(b) => {
+            if *b {
+                "True".to_owned()
+            } else {
+                "False".to_owned()
+            }
+        }
         Yaml::Number(_) => yaml_str_or_empty(v),
         Yaml::String(s) => system::repr_napisu(s),
-        Yaml::Sequence(a) => format!(
-            "[{}]",
-            a.iter().map(yaml_repr).collect::<Vec<_>>().join(", ")
-        ),
+        Yaml::Sequence(a) => format!("[{}]", a.iter().map(yaml_repr).collect::<Vec<_>>().join(", ")),
         Yaml::Mapping(m) => format!(
             "{{{}}}",
             m.iter()
@@ -2801,16 +2499,12 @@ fn yaml_repr(v: &Yaml) -> String {
 }
 
 fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
-    let nazwy: Vec<&str> = nazwy
-        .iter()
-        .filter(|n| !n.is_empty())
-        .map(|n| n.as_str())
-        .collect();
+    let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
     for n in &nazwy {
-        if let Ok(v) = std::env::var(*n) {
-            if !system::py_strip(&v).is_empty() {
-                return true;
-            }
+        if let Ok(v) = std::env::var(*n)
+            && !system::py_strip(&v).is_empty()
+        {
+            return true;
         }
     }
     let Ok(dane) = fs::read(profil.join(".env")) else {
@@ -2830,9 +2524,7 @@ fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
             continue;
         };
         let klucz = system::py_strip(k);
-        let wartosc = system::py_strip(
-            system::py_strip(v).trim_matches(|c| c == '\'' || c == '"'),
-        );
+        let wartosc = system::py_strip(system::py_strip(v).trim_matches(|c| c == '\'' || c == '"'));
         if nazwy.contains(&klucz) && !wartosc.is_empty() {
             return true;
         }
@@ -2845,27 +2537,16 @@ fn podpowiedz_wzor(pid: &str) -> bool {
     let Some(reszta) = s.strip_prefix("pd_") else {
         return false;
     };
-    reszta.len() == 21
-        && reszta
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    reszta.len() == 21 && reszta.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn pid_reakcji(sciezka: &str) -> Option<String> {
-    let czesci: Vec<&str> = sciezka
-        .strip_prefix('/')
-        .unwrap_or(sciezka)
-        .split('/')
-        .collect();
+    let czesci: Vec<&str> = sciezka.strip_prefix('/').unwrap_or(sciezka).split('/').collect();
     if czesci.len() != 3 || czesci[0] != "podpowiedzi" || czesci[2] != "reakcja" {
         return None;
     }
     let pid = percent_decode_str(czesci[1]).decode_utf8_lossy().into_owned();
-    if pid.contains('/') {
-        None
-    } else {
-        Some(pid)
-    }
+    if pid.contains('/') { None } else { Some(pid) }
 }
 
 fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
@@ -2905,10 +2586,7 @@ fn blad_zle_dane(pole: &str) -> Response {
             "Invalid data (body).".to_owned(),
         )
     } else {
-        (
-            format!("Niepoprawne dane ({pole})."),
-            format!("Invalid data ({pole})."),
-        )
+        (format!("Niepoprawne dane ({pole})."), format!("Invalid data ({pole})."))
     };
     let mut blad = Map::new();
     blad.insert("kod".to_owned(), Value::String("zle_dane".to_owned()));
@@ -2995,14 +2673,10 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok = i == 0
-                || matches!(
-                    b[i - 1],
-                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
-                );
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"\\u0000jarvo_niefinit\":true}");
                 i = koniec;
@@ -3016,11 +2690,8 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get("\u{0}jarvo_niefinit")
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 fn pole_z(prefiks: &str, nazwa: &str) -> String {
@@ -3108,9 +2779,7 @@ fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
                     _ => return Err(format!("{prefiks}.rodzaj")),
                 };
                 let wartosc = match m.get("wartosc") {
-                    Some(Value::String(s)) if (1..=POZNANIE_LINK_MAKS).contains(&s.chars().count()) => {
-                        s.clone()
-                    }
+                    Some(Value::String(s)) if (1..=POZNANIE_LINK_MAKS).contains(&s.chars().count()) => s.clone(),
                     _ => return Err(format!("{prefiks}.wartosc")),
                 };
                 wynik.push(LinkDane { rodzaj, wartosc });
@@ -3173,13 +2842,7 @@ fn poprawny_int(s: &str) -> bool {
     let mut jakakolwiek = false;
     while let Some(c) = znaki.next() {
         if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(fjson::wartosc_cyfry)
-                    .is_none()
-            {
+            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
                 return false;
             }
             ostatnia_cyfra = false;

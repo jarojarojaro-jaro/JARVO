@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, FastAPI
 import httpx
 import zdarzenia
+import zasoby
 
 sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
 import agenci
@@ -47,11 +48,12 @@ moduly.obserwator, moduly.wzmianki, moduly.kontekst = obserwator, wzmianki, kont
 rej = przebiegi.Rejestr(db, None, hub, czytnik=czytanie, agenci=flota, kontekst=kontekst, scalanie=scalanie,
                          budzenia=budzenia, cialo=brama.cialo, cialo_sha=brama.cialo_sha, blad_bramy=brama.BladBramy,
                          utajnij=ochrona.utajnij, etykieta=hq_core.tool_label)
-sil = SimpleNamespace(home=home, czytnik=czytanie, db=db, rozmowcy=serwis, rejestr=rej, wykonaj=lambda coro: coro)
+sil = SimpleNamespace(home=home, agenci=flota, czytnik=czytanie, db=db, rozmowcy=serwis, rejestr=rej, wykonaj=lambda coro: coro)
 router = APIRouter(route_class=ochrona.Trasa)
 trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota, inbox=home / 'jarvo/inbox')
 raporty.dolacz(router, archiwum=raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij), hub=hub)
 os_floty.dolacz(router, plik=stan / 'os-floty.db')
+zasoby.dolacz(Path(sys.argv[1]), router, home, sil)
 app = FastAPI()
 app.include_router(router, prefix='/api/plugins/jarvo-hq')
 
@@ -64,15 +66,19 @@ class HTTP(BaseHTTPRequestHandler):
         sil.dziala = lambda: self.headers.get('x-jarvo-silnik') != '0'
         if self.headers.get('Accept') == 'text/event-stream':
             return petla.run(zdarzenia.asgi(app, self))
-        r = petla.run(klient.request(self.command, self.path, headers=list(self.headers.items()),
-                                    content=self.rfile.read(int(self.headers.get('content-length', 0)))))
+        req = klient.build_request(self.command, self.path, headers=list(self.headers.items()),
+                                   content=self.rfile.read(int(self.headers.get('content-length', 0))))
+        r = petla.run(klient.send(req, stream=True))
+        async def surowe():
+            return b''.join([d async for d in r.aiter_raw()])
+        dane = petla.run(surowe())
         self.send_response_only(r.status_code)
         self.send_header('Date', self.date_time_string())
         for k, v in r.headers.multi_items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != 'HEAD':
-            self.wfile.write(r.content)
+            self.wfile.write(dane)
 
     do_GET = do_POST = do_DELETE = do_PATCH = do_HEAD = do_PUT = obsluz
 
