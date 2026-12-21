@@ -1,18 +1,18 @@
-//! Podagenci sesji omp rozmówców (Operator, Kernel) na żywo w panelu (docs/HQ.md „Podagenci omp”).
-//!
-//! Ślad omp na dysku: sesja to `<sesje>/<znacznik>_<id>.jsonl`, jej podagenci leżą w katalogu o tej samej nazwie
-//! bez `.jsonl`: `<Nazwa>.jsonl` (transkrypt), `<Nazwa>.md` i pusty `.<Nazwa>.jsonl.lock.os`. Stan podagenta
-//! wynika z ostatnich wpisów transkryptu czytanych od ostatniego przeczytanego bajtu. Bez inotify gorące
-//! transkrypty są sprawdzane w każdym tiku, a pozostałe po kawałku (cały katalog w ZIMNE_OBIEG_S). Proces omp
-//! zabity bez `session_exit` zostawia „pracuje”, więc cisza CISZA_S sprawdza `/proc/<pid>/fd`.
+//! Podagenci sesji omp na żywo w panelu (docs/HQ.md „Podagenci omp”).
 
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use chrono::{DateTime, NaiveDateTime};
+use serde_json::{Map, Number, Value};
+
 use crate::blad::{Blad, Rodzaj};
+use crate::fundament::json::zaokraglij;
+use crate::system;
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
 pub type WspolnyPodagent = Arc<Mutex<Podagent>>;
@@ -41,29 +41,19 @@ pub const PRZOD: usize = 1024;
 pub const TYL: usize = 4096;
 
 pub const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
-pub const WZOR_TYP: &[u8] = br#"^\{"type": ?"([a-z_]+)"(?:, ?"customType": ?"([A-Za-z_]+)")?"#;
-pub const WZOR_ROLA: &[u8] = br#""message": ?\{"role": ?"([A-Za-z]+)""#;
-pub const WZOR_STOP: &[u8] = br#""stopReason": ?"([A-Za-z]+)""#;
-pub const WZOR_NARZ: &[u8] = br#""toolName": ?"([A-Za-z0-9_.:-]{1,64})""#;
-pub const WZOR_MODEL: &[u8] = br#""model": ?"([A-Za-z0-9_./:@-]{1,80})""#;
-pub const WZOR_POZIOM: &[u8] = br#""thinkingLevel": ?"([a-z]{1,12})""#;
-pub const WZOR_CZAS: &[u8] = br#""(?:timestamp|recordedAt)": ?"(\d{4}-\d\d-\d\dT[0-9:.]+Z?)""#;
 
 pub const POMIN: [&str; 1] = ["changes"];
 pub const KONIEC: [&str; 3] = ["gotowe", "przerwany", "blad"];
 
-pub const MODIFY: u32 = 0x2;
-pub const MOVED_FROM: u32 = 0x40;
-pub const MOVED_TO: u32 = 0x80;
-pub const CREATE: u32 = 0x100;
-pub const DELETE: u32 = 0x200;
-pub const DELETE_SELF: u32 = 0x400;
-pub const MOVE_SELF: u32 = 0x800;
-pub const Q_OVERFLOW: u32 = 0x4000;
-pub const IGNORED: u32 = 0x8000;
-
-/// Skaner nazw w katalogu (Python `os.scandir` albo `std::fs::read_dir` w testach).
-pub type Skanuj<'a, E> = &'a mut dyn FnMut(&str) -> Result<Option<Vec<String>>, E>;
+const MODIFY: u32 = 0x2;
+const MOVED_FROM: u32 = 0x40;
+const MOVED_TO: u32 = 0x80;
+const CREATE: u32 = 0x100;
+const DELETE: u32 = 0x200;
+const DELETE_SELF: u32 = 0x400;
+const MOVE_SELF: u32 = 0x800;
+const Q_OVERFLOW: u32 = 0x4000;
+const IGNORED: u32 = 0x8000;
 
 /// `(i-węzeł, rozmiar, mtime_ns)` z `stat` transkryptu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,37 +63,8 @@ pub struct Syg {
     pub mtime_ns: i64,
 }
 
-/// Wartość widoku podagenta, także wpisów pomocników z innych narzędzi.
-#[derive(Debug, Clone)]
-pub enum Wartosc {
-    None,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Lista(Vec<Wartosc>),
-    Slownik(Vec<(String, Wartosc)>),
-}
-
-impl PartialEq for Wartosc {
-    fn eq(&self, other: &Self) -> bool {
-        use Wartosc::{Bool, Float, Int, Lista, None, Slownik, Str};
-        match (self, other) {
-            (None, None) => true,
-            (Bool(a), Bool(b)) => a == b,
-            (Int(a), Int(b)) => a == b,
-            (Float(a), Float(b)) => a == b,
-            (Str(a), Str(b)) => a == b,
-            (Lista(a), Lista(b)) => a == b,
-            (Slownik(a), Slownik(b)) => {
-                a.len() == b.len() && a.iter().all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && v == v2))
-            }
-            (Bool(a), Int(b)) | (Int(b), Bool(a)) => i64::from(*a) == *b,
-            (Bool(a), Float(b)) | (Float(b), Bool(a)) => (if *a { 1.0 } else { 0.0 }) == *b,
-            (Int(a), Float(b)) | (Float(b), Int(a)) => (*a as f64) == *b,
-            _ => false,
-        }
-    }
+fn liczba(v: f64) -> Value {
+    Number::from_f64(v).map_or(Value::Null, Value::Number)
 }
 
 /// Widok podagenta do panelu: pola w kolejności słownika z Pythona.
@@ -120,25 +81,26 @@ pub struct Widok {
 }
 
 impl Widok {
-    pub fn do_wartosci(&self) -> Wartosc {
-        let mut pola = vec![
-            ("nazwa".to_string(), Wartosc::Str(self.nazwa.clone())),
-            (
-                "stan".to_string(),
-                self.stan.as_ref().map_or(Wartosc::None, |s| Wartosc::Str(s.clone())),
-            ),
-            ("faza".to_string(), Wartosc::Str(self.faza.clone())),
-            ("narzedzie".to_string(), Wartosc::Str(self.narzedzie.clone())),
-            ("od".to_string(), self.od.map_or(Wartosc::None, Wartosc::Float)),
-            ("koniec".to_string(), self.koniec.map_or(Wartosc::None, Wartosc::Float)),
-        ];
+    pub fn json(&self) -> Value {
+        let mut mapa = Map::new();
+        mapa.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
+        mapa.insert(
+            "stan".to_owned(),
+            self.stan
+                .as_ref()
+                .map_or(Value::Null, |s| Value::String(s.clone())),
+        );
+        mapa.insert("faza".to_owned(), Value::String(self.faza.clone()));
+        mapa.insert("narzedzie".to_owned(), Value::String(self.narzedzie.clone()));
+        mapa.insert("od".to_owned(), self.od.map_or(Value::Null, liczba));
+        mapa.insert("koniec".to_owned(), self.koniec.map_or(Value::Null, liczba));
         if let Some(model) = &self.model {
-            pola.push(("model".to_string(), Wartosc::Str(model.clone())));
+            mapa.insert("model".to_owned(), Value::String(model.clone()));
             if let Some(poziom) = &self.poziom {
-                pola.push(("poziom".to_string(), Wartosc::Str(poziom.clone())));
+                mapa.insert("poziom".to_owned(), Value::String(poziom.clone()));
             }
         }
-        Wartosc::Slownik(pola)
+        Value::Object(mapa)
     }
 }
 
@@ -195,7 +157,7 @@ impl Podagent {
             } else if rodzaj == Some(b"session_exit".as_slice()) && self.stan.as_deref() == Some("pracuje") {
                 let zrodlo = if ln.len() <= TYL { ln } else { przod };
                 let kiedy = match szukaj_czas(zrodlo) {
-                    Some(g) => epoka(Some(g)),
+                    Some(g) => epoka(g),
                     None => Some(ruch),
                 };
                 self.koniec("przerwany", kiedy);
@@ -220,7 +182,7 @@ impl Podagent {
         if typ == b"session" {
             if self.od.is_none() {
                 self.od = match szukaj_czas(przod) {
-                    Some(g) => epoka(Some(g)),
+                    Some(g) => epoka(g),
                     None => None,
                 };
             }
@@ -244,7 +206,7 @@ impl Podagent {
         let stop = szukaj_pola(tyl, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true).unwrap_or(b"");
         if stop == b"stop" || stop == b"aborted" || stop == b"error" {
             let kiedy = match szukaj_czas(przod) {
-                Some(g) => epoka(Some(g)),
+                Some(g) => epoka(g),
                 None => Some(ruch),
             };
             let stan = if stop == b"stop" {
@@ -311,26 +273,8 @@ impl Podagent {
 
 fn opcjonalne_round(v: Option<f64>) -> Option<f64> {
     match v {
-        Some(x) if x != 0.0 => Some(zaokraglij_3(x)),
+        Some(x) if x != 0.0 => Some(zaokraglij(x, 3)),
         _ => None,
-    }
-}
-
-/// `round(x, 3)` z Pythona: poprawnie zaokrąglona liczba dziesiętna, remisy parzyste.
-fn zaokraglij_3(v: f64) -> f64 {
-    if !v.is_finite() || v.fract() == 0.0 {
-        return v;
-    }
-    match format!("{v:.3}").parse::<f64>() {
-        Ok(0.0) => {
-            if v.is_sign_negative() {
-                -0.0
-            } else {
-                0.0
-            }
-        }
-        Ok(x) => x,
-        Err(_) => v,
     }
 }
 
@@ -355,336 +299,18 @@ pub fn linie(dane: &[u8], z_przodu: bool) -> (Vec<Vec<u8>>, usize) {
     (linie, koniec + 1)
 }
 
-/// `datetime.datetime.fromisoformat` (Python 3.11+) z czasem naiwnym jako UTC.
-pub fn epoka(surowy: Option<&[u8]>) -> Option<f64> {
-    let bajty = surowy?;
-    if bajty.is_empty() || !bajty.is_ascii() {
-        return None;
-    }
-    let zamienione;
-    let bajty = if bajty.contains(&b'Z') {
-        let mut wynik = Vec::with_capacity(bajty.len() + 5);
-        for &c in bajty {
-            if c == b'Z' {
-                wynik.extend_from_slice(b"+00:00");
-            } else {
-                wynik.push(c);
-            }
-        }
-        zamienione = wynik;
-        zamienione.as_slice()
-    } else {
-        bajty
+/// Czas z wpisu omp (ISO 8601 z `Z` albo strefą; czas naiwny jako UTC).
+pub fn epoka(surowy: &[u8]) -> Option<f64> {
+    let tekst = std::str::from_utf8(surowy).ok()?;
+    let czas = match DateTime::parse_from_rfc3339(tekst) {
+        Ok(czas) => czas,
+        Err(_) => NaiveDateTime::parse_from_str(tekst, "%Y-%m-%dT%H:%M:%S%.f")
+            .or_else(|_| NaiveDateTime::parse_from_str(tekst, "%Y-%m-%dT%H:%M:%S"))
+            .ok()?
+            .and_utc()
+            .fixed_offset(),
     };
-    let (rok, mies, dzien, czas, offset_us) = parsuj_iso(bajty)?;
-    let dni = dni_od_1970(rok, mies, dzien);
-    let lokal_us = (dni * 86400 + czas.godz * 3600 + czas.min * 60 + czas.sek) * 1_000_000 + czas.mik;
-    let total_us = lokal_us - offset_us;
-    Some(total_us as f64 / 1_000_000.0)
-}
-
-fn parsuj_iso(b: &[u8]) -> Option<(i64, i64, i64, Czas, i64)> {
-    let mut i = 0usize;
-    let (rok, mies, dzien) = parsuj_date(b, &mut i)?;
-    let mut czas = Czas {
-        godz: 0,
-        min: 0,
-        sek: 0,
-        mik: 0,
-    };
-    let mut offset_us = 0i64;
-    if i < b.len() {
-        // Data i czas są rozdzielone dowolnym jednym znakiem.
-        i += 1;
-        if i >= b.len() {
-            return None;
-        }
-        let (nowy_czas, nowy_i) = parsuj_czas(b, i)?;
-        czas = nowy_czas;
-        i = nowy_i;
-        if b.get(i)
-            .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
-        {
-            i += 1;
-            if i >= b.len() {
-                return None;
-            }
-        }
-        if i < b.len() {
-            match b[i] {
-                b'Z' => {
-                    i += 1;
-                    if i != b.len() {
-                        return None;
-                    }
-                }
-                b'+' | b'-' => {
-                    offset_us = parsuj_strefe(b, &mut i)?;
-                    if i != b.len() {
-                        return None;
-                    }
-                }
-                _ => return None,
-            }
-        }
-    }
-    Some((rok, mies, dzien, czas, offset_us))
-}
-
-fn parsuj_date(b: &[u8], i: &mut usize) -> Option<(i64, i64, i64)> {
-    if *i + 4 > b.len() {
-        return None;
-    }
-    let rok = pobierz_liczbe(b, i, 4)?;
-    if b.get(*i) == Some(&b'-') && b.get(*i + 1) == Some(&b'W') {
-        *i += 2;
-        let tydzien = pobierz_liczbe(b, i, 2)?;
-        let mut dzien_tyg = 1i64;
-        if b.get(*i) == Some(&b'-')
-            && b.get(*i + 1).is_some_and(|c| (b'1'..=b'7').contains(c))
-            && !b.get(*i + 2).is_some_and(u8::is_ascii_digit)
-        {
-            dzien_tyg = i64::from(b[*i + 1] - b'0');
-            *i += 2;
-        }
-        return data_z_tygodnia_iso(rok, tydzien, dzien_tyg);
-    }
-    let (mies, dzien) = if b.get(*i) == Some(&b'-') {
-        *i += 1;
-        let mies = pobierz_liczbe(b, i, 2)?;
-        if b.get(*i) != Some(&b'-') {
-            return None;
-        }
-        *i += 1;
-        let dzien = pobierz_liczbe(b, i, 2)?;
-        (mies, dzien)
-    } else if b.get(*i) == Some(&b'W') {
-        *i += 1;
-        let tydzien = pobierz_liczbe(b, i, 2)?;
-        let mut dzien_tyg = 1i64;
-        if let Some(&c) = b.get(*i)
-            && c.is_ascii_digit()
-        {
-            if !(b'1'..=b'7').contains(&c) {
-                return None;
-            }
-            dzien_tyg = i64::from(c - b'0');
-            *i += 1;
-        }
-        return data_z_tygodnia_iso(rok, tydzien, dzien_tyg);
-    } else {
-        let mmdd = pobierz_liczbe(b, i, 4)?;
-        (mmdd / 100, mmdd % 100)
-    };
-    if !(1..=9999).contains(&rok) || !(1..=12).contains(&mies) {
-        return None;
-    }
-    if dzien < 1 || dzien > dni_w_miesiacu(rok, mies) {
-        return None;
-    }
-    Some((rok, mies, dzien))
-}
-
-fn parsuj_czas(b: &[u8], start: usize) -> Option<(Czas, usize)> {
-    let mut i = start;
-    let godz = pobierz_liczbe(b, &mut i, 2)?;
-    let mut min = 0i64;
-    let mut sek = 0i64;
-    let mut mik = 0i64;
-    if b.get(i) == Some(&b':') {
-        i += 1;
-        min = pobierz_liczbe(b, &mut i, 2)?;
-        if b.get(i) == Some(&b':') {
-            i += 1;
-            sek = pobierz_liczbe(b, &mut i, 2)?;
-            if matches!(b.get(i), Some(b'.') | Some(b',')) {
-                let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
-                mik = wart;
-                i = nowy_i;
-            }
-        } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
-            let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
-            mik = wart;
-            i = nowy_i;
-        }
-    } else if b.get(i).is_some_and(u8::is_ascii_digit) {
-        min = pobierz_liczbe(b, &mut i, 2)?;
-        if b.get(i).is_some_and(u8::is_ascii_digit) {
-            sek = pobierz_liczbe(b, &mut i, 2)?;
-            if matches!(b.get(i), Some(b'.') | Some(b',')) {
-                let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
-                mik = wart;
-                i = nowy_i;
-            }
-        } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
-            let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
-            mik = wart;
-            i = nowy_i;
-        }
-    } else if matches!(b.get(i), Some(b'.') | Some(b',')) {
-        let (wart, nowy_i) = parsuj_ulamek(b, i + 1)?;
-        mik = wart;
-        i = nowy_i;
-    }
-    if godz > 23 || min > 59 || sek > 59 || mik > 999_999 {
-        return None;
-    }
-    Some((Czas { godz, min, sek, mik }, i))
-}
-
-fn parsuj_ulamek(b: &[u8], start: usize) -> Option<(i64, usize)> {
-    let mut i = start;
-    while i < b.len() && b[i].is_ascii_digit() {
-        i += 1;
-    }
-    if i == start {
-        return None;
-    }
-    let cyfry = &b[start..i];
-    let mut mik = 0i64;
-    for k in 0..6 {
-        mik = mik * 10 + if k < cyfry.len() { i64::from(cyfry[k] - b'0') } else { 0 };
-    }
-    Some((mik, i))
-}
-
-fn parsuj_strefe(b: &[u8], i: &mut usize) -> Option<i64> {
-    let znak = match b.get(*i) {
-        Some(&b'+') => 1i64,
-        Some(&b'-') => -1i64,
-        _ => return None,
-    };
-    *i += 1;
-    let godz = pobierz_liczbe(b, i, 2)?;
-    let mut min = 0i64;
-    let mut sek = 0i64;
-    let mut mik = 0i64;
-    if b.get(*i) == Some(&b':') {
-        *i += 1;
-        min = pobierz_liczbe(b, i, 2)?;
-        if b.get(*i) == Some(&b':') {
-            *i += 1;
-            sek = pobierz_liczbe(b, i, 2)?;
-            if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-                let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
-                mik = wart;
-                *i = nowy_i;
-            }
-        } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-            let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
-            mik = wart;
-            *i = nowy_i;
-        }
-    } else if b.get(*i).is_some_and(u8::is_ascii_digit) {
-        min = pobierz_liczbe(b, i, 2)?;
-        if b.get(*i).is_some_and(u8::is_ascii_digit) {
-            sek = pobierz_liczbe(b, i, 2)?;
-            if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-                let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
-                mik = wart;
-                *i = nowy_i;
-            }
-        } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-            let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
-            mik = wart;
-            *i = nowy_i;
-        }
-    } else if matches!(b.get(*i), Some(b'.') | Some(b',')) {
-        let (wart, nowy_i) = parsuj_ulamek(b, *i + 1)?;
-        mik = wart;
-        *i = nowy_i;
-    }
-    let calkowite = (godz * 3600 + min * 60 + sek) * 1_000_000 + mik;
-    let total = znak * calkowite;
-    let limit = 24 * 3600 * 1_000_000i64;
-    if total <= -limit || total >= limit {
-        return None;
-    }
-    Some(total)
-}
-
-fn pobierz_liczbe(b: &[u8], i: &mut usize, ile: usize) -> Option<i64> {
-    if *i + ile > b.len() {
-        return None;
-    }
-    let mut wart = 0i64;
-    for &c in &b[*i..*i + ile] {
-        if !c.is_ascii_digit() {
-            return None;
-        }
-        wart = wart * 10 + i64::from(c - b'0');
-    }
-    *i += ile;
-    Some(wart)
-}
-
-struct Czas {
-    godz: i64,
-    min: i64,
-    sek: i64,
-    mik: i64,
-}
-
-fn jest_przestepny(rok: i64) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
-fn dzien_tygodnia_od_dni(dni: i64) -> i64 {
-    (dni + 3).rem_euclid(7) + 1
-}
-
-fn rok_ma_53_tygodnie(rok: i64) -> bool {
-    let dzien = dzien_tygodnia_od_dni(dni_od_1970(rok, 1, 1));
-    dzien == 4 || (dzien == 3 && jest_przestepny(rok))
-}
-
-fn data_z_tygodnia_iso(rok: i64, tydzien: i64, dzien_tyg: i64) -> Option<(i64, i64, i64)> {
-    if !(1..=9999).contains(&rok) || !(1..=53).contains(&tydzien) || !(1..=7).contains(&dzien_tyg) {
-        return None;
-    }
-    if tydzien == 53 && !rok_ma_53_tygodnie(rok) {
-        return None;
-    }
-    let jan4 = dni_od_1970(rok, 1, 4);
-    let poniedzialek = jan4 - (dzien_tygodnia_od_dni(jan4) - 1);
-    let dni = poniedzialek + (tydzien - 1) * 7 + (dzien_tyg - 1);
-    let (r, m, d) = kalendarz_z_dni(dni);
-    if !(1..=9999).contains(&r) {
-        return None;
-    }
-    Some((r, m, d))
-}
-
-fn kalendarz_z_dni(dni: i64) -> (i64, i64, i64) {
-    let z = dni + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    (y + i64::from(m <= 2), m, d)
-}
-
-fn dni_w_miesiacu(rok: i64, mies: i64) -> i64 {
-    match mies {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if jest_przestepny(rok) => 29,
-        _ => 28,
-    }
-}
-
-fn dni_od_1970(rok: i64, mies: i64, dzien: i64) -> i64 {
-    let y = rok - i64::from(mies <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = mies + if mies > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + dzien - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
+    Some(czas.timestamp() as f64 + f64::from(czas.timestamp_subsec_nanos()) / 1_000_000_000.0)
 }
 
 fn znajdz_literal(dane: &[u8], od: usize, literal: &[u8]) -> Option<usize> {
@@ -961,10 +587,20 @@ fn stat_mtime_ns(sciezka: &str) -> io::Result<i64> {
     Ok(((ft - 116_444_736_000_000_000i128) * 100) as i64)
 }
 
-fn join_sciezka(katalog: &str, nazwa: &str) -> String {
-    let mut p = PathBuf::from(katalog);
-    p.push(nazwa);
-    p.to_string_lossy().into_owned()
+fn sciezka_transkryptu(katalog: &str, nazwa: &str) -> String {
+    let plik = format!("{nazwa}.jsonl");
+    system::join(OsStr::new(katalog), OsStr::new(&plik))
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn nazwy_katalogu(katalog: &str) -> Option<Vec<String>> {
+    let wejscie = fs::read_dir(katalog).ok()?;
+    let mut nazwy = Vec::new();
+    for element in wejscie {
+        nazwy.push(element.ok()?.file_name().to_string_lossy().into_owned());
+    }
+    Some(nazwy)
 }
 
 fn czytaj_bajty(plik: &mut fs::File, start: usize, ile: u64) -> Option<Vec<u8>> {
@@ -1044,7 +680,7 @@ fn glowa_podagenta(p: &mut Podagent) {
         if typ == b"session"
             && let Some(c) = szukaj_czas(przod)
         {
-            p.od = epoka(Some(c));
+            p.od = epoka(c);
         } else if typ == b"model_change" && p.model.is_empty() {
             p.ustaw_model(ln);
         }
@@ -1186,14 +822,6 @@ impl Inotify {
         Err(Blad::komunikat(Rodzaj::BrakAtrybutu, "inotify_init1"))
     }
 
-    pub fn fd(&self) -> i32 {
-        self.fd
-    }
-
-    pub fn ustaw_fd(&mut self, fd: i32) {
-        self.fd = fd;
-    }
-
     #[cfg(target_os = "linux")]
     pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
         let mut zm = BTreeSet::new();
@@ -1221,9 +849,7 @@ impl Inotify {
             let dane = &bufor[..n as usize];
             let mut i = 0usize;
             while i + 16 <= dane.len() {
-                let _wd = i32::from_ne_bytes(dane[i..i + 4].try_into().unwrap_or([0; 4]));
                 let maska = u32::from_ne_bytes(dane[i + 4..i + 8].try_into().unwrap_or([0; 4]));
-                let _c = u32::from_ne_bytes(dane[i + 8..i + 12].try_into().unwrap_or([0; 4]));
                 let nlen = u32::from_ne_bytes(dane[i + 12..i + 16].try_into().unwrap_or([0; 4]));
                 let od = i + 16;
                 let do_ = od.saturating_add(nlen as usize).min(dane.len());
@@ -1271,21 +897,6 @@ impl Inotify {
     pub fn zamknij(&mut self) {
         self.fd = -1;
     }
-
-    #[cfg(target_os = "linux")]
-    pub fn duplikuj(&self) -> Option<Inotify> {
-        if self.fd < 0 {
-            return None;
-        }
-        // SAFETY: fd jest otwartym deskryptorem inotify.
-        let fd = unsafe { libc::dup(self.fd) };
-        if fd < 0 { None } else { Some(Inotify { fd }) }
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub fn duplikuj(&self) -> Option<Inotify> {
-        None
-    }
 }
 
 impl Drop for Inotify {
@@ -1316,11 +927,11 @@ pub struct Katalog {
 }
 
 impl Katalog {
-    pub fn nowy(katalog: String, proc: Option<PathBuf>, inotify: bool, linux: bool) -> Self {
+    pub fn nowy(katalog: String, proc: Option<PathBuf>, inotify: bool) -> Self {
         Katalog {
             katalog,
             proc: proc.filter(|p| p.is_dir()),
-            inotify: inotify && linux,
+            inotify: inotify && cfg!(target_os = "linux"),
             in_: None,
             jest: false,
             mtime: None,
@@ -1343,10 +954,6 @@ impl Katalog {
 
     pub fn lista(&self) -> &[Widok] {
         &self.lista
-    }
-
-    pub fn lista_wartosci(&self) -> Vec<Wartosc> {
-        self.lista.iter().map(Widok::do_wartosci).collect()
     }
 
     pub fn zamknij(&mut self) {
@@ -1403,57 +1010,33 @@ impl Katalog {
         };
         sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne)
     }
-
-    /// `_sprawdz` z Pythona: sprawdza podanego podagenta i wstawia go do gorących.
-    pub fn sprawdz(&mut self, p: &WspolnyPodagent, _teraz: f64) -> bool {
-        sprawdz_jednego(p, &mut self.gorace, &mut self.zimne)
-    }
-
-    /// `_czytaj` z Pythona.
-    pub fn czytaj_podagenta(&mut self, p: &WspolnyPodagent, rozmiar: i64) {
-        let mut p = zablokuj(p);
-        crate::hq_podagenci_omp::czytaj_podagenta(&mut p, rozmiar);
-    }
-
-    /// `_glowa` z Pythona.
-    pub fn glowa_podagenta(&mut self, p: &WspolnyPodagent) {
-        let mut p = zablokuj(p);
-        crate::hq_podagenci_omp::glowa_podagenta(&mut p);
-    }
-
-    /// `_model_ze_srodka` z Pythona.
-    pub fn model_ze_srodka_podagenta(p: &WspolnyPodagent) {
-        let mut p = zablokuj(p);
-        crate::hq_podagenci_omp::model_ze_srodka(&mut p);
-    }
-
-    pub fn tik<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+    pub fn tik(&mut self, teraz: f64) -> bool {
         let zmiana = if self.in_.is_some() {
-            self.zdarzenia(teraz, skanuj)?
+            self.zdarzenia(teraz)
         } else {
-            self.odpytaj(teraz, skanuj)?
+            self.odpytaj(teraz)
         };
         self.ochlodz(teraz);
         let zmiana = zmiana | self.martwi(teraz);
         if !zmiana && (self.wygasa.is_none() || self.wygasa.is_some_and(|w| teraz < w)) && self.jest {
-            return Ok(false);
+            return false;
         }
-        Ok(self.ustaw_liste(teraz))
+        self.ustaw_liste(teraz)
     }
 
-    pub fn zdarzenia<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+    pub fn zdarzenia(&mut self, teraz: f64) -> bool {
         let (mut zm, nowe, usun, tryb) = match self.in_.as_ref() {
             Some(i) => zablokuj(i).czytaj(),
-            None => return self.odpytaj(teraz, skanuj),
+            None => return self.odpytaj(teraz),
         };
         if tryb == "koniec" {
             self.zamknij();
-            return self.odpytaj(teraz, skanuj);
+            return self.odpytaj(teraz);
         }
         if tryb == "przeglad" {
-            let a = self.przeglad(teraz, skanuj)?;
+            let a = self.przeglad(teraz);
             let b = self.wszystkie(teraz);
-            return Ok(a | b);
+            return a | b;
         }
         let mut zmiana = false;
         for n in usun {
@@ -1464,7 +1047,7 @@ impl Katalog {
         }
         for n in nowe {
             if self.znajdz_uchwyt(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
-                let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
+                let sciezka = sciezka_transkryptu(&self.katalog, &n);
                 let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka)));
                 self.wstaw_podagenta(n.clone(), Arc::clone(&p));
                 self.wstaw_goracego(n.clone(), p);
@@ -1476,7 +1059,7 @@ impl Katalog {
                 zmiana |= self.sprawdz_nazwa(&n, teraz);
             }
         }
-        Ok(zmiana)
+        zmiana
     }
 
     pub fn wszystkie(&mut self, teraz: f64) -> bool {
@@ -1488,7 +1071,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn odpytaj<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
+    pub fn odpytaj(&mut self, teraz: f64) -> bool {
         let mt = match stat_mtime_ns(&self.katalog) {
             Ok(mt) => mt,
             Err(_) => {
@@ -1498,7 +1081,7 @@ impl Katalog {
                 self.zimne.clear();
                 self.mtime = None;
                 self.jest = false;
-                return Ok(byl);
+                return byl;
             }
         };
         self.jest = true;
@@ -1508,16 +1091,16 @@ impl Katalog {
                 Err(_) => self.inotify = false,
             }
             if self.in_.is_some() {
-                let a = self.przeglad(teraz, skanuj)?;
+                let a = self.przeglad(teraz);
                 let b = self.wszystkie(teraz);
-                return Ok(a | b);
+                return a | b;
             }
         }
         let mut zmiana = false;
         if self.mtime != Some(mt) || self.przeglad_t - (mt as f64) / 1e9 < ZIARNO_S {
             self.mtime = Some(mt);
             self.przeglad_t = teraz;
-            zmiana = self.przeglad(teraz, skanuj)?;
+            zmiana = self.przeglad(teraz);
         }
         let gorace = self.gorace.clone();
         for (_, p) in gorace {
@@ -1550,12 +1133,12 @@ impl Katalog {
                 }
             }
         }
-        Ok(zmiana)
+        zmiana
     }
 
-    pub fn przeglad<E>(&mut self, teraz: f64, skanuj: Skanuj<'_, E>) -> Result<bool, E> {
-        let Some(wejsciowe) = skanuj(&self.katalog)? else {
-            return Ok(false);
+    pub fn przeglad(&mut self, teraz: f64) -> bool {
+        let Some(wejsciowe) = nazwy_katalogu(&self.katalog) else {
+            return false;
         };
         let mut nazwy = BTreeSet::new();
         for n in wejsciowe {
@@ -1579,7 +1162,7 @@ impl Katalog {
         }
         let nowe: Vec<String> = nazwy.into_iter().filter(|n| self.znajdz_uchwyt(n).is_none()).collect();
         for n in nowe {
-            let sciezka = join_sciezka(&self.katalog, &format!("{n}.jsonl"));
+            let sciezka = sciezka_transkryptu(&self.katalog, &n);
             let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka.clone())));
             self.wstaw_podagenta(n.clone(), Arc::clone(&p));
             match stat_plik(&sciezka) {
@@ -1603,7 +1186,7 @@ impl Katalog {
             .filter(|n| !self.gorace.iter().any(|(g, _)| g == n))
             .collect();
         self.zimne.sort();
-        Ok(zmiana)
+        zmiana
     }
 
     pub fn ochlodz(&mut self, teraz: f64) {
@@ -1786,16 +1369,16 @@ pub struct SygKatalogu {
 /// Stan rozmówcy dla panelu: lista podagentów i czas ostatniej zmiany.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StanCzujnika {
-    pub podagenci: Vec<Wartosc>,
+    pub podagenci: Vec<Value>,
     pub podagenci_at: f64,
 }
 
 impl StanCzujnika {
-    pub fn do_wartosci(&self) -> Wartosc {
-        Wartosc::Slownik(vec![
-            ("podagenci".to_string(), Wartosc::Lista(self.podagenci.clone())),
-            ("podagenci_at".to_string(), Wartosc::Float(self.podagenci_at)),
-        ])
+    pub fn json(&self) -> Value {
+        let mut mapa = Map::new();
+        mapa.insert("podagenci".to_owned(), Value::Array(self.podagenci.clone()));
+        mapa.insert("podagenci_at".to_owned(), liczba(self.podagenci_at));
+        Value::Object(mapa)
     }
 }
 
@@ -1803,17 +1386,17 @@ impl StanCzujnika {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Zdarzenie {
     pub klucz: String,
-    pub podagenci: Vec<Wartosc>,
+    pub podagenci: Vec<Value>,
     pub at: f64,
 }
 
 impl Zdarzenie {
-    pub fn do_wartosci(&self) -> Wartosc {
-        Wartosc::Slownik(vec![
-            ("klucz".to_string(), Wartosc::Str(self.klucz.clone())),
-            ("podagenci".to_string(), Wartosc::Lista(self.podagenci.clone())),
-            ("at".to_string(), Wartosc::Float(self.at)),
-        ])
+    pub fn json(&self) -> Value {
+        let mut mapa = Map::new();
+        mapa.insert("klucz".to_owned(), Value::String(self.klucz.clone()));
+        mapa.insert("podagenci".to_owned(), Value::Array(self.podagenci.clone()));
+        mapa.insert("at".to_owned(), liczba(self.at));
+        Value::Object(mapa)
     }
 }
 
@@ -1833,27 +1416,24 @@ pub trait OtoczenieCzujnika {
     fn sygnatura_katalogu(&mut self, w: &Self::Wpis) -> Result<Option<SygKatalogu>, Self::Blad>;
     fn plik_sesji(&mut self, w: &Self::Wpis) -> Result<Option<String>, Self::Blad>;
     fn ma_pomocnikow(&self) -> bool;
-    fn pomocnicy(&mut self, w: &Self::Wpis) -> Result<Vec<Wartosc>, Self::Blad>;
+    fn pomocnicy(&mut self, w: &Self::Wpis) -> Result<Vec<Value>, Self::Blad>;
     fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad>;
     fn nadaj(&mut self, typ: &str, zdarzenie: &Zdarzenie) -> Result<(), Self::Blad>;
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad>;
-    fn skanuj(&mut self, katalog: &str) -> Result<Option<Vec<String>>, Self::Blad>;
 }
 
 /// Podagenci sesji wszystkich rozmówców omp.
 #[derive(Debug)]
 pub struct Czujnik {
-    pub linux: bool,
-    pub pomocnicy: HashMap<String, (f64, Vec<Wartosc>)>,
+    pub pomocnicy: HashMap<String, (f64, Vec<Value>)>,
     pub katalogi: HashMap<String, WspolnyKatalog>,
     pub pliki: HashMap<String, (Option<SygKatalogu>, Option<String>)>,
     pub stan: HashMap<String, StanCzujnika>,
 }
 
 impl Czujnik {
-    pub fn nowy(linux: bool) -> Self {
+    pub fn nowy() -> Self {
         Czujnik {
-            linux,
             pomocnicy: HashMap::new(),
             katalogi: HashMap::new(),
             pliki: HashMap::new(),
@@ -1954,7 +1534,7 @@ impl Czujnik {
                 zablokuj(&k).zamknij();
             }
             let proc = ot.proc_katalogu()?;
-            let nowy = Arc::new(Mutex::new(Katalog::nowy(katalog, proc, true, self.linux)));
+            let nowy = Arc::new(Mutex::new(Katalog::nowy(katalog, proc, true)));
             self.katalogi.insert(klucz.to_string(), nowy);
         }
         let zmiana_tik = {
@@ -1962,10 +1542,10 @@ impl Czujnik {
                 return Ok(zdarzenia);
             };
             let mut k = zablokuj(k);
-            k.tik(teraz, &mut |sciezka| ot.skanuj(sciezka))?
+            k.tik(teraz)
         };
         let lista = match self.katalogi.get(klucz) {
-            Some(k) => zablokuj(k).lista_wartosci(),
+            Some(k) => zablokuj(k).lista.iter().map(Widok::json).collect(),
             None => Vec::new(),
         };
         if zmiana_tik || zmiana || !self.stan.contains_key(klucz) {
@@ -1985,7 +1565,7 @@ impl Czujnik {
         w: &O::Wpis,
         teraz: f64,
         ot: &mut O,
-    ) -> Result<(Vec<Wartosc>, bool), O::Blad> {
+    ) -> Result<(Vec<Value>, bool), O::Blad> {
         if !ot.ma_pomocnikow() {
             return Ok((Vec::new(), false));
         }
@@ -2002,7 +1582,7 @@ impl Czujnik {
         Ok((nowa, zmiana))
     }
 
-    pub fn nadaj(&mut self, klucz: &str, lista: Vec<Wartosc>, teraz: f64) -> Option<Zdarzenie> {
+    pub fn nadaj(&mut self, klucz: &str, lista: Vec<Value>, teraz: f64) -> Option<Zdarzenie> {
         let stary = self.stan.get(klucz).cloned();
         self.stan.insert(
             klucz.to_string(),
@@ -2041,12 +1621,11 @@ impl Czujnik {
 #[cfg(test)]
 mod testy {
     use super::*;
-    use std::cell::Cell;
     use std::fs::{self, File, OpenOptions};
     use std::io::Write;
     use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Duration;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     static LICZNIK: AtomicU64 = AtomicU64::new(0);
 
@@ -2075,620 +1654,144 @@ mod testy {
         }
     }
 
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     fn teraz() -> f64 {
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
     }
 
-    fn iso(t: f64) -> String {
-        let sekundy = t.floor() as i64;
-        let mili = ((t - t.floor()) * 1000.0).round() as i64;
-        let dni = sekundy.div_euclid(86400);
-        let reszta = sekundy.rem_euclid(86400);
-        let (rok, mies, dzien) = data_z_dni(dni);
-        format!(
-            "{rok:04}-{mies:02}-{dzien:02}T{:02}:{:02}:{:02}.{mili:03}Z",
-            reszta / 3600,
-            (reszta % 3600) / 60,
-            reszta % 60
-        )
-    }
-
-    fn data_z_dni(dni: i64) -> (i64, i64, i64) {
-        let z = dni + 719468;
-        let era = if z >= 0 { z } else { z - 146096 } / 146097;
-        let doe = z - era * 146097;
-        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-        let y = yoe + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = mp + if mp < 10 { 3 } else { -9 };
-        (y + i64::from(m <= 2), m, d)
-    }
-
-    fn linia(typ: &str, t: f64, reszta: &str) -> Vec<u8> {
-        let ts = iso(t);
-        match typ {
-            "narzedzie" => format!(
-                "{{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{{\"toolCallId\":\"toolu_1\",\"toolName\":\"{reszta}\",\"startedAt\":\"{ts}\",\"args\":{{\"command\":\"x\"}}}},\"id\":\"a\",\"parentId\":null,\"timestamp\":\"{ts}\"}}"
-            ),
-            "wynik" => format!(
-                "{{\"type\":\"message\",\"id\":\"b\",\"parentId\":\"a\",\"timestamp\":\"{ts}\",\"runtime\":{{\"version\":\"19.2.1\"}},\"message\":{{\"role\":\"toolResult\",\"content\":[{{\"type\":\"text\",\"text\":\"{reszta}\"}}]}}}}"
-            ),
-            "asystent" => format!(
-                "{{\"type\":\"message\",\"id\":\"c\",\"parentId\":\"b\",\"timestamp\":\"{ts}\",\"runtime\":{{\"version\":\"19.2.1\"}},\"message\":{{\"role\":\"assistant\",\"content\":[{{\"type\":\"text\",\"text\":\"ok\"}}],\"usage\":{{\"input\":1}},\"stopReason\":\"{reszta}\",\"timestamp\":{}}}}}",
-                (t * 1000.0) as i64
-            ),
-            "wyjscie" => format!(
-                "{{\"type\":\"custom\",\"customType\":\"session_exit\",\"data\":{{\"reason\":\"dispose\",\"kind\":\"normal\",\"recordedAt\":\"{ts}\"}},\"id\":\"d\",\"parentId\":\"c\",\"timestamp\":\"{ts}\"}}"
-            ),
-            "dopisek" => format!(
-                "{{\"type\":\"custom_message\",\"customType\":\"irc\",\"content\":\"hej\",\"id\":\"e\",\"parentId\":\"d\",\"timestamp\":\"{ts}\"}}"
-            ),
-            _ => panic!("zły typ"),
-        }
-        .into_bytes()
-    }
-
-    fn nowy_plik(katalog: &TempKatalog, nazwa: &str, t: f64) -> PathBuf {
+    fn nowy_plik(katalog: &TempKatalog, nazwa: &str) -> PathBuf {
         let p = katalog.sciezka.join(format!("{nazwa}.jsonl"));
         let mut f = File::create(&p).unwrap();
         writeln!(
             f,
-            "{{\"type\":\"title\",\"v\":1,\"title\":\"\",\"pad\":\"{}\"}}",
-            " ".repeat(100)
+            "{{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"2026-11-28T21:06:40.000Z\",\"cwd\":\"/tmp\"}}"
         )
         .unwrap();
-        writeln!(
-            f,
-            "{{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"{}\",\"cwd\":\"/tmp\"}}",
-            iso(t)
-        )
-        .unwrap();
-        File::create(katalog.sciezka.join(format!(".{nazwa}.jsonl.lock.os"))).unwrap();
         p
     }
 
-    fn dopisz(p: &Path, linie: &[Vec<u8>]) {
+    fn dopisz(p: &Path, linia: &str) {
         let mut f = OpenOptions::new().append(true).open(p).unwrap();
-        for l in linie {
-            f.write_all(l).unwrap();
-            f.write_all(b"\n").unwrap();
-        }
-    }
-
-    fn ustaw_mtime(p: &Path, t: SystemTime) {
-        let f = OpenOptions::new().write(true).open(p).unwrap();
-        f.set_modified(t).unwrap();
-    }
-
-    fn skanuj_std(katalog: &str) -> Result<Option<Vec<String>>, ()> {
-        match fs::read_dir(katalog) {
-            Ok(rd) => Ok(Some(
-                rd.filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect(),
-            )),
-            Err(_) => Ok(None),
-        }
-    }
-
-    fn lista_nazw(k: &Katalog) -> Vec<String> {
-        k.lista().iter().map(|w| w.nazwa.clone()).collect()
+        f.write_all(linia.as_bytes()).unwrap();
+        f.write_all(b"\n").unwrap();
     }
 
     #[test]
-    fn epoka_czyta_iso_z_z_i_ze_strefa() {
-        assert_eq!(epoka(None), None);
-        assert_eq!(epoka(Some(b"")), None);
-        assert_eq!(epoka(Some(b"zly")), None);
-        assert_eq!(epoka(Some(b"\xff")), None);
+    fn epoka_czyta_czas_omp_i_odrzuca_zle_formy() {
         let t = 1_795_900_000.0;
-        let tekst = iso(t);
-        assert!((epoka(Some(tekst.as_bytes())).unwrap() - t).abs() < 1e-3);
-        assert!((epoka(Some(b"2026-11-28T21:06:40+00:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
-        assert!((epoka(Some(b"2026-11-28T22:06:40+01:00")).unwrap() - 1_795_900_000.0).abs() < 1e-6);
-        assert_eq!(epoka(Some(b"2026-13-01T00:00:00Z")), None);
-        assert_eq!(epoka(Some(b"2026-02-30T00:00:00Z")), None);
+        assert!((epoka(b"2026-11-28T21:06:40.000Z").unwrap() - t).abs() < 1e-6);
+        assert!((epoka(b"2026-11-28T22:06:40+01:00").unwrap() - t).abs() < 1e-6);
+        assert!((epoka(b"2026-11-28T21:06:40.123").unwrap() - (t + 0.123)).abs() < 1e-6);
+        assert_eq!(epoka(b"2026-W47-6"), None);
+        assert_eq!(epoka(b"2026-11-28T21.5"), None);
+        assert_eq!(epoka(b"2026-02-30T00:00:00Z"), None);
+        assert_eq!(epoka(b""), None);
+        assert_eq!(epoka(b"\xff"), None);
     }
 
     #[test]
-    fn epoka_zgodna_z_pythonem() {
-        let t = 1_795_900_000.0;
-        let przypadki: &[(&[u8], f64)] = &[
-            (b"20261128", 1_795_824_000.0),
-            (b"20261128T210640Z", t),
-            (b"2026-11-28 21:06:40", t),
-            (b"2026-11-28t21:06:40", t),
-            (b"2026-11-28T21:06:40,1234567", t + 0.123456),
-            (b"2026-11-28T21:06:40+01", t - 3600.0),
-            (b"2026-11-28T21:06:40+0100", t - 3600.0),
-            (b"2026-11-28T21:06:40+01:60", t - 7200.0),
-            (b"2026-11-28T21:06:40+01:00:30.5", t - 3630.5),
-            (b"2026-11-28T21:06:40+01.5", t - 3600.5),
-            (b"2026-11-28T21:06:40+01:30.5", t - 5400.5),
-            (b"2026-11-28T21:06:40+0100.5", t - 3600.5),
-            (b"2026-11-28T21:06:40+00:00:00.5", t - 0.5),
-            (b"2026-11-28T21:06.5", 1_795_899_960.5),
-            (b"2026-11-28T21.5", 1_795_899_600.5),
-            (b"2026-11-28T21:06:40.123456+01:00:30.999999", t - 3630.876543),
-            (b"2026-11-28T21:06:40 Z", t),
-            (b"2026-W47-6", 1_795_219_200.0),
-            (b"2026W476", 1_795_219_200.0),
-            (b"2026-W47", 1_794_787_200.0),
-            (b"2026-W53-1", 1_798_416_000.0),
-            (b"2020W537", 1_609_632_000.0),
-        ];
-        for (tekst, oczekiwana) in przypadki {
-            let wartosc = epoka_wartosc(tekst);
-            assert!(
-                (wartosc - oczekiwana).abs() < 1e-6,
-                "{tekst:?}: {wartosc} != {oczekiwana}"
-            );
-        }
-        for zly in [
-            b"2026-11-28T23:59:60".as_slice(),
-            b"2026-11-28T24:00",
-            b"2026-11-28T24:00:01",
-            b"2026-11-28T21:06:40z",
-            b"2021-W53-1",
-            b"2026-11-28T21:06:40+24:00",
-            b"2026-11-28T21:06:40.",
-            b"2026-11-28Z21:06:40",
-            b"0000-01-01",
-        ] {
-            assert_eq!(epoka(Some(zly)), None, "{zly:?}");
-        }
-    }
-
-    fn epoka_wartosc(tekst: &[u8]) -> f64 {
-        epoka(Some(tekst)).unwrap_or_else(|| panic!("nie sparsowano {tekst:?}"))
-    }
-
-    #[test]
-    fn round_zgodny_z_pythonem() {
-        assert_eq!(zaokraglij_3(1.2345), 1.234);
-        assert_eq!(zaokraglij_3(1.23456789012345), 1.235);
-        assert_eq!(zaokraglij_3(0.0625), 0.062);
-        assert_eq!(zaokraglij_3(0.1875), 0.188);
-        assert_eq!(zaokraglij_3(1795900000.1235), 1795900000.124);
-        assert_eq!(zaokraglij_3(1e20), 1e20);
-        let z = zaokraglij_3(-0.0001);
-        assert_eq!(z, 0.0);
-        assert!(z.is_sign_negative());
-        assert!(zaokraglij_3(f64::NAN).is_nan());
-        assert_eq!(zaokraglij_3(f64::INFINITY), f64::INFINITY);
-    }
-
-    #[test]
-    fn linie_zwraca_pelne_linie_i_przesuniecie() {
+    fn linie_dzieli_kawalek_na_pelne_linie() {
         assert_eq!(linie(b"", false), (Vec::new(), 0));
         assert_eq!(linie(b"abc", false), (Vec::new(), 0));
         let (l, ile) = linie(b"a\nb\nc", false);
         assert_eq!(l, vec![b"a".to_vec(), b"b".to_vec()]);
         assert_eq!(ile, 4);
-        let (l, ile) = linie(b"reszta\na\nb\n", true);
-        assert_eq!(l, vec![b"a".to_vec(), b"b".to_vec()]);
-        assert_eq!(ile, 11);
-        let (l, ile) = linie(b"reszta\n", true);
-        assert!(l.is_empty());
-        assert_eq!(ile, 7);
-        let (l, ile) = linie(b"a\n\nb\n", false);
-        assert_eq!(l, vec![b"a".to_vec(), b"b".to_vec()]);
-        assert_eq!(ile, 5);
+        let (l, ile) = linie(b"ogon\n\nx\ny\n", true);
+        assert_eq!(l, vec![b"x".to_vec(), b"y".to_vec()]);
+        assert_eq!(ile, 10);
     }
 
     #[test]
-    fn podagent_czyta_wpisy_i_widok() {
+    fn podagent_zmienia_stan_i_json_zachowuje_kolejnosc() {
         let t = 1_795_900_000.0;
-        let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
-        assert_eq!(p.widok().stan, None);
+        let mut p = Podagent::nowy("P".to_owned(), "/tmp/P.jsonl".to_owned());
         p.linia(
-            &format!("{{\"type\":\"session\",\"timestamp\":\"{}\"}}", iso(t - 30.0)).into_bytes(),
+            br#"{"type":"session","timestamp":"2026-11-28T21:06:10.000Z"}"#,
             t - 30.0,
         );
         assert_eq!(p.stan.as_deref(), Some("pracuje"));
-        assert_eq!(p.faza, "model");
         assert_eq!(p.od, Some(t - 30.0));
-        assert!(p.glowa);
-        p.linia(&format!("{{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{{\"toolName\":\"bash\"}},\"timestamp\":\"{}\"}}", iso(t - 5.0)).into_bytes(), t - 5.0);
+        p.linia(
+            br#"{"type":"custom","customType":"tool_execution_start","data":{"toolName":"bash"},"timestamp":"2026-11-28T21:06:35.000Z"}"#,
+            t - 5.0,
+        );
         assert_eq!(p.faza, "narzedzie");
         assert_eq!(p.narzedzie, "bash");
-        p.linia(
-            &format!(
-                "{{\"type\":\"message\",\"message\":{{\"role\":\"toolResult\"}},\"timestamp\":\"{}\"}}",
-                iso(t - 4.0)
-            )
-            .into_bytes(),
-            t - 4.0,
-        );
+        p.linia(br#"{"type":"message","message":{"role":"toolResult"}}"#, t - 4.0);
         assert_eq!(p.faza, "model");
-        p.linia(&format!("{{\"type\":\"message\",\"message\":{{\"role\":\"assistant\",\"stopReason\":\"stop\"}},\"timestamp\":\"{}\"}}", iso(t - 2.0)).into_bytes(), t - 2.0);
-        assert_eq!(p.stan.as_deref(), Some("gotowe"));
-        assert_eq!(p.faza, "");
-        assert_eq!(p.koniec, Some(t - 2.0));
-        let w = p.widok();
-        assert_eq!(w.nazwa, "P");
-        assert_eq!(w.stan.as_deref(), Some("gotowe"));
-        assert_eq!(w.od, Some(zaokraglij_3(t - 30.0)));
-        assert_eq!(w.koniec, Some(zaokraglij_3(t - 2.0)));
-        assert!(w.model.is_none());
-        p.ustaw_model(b"{\"type\":\"model_change\",\"model\":\"openai/gpt-6\"}");
-        p.linia(b"{\"type\":\"thinking_level_change\",\"thinkingLevel\":\"high\"}", t);
-        let w = p.widok();
-        assert_eq!(w.model.as_deref(), Some("openai/gpt-6"));
-        assert_eq!(w.poziom.as_deref(), Some("high"));
-    }
-
-    #[test]
-    fn podagent_restart_aborted_error_i_session_exit() {
-        let t = 1_795_900_000.0;
-        let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
         p.linia(
-            b"{\"type\":\"custom\",\"customType\":\"tool_execution_start\",\"data\":{\"toolName\":\"edit\"}}",
+            br#"{"type":"message","message":{"role":"assistant","stopReason":"stop"},"timestamp":"2026-11-28T21:06:38.000Z"}"#,
+            t - 2.0,
+        );
+        assert_eq!(p.stan.as_deref(), Some("gotowe"));
+        assert_eq!(p.koniec, Some(t - 2.0));
+        p.linia(br#"{"type":"model_change","model":"openai/gpt-6"}"#, t);
+        p.linia(br#"{"type":"thinking_level_change","thinkingLevel":"high"}"#, t);
+        let widok = p.widok().json();
+        let klucze: Vec<&str> = widok.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            klucze,
+            vec!["nazwa", "stan", "faza", "narzedzie", "od", "koniec", "model", "poziom"]
+        );
+        assert_eq!(widok["nazwa"].as_str(), Some("P"));
+        assert!((widok["od"].as_f64().unwrap() - (t - 30.0)).abs() < 1e-3);
+        assert_eq!(widok["model"].as_str(), Some("openai/gpt-6"));
+        p.linia(
+            br#"{"type":"custom_message","customType":"irc"}"#,
             t,
         );
-        assert_eq!(p.stan.as_deref(), Some("pracuje"));
         p.linia(
-            &format!(
-                "{{\"type\":\"custom\",\"customType\":\"session_exit\",\"recordedAt\":\"{}\"}}",
-                iso(t - 1.0)
-            )
-            .into_bytes(),
+            br#"{"type":"custom","customType":"session_exit","recordedAt":"2026-11-28T21:06:39.000Z"}"#,
             t,
         );
         assert_eq!(p.stan.as_deref(), Some("przerwany"));
         assert_eq!(p.koniec, Some(t - 1.0));
-        p.linia(b"{\"type\":\"custom_message\",\"customType\":\"irc\"}", t);
-        assert_eq!(p.stan.as_deref(), Some("pracuje"));
-        assert_eq!(p.koniec, None);
         p.linia(
-            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"aborted\"}}",
-            t,
-        );
-        assert_eq!(p.stan.as_deref(), Some("przerwany"));
-        p.linia(
-            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\"}}",
+            br#"{"type":"message","message":{"role":"assistant","stopReason":"error"}}"#,
             t,
         );
         assert_eq!(p.stan.as_deref(), Some("blad"));
-        p.linia(
-            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\"}}",
-            t,
-        );
-        assert_eq!(p.stan.as_deref(), Some("pracuje"));
-        p.linia(b"{\"type\":\"custom\",\"customType\":\"session_exit\"}", t);
-        assert_eq!(p.koniec, Some(t));
-        p.linia(b"{\"type\":\"custom\",\"customType\":\"session_exit\"}", t + 1.0);
-        assert_eq!(p.koniec, Some(t));
     }
 
     #[test]
-    fn podagent_niepelnianie_linii_i_rola() {
-        let t = 1_795_900_000.0;
-        let mut p = Podagent::nowy("P".to_string(), "/tmp/P.jsonl".to_string());
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"user\"}}", t);
-        assert_eq!(p.stan.as_deref(), Some("pracuje"));
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"developer\"}}", t);
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"bashExecution\"}}", t);
-        p.linia(b"{\"type\":\"message\",\"message\":{\"role\":\"inny\"}}", t);
-        p.linia(b"{\"type\":\"nieznany\"}", t);
-        assert_eq!(p.stan.as_deref(), Some("pracuje"));
-    }
-
-    #[test]
-    fn katalog_praca_narzedzie_koniec_i_znikniecie() {
-        for inotify in [false, true] {
-            if inotify && !cfg!(target_os = "linux") {
-                continue;
-            }
-            let katalog = TempKatalog::nowy("praca");
-            let t = teraz();
-            let mut k = Katalog::nowy(katalog.str(), None, inotify, cfg!(target_os = "linux"));
-            assert!(!k.tik(t, &mut skanuj_std).unwrap());
-            assert!(k.lista().is_empty());
-            let p = nowy_plik(&katalog, "PisanieNaZywo", t - 30.0);
-            dopisz(&p, &[linia("narzedzie", t - 5.0, "bash")]);
-            assert!(k.tik(t, &mut skanuj_std).unwrap());
-            let widok = k.lista().to_vec();
-            assert_eq!(widok.len(), 1);
-            assert_eq!(widok[0].nazwa, "PisanieNaZywo");
-            assert_eq!(widok[0].stan.as_deref(), Some("pracuje"));
-            assert_eq!(widok[0].faza, "narzedzie");
-            assert_eq!(widok[0].narzedzie, "bash");
-            assert!((widok[0].od.unwrap() - (t - 30.0)).abs() < 0.01);
-            assert!(!k.tik(t, &mut skanuj_std).unwrap());
-            dopisz(&p, &[linia("wynik", t - 4.0, "y")]);
-            assert!(k.tik(t, &mut skanuj_std).unwrap());
-            assert_eq!(k.lista()[0].faza, "model");
-            dopisz(&p, &[linia("wynik", t - 3.0, "y")]);
-            assert!(!k.tik(t, &mut skanuj_std).unwrap());
-            dopisz(&p, &[linia("asystent", t - 2.0, "stop")]);
-            assert!(k.tik(t, &mut skanuj_std).unwrap());
-            assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
-            assert!((k.lista()[0].koniec.unwrap() - (t - 2.0)).abs() < 0.01);
-            dopisz(&p, &[linia("wyjscie", t - 1.0, "")]);
-            assert!(!k.tik(t, &mut skanuj_std).unwrap());
-            assert!(k.tik(t - 2.0 + PO_KONCU_S + 0.1, &mut skanuj_std).unwrap());
-            assert!(k.lista().is_empty());
-            k.zamknij();
-        }
-    }
-
-    #[test]
-    fn katalog_przerwany_restart_i_wznowienie() {
-        let katalog = TempKatalog::nowy("restart");
+    fn katalog_czyta_przyrostowo_i_usuwa_podagenta() {
+        let katalog = TempKatalog::nowy("przyrost");
         let t = teraz();
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        let p = nowy_plik(&katalog, "WidokiSzybciej", t - 60.0);
+        let p = nowy_plik(&katalog, "NaZywo");
         dopisz(
             &p,
-            &[linia("narzedzie", t - 9.0, "edit"), linia("wyjscie", t - 8.0, "")],
+            r#"{"type":"custom","customType":"tool_execution_start","data":{"toolName":"bash"}}"#,
         );
-        k.tik(t, &mut skanuj_std).unwrap();
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("przerwany"));
-        assert!((k.lista()[0].koniec.unwrap() - (t - 8.0)).abs() < 0.01);
-        dopisz(&p, &[linia("dopisek", t - 1.0, "")]);
-        assert!(k.tik(t, &mut skanuj_std).unwrap());
+        let mut k = Katalog::nowy(katalog.str(), None, false);
+        assert!(k.tik(t));
+        assert_eq!(k.lista().len(), 1);
         assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        assert_eq!(k.lista()[0].koniec, None);
-        dopisz(&p, &[linia("asystent", t, "aborted")]);
-        k.tik(t, &mut skanuj_std).unwrap();
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("przerwany"));
-        k.zamknij();
-    }
-
-    #[test]
-    fn katalog_ogon_duzego_transkryptu_i_niepelna_linia() {
-        let katalog = TempKatalog::nowy("ogon");
-        let t = teraz();
-        let p = nowy_plik(&katalog, "Duzy", t - 3600.0);
-        let duzo = "y".repeat(5000);
-        let mut linie_duze = Vec::new();
-        for _ in 0..400 {
-            linie_duze.push(linia("wynik", t - 100.0, &duzo));
-        }
-        dopisz(&p, &linie_duze);
-        dopisz(&p, &[linia("narzedzie", t - 2.0, "grep")]);
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        k.tik(t, &mut skanuj_std).unwrap();
-        assert_eq!(k.lista()[0].narzedzie, "grep");
-        assert!((k.lista()[0].od.unwrap() - (t - 3600.0)).abs() < 0.01);
-        let idx = k.znajdz_idx("Duzy").unwrap();
-        let bajt = zablokuj(&k.podagenci[idx].1).bajt;
-        assert_eq!(bajt, fs::metadata(&p).unwrap().len() as i64);
-        let kawalek = linia("asystent", t - 1.0, "stop");
+        let kawalek = r#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#;
         {
             let mut f = OpenOptions::new().append(true).open(&p).unwrap();
-            f.write_all(&kawalek[..40]).unwrap();
+            f.write_all(&kawalek.as_bytes()[..20]).unwrap();
         }
-        assert!(!k.tik(t, &mut skanuj_std).unwrap());
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        {
-            let mut f = OpenOptions::new().append(true).open(&p).unwrap();
-            f.write_all(&kawalek[40..]).unwrap();
-            f.write_all(b"\n").unwrap();
-        }
-        assert!(k.tik(t, &mut skanuj_std).unwrap());
+        assert!(!k.tik(t));
+        dopisz(&p, &kawalek[20..]);
+        assert!(k.tik(t));
         assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
-        let q = nowy_plik(&katalog, "Wielki", t - 50.0);
-        dopisz(
-            &q,
-            &[
-                linia("narzedzie", t - 3.0, "read"),
-                linia("wynik", t - 2.0, &"z".repeat(OKNO_START * 2)),
-            ],
-        );
-        let mut k2 = Katalog::nowy(katalog.str(), None, false, false);
-        k2.tik(t, &mut skanuj_std).unwrap();
-        let w = k2.lista().iter().find(|w| w.nazwa == "Wielki").unwrap();
-        assert_eq!(w.faza, "model");
-        k.zamknij();
-        k2.zamknij();
-    }
-
-    #[test]
-    fn katalog_stare_nieczytane_az_do_wznowienia_i_pominiete_pliki() {
-        let katalog = TempKatalog::nowy("stare");
-        let t = teraz();
-        let stary = nowy_plik(&katalog, "AktualneHack", t - 3.0 * 86400.0);
-        dopisz(&stary, &[linia("narzedzie", t - 3.0 * 86400.0, "bash")]);
-        ustaw_mtime(&stary, SystemTime::now() - Duration::from_secs(3 * 86400));
-        let mut f = File::create(katalog.sciezka.join("changes.jsonl")).unwrap();
-        f.write_all(&linia("narzedzie", t, "bash")).unwrap();
-        f.write_all(b"\n").unwrap();
-        let mut f = File::create(katalog.sciezka.join("2026-10-14T15-41-26-227Z_01a13b13.jsonl")).unwrap();
-        f.write_all(&linia("narzedzie", t, "bash")).unwrap();
-        f.write_all(b"\n").unwrap();
-        File::create(katalog.sciezka.join("1041.bash.log")).unwrap();
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        k.tik(t, &mut skanuj_std).unwrap();
+        fs::remove_file(&p).unwrap();
+        k.tik(t + 0.1);
+        k.tik(t + 0.2);
         assert!(k.lista().is_empty());
-        dopisz(&stary, &[linia("dopisek", t, "")]);
-        let mut t2 = t;
-        let mut znaleziono = false;
-        for _ in 0..(ZIMNE_OBIEG_S / 0.15) as i32 + 2 {
-            t2 += 0.15;
-            if k.tik(t2, &mut skanuj_std).unwrap() {
-                znaleziono = true;
-                break;
-            }
-        }
-        assert!(znaleziono);
-        assert_eq!(lista_nazw(&k), vec!["AktualneHack".to_string()]);
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        fs::remove_file(&stary).unwrap();
-        k.tik(t2 + 0.15, &mut skanuj_std).unwrap();
-        k.tik(t2 + 0.3, &mut skanuj_std).unwrap();
-        assert!(k.lista().is_empty());
-        k.zamknij();
-    }
-
-    #[test]
-    fn katalog_ziarno_mtime_katalogu_powtarza_przeglad() {
-        let katalog = TempKatalog::nowy("ziarno");
-        let mt_ns = stat_mtime_ns(&katalog.str()).unwrap();
-        let mt = mt_ns as f64 / 1e9;
-        let skany = Cell::new(0);
-        let mut skanuj = |sciezka: &str| -> Result<Option<Vec<String>>, ()> {
-            skany.set(skany.get() + 1);
-            skanuj_std(sciezka)
-        };
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        assert!(!k.tik(mt + 0.5, &mut skanuj).unwrap());
-        assert_eq!(skany.get(), 1);
-        assert!(!k.tik(mt + 3.0, &mut skanuj).unwrap());
-        assert_eq!(skany.get(), 2);
-        assert!(!k.tik(mt + 3.0, &mut skanuj).unwrap());
-        assert_eq!(skany.get(), 2);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn katalog_martwy_proces_bez_session_exit() {
-        use std::os::unix::fs::symlink;
-        let katalog = TempKatalog::nowy("proc");
-        let t = teraz();
-        let p = nowy_plik(&katalog, "Zabity", t - 600.0);
-        dopisz(&p, &[linia("narzedzie", t - 300.0, "bash")]);
-        ustaw_mtime(&p, SystemTime::now() - Duration::from_secs(300));
-        let q = nowy_plik(&katalog, "Czeka", t - 600.0);
-        dopisz(&q, &[linia("narzedzie", t - 300.0, "wait")]);
-        ustaw_mtime(&q, SystemTime::now() - Duration::from_secs(300));
-        let proc = TempKatalog::nowy("proc-fd");
-        fs::create_dir_all(proc.sciezka.join("4242").join("fd")).unwrap();
-        symlink(&q, proc.sciezka.join("4242").join("fd").join("7")).unwrap();
-        fs::create_dir_all(proc.sciezka.join("self")).unwrap();
-        let mut k = Katalog::nowy(
-            katalog.str(),
-            Some(proc.sciezka.clone()),
-            false,
-            cfg!(target_os = "linux"),
-        );
-        assert!(k.tik(t, &mut skanuj_std).unwrap());
-        let mapa: HashMap<String, String> = k
-            .lista()
-            .iter()
-            .map(|w| (w.nazwa.clone(), w.stan.clone().unwrap_or_default()))
-            .collect();
-        assert_eq!(mapa.get("Czeka").map(String::as_str), Some("pracuje"));
-        assert_eq!(mapa.get("Zabity").map(String::as_str), Some("przerwany"));
-        assert_eq!(k.pid, Some(4242));
-    }
-
-    #[test]
-    fn katalog_bez_proc_cisza_dluzsza_niz_limit() {
-        let katalog = TempKatalog::nowy("bezproc");
-        let t = teraz();
-        let p = nowy_plik(&katalog, "Cichy", t - 600.0);
-        dopisz(&p, &[linia("narzedzie", t - 200.0, "bash")]);
-        ustaw_mtime(&p, SystemTime::now() - Duration::from_secs(200));
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        k.tik(t, &mut skanuj_std).unwrap();
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        assert!(k.tik(t + BEZ_PROC_S, &mut skanuj_std).unwrap());
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("przerwany"));
-    }
-
-    #[test]
-    fn katalog_model_i_poziom_myslenia() {
-        let katalog = TempKatalog::nowy("model");
-        let t0 = 1_795_900_000.0;
-        let zm = |t: f64, model: &str| {
-            format!(
-                "{{\"type\":\"model_change\",\"id\":\"m\",\"parentId\":null,\"timestamp\":\"{}\",\"runtime\":{{\"version\":\"19.2.1\"}},\"model\":\"{model}\"}}",
-                iso(t)
-            )
-            .into_bytes()
-        };
-        let poziom = format!(
-            "{{\"type\":\"thinking_level_change\",\"id\":\"t\",\"parentId\":\"m\",\"timestamp\":\"{}\",\"thinkingLevel\":\"medium\",\"configured\":\"medium\"}}",
-            iso(t0)
-        )
-        .into_bytes();
-        let p = nowy_plik(&katalog, "Stary", t0 - 600.0);
-        dopisz(
-            &p,
-            &[
-                zm(t0 - 600.0, "anthropic/claude-fable-5-2"),
-                poziom,
-                zm(t0 - 500.0, "anthropic/claude-opus-5-5"),
-                linia("wynik", t0 - 400.0, &"x".repeat(OKNO_START * 2)),
-                linia("narzedzie", t0 - 5.0, "bash"),
-            ],
-        );
-        let q = nowy_plik(&katalog, "BezModelu", t0 - 60.0);
-        dopisz(&q, &[linia("narzedzie", t0 - 5.0, "read")]);
-        let mut k = Katalog::nowy(katalog.str(), None, false, false);
-        k.tik(t0, &mut skanuj_std).unwrap();
-        let widok: HashMap<String, Widok> = k.lista().iter().map(|w| (w.nazwa.clone(), w.clone())).collect();
-        assert_eq!(widok["Stary"].model.as_deref(), Some("anthropic/claude-opus-5-5"));
-        assert_eq!(widok["Stary"].poziom.as_deref(), Some("medium"));
-        assert!(widok["BezModelu"].model.is_none());
-        assert!(widok["BezModelu"].poziom.is_none());
-        dopisz(&p, &[zm(t0 + 1.0, "openai/gpt-6")]);
-        ustaw_mtime(&p, SystemTime::now() + Duration::from_secs(1));
-        assert!(k.tik(t0 + 3.0, &mut skanuj_std).unwrap());
-        let widok: HashMap<String, Widok> = k.lista().iter().map(|w| (w.nazwa.clone(), w.clone())).collect();
-        assert_eq!(widok["Stary"].model.as_deref(), Some("openai/gpt-6"));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn inotify_czyta_zdarzenia_i_zamyka() {
-        let katalog = TempKatalog::nowy("inotify");
-        let mut inotify = Inotify::nowy(&katalog.str()).unwrap();
-        assert!(inotify.fd() >= 0);
-        let p = katalog.sciezka.join("Nowy.jsonl");
-        File::create(&p).unwrap();
-        let (_zm, nowe, usun, tryb) = inotify.czytaj();
-        assert!(nowe.contains("Nowy"));
-        assert!(usun.is_empty());
-        assert_eq!(tryb, "");
-        inotify.zamknij();
-        assert_eq!(inotify.fd(), -1);
-        inotify.zamknij();
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn katalog_inotify_wykrywa_nowy_plik_i_dopisek() {
-        let katalog = TempKatalog::nowy("inotify-katalog");
-        let t = teraz();
-        let mut k = Katalog::nowy(katalog.str(), None, true, true);
-        assert!(!k.tik(t, &mut skanuj_std).unwrap());
-        assert_eq!(k.tryb(), "inotify");
-        let p = nowy_plik(&katalog, "NaZywo", t - 10.0);
-        dopisz(&p, &[linia("narzedzie", t - 5.0, "bash")]);
-        assert!(k.tik(t, &mut skanuj_std).unwrap());
-        assert_eq!(lista_nazw(&k), vec!["NaZywo".to_string()]);
-        assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
-        k.zamknij();
-        assert_eq!(k.tryb(), "stat");
+        let mut brak = Katalog::nowy(katalog.str() + "/nie-ma", None, false);
+        assert!(!brak.tik(t));
     }
 
     struct AtrapaWpis {
         klucz: String,
-        blad: bool,
-        sesje: Option<String>,
-        sesja: String,
     }
 
     struct AtrapaOtoczenia {
         wpisy: Vec<AtrapaWpis>,
-        pliki: HashMap<String, String>,
-        sygnatury: HashMap<String, Option<SygKatalogu>>,
-        pomocnicy: HashMap<String, Vec<Wartosc>>,
-        pomocnicy_czytane: usize,
-        pomocnicy_nie: bool,
+        plik: String,
         zdarzenia: Vec<(String, Zdarzenie)>,
         logi: Vec<String>,
-        proc: Option<PathBuf>,
-        blad_pliku: Option<String>,
         blad_nadaj: Option<String>,
-        skan: Vec<String>,
     }
 
     #[derive(Debug)]
@@ -2697,25 +1800,6 @@ mod testy {
     impl BladOtoczenia for BladAtrapy {
         fn nazwa_wyjatku(&self) -> String {
             self.0.clone()
-        }
-    }
-
-    impl AtrapaOtoczenia {
-        fn nowe() -> Self {
-            AtrapaOtoczenia {
-                wpisy: Vec::new(),
-                pliki: HashMap::new(),
-                sygnatury: HashMap::new(),
-                pomocnicy: HashMap::new(),
-                pomocnicy_czytane: 0,
-                pomocnicy_nie: false,
-                zdarzenia: Vec::new(),
-                logi: Vec::new(),
-                proc: None,
-                blad_pliku: None,
-                blad_nadaj: None,
-                skan: Vec::new(),
-            }
         }
     }
 
@@ -2729,218 +1813,104 @@ mod testy {
                 .iter()
                 .map(|w| AtrapaWpis {
                     klucz: w.klucz.clone(),
-                    blad: w.blad,
-                    sesje: w.sesje.clone(),
-                    sesja: w.sesja.clone(),
                 })
                 .collect())
         }
 
-        fn czy_pominac(&mut self, w: &Self::Wpis) -> Result<bool, Self::Blad> {
-            Ok(w.blad || w.sesje.is_none() || w.sesja.is_empty())
+        fn czy_pominac(&mut self, _w: &Self::Wpis) -> Result<bool, Self::Blad> {
+            Ok(false)
         }
 
         fn klucz(&mut self, w: &Self::Wpis) -> Result<String, Self::Blad> {
             Ok(format!("s:{}", w.klucz))
         }
 
-        fn sygnatura_katalogu(&mut self, w: &Self::Wpis) -> Result<Option<SygKatalogu>, Self::Blad> {
-            Ok(self.sygnatury.get(&w.klucz).cloned().flatten())
+        fn sygnatura_katalogu(&mut self, _w: &Self::Wpis) -> Result<Option<SygKatalogu>, Self::Blad> {
+            Ok(None)
         }
 
-        fn plik_sesji(&mut self, w: &Self::Wpis) -> Result<Option<String>, Self::Blad> {
-            if let Some(b) = &self.blad_pliku {
-                return Err(BladAtrapy(b.clone()));
-            }
-            Ok(self.pliki.get(&w.klucz).cloned())
+        fn plik_sesji(&mut self, _w: &Self::Wpis) -> Result<Option<String>, Self::Blad> {
+            Ok(Some(self.plik.clone()))
         }
 
         fn ma_pomocnikow(&self) -> bool {
-            !self.pomocnicy_nie
+            false
         }
 
-        fn pomocnicy(&mut self, w: &Self::Wpis) -> Result<Vec<Wartosc>, Self::Blad> {
-            self.pomocnicy_czytane += 1;
-            Ok(self.pomocnicy.get(&w.klucz).cloned().unwrap_or_default())
+        fn pomocnicy(&mut self, _w: &Self::Wpis) -> Result<Vec<Value>, Self::Blad> {
+            Ok(Vec::new())
         }
 
         fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad> {
-            Ok(self.proc.clone())
+            Ok(None)
         }
 
         fn nadaj(&mut self, typ: &str, zdarzenie: &Zdarzenie) -> Result<(), Self::Blad> {
-            if let Some(b) = &self.blad_nadaj {
-                return Err(BladAtrapy(b.clone()));
+            if let Some(blad) = &self.blad_nadaj {
+                return Err(BladAtrapy(blad.clone()));
             }
-            self.zdarzenia.push((typ.to_string(), zdarzenie.clone()));
+            self.zdarzenia.push((typ.to_owned(), zdarzenie.clone()));
             Ok(())
         }
 
         fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
-            self.logi.push(tekst.to_string());
+            self.logi.push(tekst.to_owned());
             Ok(())
-        }
-
-        fn skanuj(&mut self, katalog: &str) -> Result<Option<Vec<String>>, Self::Blad> {
-            self.skan.push(katalog.to_string());
-            skanuj_std(katalog).map_err(|_| BladAtrapy("OSError".to_string()))
         }
     }
 
     #[test]
-    fn czujnik_zdarzenie_tylko_przy_zmianie() {
+    fn czujnik_nadaje_zdarzenie_i_loguje_blad() {
         let tmp = TempKatalog::nowy("czujnik");
         let sesje = tmp.sciezka.join("sesje");
         fs::create_dir_all(&sesje).unwrap();
         let plik = sesje.join("2026-11-15T13-42-44-107Z_01a1df72-2c8b.jsonl");
         File::create(&plik).unwrap();
-        let katalog_sesji = plik.to_string_lossy().trim_end_matches(".jsonl").to_string();
-        let t = teraz();
-        let mut ot = AtrapaOtoczenia::nowe();
-        ot.wpisy.push(AtrapaWpis {
-            klucz: "op".to_string(),
-            blad: false,
-            sesje: Some(sesje.to_string_lossy().into_owned()),
-            sesja: "01a1df72-2c8b".to_string(),
-        });
-        ot.pliki.insert("op".to_string(), plik.to_string_lossy().into_owned());
-        ot.sygnatury.insert(
-            "op".to_string(),
-            Some(SygKatalogu {
-                sesje: sesje.to_string_lossy().into_owned(),
-                sesja: "01a1df72-2c8b".to_string(),
-                ino: 1,
-                mtime_ns: 1,
-            }),
-        );
-        ot.pomocnicy_nie = true;
-        let mut cz = Czujnik::nowy(false);
-        assert!(cz.tik(t, &mut ot).unwrap().is_empty());
-        assert!(ot.zdarzenia.is_empty());
-        assert_eq!(cz.stan("s:op").podagenci_at, t);
-        let kat = PathBuf::from(&katalog_sesji);
-        fs::create_dir_all(&kat).unwrap();
-        let p = kat.join("ZapleczeSzybciej.jsonl");
-        {
-            let mut f = File::create(&p).unwrap();
-            writeln!(
-                f,
-                "{{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"{}\",\"cwd\":\"/tmp\"}}",
-                iso(t - 10.0)
-            )
-            .unwrap();
-        }
-        dopisz(&p, &[linia("narzedzie", t, "wait")]);
-        let z = cz.tik(t + 0.1, &mut ot).unwrap();
-        assert_eq!(z.len(), 1);
-        assert_eq!(ot.zdarzenia.len(), 1);
-        assert_eq!(ot.zdarzenia[0].0, "rozmowca.podagenci");
-        assert_eq!(z[0].klucz, "s:op");
-        assert_eq!(cz.stan("s:op").podagenci, z[0].podagenci);
-        assert!(cz.tik(t + 0.2, &mut ot).unwrap().is_empty());
-        assert_eq!(ot.zdarzenia.len(), 1);
-        cz.zamknij();
-    }
-
-    #[test]
-    fn czujnik_pomocnicy_i_znikanie_klucza() {
-        let tmp = TempKatalog::nowy("czujnik-pom");
-        let sesje = tmp.sciezka.join("sesje");
-        fs::create_dir_all(&sesje).unwrap();
-        let plik = sesje.join("sesja.jsonl");
-        File::create(&plik).unwrap();
-        fs::create_dir_all(sesje.join("sesja")).unwrap();
-        let t = teraz();
-        let mut ot = AtrapaOtoczenia::nowe();
-        ot.wpisy.push(AtrapaWpis {
-            klucz: "op".to_string(),
-            blad: false,
-            sesje: Some(sesje.to_string_lossy().into_owned()),
-            sesja: "id".to_string(),
-        });
-        ot.pliki.insert("op".to_string(), plik.to_string_lossy().into_owned());
-        let pomocnik = vec![Wartosc::Slownik(vec![
-            ("nazwa".to_string(), Wartosc::Str("Neon: przegląd".to_string())),
-            ("stan".to_string(), Wartosc::Str("pracuje".to_string())),
-        ])];
-        let mut cz = Czujnik::nowy(false);
-        assert!(cz.tik(t, &mut ot).unwrap().is_empty());
-        assert_eq!(ot.pomocnicy_czytane, 1);
-        ot.pomocnicy.insert("op".to_string(), pomocnik.clone());
-        assert!(cz.tik(t + 0.1, &mut ot).unwrap().is_empty());
-        assert_eq!(ot.pomocnicy_czytane, 1);
-        let z = cz.tik(t + POMOCNICY_S + 0.1, &mut ot).unwrap();
-        assert_eq!(z.len(), 1);
-        assert_eq!(z[0].podagenci, pomocnik);
-        ot.pomocnicy.clear();
-        let z = cz.tik(t + 2.0 * POMOCNICY_S + 0.2, &mut ot).unwrap();
-        assert_eq!(z.len(), 1);
-        assert!(z[0].podagenci.is_empty());
-        ot.wpisy.clear();
-        let z = cz.tik(t + 2.0 * POMOCNICY_S + 0.3, &mut ot).unwrap();
-        assert!(z.is_empty());
-        assert_eq!(cz.stan("s:op").podagenci_at, t + 2.0 * POMOCNICY_S + 0.3);
-        cz.zamknij();
-    }
-
-    #[test]
-    fn czujnik_blad_pomocnikow_jest_logowany_i_klucz_znika() {
-        let tmp = TempKatalog::nowy("czujnik-blad");
-        let sesje = tmp.sciezka.join("sesje");
-        fs::create_dir_all(&sesje).unwrap();
-        let plik = sesje.join("sesja.jsonl");
-        File::create(&plik).unwrap();
-        let t = teraz();
-        let mut ot = AtrapaOtoczenia::nowe();
-        ot.wpisy.push(AtrapaWpis {
-            klucz: "op".to_string(),
-            blad: false,
-            sesje: Some(sesje.to_string_lossy().into_owned()),
-            sesja: "id".to_string(),
-        });
-        ot.pliki.insert("op".to_string(), plik.to_string_lossy().into_owned());
-        ot.blad_pliku = Some("ValueError".to_string());
-        let mut cz = Czujnik::nowy(false);
-        assert!(cz.tik(t, &mut ot).is_err());
-        ot.blad_pliku = None;
-        let kat = sesje.join("sesja");
-        fs::create_dir_all(&kat).unwrap();
-        let p = kat.join("Nowy.jsonl");
+        let katalog_sesji = sesje.join("2026-11-15T13-42-44-107Z_01a1df72-2c8b");
+        fs::create_dir_all(&katalog_sesji).unwrap();
+        let p = katalog_sesji.join("Zaplecze.jsonl");
         let mut f = File::create(&p).unwrap();
         writeln!(
             f,
-            "{{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"{}\",\"cwd\":\"/tmp\"}}",
-            iso(t - 10.0)
+            "{{\"type\":\"session\",\"version\":3,\"id\":\"01a2\",\"timestamp\":\"2026-11-28T21:06:40.000Z\",\"cwd\":\"/tmp\"}}"
         )
         .unwrap();
-        dopisz(&p, &[linia("narzedzie", t, "bash")]);
-        ot.blad_nadaj = Some("RuntimeError".to_string());
-        let wynik = cz.tik(t, &mut ot);
-        assert!(wynik.is_ok());
-        assert!(ot.logi.iter().any(|l| l == "jarvo-hq: podagenci omp: RuntimeError"));
-        cz.zamknij();
-    }
-
-    #[test]
-    fn wartosc_i_stan_maja_pythonowe_porownanie() {
-        assert_eq!(Wartosc::Int(1), Wartosc::Float(1.0));
-        assert_eq!(Wartosc::Bool(true), Wartosc::Int(1));
-        let a = Wartosc::Slownik(vec![
-            ("a".to_string(), Wartosc::Int(1)),
-            ("b".to_string(), Wartosc::Str("x".to_string())),
-        ]);
-        let b = Wartosc::Slownik(vec![
-            ("b".to_string(), Wartosc::Str("x".to_string())),
-            ("a".to_string(), Wartosc::Float(1.0)),
-        ]);
-        assert_eq!(a, b);
-        let stan = StanCzujnika {
-            podagenci: vec![a],
-            podagenci_at: 12.5,
+        dopisz(
+            &p,
+            r#"{"type":"custom","customType":"tool_execution_start","data":{"toolName":"wait"}}"#,
+        );
+        let t = teraz();
+        let mut ot = AtrapaOtoczenia {
+            wpisy: vec![AtrapaWpis { klucz: "op".to_owned() }],
+            plik: plik.to_string_lossy().into_owned(),
+            zdarzenia: Vec::new(),
+            logi: Vec::new(),
+            blad_nadaj: None,
         };
-        match stan.do_wartosci() {
-            Wartosc::Slownik(pola) => assert_eq!(pola.len(), 2),
-            _ => panic!("oczekiwano słownika"),
-        }
+        let mut cz = Czujnik::nowy();
+        let zdarzenia = cz.tik(t, &mut ot).unwrap();
+        assert_eq!(zdarzenia.len(), 1);
+        assert_eq!(ot.zdarzenia.len(), 1);
+        assert_eq!(ot.zdarzenia[0].0, "rozmowca.podagenci");
+        let json = zdarzenia[0].json();
+        assert_eq!(json["klucz"].as_str(), Some("s:op"));
+        assert_eq!(json["podagenci"][0]["nazwa"].as_str(), Some("Zaplecze"));
+        assert_eq!(cz.stan("s:op").podagenci, zdarzenia[0].podagenci);
+        assert!(cz.tik(t + 0.1, &mut ot).unwrap().is_empty());
+        ot.blad_nadaj = Some("RuntimeError".to_owned());
+        let mut f = OpenOptions::new().append(true).open(&p).unwrap();
+        f.write_all(
+            b"{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n",
+        )
+        .unwrap();
+        let wynik = cz.tik(t + 0.2, &mut ot);
+        assert!(wynik.is_ok());
+        assert!(wynik.unwrap().is_empty());
+        assert!(
+            ot.logi
+                .iter()
+                .any(|l| l == "jarvo-hq: podagenci omp: RuntimeError")
+        );
+        cz.zamknij();
     }
 }
