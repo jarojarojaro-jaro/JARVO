@@ -228,28 +228,20 @@ fn poprawne_id(ids: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 fn _pliki(metadane: &Bound<'_, PyTuple>) -> PyResult<Vec<String>> {
     let mut mapa = Vec::new();
     for m in metadane.iter() {
-        match wartosc_py(&m)? {
-            Value::Object(obj) => mapa.push(obj),
-            _ => {
-                let typ = m.get_type().name()?.to_string_lossy().into_owned();
-                return Err(PyAttributeError::new_err(format!(
-                    "'{typ}' object has no attribute 'get'"
-                )));
-            }
-        }
+        let Value::Object(obj) = wartosc_py(&m)? else {
+            let typ = m.get_type().name()?.to_string_lossy().into_owned();
+            return Err(PyAttributeError::new_err(format!(
+                "'{typ}' object has no attribute 'get'"
+            )));
+        };
+        mapa.push(obj);
     }
     Ok(rdzen::pliki(&mapa))
 }
 
 /// `_etap(status, assignee, wykonawca, recenzent, ostatnie)`.
 #[pyfunction]
-fn _etap(
-    status: &str,
-    assignee: &str,
-    wykonawca: &str,
-    recenzent: Option<&str>,
-    ostatnie: Option<&str>,
-) -> String {
+fn _etap(status: &str, assignee: &str, wykonawca: &str, recenzent: Option<&str>, ostatnie: Option<&str>) -> String {
     rdzen::etap(status, assignee, wykonawca, recenzent, ostatnie).to_owned()
 }
 
@@ -307,9 +299,7 @@ fn _ostatni_krok<'py>(
         let wynik = {
             let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
             match pol.baza.as_ref() {
-                Some(baza) => {
-                    rdzen::ostatni_krok::<BladWywolania>(baza, sesja, &mut etykieta_cb, &mut sprawdz)
-                }
+                Some(baza) => rdzen::ostatni_krok::<BladWywolania>(baza, sesja, &mut etykieta_cb, &mut sprawdz),
                 None => Ok(None),
             }
         };
@@ -327,13 +317,11 @@ fn _ostatni_krok<'py>(
         )));
     }
     let param = PyTuple::new(py, [sesja])?;
-    let kursor = match conn.call_method1("execute", (sql, param)) {
-        Ok(k) => k,
-        Err(_) => return Ok(None),
+    let Ok(kursor) = conn.call_method1("execute", (sql, param)) else {
+        return Ok(None);
     };
-    let wiersz = match kursor.call_method0("fetchone") {
-        Ok(w) => w,
-        Err(_) => return Ok(None),
+    let Ok(wiersz) = kursor.call_method0("fetchone") else {
+        return Ok(None);
     };
     if wiersz.is_none() {
         return Ok(None);
@@ -350,8 +338,7 @@ fn _ostatni_krok<'py>(
     let content = pobierz("content", 0)?;
     let tool_calls = pobierz("tool_calls", 1)?;
     let timestamp = pobierz("timestamp", 2)?;
-    let krok = rdzen::ostatni_krok_z_wiersza(&content, &tool_calls, &timestamp, &mut etykieta_cb)
-        .map_err(|e| e.0)?;
+    let krok = rdzen::ostatni_krok_z_wiersza(&content, &tool_calls, &timestamp, &mut etykieta_cb).map_err(|e| e.0)?;
     match krok {
         Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),
@@ -475,7 +462,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PODSUMOWANIE_MAKS", rdzen::PODSUMOWANIE_MAKS)?;
     m.add("NOTATKA_MAKS", rdzen::NOTATKA_MAKS)?;
     m.add("json", py.import("json")?)?;
-    m.add("re", re.clone())?;
+    m.add("re", re)?;
     m.add("sqlite3", py.import("sqlite3")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
     let typing = py.import("typing")?;
