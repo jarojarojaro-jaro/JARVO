@@ -21,6 +21,3 @@ from jarvo.jarvo_rdzen.hq_hq_core import (ACTIVITY_LIMIT, ATTACH_MARK, KIND_BY_E
                                           site_file, site_root, tool_label, typ_pliku, upload_target,
                                           polacz_ro as _connect_ro, czy_wewnatrz as _within)
 _hq_hq_core.powiaz_wtyczke(globals())
-
-# tests/test_prompt_hermesa.py czyta stałą z AST bez importu modułu (ta sama wartość co w rdzeniu)
-PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")

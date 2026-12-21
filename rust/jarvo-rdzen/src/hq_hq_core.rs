@@ -299,51 +299,35 @@ impl From<rusqlite::Error> for Blad {
                 let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
                 Blad::komunikat(rodzaj_sqlite(kod & 0xff), tekst)
             }
-            inne => Blad::komunikat(Rodzaj::SqliteOperational, inne.to_string()),
+            inne => Blad::komunikat(Rodzaj::Sqlite, inne.to_string()),
         }
     }
 }
 
 fn rodzaj_sqlite(kod: i32) -> Rodzaj {
     match kod {
-        1 => Rodzaj::SqliteOperational,
-        2 => Rodzaj::SqliteInternal,
-        3 | 4 => Rodzaj::SqliteDatabase,
+        2 | 12 => Rodzaj::SqliteWewnetrzny,
         5 => Rodzaj::SqliteZajety,
-        6 => Rodzaj::SqliteOperational,
-        7 => Rodzaj::SqliteMemory,
-        8..=10 => Rodzaj::SqliteOperational,
-        11 => Rodzaj::SqliteDatabase,
-        12 => Rodzaj::SqliteOperational,
-        13 => Rodzaj::SqliteOperational,
-        14 => Rodzaj::SqliteOperational,
-        15 | 16 => Rodzaj::SqliteDatabase,
-        17 => Rodzaj::SqliteOperational,
-        18 => Rodzaj::SqliteData,
-        19 => Rodzaj::SqliteIntegrity,
-        20 => Rodzaj::SqliteData,
-        21 => Rodzaj::SqliteInterface,
-        22 => Rodzaj::SqliteOperational,
-        23 | 24 => Rodzaj::SqliteDatabase,
-        25 => Rodzaj::SqliteInterface,
-        26 => Rodzaj::SqliteDatabase,
-        _ => Rodzaj::SqliteDatabase,
+        7 => Rodzaj::SqlitePamiec,
+        18 => Rodzaj::SqliteDane,
+        19 | 20 => Rodzaj::SqliteIntegralnosc,
+        21 | 25 => Rodzaj::SqliteInterfejs,
+        1 | 3 | 4 | 6 | 8..=10 | 13..=17 => Rodzaj::Sqlite,
+        _ => Rodzaj::SqliteBaza,
     }
 }
 
 fn sqlite_rodzaj(rodzaj: Rodzaj) -> bool {
     matches!(
         rodzaj,
-        Rodzaj::SqliteOperational
+        Rodzaj::Sqlite
             | Rodzaj::SqliteZajety
-            | Rodzaj::SqliteDatabase
-            | Rodzaj::SqliteIntegrity
-            | Rodzaj::SqliteData
-            | Rodzaj::SqliteInternal
-            | Rodzaj::SqliteInterface
-            | Rodzaj::SqliteProgramming
-            | Rodzaj::SqliteNotSupported
-            | Rodzaj::SqliteMemory
+            | Rodzaj::SqliteBaza
+            | Rodzaj::SqliteIntegralnosc
+            | Rodzaj::SqliteDane
+            | Rodzaj::SqliteWewnetrzny
+            | Rodzaj::SqliteInterfejs
+            | Rodzaj::SqliteProgramowanie
     )
 }
 
@@ -488,7 +472,7 @@ fn wartosc_sql(v: &Value) -> Result<SqlValue, Blad> {
 fn tekst_utf8(bajty: &[u8], kolumna: &str) -> Result<String, Blad> {
     std::str::from_utf8(bajty).map(str::to_owned).map_err(|_| {
         Blad::komunikat(
-            Rodzaj::SqliteOperational,
+            Rodzaj::Sqlite,
             format!(
                 "Could not decode to UTF-8 column '{kolumna}' with text '{}'",
                 String::from_utf8_lossy(bajty)
@@ -674,7 +658,7 @@ impl PolaczenieRo {
         let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let Some(conn) = guard.as_mut() else {
             return Err(Blad::komunikat(
-                Rodzaj::SqliteProgramming,
+                Rodzaj::SqliteProgramowanie,
                 "Cannot operate on a closed database.",
             ));
         };
@@ -2486,7 +2470,7 @@ mod testy {
         assert!(matches!(
             blad,
             Blad::Komunikat {
-                rodzaj: Rodzaj::SqliteOperational,
+                rodzaj: Rodzaj::Sqlite,
                 ..
             }
         ));
@@ -2495,7 +2479,7 @@ mod testy {
         assert!(matches!(
             blad,
             Blad::Komunikat {
-                rodzaj: Rodzaj::SqliteProgramming,
+                rodzaj: Rodzaj::SqliteProgramowanie,
                 ..
             }
         ));
